@@ -4,38 +4,34 @@
 #![allow(clippy::unwrap_used)]
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::math::special_functions::norm_cdf;
 use finstack_quant_core::money::Money;
+use finstack_quant_models::monte_carlo::payoff::vanilla::European;
 use finstack_quant_models::monte_carlo::traits::{PathState, Payoff, StateKey};
 use finstack_quant_models::rates::hull_white::HullWhiteParams;
 use finstack_quant_models::rates::hw1f::FittedHullWhite;
 use finstack_quant_models::rates::hw1f::Hw1fMcConfig;
 use finstack_quant_models::rates::hw1f::Hw1fMcPricer;
+use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount_with_tenor;
 
-/// Standard-normal PDF φ(x) = exp(−x²/2) / √(2π).
-fn normal_pdf(x: f64) -> f64 {
-    (-0.5 * x * x).exp() / (2.0 * std::f64::consts::PI).sqrt()
-}
-
-#[derive(Debug, Clone, Default)]
-struct ShortRateCallPayoff {
-    strike: f64,
-    notional: f64,
-    rate_at_expiry: Option<f64>,
-}
-
-impl Payoff for ShortRateCallPayoff {
-    fn on_event(&mut self, s: &mut PathState) -> finstack_quant_core::Result<()> {
-        self.rate_at_expiry = s.get_key(StateKey::ShortRate);
-        Ok(())
+/// Feed the Hull-White terminal observation to the production vanilla
+/// payoff. The one-event grid contains only the start and expiry.
+#[derive(Debug, Clone)]
+struct ShortRateCall(European);
+impl Payoff for ShortRateCall {
+    fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
+        let rate = state
+            .get_key(StateKey::ShortRate)
+            .expect("terminal short rate");
+        let mut terminal = PathState::new(state.step, state.time);
+        terminal.set_key(StateKey::Spot, rate);
+        self.0.on_event(&mut terminal)
     }
     fn value(&self, ccy: Currency) -> finstack_quant_core::Result<Money> {
-        let r = self.rate_at_expiry.unwrap_or(0.0);
-        Money::new(self.notional * (r - self.strike).max(0.0), ccy)
+        self.0.value(ccy)
     }
     fn reset(&mut self) {
-        self.rate_at_expiry = None;
+        self.0.reset();
     }
 }
 
@@ -48,13 +44,9 @@ fn short_rate_european_call_matches_analytical() {
     let strike: f64 = 0.035;
     let notional: f64 = 1_000_000.0;
 
-    // The flat-curve shift adds Cov(x_T, integral x) to its instantaneous forward.
-    let mu = r0 + 0.5 * (sigma * (-(-kappa * t).exp_m1()) / kappa).powi(2);
-    let var_r = sigma * sigma * (1.0 - (-2.0 * kappa * t).exp()) / (2.0 * kappa);
-    let sig_r = var_r.sqrt();
-    let d = (mu - strike) / sig_r;
-    let expected = notional
-        * ((mu - strike) * norm_cdf(d).expect("valid normal variate") + sig_r * normal_pdf(d));
+    // Offline Bachelier expectation on the fitted Hull-White marginal
+    // at two years. The simple payoff interface returns undiscounted USD.
+    let expected = 3_302.184_125_522_086;
 
     let as_of = finstack_quant_valuations_test_support::date::date(2025, 1, 1);
     let curve = flat_discount_with_tenor("FLAT", as_of, r0, 10.0);
@@ -77,11 +69,7 @@ fn short_rate_european_call_matches_analytical() {
     };
     let est = pricer
         .price(
-            || ShortRateCallPayoff {
-                strike,
-                notional,
-                rate_at_expiry: None,
-            },
+            || ShortRateCall(European::new(OptionType::Call, strike, notional, 1)),
             None,
         )
         .expect("MC pricing should succeed")

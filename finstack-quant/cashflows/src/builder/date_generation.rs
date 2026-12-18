@@ -455,7 +455,7 @@ pub(crate) fn visit_icma_periods(
 ///
 /// When `adjust_accrual_dates` is set, both accrual boundaries are
 /// business-day adjusted (ISDA 2006 §4.10 adjusted Calculation Periods),
-/// mirroring [`generate_periods_with_adjustment`]; the raw bounds are retained
+/// mirroring [`crate::builder::build_periods`]; the raw bounds are retained
 /// as the period's unadjusted anchors either way.
 pub(crate) fn build_schedule_period(
     accrual_start: Date,
@@ -544,19 +544,6 @@ fn classify_compiled_period(
         RollRule::None => !is_regular_period(start, end, frequency),
     };
     CompiledPeriod { period, is_stub }
-}
-
-/// Classify periods without duplicating their accrual and payment dates.
-#[cfg(test)]
-pub(crate) fn compile_periods(
-    periods: Vec<SchedulePeriod>,
-    frequency: Tenor,
-    roll_rule: RollRule,
-) -> finstack_quant_core::Result<Vec<CompiledPeriod>> {
-    Ok(periods
-        .into_iter()
-        .map(|period| classify_compiled_period(period, frequency, roll_rule))
-        .collect())
 }
 
 /// An IMM-rolled period is regular when it runs between IMM dates exactly one
@@ -651,65 +638,15 @@ pub(crate) fn generate_compiled_periods_with_cal(
     })
 }
 
-/// Generate skeletal periods and apply the optional accrual-boundary policy.
-#[cfg(test)]
-pub(crate) fn generate_periods_with_adjustment(
-    params: &BuildPeriodsParams<'_>,
-) -> finstack_quant_core::Result<Vec<SchedulePeriod>> {
-    if params.payment_lag_days < 0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "payment_lag_days must be non-negative; got {}",
-            params.payment_lag_days
-        )));
-    }
-    if matches!(
-        (params.roll_rule, params.end_of_month),
-        (RollRule::Imm, true)
-    ) {
-        return Err(finstack_quant_core::Error::Validation(
-            "an IMM roll rule cannot also use the end-of-month grid".to_string(),
-        ));
-    }
-    let _ = Schedule::builder(params.start, params.end)?;
-    let cal = calendar_by_id_strict(params.calendar_id)?;
-    generate_periods_mapped_with_cal(params, cal, Ok)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::builder::{build_periods, build_single_period};
     use time::Month;
 
     fn d(y: i32, m: u8, day: u8) -> Date {
         Date::from_calendar_date(y, Month::try_from(m).expect("Valid month (1-12)"), day)
             .expect("Valid test date")
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn generate_periods(
-        start: Date,
-        end: Date,
-        frequency: Tenor,
-        stub: StubKind,
-        business_day_convention: BusinessDayConvention,
-        end_of_month: bool,
-        payment_lag_days: i32,
-        calendar_id: &str,
-    ) -> finstack_quant_core::Result<Vec<SchedulePeriod>> {
-        generate_periods_with_adjustment(&BuildPeriodsParams {
-            start,
-            end,
-            frequency,
-            stub,
-            business_day_convention,
-            calendar_id,
-            end_of_month,
-            day_count: DayCount::Act360,
-            payment_lag_days,
-            reset_lag_days: None,
-            adjust_accrual_dates: false,
-            roll_rule: RollRule::None,
-        })
     }
 
     /// Quarterly, unstubbed, Modified Following on `usny` with adjusted
@@ -766,7 +703,7 @@ mod tests {
             (StubKind::ShortFront, d(2025, 2, 14), d(2027, 1, 31)),
             (StubKind::ShortBack, d(2025, 1, 31), d(2026, 11, 15)),
         ] {
-            let periods = generate_periods_with_adjustment(&BuildPeriodsParams {
+            let periods = build_periods(BuildPeriodsParams {
                 stub,
                 end_of_month: true,
                 ..window(start, end)
@@ -785,7 +722,7 @@ mod tests {
 
     #[test]
     fn payment_date_equals_adjusted_accrual_end_without_lag() {
-        let periods = generate_periods_with_adjustment(&BuildPeriodsParams {
+        let periods = build_periods(BuildPeriodsParams {
             end_of_month: true,
             ..window(d(2025, 1, 31), d(2027, 1, 31))
         })
@@ -802,136 +739,118 @@ mod tests {
 
     #[test]
     fn generate_periods_errors_on_unknown_calendar() {
-        let res = generate_periods(
-            d(2025, 1, 1),
-            d(2025, 4, 1),
-            Tenor::quarterly(),
-            StubKind::None,
-            BusinessDayConvention::Following,
-            false,
-            0,
-            "NOT_A_CAL",
-        );
-        assert!(res.is_err());
-    }
-
-    #[test]
-    fn regular_schedule_has_no_stub_periods() {
-        let periods = generate_periods(
-            d(2025, 1, 15),
-            d(2026, 1, 15),
-            Tenor::semi_annual(),
-            StubKind::None,
-            BusinessDayConvention::Following,
-            false,
-            0,
-            "weekends_only",
-        )
-        .expect("schedule should build");
-
-        assert_eq!(periods.len(), 2);
-        let compiled =
-            compile_periods(periods, Tenor::semi_annual(), RollRule::None).expect("period index");
+        let error = build_periods(BuildPeriodsParams {
+            calendar_id: "NOT_A_CAL",
+            business_day_convention: BusinessDayConvention::Following,
+            adjust_accrual_dates: false,
+            ..window(d(2025, 1, 1), d(2025, 4, 1))
+        })
+        .expect_err("unknown calendar");
         assert!(
-            compiled.iter().all(|entry| !entry.is_stub),
-            "regular periods must not be tagged as stubs"
+            error.to_string().to_ascii_uppercase().contains("NOT_A_CAL"),
+            "{error}"
         );
     }
 
     #[test]
-    fn adjusted_accrual_regular_periods_are_not_stubs() {
-        // Regularity uses unadjusted dates (ISDA 2006 §4.16(c)).
-        let periods = generate_periods_with_adjustment(&BuildPeriodsParams {
+    fn compiler_classifies_scheduled_dates_before_business_day_adjustment() {
+        let calendar = calendar_by_id_strict("weekends_only").expect("calendar");
+        // ISDA 2006 §4.16(c). Both regular grids span two half-years.
+        // The short front adds a five-day initial coupon.
+        let regular = BuildPeriodsParams {
             frequency: Tenor::semi_annual(),
             calendar_id: "weekends_only",
-            // Saturday and Sunday anchors.
+            business_day_convention: BusinessDayConvention::Following,
+            adjust_accrual_dates: false,
+            ..window(d(2025, 1, 15), d(2026, 1, 15))
+        };
+        let adjusted = BuildPeriodsParams {
+            frequency: Tenor::semi_annual(),
+            calendar_id: "weekends_only",
             ..window(d(2025, 1, 4), d(2026, 1, 4))
-        })
-        .expect("schedule builds");
-
-        assert_eq!(periods.len(), 2);
-        let compiled =
-            compile_periods(periods, Tenor::semi_annual(), RollRule::None).expect("period index");
-        assert!(
-            compiled.iter().all(|entry| !entry.is_stub),
-            "adjusted regular periods must not be tagged as stubs: {compiled:?}"
-        );
-    }
-
-    #[test]
-    fn short_front_stub_is_tagged() {
-        let periods = generate_periods(
-            d(2025, 1, 10),
-            d(2026, 1, 15),
-            Tenor::semi_annual(),
-            StubKind::ShortFront,
-            BusinessDayConvention::Following,
-            false,
-            0,
-            "weekends_only",
-        )
-        .expect("schedule should build");
-
-        let first = periods[0];
-        let compiled =
-            compile_periods(periods, Tenor::semi_annual(), RollRule::None).expect("period index");
-        assert!(
-            compiled
-                .iter()
-                .any(|entry| entry.is_stub && entry.period.payment_date == first.payment_date),
-            "short-front stub must be tagged"
-        );
-        assert_eq!(
-            compiled.iter().filter(|entry| entry.is_stub).count(),
-            1,
-            "only the genuine stub period is tagged"
-        );
+        };
+        let short_front = BuildPeriodsParams {
+            start: d(2025, 1, 10),
+            stub: StubKind::ShortFront,
+            ..regular
+        };
+        for (params, expected) in [
+            (
+                regular,
+                &[(d(2025, 7, 15), false), (d(2026, 1, 15), false)][..],
+            ),
+            (
+                adjusted,
+                &[(d(2025, 7, 4), false), (d(2026, 1, 5), false)][..],
+            ),
+            (
+                short_front,
+                &[
+                    (d(2025, 1, 15), true),
+                    (d(2025, 7, 15), false),
+                    (d(2026, 1, 15), false),
+                ][..],
+            ),
+        ] {
+            let compiled =
+                generate_compiled_periods_with_cal(&params, calendar).expect("compiled periods");
+            assert_eq!(compiled.len(), expected.len());
+            for (entry, &(payment, stub)) in compiled.iter().zip(expected) {
+                assert_eq!((entry.period.payment_date, entry.is_stub), (payment, stub));
+            }
+        }
     }
 
     #[test]
     fn explicit_periods_match_generated_periods_across_adjustments_and_lags() {
-        for calendar_id in ["weekends_only", "usny"] {
-            let calendar = calendar_by_id_strict(calendar_id).expect("calendar");
-            for convention in [
-                BusinessDayConvention::Unadjusted,
-                BusinessDayConvention::Following,
-                BusinessDayConvention::ModifiedFollowing,
-                BusinessDayConvention::Preceding,
-            ] {
-                for adjust_accrual in [false, true] {
-                    for lag in [0, 2] {
-                        let periods = generate_periods_with_adjustment(&BuildPeriodsParams {
-                            frequency: Tenor::monthly(),
-                            business_day_convention: convention,
-                            calendar_id,
-                            end_of_month: true,
-                            payment_lag_days: lag,
-                            adjust_accrual_dates: adjust_accrual,
-                            ..window(d(2025, 1, 31), d(2025, 12, 31))
-                        })
-                        .expect("generated monthly periods");
-                        for period in periods {
-                            let explicit = build_schedule_period(
-                                period.unadjusted_start,
-                                period.unadjusted_end,
-                                convention,
-                                lag,
-                                calendar,
-                                adjust_accrual,
-                            )
-                            .expect("explicit period");
-                            assert_eq!(explicit.accrual_start, period.accrual_start);
-                            assert_eq!(explicit.accrual_end, period.accrual_end);
-                            assert_eq!(explicit.payment_date, period.payment_date);
-                            assert_eq!(explicit.unadjusted_start, period.unadjusted_start);
-                            assert_eq!(explicit.unadjusted_end, period.unadjusted_end);
-                            assert_eq!(explicit.reset_date, period.reset_date);
-                            assert_eq!(
-                                explicit.accrual_year_fraction,
-                                period.accrual_year_fraction
-                            );
-                        }
-                    }
+        // QuantLib 1.43 month-end controls. WeekendsOnly and US Settlement
+        // calendars, two-business-day resets and Actual360 fractions. The
+        // 1e-15 bound allows binary conversion of the serialized fraction.
+        #[derive(serde::Deserialize)]
+        struct Case<'a> {
+            calendar: &'a str,
+            convention: BusinessDayConvention,
+            adjust: bool,
+            lag: i32,
+            periods: Vec<(Date, Date, Date, Date, Date, Date, f64)>,
+        }
+        let cases: Vec<Case<'_>> =
+            serde_json::from_str(include_str!("tests/adjusted_periods.json"))
+                .expect("month-end controls");
+        assert_eq!(cases.len(), 32);
+        for case in cases {
+            let params = BuildPeriodsParams {
+                reset_lag_days: Some(2),
+                frequency: Tenor::monthly(),
+                business_day_convention: case.convention,
+                calendar_id: case.calendar,
+                end_of_month: true,
+                payment_lag_days: case.lag,
+                adjust_accrual_dates: case.adjust,
+                ..window(d(2025, 1, 31), d(2025, 12, 31))
+            };
+            let periods = build_periods(params).expect("generated monthly periods");
+            assert_eq!(periods.len(), 11);
+            assert_eq!(case.periods.len(), 11);
+            for (period, (start, end, from, to, payment, reset, fraction)) in
+                periods.into_iter().zip(case.periods)
+            {
+                let explicit = build_single_period(BuildPeriodsParams {
+                    start,
+                    end,
+                    ..params
+                })
+                .expect("explicit period");
+                assert_eq!(explicit.accrual_year_fraction, period.accrual_year_fraction);
+                for actual in [period, explicit] {
+                    assert_eq!(
+                        (actual.unadjusted_start, actual.unadjusted_end),
+                        (start, end)
+                    );
+                    assert_eq!((actual.accrual_start, actual.accrual_end), (from, to));
+                    assert_eq!(actual.payment_date, payment);
+                    assert_eq!(actual.reset_date, Some(reset));
+                    assert!((actual.accrual_year_fraction - fraction).abs() < 1e-15);
                 }
             }
         }
@@ -941,61 +860,64 @@ mod tests {
     fn explicit_and_generated_periods_reject_collapsed_accrual_bounds() {
         let start = d(2025, 1, 4);
         let end = d(2025, 1, 5);
-        let calendar = calendar_by_id_strict("weekends_only").expect("calendar");
-        let explicit = build_schedule_period(
-            start,
-            end,
-            BusinessDayConvention::Following,
-            2,
-            calendar,
-            true,
-        )
-        .expect_err("weekend accrual boundaries both adjust to Monday");
-        let generated = generate_periods_with_adjustment(&BuildPeriodsParams {
+        let params = BuildPeriodsParams {
             frequency: Tenor::daily(),
             business_day_convention: BusinessDayConvention::Following,
             calendar_id: "weekends_only",
             payment_lag_days: 2,
             ..window(start, end)
-        })
-        .expect_err("generated boundaries also collapse");
+        };
+        let explicit = build_single_period(params).expect_err("weekend accrual bounds collapse");
+        let generated = build_periods(params).expect_err("generated boundaries also collapse");
         assert_eq!(explicit.to_string(), generated.to_string());
         assert!(explicit.to_string().contains("collapsed period"));
     }
 
     #[test]
     fn negative_payment_lag_is_rejected() {
-        let res = generate_periods(
-            d(2025, 1, 1),
-            d(2026, 1, 1),
-            Tenor::quarterly(),
-            StubKind::None,
-            BusinessDayConvention::Following,
-            false,
-            -2,
-            "weekends_only",
+        let params = BuildPeriodsParams {
+            payment_lag_days: -2,
+            calendar_id: "weekends_only",
+            business_day_convention: BusinessDayConvention::Following,
+            adjust_accrual_dates: false,
+            ..window(d(2025, 1, 1), d(2026, 1, 1))
+        };
+        let err = build_periods(params).expect_err("negative payment lag");
+        assert!(
+            err.to_string()
+                .contains("payment_lag_days must be non-negative")
         );
-        assert!(res.is_err(), "negative payment lag must be rejected");
+        let calendar = calendar_by_id_strict(params.calendar_id).expect("calendar");
+        let err = generate_compiled_periods_with_cal(&params, calendar).expect_err("invalid lag");
+        assert!(
+            err.to_string()
+                .contains("payment_lag_days must be non-negative")
+        );
+    }
+
+    #[test]
+    fn imm_grid_rejects_end_of_month() {
+        let err = build_periods(BuildPeriodsParams {
+            roll_rule: RollRule::Imm,
+            end_of_month: true,
+            ..window(d(2025, 3, 19), d(2025, 6, 18))
+        })
+        .expect_err("incompatible grids");
+        assert!(err.to_string().contains("IMM"), "{err}");
     }
 
     #[test]
     fn duplicate_adjusted_payment_dates_are_preserved_when_unadjusted() {
-        // Daily tenor across a weekend with Following: Sat and Sun both adjust
-        // to Monday, sharing a payment date while retaining distinct unadjusted accruals.
-        let periods = generate_periods(
-            d(2025, 1, 3), // Friday
-            d(2025, 1, 6), // Monday
-            Tenor::daily(),
-            StubKind::None,
-            BusinessDayConvention::Following,
-            false,
-            0,
-            "weekends_only",
-        )
-        .expect("raw schedule should build");
-
+        let params = BuildPeriodsParams {
+            frequency: Tenor::daily(),
+            business_day_convention: BusinessDayConvention::Following,
+            calendar_id: "weekends_only",
+            adjust_accrual_dates: false,
+            ..window(d(2025, 1, 3), d(2025, 1, 6))
+        };
+        let calendar = calendar_by_id_strict(params.calendar_id).expect("calendar");
         let compiled =
-            super::compile_periods(periods, Tenor::daily(), RollRule::None).expect("compile");
+            generate_compiled_periods_with_cal(&params, calendar).expect("compiled daily periods");
         assert_eq!(compiled.len(), 3);
         assert!(
             compiled
@@ -1006,18 +928,13 @@ mod tests {
 
     #[test]
     fn payment_lag_applies_after_business_day_adjustment() {
-        let periods = generate_periods(
-            d(2029, 5, 4),
-            d(2030, 5, 4),
-            Tenor::annual(),
-            StubKind::None,
-            BusinessDayConvention::ModifiedFollowing,
-            false,
-            2,
-            "usny",
-        )
-        .expect("schedule should build");
-
+        let periods = build_periods(BuildPeriodsParams {
+            frequency: Tenor::annual(),
+            payment_lag_days: 2,
+            adjust_accrual_dates: false,
+            ..window(d(2029, 5, 4), d(2030, 5, 4))
+        })
+        .expect("annual periods");
         assert_eq!(periods[0].payment_date, d(2030, 5, 8));
     }
 
@@ -1058,8 +975,8 @@ mod tests {
         )
         .expect("multi-period ICMA year fraction");
         // From 2025-03-01 to 2025-07-15 (136/181 of 0.5) + 3 regular semi-annual periods (1.5)
-        let first_stub = 136.0 / (2.0 * 181.0);
-        assert!((yf - (first_stub + 1.5)).abs() < 1e-12);
+        // Independent Decimal ICMA grid, allowing binary summation rounding.
+        assert!((yf - 1.8756906077348066).abs() < 1e-12);
         assert_eq!(
             icma_year_fraction(
                 DayCount::ActActIsma,

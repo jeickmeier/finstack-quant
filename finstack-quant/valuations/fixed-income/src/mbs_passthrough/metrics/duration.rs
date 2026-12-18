@@ -304,19 +304,9 @@ mod tests {
 
         let result = duration_convexity(&mbs, &market, as_of, Some(50.0)).expect("result");
 
-        // The bumped prices must NOT be the symmetric (zero-convexity) pair a
-        // static PSA bump produces: with rate-dependent prepayment the up/down
-        // cashflows genuinely differ. Convexity = (P_up + P_down - 2 P_base) /
-        // (P_base * shock^2), so the midpoint gap is convexity * P_base * shock^2 / 2.
-        let base_price = price_mbs(&mbs, &market, as_of).expect("base").amount();
-        let shock = 50.0 / 10_000.0;
-        let midpoint_gap = result.convexity * base_price * shock * shock / 2.0;
-        assert!(
-            midpoint_gap.abs() > 1.0,
-            "rate-dependent prepayment should make P_up+P_down-2*P_base \
-             non-zero (negative convexity); got midpoint gap {midpoint_gap}"
-        );
-
+        // Offline annuity-ratio projection with 200 PSA, the USNY
+        // payment calendar and ±50 bp shocks. Units are years squared.
+        assert!((result.convexity - (-336.359_894_648_143_44)).abs() < 1e-6);
         // A premium agency MBS exhibits negative effective convexity.
         assert!(
             result.convexity < 0.0,
@@ -398,13 +388,12 @@ mod production_mortgage_audit {
     #[test]
     fn mbs_dv01_reprojects_the_same_prepayments_as_duration() {
         let as_of = date!(2024 - 01 - 15);
-        let mut mbs = AgencyMbsPassthrough::example().expect("mbs");
-        mbs.metric_pricing_overrides.bump_config.rate_bump_bp = Some(1.0);
+        let mbs = AgencyMbsPassthrough::example().expect("mbs");
         let market = MarketContext::new()
             .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of)
-                    .knots([(0.0, 1.0), (40.0, (-0.04_f64 * 40.0).exp())])
+                    .knots([(0.0, 1.0), (40.0, 0.201_896_517_994_655_38)])
                     .day_count(finstack_quant_core::dates::DayCount::Act365F)
                     .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
                     .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -416,15 +405,13 @@ mod production_mortgage_audit {
         let result = mbs
             .price_with_metrics(&market, as_of, &[MetricId::Dv01], PricingOptions::default())
             .expect("metrics");
-        // Duration = (P_down - P_up) / (2 P_base shock), so the 1bp central
-        // difference (P_up - P_down) / 2 is -Duration * P_base * 1e-4.
-        let base_price = price_mbs(&mbs, &market, as_of).expect("base").amount();
-        let expected = -dynamic.duration * base_price * 1e-4;
-        assert!(
-            (result.measures["dv01"] - expected).abs() < 1e-7,
-            "dv01 {} versus {expected}",
-            result.measures["dv01"]
-        );
+        // Offline 348-month annuity-ratio projection on 950k face
+        // including the December receivable and full principal at Jan 2052 maturity.
+        // A ±1 bp shift on the flat 4% curve scales PSA by 2^(∓0.01).
+        // Compare years and USD per bp separately, allowing only rounding
+        // in the price differences.
+        assert!((dynamic.duration - 7.525_913_372_273_981).abs() < 1e-9);
+        assert!((result.measures["dv01"] - (-716.034_867_293_143_2)).abs() < 1e-7);
     }
 
     #[test]
@@ -435,7 +422,7 @@ mod production_mortgage_audit {
             .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of)
-                    .knots([(0.0, 1.0), (40.0, (-0.04_f64 * 40.0).exp())])
+                    .knots([(0.0, 1.0), (40.0, 0.201_896_517_994_655_38)])
                     .day_count(finstack_quant_core::dates::DayCount::Act365F)
                     .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
                     .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -468,7 +455,7 @@ mod production_mortgage_audit {
             .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of)
-                    .knots([(0.0, 1.0), (40.0, (-0.04_f64 * 40.0).exp())])
+                    .knots([(0.0, 1.0), (40.0, 0.201_896_517_994_655_38)])
                     .day_count(finstack_quant_core::dates::DayCount::Act365F)
                     .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
                     .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)

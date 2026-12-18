@@ -7,12 +7,13 @@ import { domainSchema } from '../domainSchema.js';
  * The Python `finstack_quant.<crate>.schema` functions return the same documents as JSON text.
  * @example
  * ```typescript
- * import init, { core } from "finstack-quant-wasm";
+ * import init, { margin } from "finstack-quant-wasm";
  * await init();
- * const paths = core.schema.index().artifacts.map((row) => row.path);
- * const document = core.schema.get("period_plan.schema.json");
- * const failures = core.schema.validate("period_plan.schema.json", {});
- * console.log(paths.length, document.title, failures[0]?.message);
+ * const schema = margin.schema;
+ * const file = "im_collateral_result.schema.json";
+ * if (!schema.index().artifacts.some((row) => row.path.endsWith(file))) throw new Error("Missing schema");
+ * if (schema.get(file).title !== "ImCollateralResult") throw new Error("Wrong document");
+ * if (schema.validate(file, {}).length === 0) throw new Error("Missing required fields accepted");
  * ```
  */
 export const schema = domainSchema('margin');

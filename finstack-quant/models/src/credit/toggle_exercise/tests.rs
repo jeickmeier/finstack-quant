@@ -1,5 +1,4 @@
 use super::*;
-use finstack_quant_core::math::random::Pcg64Rng;
 use serde_json::json;
 
 fn controls() -> EquityComparisonParams {
@@ -39,11 +38,11 @@ fn nested_grid_cannot_exceed_storage_even_with_sufficient_step_budget() {
 #[test]
 fn both_actions_are_assessed_at_origin_and_ties_choose_cash() {
     let model = ToggleExerciseModel::equity_comparison(controls()).expect("model");
-    for v in [104.0, 105.0, 105.0_f64.next_up()] {
+    for (v, breached) in [(104.0, true), (105.0, true), (105.0_f64.next_up(), false)] {
         let result = model.compare_equity(&state(v, 5.0, 5.0)).expect("decision");
         assert_eq!(
             (result.cash_breached, result.pik_breached),
-            (v <= 105.0, v <= 105.0)
+            (breached, breached)
         );
         assert_eq!(result.mean_difference, 0.0);
         assert!(!result.should_pik);
@@ -57,7 +56,13 @@ fn both_actions_are_assessed_at_origin_and_ties_choose_cash() {
 
 #[test]
 fn deterministic_paired_payoff_preserves_small_differences_and_knot_breaches() {
-    for rate in [-0.1, 0.0, 0.1, 1e-18] {
+    // Offline one-year cash versus PIK terminal differences.
+    for (rate, expected, pik) in [
+        (-0.1, -0.475_812_909_820_202_13, false),
+        (0.0, 0.0, false),
+        (0.1, 0.525_854_590_378_238_1, true),
+        (1e-18, 5e-18, true),
+    ] {
         let params = EquityComparisonParams {
             risk_free_rate: rate,
             ..controls()
@@ -66,11 +71,8 @@ fn deterministic_paired_payoff_preserves_small_differences_and_knot_breaches() {
         let result = model
             .compare_equity(&state(200.0, 5.0, 5.0))
             .expect("decision");
-        assert!(
-            (result.mean_difference - 5.0 * rate.exp_m1()).abs()
-                <= 1e-15 * result.mean_difference.abs()
-        );
-        assert_eq!(result.should_pik, rate > 0.0);
+        assert!((result.mean_difference - expected).abs() <= 1e-15 * result.mean_difference.abs());
+        assert_eq!(result.should_pik, pik);
     }
     let model = ToggleExerciseModel::equity_comparison(EquityComparisonParams {
         risk_free_rate: -1.0,
@@ -91,27 +93,13 @@ fn one_path_major_pcg_stream_drives_both_actions() {
         ..controls()
     };
     let model = ToggleExerciseModel::equity_comparison(params).expect("model");
-    let mut rng = Pcg64Rng::new(params.seed, params.stream);
-    let mut total = 0.0;
-    for _ in 0..params.paths {
-        let mut growth = 1.0;
-        let (mut cash, mut pik) = (true, true);
-        for _ in 0..params.steps {
-            growth *= (-0.005 + 0.1 * rng.normal(0.0, 1.0).expect("draw")).exp();
-            cash &= 109.0 * growth > 100.0;
-            pik &= 114.0 * growth > 103.0;
-        }
-        if pik {
-            total += 114.0 * growth - 103.0;
-        }
-        if cash {
-            total -= 109.0 * growth - 100.0;
-        }
-    }
+    // NumPy PCG64 explicit stream, Box-Muller pairs and ten independent
+    // four-quarter cash/PIK paths. Allow roundoff in paired terminal sums.
     let result = model
         .compare_equity(&state(114.0, 5.0, 3.0))
         .expect("replay");
-    assert!((result.mean_difference - total / params.paths as f64).abs() < 1e-12);
+    assert!((result.mean_difference - 0.918_634_717_793_413_8).abs() < 1e-12);
+    assert!(result.should_pik && !result.cash_breached && !result.pik_breached);
     assert_eq!(result.controls, params);
     let wire = serde_json::to_value(&model).expect("wire");
     assert_eq!(wire["equity_comparison"]["seed"], u64::MAX.to_string());

@@ -318,7 +318,7 @@ impl EarlyExercise {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pde::{BlackScholesPde, Grid1D};
+    use crate::pde::{BlackScholesPde, Grid1D, PdeProblem1D};
 
     #[test]
     fn bermudan_respects_schedule() {
@@ -370,10 +370,10 @@ mod tests {
             strike,
             is_call: false,
         };
-        let grid = Grid1D::uniform(strike.ln() - 1.0, strike.ln() + 1.0, 41).expect("grid");
+        let grid = Grid1D::uniform(3.605_170_185_988_092, 5.605_170_185_988_092, 41).expect("grid");
         let payoff: Vec<f64> = grid.points()[1..grid.n() - 1]
             .iter()
-            .map(|&x| (strike - x.exp()).max(0.0))
+            .map(|&x| pde.terminal_condition(x))
             .collect();
         let op = TridiagOperator::assemble(&pde, &grid, 0.5);
         let exercise = EarlyExercise::american(payoff.clone());
@@ -409,13 +409,18 @@ mod tests {
             strike,
             is_call: false,
         };
-        let grid =
-            Grid1D::sinh_concentrated(strike.ln() - 1.2, strike.ln() + 1.2, 51, strike.ln(), 0.15)
-                .expect("grid");
+        let grid = Grid1D::sinh_concentrated(
+            3.405_170_185_988_092,
+            5.805_170_185_988_092,
+            51,
+            4.605_170_185_988_092,
+            0.15,
+        )
+        .expect("grid");
         let n = grid.n_interior();
         let payoff: Vec<f64> = grid.points()[1..grid.n() - 1]
             .iter()
-            .map(|&x| (strike - x.exp()).max(0.0))
+            .map(|&x| pde.terminal_condition(x))
             .collect();
         let op = TridiagOperator::assemble(&pde, &grid, 0.5);
         let alpha = 0.05;

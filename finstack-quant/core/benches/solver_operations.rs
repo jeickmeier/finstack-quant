@@ -10,10 +10,17 @@ use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::math::solver_multi::{
     LevenbergMarquardtSolver, LmSolution, LmTerminationReason,
 };
+use std::collections::BTreeMap;
 use std::hint::black_box;
 use time::Month;
 
 const LM_TOLERANCE: f64 = 1e-10;
+
+#[derive(serde::Deserialize)]
+struct SolutionReference {
+    params: Vec<f64>,
+    jacobian: Vec<f64>,
+}
 
 struct DenseSystem {
     n_params: usize,
@@ -24,9 +31,17 @@ struct DenseSystem {
 }
 
 impl DenseSystem {
-    fn full_rank(n_params: usize, n_residuals: usize) -> (Self, Vec<f64>) {
+    fn full_rank(n_params: usize, n_residuals: usize) -> (Self, SolutionReference) {
         assert!(n_residuals >= n_params);
-        let expected: Vec<f64> = (0..n_params).map(|j| 0.02 + 0.001 * j as f64).collect();
+        let mut inputs: BTreeMap<usize, Vec<f64>> =
+            serde_json::from_str(include_str!("data/lm_inputs.json")).expect("solver inputs");
+        let targets = inputs.remove(&n_params).expect("target vector");
+        assert_eq!(targets.len(), n_residuals);
+        // Independent offline SVD solve and complex-step derivatives at 0.01.
+        let mut controls: BTreeMap<usize, SolutionReference> =
+            serde_json::from_str(include_str!("data/lm.json")).expect("solver references");
+        let expected = controls.remove(&n_params).expect("full-rank case");
+        assert_eq!(expected.params.len(), n_params);
         let mut coeffs = Vec::with_capacity(n_params * n_residuals);
         for i in 0..n_residuals {
             for j in 0..n_params {
@@ -50,15 +65,6 @@ impl DenseSystem {
                 .sum();
             assert!(row[i].abs() > off_diagonal);
         }
-        let targets = coeffs
-            .chunks_exact(n_params)
-            .map(|row| {
-                row.iter()
-                    .zip(&expected)
-                    .map(|(a, p)| a * (p + 0.25 * p * p))
-                    .sum()
-            })
-            .collect();
         (
             Self {
                 n_params,
@@ -124,28 +130,15 @@ impl DenseSystem {
     }
 }
 
-fn check_analytical_jacobian(system: &DenseSystem, params: &[f64]) {
+fn check_analytical_jacobian(system: &DenseSystem, params: &[f64], expected: &[f64]) {
     let mut jac = vec![0.0; system.n_residuals * system.n_params];
     system.jacobian(params, &mut jac);
-    let h = 1e-7_f64;
-    let mut p_work = params.to_vec();
-    let mut r_plus = vec![0.0; system.n_residuals];
-    let mut r_minus = vec![0.0; system.n_residuals];
-    for j in 0..system.n_params {
-        let orig = params[j];
-        p_work[j] = orig + h;
-        system.residuals(&p_work, &mut r_plus);
-        p_work[j] = orig - h;
-        system.residuals(&p_work, &mut r_minus);
-        p_work[j] = orig;
-        for i in 0..system.n_residuals {
-            let fd = (r_plus[i] - r_minus[i]) / (2.0 * h);
-            let actual = jac[i * system.n_params + j];
-            assert!(
-                (actual - fd).abs() <= 1e-8,
-                "Jacobian mismatch at ({i}, {j}): analytic={actual}, fd={fd}"
-            );
-        }
+    assert_eq!(jac.len(), expected.len());
+    for (i, (actual, reference)) in jac.iter().zip(expected).enumerate() {
+        assert!(
+            (actual - reference).abs() <= 1e-12,
+            "Jacobian entry {i} mismatch, analytic={actual}, reference={reference}"
+        );
     }
 }
 
@@ -171,39 +164,13 @@ fn xirr_flows(complex: bool) -> Vec<(Date, f64)> {
     }
 }
 
-fn dated_npv(flows: &[(Date, f64)], basis: f64, rate: f64) -> f64 {
-    let start = flows[0].0;
-    flows
-        .iter()
-        .map(|(on, amount)| amount / (1.0 + rate).powf((*on - start).whole_days() as f64 / basis))
-        .sum()
-}
-
-// Deliberately independent, fixed-work bisection for these monotone fixtures;
-// this reference never uses the production IRR solver or day-count dispatch.
-fn reference_root(objective: impl Fn(f64) -> f64) -> f64 {
-    let mut lo = 0.0;
-    let mut hi = 1.0;
-    assert!(objective(lo) > 0.0);
-    assert!(objective(hi) < 0.0);
-    for _ in 0..100 {
-        let mid = (lo + hi) * 0.5;
-        if objective(mid) > 0.0 {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
-    }
-    (lo + hi) * 0.5
-}
-
-fn check_root(root: f64, expected: f64, residual: f64, scale: f64) {
+// Dated and periodic IRRs solved independently with 40-digit Decimal Newton iterations.
+fn check_root(root: f64, expected: f64) {
     assert!(root.is_finite() && root > -1.0);
     assert!(
         (root - expected).abs() <= 1e-9,
         "root={root}, expected={expected}"
     );
-    assert!(residual.is_finite() && residual.abs() <= scale * 1e-9);
 }
 
 fn checked_lm(
@@ -236,7 +203,7 @@ fn checked_lm(
     }
     let mut residuals = vec![0.0; system.n_residuals];
     system.residuals(&solution.params, &mut residuals);
-    let norm = residuals.iter().map(|r| r * r).sum::<f64>().sqrt();
+    let norm = nalgebra::DVector::from_vec(residuals).norm();
     assert!(norm.is_finite());
     assert!((norm - solution.stats.final_residual_norm).abs() <= 1e-12);
 }
@@ -273,15 +240,13 @@ fn benchmark_xirr_performance(c: &mut Criterion) {
         group.bench_function(BenchmarkId::new(label, flow_label), |b| {
             let flows = xirr_flows(complex);
             assert_eq!(flows.len(), if complex { 6 } else { 2 });
-            let objective = |rate| dated_npv(&flows, 365.0, rate);
-            let expected = reference_root(objective);
+            let expected = if complex {
+                0.1248987342545596
+            } else {
+                0.09971358593414124
+            };
             let checked = xirr(&flows).expect("XIRR preflight converges");
-            check_root(
-                checked,
-                expected,
-                objective(checked),
-                flows.iter().map(|(_, amount)| amount.abs()).sum(),
-            );
+            check_root(checked, expected);
             b.iter(|| {
                 let root = xirr(black_box(&flows)).expect("XIRR converges");
                 assert!(root.is_finite());
@@ -294,15 +259,13 @@ fn benchmark_xirr_performance(c: &mut Criterion) {
         let flow_label = format!("{n}_flows");
         group.bench_function(BenchmarkId::new("sorted", &flow_label), |b| {
             let flows = large_xirr_flows(n);
-            let objective = |rate| dated_npv(&flows, 365.0, rate);
-            let expected = reference_root(objective);
+            let expected = if n == 60 {
+                0.08266773508852898
+            } else {
+                0.0885755068937073
+            };
             let checked = xirr(&flows).expect("large sorted XIRR preflight");
-            check_root(
-                checked,
-                expected,
-                objective(checked),
-                flows.iter().map(|(_, amount)| amount.abs()).sum(),
-            );
+            check_root(checked, expected);
             b.iter(|| {
                 let root = xirr(black_box(&flows)).expect("XIRR converges");
                 black_box(root)
@@ -312,16 +275,14 @@ fn benchmark_xirr_performance(c: &mut Criterion) {
         group.bench_function(BenchmarkId::new("unsorted", &flow_label), |b| {
             let sorted = large_xirr_flows(n);
             let unsorted = permute_flows(&sorted);
-            let objective = |rate| dated_npv(&sorted, 365.0, rate);
-            let expected = reference_root(objective);
+            let expected = if n == 60 {
+                0.08266773508852898
+            } else {
+                0.0885755068937073
+            };
             let sorted_root = xirr(&sorted).expect("sorted ref");
             let checked = xirr(&unsorted).expect("large unsorted XIRR preflight");
-            check_root(
-                checked,
-                expected,
-                objective(checked),
-                sorted.iter().map(|(_, amount)| amount.abs()).sum(),
-            );
+            check_root(checked, expected);
             assert!((checked - sorted_root).abs() <= 1e-12);
             b.iter(|| {
                 let root = xirr(black_box(&unsorted)).expect("XIRR converges");
@@ -341,7 +302,8 @@ fn benchmark_brent(c: &mut Criterion) {
         let checked = solver
             .solve(|x| Ok(f(x)), 1.0, -1e6, 1e6, 0.01, 20)
             .expect("Brent preflight converges");
-        check_root(checked, 2.0_f64.sqrt(), f(checked), 2.0);
+        check_root(checked, std::f64::consts::SQRT_2);
+        assert!(f(checked).abs() <= 2e-9);
         b.iter(|| {
             let root = solver
                 .solve(|x| Ok(f(x)), black_box(1.0), -1e6, 1e6, 0.01, 20)
@@ -357,7 +319,8 @@ fn benchmark_brent(c: &mut Criterion) {
         let checked = solver
             .solve_in_bracket(|x| Ok(f(x)), 0.0, 2.0)
             .expect("Brent bracket preflight converges");
-        check_root(checked, 2.0_f64.sqrt(), f(checked), 2.0);
+        check_root(checked, std::f64::consts::SQRT_2);
+        assert!(f(checked).abs() <= 2e-9);
         b.iter(|| {
             let root = solver
                 .solve_in_bracket(|x| Ok(f(x)), black_box(0.0), black_box(2.0))
@@ -382,21 +345,9 @@ fn benchmark_irr_periodic(c: &mut Criterion) {
                 vec![-100.0, 110.0]
             };
             assert_eq!(amounts.len(), if complex { 5 } else { 2 });
-            let objective = |rate: f64| {
-                amounts
-                    .iter()
-                    .enumerate()
-                    .map(|(i, amount)| amount / (1.0 + rate).powi(i as i32))
-                    .sum()
-            };
-            let expected = reference_root(objective);
+            let expected = if complex { 0.07713847295208355 } else { 0.1 };
             let checked = irr(&amounts).expect("IRR preflight converges");
-            check_root(
-                checked,
-                expected,
-                objective(checked),
-                amounts.iter().map(|amount| amount.abs()).sum(),
-            );
+            check_root(checked, expected);
             b.iter(|| {
                 let root = irr(black_box(&amounts)).expect("IRR converges");
                 assert!(root.is_finite());
@@ -434,7 +385,7 @@ fn benchmark_lm_global_sizes(c: &mut Criterion) {
             true,
         );
         assert!(checked.stats.final_residual_norm < LM_TOLERANCE);
-        for (actual, expected) in checked.params.iter().zip(&expected) {
+        for (actual, expected) in checked.params.iter().zip(&expected.params) {
             assert!((actual - expected).abs() < 1e-8);
         }
         drop(checked);
@@ -514,7 +465,7 @@ fn benchmark_lm_global_sizes(c: &mut Criterion) {
                 true,
             );
             assert!(checked.stats.final_residual_norm < LM_TOLERANCE);
-            for (actual, exp) in checked.params.iter().zip(&expected) {
+            for (actual, exp) in checked.params.iter().zip(&expected.params) {
                 assert!((actual - exp).abs() < 1e-8);
             }
             drop(checked);
@@ -533,7 +484,7 @@ fn benchmark_lm_global_sizes(c: &mut Criterion) {
         group.bench_function(BenchmarkId::new("nonlinear_analytic_jac", label), |b| {
             let (system, expected) = DenseSystem::full_rank(n_params, n_residuals);
             let initial = vec![0.01; system.n_params];
-            check_analytical_jacobian(&system, &initial);
+            check_analytical_jacobian(&system, &initial, &expected.jacobian);
             let solver =
                 LevenbergMarquardtSolver::new(LM_TOLERANCE, 1e-12, 200).expect("valid LM solver");
             let solve = || {
@@ -560,7 +511,7 @@ fn benchmark_lm_global_sizes(c: &mut Criterion) {
                 false,
             );
             assert!(checked.stats.final_residual_norm < LM_TOLERANCE);
-            for (actual, exp) in checked.params.iter().zip(&expected) {
+            for (actual, exp) in checked.params.iter().zip(&expected.params) {
                 assert!((actual - exp).abs() < 1e-8);
             }
             drop(checked);

@@ -12,7 +12,6 @@ import json
 import math
 from pathlib import Path
 from random import Random
-from statistics import NormalDist
 import sys
 
 from quarterly_borrower import EPOCH, ISSUERS, OUTPUT, PERIODS, SEED, M, _end
@@ -272,73 +271,67 @@ def _check(study: dict) -> None:
         raise ValueError("Missing borrower default after refinancing")
 
 
-def _hazards(spec: dict, step: int) -> list[float]:
-    """Rebuild conditional logits from raw coefficients, age and FCF."""
-    age = spec["entry"] + step
-    weights = [math.exp(a + b * spec["x"][step][0] + c * math.log(age)) for a, b, c in spec["fit"]["coefficients"]]
-    return [weight / (1 + sum(weights)) for weight in weights]
+def _verify_trace(path: Path, *, full: bool) -> None:
+    """Compare the credit replay with the independent quarterly worksheet."""
+    panel = "expanded" if full else "compact"
+    source = Path(__file__).parents[1] / "data"
+    reference = json.loads((source / "investment_credit.json").read_bytes())[panel]
+    paths = reference["paths"]
+    if full:
+        downside = json.loads((source / "investment_credit_downside.json").read_bytes())
+        if paths.keys() & downside.keys():
+            raise ValueError("Duplicate credit reference path")
+        paths = paths | downside
+    replay = json.loads(path.read_bytes())
+    calls = {call["id"]: call for call in replay}
+    if len(calls) != len(replay):
+        raise ValueError("Duplicate replay identity")
 
+    def lookup(name: str) -> dict:
+        return calls[f"{panel}@20360/{name}"]
 
-def _verify_trace(path: Path, study: dict) -> None:
-    """Independent products of transition probabilities, conditional on fitted coefficients."""
-    calls = {call["id"].split("/", 1)[1]: call for call in json.loads(path.read_bytes())}
-    normal = NormalDist()
-    origin = Q4 - 2
+    def compare(actual: list[float], expected: list[float], budget: float = 1e-7) -> None:
+        if any(not math.isclose(a, b, rel_tol=0, abs_tol=budget) for a, b in zip(actual, expected, strict=True)):
+            raise ValueError(f"Independent credit reference differs: {actual} vs {expected}")
+
+    # Independent Newton estimates vs finite-difference BFGS. Allow one
+    # micro-unit on raw coefficients and 1e-7 in cumulative probabilities.
+    for population in ("borrower", "facility"):
+        fit = lookup(f"competing_risks/train/{population}")["expected"]
+        for actual, expected in zip(fit["coefficients"], reference[population], strict=True):
+            compare(actual, expected, 1e-6)
+    migration = lookup("migration/train/grades")["expected"]
+    compare(migration["coefficients"], reference["migration"], 1e-6)
+    compare(migration["cutpoints"], reference["cutpoints"], 1e-6)
+
     checked = 0
-
-    def compare(actual: list[float], expected: list[float]) -> None:
-        if any(not math.isclose(a, b, rel_tol=0, abs_tol=1e-11) for a, b in zip(actual, expected, strict=True)):
-            raise ValueError(f"Independent credit path differs: {actual} vs {expected}")
-
-    for firm in study["issuers"]:
-        history = firm["grades"]
-        if len(history) <= origin - FIRST or history[origin - FIRST]["grade"] == 3:
-            continue
-        start = history[origin + 1 - FIRST]["facility"]
-        for scenario in ("base", "downside"):
-            prefix = f"{firm['name']}/{scenario}"
-            key = f"{prefix}/loan-{start}"
-            borrower = calls[f"predict_survival/{prefix}/borrower"]
-            conditional = calls[f"predict_survival/{key}"]
-            joint = calls[f"facility_path/{key}"]["expected"]["curve"]
-            grades = calls[f"predict_migration/{prefix}/grades"]
-            ordered = grades["args"][0]["fit"]
-            transitions = grades["expected"]["transitions"]
-            beta, slope = ordered["coefficients"]
-            matrix = [[float(i == j) for j in range(4)] for i in range(4)]
-            alive = outstanding = 1.0
-            incidence = [0.0] * 4
-            for t, (fcf, row, migration) in enumerate(zip(borrower["args"][0]["x"], joint, transitions, strict=True)):
-                (default,) = _hazards(borrower["args"][0], t)
-                refinance, prepay = _hazards(conditional["args"][0], t)
-                alive *= 1 - default
-                compare(borrower["expected"]["curve"][t]["incidence"], [1 - alive])
-                # Default takes priority over scheduled payoff. A paid loan
-                # remains closed however the issuer subsequently migrates.
-                incidence[0] += outstanding * default
-                outstanding *= 1 - default
-                if origin + 2 - start + t == 16:
-                    incidence[1] += outstanding
-                    outstanding = 0.0
-                else:
-                    incidence[2] += outstanding * refinance
-                    incidence[3] += outstanding * prepay
-                    outstanding *= 1 - refinance - prepay
-                compare(row["incidence"] + [row["survival"]], [*incidence, outstanding])
-                step = []
-                for grade in range(3):
-                    mean = beta * grade + slope * fcf[0]
-                    a, b = (normal.cdf(c - mean) for c in ordered["cutpoints"])
-                    step.append([(1 - default) * p for p in (a, b - a, 1 - b)] + [default])
-                step.append([0.0, 0.0, 0.0, 1.0])
-                matrix = [
-                    [sum(p * q for p, q in zip(prev, col, strict=True)) for col in zip(*step, strict=True)]
-                    for prev in matrix
-                ]
-                for actual, expected in zip(migration, matrix, strict=True):
-                    compare(actual, expected)
-                checked += 1
-    expected_count = 112 if len(study["issuers"]) == 16 else 1656
+    for key, controls in paths.items():
+        prefix = key.rsplit("/", 1)[0]
+        borrower = lookup(f"predict_survival/{prefix}/borrower")
+        facility = lookup(f"predict_survival/{key}")
+        joint = lookup(f"facility_path/{key}")["expected"]["curve"]
+        grades = lookup(f"predict_migration/{prefix}/grades")
+        steps = zip(
+            borrower["args"][0]["x"],
+            borrower["expected"]["curve"],
+            facility["expected"]["curve"],
+            joint,
+            grades["expected"]["transitions"],
+            controls,
+            strict=True,
+        )
+        for x, risk, conditional, row, transitions, control in steps:
+            cash, hazard, default, refinance, prepay, *incidence, survival, matrix = control
+            compare(x, [cash], 1e-11)
+            compare(risk["hazards"], [hazard])
+            compare(risk["incidence"], [default])
+            compare(conditional["hazards"], [refinance, prepay])
+            compare(row["incidence"], incidence)
+            compare([row["survival"]], [survival])
+            for actual, expected in zip(transitions, matrix, strict=True):
+                compare(actual, expected)
+            checked += 1
+    expected_count = 1656 if full else 112
     if checked != expected_count:
         raise ValueError(f"Expected {expected_count} issuer, scenario and horizon combinations, got {checked}")
     sys.stdout.write(f"Verified {checked} issuer, scenario and horizon combinations\n")
@@ -347,16 +340,18 @@ def _verify_trace(path: Path, study: dict) -> None:
 def _main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--full", action="store_true", help="Use 240 issuers and write to target/investment.json")
-    parser.add_argument("--check", action="store_true", help="Verify inputs and bytes without writing")
-    parser.add_argument("--verify-trace", type=Path, help="Check a Rust replay using independent probability products")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="Verify inputs and bytes without writing")
+    mode.add_argument("--verify-trace", type=Path, help="Check a replay against fixed independent credit paths")
     args = parser.parse_args()
+    if args.verify_trace:
+        _verify_trace(args.verify_trace, full=args.full)
+        return
     study = _study(args.full)
     _check(study)
     text = json.dumps(study, separators=(",", ":"), allow_nan=False).replace("},{", "},\n{") + "\n"
     destination = Path("target/investment.json") if args.full else OUTPUT.with_name("investment.json")
-    if args.verify_trace:
-        _verify_trace(args.verify_trace, study)
-    if args.check or args.verify_trace:
+    if args.check:
         if text.encode() != destination.read_bytes():
             raise SystemExit(f"{destination} differs from the generated study")
     else:

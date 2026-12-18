@@ -74,10 +74,18 @@ fn goal_seek_finds_revenue_for_target_gross_profit() {
     .unwrap();
     let obj: serde_json::Value = serde_wasm_bindgen::from_value(result).unwrap();
     let solved = obj["solved_value"].as_f64().unwrap();
-    assert!(
-        solved > 100_000.0,
-        "revenue should increase to hit gross_profit=80k; got {solved}"
-    );
+    // Gross profit target 80k, fixed costs 40k. Use the configured
+    // absolute solver tolerance on the driver and the re-evaluated cells.
+    assert!((solved - 120_000.0).abs() <= 1e-7);
+    assert!((obj["achieved_value"].as_f64().unwrap() - 80_000.0).abs() <= 1e-7);
+    let updated: finstack_quant_statements::types::FinancialModelSpec =
+        serde_json::from_value(obj["model"].clone()).unwrap();
+    let result = finstack_quant_statements::evaluator::Evaluator::new()
+        .evaluate(&updated)
+        .unwrap();
+    let q1 = finstack_quant_core::dates::PeriodId::quarter(2024, 1).unwrap();
+    assert!((result.get("revenue", &q1).unwrap() - 120_000.0).abs() <= 1e-7);
+    assert!((result.get("gross_profit", &q1).unwrap() - 80_000.0).abs() <= 1e-7);
     // The updated model is the `FinancialModelSpec` object, not a JSON string.
     assert!(obj["model"].is_object());
     assert!(obj.get("updated_model_json").is_none());
@@ -89,9 +97,11 @@ fn backtest_forecast_returns_metrics() {
     let forecast = crate::js_object(&vec![110.0, 190.0, 310.0, 390.0]);
     let result = backtest_forecast(actual, forecast).unwrap();
     let obj: serde_json::Value = serde_wasm_bindgen::from_value(result).unwrap();
-    assert!(obj["mae"].as_f64().unwrap() > 0.0);
-    assert!(obj["mape"].as_f64().unwrap() > 0.0);
-    assert!(obj["rmse"].as_f64().unwrap() > 0.0);
+    // All four absolute errors are 10. MAPE in percentage points is
+    // the mean of 10, 5, 3 1/3 and 2.5. Allow binary64 rounding.
+    assert_eq!(obj["mae"].as_f64().unwrap(), 10.0);
+    assert!((obj["mape"].as_f64().unwrap() - 5.208333333333333).abs() < 1e-12);
+    assert_eq!(obj["rmse"].as_f64().unwrap(), 10.0);
     assert_eq!(obj["n"].as_u64().unwrap(), 4);
 }
 
@@ -165,7 +175,13 @@ fn scoring_accepts_one_optional_predictor_and_rejects_vectors() {
         peer
     });
     let peers = PeerSet::new(subject, peers.to_vec(), PeriodBasis::Ltm);
-    for predictor in [json!(null), json!({"named": "leverage"})] {
+    // Peer spread mean 203 1/3 bp. Univariate sample SD is 100.16653 bp.
+    // OLS slope 100, intercept 3 1/3, sample residual SD 5.77350 bp.
+    // The tolerance covers the least-squares solve in binary64.
+    for (predictor, expected) in [
+        (json!(null), 0.4658908279478052),
+        (json!({"named": "leverage"}), 8.08290376865476),
+    ] {
         let dimensions = json!([{
             "label": "spread", "y_extractor": {"named": "oas_bp"},
             "x_extractor": predictor, "weight": 1.0
@@ -176,7 +192,7 @@ fn scoring_accepts_one_optional_predictor_and_rejects_vectors() {
         )
         .expect("supported predictor shape");
         let result: serde_json::Value = serde_wasm_bindgen::from_value(result).expect("score");
-        assert!(result["composite_score"].as_f64().expect("score") > 0.0);
+        assert!((result["composite_score"].as_f64().expect("score") - expected).abs() < 1e-11);
     }
     let dimensions = json!([{
         "label": "spread", "y_extractor": {"named": "oas_bp"},

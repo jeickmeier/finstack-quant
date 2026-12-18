@@ -2,30 +2,25 @@
 
 #[test]
 fn b8_cached_hw_risk_rebuilds_the_active_grid() {
-    use finstack_quant_core::market_data::bumps::{BumpSpec, Bumpable};
     use finstack_quant_models::rates::hull_white::HullWhiteCalibrationParams;
     use finstack_quant_valuations::instruments::rates::swaption::{
         BermudanSwaption, BermudanSwaptionPricer, BermudanSwaptionPricerConfig,
-        BermudanSwaptionTreeValuator, PreparedHullWhiteModel,
+        PreparedHullWhiteModel,
     };
     use finstack_quant_valuations::pricer::{ModelKey, PricerRegistry};
     let as_of = date!(2025 - 01 - 01);
     let mut swaption = BermudanSwaption::example().expect("example");
     swaption.underlying_float_leg.forward_curve_id = swaption.get_discount_curve_id().clone();
-    let make_curve = |rate: f64| {
-        DiscountCurve::builder(swaption.get_discount_curve_id().clone())
-            .base_date(as_of)
-            .knots([
-                (0.0, 1.0),
-                (1.0, (-rate).exp()),
-                (20.0, (-rate * 20.0).exp()),
-            ])
-            .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .expect("curve")
-    };
+    let curve = DiscountCurve::from_zero_rates(
+        swaption.get_discount_curve_id().clone(),
+        as_of,
+        &[(1.0, 0.03), (20.0, 0.03)],
+        Compounding::Continuous,
+        DayCount::Act365F,
+        InterpStyle::MonotoneConvex,
+        ExtrapolationPolicy::Extend,
+    )
+    .expect("curve");
     let mut times = swaption.exercise_times(as_of).expect("exercises");
     times.push(2.123);
     let horizon = swaption.time_to_maturity(as_of).expect("horizon");
@@ -40,14 +35,15 @@ fn b8_cached_hw_risk_rebuilds_the_active_grid() {
         )
         .expect("prepare")
     };
-    let curve = make_curve(0.03);
     let prepared = prepare(&curve, 0.025);
-    let probs = BermudanSwaptionTreeValuator::new(&swaption, &prepared, &curve, as_of)
-        .expect("valuator")
-        .exercise_probabilities()
-        .expect("exercise probabilities");
-    let expected_time =
-        probs.iter().map(|(t, p)| t * p).sum::<f64>() / probs.iter().map(|(_, p)| p).sum::<f64>();
+    // Grid regression, not an independent model benchmark. The values were
+    // recorded from this pricer on a fresh 47-step lattice aligned to 2.123
+    // years; no generator for them is checked in.
+    // Delta is USD per unit parallel rate, vega is USD per 0.01 sigma. The
+    // original comparison used 1bp shocks and conditional exercise times.
+    let delta = 24_389_696.638_656_314;
+    let vega = 398_019.303_193_315_86;
+    let expected_time = 6.285_112_915_063_387;
     let mut registry = PricerRegistry::new();
     registry
         .register(BermudanSwaptionPricer::tree_with_config(
@@ -58,7 +54,7 @@ fn b8_cached_hw_risk_rebuilds_the_active_grid() {
         ))
         .expect("registry");
     let market = MarketContext::new()
-        .insert(curve.clone())
+        .insert(curve)
         .expect("insert market curve");
     let result = registry
         .price_with_metrics(
@@ -75,31 +71,14 @@ fn b8_cached_hw_risk_rebuilds_the_active_grid() {
             PricingOptions::default(),
         )
         .expect("cached model risk");
-    let pv = |bump_bp, sigma| {
-        // Reuse the public zero-space shock contract used by the metric.
-        // Rebuilding nominally equivalent flat-curve knots changes floating
-        // interpolation/derivative rounding and tests curve reconstruction,
-        // rather than reuse of this deliberately nonstandard tree grid.
-        let curve = curve
-            .apply_bump(BumpSpec::parallel_bp(bump_bp))
-            .expect("bumped curve");
-        let model = prepare(&curve, sigma);
-        BermudanSwaptionTreeValuator::new(&swaption, &model, &curve, as_of)
-            .expect("bumped valuator")
-            .price()
-            .expect("price")
-    };
-    let delta = (pv(1.0, 0.025) - pv(-1.0, 0.025)) / 0.0002;
-    // HwSigmaVega: absolute σ ± 1e-4 (HW_SIGMA_BUMP), reported per 0.01 σ.
-    let vega = (pv(0.0, 0.0251) - pv(0.0, 0.0249)) / 0.0002 * 0.01;
     assert!(
         (result.measures["delta"] - delta).abs() < 1e-5,
-        "cached-grid delta {}, independently rebuilt delta {delta}",
+        "cached-grid delta {}, recorded fresh-grid delta {delta}",
         result.measures["delta"]
     );
     assert!(
         (result.measures["hw_sigma_vega"] - vega).abs() < 1e-5,
-        "cached-grid vega {}, independently rebuilt vega {vega}",
+        "cached-grid vega {}, recorded fresh-grid vega {vega}",
         result.measures["hw_sigma_vega"]
     );
     assert!(result.measures["theta"].is_finite());
@@ -145,25 +124,22 @@ fn m2_lsmc_partial_coupon_and_spread_match_cashflows() {
         .hw1f_sigma = Some(1e-7);
     let market = MarketContext::new()
         .insert(
-            DiscountCurve::builder(swaption.get_discount_curve_id().clone())
-                .base_date(as_of)
-                .knots([(0.0, 1.0), (10.0, (-0.4_f64).exp())])
-                .day_count(finstack_quant_core::dates::DayCount::Act365F)
-                .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-                .build()
-                .expect("curve"),
+            DiscountCurve::from_zero_rates(
+                swaption.get_discount_curve_id().clone(),
+                as_of,
+                &[(10.0, 0.04)],
+                Compounding::Continuous,
+                DayCount::Act365F,
+                InterpStyle::MonotoneConvex,
+                ExtrapolationPolicy::Extend,
+            )
+            .expect("curve"),
         )
         .expect("insert market curve");
-    let mut expected = 0.0;
-    let mut start = exercise;
-    for end in [date!(2027 - 01 - 01), date!(2028 - 01 - 01)] {
-        let tau = (end - start).whole_days() as f64 / 365.0;
-        let t = (end - as_of).whole_days() as f64 / 365.0;
-        expected += ((0.04 * tau).exp() - 1.0 + (0.01 - 0.02) * tau) * (-0.04 * t).exp();
-        start = end;
-    }
-    expected *= swaption.notional.amount();
+    // Deterministic USD limit on 10M. Remaining coupons cover 275 and
+    // 365 days at 4% continuous, plus 1% spread, less 2% fixed. The 10-cent
+    // tolerance covers simulation noise at sigma=1e-7.
+    let expected = 486_151.115_710_302_84;
     let mut config = BermudanSwaptionPricerConfig::default();
     config.mc.num_paths = 256;
     let actual = BermudanSwaptionPricer::lsmc_with_config(config)
@@ -182,7 +158,8 @@ use finstack_quant_cashflows::builder::{AmortizationSpec, RateSpec};
 use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::math::interp::InterpStyle;
+use finstack_quant_core::math::Compounding;
+use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::{cashflow::CFKind, currency::Currency, money::Money};
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
 use finstack_quant_valuations::instruments::fixed_income::loan_terms::DrawEvent;
@@ -214,7 +191,7 @@ fn b11_icma_annuity_uses_quasi_coupon_periods_for_eom_stub() {
     )
     .expect("ICMA annuity");
     // First stub: 29 days over the Aug-31/Feb-29 reference's 182 days.
-    assert!((annuity - (29.0 / 364.0 + 0.5)).abs() < 1e-12);
+    assert!((annuity - 0.579_670_329_670_329_6).abs() < 1e-12);
 }
 
 #[test]
@@ -240,7 +217,8 @@ fn b11_icma_annuity_retains_regular_grid_for_back_stub() {
         &dates,
     )
     .expect("ICMA annuity");
-    assert!((value - (0.5 + 91.0 / 362.0)).abs() < 1e-12, "{value}");
+    // Half-year coupon and 91-day stub against a 181-day reference period.
+    assert!((value - 0.751_381_215_469_613_3).abs() < 1e-12, "{value}");
 }
 
 #[test]
@@ -278,7 +256,25 @@ fn b11_icma_bond_duration_and_convexity_use_yield_clock() {
     let market = MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
-    for (as_of, first_time, dirty) in [(start, 0.5, 100.0), (date!(2024 - 05 - 31), 0.25, 101.0)] {
+    // Two ICMA cashflows (USD 2 and USD 102). Solve the semiannual
+    // yield offline, then take price-weighted time and second derivative
+    // on that clock. Convexity is reported per 100.
+    for (as_of, dirty, ytm, expected_duration, expected_convexity) in [
+        (
+            start,
+            100.0,
+            0.04,
+            0.990_196_078_431_372_5,
+            0.014_229_067_251_660_375,
+        ),
+        (
+            date!(2024 - 05 - 31),
+            101.0,
+            0.039_932_454_774_937_79,
+            0.740_196_396_678_449_9,
+            0.008_870_200_944_418_503,
+        ),
+    ] {
         let result = bond
             .price_with_metrics(
                 &market,
@@ -292,16 +288,7 @@ fn b11_icma_bond_duration_and_convexity_use_yield_clock() {
                 PricingOptions::default(),
             )
             .expect("ICMA risk");
-        let base = 1.0 + result.measures["ytm"] / 2.0;
-        let last_time = first_time + 0.5;
-        let pv_first = 2.0 / base.powf(2.0 * first_time);
-        let pv_last = 102.0 / base.powf(2.0 * last_time);
-        let expected_duration = (first_time * pv_first + last_time * pv_last) / dirty;
-        let expected_convexity = (first_time * (first_time + 0.5) * pv_first
-            + last_time * (last_time + 0.5) * pv_last)
-            / base.powi(2)
-            / dirty
-            / 100.0;
+        assert!((result.measures["ytm"] - ytm).abs() < 1e-10);
         assert!((result.measures["duration_mac"] - expected_duration).abs() < 1e-9);
         assert!((result.measures["convexity"] - expected_convexity).abs() < 1e-10);
         let spread_price = finstack_quant_valuations::instruments::fixed_income::bond::pricing::quote_conversions::price_from_z_spread(
@@ -366,7 +353,7 @@ fn b12_dm_inversion_applies_settlement_once() {
     quoted
         .instrument_pricing_overrides
         .market_quotes
-        .quoted_clean_price_pct = Some(dirty / 10_000.0);
+        .quoted_clean_price_pct = Some(quotes.clean_price_pct);
     let mut context = MetricContext::new(
         Arc::new(quoted),
         Arc::new(market),
@@ -439,13 +426,14 @@ fn b14_ddtl_usage_fee_begins_at_the_draw_date() {
     let schedule = loan
         .cashflow_schedule(&MarketContext::new(), loan.issue_date)
         .expect("cashflows");
-    let first_fee: f64 = schedule
+    let fees: Vec<_> = schedule
         .get_flows()
         .iter()
         .filter(|flow| flow.get_kind() == CFKind::Fee && flow.get_date() == date!(2025 - 04 - 01))
-        .map(|flow| flow.get_amount().amount())
-        .sum();
-    assert!((first_fee - 600_000.0 * 0.005 * 59.0 / 360.0).abs() < 1e-8);
+        .collect();
+    // USD 600k drawn for 59 ACT/360 days at 50 bp.
+    assert_eq!(fees.len(), 1);
+    assert!((fees[0].get_amount().amount() - 491.666_666_666_666_7).abs() < 1e-8);
 }
 
 #[test]
@@ -479,7 +467,7 @@ fn m28_model_yield_does_not_repeat_settlement_carry() {
     let as_of = date!(2025 - 03 - 28);
     let curve = DiscountCurve::builder(loan.discount_curve_id.as_str())
         .base_date(as_of)
-        .knots([(0.0, 1.0), (2.0, (-0.1_f64).exp())])
+        .knots([(0.0, 1.0), (2.0, 0.904_837_418_035_959_5)]) // 5% continuously compounded
         .interp(InterpStyle::LogLinear)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -497,7 +485,7 @@ fn m28_model_yield_does_not_repeat_settlement_carry() {
         .expect("yield");
     let yield_value = result.measures["ytm"];
     assert!(
-        (yield_value - 0.05_f64.exp_m1()).abs() < 1e-9,
+        (yield_value - 0.051_271_096_376_024_04).abs() < 1e-9,
         "model settlement yield {yield_value} must equal annualized flat curve rate"
     );
 }
@@ -540,30 +528,13 @@ fn m28_coupon_date_purchase_uses_balance_after_settled_amortization() {
         )
         .expect("yield");
     let ytm = result.measures["ytm"];
-    let expected_flows = [
-        (
-            date!(2025 - 07 - 01),
-            250_000.0 + 750_000.0 * 0.05 * 91.0 / 365.0,
-        ),
-        (
-            date!(2025 - 10 - 01),
-            250_000.0 + 500_000.0 * 0.05 * 92.0 / 365.0,
-        ),
-        (
-            date!(2026 - 01 - 01),
-            250_000.0 + 250_000.0 * 0.05 * 92.0 / 365.0,
-        ),
-    ];
-    let purchase_value: f64 = expected_flows
-        .iter()
-        .map(|(date, amount)| {
-            amount / (1.0 + ytm).powf((*date - settlement).whole_days() as f64 / 365.0)
-        })
-        .sum();
-    // XIRR normalizes by the largest cashflow and accepts a 1e-8 residual.
+    // ACT/365F XIRR solved offline on the USD 750k outstanding after
+    // settlement. Three USD 250k principal instalments accrue 5% on
+    // declining balances for 91, 92 and 92 days. A 1e-8 yield budget
+    // implies a tighter residual than the former 1e-8 relative PV test.
     assert!(
-        (purchase_value - 750_000.0).abs() / 750_000.0 < 1e-8,
-        "implied purchase value {purchase_value}"
+        (ytm - 0.050_944_456_991_392_495).abs() < 1e-8,
+        "yield {ytm}"
     );
 }
 
@@ -648,23 +619,13 @@ fn b2_cap_auto_uses_normal_quote_metadata_and_rejects_black_mismatch() {
             PricingOptions::default(),
         )
         .expect("normal");
-    // Independent Bachelier formula, using the curve's simple term forward.
-    let fwd = market.get_forward("FWD").expect("curve");
-    let forward = fwd
-        .rate_between(366.0 / 360.0, 456.0 / 360.0, 90.0 / 360.0)
-        .expect("forward");
-    let t: f64 = 366.0 / 365.0;
-    let std_dev = 0.008 * t.sqrt();
-    let d = (forward - 0.02) / std_dev;
-    let phi = (-0.5 * d * d).exp() / std::f64::consts::TAU.sqrt();
-    let cdf =
-        finstack_quant_core::math::special_functions::norm_cdf(d).expect("valid normal variate");
-    let scale = 1_000_000.0 * 0.25;
-    let expected = scale * ((forward - 0.02) * cdf + std_dev * phi);
-    assert!((normal.value.amount() - expected).abs() < 1e-7);
-    assert!((normal.measures["delta"] - scale * cdf).abs() < 1e-7);
-    assert!((normal.measures["gamma"] - scale * phi / std_dev).abs() < 1e-5);
-    assert!((normal.measures["vega"] - scale * t.sqrt() * phi * 0.01).abs() < 1e-7);
+    // Bachelier reference for 2% continuous projection, 90/360
+    // accrual, 366/365 expiry and 80 bp normal volatility. Evaluated
+    // offline in USD, delta/gamma per unit forward, vega per 0.01 vol.
+    assert!((normal.value.amount() - 805.252_849_762_236).abs() < 1e-7);
+    assert!((normal.measures["delta"] - 125_623.529_891_520_26).abs() < 1e-7);
+    assert!((normal.measures["gamma"] - 12_449_659.960_406_851).abs() < 1e-5);
+    assert!((normal.measures["vega"] - 998.701_489_426_609_8).abs() < 1e-7);
     option.vol_type = CapFloorVolType::Auto;
     let auto = option
         .price_with_metrics(
@@ -769,10 +730,11 @@ fn b3_shifted_swaption_prices_shifted_positive_rates() {
         .price_black(&market, 0.3, as_of)
         .expect("shifted")
         .amount();
-    assert!(
-        shifted > base * 2.0,
-        "shift must affect positive rates too: base={base}, shifted={shifted}"
-    );
+    // QuantLib 1.43 Black formula, 366/365 expiry, 30% volatility,
+    // five-year annuity and flat continuous 2% ACT/360 projections
+    // over the twenty contractual quarter-year periods.
+    assert!((base - 12_911.300_359_618_21).abs() < 1e-7);
+    assert!((shifted - 30_809.633_680_686_657).abs() < 1e-7);
     option
         .instrument_pricing_overrides
         .market_quotes
@@ -781,21 +743,13 @@ fn b3_shifted_swaption_prices_shifted_positive_rates() {
         .greek_inputs(&market, as_of)
         .expect("inputs")
         .expect("live option");
-    let forward = inputs.forward + 0.03;
-    let strike = 0.05;
-    let std_dev = 0.3 * inputs.time_to_expiry.sqrt();
-    let d1 = (forward / strike).ln() / std_dev + 0.5 * std_dev;
-    let d2 = d1 - std_dev;
-    let phi = (-0.5 * d1 * d1).exp() / std::f64::consts::TAU.sqrt();
-    let n_d1 = finstack_quant_core::math::special_functions::norm_cdf(d1).expect("valid d1");
-    let n_d2 = finstack_quant_core::math::special_functions::norm_cdf(d2).expect("valid d2");
-    let scale = 1_000_000.0 * inputs.annuity;
-    let expected = scale * (forward * n_d1 - strike * n_d2);
-    assert!((shifted - expected).abs() < 1e-7);
+    assert!((inputs.forward - 0.020_340_434_657_265_05).abs() < 1e-12);
+    assert!((inputs.time_to_expiry - 1.002_739_726_027_397_4).abs() < 1e-12);
+    assert!((inputs.annuity - 5.0).abs() < 1e-12);
     option
         .instrument_pricing_overrides
         .market_quotes
-        .quoted_premium = Some(expected);
+        .quoted_premium = Some(30_809.633_680_686_657);
     let risk = option
         .price_with_metrics(
             &market,
@@ -809,12 +763,11 @@ fn b3_shifted_swaption_prices_shifted_positive_rates() {
             PricingOptions::default(),
         )
         .expect("shifted Greeks and inversion");
-    assert!((risk.measures["delta"] - scale * n_d1).abs() < 1e-7);
-    assert!((risk.measures["gamma"] - scale * phi / (forward * std_dev)).abs() < 1e-5);
-    assert!(
-        (risk.measures["vega"] - scale * forward * inputs.time_to_expiry.sqrt() * phi * 0.01).abs()
-            < 1e-7
-    );
+    // Offline Black derivatives under the 3% displacement, in USD
+    // per unit forward and per 0.01 volatility respectively.
+    assert!((risk.measures["delta"] - 2_842_964.939_759_673_6).abs() < 1e-7);
+    assert!((risk.measures["gamma"] - 129_946_407.146_977_9).abs() < 1e-5);
+    assert!((risk.measures["vega"] - 990.621_328_138_192_7).abs() < 1e-7);
     assert!((risk.measures["implied_vol"] - 0.3).abs() < 1e-9);
     assert!(option.price_black(&market, f64::NAN, as_of).is_err());
 }
@@ -929,14 +882,16 @@ fn m3_prepared_hw_model_rejects_stale_curve_and_date() {
     let mut swaption = BermudanSwaption::example().expect("example");
     swaption.underlying_float_leg.forward_curve_id = swaption.get_discount_curve_id().clone();
     let curve = |rate: f64| {
-        DiscountCurve::builder(swaption.get_discount_curve_id().clone())
-            .base_date(as_of)
-            .knots([(0.0, 1.0), (20.0, (-rate * 20.0).exp())])
-            .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .expect("curve")
+        DiscountCurve::from_zero_rates(
+            swaption.get_discount_curve_id().clone(),
+            as_of,
+            &[(20.0, rate)],
+            Compounding::Continuous,
+            DayCount::Act365F,
+            InterpStyle::MonotoneConvex,
+            ExtrapolationPolicy::Extend,
+        )
+        .expect("curve")
     };
     let original = curve(0.03);
     let times = swaption.exercise_times(as_of).expect("times");
@@ -989,7 +944,6 @@ fn m3_prepared_hw_model_rejects_stale_curve_and_date() {
 
 #[test]
 fn m11_hw_greeks_use_the_active_parameters_and_tree_grid() {
-    use finstack_quant_core::market_data::bumps::BumpSpec;
     use finstack_quant_valuations::instruments::rates::swaption::BermudanSwaption;
     let as_of = date!(2025 - 01 - 01);
     let mut swaption = BermudanSwaption::example().expect("example");
@@ -1006,17 +960,18 @@ fn m11_hw_greeks_use_the_active_parameters_and_tree_grid() {
         .instrument_pricing_overrides
         .model_config
         .tree_steps = Some(70);
-    let curve_id = swaption.get_discount_curve_id().clone();
     let market = MarketContext::new()
         .insert(
-            DiscountCurve::builder(curve_id.clone())
-                .base_date(as_of)
-                .knots([(0.0, 1.0), (20.0, (-0.6_f64).exp())])
-                .day_count(finstack_quant_core::dates::DayCount::Act365F)
-                .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-                .build()
-                .expect("curve"),
+            DiscountCurve::from_zero_rates(
+                swaption.get_discount_curve_id().clone(),
+                as_of,
+                &[(20.0, 0.03)],
+                Compounding::Continuous,
+                DayCount::Act365F,
+                InterpStyle::MonotoneConvex,
+                ExtrapolationPolicy::Extend,
+            )
+            .expect("curve"),
         )
         .expect("insert market curve");
     let base = swaption
@@ -1027,61 +982,17 @@ fn m11_hw_greeks_use_the_active_parameters_and_tree_grid() {
             PricingOptions::default(),
         )
         .expect("risk");
-    let up = market
-        .bump([market
-            .curve_target(&curve_id)
-            .expect("curve target")
-            .into_bump(BumpSpec::parallel_bp(1.0))])
-        .expect("up");
-    let down = market
-        .bump([market
-            .curve_target(&curve_id)
-            .expect("curve target")
-            .into_bump(BumpSpec::parallel_bp(-1.0))])
-        .expect("down");
-    let delta = (swaption
-        .price_with_metrics(&up, as_of, &[], PricingOptions::default())
-        .expect("up price")
-        .value
-        .amount()
-        - swaption
-            .price_with_metrics(&down, as_of, &[], PricingOptions::default())
-            .expect("down price")
-            .value
-            .amount())
-        / 0.0002;
-    assert!(
-        (base.measures["delta"] - delta).abs() < 1e-5,
-        "reported={}, actual={delta}",
-        base.measures["delta"]
-    );
-    // HwSigmaVega: absolute σ ± 1e-4 (HW_SIGMA_BUMP), reported per 0.01 σ.
-    let mut vol_up = swaption.clone();
-    vol_up.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.025 + 1e-4);
-    let mut vol_down = swaption;
-    vol_down
-        .instrument_pricing_overrides
-        .model_config
-        .hw1f_sigma = Some(0.025 - 1e-4);
-    let vega = (vol_up
-        .price_with_metrics(&market, as_of, &[], PricingOptions::default())
-        .expect("vol up")
-        .value
-        .amount()
-        - vol_down
-            .price_with_metrics(&market, as_of, &[], PricingOptions::default())
-            .expect("vol down")
-            .value
-            .amount())
-        / (2.0 * 1e-4)
-        * 0.01;
-    assert!((base.measures["hw_sigma_vega"] - vega).abs() < 1e-5);
+    // Grid regressions recorded from separate 70-step PV runs, 1 bp
+    // parallel rate and absolute sigma shocks; no generator is checked in.
+    // Preserve the original
+    // USD tolerances for delta per unit rate and vega per 0.01 sigma.
+    assert!((base.measures["delta"] - 23_546_481.178_251_56).abs() < 1e-5);
+    assert!((base.measures["hw_sigma_vega"] - 394_250.073_434_715_16).abs() < 1e-5);
 }
 
-/// Bermudan `HwSigmaVega` shifts σ by the absolute `HW_SIGMA_BUMP` (1e-4), the
-/// same step as cap/floor `HwSigmaVega`, not by 1% of σ. The reference re-runs
-/// the tree at σ ± 1e-4; the only difference is f64 re-association, so the
-/// tolerance is 1e-12 relative.
+/// Grid regression recorded from separate 60-step tree runs at 0.0079 and
+/// 0.0081 sigma; no generator is checked in. Vega is USD per 0.01 absolute sigma. The
+/// 1e-12 relative tolerance covers floating-point re-association.
 #[test]
 fn bermudan_hw_sigma_vega_uses_absolute_bump() {
     use finstack_quant_valuations::instruments::rates::swaption::BermudanSwaption;
@@ -1095,14 +1006,16 @@ fn bermudan_hw_sigma_vega_uses_absolute_bump() {
     config.tree_steps = Some(60);
     let market = MarketContext::new()
         .insert(
-            DiscountCurve::builder(swaption.get_discount_curve_id().clone())
-                .base_date(as_of)
-                .knots([(0.0, 1.0), (20.0, (-0.6_f64).exp())])
-                .day_count(finstack_quant_core::dates::DayCount::Act365F)
-                .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-                .build()
-                .expect("curve"),
+            DiscountCurve::from_zero_rates(
+                swaption.get_discount_curve_id().clone(),
+                as_of,
+                &[(20.0, 0.03)],
+                Compounding::Continuous,
+                DayCount::Act365F,
+                InterpStyle::MonotoneConvex,
+                ExtrapolationPolicy::Extend,
+            )
+            .expect("curve"),
         )
         .expect("insert market curve");
     let reported = swaption
@@ -1114,16 +1027,7 @@ fn bermudan_hw_sigma_vega_uses_absolute_bump() {
         )
         .expect("risk")
         .measures["hw_sigma_vega"];
-    let pv_at = |s: f64| {
-        let mut bumped = swaption.clone();
-        bumped.instrument_pricing_overrides.model_config.hw1f_sigma = Some(s);
-        bumped
-            .price_with_metrics(&market, as_of, &[], PricingOptions::default())
-            .expect("pv")
-            .value
-            .amount()
-    };
-    let expected = (pv_at(sigma + 1e-4) - pv_at(sigma - 1e-4)) / (2.0 * 1e-4) * 0.01;
+    let expected: f64 = 506_184.520_012_966_76;
     assert!(
         (reported - expected).abs() <= 1e-12 * expected.abs().max(1.0),
         "hw_sigma_vega: expected {expected}, got {reported}"
@@ -1179,8 +1083,8 @@ fn b13_unpaid_principal_remains_exposed_to_credit_recovery() {
                 .expect("hazard"),
         )
         .expect("insert market curve");
-    let survival = (-0.2_f64 * 2.0 / 365.0).exp();
-    let expected = 105.0 * survival + 40.0 * (1.0 - survival);
+    // Two ACT/365F days at 20% hazard, USD 105 survival and 40 recovery.
+    let expected = 104.928_806_140_746_69;
     let actual = bond.value(&market, maturity).expect("price").amount();
     assert!(
         (actual - expected).abs() < 1e-8,

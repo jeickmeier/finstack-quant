@@ -124,7 +124,7 @@ where input precision limits the comparison.
 The screenshot links in each JSON identify the exact source for that ticket.
 
 ```sh
-GOLDEN_IGNORE_NON_EXECUTABLE=1 GOLDEN_FIXTURE_FILTER=bloomberg/fra/ mise run rust-test-filter -- finstack-quant-valuations golden_pricing_fixtures_from_existing_json_files --integration valuations --slow
+GOLDEN_FIXTURE_FILTER=bloomberg/fra/ mise run rust-test-filter -- finstack-quant-valuations golden_pricing_fixtures_from_existing_json_files --integration valuations --slow
 mise run python-build
-GOLDEN_IGNORE_NON_EXECUTABLE=1 uv run --no-sync pytest finstack-quant-py/tests/golden/test_pricing.py scripts/tests/test_bloomberg_rates_fixtures.py -k fra
+uv run --no-sync pytest finstack-quant-py/tests/golden/test_pricing.py scripts/tests/test_bloomberg_rates_fixtures.py -k fra
 ```

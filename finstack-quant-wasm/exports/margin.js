@@ -48,7 +48,9 @@ const csaSpecRegulatory = (currency, id, collateralCurve, config) =>
  * await init();
  * const csa = margin.csaSpecUsdRegulatory();
  * const vm = new margin.VmCalculator(csa).calculate( 1_000_000, 0, "USD", "2026-01-02");
- * console.log(vm.collect_amount.amount); // exact decimal string
+ * // Zero threshold and collateral leave the full USD exposure to collect.
+ * if (!margin.vmResultRequiresCall(vm) || vm.collect_amount.amount !== "1000000" ||
+ *     vm.post_amount.amount !== "0") throw new Error("Unexpected VM call");
  * ```
  */
 export const margin = {

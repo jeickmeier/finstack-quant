@@ -58,7 +58,9 @@ def test_a_quote_as_text_is_refused_and_its_loaded_dict_equals_the_dict() -> Non
 def test_what_does_not_apply_is_none_and_round_trips() -> None:
     bond = Bond.example()
     quotes = compute_quotes(bond, MARKET, AS_OF, {"clean_price_pct": 98.5})
-    back = compute_quotes(bond, MARKET, AS_OF, {"ytm": quotes.ytm})
+    # Offline semiannual IRR on 18 coupons from 16 Jan 2025 settlement.
+    assert quotes.ytm == pytest.approx(0.04454157253545987, abs=1e-12)
+    back = compute_quotes(bond, MARKET, AS_OF, {"ytm": 0.04454157253545987})
     # YTM_TOLERANCE is 1e-12 on the yield axis. Allow for conversion to a percentage price.
     assert back.clean_price_pct == pytest.approx(98.5, abs=1e-9)
 
@@ -67,7 +69,7 @@ def test_what_does_not_apply_is_none_and_round_trips() -> None:
     assert json.loads(BondQuoteSet.from_json(quotes.to_json()).to_json()) == json.loads(quotes.to_json())
     frame = quotes.to_pandas()
     assert len(frame) == 1
-    assert frame["ytm"].iloc[0] == quotes.ytm
+    assert frame["ytm"].iloc[0] == pytest.approx(0.04454157253545987, abs=1e-12)
     assert frame["ytm"].dtype == "float64"
     assert frame["discount_margin"].iloc[0] is pd.NA
     assert quotes.to_arrow().num_rows == 1
@@ -110,10 +112,12 @@ def test_asset_swap_quote_uses_index_accrual_across_projection_clocks() -> None:
         asw_forward_curve_id="PROJECTION", asw_index_id="USD-SOFR-3M"
     )
     bond = Bond.from_json(json.dumps(state))
-    prices = []
+    # Independent QuantLib US Settlement schedule from 16 Jan 2025.
+    # Coupon PV 31.80276669959578, floating PV 38.15279199741658 at
+    # 500bp over zero, ACT/360 cash accrual, 4% ACT/365F discounting.
     for clock in ("act_360", "act_365f"):
-        market = MARKET.insert(ForwardCurve.flat("PROJECTION", AS_OF, 0.0, clock))
-        prices.append(compute_quotes(bond, market, AS_OF, {"asw_market": 0.05}).clean_price_pct)
-        quoted = compute_quotes(bond, market, AS_OF, {"clean_price_pct": prices[-1]})
+        market = MARKET.copy().insert(ForwardCurve.flat("PROJECTION", AS_OF, 0.0, clock))
+        spread = compute_quotes(bond, market, AS_OF, {"asw_market": 0.05})
+        assert spread.clean_price_pct == pytest.approx(93.6382343706875, abs=1e-10)
+        quoted = compute_quotes(bond, market, AS_OF, {"clean_price_pct": 93.6382343706875})
         assert quoted.asw_market == pytest.approx(0.05, abs=1e-10)
-    assert prices[0] == pytest.approx(prices[1], abs=1e-10)

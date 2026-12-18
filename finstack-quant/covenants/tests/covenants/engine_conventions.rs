@@ -186,7 +186,7 @@ fn relative_headroom_keeps_sign_for_negative_threshold() {
         .expect("evaluation should succeed");
     let report = &reports["custom"];
     assert!(!report.passed);
-    assert!(report.headroom.expect("headroom should be present") < 0.0);
+    assert_eq!(report.headroom, Some(-0.5));
 }
 
 #[test]

@@ -97,16 +97,16 @@ fn rank_one_has_known_sample_variance_and_reconstruction() {
     let x = [-1., -2., 0., 0., 1., 2.];
     let fit = pca(&x, &rule).unwrap();
     assert_eq!((fit.rank, fit.components), (1, 1));
-    compare(&fit.singular_values, &[10_f64.sqrt()]);
+    compare(&fit.singular_values, &[3.1622776601683795]);
     compare(&fit.eigenvalues, &[5.]);
     compare(&fit.explained_variance, &[1.]);
     compare(
         &flatten(&fit.loadings),
-        &[1. / 5_f64.sqrt(), 2. / 5_f64.sqrt()],
+        &[0.4472135954999579, 0.8944271909999159],
     );
     compare(&flatten(&fit.residuals), &[0.; 6]);
     let prediction = project_pca(&fit, &[2., 4.], &fit.names).unwrap();
-    compare(&prediction[0], &[2. * 5_f64.sqrt()]);
+    compare(&prediction[0], &[4.47213595499958]);
     compare(
         &reconstruct_pca(&fit, &prediction[0]).unwrap()[0],
         &[2., 4.],
@@ -142,7 +142,10 @@ fn tied_eigenspace_must_be_retained_together_and_has_a_stable_projector() {
     for rows in [points, reversed] {
         let fit = pca(rows.as_flattened(), &rule).unwrap();
         assert_eq!((fit.rank, fit.components), (3, 2));
-        compare(&fit.explained_variance, &[4. / 9., 4. / 9.]);
+        compare(
+            &fit.explained_variance,
+            &[0.4444444444444444, 0.4444444444444444],
+        );
         compare(&flatten(&fit.loadings), &[1., 0., 0., 1., 0., 0.]);
         let basis = [1., 0., 0., 0., 1., 0., 0., 0., 1.];
         let scores = project_pca(&fit, &basis, &rule.names).unwrap();
@@ -165,10 +168,12 @@ fn tall_and_wide_matrices_use_the_thin_rank() {
     compare(&fit.singular_values, &[64.]);
     compare(&fit.eigenvalues, &[4096.]);
     compare(&fit.explained_variance, &[1.]);
-    let magnitude = (width as f64).sqrt();
-    compare(&flatten(&fit.scores), &[-magnitude, magnitude]);
+    compare(
+        &flatten(&fit.scores),
+        &[-45.254833995939045, 45.254833995939045],
+    );
     let held_out = project_pca(&fit, &vec![2.; width], &rule.names).unwrap();
-    compare(&held_out[0], &[2. * magnitude]);
+    compare(&held_out[0], &[90.50966799187809]);
     compare(
         &flatten(&reconstruct_pca(&fit, &flatten(&fit.scores)).unwrap()),
         &x,
@@ -176,14 +181,55 @@ fn tall_and_wide_matrices_use_the_thin_rank() {
     let tall = [-1., -1., 1., 1.].repeat(width / 2);
     let fit = pca(&tall, &spec(&["x", "y"], 1)).unwrap();
     compare(&fit.singular_values, &[64.]);
-    compare(&fit.eigenvalues, &[4096. / 2047.]);
+    compare(&fit.eigenvalues, &[2.0009770395701025]);
     compare(&flatten(&fit.residuals), &vec![0.; tall.len()]);
 }
 
 #[test]
 fn proportional_columns_preserve_total_energy_and_scores_across_aspect_ratios() {
-    for n in [2, 3, 7, 19, 64, 129] {
-        for p in [2, 3, 5, 8, 17, 33] {
+    // Rank one, eigenvalue = sample variance of 0..n times squared norm of 1..=p.
+    for (n, eigenvalues) in [
+        (2, [2.5, 7.0, 27.5, 102.0, 892.5, 6264.5]),
+        (3, [5.0, 14.0, 55.0, 204.0, 1785.0, 12529.0]),
+        (
+            7,
+            [
+                23.333333333333336,
+                65.33333333333334,
+                256.6666666666667,
+                952.0000000000001,
+                8330.0,
+                58468.66666666667,
+            ],
+        ),
+        (
+            19,
+            [
+                158.33333333333334,
+                443.33333333333337,
+                1741.6666666666667,
+                6460.0,
+                56525.0,
+                396751.6666666667,
+            ],
+        ),
+        (
+            64,
+            [
+                1733.3333333333335,
+                4853.333333333334,
+                19066.666666666668,
+                70720.0,
+                618800.0,
+                4343386.666666667,
+            ],
+        ),
+        (
+            129,
+            [6987.5, 19565.0, 76862.5, 285090.0, 2494537.5, 17509277.5],
+        ),
+    ] {
+        for (p, expected) in [2, 3, 5, 8, 17, 33].into_iter().zip(eigenvalues) {
             let mut rule = spec(&["x"], 1);
             rule.names = (0..p).map(|j| format!("x{j}")).collect();
             let x: Vec<_> = (0..n)
@@ -191,9 +237,7 @@ fn proportional_columns_preserve_total_energy_and_scores_across_aspect_ratios() 
                 .collect();
             let fit = pca(&x, &rule).unwrap();
             assert_eq!(fit.rank, 1);
-            let variance = (n * (n + 1)) as f64 / 12.0;
-            let norm_sq = (p * (p + 1) * (2 * p + 1)) as f64 / 6.0;
-            compare(&fit.eigenvalues, &[variance * norm_sq]);
+            compare(&fit.eigenvalues, &[expected]);
             compare(&flatten(&fit.residuals), &vec![0.; x.len()]);
         }
     }
@@ -323,15 +367,18 @@ fn tied_eigenspace_remains_orthonormal_and_shifted_columns_match() {
         1.0, 1.0, 1.0, 1.0, -1.0, -1.0, -1.0, 1.0, -1.0, -1.0, -1.0, 1.0,
     ];
     let tied = pca(&x, &spec(&["a", "b", "c"], 3)).unwrap();
-    for (i, u) in tied.loadings.iter().enumerate() {
-        let norm: f64 = u.iter().map(|v| v * v).sum::<f64>().sqrt();
-        assert!((norm - 1.0).abs() < 1e-12);
-        for v in &tied.loadings[i + 1..] {
-            let dot: f64 = u.iter().zip(v).map(|(a, b)| a * b).sum();
-            assert!(dot.abs() < 1e-12, "non-orthogonal tied vectors: {dot}");
-        }
+    // Three mutually orthogonal contrasts. Projecting and reconstructing
+    // each canonical vector must give the identity even at a tied root.
+    compare(&tied.eigenvalues, &[1.3333333333333333; 3]);
+    let basis = [1., 0., 0., 0., 1., 0., 0., 0., 1.];
+    let scores = project_pca(&tied, &basis, &tied.names).unwrap();
+    let recovered = reconstruct_pca(&tied, &flatten(&scores)).unwrap();
+    assert_eq!(recovered.len(), 3);
+    assert!(recovered.iter().all(|row| row.len() == 3));
+    for (actual, expected) in flatten(&recovered).iter().zip(basis) {
+        assert!((actual - expected).abs() < 1e-12);
     }
     let shifted: Vec<_> = x.iter().map(|&v| v + 1e10).collect();
     let fit_shifted = pca(&shifted, &spec(&["a", "b", "c"], 3)).unwrap();
-    compare(&fit_shifted.eigenvalues, &tied.eigenvalues);
+    compare(&fit_shifted.eigenvalues, &[1.3333333333333333; 3]);
 }

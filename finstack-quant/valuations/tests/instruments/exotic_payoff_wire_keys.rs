@@ -12,7 +12,7 @@
 //! Each retired spelling is rejected by `deny_unknown_fields`.
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::market_data::surfaces::{
@@ -35,7 +35,6 @@ use finstack_quant_valuations::instruments::exotics::range_accrual::RangeAccrual
 use finstack_quant_valuations::instruments::fx::fx_barrier_option::FxBarrierOption;
 use finstack_quant_valuations::instruments::fx::fx_touch_option::FxTouchOption;
 use finstack_quant_valuations::instruments::fx::ndf::Ndf;
-use finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides;
 use finstack_quant_valuations::instruments::rates::cms_spread_option::CmsSpreadOption;
 use finstack_quant_valuations::instruments::{Instrument, Monitoring, PricingOptions};
 use finstack_quant_valuations::pricer::ModelKey;
@@ -191,14 +190,16 @@ fn lookback_market(as_of: Date) -> MarketContext {
     let vol = 0.20;
     MarketContext::new()
         .insert(
-            DiscountCurve::builder("USD-OIS")
-                .base_date(as_of)
-                .day_count(DayCount::Act365F)
-                .knots([(0.0, 1.0), (10.0, (-rate * 10.0).exp())])
-                .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-                .build()
-                .expect("discount curve"),
+            DiscountCurve::from_zero_rates(
+                "USD-OIS",
+                as_of,
+                &[(0.0, rate), (10.0, rate)],
+                finstack_quant_core::math::Compounding::Continuous,
+                DayCount::Act365F,
+                finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+                finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+            )
+            .expect("discount curve"),
         )
         .expect("insert market curve")
         .insert_price(
@@ -243,7 +244,6 @@ fn lookback(lookback_type: LookbackType, expiry: Date, monitoring: Monitoring) -
         .vol_surface_id(CurveId::new("SPX-VOL"))
         .div_yield_id_opt(Some(PriceId::new("SPX-DIV")))
         .monitoring(monitoring)
-        .instrument_pricing_overrides(InstrumentPricingOverrides::default().with_mc_paths(20_000))
         .attributes(Attributes::new())
         .build()
         .expect("lookback option")
@@ -266,23 +266,10 @@ fn discrete_lookback_observes_only_contractual_dates() {
 
     // ... and a fixed-strike call pays max(S_T - K, 0): a European call.
     // Black-Scholes reference at S=K=100, r=5%, q=0, sigma=20%. The payoff
-    // standard deviation is below 15, so with 20,000 paths the standard error
-    // is below 0.11; 0.45 is a 4-sigma bound.
-    let t = DayCount::Act365F
-        .year_fraction(as_of, expiry, DayCountContext::default())
-        .expect("year fraction");
-    let black_scholes = finstack_quant_models::closed_form::bs_price(
-        &finstack_quant_models::types::OptionMarketParams {
-            spot: 100.0,
-            strike: 100.0,
-            rate: 0.05,
-            dividend_yield: 0.0,
-            volatility: 0.20,
-            time_to_expiry: t,
-            option_type: OptionType::Call,
-        },
-    )
-    .expect("valid option fixture");
+    // standard deviation is below 15. At the default sample size the
+    // USD 0.45 limit covers at least four standard errors.
+    // QuantLib 1.43 blackFormula prepared offline for 366 ACT/365F days.
+    let black_scholes = 10.46814838517915;
     let fixed = lookback(LookbackType::FixedStrike, expiry, expiry_only);
     let pv = fixed.value(&market, as_of).expect("pv").amount();
     assert!(

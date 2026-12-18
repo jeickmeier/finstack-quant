@@ -1246,7 +1246,7 @@ def campisi_carino_link(periods: list[FiAttributionResult]) -> FiCarinoLinkedRes
     >>> second = FiAttributionConfig("2025-02-01", "2025-03-01", "USD", basis, ["GOVT"])
     >>> later = campisi_attribution([holding], [holding], second)
     >>> linked = campisi_carino_link([period, later])
-    >>> round(linked.portfolio_return_compounded, 4)
-    0.0404
+    >>> abs(linked.portfolio_return_compounded - 0.0404) < 1e-12
+    True
     """
     ...

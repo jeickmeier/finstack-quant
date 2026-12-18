@@ -262,9 +262,7 @@ mod tests {
             .evaluate(&builder.build().unwrap())
             .unwrap();
         let scored = score_statement(&results, &period, &CreditScoringModel::Zmijewski).unwrap();
-        assert!(
-            (scored.score - (-4.336 - 4.513 * 0.075 + 5.679 * 0.5 + 0.004 * 1.6)).abs() < 1e-12
-        );
+        assert!((scored.score - -1.828575).abs() < 1e-12);
         assert!(
             score_statement(
                 &results,
@@ -331,13 +329,13 @@ mod tests {
 
         // Q4 sums all 4 quarters of net_income (= 75) -> exact match with annual Zmijewski!
         let zm = score_statement(&results, &qs[3], &CreditScoringModel::Zmijewski).unwrap();
-        assert!((zm.score - (-4.336 - 4.513 * 0.075 + 5.679 * 0.5 + 0.004 * 1.6)).abs() < 1e-12);
+        assert!((zm.score - -1.828575).abs() < 1e-12);
 
         // Q4 Altman Z'' sums 4 quarters of EBIT (= 120):
         // Z'' = 6.56*(150/1000) + 3.26*(200/1000) + 6.72*(120/1000) + 1.05*(500/500)
         let zpp =
             score_statement(&results, &qs[3], &CreditScoringModel::AltmanZDoublePrime).unwrap();
-        let expected_zpp = 6.56 * 0.15 + 3.26 * 0.20 + 6.72 * 0.12 + 1.05 * 1.0;
+        let expected_zpp = 3.4924;
         assert!((zpp.score - expected_zpp).abs() < 1e-12);
     }
 }

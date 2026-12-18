@@ -377,6 +377,9 @@ fn test_curve_parallel_shock_zero_bp() {
 
     let report = engine.apply(&scenario, &mut ctx).unwrap();
     assert_eq!(report.operations_applied, 1);
+    let unchanged = market.get_discount("USD_SOFR").unwrap();
+    assert_eq!(unchanged.df(0.0).unwrap(), 1.0);
+    assert_eq!(unchanged.df(1.0).unwrap(), 0.98);
 }
 
 #[test]

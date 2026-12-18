@@ -2,34 +2,16 @@ use super::*;
 use crate::cmo::types::CmoTranche;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::DateExt;
+const MONTH: f64 = 0.083_333_333_333_333_33;
 const PAYMENT: Date = time::macros::date!(2024 - 02 - 25);
 fn pac_plan(amount: f64) -> crate::cmo::PacSchedule {
     use crate::cmo::{PacPayment, PacSchedule};
     PacSchedule {
-        payments: (0..12)
-            .map(|month| PacPayment {
-                date: PAYMENT.add_months(month).expect("payment date"),
-                principal: amount,
-            })
-            .collect(),
+        payments: vec![PacPayment {
+            date: PAYMENT,
+            principal: amount,
+        }],
         collar: super::super::types::PacCollar::standard(),
-    }
-}
-
-impl CmoWaterfallPeriodResult {
-    fn total_principal(&self) -> f64 {
-        self.allocations.iter().map(|a| a.principal).sum()
-    }
-
-    fn total_scheduled_principal(&self) -> f64 {
-        self.allocations.iter().map(|a| a.scheduled_principal).sum()
-    }
-
-    fn total_prepayment_principal(&self) -> f64 {
-        self.allocations
-            .iter()
-            .map(|a| a.prepayment_principal)
-            .sum()
     }
 }
 
@@ -54,7 +36,7 @@ fn io_accrues_on_current_notional_and_amortizes_with_collateral() {
         0.0,
         1_000.0,
         0.5,
-        1.0 / 12.0,
+        MONTH,
         PAYMENT,
     )
     .expect("valid execute_waterfall_with_principal_breakdown fixture");
@@ -65,7 +47,7 @@ fn io_accrues_on_current_notional_and_amortizes_with_collateral() {
         .find(|x| x.tranche_id == "IO")
         .expect("IO allocation");
     assert!(
-        (io.interest - 70_000.0 * 0.04 / 12.0).abs() < 1e-9,
+        (io.interest - 233.333_333_333_333_34).abs() < 1e-9,
         "IO interest must accrue on its current notional, got {}",
         io.interest
     );
@@ -105,7 +87,7 @@ fn test_po_strip_does_not_starve_senior_tranche() {
         0.0,
         5_000.0,
         1.0,
-        1.0 / 12.0,
+        MONTH,
         PAYMENT,
     )
     .expect("valid waterfall fixture");
@@ -180,7 +162,7 @@ fn test_order_permutation_scheduled_prepayment_identical() {
         3_000.0,
         5_000.0,
         1.0,
-        1.0 / 12.0,
+        MONTH,
         PAYMENT,
     )
     .expect("valid execute_waterfall_with_principal_breakdown fixture");
@@ -203,57 +185,27 @@ fn test_order_permutation_scheduled_prepayment_identical() {
         3_000.0,
         5_000.0,
         1.0,
-        1.0 / 12.0,
+        MONTH,
         PAYMENT,
     )
     .expect("valid execute_waterfall_with_principal_breakdown fixture");
 
-    let find = |res: &CmoWaterfallPeriodResult, id: &str| {
-        res.allocations
-            .iter()
-            .find(|a| a.tranche_id == id)
-            .map(|a| (a.scheduled_principal, a.prepayment_principal))
-            .expect("tranche not found")
-    };
-
-    let (pac_sched_a, pac_prepay_a) = find(&result_a, "PAC");
-    let (pac_sched_b, pac_prepay_b) = find(&result_b, "PAC");
-    let (sr_sched_a, sr_prepay_a) = find(&result_a, "SR");
-    let (sr_sched_b, sr_prepay_b) = find(&result_b, "SR");
-
-    const TOL: f64 = 1e-9;
-    assert!(
-        (pac_sched_a - pac_sched_b).abs() < TOL,
-        "PAC scheduled_principal differs by order: order=[SR,PAC] gave {pac_sched_a}, \
-         order=[PAC,SR] gave {pac_sched_b}"
-    );
-    assert!(
-        (pac_prepay_a - pac_prepay_b).abs() < TOL,
-        "PAC prepayment_principal differs by order: order=[SR,PAC] gave {pac_prepay_a}, \
-         order=[PAC,SR] gave {pac_prepay_b}"
-    );
-    assert!(
-        (sr_sched_a - sr_sched_b).abs() < TOL,
-        "SR scheduled_principal differs by order: order=[SR,PAC] gave {sr_sched_a}, \
-         order=[PAC,SR] gave {sr_sched_b}"
-    );
-    assert!(
-        (sr_prepay_a - sr_prepay_b).abs() < TOL,
-        "SR prepayment_principal differs by order: order=[SR,PAC] gave {sr_prepay_a}, \
-         order=[PAC,SR] gave {sr_prepay_b}"
-    );
-
-    // The per-tranche totals should also agree with the pool buckets.
-    assert!(
-        (result_a.total_scheduled_principal() - 6_000.0).abs() < 1e-9,
-        "total scheduled should equal pool's 6,000, got {}",
-        result_a.total_scheduled_principal()
-    );
-    assert!(
-        (result_a.total_prepayment_principal() - 3_000.0).abs() < 1e-9,
-        "total prepayment should equal pool's 3,000, got {}",
-        result_a.total_prepayment_principal()
-    );
+    for result in [result_a, result_b] {
+        assert_eq!(result.allocations.len(), 2);
+        for (id, principal, scheduled, prepaid) in [
+            ("PAC", 4_000.0, 4_000.0, 0.0),
+            ("SR", 5_000.0, 2_000.0, 3_000.0),
+        ] {
+            let a = result
+                .allocations
+                .iter()
+                .find(|a| a.tranche_id == id)
+                .expect("tranche");
+            assert!((a.principal - principal).abs() < 1e-9);
+            assert!((a.scheduled_principal - scheduled).abs() < 1e-9);
+            assert!((a.prepayment_principal - prepaid).abs() < 1e-9);
+        }
+    }
 }
 
 /// Hand-computed accrual (Z) pin: A (current-pay) + Z over two periods.
@@ -290,7 +242,7 @@ fn accrual_z_pin_hand_computed() {
         0.0,
         900.0,
         1.0,
-        1.0 / 12.0,
+        MONTH,
         PAYMENT,
     )
     .expect("valid execute_waterfall_with_principal_breakdown fixture");
@@ -323,7 +275,7 @@ fn accrual_z_pin_hand_computed() {
     );
     assert!((a1.ending_balance - 98_700.0).abs() < tol);
     assert!(
-        (z1.ending_balance - 60_000.0 * 1.005).abs() < tol,
+        (z1.ending_balance - 60_300.0).abs() < tol,
         "Z balance accretes at (1 + coupon/12), got {}",
         z1.ending_balance
     );
@@ -336,7 +288,7 @@ fn accrual_z_pin_hand_computed() {
         0.0,
         900.0,
         1.0,
-        1.0 / 12.0,
+        MONTH,
         PAYMENT,
     )
     .expect("valid execute_waterfall_with_principal_breakdown fixture");
@@ -355,7 +307,7 @@ fn accrual_z_pin_hand_computed() {
     assert!((a2.principal - 1_301.50).abs() < tol);
     assert!((a2.ending_balance - 97_398.50).abs() < tol);
     assert!(
-        (z2.ending_balance - 60_000.0 * 1.005 * 1.005).abs() < tol,
+        (z2.ending_balance - 60_601.5).abs() < tol,
         "Z balance = 60,000 × 1.005², got {}",
         z2.ending_balance
     );
@@ -389,7 +341,7 @@ fn accrual_transition_to_current_pay() {
         0.0,
         400.0,
         1.0,
-        1.0 / 12.0,
+        MONTH,
         PAYMENT,
     )
     .expect("valid execute_waterfall_with_principal_breakdown fixture");
@@ -425,7 +377,7 @@ fn accrual_transition_to_current_pay() {
         0.0,
         310.0,
         1.0,
-        1.0 / 12.0,
+        MONTH,
         PAYMENT,
     )
     .expect("valid execute_waterfall_with_principal_breakdown fixture");
@@ -467,7 +419,7 @@ fn accrual_shortfall_accretes_only_funded_amount() {
         0.0,
         600.0,
         1.0,
-        1.0 / 12.0,
+        MONTH,
         PAYMENT,
     )
     .expect("valid execute_waterfall_with_principal_breakdown fixture");
@@ -499,12 +451,9 @@ fn accrual_shortfall_accretes_only_funded_amount() {
     assert!(r.residual_interest.abs() < tol);
 }
 
-/// Per-period cash conservation with a Z tranche: total cash distributed
-/// to tranches plus residuals equals total collateral cash received. The
-/// accretion-directed principal is not new money — it is interest
-/// collections redirected — so
-/// `Σ tranche interest + Σ tranche principal + residual_interest +
-///  residual_principal == collateral principal + collateral interest`.
+/// Fixed rows from the monthly Z accretion schedule. The initial coupon
+/// redirects interest to A. A retires in month 24, B in month 38, and Z
+/// converts to current pay in month 39 before retiring in month 50.
 #[test]
 fn accrual_cash_conservation_per_period() {
     let tranches = vec![
@@ -514,40 +463,94 @@ fn accrual_cash_conservation_per_period() {
     ];
     let mut waterfall = CmoWaterfall::new(tranches);
 
-    // Run enough periods to cross the A and B retirements.
-    for period in 0..120 {
-        let scheduled = 1_500.0;
-        let prepay = 500.0;
-        let interest = 450.0;
-        let r = execute_waterfall_with_principal_breakdown(
-            &mut waterfall,
-            scheduled,
-            prepay,
-            interest,
-            1.0,
-            1.0 / 12.0,
-            PAYMENT,
-        )
-        .expect("valid execute_waterfall_with_principal_breakdown fixture");
-        let cash_out: f64 = r.allocations.iter().map(|a| a.interest + a.principal).sum();
-        let cash_in = scheduled + prepay + interest;
-        assert!(
-            (cash_out + r.residual_interest + r.residual_principal - cash_in).abs() < 1e-6,
-            "period {period}: cash out {cash_out} + residuals ({}, {}) != cash in {cash_in}",
-            r.residual_interest,
-            r.residual_principal
+    let mut periods = Vec::new();
+    for month in 0..120 {
+        let payment = PAYMENT.add_months(month).expect("monthly payment");
+        periods.push(
+            execute_waterfall_with_principal_breakdown(
+                &mut waterfall,
+                1_500.0,
+                500.0,
+                450.0,
+                1.0,
+                MONTH,
+                payment,
+            )
+            .expect("monthly distribution"),
         );
-        // Scheduled/prepay breakdown stays consistent with the total.
-        let breakdown: f64 = r
+    }
+    // Independent dollar ledger at each change of pay priority. The
+    // accrual balance compounds at 0.5% monthly during the lockout.
+    for (period, id, interest, principal, scheduled, prepay, ending) in [
+        (0, "A", 208.333_333_333, 2_100.0, 1_600.0, 500.0, 47_900.0),
+        (0, "B", 137.5, 0.0, 0.0, 0.0, 30_000.0),
+        (0, "Z", 0.0, 0.0, 0.0, 0.0, 20_100.0),
+        (
+            23,
+            "A",
+            6.537_331_99,
+            1_568.959_677_505,
+            1_197.547_653_354,
+            371.412_024_151,
+            0.0,
+        ),
+        (
+            23,
+            "B",
+            137.5,
+            543.195_524_108,
+            414.607_548_259,
+            128.587_975_849,
+            29_456.804_475_892,
+        ),
+        (23, "Z", 0.0, 0.0, 0.0, 0.0, 22_543.195_524_108),
+        (
+            37,
+            "B",
+            8.922_473_317,
+            1_946.721_451_049,
+            1_487.646_719_282,
+            459.074_731_767,
+            0.0,
+        ),
+        (
+            37,
+            "Z",
+            0.0,
+            173.544_941_695,
+            132.619_673_463,
+            40.925_268_233,
+            24_000.0,
+        ),
+        (38, "Z", 120.0, 2_000.0, 1_500.0, 500.0, 22_000.0),
+        (49, "Z", 10.0, 2_000.0, 1_500.0, 500.0, 0.0),
+    ] {
+        let row = periods[period]
             .allocations
             .iter()
-            .map(|a| a.scheduled_principal + a.prepayment_principal)
-            .sum();
-        assert!(
-            (breakdown - r.total_principal()).abs() < 1e-6,
-            "period {period}: scheduled+prepay {breakdown} != principal {}",
-            r.total_principal()
-        );
+            .find(|a| a.tranche_id == id)
+            .expect("distribution");
+        assert!((row.interest - interest).abs() < 1e-6);
+        assert!((row.principal - principal).abs() < 1e-6);
+        assert!((row.scheduled_principal - scheduled).abs() < 1e-6);
+        assert!((row.prepayment_principal - prepay).abs() < 1e-6);
+        assert!((row.ending_balance - ending).abs() < 1e-6);
+    }
+    for (period, interest) in [
+        (0, 4.166_666_667),
+        (23, 193.807_466_398),
+        (37, 320.811_133_938),
+        (38, 330.0),
+        (49, 440.0),
+    ] {
+        assert!((periods[period].residual_interest - interest).abs() < 1e-6);
+    }
+    for row in &periods[..50] {
+        assert!(row.residual_principal.abs() < 1e-6);
+    }
+    for row in &periods[50..] {
+        assert!((row.residual_principal - 2_000.0).abs() < 1e-6);
+        assert!((row.residual_interest - 450.0).abs() < 1e-6);
     }
 }
 
@@ -579,54 +582,25 @@ fn test_residual_conservation_scheduled_prepayment() {
         prepayment_pool,
         0.0, // interest irrelevant here
         1.0,
-        1.0 / 12.0,
+        MONTH,
         PAYMENT,
     )
     .expect("valid execute_waterfall_with_principal_breakdown fixture");
 
-    // Residual must be positive (most principal undistributed).
-    assert!(
-        result.residual_principal > 0.0,
-        "expected residual principal > 0, got {}",
-        result.residual_principal
-    );
-
-    let total_distributed = result.total_principal();
-    let tol = 1e-9;
-
-    // Conservation: scheduled + prepayment == total distributed.
-    assert!(
-        (result.total_scheduled_principal() + result.total_prepayment_principal()
-            - total_distributed)
-            .abs()
-            < tol,
-        "scheduled {} + prepayment {} != distributed {total_distributed}",
-        result.total_scheduled_principal(),
-        result.total_prepayment_principal()
-    );
-
-    // Each bucket must not exceed the pool amount.
-    assert!(
-        result.total_scheduled_principal() <= scheduled_pool + tol,
-        "distributed scheduled {} exceeds pool scheduled {scheduled_pool}",
-        result.total_scheduled_principal()
-    );
-    assert!(
-        result.total_prepayment_principal() <= prepayment_pool + tol,
-        "distributed prepayment {} exceeds pool prepayment {prepayment_pool}",
-        result.total_prepayment_principal()
-    );
-
-    // Both buckets are strictly positive (since 1,500 < 10,000 total the
-    // distribution is non-trivial in both dimensions).
-    assert!(
-        result.total_scheduled_principal() > 0.0,
-        "expected some scheduled principal distributed"
-    );
-    assert!(
-        result.total_prepayment_principal() > 0.0,
-        "expected some prepayment principal distributed"
-    );
+    assert!((result.residual_principal - 8_500.0).abs() < 1e-9);
+    assert_eq!(result.allocations.len(), 2);
+    for (id, principal, scheduled, prepaid) in
+        [("A", 1_000.0, 600.0, 400.0), ("B", 500.0, 300.0, 200.0)]
+    {
+        let row = result
+            .allocations
+            .iter()
+            .find(|a| a.tranche_id == id)
+            .expect("distribution");
+        assert!((row.principal - principal).abs() < 1e-9);
+        assert!((row.scheduled_principal - scheduled).abs() < 1e-9);
+        assert!((row.prepayment_principal - prepaid).abs() < 1e-9);
+    }
 }
 
 /// Test 3: PAC excess branch — allocation above PAC schedule is prepayment.
@@ -667,7 +641,7 @@ fn test_pac_excess_over_schedule_labeled_prepayment() {
         prepayment_pool,
         0.0,
         1.0,
-        1.0 / 12.0,
+        MONTH,
         PAYMENT,
     )
     .expect("valid execute_waterfall_with_principal_breakdown fixture");
@@ -703,15 +677,7 @@ fn test_pac_excess_over_schedule_labeled_prepayment() {
         pac.prepayment_principal
     );
 
-    // Both pool buckets conserved.
-    let tol = 1e-9;
-    assert!(
-        (result.total_scheduled_principal() + result.total_prepayment_principal() - 12_000.0).abs()
-            < tol,
-        "scheduled {} + prepayment {} should equal 12,000",
-        result.total_scheduled_principal(),
-        result.total_prepayment_principal()
-    );
+    assert!(result.residual_principal.abs() < 1e-9);
 }
 
 /// Finding 16 (broken PAC): once the support tranche is exhausted, excess
@@ -742,7 +708,7 @@ fn broken_pac_excess_principal_accelerates_pac() {
         6_000.0,
         1_000.0,
         1.0,
-        1.0 / 12.0,
+        MONTH,
         PAYMENT,
     )
     .expect("valid execute_waterfall_with_principal_breakdown fixture");
@@ -768,12 +734,10 @@ fn broken_pac_excess_principal_accelerates_pac() {
         "broken PAC must absorb the excess beyond schedule (4,000 + 4,000), got {}",
         pac.principal
     );
-    // Conservation: every dollar of pool principal reaches a tranche.
-    assert!(
-        (result.total_principal() - 10_000.0).abs() < 1e-9,
-        "tranche principal must equal collateral principal, got {}",
-        result.total_principal()
-    );
+    assert!((pac.scheduled_principal - 4_000.0).abs() < 1e-9);
+    assert!((pac.prepayment_principal - 4_000.0).abs() < 1e-9);
+    assert!(sup.scheduled_principal.abs() < 1e-9);
+    assert!((sup.prepayment_principal - 2_000.0).abs() < 1e-9);
     assert!(
         result.residual_principal.abs() < 1e-9,
         "no residual principal while tranches are outstanding, got {}",
@@ -821,7 +785,7 @@ fn test_pac_scheduled_principal_labeled_scheduled_regardless_of_order() {
         3_000.0, // prepayment
         5_000.0, // interest
         1.0,
-        1.0 / 12.0,
+        MONTH,
         PAYMENT,
     )
     .expect("valid execute_waterfall_with_principal_breakdown fixture");
@@ -842,7 +806,7 @@ fn test_pac_scheduled_principal_labeled_scheduled_regardless_of_order() {
     // covers it), NOT prepayment. The buggy shared counter labels most
     // of it prepayment because SR consumed `remaining_scheduled_principal`.
     assert!(
-        (pac.scheduled_principal - pac.principal).abs() < 1.0,
+        (pac.scheduled_principal - 4_000.0).abs() < 1.0,
         "PAC principal {} should be labeled scheduled, but scheduled_principal={} \
          prepayment_principal={}",
         pac.principal,
@@ -869,16 +833,8 @@ fn test_pac_scheduled_principal_labeled_scheduled_regardless_of_order() {
         "support SR should be labeled 2,000 scheduled, got {}",
         sr.scheduled_principal
     );
-    assert!(
-        (result.total_scheduled_principal() - 6_000.0).abs() < 1.0,
-        "total scheduled principal should equal the pool's 6,000, got {}",
-        result.total_scheduled_principal()
-    );
-    assert!(
-        (result.total_prepayment_principal() - 3_000.0).abs() < 1.0,
-        "total prepayment principal should equal the pool's 3,000, got {}",
-        result.total_prepayment_principal()
-    );
+    assert!((sr.prepayment_principal - 3_000.0).abs() < 1e-9);
+    assert!(result.residual_principal.abs() < 1e-9);
 }
 
 mod dated_pac_regressions {
@@ -918,7 +874,7 @@ mod dated_pac_regressions {
             0.0,
             0.0,
             1.0,
-            1.0 / 12.0,
+            MONTH,
             date!(2025 - 02 - 25),
         )
         .expect("waterfall");
@@ -940,22 +896,18 @@ mod dated_pac_regressions {
             30.0,
             0.0,
             1.0,
-            1.0 / 12.0,
+            MONTH,
             date!(2025 - 02 - 25),
         )
         .expect("waterfall");
         assert_eq!(result.allocations[0].principal, 10.0);
         assert_eq!(result.allocations[1].principal, 30.0);
         assert_eq!(result.allocations[2].principal, 10.0);
-        assert!((result.total_scheduled_principal() - 40.0).abs() < 1e-12);
-        assert!((result.total_prepayment_principal() - 10.0).abs() < 1e-12);
-        for allocation in &result.allocations {
-            assert!(
-                (allocation.scheduled_principal + allocation.prepayment_principal
-                    - allocation.principal)
-                    .abs()
-                    < 1e-12
-            );
-        }
+        assert_eq!(result.allocations[0].scheduled_principal, 10.0);
+        assert_eq!(result.allocations[0].prepayment_principal, 0.0);
+        assert_eq!(result.allocations[1].scheduled_principal, 30.0);
+        assert_eq!(result.allocations[1].prepayment_principal, 0.0);
+        assert_eq!(result.allocations[2].scheduled_principal, 0.0);
+        assert_eq!(result.allocations[2].prepayment_principal, 10.0);
     }
 }

@@ -335,7 +335,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/impaired_ecl_result.schema.json",
-      "bytes": 42538,
+      "bytes": 42615,
       "kind": "output",
       "path": "schemas/statements_analytics/1/impaired_ecl_result.schema.json",
       "summary": "Signed recovery shortfall and nonnegative credit-impaired allowance.",
@@ -353,7 +353,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/impaired_exposure.schema.json",
-      "bytes": 39499,
+      "bytes": 39576,
       "kind": "input",
       "path": "schemas/statements_analytics/1/impaired_exposure.schema.json",
       "summary": "Sourced carrying exposure, qualified report date, original effective rate and clock.",
@@ -722,7 +722,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/weighted_impaired_ecl_result.schema.json",
-      "bytes": 48120,
+      "bytes": 48197,
       "kind": "output",
       "path": "schemas/statements_analytics/1/weighted_impaired_ecl_result.schema.json",
       "summary": "Weighted impairment and dated recovery scenario contributions.",

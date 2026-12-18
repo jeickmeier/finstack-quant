@@ -97,7 +97,7 @@ test('core namespace exports HazardCurve as a live constructor', () => {
   assert.equal(hz.baseDate, '2025-01-01');
   assert.ok(Math.abs(hz.recoveryRate - 0.4) < 1e-12);
   // S(t) = exp(-0.02 t) for a flat 200bp intensity.
-  assert.ok(Math.abs(hz.sp(1.0) - Math.exp(-0.02)) < 1e-9);
+  assert.ok(Math.abs(hz.sp(1.0) - 0.9801986733067553) < 1e-9);
   assert.ok(Math.abs(hz.hazardRate(1.0) - 0.02) < 1e-9);
 });
 
@@ -151,10 +151,10 @@ test('computeBilateralXva folds MVA into total_xva', () => {
   assert.ok(Math.abs(result.cva) < 1e-12);
   assert.ok(Math.abs(result.dva) < 1e-12);
   assert.ok(Math.abs(result.mva - 10_000.0) < 1e-6);
-  assert.ok(result.fva > 0.0);
-  assert.ok(
-    Math.abs(result.total_xva - (result.cva - result.dva + result.fva + result.mva)) < 1e-9
-  );
+  // Funding the same USD 1m unsecured exposure for two years costs
+  // another USD 10k. The 1e-9 USD bound covers floating-point addition.
+  assert.ok(Math.abs(result.fva - 10_000) < 1e-9);
+  assert.ok(Math.abs(result.total_xva - 20_000) < 1e-9);
 });
 
 test('computeBilateralXva uses the exposed ENE when IM funding is selected', () => {
@@ -177,8 +177,17 @@ test('computeBilateralXva uses the exposed ENE when IM funding is selected', () 
     })
   );
 
-  assert.ok(withoutIm.dva > 0.0);
-  assert.equal(withIm.dva, withoutIm.dva);
+  // Own default mass over two years at 3% is .05823546641575.
+  // The 60% loss on USD 1m is a desk benefit with zero funding cost.
+  for (const result of [withoutIm, withIm]) {
+    assert.equal(result.cva, 0);
+    assert.ok(Math.abs(result.dva - 34_941.279849450766) < 1e-9);
+    assert.ok(Math.abs(result.total_xva + 34_941.279849450766) < 1e-9);
+  }
+  assert.equal(withIm.fva, 0);
+  assert.equal(withIm.mva, 0);
+  assert.equal(withoutIm.fva, undefined);
+  assert.equal(withoutIm.mva, undefined);
 });
 
 test('computeBilateralXva rejects an IM/exposure horizon mismatch', () => {
@@ -214,9 +223,11 @@ test('computeBilateralXva omits uncomputed legs without funding', () => {
   // Optional legs are skipped on the wire when not computed.
   assert.equal(result.fva, undefined);
   assert.equal(result.mva, undefined);
-  assert.ok(result.cva > 0.0);
-  // With no funding legs, the all-in total is CVA minus DVA.
-  assert.ok(Math.abs(result.total_xva - (result.cva - result.dva)) < 1e-12);
+  // Annual 2% default increments times midpoint own survival at 3%
+  // and USD 600k loss, evaluated offline. Only CVA is nonzero.
+  assert.ok(Math.abs(result.cva - 22_839.590605944275) < 1e-9);
+  assert.equal(result.dva, 0);
+  assert.ok(Math.abs(result.total_xva - 22_839.590605944275) < 1e-9);
 });
 
 test('computeBilateralXva throws on an out-of-range recovery rate', () => {
@@ -324,7 +335,15 @@ test('a Merton-calibrated hazard curve feeds computeBilateralXva through HazardC
   assert.equal(hz.id, 'CPTY-MERTON');
   assert.equal(hz.toJson(), core.HazardCurve.fromJson(hz.toJson()).toJson());
   const result = margin.computeBilateralXva(exposureJson, hz, hz, flatDiscount(), 0.4, 0.4);
-  assert.ok(result.cva > 0, `cva ${result.cva}`);
+  // Independent normal CDF of Merton d2 at years 1 and 3 and
+  // log-linear survival at year 2. Equal intensities split the two-year
+  // joint default mass equally. Allow 1e-6 USD for CDF roundoff.
+  assert.ok(Math.abs(hz.sp(1) - 0.8333714675540299) < 1e-12);
+  assert.ok(Math.abs(hz.sp(2) - 0.7856236324168384) < 1e-12);
+  assert.ok(Math.abs(hz.sp(3) - 0.7406114990033691) < 1e-12);
+  assert.ok(Math.abs(result.cva - 114_838.6524564517) < 1e-6);
+  assert.equal(result.dva, 0);
+  assert.ok(Math.abs(result.total_xva - 114_838.6524564517) < 1e-6);
 });
 
 test('HazardCurve JSON round trip and members pass through Rust', () => {
@@ -343,7 +362,10 @@ test('HazardCurve JSON round trip and members pass through Rust', () => {
   assert.equal(hz.issuer, 'ACME');
   assert.equal(hz.seniority, 'senior');
   assert.equal(hz.currency.toString(), 'USD');
-  assert.ok(Math.abs(hz.defaultProb(1.0, 5.0) - (hz.sp(1.0) - hz.sp(5.0))) < 1e-15);
+  // One year at 2%, then four at 3%. Integrated hazards .02 and .14.
+  assert.ok(Math.abs(hz.sp(1) - 0.9801986733067553) < 1e-15);
+  assert.ok(Math.abs(hz.sp(5) - 0.8693582353988059) < 1e-15);
+  assert.ok(Math.abs(hz.defaultProb(1.0, 5.0) - 0.1108404379079494) < 1e-15);
   assert.throws(
     () => hz.defaultProb(5.0, 1.0),
     (error) => error.kind === 'validation'
@@ -354,7 +376,7 @@ test('HazardCurve JSON round trip and members pass through Rust', () => {
   assert.equal(new core.HazardCurve(hazardOptions([1.0, 0.02], 0.4)).currency, undefined);
 
   const flat = core.HazardCurve.flat('F', '2025-01-01', 0.02, 0.4, 'act_365f');
-  assert.ok(Math.abs(flat.sp(5.0) - Math.exp(-0.1)) < 1e-12);
+  assert.ok(Math.abs(flat.sp(5.0) - 0.9048374180359595) < 1e-12);
   const pillars = core.HazardCurve.fromSurvivalProbs(
     'S',
     '2025-01-01',
@@ -376,17 +398,22 @@ test('unilateral computeCva / computeDva / computeFva match the Rust closed form
   const profile = { ...exposure, ene: [5e5, 5e5, 5e5] };
   const hazard = new core.HazardCurve(hazardOptions([30.0, 0.02], 0.4, 'CPTY'));
   const discount = flatDiscount();
-  const defaultProb = 1 - Math.exp(-0.04);
+  // Flat 200bp intensity for two years, LGD 60%, EPE USD 1m and
+  // ENE USD 500k. The FVA legs use 50bp and 25bp respectively.
+  assert.ok(Math.abs(hazard.defaultProb(0, 2) - 0.0392105608476768) < 1e-15);
   try {
     const cva = margin.computeCva(profile, hazard, discount, 0.4);
-    assert.ok(Math.abs(cva.cva - 0.6 * 1e6 * defaultProb) < 1e-6, String(cva.cva));
     assert.ok(Math.abs(cva.cva - 23_526.336_508_606) < 1e-6);
-    assert.equal(cva.total_xva, cva.cva);
-    assert.equal(cva.dva ?? null, null);
-    assert.equal(margin.computeCva(JSON.stringify(profile), hazard, discount, 0.4).cva, cva.cva);
+    assert.ok(Math.abs(cva.total_xva - 23_526.336_508_606) < 1e-6);
+    assert.equal(cva.dva, undefined);
+    assert.ok(
+      Math.abs(
+        margin.computeCva(JSON.stringify(profile), hazard, discount, 0.4).cva - 23_526.336_508_606
+      ) < 1e-6
+    );
 
     const dva = margin.computeDva(profile, hazard, discount, 0.4);
-    assert.ok(Math.abs(dva - 0.6 * 5e5 * defaultProb) < 1e-6, String(dva));
+    assert.ok(Math.abs(dva - 11_763.168254303047) < 1e-6, String(dva));
     const fva = margin.computeFva(profile, discount, 50, 25);
     assert.ok(Math.abs(fva - 7_500) < 1e-6, String(fva));
 

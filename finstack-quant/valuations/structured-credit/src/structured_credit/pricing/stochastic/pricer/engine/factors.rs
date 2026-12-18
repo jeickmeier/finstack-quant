@@ -94,12 +94,6 @@ impl StochasticPricer {
         }
     }
 
-    /// Monthly factor autocorrelation `φ = e^{−κ/12}`.
-    #[cfg(test)]
-    pub(super) fn factor_phi(&self) -> f64 {
-        (-self.factor_mean_reversion() / 12.0).exp()
-    }
-
     /// Normalizing divisor that keeps the aggregated period factor `N(0,1)`.
     ///
     /// The period-representative systematic factor is `Z_period = (Σ Zₘ)/s`.

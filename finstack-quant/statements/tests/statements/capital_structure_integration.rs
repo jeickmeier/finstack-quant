@@ -2,13 +2,11 @@
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, build_periods};
-use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_statements::capital_structure::build_instrument_from_spec;
 use finstack_quant_statements::types::{DebtInstrumentSpec, FinancialStatementInstrument};
-use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::{PayReceive, fixed_income::bond::Bond};
 use time::Month;
 
@@ -70,14 +68,6 @@ fn test_build_instrument_from_swap_spec() {
 
 #[test]
 fn test_reporting_totals_sum_without_fx_when_same_currency() {
-    use indexmap::IndexMap;
-    use std::sync::Arc;
-
-    let market_ctx = MarketContext::new();
-    let periods = build_periods("2025M1..M1", None)
-        .expect("valid periods")
-        .into_periods();
-
     let issue = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
     let maturity = Date::from_calendar_date(2030, Month::January, 1).expect("valid date");
 
@@ -103,12 +93,13 @@ fn test_reporting_totals_sum_without_fx_when_same_currency() {
     )
     .expect("bond_2");
 
-    let mut instruments: IndexMap<String, Arc<dyn Instrument>> = IndexMap::new();
-    instruments.insert("BOND-1".to_string(), Arc::new(bond_1));
-    instruments.insert("BOND-2".to_string(), Arc::new(bond_2));
-
-    let cashflows = support::aggregate_period_flows(&instruments, &periods, &market_ctx, issue)
-        .expect("aggregate cashflows");
+    let cashflows = support::bond_flows(
+        [("BOND-1", bond_1), ("BOND-2", bond_2)],
+        "2025M1..M1",
+        issue,
+    );
+    assert_eq!(cashflows.reporting_currency, Some(Currency::USD));
+    assert_eq!(cashflows.by_instrument.len(), 2);
 
     let period_id =
         finstack_quant_core::dates::PeriodId::month(2025, 1).expect("valid period fixture");
@@ -129,12 +120,10 @@ fn test_reporting_totals_sum_without_fx_when_same_currency() {
     let total_accrued = cashflows
         .get_component("accrued_interest", "total", &period_id)
         .expect("total accrued");
-    assert!(
-        (total_accrued - (a1 + a2)).abs() < 1e-9,
-        "total accrued should sum per-instrument accrued. total={}, sum={}",
-        total_accrued,
-        a1 + a2
-    );
+    // January 31, 30/360 on USD 1m at 5% and USD 2m at 6%.
+    assert!((a1 - 4166.666666666667).abs() < 1e-9);
+    assert!((a2 - 10000.0).abs() < 1e-9);
+    assert!((total_accrued - 14166.666666666666).abs() < 1e-9);
 }
 
 #[test]

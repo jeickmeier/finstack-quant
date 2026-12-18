@@ -258,7 +258,10 @@ fn triangular_bumps_preserve_signed_prices() {
 
 #[test]
 fn triangular_bumps_include_the_origin_when_the_wing_has_support() {
-    for curve in [sample_wti_curve(), sample_vix_curve()] {
+    for (curve, origin, peak, boundary) in [
+        (sample_wti_curve(), 77., 78.5, 77.2),
+        (sample_vix_curve(), 20.5, 22., 21.5),
+    ] {
         let bumped = curve
             .apply_bump(BumpSpec {
                 mode: BumpMode::Additive,
@@ -271,12 +274,9 @@ fn triangular_bumps_include_the_origin_when_the_wing_has_support() {
                 },
             })
             .unwrap();
-        assert_eq!(bumped.price(0.0).unwrap(), curve.price(0.0).unwrap() + 2.0);
-        assert_eq!(
-            bumped.price(0.25).unwrap(),
-            curve.price(0.25).unwrap() + 2.0
-        );
-        assert_eq!(bumped.price(0.5).unwrap(), curve.price(0.5).unwrap());
+        assert_eq!(bumped.price(0.0).unwrap(), origin);
+        assert_eq!(bumped.price(0.25).unwrap(), peak);
+        assert_eq!(bumped.price(0.5).unwrap(), boundary);
     }
 }
 
@@ -549,7 +549,15 @@ fn dated_price_curve_uses_calendar_clock() {
     assert!(PriceCurve::from_dates("WTI", base, &points, conventions.clone()).is_err());
     conventions.calendar_id = Some("nyse".into());
     let curve = PriceCurve::from_dates("WTI", base, &points, conventions.clone()).unwrap();
-    assert_eq!(curve.knots(), &[0., 20. / 252.]);
+    // Twenty NYSE days. January 9 and January 20 were exchange holidays.
+    assert_eq!(
+        finstack_quant_core::dates::calendar_by_id_strict("nyse")
+            .unwrap()
+            .count_business_days(base, date!(2025 - 02 - 03))
+            .unwrap(),
+        20
+    );
+    assert_eq!(curve.knots(), &[0., 0.07936507936507936]);
     assert!(
         PriceCurve::from_dates(
             "WTI",

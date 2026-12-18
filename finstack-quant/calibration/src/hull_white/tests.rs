@@ -1,6 +1,4 @@
 use crate::solver::traits::GlobalSolveTarget;
-use finstack_quant_core::math::piecewise::PiecewiseConstantCurve;
-use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_models::rates::hull_white::{HullWhiteCalibrationParams, HullWhiteParams};
 
 use super::cap_floor::solve_cap_floor_sigma_for_fixed_kappa;
@@ -13,39 +11,8 @@ use super::targets::{
     HullWhiteSwaptionTarget, KAPPA_MAX, KAPPA_MIN, PreparedSwaption, SwaptionPayoff,
 };
 use super::*;
-use finstack_quant_models::rates::hull_white::{
-    hw_b, hw1f_caplet_forward_rate_normal_vol, hw1f_convexity_adjustment,
-};
+use finstack_quant_models::rates::hull_white::{hw_b, hw1f_convexity_adjustment};
 
-/// Cap/floor shape for the synthetic-schedule HW1F test helpers below.
-#[derive(Clone, Copy)]
-struct CapFloorPriceSpec {
-    maturity: f64,
-    strike: f64,
-    is_cap: bool,
-    frequency: SwapFrequency,
-}
-
-impl CapFloorPriceSpec {
-    fn new(maturity: f64, strike: f64, is_cap: bool, frequency: SwapFrequency) -> Self {
-        Self {
-            maturity,
-            strike,
-            is_cap,
-            frequency,
-        }
-    }
-
-    fn from_quote(quote: &CapFloorQuote, frequency: SwapFrequency) -> Self {
-        Self::new(quote.maturity, quote.strike, quote.is_cap, frequency)
-    }
-
-    fn schedule(&self) -> CapFloorSchedule {
-        CapFloorSchedule::synthetic(self.maturity, self.frequency)
-    }
-}
-
-/// Flat-normal-vol cap/floor price on a synthetic schedule.
 fn bachelier_cap_floor_price(
     discount_df: &(dyn Fn(f64) -> f64 + Sync),
     forward_df: &(dyn Fn(f64) -> f64 + Sync),
@@ -67,46 +34,6 @@ fn bachelier_cap_floor_price(
 }
 
 /// Exact constant-sigma HW1F cap/floor price (caplets as zero-coupon bond options).
-fn hw1f_cap_floor_price(
-    kappa: f64,
-    sigma: f64,
-    discount_df: &(dyn Fn(f64) -> f64 + Sync),
-    forward_df: &(dyn Fn(f64) -> f64 + Sync),
-    spec: CapFloorPriceSpec,
-) -> f64 {
-    let periods: Vec<_> = cap_floor_periods(spec.maturity, spec.frequency)
-        .map(|(start, end, accrual)| (start, start, end, end, accrual))
-        .collect();
-    finstack_quant_models::rates::hull_white::hw1f_cap_floor_price(
-        &HullWhiteParams::constant(kappa, sigma).expect("model"),
-        &|t| Ok(discount_df(t)),
-        &|t| Ok(forward_df(t)),
-        &periods,
-        spec.strike,
-        spec.is_cap,
-    )
-    .expect("hw1f cap/floor price")
-}
-
-/// Flat normal vol that reproduces the constant-sigma HW1F cap/floor price.
-fn hw1f_cap_floor_implied_normal_vol(
-    kappa: f64,
-    sigma: f64,
-    discount_df: &(dyn Fn(f64) -> f64 + Sync),
-    forward_df: &(dyn Fn(f64) -> f64 + Sync),
-    spec: CapFloorPriceSpec,
-) -> finstack_quant_core::Result<f64> {
-    let target = hw1f_cap_floor_price(kappa, sigma, discount_df, forward_df, spec);
-    scheduled_cap_floor_implied_normal_vol(
-        target,
-        discount_df,
-        forward_df,
-        &spec.schedule(),
-        spec.strike,
-        spec.is_cap,
-    )
-}
-
 #[test]
 fn swap_frequency_display_matches_serde_contract() {
     assert_eq!(SwapFrequency::Annual.to_string(), "annual");
@@ -116,13 +43,20 @@ fn swap_frequency_display_matches_serde_contract() {
 
 /// Flat discount curve at a given continuously compounded rate.
 fn flat_df(rate: f64) -> impl Fn(f64) -> f64 {
-    move |t: f64| (-rate * t).exp()
+    let curve = finstack_quant_core::market_data::term_structures::DiscountCurve::flat(
+        "USD",
+        time::macros::date!(2025 - 01 - 02),
+        rate,
+        finstack_quant_core::dates::DayCount::Act365F,
+    )
+    .expect("flat discount");
+    move |t| curve.df(t).expect("discount factor")
 }
 
 #[test]
 fn cap_floor_conflicting_quotes_keep_all_residuals_in_any_order() {
     let df = flat_df(0.03);
-    let strike = ((0.03_f64 * 0.25).exp() - 1.0) / 0.25;
+    let strike = 0.030112781778135755;
     for vols in [[0.005, 0.015, 0.010], [0.005, 0.010, 0.015]] {
         let quotes: Vec<_> = vols
             .into_iter()
@@ -175,53 +109,13 @@ fn piecewise_cap_floor_bootstrap_recovers_synthetic_segments() {
     let discount = flat_df(0.03);
     let forward = flat_df(0.03);
     let kappa = 0.05;
-    let generated = HullWhiteParams::new(
-        kappa,
-        PiecewiseConstantCurve::new(vec![0.0, 0.75], vec![0.01, 0.02]).expect("schedule"),
-    )
-    .expect("model");
-    let maturities = [1.0, 1.25];
-    let quotes: Vec<CapFloorQuote> = maturities
-        .into_iter()
-        .map(|maturity| {
-            let spec = CapFloorPriceSpec::new(maturity, 0.03, true, SwapFrequency::Quarterly);
-            let target = scheduled_cap_floor_price(
-                &generated,
-                &discount,
-                &forward,
-                &spec.schedule(),
-                spec.strike,
-                spec.is_cap,
-            )
-            .expect("model price");
-            let normal_vol = BrentSolver::new(1.0e-12, 100)
-                .expect("valid solver")
-                .solve_in_bracket(
-                    |vol| {
-                        Ok(bachelier_cap_floor_price(
-                            &discount,
-                            &forward,
-                            maturity,
-                            0.03,
-                            vol,
-                            true,
-                            SwapFrequency::Quarterly,
-                        ) - target)
-                    },
-                    1.0e-8,
-                    1.0,
-                )
-                .expect("implied normal vol");
-            CapFloorQuote {
-                maturity,
-                strike: 0.03,
-                volatility: normal_vol,
-                is_cap: true,
-                is_normal_vol: true,
-            }
-        })
-        .collect();
-
+    // Independently integrated lognormal bond-ratio options with 1% sigma
+    // to 0.75 then 2%. Quarterly resets, spot caplet excluded. Premiums
+    // converted to normal quotes by offline Bachelier inversion.
+    let quotes =
+        [(1.0, 0.009878244534837741), (1.25, 0.010892863311818761)].map(|(maturity, vol)| {
+            CapFloorQuote::new(maturity, 0.03, vol, true, true).expect("cap quote")
+        });
     let (bootstrapped, report) = bootstrap_hull_white_sigma_schedule_to_cap_floors_with_fn(
         &discount,
         &forward,
@@ -283,20 +177,20 @@ fn swaption_price_positive() {
     let df_fn = flat_df(0.03);
     let price = hw1f_swaption_price(0.05, 0.01, &df_fn, 1.0, 5.0, 0.03, 2)
         .expect("valid synthetic swaption");
-    assert!(price > 0.0, "Swaption price should be positive: {price:.6}");
+    // Gaussian exercise-boundary integral, 1y x 5y semiannual, flat 3%.
+    assert!((price - 0.01618876125796101).abs() < 1e-11);
 }
 
 #[test]
 fn swaption_price_monotone_in_sigma() {
     let df_fn = flat_df(0.03);
-    let fwd = {
-        let (_, r) = compute_swap_annuity_and_rate(&df_fn, 1.0, 5.0, 2, None);
-        r
-    };
+    let fwd = 0.030226129231437956;
     let p_low = hw1f_swaption_price(0.05, 0.005, &df_fn, 1.0, 5.0, fwd, 2)
         .expect("valid synthetic swaption");
     let p_high = hw1f_swaption_price(0.05, 0.015, &df_fn, 1.0, 5.0, fwd, 2)
         .expect("valid synthetic swaption");
+    assert!((p_low - 0.007840036028775695).abs() < 1e-11);
+    assert!((p_high - 0.023516466992341743).abs() < 1e-11);
     assert!(
         p_high > p_low,
         "Higher sigma should give higher swaption price: {p_high:.6} vs {p_low:.6}"
@@ -317,27 +211,13 @@ fn swaption_price_monotone_in_sigma() {
 #[test]
 fn item5_hw1f_r_star_extreme_kappa_does_not_explode() {
     let df_fn = flat_df(0.03);
-    let (annuity, fwd) = compute_swap_annuity_and_rate(&df_fn, 1.0, 5.0, 2, None);
-
+    let fwd = 0.030226129231437956;
     for kappa in [1.0e6_f64, 1.0e8, 1.0e10] {
         let price = hw1f_swaption_price(kappa, 0.01, &df_fn, 1.0, 5.0, fwd, 2)
             .expect("valid synthetic swaption");
-        assert!(
-            price.is_finite(),
-            "swaption price must stay finite under extreme kappa={kappa:e}; \
-             the r* Newton step must not explode (got {price})"
-        );
-        assert!(
-            price >= 0.0,
-            "swaption price must be non-negative under extreme kappa={kappa:e}; got {price}"
-        );
-        // A payer swaption is a portfolio of bond puts; its value cannot exceed the
-        // fixed-leg annuity. An exploded r* would blow this bound.
-        assert!(
-            price <= annuity * 1.0001,
-            "swaption price {price} exceeds the annuity bound {annuity} \
-             under extreme kappa={kappa:e} — r* likely exploded"
-        );
+        // With kappa >= one million, the ATM bond-option standard
+        // deviation is bounded by 7.1e-12. Payer tends to zero.
+        assert!((0.0..=1e-11).contains(&price));
     }
 }
 
@@ -347,44 +227,23 @@ fn calibrate_hw1f_round_trip() {
     let true_sigma = 0.01;
     let rate = 0.03;
     let df_fn = flat_df(rate);
-    let ppy = SwapFrequency::SemiAnnual.periods_per_year();
-
-    // Repeated observations still require separate residuals.
-    let swaption_specs: Vec<(f64, f64)> = vec![
-        (1.0, 5.0),
-        (2.0, 5.0),
-        (5.0, 5.0),
-        (1.0, 10.0),
-        (5.0, 10.0),
-        (1.0, 5.0),
-    ];
-
-    let quotes: Vec<SwaptionQuote> = swaption_specs
-        .iter()
-        .map(|&(expiry, tenor)| {
-            let (annuity, fwd_rate) =
-                compute_swap_annuity_and_rate(&df_fn, expiry, tenor, ppy, None);
-            let model_price =
-                hw1f_swaption_price(true_kappa, true_sigma, &df_fn, expiry, tenor, fwd_rate, ppy)
-                    .expect("valid synthetic swaption");
-
-            let normal_vol = if annuity > 1e-15 && expiry > 0.0 {
-                let approx_vol =
-                    model_price / (annuity * (expiry / (2.0 * std::f64::consts::PI)).sqrt());
-                approx_vol.max(1e-6)
-            } else {
-                0.005
-            };
-
-            SwaptionQuote {
-                expiry,
-                tenor,
-                volatility: normal_vol,
-                is_normal_vol: true,
-            }
-        })
-        .collect();
-
+    // Independently integrated payer cashflows under the expiry-forward
+    // Gaussian measure, ATM semiannual swaps at continuous 3%. Normal vols
+    // divide the premium by the ATM Bachelier annuity factor.
+    let quotes = [
+        (1.0, 5.0, 0.008788158780581977),
+        (2.0, 5.0, 0.008575934095688657),
+        (5.0, 5.0, 0.007989688673870626),
+        (1.0, 10.0, 0.007887644905542503),
+        (5.0, 10.0, 0.007167268599486425),
+        (1.0, 5.0, 0.008788158780581977),
+    ]
+    .map(|(expiry, tenor, volatility)| SwaptionQuote {
+        expiry,
+        tenor,
+        volatility,
+        is_normal_vol: true,
+    });
     let (params, report) = calibrate_hull_white_to_swaptions_with_fn(
         &df_fn,
         &quotes,
@@ -401,16 +260,12 @@ fn calibrate_hw1f_round_trip() {
         "Calibration should succeed: {}",
         report.convergence_reason
     );
-    assert!(
-        params.kappa > 0.0 && params.kappa < 1.0,
-        "kappa should be reasonable: {:.4}",
-        params.kappa
-    );
-    assert!(
-        params.sigma > 0.0 && params.sigma < 0.1,
-        "sigma should be reasonable: {:.4}",
-        params.sigma
-    );
+    // Recovery and independent 4y x 7y premium outside the fit panel.
+    assert!((params.kappa - true_kappa).abs() < 0.001);
+    assert!((params.sigma - true_sigma).abs() < 0.00001);
+    let held = hw1f_swaption_price(params.kappa, params.sigma, &df_fn, 4., 7., 0.03, 2)
+        .expect("4x7 premium");
+    assert!((held - 0.03530456159674265).abs() < 0.0001);
 }
 
 #[test]
@@ -473,11 +328,7 @@ fn test_hw1f_brent_fallback_extreme_params() {
 
     let price = hw1f_swaption_price(kappa, sigma, &df, 1.0, 5.0, 0.03, 2)
         .expect("valid synthetic swaption");
-    assert!(
-        price.is_finite(),
-        "Swaption price should be finite with Brent fallback"
-    );
-    assert!(price >= 0.0, "Swaption price must be non-negative");
+    assert!((price - 0.001347118554408634).abs() < 1e-11);
 }
 
 #[test]
@@ -520,43 +371,27 @@ fn hw1f_calibration_recovers_kappa_on_wide_round_trip_grid() {
     let true_kappa = 0.08_f64;
     let true_sigma = 0.012_f64;
     let df_fn = flat_df(0.03);
-    let ppy = SwapFrequency::SemiAnnual.periods_per_year();
-
-    // 10-swaption co-terminal grid.
-    let specs: &[(f64, f64)] = &[
-        (1.0, 5.0),
-        (2.0, 5.0),
-        (3.0, 5.0),
-        (5.0, 5.0),
-        (7.0, 5.0),
-        (10.0, 5.0),
-        (1.0, 10.0),
-        (3.0, 10.0),
-        (5.0, 10.0),
-        (10.0, 10.0),
-    ];
-
-    // Back out the implied normal vol from the model price so the
-    // resulting quotes are internally consistent with (κ*, σ*). Use
-    // the Bachelier ATM relation: price ≈ annuity · σ_n · √T / √(2π).
-    let quotes: Vec<SwaptionQuote> = specs
-        .iter()
-        .map(|&(expiry, tenor)| {
-            let (annuity, fwd_rate) =
-                compute_swap_annuity_and_rate(&df_fn, expiry, tenor, ppy, None);
-            let model_price =
-                hw1f_swaption_price(true_kappa, true_sigma, &df_fn, expiry, tenor, fwd_rate, ppy)
-                    .expect("valid synthetic swaption");
-            let vol = model_price / (annuity * (expiry / (2.0 * std::f64::consts::PI)).sqrt());
-            SwaptionQuote {
-                expiry,
-                tenor,
-                volatility: vol.max(1e-6),
-                is_normal_vol: true,
-            }
-        })
-        .collect();
-
+    // Independently integrated payer cashflows under the expiry-forward
+    // Gaussian measure, ATM semiannual swaps at continuous 3%. Normal vols
+    // divide the premium by the ATM Bachelier annuity factor.
+    let quotes = [
+        (1.0, 5.0, 0.00969811205975154),
+        (2.0, 5.0, 0.009332001863649816),
+        (3.0, 5.0, 0.008989351486376468),
+        (5.0, 5.0, 0.008367919430413946),
+        (7.0, 5.0, 0.007821917430281725),
+        (10.0, 5.0, 0.007122259351063311),
+        (1.0, 10.0, 0.008217787182878739),
+        (3.0, 10.0, 0.0076152212009849935),
+        (5.0, 10.0, 0.007087437520178022),
+        (10.0, 10.0, 0.006030721283321941),
+    ]
+    .map(|(expiry, tenor, volatility)| SwaptionQuote {
+        expiry,
+        tenor,
+        volatility,
+        is_normal_vol: true,
+    });
     let (params, report) = calibrate_hull_white_to_swaptions_with_fn(
         &df_fn,
         &quotes,
@@ -578,19 +413,12 @@ fn hw1f_calibration_recovers_kappa_on_wide_round_trip_grid() {
     // into the single-digit-bp range) but permissive enough to
     // accommodate the LM convergence tolerance and multi-start
     // noise.
-    assert!(
-        (true_kappa * 0.8..=true_kappa * 1.2).contains(&params.kappa),
-        "κ = {:.6} not within 20% of κ* = {true_kappa:.6}; \
-         pre-fix C8 behaviour was to push κ toward zero on wide \
-         expiry grids because the unweighted price residual let \
-         long-dated quotes dominate",
-        params.kappa
-    );
-    assert!(
-        (true_sigma * 0.5..=true_sigma * 1.5).contains(&params.sigma),
-        "σ = {:.6} not within 50% of σ* = {true_sigma:.6}",
-        params.sigma
-    );
+    // Recovery and independent 4y x 7y premium outside the fit panel.
+    assert!((params.kappa - true_kappa).abs() < 0.001);
+    assert!((params.sigma - true_sigma).abs() < 0.00001);
+    let held = hw1f_swaption_price(params.kappa, params.sigma, &df_fn, 4., 7., 0.03, 2)
+        .expect("4x7 premium");
+    assert!((held - 0.03650261988952201).abs() < 0.0001);
 }
 
 /// κ out of bounds `[0.001, 1.0]` must return `Err` rather than a
@@ -624,23 +452,9 @@ fn hw1f_calibration_errors_when_kappa_drives_out_of_bounds() {
         1e-6,
     );
 
-    match result {
-        Ok((params, _)) => {
-            assert!(
-                (0.001..=1.0).contains(&params.kappa),
-                "κ = {:.6} outside hard bounds [0.001, 1.0]; Err expected \
-                 rather than a warn-and-succeed path",
-                params.kappa
-            );
-        }
-        Err(e) => {
-            let msg = format!("{e}");
-            assert!(
-                msg.contains("κ") || msg.contains("kappa") || msg.contains("bounded"),
-                "error message must identify κ-bounds violation: {msg}"
-            );
-        }
-    }
+    let error =
+        result.expect_err("the unconstrained fit would require sigma below the supported floor");
+    assert!(error.to_string().contains("bound"), "{error}");
 }
 
 #[test]
@@ -707,13 +521,9 @@ fn item7_cap_floor_fixed_kappa_minimises_norm_not_signed_sum() {
     let quotes = [q_short, q_long];
 
     // Inconsistent market prices: short cap priced at sigma=0.004, long at 0.020.
-    let spec_short = CapFloorPriceSpec::from_quote(&q_short, frequency);
-    let spec_long = CapFloorPriceSpec::from_quote(&q_long, frequency);
-    let market = [
-        hw1f_cap_floor_price(kappa, 0.004, &df_fn, &df_fn, spec_short),
-        hw1f_cap_floor_price(kappa, 0.020, &df_fn, &df_fn, spec_long),
-    ];
-
+    // Quarterly ZCB-option strips at 0.4% and 2% sigma. Offline
+    // minimization of the two squared premium errors, equal weights.
+    let market = [0.0026618959111448064, 0.12409391509138858];
     let sigma = solve_cap_floor_sigma_for_fixed_kappa(
         kappa,
         &df_fn,
@@ -728,50 +538,8 @@ fn item7_cap_floor_fixed_kappa_minimises_norm_not_signed_sum() {
     .expect("fixed-kappa sigma calibration should succeed");
 
     // SSE objective replicated locally.
-    let sse = |s: f64| -> f64 {
-        let r0 = hw1f_cap_floor_price(kappa, s, &df_fn, &df_fn, spec_short) - market[0];
-        let r1 = hw1f_cap_floor_price(kappa, s, &df_fn, &df_fn, spec_long) - market[1];
-        r0 * r0 + r1 * r1
-    };
-    // Signed-sum objective (the pre-fix root-find target).
-    let signed_sum = |s: f64| -> f64 {
-        (hw1f_cap_floor_price(kappa, s, &df_fn, &df_fn, spec_short) - market[0])
-            + (hw1f_cap_floor_price(kappa, s, &df_fn, &df_fn, spec_long) - market[1])
-    };
-
-    // 1. The returned sigma is a genuine SSE minimum (no better point nearby).
-    let delta = 1e-4;
-    let f_star = sse(sigma);
-    assert!(
-        f_star <= sse(sigma + delta) && f_star <= sse(sigma - delta),
-        "calibrated sigma={sigma} is not an SSE minimum: \
-         SSE(sigma)={f_star:.3e}, SSE(+d)={:.3e}, SSE(-d)={:.3e}",
-        sse(sigma + delta),
-        sse(sigma - delta),
-    );
-
-    // 2. Bracket the signed-sum root and confirm it is a DIFFERENT, worse point.
-    //    signed_sum is monotone increasing in sigma; bisect for its zero.
-    let (mut lo, mut hi) = (1e-8_f64, 1.0_f64);
-    if signed_sum(lo) < 0.0 && signed_sum(hi) > 0.0 {
-        for _ in 0..200 {
-            let mid = 0.5 * (lo + hi);
-            if signed_sum(mid) > 0.0 {
-                hi = mid;
-            } else {
-                lo = mid;
-            }
-        }
-        let signed_root = 0.5 * (lo + hi);
-        // The signed-sum root cancels opposite errors; its SSE is strictly worse.
-        assert!(
-            sse(signed_root) > f_star,
-            "the signed-sum root sigma={signed_root} has SSE {:.3e} which is not \
-             worse than the norm-minimising SSE {f_star:.3e} — the fix did not \
-             change behaviour",
-            sse(signed_root),
-        );
-    }
+    // Tight enough to exclude the distinct signed-sum root.
+    assert!((sigma - 0.019833691960761273).abs() < 1e-8);
 }
 
 #[test]
@@ -782,14 +550,8 @@ fn cap_floor_hw1f_calibration_solves_sigma_with_fixed_kappa() {
     let quotes = vec![CapFloorQuote {
         maturity: 5.0,
         strike: 0.0365,
-        volatility: hw1f_cap_floor_implied_normal_vol(
-            true_kappa,
-            true_sigma,
-            &df_fn,
-            &df_fn,
-            CapFloorPriceSpec::new(5.0, 0.0365, true, SwapFrequency::Quarterly),
-        )
-        .expect("implied normal quote"),
+        // Independent semiannual bond-option strip, normal-vol equivalent.
+        volatility: 0.009151290037618935,
         is_cap: true,
         is_normal_vol: true,
     }];
@@ -822,25 +584,15 @@ fn cap_floor_hw1f_calibration_recovers_two_parameters_on_synthetic_grid() {
     let true_kappa = 0.05;
     let true_sigma = 0.011;
     let df_fn = flat_df(0.035);
-    let specs = [(2.0, 0.034), (5.0, 0.036), (7.0, 0.037), (5.0, 0.036)];
-    let quotes: Vec<CapFloorQuote> = specs
-        .iter()
-        .map(|(maturity, strike)| CapFloorQuote {
-            maturity: *maturity,
-            strike: *strike,
-            volatility: hw1f_cap_floor_implied_normal_vol(
-                true_kappa,
-                true_sigma,
-                &df_fn,
-                &df_fn,
-                CapFloorPriceSpec::new(*maturity, *strike, true, SwapFrequency::Quarterly),
-            )
-            .expect("implied normal quote"),
-            is_cap: true,
-            is_normal_vol: true,
-        })
-        .collect();
-
+    // Quarterly strips, flat 3.5%, independent ZCB puts converted to
+    // Bachelier quotes. Repeated 5y point exercises duplicate handling.
+    let quotes = [
+        (2.0, 0.034, 0.010722035899338692),
+        (5.0, 0.036, 0.010288615674957653),
+        (7.0, 0.037, 0.010022718005157985),
+        (5.0, 0.036, 0.010288615674957653),
+    ]
+    .map(|(t, x, vol)| CapFloorQuote::new(t, x, vol, true, true).expect("cap quote"));
     let (params, report) = calibrate_hull_white_to_cap_floors_with_fn(
         &df_fn,
         &df_fn,
@@ -858,12 +610,12 @@ fn cap_floor_hw1f_calibration_recovers_two_parameters_on_synthetic_grid() {
     assert_eq!(report.residuals.len(), quotes.len());
     assert!(report.success, "report should be successful: {report:?}");
     assert!(
-        (true_kappa * 0.8..=true_kappa * 1.2).contains(&params.kappa),
+        (params.kappa - true_kappa).abs() < 0.001,
         "kappa {} should recover true kappa {true_kappa}",
         params.kappa
     );
     assert!(
-        (true_sigma * 0.8..=true_sigma * 1.2).contains(&params.sigma),
+        (params.sigma - true_sigma).abs() < 0.00001,
         "sigma {} should recover true sigma {true_sigma}",
         params.sigma
     );
@@ -1039,7 +791,7 @@ fn convexity_adjustment_ho_lee_limit() {
     let sigma = 0.01;
     let t1 = 5.0;
     let t2 = 5.25;
-    let ho_lee = 0.5 * sigma * sigma * t1 * (2.0 * t2 - t1);
+    let ho_lee = 0.001375;
 
     let ca_zero = hw1f_convexity_adjustment(0.0, sigma, t1, t2);
     assert!(
@@ -1050,11 +802,9 @@ fn convexity_adjustment_ho_lee_limit() {
     // B(κ,u) = u - κu²/2 + O(κ²). Expanding the full futures
     // convexity expression gives this nonzero first derivative at κ=0;
     // κ=1e-12 therefore differs from the limit by 7.0625e-15 here.
-    let tau = t2 - t1;
-    let derivative = -0.5 * sigma * sigma * t1 * (t1 * t1 + 2.5 * t1 * tau + 2.0 * tau * tau);
     let kappa = 1e-12;
     let ca_tiny = hw1f_convexity_adjustment(kappa, sigma, t1, t2);
-    let first_order = ho_lee + kappa * derivative;
+    let first_order = 0.0013749999999929375;
     assert!((ca_tiny - first_order).abs() < 1e-18);
 
     // Continuity through small positive mean reversion.
@@ -1078,7 +828,7 @@ fn convexity_adjustment_magnitude_at_realistic_params() {
 
     let ca = hw1f_convexity_adjustment(kappa, sigma, t1, t2);
     // Below the Ho-Lee bound (mean reversion damps the adjustment)…
-    let ho_lee = 0.5 * sigma * sigma * t1 * (2.0 * t2 - t1);
+    let ho_lee = 0.001375;
     assert!(
         ca < ho_lee,
         "κ>0 must damp the adjustment: {ca} vs {ho_lee}"
@@ -1089,12 +839,8 @@ fn convexity_adjustment_magnitude_at_realistic_params() {
         "expected ~11–13bp adjustment, got {ca}"
     );
 
-    // The dropped-term formula for reference: it must NOT match.
-    let old = 0.5 * sigma * sigma * hw_b(kappa, 0.0, t1) * hw_b(kappa, t1, t2);
-    assert!(
-        ca > 10.0 * old,
-        "fixed adjustment {ca} should dwarf the old understated value {old}"
-    );
+    // Integrated HW Gaussian covariance for 5y x 3m at 3% mean reversion.
+    assert!((ca - 0.0011810577128487903).abs() < 1e-15);
 }
 
 /// Degenerate inputs return zero adjustment.
@@ -1145,10 +891,13 @@ fn scheduled_forward_rate_propagates_bad_dfs() {
     let zero_df = |t: f64| if t > 0.3 { 0.0 } else { 1.0 };
     assert!(scheduled_forward_rate(&zero_df, &period).is_err());
 
-    // Sane curve still produces a sane forward.
+    // Simple quarterly forward at continuous 3%: four times expm1(.0075).
     let df_fn = flat_df(0.03);
     let fwd = scheduled_forward_rate(&df_fn, &period).expect("flat curve");
-    assert!((fwd - 0.03).abs() < 1e-3, "flat 3% curve forward: {fwd}");
+    assert!(
+        (fwd - 0.030112781778135755).abs() < 1e-12,
+        "flat 3% curve forward: {fwd}"
+    );
 }
 
 /// M2.18: the spot-start caplet (fixing at t=0, no optionality) is
@@ -1180,22 +929,8 @@ fn cap_floor_periods_exclude_spot_caplet_and_expiry_is_fixing_time() {
         true,
         SwapFrequency::Quarterly,
     );
-    let price_t_end: f64 = CapFloorSchedule::synthetic(2.0, SwapFrequency::Quarterly)
-        .periods
-        .iter()
-        .map(|period| {
-            let (t_end, accrual) = (period.end_time, period.accrual);
-            let forward = scheduled_forward_rate(&df_fn, period).expect("flat curve");
-            normal_caplet_price(forward, 0.03, 0.008, t_end, accrual, df_fn(t_end), true)
-                .expect("valid forward")
-        })
-        .sum();
-    assert!(
-        price < price_t_end,
-        "fixing-time expiry must price below payment-time expiry: \
-         {price} vs {price_t_end}"
-    );
-    assert!(price > 0.0);
+    // Bachelier strip, seven live quarterly resets at fixing times.
+    assert!((price - 0.005253472372423649).abs() < 1e-12);
 }
 
 /// M2.18: a quote spanning only the (excluded) spot-start caplet is
@@ -1231,34 +966,14 @@ fn hw1f_cap_floor_zcb_option_parity() {
     let df_fn = flat_df(0.03);
     let (kappa, sigma, maturity, strike) = (0.05, 0.012, 5.0, 0.035);
     let frequency = SwapFrequency::Quarterly;
-    let cap = hw1f_cap_floor_price(
-        kappa,
-        sigma,
-        &df_fn,
-        &df_fn,
-        CapFloorPriceSpec::new(maturity, strike, true, frequency),
-    );
-    let floor = hw1f_cap_floor_price(
-        kappa,
-        sigma,
-        &df_fn,
-        &df_fn,
-        CapFloorPriceSpec::new(maturity, strike, false, frequency),
-    );
-    let forward_leg: f64 = CapFloorSchedule::synthetic(maturity, frequency)
-        .periods
-        .iter()
-        .map(|period| {
-            let (t_end, accrual) = (period.end_time, period.accrual);
-            let fwd = scheduled_forward_rate(&df_fn, period).expect("flat curve");
-            df_fn(t_end) * accrual * (fwd - strike)
-        })
-        .sum();
-    assert!(
-        (cap - floor - forward_leg).abs() < 1e-12,
-        "cap/floor parity violated: cap={cap}, floor={floor}, fwd_leg={forward_leg}"
-    );
-    assert!(cap > 0.0 && floor > 0.0);
+    // Independent bond-ratio options on quarterly periods, unit notional.
+    let model = HullWhiteParams::constant(kappa, sigma).expect("model");
+    let schedule = CapFloorSchedule::synthetic(maturity, frequency);
+    for (is_cap, expected) in [(true, 0.019803901371986433), (false, 0.04119792248507255)] {
+        let price = scheduled_cap_floor_price(&model, &df_fn, &df_fn, &schedule, strike, is_cap)
+            .expect("strip price");
+        assert!((price - expected).abs() < 1e-12);
+    }
 }
 
 /// The exact ZCB-put caplet price exceeds the old forward-rate-normal-vol
@@ -1268,40 +983,12 @@ fn hw1f_cap_floor_zcb_option_parity() {
 fn hw1f_zcb_option_caplet_prices_above_old_approximation() {
     let df_fn = flat_df(0.04);
     let (kappa, sigma) = (0.05, 0.012);
-    let spec = CapFloorPriceSpec::new(5.0, 0.04, true, SwapFrequency::Annual);
-    let exact = hw1f_cap_floor_price(kappa, sigma, &df_fn, &df_fn, spec);
-    let approx: f64 = CapFloorSchedule::synthetic(spec.maturity, spec.frequency)
-        .periods
-        .iter()
-        .map(|period| {
-            let (t_start, t_end, accrual) = (period.start_time, period.end_time, period.accrual);
-            let forward = scheduled_forward_rate(&df_fn, period).expect("flat curve");
-            let hw_vol = hw1f_caplet_forward_rate_normal_vol(kappa, sigma, t_start, accrual)
-                .expect("valid caplet proxy");
-            normal_caplet_price(
-                forward,
-                spec.strike,
-                hw_vol,
-                t_start,
-                accrual,
-                df_fn(t_end),
-                spec.is_cap,
-            )
-            .expect("valid forward")
-        })
-        .sum();
-    assert!(
-        exact > approx,
-        "exact ZCB-option price must exceed the understated approximation: \
-         {exact} vs {approx}"
-    );
-    // The relative gap is on the order of τF ≈ 4% for annual caplets at
-    // a 4% forward (ATM vega is linear in vol).
-    let rel_gap = (exact - approx) / approx;
-    assert!(
-        rel_gap > 0.01 && rel_gap < 0.10,
-        "expected ~τF vol understatement, got relative price gap {rel_gap}"
-    );
+    let model = HullWhiteParams::constant(kappa, sigma).expect("model");
+    let schedule = CapFloorSchedule::synthetic(5., SwapFrequency::Annual);
+    // Annual ZCB puts. The old normal approximation misses this level.
+    let exact =
+        scheduled_cap_floor_price(&model, &df_fn, &df_fn, &schedule, 0.04, true).expect("cap");
+    assert!((exact - 0.02550204580291552).abs() < 1e-12);
 }
 
 /// A malformed contractual schedule is rejected rather than silently replaced
@@ -1326,18 +1013,30 @@ fn swaption_malformed_schedule_is_rejected() {
     let schedules = vec![
         SwaptionSchedule {
             swap_start_time: 1.0,
-            payment_times: (1..=10).map(|index| 1.0 + index as f64 * 0.5).collect(),
+            payment_times: vec![1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0],
             accruals: vec![0.5; 10],
             maturity_time: 6.0,
-            floating_periods: (0..10)
-                .map(|index| SwaptionFloatingPeriod {
-                    fixing_time: 1.0 + index as f64 * 0.5,
-                    start_time: 1.0 + index as f64 * 0.5,
-                    end_time: 1.0 + (index + 1) as f64 * 0.5,
-                    payment_time: 1.0 + (index + 1) as f64 * 0.5,
-                    accrual: 0.5,
-                })
-                .collect(),
+            floating_periods: [
+                (1.0, 1.5),
+                (1.5, 2.0),
+                (2.0, 2.5),
+                (2.5, 3.0),
+                (3.0, 3.5),
+                (3.5, 4.0),
+                (4.0, 4.5),
+                (4.5, 5.0),
+                (5.0, 5.5),
+                (5.5, 6.0),
+            ]
+            .into_iter()
+            .map(|(start, end)| SwaptionFloatingPeriod {
+                fixing_time: start,
+                start_time: start,
+                end_time: end,
+                payment_time: end,
+                accrual: 0.5,
+            })
+            .collect(),
             floating_is_compounded: false,
         },
         SwaptionSchedule {
@@ -1345,15 +1044,27 @@ fn swaption_malformed_schedule_is_rejected() {
             payment_times: vec![5.5, 6.0],
             accruals: vec![0.5],
             maturity_time: 10.0,
-            floating_periods: (0..10)
-                .map(|index| SwaptionFloatingPeriod {
-                    fixing_time: 5.0 + index as f64 * 0.5,
-                    start_time: 5.0 + index as f64 * 0.5,
-                    end_time: 5.0 + (index + 1) as f64 * 0.5,
-                    payment_time: 5.0 + (index + 1) as f64 * 0.5,
-                    accrual: 0.5,
-                })
-                .collect(),
+            floating_periods: [
+                (5.0, 5.5),
+                (5.5, 6.0),
+                (6.0, 6.5),
+                (6.5, 7.0),
+                (7.0, 7.5),
+                (7.5, 8.0),
+                (8.0, 8.5),
+                (8.5, 9.0),
+                (9.0, 9.5),
+                (9.5, 10.0),
+            ]
+            .into_iter()
+            .map(|(start, end)| SwaptionFloatingPeriod {
+                fixing_time: start,
+                start_time: start,
+                end_time: end,
+                payment_time: end,
+                accrual: 0.5,
+            })
+            .collect(),
             floating_is_compounded: false,
         },
     ];
@@ -1385,7 +1096,7 @@ fn cap_floor_fixed_kappa_out_of_band_rejected() {
         is_cap: true,
         is_normal_vol: true,
     };
-    for bad_kappa in [KAPPA_MAX * 2.0, KAPPA_MIN / 2.0] {
+    for bad_kappa in [2.0, 0.0005] {
         let config = CapFloorCalibrationConfig {
             fit_tolerance: 1e-6,
             frequency: SwapFrequency::Quarterly,
@@ -1460,7 +1171,7 @@ fn quote_deserialization_validates() {
 #[test]
 fn m11_quote_fit_budget_controls_acceptance_without_changing_parameters() {
     let df = flat_df(0.03);
-    let strike = ((0.03_f64 * 0.25).exp() - 1.0) / 0.25;
+    let strike = 0.030112781778135755;
     let quotes: Vec<_> = [0.009, 0.010, 0.011]
         .into_iter()
         .map(|volatility| CapFloorQuote {
@@ -1497,7 +1208,7 @@ fn m11_quote_fit_budget_controls_acceptance_without_changing_parameters() {
 
 #[test]
 fn duplicate_atm_quotes_do_not_identify_mean_reversion() {
-    let df = |time: f64| (-0.03 * time).exp();
+    let df = flat_df(0.03);
     let quote = SwaptionQuote {
         expiry: 1.0,
         tenor: 1.0,

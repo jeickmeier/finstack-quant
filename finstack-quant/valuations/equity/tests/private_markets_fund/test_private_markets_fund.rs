@@ -55,34 +55,11 @@ fn test_return_of_capital_first() {
     let engine = EquityWaterfallEngine::new(&spec);
     let ledger = engine.run(&events).unwrap();
 
-    // Find return of capital allocation
-    let roc_rows: Vec<_> = ledger
-        .rows
-        .iter()
-        .filter(|r| r.tranche.contains("Return of Capital"))
-        .collect();
-
-    assert!(
-        !roc_rows.is_empty(),
-        "Should have return of capital allocation"
-    );
-
-    // LP should get back their $1M capital first
-    let total_lp_roc: f64 = roc_rows.iter().map(|r| r.to_lp.amount()).sum();
-
-    assert!(
-        (total_lp_roc - 1000000.0).abs() < 1e-6,
-        "LP should get $1M return of capital, got ${:.2}",
-        total_lp_roc
-    );
-
-    // After ROC, LP unreturned should be zero
-    if let Some(last_roc) = roc_rows.last() {
-        assert!(
-            (last_roc.lp_unreturned.amount()).abs() < 1e-6,
-            "LP unreturned should be zero after ROC"
-        );
-    }
+    let roc = &ledger.rows[0];
+    assert_eq!(roc.tranche.as_ref(), "Return of Capital");
+    assert_eq!(roc.to_lp.amount(), 1_000_000.0);
+    assert_eq!(roc.to_gp.amount(), 0.0);
+    assert_eq!(roc.lp_unreturned.amount(), 0.0);
 }
 
 #[test]
@@ -91,31 +68,16 @@ fn test_preferred_return_calculation() {
     let engine = EquityWaterfallEngine::new(&spec);
     let ledger = engine.run(&events).unwrap();
 
-    // Find preferred return allocation
-    let pref_rows: Vec<_> = ledger
-        .rows
-        .iter()
-        .filter(|r| r.tranche.contains("Preferred Return"))
-        .collect();
-
-    assert!(
-        !pref_rows.is_empty(),
-        "Should have preferred return allocation rows"
-    );
-
-    // With 8% hurdle over 5 years, LP should get additional return to meet IRR target
-    let total_pref: f64 = pref_rows.iter().map(|r| r.to_lp.amount()).sum();
-    assert!(
-        total_pref > 0.0,
-        "Should have some preferred return allocation"
-    );
-
-    // All preferred return should go to LP
-    let total_gp_pref: f64 = pref_rows.iter().map(|r| r.to_gp.amount()).sum();
-    assert!(
-        (total_gp_pref).abs() < 1e-6,
-        "GP should get no preferred return"
-    );
+    // USD 1m compounded at the 8% hurdle for 1,827 ACT/365F days,
+    // after returning principal. The next tranche catches the GP up to 20%.
+    let pref = &ledger.rows[1];
+    assert_eq!(pref.tranche.as_ref(), "Preferred Return 8.0%");
+    assert!((pref.to_lp.amount() - 469_947.82948652554).abs() < 1e-6);
+    assert_eq!(pref.to_gp.amount(), 0.0);
+    let catchup = &ledger.rows[2];
+    assert_eq!(catchup.tranche.as_ref(), "Catch-Up");
+    assert_eq!(catchup.to_lp.amount(), 0.0);
+    assert!((catchup.to_gp.amount() - 117_486.95737163138).abs() < 1e-6);
 }
 
 #[test]
@@ -124,41 +86,13 @@ fn test_promote_split() {
     let engine = EquityWaterfallEngine::new(&spec);
     let ledger = engine.run(&events).unwrap();
 
-    // Find promote allocation
-    let promote_rows: Vec<_> = ledger
-        .rows
-        .iter()
-        .filter(|r| r.tranche.contains("Promote"))
-        .collect();
-
-    assert!(
-        !promote_rows.is_empty(),
-        "Should have promote allocation rows"
-    );
-
-    let mut checked_any = false;
-    for row in &promote_rows {
-        let total_alloc = row.to_lp.amount() + row.to_gp.amount();
-        if total_alloc > 1e-6 {
-            checked_any = true;
-            let lp_pct = row.to_lp.amount() / total_alloc;
-            let gp_pct = row.to_gp.amount() / total_alloc;
-
-            // Should approximate 80/20 split
-            assert!(
-                (lp_pct - 0.8).abs() < 0.01,
-                "LP should get ~80% in promote, got {lp_pct}"
-            );
-            assert!(
-                (gp_pct - 0.2).abs() < 0.01,
-                "GP should get ~20% in promote, got {gp_pct}"
-            );
-        }
-    }
-    assert!(
-        checked_any,
-        "At least one promote row should have a non-zero allocation"
-    );
+    // Residual 80/20 split after the dated preference and full GP catch-up.
+    assert_eq!(ledger.rows.len(), 4);
+    let promote = &ledger.rows[3];
+    assert_eq!(promote.tranche.as_ref(), "Promote 0.0%+ (80%/20%)");
+    assert!((promote.to_lp.amount() - 330_052.17051347446).abs() < 1e-6);
+    assert!((promote.to_gp.amount() - 82_513.04262836861).abs() < 1e-6);
+    assert!((promote.gp_carry_cum.amount() - 200_000.0).abs() < 1e-6);
 }
 
 #[test]
@@ -263,37 +197,22 @@ fn test_american_vs_european_style() {
     let american_engine = EquityWaterfallEngine::new(&american_spec);
     let american_ledger = american_engine.run(&events).unwrap();
 
-    // Both should have some allocation rows
-    assert!(
-        !euro_ledger.rows.is_empty(),
-        "European ledger should have allocations"
-    );
-    assert!(
-        !american_ledger.rows.is_empty(),
-        "American ledger should have allocations"
-    );
-
-    // American style should have deal_id populated
-    let american_with_deals = american_ledger
-        .rows
-        .iter()
-        .filter(|r| r.deal_id.is_some())
-        .count();
-    assert!(
-        american_with_deals > 0,
-        "American style should have deal_id entries"
-    );
-
-    let european_gp: f64 = euro_ledger.rows.iter().map(|row| row.to_gp.amount()).sum();
-    let american_gp: f64 = american_ledger
-        .rows
-        .iter()
-        .map(|row| row.to_gp.amount())
-        .sum();
-    assert!(
-        american_gp > european_gp,
-        "deal-by-deal carry should crystallize on the winning deal before fund-level loss netting"
-    );
+    // Fund-level profit is USD 1m. Only deal B earns deal-level carry
+    // on USD 1.3m profit. The two ROC rows carry no GP proceeds.
+    assert_eq!(euro_ledger.rows.len(), 3);
+    assert_eq!(american_ledger.rows.len(), 3);
+    for row in [
+        &euro_ledger.rows[0],
+        &euro_ledger.rows[1],
+        &american_ledger.rows[0],
+        &american_ledger.rows[1],
+    ] {
+        assert_eq!(row.to_gp.amount(), 0.0);
+    }
+    assert_eq!(euro_ledger.rows[2].to_gp.amount(), 200_000.0);
+    assert_eq!(american_ledger.rows[0].deal_id.as_deref(), Some("Deal_A"));
+    assert_eq!(american_ledger.rows[2].deal_id.as_deref(), Some("Deal_B"));
+    assert_eq!(american_ledger.rows[2].to_gp.amount(), 260_000.0);
 }
 
 #[test]
@@ -394,17 +313,16 @@ fn test_lp_cashflows_via_ledger() {
 
     let ledger = pe.run_waterfall().unwrap();
     let lp_flows = ledger.lp_cashflows().expect("valid lp_cashflows fixture");
-    assert!(
-        !lp_flows.is_empty(),
-        "Should extract LP cashflows from ledger"
+    assert_eq!(lp_flows.len(), 2);
+    assert_eq!(
+        lp_flows[0],
+        (
+            test_date(2020, 1, 1),
+            Money::from((-1_000_000_i64, Currency::USD))
+        )
     );
-
-    // Verify we have meaningful flows
-    let total_flow: f64 = lp_flows.iter().map(|(_, amount)| amount.amount()).sum();
-    assert!(
-        total_flow.abs() > 1e-6,
-        "Should have meaningful cashflow amounts"
-    );
+    assert_eq!(lp_flows[1].0, test_date(2025, 1, 1));
+    assert!((lp_flows[1].1.amount() - 1_800_000.0).abs() < 1e-6);
 }
 
 /// Property test: LP unreturned capital should never go negative.

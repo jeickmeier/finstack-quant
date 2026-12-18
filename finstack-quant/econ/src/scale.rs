@@ -16,14 +16,10 @@ pub(crate) fn power_of_two_scale(largest: f64) -> Result<f64> {
     if largest == 0.0 {
         return Ok(1.0);
     }
-    let exp = if largest >= f64::MIN_POSITIVE {
-        ((largest.to_bits() >> 52) as i32) - 1023
-    } else {
-        // Normalize subnormals by 2^54 before reading their IEEE-754 exponent.
-        let normalized = largest * 2.0_f64.powi(54);
-        ((normalized.to_bits() >> 52) as i32) - 1023 - 54
-    };
-    Ok(2.0_f64.powi(exp))
+    // frexp normalizes subnormals too. A negative powi exponent
+    // can overflow the reciprocal's denominator before rounding.
+    let (_, exponent) = libm::frexp(largest);
+    Ok(libm::scalbn(0.5, exponent))
 }
 
 /// Divide `y` by a common exact power of two so extreme magnitudes stay representable.
@@ -144,10 +140,19 @@ mod tests {
     fn power_of_two_scale_handles_zero_normal_and_subnormal() {
         assert_eq!(power_of_two_scale(0.0).expect("zero scale"), 1.0);
         assert_eq!(power_of_two_scale(3.0).expect("normal scale"), 2.0);
-        let sub = 2.0_f64.powi(-1050);
-        let scale = power_of_two_scale(sub).expect("subnormal scale");
-        assert_eq!(scale, sub);
-        assert_eq!(sub / scale, 1.0);
+        // IEEE 754 bit patterns for 2^-1074, 2^-1050, and 1.5 times
+        // the latter. These are exact without a reciprocal operation.
+        for (input, expected, unit) in [
+            (1, 1, 1.0),
+            (0x0100_0000, 0x0100_0000, 1.0),
+            (0x0180_0000, 0x0100_0000, 1.5),
+        ] {
+            let value = f64::from_bits(input);
+            assert_eq!(power_of_two_scale(value).unwrap(), f64::from_bits(expected));
+            let (scaled, scale) = scaled_levels(&[value]).unwrap();
+            assert_eq!(scaled, [unit]);
+            assert_eq!(scale, f64::from_bits(expected));
+        }
     }
 
     #[test]
@@ -159,10 +164,10 @@ mod tests {
 
     #[test]
     fn standardized_handles_large_offset_without_cancellation() {
-        let y = [1.0e12 + 1.0, 1.0e12 + 2.0, 1.0e12 + 3.0];
+        let y = [1_000_000_000_001., 1_000_000_000_002., 1_000_000_000_003.];
         let std = Standardized::new(&y).expect("standardized");
-        assert!((std.location - (1.0e12 + 2.0)).abs() < 1e-6);
-        assert!((std.scale - (2.0_f64 / 3.0).sqrt()).abs() < 1e-12);
+        assert!((std.location - 1_000_000_000_002.).abs() < 1e-6);
+        assert!((std.scale - 0.816496580927726).abs() < 1e-12);
         assert!((std.values[0] + 1.224744871391589).abs() < 1e-10);
         assert!(std.values[1].abs() < 1e-12);
         assert!((std.values[2] - 1.224744871391589).abs() < 1e-10);

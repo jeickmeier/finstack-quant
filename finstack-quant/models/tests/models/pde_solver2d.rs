@@ -1,7 +1,9 @@
 use finstack_quant_core::Error;
+use finstack_quant_core::market_data::{term_structures::DiscountCurve, traits::Discounting};
 use finstack_quant_models::pde::{
     BoundaryCondition, Grid1D, Grid2D, McsStepper, PdeProblem2D, Solver2D,
 };
+use finstack_quant_models::types::OptionType;
 
 struct ConstantSource;
 
@@ -126,15 +128,18 @@ fn degenerate_lower_edge_is_solved_with_the_interior() {
         let solution = Solver2D::new(grid.clone(), McsStepper::with_damping(damping, 20))
             .solve(&degenerate_drift(), maturity)
             .expect("degenerate-edge solve");
-        for (i, &x) in grid.x().points().iter().enumerate() {
-            for (j, &y) in grid.y().points().iter().enumerate() {
-                let expected = 1.0 + x + 2.0 * y + 2.0 * 0.6 * maturity;
-                let actual = solution.values[i * grid.ny() + j];
-                assert!(
-                    (actual - expected).abs() < 1e-10,
-                    "damping={damping}, x={x}, y={y}: {actual} != {expected}"
-                );
-            }
+        // Independent samples of the affine solution at t = 0.5 in
+        // x-major order. This stencil preserves an affine solution exactly.
+        let expected = [
+            1.6, 2.0, 2.2, 3.0, 3.6, 1.7, 2.1, 2.3, 3.1, 3.7, 2.0, 2.4, 2.6, 3.4, 4.0, 2.25, 2.65,
+            2.85, 3.65, 4.25, 2.6, 3.0, 3.2, 4.0, 4.6,
+        ];
+        assert_eq!(solution.values.len(), expected.len());
+        for (actual, reference) in solution.values.iter().zip(expected) {
+            assert!(
+                (actual - reference).abs() < 1e-10,
+                "damping={damping}, {actual} != {reference}"
+            );
         }
     }
 }
@@ -247,7 +252,7 @@ fn solver2d_heat_equation() {
     let solution = solver
         .solve(&Heat2D, t_mat)
         .expect("pure-diffusion 2D heat solve is stable");
-    let exact = (-2.0 * t_mat).exp();
+    let exact = 0.6065306597126334; // exp(-2T) for the (1,1) heat mode
     let computed = solution.interpolate(pi / 2.0, pi / 2.0);
     let error = (computed - exact).abs();
     assert!(
@@ -369,11 +374,12 @@ fn solver2d_solve_rejects_invalid_maturity_and_zero_steps() {
     );
 }
 
-struct TimeVaryingDirichlet2D {
+struct TimeVaryingDirichlet2D<'a> {
+    curve: &'a DiscountCurve,
     homogeneous_flag: bool,
 }
 
-impl PdeProblem2D for TimeVaryingDirichlet2D {
+impl PdeProblem2D for TimeVaryingDirichlet2D<'_> {
     fn diffusion_xx(&self, _x: f64, _y: f64, _t: f64) -> f64 {
         0.02
     }
@@ -393,10 +399,14 @@ impl PdeProblem2D for TimeVaryingDirichlet2D {
         -0.05
     }
     fn terminal_condition(&self, x: f64, _y: f64) -> f64 {
-        (1.0 - x).max(0.0)
+        OptionType::Put.intrinsic(x, 1.0)
     }
     fn boundary_x_lower(&self, _y: f64, t: f64) -> BoundaryCondition {
-        BoundaryCondition::Dirichlet((-0.05 * (1.0 - t)).exp())
+        BoundaryCondition::Dirichlet(
+            self.curve
+                .df_between_times(t, 1.0)
+                .expect("in-domain discount"),
+        )
     }
     fn boundary_x_upper(&self, _y: f64, _t: f64) -> BoundaryCondition {
         BoundaryCondition::Dirichlet(0.0)
@@ -418,9 +428,18 @@ fn time_homogeneous_cache_refreshes_time_varying_boundaries_2d() {
     let gy = Grid1D::uniform(0.0, 1.0, 11).expect("valid y-grid");
     let solver = Solver2D::new(Grid2D::new(gx, gy), McsStepper::new(20));
 
+    let curve = DiscountCurve::flat(
+        "USD-OIS",
+        finstack_quant_core::dates::Date::from_calendar_date(2025, time::Month::January, 1)
+            .unwrap(),
+        0.05,
+        finstack_quant_core::dates::DayCount::Act365F,
+    )
+    .unwrap();
     let cached = solver
         .solve(
             &TimeVaryingDirichlet2D {
+                curve: &curve,
                 homogeneous_flag: true,
             },
             1.0,
@@ -429,11 +448,42 @@ fn time_homogeneous_cache_refreshes_time_varying_boundaries_2d() {
     let uncached = solver
         .solve(
             &TimeVaryingDirichlet2D {
+                curve: &curve,
                 homogeneous_flag: false,
             },
             1.0,
         )
         .expect("uncached 2d solve");
+
+    // The y-independent terminal and boundary data leave only the constant
+    // y mode. A NumPy eigendecomposition of the 15-point x operator gives
+    // these semidiscrete values at t=0. Allow 2e-4 absolute for the 20-step
+    // second-order time integration, retaining roundoff-only cache parity.
+    let expected = [
+        0.9512294245007141,
+        0.8085353870576338,
+        0.6706074621512651,
+        0.5344526332155921,
+        0.39972447060733657,
+        0.2692969278582369,
+        0.15229932629628054,
+        0.06566430342954664,
+        0.02143159623712345,
+        0.0054655431333802485,
+        0.0011283668015686888,
+        0.00019435444270134505,
+        2.8607870155667768e-05,
+        3.6244822794513093e-06,
+        0.0,
+    ];
+    for solution in [&cached, &uncached] {
+        assert_eq!(solution.values.len(), 165);
+        for (line, reference) in solution.values.chunks_exact(11).zip(expected) {
+            for &value in line {
+                assert!((value - reference).abs() < 2e-4, "{value} vs {reference}");
+            }
+        }
+    }
 
     for (a, b) in cached.values.iter().zip(uncached.values.iter()) {
         assert!((a - b).abs() < 1e-14, "cached {a} != uncached {b}");

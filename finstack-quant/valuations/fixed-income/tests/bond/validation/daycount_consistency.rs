@@ -22,19 +22,16 @@ use finstack_quant_valuations_fixed_income::bond::{Bond, CashflowSpec};
 use time::macros::date;
 
 fn build_flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(DayCount::Act365F)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::from_zero_rates(
+        curve_id,
+        base_date,
+        &[1.0, 5.0, 10.0].map(|t| (t, rate)),
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act365F,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap()
 }
 
 fn create_bond_with_daycount(
@@ -226,15 +223,11 @@ fn test_duration_consistent_with_ytm() {
     assert!(mod_dur.is_finite(), "Modified duration should be finite");
     assert!(mac_dur.is_finite(), "Macaulay duration should be finite");
 
-    // For semi-annual compounding: ModDur = MacDur / (1 + YTM/2)
-    let expected_mod_dur = mac_dur / (1.0 + ytm / 2.0);
-    assert!(
-        (mod_dur - expected_mod_dur).abs() < 0.01,
-        "Modified duration ({:.4}) should equal Macaulay ({:.4}) / (1 + y/2): expected {:.4}",
-        mod_dur,
-        mac_dur,
-        expected_mod_dur
-    );
+    // USD 25 each half year for ten periods at par under 30/360.
+    // Independent present-value weighted times, in years.
+    assert!((ytm - 0.05).abs() < 1e-8);
+    assert!((mac_dur - 4.4854327646).abs() < 0.01);
+    assert!((mod_dur - 4.3760319655).abs() < 0.01);
 }
 
 // Accrued Interest Day Count Tests
@@ -306,10 +299,16 @@ fn test_dirty_clean_price_consistency() {
     let maturity = date!(2029 - 01 - 01);
     let as_of = date!(2024 - 04 - 01);
 
-    for day_count in [DayCount::Act365F, DayCount::Thirty360, DayCount::ActAct] {
-        let bond = create_bond_with_daycount(day_count, 0.05, issue, maturity);
-
-        let disc = build_flat_discount_curve(0.05, issue, "USD-OIS");
+    // Same-day settlement, 91 days accrued and a zero discount rate to
+    // isolate day-count effects over the five years (including two leap days).
+    for (day_count, expected_dirty, expected_clean, expected_accrued) in [
+        (DayCount::Act365F, 1250.2739726, 1237.8082192, 12.4657534),
+        (DayCount::Thirty360, 1250.0, 1237.5, 12.5),
+        (DayCount::ActAct, 1250.0, 1237.568306, 12.431694),
+    ] {
+        let mut bond = create_bond_with_daycount(day_count, 0.05, issue, maturity);
+        bond.settlement_convention = None;
+        let disc = build_flat_discount_curve(0.0, issue, "USD-OIS");
         let market = MarketContext::new()
             .insert(disc)
             .expect("insert market curve");
@@ -331,16 +330,17 @@ fn test_dirty_clean_price_consistency() {
         let dirty = *result.measures.get("dirty_price").unwrap();
         let accrued = *result.measures.get("accrued").unwrap();
 
-        // Dirty = Clean + Accrued (all in currency units)
-        let expected_dirty = clean + accrued;
-
         assert!(
             (dirty - expected_dirty).abs() < 0.01,
-            "Dirty ({:.4}) should equal Clean ({:.4}) + Accrued ({:.4}) for {:?}",
-            dirty,
-            clean,
-            accrued,
-            day_count
+            "{day_count:?}: dirty {dirty}"
+        );
+        assert!(
+            (clean - expected_clean).abs() < 0.01,
+            "{day_count:?}: clean {clean}"
+        );
+        assert!(
+            (accrued - expected_accrued).abs() < 0.01,
+            "{day_count:?}: accrued {accrued}"
         );
     }
 }

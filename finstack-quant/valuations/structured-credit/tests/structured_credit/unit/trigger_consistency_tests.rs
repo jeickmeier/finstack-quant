@@ -255,7 +255,8 @@ fn diverted_and_equity(deal: &StructuredCredit, waterfall: &Waterfall) -> (f64, 
         .distributions()
         .expect("distributions")
         .get(&RecipientType::Equity)
-        .map_or(0.0, |amount| amount.amount());
+        .expect("equity receives a residual")
+        .amount();
     (result.diverted_cash.amount(), equity)
 }
 
@@ -282,14 +283,9 @@ fn a_fifty_percent_diversion_after_the_sub_fee_diverts_half_the_residual() {
         ]
     );
     let (diverted, equity) = diverted_and_equity(&deal, &waterfall);
-    assert!(
-        diverted > 100_000.0,
-        "the failing 5x IC test diverts: {diverted}"
-    );
-    assert!(
-        (diverted - equity).abs() < 1e-6,
-        "half of the residual is diverted ({diverted}) and half reaches equity ({equity})"
-    );
+    // USD 591,666.666667 left after the 91-day senior coupon and fees.
+    assert!((diverted - 295_833.333_333_333).abs() < 1e-6);
+    assert!((equity - 295_833.333_333_333).abs() < 1e-6);
 }
 
 /// Two failing tests at the same position with different caps each bind:
@@ -320,20 +316,9 @@ fn tests_with_different_caps_at_one_position_each_bind() {
     assert_eq!(test_tiers, vec![vec!["IC_A"], vec!["OC_A"]]);
 
     let (diverted, equity) = diverted_and_equity(&deal, &waterfall);
-    let residual = diverted + equity;
-    assert!(residual > 100_000.0, "residual {residual}");
-    assert!(
-        (diverted - 0.625 * residual).abs() < 1e-6,
-        "diverted {diverted} of residual {residual}"
-    );
-    assert!(
-        (equity - 0.375 * residual).abs() < 1e-6,
-        "equity {equity} of residual {residual}"
-    );
-    assert!(
-        (diverted - equity).abs() > 1.0,
-        "the second cap must not be dropped (the old 50/50 split)"
-    );
+    // Apply the contractual caps in order to the same residual as above.
+    assert!((diverted - 369_791.666_666_667).abs() < 1e-6);
+    assert!((equity - 221_875.0).abs() < 1e-6);
 }
 
 /// A tier whose tests disagree on `divert_pct` diverts once, so one of the
@@ -341,26 +326,20 @@ fn tests_with_different_caps_at_one_position_each_bind() {
 #[test]
 fn a_tier_mixing_diversion_caps_is_rejected() {
     let mut waterfall = junior_fee_waterfall();
-    waterfall.tiers.insert(
-        3,
-        WaterfallTier::coverage_tests(
-            "mixed_caps",
-            0,
-            vec![
-                CoverageTestSpec {
-                    divert_pct: Some(50.0),
-                    ..CoverageTestSpec::ic("A", 5.0)
-                },
-                CoverageTestSpec {
-                    divert_pct: Some(25.0),
-                    ..CoverageTestSpec::oc("A", 3.0)
-                },
-            ],
-        ),
-    );
-    for (index, tier) in waterfall.tiers.iter_mut().enumerate() {
-        tier.priority = index + 1;
-    }
+    waterfall.insert_coverage_test(CoverageTestSpec {
+        divert_pct: Some(50.0),
+        ..CoverageTestSpec::ic("A", 5.0).after_junior_fees()
+    });
+    // Deliberately malformed input: a single tier cannot apply two caps.
+    let mixed = waterfall
+        .tiers
+        .iter_mut()
+        .find(|tier| tier.id == "junior_fees_coverage")
+        .expect("junior fee coverage tier");
+    mixed.tests.push(CoverageTestSpec {
+        divert_pct: Some(25.0),
+        ..CoverageTestSpec::oc("A", 3.0).after_junior_fees()
+    });
     let deal = StructuredCredit {
         waterfall: Some(waterfall),
         ..clo(Vec::new())

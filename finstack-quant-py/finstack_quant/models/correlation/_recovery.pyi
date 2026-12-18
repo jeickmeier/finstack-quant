@@ -116,8 +116,8 @@ class RecoverySpec(_FactoryOnly):
         --------
         >>> from finstack_quant.models.correlation import RecoverySpec
         >>> model = RecoverySpec.market_standard_stochastic().build()
-        >>> (model.model_name, round(model.expected_recovery, 3))
-        ('Market-Correlated Stochastic Recovery', 0.418)
+        >>> assert model.model_name == "Market-Correlated Stochastic Recovery"
+        >>> assert abs(model.expected_recovery - 0.41793410996248154) < 1e-10
         """
         ...
 

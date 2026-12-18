@@ -157,7 +157,7 @@ class VmResult(_FactoryOnly):
         Examples
         --------
         >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
-        >>> r.gross_exposure.amount >= 0
+        >>> r.gross_exposure.amount == 1e6
         True
         """
         ...
@@ -202,7 +202,7 @@ class VmResult(_FactoryOnly):
         Examples
         --------
         >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
-        >>> r.post_amount.amount >= 0
+        >>> r.post_amount.amount == 0.0
         True
         """
         ...
@@ -224,7 +224,7 @@ class VmResult(_FactoryOnly):
         Examples
         --------
         >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
-        >>> r.collect_amount.amount >= 0
+        >>> r.collect_amount.amount == 1e6
         True
         """
         ...
@@ -292,7 +292,7 @@ class VmResult(_FactoryOnly):
         Examples
         --------
         >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
-        >>> r.threshold.amount >= 0
+        >>> r.threshold.amount == 0.0
         True
         """
         ...
@@ -315,7 +315,7 @@ class VmResult(_FactoryOnly):
         Examples
         --------
         >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
-        >>> r.independent_amount.amount >= 0
+        >>> r.independent_amount.amount == 0.0
         True
         """
         ...
@@ -361,8 +361,13 @@ class VmResult(_FactoryOnly):
         Examples
         --------
         >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
-        >>> r.unrounded_call == r.net_exposure - r.collateral_balance
-        True
+        >>> import numpy as np
+        >>> np.testing.assert_allclose(
+        ...     [r.net_exposure.amount, r.collateral_balance.amount, r.unrounded_call.amount],
+        ...     [1e6, 0.0, 1e6],
+        ...     atol=1e-10,
+        ...     rtol=0,
+        ... )
         """
         ...
 
@@ -384,7 +389,7 @@ class VmResult(_FactoryOnly):
         Examples
         --------
         >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
-        >>> r.mta.amount >= 0
+        >>> r.mta.amount == 500_000.0
         True
         """
         ...
@@ -408,7 +413,7 @@ class VmResult(_FactoryOnly):
         Examples
         --------
         >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
-        >>> r.rounding_increment.amount >= 0
+        >>> r.rounding_increment.amount == 10_000.0
         True
         """
         ...

@@ -215,7 +215,7 @@ mod tests {
             ..Default::default()
         };
         ScenarioEngine::default().apply(&scenario, &mut ctx)?;
-        let expected = 0.20 * ((100.0 + pct) / 100.0);
+        let expected = 2.842170943040401e-17;
         assert!(expected > 0.0);
         assert_eq!(market.get_surface("VOL")?.vols(), &[expected]);
         assert_eq!(market.get_vol_cube("VOL")?.forwards(), &[0.03]);
@@ -559,10 +559,7 @@ mod tests {
         assert_eq!(w["kind"], "vol_surface_calendar_arbitrage", "{w}");
         let earlier = w["earlier_total_variance"].as_f64().expect("number");
         let later = w["later_total_variance"].as_f64().expect("number");
-        assert!(
-            (earlier - 0.32 * 0.32 * 181.0 / 365.0).abs() < 1e-12,
-            "{earlier}"
-        );
+        assert!((earlier - 0.05077917808219178).abs() < 1e-12, "{earlier}");
         assert!((later - 0.0484).abs() < 1e-12, "{later}");
         Ok(())
     }

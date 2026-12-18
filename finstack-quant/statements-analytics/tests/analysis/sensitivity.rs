@@ -236,46 +236,41 @@ fn test_generate_tornado_entries_rejects_nonfinite_target() {
     config.add_parameter(ParameterSpec::new("cogs", period, 40.0, vec![30.0, 50.0]));
     config.add_target_metric(metric.clone());
 
-    let make_results = |value: f64| {
+    use finstack_quant_statements::evaluator::{ResultCell, UnavailableReason};
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(ResultCell::scalar(value).is_err());
+    }
+    let make_results = |cell| {
         let mut results = StatementResult::new();
-        // A `NaN` fixture value is a cell that is present without a value.
-        results.set_cell(
-            &metric,
-            period,
-            finstack_quant_statements::evaluator::ResultCell::scalar(value).unwrap_or_else(|_| {
-                finstack_quant_statements::evaluator::ResultCell::unavailable(
-                    finstack_quant_statements::evaluator::UnavailableReason::MissingInput,
-                )
-            }),
-        );
+        results.set_cell(&metric, period, cell);
         results
     };
 
     let scenarios = vec![
         SensitivityScenario {
             parameter_values: [("revenue@2025Q1".to_string(), 90.0)].into_iter().collect(),
-            results: make_results(80.0),
+            results: make_results(ResultCell::scalar(80.0).unwrap()),
         },
         SensitivityScenario {
             parameter_values: [("revenue@2025Q1".to_string(), 110.0)]
                 .into_iter()
                 .collect(),
-            results: make_results(120.0),
+            results: make_results(ResultCell::scalar(120.0).unwrap()),
         },
         SensitivityScenario {
             parameter_values: [("cogs@2025Q1".to_string(), 30.0)].into_iter().collect(),
-            results: make_results(f64::NAN),
+            results: make_results(ResultCell::unavailable(UnavailableReason::MissingInput)),
         },
         SensitivityScenario {
             parameter_values: [("cogs@2025Q1".to_string(), 50.0)].into_iter().collect(),
-            results: make_results(f64::NAN),
+            results: make_results(ResultCell::unavailable(UnavailableReason::MissingInput)),
         },
     ];
 
     let result = SensitivityResult {
         config,
         scenarios,
-        baseline: Some(make_results(100.0)),
+        baseline: Some(make_results(ResultCell::scalar(100.0).unwrap())),
     };
     assert!(generate_tornado_entries(&result, &metric, period).is_err());
 }
@@ -574,13 +569,8 @@ fn tornado_generation_rejects_missing_targets_and_overflowing_impacts() {
             statement.set_cell(
                 "profit",
                 period,
-                finstack_quant_statements::evaluator::ResultCell::scalar(value).unwrap_or_else(
-                    |_| {
-                        finstack_quant_statements::evaluator::ResultCell::unavailable(
-                            finstack_quant_statements::evaluator::UnavailableReason::MissingInput,
-                        )
-                    },
-                ),
+                finstack_quant_statements::evaluator::ResultCell::scalar(value)
+                    .expect("finite fixture"),
             );
             statement
         };
@@ -628,13 +618,7 @@ fn tornado_generation_rejects_missing_targets_and_overflowing_impacts() {
     // it must not compare different periods across scenarios.
     assert!(generate_tornado_entries(&result, "profit", period).is_err());
 
-    for (base, minimum, maximum) in [
-        (f64::NAN, 90.0, 110.0),
-        (f64::INFINITY, 90.0, 110.0),
-        (100.0, 90.0, f64::INFINITY),
-        (-f64::MAX, f64::MAX, f64::MAX),
-        (0.0, -f64::MAX, f64::MAX),
-    ] {
+    for (base, minimum, maximum) in [(-f64::MAX, f64::MAX, f64::MAX), (0.0, -f64::MAX, f64::MAX)] {
         assert!(
             generate_tornado_entries(&make_result(base, minimum, maximum), "profit", period)
                 .is_err()
@@ -662,27 +646,31 @@ fn forecast_path_and_curve_parallel_bp_work_in_diagonal_and_full_grid() {
     let q2 = PeriodId::quarter(2025, 2).unwrap();
     let q3 = PeriodId::quarter(2025, 3).unwrap();
 
-    let mut flt_bond = Bond::example().unwrap();
-    flt_bond.id = InstrumentId::new("FLT-FRN");
-    flt_bond.notional = Money::new(10_000_000.0, Currency::USD).unwrap();
-    flt_bond.issue_date = base_date;
-    flt_bond.maturity = date!(2027 - 12 - 15);
-    flt_bond.discount_curve_id = CurveId::new("USD-OIS");
-    flt_bond.cashflow_spec = CashflowSpec::floating(
+    let coupon = CashflowSpec::floating(
         "USD-SOFR-3M",
         300.0,
         Tenor::quarterly(),
         DayCount::Act360,
         Some(0),
     )
-    .unwrap();
+    .expect("floating coupon resetting at the accrual start");
+    let flt_bond = Bond::builder()
+        .id(InstrumentId::new("FLT-FRN"))
+        .notional(Money::new(10_000_000.0, Currency::USD).expect("notional"))
+        .issue_date(base_date)
+        .maturity(date!(2027 - 12 - 15))
+        .cashflow_spec(coupon)
+        .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
+        .discount_curve_id(CurveId::new("USD-OIS"))
+        .build()
+        .expect("floating rate note");
 
     let ois = DiscountCurve::builder("USD-OIS")
         .base_date(base_date)
         .day_count(DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .knots([(0.0, 1.0), (5.0, (-0.04_f64 * 5.0).exp())])
+        .knots([(0.0, 1.0), (5.0, 0.8187307530779818)])
         .build()
         .unwrap();
     let sofr = ForwardCurve::flat("USD-SOFR-3M", base_date, 0.04, DayCount::Act360).unwrap();
@@ -754,14 +742,29 @@ fn forecast_path_and_curve_parallel_bp_work_in_diagonal_and_full_grid() {
     assert_eq!(haircut_base_rate.get("ebitda", &q2), Some(200_000.0));
     assert_eq!(haircut_base_rate.get("ebitda", &q3), Some(200_000.0));
 
-    // +200bp SOFR shock strictly increases floating interest and reduces coverage.
-    let int_low = base_ebitda_base_rate.get("interest", &q2).unwrap();
-    let int_high = base_ebitda_high_rate.get("interest", &q2).unwrap();
-    assert!(
-        int_high > int_low,
-        "expected +200bp SOFR to raise floating interest: {int_high} vs {int_low}"
-    );
-    let cov_best = base_ebitda_base_rate.get("coverage", &q2).unwrap();
-    let cov_worst = haircut_high_rate.get("coverage", &q2).unwrap();
-    assert!(cov_worst < cov_best);
+    // Decimal worksheet, USD 10m. Q2 accrues 92 days from March 15.
+    // The March 17 fixing settles March 19. SOFR's three-month end
+    // rolls from Juneteenth to June 20, so the underlying deposit
+    // runs 93 days. Convert the 4% and 6% continuous zeros over that
+    // ACT/360 interval before adding 300bp. One cent of interest
+    // precision supports seven decimals of coverage on 200k or 250k.
+    for (row, interest, coverage) in [
+        (haircut_base_rate, 179418.86092326137, 1.1147100085845563),
+        (haircut_high_rate, 231194.49692092353, 0.8650724937817481),
+        (
+            base_ebitda_base_rate,
+            179418.86092326137,
+            1.3933875107306954,
+        ),
+        (
+            base_ebitda_high_rate,
+            231194.49692092353,
+            1.081_340_617_227_185,
+        ),
+    ] {
+        let amount = row.get("interest", &q2).unwrap();
+        let ratio = row.get("coverage", &q2).unwrap();
+        assert!((amount - interest).abs() < 0.01, "{amount}");
+        assert!((ratio - coverage).abs() < 1e-7, "{ratio}");
+    }
 }

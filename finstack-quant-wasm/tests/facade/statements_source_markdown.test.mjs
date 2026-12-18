@@ -95,7 +95,7 @@ test('a parsed three-statement document imports', () => {
   assert.equal(get('net_income', '2024Q2'), 120_000);
   assert.equal(get('total_debt', '2025Q2'), 2_000_000);
   assert.equal(get('total_debt', '2024Q4'), 2_050_000);
-  close(get('fin.gross_margin', '2025Q2'), 570 / 1300);
+  close(get('fin.gross_margin', '2025Q2'), 0.43846153846153846);
   assert.equal(statements.statementResultGetMoney(result, 'revenue', '2025Q2').currency, 'USD');
 
   // A dash is the zero the mapping states; repeated labels stay apart; a

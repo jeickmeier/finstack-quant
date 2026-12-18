@@ -190,36 +190,21 @@ fn balance_guaranteed_swap_keeps_the_floating_senior_note_current_under_a_rate_s
         "the swap's 2% receipt on the senior par tops up interest proceeds, got {:?}",
         shocked_hedged["A"].deferred_flows.first()
     );
-    // Interest available moves with the forward curve: the hedged note earns
-    // its whole floating coupon under the shock.
-    assert!(
-        shocked_hedged["A"].total_interest.amount()
-            > base_hedged["A"].total_interest.amount() + 1e6,
-        "shocked {} vs base {}",
-        shocked_hedged["A"].total_interest.amount(),
-        base_hedged["A"].total_interest.amount()
-    );
+    // The underlying SOFR tenor runs 91 ACT/360 days. The first note
+    // coupon covers 31 days on USD 80m, including the 150 bp spread.
     let first = date!(2024 - 02 - 01);
-    let a_coupon = |run: &FxHashMap<String, TrancheCashflows>| {
-        run["A"]
-            .interest_flows
-            .iter()
-            .filter(|(date, _)| *date == first)
-            .map(|(_, amount)| amount.amount())
-            .sum::<f64>()
-    };
-    // The January 2 SOFR quote is still projected at closing. Its underlying
-    // three-month loan runs January 4 through April 4; the note pays monthly.
-    let three_month_rate = flat_forward_curve(0.06, CLOSE, INDEX)
-        .rate_between_dates(date!(2024 - 01 - 04), date!(2024 - 04 - 04), 91.0 / 360.0)
-        .expect("three-month SOFR quote");
-    let expected = 80_000_000.0 * (three_month_rate + 0.015) * 31.0 / 360.0;
-    assert!(
-        (a_coupon(&shocked_hedged) - expected).abs() < 1.0,
-        "first hedged coupon {} vs {expected}",
-        a_coupon(&shocked_hedged)
-    );
-    assert!(a_coupon(&shocked_unhedged) < expected - 50_000.0);
+    for (run, expected) in [
+        (&base_unhedged, 378_904.147_318_462),
+        (&base_hedged, 378_904.147_318_462),
+        (&shocked_hedged, 516_700.942_061_411),
+    ] {
+        assert_eq!(run["A"].interest_flows[0].0, first);
+        assert!((run["A"].interest_flows[0].1.amount() - expected).abs() < 1e-6);
+    }
+    // Monthly ACT/360 coupons through January 2032 with a two-day
+    // settlement lag and three-month tenor on each SOFR projection.
+    assert!((shocked_hedged["A"].total_interest.amount() - 48_705_023.366_703_96).abs() < 1e-6);
+    assert!((base_hedged["A"].total_interest.amount() - 35_715_569.539_493_79).abs() < 1e-6);
 }
 
 fn ic_context(market: &MarketContext) -> WaterfallContext<'_> {
@@ -250,7 +235,7 @@ fn ic_context(market: &MarketContext) -> WaterfallContext<'_> {
 #[test]
 fn swap_payments_rank_as_fees_and_tighten_the_ic_test() {
     let deal = abs(false);
-    let market = MarketContext::new();
+    let market = market(0.04);
     let waterfall = Waterfall::new(Currency::USD)
         .add_tier(
             WaterfallTier::new("fees", 1, PaymentType::Fee)
@@ -306,32 +291,12 @@ fn swap_payments_rank_as_fees_and_tighten_the_ic_test() {
         ],
         "a junior swap payment opens a fee tier after the coupons, ahead of principal"
     );
-    assert!(
-        junior
-            .tiers
-            .iter()
-            .enumerate()
-            .all(|(index, tier)| tier.priority == index + 1)
-    );
-
-    // A's coupon needs the SOFR fixing; use a fixed-coupon twin of the deal
-    // for the executor-level comparison.
-    let mut fixed_deal = deal;
-    fixed_deal.tranches.tranches[0].coupon = RateSpec::Fixed { rate: 0.055 };
-    let without = execute_waterfall(
-        &waterfall,
-        &fixed_deal.tranches,
-        &fixed_deal.pool,
-        ic_context(&market),
-    )
-    .expect("without swap");
-    let with = execute_waterfall(
-        &with_swap,
-        &fixed_deal.tranches,
-        &fixed_deal.pool,
-        ic_context(&market),
-    )
-    .expect("with swap");
+    let priorities: Vec<_> = junior.tiers.iter().map(|t| t.priority).collect();
+    assert_eq!(priorities, [1, 2, 3, 4, 5, 6]);
+    let without = execute_waterfall(&waterfall, &deal.tranches, &deal.pool, ic_context(&market))
+        .expect("without swap");
+    let with = execute_waterfall(&with_swap, &deal.tranches, &deal.pool, ic_context(&market))
+        .expect("with swap");
     let ic = |result: &finstack_quant_valuations_structured_credit::structured_credit::WaterfallDistribution| {
         result
             .coverage_tests
@@ -340,12 +305,8 @@ fn swap_payments_rank_as_fees_and_tighten_the_ic_test() {
             .and_then(|(_, ratio, _)| *ratio)
             .expect("IC_A")
     };
-    let a_due = 80_000_000.0 * 0.055 * 91.0 / 360.0;
-    assert!((ic(&without) - (1_500_000.0 - 50_000.0) / a_due).abs() < 1e-9);
-    assert!(
-        (ic(&with) - (1_500_000.0 - 250_000.0) / a_due).abs() < 1e-9,
-        "the swap payment nets out of the IC numerator like any senior fee: {} vs {}",
-        ic(&with),
-        (1_500_000.0 - 250_000.0) / a_due
-    );
+    // USD 1.45m or USD 1.25m of collections on a USD 1,112,267.013096
+    // coupon. Project the first 91-day SOFR rate from a 4% simple quarter.
+    assert!((ic(&without) - 1.303_643_803_985_295).abs() < 1e-9);
+    assert!((ic(&with) - 1.123_830_865_504_564).abs() < 1e-9);
 }

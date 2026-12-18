@@ -36,7 +36,7 @@ fn usd(amount: f64) -> Money {
 fn market() -> MarketContext {
     let disc = DiscountCurve::builder("USD-OIS")
         .base_date(ISSUE)
-        .knots([(0.0, 1.0), (5.0, (-0.03_f64 * 5.0).exp())])
+        .knots([(0.0, 1.0), (5.0, 0.860_707_976_425_057_8)])
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -45,17 +45,14 @@ fn market() -> MarketContext {
     // Kink placed on Monday 2025-03-17 (74 Act/360 days after ISSUE) so no
     // weekend observation window straddles the regime change; continuous rates
     // yield exact -1% and +2% daily simple fixings.
-    let switch = date!(2025 - 03 - 17);
-    let r_neg = 360.0 * (1.0_f64 - 0.01 / 360.0).ln();
-    let r_pos = 360.0 * (1.0_f64 + 0.02 / 360.0).ln();
-    let t1 = (switch - ISSUE).whole_days() as f64 / 360.0;
-    let t2 = 2.0_f64;
-    let f1 = (-r_neg * t1).exp();
-    let f2 = f1 * (-r_pos * (t2 - t1)).exp();
     let fwd = ForwardCurve::builder("USD-SOFR-OIS")
         .base_date(ISSUE)
         .day_count(DayCount::Act360)
-        .knots([(0.0, 1.0), (t1, f1), (t2, f2)])
+        .knots([
+            (0.0, 1.0),
+            (0.205_555_555_555_555_55, 1.002_057_698_266_835_2),
+            (2.0, 0.966_733_604_627_493_2),
+        ])
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -116,7 +113,7 @@ fn term_loan(application: OvernightIndexConstraintApplication) -> TermLoan {
 }
 
 fn revolver(application: OvernightIndexConstraintApplication) -> RevolvingCredit {
-    let mut facility = RevolvingCredit::builder()
+    RevolvingCredit::builder()
         .id("RC-SOFR".into())
         .commitment(usd(NOTIONAL))
         .drawn(usd(NOTIONAL))
@@ -131,11 +128,10 @@ fn revolver(application: OvernightIndexConstraintApplication) -> RevolvingCredit
         .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.0)
+        .calendar_id_opt(Some("usny".into()))
+        .business_day_convention(BusinessDayConvention::ModifiedFollowing)
         .build()
-        .expect("revolver");
-    facility.calendar_id = Some("usny".into());
-    facility.business_day_convention = BusinessDayConvention::ModifiedFollowing;
-    facility
+        .expect("revolver")
 }
 
 fn coupons<T: CashflowProvider>(instrument: &T) -> Vec<(Date, f64)> {
@@ -150,53 +146,32 @@ fn coupons<T: CashflowProvider>(instrument: &T) -> Vec<(Date, f64)> {
 }
 
 #[test]
-fn term_loan_and_revolver_pay_the_same_floored_sofr_coupons() {
-    for application in [
-        OvernightIndexConstraintApplication::Daily,
-        OvernightIndexConstraintApplication::Period,
+fn term_loan_and_revolver_match_independent_floored_sofr_coupons() {
+    // Independent ACT/360 compounded SOFR reference. The first 74 days
+    // are negative. Daily flooring retains 16 positive days, while the
+    // period floor pays only the 200 bp margin. All 91 days of Q2 are
+    // positive under both conventions.
+    for (application, april) in [
+        (OvernightIndexConstraintApplication::Daily, 58_892.593_553),
+        (OvernightIndexConstraintApplication::Period, 50_000.0),
     ] {
-        let loan = coupons(&term_loan(application));
-        let facility = coupons(&revolver(application));
-        assert_eq!(loan.len(), 2, "{application:?}: {loan:?}");
-        assert_eq!(
-            loan.iter().map(|(d, _)| *d).collect::<Vec<_>>(),
-            facility.iter().map(|(d, _)| *d).collect::<Vec<_>>(),
-            "{application:?}: payment dates"
-        );
-        for ((date, loan_amount), (_, facility_amount)) in loan.iter().zip(&facility) {
-            // Cashflows replays 1-day overnight forwards across a 3-day weekend while the
-            // shared swap/revolver engine reads [Fri, Mon] directly; on $10M notional that
-            // weekend simple-forward convexity is ~$0.19-$1.20 (< 0.02 bp), far smaller than
-            // any daily-vs-period floor difference (>$5,000).
+        for rows in [
+            coupons(&term_loan(application)),
+            coupons(&revolver(application)),
+        ] {
+            assert_eq!(rows.len(), 2, "{application:?}: {rows:?}");
+            assert_eq!(rows[0].0, date!(2025 - 04 - 02));
+            assert_eq!(rows[1].0, date!(2025 - 07 - 02));
             assert!(
-                (loan_amount - facility_amount).abs() < 2.0,
-                "{application:?} {date}: term loan {loan_amount} vs revolver {facility_amount}"
+                (rows[0].1 - april).abs() < 1e-5,
+                "{application:?}: {rows:?}"
+            );
+            assert!(
+                (rows[1].1 - 101_237.708_562).abs() < 1e-5,
+                "{application:?}: {rows:?}"
             );
         }
     }
-}
-
-#[test]
-fn daily_floor_pays_more_than_period_floor_when_fixings_straddle_zero() {
-    let daily = coupons(&term_loan(OvernightIndexConstraintApplication::Daily));
-    let period = coupons(&term_loan(OvernightIndexConstraintApplication::Period));
-    // First quarter (2025-01-02 to 2025-04-02, 90 days): -1% for 72 days
-    // then +2%, so the compounded period index is negative and a period
-    // floor leaves only the margin: 10M × 2% × 90/360 = 50,000. A daily
-    // floor keeps the positive fixings (+2% for the last ~18 days).
-    assert!(
-        (period[0].1 - 50_000.0).abs() < 1e-6,
-        "period {}",
-        period[0].1
-    );
-    assert!(
-        daily[0].1 > period[0].1 + 5_000.0,
-        "daily {} vs period {}",
-        daily[0].1,
-        period[0].1
-    );
-    // Second quarter: every fixing is +2%, so the floor never binds.
-    assert!((daily[1].1 - period[1].1).abs() < 1e-6);
 }
 
 /// The revolver projects from the forward curve and has no fallback path:

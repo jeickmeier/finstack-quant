@@ -36,28 +36,34 @@ Column semantics (matching the Joe & Kuo reference C++ code):
 `sobol.rs` uses the same encoding as the reference C++ code, so no re-encoding
 step is needed when reading the table into the reference expansion.
 
-## Use and verification
+## Independent numerical controls
 
-Consumed by the unit tests in
-`finstack-quant/core/src/math/random/sobol.rs`, which can read the
-private tables embedded in `sobol.rs`:
+The CSV files were prepared offline from this subset with Python integer
+arithmetic. The worksheet expanded the unscaled direction integers before
+shifting them into 32-bit words. It formed each point directly from the bits
+of its natural binary index. This keeps the reference independent of the
+incremental production cursor.
 
-- `sobol_direction_numbers_match_joe_kuo_table` — for every dimension up to
-  `MAX_SOBOL_DIMENSION`, all 32 direction numbers `v_0..v_31` match the expansion
-  of this file, an exact check of `s`, `a`, and every `m_i`. The carry
-  prefix-XOR table that drives the incremental generator is checked against the
-  same expansion.
-- `sobol_first_16_points_match_reference` — the first 16 points for table
-  dimensions d ∈ {1, 2, 5, 21, 30, 40} match points built by an independent
-  reimplementation of the expansion and the direct (binary-expansion) Sobol
-  construction.
+- `sobol_directions.csv` has one row per dimension and one column per bit.
+  `sobol_prefix.csv` has one row per binary carry and one column per dimension.
+  The tests compare every direction number and carry word exactly.
+- `sobol_states_*.csv` contains an index followed by eight raw words.
+  The initial block covers indices 0 through 299. Each later block contains
+  its starting state followed by 257 updates around binary carries.
+- `sobol_{raw,zero,forty_two}_words.csv` gives the first 64 points in all
+  40 dimensions, with no permutation or with scramble seed 0 or 42.
+  The two seeded cases use the fixed integer hash and output-prefix
+  convention of [CORE-NUMERICS-18](../../../../docs/decisions/financial/core-numerics/sobol-sequences.md).
+  Both scalar and eight-lane permutations must match the exact words.
+- `sobol_{raw,zero,forty_two}_normals.csv` contains Python
+  `statistics.NormalDist.inv_cdf` evaluated at the exact interior midpoint
+  for each word. Absolute tolerance of `1e-13` allows for binary64 rounding
+  by independent quantile algorithms. Batched and consecutive production
+  calls must still agree exactly.
+- `sobol_first_midpoints.csv` records the 16 initial unscrambled midpoints
+  for all dimensions. The standalone inverse CDF and Sobol fill must each
+  match the independent normal controls and agree exactly with one another.
 
-Points compare bit for bit: without a scramble seed the `(x + 0.5) / 2^32`
-mapping is exact, and both sides take the same standard normal quantile.
-
-```bash
-cargo nextest run -p finstack-quant-core --lib sobol::tests::golden
-```
-
-Any edit to the embedded table must be re-validated against this file, not
-against a hand-checked sample.
+Run `mise run rust-test-filter -- finstack-quant-core sobol::tests`.
+Recheck the complete direction table against the published subset whenever
+the table changes. Keep all reference calculations outside test execution.

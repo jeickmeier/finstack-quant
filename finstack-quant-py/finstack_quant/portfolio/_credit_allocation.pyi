@@ -85,7 +85,7 @@ def credit_allocation(spec: CreditAllocationSpec) -> CreditAllocation:
     ...         {**loan, "id": "B", "funded": 0, "min_funded": 0, "max_funded": 5_000_000},
     ...     ],
     ... })
-    >>> result["action"], result["position_id"], round(result["amount"])
-    ('buy', 'B', 1500000)
+    >>> result["action"], result["position_id"], result["amount"]
+    ('buy', 'B', 1500000.0)
     """
     ...

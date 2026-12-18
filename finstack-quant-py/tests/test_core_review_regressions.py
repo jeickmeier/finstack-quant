@@ -73,7 +73,7 @@ def test_integer_inputs_keep_the_index_protocol_and_unit_basis() -> None:
         assert Tenor(one, "M").months == 1
         assert Compounding.periodic(one) == Compounding.annual()
     default_context = DayCountContext(calendar_id="nyse", bus_basis=None)
-    assert DayCount.BUS_252.year_fraction("2025-01-02", "2025-01-03", default_context) == 1 / 252
+    assert DayCount.BUS_252.year_fraction("2025-01-02", "2025-01-03", default_context) == 0.003968253968253968
 
 
 @pytest.mark.parametrize("value", [1 + 0j, np.complex64(1 + 2j), np.complex128(0.05 + 0.07j), np.clongdouble(1j)])

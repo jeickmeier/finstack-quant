@@ -547,9 +547,19 @@ mod tests {
             .price_raw(&shocked, ModelKey::Black76, &market, as_of)
             .expect("shocked swaption registry raw price");
 
-        let expected_pv = baseline_result.value.amount() * 0.90;
-        let expected_raw = baseline_raw * 0.90;
-        assert!((shocked_result.value.amount() - expected_pv).abs() < 1e-8);
-        assert!((shocked_raw - expected_raw).abs() < 1e-8);
+        // QuantLib BlackCalculator, 744 ACT/365F days to expiry,
+        // US settlement-calendar overnight fixings compounded daily,
+        // weekends-only payments. Forward 0.03023923564816159 and
+        // discounted fixed-leg annuity 4.336104499858436.
+        // USD 10m payer, 20% volatility. The scenario reduces PV by 10%.
+        const BASE_USD: f64 = 153_514.612_858_125_53;
+        const SHOCKED_USD: f64 = 138_163.151_572_312_99;
+        assert!(
+            (baseline_result.value.amount() - BASE_USD).abs() < 1e-8,
+            "{baseline_raw:?}"
+        );
+        assert!((baseline_raw - BASE_USD).abs() < 1e-8);
+        assert!((shocked_result.value.amount() - SHOCKED_USD).abs() < 1e-8);
+        assert!((shocked_raw - SHOCKED_USD).abs() < 1e-8);
     }
 }

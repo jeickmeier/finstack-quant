@@ -39,33 +39,30 @@ fn assert_close(actual: f64, expected: f64, tol: f64, label: &str) {
 fn bench_calendar_uncached_rule_scan_2151(c: &mut Criterion) {
     let mut group = c.benchmark_group("calendar_uncached_rule_scan_2151");
 
+    let calendars: std::collections::BTreeMap<String, Vec<(bool, bool)>> =
+        serde_json::from_str(include_str!("data/calendar_2151.json"))
+            .expect("2151 holiday and business day flags");
     for id in ["nyse", "gblo", "target2", "usny"] {
         group.bench_with_input(BenchmarkId::new("is_holiday", id), &id, |b, &id| {
             let cal = calendar_by_id_strict(id).expect("valid calendar");
             let dates = year_dates(2151, 365);
-            let mut holidays = 0usize;
-            let mut bdays = 0usize;
-            for &d in &dates {
-                let is_hol = cal.is_holiday(d).expect("2151 holiday");
-                let is_bday = cal.is_business_day(d).expect("2151 bday");
-                assert_eq!(is_bday, !d.is_weekend() && !is_hol);
-                holidays += usize::from(is_hol);
-                bdays += usize::from(is_bday);
+            assert_eq!(dates.len(), calendars[id].len());
+            for (&d, &(holiday, business_day)) in dates.iter().zip(&calendars[id]) {
+                assert_eq!(
+                    cal.is_holiday(d).expect("2151 holiday"),
+                    holiday,
+                    "{id} holiday on {d}"
+                );
+                assert_eq!(
+                    cal.is_business_day(d).expect("2151 business day"),
+                    business_day,
+                    "{id} opening on {d}"
+                );
             }
-            assert!(
-                holidays > 0 && holidays < 30,
-                "{id}: unexpected 2151 holidays={holidays}"
-            );
-            assert!(
-                (245..=262).contains(&bdays),
-                "{id}: unexpected 2151 bdays={bdays}"
-            );
             b.iter(|| {
-                let mut count = 0usize;
                 for &d in black_box(dates.as_slice()) {
-                    count += usize::from(cal.is_holiday(black_box(d)).expect("2151 holiday"));
+                    black_box(cal.is_holiday(black_box(d)).expect("2151 holiday"));
                 }
-                black_box(count)
             });
         });
     }
@@ -75,11 +72,11 @@ fn bench_calendar_uncached_rule_scan_2151(c: &mut Criterion) {
             let cal = calendar_by_id_strict(id).expect("valid calendar");
             let start = make_date(2151, Month::January, 1);
             let end = make_date(2152, Month::January, 1);
-            let dates = year_dates(2151, 365);
-            let expected = dates
-                .iter()
-                .filter(|&&d| cal.is_business_day(d).expect("bday"))
-                .count() as i32;
+            let expected = match id {
+                "nyse" => 251,
+                "target2" => 258,
+                _ => unreachable!(),
+            };
             let actual = cal.count_business_days(start, end).expect("2151 count");
             assert_eq!(actual, expected);
             assert!((245..=262).contains(&actual));
@@ -120,24 +117,17 @@ fn bench_calendar_joint_resolve(c: &mut Criterion) {
 fn bench_calendar_joint_ops(c: &mut Criterion) {
     let mut group = c.benchmark_group("calendar_joint_ops");
 
-    for (id, members) in [
-        ("nyse+gblo", vec!["nyse", "gblo"]),
-        ("usny+target2+jpto", vec!["usny", "target2", "jpto"]),
-    ] {
+    let calendars: std::collections::BTreeMap<String, Vec<bool>> =
+        serde_json::from_str(include_str!("data/joint_days.json")).expect("joint calendars");
+    for id in ["nyse+gblo", "usny+target2+jpto"] {
         group.bench_with_input(
             BenchmarkId::new("is_business_day_365", id),
-            &(id, members.clone()),
-            |b, (id, members)| {
+            &id,
+            |b, &id| {
                 let cal = calendar_by_id_strict(id).expect("joint calendar");
-                let member_cals: Vec<_> = members
-                    .iter()
-                    .map(|m| calendar_by_id_strict(m).expect("member"))
-                    .collect();
                 let dates = year_dates(2025, 365);
-                for &d in &dates {
-                    let expected = member_cals
-                        .iter()
-                        .all(|mc| mc.is_business_day(d).expect("member bday"));
+                assert_eq!(calendars[id].len(), dates.len());
+                for (&d, &expected) in dates.iter().zip(&calendars[id]) {
                     assert_eq!(cal.is_business_day(d).expect("joint bday"), expected);
                 }
                 b.iter(|| {
@@ -153,26 +143,18 @@ fn bench_calendar_joint_ops(c: &mut Criterion) {
         for (span_label, end_year) in [("count_1y", 2026), ("count_10y", 2035)] {
             group.bench_with_input(
                 BenchmarkId::new(span_label, id),
-                &(id, members.clone(), end_year),
-                |b, (id, members, end_year)| {
+                &(id, end_year),
+                |b, &(id, end_year)| {
                     let cal = calendar_by_id_strict(id).expect("joint calendar");
-                    let member_cals: Vec<_> = members
-                        .iter()
-                        .map(|m| calendar_by_id_strict(m).expect("member"))
-                        .collect();
                     let start = make_date(2025, Month::January, 1);
-                    let end = make_date(*end_year, Month::January, 1);
-                    let mut expected = 0i32;
-                    let mut cur = start;
-                    while cur < end {
-                        if member_cals
-                            .iter()
-                            .all(|mc| mc.is_business_day(cur).expect("member bday"))
-                        {
-                            expected += 1;
-                        }
-                        cur += Duration::days(1);
-                    }
+                    let end = make_date(end_year, Month::January, 1);
+                    let expected = match (id, end_year) {
+                        ("nyse+gblo", 2026) => 246,
+                        ("nyse+gblo", 2035) => 2465,
+                        ("usny+target2+jpto", 2026) => 230,
+                        ("usny+target2+jpto", 2035) => 2327,
+                        _ => unreachable!(),
+                    };
                     let actual = cal.count_business_days(start, end).expect("joint count");
                     assert_eq!(actual, expected);
                     b.iter(|| {
@@ -247,10 +229,14 @@ fn bench_date_add_business_days(c: &mut Criterion) {
             let start = make_date(2025, Month::January, 2);
             let res = start.add_business_days(n, cal).expect("add_business_days");
             assert!(cal.is_business_day(res).expect("res bday"));
-            let counted = cal
-                .count_business_days(start + Duration::days(1), res + Duration::days(1))
-                .expect("count check");
-            assert_eq!(counted, n);
+            let expected = match name {
+                "t_plus_2_joint" => time::macros::date!(2025 - 01 - 07),
+                "t_plus_30_joint" => time::macros::date!(2025 - 02 - 20),
+                "t_plus_2_target2" => time::macros::date!(2025 - 01 - 06),
+                "t_plus_30_target2" => time::macros::date!(2025 - 02 - 13),
+                _ => unreachable!(),
+            };
+            assert_eq!(res, expected);
             b.iter(|| {
                 black_box(
                     black_box(start)
@@ -280,7 +266,7 @@ fn bench_daycount_extended(c: &mut Criterion) {
         let actual = DayCount::Act365L
             .year_fraction(start, end, ctx)
             .expect("Act365L leap");
-        assert_close(actual, 29.0 / 366.0, 1e-15, "act_365l_leap");
+        assert_close(actual, 0.07923497267759563, 1e-15, "act_365l_leap");
         b.iter(|| {
             black_box(
                 DayCount::Act365L
@@ -303,7 +289,7 @@ fn bench_daycount_extended(c: &mut Criterion) {
         let actual = DayCount::Act365L
             .year_fraction(start, end, ctx)
             .expect("Act365L nonleap");
-        assert_close(actual, 28.0 / 365.0, 1e-15, "act_365l_nonleap");
+        assert_close(actual, 0.07671232876712329, 1e-15, "act_365l_nonleap");
         b.iter(|| {
             black_box(
                 DayCount::Act365L
@@ -322,12 +308,12 @@ fn bench_daycount_extended(c: &mut Criterion) {
         (
             "act_act_afb_10y",
             make_date(2034, Month::July, 15),
-            10.0 + 182.0 / 366.0,
+            10.497267759562842,
         ),
         (
             "act_act_afb_30y",
             make_date(2054, Month::July, 15),
-            30.0 + 182.0 / 366.0,
+            30.497267759562842,
         ),
     ] {
         group.bench_function(name, |b| {
@@ -354,7 +340,7 @@ fn bench_daycount_extended(c: &mut Criterion) {
         let actual = DayCount::Thirty360Isda
             .year_fraction(start, end, ctx)
             .expect("30/360 ISDA");
-        assert_close(actual, 210.0 / 360.0, 1e-15, "30_360_isda");
+        assert_close(actual, 0.5833333333333334, 1e-15, "30_360_isda");
         b.iter(|| {
             black_box(
                 DayCount::Thirty360Isda
@@ -365,8 +351,8 @@ fn bench_daycount_extended(c: &mut Criterion) {
     });
 
     for (name, is_term, expected) in [
-        ("30e_360_isda_ordinary", false, 180.0 / 360.0),
-        ("30e_360_isda_terminal", true, 179.0 / 360.0),
+        ("30e_360_isda_ordinary", false, 0.5),
+        ("30e_360_isda_terminal", true, 0.49722222222222223),
     ] {
         group.bench_function(name, |b| {
             let start = make_date(2023, Month::August, 31);
@@ -396,7 +382,7 @@ fn bench_daycount_extended(c: &mut Criterion) {
         let actual = DayCount::Thirty360It
             .year_fraction(start, end, ctx)
             .expect("30/360 IT");
-        assert_close(actual, 30.0 / 360.0, 1e-15, "30_360_it");
+        assert_close(actual, 0.08333333333333333, 1e-15, "30_360_it");
         b.iter(|| {
             black_box(
                 DayCount::Thirty360It
@@ -472,7 +458,12 @@ fn bench_daycount_extended(c: &mut Criterion) {
             let actual = DayCount::Bus252
                 .year_fraction(start, end, ctx)
                 .expect("bus_252");
-            let expected = cal.count_business_days(start, end).expect("count") as f64 / 252.0;
+            let expected = match name {
+                "bus252_joint_1y" => 0.9761904761904762,
+                "bus252_joint_10y" => 9.781746031746032,
+                "bus252_target2_10y" => 10.158730158730158,
+                _ => unreachable!(),
+            };
             assert_close(actual, expected, 1e-15, name);
             b.iter(|| {
                 black_box(
@@ -630,17 +621,7 @@ fn bench_volatility_clock_expiry_time(c: &mut Criterion) {
         let state = DayCountContextState::new(Some("target2".into()), None, None, None, None)
             .expect("state");
         let clock = VolatilityClock::new(ref_date, DayCount::Bus252, state).expect("clock");
-        let cal = calendar_by_id_strict("target2").expect("target2");
-        let expected = DayCount::Bus252
-            .year_fraction(
-                ref_date,
-                expiry,
-                DayCountContext {
-                    calendar: Some(cal),
-                    ..Default::default()
-                },
-            )
-            .expect("ref yf");
+        let expected = 1.0119047619047619;
         assert_close(
             clock.expiry_time(expiry).expect("expiry_time"),
             expected,
@@ -663,17 +644,7 @@ fn bench_volatility_clock_expiry_time(c: &mut Criterion) {
             .expect("state");
         let clock = VolatilityClock::new(ref_date, DayCount::Bus252, state).expect("clock");
         assert_eq!(clock.get_context().get_calendar_id(), Some("target2+usny"));
-        let cal = calendar_by_id_strict("target2+usny").expect("joint");
-        let expected = DayCount::Bus252
-            .year_fraction(
-                ref_date,
-                expiry,
-                DayCountContext {
-                    calendar: Some(cal),
-                    ..Default::default()
-                },
-            )
-            .expect("ref yf");
+        let expected = 0.9761904761904762;
         assert_close(
             clock.expiry_time(expiry).expect("expiry_time"),
             expected,

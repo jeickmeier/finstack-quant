@@ -149,7 +149,8 @@ mod tests {
         ExactGbmWithDividends::new()
             .step(&p, 0.0, dt, &mut state, &[1.0], &mut [])
             .unwrap();
-        assert!((state[0] - (100.0 * 0.5_f64.exp() - 10.0)).abs() < 1e-12);
+        // Analytic GBM log return 0.5 before the $10 ex-date payment.
+        assert!((state[0] - 154.87212707001282).abs() < 1e-12);
     }
 
     #[test]
@@ -188,7 +189,8 @@ mod tests {
         let mut spot = [100.0];
         disc.step(&process, 0.0, 1.0, &mut spot, &[1.0, 0.0], &mut [])
             .unwrap();
-        assert!((spot[0] - (100.0 * 1e-6_f64.exp() - 1.0)).abs() < 1e-12);
+        // Log return 1e-6 in the first leg and zero in the second.
+        assert!((spot[0] - 99.00010000005).abs() < 1e-12);
     }
 
     #[test]

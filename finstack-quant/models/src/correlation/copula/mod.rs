@@ -32,11 +32,6 @@ pub(crate) use random_factor_loading::RandomFactorLoadingCopula;
 pub(crate) use spec::Copula;
 #[cfg(test)]
 pub(super) use spec::CopulaSpec;
-#[cfg(test)]
-use spec::FactorPairIntegrand;
 use spec::validate_mixing_uniform;
 pub(crate) use student_t::StudentTCopula;
 pub(crate) use two_factor_gaussian::TwoFactorGaussianCopula;
-
-#[cfg(test)]
-pub(crate) mod oracle;

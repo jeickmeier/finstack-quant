@@ -3,9 +3,9 @@
 //! Tests against known market conventions and expected behaviors.
 
 use crate::deposit::common::*;
+use finstack_quant_cashflows::CashflowProvider;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, DayCount};
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations_core::metrics::MetricId;
@@ -153,9 +153,10 @@ fn test_simple_interest_calculation() {
     // Execute
     let yf = compute_metric(&dep, &ctx, base, MetricId::Yf);
 
-    // Validate - interest = notional × rate × year_fraction
-    let expected_interest = notional * rate * yf;
-    assert!(expected_interest > 20_000.0 && expected_interest < 30_000.0);
+    // 181 ACT/360 days at 5% simple on USD 1m.
+    let flows = dep.dated_cashflows(&ctx, base).expect("scheduled interest");
+    assert!((yf - 0.502_777_777_777_777_8).abs() < RATE_TOLERANCE);
+    assert!((flows[1].1.amount() - 25_138.888_888_888_89).abs() < 1e-6);
 }
 
 #[test]
@@ -265,7 +266,7 @@ fn test_usd_deposit_friday_trade_with_nyse_calendar() {
 
     // Execute - NPV and metrics should be computable with adjusted dates
     let pv = dep.value(&ctx, trade_date).unwrap();
-    let metrics = compute_metrics(
+    let result = compute_metrics(
         &dep,
         &ctx,
         trade_date,
@@ -276,10 +277,10 @@ fn test_usd_deposit_friday_trade_with_nyse_calendar() {
             MetricId::ParRate,
         ],
     );
-    let df_s = metrics[&MetricId::DfStart];
-    let df_e = metrics[&MetricId::DfEnd];
-    let yf = metrics[&MetricId::Yf];
-    let par = metrics[&MetricId::ParRate];
+    let df_s = result.measures[&MetricId::DfStart];
+    let df_e = result.measures[&MetricId::DfEnd];
+    let yf = result.measures[&MetricId::Yf];
+    let par = result.measures[&MetricId::ParRate];
 
     // Validate - at market rate, PV should be near zero
     assert!(
@@ -288,22 +289,12 @@ fn test_usd_deposit_friday_trade_with_nyse_calendar() {
         pv.amount()
     );
     assert_eq!(pv.currency(), Currency::USD);
-    // DF(start) discounts from the trade date to the spot-dated curve base.
-    let expected_df_s = ctx
-        .get_discount("USD-OIS")
-        .expect("curve")
-        .df_between_dates(trade_date, expected_spot_date)
-        .expect("df");
-    assert!(expected_df_s < 1.0, "trade date precedes spot");
-    assert!((df_s - expected_df_s).abs() < 1e-12, "DF(start): {}", df_s);
-    assert!(df_e > 0.0 && df_e < 1.0, "DF(end): {}", df_e);
-    let expected_par = (df_s / df_e - 1.0) / yf;
-    assert!(
-        (par - expected_par).abs() < RATE_TOLERANCE,
-        "Par rate: {}, expected: {}",
-        par,
-        expected_par
-    );
+    // Offline flat 2% continuous ACT/365F discounts for days 4 and 35
+    // from trade, with the 31-day ACT/360 simple par quote.
+    assert!((df_s - 0.999_780_845_935_569_4).abs() < DF_TOLERANCE);
+    assert!((df_e - 0.998_084_029_599_955_5).abs() < DF_TOLERANCE);
+    assert!((yf - 0.086_111_111_111_111_11).abs() < RATE_TOLERANCE);
+    assert!((par - 0.019_742_790_499_663_734).abs() < RATE_TOLERANCE);
 }
 
 /// Test that deposit without spot lag uses raw dates.

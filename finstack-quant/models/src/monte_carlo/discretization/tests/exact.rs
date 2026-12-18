@@ -1,6 +1,9 @@
 use super::super::super::process::gbm::{GbmParams, GbmProcess, MultiGbmProcess};
 use super::*;
 
+// Analytic GBM transitions evaluated offline with 60-digit Decimal.exp().
+// Extreme inputs include a subnormal transition rounded to 7 binary64 units.
+
 #[test]
 fn exact_gbm_integrates_variance_before_rounding_extreme_annual_volatility() {
     use finstack_quant_core::math::time_grid::TimeGrid;
@@ -26,7 +29,7 @@ fn exact_gbm_integrates_variance_before_rounding_extreme_annual_volatility() {
         let mut b = a;
         one.step_at(iv, &single, &mut a, &[1.], &mut []).unwrap();
         many.step_at(iv, &multi, &mut b, &[1.], &mut []).unwrap();
-        let expected = 100.0 * 0.5_f64.exp();
+        let expected = 164.87212707001282;
         for actual in [a[0], b[0]] {
             assert!((actual / expected - 1.).abs() < 1e-14);
         }
@@ -54,7 +57,7 @@ fn test_exact_gbm_step() {
 
     // With z=0, should get drift-only evolution
     // S(1) = 100 * exp((0.05 - 0.02 - 0.5*0.2²)*1.0 + 0) = 100 * exp(0.01)
-    let expected = 100.0 * (0.01_f64).exp();
+    let expected = 101.0050167084168;
     assert!((x[0] - expected).abs() < 1e-10);
 }
 
@@ -73,20 +76,47 @@ fn test_exact_gbm_with_shock() {
 
     // S(1) = 100 * exp((0.05 - 0.02 - 0.5*0.2²)*1.0 + 0.2*1.0*1.0)
     //      = 100 * exp(0.01 + 0.2) = 100 * exp(0.21)
-    let expected = 100.0 * 0.21_f64.exp();
+    let expected = 123.36780599567433;
     assert!((x[0] - expected).abs() < 1e-10);
 }
 
 #[test]
 fn test_exact_gbm_remains_finite_and_positive_for_extreme_shocks() {
     let cases = [
-        ("five_sigma_down", 0.20, 0.0, 1.0, 1.0, 1.0, -5.0),
-        ("five_sigma_up", -0.05, 0.10, 1.0, 1_000.0, 1.0, 5.0),
-        ("tiny_spot_low_vol", -0.02, 0.01, 0.01, 1.0e-12, 0.001, -5.0),
+        (
+            "five_sigma_down",
+            0.20,
+            0.0,
+            1.0,
+            1.0,
+            1.0,
+            -5.0,
+            0.004991593906910216,
+        ),
+        (
+            "five_sigma_up",
+            -0.05,
+            0.10,
+            1.0,
+            1_000.0,
+            1.0,
+            5.0,
+            77478.46292526086,
+        ),
+        (
+            "tiny_spot_low_vol",
+            -0.02,
+            0.01,
+            0.01,
+            1.0e-12,
+            0.001,
+            -5.0,
+            9.98390108437831e-13,
+        ),
     ];
     let disc = ExactGbm::new();
 
-    for (name, rate, dividend_yield, volatility, spot, dt, shock) in cases {
+    for (name, rate, dividend_yield, volatility, spot, dt, shock, expected) in cases {
         let process = GbmProcess::new(
             GbmParams::new(rate, dividend_yield, volatility).expect("valid GBM parameters"),
         );
@@ -97,7 +127,7 @@ fn test_exact_gbm_remains_finite_and_positive_for_extreme_shocks() {
             .expect("valid simulation step");
 
         assert!(
-            state[0].is_finite() && state[0] > 0.0,
+            (state[0] - expected).abs() < 1e-14 * expected,
             "{name}: exact GBM produced invalid state {}",
             state[0]
         );
@@ -125,6 +155,7 @@ fn test_exact_gbm_multiple_steps() {
     disc.step(&process, 0.0, 1.0, &mut x_single, &z_zero, &mut work)
         .expect("valid simulation step");
 
+    assert!((x[0] - 103.04545339535169).abs() < 1e-12);
     assert!((x[0] - x_single[0]).abs() < 1e-10);
 }
 
@@ -136,9 +167,8 @@ fn exact_gbm_flat_schedule_matches_constant_drift() {
     use std::sync::Arc;
 
     let params = GbmParams::new(0.05, 0.02, 0.2).unwrap();
-    let rq = 0.05 - 0.02;
-    let times = vec![0.0, 0.5, 1.0];
-    let cum: Vec<f64> = times.iter().map(|t| rq * t).collect();
+    let times = vec![0., 0.5, 1.];
+    let cum = vec![0., 0.015, 0.03];
     let sched = Arc::new(DriftSchedule::new(times, cum).unwrap());
 
     let constant = GbmProcess::new(params.clone());
@@ -154,6 +184,7 @@ fn exact_gbm_flat_schedule_matches_constant_drift() {
             .expect("valid simulation step");
         disc.step(&scheduled, t, dt, &mut xs, &z, &mut work)
             .expect("valid simulation step");
+        assert!((xs[0] - 110.95948507440804).abs() < 1e-12);
         assert!(
             (xc[0] - xs[0]).abs() < 1e-12,
             "flat M(t)=(r-q)t schedule must match constant drift at t={t}"
@@ -185,6 +216,8 @@ fn exact_gbm_front_loaded_schedule_shifts_intermediate_step() {
         .expect("valid simulation step");
     disc.step(&scheduled, 0.0, 0.5, &mut xs, &z, &mut work)
         .expect("valid simulation step");
+    assert!((xc[0] - 101.0050167084168).abs() < 1e-12);
+    assert!((xs[0] - 102.02013400267558).abs() < 1e-12);
     assert!(
         xs[0] > xc[0],
         "front-loaded schedule must lift the first-step spot: {} vs {}",
@@ -196,6 +229,7 @@ fn exact_gbm_front_loaded_schedule_shifts_intermediate_step() {
         .expect("valid simulation step");
     disc.step(&scheduled, 0.5, 0.5, &mut xs, &z, &mut work)
         .expect("valid simulation step");
+    assert!((xs[0] - 102.02013400267558).abs() < 1e-12);
     assert!(
         (xc[0] - xs[0]).abs() < 1e-12,
         "equal terminal M(1) must give equal S(1): {} vs {}",
@@ -208,9 +242,10 @@ fn exact_gbm_front_loaded_schedule_shifts_intermediate_step() {
 fn exact_gbm_preserves_representable_spots_for_extreme_growth_factors() {
     use finstack_quant_core::math::time_grid::TimeGrid;
     let grid = TimeGrid::uniform(1.0, 1).unwrap();
-    for (spot, rate) in [(1e307_f64, -744.0_f64), (1e-307, 744.0)] {
-        let half = (rate * 0.5).exp();
-        let expected = spot * half * half;
+    for (spot, rate, expected) in [
+        (1e307, -744., 7.671944704179979e-17),
+        (1e-307, 744., 1.303450479061926e16),
+    ] {
         let process = GbmProcess::new(GbmParams::new(0.0, -rate, 0.0).unwrap());
         let mut disc = ExactGbm::new();
         let mut direct = [spot];
@@ -386,7 +421,7 @@ fn test_exact_multi_gbm_preserves_zero_and_evolves_small_positive_state() {
     disc.step(&process, 0.0, 1.0, &mut x, &z, &mut work)
         .expect("valid simulation step");
 
-    let expected = small_positive * (-0.025_f64).exp();
+    let expected = 9.753099120283327e-301;
     assert_eq!(x[0], 0.0);
     assert!(x[0].is_finite());
     assert!(x[1].is_finite());
@@ -431,7 +466,7 @@ fn test_exact_multi_gbm_recovers_mixed_underflow_coefficients() {
     disc.step(&process, 0.0, 1.0, &mut x, &z, &mut work)
         .expect("valid simulation step");
 
-    let expected = smallest_subnormal * 1.925_f64.exp();
+    let expected = f64::from_bits(7);
     assert_eq!(x[0], 0.0);
     assert_eq!(x[1], expected);
     assert!(x[1] > smallest_subnormal);
@@ -580,58 +615,24 @@ fn test_exact_multi_gbm_process_swap_cross_type_and_empty_grid_invalidate_cache(
         .expect("cross-type direct");
     assert_eq!(x_cross[0].to_bits(), x_cross_ref[0].to_bits());
 
-    // Custom ProportionalDiffusion with default cache_instance_id() == None never caches.
-    struct CustomProportional {
-        mu: f64,
-        sigma: f64,
-    }
-    impl StochasticProcess for CustomProportional {
-        fn dim(&self) -> usize {
-            1
-        }
-        fn drift(&self, _t: f64, x: &[f64], out: &mut [f64]) {
-            out[0] = self.mu * x[0];
-        }
-        fn diffusion(
-            &self,
-            _t: f64,
-            x: &[f64],
-            out: &mut [f64],
-        ) -> finstack_quant_core::Result<()> {
-            out[0] = self.sigma * x[0];
-            Ok(())
-        }
-    }
-    impl ProportionalDiffusion for CustomProportional {}
-
-    let custom_a = CustomProportional {
-        mu: 0.02,
-        sigma: 0.10,
-    };
-    let custom_b = CustomProportional {
-        mu: 0.15,
-        sigma: 0.70,
-    };
-    let mut custom_disc = ExactMultiGbm::new();
-    custom_disc.prepare(&custom_a, &grid);
-    assert!(custom_disc.prepared.is_none());
-    assert_eq!(custom_disc.work_size(&custom_a), 5);
-    let mut x_cb = [100.0];
-    let mut x_cb_ref = [100.0];
-    custom_disc
-        .step_at(iv0, &custom_b, &mut x_cb, &[0.9], &mut [])
-        .expect("custom fallback");
-    direct
-        .step(
-            &custom_b,
-            iv0.t,
-            iv0.dt,
-            &mut x_cb_ref,
-            &[0.9],
-            &mut work_1d,
-        )
-        .expect("custom direct");
-    assert_eq!(x_cb[0].to_bits(), x_cb_ref[0].to_bits());
+    assert!((x_cross[0] - 124.52462128012384).abs() < 1e-12);
+    // The production one-factor process also exercises a cold cache and
+    // a same-dimension parameter change without a synthetic diffusion.
+    let first = GbmProcess::new(GbmParams::new(0.02, 0., 0.10).unwrap());
+    let second = GbmProcess::new(GbmParams::new(0.15, 0., 0.70).unwrap());
+    let mut disc = ExactMultiGbm::new();
+    assert!(disc.prepared.is_none());
+    assert_eq!(disc.work_size(&first), 5);
+    let mut cold = [100.];
+    disc.step_at(iv0, &second, &mut cold, &[0.9], &mut [])
+        .unwrap();
+    assert!((cold[0] - 118.99944796083112).abs() < 1e-12);
+    disc.prepare(&first, &grid);
+    assert_eq!(disc.work_size(&second), 5);
+    let mut swapped = [100.];
+    disc.step_at(iv0, &second, &mut swapped, &[0.9], &mut [])
+        .unwrap();
+    assert_eq!(swapped, cold);
 
     // Empty-grid prepare must clear ExactMultiGbm's prepared cache.
     let empty =

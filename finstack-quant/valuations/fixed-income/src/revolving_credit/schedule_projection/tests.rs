@@ -2,7 +2,7 @@ use super::super::types::RevolvingCredit;
 use super::schedule::*;
 use finstack_quant_cashflows::builder::{FloatingLegCompounding, RateSpec};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DateExt, DayCount, Tenor};
+use finstack_quant_core::dates::{Date, DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
@@ -191,7 +191,7 @@ fn floating_projection_applies_full_coupon_economics() {
             .expect("rate params"),
         reset,
         Date::from_calendar_date(2025, Month::April, 2).expect("date"),
-        90.0 / 360.0,
+        0.25,
     )
     .expect("projected coupon");
     assert!((rate - 0.02).abs() < 1e-12, "all-in cap must bind: {rate}");
@@ -199,11 +199,7 @@ fn floating_projection_applies_full_coupon_economics() {
 
 #[test]
 fn overnight_index_uses_shared_compounding_engine() {
-    use finstack_quant_core::dates::calendar_by_id_strict;
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
-    use finstack_quant_valuations_core::instruments::pricing::overnight::{
-        OvernightCouponProjectionInput, OvernightProjectionCurve, project_overnight_coupon,
-    };
     use rust_decimal::Decimal;
 
     let start = Date::from_calendar_date(2025, Month::January, 2).expect("date");
@@ -254,38 +250,12 @@ fn overnight_index_uses_shared_compounding_engine() {
     )
     .expect("overnight revolver coupon");
 
-    let compounding = resolved_overnight_compounding(&spec)
-        .expect("resolve")
-        .expect("overnight");
-    let calendar = calendar_by_id_strict("usny").expect("usny");
-    let expected = project_overnight_coupon(OvernightCouponProjectionInput {
-        published_today: false,
-        curve: OvernightProjectionCurve::Forward(&forward),
-        fixings: None,
-        fixing_id: "USD-SOFR-OIS",
-        as_of: start,
-        accrual_start: start,
-        accrual_end: end,
-        end_is_termination_date: None,
-        day_count: DayCount::Act360,
-        coupon_frequency: Some(Tenor::quarterly()),
-        coupon_period: (start, end),
-        compounding: &compounding,
-        fixing_calendar: calendar,
-        compounded_spread: 0.0,
-        need_observation_exposures: false,
-    })
-    .expect("shared overnight coupon");
-    assert!(
-        (revolver_rate - expected.rate).abs() < 1e-12,
-        "revolver overnight rate {revolver_rate} != shared engine {}",
-        expected.rate
-    );
+    // Offline 90-day ACT/365F continuous growth, quoted ACT/360.
+    assert!((revolver_rate - 0.039_647_254_096_275_11).abs() < 1e-12);
 }
 
 #[test]
 fn act365l_overnight_slices_keep_the_actual_annual_coupon_denominator() {
-    use finstack_quant_core::dates::calendar_by_id_strict;
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
     use rust_decimal::Decimal;
     use time::macros::date;
@@ -314,8 +284,12 @@ fn act365l_overnight_slices_keep_the_actual_annual_coupon_denominator() {
     };
     let forward = ForwardCurve::flat("USD-SOFR-OIS", coupon_start, 0.05, DayCount::Act365F)
         .expect("flat overnight curve");
-    let calendar = calendar_by_id_strict("weekends_only").expect("weekend calendar");
-    for (start, end, margin_delta_bp) in [(coupon_start, split, 0.0), (split, coupon_end, 100.0)] {
+    // Offline daily compounding over 92 and 274 days at 5% continuous
+    // ACT/365F. Use the full 366-day denominator on both ACT/365L slices.
+    for (start, end, margin_delta_bp, expected) in [
+        (coupon_start, split, 0.0, 0.050_454_249_389_666_944),
+        (split, coupon_end, 100.0, 0.061_089_796_934_117_806),
+    ] {
         let projected = project_revolver_floating_rate(
             RevolverFloatingProjection {
                 published_today: false,
@@ -335,20 +309,6 @@ fn act365l_overnight_slices_keep_the_actual_annual_coupon_denominator() {
             None,
         )
         .expect("overnight coupon slice");
-        let mut factor = 1.0;
-        let mut date = start;
-        while date < end {
-            let next = date
-                .add_business_days(1, calendar)
-                .expect("next weekday")
-                .min(end);
-            // Projection growth uses the curve's continuous ACT/365F clock; the
-            // resulting coupon is annualized on contractual ACT/365L.
-            factor *= (0.05 * (next - date).whole_days() as f64 / 365.0).exp();
-            date = next;
-        }
-        let expected =
-            (factor - 1.0) / ((end - start).whole_days() as f64 / 366.0) + margin_delta_bp * 1e-4;
         assert!((projected - expected).abs() < 1e-13, "{start} -> {end}");
     }
 }
@@ -362,52 +322,88 @@ fn overnight_index_floor_applies_daily_or_per_period() {
     use finstack_quant_cashflows::builder::{
         FloatingLegCompounding, OvernightIndexConstraintApplication,
     };
-    use finstack_quant_core::dates::{DateExt, calendar_by_id_strict};
     use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
     use rust_decimal::Decimal;
+    use time::macros::date;
 
     let start = Date::from_calendar_date(2025, Month::January, 2).expect("date");
     let end = Date::from_calendar_date(2025, Month::April, 2).expect("date");
-    let switch = Date::from_calendar_date(2025, Month::February, 14).expect("date");
-    let fixing = |date: Date| if date < switch { -0.01 } else { 0.02 };
-    let calendar = calendar_by_id_strict("usny").expect("usny");
-    let mut observations = Vec::new();
-    let mut date = start;
-    while date < end {
-        observations.push((date, fixing(date)));
-        date = date
-            .add_business_days(1, calendar)
-            .expect("next business day");
-    }
     let series = ScalarTimeSeries::new(
         "FIXING:USD-SOFR-OIS",
-        observations.clone(),
+        vec![
+            (date!(2025 - 01 - 02), -0.01),
+            (date!(2025 - 01 - 03), -0.01),
+            (date!(2025 - 01 - 06), -0.01),
+            (date!(2025 - 01 - 07), -0.01),
+            (date!(2025 - 01 - 08), -0.01),
+            (date!(2025 - 01 - 09), -0.01),
+            (date!(2025 - 01 - 10), -0.01),
+            (date!(2025 - 01 - 13), -0.01),
+            (date!(2025 - 01 - 14), -0.01),
+            (date!(2025 - 01 - 15), -0.01),
+            (date!(2025 - 01 - 16), -0.01),
+            (date!(2025 - 01 - 17), -0.01),
+            (date!(2025 - 01 - 21), -0.01),
+            (date!(2025 - 01 - 22), -0.01),
+            (date!(2025 - 01 - 23), -0.01),
+            (date!(2025 - 01 - 24), -0.01),
+            (date!(2025 - 01 - 27), -0.01),
+            (date!(2025 - 01 - 28), -0.01),
+            (date!(2025 - 01 - 29), -0.01),
+            (date!(2025 - 01 - 30), -0.01),
+            (date!(2025 - 01 - 31), -0.01),
+            (date!(2025 - 02 - 03), -0.01),
+            (date!(2025 - 02 - 04), -0.01),
+            (date!(2025 - 02 - 05), -0.01),
+            (date!(2025 - 02 - 06), -0.01),
+            (date!(2025 - 02 - 07), -0.01),
+            (date!(2025 - 02 - 10), -0.01),
+            (date!(2025 - 02 - 11), -0.01),
+            (date!(2025 - 02 - 12), -0.01),
+            (date!(2025 - 02 - 13), -0.01),
+            (date!(2025 - 02 - 14), 0.02),
+            (date!(2025 - 02 - 18), 0.02),
+            (date!(2025 - 02 - 19), 0.02),
+            (date!(2025 - 02 - 20), 0.02),
+            (date!(2025 - 02 - 21), 0.02),
+            (date!(2025 - 02 - 24), 0.02),
+            (date!(2025 - 02 - 25), 0.02),
+            (date!(2025 - 02 - 26), 0.02),
+            (date!(2025 - 02 - 27), 0.02),
+            (date!(2025 - 02 - 28), 0.02),
+            (date!(2025 - 03 - 03), 0.02),
+            (date!(2025 - 03 - 04), 0.02),
+            (date!(2025 - 03 - 05), 0.02),
+            (date!(2025 - 03 - 06), 0.02),
+            (date!(2025 - 03 - 07), 0.02),
+            (date!(2025 - 03 - 10), 0.02),
+            (date!(2025 - 03 - 11), 0.02),
+            (date!(2025 - 03 - 12), 0.02),
+            (date!(2025 - 03 - 13), 0.02),
+            (date!(2025 - 03 - 14), 0.02),
+            (date!(2025 - 03 - 17), 0.02),
+            (date!(2025 - 03 - 18), 0.02),
+            (date!(2025 - 03 - 19), 0.02),
+            (date!(2025 - 03 - 20), 0.02),
+            (date!(2025 - 03 - 21), 0.02),
+            (date!(2025 - 03 - 24), 0.02),
+            (date!(2025 - 03 - 25), 0.02),
+            (date!(2025 - 03 - 26), 0.02),
+            (date!(2025 - 03 - 27), 0.02),
+            (date!(2025 - 03 - 28), 0.02),
+            (date!(2025 - 03 - 31), 0.02),
+            (date!(2025 - 04 - 01), 0.02),
+        ],
         None,
         finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
         finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
     )
     .expect("fixings");
 
-    // Hand calculation: ∏(1 + r_i · d_i / 360) over each business day,
-    // d_i the calendar days to the next business day.
-    let compound = |floor: bool| -> f64 {
-        let mut product = 1.0;
-        for (i, (date, rate)) in observations.iter().enumerate() {
-            let next = observations.get(i + 1).map_or(end, |(next, _)| *next);
-            let days = f64::from(i32::try_from((next - *date).whole_days()).expect("days"));
-            let rate = if floor { rate.max(0.0) } else { *rate };
-            product *= 1.0 + rate * days / 360.0;
-        }
-        let period_days = f64::from(i32::try_from((end - start).whole_days()).expect("days"));
-        (product - 1.0) * 360.0 / period_days
-    };
-    let daily_expected = compound(true);
-    let period_expected = compound(false).max(0.0);
-    assert!(
-        daily_expected > period_expected + 1e-4,
-        "fixings straddle zero"
-    );
+    // Offline ACT/360 products over the 62 observed business days.
+    let daily_expected = 0.010_457_504_227_466_607;
+    let period_expected = 0.005_669_963_892_907_859;
 
     let forward = ForwardCurve::flat(
         "USD-SOFR-OIS",

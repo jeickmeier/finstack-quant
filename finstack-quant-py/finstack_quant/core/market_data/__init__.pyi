@@ -15,8 +15,10 @@ Examples
 --------
 >>> import datetime
 >>> from finstack_quant.core.market_data import DiscountCurve
->>> round(DiscountCurve.flat("USD-OIS", datetime.date(2025, 1, 1), 0.05, "act_365f").df(1.0), 6)
-0.951229
+>>> assert (
+...     abs(DiscountCurve.flat("USD-OIS", datetime.date(2025, 1, 1), 0.05, "act_365f").df(1.0) - 0.951229424500714)
+...     < 1e-12
+... )
 
 """
 

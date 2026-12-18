@@ -69,7 +69,7 @@ fn node(kind: CurveKind, id: &str, tenor: &str, bp: f64, mode: TenorMatchMode) -
 const TIMES: [f64; 5] = [0.5, 1.0, 1.5, 2.0, 3.0];
 
 /// The "18M" node from 2025-01-01 is 2026-07-01: 546 days, Act/365F.
-const T_18M: f64 = 546.0 / 365.0;
+const T_18M: f64 = 1.4958904109589042;
 
 fn assert_close(seen: f64, want: f64, tol: f64, what: &str) {
     assert!(
@@ -84,58 +84,44 @@ fn direct_invariants(
     market: &MarketContext,
     kind: CurveKind,
     id: &str,
-    rate: &dyn Fn(&MarketContext, f64) -> f64,
+    discount: &dyn Fn(&MarketContext, f64) -> f64,
+    base: [f64; 5],
+    parallel_df: [f64; 5],
+    node_df: f64,
 ) {
-    // 0bp is the identity at knot and off-knot tenors, in both match modes.
+    // Fixed log-linear discounts at TIMES, with the named zero shift
+    // applied in continuous compounding. Only the node solve needs 1e-10.
+    let check = |m: &MarketContext, expected: [f64; 5]| {
+        for (t, df) in TIMES.into_iter().zip(expected) {
+            assert_close(discount(m, t), df, 1e-14, id);
+        }
+    };
+    check(market, base);
     for op in [
         parallel(kind, id, 0.0),
         node(kind, id, "18M", 0.0, TenorMatchMode::Interpolate),
         node(kind, id, "2Y", 0.0, TenorMatchMode::Exact),
     ] {
-        let shocked = apply(market, vec![op.clone()]);
+        let shocked = apply(market, vec![op]);
+        check(&shocked, base);
         for t in TIMES {
-            assert_close(
-                rate(&shocked, t),
-                rate(market, t),
-                1e-15,
-                &format!("{kind:?} 0bp {op:?} t={t}"),
-            );
+            assert_eq!(discount(&shocked, t), discount(market, t));
         }
     }
-    // +25bp parallel delivers 25bp in the named rate at every tenor.
     let up = apply(market, vec![parallel(kind, id, 25.0)]);
-    for t in TIMES {
-        assert_close(
-            rate(&up, t) - rate(market, t),
-            0.0025,
-            1e-12,
-            &format!("{kind:?} +25bp t={t}"),
-        );
-    }
+    check(&up, parallel_df);
     // An interpolated +10bp node at 18M delivers 10bp at 18M.
     let node_up = apply(
         market,
         vec![node(kind, id, "18M", 10.0, TenorMatchMode::Interpolate)],
     );
-    assert_close(
-        rate(&node_up, T_18M) - rate(market, T_18M),
-        0.0010,
-        1e-10,
-        &format!("{kind:?} 18M node"),
-    );
+    assert_close(discount(&node_up, T_18M), node_df, 1e-10, id);
     // +25 then -25 returns to base.
     let round = apply(
         market,
         vec![parallel(kind, id, 25.0), parallel(kind, id, -25.0)],
     );
-    for t in TIMES {
-        assert_close(
-            rate(&round, t),
-            rate(market, t),
-            1e-14,
-            &format!("{kind:?} +25-25 t={t}"),
-        );
-    }
+    check(&round, base);
 }
 
 #[test]
@@ -149,12 +135,27 @@ fn discount_curve_shocks_shift_the_continuous_zero() {
         .build()
         .expect("curve");
     let market = MarketContext::new().insert(curve).expect("market");
-    direct_invariants(&market, CurveKind::Discount, "USD-OIS", &|m, t| {
-        m.get_discount("USD-OIS")
-            .expect("curve")
-            .zero_rate(t, Compounding::Continuous)
-            .expect("zero")
-    });
+    direct_invariants(
+        &market,
+        CurveKind::Discount,
+        "USD-OIS",
+        &|m, t| m.get_discount("USD-OIS").expect("curve").df(t).expect("df"),
+        [
+            0.9797958971132712,
+            0.96,
+            0.9397872099576584,
+            0.92,
+            0.8853802615404669,
+        ],
+        [
+            0.97857191738858,
+            0.9576029975015616,
+            0.9362696075470265,
+            0.9154114808572678,
+            0.8787647487620197,
+        ],
+        0.9385465820455638,
+    );
 }
 
 #[test]
@@ -170,12 +171,30 @@ fn forward_curve_shocks_shift_the_projection_continuous_zero() {
     )
     .expect("curve");
     let market = MarketContext::new().insert(curve).expect("market");
-    direct_invariants(&market, CurveKind::Forward, "USD-SOFR-3M", &|m, t| {
-        let curve = m.get_forward("USD-SOFR-3M").expect("curve");
-        Compounding::Continuous
-            .rate_from_df(curve.df(t).expect("df"), t)
-            .expect("zero")
-    });
+    direct_invariants(
+        &market,
+        CurveKind::Forward,
+        "USD-SOFR-3M",
+        &|m, t| {
+            let curve = m.get_forward("USD-SOFR-3M").expect("curve");
+            curve.df(t).expect("df")
+        },
+        [
+            0.9795454252980814,
+            0.9588697805724845,
+            0.9370674633774034,
+            0.9157608767233256,
+            0.8734247215851851,
+        ],
+        [
+            0.9783217584675595,
+            0.9564756000936208,
+            0.9335600409171109,
+            0.9111935002961405,
+            0.8668985399458913,
+        ],
+        0.9358436572439929,
+    );
 }
 
 /// Inflation shocks shift the annual-compounded CPI growth rate; it is
@@ -222,13 +241,12 @@ fn inflation_curve_shocks_shift_annual_cpi_growth_at_knots() {
         &market,
         vec![parallel(CurveKind::Inflation, "US-CPI", 25.0)],
     );
-    for t in [1.0, 2.0, 5.0] {
-        assert_close(
-            growth(&up, t) - growth(&market, t),
-            0.0025,
-            1e-12,
-            &format!("+25bp t={t}"),
-        );
+    for (t, target) in [
+        (1.0, 0.0225),
+        (2.0, 0.023120726159657597),
+        (5.0, 0.022361853260954908),
+    ] {
+        assert_close(growth(&up, t), target, 1e-12, &format!("+25bp t={t}"));
     }
     let node_up = apply(
         &market,
@@ -241,8 +259,8 @@ fn inflation_curve_shocks_shift_annual_cpi_growth_at_knots() {
         )],
     );
     assert_close(
-        growth(&node_up, T_18M) - growth(&market, T_18M),
-        0.0010,
+        growth(&node_up, T_18M),
+        0.021411501529153498,
         1e-10,
         "18M node",
     );
@@ -318,15 +336,13 @@ fn commodity_curve_percent_shocks_are_relative_and_invertible() {
         }
     }
     let up = apply(&market, vec![pct(10.0)]);
-    for t in TIMES {
-        assert_close(
-            level(&up, t),
-            1.1 * level(&market, t),
-            1e-9,
-            &format!("+10% t={t}"),
-        );
+    for (t, target) in TIMES
+        .into_iter()
+        .zip([3278., 3311., 3341.25, 3371.5, 3421.])
+    {
+        assert_close(level(&up, t), target, 1e-9, &format!("+10% t={t}"));
     }
-    let round = apply(&market, vec![pct(10.0), pct(-100.0 / 11.0)]);
+    let round = apply(&market, vec![pct(10.0), pct(-9.090909090909092)]);
     for t in TIMES {
         assert_close(
             level(&round, t),
@@ -341,7 +357,7 @@ fn commodity_curve_percent_shocks_are_relative_and_invertible() {
     );
     assert_close(
         level(&node_up, T_18M),
-        1.05 * level(&market, T_18M),
+        3189.137671232877,
         1e-9,
         "18M +5% node near 3000",
     );
@@ -377,13 +393,11 @@ fn vol_index_shocks_add_index_points() {
         );
     }
     let up = apply(&market, vec![pts(2.0)]);
-    for t in TIMES {
-        assert_close(
-            level(&up, t) - level(&market, t),
-            2.0,
-            1e-12,
-            &format!("+2pt t={t}"),
-        );
+    for (t, target) in TIMES
+        .into_iter()
+        .zip([21.25, 22., 22.75, 23.5, 23.666666666666668])
+    {
+        assert_close(level(&up, t), target, 1e-12, &format!("+2pt t={t}"));
     }
     let round = apply(&market, vec![pts(2.0), pts(-2.0)]);
     for t in TIMES {

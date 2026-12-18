@@ -29,7 +29,7 @@ class FactorModel(_FactoryOnly):
 
     Examples
     --------
-    >>> import json, math
+    >>> import json
     >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
     >>> from finstack_quant.models.factor import FactorModelConfig
     >>> from finstack_quant.portfolio import FactorModel, Portfolio
@@ -81,22 +81,18 @@ class FactorModel(_FactoryOnly):
     ...         ],
     ...     })
     ... )
-    >>> curve = DiscountCurve(
-    ...     "USD-OIS",
-    ...     "2025-01-15",
-    ...     [(t, math.exp(-0.04 * t)) for t in (0.0, 0.5, 1.0, 2.0)],
-    ...     interp="monotone_convex",
-    ...     extrapolation="extend",
-    ...     day_count="act_365f",
-    ... )
+    >>> curve = DiscountCurve.flat("USD-OIS", "2025-01-15", 0.04, "act_365f")
     >>> market = MarketContext().insert(curve)
     >>> model = FactorModel.from_config(config)
     >>> model.assign_factors(book, market).assignments[0].factor_ids
     ['usd_rates']
-    >>> model.analyze(book, market, "2025-01-15").total_risk > 0.0
+    >>> # 181-day ACT/360 redemption discounted ACT/365F. Central 1 bp
+    >>> # exposure with variance 0.0001 and direct 1 bp repricing in USD.
+    >>> risk = model.analyze(book, market, "2025-01-15")
+    >>> abs(risk.total_risk - 0.24594464983433323) < 1e-9
     True
     >>> pnl = model.factor_stress_pnl(book, market, "2025-01-15", [("usd_rates", 1.0)])
-    >>> pnl.total_pnl < 0.0
+    >>> abs(pnl.total_pnl - (-49.59157729153074)) < 1e-7
     True
     """
 

@@ -261,23 +261,27 @@ class PublishedCurve(_FactoryOnly):
     >>> training = pd.DataFrame({
     ...     "duration": duration,
     ...     "currency": currency,
-    ...     "spread": [50.0 + 2.0 * x + (4.0 if c == "EUR" else -4.0) for x, c in zip(duration, currency)],
+    ...     "spread": [48.0, 58.0, 52.0, 64.0, 62.0, 74.0],
     ...     "weight": [1.0] * 6,
     ... })
     >>> curve = fit(spec, training).publish(datetime.date(2026, 6, 30))
     >>> curve
     PublishedCurve(as_of=2026-06-30, cohorts=1, published=1)
-    >>> round(curve.value(CurveQuery("ALL", 4.0)), 6)
-    58.0
-    >>> round(curve.value({"cohort": "ALL", "x": 4.0, "levels": {"currency": "EUR"}}), 6)
-    62.0
-    >>> round(curve.value(CurveQuery("ALL", 25.0)), 6)
-    70.0
-    >>> curve.get_curve_rows().to_pandas().round(6).to_dict("records")
-    [{'cohort': 'ALL', 'x': 1.0, 'value': 52.0}, {'cohort': 'ALL', 'x': 5.0, 'value': 60.0}, {'cohort': 'ALL', 'x': 10.0, 'value': 70.0}]
-    >>> effects = curve.get_effect_rows().to_pandas().round(6)
-    >>> effects[["term", "level", "value", "unit"]].to_dict("records")
-    [{'term': 'currency', 'level': 'EUR', 'value': 4.0, 'unit': 'bp'}, {'term': 'currency', 'level': 'USD', 'value': -4.0, 'unit': 'bp'}]
+    >>> # The affine 50 + 2x fit clamps outside [1, 10].
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(curve.value(CurveQuery("ALL", 4.0)), 58.0, atol=1e-9, rtol=0)
+    >>> np.testing.assert_allclose(
+    ...     curve.value({"cohort": "ALL", "x": 4.0, "levels": {"currency": "EUR"}}), 62.0, atol=1e-9, rtol=0
+    ... )
+    >>> np.testing.assert_allclose(curve.value(CurveQuery("ALL", 25.0)), 70.0, atol=1e-9, rtol=0)
+    >>> nodes = curve.get_curve_rows().to_pandas()
+    >>> nodes["cohort"].to_list()
+    ['ALL', 'ALL', 'ALL']
+    >>> np.testing.assert_allclose(nodes[["x", "value"]], [[1, 52], [5, 60], [10, 70]], atol=1e-9, rtol=0)
+    >>> effects = curve.get_effect_rows().to_pandas()
+    >>> effects[["term", "level", "unit"]].to_dict("records")
+    [{'term': 'currency', 'level': 'EUR', 'unit': 'bp'}, {'term': 'currency', 'level': 'USD', 'unit': 'bp'}]
+    >>> np.testing.assert_allclose(effects["value"], [4, -4], atol=1e-9, rtol=0)
     >>> (curve.as_of, curve.spec == spec, curve.cohorts[0]["summary"]["outcome"])
     (datetime.date(2026, 6, 30), True, {'status': 'converged'})
     """
@@ -484,12 +488,13 @@ class PublishedCurve(_FactoryOnly):
         >>> training = pd.DataFrame({
         ...     "rating": ["A"] * 6,
         ...     "duration": duration,
-        ...     "spread": [50.0 + 2.0 * x for x in duration],
+        ...     "spread": [52.0, 54.0, 56.0, 60.0, 66.0, 70.0],
         ...     "weight": [1.0] * 6,
         ... })
         >>> curve = fit(spec, training).publish("2026-06-30")
-        >>> round(curve.value(CurveQuery("A", 0.0)), 6)
-        52.0
+        >>> # The affine 50 + 2x fit clamps outside [1, 10].
+        >>> import numpy as np
+        >>> np.testing.assert_allclose(curve.value(CurveQuery("A", 0.0)), 52.0, atol=1e-9, rtol=0)
         >>> curve.value(CurveQuery("BBB", 4.0))
         Traceback (most recent call last):
         ValueError: ...
@@ -634,7 +639,7 @@ class PublishedCurve(_FactoryOnly):
         >>> duration = [1.0, 2.0, 3.0, 5.0, 8.0, 10.0]
         >>> training = pd.DataFrame({
         ...     "duration": duration,
-        ...     "spread": [50.0 + 2.0 * x for x in duration],
+        ...     "spread": [52.0, 54.0, 56.0, 60.0, 66.0, 70.0],
         ...     "weight": [1.0] * 6,
         ... })
         >>> curve = fit(spec, training).publish("2026-06-30")

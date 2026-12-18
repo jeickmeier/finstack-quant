@@ -28,12 +28,18 @@ function close(actual, expected) {
   assert.ok(Math.abs(actual - expected) < 1e-12, `${actual} != ${expected}`);
 }
 
+// Worksheet values use decimal returns and 252 trading periods. Compare
+// tiny/large estimates relatively so underflow and scale errors fail.
+function relative(actual, expected) {
+  assert.ok(Math.abs(actual - expected) < 1e-12 * Math.abs(expected), String(actual));
+}
+
 test('tail metrics retain exact empirical probability mass', () => {
   const values = [-0.2, ...Array(99).fill(0)];
   close(panel(values).expectedShortfall(0.95)[0], -0.04);
   values[1] = 0.25;
   close(panel(values).cdar(0.95)[0], -0.04);
-  close(panel([-0.2, -0.1, 0.1, 0.2]).expectedShortfall(0.625)[0], -0.25 / 1.5);
+  close(panel([-0.2, -0.1, 0.1, 0.2]).expectedShortfall(0.625)[0], -0.16666666666666666);
 });
 
 test('invalid scalar domains throw while insufficient history stays unavailable', () => {
@@ -42,7 +48,7 @@ test('invalid scalar domains throw while insufficient history stays unavailable'
   assert.throws(() => analytics.sharpe([0, 0], NaN, 252));
   assert.ok(Number.isNaN(analytics.sharpe([0.01], 0, 252)));
   assert.ok(Number.isNaN(panel([0.01]).sharpe(0)[0]));
-  assert.ok(Array.from(panel([0.01, 0.02]).rollingSharpe(0, 1, 0).values).every(Number.isNaN));
+  assert.deepEqual(Array.from(panel([0.01, 0.02]).rollingSharpe(0, 1, 0).values), [NaN, NaN]);
 });
 
 test('zero drawdown has undefined zero reward and signed infinite nonzero reward', () => {
@@ -60,9 +66,9 @@ test('extreme wealth preserves annualized growth and relative drawdowns', () => 
     [
       Array.from({ length: 21 }, (_, i) => `${2000 + i}-01-01`),
       Array(20).fill(-0.9),
-      Math.pow(0.1, 20 / (7305 / 365)) - 1,
+      -0.8998422723804015,
     ],
-    [['2020-01-01', '2021-01-01', '2022-01-01'], [1e200, 1e200], Math.pow(1e200, 2 / (731 / 365))],
+    [['2020-01-01', '2021-01-01', '2022-01-01'], [1e200, 1e200], 5.326012590769744e199],
   ]) {
     const perf = new analytics.Performance({
       dates: grid,
@@ -73,7 +79,7 @@ test('extreme wealth preserves annualized growth and relative drawdowns', () => 
     });
     const result = perf.cagr()[0];
     assert.ok(Number.isFinite(result));
-    close(result / expected, 1);
+    relative(result, expected);
   }
   for (const values of [Array(20).fill(-0.9), Array(4).fill(1e300)]) {
     const perf = new analytics.Performance({
@@ -83,21 +89,25 @@ test('extreme wealth preserves annualized growth and relative drawdowns', () => 
       ticker_names: ['BENCH', 'A'],
       benchmark_ticker: 'BENCH',
     });
-    for (const series of perf.cumulativeReturnsOutperformance()) {
+    const relativeSeries = perf.cumulativeReturnsOutperformance();
+    assert.equal(relativeSeries.length, 2);
+    for (const series of relativeSeries) {
+      assert.equal(series.length, values.length);
       assert.ok(Array.from(series).every((value) => value === 0));
     }
   }
   const perf = panel([1e300, 1e300, -0.5, 0]);
-  Array.from(perf.getDrawdownSeries()[0]).forEach((value, i) =>
-    close(value, [0, 0, -0.5, -0.5][i])
-  );
+  const paths = perf.getDrawdownSeries();
+  assert.equal(paths.length, 1);
+  assert.equal(paths[0].length, 4);
+  Array.from(paths[0]).forEach((value, i) => close(value, [0, 0, -0.5, -0.5][i]));
   close(perf.maxDrawdown()[0], -0.5);
   close(perf.drawdownDetails(0, 5)[0].max_drawdown, -0.5);
-  close(panel([1e-18, 1e-18]).cumulativeReturns()[0][1] / 2e-18, 1);
+  relative(panel([1e-18, 1e-18]).cumulativeReturns()[0][1], 2e-18);
   const nearWipeout = -0.9999999999999999;
   const mean = panel([nearWipeout, ...Array(7).fill(0)]).geometricMean()[0];
   assert.ok(mean > -1);
-  close(mean, Math.pow(1 + nearWipeout, 1 / 8) - 1);
+  close(mean, -0.9898684409792889);
 });
 
 test('lookback returns accept the maximum calendar date', () => {
@@ -114,33 +124,28 @@ test('lookback returns accept the maximum calendar date', () => {
 
 test('rolling returns preserve tiny windows after a positive outlier leaves', () => {
   const values = [0.1, 1e-18, -1e-18, 1e-18, -1e-18];
-  for (const window of [1, 3]) {
+  // Three-period gross products round to these decimal returns.
+  for (const [window, expected] of [
+    [1, [0.1, 1e-18, -1e-18, 1e-18, -1e-18]],
+    [3, [0.1, 1e-18, -1e-18]],
+  ]) {
     const rolling = panel(values).rollingReturns(0, window);
     assert.deepEqual(rolling.dates, dates(values.length).slice(window));
     assert.equal(rolling.value_column, 'return');
-    assert.equal(rolling.values.length, values.length - window + 1);
-    Array.from(rolling.values).forEach((actual, start) => {
-      const expected = panel(values.slice(start, start + window)).cumulativeReturns()[0][
-        window - 1
-      ];
-      close(actual / expected, 1);
-    });
+    assert.equal(rolling.values.length, expected.length);
+    expected.forEach((value, i) => relative(rolling.values[i], value));
   }
 });
 
 test('multi-factor extremes return finite statistics or a JavaScript error', () => {
-  const scale = 1e200;
+  // Symmetric OLS design, residual sum of squares 4.8e400 with three degrees of freedom.
   const factors = [[-0.2, -0.1, 0, 0.1, 0.2]];
-  const fit = panel([3 * scale, scale, 3 * scale, scale, 3 * scale]).multiFactorGreeks(
-    0,
-    factors,
-    0
-  );
-  close(fit.alpha / scale, 2.2 * 252);
-  assert.ok(Math.abs(fit.betas[0]) / scale < 1e-12);
+  const fit = panel([3e200, 1e200, 3e200, 1e200, 3e200]).multiFactorGreeks(0, factors, 0);
+  assert.ok(Math.abs(fit.alpha - 5.544e202) < 1e188);
+  assert.ok(Math.abs(fit.betas[0]) < 1e188);
   close(fit.r_squared, 0);
-  close(fit.adjusted_r_squared, -1 / 3);
-  close(fit.residual_vol / scale, Math.sqrt((4.8 / 3) * 252));
+  close(fit.adjusted_r_squared, -0.3333333333333333);
+  assert.ok(Math.abs(fit.residual_vol - 2.0079840636817815e201) < 1e188);
   for (const [values, factorValues] of [
     [Array(5).fill(1e307), factors],
     [[2e199, 4e199, 6e199, 8e199, 1e200], [[2e-151, 4e-151, 6e-151, 8e-151, 1e-150]]],
@@ -157,21 +162,33 @@ test('multi-factor extremes return finite statistics or a JavaScript error', () 
 });
 
 test('rolling Sortino preserves small returns after a positive outlier leaves', () => {
-  for (const tail of [1e-12, 1e-18]) {
-    for (const values of [
-      [0.1, tail, -tail, tail, -tail, tail],
-      [0.1, tail, tail, -tail, tail, -tail],
-    ]) {
-      const rolling = panel(values).rollingSortino(0, 3, 0);
-      assert.deepEqual(rolling.dates, dates(values.length).slice(3));
-      assert.equal(rolling.value_column, 'sortino');
-      assert.equal(rolling.values.length, values.length - 2);
-      Array.from(rolling.values).forEach((actual, start) => {
-        const expected = analytics.sortino(values.slice(start, start + 3), 0, 252);
-        if (!Number.isFinite(expected)) assert.equal(actual, expected);
-        else assert.ok(Math.abs(actual - expected) <= 1e-12 * Math.max(1, Math.abs(expected)));
-      });
-    }
+  // Full-window downside RMS. No downside in the initial all-positive windows.
+  for (const [values, expected] of [
+    [
+      [0.1, 1e-12, -1e-12, 1e-12, -1e-12, 1e-12],
+      [916515138991.168, 9.16515138991168, -6.48074069840786, 9.16515138991168],
+    ],
+    [
+      [0.1, 1e-12, 1e-12, -1e-12, 1e-12, -1e-12],
+      [Infinity, 9.16515138991168, 9.16515138991168, -6.48074069840786],
+    ],
+    [
+      [0.1, 1e-18, -1e-18, 1e-18, -1e-18, 1e-18],
+      [9.16515138991168e17, 9.16515138991168, -6.48074069840786, 9.16515138991168],
+    ],
+    [
+      [0.1, 1e-18, 1e-18, -1e-18, 1e-18, -1e-18],
+      [Infinity, 9.16515138991168, 9.16515138991168, -6.48074069840786],
+    ],
+  ]) {
+    const rolling = panel(values).rollingSortino(0, 3, 0);
+    assert.deepEqual(rolling.dates, dates(values.length).slice(3));
+    assert.equal(rolling.value_column, 'sortino');
+    assert.equal(rolling.values.length, values.length - 2);
+    expected.forEach((value, i) => {
+      if (value === Infinity) assert.equal(rolling.values[i], Infinity);
+      else relative(rolling.values[i], value);
+    });
   }
 });
 
@@ -246,8 +263,18 @@ test('drawdown dates, cash basis, Kelly and undefined factor statistics agree wi
 });
 
 test('beta confidence intervals use the actual sample degrees of freedom', () => {
-  const benchmark = Array.from({ length: 42 }, (_, i) => -0.02 + i * 0.001);
-  const fund = benchmark.map((value, i) => 1.4 * value + (i % 2 === 0 ? 0.002 : -0.0015));
+  const benchmark = [
+    -0.02, -0.019, -0.018, -0.017, -0.016, -0.015, -0.014, -0.013, -0.012, -0.011, -0.01, -0.009,
+    -0.008, -0.007, -0.006, -0.005, -0.004, -0.003, -0.002, -0.001, 0.0, 0.001, 0.002, 0.003, 0.004,
+    0.005, 0.006, 0.007, 0.008, 0.009, 0.01, 0.011, 0.012, 0.013, 0.014, 0.015, 0.016, 0.017, 0.018,
+    0.019, 0.02, 0.021,
+  ];
+  const fund = [
+    -0.026, -0.0281, -0.0232, -0.0253, -0.0204, -0.0225, -0.0176, -0.0197, -0.0148, -0.0169, -0.012,
+    -0.0141, -0.0092, -0.0113, -0.0064, -0.0085, -0.0036, -0.0057, -0.0008, -0.0029, 0.002, -0.0001,
+    0.0048, 0.0027, 0.0076, 0.0055, 0.0104, 0.0083, 0.0132, 0.0111, 0.016, 0.0139, 0.0188, 0.0167,
+    0.0216, 0.0195, 0.0244, 0.0223, 0.0272, 0.0251, 0.03, 0.0279,
+  ];
   const perf = new analytics.Performance({
     dates: dates(42),
     series: [fund, benchmark],
@@ -256,8 +283,12 @@ test('beta confidence intervals use the actual sample degrees of freedom', () =>
     benchmark_ticker: 'BENCH',
   });
   const result = perf.beta()[0];
-  const critical = (result.ci_upper - result.beta) / result.std_err;
-  assert.ok(Math.abs(critical - 2.0210753903062733) < 1e-9, `df=40: critical value ${critical}`);
+  // Independent least squares with intercept. Student 97.5% critical value
+  // 2.0210753903062733 at 40 df. Endpoint tolerance allows quantile rounding.
+  close(result.beta, 1.3940442427680084);
+  close(result.std_err, 0.022808813684495863);
+  assert.ok(Math.abs(result.ci_lower - 1.3479459107481928) < 2e-11);
+  assert.ok(Math.abs(result.ci_upper - 1.440142574787824) < 2e-11);
   perf.free();
 });
 
@@ -288,7 +319,7 @@ test('constrained and multi-factor regressions preserve zero loadings under extr
   );
   assert.equal(fit.alpha, 0);
   close(fit.betas[0], 1);
-  close(fit.r_squared, 5 / 9);
+  close(fit.r_squared, 0.5555555555555556);
 
   assert.throws(
     () =>

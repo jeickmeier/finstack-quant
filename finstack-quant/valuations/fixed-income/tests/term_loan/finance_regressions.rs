@@ -16,8 +16,8 @@ use finstack_quant_valuations_fixed_income::bond::MakeWholeSpec;
 use finstack_quant_valuations_fixed_income::term_loan::{
     LoanCall, LoanCallSchedule, LoanCallType, TermLoan,
 };
+use time::Duration;
 use time::macros::date;
-use time::{Duration, Weekday};
 
 fn base_loan() -> TermLoan {
     let mut loan = TermLoan::example().expect("loan");
@@ -42,7 +42,6 @@ fn base_loan() -> TermLoan {
     loan.discount_curve_id = "D".into();
     loan.rate = RateSpec::Fixed { rate: 0.1 };
     loan.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.0);
-    loan.instrument_pricing_overrides.model_config.tree_steps = Some(365);
     loan
 }
 
@@ -74,7 +73,7 @@ fn overnight_loan(mode: FloatingLegCompounding) -> (TermLoan, MarketContext, Dat
     spec.fixing_calendar_id = Some("weekends_only".into());
     loan.rate = RateSpec::Floating(spec);
     let as_of = date!(2025 - 01 - 15);
-    let daily_cont = 360.0 * (1.0_f64 + 0.1 / 360.0).ln();
+    let daily_cont = 0.099_986_113_682_607_47;
     let forward =
         ForwardCurve::flat("TEST-ON", as_of, daily_cont, DayCount::Act360).expect("forward");
     // Include the lookback before issue; only the first accrual observation is low.
@@ -104,20 +103,43 @@ fn overnight_loan(mode: FloatingLegCompounding) -> (TermLoan, MarketContext, Dat
 
 #[test]
 fn seasoned_overnight_coupon_retains_observation_aggregation() {
-    for mode in [
-        FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
-        FloatingLegCompounding::SimpleAverage,
-        FloatingLegCompounding::CompoundedInArrears { lookback_days: 2 },
-        FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days: 2 },
+    // Offline business-day replay over 90 Act/360 days. Jan 1 fixes
+    // at 1%, the rest at 10%; projected weekend intervals include
+    // compound growth. USD tolerances permit summation roundoff.
+    for (mode, coupon, expected) in [
+        (
+            FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
+            25_054.830_148_718_3,
+            1_025_054.830_148_718_3,
+        ),
+        (
+            FloatingLegCompounding::SimpleAverage,
+            24_752.546_532_064_3,
+            1_024_752.546_532_064_3,
+        ),
+        (
+            FloatingLegCompounding::CompoundedInArrears { lookback_days: 2 },
+            24_540.927_248_019_7,
+            1_024_540.927_248_019_7,
+        ),
+        (
+            FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days: 2 },
+            25_054.593_043_180_1,
+            1_025_054.593_043_180_1,
+        ),
     ] {
         let (loan, market, as_of) = overnight_loan(mode);
         let schedule = loan.cashflow_schedule(&market, as_of).expect("schedule");
-        let expected: f64 = schedule
+        let row = schedule
             .get_flows()
             .iter()
-            .filter(|f| f.get_date() > as_of)
-            .map(|f| f.get_amount().amount())
-            .sum();
+            .find(|f| f.get_kind().is_coupon())
+            .expect("coupon");
+        assert!(
+            (row.get_amount().amount() - coupon).abs() < 1e-6,
+            "{mode:?} coupon {}",
+            row.get_amount().amount()
+        );
         let pv = loan.value(&market, as_of).expect("value").amount();
         assert!((pv - expected).abs() < 1e-6, "{mode:?}: {pv} != {expected}");
         assert!(
@@ -131,26 +153,8 @@ fn seasoned_overnight_coupon_retains_observation_aggregation() {
 fn seasoned_compounded_coupon_matches_daily_product_and_tree() {
     let (mut loan, market, as_of) =
         overnight_loan(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 });
-    let mut product = 1.0;
-    let mut start = loan.issue_date;
-    while start < loan.maturity {
-        let mut end = start + Duration::DAY;
-        while matches!(end.weekday(), Weekday::Saturday | Weekday::Sunday) {
-            end += Duration::DAY;
-        }
-        end = end.min(loan.maturity);
-        let days = (end - start).whole_days() as f64;
-        // Observed overnight quotes accrue simply over their business-day interval.
-        // The exponential projection curve implies the full Friday-to-Monday factor.
-        product *= if start < as_of {
-            let rate = if start == loan.issue_date { 0.01 } else { 0.1 };
-            1.0 + rate * days / 360.0
-        } else {
-            (1.0_f64 + 0.1 / 360.0).powf(days)
-        };
-        start = end;
-    }
-    let expected = 1_000_000.0 * product;
+    // Same zero-lookback replay as the cashflow test above.
+    let expected = 1_025_054.830_148_718_3;
     assert!((loan.value(&market, as_of).expect("value").amount() - expected).abs() < 1e-6);
     // An out-of-the-money call routes the same overnight schedule through the tree.
     loan.call_schedule = Some(LoanCallSchedule {
@@ -187,12 +191,14 @@ fn seasoned_overnight_preserves_an_intraperiod_balance_change() {
     let schedule = loan
         .cashflow_schedule(&market, as_of)
         .expect("segmented schedule");
-    let expected: f64 = schedule
+    // The Feb 14 sweep reduces the outstanding balance to $600k after
+    // 44 days. Continue the same overnight accumulation on the new balance.
+    let sweep = schedule
         .get_flows()
         .iter()
-        .filter(|f| f.get_date() > as_of)
-        .map(|f| f.get_amount().amount())
-        .sum();
+        .find(|f| f.get_date() == date!(2025 - 02 - 14) && f.get_amount().amount() == 400_000.0);
+    assert!(sweep.is_some());
+    let expected = 1_019_849.709_663_884_6;
     let value = loan
         .value(&market, as_of)
         .expect("segmented value")
@@ -203,6 +209,8 @@ fn seasoned_overnight_preserves_an_intraperiod_balance_change() {
 
 fn make_whole_loan(spread_bp: f64) -> TermLoan {
     let mut loan = base_loan();
+    // Daily steps place the first exercise and the coupon on July 1.
+    loan.instrument_pricing_overrides.model_config.tree_steps = Some(365);
     loan.call_schedule = Some(LoanCallSchedule {
         calls: vec![LoanCall {
             date: date!(2025 - 07 - 01),
@@ -216,12 +224,12 @@ fn make_whole_loan(spread_bp: f64) -> TermLoan {
     loan
 }
 
-fn make_whole_market(as_of: Date, reference_rate: f64) -> MarketContext {
+fn make_whole_market(as_of: Date, ten_year_discount: f64) -> MarketContext {
     discount_market(as_of)
         .insert(
             DiscountCurve::builder("REF")
                 .base_date(as_of)
-                .knots([(0.0, 1.0), (10.0, (-10.0 * reference_rate).exp())])
+                .knots([(0.0, 1.0), (10.0, ten_year_discount)])
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
                 .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -233,15 +241,19 @@ fn make_whole_market(as_of: Date, reference_rate: f64) -> MarketContext {
 
 #[test]
 fn make_whole_calls_obey_first_exercise_bound_at_market_and_stress_spreads() {
-    for spread in [25.0, 500.0] {
+    // First $50k coupon and the $1.05m final claim discounted over
+    // 184 Act/365F days at the quoted spread. Values are USD.
+    for (spread, bound) in [
+        (25.0, 1_098_677.545_831_088_4),
+        (500.0, 1_073_865.002_793_802_2),
+    ] {
         let loan = make_whole_loan(spread);
         assert_eq!(loan.default_model(), ModelKey::Tree);
-        let market = make_whole_market(loan.issue_date, 0.0);
+        let market = make_whole_market(loan.issue_date, 1.0);
         let pv = loan
             .value(&market, loan.issue_date)
             .expect("callable value")
             .amount();
-        let bound = 50_000.0 + 1_050_000.0 * (-spread / 10_000.0 * 184.0 / 365.0).exp();
         assert!(
             pv <= bound + 1e-5,
             "{spread}bp: {pv} > first-call bound {bound}"
@@ -253,7 +265,7 @@ fn make_whole_calls_obey_first_exercise_bound_at_market_and_stress_spreads() {
 #[test]
 fn make_whole_zero_spread_and_floor_binding_controls() {
     let loan = make_whole_loan(0.0);
-    let flat = make_whole_market(loan.issue_date, 0.0);
+    let flat = make_whole_market(loan.issue_date, 1.0);
     assert!(
         (loan
             .value(&flat, loan.issue_date)
@@ -263,7 +275,8 @@ fn make_whole_zero_spread_and_floor_binding_controls() {
             .abs()
             < 1e-5
     );
-    let high_reference = make_whole_market(loan.issue_date, 0.5);
+    // 50% continuously compounded over ten years.
+    let high_reference = make_whole_market(loan.issue_date, 0.006_737_946_999_085_467);
     assert!(
         (loan
             .value(&high_reference, loan.issue_date)
@@ -280,7 +293,7 @@ fn stochastic_rate_make_whole_is_explicitly_unsupported() {
     let mut loan = make_whole_loan(25.0);
     loan.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
     let error = loan
-        .value(&make_whole_market(loan.issue_date, 0.0), loan.issue_date)
+        .value(&make_whole_market(loan.issue_date, 1.0), loan.issue_date)
         .expect_err("unsupported");
     assert!(
         error.to_string().contains("exercise-date reference curve"),
@@ -296,16 +309,15 @@ fn make_whole_yields_use_reference_redemption() {
         .quoted_clean_price_pct = Some(100.0);
     let value = loan
         .price_with_metrics(
-            &make_whole_market(loan.issue_date, 0.0),
+            &make_whole_market(loan.issue_date, 1.0),
             loan.issue_date,
             &[MetricId::Ytc, MetricId::Ytw],
             PricingOptions::default(),
         )
         .expect("yield metrics");
-    let first_receipt = 50_000.0 + 1_050_000.0 * (-0.0025_f64 * 184.0 / 365.0).exp();
-    // ACT/365F quote over the 181 actual days from issue to the call date.
-    let days = (date!(2025 - 07 - 01) - loan.issue_date).whole_days() as f64;
-    let expected = (first_receipt / 1_000_000.0).powf(365.0 / days) - 1.0;
+    // Annual-effective yield on $1,098,677.545831 received in 181
+    // Act/365F days against the $1m clean purchase.
+    let expected = 0.208_976_627_353_539_17;
     assert!(
         (value.measures["ytc"] - expected).abs() < 1e-8,
         "{:?}",
@@ -325,15 +337,15 @@ fn mid_coupon_make_whole_yield_includes_accrued_exactly_once() {
         .quoted_clean_price_pct = Some(100.0);
     let value = loan
         .price_with_metrics(
-            &make_whole_market(loan.issue_date, 0.0),
+            &make_whole_market(loan.issue_date, 1.0),
             loan.issue_date,
             &[MetricId::Ytc],
             PricingOptions::default(),
         )
         .expect("mid-coupon yield");
     // ACT/365F quote over the 90 actual days from issue to the call date.
-    let days = (date!(2025 - 04 - 01) - loan.issue_date).whole_days() as f64;
-    let expected = (1_225_000.0_f64 / 1_000_000.0).powf(365.0 / days) - 1.0;
+    // $1.225m dirty redemption against the $1m purchase.
+    let expected = 1.277_407_802_216_197_2;
     assert!(
         (value.measures["ytc"] - expected).abs() < 1e-8,
         "{:?}",
@@ -355,5 +367,5 @@ fn replaced_make_whole_does_not_reject_a_live_hard_call() {
         });
     loan.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
     let as_of = date!(2025 - 10 - 01);
-    assert!(loan.value(&make_whole_market(as_of, 0.0), as_of).is_ok());
+    assert!(loan.value(&make_whole_market(as_of, 1.0), as_of).is_ok());
 }

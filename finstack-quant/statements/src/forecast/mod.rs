@@ -75,6 +75,4 @@ mod timeseries;
 #[cfg(test)]
 mod tests;
 
-#[cfg(test)]
-pub(crate) use dispatch::apply_forecast_for_node;
 pub(crate) use dispatch::{apply_bounds, apply_forecast, apply_forecast_unbounded};

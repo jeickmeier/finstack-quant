@@ -520,3 +520,66 @@ impl McEngine {
         Ok((v_p, v_a))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::paired_uniforms;
+    use crate::monte_carlo::payoff::barrier::{
+        BarrierBridge, BarrierMonitoring, BarrierOptionParams, BarrierOptionPayoff,
+    };
+    use crate::monte_carlo::payoff::lookback::Lookback;
+    use crate::monte_carlo::rng::philox::PhiloxRng;
+    use crate::types::OptionType;
+    use finstack_quant_core::math::time_grid::TimeGrid;
+    use finstack_quant_core::types::BarrierType;
+
+    #[test]
+    fn antithetic_legs_request_their_own_conditional_uniforms() {
+        let grid = TimeGrid::uniform(1., 2).unwrap();
+        let barrier = |start_step| {
+            BarrierOptionPayoff::new(BarrierOptionParams {
+                barrier: 120.,
+                strike: 100.,
+                notional: 1.,
+                rebate: None,
+                option_type: OptionType::Call,
+                barrier_type: BarrierType::UpAndOut,
+                bridge: BarrierBridge::Gbm { sigma: 0.2 },
+                time_grid: &grid,
+                maturity_step: 2,
+                monitoring: BarrierMonitoring::Continuous { start_step },
+            })
+        };
+        let early = barrier(0);
+        let late = barrier(1);
+        let mut rng = PhiloxRng::new(7);
+        // Independent Random123 Philox4x32-10 open uniforms from stream zero.
+        // An inactive cell consumes no draws. A shared cell consumes only one.
+        assert_eq!(paired_uniforms(&mut rng, &late, &early, 0), (None, None));
+        assert_eq!(
+            paired_uniforms(&mut rng, &late, &early, 1),
+            (None, Some(0.2498477778968874))
+        );
+        assert_eq!(
+            paired_uniforms(&mut rng, &early, &late, 1),
+            (Some(0.0856578653012815), None)
+        );
+        assert_eq!(
+            paired_uniforms(&mut rng, &early, &late, 2),
+            (Some(0.7952840373401903), Some(0.20471596265980974))
+        );
+    }
+
+    #[test]
+    fn antithetic_mirrors_initial_uniform() {
+        let contract = Lookback::new(OptionType::Call, 100., 1., 4)
+            .with_continuous_monitoring(0.2)
+            .unwrap();
+        let mut rng = PhiloxRng::new(7);
+        // First pair on the same independently evaluated Philox stream.
+        assert_eq!(
+            paired_uniforms(&mut rng, &contract, &contract, 0),
+            (Some(0.7501522221031126), Some(0.2498477778968874))
+        );
+    }
+}

@@ -17,7 +17,8 @@ use std::hint::black_box;
 /// Points per call; the scalar count is `POINTS * dims`.
 const POINTS: usize = 1024;
 
-/// Check one batched fill against point-by-point fills of a fresh generator.
+/// Compare every emitted normal with the Joe–Kuo and NormalDist controls.
+/// Keep exact equality between batch and single-point production calls.
 fn check_fill(dims: usize, seed: Option<u64>) {
     let mut actual = vec![f64::NAN; POINTS * dims];
     SobolRng::new(dims, seed)
@@ -25,17 +26,41 @@ fn check_fill(dims: usize, seed: Option<u64>) {
         .fill_std_normals(&mut actual)
         .expect("valid Sobol request");
 
-    let mut reference_rng = SobolRng::new(dims, seed).expect("valid reference dimension");
+    let tables = match seed {
+        None => [
+            include_str!("data/sobol_plain.json"),
+            include_str!("data/sobol_plain_512.json"),
+        ],
+        Some(42) => [
+            include_str!("data/sobol_scrambled.json"),
+            include_str!("data/sobol_scrambled_512.json"),
+        ],
+        _ => panic!("unknown scramble seed"),
+    };
+    let controls: Vec<[f64; 32]> = tables
+        .into_iter()
+        .flat_map(|table| serde_json::from_str::<Vec<[f64; 32]>>(table).expect("Sobol controls"))
+        .collect();
+    assert_eq!(controls.len(), POINTS);
+    let mut single_rng = SobolRng::new(dims, seed).expect("valid dimension");
     let mut point = vec![f64::NAN; dims];
     for (index, actual_point) in actual.chunks_exact(dims).enumerate() {
-        reference_rng
+        single_rng
             .fill_std_normals(&mut point)
             .expect("valid Sobol request");
-        for (&value, &expected) in actual_point.iter().zip(&point) {
+        for ((&value, &single), &expected) in actual_point
+            .iter()
+            .zip(&point)
+            .zip(&controls[index][..dims])
+        {
+            assert!(
+                (value - expected).abs() <= 1e-13,
+                "point {index}, {dims} dimensions, seed {seed:?}, got {value}, expected {expected}"
+            );
             assert!(value.is_finite());
             assert_eq!(
                 value.to_bits(),
-                expected.to_bits(),
+                single.to_bits(),
                 "point {index}, dimension {dims}, seed {seed:?}"
             );
         }

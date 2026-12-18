@@ -55,8 +55,10 @@ def test_dated_paths_reprice_signed_positions_without_mutating_the_market() -> N
     assert restored.to_json() == config.to_json()
     book_result = portfolio_exposure_profile(book, market, FinstackConfig(), restored)
     assert standalone.dates == dates == book_result.dates
-    assert standalone.epe[0] == 10_000.0
-    assert book_result.ene == pytest.approx([2 * value for value in standalone.epe])
+    # Zero volatility, one year at 7% continuous net carry. The two
+    # exposures cover 100 long shares and 200 short shares in USD.
+    assert standalone.epe == pytest.approx([10_000.0, 10_725.081812542165], abs=1e-8)
+    assert book_result.ene == pytest.approx([20_000.0, 21_450.16362508433], abs=1e-8)
     assert book_result.mtm_values[1] < book_result.mtm_values[0]
     assert book_result.basis["path_count"] == 10
     assert market.to_json() == snapshot

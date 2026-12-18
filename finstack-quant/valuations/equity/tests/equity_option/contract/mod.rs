@@ -153,7 +153,6 @@ fn implied_vol_uses_zero_volatility_for_the_deterministic_tree_endpoint() {
     let mut option = base_option(date(2026, 1, 3));
     option.option_type = OptionType::Put;
     option.exercise_style = ExerciseStyle::American;
-    option.instrument_pricing_overrides.model_config.tree_steps = Some(51);
     // At zero volatility the forward stays above strike. At 1e-8 the
     // positive put tail is too small to represent, even though the
     // market premium has a well-resolved implied volatility.
@@ -294,18 +293,15 @@ fn discrete_vs_continuous_pricing_comparison() {
         .expect("should succeed")
         .amount();
 
-    // Both should be positive
-    assert!(continuous_pv > 0.0, "Continuous PV should be positive");
-    assert!(discrete_pv > 0.0, "Discrete PV should be positive");
-
-    // They should be in the same ballpark (within 20% of each other)
-    let ratio = discrete_pv / continuous_pv;
+    // QuantLib 1.43 BlackCalculator in USD for 100 shares. The dated
+    // dividends leave an escrowed spot of 99.0158801039376.
     assert!(
-        (0.5..2.0).contains(&ratio),
-        "Discrete/continuous ratio {} seems unreasonable (cont={}, disc={})",
-        ratio,
-        continuous_pv,
-        discrete_pv,
+        (continuous_pv - 764.9347228255258).abs() < 1e-8,
+        "continuous {continuous_pv}"
+    );
+    assert!(
+        (discrete_pv - 765.0915773588299).abs() < 1e-8,
+        "discrete {discrete_pv}"
     );
 }
 

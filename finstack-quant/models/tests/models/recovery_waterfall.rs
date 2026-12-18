@@ -46,8 +46,8 @@ fn estate_includes_collateral_and_equal_priority_deficiencies_share_residual_pro
     let secured = &result.allocations[0];
     let peer = &result.allocations[1];
     assert!((secured.collateral_recovery - 45.0).abs() < 1e-12);
-    assert!((secured.general_recovery - 55.0 * 55.0 / 155.0).abs() < 1e-12);
-    assert!((peer.general_recovery - 55.0 * 100.0 / 155.0).abs() < 1e-12);
+    assert!((secured.general_recovery - 19.516_129_032_258_064).abs() < 1e-12);
+    assert!((peer.general_recovery - 35.483_870_967_741_936).abs() < 1e-12);
     assert_eq!(result.allocations[2].total_recovery, 0.0);
 }
 
@@ -100,13 +100,13 @@ fn collateral_rounding_residue_is_accepted_and_reconciled_conservatively() {
     ];
 
     let result = allocate_recovery(0.3, &claims).expect("sub-ulp collateral excess is valid");
-    let allocated = result
-        .allocations
-        .iter()
-        .map(|allocation| allocation.total_recovery)
-        .sum::<f64>();
-
-    assert!((allocated + result.undistributed_estate - 0.3).abs() <= 1.0e-15);
+    // With both claims fully secured and zero haircuts, each recovery is
+    // the face amount. Allow the binary64 rounding residue on decimal tenths.
+    assert_eq!(result.allocations.len(), 2);
+    assert!((result.allocations[0].total_recovery - 0.1).abs() <= 1e-15);
+    assert!((result.allocations[1].total_recovery - 0.2).abs() <= 1e-15);
+    assert!((result.total_distributed - 0.3).abs() <= 1e-15);
+    assert!(result.undistributed_estate.abs() <= 1e-15);
     assert!(
         result
             .allocations

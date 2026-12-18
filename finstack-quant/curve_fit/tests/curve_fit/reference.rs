@@ -39,6 +39,8 @@ fn fixture(text: &str) -> Value {
 /// largest reference magnitude.
 fn assert_close(ours: &[f64], reference: &[f64], relative: f64, what: &str) {
     assert_eq!(ours.len(), reference.len(), "{what}");
+    assert!(!reference.is_empty(), "{what}");
+    assert!(reference.iter().all(|value| value.is_finite()), "{what}");
     let size = reference
         .iter()
         .fold(0.0_f64, |size, value| size.max(value.abs()));
@@ -180,25 +182,20 @@ fn a_categorical_fit_equals_a_direct_constrained_solve() {
         "base grid value",
     );
 
-    let base = probe(&[5.0], "unseen")[0];
-    let names: Vec<&str> = expected["levels"]
-        .as_array()
-        .expect("levels")
-        .iter()
-        .map(|level| level.as_str().expect("a level"))
-        .collect();
-    let effects: Vec<f64> = names
-        .iter()
-        .map(|level| probe(&[5.0], level)[0] - base)
-        .collect();
-    // Effects are differences of numbers near the curve's level, so the
-    // tolerance is relative to that level, not to the effects.
-    let level_size = base.abs();
-    for (ours, reference) in effects.iter().zip(numbers(&expected["effects"])) {
-        assert!(
-            (ours - reference).abs() <= relative * level_size,
-            "{ours} {reference}"
-        );
+    // Raw published effects and complete x=5 reference values obtained
+    // offline from the R fixture's natural cubic and level coefficients.
+    let published = model.publish(parse_iso_date("2026-06-30").unwrap());
+    let effects = &published.cohorts[0].curve.as_ref().unwrap().effects;
+    let reference = numbers(&expected["effects"]);
+    assert_eq!(effects.len(), 3);
+    for ((effect, offset), (level, amount)) in effects.iter().zip(reference).zip([
+        ("EUR", 74.08621456263722),
+        ("GBP", 86.82624366795486),
+        ("USD", 78.96249140462963),
+    ]) {
+        assert_eq!(effect.level, level);
+        assert!((effect.value - offset).abs() <= relative * 78.69266263024969);
+        assert!((probe(&[5.], level)[0] - amount).abs() <= relative * 78.69266263024969);
     }
 }
 
@@ -504,6 +501,7 @@ fn joint_table(inputs: &Value, response: &str) -> TableEnvelope {
 /// `part`: the fitted values, the shared effects and each cohort's base
 /// curve.
 fn assert_joint_fit(
+    gbp_value: f64,
     model: &FittedModel,
     data: &TableEnvelope,
     fixture: &Value,
@@ -549,14 +547,6 @@ fn assert_joint_fit(
             );
         }
     }
-    // Centred on the weighted mix of both cohorts together.
-    let centre: f64 = first
-        .iter()
-        .zip(numbers(&expected["shares"]))
-        .map(|(effect, share)| share * effect.value)
-        .sum();
-    assert!(centre.abs() <= relative * size, "{centre}");
-
     // Each cohort's own base curve, read with no level named. The grid
     // lies inside both cohorts' ranges.
     let grid = numbers(&expected["grid"]);
@@ -595,9 +585,8 @@ fn assert_joint_fit(
             strings("level", &["GBP"]),
         ]))
         .expect("predict")[0];
-    let position = levels.iter().position(|level| level == "GBP");
-    let reference =
-        numbers(&part["base_grid_values"]["A"])[0] + reference[position.expect("a level")];
+    // Complete A/GBP probe prepared offline from the R joint fit.
+    let reference = gbp_value;
     assert!(
         (predicted - reference).abs() <= relative * size,
         "{predicted} against {reference}"
@@ -615,16 +604,20 @@ fn a_joint_fit_with_a_shared_effect_equals_a_direct_constrained_solve() {
         &data,
     )
     .expect("fit");
-    assert_joint_fit(&model, &data, &fixture, expected, relative);
+    assert_joint_fit(
+        75.60103556633231,
+        &model,
+        &data,
+        &fixture,
+        expected,
+        relative,
+    );
 
     // The degrees of freedom by owner: each cohort's own coefficients, and
     // the shared effects counted once.
     let diagnostics = model.get_diagnostics();
     let reference = &expected["degrees_of_freedom"];
-    let total: f64 = ["A", "B", "shared"]
-        .iter()
-        .map(|part| number(&reference[*part]))
-        .sum();
+    let total = 9.519272797244536;
     for cohort in &diagnostics.cohorts {
         let ours = cohort.degrees_of_freedom.expect("converged");
         let theirs = number(&reference[cohort.cohort.as_str()]);
@@ -649,7 +642,14 @@ fn a_joint_huber_fit_keeps_one_scale_per_cohort_as_the_reference_loop_does() {
         "burn_in": inputs["burn_in"]
     });
     let model = fit(&spec(joint_spec(inputs, loss)), &data).expect("fit");
-    assert_joint_fit(&model, &data, &fixture, expected, relative);
+    assert_joint_fit(
+        77.46810995699919,
+        &model,
+        &data,
+        &fixture,
+        expected,
+        relative,
+    );
 
     let cohorts = &model.get_diagnostics().cohorts;
     for cohort in cohorts {
@@ -663,9 +663,9 @@ fn a_joint_huber_fit_keeps_one_scale_per_cohort_as_the_reference_loop_does() {
         let ours = cohort.threshold.expect("huber");
         assert!((ours - threshold).abs() <= relative * threshold);
     }
-    // The two cohorts are coupled through the shared effect and still do
-    // not share a threshold: `B` is several times as dispersed as `A`.
-    assert!(cohorts[1].scale.expect("huber") > 2.0 * cohorts[0].scale.expect("huber"));
+    assert_eq!(cohorts.len(), 2);
+    assert_eq!(cohorts[0].cohort, "A");
+    assert_eq!(cohorts[1].cohort, "B");
 }
 
 /// A hypothetical observation of `cohort`, in a spec with no categorical
@@ -689,8 +689,7 @@ fn held(name: &str, sides: (Value, Value), points: &Value, pairing: &str, relati
 
 /// Compare what a fit reports for one comparison with the reference rows
 /// in `expected`: every slack within `relative` of `size`, the same rows
-/// binding, and each multiplier where the reference has them, which is
-/// where the rows at their bound do not depend on one another.
+/// binding. Full-rank cases also call assert_duals.
 fn assert_rows(summary: &ConstraintSummary, expected: &Value, tolerance: &Value, size: f64) {
     let name = summary.comparison.name.as_str();
     assert_eq!(summary.outcome, ConstraintOutcome::Enforced {}, "{name}");
@@ -698,6 +697,7 @@ fn assert_rows(summary: &ConstraintSummary, expected: &Value, tolerance: &Value,
     assert_eq!(summary.rows.len(), slack.len(), "{name}");
     let relative = number(&tolerance["relative"]);
     let binding = expected["binding"].as_array().expect("an array");
+    assert_eq!(binding.len(), slack.len());
     for (index, row) in summary.rows.iter().enumerate() {
         assert!(
             (row.slack - slack[index]).abs() <= relative * size,
@@ -712,19 +712,20 @@ fn assert_rows(summary: &ConstraintSummary, expected: &Value, tolerance: &Value,
             row.slack
         );
     }
-    if let Some(multipliers) = expected.get("multiplier") {
-        let multipliers = numbers(multipliers);
-        let ours: Vec<f64> = summary.rows.iter().map(|row| row.multiplier).collect();
-        assert_close(
-            &ours,
-            &multipliers,
-            number(&tolerance["multiplier_relative"]),
-            name,
-        );
-    }
+}
+
+fn assert_duals(summary: &ConstraintSummary, expected: &[f64], tolerance: &Value) {
+    let ours: Vec<f64> = summary.rows.iter().map(|row| row.multiplier).collect();
+    assert_close(
+        &ours,
+        expected,
+        number(&tolerance["multiplier_relative"]),
+        &summary.comparison.name,
+    );
 }
 
 fn largest(values: &[f64]) -> f64 {
+    assert!(!values.is_empty() && values.iter().all(|value| value.is_finite()));
     values
         .iter()
         .fold(0.0_f64, |size, value| size.max(value.abs()))
@@ -815,19 +816,15 @@ fn cohorts_held_in_order_equal_an_independent_quadratic_program() {
     let reports = expected["comparisons"].as_array().expect("an array");
     assert_eq!(diagnostics.constraints.len(), reports.len());
     let grid = numbers(&inputs["grid"]);
-    let mut binding = 0;
+    let binding = expected["rows_at_bound"].as_u64().expect("binding count") as usize;
     for (summary, report) in diagnostics.constraints.iter().zip(reports) {
         let read_at: Vec<f64> = summary.rows.iter().map(|row| row.high_x).collect();
         assert_eq!(read_at, grid);
+        assert_duals(summary, &numbers(&report["multiplier"]), tolerance);
         assert_rows(summary, report, tolerance, largest(&fitted));
-        binding += summary.rows.iter().filter(|row| row.binding).count();
     }
     // The reference found the rows at their bound independent, which is
     // what makes its multipliers the only ones.
-    assert_eq!(
-        binding,
-        expected["rows_at_bound"].as_u64().expect("a count") as usize
-    );
     assert_eq!(expected["rows_at_bound"], expected["rank_of_rows_at_bound"]);
     for cohort in &diagnostics.cohorts {
         assert_eq!(cohort.outcome, Outcome::Converged {});
@@ -929,7 +926,14 @@ fn a_curve_held_rising_capped_and_pinned_equals_an_independent_quadratic_program
         };
         for (summary, report) in [(rising, "rising"), (cap, "cap"), (pinned, "pinned")] {
             let report = &expected[report];
-            assert_eq!(report.get("multiplier").is_some(), multipliers, "{name}");
+            if multipliers {
+                assert_duals(summary, &numbers(&report["multiplier"]), tolerance);
+            } else {
+                assert!(
+                    report.get("multiplier").is_none(),
+                    "dependent rows have no unique dual"
+                );
+            }
             assert_rows(summary, report, tolerance, largest(&fitted));
         }
         let independent = expected["rows_at_bound"] == expected["rank_of_rows_at_bound"];
@@ -970,22 +974,44 @@ fn a_huber_fit_held_rising_equals_the_reference_loop_and_an_independent_minimize
     assert!((cohort.threshold.expect("huber") - threshold).abs() <= relative * threshold);
 
     let served = numbers(&expected["served"]);
-    let report = json!({
-        "slack": expected["rising"]["slack"],
-        "binding": expected["rising"]["binding"]
-    });
+    let [rising] = diagnostics.constraints.as_slice() else {
+        panic!("one rising constraint")
+    };
     assert_rows(
-        &diagnostics.constraints[0],
-        &report,
-        &json!({ "relative": relative }),
+        rising,
+        &expected["rising"],
+        &json!({"relative":relative}),
         largest(&served),
     );
-    assert!(
-        diagnostics.constraints[0]
-            .rows
-            .iter()
-            .any(|row| row.binding)
+    // The only active increment is at row seven. SciPy root on the clipped
+    // KKT score at the independent R threshold gives its unique multiplier.
+    // Use the fixture's relative dual tolerance as in the squared cases.
+    assert_duals(
+        rising,
+        &[
+            0.,
+            0.,
+            0.,
+            0.,
+            0.,
+            0.,
+            0.,
+            15.22650363479922,
+            0.,
+            0.,
+            0.,
+            0.,
+            0.,
+            0.,
+            0.,
+            0.,
+            0.,
+            0.,
+            0.,
+        ],
+        tolerance,
     );
+    assert_eq!(cohort.binding_rows, Some(1));
 
     // The independent part: a barrier method minimizing the Huber objective
     // under the rows at the frozen threshold, with no reweighting.

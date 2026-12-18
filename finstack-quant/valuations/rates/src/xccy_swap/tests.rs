@@ -43,13 +43,8 @@ fn good_friday_term_xccy_swap_uses_both_fixing_calendars() {
     let as_of = date(2024, Month::March, 27);
     let curve = ForwardCurve::flat("USD-SOFR-3M", as_of, 0.03, DayCount::Act365F)
         .expect("projection curve");
-    let expected = curve
-        .rate_between_dates(
-            date(2024, Month::April, 4),
-            date(2024, Month::July, 5),
-            92.0 / 360.0,
-        )
-        .expect("three-month quoted index rate");
+    // Apr 4 to Jul 5 index quote, ACT/360 on a 3% ACT/365F zero curve.
+    let expected = 0.029701194500805057;
     let projection = swap
         .projected_leg_period(
             &swap.leg1,
@@ -65,7 +60,7 @@ fn good_friday_term_xccy_swap_uses_both_fixing_calendars() {
         )
         .expect("term coupon");
     assert!((projection.rate - expected).abs() < 1e-12);
-    assert_eq!(projection.year_fraction, 92.0 / 365.0);
+    assert_eq!(projection.year_fraction, 0.25205479452054796);
 }
 
 #[test]
@@ -117,7 +112,7 @@ fn xccy_swap_cashflow_provider_emits_multi_currency_flows() {
 
     let start = date(2025, Month::January, 2);
     let end = date(2026, Month::January, 2);
-    let mut swap = XccySwap::new(
+    let swap = XccySwap::new(
         "XCCY-CF",
         XccySwapLeg {
             notional: Money::from((1_000_000_i64, Currency::USD)),
@@ -134,7 +129,7 @@ fn xccy_swap_cashflow_provider_emits_multi_currency_flows() {
                 stub: StubKind::ShortFront,
                 spread_bp: Decimal::ZERO,
                 payment_lag_days: 0,
-                calendar_id: None,
+                calendar_id: Some("usny".into()),
                 reset_lag_days: 0,
                 compounding: Default::default(),
                 fixing_calendar_id: None,
@@ -156,7 +151,7 @@ fn xccy_swap_cashflow_provider_emits_multi_currency_flows() {
                 stub: StubKind::ShortFront,
                 spread_bp: Decimal::ZERO,
                 payment_lag_days: 0,
-                calendar_id: None,
+                calendar_id: Some("target2".into()),
                 reset_lag_days: 0,
                 compounding: Default::default(),
                 fixing_calendar_id: None,
@@ -165,7 +160,6 @@ fn xccy_swap_cashflow_provider_emits_multi_currency_flows() {
         },
         Currency::USD,
     );
-    swap.allow_calendar_fallback = true;
 
     let flows = swap
         .dated_cashflows(&market, as_of)
@@ -241,7 +235,7 @@ fn base_value_fails_loud_when_fx_matrix_is_missing() {
 
     let start = date(2025, Month::January, 2);
     let end = date(2026, Month::January, 2);
-    let mut swap = XccySwap::new(
+    let swap = XccySwap::new(
         "XCCY-NOFX",
         XccySwapLeg {
             notional: Money::from((1_000_000_i64, Currency::USD)),
@@ -258,7 +252,7 @@ fn base_value_fails_loud_when_fx_matrix_is_missing() {
                 stub: StubKind::ShortFront,
                 spread_bp: Decimal::ZERO,
                 payment_lag_days: 0,
-                calendar_id: None,
+                calendar_id: Some("usny".into()),
                 reset_lag_days: 0,
                 compounding: Default::default(),
                 fixing_calendar_id: None,
@@ -280,7 +274,7 @@ fn base_value_fails_loud_when_fx_matrix_is_missing() {
                 stub: StubKind::ShortFront,
                 spread_bp: Decimal::ZERO,
                 payment_lag_days: 0,
-                calendar_id: None,
+                calendar_id: Some("target2".into()),
                 reset_lag_days: 0,
                 compounding: Default::default(),
                 fixing_calendar_id: None,
@@ -289,7 +283,6 @@ fn base_value_fails_loud_when_fx_matrix_is_missing() {
         },
         Currency::EUR, // reporting != either leg directly
     );
-    swap.allow_calendar_fallback = true;
 
     let err = swap
         .base_value(&market, as_of)
@@ -404,7 +397,7 @@ fn validate_rejects_mtm_reset_with_misaligned_leg_schedules() {
             stub: StubKind::ShortFront,
             spread_bp: Decimal::ZERO,
             payment_lag_days: 0,
-            calendar_id: None,
+            calendar_id: Some("target2".into()),
             reset_lag_days: 0,
             compounding: Default::default(),
             fixing_calendar_id: None,
@@ -414,15 +407,17 @@ fn validate_rejects_mtm_reset_with_misaligned_leg_schedules() {
     let mut leg2 = leg1.clone();
     leg2.notional = Money::from((10_000_000_i64, Currency::USD));
     leg2.side = PayReceive::Pay;
+    leg2.leg.calendar_id = Some("usny".into());
+    leg2.leg.index_id = "USD-SOFR-3M".into();
     leg2.leg.forward_curve_id = CurveId::new("USD-SOFR-3M");
     leg2.leg.discount_curve_id = CurveId::new("USD-OIS");
     leg2.leg.start = start_off; // misaligned start
 
-    let mut swap = XccySwap::new("MTM-MISALIGNED", leg1, leg2, Currency::USD)
-        .with_notional_exchange(NotionalExchange::MtmResetting {
+    let swap = XccySwap::new("MTM-MISALIGNED", leg1, leg2, Currency::USD).with_notional_exchange(
+        NotionalExchange::MtmResetting {
             resetting_side: ResettingSide::Leg1,
-        });
-    swap.allow_calendar_fallback = true;
+        },
+    );
 
     let err = swap
         .validate()
@@ -456,7 +451,7 @@ fn validate_accepts_mtm_reset_with_leg_specific_frequencies() {
             stub: StubKind::ShortFront,
             spread_bp: Decimal::ZERO,
             payment_lag_days: 0,
-            calendar_id: None,
+            calendar_id: Some("target2".into()),
             reset_lag_days: 0,
             compounding: Default::default(),
             fixing_calendar_id: None,
@@ -466,16 +461,17 @@ fn validate_accepts_mtm_reset_with_leg_specific_frequencies() {
     let mut leg2 = leg1.clone();
     leg2.notional = Money::from((10_000_000_i64, Currency::USD));
     leg2.side = PayReceive::Pay;
+    leg2.leg.calendar_id = Some("usny".into());
+    leg2.leg.index_id = "USD-SOFR-3M".into();
     leg2.leg.forward_curve_id = CurveId::new("USD-SOFR-3M");
     leg2.leg.discount_curve_id = CurveId::new("USD-OIS");
     leg2.leg.frequency = Tenor::semi_annual();
 
-    let mut swap = XccySwap::new("MTM-FREQ", leg1, leg2, Currency::USD).with_notional_exchange(
+    let swap = XccySwap::new("MTM-FREQ", leg1, leg2, Currency::USD).with_notional_exchange(
         NotionalExchange::MtmResetting {
             resetting_side: ResettingSide::Leg1,
         },
     );
-    swap.allow_calendar_fallback = true;
 
     swap.validate()
         .expect("each MtM leg owns its coupon frequency");
@@ -518,10 +514,10 @@ fn scenario_price_shock_applies_through_the_override_channel() {
     use std::sync::Arc;
 
     let base = Date::from_calendar_date(2024, Month::January, 3).expect("base date");
-    let curve = |id: &str, rate: f64| {
+    let curve = |id: &str, df_5y: f64| {
         DiscountCurve::builder(CurveId::new(id))
             .base_date(base)
-            .knots(vec![(0.0, 1.0), (5.0, (-rate * 5.0).exp())])
+            .knots([(0.0, 1.0), (5.0, df_5y)])
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -542,9 +538,9 @@ fn scenario_price_shock_applies_through_the_override_channel() {
         .set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
         .expect("set EUR/USD rate");
     let market = MarketContext::new()
-        .insert(curve("USD-OIS", 0.02))
+        .insert(curve("USD-OIS", 0.9048374180359595))
         .expect("insert market curve")
-        .insert(curve("EUR-OIS", 0.01))
+        .insert(curve("EUR-OIS", 0.951229424500714))
         .expect("insert market curve")
         .insert(forward("USD-SOFR-3M", 0.02))
         .expect("insert market curve")
@@ -560,16 +556,17 @@ fn scenario_price_shock_applies_through_the_override_channel() {
         .expect("XccySwap exposes scenario overrides")
         .scenario_price_shock_decimal = Some(-0.05);
     let shocked = shocked_swap.value(&market, base).expect("shocked value");
-    // Reference: ScenarioPricingOverrides scales the PV by (1 + shock). The
-    // shock is applied to the raw PV before Money's decimal storage, so the
-    // two sides can differ in the last ulp (1e-12 relative).
-    let expected = unshocked.amount() * (1.0 + -0.05);
+    // Independent USD values from the example's quarterly index quotes,
+    // EUR 10 bp spread and final notionals, at 1.10 spot. Second quote
+    // incorporates the contractual scenario of a 5% price reduction.
+    let base_usd: f64 = -170_051.32190895826;
+    assert!((unshocked.amount() - base_usd).abs() <= 1e-12 * base_usd.abs());
+    let expected: f64 = -161_548.75581351033;
     assert!(
         (shocked.amount() - expected).abs() <= 1.0e-12 * expected.abs(),
         "shocked {} vs expected {expected}",
         shocked.amount()
     );
-    assert!(unshocked.amount().abs() > 1.0, "non-trivial base PV");
 
     let json = serde_json::to_value(&shocked_swap).expect("serialize");
     assert_eq!(
@@ -594,7 +591,7 @@ fn base_value_dispatches_mtm_resetting_to_pricing_mtm() {
     // Build minimal curves matching the IDs used by XccySwap::example().expect("example").
     let usd_disc = DiscountCurve::builder(CurveId::new("USD-OIS"))
         .base_date(base)
-        .knots(vec![(0.0, 1.0), (5.0, (-0.02_f64 * 5.0).exp())])
+        .knots([(0.0, 1.0), (5.0, 0.9048374180359595)])
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -602,7 +599,7 @@ fn base_value_dispatches_mtm_resetting_to_pricing_mtm() {
         .expect("usd disc");
     let eur_disc = DiscountCurve::builder(CurveId::new("EUR-OIS"))
         .base_date(base)
-        .knots(vec![(0.0, 1.0), (5.0, (-0.01_f64 * 5.0).exp())])
+        .knots([(0.0, 1.0), (5.0, 0.951229424500714)])
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -660,16 +657,12 @@ fn base_value_dispatches_mtm_resetting_to_pricing_mtm() {
 }
 
 #[test]
-fn overnight_estr_leg_matches_shared_compounding_engine() {
+fn overnight_estr_leg_uses_the_adjusted_accrual_window() {
     use finstack_quant_cashflows::builder::FloatingLegCompounding;
-    use finstack_quant_core::dates::calendar_by_id_strict;
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
-    use finstack_quant_valuations_core::instruments::pricing::overnight::{
-        OvernightCouponProjectionInput, OvernightProjectionCurve, project_overnight_coupon,
-    };
 
-    let start = Date::from_calendar_date(2025, time::Month::January, 2).expect("date");
-    let end = Date::from_calendar_date(2025, time::Month::April, 2).expect("date");
+    let start = date(2025, Month::January, 1);
+    let end = date(2025, Month::April, 1);
     let fwd = ForwardCurve::flat(
         "EUR-ESTR-OIS",
         start,
@@ -678,15 +671,6 @@ fn overnight_estr_leg_matches_shared_compounding_engine() {
     )
     .expect("estr forward");
     let compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
-    let period = finstack_quant_cashflows::builder::SchedulePeriod {
-        accrual_start: start,
-        accrual_end: end,
-        payment_date: end,
-        reset_date: Some(start),
-        accrual_year_fraction: 0.25,
-        unadjusted_start: start,
-        unadjusted_end: end,
-    };
     let leg = XccySwapLeg {
         notional: Money::from((1_000_000_i64, Currency::EUR)),
         side: PayReceive::Pay,
@@ -709,58 +693,30 @@ fn overnight_estr_leg_matches_shared_compounding_engine() {
             end_of_month: false,
         },
     };
-    let mut mismatched = period;
-    mismatched.accrual_year_fraction = 0.50;
-    let projected = no_fallback_swap()
+    let swap = no_fallback_swap();
+    let periods = swap.leg_build_periods(&leg, "target2").expect("schedule");
+    assert_eq!(periods.len(), 1);
+    assert_eq!(periods[0].accrual_year_fraction, 0.25);
+    let projected = swap
         .projected_leg_period(
             &leg,
-            &crate::swap_legs::ResolvedProjectionCurve::Forward(std::sync::Arc::new(fwd.clone())),
+            &crate::swap_legs::ResolvedProjectionCurve::Forward(std::sync::Arc::new(fwd)),
             None,
-            &mismatched,
+            &periods[0],
             start,
             crate::xccy_swap::types::XccyPeriodProjectionArgs {
                 published_today: false,
-                end_is_termination_date: false,
+                end_is_termination_date: true,
                 projected_fixings: None,
             },
         )
         .expect("overnight xccy period");
-    let calendar = calendar_by_id_strict("target2").expect("target2");
-    let expected = project_overnight_coupon(OvernightCouponProjectionInput {
-        published_today: false,
-        curve: OvernightProjectionCurve::Forward(&fwd),
-        fixings: None,
-        fixing_id: "EUR-ESTR-OIS",
-        as_of: start,
-        accrual_start: start,
-        accrual_end: end,
-        end_is_termination_date: None,
-        day_count: DayCount::Act360,
-        coupon_frequency: Some(Tenor::quarterly()),
-        coupon_period: (start, end),
-        compounding: &compounding,
-        fixing_calendar: calendar,
-        compounded_spread: 0.0,
-        need_observation_exposures: false,
-    })
-    .expect("shared engine");
-    assert!(
-        (projected.rate - expected.rate).abs() < 1e-12,
-        "xccy overnight rate {} != shared engine {}",
-        projected.rate,
-        expected.rate
-    );
+    // TARGET rolls Jan 1 to Jan 2. The independently compounded 89-day
+    // coupon uses a 3% ACT/365F zero curve and ACT/360 accrual.
+    assert_eq!(projected.year_fraction, 0.24722222222222223);
+    assert!((projected.rate - 0.029697528396366232).abs() < 1e-12);
     let amount = projected.unsigned_coupon(leg.notional.amount(), 0.0);
-    let expected_amount = 1_000_000.0 * (expected.compound_factor - 1.0);
-    assert!(
-        (amount - expected_amount).abs() < 1e-6,
-        "xccy overnight amount {amount} != N*(CF-1) {expected_amount}"
-    );
-    let wrong_schedule_amount = projected.rate * 1_000_000.0 * mismatched.accrual_year_fraction;
-    assert!(
-        (amount - wrong_schedule_amount).abs() > 1.0,
-        "overnight coupon must not use the unadjusted schedule year fraction"
-    );
+    assert!((amount - 7341.888964657208).abs() < 1e-6);
 }
 
 #[test]
@@ -881,7 +837,7 @@ fn validate_rejects_simple_compounding_on_overnight_index() {
 fn xccy_swap_expired_mtm_returns_zero_without_fx_and_has_expiry() {
     let start = Date::from_calendar_date(2024, time::Month::January, 2).expect("date");
     let end = Date::from_calendar_date(2025, time::Month::January, 2).expect("date");
-    let mut swap = XccySwap::new(
+    let swap = XccySwap::new(
         "XCCY-EXPIRED-MTM",
         XccySwapLeg {
             notional: Money::from((1_000_000_i64, Currency::USD)),
@@ -895,7 +851,7 @@ fn xccy_swap_expired_mtm_returns_zero_without_fx_and_has_expiry() {
                 frequency: Tenor::quarterly(),
                 day_count: DayCount::Act360,
                 business_day_convention: BusinessDayConvention::ModifiedFollowing,
-                calendar_id: None,
+                calendar_id: Some("usny".into()),
                 stub: StubKind::ShortFront,
                 reset_lag_days: 0,
                 fixing_calendar_id: None,
@@ -917,7 +873,7 @@ fn xccy_swap_expired_mtm_returns_zero_without_fx_and_has_expiry() {
                 frequency: Tenor::quarterly(),
                 day_count: DayCount::Act360,
                 business_day_convention: BusinessDayConvention::ModifiedFollowing,
-                calendar_id: None,
+                calendar_id: Some("target2".into()),
                 stub: StubKind::ShortFront,
                 reset_lag_days: 0,
                 fixing_calendar_id: None,
@@ -932,7 +888,6 @@ fn xccy_swap_expired_mtm_returns_zero_without_fx_and_has_expiry() {
     .with_notional_exchange(NotionalExchange::MtmResetting {
         resetting_side: finstack_quant_valuations_core::instruments::ResettingSide::Leg2,
     });
-    swap.allow_calendar_fallback = true;
 
     assert_eq!(swap.expiry(), Some(end));
     let pv = swap

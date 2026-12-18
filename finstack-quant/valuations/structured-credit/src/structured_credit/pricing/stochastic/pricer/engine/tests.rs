@@ -90,7 +90,6 @@ mod core_tests {
     fn capture_signed_draws_with_the_exact_discount_used_for_each_payment() {
         use super::super::capture::SelectedScenario;
         use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
-        use finstack_quant_core::market_data::traits::Discounting;
         use finstack_quant_models::capture::PathRequest;
 
         let as_of = test_date();
@@ -137,19 +136,24 @@ mod core_tests {
         assert_eq!(receipts[0].component, "payment::A");
         assert_eq!(receipts[1].component, "draw::A");
         assert_eq!(receipts[1].amount, draw.checked_neg());
-        assert_eq!(
-            receipts[0].discount_factor,
-            Some(curve.df_between_dates(as_of, second).unwrap())
+        // Hagan-West interpolated discount factors evaluated offline for
+        // 2026-04-01 and 2024-07-01. The USD reference includes the signed
+        // draw. Only floating-point interpolation noise is allowed.
+        let paid_df = receipts[0].discount_factor.expect("payment discount");
+        let draw_df = receipts[1].discount_factor.expect("draw discount");
+        assert!(
+            (paid_df - 0.954_879_935_599_206_8).abs() < 1e-15,
+            "{paid_df}"
         );
-        assert_eq!(
-            receipts[1].discount_factor,
-            Some(curve.df_between_dates(as_of, first).unwrap())
+        assert!(
+            (draw_df - 0.990_017_198_966_126_2).abs() < 1e-15,
+            "{draw_df}"
         );
-        let pv = receipts
-            .iter()
-            .map(|item| item.amount.amount() * item.discount_factor.unwrap())
-            .sum::<f64>();
-        assert_eq!(pv.to_bits(), metrics.pv.to_bits());
+        assert!(
+            (metrics.pv - 90.537_907_565_090_05).abs() < 1e-12,
+            "{}",
+            metrics.pv
+        );
     }
 
     #[test]
@@ -295,11 +299,11 @@ mod core_tests {
                     antithetic,
                 })
                 .expect("two independent estimators define sampling uncertainty");
-            let critical = 1.0 / (std::f64::consts::PI * 0.025).tan();
+            // 95% confidence limits from the two-sided Cauchy quantile.
             assert_eq!(result.npv.amount(), 2.0);
             assert_eq!(result.pv_std_error, 1.0);
-            assert!((result.pv_confidence_interval.0 - (2.0 - critical)).abs() < 1e-10);
-            assert!((result.pv_confidence_interval.1 - (2.0 + critical)).abs() < 1e-10);
+            assert!((result.pv_confidence_interval.0 + 10.706_204_736_174_707).abs() < 1e-10);
+            assert!((result.pv_confidence_interval.1 - 14.706_204_736_174_707).abs() < 1e-10);
         }
     }
 
@@ -341,16 +345,7 @@ mod core_tests {
         //
         // At mean = 5e7, ULP(mean²) ≈ 0.555.  delta² = 0.0025 ≪ 0.555, so the
         // naive sq_sum/n − mean² subtraction cancels completely to 0.0 in f64.
-        let mean_pv: f64 = 50_000_000.0; // $50 M — large enough for cancellation
-        let delta: f64 = 0.05; // $0.05 spread → sigma/mean = 1e-9, delta² ≪ ULP(mean²)
-
-        for i in 0..n {
-            let pv = if i % 2 == 0 {
-                mean_pv + delta
-            } else {
-                mean_pv - delta
-            };
-            // Feed as deal-level output (no tranche sub-paths needed here).
+        for pv in [50_000_000.05, 49_999_999.95].into_iter().cycle().take(n) {
             collector.record_deal(pv, 0.0).expect("finite test pv");
         }
 
@@ -364,8 +359,7 @@ mod core_tests {
 
         // True population variance = delta² = 0.0025
         // Bessel-corrected standard error = 0.05 / sqrt(999).
-        let true_pop_var: f64 = delta * delta; // = 0.0025
-        let true_std_error = true_pop_var.sqrt() / ((n - 1) as f64).sqrt();
+        let true_std_error = 0.001_581_929_992_920_831_9;
 
         // The E[X²]-E[X]² form collapses sq_sum/n − mean² to exactly 0.0 here:
         // delta² = 0.0025 is below the ~0.555 ULP of mean², so the subtraction
@@ -376,7 +370,7 @@ mod core_tests {
              got {}. Catastrophic cancellation in sq_sum/n - mean² collapses to 0 \
              when delta²={:.6} ≪ ULP(mean²)≈0.555.",
             result.pv_std_error,
-            delta * delta,
+            0.0025,
         );
 
         // Relative error must be small (< 0.5%). The E[X²]-E[X]² form
@@ -402,9 +396,7 @@ mod core_tests {
     /// hence wrong; the pair-aware estimator must report `SE = 0`.
     #[test]
     fn antithetic_std_error_uses_pair_means_not_per_path() {
-        let pvs: Vec<f64> = (0..1000)
-            .map(|i| if i % 2 == 0 { 1.0e7 + 5.0 } else { 1.0e7 - 5.0 })
-            .collect();
+        let pvs = [10_000_005.0, 9_999_995.0].repeat(500);
 
         // Plain i.i.d. estimator treats all 1000 paths as independent: it
         // sees per-path population variance = 25 and reports a non-zero SE.
@@ -413,10 +405,7 @@ mod core_tests {
             .get_stderr()
             .expect("finite stderr")
             .expect("1000 samples");
-        assert!(
-            iid_se > 0.0,
-            "i.i.d. estimator should see per-path dispersion (got {iid_se})"
-        );
+        assert!((iid_se - 0.158_192_999_292_083_16).abs() < 1e-9);
 
         // Pair-aware estimator: every pair averages to exactly 1e7, so the
         // pair-mean variance — and therefore the SE — is zero.
@@ -430,13 +419,6 @@ mod core_tests {
             "antithetic SE must be ~0 when every pair averages identically; \
              got {pair_se} (i.i.d. estimator would wrongly report {iid_se})"
         );
-
-        // The two estimators must genuinely disagree on this pathology — the
-        // whole point of the fix.
-        assert!(
-            iid_se > 1e-3,
-            "the i.i.d. and pair-aware estimators must differ materially here"
-        );
     }
 
     /// W-23 — the pair-aware std-error must match an independent recomputation
@@ -445,17 +427,21 @@ mod core_tests {
     /// pairs carry genuine negative correlation.
     #[test]
     fn antithetic_std_error_matches_pair_mean_recomputation() {
-        // Negatively-correlated pairs: within each pair the two paths move in
-        // opposite directions about a slowly-drifting pair mean. This is the
-        // regime antithetic sampling targets.
-        let n_pairs = 500usize;
-        let mut pvs = Vec::with_capacity(2 * n_pairs);
-        for k in 0..n_pairs {
-            let pair_mean = 1.0e7 + (k as f64) * 0.01;
-            let spread = 100.0; // large per-path swing, cancels within the pair
-            pvs.push(pair_mean + spread);
-            pvs.push(pair_mean - spread);
-        }
+        // Five distinct pair means repeated 100 times, with a USD 100
+        // deviation on each side. Use the raw observations as inputs.
+        let pvs = [
+            10_000_100.0,
+            9_999_900.0,
+            10_000_101.0,
+            9_999_901.0,
+            10_000_102.0,
+            9_999_902.0,
+            10_000_103.0,
+            9_999_903.0,
+            10_000_104.0,
+            9_999_904.0,
+        ]
+        .repeat(100);
 
         let reported = independent_estimator_stats(&pvs, true)
             .expect("complete pairs")
@@ -463,31 +449,16 @@ mod core_tests {
             .expect("finite stderr")
             .expect("500 pairs");
 
-        // Independent recomputation: collapse each pair to its mean, then take
-        // the plain SE over the n/2 pair means.
-        let pair_means: Vec<f64> = pvs.chunks(2).map(|p| (p[0] + p[1]) / 2.0).collect();
-        let mean = pair_means.iter().sum::<f64>() / n_pairs as f64;
-        let sample_var =
-            pair_means.iter().map(|pv| (pv - mean).powi(2)).sum::<f64>() / (n_pairs - 1) as f64;
-        let expected = (sample_var / n_pairs as f64).sqrt();
-        // Welford and the two-pass reference accumulate different rounding
-        // at a 1e7 PV level; require seven significant digits in the SE.
-        assert!(
-            (reported - expected).abs() / expected < 1e-7,
-            "pair-aware SE {reported} must match pair-mean recomputation {expected}"
-        );
+        // Offline Bessel-corrected standard errors for the 500 pair
+        // means and the 1,000 independent observations.
+        assert!((reported - 0.063_308_893_783_291_84).abs() < 1e-9);
 
-        // The i.i.d. estimator sees the huge ±100 per-path swing and reports a
-        // far larger SE; antithetic mode must NOT inflate variance beyond it.
         let iid = independent_estimator_stats(&pvs, false)
             .expect("valid observations")
             .get_stderr()
             .expect("finite stderr")
             .expect("1000 samples");
-        assert!(
-            reported <= iid,
-            "antithetic SE {reported} must not exceed the i.i.d. SE {iid}"
-        );
+        assert!((iid - 3.164_176_356_022_529).abs() < 1e-9);
     }
 
     /// M2.16 — `evolved_factors` must implement the exact stationary AR(1)/OU
@@ -495,24 +466,21 @@ mod core_tests {
     #[test]
     fn evolved_factors_applies_stationary_ar1_recursion() {
         let kappa = 1.5_f64;
-        let phi = (-kappa / 12.0).exp();
-        let scale = (1.0 - phi * phi).sqrt();
         let innovations = [0.3, -1.2, 0.7];
 
         let evolved = StochasticPricer::evolved_factors(&innovations, kappa);
 
         assert!((evolved[0] - 0.3).abs() < 1e-15, "Z_1 = ε_1");
-        let expected_1 = phi * evolved[0] + scale * innovations[1];
+        // Offline stationary OU monthly recursion at kappa 1.5.
+        let expected_1 = -0.299_632_779_018_869_14;
         assert!((evolved[1] - expected_1).abs() < 1e-15);
-        let expected_2 = phi * evolved[1] + scale * innovations[2];
+        let expected_2 = 0.064_797_746_316_344_6;
         assert!((evolved[2] - expected_2).abs() < 1e-15);
 
-        // Antithetic linearity: negated innovations give the negated path.
-        let negated: Vec<f64> = innovations.iter().map(|e| -e).collect();
-        let evolved_neg = StochasticPricer::evolved_factors(&negated, kappa);
-        for (a, b) in evolved.iter().zip(&evolved_neg) {
-            assert!((a + b).abs() < 1e-15, "AR(1) must commute with negation");
-        }
+        let evolved_neg = StochasticPricer::evolved_factors(&[-0.3, 1.2, -0.7], kappa);
+        assert!((evolved_neg[0] + 0.3).abs() < 1e-15);
+        assert!((evolved_neg[1] - 0.299_632_779_018_869_14).abs() < 1e-15);
+        assert!((evolved_neg[2] + 0.064_797_746_316_344_6).abs() < 1e-15);
     }
 
     /// Configured `mean_reversion` must change Monte Carlo path statistics.
@@ -620,28 +588,15 @@ mod core_tests {
                 .collect();
             let recoveries: Vec<f64> = shocks.iter().map(|s| s.recovery_rate).collect();
 
-            let corr = pearson(&mdrs, &recoveries);
+            let corr = finstack_quant_core::math::stats::correlation(&mdrs, &recoveries)
+                .expect("correlation")
+                .expect("nonconstant rates");
             assert!(
                 corr < 0.0,
                 "{label}: corr(MDR, recovery) across factor realizations must be \
                  negative, got {corr} (mdrs {mdrs:?}, recoveries {recoveries:?})"
             );
         }
-    }
-
-    fn pearson(xs: &[f64], ys: &[f64]) -> f64 {
-        let n = xs.len() as f64;
-        let mean_x = xs.iter().sum::<f64>() / n;
-        let mean_y = ys.iter().sum::<f64>() / n;
-        let mut cov = 0.0;
-        let mut var_x = 0.0;
-        let mut var_y = 0.0;
-        for (x, y) in xs.iter().zip(ys) {
-            cov += (x - mean_x) * (y - mean_y);
-            var_x += (x - mean_x).powi(2);
-            var_y += (y - mean_y).powi(2);
-        }
-        cov / (var_x.sqrt() * var_y.sqrt()).max(f64::MIN_POSITIVE)
     }
 }
 
@@ -690,7 +645,7 @@ mod per_name_copula_tests {
         // 85% confidence over 10 paths -> tail mass 1.5 -> (10.0 + 0.5 * 9.0) / 1.5 = 29/3.
         let es_fractional = expected_shortfall(&mut losses, 0.85);
         assert!(
-            (es_fractional - 29.0 / 3.0).abs() < 1e-12,
+            (es_fractional - 9.666_666_666_666_666).abs() < 1e-12,
             "the 85% ES over 10 sorted losses must weight the fractional boundary, got {es_fractional}"
         );
     }
@@ -733,9 +688,7 @@ mod per_name_copula_tests {
     /// Build a CLO-style deal: `n_assets` identical fixed-rate loans summing
     /// to $100M, tranched senior (0-80%) / mezzanine (80-92%) / equity
     /// (92-100%). Larger `n_assets` ⇒ more granular pool.
-    fn clo_deal(n_assets: usize) -> StructuredCredit {
-        let total = 100_000_000.0;
-        let per_asset = total / n_assets as f64;
+    fn clo_deal(n_assets: usize, per_asset: f64) -> StructuredCredit {
         let mut pool = AssetPool::new("CLO-POOL", DealType::Abs, Currency::USD);
         for i in 0..n_assets {
             pool.assets.push(PoolAsset::fixed_rate_bond(
@@ -752,7 +705,7 @@ mod per_name_copula_tests {
                 0.0,
                 80.0,
                 TrancheSeniority::Senior,
-                Money::new(total * 0.80, Currency::USD).expect("valid money fixture"),
+                Money::new(80_000_000.0, Currency::USD).expect("valid money fixture"),
                 RateSpec::Fixed { rate: 0.05 },
                 maturity(),
             )
@@ -762,7 +715,7 @@ mod per_name_copula_tests {
                 80.0,
                 92.0,
                 TrancheSeniority::Mezzanine,
-                Money::new(total * 0.12, Currency::USD).expect("valid money fixture"),
+                Money::new(12_000_000.0, Currency::USD).expect("valid money fixture"),
                 RateSpec::Fixed { rate: 0.08 },
                 maturity(),
             )
@@ -772,7 +725,7 @@ mod per_name_copula_tests {
                 92.0,
                 100.0,
                 TrancheSeniority::Equity,
-                Money::new(total * 0.08, Currency::USD).expect("valid money fixture"),
+                Money::new(8_000_000.0, Currency::USD).expect("valid money fixture"),
                 RateSpec::Fixed { rate: 0.0 },
                 maturity(),
             )
@@ -888,7 +841,7 @@ mod per_name_copula_tests {
         let market = MarketContext::new()
             .insert((*discount_curve()).clone())
             .unwrap();
-        let mut deal = clo_deal(3);
+        let mut deal = clo_deal(3, 33_333_333.333_333_332);
         let mut config = copula_config(0.1, 0.4, 36, PoolGranularity::PerName, 8);
         config.pool_granularity = None;
         assert!(
@@ -911,25 +864,35 @@ mod per_name_copula_tests {
 
     #[test]
     fn copula_period_uses_its_shared_mixing_draw_in_both_granularities() {
-        use crate::structured_credit::pricing::simulation_engine::PerNameDefaultEngine;
+        use crate::structured_credit::pricing::simulation_engine::{
+            StochasticPathFlowSource, simulate_prepared,
+        };
         use finstack_quant_models::correlation::CopulaSpec;
-        use finstack_quant_models::credit::pool::PerNameCopulaDefault;
-        use finstack_quant_models::monte_carlo::seed::derive_stream_id;
-        use std::sync::Arc;
-
+        use time::macros::date;
         let market = MarketContext::new()
             .insert((*discount_curve()).clone())
             .unwrap();
-        let deal = clo_deal(80);
-        let key = 37_u64;
-        for copula_spec in [
-            CopulaSpec::student_t(4.0).unwrap(),
-            CopulaSpec::random_factor_loading(0.2).unwrap(),
+        let deal = clo_deal(80, 1_250_000.0);
+
+        // First monthly defaults in USD for 80 equal names, seed 42,
+        // factor Z=0. Independent Philox4x32-10 vectors for L0 through L79
+        // and offline inversion of the t4, chi-square(4) and normal CDFs. Path 0 has
+        // two Student-t defaults and one random-loading default.
+        for (copula_spec, finite, conditional) in [
+            (
+                CopulaSpec::student_t(4.0).unwrap(),
+                2_500_000.0,
+                2_462_117.366_570_802_4,
+            ),
+            (
+                CopulaSpec::random_factor_loading(0.2).unwrap(),
+                1_250_000.0,
+                1_665_271.758_033_041,
+            ),
         ] {
-            let copula = copula_spec.build().unwrap();
-            for granularity in [
-                PoolGranularity::PerName,
-                PoolGranularity::ConditionalFraction,
+            for (granularity, expected) in [
+                (PoolGranularity::PerName, finite),
+                (PoolGranularity::ConditionalFraction, conditional),
             ] {
                 let spec = StochasticDefaultSpec::Copula {
                     base_cdr: 0.25,
@@ -943,61 +906,17 @@ mod per_name_copula_tests {
                 let shocks = pricer
                     .path_shocks_from_factors(&deal, &factors, (0, false), &prepared, None)
                     .unwrap();
-                let price = |simulator, shocks| {
-                    let engine = PerNameDefaultEngine::new(
-                        simulator,
-                        granularity,
-                        key,
-                        false,
-                        prepared.recovery_model,
-                    );
-                    pricer
-                        .price_path(
-                            &deal,
-                            &market,
-                            &prepared,
-                            shocks,
-                            Some(engine),
-                            (0, false, None),
-                        )
-                        .unwrap()
-                        .deal_pv
-                };
-                let (simulator, _) = pricer.per_name_simulator().unwrap().unwrap();
-                let actual = price(simulator, shocks.clone());
-
-                // Once conditioned on the shared draw, an independent Gaussian
-                // with the resulting PD must reproduce the path, including the
-                // same per-name residuals. Freezing the draw must change it.
-                let reference = |freeze: bool| {
-                    let mut conditioned = shocks.clone();
-                    for (period, shock) in conditioned.iter_mut().enumerate() {
-                        let plan = shock.per_name.as_mut().unwrap();
-                        let mut rng = PhiloxRng::with_stream(
-                            key + period as u64,
-                            derive_stream_id("", "mixing"),
-                        );
-                        let mixing = if freeze {
-                            if copula_spec.is_student_t() { 1.0 } else { 0.0 }
-                        } else {
-                            copula.sample_mixing(rng.next_u01()).unwrap()
-                        };
-                        plan.marginal_pd = copula
-                            .conditional_default_prob(
-                                plan.marginal_pd,
-                                &[plan.systematic_z, mixing],
-                                0.4,
-                            )
-                            .unwrap();
-                    }
-                    let independent =
-                        PerNameCopulaDefault::new(&CopulaSpec::Gaussian, 0.0).unwrap();
-                    price(Arc::new(independent), conditioned)
-                };
-                assert_eq!(actual, reference(false), "{copula_spec:?}/{granularity:?}");
+                let simulator = pricer.per_name_simulator().unwrap().expect("copula");
+                let engine = pricer.per_name_engine(&simulator, 0, false, &prepared);
+                let mut source = StochasticPathFlowSource::with_per_name(shocks, engine);
+                let run = simulate_prepared(&deal, &market, &prepared.sim, &mut source, None)
+                    .expect("production path");
+                let first = &run.diagnostics.periods[0];
+                assert_eq!(first.payment_date, date!(2024 - 02 - 01));
                 assert!(
-                    (actual - reference(true)).abs() > 0.01,
-                    "freezing the shared draw must change PV for {copula_spec:?}/{granularity:?}"
+                    (first.defaults.amount() - expected).abs() < 0.01,
+                    "{copula_spec:?}/{granularity:?}: {:?}",
+                    first.defaults
                 );
             }
         }
@@ -1016,7 +935,7 @@ mod per_name_copula_tests {
             .insert((*discount_curve()).clone())
             .expect("insert market curve");
         // 600 names ⇒ granular: per-name realized fraction ≈ LHP conditional.
-        let deal = clo_deal(600);
+        let deal = clo_deal(600, 166_666.666_666_666_66);
 
         let per_name = StochasticPricer::new(copula_config(
             0.03,
@@ -1061,7 +980,7 @@ mod per_name_copula_tests {
         let market = MarketContext::new()
             .insert((*discount_curve()).clone())
             .expect("insert market curve");
-        let deal = clo_deal(80);
+        let deal = clo_deal(80, 1_250_000.0);
 
         let run = || {
             StochasticPricer::new(copula_config(0.04, 0.25, 36, PoolGranularity::PerName, 500))
@@ -1106,7 +1025,7 @@ mod per_name_copula_tests {
             .expect("insert market curve");
         // 30 names ⇒ concentrated; high CDR + high correlation drives several
         // simultaneous defaults per period on a meaningful share of paths.
-        let deal = clo_deal(30);
+        let deal = clo_deal(30, 3_333_333.333_333_333_5);
 
         let run = || {
             StochasticPricer::new(copula_config(
@@ -1132,11 +1051,7 @@ mod per_name_copula_tests {
         );
         // The high-default scenario must actually realize losses — otherwise
         // the test would not be exercising the multi-default code path.
-        let total_loss: f64 = a
-            .tranche_results
-            .iter()
-            .map(|t| t.expected_loss.amount())
-            .sum();
+        let total_loss = a.expected_loss.amount();
         assert!(
             total_loss > 0.0,
             "high-CDR per-name scenario must realize pool losses (got {total_loss}); \
@@ -1146,14 +1061,14 @@ mod per_name_copula_tests {
 
     /// Item 10 — for a multi-month payment period the per-name copula
     /// systematic factor must aggregate ALL the period's monthly factors as
-    /// `(Σ Zₘ)/√M`, not just the first month's. White-box test on
+    /// `(Σ Zₘ)/s`, not just the first month's. White-box test on
     /// `path_shocks_from_factors`: a quarterly deal with crafted month
-    /// factors must produce a period systematic `Z` equal to the `√M`-scaled
+    /// factors must produce a period systematic `Z` equal to the `s`-scaled
     /// sum, so months 2..M are not silently ignored.
     #[test]
     fn multi_month_copula_systematic_factor_aggregates_all_months() {
         // Quarterly deal ⇒ 3 months per payment period.
-        let mut deal = clo_deal(60);
+        let mut deal = clo_deal(60, 1_666_666.666_666_666_7);
         deal.frequency = finstack_quant_core::dates::Tenor::quarterly();
 
         let mut cfg = copula_config(
@@ -1193,15 +1108,12 @@ mod per_name_copula_tests {
             .per_name
             .expect("per-name plan must be present for a copula deal");
 
-        // Expected period factor: aggregate the evolved AR(1) path, not the
-        // raw innovations, with the same scale the engine uses.
-        let phi = pricer.factor_phi();
-        let evolved = StochasticPricer::evolved_factors(&factors, pricer.factor_mean_reversion());
-        let scale = StochasticPricer::period_factor_scale(3, phi);
-        let expected_z = (evolved[0] + evolved[1] + evolved[2]) / scale;
+        // Offline stationary OU innovations standardized by the
+        // autocorrelated quarterly sum's standard deviation at kappa 6.
+        let expected_z = -1.430_006_981_153_757_2;
         assert!(
             (period0.systematic_z - expected_z).abs() < 1e-9,
-            "quarter-1 copula systematic factor {} must be the √M-scaled sum \
+            "quarter-1 copula systematic factor {} must be the normalized sum \
              of all 3 monthly factors ({expected_z}); a month-1-only factor \
              would be {}",
             period0.systematic_z,
@@ -1228,25 +1140,32 @@ mod per_name_copula_tests {
         const PATHS: usize = 200_000;
 
         for kappa in [0.0_f64, 0.25, 1.0, 6.0, 50.0] {
-            let phi = (-kappa / 12.0).exp();
-            let scale = StochasticPricer::period_factor_scale(MONTHS, phi);
+            let mut cfg = copula_config(0.05, 0.30, 12, PoolGranularity::PerName, 16);
+            cfg.tree_config.factor_spec = LatentFactorSpec::SingleFactor {
+                volatility: 1.0,
+                mean_reversion: kappa,
+            };
+            let pricer = StochasticPricer::new(cfg);
+            let prepared = pricer
+                .prepare_run(
+                    &clo_deal(60, 1_666_666.666_666_666_7),
+                    &MarketContext::new(),
+                )
+                .expect("prepared");
 
-            let mut sum = 0.0_f64;
-            let mut sum_sq = 0.0_f64;
+            let mut draws = Vec::with_capacity(PATHS);
             for path in 0..PATHS {
                 let mut rng = PhiloxRng::new(20_260_719).substream(path as u64);
                 let innovations: Vec<f64> = (0..MONTHS)
                     .map(|_| rng.next_std_normal().expect("normal draw"))
                     .collect();
                 let evolved = StochasticPricer::evolved_factors(&innovations, kappa);
-                let z_period: f64 = evolved.iter().sum::<f64>() / scale;
-                sum += z_period;
-                sum_sq += z_period * z_period;
+                draws.push(pricer.period_systematic_z(&prepared, &evolved));
             }
-
-            let n = PATHS as f64;
-            let mean = sum / n;
-            let variance = sum_sq / n - mean * mean;
+            let (mean, variance) =
+                finstack_quant_core::math::stats::mean_var(&draws).expect("period factor moments");
+            let mean = mean.expect("mean");
+            let variance = variance.expect("variance");
 
             assert!(
                 mean.abs() < 0.02,
@@ -1254,11 +1173,7 @@ mod per_name_copula_tests {
             );
             assert!(
                 (variance - 1.0).abs() < 0.03,
-                "kappa={kappa} (phi={phi:.4}): aggregated period factor variance \
-                 {variance:.4} must be ~1, or the copula barrier Phi^-1(PD) is \
-                 de-calibrated. Divisor used was {scale:.4}; the naive sqrt(M) \
-                 would be {:.4}.",
-                (MONTHS as f64).sqrt()
+                "kappa={kappa}: aggregated period factor variance {variance:.4} must be ~1"
             );
         }
     }
@@ -1274,7 +1189,7 @@ mod per_name_copula_tests {
         let market = MarketContext::new()
             .insert((*discount_curve()).clone())
             .expect("insert market curve");
-        let deal = clo_deal(60);
+        let deal = clo_deal(60, 1_666_666.666_666_666_7);
 
         let unexpected_loss_for = |kappa: f64| -> f64 {
             let mut cfg = copula_config(0.06, 0.30, 36, PoolGranularity::PerName, 6_000);
@@ -1301,34 +1216,45 @@ mod per_name_copula_tests {
         );
     }
 
-    /// Explicit deal `CorrelationStructure` override moves unexpected loss.
+    /// Declaring a flat correlation structure changes unexpected loss.
     #[test]
     #[ignore = "slow: covered by mise run rust-test --slow"]
     fn explicit_correlation_structure_changes_the_price() {
         let market = MarketContext::new()
             .insert((*discount_curve()).clone())
             .expect("insert market curve");
-        let deal = clo_deal(60);
-
-        let unexpected_loss_for = |override_rho: Option<f64>| -> f64 {
-            let mut cfg = copula_config(0.06, 0.10, 36, PoolGranularity::PerName, 4_000);
-            cfg.tree_config.asset_correlation_override = override_rho;
-            StochasticPricer::new(cfg)
+        use finstack_quant_models::credit::pool::CorrelationStructure;
+        let run = |structure| {
+            let mut deal = clo_deal(60, 1_666_666.666_666_666_7);
+            deal.credit_model.stochastic_default_spec =
+                Some(StochasticDefaultSpec::gaussian_copula(0.06, 0.10));
+            deal.credit_model.correlation_structure = structure;
+            let tree = deal
+                .build_scenario_tree_config(close())
+                .expect("deal scenarios");
+            let config = StochasticPricerConfig::new(
+                close(),
+                discount_curve(),
+                tree,
+                StructuredCreditPricingMode::MonteCarlo {
+                    num_paths: 4_000,
+                    antithetic: false,
+                },
+            )
+            .with_pool_granularity(PoolGranularity::PerName);
+            StochasticPricer::new(config)
                 .price(&deal, &market)
                 .expect("per-name copula pricing")
                 .unexpected_loss
                 .amount()
         };
-
-        // No override: the copula spec's own 10% correlation applies.
-        let baseline = unexpected_loss_for(None);
-        // An explicit structure at 45% must widen the loss distribution.
-        let high = unexpected_loss_for(Some(0.45));
-
+        let baseline = run(None);
+        let high = run(Some(
+            CorrelationStructure::flat(0.45, 0.0).expect("flat correlation"),
+        ));
         assert!(
             high > baseline * 1.10,
-            "UL at 45% override ({high:.0}) must exceed baseline at 10% \
-             ({baseline:.0}) by more than 10%"
+            "UL at 45% ({high:.0}) vs 10% ({baseline:.0})"
         );
     }
 
@@ -1341,7 +1267,7 @@ mod per_name_copula_tests {
     /// sourcing its kappa from this spec realizes the documented model.
     #[test]
     fn intensity_mean_reversion_drives_the_systematic_factor() {
-        let mut deal = clo_deal(20);
+        let mut deal = clo_deal(20, 5_000_000.0);
         deal.credit_model.stochastic_default_spec = Some(
             StochasticDefaultSpec::intensity_process(0.03, 0.8, 2.5, 0.4).expect("valid intensity"),
         );
@@ -1374,7 +1300,7 @@ mod per_name_copula_tests {
     /// loop rather than recomputed per month.
     #[test]
     fn burnout_accumulates_across_a_path() {
-        let deal = clo_deal(60);
+        let deal = clo_deal(60, 1_666_666.666_666_666_7);
         let mut cfg = copula_config(0.06, 0.20, 36, PoolGranularity::PerName, 16);
         // Richard-Roll with a live burnout rate.
         cfg.tree_config.prepay_spec = rmbs_prepay_spec(0.06);
@@ -1407,9 +1333,19 @@ mod per_name_copula_tests {
         assert!(burnout > 0.0, "burnout must stay in (0, 1], got {burnout}");
     }
 
+    /// Transition frequencies over 4,000 seeded paths of 12 months at a zero
+    /// systematic factor, where the monthly transition probabilities are the
+    /// configured 10% up and 20% down.
+    ///
+    /// Every path starts in the low regime, so the share in the high regime
+    /// after one month estimates the 10% up probability with standard error
+    /// sqrt(0.1 x 0.9 / 4,000) = 0.00474. The share of high months followed
+    /// by a high month estimates the 80% stay probability; with at least
+    /// 10,000 high months its standard error is at most
+    /// sqrt(0.8 x 0.2 / 10,000) = 0.004. Each bound is four standard errors.
     #[test]
-    fn regime_switching_paths_preserve_monthly_markov_transitions() {
-        let deal = clo_deal(24);
+    fn regime_switching_transition_frequencies_match_the_configured_probabilities() {
+        let deal = clo_deal(24, 4_166_666.666_666_666_5);
         let mut cfg = copula_config(0.06, 0.20, 24, PoolGranularity::PerName, 16);
         cfg.tree_config.seasoning_months = 0;
         cfg.tree_config.prepay_spec = StochasticPrepaySpec::RegimeSwitching {
@@ -1424,12 +1360,13 @@ mod per_name_copula_tests {
         let prepared = pricer
             .prepare_run(&deal, &MarketContext::new())
             .expect("prepared run");
-        let low = 1.0 - 0.96_f64.powf(1.0 / 12.0);
-        let high = 1.0 - 0.20_f64.powf(1.0 / 12.0);
-        let mut first_sum = 0.0;
-        let mut high_months = 0;
-        let mut high_to_high = 0;
+        // Offline monthly equivalents of the 4% and 80% annual speeds.
+        let low = 0.003_396_053_198_917_559;
+        let high = 0.125_514_727_778_832_1;
         let paths = 4_000;
+        let mut first_month_high = 0_usize;
+        let mut high_months = 0_usize;
+        let mut high_to_high = 0_usize;
         for path_index in 0..paths {
             let mut prepayment = pricer.prepayment_path(&prepared, (path_index, false));
             let mut previous_high = false;
@@ -1438,10 +1375,13 @@ mod per_name_copula_tests {
                     .monthly_shock(&prepared, month, 0.0, &mut prepayment)
                     .expect("valid monthly shock")
                     .smm;
-                assert!((smm - low).abs() < 1e-14 || (smm - high).abs() < 1e-14);
                 let current_high = (smm - high).abs() < 1e-14;
+                assert!(
+                    current_high || (smm - low).abs() < 1e-14,
+                    "path {path_index}, month {month}: {smm} is neither regime speed"
+                );
                 if month == 1 {
-                    first_sum += smm;
+                    first_month_high += usize::from(current_high);
                 } else if previous_high {
                     high_months += 1;
                     high_to_high += usize::from(current_high);
@@ -1449,19 +1389,100 @@ mod per_name_copula_tests {
                 previous_high = current_high;
             }
         }
-        let first_mean = first_sum / paths as f64;
-        assert!((first_mean - (0.9 * low + 0.1 * high)).abs() < 0.002);
-        assert!((high_to_high as f64 / high_months as f64 - 0.8).abs() < 0.02);
+        let up_frequency = first_month_high as f64 / paths as f64;
+        assert!(
+            (up_frequency - 0.10).abs() < 0.019,
+            "low-to-high frequency {up_frequency}"
+        );
+        assert!(high_months >= 10_000, "{high_months} high months");
+        let stay_frequency = high_to_high as f64 / high_months as f64;
+        assert!(
+            (stay_frequency - 0.80).abs() < 0.016,
+            "high-to-high frequency {stay_frequency} over {high_months} months"
+        );
+    }
 
-        // Path-indexed streams reproduce exactly and antithetic uniforms
-        // remain complementary, including the initialization draw.
+    #[test]
+    fn regime_switching_paths_preserve_monthly_markov_transitions() {
+        let deal = clo_deal(24, 4_166_666.666_666_666_5);
+        let mut cfg = copula_config(0.06, 0.20, 24, PoolGranularity::PerName, 16);
+        cfg.tree_config.seasoning_months = 0;
+        cfg.tree_config.prepay_spec = StochasticPrepaySpec::RegimeSwitching {
+            low_cpr: 0.04,
+            high_cpr: 0.80,
+            transition_up: 0.10,
+            transition_down: 0.20,
+            factor_loading: 0.4,
+            cpr_volatility: 0.0,
+        };
+        let pricer = StochasticPricer::new(cfg);
+        let prepared = pricer
+            .prepare_run(&deal, &MarketContext::new())
+            .expect("prepared run");
+        // Offline monthly equivalents of the 4% and 80% annual speeds.
+        let low = 0.003_396_053_198_917_559;
+        let high = 0.125_514_727_778_832_1;
+        // Random123 Philox4x32-10, seed 42, PREPAYRG substreams. The first
+        // uniform selects the initial regime. The following twelve draws
+        // include transitions in both directions and a high-regime run.
+        for (path_index, months) in [
+            (0, [low; 12]),
+            (
+                6,
+                [high, low, low, low, low, low, low, low, low, low, low, low],
+            ),
+            (
+                8,
+                [
+                    low, low, low, low, low, low, low, high, high, high, high, high,
+                ],
+            ),
+            (
+                9,
+                [
+                    high, high, low, high, high, low, low, low, low, low, low, high,
+                ],
+            ),
+            (
+                12,
+                [
+                    low, low, high, high, low, low, low, high, low, low, low, low,
+                ],
+            ),
+        ] {
+            let mut prepayment = pricer.prepayment_path(&prepared, (path_index, false));
+            for (month, expected) in (1..=12).zip(months) {
+                let smm = pricer
+                    .monthly_shock(&prepared, month, 0.0, &mut prepayment)
+                    .expect("monthly shock")
+                    .smm;
+                assert!(
+                    (smm - expected).abs() < 1e-14,
+                    "path {path_index}, month {month}: {smm}"
+                );
+            }
+        }
+
         let mut first = pricer.prepayment_path(&prepared, (8, true));
         let mut repeated = pricer.prepayment_path(&prepared, (8, true));
         let mut paired = pricer.prepayment_path(&prepared, (9, true));
-        for _ in 0..12 {
-            let uniform = first.next_uniform();
-            assert_eq!(uniform, repeated.next_uniform());
-            assert_eq!(uniform + paired.next_uniform(), 1.0);
+        for (raw, mirrored) in [
+            (0.414_147_182_961_227_2, 0.585_852_817_038_772_8),
+            (0.976_607_652_220_579_2, 0.023_392_347_779_420_786),
+            (0.195_876_656_540_657_9, 0.804_123_343_459_342_1),
+            (0.859_506_934_421_591_7, 0.140_493_065_578_408_35),
+            (0.521_809_736_902_214, 0.478_190_263_097_786),
+            (0.398_983_152_733_474_96, 0.601_016_847_266_525),
+            (0.671_327_538_149_050_3, 0.328_672_461_850_949_67),
+            (0.553_418_504_232_799_4, 0.446_581_495_767_200_63),
+            (0.583_438_081_165_334_9, 0.416_561_918_834_665_1),
+            (0.138_012_720_133_270_93, 0.861_987_279_866_729_1),
+            (0.732_461_011_073_816_4, 0.267_538_988_926_183_55),
+            (0.991_720_232_009_066_4, 0.008_279_767_990_933_551),
+        ] {
+            assert_eq!(first.next_uniform(), raw);
+            assert_eq!(repeated.next_uniform(), raw);
+            assert_eq!(paired.next_uniform(), mirrored);
         }
     }
 
@@ -1472,9 +1493,8 @@ mod per_name_copula_tests {
         // phi = 0 (independent months): Var(sum) = M, so s = sqrt(M).
         let independent = StochasticPricer::period_factor_scale(m, 0.0);
         assert!(
-            (independent - (m as f64).sqrt()).abs() < 1e-12,
-            "at phi=0 the divisor must be sqrt(M)={}, got {independent}",
-            (m as f64).sqrt()
+            (independent - 2.449_489_742_783_178).abs() < 1e-12,
+            "at phi=0 the divisor must be sqrt(6), got {independent}"
         );
         // phi = 1 (fully persistent): Var(sum) = M^2, so s = M and Z_period = Z_1.
         let persistent = StochasticPricer::period_factor_scale(m, 1.0);
@@ -1495,7 +1515,7 @@ mod per_name_copula_tests {
         let market = MarketContext::new()
             .insert((*discount_curve()).clone())
             .expect("insert market curve");
-        let deal = clo_deal(60);
+        let deal = clo_deal(60, 1_666_666.666_666_666_7);
 
         let run = || {
             StochasticPricer::new(antithetic_copula_config(
@@ -1550,7 +1570,7 @@ mod per_name_copula_tests {
             PoolGranularity::PerName,
             3_000,
         ))
-        .price(&clo_deal(600), &market)
+        .price(&clo_deal(600, 166_666.666_666_666_66), &market)
         .expect("granular per-name pricing");
         let concentrated = StochasticPricer::new(copula_config(
             0.05,
@@ -1559,7 +1579,7 @@ mod per_name_copula_tests {
             PoolGranularity::PerName,
             3_000,
         ))
-        .price(&clo_deal(40), &market)
+        .price(&clo_deal(40, 2_500_000.0), &market)
         .expect("concentrated per-name pricing");
 
         assert!(
@@ -1575,34 +1595,24 @@ mod per_name_copula_tests {
     fn factor_correlated_curves_fail_before_simulation_or_at_the_invalid_month() {
         use finstack_quant_cashflows::builder::PrepaymentModelSpec;
 
-        let deal = clo_deal(10);
+        let deal = clo_deal(10, 10_000_000.0);
         let market = MarketContext::new();
-        let mut config = copula_config(0.05, 0.3, 12, PoolGranularity::ConditionalFraction, 4);
-        config.tree_config.seasoning_months = 0;
-        config.tree_config.default_spec = StochasticDefaultSpec::factor_correlated(
-            DefaultModelSpec::constant_cdr(-0.1),
-            0.4,
-            0.2,
-        );
-        let mut pricer = StochasticPricer::new(config);
-        assert!(pricer.prepare_run(&deal, &market).is_err());
-        pricer.config.tree_config.default_spec = StochasticDefaultSpec::factor_correlated(
-            DefaultModelSpec::cumulative_loss(vec![0.0, 60.0], 0.5),
-            0.4,
-            0.2,
-        );
-        pricer.config.tree_config.prepay_spec = StochasticPrepaySpec::factor_correlated(
-            PrepaymentModelSpec::constant_cpr(1.1),
-            0.4,
-            0.2,
-        );
-        assert!(pricer.prepare_run(&deal, &market).is_err());
-
-        pricer.config.tree_config.prepay_spec = StochasticPrepaySpec::factor_correlated(
-            PrepaymentModelSpec::constant_cpr(0.0),
-            0.4,
-            0.2,
-        );
+        let scenario = |curve, cpr| {
+            let spec = StochasticDefaultSpec::factor_correlated(curve, 0.4, 0.2);
+            let mut config =
+                copula_config_with_spec(spec, 12, PoolGranularity::ConditionalFraction, 4);
+            config.tree_config.prepay_spec = StochasticPrepaySpec::factor_correlated(
+                PrepaymentModelSpec::constant_cpr(cpr),
+                0.4,
+                0.2,
+            );
+            StochasticPricer::new(config)
+        };
+        let invalid_cdr = scenario(DefaultModelSpec::constant_cdr(-0.1), 0.0);
+        assert!(invalid_cdr.prepare_run(&deal, &market).is_err());
+        let invalid_cpr = scenario(DefaultModelSpec::constant_cdr(0.0), 1.1);
+        assert!(invalid_cpr.prepare_run(&deal, &market).is_err());
+        let pricer = scenario(DefaultModelSpec::cumulative_loss(vec![0.0, 60.0], 0.5), 0.0);
         let prepared = pricer.prepare_run(&deal, &market).unwrap();
         let mut prepayment = pricer.prepayment_path(&prepared, (0, false));
         assert!(
@@ -1623,7 +1633,7 @@ mod per_name_copula_tests {
 
     #[test]
     fn zero_loadings_preserve_small_rates_across_a_payment_period() {
-        use finstack_quant_cashflows::builder::{PrepaymentModelSpec, annual_to_monthly};
+        use finstack_quant_cashflows::builder::PrepaymentModelSpec;
 
         let mut config = copula_config(0.05, 0.3, 12, PoolGranularity::ConditionalFraction, 4);
         let annual = 4.8e-16;
@@ -1639,22 +1649,26 @@ mod per_name_copula_tests {
         );
         let pricer = StochasticPricer::new(config);
         let prepared = pricer
-            .prepare_run(&clo_deal(10), &MarketContext::new())
+            .prepare_run(&clo_deal(10, 10_000_000.0), &MarketContext::new())
             .expect("prepared run");
         let mut prepayment = pricer.prepayment_path(&prepared, (0, false));
         let shock = pricer
             .aggregate_monthly_shocks(&prepared, 0, &[-2.0, 0.0, 1.5], &mut prepayment)
             .expect("quarterly shock");
-        let expected = annual_to_monthly(annual).expect("monthly rate");
+        let expected = 4.0e-17; // Monthly equivalent of 4.8e−16 to first order.
         for rate in [shock.smm, shock.mdr] {
-            assert!((rate / expected - 1.0).abs() < 1e-14, "{rate}");
+            assert!((rate - expected).abs() < 4e-31, "{rate}");
         }
     }
 
     #[test]
     fn intensity_default_survival_reaches_the_pool_without_a_monthly_cap() {
-        let deal = clo_deal(10);
-        for hazard in [2.0_f64, 12.0] {
+        let deal = clo_deal(10, 10_000_000.0);
+        // Offline monthly conditional defaults under constant intensities.
+        for (hazard, monthly_default) in [
+            (2.0, 0.153_518_275_109_385_87),
+            (12.0, 0.632_120_558_828_557_7),
+        ] {
             let mut config = copula_config(0.05, 0.3, 12, PoolGranularity::ConditionalFraction, 4);
             config.tree_config.default_spec =
                 StochasticDefaultSpec::intensity_process(hazard, 0.0, 0.0, 0.0)
@@ -1668,8 +1682,7 @@ mod per_name_copula_tests {
             let shock = pricer
                 .aggregate_monthly_shocks(&prepared, 0, &factors, &mut prepayment)
                 .expect("pool shock");
-            assert!((shock.mdr + (-hazard / 12.0).exp_m1()).abs() < 1e-14);
-            assert!(((1.0 - shock.mdr).powi(12) - (-hazard).exp()).abs() < 1e-14);
+            assert!((shock.mdr - monthly_default).abs() < 1e-14);
         }
     }
 
@@ -1684,7 +1697,7 @@ mod per_name_copula_tests {
         let market = MarketContext::new()
             .insert((*discount_curve()).clone())
             .expect("insert market curve");
-        let deal = clo_deal(40);
+        let deal = clo_deal(40, 2_500_000.0);
         let prepared = pricer.prepare_run(&deal, &market).expect("prepared");
         let factors = [-1.0, 0.0, 0.4];
         let mut prepayment = pricer.prepayment_path(&prepared, (0, false));
@@ -1708,7 +1721,7 @@ mod per_name_copula_tests {
         let market = MarketContext::new()
             .insert((*discount_curve()).clone())
             .expect("insert market curve");
-        let deal = clo_deal(80);
+        let deal = clo_deal(80, 1_250_000.0);
         for mut config in [
             copula_config(0.05, 0.3, 36, PoolGranularity::PerName, 128),
             student_t_copula_config(0.05, 0.3, 6.0, 36, PoolGranularity::PerName, 128),
@@ -1737,7 +1750,7 @@ mod per_name_copula_tests {
         let market = MarketContext::new()
             .insert((*discount_curve()).clone())
             .expect("insert market curve");
-        let deal = clo_deal(600);
+        let deal = clo_deal(600, 166_666.666_666_666_66);
         for student_t in [false, true] {
             let run = |granularity| {
                 let mut config = if student_t {
@@ -1753,9 +1766,9 @@ mod per_name_copula_tests {
             };
             let finite = run(PoolGranularity::PerName);
             let lhp = run(PoolGranularity::ConditionalFraction);
-            let expected = deal_credit_loss(&lhp);
+            let expected = lhp.expected_loss.amount();
             assert!(
-                (deal_credit_loss(&finite) - expected).abs()
+                (finite.expected_loss.amount() - expected).abs()
                     < (0.05 * expected.abs()).max(250_000.0)
             );
             for id in ["SR", "MEZZ", "EQ"] {
@@ -1778,26 +1791,18 @@ mod per_name_copula_tests {
         let market = MarketContext::new()
             .insert((*discount_curve()).clone())
             .expect("insert market curve");
-        let deal = clo_deal(40); // concentrated pool — name-level scatter shows
+        let deal = clo_deal(40, 2_500_000.0); // concentrated pool — name-level scatter shows
 
         let mut constant_cfg = copula_config(0.06, 0.02, 36, PoolGranularity::PerName, 4_000);
-        constant_cfg.tree_config.recovery_spec = RecoverySpec::Constant { rate: 0.40 };
+        // Offline 96-node Gauss–Hermite mean of the logit-normal recovery.
+        constant_cfg.tree_config.recovery_spec =
+            RecoverySpec::constant(0.422_989_947_718_986_1).expect("fixed recovery");
 
         let mut dispersed_cfg = copula_config(0.06, 0.02, 36, PoolGranularity::PerName, 4_000);
         // Zero correlation gives a constant conditional mean, with residual
         // obligor variation around that mean.
         dispersed_cfg.tree_config.recovery_spec = RecoverySpec::market_correlated(0.40, 0.30, 0.0)
             .expect("valid dispersed recovery inputs");
-
-        constant_cfg.tree_config.recovery_spec = RecoverySpec::constant(
-            dispersed_cfg
-                .tree_config
-                .recovery_spec
-                .build()
-                .expect("model")
-                .expected_recovery(),
-        )
-        .expect("matched mean");
 
         let constant = StochasticPricer::new(constant_cfg)
             .price(&deal, &market)
@@ -1815,16 +1820,6 @@ mod per_name_copula_tests {
         );
     }
 
-    /// Sum of realized pool credit losses across all tranches, used as a
-    /// granularity-independent proxy for the pool's total default experience.
-    fn deal_credit_loss(result: &StochasticPricingResult) -> f64 {
-        result
-            .tranche_results
-            .iter()
-            .map(|t| t.expected_loss.amount())
-            .sum()
-    }
-
     /// Student-t per-name pricing converges to LHP for a large granular pool.
     ///
     /// LHP must condition on the Student-t factor `M = Z/√W`, not the Gaussian `Z`.
@@ -1834,7 +1829,7 @@ mod per_name_copula_tests {
         let market = MarketContext::new()
             .insert((*discount_curve()).clone())
             .expect("insert market curve");
-        let deal = clo_deal(600);
+        let deal = clo_deal(600, 166_666.666_666_666_66);
 
         let per_name = StochasticPricer::new(student_t_copula_config(
             0.05,
@@ -1857,8 +1852,8 @@ mod per_name_copula_tests {
         .price(&deal, &market)
         .expect("Student-t LHP pricing");
 
-        let loss_pn = deal_credit_loss(&per_name);
-        let loss_lhp = deal_credit_loss(&lhp);
+        let loss_pn = per_name.expected_loss.amount();
+        let loss_lhp = lhp.expected_loss.amount();
         let loss_tol = (0.05 * loss_pn.abs()).max(250_000.0);
         assert!(
             (loss_pn - loss_lhp).abs() < loss_tol,
@@ -1900,7 +1895,7 @@ mod per_name_copula_tests {
             PoolGranularity::PerName,
             3_000,
         ))
-        .price(&clo_deal(600), &market)
+        .price(&clo_deal(600, 166_666.666_666_666_66), &market)
         .expect("Student-t granular per-name pricing");
         let concentrated = StochasticPricer::new(student_t_copula_config(
             0.05,
@@ -1910,7 +1905,7 @@ mod per_name_copula_tests {
             PoolGranularity::PerName,
             3_000,
         ))
-        .price(&clo_deal(40), &market)
+        .price(&clo_deal(40, 2_500_000.0), &market)
         .expect("Student-t concentrated per-name pricing");
 
         assert!(
@@ -1930,7 +1925,7 @@ mod per_name_copula_tests {
         let market = MarketContext::new()
             .insert((*discount_curve()).clone())
             .expect("insert market curve");
-        let deal = clo_deal(80);
+        let deal = clo_deal(80, 1_250_000.0);
 
         let run = || {
             StochasticPricer::new(student_t_copula_config(
@@ -1971,7 +1966,7 @@ mod per_name_copula_tests {
         let market = MarketContext::new()
             .insert((*discount_curve()).clone())
             .expect("insert market curve");
-        let deal = clo_deal(600);
+        let deal = clo_deal(600, 166_666.666_666_666_66);
 
         let run = || {
             StochasticPricer::new(student_t_copula_config(

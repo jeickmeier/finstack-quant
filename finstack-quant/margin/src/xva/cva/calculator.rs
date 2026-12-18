@@ -281,7 +281,7 @@ pub(super) fn compute_fva_from_sampled(
 /// # fn main() -> finstack_quant_core::Result<()> {
 /// let as_of = date!(2025 - 01 - 01);
 ///
-/// // Flat 2% hazard and 4% discounting out to five years.
+/// // Flat 2% hazard, linear discount factors to the 5Y 4% zero-rate pillar.
 /// let hazard_curve = HazardCurve::builder("ACME")
 ///     .base_date(as_of)
 ///     .day_count(DayCount::Act365F)
@@ -291,7 +291,7 @@ pub(super) fn compute_fva_from_sampled(
 /// let discount_curve = DiscountCurve::builder("USD-OIS")
 ///     .base_date(as_of)
 ///     .day_count(DayCount::Act365F)
-///     .knots([(0.0, 1.0), (5.0, (-0.04f64 * 5.0).exp())])
+///     .knots([(0.0, 1.0), (5.0, 0.8187307530779818)])
 ///     .interp(InterpStyle::Linear)
 ///     .extrapolation(ExtrapolationPolicy::Extend)
 ///     .build()?;
@@ -315,7 +315,9 @@ pub(super) fn compute_fva_from_sampled(
 /// };
 ///
 /// let result = compute_cva(&profile, &hazard_curve, &discount_curve, 0.40)?;
-/// assert!(result.cva > 0.0);
+/// // Annual default increments, 60% LGD and average discount factors.
+/// // The USD control allows one microdollar for curve roundoff.
+/// assert!((result.cva - 22677.680707410353).abs() < 1e-6);
 /// # Ok(())
 /// # }
 /// ```

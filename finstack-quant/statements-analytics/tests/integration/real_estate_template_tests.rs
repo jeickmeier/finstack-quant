@@ -53,12 +53,13 @@ fn real_estate_noi_and_ncf_templates_compute_expected_values() {
     let ncf = results.numeric_series("ncf").expect("ncf node");
 
     // NOI = (rent + other_income) - (taxes + repairs)
-    assert_eq!(noi[&q1], (100.0 + 10.0) - (20.0 + 5.0));
-    assert_eq!(noi[&q2], (110.0 + 12.0) - (22.0 + 6.0));
+    // Operating income and cash after capex from the two-quarter budget.
+    assert_eq!(noi[&q1], 85.0);
+    assert_eq!(noi[&q2], 94.0);
 
     // NCF = NOI - capex
-    assert_eq!(ncf[&q1], ((100.0 + 10.0) - (20.0 + 5.0)) - 3.0);
-    assert_eq!(ncf[&q2], ((110.0 + 12.0) - (22.0 + 6.0)) - 4.0);
+    assert_eq!(ncf[&q1], 82.0);
+    assert_eq!(ncf[&q2], 90.0);
 }
 
 #[test]
@@ -135,8 +136,8 @@ fn real_estate_rent_roll_handles_steps_free_rent_and_renewal_downtime() {
         .numeric_series("lease_a.effective_rent")
         .expect("a effective node");
     // Effective rent applies occupancy (0.8) in initial term; renewal is additionally probability-weighted (0.5) and Q4 is free.
-    assert_eq!(a_eff[&q1], 100.0 * 0.8);
-    assert_eq!(a_eff[&q2], 120.0 * 0.8);
+    assert_eq!(a_eff[&q1], 80.0);
+    assert_eq!(a_eff[&q2], 96.0);
     assert_eq!(a_eff[&q3], 0.0);
     assert_eq!(a_eff[&q4], 0.0);
 
@@ -153,7 +154,9 @@ fn real_estate_rent_roll_handles_steps_free_rent_and_renewal_downtime() {
     let rent_eff = results
         .numeric_series("rent_effective")
         .expect("rent_effective node");
-    assert!(rent_eff[&q2].is_finite(), "rent_effective should compute");
+    for (period, expected) in [(q1, 80.0), (q2, 146.0), (q3, 50.0), (q4, 50.0)] {
+        assert_eq!(rent_eff[&period], expected);
+    }
 }
 
 #[test]
@@ -373,7 +376,7 @@ fn real_estate_annual_escalator_bumps_on_lease_anniversary() {
 
     // Year 2: periods 4..7 => exponent = floor(4/4)=1 => 100 * 1.10 = 110.0
     for q in 1..=4 {
-        let expected = 100.0 * 1.10;
+        let expected = 110.0;
         assert!(
             (pgi[&PeriodId::quarter(2026, q).expect("valid period fixture")] - expected).abs()
                 < 1e-10,
@@ -458,7 +461,7 @@ fn real_estate_annual_escalator_resets_at_rent_step() {
     );
 
     // Q3, Q4 2026: 4 and 5 periods from step start => exponent 1 => 200 * 1.10 = 220
-    let expected_yr2 = 200.0 * 1.10;
+    let expected_yr2 = 220.0;
     assert!(
         (pgi[&PeriodId::quarter(2026, 3).expect("valid period fixture")] - expected_yr2).abs()
             < 1e-10,
@@ -541,7 +544,7 @@ fn real_estate_default_growth_convention_is_annual_escalator() {
             "2025 Q{q} should stay at base rent within the lease year"
         );
     }
-    let year_two = 100.0 * 1.03;
+    let year_two = 103.0;
     for q in 1..=4 {
         assert!(
             (pgi[&PeriodId::quarter(2026, q).expect("valid period fixture")] - year_two).abs()
@@ -588,8 +591,7 @@ fn real_estate_per_period_growth_convention_compounds_each_period() {
         .expect("lease_pp.pgi node");
 
     // Per-period compounding: rent = 100 * 1.10^n where n = 0, 1, 2, 3.
-    for (q, n) in [(1u8, 0i32), (2, 1), (3, 2), (4, 3)] {
-        let expected = 100.0 * 1.10_f64.powi(n);
+    for (q, expected) in [(1u8, 100.0), (2, 110.0), (3, 121.0), (4, 133.1)] {
         assert!(
             (pgi[&PeriodId::quarter(2025, q).expect("valid period fixture")] - expected).abs()
                 < 1e-10,

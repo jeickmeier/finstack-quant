@@ -68,9 +68,9 @@ mod tests {
     fn interpolation_weights_preserve_math_and_extrapolation_metadata() {
         let interpolated = calculate_interpolation_weights(3.0, &[1.0, 2.0, 5.0, 10.0]);
         assert_eq!(interpolated.weights[0].0, 1);
-        assert!((interpolated.weights[0].1 - 2.0 / 3.0).abs() < 1e-12);
+        assert!((interpolated.weights[0].1 - 0.6666666666666666).abs() < 1e-12);
         assert_eq!(interpolated.weights[1].0, 2);
-        assert!((interpolated.weights[1].1 - 1.0 / 3.0).abs() < 1e-12);
+        assert!((interpolated.weights[1].1 - 0.3333333333333333).abs() < 1e-12);
         assert!(!interpolated.is_extrapolation);
         assert_eq!(interpolated.extrapolation_distance, None);
 

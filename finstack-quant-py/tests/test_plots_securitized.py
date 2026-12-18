@@ -175,22 +175,27 @@ def test_revolver_paths_use_native_observation_dates_and_selected_ids(market: Ma
                 "mc_config": {"credit_spread_process": {"constant": 0.025}},
             }
         })
-        .instrument_pricing_overrides({"model_config": {"mc_paths": 4, "mc_antithetic": True}})
         .build()
     )
-    result = price_instrument(facility, market, AS_OF, extras={"capture": {"paths": {"mode": "all"}}})
+    result = price_instrument(
+        facility, market, AS_OF, extras={"capture": {"paths": {"mode": "sample", "count": 4, "seed": "17"}}}
+    )
     assert result.capture is not None
     paths = result.capture.paths
     assert paths is not None
+    # Sampling controls retained diagnostics only. The full simulation still runs.
+    assert paths.num_paths_total > 4
+    ids = paths.outcomes_table().to_dict()["path_id"]
+    assert len(ids) == 4
     ax = Figure().subplots()
     with pytest.raises(ValueError, match="distinct"):
-        plots.revolver_utilization(paths, path_ids=[0, 0], ax=ax)
+        plots.revolver_utilization(paths, path_ids=[ids[0], ids[0]], ax=ax)
     with pytest.raises(ValueError, match="retained"):
-        plots.revolver_utilization(paths, path_ids=[0, paths.num_paths_total], ax=ax)
+        plots.revolver_utilization(paths, path_ids=[ids[0], paths.num_paths_total], ax=ax)
     assert not ax.has_data()
-    plots.revolver_utilization(paths, path_ids=[3, 1], ax=ax)
-    assert ax.get_legend_handles_labels()[1] == ["Path 3", "Path 1"]
+    plots.revolver_utilization(paths, path_ids=[ids[3], ids[1]], ax=ax)
+    assert ax.get_legend_handles_labels()[1] == [f"Path {ids[3]}", f"Path {ids[1]}"]
     rows = paths.points_table().to_dict()
-    selected = np.asarray(rows["path_id"]) == 3
+    selected = np.asarray(rows["path_id"]) == ids[3]
     np.testing.assert_array_equal(ax.lines[0].get_xdata(), np.asarray(rows["date"], dtype="datetime64[D]")[selected])
     np.testing.assert_array_equal(ax.lines[0].get_ydata(), np.asarray(rows["utilization"])[selected])

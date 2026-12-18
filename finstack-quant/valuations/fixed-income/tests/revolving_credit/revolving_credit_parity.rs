@@ -1,7 +1,12 @@
-//! Comprehensive parity tests for revolving credit deterministic vs stochastic pricing.
+//! Independent revolver valuation references for fixed utilization, scheduled
+//! draws and market-anchored credit. Both production paths receive the same
+//! contractual inputs for each fixed-utilization case.
 //!
-//! These tests ensure that the stochastic pricer with zero volatility produces
-//! identical results to the deterministic pricer across various facility configurations.
+//! USD amounts below were computed offline using 48-digit Decimal arithmetic.
+//! Unadjusted ACT/360 cash flows settle on weekends-only modified following
+//! dates. The reference uses Hagan–West discount interpolation and log-linear
+//! projection factors. A microdollar covers floating-point summation on USD
+//! balances up to 10 million when there is no sampling error.
 
 #[cfg(test)]
 mod tests {
@@ -15,12 +20,11 @@ mod tests {
         DiscountCurve, ForwardCurve, HazardCurve,
     };
     use finstack_quant_core::money::Money;
-    use finstack_quant_core::types::CurveId;
     use finstack_quant_valuations_core::instruments::Instrument;
     use finstack_quant_valuations_fixed_income::loan_terms::UpfrontFee;
     use finstack_quant_valuations_fixed_income::revolving_credit::{
-        DrawRepayEvent, DrawRepaySpec, RevolvingCredit, RevolvingCreditFees,
-        StochasticUtilizationSpec, UtilizationProcess,
+        DrawRepayEvent, DrawRepaySpec, RevolvingCredit, RevolvingCreditBuilder,
+        RevolvingCreditFees, StochasticUtilizationSpec, UtilizationProcess,
     };
     use time::Month;
 
@@ -112,10 +116,7 @@ mod tests {
             .insert_series(
                 ScalarTimeSeries::new(
                     "FIXING:USD-SOFR-3M",
-                    (1..=4)
-                        .rev()
-                        .map(|days| (base_date - time::Duration::days(days), 0.03))
-                        .collect(),
+                    vec![(date(2024, 12, 30), 0.03)],
                     None,
                     finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
                     finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
@@ -124,17 +125,18 @@ mod tests {
             )
     }
 
-    /// Create a zero-volatility stochastic spec that mimics deterministic behavior
-    fn create_zero_vol_stochastic(initial_utilization: f64) -> Box<StochasticUtilizationSpec> {
-        Box::new(StochasticUtilizationSpec {
+    // At its long-run level with zero diffusion, utilization stays constant.
+    // Credit spreads remain stochastic when the facility names a hazard curve.
+    fn constant_utilization(theta: f64) -> DrawRepaySpec {
+        DrawRepaySpec::Stochastic(Box::new(StochasticUtilizationSpec {
             utilization_process: UtilizationProcess::MeanReverting {
-                theta: initial_utilization,
-                kappa: 100.0, // Very high kappa to stay at target
-                sigma: 0.0,   // Zero sigma
+                theta,
+                kappa: 1.0,
+                sigma: 0.0,
                 spread_sensitivity: 0.0,
             },
             mc_config: None,
-        })
+        }))
     }
 
     #[test]
@@ -147,29 +149,35 @@ mod tests {
         let zero = Money::zero(Currency::USD);
         let cash_date = date(2027, 1, 29);
         let maturity = date(2027, 1, 31);
-        let mut facility = RevolvingCredit::example().unwrap();
-        facility.issue_date = date(2026, 10, 31);
-        facility.maturity = maturity;
-        facility.frequency = Tenor::quarterly();
-        facility.commitment = Money::from((200_i64, Currency::USD));
-        facility.drawn = drawn;
-        facility.rate = RateSpec::Fixed { rate: 0.0 };
-        facility.fees = RevolvingCreditFees::default();
-        facility.business_day_convention = BusinessDayConvention::Preceding;
-        facility.payment_lag_days = 0;
-        facility.credit_curve_id = None;
-        facility.instrument_pricing_overrides =
-            facility.instrument_pricing_overrides.with_mc_paths(4);
+        let preceding = |spec| {
+            RevolvingCredit::builder()
+                .id("RC-PRECEDING".into())
+                .commitment(Money::from((200_i64, Currency::USD)))
+                .drawn(drawn)
+                .issue_date(date(2026, 10, 31))
+                .maturity(maturity)
+                .frequency(Tenor::quarterly())
+                .day_count(DayCount::Act360)
+                .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
+                .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
+                .rate(RateSpec::Fixed { rate: 0.0 })
+                .fees(RevolvingCreditFees::default())
+                .business_day_convention(BusinessDayConvention::Preceding)
+                .calendar_id("usny".into())
+                .draw_repay_spec(spec)
+                .discount_curve_id("USD-OIS".into())
+                .recovery_rate(0.0)
+        };
 
         for spec in [
             DrawRepaySpec::Deterministic(vec![]),
-            DrawRepaySpec::Stochastic(create_zero_vol_stochastic(0.5)),
+            constant_utilization(0.5),
         ] {
-            facility.draw_repay_spec = spec;
-            for (as_of, row_date, cash) in [
-                (date(2027, 1, 28), cash_date, drawn),
-                (cash_date, maturity, zero),
-                (date(2027, 1, 30), maturity, zero),
+            let facility = preceding(spec).build().unwrap();
+            for (as_of, row_date, cash, has_redemption) in [
+                (date(2027, 1, 28), cash_date, drawn, true),
+                (cash_date, maturity, zero, false),
+                (date(2027, 1, 30), maturity, zero, false),
             ] {
                 let market = create_test_market(as_of);
                 let schedule = facility.cashflow_schedule(&market, as_of).unwrap();
@@ -183,7 +191,10 @@ mod tests {
                 assert_eq!(row.get_date(), row_date);
                 assert_eq!(row.get_amount(), cash);
                 assert_eq!(row.get_balance_date(), Some(maturity));
-                assert_eq!(row.get_principal_delta(), Some(drawn.checked_neg()));
+                assert_eq!(
+                    row.get_principal_delta(),
+                    Some(Money::from((-100_i64, Currency::USD)))
+                );
                 assert_eq!(
                     schedule
                         .outstanding_at_dates(&[date(2027, 1, 30), maturity])
@@ -196,7 +207,7 @@ mod tests {
                         .unwrap()
                         .iter()
                         .any(|(_, value)| *value == drawn),
-                    as_of < cash_date,
+                    has_redemption,
                 );
             }
         }
@@ -204,13 +215,16 @@ mod tests {
         // A commitment increase funds a separate draw on Sunday. Averaging the
         // paths must keep that cash draw apart from the cashless retirement.
         let as_of = date(2027, 1, 30);
-        facility.commitment_steps = vec![
-            finstack_quant_valuations_fixed_income::loan_terms::CommitmentStep {
-                date: maturity,
-                amount: Money::from((300_i64, Currency::USD)),
-                reduction_fee_bp: 0.into(),
-            },
-        ];
+        let facility = preceding(constant_utilization(0.5))
+            .commitment_steps(vec![
+                finstack_quant_valuations_fixed_income::loan_terms::CommitmentStep {
+                    date: maturity,
+                    amount: Money::from((300_i64, Currency::USD)),
+                    reduction_fee_bp: 0.into(),
+                },
+            ])
+            .build()
+            .unwrap();
         let schedule = facility
             .cashflow_schedule(&create_test_market(as_of), as_of)
             .unwrap();
@@ -222,7 +236,7 @@ mod tests {
         assert_eq!(sunday.len(), 2);
         let draw = sunday
             .iter()
-            .find(|row| row.get_amount().amount_decimal().is_sign_negative())
+            .find(|row| row.get_amount() != zero)
             .expect("lender funds the incremental draw");
         let retirement = sunday
             .iter()
@@ -240,262 +254,114 @@ mod tests {
         assert_eq!(schedule.outstanding_at_dates(&[maturity]).unwrap(), [zero]);
     }
 
+    fn facility(id: &str, drawn: i64, spec: DrawRepaySpec) -> RevolvingCreditBuilder {
+        RevolvingCredit::builder()
+            .id(id.into())
+            .commitment(Money::from((10_000_000_i64, Currency::USD)))
+            .drawn(Money::from((drawn, Currency::USD)))
+            .issue_date(date(2025, 1, 1))
+            .maturity(date(2026, 1, 1))
+            .rate(RateSpec::Fixed { rate: 0.05 })
+            .day_count(DayCount::Act360)
+            .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
+            .frequency(Tenor::quarterly())
+            .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
+            .fees(RevolvingCreditFees::flat(25.0, 10.0, 5.0).unwrap())
+            .draw_repay_spec(spec)
+            .discount_curve_id("USD-OIS".into())
+            .recovery_rate(0.0)
+    }
+
+    fn assert_usd(facility: &RevolvingCredit, market: &MarketContext, expected: f64) {
+        let pv = facility.value(market, date(2025, 1, 1)).unwrap();
+        assert_eq!(pv.currency(), Currency::USD);
+        assert!(
+            (pv.amount() - expected).abs() < 1e-6,
+            "{} returned {pv:?}, expected USD {expected}",
+            facility.id
+        );
+    }
+
     #[test]
     fn test_parity_simple_fixed_rate() {
-        let start = date(2025, 1, 1);
-        let end = date(2026, 1, 1);
-        let market = create_test_market(start);
-
-        // Create deterministic facility
-        let facility_det = RevolvingCredit::builder()
-            .id("RC-DET-FIXED".into())
-            .commitment(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
-            .drawn(Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"))
-            .issue_date(start)
-            .maturity(end)
-            .rate(RateSpec::Fixed { rate: 0.05 })
-            .day_count(DayCount::Act360)
-            .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
-            .frequency(Tenor::quarterly())
-            .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
-            .fees(RevolvingCreditFees::flat(25.0, 10.0, 5.0).unwrap())
-            .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
-            .discount_curve_id("USD-OIS".into())
-            .recovery_rate(0.0)
-            .build()
-            .unwrap();
-
-        // Create stochastic facility with zero volatility
-        let facility_stoch = RevolvingCredit::builder()
-            .id("RC-STOCH-FIXED".into())
-            .commitment(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
-            .drawn(Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"))
-            .issue_date(start)
-            .maturity(end)
-            .rate(RateSpec::Fixed { rate: 0.05 })
-            .day_count(DayCount::Act360)
-            .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
-            .frequency(Tenor::quarterly())
-            .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
-            .fees(RevolvingCreditFees::flat(25.0, 10.0, 5.0).unwrap())
-            .draw_repay_spec(DrawRepaySpec::Stochastic(
-                create_zero_vol_stochastic(0.5), // 50% utilization
-            ))
-            .instrument_pricing_overrides(
-                finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
-                    .with_mc_paths(1_000),
-            )
-            .discount_curve_id("USD-OIS".into())
-            .recovery_rate(0.0)
-            .build()
-            .unwrap();
-
-        // Price both
-        let pv_det = facility_det.value(&market, start).unwrap();
-
-        let pv_stoch = facility_stoch.value(&market, start).unwrap();
-
-        // Assert parity within tight tolerance
-        let diff = (pv_det.amount() - pv_stoch.amount()).abs();
-        let relative_error = diff / pv_det.amount().abs().max(1.0);
-
-        assert!(
-            relative_error < 1e-4, // 0.01% tolerance
-            "Fixed rate parity failed: det={}, stoch={}, diff={}, rel_err={:.6}",
-            pv_det.amount(),
-            pv_stoch.amount(),
-            diff,
-            relative_error
-        );
+        let market = create_test_market(date(2025, 1, 1));
+        for spec in [
+            DrawRepaySpec::Deterministic(vec![]),
+            constant_utilization(0.5),
+        ] {
+            let loan = facility("RC-FIXED", 5_000_000, spec).build().unwrap();
+            assert_usd(&loan, &market, 5_171_394.168_316_815);
+        }
     }
 
     #[test]
     fn test_parity_floating_rate() {
-        let start = date(2025, 1, 1);
-        let end = date(2026, 1, 1);
-        let market = create_test_market(start);
-
-        // Create deterministic facility
-        let facility_det = RevolvingCredit::builder()
-            .id("RC-DET-FLOAT".into())
-            .commitment(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
-            .drawn(Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"))
-            .issue_date(start)
-            .maturity(end)
-            .rate(RateSpec::Floating(
-                finstack_quant_cashflows::builder::FloatingRateSpec {
-                    index_id: "USD-SOFR-3M".into(),
-                    forward_curve_id: "USD-SOFR-3M".into(),
-                    spread_bp: rust_decimal::Decimal::try_from(200.0).expect("valid"),
-                    gearing: rust_decimal::Decimal::try_from(1.0).expect("valid"),
-                    gearing_includes_spread: true,
-                    index_floor_bp: Some(rust_decimal::Decimal::try_from(100.0).expect("valid")),
-                    all_in_floor_bp: None,
-                    all_in_cap_bp: None,
-                    index_cap_bp: None,
-                    overnight_index_constraints: Default::default(),
-                    reset_frequency: Tenor::quarterly(),
-                    index_tenor: None,
-                    reset_lag_days: 2,
-                    fixing_calendar_id: None,
-                    compounding: None,
-                    overnight_basis: None,
-                    index_day_count: None,
-                },
-            ))
-            .day_count(DayCount::Act360)
-            .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
-            .frequency(Tenor::quarterly())
-            .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
-            .fees(RevolvingCreditFees::flat(25.0, 10.0, 5.0).unwrap())
-            .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
-            .discount_curve_id("USD-OIS".into())
-            .recovery_rate(0.0)
-            .build()
-            .unwrap();
-
-        // Create stochastic facility with zero volatility
-        let facility_stoch = RevolvingCredit::builder()
-            .id("RC-STOCH-FLOAT".into())
-            .commitment(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
-            .drawn(Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"))
-            .issue_date(start)
-            .maturity(end)
-            .rate(RateSpec::Floating(
-                finstack_quant_cashflows::builder::FloatingRateSpec {
-                    index_id: "USD-SOFR-3M".into(),
-                    forward_curve_id: "USD-SOFR-3M".into(),
-                    spread_bp: rust_decimal::Decimal::try_from(200.0).expect("valid"),
-                    gearing: rust_decimal::Decimal::try_from(1.0).expect("valid"),
-                    gearing_includes_spread: true,
-                    index_floor_bp: Some(rust_decimal::Decimal::try_from(100.0).expect("valid")),
-                    all_in_floor_bp: None,
-                    all_in_cap_bp: None,
-                    index_cap_bp: None,
-                    overnight_index_constraints: Default::default(),
-                    reset_frequency: Tenor::quarterly(),
-                    index_tenor: None,
-                    reset_lag_days: 2,
-                    fixing_calendar_id: None,
-                    compounding: None,
-                    overnight_basis: None,
-                    index_day_count: None,
-                },
-            ))
-            .day_count(DayCount::Act360)
-            .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
-            .frequency(Tenor::quarterly())
-            .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
-            .fees(RevolvingCreditFees::flat(25.0, 10.0, 5.0).unwrap())
-            .draw_repay_spec(DrawRepaySpec::Stochastic(create_zero_vol_stochastic(0.5)))
-            .instrument_pricing_overrides(
-                finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
-                    .with_mc_paths(1_000),
-            )
-            .discount_curve_id("USD-OIS".into())
-            .recovery_rate(0.0)
-            .build()
-            .unwrap();
-
-        // Price both
-        let pv_det = facility_det.value(&market, start).unwrap();
-
-        let pv_stoch = facility_stoch.value(&market, start).unwrap();
-
-        // Assert parity
-        let diff = (pv_det.amount() - pv_stoch.amount()).abs();
-        let relative_error = diff / pv_det.amount().abs().max(1.0);
-
-        // The deterministic-forward path records the index projection at each
-        // observation date on the curve's own clock, exactly as the
-        // deterministic engine does, so the two agree to rounding.
-        assert!(
-            relative_error < 1e-9,
-            "Floating rate parity failed: det={}, stoch={}, diff={}, rel_err={:.6}",
-            pv_det.amount(),
-            pv_stoch.amount(),
-            diff,
-            relative_error
-        );
+        let market = create_test_market(date(2025, 1, 1));
+        // First fixing 3%, then three projected quarters, 200 bp over the
+        // 100 bp floored index. Add the 25/10/5 bp contractual fees.
+        for spec in [
+            DrawRepaySpec::Deterministic(vec![]),
+            constant_utilization(0.5),
+        ] {
+            let rate = RateSpec::Floating(finstack_quant_cashflows::builder::FloatingRateSpec {
+                index_id: "USD-SOFR-3M".into(),
+                forward_curve_id: "USD-SOFR-3M".into(),
+                spread_bp: rust_decimal::Decimal::try_from(200.0).expect("valid"),
+                gearing: rust_decimal::Decimal::try_from(1.0).expect("valid"),
+                gearing_includes_spread: true,
+                index_floor_bp: Some(rust_decimal::Decimal::try_from(100.0).expect("valid")),
+                all_in_floor_bp: None,
+                all_in_cap_bp: None,
+                index_cap_bp: None,
+                overnight_index_constraints: Default::default(),
+                reset_frequency: Tenor::quarterly(),
+                index_tenor: None,
+                reset_lag_days: 2,
+                fixing_calendar_id: None,
+                compounding: None,
+                overnight_basis: None,
+                index_day_count: None,
+            });
+            let loan = facility("RC-FLOAT", 5_000_000, spec)
+                .rate(rate)
+                .build()
+                .unwrap();
+            assert_usd(&loan, &market, 5_180_094.528_168_947);
+        }
     }
 
     #[test]
-    fn test_parity_with_hazard_curve() {
-        let start = date(2025, 1, 1);
-        let end = date(2026, 1, 1);
-        let market = create_test_market(start);
+    fn deterministic_and_stochastic_credit_use_their_own_survival_models() {
+        let market = create_test_market(date(2025, 1, 1));
+        let credit_facility = |id, spec| {
+            facility(id, 5_000_000, spec)
+                .credit_curve_id("BORROWER-HZ".into())
+                .recovery_rate(0.4)
+                .build()
+                .unwrap()
+        };
 
-        // Create facilities with hazard curve
-        let facility_det = RevolvingCredit::builder()
-            .id("RC-DET-HAZARD".into())
-            .commitment(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
-            .drawn(Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"))
-            .issue_date(start)
-            .maturity(end)
-            .rate(RateSpec::Fixed { rate: 0.05 })
-            .day_count(DayCount::Act360)
-            .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
-            .frequency(Tenor::quarterly())
-            .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
-            .fees(RevolvingCreditFees::flat(25.0, 10.0, 5.0).unwrap())
-            .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
-            .discount_curve_id("USD-OIS".into())
-            .credit_curve_id(CurveId::from("BORROWER-HZ"))
-            .recovery_rate(0.4)
-            .build()
-            .unwrap();
+        // ACT/360 survival at 120 bp for the first 360 days, then 150 bp.
+        // Monthly default increments recover 40% at the mean endpoint DF.
+        let loan = credit_facility("RC-DET-HAZARD", DrawRepaySpec::Deterministic(vec![]));
+        assert_usd(&loan, &market, 5_133_913.405_249_307);
 
-        let facility_stoch = RevolvingCredit::builder()
-            .id("RC-STOCH-HAZARD".into())
-            .commitment(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
-            .drawn(Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"))
-            .issue_date(start)
-            .maturity(end)
-            .rate(RateSpec::Fixed { rate: 0.05 })
-            .day_count(DayCount::Act360)
-            .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
-            .frequency(Tenor::quarterly())
-            .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
-            .fees(RevolvingCreditFees::flat(25.0, 10.0, 5.0).unwrap())
-            .draw_repay_spec(DrawRepaySpec::Stochastic(create_zero_vol_stochastic(0.5)))
-            .instrument_pricing_overrides(
-                finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
-                    .with_mc_paths(1_000),
-            )
-            .discount_curve_id("USD-OIS".into())
-            .credit_curve_id(CurveId::from("BORROWER-HZ"))
-            .recovery_rate(0.4)
-            .build()
-            .unwrap();
-
-        // Price both
-        let pv_det = facility_det.value(&market, start).unwrap();
-
-        let pv_stoch = facility_stoch.value(&market, start).unwrap();
-
-        // Assert parity
-        let diff = (pv_det.amount() - pv_stoch.amount()).abs();
-        let relative_error = diff / pv_det.amount().abs().max(1.0);
-
-        // Relaxed tolerance for MC vs deterministic (0.5%)
-        // Small differences arise from survival probability interpolation and credit spread discretization
+        // Fixed utilization leaves the standard market-anchored CIR spread
+        // process active. Offline affine Laplace transforms of quarterly
+        // trapezoidal hazards on ACT/365F give the USD mean and a path SD
+        // of 6,022.28. Allow five standard errors for 10,000 default paths.
+        let loan = credit_facility("RC-STOCH-HAZARD", constant_utilization(0.5));
+        let pv = loan.value(&market, date(2025, 1, 1)).unwrap();
+        assert_eq!(pv.currency(), Currency::USD);
         assert!(
-            relative_error < 5e-3,
-            "Hazard curve parity failed: det={}, stoch={}, diff={}, rel_err={:.6}",
-            pv_det.amount(),
-            pv_stoch.amount(),
-            diff,
-            relative_error
+            (pv.amount() - 5_134_429.560_482_834).abs() < 302.0,
+            "{pv:?}"
         );
     }
 
     #[test]
     fn test_parity_with_tiered_fees() {
-        let start = date(2025, 1, 1);
-        let end = date(2026, 1, 1);
-        let market = create_test_market(start);
-
-        // Create tiered fee structure
+        let market = create_test_market(date(2025, 1, 1));
         let fees = RevolvingCreditFees {
             upfront_fee: Some(UpfrontFee::Amount(
                 Money::new(50_000.0, Currency::USD).expect("valid money fixture"),
@@ -536,82 +402,31 @@ mod tests {
             steps: Vec::new(),
         };
 
-        // Test at different utilization levels
-        let utilization_levels = vec![0.0, 0.25, 0.5, 0.75, 0.9];
-
-        for utilization in utilization_levels {
-            let drawn = 10_000_000.0 * utilization;
-
-            let facility_det = RevolvingCredit::builder()
-                .id(format!("RC-DET-TIER-{}", utilization).into())
-                .commitment(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
-                .drawn(Money::new(drawn, Currency::USD).expect("valid money fixture"))
-                .issue_date(start)
-                .maturity(end)
-                .rate(RateSpec::Fixed { rate: 0.05 })
-                .day_count(DayCount::Act360)
-                .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
-                .frequency(Tenor::quarterly())
-                .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
-                .fees(fees.clone())
-                .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
-                .discount_curve_id("USD-OIS".into())
-                .recovery_rate(0.0)
-                .build()
-                .unwrap();
-
-            let facility_stoch = RevolvingCredit::builder()
-                .id(format!("RC-STOCH-TIER-{}", utilization).into())
-                .commitment(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
-                .drawn(Money::new(drawn, Currency::USD).expect("valid money fixture"))
-                .issue_date(start)
-                .maturity(end)
-                .rate(RateSpec::Fixed { rate: 0.05 })
-                .day_count(DayCount::Act360)
-                .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
-                .frequency(Tenor::quarterly())
-                .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
-                .fees(fees.clone())
-                .draw_repay_spec(DrawRepaySpec::Stochastic(create_zero_vol_stochastic(
-                    utilization,
-                )))
-                .instrument_pricing_overrides(
-                    finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
-                        .with_mc_paths(1_000),
-                )
-                .discount_curve_id("USD-OIS".into())
-                .recovery_rate(0.0)
-                .build()
-                .unwrap();
-
-            // Price both
-            let pv_det = facility_det.value(&market, start).unwrap();
-
-            let pv_stoch = facility_stoch.value(&market, start).unwrap();
-
-            // Assert parity
-            let diff = (pv_det.amount() - pv_stoch.amount()).abs();
-            let relative_error = diff / pv_det.amount().abs().max(1.0);
-
-            assert!(
-                relative_error < 1e-4,
-                "Tiered fee parity failed at {}% utilization: det={}, stoch={}, diff={}, rel_err={:.6}",
-                utilization * 100.0,
-                pv_det.amount(),
-                pv_stoch.amount(),
-                diff,
-                relative_error
-            );
+        // Explicit balances at the commitment and usage tier boundaries.
+        // The issue-date upfront fee has already settled.
+        for (drawn, utilization, expected) in [
+            (0, 0.0, 55_057.148_112_043_23),
+            (2_500_000, 0.25, 2_611_974.359_393_700_5),
+            (5_000_000, 0.50, 5_176_399.363_599_728),
+            (7_500_000, 0.75, 7_748_332.160_730_124),
+            (9_000_000, 0.90, 9_292_993.397_593_236),
+        ] {
+            for spec in [
+                DrawRepaySpec::Deterministic(vec![]),
+                constant_utilization(utilization),
+            ] {
+                let loan = facility("RC-TIERS", drawn, spec)
+                    .fees(fees.clone())
+                    .build()
+                    .unwrap();
+                assert_usd(&loan, &market, expected);
+            }
         }
     }
 
     #[test]
-    fn test_parity_with_draw_repay_events() {
-        let start = date(2025, 1, 1);
-        let end = date(2026, 1, 1);
-        let market = create_test_market(start);
-
-        // Create draw/repay events
+    fn scheduled_draws_and_constant_utilization_have_distinct_cashflows() {
+        let market = create_test_market(date(2025, 1, 1));
         let events = vec![
             DrawRepayEvent {
                 date: date(2025, 3, 1),
@@ -630,149 +445,42 @@ mod tests {
             },
         ];
 
-        let facility_det = RevolvingCredit::builder()
-            .id("RC-DET-EVENTS".into())
-            .commitment(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
-            .drawn(Money::new(3_000_000.0, Currency::USD).expect("valid money fixture"))
-            .issue_date(start)
-            .maturity(end)
-            .rate(RateSpec::Fixed { rate: 0.05 })
-            .day_count(DayCount::Act360)
-            .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
-            .frequency(Tenor::quarterly())
-            .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
-            .fees(RevolvingCreditFees::flat(25.0, 10.0, 5.0).unwrap())
-            .draw_repay_spec(DrawRepaySpec::Deterministic(events))
-            .discount_curve_id("USD-OIS".into())
-            .recovery_rate(0.0)
+        // The event schedule discounts each advance or repayment on its
+        // own date and splits coupon and fee accruals at all three changes.
+        let scheduled = facility(
+            "RC-DET-EVENTS",
+            3_000_000,
+            DrawRepaySpec::Deterministic(events),
+        )
+        .build()
+        .unwrap();
+        assert_usd(&scheduled, &market, 3_148_951.422_404_293_4);
+
+        let constant = facility("RC-STOCH-CONST", 4_500_000, constant_utilization(0.45))
             .build()
             .unwrap();
-
-        // For stochastic, we test with constant utilization matching the average
-        // Initial: 3M, +1M = 4M, -0.5M = 3.5M, +2M = 5.5M
-        // Average utilization ≈ 45%
-        let facility_stoch = RevolvingCredit::builder()
-            .id("RC-STOCH-CONST".into())
-            .commitment(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
-            .drawn(Money::new(4_500_000.0, Currency::USD).expect("valid money fixture")) // 45% utilization
-            .issue_date(start)
-            .maturity(end)
-            .rate(RateSpec::Fixed { rate: 0.05 })
-            .day_count(DayCount::Act360)
-            .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
-            .frequency(Tenor::quarterly())
-            .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
-            .fees(RevolvingCreditFees::flat(25.0, 10.0, 5.0).unwrap())
-            .draw_repay_spec(DrawRepaySpec::Stochastic(create_zero_vol_stochastic(0.45)))
-            .instrument_pricing_overrides(
-                finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
-                    .with_mc_paths(1_000),
-            )
-            .discount_curve_id("USD-OIS".into())
-            .recovery_rate(0.0)
-            .build()
-            .unwrap();
-
-        // Price both
-        let pv_det = facility_det.value(&market, start).unwrap();
-
-        let pv_stoch = facility_stoch.value(&market, start).unwrap();
-
-        // Note: These won't match exactly because draw/repay events change utilization
-        // dynamically, while stochastic uses constant utilization. This test just
-        // verifies that both pricers work with their respective specifications.
-        assert!(pv_det.currency() == Currency::USD);
-        assert!(pv_stoch.currency() == Currency::USD);
+        assert_usd(&constant, &market, 4_657_257.868_654_881);
     }
 
     #[test]
     fn test_parity_different_payment_frequencies() {
-        let start = date(2025, 1, 1);
-        let end = date(2026, 1, 1);
-        let market = create_test_market(start);
-
-        let frequencies = vec![
-            finstack_quant_core::dates::Tenor::new(
-                1,
-                finstack_quant_core::dates::TenorUnit::Months,
-            )
-            .expect("valid tenor fixture"), // Monthly
-            finstack_quant_core::dates::Tenor::new(
-                3,
-                finstack_quant_core::dates::TenorUnit::Months,
-            )
-            .expect("valid tenor fixture"), // Quarterly
-            finstack_quant_core::dates::Tenor::new(
-                6,
-                finstack_quant_core::dates::TenorUnit::Months,
-            )
-            .expect("valid tenor fixture"), // Semi-annual
-            finstack_quant_core::dates::Tenor::new(
-                12,
-                finstack_quant_core::dates::TenorUnit::Months,
-            )
-            .expect("valid tenor fixture"), // Annual
-        ];
-
-        for frequency in frequencies {
-            let facility_det = RevolvingCredit::builder()
-                .id(format!("RC-DET-FREQ-{:?}", frequency).into())
-                .commitment(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
-                .drawn(Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"))
-                .issue_date(start)
-                .maturity(end)
-                .rate(RateSpec::Fixed { rate: 0.05 })
-                .day_count(DayCount::Act360)
-                .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
-                .frequency(frequency)
-                .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
-                .fees(RevolvingCreditFees::flat(25.0, 10.0, 5.0).unwrap())
-                .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
-                .discount_curve_id("USD-OIS".into())
-                .recovery_rate(0.0)
-                .build()
-                .unwrap();
-
-            let facility_stoch = RevolvingCredit::builder()
-                .id(format!("RC-STOCH-FREQ-{:?}", frequency).into())
-                .commitment(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
-                .drawn(Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"))
-                .issue_date(start)
-                .maturity(end)
-                .rate(RateSpec::Fixed { rate: 0.05 })
-                .day_count(DayCount::Act360)
-                .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
-                .frequency(frequency)
-                .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
-                .fees(RevolvingCreditFees::flat(25.0, 10.0, 5.0).unwrap())
-                .draw_repay_spec(DrawRepaySpec::Stochastic(create_zero_vol_stochastic(0.5)))
-                .instrument_pricing_overrides(
-                    finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
-                        .with_mc_paths(1_000),
-                )
-                .discount_curve_id("USD-OIS".into())
-                .recovery_rate(0.0)
-                .build()
-                .unwrap();
-
-            // Price both
-            let pv_det = facility_det.value(&market, start).unwrap();
-
-            let pv_stoch = facility_stoch.value(&market, start).unwrap();
-
-            // Assert parity
-            let diff = (pv_det.amount() - pv_stoch.amount()).abs();
-            let relative_error = diff / pv_det.amount().abs().max(1.0);
-
-            assert!(
-                relative_error < 1e-4,
-                "Payment frequency parity failed for {:?}: det={}, stoch={}, diff={}, rel_err={:.6}",
-                frequency,
-                pv_det.amount(),
-                pv_stoch.amount(),
-                diff,
-                relative_error
-            );
+        let market = create_test_market(date(2025, 1, 1));
+        for (frequency, expected) in [
+            (Tenor::monthly(), 5_171_852.007_333_678),
+            (Tenor::quarterly(), 5_171_394.168_316_815),
+            (Tenor::semi_annual(), 5_170_693.820_338_673),
+            (Tenor::annual(), 5_169_293.302_683_419),
+        ] {
+            for spec in [
+                DrawRepaySpec::Deterministic(vec![]),
+                constant_utilization(0.5),
+            ] {
+                let loan = facility("RC-FREQ", 5_000_000, spec)
+                    .frequency(frequency)
+                    .build()
+                    .unwrap();
+                assert_usd(&loan, &market, expected);
+            }
         }
     }
 }

@@ -1,4 +1,4 @@
-use finstack_quant_core::market_data::traits::Discounting;
+use crate::invalid_discount::InvalidAfter;
 use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::piecewise::PiecewiseConstantCurve;
 use finstack_quant_core::{Error, Result};
@@ -29,6 +29,46 @@ fn test_discount_curve() -> DiscountCurve {
         .expect("Valid curve")
 }
 
+// Independent NumPy lattices. At each level a three-point Vandermonde
+// solve matches the Euler OU moments, bisection fits the drift to the
+// log-linearly interpolated discount and matrix propagation gives the
+// Arrow–Debreu prices. Units are currency per unit of terminal redemption.
+#[derive(serde::Deserialize)]
+struct StateLevel {
+    step: usize,
+    time: f64,
+    discount: f64,
+    states: Vec<f64>,
+}
+
+#[derive(serde::Deserialize)]
+struct StatePrices {
+    base: [StateLevel; 5],
+    steep: [StateLevel; 6],
+    low: [StateLevel; 1],
+    high: [StateLevel; 4],
+}
+
+fn state_prices() -> StatePrices {
+    serde_json::from_str(include_str!("../fixtures/hull_white_states.json")).unwrap()
+}
+
+fn assert_state_level(tree: &HullWhiteTree, curve: &DiscountCurve, level: &StateLevel) {
+    let step = tree.step_at_time(level.time).unwrap();
+    assert_eq!(step, level.step);
+    assert_eq!(tree.time_at_step(step), level.time);
+    assert!((curve.df(level.time).unwrap() - level.discount).abs() < 1e-12);
+    assert_eq!(tree.num_nodes(step), level.states.len());
+    for (node, &expected) in level.states.iter().enumerate() {
+        let actual = tree.state_price(step, node);
+        // Absolute tolerance covers 200 levels of accumulated binary64 noise.
+        assert!(
+            (actual - expected).abs() < 1e-12,
+            "step {step}, state {node}, {actual} vs {expected}"
+        );
+    }
+}
+
 #[test]
 fn capture_hull_white_follows_actual_grid_and_owner_decisions() -> Result<()> {
     use finstack_quant_models::capture::{CaptureRequest, TreeWindow, with_capture};
@@ -46,25 +86,30 @@ fn capture_hull_white_follows_actual_grid_and_owner_decisions() -> Result<()> {
     let price = || {
         tree.backward_induction(&terminal, |step, values, observed| {
             if step == event {
+                let claims: Vec<_> = values
+                    .iter()
+                    .map(|&hold| NodeClaim {
+                        hold,
+                        recovery: None,
+                        floor: Some(1.5),
+                        cap: None,
+                        cashflow: 0.0,
+                    })
+                    .collect();
+                finstack_quant_models::trees::tree_framework::resolve_level(&claims, values)?;
                 if let Some(nodes) = observed {
-                    for (node, &hold) in nodes.iter_mut().zip(values.iter()) {
-                        node.set_claim(NodeClaim {
-                            hold,
-                            recovery: None,
-                            floor: Some(1.5),
-                            cap: None,
-                            cashflow: 0.0,
-                        });
+                    for (node, claim) in nodes.iter_mut().zip(claims) {
+                        node.set_claim(claim);
                     }
-                }
-                for value in values {
-                    *value = value.max(1.5);
                 }
             }
             Ok(())
         })
     };
-    let expected = price()?;
+    // Unit claim exercised at 1.5 on the 0.37y curve point.
+    let expected = 1.4833173262040924;
+    let uncaptured = price()?;
+    assert!((uncaptured - expected).abs() < 1e-12);
     let request = CaptureRequest {
         tree: Some(TreeWindow {
             start_step: event,
@@ -76,16 +121,34 @@ fn capture_hull_white_follows_actual_grid_and_owner_decisions() -> Result<()> {
     let (actual, capture) = with_capture(Some(&request), price)?;
     let data = capture.unwrap().tree.unwrap();
     data.validate()?;
-    assert_eq!(actual.to_bits(), expected.to_bits());
-    assert_eq!(data.root_value, Some(expected));
+    assert_eq!(actual.to_bits(), uncaptured.to_bits());
+    assert_eq!(data.root_value, Some(uncaptured));
     assert!(data.truncated);
     assert_eq!(data.nodes[0].time, 0.37);
     assert_eq!(data.nodes[0].decision.as_deref(), Some("put"));
     assert_eq!(data.nodes[0].value, Some(1.5));
-    for edge in &data.edges {
-        let center = tree.branch_center(event, edge.parent);
-        let (up, mid, down) = tree.probabilities(event, edge.parent);
-        assert_eq!(edge.probability, [down, mid, up][edge.child + 1 - center]);
+    // The first interval is 0.37 years. Matching the next OU moments
+    // on a seven-step subdivision of the remaining horizon gives these
+    // three ordered down/middle/up rows.
+    let transitions = [
+        (0, 0, 0.3242176460664349),
+        (0, 1, 0.6032973457108894),
+        (0, 2, 0.07248500822267567),
+        (1, 1, 0.16666666666666666),
+        (1, 2, 0.6666666666666666),
+        (1, 3, 0.16666666666666666),
+        (2, 2, 0.07248500822267567),
+        (2, 3, 0.6032973457108894),
+        (2, 4, 0.3242176460664349),
+    ];
+    assert_eq!(event, 1);
+    assert_eq!(data.edges.len(), transitions.len());
+    for (edge, (parent, child, probability)) in data.edges.iter().zip(transitions) {
+        assert_eq!((edge.step, edge.parent, edge.child), (1, parent, child));
+        assert!((edge.probability - probability).abs() < 1e-14);
+    }
+    for (parent, center) in [(0, 1), (1, 2), (2, 3)] {
+        assert_eq!(tree.branch_center(event, parent), center);
     }
     Ok(())
 }
@@ -101,60 +164,42 @@ fn test_tree_calibration() {
 
     assert_eq!(tree.num_steps(), 200);
 
-    // State prices should sum to discount factors. With the drift α
-    // stored at the correct index (B4) the forward induction reprices
-    // the curve essentially exactly; 0.1 bp leaves only solver/float
-    // headroom. The pre-fix off-by-one bug produced ~0.8 bp errors on
-    // this mild curve, which the old 1 bp tolerance could not see.
-    for step in [20, 50, 100, 150, 200] {
-        let t = tree.time_at_step(step);
-        let target_df = curve.df(t).expect("valid");
-        let sum_q: f64 = (0..tree.num_nodes(step))
-            .map(|j| tree.state_price(step, j))
-            .sum();
-
-        let error = (sum_q - target_df).abs();
-        let error_bp = (error / target_df) * 10000.0;
-
-        assert!(
-            error_bp < 0.1,
-            "State price calibration error {:.6} ({:.4} bp) at step {} (t={:.2})",
-            error,
-            error_bp,
-            step,
-            t
-        );
+    // A misplaced drift can preserve the final value while mispricing
+    // earlier states. Check every state directly at all five dates.
+    for level in state_prices().base {
+        assert_state_level(&tree, &curve, &level);
     }
+    let redemption = vec![1.0; tree.num_nodes(200)];
+    let price = tree
+        .backward_induction(&redemption, |_, _, _| Ok(()))
+        .unwrap();
+    assert!((price - 0.85).abs() < 1e-10);
 }
 
 #[test]
 fn calibration_rejects_invalid_later_discount_targets() {
-    struct InvalidLaterDiscount<'a> {
-        curve: &'a DiscountCurve,
-        target: f64,
+    // Validate malformed pillars via the real curve builder. A validated
+    // 6M curve with no extrapolation exercises a failed second-step lookup.
+    let builder = || {
+        DiscountCurve::builder("USD-OIS")
+            .base_date(
+                finstack_quant_core::dates::Date::from_calendar_date(2025, Month::January, 1)
+                    .unwrap(),
+            )
+            .day_count(finstack_quant_core::dates::DayCount::Act365F)
+            .interp(InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Error)
+    };
+    for target in [0.0, -0.1, f64::NAN, f64::INFINITY] {
+        assert!(
+            builder()
+                .knots([(0.0, 1.0), (0.5, 0.985), (1.0, target)])
+                .build()
+                .is_err()
+        );
     }
-    impl Discounting for InvalidLaterDiscount<'_> {
-        fn id(&self) -> &finstack_quant_core::types::CurveId {
-            self.curve.id()
-        }
-        fn base_date(&self) -> finstack_quant_core::dates::Date {
-            self.curve.base_date()
-        }
-        fn df(&self, time: f64) -> finstack_quant_core::Result<f64> {
-            if time < 0.75 {
-                self.curve.df(time)
-            } else {
-                Ok(self.target)
-            }
-        }
-        fn instantaneous_forward(&self, time: f64) -> finstack_quant_core::Result<f64> {
-            if time < 0.75 {
-                self.curve.instantaneous_forward(time)
-            } else {
-                Ok(self.target)
-            }
-        }
-    }
+    let limited = builder().knots([(0.0, 1.0), (0.5, 0.985)]).build().unwrap();
+    assert_eq!(limited.df(0.5).unwrap(), 0.985);
     let curve = test_discount_curve();
     let valid = HullWhiteTree::calibrate(HullWhiteTreeConfig::new(0.03, 0.01, 2), &curve, 1.0, &[])
         .expect("valid tree");
@@ -166,33 +211,57 @@ fn calibration_rejects_invalid_later_discount_targets() {
     assert!(valid.bond_price(usize::MAX, 0, 1.0, &curve).is_err());
     let terminal = vec![1.0; valid.num_nodes(valid.num_steps())];
     let failed = valid.backward_induction(&terminal, |_, _, _| {
-        Err(Error::Validation("exercise lookup failed".into()))
+        valid.step_at_time(0.37)?;
+        Ok(())
     });
-    assert!(matches!(failed, Err(Error::Validation(msg)) if msg == "exercise lookup failed"));
+    assert!(
+        matches!(failed,Err(Error::Validation(msg)) if msg.contains("no grid point at t=0.37"))
+    );
+    assert!(valid.bond_price(0, 0, 1.0, &limited).is_err());
+    assert!(
+        valid
+            .bond_price(valid.num_steps(), 0, 2.0, &limited)
+            .is_err()
+    );
     for compounding in [Compounding::Continuous, Compounding::Simple] {
-        for target in [0.0, -0.1, f64::NAN, f64::INFINITY] {
-            let bad = InvalidLaterDiscount {
-                curve: &curve,
-                target,
-            };
-            assert!(valid.bond_price(0, 0, 1.0, &bad).is_err());
-            assert!(valid.bond_price(valid.num_steps(), 0, 2.0, &bad).is_err());
+        let config = HullWhiteTreeConfig {
+            compounding,
+            ..HullWhiteTreeConfig::new(0.03, 0.01, 2)
+        };
+        assert!(HullWhiteTree::calibrate(config, &limited, 1.0, &[]).is_err());
+    }
+    // `Discounting` is a public trait: a caller's own curve can return a
+    // value the builder above rejects. It is valid through the first step
+    // and invalid afterwards, so the tree's own guards must fire.
+    for target in [0.0, -0.1, f64::NAN, f64::INFINITY] {
+        let bad = InvalidAfter {
+            curve: &curve,
+            valid_until: 0.75,
+            df: Some(target),
+            forward: Some(target),
+        };
+        for bond in [
+            valid.bond_price(0, 0, 1.0, &bad),
+            valid.bond_price(valid.num_steps(), 0, 2.0, &bad),
+        ] {
+            assert!(
+                matches!(&bond, Err(Error::Validation(msg))
+                    if msg.contains("node bonds require positive finite curve discounts")),
+                "target={target}: {bond:?}"
+            );
+        }
+        for compounding in [Compounding::Continuous, Compounding::Simple] {
             let config = HullWhiteTreeConfig {
                 compounding,
                 ..HullWhiteTreeConfig::new(0.03, 0.01, 2)
             };
+            let failed = HullWhiteTree::calibrate(config, &bad, 1.0, &[]);
             assert!(
-                HullWhiteTree::calibrate(
-                    config,
-                    &InvalidLaterDiscount {
-                        curve: &curve,
-                        target
-                    },
-                    1.0,
-                    &[],
-                )
-                .is_err(),
-                "compounding={compounding:?}, target={target}"
+                matches!(&failed, Err(Error::Validation(msg)) if msg.contains(
+                    "Hull-White calibration discount factor must be finite and positive"
+                )),
+                "compounding={compounding:?}, target={target}: {:?}",
+                failed.err()
             );
         }
     }
@@ -252,11 +321,11 @@ fn test_tree_calibration_steep_curve() {
         // Zero rates rising ~1% -> ~6%: df(t) = exp(-z(t)*t)
         .knots([
             (0.0, 1.0),
-            (0.5, (-0.012_f64 * 0.5).exp()),
-            (1.0, (-0.018_f64 * 1.0).exp()),
-            (2.0, (-0.030_f64 * 2.0).exp()),
-            (5.0, (-0.048_f64 * 5.0).exp()),
-            (10.0, (-0.060_f64 * 10.0).exp()),
+            (0.5, 0.9940179640539353),
+            (1.0, 0.9821610323583008),
+            (2.0, 0.9417645335842487),
+            (5.0, 0.7866278610665535),
+            (10.0, 0.5488116360940264),
         ])
         .interp(InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -267,21 +336,8 @@ fn test_tree_calibration_steep_curve() {
     let tree = HullWhiteTree::calibrate(config, &steep_curve, 10.0, &[])
         .expect("Calibration should succeed");
 
-    for step in [10, 20, 40, 100, 160, 200] {
-        let t = tree.time_at_step(step);
-        let target_df = steep_curve.df(t).expect("valid");
-        let sum_q: f64 = (0..tree.num_nodes(step))
-            .map(|j| tree.state_price(step, j))
-            .sum();
-
-        let error_bp = ((sum_q - target_df) / target_df).abs() * 10000.0;
-        assert!(
-            error_bp < 0.1,
-            "Steep-curve calibration error {:.4} bp at step {} (t={:.2})",
-            error_bp,
-            step,
-            t
-        );
+    for level in state_prices().steep {
+        assert_state_level(&tree, &steep_curve, &level);
     }
 
     // Backward induction of a unit payoff must also recover the curve.
@@ -290,15 +346,7 @@ fn test_tree_calibration_steep_curve() {
     let value = tree
         .backward_induction(&terminal, |_, _, _| Ok(()))
         .expect("terminal values sized to final step");
-    let target_df = steep_curve.df(10.0).expect("valid");
-    let error_bp = ((value - target_df) / target_df).abs() * 10000.0;
-    assert!(
-        error_bp < 0.1,
-        "Steep-curve backward induction error {:.4} bp (value={:.8}, df={:.8})",
-        error_bp,
-        value,
-        target_df
-    );
+    assert!((value - 0.5488116360940264).abs() < 1e-10);
 }
 
 #[test]
@@ -316,13 +364,7 @@ fn test_bond_price_at_maturity() {
     let bp = tree
         .bond_price(final_step, mid_node, 2.0, &curve)
         .expect("valid node bond");
-    let error_bp = (bp - 1.0).abs() * 10000.0;
-    assert!(
-        error_bp < 1.0,
-        "Bond price at maturity should be 1.0, got {:.8} (error: {:.4} bp)",
-        bp,
-        error_bp
-    );
+    assert_eq!(bp, 1.0);
 }
 
 #[test]
@@ -356,54 +398,36 @@ fn test_backward_induction_unit_payoff() {
         .backward_induction(&terminal, |_, _, _| Ok(()))
         .expect("terminal values sized to final step");
 
-    let target_df = curve.df(1.0).expect("valid");
-    let error = (value - target_df).abs();
-    let error_bp = (error / target_df) * 10000.0;
-
-    // Production standard: pricing error < 1 basis point
-    assert!(
-        error_bp < 1.0,
-        "Unit payoff value {:.8} should match df {:.8} (error: {:.4} bp)",
-        value,
-        target_df,
-        error_bp
-    );
+    assert!((value - 0.97).abs() < 1e-10);
 }
 
 #[test]
-fn root_forward_swap_rate_matches_curve_par_rate_within_one_bp() {
+fn root_bonds_match_the_semiannual_swap_payment_schedule() {
     let curve = test_discount_curve();
     let tree = HullWhiteTree::calibrate(HullWhiteTreeConfig::new(0.03, 0.01, 80), &curve, 5.0, &[])
         .expect("calibration should succeed");
-    let payment_times: Vec<f64> = (1..=10).map(|period| period as f64 * 0.5).collect();
-    let accrual_fractions = [0.5; 10];
-
-    let tree_annuity: f64 = payment_times
-        .iter()
-        .zip(accrual_fractions.iter())
-        .map(|(&payment_time, &accrual)| {
-            accrual
-                * tree
-                    .bond_price(0, 0, payment_time, &curve)
-                    .expect("valid node bond")
-        })
-        .sum();
-    let tree_forward =
-        (1.0 - tree.bond_price(0, 0, 5.0, &curve).expect("valid node bond")) / tree_annuity;
-    let market_annuity: f64 = payment_times
-        .iter()
-        .zip(accrual_fractions.iter())
-        .map(|(&payment_time, &accrual)| accrual * curve.df(payment_time).expect("valid"))
-        .sum();
-    let market_forward =
-        (curve.df(0.0).expect("valid") - curve.df(5.0).expect("valid")) / market_annuity;
-    let error_bp = (tree_forward - market_forward).abs() * 10_000.0;
-
-    assert!(
-        tree_forward.is_finite() && error_bp < 1.0,
-        "root tree forward {tree_forward:.8} must match curve par rate \
-         {market_forward:.8} within 1 bp; error={error_bp:.4} bp"
-    );
+    // Independently log-linearly interpolated USD-OIS discount factors.
+    // The swap pricer lives downstream. Check all ten underlying node bonds.
+    for (payment_time, expected) in [
+        (0.5, 0.985),
+        (1.0, 0.97),
+        (1.5, 0.9548821916864928),
+        (2.0, 0.94),
+        (2.5, 0.924364019262725),
+        (3.0, 0.9089881277739783),
+        (3.5, 0.8938679992034617),
+        (4.0, 0.8789993791851514),
+        (4.5, 0.8643780841202411),
+        (5.0, 0.85),
+    ] {
+        let price = tree
+            .bond_price(0, 0, payment_time, &curve)
+            .expect("valid node bond");
+        assert!(
+            (price - expected).abs() < 1e-12,
+            "payment date {payment_time}"
+        );
+    }
 }
 
 #[test]
@@ -433,16 +457,7 @@ fn low_kappa_tree_calibrates_and_requires_exact_time_mapping() {
 
     let midpoint = tree.step_at_time(5.0).unwrap();
     assert_eq!(midpoint, steps / 2);
-    let state_price_sum: f64 = (0..tree.num_nodes(midpoint))
-        .map(|node| tree.state_price(midpoint, node))
-        .sum();
-    let target_df = curve.df(5.0).expect("valid");
-    let error_bp = ((state_price_sum - target_df) / target_df).abs() * 10_000.0;
-    assert!(
-        error_bp < 1.0,
-        "low-kappa tree must preserve the curve within 1 bp at 5Y; \
-         error={error_bp:.4} bp"
-    );
+    assert_state_level(&tree, &curve, &state_prices().low[0]);
 }
 
 #[test]
@@ -463,19 +478,15 @@ fn higher_volatility_increases_node_rate_dispersion() {
         &[],
     )
     .expect("high-volatility calibration should succeed");
-    let midpoint = steps / 2;
-
-    let low_spread = low_vol.rate_at_node(midpoint, low_vol.num_nodes(midpoint) - 1)
-        - low_vol.rate_at_node(midpoint, 0);
-    let high_spread = high_vol.rate_at_node(midpoint, high_vol.num_nodes(midpoint) - 1)
-        - high_vol.rate_at_node(midpoint, 0);
-
-    assert!(low_spread.is_finite() && high_spread.is_finite());
-    assert!(
-        high_spread > low_spread,
-        "higher Hull-White sigma must widen node-rate dispersion: \
-         low={low_spread:.8}, high={high_spread:.8}"
-    );
+    // Independent drift bisection at 2.5y and the two extreme OU nodes.
+    for (tree, lower, upper) in [
+        (&low_vol, -0.04137946917188537, 0.10862053082811463),
+        (&high_vol, -0.26528913565085493, 0.33471086434914504),
+    ] {
+        assert_eq!(tree.num_nodes(30), 61);
+        assert!((tree.rate_at_node(30, 0) - lower).abs() < 1e-12);
+        assert!((tree.rate_at_node(30, 60) - upper).abs() < 1e-12);
+    }
 }
 
 #[test]
@@ -560,23 +571,8 @@ fn test_high_kappa_boundary_nodes_hit() {
         final_width
     );
 
-    // State prices should still approximately match discount factors
-    // Relaxed tolerance to 5bp for boundary-heavy scenarios
-    for step in [25, 50, 75, 100] {
-        let t = tree.time_at_step(step);
-        let target_df = curve.df(t).expect("valid");
-        let sum_q: f64 = (0..tree.num_nodes(step))
-            .map(|j| tree.state_price(step, j))
-            .sum();
-
-        let error_bp = ((sum_q - target_df) / target_df).abs() * 10000.0;
-        assert!(
-            error_bp < 5.0,
-            "Boundary-heavy calibration error {:.2} bp at step {} (t={:.2})",
-            error_bp,
-            step,
-            t
-        );
+    for level in state_prices().high {
+        assert_state_level(&tree, &curve, &level);
     }
 
     // Unit payoff backward induction should still approximately recover df
@@ -585,15 +581,7 @@ fn test_high_kappa_boundary_nodes_hit() {
     let value = tree
         .backward_induction(&terminal, |_, _, _| Ok(()))
         .expect("terminal values sized to final step");
-    let target_df = curve.df(5.0).expect("valid");
-    let error_bp = ((value - target_df) / target_df).abs() * 10000.0;
-    assert!(
-        error_bp < 5.0,
-        "Backward induction error {:.2} bp with boundary nodes (value={:.8}, df={:.8})",
-        error_bp,
-        value,
-        target_df
-    );
+    assert!((value - 0.85).abs() < 1e-10);
 }
 
 #[test]
@@ -638,11 +626,11 @@ fn steep_curve_recalibration_with_mandatory_pillars_stays_tight() {
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .knots([
             (0.0, 1.0),
-            (0.5, (-0.012_f64 * 0.5).exp()),
-            (1.0, (-0.018_f64 * 1.0).exp()),
-            (2.0, (-0.030_f64 * 2.0).exp()),
-            (5.0, (-0.048_f64 * 5.0).exp()),
-            (10.0, (-0.060_f64 * 10.0).exp()),
+            (0.5, 0.9940179640539353),
+            (1.0, 0.9821610323583008),
+            (2.0, 0.9417645335842487),
+            (5.0, 0.7866278610665535),
+            (10.0, 0.5488116360940264),
         ])
         .interp(InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -654,19 +642,10 @@ fn steep_curve_recalibration_with_mandatory_pillars_stays_tight() {
     let tree = HullWhiteTree::calibrate(config, &steep_curve, 10.0, &pillars)
         .expect("Calibration should succeed");
 
-    for &t in &pillars {
-        let step = tree.step_at_time(t).expect("pillar on grid");
-        let target_df = steep_curve.df(t).expect("valid");
-        let sum_q: f64 = (0..tree.num_nodes(step))
-            .map(|j| tree.state_price(step, j))
-            .sum();
-        let error_bp = ((sum_q - target_df) / target_df).abs() * 10000.0;
-        assert!(
-            error_bp < 0.1,
-            "Steep-curve per-step-dt calibration error {:.4} bp at pillar t={:.2}",
-            error_bp,
-            t
-        );
+    // These pillars align with the independent 0.05y grid. Check the
+    // intermediate 8y level and terminal level as well as every pillar.
+    for level in state_prices().steep {
+        assert_state_level(&tree, &steep_curve, &level);
     }
 
     let final_step = tree.num_steps();
@@ -674,13 +653,7 @@ fn steep_curve_recalibration_with_mandatory_pillars_stays_tight() {
     let value = tree
         .backward_induction(&terminal, |_, _, _| Ok(()))
         .expect("terminal values sized to final step");
-    let target_df = steep_curve.df(10.0).expect("valid");
-    let error_bp = ((value - target_df) / target_df).abs() * 10000.0;
-    assert!(
-        error_bp < 0.1,
-        "Steep-curve per-step-dt backward induction error {:.4} bp",
-        error_bp
-    );
+    assert!((value - 0.5488116360940264).abs() < 1e-10);
 }
 
 #[test]
@@ -699,15 +672,15 @@ fn flat_hull_white_accessors_and_all_compounding_laws_reprice_curve() {
         let zcb = tree
             .backward_induction(&vec![1.0; tree.num_nodes(n)], |_, _, _| Ok(()))
             .expect("backward induction");
-        let target = curve.df(5.0).expect("df");
+        let target = 0.85;
         assert!(
-            ((zcb - target) / target).abs() * 10_000.0 < 0.1,
+            (zcb - target).abs() < 8.5e-6,
             "comp={comp:?}: zcb={zcb} vs target={target}"
         );
         // Out-of-bounds accessor fallbacks remain deterministic.
         assert_eq!(
             tree.probabilities(n + 10, 0),
-            (1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0)
+            (0.3333333333333333, 0.3333333333333333, 0.3333333333333333)
         );
         assert_eq!(tree.branch_center(n + 10, 0), 0);
         assert_eq!(tree.state_price(n + 10, 0), 0.0);

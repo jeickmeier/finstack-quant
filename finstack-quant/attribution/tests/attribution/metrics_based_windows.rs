@@ -43,7 +43,19 @@ fn market(as_of: Date, spot: f64) -> MarketContext {
     let discount = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
         .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (1.0, (-RATE).exp()), (2.0, (-2.0 * RATE).exp())])
+        .knots([
+            (0.0, 1.0),
+            (
+                1.0,
+                finstack_quant_core::cashflow::flat_discount_factor(RATE, 1.0)
+                    .expect("valid continuous zero quote"),
+            ),
+            (
+                2.0,
+                finstack_quant_core::cashflow::flat_discount_factor(RATE, 2.0)
+                    .expect("valid continuous zero quote"),
+            ),
+        ])
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Extend)
         .build()
@@ -114,15 +126,11 @@ fn metrics_based_accepts_theta_capped_at_expiry_inside_the_window() {
     );
     let pnl = attribute_pnl(&AttributionMethod::MetricsBased, &request)
         .unwrap_or_else(|e| panic!("metrics-based over an expiring window: {e}"));
-    // Hand carry: the T0 value rolled to expiry with spot and curves held
-    // (theta's own definition): V(expiry, T0 market conditioned) − V0.
-    let v0 = instrument.value(&market_t0, as_of_t0).unwrap().amount();
-    let rolled = market_t0
-        .condition(expiry)
-        .unwrap()
-        .insert_surface(surface(expiry));
-    let v_expiry = instrument.value(&rolled, expiry).unwrap().amount();
-    let hand_carry = v_expiry - v0;
+    // BSM cash call on 100, strike 90, 1,000 units, 4% and 20%:
+    // USD 10,099.124356843 at 10 days, settlement receivable of USD 10,500
+    // discounted two days at 4% to the expiry date, USD 10,497.698882323.
+    let hand_carry: f64 = 398.574525480;
+    assert!((pnl.pv_t0.unwrap().amount() - 10_099.124356843).abs() < 1e-6);
     assert!(
         (pnl.carry.amount() - hand_carry).abs() <= 1e-6 * hand_carry.abs().max(1.0),
         "carry {} vs hand {hand_carry}; notes {:?}",

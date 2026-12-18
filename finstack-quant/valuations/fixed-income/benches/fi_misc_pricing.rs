@@ -18,19 +18,17 @@ mod record;
 mod support;
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
+use finstack_quant_cashflows::CashflowProvider;
 use finstack_quant_cashflows::builder::CouponType;
 use finstack_quant_cashflows::builder::{AmortizationSpec, PrepaymentModelSpec, RateSpec};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{
-    BusinessDayConvention, Date, DateExt, DayCount, DayCountContext, StubKind, Tenor,
-};
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::{MarketScalar, ScalarTimeSeries};
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
-use finstack_quant_valuations_core::instruments::pricing::monte_carlo::resolve_mc_paths;
 use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions, TrsScheduleSpec};
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_core::results::ValuationResult;
@@ -79,98 +77,18 @@ fn mbs_fixture_record(
     as_of: Date,
     metrics: &[MetricId],
 ) -> serde_json::Value {
-    let oas_requested = metrics.contains(&MetricId::Oas);
-    let model = &mbs.instrument_pricing_overrides.model_config;
-    let curve = market
-        .get_discount(&mbs.discount_curve_id)
-        .expect("captured discount curve");
-    let quote_accrual_start = as_of
-        .replace_day(1)
-        .expect("settlement month")
-        .max(mbs.issue_date.replace_day(1).expect("issue month"));
-    // These are contractual calendar clocks, not cashflow projections or an
-    // independent pricing reference. Holder PV can include earlier in-flight
-    // accrual; this calendar is explicitly the quote-basis OAS clock.
-    let oas_payment_clocks = oas_requested.then(|| {
-        (0..mbs.wam_months)
-            .map(|month| {
-                let accrual_start = quote_accrual_start
-                    .add_months(i32::try_from(month).expect("bounded WAM"))
-                    .expect("accrual start");
-                let accrual_end = accrual_start.add_months(1).expect("accrual end");
-                let period_end = accrual_end - time::Duration::days(1);
-                let payment_date = mbs
-                    .payment_date_for_accrual_period(accrual_start)
-                    .expect("agency payment date");
-                let tau = curve
-                    .day_count()
-                    .year_fraction(as_of, payment_date, DayCountContext::default())
-                    .expect("payment time");
-                let grid_end = f64::from(month + 1) / 12.0;
-                json!({
-                    "accrual_start": accrual_start.to_string(),
-                    "accrual_end": accrual_end.to_string(),
-                    "period_end": period_end.to_string(),
-                    "payment_date": payment_date.to_string(),
-                    "grid_end_years": grid_end,
-                    "payment_time_years": tau,
-                    "payment_extra_years": tau - grid_end,
-                    "accrual_fraction": mbs.day_count
-                        .year_fraction(accrual_start, accrual_end, DayCountContext::default())
-                        .expect("pool accrual fraction"),
-                    "seasoning_at_period_end_months": mbs.seasoning_months(period_end),
-                })
-            })
-            .collect::<Vec<_>>()
-    });
-    // Match the canonical resolver defaults for the retained original row;
-    // every added row supplies these settings explicitly. Non-MC controls
-    // report null MC dimensions rather than claiming simulated work.
-    let paths = oas_requested
-        .then(|| resolve_mc_paths(model.mc_paths, 512).expect("resolved MBS path count"));
-    let metric_engine = if oas_requested {
-        "hull_white_1f_mc_oas"
-    } else if metrics.is_empty() {
-        "deterministic_mbs_cashflow_discounting"
-    } else {
-        "deterministic_rate_dependent_prepayment_effective_risk"
-    };
+    // Only the holder schedule is public. The OAS simulation owns the
+    // quote-basis payment clock, numerical settings and internal path grid.
+    let schedule = mbs
+        .cashflow_schedule(market, as_of)
+        .expect("MBS holder schedule");
     json!({
         "instrument": mbs,
         "market": market,
         "as_of": as_of.to_string(),
-        "model": {
-            "pricing_dispatch": format!("{:?}", mbs.default_model()),
-            "metric_engine": metric_engine,
-        },
+        "model": mbs.default_model(),
         "requested_metrics": metrics,
-        "dimensions": {
-            "wam_months": mbs.wam_months,
-            "seasoning_at_as_of_months": mbs.seasoning_months(as_of),
-            "physical_paths": paths,
-            "independent_estimators": paths,
-            "resolved_seed": oas_requested.then(|| model.mc_seed(&mbs.id)),
-            "seed_scenario": oas_requested.then(|| model.mc_seed_scenario.as_deref().unwrap_or("base")),
-            "rng": oas_requested.then_some("Philox4x32-10 independent path substreams"),
-            "hw1f_mean_reversion": oas_requested.then(|| model.hw1f_mean_reversion.unwrap_or(0.05)),
-            "hw1f_sigma": oas_requested.then(|| model.hw1f_sigma.unwrap_or(0.01)),
-            "simulation_grid_step_years": oas_requested.then_some(1.0 / 12.0),
-            "simulation_steps": oas_requested.then_some(mbs.wam_months),
-            "rate_values_per_path": oas_requested.then_some(mbs.wam_months + 1),
-            "oas_solver": oas_requested.then(|| json!({
-                "tolerance_decimal_spread": 1e-7,
-                "max_iterations": 200,
-                "bracket": [-0.10, 0.20],
-                "initial_bracket_size": 0.05,
-            })),
-            "pool_day_count": mbs.day_count,
-            "discount_curve_day_count": curve.day_count(),
-            "payment_calendar": "usny",
-            "payment_roll_convention": BusinessDayConvention::Following,
-            "holder_projection_policy": "earliest unpaid accrual, including in-flight receivables",
-            "quote_basis_accrual_start": quote_accrual_start.to_string(),
-            "oas_payment_clocks": oas_payment_clocks,
-        },
+        "holder_schedule": schedule,
     })
 }
 
@@ -773,7 +691,7 @@ fn bench_agency_mbs_oas_scaling(c: &mut Criterion) {
                 .base_date(as_of)
                 .day_count(DayCount::Act365F)
                 .interp(InterpStyle::LogLinear)
-                .knots([(0.0, 1.0), (40.0, (-0.05_f64 * 40.0).exp())])
+                .knots([(0.0, 1.0), (40.0, 0.135_335_283_236_612_7)])
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
                 .build()
                 .expect("B4 flat discount curve");
@@ -812,20 +730,10 @@ fn bench_agency_mbs_oas_scaling(c: &mut Criterion) {
                     assert!(first_payment > as_of);
                     if stated_delay_days == Some(15) {
                         assert_eq!(first_payment, date!(2025 - 01 - 15));
-                        let tau = DayCount::Act365F
-                            .year_fraction(as_of, first_payment, DayCountContext::default())
-                            .expect("first payment time");
-                        assert!(tau - 1.0 / 12.0 < 0.0);
                     }
                     if agency == AgencyProgram::GnmaI {
-                        let mut fnma = mbs.clone();
-                        fnma.agency = AgencyProgram::Fnma;
-                        assert!(
-                            first_payment
-                                < fnma
-                                    .payment_date_for_accrual_period(accrual_start)
-                                    .expect("FNMA comparison payment")
-                        );
+                        // The 15th falls on Saturday, followed by Presidents' Day.
+                        assert_eq!(first_payment, date!(2025 - 02 - 18));
                     }
                     let case = format!("agency_mbs_oas_scaling/{label}");
                     record::capture(&case, || {

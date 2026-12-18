@@ -319,7 +319,7 @@ mod tests {
         sample[1] = -0.1;
         let (var, es) = value_at_risk_and_es(&sample, 0.95).expect("valid sample");
         assert!((var + 0.055).abs() < 1e-14);
-        assert!((es + 1.0 / 6.0).abs() < 1e-14);
+        assert!((es + 0.16666666666666666).abs() < 1e-14);
         assert!(es <= var);
         assert_eq!(
             value_at_risk_validated(&[0.01], 0.95).expect("singleton"),
@@ -369,7 +369,7 @@ mod tests {
     fn cf_gate_is_global_and_allows_isolated_flat_points() {
         assert!(cf_value(-1.644853626951, 0.0, 10.0).is_err());
         let z = -1e-10;
-        let expected = z * z * z / 3.0;
+        let expected = -3.3333333333333338e-31;
         let actual = cf_value(z, 0.0, 8.0).expect("valid flat point");
         assert!((actual / expected - 1.0).abs() < 1e-15);
         assert_eq!(cf_value(-2.0, 0.0, 0.0).expect("Gaussian identity"), -2.0);
@@ -396,7 +396,7 @@ mod tests {
     #[test]
     fn joint_ratio_preserves_a_consequential_subnormal_midpoint_residual() {
         let tiny = f64::from_bits(1);
-        let sample = [-1.0 / 3.0, -tiny, 0.0, -1.0];
+        let sample = [-0.3333333333333333, -tiny, 0.0, -1.0];
         assert_eq!(tail_ratio(&sample, 0.875).expect("exact joint ratio"), tiny);
     }
 
@@ -404,7 +404,7 @@ mod tests {
     fn skewness_preserves_small_centering_residuals() {
         let tiny = 1e-20;
         let actual = skewness(&[1.0, tiny, -1.0]).expect("terminal valid sample");
-        assert!((actual / (-3.0 * tiny) - 1.0).abs() < 1e-14);
+        assert!((actual + 3e-20).abs() < 3e-34);
     }
 
     #[test]
@@ -418,11 +418,9 @@ mod tests {
     #[test]
     fn valid_cf_matches_the_selected_polynomial() {
         let sample = [-0.2, 0.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
-        let z = finstack_quant_core::math::special_functions::standard_normal_inv_cdf(0.05)
-            .expect("valid probability");
-        let kurt = 4.5;
-        let sd = (0.08_f64 / 9.0).sqrt();
-        let expected = sd * (z + (z * z * z - 3.0 * z) * kurt / 24.0);
+        // R qnorm(.05), sample SD 0.09428090415820634, zero skew
+        // and 4.5 unbiased excess kurtosis in the CF expansion.
+        let expected = -0.14651632151044916;
         let actual = cornish_fisher_var(&sample, 0.95, None).expect("valid global CF curve");
         assert!((actual - expected).abs() < 1e-14);
     }
@@ -437,26 +435,36 @@ mod tests {
 
     #[test]
     fn validated_tail_risk_matches_joint_estimator_across_lengths() {
-        for len in [30_usize, 600, 1000] {
+        // NumPy linear loss quantiles and decimal fractional lower-tail means.
+        // 1e-14 permits binary64 tail-probability rounding.
+        for (len, confidence, expected_var, expected_es) in [
+            (30, 0.9, -0.1182, -0.1395),
+            (30, 0.95, -0.134775, -0.1465),
+            (30, 0.99, -0.146955, -0.15),
+            (600, 0.9, -0.12014999999999999, -0.13575),
+            (600, 0.95, -0.135075, -0.14325),
+            (600, 0.99, -0.14701499999999998, -0.14925),
+            (1000, 0.9, -0.12014999999999999, -0.13575),
+            (1000, 0.95, -0.135075, -0.14325),
+            (1000, 0.99, -0.14701499999999998, -0.14925),
+        ] {
             let sample: Vec<f64> = (0..len)
                 .map(|i| ((i * 37 % 200) as f64 - 100.0) * 0.0015)
                 .collect();
-            for confidence in [0.90, 0.95, 0.99] {
-                let (expected_var, expected_es) =
-                    value_at_risk_and_es(&sample, confidence).expect("joint estimator");
-                let actual_var =
-                    value_at_risk_validated(&sample, confidence).expect("validated VaR");
-                let actual_es =
-                    expected_shortfall_validated(&sample, confidence).expect("validated ES");
-                assert!(
-                    (actual_var - expected_var).abs() < 1e-14,
-                    "VaR mismatch at len={len}, conf={confidence}: {actual_var} vs {expected_var}"
-                );
-                assert!(
-                    (actual_es - expected_es).abs() < 1e-14,
-                    "ES mismatch at len={len}, conf={confidence}: {actual_es} vs {expected_es}"
-                );
-            }
+            let (joint_var, joint_es) = value_at_risk_and_es(&sample, confidence).unwrap();
+            assert!((joint_var - expected_var).abs() < 1e-14);
+            assert!((joint_es - expected_es).abs() < 1e-14);
+            let actual_var = value_at_risk_validated(&sample, confidence).expect("validated VaR");
+            let actual_es =
+                expected_shortfall_validated(&sample, confidence).expect("validated ES");
+            assert!(
+                (actual_var - expected_var).abs() < 1e-14,
+                "VaR mismatch at len={len}, conf={confidence}: {actual_var} vs {expected_var}"
+            );
+            assert!(
+                (actual_es - expected_es).abs() < 1e-14,
+                "ES mismatch at len={len}, conf={confidence}: {actual_es} vs {expected_es}"
+            );
         }
     }
 

@@ -264,55 +264,38 @@ pub(in crate::builder) fn emit_fees_on(
 mod tests {
     use super::*;
     use crate::builder::compiler::PeriodicFee;
-    use crate::builder::periods::SchedulePeriod;
-    use crate::builder::specs::{FeeAccrualBasis, FeeBase, ScheduleParams};
+    use crate::builder::compiler::build_fee_schedules;
+    use crate::builder::{FeeAccrualBasis, FeeBase, FeeSpec};
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::{BusinessDayConvention, DayCount, Tenor};
     use rust_decimal_macros::dec;
     use time::Month;
 
-    /// Helper to build a simple PeriodicFee with one period.
     fn make_periodic_fee(
-        accrual_start: Date,
-        accrual_end: Date,
-        payment_date: Date,
+        start: Date,
+        end: Date,
+        day_count: DayCount,
         bp: Decimal,
         accrual_basis: FeeAccrualBasis,
         base: FeeBase,
     ) -> PeriodicFee {
-        let period = SchedulePeriod {
-            accrual_start,
-            accrual_end,
-            payment_date,
-            reset_date: None,
-            accrual_year_fraction: 0.0,
-            unadjusted_start: accrual_start,
-            unadjusted_end: accrual_end,
-        };
-        PeriodicFee {
-            grid_anchor: accrual_start,
-            schedule: ScheduleParams {
-                frequency: Tenor::quarterly(),
-                day_count: DayCount::Act360,
-                business_day_convention: BusinessDayConvention::ModifiedFollowing,
-                calendar_id: "weekends_only".into(),
-                stub: finstack_quant_core::dates::StubKind::ShortBack,
-                end_of_month: false,
-                payment_lag_days: 0,
-                adjust_accrual_dates: false,
-                roll_rule: crate::builder::RollRule::None,
-            },
+        let spec = FeeSpec::PeriodicBp {
             base,
             bp,
-            calendar: finstack_quant_core::dates::calendar_by_id_strict("weekends_only")
-                .expect("weekends_only calendar should resolve"),
-            periods: vec![crate::builder::date_generation::CompiledPeriod {
-                period,
-                is_stub: false,
-            }],
             accrual_basis,
-            terminal_accrual_end: Some(accrual_end),
-        }
+            day_count,
+            frequency: Tenor::quarterly(),
+            business_day_convention: BusinessDayConvention::ModifiedFollowing,
+            calendar_id: "weekends_only".into(),
+            stub: finstack_quant_core::dates::StubKind::ShortBack,
+        };
+        let schedules = build_fee_schedules(start, end, &[spec]).expect("quarterly fee schedule");
+        assert_eq!(schedules.periodic_fees.len(), 1);
+        schedules
+            .periodic_fees
+            .into_iter()
+            .next()
+            .expect("compiled fee")
     }
 
     #[test]
@@ -320,15 +303,14 @@ mod tests {
         let start = time::macros::date!(2023 - 12 - 01);
         let event = time::macros::date!(2023 - 12 - 31);
         let end = time::macros::date!(2024 - 03 - 01);
-        let mut fee = make_periodic_fee(
+        let fee = make_periodic_fee(
             start,
             end,
-            end,
+            DayCount::ActAct,
             dec!(50),
             FeeAccrualBasis::TimeWeightedAverage,
             FeeBase::Drawn,
         );
-        fee.schedule.day_count = DayCount::ActAct;
         let mut flows = Vec::new();
         emit_fees_on(
             end,
@@ -340,8 +322,13 @@ mod tests {
             &mut flows,
         )
         .expect("valid fee accrual");
-        let amount: f64 = flows.iter().map(|flow| flow.get_amount().amount()).sum();
-        assert!((amount - 1_000_000.0 * 0.005 * 30.0 / 365.0).abs() < 1e-8);
+        // Decimal ACT/ACT reference, 30 days in 2023. Zero balance
+        // after the event carries no charge. Allow sub-cent binary rounding.
+        assert_eq!(flows.len(), 1);
+        assert_eq!(flows[0].get_date(), end);
+        let accrual = flows[0].get_accrual().as_ref().expect("fee accrual");
+        assert_eq!((accrual.get_start(), accrual.get_end()), (start, event));
+        assert!((flows[0].get_amount().amount() - 410.958904109589).abs() < 1e-8);
     }
 
     #[test]
@@ -353,7 +340,7 @@ mod tests {
         let pf = make_periodic_fee(
             start,
             end,
-            payment,
+            DayCount::Act360,
             dec!(50),
             FeeAccrualBasis::PointInTime,
             FeeBase::Drawn,
@@ -397,7 +384,7 @@ mod tests {
         let pf_pit = make_periodic_fee(
             start,
             end,
-            payment,
+            DayCount::Act360,
             dec!(50),
             FeeAccrualBasis::PointInTime,
             FeeBase::Drawn,
@@ -417,7 +404,7 @@ mod tests {
         let pf_twa = make_periodic_fee(
             start,
             end,
-            payment,
+            DayCount::Act360,
             dec!(50),
             FeeAccrualBasis::TimeWeightedAverage,
             FeeBase::Drawn,
@@ -436,6 +423,11 @@ mod tests {
 
         assert_eq!(flows_pit.len(), 1);
         assert_eq!(flows_twa.len(), 1);
+        // Independent ACT/360 charge at 50 bp on one million for 90 days.
+        for flow in [&flows_twa[0], &flows_pit[0]] {
+            assert_eq!(flow.get_date(), payment);
+            assert!((flow.get_amount().amount() - 1250.0).abs() < 1e-10);
+        }
         assert!(
             (flows_pit[0].get_amount().amount() - flows_twa[0].get_amount().amount()).abs() < 1e-10,
             "PIT={} vs TWA={}",
@@ -456,7 +448,7 @@ mod tests {
         let pf = make_periodic_fee(
             start,
             end,
-            payment,
+            DayCount::Act360,
             dec!(50),
             FeeAccrualBasis::TimeWeightedAverage,
             FeeBase::Drawn,
@@ -475,15 +467,17 @@ mod tests {
         .expect("valid date");
 
         assert_eq!(flows.len(), 2);
-        let fee: f64 = flows.iter().map(|flow| flow.get_amount().amount()).sum();
-        let expected_twa = (1_000_000.0 * 30.0 + 500_000.0 * 60.0) / 90.0;
-        let expected_fee = expected_twa * 0.005 * (90.0 / 360.0);
-        assert!(
-            (fee - expected_fee).abs() < 0.02,
-            "Expected ~{:.2}, got {:.2}",
-            expected_fee,
-            fee
-        );
+        // Offline Decimal ACT/360 charges for 30 and 60 days respectively.
+        // Check each segment to binary conversion precision.
+        for (flow, (from, to, amount)) in flows.iter().zip([
+            (start, mid, 416.6666666666667),
+            (mid, end, 416.6666666666667),
+        ]) {
+            assert_eq!(flow.get_date(), payment);
+            let accrual = flow.get_accrual().as_ref().expect("fee accrual");
+            assert_eq!((accrual.get_start(), accrual.get_end()), (from, to));
+            assert!((flow.get_amount().amount() - amount).abs() < 1e-10);
+        }
     }
 
     #[test]
@@ -499,7 +493,7 @@ mod tests {
         let pf = make_periodic_fee(
             start,
             end,
-            payment,
+            DayCount::Act360,
             dec!(50),
             FeeAccrualBasis::TimeWeightedAverage,
             FeeBase::Undrawn {
@@ -520,16 +514,17 @@ mod tests {
         .expect("valid date");
 
         assert_eq!(flows.len(), 2);
-        let twa_outstanding = (1_000_000.0 * 30.0 + 500_000.0 * 60.0) / 90.0;
-        let undrawn = commitment - twa_outstanding;
-        let expected_fee = undrawn * 0.005 * (90.0 / 360.0);
-        let fee: f64 = flows.iter().map(|flow| flow.get_amount().amount()).sum();
-        assert!(
-            (fee - expected_fee).abs() < 0.02,
-            "Expected ~{:.2}, got {:.2}",
-            expected_fee,
-            fee
-        );
+        // Offline Decimal ACT/360 charges for 30 and 60 days respectively.
+        // Check each segment to binary conversion precision.
+        for (flow, (from, to, amount)) in flows
+            .iter()
+            .zip([(start, mid, 416.6666666666667), (mid, end, 1250.0)])
+        {
+            assert_eq!(flow.get_date(), payment);
+            let accrual = flow.get_accrual().as_ref().expect("fee accrual");
+            assert_eq!((accrual.get_start(), accrual.get_end()), (from, to));
+            assert!((flow.get_amount().amount() - amount).abs() < 1e-10);
+        }
     }
 
     #[test]
@@ -546,7 +541,7 @@ mod tests {
         let pf = make_periodic_fee(
             start,
             end,
-            payment,
+            DayCount::Act360,
             dec!(50),
             FeeAccrualBasis::PointInTime,
             FeeBase::Drawn,
@@ -584,7 +579,7 @@ mod tests {
         let pf = make_periodic_fee(
             start,
             end,
-            payment,
+            DayCount::Act360,
             dec!(-50), // negative bp: rebate
             FeeAccrualBasis::PointInTime,
             FeeBase::Drawn,

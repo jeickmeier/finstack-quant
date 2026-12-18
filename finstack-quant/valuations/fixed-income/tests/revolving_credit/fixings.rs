@@ -3,6 +3,7 @@
 //! Verifies that seasoned floating-rate facilities use observed fixing rates
 //! for past reset dates instead of projecting from the forward curve.
 
+use finstack_quant_cashflows::CashflowScheduleSource;
 use finstack_quant_cashflows::builder::FloatingRateSpec;
 use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_core::currency::Currency;
@@ -25,14 +26,7 @@ fn build_flat_discount_curve(
     base_date: finstack_quant_core::dates::Date,
     curve_id: &str,
 ) -> DiscountCurve {
-    DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        .knots([(0.0, 1.0), (1.0, (-rate).exp()), (5.0, (-rate * 5.0).exp())])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::flat(curve_id, base_date, rate, DayCount::Act360).expect("discount curve")
 }
 
 /// Build a flat forward curve for testing.
@@ -40,18 +34,11 @@ fn build_flat_forward_curve(
     rate: f64,
     base_date: finstack_quant_core::dates::Date,
     curve_id: &str,
-    tenor_years: f64,
 ) -> ForwardCurve {
     ForwardCurve::flat(curve_id, base_date, rate, DayCount::Act360)
         .unwrap()
         .to_builder_with_id(curve_id)
-        .index_tenor(
-            Tenor::new(
-                (tenor_years * 12.0).round() as u32,
-                finstack_quant_core::dates::TenorUnit::Months,
-            )
-            .unwrap(),
-        )
+        .index_tenor(Tenor::quarterly())
         .build()
         .unwrap()
 }
@@ -116,7 +103,7 @@ fn test_seasoned_facility_uses_fixings_for_past_resets() {
     let facility = build_seasoned_floating_facility(issue_date, maturity_date);
 
     // Forward curve: flat 4% (this is what would be used without fixings)
-    let fwd_curve = build_flat_forward_curve(0.04, issue_date, "USD-SOFR-3M", 0.25);
+    let fwd_curve = build_flat_forward_curve(0.04, issue_date, "USD-SOFR-3M");
     let disc_curve = build_flat_discount_curve(0.03, as_of, "USD-OIS");
 
     // Fixings: provide historical rates significantly different from the forward curve
@@ -142,59 +129,19 @@ fn test_seasoned_facility_uses_fixings_for_past_resets() {
         .expect("insert market curve")
         .insert_series(fixing_series);
 
-    // Generate cashflows WITH fixings
-    let engine_with = CashflowEngine::new(
-        &facility,
-        Some(&market_with_fixings),
-        as_of,
-        finstack_quant_core::market_data::fixings::get_fixing_series(
-            &market_with_fixings,
-            "USD-SOFR-3M",
-        )
-        .ok(),
-    )
-    .unwrap();
-    let schedule_with = engine_with.generate_deterministic().unwrap();
-
-    assert!(
-        !schedule_with.schedule.get_flows().is_empty(),
-        "Should generate cashflows with fixings"
-    );
-
-    // Find the interest cashflows (Floating kind) and compare rates.
-    // With fixings, past periods should use higher rates (5.3%, 5.1%) vs forward (4%).
-    let float_flows_with: Vec<_> = schedule_with
-        .schedule
+    // Two payments remain. January's published 4.9% fixing sets
+    // the first coupon, payable on April 1, at 6.9% including margin.
+    let schedule = facility
+        .raw_cashflow_schedule(&market_with_fixings, as_of)
+        .expect("schedule");
+    let floating: Vec<_> = schedule
         .get_flows()
         .iter()
         .filter(|cf| cf.get_kind() == finstack_quant_core::cashflow::CFKind::Floating)
         .collect();
-
-    assert!(
-        !float_flows_with.is_empty(),
-        "Should have at least one floating rate cashflow"
-    );
-
-    // The first cashflow should use fixing rates (higher) vs forward rates.
-    // Fixings are 5.3%/5.1% + 200bp spread = 7.3%/7.1%
-    // Forward is ~4% + 200bp spread = ~6%
-    // So the fixing-based interest should be higher.
-    // Verify the rate on a past-reset cashflow is consistent with the fixing.
-    // First float cashflow pays on ~2025-01-01 (period: 2024-10-01 to 2025-01-01,
-    // reset date 2024-10-01 with fixing 5.1%).
-    // Expected all-in rate: max(5.1%, 0%) + 2% = 7.1%
-    // The actual rate stored is the time-weighted average for the period.
-    if let Some(first_cf) = float_flows_with.first()
-        && let Some(rate) = first_cf.get_rate()
-    {
-        // The rate should reflect fixing + spread, not forward + spread.
-        // Forward-based would be ~4% + 2% = 6%. Fixing-based should be ~7%.
-        assert!(
-            rate > 0.065,
-            "Rate on past-reset period should reflect fixing ({:.4}%), expected > 6.5%",
-            rate * 100.0
-        );
-    }
+    assert_eq!(floating.len(), 2);
+    assert_eq!(floating[0].get_date(), date!(2025 - 04 - 01));
+    assert!((floating[0].get_rate().expect("January reset") - 0.069).abs() < 1e-12);
 }
 
 /// Missing fixings for a seasoned facility are a hard market-data error.
@@ -206,7 +153,7 @@ fn test_seasoned_facility_without_fixings_errors() {
 
     let facility = build_seasoned_floating_facility(issue_date, maturity_date);
 
-    let fwd_curve = build_flat_forward_curve(0.04, issue_date, "USD-SOFR-3M", 0.25);
+    let fwd_curve = build_flat_forward_curve(0.04, issue_date, "USD-SOFR-3M");
     let disc_curve = build_flat_discount_curve(0.03, as_of, "USD-OIS");
     let market = MarketContext::new()
         .insert(disc_curve)
@@ -215,9 +162,8 @@ fn test_seasoned_facility_without_fixings_errors() {
         .expect("insert market curve");
 
     // No fixings provided: a past reset is already economically locked.
-    let engine = CashflowEngine::new(&facility, Some(&market), as_of, None).unwrap();
-    let err = engine
-        .generate_deterministic()
+    let err = facility
+        .raw_cashflow_schedule(&market, as_of)
         .expect_err("seasoned facility must require historical fixings");
     assert!(err.to_string().contains("FIXING:USD-SOFR-3M"));
 }
@@ -267,7 +213,7 @@ fn test_fixings_respect_floor() {
         .build()
         .unwrap();
 
-    let fwd_curve = build_flat_forward_curve(0.04, as_of, "USD-SOFR-3M", 0.25);
+    let fwd_curve = build_flat_forward_curve(0.04, as_of, "USD-SOFR-3M");
     let disc_curve = build_flat_discount_curve(0.03, as_of, "USD-OIS");
 
     // Fixing at 1% (below the 3% floor)
@@ -291,32 +237,19 @@ fn test_fixings_respect_floor() {
         .expect("insert market curve")
         .insert_series(fixing_series);
 
-    let fixings =
-        finstack_quant_core::market_data::fixings::get_fixing_series(&market, "USD-SOFR-3M").ok();
-
-    let engine = CashflowEngine::new(&facility, Some(&market), as_of, fixings).unwrap();
-    let schedule = engine.generate_deterministic().unwrap();
-
-    let float_flows: Vec<_> = schedule
-        .schedule
+    let schedule = facility
+        .raw_cashflow_schedule(&market, as_of)
+        .expect("schedule");
+    let coupon = schedule
         .get_flows()
         .iter()
-        .filter(|cf| cf.get_kind() == finstack_quant_core::cashflow::CFKind::Floating)
-        .collect();
-
-    assert!(!float_flows.is_empty());
-
-    // For past resets: floor(1%, 3%) = 3%, + 200bp spread = 5%
-    // Check the rate is at least 5% (floor is binding)
-    if let Some(first_cf) = float_flows.first()
-        && let Some(rate) = first_cf.get_rate()
-    {
-        assert!(
-            (rate - 0.05).abs() < 0.002,
-            "Rate should be near floor (3%) + spread (2%) = 5%, got {:.4}%",
-            rate * 100.0
-        );
-    }
+        .find(|cf| {
+            cf.get_kind() == finstack_quant_core::cashflow::CFKind::Floating
+                && cf.get_date() == date!(2025 - 04 - 01)
+        })
+        .expect("April coupon");
+    // A 3% index floor binds on the January fixing. Margin is 200 bp.
+    assert!((coupon.get_rate().expect("floored rate") - 0.05).abs() < 1e-12);
 }
 
 /// Non-seasoned facilities (all resets in the future) should behave
@@ -329,7 +262,7 @@ fn test_non_seasoned_facility_ignores_fixings() {
 
     let facility = build_seasoned_floating_facility(issue_date, maturity_date);
 
-    let fwd_curve = build_flat_forward_curve(0.04, as_of, "USD-SOFR-3M", 0.25);
+    let fwd_curve = build_flat_forward_curve(0.04, as_of, "USD-SOFR-3M");
     let disc_curve = build_flat_discount_curve(0.03, as_of, "USD-OIS");
 
     // Provide fixings even though none should be used (all resets are >= as_of)
@@ -355,41 +288,34 @@ fn test_non_seasoned_facility_ignores_fixings() {
         .insert(fwd_curve)
         .expect("insert market curve");
 
-    let fixings =
-        finstack_quant_core::market_data::fixings::get_fixing_series(&market_with, "USD-SOFR-3M")
-            .ok();
-
-    let engine_with = CashflowEngine::new(&facility, Some(&market_with), as_of, fixings).unwrap();
-    let schedule_with = engine_with.generate_deterministic().unwrap();
-
-    let engine_without =
-        CashflowEngine::new(&facility, Some(&market_without), as_of, None).unwrap();
-    let schedule_without = engine_without.generate_deterministic().unwrap();
-
-    // When all resets are in the future, fixings should not be used.
-    // Both should produce identical cashflows.
-    let total_with: f64 = schedule_with
-        .schedule
-        .get_flows()
-        .iter()
-        .filter(|cf| cf.get_kind() == finstack_quant_core::cashflow::CFKind::Floating)
-        .map(|cf| cf.get_amount().amount())
-        .sum();
-
-    let total_without: f64 = schedule_without
-        .schedule
-        .get_flows()
-        .iter()
-        .filter(|cf| cf.get_kind() == finstack_quant_core::cashflow::CFKind::Floating)
-        .map(|cf| cf.get_amount().amount())
-        .sum();
-
+    let with = facility
+        .raw_cashflow_schedule(&market_with, as_of)
+        .expect("with fixing");
+    let without = facility
+        .raw_cashflow_schedule(&market_without, as_of)
+        .expect("without fixing");
+    let floating = |schedule: &finstack_quant_cashflows::builder::CashFlowSchedule| {
+        schedule
+            .get_flows()
+            .iter()
+            .filter(|cf| cf.get_kind() == finstack_quant_core::cashflow::CFKind::Floating)
+            .map(|cf| {
+                (
+                    cf.get_date(),
+                    cf.get_rate().expect("floating rate"),
+                    cf.get_amount(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let rows = floating(&with);
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows, floating(&without));
+    // ACT/360 term projection over the 90-day first period, plus 2%.
     assert!(
-        (total_with - total_without).abs() < 1e-6,
-        "Non-seasoned facility should produce identical cashflows with or without fixings. \
-         With: {:.6}, Without: {:.6}",
-        total_with,
-        total_without,
+        (rows[0].1 - 0.060_200_668_336_672_23).abs() < 1e-12,
+        "first rate {}",
+        rows[0].1
     );
 }
 
@@ -413,17 +339,13 @@ fn valuation_date_reset_uses_contractual_t_minus_two_fixing() {
     let market = MarketContext::new()
         .insert(build_flat_discount_curve(0.03, as_of, "USD-OIS"))
         .expect("insert market curve")
-        .insert(build_flat_forward_curve(0.04, as_of, "USD-SOFR-3M", 0.25))
+        .insert(build_flat_forward_curve(0.04, as_of, "USD-SOFR-3M"))
         .expect("insert market curve")
         .insert_series(fixing_series);
-    let fixings =
-        finstack_quant_core::market_data::fixings::get_fixing_series(&market, "USD-SOFR-3M").ok();
-    let schedule = CashflowEngine::new(&facility, Some(&market), as_of, fixings)
-        .unwrap()
-        .generate_deterministic()
-        .unwrap();
+    let schedule = facility
+        .raw_cashflow_schedule(&market, as_of)
+        .expect("schedule");
     let first_rate = schedule
-        .schedule
         .get_flows()
         .iter()
         .find(|flow| flow.get_kind() == finstack_quant_core::cashflow::CFKind::Floating)
@@ -445,7 +367,7 @@ fn test_pricer_integration_with_fixings() {
 
     let facility = build_seasoned_floating_facility(issue_date, maturity_date);
 
-    let fwd_curve = build_flat_forward_curve(0.04, issue_date, "USD-SOFR-3M", 0.25);
+    let fwd_curve = build_flat_forward_curve(0.04, issue_date, "USD-SOFR-3M");
     let disc_curve = build_flat_discount_curve(0.03, as_of, "USD-OIS");
 
     // Fixings with higher rates than the forward curve
@@ -500,12 +422,7 @@ fn stochastic_cashflow_engine_uses_current_period_contractual_fixing() {
         let market = MarketContext::new()
             .insert(build_flat_discount_curve(0.03, issue_date, "USD-OIS"))
             .expect("insert market curve")
-            .insert(build_flat_forward_curve(
-                0.04,
-                issue_date,
-                "USD-SOFR-3M",
-                0.25,
-            ))
+            .insert(build_flat_forward_curve(0.04, issue_date, "USD-SOFR-3M"))
             .expect("insert market curve")
             .insert_series(
                 ScalarTimeSeries::new(
@@ -519,8 +436,8 @@ fn stochastic_cashflow_engine_uses_current_period_contractual_fixing() {
             );
         let fixings =
             finstack_quant_core::market_data::fixings::get_fixing_series(&market, "USD-SOFR-3M")
-                .ok();
-        CashflowEngine::new(&facility, Some(&market), as_of, fixings)
+                .expect("published fixing series");
+        CashflowEngine::new(&facility, Some(&market), as_of, Some(fixings))
             .expect("stochastic engine")
             .generate_stochastic_path(path)
             .expect("stochastic cashflows")

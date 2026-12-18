@@ -40,8 +40,7 @@ use std::cmp::Ordering;
 
 use super::super::support::{
     TestScheduleSource, annual_30360, assert_schedule_table_columns_exact, cmp_via_public_sort, d,
-    exact_repayment_life_oracle, flat_forward_market, money_dec, quarterly_act360,
-    rows_from_schedule_table, usd_dec, usd_i,
+    flat_forward_market, money_dec, quarterly_act360, rows_from_schedule_table, usd_dec, usd_i,
 };
 
 fn quarterly_periods_2025() -> Vec<Period> {
@@ -444,15 +443,13 @@ fn tier1_repayment_life_bullet_exact_act365f() {
         false,
     )
     .expect("leap bullet");
-    let oracle = exact_repayment_life_oracle(&leap_stream, d(2024, Month::January, 1), false);
-    assert_eq!(leap.map(f64::to_bits), oracle.map(f64::to_bits));
-    assert!((leap.expect("some") - 366.0 / 365.0).abs() < 1e-15);
+    assert_eq!(leap, Some(1.0027397260273974));
 }
 
 #[test]
 fn tier1_repayment_life_uniform_amortizing_ladder() {
     let as_of = d(2025, Month::January, 1);
-    let stream = vec![
+    let stream = [
         (d(2025, Month::April, 1), usd_i(250)),
         (d(2025, Month::July, 1), usd_i(250)),
         (d(2025, Month::October, 1), usd_i(250)),
@@ -460,10 +457,7 @@ fn tier1_repayment_life_uniform_amortizing_ladder() {
     ];
     let wal = repayment_life(stream.iter().copied(), as_of, Currency::USD, false)
         .expect("uniform ladder");
-    let oracle = exact_repayment_life_oracle(&stream, as_of, false);
-    assert_eq!(wal.map(f64::to_bits), oracle.map(f64::to_bits));
-    // (90 + 181 + 273 + 365) / (4 * 365) = 909 / 1460
-    assert!((wal.expect("some") - 909.0 / 1460.0).abs() < 1e-15);
+    assert_eq!(wal, Some(0.6226027397260274));
 }
 
 #[test]
@@ -529,7 +523,7 @@ fn tier1_repayment_life_empty_and_all_zero_or_past_returns_none() {
 #[test]
 fn tier1_repayment_life_order_invariance_and_duplicate_dates() {
     let as_of = d(2025, Month::January, 1);
-    let base = vec![
+    let base = [
         (d(2025, Month::March, 15), usd_dec(dec!(0.01))),
         (d(2025, Month::March, 15), usd_dec(dec!(1234.56789))),
         (d(2026, Month::August, 20), usd_dec(dec!(1000000.123456))),
@@ -544,9 +538,7 @@ fn tier1_repayment_life_order_invariance_and_duplicate_dates() {
         repayment_life(reversed.iter().copied(), as_of, Currency::USD, false).expect("reversed");
     let r_perm =
         repayment_life(permuted.iter().copied(), as_of, Currency::USD, false).expect("permuted");
-    let oracle = exact_repayment_life_oracle(&base, as_of, false);
-
-    assert_eq!(r_base.map(f64::to_bits), oracle.map(f64::to_bits));
+    assert_eq!(r_base, Some(1.7039039906778246));
     assert_eq!(r_base.map(f64::to_bits), r_rev.map(f64::to_bits));
     assert_eq!(r_base.map(f64::to_bits), r_perm.map(f64::to_bits));
 }
@@ -794,6 +786,8 @@ fn tier1_schedule_balance_views_outstanding_by_date_at_dates_on_and_balances_by_
         .outstanding_at_dates(&queries)
         .expect("outstanding_at_dates");
     let expected = [0, 1000, 1000, 800, 800, 800, 0, 0];
+    assert_eq!(at_dates.len(), expected.len());
+    assert_eq!(queries.len(), expected.len());
     for ((&q, got), exp) in queries.iter().zip(at_dates.iter()).zip(expected) {
         assert_eq!(got.amount_decimal(), Decimal::from(exp), "query {q}");
         let on_val = outstanding_on(&path, q, 0.0);
@@ -1250,6 +1244,7 @@ fn tier1_schedule_table_roundtrip_to_table_and_from_rows() {
     let TableColumnData::Float64(ref out_col) = table_with_out.columns[10].data else {
         panic!("outstanding column must be Float64");
     };
+    assert_eq!(out_col.len(), expected_out.len());
     for (got, exp) in out_col.iter().zip(expected_out.iter()) {
         assert!((got - exp.amount()).abs() < 1e-10);
     }
@@ -1465,7 +1460,7 @@ fn tier1_json_bridge_all_coupon_leg_variants_payment_program_and_dated_flow_json
         .get_rate()
         .expect("rate");
     // Continuous 4% flat forward over 1Y yields simple forward (exp(0.04) - 1) + 100bp spread.
-    let expected_proj = (0.04_f64.exp() - 1.0) + 0.01;
+    let expected_proj = 0.050810774192388226;
     assert!((rate_proj - expected_proj).abs() < 1e-6);
     assert!((rate_real - 0.10).abs() < 1e-6);
 

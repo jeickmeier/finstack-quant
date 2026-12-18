@@ -1,58 +1,33 @@
 //! Shared fixtures and utilities for FX Spot tests.
 
-use finstack_quant_core::FxHashMap;
 use finstack_quant_core::{
     currency::Currency,
     dates::Date,
     market_data::{context::MarketContext, term_structures::DiscountCurve},
     math::interp::InterpStyle,
     money::Money,
-    money::fx::{FxConversionPolicy, FxMatrix, FxProvider},
+    money::fx::{FxMatrix, SimpleFxProvider},
     types::InstrumentId,
 };
 pub use finstack_quant_test_utils::assert::approx_eq;
-use finstack_quant_valuations_core::metrics::{MetricContext, MetricId};
+use finstack_quant_valuations_core::{
+    instruments::Instrument, metrics::MetricId, pricer::PricingError,
+};
 use finstack_quant_valuations_fx::fx_spot::{FxSpot, FxSpotBuilder};
 use std::sync::Arc;
 use time::Month;
 
-/// Mock FX provider for testing.
-#[derive(Clone)]
-pub struct MockFxProvider {
-    pub rates: FxHashMap<(Currency, Currency), f64>,
-}
-
-impl MockFxProvider {
-    /// Create with standard rates
-    pub fn standard() -> Self {
-        let mut rates = FxHashMap::default();
-        rates.insert((Currency::EUR, Currency::USD), 1.20);
-        rates.insert((Currency::GBP, Currency::USD), 1.40);
-        rates.insert((Currency::USD, Currency::JPY), 110.0);
-        rates.insert((Currency::EUR, Currency::GBP), 1.20 / 1.40);
-        Self { rates }
-    }
-}
-
-impl FxProvider for MockFxProvider {
-    fn rate(
-        &self,
-        from: Currency,
-        to: Currency,
-        _on: Date,
-        _policy: FxConversionPolicy,
-    ) -> finstack_quant_core::Result<f64> {
-        if let Some(&rate) = self.rates.get(&(from, to)) {
-            return Ok(rate);
-        }
-        // Try inverse
-        if let Some(&rate) = self.rates.get(&(to, from)) {
-            return Ok(1.0 / rate);
-        }
-        Err(finstack_quant_core::Error::Internal(
-            "test FX provider missing requested currency pair".into(),
-        ))
-    }
+/// Supply only USD crosses. The production matrix owns inversion and triangulation.
+fn usd_matrix() -> FxMatrix {
+    let provider = SimpleFxProvider::new();
+    provider
+        .set_quotes(&[
+            (Currency::EUR, Currency::USD, 1.20),
+            (Currency::GBP, Currency::USD, 1.40),
+            (Currency::USD, Currency::JPY, 110.0),
+        ])
+        .expect("USD crosses");
+    FxMatrix::new(Arc::new(provider), Some(Currency::USD))
 }
 
 /// Helper to create Date from year, month, day
@@ -121,10 +96,7 @@ pub fn sample_usdjpy() -> FxSpot {
 
 /// Create a market context with FX matrix
 pub fn market_with_fx_matrix() -> MarketContext {
-    let provider = MockFxProvider::standard();
-    let fx_matrix = FxMatrix::new(Arc::new(provider), None);
-
-    MarketContext::new().insert_fx(fx_matrix)
+    MarketContext::new().insert_fx(usd_matrix())
 }
 
 /// Create market context with discount curves
@@ -160,9 +132,6 @@ pub fn market_with_curves() -> MarketContext {
 /// Create comprehensive market context with both curves and FX
 pub fn market_full() -> MarketContext {
     let as_of = test_date();
-    let provider = MockFxProvider::standard();
-    let fx_matrix = FxMatrix::new(Arc::new(provider), None);
-
     let eur_curve = DiscountCurve::builder("EUR.OIS")
         .base_date(as_of)
         .knots([(0.0, 1.0), (1.0, 0.998), (10.0, 0.98)])
@@ -182,7 +151,7 @@ pub fn market_full() -> MarketContext {
         .unwrap();
 
     MarketContext::new()
-        .insert_fx(fx_matrix)
+        .insert_fx(usd_matrix())
         .insert(eur_curve)
         .expect("insert market curve")
         .insert(usd_curve)
@@ -194,16 +163,12 @@ pub const EPSILON: f64 = 1e-10;
 pub const LARGE_EPSILON: f64 = 1e-6;
 
 /// Calculate one FX spot metric through the production registry.
-pub fn calculate_metric(
-    context: &mut MetricContext,
-    metric: MetricId,
-) -> finstack_quant_core::Result<f64> {
-    finstack_quant_valuations_fx::FX
-        .metrics()
-        .compute(std::slice::from_ref(&metric), context)?
-        .get(&metric)
-        .copied()
-        .ok_or_else(|| {
-            finstack_quant_core::Error::Internal("registered metric result missing".into())
-        })
+pub fn calculate_metric(fx: &FxSpot, as_of: Date, metric: MetricId) -> Result<f64, PricingError> {
+    let result = fx.price_with_metrics(
+        &MarketContext::new(),
+        as_of,
+        std::slice::from_ref(&metric),
+        Default::default(),
+    )?;
+    Ok(result.metric(metric).expect("requested metric"))
 }

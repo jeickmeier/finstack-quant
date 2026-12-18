@@ -219,20 +219,19 @@ fn a_mapped_borrower_runs_every_consumer_with_no_node_argument() {
     let assessment = credit_assessment(&results, year(2025)).expect("assessment");
     assert_eq!(assessment.currency, Some(Currency::USD));
     // Debt of 480 over EBITDA of 220; net of 120 of cash; EBITDA over interest of 40.
-    assert!((assessment.leverage_ratio.expect("leverage") - 480.0 / 220.0).abs() < 1e-12);
-    assert!((assessment.net_leverage.expect("net leverage") - 360.0 / 220.0).abs() < 1e-12);
+    assert!((assessment.leverage_ratio.expect("leverage") - 2.1818181818181817).abs() < 1e-12);
+    assert!((assessment.net_leverage.expect("net leverage") - 1.6363636363636365).abs() < 1e-12);
     assert!((assessment.interest_coverage.expect("coverage") - 5.5).abs() < 1e-12);
     // No cash interest is reported, so EBITDA less capex of 70 is over the
     // interest expense.
     let after_capex = assessment.ebitda_less_capex_coverage.expect("coverage");
-    assert!((after_capex - 150.0 / 40.0).abs() < 1e-12);
+    assert!((after_capex - 3.75).abs() < 1e-12);
     assert_eq!(assessment.cash_interest_coverage, None);
 
     let score =
         score_statement(&results, &year(2025), &CreditScoringModel::Zmijewski).expect("score");
     // Net income 95, liabilities 565 and current ratio 385 / 85, on assets of 905.
-    let expected =
-        -4.336 - 4.513 * (95.0 / 905.0) + 5.679 * (565.0 / 905.0) + 0.004 * (385.0 / 85.0);
+    let expected = -1.2461696457588562;
     assert!((score.score - expected).abs() < 1e-12);
 
     // The FY25 accounts were published on 31 March 2026; the deal closes two

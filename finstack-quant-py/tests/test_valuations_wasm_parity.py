@@ -6,21 +6,16 @@ test ``finstack-quant-wasm/tests/facade/valuations_parity.test.mjs`` computes
 the same cases through the WASM binding from the inputs stored in that file
 and asserts the same values, so both hosts are pinned to one Rust result.
 
-Regenerate the golden after an intended change with::
-
-    UPDATE_VALUATIONS_PARITY_GOLDEN=1 uv run --no-sync pytest \
-        finstack-quant-py/tests/test_valuations_wasm_parity.py
-    (cd finstack-quant-wasm && npx --no-install prettier --write \
-        tests/facade/valuations_parity.golden.json)
+The snapshot checks cross-host agreement. Numerical checks use separate
+references prepared outside the test suite.
 """
 
 from __future__ import annotations
 
 import datetime
-from decimal import Decimal, localcontext
+from decimal import Decimal
 import json
 import math
-import os
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +44,7 @@ from tests import (
 from tests.tests_typed_helpers import build_irs, structured_credit_pool
 
 GOLDEN = Path(__file__).parents[2] / "finstack-quant-wasm/tests/facade/valuations_parity.golden.json"
+REFERENCES = Path(__file__).parents[2] / "finstack-quant/valuations/tests/fixtures/host_valuation_references.json"
 USD = Currency("USD")
 AS_OF = "2024-06-20"
 
@@ -422,7 +418,8 @@ def build_cases() -> dict[str, Any]:
         "price": option_price,
         "greeks": ins.standard_option_greeks(option, equity_market, "2024-01-15"),
         "delta": _metric(option, equity_market, "2024-01-15", "delta"),
-        "implied_vol": option.implied_vol(equity_market, "2024-01-15", option_price),
+        # Independent 20% QuantLib BlackCalculator premium, 31% initial surface.
+        "implied_vol": option.implied_vol(cef_cases._equity_market(vol=0.31), "2024-01-15", 32_309.871346251657),
         "european": european.to_json(),
     }
     convertible_market = cef_cases._equity_market()
@@ -453,11 +450,9 @@ def build_cases() -> dict[str, Any]:
     sc_market = sc_cases._market()
     close = sc_cases.CLOSE.isoformat()
     stochastic = deal.enable_stochastic("per_name")
-    # The stochastic pricer reads the capital structure junior-first.
-    junior_first = json.loads(stochastic.to_json())
-    junior_first["instrument"]["spec"]["tranches"]["tranches"].reverse()
-    stochastic_deal = ins.StructuredCredit.from_json(json.dumps(junior_first))
-    stochastic_result = stochastic_deal.price_stochastic(sc_market, close, num_paths=8)
+    stochastic_result = stochastic.price_stochastic(sc_market, close, num_paths=8)
+    assert [t["tranche_id"] for t in stochastic_result.tranche_results] == ["A", "B", "E"]
+    assert stochastic_result.npv.amount == pytest.approx(sc_cases.CLO_REFERENCE["per_name"]["npv"], rel=0, abs=1e-5)
     equity = deal.equity_metrics(sc_market, close)
     simulation = deal.run_simulation(sc_market, close)
     flows = simulation.tranches["A"]
@@ -473,7 +468,6 @@ def build_cases() -> dict[str, Any]:
         "create_waterfall": _json(deal.create_waterfall()),
         "with_standard_fees": deal.with_standard_fees().to_json(),
         "enable_stochastic": stochastic.to_json(),
-        "stochastic_deal": stochastic_deal.to_json(),
         "stochastic_npv": stochastic_result.npv.amount,
         "stochastic_paths": stochastic_result.num_paths,
         "coverage_tests": deal.create_waterfall().coverage_tests(),
@@ -734,7 +728,7 @@ def test_cross_host_recovery01_accepts_pv_roundoff_only() -> None:
     path = "golden.default_risk.cases.Bond.recovery01"
     _assert_close(actual, expected, path)
     with pytest.raises(AssertionError, match="recovery01"):
-        _assert_close(expected + 1e-6, expected, path)
+        _assert_close(116.27898672711263, expected, path)
     with pytest.raises(AssertionError, match="jump_to_default"):
         _assert_close(actual, expected, "golden.default_risk.cases.Bond.jump_to_default")
 
@@ -760,45 +754,48 @@ def test_quarterly_pool_cashflows_match_decimal_survival() -> None:
     simulation = sc_cases._clo().run_simulation(sc_cases._market(), sc_cases.CLOSE)
     periods = _json(simulation.diagnostics)["periods"]
     assert len(periods) == 16
-    with localcontext() as ctx:
-        ctx.prec = 60
-        # Annual CDR 2%, CPR 10%. Prepayments apply only to surviving balances.
-        credit_survival = Decimal("0.98") ** Decimal("0.25")
-        prepay_survival = Decimal("0.90") ** Decimal("0.25")
-        balance = Decimal("100000000")
-        for period in periods:
-            surviving = balance * credit_survival
-            defaults = balance - surviving
-            balance = surviving * prepay_survival
-            prepaid = surviving - balance
-            assert abs(Decimal(period["defaults"]["amount"]) - defaults) < Decimal("1e-9")
-            assert abs(Decimal(period["principal_collections"]["amount"]) - prepaid) < Decimal("5e-8")
-            assert abs(Decimal(period["pool_balance"]["amount"]) - balance) < Decimal("1e-7")
+    # Offline 60-digit Decimal projection of USD 100m at 2% annual CDR then
+    # 10% annual CPR on survivors. Each row is defaults, prepaid principal
+    # and closing balance. The absolute bounds allow accumulated rounding.
+    expected = [
+        ("503794.360731196064", "2586528.591519249871", "96909677.047749554065"),
+        ("488225.487969376505", "2506596.504789010311", "93914855.054991167249"),
+        ("473137.743655922123", "2429134.577681208077", "91012582.733654037049"),
+        ("458516.259367963284", "2354066.474286073765", "88200000.000000000000"),
+        ("444346.626164914929", "2281318.217719978386", "85474335.156115106685"),
+        ("430614.880388990077", "2210818.117223907094", "82832902.158502209514"),
+        ("417307.489904523313", "2142496.697514825524", "80273097.971082860677"),
+        ("404411.340762543616", "2076286.630320317061", "77792400.000000000000"),
+        ("391913.724277454967", "2012122.668029020936", "75388363.607693524096"),
+        ("379802.324503089248", "1949941.579391486057", "73058619.703798948791"),
+        ("368065.206095789562", "1889682.087208076112", "70800872.410495083117"),
+        ("356690.802552563470", "1831284.807942519648", "68612896.800000000000"),
+        ("345667.904812715281", "1774692.193201596466", "66492536.701985688253"),
+        ("334985.650211724717", "1719848.473023290702", "64437702.578750672834"),
+        ("324633.511776486393", "1666699.600917523131", "62446369.466056663310"),
+        ("314601.287851360980", "1615193.200605302329", "60516574.977600000000"),
+    ]
+    for period, (defaults, prepaid, balance) in zip(periods, expected, strict=True):
+        assert abs(Decimal(period["defaults"]["amount"]) - Decimal(defaults)) < Decimal("1e-9")
+        assert abs(Decimal(period["principal_collections"]["amount"]) - Decimal(prepaid)) < Decimal("5e-8")
+        assert abs(Decimal(period["pool_balance"]["amount"]) - Decimal(balance)) < Decimal("1e-7")
 
 
 def test_python_matches_the_cross_host_golden() -> None:
     cases = build_cases()
 
-    # Independent two-outcome calculation for the terminal-default PIK fixture.
-    # The USNY holiday rolls redemption to Jan 16, but coupons accrue on 30/360.
+    # Check the seeded count separately from the two-state PIK cash values.
+    # The fixture documents the conditional calculation. Tight tolerances
+    # allow only the last digits of rounding in the path reduction.
     merton = cases["merton"]
-    days = (datetime.date(2029, 1, 16) - datetime.date(2024, 1, 15)).days
-    discount = math.exp(-0.04 * days / 365)
-    survivor = 1.04**10 * discount
-    recovery = 0.40 * 1.04**9 * discount
-    loss = survivor - recovery
-    default_rate = merton["default_rate"]
-    legs = merton["num_simulated_paths"]
-    assert legs == 2 * merton["num_paths"]
-    assert default_rate > 0.05  # The entire 5% tail consists of defaults.
-    assert merton["clean_price_pct"] == pytest.approx(100 * (survivor - default_rate * loss), abs=1e-12)
-    assert merton["expected_loss"] == pytest.approx(default_rate * loss / survivor, abs=1e-14)
-    assert merton["expected_shortfall_95"] == pytest.approx(loss, abs=1e-14)
-    spread = loss * math.sqrt(default_rate * (1 - default_rate) * legs / (legs - 1))
-    assert merton["path_pv_dispersion_fraction"] == pytest.approx(spread, abs=1e-14)
+    expected = json.loads(REFERENCES.read_text())["merton"]
+    assert merton["num_paths"] == 64
+    assert merton["num_simulated_paths"] == 128
+    assert merton["default_rate"] == 0.1171875
+    assert merton["clean_price_pct"] == pytest.approx(expected["clean_price_pct"], abs=1e-12)
+    for metric in ("expected_loss", "expected_shortfall_95", "path_pv_dispersion_fraction"):
+        assert merton[metric] == pytest.approx(expected[metric], abs=1e-14)
 
-    if os.environ.get("UPDATE_VALUATIONS_PARITY_GOLDEN") == "1":
-        GOLDEN.write_text(json.dumps(cases, indent=2) + "\n")
     _assert_close(cases, json.loads(GOLDEN.read_text()), "golden")
 
 

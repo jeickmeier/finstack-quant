@@ -91,7 +91,7 @@ def test_metrics_are_available_blocked_or_without_data() -> None:
         assert (metric["id"] in node_ids) == (metric["status"] != "blocked"), metric["id"]
         if metric["status"] == "no_data":
             assert all(result.get(str(metric["id"]), period) is None for period in ("2024Q2", "2025Q2"))
-    assert result.get("fin.gross_margin", "2025Q2") == pytest.approx(570 / 1300)
+    assert result.get("fin.gross_margin", "2025Q2") == pytest.approx(0.43846153846153846)
 
 
 def test_the_report_answers_when_the_build_would_fail() -> None:

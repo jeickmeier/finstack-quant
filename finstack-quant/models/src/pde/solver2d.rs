@@ -82,16 +82,6 @@ fn validate_degenerate_edges<P: PdeProblem2D + ?Sized>(
 /// Interior x-nodes start from the cell average of the terminal condition
 /// (see [`PdeProblem2D::terminal_cell_average`]); the x-edges are sampled and
 /// then overwritten by the boundary conditions.
-#[cfg(test)]
-pub(super) fn terminal_state<P: PdeProblem2D + ?Sized>(
-    problem: &P,
-    grid: &Grid2D,
-    maturity: f64,
-) -> (Vec<f64>, Vec<f64>) {
-    let ratios = GridRatios2D::new(grid);
-    terminal_state_with_ratios(problem, grid, &ratios, maturity)
-}
-
 fn terminal_state_with_ratios<P: PdeProblem2D + ?Sized>(
     problem: &P,
     grid: &Grid2D,
@@ -185,7 +175,7 @@ impl Solver2D {
         let mut ctx = StepContext2D {
             buffers: &mut buffers,
             ratios: &ratios,
-            cache: Some(&mut cache),
+            cache: &mut cache,
         };
 
         for (step, times) in levels.windows(2).enumerate() {

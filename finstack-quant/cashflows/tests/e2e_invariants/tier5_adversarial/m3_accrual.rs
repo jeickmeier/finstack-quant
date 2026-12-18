@@ -67,8 +67,7 @@ fn tier5_gap12_accrual_active_groups_heap_spill_and_suffix_min_tail() {
             DayCountContextState::default(),
         )
         .expect("acc");
-        let total_days = (end - start).whole_days() as f64;
-        let yf = total_days / 365.0;
+        let yf = acc.year_fraction().expect("period accrual");
         // Two flows sharing identical `(original, payment_date)` -> merged into 1 group!
         flows.push(
             CashFlowParams::new(end, None, usd_i(half_amt), CFKind::Fixed, yf, Some(0.05))
@@ -89,7 +88,6 @@ fn tier5_gap12_accrual_active_groups_heap_spill_and_suffix_min_tail() {
         (d(2025, Month::August, 1), d(2026, Month::February, 1)),
         (d(2026, Month::February, 1), d(2026, Month::August, 1)),
     ] {
-        let yf = (e - s).whole_days() as f64 / 365.0;
         let acc = CashFlowAccrual::new(
             s,
             e,
@@ -98,6 +96,7 @@ fn tier5_gap12_accrual_active_groups_heap_spill_and_suffix_min_tail() {
             DayCountContextState::default(),
         )
         .expect("trailing acc");
+        let yf = acc.year_fraction().expect("trailing accrual");
         flows.push(
             CashFlowParams::new(e, None, usd_i(500), CFKind::Fixed, yf, Some(0.05))
                 .with_accrual(acc)
@@ -118,30 +117,15 @@ fn tier5_gap12_accrual_active_groups_heap_spill_and_suffix_min_tail() {
     .expect("8-group schedule");
     let cfg = AccrualConfig::default();
 
-    for query in [
-        d(2025, Month::January, 1),
-        d(2025, Month::January, 18),
-        d(2025, Month::April, 15),
-        d(2025, Month::June, 30),
-        d(2025, Month::July, 3),
-        d(2025, Month::November, 1),
+    for (query, expected) in [
+        (d(2025, Month::January, 1), 0.0),
+        (d(2025, Month::January, 18), 117.9422370728157),
+        (d(2025, Month::April, 15), 1483.3704965759089),
+        (d(2025, Month::June, 30), 2676.1584014291857),
+        (d(2025, Month::July, 3), 914.6948092764746),
+        (d(2025, Month::November, 1), 250.0),
     ] {
         let got = assert_accrual_bit_exact(&sched, &cfg, query);
-        // Independent analytical linear sum across active groups.
-        let mut expected = 0.0_f64;
-        for (start, end, half_amt) in group_specs {
-            if start <= query && query < end {
-                let elapsed = (query - start).whole_days() as f64;
-                let total = (end - start).whole_days() as f64;
-                expected += (2.0 * half_amt as f64) * (elapsed / total);
-            }
-        }
-        if d(2025, Month::August, 1) <= query && query < d(2026, Month::February, 1) {
-            let elapsed = (query - d(2025, Month::August, 1)).whole_days() as f64;
-            let total =
-                (d(2026, Month::February, 1) - d(2025, Month::August, 1)).whole_days() as f64;
-            expected += 500.0 * (elapsed / total);
-        }
         assert!(
             (got.amount() - expected).abs() < 1e-11,
             "query {query}: got {} expected {expected}",
@@ -240,45 +224,15 @@ fn tier5_gap13_accrual_calendar_slot_aliases_joint_cache_switching_and_debug() {
         "Debug must preserve deferred invalid id: {dbg}"
     );
 
-    // Check every valid Bus252 period against exact `calendar_by_id_strict(id)` business-day counts.
-    let valid_queries = [
-        (
-            "usny",
-            d(2025, Month::January, 1),
-            d(2025, Month::March, 1),
-            d(2025, Month::February, 10),
-        ),
-        (
-            "USNY",
-            d(2025, Month::March, 1),
-            d(2025, Month::May, 1),
-            d(2025, Month::April, 10),
-        ),
-        (
-            "usny+gblo",
-            d(2025, Month::May, 1),
-            d(2025, Month::July, 1),
-            d(2025, Month::June, 10),
-        ),
-        (
-            "gblo",
-            d(2025, Month::July, 1),
-            d(2025, Month::September, 1),
-            d(2025, Month::August, 10),
-        ),
-        (
-            "usny",
-            d(2025, Month::November, 1),
-            d(2026, Month::January, 1),
-            d(2025, Month::December, 10),
-        ),
-    ];
-    for (cal_id, start, end, query) in valid_queries {
-        let cal = calendar_by_id_strict(cal_id).expect("strict cal");
-        let b_part = cal.count_business_days(start, query).expect("part");
-        let b_tot = cal.count_business_days(start, end).expect("tot");
+    // US Federal Reserve and UK bank closures counted independently.
+    for (cal_id, query, expected) in [
+        ("usny", d(2025, Month::February, 10), 650.0),
+        ("USNY", d(2025, Month::April, 10), 651.1627906976744),
+        ("usny+gblo", d(2025, Month::June, 10), 650.0),
+        ("gblo", d(2025, Month::August, 10), 674.4186046511628),
+        ("usny", d(2025, Month::December, 10), 625.0),
+    ] {
         let got = assert_accrual_bit_exact(&sched, &cfg, query);
-        let expected = 1000.0 * (f64::from(b_part) / 252.0) / (f64::from(b_tot) / 252.0);
         assert!(
             (got.amount() - expected).abs() < 1e-11,
             "{cal_id} on {query}: got {} expected {expected}",
@@ -327,43 +281,103 @@ fn tier5_gap14_accrual_decimal_f64_cache_clinger_boundary_signs_and_eviction() {
     //  5..10: 6 distinct scale 25..28 values (fill slots 4..7, evict slots 0 & 1!)
     // 11: repeat of #1 `(2^53 + 1) * 10^-22` (was evicted -> re-insert)
     // 12: repeat of #7 (still cached -> cache hit!)
-    let two_pow_53 = Decimal::from_i128_with_scale(1_i128 << 53, 22);
-    let two_pow_53_plus_1 = Decimal::from_i128_with_scale((1_i128 << 53) + 1, 22);
-    let scale_23 = Decimal::from_i128_with_scale(1, 23);
-    let pos_24 = Decimal::from_i128_with_scale(12_345_678_901_234_567_890, 24);
-    let neg_24 = Decimal::from_i128_with_scale(-12_345_678_901_234_567_890, 24);
-    let extra = [
-        Decimal::from_i128_with_scale(111_111_111_111_111_111, 25),
-        Decimal::from_i128_with_scale(222_222_222_222_222_222, 26),
-        Decimal::from_i128_with_scale(333_333_333_333_333_333, 27),
-        Decimal::from_i128_with_scale(444_444_444_444_444_444, 28),
-        Decimal::from_i128_with_scale(555_555_555_555_555_555, 25),
-        Decimal::from_i128_with_scale(666_666_666_666_666_666, 26),
+    // Independent Decimal face cash prorated over the first 15 of 30 ACT/365F
+    // days. Half is exact in binary64, so keep the adjacent mantissas distinct.
+    let cases = [
+        (
+            d(2025, Month::January, 1),
+            d(2025, Month::January, 16),
+            d(2025, Month::January, 31),
+            Decimal::from_i128_with_scale(9_007_199_254_740_992, 22),
+            4.503599627370496e-07,
+        ),
+        (
+            d(2025, Month::January, 31),
+            d(2025, Month::February, 15),
+            d(2025, Month::March, 2),
+            Decimal::from_i128_with_scale(9_007_199_254_740_993, 22),
+            4.503599627370497e-07,
+        ),
+        (
+            d(2025, Month::March, 2),
+            d(2025, Month::March, 17),
+            d(2025, Month::April, 1),
+            Decimal::from_i128_with_scale(1, 23),
+            5e-24,
+        ),
+        (
+            d(2025, Month::April, 1),
+            d(2025, Month::April, 16),
+            d(2025, Month::May, 1),
+            Decimal::from_i128_with_scale(12_345_678_901_234_567_890, 24),
+            6.172839450617284e-06,
+        ),
+        (
+            d(2025, Month::May, 1),
+            d(2025, Month::May, 16),
+            d(2025, Month::May, 31),
+            Decimal::from_i128_with_scale(-12_345_678_901_234_567_890, 24),
+            -6.172839450617284e-06,
+        ),
+        (
+            d(2025, Month::May, 31),
+            d(2025, Month::June, 15),
+            d(2025, Month::June, 30),
+            Decimal::from_i128_with_scale(111_111_111_111_111_111, 25),
+            5.555555555555556e-09,
+        ),
+        (
+            d(2025, Month::June, 30),
+            d(2025, Month::July, 15),
+            d(2025, Month::July, 30),
+            Decimal::from_i128_with_scale(222_222_222_222_222_222, 26),
+            1.111111111111111e-09,
+        ),
+        (
+            d(2025, Month::July, 30),
+            d(2025, Month::August, 14),
+            d(2025, Month::August, 29),
+            Decimal::from_i128_with_scale(333_333_333_333_333_333, 27),
+            1.6666666666666666e-10,
+        ),
+        (
+            d(2025, Month::August, 29),
+            d(2025, Month::September, 13),
+            d(2025, Month::September, 28),
+            Decimal::from_i128_with_scale(444_444_444_444_444_444, 28),
+            2.2222222222222222e-11,
+        ),
+        (
+            d(2025, Month::September, 28),
+            d(2025, Month::October, 13),
+            d(2025, Month::October, 28),
+            Decimal::from_i128_with_scale(555_555_555_555_555_555, 25),
+            2.7777777777777777e-08,
+        ),
+        (
+            d(2025, Month::October, 28),
+            d(2025, Month::November, 12),
+            d(2025, Month::November, 27),
+            Decimal::from_i128_with_scale(666_666_666_666_666_666, 26),
+            3.3333333333333334e-09,
+        ),
+        (
+            d(2025, Month::November, 27),
+            d(2025, Month::December, 12),
+            d(2025, Month::December, 27),
+            Decimal::from_i128_with_scale(9_007_199_254_740_993, 22),
+            4.503599627370497e-07,
+        ),
+        (
+            d(2025, Month::December, 27),
+            d(2026, Month::January, 11),
+            d(2026, Month::January, 26),
+            Decimal::from_i128_with_scale(333_333_333_333_333_333, 27),
+            1.6666666666666666e-10,
+        ),
     ];
-
-    let amounts = [
-        two_pow_53,
-        two_pow_53_plus_1,
-        scale_23,
-        pos_24,
-        neg_24,
-        extra[0],
-        extra[1],
-        extra[2],
-        extra[3],
-        extra[4],
-        extra[5],
-        two_pow_53_plus_1,
-        extra[2],
-    ];
-
-    let base = d(2025, Month::January, 1);
-    let mut flows = Vec::with_capacity(amounts.len());
-    let mut midpoints = Vec::with_capacity(amounts.len());
-    for (i, &amt) in amounts.iter().enumerate() {
-        let start = base + Duration::days((i as i64) * 30);
-        let end = start + Duration::days(30);
-        midpoints.push(start + Duration::days(15));
+    let mut flows = Vec::with_capacity(cases.len());
+    for &(start, _, end, amt, _) in &cases {
         let acc = CashFlowAccrual::new(
             start,
             end,
@@ -373,10 +387,17 @@ fn tier5_gap14_accrual_decimal_f64_cache_clinger_boundary_signs_and_eviction() {
         )
         .expect("acc");
         flows.push(
-            CashFlowParams::new(end, None, usd_dec(amt), CFKind::Fixed, 30.0 / 365.0, None)
-                .with_accrual(acc)
-                .build()
-                .expect("flow"),
+            CashFlowParams::new(
+                end,
+                None,
+                usd_dec(amt),
+                CFKind::Fixed,
+                0.0821917808219178,
+                None,
+            )
+            .with_accrual(acc)
+            .build()
+            .expect("flow"),
         );
     }
 
@@ -385,21 +406,17 @@ fn tier5_gap14_accrual_decimal_f64_cache_clinger_boundary_signs_and_eviction() {
         Notional::par(100.0, Currency::USD).expect("par"),
         DayCount::Act365F,
         CashFlowMeta {
-            issue_date: Some(base),
+            issue_date: Some(d(2025, Month::January, 1)),
             ..Default::default()
         },
     )
     .expect("13-period cache schedule");
     let cfg = AccrualConfig::default();
 
-    for (i, &mid) in midpoints.iter().enumerate() {
+    for (_, mid, _, _, expected) in cases {
         let got = assert_accrual_bit_exact(&sched, &cfg, mid);
-        let expected_sign = if i == 4 { -1.0 } else { 1.0 };
-        assert_eq!(
-            got.amount().signum(),
-            expected_sign,
-            "period {i} sign mismatch"
-        );
+        assert_eq!(got.currency(), Currency::USD);
+        assert_eq!(got.amount(), expected, "midpoint {mid}");
     }
 }
 
@@ -654,43 +671,143 @@ fn tier5_gap15_accrual_five_level_error_precedence_interactions() {
 
 #[test]
 fn tier5_gap16_accrual_all_14_daycounts_bus252_recheck_multi_period_lag_and_ex_coupon() {
+    // QuantLib 1.43 day counts, with actual-day proration for OneOne and
+    // coupon-end year for ACT/365L. For each ordinary and termination case,
+    // record the long fraction, 30 November accrual, leap stub fraction and
+    // stub cash at accrual end. Italian and NL/365 give a zero-day leap stub.
     let all_day_counts = [
-        DayCount::OneOne,
-        DayCount::Act360,
-        DayCount::Act365F,
-        DayCount::Act365L,
-        DayCount::Thirty360,
-        DayCount::Thirty360Isda,
-        DayCount::ThirtyE360,
-        DayCount::ThirtyE360Isda,
-        DayCount::Thirty360It,
-        DayCount::Nl365,
-        DayCount::ActAct,
-        DayCount::ActActIsma,
-        DayCount::ActActAfb,
-        DayCount::Bus252,
+        (DayCount::OneOne, [(1.0, 502.7624309392266, 1.0, 1000.0); 2]),
+        (
+            DayCount::Act360,
+            [(
+                0.5027777777777778,
+                502.76243093922653,
+                0.002777777777777778,
+                1000.0,
+            ); 2],
+        ),
+        (
+            DayCount::Act365F,
+            [(
+                0.4958904109589041,
+                502.7624309392265,
+                0.0027397260273972603,
+                1000.0,
+            ); 2],
+        ),
+        (
+            DayCount::Act365L,
+            [(
+                0.4958904109589041,
+                502.7624309392265,
+                0.00273224043715847,
+                1000.0,
+            ); 2],
+        ),
+        (
+            DayCount::Thirty360,
+            [(
+                0.49444444444444446,
+                505.61797752808985,
+                0.002777777777777778,
+                1000.0,
+            ); 2],
+        ),
+        (
+            DayCount::Thirty360Isda,
+            [(
+                0.49444444444444446,
+                505.61797752808985,
+                0.002777777777777778,
+                1000.0,
+            ); 2],
+        ),
+        (
+            DayCount::ThirtyE360,
+            [(
+                0.49444444444444446,
+                505.61797752808985,
+                0.002777777777777778,
+                1000.0,
+            ); 2],
+        ),
+        (
+            DayCount::ThirtyE360Isda,
+            [
+                (0.5, 500.0, 0.005555555555555556, 1000.0),
+                (
+                    0.49444444444444446,
+                    505.61797752808985,
+                    0.002777777777777778,
+                    1000.0,
+                ),
+            ],
+        ),
+        (DayCount::Thirty360It, [(0.5, 500.0, 0.0, 0.0); 2]),
+        (
+            DayCount::Nl365,
+            [(0.4958904109589041, 502.7624309392265, 0.0, 0.0); 2],
+        ),
+        (
+            DayCount::ActAct,
+            [(
+                0.4949696833595329,
+                502.32143127202346,
+                0.0027322404371585285,
+                1000.0,
+            ); 2],
+        ),
+        (
+            DayCount::ActActIsma,
+            [(0.5, 502.7624309392266, 0.0027472527472527475, 1000.0); 2],
+        ),
+        (
+            DayCount::ActActAfb,
+            [(
+                0.4958904109589041,
+                502.7624309392265,
+                0.0027397260273972603,
+                1000.0,
+            ); 2],
+        ),
+        (
+            DayCount::Bus252,
+            [(
+                0.4801587301587302,
+                504.1322314049587,
+                0.003968253968253968,
+                1000.0,
+            ); 2],
+        ),
     ];
     let cfg = AccrualConfig::default();
 
-    // 1. Sweep all 14 DayCount conventions across EOM/Feb-28–29 periods with 3-day payment lag
-    //    and both `end_is_termination_date = Some(false)` and `Some(true)`.
-    let periods = [
-        (
-            d(2024, Month::August, 31),
-            d(2025, Month::February, 28),
-            d(2024, Month::November, 30),
-        ),
-        (
-            d(2024, Month::February, 28),
-            d(2024, Month::February, 29),
-            d(2024, Month::February, 28),
-        ),
-    ];
-    for &dc in &all_day_counts {
-        for &(start, end, interior) in &periods {
-            let pay = end + Duration::days(3);
-            let lag_mid = end + Duration::days(1);
-            for term in [Some(false), Some(true)] {
+    for (dc, references) in all_day_counts {
+        for (term, (long_yf, november, short_yf, short_cash)) in
+            [Some(false), Some(true)].into_iter().zip(references)
+        {
+            for (start, end, interior, pay, lag_mid, expected_yf, partial, full) in [
+                (
+                    d(2024, Month::August, 31),
+                    d(2025, Month::February, 28),
+                    d(2024, Month::November, 30),
+                    d(2025, Month::March, 3),
+                    d(2025, Month::March, 1),
+                    long_yf,
+                    november,
+                    1000.0,
+                ),
+                (
+                    d(2024, Month::February, 28),
+                    d(2024, Month::February, 29),
+                    d(2024, Month::February, 28),
+                    d(2024, Month::March, 3),
+                    d(2024, Month::March, 1),
+                    short_yf,
+                    0.0,
+                    short_cash,
+                ),
+            ] {
                 let cal = (dc == DayCount::Bus252).then(|| "usny".to_string());
                 let freq =
                     matches!(dc, DayCount::ActActIsma | DayCount::Act365L).then(Tenor::semi_annual);
@@ -704,10 +821,10 @@ fn tier5_gap16_accrual_all_14_daycounts_bus252_recheck_multi_period_lag_and_ex_c
                 let ctx = DayCountContextState::new(cal, freq, None, cp, term).expect("ctx");
                 let acc = CashFlowAccrual::new(start, end, dc, None, ctx).expect("acc");
                 let total_yf = acc.year_fraction().expect("yf");
-                if total_yf <= 0.0 {
-                    // e.g. 30/360 or 30E/360 on [Feb 28, Feb 29) can have 0 or positive yf;
-                    // still test bit-exactness on zero-factor period too!
-                }
+                assert!(
+                    (total_yf - expected_yf).abs() < 1e-14,
+                    "{dc:?} {start}..{end}, term={term:?}: {total_yf} vs {expected_yf}"
+                );
                 let sched = CashFlowSchedule::from_flows(
                     vec![
                         CashFlowParams::new(pay, None, usd_i(1000), CFKind::Fixed, total_yf, None)
@@ -721,15 +838,19 @@ fn tier5_gap16_accrual_all_14_daycounts_bus252_recheck_multi_period_lag_and_ex_c
                 )
                 .expect("sched");
 
-                for q in [start, interior, end, lag_mid] {
+                for (q, expected) in [
+                    (start, 0.0),
+                    (interior, partial),
+                    (end, full),
+                    (lag_mid, full),
+                    (pay, 0.0),
+                ] {
                     let got = assert_accrual_bit_exact(&sched, &cfg, q);
-                    if total_yf > 0.0 && (q == end || q == lag_mid) {
-                        assert!(
-                            (got.amount() - 1000.0).abs() < 1e-11,
-                            "{dc:?} {start}..{end} term={term:?} on {q} expected full 1000, got {}",
-                            got.amount()
-                        );
-                    }
+                    assert!(
+                        (got.amount() - expected).abs() < 1e-11,
+                        "{dc:?} {start}..{end} term={term:?} on {q} expected {expected}, got {}",
+                        got.amount()
+                    );
                 }
             }
         }
@@ -881,19 +1002,26 @@ fn tier5_gap16_accrual_all_14_daycounts_bus252_recheck_multi_period_lag_and_ex_c
     let min_end = Date::MIN + Duration::days(10);
     let min_sched = CashFlowSchedule::from_flows(
         vec![
-            CashFlowParams::new(min_end, None, usd_i(100), CFKind::Fixed, 10.0 / 365.0, None)
-                .with_accrual(
-                    CashFlowAccrual::new(
-                        Date::MIN,
-                        min_end,
-                        DayCount::Act365F,
-                        None,
-                        DayCountContextState::default(),
-                    )
-                    .expect("min acc"),
+            CashFlowParams::new(
+                min_end,
+                None,
+                usd_i(100),
+                CFKind::Fixed,
+                0.0273972602739726,
+                None,
+            )
+            .with_accrual(
+                CashFlowAccrual::new(
+                    Date::MIN,
+                    min_end,
+                    DayCount::Act365F,
+                    None,
+                    DayCountContextState::default(),
                 )
-                .build()
-                .expect("min flow"),
+                .expect("min acc"),
+            )
+            .build()
+            .expect("min flow"),
         ],
         Notional::par(10_000.0, Currency::USD).expect("par"),
         DayCount::Act365F,
@@ -920,10 +1048,9 @@ fn tier5_gap16_accrual_all_14_daycounts_bus252_recheck_multi_period_lag_and_ex_c
 
     // 4c. 3 simultaneously active coupons reusing `cached_ex_cal` (`ExCouponRule` on `"gblo"`).
     let mut multi_ex_flows = Vec::new();
-    for (i, pay_day) in [1_u8, 2, 3].into_iter().enumerate() {
+    for (pay_day, amount) in [(1, 200), (2, 250), (3, 300)] {
         let start = d(2025, Month::January, 1);
         let pay = d(2025, Month::July, pay_day);
-        let yf = (pay - start).whole_days() as f64 / 365.0;
         let acc = CashFlowAccrual::new(
             start,
             pay,
@@ -932,18 +1059,12 @@ fn tier5_gap16_accrual_all_14_daycounts_bus252_recheck_multi_period_lag_and_ex_c
             DayCountContextState::default(),
         )
         .expect("ex acc");
+        let yf = acc.year_fraction().expect("ex-coupon accrual");
         multi_ex_flows.push(
-            CashFlowParams::new(
-                pay,
-                None,
-                usd_i(200 + (i as i64) * 50),
-                CFKind::Fixed,
-                yf,
-                None,
-            )
-            .with_accrual(acc)
-            .build()
-            .expect("ex flow"),
+            CashFlowParams::new(pay, None, usd_i(amount), CFKind::Fixed, yf, None)
+                .with_accrual(acc)
+                .build()
+                .expect("ex flow"),
         );
     }
     let multi_ex_sched = CashFlowSchedule::from_flows(
@@ -959,13 +1080,12 @@ fn tier5_gap16_accrual_all_14_daycounts_bus252_recheck_multi_period_lag_and_ex_c
             calendar_id: Some("gblo".into()),
         }),
     };
-    let cum_val = assert_accrual_bit_exact(&multi_ex_sched, &cfg_gblo_ex, d(2025, Month::June, 10));
-    assert!(
-        cum_val.amount() > 0.0,
-        "cum-coupon accrual must be positive"
-    );
-    let ex_val = assert_accrual_bit_exact(&multi_ex_sched, &cfg_gblo_ex, d(2025, Month::June, 27));
-    assert!(ex_val.amount() < 0.0, "ex-coupon accrual must be negative");
-    // Ensure `money_dec` import isn't unused (used above in GAP-15; also verify Money zero check).
+    // Independently prorated 181-, 182- and 183-day coupons. The London
+    // six-business-day ex dates all fall between the query dates.
+    for (day, expected) in [(10, 658.8708818579302), (27, -21.12408694466479)] {
+        let got =
+            assert_accrual_bit_exact(&multi_ex_sched, &cfg_gblo_ex, d(2025, Month::June, day));
+        assert!((got.amount() - expected).abs() < 1e-11);
+    }
     assert_eq!(Money::zero(Currency::USD).amount(), 0.0);
 }

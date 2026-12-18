@@ -14,7 +14,6 @@ use finstack_quant_cashflows::builder::{
 };
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount};
 use rust_decimal::Decimal;
-use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -388,11 +387,7 @@ fn test_fixed_coupon_spec() {
     let spec = &envelope.payload.fixed_coupon_spec;
 
     // Rate should be 4.25% (expressed as 0.0425)
-    assert!(
-        (spec.rate.to_f64().unwrap_or(0.0) - 0.0425).abs() < 1e-10,
-        "Fixed coupon rate should be 4.25%, got {}",
-        spec.rate
-    );
+    assert_eq!(spec.rate, Decimal::new(425, 4));
 
     // Day count should be 30/360 (standard for USD corporate bonds)
     assert_eq!(
@@ -450,11 +445,7 @@ fn test_floating_coupon_spec() {
     let spec = &envelope.payload.floating_coupon_spec;
 
     // Spread should be 150 bp
-    assert!(
-        (spec.rate_spec.spread_bp.to_f64().unwrap_or(0.0) - 150.0).abs() < 1e-10,
-        "Floating rate spread should be 150 bp, got {}",
-        spec.rate_spec.spread_bp
-    );
+    assert_eq!(spec.rate_spec.spread_bp, Decimal::from(150));
 
     // Day count should be Act/360 (standard for EUR EURIBOR)
     assert_eq!(
@@ -470,10 +461,7 @@ fn test_floating_coupon_spec() {
     );
 
     // Gearing should be 1.0 (no leverage)
-    assert!(
-        (spec.rate_spec.gearing.to_f64().unwrap_or(0.0) - 1.0).abs() < 1e-10,
-        "Gearing should be 1.0"
-    );
+    assert_eq!(spec.rate_spec.gearing, Decimal::ONE);
 
     test_roundtrip::<CashflowEnvelope<FloatingCouponSpecPayload>>(json);
 
@@ -531,12 +519,7 @@ fn test_prepayment_model_psa_100() {
     let spec = &envelope.payload.prepayment_model_spec;
 
     // At month 30 the PSA ramp reaches its 6% terminal CPR.
-    assert!(
-        (spec.smm(30).unwrap()
-            - finstack_quant_cashflows::builder::annual_to_monthly(0.06).unwrap())
-        .abs()
-            < 1e-10
-    );
+    assert!((spec.smm(30).unwrap() - 0.005143012831822946).abs() < 1e-10);
 
     // Should have PSA curve with 1.0 multiplier
     match spec {
@@ -635,7 +618,7 @@ fn test_json_bridge_seasoned_floating_schedule_with_fixing_series() {
     let fwd = ForwardCurve::builder("USD-SOFR-3M")
         .base_date(date!(2025 - 06 - 15))
         .day_count(CoreDayCount::Act360)
-        .knots([(0.0, 1.0), (5.0, (-0.15_f64).exp())])
+        .knots([(0.0, 1.0), (5.0, 0.8607079764250578)])
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -717,7 +700,7 @@ fn test_json_bridge_seasoned_floating_schedule_with_fixing_series() {
         (rate - 0.05).abs() < 1e-10,
         "first coupon should price off the historical fixing + spread: {rate}"
     );
-    let expected_amount = 1_000_000.0 * 0.05 * (90.0 / 360.0);
+    let expected_amount = 12_500.0;
     assert!(
         (first_coupon.get_amount().amount() - expected_amount).abs() < 1e-6,
         "first coupon amount should be {expected_amount}, got {}",

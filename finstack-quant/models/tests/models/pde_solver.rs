@@ -37,10 +37,21 @@ const LINUX_STEPPER_PIN: &[u64] = &[
 fn stepper_pin_values() -> Vec<u64> {
     let maturity = 1.0;
     let n_time = 100;
-    let grid = Grid1D::sinh_concentrated(50.0_f64.ln(), 200.0_f64.ln(), 101, 0.0, 0.15)
+    let grid = Grid1D::sinh_concentrated(3.912023005428146, 5.298317366548036, 101, 0.0, 0.15)
         .expect("valid grid");
     let mut out = Vec::new();
-    for is_call in [true, false] {
+    // QuantLib 1.43 BlackCalculator at S=80, 100 and 125. The exact
+    // replay pins below separately cover reproducibility across refactors.
+    for (is_call, prices) in [
+        (
+            true,
+            [1.385179684928006, 8.652528553942716, 27.345763949642336],
+        ),
+        (
+            false,
+            [18.87247945111876, 6.7309176491633105, 1.1630147061502163],
+        ),
+    ] {
         let pde = BlackScholesPde {
             sigma: 0.2,
             rate: 0.05,
@@ -61,8 +72,15 @@ fn stepper_pin_values() -> Vec<u64> {
                 .expect("solver")
                 .solve(&pde, maturity)
                 .expect("solve");
-            for spot in [80.0_f64, 100.0, 125.0] {
-                out.push(solution.interpolate(spot.ln()).to_bits());
+            for (log_spot, target) in [4.382026634673881, 4.605170185988092, 4.8283137373023015]
+                .into_iter()
+                .zip(prices)
+            {
+                let price = solution.interpolate(log_spot);
+                // 2.5 cents on a 100 strike covers interpolation and the
+                // first-order time error of the 100-step implicit scheme.
+                assert!((price - target).abs() < 0.025);
+                out.push(price.to_bits());
             }
         }
     }
@@ -159,8 +177,12 @@ fn linear_boundaries_preserve_affine_profile_on_nonuniform_grid() {
         .build()
         .expect("solver");
     let solution = solver.solve(&LinearBoundaryDiffusion, 0.1).expect("solve");
-    for (&x, &actual) in grid.points().iter().zip(&solution.values) {
-        let expected = 2.0 + 3.0 * x;
+    for ((&x, &actual), expected) in grid
+        .points()
+        .iter()
+        .zip(&solution.values)
+        .zip([2.0, 2.3, 3.2, 3.95, 5.0])
+    {
         assert!(
             (actual - expected).abs() < 1e-10,
             "x={x}, actual={actual}, expected={expected}"
@@ -261,7 +283,7 @@ fn solver_heat_equation_cn() {
         .expect("CN solve is unconditionally stable");
 
     let x = std::f64::consts::FRAC_PI_2;
-    let exact = (-0.5_f64).exp() * x.sin();
+    let exact = 0.6065306597126334;
     let computed = solution.interpolate(x);
     let error = (computed - exact).abs();
     assert!(error < 1e-4, "CN solver error: {error:.6e}");
@@ -322,10 +344,10 @@ fn w08_rannacher_american_put_price_matches_implicit_within_discretisation_error
     let sigma = 0.20_f64;
     let rate = 0.05_f64;
     let strike = 100.0_f64;
-    let spot = 100.0_f64; // ATM
+    let log_spot = 4.605170185988092; // ATM, spot 100
     let maturity = 1.0_f64;
-    let x_min = (50.0_f64).ln();
-    let x_max = (200.0_f64).ln();
+    let x_min = 3.912023005428146;
+    let x_max = 5.298317366548036;
     // Fine enough grid that discretisation error < 1%
     let n_space = 101_usize;
     let n_time = 100_usize;
@@ -341,7 +363,7 @@ fn w08_rannacher_american_put_price_matches_implicit_within_discretisation_error
 
     let payoff: Vec<f64> = grid.points()[1..n_space - 1]
         .iter()
-        .map(|&x| (strike - x.exp()).max(0.0))
+        .map(|&x| pde.terminal_condition(x))
         .collect();
 
     let rannacher_solver = Solver1D::builder()
@@ -353,7 +375,7 @@ fn w08_rannacher_american_put_price_matches_implicit_within_discretisation_error
     let rannacher_sol = rannacher_solver
         .solve(&pde, maturity)
         .expect("rannacher solve");
-    let rannacher_price = rannacher_sol.interpolate(spot.ln());
+    let rannacher_price = rannacher_sol.interpolate(log_spot);
 
     let implicit_solver = Solver1D::builder()
         .grid(grid)
@@ -364,7 +386,7 @@ fn w08_rannacher_american_put_price_matches_implicit_within_discretisation_error
     let implicit_sol = implicit_solver
         .solve(&pde, maturity)
         .expect("implicit solve");
-    let implicit_price = implicit_sol.interpolate(spot.ln());
+    let implicit_price = implicit_sol.interpolate(log_spot);
 
     assert!(
         rannacher_price.is_finite() && rannacher_price > 0.0,
@@ -375,7 +397,13 @@ fn w08_rannacher_american_put_price_matches_implicit_within_discretisation_error
         "Implicit price must be finite and positive, got {implicit_price}"
     );
 
-    let intrinsic = (strike - spot).max(0.0);
+    // QuantLib 1.43 QdFpAmericanEngine for this one-year put, checked
+    // against a 2000x2000 finite-difference grid. Both schemes use the
+    // same 0.5% coarse-grid budget as their pairwise comparison below.
+    for price in [rannacher_price, implicit_price] {
+        assert!((price / 6.0903664682123395 - 1.0).abs() < 0.005);
+    }
+    let intrinsic = 0.0;
     assert!(
         rannacher_price >= intrinsic - 1e-6,
         "Rannacher price {rannacher_price:.4} must be >= intrinsic {intrinsic:.4}"
@@ -498,8 +526,53 @@ fn neumann_preserves_linear_profile_on_nonuniform_grid() {
         .solve(&LinearNeumannDiffusion, 0.5)
         .expect("stationary Neumann problem must solve");
 
-    for (&x, &v) in grid.points().iter().zip(solution.values.iter()) {
-        let expected = 3.0f64.mul_add(x, 2.0);
+    // Independent affine ordinates on a uniform mesh in inverse-sinh
+    // coordinates with centre 0.4 and scale 0.1.
+    let profile = [
+        2.0,
+        2.13424331770644,
+        2.25445929915435,
+        2.36223020981148,
+        2.4589745149127,
+        2.54596554909556,
+        2.62434827584772,
+        2.69515435735181,
+        2.75931573307481,
+        2.8176768858213,
+        2.87100595669479,
+        2.9200048552605,
+        2.96531849797816,
+        3.00754329649976,
+        3.04723500755397,
+        3.08491604773632,
+        3.12108236948135,
+        3.15620998871726,
+        3.19076125011913,
+        3.22519091242305,
+        3.25995213389531,
+        3.29550243673626,
+        3.33230972892184,
+        3.37085846274105,
+        3.41165601108735,
+        3.45523934542775,
+        3.50218210334411,
+        3.55310213866848,
+        3.60866965358646,
+        3.66961601974201,
+        3.73674340444595,
+        3.81093532868673,
+        3.89316829590673,
+        3.98452464460017,
+        4.08620679389684,
+        4.19955306962979,
+        4.32605531918763,
+        4.46737854699537,
+        4.62538282906335,
+        4.80214779504034,
+        5.0,
+    ];
+    assert_eq!(solution.values.len(), profile.len());
+    for ((&x, &v), expected) in grid.points().iter().zip(&solution.values).zip(profile) {
         assert!(
             (v - expected).abs() < 1e-8,
             "linear profile not preserved at x={x}: got {v}, want {expected}"
@@ -522,10 +595,18 @@ impl PdeProblem1D for TimeVaryingDirichlet1D {
         -0.05
     }
     fn terminal_condition(&self, x: f64) -> f64 {
-        (100.0 - x.exp()).max(0.0)
+        BlackScholesPde {
+            sigma: 0.2,
+            rate: 0.05,
+            dividend: 0.0,
+            strike: 100.0,
+            is_call: false,
+        }
+        .terminal_condition(x)
     }
     fn lower_boundary(&self, t: f64) -> BoundaryCondition {
-        BoundaryCondition::Dirichlet(100.0 * (-0.05 * (1.0 - t)).exp())
+        // Prescribed time-varying Dirichlet data for the cache test.
+        BoundaryCondition::Dirichlet(t)
     }
     fn upper_boundary(&self, _t: f64) -> BoundaryCondition {
         BoundaryCondition::Dirichlet(0.0)
@@ -561,7 +642,57 @@ fn time_homogeneous_cache_refreshes_time_varying_boundaries_1d() {
         )
         .expect("uncached solve");
 
-    for (a, b) in cached.values.iter().zip(uncached.values.iter()) {
+    // Offline NumPy dense Crank-Nicolson propagator to power 40, with
+    // time and a constant appended to carry the linear boundary data.
+    // Allow 1e-10 for dense versus tridiagonal floating-point roundoff.
+    let profile = [
+        0.0,
+        12.412592316487352,
+        23.079508211928278,
+        31.57626485912683,
+        37.75323368580409,
+        41.71577612098763,
+        43.75188224781125,
+        44.23903883923023,
+        43.56046543389819,
+        42.04880284868043,
+        39.96102434999889,
+        37.47817740963969,
+        34.71970599089242,
+        31.763154881378142,
+        28.6632601621765,
+        25.467504707618897,
+        22.22711017724478,
+        19.003169238063904,
+        15.867779873888766,
+        12.900276749056506,
+        10.179324644244307,
+        7.772658096821278,
+        5.727141556879007,
+        4.062000613502548,
+        2.7672312279625593,
+        1.807556248555282,
+        1.1305470609740502,
+        0.6764154291216267,
+        0.38690273491615845,
+        0.21151070765084748,
+        0.11051232471917061,
+        0.055201581815697336,
+        0.026373102120499058,
+        0.012059285766267856,
+        0.00528170419304911,
+        0.002217685006069092,
+        0.0008934183130624967,
+        0.00034524763132211104,
+        0.00012678097196895191,
+        4.042199185275515e-05,
+        0.0,
+    ];
+    assert_eq!(cached.values.len(), profile.len());
+    assert_eq!(uncached.values.len(), profile.len());
+    for ((a, b), target) in cached.values.iter().zip(&uncached.values).zip(profile) {
+        assert!((a - target).abs() < 1e-10);
+        assert!((b - target).abs() < 1e-10);
         assert!((a - b).abs() < 1e-14, "cached {a} != uncached {b}");
     }
 }
@@ -570,14 +701,10 @@ fn time_homogeneous_cache_refreshes_time_varying_boundaries_1d() {
 /// the equity pricer's strike-concentrated grid.
 fn atm_american_put(space: usize, steps: usize) -> f64 {
     let (strike, sigma, rate, dividend, maturity) = (100.0_f64, 0.2_f64, 0.04, 0.02, 1.0_f64);
-    let spread = 5.0 * sigma * maturity.sqrt() + ((rate - dividend) * maturity).abs();
-    let ln_k = strike.ln();
-    let grid = Grid1D::sinh_concentrated(ln_k - spread, ln_k + spread, space, ln_k, 0.1)
+    // Independently tabulated log-price domain for this one-year put.
+    let ln_k = 4.605170185988092;
+    let grid = Grid1D::sinh_concentrated(3.585170185988092, 5.625170185988091, space, ln_k, 0.1)
         .expect("valid grid");
-    let payoff: Vec<f64> = grid.points()[1..grid.n() - 1]
-        .iter()
-        .map(|&x| (strike - x.exp()).max(0.0))
-        .collect();
     let pde = BlackScholesPde {
         sigma,
         rate,
@@ -585,6 +712,10 @@ fn atm_american_put(space: usize, steps: usize) -> f64 {
         strike,
         is_call: false,
     };
+    let payoff = grid.points()[1..grid.n() - 1]
+        .iter()
+        .map(|&x| pde.terminal_condition(x))
+        .collect();
     Solver1D::builder()
         .grid(grid)
         .rannacher(4, steps)

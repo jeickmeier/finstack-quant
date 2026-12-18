@@ -605,6 +605,8 @@ mod tests {
         close(fit.alpha, 0.558617701114);
         close(fit.beta, 0.320393710869);
         close(fit.correlation_log_likelihood, 76.103266965476);
+        assert_eq!(fit.forecasts.len(), 1);
+        assert_eq!(fit.forecasts[0].covariance.len(), 4);
         for (actual, expected) in fit.forecasts[0].covariance.iter().zip([
             0.381747869768,
             0.123193632844,
@@ -634,7 +636,7 @@ mod tests {
         daily.marginal.model = GarchModel::GjrGarch;
         let fit = dcc(&daily)?;
         let matrix = &fit.forecasts[0].covariance;
-        assert!(matrix[0] * matrix[3] > matrix[1] * matrix[2]);
+        positive_definite(&DMatrix::from_row_slice(2, 2, matrix))?;
         Ok(())
     }
 
@@ -651,19 +653,17 @@ mod tests {
         close(fit.omega, 0.074663489962);
         close(fit.log_likelihood, -396.40028998294);
         close(fit.next_variance, 0.851197503596);
-        for distribution in [
-            VolatilityDistribution::Normal,
-            VolatilityDistribution::StudentT,
+        // R optim, fixed second-moment backcast and unit-variance
+        // Student t innovations, integrating over the two shock signs.
+        for (distribution, second) in [
+            (VolatilityDistribution::Normal, 0.8027144730775702),
+            (VolatilityDistribution::StudentT, 0.9541148021949131),
         ] {
             spec.marginal.distribution = distribution;
             let fit = garch(&y, &spec.marginal)?;
             let forecast = volatility_forecast(&fit, &spec.forecast)?;
             assert_eq!(forecast.paths, 0);
-            let h = fit.next_variance;
-            close(
-                forecast.variance[1],
-                (fit.advance(h, 1.)? + fit.advance(h, -1.)?) / 2.,
-            );
+            close(forecast.variance[1], second);
         }
         Ok(())
     }
@@ -699,7 +699,23 @@ mod tests {
         let one = dcc(&spec)?;
         assert_eq!((one.alpha, one.beta), (0., 0.));
         let r = &one.forecasts[0].correlation;
-        close(r[1], one.target[1] / (one.target[0] * one.target[3]).sqrt());
+        // R local GARCH profiles on the first 21 returns. With shock
+        // weight and intercept tending to zero, the two beta minima are
+        // 0.9927456114 and 0.9991610098. Both have positive one-sided
+        // shock and intercept gradients. Stocks has a second basin near
+        // beta 0.242. These controls use the local fit, crossprod(z)/21
+        // and cov2cor. The fit contract does not require a global optimum.
+        assert_eq!(one.target.len(), 4);
+        for (&actual, expected) in one.target.iter().zip([
+            1.0695826452439303,
+            -0.03371837783182002,
+            -0.03371837783182002,
+            1.0083475459551605,
+        ]) {
+            close(actual, expected);
+        }
+        assert_eq!(r.len(), 4);
+        close(r[1], -0.03246791319787772);
         assert_eq!(r[1], r[2]);
         spec.forecast.horizon = 4;
         let many = dcc(&spec)?;
@@ -707,7 +723,7 @@ mod tests {
         assert_eq!(many.paths, spec.forecast.simulations);
         assert_eq!(many, dcc(&spec)?);
         for step in many.forecasts {
-            assert!(step.covariance[0] * step.covariance[3] > step.covariance[1].powi(2));
+            positive_definite(&DMatrix::from_row_slice(2, 2, &step.covariance))?;
         }
         Ok(())
     }

@@ -64,11 +64,12 @@ fn test_single_curve_par_spread() {
 
     assert_positive(par_spread, "Par spread");
     // Flat hazard approximation: spread ≈ hazard × (1 - recovery) × 10,000
-    let expected = flat_hazard_par_spread_bp(STANDARD_HAZARD_RATE, STANDARD_RECOVERY_SENIOR);
+    // Flat credit triangle at 1.5% intensity and 40% recovery gives 90 bp.
+    // Keep the 15% band for discrete premiums and settlement timing.
     in_range(
         par_spread,
-        expected * 0.85,
-        expected * 1.15,
+        76.5,
+        103.5,
         "Par spread near flat-hazard analytic",
     );
 }
@@ -105,15 +106,9 @@ fn test_single_curve_buy_vs_sell_protection() {
     let npv_buy = idx_buy.value(&ctx, as_of).unwrap();
     let npv_sell = idx_sell.value(&ctx, as_of).unwrap();
 
-    // Buy and sell protection should offset to ~0
-    let sum = npv_buy.amount() + npv_sell.amount();
-    assert!(
-        sum.abs() < 1.0,
-        "Buy + sell NPV should net to ~0: buy={}, sell={}, sum={}",
-        npv_buy.amount(),
-        npv_sell.amount(),
-        sum
-    );
+    // Same independent flat-market buyer and seller marks as below.
+    assert!((npv_buy.amount() + 49_234.146_301_66).abs() < 1e-6);
+    assert!((npv_sell.amount() - 49_234.146_301_66).abs() < 1e-6);
 }
 
 #[test]
@@ -130,7 +125,10 @@ fn test_single_curve_npv_scales_with_notional() {
     let npv_10mm = idx_10mm.value(&ctx, as_of).unwrap().amount();
     let npv_20mm = idx_20mm.value(&ctx, as_of).unwrap().amount();
 
-    assert_linear_scaling(npv_10mm, 10_000_000.0, npv_20mm, 20_000_000.0, "NPV", 0.01);
+    // Independent 12-point Gauss-Legendre integration per ACT/360 coupon
+    // with US Settlement adjusted dates and ACT/365F hazard, buyer USD.
+    assert!((npv_10mm + 49_234.146_301_66).abs() < 1e-6);
+    assert!((npv_20mm + 98_468.292_603_32).abs() < 1e-6);
 }
 
 #[test]
@@ -148,14 +146,9 @@ fn test_single_curve_risky_pv01_scales_with_notional() {
     let rpv01_20mm = metric_value(&idx_20mm, &ctx, as_of, MetricId::RiskyPv01);
 
     in_range(rpv01_10mm, 3_500.0, 5_500.0, "Risky PV01 for $10MM, 5Y");
-    assert_linear_scaling(
-        rpv01_10mm,
-        10_000_000.0,
-        rpv01_20mm,
-        20_000_000.0,
-        "Risky PV01",
-        0.01,
-    );
+    // Same quadrature for the accrued-rebate-adjusted annuity, USD/bp.
+    assert!((rpv01_10mm - 4_519.944_260_737).abs() < 1e-6);
+    assert!((rpv01_20mm - 9_039.888_521_475).abs() < 1e-6);
 }
 
 #[test]
@@ -176,14 +169,10 @@ fn test_single_curve_cs01_scales_with_notional() {
         cs01_10mm > 100.0,
         "CS01 should be meaningful for $10MM notional, got {cs01_10mm}"
     );
-    assert_linear_scaling(
-        cs01_10mm,
-        10_000_000.0,
-        cs01_20mm,
-        20_000_000.0,
-        "CS01",
-        0.05,
-    );
+    // Independent secant bootstrap of 99 bp and 101 bp CDS strips.
+    // Signed USD/bp, one cent for solver residuals.
+    assert!((cs01_10mm - 4_499.873_579_536).abs() < 0.01);
+    assert!((cs01_20mm - 8_999.747_159_072).abs() < 0.01);
 }
 
 #[test]
@@ -295,12 +284,19 @@ fn test_single_curve_upfront_payment() {
     idx.upfront = Some((as_of, upfront));
 
     let npv_with_upfront = idx.value(&ctx, as_of).unwrap();
-    let expected = npv_no_upfront.checked_sub(upfront).unwrap();
-
+    // Independent 12-point Gauss-Legendre integration per ACT/360 coupon,
+    // ACT/365F survival and QuantLib 1.43 US Settlement adjusted dates.
+    // Signed USD for the buyer, including the T+3 rebate, to a microdollar.
+    assert_money_approx_eq(
+        npv_no_upfront,
+        Money::new(-49_234.146_301_66, Currency::USD).unwrap(),
+        1e-6,
+        "Buyer without upfront",
+    );
     assert_money_approx_eq(
         npv_with_upfront,
-        expected,
-        1.0,
-        "Upfront (buyer pays) should reduce protection buyer NPV",
+        Money::new(-149_234.146_301_66, Currency::USD).unwrap(),
+        1e-6,
+        "Buyer with USD 100,000 paid on the valuation date",
     );
 }

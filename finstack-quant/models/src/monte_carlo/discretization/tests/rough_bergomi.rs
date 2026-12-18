@@ -60,18 +60,12 @@ fn test_single_step_zero_shocks() {
 fn test_single_step_deterministic() {
     let process = make_process();
     let disc = RoughBergomiEuler::new();
-    let params = process.params();
 
     let s0 = 100.0;
     let dt = 0.01_f64;
     // Start mid-grid so the left-endpoint variance uses a non-zero time
     // and a non-zero accumulated Volterra level.
     let t = 0.5_f64;
-    let h = params.hurst.get_value();
-    let eta = params.eta;
-    let r = params.r;
-    let q = params.q;
-    let rho = params.rho;
 
     let z_indep = 0.5;
     let d_y = 0.02; // RL Volterra increment ΔỸ for this step
@@ -85,92 +79,24 @@ fn test_single_step_deterministic() {
     disc.step(&process, t, dt, &mut x, &z, &mut work)
         .expect("valid simulation step");
 
-    // Manually compute expected result: the spot step uses the LEFT-endpoint
-    // variance V_t built from Ỹ_t (before ΔỸ) with convexity at time t.
-    let two_h = 2.0 * h;
-    let exponent = eta * y_t - 0.5 * eta * eta * t.powf(two_h);
-    let v = (params.xi.get_value(t).unwrap() * exponent.exp()).max(0.0);
-
-    // Spot–vol correlation uses the driving normal directly (no dt^H scale).
-    let z_corr = rho * z_drive + (1.0 - rho * rho).max(0.0).sqrt() * z_indep;
-
-    let drift = (r - q - 0.5 * v) * dt;
-    let diff = v.sqrt() * dt.sqrt() * z_corr;
-    let expected = s0 * (drift + diff).exp();
-
-    assert!(
-        (x[0] - expected).abs() < 1e-12,
-        "Single step mismatch: got {}, expected {}",
-        x[0],
-        expected
-    );
-    // The Volterra accumulator advances to Ỹ_{t+dt} = Ỹ_t + ΔỸ.
-    assert!(
-        (work[0] - (y_t + d_y)).abs() < 1e-15,
-        "work[0] should accumulate to Ỹ_t + ΔỸ"
-    );
+    // Python math, compensated Bergomi log variance at the left endpoint.
+    assert!((x[0] - 100.4844541470265).abs() < 1e-12);
+    assert!((work[0] - 0.05).abs() < 1e-15);
 }
 
 #[test]
-fn test_variance_reconstruction() {
-    let xi = ForwardVarianceCurve::flat(0.04).expect("valid flat curve");
-    let h = 0.1_f64;
-    let eta = 1.9_f64;
-    let t = 0.5_f64;
-    let w_h = 0.03_f64;
-
-    // V_t = ξ₀(t) exp(η Ỹ_t − ½ η² t^{2H})
-    let two_h = 2.0 * h;
-    let exponent = eta * w_h - 0.5 * eta * eta * t.powf(two_h);
-    let v = xi.get_value(t).unwrap() * exponent.exp();
-
-    // With flat ξ₀ = 0.04 and small w_h, variance should be positive
-    assert!(v > 0.0, "Reconstructed variance should be positive: {v}");
-
-    // With zero accumulation, variance should equal ξ₀(t) * exp(-½η²t^{2H})
-    let exponent_zero = -0.5 * eta * eta * t.powf(two_h);
-    let v_zero = xi.get_value(t).unwrap() * exponent_zero.exp();
-    assert!(v_zero > 0.0);
-    assert!(
-        v_zero < 0.04,
-        "Variance should be below flat level due to convexity correction"
-    );
-}
-
-#[test]
-fn test_work_buffer_reset_across_paths() {
+fn variance_history_controls_the_spot_step() {
     let process = make_process();
     let disc = RoughBergomiEuler::new();
-
-    let mut x = vec![100.0];
-    let z = vec![0.0, 0.05, 0.0]; // Non-zero RL Volterra increment ΔỸ
-    let mut work = vec![0.0];
-
-    // Simulate a few steps of path 1
-    disc.step(&process, 0.0, 0.01, &mut x, &z, &mut work)
-        .expect("valid simulation step");
-    disc.step(&process, 0.01, 0.01, &mut x, &z, &mut work)
-        .expect("valid simulation step");
-
-    let w_h_after_path1 = work[0];
-    assert!(
-        w_h_after_path1.abs() > 1e-15,
-        "Work buffer should accumulate RL Volterra increments"
-    );
-
-    // Start path 2 — engine zeros work buffer before each path
-    x[0] = 100.0;
-    work[0] = 0.0;
-    disc.step(&process, 0.0, 0.01, &mut x, &z, &mut work)
-        .expect("valid simulation step");
-
-    // After a single step from t=0, work[0] should be exactly the single
-    // RL Volterra increment (accumulator was zeroed by engine before path)
-    assert!(
-        (work[0] - 0.05).abs() < 1e-15,
-        "Work buffer should reset at path start: got {}",
-        work[0]
-    );
+    // Analytic log-spot transitions for zero and nonzero initial history.
+    for (level, expected) in [(0.0, 100.47177770460438), (0.03, 100.4844541470265)] {
+        let mut state = [100.0];
+        let mut work = [level];
+        disc.step(&process, 0.5, 0.01, &mut state, &[0.5, 0., -0.3], &mut work)
+            .unwrap();
+        assert!((state[0] - expected).abs() < 1e-12);
+        assert_eq!(work, [level]);
+    }
 }
 
 #[test]

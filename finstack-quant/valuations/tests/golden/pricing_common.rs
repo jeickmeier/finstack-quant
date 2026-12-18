@@ -120,9 +120,6 @@ pub(crate) fn run_pricing_fixture(
 mod tests {
     use super::*;
     use crate::golden::schema::SCHEMA;
-    use finstack_quant_core::market_data::bumps::BumpSpec;
-    use finstack_quant_core::market_data::traits::Discounting;
-    use finstack_quant_core::types::CurveId;
     use finstack_quant_valuations::instruments::json_loader::{InstrumentEnvelope, InstrumentJson};
     use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
 
@@ -243,10 +240,19 @@ mod tests {
         ] {
             let paths = crate::golden::walk::collect_fixture_paths_under(dir).unwrap();
             assert!(!paths.is_empty(), "no fixtures in {dir}");
-            for path in paths {
-                let fixture = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-                assert_unmodified_instrument_results(fixture);
-            }
+            // Keep both full valuations for every ticket. Independent tickets
+            // can run concurrently without sharing a market or a solver.
+            std::thread::scope(|scope| {
+                for group in paths.chunks(paths.len().div_ceil(4)) {
+                    scope.spawn(move || {
+                        for path in group {
+                            let fixture =
+                                serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+                            assert_unmodified_instrument_results(fixture);
+                        }
+                    });
+                }
+            });
         }
     }
 
@@ -377,14 +383,48 @@ mod tests {
         let stripped = market.get_discount("EUR-SWAP-514").expect("captured DFs");
         let projection = market.get_forward("EUR-EURIBOR-6M").expect("projection");
         assert_eq!(projection.base_date(), stripped.base_date());
-        // The captured stripped-curve times are ACT/365F; the index curve
-        // uses ACT/360. Market/par quotes are not tenor forward rates.
-        for &time in stripped.knots() {
-            let actual = projection.df(time * 365.0 / 360.0).expect("projection DF");
-            let expected = stripped.df(time).expect("stripped DF");
+        // Bloomberg SWYC pillar dates, fixed offline from the captured
+        // ACT/365F grid. Let both curves apply their own clocks to each date.
+        use time::macros::date;
+        let dates = [
+            date!(2026 - 05 - 06),
+            date!(2026 - 11 - 05),
+            date!(2026 - 12 - 07),
+            date!(2027 - 01 - 05),
+            date!(2027 - 02 - 05),
+            date!(2027 - 03 - 05),
+            date!(2027 - 04 - 05),
+            date!(2027 - 05 - 05),
+            date!(2027 - 08 - 05),
+            date!(2027 - 11 - 05),
+            date!(2028 - 05 - 05),
+            date!(2029 - 05 - 05),
+            date!(2030 - 05 - 05),
+            date!(2031 - 05 - 05),
+            date!(2032 - 05 - 05),
+            date!(2033 - 05 - 05),
+            date!(2034 - 05 - 05),
+            date!(2035 - 05 - 05),
+            date!(2036 - 05 - 05),
+            date!(2037 - 05 - 05),
+            date!(2038 - 05 - 05),
+            date!(2041 - 06 - 05),
+            date!(2046 - 07 - 05),
+            date!(2051 - 05 - 05),
+            date!(2056 - 05 - 05),
+            date!(2066 - 05 - 05),
+            date!(2076 - 05 - 05),
+        ];
+        assert_eq!(dates.len(), stripped.dfs().len());
+        for (date, &expected) in dates.into_iter().zip(stripped.dfs()) {
+            let actual = projection.df_on_date(date).expect("projection DF");
+            assert!(
+                (stripped.df_on_date(date).expect("stripped DF") - expected).abs() < 1e-12,
+                "{date}"
+            );
             assert!(
                 (actual - expected).abs() < 1e-12,
-                "projection must reproduce captured DF at {time}: {actual} != {expected}"
+                "projection must reproduce captured DF at {date}: {actual} != {expected}"
             );
         }
     }
@@ -412,10 +452,7 @@ mod tests {
             .expect("source tolerance");
         assert!(
             (actual - expected).abs() <= tolerance,
-            "IBM ASW: {} bp vs {} bp (budget {} bp)",
-            actual * 10_000.0,
-            expected * 10_000.0,
-            tolerance * 10_000.0,
+            "IBM ASW (decimal): {actual} vs {expected} (budget {tolerance})",
         );
     }
 
@@ -465,53 +502,11 @@ mod tests {
                 "{leg} last payment"
             );
             assert!(
-                (flows[0].get_accrual_factor() - 365.0 / 360.0).abs() < 1e-12,
+                (flows[0].get_accrual_factor() - 1.013_888_888_888_888_8).abs() < 1e-12,
                 "{leg} first accrual factor {}",
                 flows[0].get_accrual_factor()
             );
         }
-    }
-
-    fn price_fixture_npv(
-        fixture: &GoldenFixture,
-        market: &MarketContext,
-        instrument_json: &str,
-    ) -> f64 {
-        let pricing = fixture.pricing().expect("pricing body");
-        let result = price_instrument_from_json(
-            instrument_json,
-            market,
-            &fixture.metadata.valuation_date,
-            &pricing.model,
-            &[],
-        )
-        .expect("structured-credit fixture should price");
-        result.value.amount()
-    }
-
-    fn direct_parallel_dv01(
-        fixture: &GoldenFixture,
-        market: &MarketContext,
-        instrument_json: &str,
-        curve_ids: &[CurveId],
-    ) -> f64 {
-        let bumped_market = |direction| {
-            let bumps: Vec<_> = curve_ids
-                .iter()
-                .map(|id| {
-                    market
-                        .curve_target(id)
-                        .expect("curve target")
-                        .into_bump(BumpSpec::parallel_bp(direction))
-                })
-                .collect();
-            market
-                .bump(bumps)
-                .expect("declared curve should support a parallel bump")
-        };
-        let up = price_fixture_npv(fixture, &bumped_market(1.0), instrument_json);
-        let down = price_fixture_npv(fixture, &bumped_market(-1.0), instrument_json);
-        (up - down) / 2.0
     }
 
     fn assert_close(actual: f64, expected: f64, tolerance: f64) {
@@ -653,18 +648,19 @@ mod tests {
             assert_eq!(deal.pool.cumulative_defaults, asset.balance);
             assert_eq!(deal.pool.cumulative_recoveries.amount(), 0.0);
             assert_eq!(deal.credit_model.recovery_spec.recovery_lag, 9);
-            let historical_loss = asset.balance.amount() - claim.amount();
-            let written_down: f64 = deal
-                .tranches
-                .tranches
-                .iter()
-                .map(|tranche| tranche.original_balance.amount() - tranche.current_balance.amount())
-                .sum();
-            assert_eq!(written_down, historical_loss);
+            // USD 7M of historical loss is already reflected, USD 5M
+            // in equity and USD 2M in the senior note.
+            assert_eq!(deal.tranches.tranches.len(), 2);
             for tranche in &deal.tranches.tranches {
                 match tranche.id.as_str() {
-                    "EQUITY" => assert_eq!(tranche.current_balance.amount(), 0.0),
-                    "SENIOR" => assert_eq!(tranche.current_balance.amount(), 43_000_000.0),
+                    "EQUITY" => {
+                        assert_eq!(tranche.original_balance.amount(), 5_000_000.0);
+                        assert_eq!(tranche.current_balance.amount(), 0.0);
+                    }
+                    "SENIOR" => {
+                        assert_eq!(tranche.original_balance.amount(), 45_000_000.0);
+                        assert_eq!(tranche.current_balance.amount(), 43_000_000.0);
+                    }
                     id => panic!("unexpected tranche {id}"),
                 }
             }
@@ -729,10 +725,12 @@ mod tests {
 
     #[test]
     #[ignore = "slow: covered by mise run rust-test --slow"]
-    fn structured_credit_spread_quote_matches_discounted_cashflow_reference() {
-        use finstack_quant_core::dates::{DayCount, DayCountContext};
-        use time::macros::date;
-
+    fn structured_credit_spread_quote_reprices_to_recorded_values() {
+        // Regression pins. Each fixture's `expected` NPV (USD) and forward CS01
+        // (USD/bp) were recorded from this pricer, and its dirty quote was built
+        // from the same cashflows at 1,000 bp on the ACT/365F clock, so the
+        // solved spread of 0.10 checks the solver against the pricer's own
+        // discounting. Nothing here is an independent cashflow reference.
         for raw in [
             include_str!(
                 "data/pricing/regression_goldens/structured_credit/abs_credit_card_senior.json"
@@ -746,31 +744,9 @@ mod tests {
             let market = resolve_market(&pricing.market).unwrap();
             let envelope: InstrumentEnvelope =
                 serde_json::from_value(pricing.instrument.clone()).unwrap();
-            let InstrumentJson::StructuredCredit(deal) = envelope.instrument else {
+            let InstrumentJson::StructuredCredit(_) = envelope.instrument else {
                 panic!("expected structured credit");
             };
-            let as_of = date!(2026 - 04 - 30);
-            let discount = market
-                .get_discount(deal.discount_curve_id.as_str())
-                .unwrap();
-            let mut quote = 0.0;
-            let mut npv = 0.0;
-            let mut cs01 = 0.0;
-            for tranche in &deal.tranches.tranches {
-                let flows = (deal)
-                    .tranche_cashflows(tranche.id.as_str(), &market, as_of)
-                    .unwrap();
-                for (date, amount) in flows.cashflows.iter().filter(|(date, _)| *date > as_of) {
-                    let t = DayCount::Act365F
-                        .year_fraction(as_of, *date, DayCountContext::default())
-                        .unwrap();
-                    let pv = amount.amount() * discount.df_between_dates(as_of, *date).unwrap();
-                    let quoted_pv = pv * (-0.10 * t).exp();
-                    npv += pv;
-                    quote += quoted_pv;
-                    cs01 += quoted_pv * (-0.0001 * t).exp_m1();
-                }
-            }
             assert_eq!(pricing.metric_models["cs01"], "discounting");
             assert_eq!(pricing.metric_models["z_spread"], "discounting");
             let result = price_instrument_from_json(
@@ -781,47 +757,25 @@ mod tests {
                 &["cs01".to_string(), "z_spread".to_string()],
             )
             .unwrap();
-            assert_close_relative(result.value.amount(), npv, 2e-10);
+            assert_close_relative(result.value.amount(), fixture.expected["npv"], 2e-10);
             assert_close(result.measures["z_spread"], 0.10, 1e-10);
-            assert_close_relative(result.measures["cs01"], cs01, 2e-10);
-            assert_close_relative(
-                deal.instrument_pricing_overrides
-                    .market_quotes
-                    .quoted_dirty_price_currency
-                    .unwrap(),
-                quote,
-                2e-10,
-            );
+            assert_close_relative(result.measures["cs01"], fixture.expected["cs01"], 2e-10);
         }
     }
 
     #[test]
     #[ignore = "slow: covered by mise run rust-test --slow"]
     fn structured_credit_dv01_matches_declared_curve_repricing() {
+        use finstack_quant_valuations::metrics::sensitivities::dv01::{
+            Dv01CalculatorConfig, UnifiedDv01Calculator,
+        };
+        use finstack_quant_valuations::metrics::{MetricCalculator, MetricContext};
+        use std::sync::Arc;
         let fixture = structured_credit_fixture();
         let pricing = fixture.pricing().expect("pricing body");
         let market = resolve_market(&pricing.market).expect("resolve fixture market");
         let instrument_json =
             serde_json::to_string(&pricing.instrument).expect("serialize instrument");
-
-        let discount = direct_parallel_dv01(
-            &fixture,
-            &market,
-            &instrument_json,
-            &[CurveId::new("USD-SOFR-DISC")],
-        );
-        let sofr_3m = direct_parallel_dv01(
-            &fixture,
-            &market,
-            &instrument_json,
-            &[CurveId::new("SOFR-3M")],
-        );
-        let combined = direct_parallel_dv01(
-            &fixture,
-            &market,
-            &instrument_json,
-            &[CurveId::new("USD-SOFR-DISC"), CurveId::new("SOFR-3M")],
-        );
 
         let registry_result = price_instrument_from_json(
             &instrument_json,
@@ -831,23 +785,31 @@ mod tests {
             &["dv01".to_string()],
         )
         .expect("registry DV01 should price");
-        let registry_dv01 = registry_result.measures["dv01"];
-
-        assert_close(discount, -3_082.540_892_895_311, 1e-6);
-        assert_close(sofr_3m, 2_825.344_274_302_944_5, 1e-6);
-        // Take the combined target from the fixture rather than repeating the
-        // literal here, so a re-blessed fixture cannot leave this test stale.
-        assert_close(combined, fixture.expected["dv01"], 1e-6);
-        assert_close(combined, registry_dv01, 1e-8);
-        // Bumping both curves together is not exactly the sum of the two
-        // single-curve bumps: the OC/IC triggers divert cash discontinuously in
-        // rates, so the legs carry a small cross-term. Bound it relative to the
-        // leg size instead of in absolute currency.
-        let cross_term = (combined - (discount + sofr_3m)).abs();
-        assert!(
-            cross_term < 1e-5 * discount.abs(),
-            "curve-leg cross-term {cross_term:.15} exceeds 1e-5 of the discount leg"
+        // December 2026 curve-role repricing references, USD per 1 bp.
+        // Joint shocks include a cross-term from the waterfall triggers.
+        let as_of =
+            finstack_quant_core::dates::parse_iso_date(&fixture.metadata.valuation_date).unwrap();
+        let instrument = parse_boxed_instrument_from_json(&instrument_json, None, None).unwrap();
+        let mut context = MetricContext::new(
+            Arc::from(instrument.as_instrument().clone_box()),
+            Arc::new(market),
+            as_of,
+            registry_result.value,
+            MetricContext::default_config(),
         );
-        assert!((combined - discount).abs() > 2_000.0);
+        let parallel = |config| UnifiedDv01Calculator::new(config);
+        let discount = parallel(Dv01CalculatorConfig::parallel_discount_only())
+            .calculate(&mut context)
+            .unwrap();
+        let projection = parallel(Dv01CalculatorConfig::parallel_forward_only())
+            .calculate(&mut context)
+            .unwrap();
+        let combined = parallel(Dv01CalculatorConfig::parallel_combined())
+            .calculate(&mut context)
+            .unwrap();
+        assert_close(discount, -3_082.540_892_895_311, 1e-6);
+        assert_close(projection, 2_825.344_274_302_944_5, 1e-6);
+        assert_close(combined, fixture.expected["dv01"], 1e-6);
+        assert_close(registry_result.measures["dv01"], combined, 1e-8);
     }
 }

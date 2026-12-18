@@ -84,26 +84,15 @@ fn scheduled_funding_starts_at_accrual_start_not_cms_fixing() {
     let flow = &swap
         .funding_leg_flows(&market, as_of, true)
         .expect("no premature fixing required")[0];
-    let forward = market.get_forward("USD-FUND").expect("forward");
-    let accrual = DayCount::Act360
-        .year_fraction(start, end, DayCountContext::default())
-        .expect("accrual");
-    let growth = forward.df_on_date(start).expect("start projection DF")
-        / forward.df_on_date(end).expect("end projection DF")
-        - 1.0;
-    let expected_cashflow = 100_000_000.0 * growth;
-    let curve_accrual = forward
-        .day_count()
-        .year_fraction(start, end, DayCountContext::default())
-        .expect("curve accrual");
-    assert!((growth / accrual - growth / curve_accrual).abs() > 1e-6);
+    // Offline USD growth from the sloped ACT/365F log-linear
+    // projection factors at days 1 and 93, applied to the ACT/360 period.
+    let expected_cashflow = 1_787_941.797_597_359;
     assert!((flow.get_amount().amount() - expected_cashflow).abs() < 1e-7);
-    let discount = market.get_discount("USD-OIS").expect("discount");
-    let df = discount.as_ref().df_between_dates(as_of, end).expect("df");
     let pv = CmsSwapPricer
         .pv_funding_leg(&swap, &market, as_of)
         .expect("funding pv");
-    assert!((pv - expected_cashflow * df).abs() < 1e-7);
+    // Discount for 93 days at 3%.
+    assert!((pv - 1_774_327.164_702_514_4).abs() < 1e-7);
 }
 
 #[test]
@@ -150,19 +139,16 @@ fn scheduled_funding_keeps_unadjusted_boundaries_and_adjusted_payments() {
     let flows = swap
         .funding_leg_flows(&market, as_of, true)
         .expect("funding flows");
-    let discount = market.get_discount("USD-OIS").expect("discount");
-    let mut expected_pv = 0.0;
+    // Offline USD value for 91 and 92 days at 8% ACT/360, paid
+    // August 29 and November 28 at 3% ACT/365F.
+    let expected_pv = 4_052_733.014_815_768;
+    assert_eq!(flows.len(), 2);
     for (flow, period) in flows.iter().zip(periods) {
         let accrual = flow.get_accrual().as_ref().expect("accrual metadata");
         assert_eq!(accrual.get_start(), period.accrual_start);
         assert_eq!(accrual.get_end(), period.accrual_end);
         assert_eq!(flow.get_date(), period.payment_date);
         assert_eq!(flow.get_reset_date(), Some(period.reset_date));
-        expected_pv += flow.get_amount().amount()
-            * discount
-                .as_ref()
-                .df_between_dates(as_of, flow.get_date())
-                .expect("df");
     }
     let actual = CmsSwapPricer
         .pv_funding_leg(&swap, &market, as_of)
@@ -227,18 +213,8 @@ fn floating_funding_leg_includes_first_coupon_period() {
         .pv_funding_leg(&swap, &market, as_of)
         .expect("funding leg PV should compute");
 
-    let fwd = market
-        .get_forward("USD-LIBOR-3M")
-        .expect("forward curve should exist");
-    let first_rate = fwd
-        .as_ref()
-        .rate_between_dates(as_of, date(2025, 4, 1), 0.25)
-        .expect("first rate");
-    let second_rate = fwd
-        .as_ref()
-        .rate_between_dates(date(2025, 4, 1), date(2025, 7, 1), 0.25)
-        .expect("second rate");
-    let expected = swap.notional.amount() * (first_rate + second_rate) * 0.25;
+    // 90 and 91 ACT/360 days of 5% continuous growth at zero discount.
+    let expected = 25_297.548_744_149_9;
     assert!(
         (pv - expected).abs() < 1e-8,
         "expected funding PV {expected}, got {pv}"
@@ -485,12 +461,8 @@ fn seasoned_cms_coupon_uses_recorded_fixing() {
     let pv = CmsSwapPricer
         .pv_cms_leg(&swap, &market, as_of, 1.0)
         .expect("seasoned CMS leg PV");
-    let df = market
-        .get_discount("USD-OIS")
-        .expect("discount curve")
-        .df_between_dates(as_of, pay)
-        .expect("df");
-    let expected = observed * 0.25 * df * 1_000_000.0;
+    // USD 10,300 known coupon payable in 59 days at 3% ACT/365F.
+    let expected = 10_250.172_965_931_828;
     assert!(
         (pv - expected).abs() < 0.01,
         "seasoned coupon must use the recorded fixing: expected {expected}, got {pv}"
@@ -564,20 +536,9 @@ fn cms_floor_priced_as_embedded_floorlet_not_mean_clamp() {
         "an ITM CMS floor must increase the leg value: floored={pv_floored}, \
          unfloored={pv_unfloored}"
     );
-    // The gap must exceed pure intrinsic — time value must be present.
-    // Compute intrinsic against the actual discount factor and unfloored PV.
-    let df = market
-        .get_discount("USD-OIS")
-        .expect("disc")
-        .df_between_dates(as_of, date(2026, 4, 1))
-        .expect("df");
-    let intrinsic_gap = (0.04_f64 * 0.25 * 1_000_000.0 * df - pv_unfloored).max(0.0);
-    let gap = pv_floored - pv_unfloored;
-    assert!(
-        gap > intrinsic_gap + 50.0,
-        "floored-vs-unfloored gap ({gap:.2}) must exceed pure intrinsic \
-         ({intrinsic_gap:.2}) by time value (embedded floorlet, not clamp)"
-    );
+    // The discounted USD 10,000 minimum is 9,632.93381135.
+    // At least USD 50 of option time value must remain above it.
+    assert!(pv_floored > 9_682.933_811_350_595 && pv_floored > pv_unfloored + 50.0);
 }
 
 // Static replication (Andersen-Piterbarg)
@@ -667,17 +628,10 @@ fn replication_exceeds_hagan_for_long_tenor_high_vol() {
         "static replication must add positive CMS convexity: repl={repl}, linear={linear}"
     );
 
-    // Gap in rate terms: PV / (accrual × notional × df). Use df ≈ 1 bound;
-    // require > 0.5bp and < 100bp (sanity).
-    let gap_rate = (repl - hagan) / (0.25 * 1_000_000.0);
+    // 0.5–100 bp on the USD 250,000 accrued notional.
     assert!(
-        gap_rate > 0.5e-4,
-        "long-tenor/high-vol replication must exceed first-order Hagan by \
-         a material margin: repl={repl}, hagan={hagan}, gap={gap_rate:.6}"
-    );
-    assert!(
-        gap_rate < 100.0e-4,
-        "replication-vs-Hagan gap implausibly large: repl={repl}, hagan={hagan}"
+        repl > hagan + 12.5 && repl < hagan + 2_500.0,
+        "repl={repl}, hagan={hagan}"
     );
 }
 

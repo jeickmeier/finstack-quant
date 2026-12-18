@@ -287,8 +287,9 @@ fn bench_fx_option_greeks(c: &mut Criterion) {
                     .expect("exercised exchange Greeks")
             },
             |result| {
-                // The base curve interpolates linearly from 1 to 0.95 in ten years.
-                let expected = 1_000_000.0 * (1.0 - 0.05 / (10.0 * 365.0));
+                // Decimal ACT/365F interpolation of a EUR 1m delivery in one
+                // day on the linear 1.00 to 0.95 ten-year curve, in EUR.
+                let expected = 999_986.301_369_863;
                 let delta = result.metric(MetricId::Delta).unwrap();
                 assert!((delta - expected).abs() < 1e-7);
                 assert_eq!(result.metric(MetricId::Gamma), Some(0.0));

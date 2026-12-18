@@ -46,9 +46,9 @@ fn create_cds_index_single_curve(tenor_years: i32) -> CdsIndex {
 }
 
 fn create_cds_index_constituents(tenor_years: i32, num_names: usize) -> CdsIndex {
-    let mut index = create_cds_index_single_curve(tenor_years);
+    let index = create_cds_index_single_curve(tenor_years);
 
-    let weight = 1.0 / (num_names as f64);
+    assert_eq!(num_names, 50);
     let mut constituents = Vec::with_capacity(num_names);
 
     for i in 0..num_names {
@@ -58,14 +58,12 @@ fn create_cds_index_constituents(tenor_years: i32, num_names: usize) -> CdsIndex
                 credit_curve_id: format!("HAZARD-{:03}", i + 1).into(),
                 recovery_rate: 0.40,
             },
-            weight,
+            weight: 0.02,
             defaulted: false,
         });
     }
 
-    index.constituents = constituents;
-    index.pricing = IndexPricing::Constituents;
-    index
+    index.with_constituents(constituents)
 }
 
 fn create_market_single_curve() -> MarketContext {
@@ -89,12 +87,7 @@ fn create_market_single_curve() -> MarketContext {
     let hazard = HazardCurve::builder("CDX-HAZARD")
         .base_date(base)
         .recovery_rate(0.40)
-        .knots([
-            (1.0, 0.0120 / 0.60),
-            (3.0, 0.0150 / 0.60),
-            (5.0, 0.0180 / 0.60),
-            (10.0, 0.0210 / 0.60),
-        ])
+        .knots([(1.0, 0.02), (3.0, 0.025), (5.0, 0.03), (10.0, 0.035)])
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .build()
         .unwrap();

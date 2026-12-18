@@ -89,14 +89,11 @@ fn test_term_loan_yields_with_callability() {
     let ytc = *result.measures.get("ytc").unwrap();
     let ytw = *result.measures.get("ytw").unwrap();
 
-    // Sanity: yields are finite and positive in this setup
-    assert!(ytm.is_finite() && ytm > 0.0);
-    assert!(ytc.is_finite() && ytc > 0.0);
-    assert!(ytw.is_finite() && ytw > 0.0);
-
-    // YTW must be the min of YTM and YTC (maturity vs first call)
-    assert!(ytw <= ytm + 1e-12);
-    assert!(ytw <= ytc + 1e-12);
+    // Independent ACT/360 XIRRs on the settlement value from a 100-step
+    // Ho-Lee rollback with a standing 101 call. The 2027 call is worst.
+    assert!((ytm - 0.055_380_076_135).abs() < 1e-9, "{ytm}");
+    assert!((ytc - 0.055_311_879_444).abs() < 1e-9, "{ytc}");
+    assert!((ytw - 0.055_311_879_444).abs() < 1e-9, "{ytw}");
 }
 
 #[test]
@@ -130,21 +127,12 @@ fn test_term_loan_yields_to_horizons() {
     let yt3y = *result.measures.get("yt3y").unwrap();
     let yt4y = *result.measures.get("yt4y").unwrap();
 
-    // All finite and positive
-    for y in [ytm, yt2y, yt3y, yt4y] {
-        assert!(y.is_finite() && y > 0.0);
-    }
-
-    // Horizon yields should be reasonably close in this setup
-    let min_y = yt2y.min(yt3y).min(yt4y);
-    let max_y = yt2y.max(yt3y).max(yt4y);
-    assert!(
-        max_y - min_y < 0.02,
-        "Horizon yields should be within 200bp band: yt2y={yt2y}, yt3y={yt3y}, yt4y={yt4y}"
-    );
-
-    // YT4Y equals YTM when maturity is 4 years
-    assert!((yt4y - ytm).abs() < 1e-8);
+    // Independent ACT/360 cashflow IRRs from Jan 3 settlement on
+    // the 5% continuous curve, redeeming at par on each horizon.
+    assert!((yt2y - 0.042_775_841_776).abs() < 1e-9, "{yt2y}");
+    assert!((yt3y - 0.048_436_596_572).abs() < 1e-9, "{yt3y}");
+    assert!((yt4y - 0.051_271_096_376).abs() < 1e-9, "{yt4y}");
+    assert!((ytm - 0.051_271_096_376).abs() < 1e-9, "{ytm}");
 }
 
 #[test]

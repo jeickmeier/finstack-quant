@@ -556,11 +556,7 @@ mod tests {
         // ):
         // net = (56.0 - 8.0) * 0.907029 = 43.5374
         // LGD = 1 - 43.5374 / 100 = 0.564626
-        let expected_gross = 56.0;
-        let df = 1.05_f64.powf(-2.0);
-        let expected_net = (expected_gross - 8.0) * df;
-        let expected_lgd = 1.0 - expected_net / ead;
-
+        let expected_lgd = 0.564_625_850_340_136;
         assert!(
             (lgd - expected_lgd).abs() < 1e-6,
             "LGD = {}, expected {}",
@@ -658,9 +654,7 @@ mod tests {
         // df = 1.05^-1 = 0.9523809...
         // net = 65 * 0.9523809 = 61.9047...
         // LGD = 1 - 61.9047/100 = 0.380952
-        let expected_gross = 65.0;
-        let df = 1.05_f64.powf(-1.0);
-        let expected_lgd = 1.0 - (expected_gross * df) / ead;
+        let expected_lgd = 0.380_952_380_952_380_93;
         assert!(
             (lgd - expected_lgd).abs() < 1e-4,
             "LGD = {}, expected {}",

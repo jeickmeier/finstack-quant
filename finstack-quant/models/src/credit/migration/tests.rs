@@ -278,27 +278,21 @@ mod generator_tests {
             .expect("generator extraction should succeed");
         let q_00 = r#gen.intensity("IG", "IG").unwrap();
         let q_01 = r#gen.intensity("IG", "D").unwrap();
-        let expected = 0.9_f64.ln();
-        assert!(
-            (q_00 - expected).abs() < 1e-8,
-            "q_00 = {q_00}, expected {expected}"
-        );
-        assert!(
-            (q_01 + expected).abs() < 1e-8,
-            "q_01 = {q_01}, expected {}",
-            -expected
-        );
+        assert!((q_00 - (-0.105_360_515_657_826_28)).abs() < 1e-12);
+        assert!((q_01 - 0.105_360_515_657_826_28).abs() < 1e-12);
         assert!(r#gen.intensity("D", "IG").unwrap().abs() < 1e-10);
     }
 
     #[test]
     fn extraction_annualizes_non_unit_horizons() {
-        for horizon in [0.5_f64, 2.0] {
-            let annual_lambda = 0.20_f64;
-            let survival = (-annual_lambda * horizon).exp();
+        // Offline exponential survival at 20% annual intensity.
+        for (horizon, survival, pd) in [
+            (0.5, 0.9048374180359596, 0.09516258196404043),
+            (2.0, 0.6703200460356393, 0.32967995396436073),
+        ] {
+            let annual_lambda = 0.2;
             let scale = two_state_scale();
-            let p = TransitionMatrix::new(scale, &[survival, 1.0 - survival, 0.0, 1.0], horizon)
-                .unwrap();
+            let p = TransitionMatrix::new(scale, &[survival, pd, 0.0, 1.0], horizon).unwrap();
 
             let generator = GeneratorMatrix::from_transition_matrix(&p, None).unwrap();
             assert!(
@@ -308,7 +302,7 @@ mod generator_tests {
 
             let reconstructed = crate::credit::migration::project(&generator, horizon).unwrap();
             assert!(
-                (reconstructed.probability("IG", "D").unwrap() - (1.0 - survival)).abs() < 1e-10,
+                (reconstructed.probability("IG", "D").unwrap() - pd).abs() < 1e-10,
                 "horizon={horizon}"
             );
         }
@@ -325,50 +319,98 @@ mod generator_tests {
 
     #[test]
     fn erlang_chain_recovers_repeated_eigenvalues_without_spurious_migrations() {
-        for rate in [0.1_f64, 2.0, 8.0] {
-            let scale = RatingScale::custom(
-                ["A", "B", "C", "D"].into_iter().map(String::from).collect(),
-                None,
-            )
-            .unwrap();
-            let survival = (-rate).exp();
-            // Exact annual P for A -> B -> C -> D with identical exit rates.
-            let annual = TransitionMatrix::new(
-                scale,
-                &[
-                    survival,
-                    survival * rate,
-                    survival * rate * rate / 2.0,
-                    1.0 - survival * (1.0 + rate + rate * rate / 2.0),
+        // Independent 50-digit decimal matrix exponential series at 1y and 5y.
+        for (rate, q, p, exact_pd) in [
+            (
+                0.1,
+                [
+                    -0.1, 0.1, 0.0, 0.0, 0.0, -0.1, 0.1, 0.0, 0.0, 0.0, -0.1, 0.1, 0.0, 0.0, 0.0,
                     0.0,
-                    survival,
-                    survival * rate,
-                    1.0 - survival * (1.0 + rate),
+                ],
+                [
+                    0.9048374180359596,
+                    0.09048374180359596,
+                    0.0045241870901797975,
+                    0.00015465307026467164,
+                    0.0,
+                    0.9048374180359596,
+                    0.09048374180359596,
+                    0.004678840160444469,
                     0.0,
                     0.0,
-                    survival,
-                    1.0 - survival,
+                    0.9048374180359596,
+                    0.09516258196404043,
                     0.0,
                     0.0,
                     0.0,
                     1.0,
                 ],
-                1.0,
+                0.014387677966970687,
+            ),
+            (
+                2.0,
+                [
+                    -2.0, 2.0, 0.0, 0.0, 0.0, -2.0, 2.0, 0.0, 0.0, 0.0, -2.0, 2.0, 0.0, 0.0, 0.0,
+                    0.0,
+                ],
+                [
+                    0.1353352832366127,
+                    0.2706705664732254,
+                    0.2706705664732254,
+                    0.32332358381693654,
+                    0.0,
+                    0.1353352832366127,
+                    0.2706705664732254,
+                    0.5939941502901619,
+                    0.0,
+                    0.0,
+                    0.1353352832366127,
+                    0.8646647167633873,
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0,
+                ],
+                0.9972306042844884,
+            ),
+            (
+                8.0,
+                [
+                    -8.0, 8.0, 0.0, 0.0, 0.0, -8.0, 8.0, 0.0, 0.0, 0.0, -8.0, 8.0, 0.0, 0.0, 0.0,
+                    0.0,
+                ],
+                [
+                    0.00033546262790251185,
+                    0.002683701023220095,
+                    0.01073480409288038,
+                    0.986246032255997,
+                    0.0,
+                    0.00033546262790251185,
+                    0.002683701023220095,
+                    0.9969808363488774,
+                    0.0,
+                    0.0,
+                    0.00033546262790251185,
+                    0.9996645373720975,
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0,
+                ],
+                0.9999999999999964,
+            ),
+        ] {
+            let scale = RatingScale::custom(
+                ["A", "B", "C", "D"].into_iter().map(String::from).collect(),
+                None,
             )
             .unwrap();
+            let annual = TransitionMatrix::new(scale, &p, 1.0).unwrap();
             let generator = GeneratorMatrix::from_transition_matrix(&annual, Some(1e-11))
                 .expect("an exact embeddable chain needs no economic regularization");
             for i in 0..4 {
                 for j in 0..4 {
-                    let expected = if i == 3 {
-                        0.0
-                    } else if i == j {
-                        -rate
-                    } else if j == i + 1 {
-                        rate
-                    } else {
-                        0.0
-                    };
+                    let expected = q[4 * i + j];
                     assert!(
                         (generator.as_matrix()[(i, j)] - expected).abs() < 1e-10,
                         "rate={rate}, entry=({i},{j})"
@@ -377,66 +419,172 @@ mod generator_tests {
             }
             assert!(generator.regularization_l1() < 1e-10);
             let projected = project(&generator, 5.0).unwrap();
-            let rt = rate * 5.0;
-            let exact_pd = 1.0 - (-rt).exp() * (1.0 + rt + rt * rt / 2.0);
             assert!((projected.probability("A", "D").unwrap() - exact_pd).abs() < 1e-11);
         }
     }
 
     #[test]
     fn clustered_eigenvalues_preserve_the_source_generator() {
-        for gap in [1e-13_f64, 1e-11, 1e-8] {
-            for rate in [0.1_f64, 2.0] {
-                let scale = RatingScale::custom(
-                    ["A", "B", "C", "D"].into_iter().map(String::from).collect(),
-                    None,
-                )
-                .unwrap();
-                let second_rate = rate + gap;
-                let third_rate = rate + 2.0 * gap;
-                let source = GeneratorMatrix::new(
-                    scale,
-                    &[
-                        -rate,
-                        rate,
-                        0.0,
-                        0.0,
-                        0.0,
-                        -second_rate,
-                        second_rate,
-                        0.0,
-                        0.0,
-                        0.0,
-                        -third_rate,
-                        third_rate,
-                        0.0,
-                        0.0,
-                        0.0,
-                        0.0,
-                    ],
-                )
-                .unwrap();
-                let annual = project(&source, 1.0).unwrap();
-                let recovered = GeneratorMatrix::from_transition_matrix(&annual, Some(1e-11))
-                    .expect("clustered positive eigenvalues must remain accurate");
-                for i in 0..4 {
-                    for j in 0..4 {
-                        assert!(
-                            (recovered.as_matrix()[(i, j)] - source.as_matrix()[(i, j)]).abs()
-                                < 1e-10,
-                            "rate={rate}, gap={gap}, entry=({i},{j})"
-                        );
-                    }
+        // Same independent decimal matrix series with clustered exit rates.
+        for (rate, gap, q, expected) in [
+            (
+                0.1,
+                1e-13,
+                [
+                    -0.1,
+                    0.1,
+                    0.0,
+                    0.0,
+                    0.0,
+                    -0.1000000000001,
+                    0.1000000000001,
+                    0.0,
+                    0.0,
+                    0.0,
+                    -0.1000000000002,
+                    0.1000000000002,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                ],
+                0.014387677967008594,
+            ),
+            (
+                0.1,
+                1e-11,
+                [
+                    -0.1,
+                    0.1,
+                    0.0,
+                    0.0,
+                    0.0,
+                    -0.10000000001,
+                    0.10000000001,
+                    0.0,
+                    0.0,
+                    0.0,
+                    -0.10000000002,
+                    0.10000000002,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                ],
+                0.014387677970761504,
+            ),
+            (
+                0.1,
+                1e-08,
+                [
+                    -0.1,
+                    0.1,
+                    0.0,
+                    0.0,
+                    0.0,
+                    -0.10000001,
+                    0.10000001,
+                    0.0,
+                    0.0,
+                    0.0,
+                    -0.10000002,
+                    0.10000002,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                ],
+                0.014387681757787452,
+            ),
+            (
+                2.0,
+                1e-13,
+                [
+                    -2.0,
+                    2.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    -2.0000000000001,
+                    2.0000000000001,
+                    0.0,
+                    0.0,
+                    0.0,
+                    -2.0000000000002,
+                    2.0000000000002,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                ],
+                0.9972306042844895,
+            ),
+            (
+                2.0,
+                1e-11,
+                [
+                    -2.0,
+                    2.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    -2.00000000001,
+                    2.00000000001,
+                    0.0,
+                    0.0,
+                    0.0,
+                    -2.00000000002,
+                    2.00000000002,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                ],
+                0.997230604284602,
+            ),
+            (
+                2.0,
+                1e-08,
+                [
+                    -2.0,
+                    2.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    -2.00000001,
+                    2.00000001,
+                    0.0,
+                    0.0,
+                    0.0,
+                    -2.00000002,
+                    2.00000002,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                ],
+                0.9972306043979883,
+            ),
+        ] {
+            let scale = RatingScale::custom(
+                ["A", "B", "C", "D"].into_iter().map(String::from).collect(),
+                None,
+            )
+            .unwrap();
+            let source = GeneratorMatrix::new(scale, &q).unwrap();
+            let annual = project(&source, 1.0).unwrap();
+            let recovered = GeneratorMatrix::from_transition_matrix(&annual, Some(1e-11))
+                .expect("clustered positive eigenvalues must remain accurate");
+            for i in 0..4 {
+                for j in 0..4 {
+                    assert!(
+                        (recovered.as_matrix()[(i, j)] - source.as_matrix()[(i, j)]).abs() < 1e-10,
+                        "rate={rate}, gap={gap}, entry=({i},{j})"
+                    );
                 }
-                let expected = project(&source, 5.0).unwrap();
-                let actual = project(&recovered, 5.0).unwrap();
-                assert!(
-                    (actual.probability("A", "D").unwrap()
-                        - expected.probability("A", "D").unwrap())
-                    .abs()
-                        < 1e-11
-                );
             }
+            let actual = project(&recovered, 5.0).unwrap();
+            assert!((actual.probability("A", "D").unwrap() - expected).abs() < 1e-11);
         }
     }
 
@@ -521,26 +669,23 @@ mod generator_tests {
             0.00, 0.00, 1.00,
         ];
         let p = TransitionMatrix::new(scale, data, 1.0).unwrap();
-        // K-S clamping perturbs the generator enough that the round-trip
-        // error (~0.022) exceeds the default 1e-2 tolerance — exactly the
-        // distortion the stamps make visible. Use a loosened tolerance to
-        // obtain the regularized generator and inspect the stamps.
+        // The default policy rejects this non-embeddable chain. Verify
+        // the diagnostic stamps separately for an explicit 5% policy.
+        let error = GeneratorMatrix::from_transition_matrix(&p, None)
+            .expect_err("default tolerance rejects the regularization error");
+        assert!(error.to_string().contains("exceeds tolerance"));
         let r#gen = GeneratorMatrix::from_transition_matrix(&p, Some(5e-2))
             .expect("generator extraction should succeed");
 
         // The divided difference of log gives Q_AB. Row sums of the
         // uncorrected log vanish, so −Q_AD = Q_AB + log(P_AA).
-        let q_ab = 0.10 * (0.90_f64 / 0.85).ln() / 0.05;
-        let removed = q_ab + 0.90_f64.ln();
+        let q_ab = 0.11431682767989725;
+        let removed = 0.008956312022070964;
         assert_eq!(r#gen.intensity("A", "D").unwrap(), 0.0);
         assert!((r#gen.intensity("A", "B").unwrap() - q_ab).abs() < 1e-12);
         assert!((r#gen.regularization_l1() - removed).abs() < 1e-12);
-        assert!(
-            r#gen.round_trip_error() > 0.0 && r#gen.round_trip_error() <= 5e-2,
-            "round-trip error must be stamped and within the requested \
-             tolerance: {}",
-            r#gen.round_trip_error()
-        );
+        // 60-digit Decimal matrix exponential of the regularized chain.
+        assert!((r#gen.round_trip_error() - 0.016_950_839_546_071_63).abs() < 1e-12);
     }
 
     /// Directly constructed generators are unregularized: both stamps are zero.
@@ -555,7 +700,7 @@ mod generator_tests {
 
 #[cfg(test)]
 mod projection_tests {
-    use crate::credit::migration::{GeneratorMatrix, RatingScale, project};
+    use crate::credit::migration::{GeneratorMatrix, RatingScale, TransitionMatrix, project};
 
     fn two_state_gen() -> (RatingScale, GeneratorMatrix) {
         let scale = RatingScale::custom(vec!["IG".to_string(), "D".to_string()], None).unwrap();
@@ -563,55 +708,82 @@ mod projection_tests {
         (scale, r#gen)
     }
 
-    #[test]
-    fn exp_at_zero_approaches_identity() {
-        // Use a very small t instead of 0 (which is invalid).
-        let (_, r#gen) = two_state_gen();
-        let p = project(&r#gen, 1e-10).unwrap();
-        assert!((p.probability_by_index(0, 0).unwrap() - 1.0).abs() < 1e-6);
-        assert!(p.probability_by_index(0, 1).unwrap() < 1e-6);
-    }
-
-    #[test]
-    fn semi_group_property() {
-        // P(s+t) ≈ P(s) · P(t)
-        let (_, r#gen) = two_state_gen();
-        let ps = project(&r#gen, 1.0).unwrap();
-        let pt = project(&r#gen, 2.0).unwrap();
-        let p3 = project(&r#gen, 3.0).unwrap();
-        let composed = ps.compose(&pt).unwrap();
-        for i in 0..2 {
-            for j in 0..2 {
-                let diff = (composed.probability_by_index(i, j).unwrap()
-                    - p3.probability_by_index(i, j).unwrap())
-                .abs();
+    // Decimal exponential survival for 5% annual intensity. Matrix
+    // exponentiation and composition should agree to binary64 roundoff.
+    fn assert_probabilities(p: &TransitionMatrix, expected: [[f64; 2]; 2]) {
+        assert_eq!(p.n_states(), 2);
+        for (i, row) in expected.into_iter().enumerate() {
+            for (j, target) in row.into_iter().enumerate() {
+                let value = p.probability_by_index(i, j).unwrap();
                 assert!(
-                    diff < 1e-8,
-                    "semi-group property failed at ({i},{j}): diff={diff}"
+                    value >= 0.0 && (value - target).abs() < 1e-12,
+                    "({i}, {j}): {value} vs {target}"
                 );
             }
         }
     }
 
     #[test]
+    fn exp_at_zero_approaches_identity() {
+        let (_, r#gen) = two_state_gen();
+        assert!(project(&r#gen, 0.0).is_err());
+        let p = project(&r#gen, 1e-10).unwrap();
+        assert_probabilities(&p, [[0.999_999_999_995, 4.9999999999875e-12], [0.0, 1.0]]);
+    }
+
+    #[test]
+    fn semi_group_property() {
+        let (_, r#gen) = two_state_gen();
+        let ps = project(&r#gen, 1.0).unwrap();
+        let pt = project(&r#gen, 2.0).unwrap();
+        let p3 = project(&r#gen, 3.0).unwrap();
+        let composed = ps.compose(&pt).unwrap();
+        assert_probabilities(
+            &ps,
+            [
+                [0.951_229_424_500_714, 0.048_770_575_499_285_99],
+                [0.0, 1.0],
+            ],
+        );
+        assert_probabilities(
+            &pt,
+            [
+                [0.904_837_418_035_959_6, 0.095_162_581_964_040_43],
+                [0.0, 1.0],
+            ],
+        );
+        let expected = [
+            [0.860_707_976_425_057_8, 0.139_292_023_574_942_2],
+            [0.0, 1.0],
+        ];
+        assert_probabilities(&p3, expected);
+        assert_probabilities(&composed, expected);
+    }
+
+    #[test]
     fn row_stochastic_output() {
         let (_, r#gen) = two_state_gen();
         let p = project(&r#gen, 5.0).unwrap();
-        for i in 0..2 {
-            let sum: f64 = (0..2).map(|j| p.probability_by_index(i, j).unwrap()).sum();
-            assert!((sum - 1.0).abs() < 1e-10);
-        }
+        assert_probabilities(
+            &p,
+            [
+                [0.778_800_783_071_404_9, 0.221_199_216_928_595_12],
+                [0.0, 1.0],
+            ],
+        );
     }
 
     #[test]
     fn all_entries_non_negative() {
         let (_, r#gen) = two_state_gen();
         let p = project(&r#gen, 10.0).unwrap();
-        for i in 0..2 {
-            for j in 0..2 {
-                assert!(p.probability_by_index(i, j).unwrap() >= 0.0);
-            }
-        }
+        assert_probabilities(
+            &p,
+            [
+                [0.606_530_659_712_633_4, 0.393_469_340_287_366_6],
+                [0.0, 1.0],
+            ],
+        );
     }
 }
 
@@ -654,30 +826,105 @@ mod simulation_tests {
         }
     }
 
-    /// FNV-1a over 64-bit words: an exact fingerprint of a simulated stream.
-    fn fingerprint(words: impl IntoIterator<Item = u64>) -> u64 {
-        words.into_iter().fold(0xcbf2_9ce4_8422_2325, |hash, word| {
-            (hash ^ word).wrapping_mul(0x0000_0100_0000_01b3)
-        })
-    }
-
-    /// Independent two-state reference uses the integer PCG XSL-RR recurrence,
-    /// an exponential waiting time, and a destination draw only for realized jumps.
+    // NumPy PCG64, raw seed 7 and stream 0, with exponential waiting
+    // times and one destination draw per realized jump. None means that
+    // the path survives 20 years. Allow only libm log rounding in years.
     #[test]
     fn seeded_migration_matches_pcg_event_sequence() {
         let sim = MigrationSimulator::new(two_state_gen(), 20.0).unwrap();
         let paths = sim.simulate(0, 64, 7).unwrap();
-        // Round event times to 1e-10 year for portability across libm builds.
-        let events = fingerprint(paths.iter().flat_map(|path| {
-            path.transitions()
-                .iter()
-                .flat_map(|&(time, state)| [(time * 1e10).round() as u64, state as u64])
-        }));
-        assert_eq!(events, 0xfce15ee4ba5815f5);
+        let expected = [
+            Some(15.812_923_202_073_88),
+            None,
+            Some(4.640_616_056_979_297),
+            Some(2.190_211_500_820_153),
+            Some(5.470_587_028_592_791),
+            Some(7.009_886_613_828_15),
+            Some(10.879_639_241_841_367),
+            Some(5.369_574_169_901_532),
+            None,
+            Some(4.289_918_619_223_749),
+            Some(17.865_750_077_774_095),
+            Some(5.745_412_830_826_134),
+            Some(11.086_424_181_962_489),
+            Some(5.382_886_121_664_502),
+            Some(2.694_060_545_268_67),
+            Some(2.070_932_631_243_473_5),
+            Some(0.354_371_079_168_983_9),
+            Some(8.055_170_700_118_927),
+            Some(14.328_227_856_902_085),
+            Some(3.281_275_009_092_459_6),
+            Some(0.443_575_280_218_875_8),
+            None,
+            Some(13.252_267_900_045_464),
+            Some(10.333_321_336_429_34),
+            Some(11.999_209_870_999_856),
+            Some(11.045_444_481_862_658),
+            Some(10.463_557_344_012_184),
+            Some(4.436_388_342_267_994),
+            Some(2.265_671_762_035_739),
+            Some(5.384_606_800_728_465_5),
+            Some(0.260_851_056_554_434_25),
+            Some(8.275_209_582_309_976),
+            None,
+            Some(6.960_439_149_130_856),
+            Some(17.965_364_636_627_22),
+            Some(0.646_897_842_141_188),
+            Some(17.719_373_716_941_5),
+            Some(10.212_157_457_526_462),
+            None,
+            Some(4.824_550_019_705_859),
+            Some(11.877_366_839_581_725),
+            Some(2.757_601_678_403_621_5),
+            Some(5.351_952_242_783_469),
+            Some(3.484_635_591_354_498_6),
+            Some(6.008_151_973_114_371),
+            Some(3.626_245_369_952_813_7),
+            Some(2.502_141_594_437_255_4),
+            Some(12.755_673_783_109_264),
+            Some(8.896_105_727_848_699),
+            Some(1.455_734_226_772_272),
+            Some(8.979_145_657_282_677),
+            None,
+            Some(7.482_016_314_331_07),
+            Some(4.370_195_353_649_115),
+            Some(1.935_150_928_888_985),
+            None,
+            Some(7.121_425_881_649_225),
+            Some(0.571_190_770_542_556_6),
+            Some(0.603_906_392_806_692),
+            Some(4.363_546_562_828_864),
+            Some(0.255_066_953_500_103_83),
+            Some(9.848_636_260_252_87),
+            Some(12.025_433_911_538_997),
+            Some(11.965_892_933_958_237),
+        ];
+        assert_eq!(paths.len(), expected.len());
+        for (index, (path, reference)) in paths.iter().zip(expected).enumerate() {
+            match reference {
+                Some(time) => {
+                    let events = path.transitions();
+                    assert_eq!(events.len(), 2);
+                    assert_eq!(events[0], (0.0, 0));
+                    let (actual, state) = events[1];
+                    assert_eq!(state, 1);
+                    assert!(
+                        (actual - time).abs() < 1e-12,
+                        "path {index}: {actual} vs {time}"
+                    );
+                    assert!((path.default_time().expect("observed default") - time).abs() < 1e-12);
+                }
+                None => {
+                    assert_eq!(path.transitions(), &[(0.0, 0)]);
+                    assert_eq!(path.default_time(), None);
+                }
+            }
+        }
+        assert_eq!(paths.default_rate(), 0.890625);
         let empirical = sim.empirical_matrix(200, 7).unwrap();
         assert_eq!(
             empirical.to_rows(),
-            vec![vec![33.0 / 200.0, 167.0 / 200.0], vec![0.0, 1.0]]
+            vec![vec![0.165, 0.835], vec![0.0, 1.0]]
         );
     }
 
@@ -695,7 +942,7 @@ mod simulation_tests {
         let sim = MigrationSimulator::new(r#gen, 1.0).unwrap();
         let emp = sim.empirical_matrix(100_000, 12345).unwrap();
         let empirical_pd = emp.probability_by_index(0, 1).unwrap();
-        let analytical_pd = 1.0 - (-0.1_f64).exp();
+        let analytical_pd = 0.09516258196404043;
         assert!(
             (empirical_pd - analytical_pd).abs() < 0.005,
             "empirical PD {empirical_pd:.4} too far from analytical {analytical_pd:.4}"
@@ -707,12 +954,8 @@ mod simulation_tests {
         let r#gen = two_state_gen();
         let sim = MigrationSimulator::new(r#gen, 20.0).unwrap();
         let paths = sim.simulate(0, 1000, 7).unwrap();
-        let defaults: usize = paths.iter().filter(|p| p.defaulted()).count();
-        // With lambda=0.1, P(default within 20y) = 1 - exp(-2) ≈ 0.865
-        assert!(
-            defaults > 700,
-            "expected >700/1000 defaults, got {defaults}"
-        );
+        // Offline PCG64 reference for the same 20-year generator.
+        assert_eq!(paths.default_rate(), 0.865);
     }
 }
 
@@ -748,27 +991,31 @@ mod reference_matrix_tests {
         assert_eq!(p.n_states(), 7);
     }
 
+    // Independent 60-digit Decimal log(I + X) series, Kreinin–Sidenius
+    // regularization and exponential power series. Allow for binary64
+    // matrix decomposition and exponentiation in production.
+    fn assert_reference(matrix: &nalgebra::DMatrix<f64>, csv: &str) {
+        assert_eq!(matrix.shape(), (7, 7));
+        assert_eq!(csv.lines().count(), 7);
+        for (i, row) in csv.lines().enumerate() {
+            assert_eq!(row.split(',').count(), 7);
+            for (j, field) in row.split(',').enumerate() {
+                let target = field.parse::<f64>().expect("reference matrix entry");
+                let value = matrix[(i, j)];
+                assert!(
+                    (value - target).abs() < 1e-11,
+                    "({i}, {j}): {value} vs {target}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn generator_extraction_succeeds() {
         let (_scale, p) = reference_matrix();
         let r#gen = GeneratorMatrix::from_transition_matrix(&p, None)
             .expect("generator extraction of reference matrix should succeed");
-        // All diagonal entries should be ≤ 0 and off-diagonal ≥ 0.
-        for i in 0..7 {
-            assert!(
-                r#gen.as_matrix()[(i, i)] <= 0.0,
-                "diagonal ({i},{i}) must be ≤ 0"
-            );
-            for j in 0..7 {
-                if j != i {
-                    assert!(
-                        r#gen.as_matrix()[(i, j)] >= -1e-10,
-                        "off-diagonal ({i},{j}) = {} must be ≥ 0",
-                        r#gen.as_matrix()[(i, j)]
-                    );
-                }
-            }
-        }
+        assert_reference(r#gen.as_matrix(), include_str!("fixtures/generator.csv"));
     }
 
     #[test]
@@ -776,18 +1023,8 @@ mod reference_matrix_tests {
         let (_scale, p) = reference_matrix();
         let r#gen = GeneratorMatrix::from_transition_matrix(&p, None).unwrap();
         let p_half = project(&r#gen, 0.5).unwrap();
-        // Row sums = 1, all entries ≥ 0.
-        for i in 0..7 {
-            let sum: f64 = (0..7)
-                .map(|j| p_half.probability_by_index(i, j).unwrap())
-                .sum();
-            assert!((sum - 1.0).abs() < 1e-8, "row {i} sum = {sum}");
-            for j in 0..7 {
-                assert!(p_half.probability_by_index(i, j).unwrap() >= 0.0);
-            }
-        }
-        // Default state is still absorbing.
-        assert!((p_half.probability_by_index(6, 6).unwrap() - 1.0).abs() < 1e-10);
+        assert_reference(p_half.as_matrix(), include_str!("fixtures/six_month.csv"));
+        assert!(p_half.as_matrix().iter().all(|value| *value >= 0.0));
     }
 
     #[test]
@@ -795,13 +1032,8 @@ mod reference_matrix_tests {
         let (_scale, p) = reference_matrix();
         let r#gen = GeneratorMatrix::from_transition_matrix(&p, None).unwrap();
         let p5 = project(&r#gen, 5.0).unwrap();
-        // Cumulative default PD for BBB (index 3) over 5y should be material.
         let pd_bbb = p5.probability_by_index(3, 6).unwrap();
-        assert!(pd_bbb > 0.01, "5y BBB PD = {pd_bbb:.4} is too low");
-        assert!(
-            pd_bbb < 0.20,
-            "5y BBB PD = {pd_bbb:.4} is surprisingly high"
-        );
+        assert!((pd_bbb - 0.031_675_708_546_385_545).abs() < 1e-11);
     }
 
     #[test]
@@ -812,14 +1044,9 @@ mod reference_matrix_tests {
         let p2 = project(&r#gen, 2.0).unwrap();
         let p3 = project(&r#gen, 3.0).unwrap();
         let composed = p1.compose(&p2).unwrap();
-        for i in 0..7 {
-            for j in 0..7 {
-                let diff = (composed.probability_by_index(i, j).unwrap()
-                    - p3.probability_by_index(i, j).unwrap())
-                .abs();
-                assert!(diff < 1e-6, "semi-group ({i},{j}): diff={diff}");
-            }
-        }
+        let expected = include_str!("fixtures/three_year.csv");
+        assert_reference(p3.as_matrix(), expected);
+        assert_reference(composed.as_matrix(), expected);
     }
 }
 

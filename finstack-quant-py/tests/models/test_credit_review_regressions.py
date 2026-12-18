@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import math
-
 import pytest
 
 from finstack_quant.models.correlation import RecoverySpec
@@ -23,18 +21,19 @@ def test_high_intensity_zero_size_jumps_preserve_gbm_default_probability() -> No
         AssetDynamics.jump_diffusion(746.0, 0.0, 0.0),
     )
 
-    expected = diffusion.default_probability(1.0)
-    assert expected > 0.01
+    # Gaussian terminal default probability at the stated 80% debt barrier.
+    expected = 0.10280707440266675
+    assert diffusion.default_probability(1.0) == pytest.approx(expected, abs=1e-11)
     assert jumps.default_probability(1.0) == pytest.approx(expected, abs=1e-11)
 
 
 def test_conditional_lgd_keeps_positive_logistic_tail() -> None:
     recovery = RecoverySpec.market_correlated(0.5, 0.25, 1.0).build()
-    assert recovery.conditional_lgd(40.0) == pytest.approx(math.exp(-40.0), rel=1e-14, abs=0.0)
+    assert recovery.conditional_lgd(40.0) == pytest.approx(4.248354255291589e-18, rel=1e-14, abs=0.0)
 
 
-@pytest.mark.parametrize("mean", [0.01, 0.99])
-def test_zero_volatility_recovery_preserves_extreme_location(mean: float) -> None:
+@pytest.mark.parametrize(("mean", "lgd"), [(0.01, 0.99), (0.99, 0.01)])
+def test_zero_volatility_recovery_preserves_extreme_location(mean: float, lgd: float) -> None:
     spec = RecoverySpec.market_correlated(mean, 0.0, 0.0)
     recovery = spec.build()
 
@@ -42,7 +41,7 @@ def test_zero_volatility_recovery_preserves_extreme_location(mean: float) -> Non
     assert recovery.expected_recovery == pytest.approx(mean, abs=1e-14)
     for factor in [-6.0, 0.0, 6.0]:
         assert recovery.conditional_recovery(factor) == pytest.approx(mean, abs=1e-14)
-        assert recovery.conditional_lgd(factor) == pytest.approx(1.0 - mean, abs=1e-14)
+        assert recovery.conditional_lgd(factor) == pytest.approx(lgd, abs=1e-14)
 
 
 @pytest.mark.parametrize(("mean", "expected"), [(0.01, 0.4279876161844263), (0.99, 0.5720123838154901)])
@@ -125,9 +124,13 @@ def test_canonical_recovery_sample_mean_and_invalid_factors() -> None:
     assert model.has_idiosyncratic_dispersion
     assert model.expected_recovery == pytest.approx(0.41793410996246017, abs=1e-11)
     assert model.conditional_recovery(0.0) != pytest.approx(0.4, abs=1e-3)
-    for z, e in [(-2.0, 1.0), (0.0, -1.0), (2.0, -0.5)]:
-        shock = 0.4 * z + math.sqrt(1.0 - 0.4**2) * e
-        expected = 1.0 / (1.0 + math.exp(-math.log(0.4 / 0.6) - 0.25 / 0.24 * shock))
+    # Logistic recovery references for 40% location, 25% dispersion and
+    # systematic loading 0.4, evaluated offline for explicit factor shocks.
+    for z, e, expected in [
+        (-2.0, 1.0, 0.4294500774294832),
+        (0.0, -1.0, 0.20421293782795824),
+        (2.0, -0.5, 0.4876316712460496),
+    ]:
         assert model.sample_recovery(z, e) == pytest.approx(expected, abs=1e-14)
     for spec in [RecoverySpec.constant(0.4), RecoverySpec.market_correlated(0.4, 0.25, 0.4)]:
         model = spec.build()

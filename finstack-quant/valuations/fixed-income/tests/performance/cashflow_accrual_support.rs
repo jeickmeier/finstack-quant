@@ -218,57 +218,50 @@ pub(super) fn pik_loan(amortizing: bool) -> TermLoan {
     loan
 }
 
-// The fixtures start coupons on Jan/Jul 1, so the US 30/360 month-end-February
-// exception cannot apply. This is an independent integer-days calculation.
-fn thirty360_days(start: Date, end: Date) -> f64 {
-    let first = start.day().min(30);
-    let last = if end.day() == 31 && first == 30 {
-        30
-    } else {
-        end.day()
-    };
-    f64::from(
-        360 * (end.year() - start.year())
-            + 30 * (i32::from(end.month() as u8) - i32::from(start.month() as u8))
-            + i32::from(last)
-            - i32::from(first),
-    )
+// Offline USD schedule worksheet. Fixed cash accrual uses US 30/360
+// on the bond and ACT/360 on the loan, with contractual start dates and
+// entitlement up to the adjusted payment. The loan tree has 100 equal
+// steps from Jan 2, 2025. Its 101% calls use 5% continuous ACT/360 carry
+// from the nearest calendar day to the actual step time.
+#[derive(serde::Deserialize)]
+pub(super) struct Query {
+    pub date: String,
+    pub cash_usd: f64,
+    pub active_rows: Vec<usize>,
+    pub dirty_usd: Option<f64>,
+    pub step: Option<usize>,
+    pub timed_usd: Option<f64>,
 }
 
-pub(super) fn expected_linear(schedule: &CashFlowSchedule, date: Date) -> f64 {
-    schedule
-        .coupons()
-        .map(|flow| {
-            let component = flow.get_accrual().as_ref().expect("contractual accrual");
-            let accrual = component.get_coupon_period().unwrap_or(component);
-            if date < accrual.get_start() || date >= flow.get_date() {
-                return 0.0;
-            }
-            let end = date.min(accrual.get_end());
-            let (elapsed, total) = match accrual.get_day_count() {
-                DayCount::Act360 | DayCount::Act365F => (
-                    (end - accrual.get_start()).whole_days() as f64,
-                    (accrual.get_end() - accrual.get_start()).whole_days() as f64,
-                ),
-                DayCount::Thirty360 => (
-                    thirty360_days(accrual.get_start(), end),
-                    thirty360_days(accrual.get_start(), accrual.get_end()),
-                ),
-                other => panic!("unsupported independent consumer convention {other:?}"),
-            };
-            let value = flow.get_amount().amount();
-            value * elapsed / total
-        })
-        .sum()
+#[derive(serde::Deserialize)]
+pub(super) struct References {
+    pub bond_diagnostics: Vec<Query>,
+    pub loan_diagnostics: Vec<Query>,
+    pub pik_diagnostics: Vec<Query>,
+    pub bond_calls: Vec<Query>,
+    pub loan_calls: Vec<Query>,
+    pub loan_coupons: Vec<f64>,
 }
 
-pub(super) fn queries(schedule: &CashFlowSchedule, cfg: &AccrualConfig, dates: &[Date]) -> Value {
+pub(super) fn references() -> References {
+    serde_json::from_str(include_str!("cashflow_accrual_references.json"))
+        .expect("cashflow accrual references")
+}
+
+pub(super) fn queries(
+    schedule: &CashFlowSchedule,
+    cfg: &AccrualConfig,
+    dates: &[Date],
+    references: &[Query],
+) -> Value {
+    assert_eq!(dates.len(), references.len(), "query count");
     let index = AccrualIndex::build(schedule, cfg).expect("consumer accrual index");
-    let mut total = 0.0;
     let records: Vec<_> = dates
         .iter()
         .enumerate()
         .map(|(ordinal, &date)| {
+            let reference = &references[ordinal];
+            assert_eq!(date.to_string(), reference.date, "query {ordinal}");
             let value = index
                 .accrued_at(date)
                 .expect("consumer accrued query")
@@ -276,25 +269,14 @@ pub(super) fn queries(schedule: &CashFlowSchedule, cfg: &AccrualConfig, dates: &
             let direct = accrued_interest_amount(schedule, date, cfg)
                 .expect("direct accrued query")
                 .amount();
-            let expected = expected_linear(schedule, date);
+            let expected = reference.cash_usd;
             close(value, expected, AI_BOUND_USD);
             assert_eq!(
                 value.to_bits(),
                 direct.to_bits(),
                 "direct and prepared query differ"
             );
-            total += value;
-            let active_rows: Vec<_> = schedule
-                .get_flows()
-                .iter()
-                .enumerate()
-                .filter_map(|(row, flow)| {
-                    let eligible = flow.get_kind().is_coupon();
-                    let accrual = flow.get_accrual().as_ref()?;
-                    (eligible && accrual.get_start() <= date && date < flow.get_date())
-                        .then_some(row)
-                })
-                .collect();
+            let active_rows = &reference.active_rows;
             json!({"ordinal": ordinal, "date": date.to_string(), "value": scalar(value),
             "direct_value": scalar(direct), "expected": scalar(expected),
             "absolute_error_usd": (value - expected).abs(), "bound_usd": AI_BOUND_USD,
@@ -302,7 +284,7 @@ pub(super) fn queries(schedule: &CashFlowSchedule, cfg: &AccrualConfig, dates: &
         })
         .collect();
     json!({"config": cfg, "queries": records, "query_count": dates.len(),
-        "outer_sum_in_input_order": scalar(total), "date_provenance": "caller-supplied diagnostic dates"})
+        "date_provenance": "caller-supplied diagnostic dates"})
 }
 
 pub(super) fn export_destination() -> std::path::PathBuf {

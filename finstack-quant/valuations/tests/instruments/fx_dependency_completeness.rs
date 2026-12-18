@@ -21,19 +21,16 @@ use time::macros::date;
 
 fn build_discount_curve(id: &str, rate: f64) -> DiscountCurve {
     let as_of = date!(2025 - 01 - 01);
-    DiscountCurve::builder(id)
-        .base_date(as_of)
-        .day_count(DayCount::Act365F)
-        .knots([
-            (0.0f64, 1.0f64),
-            (1.0f64, (-rate).exp()),
-            (5.0f64, (-rate * 5.0).exp()),
-            (10.0f64, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("Discount curve construction should succeed")
+    DiscountCurve::from_zero_rates(
+        id,
+        as_of,
+        &[(0.0, rate), (1.0, rate), (5.0, rate), (10.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act365F,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .expect("Discount curve construction should succeed")
 }
 
 fn build_fx_matrix(base: Currency, quote: Currency, rate: f64) -> FxMatrix {

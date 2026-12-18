@@ -58,7 +58,7 @@ def test_json_accrual_excludes_coupon_starting_on_ex_date() -> None:
     config = json.dumps({
         "ex_coupon": {"days_before_coupon": 7, "calendar_id": "gblo"},
     })
-    assert accrued_interest(schedule, "2025-06-19", config) == pytest.approx(25_000 * 169 / 181)
+    assert accrued_interest(schedule, "2025-06-19", config) == pytest.approx(23_342.54143646409)
     assert accrued_interest(schedule, "2025-06-20", config) < 0
     assert accrued_interest(schedule, "2025-06-23", config) < 0
 
@@ -96,6 +96,6 @@ def test_ex_coupon_rebates_the_whole_coupon_over_its_contractual_period() -> Non
     })
     # The balance rises on June 28. Both settlement quotes allocate the same
     # cash coupon over the original January 1 to July 1 accrual period.
-    coupon = 0.12 * (100 * 178 + 200 * 3) / 360
-    assert accrued_interest(schedule, "2025-06-25", config) == pytest.approx(-coupon * 6 / 181)
-    assert accrued_interest(schedule, "2025-06-29", config) == pytest.approx(-coupon * 2 / 181)
+    # ACT/360 coupon with 178 days at 100 then 3 days at 200, 6 and 2 days ex.
+    assert accrued_interest(schedule, "2025-06-25", config) == pytest.approx(-0.20331491712707184)
+    assert accrued_interest(schedule, "2025-06-29", config) == pytest.approx(-0.06777163904235728)

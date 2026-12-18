@@ -80,8 +80,8 @@ class CopulaSpec(_FactoryOnly):
         --------
         >>> from finstack_quant.models.correlation import CopulaSpec
         >>> copula = CopulaSpec.student_t(degrees_of_freedom=5.0).build()
-        >>> (copula.model_name, round(copula.tail_dependence(0.3), 6))
-        ('Student-t Copula', 0.122387)
+        >>> assert copula.model_name == "Student-t Copula"
+        >>> assert abs(copula.tail_dependence(0.3) - 0.12238653967581636) < 1e-10
 
         """
         ...

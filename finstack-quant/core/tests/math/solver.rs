@@ -20,12 +20,9 @@ mod brent {
             .solve(|x| Ok(f(x)), 1.5, -1e6, 1e6, 0.015, 20)
             .unwrap();
 
-        assert!(
-            f(r).abs() < 1e-11,
-            "f(root) = {} exceeds tolerance",
-            f(r).abs()
-        );
-        assert!((r - 2.0_f64.sqrt()).abs() < 1e-10);
+        // Across these polynomial examples the 1e-12 coordinate budget
+        // also bounds the residual below 1e-11 at the selected root.
+        assert!((r - std::f64::consts::SQRT_2).abs() < 1e-12);
     }
 
     #[test]
@@ -37,12 +34,7 @@ mod brent {
             .solve(|x| Ok(f(x)), 0.85, -1e6, 1e6, 0.01, 20)
             .unwrap();
 
-        assert!(
-            f(r).abs() < 1e-11,
-            "f(root) = {} exceeds tolerance",
-            f(r).abs()
-        );
-        assert!((r - 1.0).abs() < 1e-10);
+        assert!((r - 1.0).abs() < 1e-12);
     }
 
     #[test]
@@ -54,12 +46,7 @@ mod brent {
             .solve(|x| Ok(f(x)), 1.8, -1e6, 1e6, 0.018, 20)
             .unwrap();
 
-        assert!(
-            f(root).abs() < 1e-11,
-            "f(root) = {} exceeds tolerance",
-            f(root).abs()
-        );
-        assert!((root - 2.0).abs() < 1e-10);
+        assert!((root - 2.0).abs() < 1e-12);
     }
 
     #[test]
@@ -73,43 +60,17 @@ mod brent {
             .solve(|x| Ok(f(x)), 100.0, -1e6, 1e6, 1.0, 20)
             .unwrap();
 
-        assert!(
-            f(root).abs() < 1e-11,
-            "f(root) = {} exceeds tolerance",
-            f(root).abs()
-        );
+        // Independent Newton iteration at 75 decimal digits.
+        assert!((root - 1.5213797068045676).abs() < 1e-12);
     }
 
     #[test]
-    fn bond_yield() {
-        // Financial application: yield-to-maturity type calculation
-        let target_price = 95.0;
-        let coupon = 5.0;
-        let face_value = 100.0;
-        let periods = 5.0;
-
-        let f = |y: f64| {
-            if y.abs() < 1e-10 {
-                return coupon * periods + face_value - target_price;
-            }
-            let discount_factor = 1.0 / (1.0 + y);
-            let annuity_pv = coupon * (1.0 - discount_factor.powf(periods)) / y;
-            let principal_pv = face_value * discount_factor.powf(periods);
-            annuity_pv + principal_pv - target_price
-        };
-
-        let solver = BrentSolver::new(1e-10, 100).unwrap();
-        let yield_result = solver
-            .solve(|y| Ok(f(y)), 0.06, -0.5, 10.0, 0.01, 20)
-            .unwrap();
-
-        // 5% coupon, $95 price, 5-period bond YTM ≈ 6.20%
-        assert!(yield_result > 0.061 && yield_result < 0.063);
-        assert!(
-            f(yield_result).abs() < 1e-9,
-            "f(yield) = {} exceeds tolerance",
-            f(yield_result).abs()
-        );
+    fn periodic_cashflow_yield() {
+        // The cashflow owner delegates to the production root solver.
+        // Independent 65-digit bisection for five annual payments, price 95.
+        let result =
+            finstack_quant_core::cashflow::irr(&[-95.0, 5.0, 5.0, 5.0, 5.0, 105.0]).unwrap();
+        assert!((result - 0.061932282681517216).abs() < 1e-11);
     }
 
     #[test]
@@ -121,12 +82,9 @@ mod brent {
         let root = solver
             .solve(|x| Ok(f(x)), 2.0, -1e6, 1e6, 0.02, 20)
             .unwrap();
-        assert!(
-            f(root).abs() < 1e-5,
-            "f(root) = {} exceeds tolerance",
-            f(root).abs()
-        );
-        assert!((root - 1.5).abs() < 1e-5);
+        // The signed square root has residual below 1e-5 precisely
+        // within this distance of its zero.
+        assert!((root - 1.5).abs() < 1e-10);
     }
 }
 
@@ -134,7 +92,7 @@ mod brent {
 
 mod error_diagnostics {
     use super::*;
-    use finstack_quant_core::InputError;
+    use finstack_quant_core::{Error, InputError};
 
     #[test]
     fn brent_no_bracket_found_error() {
@@ -142,33 +100,46 @@ mod error_diagnostics {
         let f = |x: f64| x * x + 1.0;
         let solver = BrentSolver::new(1e-12, 100).unwrap();
 
-        let result = solver.solve(|x| Ok(f(x)), 0.0, -1e6, 1e6, 0.01, 20);
-        assert!(result.is_err());
-
-        let err = result.unwrap_err();
-        let err_msg = format!("{}", err);
-
-        // Error should contain diagnostic information about the bracket search
-        assert!(
-            err_msg.contains("sign") || err_msg.contains("bracket") || err_msg.contains("f("),
-            "Error should explain bracket failure: {}",
-            err_msg
-        );
+        let err = solver
+            .solve(|x| Ok(f(x)), 0.0, -1e6, 1e6, 0.01, 20)
+            .expect_err("no real roots");
+        let Error::Input(InputError::SolverConvergenceFailed {
+            iterations,
+            last_x,
+            residual,
+            reason,
+        }) = err
+        else {
+            panic!("expected a sign-change failure");
+        };
+        // Twelve fivefold expansions of the initial interval reach both bounds.
+        assert_eq!(iterations, 12);
+        assert_eq!(last_x, -1e6);
+        assert_eq!(residual, 1_000_000_000_001.0);
+        assert!(reason.contains("no sign change"));
     }
 
     #[test]
     fn solver_convergence_failed_error_variant() {
-        // Verify that InputError::SolverConvergenceFailed exists and can be constructed
-        let err = InputError::SolverConvergenceFailed {
-            iterations: 50,
-            residual: 1e-5,
-            last_x: 0.123,
-            reason: "max iterations reached".to_string(),
+        // Equal endpoint residual magnitudes force a bisection at x = 1.
+        let err = BrentSolver::new(1e-12, 1)
+            .unwrap()
+            .solve_in_bracket(|x| Ok(x * x - 2.0), 0.0, 2.0)
+            .expect_err("one bisection cannot reach the root");
+        assert!(err.to_string().contains("iterations"));
+        let Error::Input(InputError::SolverConvergenceFailed {
+            iterations,
+            last_x,
+            residual,
+            reason,
+        }) = err
+        else {
+            panic!("expected an iteration-limit failure");
         };
-
-        let err_msg = format!("{}", err);
-        assert!(err_msg.contains("50"));
-        assert!(err_msg.contains("iterations"));
+        assert_eq!(iterations, 1);
+        assert_eq!(last_x, 1.0);
+        assert_eq!(residual, 1.0);
+        assert!(reason.contains("max iterations (1)"));
     }
 }
 
@@ -193,31 +164,12 @@ mod serde_tests {
 
     #[test]
     fn gauss_hermite_higher_order_accuracy() {
-        // Test that higher orders give better accuracy for E[X^4] = 3 (standard normal)
-        let f = |x: f64| x.powi(4);
-
-        let quad10 = GaussHermiteQuadrature::new(10).expect("valid order");
-        let quad15 = GaussHermiteQuadrature::new(15).expect("valid order");
-        let quad20 = GaussHermiteQuadrature::new(20).expect("valid order");
-
-        let result10 = quad10.integrate(|x| Ok(f(x))).expect("finite integral");
-        let result15 = quad15.integrate(|x| Ok(f(x))).expect("finite integral");
-        let result20 = quad20.integrate(|x| Ok(f(x))).expect("finite integral");
-
-        let expected = 3.0;
-
-        // Higher orders should be more accurate (or at least as accurate)
-        assert!(
-            (result15 - expected).abs() <= (result10 - expected).abs() + 1e-10,
-            "Order 15 ({}) should be at least as accurate as order 10 ({})",
-            result15,
-            result10
-        );
-        assert!(
-            (result20 - expected).abs() <= (result15 - expected).abs() + 1e-10,
-            "Order 20 ({}) should be at least as accurate as order 15 ({})",
-            result20,
-            result15
-        );
+        // All three orders integrate the fourth standard normal moment
+        // exactly apart from floating-point roundoff.
+        for order in [10, 15, 20] {
+            let quad = GaussHermiteQuadrature::new(order).expect("valid order");
+            let moment = quad.integrate(|x| Ok(x.powi(4))).expect("finite integral");
+            assert!((moment - 3.0).abs() < 1e-12, "order {order}");
+        }
     }
 }

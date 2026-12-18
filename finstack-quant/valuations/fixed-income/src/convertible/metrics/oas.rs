@@ -259,28 +259,11 @@ mod tests {
             base_value,
             Arc::new(FinstackConfig::default()),
         );
-        let result = super::OasCalculator.calculate(&mut ctx);
-        assert!(
-            result.is_ok(),
-            "OAS solver should converge with correctly scaled target; got: {:?}",
-            result.err()
-        );
-        let oas = result.unwrap();
-        assert!(
-            oas > -0.10 && oas < 0.50,
-            "OAS should be in (-10%, +50%) range; got {oas}"
-        );
-        assert!(oas.is_finite(), "OAS must be finite; got {oas}");
-        let bond: &ConvertibleBond = ctx.instrument_as().unwrap();
-        let bumped = super::bump_discount_curve_parallel(
-            ctx.curves.as_ref(),
-            &bond.discount_curve_id,
-            oas * 10_000.0,
-        )
-        .unwrap();
-        let repriced =
-            crate::convertible::pricing::price_convertible_bond(bond, &bumped, as_of).unwrap();
-        assert!((repriced.amount() - notional * quoted_clean_pct / 100.0).abs() < 1.0);
+        let oas = super::OasCalculator.calculate(&mut ctx).expect("OAS");
+        // Independent NumPy 200-step CRR rollback on the calendar-rounded grid,
+        // discounted at (1 - 0.01 t) exp(-s t). Bisection against USD 1,020,000.
+        // The tolerance is the production spread solver's absolute precision.
+        assert!((oas - 0.034_724_142_591_53).abs() < 1e-8, "{oas}");
     }
 
     #[test]
@@ -297,19 +280,14 @@ mod tests {
         let market = make_market(as_of)
             .insert(curve)
             .expect("insert market curve");
-        for expected_spread in [-0.01, 0.05] {
-            let mut bond = make_bond_with_quote(1_000_000.0, 100.0);
-            let bumped = super::bump_discount_curve_parallel(
-                &market,
-                &bond.discount_curve_id,
-                expected_spread * 10_000.0,
-            )
-            .unwrap();
-            let target =
-                crate::convertible::pricing::price_convertible_bond(&bond, &bumped, as_of).unwrap();
-            bond.instrument_pricing_overrides
-                .market_quotes
-                .quoted_clean_price_pct = Some(target.amount() / bond.notional.amount() * 100.0);
+        // Independent NumPy CRR quotes per 100. Price the contractual
+        // ACT/365F coupon dates on the 200-step grid using the linear
+        // discount curve with continuous shifts of -100 and +500 bp.
+        for (clean, expected_spread) in [
+            (127.858_217_919_265_71, -0.01),
+            (97.485_631_606_407_44, 0.05),
+        ] {
+            let bond = make_bond_with_quote(1_000_000.0, clean);
             let base_value = bond.value(&market, as_of).unwrap();
             let mut ctx = MetricContext::new(
                 Arc::new(bond),
@@ -374,28 +352,19 @@ mod tests {
         let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
         let hazard = HazardCurve::flat("CREDIT", as_of, 0.02, 0.4, DayCount::Act365F).unwrap();
         let market = make_market(as_of)
-            .insert(hazard.clone())
+            .insert(hazard)
             .expect("insert market curve");
-        // Spreads down to -λ are admissible; each target is priced on the
-        // hazard curve shifted by exactly that spread.
-        for expected_spread in [-0.01, 0.0, 0.05] {
-            let mut bond = make_bond_with_quote(1_000_000.0, 100.0);
+        // Independent 200-step survival-weighted CRR valuation per 100
+        // with continuous 40% principal recovery. Flat annual intensities
+        // of 1%, 2% and 7% against a 2% issuer curve, no settlement lag.
+        for (clean, expected_spread) in [
+            (115.937_230_654_247_68, -0.01),
+            (112.708_506_816_866_6, 0.0),
+            (98.663_426_626_620_04, 0.05),
+        ] {
+            let mut bond = make_bond_with_quote(1_000_000.0, clean);
             bond.credit_curve_id = Some("CREDIT".into());
             bond.recovery_rate = Some(0.4);
-            let shifted = market
-                .clone()
-                .insert(
-                    hazard
-                        .with_parallel_hazard_rate_bump_bp(expected_spread * 10_000.0)
-                        .unwrap(),
-                )
-                .expect("insert market curve");
-            let target =
-                crate::convertible::pricing::price_convertible_bond(&bond, &shifted, as_of)
-                    .unwrap();
-            bond.instrument_pricing_overrides
-                .market_quotes
-                .quoted_clean_price_pct = Some(target.amount() / bond.notional.amount() * 100.0);
             let base_value = bond.value(&market, as_of).unwrap();
             let mut ctx = MetricContext::new(
                 Arc::new(bond),

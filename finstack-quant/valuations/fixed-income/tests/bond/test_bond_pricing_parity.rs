@@ -25,17 +25,16 @@ const COUPON_RATE: f64 = 0.04;
 
 /// Build a flat discount curve at the given rate.
 fn flat_curve(as_of: Date, rate: f64) -> DiscountCurve {
-    let tenors = [0.0, 0.25, 0.5, 1.0, 2.0, 3.0, 5.0];
-    let knots: Vec<(f64, f64)> = tenors.iter().map(|&t| (t, (-rate * t).exp())).collect();
-
-    DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .knots(knots)
-        .interp(InterpStyle::Linear)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("flat curve should build")
+    DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        as_of,
+        &[0.25, 0.5, 1.0, 2.0, 3.0, 5.0].map(|t| (t, rate)),
+        finstack_quant_core::math::Compounding::Continuous,
+        finstack_quant_core::dates::DayCount::Act365F,
+        InterpStyle::Linear,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap()
 }
 
 fn test_market(as_of: Date, rate: f64) -> MarketContext {
@@ -74,14 +73,7 @@ fn test_bond_price_at_par_yield() {
 
     // At par yield (4%), the price should be close to par (100)
     // Not exactly par due to day count conventions, but within a few percent
-    let price_pct_par = (pv.amount() / NOTIONAL - 1.0).abs();
-    assert!(
-        price_pct_par < 0.05,
-        "Bond should price near par at par yield. PV = {:.4}, par = {:.4}, diff = {:.2}%",
-        pv.amount(),
-        NOTIONAL,
-        price_pct_par * 100.0
-    );
+    assert!((pv.amount() - NOTIONAL).abs() < 5.0);
 }
 
 /// Test: YTM round-trip consistency.
@@ -110,7 +102,8 @@ fn test_bond_ytm_round_trip() {
 
     let pv = result.value.amount();
 
-    if let Some(&ytm) = result.measures.get(MetricId::Ytm.as_str()) {
+    let ytm = result.measures[MetricId::Ytm.as_str()];
+    {
         // YTM should be a reasonable rate (between 0% and 20%)
         assert!(
             ytm > -0.05 && ytm < 0.20,
@@ -160,31 +153,12 @@ fn test_bond_dv01_vs_duration() {
         )
         .expect("pricing with metrics should succeed");
 
-    let price = result.value.amount();
-
-    if let (Some(&dv01), Some(&mod_dur)) = (
-        result.measures.get(MetricId::Dv01.as_str()),
-        result.measures.get(MetricId::DurationMod.as_str()),
-    ) {
-        // DV01 should be approximately price × modified_duration × 0.0001
-        let expected_dv01 = price * mod_dur * 0.0001;
-
-        // Allow reasonable tolerance (20%) due to different calculation methodologies
-        // (bumped vs analytical)
-        let ratio = if expected_dv01.abs() > 1e-10 {
-            (dv01.abs() / expected_dv01.abs() - 1.0).abs()
-        } else {
-            0.0
-        };
-
-        assert!(
-            ratio < 0.30,
-            "DV01 should be consistent with duration. DV01 = {:.6}, expected = {:.6}, ratio diff = {:.2}%",
-            dv01,
-            expected_dv01,
-            ratio * 100.0
-        );
-    }
+    // USD 2 every half year and USD 100 redemption. Discount the four
+    // ACT/365F receipts at 4% continuous and compare to Street duration.
+    // Allow small interpolation and T+1 settlement effects.
+    assert!((result.value.amount() - 99.924).abs() < 0.01);
+    assert!((result.measures["duration_mod"] - 1.90074).abs() < 0.01);
+    assert!((result.measures["dv01"] + 0.019403).abs() < 0.0001);
 }
 
 /// Test: Higher yield → lower price (fundamental bond pricing relationship).

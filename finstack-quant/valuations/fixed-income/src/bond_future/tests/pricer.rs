@@ -139,36 +139,40 @@ fn test_model_futures_price_manual_verification() {
     )
     .expect("Failed to calculate model futures price for manual verification");
 
-    println!("\n=== Manual Verification ===");
-    println!("Bond: 5% coupon, priced at 5% market rate");
-    println!("As of: {:?}", as_of);
-    println!("Standard coupon: 6%");
-    println!("Conversion Factor: {:.4}", cf);
-    println!("Model Futures Price: {:.4}", model_price);
-
-    // Bond should price at par (clean price ~100) when coupon = market rate
-    // With CF < 1.0 (since coupon < standard), futures price should be > 100
-    // Model_Price = Clean_Price_Percent / CF = 100 / CF
-    let expected_approx = 100.0 / cf;
-    println!("Expected (100/CF): {:.4}", expected_approx);
-
+    // CME IR232 10Y contract, five whole years remaining, rounded to
+    // four decimals.
+    assert_eq!(cf, 0.9573);
+    // Independent CTD worksheet in points per 100, exact rational arithmetic
+    // outside this test with QuantLib 1.43 US banking dates.
+    // Curve: knots 1, 1.025^-2, 1.025^-10 and 1.025^-20 at 0, 1, 5 and 10
+    // years, linear in the discount factor, time = days / 365.
+    // Bond: 5% semiannual 30/360 on the unadjusted 15 January / 15 July
+    // dates, so every coupon is 2.5 (180/360) and the last flow is 102.5.
+    // Payments are Modified Following: 2025-07-15, 2026-01-15, 2026-07-15,
+    // 2027-01-15, 2027-07-15, 2028-01-18, 2028-07-17, 2029-01-16,
+    // 2029-07-16 and 2030-01-15. The coupon dated the valuation date is
+    // already paid.
+    //   spot dirty             = sum(flow x DF)       = 100.045728563906883
+    //   DF(2025-04-15, 90 days)                       = 0.988118618239306349
+    //   forward dirty          = spot dirty / DF      = 101.248703057710654
+    //   accrued at delivery    = 5 x 90 / 360         = 1.25
+    //   forward clean                                 = 99.998703057710654
+    //   model = forward clean / 0.9573                = 104.459106923337151
+    // No coupon falls between valuation and delivery. The worksheet is
+    // exact, so the 1e-9 point budget covers only f64 roundoff over ten
+    // discounted flows, as in the sibling worksheets below.
+    let expected = 104.459_106_923_337_15;
     assert!(
-        (model_price - expected_approx).abs() < 5.0,
-        "Model price should be approximately 100/CF"
+        (model_price - expected).abs() < 1e-9,
+        "model={model_price}, expected={expected}"
     );
 }
 
-/// Item 9 regression: the model futures price must be the **carry-adjusted
-/// forward** CTD clean price divided by CF — not the spot `clean / CF`
-/// proxy, which omits cost-of-carry to delivery and biases the futures NPV.
-///
-/// The test reconstructs the carry-adjusted forward independently and
-/// asserts the pricer matches it, and that it differs from the old
-/// spot-clean proxy by the carry over the delivery horizon.
+/// Independent CTD worksheet in points per 100. QuantLib 1.43 US banking
+/// dates, 30/360 coupons and linear ACT/365F discount factors at 1, 5 and
+/// 10 years. The July coupon belongs to the cash holder through delivery.
 #[test]
 fn model_price_is_carry_adjusted_forward() {
-    use finstack_quant_cashflows::accrual::accrued_interest_amount;
-
     // Discount/premium CTD over a steep curve so carry is material.
     let bond = create_test_bond(
         100_000.0,
@@ -192,48 +196,13 @@ fn model_price_is_carry_adjusted_forward() {
     )
     .expect("carry-adjusted model price should compute");
 
-    // --- Independent carry-adjusted forward reconstruction ---
-    let disc = market
-        .get_discount(&bond.discount_curve_id)
-        .expect("discount curve");
-    let spot_dirty = bond.value(&market, as_of).expect("ctd PV").amount();
-    let flows = bond
-        .pricing_dated_cashflows(&market, as_of)
-        .expect("ctd flows");
-    let mut pv_interim = 0.0;
-    for (date, amount) in &flows {
-        if *date > as_of && *date <= delivery_date {
-            pv_interim +=
-                amount.amount() * disc.df_between_dates(as_of, *date).expect("interim df");
-        }
-    }
-    let df_delivery = disc
-        .df_between_dates(as_of, delivery_date)
-        .expect("delivery df");
-    let forward_dirty = (spot_dirty - pv_interim) / df_delivery;
-    let schedule = bond
-        .full_cashflow_schedule(&market, as_of)
-        .expect("schedule");
-    let accrued_delivery =
-        accrued_interest_amount(&schedule, delivery_date, &bond.accrual_config())
-            .expect("accrued at delivery")
-            .amount();
-    let forward_clean_pct = (forward_dirty - accrued_delivery) / bond.notional.amount() * 100.0;
-    let expected = forward_clean_pct / cf;
-
+    // Keep the 1e-9 point roundoff budget and reject the spot-only proxy.
+    let expected = 111.977_798_558_677_97;
     assert!(
         (model_price - expected).abs() < 1e-9,
-        "model price must equal the carry-adjusted forward CTD clean / CF: \
-         model={model_price}, expected={expected}"
+        "model={model_price}, expected={expected}"
     );
-
-    // The carry-adjusted forward must differ from the old spot-clean proxy:
-    // discounting the dirty PV to a clean spot price and dividing by CF.
-    let spot_accrued = accrued_interest_amount(&schedule, as_of, &bond.accrual_config())
-        .expect("accrued today")
-        .amount();
-    let spot_clean_pct = (spot_dirty - spot_accrued) / bond.notional.amount() * 100.0;
-    let old_proxy = spot_clean_pct / cf;
+    let old_proxy = 111.150_033_274_362_03;
     assert!(
         (model_price - old_proxy).abs() > 1e-3,
         "carry adjustment must shift the model price away from the spot \
@@ -246,8 +215,7 @@ fn future_model_price_and_npv_share_special_repo_curve() {
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
 
     let as_of = date!(2025 - 01 - 15);
-    let mut future =
-        create_test_bond_future(1_000_000.0, 120.0, Position::Long, date!(2025 - 03 - 20));
+    let mut future = create_test_bond_future(10.0, 120.0, Position::Long, date!(2025 - 03 - 20));
     future.repo_curve_id = Some(CurveId::new("USD-SPECIAL-REPO"));
     let bond = create_test_bond(
         100_000.0,
@@ -259,7 +227,7 @@ fn future_model_price_and_npv_share_special_repo_curve() {
         .insert(
             DiscountCurve::builder("USD-SPECIAL-REPO")
                 .base_date(as_of)
-                .knots(vec![(0.0, 1.0), (1.0, (-0.02_f64).exp())])
+                .knots(vec![(0.0, 1.0), (1.0, 0.980_198_673_306_755_3)])
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
                 .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -281,10 +249,16 @@ fn future_model_price_and_npv_share_special_repo_curve() {
     )
     .expect("discount-curve fallback");
     let npv = npv_with_ctd(&future, &bond, cf, &market, as_of).expect("npv");
-    let implied_model = future.terms.entry_price
-        + npv.amount() / (future.terms.contracts * future.terms.multiplier);
-
-    assert!((model - implied_model).abs() < 1e-10);
+    // Same worksheet, 5% CTD financed to March 21 at 2% continuous.
+    // Ten contracts at USD 1,000 per point give a 1e-6 USD budget.
+    assert!(
+        (model - 115.650_454_960_861_03).abs() < 1e-10,
+        "model={model}"
+    );
+    assert!(
+        (npv.amount() + 43_495.450_391_389_735).abs() < 1e-6,
+        "npv={npv:?}"
+    );
     assert!(
         (model - fallback).abs() > 1e-6,
         "special repo must affect carry"
@@ -292,15 +266,11 @@ fn future_model_price_and_npv_share_special_repo_curve() {
 }
 
 #[test]
-fn test_npv_manual_calculation() {
-    // Manual verification test with explicit values
-    // This test verifies the NPV formula step-by-step
-
+fn test_npv_matches_ten_contract_reference() {
     let entry_price = 125.00; // Round number for easier calculation
-    let notional = 1_000_000.0; // 10 contracts
     let expiry = date!(2025 - 03 - 20);
 
-    let future = create_test_bond_future(notional, entry_price, Position::Long, expiry);
+    let future = create_test_bond_future(10.0, entry_price, Position::Long, expiry);
 
     // Create a par bond (coupon = market rate) for predictable model price
     let ctd_bond = create_test_bond(
@@ -331,27 +301,19 @@ fn test_npv_manual_calculation() {
     let npv =
         npv_with_ctd(&future, &ctd_bond, cf, &market, as_of).expect("Failed to calculate NPV");
 
-    println!("\n=== NPV Manual Verification ===");
-    println!("Entry Price: {:.4}", entry_price);
-    println!("Model Price: {:.4}", model_price);
-    println!("Price Differential: {:.4}", model_price - entry_price);
-    println!("Conversion Factor: {:.4}", cf);
-    println!("Notional: ${:.0}", notional);
-
-    // Manual model-to-contract value (undiscounted futures convention).
-    let price_diff = model_price - entry_price;
-    let manual_npv = price_diff * (notional / 100.0) * 1.0; // 1.0 for Long
-
-    println!("Manual NPV: ${:.2}", manual_npv);
-    println!("Calculated NPV: ${:.2}", npv.amount());
-
-    // Verify match (within $100 tolerance for floating point)
+    // The independent CTD worksheet gives a unit conversion factor for
+    // 6% coupons and the March 21 forward below. Long ten contracts at
+    // 125 points each, undiscounted dollar mark:
+    // (100.015596266166 - 125) x 10 x USD 1,000 per point.
+    // The 1e-9 point budget on the model price scales by the same
+    // USD 10,000 per point to a USD 1e-5 budget on the mark.
+    assert_eq!(cf, 1.0);
     assert!(
-        (npv.amount() - manual_npv).abs() < 100.0,
-        "NPV should match manual calculation. Calculated: {:.2}, Manual: {:.2}",
-        npv.amount(),
-        manual_npv
+        (model_price - 100.015_596_266_166_24).abs() < 1e-9,
+        "model={model_price}"
     );
-
-    println!("NPV formula verification successful!");
+    assert!(
+        (npv.amount() + 249_844.037_338_337_6).abs() < 1e-5,
+        "npv={npv:?}"
+    );
 }

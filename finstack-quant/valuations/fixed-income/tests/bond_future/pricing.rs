@@ -43,7 +43,7 @@ fn test_bond_cashflows_include_today_and_redeem_at_maturity() {
     let (redemption, coupons) = cashflows.split_last().expect("principal at maturity");
     assert_eq!(coupons.len(), coupon_dates.len());
     // Each full semiannual period accrues 180 days on a 30/360 basis.
-    let coupon = face * coupon_rate / 2.0;
+    let coupon = 3_000.0;
     for ((date, amount), expected) in coupons.iter().zip(coupon_dates) {
         assert_eq!(*date, expected);
         assert_eq!(amount.currency(), Currency::USD);
@@ -293,7 +293,7 @@ fn test_npv_short_position() {
     let notional = 1_000_000.0; // 10 contracts × $100k
     let expiry = date!(2025 - 03 - 20);
 
-    let future = create_test_bond_future(notional, entry_price, Position::Short, expiry);
+    let future = create_test_bond_future(10.0, entry_price, Position::Short, expiry);
 
     let ctd_bond = create_test_bond(
         100_000.0,
@@ -311,7 +311,7 @@ fn test_npv_short_position() {
         .expect("Failed to calculate NPV for short position");
 
     // For comparison, calculate NPV for equivalent long position
-    let future_long = create_test_bond_future(notional, entry_price, Position::Long, expiry);
+    let future_long = create_test_bond_future(10.0, entry_price, Position::Long, expiry);
 
     let npv_long = npv_with_ctd(&future_long, &ctd_bond, cf, &market, as_of)
         .expect("Failed to calculate NPV for long position");

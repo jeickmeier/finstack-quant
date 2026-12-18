@@ -67,7 +67,7 @@ def test_summary_figures_through_each_class() -> None:
     assert summary.total_leverage == pytest.approx(2.0)
     assert summary.net_debt is not None
     assert summary.net_debt.amount == 770_000.0
-    assert summary.net_leverage == pytest.approx(770_000.0 / 460_000.0)
+    assert summary.net_leverage == pytest.approx(1.673913043478261)
 
     assert [(t.id, t.kind, t.rank, t.payment_class) for t in summary.tranches] == [
         ("SR-A", "bond", 0, "1L"),
@@ -84,14 +84,14 @@ def test_summary_figures_through_each_class() -> None:
     assert sub.ltm_interest.amount == pytest.approx(33_600.0)
     for senior in (senior_a, senior_b):
         assert senior.cumulative_debt.amount == 500_000.0
-        assert senior.leverage == pytest.approx(500_000.0 / 460_000.0)
-        assert senior.interest_coverage == pytest.approx(460_000.0 / 25_000.0)
-    assert sub.interest_coverage == pytest.approx(460_000.0 / 58_600.0)
-    assert summary.total_coverage == sub.interest_coverage
+        assert senior.leverage == pytest.approx(1.0869565217391304)
+        assert senior.interest_coverage == pytest.approx(18.4)
+    assert sub.interest_coverage == pytest.approx(7.849829351535836)
+    assert summary.total_coverage == pytest.approx(7.849829351535836)
     assert senior_a.maturity == date(2029, 6, 1)
 
     assert [(b.year, b.amount.amount) for b in summary.maturity_wall] == [(2029, 500_000.0), (2031, 420_000.0)]
-    assert summary.maturity_wall[0].share_of_debt == pytest.approx(500_000.0 / 920_000.0)
+    assert summary.maturity_wall[0].share_of_debt == pytest.approx(0.5434782608695652)
 
 
 def test_a_short_window_gives_no_ratios() -> None:

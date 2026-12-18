@@ -10,9 +10,7 @@ mod to_currency_units_tests {
 
     #[test]
     fn rejects_overflow_beyond_representable_units() {
-        let scale = 100.0;
-        let amount = (i64::MAX as f64) / scale + 1.0e6;
-        assert!(to_currency_units(amount, scale).is_err());
+        assert!(to_currency_units(100_000_000_000_000_000.0, 100.0).is_err());
     }
 
     #[test]
@@ -107,6 +105,7 @@ mod coverage_position_tests {
 
     fn context<'a>(
         market: &'a MarketContext,
+        cash: f64,
         interest: f64,
         principal: f64,
         pool_balance: f64,
@@ -114,7 +113,7 @@ mod coverage_position_tests {
         let payment_date = Date::from_calendar_date(2024, Month::April, 1).expect("date");
         let period_start = Date::from_calendar_date(2024, Month::January, 1).expect("date");
         WaterfallContext {
-            available_cash: usd(interest + principal),
+            available_cash: usd(cash),
             interest_collections: usd(interest),
             principal_collections: usd(principal),
             payment_date,
@@ -137,13 +136,21 @@ mod coverage_position_tests {
         }
     }
 
-    fn paid_to(result: &super::WaterfallDistribution, recipient_id: &str) -> f64 {
-        result
+    fn assert_coupon(result: &super::WaterfallDistribution, recipient_id: &str, expected: f64) {
+        let mut records = result
             .payment_records
             .iter()
-            .filter(|r| r.recipient_id == recipient_id)
-            .map(|r| r.paid_amount.amount())
-            .sum()
+            .filter(|r| r.recipient_id == recipient_id);
+        let coupon = records.next().expect("coupon payment");
+        assert!(!coupon.is_principal);
+        assert!(
+            (coupon.paid_amount.amount() - expected).abs() < 1e-6,
+            "{coupon:?}"
+        );
+        assert!(
+            records.next().is_none(),
+            "duplicate coupon for {recipient_id}"
+        );
     }
 
     /// A test after Class B's interest can trap Class C's coupon and the
@@ -214,7 +221,7 @@ mod coverage_position_tests {
             &waterfall,
             &tranches,
             &pool,
-            context(&market, 3_000_000.0, 0.0, 120_000_000.0),
+            context(&market, 3_000_000.0, 3_000_000.0, 0.0, 120_000_000.0),
         )
         .expect("waterfall execution");
 
@@ -226,35 +233,17 @@ mod coverage_position_tests {
         assert!(!oc.2, "the B test must fail (ratio {:?})", oc.1);
         assert!(result.had_diversions);
 
-        let a_interest = paid_to(&result, "a_int");
-        let b_interest = paid_to(&result, "b_int");
-        let c_interest = paid_to(&result, "c_int");
-        // Fixed coupons accrue ACT/360 over the 91-day Jan-1 to Apr-1 period.
-        let accrual = 91.0 / 360.0;
+        // Jan 1–Apr 1 2024 ACT/360 coupons on USD 60m at 5% and 20m at 7%.
+        assert_coupon(&result, "a_int", 758_333.333_333_333);
+        assert_coupon(&result, "b_int", 353_888.888_888_889);
+        let distributions = result.distributions().expect("distributions");
+        assert!(!distributions.contains_key(&RecipientType::Tranche("C".into())));
+        let principal = result.principal_distributions().expect("principal");
         assert!(
-            (a_interest - 60_000_000.0 * 0.05 * accrual).abs() < 1.0,
-            "A coupon is paid in full above the test, got {a_interest}"
+            (principal[&RecipientType::Tranche("A".into())].amount() - 1_887_777.777_777_778).abs()
+                < 1e-6
         );
-        assert!(
-            (b_interest - 20_000_000.0 * 0.07 * accrual).abs() < 1.0,
-            "B coupon is paid in full above the test, got {b_interest}"
-        );
-        assert!(
-            c_interest < 1.0,
-            "C's coupon sits below the failing test and is diverted, got {c_interest}"
-        );
-        // Everything left after B's coupon went to A principal, up to the cure.
-        let a_principal = paid_to(&result, "a_prin");
-        let remaining_after_b = 3_000_000.0 - a_interest - b_interest;
-        assert!(
-            (a_principal - remaining_after_b).abs() < 1.0,
-            "diverted interest {remaining_after_b} must pay down A, got {a_principal}"
-        );
-        assert!(
-            (result.diverted_cash.amount() - a_principal).abs() < 1.0,
-            "diverted cash {} must equal the senior paydown {a_principal}",
-            result.diverted_cash.amount()
-        );
+        assert!((result.diverted_cash.amount() - 1_887_777.777_777_778).abs() < 1e-6);
     }
 
     /// W-21: an IC-only breach diverts the interest below the test position.
@@ -325,12 +314,17 @@ mod coverage_position_tests {
             .validated()
             .expect("waterfall");
         let market = MarketContext::new();
-        let principal_collections = 19_900_000.0;
         let result = execute_waterfall(
             &waterfall,
             &tranches,
             &pool,
-            context(&market, 1_400_000.0, principal_collections, 500_000_000.0),
+            context(
+                &market,
+                21_300_000.0,
+                1_400_000.0,
+                19_900_000.0,
+                500_000_000.0,
+            ),
         )
         .expect("waterfall execution");
 
@@ -347,28 +341,18 @@ mod coverage_position_tests {
         assert!(oc.2, "OC test should pass (ratio {:?})", oc.1);
         assert!(!ic.2, "IC test should fail (ratio {:?})", ic.1);
 
-        let a_interest = paid_to(&result, "class_a_int");
-        let diverted = result.diverted_cash.amount();
+        // The 91-day ACT/360 coupon leaves USD 136,111.11 for diversion
+        // alongside the USD 19.9m of principal collections.
+        assert_coupon(&result, "class_a_int", 1_263_888.888_888_889);
+        assert!((result.diverted_cash.amount() - 136_111.111_111_111).abs() < 1e-6);
+        let principal = result.principal_distributions().expect("principal");
         assert!(
-            (diverted - (1_400_000.0 - a_interest)).abs() < 1.0,
-            "the interest left after A's coupon ({}) is diverted, got {diverted}",
-            1_400_000.0 - a_interest
+            (principal[&RecipientType::Tranche("CLASS_A".into())].amount() - 20_036_111.111_111_11)
+                .abs()
+                < 1e-6
         );
-        assert!(
-            paid_to(&result, "class_b_int") < 1.0,
-            "B's coupon sits below the failing test"
-        );
-        // The diverted interest pays A principal on top of the period's
-        // principal collections, which A absorbs in full (no target balance).
-        let a_principal = paid_to(&result, "class_a_prin");
-        assert!(
-            (a_principal - (principal_collections + diverted)).abs() < 1.0,
-            "A principal must be the collections plus the diversion, got {a_principal}"
-        );
-        assert!(
-            paid_to(&result, "class_b_prin") < 1.0,
-            "no principal reaches B while A is outstanding"
-        );
+        let distributions = result.distributions().expect("distributions");
+        assert!(!distributions.contains_key(&RecipientType::Tranche("CLASS_B".into())));
     }
 
     /// Two tests at one position share the senior balances they de-lever, so
@@ -442,7 +426,13 @@ mod coverage_position_tests {
             &waterfall,
             &tranches,
             &pool,
-            context(&market, 25_000_000.0, 20_000_000.0, 118_000_000.0),
+            context(
+                &market,
+                45_000_000.0,
+                25_000_000.0,
+                20_000_000.0,
+                118_000_000.0,
+            ),
         )
         .expect("waterfall execution");
 
@@ -457,25 +447,11 @@ mod coverage_position_tests {
             result.coverage_tests
         );
 
-        // Diverting X of interest pays down X of the shared senior
-        // denominator and leaves the numerator untouched: X = den − num / r.
-        let numerator = 118_000_000.0_f64 + 20_000_000.0;
-        let cure = |ratio: f64, denom: f64| denom - numerator / ratio;
-        let cure_a = cure(1.39, 100_000_000.0);
-        let cure_b = cure(1.07, 130_000_000.0);
-        let binding = cure_a.max(cure_b);
-        let summed = cure_a + cure_b;
-        let interest_left =
-            25_000_000.0 - paid_to(&result, "class_a_int") - paid_to(&result, "class_b_int");
-        assert!(
-            summed < interest_left,
-            "fixture: both cures ({summed}) must be fundable from the interest left ({interest_left})"
-        );
-        let diverted = result.diverted_cash.amount();
-        assert!(
-            (diverted - binding).abs() < 1.0,
-            "diverted {diverted} must equal the binding (max) cure {binding}, not the sum {summed}"
-        );
+        // With USD 138m collateral the debt ceilings are 99,280,575.54 at
+        // 139% OC and 128,971,962.62 at 107% OC. The B test binds.
+        assert_coupon(&result, "class_a_int", 1_263_888.888_888_889);
+        assert_coupon(&result, "class_b_int", 606_666.666_666_667);
+        assert!((result.diverted_cash.amount() - 1_028_037.383_177_57).abs() < 1e-6);
     }
 
     /// Principal paid by a diversion is netted by the regular principal tier.
@@ -544,7 +520,13 @@ mod coverage_position_tests {
             &waterfall,
             &tranches,
             &pool,
-            context(&market, 1_000_000.0, 9_000_000.0, 20_000_000.0),
+            context(
+                &market,
+                10_000_000.0,
+                1_000_000.0,
+                9_000_000.0,
+                20_000_000.0,
+            ),
         )
         .expect("waterfall execution");
 
@@ -553,15 +535,10 @@ mod coverage_position_tests {
             result.diverted_cash.amount() > 0.0,
             "interest left after the coupons must reach A principal"
         );
-        let class_a_principal_paid = paid_to(&result, "class_a_prin");
+        let principal = result.principal_distributions().expect("principal");
         assert!(
-            class_a_principal_paid <= class_a_balance + 1e-6,
-            "CLASS_A principal paid {class_a_principal_paid:.2} exceeds its \
-             balance {class_a_balance:.2}: the regular tier did not net the diversion"
-        );
-        assert!(
-            (class_a_principal_paid - class_a_balance).abs() < 1e-6,
-            "with 9M of principal the senior is retired exactly once"
+            (principal[&RecipientType::Tranche("CLASS_A".into())].amount() - 3_000_000.0).abs()
+                < 1e-6
         );
     }
 
@@ -629,29 +606,22 @@ mod coverage_position_tests {
             &waterfall,
             &tranches,
             &pool,
-            context(&market, 2_500_000.0, 0.0, 100_000_000.0),
+            context(&market, 2_500_000.0, 2_500_000.0, 0.0, 100_000_000.0),
         )
         .expect("waterfall execution");
 
-        let coupons = paid_to(&result, "class_a_int") + paid_to(&result, "class_b_int");
-        let retained = 2_500_000.0 - coupons;
-        assert!(retained > 0.0, "fixture: excess interest must exist");
+        // The 91-day ACT/360 coupons leave the remaining interest in the
+        // principal account for reinvestment.
+        assert_coupon(&result, "class_a_int", 1_011_111.111_111_111);
+        assert_coupon(&result, "class_b_int", 404_444.444_444_444);
+        assert!((result.remaining_principal.amount() - 1_084_444.444_444_444).abs() < 1e-6);
+        let principal = result.principal_distributions().expect("principal");
+        assert!(!principal.contains_key(&RecipientType::Tranche("CLASS_A".into())));
         assert!(
-            (result.remaining_principal.amount() - retained).abs() < 1.0,
-            "diverted interest is carried as principal: got {}, expected {retained}",
-            result.remaining_principal.amount()
-        );
-        assert!(
-            paid_to(&result, "class_a_prin") < 1.0,
-            "a Reinvest test does not pay down notes this period"
-        );
-        assert!(
-            result
+            !result
                 .distributions()
                 .expect("distributions")
-                .get(&RecipientType::Equity)
-                .is_none_or(|m| m.amount() < 1.0),
-            "nothing reaches equity below a failing test"
+                .contains_key(&RecipientType::Equity)
         );
         assert!(
             result
@@ -701,7 +671,7 @@ mod coverage_position_tests {
                 &build(late_fee),
                 &tranches,
                 &pool,
-                context(&market, 2_000.0, 0.0, 100_000.0),
+                context(&market, 2_000.0, 2_000.0, 0.0, 100_000.0),
             )
             .expect("waterfall execution")
             .coverage_tests
@@ -711,13 +681,9 @@ mod coverage_position_tests {
             .1
             .expect("the IC test has a claim")
         };
-        let without = ratio(None);
-        let with = ratio(Some(500.0));
-        assert!(
-            (with - without).abs() < 1e-12,
-            "a fee tier behind note interest must not reduce the IC numerator: \
-             without={without}, with={with}"
-        );
+        // USD 2,000 of income covers the 91-day ACT/360 note coupon.
+        assert!((ratio(None) - 1.582_417_582_417_582_3).abs() < 1e-12);
+        assert!((ratio(Some(500.0)) - 1.582_417_582_417_582_3).abs() < 1e-12);
     }
 }
 
@@ -821,28 +787,18 @@ mod water_fill_tests {
             .expect("principal_distributions")
             .get(&key)
             .copied()
-            .unwrap_or(Money::from((0_i64, ccy)))
+            .expect("tranche principal")
             .amount();
 
-        // A quarter's interest on 1,000,000 at 5% is ~12,500; the rest of the
-        // 300,000 retires principal.
-        assert!(
-            total > 290_000.0,
-            "the tranche should receive nearly all available cash, got {total:.2}"
-        );
-        assert!(
-            principal > 250_000.0 && principal < total,
-            "principal_distributions must hold ONLY the principal portion: got \
-             {principal:.2} of {total:.2} total. Equal values mean interest was \
-             misclassified as principal; zero means the split is not being \
-             reported at all."
-        );
-        let interest = total - principal;
-        assert!(
-            (interest - 12_500.0).abs() < 500.0,
-            "the interest remainder must be ~one quarter's coupon (12,500), \
-             got {interest:.2}"
-        );
+        // The 91-day ACT/360 note coupon is paid from the interest account.
+        let interest = result
+            .payment_records
+            .iter()
+            .find(|r| r.recipient_id == "A_int")
+            .expect("interest payment");
+        assert!((interest.paid_amount.amount() - 12_638.888_888_889).abs() < 1e-6);
+        assert!((principal - 287_000.0).abs() < 1e-6);
+        assert!((total - 299_638.888_888_889).abs() < 1e-6);
     }
 
     use super::water_fill_allocation;
@@ -856,7 +812,6 @@ mod water_fill_tests {
         // cap 1000. Senior takes 10, junior absorbs the remaining 90.
         let alloc = water_fill_allocation(100, &[0.8, 0.2], &[10, 1000]);
         assert_eq!(alloc, vec![10, 90]);
-        assert_eq!(alloc.iter().sum::<i64>(), 100);
     }
 
     /// Equal-weight pro-rata with unequal balances: the small recipient is
@@ -865,7 +820,6 @@ mod water_fill_tests {
     fn equal_weight_unequal_caps_no_leak() {
         let alloc = water_fill_allocation(100, &[1.0, 1.0], &[10, 1000]);
         assert_eq!(alloc, vec![10, 90]);
-        assert_eq!(alloc.iter().sum::<i64>(), 100);
     }
 
     /// When every recipient's request is fully covered (available >= total
@@ -875,7 +829,6 @@ mod water_fill_tests {
     fn all_requests_covered_leaves_residual() {
         let alloc = water_fill_allocation(100, &[1.0, 1.0], &[30, 40]);
         assert_eq!(alloc, vec![30, 40]);
-        assert_eq!(alloc.iter().sum::<i64>(), 70); // 30 residual flows on
     }
 
     /// Conservation under tight caps: the allocation never exceeds total_units
@@ -884,19 +837,14 @@ mod water_fill_tests {
     fn conserves_and_respects_caps() {
         let caps = [13, 27, 5, 200];
         let alloc = water_fill_allocation(101, &[0.4, 0.3, 0.2, 0.1], &caps);
-        let total: i64 = alloc.iter().sum();
-        assert_eq!(total, 101, "all available units distributed");
-        for (a, c) in alloc.iter().zip(caps.iter()) {
-            assert!(*a <= *c, "allocation {a} exceeded cap {c}");
-        }
+        assert_eq!(alloc, [13, 27, 5, 56]);
     }
 
     /// Zero-weight recipients still receive an even split (degenerate fallback).
     #[test]
     fn zero_weights_split_evenly() {
         let alloc = water_fill_allocation(10, &[0.0, 0.0], &[100, 100]);
-        assert_eq!(alloc.iter().sum::<i64>(), 10);
-        assert!((alloc[0] - alloc[1]).abs() <= 1);
+        assert_eq!(alloc, [5, 5]);
     }
 
     /// Cash conservation across an interest-only period (no tranche receives
@@ -952,7 +900,6 @@ mod water_fill_tests {
         let pool = AssetPool::new("POOL", DealType::Clo, ccy);
 
         // Period 1: interest-only cashflow — neither A nor B receives principal.
-        let io_cash = 15_000.0;
         let io_result = execute_waterfall(
             &waterfall,
             &tranches,
@@ -988,11 +935,10 @@ mod water_fill_tests {
         let io_prins = io_result
             .principal_distributions()
             .expect("io principal distributions");
-        let io_distributed: f64 = io_dists.values().map(|m| m.amount()).sum();
-        assert!(
-            (io_distributed + io_result.remaining_cash.amount() - io_cash).abs() < 1e-6,
-            "IO period must conserve cash"
-        );
+        assert_eq!(io_dists.len(), 2);
+        assert!((io_dists[&key_a].amount() - 10_000.0).abs() < 1e-6);
+        assert!((io_dists[&key_b].amount() - 5_000.0).abs() < 1e-6);
+        assert_eq!(io_result.remaining_cash.amount(), 0.0);
         assert!(!io_prins.contains_key(&key_a));
         assert!(!io_prins.contains_key(&key_b));
 
@@ -1001,7 +947,6 @@ mod water_fill_tests {
         let mut deferred = FxHashMap::default();
         deferred.insert("B".to_string(), Money::from((500_i64, ccy)));
 
-        let p2_cash = 120_000.0;
         let p2_result = execute_waterfall(
             &waterfall,
             &tranches,
@@ -1035,17 +980,10 @@ mod water_fill_tests {
         let p2_prins = p2_result
             .principal_distributions()
             .expect("p2 principal distributions");
-        let p2_distributed: f64 = p2_dists.values().map(|m| m.amount()).sum();
-        assert!(
-            (p2_distributed + p2_result.remaining_cash.amount() - p2_cash).abs() < 1e-6,
-            "Period 2 must conserve cash: distributed={p2_distributed}, remaining={}",
-            p2_result.remaining_cash.amount()
-        );
-        let a_prin = p2_prins
-            .get(&key_a)
-            .expect("senior A receives principal")
-            .amount();
-        assert!(a_prin > 90_000.0 && a_prin < 110_000.0, "a_prin={a_prin}");
+        assert_eq!(p2_dists.len(), 2);
+        assert!((p2_dists[&key_a].amount() - 110_000.0).abs() < 1e-6);
+        assert!((p2_prins[&key_a].amount() - 100_000.0).abs() < 1e-6);
+        assert!((p2_result.remaining_cash.amount() - 4_500.0).abs() < 1e-6);
         assert!(
             !p2_prins.contains_key(&key_b),
             "mezzanine B receives zero principal while senior A is still outstanding"

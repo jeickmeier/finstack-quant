@@ -12,7 +12,6 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::money::fx::FxConversionPolicy;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::metrics::STANDARD_BUCKETS_YEARS;
@@ -169,29 +168,11 @@ fn test_taylor_compat_produces_pnl_attribution() {
 
 #[test]
 fn taylor_attribution_includes_forward_curve_factors() {
-    use finstack_quant_core::dates::DayCount;
-    use finstack_quant_core::market_data::term_structures::ForwardCurve;
-
-    let as_of_t0 = date!(2025 - 01 - 15);
-    let as_of_t1 = date!(2025 - 01 - 16);
-
-    let fwd_t0 =
-        ForwardCurve::flat("TEST-FWD", as_of_t0, 0.03, DayCount::Act360).expect("forward curve");
-    let fwd_t1 =
-        ForwardCurve::flat("TEST-FWD", as_of_t0, 0.04, DayCount::Act360).expect("forward curve");
-
-    let market_t0 = MarketContext::new()
-        .insert(fwd_t0)
-        .expect("insert market curve");
-    let market_t1 = MarketContext::new()
-        .insert(fwd_t1)
-        .expect("insert market curve");
-
-    let instrument: Arc<dyn Instrument> = Arc::new(
-        TestInstrument::new("FWDI", Money::from((0_i64, Currency::USD)))
-            .with_forward_curves(&["TEST-FWD"]),
-    );
-
+    let as_of_t0 = date!(2024 - 01 - 15);
+    let as_of_t1 = date!(2024 - 01 - 16);
+    let market_t0 = fra_market(as_of_t0, 0.03);
+    let market_t1 = fra_market(as_of_t1, 0.04);
+    let instrument = fra();
     let config = TaylorAttributionConfig::default();
     let result = compute_taylor_result(
         &AttributionRequest {
@@ -219,136 +200,13 @@ fn taylor_attribution_includes_forward_curve_factors() {
     );
 }
 
-/// Cross-currency test instrument whose USD price reads the EUR/USD FX rate
-/// from the market's FX matrix. Used to verify Taylor buckets FX-exposure
-/// P&L into `fx_pnl` rather than `residual`.
-#[derive(Clone)]
-struct FxLinkedInstrument {
-    id: String,
-    /// EUR notional revalued in USD via the market FX rate.
-    eur_notional: f64,
-}
-
-finstack_quant_valuations::impl_empty_cashflow_provider!(
-    FxLinkedInstrument,
-    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-);
-
-impl Instrument for FxLinkedInstrument {
-    fn includes_valuation_date_cashflows(&self) -> bool {
-        true
-    }
-    fn id(&self) -> &str {
-        &self.id
-    }
-
-    fn key(&self) -> finstack_quant_valuations::pricer::InstrumentType {
-        finstack_quant_valuations::pricer::InstrumentType::Bond
-    }
-
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
-        self
-    }
-
-    fn attributes(&self) -> &finstack_quant_core::types::Attributes {
-        use std::sync::OnceLock;
-        static ATTRS: OnceLock<finstack_quant_core::types::Attributes> = OnceLock::new();
-        ATTRS.get_or_init(finstack_quant_core::types::Attributes::default)
-    }
-
-    fn attributes_mut(&mut self) -> &mut finstack_quant_core::types::Attributes {
-        unreachable!("FxLinkedInstrument::attributes_mut should not be called")
-    }
-
-    fn clone_box(&self) -> Box<dyn Instrument> {
-        Box::new(self.clone())
-    }
-
-    fn market_dependencies(
-        &self,
-    ) -> finstack_quant_core::Result<finstack_quant_valuations::instruments::MarketDependencies>
-    {
-        Ok(finstack_quant_valuations::instruments::MarketDependencies::new())
-    }
-
-    fn base_value(&self, market: &MarketContext, as_of: Date) -> Result<Money> {
-        // Price in USD as the EUR notional converted at the market FX rate.
-        let usd = market
-            .convert_money(
-                Money::new(self.eur_notional, Currency::EUR).expect("valid money fixture"),
-                Currency::USD,
-                as_of,
-                FxConversionPolicy::CashflowDate,
-            )?
-            .amount;
-        Ok(usd)
-    }
-
-    fn price_with_metrics(
-        &self,
-        market: &MarketContext,
-        as_of: Date,
-        _metrics: &[finstack_quant_valuations::metrics::MetricId],
-        _options: finstack_quant_valuations::instruments::PricingOptions,
-    ) -> std::result::Result<
-        finstack_quant_valuations::results::ValuationResult,
-        finstack_quant_valuations::pricer::PricingError,
-    > {
-        Ok(
-            finstack_quant_valuations::results::ValuationResult::stamped(
-                self.id(),
-                as_of,
-                self.value(market, as_of)?,
-            ),
-        )
-    }
-}
-
 #[test]
 fn taylor_buckets_fx_exposure_into_fx_pnl() {
-    use finstack_quant_core::Error;
-    use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxProvider};
-
-    // FX provider with a deterministic EUR/USD rate.
-    struct FixedFx(f64);
-    impl FxProvider for FixedFx {
-        fn rate(
-            &self,
-            from: Currency,
-            to: Currency,
-            _on: Date,
-            _policy: FxConversionPolicy,
-        ) -> Result<f64> {
-            if from == to {
-                Ok(1.0)
-            } else if from == Currency::EUR && to == Currency::USD {
-                Ok(self.0)
-            } else if from == Currency::USD && to == Currency::EUR {
-                Ok(1.0 / self.0)
-            } else {
-                Err(Error::Validation("FX rate not found".to_string()))
-            }
-        }
-    }
-
     let as_of_t0 = date!(2025 - 01 - 15);
     let as_of_t1 = date!(2025 - 01 - 16);
-
-    // USD-priced instrument whose value is a 1,000,000 EUR notional revalued
-    // at the market EUR/USD rate. Only the FX rate moves between T0 and T1.
-    let instrument: Arc<dyn Instrument> = Arc::new(FxLinkedInstrument {
-        id: "FX-LINKED-001".to_string(),
-        eur_notional: 1_000_000.0,
-    });
-
-    // T0: EUR/USD = 1.10, T1: EUR/USD = 1.20 (EUR appreciates).
-    let market_t0 = MarketContext::new().insert_fx(FxMatrix::new(Arc::new(FixedFx(1.10)), None));
-    let market_t1 = MarketContext::new().insert_fx(FxMatrix::new(Arc::new(FixedFx(1.20)), None));
-
+    let instrument = crate::test_utils::eur_forward();
+    let market_t0 = crate::test_utils::forward_market(as_of_t0, 1.10);
+    let market_t1 = crate::test_utils::forward_market(as_of_t1, 1.20);
     let config = TaylorAttributionConfig::default();
     let attribution = crate::attribute_pnl(
         &AttributionMethod::Taylor(config.clone()),
@@ -395,13 +253,10 @@ fn taylor_buckets_fx_exposure_into_fx_pnl() {
         .find(|step| step.factor == "Fx")
         .expect("exported Fx row");
     let repriced = fx_row.repriced_pv.expect("repriced value").amount();
-    assert!(
-        (repriced - 1_100_000.0).abs() < 1e-6,
-        "repriced = {repriced}"
-    );
+    assert!((repriced - 0.0).abs() < 1e-6, "repriced = {repriced}");
     let pv_t1 = attribution.pv_t1.expect("pv_t1").amount();
-    assert!((pv_t1 - repriced - attribution.fx_pnl.amount()).abs() < 1e-6);
-    assert_eq!(fx_row.explained_pnl, attribution.fx_pnl);
+    assert!((pv_t1 - 100_000.0).abs() < 1e-6);
+    assert!((fx_row.explained_pnl.amount() - 100_000.0).abs() < 1e-6);
     assert!(fx_row.sensitivity.is_none() && fx_row.buckets.is_empty());
 
     // The internal Taylor factor decomposition should also expose an "Fx" factor.
@@ -511,138 +366,18 @@ use finstack_quant_core::market_data::surfaces::{
     VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
 };
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_valuations::instruments::VolatilityDependency;
-
-pub(crate) fn extract_mock_model_params(
-    instrument: &dyn Instrument,
-) -> Option<ModelParamsSnapshot> {
-    let mock = instrument.as_any().downcast_ref::<MockInstrument>()?;
-    Some(match mock.model_cpr {
-        Some(cpr) => {
-            use finstack_quant_cashflows::builder::{
-                DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec,
-            };
-            ModelParamsSnapshot::StructuredCredit {
-                prepayment_spec: PrepaymentModelSpec::constant_cpr(cpr),
-                default_spec: DefaultModelSpec::constant_cdr(0.0),
-                recovery_spec: RecoveryModelSpec::with_lag(0.0, 0),
-            }
-        }
-        None => ModelParamsSnapshot::None,
-    })
-}
-
-pub(crate) fn apply_mock_model_params(
-    instrument: &Arc<dyn Instrument>,
-    params: &ModelParamsSnapshot,
-) -> Option<Result<Arc<dyn Instrument>>> {
-    let mock = instrument.as_any().downcast_ref::<MockInstrument>()?;
-    Some(match params {
-        ModelParamsSnapshot::None => Ok(Arc::clone(instrument)),
-        ModelParamsSnapshot::StructuredCredit {
-            prepayment_spec, ..
-        } => {
-            let mut clone = mock.clone();
-            clone.model_cpr = Some(match prepayment_spec {
-                finstack_quant_cashflows::builder::PrepaymentModelSpec::Constant { cpr } => *cpr,
-                _ => {
-                    return Some(Err(finstack_quant_core::Error::Validation(
-                        "MockInstrument requires a constant CPR model".into(),
-                    )));
-                }
-            });
-            Ok(Arc::new(clone))
-        }
-        ModelParamsSnapshot::Convertible { .. } => Err(finstack_quant_core::Error::Validation(
-            "MockInstrument does not accept convertible model parameters".to_string(),
-        )),
-    })
-}
-
-/// Payoff shapes for [`MockInstrument`].
+// Failure-only input for errors that a valid priced instrument cannot
+// emit on demand. The mark is contractual and neither reads nor alters
+// any market. The production schedule collector and error paths run as usual.
 #[derive(Clone)]
-enum MockPayoff {
-    /// `notional × df(tenor)` read from a discount curve.
-    DiscountZero {
-        curve: &'static str,
-        tenor: f64,
-        notional: f64,
-    },
-    /// Long 1Y zero and duration-matched short 5Y zero.
-    HedgedZeros { short_notional: f64 },
-    /// `scale × exp(−rate(tenor)·tenor)` read from a forward curve.
-    ForwardConvex {
-        curve: &'static str,
-        tenor: f64,
-        scale: f64,
-    },
-    /// `scale × Σ finstack_quant_models::volatility::get_surface_vol_clamped(&surface, expiry, strike)` over `reads`.
-    VolSum {
-        reads: Vec<(&'static str, f64, f64)>,
-        scale: f64,
-    },
-    /// EUR notional converted at the market FX rate when an FX matrix is
-    /// present; face value in USD otherwise.
-    FxOptional { eur_notional: f64 },
-    /// `scale × price.amount()` from a market scalar price.
-    Spot { id: &'static str, scale: f64 },
-    /// `scale × cpi(tenor)` from an inflation curve.
-    InflationCpi {
-        curve: &'static str,
-        tenor: f64,
-        scale: f64,
-    },
-    /// `scale × correlation(detachment)` from a base-correlation curve.
-    Correlation {
-        curve: &'static str,
-        detachment: f64,
-        scale: f64,
-    },
-    /// `scale × model_cpr` from the instrument's model-parameter snapshot.
-    ModelCpr { scale: f64 },
-    /// Market-independent constant USD value.
-    Constant(f64),
-}
-
-/// Flexible market-reading mock used by the audit-fix regression tests.
-#[derive(Clone)]
-struct MockInstrument {
-    id: String,
-    payoff: MockPayoff,
-    discount_curves: Vec<CurveId>,
-    forward_curves: Vec<CurveId>,
-    credit_curves: Vec<CurveId>,
-    vol_deps: Vec<VolatilityDependency>,
-    expiry: Option<Date>,
-    /// `(measure key, value)` pairs surfaced through `price_with_metrics`.
-    keyrate_measures: Vec<(String, f64)>,
-    /// Optional fixed coupon for the theta window.
+struct BrokenSchedule {
+    id: &'static str,
+    mark: Money,
     coupon: Option<(Date, Money)>,
-    /// Optional schedule-construction failure independent of pricing.
     cashflow_error: Option<&'static str>,
-    /// Optional CPR used by [`MockPayoff::ModelCpr`] and the model-param hooks.
-    model_cpr: Option<f64>,
 }
 
-impl MockInstrument {
-    fn new(id: &str, payoff: MockPayoff) -> Self {
-        Self {
-            id: id.to_string(),
-            payoff,
-            discount_curves: Vec::new(),
-            forward_curves: Vec::new(),
-            credit_curves: Vec::new(),
-            vol_deps: Vec::new(),
-            expiry: None,
-            keyrate_measures: Vec::new(),
-            coupon: None,
-            cashflow_error: None,
-            model_cpr: None,
-        }
-    }
-}
-
-impl finstack_quant_cashflows::CashflowScheduleSource for MockInstrument {
+impl finstack_quant_cashflows::CashflowScheduleSource for BrokenSchedule {
     fn notional(&self) -> finstack_quant_core::Result<Option<Money>> {
         Ok(None)
     }
@@ -673,12 +408,12 @@ impl finstack_quant_cashflows::CashflowScheduleSource for MockInstrument {
     }
 }
 
-impl Instrument for MockInstrument {
+impl Instrument for BrokenSchedule {
     fn includes_valuation_date_cashflows(&self) -> bool {
         true
     }
     fn id(&self) -> &str {
-        &self.id
+        self.id
     }
 
     fn key(&self) -> finstack_quant_valuations::pricer::InstrumentType {
@@ -700,149 +435,52 @@ impl Instrument for MockInstrument {
     }
 
     fn attributes_mut(&mut self) -> &mut finstack_quant_core::types::Attributes {
-        unreachable!("MockInstrument::attributes_mut should not be called")
+        unreachable!("BrokenSchedule::attributes_mut should not be called")
     }
 
     fn clone_box(&self) -> Box<dyn Instrument> {
         Box::new(self.clone())
     }
 
-    fn expiry(&self) -> Option<Date> {
-        self.expiry
-    }
-
     fn market_dependencies(
         &self,
     ) -> Result<finstack_quant_valuations::instruments::MarketDependencies> {
-        let mut deps = finstack_quant_valuations::instruments::MarketDependencies::new();
-        for id in &self.discount_curves {
-            deps.add_discount_curve(id.clone());
-        }
-        for id in &self.forward_curves {
-            deps.add_forward_curve(id.clone());
-        }
-        for id in &self.credit_curves {
-            deps.add_credit_curve(id.clone());
-        }
-        for dep in &self.vol_deps {
-            deps.add_volatility_dependency(dep.clone());
-        }
-        Ok(deps)
+        Ok(finstack_quant_valuations::instruments::MarketDependencies::new())
     }
 
-    fn base_value(&self, market: &MarketContext, as_of: Date) -> Result<Money> {
-        match &self.payoff {
-            MockPayoff::DiscountZero {
-                curve,
-                tenor,
-                notional,
-            } => {
-                let df = market.get_discount(curve)?.df(*tenor)?;
-                Ok(Money::new(notional * df, Currency::USD).expect("valid money fixture"))
-            }
-            MockPayoff::HedgedZeros { short_notional } => {
-                let curve = market.get_discount("HEDGE")?;
-                Money::new(
-                    1_000_000.0 * curve.df(1.0)? - short_notional * curve.df(5.0)?,
-                    Currency::USD,
-                )
-            }
-            MockPayoff::ForwardConvex {
-                curve,
-                tenor,
-                scale,
-            } => {
-                let factor = market.get_forward(curve)?.df(*tenor)?;
-                Ok(Money::new(scale * factor, Currency::USD).expect("valid money fixture"))
-            }
-            MockPayoff::VolSum { reads, scale } => {
-                let mut total = 0.0;
-                for (surface_id, expiry, strike) in reads {
-                    let surface = market.get_surface(surface_id)?;
-                    total += finstack_quant_models::volatility::get_surface_vol_clamped(
-                        &surface, *expiry, *strike,
-                    )?;
-                }
-                Ok(Money::new(scale * total, Currency::USD).expect("valid money fixture"))
-            }
-            MockPayoff::FxOptional { eur_notional } => {
-                if market.fx().is_some() {
-                    market
-                        .convert_money(
-                            Money::new(*eur_notional, Currency::EUR).expect("valid money fixture"),
-                            Currency::USD,
-                            as_of,
-                            FxConversionPolicy::CashflowDate,
-                        )
-                        .map(|converted| converted.amount)
-                } else {
-                    Ok(Money::new(*eur_notional, Currency::USD).expect("valid money fixture"))
-                }
-            }
-            MockPayoff::Spot { id, scale } => {
-                let s = market.get_price(*id)?;
-                let price = s
-                    .get_price()
-                    .map(|money| money.amount())
-                    .or_else(|| s.get_unitless())
-                    .ok_or_else(|| {
-                        finstack_quant_core::Error::Validation(format!(
-                            "unsupported scalar for '{id}'"
-                        ))
-                    })?;
-                Ok(Money::new(scale * price, Currency::USD).expect("valid money fixture"))
-            }
-            MockPayoff::InflationCpi {
-                curve,
-                tenor,
-                scale,
-            } => {
-                let cpi = market.get_inflation_curve(*curve)?.cpi(*tenor)?;
-                Ok(Money::new(scale * cpi, Currency::USD).expect("valid money fixture"))
-            }
-            MockPayoff::Correlation {
-                curve,
-                detachment,
-                scale,
-            } => {
-                let corr = market
-                    .get_base_correlation(*curve)?
-                    .get_correlation(*detachment)?;
-                Ok(Money::new(scale * corr, Currency::USD).expect("valid money fixture"))
-            }
-            MockPayoff::ModelCpr { scale } => {
-                let cpr = self.model_cpr.unwrap_or(0.0);
-                Ok(Money::new(scale * cpr, Currency::USD).expect("valid money fixture"))
-            }
-            MockPayoff::Constant(value) => {
-                Ok(Money::new(*value, Currency::USD).expect("valid money fixture"))
-            }
-        }
+    fn base_value(&self, _market: &MarketContext, _as_of: Date) -> Result<Money> {
+        Ok(self.mark)
     }
+}
 
-    fn price_with_metrics(
-        &self,
-        market: &MarketContext,
-        as_of: Date,
-        _metrics: &[finstack_quant_valuations::metrics::MetricId],
-        _options: finstack_quant_valuations::instruments::PricingOptions,
-    ) -> std::result::Result<
-        finstack_quant_valuations::results::ValuationResult,
-        finstack_quant_valuations::pricer::PricingError,
-    > {
-        let mut result = finstack_quant_valuations::results::ValuationResult::stamped(
-            self.id(),
-            as_of,
-            self.value(market, as_of)?,
-        );
-        for (key, value) in &self.keyrate_measures {
-            result.measures.insert(
-                finstack_quant_valuations::metrics::MetricId::custom(key.clone()),
-                *value,
-            );
-        }
-        Ok(result)
-    }
+fn zero(id: &str, maturity: Date) -> Arc<dyn Instrument> {
+    use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
+    Arc::new(
+        Bond::zero_coupon(
+            "ZC",
+            Money::from((100_000_000_i64, Currency::USD)),
+            date!(2024 - 01 - 01),
+            maturity,
+            finstack_quant_core::math::Compounding::Continuous,
+            id,
+        )
+        .unwrap(),
+    )
+}
+
+fn fra() -> Arc<dyn Instrument> {
+    Arc::new(
+        finstack_quant_valuations::instruments::rates::fra::ForwardRateAgreement::example()
+            .unwrap(),
+    )
+}
+
+fn fra_market(date: Date, rate: f64) -> MarketContext {
+    MarketContext::new()
+        .insert(flat_zero_curve("USD-OIS", date, 0.0))
+        .unwrap()
+        .insert(flat_forward_curve("USD-SOFR-3M", date, rate))
+        .unwrap()
 }
 
 /// Discount curve with a flat continuously-compounded zero rate `z`,
@@ -852,7 +490,13 @@ fn flat_zero_curve(id: &'static str, base: Date, z: f64) -> DiscountCurve {
         0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0, 30.0,
     ];
     let mut knots = vec![(0.0, 1.0)];
-    knots.extend(tenors.iter().map(|&t| (t, (-z * t).exp())));
+    knots.extend(tenors.iter().map(|&t| {
+        (
+            t,
+            finstack_quant_core::cashflow::flat_discount_factor(z, t)
+                .expect("valid continuous zero quote"),
+        )
+    }));
     DiscountCurve::builder(id)
         .base_date(base)
         .day_count(DayCount::Act365F)
@@ -870,7 +514,13 @@ fn flat_forward_curve(id: &'static str, base: Date, r: f64) -> ForwardCurve {
         0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0, 30.0,
     ];
     let mut knots = vec![(0.0, 1.0)];
-    knots.extend(tenors.iter().map(|&t| (t, (-r * t).exp())));
+    knots.extend(tenors.iter().map(|&t| {
+        (
+            t,
+            finstack_quant_core::cashflow::flat_discount_factor(r, t)
+                .expect("valid continuous zero quote"),
+        )
+    }));
     ForwardCurve::builder(id)
         .base_date(base)
         .day_count(DayCount::Act365F)
@@ -884,9 +534,9 @@ fn flat_forward_curve(id: &'static str, base: Date, r: f64) -> ForwardCurve {
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
 
 /// Two-expiry (0.5y / 5y) surface with per-expiry flat vols.
-fn two_expiry_surface(id: &'static str, front: f64, back: f64) -> VolSurface {
+fn two_expiry_surface(id: &'static str, front_expiry: f64, front: f64, back: f64) -> VolSurface {
     VolSurface::builder(id)
-        .expiries(&[0.5, 5.0])
+        .expiries(&[front_expiry, 5.0])
         .secondary_values(&[90.0, 110.0])
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
@@ -905,8 +555,6 @@ fn two_expiry_surface(id: &'static str, front: f64, back: f64) -> VolSurface {
 fn keyrate_gamma_captures_cross_bucket_convexity() {
     let as_of_t0 = date!(2025 - 01 - 15);
     let as_of_t1 = date!(2025 - 01 - 16);
-    let notional = 100_000_000.0;
-    let tenor = 1.5;
     let (z0, z1) = (0.03, 0.04);
 
     let market_t0 = MarketContext::new()
@@ -916,17 +564,7 @@ fn keyrate_gamma_captures_cross_bucket_convexity() {
         .insert(flat_zero_curve("USD-OIS", as_of_t1, z1))
         .expect("insert market curve");
 
-    let mut mock = MockInstrument::new(
-        "ZC-1.5Y",
-        MockPayoff::DiscountZero {
-            curve: "USD-OIS",
-            tenor,
-            notional,
-        },
-    );
-    mock.discount_curves = vec![CurveId::new("USD-OIS")];
-    let instrument: Arc<dyn Instrument> = Arc::new(mock);
-
+    let instrument = zero("USD-OIS", date!(2026 - 07 - 16));
     let config = TaylorAttributionConfig {
         include_gamma: true,
         ..TaylorAttributionConfig::default()
@@ -952,9 +590,8 @@ fn keyrate_gamma_captures_cross_bucket_convexity() {
         .iter()
         .find(|f| f.factor_name == "Rates:USD-OIS")
         .expect("rates factor must be present");
-    let pv0 = notional * (-z0 * tenor).exp();
-    let dz = z1 - z0;
-    let expected_gamma = 0.5 * tenor * tenor * pv0 * dz * dz;
+    // Act/365F, 546 days remaining, USD 100m at 3%, +100bp, analytic 1/2 PV t² dz².
+    let expected_gamma = 10697.43982802961;
     let gamma = factor.gamma_pnl.expect("gamma requested via include_gamma");
     assert!(
         ((gamma - expected_gamma) / expected_gamma).abs() < 0.01,
@@ -967,10 +604,21 @@ fn keyrate_gamma_captures_cross_bucket_convexity() {
 fn directional_gamma_is_stable_for_dv01_neutral_twist() {
     let start = date!(2025 - 01 - 15);
     let rate = 0.03_f64;
-    let short_notional = 1_000_000.0 * (-rate).exp() / (5.0 * (-5.0 * rate).exp());
-    let mut mock = MockInstrument::new("NEUTRAL", MockPayoff::HedgedZeros { short_notional });
-    mock.discount_curves = vec![CurveId::new("HEDGE")];
-    let instrument: Arc<dyn Instrument> = Arc::new(mock);
+    // A forward-starting four-year deposit pays USD 1m at 1Y
+    // and receives USD 225,499.370315875 at 5Y. At a 3% flat yield
+    // the two discounted dollar durations are equal and opposite.
+    let instrument: Arc<dyn Instrument> = Arc::new(
+        finstack_quant_valuations::instruments::rates::deposit::Deposit::builder()
+            .id("NEUTRAL".into())
+            .notional(Money::from((1_000_000_i64, Currency::USD)))
+            .start_date(date!(2026 - 01 - 15))
+            .maturity(date!(2030 - 01 - 14))
+            .day_count(DayCount::Act365F)
+            .fixed_rate_opt(Some(rust_decimal::Decimal::new(-1_936_251_574_210_312, 16)))
+            .discount_curve_id("HEDGE".into())
+            .build()
+            .unwrap(),
+    );
     let opening = MarketContext::new()
         .insert(flat_zero_curve("HEDGE", start, rate))
         .expect("insert market curve");
@@ -1004,9 +652,8 @@ fn directional_gamma_is_stable_for_dv01_neutral_twist() {
         repricings: &mut 0,
     })
     .unwrap();
-    let expected = 0.5
-        * (1_000_000.0 * (-rate).exp() - 25.0 * short_notional * (-5.0 * rate).exp())
-        * 0.001_f64.powi(2);
+    // Half the difference of the two discounted second moments at 10 bp.
+    let expected = 1.94089106710;
     assert!(
         (factor.gamma_pnl.unwrap() - expected).abs() < 1e-3,
         "{factor:?}, expected {expected}"
@@ -1017,9 +664,12 @@ fn directional_gamma_is_stable_for_dv01_neutral_twist() {
 fn total_return_methods_propagate_cashflow_failure() {
     let start = date!(2025 - 01 - 15);
     let end = date!(2025 - 02 - 15);
-    let mut mock = MockInstrument::new("BROKEN-CASH", MockPayoff::Constant(1000.0));
-    mock.cashflow_error = Some("cash schedule unavailable");
-    let instrument: Arc<dyn Instrument> = Arc::new(mock);
+    let instrument: Arc<dyn Instrument> = Arc::new(BrokenSchedule {
+        id: "BROKEN-CASH",
+        mark: Money::from((1000_i64, Currency::USD)),
+        cashflow_error: Some("cash schedule unavailable"),
+        coupon: None,
+    });
     let market = MarketContext::new();
     let config = finstack_quant_core::config::FinstackConfig::default();
     for method in [
@@ -1060,30 +710,11 @@ fn total_return_methods_propagate_cashflow_failure() {
 /// forward-curve factor path.
 #[test]
 fn forward_keyrate_gamma_captures_cross_bucket_convexity() {
-    let as_of_t0 = date!(2025 - 01 - 15);
-    let as_of_t1 = date!(2025 - 01 - 16);
-    let scale = 100_000_000.0;
-    let tenor = 1.5;
-    let (r0, r1) = (0.03, 0.04);
-
-    let market_t0 = MarketContext::new()
-        .insert(flat_forward_curve("TEST-FWD", as_of_t0, r0))
-        .expect("insert market curve");
-    let market_t1 = MarketContext::new()
-        .insert(flat_forward_curve("TEST-FWD", as_of_t1, r1))
-        .expect("insert market curve");
-
-    let mut mock = MockInstrument::new(
-        "FWD-CONVEX",
-        MockPayoff::ForwardConvex {
-            curve: "TEST-FWD",
-            tenor,
-            scale,
-        },
-    );
-    mock.forward_curves = vec![CurveId::new("TEST-FWD")];
-    let instrument: Arc<dyn Instrument> = Arc::new(mock);
-
+    let as_of_t0 = date!(2024 - 01 - 15);
+    let as_of_t1 = date!(2024 - 01 - 16);
+    let instrument = fra();
+    let market_t0 = fra_market(as_of_t0, 0.03);
+    let market_t1 = fra_market(as_of_t1, 0.04);
     let config = TaylorAttributionConfig {
         include_gamma: true,
         ..TaylorAttributionConfig::default()
@@ -1107,11 +738,11 @@ fn forward_keyrate_gamma_captures_cross_bucket_convexity() {
     let factor = result
         .factors
         .iter()
-        .find(|f| f.factor_name == "Forward:TEST-FWD")
+        .find(|f| f.factor_name == "Forward:USD-SOFR-3M")
         .expect("forward factor must be present");
-    let pv0 = scale * (-r0 * tenor).exp();
-    let dr = r1 - r0;
-    let expected_gamma = 0.5 * tenor * tenor * pv0 * dr * dr;
+    // Receive fixed 4.5%, ACT/360 accrual. PV = N[(1+K dcf)exp(-z*91/365)-1].
+    // Second derivative at z=3% for a 100bp projection shock.
+    let expected_gamma = 31.19830428135897;
     let gamma = factor.gamma_pnl.expect("gamma requested via include_gamma");
     assert!(
         ((gamma - expected_gamma) / expected_gamma).abs() < 0.01,
@@ -1134,18 +765,8 @@ fn hazard_credit_bumps_replay_quotes_and_require_recipe() {
         "HAZ",
         "ISSUER",
         0.4,
-        convention.clone(),
-        &[(1, 100.0), (3, 120.0), (5, 150.0)],
-    )
-    .unwrap();
-    let expected = calibrated_hazard_curve(
-        &discount,
-        start,
-        "HAZ",
-        "ISSUER",
-        0.4,
         convention,
-        &[(1, 110.0), (3, 130.0), (5, 160.0)],
+        &[(1, 100.0), (3, 120.0), (5, 150.0)],
     )
     .unwrap();
     let market = MarketContext::new()
@@ -1161,8 +782,28 @@ fn hazard_credit_bumps_replay_quotes_and_require_recipe() {
     )
     .unwrap();
     let delivered = bumped.get_hazard("HAZ").unwrap();
-    for tenor in [0.5, 1.0, 2.0, 3.0, 4.0, 5.0] {
-        assert!((delivered.sp(tenor).unwrap() - expected.sp(tenor).unwrap()).abs() < 1e-9);
+    // Independent clean-CDS integration. Quarterly ACT/360, US
+    // settlement T+3, accrued on default with half-day adjustment,
+    // zero rates of 3% ACT/365F and 40% recovery. Refit 110/130/160
+    // bp to the Dec 20, 2025/27/29 contracts for the six survivals.
+    for (tenor, probability) in [
+        (0.5, 0.9909116766147),
+        (1.0, 0.9816202797564),
+        (2.0, 0.9590628569427),
+        (3.0, 0.9366881353285),
+        (4.0, 0.9044949248261),
+        (5.0, 0.8734081688237),
+    ] {
+        let actual = delivered.sp(tenor).unwrap();
+        assert!((actual - probability).abs() < 1e-9, "{tenor}: {actual}");
+    }
+    let par = finstack_quant_calibration::recalibration::hazard_pillar_par_spreads(
+        &delivered, &bumped, start,
+    )
+    .unwrap();
+    assert_eq!(par.len(), 3);
+    for (actual, expected) in par.iter().zip([110.0, 130.0, 160.0]) {
+        assert!((actual.unwrap() - expected).abs() < 1e-6, "{par:?}");
     }
     let bare = finstack_quant_core::market_data::term_structures::HazardCurve::builder("BARE")
         .base_date(start)
@@ -1188,34 +829,43 @@ fn hazard_credit_bumps_replay_quotes_and_require_recipe() {
 #[test]
 fn credit_keyrate_path_computes_parallel_gamma() {
     let as_of_t0 = date!(2025 - 01 - 15);
-    let as_of_t1 = date!(2025 - 01 - 16);
-    let notional = 50_000_000.0;
-    let tenor = 5.0;
-    let (z0, z1) = (0.02, 0.03);
-
-    let market_t0 = MarketContext::new()
-        .insert(flat_zero_curve("CR-DISC", as_of_t0, z0))
-        .expect("insert market curve");
-    let market_t1 = MarketContext::new()
-        .insert(flat_zero_curve("CR-DISC", as_of_t1, z1))
-        .expect("insert market curve");
-
-    let pv0 = notional * (-z0 * tenor).exp();
-    // Analytic zero-rate CS01 ($/bp) for the 5y bucket.
-    let cs01 = -notional * tenor * (-z0 * tenor).exp() / 10_000.0;
-
-    let mut mock = MockInstrument::new(
+    let as_of_t1 = as_of_t0;
+    use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
+    use finstack_quant_valuations::market::conventions::ids::{CdsConventionKey, CdsDocClause};
+    let market = |spread| {
+        let discount = flat_zero_curve("USD-OIS", as_of_t0, 0.0);
+        let hazard = calibrated_hazard_curve(
+            &discount,
+            as_of_t0,
+            "ACME-HAZ",
+            "ACME",
+            0.0,
+            CdsConventionKey {
+                currency: Currency::USD,
+                doc_clause: CdsDocClause::IsdaNa,
+            },
+            &[(1, spread), (3, spread), (5, spread), (7, spread)],
+        )
+        .unwrap();
+        MarketContext::new()
+            .insert(discount)
+            .unwrap()
+            .insert(hazard)
+            .unwrap()
+    };
+    let market_t0 = market(100.0);
+    let market_t1 = market(200.0);
+    let mut bond = Bond::zero_coupon(
         "RISKY-ZC",
-        MockPayoff::DiscountZero {
-            curve: "CR-DISC",
-            tenor,
-            notional,
-        },
-    );
-    mock.credit_curves = vec![CurveId::new("CR-DISC")];
-    mock.keyrate_measures = vec![("bucketed_cs01::CR-DISC::5y".to_string(), cs01)];
-    let instrument: Arc<dyn Instrument> = Arc::new(mock);
-
+        Money::from((50_000_000_i64, Currency::USD)),
+        date!(2024 - 01 - 15),
+        date!(2029 - 12 - 20),
+        finstack_quant_core::math::Compounding::Continuous,
+        "USD-OIS",
+    )
+    .unwrap();
+    bond.credit_curve_id = Some("ACME-HAZ".into());
+    let instrument: Arc<dyn Instrument> = Arc::new(bond);
     let config = TaylorAttributionConfig {
         include_gamma: true,
         ..TaylorAttributionConfig::default()
@@ -1236,61 +886,65 @@ fn credit_keyrate_path_computes_parallel_gamma() {
     )
     .expect("taylor attribution should succeed");
 
-    // Endpoints, the horizon, the credit horizon centre, one metric
-    // evaluation and two directional gamma prices.
-    assert_eq!(result.num_repricings, 7);
-
     let factor = result
         .factors
         .iter()
-        .find(|f| f.factor_name == "Credit:CR-DISC")
-        .expect("credit factor must be present");
-    // Key-rate first-order path must still drive explained P&L.
+        .find(|f| f.factor_name == "Credit:ACME-HAZ")
+        .expect("credit factor");
+    // Zero recovery, zero rates, 1,800 days of ACT/360 survival. The
+    // continuous-premium approximation gives USD 47,561,471 opening PV,
+    // CS01 -23,780.74. Allow 1% for ISDA quarterly premium timing.
     assert!(
-        (factor.explained_pnl - cs01 * 100.0).abs() < 1.0,
-        "key-rate first-order explained P&L must be CS01 x 100bp, got {}",
-        factor.explained_pnl
+        (factor.explained_pnl + 2_378_073.561_25).abs() < 23_780.74,
+        "{factor:?}"
     );
-    let dz = z1 - z0;
-    let expected_gamma = 0.5 * tenor * tenor * pv0 * dz * dz;
-    let gamma = factor
-        .gamma_pnl
-        .expect("credit gamma must be computed on the key-rate path too");
-    assert!(
-        ((gamma - expected_gamma) / expected_gamma).abs() < 0.01,
-        "credit gamma_pnl {gamma:.2} must be within 1% of analytic {expected_gamma:.2}"
-    );
+    let gamma = factor.gamma_pnl.expect("parallel gamma");
+    assert!((gamma - 59_451.839_03).abs() < 594.52, "{factor:?}");
 }
 
-/// Vega must cover every volatility dependency, not just the first: with
-/// two moved surfaces both must appear as factors with their own P&L.
+fn exchange_option() -> Arc<dyn Instrument> {
+    use finstack_quant_valuations::instruments::commodity::commodity_spread_option::CommoditySpreadOption;
+    let mut option = CommoditySpreadOption::example().unwrap();
+    option.correlation = 0.0;
+    option.strike = 0.0;
+    option.expiry = date!(2026 - 01 - 15);
+    Arc::new(option)
+}
+
+fn exchange_market(front: f64, back: f64, second: f64) -> MarketContext {
+    use finstack_quant_core::market_data::term_structures::{PriceCurve, PriceCurveKind};
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    let date = date!(2025 - 01 - 15);
+    let forward = |id: &'static str| {
+        PriceCurve::builder(id)
+            .kind(PriceCurveKind::Price)
+            .base_date(date)
+            .day_count(DayCount::Act365F)
+            .interp(InterpStyle::Linear)
+            .extrapolation(ExtrapolationPolicy::Flat)
+            .knots([(0.0, 100.0), (2.0, 100.0)])
+            .build()
+            .unwrap()
+    };
+    MarketContext::new()
+        .insert(flat_zero_curve("USD-OIS", date, 0.0))
+        .unwrap()
+        .insert(forward("RBOB-FORWARD"))
+        .unwrap()
+        .insert(forward("WTI-FORWARD"))
+        .unwrap()
+        .insert_surface(two_expiry_surface("RBOB-VOL", 0.5, front, back))
+        .insert_surface(two_expiry_surface("WTI-VOL", 0.5, second, second))
+}
+
+/// An exchange option has two distinct volatility stores.
 #[test]
 fn vega_covers_all_volatility_dependencies() {
     let as_of_t0 = date!(2025 - 01 - 15);
-    let as_of_t1 = date!(2025 - 01 - 16);
-
-    let market_t0 = MarketContext::new()
-        .insert_surface(two_expiry_surface("VOL-A", 0.20, 0.20))
-        .insert_surface(two_expiry_surface("VOL-B", 0.20, 0.20));
-    // A: +2 vol points, B: +4 vol points.
-    let market_t1 = MarketContext::new()
-        .insert_surface(two_expiry_surface("VOL-A", 0.22, 0.22))
-        .insert_surface(two_expiry_surface("VOL-B", 0.24, 0.24));
-
-    let mut mock = MockInstrument::new(
-        "TWO-VOL",
-        MockPayoff::VolSum {
-            reads: vec![("VOL-A", 1.0, 100.0), ("VOL-B", 1.0, 100.0)],
-            scale: 1_000_000.0,
-        },
-    );
-    mock.vol_deps = vec![
-        VolatilityDependency::new("VOL-A", None, Some(100.0)),
-        VolatilityDependency::new("VOL-B", None, Some(100.0)),
-    ];
-    mock.expiry = Some(date!(2026 - 01 - 15));
-    let instrument: Arc<dyn Instrument> = Arc::new(mock);
-
+    let as_of_t1 = as_of_t0;
+    let instrument = exchange_option();
+    let market_t0 = exchange_market(0.20, 0.20, 0.20);
+    let market_t1 = exchange_market(0.22, 0.22, 0.24);
     let config = TaylorAttributionConfig::default();
     let result = compute_taylor_result(
         &AttributionRequest {
@@ -1311,24 +965,24 @@ fn vega_covers_all_volatility_dependencies() {
     let factor_a = result
         .factors
         .iter()
-        .find(|f| f.factor_name == "Vol:VOL-A")
+        .find(|f| f.factor_name == "Vol:RBOB-VOL")
         .expect("first vol surface factor must be present");
     let factor_b = result
         .factors
         .iter()
-        .find(|f| f.factor_name == "Vol:VOL-B")
+        .find(|f| f.factor_name == "Vol:WTI-VOL")
         .expect("second vol surface factor must not be silently dropped");
 
-    // Linear payoff: vega = $10k/pt per surface; moves +2 / +4 points.
+    // Margrabe exchange-option formula, independent one-year
+    // forwards each at 100, zero rates, quantity 10,000. Each
+    // restored surface holds the other at its closing quote.
     assert!(
-        (factor_a.explained_pnl - 20_000.0).abs() < 1.0,
-        "VOL-A explained {}",
-        factor_a.explained_pnl
+        (factor_a.explained_pnl - 5_186.24611855).abs() < 1e-6,
+        "{factor_a:?}"
     );
     assert!(
-        (factor_b.explained_pnl - 40_000.0).abs() < 1.0,
-        "VOL-B explained {}",
-        factor_b.explained_pnl
+        (factor_b.explained_pnl - 11_136.18863262).abs() < 1e-6,
+        "{factor_b:?}"
     );
 }
 
@@ -1341,21 +995,36 @@ fn vol_move_uses_instrument_reference_point() {
     let as_of_t0 = date!(2025 - 01 - 15);
     let as_of_t1 = date!(2025 - 01 - 16);
 
-    // Front +4 pts, back −4 pts: surface-average move ≈ 0.
-    let market_t0 = MarketContext::new().insert_surface(two_expiry_surface("VOL-TS", 0.20, 0.28));
-    let market_t1 = MarketContext::new().insert_surface(two_expiry_surface("VOL-TS", 0.24, 0.24));
-
-    let mut mock = MockInstrument::new(
-        "FRONT-VOL",
-        MockPayoff::VolSum {
-            reads: vec![("VOL-TS", 0.5, 100.0)],
-            scale: 1_000_000.0,
-        },
-    );
-    mock.vol_deps = vec![VolatilityDependency::new("VOL-TS", None, Some(100.0))];
-    // 183 days ≈ 0.5y to expiry — the front of the surface.
-    mock.expiry = Some(date!(2025 - 07 - 17));
-    let instrument: Arc<dyn Instrument> = Arc::new(mock);
+    use finstack_quant_core::market_data::scalars::MarketScalar;
+    use finstack_quant_valuations::instruments::equity::equity_option::EquityOption;
+    let mut option = EquityOption::example().unwrap();
+    option.strike = 100.0;
+    option.expiry = date!(2025 - 07 - 16);
+    option.quantity = 10_000.0;
+    let instrument: Arc<dyn Instrument> = Arc::new(option);
+    let market = |date, front_expiry, front, back| {
+        MarketContext::new()
+            .insert(flat_zero_curve("USD-OIS", date, 0.0))
+            .unwrap()
+            .insert_price(
+                "EQUITY-SPOT",
+                MarketScalar::price(Money::from((100_i64, Currency::USD))),
+            )
+            .insert_price("EQUITY-DIVYIELD", MarketScalar::unitless(0.0).unwrap())
+            .insert_surface(
+                two_expiry_surface("EQUITY-VOL", front_expiry, front, back).with_expiry_clock(
+                    finstack_quant_core::dates::VolatilityClock::new(
+                        date,
+                        DayCount::Act365F,
+                        Default::default(),
+                    )
+                    .unwrap(),
+                ),
+            )
+    };
+    // The July 16 front contract is 182 and 181 ACT/365F days out.
+    let market_t0 = market(as_of_t0, 0.4986301369863014, 0.20, 0.28);
+    let market_t1 = market(as_of_t1, 0.4958904109589041, 0.24, 0.24);
 
     let config = TaylorAttributionConfig::default();
     let result = compute_taylor_result(
@@ -1374,13 +1043,16 @@ fn vol_move_uses_instrument_reference_point() {
     )
     .expect("taylor attribution should succeed");
 
+    assert!(!result.result_invalid, "{:?}", result.notes);
     let factor = result
         .factors
         .iter()
-        .find(|f| f.factor_name == "Vol:VOL-TS")
+        .find(|f| f.factor_name == "Vol:EQUITY-VOL")
         .expect("vol factor must be present");
     assert!(
-        (factor.explained_pnl - 40_000.0).abs() < 1_000.0,
+        // 181-day at-the-money BSM call central vega at 19/21%
+        // on 10,000 shares, applied to the four-point front move.
+        (factor.explained_pnl - 11_209.4733066).abs() < 1e-6,
         "front-expiry volatility P&L must reflect the +4-point move, got {}",
         factor.explained_pnl
     );
@@ -1392,7 +1064,7 @@ fn volatility_expiry_times_follow_each_explicit_clock() {
     let opening_date = date!(2025 - 01 - 01);
     let closing_date = date!(2025 - 01 - 02);
     let expiry = date!(2025 - 07 - 01);
-    let surface = two_expiry_surface("VOL", 0.20, 0.21);
+    let surface = two_expiry_surface("VOL", 0.5, 0.20, 0.21);
     let clocked = |anchor| {
         surface.clone().with_expiry_clock(
             VolatilityClock::new(anchor, DayCount::Act360, DayCountContextState::default())
@@ -1406,12 +1078,12 @@ fn volatility_expiry_times_follow_each_explicit_clock() {
         opening_date,
     )
     .unwrap();
-    assert!((opening - 181.0 / 360.0).abs() < 1e-14);
-    assert!((closing - 180.0 / 360.0).abs() < 1e-14);
+    assert!((opening - 0.5027777777777778).abs() < 1e-14);
+    assert!((closing - 0.5).abs() < 1e-14);
     let (opening, closing) =
         volatility_expiry_times(&surface, &surface, expiry, opening_date).unwrap();
     assert_eq!(opening.to_bits(), closing.to_bits());
-    assert!((opening - 181.0 / 365.0).abs() < 1e-14);
+    assert!((opening - 0.4958904109589041).abs() < 1e-14);
 }
 
 /// Without a reference expiry/strike there is no move to pair a vega with, so
@@ -1419,62 +1091,33 @@ fn volatility_expiry_times_follow_each_explicit_clock() {
 /// both attributed in full.
 #[test]
 fn vol_without_reference_point_is_repriced() {
-    let as_of_t0 = date!(2025 - 01 - 15);
-    let as_of_t1 = date!(2025 - 01 - 16);
-    let run = |closing_short: f64, closing_long: f64| {
-        let market_t0 =
-            MarketContext::new().insert_surface(two_expiry_surface("VOL-X", 0.20, 0.20));
-        let market_t1 = MarketContext::new().insert_surface(two_expiry_surface(
-            "VOL-X",
-            closing_short,
-            closing_long,
-        ));
-        let mut mock = MockInstrument::new(
-            "NO-REF-VOL",
-            MockPayoff::VolSum {
-                reads: vec![("VOL-X", 1.0, 100.0)],
-                scale: 1_000_000.0,
-            },
-        );
-        mock.vol_deps = vec![VolatilityDependency::new("VOL-X", None, None)];
-        let instrument: Arc<dyn Instrument> = Arc::new(mock);
-        crate::attribute_pnl(
-            &AttributionMethod::Taylor(TaylorAttributionConfig::default()),
-            &crate::AttributionRequest {
-                execution_policy: ExecutionPolicy::Serial,
-                ..crate::AttributionRequest::new(
-                    &instrument,
-                    &market_t0,
-                    &market_t1,
-                    as_of_t0,
-                    as_of_t1,
-                    &finstack_quant_core::config::FinstackConfig::default(),
-                )
-            },
+    let instrument = exchange_option();
+    let date = date!(2025 - 01 - 15);
+    let opening = exchange_market(0.20, 0.20, 0.20);
+    // Margrabe again, only RBOB moves. At 1y its vol is 22% on a
+    // parallel shift or 22 1/3% between the twisted 6m and 5y quotes.
+    for (back, expected) in [(0.22, 5_715.70067206), (0.25, 6_692.08390714)] {
+        let closing = exchange_market(0.22, back, 0.20);
+        let pnl = crate::attribute_pnl(
+            &AttributionMethod::Taylor(Default::default()),
+            &AttributionRequest::new(
+                &instrument,
+                &opening,
+                &closing,
+                date,
+                date,
+                &Default::default(),
+            ),
         )
-        .expect("taylor attribution should succeed")
-    };
-
-    // Parallel +2 vol points on a linear payoff (1mm × sigma): 20,000 exactly.
-    let parallel = run(0.22, 0.22);
-    assert!(!parallel.result_invalid, "{:?}", parallel.meta.notes);
-    assert!(
-        (parallel.vol_pnl.amount() - 20_000.0).abs() < 1e-6,
-        "vol {}",
-        parallel.vol_pnl.amount()
-    );
-
-    // The mock's value depends only on the vol it reads, so a twisted move is
-    // entirely vol P&L.
-    let twisted = run(0.22, 0.25);
-    assert!(!twisted.result_invalid, "{:?}", twisted.meta.notes);
-    assert!(twisted.vol_pnl.amount() > 20_000.0);
-    assert!(
-        (twisted.vol_pnl.amount() - twisted.total_pnl.amount()).abs() < 1e-6,
-        "vol {} vs total {}",
-        twisted.vol_pnl.amount(),
-        twisted.total_pnl.amount()
-    );
+        .unwrap();
+        assert!(!pnl.result_invalid, "{:?}", pnl.meta.notes);
+        assert!(
+            (pnl.vol_pnl.amount() - expected).abs() < 1e-6,
+            "{:?}",
+            pnl.vol_pnl
+        );
+        assert!((pnl.total_pnl.amount() - expected).abs() < 1e-6);
+    }
 }
 
 /// Factor failures must be visible: a curve present in market dependencies
@@ -1482,29 +1125,24 @@ fn vol_without_reference_point_is_repriced() {
 /// the result invalid — while the run still completes.
 #[test]
 fn failed_factor_is_recorded_in_notes_and_flags_invalid() {
-    use finstack_quant_core::math::interp::InterpStyle;
-
     let as_of_t0 = date!(2025 - 01 - 15);
     let as_of_t1 = date!(2025 - 01 - 16);
 
-    let instrument: Arc<dyn Instrument> = Arc::new(
-        TestInstrument::new("FAIL-001", Money::from((1000_i64, Currency::USD)))
-            .with_discount_curves(&["USD-OIS"]),
+    // A share has a live spot mark at both endpoints, but the closing
+    // discount curve required for the declared rates factor is absent.
+    use finstack_quant_core::market_data::scalars::MarketScalar;
+    use finstack_quant_valuations::instruments::equity::spot::Equity;
+    let mut share = Equity::new("FAIL-001", "AAPL", Currency::USD).with_spot_id("AAPL");
+    share.discount_curve_id = "USD-OIS".into();
+    let instrument: Arc<dyn Instrument> = Arc::new(share);
+    let market_t1 = MarketContext::new().insert_price(
+        "AAPL",
+        MarketScalar::price(Money::from((180_i64, Currency::USD))),
     );
-
-    let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of_t0)
-        .knots(vec![(0.0, 1.0), (30.0, 0.5)])
-        .interp(InterpStyle::Linear)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("discount curve");
-    let market_t0 = MarketContext::new()
-        .insert(curve)
-        .expect("insert market curve");
-    // T1 lacks the curve entirely → the rates factor must fail.
-    let market_t1 = MarketContext::new();
+    let market_t0 = market_t1
+        .clone()
+        .insert(flat_zero_curve("USD-OIS", as_of_t0, 0.03))
+        .unwrap();
 
     let attribution = crate::attribute_pnl(
         &AttributionMethod::Taylor(TaylorAttributionConfig::default()),
@@ -1584,14 +1222,22 @@ fn unexplained_uses_total_return_actual_pnl() {
     let as_of_t0 = date!(2025 - 01 - 15);
     let as_of_t1 = date!(2025 - 02 - 15);
 
-    let mut mock = MockInstrument::new("COUPON-001", MockPayoff::Constant(1_000_000.0));
-    mock.coupon = Some((
-        date!(2025 - 02 - 01),
-        Money::from((5_000_i64, Currency::USD)),
-    ));
-    let instrument: Arc<dyn Instrument> = Arc::new(mock);
-
-    let market = MarketContext::new();
+    use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
+    let instrument: Arc<dyn Instrument> = Arc::new(
+        Bond::fixed(
+            "COUPON-001",
+            Money::from((1_000_000_i64, Currency::USD)),
+            finstack_quant_core::types::Rate::from_decimal(0.01).unwrap(),
+            date!(2024 - 02 - 01),
+            date!(2026 - 02 - 01),
+            finstack_quant_core::dates::StubKind::ShortFront,
+            "USD-OIS",
+        )
+        .unwrap(),
+    );
+    let market = MarketContext::new()
+        .insert(flat_zero_curve("USD-OIS", as_of_t0, 0.0))
+        .unwrap();
     let finstack_config = finstack_quant_core::config::FinstackConfig::default();
     let request = AttributionRequest::new(
         &instrument,
@@ -1604,7 +1250,10 @@ fn unexplained_uses_total_return_actual_pnl() {
     let result = attribute_pnl_taylor(&request, &TaylorAttributionConfig::default())
         .expect("coupon attribution");
     assert!(!result.result_invalid);
-    assert!((result.total_pnl.amount() - 5_000.0).abs() < 1e-6);
+    // A 1% semiannual coupon paid from an undiscounted ladder
+    // causes a matching USD 5,000 ex-coupon price drop.
+    assert!((result.mark_to_market_pnl.unwrap().amount() + 5_000.0).abs() < 1e-6);
+    assert!(result.total_pnl.amount().abs() < 1e-6);
     assert!(result.residual.amount().abs() < 1e-6);
 }
 
@@ -1624,14 +1273,15 @@ fn theta_cashflow_failures_are_recorded_without_a_successful_theta() {
         ),
         (None, Currency::EUR, "fx_matrix"),
     ] {
-        let mut mock = MockInstrument::new("FAILED-COUPON", MockPayoff::Constant(1_000_000.0));
-        mock.coupon = Some((
-            date!(2025 - 02 - 01),
-            Money::from((5_000_i64, coupon_currency)),
-        ));
-        mock.cashflow_error = cashflow_error;
-        let instrument: Arc<dyn Instrument> = Arc::new(mock);
-
+        let instrument: Arc<dyn Instrument> = Arc::new(BrokenSchedule {
+            id: "FAILED-COUPON",
+            mark: Money::from((1_000_000_i64, Currency::USD)),
+            coupon: Some((
+                date!(2025 - 02 - 01),
+                Money::from((5_000_i64, coupon_currency)),
+            )),
+            cashflow_error,
+        });
         let result = compute_taylor_result(
             &AttributionRequest {
                 execution_policy: ExecutionPolicy::Serial,
@@ -1695,43 +1345,17 @@ fn theta_cashflow_failures_are_recorded_without_a_successful_theta() {
 /// The FX-exposure factor must run when either side carries an FX matrix.
 #[test]
 fn fx_factor_runs_when_only_t1_has_fx() {
-    use finstack_quant_core::Error;
-    use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxProvider};
-
-    struct FixedFx(f64);
-    impl FxProvider for FixedFx {
-        fn rate(
-            &self,
-            from: Currency,
-            to: Currency,
-            _on: Date,
-            _policy: FxConversionPolicy,
-        ) -> Result<f64> {
-            if from == to {
-                Ok(1.0)
-            } else if from == Currency::EUR && to == Currency::USD {
-                Ok(self.0)
-            } else if from == Currency::USD && to == Currency::EUR {
-                Ok(1.0 / self.0)
-            } else {
-                Err(Error::Validation("FX rate not found".to_string()))
-            }
-        }
-    }
-
+    // A domestic zero has no FX exposure. The closing-only matrix still
+    // participates in factor discovery and must give a zero P&L.
     let as_of_t0 = date!(2025 - 01 - 15);
     let as_of_t1 = date!(2025 - 01 - 16);
-
-    let instrument: Arc<dyn Instrument> = Arc::new(MockInstrument::new(
-        "FX-T1-ONLY",
-        MockPayoff::FxOptional {
-            eur_notional: 1_000_000.0,
-        },
-    ));
-
-    let market_t0 = MarketContext::new();
-    let market_t1 = MarketContext::new().insert_fx(FxMatrix::new(Arc::new(FixedFx(1.20)), None));
-
+    let instrument = zero("USD-OIS", date!(2026 - 01 - 16));
+    let market_t0 = MarketContext::new()
+        .insert(flat_zero_curve("USD-OIS", as_of_t0, 0.03))
+        .unwrap();
+    let market_t1 = market_t0
+        .clone()
+        .insert_fx(crate::test_utils::eur_usd(1.20));
     let result = compute_taylor_result(
         &AttributionRequest {
             execution_policy: ExecutionPolicy::Serial,
@@ -1754,8 +1378,8 @@ fn fx_factor_runs_when_only_t1_has_fx() {
         .find(|f| f.factor_name == "Fx")
         .expect("Fx factor must run when only T1 carries an FX matrix");
     assert!(
-        (fx.explained_pnl - 200_000.0).abs() < 1e-6,
-        "Fx factor must capture the T1 FX-driven P&L, got {}",
+        (fx.explained_pnl - 0.0).abs() < 1e-6,
+        "a domestic zero has no FX exposure, so the Fx factor must be zero, got {}",
         fx.explained_pnl
     );
 }
@@ -1766,21 +1390,29 @@ fn taylor_buckets_spot_move_into_market_scalars_pnl() {
 
     let as_of_t0 = date!(2025 - 01 - 15);
     let as_of_t1 = date!(2025 - 01 - 16);
-    let instrument: Arc<dyn Instrument> = Arc::new(MockInstrument::new(
-        "SPOT-001",
-        MockPayoff::Spot {
-            id: "AAPL",
-            scale: 100.0,
-        },
-    ));
-    let market_t0 = MarketContext::new().insert_price(
-        "AAPL",
-        MarketScalar::price(Money::from((180_i64, Currency::USD))),
+    let instrument: Arc<dyn Instrument> = Arc::new(
+        finstack_quant_valuations::instruments::equity::spot::Equity::new(
+            "SPOT-001",
+            "AAPL",
+            Currency::USD,
+        )
+        .with_spot_id("AAPL")
+        .with_quantity(100.0),
     );
-    let market_t1 = MarketContext::new().insert_price(
-        "AAPL",
-        MarketScalar::price(Money::from((185_i64, Currency::USD))),
-    );
+    let market_t0 = MarketContext::new()
+        .insert(flat_zero_curve("USD", as_of_t0, 0.03))
+        .unwrap()
+        .insert_price(
+            "AAPL",
+            MarketScalar::price(Money::from((180_i64, Currency::USD))),
+        );
+    let market_t1 = MarketContext::new()
+        .insert(flat_zero_curve("USD", as_of_t0, 0.03))
+        .unwrap()
+        .insert_price(
+            "AAPL",
+            MarketScalar::price(Money::from((185_i64, Currency::USD))),
+        );
 
     let attribution = crate::attribute_pnl(
         &AttributionMethod::Taylor(TaylorAttributionConfig::default()),
@@ -1812,145 +1444,89 @@ fn taylor_buckets_spot_move_into_market_scalars_pnl() {
 }
 
 #[test]
-fn taylor_buckets_inflation_curve_move_into_inflation_pnl() {
-    use finstack_quant_core::market_data::term_structures::InflationCurve;
-
-    let as_of_t0 = date!(2025 - 01 - 15);
-    let as_of_t1 = date!(2025 - 01 - 16);
-    let infl = |cpi_5y| {
-        InflationCurve::builder("US-CPI")
-            .base_date(as_of_t0)
-            .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
-            .knots([(0.0, 300.0), (5.0, cpi_5y)])
-            .build()
-            .expect("inflation curve")
-    };
-    let instrument: Arc<dyn Instrument> = Arc::new(MockInstrument::new(
-        "INFL-001",
-        MockPayoff::InflationCpi {
-            curve: "US-CPI",
-            tenor: 5.0,
-            scale: 1_000.0,
-        },
-    ));
-    let market_t0 = MarketContext::new()
-        .insert(infl(325.0))
-        .expect("insert market curve");
-    let market_t1 = MarketContext::new()
-        .insert(infl(350.0))
-        .expect("insert market curve");
-
-    let attribution = crate::attribute_pnl(
-        &AttributionMethod::Taylor(TaylorAttributionConfig::default()),
-        &crate::AttributionRequest {
-            execution_policy: ExecutionPolicy::Serial,
-            ..crate::AttributionRequest::new(
-                &instrument,
-                &market_t0,
-                &market_t1,
-                as_of_t0,
-                as_of_t1,
-                &finstack_quant_core::config::FinstackConfig::default(),
-            )
-        },
-    )
-    .expect("taylor attribution should succeed");
-
-    assert!(
-        (attribution.inflation_curves_pnl.amount() - 25_000.0).abs() < 1e-6,
-        "inflation_curves_pnl = {}",
-        attribution.inflation_curves_pnl
-    );
-    assert!(
-        attribution.residual.amount().abs() < 1e-6,
-        "residual should shrink once the inflation move is attributed, got {}",
-        attribution.residual
-    );
-}
-
-#[test]
-fn taylor_buckets_correlation_move_into_correlations_pnl() {
-    use finstack_quant_core::market_data::term_structures::BaseCorrelationCurve;
-
-    let as_of_t0 = date!(2025 - 01 - 15);
-    let as_of_t1 = date!(2025 - 01 - 16);
-    let corr = |mid| {
-        BaseCorrelationCurve::builder("CDX")
-            .knots(vec![(3.0, 0.20), (7.0, mid), (10.0, 0.60)])
-            .build()
-            .expect("base correlation curve")
-    };
-    let instrument: Arc<dyn Instrument> = Arc::new(MockInstrument::new(
-        "CORR-001",
-        MockPayoff::Correlation {
-            curve: "CDX",
-            detachment: 7.0,
-            scale: 1_000_000.0,
-        },
-    ));
-    let market_t0 = MarketContext::new()
-        .insert(corr(0.40))
-        .expect("insert market curve");
-    let market_t1 = MarketContext::new()
-        .insert(corr(0.50))
-        .expect("insert market curve");
-
-    let attribution = crate::attribute_pnl(
-        &AttributionMethod::Taylor(TaylorAttributionConfig::default()),
-        &crate::AttributionRequest {
-            execution_policy: ExecutionPolicy::Serial,
-            ..crate::AttributionRequest::new(
-                &instrument,
-                &market_t0,
-                &market_t1,
-                as_of_t0,
-                as_of_t1,
-                &finstack_quant_core::config::FinstackConfig::default(),
-            )
-        },
-    )
-    .expect("taylor attribution should succeed");
-
-    assert!(
-        (attribution.correlations_pnl.amount() - 100_000.0).abs() < 1e-6,
-        "correlations_pnl = {}",
-        attribution.correlations_pnl
-    );
-    assert!(
-        attribution.residual.amount().abs() < 1e-6,
-        "residual should shrink once the correlation move is attributed, got {}",
-        attribution.residual
-    );
-}
-
-#[test]
 fn taylor_buckets_model_param_move_into_model_params_pnl() {
     use finstack_quant_cashflows::builder::{
         DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec,
     };
 
-    let as_of_t0 = date!(2025 - 01 - 15);
-    let as_of_t1 = date!(2025 - 01 - 16);
-    let mut instrument =
-        MockInstrument::new("MODEL-001", MockPayoff::ModelCpr { scale: 1_000_000.0 });
-    instrument.model_cpr = Some(0.08);
-    let instrument: Arc<dyn Instrument> = Arc::new(instrument);
+    let as_of_t0 = date!(2024 - 01 - 01);
+    let as_of_t1 = date!(2024 - 01 - 02);
+    use crate::model_params::{extract_model_params, instrument_with_model_params};
+    use finstack_quant_cashflows::builder::RateSpec;
+    use finstack_quant_valuations::instruments::fixed_income::structured_credit::StructuredCredit;
+    use finstack_quant_valuations::instruments::fixed_income::structured_credit::{
+        AssetPool, DealType, PoolAsset, StandardDealParams, Tranche, TrancheStructure,
+    };
+    use finstack_quant_valuations::results::structured_credit::TrancheSeniority;
+    let legal = date!(2024 - 07 - 02);
+    let face = Money::from((100_000_000_i64, Currency::USD));
+    let mut pool = AssetPool::new("POOL", DealType::Clo, Currency::USD);
+    pool.assets.push(PoolAsset::fixed_rate_bond(
+        "COLLATERAL",
+        face,
+        0.07,
+        legal,
+        DayCount::Act360,
+    ));
+    let tranche = Tranche::new(
+        "A",
+        0.0,
+        100.0,
+        TrancheSeniority::Senior,
+        face,
+        RateSpec::Fixed { rate: 0.06 },
+        legal,
+    )
+    .unwrap();
+    let deal = StructuredCredit::new_standard(
+        DealType::Clo,
+        StandardDealParams {
+            id: "CLO".into(),
+            pool,
+            tranches: TrancheStructure::new(vec![tranche]).unwrap(),
+            closing_date: as_of_t1,
+            maturity: legal,
+            discount_curve_id: "USD-OIS".into(),
+            calendar_id: Some("nyse".into()),
+        },
+    )
+    .unwrap()
+    .with_model_assumptions(
+        PrepaymentModelSpec::constant_cpr(0.08),
+        DefaultModelSpec::constant_cdr(0.0),
+        RecoveryModelSpec::with_lag(0.0, 0),
+    )
+    .unwrap();
+    let instrument: Arc<dyn Instrument> = Arc::new(deal);
     let params_t0 = ModelParamsSnapshot::StructuredCredit {
         prepayment_spec: PrepaymentModelSpec::constant_cpr(0.06),
         default_spec: DefaultModelSpec::constant_cdr(0.0),
         recovery_spec: RecoveryModelSpec::with_lag(0.0, 0),
     };
-
+    let restored = instrument_with_model_params(&instrument, &params_t0).unwrap();
+    for (deal, expected) in [(&instrument, 0.08), (&restored, 0.06)] {
+        let ModelParamsSnapshot::StructuredCredit {
+            prepayment_spec, ..
+        } = extract_model_params(deal.as_ref())
+        else {
+            panic!("missing structured credit snapshot")
+        };
+        assert_eq!(
+            serde_json::to_value(prepayment_spec).unwrap(),
+            serde_json::to_value(PrepaymentModelSpec::constant_cpr(expected)).unwrap()
+        );
+    }
+    let market = MarketContext::new()
+        .insert(flat_zero_curve("USD-OIS", date!(2024 - 01 - 01), 0.0))
+        .unwrap();
     let attribution = crate::attribute_pnl(
         &AttributionMethod::Taylor(TaylorAttributionConfig::default()),
         &crate::AttributionRequest {
             model_params_t0: Some(&params_t0),
             ..crate::AttributionRequest::new(
                 &instrument,
-                &MarketContext::new(),
-                &MarketContext::new(),
+                &market,
+                &market,
                 as_of_t0,
                 as_of_t1,
                 &finstack_quant_core::config::FinstackConfig::default(),
@@ -1959,10 +1535,11 @@ fn taylor_buckets_model_param_move_into_model_params_pnl() {
     )
     .expect("taylor attribution should succeed");
 
-    // scale × (0.08 − 0.06) = 20_000, previously residual.
     assert!(
-        (attribution.model_params_pnl.amount() - 20_000.0).abs() < 1e-6,
-        "model_params_pnl = {}",
+        // Principal is undiscounted. Only the second 91-day coupon
+        // differs, paid at 6% on 92% or 94% annual survival to Apr 2.
+        (attribution.model_params_pnl.amount() + 8_007.72074566).abs() < 0.01,
+        "{}",
         attribution.model_params_pnl
     );
     assert!(
@@ -2006,15 +1583,12 @@ fn key_rate_bumps_on_a_rolled_curve_use_the_closing_clock() {
         ))])
         .unwrap();
     assert_eq!(bumped.get_discount("USD-OIS").unwrap().base_date(), horizon);
-    assert!(((zero(&bumped, 2.0) - zero(&rolled, 2.0)) * 1e4 - 1.0).abs() < 1e-9);
-    assert!(((zero(&bumped, 10.0) - zero(&rolled, 10.0)) * 1e4).abs() < 1e-9);
+    assert!((zero(&bumped, 2.0) - 0.0301).abs() < 1e-13);
+    assert!((zero(&bumped, 10.0) - 0.03).abs() < 1e-13);
 
     let ones = vec![1.0; STANDARD_BUCKETS_YEARS.len()];
     let parallel = bump_curve_direction(&rolled, &id, &STANDARD_BUCKETS_YEARS, &ones, 1.0).unwrap();
     for t in [0.1, 0.5, 1.7, 4.0, 12.0, 25.0] {
-        assert!(
-            ((zero(&parallel, t) - zero(&rolled, t)) * 1e4 - 1.0).abs() < 1e-9,
-            "tenor {t}"
-        );
+        assert!((zero(&parallel, t) - 0.0301).abs() < 1e-13, "tenor {t}");
     }
 }

@@ -13,8 +13,6 @@ use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_models::types::OptionType;
 use finstack_quant_test_utils::assert::approx_eq;
 use finstack_quant_valuations_core::instruments::PayReceive;
-use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
-use finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation;
 use finstack_quant_valuations_core::instruments::{Instrument, SettlementType};
 use finstack_quant_valuations_rates::VolatilityModel;
 use finstack_quant_valuations_rates::irs::InterestRateSwap;
@@ -39,12 +37,14 @@ pub fn build_flat_vol_surface(vol: f64, _base_date: Date, vol_surface_id: &str) 
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol)
-        .expiries(&[0.25, 1.0, 5.0, 10.0])
-        .secondary_values(&[0.02, 0.03, 0.05, 0.07])
-        .row(&[vol, vol, vol, vol])
-        .row(&[vol, vol, vol, vol])
-        .row(&[vol, vol, vol, vol])
-        .row(&[vol, vol, vol, vol])
+        .expiries(&[0.001, 0.25, 1.0, 5.0, 10.0, 30.0])
+        .secondary_values(&[0.001, 0.02, 0.03, 0.05, 0.07, 0.10, 0.20])
+        .row(&[vol; 7])
+        .row(&[vol; 7])
+        .row(&[vol; 7])
+        .row(&[vol; 7])
+        .row(&[vol; 7])
+        .row(&[vol; 7])
         .build()
         .unwrap()
 }
@@ -105,7 +105,7 @@ pub fn create_standard_payer_swaption(
         payment_lag_days: 0,
         end_of_month: false,
     };
-    let mut swaption = Swaption::builder()
+    Swaption::builder()
         .id(InstrumentId::new("SWAPTION_TEST"))
         .option_type(OptionType::Call)
         .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
@@ -117,13 +117,7 @@ pub fn create_standard_payer_swaption(
         .underlying_fixed_leg(fixed)
         .underlying_float_leg(float)
         .build()
-        .expect("valid swaption");
-    // Tests intentionally exercise OTM/ITM strikes; opt in to flat extrapolation
-    // to avoid making results depend on the surface strike grid.
-    let mut overrides = InstrumentPricingOverrides::default();
-    overrides.model_config.vol_surface_extrapolation = VolSurfaceExtrapolation::Clamp;
-    swaption.instrument_pricing_overrides = overrides;
-    swaption
+        .expect("valid swaption")
 }
 
 /// Create a standard ATM receiver swaption for testing
@@ -139,18 +133,35 @@ pub fn create_standard_receiver_swaption(
     swaption
 }
 
-/// Create a complete market context with flat curves and vol surface
-/// Stamp the swaption's own model PV as the observed premium in
-/// `instrument_pricing_overrides.market_quotes.quoted_premium`, so `ImpliedVol`
-/// inverts back to the pricing volatility (a solver round trip).
-pub fn with_model_premium(mut swaption: Swaption, market: &MarketContext, as_of: Date) -> Swaption {
-    let pv = swaption.value(market, as_of).expect("model PV").amount();
+/// Apply an independently priced market premium in USD.
+pub fn with_quoted_premium(mut swaption: Swaption, premium: f64) -> Swaption {
     swaption.instrument_pricing_overrides = swaption
         .instrument_pricing_overrides
-        .with_quoted_premium(pv);
+        .with_quoted_premium(premium);
     swaption
 }
 
+/// Flat normal quotes in absolute annual swap-rate units on the tenor axis.
+pub fn create_normal_market(as_of: Date, rate: f64, vol: f64) -> MarketContext {
+    let surface = VolSurface::builder("USD_SWAPTION_VOL")
+        .secondary_axis(VolSurfaceAxis::Tenor)
+        .quote_type(VolQuoteType::Normal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .expiries(&[0.001, 2.0])
+        .secondary_values(&[1.0, 10.0])
+        .row(&[vol; 2])
+        .row(&[vol; 2])
+        .build()
+        .expect("normal volatility quotes");
+    MarketContext::new()
+        .insert(build_flat_discount_curve(rate, as_of, "USD_OIS"))
+        .expect("discount curve")
+        .insert(build_flat_forward_curve(rate, as_of, "USD_LIBOR_3M"))
+        .expect("projection curve")
+        .insert_surface(surface)
+}
+
+/// Complete market with flat curves and a flat volatility surface.
 pub fn create_flat_market(as_of: Date, rate: f64, vol: f64) -> MarketContext {
     let disc_curve = build_flat_discount_curve(rate, as_of, "USD_OIS");
     let fwd_curve = build_flat_forward_curve(rate, as_of, "USD_LIBOR_3M");

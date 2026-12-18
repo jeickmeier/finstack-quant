@@ -48,7 +48,8 @@
 //!
 //! assert_eq!(staging.stage, Stage::Stage1);
 //! // The total is absent if a positive-weight scenario could not be measured.
-//! assert!(ecl.ecl.is_some_and(|allowance| allowance > 0.0));
+//! // Four equal quarterly loss amounts of 2,250 at 6% midpoint discount.
+//! assert!((ecl.ecl.unwrap() - 8742.732176751277).abs() < 1e-8);
 //! # Ok(())
 //! # }
 //! ```

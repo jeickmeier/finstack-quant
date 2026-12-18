@@ -169,6 +169,24 @@ fn test_ecf_sweep_basic() {
         )
         .expect("evaluation should succeed");
 
+    // ECF worksheet, USD. Half of 700,000 before the first payment.
+    // April 1 pays the original 90-day Act/360 coupon of 125,000.
+    // Half of the remaining 655,000 is swept in Q2. The independent
+    // settlement rows use exact dollar amounts.
+    let cs = results.cs_cashflows.as_ref().expect("capital structure");
+    for (quarter, interest, swept, close, equity) in [
+        (1, 0.0, 350_000.0, 9_650_000.0, 999_650_000.0),
+        (2, 125_000.0, 327_500.0, 9_322_500.0, 999_547_500.0),
+    ] {
+        let id = PeriodId::quarter(2025, quarter).expect("quarter");
+        let loan = &cs.by_instrument["TL-001"][&id];
+        assert_eq!(loan.interest_expense_cash.amount(), interest);
+        assert_eq!(loan.sweep_prepayment.expect("sweep").amount(), swept);
+        assert_eq!(loan.principal_payment.amount(), swept);
+        assert_eq!(loan.debt_balance.amount(), close);
+        assert_eq!(cs.equity_distribution[&id].amount(), equity);
+    }
+
     // Verify that EBITDA values are present
     assert!(
         results
@@ -187,83 +205,20 @@ fn test_ecf_sweep_basic() {
     );
 }
 
-// calculate_period_flows + execute_waterfall integration
-//
-// The in-module waterfall tests use synthetic flows that bypass
-// `calculate_period_flows`; the tests below exercise the full per-period
-// pipeline (contractual flow extraction → waterfall → state advance).
-
+// Test dated contractual flows directly and through the complete evaluator.
 mod period_flow_waterfall_integration {
-    use crate::capital_structure::waterfall::execute_waterfall_same_period;
+    use crate::builder::ModelBuilder;
+    use crate::evaluator::{Evaluator, ObservationCutoff};
+    use crate::types::{AmountOrScalar, FinancialStatementInstrument};
     use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
     use finstack_quant_core::cashflow::CFKind;
     use finstack_quant_core::cashflow::{CashFlow, CashFlowParams};
     use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::dates::{Date, DayCount, Period, PeriodId};
+    use finstack_quant_core::dates::{Date, DayCount, PeriodId};
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::money::Money;
-    use finstack_quant_statements::capital_structure::{
-        CapitalStructureState, WaterfallSpec, calculate_period_flows,
-    };
-    use finstack_quant_statements::evaluator::EvaluationContext;
-    use finstack_quant_statements::types::NodeId;
-    use finstack_quant_valuations::instruments::Instrument;
-    use indexmap::IndexMap;
-    use std::sync::Arc;
+    use finstack_quant_statements::capital_structure::{WaterfallSpec, calculate_period_flows};
     use time::Month;
-
-    use crate::support::ScheduleInstrument;
-
-    fn quarter_period(year: i32, q: u8) -> Period {
-        let month = |q: u8| match q {
-            1 => Month::January,
-            2 => Month::April,
-            3 => Month::July,
-            _ => Month::October,
-        };
-        let start = Date::from_calendar_date(year, month(q), 1).expect("valid date");
-        let end = if q == 4 {
-            Date::from_calendar_date(year + 1, Month::January, 1).expect("valid date")
-        } else {
-            Date::from_calendar_date(year, month(q + 1), 1).expect("valid date")
-        };
-        Period {
-            id: PeriodId::quarter(year, q).expect("valid period fixture"),
-            start,
-            end,
-            is_actual: false,
-        }
-    }
-
-    /// Cash pool for fixtures that predate the required `available_cash_node`:
-    /// ample, so the scheduled flows are funded exactly as before.
-    const AMPLE_CASH: f64 = 1e12;
-
-    fn context_with(period: PeriodId, values: &[(&str, f64)]) -> EvaluationContext {
-        let mut values = values.to_vec();
-        if !values.iter().any(|(name, _)| *name == "cash") {
-            values.push(("cash", AMPLE_CASH));
-        }
-        let values = values.as_slice();
-        let mut node_to_column = IndexMap::new();
-        for (idx, (name, _)) in values.iter().enumerate() {
-            node_to_column.insert(NodeId::new(*name), idx);
-        }
-        let mut ctx = EvaluationContext::new(
-            period,
-            &finstack_quant_core::dates::PeriodPlan::new(
-                finstack_quant_core::dates::PeriodCalendar::Gregorian,
-                Vec::new(),
-            )
-            .expect("empty plan"),
-            Arc::new(node_to_column),
-            Arc::new(IndexMap::new()),
-        );
-        for (name, value) in values {
-            ctx.set_value(name, *value).expect("context accepts value");
-        }
-        ctx
-    }
 
     fn schedule(flows: Vec<CashFlow>, notional: f64, issue_date: Date) -> CashFlowSchedule {
         CashFlowSchedule::from_flows(
@@ -283,9 +238,12 @@ mod period_flow_waterfall_integration {
     #[test]
     fn waterfall_with_contractual_flows_conserves_available_cash() {
         let issue = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
-        let period = quarter_period(2025, 1);
+        let period = finstack_quant_core::dates::build_periods("2025Q1..2025Q1", None)
+            .expect("reporting quarter")
+            .into_periods()
+            .remove(0);
 
-        let instrument = ScheduleInstrument::new(schedule(
+        let instrument = schedule(
             vec![
                 CashFlowParams::new(
                     Date::from_calendar_date(2025, Month::February, 15).expect("valid date"),
@@ -318,7 +276,7 @@ mod period_flow_waterfall_integration {
                         None,
                     )
                     .with_principal(
-                        cash.checked_neg(),
+                        Money::from((-50_000_i64, Currency::USD)),
                         Date::from_calendar_date(2025, Month::March, 15).expect("valid date"),
                     )
                     .build()
@@ -327,25 +285,26 @@ mod period_flow_waterfall_integration {
             ],
             1_000_000.0,
             issue,
-        ));
-
-        let market_ctx = MarketContext::new();
-        let mut state = CapitalStructureState::new();
-        state.opening_balances.insert(
-            "TL-1".to_string(),
-            Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         );
 
-        let opening = state.opening_balances["TL-1"];
+        let market_ctx = MarketContext::new();
+        let opening = Money::from((1_000_000_i64, Currency::USD));
+        let bond =
+            finstack_quant_valuations::instruments::fixed_income::bond::Bond::from_cashflows(
+                "TL-1",
+                instrument,
+                finstack_quant_core::math::Compounding::SEMI_ANNUAL,
+                "USD-OIS",
+                None,
+            )
+            .expect("validated dated debt");
         let (breakdown, _, _) =
-            calculate_period_flows(&instrument, &period, opening, &market_ctx, issue, None)
+            calculate_period_flows(&bond, &period, opening, &market_ctx, issue, None)
                 .expect("period flows");
 
-        let mut contractual: IndexMap<
-            String,
-            finstack_quant_statements::capital_structure::CashflowBreakdown,
-        > = IndexMap::new();
-        contractual.insert("TL-1".to_string(), breakdown);
+        assert_eq!(breakdown.debt_balance.amount(), 950_000.0);
+        assert_eq!(breakdown.interest_expense_cash.amount(), 10_000.0);
+        assert_eq!(breakdown.principal_payment.amount(), 50_000.0);
 
         let waterfall = WaterfallSpec {
             available_cash_node: "cash_available".into(),
@@ -360,27 +319,57 @@ mod period_flow_waterfall_integration {
             ..Default::default()
         };
 
-        let available = 100_000.0;
-        let ctx = context_with(period.id, &[("cash_available", available)]);
-        let result = execute_waterfall_same_period(&ctx, &waterfall, &mut state, &contractual)
-            .expect("waterfall");
-
-        let tl = &result.flows["TL-1"];
-        let equity = result
-            .equity_distribution
-            .expect("equity populated")
-            .amount();
-        let conserved = tl.fees.amount()
-            + tl.interest_expense_cash.amount()
-            + tl.principal_payment.amount()
-            + equity;
-        assert!(
-            (conserved - available).abs() < 1e-9,
-            "fees + interest + principal + equity ({conserved}) must equal available cash ({available})"
+        let mut builder = ModelBuilder::new("contractual-debt");
+        builder
+            .periods("2025Q1..2025Q1", None)
+            .expect("reporting quarter");
+        builder.add_debt("TL-1", FinancialStatementInstrument::Bond(bond));
+        builder.waterfall(waterfall);
+        builder.value(
+            "cash_available",
+            &[(period.id, AmountOrScalar::scalar(100_000.0))],
         );
+        let model = builder.build().expect("valid waterfall");
+        let result = Evaluator::new()
+            .evaluate_with_market(&model, &market_ctx, issue, ObservationCutoff::FullSnapshot)
+            .expect("debt service")
+            .cs_cashflows
+            .expect("debt flows");
+        let tl = &result.by_instrument["TL-1"][&period.id];
+        let equity = result.equity_distribution[&period.id].amount();
+        assert_eq!(tl.fees.amount(), 0.0);
+        assert_eq!(tl.debt_balance.amount(), 950_000.0);
+        assert_eq!(result.available_cash[&period.id].amount(), 100_000.0);
         assert!((tl.interest_expense_cash.amount() - 10_000.0).abs() < 1e-9);
         assert!((tl.principal_payment.amount() - 50_000.0).abs() < 1e-9);
         assert!((equity - 40_000.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn evaluation_rejects_a_waterfall_without_its_cash_input() {
+        use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
+        let mut builder = ModelBuilder::new("missing-pool");
+        builder.periods("2025Q1..2025Q1", None).expect("quarter");
+        builder.add_debt(
+            "TL",
+            FinancialStatementInstrument::Bond(Bond::example().expect("valid bond")),
+        );
+        builder
+            .compute("balance", "cs.debt_balance.TL")
+            .expect("balance formula");
+        builder.waterfall(WaterfallSpec::default());
+        let error = builder
+            .build()
+            .and_then(|model| {
+                Evaluator::new().evaluate_with_market(
+                    &model,
+                    &MarketContext::new(),
+                    time::macros::date!(2025 - 01 - 01),
+                    ObservationCutoff::FullSnapshot,
+                )
+            })
+            .expect_err("no available cash");
+        assert!(error.to_string().contains("cash"), "{error}");
     }
 
     /// Forward-dated instruments must report a zero balance before issuance
@@ -391,15 +380,26 @@ mod period_flow_waterfall_integration {
         let issue = Date::from_calendar_date(2025, Month::July, 1).expect("valid date");
         let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
 
-        // Instrument issued mid-horizon (Q3): funding draw on Jul 1, one
-        // coupon in Q4.
-        let instrument: Arc<dyn Instrument> = Arc::new(ScheduleInstrument::new(schedule(
+        // Real forward-funded USD debt. The first coupon pays in Q4.
+        use finstack_quant_core::types::{CurveId, InstrumentId, Rate};
+        use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
+        let bond = Bond::fixed(
+            InstrumentId::new("DDTL-1"),
+            Money::from((1_000_000_i64, Currency::USD)),
+            Rate::from_decimal(0.08).expect("coupon"),
+            issue,
+            time::macros::date!(2027 - 10 - 01),
+            finstack_quant_core::dates::StubKind::ShortFront,
+            CurveId::new("USD-OIS"),
+        )
+        .expect("valid bond")
+        .with_custom_cashflows(schedule(
             vec![
                 {
                     let cash =
                         Money::new(-1_000_000.0, Currency::USD).expect("valid money fixture");
                     CashFlowParams::new(issue, None, cash, CFKind::Notional, 0.0, None)
-                        .with_principal(cash.checked_neg(), issue)
+                        .with_principal(Money::from((1_000_000_i64, Currency::USD)), issue)
                         .build()
                         .expect("valid cashflow")
                 },
@@ -428,23 +428,18 @@ mod period_flow_waterfall_integration {
             // that also held it would double the schedule's balance.
             0.0,
             issue,
-        )));
-
-        let mut instruments: IndexMap<String, Arc<dyn Instrument>> = IndexMap::new();
-        instruments.insert("DDTL-1".to_string(), instrument);
-
-        let periods: Vec<Period> = (1..=4).map(|q| quarter_period(2025, q)).collect();
-        let cashflows = crate::support::aggregate_period_flows(
-            &instruments,
-            &periods,
-            &MarketContext::new(),
-            as_of,
-        )
-        .expect("aggregation");
-
+        ));
+        let cashflows = crate::support::bond_flows([("DDTL-1", bond)], "2025Q1..2025Q4", as_of);
         let q1 = PeriodId::quarter(2025, 1).expect("valid period fixture");
         let q2 = PeriodId::quarter(2025, 2).expect("valid period fixture");
         let q3 = PeriodId::quarter(2025, 3).expect("valid period fixture");
+        let q4 = PeriodId::quarter(2025, 4).expect("Q4");
+        assert_eq!(
+            cashflows.by_instrument["DDTL-1"][&q4]
+                .interest_expense_cash
+                .amount(),
+            20_000.0
+        );
         for pre in [q1, q2] {
             assert_eq!(
                 cashflows

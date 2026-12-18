@@ -16,7 +16,9 @@ from finstack_quant.statements import FinancialModelSpec, ModelBuilder
 from finstack_quant.statements_analytics import (
     CorporateDcfRequest,
     DcfInputs,
+    DcfOptions,
     DcfProjection,
+    EquityBridge,
     Exposure,
     ForecastMetrics,
     ParameterSpec,
@@ -188,7 +190,8 @@ def test_growth_terminal_rejects_annual_identifier_with_stub_dates() -> None:
             FinancialModelSpec.from_json(json.dumps(model)),
             CorporateDcfRequest(
                 cut=StatementValuationCut("2025-01-01", "2025-01-01", "USD"),
-                inputs=DcfInputs(wacc=0.1, terminal_value=TerminalValueSpec.gordon_growth(0.02), net_debt_override=0.0),
+                inputs=DcfInputs(wacc=0.1, terminal_value=TerminalValueSpec.gordon_growth(0.02)),
+                options=DcfOptions(equity_bridge=EquityBridge(total_debt=0.0, cash=0.0)),
                 projection=DcfProjection(
                     terminal_date="2025-12-31", normalized_annual_fcff=TerminalFcffBasis.trailing_additive()
                 ),
@@ -226,7 +229,8 @@ def test_growth_terminal_uses_full_year_across_half_year_periods() -> None:
             FinancialModelSpec.from_json(json.dumps(model)),
             CorporateDcfRequest(
                 cut=StatementValuationCut("2025-01-01", "2025-01-01", "USD"),
-                inputs=DcfInputs(wacc=0.1, terminal_value=TerminalValueSpec.gordon_growth(0.02), net_debt_override=0.0),
+                inputs=DcfInputs(wacc=0.1, terminal_value=TerminalValueSpec.gordon_growth(0.02)),
+                options=DcfOptions(equity_bridge=EquityBridge(total_debt=0.0, cash=0.0)),
                 projection=DcfProjection(
                     terminal_date="2025-06-30", normalized_annual_fcff=TerminalFcffBasis.trailing_additive()
                 ),
@@ -239,7 +243,7 @@ def test_growth_terminal_uses_full_year_across_half_year_periods() -> None:
         terminal_pv("2024", "2025")
     # Terminal flow 200 = both half-years; TV = 200 * 1.02 / (0.10 - 0.02),
     # discounted from the end of 2025H1 at the valuation's own convention.
-    assert terminal_pv("2024H2", "2025H1") > 0.0
+    assert terminal_pv("2024H2", "2025H1") == pytest.approx(2432.99558709, abs=1e-8)  # 180 ACT/365.25 days
 
 
 def test_tornado_rejects_joint_scenarios_mislabeled_as_diagonal_json() -> None:

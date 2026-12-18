@@ -4,7 +4,6 @@ use crate::evaluator::PeriodHistory;
 use crate::types::NodeId;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::expr::{Expr, Function};
-use finstack_quant_core::math::summation::kahan_sum;
 use finstack_quant_core::money::Money;
 use indexmap::IndexMap;
 
@@ -110,21 +109,15 @@ fn build_cs_snapshot(
 }
 
 #[test]
-fn calculate_mean_matches_kahan_reference() {
-    let mut values = vec![1e16];
-    values.extend(std::iter::repeat_n(1.0, 256));
-
-    let precise = finstack_quant_core::math::stats::mean(&values)
-        .unwrap()
-        .unwrap();
-    let reference = kahan_sum(values.iter().copied()).unwrap() / values.len() as f64;
-    let naive = values.iter().sum::<f64>() / values.len() as f64;
-
-    assert!((precise - reference).abs() < 1e-12);
-    assert!(
-        (naive - reference).abs() > 1e-6,
-        "Expected naive mean to deviate from reference"
-    );
+fn statement_mean_preserves_small_terms() {
+    let period = PeriodId::quarter(2025, 1).expect("quarter");
+    let mut context = build_context_with_history(period, "series", vec![], 1e16);
+    let mut values = vec![Expr::column("series")];
+    values.extend(std::iter::repeat_n(Expr::literal(1.0), 256));
+    let mean =
+        evaluate_function(&Function::Mean, &values, &mut context, Some("mean")).expect("mean");
+    // Rounded binary64 value of the exact rational 10_000_000_000_000_256 / 257.
+    assert_eq!(mean, 38_910_505_836_576.875);
 }
 
 #[test]
@@ -219,7 +212,7 @@ fn ewm_mean_decays_across_nan_gaps() {
     )
     .expect("ewm_mean");
 
-    assert!((value - 7.0 / 3.0).abs() < 1e-12, "got {value}");
+    assert!((value - 2.3333333333333335).abs() < 1e-12, "got {value}");
 }
 
 #[test]
@@ -245,7 +238,7 @@ fn ewm_var_decays_across_nan_gaps() {
     )
     .expect("ewm_var");
 
-    assert!((value - 10.0 / 11.0).abs() < 1e-12, "got {value}");
+    assert!((value - 0.9090909090909091).abs() < 1e-12, "got {value}");
 }
 
 #[test]
@@ -300,10 +293,33 @@ fn ewm_accepts_arbitrary_expressions() {
         Some("ewm_mean"),
     )
     .expect("expression ewm_mean");
+    // pandas ewm(alpha=0.5, adjust=False), applied separately to [1,2,3] and [2,4,6].
+    assert!((column_mean - 2.25).abs() < 1e-12);
     assert!(
-        (expr_mean - 2.0 * column_mean).abs() < 1e-12,
-        "got {expr_mean}"
+        (evaluate_function(
+            &Function::EwmVar,
+            &[Expr::column("series"), Expr::literal(0.5)],
+            &mut context,
+            None
+        )
+        .expect("column variance")
+            - 1.1)
+            .abs()
+            < 1e-12
     );
+    assert!(
+        (evaluate_function(
+            &Function::EwmVar,
+            &[doubled.clone(), Expr::literal(0.5)],
+            &mut context,
+            None
+        )
+        .expect("expression variance")
+            - 4.4)
+            .abs()
+            < 1e-12
+    );
+    assert!((expr_mean - 4.5).abs() < 1e-12, "got {expr_mean}");
 
     // ewm_std scales linearly with the input too: std(2x) = 2·std(x).
     let mut context = build_context_with_history(p3, "series", vec![(p1, 1.0), (p2, 2.0)], 3.0);
@@ -322,8 +338,9 @@ fn ewm_accepts_arbitrary_expressions() {
         Some("ewm_std"),
     )
     .expect("expression ewm_std");
+    assert!((column_std - 1.0488088481701516).abs() < 1e-12);
     assert!(
-        (expr_std - 2.0 * column_std).abs() < 1e-12,
+        (expr_std - 2.0976176963403033).abs() < 1e-12,
         "got {expr_std}"
     );
 }

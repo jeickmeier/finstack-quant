@@ -1001,15 +1001,14 @@ mod tests {
             .iter_mut()
             .find(|t| t.id == "Z")
             .expect("Z");
-        z.current_face = Money::new(z.original_face.amount() * 1.1, z.original_face.currency())
-            .expect("accreted face");
+        z.current_face = Money::from((33_000_000_i64, Currency::USD));
         cmo.validate().expect("legitimate accretion");
         let json = serde_json::to_string(&cmo).expect("serialize");
         let restored: AgencyCmo = serde_json::from_str(&json).expect("deserialize");
         restored.validate().expect("reconstructed accretion");
         assert_eq!(
             restored.waterfall.get_tranche("Z").expect("Z").current_face,
-            cmo.waterfall.get_tranche("Z").expect("Z").current_face
+            Money::from((33_000_000_i64, Currency::USD))
         );
     }
 

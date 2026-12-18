@@ -111,15 +111,13 @@ fn exercised_fx_call_moves_one_hundred_usd_per_pip_before_delivery() {
         price(&book, &market, metrics)
     };
     let spot = 1.20;
-    let pip = 0.0001;
     let base = mark(spot, vec![MetricId::Delta]);
-    let up = mark(spot + pip, vec![]).total_base_currency.amount();
-    let down = mark(spot - pip, vec![]).total_base_currency.amount();
+    let up = mark(1.2001, vec![]).total_base_currency.amount();
+    let down = mark(1.1999, vec![]).total_base_currency.amount();
     assert!((base.total_base_currency.amount() - 100_000.0).abs() < 1e-7);
     assert!((up - 100_100.0).abs() < 1e-7 && (down - 99_900.0).abs() < 1e-7);
     let delta = reported(&base, MetricId::Delta);
     assert!((delta - 1_000_000.0).abs() < 1e-7);
-    assert!((delta * pip - (up - down) / 2.0).abs() < 1e-7);
 }
 
 #[test]
@@ -163,10 +161,17 @@ fn strict_swap_cross_gamma_matches_pv_only_repricing_in_both_representations() {
                 .expect("independent curve bumps");
             price(&book, &shifted, vec![]).total_base_currency.amount()
         };
-        let mixed_bp =
-            (corner(1.0, 1.0) - corner(1.0, -1.0) - corner(-1.0, 1.0) + corner(-1.0, -1.0)) / 4.0;
-        assert!((mixed_bp + 1.17652466).abs() < 1e-7);
-        let actual = reported(&result, MetricId::IrCrossGamma) * 1e-8;
-        assert!((actual - mixed_bp).abs() < 1e-7);
+        // QuantLib Settlement 3M index deposit dates, 30/360 fixed,
+        // ACT/365F curves. Raw USD per decimal rate squared as in the IRS
+        // ir_convexity worksheet. 1e-7 USD/bp² is USD 10 per decimal².
+        assert!((reported(&result, MetricId::IrCrossGamma) + 117_652_466.055_005_79).abs() < 10.0);
+        for (d, f, pv) in [
+            (1., 1., 252229.024312168),
+            (1., -1., 243115.098135604),
+            (-1., 1., 252314.754265504),
+            (-1., -1., 243196.121990298),
+        ] {
+            assert!((corner(d, f) - pv).abs() < 1e-7, "corner {d} {f}");
+        }
     }
 }

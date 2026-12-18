@@ -387,16 +387,7 @@ fn same_curve_simm_matches_one_bucketed_risk_result() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("risk");
-    let expected: f64 = finstack_quant_valuations_core::metrics::STANDARD_BUCKET_LABELS
-        .iter()
-        .map(|label| {
-            let key = finstack_quant_valuations_core::metrics::MetricId::composite(
-                &finstack_quant_valuations_core::metrics::MetricId::BucketedDv01,
-                &["USD-OIS", label],
-            );
-            result.measures[key.as_str()]
-        })
-        .sum();
+    let expected = result.measures["bucketed_dv01"];
     assert!(expected.abs() > 0.0);
     let actual = swap
         .simm_sensitivities(&market, start)

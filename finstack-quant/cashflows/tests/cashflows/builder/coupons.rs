@@ -2,46 +2,63 @@
 
 use finstack_quant_cashflows::builder::{
     AmortizationSpec, CashFlowSchedule, CouponType, FloatingCouponSpec, FloatingLegCompounding,
-    FloatingRateSpec, LevelPaymentResetPolicy, OvernightObservationSchedule,
-    OvernightRateConstraints, PrincipalEventSpec, RollRule, ScheduleParams,
-    observed_published_fixing, project_index_rate, project_overnight_rate, rate_publication_date,
+    FloatingRateSpec, LevelPaymentResetPolicy, PrincipalEventSpec, RollRule, ScheduleParams,
 };
-use finstack_quant_core::InputError;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, calendar_by_id_strict};
+use finstack_quant_core::dates::{Date, DayCount, StubKind, Tenor};
+use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_core::money::Money;
 use rust_decimal::Decimal;
 use time::Month;
 
-/// Resolve the exact released overnight quote, or project its full index value interval.
-fn observed_overnight_rate(
-    interval: (Date, Date),
-    day_count_basis: f64,
-    fwd: Option<&ForwardCurve>,
-    fixings: Option<&ScalarTimeSeries>,
-    index_id: &str,
+fn overnight_coupon(
+    start: Date,
+    end: Date,
+    method: FloatingLegCompounding,
+    market: &MarketContext,
     as_of: Date,
-    published_today: bool,
-) -> finstack_quant_core::Result<f64> {
-    let (value_date, maturity) = interval;
-    let publication = rate_publication_date(index_id, value_date)?;
-    if let Some(fixing) = observed_published_fixing(
-        value_date,
-        publication,
-        fixings,
-        index_id,
+) -> finstack_quant_core::Result<CashFlowSchedule> {
+    let mut spec = custom_variable_term_float_spec(
+        Tenor::quarterly(),
+        Tenor::quarterly(),
+        DayCount::Act360,
+        false,
+    );
+    spec.schedule.stub = StubKind::ShortBack;
+    spec.rate_spec.index_id = "TEST-ON".into();
+    spec.rate_spec.forward_curve_id = "TEST-ON".into();
+    spec.rate_spec.compounding = Some(method);
+    CashFlowSchedule::builder()
+        .principal(
+            Money::from_decimal(Decimal::from(1_000_000), Currency::USD),
+            start,
+            end,
+        )
+        .floating_cf(spec)
+        .build_as_of(market, as_of)
+}
+
+fn overnight_rate(start: Date, market: &MarketContext, as_of: Date) -> f64 {
+    let end = start.next_day().expect("next day");
+    let schedule = overnight_coupon(
+        start,
+        end,
+        FloatingLegCompounding::SimpleAverage,
+        market,
         as_of,
-        published_today,
-    )? {
-        return Ok(fixing);
-    }
-    let curve = fwd.ok_or_else(|| InputError::NotFound {
-        id: format!("forward curve for unpublished {index_id} observation on {value_date}"),
-    })?;
-    project_overnight_rate(curve, value_date, maturity, day_count_basis)
+    )
+    .expect("one observation");
+    let mut coupons = schedule
+        .get_flows()
+        .iter()
+        .filter(|f| f.get_kind() == CFKind::Floating);
+    let coupon = coupons.next().expect("daily coupon");
+    assert!(coupons.next().is_none());
+    assert_eq!(coupon.get_date(), end);
+    coupon.get_rate().expect("coupon rate")
 }
 
 #[test]
@@ -50,8 +67,7 @@ fn overnight_fixing_policy_uses_valuation_cutoff_not_curve_base() {
     let past = Date::from_calendar_date(2025, Month::January, 3).expect("past");
     let as_of = Date::from_calendar_date(2025, Month::January, 6).expect("valuation");
     let future = Date::from_calendar_date(2025, Month::January, 7).expect("future");
-    let cont_rate = 360.0 * (0.04_f64 / 360.0).ln_1p();
-    let curve = ForwardCurve::flat("TEST-ON", base, cont_rate, DayCount::Act360).expect("curve");
+    let curve = ForwardCurve::flat("TEST-ON", base, 0.04, DayCount::Act360).expect("curve");
     let complete = ScalarTimeSeries::new(
         "FIXING:TEST-ON",
         vec![(past, 0.051), (as_of, 0.052), (future, 0.99)],
@@ -60,30 +76,35 @@ fn overnight_fixing_policy_uses_valuation_cutoff_not_curve_base() {
         finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
     )
     .expect("series");
-    for (date, expected) in [(past, 0.051), (as_of, 0.052), (future, 0.04)] {
-        let actual = observed_overnight_rate(
-            (date, date.next_day().expect("next day")),
-            360.0,
-            Some(&curve),
-            Some(&complete),
-            "TEST-ON",
-            as_of,
-            true,
-        )
-        .expect("realized or projected rate");
-        assert!((actual - expected).abs() < 1e-12);
+    let market = MarketContext::new()
+        .insert(curve)
+        .unwrap()
+        .insert_series(complete);
+    let published = market
+        .clone()
+        .with_published_fixings(as_of, vec!["TEST-ON".into()])
+        .unwrap();
+    // One-day ACT/360 simple return on a 4% continuous deposit, tabulated
+    // offline. Allow 1e-12 for extracting the small return from unit factors.
+    for (date, expected) in [(past, 0.051), (as_of, 0.052), (future, 0.04000222230452904)] {
+        assert!((overnight_rate(date, &published, as_of) - expected).abs() < 1e-12);
     }
-    let unpublished = observed_overnight_rate(
-        (as_of, future),
-        360.0,
-        Some(&curve),
-        None,
-        "TEST-ON",
+    assert!((overnight_rate(as_of, &market, as_of) - 0.04000222230452904).abs() < 1e-12);
+
+    let missing = overnight_coupon(
         as_of,
-        false,
+        future,
+        FloatingLegCompounding::SimpleAverage,
+        &MarketContext::new(),
+        as_of,
     )
-    .expect("unpublished valuation-day fixing projects");
-    assert!((unpublished - 0.04).abs() < 1e-12);
+    .expect_err("unpublished rate requires a projection curve");
+    assert!(
+        missing
+            .to_string()
+            .contains("forward curve for unpublished TEST-ON observation on 2025-01-06"),
+        "{missing}"
+    );
 }
 
 #[test]
@@ -100,15 +121,17 @@ fn overnight_history_diagnostics_use_valuation_date_after_curve_base() {
         finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
     )
     .expect("incomplete history");
-    for history in [None, Some(&incomplete)] {
-        let error = observed_overnight_rate(
-            (observation, as_of),
-            360.0,
-            Some(&curve),
-            history,
-            "TEST-ON",
+    let market = MarketContext::new().insert(curve).unwrap();
+    for (history, diagnostic) in [
+        (market.clone(), "FIXING:TEST-ON"),
+        (market.insert_series(incomplete), "no exact observation"),
+    ] {
+        let error = overnight_coupon(
+            observation,
             as_of,
-            true,
+            FloatingLegCompounding::SimpleAverage,
+            &history,
+            as_of,
         )
         .expect_err("past observations require exact history");
         assert!(matches!(error, finstack_quant_core::Error::Validation(_)));
@@ -116,11 +139,7 @@ fn overnight_history_diagnostics_use_valuation_date_after_curve_base() {
         assert!(message.contains("TEST-ON") && message.contains("2025-01-03"));
         assert!(message.contains("valuation date: 2025-01-06"));
         assert!(!message.contains("curve base"));
-        if history.is_none() {
-            assert!(message.contains("FIXING:TEST-ON"));
-        } else {
-            assert!(message.contains("no exact observation"));
-        }
+        assert!(message.contains(diagnostic));
     }
 }
 
@@ -129,8 +148,7 @@ fn overnight_projection_converts_curve_basis_but_preserves_observed_fixings() {
     let past = Date::from_calendar_date(2025, Month::January, 3).expect("past fixing");
     let base = Date::from_calendar_date(2025, Month::January, 6).expect("curve base");
     let future = Date::from_calendar_date(2025, Month::January, 7).expect("future fixing");
-    let cont_rate = 365.0 * (0.04_f64 / 365.0).ln_1p();
-    let curve = ForwardCurve::flat("TEST-ON", base, cont_rate, DayCount::Act365F).expect("curve");
+    let curve = ForwardCurve::flat("TEST-ON", base, 0.04, DayCount::Act365F).expect("curve");
     let fixings = ScalarTimeSeries::new(
         "FIXING:TEST-ON",
         vec![(past, 0.041), (base, 0.042)],
@@ -139,30 +157,17 @@ fn overnight_projection_converts_curve_basis_but_preserves_observed_fixings() {
         finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
     )
     .expect("observed ACT/360 fixings");
+    let market = MarketContext::new()
+        .insert(curve)
+        .unwrap()
+        .insert_series(fixings)
+        .with_published_fixings(base, vec!["TEST-ON".into()])
+        .unwrap();
     for (date, expected) in [(past, 0.041), (base, 0.042)] {
-        let actual = observed_overnight_rate(
-            (date, date.next_day().expect("next date")),
-            360.0,
-            Some(&curve),
-            Some(&fixings),
-            "TEST-ON",
-            curve.base_date(),
-            true,
-        )
-        .expect("observed fixing");
-        assert!((actual - expected).abs() < 1e-14);
+        assert!((overnight_rate(date, &market, base) - expected).abs() < 1e-14);
     }
-    let projected = observed_overnight_rate(
-        (future, future.next_day().expect("next date")),
-        360.0,
-        Some(&curve),
-        Some(&fixings),
-        "TEST-ON",
-        curve.base_date(),
-        true,
-    )
-    .expect("projected ACT/360 fixing");
-    assert!((projected - 0.04 * 360.0 / 365.0).abs() < 1e-12);
+    // Same continuous deposit as above, quoted ACT/365F and paid ACT/360.
+    assert!((overnight_rate(future, &market, base) - 0.03945421662991808).abs() < 1e-12);
 }
 
 #[test]
@@ -172,44 +177,24 @@ fn overnight_replay_propagates_curve_range_errors() {
     let curve = ForwardCurve::builder("TEST-ON")
         .base_date(base)
         .day_count(DayCount::Act360)
-        .knots([(0.0, 1.0), (1.0 / 360.0, (-0.05_f64 / 360.0).exp())])
+        .knots([(0.0, 1.0), (0.002777777777777778, 0.9998611207557263)])
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Error)
         .build()
         .expect("valid forward curve");
-    let calendar = calendar_by_id_strict("weekends_only").expect("calendar registered");
-
-    let observations = OvernightObservationSchedule::compile(
+    let market = MarketContext::new().insert(curve).unwrap();
+    let err = overnight_coupon(
         base,
         end,
         FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
-        calendar,
+        &market,
+        base,
     )
-    .expect("observation schedule");
-    let err = observations
-        .accumulator(360.0, OvernightRateConstraints::default())
-        .and_then(|mut acc| {
-            observations.advance(&mut acc, end, |slice| {
-                observed_overnight_rate(
-                    (slice.observation_date, slice.observation_end),
-                    360.0,
-                    Some(&curve),
-                    None,
-                    "TEST-ON",
-                    curve.base_date(),
-                    false,
-                )
-            })
-        })
-        .expect_err("out-of-range observation must error");
+    .expect_err("out-of-range observation must error");
 
     assert!(
-        matches!(err, finstack_quant_core::Error::Input(_))
-            || err.to_string().contains("exceeds")
-            || err.to_string().contains("knot")
-            || err.to_string().contains("range")
-            || err.to_string().contains("extrapolat")
-            || err.to_string().contains("Out"),
+        matches!(&err, finstack_quant_core::Error::Validation(message)
+            if message.contains("exceeds maximum knot")),
         "unexpected error: {err}"
     );
 }
@@ -222,44 +207,24 @@ fn overnight_lookback_replay_propagates_curve_range_errors() {
     let curve = ForwardCurve::builder("TEST-ON")
         .base_date(base)
         .day_count(DayCount::Act360)
-        .knots([(0.0, 1.0), (2.0 / 360.0, (-0.05_f64 / 180.0).exp())])
+        .knots([(0.0, 1.0), (0.005555555555555556, 0.9997222607988971)])
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Error)
         .build()
         .expect("valid forward curve");
-    let calendar = calendar_by_id_strict("weekends_only").expect("calendar registered");
-
-    let observations = OvernightObservationSchedule::compile(
+    let market = MarketContext::new().insert(curve).unwrap();
+    let err = overnight_coupon(
         start,
         end,
         FloatingLegCompounding::CompoundedInArrears { lookback_days: 1 },
-        calendar,
+        &market,
+        base,
     )
-    .expect("observation schedule");
-    let err = observations
-        .accumulator(360.0, OvernightRateConstraints::default())
-        .and_then(|mut acc| {
-            observations.advance(&mut acc, end, |slice| {
-                observed_overnight_rate(
-                    (slice.observation_date, slice.observation_end),
-                    360.0,
-                    Some(&curve),
-                    None,
-                    "TEST-ON",
-                    curve.base_date(),
-                    false,
-                )
-            })
-        })
-        .expect_err("out-of-range observation must error");
+    .expect_err("out-of-range observation must error");
 
     assert!(
-        matches!(err, finstack_quant_core::Error::Input(_))
-            || err.to_string().contains("exceeds")
-            || err.to_string().contains("knot")
-            || err.to_string().contains("range")
-            || err.to_string().contains("extrapolat")
-            || err.to_string().contains("Out"),
+        matches!(&err, finstack_quant_core::Error::Validation(message)
+            if message.contains("exceeds maximum knot")),
         "unexpected error: {err}"
     );
 }
@@ -356,7 +321,7 @@ fn term_reset_starts_thirty360_eom_uses_component_accrual_across_segments_and_le
 
     let curve = ForwardCurve::flat("CUSTOM-FWD", issue, 0.05, DayCount::Act360).expect("curve");
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .insert(curve.clone())
+        .insert(curve)
         .expect("market");
     let spec = custom_variable_term_float_spec(
         finstack_quant_core::dates::Tenor::quarterly(),
@@ -366,11 +331,8 @@ fn term_reset_starts_thirty360_eom_uses_component_accrual_across_segments_and_le
     );
     let reset_starts = vec![issue, feb28, mar31, apr30, may31, jun30];
 
-    let expected_component = project_index_rate(&curve, feb28, mar31, 30.0 / 360.0)
-        .expect("component-scoped 30/360 rate");
-    let wrong_parent_scoped =
-        project_index_rate(&curve, feb28, mar31, 32.0 / 360.0).expect("parent-scoped 32/360 rate");
-    assert!((expected_component - wrong_parent_scoped).abs() > 3e-3);
+    // Independent continuous deposit return for 31 days at 5% ACT/360, 30/360 quoted component.
+    let reference = 0.051778053321621734;
 
     for level_payment in [false, true] {
         let one_seg = build_term_reset_schedule(
@@ -406,9 +368,10 @@ fn term_reset_starts_thirty360_eom_uses_component_accrual_across_segments_and_le
 
         assert_eq!(one_seg_rates.len(), 1);
         assert_eq!(two_seg_rates.len(), 2);
-        assert_eq!(one_seg_rates[0].to_bits(), expected_component.to_bits());
-        assert_eq!(two_seg_rates[0].to_bits(), expected_component.to_bits());
-        assert_eq!(two_seg_rates[1].to_bits(), expected_component.to_bits());
+        // Allow factor-ratio roundoff, but require exact agreement across segments.
+        assert!((one_seg_rates[0] - reference).abs() < 1e-14);
+        assert_eq!(two_seg_rates[0].to_bits(), one_seg_rates[0].to_bits());
+        assert_eq!(two_seg_rates[1].to_bits(), one_seg_rates[0].to_bits());
     }
 }
 
@@ -423,7 +386,7 @@ fn term_reset_starts_act365l_across_leap_year_uses_component_denominator() {
 
     let curve = ForwardCurve::flat("CUSTOM-FWD", issue, 0.05, DayCount::Act365F).expect("curve");
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .insert(curve.clone())
+        .insert(curve)
         .expect("market");
     let spec = custom_variable_term_float_spec(
         finstack_quant_core::dates::Tenor::annual(),
@@ -433,11 +396,8 @@ fn term_reset_starts_act365l_across_leap_year_uses_component_denominator() {
     );
     let reset_starts = vec![issue, oct01, jan01, apr01];
 
-    let expected_component = project_index_rate(&curve, issue, oct01, 92.0 / 365.0)
-        .expect("component-scoped 92/365 rate");
-    let wrong_parent_scoped =
-        project_index_rate(&curve, issue, oct01, 92.0 / 366.0).expect("parent-scoped 92/366 rate");
-    assert!((expected_component - wrong_parent_scoped).abs() > 1e-4);
+    // Independent continuous deposit return for 92 days at 5% ACT/365F, ACT/365L non-leap quarter.
+    let reference = 0.05031639624925801;
 
     let one_seg = build_term_reset_schedule(
         issue,
@@ -472,9 +432,10 @@ fn term_reset_starts_act365l_across_leap_year_uses_component_denominator() {
 
     assert_eq!(one_seg_rates.len(), 1);
     assert_eq!(two_seg_rates.len(), 2);
-    assert_eq!(one_seg_rates[0].to_bits(), expected_component.to_bits());
-    assert_eq!(two_seg_rates[0].to_bits(), expected_component.to_bits());
-    assert_eq!(two_seg_rates[1].to_bits(), expected_component.to_bits());
+    // Allow factor-ratio roundoff, but require exact agreement across segments.
+    assert!((one_seg_rates[0] - reference).abs() < 1e-14);
+    assert_eq!(two_seg_rates[0].to_bits(), one_seg_rates[0].to_bits());
+    assert_eq!(two_seg_rates[1].to_bits(), one_seg_rates[0].to_bits());
 }
 
 #[test]
@@ -487,7 +448,7 @@ fn term_reset_starts_one_one_uses_unit_component_accrual() {
 
     let curve = ForwardCurve::flat("CUSTOM-FWD", issue, 0.05, DayCount::Act360).expect("curve");
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .insert(curve.clone())
+        .insert(curve)
         .expect("market");
     let spec = custom_variable_term_float_spec(
         finstack_quant_core::dates::Tenor::quarterly(),
@@ -497,11 +458,8 @@ fn term_reset_starts_one_one_uses_unit_component_accrual() {
     );
     let reset_starts = vec![issue, feb01, mar01];
 
-    let expected_component =
-        project_index_rate(&curve, issue, feb01, 1.0).expect("component-scoped 1.0 rate");
-    let wrong_parent_scoped =
-        project_index_rate(&curve, issue, feb01, 31.0 / 90.0).expect("parent-prorated 31/90 rate");
-    assert!((expected_component - wrong_parent_scoped).abs() > 8e-3);
+    // Independent continuous deposit return for 31 days at 5% ACT/360, unit contractual accrual.
+    let reference = 0.004314837776801811;
 
     let one_seg = build_term_reset_schedule(
         issue,
@@ -536,7 +494,8 @@ fn term_reset_starts_one_one_uses_unit_component_accrual() {
 
     assert_eq!(one_seg_rates.len(), 1);
     assert_eq!(two_seg_rates.len(), 2);
-    assert_eq!(one_seg_rates[0].to_bits(), expected_component.to_bits());
-    assert_eq!(two_seg_rates[0].to_bits(), expected_component.to_bits());
-    assert_eq!(two_seg_rates[1].to_bits(), expected_component.to_bits());
+    // Allow factor-ratio roundoff, but require exact agreement across segments.
+    assert!((one_seg_rates[0] - reference).abs() < 1e-14);
+    assert_eq!(two_seg_rates[0].to_bits(), one_seg_rates[0].to_bits());
+    assert_eq!(two_seg_rates[1].to_bits(), one_seg_rates[0].to_bits());
 }

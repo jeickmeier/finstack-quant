@@ -41,13 +41,31 @@ const EMPTY_MARKET_FIELDS = {
   hierarchy: null,
 };
 
-/** Python `DiscountCurve(id, base, [(t, exp(-r t))], day_count="act_365f")`. */
-const discountCurve = (id, base, rate) => ({
+// Continuous EUR 2% and USD 4% annual discount factors on the ACT/365F grid.
+const EUR_FACTORS = [
+  [0, 1],
+  [1, 0.9801986733067553],
+  [5, 0.9048374180359595],
+  [10, 0.8187307530779818],
+];
+const USD_FACTORS = [
+  [0, 1],
+  [1, 0.9607894391523232],
+  [5, 0.8187307530779818],
+  [10, 0.6703200460356393],
+];
+const UNIT_FACTORS = [
+  [0, 1],
+  [1, 1],
+  [5, 1],
+  [10, 1],
+];
+const discountCurve = (id, base, knot_points) => ({
   type: 'discount',
   id,
   base,
   day_count: 'act_365f',
-  knot_points: [0.0, 1.0, 5.0, 10.0].map((t) => [t, Math.exp(-rate * t)]),
+  knot_points,
   interp_style: 'monotone_convex',
   extrapolation: 'extend',
   rate_calibration: null,
@@ -83,8 +101,8 @@ const FLAT_USD_MARKET = JSON.stringify({
 const FX_MARKET = JSON.stringify({
   schema_version: 1,
   curves: [
-    discountCurve('EUR-OIS', '2025-01-15', 0.02),
-    discountCurve('USD-OIS', '2025-01-15', 0.04),
+    discountCurve('EUR-OIS', '2025-01-15', EUR_FACTORS),
+    discountCurve('USD-OIS', '2025-01-15', USD_FACTORS),
   ],
   fx: {
     config: { pivot_currency: 'USD', cache_capacity: 256 },
@@ -859,12 +877,12 @@ test('scenarioComparisonTable and percentage sensitivity parameters run the Rust
     target_metrics: ['revenue'],
   });
   assert.deepEqual(sensitivity.config.parameters[0].pct_range, [-10, 0, 10]);
-  assert.deepEqual(
-    sensitivity.scenarios.map((scenario) =>
-      Math.round(scenario.parameter_values['revenue@2025Q1'])
-    ),
-    [90000, 100000, 110000]
-  );
+  // Decimal 10% shocks on 100,000. Allow only floating-point multiplication noise.
+  assert.equal(sensitivity.scenarios.length, 3);
+  [90000, 100000, 110000].forEach((expected, i) => {
+    const value = sensitivity.scenarios[i].parameter_values['revenue@2025Q1'];
+    assert.ok(Math.abs(value - expected) < 1e-10);
+  });
   assert.throws(() =>
     statements_analytics.runSensitivity(MODEL, {
       ...sensitivity.config,
@@ -1001,14 +1019,14 @@ test('hazard bond cashflows pay recovery only after funding', () => {
   const issue = '2025-04-02';
   const market = JSON.parse(FLAT_USD_MARKET);
   market.curves = [
-    discountCurve('USD-OIS', origin, 0),
+    discountCurve('USD-OIS', origin, UNIT_FACTORS),
     {
       type: 'hazard',
       id: 'ISSUER',
       base: origin,
       day_count: 'act_365f',
       recovery_rate: 0.4,
-      knot_points: [[3, -Math.log(0.8)]],
+      knot_points: [[3, 0.22314355131420976]],
     },
   ];
   const bond = valuations.instruments.Bond.zeroCoupon(
@@ -1022,18 +1040,18 @@ test('hazard bond cashflows pay recovery only after funding', () => {
   const instrument = JSON.parse(bond.toJson());
   bond.free();
   instrument.instrument.spec.credit_curve_id = 'ISSUER';
-  for (const [asOf, recovery, price] of [
-    [origin, 6.4, 70.4],
-    [issue, 8, 88],
+  // First and last daily exponential default masses for 80% annual
+  // survival and USD 40 recovery. Exposure starts on the issue date.
+  for (const [asOf, first, last, redemption, price] of [
+    [origin, 0.019557291446545833, 0.01565540119610631, 64, 70.4],
+    [issue, 0.02444661430817785, 0.01956925149513289, 80, 88],
   ]) {
     const args = [JSON.stringify(instrument), JSON.stringify(market), asOf, 'hazard_rate'];
     const envelope = valuations.instruments.instrumentCashflows(...args);
     assert.ok(envelope.recovery.every((item) => item.date > issue));
-    const recovered = envelope.recovery.reduce(
-      (sum, item) => sum + Number(item.native_pv.amount),
-      0
-    );
-    close(recovered, recovery, 1e-8, 'funded recovery');
+    assert.equal(envelope.recovery.length, 365);
+    close(Number(envelope.recovery[0].native_pv.amount), first, 1e-12, 'first recovery');
+    close(Number(envelope.recovery.at(-1).native_pv.amount), last, 1e-12, 'last recovery');
     close(envelope.total_pv, price, 1e-8, 'claim');
     const result = valuations.instruments.priceInstrument(...args, null, { explain: true });
     const { entries, truncated } = result.explanation;
@@ -1043,10 +1061,18 @@ test('hazard bond cashflows pay recovery only after funding', () => {
     assert.equal(payments.length + defaults.length, entries.length);
     assert.equal(defaults.length, envelope.recovery.length);
     assert.ok(defaults.every((entry) => entry.metadata.interval_end > issue));
-    const recoveryPv = defaults.reduce((sum, entry) => sum + entry.metadata.pv_amount, 0);
-    const paymentPv = payments.reduce((sum, entry) => sum + entry.pv_amount, 0);
-    close(recoveryPv, recovery, 1e-8, 'explained recovery');
-    close(paymentPv + recoveryPv, Number(result.value.amount), 1e-8, 'explained claim');
+    for (const [index, entry] of defaults.entries()) {
+      close(
+        entry.metadata.pv_amount,
+        Number(envelope.recovery[index].native_pv.amount),
+        1e-12,
+        'recovery'
+      );
+    }
+    assert.equal(payments.length, 3);
+    close(payments[0].pv_amount, 0, 1e-8, 'funding');
+    close(payments[1].pv_amount, 0, 1e-8, 'coupon');
+    close(payments[2].pv_amount, redemption, 1e-8, 'redemption');
     close(Number(result.value.amount), price, 1e-8, 'model');
   }
   const encoded = JSON.stringify(instrument);
@@ -1070,8 +1096,18 @@ test('native period values use the discount curve of each FX leg', () => {
   const origin = '2024-01-01';
   const market = JSON.parse(FX_MARKET);
   market.curves = [
-    discountCurve('USD-OIS', origin, -Math.log(0.95)),
-    discountCurve('EUR-OIS', origin, -Math.log(0.98)),
+    discountCurve('USD-OIS', origin, [
+      [0, 1],
+      [1, 0.95],
+      [5, 0.7737809374999998],
+      [10, 0.5987369392383787],
+    ]),
+    discountCurve('EUR-OIS', origin, [
+      [0, 1],
+      [1, 0.98],
+      [5, 0.9039207967999999],
+      [10, 0.8170728068875467],
+    ]),
   ];
   const swap = valuations.instruments.FxSwap.example();
   const instrument = JSON.parse(swap.toJson());
@@ -1108,7 +1144,9 @@ test('agency WAL dates the outstanding May principal at its June remittance', ()
     last_paid_accrual_end: '2025-04-30',
   });
   const market = JSON.parse(FLAT_USD_MARKET);
-  market.curves = [discountCurve(instrument.instrument.spec.discount_curve_id, origin, 0)];
+  market.curves = [
+    discountCurve(instrument.instrument.spec.discount_curve_id, origin, UNIT_FACTORS),
+  ];
   const result = valuations.instruments.priceInstrument(
     JSON.stringify(instrument),
     JSON.stringify(market),
@@ -1116,5 +1154,5 @@ test('agency WAL dates the outstanding May principal at its June remittance', ()
     'discounting',
     ['wal']
   );
-  close(result.measures.wal, 23 / 360, 1e-12, 'SIFMA WAL');
+  close(result.measures.wal, 0.06388888888888888, 1e-12, 'SIFMA WAL');
 });

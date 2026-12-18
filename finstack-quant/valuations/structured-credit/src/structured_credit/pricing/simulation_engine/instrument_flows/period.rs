@@ -74,8 +74,9 @@ pub(in super::super) struct PeriodModel<'a> {
 
 /// A funded draw's destination.
 enum DrawUse {
-    /// Advanced to the borrower: the instrument's balance rises.
-    Balance,
+    /// Principal advanced to the borrower, including any amount due back
+    /// before this legal payment date (e.g. a draw followed by maturity).
+    Balance { repayment_due: f64 },
     /// Drawn at default and written off, recovering at the given rate.
     LossAtDefault { recovery_rate: f64 },
 }
@@ -302,7 +303,13 @@ pub(in super::super) fn run_period(
             requests.push(DrawRequest {
                 index: i,
                 amount: draw_req,
-                destination: DrawUse::Balance,
+                destination: DrawUse::Balance {
+                    repayment_due: if simulated.is_none() {
+                        (bucket.repayment * scale_after - repayment).max(0.0)
+                    } else {
+                        0.0
+                    },
+                },
             });
         }
     }
@@ -333,8 +340,15 @@ pub(in super::super) fn run_period(
     for request in requests {
         let amount = request.amount * ratio;
         match request.destination {
-            DrawUse::Balance => {
-                state.pool_state.balances[request.index] += amount;
+            DrawUse::Balance { repayment_due } => {
+                // A repayment above opening par can only return the funded
+                // portion of this draw. It cannot finance its own advance.
+                let repaid = repayment_due.min(amount);
+                total_scheduled += repaid;
+                if schedules[request.index].kind == CollateralKind::Revolver {
+                    revolver_repayments += repaid;
+                }
+                state.pool_state.balances[request.index] += amount - repaid;
                 names[request.index].period_draw += amount;
             }
             DrawUse::LossAtDefault { recovery_rate } => {
@@ -346,7 +360,7 @@ pub(in super::super) fn run_period(
 
     // Revolver repayments replenish the reserve toward its target, bounded
     // by the principal cash still available after draw funding.
-    let room = (collections - funding.from_principal.amount()).max(0.0);
+    let room = (total_scheduled + total_prepay - funding.from_principal.amount()).max(0.0);
     let replenished = replenish_reserve_from_repayments(
         state,
         Money::from_model_value(revolver_repayments.min(room), ccy)?,

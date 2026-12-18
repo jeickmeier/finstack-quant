@@ -13,34 +13,28 @@ use rust_decimal_macros::dec;
 use time::macros::date;
 
 fn build_curves(disc_rate: f64, fwd_rate: f64, base_date: Date) -> MarketContext {
-    let disc_curve_ois = DiscountCurve::builder("USD_OIS")
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-disc_rate).exp()),
-            (5.0, (-disc_rate * 5.0).exp()),
-            (10.0, (-disc_rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
+    let disc_curve_ois = DiscountCurve::from_zero_rates(
+        "USD_OIS",
+        base_date,
+        &[(1.0, disc_rate), (5.0, disc_rate), (10.0, disc_rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap();
 
     // Add a separate discount curve for LIBOR-based instruments
-    let disc_curve_libor = DiscountCurve::builder("USD_LIBOR_DISC")
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-disc_rate).exp()),
-            (5.0, (-disc_rate * 5.0).exp()),
-            (10.0, (-disc_rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
+    let disc_curve_libor = DiscountCurve::from_zero_rates(
+        "USD_LIBOR_DISC",
+        base_date,
+        &[(1.0, disc_rate), (5.0, disc_rate), (10.0, disc_rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap();
 
     let fwd_curve =
         ForwardCurve::flat("USD_LIBOR_3M", base_date, fwd_rate, DayCount::Act360).unwrap();
@@ -108,7 +102,7 @@ fn test_pv_float_positive() {
 
     let swap = create_swap(as_of, end, dec!(0.05));
     // Convert 5% quarterly simple rate to equivalent continuous rate for ForwardCurve::flat.
-    let fwd_cont = 4.0 * (1.0_f64 + 0.05 * 0.25).ln();
+    let fwd_cont = 0.049_690_079_994_228_614;
     let market = build_curves(0.05, fwd_cont, as_of);
 
     let result = swap
@@ -215,7 +209,7 @@ fn test_swap_npv_matches_leg_pvs() {
 
     let swap = create_swap(as_of, end, dec!(0.05));
     // Convert 5% quarterly simple rate to equivalent continuous rate for ForwardCurve::flat.
-    let fwd_cont = 4.0 * (1.0_f64 + 0.05 * 0.25).ln();
+    let fwd_cont = 0.049_690_079_994_228_614;
     let market = build_curves(0.05, fwd_cont, as_of);
 
     // Base NPV from the instrument pricer

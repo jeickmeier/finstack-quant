@@ -4,11 +4,9 @@
 //! cases time the complete builder and consume every emitted schedule field.
 
 use criterion::{Bencher, BenchmarkId, Criterion, criterion_group, criterion_main};
-use finstack_quant_core::dates::{
-    BusinessDayConvention, HolidayCalendar, Schedule, StubKind, Tenor, calendar_by_id_strict,
-};
+use finstack_quant_core::dates::{BusinessDayConvention, Schedule, StubKind, Tenor};
 use std::hint::black_box;
-use time::{Date, Duration, Month};
+use time::{Date, Month};
 
 fn date(year: i32, month: u8, day: u8) -> Date {
     Date::from_calendar_date(year, Month::try_from(month).expect("month"), day)
@@ -23,24 +21,11 @@ fn end_date_years(years: u32) -> Date {
     date(2025 + years as i32, 1, 15)
 }
 
-// Independent fixture grid: construct each calendar month explicitly instead
-// of calling the schedule generator or its tenor/roll helpers.
-fn month_date(offset: u32, day: u8) -> Date {
-    let year = 2025 + (offset / 12) as i32;
-    let month = (offset % 12 + 1) as u8;
-    let next = if month == 12 {
-        date(year + 1, 1, 1)
-    } else {
-        date(year, month + 1, 1)
-    };
-    date(year, month, day.min((next - Duration::days(1)).day()))
-}
-
-fn regular_dates(years: u32, months: usize, day: u8) -> Vec<Date> {
-    (0..=12 * years)
-        .step_by(months)
-        .map(|offset| month_date(offset, day))
-        .collect()
+// Fixed dates from independent Gregorian and QuantLib calendar tables.
+fn dates(case: &str) -> Vec<Date> {
+    let mut refs: std::collections::BTreeMap<String, Vec<Date>> =
+        serde_json::from_str(include_str!("data/schedules.json")).expect("schedule tables");
+    refs.remove(case).expect("schedule case")
 }
 
 fn check_schedule(schedule: &Schedule, dates: &[Date], payments: &[Date]) {
@@ -80,7 +65,7 @@ fn bench_frequency_variants(c: &mut Criterion) {
         group.bench_function(name, |b| {
             let start = start_date();
             let end = end_date_years(10);
-            let expected = regular_dates(10, months, 15);
+            let expected = dates(&format!("{months}m_10y"));
             bench_build(
                 b,
                 || {
@@ -117,42 +102,7 @@ fn bench_stub_conventions(c: &mut Criterion) {
             } else {
                 date(2035, 2, 28)
             };
-            let expected = match stub {
-                StubKind::None => regular_dates(10, 3, 15),
-                StubKind::ShortBack | StubKind::LongBack => {
-                    let mut dates = regular_dates(10, 3, 15);
-                    if stub == StubKind::LongBack {
-                        dates.pop();
-                    }
-                    dates.push(end);
-                    dates
-                }
-                _ => {
-                    assert!(matches!(stub, StubKind::ShortFront | StubKind::LongFront));
-                    let first = if stub == StubKind::LongFront { 4 } else { 1 };
-                    std::iter::once(start)
-                        .chain(
-                            (first..=121)
-                                .step_by(3)
-                                .map(|offset| month_date(offset, 28)),
-                        )
-                        .collect()
-                }
-            };
-            match stub {
-                StubKind::ShortFront => assert!((expected[1] - expected[0]).whole_days() < 60),
-                StubKind::LongFront => assert!((expected[1] - expected[0]).whole_days() > 100),
-                StubKind::ShortBack => {
-                    assert!((end - expected[expected.len() - 2]).whole_days() < 60)
-                }
-                StubKind::LongBack => {
-                    assert!((end - expected[expected.len() - 2]).whole_days() > 100)
-                }
-                _ => {
-                    assert_eq!(stub, StubKind::None);
-                    assert_eq!(expected.len(), 41);
-                }
-            }
+            let expected = dates(name);
             bench_build(
                 b,
                 || {
@@ -186,7 +136,7 @@ fn bench_tenor_scaling(c: &mut Criterion) {
                 |b, &years| {
                     let start = start_date();
                     let end = end_date_years(years);
-                    let expected = regular_dates(years, months, 15);
+                    let expected = dates(&format!("{months}m_{years}y"));
                     bench_build(
                         b,
                         || {
@@ -217,10 +167,7 @@ fn bench_end_of_month(c: &mut Criterion) {
             // later months to their last day; a January-31 anchor did not.
             let start = date(2025, 2, 28);
             let end = date(2035, 2, 28);
-            let expected: Vec<_> = (1..=121)
-                .map(|offset| month_date(offset, if eom { 31 } else { 28 }))
-                .collect();
-            assert_eq!(expected[1], date(2025, 3, if eom { 31 } else { 28 }));
+            let expected = dates(name);
             bench_build(
                 b,
                 || {
@@ -255,27 +202,6 @@ fn imm_start(cds: bool) -> Date {
     }
 }
 
-fn imm_dates(years: u32, cds: bool) -> Vec<Date> {
-    let mut dates = if cds {
-        vec![date(2024, 12, 20)]
-    } else {
-        Vec::new()
-    };
-    for year in 2025..2025 + years as i32 {
-        for month in [3, 6, 9, 12] {
-            let day = if cds {
-                20
-            } else {
-                let weekday = date(year, month, 15).weekday().number_days_from_monday();
-                15 + (9 - weekday) % 7
-            };
-            dates.push(date(year, month, day));
-        }
-    }
-    dates.push(end_date_years(years));
-    dates
-}
-
 fn bench_imm_schedules(c: &mut Criterion) {
     let mut group = c.benchmark_group("schedule_imm");
     for years in [1, 5, 10] {
@@ -286,7 +212,7 @@ fn bench_imm_schedules(c: &mut Criterion) {
                 |b, &years| {
                     let start = imm_start(cds);
                     let end = end_date_years(years);
-                    let expected = imm_dates(years, cds);
+                    let expected = dates(&format!("{name}_{years}"));
                     bench_build(
                         b,
                         || {
@@ -319,22 +245,6 @@ fn bench_imm_schedules(c: &mut Criterion) {
 }
 
 // Independent date scan for the benchmark's payment-date expectation.
-fn following_payment(day: Date, cal: &dyn HolidayCalendar, modified: bool) -> Date {
-    let mut next = day;
-    while !cal.is_business_day(next).expect("calendar lookup") {
-        next = next.next_day().expect("next date");
-    }
-    if modified && next.month() != day.month() {
-        let mut previous = day;
-        while !cal.is_business_day(previous).expect("calendar lookup") {
-            previous = previous.previous_day().expect("previous date");
-        }
-        previous
-    } else {
-        next
-    }
-}
-
 fn bench_business_day_adjustment(c: &mut Criterion) {
     let mut group = c.benchmark_group("schedule_bday_adjust");
     for (name, convention) in [
@@ -348,23 +258,8 @@ fn bench_business_day_adjustment(c: &mut Criterion) {
         group.bench_function(name, |b| {
             let start = start_date();
             let end = end_date_years(10);
-            let expected = regular_dates(10, 3, 15);
-            let payments = match convention {
-                None => expected[1..].to_vec(),
-                Some(convention) => {
-                    let cal = calendar_by_id_strict("nyse").expect("NYSE calendar");
-                    expected[1..]
-                        .iter()
-                        .map(|&day| {
-                            following_payment(
-                                day,
-                                cal,
-                                convention == BusinessDayConvention::ModifiedFollowing,
-                            )
-                        })
-                        .collect()
-                }
-            };
+            let expected = dates("3m_10y");
+            let payments = dates(name);
             if convention.is_some() {
                 assert_ne!(payments, expected[1..]);
             }
@@ -407,7 +302,7 @@ fn bench_schedule_iteration(c: &mut Criterion) {
         ("clone_and_collect_30y_monthly", true),
     ] {
         group.bench_function(name, |b| {
-            let expected = regular_dates(30, 1, 15);
+            let expected = dates("1m_30y");
             let schedule = Schedule::builder(start_date(), end_date_years(30))
                 .expect("date range")
                 .stub_rule(finstack_quant_core::dates::StubKind::None)
@@ -425,10 +320,7 @@ fn bench_schedule_iteration(c: &mut Criterion) {
                     black_box(dates)
                 });
             } else {
-                let checksum: i64 = expected
-                    .iter()
-                    .map(|day| i64::from(day.to_julian_day()))
-                    .sum();
+                let checksum: i64 = 890286894;
                 assert_eq!(visit_dates(schedule.clone()), (361, checksum));
                 b.iter(|| black_box(visit_dates(black_box(schedule.clone()))));
             }

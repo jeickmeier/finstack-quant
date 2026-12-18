@@ -42,7 +42,7 @@ def test_empirical_tail_mass_is_preserved_in_metrics_and_summary() -> None:
     ] == pytest.approx(-0.04)
     values[1] = 0.25
     assert panel(values).cdar(0.95)["A"] == pytest.approx(-0.04)
-    assert panel([-0.2, -0.1, 0.1, 0.2]).expected_shortfall(0.625)["A"] == pytest.approx(-0.25 / 1.5)
+    assert panel([-0.2, -0.1, 0.1, 0.2]).expected_shortfall(0.625)["A"] == pytest.approx(-0.16666666666666666)
 
 
 @pytest.mark.parametrize("invalid", [math.nan, math.inf, -math.inf])
@@ -86,8 +86,8 @@ def test_drawdown_and_benchmark_ratios_reject_invalid_cash_rates(invalid: float)
 
 def test_extreme_wealth_preserves_annualized_growth_and_relative_drawdowns() -> None:
     for grid, values, expected in (
-        ([date(year, 1, 1) for year in range(2001, 2021)], [-0.9] * 20, 0.1 ** (20 / (7305 / 365.0)) - 1),
-        ([date(2021, 1, 1), date(2022, 1, 1)], [1e200] * 2, 1e200 ** (2 / (731 / 365.0))),
+        ([date(year, 1, 1) for year in range(2001, 2021)], [-0.9] * 20, -0.8998422723804015),
+        ([date(2021, 1, 1), date(2022, 1, 1)], [1e200] * 2, 5.326012590769781e199),
     ):
         perf = Performance.from_returns(
             pd.DataFrame({"A": values}, index=grid),
@@ -117,7 +117,7 @@ def test_extreme_wealth_preserves_annualized_growth_and_relative_drawdowns() -> 
     near_wipeout = -0.9999999999999999
     mean = panel([near_wipeout] + [0.0] * 7).geometric_mean()["A"]
     assert mean > -1.0
-    assert mean == pytest.approx((1.0 + near_wipeout) ** (1 / 8) - 1, abs=1e-12)
+    assert mean == pytest.approx(-0.9898684409792889, abs=1e-12)
 
 
 def test_lookback_returns_accepts_maximum_calendar_date() -> None:
@@ -136,20 +136,21 @@ def test_rolling_returns_preserve_tiny_windows_after_positive_outlier() -> None:
     for window in (1, 3):
         rolling = panel(values).rolling_returns(0, window)
         assert rolling.dates == dates(len(values))[window - 1 :]
-        for start, actual in enumerate(rolling.values):
-            expected = panel(values[start : start + window]).cumulative_returns()[0][-1]
-            assert actual == pytest.approx(expected, rel=1e-12, abs=0.0)
+        # Decimal gross products for the one- and three-session windows.
+        expected = {1: [0.1, 1e-18, -1e-18, 1e-18, -1e-18], 3: [0.1, 1e-18, -1e-18]}
+        assert rolling.values == pytest.approx(expected[window], rel=1e-12, abs=0.0)
 
 
 def test_multi_factor_extremes_return_finite_statistics_or_analytics_error() -> None:
-    scale = 1e200
     factors = [[-0.2, -0.1, 0.0, 0.1, 0.2]]
-    fit = panel([3 * scale, scale, 3 * scale, scale, 3 * scale]).multi_factor_greeks(0, factors, risk_free_rate=0.0)
-    assert fit.alpha / scale == pytest.approx(2.2 * 252, rel=1e-12)
-    assert abs(float(fit.betas[0])) / scale < 1e-12
+    # OLS on the symmetric sample gives zero slope and a mean of
+    # 2.2e200. Preserve the 1e-12 scale-relative slope tolerance in raw units.
+    fit = panel([3e200, 1e200, 3e200, 1e200, 3e200]).multi_factor_greeks(0, factors, risk_free_rate=0.0)
+    assert fit.alpha == pytest.approx(5.544e202, rel=1e-12)
+    assert abs(fit.betas[0]) < 1e188
     assert fit.r_squared == pytest.approx(0.0, abs=1e-12)
-    assert fit.adjusted_r_squared == pytest.approx(-1 / 3, abs=1e-12)
-    assert fit.residual_vol / scale == pytest.approx(math.sqrt(4.8 / 3 * 252), rel=1e-12)
+    assert fit.adjusted_r_squared == pytest.approx(-0.3333333333333333, abs=1e-12)
+    assert fit.residual_vol == pytest.approx(2.0079840636817814e201, rel=1e-12)
 
     for values, factor_values in (
         ([1e307] * 5, factors),
@@ -159,14 +160,29 @@ def test_multi_factor_extremes_return_finite_statistics_or_analytics_error() -> 
             panel(values).multi_factor_greeks(0, factor_values, risk_free_rate=0.0)
 
 
-@pytest.mark.parametrize("tail", [1e-12, 1e-18])
-def test_rolling_sortino_preserves_small_returns_after_positive_outlier(tail: float) -> None:
-    for values in ([0.1, tail, -tail, tail, -tail, tail], [0.1, tail, tail, -tail, tail, -tail]):
-        rolling = panel(values).rolling_sortino(0, window=3, mar=0.0)
-        assert rolling.dates == dates(len(values))[2:]
-        for start, actual in enumerate(rolling.values):
-            expected = sortino(values[start : start + 3], 0.0, 252.0)
-            assert actual == pytest.approx(expected, rel=1e-12, abs=1e-12)
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        (
+            [0.1, 1e-12, -1e-12, 1e-12, -1e-12, 1e-12],
+            [9.16515138991168e11, 9.16515138991168, -6.48074069840786, 9.16515138991168],
+        ),
+        (
+            [0.1, 1e-18, -1e-18, 1e-18, -1e-18, 1e-18],
+            [9.16515138991168e17, 9.16515138991168, -6.48074069840786, 9.16515138991168],
+        ),
+        ([0.1, 1e-12, 1e-12, -1e-12, 1e-12, -1e-12], [math.inf, 9.16515138991168, 9.16515138991168, -6.48074069840786]),
+        ([0.1, 1e-18, 1e-18, -1e-18, 1e-18, -1e-18], [math.inf, 9.16515138991168, 9.16515138991168, -6.48074069840786]),
+    ],
+)
+def test_rolling_sortino_preserves_small_returns_after_positive_outlier(
+    values: list[float], expected: list[float]
+) -> None:
+    # At zero MAR and 252 sessions, a 2:1 split gives sqrt(84),
+    # a 1:2 split gives negative sqrt(42) and no loss gives infinity.
+    rolling = panel(values).rolling_sortino(0, window=3, mar=0.0)
+    assert rolling.dates == dates(6)[2:]
+    assert rolling.values == pytest.approx(expected, rel=1e-12, abs=1e-12)
 
 
 def test_constructors_reject_duplicate_tickers_and_derived_nan() -> None:
@@ -217,7 +233,67 @@ def test_initial_drawdown_and_performance_conventions() -> None:
 
 @pytest.mark.parametrize("n", [5, 29, 57, 58])
 def test_constant_response_fit_preserves_nan_in_json(n: int) -> None:
-    fit = panel([0.01] * n).multi_factor_greeks(0, [[0.001 * i for i in range(n)]], risk_free_rate=0.0)
+    factor = [
+        0.0,
+        0.001,
+        0.002,
+        0.003,
+        0.004,
+        0.005,
+        0.006,
+        0.007,
+        0.008,
+        0.009,
+        0.01,
+        0.011,
+        0.012,
+        0.013,
+        0.014,
+        0.015,
+        0.016,
+        0.017,
+        0.018,
+        0.019,
+        0.02,
+        0.021,
+        0.022,
+        0.023,
+        0.024,
+        0.025,
+        0.026,
+        0.027,
+        0.028,
+        0.029,
+        0.03,
+        0.031,
+        0.032,
+        0.033,
+        0.034,
+        0.035,
+        0.036,
+        0.037,
+        0.038,
+        0.039,
+        0.04,
+        0.041,
+        0.042,
+        0.043,
+        0.044,
+        0.045,
+        0.046,
+        0.047,
+        0.048,
+        0.049,
+        0.05,
+        0.051,
+        0.052,
+        0.053,
+        0.054,
+        0.055,
+        0.056,
+        0.057,
+    ]
+    fit = panel([0.01] * n).multi_factor_greeks(0, [factor[:n]], risk_free_rate=0.0)
     assert math.isnan(fit.r_squared)
     restored = MultiFactorResult.from_json(fit.to_json())
     assert math.isnan(restored.r_squared)

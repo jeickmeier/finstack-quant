@@ -76,7 +76,7 @@ fn test_dv01_sign_convention() {
 #[test]
 fn test_zero_curve_zero_pv() {
     let disc = build_flat_discount_curve(0.0, BASE_DATE, "USD_OIS");
-    let fwd = build_flat_forward_curve(0.0, BASE_DATE, "USD_LIBOR_3M");
+    let fwd = build_flat_forward_curve(ZERO_PERCENT, BASE_DATE, "USD_LIBOR_3M");
     let market = MarketContext::new()
         .insert(disc)
         .expect("insert market curve")

@@ -97,10 +97,10 @@ test('a foreign table in thousands gives standard items and margins', () => {
   assert.equal(get('src.income.headcount', '2025Q1'), 0.9);
   assert.equal(get('cogs', '2025Q1'), 700_000);
   assert.equal(get('gross_profit', '2025Q1'), 500_000);
-  close(get('fin.gross_margin', '2025Q1'), 500 / 1200);
+  close(get('fin.gross_margin', '2025Q1'), 0.4166666666666667);
   // The reported EBITDA (310) is used, not the derived 300.
   assert.equal(get('ebitda', '2025Q1'), 310_000);
-  close(get('fin.ebitda_margin', '2025Q1'), 310 / 1200);
+  close(get('fin.ebitda_margin', '2025Q1'), 0.25833333333333336);
 });
 
 test('a reported subtotal wins in actuals and the derivation fills forecasts', () => {

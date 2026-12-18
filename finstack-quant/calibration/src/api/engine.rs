@@ -822,7 +822,7 @@ mod tests {
     #[test]
     fn aggregation_uses_exact_typed_fit_tolerance_and_requires_a_gate() {
         for (tolerance, residual, expected) in
-            [(1e-3, 5e-4, 0.5), (1.004e-3, 1.003e-3, 1.003 / 1.004)]
+            [(1e-3, 5e-4, 0.5), (1.004e-3, 1.003e-3, 0.9990039840637449)]
         {
             let report = CalibrationReport::new(
                 BTreeMap::from([("quote".to_string(), residual)]),
@@ -896,7 +896,7 @@ mod tests {
         // Plan aggregation keeps the raw residual aggregates on `rmse` /
         // `max_residual` and exposes the tolerance-normalized values on the
         // `*_ratio` fields, so the dimensionless assertion reads `rmse_ratio`.
-        let expected = ((1.0_f64 + 4.0) / 2.0).sqrt();
+        let expected = 1.581_138_830_084_189_8;
         assert!(
             (report.rmse_ratio.expect("plan aggregation sets rmse_ratio") - expected).abs() < 1e-12
         );

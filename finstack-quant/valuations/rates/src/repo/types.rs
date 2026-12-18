@@ -1040,8 +1040,18 @@ mod tests {
             .base_date(as_of)
             .knots([
                 (0.0, 1.0),
-                (1.0, (-flat_rate).exp()),
-                (5.0, (-flat_rate * 5.0).exp()),
+                (
+                    1.0,
+                    finstack_quant_core::math::Compounding::Continuous
+                        .df_from_rate(flat_rate, 1.0)
+                        .expect("continuous zero rate"),
+                ),
+                (
+                    5.0,
+                    finstack_quant_core::math::Compounding::Continuous
+                        .df_from_rate(flat_rate, 5.0)
+                        .expect("continuous zero rate"),
+                ),
             ])
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)

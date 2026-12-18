@@ -1,5 +1,6 @@
 //! Carry decomposition under a calibrated `CreditFactorModel`.
 
+use super::credit_factor_waterfall_parallel::assert_usd;
 use crate::attribution_support::calibrated_hazard_curve;
 use finstack_quant_attribution::{
     AttributionEnvelope, AttributionMethod, AttributionSpec, PnlAttribution, attribute_pnl_envelope,
@@ -23,8 +24,6 @@ use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
 use finstack_quant_valuations::market::conventions::ids::{CdsConventionKey, CdsDocClause};
 use std::collections::BTreeMap;
 use time::Month;
-
-const TOL: f64 = 1e-8;
 
 // ───────────────────────── Model & market helpers ─────────────────────────
 
@@ -163,10 +162,26 @@ fn flat_discount(base: finstack_quant_core::dates::Date, r: f64) -> DiscountCurv
         .day_count(DayCount::Act365F)
         .knots([
             (0.0_f64, 1.0_f64),
-            (1.0_f64, (-r).exp()),
-            (5.0_f64, (-r * 5.0).exp()),
-            (10.0_f64, (-r * 10.0).exp()),
-            (30.0_f64, (-r * 30.0).exp()),
+            (
+                1.0_f64,
+                finstack_quant_core::cashflow::flat_discount_factor(r, 1.0)
+                    .expect("valid continuous zero quote"),
+            ),
+            (
+                5.0_f64,
+                finstack_quant_core::cashflow::flat_discount_factor(r, 5.0)
+                    .expect("valid continuous zero quote"),
+            ),
+            (
+                10.0_f64,
+                finstack_quant_core::cashflow::flat_discount_factor(r, 10.0)
+                    .expect("valid continuous zero quote"),
+            ),
+            (
+                30.0_f64,
+                finstack_quant_core::cashflow::flat_discount_factor(r, 30.0)
+                    .expect("valid continuous zero quote"),
+            ),
         ])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -262,230 +277,125 @@ fn run_metrics_based_with_model(model: Option<CreditFactorModel>) -> PnlAttribut
 
 // ───────────────────────────── Tests ─────────────────────────────
 
-/// Invariant 1: `coupon_income.total ≡ rates_part + credit_part` when a model
-/// is supplied (§7.4).
+// Independent USD worksheet. Quarterly CDS2015 premiums and accrued rebates
+// on a QuantLib Federal Reserve calendar give a 1.821695% terminal ACT/360
+// hazard at 110 bp. Use 40% recovery and continuous 5% discounting to
+// price the surviving cash plus integrated recovery of par. T+1 Street
+// yield uses semiannual 30/360 on USD 919,532.998868 after carrying the
+// opening PV to Jan 2 and deducting the detached USD 25,000 coupon.
+// Allow a cent for bootstrap and yield-solver error on USD 1m.
 #[test]
 fn carry_coupon_total_equals_rates_plus_credit() {
     let attribution = run_metrics_based_with_model(Some(make_model()));
-    let detail = attribution
-        .carry_detail
-        .as_ref()
-        .expect("carry_detail populated");
-    let coupon = detail
-        .coupon_income
-        .as_ref()
-        .expect("coupon_income populated under model");
-    let rates = coupon
-        .rates_part
-        .expect("rates_part populated under model")
-        .amount();
-    let credit = coupon
-        .credit_part
-        .expect("credit_part populated under model")
-        .amount();
-    assert!(
-        (coupon.total.amount() - (rates + credit)).abs() < TOL,
-        "coupon_income split failed: total={}, rates+credit={}",
-        coupon.total.amount(),
-        rates + credit
+    let detail = attribution.carry_detail.expect("carry");
+    let coupon = detail.coupon_income.expect("coupon");
+    assert_usd(coupon.total, 25_000.);
+    assert_usd(
+        coupon.rates_part.expect("coupon rates"),
+        20_515.287730967186,
+    );
+    assert_usd(
+        coupon.credit_part.expect("coupon credit"),
+        4_484.712269032813,
     );
 }
 
-/// Invariant 2: `roll_down.total ≡ rates_part + credit_part` (§7.4).
 #[test]
 fn carry_roll_down_total_equals_rates_plus_credit() {
     let attribution = run_metrics_based_with_model(Some(make_model()));
-    let detail = attribution
-        .carry_detail
-        .as_ref()
-        .expect("carry_detail populated");
-    let roll = detail
-        .roll_down
-        .as_ref()
-        .expect("roll_down populated under model");
-    let rates = roll
-        .rates_part
-        .expect("rates_part populated under model")
-        .amount();
-    let credit = roll
-        .credit_part
-        .expect("credit_part populated under model")
-        .amount();
-    assert!(
-        (roll.total.amount() - (rates + credit)).abs() < TOL,
-        "roll_down split failed: total={}, rates+credit={}",
-        roll.total.amount(),
-        rates + credit
-    );
-    // Under §7.3, credit roll goes to the adder, which has no term structure.
-    assert!(
-        credit.abs() < TOL,
-        "v1 roll_down.credit_part should be zero, got {credit}"
-    );
+    let detail = attribution.carry_detail.expect("carry");
+    let roll = detail.roll_down.expect("roll");
+    assert_usd(roll.total, -96.11466118785029);
+    assert_usd(roll.rates_part.expect("roll rates"), -96.11466118785029);
+    assert_usd(roll.credit_part.expect("roll credit"), 0.);
 }
 
-/// Invariant 4: `credit_carry_total ≡ generic + Σ_levels(level.total) + adder_total` (§7.4).
 #[test]
 fn credit_carry_total_equals_generic_levels_and_adder() {
     let attribution = run_metrics_based_with_model(Some(make_model()));
     let cc = attribution
         .credit_carry_decomposition
-        .as_ref()
-        .expect("credit_carry_decomposition populated");
-    let by = &cc.credit_by_level;
-    let recomposed = by.generic.amount()
-        + by.levels.iter().map(|l| l.total.amount()).sum::<f64>()
-        + by.adder_total.amount();
-    assert!(
-        (cc.credit_carry_total.amount() - recomposed).abs() < TOL,
-        "factor-cut reconciliation failed: total={}, generic+levels+adder={}",
-        cc.credit_carry_total.amount(),
-        recomposed
-    );
+        .expect("credit carry");
+    assert_usd(cc.credit_carry_total, 839.607621587458);
+    // The 111 bp spread comprises 55 bp generic, 27 bp rating,
+    // 21 bp region and 8 bp idiosyncratic.
+    let by = cc.credit_by_level;
+    assert_usd(by.generic, 416.021794480272);
+    assert_eq!(by.levels.len(), 2);
+    for (line, (level, key, amount)) in by.levels.iter().zip([
+        ("rating", "IG", 204.22888092667898),
+        ("region", "IG.EU", 158.84468516519473),
+    ]) {
+        assert_eq!(line.level_name, level);
+        assert_usd(line.total, amount);
+        assert_eq!(line.by_bucket.len(), 1);
+        assert_usd(line.by_bucket[key], amount);
+    }
+    assert_usd(by.adder_total, 60.51226101531228);
+    assert!(by.adder_by_issuer.is_none());
 }
 
-/// Invariants 3 and 5 (§7.4, M2). Credit receives w = s/(r+s) of pull-to-par
-/// and rates receive the complementary share. The two legs together must
-/// account for all carry, including pull-to-par.
 #[test]
 fn rates_carry_total_matches_gross_rates_source_lines() {
     let attribution = run_metrics_based_with_model(Some(make_model()));
-    let detail = attribution
-        .carry_detail
-        .as_ref()
-        .expect("carry_detail populated");
+    let detail = attribution.carry_detail.expect("carry");
     let cc = attribution
         .credit_carry_decomposition
-        .as_ref()
-        .expect("credit_carry_decomposition populated");
-
-    let coupon_rates = detail
-        .coupon_income
-        .as_ref()
-        .and_then(|l| l.rates_part)
-        .map(|m| m.amount())
-        .unwrap_or(0.0);
-    let roll_rates = detail
-        .roll_down
-        .as_ref()
-        .and_then(|l| l.rates_part)
-        .map(|m| m.amount())
-        .unwrap_or(0.0);
-    let coupon_credit = detail
-        .coupon_income
-        .as_ref()
-        .and_then(|l| l.credit_part)
-        .map(|m| m.amount())
-        .unwrap_or(0.0);
-    let roll_credit = detail
-        .roll_down
-        .as_ref()
-        .and_then(|l| l.credit_part)
-        .map(|m| m.amount())
-        .unwrap_or(0.0);
-    let pull_to_par = detail
-        .pull_to_par
-        .as_ref()
-        .map(|m| m.amount())
-        .unwrap_or(0.0);
-
-    let credit_ptp_share = cc.credit_carry_total.amount() - (coupon_credit + roll_credit);
-    let share_fraction = if pull_to_par.abs() > TOL {
-        credit_ptp_share / pull_to_par
-    } else {
-        0.0
-    };
-    assert!(
-        (-TOL..=1.0 + TOL).contains(&share_fraction),
-        "credit share of pull_to_par must lie in [0, 1]: share={share_fraction}, \
-         credit_ptp_share={credit_ptp_share}, pull_to_par={pull_to_par}"
+        .expect("credit carry");
+    assert_usd(attribution.carry, 4584.272681524162);
+    assert_usd(detail.total, 4584.272681524162);
+    assert_usd(
+        detail.pull_to_par.expect("pull to par"),
+        -20_319.612657287988,
     );
-    assert!(
-        share_fraction > TOL,
-        "credit leg must receive a nonzero pull_to_par share on a credit-risky \
-         fixture (pre-M2 regression: pull_to_par dropped from the partition); \
-         share={share_fraction}"
-    );
-
-    let rates_ptp_share = cc.rates_carry_total.amount() - (coupon_rates + roll_rates);
-    assert!(
-        (credit_ptp_share + rates_ptp_share - pull_to_par).abs() < TOL,
-        "pull_to_par shares must be complementary: credit={credit_ptp_share}, \
-         rates={rates_ptp_share}, pull_to_par={pull_to_par}"
-    );
-
-    // The two legs must partition the full carry.
-    let total = detail.total.amount();
-    let partition = cc.rates_carry_total.amount() + cc.credit_carry_total.amount();
-    assert!(
-        (partition - total).abs() < TOL,
-        "carry partition failed: rates+credit={partition}, carry_detail.total={total}"
-    );
+    assert_usd(detail.funding_cost.expect("funding"), 0.);
+    assert_usd(cc.rates_carry_total, 3744.665059936704);
+    assert_usd(cc.credit_carry_total, 839.607621587458);
 }
 
-/// No-model behavior: `SourceLine.rates_part` and `credit_part` are `None`,
-/// no `credit_carry_decomposition` emitted (§7.1, additive contract).
 #[test]
 fn carry_no_model_keeps_scalar_source_lines() {
     let attribution = run_metrics_based_with_model(None);
-    assert!(
-        attribution.credit_carry_decomposition.is_none(),
-        "credit_carry_decomposition should be None without a model"
+    assert!(attribution.credit_carry_decomposition.is_none());
+    let detail = attribution.carry_detail.expect("carry");
+    assert_usd(detail.total, 4584.272681524162);
+    assert_usd(
+        detail.pull_to_par.expect("pull to par"),
+        -20_319.612657287988,
     );
-    if let Some(detail) = attribution.carry_detail.as_ref() {
-        if let Some(coupon) = detail.coupon_income.as_ref() {
-            assert!(
-                coupon.rates_part.is_none(),
-                "rates_part should be None without a model"
-            );
-            assert!(
-                coupon.credit_part.is_none(),
-                "credit_part should be None without a model"
-            );
-        }
-        if let Some(roll) = detail.roll_down.as_ref() {
-            assert!(
-                roll.rates_part.is_none(),
-                "rates_part should be None without a model"
-            );
-            assert!(
-                roll.credit_part.is_none(),
-                "credit_part should be None without a model"
-            );
-        }
+    assert_usd(detail.funding_cost.expect("funding"), 0.);
+    for (line, amount) in [
+        (detail.coupon_income.expect("coupon"), 25_000.),
+        (detail.roll_down.expect("roll"), -96.11466118785029),
+    ] {
+        assert_usd(line.total, amount);
+        assert!(line.rates_part.is_none());
+        assert!(line.credit_part.is_none());
     }
 }
 
-/// Regression (Fix 1): when `s_model` is in the subnormal range `(0, 1e-15]`
-/// (all betas = 0, anchor levels = 0, adder = 0), the adder fallback must
-/// absorb `credit_total` so invariant 4 still holds at `TOL = 1e-8`.
-///
-/// Before Fix 1 the `s_for_scale != 0.0` check diverged from `s_model.abs() > 1e-15`,
-/// leaving the adder as `0` and breaking invariant 4 for subnormal spreads.
+/// For zero and subnormal model spreads, credit belongs to the issuer adder.
 #[test]
 fn invariant4_holds_when_s_model_is_subnormal() {
-    // Build a model where betas = 0 and adder = 0, so S_model = 0 exactly.
-    let mut model = make_model();
-    // Replace the single issuer row with one that has zero betas and zero adder.
-    model.issuer_betas = vec![issuer_row("ISSUER-A", "IG", "EU", 0.0, vec![0.0, 0.0], 0.0)];
-
-    let attribution = run_metrics_based_with_model(Some(model));
-    let cc = attribution
-        .credit_carry_decomposition
-        .as_ref()
-        .expect("credit_carry_decomposition populated even with zero s_model");
-    let by = &cc.credit_by_level;
-    let recomposed = by.generic.amount()
-        + by.levels.iter().map(|l| l.total.amount()).sum::<f64>()
-        + by.adder_total.amount();
-    assert!(
-        (cc.credit_carry_total.amount() - recomposed).abs() < TOL,
-        "invariant 4 broken for subnormal s_model: total={}, generic+levels+adder={}",
-        cc.credit_carry_total.amount(),
-        recomposed
-    );
+    for adder in [0., f64::from_bits(1), 1e-16] {
+        let mut model = make_model();
+        model.issuer_betas = vec![issuer_row("ISSUER-A", "IG", "EU", 0., vec![0., 0.], adder)];
+        let attribution = run_metrics_based_with_model(Some(model));
+        let cc = attribution
+            .credit_carry_decomposition
+            .expect("credit carry");
+        assert_usd(cc.credit_carry_total, 839.607621587458);
+        assert_usd(cc.rates_carry_total, 3744.665059936704);
+        let by = cc.credit_by_level;
+        assert_usd(by.generic, 0.);
+        assert_eq!(by.levels.len(), 2);
+        assert_usd(by.levels[0].total, 0.);
+        assert_usd(by.levels[1].total, 0.);
+        assert_usd(by.levels[0].by_bucket["IG"], 0.);
+        assert_usd(by.levels[1].by_bucket["IG.EU"], 0.);
+        assert_usd(by.adder_total, 839.607621587458);
+    }
 }
-
 /// A bare `Money` value is not a valid source line.
 #[test]
 fn bare_money_carry_detail_is_rejected() {
@@ -514,19 +424,10 @@ fn bare_money_carry_detail_is_rejected() {
 
     // Serialize then replace the typed source lines with invalid bare Money.
     let mut value = serde_json::to_value(&attr).expect("serialize");
-    if let Some(carry) = value
-        .get_mut("carry_detail")
-        .and_then(|cd| cd.as_object_mut())
-    {
-        for key in ["coupon_income", "roll_down"] {
-            if let Some(line) = carry.get(key).cloned()
-                && let Some(total) = line.get("total").cloned()
-            {
-                carry.insert(key.to_string(), total);
-            }
-        }
+    for key in ["coupon_income", "roll_down"] {
+        let line = &mut value["carry_detail"][key];
+        *line = line.get("total").expect("typed source line").clone();
     }
-    let invalid_json = serde_json::to_string(&value).expect("re-serialize");
-    serde_json::from_str::<PnlAttribution>(&invalid_json)
+    serde_json::from_value::<PnlAttribution>(value)
         .expect_err("bare Money source lines must be rejected");
 }

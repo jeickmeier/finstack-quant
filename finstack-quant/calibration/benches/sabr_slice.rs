@@ -6,7 +6,7 @@ use finstack_quant_calibration::api::schema::{StepParams, VolSurfaceParams};
 use finstack_quant_calibration::quotes::MarketQuote;
 use finstack_quant_calibration::quotes::QuoteId;
 use finstack_quant_calibration::quotes::VolQuote;
-use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 #[allow(dead_code, unused_imports, clippy::expect_used, clippy::unwrap_used)]
@@ -18,33 +18,23 @@ use time::Month;
 
 fn bench_sabr_slice(c: &mut Criterion) {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-    let expiry = Date::from_calendar_date(2026, Month::January, 1).unwrap();
-    let target_expiry = DayCount::Act365F
-        .year_fraction(base_date, expiry, DayCountContext::default())
-        .unwrap();
+    // Two complete slices let the production calendar-spread check
+    // evaluate the forward-moneyness overlap across expiries.
     let quotes = [
-        VolQuote::OptionVol {
-            id: QuoteId::new("SPY-VOL-30D-95"),
-            underlying: "SPY".to_string().into(),
-            expiry,
-            strike: 90.0,
-            vol: 0.20,
-        },
-        VolQuote::OptionVol {
-            id: QuoteId::new("SPY-VOL-30D-100"),
-            underlying: "SPY".to_string().into(),
-            expiry,
-            strike: 100.0,
-            vol: 0.20,
-        },
-        VolQuote::OptionVol {
-            id: QuoteId::new("SPY-VOL-30D-105"),
-            underlying: "SPY".to_string().into(),
-            expiry,
-            strike: 110.0,
-            vol: 0.20,
-        },
-    ];
+        ("SPY-1Y-90", time::macros::date!(2026 - 01 - 01), 90.0),
+        ("SPY-1Y-100", time::macros::date!(2026 - 01 - 01), 100.0),
+        ("SPY-1Y-110", time::macros::date!(2026 - 01 - 01), 110.0),
+        ("SPY-2Y-90", time::macros::date!(2027 - 01 - 01), 90.0),
+        ("SPY-2Y-100", time::macros::date!(2027 - 01 - 01), 100.0),
+        ("SPY-2Y-110", time::macros::date!(2027 - 01 - 01), 110.0),
+    ]
+    .map(|(id, expiry, strike)| VolQuote::OptionVol {
+        id: QuoteId::new(id),
+        underlying: "SPY".into(),
+        expiry,
+        strike,
+        vol: 0.20,
+    });
     let settings = CalibrationConfig::default();
     let params = VolSurfaceParams {
         vol_surface_id: "SPY-VOL".to_string(),
@@ -52,10 +42,10 @@ fn bench_sabr_slice(c: &mut Criterion) {
         underlying_ticker: "SPY".to_string(),
         discount_curve_id: Some("USD-OIS".into()),
         beta: 0.5,
-        target_expiries: vec![target_expiry],
+        target_expiries: vec![1.0, 2.0],
         target_strikes: vec![90.0, 100.0, 110.0],
-        spot_override: Some(100.0),
-        dividend_yield_override: Some(0.0),
+        spot_override: None,
+        dividend_yield_override: None,
         expiry_extrapolation:
             finstack_quant_calibration::api::schema::FittedExpiryExtrapolation::Error,
     };
@@ -78,10 +68,21 @@ fn bench_sabr_slice(c: &mut Criterion) {
         )
         .insert_price(
             "SPY-DIVYIELD",
-            finstack_quant_core::market_data::scalars::MarketScalar::unitless(0.02)
+            finstack_quant_core::market_data::scalars::MarketScalar::unitless(0.0)
                 .expect("valid scalar"),
         );
     let market_quotes: Vec<MarketQuote> = quotes.iter().cloned().map(MarketQuote::Vol).collect();
+    let (fitted, report) =
+        execute_step(&step, &market_quotes, &market, &settings).expect("SABR slice");
+    assert!(report.success);
+    let surface = fitted.get_surface("SPY-VOL").expect("delivered SPY smile");
+    assert_eq!(surface.expiries(), &[1.0, 2.0]);
+    assert_eq!(surface.secondary_values(), &[90., 100., 110.]);
+    // All six independent annual quotes are 20%. Use the standard
+    // market fit budget of 0.1 volatility points at each strike.
+    for &vol in surface.vols() {
+        assert!((vol - 0.2).abs() <= 1e-3, "SPY vol {vol}");
+    }
     c.bench_function("sabr_slice_calibration", |b| {
         b.iter(|| {
             let result = execute_step(

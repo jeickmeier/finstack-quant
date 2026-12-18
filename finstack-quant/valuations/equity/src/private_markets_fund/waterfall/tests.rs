@@ -97,10 +97,10 @@ fn simple_waterfall_allocation() {
         .iter()
         .filter(|r| r.tranche.contains("Return of Capital"))
         .collect();
-    assert!(!roc_rows.is_empty());
+    assert_eq!(roc_rows.len(), 1);
 
     // LP should get back their $1M capital first
-    let total_lp_roc: f64 = roc_rows.iter().map(|r| r.to_lp.amount()).sum();
+    let total_lp_roc = roc_rows[0].to_lp.amount();
     assert!((total_lp_roc - 1000000.0).abs() < 1e-6);
 }
 
@@ -352,15 +352,10 @@ fn incomplete_spec_with_residual_cash_errors_instead_of_dropping_it() {
     let ledger = EquityWaterfallEngine::new(&complete)
         .run(&events)
         .expect("exhaustive spec allocates fully");
-    let total: f64 = ledger
-        .rows
-        .iter()
-        .map(|r| r.to_lp.amount() + r.to_gp.amount())
-        .sum();
-    assert!(
-        (total - 1500.0).abs() < 1e-6,
-        "exhaustive spec must allocate the full distribution, got {total}"
-    );
+    // 1,461 ACT/365F days at 8% and an 80/20 residual split.
+    let end = test_date(2024, 1, 1);
+    assert!((ledger.realized_lp_to_date(end) - 1472.1551704581877).abs() < 1e-6);
+    assert!((ledger.realized_gp_to_date(end) - 27.84482954181225).abs() < 1e-6);
 }
 
 #[test]
@@ -398,18 +393,11 @@ fn catchup_precise_reaches_target_split() {
     let engine = EquityWaterfallEngine::new(&spec);
     let ledger = engine.run(&events).expect("Operation succeeded");
 
-    let total_gp: f64 = ledger.rows.iter().map(|r| r.to_gp.amount()).sum();
-    let total_lp: f64 = ledger.rows.iter().map(|r| r.to_lp.amount()).sum();
-    let profit = (total_lp + total_gp) - 100.0;
-
-    // Ensure profit positive and GP share ~20%
-    assert!(profit > 0.0);
-    let gp_share = if profit.abs() > 1e-9 {
-        total_gp / profit
-    } else {
-        0.0
-    };
-    assert!((gp_share - 0.20).abs() < 1e-6, "gp_share={}", gp_share);
+    let total_gp: f64 = ledger.realized_gp_to_date(test_date(2024, 1, 1));
+    let total_lp: f64 = ledger.realized_lp_to_date(test_date(2024, 1, 1));
+    // Full catch-up pays the GP 20% of the USD 180 profit.
+    assert!((total_gp - 36.0).abs() < 1e-6);
+    assert!((total_lp - 244.0).abs() < 1e-6);
 
     // Catch-up row should exist with positive GP allocation (likely ~9)
     let catchup_rows: Vec<_> = ledger
@@ -455,14 +443,12 @@ fn promote_tier_hurdle_gates_gp_split() {
     let engine = EquityWaterfallEngine::new(&spec);
     let ledger = engine.run(&events).expect("runs");
 
-    let total_gp: f64 = ledger.rows.iter().map(|r| r.to_gp.amount()).sum();
-    let total_lp: f64 = ledger.rows.iter().map(|r| r.to_lp.amount()).sum();
+    let total_gp: f64 = ledger.realized_gp_to_date(test_date(2021, 1, 1));
+    let total_lp: f64 = ledger.realized_lp_to_date(test_date(2021, 1, 1));
 
     // LP must first be brought to the 20% hurdle IRR at 100%:
     // entitlement = 1000 · 1.20^t with t = 366/365 (Act/365F, 2020 leap).
-    let t = 366.0 / 365.0;
-    let hurdle_entitlement = 1000.0 * 1.20_f64.powf(t);
-    let expected_gp = 0.2 * (1400.0 - hurdle_entitlement);
+    let expected_gp = 39.8800873861707;
 
     assert!(
         (total_gp - expected_gp).abs() < 0.1,
@@ -470,10 +456,10 @@ fn promote_tier_hurdle_gates_gp_split() {
          expected ~{expected_gp}, got {total_gp}"
     );
     assert!(
-        total_gp < 0.2 * 400.0 - 1.0,
+        total_gp < 79.0,
         "GP carry {total_gp} must be below the ungated 20% of profit (80)"
     );
-    assert!((total_lp + total_gp - 1400.0).abs() < 1e-6, "conservation");
+    assert!((total_lp - 1360.1199126138293).abs() < 1e-6, "LP proceeds");
 }
 
 /// when the distribution cannot bring the LP to the
@@ -510,8 +496,8 @@ fn promote_tier_below_hurdle_pays_lp_only() {
     let engine = EquityWaterfallEngine::new(&spec);
     let ledger = engine.run(&events).expect("runs");
 
-    let total_gp: f64 = ledger.rows.iter().map(|r| r.to_gp.amount()).sum();
-    let total_lp: f64 = ledger.rows.iter().map(|r| r.to_lp.amount()).sum();
+    let total_gp: f64 = ledger.realized_gp_to_date(test_date(2021, 1, 1));
+    let total_lp: f64 = ledger.realized_lp_to_date(test_date(2021, 1, 1));
     assert!(
         total_gp.abs() < 1e-9,
         "GP must receive nothing below the hurdle, got {total_gp}"
@@ -558,30 +544,16 @@ fn promote_tiers_cascade_at_next_hurdle() {
     let engine = EquityWaterfallEngine::new(&spec);
     let ledger = engine.run(&events).expect("runs");
 
-    let t = 366.0 / 365.0;
-    let entitlement_8 = 1000.0 * 1.08_f64.powf(t);
-    let entitlement_20 = 1000.0 * 1.20_f64.powf(t);
+    // Independent USD waterfall, 366 ACT/365F days. The LP moves from
+    // 8% to 20% in the 80/20 band, then receives 70% above it.
+    let expected_gp_tier1 = 30.0929546797248;
+    let expected_gp_tier2 = 230.792244675339;
 
-    // Tier 1 (80/20) covers only the band where the LP moves from the 8%
-    // to the 20% entitlement: distribution band = (E20 − E8)/0.8.
-    let tier1_band = (entitlement_20 - entitlement_8) / 0.8;
-    let expected_gp_tier1 = 0.2 * tier1_band;
-    // Tier 2 (70/30) takes everything above.
-    let remaining_after = 2000.0 - 1000.0 - (entitlement_8 - 1000.0) - tier1_band;
-    let expected_gp_tier2 = 0.3 * remaining_after;
-
-    let gp_tier1: f64 = ledger
-        .rows
-        .iter()
-        .filter(|r| r.tranche.contains("Promote 8.0%"))
-        .map(|r| r.to_gp.amount())
-        .sum();
-    let gp_tier2: f64 = ledger
-        .rows
-        .iter()
-        .filter(|r| r.tranche.contains("Promote 20.0%"))
-        .map(|r| r.to_gp.amount())
-        .sum();
+    assert_eq!(ledger.rows.len(), 3);
+    assert!(ledger.rows[1].tranche.starts_with("Promote 8.0%"));
+    assert!(ledger.rows[2].tranche.starts_with("Promote 20.0%"));
+    let gp_tier1 = ledger.rows[1].to_gp.amount();
+    let gp_tier2 = ledger.rows[2].to_gp.amount();
 
     assert!(
         (gp_tier1 - expected_gp_tier1).abs() < 0.1,
@@ -592,12 +564,9 @@ fn promote_tiers_cascade_at_next_hurdle() {
         "tier-2 GP should be ~{expected_gp_tier2}, got {gp_tier2}"
     );
 
-    let total: f64 = ledger
-        .rows
-        .iter()
-        .map(|r| r.to_lp.amount() + r.to_gp.amount())
-        .sum();
-    assert!((total - 2000.0).abs() < 1e-6, "conservation");
+    let end = test_date(2021, 1, 1);
+    assert!((ledger.realized_lp_to_date(end) - 1739.1148006449364).abs() < 1e-6);
+    assert!((ledger.realized_gp_to_date(end) - 260.8851993550636).abs() < 1e-6);
 }
 
 /// the ledger's `lp_irr_to_date` must be computed
@@ -636,12 +605,12 @@ fn lp_irr_to_date_uses_ledger_net_flows() {
     let ledger = engine.run(&events).expect("runs");
 
     // LP receives 1000 (RoC) + 0.8·500 = 1400 net of GP carry.
-    let total_lp: f64 = ledger.rows.iter().map(|r| r.to_lp.amount()).sum();
+    let total_lp: f64 = ledger.realized_lp_to_date(test_date(2021, 1, 1));
     assert!((total_lp - 1400.0).abs() < 1e-6);
 
-    let t = 366.0 / 365.0;
-    let expected_net_irr = 1.4_f64.powf(1.0 / t) - 1.0;
-    let gross_irr = 1.5_f64.powf(1.0 / t) - 1.0;
+    // Annualized 1.4x net and 1.5x gross returns over 366 ACT/365F days.
+    let expected_net_irr = 0.39871353915593;
+    let gross_irr = 0.498339177876276;
 
     let last_irr = ledger
         .rows
@@ -698,8 +667,8 @@ fn clawback_preserves_early_return_dates_with_every_holdback() {
         let ledger = EquityWaterfallEngine::new(&spec)
             .run(&events)
             .expect("dated reconciliation");
-        let gp: f64 = ledger.rows.iter().map(|row| row.to_gp.amount()).sum();
-        let lp: f64 = ledger.rows.iter().map(|row| row.to_lp.amount()).sum();
+        let gp: f64 = ledger.realized_gp_to_date(test_date(2025, 1, 1));
+        let lp: f64 = ledger.realized_lp_to_date(test_date(2025, 1, 1));
         assert!((gp - 60_000.0).abs() < 1e-6, "holdback={holdback}, gp={gp}");
         assert!((lp - 1_240_000.0).abs() < 1e-6);
         assert!(
@@ -714,7 +683,7 @@ fn clawback_preserves_early_return_dates_with_every_holdback() {
 
 #[test]
 fn clawback_reconciles_later_capital_and_releases_escrow_to_lp() {
-    for later_capital in [40_i64, 90_i64] {
+    for (later_capital, expected_gp, expected_lp) in [(40_i64, 2.0, 148.0), (90_i64, 0.0, 150.0)] {
         let events = vec![
             FundEvent::contribution(
                 test_date(2020, 1, 1),
@@ -729,7 +698,6 @@ fn clawback_reconciles_later_capital_and_releases_escrow_to_lp() {
                 Money::from((later_capital, test_currency())),
             ),
         ];
-        let expected_gp = (50 - later_capital).max(0) as f64 * 0.2;
         for holdback in [0.0, 0.5, 1.0] {
             let spec = {
                 let spec = PeFundWaterfallSpec {
@@ -752,14 +720,14 @@ fn clawback_reconciles_later_capital_and_releases_escrow_to_lp() {
             let ledger = EquityWaterfallEngine::new(&spec)
                 .run(&events)
                 .expect("later-capital reconciliation");
-            let gp: f64 = ledger.rows.iter().map(|row| row.to_gp.amount()).sum();
-            let lp: f64 = ledger.rows.iter().map(|row| row.to_lp.amount()).sum();
+            let gp: f64 = ledger.realized_gp_to_date(test_date(2023, 1, 1));
+            let lp: f64 = ledger.realized_lp_to_date(test_date(2023, 1, 1));
             assert!(
                 (gp - expected_gp).abs() < 1e-6,
                 "capital={later_capital} holdback={holdback} gp={gp}"
             );
             assert!(
-                (gp + lp - 150.0).abs() < 1e-6,
+                (lp - expected_lp).abs() < 1e-6,
                 "escrow must be fully allocated"
             );
         }
@@ -792,10 +760,8 @@ fn dated_hurdle_uses_fixed_rate_npv_with_later_contributions() {
         (early, Money::from((150_i64, test_currency()))),
         (later, Money::from((-90_i64, test_currency()))),
     ];
-    let t = |date: Date| (date - start).whole_days() as f64 / 365.0;
-    let expected = (100.0 * 1.08_f64.powf(t(end)) - 150.0 * 1.08_f64.powf(t(end) - t(early))
-        + 90.0 * 1.08_f64.powf(t(end) - t(later)))
-    .max(0.0);
+    // Net USD entitlement with each dated flow compounded at 8% ACT/365F to 2025.
+    let expected = 40.0989020965341;
     let actual = EquityWaterfallEngine::new(&spec)
         .calculate_preferred_amount(0.08, &flows, end)
         .expect("fixed hurdle has a unique additional-payment solution");
@@ -822,7 +788,14 @@ fn clawback_preserves_dated_partial_capital_and_catchup_modes() {
             Money::from((150_i64, test_currency())),
         ),
     ];
-    for mode in [None, Some(CatchUpMode::Partial), Some(CatchUpMode::Full)] {
+    // Independent dated 8% ACT/365F preferred balance with the USD 50
+    // capital return in 2021 and USD 20 call in 2022. Both catch-up
+    // modes can reach 20% of the full USD 80 profit.
+    for (mode, expected_gp, expected_lp) in [
+        (None, 12.144_447_179_797_432, 187.855_552_820_202_57),
+        (Some(CatchUpMode::Partial), 16.0, 184.0),
+        (Some(CatchUpMode::Full), 16.0, 184.0),
+    ] {
         let mut tranches = smallvec![
             PeFundWaterfallTranche::ReturnOfCapital,
             PeFundWaterfallTranche::PreferredIrr { hurdle_irr: 0.08 },
@@ -844,7 +817,8 @@ fn clawback_preserves_dated_partial_capital_and_catchup_modes() {
         let baseline = EquityWaterfallEngine::new(&plain)
             .run(&events)
             .expect("dated allocations");
-        let expected_gp: f64 = baseline.rows.iter().map(|row| row.to_gp.amount()).sum();
+        let baseline_gp: f64 = baseline.realized_gp_to_date(test_date(2023, 1, 1));
+        assert!((baseline_gp - expected_gp).abs() < 1e-6);
         for holdback in [0.0, 0.5, 1.0] {
             let mut reconciled = plain.clone();
             reconciled.clawback = Some(ClawbackSpec {
@@ -853,13 +827,13 @@ fn clawback_preserves_dated_partial_capital_and_catchup_modes() {
             let ledger = EquityWaterfallEngine::new(&reconciled)
                 .run(&events)
                 .expect("reconciled allocations");
-            let gp: f64 = ledger.rows.iter().map(|row| row.to_gp.amount()).sum();
-            let lp: f64 = ledger.rows.iter().map(|row| row.to_lp.amount()).sum();
+            let gp: f64 = ledger.realized_gp_to_date(test_date(2023, 1, 1));
+            let lp: f64 = ledger.realized_lp_to_date(test_date(2023, 1, 1));
             assert!(
                 (gp - expected_gp).abs() < 1e-6,
                 "mode={mode:?} holdback={holdback}, gp={gp}, expected={expected_gp}"
             );
-            assert!((gp + lp - 200.0).abs() < 1e-6);
+            assert!((lp - expected_lp).abs() < 1e-6);
         }
     }
 }
@@ -911,8 +885,8 @@ fn american_deal_carry_is_reconciled_against_whole_fund_capital() {
             .iter()
             .any(|row| row.deal_id.as_deref() == Some("A") && row.to_gp.amount() > 0.0)
     );
-    let gp: f64 = ledger.rows.iter().map(|row| row.to_gp.amount()).sum();
-    let lp: f64 = ledger.rows.iter().map(|row| row.to_lp.amount()).sum();
+    let gp: f64 = ledger.realized_gp_to_date(test_date(2023, 1, 1));
+    let lp: f64 = ledger.realized_lp_to_date(test_date(2023, 1, 1));
     assert!(gp.abs() < 1e-12);
     assert!((lp - 150.0).abs() < 1e-12);
 }
@@ -1017,9 +991,7 @@ fn clawback_no_catchup_does_not_over_release() {
         .expect("settlement row");
 
     // Act365F tenor 2020-01-01 → 2022-01-01 is 731/365 years.
-    let t = 731.0 / 365.0;
-    let pref = 100.0 * (1.08_f64).powf(t) - 100.0;
-    let expected_gp = (50.0 - pref) * 0.2;
+    let expected_gp = 6.66708072203466;
     assert!(
         (settlement.to_gp.amount() - expected_gp).abs() < 1e-3,
         "settlement {} should equal promote share above pref {expected_gp}",
@@ -1066,10 +1038,10 @@ fn partial_catchup_consumes_both_gp_and_lp_shares() {
     let ledger = EquityWaterfallEngine::new(&spec)
         .run(&events)
         .expect("waterfall");
-    let gp: f64 = ledger.rows.iter().map(|row| row.to_gp.amount()).sum();
-    let lp: f64 = ledger.rows.iter().map(|row| row.to_lp.amount()).sum();
+    let gp: f64 = ledger.realized_gp_to_date(test_date(2022, 1, 1));
+    let lp: f64 = ledger.realized_lp_to_date(test_date(2022, 1, 1));
     assert!((gp - 0.5).abs() < 1e-10, "GP {gp}");
-    assert!((gp + lp - 109.0).abs() < 1e-10);
+    assert!((lp - 108.5).abs() < 1e-10);
 }
 
 #[test]
@@ -1124,13 +1096,7 @@ fn clawback_partial_catchup_does_not_over_release() {
 
     // Replay economics: RoC 100 → pref P = 100·1.08^t − 100 → catch-up
     // takes min(0.5 × remaining, needed) → promote splits the rest 80/20.
-    let t = 731.0 / 365.0;
-    let pref = 100.0 * (1.08_f64).powf(t) - 100.0;
-    let remaining = 20.0 - pref;
-    let catchup_amount = (0.2 * pref / (0.5 - 0.2)).min(remaining);
-    let catchup_gp = 0.5 * catchup_amount;
-    let promote_gp = (remaining - catchup_amount) * 0.2;
-    let expected_gp = catchup_gp + promote_gp;
+    let expected_gp = 1.66770180508664; // USD after 731 ACT/365F days.
     assert!(
         (settlement.to_gp.amount() - expected_gp).abs() < 1e-3,
         "settlement {} should equal partial-catch-up entitlement {expected_gp}",
@@ -1244,41 +1210,15 @@ fn preferred_irr_does_not_double_count_same_date_roc() {
     let engine = EquityWaterfallEngine::new(&spec);
     let ledger = engine.run(&events).expect("Run succeeded");
 
-    let total_lp: f64 = ledger.rows.iter().map(|r| r.to_lp.amount()).sum();
-    let total_gp: f64 = ledger.rows.iter().map(|r| r.to_gp.amount()).sum();
+    let total_lp: f64 = ledger.realized_lp_to_date(test_date(2025, 1, 1));
+    let total_gp: f64 = ledger.realized_gp_to_date(test_date(2025, 1, 1));
 
-    // (1) Cash conservation: LP + GP must equal the $1 500 distribution exactly.
-    let total_distributed = total_lp + total_gp;
-    assert!(
-        (total_distributed - 1500.0).abs() < 1e-4,
-        "Cash not conserved: LP={total_lp:.4}, GP={total_gp:.4}, total={total_distributed:.4}"
-    );
-
-    // (2) The promote tier must receive some allocation (i.e. the preferred tier must NOT
-    //     consume the entire remaining amount after RoC just because it ignores same-date
-    //     RoC cash in the IRR solve).  GP gets 20% of profit above hurdle via promote.
-    //     Profit = $500.  At 8% IRR over 5y, preferred ~ $469.  Remaining for promote
-    //     = ~$31.  GP share ≈ 20% of ~$31 ≈ $6.  We just assert GP > 0.
-    assert!(
-        total_gp > 1e-4,
-        "GP received nothing — preferred tier consumed all remaining cash (double-count bug still present). GP={total_gp:.6}"
-    );
-
-    // (3) Preferred tranche allocation must be strictly less than what the buggy code
-    //     would compute.  Without the fix the preferred tier gets the full $500 remaining
-    //     (since it thinks LP needs ~$1469 but only $500 is left after RoC).
-    //     With the fix it gets less (the correct incremental preferred amount above RoC).
-    let preferred_lp: f64 = ledger
-        .rows
-        .iter()
-        .filter(|r| r.tranche.contains("Preferred Return"))
-        .map(|r| r.to_lp.amount())
-        .sum();
-    // Buggy value = 500.0 (full remaining).  Correct value < 500.0.
-    assert!(
-        preferred_lp < 499.99,
-        "Preferred tranche consumed full remaining amount — double-count bug likely still present. preferred_lp={preferred_lp:.4}"
-    );
+    // USD 1,000 compounded at 8% over 1,827 ACT/365F days, then 80/20
+    // on only the proceeds remaining after principal and preference.
+    assert!((total_lp - 1493.9895658973053).abs() < 1e-6);
+    assert!((total_gp - 6.010434102694797).abs() < 1e-6);
+    assert_eq!(ledger.rows[1].tranche.as_ref(), "Preferred Return 8.0%");
+    assert!((ledger.rows[1].to_lp.amount() - 469.947829486526).abs() < 1e-6);
 }
 
 #[test]
@@ -1434,22 +1374,16 @@ fn american_tracks_carry_independently_by_deal() {
     let ledger = EquityWaterfallEngine::new(&spec)
         .run(&events)
         .expect("deal-by-deal waterfall runs");
-    let winner_gp: f64 = ledger
-        .rows
-        .iter()
-        .filter(|row| row.deal_id.as_deref() == Some("WINNER"))
-        .map(|row| row.to_gp.amount())
-        .sum();
-    let loser_gp: f64 = ledger
-        .rows
-        .iter()
-        .filter(|row| row.deal_id.as_deref() == Some("LOSER"))
-        .map(|row| row.to_gp.amount())
-        .sum();
-
-    assert!((winner_gp - 10.0).abs() < 1e-9);
-    assert!(loser_gp.abs() < 1e-9);
-    assert!(ledger.rows.iter().all(|row| row.deal_id.is_some()));
+    assert_eq!(ledger.rows.len(), 3);
+    for (row, (deal, carry)) in
+        ledger
+            .rows
+            .iter()
+            .zip([("WINNER", 0.0), ("WINNER", 10.0), ("LOSER", 0.0)])
+    {
+        assert_eq!(row.deal_id.as_deref(), Some(deal));
+        assert_eq!(row.to_gp.amount(), carry);
+    }
 }
 
 #[test]
@@ -1501,12 +1435,9 @@ fn same_date_events_are_order_invariant() {
 
     // Same-day called capital is at risk before the distribution: the
     // return-of-capital tier covers the full 1.5M of contributions.
-    let roc_lp: f64 = ledger_a
-        .rows
-        .iter()
-        .filter(|r| r.tranche.contains("Return of Capital"))
-        .map(|r| r.to_lp.amount())
-        .sum();
+    assert_eq!(ledger_a.rows.len(), 1);
+    assert_eq!(ledger_a.rows[0].tranche.as_ref(), "Return of Capital");
+    let roc_lp = ledger_a.rows[0].to_lp.amount();
     assert!(
         (roc_lp - 1_200_000.0).abs() < 1e-6,
         "distribution should be consumed by RoC against 1.5M unreturned, got {roc_lp}"
@@ -1622,10 +1553,8 @@ fn partial_catchup_credits_lp_share_toward_subsequent_promote_hurdle() {
         .iter()
         .find(|row| row.tranche.contains("Promote 15.0%+"))
         .expect("promote row");
-    let expected_catchup = 0.2 * 80.0 / (0.5 - 0.2);
-    let remaining_after_catchup = 120.0 - expected_catchup;
-    let remaining_pre_split = 150.0 - 80.0 - 0.5 * expected_catchup;
-    let expected_promote_gp = (remaining_after_catchup - remaining_pre_split) * 0.2;
+    // USD 53.333333 catch-up, half credited to LP before the 15% hurdle.
+    let expected_promote_gp = 4.666_666_666_666_667;
     assert!(
         (promote.to_gp.amount() - expected_promote_gp).abs() < 1e-3,
         "promote GP split must credit Catch-Up LP allocation toward 15% hurdle: got {}, expected {expected_promote_gp}",

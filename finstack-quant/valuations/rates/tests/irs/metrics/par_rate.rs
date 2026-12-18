@@ -15,19 +15,7 @@ use rust_decimal_macros::dec;
 use time::macros::date;
 
 fn build_flat_curves(rate: f64, base_date: Date) -> MarketContext {
-    let disc_curve = DiscountCurve::builder("USD_OIS")
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
+    let disc_curve = DiscountCurve::flat("USD_OIS", base_date, rate, DayCount::Act360).unwrap();
 
     let fwd_curve = ForwardCurve::flat("USD_LIBOR_3M", base_date, rate, DayCount::Act360).unwrap();
 
@@ -94,7 +82,6 @@ fn leg_metrics_use_the_released_fixing_through_the_final_payment_lag() {
     use finstack_quant_core::market_data::scalars::{
         ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
     };
-    use finstack_quant_core::market_data::traits::Discounting;
     let reset = date!(2025 - 01 - 02);
     let end = date!(2025 - 04 - 02);
     let payment = date!(2025 - 04 - 04);
@@ -123,21 +110,35 @@ fn leg_metrics_use_the_released_fixing_through_the_final_payment_lag() {
     let projected = swap
         .price_with_metrics(&before, reset, &metrics, Default::default())
         .unwrap();
-    let projected_rate = (0.05_f64 * 0.25).exp_m1() / 0.25;
+    // 90 ACT/360 days of 5% continuous projection, annualized.
+    let projected_rate = 0.050_313_806_162_537_51;
     assert!((projected.measures[&MetricId::ParRate] - projected_rate).abs() < 1e-12);
-    let disc = after.get_discount("USD_OIS").unwrap();
-    for as_of in [reset, date!(2025 - 04 - 03)] {
+    // Offline ACT/360 annuities and USD leg values, discounted 92 days
+    // from reset and one day from the last unsettled valuation.
+    for (as_of, annuity, fixed, floating, pv) in [
+        (
+            reset,
+            0.24682587785613633,
+            9873.035114245453,
+            16043.682060648862,
+            -6170.646946403408,
+        ),
+        (
+            date!(2025 - 04 - 03),
+            0.24996528018893158,
+            9998.611207557264,
+            16247.743212280553,
+            -6249.132004723289,
+        ),
+    ] {
         let result = swap
             .price_with_metrics(&after, as_of, &metrics, Default::default())
             .unwrap();
-        let annuity = (90.0 / 360.0) * disc.df_between_dates(as_of, payment).unwrap();
-        let fixed = 1_000_000.0 * 0.04 * annuity;
-        let floating = 1_000_000.0 * 0.065 * annuity;
         assert!((result.measures[&MetricId::Annuity] - annuity).abs() < 1e-12);
         assert!((result.measures[&MetricId::ParRate] - 0.065).abs() < 1e-12);
         assert!((result.measures[&MetricId::PvFixed] - fixed).abs() < 1e-7);
         assert!((result.measures[&MetricId::PvFloat] - floating).abs() < 1e-7);
-        assert!((result.value.amount() - (fixed - floating)).abs() < 1e-7);
+        assert!((result.value.amount() - pv).abs() < 1e-7);
     }
     let settled = swap
         .price_with_metrics(&after, payment, &metrics[1..], Default::default())
@@ -149,42 +150,22 @@ fn leg_metrics_use_the_released_fixing_through_the_final_payment_lag() {
 }
 
 #[test]
-fn par_rate_uses_the_selected_floating_leg_calculator_in_either_order() {
-    use finstack_quant_valuations_core::instruments::PricingOptions;
-    use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
-    use finstack_quant_valuations_core::pricer::InstrumentType;
-    use std::sync::Arc;
-
-    struct FixedFloatPv;
-    impl MetricCalculator for FixedFloatPv {
-        fn calculate(&self, _: &mut MetricContext) -> finstack_quant_core::Result<f64> {
-            Ok(125_000.0)
-        }
-    }
+fn par_rate_uses_the_floating_leg_in_either_request_order() {
     let as_of = date!(2024 - 01 - 01);
     let swap = create_standard_swap(as_of, date!(2029 - 01 - 01), dec!(0));
     let market = build_flat_curves(0.05, as_of);
-    let mut registry = swap.family().metrics().clone();
-    registry.replace_metric(
-        MetricId::PvFloat,
-        Arc::new(FixedFloatPv),
-        &[InstrumentType::Irs],
-    );
-    let options = PricingOptions::default().with_metric_registry(Arc::new(registry));
     for menu in [
         [MetricId::ParRate, MetricId::PvFloat, MetricId::Annuity],
         [MetricId::PvFloat, MetricId::Annuity, MetricId::ParRate],
     ] {
         let result = swap
-            .price_with_metrics(&market, as_of, &menu, options.clone())
+            .price_with_metrics(&market, as_of, &menu, Default::default())
             .expect("zero fixed coupon has a positive unit annuity");
-        let annuity = result.measures[&MetricId::Annuity];
-        assert!(annuity > 4.0);
-        assert_eq!(result.measures[&MetricId::PvFloat], 125_000.0);
-        assert_eq!(
-            result.measures[&MetricId::ParRate],
-            125_000.0 / (swap.notional.amount() * annuity)
-        );
+        // Offline quarterly ACT/360 discount sums with 5% continuous
+        // projection and discount. No replacement calculator in the registry.
+        assert!((result.measures[&MetricId::Annuity] - 4.453_713_316_809_76).abs() < 1e-12);
+        assert!((result.measures[&MetricId::PvFloat] - 224_104.272_098_529_04).abs() < 1e-7);
+        assert!((result.measures[&MetricId::ParRate] - 0.050_318_522_131_338_53).abs() < 1e-12);
     }
 }
 
@@ -218,7 +199,7 @@ fn test_par_rate_makes_npv_zero() {
     let swap_at_par = create_standard_swap(
         as_of,
         end,
-        rust_decimal::Decimal::from_f64_retain(par_rate).unwrap_or_default(),
+        rust_decimal::Decimal::from_f64_retain(par_rate).expect("finite par rate"),
     );
     let npv = swap_at_par.value(&market, as_of).unwrap();
 
@@ -265,9 +246,7 @@ fn test_par_rate_independent_of_fixed_rate() {
 
     assert!(
         (par_rate_3pct - par_rate_7pct).abs() < 0.001,
-        "Par rate should be independent of swap fixed rate: {}% vs {}%",
-        par_rate_3pct * 100.0,
-        par_rate_7pct * 100.0
+        "Par rate should be independent of swap fixed rate: {par_rate_3pct} vs {par_rate_7pct}"
     );
 }
 
@@ -395,9 +374,7 @@ fn test_par_rate_with_spread() {
 
     assert!(
         par_rate_with_spread > par_rate_no_spread,
-        "Spread should increase par rate: with={}%, without={}%",
-        par_rate_with_spread * 100.0,
-        par_rate_no_spread * 100.0
+        "Spread should increase par rate: with={par_rate_with_spread}, without={par_rate_no_spread}"
     );
 }
 
@@ -458,8 +435,8 @@ fn mismatched_leg_maturities_par_rate_zeroes_actual_swap_value() {
         )
         .expect("par rate");
     let rate = result.measures["par_rate"];
-    let expected =
-        result.measures["pv_float"] / swap.notional.amount() / result.measures["annuity"];
+    // One year of quarterly ACT/360 growth against five fixed years.
+    let expected = 0.011_128_452_364_240_923;
     assert!((rate - expected).abs() < 1e-12);
     assert!(rate < 0.015);
     swap.fixed_leg.rate = rust_decimal::Decimal::try_from(rate).expect("rate");

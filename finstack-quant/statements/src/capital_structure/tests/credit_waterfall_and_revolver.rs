@@ -26,6 +26,11 @@ use finstack_quant_valuations::instruments::fixed_income::revolving_credit::{
 use finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan;
 use time::macros::date;
 
+fn check_usd(actual: f64, expected: f64) {
+    // The contract amounts are in USD. Permit conversion noise below a microdollar.
+    assert!((actual - expected).abs() < 1e-6, "{actual} vs {expected}");
+}
+
 fn usd(amount: f64) -> Money {
     Money::new(amount, Currency::USD).expect("finite fixture amount")
 }
@@ -225,17 +230,20 @@ fn mixed_loan_bond_hedge_stack_allows_all_eligible_and_named_loan_sweep() {
             .abs()
             < 1e-6
     );
-    // Q2 interest on TL-1L reflects the reduced 900k balance after Q1's sweep.
-    let tl_int_q1 = cs
-        .get_component("interest_expense_cash", "TL-1L", &q1)
-        .expect("q1 int");
-    let tl_int_q2 = cs
-        .get_component("interest_expense_cash", "TL-1L", &q2)
-        .expect("q2 int");
-    assert!(
-        tl_int_q1 > 0.0 && tl_int_q2 < tl_int_q1,
-        "rebuilt TL interest should drop after Q1 sweep ({tl_int_q2} vs {tl_int_q1})"
-    );
+    // USD worksheet, Act/360. Ninety days on 1m, then 17 days on 1m and
+    // 75 on 900k, then 16 days on 900k and 76 on 800k. The sweep
+    // reduces the balance at each quarter end. Tolerance is sub-cent.
+    for (period, interest) in [
+        (q1, 20_000.0),
+        (q2, 18_777.777777777777),
+        (q3, 16_711.11111111111),
+    ] {
+        check_usd(
+            cs.get_component("interest_expense_cash", "TL-1L", &period)
+                .expect("loan coupon"),
+            interest,
+        );
+    }
 }
 
 /// Step-down ECF sweep (50% > 4.0x, 25% <= 4.0x, 0% <= 3.0x) plus
@@ -427,9 +435,14 @@ fn distribution_gate_blocks_or_sweeps_excess_and_rejects_non_boolean() {
     let res_retain = run_case("dscr >= 1.25", None).expect("retain gate evaluates");
     let cs_retain = res_retain.cs_cashflows.as_ref().expect("cs");
     assert_eq!(cs_retain.equity_distribution[&q1].amount(), 0.0);
-    assert!(
-        cs_retain.retained_cash[&q1].amount() > 50_000.0,
-        "Q1 trapped excess + min_cash stays in retained_cash"
+    // Act/360, 500k at 4% over 90 then 92 days. The gate holds
+    // the Q1 balance after interest, including the 50k minimum.
+    check_usd(cs_retain.retained_cash[&q1].amount(), 195_000.);
+    check_usd(
+        cs_retain.by_instrument["TL-1"][&q1]
+            .interest_expense_cash
+            .amount(),
+        5000.,
     );
     assert!(
         res_retain.meta.warnings.iter().any(|w| matches!(
@@ -437,13 +450,16 @@ fn distribution_gate_blocks_or_sweeps_excess_and_rejects_non_boolean() {
             EvalWarning::CapitalStructure {
                 period,
                 warning: CapitalStructureWarning::DistributionBlocked { amount },
-            } if *period == q1 && *amount > 0.0
+            } if *period == q1 && (*amount-145_000.).abs()<1e-6
         )),
         "Q1 must emit DistributionBlocked warning"
     );
     // Q2 gate opens: 50k min_cash retained, excess goes to equity.
     assert!((cs_retain.retained_cash[&q2].amount() - 50_000.0).abs() < 1e-6);
-    assert!(cs_retain.equity_distribution[&q2].amount() > 100_000.0);
+    check_usd(
+        cs_retain.equity_distribution[&q2].amount(),
+        144_888.88888888888,
+    );
 
     // Case 2: Sweep trapped cash into TL-1.
     let res_sweep = run_case("dscr >= 1.25", Some(FacilitySelection::AllEligible))
@@ -451,11 +467,19 @@ fn distribution_gate_blocks_or_sweeps_excess_and_rejects_non_boolean() {
     let cs_sweep = res_sweep.cs_cashflows.as_ref().expect("cs");
     assert_eq!(cs_sweep.equity_distribution[&q1].amount(), 0.0);
     assert!((cs_sweep.retained_cash[&q1].amount() - 50_000.0).abs() < 1e-6);
-    assert!(
+    check_usd(
         cs_sweep
             .get_component("sweep_prepayment", "TL-1", &q1)
-            .expect("trap sweep paid")
-            > 100_000.0
+            .expect("trap sweep paid"),
+        145_000.,
+    );
+    check_usd(
+        cs_sweep.by_instrument["TL-1"][&q1].debt_balance.amount(),
+        355_000.,
+    );
+    check_usd(
+        cs_sweep.equity_distribution[&q2].amount(),
+        146_097.22222222222,
     );
 
     // Case 3: Non-Boolean expression is rejected strictly.
@@ -548,63 +572,36 @@ fn revolver_availability_and_dynamic_liquidity_plug_auto_draw_repay_and_exhausti
         .expect("revolver plug evaluates");
     let cs = res.cs_cashflows.as_ref().expect("cs");
 
-    // Q1: auto-draw covers -100k cash + debt service + 50k min cash -> balance = draw, undrawn = 500k - draw.
-    let q1_draw = cs
-        .get_component("revolver_draw", "RCF", &q1)
-        .expect("q1 draw");
-    assert!(
-        q1_draw > 150_000.0,
-        "expected draw > 150k to cover -100k cash + 50k min cash + debt service, got {q1_draw}"
-    );
-    assert!((cs.revolver_draws[&q1].amount() - q1_draw).abs() < 1e-6);
-    assert!((res.get("rcf_draw", &q1).expect("dsl draw") - q1_draw).abs() < 1e-6);
-    assert!((res.get("rcf_commit", &q1).expect("dsl commit") - 500_000.0).abs() < 1e-6);
-    assert!((res.get("rcf_lc", &q1).expect("dsl lc")).abs() < 1e-9);
-    let q1_undrawn = res.get("rcf_undrawn", &q1).expect("dsl undrawn");
-    assert!((q1_undrawn - (500_000.0 - q1_draw)).abs() < 1e-6);
-    assert!(
-        (cs.retained_cash[&q1].amount() - 50_000.0).abs() < 1e-6,
-        "minimum cash preserved after auto-draw"
-    );
-    assert_eq!(cs.equity_distribution[&q1].amount(), 0.0);
-
-    // Q2: rebuilt schedule accrues interest on Q1's drawn balance, and excess cash auto-repays RCF to 0!
-    let q2_rcf_int = cs
-        .get_component("interest_expense_cash", "RCF", &q2)
-        .expect("q2 rcf interest");
-    assert!(
-        q2_rcf_int > 0.0,
-        "Q2 must accrue interest on Q1 dynamic revolver draw (got {q2_rcf_int})"
-    );
-    assert!(
-        (cs.get_component("debt_balance", "RCF", &q2)
-            .expect("q2 bal"))
-        .abs()
-            < 1e-6,
-        "Q2 excess cash should fully auto-repay the RCF"
-    );
-    assert!(
-        (cs.get_component("undrawn_capacity", "RCF", &q2)
-            .expect("q2 undrawn")
-            - 500_000.0)
-            .abs()
-            < 1e-6
-    );
-    assert!(cs.equity_distribution[&q2].amount() > 0.0);
-
-    // Q3: -800k cash shortfall exceeds 500k commitment -> draws full 500k, emits RevolverExhausted.
-    assert!(
-        (cs.get_component("revolver_draw", "RCF", &q3)
-            .expect("q3 draw")
-            - 500_000.0)
-            .abs()
-            < 1e-6
-    );
-    assert!(
-        (cs.get_component("undrawn_capacity", "RCF", &q3)
-            .expect("q3 undrawn"))
-        .abs()
-            < 1e-6
+    // Act/360 ledger. Q1 pays a $20,000 loan coupon and $625 fee.
+    // The March-to-June facility period has 17 undrawn days, then
+    // 75 days drawn. The next period carries the draw for 16 days.
+    for (period, draw, repayment, balance, capacity, retained, equity) in [
+        (q1, 170_625., 0., 170_625., 329_375., 50_000., 0.),
+        (q2, 0., 170_625., 0., 500_000., 50_000., 155_625.6510416667),
+        (q3, 500_000., 0., 500_000., 0., 0., 0.),
+    ] {
+        let flow = &cs.by_instrument["RCF"][&period];
+        check_usd(flow.revolver_draw.expect("draw").amount(), draw);
+        check_usd(flow.principal_payment.amount(), repayment);
+        check_usd(flow.debt_balance.amount(), balance);
+        check_usd(flow.undrawn_capacity.expect("capacity").amount(), capacity);
+        check_usd(cs.revolver_draws[&period].amount(), draw);
+        check_usd(res.get("rcf_draw", &period).expect("dsl draw"), draw);
+        check_usd(
+            res.get("rcf_commit", &period).expect("dsl commit"),
+            500_000.,
+        );
+        assert_eq!(res.get("rcf_lc", &period), Some(0.0));
+        check_usd(
+            res.get("rcf_undrawn", &period).expect("dsl capacity"),
+            capacity,
+        );
+        check_usd(cs.retained_cash[&period].amount(), retained);
+        check_usd(cs.equity_distribution[&period].amount(), equity);
+    }
+    check_usd(
+        cs.by_instrument["RCF"][&q2].interest_expense_cash.amount(),
+        2_843.75,
     );
     assert!(
         res.meta.warnings.iter().any(|w| matches!(
@@ -612,7 +609,7 @@ fn revolver_availability_and_dynamic_liquidity_plug_auto_draw_repay_and_exhausti
             EvalWarning::CapitalStructure {
                 period,
                 warning: CapitalStructureWarning::RevolverExhausted { shortfall },
-            } if *period == q3 && *shortfall > 300_000.0
+            } if *period == q3 && (*shortfall-371_652.0833333334).abs()<1e-6
         )),
         "Q3 must emit RevolverExhausted warning"
     );
@@ -732,58 +729,24 @@ fn pre_sweep_leverage_step_down_and_dsra_cash_trap_conserve_cash() {
         .expect("evaluates");
     let cs = res.cs_cashflows.as_ref().expect("cs");
 
-    // Q1: 1M * 8%/4 = 20k interest -> 6-month DSRA target = 40k funded from cash.
-    // Pre-sweep leverage = 1_000_000 / 200_000 = 5.0x -> 50% of (200k - 20k) = 90k sweep!
-    assert!(
-        (cs.reserve_balances["dsra"][&q1].amount() - 40_000.0).abs() < 1e-4,
-        "Q1 DSRA should be funded to 6 months of debt service (40k), got {}",
-        cs.reserve_balances["dsra"][&q1]
-    );
-    assert!(
-        (cs.get_component("sweep_prepayment", "TL-1", &q1)
-            .expect("q1 sweep")
-            - 90_000.0)
-            .abs()
-            < 1e-4
-    );
-
-    // Q2: debt = 910k, EBITDA = 250k -> pre-sweep leverage = 3.64x <= 4.0x -> 25% sweep!
-    let q2_int = cs
-        .get_component("interest_expense_cash", "TL-1", &q2)
-        .expect("q2 int");
-    let expected_q2_sweep = ((250_000.0 - q2_int) * 0.25 * 100.0).round() / 100.0;
-    assert!(
-        (cs.get_component("sweep_prepayment", "TL-1", &q2)
-            .expect("q2 sweep")
-            - expected_q2_sweep)
-            .abs()
-            < 1e-2
-    );
-
-    // Q3: debt < 860k, EBITDA = 350k -> pre-sweep leverage < 2.5x <= 3.0x -> 0% sweep!
-    assert!(
-        cs.get_component("sweep_prepayment", "TL-1", &q3)
-            .expect("q3 sweep")
-            .abs()
-            < 1e-6
-    );
-
-    // Q4: cash = 5k < ~17k interest -> DSRA draws to cover interest completely, zero interest arrears!
-    assert!(
-        cs.reserve_release[&q4].amount() > 10_000.0,
-        "Q4 DSRA must draw to cover interest deficit"
-    );
-    assert!(
-        cs.get_component("interest_arrears", "TL-1", &q4)
-            .expect("q4 arrears")
-            .abs()
-            < 1e-6,
-        "DSRA draw prevents interest shortfall in Q4"
-    );
-    assert!(
-        cs.reserve_balances["dsra"][&q4].amount() < cs.reserve_balances["dsra"][&q3].amount(),
-        "DSRA balance decreases after covering Q4 debt service"
-    );
+    // Independent 30/360 cash ledger. A Dec 15 cycle spans 16 days
+    // before each quarter-end sweep becomes effective and 74 after.
+    // The reserve target is two coupons. It releases excess in Q2/Q3
+    // and pays the Q4 interest shortfall from its available balance.
+    for (period, coupon, sweep, close, reserve, release) in [
+        (q1, 20_000., 90_000., 910_000., 40_000., 0.),
+        (q2, 18_520., 57_870., 852_130., 37_040., 2_960.),
+        (q3, 17_248.36, 0., 852_130., 34_496.72, 2_543.28),
+        (q4, 17_042.60, 0., 852_130., 22_454.12, 12_042.60),
+    ] {
+        let flow = &cs.by_instrument["TL-1"][&period];
+        check_usd(flow.interest_expense_cash.amount(), coupon);
+        check_usd(flow.sweep_prepayment.expect("sweep").amount(), sweep);
+        check_usd(flow.debt_balance.amount(), close);
+        check_usd(flow.interest_arrears.expect("arrears").amount(), 0.);
+        check_usd(cs.reserve_balances["dsra"][&period].amount(), reserve);
+        check_usd(cs.reserve_release[&period].amount(), release);
+    }
 
     // 2. Build-time DAG cycle check rejects same-period `cs.*` in pre-sweep denominator.
     let mut bad = ModelBuilder::new("bad-cycle");
@@ -948,52 +911,20 @@ fn closed_loop_covenants_enforce_rate_step_cure_block_sweep_draw_stop_and_accele
     // Q2: Coupon 1 (accrued Q1 at base 8% on 1M = 20k) pays on 2025-04-01;
     // BlockDistributions zeroes Q2 equity; CashSweep floor raises Q2 sweep to 80% (> 25%).
     // Q2 closes compliant -> reverses +200 bp effective 2025-07-01 and reopens Q3 equity.
-    let q1_end_bal = cs
-        .get_component("debt_balance", "TL-1", &q1)
-        .expect("q1 bal");
-    let q2_int = cs
-        .get_component("interest_expense_cash", "TL-1", &q2)
-        .expect("q2 int");
-    assert_eq!(
-        cs.equity_distribution[&q2].amount(),
-        0.0,
-        "BlockDistributions must zero Q2 equity"
-    );
-    let q2_sweep = cs
-        .get_component("sweep_prepayment", "TL-1", &q2)
-        .expect("q2 sweep");
-    assert!(
-        (q2_sweep - ((100_000.0 - q2_int) * 0.80 * 100.0).round() / 100.0).abs() < 1e-2,
-        "CashSweep floor must raise Q2 sweep to 80%, got {q2_sweep}"
-    );
-
-    // Q3: Coupon 2 accrued over [2025-04-01, 2025-07-01) on q1_end_bal at 10% (base 8% + 200 bp penalty)
-    // and settles on 2025-07-01; Q3 equity distributions resume after Q2 compliance.
-    let q3_int = cs
-        .get_component("interest_expense_cash", "TL-1", &q3)
-        .expect("q3 int");
-    assert!(
-        (q3_int - q1_end_bal * 0.025).abs() < 1e-2,
-        "Q3 coupon (accrued in Q2) must reflect +200 bp penalty (10%), expected {}, got {q3_int}",
-        q1_end_bal * 0.025
-    );
-    assert!(
-        cs.equity_distribution[&q3].amount() > 0.0,
-        "Q3 equity distributions should resume after compliance"
-    );
-
-    // Q4: Coupon 3 accrued over [2025-07-01, 2025-10-01) on q2_end_bal at 8% (stepped back down after Q2 cure).
-    let q2_end_bal = cs
-        .get_component("debt_balance", "TL-1", &q2)
-        .expect("q2 bal");
-    let q4_int = cs
-        .get_component("interest_expense_cash", "TL-1", &q4)
-        .expect("q4 int");
-    assert!(
-        (q4_int - q2_end_bal * 0.02).abs() < 1e-2,
-        "Q4 coupon (accrued in Q3) must step back down to 8% after Q2 compliance, expected {}, got {q4_int}",
-        q2_end_bal * 0.02
-    );
+    // 30/360. The 10% stepped coupon accrues on 987,500, then
+    // 8% resumes on 923,500. Sweeps settle to the nearest cent.
+    for (period, coupon, sweep, close, equity) in [
+        (q1, 0., 12_500., 987_500., 37_500.),
+        (q2, 20_000., 64_000., 923_500., 0.),
+        (q3, 24_687.50, 18_828.13, 904_671.87, 56_484.37),
+        (q4, 18_470., 20_382.50, 884_289.37, 61_147.50),
+    ] {
+        let flow = &cs.by_instrument["TL-1"][&period];
+        check_usd(flow.interest_expense_cash.amount(), coupon);
+        check_usd(flow.sweep_prepayment.expect("sweep").amount(), sweep);
+        check_usd(flow.debt_balance.amount(), close);
+        check_usd(cs.equity_distribution[&period].amount(), equity);
+    }
 
     // 2. DrawStop halts revolver_liquidity auto-draw and AccelerateMaturity moves bullet payoff forward.
     let tl2 = make_30360_term_loan("TL-1", 500_000.0, 0.08, issue, maturity);

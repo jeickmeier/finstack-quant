@@ -141,54 +141,23 @@ mod tests {
     #[test]
     fn expected_smm_averages_monthly_rates_instead_of_annual_cpr() {
         let model = RegimeSwitchingPrepay::new(0.04, 0.80, 0.5, 0.5, 0.4, 0.0);
-        let expected = 0.5 * capped_annual_to_monthly(0.04).unwrap()
-            + 0.5 * capped_annual_to_monthly(0.80).unwrap();
-        assert!((expected - 0.064455390488875).abs() < 1e-14);
+        let expected = 0.06445539048887487;
         assert!((model.expected_smm(1).unwrap() - expected).abs() < 1e-14);
         assert!((model.conditional_smm(1, &[0.0], 0.05, 1.0).unwrap() - expected).abs() < 1e-14);
-        assert_eq!(
-            model.expected_smm(0).unwrap(),
-            capped_annual_to_monthly(0.04).unwrap()
-        );
+        assert_eq!(model.expected_smm(0).unwrap(), 0.0033960531989175877);
     }
 
     #[test]
     fn expected_smm_integrates_factor_shocks_within_each_regime() {
-        use finstack_quant_core::math::special_functions::norm_cdf;
-
         let model = RegimeSwitchingPrepay::new(0.04, 0.80, 0.3, 0.1, 0.8, 0.5);
-        // Independent PDF integral, with z = cap_z - u^12 removing the
-        // fractional-power cusp at CPR = 1. Uniform-z midpoint integration
-        // converges too slowly here, even with hundreds of thousands of draws.
-        // The canonical implementation instead integrates the SMM survival
-        // function, so this verifies it through a different identity.
-        let per_state_mean = |cpr: f64, panels: u32| {
-            let cap_z = -cpr.ln() / 0.4;
-            let upper = (cap_z + 10.0).powf(1.0 / 12.0);
-            let step = upper / f64::from(panels);
-            let integrand = |u: f64| {
-                let gap = u.powi(12);
-                let z = cap_z - gap;
-                let smm = 1.0 - (-(-0.4 * gap).exp_m1()).powf(1.0 / 12.0);
-                let density = (-0.5 * z * z).exp() / (2.0 * std::f64::consts::PI).sqrt();
-                smm * density * 12.0 * u.powi(11)
-            };
-            let mut sum = integrand(0.0) + integrand(upper);
-            for i in 1..panels {
-                let weight = if i % 2 == 0 { 2.0 } else { 4.0 };
-                sum += weight * integrand(f64::from(i) * step);
-            }
-            // At and above cap_z the clipped annual CPR and monthly SMM
-            // are exactly one. The omitted lower tail has mass below 1e-23.
-            norm_cdf(-cap_z).expect("valid Gaussian variate") + sum * step / 3.0
-        };
-        let high_probability = 0.75 * (1.0 - 0.6_f64.powi(12));
-        for panels in [1_024, 2_048] {
-            let integrated = (1.0 - high_probability) * per_state_mean(0.04, panels)
-                + high_probability * per_state_mean(0.80, panels);
-            assert!((integrated - 0.275051008022911).abs() < 1e-10);
-            assert!((model.expected_smm(12).unwrap() - integrated).abs() < 1e-10);
-        }
+        // Offline transition matrix power and clipped-rate integrals using
+        // 128 Gauss-Legendre points per regime with the cap cusp removed.
+        assert!((model.high_regime_probability(12) - 0.7483674132479999).abs() < 1e-14);
+        assert!(
+            (model.conditional_smm(12, &[0.0], 0.05, 1.0).unwrap() - 0.09478568980356254).abs()
+                < 1e-14
+        );
+        assert!((model.expected_smm(12).unwrap() - 0.27505100802291055).abs() < 1e-10);
     }
 
     #[test]
@@ -206,15 +175,15 @@ mod tests {
             .sample_smm(1, &[0.0], 0.05, 1.0, &mut state, 0.2)
             .unwrap();
         assert!(state.high_regime);
-        assert_eq!(rate, capped_annual_to_monthly(0.80).unwrap());
+        assert_eq!(rate, 0.12551472777883216);
     }
 
     #[test]
     fn sampled_path_retains_regime_between_months_even_without_factor_volatility() {
         let model = RegimeSwitchingPrepay::new(0.04, 0.80, 0.25, 0.10, 0.4, 0.0);
         let mut state = model.initial_state(0, 0.0);
-        let low = capped_annual_to_monthly(0.04).unwrap();
-        let high = capped_annual_to_monthly(0.80).unwrap();
+        let low = 0.0033960531989175877;
+        let high = 0.12551472777883216;
         let sample = |month, state: &mut PrepaymentState, u| {
             model
                 .sample_smm(month, &[0.0], 0.05, 1.0, state, u)
@@ -232,28 +201,24 @@ mod tests {
     #[test]
     fn seasoned_initialization_and_first_transition_match_markov_probabilities() {
         let model = RegimeSwitchingPrepay::new(0.04, 0.80, 0.25, 0.10, 0.0, 0.0);
-        let seasoning = 7;
-        // Integrate the initial-state and transition uniforms on a Cartesian
-        // midpoint grid; retain their independence rather than sharing a draw.
-        let draws = 1_000;
-        let mut total_smm = 0.0;
-        for i in 0..draws {
-            let initial = model.initial_state(seasoning, (f64::from(i) + 0.5) / f64::from(draws));
-            for j in 0..draws {
-                let mut state = initial.clone();
-                total_smm += model
-                    .sample_smm(
-                        seasoning + 1,
-                        &[0.0],
-                        0.05,
-                        1.0,
-                        &mut state,
-                        (f64::from(j) + 0.5) / f64::from(draws),
-                    )
-                    .unwrap();
-            }
+        // Explicit uniforms bracket both transition boundaries and the
+        // seven-month initial probability (independent matrix powers).
+        assert!((model.high_regime_probability(7) - 0.6792698007812501).abs() < 1e-14);
+        assert!((model.high_regime_probability(8) - 0.6915253705078127).abs() < 1e-14);
+        assert!((model.expected_smm(8).unwrap() - 0.08784421488371602).abs() < 1e-14);
+        for (u, initial, v, next, expected) in [
+            (0.6792698, true, 0.099999, false, 0.0033960531989175877),
+            (0.6792698, true, 0.10, true, 0.12551472777883216),
+            (0.6792699, false, 0.249999, true, 0.12551472777883216),
+            (0.6792699, false, 0.25, false, 0.0033960531989175877),
+        ] {
+            let mut state = model.initial_state(7, u);
+            assert_eq!(state.high_regime, initial);
+            let actual = model
+                .sample_smm(8, &[0.0], 0.05, 1.0, &mut state, v)
+                .unwrap();
+            assert_eq!(state.high_regime, next);
+            assert_eq!(actual, expected);
         }
-        let mean_smm = total_smm / f64::from(draws * draws);
-        assert!((mean_smm - model.expected_smm(seasoning + 1).unwrap()).abs() < 1e-4);
     }
 }

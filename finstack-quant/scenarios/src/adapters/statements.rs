@@ -397,7 +397,7 @@ mod tests {
 
     #[test]
     fn forecast_shocks_and_bindings_preserve_actuals_and_rate_economics() {
-        use finstack_quant_core::dates::{DayCount, DayCountContext};
+        use finstack_quant_core::dates::DayCount;
         use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
         use time::macros::date;
         let periods = build_periods("2025Q1..Q2", Some("2025Q1"))
@@ -447,8 +447,8 @@ mod tests {
             .day_count(DayCount::Act365F)
             .knots([
                 (0.0, 1.0),
-                (1.0, (-0.05_f64).exp()),
-                (5.0, (-0.25_f64).exp()),
+                (1.0, 0.951229424500714),
+                (5.0, 0.7788007830714049),
             ])
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -460,18 +460,13 @@ mod tests {
             .index_tenor(Tenor::quarterly())
             .knots([
                 (0.0, 1.0),
-                (1.0, (-0.045_f64).exp()),
-                (5.0, (-0.35_f64).exp()),
+                (1.0, 0.9559974818331),
+                (5.0, 0.7046880897187134),
             ])
             .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
             .expect("forward");
-        let start = date!(2026 - 01 - 01);
-        let end = Tenor::quarterly()
-            .add_to_date(start, None, BusinessDayConvention::Unadjusted)
-            .expect("end");
-        let log_growth = -forward.df_between_dates(start, end).expect("growth").ln();
         let market = MarketContext::new()
             .insert(discount)
             .expect("insert market curve")
@@ -487,20 +482,20 @@ mod tests {
         update_rate_from_binding(&binding, &mut model, &market, None).expect("discount binding");
         let output = values(&model);
         assert_eq!(output[0], 100.0);
-        assert!((output[1] - 0.05_f64.exp_m1() / (365.0 / 360.0)).abs() < 1e-12);
+        assert!((output[1] - 0.050568752590051114).abs() < 1e-12);
         binding.curve_id = "FWD".into();
-        for compounding in [
-            Compounding::Simple,
-            Compounding::Continuous,
-            Compounding::Periodic(std::num::NonZeroU32::MIN),
+        // Jan 1 to Apr 1 2026, 90 ACT/360 days. Offline log-linear
+        // interpolation of the 4.5% and 7% continuously compounded zeros.
+        for (compounding, expected) in [
+            (Compounding::Simple, 0.07591691412383793),
+            (Compounding::Continuous, 0.07520547945205479),
+            (
+                Compounding::Periodic(std::num::NonZeroU32::MIN),
+                0.07810565668599984,
+            ),
         ] {
             binding.compounding = compounding;
             update_rate_from_binding(&binding, &mut model, &market, None).expect("forward binding");
-            let output = DayCount::Act360
-                .year_fraction(start, end, DayCountContext::default())
-                .expect("output");
-            let expected =
-                convert_continuous_rate(log_growth / output, compounding, output).expect("convert");
             assert!((values(&model)[1] - expected).abs() < 1e-12);
             assert_eq!(values(&model)[0], 100.0);
         }

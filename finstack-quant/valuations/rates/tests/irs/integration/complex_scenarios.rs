@@ -18,19 +18,16 @@ use finstack_quant_valuations_rates::irs::InterestRateSwap;
 use time::macros::date;
 
 fn build_flat_curves(disc_rate: f64, fwd_rate: f64, base_date: Date) -> MarketContext {
-    let disc_curve = DiscountCurve::builder("USD-OIS")
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-disc_rate).exp()),
-            (5.0, (-disc_rate * 5.0).exp()),
-            (10.0, (-disc_rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
+    let disc_curve = DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        base_date,
+        &[(1.0, disc_rate), (5.0, disc_rate), (10.0, disc_rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap();
 
     let fwd_curve =
         ForwardCurve::flat("USD-SOFR-3M", base_date, fwd_rate, DayCount::Act360).unwrap();
@@ -91,7 +88,8 @@ fn create_swap(as_of: Date, end: Date, fixed_rate: f64, side: PayReceive) -> Int
             calendar_id: None,
             fixing_calendar_id: None,
             stub: StubKind::None,
-            // Use reset_lag_days: 0 for spot-starting swaps to avoid needing historical fixings.
+            // Same-day reset contract. Publication holidays still roll on the
+            // benchmark calendar, independently of the payment calendar.
             reset_lag_days: 0,
             compounding: Default::default(),
             payment_lag_days: 0,
@@ -153,19 +151,16 @@ fn test_forward_starting_swap() {
     let start = date!(2025 - 01 - 01); // Forward start
     let end = date!(2030 - 01 - 01);
 
-    let disc_curve = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-0.05_f64).exp()),
-            (5.0, (-0.05_f64 * 5.0).exp()),
-            (10.0, (-0.05_f64 * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
+    let disc_curve = DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        as_of,
+        &[(1.0, 0.05), (5.0, 0.05), (10.0, 0.05)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap();
 
     let fwd_curve = ForwardCurve::flat("USD-SOFR-3M", as_of, 0.05, DayCount::Act360).unwrap();
 
@@ -254,8 +249,14 @@ fn test_swap_with_large_spread() {
     let pv_fixed = *result.measures.get("pv_fixed").unwrap();
     let pv_float = *result.measures.get("pv_float").unwrap();
 
-    // Large spread should significantly affect PV float
-    assert!(pv_float > pv_fixed * 1.2);
+    // QuantLib, quarterly ACT/360 on a USD 1m swap. SOFR fixing calendar
+    // (first reset January 2), two-day spot and 3M tenor, 200 bp spread.
+    // Payments roll Modified Following on weekends only.
+    assert!((pv_fixed - 222_685.665_840_488).abs() < 1e-6, "{pv_fixed}");
+    assert!(
+        (pv_float - 313_181.718_619_216_7).abs() < 1e-6,
+        "{pv_float}"
+    );
 }
 
 #[test]
@@ -265,18 +266,16 @@ fn test_swap_seasoned() {
     let as_of = date!(2024 - 06 - 01); // Evaluation date
     let end = date!(2028 - 01 - 01);
 
-    let disc_curve = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-0.06_f64).exp()), // Rates have risen
-            (5.0, (-0.06_f64 * 5.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
+    let disc_curve = DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        as_of,
+        &[(1.0, 0.06), (5.0, 0.06)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap();
 
     let fwd_curve = ForwardCurve::flat("USD-SOFR-3M", start, 0.06, DayCount::Act360).unwrap();
 
@@ -375,37 +374,13 @@ fn test_swap_risk_attribution() {
     let dv01 = *result.measures.get("dv01").unwrap();
     let annuity = *result.measures.get("annuity").unwrap();
 
-    // DV01 is a full revaluation with both rate curves moved one basis point.
-    let reprice = |bp: f64| {
-        use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
-        let bumped = market
-            .bump([
-                MarketBump::DiscountCurve {
-                    id: "USD-OIS".into(),
-                    spec: BumpSpec::parallel_bp(bp),
-                },
-                MarketBump::ForwardCurve {
-                    id: "USD-SOFR-3M".into(),
-                    spec: BumpSpec::parallel_bp(bp),
-                },
-            ])
-            .unwrap();
-        swap.value(&bumped, as_of).unwrap().amount()
-    };
-    let revaluation = (reprice(1.0) - reprice(-1.0)) / 2.0;
-    assert!(
-        (dv01 - revaluation).abs() < 1e-6 * revaluation.abs(),
-        "DV01 {dv01} should equal the two-curve revaluation {revaluation}"
-    );
-
-    // The market carries the first coupon's fixing, so that coupon has no
-    // projection risk: DV01 sits below annuity × notional × 1bp by roughly
-    // the first quarter's share of the annuity (about 6%), less the small
-    // discounting gain on this off-market receiver.
-    let annuity_estimate = annuity * 1_000_000.0 * 0.0001;
-    let ratio = dv01.abs() / annuity_estimate;
-    assert!(
-        (0.88..0.96).contains(&ratio),
-        "DV01 {dv01} vs annuity-based estimate {annuity_estimate}, ratio: {ratio}"
-    );
+    // Independent ACT/360 quarterly cashflows, payments rolled Modified Following
+    // on weekends. USD 1m receiver with a 6% published first reset, 5% discount
+    // and 6% projection zeros. QuantLib SOFR calendar, two-business-day
+    // settlement and 3M Modified Following tenor for each future fixing.
+    // Offline central 1 bp shock to both curves.
+    // The tolerance allows sub-cent rounding across the 20 coupon payments.
+    assert!((annuity - 4.453_706_767_808_774).abs() < 1e-10, "{annuity}");
+    assert!((dv01 + 414.982_320_823_706_7).abs() < 0.000_4, "{dv01}");
+    assert!(result.measures["bucketed_dv01"].is_finite());
 }

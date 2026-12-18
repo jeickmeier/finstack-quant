@@ -13,8 +13,7 @@ use rust_decimal_macros::dec;
 use time::{Duration, Month};
 
 use super::super::support::{
-    assert_currency_mismatch, assert_validation_err_contains, d, exact_repayment_life_oracle,
-    money_dec, usd_dec, usd_i,
+    assert_currency_mismatch, assert_validation_err_contains, d, money_dec, usd_dec, usd_i,
 };
 
 // ---------------------------------------------------------------------------
@@ -36,12 +35,6 @@ fn tier5_gap01_repayment_life_bigint_zero_days_mixed_scale_and_2pow53_seam() {
         .expect("same-day BigInt spill succeeds")
         .expect("positive same-day total yields Some(0.0)");
     assert_eq!(got_zero.to_bits(), 0.0_f64.to_bits());
-    assert_eq!(
-        exact_repayment_life_oracle(&same_day_spill, as_of, true)
-            .expect("oracle")
-            .to_bits(),
-        0.0_f64.to_bits()
-    );
     // With `include_as_of = false`, all rows are filtered out -> `None`.
     assert_eq!(
         repayment_life(same_day_spill, as_of, Currency::USD, false)
@@ -65,24 +58,21 @@ fn tier5_gap01_repayment_life_bigint_zero_days_mixed_scale_and_2pow53_seam() {
     let got_mixed = repayment_life(mixed_scale_spill, as_of, Currency::USD, false)
         .expect("mixed-scale BigInt spill succeeds")
         .expect("positive total");
-    let exp_mixed = exact_repayment_life_oracle(&mixed_scale_spill, as_of, false).expect("oracle");
-    assert_eq!(
-        got_mixed.to_bits(),
-        exp_mixed.to_bits(),
-        "mixed-scale BigInt spill must match exact oracle bit-for-bit"
-    );
+    assert_eq!(got_mixed, 0.2054794520547945);
 
     // 3. Exact `MAX_EXACT_F64_INT = 1 << 53` transition on BOTH `den = total * 365`
     //    and `weighted_days = w * 1024`.
-    let t_below = (1_u128 << 53) / 365;
-    for total in [t_below - 1, t_below, t_below + 1] {
+    for total in [24677258232166_u128, 24677258232167, 24677258232168] {
         let amt = usd_dec(Decimal::from(total));
-        for days in [1_i64, 365, 366] {
+        for (days, exp) in [
+            (1_i64, 0.0027397260273972603_f64),
+            (365, 1.0),
+            (366, 1.0027397260273974),
+        ] {
             let rows = [(as_of + Duration::days(days), amt)];
             let got = repayment_life(rows, as_of, Currency::USD, false)
                 .expect("2^53 den seam")
                 .expect("some");
-            let exp = exact_repayment_life_oracle(&rows, as_of, false).expect("oracle");
             assert_eq!(
                 got.to_bits(),
                 exp.to_bits(),
@@ -91,9 +81,13 @@ fn tier5_gap01_repayment_life_bigint_zero_days_mixed_scale_and_2pow53_seam() {
         }
     }
 
-    let w_center = 1_u128 << 43;
-    for delta in [-2_i64, -1, 0, 1, 2] {
-        let w = (w_center as i128 + i128::from(delta)) as u128;
+    for (w, exp) in [
+        (8796093022206_u128, 2.8054794520544757_f64),
+        (8796093022207_u128, 2.8054794520544757_f64),
+        (8796093022208_u128, 2.8054794520544757_f64),
+        (8796093022209_u128, 2.8054794520544757_f64),
+        (8796093022210_u128, 2.8054794520544757_f64),
+    ] {
         let rows = [
             (as_of + Duration::days(1024), usd_dec(Decimal::from(w))),
             (as_of + Duration::days(1), usd_i(1)),
@@ -101,7 +95,6 @@ fn tier5_gap01_repayment_life_bigint_zero_days_mixed_scale_and_2pow53_seam() {
         let got = repayment_life(rows, as_of, Currency::USD, false)
             .expect("2^53 weighted_days seam")
             .expect("some");
-        let exp = exact_repayment_life_oracle(&rows, as_of, false).expect("oracle");
         assert_eq!(
             got.to_bits(),
             exp.to_bits(),
@@ -114,12 +107,8 @@ fn tier5_gap01_repayment_life_bigint_zero_days_mixed_scale_and_2pow53_seam() {
     let got_extreme = repayment_life(extreme_span, Date::MIN, Currency::USD, false)
         .expect("extreme date span succeeds")
         .expect("some");
-    let exp_extreme = exact_repayment_life_oracle(&extreme_span, Date::MIN, false).expect("oracle");
-    assert_eq!(
-        got_extreme.to_bits(),
-        exp_extreme.to_bits(),
-        "Date::MIN..Date::MAX with Decimal::MAX must match exact oracle"
-    );
+    // Gregorian span of 7304483 days from year -9999 to 9999.
+    assert_eq!(got_extreme, 20012.28219178082);
 }
 
 // ---------------------------------------------------------------------------
@@ -151,13 +140,23 @@ fn tier5_gap02_aggregate_bucket_many_currencies_overflow_and_trailing_zero_colla
         Currency::SEK,
     ];
     let mut flows_8 = Vec::new();
-    for (i, &ccy) in encounter_order.iter().enumerate() {
-        let base = Decimal::from((i as i64 + 1) * 100);
-        flows_8.push((dt, money_dec(base, ccy)));
+    for (&ccy, amount) in encounter_order
+        .iter()
+        .zip([100, 200, 300, 400, 500, 600, 700, 800])
+    {
+        flows_8.push((dt, money_dec(Decimal::from(amount), ccy)));
     }
-    for (i, &ccy) in encounter_order.iter().enumerate() {
-        let frac = Decimal::new((i as i64 + 1) * 125, 4);
-        flows_8.push((dt, money_dec(frac, ccy)));
+    for (&ccy, amount) in encounter_order.iter().zip([
+        dec!(0.0125),
+        dec!(0.025),
+        dec!(0.0375),
+        dec!(0.05),
+        dec!(0.0625),
+        dec!(0.075),
+        dec!(0.0875),
+        dec!(0.1),
+    ]) {
+        flows_8.push((dt, money_dec(amount, ccy)));
     }
     let agg_8 = aggregate_by_period(&flows_8, &periods).expect("8-ccy bucket succeeds");
     let rows_8 = agg_8.rows();
@@ -167,8 +166,16 @@ fn tier5_gap02_aggregate_bucket_many_currencies_overflow_and_trailing_zero_colla
         got_order, encounter_order,
         "many-currency IndexMap must preserve exact first-encounter currency order"
     );
-    for (i, &(_, ccy, total)) in rows_8.iter().enumerate() {
-        let expected = Decimal::from((i as i64 + 1) * 100) + Decimal::new((i as i64 + 1) * 125, 4);
+    for (&(_, ccy, total), expected) in rows_8.iter().zip([
+        dec!(100.0125),
+        dec!(200.025),
+        dec!(300.0375),
+        dec!(400.05),
+        dec!(500.0625),
+        dec!(600.075),
+        dec!(700.0875),
+        dec!(800.1),
+    ]) {
         assert_eq!(total.currency(), ccy);
         assert_eq!(total.amount_decimal(), expected);
     }
@@ -302,11 +309,14 @@ fn tier5_gap03_aggregate_true_i128_overflow_currency_precedence_and_trailing_zer
     let five_e27 = Decimal::from_str_exact("5000000000000000000000000000").expect("5e27");
     let five_e27_plus_1 = Decimal::from_str_exact("5000000000000000000000000001").expect("5e27+1");
 
-    for (sign, expected_dec) in [(dec!(1), five_e27_plus_1), (dec!(-1), -five_e27_plus_1)] {
+    for (opening, increment, expected_dec) in [
+        (five_e27, dec!(0.50), five_e27_plus_1),
+        (-five_e27, dec!(-0.50), -five_e27_plus_1),
+    ] {
         let collapse_flows = [
-            (dt, usd_dec(sign * five_e27)),
-            (dt, usd_dec(sign * dec!(0.50))),
-            (dt, usd_dec(sign * dec!(0.50))),
+            (dt, usd_dec(opening)),
+            (dt, usd_dec(increment)),
+            (dt, usd_dec(increment)),
         ];
         let got_checked = aggregate_cashflows_checked(&collapse_flows, Currency::USD)
             .expect("trailing-zero collapse succeeds in aggregate_cashflows_checked");
@@ -461,9 +471,17 @@ fn tier5_gap05_calendar_year_ladder_map_promotion_and_kind_cache_eviction() {
         "recovery",
         "stub",
     ];
-    let is_principal_label =
-        |label: &str| matches!(label, "amortization" | "pre_payment" | "notional");
-
+    // Expected (principal, other cash) by fixture label in the declared order.
+    let cash = [
+        (0.0, 1.0),
+        (0.0, 1.0),
+        (0.0, 1.0),
+        (1.0, 0.0),
+        (1.0, 0.0),
+        (1.0, 0.0),
+        (0.0, 1.0),
+        (0.0, 1.0),
+    ];
     let mut dates = Vec::new();
     let mut kinds = Vec::new();
     let mut amounts = Vec::new();
@@ -522,21 +540,9 @@ fn tier5_gap05_calendar_year_ladder_map_promotion_and_kind_cache_eviction() {
         let row = &rows[2 + i];
         let expected_year = 2000 + i as i32;
         assert_eq!(row.year, expected_year);
-        if is_principal_label(labels[i % labels.len()]) {
-            assert_eq!(
-                row.principal.to_bits(),
-                1.0_f64.to_bits(),
-                "year {expected_year} principal Neumaier sum must be exact 1.0"
-            );
-            assert_eq!(row.non_principal.to_bits(), 0.0_f64.to_bits());
-        } else {
-            assert_eq!(
-                row.non_principal.to_bits(),
-                1.0_f64.to_bits(),
-                "year {expected_year} non_principal Neumaier sum must be exact 1.0"
-            );
-            assert_eq!(row.principal.to_bits(), 0.0_f64.to_bits());
-        }
+        let (principal, other) = cash[i % cash.len()];
+        assert_eq!(row.principal, principal);
+        assert_eq!(row.non_principal, other);
         assert_eq!(
             row.pv.to_bits(),
             2.0_f64.to_bits(),

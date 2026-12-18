@@ -255,8 +255,8 @@ class DefaultModelSpec(_FactoryOnly):
         --------
         >>> from finstack_quant.cashflows.builder import DefaultModelSpec
         >>> spec = DefaultModelSpec.timing(0.10, [50.0, 50.0])
-        >>> round(spec.mdr_with_survival(6, 1.0), 6), round(spec.mdr_with_survival(6, 0.5), 6)
-        (0.004167, 0.008333)
+        >>> assert abs(spec.mdr_with_survival(6, 1.0) - 0.004166666666666667) < 1e-12
+        >>> assert abs(spec.mdr_with_survival(6, 0.5) - 0.008333333333333333) < 1e-12
         """
         ...
 
@@ -288,8 +288,7 @@ class DefaultModelSpec(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.cashflows.builder import DefaultModelSpec
-        >>> round(DefaultModelSpec.timing(0.10, [50.0, 50.0]).cumulative_default_fraction(12), 12)
-        0.05
+        >>> assert abs(DefaultModelSpec.timing(0.10, [50.0, 50.0]).cumulative_default_fraction(12) - 0.05) < 1e-14
         >>> DefaultModelSpec.constant_cdr(0.02).cumulative_default_fraction(12) is None
         True
         """

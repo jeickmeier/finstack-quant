@@ -1,0 +1,77 @@
+{
+  "provenance": "Independent NumPy 2.5.1 replay of Philox4x32-10, seed as key, path ID as stream, 52-bit midpoint uniforms, Box-Muller normals. Prices in USD per unit unless stated. Quantiles use linear interpolation. Unanchored model-year examples have no calendar date. Seeded comparisons allow 1e-11 for floating-point reduction differences across hosts unless an individual case states a mesh budget.",
+  "asian_lrm": {
+    "source": "Spot and strike 100, 4% rate, 1% dividend yield, 25% volatility. Seed 7, 20000 independent paths with twelve monthly exact GBM transitions. Arithmetic average. Likelihood scores use the first transition for spot and all transitions for vega per one vol point. Sample error across paths.",
+    "price": 6.805530080311533,
+    "delta": 0.5835049072253627,
+    "delta_stderr": 0.014716136288315144,
+    "vega": 0.20725981270788083,
+    "put_delta": -0.42782092930153376
+  },
+  "local_vol": {
+    "source": "Spot 100, continuous 4% rate and 1% dividend. Black call targets at [90,100,110] for 6m and 1y. SciPy 1.18.1 cash-strike Dupire PDE on [0,300], 6000 intervals, 480 steps per tenor, two implicit half steps then Crank-Nicolson, linear strike volatility with flat wings. Seed 2709, 20000 antithetic pairs with 40 log-Euler steps on this independent surface. USD spot samples include both legs. Allow 10 vol bp for mesh differences and 10 cents on spot statistics at 100.",
+    "forwards": [
+      101.51130646157189,
+      103.0454533953517
+    ],
+    "discounts": [
+      0.9801986733067553,
+      0.9607894391523232
+    ],
+    "calls": [
+      [
+        13.114775035543214,
+        6.339252307741897,
+        2.3528821002518807
+      ],
+      [
+        16.177984755998267,
+        9.702666961926388,
+        5.240727867335527
+      ]
+    ],
+    "nodes": [
+      0.2585961968572928,
+      0.1880257518561554,
+      0.18254480050415794,
+      0.29754837419724656,
+      0.19053441022262174,
+      0.1968542547871708
+    ],
+    "mean": [
+      101.51554306539788,
+      103.05626831210431
+    ],
+    "probabilities": [
+      0.1,
+      0.5,
+      0.9
+    ],
+    "quantiles": [
+      [
+        82.22581888676233,
+        101.85883245733295,
+        119.5563487926324
+      ],
+      [
+        73.26611193406896,
+        103.43487267550697,
+        130.54823619573992
+      ]
+    ],
+    "first_pairs": [
+      [
+        74.56740740792844,
+        126.16957836056513,
+        82.47367075158904,
+        119.70655095842969
+      ],
+      [
+        83.8934432667125,
+        116.77573345355496,
+        82.92855216410845,
+        119.34242627380821
+      ]
+    ]
+  }
+}

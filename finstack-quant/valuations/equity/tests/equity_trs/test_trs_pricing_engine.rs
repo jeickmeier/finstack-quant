@@ -79,13 +79,10 @@ fn test_financing_leg_pv_scales_with_notional() {
     )
     .unwrap();
 
-    // Assert - Should scale linearly
-    approx_eq(
-        pv_5m.amount() / pv_1m.amount(),
-        5.0,
-        0.01, // 1% tolerance
-        "Financing leg PV should scale linearly with notional",
-    );
+    // QuantLib 1.43 log-linear forwards and discounts for quarterly
+    // ACT/360 term financing with a 25 bp spread.
+    approx_eq(pv_1m.amount(), 23920.2027156975, TOLERANCE_CENTS, "USD 1m");
+    approx_eq(pv_5m.amount(), 119601.013578487, TOLERANCE_CENTS, "USD 5m");
 }
 
 #[test]
@@ -161,10 +158,16 @@ fn test_financing_annuity_scales_with_notional() {
 
     assert!(annuity_10m > 0.0, "Financing annuity should be positive");
     approx_eq(
-        annuity_10m / annuity_1m,
-        10.0,
-        0.01, // 1% tolerance
-        "Annuity should scale linearly with notional",
+        annuity_1m,
+        995683.574475514,
+        TOLERANCE_CENTS,
+        "USD 1m annuity",
+    );
+    approx_eq(
+        annuity_10m,
+        9956835.74475515,
+        TOLERANCE_CENTS,
+        "USD 10m annuity",
     );
 }
 
@@ -249,9 +252,9 @@ fn test_financing_annuity_increases_with_tenor() {
     let notional = trs_12m.notional.amount();
     assert_eq!(notional, 10_000_000.0);
     assert!(
-        annuity_12m > 0.0 && annuity_12m <= notional * 1.05,
+        annuity_12m > 0.0 && annuity_12m <= 10_500_000.0,
         "One-year annuity {annuity_12m} should be in (0, {}]",
-        notional * 1.05
+        10_500_000.0
     );
 
     // Assert - Should be monotonically increasing with tenor
@@ -307,16 +310,17 @@ fn test_financing_leg_pv_equals_annuity_times_rate_plus_spread() {
         "Zero-spread financing leg should have positive PV"
     );
 
-    // Assert - Spread contribution should approximately equal annuity * spread
-    let spread_contribution = fin_pv.amount() - fin_pv_zero.amount();
-    let expected_spread_contribution = annuity * (spread_bp / 10000.0);
-
+    // USD 10m quarterly ACT/360. QuantLib 1.43 log-linear discounts
+    // and term forwards, with the Jan 6 to Apr 7 rate on the front stub.
+    // Values are USD per unit spread and USD at 0 and 50 bp.
+    approx_eq(annuity, 9956835.74475515, TOLERANCE_CENTS, "annuity");
     approx_eq(
-        spread_contribution,
-        expected_spread_contribution,
-        1.0, // $1 tolerance
-        "Spread contribution should equal annuity * spread",
+        fin_pv_zero.amount(),
+        214309.937795087,
+        0.5,
+        "zero-spread PV",
     );
+    approx_eq(fin_pv.amount(), 264094.116518862, 0.5, "50 bp PV");
 }
 
 // Edge Case Tests for Pricing Engine
@@ -394,10 +398,7 @@ fn test_financing_annuity_with_short_tenor() {
 
     // Assert
     assert!(annuity > 0.0);
-    assert!(
-        annuity < trs.notional.amount() * 0.1,
-        "Short tenor annuity should be small"
-    );
+    assert!(annuity < 1_000_000.0, "Short tenor annuity should be small");
 }
 
 #[test]
@@ -422,7 +423,7 @@ fn test_financing_annuity_with_long_tenor() {
     // Assert
     assert!(annuity > 0.0);
     assert!(
-        annuity <= trs.notional.amount() * 5.0 * 1.1,
+        annuity <= 55_000_000.0,
         "Long tenor annuity should be bounded"
     );
 }

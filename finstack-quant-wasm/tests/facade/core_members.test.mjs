@@ -156,8 +156,8 @@ test('ForwardCurve flat, queries, getters and JSON round trip', () => {
   assert.ok(curve.knots instanceof Float64Array);
   assert.ok(curve.factors instanceof Float64Array);
   assert.equal(curve.factors[0], 1);
-  assert.ok(Math.abs(curve.rateBetween(0.5, 1.0, 0.5) - Math.expm1(0.02) / 0.5) < 1e-12);
-  assert.ok(Math.abs(curve.df(1.0) - Math.exp(-0.04)) < 1e-15);
+  assert.ok(Math.abs(curve.rateBetween(0.5, 1.0, 0.5) - 0.04040268005351162) < 1e-12);
+  assert.ok(Math.abs(curve.df(1.0) - 0.9607894391523232) < 1e-15);
   assert.equal(curve.df('2025-01-02'), 1);
   const back = core.ForwardCurve.fromJson(curve.toJson());
   assert.equal(back.toJson(), curve.toJson());
@@ -249,9 +249,13 @@ test('one-one cannot be used as an annualized curve or volatility clock', () => 
   );
   const curve = core.DiscountCurve.flat('USD', '2025-01-01', 0.05, 'act_365f');
   try {
-    for (const day of ['2025-01-02', '2026-01-01', '2035-01-01']) {
-      const years = (Date.parse(day) - Date.parse('2025-01-01')) / (86400000 * 365);
-      assert.ok(Math.abs(curve.df(day) - Math.exp(-0.05 * years)) < 1e-12);
+    // Offline Decimal at 5% continuous ACT/365F, elapsed days 1, 365, 3652.
+    for (const [day, expected] of [
+      ['2025-01-02', 0.9998630230808251],
+      ['2026-01-01', 0.951229424500714],
+      ['2035-01-01', 0.6063645096904668],
+    ]) {
+      assert.ok(Math.abs(curve.df(day) - expected) < 1e-12);
     }
   } finally {
     curve.free();
@@ -262,7 +266,8 @@ test('all OHLC target bars contribute to the opening-gap variance', () => {
   const bars = [110, 110, 110];
   for (const method of ['close_to_close', 'yang_zhang']) {
     const actual = core.realizedVarianceOhlc(bars, bars, bars, bars, method, 252, 100);
-    assert.ok(Math.abs(actual - (252 * Math.log(1.1) ** 2) / 3) < 1e-12);
+    // Decimal annualized squared log return of one 10% gap across three bars.
+    assert.ok(Math.abs(actual - 0.7630585514439497) < 1e-12);
     assert.throws(
       () => core.realizedVarianceOhlc(bars, bars, bars, bars, method, 252),
       /previous_close/

@@ -108,5 +108,5 @@ fn e2e_statements_to_real_estate_asset_cashflows_prices() {
     // Unlevered flows = NOI - CapEx on the same dates.
     // Q1: 100-20 - 5 = 75
     // Q2: 110-22 - 6 = 82
-    assert!((pv - (75.0 + 82.0)).abs() < 1e-10);
+    assert!((pv - 157.0).abs() < 1e-10);
 }

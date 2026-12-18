@@ -13,7 +13,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxProvider};
+use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, SimpleFxProvider};
 use finstack_quant_core::types::Attributes;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::exotics::basket::{
@@ -78,29 +78,14 @@ fn equity_market_context() -> MarketContext {
 
 /// Create a market context with multi-currency FX
 fn multi_currency_market_context() -> MarketContext {
-    struct TestFxProvider;
-    impl FxProvider for TestFxProvider {
-        fn rate(
-            &self,
-            from: Currency,
-            to: Currency,
-            _on: Date,
-            _policy: FxConversionPolicy,
-        ) -> finstack_quant_core::Result<f64> {
-            let rate_value = match (from, to) {
-                (Currency::EUR, Currency::USD) => 1.1,
-                (Currency::USD, Currency::EUR) => 1.0 / 1.1,
-                (Currency::GBP, Currency::USD) => 1.25,
-                (Currency::USD, Currency::GBP) => 1.0 / 1.25,
-                (Currency::EUR, Currency::GBP) => 1.25 / 1.1,
-                (Currency::GBP, Currency::EUR) => 1.1 / 1.25,
-                _ => 1.0,
-            };
-            Ok(rate_value)
-        }
-    }
-
-    let fx = FxMatrix::new(Arc::new(TestFxProvider), None);
+    let provider = Arc::new(SimpleFxProvider::new());
+    provider
+        .set_quotes(&[
+            (Currency::EUR, Currency::USD, 1.1),
+            (Currency::GBP, Currency::USD, 1.25),
+        ])
+        .expect("valid FX quotes");
+    let fx = FxMatrix::new(provider, Some(Currency::USD));
     minimal_market_context()
         .insert_fx(fx)
         .insert_price("EUR_EQUITY", MarketScalar::price(eur(100.0)))

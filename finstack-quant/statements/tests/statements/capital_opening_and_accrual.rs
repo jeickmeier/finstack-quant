@@ -19,15 +19,12 @@ use finstack_quant_statements::capital_structure::{
 };
 use finstack_quant_statements::evaluator::Evaluator;
 use finstack_quant_statements::types::{AmountOrScalar, FinancialStatementInstrument};
-use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::fixed_income::BondConvention;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
 use finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan;
-use indexmap::IndexMap;
-use std::sync::Arc;
 use time::Month;
 
-use crate::support::{ScheduleInstrument, aggregate_period_flows};
+use finstack_quant_statements::capital_structure::SuppliedSchedule;
 
 fn date(year: i32, month: Month, day: u8) -> Date {
     Date::from_calendar_date(year, month, day).expect("valid date")
@@ -54,18 +51,11 @@ fn an_isma_bond_accrues_its_contractual_coupon_mid_period() {
     .expect("treasury bond");
     assert_eq!(bond.cashflow_spec.day_count(), DayCount::ActActIsma);
 
-    let mut instruments: IndexMap<String, Arc<dyn Instrument>> = IndexMap::new();
-    instruments.insert("UST".into(), Arc::new(bond));
-    let periods = build_periods("2025Q1..Q3", None)
-        .expect("periods")
-        .into_periods();
-    let cashflows = aggregate_period_flows(
-        &instruments,
-        &periods,
-        &MarketContext::new(),
+    let cashflows = crate::support::bond_flows(
+        [("UST", bond)],
+        "2025Q1..Q3",
         date(2025, Month::January, 15),
-    )
-    .expect("an ISMA schedule accrues on its instrument's terms");
+    );
     let accrued = |quarter: u8| {
         cashflows
             .get_component(
@@ -78,24 +68,16 @@ fn an_isma_bond_accrues_its_contractual_coupon_mid_period() {
 
     // The first coupon of 20,000 runs 15 January to 15 July, 181 days. The
     // Q1 close is 31 March, 75 days in; the Q2 close is 30 June, 166 days in.
-    let coupon = 20_000.0;
-    assert!(
-        (accrued(1) - coupon * 75.0 / 181.0).abs() < 0.01,
-        "{}",
-        accrued(1)
-    );
-    assert!(
-        (accrued(2) - coupon * 166.0 / 181.0).abs() < 0.01,
-        "{}",
-        accrued(2)
-    );
-    // The coupon is paid on 15 July: Q3 holds only the next period's accrual
-    // (15 July to 30 September, 77 of 184 days).
-    assert!(
-        (accrued(3) - coupon * 77.0 / 184.0).abs() < 0.01,
-        "{}",
-        accrued(3)
-    );
+    // July 15 to September 30 contributes 77 days of the next 184-day period.
+    // The comparison tolerance is one USD cent.
+    for (quarter, expected) in [
+        (1, 8287.292817679558),
+        (2, 18342.54143646409),
+        (3, 8369.565217391304),
+    ] {
+        let amount = accrued(quarter);
+        assert!((amount - expected).abs() < 0.01, "Q{quarter}: {amount}");
+    }
 }
 
 fn term_loan() -> TermLoan {
@@ -167,22 +149,22 @@ fn an_unpaid_coupon_moves_from_accrued_to_arrears_at_its_due_date() {
     let close = |actual: f64, expected: f64| {
         assert!((actual - expected).abs() < 0.01, "{actual} vs {expected}");
     };
-    let daily = 10_000_000.0 * 0.05 / 360.0;
+    // ACT/360 at 5% on USD 10m. All ledger amounts below are in USD.
 
     // March closes the day before the first coupon is due: 89 days earned,
     // nothing overdue.
-    close(get("accrued", 3), daily * 89.0);
+    close(get("accrued", 3), 123611.11111111111);
     close(get("arrears", 3), 0.0);
     // The 90-day coupon falls due on 1 April with no cash to pay it. It is
     // arrears, and the accrual holds only April's own 29 days.
     close(get("paid", 4), 0.0);
-    close(get("arrears", 4), daily * 90.0);
-    close(get("accrued", 4), daily * 29.0);
+    close(get("arrears", 4), 125000.);
+    close(get("accrued", 4), 40277.77777777778);
     // May pays the carried coupon: no arrears remain and the accrual is the
     // 60 days earned since 1 April.
-    close(get("paid", 5), daily * 90.0);
+    close(get("paid", 5), 125000.);
     close(get("arrears", 5), 0.0);
-    close(get("accrued", 5), daily * 60.0);
+    close(get("accrued", 5), 83333.33333333333);
 }
 
 /// Newly issued and redrawn debt closes on the dated schedule: every
@@ -238,13 +220,20 @@ fn new_funding_and_redraws_close_on_balance_dates_not_cash_dates() {
         },
     )
     .expect("valid schedule fixture");
-    let instrument = ScheduleInstrument::new(schedule.clone());
+    let instrument = term_loan();
     let periods = build_periods("2025Q1..Q2", None)
         .expect("periods")
         .into_periods();
     let market = MarketContext::new();
     let flows_of = |index: usize, opening: Money| {
-        calculate_period_flows(&instrument, &periods[index], opening, &market, issue, None)
+        calculate_period_flows(
+            &instrument,
+            &periods[index],
+            opening,
+            &market,
+            issue,
+            Some(SuppliedSchedule::holder(&schedule)),
+        )
     };
 
     // Q1: issued 100, repaid 100 on its balance date, capitalized 5. The late
@@ -274,7 +263,7 @@ fn new_funding_and_redraws_close_on_balance_dates_not_cash_dates() {
     let error = flows_of(1, usd(105.0))
         .expect_err("the ledger must agree with the schedule")
         .to_string();
-    for needle in ["SCHEDULE", "2025Q2", "USD", "105", "carries 5 USD"] {
+    for needle in ["instrument 'TL'", "2025Q2", "USD", "105", "carries 5 USD"] {
         assert!(error.contains(needle), "{needle}: {error}");
     }
 }
@@ -318,7 +307,7 @@ fn principal_cash_and_face_are_reported_on_their_own_dates() {
         },
     )
     .expect("valid schedule fixture");
-    let instrument = ScheduleInstrument::new(schedule);
+    let instrument = term_loan();
     let periods = build_periods("2025M3..M4", None)
         .expect("periods")
         .into_periods();
@@ -330,7 +319,7 @@ fn principal_cash_and_face_are_reported_on_their_own_dates() {
             opening,
             &market,
             date(2025, Month::January, 1),
-            None,
+            Some(SuppliedSchedule::holder(&schedule)),
         )
         .expect("period flows")
     };

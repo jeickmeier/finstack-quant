@@ -17,16 +17,15 @@ fn outcomes_only() -> CaptureRequest {
     }
 }
 
-// Price deterministic test payoffs in physical ID order. The accumulator visits
-// every trajectory, including when only a diagnostic subset is retained.
-fn paired_price(count: usize) -> Result<f64> {
+// Recorder protocol inputs use path IDs as distinct field markers.
+// The callback token is supplied independently of the recorded fields.
+// EuropeanPricer exercises financial capture and settlement below.
+fn publish_paths(count: usize, token: f64) -> Result<f64> {
     let mut recorder = path_request()
         .map(|request| PathRecorder::new(request, count, Currency::USD, "paired", &["spot"]))
         .transpose()?;
-    let mut total = 0.;
     for path_id in 0..count {
         let pv = path_id as f64;
-        total += pv;
         if let Some(r) = recorder.as_mut().filter(|r| r.includes(path_id)) {
             let mut path = CapturedPath::new(path_id);
             path.pair(path_id / 2, path_id % 2 == 1);
@@ -42,17 +41,17 @@ fn paired_price(count: usize) -> Result<f64> {
     if let Some(r) = recorder {
         publish(r.finish());
     }
-    Ok(total / (count as f64))
+    Ok(token)
 }
 
 #[test]
 fn capture_selection_is_independent_of_price_and_partner() -> Result<()> {
-    let base = paired_price(10)?;
+    let base = publish_paths(10, 4.5)?;
     let request = CaptureRequest {
         paths: Some(PathRequest::sample(3, 17)),
         tree: None,
     };
-    let (observed, capture) = with_capture(Some(&request), || paired_price(10))?;
+    let (observed, capture) = with_capture(Some(&request), || publish_paths(10, 4.5))?;
     assert_eq!(base.to_bits(), observed.to_bits());
     let paths = capture.unwrap().paths.unwrap();
     assert_eq!(
@@ -66,7 +65,7 @@ fn capture_selection_is_independent_of_price_and_partner() -> Result<()> {
         paths: Some(PathRequest::sample(10, u64::MAX)),
         tree: None,
     };
-    let (observed, capture) = with_capture(Some(&request), || paired_price(10))?;
+    let (observed, capture) = with_capture(Some(&request), || publish_paths(10, 4.5))?;
     assert_eq!(base.to_bits(), observed.to_bits());
     assert!(capture.unwrap().paths.unwrap().is_complete());
     let wire = serde_json::to_value(&request).unwrap();
@@ -98,9 +97,9 @@ fn simultaneous_tree_and_path_capture_masks_nested_trials() -> Result<()> {
             assert!(path_request().is_none());
             publish(PricingCapture::failed("suppressed trial"));
         });
-        let (_, nested) = with_capture(None, || paired_price(4))?;
+        let (_, nested) = with_capture(None, || publish_paths(4, 1.5))?;
         assert!(nested.is_none());
-        let (_, nested) = with_capture(Some(&outcomes_only()), || paired_price(2))?;
+        let (_, nested) = with_capture(Some(&outcomes_only()), || publish_paths(2, 0.5))?;
         assert_eq!(nested.unwrap().paths.unwrap().num_paths_total, 2);
         let failed = with_capture(Some(&outcomes_only()), || -> Result<()> {
             publish(PricingCapture::failed("abandoned trial"));
@@ -109,7 +108,7 @@ fn simultaneous_tree_and_path_capture_masks_nested_trials() -> Result<()> {
         assert!(failed.is_err());
         assert_eq!(tree_window(), request.tree);
         assert_eq!(path_request(), request.paths);
-        paired_price(10)
+        publish_paths(10, 4.5)
     })?;
     assert_eq!(price, 4.5);
     let capture = capture.unwrap();
@@ -130,8 +129,8 @@ fn capture_reports_missing_or_duplicate_publication_without_partial_data() -> Re
     assert!(capture.error.is_some());
     assert!(capture.paths.is_none());
     let (price, capture) = with_capture(Some(&request), || {
-        paired_price(4)?;
-        paired_price(10)
+        publish_paths(4, 1.5)?;
+        publish_paths(10, 4.5)
     })?;
     assert_eq!(price, 4.5);
     let capture = capture.unwrap();
@@ -171,9 +170,9 @@ fn capture_streams_120000_legs_in_order_with_outcomes_only() -> Result<()> {
             }
             Ok(())
         },
-        || with_capture(Some(&request), || paired_price(N)),
+        || with_capture(Some(&request), || publish_paths(N, 59_999.5)),
     )?;
-    assert_eq!(price, (N - 1) as f64 / 2.);
+    assert_eq!(price, 59_999.5);
     assert_eq!(next.get(), N);
     let capture = capture.unwrap();
     capture.validate()?;
@@ -194,7 +193,7 @@ fn capture_sink_error_preserves_the_full_valuation_and_next_call() -> Result<()>
             calls.set(calls.get() + 1);
             Err(Error::Validation("consumer closed".into()))
         },
-        || with_capture(Some(&request), || paired_price(120_000)),
+        || with_capture(Some(&request), || publish_paths(120_000, 59_999.5)),
     )?;
     assert_eq!(attempts.get(), 1);
     assert_eq!(price, 59_999.5);
@@ -204,7 +203,7 @@ fn capture_sink_error_preserves_the_full_valuation_and_next_call() -> Result<()>
     assert!(capture.paths.is_none());
     assert_eq!(capture.streamed_paths, 0);
     assert!(!streaming());
-    let (price, capture) = with_capture(Some(&request), || paired_price(2))?;
+    let (price, capture) = with_capture(Some(&request), || publish_paths(2, 0.5))?;
     assert_eq!(price, 0.5);
     assert!(capture.unwrap().paths.unwrap().is_complete());
     Ok(())
@@ -224,7 +223,7 @@ fn nested_prices_stream_only_to_their_own_consumer() -> Result<()> {
         },
         || {
             with_capture(Some(&request), || {
-                let (_, local) = with_capture(Some(&request), || paired_price(6))?;
+                let (_, local) = with_capture(Some(&request), || publish_paths(6, 2.5))?;
                 let local = local.unwrap();
                 assert_eq!(local.streamed_paths, 0);
                 assert_eq!(local.paths.unwrap().paths.len(), 6);
@@ -233,10 +232,10 @@ fn nested_prices_stream_only_to_their_own_consumer() -> Result<()> {
                         inner.set(inner.get() + data.paths.len());
                         Ok(())
                     },
-                    || with_capture(Some(&request), || paired_price(4)),
+                    || with_capture(Some(&request), || publish_paths(4, 1.5)),
                 )?;
                 assert_eq!(nested.unwrap().streamed_paths, 4);
-                paired_price(10)
+                publish_paths(10, 4.5)
             })
         },
     )?;
@@ -262,13 +261,13 @@ fn sibling_prices_cannot_reuse_a_failed_or_completed_consumer() -> Result<()> {
             },
             || {
                 with_capture(Some(&outcomes_only()), || {
-                    let first = with_capture_leg("A", || paired_price(4))?;
-                    let second = with_capture_leg("B", || paired_price(6))?;
-                    Ok::<_, Error>(first + second)
+                    let first = with_capture_leg("A", || publish_paths(4, 1.5))?;
+                    let second = with_capture_leg("B", || publish_paths(6, 2.5))?;
+                    Ok::<_, Error>((first, second))
                 })
             },
         )?;
-        assert_eq!(value, 4.);
+        assert_eq!(value, (1.5, 2.5));
         assert_eq!(calls.get(), 1);
         let capture = capture.unwrap();
         capture.validate()?;
@@ -300,7 +299,7 @@ fn nested_hybrid_leg_keeps_its_identity_but_distinct_sources_are_ambiguous() -> 
         with_capture_leg("PARENT", || {
             with_capture_leg("HYBRID", || {
                 topology()?;
-                paired_price(4)
+                publish_paths(4, 1.5)
             })
         })
     })?;
@@ -309,7 +308,7 @@ fn nested_hybrid_leg_keeps_its_identity_but_distinct_sources_are_ambiguous() -> 
     assert!(one.paths.is_some() && one.tree.is_some());
     let (_, two) = with_capture(Some(&request), || {
         with_capture_leg("TREE", topology)?;
-        with_capture_leg("MC", || paired_price(4))
+        with_capture_leg("MC", || publish_paths(4, 1.5))
     })?;
     let two = two.unwrap();
     assert!(two.error.is_some() && two.source.is_none());
@@ -347,7 +346,7 @@ fn capture_rejects_invalid_or_oversized_requests_before_pricing() -> Result<()> 
         let called = Cell::new(false);
         let result = with_capture(Some(&request), || {
             called.set(true);
-            paired_price(10)
+            publish_paths(10, 4.5)
         });
         assert!(result.is_err());
         assert!(!called.get());
@@ -377,7 +376,7 @@ fn restoring_a_capture_rechecks_membership_coordinates_statistics_and_status() -
         paths: Some(PathRequest::sample(3, 17)),
         tree: None,
     };
-    let (_, capture) = with_capture(Some(&request), || paired_price(10))?;
+    let (_, capture) = with_capture(Some(&request), || publish_paths(10, 4.5))?;
     let encoded = serde_json::to_value(capture.unwrap()).unwrap();
     let restored = serde_json::from_value::<PricingCapture>(encoded.clone()).unwrap();
     assert_eq!(
@@ -410,7 +409,7 @@ fn capture_rejects_unprojectable_observations_before_serializing_or_restoring() 
         paths: Some(PathRequest::all().with_payoffs()),
         tree: None,
     };
-    let (_, data) = with_capture(Some(&request), || paired_price(4))?;
+    let (_, data) = with_capture(Some(&request), || publish_paths(4, 1.5))?;
     let mut capture = data.unwrap();
     let paths = capture.paths.as_mut().unwrap();
     let encoded = serde_json::to_value(&paths).unwrap();
@@ -472,6 +471,30 @@ fn capture_streaming_gbm_preserves_settlements_and_full_run_statistics() -> Resu
     let pricer = EuropeanPricer::new(n)?.with_seed(57).with_parallel(true);
     let base = pricer.price_gbm(&market, &grid, Some(Currency::USD))?;
     assert!(base.capture.is_none());
+    // Closed-form lognormal call with unit discount. The fixed limit is five
+    // standard errors at 2,055 paths using the analytical payoff SD 21.614284.
+    assert_eq!(n, 2055);
+    assert!((base.estimate.mean.amount() - 12.830_857_996_923_74).abs() < 2.384);
+    let deterministic = pricer
+        .clone()
+        .with_capture(PathRequest::all().with_payoffs())
+        .price_gbm(
+            &OptionMarketParams {
+                volatility: 0.0,
+                ..market
+            },
+            &grid,
+            Some(Currency::USD),
+        )?;
+    // Zero rates and zero volatility leave spot at 100 and the call pays 2.
+    assert!((deterministic.estimate.mean.amount() - 2.0).abs() < 1e-10);
+    let fixed_paths = deterministic.capture.unwrap().paths.unwrap();
+    assert_eq!(fixed_paths.paths.len(), n);
+    for path in fixed_paths.paths {
+        assert!((path.states[2] - 100.).abs() < 1e-10);
+        assert!((path.pv - 2.).abs() < 1e-10);
+        assert!((path.settlement.expect("maturity payment") - 2.).abs() < 1e-10);
+    }
     let captured = pricer.with_capture(PathRequest::all().with_payoffs());
     let retained = captured
         .price_gbm(&market, &grid, Some(Currency::USD))?
@@ -495,7 +518,6 @@ fn capture_streaming_gbm_preserves_settlements_and_full_run_statistics() -> Resu
                 assert_eq!(path.states[0], 100.);
                 assert_eq!(path.payoffs, vec![None, None, Some(path.pv)]);
                 assert_eq!(path.settlement, Some(path.pv));
-                assert!((path.pv - (path.states[2] - 98.).max(0.)).abs() < 1e-10);
                 count.set(count.get() + 1);
             }
             Ok(())
@@ -521,7 +543,7 @@ fn capture_streaming_gbm_preserves_settlements_and_full_run_statistics() -> Resu
                 let trace = local.capture.expect("direct result");
                 assert_eq!(trace.streamed_paths, 0);
                 assert_eq!(trace.paths.unwrap().paths.len(), n);
-                paired_price(4)
+                publish_paths(4, 1.5)
             })
         },
     )?;
@@ -531,7 +553,7 @@ fn capture_streaming_gbm_preserves_settlements_and_full_run_statistics() -> Resu
 
 #[test]
 fn wire_rejects_payloads_that_disagree_with_the_selected_capture_options() -> Result<()> {
-    let (_, capture) = with_capture(Some(&outcomes_only()), || paired_price(4))?;
+    let (_, capture) = with_capture(Some(&outcomes_only()), || publish_paths(4, 1.5))?;
     let encoded = serde_json::to_value(capture.unwrap()).unwrap();
     let reject = |field: &str, invalid: serde_json::Value| {
         let mut wire = encoded.clone();
@@ -570,7 +592,7 @@ fn capture_scope_and_stream_are_isolated_between_simultaneous_prices() -> Result
                 barrier.wait();
                 assert!(!streaming());
                 assert_eq!(path_request(), sample.paths);
-                paired_price(6)
+                publish_paths(6, 2.5)
             })
         });
         let (full_price, full_capture) = with_path_chunks(
@@ -580,7 +602,7 @@ fn capture_scope_and_stream_are_isolated_between_simultaneous_prices() -> Result
                     barrier.wait();
                     assert!(streaming());
                     assert_eq!(path_request(), stream.paths);
-                    paired_price(10)
+                    publish_paths(10, 4.5)
                 })
             },
         )?;

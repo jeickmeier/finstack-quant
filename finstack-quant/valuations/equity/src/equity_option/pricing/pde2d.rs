@@ -335,7 +335,7 @@ mod tests {
         let curve = DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
             .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (10.0, (-0.03_f64 * 10.0).exp())])
+            .knots([(0.0, 1.0), (10.0, 0.740_818_220_681_717_9)])
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
@@ -424,9 +424,23 @@ mod tests {
     fn heston_pde_domain_covers_high_carry_and_the_put_mirror() {
         let params = HestonParams::new(0.01, 1.0, 0.01, 0.1, 0.0).unwrap();
         let pricer = EquityOptionHestonPdePricer::default();
-        for (option_type, strike, rate) in [
-            (OptionType::Call, 1200.0, 0.30),
-            (OptionType::Put, 4.0, -0.36),
+        // Discounted intrinsic lower bounds and independent QuantLib 1.43
+        // AnalyticHestonEngine prices (192-node Gauss-Laguerre) in USD.
+        for (option_type, strike, rate, lower, reference) in [
+            (
+                OptionType::Call,
+                1200.0,
+                0.30,
+                40.25551795856327,
+                40.82148727953654,
+            ),
+            (
+                OptionType::Put,
+                4.0,
+                -0.36,
+                46.392937774711896,
+                48.52914174540544,
+            ),
         ] {
             let contract = OptionContractParams {
                 spot: 100.0,
@@ -437,13 +451,10 @@ mod tests {
                 option_type,
             };
             let price = pricer.price_unit(&contract, &params).unwrap();
-            let lower = option_type.intrinsic(100.0, strike * (-rate * 10.0).exp());
             assert!(
                 price >= lower && lower > 40.0,
                 "price={price}, lower={lower}"
             );
-            let reference =
-                finstack_quant_models::closed_form::heston_price(&contract, &params).unwrap();
             assert!(
                 (price - reference).abs() < 0.05,
                 "price={price}, reference={reference}"
@@ -466,9 +477,12 @@ mod tests {
             time_steps: 0,
             ..Default::default()
         };
-        let reference =
-            finstack_quant_models::closed_form::heston_price(&contract, &params).unwrap();
-        assert_eq!(pricer.price_unit(&contract, &params).unwrap(), reference);
+        // QuantLib BlackCalculator with integrated deterministic variance
+        // 0.01471517764685769. The direct deterministic limit is analytic.
+        let price = pricer
+            .price_unit(&contract, &params)
+            .expect("deterministic variance");
+        assert!((price - 4.288105031670086).abs() < 1e-12, "put {price}");
     }
 
     fn variance_market(v0: f64) -> MarketContext {
@@ -486,40 +500,27 @@ mod tests {
         market
     }
 
-    fn reference(v0: f64, sigma: f64) -> f64 {
-        use finstack_quant_models::closed_form::heston_price;
-        use finstack_quant_models::monte_carlo::process::heston::HestonProcessParams;
-        let params = HestonProcessParams::new(0.03, 0.0, 2.0, 0.04, sigma, -0.7, v0)
-            .expect("Heston parameters");
-        {
-            let dynamics = &params;
-            heston_price(
-                &finstack_quant_models::types::OptionContractParams {
-                    spot: 100.0,
-                    strike: 100.0,
-                    rate: dynamics.r,
-                    dividend_yield: dynamics.q,
-                    time_to_expiry: 1.0,
-                    option_type: finstack_quant_models::types::OptionType::Call,
-                },
-                &dynamics.model,
-            )
-        }
-        .expect("Fourier reference")
-    }
-
     #[test]
     fn heston_pde_includes_low_and_high_initial_variance() {
         let as_of = date(2025, 1, 1);
         let mut inst = option(date(2026, 1, 1));
         inst.quantity = 1.0;
         let mut previous = 0.0;
-        for v0 in [0.0001, 0.0009, 0.0011, 0.04, 1.4, 1.6, 2.0] {
+        // QuantLib 1.43 AnalyticHestonEngine, 192 Gauss-Laguerre nodes,
+        // one-year call, USD per share, 3% continuous rate.
+        for (v0, expected) in [
+            (0.0001, 7.4169071828355415),
+            (0.0009, 7.458396614074749),
+            (0.0011, 7.468730051093531),
+            (0.04, 9.242521073959066),
+            (1.4, 31.320047649988567),
+            (1.6, 33.19933161396894),
+            (2.0, 36.59056835416767),
+        ] {
             let actual = EquityOptionHestonPdePricer::default()
                 .price_internal(&inst, &variance_market(v0), as_of)
                 .expect("PDE price")
                 .amount();
-            let expected = reference(v0, 0.3);
             // A money tolerance plus a relative stress allowance on a unit
             // option. This detects the old state substitution (4+ at v0=2).
             assert!(
@@ -534,14 +535,17 @@ mod tests {
         }
     }
 
-    /// Price of the golden fixture `spx_heston_atm_call_1y_pde_quantlib` on
-    /// the production grid refined `refinement` times in every direction.
-    fn golden_case_price(refinement: usize) -> f64 {
+    // QuantLib 1.43 AnalyticHestonEngine, 192 Gauss-Laguerre nodes,
+    // USD for 100 SPX calls. The primary PDE tolerance is 0.1 bp of spot
+    // exposure, quartered at each doubling for second-order convergence.
+    const SPX_PREMIUM: f64 = 44_214.359_003_161_546;
+
+    fn golden_case_price(pricer: EquityOptionHestonPdePricer) -> f64 {
         let as_of = date(2026, 4, 30);
         let curve = DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
             .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (30.0, (-0.04_f64 * 30.0).exp())])
+            .knots([(0.0, 1.0), (30.0, 0.301_194_211_912_202_1)])
             .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
@@ -564,45 +568,38 @@ mod tests {
         let mut inst = option(date(2027, 4, 30));
         inst.strike = 5000.0;
         inst.div_yield_id = Some("SPX-DIVYIELD".into());
-        let production = EquityOptionHestonPdePricer::default();
-        EquityOptionHestonPdePricer {
-            space_points_x: production.space_points_x * refinement,
-            space_points_v: production.space_points_v * refinement,
-            time_steps: production.time_steps * refinement,
-        }
-        .price_internal(&inst, &market, as_of)
-        .expect("golden-case PDE price")
-        .amount()
+        pricer
+            .price_internal(&inst, &market, as_of)
+            .expect("SPX PDE price")
+            .amount()
     }
 
-    /// The golden fixture's tolerance is twice the change between these two
-    /// prices (`REFINEMENT` in `scripts/golden/quantlib/pde.py`). A change to
-    /// the scheme or the grid moves them: record the new pair there and
-    /// regenerate the fixture, before comparing with the reference.
     #[test]
-    fn heston_pde_golden_refinement_prices_are_recorded() {
-        let prices = [1, 2].map(golden_case_price);
-        for (price, recorded) in prices
-            .into_iter()
-            .zip([44_218.504_263_822, 44_215.367_933_487])
-        {
-            assert!(
-                (price - recorded).abs() < 1e-6,
-                "observed refinements {prices:?}, expected {recorded}, got {price:.12}"
-            );
-        }
+    fn heston_pde_production_and_doubled_grids_match_quantlib() {
+        let production = golden_case_price(EquityOptionHestonPdePricer::default());
+        let doubled = golden_case_price(EquityOptionHestonPdePricer {
+            space_points_x: 400,
+            space_points_v: 160,
+            time_steps: 200,
+        });
+        assert!(
+            (production - SPX_PREMIUM).abs() < 5.0,
+            "production {production}"
+        );
+        assert!((doubled - SPX_PREMIUM).abs() < 1.25, "doubled {doubled}");
     }
 
-    /// Doubling every grid dimension must cut the change in price by about
-    /// four: second-order convergence from the production grid.
     #[test]
     #[ignore = "slow: covered by mise run rust-test --slow"]
     fn heston_pde_converges_at_second_order_from_production_grid() {
-        let [production, doubled, quadrupled] = [1, 2, 4].map(golden_case_price);
-        let ratio = (production - doubled) / (doubled - quadrupled);
+        let quadrupled = golden_case_price(EquityOptionHestonPdePricer {
+            space_points_x: 800,
+            space_points_v: 320,
+            time_steps: 400,
+        });
         assert!(
-            (3.2..4.8).contains(&ratio),
-            "prices [{production}, {doubled}, {quadrupled}] change by a ratio of {ratio}"
+            (quadrupled - SPX_PREMIUM).abs() < 0.3125,
+            "quadrupled {quadrupled}"
         );
     }
 
@@ -613,7 +610,12 @@ mod tests {
         inst.quantity = 1.0;
         // Include attainable-zero-variance dynamics (sigma=.6 violates the
         // Feller condition) as well as a high-initial-variance stress.
-        for (v0, sigma) in [(0.0001, 0.3), (0.0001, 0.6), (2.0, 0.3)] {
+        // Same independent QuantLib engine as the initial variance panel.
+        for (v0, sigma, expected) in [
+            (0.0001, 0.3, 7.4169071828355415),
+            (0.0001, 0.6, 7.036563021522993),
+            (2.0, 0.3, 36.59056835416767),
+        ] {
             let market = variance_market(v0).insert_price(
                 "HESTON_SIGMA_V",
                 MarketScalar::unitless(sigma).expect("valid scalar"),
@@ -631,7 +633,6 @@ mod tests {
             let coarse = evaluate(160, 80, 100);
             let time_refined = evaluate(160, 80, 200);
             let space_refined = evaluate(320, 160, 200);
-            let expected = reference(v0, sigma);
             assert!(
                 (time_refined - coarse).abs() < 0.05,
                 "time refinement v0={v0}: {coarse} -> {time_refined}"

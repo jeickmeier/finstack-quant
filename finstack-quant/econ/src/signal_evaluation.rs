@@ -426,10 +426,18 @@ mod tests {
                 0.7639393571773871,
             ),
         ];
-        for (h, (slope, se, noise_p)) in evaluate_signals(&spec)?.horizons.iter().zip(expected) {
+        let result = evaluate_signals(&spec)?;
+        assert_eq!(result.horizons.len(), expected.len());
+        for ((h, (slope, se, noise_p)), (horizon, windows)) in result
+            .horizons
+            .iter()
+            .zip(expected)
+            .zip([(1, 240), (3, 80), (6, 40), (12, 20)])
+        {
+            assert_eq!(h.horizon, horizon);
             let estimate = &h.premia.delays[0].coefficients[1];
             assert_eq!(estimate.n_dates, 240);
-            assert_eq!(estimate.disjoint_windows, 240 / h.horizon);
+            assert_eq!(estimate.disjoint_windows, windows);
             assert_eq!(estimate.kernel, HacKernel::Parzen);
             close(estimate.mean, slope);
             close(estimate.std_error, se);
@@ -576,13 +584,45 @@ mod tests {
             assert_eq!(d.spread.n_dates, 12);
             assert!(d.spread.mean.is_some() && d.spread.p_value.is_none());
         }
-        for row in &h.outcomes {
-            let start = row.period + row.delay as i32;
-            let b = (start + 1..=start + 12)
-                .map(|t| 1. + 0.005 * (t % 5) as f64)
-                .product::<f64>()
-                - 1.;
-            close(row.benchmark, b);
+        // Twelve-month benchmark products tabulated by decision
+        // and delay from the independent five-month release cycle.
+        let benchmarks = [
+            (0, 0, 0.12097192219657638),
+            (0, 2, 0.14333503871741815),
+            (3, 0, 0.12643846179056006),
+            (3, 2, 0.12097192219657638),
+            (6, 0, 0.13212587167116885),
+            (6, 2, 0.12643846179056006),
+            (9, 0, 0.10987319029364007),
+            (9, 2, 0.13212587167116885),
+            (12, 0, 0.14333503871741815),
+            (12, 2, 0.10987319029364007),
+            (15, 0, 0.12097192219657638),
+            (15, 2, 0.14333503871741815),
+            (18, 0, 0.12643846179056006),
+            (18, 2, 0.12097192219657638),
+            (21, 0, 0.13212587167116885),
+            (21, 2, 0.12643846179056006),
+            (24, 0, 0.10987319029364007),
+            (24, 2, 0.13212587167116885),
+            (27, 0, 0.14333503871741815),
+            (27, 2, 0.10987319029364007),
+            (30, 0, 0.12097192219657638),
+            (30, 2, 0.14333503871741815),
+            (33, 0, 0.12643846179056006),
+            (33, 2, 0.12097192219657638),
+        ];
+        assert_eq!(h.outcomes.len(), 96);
+        for (period, delay, value) in benchmarks {
+            let rows: Vec<_> = h
+                .outcomes
+                .iter()
+                .filter(|r| r.period == period && r.delay == delay)
+                .collect();
+            assert_eq!(rows.len(), 4);
+            for row in rows {
+                close(row.benchmark, value);
+            }
         }
         spec.returns
             .retain(|r| r.entity != "Index" || r.period != 1);

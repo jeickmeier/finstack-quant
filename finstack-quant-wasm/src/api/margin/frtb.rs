@@ -32,7 +32,9 @@ use wasm_bindgen::prelude::*;
 /// await init();
 /// const sens = new margin.FrtbSensitivities("USD");
 /// sens.addGirrDelta("USD", "USD-OIS", "5Y", 100_000);
-/// new margin.FrtbSbaEngine().calculate(sens).total; // capital charge in USD
+/// // MAR21.42 gives the five-year GIRR tenor an unrelieved 1.1 weight.
+/// const charge = new margin.FrtbSbaEngine().calculate(sens);
+/// if (!(Math.abs(charge.total - 110000) < 1e-9)) throw new Error("Unexpected GIRR charge");
 /// ```
 #[wasm_bindgen(js_name = FrtbSensitivities)]
 #[derive(Clone)]
@@ -577,7 +579,11 @@ impl JsFrtbSensitivities {
 /// engine.scenarios; // ["low", "high"]
 /// const sens = new margin.FrtbSensitivities("USD");
 /// sens.addGirrDelta("USD", "USD-OIS", "5Y", 100_000);
-/// engine.calculate(sens).binding_scenario;
+/// // One tenor has no correlation terms, so the first scenario wins the tie.
+/// const charge = engine.calculate(sens);
+/// if (!(charge.binding_scenario === "low" && Math.abs(charge.total - 110000) < 1e-9)) {
+///   throw new Error("Unexpected GIRR scenario or charge");
+/// }
 /// ```
 #[wasm_bindgen(js_name = FrtbSbaEngine)]
 pub struct JsFrtbSbaEngine {

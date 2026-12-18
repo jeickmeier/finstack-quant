@@ -52,15 +52,9 @@ fn test_ytw_equals_ytm_for_non_callable_bond_from_price() {
     let ytm = *result.measures.get("ytm").unwrap();
     let ytw = *result.measures.get("ytw").unwrap();
 
-    // For a non-callable bond, YTW should collapse to YTM (same cashflows/price)
-    assert!(ytw.is_finite());
-    // YTW must equal YTM exactly: same cashflows, same price, no optionality to exercise
-    assert!(
-        (ytw - ytm).abs() <= 1e-10,
-        "expected YTW == YTM for non-callable bond, got ytm={} ytw={}",
-        ytm,
-        ytw
-    );
+    // T+1, ten semiannual 5% coupons on the contractual 30/360 grid.
+    assert!((ytm - 0.0511461354313012).abs() < 1e-10, "{ytm}");
+    assert!((ytw - 0.0511461354313012).abs() < 1e-10, "{ytw}");
 }
 
 #[test]
@@ -92,7 +86,7 @@ fn test_ytw_tracks_quoted_price_not_model_pv() {
 
     // Compute model PV for reference (should differ from at least one of the quoted prices)
     let pv = bond.value(&market, as_of).unwrap().amount();
-    assert!(pv.is_finite());
+    assert!((pv - 108.87143581540825).abs() < 1e-9, "{pv}");
 
     // Two different quoted clean prices with the same curves
     bond.instrument_pricing_overrides =
@@ -119,26 +113,21 @@ fn test_ytw_tracks_quoted_price_not_model_pv() {
         .unwrap();
     let ytw_high = *result_high.measures.get("ytw").unwrap();
 
-    // YTW must respond to the quoted price overrides, not stay tied to model PV.
+    // Ten USD 2 coupons plus principal, one day of 30/360 accrued.
+    assert!((ytw_low - 0.05147473300509575).abs() < 1e-10, "{ytw_low}");
     assert!(
-        (ytw_low - ytw_high).abs() > 1e-4,
-        "expected YTW to differ for misaligned quoted prices; pv={} ytw_low={} ytw_high={}",
-        pv,
-        ytw_low,
-        ytw_high
+        (ytw_high - 0.029174516605184886).abs() < 1e-10,
+        "{ytw_high}"
     );
 }
 
 #[test]
 fn test_ytw_off_cycle_call_uses_dirty_street_redemption() {
-    use finstack_quant_cashflows::CashflowProvider;
-    use finstack_quant_cashflows::accrual::accrued_interest_amount;
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
-    use finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::price_from_ytm;
 
     let as_of = date!(2025 - 01 - 01);
-    let quote_date = as_of;
+
     let call_date = date!(2027 - 04 - 01);
     let mut bond = Bond::fixed(
         "YTW-OFF-CYCLE-CALL",
@@ -150,10 +139,6 @@ fn test_ytw_off_cycle_call_uses_dirty_street_redemption() {
         "USD-OIS",
     )
     .unwrap();
-    bond.settlement_convention = None;
-    bond.instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.01);
     bond.call_put = Some(CallPutSchedule {
         calls: vec![CallPut {
             start: call_date,
@@ -188,39 +173,12 @@ fn test_ytw_off_cycle_call_uses_dirty_street_redemption() {
         .unwrap();
     let ytw = result.measures["ytw"];
 
-    let all_flows = bond.dated_cashflows(&market, as_of).unwrap();
-    let schedule = bond.cashflow_schedule(&market, as_of).unwrap();
-    let accrued_on_call = accrued_interest_amount(&schedule, call_date, &bond.accrual_config())
-        .unwrap()
-        .amount();
-    let mut call_flows = all_flows
-        .iter()
-        .copied()
-        .filter(|(date, _)| *date > quote_date && *date <= call_date)
-        .collect::<Vec<_>>();
-    call_flows.push((
-        call_date,
-        Money::new(1_000_000.0 + accrued_on_call, Currency::USD).expect("valid money fixture"),
-    ));
-
-    let repriced_dirty = price_from_ytm(&bond, &call_flows, quote_date, ytw).unwrap();
-    assert!(
-        (repriced_dirty - 1_050_000.0).abs() < 1e-6,
-        "YTW should reprice off-cycle street call flows (including accrued) to 1,050,000: ytw={ytw}, repriced={repriced_dirty}"
-    );
+    // T+1 dirty price USD 1,050,138.888889. Four USD 25,000 coupons,
+    // then USD 1,012,500 on April 1. Semiannual US 30/360 IRR.
+    assert!((ytw - 0.026935163166637688).abs() < 1e-12, "{ytw}");
 }
 
-/// YTW for a simple FRN without optionality.
-///
-/// Note: Unlike fixed-rate bonds, FRN YTW and YTM may differ due to how
-/// floating cashflows are projected. This is acknowledged in the YTW
-/// documentation: "for floating-rate...structures, this calculator still
-/// computes a well-defined 'worst-case cashflow-implied yield'...but this
-/// is NOT the standard FRN quoting convention."
-///
-/// For FRNs, the standard market measure is **discount margin (DM)**, not YTW.
-/// This test verifies YTM and YTW are both finite and well-behaved, but allows
-/// for small differences due to implementation details.
+/// Projected quarterly SOFR coupons with a fixed December 30 first reset.
 #[test]
 fn test_ytw_floating_bond_matches_ytm_from_price() {
     use finstack_quant_core::currency::Currency;
@@ -295,11 +253,8 @@ fn test_ytw_floating_bond_matches_ytm_from_price() {
     )
     .unwrap();
 
-    // Use model PV to back out a clean price quote consistent with the curves.
-    let pv = bond.value(&market, as_of).unwrap().amount();
-    let clean_px = pv / notional.amount() * 100.0;
     bond.instrument_pricing_overrides =
-        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(clean_px);
+        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(100.0);
 
     let result = bond
         .price_with_metrics(
@@ -312,24 +267,10 @@ fn test_ytw_floating_bond_matches_ytm_from_price() {
     let ytm = *result.measures.get("ytm").unwrap();
     let ytw = *result.measures.get("ytw").unwrap();
 
-    // Both metrics should be finite and in a reasonable range
-    assert!(ytm.is_finite() && ytw.is_finite());
-    assert!(
-        ytm > -0.5 && ytm < 0.5,
-        "YTM should be in reasonable range, got {}",
-        ytm
-    );
-    assert!(
-        ytw > -0.5 && ytw < 0.5,
-        "YTW should be in reasonable range, got {}",
-        ytw
-    );
-
-    // For FRNs, YTW may differ from YTM due to how floating cashflows are
-    // projected vs how they're filtered in the YTW candidate scan.
-    // The standard market convention for FRN valuation is discount margin (DM),
-    // not YTW. We verify both yields are finite but don't enforce equality.
-    // Fixed-rate and amortizing bonds (see other tests) do enforce YTW == YTM.
+    // Quarterly ACT/360 IRR of the eight projected payments, using
+    // the log-linear forward discount factors and T+1 dirty quote.
+    assert!((ytm - 0.04739635037471901).abs() < 1e-10, "{ytm}");
+    assert!((ytw - 0.04739635037471901).abs() < 1e-10, "{ytw}");
 }
 
 /// YTW for a plain amortizing bond without optionality should also reduce to
@@ -395,10 +336,8 @@ fn test_ytw_amortizing_bond_matches_ytm_from_price() {
         .build()
         .expect("amortizing bond construction should succeed in test");
 
-    let pv = bond.value(&market, as_of).unwrap().amount();
-    let clean_px = pv / notional.amount() * 100.0;
     bond.instrument_pricing_overrides =
-        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(clean_px);
+        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(100.0);
 
     let result = bond
         .price_with_metrics(
@@ -411,23 +350,14 @@ fn test_ytw_amortizing_bond_matches_ytm_from_price() {
     let ytm = *result.measures.get("ytm").unwrap();
     let ytw = *result.measures.get("ytw").unwrap();
 
-    assert!(ytm.is_finite() && ytw.is_finite());
-    assert!(
-        (ytw - ytm).abs() <= 1e-6,
-        "expected amortizing YTW ≈ YTM when no optionality is present, got ytm={} ytw={}",
-        ytm,
-        ytw
-    );
+    // Unbroken semiannual 30/360 periods. Par IRR stays at coupon
+    // after half the principal amortizes on January 1, 2026.
+    assert!((ytm - 0.05).abs() < 1e-10, "{ytm}");
+    assert!((ytw - 0.05).abs() < 1e-10, "{ytw}");
 }
 
-/// Characterization test: pins the YTW for `Bond::example_callable()` so that the
-/// `enumerate_exit_paths` extraction refactor is provably behavior-preserving.
-///
-/// The bond has three call dates (2027-01-15 at 103%, 2029-01-15 at 101%,
-/// 2031-01-15 at 100%) and matures 2034-01-15. For the pinned 102% clean
-/// price quote, the worst-yield path is the 2031-01-15 call at 100% (par
-/// redemption with fewer accruing periods than holding to maturity), which
-/// is what the recorded YTW (0.046139633912627) reflects.
+/// At 102 clean the lowest yield is the 2031 par call. Its 30/360 IRR
+/// uses T+2 on January 17, 2025 and twelve weekend-adjusted coupons.
 #[test]
 fn test_ytw_characterization_example_callable() {
     use finstack_quant_core::market_data::context::MarketContext;
@@ -469,11 +399,5 @@ fn test_ytw_characterization_example_callable() {
 
     let ytw = *result.measures.get("ytw").expect("ytw should be present");
 
-    // Value recorded on first run (2025-01-15 as_of, 102% clean price, flat 4% curve).
-    // Must remain bit-identical after the enumerate_exit_paths extraction refactor.
-    const EXPECTED_YTW: f64 = 0.046_139_633_912_627;
-    assert!(
-        (ytw - EXPECTED_YTW).abs() < 1e-9,
-        "YTW changed after refactor: expected {EXPECTED_YTW:.15}, got {ytw:.15}"
-    );
+    assert!((ytw - 0.04613963391263476).abs() < 1e-9, "{ytw}");
 }

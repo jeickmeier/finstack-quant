@@ -136,10 +136,8 @@ fn payment_lag_affects_pv() {
 
     let leg_eur_lag = leg_eur_pay(base, maturity);
 
-    let mut swap_with_lag =
-        XccySwap::new("XCCY-WITH-LAG", leg_with_lag, leg_eur_lag, Currency::USD)
-            .with_notional_exchange(NotionalExchange::None);
-    swap_with_lag.allow_calendar_fallback = true;
+    let swap_with_lag = XccySwap::new("XCCY-WITH-LAG", leg_with_lag, leg_eur_lag, Currency::USD)
+        .with_notional_exchange(NotionalExchange::None);
 
     let market = market_with_fx();
     let pv_no_lag = swap_no_lag.value(&market, base).unwrap().amount();
@@ -166,9 +164,8 @@ fn near_expiry_swap_prices_correctly() {
     let leg_usd = leg_usd_receive(start, maturity);
     let leg_eur = leg_eur_pay(start, maturity);
 
-    let mut swap = XccySwap::new("XCCY-NEAR-EXPIRY", leg_usd, leg_eur, Currency::USD)
+    let swap = XccySwap::new("XCCY-NEAR-EXPIRY", leg_usd, leg_eur, Currency::USD)
         .with_notional_exchange(NotionalExchange::InitialAndFinal);
-    swap.allow_calendar_fallback = true;
 
     let market = market_with_fx();
     let pv = swap.value(&market, base).unwrap();
@@ -188,9 +185,8 @@ fn same_day_settled_swap_returns_zero_pv() {
     let leg_usd = leg_usd_receive(start, maturity);
     let leg_eur = leg_eur_pay(start, maturity);
 
-    let mut swap = XccySwap::new("XCCY-EXPIRED", leg_usd, leg_eur, Currency::USD)
+    let swap = XccySwap::new("XCCY-EXPIRED", leg_usd, leg_eur, Currency::USD)
         .with_notional_exchange(NotionalExchange::None);
-    swap.allow_calendar_fallback = true;
 
     let market = market_with_fx();
     let pv = swap.value(&market, base).unwrap();
@@ -319,9 +315,8 @@ fn long_dated_swap_prices_with_many_periods() {
     let leg_usd = leg_usd_receive(base, maturity);
     let leg_eur = leg_eur_pay(base, maturity);
 
-    let mut swap = XccySwap::new("XCCY-10Y", leg_usd, leg_eur, Currency::USD)
+    let swap = XccySwap::new("XCCY-10Y", leg_usd, leg_eur, Currency::USD)
         .with_notional_exchange(NotionalExchange::InitialAndFinal);
-    swap.allow_calendar_fallback = true;
 
     let market = market_with_extended_curves();
     let pv = swap.value(&market, base).unwrap();
@@ -403,14 +398,14 @@ fn receive_vs_pay_legs_have_opposite_signs() {
     let pv_receive = swap_usd_receive.value(&market, base).unwrap().amount();
     let pv_pay = swap_usd_pay.value(&market, base).unwrap().amount();
 
-    // Flipping all sides should negate the PV
+    // QuantLib US settlement/SOFR and TARGET dates, four quarterly
+    // ACT/360 payments and 1.10 EURUSD. Leg PVs are USD 19,799.36647
+    // and EUR 13,398.51144 before the spot conversion.
     assert!(
-        (pv_receive + pv_pay).abs() < 1e-6,
-        "Flipping sides should negate PV: receive={}, pay={}, sum={}",
-        pv_receive,
-        pv_pay,
-        pv_receive + pv_pay
+        (pv_receive - 5_061.003_883_878_688).abs() < 1e-6,
+        "{pv_receive}"
     );
+    assert!((pv_pay - (-5_061.003_883_878_688)).abs() < 1e-6, "{pv_pay}");
 }
 
 #[test]

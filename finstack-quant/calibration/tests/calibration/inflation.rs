@@ -10,7 +10,7 @@ use finstack_quant_calibration::quotes::QuoteId;
 use finstack_quant_calibration::{CalibrationConfig, CalibrationMethod};
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DateExt, DayCount, DayCountContext};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::{
     InflationIndex, InflationLag, InflationObservation, SeriesInterpolation,
@@ -165,7 +165,7 @@ fn calibrated_market(index: Option<InflationIndex>, base_cpi: f64) -> (MarketCon
 
 #[test]
 fn inflation_curve_origin_is_independent_of_contract_lag() {
-    let (ctx, _, maturity) = calibrated_market(None, 100.0);
+    let (ctx, _, _) = calibrated_market(None, 100.0);
     let curve = ctx.get_inflation_curve("USD-CPI").expect("inflation curve");
     let reference_date = time::macros::date!(2024 - 01 - 01);
     assert_eq!(curve.base_date(), reference_date);
@@ -173,12 +173,8 @@ fn inflation_curve_origin_is_independent_of_contract_lag() {
         curve.cpi_on_date(reference_date).expect("reference CPI"),
         100.0
     );
-    let month_start = maturity.replace_day(1).expect("month start");
-    let anchor0 = month_start.add_months(-3).expect("valid date shift");
-    let anchor1 = month_start.add_months(-2).expect("valid date shift");
-    let expected_t = DayCount::Act365F
-        .year_fraction(reference_date, anchor1, DayCountContext::default())
-        .expect("clock");
+    // Jan 15 with 3M lag uses Oct/Nov 2029. ACT/365F from Jan 1 2024.
+    let expected_t = 5.838356164383562;
     assert_eq!(curve.knots().first().copied(), Some(0.0));
     assert_eq!(curve.knots().len(), 2);
     approx_eq(
@@ -188,16 +184,18 @@ fn inflation_curve_origin_is_independent_of_contract_lag() {
         "lagged pillar time",
     );
 
-    let cpi0 = curve.cpi_on_date(anchor0).expect("first CPI");
-    let cpi1 = curve.cpi_on_date(anchor1).expect("second CPI");
-    let weight =
-        f64::from(maturity.day() - 1) / f64::from(maturity.month().length(maturity.year()));
-    let reference_end = cpi0 + weight * (cpi1 - cpi0);
-    let expected = 100.0 * 1.02_f64.powi(5);
-    assert!(
-        (reference_end - expected).abs() < 1e-7,
-        "{reference_end} vs {expected}"
-    );
+    // Zero-coupon redemption 110.40808032 at a 14/31 blend of
+    // October and November. Solve for the two linear CPI anchors offline.
+    for (date, expected) in [
+        (time::macros::date!(2029 - 10 - 01), 110.33915263576158),
+        (time::macros::date!(2029 - 11 - 01), 110.4917782222895),
+    ] {
+        let actual = curve.cpi_on_date(date).expect("CPI");
+        assert!(
+            (actual - expected).abs() < 1e-7,
+            "{date}: {actual} vs {expected}"
+        );
+    }
 }
 
 #[test]
@@ -299,7 +297,7 @@ fn b17_inflation_calibration_matches_observed_and_explicit_base_cpi() {
         .to_vec(),
     )
     .unwrap();
-    let reference_cpi = 300.0 + 3.0 * 14.0 / 31.0;
+    let reference_cpi = 301.35483870967744;
     let (explicit, _, _) = calibrated_market(None, reference_cpi);
     let (observed, _, _) = calibrated_market(Some(index), reference_cpi);
     let left = explicit
@@ -311,11 +309,22 @@ fn b17_inflation_calibration_matches_observed_and_explicit_base_cpi() {
     assert_eq!(left.base_date(), date!(2024 - 01 - 01));
     assert_eq!(left.base_date(), right.base_date());
     assert_eq!(left.knots(), right.knots());
-    for t in [0.0, 0.1, 1.0, 3.0, 5.0] {
-        assert!(
-            (left.cpi(t).unwrap() - right.cpi(t).unwrap()).abs() < 1e-9,
-            "{t}"
-        );
+    // Source origin stays at 100. The contractual base blends 300 and
+    // 303 with weight 14/31. Apply five years of 2% to that denominator.
+    for (t, expected) in [
+        (0.0, 100.0),
+        (0.1, 104.01810944727234),
+        (1.0, 140.18109447272343),
+        (3.0, 220.54328341817023),
+        (5.0, 300.90547236361704),
+    ] {
+        for curve in [&left, &right] {
+            let actual = curve.cpi(t).unwrap();
+            assert!(
+                (actual - expected).abs() < 1e-9,
+                "{t}: {actual} vs {expected}"
+            );
+        }
     }
 }
 
@@ -344,7 +353,7 @@ fn lag_calibration_market() -> MarketContext {
         .insert(
             DiscountCurve::builder("GBP-SONIA")
                 .base_date(time::macros::date!(2025 - 01 - 15))
-                .knots([(0.0, 1.0), (10.0, (-0.03_f64 * 10.0).exp())])
+                .knots([(0.0, 1.0), (10.0, 0.7408182206817179)])
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
                 .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -529,7 +538,7 @@ fn inflation_month_lags_preserve_leap_day_and_monthly_anchor_contracts() {
         .insert(
             DiscountCurve::builder("GBP-SONIA")
                 .base_date(base)
-                .knots([(0.0, 1.0), (10.0, (-0.03_f64 * 10.0).exp())])
+                .knots([(0.0, 1.0), (10.0, 0.7408182206817179)])
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
                 .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -553,11 +562,11 @@ fn inflation_month_lags_preserve_leap_day_and_monthly_anchor_contracts() {
         ),
     );
     let source_origin = time::macros::date!(2024 - 01 - 01);
-    for (lag, origin, anchor) in [
-        ("1M", source_origin, time::macros::date!(2032 - 01 - 01)),
-        ("00M", source_origin, time::macros::date!(2032 - 02 - 01)),
-        ("0M", source_origin, time::macros::date!(2032 - 02 - 01)),
-        ("none", source_origin, time::macros::date!(2032 - 02 - 01)),
+    for (lag, origin, expected) in [
+        ("1M", source_origin, 8.005479452054795),
+        ("00M", source_origin, 8.09041095890411),
+        ("0M", source_origin, 8.09041095890411),
+        ("none", source_origin, 8.09041095890411),
     ] {
         let mut params = lag_calibration_params(lag, CalibrationMethod::Bootstrap);
         params.base_date = base;
@@ -571,9 +580,6 @@ fn inflation_month_lags_preserve_leap_day_and_monthly_anchor_contracts() {
         assert!(report.success, "{lag}: {report:?}");
         let curve = calibrated.get_inflation_curve("UK-RPI").expect("curve");
         assert_eq!(curve.base_date(), origin, "{lag}");
-        let expected = DayCount::Act365F
-            .year_fraction(origin, anchor, DayCountContext::default())
-            .expect("pillar clock");
         assert_eq!(curve.knots().last().copied(), Some(expected), "{lag}");
     }
 }

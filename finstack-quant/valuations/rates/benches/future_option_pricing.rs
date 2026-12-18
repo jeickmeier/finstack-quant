@@ -78,6 +78,16 @@ fn assert_lattice_terms(terms: &FutureOptionTerms, as_of: Date) {
     assert!(terms.exercise.is_none());
 }
 
+// Independent QuantLib futures-option references. Black-Scholes with the
+// same flat risk-free and dividend curves (DF 0.90 at 2 years) has zero
+// futures drift. Leisen-Reimer trees use odd node counts and ±0.01 price
+// shifts for cash delta. Allow roundoff accumulated in lattice rollback.
+const CASH_PV: f64 = 7.387_886_173_398_37;
+const AMERICAN: [(usize, f64, f64); 2] = [
+    (201, 7.471_577_366_063_001, 0.521_399_556_403_290_3),
+    (401, 7.471_502_367_187_511, 0.521_436_995_035_129_4),
+];
+
 fn bench_future_option_european(c: &mut Criterion) {
     let mut group = c.benchmark_group("ir_future_option_european");
     group.bench_function("black76", |b| {
@@ -95,7 +105,7 @@ fn bench_future_option_european(c: &mut Criterion) {
                     .expect("European Black-76 PV")
             },
             |pv| {
-                assert!(pv.amount().is_finite());
+                assert!((pv.amount() - CASH_PV).abs() < 1e-12);
                 assert_eq!(pv.currency(), Currency::USD);
             },
         );
@@ -105,7 +115,7 @@ fn bench_future_option_european(c: &mut Criterion) {
 
 fn bench_future_option_american(c: &mut Criterion) {
     let mut group = c.benchmark_group("ir_future_option_american");
-    for steps in [201_usize, 401] {
+    for (steps, expected_pv, _) in AMERICAN {
         group.throughput(Throughput::Elements(steps as u64));
         group.bench_with_input(BenchmarkId::from_parameter(steps), &steps, |b, _| {
             let market = market();
@@ -131,7 +141,7 @@ fn bench_future_option_american(c: &mut Criterion) {
                         .expect("American future-delivery lattice PV")
                 },
                 |pv| {
-                    assert!(pv.amount().is_finite());
+                    assert!((pv.amount() - expected_pv).abs() < 1e-9);
                     assert_eq!(pv.currency(), Currency::USD);
                 },
             );
@@ -142,7 +152,7 @@ fn bench_future_option_american(c: &mut Criterion) {
 
 fn bench_future_option_american_greeks(c: &mut Criterion) {
     let mut group = c.benchmark_group("ir_future_option_american_greeks");
-    for steps in [201_usize, 401] {
+    for (steps, _, expected_delta) in AMERICAN {
         group.bench_function(format!("cash_delta_{steps}"), |b| {
             let market = market();
             let as_of = as_of();
@@ -161,7 +171,7 @@ fn bench_future_option_american_greeks(c: &mut Criterion) {
                         )
                         .expect("American future-delivery lattice delta")
                 },
-                |delta| assert!(delta.is_finite()),
+                |delta| assert!((delta - expected_delta).abs() < 1e-8),
             );
         });
     }
@@ -196,17 +206,11 @@ fn bench_future_option_terms_lattice(c: &mut Criterion) {
                     .expect("American future-delivery terms PV")
             },
             |pv| {
-                assert!(pv.is_finite());
+                assert!((pv - 7.471_502_367_187_511).abs() < 1e-9);
                 let finer = terms
                     .npv_raw(&id, &finer_config, Some(0.20), &market, as_of)
-                    .expect("801-step convergence reference");
-                assert!(finer.is_finite());
-                // Fixed before measurement: this smooth ATM fixture must agree
-                // within 0.1% when the lattice resolution is doubled.
-                assert!(
-                    (pv - finer).abs() <= 1.0e-3 * finer.abs().max(1.0),
-                    "401/801-step lattice convergence: {pv} vs {finer}"
-                );
+                    .expect("801-step lattice");
+                assert!((finer - 7.471_466_859_445_373).abs() < 1e-9);
             },
         );
     });
@@ -236,10 +240,7 @@ fn bench_future_option_american_cash(c: &mut Criterion) {
             |pv| {
                 assert!(pv.amount().is_finite());
                 assert_eq!(pv.currency(), Currency::USD);
-                let european = european_option()
-                    .value(&market, as_of)
-                    .expect("European cash control");
-                assert!((pv.amount() - european.amount()).abs() < 1.0e-12);
+                assert!((pv.amount() - CASH_PV).abs() < 1e-12);
             },
         );
     });

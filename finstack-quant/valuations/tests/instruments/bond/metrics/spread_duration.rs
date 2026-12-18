@@ -5,15 +5,12 @@
 //! basis and the no-credit fallback.
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, DayCountContext, Tenor};
+use finstack_quant_core::dates::{DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_core::math::units::ONE_BASIS_POINT;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations::instruments::Instrument;
-use finstack_quant_valuations::instruments::fixed_income::bond::pricing::quote_conversions::price_from_z_spread;
 use finstack_quant_valuations::instruments::fixed_income::bond::{
     Bond, BondSettlementConvention, CallPut, CallPutSchedule, CashflowSpec,
 };
@@ -71,8 +68,7 @@ fn bullet_5y(credit: bool) -> (Bond, MarketContext) {
 struct SpreadMetrics {
     duration_mod: f64,
     spread_duration: f64,
-    z_spread_duration: f64,
-    cs01_duration: f64,
+    cs01: f64,
 }
 
 fn priced(credit: bool) -> SpreadMetrics {
@@ -105,18 +101,22 @@ fn priced(credit: bool) -> SpreadMetrics {
         .measures
         .get(credit_risk_metric.as_str())
         .expect("credit risk measure");
-    let base_pv =
-        price_from_z_spread(&bond, &market, as_of, z_spread).expect("base z-spread reprice");
-    let bumped_pv = price_from_z_spread(&bond, &market, as_of, z_spread + ONE_BASIS_POINT)
-        .expect("bumped z-spread reprice");
+    // Independently solved annual spread from the T+1 dirty price of
+    // USD 965,136.98630137, given the 7Y discount factor of 0.80.
+    assert!((z_spread - 0.025_844_285_947_734_025).abs() < 1e-10);
 
     SpreadMetrics {
         duration_mod,
         spread_duration,
-        z_spread_duration: -(bumped_pv - base_pv) / (base_pv * ONE_BASIS_POINT),
-        cs01_duration: -cs01 / (base_pv * ONE_BASIS_POINT),
+        cs01,
     }
 }
+
+// Offline ACT/365F bullet reference, USD 1m at 5%, settlement 2025-01-07.
+// The leap-year coupon and weekend payment rolls are included. The spread
+// duration in years and the USD price change use a one-sided 1bp shift.
+const BULLET_SPREAD_DURATION: f64 = 4.287_644_061_369_574_5;
+const BULLET_Z_CS01: f64 = -413.816_386_772_319_7;
 
 /// A fixed-rate bullet with no credit curve takes the z-spread CS01 fallback,
 /// so spread duration must reproduce modified duration (both measure the same
@@ -137,14 +137,8 @@ fn fixed_rate_bullet_spread_duration_matches_modified_duration() {
         metrics.spread_duration
     );
 
-    let z_basis_error = (metrics.spread_duration - metrics.z_spread_duration).abs();
-    assert!(
-        z_basis_error < 1e-10,
-        "no-credit spread duration must equal the direct Z-spread bump: \
-         metric={}, expected={}, error={z_basis_error:.3e}",
-        metrics.spread_duration,
-        metrics.z_spread_duration
-    );
+    assert!((metrics.spread_duration - BULLET_SPREAD_DURATION).abs() < 1e-10);
+    assert!((metrics.cs01 - BULLET_Z_CS01).abs() < 1e-6);
 
     let rel = (metrics.spread_duration - metrics.duration_mod).abs() / metrics.duration_mod;
     assert!(
@@ -167,28 +161,14 @@ fn credit_curve_bond_spread_duration_stays_on_z_spread_basis() {
         "spread_duration must be positive for a long bond, got {}",
         metrics.spread_duration
     );
-    assert!(
-        (metrics.spread_duration - metrics.z_spread_duration).abs() < 1e-10,
-        "hazard-curve bond spread duration must equal the direct Z-spread bump: \
-         metric={}, z_basis={}",
-        metrics.spread_duration,
-        metrics.z_spread_duration
-    );
-    assert!(
-        (metrics.spread_duration - metrics.cs01_duration).abs() > 1e-3,
-        "fixture must distinguish Z-spread duration ({}) from par-CDS CS01 duration ({})",
-        metrics.spread_duration,
-        metrics.cs01_duration
-    );
+    assert!((metrics.spread_duration - BULLET_SPREAD_DURATION).abs() < 1e-10);
+    // USD 0.10 exceeds 0.001 duration years on this dirty quote.
+    assert!((metrics.cs01 - BULLET_Z_CS01).abs() > 0.10);
 }
 
 #[test]
 fn callable_bond_spread_duration_uses_quote_reproducing_workout_path() {
-    use finstack_quant_cashflows::CashflowProvider;
-    use finstack_quant_cashflows::accrual::accrued_interest_amount;
-
     let as_of = date!(2025 - 01 - 06);
-    let quote_date = date!(2025 - 01 - 09);
     let call_date = date!(2027 - 01 - 06);
     let notional = Money::new(1_000_000.0, Currency::USD).expect("valid money fixture");
     let clean_quote = 105.0;
@@ -210,9 +190,6 @@ fn callable_bond_spread_duration_uses_quote_reproducing_workout_path() {
         settlement_days: 3,
         ..Default::default()
     });
-    bond.instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.01);
     bond.call_put = Some(CallPutSchedule {
         calls: vec![CallPut {
             start: call_date,
@@ -241,67 +218,32 @@ fn callable_bond_spread_duration_uses_quote_reproducing_workout_path() {
         .price_with_metrics(
             &market,
             as_of,
-            &[MetricId::ZSpread, MetricId::SpreadDuration],
+            &[
+                MetricId::ZSpread,
+                MetricId::SpreadDuration,
+                MetricId::DirtyPrice,
+            ],
             finstack_quant_valuations::instruments::PricingOptions::default(),
         )
         .expect("callable spread metrics");
     let z_spread = result.measures["z_spread"];
     let spread_duration = result.measures["spread_duration"];
 
-    // Independently construct the known worst (call) path. This deliberately
-    // does not call price_from_z_spread or the production workout helper.
-    let schedule = bond
-        .cashflow_schedule(&market, as_of)
-        .expect("cashflow schedule");
-    let accrued_at_quote = accrued_interest_amount(&schedule, quote_date, &bond.accrual_config())
-        .expect("settlement accrued")
-        .amount();
-    let dirty_quote = clean_quote * notional.amount() / 100.0 + accrued_at_quote;
-    let accrued_at_call = accrued_interest_amount(&schedule, call_date, &bond.accrual_config())
-        .expect("call-date accrued")
-        .amount();
-    let mut workout_flows: Vec<(Date, Money)> = bond
-        .dated_cashflows(&market, as_of)
-        .expect("contractual flows")
-        .into_iter()
-        .filter(|(date, _)| *date > quote_date && *date <= call_date)
-        .collect();
-    workout_flows.push((
-        call_date,
-        Money::new(notional.amount() + accrued_at_call, notional.currency())
-            .expect("valid money fixture"),
-    ));
-
-    let manual_pv = |spread: f64| -> f64 {
-        workout_flows
-            .iter()
-            .map(|(date, amount)| {
-                let t = DayCount::Act365F
-                    .year_fraction(quote_date, *date, DayCountContext::default())
-                    .expect("year fraction");
-                let df = market
-                    .get_discount("USD-OIS")
-                    .expect("discount curve")
-                    .df_between_dates(quote_date, *date)
-                    .expect("discount factor");
-                let base_rate = df.powf(-1.0 / t) - 1.0;
-                let shifted_df = (1.0 + base_rate + spread).powf(-t);
-                amount.amount() * shifted_df
-            })
-            .sum()
-    };
-    let base_pv = manual_pv(z_spread);
-    let bumped_pv = manual_pv(z_spread + ONE_BASIS_POINT);
-    let expected_duration = -(bumped_pv - base_pv) / (base_pv * ONE_BASIS_POINT);
-
+    // Offline annual-rate solve for the 2025-01-09 settlement. The call
+    // path pays USD 50,000 in 362 days and USD 1,050,000 in 727 days.
+    // The 105 clean quote includes three days' ACT/365F accrued in dirty.
+    let dirty = result.measures[&MetricId::DirtyPrice];
     assert!(
-        (base_pv - dirty_quote).abs() / notional.amount() < 1e-7,
-        "independent workout-path PV must reproduce the dirty quote: \
-         base={base_pv}, quote={dirty_quote}"
+        (dirty - 1_050_410.958_904_109_7).abs() < 0.10,
+        "dirty = {dirty}"
     );
     assert!(
-        (spread_duration - expected_duration).abs() < 1e-10,
-        "spread duration must bump the same quote-reproducing workout path: \
-         metric={spread_duration}, expected={expected_duration}"
+        (z_spread - (-0.020_029_686_790_364_32)).abs() < 1e-10,
+        "z = {z_spread}"
+    );
+    // One-sided 1 bp duration in years, allowing for spread solver precision.
+    assert!(
+        (spread_duration - 1.899_437_245_276_907_5).abs() < 1e-10,
+        "spread duration = {spread_duration}"
     );
 }

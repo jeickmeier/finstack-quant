@@ -83,7 +83,7 @@ fn one_month_sofr_uses_calendar_day_weighted_arithmetic_average() {
     let rate = future
         .model_settlement_rate(&market, as_of)
         .expect("settlement rate");
-    let expected = (0.04 + 3.0 * 0.05 + 0.06) / 5.0;
+    let expected = 0.05; // Calendar-weighted 4%, 5%, 6% with weights 1, 3, 1.
     assert!((rate - expected).abs() < 1.0e-14);
 }
 
@@ -120,7 +120,7 @@ fn one_month_sofr_carries_the_prior_fixing_when_month_starts_on_weekend() {
     let rate = future
         .model_settlement_rate(&market, as_of)
         .expect("settlement rate");
-    let expected = (2.0 * 0.04 + 0.06) / 3.0;
+    let expected = 0.046_666_666_666_666_67; // Two weekend days at 4%, Monday at 6%.
     assert!((rate - expected).abs() < 1.0e-14);
 }
 
@@ -161,8 +161,8 @@ fn corra_compounds_on_actual_365_with_weekend_weights() {
     let rate = future
         .model_settlement_rate(&market, as_of)
         .expect("settlement rate");
-    let factor = (1.0 + 0.04 / 365.0) * (1.0 + 0.05 * 3.0 / 365.0) * (1.0 + 0.06 / 365.0);
-    let expected = (factor - 1.0) * 365.0 / 5.0;
+    // Decimal product of ACT/365 factors for 4%, 5%, 6% over 1, 3, 1 days.
+    let expected = 0.050_009_534_787_014_45;
     assert!((rate - expected).abs() < 1.0e-14);
 }
 
@@ -232,11 +232,10 @@ fn realized_arithmetic_observations_drop_out_of_forward_risk() {
         finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
     )
     .expect("fixings");
-    let simple_forward = |rate: f64| {
+    // Offline ACT/360 simple-quote factors to Monday and Tuesday.
+    let simple_forward = |f1, f2| {
         let mon = date!(2025 - 01 - 06);
         let f0 = 1.0;
-        let f1 = f0 / (1.0 + rate * 3.0 / 360.0);
-        let f2 = f1 / (1.0 + rate * 1.0 / 360.0);
         ForwardCurve::from_dates(
             curve_id,
             as_of,
@@ -249,13 +248,19 @@ fn realized_arithmetic_observations_drop_out_of_forward_risk() {
         .expect("simple forward curve")
     };
     let low = MarketContext::new()
-        .insert(simple_forward(0.03))
+        .insert(simple_forward(
+            0.999_750_062_484_378_8,
+            0.999_666_756_921_301_9,
+        ))
         .expect("insert market curve")
         .insert_series(fixings.clone())
         .with_published_fixings(as_of, vec![curve_id.into()])
         .expect("same-day release");
     let high = MarketContext::new()
-        .insert(simple_forward(0.05))
+        .insert(simple_forward(
+            0.999_583_506_872_136_6,
+            0.999_444_695_108_927,
+        ))
         .expect("insert market curve")
         .insert_series(fixings)
         .with_published_fixings(as_of, vec![curve_id.into()])
@@ -267,5 +272,7 @@ fn realized_arithmetic_observations_drop_out_of_forward_risk() {
     let high_rate = future
         .model_settlement_rate(&high, as_of)
         .expect("high projection");
-    assert!((high_rate - low_rate - 0.02 * 4.0 / 5.0).abs() < 1.0e-12);
+    // One day fixed at 4%, then four days projected at 3% or 5%.
+    assert!((low_rate - 0.032).abs() < 5e-13);
+    assert!((high_rate - 0.048).abs() < 5e-13);
 }

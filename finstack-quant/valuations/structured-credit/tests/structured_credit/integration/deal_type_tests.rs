@@ -43,6 +43,10 @@ fn create_minimal_tranches() -> TrancheStructure {
     TrancheStructure::new(vec![tranche]).unwrap()
 }
 
+// Monthly reference fractions were evaluated offline using 42-digit Decimal
+// twelfth roots of the specified annual survival rates. The 1e-12 absolute
+// tolerance covers floating-point conversion of rates near zero.
+
 // CLO-specific Tests
 
 #[test]
@@ -64,10 +68,7 @@ fn test_clo_default_assumptions() {
 
     assert_eq!(clo.frequency, Tenor::quarterly());
     assert!(
-        (clo.credit_model.default_spec.mdr(36).unwrap()
-            - finstack_quant_cashflows::builder::annual_to_monthly(0.02).unwrap())
-        .abs()
-            < 1e-12
+        (clo.credit_model.default_spec.mdr(36).unwrap() - 0.001_682_142_552_739_534).abs() < 1e-12
     ); // 2% CDR
     assert_eq!(clo.credit_model.recovery_spec.rate, 0.60); // 60% recovery
     assert!(matches!(
@@ -75,9 +76,7 @@ fn test_clo_default_assumptions() {
         PrepaymentModelSpec::Constant { .. }
     ));
     assert!(
-        (clo.credit_model.prepayment_spec.smm(36).unwrap()
-            - finstack_quant_cashflows::builder::annual_to_monthly(0.20).unwrap())
-        .abs()
+        (clo.credit_model.prepayment_spec.smm(36).unwrap() - 0.018_423_470_126_248_326).abs()
             < 1e-12
     ); // 20% CPR
 }
@@ -103,10 +102,7 @@ fn test_abs_default_assumptions() {
 
     assert_eq!(abs.frequency, Tenor::monthly());
     assert!(
-        (abs.credit_model.default_spec.mdr(36).unwrap()
-            - finstack_quant_cashflows::builder::annual_to_monthly(0.02).unwrap())
-        .abs()
-            < 1e-12
+        (abs.credit_model.default_spec.mdr(36).unwrap() - 0.001_682_142_552_739_534).abs() < 1e-12
     ); // 2% CDR
     assert_eq!(abs.credit_model.recovery_spec.rate, 0.45); // 45% recovery (updated)
     assert!(
@@ -141,10 +137,7 @@ fn test_rmbs_default_assumptions() {
 
     assert_eq!(rmbs.frequency, Tenor::monthly());
     assert!(
-        (rmbs.credit_model.default_spec.mdr(36).unwrap()
-            - finstack_quant_cashflows::builder::annual_to_monthly(0.006).unwrap())
-        .abs()
-            < 1e-12
+        (rmbs.credit_model.default_spec.mdr(36).unwrap() - 0.000_501_380_294_002_146).abs() < 1e-12
     ); // 0.6% CDR
     assert_eq!(rmbs.credit_model.recovery_spec.rate, 0.60); // 60% recovery
     assert_eq!(
@@ -154,9 +147,7 @@ fn test_rmbs_default_assumptions() {
         }
     );
     assert!(
-        (rmbs.credit_model.prepayment_spec.smm(36).unwrap()
-            - finstack_quant_cashflows::builder::annual_to_monthly(0.06).unwrap())
-        .abs()
+        (rmbs.credit_model.prepayment_spec.smm(36).unwrap() - 0.005_143_012_831_822_946).abs()
             < 1e-12,
         "100% PSA should reach 6% CPR by month 36"
     );
@@ -183,16 +174,11 @@ fn test_cmbs_default_assumptions() {
 
     assert_eq!(cmbs.frequency, Tenor::monthly());
     assert!(
-        (cmbs.credit_model.default_spec.mdr(36).unwrap()
-            - finstack_quant_cashflows::builder::annual_to_monthly(0.005).unwrap())
-        .abs()
-            < 1e-12
+        (cmbs.credit_model.default_spec.mdr(36).unwrap() - 0.000_417_624_589_192_991).abs() < 1e-12
     ); // 0.5% CDR
     assert_eq!(cmbs.credit_model.recovery_spec.rate, 0.65); // 65% recovery
     assert!(
-        (cmbs.credit_model.prepayment_spec.smm(121).unwrap()
-            - finstack_quant_cashflows::builder::annual_to_monthly(0.10).unwrap())
-        .abs()
+        (cmbs.credit_model.prepayment_spec.smm(121).unwrap() - 0.008_741_610_954_696_706).abs()
             < 1e-12
     ); // 10% CPR
 }

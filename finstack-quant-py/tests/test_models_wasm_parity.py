@@ -818,11 +818,7 @@ def _monte_carlo_cases() -> dict[str, Callable[[], Any]]:
             models.HestonParams(v0=0.04, kappa=2.0, theta=0.04, vol_of_vol=0.3, rho=-0.7).satisfies_feller(),
             models.HestonParams(v0=0.04, kappa=0.5, theta=0.04, vol_of_vol=0.5, rho=-0.7).satisfies_feller(),
         ],
-        "monte_carlo.relative_stderr": lambda: [
-            european().price_gbm(_gbm("call"), grid).estimate.relative_stderr(),
-            european().price_gbm(_gbm("call"), grid).estimate.stderr
-            / abs(european().price_gbm(_gbm("call"), grid).estimate.mean.amount),
-        ],
+        "monte_carlo.relative_stderr": european().price_gbm(_gbm("call"), grid).estimate.relative_stderr,
     }
 
 

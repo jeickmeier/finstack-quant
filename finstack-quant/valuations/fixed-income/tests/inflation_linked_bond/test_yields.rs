@@ -138,29 +138,20 @@ fn test_real_yield_uses_quoted_price_when_available() {
     // Act - calculate yield using explicit price vs quoted price
     let y_explicit_street = ilb.real_yield(105.0, as_of).unwrap();
 
-    // Breakeven uses market_quotes.quoted_clean_price_pct internally. `breakeven_inflation` now converts
-    // the Street-compounded real yield to annual before applying the Fisher identity,
-    // so the roundtrip must also compare in annual compounding.
-    //
-    // Convert Street real yield to annual for the consistency check:
-    //   annual = (1 + street_semi/2)^2 - 1  (for semi-annual ILB, f=2)
-    // We use the time-to-maturity for the Compounding::convert_rate path via:
-    //   real_annual = (1 + y/2)^2 - 1  (exact for any t since it goes through the DF).
-    let f = 2.0_f64; // semi-annual ILB
-    let y_explicit_annual = (1.0 + y_explicit_street / f).powf(f) - 1.0;
-
-    // The nominal yield passed to breakeven_inflation is expected in annual convention.
-    let nominal_yield = 0.03_f64; // already annual
-    let be = ilb.breakeven_inflation(nominal_yield, as_of).unwrap();
-    // Invert the annual Fisher identity: real_annual = (1 + nominal) / (1 + be) - 1
-    let y_from_breakeven_annual = (1.0 + nominal_yield) / (1.0 + be) - 1.0;
-
-    // Assert - both in annual compounding, should be consistent
+    // Independent 10-coupon ACT/ACT street yield solve at 105 clean
+    // with following payment dates. Fisher uses 3% effective nominal.
+    let be = ilb.breakeven_inflation(0.03, as_of).unwrap();
     relative_eq(
-        y_explicit_annual,
-        y_from_breakeven_annual,
+        y_explicit_street,
+        0.009_730_254_350_488_018,
         0.001,
-        "yield consistency with quoted price",
+        "quoted real yield",
+    );
+    relative_eq(
+        be,
+        0.020_050_505_088_041_293,
+        0.001,
+        "quoted annual breakeven",
     );
 }
 
@@ -250,11 +241,14 @@ fn test_breakeven_inflation_fisher_equation() {
     let as_of = d(2025, 1, 2);
 
     let real_yield_street = ilb.real_yield(100.0, as_of).unwrap();
-    // `breakeven_inflation` converts the Street-compounded real yield to annual
-    // before applying Fisher identity. Convert here for the expected value.
-    // sample_tips() uses semi-annual frequency, so f = 2.
-    let f = 2.0_f64;
-    let real_yield_annual = (1.0 + real_yield_street / f).powf(f) - 1.0;
+    // ACT/ACT coupons, weekend payments adjusted following, solved off-line
+    // at par. Apply the Fisher identity to the annual equivalent.
+    relative_eq(
+        real_yield_street,
+        0.014_999_751_323_635_846,
+        0.0001,
+        "real yield at par",
+    );
     let nominal_yield = 0.04; // 4% annual (what we pass to breakeven_inflation)
 
     // Act
@@ -263,7 +257,7 @@ fn test_breakeven_inflation_fisher_equation() {
     // Assert - Exact Fisher equation applied in annual compounding:
     // (1 + nominal_annual) = (1 + real_annual) × (1 + breakeven)
     // So: breakeven = (1 + nominal_annual) / (1 + real_annual) - 1
-    let expected_breakeven = (1.0 + nominal_yield) / (1.0 + real_yield_annual) - 1.0;
+    let expected_breakeven = 0.024_574_014_196_976_8;
     relative_eq(
         breakeven,
         expected_breakeven,

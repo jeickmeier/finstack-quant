@@ -1,20 +1,18 @@
 //! Z-spread and I-spread calculator tests.
 
-use finstack_quant_cashflows::CashflowProvider;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::{Error, InputError};
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
-use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
-use finstack_quant_valuations_core::pricer::ModelKey;
-use finstack_quant_valuations_fixed_income::bond::ZSpreadCalculator;
-use finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::price_from_oas;
+use finstack_quant_valuations_core::metrics::MetricId;
+use finstack_quant_valuations_core::pricer::{ModelKey, PricingError};
+use finstack_quant_valuations_fixed_income::BondQuoteInput;
+use finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::{
+    compute_quotes, price_from_oas,
+};
 use finstack_quant_valuations_fixed_income::bond::{
     Bond, BondSettlementConvention, CallPut, CallPutSchedule,
 };
-use std::sync::Arc;
 use time::macros::date;
 
 #[test]
@@ -55,22 +53,19 @@ fn test_z_spread_discount_bond() {
         )
         .unwrap();
     let z = *result.measures.get("z_spread").unwrap();
-    assert!(z > 0.0); // Discount bond has positive spread
+    assert!((z - 0.016585069200327984).abs() < 1e-10, "{z}");
 }
 
 #[test]
 fn test_z_spread_reports_bond_compounding_spread() {
-    use finstack_quant_core::dates::{DayCount, DayCountContext};
+    use finstack_quant_core::dates::DayCount;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
 
     let as_of = date!(2025 - 01 - 01);
     let maturity = date!(2030 - 01 - 01);
     let notional = Money::new(1_000_000.0, Currency::USD).expect("valid money fixture");
-    let base_zero_rate = 0.03_f64;
     let target_z = 0.01_f64;
-    let years = DayCount::Act365F
-        .year_fraction(as_of, maturity, DayCountContext::default())
-        .unwrap();
+    let years = 5.002739726027397;
     let mut bond = Bond::fixed(
         "ZSPR-COMPOUNDING",
         notional,
@@ -89,8 +84,8 @@ fn test_z_spread_reports_bond_compounding_spread() {
     .expect("finite test coupon");
     bond.quote_compounding =
         finstack_quant_core::math::Compounding::Periodic(std::num::NonZeroU32::MIN);
-    bond.settlement_convention = None;
-    let base_df = (1.0 + base_zero_rate).powf(-years);
+    // Annual 3% base zero over 1,826 ACT/365F days.
+    let base_df = 0.8625389305483895;
 
     let curve = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
@@ -103,27 +98,9 @@ fn test_z_spread_reports_bond_compounding_spread() {
     let market = finstack_quant_core::market_data::context::MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
-    let target_dirty = bond
-        .cashflow_schedule(&market, as_of)
-        .unwrap()
-        .into_flows()
-        .into_iter()
-        .filter(|flow| flow.get_date() > as_of)
-        .map(|flow| {
-            let t = DayCount::Act365F
-                .year_fraction(as_of, flow.get_date(), DayCountContext::default())
-                .unwrap();
-            let df_base = market
-                .get_discount("USD-OIS")
-                .unwrap()
-                .df_between_dates(as_of, flow.get_date())
-                .unwrap();
-            let base_rate = df_base.powf(-1.0 / t) - 1.0;
-            flow.get_amount().amount() * (1.0 + base_rate + target_z).powf(-t)
-        })
-        .sum::<f64>();
-    bond.instrument_pricing_overrides = InstrumentPricingOverrides::default()
-        .with_quoted_clean_price_pct(100.0 * target_dirty / notional.amount());
+    // T+1 to maturity is exactly five ACT/365F years at an annual 4%.
+    bond.instrument_pricing_overrides =
+        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(82.19271067593517);
 
     let result = bond
         .price_with_metrics(
@@ -439,7 +416,6 @@ fn test_oas_metric_uses_tree_discount_curve_override() {
         "USD-OIS",
     )
     .unwrap();
-    bond.settlement_convention = None;
     bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
     bond.instrument_pricing_overrides
         .model_config
@@ -528,10 +504,6 @@ fn test_embedded_option_value_uses_solved_oas_and_holder_sign() {
     )
     .unwrap();
     bond.settlement_convention = None;
-    bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
-    bond.instrument_pricing_overrides
-        .model_config
-        .hw1f_mean_reversion = Some(0.03);
     bond.call_put = Some(CallPutSchedule {
         calls: vec![CallPut {
             start: date!(2028 - 01 - 01),
@@ -569,21 +541,12 @@ fn test_embedded_option_value_uses_solved_oas_and_holder_sign() {
     let oas = result.measures["oas"];
     let actual = result.measures["embedded_option_value"];
 
-    let mut straight_bond = bond.clone();
-    straight_bond.call_put = None;
-    let expected = price_from_oas(&bond, &market, as_of, ModelKey::Tree, oas)
-        .expect("callable OAS price")
-        - price_from_oas(&straight_bond, &market, as_of, ModelKey::Tree, oas)
-            .expect("straight OAS price");
-
-    assert!(
-        (actual - expected).abs() < 1e-6,
-        "embedded option value should be holder-view model price difference at solved OAS: actual={actual}, expected={expected}, oas={oas}"
-    );
-    assert!(
-        actual < 0.0,
-        "callable bond embedded option value should be negative from holder perspective, got {actual}"
-    );
+    // Independent Hull–White forward state prices with moment matching and
+    // Euler–Maclaurin boundary correction, QuantLib Fed payment dates. The
+    // Saturday call includes USD 25,000 accrued ahead of Monday payment.
+    // Clean 103, no settlement lag. Spread is decimal and holder value is USD.
+    assert!((oas - 0.003_817_377_093_587_538).abs() < 1e-11, "{oas}");
+    assert!((actual - -79_097.640_428_040_09).abs() < 1e-6, "{actual}");
 }
 
 #[test]
@@ -607,10 +570,6 @@ fn test_embedded_option_value_uses_as_of_oas_pricing_basis() {
         settlement_days: 3,
         ..Default::default()
     });
-    bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
-    bond.instrument_pricing_overrides
-        .model_config
-        .hw1f_mean_reversion = Some(0.03);
     bond.call_put = Some(CallPutSchedule {
         calls: vec![CallPut {
             start: date!(2028 - 01 - 02),
@@ -654,12 +613,20 @@ fn test_embedded_option_value_uses_as_of_oas_pricing_basis() {
         .expect("embedded option value should compute");
     let actual = result.measures["embedded_option_value"];
 
-    let mut straight_bond = bond.clone();
-    straight_bond.call_put = None;
-    let expected = price_from_oas(&bond, &market, as_of, ModelKey::Tree, quoted_oas)
-        .expect("callable as-of OAS price")
-        - price_from_oas(&straight_bond, &market, as_of, ModelKey::Tree, quoted_oas)
-            .expect("straight as-of OAS price");
+    // With a fixed OAS the as-of option value is independent of settlement.
+    bond.settlement_convention = None;
+    let same_day = bond
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::EmbeddedOptionValue],
+            Default::default(),
+        )
+        .expect("same-day settlement");
+    // NumPy forward Arrow–Debreu weights, independently fitted BDT simple
+    // rates on 84 aligned steps, 65 bp OAS and USD 1,025,000 dirty strike.
+    let expected = -32_529.921_049_319_57;
+    assert!((same_day.measures["embedded_option_value"] - expected).abs() < 1e-6);
 
     assert!(
         (actual - expected).abs() < 1e-6,
@@ -668,7 +635,7 @@ fn test_embedded_option_value_uses_as_of_oas_pricing_basis() {
 }
 
 #[test]
-fn embedded_option_vega_is_the_signed_cash_derivative_of_the_paired_tree_prices() {
+fn embedded_option_vega_in_usd_per_vol_point_for_callable_and_straight_bonds() {
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
 
     let as_of = date!(2025 - 01 - 01);
@@ -682,10 +649,6 @@ fn embedded_option_vega_is_the_signed_cash_derivative_of_the_paired_tree_prices(
         "USD-OIS",
     )
     .unwrap();
-    bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
-    bond.instrument_pricing_overrides
-        .model_config
-        .hw1f_mean_reversion = Some(0.03);
     bond.call_put = Some(CallPutSchedule {
         calls: vec![CallPut {
             start: date!(2028 - 01 - 01),
@@ -712,8 +675,6 @@ fn embedded_option_vega_is_the_signed_cash_derivative_of_the_paired_tree_prices(
         .insert(curve)
         .expect("insert market curve");
 
-    let bump = 0.0025;
-    bond.metric_pricing_overrides = bond.metric_pricing_overrides.with_vol_bump_decimal(bump);
     let result = bond
         .price_with_metrics(
             &market,
@@ -728,19 +689,20 @@ fn embedded_option_vega_is_the_signed_cash_derivative_of_the_paired_tree_prices(
         .expect("bond vega should be registered");
 
     assert!(!result.measures.contains_key("vega"));
-    let option_cash = |sigma| {
-        let mut side = bond.clone();
-        side.instrument_pricing_overrides.model_config.hw1f_sigma = Some(sigma);
-        let live = price_from_oas(&side, &market, as_of, ModelKey::Tree, 0.003).unwrap();
-        side.call_put = None;
-        live - price_from_oas(&side, &market, as_of, ModelKey::Tree, 0.003).unwrap()
-    };
-    let (up, down) = (0.02 + bump, 0.02 - bump);
-    let expected = (option_cash(up) - option_cash(down)) / (up - down) * 0.01;
-    assert!(
-        (vega - expected).abs() < 1e-6,
-        "cash vega {vega} vs {expected}"
-    );
+    // Independent state-price integrals at 1% and 3% Hull–White sigma,
+    // 30 bp OAS, normalized offline to USD per one volatility point.
+    assert!((vega - -17_550.144_394_284_66).abs() < 1e-6, "{vega}");
+    let mut straight = bond.clone();
+    straight.call_put = None;
+    let straight_result = straight
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::EmbeddedOptionVega],
+            Default::default(),
+        )
+        .expect("straight bond vega");
+    assert_eq!(straight_result.measures["embedded_option_vega"], 0.0);
     assert!(
         bond.price_with_metrics(
             &market,
@@ -749,10 +711,6 @@ fn embedded_option_vega_is_the_signed_cash_derivative_of_the_paired_tree_prices(
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .is_err()
-    );
-    assert!(
-        vega < 0.0,
-        "callable bond holder-view vega should be negative because higher volatility increases issuer call value, got {vega}"
     );
 }
 
@@ -771,10 +729,6 @@ fn test_callable_bond_oas_and_vega_use_explicit_bdt_tree_path() {
         "USD-OIS",
     )
     .unwrap();
-    bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
-    bond.instrument_pricing_overrides
-        .model_config
-        .hw1f_mean_reversion = Some(0.03);
     bond.call_put = Some(CallPutSchedule {
         calls: vec![CallPut {
             start: date!(2028 - 01 - 01),
@@ -819,16 +773,15 @@ fn test_callable_bond_oas_and_vega_use_explicit_bdt_tree_path() {
 
     let oas = result.measures["oas"];
     let vega = result.measures["embedded_option_vega"];
-    assert!(oas.is_finite(), "BDT OAS should be finite, got {oas}");
-    assert!(vega.is_finite(), "BDT vega should be finite, got {vega}");
-    assert!(
-        vega < 0.0,
-        "holder-view callable BDT vega should be negative, got {vega}"
-    );
+    // Independent forward BDT integration on 42 aligned steps. Jan 2
+    // settlement dirty USD 1,030,138.888888889. Spread in decimal, vega
+    // in signed USD per volatility point at constant OAS.
+    assert!((oas - 0.013_839_554_679_288_31).abs() < 1e-10, "{oas}");
+    assert!((vega - -632.833_084_202_229_7).abs() < 1e-6, "{vega}");
 }
 
 #[test]
-fn test_callable_bond_vega_is_invariant_to_vol_bump_size() {
+fn callable_bond_vega_reports_usd_per_point_for_both_requested_bumps() {
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
 
     fn vega_with_bump(
@@ -860,10 +813,6 @@ fn test_callable_bond_vega_is_invariant_to_vol_bump_size() {
         "USD-OIS",
     )
     .unwrap();
-    bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
-    bond.instrument_pricing_overrides
-        .model_config
-        .hw1f_mean_reversion = Some(0.03);
     bond.call_put = Some(CallPutSchedule {
         calls: vec![CallPut {
             start: date!(2028 - 01 - 01),
@@ -899,11 +848,15 @@ fn test_callable_bond_vega_is_invariant_to_vol_bump_size() {
 
     let vega_half_point = vega_with_bump(&bond, &market, as_of, 0.005);
     let vega_one_point = vega_with_bump(&bond, &market, as_of, 0.01);
-    let scale = vega_one_point.abs().max(1e-12);
-
+    // This test exercises the public bump parameter itself. Independently
+    // integrated half- and full-point price differences in USD per point.
     assert!(
-        (vega_half_point - vega_one_point).abs() / scale < 0.05,
-        "vega should be normalized per one vol point, not scale with finite-difference bump: half_point={vega_half_point}, one_point={vega_one_point}"
+        (vega_half_point - -632.855_622_174_547_5).abs() < 1e-6,
+        "{vega_half_point}"
+    );
+    assert!(
+        (vega_one_point - -632.833_084_202_229_7).abs() < 1e-6,
+        "{vega_one_point}"
     );
 }
 
@@ -929,10 +882,6 @@ fn test_callable_bdt_oas_recovers_settlement_date_clean_price() {
         settlement_days: 3,
         ..Default::default()
     });
-    bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
-    bond.instrument_pricing_overrides
-        .model_config
-        .hw1f_mean_reversion = Some(0.03);
     bond.call_put = Some(CallPutSchedule {
         calls: vec![CallPut {
             start: date!(2028 - 01 - 02),
@@ -962,19 +911,19 @@ fn test_callable_bdt_oas_recovers_settlement_date_clean_price() {
     let market = finstack_quant_core::market_data::context::MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
-    let dirty_at_quote = price_from_oas(&bond, &market, quote_date, ModelKey::Tree, target_oas)
-        .expect("quote-date OAS price");
-    let schedule = bond
-        .cashflow_schedule(&market, quote_date)
-        .expect("cashflow schedule");
-    let accrued_at_quote = finstack_quant_cashflows::accrual::accrued_interest_amount(
-        &schedule,
-        quote_date,
-        &bond.accrual_config(),
+    // Independent BDT settlement value USD 1,091,850.260381319, five
+    // 30/360 accrual days. Supply the clean quote directly to the inverse.
+    let quoted_clean_price_pct = 109.115_581_593_687_47;
+    let forward = compute_quotes(
+        &bond,
+        &market,
+        as_of,
+        BondQuoteInput::Oas(target_oas),
+        finstack_quant_valuations_core::instruments::PricingOptions::default()
+            .with_model(ModelKey::Tree),
     )
-    .expect("quote-date accrued")
-    .amount();
-    let quoted_clean_price_pct = (dirty_at_quote - accrued_at_quote) / notional.amount() * 100.0;
+    .expect("BDT settlement quote");
+    assert!((forward.clean_price_pct - quoted_clean_price_pct).abs() < 1e-9);
     bond.instrument_pricing_overrides
         .market_quotes
         .quoted_clean_price_pct = Some(quoted_clean_price_pct);
@@ -1010,10 +959,6 @@ fn test_callable_bond_value_uses_same_bdt_tree_dispatch_as_oas_pricer() {
         "USD-OIS",
     )
     .unwrap();
-    bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
-    bond.instrument_pricing_overrides
-        .model_config
-        .hw1f_mean_reversion = Some(0.03);
     bond.call_put = Some(CallPutSchedule {
         calls: vec![CallPut {
             start: date!(2028 - 01 - 01),
@@ -1050,16 +995,19 @@ fn test_callable_bond_value_uses_same_bdt_tree_dispatch_as_oas_pricer() {
     let canonical_tree_value = price_from_oas(&bond, &market, as_of, ModelKey::Tree, 0.0)
         .expect("canonical tree value should price");
 
+    // Independent forward BDT state-price integral, zero spread, USD.
+    let expected = 1_081_317.428_911_39;
     assert!(
-        (direct_value.amount() - canonical_tree_value).abs() < 1e-6,
-        "direct callable value should use the same tree dispatch as price_from_oas: direct={}, canonical={}",
-        direct_value.amount(),
-        canonical_tree_value
+        (direct_value.amount() - expected).abs() < 1e-6,
+        "{direct_value}"
+    );
+    assert!(
+        (canonical_tree_value - expected).abs() < 1e-6,
+        "{canonical_tree_value}"
     );
 }
 
-/// Z-spread should surface a missing discount curve error instead of silently returning 0.0
-/// when pricing fails inside the root-finding objective (e.g., missing discount curve).
+/// A missing curve must be propagated by the full Z-spread pricing workflow.
 #[test]
 fn test_z_spread_missing_discount_curve_returns_error() {
     let as_of = date!(2025 - 01 - 01);
@@ -1079,53 +1027,17 @@ fn test_z_spread_missing_discount_curve_returns_error() {
     // Market context with NO discount curves – any attempt to build a Z-spread PV should fail
     let market = finstack_quant_core::market_data::context::MarketContext::new();
 
-    // Minimal metric context: base value is arbitrary since Z-spread uses quoted clean price
-    let base_value = Money::new(100.0, Currency::USD).expect("valid money fixture");
-    let mut mctx = MetricContext::new(
-        Arc::new(bond),
-        Arc::new(market),
-        as_of,
-        base_value,
-        MetricContext::default_config(),
+    let error = bond
+        .price_with_metrics(&market, as_of, &[MetricId::ZSpread], Default::default())
+        .expect_err("Z-spread requires the discount curve");
+    assert!(
+        matches!(&error, PricingError::MissingMarketData { missing_id, .. } if missing_id == "USD-OIS"),
+        "expected a missing USD-OIS discount curve, got {error}"
     );
-
-    // Pre-populate accrued to bypass the metric dependency and force the failure into
-    // the Z-spread pricing helper (missing discount curve), not missing accrued.
-    mctx.computed.insert(MetricId::Accrued, 0.0);
-
-    let calc = ZSpreadCalculator;
-    let result = calc.calculate(&mut mctx);
-
-    // Expect a propagated input error (missing discount curve), never an apparent "perfect fit" z=0.0.
-    match result {
-        Err(Error::Input(InputError::MissingCurve { requested, .. })) => {
-            assert!(
-                requested.contains("USD-OIS"),
-                "expected missing discount curve id to mention USD-OIS, got {}",
-                requested
-            );
-        }
-        Err(e) => panic!(
-            "expected InputError::MissingCurve for missing discount curve, got {}",
-            e
-        ),
-        Ok(z) => panic!(
-            "expected Z-spread calculation to fail for missing discount curve, but got z={}",
-            z
-        ),
-    }
 }
 
-/// Z-spread round-trip when a coupon falls exactly on the settlement/quote date.
-///
-/// `ZSpreadCalculator` filters cashflows with `d > quote_date` (strictly after),
-/// so it DROPS a coupon dated exactly on `quote_date`. `price_from_z_spread` must
-/// apply the same filter — `d <= as_of` skip — so the forward solve and inversion
-/// are anchored at the same set of cashflows and round-trip without error.
-///
-/// Setup: bond issued and priced on 2025-01-01 with no settlement lag, whose
-/// first annual coupon falls exactly on that date. Any remaining coupons beyond
-/// `as_of` are unaffected; only the on-date coupon is the discriminator.
+/// T+1 puts the first annual coupon on settlement. Only subsequent
+/// payments contribute to the five-year spread and price.
 #[test]
 fn test_z_spread_roundtrip_coupon_exactly_on_settlement_date() {
     use finstack_quant_core::dates::{DayCount, Tenor};
@@ -1134,9 +1046,7 @@ fn test_z_spread_roundtrip_coupon_exactly_on_settlement_date() {
     use finstack_quant_valuations_fixed_income::bond::CashflowSpec;
     use finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::price_from_z_spread;
 
-    // The settlement/quote date equals `as_of` because no settlement lag is set.
-    let as_of = date!(2025 - 01 - 01);
-    // Issue one year before so there is a coupon falling exactly on `as_of`.
+    let as_of = date!(2024 - 12 - 31);
     let issue_date = date!(2024 - 01 - 01);
     let maturity = date!(2030 - 01 - 01);
     let notional = Money::new(1_000_000.0, Currency::USD).expect("valid money fixture");
@@ -1157,8 +1067,6 @@ fn test_z_spread_roundtrip_coupon_exactly_on_settlement_date() {
         .expect("finite test coupon");
     bond.quote_compounding =
         finstack_quant_core::math::Compounding::Periodic(std::num::NonZeroU32::MIN);
-    // No settlement lag: quote_date == as_of.
-    bond.settlement_convention = None;
 
     // Flat discount curve based at `as_of`.
     let disc = DiscountCurve::builder("USD-OIS")
@@ -1189,17 +1097,14 @@ fn test_z_spread_roundtrip_coupon_exactly_on_settlement_date() {
         .expect("Z-spread metric should solve");
     let z = *res.measures.get("z_spread").expect("z_spread measure");
 
-    // Inversion path: recover dirty price from z.
-    // `price_from_z_spread` is called with `as_of` as the time origin — exactly
-    // the same anchor the ZSpreadCalculator used for its objective function.
+    // Five annual ACT/365F coupons against the annualized 6Y zero.
+    let expected_z = 0.019864716129431748;
+    assert!((z - expected_z).abs() < 1e-10, "{z}");
     let dirty_inverted =
-        price_from_z_spread(&bond, &market, as_of, z).expect("price_from_z_spread should invert");
+        price_from_z_spread(&bond, &market, as_of, expected_z).expect("price from spread");
 
-    // The ZSpreadCalculator target was: dirty = clean% * notional / 100 + accrued.
-    // Accrued at `as_of` is zero for an annual bond on its coupon date, so:
-    // target_dirty = clean_pct * notional / 100.
-    let accrued_at_as_of = 0.0_f64; // first coupon is exactly on as_of, accrual resets.
-    let target_dirty = clean_pct * notional.amount() / 100.0 + accrued_at_as_of;
+    // No accrued on the coupon date at 98.5 per USD 100.
+    let target_dirty = 985_000.0;
 
     // Round-trip tolerance: 1e-8 currency units (well below $0.01 per $1M).
     assert!(
@@ -1230,9 +1135,7 @@ fn test_ytm_roundtrip_settlement_lag_two_days() {
     use finstack_quant_core::dates::{DayCount, Tenor};
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
-    use finstack_quant_valuations_fixed_income::BondQuoteInput;
     use finstack_quant_valuations_fixed_income::bond::CashflowSpec;
-    use finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::compute_quotes;
 
     // Trade date / valuation date.
     let as_of = date!(2024 - 12 - 30);
@@ -1277,7 +1180,7 @@ fn test_ytm_roundtrip_settlement_lag_two_days() {
         .insert(disc)
         .expect("insert market curve");
 
-    // Choose an explicit YTM and derive the implied clean price.
+    // Five annual ACT/365F coupons after January 1 settlement.
     let target_ytm = 0.055_f64;
     let quotes = compute_quotes(
         &bond,
@@ -1288,9 +1191,13 @@ fn test_ytm_roundtrip_settlement_lag_two_days() {
             .with_model(ModelKey::Discounting),
     )
     .expect("compute_quotes from YTM should succeed");
-    let clean_pct = quotes.clean_price_pct;
+    let clean_pct = 97.86228904162567;
+    assert!(
+        (quotes.clean_price_pct - clean_pct).abs() < 1e-9,
+        "{}",
+        quotes.clean_price_pct
+    );
 
-    // Feed the clean price back and re-solve YTM.
     let mut bond_with_price = bond;
     bond_with_price.instrument_pricing_overrides =
         InstrumentPricingOverrides::default().with_quoted_clean_price_pct(clean_pct);
@@ -1329,7 +1236,7 @@ fn test_z_spread_solver_convergence_across_spread_regimes() {
     let maturity_distressed = date!(2035 - 01 - 01); // longer distressed
     let notional = Money::new(1_000_000.0, Currency::USD).expect("valid money fixture");
 
-    // Simple discount curve; Z-spread will be applied as an exponential shift.
+    // Linear discount factors with semiannual spread compounding.
     let disc = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
         .knots([(0.0, 1.0), (10.0, 0.7)])
@@ -1374,45 +1281,32 @@ fn test_z_spread_solver_convergence_across_spread_regimes() {
     .unwrap();
 
     // (target z-spread, bond) scenarios from IG through distressed.
-    let scenarios: Vec<(f64, Bond)> = vec![
-        (0.01, bond_ig),         // 100 bp IG
-        (0.07, bond_hy),         // 700 bp HY
-        (0.30, bond_distressed), // 3000 bp distressed
-    ];
-
-    for (target_z, base_bond) in scenarios {
-        // `price_from_z_spread` takes the valuation `as_of` and derives the
-        // settlement (`quote_date`) origin internally. For these bonds the
-        // 2-business-day settlement of a Wednesday `as_of` lands on Friday,
-        // which coincides with `as_of + 2` calendar days used for the accrued
-        // reconstruction below.
-        let settlement_days = base_bond.settlement_days().unwrap_or(0) as i64;
-        let quote_date = as_of + time::Duration::days(settlement_days);
-
-        // Price the bond at the target Z-spread to obtain a dirty price.
-        let dirty_target =
-            finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::price_from_z_spread(
-                &base_bond, &market, as_of, target_z,
-            )
-            .expect("pricing with target Z-spread should succeed");
-
-        // Convert to a clean price (% of par) at the quote/settlement date
-        // (dirty = clean + accrued at quote_date).
-        // Accrued must be computed at the quote/settlement date, not `as_of`.
-        let schedule = base_bond
-            .cashflow_schedule(&market, quote_date)
-            .expect("build full schedule");
-        let accrued = finstack_quant_cashflows::accrual::accrued_interest_amount(
-            &schedule,
-            quote_date,
-            &base_bond.accrual_config(),
+    // Fixed T+1 clean points and dirty USD from semiannual discounting
+    // on the linear DF curve. USNY coupon rolls use Federal Reserve holidays.
+    for (target_z, base_bond, clean_px, dirty_target) in [
+        (0.01, bond_ig, 96.72392737660316, 967322.607099365),
+        (0.07, bond_hy, 78.61860985123418, 786352.7651790085),
+        (0.30, bond_distressed, 33.12191454327931, 331496.9232105709),
+    ] {
+        let quotes = compute_quotes(
+            &base_bond,
+            &market,
+            as_of,
+            BondQuoteInput::ZSpread(target_z),
+            Default::default(),
         )
-        .expect("accrued at quote date")
-        .amount();
-        let clean_currency = dirty_target - accrued;
-        let clean_px = clean_currency / notional.amount() * 100.0;
-
-        let mut bond = base_bond.clone();
+        .expect("Z-spread settlement quote");
+        assert!(
+            (quotes.dirty_price_currency - dirty_target).abs() < 1e-6,
+            "{}",
+            quotes.dirty_price_currency
+        );
+        assert!(
+            (quotes.clean_price_pct - clean_px).abs() < 1e-10,
+            "{}",
+            quotes.clean_price_pct
+        );
+        let mut bond = base_bond;
         bond.instrument_pricing_overrides =
             InstrumentPricingOverrides::default().with_quoted_clean_price_pct(clean_px);
 
@@ -1437,18 +1331,14 @@ fn test_z_spread_solver_convergence_across_spread_regimes() {
             z
         );
 
-        // Re-price with solved z and verify price residual is tiny.
         let dirty_repriced =
             finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::price_from_z_spread(
-                &bond, &market, as_of, z,
+                &bond, &market, as_of, target_z,
             )
-            .expect("repricing with solved Z-spread should succeed");
-        let price_error = (dirty_repriced - dirty_target).abs() / notional.amount();
-
+            .expect("pricing at the quoted spread");
         assert!(
-            price_error < 1e-6,
-            "Price residual should be < 1e-6 * notional, got {}",
-            price_error
+            (dirty_repriced - dirty_target).abs() < 1e-6,
+            "{dirty_repriced}"
         );
     }
 }
@@ -1523,26 +1413,16 @@ fn test_z_spread_roundtrip_with_settlement_lag() {
         )
         .expect("Z-spread metric should solve");
     let z = *res.measures.get("z_spread").expect("z_spread measure");
-    let target_dirty = *res
-        .measures
-        .get("dirty_price")
-        .expect("dirty_price measure");
-
-    // Inversion path: recover the dirty price from z, passing the *valuation*
-    // `as_of`. This is the function's documented contract (its parameter is
-    // named `as_of`). It must round-trip despite the settlement lag.
+    // Jan 9 T+3 settlement includes three days of ACT/365F interest.
+    let target_dirty = 972910.9589041095;
+    let expected_z = 0.024045799410411628;
+    assert!((res.measures["dirty_price"] - target_dirty).abs() < 1e-8);
+    assert!((z - expected_z).abs() < 1e-10, "{z}");
     let dirty_inverted =
-        price_from_z_spread(&bond, &market, as_of, z).expect("price_from_z_spread should invert");
-
-    // Residual tolerance scaled to notional: the Z-spread solver tolerance
-    // (1e-10 on the spread axis) maps to a price residual of roughly
-    // duration * notional * 1e-10 ~ 1e-3, so 1e-6 * notional is comfortable.
-    let price_error = (dirty_inverted - target_dirty).abs() / notional.amount();
+        price_from_z_spread(&bond, &market, as_of, expected_z).expect("price from spread");
     assert!(
-        price_error < 1e-6,
-        "Z-spread price round-trip must hold under a settlement lag: \
-         target_dirty={target_dirty:.6}, inverted={dirty_inverted:.6}, \
-         relative_error={price_error:.6e}"
+        (dirty_inverted - target_dirty).abs() < 1e-6,
+        "{dirty_inverted}"
     );
 }
 
@@ -1564,7 +1444,7 @@ fn test_z_spread_negative_denom_returns_err_not_infinity() {
     let maturity = date!(2030 - 01 - 01);
     let notional = Money::new(1_000_000.0, Currency::USD).expect("valid money fixture");
 
-    let mut bond = Bond::fixed(
+    let bond = Bond::fixed(
         "ZSPR-NEG-DENOM",
         notional,
         finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
@@ -1574,7 +1454,6 @@ fn test_z_spread_negative_denom_returns_err_not_infinity() {
         "USD-OIS",
     )
     .expect("bond should build");
-    bond.settlement_convention = None;
 
     // Flat curve at 3% -> base_rate ≈ 0.03 for each cashflow.
     // With m = 1, denom = 1 + (0.03 + z). Setting z = -2.0 (-200%) makes
@@ -1632,7 +1511,6 @@ fn test_z_spread_solver_non_positive_base_df_returns_err() {
         "USD-OIS",
     )
     .expect("bond should build");
-    bond.settlement_convention = None;
 
     // Healthy curve — the z-spread solver will scan both sides of the bracket.
     let disc = DiscountCurve::builder("USD-OIS")
@@ -1741,16 +1619,13 @@ fn test_z_spread_on_curve_model_pv_is_zero_with_settlement_lag() {
 fn callable_i_spread_uses_par_rate_to_workout_and_round_trips() {
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_core::math::interp::InterpStyle;
-    use finstack_quant_valuations_fixed_income::BondQuoteInput;
-    use finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::compute_quotes;
 
-    let as_of = date!(2025 - 01 - 15);
-    let r = 0.04;
+    let as_of = date!(2025 - 01 - 14);
     let curve = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(InterpStyle::LogLinear)
-        .knots([(0.0, 1.0), (30.0, (-r * 30.0_f64).exp())])
+        .knots([(0.0, 1.0), (30.0, 0.30119421191220214)])
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .expect("curve");
@@ -1768,7 +1643,6 @@ fn callable_i_spread_uses_par_rate_to_workout_and_round_trips() {
         "USD-OIS",
     )
     .expect("bond");
-    bond.settlement_convention = None;
     // The quote bundle includes the OAS, which needs the tree's short-rate model.
     bond.instrument_pricing_overrides = InstrumentPricingOverrides::default()
         .with_hw1f_sigma(0.01)
@@ -1783,19 +1657,10 @@ fn callable_i_spread_uses_par_rate_to_workout_and_round_trips() {
         puts: Vec::new(),
     });
 
-    let clean: f64 =
-        (1..=4).map(|k| 2.5 * 1.015_f64.powi(-k)).sum::<f64>() + 100.0 * 1.015_f64.powi(-4);
-    let pay_dates = [
-        date!(2025 - 07 - 15),
-        date!(2026 - 01 - 15),
-        date!(2026 - 07 - 15),
-        date!(2027 - 01 - 15),
-    ];
-    let df =
-        |d: finstack_quant_core::dates::Date| (-r * (d - as_of).whole_days() as f64 / 365.0).exp();
-    let annuity: f64 = pay_dates.iter().map(|&d| 0.5 * df(d)).sum();
-    let par = (1.0 - df(pay_dates[3])) / annuity;
-    let expected = 0.03 - par;
+    // Four semiannual coupons to par call at 3% yield, against a
+    // 4.039932608% par swap rate on the ACT/365F discount curve.
+    let clean = 103.85438464755177;
+    let expected = -0.01039932608147685;
 
     let mut quoted = bond.clone();
     quoted.instrument_pricing_overrides =
@@ -1819,7 +1684,7 @@ fn callable_i_spread_uses_par_rate_to_workout_and_round_trips() {
         "I-spread {i_spread} must equal YTW − par swap rate to the call {expected}"
     );
     // The old metric subtracted the continuous zero rate (4%) instead.
-    assert!((i_spread - (0.03 - r)).abs() > 1e-4);
+    assert!((i_spread - (-0.01)).abs() > 1e-4);
 
     let quotes = compute_quotes(
         &bond,

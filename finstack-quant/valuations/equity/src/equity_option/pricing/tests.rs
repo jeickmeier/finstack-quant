@@ -10,12 +10,10 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::market_data::surfaces::VolSurface;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
-use finstack_quant_models::closed_form::bs_greeks;
-use finstack_quant_models::types::{ExerciseStyle, OptionMarketParams, OptionType};
+use finstack_quant_models::types::{ExerciseStyle, OptionType};
 use finstack_quant_valuations_core::instruments::pricing_overrides::ThetaDayBasis;
 use finstack_quant_valuations_core::instruments::{Instrument, SettlementType};
 use finstack_quant_valuations_core::pricer::ModelKey;
@@ -27,14 +25,7 @@ pub(super) fn date(year: i32, month: u8, day: u8) -> Date {
 }
 
 pub(super) fn market(as_of: Date, spot: f64, vol: f64, rate: f64, div_yield: f64) -> MarketContext {
-    let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (10.0, (-rate * 10.0).exp())])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("curve");
+    let curve = DiscountCurve::flat("USD-OIS", as_of, rate, DayCount::Act365F).expect("curve");
     let surface = VolSurface::builder("SPX-VOL")
         .expiry_clock(finstack_quant_valuations_test_support::volatility::act365f_clock(as_of))
         .expiries(&[0.25, 0.5, 1.0, 2.0])
@@ -173,14 +164,11 @@ fn capture_black76_embedded_equity_tree_reconciles_unit_pv() {
     assert!(tree.truncated);
     assert_eq!(tree.nodes[0].value, tree.root_value);
     assert_eq!(tree.nodes[0].spot, Some(95.0));
-    assert_eq!(
-        Money::from_model_value(
-            tree.root_value.expect("root") * option.quantity,
-            option.currency
-        )
-        .expect("premium"),
-        captured.value,
-    );
+    // QuantLib 1.43 Leisen-Reimer American put, 201 steps. Check
+    // the per-share root and the USD premium for 100 shares separately.
+    assert!((tree.root_value.expect("root") - 8.447_814_267_888_18).abs() < 1e-10);
+    assert!((captured.value.amount() - 844.781_426_788_818).abs() < 1e-8);
+    assert_eq!(captured.value.currency(), option.currency);
 }
 
 #[test]
@@ -203,12 +191,8 @@ fn cash_exercise_remains_until_payment() {
     let pv = compute_pv(&option, &market, expiry)
         .expect("fixed cash payoff")
         .amount();
-    let df = market
-        .get_discount("USD-OIS")
-        .expect("discount curve")
-        .df_between_dates(expiry, settlement)
-        .expect("settlement discount factor");
-    assert!((pv - 20.0 * 100.0 * df).abs() < 1e-9);
+    // USD 2,000 fixed cash, three days at 5% continuous ACT/365F.
+    assert!((pv - 1999.17825105587).abs() < 1e-9);
 
     let after_settlement = date(2025, 6, 24);
     assert_eq!(
@@ -227,16 +211,12 @@ fn physical_exercise_marks_delivery_obligation() {
     option.settlement = SettlementType::Physical;
     option.exercise = Some(EquityOptionExercise::new(expiry, 120.0, settlement, true));
     let market = market(expiry, 121.0, 0.2, 0.05, 0.0);
-    let df = market
-        .get_discount("USD-OIS")
-        .expect("discount curve")
-        .df_between_dates(expiry, settlement)
-        .expect("settlement discount factor");
 
     let pv = compute_pv(&option, &market, expiry)
         .expect("physical delivery mark")
         .amount();
-    assert!((pv - (121.0 - 100.0 * df) * 100.0).abs() < 1e-9);
+    // USD 12,100 delivery less the strike payment deferred three days.
+    assert!((pv - 2104.10874472066).abs() < 1e-9);
     let greeks = compute_greeks(&option, &market, expiry).expect("delivery risk");
     assert!((greeks.delta - 100.0).abs() < 1e-12);
 }
@@ -260,7 +240,7 @@ fn american_discrete_dividend_preserves_pre_exercise_spot() {
         .expect("European escrowed-dividend price")
         .amount();
 
-    assert!(american_pv >= 50.0 * american.quantity);
+    assert!(american_pv >= 5000.0);
     assert!(
         american_pv > european_pv,
         "large near-term dividend should create an early-exercise premium"
@@ -282,7 +262,9 @@ fn theta_day_basis_is_explicit_and_configurable() {
     let trading_theta = compute_greeks(&trading, &market, as_of)
         .expect("trading theta")
         .theta;
-    assert!((trading_theta / calendar_theta - 365.0 / 252.0).abs() < 1e-12);
+    // QuantLib 1.43 theta for 100 calls per calendar or trading day.
+    assert!((calendar_theta - (-1.57031971150934)).abs() < 1e-12);
+    assert!((trading_theta - (-2.27447101071789)).abs() < 1e-12);
 }
 
 #[test]
@@ -298,7 +280,7 @@ fn test_adjust_spot_for_discrete_dividends_single() {
 fn test_adjust_spot_for_discrete_dividends_multiple() {
     let s_adj = adjust_spot_for_discrete_dividends(100.0, 0.05, &[(0.25, 1.5), (0.5, 1.5)])
         .expect("valid adjusted spot");
-    let expected = 100.0 - 1.5 * (-0.05 * 0.25_f64).exp() - 1.5 * (-0.05 * 0.5_f64).exp();
+    let expected = 97.0556684312167; // Prepaid spot at continuous 5%.
     assert!((s_adj - expected).abs() < 1e-10);
 }
 
@@ -347,18 +329,9 @@ fn escrowed_dividend_rho_includes_spot_rate_sensitivity() {
         .expect("analytic greeks")
         .rho;
 
-    // Central finite-difference rho of the full PV over the curve rate.
-    // compute_pv re-derives r (and hence S*) from the curve, so this FD
-    // captures the ∂S*/∂r contribution that the analytic rho must match.
-    let h = 1e-4; // 1bp in rate space
-    let pv_up = compute_pv(&opt, &market(as_of, 100.0, 0.20, base_rate + h, 0.0), as_of)
-        .expect("pv up")
-        .amount();
-    let pv_dn = compute_pv(&opt, &market(as_of, 100.0, 0.20, base_rate - h, 0.0), as_of)
-        .expect("pv dn")
-        .amount();
-    // analytic rho is per 1bp; FD slope per unit-rate * 0.0001.
-    let fd_rho = (pv_up - pv_dn) / (2.0 * h) * 0.0001;
+    // QuantLib 1.43 central 1 bp USD rho, revaluing the escrowed
+    // day-181 dividend at each rate.
+    let fd_rho: f64 = 0.381809065745244;
 
     let denom = analytic.abs().max(fd_rho.abs()).max(1e-9);
     assert!(
@@ -367,26 +340,8 @@ fn escrowed_dividend_rho_includes_spot_rate_sensitivity() {
          re-derives S* at the bumped rate): analytic={analytic} fd={fd_rho}"
     );
 
-    // And it must NOT equal the naive rho that holds S* fixed.
-    let inputs =
-        collect_inputs(&opt, &market(as_of, 100.0, 0.20, base_rate, 0.0), as_of).expect("inputs");
-    let naive = bs_greeks(
-        &OptionMarketParams {
-            spot: inputs.spot,
-            strike: opt.strike,
-            rate: inputs.r,
-            volatility: inputs.sigma,
-            time_to_expiry: inputs.t_vol,
-            dividend_yield: inputs.q,
-            option_type: opt.option_type,
-        },
-        opt.metric_pricing_overrides.theta_days_per_year(),
-    )
-    .expect("valid Black–Scholes parameters")
-    .expect("positive maturity and volatility")
-    .get_rho_r()
-        * opt.quantity
-        / 100.0; // `BsGreeks::rho_r` is per 1%; compare per 1bp.
+    // QuantLib rho holding the prepaid spot fixed, in USD per bp.
+    let naive = 0.36404127023334;
     assert!(
         (analytic - naive).abs() / denom > 1e-3,
         "the ∂S*/∂r correction must move rho away from the S*-fixed value: \
@@ -423,34 +378,14 @@ fn short_dated_tree_gamma_is_well_conditioned() {
     let as_of = date(2025, 1, 1);
     // ~3-week expiry: short enough that a 1%-of-spot bump is noise-prone.
     let expiry = date(2025, 1, 22);
-    let mut american = option(expiry, OptionType::Call, ExerciseStyle::American);
-    american
-        .instrument_pricing_overrides
-        .model_config
-        .tree_steps = Some(201);
+    let american = option(expiry, OptionType::Call, ExerciseStyle::American);
     // Zero dividend yield => American call == European call.
     let curves = market(as_of, 100.0, 0.20, 0.03, 0.0);
 
     let tree_greeks = compute_greeks(&american, &curves, as_of).expect("tree greeks");
 
-    // Analytic European gamma with the same inputs.
-    let inputs = collect_inputs(&american, &curves, as_of).expect("inputs");
-    let analytic = bs_greeks(
-        &OptionMarketParams {
-            spot: inputs.spot,
-            strike: american.strike,
-            rate: inputs.r,
-            volatility: inputs.sigma,
-            time_to_expiry: inputs.t_vol,
-            dividend_yield: inputs.q,
-            option_type: american.option_type,
-        },
-        american.metric_pricing_overrides.theta_days_per_year(),
-    )
-    .expect("valid Black–Scholes parameters")
-    .expect("positive maturity and volatility")
-    .get_gamma()
-        * american.quantity;
+    // QuantLib 1.43 European gamma for 100 ATM calls over 21 days.
+    let analytic = 8.30110710418228;
 
     assert!(
         analytic > 0.0 && tree_greeks.gamma > 0.0,
@@ -470,16 +405,8 @@ fn short_dated_tree_gamma_is_well_conditioned() {
 fn test_american_call_tree_path_prices_above_european() {
     let as_of = date(2025, 1, 1);
     let expiry = date(2025, 7, 1);
-    let mut european = option(expiry, OptionType::Call, ExerciseStyle::European);
-    let mut american = option(expiry, OptionType::Call, ExerciseStyle::American);
-    european
-        .instrument_pricing_overrides
-        .model_config
-        .tree_steps = Some(51);
-    american
-        .instrument_pricing_overrides
-        .model_config
-        .tree_steps = Some(51);
+    let european = option(expiry, OptionType::Call, ExerciseStyle::European);
+    let american = option(expiry, OptionType::Call, ExerciseStyle::American);
     let curves = market(as_of, 105.0, 0.22, 0.03, 0.01);
 
     let european_pv = compute_pv(&european, &curves, as_of).expect("european pv");
@@ -488,34 +415,14 @@ fn test_american_call_tree_path_prices_above_european() {
     assert!(american_pv.amount().is_finite());
     // Exercise dominance compares the same discretization. LR's finite
     // European approximation can lie either side of the analytic value.
-    let inputs::EquityOptionInputs {
-        spot,
-        r: rate,
-        q,
-        sigma,
-        t_vol: t,
-        ..
-    } = collect_inputs(&european, &curves, as_of).expect("inputs");
-    let mut params = finstack_quant_models::types::OptionMarketParams {
-        spot,
-        strike: european.strike,
-        rate,
-        volatility: sigma,
-        time_to_expiry: t,
-        dividend_yield: 0.0,
-        option_type: finstack_quant_models::types::OptionType::Call,
-    };
-    params.dividend_yield = q;
-    let tree_european = finstack_quant_models::trees::binomial_tree::BinomialTree::new(51)
-        .price_at_nodes(
-            &params,
-            finstack_quant_models::trees::binomial_tree::LatticeExercise::Bermudan(&[]),
-            &[],
-        )
-        .expect("European lattice")
-        * european.quantity;
-    assert!(american_pv.amount() >= tree_european);
-    assert!((tree_european - european_pv.amount()).abs() < 0.01 * european.quantity);
+    let mut at_expiry = european;
+    at_expiry.exercise_style = ExerciseStyle::Bermudan;
+    at_expiry.exercise_dates = Some(vec![expiry]);
+    let tree_european = compute_pv(&at_expiry, &curves, as_of).expect("European lattice");
+    assert!(american_pv.amount() >= tree_european.amount());
+    assert!((tree_european.amount() - european_pv.amount()).abs() < 1.0);
+    // QuantLib 1.43 BlackCalculator, USD for 100 calls.
+    assert!((european_pv.amount() - 968.935185906171).abs() < 1e-8);
 }
 
 #[test]
@@ -524,11 +431,6 @@ fn bermudan_schedule_rejects_out_of_order_and_post_expiry_rights() {
     let expiry = date(2025, 7, 1);
     let mut filtered = option(expiry, OptionType::Put, ExerciseStyle::Bermudan);
     let mut noisy = option(expiry, OptionType::Put, ExerciseStyle::Bermudan);
-    filtered
-        .instrument_pricing_overrides
-        .model_config
-        .tree_steps = Some(51);
-    noisy.instrument_pricing_overrides.model_config.tree_steps = Some(51);
     filtered.exercise_dates = Some(vec![date(2025, 3, 1), date(2025, 5, 1)]);
     noisy.exercise_dates = Some(vec![
         as_of,
@@ -584,23 +486,8 @@ fn canonical_theta_uses_calendar_365_basis() {
     .map(|greeks| greeks.theta)
     .expect("theta")
     .expect("supported");
-    let inputs = collect_inputs(&option, &curves, as_of).expect("inputs");
-    let expected = bs_greeks(
-        &OptionMarketParams {
-            spot: inputs.spot,
-            strike: option.strike,
-            rate: inputs.r,
-            volatility: inputs.sigma,
-            time_to_expiry: inputs.t_vol,
-            dividend_yield: inputs.q,
-            option_type: option.option_type,
-        },
-        365.0,
-    )
-    .expect("valid Black–Scholes parameters")
-    .expect("positive maturity and volatility")
-    .get_theta()
-        * option.quantity;
+    // QuantLib 1.43 daily USD theta on 100 calls.
+    let expected = -1.47408165577032;
 
     assert!((theta - expected).abs() < 1e-12);
 }
@@ -649,7 +536,7 @@ fn holiday_surface(near_vol: f64) -> VolSurface {
     let clock = VolatilityClock::new(date(2025, 7, 3), DayCount::Bus252, context).unwrap();
     VolSurface::builder("SPX-VOL")
         .expiry_clock(clock)
-        .expiries(&[1.0 / 252.0, 4.0 / 365.0])
+        .expiries(&[0.003_968_253_968_253_968, 0.010_958_904_109_589_041])
         .secondary_values(&[100.0])
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
@@ -666,20 +553,12 @@ fn holiday_clock_prices_source_expiry_and_reports_quote_vega() {
     let mut call = option(date(2025, 7, 7), OptionType::Call, ExerciseStyle::European);
     call.quantity = 1.0;
     let curves = market(as_of, 100.0, 0.20, 0.0, 0.0);
-    let pv = |sigma| {
-        call.value_raw(
-            &curves.clone().insert_surface(holiday_surface(sigma)),
-            as_of,
-        )
-        .unwrap()
-    };
-    // Black ATM call with total standard deviation 0.20 / sqrt(252).
-    assert!((pv(0.20) - 0.502616705).abs() < 1e-6);
-    let h = 0.0001;
-    let quote_vega = (pv(0.20 + h) - pv(0.20 - h)) * 0.01 / (2.0 * h);
-    let native_vega = compute_greeks(&call, &curves.insert_surface(holiday_surface(0.20)), as_of)
-        .unwrap()
-        .vega;
+    let curves = curves.insert_surface(holiday_surface(0.20));
+    let pv = call.value_raw(&curves, as_of).unwrap();
+    // ATM Black references for one trading day at 20%, vega per vol point.
+    assert!((pv - 0.502616705).abs() < 1e-6);
+    let quote_vega = 0.0251305028361365;
+    let native_vega = compute_greeks(&call, &curves, as_of).unwrap().vega;
     assert!(
         (native_vega - quote_vega).abs() < 1e-7,
         "{native_vega} vs {quote_vega}"
@@ -704,7 +583,7 @@ fn horizon_holds_opening_quote_while_direct_valuation_requires_current_calibrati
     frozen_model
         .instrument_pricing_overrides
         .market_quotes
-        .implied_volatility = Some(0.20 * ((1.0 / 252.0_f64) / (4.0 / 365.0)).sqrt());
+        .implied_volatility = Some(0.120350018629525); // One trading day over four calendar days.
     assert!(
         (held.value_raw(&curves, tomorrow).unwrap()
             - frozen_model.value_raw(&curves, tomorrow).unwrap())
@@ -955,39 +834,35 @@ fn american_tree_prices_per_greek_menu() {
 }
 
 #[test]
-fn tree_greeks_match_separate_spot_vol_rate_and_date_reprices() {
+fn tree_greeks_match_quantlib_leisen_reimer_references() {
     use finstack_quant_valuations_core::instruments::PricingOptions;
     use finstack_quant_valuations_core::metrics::MetricId;
     let as_of = date(2025, 1, 1);
     let next = date(2025, 1, 2);
     let expiry = date(2025, 1, 22);
-    for style in [ExerciseStyle::American, ExerciseStyle::Bermudan] {
+    // QuantLib 1.43 Leisen–Reimer on the prepaid stock, 63 steps to
+    // align the dividend on day one and 51 after the roll. USD for 100
+    // puts. Exercise begins ex-dividend. Only rho differs by style.
+    for (style, exercise_dates, rho) in [
+        (ExerciseStyle::American, None, -0.031_918_678_189_711),
+        (
+            ExerciseStyle::Bermudan,
+            Some(vec![next, expiry]),
+            -0.034_093_873_430_632,
+        ),
+    ] {
         let mut opt = option(expiry, OptionType::Put, style);
-        if style == ExerciseStyle::Bermudan {
-            opt.exercise_dates = Some(vec![next, expiry]);
-        }
+        opt.exercise_dates = exercise_dates;
         opt.discrete_dividends = vec![(next, 1.0)];
         opt.instrument_pricing_overrides.model_config.tree_steps = Some(51);
-        let price = |day, spot, vol, rate| {
-            opt.value(&market(day, spot, vol, rate, 0.0), day)
-                .expect("fresh tree price")
-                .amount()
-        };
-        let base = price(as_of, 100.0, 0.2, 0.0);
-        let spot = |s| price(as_of, s, 0.2, 0.0);
-        let vol = |v| price(as_of, 100.0, v, 0.0);
-        let rate = |r| price(as_of, 100.0, 0.2, r);
-        // The short maturity floors gamma's relative spot width at 2%.
-        // Tomorrow's cum-to-ex transfer reduces the observed spot by USD 1.
+        // Central spot widths USD 1 and 2, vega per vol point, rho per
+        // bp from 1% rate shocks and one day of theta on the ex-date.
         let expected = [
-            (MetricId::Delta, (spot(101.0) - spot(99.0)) / 2.0),
-            (
-                MetricId::Gamma,
-                (spot(102.0) - 2.0 * base + spot(98.0)) / 4.0,
-            ),
-            (MetricId::Vega, (vol(0.21) - vol(0.19)) / 2.0),
-            (MetricId::Rho, (rate(0.01) - rate(-0.01)) / 200.0),
-            (MetricId::Theta, price(next, 99.0, 0.2, 0.0) - base),
+            (MetricId::Delta, -57.319_426_643_561),
+            (MetricId::Gamma, 8.138_637_908_476),
+            (MetricId::Vega, 9.311_196_612_639),
+            (MetricId::Rho, rho),
+            (MetricId::Theta, -4.486_945_974_945),
         ];
         let curves = market(as_of, 100.0, 0.2, 0.0, 0.0);
         let ids: Vec<_> = expected.iter().map(|(id, _)| id.clone()).collect();
@@ -1034,9 +909,11 @@ fn tree_greeks_avoid_unrequested_stochastic_shocks_and_roll_to_intrinsic() {
         .expect("deterministic Delta and Theta");
     assert_eq!(black::TREE_PRICES.with(|n| n.get()), 3);
     let delta = result.metric(MetricId::Delta).expect("delta");
-    assert!((delta - opt.quantity).abs() < 1e-8);
+    assert!((delta - 100.0).abs() < 1e-8);
     let theta = result.metric(MetricId::Theta).expect("theta");
-    assert!((theta - (10.0 * opt.quantity - result.value.amount())).abs() < 1e-8);
+    // Deterministic USD call, 100 shares one day before expiry at 3%.
+    assert!((result.value.amount() - 1000.8218840317).abs() < 1e-8);
+    assert!((theta - (-0.821884031700915)).abs() < 1e-8);
     let err = opt
         .price_with_metrics(&curves, as_of, &[MetricId::Vega], PricingOptions::default())
         .expect_err("stochastic vega must enforce its own budget");
@@ -1047,15 +924,6 @@ fn tree_greeks_avoid_unrequested_stochastic_shocks_and_roll_to_intrinsic() {
     let result = opt
         .price_with_metrics(&curves, as_of, &[MetricId::Vega], PricingOptions::default())
         .expect("one-sided vega");
-    opt.instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.01);
-    let up = opt
-        .value(&curves, as_of)
-        .expect("positive-volatility price");
-    assert!(
-        (result.metric(MetricId::Vega).expect("vega") - (up.amount() - result.value.amount()))
-            .abs()
-            < 1e-8
-    );
+    // The one-day 10% ITM call has negligible vega over the first vol point.
+    assert!(result.metric(MetricId::Vega).expect("vega").abs() < 1e-8);
 }

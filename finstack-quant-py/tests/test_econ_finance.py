@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from statistics import fmean
 from typing import TYPE_CHECKING, cast
 
 import numpy as np
@@ -23,7 +24,7 @@ def _check_wire(name: str, result: object) -> None:
 
 
 def test_joint_metrics_keep_paired_rows_with_numpy_fortran_layout_and_named_outputs() -> None:
-    data = np.asfortranarray([[x, 3 * x + 1] for x in range(6)], dtype=np.float64)
+    data = np.asfortranarray([[0, 1], [1, 4], [2, 7], [3, 10], [4, 13], [5, 16]], dtype=np.float64)
     spec: wire.JointMetricSpec = {
         "names": ["fund", "factor"],
         "seed": 42,
@@ -38,8 +39,9 @@ def test_joint_metrics_keep_paired_rows_with_numpy_fortran_layout_and_named_outp
         nonlocal calls
         calls += 1
         assert len(rows) == 6
-        assert all(b == 3 * a + 1 for a, b in rows)
-        result = {name: sum(row[i] for row in rows) / len(rows) for i, name in enumerate(spec["names"])}
+        assert all(row in data.tolist() for row in rows)
+        # The callback is the caller input for this resampling API.
+        result = {name: fmean(column) for name, column in zip(spec["names"], zip(*rows, strict=True), strict=True)}
         rows.clear()
         return result
 
@@ -48,7 +50,16 @@ def test_joint_metrics_keep_paired_rows_with_numpy_fortran_layout_and_named_outp
     assert data.shape == (6, 2)
     assert [m["name"] for m in test["metrics"]] == ["factor", "fund"]
     assert [m["estimate"] for m in test["metrics"]] == pytest.approx([8.5, 2.5])
-    assert test["covariance"][0][1] == pytest.approx(3 * test["covariance"][1][1])
+    # NumPy PCG64, stream 0 and seed 42. Sample covariance of 99 circular
+    # two-row block resample means in alphabetic metric order.
+    np.testing.assert_allclose(
+        test["covariance"],
+        [
+            [5.468975468975469, 1.8229918229918227],
+            [1.8229918229918227, 0.6076639409972743],
+        ],
+        rtol=1e-12,
+    )
     for item in test["metrics"]:
         assert item["adjusted_p_value"] >= item["p_value"]
         assert item["upper"] is None
@@ -113,13 +124,16 @@ def test_joint_metric_rejects_misalignment_and_invalid_callbacks() -> None:
 def test_selection_uses_loss_columns_in_declared_order() -> None:
     excess = np.array([0.02, -0.01, 0.04, -0.03, 0.05, 0.01])
     fit = econ.deflated_sharpe(excess, {"effective_trials": 10, "trial_std_dev": 0.1})
-    assert fit["probability"] + fit["p_value"] == pytest.approx(1.0)
+    # Bailey–López de Prado threshold 0.157459830134575 and sample Sharpe
+    # 0.442807442770048. Independent normal CDF on the moment-adjusted z.
+    assert fit["probability"] == pytest.approx(0.7258569294798429)
+    assert fit["p_value"] == pytest.approx(0.2741430705201571)
     _check_wire("deflated_sharpe", fit)
-    losses = np.column_stack((-excess, excess))
+    losses = np.array([[-0.02, 0.02], [0.01, -0.01], [-0.04, 0.04], [0.03, -0.03], [-0.05, 0.05], [-0.01, 0.01]])
     spec: wire.SelectionSpec = {"names": ["long", "short"], "seed": 42, "block_length": 2, "replications": 99}
     for compare in (econ.reality_check, econ.spa_test):
         result = compare(np.zeros(6), losses, spec)
-        assert result["differences"] == pytest.approx([excess.mean(), -excess.mean()])
+        assert result["differences"] == pytest.approx([0.013333333333333334, -0.013333333333333334])
         _check_wire("selection_test", result)
         with pytest.raises(ValueError, match="columns"):
             compare(np.zeros(6), losses.T, spec)
@@ -138,7 +152,9 @@ def test_rolling_hac_and_joint_restrictions_reuse_saved_fit() -> None:
     }
     fit = econ.linear(x, y, spec)
     test = econ.wald_test(json.loads(json.dumps(fit)), {"restrictions": [[0, 1]], "targets": [1]})
-    assert test["differences"][0] == pytest.approx(fit["coefficients"][1] - 1.0)
+    # Independent least squares with a Bartlett lag-one calendar kernel.
+    assert fit["coefficients"] == pytest.approx([0.035714285714286, 1.547619047619048])
+    assert test["differences"] == pytest.approx([0.547619047619048])
     _check_wire("wald_test", test)
     rolling = econ.rolling_linear(
         x,
@@ -154,7 +170,8 @@ def test_rolling_hac_and_joint_restrictions_reuse_saved_fit() -> None:
         },
     )
     assert rolling["end_periods"] == [9]
-    assert rolling["std_errors"][0] == pytest.approx(fit["std_errors"])
+    assert fit["std_errors"] == pytest.approx([0.531536049344267, 0.105453796021851])
+    assert rolling["std_errors"][0] == pytest.approx([0.531536049344267, 0.105453796021851])
     classical: wire.LinearSpec = {"names": ["x"], "intercept": True, "level": 0.95, "covariance": "classical"}
     _check_wire("chow_test", econ.chow_test(x, y, 4, classical))
     _check_wire("cusum_test", econ.cusum_test(econ.linear(x, y, classical)))
@@ -184,18 +201,119 @@ def test_reversion_components_match_report_and_frozen_weights() -> None:
     assert report["half_life_interval"] == econ.half_life_interval(levels, options["interval"])
     model = econ.ou_fit(levels, 0.5)
     periods = econ.mean_reversion(levels)["half_life"]
-    assert periods is not None
-    assert model["half_life"] == pytest.approx(0.5 * periods)
+    # OLS on 31 AR(1) pairs gives phi 0.585668467251857.
+    assert periods == pytest.approx(1.295598804077244)
+    assert model["half_life"] == pytest.approx(0.647799402038622)
     _check_wire("reversion_report", report)
     with pytest.raises(TypeError):
         econ.ou_fit(levels, True)
-    data = np.array([[2 * i + levels[i % 32], i + ((i * 7) % 3)] for i in range(64)])
+    data = np.array([
+        [10, 0],
+        [14, 2],
+        [17, 4],
+        [23, 3],
+        [23, 5],
+        [29, 7],
+        [34, 6],
+        [35, 8],
+        [40, 10],
+        [40, 9],
+        [40, 11],
+        [45, 13],
+        [41, 12],
+        [45, 14],
+        [43, 16],
+        [46, 15],
+        [50, 17],
+        [48, 19],
+        [48, 18],
+        [54, 20],
+        [59, 22],
+        [59, 21],
+        [56, 23],
+        [59, 25],
+        [63, 24],
+        [64, 26],
+        [69, 28],
+        [69, 27],
+        [74, 29],
+        [79, 31],
+        [76, 30],
+        [76, 32],
+        [74, 34],
+        [78, 33],
+        [81, 35],
+        [87, 37],
+        [87, 36],
+        [93, 38],
+        [98, 40],
+        [99, 39],
+        [104, 41],
+        [104, 43],
+        [104, 42],
+        [109, 44],
+        [105, 46],
+        [109, 45],
+        [107, 47],
+        [110, 49],
+        [114, 48],
+        [112, 50],
+        [112, 52],
+        [118, 51],
+        [123, 53],
+        [123, 55],
+        [120, 54],
+        [123, 56],
+        [127, 58],
+        [128, 57],
+        [133, 59],
+        [133, 61],
+        [138, 60],
+        [143, 62],
+        [140, 64],
+        [140, 63],
+    ])
     study = econ.spread_study(
         data, {"names": ["y", "x"], "periods": list(range(64)), "train_end": 31, "report": options}
     )
     pair = econ.engle_granger(data[:32, 0], data[:32, 1], {"lags": 1, "regression": "constant"})
     assert study["engle_granger"] == pair
-    assert data[32:] @ study["weights"] == pytest.approx(study["holdout_spread"])
+    # NumPy least squares on the 32 training pairs. Hold out the final 32 rows.
+    assert study["weights"] == pytest.approx([1.0, -1.9463082688889133])
+    assert study["holdout_spread"] == pytest.approx([
+        7.825518857776942,
+        13.771827126665855,
+        12.879210588888029,
+        14.986594051110202,
+        16.932902319999116,
+        19.04028578222129,
+        20.147669244443463,
+        23.093977513332376,
+        24.20136097555455,
+        20.308744437776724,
+        22.255052706665637,
+        23.36243616888781,
+        15.469819631109985,
+        21.416127899998898,
+        15.523511362221072,
+        14.630894824443246,
+        20.57720309333216,
+        14.684586555554333,
+        10.791970017776507,
+        18.73827828666542,
+        19.845661748887593,
+        15.953045211109767,
+        14.89935347999868,
+        14.006736942220854,
+        14.114120404443028,
+        17.06042867333194,
+        18.167812135554115,
+        14.275195597776289,
+        21.221503866665202,
+        22.328887328887376,
+        15.43627079110955,
+        17.382579059998463,
+    ])
     _check_wire("spread_study", study)
     basket = econ.johansen(data, {"names": ["y", "x"], "lags": 2, "regression": "constant"})
     assert len(basket["vectors"]) == 2
@@ -211,7 +329,32 @@ def test_frozen_signal_study_consumes_third_party_and_dated_panels() -> None:
     _check_wire("forward_returns", panel)
     _check_wire("signal_study", results)
     _check_wire("fama_macbeth_fit", premia)
-    assert len(results["delays"][0]["dates"]) == len(premia["delays"][0]["dates"]) == 3
+    # One-period outcomes and independent Pearson and OLS calculations
+    # on the four scores (0, 1, 2, 3) at each of three decisions.
+    assert [r["outcome"] for r in panel["rows"]] == pytest.approx([
+        0.01,
+        -0.01,
+        0.03,
+        0.05,
+        -0.02,
+        0.02,
+        0.01,
+        0.03,
+        0.01,
+        0.03,
+        0.05,
+        0.02,
+    ])
+    assert [r["ic"] for r in results["delays"][0]["dates"]] == pytest.approx([
+        0.8,
+        0.8366600265340756,
+        0.37796447300922725,
+    ])
+    np.testing.assert_allclose(
+        [r["coefficients"] for r in premia["delays"][0]["dates"]],
+        [[-0.004, 0.016], [-0.011, 0.014], [0.02, 0.005]],
+        atol=1e-14,
+    )
     with pytest.raises(ValueError, match="signal"):
         econ.signal_study(stored, {"signal": "missing", "quantiles": 2, "bandwidth": 0})
 
@@ -230,7 +373,10 @@ def test_risk_diagnostics_and_saved_volatility_forecast() -> None:
     shocks += [0.3, -0.5, 0.2, -0.2, 0.3, -0.2, 0.2, -0.3]
     fit = econ.garch(shocks, {})
     forecast = econ.volatility_forecast(json.loads(json.dumps(fit)), {"horizon": 2, "seed": 42})
-    assert forecast["variance"][0] == pytest.approx(fit["next_variance"])
+    # Independent Newton solution on the beta=0 face, with positive
+    # profile derivative into the interior. Allow 1 ppm solver error.
+    assert fit["next_variance"] == pytest.approx(0.439415032889543, rel=1e-6)
+    assert forecast["variance"] == pytest.approx([0.439415032889543, 0.636187498563894], rel=1e-6)
     _check_wire("garch_fit", fit)
     _check_wire("volatility_forecast", forecast)
     with pytest.raises(ValueError, match="squared shocks"):
@@ -245,9 +391,25 @@ def test_signed_risk_replay_matches_prepared_forecasts() -> None:
     assert replay["failed"] == 0
     forecasts = replay["forecasts"]
     assert [row["breached"] for row in forecasts] == [False, False, False, True]
-    var = [row["var"] for row in forecasts if row["var"] is not None]
-    es = [row["es"] for row in forecasts if row["es"] is not None]
-    assert econ.risk_backtest(actual[4:], var, es, {"confidence": 0.95}) == replay["backtest"]
+    # Four-point type-7 5th percentiles. Each lower 5% tail lies entirely
+    # in its minimum observation (-5%).
+    var = [-0.0485, -0.041, -0.041, -0.041]
+    es = [-0.05, -0.05, -0.05, -0.05]
+    estimates: list[float] = []
+    tails: list[float] = []
+    for row in forecasts:
+        assert row["var"] is not None
+        assert row["es"] is not None
+        estimates.append(row["var"])
+        tails.append(row["es"])
+    assert estimates == pytest.approx(var)
+    assert tails == pytest.approx(es)
+    direct = econ.risk_backtest(actual[4:], var, es, {"confidence": 0.95})
+    assert direct["mean_exceedance"] == pytest.approx(0.019, abs=1e-15)
+    assert replay["backtest"] is not None
+    assert replay["backtest"]["mean_exceedance"] == pytest.approx(0.019, abs=1e-15)
+    # Check lossless routing of the already verified, unrounded inputs.
+    assert econ.risk_backtest(actual[4:], estimates, tails, {"confidence": 0.95}) == replay["backtest"]
     _check_wire("risk_replay", replay)
     coverage = econ.risk_backtest(actual[4:], var, None, {"confidence": 0.95})
     assert coverage["joint_calibration"]["unavailable"]

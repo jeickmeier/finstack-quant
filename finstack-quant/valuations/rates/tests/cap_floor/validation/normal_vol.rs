@@ -1,8 +1,7 @@
 //! Normal (Bachelier) model Greeks validation tests.
 //!
 //! Validates that when `vol_type = Normal`, the delta, gamma, and vega calculators
-//! use the Bachelier formulas rather than Black-76. Tests use finite-difference
-//! cross-validation and sign/invariant checks.
+//! use the Bachelier model. The numerical cases use offline analytical values.
 //!
 //! # Market Context
 //!
@@ -33,14 +32,16 @@ fn flat_fwd(rate: f64, base: Date, id: &str) -> ForwardCurve {
 }
 
 fn flat_disc(rate: f64, base: Date, id: &str) -> DiscountCurve {
-    DiscountCurve::builder(id)
-        .base_date(base)
-        .day_count(DayCount::Act360)
-        .knots([(0.0, 1.0), (1.0, (-rate).exp()), (5.0, (-rate * 5.0).exp())])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::from_zero_rates(
+        id,
+        base,
+        &[(0.0, rate), (1.0, rate), (5.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap()
 }
 
 fn flat_normal_vol_surface(sigma: f64, id: &str) -> VolSurface {
@@ -224,137 +225,34 @@ fn normal_model_prices_negative_forward() {
     );
 }
 
-// Finite-difference cross-validation: Bachelier delta
-
-/// Normal caplet delta matches finite-difference approximation within 2%.
+// Offline Bachelier derivatives on the 91-day ACT/360 coupon. Expiry
+// is 92/365 (TARGET Easter Monday rolls to April 2). Payment is 182/360. Delta is EUR per
+// unit forward and vega is EUR per 0.01 normal volatility. The 1e-6
+// allowance covers floating-point conversion of the forward factors.
 #[test]
-fn normal_delta_matches_finite_difference() {
+fn normal_caplet_delta_and_vega_match_bachelier() {
     let as_of = date!(2024 - 01 - 01);
-    let fixing = date!(2024 - 04 - 01);
-    let payment = date!(2024 - 07 - 01);
-
-    let fwd_rate = 0.02f64;
-    let strike = 0.02f64;
-    let normal_sigma = 0.005f64;
-    let bump = 0.0001f64; // 1bp
-
     let caplet = make_caplet(
         as_of,
-        fixing,
-        payment,
-        fwd_rate,
-        strike,
+        date!(2024 - 04 - 01),
+        date!(2024 - 07 - 01),
+        0.02,
+        0.02,
         CapFloorVolType::Normal,
         true,
     );
-
-    let ctx_base = MarketContext::new()
-        .insert(flat_disc(0.02, as_of, "DISC"))
-        .expect("insert market curve")
-        .insert(flat_fwd(fwd_rate, as_of, "FWD"))
-        .expect("insert market curve")
-        .insert_surface(flat_normal_vol_surface(normal_sigma, "VOL"));
-
-    let ctx_up = MarketContext::new()
-        .insert(flat_disc(0.02, as_of, "DISC"))
-        .expect("insert market curve")
-        .insert(flat_fwd(fwd_rate + bump, as_of, "FWD"))
-        .expect("insert market curve")
-        .insert_surface(flat_normal_vol_surface(normal_sigma, "VOL"));
-
-    let ctx_down = MarketContext::new()
-        .insert(flat_disc(0.02, as_of, "DISC"))
-        .expect("insert market curve")
-        .insert(flat_fwd(fwd_rate - bump, as_of, "FWD"))
-        .expect("insert market curve")
-        .insert_surface(flat_normal_vol_surface(normal_sigma, "VOL"));
-
-    let pv_up = caplet.value(&ctx_up, as_of).unwrap().amount();
-    let pv_down = caplet.value(&ctx_down, as_of).unwrap().amount();
-    let fd_delta = (pv_up - pv_down) / (2.0 * bump);
-
     let result = caplet
         .price_with_metrics(
-            &ctx_base,
+            &context_from(as_of, 0.02, 0.005),
             as_of,
-            &[MetricId::Delta],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
+            &[MetricId::Delta, MetricId::Vega],
+            Default::default(),
         )
         .unwrap();
-    let analytic_delta = *result.measures.get("delta").unwrap();
-
-    let abs_diff = (fd_delta - analytic_delta).abs();
-    let rel_err = abs_diff / analytic_delta.abs().max(1.0);
-    assert!(
-        rel_err < 0.02 || abs_diff < 5.0,
-        "Normal delta FD={fd_delta:.4} vs analytic={analytic_delta:.4}: rel_err={rel_err:.4}"
-    );
-}
-
-/// Normal caplet vega matches finite-difference approximation within 2%.
-#[test]
-fn normal_vega_matches_finite_difference() {
-    let as_of = date!(2024 - 01 - 01);
-    let fixing = date!(2024 - 04 - 01);
-    let payment = date!(2024 - 07 - 01);
-
-    let fwd_rate = 0.02f64;
-    let strike = 0.02f64;
-    let normal_sigma = 0.005f64;
-    let vol_bump = 0.0001f64; // 1bp normal vol bump
-
-    let caplet = make_caplet(
-        as_of,
-        fixing,
-        payment,
-        fwd_rate,
-        strike,
-        CapFloorVolType::Normal,
-        true,
-    );
-
-    let ctx_base = MarketContext::new()
-        .insert(flat_disc(0.02, as_of, "DISC"))
-        .expect("insert market curve")
-        .insert(flat_fwd(fwd_rate, as_of, "FWD"))
-        .expect("insert market curve")
-        .insert_surface(flat_normal_vol_surface(normal_sigma, "VOL"));
-
-    let ctx_up = MarketContext::new()
-        .insert(flat_disc(0.02, as_of, "DISC"))
-        .expect("insert market curve")
-        .insert(flat_fwd(fwd_rate, as_of, "FWD"))
-        .expect("insert market curve")
-        .insert_surface(flat_normal_vol_surface(normal_sigma + vol_bump, "VOL"));
-
-    let ctx_down = MarketContext::new()
-        .insert(flat_disc(0.02, as_of, "DISC"))
-        .expect("insert market curve")
-        .insert(flat_fwd(fwd_rate, as_of, "FWD"))
-        .expect("insert market curve")
-        .insert_surface(flat_normal_vol_surface(normal_sigma - vol_bump, "VOL"));
-
-    let pv_up = caplet.value(&ctx_up, as_of).unwrap().amount();
-    let pv_down = caplet.value(&ctx_down, as_of).unwrap().amount();
-    // FD vega per 1% normal vol (analytic is also per 1% = 0.01)
-    let fd_vega = (pv_up - pv_down) / (2.0 * vol_bump) * 0.01;
-
-    let result = caplet
-        .price_with_metrics(
-            &ctx_base,
-            as_of,
-            &[MetricId::Vega],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-    let analytic_vega = *result.measures.get("vega").unwrap();
-
-    let abs_diff = (fd_vega - analytic_vega).abs();
-    let rel_err = abs_diff / analytic_vega.abs().max(1.0);
-    assert!(
-        rel_err < 0.02 || abs_diff < 1.0,
-        "Normal vega FD={fd_vega:.4} vs analytic={analytic_vega:.4}: rel_err={rel_err:.4}"
-    );
+    let delta = result.measures["delta"];
+    let vega = result.measures["vega"];
+    assert!((delta - 127_131.175_048_914_08).abs() < 1e-6, "{delta}");
+    assert!((vega - 501.091_303_618_221_8).abs() < 1e-6, "{vega}");
 }
 
 /// Differentiating caplet minus floorlet PV by the forward rate gives
@@ -414,14 +312,14 @@ fn normal_caplet_floorlet_delta_parity() {
         "Expected negative floorlet delta, got {floor_delta}"
     );
 
-    // Both coupon and discount curve use ACT/360. The payment falls on
-    // 1 July without a lag, on a flat 2% continuously compounded curve.
-    let accrual = (payment - fixing).whole_days() as f64 / 360.0;
-    let payment_time = (payment - as_of).whole_days() as f64 / 360.0;
-    let expected = 1_000_000.0 * accrual * (-0.02 * payment_time).exp();
-    let actual = cap_delta - floor_delta;
+    // Direct Bachelier references for each side retain the discounted
+    // accrual invariant without offsetting a common pricing error.
     assert!(
-        (actual - expected).abs() < 1e-10 * expected,
-        "Expected discounted accrual {expected}, got {actual} from caplet {cap_delta} and floorlet {floor_delta}"
+        (cap_delta - 127_131.175_048_914_08).abs() < 1e-6,
+        "{cap_delta}"
+    );
+    assert!(
+        (floor_delta - (-123_103.616_405_025_42)).abs() < 1e-6,
+        "{floor_delta}"
     );
 }

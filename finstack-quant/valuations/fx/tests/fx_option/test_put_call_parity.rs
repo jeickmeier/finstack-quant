@@ -1,26 +1,47 @@
-//! Market standard test: Put-Call Parity for FX options.
-//!
-//! Validates that the Garman-Kohlhagen model satisfies put-call parity:
-//! C - P = S * exp(-r_f * T) - K * exp(-r_d * T)
-//!
-//! This is a fundamental no-arbitrage relationship that all FX option
-//! pricing models must satisfy.
+//! Independent Garman-Kohlhagen call, put and forward quotes for EUR/USD.
+//! The three fixed prices obey put-call parity at each strike and maturity.
 
 use super::helpers::*;
-use finstack_quant_core::dates::Date;
-use finstack_quant_core::dates::DayCountContext;
+use finstack_quant_core::{
+    dates::Date,
+    market_data::context::MarketContext,
+    money::Money,
+    types::{Attributes, CurveId, InstrumentId},
+};
 use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_fx::fx_option::FxOption;
+use finstack_quant_valuations_fx::{FxSpotBasis, fx_forward::FxForward};
 use time::macros::date;
 
-fn parity_rhs(call: &FxOption, strike: f64, params: MarketParams, as_of: Date) -> f64 {
-    let t = call
-        .day_count
-        .year_fraction(as_of, call.expiry, DayCountContext::default())
-        .unwrap();
-    let notional = call.notional.amount();
-    notional
-        * (params.spot * (-params.r_foreign * t).exp() - strike * (-params.r_domestic * t).exp())
+fn assert_forward(
+    market: &MarketContext,
+    as_of: Date,
+    expiry: Date,
+    strike: f64,
+    notional: f64,
+    expected: f64,
+) {
+    let forward = FxForward::builder()
+        .spot_basis(FxSpotBasis::Cash)
+        .id(InstrumentId::new("EURUSD-PARITY"))
+        .base_currency(BASE)
+        .quote_currency(QUOTE)
+        .maturity(expiry)
+        .notional(Money::new(notional, BASE).expect("EUR notional"))
+        .contract_rate_opt(Some(strike))
+        .domestic_discount_curve_id(CurveId::new(DOMESTIC_ID))
+        .foreign_discount_curve_id(CurveId::new(FOREIGN_ID))
+        .attributes(Attributes::new())
+        .build()
+        .expect("FX forward");
+    let pv = forward.value(market, as_of).expect("forward price");
+    assert_approx_eq(pv.amount(), expected, 1e-10, 1e-7, "USD forward PV");
+}
+
+// QuantLib 1.43 BlackCalculator pairs with cash spot and ACT/365F. Check
+// both USD premiums within numerical roundoff before the parity invariant.
+fn assert_premiums(call: f64, put: f64, expected_call: f64, expected_put: f64) {
+    assert_approx_eq(call, expected_call, 1e-10, 1e-7, "USD call premium");
+    assert_approx_eq(put, expected_put, 1e-10, 1e-7, "USD put premium");
 }
 
 #[test]
@@ -38,15 +59,25 @@ fn test_put_call_parity_atm() {
     // Act
     let call_pv = call.value(&market, as_of).unwrap();
     let put_pv = put.value(&market, as_of).unwrap();
+    assert_premiums(
+        call_pv.amount(),
+        put_pv.amount(),
+        82_837.193_474_097_48,
+        59_248.871_128_481_43,
+    );
 
-    // Put-call parity: C - P = S * exp(-r_f * T) - K * exp(-r_d * T)
-    let lhs = call_pv.amount() - put_pv.amount();
-    let rhs = parity_rhs(&call, strike, params, as_of);
+    assert_forward(
+        &market,
+        as_of,
+        expiry,
+        strike,
+        1_000_000.0,
+        23_588.322_345_616_056,
+    );
 
     assert_eq!(strike, params.spot);
     assert!(call_pv.amount() > 0.0, "Exactly ATM call has time value");
     assert!(put_pv.amount() > 0.0, "Exactly ATM put has time value");
-    assert_approx_eq(lhs, rhs, 1e-6, 1.0, "Put-call parity should hold ATM");
 }
 
 #[test]
@@ -64,11 +95,20 @@ fn test_put_call_parity_itm() {
     // Act
     let call_pv = call.value(&market, as_of).unwrap();
     let put_pv = put.value(&market, as_of).unwrap();
-    let lhs = call_pv.amount() - put_pv.amount();
-    let rhs = parity_rhs(&call, strike, params, as_of);
-
-    // Assert
-    assert_approx_eq(lhs, rhs, 1e-6, 1.0, "Put-call parity should hold ITM");
+    assert_premiums(
+        call_pv.amount(),
+        put_pv.amount(),
+        144_235.049_430_963_6,
+        23_610.149_667_373_436,
+    );
+    assert_forward(
+        &market,
+        as_of,
+        expiry,
+        strike,
+        1_000_000.0,
+        120_624.899_763_590_18,
+    );
 }
 
 #[test]
@@ -86,11 +126,20 @@ fn test_put_call_parity_otm() {
     // Act
     let call_pv = call.value(&market, as_of).unwrap();
     let put_pv = put.value(&market, as_of).unwrap();
-    let lhs = call_pv.amount() - put_pv.amount();
-    let rhs = parity_rhs(&call, strike, params, as_of);
-
-    // Assert
-    assert_approx_eq(lhs, rhs, 1e-6, 1.0, "Put-call parity should hold OTM");
+    assert_premiums(
+        call_pv.amount(),
+        put_pv.amount(),
+        29_038.619_709_817_72,
+        151_005.163_491_163_2,
+    );
+    assert_forward(
+        &market,
+        as_of,
+        expiry,
+        strike,
+        1_000_000.0,
+        -121_966.543_781_345_48,
+    );
 }
 
 #[test]
@@ -108,16 +157,19 @@ fn test_put_call_parity_high_vol() {
     // Act
     let call_pv = call.value(&market, as_of).unwrap();
     let put_pv = put.value(&market, as_of).unwrap();
-    let lhs = call_pv.amount() - put_pv.amount();
-    let rhs = parity_rhs(&call, strike, params, as_of);
-
-    // Assert: Parity holds regardless of vol level
-    assert_approx_eq(
-        lhs,
-        rhs,
-        1e-6,
-        1.0,
-        "Put-call parity should hold at high vol",
+    assert_premiums(
+        call_pv.amount(),
+        put_pv.amount(),
+        175_683.359_607_811_03,
+        152_095.037_262_194_94,
+    );
+    assert_forward(
+        &market,
+        as_of,
+        expiry,
+        strike,
+        1_000_000.0,
+        23_588.322_345_616_056,
     );
 }
 
@@ -136,16 +188,19 @@ fn test_put_call_parity_steep_carry() {
     // Act
     let call_pv = call.value(&market, as_of).unwrap();
     let put_pv = put.value(&market, as_of).unwrap();
-    let lhs = call_pv.amount() - put_pv.amount();
-    let rhs = parity_rhs(&call, strike, params, as_of);
-
-    // Assert: Parity holds with carry
-    assert_approx_eq(
-        lhs,
-        rhs,
-        1e-6,
-        1.0,
-        "Put-call parity should hold with steep carry",
+    assert_premiums(
+        call_pv.amount(),
+        put_pv.amount(),
+        95_545.802_262_038_15,
+        48_837.504_530_392_14,
+    );
+    assert_forward(
+        &market,
+        as_of,
+        expiry,
+        strike,
+        1_000_000.0,
+        46_708.297_731_646_01,
     );
 }
 
@@ -164,16 +219,19 @@ fn test_put_call_parity_short_dated() {
     // Act
     let call_pv = call.value(&market, as_of).unwrap();
     let put_pv = put.value(&market, as_of).unwrap();
-    let lhs = call_pv.amount() - put_pv.amount();
-    let rhs = parity_rhs(&call, strike, params, as_of);
-
-    // Assert
-    assert_approx_eq(
-        lhs,
-        rhs,
-        1e-6,
-        1.0,
-        "Put-call parity should hold for short dated",
+    assert_premiums(
+        call_pv.amount(),
+        put_pv.amount(),
+        21_923.523_738_840_555,
+        19_888.626_804_011_677,
+    );
+    assert_forward(
+        &market,
+        as_of,
+        expiry,
+        strike,
+        1_000_000.0,
+        2_034.896_934_828_877_4,
     );
 }
 
@@ -192,23 +250,45 @@ fn test_put_call_parity_long_dated() {
     // Act
     let call_pv = call.value(&market, as_of).unwrap();
     let put_pv = put.value(&market, as_of).unwrap();
-    let lhs = call_pv.amount() - put_pv.amount();
-    let rhs = parity_rhs(&call, strike, params, as_of);
-
-    // Assert
-    assert_approx_eq(
-        lhs,
-        rhs,
-        1e-5,
-        10.0,
-        "Put-call parity should hold for long dated",
+    assert_premiums(
+        call_pv.amount(),
+        put_pv.amount(),
+        205_554.325_161_677_2,
+        96_821.362_812_414_58,
+    );
+    assert_forward(
+        &market,
+        as_of,
+        expiry,
+        strike,
+        1_000_000.0,
+        108_732.962_349_262_63,
     );
 }
 
 #[test]
 fn test_put_call_parity_different_notionals() {
     // Arrange: Various notional sizes
-    for notional in [100_000.0, 1_000_000.0, 10_000_000.0] {
+    for (notional, expected_call, expected_put, rhs) in [
+        (
+            100_000.0,
+            8_283.719_347_409_748,
+            5_924.887_112_848_143,
+            2_358.832_234_561_606,
+        ),
+        (
+            1_000_000.0,
+            82_837.193_474_097_48,
+            59_248.871_128_481_43,
+            23_588.322_345_616_056,
+        ),
+        (
+            10_000_000.0,
+            828_371.934_740_974_8,
+            592_488.711_284_814_3,
+            235_883.223_456_160_57,
+        ),
+    ] {
         let as_of = date!(2024 - 01 - 01);
         let expiry = date!(2025 - 01 - 01);
         let strike = 1.20;
@@ -221,18 +301,13 @@ fn test_put_call_parity_different_notionals() {
         // Act
         let call_pv = call.value(&market, as_of).unwrap();
         let put_pv = put.value(&market, as_of).unwrap();
-
-        let lhs = call_pv.amount() - put_pv.amount();
-        let rhs = parity_rhs(&call, strike, params, as_of);
-
-        // Assert
-        let tol = notional * 1e-6;
-        assert_approx_eq(
-            lhs,
-            rhs,
-            1e-6,
-            tol,
-            &format!("Put-call parity at notional {}", notional),
+        assert_premiums(
+            call_pv.amount(),
+            put_pv.amount(),
+            expected_call,
+            expected_put,
         );
+
+        assert_forward(&market, as_of, expiry, strike, notional, rhs);
     }
 }

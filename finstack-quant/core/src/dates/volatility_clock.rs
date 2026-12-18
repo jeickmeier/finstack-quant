@@ -186,13 +186,14 @@ mod tests {
             DayCount::Act365F,
         )
         .unwrap();
-        for date in [
-            tomorrow,
-            time::macros::date!(2026 - 01 - 01),
-            time::macros::date!(2035 - 01 - 01),
+        // ACT/365F with 1, 365 and 3652 days, calculated offline with
+        // 60-digit Decimal. The tolerance covers curve interpolation.
+        for (date, expected) in [
+            (tomorrow, 0.999_863_023_080_825_1),
+            (date!(2026 - 01 - 01), 0.951_229_424_500_714),
+            (date!(2035 - 01 - 01), 0.606_364_509_690_466_8),
         ] {
-            let years = (date - base).whole_days() as f64 / 365.0;
-            assert!((discount.df_on_date(date).unwrap() - (-0.05 * years).exp()).abs() < 1e-12);
+            assert!((discount.df_on_date(date).unwrap() - expected).abs() < 1e-12);
         }
         assert_eq!(
             DayCount::OneOne

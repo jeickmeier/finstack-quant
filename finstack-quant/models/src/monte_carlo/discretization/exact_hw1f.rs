@@ -277,6 +277,9 @@ mod tests {
     use super::super::super::process::ou::{HullWhite1FParams, HullWhite1FProcess};
     use super::*;
 
+    // Independent OU transitions from 60-digit Decimal exponential
+    // integrals over each theta and volatility segment.
+
     #[test]
     fn test_exact_hw1f_mean_reversion() {
         let params = HullWhite1FParams::new(0.1, 0.01, 0.03).expect("valid Hull-White parameters");
@@ -297,7 +300,7 @@ mod tests {
         assert!(x[0] > 0.03);
 
         // Check exact formula
-        let expected: f64 = 0.05 * (-0.1_f64 * 1.0).exp() + 0.03 * (1.0 - (-0.1_f64 * 1.0).exp());
+        let expected = 0.04809674836071919;
         assert!((x[0] - expected).abs() < 1e-10);
     }
 
@@ -319,12 +322,7 @@ mod tests {
         // With positive shock, rate should increase
         assert!(x[0] > 0.03);
 
-        // Check that volatility term is applied correctly
-        let std_dev: f64 = 0.01 * ((1.0 - (-2.0_f64 * 0.1 * 0.1).exp()) / (2.0 * 0.1)).sqrt();
-        let expected_move = std_dev * 2.0; // 2 standard deviations
-
-        // Rate should be approximately mean + 2*std
-        assert!((x[0] - (0.03 + expected_move)).abs() < 0.001);
+        assert!((x[0] - 0.03629306391088549).abs() < 1e-14);
     }
 
     #[test]
@@ -348,7 +346,7 @@ mod tests {
         disc.step(&process, t1, dt, &mut x1, &z, &mut work)
             .expect("valid simulation step");
 
-        let expected1: f64 = 0.03 * (-0.1_f64 * 0.1).exp() + 0.02 * (1.0 - (-0.1_f64 * 0.1).exp());
+        let expected1 = 0.02990049833749168;
         assert!((x1[0] - expected1).abs() < 1e-10);
 
         // Step in second regime (θ = 0.04)
@@ -357,7 +355,7 @@ mod tests {
         disc.step(&process, t2, dt, &mut x2, &z, &mut work)
             .expect("valid simulation step");
 
-        let expected2: f64 = 0.03 * (-0.1_f64 * 0.1).exp() + 0.04 * (1.0 - (-0.1_f64 * 0.1).exp());
+        let expected2 = 0.03009950166250832;
         assert!((x2[0] - expected2).abs() < 1e-10);
 
         // Should move toward different means
@@ -386,19 +384,22 @@ mod tests {
         disc.step(&process, t, dt, &mut x, &z, &mut work)
             .expect("valid simulation step");
 
-        let decay = (-0.5_f64).exp();
-        let expected = (0.03 * decay + 0.02 * (1.0 - decay)) * decay + 0.04 * (1.0 - decay);
+        let expected = 0.03154818121746176;
         assert!(
-            (x[0] - expected).abs() < 1e-12,
+            (x[0] - expected).abs() < 1e-14,
             "step across θ knot should equal composition of exact steps: got {}, expected {expected}",
             x[0]
         );
-        assert!((expected - 0.03154818121746176).abs() < 1e-14);
     }
 
     #[test]
     fn exact_hw1f_multi_knot_mean_equals_composed_exact_transitions() {
-        for kappa in [1e-10, 0.1, 1.0, 20.0] {
+        for (kappa, expected) in [
+            (1e-10, 0.0300000000003),
+            (0.1, 0.030284921629687253),
+            (1., 0.031833151847217175),
+            (20., 0.03963393200706701),
+        ] {
             let params = HullWhite1FParams::with_time_dependent_theta(
                 kappa,
                 0.01,
@@ -416,6 +417,7 @@ mod tests {
                 disc.step(&process, start, end - start, &mut composed, &[0.0], &mut [])
                     .expect("valid simulation step");
             }
+            assert!((single[0] - expected).abs() < 1e-14);
             assert!((single[0] - composed[0]).abs() < 1e-14, "κ={kappa}");
         }
     }
@@ -439,10 +441,7 @@ mod tests {
         disc.step(&process, 0.0, 2.0, &mut x, &z, &mut work)
             .expect("valid simulation step");
 
-        let expected_mean = 0.03;
-        let first = 0.01_f64.powi(2) * ((-0.2_f64).exp() - (-0.4_f64).exp()) / 0.2;
-        let second = 0.02_f64.powi(2) * (1.0 - (-0.2_f64).exp()) / 0.2;
-        let expected = expected_mean + (first + second).sqrt();
+        let expected = 0.05089841734115786;
         assert!((x[0] - expected).abs() < 1.0e-12);
     }
 
@@ -465,63 +464,65 @@ mod tests {
         assert_eq!(x, [0.03]);
     }
 
-    // Frozen pre-preparation arithmetic. Keep this test oracle independent of
-    // the production coefficient constructor so moving work cannot change bits.
-    fn reference_coefficients(params: &HullWhite1FParams, t: f64, dt: f64) -> [f64; 3] {
-        let theta = params.theta_mean_contribution(t, dt);
-        let kappa = params.model.kappa;
-        let decay = (-kappa * dt).exp();
-        let std_dev = if params.model.get_times().len() == 1 {
-            let sigma = params.model.get_values()[0];
-            let two_kappa = 2.0 * kappa;
-            let integral = if (two_kappa * dt).abs() < f64::MIN_POSITIVE {
-                dt
-            } else {
-                -(-two_kappa * dt).exp_m1() / two_kappa
-            };
-            sigma * integral.max(0.0).sqrt()
-        } else {
-            params.sigma_variance(t, dt).unwrap().sqrt()
-        };
-        [decay, theta, std_dev]
-    }
-
-    fn assert_prepared_matches_reference(process: &HullWhite1FProcess, grid: &TimeGrid) {
+    // Decimal(60) piecewise Gaussian transition rows in scenario/grid order:
+    // decay, theta integral, standard deviation, shock, three rate paths,
+    // absolute precision. The constant-volatility branch subtracts nearly
+    // equal exponentials at kappa*dt = 1e-8. The resulting cancellation
+    // permits up to 4e-11 there. Prepared/direct bit parity remains exact.
+    fn assert_prepared_matches_reference(
+        process: &HullWhite1FProcess,
+        grid: &TimeGrid,
+        rows: &mut std::str::Lines<'_>,
+    ) {
         let mut cached = ExactHullWhite1F::new();
         cached.prepare(process, grid);
         let direct = ExactHullWhite1F::new();
-        for initial_rate in [-0.03, 0.0, 0.07] {
-            let mut rate = initial_rate;
-            let mut direct_rate = [initial_rate];
-            let mut expected = initial_rate;
-            for step in 0..grid.num_steps() {
-                let t = grid.time(step);
-                let dt = grid.dt(step);
-                let transition = HullWhiteStep::compute(process.params(), t, dt, cached.prepared)
-                    .expect("valid interval");
-                let coefficients = reference_coefficients(process.params(), t, dt);
-                assert_eq!(
-                    [
-                        transition.exp_kappa_dt,
-                        transition.theta_contribution,
-                        transition.std_dev,
-                    ]
-                    .map(f64::to_bits),
-                    coefficients.map(f64::to_bits),
-                    "coefficient mismatch at interval {step}"
+        let mut rates = [-0.03, 0., 0.07];
+        let mut direct_rates = rates;
+        for step in 0..grid.num_steps() {
+            let row: Vec<f64> = rows
+                .next()
+                .expect("scenario row")
+                .split_whitespace()
+                .map(|v| v.parse().unwrap())
+                .collect();
+            let [decay, theta, sd, shock, r1, r2, r3, tol]: [f64; 8] = row.try_into().unwrap();
+            let (t, dt) = (grid.time(step), grid.dt(step));
+            let transition =
+                HullWhiteStep::compute(process.params(), t, dt, cached.prepared).unwrap();
+            let inline = HullWhiteStep::compute(process.params(), t, dt, None).unwrap();
+            for (prepared, raw, target) in [
+                (transition.exp_kappa_dt, inline.exp_kappa_dt, decay),
+                (
+                    transition.theta_contribution,
+                    inline.theta_contribution,
+                    theta,
+                ),
+                (transition.std_dev, inline.std_dev, sd),
+            ] {
+                assert_eq!(prepared.to_bits(), raw.to_bits());
+                assert!(
+                    (prepared - target).abs() < tol,
+                    "step {step}: {prepared} vs {target}"
                 );
-                let innovation = [-1.25, 0.0, 0.875, -0.125][step % 4];
-                let mean = expected * coefficients[0] + coefficients[1];
-                expected = mean + coefficients[2] * innovation;
-                rate = transition.apply(rate, innovation);
+            }
+            for (index, target) in [r1, r2, r3].into_iter().enumerate() {
+                rates[index] = transition.apply(rates[index], shock);
                 direct
-                    .step(process, t, dt, &mut direct_rate, &[innovation], &mut [])
-                    .expect("valid simulation step");
-                assert_eq!(rate.to_bits(), expected.to_bits(), "interval {step}");
-                assert_eq!(
-                    direct_rate[0].to_bits(),
-                    expected.to_bits(),
-                    "interval {step}"
+                    .step(
+                        process,
+                        t,
+                        dt,
+                        std::slice::from_mut(&mut direct_rates[index]),
+                        &[shock],
+                        &mut [],
+                    )
+                    .unwrap();
+                assert_eq!(rates[index].to_bits(), direct_rates[index].to_bits());
+                assert!(
+                    (rates[index] - target).abs() < tol,
+                    "step {step}: {} vs {target}",
+                    rates[index]
                 );
             }
         }
@@ -529,6 +530,7 @@ mod tests {
 
     #[test]
     fn prepared_hw1f_coefficients_and_paths_preserve_direct_bits() {
+        let mut rows = include_str!("tests/hw1f_schedules.txt").lines();
         let grids = [
             TimeGrid::uniform(1.0, 12).expect("uniform grid"),
             TimeGrid::from_times(vec![0.0, 0.125, 0.25, 0.5, 0.75, 1.0])
@@ -538,16 +540,7 @@ mod tests {
         ];
         // The last grid includes a unit interval, covering both sides of the
         // existing kappa*dt threshold without changing its approximation.
-        for kappa in [
-            0.0,
-            1e-17,
-            1e-10,
-            0.999999999e-8,
-            1e-8,
-            1.000000001e-8,
-            0.1,
-            20.0,
-        ] {
+        for kappa in [1e-10, 0.999999999e-8, 1e-8, 1.000000001e-8, 0.1, 20.0] {
             for piecewise_sigma in [false, true] {
                 let params = if piecewise_sigma {
                     HullWhite1FParams::with_piecewise_sigma(
@@ -568,14 +561,59 @@ mod tests {
                 .expect("valid parameter schedules");
                 let process = HullWhite1FProcess::new(params);
                 for grid in &grids {
-                    assert_prepared_matches_reference(&process, grid);
+                    assert_prepared_matches_reference(&process, grid, &mut rows);
                 }
+            }
+        }
+        assert_eq!(rows.next(), None);
+
+        // Zero and sub-threshold mean reversion preserve prepared/direct bit parity
+        // and non-zero OU innovation scaling over 1/12 year at kappa = 1e-17.
+        for kappa in [0.0, 1e-17] {
+            let params = HullWhite1FParams::with_time_dependent_theta(
+                kappa,
+                0.01,
+                vec![-0.02, 0.05, 0.01, -0.03],
+                vec![0.0, 0.1, 0.2, 0.75],
+            )
+            .expect("valid tiny-kappa schedule");
+            let process = HullWhite1FProcess::new(params);
+            let mut cached = ExactHullWhite1F::new();
+            cached.prepare(&process, &grids[0]);
+            let direct = ExactHullWhite1F::new();
+            let mut prep_rate = [-0.03];
+            let mut dir_rate = [-0.03];
+            for step in 0..grids[0].num_steps() {
+                let (t, dt) = (grids[0].time(step), grids[0].dt(step));
+                let prepared =
+                    HullWhiteStep::compute(process.params(), t, dt, cached.prepared).unwrap();
+                let inline = HullWhiteStep::compute(process.params(), t, dt, None).unwrap();
+                assert_eq!(
+                    prepared.exp_kappa_dt.to_bits(),
+                    inline.exp_kappa_dt.to_bits()
+                );
+                assert_eq!(
+                    prepared.theta_contribution.to_bits(),
+                    inline.theta_contribution.to_bits()
+                );
+                assert_eq!(prepared.std_dev.to_bits(), inline.std_dev.to_bits());
+                assert!(
+                    (prepared.std_dev - 0.002_886_751_345_948_129).abs() < 1e-12,
+                    "tiny kappa step {step} sd={}",
+                    prepared.std_dev
+                );
+                prep_rate[0] = prepared.apply(prep_rate[0], 0.5);
+                direct
+                    .step(&process, t, dt, &mut dir_rate, &[0.5], &mut [])
+                    .unwrap();
+                assert_eq!(prep_rate[0].to_bits(), dir_rate[0].to_bits());
             }
         }
     }
 
     #[test]
     fn prepared_hw1f_rebuilds_for_changed_grids_and_parameters() {
+        let mut rows = include_str!("tests/hw1f_rebuild.txt").lines();
         let grids = [
             TimeGrid::from_times(vec![0.0, 0.25, 0.5, 1.0]).expect("first grid"),
             TimeGrid::from_times(vec![0.0, 0.5, 0.75, 1.0]).expect("same-length changed grid"),
@@ -603,9 +641,10 @@ mod tests {
         for params in parameters {
             let process = HullWhite1FProcess::new(params);
             for grid in &grids {
-                assert_prepared_matches_reference(&process, grid);
+                assert_prepared_matches_reference(&process, grid, &mut rows);
             }
         }
+        assert_eq!(rows.next(), None);
     }
 
     #[test]
@@ -703,8 +742,30 @@ mod tests {
 
             let mut x_prep = [0.025];
             let mut x_dir = [0.025];
-            for i in 0..grid.num_steps() {
-                let z = [((i as f64 + 1.0) * 0.61).cos() * 1.5];
+            let shocks = [
+                1.229472026768219,
+                0.5154686194740705,
+                -0.38446636234128406,
+                -1.145722803116661,
+                -1.4937124868085918,
+                -1.3029141549707473,
+                -0.6421495222805907,
+                0.2502409887753325,
+                1.052368583147379,
+                1.4749026576638768,
+                1.3654334965910742,
+                0.7634470602975152,
+                -0.11391775718543978,
+                -0.950191988046412,
+                -1.443728201964356,
+                -1.416505930048992,
+                -0.8783443536976921,
+                -0.02336048693917044,
+                0.8400496000664974,
+                1.400450466111956,
+            ];
+            for (i, shock) in shocks.into_iter().enumerate() {
+                let z = [shock];
                 let interval = StepInterval {
                     index: i,
                     t: grid.time(i),

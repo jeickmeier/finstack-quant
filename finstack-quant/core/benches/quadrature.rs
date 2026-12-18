@@ -16,8 +16,7 @@ use finstack_quant_core::math::integration::{
     GaussHermiteQuadrature, adaptive_simpson, adaptive_simpson_pair, gauss_legendre_grid,
     gauss_legendre_integrate_adaptive, gauss_legendre_integrate_composite,
 };
-use finstack_quant_core::math::special_functions::erf;
-use std::f64::consts::PI;
+
 use std::hint::black_box;
 
 const MAX_DEPTH: usize = 20;
@@ -31,13 +30,11 @@ fn assert_close(actual: f64, expected: f64, tol: f64, label: &str) {
     );
 }
 
-fn damped_oscillatory_exact(b: f64, alpha: f64, omega: f64) -> (f64, f64) {
-    let denom = alpha * alpha + omega * omega;
-    let e = (-alpha * b).exp();
-    let (s, c) = (omega * b).sin_cos();
-    let i_cos = (e * (omega * s - alpha * c) + alpha) / denom;
-    let i_sin = (e * (-alpha * s - omega * c) + omega) / denom;
-    (i_cos, i_sin)
+// NumPy Hermite / Legendre nodes and weights on the declared panels.
+fn quadrature_table(label: &str) -> Vec<(f64, f64)> {
+    let mut tables: std::collections::BTreeMap<String, Vec<(f64, f64)>> =
+        serde_json::from_str(include_str!("data/quadrature.json")).expect("grid tables");
+    tables.remove(label).expect("quadrature grid")
 }
 
 fn bench_gauss_hermite_new(c: &mut Criterion) {
@@ -51,8 +48,12 @@ fn bench_gauss_hermite_new(c: &mut Criterion) {
                 let quad = GaussHermiteQuadrature::new(order).expect("supported GH order");
                 assert_eq!(quad.get_points().len(), order);
                 assert_eq!(quad.get_weights().len(), order);
-                let weight_sum: f64 = quad.get_weights().iter().sum();
-                assert_close(weight_sum, PI.sqrt(), 1e-12, "GH weight sum");
+                let table = quadrature_table(&format!("hermite_{order}"));
+                assert_eq!(table.len(), order);
+                for (i, (point, weight)) in table.into_iter().enumerate() {
+                    assert_close(quad.get_points()[i], point, 1e-13, "GH point");
+                    assert_close(quad.get_weights()[i], weight, 1e-14, "GH weight");
+                }
                 b.iter(|| {
                     black_box(
                         GaussHermiteQuadrature::new(black_box(order)).expect("supported GH order"),
@@ -75,7 +76,7 @@ fn bench_gauss_hermite_integrate(c: &mut Criterion) {
             |b, &order| {
                 let quad = GaussHermiteQuadrature::new(order).expect("supported GH order");
                 let sigma = 0.25_f64;
-                let expected = (0.5 * sigma * sigma).exp();
+                let expected = 1.0317434074991028;
                 let actual = quad
                     .integrate(|z| Ok((sigma * z).exp()))
                     .expect("GH integrate");
@@ -108,15 +109,17 @@ fn bench_gauss_legendre_grid(c: &mut Criterion) {
             let b_end = 4.0_f64;
             let grid = gauss_legendre_grid(a, b_end, order, panels).expect("GL grid");
             assert_eq!(grid.len(), order * panels);
-            let mut w_sum = 0.0;
+            let table = quadrature_table(label);
+            assert_eq!(table.len(), grid.len());
             for (i, &(x, w)) in grid.iter().enumerate() {
                 assert!(x > a && x < b_end && w > 0.0);
                 if i > 0 {
                     assert!(x > grid[i - 1].0);
                 }
-                w_sum += w;
+                assert_close(x, table[i].0, 1e-14, label);
+                assert_close(w, table[i].1, 1e-15, label);
             }
-            assert_close(w_sum, b_end - a, 1e-13, label);
+
             drop(grid);
             b.iter(|| {
                 black_box(
@@ -142,7 +145,7 @@ fn bench_gauss_legendre_composite(c: &mut Criterion) {
         group.bench_function(label, |b| {
             let a = -1.0_f64;
             let b_end = 1.0_f64;
-            let expected = 0.4 * 5.0_f64.atan();
+            let expected = 0.5493603067780064;
             let actual = gauss_legendre_integrate_composite(
                 |x| Ok(1.0 / (1.0 + 25.0 * x * x)),
                 a,
@@ -179,7 +182,7 @@ fn bench_gauss_legendre_adaptive(c: &mut Criterion) {
             let a = -1.0_f64;
             let b_end = 1.0_f64;
             let tol = 1e-10;
-            let expected = 0.4 * 5.0_f64.atan();
+            let expected = 0.5493603067780064;
             let mut evals = 0usize;
             let actual = gauss_legendre_integrate_adaptive(
                 |x| {
@@ -219,7 +222,7 @@ fn bench_gauss_legendre_adaptive(c: &mut Criterion) {
             let a = 0.0_f64;
             let b_end = 5.0_f64;
             let tol = 1e-8;
-            let (expected, _) = damped_oscillatory_exact(b_end, 0.15, 12.0);
+            let expected = -0.010486589959868387;
             let mut evals = 0usize;
             let actual = gauss_legendre_integrate_adaptive(
                 |x| {
@@ -266,7 +269,7 @@ fn bench_adaptive_simpson(c: &mut Criterion) {
         let a = -1.0_f64;
         let b_end = 1.0_f64;
         let tol = 1e-10;
-        let expected = 0.4 * 5.0_f64.atan();
+        let expected = 0.5493603067780064;
         let mut evals = 0usize;
         let actual = adaptive_simpson(
             |x| {
@@ -301,7 +304,7 @@ fn bench_adaptive_simpson(c: &mut Criterion) {
         let a = 0.0_f64;
         let b_end = 5.0_f64;
         let tol = 1e-8;
-        let (expected, _) = damped_oscillatory_exact(b_end, 0.15, 12.0);
+        let expected = -0.010486589959868387;
         let mut evals = 0usize;
         let actual = adaptive_simpson(
             |x| {
@@ -342,8 +345,8 @@ fn bench_adaptive_simpson_pair(c: &mut Criterion) {
         let a = 0.0_f64;
         let b_end = 3.0_f64;
         let tol = [1e-10, 1e-10];
-        let expected_0 = 0.2 * 15.0_f64.atan();
-        let expected_1 = 0.5 * PI.sqrt() * erf(b_end).expect("erf(3)");
+        let expected_0 = 0.3008456326038146;
+        let expected_1 = 0.8862073482595212;
         let mut evals = 0usize;
         let (v0, v1) = adaptive_simpson_pair(
             |x| {
@@ -379,7 +382,7 @@ fn bench_adaptive_simpson_pair(c: &mut Criterion) {
         let a = 0.0_f64;
         let b_end = 5.0_f64;
         let tol = [1e-8, 1e-8];
-        let (expected_cos, expected_sin) = damped_oscillatory_exact(b_end, 0.15, 12.0);
+        let (expected_cos, expected_sin) = (-0.010486589959868387, 0.12095508540320694);
         let mut evals = 0usize;
         let (v_cos, v_sin) = adaptive_simpson_pair(
             |x| {

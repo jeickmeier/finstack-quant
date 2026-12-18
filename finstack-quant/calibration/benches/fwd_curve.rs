@@ -1,5 +1,8 @@
 //! Fwd curve benchmarks for valuations.
 
+#[path = "support/fras.rs"]
+mod fras;
+
 use criterion::{Criterion, criterion_group, criterion_main};
 use finstack_quant_calibration::CalibrationConfig;
 use finstack_quant_calibration::api::schema::{ForwardCurveParams, StepParams};
@@ -35,15 +38,15 @@ fn bench_forward_curve(c: &mut Criterion) {
         RateQuote::Fra {
             id: QuoteId::new("FRA-3x6"),
             index: IndexId::new("USD-SOFR-3M"),
-            start: Pillar::Date(base_date + time::Duration::days(90)),
-            end: Pillar::Date(base_date + time::Duration::days(180)),
+            start: Pillar::Date(time::macros::date!(2025 - 04 - 01)),
+            end: Pillar::Date(time::macros::date!(2025 - 07 - 01)),
             rate: 0.047,
         },
         RateQuote::Fra {
             id: QuoteId::new("FRA-6x9"),
             index: IndexId::new("USD-SOFR-3M"),
-            start: Pillar::Date(base_date + time::Duration::days(180)),
-            end: Pillar::Date(base_date + time::Duration::days(270)),
+            start: Pillar::Date(time::macros::date!(2025 - 07 - 01)),
+            end: Pillar::Date(time::macros::date!(2025 - 10 - 01)),
             rate: 0.048,
         },
     ];
@@ -60,6 +63,10 @@ fn bench_forward_curve(c: &mut Criterion) {
     };
     let step = StepParams::Forward(params);
     let market_quotes: Vec<MarketQuote> = quotes.iter().cloned().map(MarketQuote::Rates).collect();
+    let (market, report) =
+        execute_step(&step, &market_quotes, &ctx, &settings).expect("calibration");
+    assert!(report.success);
+    fras::check_fras(&market);
     c.bench_function("fwd_curve_fra_strip", |b| {
         b.iter(|| {
             execute_step(

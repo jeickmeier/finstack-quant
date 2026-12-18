@@ -1007,7 +1007,9 @@ fn contractual_months(start: Date, end: Date) -> Result<f64> {
 
 #[cfg(test)]
 mod duration_tests {
+    use super::super::pool_flow_source::period_mortality;
     use super::contractual_months;
+    use finstack_quant_cashflows::builder::DefaultModelSpec;
     use time::macros::date;
     #[test]
     fn mortality_uses_contractual_stub_duration() {
@@ -1018,8 +1020,14 @@ mod duration_tests {
         let stub = contractual_months(date!(2024 - 01 - 01), date!(2024 - 01 - 16)).expect("stub");
         assert_eq!(month, 1.0);
         assert_eq!(quarter, 3.0);
-        assert!((stub - 15.0 / 31.0).abs() < 1e-12);
-        let annual_cdr = 0.12_f64;
-        assert!((1.0 - (1.0 - annual_cdr).powf(month / 12.0) - 0.01059624).abs() < 1e-8);
+        assert!((stub - 0.483_870_967_741_935_5).abs() < 1e-12);
+        // Independent Decimal survival at 12% annual CDR for one month,
+        // three months and the first 15 days of January.
+        let monthly = DefaultModelSpec::constant_cdr(0.12)
+            .mdr(1)
+            .expect("monthly rate");
+        assert!((period_mortality(monthly, month) - 0.010_596_241_035_319).abs() < 1e-12);
+        assert!((period_mortality(monthly, quarter) - 0.031_453_071_883_099).abs() < 1e-12);
+        assert!((period_mortality(monthly, stub) - 0.005_141_309_424_966).abs() < 1e-12);
     }
 }

@@ -2,8 +2,8 @@
 //!
 //! Theta holds the market fixed, so the observed barrier state over the roll
 //! is the one the as-of spot implies: breached only when the current spot is
-//! at or beyond the barrier. These tests pin theta to the explicit reprice of
-//! the instrument with that state set, and pin that ordinary pricing of the
+//! at or beyond the barrier. These tests check independently valued one-day changes
+//! with that state and verify that ordinary pricing of the
 //! rolled instrument without observed state still fails.
 
 use finstack_quant_core::currency::Currency;
@@ -69,23 +69,6 @@ fn theta(instrument: &dyn Instrument, market: &MarketContext, as_of: Date) -> f6
         .expect("theta in measures")
 }
 
-/// `PV(rolled instrument, rolled market, as_of + 1D) - PV(instrument, market, as_of)`:
-/// theta for a one-day roll with no period cash.
-fn one_day_reprice(
-    instrument: &dyn Instrument,
-    rolled_instrument: &dyn Instrument,
-    market: &MarketContext,
-    as_of: Date,
-) -> f64 {
-    let rolled_date = as_of + time::Duration::days(1);
-    let rolled_market = market.condition(rolled_date).expect("condition market");
-    let rolled = rolled_instrument
-        .value(&rolled_market, rolled_date)
-        .expect("rolled reprice")
-        .amount();
-    rolled - instrument.value(market, as_of).expect("base PV").amount()
-}
-
 fn assert_close(actual: f64, expected: f64, label: &str) {
     assert!(actual.is_finite(), "{label}: theta must be finite");
     assert!(
@@ -110,9 +93,9 @@ fn fx_barrier_golden_theta_rolls_observed_state_with_spot_held() {
         "ordinary seasoned pricing still requires observed_barrier_breached"
     );
 
-    let mut observed = option.clone();
-    observed.observed_barrier_breached = Some(false);
-    let expected = one_day_reprice(&option, &observed, &market, as_of);
+    // QuantLib 1.43 AnalyticBarrierEngine, 91 to 90 ACT/365F days,
+    // EUR 1m at 1.10, 10% volatility, flat USD 4% / EUR 2.5%.
+    let expected = -69.940_576_213_222_81;
     let actual = theta(&option, &market, as_of);
     assert_close(actual, expected, "FX up-and-out call");
     assert!(
@@ -124,16 +107,15 @@ fn fx_barrier_golden_theta_rolls_observed_state_with_spot_held() {
 #[test]
 fn fx_barrier_theta_with_spot_beyond_barrier_rolls_as_breached() {
     let (mut option, market, as_of) = golden();
-    let spot = eurusd_spot(&market, as_of);
-    option.barrier = spot * 1.02;
+    option.barrier = 1.122;
     option.barrier_type = finstack_quant_core::types::BarrierType::DownAndIn;
+    assert!(eurusd_spot(&market, as_of) < option.barrier);
 
-    let mut observed = option.clone();
-    observed.observed_barrier_breached = Some(true);
-    let expected = one_day_reprice(&option, &observed, &market, as_of);
+    // The already breached knock-in is vanilla. QuantLib 1.43
+    // AnalyticEuropeanEngine, same USD one-day change as above.
     assert_close(
         theta(&option, &market, as_of),
-        expected,
+        -141.028_102_718_300_94,
         "FX down-and-in call with spot at or below its barrier",
     );
 }
@@ -155,11 +137,22 @@ fn touch(market_as_of: Date, barrier: f64, direction: BarrierDirection) -> FxTou
 #[test]
 fn fx_touch_theta_rolls_observed_state_with_spot_held() {
     let (_, market, as_of) = golden();
-    let spot = eurusd_spot(&market, as_of);
-
-    for (barrier, direction, touched, label) in [
-        (1.25, BarrierDirection::Up, false, "up one-touch above spot"),
-        (spot, BarrierDirection::Down, true, "down one-touch at spot"),
+    // Independently evaluated USD one-day changes from the lognormal
+    // first-passage probability and, once touched, the expiry cash claim.
+    // Both use the same 91-to-90-day roll and rates as the barrier case.
+    for (barrier, direction, expected, label) in [
+        (
+            1.25,
+            BarrierDirection::Up,
+            -469.973_764_728_22,
+            "up one-touch above spot",
+        ),
+        (
+            1.10,
+            BarrierDirection::Down,
+            108.507_530_032_657_09,
+            "down one-touch at spot",
+        ),
     ] {
         let option = touch(as_of, barrier, direction);
         let rolled_date = as_of + time::Duration::days(1);
@@ -168,9 +161,6 @@ fn fx_touch_theta_rolls_observed_state_with_spot_held() {
             option.value(&rolled_market, rolled_date).is_err(),
             "{label}: ordinary seasoned pricing still requires observed_barrier_breached"
         );
-        let mut observed = option.clone();
-        observed.observed_barrier_breached = Some(touched);
-        let expected = one_day_reprice(&option, &observed, &market, as_of);
         assert_close(theta(&option, &market, as_of), expected, label);
     }
 }

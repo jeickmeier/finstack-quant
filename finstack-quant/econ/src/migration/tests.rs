@@ -26,6 +26,8 @@ fn matches_polr_and_compounds_survivors() -> Result<()> {
         }
     }
     let fit = migration(&s)?;
+    assert_eq!(fit.coefficients.len(), 2);
+    assert_eq!(fit.cutpoints.len(), 2);
     for (v, reference) in fit.coefficients.iter().chain(&fit.cutpoints).zip([
         0.62075999427,
         0.23930017809,

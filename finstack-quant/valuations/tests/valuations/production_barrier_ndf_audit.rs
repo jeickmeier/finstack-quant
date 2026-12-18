@@ -65,8 +65,8 @@ fn production_barrier_ndf_reciprocal_quotes_keep_long_base_payoff() {
     inverse.quote_convention = NdfQuoteConvention::BasePerSettlement;
     let mut direct = inverse.clone();
     direct.quote_convention = NdfQuoteConvention::SettlementPerBase;
-    direct.contract_rate = Some(1.0 / 7.0);
-    direct.observed_fixing = Some(1.0 / 8.0);
+    direct.contract_rate = Some(0.142_857_142_857_142_85);
+    direct.observed_fixing = Some(0.125);
     // Long 7m CNY loses USD value when CNY weakens from 7 to 8 per USD:
     // 7m / 8 - 7m / 7 = -125,000 USD in either quotation convention.
     for contract in [&inverse, &direct] {
@@ -74,16 +74,17 @@ fn production_barrier_ndf_reciprocal_quotes_keep_long_base_payoff() {
         assert_eq!(pv.currency(), Currency::USD);
         assert!((pv.amount() + 125_000.0).abs() < 1e-8, "{pv}");
     }
-    for (contract, expected_sign) in [(inverse, -1.0), (direct, 1.0)] {
-        let fixing = contract.observed_fixing.expect("observed fixing");
-        let bump = fixing * 1e-4;
-        let mut up = contract.clone();
-        let mut down = contract;
-        up.observed_fixing = Some(fixing + bump);
-        down.observed_fixing = Some(fixing - bump);
-        let change = up.value(&market, as_of).expect("up fixing").amount()
-            - down.value(&market, as_of).expect("down fixing").amount();
-        assert!(change * expected_sign > 0.0);
+    // USD settlements for explicit fixings one basis point either side
+    // of each starting quote, from the same long CNY economics.
+    for (mut contract, fixing, expected) in [
+        (inverse.clone(), 8.0008, -125_087.491_250_874_94),
+        (inverse, 7.9992, -124_912.491_249_124_87),
+        (direct.clone(), 0.1250125, -124_912.5),
+        (direct, 0.1249875, -125_087.5),
+    ] {
+        contract.observed_fixing = Some(fixing);
+        let pv = contract.value(&market, as_of).expect("NDF value");
+        assert!((pv.amount() - expected).abs() < 1e-8, "{pv}");
     }
 }
 
@@ -139,7 +140,7 @@ fn production_barrier_ndf_quanto_uses_asset_financing_and_payoff_discounting() {
         .insert(
             DiscountCurve::builder("EUR-OIS")
                 .base_date(as_of)
-                .knots([(0.0, 1.0), (2.0, (-0.2_f64).exp())])
+                .knots([(0.0, 1.0), (2.0, 0.818_730_753_077_981_8)]) // 10% continuous
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
                 .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -184,15 +185,9 @@ fn production_barrier_ndf_quanto_uses_asset_financing_and_payoff_discounting() {
     // EUR asset financing is 10%; correlation is to USD per EUR. Under
     // the USD measure, log(S_T/S_0) has mean .10 - .5*.2*.1 - .5*.2^2.
     // The coupon is paid in USD and its USD discount factor is one.
-    let log_mean = 0.1 - 0.5 * 0.2 * 0.1 - 0.5 * 0.2 * 0.2;
-    let probability =
-        finstack_quant_core::math::special_functions::norm_cdf(((1.2_f64).ln() - log_mean) / 0.2)
-            .expect("valid normal variate")
-            - finstack_quant_core::math::special_functions::norm_cdf(
-                ((0.8_f64).ln() - log_mean) / 0.2,
-            )
-            .expect("valid normal variate");
-    let expected = 100_000.0 * 0.08 * probability;
+    // Offline lognormal interval probability over [80,120], multiplied
+    // by the USD 8,000 coupon. Retain the two-cent analytical tolerance.
+    let expected = 5_131.566_118_078_407;
     let value = note.value(&market, as_of).expect("quanto range accrual");
     assert_eq!(value.currency(), Currency::USD);
     assert!(
@@ -223,16 +218,7 @@ fn production_barrier_ndf_quanto_uses_asset_financing_and_payoff_discounting() {
     note.instrument_pricing_overrides
         .market_quotes
         .implied_volatility = Some(0.4);
-    let log_mean = 0.1 - 0.5 * 0.4 * 0.1 - 0.5 * 0.4 * 0.4;
-    let expected_override = 8_000.0
-        * (finstack_quant_core::math::special_functions::norm_cdf(
-            ((1.2_f64).ln() - log_mean) / 0.4,
-        )
-        .expect("valid normal variate")
-            - finstack_quant_core::math::special_functions::norm_cdf(
-                ((0.8_f64).ln() - log_mean) / 0.4,
-            )
-            .expect("valid normal variate"));
+    let expected_override = 3_098.112_965_071_096; // Same integral with 40% asset volatility.
     let overridden = note
         .value(&market, as_of)
         .expect("active quanto volatility")
@@ -294,13 +280,11 @@ fn production_barrier_ndf_discrete_gbm_and_heston_do_not_observe_between_dates()
     use finstack_quant_valuations::{instruments::Monitoring, pricer::ModelKey};
     let as_of = date!(2024 - 01 - 02);
     let expiry = date!(2025 - 01 - 02);
-    let t = DayCount::Act365F
-        .year_fraction(as_of, expiry, Default::default())
-        .expect("time");
+    // Continuous dividend yield for 80% carry over 366 ACT/365F days.
     let market = market(as_of)
         .insert_price(
             "DIV",
-            MarketScalar::unitless(-(0.8_f64).ln() / t).expect("valid scalar"),
+            MarketScalar::unitless(0.222_533_869_480_017_88).expect("valid scalar"),
         )
         .insert_price(
             "HESTON_KAPPA",
@@ -340,7 +324,6 @@ fn production_barrier_ndf_discrete_gbm_and_heston_do_not_observe_between_dates()
     option.rebate = Some(Money::new(2.5, Currency::USD).expect("rebate"));
     option.rebate_timing = Some(PayoutTiming::AtHit);
     option.div_yield_id = Some("DIV".into());
-    option.instrument_pricing_overrides.model_config.mc_paths = Some(128);
     for model in [ModelKey::MonteCarloGBM, ModelKey::MonteCarloHeston] {
         option.monitoring = Monitoring::Continuous;
         assert!((barrier_model_value(&option, &market, as_of, model) - 2.5).abs() < 1e-10);

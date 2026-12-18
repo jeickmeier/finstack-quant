@@ -32,14 +32,7 @@ impl Default for CeclConfig {
 mod tests {
     use super::super::{CeclMethodology, LgdType, ReversionMethod};
     use super::*;
-    use finstack_quant_core::embedded_registry::EmbeddedJsonRegistry;
-    use finstack_quant_core::{Error, InputError, Result};
     use serde::{Deserialize, Serialize};
-
-    static EMBEDDED_REGISTRY: EmbeddedJsonRegistry<EclPolicyRegistry> = EmbeddedJsonRegistry::new(
-        include_str!("../../../data/accounting/ecl_policy.v1.json"),
-        "ECL policy",
-    );
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -49,62 +42,6 @@ mod tests {
         default_cecl_policy_id: String,
         ifrs9_policies: Vec<Ifrs9PolicyRecord>,
         cecl_policies: Vec<CeclPolicyRecord>,
-    }
-
-    impl EclPolicyRegistry {
-        fn default_ifrs9_policy(&self) -> Result<&Ifrs9PolicyRecord> {
-            self.ifrs9_policy(&self.default_ifrs9_policy_id)
-        }
-
-        fn ifrs9_policy(&self, id: &str) -> Result<&Ifrs9PolicyRecord> {
-            self.ifrs9_policies
-                .iter()
-                .find(|record| record.ids.iter().any(|candidate| candidate == id))
-                .ok_or_else(|| not_found("IFRS 9 ECL policy", id))
-        }
-
-        fn default_cecl_policy(&self) -> Result<&CeclPolicyRecord> {
-            self.cecl_policy(&self.default_cecl_policy_id)
-        }
-
-        fn cecl_policy(&self, id: &str) -> Result<&CeclPolicyRecord> {
-            self.cecl_policies
-                .iter()
-                .find(|record| record.ids.iter().any(|candidate| candidate == id))
-                .ok_or_else(|| not_found("CECL policy", id))
-        }
-
-        fn validate(&self) -> Result<()> {
-            if self.schema != "finstack_quant.ecl_policy/1" {
-                return Err(Error::Validation(format!(
-                    "unsupported ECL policy schema version '{}'",
-                    self.schema
-                )));
-            }
-            finstack_quant_core::validation::validate_unique_ids(
-                "ECL policy registry",
-                "IFRS 9 policy",
-                self.ifrs9_policies
-                    .iter()
-                    .map(|record| record.ids.as_slice()),
-            )?;
-            finstack_quant_core::validation::validate_unique_ids(
-                "ECL policy registry",
-                "CECL policy",
-                self.cecl_policies
-                    .iter()
-                    .map(|record| record.ids.as_slice()),
-            )?;
-            self.default_ifrs9_policy()?;
-            self.default_cecl_policy()?;
-            for record in &self.ifrs9_policies {
-                record.validate()?;
-            }
-            for record in &self.cecl_policies {
-                record.validate()?;
-            }
-            Ok(())
-        }
     }
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -118,37 +55,11 @@ mod tests {
         staging: StagingPolicyRecord,
     }
 
-    impl Ifrs9PolicyRecord {
-        fn validate(&self) -> Result<()> {
-            finstack_quant_core::validation::validate_source_metadata(
-                "IFRS 9 policy",
-                &self.source,
-                &self.source_version,
-            )?;
-            finstack_quant_core::validation::validate_non_blank(
-                &self.effective_date,
-                "IFRS 9 policy effective date",
-            )?;
-            self.ecl.validate()?;
-            self.staging.validate()
-        }
-    }
-
     #[derive(Debug, Clone, Serialize, Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Ifrs9EclRecord {
         bucket_width_years: f64,
         lgd_type: LgdType,
-    }
-
-    impl Ifrs9EclRecord {
-        fn validate(&self) -> Result<()> {
-            finstack_quant_core::validation::validate_f64_positive(
-                self.bucket_width_years,
-                "IFRS 9 bucket width years",
-            )?;
-            Ok(())
-        }
     }
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -165,22 +76,6 @@ mod tests {
         stage3_qualitative_triggers_enabled: bool,
         cure_periods_stage2_to_1: u32,
         cure_periods_stage3_to_2: u32,
-    }
-
-    impl StagingPolicyRecord {
-        fn validate(&self) -> Result<()> {
-            finstack_quant_core::validation::validate_f64_unit_interval(
-                self.pd_delta_absolute,
-                "PD absolute delta threshold",
-            )?;
-            if let Some(threshold) = self.pd_delta_relative {
-                finstack_quant_core::validation::validate_f64_non_negative(
-                    threshold,
-                    "PD relative threshold",
-                )?;
-            }
-            Ok(())
-        }
     }
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -205,58 +100,61 @@ mod tests {
         methodology: CeclMethodology,
     }
 
-    impl CeclPolicyRecord {
-        fn validate(&self) -> Result<()> {
-            finstack_quant_core::validation::validate_source_metadata(
-                "CECL policy",
-                &self.source,
-                &self.source_version,
-            )?;
-            finstack_quant_core::validation::validate_non_blank(
-                &self.effective_date,
-                "CECL policy effective date",
-            )?;
-            finstack_quant_core::validation::validate_f64_positive(
-                self.bucket_width_years,
-                "CECL bucket width years",
-            )?;
-            finstack_quant_core::validation::validate_f64_non_negative(
-                self.forecast_horizon_years,
-                "CECL forecast horizon years",
-            )?;
-            finstack_quant_core::validation::validate_f64_unit_interval(
-                self.historical_annual_pd,
-                "CECL historical annual PD",
-            )?;
-            finstack_quant_core::validation::validate_f64_non_negative(
-                self.impaired_time_to_recovery_years,
-                "CECL impaired time to recovery years",
-            )?;
-            if let ReversionMethod::Linear { reversion_years } = self.reversion_method {
-                finstack_quant_core::validation::validate_f64_positive(
-                    reversion_years,
-                    "CECL linear reversion years",
-                )?;
-            }
-            Ok(())
+    #[test]
+    fn production_policy_boundaries() {
+        for (width, accepted) in [(0.00009999, false), (0.0001, true)] {
+            assert_eq!(
+                EclConfig {
+                    bucket_width_years: width,
+                    ..Default::default()
+                }
+                .validate()
+                .is_ok(),
+                accepted
+            );
+            assert_eq!(
+                CeclConfig {
+                    bucket_width_years: width,
+                    ..Default::default()
+                }
+                .validate()
+                .is_ok(),
+                accepted
+            );
         }
-    }
-
-    fn not_found(kind: &str, id: &str) -> Error {
-        InputError::NotFound {
-            id: format!("ECL policy registry {kind} '{id}'"),
+        for (threshold, accepted) in [(-0.001, false), (0.0, true), (1.1, true)] {
+            assert_eq!(
+                StagingConfig {
+                    pd_delta_absolute: threshold,
+                    ..Default::default()
+                }
+                .validate()
+                .is_ok(),
+                accepted
+            );
         }
-        .into()
     }
 
     #[test]
     fn generated_defaults_match_embedded_ecl_policy_registry() {
-        let reg = EMBEDDED_REGISTRY
-            .load_validated(EclPolicyRegistry::validate)
-            .expect("embedded ECL policy registry should load and validate");
-
-        let ifrs9 = reg.default_ifrs9_policy().expect("default IFRS 9 policy");
+        let reg: EclPolicyRegistry =
+            serde_json::from_str(include_str!("../../../data/accounting/ecl_policy.v1.json"))
+                .unwrap();
+        assert_eq!(reg.schema, "finstack_quant.ecl_policy/1");
+        assert_eq!(reg.default_ifrs9_policy_id, "ifrs9_default");
+        assert_eq!(reg.default_cecl_policy_id, "cecl_default");
+        assert_eq!(reg.ifrs9_policies.len(), 1);
+        assert_eq!(reg.cecl_policies.len(), 1);
+        let ifrs9 = &reg.ifrs9_policies[0];
+        assert_eq!(ifrs9.ids, ["ifrs9_default", "ifrs9"]);
+        assert_eq!(
+            ifrs9.source,
+            "IFRS 9 Financial Instruments, Section 5.5 impairment policy defaults"
+        );
+        assert_eq!(ifrs9.source_version, "2026-04");
+        assert_eq!(ifrs9.effective_date, "2026-04-26");
         let staging = StagingConfig::default();
+        staging.validate().unwrap();
         assert_eq!(staging.pd_delta_absolute, ifrs9.staging.pd_delta_absolute);
         assert_eq!(staging.pd_delta_relative, ifrs9.staging.pd_delta_relative);
         assert_eq!(
@@ -293,11 +191,20 @@ mod tests {
         );
 
         let ecl = EclConfig::default();
+        ecl.validate().unwrap();
         assert_eq!(ecl.bucket_width_years, ifrs9.ecl.bucket_width_years);
         assert_eq!(ecl.lgd_type, ifrs9.ecl.lgd_type);
 
-        let cecl_policy = reg.default_cecl_policy().expect("default CECL policy");
+        let cecl_policy = &reg.cecl_policies[0];
+        assert_eq!(cecl_policy.ids, ["cecl_default", "cecl"]);
+        assert_eq!(
+            cecl_policy.source,
+            "ASC 326 Current Expected Credit Losses policy defaults"
+        );
+        assert_eq!(cecl_policy.source_version, "2026-04");
+        assert_eq!(cecl_policy.effective_date, "2026-04-26");
         let cecl = CeclConfig::default();
+        cecl.validate().unwrap();
         assert_eq!(cecl.bucket_width_years, cecl_policy.bucket_width_years);
         assert_eq!(
             cecl.forecast_horizon_years,
@@ -327,8 +234,13 @@ mod tests {
     #[test]
     fn embedded_registry_preserves_ifrs9_defaults() {
         let staging = StagingConfig::default();
+        staging.validate().unwrap();
         assert_eq!(staging.pd_delta_absolute, 0.01);
         assert_eq!(staging.pd_delta_relative, Some(2.0));
+        assert_eq!(staging.rating_downgrade_notches, 3);
+        assert_eq!(staging.rating_scale_labels, None);
+        assert!(staging.qualitative_triggers_enabled);
+        assert!(staging.stage3_qualitative_triggers_enabled);
         assert_eq!(staging.dpd_stage2_threshold, 30);
         assert_eq!(staging.dpd_stage3_threshold, 90);
         assert_eq!(staging.cure_periods_stage2_to_1, 3);
@@ -347,6 +259,11 @@ mod tests {
         assert_eq!(config.reversion_method, ReversionMethod::Immediate);
         assert_eq!(config.historical_annual_pd, 0.02);
         assert_eq!(config.methodology, CeclMethodology::PdLgdEad);
+        assert_eq!(config.impaired_dpd_threshold, 90);
+        assert!(config.impaired_qualitative_triggers_enabled);
+        assert_eq!(config.impaired_time_to_recovery_years, 1.0);
+        assert!(config.discount_expected_losses);
+        assert!(config.warm_annual_loss_rate.is_none());
     }
 
     #[test]

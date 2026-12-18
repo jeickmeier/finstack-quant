@@ -50,23 +50,76 @@ export const investmentCases = {
     const result = econ.evaluateSurvival(sample);
     check(result.auc, 0.75, 'complete AUC');
     check(result.brier, 0.165, 'complete Brier');
-    ok(result.auc_se > 0 && result.brier_se > 0);
+    // Delete each of the six issuers in turn (survival.R, complete outcomes).
+    // The six Brier scores are .190, .166, .148, .190, .100 and .196.
+    check(result.auc_se, 0.3568120160740314, 'complete AUC jackknife');
+    check(result.brier_se, 0.07486654793697917, 'complete Brier jackknife');
   },
   'converting tied forecasts from cents to dollars leaves the confidence set unchanged'(econ) {
-    for (const divisor of [1, 100]) {
+    // Each independent panel contains [actual, analyst, trend] in one unit.
+    for (const panel of [
+      {
+        encompassing: [
+          [40.0, 45.0, 46.0],
+          [43.0, 46.0, 47.0],
+          [46.0, 47.0, 48.0],
+          [49.0, 48.0, 49.0],
+          [52.0, 49.0, 50.0],
+          [55.0, 50.0, 51.0],
+          [58.0, 51.0, 52.0],
+          [61.0, 52.0, 53.0],
+          [64.0, 53.0, 54.0],
+          [67.0, 54.0, 55.0],
+        ],
+        model_confidence_set: [
+          [10.0, 11.0, 9.0],
+          [13.0, 14.0, 12.0],
+          [16.0, 17.0, 15.0],
+          [19.0, 20.0, 18.0],
+          [22.0, 23.0, 21.0],
+          [25.0, 26.0, 24.0],
+          [28.0, 29.0, 27.0],
+          [31.0, 32.0, 30.0],
+          [34.0, 35.0, 33.0],
+          [37.0, 38.0, 36.0],
+        ],
+      },
+      {
+        encompassing: [
+          [0.4, 0.45, 0.46],
+          [0.43, 0.46, 0.47],
+          [0.46, 0.47, 0.48],
+          [0.49, 0.48, 0.49],
+          [0.52, 0.49, 0.5],
+          [0.55, 0.5, 0.51],
+          [0.58, 0.51, 0.52],
+          [0.61, 0.52, 0.53],
+          [0.64, 0.53, 0.54],
+          [0.67, 0.54, 0.55],
+        ],
+        model_confidence_set: [
+          [0.1, 0.11, 0.09],
+          [0.13, 0.14, 0.12],
+          [0.16, 0.17, 0.15],
+          [0.19, 0.2, 0.18],
+          [0.22, 0.23, 0.21],
+          [0.25, 0.26, 0.24],
+          [0.28, 0.29, 0.27],
+          [0.31, 0.32, 0.3],
+          [0.34, 0.35, 0.33],
+          [0.37, 0.38, 0.36],
+        ],
+      },
+    ]) {
       for (const name of ['encompassing', 'model_confidence_set']) {
         const spec = econ.schema.get(`${name}_spec.schema.json`).examples[0];
         const ev = spec.evaluation;
         ev.models = ev.models.filter((m) => m !== 'flat');
         ev.forecasts = ev.forecasts.filter((r) => r.model !== 'flat');
-        for (let i = 0; i < 10; i++) {
-          const [y, a, b] =
-            name === 'encompassing'
-              ? [40 + 3 * i, 45 + i, 46 + i]
-              : [10 + 3 * i, 11 + 3 * i, 9 + 3 * i];
-          ev.actuals[i + 2].value = y / divisor;
-          ev.forecasts[2 * i].value = a / divisor;
-          ev.forecasts[2 * i + 1].value = b / divisor;
+        for (const [i, [y, a, b]] of panel[name].entries()) {
+          ev.actuals[i + 2].value = y;
+          ev.forecasts[2 * i].value = a;
+          ev.forecasts[2 * i + 1].value = b;
         }
         if (name === 'encompassing') {
           const test = econ.encompassing(spec).groups[0].tests[0];
@@ -99,8 +152,17 @@ export const investmentCases = {
     const spec = econ.schema.get('penalized_spec.schema.json').examples[0];
     spec.splits.origins = [];
     spec.lambdas = [0.01];
-    spec.x = Array.from({ length: 8 }, (_, i) => [i < 4 ? 0.1 + 0.2 : 0.3]);
-    spec.y = Array.from({ length: 8 }, (_, i) => Number(i >= 4));
+    spec.x = [
+      [0.30000000000000004],
+      [0.30000000000000004],
+      [0.30000000000000004],
+      [0.30000000000000004],
+      [0.3],
+      [0.3],
+      [0.3],
+      [0.3],
+    ];
+    spec.y = [0, 0, 0, 0, 1, 1, 1, 1];
     const { model } = econ.penalized(spec);
     deepEqual(model.coefficients, [0]);
     const predicted = econ.predictPenalized({ model, names: spec.names, x: spec.x });
@@ -129,7 +191,9 @@ export const investmentCases = {
       });
       for (const fit of [local, panel]) {
         const response = fit.responses[0];
-        ok(Number.isFinite(response.effect));
+        // The isolated shock raises the mean outcome by one. The first
+        // stage has the same unit difference, including within each issuer.
+        check(response.effect, 1, 'horizon-zero effect');
         ok(response.unavailable);
         for (const field of [
           'std_error',
@@ -154,7 +218,9 @@ export const investmentCases = {
       measurement_variance: 0.01,
     });
     check(fit.variance, [1.01], 'variance');
-    check(fit.states.filtered_mean, [1 / 1.01, 1 / 1.01], 'posterior mean');
+    // A shared unit-variance prior and noise variance .01 give both
+    // coordinates the same scalar Gaussian posterior.
+    check(fit.states.filtered_mean, [0.9900990099009901, 0.9900990099009901], 'posterior mean');
     const fixed = {
       names: ['constant'],
       x: Array(11).fill(1),
@@ -166,7 +232,7 @@ export const investmentCases = {
     };
     for (const measurement_variance of [1, 1e12]) {
       const estimated = econ.dynamicRegression({ ...fixed, measurement_variance });
-      ok(Math.abs(estimated.measurement_variance / 1e12 - 1) < 1e-7);
+      ok(Math.abs(estimated.measurement_variance - 1e12) < 1e5);
     }
     throws(() =>
       econ.dynamicRegression({
@@ -187,7 +253,12 @@ export const investmentCases = {
       'Historical-mean squared error is zero or unresolved at input precision'
     );
     const sessions = Array.from({ length: 300 }, (_, i) => i);
-    const market = sessions.map((i) => ((i % 9) - 4) * 0.01);
+    const market = [
+      ...Array(33).fill([-0.04, -0.03, -0.02, -0.01, 0, 0.01, 0.02, 0.03, 0.04]).flat(),
+      -0.04,
+      -0.03,
+      -0.02,
+    ];
     const assets = Array.from({ length: 100 }, (_, i) => ({
       issuer: String(i),
       returns: [...market],
@@ -205,15 +276,33 @@ export const investmentCases = {
     };
     const fit = econ.eventStudy(events);
     deepEqual(fit.matched, 100);
+    deepEqual(Math.abs(fit.mean_car) < 1e-14, true);
     deepEqual([fit.std_error, fit.p_value, fit.lower, fit.upper], [null, null, null, null]);
     deepEqual(
       fit.unavailable,
       'Clustered CAR variance is unresolved at market and security return precision'
     );
+    const observed = [
+      0.040001, -0.039998, -0.029997, -0.019996, -0.009995, 6e-6, 0.010007, 0.020008, 0.030009,
+      0.04001, -0.039989, -0.029988, -0.019987, -0.009986, 1.5e-5, 0.010016, 0.020017, 0.030018,
+      0.040019, -0.03998, -0.029979, -0.019978, -0.009977, 2.4e-5, 0.010025, 0.020026, 0.030027,
+      0.040028, -0.039971, -0.02997, -0.019969, -0.009968, 3.3e-5, 0.010034, 0.020035, 0.030036,
+      0.040037, -0.039962, -0.029961, -0.01996, -0.009959, 4.2e-5, 0.010043, 0.020044, 0.030045,
+      0.040046, -0.039953, -0.029952, -0.019951, -0.00995, 5.1e-5, 0.010052, 0.020053, 0.030054,
+      0.040055, -0.039944, -0.029943, -0.019942, -0.009941, 6e-5, 0.010061, 0.020062, 0.030063,
+      0.040064, -0.039935, -0.029934, -0.019933, -0.009932, 6.9e-5, 0.01007, 0.020071, 0.030072,
+      0.040073, -0.039926, -0.029925, -0.019924, -0.009923, 7.8e-5, 0.010079, 0.02008, 0.030081,
+      0.040082, -0.039917, -0.029916, -0.019915, -0.009914, 8.7e-5, 0.010088, 0.020089, 0.03009,
+      0.040091, -0.039908, -0.029907, -0.019906, -0.009905, 9.6e-5, 0.010097, 0.020098, 0.030099,
+      0.0401,
+    ];
     assets.forEach((asset, i) => {
-      asset.returns[62 + i] += (i + 1) * 1e-6;
+      asset.returns[asset.announcements[0]] = observed[i];
     });
     const shifted = econ.eventStudy(events);
+    // The 100 excess returns range from one to 100 millionths in single
+    // steps, on independent event dates. Sample mean and clustered error.
+    deepEqual(Math.abs(shifted.mean_car - 0.0000505) < 1e-14, true);
     deepEqual(Math.abs(shifted.std_error - 2.901149197588312e-6) < 1e-14, true);
   },
   'investment methods accept typed records and return their registered fit shapes'(econ) {
@@ -228,25 +317,54 @@ export const investmentCases = {
       const spec = econ.schema.get(input).examples[input_index];
       const result = method(spec);
       deepEqual(econ.schema.validate(output, result), []);
-      check(result, econ.schema.get(output).examples[output_index], name);
+      // This checks wire parity only. The registry constructs examples
+      // with the same engine, so use separate controls for fit accuracy.
+      check(result, econ.schema.get(output).examples[output_index], `${name} wire parity`);
       throws(() => method({ ...spec, unknown_setting: true }));
       throws(() => method([spec]));
     }
   },
+  'registered investment fits match independent statistical controls'(econ) {
+    // The fixture records the independent OLS, sequential Bayesian and
+    // multinomial likelihood calculations for these three specimens.
+    const controls = JSON.parse(
+      readFileSync(
+        new URL(
+          '../../../finstack-quant/econ/tests/data/investment_fit_controls.json',
+          import.meta.url
+        ),
+        'utf8'
+      )
+    );
+    for (const [name, method] of [
+      ['breaks', econ.breaks],
+      ['bvar', econ.bvar],
+      ['competing_risks', econ.competingRisks],
+    ]) {
+      const result = method(econ.schema.get(`${name}_spec.schema.json`).examples[0]);
+      for (const [field, expected] of Object.entries(controls[name])) {
+        check(result[field], expected, `${name}.${field}`);
+      }
+    }
+  },
   'issuer deletion withholds only the isolated dynamic panel error'(econ) {
     const spec = econ.schema.get('dynamic_panel_spec.schema.json').examples[0];
-    spec.x = spec.entities.map((id, i) => Number(id === 1 && spec.periods[i] >= 3));
+    spec.x = [0, 0, 1, 1, 1, 1, ...Array(66).fill(0)];
     spec.y[1] = spec.y[0];
-    for (const twoStep of [false, true]) {
-      const fit = econ.dynamicPanel({ ...spec, max_lag: twoStep ? 3 : 2, two_step: twoStep });
+    // plm::pgmm, vcovHC and mtest on the isolated issuer design in
+    // econ/tests/golden/dynamic_panel.R. Allow 1e-10 for solver roundoff.
+    for (const [two_step, max_lag, coefficient, se, ar1, ar2] of [
+      [false, 2, 0.3125, 0.4742017579247805, -1.08418306882644, 0.1246779854256282],
+      [true, 3, 0.3119050218508013, 0.4276558630062606, -1.156651589592382, 0.09142025812537949],
+    ]) {
+      const fit = econ.dynamicPanel({ ...spec, max_lag, two_step });
       deepEqual(econ.schema.validate('dynamic_panel_fit.schema.json', fit), []);
       deepEqual(fit.std_errors[1], null);
       deepEqual(fit.uncertainty_unavailable, 'growth: not identified after an issuer deletion');
-      ok(fit.std_errors[0] > 0);
-      ok(Number.isFinite(fit.ar1.statistic));
-      ok(Number.isFinite(fit.ar2.statistic));
-      const reference = twoStep ? 0.3119050218508013 : 0.3125;
-      ok(Math.abs(fit.coefficients[1] - reference) < 1e-10);
+      ok(Math.abs(fit.std_errors[0] - se) < 1e-10);
+      ok(Math.abs(fit.ar1.statistic - ar1) < 1e-10);
+      ok(Math.abs(fit.ar2.statistic - ar2) < 1e-10);
+      ok(Math.abs(fit.coefficients[1] - coefficient) < 1e-10);
     }
   },
 };

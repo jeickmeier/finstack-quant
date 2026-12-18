@@ -1,12 +1,9 @@
 //! Pricing tests for commodity options.
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{DayCount, DayCountContext};
+use finstack_quant_core::dates::DayCount;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
-use finstack_quant_core::market_data::traits::Discounting;
-#[allow(unused_imports)]
-use finstack_quant_core::math::special_functions::norm_cdf;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_models::types::{ExerciseStyle, OptionType};
@@ -19,39 +16,6 @@ use finstack_quant_valuations_test_support::commodity_curves::flat_price_curve;
 use finstack_quant_valuations_test_support::date::date;
 use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount_with_tenor;
 use finstack_quant_valuations_test_support::volatility::flat_vol_surface;
-
-fn bs_price(
-    spot: f64,
-    strike: f64,
-    r: f64,
-    q: f64,
-    sigma: f64,
-    t: f64,
-    option_type: OptionType,
-) -> f64 {
-    if t <= 0.0 || sigma <= 0.0 {
-        return match option_type {
-            OptionType::Call => (spot - strike).max(0.0),
-            OptionType::Put => (strike - spot).max(0.0),
-        };
-    }
-    let sqrt_t = t.sqrt();
-    let d1 = ((spot / strike).ln() + (r - q + 0.5 * sigma * sigma) * t) / (sigma * sqrt_t);
-    let d2 = d1 - sigma * sqrt_t;
-    let disc_q = (-q * t).exp();
-    let disc_r = (-r * t).exp();
-
-    match option_type {
-        OptionType::Call => {
-            spot * disc_q * norm_cdf(d1).expect("valid normal variate")
-                - strike * disc_r * norm_cdf(d2).expect("valid normal variate")
-        }
-        OptionType::Put => {
-            strike * disc_r * norm_cdf(-d2).expect("valid normal variate")
-                - spot * disc_q * norm_cdf(-d1).expect("valid normal variate")
-        }
-    }
-}
 
 #[test]
 fn test_black76_futures_based_pricing() {
@@ -101,12 +65,12 @@ fn test_black76_futures_based_pricing() {
         .expect("should build");
 
     let pv = option.value(&market, as_of).expect("should price");
-    let t = DayCount::Act365F
-        .year_fraction(as_of, expiry, DayCountContext::default())
-        .expect("year fraction");
-    let forward = option.forward_price(&market, as_of).expect("forward");
-    let df = (-0.03 * t).exp();
-    let expected = bs_price(forward, 100.0, 0.0, 0.0, 0.20, t, OptionType::Call) * df;
+    // Black-76, F = K = 100, one year at 20% vol and 3% continuously compounded.
+    assert_eq!(
+        option.forward_price(&market, as_of).expect("forward"),
+        100.0
+    );
+    let expected = 7.730_149_359_277_918;
 
     // Allow small tolerance for day count/interpolation differences
     assert!(
@@ -555,8 +519,15 @@ fn test_put_call_parity_european() {
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
-    // Test put-call parity at multiple strikes (ITM, ATM, OTM)
-    for &strike in &[65.0, 75.0, 80.0, 85.0, 95.0] {
+    // Offline Black-76 unit USD premiums, 181/365 years at 30% vol, F=80.
+    // Half of the one-cent parity allowance per leg bounds the joint error.
+    for (strike, call_ref, put_ref) in [
+        (65.0, 15.907232419200314, 1.2745773377144665),
+        (75.0, 9.091952258955269, 4.214400565126654),
+        (80.0, 6.56506500287808, 6.56506500287808),
+        (85.0, 4.607184287262844, 9.484735981091458),
+        (95.0, 2.1019237213742983, 16.734578802860142),
+    ] {
         let build = |opt_type| {
             CommoditySpotOption::builder()
                 .id(InstrumentId::new("PCP-TEST"))
@@ -596,29 +567,12 @@ fn test_put_call_parity_european() {
             .expect("put should price")
             .amount();
 
-        // Get forward price and discount factor
-        let forward = call.forward_price(&market, as_of).expect("forward");
-        let _t = DayCount::Act365F
-            .year_fraction(as_of, expiry, DayCountContext::default())
-            .expect("year fraction");
-        let disc = market.get_discount("USD-OIS").expect("discount curve");
-        let df = disc.df_between_dates(as_of, expiry).expect("df");
-
-        // Put-call parity: C - P = DF × (F - K)
-        let lhs = call_pv - put_pv;
-        let rhs = df * (forward - strike);
-
-        let error = (lhs - rhs).abs();
-        // Tolerance: 0.01 absolute, allowing for vol surface interpolation/clamping
-        // at boundary strikes
+        assert_eq!(call.forward_price(&market, as_of).expect("forward"), 80.0);
         assert!(
-            error < 0.01,
-            "Put-call parity violated at strike={}: C-P={:.6}, DF*(F-K)={:.6}, error={:.6}",
-            strike,
-            lhs,
-            rhs,
-            error
+            (call_pv - call_ref).abs() < 0.005,
+            "K={strike}: call={call_pv}"
         );
+        assert!((put_pv - put_ref).abs() < 0.005, "K={strike}: put={put_pv}");
     }
 }
 
@@ -767,19 +721,13 @@ fn test_non_flat_vol_surface_skew() {
         .amount();
     let put_pv = put_100.value(&skewed_market, as_of).expect("put").amount();
 
-    let forward = call_100.forward_price(&skewed_market, as_of).expect("fwd");
-    let disc = skewed_market.get_discount("USD-OIS").expect("disc");
-    let df = disc.df_between_dates(as_of, expiry).expect("df");
-
-    let lhs = call_pv - put_pv;
-    let rhs = df * (forward - 100.0);
-    let pcp_error = (lhs - rhs).abs();
-    // Tolerance: 0.01 absolute, allowing for vol surface interpolation at boundary strikes
-    assert!(
-        pcp_error < 0.01,
-        "Put-call parity should hold with skew: C-P={:.6}, DF*(F-K)={:.6}, error={:.6}",
-        lhs,
-        rhs,
-        pcp_error
+    // Same split tolerance, skew's K=100 quote of 20% and 3% discount rate.
+    assert_eq!(
+        call_100
+            .forward_price(&skewed_market, as_of)
+            .expect("forward"),
+        80.0
     );
+    assert!((call_pv - 0.298_698_412_142_372_9).abs() < 0.005);
+    assert!((put_pv - 20.003_366_397_084_065).abs() < 0.005);
 }

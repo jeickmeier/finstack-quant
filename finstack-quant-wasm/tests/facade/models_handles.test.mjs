@@ -18,12 +18,15 @@ await init({
 });
 
 test('Student-t rejects degrees of freedom outside its qualified range', () => {
-  for (const df of [2, 1e8 + 1, Number.NaN]) {
+  for (const df of [2, 100_000_001, Number.NaN]) {
     assert.throws(() => models.correlation.CopulaSpec.studentT(df), /degrees of freedom/i);
   }
 });
 
 const repoFile = (path) => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
+const mcReferences = JSON.parse(
+  repoFile('finstack-quant-py/tests/data/monte_carlo_references.json')
+);
 const { correlation, credit, liquidity, monteCarlo, volatility } = models;
 const factorCredit = models.factor.credit;
 const factorRisk = models.factor.risk;
@@ -85,14 +88,19 @@ test('simulation batches round-trip and expose their paths', () => {
   assert.equal(batch.length, 20);
   assert.equal(batch.paths.length, 20);
   const copy = credit.migration.RatingPaths.fromJson(batch.toJson());
-  assert.equal(copy.defaultRate, batch.defaultRate);
+  // NumPy PCG64 seed 7 with exponential holding times. Two of these
+  // twenty paths default, and the first never jumps in five years.
+  assert.equal(copy.defaultRate, 0.1);
+  assert.equal(batch.defaultRate, 0.1);
   const path = credit.migration.RatingPath.fromJson(batch.paths[0].toJson());
   assert.equal(path.stateAt(0), 0);
   assert.equal(path.labelAt(0), 'A');
   assert.equal(path.horizon, 5);
   assert.equal(path.scale.nStates, 3);
-  assert.equal(path.nTransitions(), path.transitions().length - 1);
-  assert.equal(path.defaulted(), path.defaultTime() !== undefined);
+  assert.equal(path.nTransitions(), 0);
+  assert.deepEqual(path.transitions(), [[0, 0]]);
+  assert.equal(path.defaulted(), false);
+  assert.equal(path.defaultTime(), undefined);
   assert.equal(simulator.horizon, 5);
   assert.equal(simulator.generator.nStates, 3);
   // Equal seeds give equal paths; the seed may be a number or a decimal string.
@@ -338,14 +346,20 @@ test('correlation handles expose their accessors and reject bad input', () => {
     assert.equal(endpoint.jointP11, joint);
     endpoint.free();
   }
-  for (const p of [2 ** -35, 2 ** -40]) {
+  for (const [p, independentJoint] of [
+    [2.9103830456733704e-11, 8.470329472543003e-22],
+    [9.094947017729282e-13, 8.271806125530277e-25],
+  ]) {
     const rare = new models.correlation.CorrelatedBernoulli(p, p, 1);
     assert.equal(rare.jointP11, p);
     assert.equal(rare.conditionalP2GivenX1(), 1);
-    assert.equal(new models.correlation.CorrelatedBernoulli(p, p, 0).jointP11, p * p);
+    assert.equal(new models.correlation.CorrelatedBernoulli(p, p, 0).jointP11, independentJoint);
     assert.throws(() => new models.correlation.CorrelatedBernoulli(p, p, -1), /infeasible/);
   }
-  assert.ok(Math.abs(pair.jointP11 + pair.jointP10 + pair.jointP01 + pair.jointP00 - 1) < 1e-15);
+  assert.ok(Math.abs(pair.jointP11 - 0.056) < 1e-15);
+  assert.ok(Math.abs(pair.jointP10 - 0.044) < 1e-15);
+  assert.ok(Math.abs(pair.jointP01 - 0.144) < 1e-15);
+  assert.ok(Math.abs(pair.jointP00 - 0.756) < 1e-15);
   assert.ok(pair.sampleFromUniform(0.5) instanceof Uint8Array);
   assert.throws(() => pair.sampleFromUniform(2), kind('validation'));
   assert.throws(() => new correlation.CorrelatedBernoulli(2, 0.2, 0.3), kind('validation'));
@@ -395,13 +409,22 @@ test('correlation handles expose their accessors and reject bad input', () => {
   const config = { num_paths: 100, seed: '1', confidence: 0.95, copula: { type: 'gaussian' } };
   const withLoadings = (factor_loadings) =>
     correlation.simulatePortfolioLoss([{ ...exposures[0], factor_loadings }], config);
-  for (const first of [0.5 - Number.EPSILON / 4, 0.5]) {
+  const replay = JSON.parse(
+    repoFile('finstack-quant-wasm/tests/facade/golden/portfolio_losses.json')
+  );
+  const assertLosses = (losses, expected) => {
+    assert.equal(losses.length, expected.length);
+    for (const [index, value] of expected.entries()) {
+      assert.ok(Math.abs(losses[index] - value) < 1e-12, `path ${index}`);
+    }
+  };
+  for (const first of [0.49999999999999994, 0.5]) {
     const sample = withLoadings([first, -0.5, 0.5, 0.5]);
-    assert.equal(sample.losses.length, 100);
+    assertLosses(sample.losses, replay.dominant);
     sample.free();
   }
   for (const weights of [
-    [0.5 + Number.EPSILON / 2, -0.5, 0.5, 0.5],
+    [0.5000000000000001, -0.5, 0.5, 0.5],
     [Math.SQRT1_2, Math.SQRT1_2],
   ]) {
     assert.throws(() => withLoadings(weights), kind('validation'));
@@ -431,15 +454,19 @@ test('correlation handles expose their accessors and reject bad input', () => {
   const stochastic = correlation.RecoverySpec.marketCorrelated(0.5, 0.25, 0).toJson();
   const lossesOf = (names, spec) =>
     Array.from(correlation.simulatePortfolioLoss(names, params, spec).losses);
-  assert.deepEqual(lossesOf([a, b], stochastic), lossesOf([b, zero, a], stochastic));
+  const pairLosses = lossesOf([a, b], stochastic);
+  assertLosses(pairLosses, replay.pair);
+  assert.deepEqual(pairLosses, lossesOf([b, zero, a], stochastic));
   const extreme = correlation.RecoverySpec.marketCorrelated(0.99, 0.5, 0).toJson();
   const tail = lossesOf([{ ...a, default_probability: 1, notional: 1e30 }], extreme);
   assert.ok(Math.abs(tail[2] - 886.499318795863) < 1e-9);
   const sampled = lossesOf([zero, a], stochastic);
-  assert.deepEqual(sampled.map(Boolean), lossesOf([zero, a], null).map(Boolean));
-  assert.ok(Math.abs(sampled[1] - 1 / (1 + Math.exp(0.16367000863808448))) < 1e-14);
+  assertLosses(sampled, replay.sampled);
+  assertLosses(lossesOf([zero, a], null), replay.fixed);
+  // Independent Philox replay, seed 42, A recovery stream, path 1.
+  assert.ok(Math.abs(sampled[1] - 0.459173594885269) < 1e-14);
   const result = correlation.simulatePortfolioLoss(exposures, config);
-  assert.equal(result.losses.length, 100);
+  assertLosses(result.losses, replay.base);
   const signed = [{ ...exposures[0], default_probability: 0.5, factor_loadings: [0, -1] }];
   const recovery = correlation.RecoverySpec.marketCorrelated(0.5, 0.25, 1).toJson();
   const losses = correlation.simulatePortfolioLoss(
@@ -447,11 +474,12 @@ test('correlation handles expose their accessors and reject bad input', () => {
     { ...config, recovery_factor_index: 1 },
     recovery
   ).losses;
-  assert.ok(Math.max(...losses) > 0 && Math.max(...losses) <= 50);
+  assertLosses(losses, replay.signed);
   assert.throws(
     () => correlation.simulatePortfolioLoss(signed, config, recovery),
     kind('validation')
   );
+  assert.equal(correlation.maxPortfolioLossPaths(), 1_000_000);
   // `null` and an omitted recovery are the same call.
   assert.equal(
     correlation.simulatePortfolioLoss(exposures, config, null).toJson(),
@@ -461,7 +489,7 @@ test('correlation handles expose their accessors and reject bad input', () => {
     () =>
       correlation.simulatePortfolioLoss(exposures, {
         ...config,
-        num_paths: correlation.maxPortfolioLossPaths() + 1,
+        num_paths: 1_000_001,
       }),
     kind('validation')
   );
@@ -473,14 +501,15 @@ test('annual credit variance of 252 bp squared becomes 10 over ten business days
     repoFile('finstack-quant/factor/tests/data/canonical/credit_factor_model.json')
   );
   const issuer = state.issuer_betas[0].issuer_id;
-  state.issuer_betas[0].adder_vol_annualized = Math.sqrt(252);
-  state.config.matching.credit_hierarchical.issuer_betas[0].adder_vol_annualized = Math.sqrt(252);
+  state.issuer_betas[0].adder_vol_annualized = 15.874507866387544;
+  state.config.matching.credit_hierarchical.issuer_betas[0].adder_vol_annualized = 15.874507866387544;
   // The calibrator stores the square of the represented annual volatility.
-  state.vol_state.idiosyncratic[issuer].sample.variance =
-    state.issuer_betas[0].adder_vol_annualized ** 2;
+  state.vol_state.idiosyncratic[issuer].sample.variance = 252.00000000000003;
   const model = factorCredit.CreditFactorModel.fromJson(JSON.stringify(state));
   const forecast = new factorCredit.FactorCovarianceForecast(model);
-  assert.ok(Math.abs(forecast.idiosyncraticVol(issuer, 10 / 252) ** 2 - 10) < 1e-12);
+  assert.ok(
+    Math.abs(forecast.idiosyncraticVol(issuer, 0.03968253968253968) - 3.1622776601683795) < 1e-12
+  );
   state.vol_state.idiosyncratic[issuer].sample.variance = 999999;
   assert.throws(
     () => factorCredit.CreditFactorModel.fromJson(JSON.stringify(state)),
@@ -494,7 +523,7 @@ test('parametric risk keeps tiny but representable portfolio volatility', () => 
     confidence: 0.95,
     source: { kind: 'parametric', weights: [1e-200], covariance: [[1]] },
   });
-  assert.ok(Math.abs(decomposition.portfolio_var / 1e-200 + 1.6448536269514722) < 1e-12);
+  assert.ok(Math.abs(decomposition.portfolio_var + 1.6448536269514723e-200) < 1e-212);
   assert.ok(Math.abs(decomposition.var_contributions[0].relative_var - 1) < 1e-12);
 });
 
@@ -516,13 +545,17 @@ test('factor handles and helpers follow the Rust accessors', () => {
   const covariance = forecast.covarianceAt(1);
   assert.deepEqual(covariance.factor_ids, model.factorIds());
   const issuer = model.issuerIds()[0];
-  for (const years of [0, 10 / 252, 0.25, 2]) {
+  // Generic factor variance at each horizon from the annual input mark.
+  for (const [years, expected] of [
+    [0, 0],
+    [0.03968253968253968, 0.05837790731439129],
+    [0.25, 0.36778081608066515],
+    [2, 2.942246528645321],
+  ]) {
     const config = forecast.factorModelAt(years, 'variance');
     assert.equal(config.matching.credit_hierarchical.horizon_years, years);
-    assert.deepEqual(
-      config.covariance.data,
-      covariance.data.map((v) => v * years)
-    );
+    assert.deepEqual(config.covariance.data, forecast.covarianceAt(years).data);
+    assert.ok(Math.abs(config.covariance.data[0] - expected) < 1e-14);
     assert.equal(forecast.idiosyncraticVol(issuer, years), 0);
   }
   for (const invalid of [
@@ -619,7 +652,9 @@ test('GBM retains integrated variance and Asian fixing levels', () => {
     { ...base, volatility: 1e155, time_to_expiry: 1e-310 },
     { ...grid, expiry: 1e-310 }
   );
-  assert.ok(Math.abs(Number(ordinary.mean.amount) - Number(short.mean.amount)) < 1e-10);
+  // Independent Philox replay, seed 42, 512 paths at unit total variance.
+  assert.ok(Math.abs(Number(ordinary.mean.amount) - 45.932927434944396) < 1e-10);
+  assert.ok(Math.abs(Number(short.mean.amount) - 45.932927434944396) < 1e-10);
   const asian = new monteCarlo.PathDependentPricer(2, 42, false, false);
   const flat = { ...base, volatility: 0, spot: 1e16, strike: 1e16 };
   const { estimate: fixed } = asian.priceAsian(flat, {
@@ -638,7 +673,7 @@ test('GBM retains integrated variance and Asian fixing levels', () => {
       fixings: [],
     }
   );
-  assert.ok(Math.abs(Number(observed.mean.amount) - (1 / 3 - 0.2)) < 1e-15);
+  assert.ok(Math.abs(Number(observed.mean.amount) - 0.13333333333333333) < 1e-15);
 });
 
 test('Monte Carlo pricers take their defaults from the Rust registry', () => {
@@ -696,7 +731,7 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
   const settings = {
     time_grid: { type: 'uniform', expiry: 1, num_steps: 12 },
     averaging: 'arithmetic',
-    fixings: Array.from({ length: 12 }, (_, i) => ({ step: i + 1, multiplier: 1 })),
+    fixings: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((step) => ({ step, multiplier: 1 })),
     history: [],
   };
   const greeks = lrmPricer.priceWithLrmGreeks(gbm, settings);
@@ -706,11 +741,11 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
   assert.ok(greeks.price_distribution.max >= greeks.price_distribution.median);
   assert.equal(greeks.price.mean.amount, lrmPricer.priceAsian(gbm, settings).estimate.mean.amount);
   assert.equal(greeks.delta.num_paths, 20000);
-  const bumpDelta =
-    (lrmPricer.priceAsian({ ...gbm, spot: 100.5 }, settings).estimate.mean.amount -
-      lrmPricer.priceAsian({ ...gbm, spot: 99.5 }, settings).estimate.mean.amount) /
-    1.0;
-  assert.ok(Math.abs(greeks.delta.mean - bumpDelta) < 5 * greeks.delta.stderr);
+  const expected = mcReferences.asian_lrm;
+  assert.ok(Math.abs(Number(greeks.price.mean.amount) - expected.price) < 1e-11);
+  assert.ok(Math.abs(greeks.delta.mean - expected.delta) < 1e-11);
+  assert.ok(Math.abs(greeks.delta.stderr - expected.delta_stderr) < 1e-11);
+  assert.ok(Math.abs(greeks.vega.mean - expected.vega) < 1e-11);
   assert.ok(greeks.vega.stderr > 0);
   assert.deepEqual(JSON.parse(JSON.stringify(greeks)), greeks);
   assert.equal(
@@ -753,7 +788,7 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
     history: [80],
   };
   assert.ok(Math.abs(Number(explicit.priceGbm(fixed, grid).estimate.mean.amount) - 10) < 1e-10);
-  const known = Math.cbrt(100 * 200 * 80) - 90;
+  const known = 26.96070952851464; // Geometric settlement on 100, 200, 80 at strike 90.
   assert.ok(
     Math.abs(Number(asian.priceAsian(fixed, schedule).estimate.mean.amount) - known) < 1e-10
   );
@@ -761,11 +796,11 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
   const paired = asian.priceWithLrmGreeks(gbm, schedule);
   assert.equal(paired.price.num_paths, 500);
   assert.equal(paired.price.num_simulated_paths, 1000);
+  // Independent NumPy replay of seed 7 on the irregular fixing grid.
+  assert.ok(Math.abs(Number(paired.price.mean.amount) - 19.035808709781033) < 1e-12);
   assert.ok(
-    Math.abs(
-      Number(paired.price.mean.amount) -
-        Number(asian.priceAsian(gbm, schedule).estimate.mean.amount)
-    ) < 1e-12
+    Math.abs(Number(asian.priceAsian(gbm, schedule).estimate.mean.amount) - 19.035808709781033) <
+      1e-12
   );
 
   const controls = {
@@ -884,7 +919,8 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
   assert.equal(zero.stderr, 0);
   assert.deepEqual(zero.ci_95, [zero.mean, zero.mean]);
   const { estimate: tiny } = explicit.priceGbm({ ...market, spot: 1e-11, strike: 1e-11 }, grid);
-  assert.equal(monteCarlo.relativeStderr(tiny), tiny.stderr / Math.abs(Number(tiny.mean.amount)));
+  // Independent NumPy Philox replay of this small-notional estimate.
+  assert.ok(Math.abs(monteCarlo.relativeStderr(tiny) - 0.07022582118690987) < 1e-12);
   assert.throws(() => monteCarlo.relativeStderr({ ...tiny, std_dev: 0 }), kind('validation'));
   const profile = {
     seed: '18446744073709551615',
@@ -906,15 +942,16 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
   const capturedQmc = qmc.priceAsian(gbm, settings, undefined, request);
   assert.deepEqual(capturedQmc.estimate, price);
   assert.equal(capturedQmc.capture.paths.num_paths_total, 12);
+  const expectedGroups = [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2];
+  const expectedPoints = [0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3];
   for (const row of capturedQmc.capture.paths.paths) {
-    assert.equal(row.replicate, Math.floor(row.path_id / 4));
-    assert.equal(row.group, row.replicate);
-    assert.equal(row.point_index, row.path_id % 4);
+    assert.equal(row.replicate, expectedGroups[row.path_id]);
+    assert.equal(row.group, expectedGroups[row.path_id]);
+    assert.equal(row.point_index, expectedPoints[row.path_id]);
   }
   const all = () => qmc.priceAsian(gbm, settings, undefined, { mode: 'all' });
   const full = all();
   const groups = (data) => data.outcomesTable().columns.find((c) => c.name === 'group').data.values;
-  const expectedGroups = [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2];
   assert.deepEqual(groups(full.capture.paths), expectedGroups);
   const exported = [];
   const run = models.capture.withPathChunks((chunk) => exported.push(...groups(chunk)), all);
@@ -1019,12 +1056,10 @@ test('rates handles expose their accessors and reject bad input', () => {
   ];
   const cap = hullWhite.hw1fCapFloorPrice(params, periods, 0.03, true, curve, curve);
   const floor = hullWhite.hw1fCapFloorPrice(params, periods, 0.03, false, curve, curve);
-  const parity = periods.reduce(
-    (sum, [, start, end, pay, accrual]) =>
-      sum + curve.df(pay) * (curve.df(start) / curve.df(end) - 1 - accrual * 0.03),
-    0
-  );
-  assert.ok(Math.abs(cap - floor - parity) < 1e-12);
+  // Independent discounted lognormal forward-ratio options under Hull-White.
+  // NormalDist CDF, Hagan-West interpolation and unit notional for each period.
+  assert.ok(Math.abs(cap - 0.0013050701056203117) < 1e-12);
+  assert.ok(Math.abs(floor - 0.0010450789341667314) < 1e-12);
   const projection = new core.DiscountCurve({
     id: 'USD-FWD',
     baseDate: '2025-01-15',
@@ -1042,12 +1077,8 @@ test('rates handles expose their accessors and reject bad input', () => {
     curve,
     projection
   );
-  const projectedParity = periods.reduce(
-    (sum, [, start, end, pay, accrual]) =>
-      sum + curve.df(pay) * (projection.df(start) / projection.df(end) - 1 - accrual * 0.03),
-    0
-  );
-  assert.ok(Math.abs(projectedCap - projectedFloor - projectedParity) < 1e-12);
+  assert.ok(Math.abs(projectedCap - 0.010544233087021975) < 1e-12);
+  assert.ok(Math.abs(projectedFloor - 4.556594963678489e-7) < 1e-12);
   assert.ok(projectedCap > cap);
   assert.throws(() => hullWhite.hw1fCapFloorPrice(params, periods, 0.03, true, curve));
   assert.throws(() => hullWhite.hw1fCapFloorPrice(params, periods, 0.03, true, curve, null));
@@ -1056,7 +1087,10 @@ test('rates handles expose their accessors and reject bad input', () => {
     kind('validation')
   );
   assert.throws(() => hullWhite.hw1fZcbOptionPrice(0.95, 0.8, 0.84, 0.02, 1), invalidType);
-  assert.ok(hullWhite.hw1fZcbOptionPrice(1, 1, 1, 1e-16, true) > 0);
+  // Unit ATM Black price at tiny standard deviation, offline normal density.
+  assert.ok(
+    Math.abs(hullWhite.hw1fZcbOptionPrice(1, 1, 1, 1e-16, true) - 3.989422804014327e-17) < 1e-30
+  );
   assert.throws(() => hullWhite.hw1fZcbOptionPrice(1, 1, 1, -1, false), kind('validation'));
 
   const panel = new dtsm.YieldPanel(
@@ -1233,7 +1267,7 @@ test('checkSurface runs the Rust arbitrage suite on a VolSurface handle', () => 
     quoteType: 'normal',
     interpolationMode: 'vol',
   });
-  assert.equal(volatility.getSurfaceVol(signed, 1, limit / 2), 0.5);
+  assert.equal(volatility.getSurfaceVol(signed, 1, 8.988465674311579e307), 0.5);
   signed.free();
 
   assert.throws(() => volatility.checkSurface(flat, {}), kind('validation'));
@@ -1303,7 +1337,7 @@ test('local volatility is a plain object with free-function twins', () => {
   );
   assert.equal(calibrated.kind, 'calibrated');
   assert.ok(Math.abs(volatility.localVolValue(calibrated, 0, 100) - 0.2) < 1e-12);
-  assert.ok(Math.abs(volatility.localVolValue(calibrated, 1, 100) - Math.sqrt(0.005)) < 1e-12);
+  assert.ok(Math.abs(volatility.localVolValue(calibrated, 1, 100) - 0.07071067811865475) < 1e-12);
   const skewCalibration = volatility.calibrateLocalVol(
     skew,
     100,
@@ -1330,15 +1364,17 @@ test('local volatility is a plain object with free-function twins', () => {
   assert.throws(() => terminal(flat, [0, 2]), kind('validation'));
   const local = volatility.localVolFromImpliedVol(skew, forwards, 'flat');
   const value = (surface, strike) => volatility.localVolValue(surface, 1.0, strike);
-  assert.ok(value(local, 90) - value(local, 110) > 0.22 - 0.19);
-  assert.equal(value(local, 100), local.local_vols[2 * 5 + 2]);
+  assert.ok(value(local, 90) > 0.22);
+  assert.ok(value(local, 110) < 0.19);
+  assert.equal(value(local, 100), local.local_vols[12]);
   assert.deepEqual(
     volatility.localVolFromImpliedVol(core.VolSurface.fromJson(skew.toJson()), forwards, 'flat'),
     local
   );
   assert.equal(volatility.localVolValue(JSON.stringify(local), 1.0, 100), value(local, 100));
   const smoothed = volatility.localVolFromImpliedVolSmoothed(skew, forwards, 10.0, 'flat');
-  assert.ok(value(smoothed, 80) - value(smoothed, 120) < value(local, 80) - value(local, 120));
+  assert.ok(value(smoothed, 80) < value(local, 80));
+  assert.ok(value(smoothed, 120) > value(local, 120));
   assert.deepEqual(volatility.localVolFromImpliedVolSmoothed(skew, forwards, 0, 'flat'), local);
 
   // Bilinear inside the grid, flat outside it.
@@ -1472,25 +1508,72 @@ test('BS batch pricing aligns spot and strike coordinates and broadcasts a scala
   }
 });
 
-test('changing-forward calibrated skew reprices every discounted market call', () => {
+// Spot 100 with 4% continuous carry rate and 1% dividend. Independent
+// Black premiums and a cash-strike Dupire PDE are documented in the fixture.
+const tenors = [0.5, 1];
+const strikes = [90, 100, 110];
+const quotes = [
+  [0.22, 0.2, 0.19],
+  [0.23, 0.21, 0.2],
+];
+const localReference = mcReferences.local_vol;
+
+test('original skew quotes match the six independently discounted Black call premiums', () => {
+  for (const [i, expiry] of tenors.entries()) {
+    for (const [j, strike] of strikes.entries()) {
+      const pv = models.bsPrice({
+        spot: 100,
+        strike,
+        rate: 0.04,
+        dividend_yield: 0.01,
+        volatility: quotes[i][j],
+        time_to_expiry: expiry,
+        option_type: 'call',
+      });
+      assert.ok(Math.abs(pv - localReference.calls[i][j]) < 1e-10);
+    }
+  }
+});
+
+test('changing-forward local volatility matches the independent fitted grid and path distribution', () => {
   const spot = 100,
     rate = 0.04,
     dividend = 0.01;
-  const tenors = [0.5, 1],
-    strikes = [90, 100, 110];
-  const quotes = [
-    [0.22, 0.2, 0.19],
-    [0.23, 0.21, 0.2],
-  ];
-  const forwards = tenors.map((t) => spot * Math.exp((rate - dividend) * t));
-  const discounts = tenors.map((t) => Math.exp(-rate * t));
+  const expected = localReference;
   const market = new core.VolSurface('CARRY', tenors, strikes, quotes.flat(), {
     secondaryAxis: 'strike',
     quoteType: 'black_lognormal',
     interpolationMode: 'vol',
   });
   const budget = 0.02;
-  const local = volatility.calibrateLocalVol(market, spot, forwards, discounts, budget);
+  // The production calibration checks discounted premiums on both meshes.
+  // The facade returns the fitted grid. Check each active bucket through
+  // the production lookup as well as through simulation.
+  const local = volatility.calibrateLocalVol(
+    market,
+    spot,
+    expected.forwards,
+    expected.discounts,
+    budget
+  );
+  assert.equal(local.local_vols.length, expected.nodes.length);
+  assert.equal(local.kind, 'calibrated');
+  assert.deepEqual(local.expiries, tenors);
+  assert.deepEqual(local.strikes, strikes);
+  const buckets = [
+    [0, 90],
+    [0, 100],
+    [0, 110],
+    [0.5, 90],
+    [0.5, 100],
+    [0.5, 110],
+  ];
+  assert.equal(expected.nodes.length, buckets.length);
+  for (const [i, [start, strike]] of buckets.entries()) {
+    const node = expected.nodes[i];
+    assert.ok(Math.abs(local.local_vols[i] - node) < 0.001);
+    assert.ok(Math.abs(volatility.localVolValue(local, start, strike) - node) < 0.001);
+  }
   market.free();
   const paths = monteCarlo.simulatePaths({
     process: { type: 'local_vol', r: rate, q: dividend, surface: local },
@@ -1503,34 +1586,12 @@ test('changing-forward calibrated skew reprices every discounted market call', (
   const stride = paths.times.length;
   tenors.forEach((t, i) => {
     const step = paths.times.indexOf(t);
-    strikes.forEach((strike, j) => {
-      const pv = models.bsPrice({
-        spot,
-        strike,
-        rate,
-        dividend_yield: dividend,
-        volatility: quotes[i][j],
-        time_to_expiry: t,
-        option_type: 'call',
-      });
-      let mean = 0,
-        squaredDeviation = 0;
-      for (let k = 0; k < paths.num_paths; k++) {
-        const index = 2 * k * stride + step;
-        const payoff =
-          discounts[i] *
-          0.5 *
-          (Math.max(paths.values[index] - strike, 0) +
-            Math.max(paths.values[index + stride] - strike, 0));
-        const delta = payoff - mean;
-        mean += delta / (k + 1);
-        squaredDeviation += delta * (payoff - mean);
-      }
-      const stderr = Math.sqrt(squaredDeviation / ((paths.num_paths - 1) * paths.num_paths));
-      assert.ok(
-        Math.abs(mean - pv) <= budget + 5 * stderr,
-        JSON.stringify({ t, strike, mean, pv, stderr })
-      );
+    const terminal = paths.values.filter((_, index) => index % stride === step);
+    assert.equal(terminal.length, 40000);
+    expected.first_pairs[i].forEach((spot, j) => assert.ok(Math.abs(terminal[j] - spot) < 0.1));
+    assert.ok(Math.abs(core.mean(terminal) - expected.mean[i]) < 0.1);
+    expected.probabilities.forEach((p, j) => {
+      assert.ok(Math.abs(core.quantile(terminal, p) - expected.quantiles[i][j]) < 0.1);
     });
   });
 });
@@ -1617,24 +1678,48 @@ test('stress publishes fractional weights for equal boundary losses', () => {
     result.position_contributions.map((row) => row.avg_tail_pnl),
     [-5.8, -1.8]
   );
-  for (const scale of [1e-18, 1e307]) {
+  // The 2.5-scenario tail allocates 5.8 of 7.6 loss units to A.
+  for (const [pnls, expectedEs, tolerance] of [
+    [
+      [
+        [-6e-18, -8e-18, 0, -2e-18, ...Array(246).fill(1e-18)],
+        [-4e-18, 0, -2e-18, 0, ...Array(246).fill(1e-18)],
+      ],
+      -7.6e-18,
+      1e-30,
+    ],
+    [
+      [
+        [-6e307, -8e307, 0, -2e307, ...Array(246).fill(1e307)],
+        [-4e307, 0, -2e307, 0, ...Array(246).fill(1e307)],
+      ],
+      -7.6e307,
+      1e295,
+    ],
+  ]) {
     const { decomposition, stress } = factorRisk.positionRiskReport({
       position_ids: ['A', 'B'],
       confidence: 0.99,
-      source: { kind: 'historical', pnls: pnl.map((row) => row.map((x) => x * scale)) },
+      source: { kind: 'historical', pnls },
     });
-    assert.ok(Math.abs(decomposition.portfolio_es / scale + 7.6) < 1e-12);
-    assert.ok(Math.abs(decomposition.var_contributions[0].relative_var - 5.8 / 7.6) < 1e-12);
-    assert.ok(Math.abs(stress.position_contributions[0].tail_loss_share - 5.8 / 7.6) < 1e-12);
+    assert.ok(Math.abs(decomposition.portfolio_es - expectedEs) < tolerance);
+    assert.ok(
+      Math.abs(decomposition.var_contributions[0].relative_var - 0.7631578947368421) < 1e-12
+    );
+    assert.ok(
+      Math.abs(stress.position_contributions[0].tail_loss_share - 0.7631578947368421) < 1e-12
+    );
   }
 });
 
 test('SVI wide geometry keeps finite variance on both wings', () => {
-  for (const rho of [0.5, -0.5]) {
+  for (const [rho, expected, vol] of [
+    [0.5, 0.9142135623730951, 0.9561451575849219],
+    [-0.5, 1.9142135623730951, 1.3835510696656972],
+  ]) {
     const params = volatility.sviParamsNew(0, 1e-308, rho, 1e308, 1e308);
-    const expected = Math.SQRT2 - rho;
     assert.ok(Math.abs(volatility.sviTotalVariance(params, 0) - expected) < 1e-15);
-    assert.ok(Math.abs(volatility.sviImpliedVol(params, 0, 1) - Math.sqrt(expected)) < 1e-15);
+    assert.ok(Math.abs(volatility.sviImpliedVol(params, 0, 1) - vol) < 1e-15);
   }
 });
 
@@ -1657,14 +1742,16 @@ test('checked volatility factories, irregular Dupire slope and common calendar s
     });
   const irregular = grid(
     [1, 2, 5],
-    [1, 2, 5].flatMap((t) => Array(3).fill(Math.sqrt(t * 0.01)))
+    [0.1, 0.1414213562373095, 0.22360679774997896].flatMap((vol) => Array(3).fill(vol))
   );
   const dupire = volatility.localVolFromImpliedVol(irregular, [100, 100, 100], 'strict');
   assert.ok(Math.abs(volatility.localVolValue(dupire, 2, 100) - 0.2) < 1e-12);
   const times = [1, 2, 2.1, 5];
   const dip = grid(
     times,
-    [0.02, 0.04, 0.039, 0.09].flatMap((w, i) => Array(3).fill(Math.sqrt(w / times[i])))
+    [0.1414213562373095, 0.1414213562373095, 0.13627702877384937, 0.1341640786499874].flatMap(
+      (vol) => Array(3).fill(vol)
+    )
   );
   const forwards = Array(4).fill(100);
   assert.throws(
@@ -1696,7 +1783,7 @@ test('checked volatility factories, irregular Dupire slope and common calendar s
 test('paired spot Greeks retain represented nodes and complete group inference', () => {
   const { monteCarlo } = models;
   const spec = {
-    spot: 2 ** 52,
+    spot: 4_503_599_627_370_496,
     strike: 1,
     rate: 0,
     dividend_yield: 0,
@@ -1708,7 +1795,7 @@ test('paired spot Greeks retain represented nodes and complete group inference',
     num_paths: 3,
     antithetic: true,
     use_parallel: false,
-    bump_fraction: 5 * 2 ** -55,
+    bump_fraction: 1.3877787807814457e-16,
   };
   const delta = monteCarlo.finiteDiffDelta(spec);
   const gamma = monteCarlo.finiteDiffGamma(JSON.stringify(spec));
@@ -1731,9 +1818,11 @@ test('paired spot Greeks retain represented nodes and complete group inference',
     seed: '42',
     bump_fraction: 0.01,
   });
-  assert.ok(sample.stderr > 0);
-  assert.ok(Math.abs((sample.mean - sample.ci_95[0]) / sample.stderr - 4.30265273) < 1e-7);
-  assert.ok(Math.abs((sample.ci_95[1] - sample.mean) / sample.stderr - 4.30265273) < 1e-7);
+  // NumPy Philox replay, three antithetic groups and Student-t (two degrees of freedom).
+  assert.ok(Math.abs(sample.mean - 0.6509428684971716) < 1e-12);
+  assert.ok(Math.abs(sample.stderr - 0.10715343408455383) < 1e-12);
+  assert.ok(Math.abs(sample.ci_95[0] - 0.18989885283695052) < 1e-8);
+  assert.ok(Math.abs(sample.ci_95[1] - 1.1119868841573928) < 1e-8);
   for (const invalid of [
     { option_type: true },
     { num_steps: 100_000_000, num_paths: 1 },

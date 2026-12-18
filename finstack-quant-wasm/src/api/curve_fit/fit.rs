@@ -71,8 +71,8 @@ fn load_table(value: JsValue, label: &str) -> Result<TableEnvelope, JsValue> {
 ///     row_count: 6,
 ///     columns: [
 ///       { name: "duration", data: { type: "float64", values: duration } },
-///       { name: "spread", data: { type: "float64", values: duration.map((x) => 50 + 2 * x) } },
-///       { name: "weight", data: { type: "float64", values: duration.map(() => 1) } },
+///       { name: "spread", data: { type: "float64", values: [52, 54, 56, 60, 66, 70] } },
+///       { name: "weight", data: { type: "float64", values: [1, 1, 1, 1, 1, 1] } },
 ///     ],
 ///   },
 /// );
@@ -81,7 +81,10 @@ fn load_table(value: JsValue, label: &str) -> Result<TableEnvelope, JsValue> {
 ///   row_count: 2,
 ///   columns: [{ name: "duration", data: { type: "float64", values: [4, 12] } }],
 /// });
-/// console.log(predicted[0].toFixed(6), predicted[1].toFixed(6)); // "58.000000" "70.000000"
+/// // A straight line has zero curvature cost. Outside the training range the level stays flat.
+/// if (!(predicted.length === 2 && Math.abs(predicted[0] - 58) < 1e-9 && Math.abs(predicted[1] - 70) < 1e-9)) {
+///   throw new Error("Unexpected fitted levels in bp");
+/// }
 /// model.free();
 /// ```
 #[wasm_bindgen(js_name = FittedModel)]

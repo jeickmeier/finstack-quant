@@ -8,6 +8,16 @@ await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
 
+const referenceValues = JSON.parse(
+  readFileSync(
+    new URL(
+      '../../../finstack-quant/valuations/tests/fixtures/host_valuation_references.json',
+      import.meta.url
+    ),
+    'utf8'
+  )
+);
+
 test('clean price patches match typed, envelope, and prepared pricing', () => {
   const fixture = JSON.parse(
     readFileSync(
@@ -84,7 +94,7 @@ test('metric override patches preserve omitted fields and explicitly clear nulla
   };
   fixture.market.curves[0].knot_points = [
     [0, 1],
-    [2, Math.exp(-0.06)],
+    [2, 0.9417645335842487],
   ];
   const instrumentJson = JSON.stringify(fixture.instrument);
   const marketJson = JSON.stringify(fixture.market);
@@ -98,10 +108,15 @@ test('metric override patches preserve omitted fields and explicitly clear nulla
       patch === undefined ? undefined : JSON.stringify({ metric_pricing_overrides: patch })
     );
   const weekly = price();
+  // The fixture has a fixed clean quote of 100 and zero settlement lag.
+  // Offline ACT/ACT ICMA accrual for the $2 coupon over the 184-day
+  // 29 Feb to 31 Aug period, within binary64 subtraction roundoff.
   assert.equal(weekly.measures.theta_period_days, 7);
-  assert.ok(Math.abs(weekly.measures.theta) > 0.01);
+  assert.ok(Math.abs(weekly.measures.theta - 0.07608695652173914) < 1e-12);
   for (const patch of [{}, { bump_config: { rate_bump_bp: 3 } }]) {
-    assert.deepEqual(price(patch).measures, weekly.measures);
+    const result = price(patch);
+    assert.equal(result.measures.theta_period_days, 7);
+    assert.ok(Math.abs(result.measures.theta - 0.07608695652173914) < 1e-12);
   }
   for (const patch of ['{}', []]) {
     assert.throws(
@@ -122,7 +137,7 @@ test('metric override patches preserve omitted fields and explicitly clear nulla
 
   const daily = price({ theta_period: null });
   assert.equal(daily.measures.theta_period_days, 1);
-  assert.ok(Math.abs(daily.measures.theta - weekly.measures.theta) > 0.01);
+  assert.ok(Math.abs(daily.measures.theta - 0.010869565217391304) < 1e-12);
   const withoutHorizon = structuredClone(fixture.instrument);
   delete withoutHorizon.instrument.spec.metric_pricing_overrides.theta_period;
   const defaultHorizon = valuations.instruments.priceInstrument(
@@ -132,7 +147,8 @@ test('metric override patches preserve omitted fields and explicitly clear nulla
     'discounting',
     ['theta', 'theta_period_days']
   );
-  assert.deepEqual(daily.measures, defaultHorizon.measures);
+  assert.equal(defaultHorizon.measures.theta_period_days, 1);
+  assert.ok(Math.abs(defaultHorizon.measures.theta - 0.010869565217391304) < 1e-12);
 });
 
 // schema-rejection-test: behavior_overrides
@@ -175,7 +191,7 @@ test('convertible clean exercise pays accrued interest exactly once', () => {
     'tree',
     []
   );
-  assert.ok(Math.abs(result.value.amount - (1000 + (50 * 90) / 365)) < 1e-8);
+  assert.ok(Math.abs(result.value.amount - referenceValues.convertible.exercise_pv) < 1e-8);
 });
 
 test('convertible cross gamma follows scalar and override volatility', () => {
@@ -191,33 +207,21 @@ test('convertible cross gamma follows scalar and override volatility', () => {
   spec.call_put = null;
   spec.cashflow_spec.fixed.rate = '0';
   spec.conversion.ratio = 10;
-  const price = (spot, vol, metrics = []) => {
-    fixture.market.prices.AAPL.unitless = spot;
+  fixture.market.prices.AAPL.unitless = 90;
+  const crossGamma = (vol) => {
     fixture.market.prices['AAPL-VOL'].unitless = vol;
     return valuations.instruments.priceInstrument(
       JSON.stringify(fixture.instrument),
       JSON.stringify(fixture.market),
       fixture.as_of,
       'tree',
-      metrics
-    );
+      ['cross_gamma_spot_vol']
+    ).measures.cross_gamma_spot_vol;
   };
-  const expected =
-    (Number(price(90.9, 0.41).value.amount) -
-      Number(price(90.9, 0.39).value.amount) -
-      Number(price(89.1, 0.41).value.amount) +
-      Number(price(89.1, 0.39).value.amount)) /
-    4;
-  assert.ok(Math.abs(expected) > 1e-8);
-  assert.ok(
-    Math.abs(price(90, 0.4, ['cross_gamma_spot_vol']).measures.cross_gamma_spot_vol - expected) <
-      1e-8
-  );
+  const expected = referenceValues.convertible.cross_gamma_spot_vol;
+  assert.ok(Math.abs(crossGamma(0.4) - expected) < 1e-8);
   spec.instrument_pricing_overrides = { market_quotes: { implied_volatility: 0.4 } };
-  assert.ok(
-    Math.abs(price(90, 0.1, ['cross_gamma_spot_vol']).measures.cross_gamma_spot_vol - expected) <
-      1e-8
-  );
+  assert.ok(Math.abs(crossGamma(0.1) - expected) < 1e-8);
 });
 
 test('active volatility overrides separate scalar Greeks from source-node vega', () => {
@@ -240,16 +244,26 @@ test('active volatility overrides separate scalar Greeks from source-node vega',
       'black76',
       ['vega', 'vanna', 'volga', 'bucketed_vega']
     );
+  // Independent one-year Black-Scholes put with 5% rates and 2% dividend
+  // yield. Vega per vol point, centered vanna and volga at 1% spot and 1 vol point.
+  const expected = {
+    vega: 0.31417630708745364,
+    vanna: 0.013534006734281512,
+    volga: 0.00896835377727001,
+  };
   const reference = price();
+  for (const [metric, value] of Object.entries(expected)) {
+    assert.ok(Math.abs(reference.measures[metric] - value) < 1e-10, metric);
+  }
   spec.instrument_pricing_overrides = { market_quotes: { implied_volatility: 0.2 } };
   for (const removeSurface of [false, true]) {
     if (removeSurface) fixture.market.surfaces = [];
     const result = price();
-    for (const metric of ['vega', 'vanna', 'volga']) {
-      assert.ok(Math.abs(reference.measures[metric]) > 1e-8);
-      assert.ok(Math.abs(result.measures[metric] - reference.measures[metric]) < 1e-10, metric);
+    for (const [metric, value] of Object.entries(expected)) {
+      assert.ok(Math.abs(result.measures[metric] - value) < 1e-10, metric);
     }
     assert.equal(result.measures.bucketed_vega, 0);
+    assert.ok(Math.abs(result.measures.bucketed_vega_residual - expected.vega) < 1e-10);
     assert.equal(result.measures.bucketed_vega_residual, result.measures.vega);
   }
 });
@@ -270,17 +284,7 @@ test('Hull-White exercise retains partial coupons and floating spread', () => {
     'hull_white_1f',
     []
   );
-  const modelTime = (start, end) => (Date.parse(end) - Date.parse(start)) / 86400000 / 365;
-  let start = '2026-04-01';
-  let expected = 0;
-  for (const end of ['2027-01-01', '2028-01-01']) {
-    const tau = modelTime(start, end);
-    expected +=
-      (Math.expm1(0.04 * tau) + (0.01 - 0.02) * tau) *
-      Math.exp(-0.04 * modelTime(fixture.as_of, end));
-    start = end;
-  }
-  assert.ok(Math.abs(Number(result.value.amount) - expected * 10000000) < 0.01);
+  assert.ok(Math.abs(Number(result.value.amount) - referenceValues.hull_white.pv) < 0.01);
 });
 
 test('FX pinned fixing precedes the global quote in both orientations and routes', () => {
@@ -293,11 +297,11 @@ test('FX pinned fixing precedes the global quote in both orientations and routes
   );
   assert.equal(
     fx.rate('USD', 'EUR', '2025-01-02', core.FxConversionPolicy.cashflowDate()).rate,
-    1 / 1.3
+    0.7692307692307692
   );
   fx.setQuotes([['USD', 'GBP', 0.8]]);
   const cross = fx.rate('EUR', 'GBP', '2025-01-02', core.FxConversionPolicy.cashflowDate());
-  assert.ok(Math.abs(cross.rate - 1.3 * 0.8) < 1e-12);
+  assert.ok(Math.abs(cross.rate - 1.04) < 1e-12);
   assert.equal(cross.triangulated, true);
 });
 
@@ -313,7 +317,6 @@ test('zero-rate bond DV01 permits negative-rate stress', () => {
   const spec = fixture.instrument.instrument.spec;
   spec.issue_date = '2025-01-02';
   spec.maturity = '2026-01-02';
-  spec.instrument_pricing_overrides = {};
   spec.cashflow_spec.fixed.rate = '0';
   spec.cashflow_spec.fixed.day_count = 'act_365f';
   spec.cashflow_spec.fixed.end_of_month = false;
@@ -325,7 +328,7 @@ test('zero-rate bond DV01 permits negative-rate stress', () => {
     'discounting',
     ['dv01']
   );
-  assert.ok(Math.abs(result.measures.dv01 + 100 * Math.sinh(0.0001)) < 1e-9);
+  assert.ok(Math.abs(result.measures.dv01 - referenceValues.bond.dv01) < 1e-9);
 });
 
 test('ICMA mid-coupon duration and convexity retain reference periods', () => {
@@ -344,15 +347,13 @@ test('ICMA mid-coupon duration and convexity retain reference periods', () => {
     'discounting',
     ['ytm', 'duration_mac', 'convexity', 'z_spread']
   );
-  const base = 1 + result.measures.ytm / 2;
-  const first = 2 / base ** 0.5;
-  const last = 102 / base ** 1.5;
-  assert.ok(Math.abs(result.measures.duration_mac - (0.25 * first + 0.75 * last) / 101) < 1e-9);
-  assert.ok(
-    Math.abs(
-      result.measures.convexity - (0.25 * 0.75 * first + 0.75 * 1.25 * last) / base ** 2 / 10100
-    ) < 1e-10
-  );
+  for (const [metric, tolerance] of [
+    ['ytm', 1e-10],
+    ['duration_mac', 1e-9],
+    ['convexity', 1e-10],
+  ]) {
+    assert.ok(Math.abs(result.measures[metric] - referenceValues.bond[metric]) < tolerance, metric);
+  }
   assert.ok(result.measures.z_spread > 0);
 });
 const fixtures = JSON.parse(
@@ -433,10 +434,15 @@ test('commodity MC diagnostics survive serialization and position scaling', () =
   assert.equal(details.time_grid.length, 253);
   assert.equal(details.time_grid[0], 0);
   assert.equal(details.sampling.type, 'independent');
-  instrument.instrument.spec.quantity *= 10;
+  // Independent NumPy terminal log-price convolution using Random123
+  // Philox4x32-10 path streams, Box-Muller and exact OU covariance.
+  // Terminal log variance 0.04656111877908, DF 0.986402162279486.
+  assert.ok(Math.abs(Number(base.value.amount) - 9106.132254747929) < 1e-8);
+  assert.ok(Math.abs(details.standard_error - 285.85765772283474) < 1e-9);
+  instrument.instrument.spec.quantity = 10_000;
   const scaled = run();
-  assert.ok(Math.abs(Number(scaled.value.amount) / Number(base.value.amount) - 10) < 1e-10);
-  assert.ok(Math.abs(scaled.details.data.standard_error / details.standard_error - 10) < 1e-10);
+  assert.ok(Math.abs(Number(scaled.value.amount) - 91_061.3225474793) < 1e-7);
+  assert.ok(Math.abs(scaled.details.data.standard_error - 2858.576577228348) < 1e-8);
 });
 
 test('metric missing volatility preserves not_found', () => {
@@ -461,7 +467,16 @@ test('commodity MC rejects Black surface volatility risk', () => {
   );
 });
 
-for (const strike of ['0.00001', '0.02', '0.03', '0.04']) {
+// Independent 48-digit Decimal CMS worksheet. QuantLib US Settlement dates,
+// T+2 effective 2026-01-06, semiannual vs quarterly ACT/360 legs, T+2 payment.
+// Log-linear projection and Hagan-West discount give par 0.030114772982579636
+// and 0.9627518135916463 discount to the 2026-04-02 option payment.
+for (const [strike, expected] of [
+  ['0.00001', 72458.56196685834],
+  ['0.02', 24345.040082615822],
+  ['0.03', 276.24474282466645],
+  ['0.04', 0],
+]) {
   test(`CMS zero-vol replication matches discounted intrinsic at strike ${strike}`, () => {
     const instrument = structuredClone(fixtures.cms);
     instrument.instrument.spec.strike = strike;
@@ -469,7 +484,8 @@ for (const strike of ['0.00001', '0.02', '0.03', '0.04']) {
     market.surfaces[0].vols_row_major.fill(0);
     const analytic = price(instrument, market, 'black76');
     const replicated = price(instrument, market, 'static_replication');
-    assert.ok(Math.abs(Number(analytic.value.amount) - Number(replicated.value.amount)) < 1e-7);
+    assert.ok(Math.abs(Number(analytic.value.amount) - expected) < 1e-7);
+    assert.ok(Math.abs(Number(replicated.value.amount) - expected) < 1e-7);
   });
 }
 
@@ -491,28 +507,38 @@ test('equity LR prices and implied volatility match independent QuantLib cases',
     )
   );
   const spec = fixture.instrument.instrument.spec;
+  // Infer volatility from the independent QuantLib premium with an unrelated
+  // starting surface. Each forward pricing call sees only the quoted volatility.
+  fixture.market.surfaces[0].vols_row_major.fill(0.31);
+  const market = JSON.stringify(fixture.market);
   for (const row of oracle.cases.filter((row) => row.style !== 'european')) {
     spec.option_type = row.side;
     spec.exercise_style = row.style;
-    spec.exercise_dates = oracle.exercise_days.map((days) =>
-      new Date(Date.parse(fixture.as_of) + days * 86400000).toISOString().slice(0, 10)
-    );
+    spec.exercise_dates = ['2025-04-02', '2025-07-02', '2025-10-01', '2026-01-01'];
     spec.instrument_pricing_overrides = {
-      market_quotes: { implied_volatility: row.volatility, quoted_premium: row.pv },
+      market_quotes: { implied_volatility: row.volatility },
       model_config: { tree_steps: row.steps },
     };
     const result = valuations.instruments.priceInstrument(
       JSON.stringify(fixture.instrument),
-      JSON.stringify(fixture.market),
+      market,
       fixture.as_of,
       'black76',
-      ['implied_vol']
+      []
     );
     assert.ok(
       Math.abs(Number(result.value.amount) - row.pv) < 1e-9,
       `${row.style}/${row.side}/${row.steps}`
     );
-    assert.ok(Math.abs(result.measures.implied_vol - row.volatility) < 1e-7);
+    spec.instrument_pricing_overrides.market_quotes = { quoted_premium: row.pv };
+    const inversion = valuations.instruments.priceInstrument(
+      JSON.stringify(fixture.instrument),
+      market,
+      fixture.as_of,
+      'black76',
+      ['implied_vol']
+    );
+    assert.ok(Math.abs(inversion.measures.implied_vol - row.volatility) < 1e-7);
   }
 });
 
@@ -589,21 +615,16 @@ test('a one-day rough Heston premium must resolve the frequency tail', () => {
     HURST: 0.1,
   }))
     f.market.prices[`ROUGH_HESTON_${key}`] = { unitless };
-  let premium;
-  try {
-    premium = Number(
-      valuations.instruments.priceInstrument(
-        JSON.stringify(f.instrument),
-        JSON.stringify(f.market),
-        f.as_of,
-        'rough_heston_fourier',
-        []
-      ).value.amount
-    );
-  } catch (error) {
-    assert.match(error.message, /converg|frequency tail|tail enclosure/i);
-    return;
-  }
+  // Black-Scholes limit at 10% volatility with the configured absolute tail budget.
+  const premium = Number(
+    valuations.instruments.priceInstrument(
+      JSON.stringify(f.instrument),
+      JSON.stringify(f.market),
+      f.as_of,
+      'rough_heston_fourier',
+      []
+    ).value.amount
+  );
   assert.ok(Math.abs(premium - 0.2088157) < 1e-4, `one-day ATM call ${premium}`);
 });
 
@@ -671,15 +692,14 @@ test('Hull–White discounts unit redemption across a seven-day curve turn', () 
   );
   const market = JSON.parse(readFileSync(new URL(`${base}pricing-market.json`, import.meta.url)));
   const asOf = '2023-12-28';
-  const dateAt = (days) => new Date(Date.parse(asOf) + days * 86400000).toISOString().slice(0, 10);
-  const maturity = dateAt(365);
-  const pv = (days) => Math.exp(-(0.03 * days + 0.02 * Math.min(7, Math.max(0, days - 100))) / 365);
+  const turn = referenceValues.curve_turn;
+  const maturity = turn.dates.at(-1);
   const curve = market.curves.find(({ id }) => id === 'USD-OIS');
-  curve.knot_points = [0, 100, 107, 365].map((d) => [d / 365, pv(d)]);
+  curve.knot_points = turn.knots;
   const spec = trade.instrument.spec;
   Object.assign(spec.range_accrual, {
     start_date: asOf,
-    observation_dates: [90, 180, 270, 365].map(dateAt),
+    observation_dates: turn.dates,
     payment_date: maturity,
     coupon_rate: 0,
     notional: { amount: '100', currency: 'USD' },
@@ -701,7 +721,7 @@ test('Hull–White discounts unit redemption across a seven-day curve turn', () 
     'monte_carlo_hull_white_1f',
     []
   );
-  assert.ok(Math.abs(Number(value.value.amount) - 100 * pv(365)) < 0.0001);
+  assert.ok(Math.abs(Number(value.value.amount) - turn.pv) < 0.0001);
 });
 
 test('inflation fixed leg compounds annual 1/1 and requires historical CPI', () => {
@@ -721,7 +741,7 @@ test('inflation fixed leg compounds annual 1/1 and requires historical CPI', () 
       'discounting',
       []
     );
-  const expected = 1_000_000 * (0.1 - (1.02 ** 5 - 1));
+  const expected = referenceValues.inflation.pv;
   assert.ok(Math.abs(Number(price().value.amount) - expected) < 1e-7);
   assert.equal(core.DayCount.oneOne().toString(), 'one_one');
   delete fixture.instrument.instrument.spec.base_cpi;
@@ -745,14 +765,19 @@ test('mortgage settlement, seasoned IO and financing preserve economic units', (
       'discounting',
       metrics
     );
-  assert.ok(Math.abs(Number(price('tba').value.amount) - 1000 * 0.04 * (1 / 12 - 10 / 360)) < 1e-9);
-  assert.ok(Math.abs(Number(price('cmo').value.amount) - (60000 * 0.01) / 12) < 1e-9);
+  assert.ok(Math.abs(Number(price('tba').value.amount) - referenceValues.mortgage.tba_pv) < 1e-9);
+  assert.ok(Math.abs(Number(price('cmo').value.amount) - referenceValues.mortgage.cmo_pv) < 1e-9);
   const mbs = price('mbs', ['duration_mod', 'dv01']);
   assert.ok(mbs.measures.duration_mod > 0);
   assert.ok(mbs.measures.dv01 < 0);
   const roll = price('roll', ['implied_financing_rate', 'roll_specialness']);
   assert.ok(
-    Math.abs(roll.measures.roll_specialness + roll.measures.implied_financing_rate * 10000) < 1e-9
+    Math.abs(
+      roll.measures.implied_financing_rate - referenceValues.mortgage.implied_financing_rate
+    ) < 1e-13
+  );
+  assert.ok(
+    Math.abs(roll.measures.roll_specialness - referenceValues.mortgage.roll_specialness) < 1e-9
   );
 });
 
@@ -768,7 +793,7 @@ test('TBA delivery excludes prior receivables and adjusts the agency payment dat
   fixture.tba.instrument.spec.assumed_pool.issue_date = '2025-01-01';
   fixture.market.curves[0].knot_points = [
     [0, 1],
-    [40, Math.exp(-0.04 * 40)],
+    [40, 0.20189651799465538],
   ];
   const result = valuations.instruments.priceInstrument(
     JSON.stringify(fixture.tba),
@@ -777,9 +802,7 @@ test('TBA delivery excludes prior receivables and adjusts the agency payment dat
     'discounting',
     []
   );
-  const expected =
-    (1000 + (1000 * 0.04) / 12) * Math.exp((-0.04 * 57) / 365) -
-    (1000 + (1000 * 0.04 * 10) / 360) * Math.exp((-0.04 * 10) / 365);
+  const expected = referenceValues.mortgage.tba_delivery_pv;
   assert.ok(Math.abs(Number(result.value.amount) - expected) < 1e-9);
 });
 
@@ -814,10 +837,9 @@ test('large homogeneous credit-pool loss meets the independent LHP reference', (
     (c) => c.n === 125 && c.pd === 0.01 && c.correlation === 0.3 && c.cap === 0.03
   );
   assert.ok(expectedCase, 'reference fixture must carry the n=125 pd=0.01 rho=0.3 cap=0.03 case');
-  assert.ok(
-    Math.abs(result.measures.expected_loss - 1e6 * expectedCase.expected_loss) < 2e-4,
-    `expected_loss ${result.measures.expected_loss} vs reference ${1e6 * expectedCase.expected_loss}`
-  );
+  assert.equal(expectedCase.expected_loss, 0.004849053828078889);
+  // Same SciPy reference in USD on 1 million notional.
+  assert.ok(Math.abs(result.measures.expected_loss - 4849.053828078889) < 2e-4);
 });
 
 test('credit-index snapshots require complete issuer coverage', () => {
@@ -854,11 +876,7 @@ test('CDS bespoke frequency and stub determine premium cashflow PV', () => {
       'utf8'
     )
   );
-  const start = Date.parse('2025-01-01');
-  for (const [stub, dates] of [
-    ['short_front', ['2025-04-01', '2025-10-01', '2026-04-01']],
-    ['long_front', ['2025-10-01', '2026-04-01']],
-  ]) {
+  for (const stub of ['short_front', 'long_front']) {
     f.instrument.instrument.spec.premium_leg.stub = stub;
     const actual = valuations.instruments.priceInstrument(
       JSON.stringify(f.instrument),
@@ -867,15 +885,7 @@ test('CDS bespoke frequency and stub determine premium cashflow PV', () => {
       'hazard_rate',
       []
     ).value.amount;
-    let previous = start;
-    let expected = 0;
-    for (const date of dates) {
-      const payment = Date.parse(date);
-      expected -=
-        ((10 * (payment - previous)) / 86400000 / 360) *
-        Math.exp((-0.03 * (payment - start)) / 86400000 / 365);
-      previous = payment;
-    }
+    const expected = referenceValues.cds.pv_by_stub[stub];
     assert.ok(Math.abs(actual - expected) < 1e-10, `${stub}: ${actual} vs ${expected}`);
   }
 });
@@ -945,10 +955,7 @@ test('representative structured collateral preserves PV and rejects duplicates',
   assert.throws(value, /exactly one of assets, representative lines or instruments/);
 });
 
-for (const [endDate, periodDays] of [
-  ['2024-04-02', [91]],
-  ['2025-01-02', [91, 91, 92, 92]],
-]) {
+for (const endDate of ['2024-04-02', '2025-01-02']) {
   for (const [maxPrice, minYield] of [
     [99, 0],
     [100, 0.5],
@@ -993,10 +1000,7 @@ for (const [endDate, periodDays] of [
         'discounting',
         []
       );
-      const q = 0.64 ** 0.25;
-      const expected =
-        100_000_000 *
-        (1 + 0.07 * periodDays.reduce((sum, days, i) => sum + (q ** i * days) / 360, 0));
+      const expected = referenceValues.reinvestment.pv_by_maturity[endDate];
       assert.ok(Math.abs(result.value.amount - expected) < 1e-6);
     });
   }
@@ -1049,5 +1053,5 @@ test('credit enhancement uses current debt, collateral and funded reserves', () 
     'discounting',
     ['abs_ce_level']
   );
-  assert.ok(Math.abs(result.measures.abs_ce_level - 100 / 3) < 1e-12);
+  assert.ok(Math.abs(result.measures.abs_ce_level - 33.333333333333336) < 1e-12);
 });

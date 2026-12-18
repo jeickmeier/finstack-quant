@@ -842,10 +842,12 @@ mod tests {
         assert_eq!(periods.len(), 2);
 
         // Period 1: 179 adjusted days over the 181-day scheduled half-year.
-        let expected_first = 179.0 / 181.0 * 0.5;
+        // Decimal ICMA reference fractions, rounded to f64. Tolerances
+        // cover binary division and summation of quasi-coupon slices.
+        let expected_first = 0.494475138121547;
         // Period 2: full 184-day scheduled half-year plus one day spilling
         // into the next 181-day quasi-coupon period.
-        let expected_second = 0.5 + 0.5 / 181.0;
+        let expected_second = 0.5027624309392266;
         assert!(
             (periods[0].accrual_year_fraction - expected_first).abs() < 1e-12,
             "first adjusted ICMA period: got {}, expected {expected_first}",
@@ -876,11 +878,8 @@ mod tests {
         };
         let periods = build_periods(params).expect("short front stub period");
         assert_eq!(periods.len(), 1);
-        let start = Date::from_calendar_date(2025, Month::March, 15).expect("valid date");
-        let end = Date::from_calendar_date(2025, Month::July, 15).expect("valid date");
-        let ref_start = Date::from_calendar_date(2025, Month::January, 15).expect("valid date");
-        let expected =
-            (end - start).whole_days() as f64 / (end - ref_start).whole_days() as f64 * 0.5;
+        // Decimal ICMA short front, 122 days in the Jan 15 to Jul 15 half-year.
+        let expected = 0.3370165745856354;
         assert!(
             (periods[0].accrual_year_fraction - expected).abs() < 1e-12,
             "short-front ICMA stub: got {}, expected {expected}",
@@ -995,8 +994,8 @@ mod tests {
         };
         let front_periods = build_periods(long_front).expect("long front ICMA stub");
         assert_eq!(front_periods.len(), 2);
-        let expected_front = 15.0 / (31.0 * 12.0) + 1.0 / 12.0;
+        let expected_front = 0.12365591397849462;
         assert!((front_periods[0].accrual_year_fraction - expected_front).abs() < 1e-14);
-        assert!((front_periods[1].accrual_year_fraction - 1.0 / 12.0).abs() < 1e-14);
+        assert!((front_periods[1].accrual_year_fraction - 0.08333333333333333).abs() < 1e-14);
     }
 }

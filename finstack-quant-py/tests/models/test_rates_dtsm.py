@@ -158,14 +158,27 @@ def test_var_requires_residual_degrees_of_freedom_and_stability() -> None:
 def test_var_intercept_stationary_mean_and_rank_one_innovation() -> None:
     # MODELS-ANALYTIC-27 six-row regression has one residual degree of freedom.
     rows = [(1, 0, 1), (0, 1, 1), (1, 1, -1), (0, -1, 1), (-1, -1, -1), (0, 0, -1)]
-    panel = YieldPanel(TENORS, [nelson_siegel_yields(0.7308, row, TENORS) for row in rows])
+    # Independent NumPy Nelson-Siegel loadings at 0.7308 per year and
+    # least-squares VAR(1) on the six factor rows above.
+    yields = [
+        [1.2279405084549695, 1.2936789349181237, 1.2407006489064836, 1.1360744860080425],
+        [0.9374046339778315, 0.8192228636303936, 0.5072886697286759, 0.272819128040787],
+        [1.4815236170678925, 1.2318649937941464, 1.025887371915709, 1.0006701560247024],
+        [-0.48152361706789243, -0.23186499379414627, -0.025887371915708862, -0.0006701560247022453],
+        [-1.9374046339778315, -1.8192228636303938, -1.507288669728676, -1.272819128040787],
+        [-0.22794050845496955, -0.2936789349181237, -0.24070064890648354, -0.1360744860080424],
+    ]
+    for row, expected in zip(rows, yields, strict=True):
+        assert nelson_siegel_yields(0.7308, row, TENORS) == pytest.approx(expected, abs=1e-14)
+    panel = YieldPanel(TENORS, yields)
     model = DieboldLi().fit(panel)
     assert model.intercept is not None
     assert model.long_run_mean is not None
     assert model.phi is not None
     assert model.q_cov is not None
     np.testing.assert_allclose(model.intercept, [0.1, 0.0, -0.4], atol=1e-12)
-    np.testing.assert_allclose((np.eye(3) - model.phi) @ model.long_run_mean, model.intercept, atol=1e-12)
+    np.testing.assert_allclose(model.phi, [[-0.6, 0.8, 0.1], [-0.5, 0.5, 0.5], [1.4, -0.2, -0.4]], atol=1e-12)
+    np.testing.assert_allclose(model.long_run_mean, [-0.08333333333333333, -0.25, -0.3333333333333333], atol=1e-12)
     np.testing.assert_allclose(model.q_cov, [[0.4, 1, 0.4], [1, 2.5, 1], [0.4, 1, 0.4]], atol=1e-12)
     np.testing.assert_allclose(model.forecast(1).factors, [0.0, -0.5, 0.0], atol=1e-12)
 
@@ -188,7 +201,8 @@ def test_yield_pca_typed_api() -> None:
     assert pca.apply_scenario(YIELDS[-1], [0.0]) == pytest.approx(YIELDS[-1])
     view = pca.truncated(1)
     assert view.explained_variance_ratio == pca.variance_explained[:1]
-    assert view.total_variance == pytest.approx(sum(pca.eigenvalues))
+    # Sample covariance trace across the four columns of five yield changes.
+    assert view.total_variance == pytest.approx(0.0000211, abs=1e-15)
     altered = json.loads(view.to_json())
     altered["eigenvalues"][0] = 0.0
     with pytest.raises(ValueError, match="diagnostics"):
@@ -199,7 +213,14 @@ def test_yield_pca_typed_api() -> None:
 
 def test_reextracting_factors_clears_stale_var_state() -> None:
     original = DieboldLi().fit(YieldPanel(TENORS, YIELDS))
-    replacement_yields = [[value + 0.01 for value in row] for row in YIELDS]
+    replacement_yields = [
+        [0.032, 0.035, 0.042, 0.043],
+        [0.030, 0.037, 0.040, 0.047],
+        [0.033, 0.036, 0.043, 0.045],
+        [0.030, 0.035, 0.040, 0.045],
+        [0.031, 0.034, 0.041, 0.044],
+        [0.029, 0.036, 0.039, 0.046],
+    ]
     replacement = original.extract_factors(YieldPanel(TENORS, replacement_yields))
     assert original.phi is not None
     assert replacement.phi is None

@@ -380,7 +380,7 @@ mod tests {
                 pair: fx_pair(),
                 as_of,
                 expiry,
-                model_time: 30.0 / 365.0,
+                model_time: 0.082_191_780_821_917_8,
                 strike: 1.10,
                 forward: 1.10,
             })
@@ -403,7 +403,7 @@ mod tests {
                 pair: fx_pair(),
                 as_of,
                 expiry,
-                model_time: 30.0 / 365.0,
+                model_time: 0.082_191_780_821_917_8,
                 strike: 1.10,
                 forward: 1.10,
             })
@@ -436,7 +436,7 @@ mod tests {
                 pair: fx_pair(),
                 as_of,
                 expiry,
-                model_time: 30.0 / 365.0,
+                model_time: 0.082_191_780_821_917_8,
                 strike: 1.10,
                 forward: 1.10,
             })
@@ -454,7 +454,7 @@ mod tests {
         let market = MarketContext::new().insert_fx_delta_vol_surface(surface);
 
         // Act/365F source sigma = 0.20 bridged onto Act/360 model clock.
-        let model_time = 30.0 / 360.0;
+        let model_time = 0.083_333_333_333_333_33;
         let bridged = resolve_fx_sigma(FxVolatilityRequest {
             overrides: &MarketQuoteOverrides::default(),
             curves: &market,
@@ -467,7 +467,8 @@ mod tests {
             forward: 1.10,
         })
         .expect("bridged sigma");
-        let expected = 0.20 * (360.0_f64 / 365.0).sqrt();
+        // Equal 30-day variance at 20% ACT/365F, quoted as ACT/360 volatility.
+        let expected = 0.198_625_413_264_568_3;
         assert!((bridged - expected).abs() < 1e-12);
 
         // Explicit implied_volatility does not inspect an unused FxDeltaVolSurface (even one missing a clock).
@@ -497,7 +498,7 @@ mod tests {
         let as_of = date!(2025 - 01 - 02);
         let expiry = date!(2025 - 02 - 01); // 30 days
         let pair = CurrencyPair::new(Currency::USD, Currency::EUR).expect("pair");
-        let model_time = 30.0 / 360.0;
+        let model_time = 0.083_333_333_333_333_33;
 
         let wrong_clock = VolatilityClock::new(
             date!(2025 - 01 - 01),
@@ -506,7 +507,7 @@ mod tests {
         )
         .expect("clock");
         let mismatched = VolSurface::builder("EURUSD-VOL")
-            .expiries(&[30.0 / 365.0])
+            .expiries(&[0.082_191_780_821_917_8])
             .secondary_values(&[1.10])
             .secondary_axis(VolSurfaceAxis::Strike)
             .quote_type(VolQuoteType::BlackLognormal)
@@ -533,7 +534,7 @@ mod tests {
             VolatilityClock::new(as_of, DayCount::Act365F, DayCountContextState::default())
                 .expect("clock");
         let clocked = VolSurface::builder("EURUSD-VOL")
-            .expiries(&[30.0 / 365.0])
+            .expiries(&[0.082_191_780_821_917_8])
             .secondary_values(&[1.10])
             .secondary_axis(VolSurfaceAxis::Strike)
             .quote_type(VolQuoteType::BlackLognormal)
@@ -554,7 +555,8 @@ mod tests {
             forward: 1.10,
         })
         .expect("variance-bridged surface vol");
-        let expected = 0.20 * (360.0_f64 / 365.0).sqrt();
+        // Equal 30-day variance at 20% ACT/365F, quoted as ACT/360 volatility.
+        let expected = 0.198_625_413_264_568_3;
         assert!((bridged - expected).abs() < 1e-12);
     }
 }

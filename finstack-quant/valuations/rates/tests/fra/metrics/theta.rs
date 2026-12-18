@@ -58,7 +58,10 @@ fn test_theta_scales_with_notional() {
         )
         .unwrap();
     let theta_1m = *result_1m.measures.get("theta").unwrap();
-    assert_finite(theta_1m, "Off-market FRA should have finite theta");
+    // Offline 48-digit Decimal, fixed 6% against 5% simple ACT/360,
+    // 91-day period settled in advance, 5% continuously compounded
+    // discounting at 91 and 90 days. USD within repricing roundoff.
+    approx_eq(theta_1m, 0.342_367_832_452_570_7, 1e-8, "USD 1m theta");
 
     let result_10m = fra_10m
         .price_with_metrics(
@@ -70,12 +73,7 @@ fn test_theta_scales_with_notional() {
         .unwrap();
     let theta_10m = *result_10m.measures.get("theta").unwrap();
 
-    approx_eq(
-        theta_10m,
-        theta_1m * 10.0,
-        5.0,
-        "Theta should scale with notional",
-    );
+    approx_eq(theta_10m, 3.423_678_324_525_706_5, 1e-8, "USD 10m theta");
 }
 
 #[test]

@@ -1011,13 +1011,22 @@ mod tests {
     #[test]
     fn drawdown_reward_population_and_cash_match_independent_arithmetic() {
         let perf = perf();
-        let reward = 0.1 - 0.02;
-        let burke_risk = ((0.25_f64 + 0.5625) / 7.0).sqrt();
-        let martin_risk = ((0.5_f64 + 1.125) / 7.0).sqrt();
-        assert!((perf.burke_ratio(0.02).unwrap()[0] - reward / burke_risk).abs() < 1e-14);
-        assert!((perf.martin_ratio(0.02).unwrap()[0] - reward / martin_risk).abs() < 1e-14);
-        assert!((perf.sterling_ratio(0.02, 1).unwrap()[0] - reward / 0.75).abs() < 1e-14);
-        assert!((perf.sterling_ratio(0.02, 5).unwrap()[0] - reward / 0.625).abs() < 1e-14);
+        // Two episodes, depths 50% and 75%, each observed twice across
+        // seven returns. The full year gains 10% before the 2% cash hurdle.
+        assert!(
+            (perf
+                .cagr(CagrDayCount::default(), DayCountContext::default())
+                .unwrap()[0]
+                - 0.1)
+                .abs()
+                < 1e-14
+        );
+        assert!((perf.max_drawdown().unwrap()[0] + 0.75).abs() < 1e-14);
+        assert!((perf.ulcer_index().unwrap()[0] - 0.48181205582971576).abs() < 1e-14);
+        assert!((perf.burke_ratio(0.02).unwrap()[0] - 0.2348158034257097).abs() < 1e-14);
+        assert!((perf.martin_ratio(0.02).unwrap()[0] - 0.16603984693208668).abs() < 1e-14);
+        assert!((perf.sterling_ratio(0.02, 1).unwrap()[0] - 0.10666666666666667).abs() < 1e-14);
+        assert!((perf.sterling_ratio(0.02, 5).unwrap()[0] - 0.128).abs() < 1e-14);
         assert!(perf.sterling_ratio(0.02, 0).is_err());
         assert!(perf.martin_ratio(-1.0).is_err());
         assert!(perf.burke_ratio(f64::INFINITY).is_err());

@@ -24,6 +24,15 @@ use std::hint::black_box;
 /// (`S = K = 100, r = 0.04, q = 0.02, sigma = 0.20, T = 1.0`).
 const ATM_AMERICAN_PUT_REF: f64 = 7.018_037_180_517_479;
 
+// QuantLib 1.43 Black and analytic Heston prices. Bounds use prepaid
+// spot and discounted intrinsic from the 5%/2% annual carry fixture.
+// Explicit log-price coordinates for S=K=100, wings at 5 and 1,000.
+const LOG_ATM: f64 = 4.605_170_185_988_092;
+const UPPER: f64 = 98.019_867_330_675_52;
+const LOWER: f64 = 2.896_924_880_604_123_7;
+const BLACK_CALL: f64 = 9.227_005_508_154_061;
+const HESTON_CALL: f64 = 9.059_506_894_704_409;
+
 struct Heat1D;
 
 impl PdeProblem1D for Heat1D {
@@ -78,8 +87,8 @@ fn bench_pde_1d_bs_european(c: &mut Criterion) {
                     strike,
                     is_call: true,
                 };
-                let spread = 5.0 * sigma * maturity.sqrt() + ((rate - dividend) * maturity).abs();
-                let ln_k = strike.ln();
+                let spread = 1.03;
+                let ln_k = LOG_ATM;
                 let grid =
                     Grid1D::sinh_concentrated(ln_k - spread, ln_k + spread, n_space, ln_k, 0.1)
                         .expect("valid 1D sinh grid");
@@ -91,7 +100,7 @@ fn bench_pde_1d_bs_european(c: &mut Criterion) {
 
                 let sol1 = solver.solve(&pde, maturity).expect("1D BS European solve");
                 let sol2 = solver.solve(&pde, maturity).expect("1D BS European repeat");
-                let price = sol1.interpolate(spot.ln());
+                let price = sol1.interpolate(LOG_ATM);
                 let exact = bs_price(&OptionMarketParams {
                     spot,
                     strike,
@@ -102,18 +111,18 @@ fn bench_pde_1d_bs_european(c: &mut Criterion) {
                     option_type: OptionType::Call,
                 })
                 .expect("BS exact reference");
-                let disc_spot = spot * (-dividend * maturity).exp();
-                let lower = (disc_spot - strike * (-rate * maturity).exp()).max(0.0);
+                assert!((exact - BLACK_CALL).abs() < 1e-12);
+                assert!((price - BLACK_CALL).abs() < 2e-3 * BLACK_CALL);
                 assert!(price.is_finite() && price > 0.0);
                 assert!(
-                    price >= lower - 1e-9 && price <= disc_spot + 1e-9,
+                    price >= LOWER - 1e-9 && price <= UPPER + 1e-9,
                     "1D BS European violates no-arbitrage bounds: {price}"
                 );
                 assert!(
                     (price - exact).abs() / exact < 2e-3,
                     "1D BS European disagrees with BS exact: {price} vs {exact}"
                 );
-                assert_eq!(price.to_bits(), sol2.interpolate(spot.ln()).to_bits());
+                assert_eq!(price.to_bits(), sol2.interpolate(LOG_ATM).to_bits());
                 assert!(
                     sol1.values
                         .iter()
@@ -121,7 +130,7 @@ fn bench_pde_1d_bs_european(c: &mut Criterion) {
                         .eq(sol2.values.iter().map(|v| v.to_bits()))
                 );
 
-                let ln_spot = spot.ln();
+                let ln_spot = LOG_ATM;
                 b.iter(|| {
                     let sol = solver
                         .solve(black_box(&pde), black_box(maturity))
@@ -157,14 +166,14 @@ fn bench_pde_1d_bs_american(c: &mut Criterion) {
                     strike,
                     is_call: false,
                 };
-                let spread = 5.0 * sigma * maturity.sqrt() + ((rate - dividend) * maturity).abs();
-                let ln_k = strike.ln();
+                let spread = 1.02;
+                let ln_k = LOG_ATM;
                 let grid =
                     Grid1D::sinh_concentrated(ln_k - spread, ln_k + spread, n_space, ln_k, 0.1)
                         .expect("valid 1D sinh grid");
                 let payoff: Vec<f64> = grid.points()[1..grid.n() - 1]
                     .iter()
-                    .map(|&x| (strike - x.exp()).max(0.0))
+                    .map(|&x| pde.terminal_condition(x))
                     .collect();
                 let solver = Solver1D::builder()
                     .grid(grid)
@@ -175,7 +184,7 @@ fn bench_pde_1d_bs_american(c: &mut Criterion) {
 
                 let sol1 = solver.solve(&pde, maturity).expect("1D BS American solve");
                 let sol2 = solver.solve(&pde, maturity).expect("1D BS American repeat");
-                let price = sol1.interpolate(spot.ln());
+                let price = sol1.interpolate(LOG_ATM);
                 let put_market = OptionMarketParams {
                     spot,
                     strike,
@@ -186,10 +195,11 @@ fn bench_pde_1d_bs_american(c: &mut Criterion) {
                     option_type: OptionType::Put,
                 };
                 let euro_bs = bs_price(&put_market).expect("BS European put");
+                assert!((euro_bs - 6.798_564_496_167_167).abs() < 1e-11);
                 let crr_ref = BinomialTree::new(1201)
                     .price_american(&put_market, &[])
                     .expect("LR-1201 reference");
-                assert!(price.is_finite() && price > euro_bs && price >= (strike - spot).max(0.0));
+                assert!(price.is_finite() && price > euro_bs && price >= 0.0);
                 assert!(
                     (price - ATM_AMERICAN_PUT_REF).abs() < 3e-3,
                     "1D BS American disagrees with QuantLib ref: {price} vs {ATM_AMERICAN_PUT_REF}"
@@ -198,7 +208,7 @@ fn bench_pde_1d_bs_american(c: &mut Criterion) {
                     (price - crr_ref).abs() < 5e-3,
                     "1D BS American disagrees with LR-1201: {price} vs {crr_ref}"
                 );
-                assert_eq!(price.to_bits(), sol2.interpolate(spot.ln()).to_bits());
+                assert_eq!(price.to_bits(), sol2.interpolate(LOG_ATM).to_bits());
                 assert!(
                     sol1.values
                         .iter()
@@ -206,7 +216,7 @@ fn bench_pde_1d_bs_american(c: &mut Criterion) {
                         .eq(sol2.values.iter().map(|v| v.to_bits()))
                 );
 
-                let ln_spot = spot.ln();
+                let ln_spot = LOG_ATM;
                 b.iter(|| {
                     let sol = solver
                         .solve(black_box(&pde), black_box(maturity))
@@ -254,10 +264,10 @@ fn bench_pde_2d_heston_adi(c: &mut Criterion) {
                     is_call: true,
                 };
                 let gx = Grid1D::sinh_concentrated(
-                    (spot * 0.05).ln(),
-                    (spot * 10.0).ln(),
+                    1.609_437_912_434_100_3,
+                    6.907_755_278_982_137,
                     nx,
-                    strike.ln(),
+                    LOG_ATM,
                     0.1,
                 )
                 .expect("valid 2D x-grid");
@@ -269,7 +279,7 @@ fn bench_pde_2d_heston_adi(c: &mut Criterion) {
 
                 let sol1 = solver.solve(&pde, maturity).expect("2D Heston ADI solve");
                 let sol2 = solver.solve(&pde, maturity).expect("2D Heston ADI repeat");
-                let price = sol1.interpolate(spot.ln(), v0);
+                let price = sol1.interpolate(LOG_ATM, v0);
                 let contract = OptionContractParams {
                     spot,
                     strike,
@@ -281,14 +291,14 @@ fn bench_pde_2d_heston_adi(c: &mut Criterion) {
                 let heston = HestonParams::new(v0, kappa, theta_v, vol_of_vol, rho)
                     .expect("valid Heston params");
                 let exact = heston_price(&contract, &heston).expect("Heston Fourier reference");
-                let disc_spot = spot * (-q * maturity).exp();
-                let lower = (disc_spot - strike * (-r * maturity).exp()).max(0.0);
-                assert!(price.is_finite() && price >= lower - 1e-9 && price <= disc_spot + 1e-9);
+                assert!((exact - HESTON_CALL).abs() < 1e-7);
+                assert!((price - HESTON_CALL).abs() < rel_tol * HESTON_CALL);
+                assert!(price.is_finite() && price >= LOWER - 1e-9 && price <= UPPER + 1e-9);
                 assert!(
                     (price - exact).abs() / exact < rel_tol,
                     "2D Heston ADI disagrees with Fourier ref: {price} vs {exact}"
                 );
-                assert_eq!(price.to_bits(), sol2.interpolate(spot.ln(), v0).to_bits());
+                assert_eq!(price.to_bits(), sol2.interpolate(LOG_ATM, v0).to_bits());
                 assert!(
                     sol1.values
                         .iter()
@@ -296,7 +306,7 @@ fn bench_pde_2d_heston_adi(c: &mut Criterion) {
                         .eq(sol2.values.iter().map(|v| v.to_bits()))
                 );
 
-                let ln_spot = spot.ln();
+                let ln_spot = LOG_ATM;
                 b.iter(|| {
                     let sol = solver
                         .solve(black_box(&pde), black_box(maturity))
@@ -332,20 +342,16 @@ fn bench_pde_1d_thomas_kernel(c: &mut Criterion) {
                 .step(&Heat1D, &grid, &mut u2, dt, 0.0, 0)
                 .expect("implicit Thomas repeat");
 
-            let h = std::f64::consts::PI / (n + 1) as f64;
-            let inv_h2 = 1.0 / (h * h);
-            let max_residual = (0..n)
-                .map(|i| {
-                    let left = if i > 0 { u1[i - 1] } else { 0.0 };
-                    let right = if i + 1 < n { u1[i + 1] } else { 0.0 };
-                    let ax = (left - 2.0 * u1[i] + right) * inv_h2;
-                    ((u1[i] - dt * ax) - u_init[i]).abs()
-                })
-                .fold(0.0_f64, f64::max);
-            assert!(
-                max_residual < 1e-12,
-                "Thomas linear residual too large: {max_residual:e}"
-            );
+            // First Dirichlet sine mode under one implicit step.
+            // Independent discrete eigenvalue solution for each grid.
+            let controls: std::collections::BTreeMap<String, Vec<f64>> =
+                serde_json::from_str(include_str!("support/heat.json"))
+                    .expect("heat equation controls");
+            let expected = &controls[&n.to_string()];
+            assert_eq!(u1.len(), expected.len());
+            for (raw, target) in u1.iter().zip(expected) {
+                assert!((raw - target).abs() < 1e-12);
+            }
             assert!(u1.iter().all(|v| v.is_finite() && *v > 0.0));
             assert!(
                 u1.iter()

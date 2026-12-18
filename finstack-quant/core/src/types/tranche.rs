@@ -155,18 +155,34 @@ mod tests {
 
     #[test]
     fn calibration_and_scenario_coordinates_agree_at_every_basis_point() {
-        for bp in 1..10_000 {
-            let fraction = f64::from(bp) / 10_000.0;
-            let quote = TrancheStrike::from_fraction(fraction).expect("valid quote");
+        // Fixed original-pool coordinates, in bp, fractions and percentage points.
+        for (bp, fraction, percent) in [
+            (0, 0.0, 0.0),
+            (1, 0.0001, 0.01),
+            (50, 0.005, 0.5),
+            (700, 0.07, 7.0),
+            (1250, 0.125, 12.5),
+            (9999, 0.9999, 99.99),
+            (10_000, 1.0, 100.0),
+        ] {
+            assert_eq!(
+                TrancheStrike::from_fraction(fraction)
+                    .expect("quote")
+                    .as_percent(),
+                percent
+            );
+            assert_eq!(
+                TrancheStrike::from_bp(bp).expect("scenario").as_percent(),
+                percent
+            );
+        }
+        // Check routing parity on the complete whole-bp grid.
+        for bp in 0..=10_000 {
+            let units = crate::types::Bps::new(bp);
+            let quote = TrancheStrike::from_fraction(units.as_decimal()).expect("valid quote");
             let scenario = TrancheStrike::from_bp(bp).expect("valid scenario");
             assert_eq!(quote, scenario, "different knot for {bp} bp");
-            assert_eq!(quote.as_percent(), f64::from(bp) / 100.0);
-        }
-        for bp in [0, 10_000] {
-            assert_eq!(
-                TrancheStrike::from_bp(bp).expect("boundary"),
-                TrancheStrike::from_fraction(f64::from(bp) / 10_000.0).expect("boundary")
-            );
+            assert_eq!(quote.as_percent(), units.as_percent());
         }
         for bp in [-1, 10_001] {
             assert!(TrancheStrike::from_bp(bp).is_err());
@@ -182,7 +198,8 @@ mod tests {
         assert_eq!(first_loss.attachment_pct().to_bits(), 0);
         assert_eq!(first_loss.detachment(), 0.005);
         let thin = TrancheInterval::from_percent(3.0, 3.00000005).expect("thin layer");
-        assert_eq!(thin.width(), (3.00000005 - 3.0) / 100.0);
+        // Decimal difference of the exact binary64 boundaries, rounded once.
+        assert_eq!(thin.width(), 5.000000014021566e-10);
         assert_eq!(thin.attachment(), 0.03);
         assert_eq!(thin.detachment_pct(), 3.00000005);
     }

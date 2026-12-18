@@ -141,20 +141,10 @@ pub fn roll_specialness(roll: &DollarRoll, repo_rate: f64) -> Result<f64> {
 mod tests {
     use super::*;
 
-    /// Break-even drop at `target_rate`: the implied-rate formula solved for
-    /// the drop, `coupon + paydown·(100 − back)/100 − rate·dirty_front·days/360`.
-    fn break_even_drop(
-        target_rate: f64,
-        dirty_front_price: f64,
-        back_price: f64,
-        coupon_income: f64,
-        principal_paydown: f64,
-        days: i64,
-    ) -> f64 {
-        let required_net = target_rate * dirty_front_price * (days as f64 / 360.0);
-        coupon_income + principal_paydown * (100.0 - back_price) / 100.0 - required_net
-    }
-
+    // Hand references for the SIFMA 12 March to 13 April 2026 roll.
+    // The 30/360 coupon accrues on 100 for 19 days, then 99.85165469387552
+    // for 12 days. Dirty proceeds are 98.62222222222222 per 100 and the
+    // financing clock spans 32 actual days. Tolerances allow roundoff.
     #[test]
     fn test_implied_financing_rate() {
         let roll = DollarRoll::example().expect("DollarRoll example is valid");
@@ -163,7 +153,7 @@ mod tests {
 
         assert!(result.implied_rate > -0.20);
         assert!(result.implied_rate < 0.20);
-        assert!((result.drop - roll.drop()).abs() < 1e-10);
+        assert!((result.drop - 0.5).abs() < 1e-10);
         assert!(result.coupon_income > 0.0, "should have coupon income");
         assert!(
             result.principal_paydown >= 0.0,
@@ -189,20 +179,7 @@ mod tests {
             "expected positive principal paydown over the roll"
         );
 
-        let front = roll.effective_front_settlement_date().expect("front");
-        let back = roll.effective_back_settlement_date().expect("back");
-        let boundary =
-            finstack_quant_core::dates::Date::from_calendar_date(back.year(), back.month(), 1)
-                .expect("boundary");
-        let day_count = finstack_quant_core::dates::DayCount::Thirty360;
-        let first = day_count
-            .year_fraction(front, boundary, Default::default())
-            .expect("first");
-        let second = day_count
-            .year_fraction(boundary, back, Default::default())
-            .expect("second");
-        let expected = roll.coupon * (100.0 * first + (100.0 - result.principal_paydown) * second);
-        assert!((result.coupon_income - expected).abs() < 1e-9);
+        assert!((result.coupon_income - 0.344_246_650_702_945_2).abs() < 1e-9);
     }
 
     #[test]
@@ -212,9 +189,8 @@ mod tests {
 
         let specialness = roll_specialness(&roll, repo_rate).expect("should calculate");
 
-        // Definition: specialness = (repo − implied) in bp.
-        let carry = implied_financing_rate(&roll).expect("carry");
-        let expected = (repo_rate - carry.implied_rate) * 10_000.0;
+        // 5% repo less -1.742860226613871% implied financing, in bp.
+        let expected = 674.286_022_661_387_2;
         assert!(
             (specialness - expected).abs() < 1e-9,
             "specialness {specialness} should equal (repo − implied)·1e4 = {expected}"
@@ -228,46 +204,22 @@ mod tests {
 
     #[test]
     fn test_break_even_drop() {
-        let target_rate = 0.04;
-        let front_price = 98.5;
-        let back_price = 98.0;
-        let coupon_income = 0.333;
-        let principal_paydown = 0.5;
-        let days = 30;
-
-        let break_even = break_even_drop(
-            target_rate,
-            front_price,
-            back_price,
-            coupon_income,
-            principal_paydown,
-            days,
-        );
-        assert!(break_even.abs() < 2.0);
+        // The hand-solved back price for 4% financing includes the
+        // paydown's pull to par at the new price.
+        let mut roll = DollarRoll::example().expect("roll");
+        roll.back_price = 98.504_191_177_243_36;
+        let carry = implied_financing_rate(&roll).expect("carry");
+        assert!((carry.drop - (-0.004_191_177_243_356_492)).abs() < 1e-10);
+        assert!((carry.implied_rate - 0.04).abs() < 1e-12);
     }
 
     #[test]
-    fn test_carry_round_trip_consistency() {
-        let roll = DollarRoll::example().expect("DollarRoll example is valid");
-        let result = implied_financing_rate(&roll).expect("ok");
-        let front = roll.effective_front_settlement_date().expect("front");
-        let pool = create_assumed_pool(&roll.front_leg().expect("leg")).expect("pool");
-        let front_accrued = settlement_accrued_interest(&pool, front).expect("accrued") * 100.0
-            / pool.current_face.amount();
-
-        let be = break_even_drop(
-            result.implied_rate,
-            roll.front_price + front_accrued,
-            roll.back_price,
-            result.coupon_income,
-            result.principal_paydown,
-            result.roll_days,
-        );
-        assert!(
-            (be - roll.drop()).abs() < 1e-10,
-            "break-even at implied rate should ≈ actual drop, got {be} vs {}",
-            roll.drop()
-        );
+    fn test_carry_at_example_drop() {
+        let roll = DollarRoll::example().expect("roll");
+        let result = implied_financing_rate(&roll).expect("carry");
+        assert_eq!(result.roll_days, 32);
+        assert_eq!(result.drop, 0.5);
+        assert!((result.implied_rate - (-0.017_428_602_266_138_71)).abs() < 1e-12);
     }
 
     /// Regression: a larger drop must *lower* the implied financing
@@ -279,7 +231,7 @@ mod tests {
         let base = DollarRoll::example().expect("DollarRoll example is valid");
         // Widen the drop by cheapening the back price.
         let mut wide = base.clone();
-        wide.back_price = base.back_price - 0.25;
+        wide.back_price = 97.75;
         assert!(wide.drop() > base.drop());
 
         let r_base = implied_financing_rate(&base).expect("base carry");
@@ -321,17 +273,8 @@ mod production_mortgage_audit {
         let mut roll = DollarRoll::example().expect("roll");
         roll.front_settlement_date = Some(date!(2026 - 03 - 11));
         roll.back_settlement_date = Some(date!(2026 - 04 - 11));
-        let pool = create_assumed_pool(&roll.front_leg().expect("leg")).expect("pool");
-        let i = pool.wac / 12.0;
-        let sched = 100.0 * i / ((1.0 + i).powi(360) - 1.0);
-        let smm = pool.prepayment_spec.smm(1).expect("month 1 SMM");
-        let prepay = (100.0 - sched) * smm;
-        let paydown = sched + prepay;
-        let coupon = 0.04 * (100.0 * 20.0 + (100.0 - paydown) * 10.0) / 360.0;
-        let accrued = 100.0 * 0.04 * 10.0 / 360.0;
-        let expected =
-            (coupon + paydown * (100.0 - 98.0) / 100.0 - 0.5) / (98.5 + accrued) * 360.0 / 31.0;
-
+        let paydown = 0.148_345_306_124_483_05;
+        let expected = -0.019_297_456_329_493_198;
         let carry = implied_financing_rate(&roll).expect("carry");
         assert!(
             (carry.principal_paydown - paydown).abs() < 1e-10,
@@ -343,7 +286,7 @@ mod production_mortgage_audit {
             "implied {} versus {expected}",
             carry.implied_rate
         );
-        let clean_basis = (coupon + paydown * 0.02 - 0.5) / 98.5 * 360.0 / 31.0;
+        let clean_basis = -0.019_319_224_469_740_794;
         assert!((carry.implied_rate - clean_basis).abs() > 1e-6);
     }
 
@@ -353,17 +296,14 @@ mod production_mortgage_audit {
         roll.front_settlement_date = Some(date!(2026 - 03 - 11));
         roll.back_settlement_date = Some(date!(2026 - 04 - 11));
         let carry = implied_financing_rate(&roll).expect("carry");
-        let pool = create_assumed_pool(&roll.front_leg().expect("leg")).expect("pool");
-        let cf = generate_cashflows(&pool, date!(2026 - 03 - 11), Some(1)).expect("flows");
-        let principal =
-            (cf[0].scheduled_principal + cf[0].prepayment) / pool.current_face.amount() * 100.0;
+        let principal = 0.148_345_306_124_483_05;
         assert!(
             (carry.principal_paydown - principal).abs() < 1e-10,
             "paydown {} versus {principal}",
             carry.principal_paydown
         );
         // Opening face accrues March 11-April 1, remaining face April 1-11.
-        let coupon = roll.coupon * (100.0 * 20.0 + (100.0 - principal) * 10.0) / 360.0;
+        let coupon = 0.333_168_505_215_417_24;
         assert!(
             (carry.coupon_income - coupon).abs() < 1e-10,
             "coupon {} versus {coupon}",

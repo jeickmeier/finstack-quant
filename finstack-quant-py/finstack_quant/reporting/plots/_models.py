@@ -55,8 +55,7 @@ def pca_scree(fit: PcaFit, *, ax: Axes | None = None) -> Axes:
     >>> from finstack_quant.reporting import plots
     >>> fit = econ.pca([[-2, 0], [2, 0], [0, -1], [0, 1]], {"names": ["A", "B"], "standardize": False, "components": 1})
     >>> ax = plots.pca_scree(fit, ax=Figure().subplots())
-    >>> round(float(ax.lines[0].get_ydata()[0]), 2)
-    0.8
+    >>> assert abs(ax.lines[0].get_ydata()[0] - 0.8) < 1e-12
     """
     n = fit["components"]
     shares = fit["explained_variance"]

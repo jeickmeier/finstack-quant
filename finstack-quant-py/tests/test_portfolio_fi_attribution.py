@@ -136,9 +136,9 @@ def test_live_quote_bases_must_match_and_spread_can_cross_zero() -> None:
         campisi_attribution([bond.with_quote_legs(spread=bad)], benchmark, _config(["Core"]))
     results = [
         campisi_attribution(
-            [bond.with_quote_legs(spread=_leg("Z", 3.0, spread, spread + 0.001))], benchmark, _config(["Core"])
+            [bond.with_quote_legs(spread=_leg("Z", 3.0, spread, closing))], benchmark, _config(["Core"])
         )
-        for spread in (-0.002, 0.0, 0.015)
+        for spread, closing in [(-0.002, -0.001), (0.0, 0.001), (0.015, 0.016)]
     ]
     assert all(result.portfolio_components["spread"] == pytest.approx(-0.003) for result in results)
 
@@ -148,11 +148,14 @@ def test_actual_calendar_windows_and_typed_carino_link() -> None:
     benchmark = _position("CASH", "Core", "1", 0.0)
     first = campisi_attribution([holding], [benchmark], _config(["Core"], "2025-01-01", "2025-02-01"))
     second = campisi_attribution([holding], [benchmark], _config(["Core"], "2025-02-01", "2025-03-01"))
-    assert first.total_active_carry == pytest.approx(5 / 80 * 31 / 365)
-    assert second.total_active_carry == pytest.approx(5 / 80 * 28 / 365)
+    # Coupon 5 on dirty 80, ACT/365F. Two 2% periods with zero benchmark
+    # return give a 1.01 Carino multiplier on each period's effects.
+    assert first.total_active_carry == pytest.approx(0.005308219178082192, abs=1e-14)
+    assert second.total_active_carry == pytest.approx(0.004794520547945206, abs=1e-14)
     result = campisi_carino_link(periods=[first, second])
-    assert result.portfolio_return_compounded == pytest.approx(1.02**2 - 1)
-    assert result.linked_active_carry + result.linked_residual == pytest.approx(1.02**2 - 1)
+    assert result.portfolio_return_compounded == pytest.approx(0.0404, abs=1e-14)
+    assert result.linked_active_carry == pytest.approx(0.01020376712328767, abs=1e-14)
+    assert result.linked_residual == pytest.approx(0.030196232876712328, abs=1e-14)
 
 
 @pytest.mark.parametrize("field", ["active_return", "total_active_carry", "total_residual"])

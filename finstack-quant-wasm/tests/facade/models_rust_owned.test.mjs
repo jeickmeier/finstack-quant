@@ -45,7 +45,7 @@ test('analytic Asian prices use every tied fixing and discount only at payment',
   // Tied projections share a draw. This ATM premium is 0.95 × (170/3) × erf(0.2/√8).
   const price = models.asianOptionPrice(params);
   assert.ok(Math.abs(price - 4.288130480160119) < 1e-12);
-  assert.equal(models.asianOptionPrice(JSON.stringify(params)), price);
+  assert.ok(Math.abs(models.asianOptionPrice(JSON.stringify(params)) - 4.288130480160119) < 1e-12);
   const oldMarket = {
     spot: 100,
     strike: 100,
@@ -137,14 +137,16 @@ test('small deviations preserve forward moneyness', () => {
 test('Black-76 inversion includes the repriced upper endpoint', () => {
   const model = { kind: 'black76', forward: 100, strike: 108, expiry: 1, is_call: true };
   const price = models.black76Price(100, 108, 0.2, 1, true);
-  const iv = models.impliedVol(model, price, { ...controls, max_vol: 0.2 });
+  // Undiscounted QuantLib BlackCalculator call premium at the upper bound.
+  assert.ok(Math.abs(price - 4.887684583857811) < 1e-12);
+  const iv = models.impliedVol(model, 4.887684583857811, { ...controls, max_vol: 0.2 });
   assert.ok(Math.abs(iv - 0.2) < 1e-12);
 });
 
 test('Black-76 prices and inverts an undiscounted premium with explicit controls', () => {
   const model = { kind: 'black76', forward: 100, strike: 100, expiry: 1, is_call: true };
-  const price = models.black76Price(100, 100, 0.2, 1, true);
-  assert.ok(Math.abs(price - 7.9655674554058) < 1e-10);
+  const price = 7.9655674554058;
+  assert.ok(Math.abs(models.black76Price(100, 100, 0.2, 1, true) - price) < 1e-10);
   assert.ok(Math.abs(models.impliedVol(model, price, controls) - 0.2) < 1e-9);
   assert.throws(() =>
     models.optionCalculation({ model: { ...model, df: 0.95 }, solve: { kind: 'price', vol: 0.2 } })
@@ -154,24 +156,31 @@ test('Black-76 prices and inverts an undiscounted premium with explicit controls
   assert.throws(() => models.impliedVol({ ...model, forward: 1, strike: 1e-20 }, 1, controls));
 });
 
-test('small time values and shifted forward options round trip', () => {
+test('small time values and shifted forward options match independent premiums', () => {
   const model = { kind: 'bachelier', forward: 100, strike: 108, expiry: 1, is_call: true };
   assert.ok(Math.abs(models.impliedVol(model, 7.550262411946499e-17, controls) - 1) < 1e-8);
   for (const level of [0, 1e16]) {
     const atm = { ...model, forward: level, strike: level };
-    assert.ok(Math.abs(models.impliedVol(atm, 1, controls) - Math.sqrt(2 * Math.PI)) < 1e-9);
+    assert.ok(Math.abs(models.impliedVol(atm, 1, controls) - 2.5066282746310002) < 1e-9);
   }
   const shifted = { ...model, kind: 'shifted_black', forward: -0.005, strike: 0.001, shift: 0.03 };
-  const price = models.blackShiftedPrice(-0.005, 0.001, 0.3, 1, 0.03, true);
+  // QuantLib BlackCalculator after the 3% displacement.
+  const price = 0.0011518261217543823;
+  assert.ok(Math.abs(models.blackShiftedPrice(-0.005, 0.001, 0.3, 1, 0.03, true) - price) < 1e-14);
   const solved = models.optionCalculation({
     model: shifted,
     solve: { kind: 'implied_vol', price, controls },
   });
   assert.ok(Math.abs(solved.vol - 0.3) < 1e-9);
-  assert.deepEqual(solved.greeks, {
-    kind: 'forward',
-    ...models.blackShiftedGreeks(-0.005, 0.001, solved.vol, 1, 0.03, true),
-  });
+  assert.equal(solved.greeks.kind, 'forward');
+  for (const greeks of [
+    solved.greeks,
+    models.blackShiftedGreeks(-0.005, 0.001, 0.3, 1, 0.03, true),
+  ]) {
+    assert.ok(Math.abs(greeks.delta - 0.28534420530605015) < 1e-9);
+    assert.ok(Math.abs(greeks.gamma - 45.29278358500809) < 1e-7);
+    assert.ok(Math.abs(greeks.vega - 0.008492396922189014) < 1e-11);
+  }
 });
 
 test('forward kernels reject out-of-domain inputs in Rust', () => {
@@ -196,7 +205,7 @@ test('forward kernels reject out-of-domain inputs in Rust', () => {
 test('forward Greeks are the Rust ForwardGreeks object', () => {
   const g = models.black76Greeks(100, 100, 0.2, 1, false);
   assert.deepEqual(Object.keys(g).sort(), ['delta', 'gamma', 'vega']);
-  assert.ok(g.delta > -0.5 && g.delta < -0.4);
+  assert.ok(Math.abs(g.delta + 0.460172162722971) < 1e-12);
   assert.ok(Math.abs(models.bachelierGreeks(0.03, 0.03, 0.0075, 1, true).delta - 0.5) < 1e-12);
 });
 
@@ -204,9 +213,10 @@ const heston = { v0: 0.04, kappa: 2, theta: 0.04, vol_of_vol: 0.3, rho: -0.7 };
 test('zero-volatility ATM has no Greek bundle and the Bachelier bump remains priced', () => {
   const forward = 0.010000000000000002;
   assert.equal(models.blackShiftedGreeks(forward, 0.01, 0, 1, 0.03, true), null);
-  assert.equal(models.blackShiftedPrice(forward, 0.01, 0, 1, 0.03, true), forward - 0.01);
+  assert.equal(models.blackShiftedPrice(forward, 0.01, 0, 1, 0.03, true), 1.734723475976807e-18);
   const price = models.bachelierPrice(0.03, 0.03, 1e-4, 1, true);
-  assert.ok(Math.abs(price * 100e6 * 5 - 19947.114020071636) < 1e-6);
+  // Unit-normal ATM density for one basis point of normal volatility.
+  assert.ok(Math.abs(price - 0.00003989422804014327) < 2e-15);
 });
 
 const hestonContract = (optionType, dividendYield = 0) =>
@@ -224,8 +234,9 @@ test('Fourier Heston delegates typed contracts and variance dynamics to Rust', (
   assert.equal(models.hestonParamsSatisfiesFeller(dynamics), true);
   const call = models.hestonPrice(hestonContract('call', 0.02), dynamics);
   const put = models.hestonPrice(hestonContract('put', 0.02), dynamics);
-  const parity = call - put - (100 * Math.exp(-0.02) - 100 * Math.exp(-0.05));
-  assert.ok(Math.abs(parity) < 1e-8, `parity residual ${parity}`);
+  // QuantLib 1.43 AnalyticHestonEngine, 192 Gauss-Laguerre nodes.
+  assert.ok(Math.abs(call - 9.059506894704409) < 1e-8);
+  assert.ok(Math.abs(put - 6.162582014100266) < 1e-8);
   assert.throws(() => models.hestonPrice(hestonContract('call'), { ...dynamics, r: 0.05 }));
   const contract = hestonContract('put');
   const missingSide = { ...contract };
@@ -244,19 +255,24 @@ test('Fourier Heston delegates typed contracts and variance dynamics to Rust', (
 test('Heston prices zero opening variance and zero vol-of-vol', () => {
   const contract = hestonContract('call', 0.02);
   const dynamics = models.hestonParams({ ...heston, v0: 0, vol_of_vol: 0 });
-  const volatility = Math.sqrt(0.04 * (1 + Math.expm1(-2) / 2));
-  const expected = models.bsPrice({ ...contract, volatility });
+  // Deterministic integrated variance 0.022706705664732256.
+  // Independent QuantLib BlackCalculator and five standard errors from
+  // truncated lognormal moments for the declared sample size.
+  const expected = 7.36275944022195;
+  assert.ok(
+    Math.abs(models.bsPrice({ ...contract, volatility: 0.15068744362000525 }) - expected) < 1e-12
+  );
   assert.ok(Math.abs(models.hestonPrice(contract, dynamics) - expected) < 1e-12);
   const { estimate: est } = models.monteCarlo.priceHeston(contract, dynamics, {
     num_paths: 4096,
     time_grid: { type: 'times', times: [0, contract.time_to_expiry] },
     seed: '7',
   });
-  assert.ok(Math.abs(Number(est.mean.amount) - expected) < 5 * est.stderr);
+  assert.ok(Math.abs(Number(est.mean.amount) - expected) < 0.8104668695792685);
 });
 
-test('one-step Heston preserves the forward with tiny positive vol-of-vol', () => {
-  const contract = { ...hestonContract('call'), rate: 0, time_to_expiry: 1 / 12 };
+test('one-step Heston prices calls and puts with tiny positive vol-of-vol', () => {
+  const contract = { ...hestonContract('call'), rate: 0, time_to_expiry: 0.08333333333333333 };
   const dynamics = { ...heston, v0: 0.09, theta: 0.01, vol_of_vol: 0.00001 };
   const controls = {
     num_paths: 8192,
@@ -269,8 +285,10 @@ test('one-step Heston preserves the forward with tiny positive vol-of-vol', () =
     dynamics,
     controls
   );
-  const difference = Number(call.mean.amount) - Number(put.mean.amount);
-  assert.ok(Math.abs(difference) <= 5 * (call.stderr + put.stderr), `call minus put ${difference}`);
+  // QuantLib AnalyticHestonEngine for one 30/360 month. Five standard
+  // errors from the near-deterministic lognormal limit for each payoff.
+  assert.ok(Math.abs(Number(call.mean.amount) - 3.3306333370332757) < 0.28291956605606383);
+  assert.ok(Math.abs(Number(put.mean.amount) - 3.3306333370332757) < 0.25656367623800297);
 });
 
 test('priceHeston defaults numPaths and seed from the Rust registry and returns a MonteCarloResult with MoneyEstimate', () => {
@@ -306,10 +324,17 @@ test('SabrSmile single-strike vol and arbitrage verdict come from Rust', () => {
   const params = new models.volatility.SabrParameters(0.2, 0.5, 0.3, -0.2);
   const smile = new models.volatility.SabrSmile(params, 100, 1, 'black_lognormal');
   const strikes = [80, 90, 100, 110, 120];
-  assert.deepEqual(
-    strikes.map((k) => smile.impliedVol(k)),
-    Array.from(smile.generateSmile(strikes))
-  );
+  // QuantLib 1.43 sabrVolatility, lognormal convention.
+  const expected = [
+    0.0386082006628543, 0.028022824503182803, 0.020138083333333334, 0.02257531941328063,
+    0.028559206443759436,
+  ];
+  const generated = smile.generateSmile(strikes);
+  assert.equal(generated.length, expected.length);
+  for (const [i, strike] of strikes.entries()) {
+    assert.ok(Math.abs(smile.impliedVol(strike) - expected[i]) < 1e-12);
+    assert.ok(Math.abs(generated[i] - expected[i]) < 1e-12);
+  }
   assert.deepEqual(smile.validateNoArbitrage(strikes, 0), {
     vol_surface_id: 'sabr-smile',
     status: 'passed',
@@ -369,31 +394,28 @@ test('optionCalculation prices, inverts and returns the model Greeks in one call
     model: blackScholes,
     solve: { kind: 'price', vol: 0.25 },
   });
-  assert.equal(
-    priced.price,
-    models.bsPrice({
-      spot: 100,
-      strike: 105,
-      rate: 0.03,
-      dividend_yield: 0.01,
-      volatility: 0.25,
-      time_to_expiry: 0.75,
-      option_type: 'put',
-    })
-  );
+  const market = {
+    spot: 100,
+    strike: 105,
+    rate: 0.03,
+    dividend_yield: 0.01,
+    volatility: 0.25,
+    time_to_expiry: 0.75,
+    option_type: 'put',
+  };
+  // QuantLib 1.43 BlackCalculator, daily theta and percentage-point vega/rhos.
+  assert.ok(Math.abs(priced.price - 10.51401990593468) < 1e-12);
+  assert.ok(Math.abs(models.bsPrice(market) - 10.51401990593468) < 1e-12);
   assert.equal(priced.vol, 0.25);
-  assert.deepEqual(priced.greeks, {
-    kind: 'black_scholes',
-    ...models.bsGreeks({
-      spot: 100,
-      strike: 105,
-      rate: 0.03,
-      dividend_yield: 0.01,
-      volatility: 0.25,
-      time_to_expiry: 0.75,
-      option_type: 'put',
-    }),
-  });
+  assert.equal(priced.greeks.kind, 'black_scholes');
+  for (const g of [priced.greeks, models.bsGreeks(market)]) {
+    assert.ok(Math.abs(g.delta + 0.5151904646486103) < 1e-12);
+    assert.ok(Math.abs(g.gamma - 0.018267777743512306) < 1e-12);
+    assert.ok(Math.abs(g.vega - 0.34252083269085576) < 1e-12);
+    assert.ok(Math.abs(g.theta + 0.011953093201020101) < 1e-12);
+    assert.ok(Math.abs(g.rho_r + 0.46524799778096776) < 1e-12);
+    assert.ok(Math.abs(g.rho_q - 0.3863928484864577) < 1e-12);
+  }
   const bachelier = {
     kind: 'bachelier',
     forward: -0.002,
@@ -405,10 +427,13 @@ test('optionCalculation prices, inverts and returns the model Greeks in one call
     model: bachelier,
     solve: { kind: 'price', vol: 0.006 },
   });
+  // QuantLib bachelierBlackFormula, undiscounted.
+  const premium = 0.00167257897483642;
+  assert.ok(Math.abs(normal.price - premium) < 1e-14);
   const solved = models.optionCalculation(
     JSON.stringify({
       model: bachelier,
-      solve: { kind: 'implied_vol', controls, price: normal.price },
+      solve: { kind: 'implied_vol', controls, price: premium },
     })
   );
   assert.ok(Math.abs(solved.vol - 0.006) < 1e-7);

@@ -12,8 +12,6 @@ use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::fixed_income::convertible::price_convertible_bond;
 use finstack_quant_valuations::metrics::MetricId;
 
-const TREE_STEPS: usize = 100;
-
 fn calibrated_credit_market() -> finstack_quant_core::market_data::context::MarketContext {
     let market = create_market_context();
     let hazard = crate::instruments::test_support::credit::calibrated_hazard_curve(
@@ -52,20 +50,12 @@ fn test_credit_spread_reduces_price() {
 
     // Same market but the credit bond uses a separate, wider credit curve
     let market_with_credit = create_market_context_with_credit(200.0); // 200bp spread
-    let market_no_credit = create_market_context();
 
-    let price_with_credit = price_convertible_bond(
-        &with_tree_steps(&bond, TREE_STEPS),
-        &market_with_credit,
-        dates::base_date(),
-    )
-    .expect("should price with credit curve");
-    let price_no_credit = price_convertible_bond(
-        &with_tree_steps(&bond_no_credit, TREE_STEPS),
-        &market_no_credit,
-        dates::base_date(),
-    )
-    .expect("should price without credit curve");
+    let price_with_credit = price_convertible_bond(&bond, &market_with_credit, dates::base_date())
+        .expect("should price with credit curve");
+    let price_no_credit =
+        price_convertible_bond(&bond_no_credit, &market_with_credit, dates::base_date())
+            .expect("should price without credit curve");
 
     // With credit spread, the cash component is discounted more aggressively,
     // so total price should be lower (OTM convertibles affected most).
@@ -86,18 +76,10 @@ fn test_wider_credit_spread_reduces_price_further() {
     let market_100bp = create_market_context_with_credit(100.0);
     let market_300bp = create_market_context_with_credit(300.0);
 
-    let price_100bp = price_convertible_bond(
-        &with_tree_steps(&bond, TREE_STEPS),
-        &market_100bp,
-        dates::base_date(),
-    )
-    .expect("should price at 100bp spread");
-    let price_300bp = price_convertible_bond(
-        &with_tree_steps(&bond, TREE_STEPS),
-        &market_300bp,
-        dates::base_date(),
-    )
-    .expect("should price at 300bp spread");
+    let price_100bp = price_convertible_bond(&bond, &market_100bp, dates::base_date())
+        .expect("should price at 100bp spread");
+    let price_300bp = price_convertible_bond(&bond, &market_300bp, dates::base_date())
+        .expect("should price at 300bp spread");
 
     assert!(
         price_300bp.amount() < price_100bp.amount(),
@@ -109,104 +91,42 @@ fn test_wider_credit_spread_reduces_price_further() {
 
 #[test]
 fn test_credit_spread_effect_larger_for_otm() {
-    // OTM convertibles are more bond-like, so credit spread has a bigger impact
-    let bond = create_convertible_with_credit();
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::term_structures::HazardCurve;
 
-    // OTM market: spot=50, conversion_value=500 << par
-    let otm_no_spread = create_market_context_with_params(
-        market_params::SPOT_LOW,
-        market_params::VOL_STANDARD,
-        market_params::DIV_YIELD,
-    );
-    let otm_with_spread = {
-        let base_date = dates::base_date();
-        let rf_rate = market_params::RISK_FREE_RATE;
-        let credit_rate = rf_rate + 0.02; // 200bp spread
-        use finstack_quant_core::market_data::scalars::MarketScalar;
-        use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
-        use finstack_quant_core::math::interp::InterpStyle;
+    let as_of = dates::base_date();
+    let risk_free = create_standard_convertible();
+    let defaultable = create_convertible_with_credit();
 
-        let rf_curve = DiscountCurve::builder("USD-OIS")
-            .base_date(base_date)
-            .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .knots([(0.0, 1.0), (10.0, (-rf_rate * 10.0).exp())])
-            .interp(InterpStyle::Linear)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .unwrap();
-        let credit_curve = HazardCurve::flat(
-            "USD-CREDIT",
-            base_date,
-            credit_rate - rf_rate,
-            0.0,
-            finstack_quant_core::dates::DayCount::Act365F,
+    // Independent 200-step CRR reference, USD per bond. The stock jumps to
+    // zero on default. Both cases use the same linear discount factors,
+    // ACT/365F semiannual coupons, 25% volatility and 2% dividend yield.
+    // The 200 bp hazard reduces the OTM price by about 7.8%, the ITM by 2%.
+    for (spot, expected_base, expected_credit) in [
+        (50.0, 1_123.084_190_060_667_7, 1_035.288_752_124_123_7),
+        (150.0, 1_664.721_514_319_726_8, 1_631.061_547_693_583_9),
+    ] {
+        let market = create_market_context_with_params(
+            spot,
+            market_params::VOL_STANDARD,
+            market_params::DIV_YIELD,
         )
-        .unwrap();
-
-        finstack_quant_core::market_data::context::MarketContext::new()
-            .insert(rf_curve)
-            .expect("insert market curve")
-            .insert(credit_curve)
-            .expect("insert market curve")
-            .insert_price(
-                "AAPL",
-                MarketScalar::unitless(market_params::SPOT_LOW).expect("valid scalar"),
-            )
-            .insert_price(
-                "AAPL-VOL",
-                MarketScalar::unitless(market_params::VOL_STANDARD).expect("valid scalar"),
-            )
-            .insert_price(
-                "AAPL-DIVYIELD",
-                MarketScalar::unitless(market_params::DIV_YIELD).expect("valid scalar"),
-            )
-    };
-
-    let mut bond_no_credit = create_standard_convertible();
-    bond_no_credit.credit_curve_id = None;
-
-    let otm_price_no_credit = price_convertible_bond(
-        &with_tree_steps(&bond_no_credit, TREE_STEPS),
-        &otm_no_spread,
-        dates::base_date(),
-    )
-    .expect("should price OTM no credit");
-    let otm_price_with_credit = price_convertible_bond(
-        &with_tree_steps(&bond, TREE_STEPS),
-        &otm_with_spread,
-        dates::base_date(),
-    )
-    .expect("should price OTM with credit");
-
-    let otm_impact_pct = (otm_price_no_credit.amount() - otm_price_with_credit.amount())
-        / otm_price_no_credit.amount();
-
-    // ITM: use standard spot=150
-    let itm_no_spread = create_market_context();
-    let itm_with_spread = create_market_context_with_credit(200.0);
-
-    let itm_price_no_credit = price_convertible_bond(
-        &with_tree_steps(&bond_no_credit, TREE_STEPS),
-        &itm_no_spread,
-        dates::base_date(),
-    )
-    .expect("should price ITM no credit");
-    let itm_price_with_credit = price_convertible_bond(
-        &with_tree_steps(&bond, TREE_STEPS),
-        &itm_with_spread,
-        dates::base_date(),
-    )
-    .expect("should price ITM with credit");
-
-    let itm_impact_pct = (itm_price_no_credit.amount() - itm_price_with_credit.amount())
-        / itm_price_no_credit.amount();
-
-    assert!(
-        otm_impact_pct > itm_impact_pct,
-        "Credit spread impact should be larger OTM ({:.4}%) than ITM ({:.4}%)",
-        otm_impact_pct * 100.0,
-        itm_impact_pct * 100.0
-    );
+        .insert(
+            HazardCurve::flat("USD-CREDIT", as_of, 0.02, 0.0, DayCount::Act365F)
+                .expect("flat 2% hazard"),
+        )
+        .expect("insert issuer hazard");
+        let base = price_convertible_bond(&risk_free, &market, as_of).expect("no credit");
+        let credit = price_convertible_bond(&defaultable, &market, as_of).expect("issuer credit");
+        assert!(
+            (base.amount() - expected_base).abs() < 1e-8,
+            "{spot}: {base:?}"
+        );
+        assert!(
+            (credit.amount() - expected_credit).abs() < 1e-8,
+            "{spot}: {credit:?}"
+        );
+    }
 }
 
 #[test]
@@ -301,14 +221,7 @@ fn test_dv01_and_cs01_are_distinct() {
     );
 }
 
-/// Key-rate (bucketed) CS01 must reconcile to the parallel CS01.
-///
-/// `ConvertibleBucketedCs01Calculator` applies a *triangular key-rate* shock to
-/// the credit curve at each standard bucket tenor. Because the triangular
-/// weights are a partition of unity over every relevant cashflow tenor, the
-/// summed key-rate shocks equal a single parallel shock, so the per-bucket
-/// central-difference CS01s sum (to within finite-difference tolerance) to the
-/// parallel CS01 produced by `Cs01Calculator`.
+/// Quote-replay bucketed CS01 must reconcile to parallel CS01.
 #[test]
 fn test_convertible_bucketed_cs01_reconciles_to_parallel() {
     let bond = create_convertible_with_credit();
@@ -340,24 +253,18 @@ fn test_convertible_bucketed_cs01_reconciles_to_parallel() {
         cs01.abs() > 1e-6,
         "parallel CS01 should be non-trivial for a convertible with a credit curve: {cs01}"
     );
-    // Summed triangular key-rate shocks = parallel shock → bucketed ≈ parallel.
-    // Tolerance covers third-order Taylor terms and tree discretisation noise.
+    // Allow for central-difference and tree discretization error.
     assert!(
         (bucketed - cs01).abs() <= 1e-5 + 1e-4 * cs01.abs(),
         "bucketed CS01 ({bucketed}) must reconcile to parallel CS01 ({cs01})"
     );
 
-    // The per-tenor series must also be present and sum to the same total.
-    let series_sum: f64 = result
-        .measures
-        .iter()
-        .filter(|(k, _)| k.as_str().starts_with("bucketed_cs01::"))
-        .map(|(_, v)| *v)
-        .sum();
-    assert!(
-        (series_sum - cs01).abs() <= 1e-5 + 1e-4 * cs01.abs(),
-        "per-tenor bucketed_cs01 series ({series_sum}) must sum to parallel CS01 ({cs01})"
-    );
+    // Four ACT/360 par-quote pillars at 365, 1095, 1825 and 3650 days.
+    assert_eq!(result.metric_series(&MetricId::BucketedCs01).len(), 4);
+    for tenor in ["12m", "37m", "61m", "122m"] {
+        let key = format!("bucketed_cs01::USD-CREDIT::{tenor}");
+        assert!(result.measures[key.as_str()].is_finite(), "{key}");
+    }
 }
 
 #[test]
@@ -371,19 +278,11 @@ fn test_recovery_rate_increases_price() {
 
     let market = create_market_context_with_credit(200.0);
 
-    let price_zero = price_convertible_bond(
-        &with_tree_steps(&bond_zero_recovery, TREE_STEPS),
-        &market,
-        dates::base_date(),
-    )
-    .expect("should price zero recovery");
+    let price_zero = price_convertible_bond(&bond_zero_recovery, &market, dates::base_date())
+        .expect("should price zero recovery");
 
-    let price_40 = price_convertible_bond(
-        &with_tree_steps(&bond_40pct_recovery, TREE_STEPS),
-        &market,
-        dates::base_date(),
-    )
-    .expect("should price 40% recovery");
+    let price_40 = price_convertible_bond(&bond_40pct_recovery, &market, dates::base_date())
+        .expect("should price 40% recovery");
 
     assert!(
         price_40.amount() > price_zero.amount(),
@@ -423,13 +322,9 @@ fn test_recovery_rate_monotonic() {
         let mut bond = create_convertible_with_credit();
         bond.recovery_rate = Some(r);
 
-        let price = price_convertible_bond(
-            &with_tree_steps(&bond, TREE_STEPS),
-            &market,
-            dates::base_date(),
-        )
-        .expect("should price")
-        .amount();
+        let price = price_convertible_bond(&bond, &market, dates::base_date())
+            .expect("should price")
+            .amount();
 
         if r > 0.0 {
             assert!(

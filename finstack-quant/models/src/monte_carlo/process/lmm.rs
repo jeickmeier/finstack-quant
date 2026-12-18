@@ -750,11 +750,11 @@ mod tests {
             .expect("valid diffusion");
 
         // The forward fixing at t=0 is frozen; later forwards diffuse.
-        let shifted = 0.03 + 0.005; // = 0.035
         assert_eq!(diff[0], 0.0);
         assert_eq!(diff[1], 0.0);
-        assert!((diff[2] - shifted * 0.12).abs() < 1e-12);
-        assert!((diff[3] - shifted * 0.08).abs() < 1e-12);
+        // First live loading for the 3.5% displaced forward.
+        assert!((diff[2] - 0.0042).abs() < 1e-12);
+        assert!((diff[3] - 0.0028).abs() < 1e-12);
     }
 
     #[test]
@@ -771,7 +771,7 @@ mod tests {
 
         // Numeraire should be product of discount factors
         let num = state.get("lmm_numeraire").expect("set");
-        let expected = 1.0 / (1.03 * 1.035 * 1.04);
+        let expected = 0.9019637554884494;
         assert!((num - expected).abs() < 1e-10);
     }
 
@@ -969,19 +969,27 @@ mod tests {
         let three_f = LmmParams {
             num_forwards: n,
             num_factors: 3,
-            tenors: (0..=n).map(|i| 0.5 * (i as f64 + 1.0)).collect(),
+            tenors: vec![0.5, 1., 1.5, 2., 2.5, 3., 3.5, 4., 4.5, 5., 5.5, 6., 6.5],
             accrual_factors: vec![0.5; n],
             displacements: vec![0.01; n],
             vol_times: vec![],
-            vol_values: vec![
-                (0..n)
-                    .map(|i| {
-                        let s = 0.01 * (i as f64 + 1.0);
-                        [0.12 + s, -0.05 + 0.5 * s, 0.08 - 0.3 * s]
-                    })
-                    .collect(),
+            vol_values: vec![vec![
+                [0.13, -0.045, 0.077],
+                [0.14, -0.04, 0.074],
+                [0.15, -0.035, 0.071],
+                [0.16, -0.03, 0.068],
+                [0.17, -0.025, 0.065],
+                [0.18, -0.02, 0.062],
+                [0.19, -0.015, 0.059],
+                [0.20, -0.01, 0.056],
+                [0.21, -0.005, 0.053],
+                [0.22, 0.0, 0.05],
+                [0.23, 0.005, 0.047],
+                [0.24, 0.01, 0.044],
+            ]],
+            initial_forwards: vec![
+                0.025, 0.027, 0.029, 0.031, 0.033, 0.035, 0.037, 0.039, 0.041, 0.043, 0.045, 0.047,
             ],
-            initial_forwards: (0..n).map(|i| 0.025 + 0.002 * i as f64).collect(),
         };
         let x3 = three_f.initial_forwards.clone();
         let proc_3 = LmmProcess::new(three_f);
@@ -989,13 +997,26 @@ mod tests {
         let mut slow = vec![0.0; n];
         proc_3.compute_drift_rates_for_regime(0, 0, &x3, &mut fast);
         proc_3.compute_drift_rates_pairwise(0, &proc_3.params().vol_values[0], &x3, &mut slow);
+        // NumPy terminal-measure drift: strictly upper triangle of the
+        // factor Gram matrix contracted against displaced accrual weights.
+        let expected = [
+            -0.0076792790795187195,
+            -0.00762458453200405,
+            -0.0074860507340353735,
+            -0.00725075922615922,
+            -0.006904771358393571,
+            -0.006433132048997142,
+            -0.00581987352552789,
+            -0.005048019048292087,
+            -0.0040995866162845725,
+            -0.0029555926557201604,
+            -0.0015960556912554956,
+            0.0,
+        ];
         for i in 0..n {
-            assert!(
-                (fast[i] - slow[i]).abs() <= 64.0 * f64::EPSILON * slow[i].abs().max(1.0),
-                "3-factor mismatch at {i}: fast={} slow={}",
-                fast[i],
-                slow[i]
-            );
+            assert!((fast[i] - expected[i]).abs() <= 64.0 * f64::EPSILON);
+            assert!((slow[i] - expected[i]).abs() <= 64.0 * f64::EPSILON);
+            assert!((fast[i] - slow[i]).abs() <= 64.0 * f64::EPSILON);
         }
     }
 }

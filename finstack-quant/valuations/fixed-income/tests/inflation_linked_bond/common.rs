@@ -25,18 +25,15 @@ pub fn d(y: i32, m: u8, day: u8) -> Date {
     Date::from_calendar_date(y, Month::try_from(m).unwrap(), day).unwrap()
 }
 
-fn monthly_observations(
-    start: Date,
-    months: usize,
-    start_value: f64,
-    monthly_rate: f64,
-) -> Vec<(Date, f64)> {
-    (0..months)
-        .map(|i| {
-            let date = start.add_months(i as i32).expect("valid date shift");
-            let value = start_value * (1.0 + monthly_rate).powi(i as i32);
-            (date, value)
-        })
+// Synthetic monthly index levels tabulated offline using 45-digit Decimal.
+// US CPI-U starts at 250 in Oct 2019 (0.2% monthly), UK RPI at 280 in
+// Jul 2019 (0.25% monthly). Keep the 664-month projection in each case.
+fn monthly_observations(start: Date, data: &str) -> Vec<(Date, f64)> {
+    let levels: Vec<f64> = serde_json::from_str(data).expect("monthly index levels");
+    levels
+        .into_iter()
+        .enumerate()
+        .map(|(i, level)| (start.add_months(i as i32).expect("reference month"), level))
         .collect()
 }
 
@@ -120,7 +117,8 @@ pub fn market_context_with_index() -> (MarketContext, InflationIndex) {
     // Cover the bond's full lagged history so schedule generation can look up
     // early coupon fixings instead of failing on missing 2020-era observations.
     let cutoff = d(2025, 1, 2);
-    let observations = monthly_observations(d(2019, 10, 1), 64, 250.0, 0.002);
+    let levels = monthly_observations(d(2019, 10, 1), include_str!("us_cpi_u.json"));
+    let observations = levels[..64].to_vec();
     let index = fixing_snapshot("US-CPI-U", observations, Currency::USD, cutoff)
         .unwrap()
         .with_expected_releases(future_releases(cutoff))
@@ -130,7 +128,7 @@ pub fn market_context_with_index() -> (MarketContext, InflationIndex) {
         .insert_surface(zero_floor_vol())
         .insert(disc)
         .expect("insert market curve")
-        .insert(index_projection(&index))
+        .insert(index_projection(&index, &levels))
         .expect("insert market curve")
         .insert_inflation_index(index.clone());
 
@@ -226,7 +224,8 @@ pub fn uk_market_context() -> (MarketContext, InflationIndex) {
         .unwrap();
 
     let cutoff = d(2025, 1, 2);
-    let observations = monthly_observations(d(2019, 7, 1), 67, 280.0, 0.0025);
+    let levels = monthly_observations(d(2019, 7, 1), include_str!("uk_rpi.json"));
+    let observations = levels[..67].to_vec();
     let index = fixing_snapshot("UK-RPI", observations, Currency::GBP, cutoff)
         .unwrap()
         .with_expected_releases(future_releases(cutoff))
@@ -236,7 +235,7 @@ pub fn uk_market_context() -> (MarketContext, InflationIndex) {
         .insert_surface(zero_floor_vol())
         .insert(disc)
         .expect("insert market curve")
-        .insert(index_projection(&index))
+        .insert(index_projection(&index, &levels))
         .expect("insert market curve")
         .insert_inflation_index(index.clone());
 
@@ -274,24 +273,17 @@ pub fn zero_floor_vol() -> finstack_quant_core::market_data::surfaces::VolSurfac
 
 // Forecasts retain all future levels; the observation snapshot contains only
 // explicitly available historical months.
-fn index_projection(index: &InflationIndex) -> InflationCurve {
-    let (start, count, initial, growth) = if index.id() == "UK-RPI" {
-        (d(2019, 7, 1), 664, 280.0, 0.0025)
-    } else {
-        (d(2019, 10, 1), 664, 250.0, 0.002)
-    };
-    let knots: Vec<_> = monthly_observations(start, count, initial, growth)
-        .into_iter()
-        .map(|(date, value)| ((date - start).whole_days() as f64 / 365.0, value))
-        .collect();
-    InflationCurve::builder(index.id())
-        .base_date(start)
-        .day_count(DayCount::Act365F)
-        .interp(InterpStyle::LogLinear)
-        .extrapolation(ExtrapolationPolicy::Flat)
-        .knots(knots)
-        .build()
-        .unwrap()
+fn index_projection(index: &InflationIndex, levels: &[(Date, f64)]) -> InflationCurve {
+    InflationCurve::from_dates(
+        index.id(),
+        levels[0].0,
+        levels,
+        DayCount::Act365F,
+        InterpStyle::LogLinear,
+        ExtrapolationPolicy::Flat,
+        None,
+    )
+    .expect("dated inflation projection")
 }
 
 /// Synthetic snapshot whose selected monthly versions all become available on `knowledge_date`.

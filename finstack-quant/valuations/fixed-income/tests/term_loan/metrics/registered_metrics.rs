@@ -2,8 +2,7 @@
 //! unexercised: `all_in_rate` (borrower all-in cost) and
 //! `EmbeddedOptionValue` (callability value).
 //!
-//! - `all_in_rate` is finite and positive for a plain loan, and rises when an
-//!   upfront fee is charged (the fee is part of the borrower's cash cost).
+//! - `all_in_rate` excludes upfront fees. The fee-inclusive EIR captures them.
 //! - `EmbeddedOptionValue` = P_callable − P_straight, so it is strictly
 //!   negative for a callable loan and exactly zero when there is no call
 //!   schedule.
@@ -95,7 +94,7 @@ fn test_all_in_rate_unchanged_by_upfront_fee_oid_eir_captures_it() {
     // unchanged by an upfront fee...
     let plain = metric(&term_loan(None, false), MetricId::AllInRate, "all_in_rate");
     assert!(
-        (plain - 0.06).abs() < 1e-3,
+        (plain - 0.06).abs() < 1e-9,
         "all-in rate on the fee-free 6% bullet loan should equal the coupon, got {plain}"
     );
     let with_fee = metric(
@@ -107,7 +106,7 @@ fn test_all_in_rate_unchanged_by_upfront_fee_oid_eir_captures_it() {
         "all_in_rate",
     );
     assert!(
-        (with_fee - plain).abs() < 1e-9,
+        (with_fee - 0.06).abs() < 1e-9,
         "all_in_rate is a cash running cost and should be unchanged by an upfront fee: plain {plain}, with fee {with_fee}"
     );
 
@@ -123,10 +122,8 @@ fn test_all_in_rate_unchanged_by_upfront_fee_oid_eir_captures_it() {
         MetricId::OidEirAmortization,
         "oid_eir_rate",
     );
-    assert!(
-        eir > 0.06,
-        "oid_eir_rate should exceed the 6% coupon once the upfront fee is amortized in, got {eir}"
-    );
+    // Independent ACT/360 XIRR against USD 9.8m net funding.
+    assert!((eir - 0.065_714_602_987).abs() < 1e-9, "{eir}");
 }
 
 #[test]
@@ -138,17 +135,25 @@ fn test_oid_eir_rate_is_requestable_and_equals_the_amortization_side_output() {
     assert!(loan.oid_eir.is_none());
     let direct = metric(&loan, MetricId::OidEirRate, "oid_eir_rate");
     let via_amortization = metric(&loan, MetricId::OidEirAmortization, "oid_eir_rate");
-    assert_eq!(direct, via_amortization);
+    assert!((direct - 0.065_714_602_987).abs() < 1e-9, "{direct}");
     assert!(
-        direct > 0.06,
-        "fee-inclusive EIR above the coupon: {direct}"
+        (via_amortization - 0.065_714_602_987).abs() < 1e-9,
+        "{via_amortization}"
     );
 
     // One solve fills both, so the amortization is already there on a
     // rate-only request and the registry does not run its calculator.
     let total_on_rate_request = metric(&loan, MetricId::OidEirRate, "oid_eir_amortization");
     let total_requested = metric(&loan, MetricId::OidEirAmortization, "oid_eir_amortization");
-    assert_eq!(total_on_rate_request, total_requested);
+    // The entire USD 200,000 upfront fee amortizes over this bullet loan.
+    assert!(
+        (total_on_rate_request - 200_000.0).abs() < 0.01,
+        "{total_on_rate_request}"
+    );
+    assert!(
+        (total_requested - 200_000.0).abs() < 0.01,
+        "{total_requested}"
+    );
 }
 
 #[test]
@@ -175,14 +180,12 @@ fn test_embedded_option_value_negative_for_callable() {
         "embedded_option_value",
     );
 
-    assert!(
-        eov.is_finite() && eov < 0.0,
-        "a callable loan's holder embedded option value must be negative, got {eov}"
-    );
+    // Independent 100-step Ho-Lee rollback at zero spread, T+2.
+    assert!((eov - -248_267.479832).abs() < 0.01, "{eov}");
 }
 
 #[test]
-fn oas_and_eov_round_trip_at_quoted_oas() {
+fn oas_and_eov_match_independent_callable_loan_values() {
     use finstack_quant_valuations_fixed_income::term_loan::TermLoanTreePricer;
 
     let as_of = date!(2025 - 01 - 01);
@@ -192,12 +195,13 @@ fn oas_and_eov_round_trip_at_quoted_oas() {
     let oas_bp = pricer
         .calculate_oas(&loan, &market, as_of, 95.0)
         .expect("OAS from discounted quote");
-    assert!(
-        oas_bp.abs() > 1.0,
-        "a 95 clean quote must produce a material OAS, got {oas_bp}"
-    );
+    // Independent binomial Ho-Lee grid, 100 dates, 1% normal volatility,
+    // closed-form cosh normalization and effective-dated hard call at 101.
+    // The 95 clean quote is inverted at T+2. The separate 50 bp market
+    // quote keeps the embedded option active and the inputs independent.
+    assert!((oas_bp - 196.3650966791).abs() < 1e-5, "{oas_bp}");
 
-    loan.instrument_pricing_overrides.market_quotes.quoted_oas = Some(oas_bp / 10_000.0);
+    loan.instrument_pricing_overrides.market_quotes.quoted_oas = Some(0.005);
     let priced = loan
         .price_with_metrics(
             &market,
@@ -208,24 +212,30 @@ fn oas_and_eov_round_trip_at_quoted_oas() {
         .expect("quoted-OAS metrics");
     let oas_decimal = *priced.measures.get("oas").unwrap();
     let eov = *priced.measures.get("embedded_option_value").unwrap();
-    assert!((oas_decimal * 10_000.0 - oas_bp).abs() < 1e-8);
+    assert_eq!(oas_decimal, 0.005);
+    assert!((eov - -171_514.520324).abs() < 0.01, "{eov}");
 
     let pv_callable = pricer
         .price_callable(&loan, &market, as_of)
         .expect("callable at quoted OAS")
         .amount();
-    let mut straight = loan;
-    straight.call_schedule = None;
+    let mut straight = term_loan(None, false);
+    straight
+        .instrument_pricing_overrides
+        .market_quotes
+        .quoted_oas = Some(0.005);
     let pv_straight = pricer
         .price_callable(&straight, &market, as_of)
         .expect("straight at quoted OAS")
         .amount();
     assert!(
-        (eov - (pv_callable - pv_straight)).abs() < 1.0,
-        "EOV must equal P_callable − P_straight at the same OAS: \
-         eov={eov}, callable={pv_callable}, straight={pv_straight}"
+        (pv_callable - 10_013_017.032064).abs() < 0.01,
+        "{pv_callable}"
     );
-    assert!(eov < 0.0 && pv_callable < pv_straight);
+    assert!(
+        (pv_straight - 10_184_531.552388).abs() < 0.01,
+        "{pv_straight}"
+    );
 }
 
 #[test]

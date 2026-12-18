@@ -3,13 +3,6 @@
 //! Verifies that the binomial tree pricer converges to a stable value as
 //! the number of tree steps increases.
 //!
-//! **Market Standards Review (Priority 1 - CRITICAL)**
-//!
-//! Convergence properties tested:
-//! - Error decreases as step count increases (monotonic convergence)
-//! - Final price stabilizes within tolerance (asymptotic stability)
-//! - Richardson extrapolation test for O(1/N) convergence rate
-
 use finstack_quant_cashflows::builder::{CouponType, FixedCouponSpec};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
@@ -96,19 +89,8 @@ fn create_test_convertible() -> ConvertibleBond {
 /// - 25% implied volatility
 /// - 2% dividend yield
 fn create_test_market(base_date: Date) -> MarketContext {
-    let discount_curve = DiscountCurve::builder("USD-OIS")
-        .base_date(base_date)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-0.05_f64).exp()),
-            (5.0, (-0.05 * 5.0_f64).exp()),
-            (10.0, (-0.05 * 10.0_f64).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("should build curve");
+    let discount_curve = DiscountCurve::flat("USD-OIS", base_date, 0.05, DayCount::Act365F)
+        .expect("flat discount curve");
 
     MarketContext::new()
         .insert(discount_curve)
@@ -133,99 +115,88 @@ fn test_tree_convergence_binomial() {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
     let market = create_test_market(as_of);
 
-    // Price with increasing tree steps
-    let price_100 = price_convertible_bond(&with_tree_steps(&bond, 100), &market, as_of)
-        .expect("pricing should succeed")
+    // Offline NumPy CRR on the quoted flat 5% curve with following
+    // ACT/365F coupons, calendar-rounded grid dates and zero-mean
+    // exercise correction. USD 1e-7 covers floating-point rollback.
+    // The standard tree has 200 steps. Check it without setting a grid.
+    let default_price = price_convertible_bond(&bond, &market, as_of)
+        .expect("standard tree")
         .amount();
-
-    let price_500 = price_convertible_bond(&with_tree_steps(&bond, 500), &market, as_of)
-        .expect("pricing should succeed")
-        .amount();
-
-    let price_1000 = price_convertible_bond(&with_tree_steps(&bond, 1000), &market, as_of)
-        .expect("pricing should succeed")
-        .amount();
-
-    // Verify all prices are finite and positive
     assert!(
-        price_100.is_finite() && price_100 > 0.0,
-        "N=100 price should be finite positive"
+        (default_price - 1_252.711_577_976_473).abs() < 1e-7,
+        "{default_price}"
     );
-    assert!(
-        price_500.is_finite() && price_500 > 0.0,
-        "N=500 price should be finite positive"
-    );
-    assert!(
-        price_1000.is_finite() && price_1000 > 0.0,
-        "N=1000 price should be finite positive"
-    );
-
-    // Convergence error should decrease
-    let error_100_500 = (price_500 - price_100).abs();
-    let error_500_1000 = (price_1000 - price_500).abs();
-
-    assert!(
-        error_500_1000 < error_100_500,
-        "Convergence error should decrease: err(100→500)={:.4}, err(500→1000)={:.4}",
-        error_100_500,
-        error_500_1000
-    );
-
-    // Final price should be stable (within 0.1%)
-    let stability = (price_1000 - price_500).abs() / price_1000;
-    assert!(
-        stability < 0.001,
-        "Price should stabilize at N=1000: relative change={:.4}% (expected <0.1%)",
-        stability * 100.0
-    );
+    for (steps, reference) in [
+        (100, 1_252.774_434_097_501),
+        (200, 1_252.711_577_976_473),
+        (400, 1_252.682_276_809_39),
+        (500, 1_252.678_326_838_941),
+        (1000, 1_252.666_202_385_096),
+    ] {
+        let actual = price_convertible_bond(&with_tree_steps(&bond, steps), &market, as_of)
+            .expect("tree price")
+            .amount();
+        assert!(
+            (actual - reference).abs() < 1e-7,
+            "steps={steps}, price={actual}"
+        );
+    }
 }
 
+/// The lattice error shrinks as the grid refines, and the price settles.
+///
+/// Every quantity is a production tree price; the test only compares the
+/// distances between them.
 #[test]
-fn test_convergence_rate_order_one() {
-    // Richardson extrapolation test: For binomial trees, convergence is O(1/N).
-    // Error(N) ≈ C/N, so Error(N)/Error(2N) ≈ 2
+fn test_tree_refinement_error_decreases_and_price_stabilizes() {
     let bond = create_test_convertible();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
     let market = create_test_market(as_of);
+    let price = |steps| {
+        price_convertible_bond(&with_tree_steps(&bond, steps), &market, as_of)
+            .expect("tree price")
+            .amount()
+    };
+    let (price_100, price_500, price_1000) = (price(100), price(500), price(1000));
 
-    let price_100 = price_convertible_bond(&with_tree_steps(&bond, 100), &market, as_of)
-        .expect("pricing should succeed")
-        .amount();
-
-    let price_200 = price_convertible_bond(&bond, &market, as_of)
-        .expect("pricing should succeed")
-        .amount();
-
-    let price_400 = price_convertible_bond(&with_tree_steps(&bond, 400), &market, as_of)
-        .expect("pricing should succeed")
-        .amount();
-
-    // Ten shares at USD 100 set the conversion floor for the default tree.
-    let conversion_value = 10.0 * 100.0;
+    let error_100_500 = (price_500 - price_100).abs();
+    let error_500_1000 = (price_1000 - price_500).abs();
     assert!(
-        price_200 >= conversion_value - 1.0,
-        "Price {price_200} below conversion value {conversion_value} by more than USD 1"
+        error_500_1000 < error_100_500,
+        "refinement error should decrease: err(100->500)={error_100_500}, err(500->1000)={error_500_1000}"
     );
+    // Asymptotic stability: the last refinement moves the price by under 0.1%.
     assert!(
-        price_200 < 2500.0,
-        "Expected price below USD 2500, got {price_200}"
+        error_500_1000 < 0.001 * price_1000,
+        "price should stabilize at N=1000: change={error_500_1000}, price={price_1000}"
     );
+}
 
-    // Use price_400 as reference for true value
+/// A binomial lattice converges at first order: halving the step size roughly
+/// halves the distance to a finer reference price.
+#[test]
+fn test_convergence_rate_order_one() {
+    let bond = create_test_convertible();
+    let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
+    let market = create_test_market(as_of);
+    let price = |steps| {
+        price_convertible_bond(&with_tree_steps(&bond, steps), &market, as_of)
+            .expect("tree price")
+            .amount()
+    };
+    let (price_100, price_200, price_400) = (price(100), price(200), price(400));
+
+    // The 400-step price is the reference for the two coarser grids.
     let error_100 = (price_100 - price_400).abs();
     let error_200 = (price_200 - price_400).abs();
-
-    // For O(1/N) convergence: Error(100)/Error(200) ≈ 2
-    // Allow some tolerance due to finite precision
-    if error_200 > 1e-6 {
-        // Only test if error is meaningful
-        let ratio = error_100 / error_200;
-        assert!(
-            ratio > 1.2 && ratio < 6.0,
-            "Convergence ratio should be ~2 for O(1/N): err(100)={:.6}, err(200)={:.6}, ratio={:.2}",
-            error_100,
-            error_200,
-            ratio
-        );
-    }
+    assert!(
+        error_200 > 1e-6,
+        "the 200-step error must be resolvable for the ratio to mean anything: {error_200}"
+    );
+    // O(1/N) gives a ratio of 3 against a 400-step reference (and 2 against
+    // the limit); the band 1.2 to 6 rejects both stagnation and a wrong order.
+    assert!(
+        error_100 > 1.2 * error_200 && error_100 < 6.0 * error_200,
+        "convergence ratio should be near 2 to 3 for O(1/N): err(100)={error_100}, err(200)={error_200}"
+    );
 }

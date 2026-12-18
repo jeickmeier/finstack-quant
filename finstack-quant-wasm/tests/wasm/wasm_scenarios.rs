@@ -164,13 +164,25 @@ fn parse_scenario_spec_rejects_retired_hazard_bump_mode_as_javascript_error() {
 
 #[wasm_bindgen_test]
 fn instrument_copies_are_returned_and_missing_inventory_is_rejected() {
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::{
+        context::MarketContext, term_structures::DiscountCurve,
+    };
     use finstack_quant_scenarios::{OperationSpec, ScenarioSpec};
+    use finstack_quant_valuations::instruments::Instrument;
     use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
     use finstack_quant_valuations::instruments::json_loader::{
         InstrumentEnvelope, instrument_json_of,
     };
     use finstack_quant_valuations::pricer::InstrumentType;
     let bond = Bond::example().unwrap();
+    // Treasury DCF, 18 semiannual USD 21,250 coupons plus USD 1m
+    // principal. Pay on USNY following dates and discount at 4% ACT/365F.
+    let as_of = time::macros::date!(2025 - 01 - 15);
+    let curve = DiscountCurve::flat("USD-TREASURY", as_of, 0.04, DayCount::Act365F).unwrap();
+    let pricing_market = MarketContext::new().insert(curve).unwrap();
+    let base = bond.value(&pricing_market, as_of).unwrap();
+    assert!((base.amount() - 1_015_363.378_932_887_8).abs() < 1e-7);
     let inventory = serde_json::to_string(&vec![InstrumentEnvelope::new(
         instrument_json_of(&bond).unwrap(),
     )])
@@ -231,6 +243,9 @@ fn instrument_copies_are_returned_and_missing_inventory_is_rejected() {
             .unwrap()
             .scenario_price_shock_decimal
             .unwrap();
-        assert!((100.0 * (1.0 + shock) - 16.0).abs() < 1e-12);
+        // Compounded retained fraction is 16%. The wire value is a decimal shock.
+        assert!((shock - (-0.84)).abs() < 1e-14);
+        let shocked = returned.value(&pricing_market, as_of).unwrap();
+        assert!((shocked.amount() - 162_458.140_629_262_05).abs() < 1e-7);
     }
 }

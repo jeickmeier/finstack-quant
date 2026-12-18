@@ -1,140 +1,187 @@
 //! Independent payoff and Gaussian-moment regressions for lookbacks and commodities.
-use finstack_quant_core::math::special_functions::norm_cdf;
+use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_models::closed_form::{
     fixed_strike_lookback_call, fixed_strike_lookback_put, floating_strike_lookback_put,
 };
 use finstack_quant_models::monte_carlo::{
     discretization::schwartz_smith::ExactSchwartzSmith,
     process::schwartz_smith::{SchwartzSmithParams, SchwartzSmithProcess},
-    traits::Discretization,
+    traits::{Discretization, StepInterval},
 };
 
-fn simpson_reflected(spot: f64, lower: f64, drift: f64, vol: f64, t: f64, sign: f64) -> f64 {
-    let upper = lower + 12.0 * vol * t.sqrt() + drift.abs() * t;
-    let n = 20_000;
-    let h = (upper - lower) / n as f64;
-    let mut integral = 0.0;
-    for i in 0..=n {
-        let x = lower + i as f64 * h;
-        let survival = norm_cdf((drift * t - x) / (vol * t.sqrt()))
-            .expect("valid Gaussian variate")
-            + (2.0 * drift * x / (vol * vol)).exp()
-                * norm_cdf((-drift * t - x) / (vol * t.sqrt())).expect("valid Gaussian variate");
-        let weight = if i == 0 || i == n {
-            1.0
-        } else if i % 2 == 0 {
-            2.0
-        } else {
-            4.0
-        };
-        integral += weight * spot * (sign * x).exp() * survival;
-    }
-    integral * h / 3.0
-}
-
-fn maximum_mean(spot: f64, maximum: f64, rate: f64, dividend: f64, vol: f64, t: f64) -> f64 {
-    let drift = rate - dividend - 0.5 * vol * vol;
-    maximum + simpson_reflected(spot, (maximum / spot).ln(), drift, vol, t, 1.0)
-}
-
-fn deficit_below(spot: f64, threshold: f64, rate: f64, dividend: f64, vol: f64, t: f64) -> f64 {
-    let drift = -(rate - dividend - 0.5 * vol * vol);
-    simpson_reflected(spot, (spot / threshold).ln(), drift, vol, t, -1.0)
-}
-
+// Independent reflection-principle integrals, evaluated offline with
+// 192-point Gauss-Legendre quadrature out to 15 standard deviations.
+// Preserve the 1e-8 absolute option price budget across carry regimes.
 #[test]
 fn lookbacks_match_independent_extremum_integrals_across_carry_and_history() {
-    let (spot, vol, t, q) = (100.0_f64, 0.2_f64, 1.0_f64, 0.02_f64);
-    for rate in [-0.01_f64, q, 0.05] {
-        let df = (-rate * t).exp();
-        for maximum in [spot, 120.0] {
-            let expected_max = maximum_mean(spot, maximum, rate, q, vol, t);
-            let put = floating_strike_lookback_put(spot, t, rate, q, vol, maximum);
-            let expected_put = df * expected_max - spot * (-q * t).exp();
+    for (rate, maximum, floating, targets) in [
+        (
+            -0.01,
+            100.0,
+            18.452548238499517,
+            [25.56790053159992, 15.46739886075824, 1.610662133594822],
+        ),
+        (
+            -0.01,
+            120.0,
+            26.82441756500785,
+            [33.939769858108264, 23.839268187266583, 1.610662133594822],
+        ),
+        (
+            0.02,
+            100.0,
+            16.647962919805565,
+            [26.449949652873112, 16.64796291980556, 2.062323499751336],
+        ),
+        (
+            0.02,
+            120.0,
+            24.017464215759986,
+            [33.81945094882754, 24.017464215759983, 2.062323499751336],
+        ),
+        (
+            0.05,
+            100.0,
+            15.010268140036032,
+            [27.419487265647295, 17.907193020640154, 2.608446384255215],
+        ),
+        (
+            0.05,
+            120.0,
+            21.42971949806406,
+            [33.838938623675325, 24.326644378668185, 2.608446384255215],
+        ),
+    ] {
+        let put = floating_strike_lookback_put(100.0, 1.0, rate, 0.02, 0.2, maximum);
+        assert!((put - floating).abs() < 1e-8);
+        for (strike, expected) in [90.0, 100.0, 130.0].into_iter().zip(targets) {
+            let call = fixed_strike_lookback_call(100.0, strike, 1.0, rate, 0.02, 0.2, maximum);
             assert!(
-                (put - expected_put).abs() < 1e-8,
-                "floating put: {put} vs {expected_put}"
+                (call - expected).abs() < 1e-8,
+                "call at {strike}, rate {rate}, maximum {maximum}"
             );
-            for strike in [90.0_f64, 100.0, 130.0] {
-                let expected =
-                    df * (maximum_mean(spot, maximum.max(strike), rate, q, vol, t) - strike);
-                let actual = fixed_strike_lookback_call(spot, strike, t, rate, q, vol, maximum);
-                assert!(
-                    (actual - expected).abs() < 1e-8,
-                    "fixed call: {actual} vs {expected}"
-                );
-            }
         }
-        for minimum in [80.0_f64, spot] {
-            for strike in [70.0_f64, 100.0, 110.0] {
-                let threshold = strike.min(minimum);
-                let expected =
-                    df * (strike - threshold + deficit_below(spot, threshold, rate, q, vol, t));
-                let actual = fixed_strike_lookback_put(spot, strike, t, rate, q, vol, minimum);
-                assert!(
-                    (actual - expected).abs() < 1e-8,
-                    "fixed put: {actual} vs {expected}"
-                );
-            }
+    }
+    for (rate, minimum, targets) in [
+        (
+            -0.01,
+            80.0,
+            [0.6537161382481904, 23.046547859712476, 33.147049530554156],
+        ),
+        (
+            -0.01,
+            100.0,
+            [0.6537161382481904, 16.46244865333865, 26.56295032418033],
+        ),
+        (
+            0.02,
+            80.0,
+            [0.46944519707414223, 21.831261764914466, 31.633248497982017],
+        ),
+        (
+            0.02,
+            100.0,
+            [0.46944519707414223, 14.687565573192087, 24.48955230625964],
+        ),
+        (
+            0.05,
+            80.0,
+            [0.3321581749872375, 20.747810542882647, 30.260104787889787],
+        ),
+        (
+            0.05,
+            100.0,
+            [0.3321581749872375, 13.078984886300008, 22.591279131307147],
+        ),
+    ] {
+        for (strike, expected) in [70.0, 100.0, 110.0].into_iter().zip(targets) {
+            let put = fixed_strike_lookback_put(100.0, strike, 1.0, rate, 0.02, 0.2, minimum);
+            assert!(
+                (put - expected).abs() < 1e-8,
+                "put at {strike}, rate {rate}, minimum {minimum}"
+            );
         }
     }
 }
 
 #[test]
 fn lookback_zero_carry_small_vol_converges_to_locked_in_payoffs() {
-    let df = (-0.02_f64).exp();
     for vol in [0.0, 1e-4] {
         let call = fixed_strike_lookback_call(100.0, 100.0, 1.0, 0.02, 0.02, vol, 120.0);
         let put = fixed_strike_lookback_put(100.0, 100.0, 1.0, 0.02, 0.02, vol, 80.0);
         let floating = floating_strike_lookback_put(100.0, 1.0, 0.02, 0.02, vol, 120.0);
         for price in [call, put, floating] {
-            assert!((price - 20.0 * df).abs() < 1e-10);
+            assert!((price - 19.603973466135105).abs() < 1e-10);
         }
     }
 }
 
 #[test]
 fn schwartz_smith_joint_moments_match_futures_for_any_step_partition() {
-    for rho in [-1.0, -0.5, 0.0, 0.8, 1.0] {
-        for kappa in [1e-10_f64, 2.0] {
-            let params = SchwartzSmithParams::new(kappa, 0.3, 0.02, 0.15, rho)
-                .unwrap()
-                .with_lambda_x(0.05)
-                .unwrap();
-            let process = SchwartzSmithProcess::new(params, 0.1, 4.5);
-            for steps in [vec![1.0], vec![1.0 / 12.0; 12], vec![0.01, 0.19, 0.8]] {
-                let mut disc = ExactSchwartzSmith::new();
-                let grid =
-                    finstack_quant_core::math::time_grid::TimeGrid::uniform(1.0, 12).unwrap();
-                disc.prepare(&process, &grid);
-                let mut mean = process.initial_state();
-                let (mut vx, mut vy, mut cov) = (0.0, 0.0, 0.0);
-                for dt in steps {
-                    let mut zero = [0.0; 2];
-                    let mut first = [0.0; 2];
-                    let mut second = [0.0; 2];
-                    disc.step(&process, 0.0, dt, &mut zero, &[0.0, 0.0], &mut [])
-                        .expect("valid simulation step");
-                    disc.step(&process, 0.0, dt, &mut first, &[1.0, 0.0], &mut [])
-                        .expect("valid simulation step");
-                    disc.step(&process, 0.0, dt, &mut second, &[0.0, 1.0], &mut [])
-                        .expect("valid simulation step");
-                    for i in 0..2 {
-                        first[i] -= zero[i];
-                        second[i] -= zero[i];
+    // Offline 80-digit Decimal integration of the continuous Gaussian
+    // transition kernels from Schwartz & Smith (2000), Eq. 9. Columns give
+    // the zero and unit normal responses. For |rho|=1 and negligible kappa
+    // the independent loading is ill-conditioned (sqrt of a rounded zero).
+    // Its separate binary64 bound leaves the covariance column at 1e-13.
+    #[derive(serde::Deserialize)]
+    struct Reference {
+        kappa: f64,
+        rho: f64,
+        forward: f64,
+        terminal: [f64; 2],
+        transitions: [[[f64; 2]; 3]; 5],
+        independent_y_tolerance: f64,
+    }
+    let cases: [Reference; 10] =
+        serde_json::from_str(include_str!("../fixtures/schwartz_smith_moments.json")).unwrap();
+    for case in cases {
+        let params = SchwartzSmithParams::new(case.kappa, 0.3, 0.02, 0.15, case.rho)
+            .unwrap()
+            .with_lambda_x(0.05)
+            .unwrap();
+        let process = SchwartzSmithProcess::new(params, 0.1, 4.5);
+        assert!((process.futures_price(1.0) / case.forward - 1.0).abs() < 1e-12);
+        for (grid, rows) in [
+            (TimeGrid::uniform(1.0, 1).unwrap(), vec![0]),
+            (TimeGrid::uniform(1.0, 12).unwrap(), vec![1; 12]),
+            (
+                TimeGrid::from_times(vec![0.0, 0.01, 0.20, 1.0]).unwrap(),
+                vec![2, 3, 4],
+            ),
+        ] {
+            let mut disc = ExactSchwartzSmith::new();
+            disc.prepare(&process, &grid);
+            let mut state = process.initial_state();
+            for (index, row) in rows.into_iter().enumerate() {
+                let interval = StepInterval {
+                    index,
+                    t: grid.time(index),
+                    dt: grid.dt(index),
+                };
+                for ((z, tol), target) in [
+                    ([0.0, 0.0], 1e-13),
+                    ([1.0, 0.0], 1e-13),
+                    ([0.0, 1.0], case.independent_y_tolerance),
+                ]
+                .into_iter()
+                .zip(case.transitions[row])
+                {
+                    let mut prepared = [0.0; 2];
+                    let mut direct = [0.0; 2];
+                    disc.step_at(interval, &process, &mut prepared, &z, &mut [])
+                        .unwrap();
+                    disc.step(&process, interval.t, interval.dt, &mut direct, &z, &mut [])
+                        .unwrap();
+                    for actual in [prepared, direct] {
+                        assert!((actual[0] - target[0]).abs() < 1e-13);
+                        assert!((actual[1] - target[1]).abs() < tol);
                     }
-                    let step_cov = first[0] * first[1] + second[0] * second[1];
-                    let expected_cov = rho * 0.3 * 0.15 * -(-kappa * dt).exp_m1() / kappa;
-                    assert!((step_cov - expected_cov).abs() < 1e-13);
-                    let decay = (-kappa * dt).exp();
-                    vx = decay * decay * vx + first[0].powi(2) + second[0].powi(2);
-                    vy += first[1].powi(2) + second[1].powi(2);
-                    cov = decay * cov + step_cov;
-                    disc.step(&process, 0.0, dt, &mut mean, &[0.0, 0.0], &mut [])
-                        .expect("valid simulation step");
                 }
-                let expected_spot = (mean[0] + mean[1] + 0.5 * (vx + vy + 2.0 * cov)).exp();
-                assert!((expected_spot / process.futures_price(1.0) - 1.0).abs() < 1e-12);
+                disc.step_at(interval, &process, &mut state, &[0.0; 2], &mut [])
+                    .unwrap();
+            }
+            for (actual, expected) in state.into_iter().zip(case.terminal) {
+                assert!((actual - expected).abs() < 1e-13);
             }
         }
     }
@@ -144,7 +191,7 @@ fn schwartz_smith_joint_moments_match_futures_for_any_step_partition() {
 #[ignore = "slow: covered by mise run rust-test --slow"]
 fn continuous_lookback_grid_and_seed_convergence_meets_one_bp_budget() {
     use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::math::time_grid::TimeGrid;
+
     use finstack_quant_models::monte_carlo::payoff::lookback::{FloatingStrikeLookback, Lookback};
     use finstack_quant_models::monte_carlo::pricer::path_dependent::{
         PathDependentPricer, PathDependentPricerConfig,
@@ -156,16 +203,12 @@ fn continuous_lookback_grid_and_seed_convergence_meets_one_bp_budget() {
     // E[max(S)] = 2 S0 exp(sigma² T/2) Phi(sigma sqrt(T)).
     // This reference uses neither the lookback kernel nor bridge sampling.
     let sigma = 0.03_f64;
-    let rate = 0.5 * sigma * sigma;
-    let df = (-rate).exp();
-    let expected_max = 200.0
-        * rate.exp()
-        * finstack_quant_core::math::special_functions::norm_cdf(sigma)
-            .expect("valid Gaussian variate");
-    let fixed_reference = df * (expected_max - 100.0);
-    let floating_reference = df * expected_max - 100.0;
+    let rate = 0.00045;
+    let df = 0.9995501012348142;
+    let fixed_reference = 2.4382845593411133;
+    let floating_reference = 2.3932946828225425;
     let process = GbmProcess::new(GbmParams::new(rate, 0.0, sigma).unwrap());
-    let budget = 100.0 * 1e-4;
+    let budget = 0.01;
     let mut fixed_values = Vec::new();
     let mut floating_values = Vec::new();
     for steps in [1, 8, 32] {
@@ -205,11 +248,8 @@ fn continuous_lookback_grid_and_seed_convergence_meets_one_bp_budget() {
                 .unwrap();
             for (result, reference) in [(&fixed, fixed_reference), (&floating, floating_reference)]
             {
-                let half_width = 2.5758293035489004 * result.estimate.stderr.unwrap();
-                assert!(
-                    half_width < budget,
-                    "steps={steps}, seed={seed}, 99% half-width={half_width}"
-                );
+                // Two-sided 99% interval half-width below one bp of spot.
+                assert!(result.estimate.stderr.unwrap() < 0.0038822448312946438);
                 assert!(
                     (result.estimate.mean.amount() - reference).abs() < budget,
                     "steps={steps}, seed={seed}, value={}, reference={reference}, stderr={}",

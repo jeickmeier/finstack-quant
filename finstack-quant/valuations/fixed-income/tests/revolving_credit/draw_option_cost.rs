@@ -4,18 +4,16 @@
 
 use finstack_quant_cashflows::CashflowScheduleSource;
 use finstack_quant_cashflows::builder::RateSpec;
-use finstack_quant_core::cashflow::CashFlow;
-use finstack_quant_core::money::Money;
+use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_fixed_income::revolving_credit::CreditSpreadProcessSpec;
+use time::macros::date;
 
-use crate::support::revolver_draws::{
-    AS_OF, HAZARD_ID, MARGIN_BP, market, revolver, widening_hazard_curve,
-};
+use crate::support::revolver_draws::{AS_OF, HAZARD_ID, market, revolver, widening_hazard_curve};
 
 #[test]
-fn raw_cashflow_schedule_matches_full_pricing_path_averages() {
+fn raw_cashflow_schedule_matches_independent_six_path_fixture() {
     let facility = revolver(
         "RCF-EXPECTED",
         0.25,
@@ -30,106 +28,260 @@ fn raw_cashflow_schedule_matches_full_pricing_path_averages() {
     let market = market()
         .insert(widening_hazard_curve())
         .expect("insert market curve");
-    let (_, result) = super::captured(&facility, &market, AS_OF);
-    let expected = facility
+    let schedule = facility
         .raw_cashflow_schedule(&market, AS_OF)
-        .expect("expected schedule");
-    assert_eq!(expected.get_notional().initial, facility.drawn);
-    let expected_stocks = expected
-        .outstanding_by_date()
-        .expect("expected drawn stock");
-    let dates: Vec<_> = expected_stocks.iter().map(|(date, _)| *date).collect();
-    let zero = Money::zero(facility.drawn.currency());
-    let mut totals = vec![zero; dates.len()];
-    for path in &result.paths {
-        for (total, stock) in totals.iter_mut().zip(
-            path.schedule
-                .as_ref()
-                .expect("schedule")
-                .outstanding_at_dates(&dates)
-                .expect("path stocks"),
-        ) {
-            *total = total.checked_add(stock).expect("stock sum");
-        }
-    }
-    for ((_, stock), total) in expected_stocks.iter().zip(totals) {
-        assert_eq!(
-            *stock,
-            total
-                .checked_div_f64(result.paths.len() as f64)
-                .expect("mean stock")
+        .expect("stochastic schedule");
+    let rows = schedule.get_flows();
+    let balances = schedule.outstanding_by_date().expect("drawn stock");
+    assert_eq!(schedule.get_notional().initial.amount(), 10_000_000.0);
+    assert_eq!(rows.len(), 61);
+
+    // Offline NumPy reference. Philox4x32-10 streams 0..2 of RCF-EXPECTED/base
+    // and their antithetic partners, exact OU transitions on the ACT/365F
+    // weekly grid with quarterly observations. USD to the nearest microdollar.
+    // Balance date, lender cash, principal change, closing funded balance.
+    let principal = [
+        (
+            date!(2024 - 02 - 29),
+            -4_512_474.773597,
+            4_512_474.773597,
+            14_512_474.773597,
+        ),
+        (
+            date!(2024 - 05 - 30),
+            -3_954_261.304731,
+            3_954_261.304731,
+            18_466_736.078328,
+        ),
+        (
+            date!(2024 - 08 - 30),
+            -2_849_294.157965,
+            2_849_294.157965,
+            21_316_030.236293,
+        ),
+        (
+            date!(2024 - 11 - 30),
+            -1_934_769.788625,
+            1_934_769.788625,
+            23_250_800.024918,
+        ),
+        (
+            date!(2025 - 03 - 01),
+            -1_474_885.924067,
+            1_474_885.924067,
+            24_725_685.948985,
+        ),
+        (
+            date!(2025 - 05 - 30),
+            -1_163_859.722194,
+            1_163_859.722194,
+            25_889_545.671179,
+        ),
+        (
+            date!(2025 - 08 - 30),
+            -915_800.384999,
+            915_800.384999,
+            26_805_346.056178,
+        ),
+        (
+            date!(2025 - 11 - 30),
+            -711_762.028635,
+            711_762.028635,
+            27_517_108.084813,
+        ),
+        (
+            date!(2026 - 03 - 01),
+            -542_580.209537,
+            542_580.209537,
+            28_059_688.294350,
+        ),
+        (
+            date!(2026 - 05 - 30),
+            -428_160.064203,
+            428_160.064203,
+            28_487_848.358552,
+        ),
+        (
+            date!(2026 - 08 - 30),
+            -336_904.133858,
+            336_904.133858,
+            28_824_752.492411,
+        ),
+        (
+            date!(2026 - 11 - 30),
+            -261_842.617341,
+            261_842.617341,
+            29_086_595.109752,
+        ),
+        (
+            date!(2027 - 01 - 15),
+            29_086_595.109752,
+            -29_086_595.109752,
+            0.0,
+        ),
+    ];
+    assert_eq!(balances.len(), principal.len());
+    for ((date, cash, delta, balance), (stock_date, stock)) in principal.into_iter().zip(&balances)
+    {
+        assert_eq!(*stock_date, date);
+        assert!((stock.amount() - balance).abs() < 1e-6, "{date}: {stock:?}");
+        let row = rows
+            .iter()
+            .find(|row| row.get_kind() == CFKind::Notional && row.get_date() == date)
+            .expect("principal flow");
+        assert_eq!(row.get_balance_date(), Some(date));
+        assert_eq!(row.get_rate(), None);
+        assert_eq!(row.get_reset_date(), None);
+        assert!((row.get_amount().amount() - cash).abs() < 1e-6, "{row:?}");
+        assert!(
+            (row.get_principal_delta()
+                .expect("principal change")
+                .amount()
+                - delta)
+                .abs()
+                < 1e-6,
+            "{row:?}"
         );
     }
-    assert_eq!(expected_stocks.last().expect("terminal stock").1, zero);
-    let key = |cf: &CashFlow| {
+
+    // ACT/360 charges. Payment, fixing, coupon rate, interest, commitment,
+    // usage and facility fees. The first reset is an observed fixing.
+    // The USD fixing calendar excludes Columbus Day on 14 Oct 2024
+    // and 13 Oct 2025 when counting two business days back.
+    let charges = [
         (
-            cf.get_date(),
-            cf.get_reset_date(),
-            cf.get_kind(),
-            cf.get_balance_date(),
-        )
-    };
-    let mut remaining: finstack_quant_core::FxHashSet<_> = result
-        .paths
-        .iter()
-        .flat_map(|path| {
-            path.schedule
-                .as_ref()
-                .expect("schedule")
-                .get_flows()
+            date!(2024 - 04 - 15),
+            date!(2024 - 01 - 11),
+            0.06500000000000,
+            201_376.789286,
+            23_851.961096,
+            3_098.104451,
+            6_319.444444,
+        ),
+        (
+            date!(2024 - 07 - 15),
+            date!(2024 - 04 - 11),
+            0.06500221493333,
+            270_942.610338,
+            21_176.707682,
+            4_168.205816,
+            6_319.444444,
+        ),
+        (
+            date!(2024 - 10 - 15),
+            date!(2024 - 07 - 11),
+            0.06500443003005,
+            330_440.495188,
+            19_236.060761,
+            5_083.353474,
+            6_388.888889,
+        ),
+        (
+            date!(2025 - 01 - 15),
+            date!(2024 - 10 - 10),
+            0.06500443003005,
+            370_177.512142,
+            17_707.818111,
+            5_694.650533,
+            6_388.888889,
+        ),
+        (
+            date!(2025 - 04 - 15),
+            date!(2025 - 01 - 13),
+            0.06500000000000,
+            389_808.948538,
+            16_257.348133,
+            5_997.060747,
+            6_250.000000,
+        ),
+        (
+            date!(2025 - 07 - 15),
+            date!(2025 - 04 - 11),
+            0.06500221493333,
+            415_832.356924,
+            15_604.215009,
+            6_397.202885,
+            6_319.444444,
+        ),
+        (
+            date!(2025 - 10 - 15),
+            date!(2025 - 07 - 11),
+            0.06500443003005,
+            437_690.179174,
+            15_111.354032,
+            6_733.236165,
+            6_388.888889,
+        ),
+        (
+            date!(2026 - 01 - 15),
+            date!(2025 - 10 - 10),
+            0.06500443003005,
+            451_208.910518,
+            14_591.438261,
+            6_941.202474,
+            6_388.888889,
+        ),
+        (
+            date!(2026 - 04 - 15),
+            date!(2026 - 01 - 13),
+            0.06500000000000,
+            451_561.470581,
+            13_882.251132,
+            6_947.099547,
+            6_250.000000,
+        ),
+        (
+            date!(2026 - 07 - 15),
+            date!(2026 - 04 - 13),
+            0.06500221493333,
+            464_569.551338,
+            13_729.771405,
+            7_146.980327,
+            6_319.444444,
+        ),
+        (
+            date!(2026 - 10 - 15),
+            date!(2026 - 07 - 13),
+            0.06500443003005,
+            476_045.432737,
+            13_636.252506,
+            7_323.276775,
+            6_388.888889,
+        ),
+        (
+            date!(2027 - 01 - 15),
+            date!(2026 - 10 - 13),
+            0.06500443003005,
+            481_018.696069,
+            13_444.986183,
+            7_399.783305,
+            6_388.888889,
+        ),
+    ];
+    for (pay, reset, rate, interest, commitment, usage, facility) in charges {
+        for (kind, fixing, expected_rate, expected_amount) in [
+            (CFKind::Floating, Some(reset), rate, interest),
+            (CFKind::CommitmentFee, None, 0.0025, commitment),
+            (CFKind::UsageFee, None, 0.001, usage),
+            (CFKind::FacilityFee, None, 0.0005, facility),
+        ] {
+            let row = rows
                 .iter()
-                .map(key)
-        })
-        .collect();
-    for cf in expected.get_flows() {
-        assert!(remaining.remove(&key(cf)), "one expected row per flow key");
-        let mut amount = Money::zero(facility.commitment.currency());
-        let mut delta = Money::zero(facility.commitment.currency());
-        let mut rate_sum = 0.0;
-        let mut rate_count = 0;
-        for path in &result.paths {
-            for flow in path
-                .schedule
-                .as_ref()
-                .expect("schedule")
-                .get_flows()
-                .iter()
-                .filter(|flow| key(flow) == key(cf))
-            {
-                amount = amount
-                    .checked_add(flow.get_amount())
-                    .expect("same currency");
-                if let Some(change) = flow.get_principal_delta() {
-                    delta = delta.checked_add(change).expect("same currency");
-                }
-                if let Some(rate) = flow.get_rate() {
-                    rate_sum += rate;
-                    rate_count += 1;
-                }
-            }
-        }
-        let paths = result.paths.len() as f64;
-        let mean_cash = amount.checked_div_f64(paths).expect("path average");
-        if let Some(change) = cf.get_principal_delta() {
-            assert_eq!(cf.get_amount(), change.checked_neg());
-            // The principal cash mean carries the rounding residual needed
-            // to match the admitted mean closing stock.
-            assert_eq!(cf.get_amount().amount(), mean_cash.amount());
-            assert_eq!(
-                change.amount(),
-                delta.checked_div_f64(paths).expect("delta mean").amount()
+                .find(|row| row.get_kind() == kind && row.get_date() == pay)
+                .expect("scheduled charge");
+            assert_eq!(row.get_reset_date(), fixing, "{row:?}");
+            assert_eq!(row.get_principal_delta(), None);
+            assert_eq!(row.get_balance_date(), None);
+            assert!(
+                (row.get_rate().expect("annual charge rate") - expected_rate).abs() < 1e-12,
+                "{row:?}"
             );
-        } else {
-            assert_eq!(cf.get_amount(), mean_cash);
-        }
-        if rate_count > 0 {
-            assert_eq!(cf.get_rate(), Some(rate_sum / f64::from(rate_count)));
+            assert!(
+                (row.get_amount().amount() - expected_amount).abs() < 1e-6,
+                "{row:?}"
+            );
         }
     }
-    assert!(
-        remaining.is_empty(),
-        "all generated flow keys must be exported"
-    );
 }
 
 /// A constant spread process, at any level, prices every draw at fair value:
@@ -243,11 +395,14 @@ fn draw_option_cost_is_independent_of_the_margin_level() {
     // One id for both, so they share the derived seed (common random numbers).
     let tight = revolver("RCF-MARGIN", 0.25, spread(), 16);
     let mut wide = revolver("RCF-MARGIN", 0.25, spread(), 16);
-    if let RateSpec::Floating(spec) = &mut wide.rate {
-        spec.spread_bp = rust_decimal::Decimal::from(MARGIN_BP + 400);
-    }
+    let RateSpec::Floating(spec) = &mut wide.rate else {
+        panic!("expected a floating facility");
+    };
+    spec.spread_bp = rust_decimal::Decimal::from(650);
     let (a_details, a) = super::captured(&tight, &market, AS_OF);
     let (_, b) = super::captured(&wide, &market, AS_OF);
+    assert_eq!(a.paths.len(), 32);
+    assert_eq!(b.paths.len(), 32);
     for (pa, pb) in a.paths.iter().zip(&b.paths) {
         assert!(
             (pa.draw_option_cost.expect("cost") - pb.draw_option_cost.expect("cost")).abs() < 1e-6,

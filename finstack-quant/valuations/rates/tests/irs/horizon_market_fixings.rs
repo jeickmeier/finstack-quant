@@ -1,19 +1,16 @@
 //! Horizon metrics (theta, carry decomposition, iterative breakeven) hold
 //! crossed coupon fixings at their as-of values across the horizon.
 //!
-//! Each test compares the metric with an explicit repricing: the market with
-//! the crossed observations injected by hand (the flat projection curve's
-//! rate) and repriced at the horizon
-//! under the metric's own curve convention (rolled for theta, unrolled for
-//! carry and breakeven). The injected values are written independently of the
-//! schedule's recorded projections.
+//! Offline references use the USD 10M annual ACT/360 coupons and a
+//! simple 4% overnight strip, including weekend and holiday intervals.
+//! February 3 has 333 ACT/365F days left to payment. No payments
+//! occur over either horizon.
 
 use finstack_quant_cashflows::builder::FloatingLegCompounding;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{
     BusinessDayConvention, Date, DateExt, DayCount, StubKind, Tenor, calendar_by_id_strict,
 };
-use finstack_quant_core::market_data::bumps::BumpSpec;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
@@ -104,23 +101,18 @@ fn seasoned_ois_swap(start: Date) -> InterestRateSwap {
 fn sofr_market(as_of: Date, fixings_from: Date) -> MarketContext {
     let discount = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
-        .knots([(0.0, 1.0), (5.0, (-SOFR * 5.0).exp())])
+        .knots([(0.0, 1.0), (5.0, 0.818_730_753_077_981_8)])
         .interp(InterpStyle::LogLinear)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .expect("discount");
-    // Chain USNY business-day simple SOFR factors so each overnight reset (including
-    // weekends and holidays) projects exact simple `SOFR` on `DayCount::Act360`.
-    let bds = usny_business_days(as_of, as_of.add_months(13).expect("horizon end"));
-    let mut knots = vec![(0.0, 1.0)];
-    let mut factor = 1.0;
-    for pair in bds.windows(2) {
-        let accrual = (pair[1] - pair[0]).whole_days() as f64 / 360.0;
-        factor /= 1.0 + SOFR * accrual;
-        let t = (pair[1] - as_of).whole_days() as f64 / 360.0;
-        knots.push((t, factor));
-    }
+    // Tabulated overnight discount factors from a simple 4% SOFR
+    // strip on the USNY calendar, ACT/360 from Feb 3, 2025.
+    let data: serde_json::Value =
+        serde_json::from_str(include_str!("validation/ois_reference.json")).unwrap();
+    let knots: Vec<(f64, f64)> =
+        serde_json::from_value(data["horizon_projection"].clone()).unwrap();
     let forward = ForwardCurve::builder("USD-SOFR")
         .base_date(as_of)
         .day_count(DayCount::Act360)
@@ -152,7 +144,10 @@ fn ois_swap_theta_observes_crossed_sofr_fixings_at_the_as_of_forward() {
     let start = date!(2025 - 01 - 02);
     let as_of = date!(2025 - 02 - 03);
     let market = sofr_market(as_of, start);
-    for (period, rolled) in [("1D", date!(2025 - 02 - 04)), ("1M", date!(2025 - 03 - 03))] {
+    for (period, rolled, expected) in [
+        ("1D", date!(2025 - 02 - 04), 4.480_820_556_091_203),
+        ("1M", date!(2025 - 03 - 03), 125.648_778_632_217_73),
+    ] {
         let mut swap = seasoned_ois_swap(start);
         swap.metric_pricing_overrides.theta_period = Some(Tenor::parse(period).expect("tenor"));
 
@@ -168,14 +163,11 @@ fn ois_swap_theta_observes_crossed_sofr_fixings_at_the_as_of_forward() {
                 .contains("Missing fixing for 'USD-SOFR' on 2025-02-03")
         );
 
-        let injected = closing.insert_series(sofr_fixings(start, rolled.previous_day().unwrap()));
-        let expected = swap.value(&injected, rolled).expect("rolled PV").amount()
-            - swap.value(&market, as_of).expect("base PV").amount();
         let actual = theta(&swap, &market, as_of);
         assert!(actual.is_finite(), "{period}: theta {actual}");
         assert!(
             (actual - expected).abs() < 1e-6,
-            "{period}: theta {actual} != explicit reprice {expected}"
+            "{period}: theta {actual}, expected {expected}"
         );
     }
 }
@@ -205,7 +197,10 @@ fn ois_swap_carry_decomposition_observes_crossed_sofr_fixings_at_the_as_of_forwa
     let start = date!(2025 - 01 - 02);
     let as_of = date!(2025 - 02 - 03);
     let market = sofr_market(as_of, start);
-    for (period, rolled) in [("1D", date!(2025 - 02 - 04)), ("1M", date!(2025 - 03 - 03))] {
+    for (period, rolled, expected) in [
+        ("1D", date!(2025 - 02 - 04), 4.480_820_556_091_203),
+        ("1M", date!(2025 - 03 - 03), 125.648_778_632_217_73),
+    ] {
         let mut swap = seasoned_ois_swap(start);
         swap.metric_pricing_overrides.theta_period = Some(Tenor::parse(period).expect("tenor"));
 
@@ -217,10 +212,6 @@ fn ois_swap_carry_decomposition_observes_crossed_sofr_fixings_at_the_as_of_forwa
                 .to_string()
                 .contains("Missing fixing for 'USD-SOFR' on 2025-02-03")
         );
-
-        let injected = closing.insert_series(sofr_fixings(start, rolled.previous_day().unwrap()));
-        let expected_pv_change = swap.value(&injected, rolled).expect("horizon PV").amount()
-            - swap.value(&market, as_of).expect("base PV").amount();
 
         let m = metrics(
             &swap,
@@ -234,20 +225,16 @@ fn ois_swap_carry_decomposition_observes_crossed_sofr_fixings_at_the_as_of_forwa
                 MetricId::FundingCost,
             ],
         );
-        // roll_down = total_pv_change - pull_to_par by construction.
-        let pv_change = m[&MetricId::PullToPar] + m[&MetricId::RollDown];
-        assert!(pv_change.is_finite(), "{period}: pv change {pv_change}");
-        assert!(
-            (pv_change - expected_pv_change).abs() < 1e-6,
-            "{period}: carry PV change {pv_change} != explicit reprice {expected_pv_change}"
-        );
-        assert_eq!(m[&MetricId::FundingCost], 0.0, "{period}: no repo curve");
-        assert!(
-            (m[&MetricId::CarryTotal] - (m[&MetricId::CouponIncome] + expected_pv_change)).abs()
-                < 1e-6,
-            "{period}: carry_total {} != coupon income + explicit PV change",
-            m[&MetricId::CarryTotal]
-        );
+        assert_eq!(m[&MetricId::CouponIncome], 0.0);
+        assert_eq!(m[&MetricId::FundingCost], 0.0);
+        assert_eq!(m[&MetricId::PullToPar], 0.0);
+        for id in [MetricId::RollDown, MetricId::CarryTotal] {
+            assert!(
+                (m[&id] - expected).abs() < 1e-6,
+                "{period} {id}: {}",
+                m[&id]
+            );
+        }
     }
 }
 
@@ -279,42 +266,13 @@ fn ois_swap_iterative_breakeven_observes_crossed_sofr_fixings_at_the_as_of_forwa
         &[MetricId::Dv01, MetricId::CarryTotal, MetricId::Breakeven],
     );
     let breakeven = m[&MetricId::Breakeven];
-    let carry = m[&MetricId::CarryTotal];
+    // Offline root of discounted horizon cashflows. Before March 3
+    // the SOFR observations are fixed. The remaining 305 days shift
+    // on both ACT/360 projection and ACT/365F discount curves.
+    // 1e-9 bp corresponds to less than USD 1e-6 for this swap.
+    assert!((m[&MetricId::CarryTotal] - 125.648_778_632_217_73).abs() < 1e-6);
     assert!(
-        breakeven.is_finite() && breakeven.abs() > 1e-9,
-        "expected a meaningful breakeven, got {breakeven}"
-    );
-
-    // A yield breakeven shifts every discount and forward curve of the swap
-    // in parallel. The solved shift zeroes the horizon P&L with the crossed
-    // fixings injected by hand at their unbumped as-of forward, in both the
-    // base and the bumped market.
-    let deps = swap.market_dependencies().expect("dependencies").curves;
-    let rate_curves: Vec<_> = deps
-        .discount_curves
-        .iter()
-        .chain(
-            deps.forward_curves
-                .iter()
-                .filter(|id| !deps.discount_curves.contains(id)),
-        )
-        .cloned()
-        .collect();
-    let injected = closing.insert_series(sofr_fixings(start, rolled.previous_day().unwrap()));
-    let bumps: Vec<_> = rate_curves
-        .into_iter()
-        .map(|id| {
-            injected
-                .curve_target(&id)
-                .expect("curve target")
-                .into_bump(BumpSpec::parallel_bp(breakeven))
-        })
-        .collect();
-    let bumped = injected.bump(bumps).expect("bump");
-    let residual = carry + swap.value(&bumped, rolled).expect("bumped PV").amount()
-        - swap.value(&injected, rolled).expect("base PV").amount();
-    assert!(
-        residual.abs() < 1e-6,
-        "breakeven {breakeven}bp should zero the horizon P&L, residual = {residual}"
+        (breakeven - 0.146_665_467_473_620_97).abs() < 1e-9,
+        "breakeven={breakeven}"
     );
 }

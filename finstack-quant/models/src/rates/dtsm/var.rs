@@ -267,7 +267,7 @@ mod tests {
     }
 
     #[test]
-    fn affine_powers_match_stepwise_mean_and_covariance() {
+    fn affine_powers_match_forecast_means_and_covariance_roots() {
         let dynamics = Dynamics {
             intercept: DVector::from_vec(vec![0.01, -0.002, 0.001]),
             phi: DMatrix::from_row_slice(3, 3, &[0.5, 0.25, 0., 0., -0.25, 0.125, 0., 0., 0.75]),
@@ -279,15 +279,20 @@ mod tests {
         };
         dynamics.validate().unwrap();
         let last = DVector::from_vec(vec![0.02, 0.01, -0.004]);
-        let mut mean = last.clone();
-        let mut covariance = DMatrix::zeros(3, 3);
-        let q = dynamics.covariance().unwrap();
-        for h in 1..=17 {
-            mean = &dynamics.intercept + &dynamics.phi * mean;
-            covariance = &dynamics.phi * covariance * dynamics.phi.transpose() + &q;
+        // NumPy matrix powers and Cholesky of the finite-horizon covariance.
+        // Horizons one and two have singular covariances with known triangular
+        // impulse columns. Compare the returned root directly in yield units.
+        let controls = super::super::fixture_rows::<12>(include_str!("fixtures/var_roots.csv"));
+        assert_eq!(controls.len(), 17);
+        for (h, reference) in (1..=17).zip(controls) {
             let (actual, root) = dynamics.forecast(last.clone(), h).unwrap();
-            assert!((actual - &mean).norm() < 1e-15);
-            assert!((&root * root.transpose() - &covariance).norm() < 1e-18);
+            let expected_mean = DVector::from_row_slice(&reference[..3]);
+            let expected_root = DMatrix::from_row_slice(3, 3, &reference[3..]);
+            assert!((actual - expected_mean).norm() < 1e-15, "mean at {h}");
+            assert!(
+                (root - expected_root).norm() < 1e-16,
+                "covariance root at {h}"
+            );
         }
     }
 
@@ -295,7 +300,7 @@ mod tests {
     fn unrepresentable_stationary_mean_does_not_block_a_finite_forecast() {
         let dynamics = Dynamics {
             intercept: DVector::from_vec(vec![f64::MAX, 0., 0.]),
-            phi: DMatrix::identity(3, 3) * 0.5,
+            phi: DMatrix::from_diagonal(&DVector::from_vec(vec![0.5, 0.5, 0.5])),
             innovation_root: DMatrix::zeros(3, 3),
         };
         dynamics.validate().unwrap();

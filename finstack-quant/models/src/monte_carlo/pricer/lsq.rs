@@ -1,7 +1,5 @@
 //! Shared SVD least-squares solver for LSMC regression.
 
-#[cfg(test)]
-use crate::monte_carlo::pricer::basis::BasisFunctions;
 use crate::monte_carlo::rng::fbm::dot_product;
 use finstack_quant_core::Result;
 use nalgebra::{DMatrix, DVector, SMatrix, SVector};
@@ -425,47 +423,10 @@ pub fn solve_least_squares(design: &[f64], y: &[f64], n: usize, k: usize) -> Res
     solve_least_squares_with_scratch(design, y, n, k, &mut scratch)
 }
 
-/// Fit basis-function regression coefficients (no prediction loop).
-#[cfg(test)]
-pub(crate) fn regression_coefficients_with_basis<B>(
-    x: &[f64],
-    y: &[f64],
-    basis: &B,
-) -> Result<Vec<f64>>
-where
-    B: BasisFunctions + ?Sized,
-{
-    let n = x.len();
-    let k = basis.num_basis();
-
-    let mut design = vec![0.0; n * k];
-    let mut basis_vals = vec![0.0; k];
-
-    for (i, &x_val) in x.iter().enumerate() {
-        basis.evaluate(x_val, &mut basis_vals);
-        let row_start = i * k;
-        design[row_start..row_start + k].copy_from_slice(&basis_vals);
-    }
-
-    solve_least_squares(&design, y, n, k)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::monte_carlo::pricer::basis::PolynomialBasis;
-
-    fn reference_full_svd(design: &[f64], y: &[f64], n: usize, k: usize) -> Vec<f64> {
-        let x_matrix = DMatrix::from_row_slice(n, k, design);
-        let y_vector = DVector::from_column_slice(y);
-        let svd = x_matrix.svd(true, true);
-        let sigma_max = svd.singular_values.iter().copied().fold(0.0_f64, f64::max);
-        let eps = sigma_max * f64::EPSILON * n.max(k) as f64;
-        svd.solve(&y_vector, eps)
-            .expect("reference full SVD solve")
-            .as_slice()
-            .to_vec()
-    }
+    use crate::monte_carlo::pricer::basis::{BasisFunctions, PolynomialBasis};
 
     #[test]
     fn test_solve_least_squares_simple() {
@@ -485,138 +446,139 @@ mod tests {
 
         let solution = solve_least_squares(&design, &y, 3, 3).expect("should succeed");
 
-        assert!(solution.len() == 3);
-        assert!(solution.iter().all(|&x| x.is_finite()));
+        // Minimum Euclidean norm for duplicate slopes in a 1:2 ratio.
+        assert_eq!(solution.len(), 3);
+        for (actual, expected) in solution.into_iter().zip([0., 0.2, 0.4]) {
+            assert!((actual - expected).abs() < 1e-12);
+        }
     }
 
     #[test]
     fn test_solve_least_squares_ill_conditioned() {
-        let x_values = vec![1.0, 1.1, 1.2, 1.3, 1.4];
-        let mut design = Vec::new();
-
-        for &x in &x_values {
-            design.push(1.0);
-            design.push(x);
-            design.push(x * x);
-            design.push(x * x * x);
-        }
-
-        let y = vec![1.0, 1.2, 1.5, 1.8, 2.0];
-
-        let solution = solve_least_squares(&design, &y, 5, 4);
-
-        assert!(solution.is_ok());
-        let beta = solution.expect("should succeed");
+        let design = [
+            [1.0, 1.0, 1.0, 1.0],
+            [1.0, 1.1, 1.2100000000000002, 1.3310000000000004],
+            [1.0, 1.2, 1.44, 1.728],
+            [1.0, 1.3, 1.6900000000000002, 2.1970000000000005],
+            [1.0, 1.4, 1.9599999999999997, 2.7439999999999993],
+        ];
+        let y = [1.0, 1.2, 1.5, 1.8, 2.0];
+        // LAPACK least-squares solution of this narrow Vandermonde system.
+        // The condition number exceeds 10,000, so allow 1e-9 in the slopes.
+        let beta = solve_least_squares(design.as_flattened(), &y, 5, 4).unwrap();
         assert_eq!(beta.len(), 4);
-        assert!(beta.iter().all(|&x| x.is_finite()));
+        for (actual, expected) in
+            beta.into_iter()
+                .zip([26.5, -68.83333333333333, 60., -16.666666666666668])
+        {
+            assert!((actual - expected).abs() < 1e-9, "{actual} vs {expected}");
+        }
     }
 
-    fn assert_fit_reproduces(x: &[f64], y: &[f64], basis: &PolynomialBasis) {
-        let coeffs = regression_coefficients_with_basis(x, y, basis).expect("should succeed");
-        let mut basis_vals = vec![0.0; basis.num_basis()];
-        for (i, &x_val) in x.iter().enumerate() {
-            basis.evaluate(x_val, &mut basis_vals);
-            let pred: f64 = coeffs.iter().zip(&basis_vals).map(|(c, b)| c * b).sum();
-            assert!(
-                (pred - y[i]).abs() < 1e-6,
-                "Prediction {} differs from y[{}]: {} vs {}",
-                i,
-                i,
-                pred,
-                y[i]
-            );
+    // Exercise the production basis and solver separately. Fixed design
+    // rows make a wrong basis visible even if fitting could compensate.
+    fn assert_fit<const K: usize>(design: &[[f64; K]], y: &[f64], expected: [f64; K], tol: f64) {
+        let basis = PolynomialBasis::new(K - 1).expect("valid regression basis");
+        for row in design {
+            let mut actual = [0.; K];
+            basis.evaluate(row[1], &mut actual);
+            assert_eq!(&actual, row);
+        }
+        let coeffs = solve_least_squares(design.as_flattened(), y, design.len(), K).unwrap();
+        assert_eq!(coeffs.len(), K);
+        for (actual, reference) in coeffs.into_iter().zip(expected) {
+            assert!((actual - reference).abs() < tol, "{actual} vs {reference}");
         }
     }
 
     #[test]
     fn test_regression_coefficients_polynomial() {
-        let x = vec![1.0, 2.0, 3.0, 4.0, 5.0];
-        let y = vec![3.0, 5.0, 7.0, 9.0, 11.0];
-
-        let basis = PolynomialBasis::new(1).expect("valid regression basis");
-
-        assert_fit_reproduces(&x, &y, &basis);
+        assert_fit(
+            &[[1., 1.], [1., 2.], [1., 3.], [1., 4.], [1., 5.]],
+            &[3., 5., 7., 9., 11.],
+            [1., 2.],
+            1e-12,
+        );
     }
 
     #[test]
     fn test_regression_coefficients_quadratic() {
-        let x = vec![0.0, 1.0, 2.0, 3.0, 4.0];
-        let y = vec![1.0, 6.0, 17.0, 34.0, 57.0];
-
-        let basis = PolynomialBasis::new(2).expect("valid regression basis");
-
-        assert_fit_reproduces(&x, &y, &basis);
+        assert_fit(
+            &[
+                [1., 0., 0.],
+                [1., 1., 1.],
+                [1., 2., 4.],
+                [1., 3., 9.],
+                [1., 4., 16.],
+            ],
+            &[1., 6., 17., 34., 57.],
+            [1., 2., 3.],
+            1e-12,
+        );
     }
 
     #[test]
     fn test_regression_coefficients_stability() {
-        let x = vec![10.0, 50.0, 100.0, 200.0, 500.0, 1000.0];
-        let y = vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
-
-        let basis = PolynomialBasis::new(3).expect("valid regression basis");
-
-        let coeffs = regression_coefficients_with_basis(&x, &y, &basis).expect("should succeed");
-
-        assert_eq!(coeffs.len(), basis.num_basis());
-        assert!(coeffs.iter().all(|c| c.is_finite()));
+        // NumPy lstsq on raw columns spanning nine orders of magnitude.
+        assert_fit(
+            &[
+                [1., 10., 100., 1000.],
+                [1., 50., 2500., 125000.],
+                [1., 100., 10000., 1000000.],
+                [1., 200., 40000., 8000000.],
+                [1., 500., 250000., 125000000.],
+                [1., 1000., 1000000., 1000000000.],
+            ],
+            &[1., 2., 3., 4., 5., 6.],
+            [
+                0.8481569333338462,
+                0.024335254493033413,
+                -4.509854579201469e-5,
+                2.591674188236035e-8,
+            ],
+            1e-8,
+        );
     }
 
     #[test]
-    fn chan_qr_svd_matches_full_svd_across_shapes_ranks_and_edge_cases() {
-        // Tall well-conditioned: (500, 3), (2000, 5), (40, 1), and dynamic k = 8.
-        for (n, k) in [(500usize, 3usize), (2000, 5), (40, 1), (120, 8)] {
-            let mut design = Vec::with_capacity(n * k);
-            let mut y = Vec::with_capacity(n);
-            for i in 0..n {
-                let t = (i as f64 + 0.5) / n as f64;
-                let mut val = 0.0;
-                for c in 0..k {
-                    let entry = (t * (c as f64 + 1.0) * 1.7 + 0.13 * c as f64).cos();
-                    design.push(entry);
-                    val += (c as f64 + 1.0) * 0.5 * entry;
-                }
-                y.push(val + 0.01 * (t * 17.0).sin());
-            }
-            let got = solve_least_squares(&design, &y, n, k).expect("solve");
-            let expected = reference_full_svd(&design, &y, n, k);
-            assert_eq!(got.len(), k);
-            for (g, e) in got.iter().zip(&expected) {
+    fn chan_qr_svd_matches_lapack_across_shapes_and_ranks() {
+        #[derive(serde::Deserialize)]
+        struct Case {
+            design: Vec<Vec<f64>>,
+            responses: Vec<f64>,
+            coefficients: Vec<f64>,
+        }
+        // Offline NumPy lstsq (LAPACK). Four tall cosine designs with
+        // sinusoidal residuals, a rank-two design with four columns and a
+        // zero middle column. Retain every row including the non-SIMD tail.
+        let cases: Vec<Case> =
+            serde_json::from_str(include_str!("references/least_squares.json")).unwrap();
+        let shapes = [(500, 3), (2000, 5), (40, 1), (120, 8), (200, 4), (30, 3)];
+        assert_eq!(cases.len(), shapes.len());
+        for (case, (n, k)) in cases.into_iter().zip(shapes) {
+            assert_eq!(case.design.len(), n);
+            assert!(case.design.iter().all(|row| row.len() == k));
+            assert_eq!(case.responses.len(), n);
+            assert_eq!(case.coefficients.len(), k);
+            let design = case.design.into_iter().flatten().collect::<Vec<_>>();
+            let actual = solve_least_squares(&design, &case.responses, n, k).unwrap();
+            assert_eq!(actual.len(), k);
+            for (got, expected) in actual.into_iter().zip(case.coefficients) {
+                let tol = if n == 30 {
+                    1e-12
+                } else {
+                    1e-11 * expected.abs().max(1.)
+                };
                 assert!(
-                    (g - e).abs() < 1e-11 * e.abs().max(1.0),
-                    "n={n}, k={k}: got={g}, expected={e}"
+                    (got - expected).abs() < tol,
+                    "n={n}, k={k}: {got} vs {expected}"
                 );
             }
         }
+    }
 
-        // Rank-deficient tall (n = 200, k = 4, rank 2).
-        let (n, k) = (200usize, 4usize);
-        let mut design = Vec::with_capacity(n * k);
-        let mut y = Vec::with_capacity(n);
-        for i in 0..n {
-            let a = (i as f64 * 0.07).sin();
-            let b = (i as f64 * 0.13).cos();
-            design.extend_from_slice(&[a, b, 2.0 * a - 3.0 * b, -a + 0.5 * b]);
-            y.push(1.5 * a - 0.7 * b + 0.02 * (i as f64).sin());
-        }
-        let got = solve_least_squares(&design, &y, n, k).expect("rank-deficient");
-        let expected = reference_full_svd(&design, &y, n, k);
-        for (g, e) in got.iter().zip(&expected) {
-            assert!((g - e).abs() < 1e-11, "rank-deficient: {g} vs {e}");
-        }
-
-        // Zero column (col 1 == 0).
-        let mut design_zc = Vec::with_capacity(30 * 3);
-        let mut y_zc = Vec::with_capacity(30);
-        for i in 0..30 {
-            let t = i as f64 * 0.1;
-            design_zc.extend_from_slice(&[1.0, 0.0, t]);
-            y_zc.push(2.0 + 3.0 * t);
-        }
-        let got_zc = solve_least_squares(&design_zc, &y_zc, 30, 3).expect("zero col");
-        assert!((got_zc[0] - 2.0).abs() < 1e-12);
-        assert!(got_zc[1].abs() < 1e-12);
-        assert!((got_zc[2] - 3.0).abs() < 1e-12);
-
+    #[test]
+    fn chan_qr_svd_validates_shapes_and_preserves_extreme_scales() {
         // All-zero matrix -> exact zero vector.
         let zeros = vec![0.0; 12];
         let y_z = vec![1.0, 2.0, 3.0, 4.0];
@@ -657,13 +619,35 @@ mod tests {
 
         // Extreme scales (1e300, 1e160, 1e-160, and 1e-315 subnormal) must stay finite
         // and retain full 53-bit precision via zero-rounding power-of-2 pre-scaling.
-        for scale in [1e300_f64, 1e160_f64, 1e-160_f64, 1e-315_f64] {
-            let d = vec![scale, scale, scale, 2.0 * scale, scale, 3.0 * scale];
-            let rhs = vec![5.0 * scale, 8.0 * scale, 11.0 * scale];
+        for (d, rhs) in [
+            (
+                [1e300, 1e300, 1e300, 2e300, 1e300, 3e300],
+                [5e300, 8e300, 1.1e301],
+            ),
+            (
+                [1e160, 1e160, 1e160, 2e160, 1e160, 3e160],
+                [5e160, 8e160, 1.1e161],
+            ),
+            (
+                [1e-160, 1e-160, 1e-160, 2e-160, 1e-160, 3e-160],
+                [5e-160, 8e-160, 1.1e-159],
+            ),
+            (
+                [
+                    1e-315,
+                    1e-315,
+                    1e-315,
+                    1.999999997e-315,
+                    1e-315,
+                    2.999999995e-315,
+                ],
+                [4.99999999e-315, 7.99999999e-315, 1.0999999983e-314],
+            ),
+        ] {
             let beta = solve_least_squares(&d, &rhs, 3, 2).expect("extreme scale solve");
             assert!(
                 (beta[0] - 2.0).abs() < 1e-12 && (beta[1] - 3.0).abs() < 1e-12,
-                "scale={scale:e}: beta={beta:?}"
+                "design={d:?}: beta={beta:?}"
             );
         }
 
@@ -676,11 +660,12 @@ mod tests {
         assert!((beta_mixed[1] - 3e-160).abs() < 1e-172);
 
         let s = 1e-315_f64;
-        let beta_1x1_exact = solve_least_squares(&[s], &[5.0 * s], 1, 1).expect("1x1 subnormal");
+        let beta_1x1_exact =
+            solve_least_squares(&[s], &[4.99999999e-315], 1, 1).expect("1x1 subnormal");
         assert!((beta_1x1_exact[0] - 5.0).abs() < 1e-12);
         let beta_1x1_lit =
             solve_least_squares(&[1e-315], &[5e-315], 1, 1).expect("1x1 subnormal literals");
-        assert!((beta_1x1_lit[0] - (5e-315_f64 / 1e-315_f64)).abs() < 1e-12);
+        assert!((beta_1x1_lit[0] - 5.000000009881313).abs() < 1e-12);
     }
 
     #[test]
@@ -703,15 +688,11 @@ mod tests {
         assert!((b_first[1] - b_second[0]).abs() < 1e-12);
 
         let n_tall = 400usize;
-        let mut d_tall_first = Vec::with_capacity(n_tall * 2);
-        let mut d_tall_second = Vec::with_capacity(n_tall * 2);
-        let mut y_tall = Vec::with_capacity(n_tall);
-        for i in 0..n_tall {
-            let v = 1e307 * (1.0 + 1e-4 * i as f64);
-            d_tall_first.extend_from_slice(&[v, 1.0]);
-            d_tall_second.extend_from_slice(&[1.0, v]);
-            y_tall.push(v);
-        }
+        let y_tall: Vec<f64> =
+            serde_json::from_str(include_str!("references/large_column.json")).unwrap();
+        assert_eq!(y_tall.len(), n_tall);
+        let d_tall_first: Vec<_> = y_tall.iter().flat_map(|&value| [value, 1.]).collect();
+        let d_tall_second: Vec<_> = y_tall.iter().flat_map(|&value| [1., value]).collect();
         let bt_first = solve_least_squares(&d_tall_first, &y_tall, n_tall, 2).expect("tall col 0");
         let bt_second =
             solve_least_squares(&d_tall_second, &y_tall, n_tall, 2).expect("tall col 1");

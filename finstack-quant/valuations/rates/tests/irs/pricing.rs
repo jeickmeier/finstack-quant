@@ -78,9 +78,8 @@ fn test_irs_at_par_npv_zero() {
 
     assert!(
         npv.amount().abs() < 100.0, // 1bp on $1MM
-        "At-par swap NPV should be near zero (within 1bp), got {} ({:.2}bp)",
-        npv.amount(),
-        npv.amount() / 100.0 // Convert to bp for readability
+        "At-par swap NPV should be within USD 100 of zero, got {}",
+        npv.amount()
     );
 }
 
@@ -286,7 +285,7 @@ fn test_irs_pay_vs_receive_opposite_signs() {
 
     // Should have opposite signs
     assert!(
-        npv_receive.amount() * npv_pay.amount() < 0.0,
+        npv_receive.amount().is_sign_positive() != npv_pay.amount().is_sign_positive(),
         "Receive and pay should have opposite signs: receive={}, pay={}",
         npv_receive.amount(),
         npv_pay.amount()
@@ -331,12 +330,16 @@ fn test_irs_npv_scales_with_notional() {
     let npv_1m = swap_1m.value(&market, as_of).unwrap();
     let npv_10m = swap_10m.value(&market, as_of).unwrap();
 
-    // NPV is linear in notional (all cashflows scale proportionally)
-    let ratio = npv_10m.amount() / npv_1m.amount();
+    // QuantLib US settlement and SOFR dates with two-day spot.
+    // Three-month simple 6% projection quote, ACT/360 5% continuous
+    // discount, 30/360 semiannual fixed coupons.
     assert!(
-        (ratio - 10.0).abs() < 1e-6,
-        "NPV must scale exactly with notional: ratio={}",
-        ratio
+        (npv_1m.amount() - (-49_243.404_402_335_93)).abs() < 1e-5,
+        "{npv_1m:?}"
+    );
+    assert!(
+        (npv_10m.amount() - (-492_434.044_023_359_3)).abs() < 1e-5,
+        "{npv_10m:?}"
     );
 }
 
@@ -399,13 +402,8 @@ fn test_irs_short_maturity() {
 
 #[test]
 fn test_irs_zero_rate() {
-    // Very low rates edge case
     let as_of = dates::TODAY;
     let end = dates::five_years_hence();
-
-    // Use very small rate instead of exactly 0 to avoid numerical issues
-    let market = usd_swap_market(as_of, 0.0001);
-
     let swap = test_utils::usd_irs_swap(
         "SWAP_ZERO",
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
@@ -416,9 +414,11 @@ fn test_irs_zero_rate() {
     )
     .unwrap();
 
-    let npv = swap.value(&market, as_of);
-
-    assert!(npv.is_ok(), "Should handle very low rates");
+    // Ten semiannual 30/360 coupons of USD 25,000 with zero floating leg.
+    let zero = swap.value(&usd_swap_market(as_of, 0.0), as_of).unwrap();
+    assert!((zero.amount() - 250_000.0).abs() < 1e-8, "{zero:?}");
+    let low = swap.value(&usd_swap_market(as_of, 0.0001), as_of).unwrap();
+    assert!(low.amount() > 0.0 && low.amount() < zero.amount());
 }
 
 #[test]
@@ -530,9 +530,16 @@ fn theta_receives_final_coupon_on_roll_date_and_survives_payment_lag() {
     use time::macros::date;
     let start = date!(2025 - 01 - 02);
     let end = date!(2025 - 04 - 02);
-    for (as_of, lag, rate) in [
-        (date!(2025 - 04 - 01), 0, 0.0_f64),
-        (date!(2025 - 04 - 03), 2, 0.05),
+    // Offline ACT/365F discount of the USD 2,500 net coupon for one day.
+    for (as_of, lag, rate, opening, expected_theta) in [
+        (date!(2025 - 04 - 01), 0, 0.0, 2_500.0, 0.0),
+        (
+            date!(2025 - 04 - 03),
+            2,
+            0.05,
+            2_499.657_557_702_062_6,
+            0.342_442_297_937_395_8,
+        ),
     ] {
         let mut swap = test_utils::usd_irs_swap(
             "THETA-FINAL",
@@ -548,20 +555,7 @@ fn theta_receives_final_coupon_on_roll_date_and_survives_payment_lag() {
         swap.fixed_leg.payment_lag_days = lag;
         swap.float_leg.payment_lag_days = lag;
         let market = MarketContext::new()
-            .insert(
-                DiscountCurve::builder("USD-OIS")
-                    .base_date(as_of)
-                    .knots([
-                        (0.0, 1.0),
-                        (1.0, (-rate).exp()),
-                        (10.0, (-10.0 * rate).exp()),
-                    ])
-                    .day_count(finstack_quant_core::dates::DayCount::Act365F)
-                    .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-                    .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-                    .build()
-                    .unwrap(),
-            )
+            .insert(DiscountCurve::flat("USD-OIS", as_of, rate, DayCount::Act365F).unwrap())
             .expect("insert market curve")
             .insert(
                 ForwardCurve::flat(
@@ -597,8 +591,8 @@ fn theta_receives_final_coupon_on_roll_date_and_survives_payment_lag() {
             .unwrap();
         assert_eq!(result.measures["theta_period_days"], 1.0);
         assert!((result.measures["theta_carry"] - 2500.0).abs() < 1e-8);
-        let expected = 2500.0 - result.value.amount();
-        assert!((result.measures["theta"] - expected).abs() < 1e-7);
+        assert!((result.value.amount() - opening).abs() < 1e-7);
+        assert!((result.measures["theta"] - expected_theta).abs() < 1e-7);
         let paid_date = as_of + time::Duration::days(1);
         let paid = swap
             .price_with_metrics(

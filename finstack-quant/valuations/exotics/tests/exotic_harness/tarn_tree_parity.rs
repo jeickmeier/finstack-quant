@@ -1,58 +1,17 @@
-//! HW1F Monte-Carlo vs trinomial-tree parity for a TARN floating note (M6/M7).
+//! Three-year TARN with an unreachable target and a zero coupon floor.
 //!
-//! Cross-validates the two M6/M7 fixes by pricing the *same* instrument with
-//! two fully independent HW1F engines:
-//!
-//! * the [`TarnPricer`] Monte-Carlo path — θ(t) bootstrapped from the discount
-//!   curve (`calibrate_hw1f_params`, M6) and the period coupon indexed to the
-//!   term forward reconstructed from the HW1F bond formula (`Hw1fTermForward`,
-//!   M7); and
-//! * a [`HullWhiteTree`] — a recombining trinomial lattice whose drift α(t) is
-//!   calibrated to the same discount curve by forward induction, a completely
-//!   different algorithm from the θ(t) bootstrap.
-//!
-//! Both engines therefore re-derive the curve-consistent short-rate dynamics
-//! and the period term forward from scratch; agreement is meaningful evidence
-//! that the MC term-forward reconstruction is correct and curve-consistent.
-//!
-//! # Instrument
-//!
-//! A deliberately *linear, non-path-dependent* TARN floating note: the target
-//! coupon is set unreachably high (never knocks out), and with `fixed = 6%`
-//! against a ~2-4% forward every period coupon `(fixed − Lᵢ)` stays well above
-//! the `0` floor, so the `max` never binds. The payoff is then
-//! `Σᵢ (fixed − Lᵢ)·τᵢ·DF(0,tᵢ) + DF(0,T)`, with `Lᵢ` the in-advance floating
-//! fixing — the `[startᵢ, endᵢ]`-tenor simple forward observed at the coupon's
-//! *start* date. This isolates the M6/M7 machinery (the forward reconstruction
-//! and the calibrated short-rate distribution) from TARN-specific path
-//! dependence, which a backward-induction tree cannot represent.
-//!
-//! # Residual sources
-//!
-//! The MC and tree PVs do not match to machine precision; the residual is
-//! numerical, not a model discrepancy:
-//!
-//! * **Tree time-discretization** — the dominant term. The trinomial lattice
-//!   has an O(1/steps) bias; empirically the MC-vs-tree gap falls from ~77 bp
-//!   of notional at 360 steps to ~19 bp at 1400 steps (≈400 steps/yr here).
-//! * **Discounting convention** — the MC pricer discounts each coupon with the
-//!   *deterministic* curve DF, whereas the tree expectation is taken under the
-//!   tᵢ-forward measure; the two differ by an O(σ²) convexity term. A modest
-//!   σ = 40 bp keeps it negligible (a few hundred dollars on $1mm notional).
-//! * **Monte-Carlo standard error** — shrinks as 1/√paths.
-//!
-//! The parity tolerance below bounds all three; the test still genuinely
-//! cross-checks M6/M7 because the two engines reconstruct the curve dynamics
-//! and the term forward by entirely separate routes.
+//! Independent Hull-White decomposition into a bond and a strip of
+//! in-advance floorlets. The reference uses the exact bond option formula
+//! on the dated curve. Test the production lattice's calibration separately
+//! from the production Monte Carlo note price.
 
 #![allow(clippy::expect_used)]
 #![allow(clippy::unwrap_used)]
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, DayCountContext, Tenor};
+use finstack_quant_core::dates::{Date, DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_models::rates::hull_white::HullWhiteCalibrationParams;
@@ -71,13 +30,34 @@ fn date(y: i32, m: Month, d: u8) -> Date {
 /// mis-reprices (so the test genuinely depends on the M6 fix). Zero rate rises
 /// from ~2% short to ~4.5% long; knots on a fine grid so the curve is smooth.
 fn sloped_discount_curve(as_of: Date) -> DiscountCurve {
-    let knots: Vec<(f64, f64)> = (0..=24)
-        .map(|i| {
-            let t = i as f64 * 0.25;
-            let zero = 0.02 + 0.025 * (1.0 - (-0.4 * t).exp());
-            (t, (-zero * t).exp())
-        })
-        .collect();
+    // Quarterly zero rates rise from 2% toward 4.5% with decay 0.4.
+    let knots = [
+        (0.0, 1.0),
+        (0.25, 0.9944208554202255),
+        (0.5, 0.9878090535140495),
+        (0.75, 0.9803362456472571),
+        (1.0, 0.9721530784065027),
+        (1.25, 0.9633910094987721),
+        (1.5, 0.9541641439881372),
+        (1.75, 0.944571028203021),
+        (2.0, 0.9346963593500858),
+        (2.25, 0.9246125846206169),
+        (2.5, 0.9143813753016311),
+        (2.75, 0.9040549699283826),
+        (3.0, 0.8936773865376109),
+        (3.25, 0.883285508182407),
+        (3.5, 0.8729100485210152),
+        (3.75, 0.8625764058684036),
+        (4.0, 0.8523054148950319),
+        (4.25, 0.842114005398862),
+        (4.5, 0.8320157774370269),
+        (4.75, 0.8220215017122201),
+        (5.0, 0.8121395535614712),
+        (5.25, 0.8023762882609543),
+        (5.5, 0.7927363646892369),
+        (5.75, 0.7832230237171423),
+        (6.0, 0.7738383270380853),
+    ];
     DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
         .day_count(DayCount::Act365F)
@@ -105,10 +85,7 @@ fn market(as_of: Date) -> MarketContext {
         .expect("insert market curve")
 }
 
-/// A non-knockout, effectively-linear TARN: a plain floating-coupon note plus
-/// redemption. `fixed_rate` 6% with a forward ~2-4% keeps every coupon well
-/// above the `0` floor (so the `max` never binds); `target_coupon` 1e9 is
-/// never hit, so the note has no path dependence.
+/// The large target excludes early redemption over these six periods.
 fn floating_note_tarn(start_date: Date, payment_dates: Vec<Date>) -> Tarn {
     Tarn {
         id: InstrumentId::new("TARN-PARITY"),
@@ -129,105 +106,8 @@ fn floating_note_tarn(start_date: Date, payment_dates: Vec<Date>) -> Tarn {
     }
 }
 
-/// Price the floating-note TARN on a calibrated [`HullWhiteTree`].
-///
-/// The TARN coupon fixes **in advance**: each coupon over `[start, end]` is set
-/// by the floating rate observed *at the period start*. The tree therefore
-/// re-derives, at each coupon's *start* date `tₛ`, the `[start, end]`-tenor
-/// simple forward `Lᵢ = (1/P(tₛ, tₑ) − 1)/τᵢ` from its own analytic bond price
-/// `P(t,T) = A(t,T)·exp(−B(t,T)·r)`. Each coupon's value is the tₛ-forward-
-/// measure expectation `Ê[(fixed − Lᵢ)·τᵢ]` — the state-price-weighted node
-/// average `Σⱼ Q(tₛ,j)·c(j) / Σⱼ Q(tₛ,j)` — discounted with the curve DF to the
-/// payment date, matching the MC pricer's discounting convention so the two
-/// values are directly comparable. The first coupon is already seasoned
-/// (`start == as_of`): its fixing collapses to the deterministic root node.
-fn tree_floating_note_pv(
-    tarn: &Tarn,
-    discount_curve: &DiscountCurve,
-    as_of: Date,
-    hw: HullWhiteCalibrationParams,
-    tree_steps: usize,
-) -> f64 {
-    let day_count = tarn.day_count;
-    let ctx = DayCountContext::default();
-    let notional = tarn.notional.amount();
-
-    let maturity = *tarn.payment_dates.last().expect("payment dates");
-    let boundaries: Vec<Date> = std::iter::once(tarn.start_date)
-        .chain(tarn.payment_dates.iter().copied())
-        .collect();
-    let fixed_rate =
-        rust_decimal::prelude::ToPrimitive::to_f64(&tarn.fixed_rate).expect("fixed rate");
-    let horizon = day_count
-        .year_fraction(as_of, maturity, ctx)
-        .expect("maturity year fraction");
-
-    // Thread the in-advance fixing times through the tree grid so each
-    // coupon's fixing lands exactly on a node level.
-    let fixing_times: Vec<f64> = boundaries
-        .iter()
-        .filter(|&&d| d > as_of)
-        .map(|&d| day_count.year_fraction(as_of, d, ctx).expect("fixing time"))
-        .collect();
-    let config = HullWhiteTreeConfig::new(hw.kappa, hw.sigma, tree_steps);
-    let tree = HullWhiteTree::calibrate(config, discount_curve, horizon, &fixing_times)
-        .expect("tree calibrate");
-
-    let mut pv = 0.0_f64;
-    for period in boundaries.windows(2) {
-        let (start, end) = (period[0], period[1]);
-        if end <= as_of {
-            continue;
-        }
-        let t_end = day_count.year_fraction(as_of, end, ctx).expect("t_end");
-        let accrual = day_count.year_fraction(start, end, ctx).expect("accrual");
-        // In-advance fixing: sample the short rate at the period start. A
-        // seasoned coupon (start ≤ as_of) fixes at the deterministic root.
-        let t_fix = day_count
-            .year_fraction(as_of, start, ctx)
-            .expect("t_start")
-            .max(0.0);
-        let fix_step = if t_fix > 0.0 {
-            tree.step_at_time(t_fix)
-                .expect("fixing time threaded as mandatory grid date")
-        } else {
-            0
-        };
-
-        // State-price-weighted (tₛ-forward-measure) expectation of the coupon.
-        let mut q_sum = 0.0_f64;
-        let mut q_coupon = 0.0_f64;
-        for node in 0..tree.num_nodes(fix_step) {
-            let q = tree.state_price(fix_step, node);
-            // [start, end]-tenor simple forward from the tree's analytic
-            // HW1F bond price, reconstructed at the in-advance fixing node.
-            let p = tree
-                .bond_price(fix_step, node, t_end, discount_curve)
-                .expect("tenor bond");
-            let fwd = (1.0 / p - 1.0) / accrual;
-            let coupon = (fixed_rate - fwd).max(tarn.coupon_floor) * accrual;
-            q_sum += q;
-            q_coupon += q * coupon;
-        }
-        let expected_coupon = if q_sum > 0.0 { q_coupon / q_sum } else { 0.0 };
-
-        // Discount with the curve DF — identical convention to `TarnPricer`.
-        let df = discount_curve
-            .df_between_dates(as_of, end)
-            .expect("coupon df");
-        pv += expected_coupon * notional * df;
-    }
-
-    // Redemption of notional at maturity.
-    let redemption_df = discount_curve
-        .df_between_dates(as_of, maturity)
-        .expect("redemption df");
-    pv + notional * redemption_df
-}
-
-/// MC (HW1F path, M6/M7) vs trinomial-tree parity for a 3-year TARN note.
 #[test]
-fn tarn_floating_note_mc_matches_hw_tree() {
+fn tarn_floating_note_mc_and_hw_tree_match_independent_values() {
     let as_of = date(2025, Month::January, 1);
     let market = market(as_of);
     let discount_curve = market.get_discount("USD-OIS").expect("discount");
@@ -243,9 +123,7 @@ fn tarn_floating_note_mc_matches_hw_tree() {
     ];
     let tarn = floating_note_tarn(date(2025, Month::January, 1), payment_dates);
 
-    // Modest mean reversion / 40 bp vol. A small σ keeps the O(σ²) discounting-
-    // convention term negligible; the short rate is still genuinely stochastic
-    // (the reconstructed forward fluctuates by ~σ√t across paths).
+    // Reversion 10%, rate volatility 40 bp.
     let hw = HullWhiteCalibrationParams::new(0.10, 0.004).expect("hw params");
 
     // --- Monte-Carlo (M6/M7 path) -------------------------------------------
@@ -265,36 +143,59 @@ fn tarn_floating_note_mc_matches_hw_tree() {
         .get(&MetricId::custom("mc_stderr"))
         .expect("mc_stderr measure");
 
-    // --- Trinomial tree ------------------------------------------------------
-    // 1400 steps over 3.5y (≈400/yr) drives the tree time-discretization bias
-    // — the dominant MC-vs-tree gap — down to ~20 bp of notional.
-    let tree_pv = tree_floating_note_pv(&tarn, discount_curve.as_ref(), as_of, hw, 1400);
-
-    let diff = (mc_pv - tree_pv).abs();
-    let notional = tarn.notional.amount();
-    println!(
-        "TARN note parity: mc={mc_pv:.2} (se={mc_stderr:.2})  tree={tree_pv:.2}  \
-         |Δ|={diff:.2} ({:.4}% of notional)",
-        diff / notional * 100.0
-    );
-
-    // Tolerance: 3× MC standard error plus a 0.05%-of-notional allowance for
-    // the residual tree time-discretization bias and the O(σ²) discounting-
-    // convention convexity term. Both are far below the structural PV.
-    let tol = 3.0 * mc_stderr + 0.0005 * notional;
+    // Offline Hull-White floorlets, each equivalent to a call on the
+    // period-end bond. USD 1m principal, 6% annual strike, Act/365F.
+    // Keep the three standard errors and five basis points budget.
+    let expected = 957_067.533_121_699_5;
     assert!(
-        diff < tol,
-        "HW1F MC and trinomial-tree TARN-note PVs disagree: \
-         mc={mc_pv:.2}, tree={tree_pv:.2}, |Δ|={diff:.2} > tol={tol:.2} \
-         (3·se={:.2} + 5bp notional={:.2})",
-        3.0 * mc_stderr,
-        0.0005 * notional,
+        (mc_pv - expected).abs() < 3.0 * mc_stderr + 500.0,
+        "{mc_pv} vs {expected}"
     );
+    assert!(mc_pv > 500_000.0 && mc_pv < 1_500_000.0);
 
-    // Sanity: the note is worth roughly notional + a few coupons; certainly
-    // positive and within an order of magnitude of par.
-    assert!(
-        mc_pv > 0.5 * notional && mc_pv < 1.5 * notional,
-        "TARN-note PV {mc_pv:.2} is implausible for a ~par floating note"
-    );
+    // Hagan-West discount factors at the six mandatory grid times.
+    let times = [
+        0.4958904109589041,
+        1.0,
+        1.4958904109589042,
+        2.,
+        2.495890410958904,
+        3.,
+    ];
+    let dfs = [
+        0.9879247736683465,
+        0.9721530784065027,
+        0.9543188252084225,
+        0.9346963593500858,
+        0.9145503510833968,
+        0.8936773865376109,
+    ];
+    let tree = HullWhiteTree::calibrate(
+        HullWhiteTreeConfig::new(hw.kappa, hw.sigma, 1400),
+        discount_curve.as_ref(),
+        3.0,
+        &times,
+    )
+    .expect("calibrated tree");
+    for (time, expected) in times.into_iter().zip(dfs) {
+        let step = tree.step_at_time(time).expect("mandatory payment date");
+        assert!(tree.num_nodes(step) > 0);
+        let actual = tree
+            .bond_price(0, 0, time, discount_curve.as_ref())
+            .expect("zero price");
+        assert!(
+            (actual - expected).abs() < 1e-12,
+            "{time}: {actual} vs {expected}"
+        );
+        // The lattice's own forward induction, not only the input curve:
+        // the Arrow-Debreu prices of the step add up to the discount factor
+        // the drift was calibrated to.
+        let state_price_sum: f64 = (0..tree.num_nodes(step))
+            .map(|node| tree.state_price(step, node))
+            .sum();
+        assert!(
+            (state_price_sum - expected).abs() < 1e-10,
+            "{time}: state prices sum to {state_price_sum}, discount factor {expected}"
+        );
+    }
 }

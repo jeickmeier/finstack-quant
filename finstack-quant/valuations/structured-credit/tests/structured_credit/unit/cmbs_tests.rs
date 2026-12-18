@@ -8,7 +8,7 @@ use super::instrument_pool_tests::market_with_curves;
 use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_cashflows::builder::{DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DateExt, DayCount, DayCountContext};
+use finstack_quant_core::dates::{Date, DateExt, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
 use finstack_quant_core::money::Money;
@@ -40,17 +40,7 @@ fn maturity() -> Date {
 }
 
 fn market() -> MarketContext {
-    let knots: Vec<(f64, f64)> = (0..=12)
-        .map(|i| (f64::from(i), (-0.05 * f64::from(i)).exp()))
-        .collect();
-    let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(close())
-        .knots(knots)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("curve");
+    let curve = DiscountCurve::flat("USD-OIS", close(), 0.05, DayCount::Act365F).expect("curve");
     MarketContext::new()
         .insert(curve)
         .expect("insert market curve")
@@ -66,10 +56,13 @@ fn loan(id: &str, maturity: Date) -> PoolAsset {
     loan
 }
 
+const TRANCHES_10M: [f64; 3] = [7_000_000.0, 2_000_000.0, 1_000_000.0];
+const TRANCHES_20M: [f64; 3] = [14_000_000.0, 4_000_000.0, 2_000_000.0];
+const TRANCHES_100M: [f64; 3] = [70_000_000.0, 20_000_000.0, 10_000_000.0];
+
 /// CMBS on `loans`: A 70% at 6%, B 20% at 9%, E 10%; fee-free, no
 /// prepayments or defaults unless a test says otherwise.
-fn cmbs(loans: Vec<PoolAsset>) -> StructuredCredit {
-    let total: f64 = loans.iter().map(|l| l.balance.amount()).sum();
+fn cmbs(loans: Vec<PoolAsset>, [senior, mezz, equity]: [f64; 3]) -> StructuredCredit {
     let mut pool = AssetPool::new("P", DealType::Cmbs, Currency::USD);
     pool.assets = loans;
     let tranches = TrancheStructure::new(vec![
@@ -78,7 +71,7 @@ fn cmbs(loans: Vec<PoolAsset>) -> StructuredCredit {
             0.0,
             70.0,
             TrancheSeniority::Senior,
-            usd(total * 0.7),
+            usd(senior),
             RateSpec::Fixed { rate: 0.06 },
             maturity(),
         )
@@ -88,7 +81,7 @@ fn cmbs(loans: Vec<PoolAsset>) -> StructuredCredit {
             70.0,
             90.0,
             TrancheSeniority::Mezzanine,
-            usd(total * 0.2),
+            usd(mezz),
             RateSpec::Fixed { rate: 0.09 },
             maturity(),
         )
@@ -98,7 +91,7 @@ fn cmbs(loans: Vec<PoolAsset>) -> StructuredCredit {
             90.0,
             100.0,
             TrancheSeniority::Equity,
-            usd(total * 0.1),
+            usd(equity),
             RateSpec::Fixed { rate: 0.0 },
             maturity(),
         )
@@ -114,11 +107,10 @@ fn cmbs(loans: Vec<PoolAsset>) -> StructuredCredit {
             closing_date: close(),
             maturity: maturity(),
             discount_curve_id: "USD-OIS".into(),
-            calendar_id: None,
+            calendar_id: Some("nyse".into()),
         },
     )
-    .expect("valid structured-credit dates")
-    .with_calendar_id("nyse");
+    .expect("valid structured-credit dates");
     deal.fees = None;
     deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
     deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
@@ -139,12 +131,6 @@ fn first_interest(deal: &StructuredCredit, tranche: &str) -> f64 {
         .interest_flows[0]
         .1
         .amount()
-}
-
-fn accrual(from: Date, to: Date) -> f64 {
-    DayCount::Thirty360
-        .year_fraction(from, to, DayCountContext::default())
-        .expect("accrual")
 }
 
 fn fees(servicing_fee_bp: f64, special_servicer_fee_bp: Option<f64>) -> DealFees {
@@ -194,7 +180,7 @@ fn default_in_month(deal: &mut StructuredCredit, month: usize) {
 #[test]
 fn balloon_extends_thirty_percent_of_the_balance_by_twenty_four_months() {
     let loan_maturity = d(2026, 1, 1);
-    let control = periods(&cmbs(vec![loan("L1", loan_maturity)]));
+    let control = periods(&cmbs(vec![loan("L1", loan_maturity)], TRANCHES_10M));
     let mut extended_loan = loan("L1", loan_maturity);
     extended_loan.balloon = Some(BalloonSpec {
         extension_prob: 0.3,
@@ -204,7 +190,7 @@ fn balloon_extends_thirty_percent_of_the_balance_by_twenty_four_months() {
         severity_pct: 0.0,
         workout_months: 0,
     });
-    let extended = periods(&cmbs(vec![extended_loan]));
+    let extended = periods(&cmbs(vec![extended_loan], TRANCHES_10M));
 
     let k = control
         .iter()
@@ -219,8 +205,7 @@ fn balloon_extends_thirty_percent_of_the_balance_by_twenty_four_months() {
 
     // The extended balance accrues at the extension coupon ...
     let ext_interest = extended[k + 1].interest_collections.amount();
-    let expected =
-        3_000_000.0 * 0.07 * accrual(extended[k].payment_date, extended[k + 1].payment_date);
+    let expected = 17_500.0; // Full 30/360 month on the 3M extended tranche at 7%.
     assert!(
         (ext_interest - expected).abs() < 1e-6,
         "{ext_interest} vs {expected}"
@@ -248,43 +233,37 @@ fn balloon_extends_thirty_percent_of_the_balance_by_twenty_four_months() {
 /// shortfall lands on the mezzanine and the residual.
 #[test]
 fn appraisal_reduction_shortfall_hits_the_junior_classes_first() {
-    let control = cmbs(vec![loan("L1", maturity()), loan("L2", maturity())]);
+    let control = cmbs(
+        vec![loan("L1", maturity()), loan("L2", maturity())],
+        TRANCHES_20M,
+    );
     let mut impaired_loan = loan("L2", maturity());
     impaired_loan.special_servicing = Some(SpecialServicingSpec {
         appraisal_reduction_pct: 80.0,
     });
-    let impaired = cmbs(vec![loan("L1", maturity()), impaired_loan]);
+    let impaired = cmbs(vec![loan("L1", maturity()), impaired_loan], TRANCHES_20M);
 
     let control_periods = periods(&control);
     let impaired_periods = periods(&impaired);
     let control_interest = control_periods[0].interest_collections.amount();
     let impaired_interest = impaired_periods[0].interest_collections.amount();
-    assert!(
-        (impaired_interest - 0.6 * control_interest).abs() < 1e-6,
-        "{impaired_interest} vs {}",
-        0.6 * control_interest
-    );
+    // First 30/360 month of interest on USD 20M and 12M, respectively.
+    assert!((control_interest - 133_333.333_333_333_34).abs() < 1e-6);
+    assert!((impaired_interest - 80_000.0).abs() < 1e-6);
 
-    let a_control = first_interest(&control, "A");
-    let a_impaired = first_interest(&impaired, "A");
-    assert!((a_impaired - a_control).abs() < 1e-6, "A is whole");
-
-    let b_control = first_interest(&control, "B");
-    let b_impaired = first_interest(&impaired, "B");
-    assert!(b_impaired < b_control, "B carries the shortfall");
-    assert!(
-        (b_impaired - (impaired_interest - a_impaired)).abs() < 1e-6,
-        "B receives everything left after A: {b_impaired} vs {}",
-        impaired_interest - a_impaired
-    );
-
+    // January's ACT/360 ledger pays A in full and leaves USD 7,666.67 for B.
+    assert!((first_interest(&control, "A") - 72_333.333_333_333_33).abs() < 1e-6);
+    assert!((first_interest(&impaired, "A") - 72_333.333_333_333_33).abs() < 1e-6);
+    assert!((first_interest(&control, "B") - 31_000.0).abs() < 1e-6);
+    assert!((first_interest(&impaired, "B") - 7_666.666_666_666_667).abs() < 1e-6);
     let run = impaired.run_simulation(&market(), close()).expect("run");
-    let e_first = run.tranches["E"]
-        .cashflows
-        .iter()
-        .find(|(date, _)| *date == impaired_periods[0].payment_date)
-        .map_or(0.0, |(_, amount)| amount.amount());
-    assert_eq!(e_first, 0.0, "the residual gets nothing");
+    assert!(
+        run.tranches["E"]
+            .cashflows
+            .iter()
+            .all(|(date, _)| *date != d(2024, 2, 1)),
+        "the residual gets nothing"
+    );
 }
 
 /// A fixed 3% penalty on prepaid principal is collected as interest until
@@ -292,7 +271,7 @@ fn appraisal_reduction_shortfall_hits_the_junior_classes_first() {
 #[test]
 fn fixed_prepayment_penalty_enters_interest_collections_inside_its_window() {
     let loan_maturity = d(2029, 1, 1);
-    let mut control = cmbs(vec![loan("L1", loan_maturity)]);
+    let mut control = cmbs(vec![loan("L1", loan_maturity)], TRANCHES_10M);
     control.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.20);
     let mut penalised_loan = loan("L1", loan_maturity);
     penalised_loan.prepayment_penalty = Some(PrepaymentPenalty::Fixed {
@@ -306,15 +285,12 @@ fn fixed_prepayment_penalty_enters_interest_collections_inside_its_window() {
     let with = periods(&penalised);
     assert_eq!(without.len(), with.len());
 
-    let prepaid = 10_000_000.0 - without[0].pool_balance.amount();
-    assert!(prepaid > 0.0);
+    // Offline monthly ledger on USD 10M at 20% CPR. February 1 collects
+    // a full coupon plus a 3% penalty on USD 184,234.701262 prepaid.
     assert_eq!(with[0].pool_balance, without[0].pool_balance);
-    let premium = with[0].interest_collections.amount() - without[0].interest_collections.amount();
-    assert!(
-        (premium - 0.03 * prepaid).abs() < 1e-6,
-        "{premium} vs {}",
-        0.03 * prepaid
-    );
+    assert!((without[0].pool_balance.amount() - 9_815_765.298_737_517).abs() < 1e-6);
+    assert!((without[0].interest_collections.amount() - 66_666.666_666_666_67).abs() < 1e-6);
+    assert!((with[0].interest_collections.amount() - 72_193.707_704_541_17).abs() < 1e-6);
 
     let after = with
         .iter()
@@ -329,7 +305,7 @@ fn fixed_prepayment_penalty_enters_interest_collections_inside_its_window() {
 #[test]
 fn yield_maintenance_premium_is_the_lost_coupon_over_the_remaining_term() {
     let loan_maturity = d(2029, 1, 1);
-    let mut control = cmbs(vec![loan("L1", loan_maturity)]);
+    let mut control = cmbs(vec![loan("L1", loan_maturity)], TRANCHES_10M);
     control.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.20);
     let mut penalised_loan = loan("L1", loan_maturity);
     penalised_loan.prepayment_penalty = Some(PrepaymentPenalty::YieldMaintenance {
@@ -343,11 +319,16 @@ fn yield_maintenance_premium_is_the_lost_coupon_over_the_remaining_term() {
 
     let without = periods(&control);
     let with = periods(&penalised);
-    let prepaid = 10_000_000.0 - without[0].pool_balance.amount();
-    let years = (loan_maturity - with[0].payment_date).whole_days() as f64 / 365.25;
-    let expected = prepaid * (0.08 - 0.05) * years;
-    let premium = with[0].interest_collections.amount() - without[0].interest_collections.amount();
-    assert!((premium - expected).abs() < 1e-6, "{premium} vs {expected}");
+    // Same 20% CPR ledger, with a 3% coupon shortfall from February 1,
+    // 2024 through January 1, 2029 at Act/365.25 on the prepaid amount.
+    assert_eq!(with[0].payment_date, d(2024, 2, 1));
+    assert!((without[0].pool_balance.amount() - 9_815_765.298_737_517).abs() < 1e-6);
+    assert!((without[0].interest_collections.amount() - 66_666.666_666_666_67).abs() < 1e-6);
+    let collected = with[0].interest_collections.amount();
+    assert!(
+        (collected - 93_844.122_392_943_48).abs() < 1e-6,
+        "{collected}"
+    );
 }
 
 /// The special servicing fee accrues on the specially serviced loans only:
@@ -359,20 +340,24 @@ fn special_servicing_fee_accrues_on_the_specially_serviced_balance_only() {
     serviced_loan.special_servicing = Some(SpecialServicingSpec {
         appraisal_reduction_pct: 0.0,
     });
-    let mut special = cmbs(vec![loan("L1", maturity()), serviced_loan]);
+    let mut special = cmbs(vec![loan("L1", maturity()), serviced_loan], TRANCHES_20M);
     special.fees = Some(fees(0.0, Some(25.0)));
-    let mut pool_wide = cmbs(vec![loan("L1", maturity()), loan("L2", maturity())]);
+    let mut pool_wide = cmbs(
+        vec![loan("L1", maturity()), loan("L2", maturity())],
+        TRANCHES_20M,
+    );
     pool_wide.fees = Some(fees(25.0, None));
-    let mut nothing_serviced = cmbs(vec![loan("L1", maturity()), loan("L2", maturity())]);
+    let mut nothing_serviced = cmbs(
+        vec![loan("L1", maturity()), loan("L2", maturity())],
+        TRANCHES_20M,
+    );
     nothing_serviced.fees = Some(fees(0.0, Some(25.0)));
 
     let special_fee = periods(&special)[0].fees_paid.amount();
     let pool_fee = periods(&pool_wide)[0].fees_paid.amount();
-    assert!(pool_fee > 0.0);
-    assert!(
-        (special_fee - 0.5 * pool_fee).abs() < 1e-6,
-        "{special_fee} vs half of {pool_fee}"
-    );
+    // January's 31-day ACT/360 fees on USD 10M and USD 20M at 25 bp.
+    assert!((special_fee - 2_152.777_777_777_778).abs() < 1e-6);
+    assert!((pool_fee - 4_305.555_555_555_556).abs() < 1e-6);
     assert_eq!(periods(&nothing_serviced)[0].fees_paid.amount(), 0.0);
 }
 
@@ -387,7 +372,7 @@ fn dscr_comes_from_loan_level_noi_and_debt_service() {
     level_loan.io_months = None;
     level_loan.contractual_payment = Some(usd(100_000.0));
     level_loan.noi = Some(usd(1_466_666.666_666_666_7));
-    let deal = cmbs(vec![io_loan, level_loan]);
+    let deal = cmbs(vec![io_loan, level_loan], TRANCHES_20M);
 
     let mut context = MetricContext::new(
         Arc::new(deal),
@@ -400,10 +385,10 @@ fn dscr_comes_from_loan_level_noi_and_debt_service() {
         .calculate(&mut context)
         .expect("dscr");
     // (1.2M + 1.4667M) / (0.8M + 1.2M)
-    assert!((dscr - 4.0 / 3.0).abs() < 1e-9, "{dscr}");
+    assert!((dscr - 1.333_333_333_333_333_3).abs() < 1e-9, "{dscr}");
 
     let mut without_noi = MetricContext::new(
-        Arc::new(cmbs(vec![loan("L1", maturity())])),
+        Arc::new(cmbs(vec![loan("L1", maturity())], TRANCHES_10M)),
         Arc::new(MarketContext::new()),
         close(),
         usd(0.0),
@@ -418,7 +403,7 @@ fn dscr_comes_from_loan_level_noi_and_debt_service() {
 /// Malformed commercial-mortgage terms are rejected by instrument validation.
 #[test]
 fn cmbs_terms_are_validated() {
-    let valid = cmbs(vec![loan("L1", maturity())]);
+    let valid = cmbs(vec![loan("L1", maturity())], TRANCHES_10M);
     let mut bad_balloon = valid.clone();
     bad_balloon.pool.assets[0].balloon = Some(BalloonSpec {
         extension_prob: 1.5,
@@ -478,48 +463,27 @@ fn a_fixed_extension_rate_replaces_the_index_and_spread() {
     floating.asset_type = AssetType::CommercialMortgage { ltv: None };
     floating.io_months = Some(close().months_until(loan_maturity).expect("forward range"));
     floating.balloon = Some(balloon(0.3, Some(0.09)));
-    let deal = cmbs(vec![floating]);
+    let deal = cmbs(vec![floating], TRANCHES_10M);
     let run = deal
         .run_simulation(&market_with_curves(close()), close())
         .expect("run");
     let periods = &run.diagnostics.periods;
-    let months = deal.frequency.months().expect("month frequency") as i32;
     let k = periods
         .iter()
         .position(|p| (p.pool_balance.amount() - 3_000_000.0).abs() < 1e-6)
         .expect("the extension leaves 3M outstanding");
-    let accrual = DayCount::Act360
-        .year_fraction(
-            close()
-                .add_months((k as i32 + 1) * months)
-                .expect("contract start"),
-            close()
-                .add_months((k as i32 + 2) * months)
-                .expect("contract end"),
-            DayCountContext::default(),
-        )
-        .expect("accrual");
+    // Act/360 on January's 31 days for the extended 3M at 9%.
     let interest = periods[k + 1].interest_collections.amount();
     assert!(
-        (interest - 3_000_000.0 * 0.09 * accrual).abs() < 1.0,
-        "the extended balance pays the 9% modification rate: {interest} vs {}",
-        3_000_000.0 * 0.09 * accrual
+        (interest - 23_250.0).abs() < 1.0,
+        "post-extension {interest}"
     );
-    // Before the extension the loan paid SOFR (4%) + 300 = 7%.
+    // November's 30 days on 10M at SOFR + 300 bp. Allow the same
+    // 20 bp spread around 7% as an absolute USD collection tolerance.
     let before = periods[k - 1].interest_collections.amount();
-    let before_accrual = DayCount::Act360
-        .year_fraction(
-            close()
-                .add_months((k as i32 - 1) * months)
-                .expect("contract start"),
-            close().add_months(k as i32 * months).expect("contract end"),
-            DayCountContext::default(),
-        )
-        .expect("accrual");
-    let floating_coupon = before / (10_000_000.0 * before_accrual);
     assert!(
-        (floating_coupon - 0.07).abs() < 0.002,
-        "before the extension the loan pays about SOFR + 300 = 7%: {floating_coupon}"
+        (before - 58_333.333_333_333_336).abs() < 1_666.666_666_666_666_7,
+        "before {before}"
     );
 }
 
@@ -538,7 +502,7 @@ fn an_extended_level_pay_slice_keeps_its_schedule_scaled_by_the_extended_fractio
     amortizing.asset_type = AssetType::CommercialMortgage { ltv: None };
     amortizing.amortization_term_months = Some(360);
     amortizing.balloon = Some(balloon(0.3, None));
-    let periods = periods(&cmbs(vec![amortizing]));
+    let periods = periods(&cmbs(vec![amortizing], TRANCHES_10M));
     let k = periods
         .iter()
         .position(|p| p.payment_date >= loan_maturity)
@@ -548,7 +512,8 @@ fn an_extended_level_pay_slice_keeps_its_schedule_scaled_by_the_extended_fractio
     // schedule one step on from the last regular one, scaled to the slice.
     let before = periods[k - 1].principal_collections.amount();
     let after = periods[k + 1].principal_collections.amount();
-    let expected = 0.3 * before * (1.0 + 0.08 / 12.0);
+    assert!((before - 8_410.510_838).abs() < 1.0, "{before}");
+    let expected = 2_539.974_273;
     assert!(
         (after - expected).abs() < 1.0,
         "the extended slice amortizes at 30% of the schedule: {after} vs {expected}"
@@ -570,7 +535,10 @@ fn a_balloon_default_books_the_loss_and_recovers_after_the_workout() {
         workout_months: 18,
     });
     // A second loan keeps the deal alive through the workout.
-    let periods = periods(&cmbs(vec![defaulting, loan("L2", maturity())]));
+    let periods = periods(&cmbs(
+        vec![defaulting, loan("L2", maturity())],
+        TRANCHES_20M,
+    ));
     let k = periods
         .iter()
         .position(|p| p.payment_date >= loan_maturity)
@@ -591,26 +559,18 @@ fn a_balloon_default_books_the_loss_and_recovers_after_the_workout() {
         .expect("the workout recovery is released");
     // The claim runs from the maturity payment date (calendar-adjusted) and
     // lands on the first payment date at or after 18 months later.
-    let due = periods[k]
-        .payment_date
-        .add_months(18)
-        .expect("valid date shift");
-    assert!(
-        periods[release].payment_date >= due
-            && periods[release].payment_date <= due.add_months(1).expect("valid date shift"),
-        "released 18 months after maturity ({due}): {}",
-        periods[release].payment_date
-    );
+    assert_eq!(periods[k].payment_date, d(2026, 1, 2));
+    assert_eq!(periods[release].payment_date, d(2027, 8, 2));
     assert!(
         (periods[release].recoveries.amount() - 2_100_000.0).abs() < 1e-6,
         "60% recovery on the 3.5M default: {}",
         periods[release].recoveries.amount()
     );
-    let total_recoveries: f64 = periods.iter().map(|p| p.recoveries.amount()).sum();
-    assert!(
-        (total_recoveries - 2_100_000.0).abs() < 1e-6,
-        "loss of 1.4M = 14% of the balloon"
-    );
+    for (i, period) in periods.iter().enumerate() {
+        if i != release {
+            assert_eq!(period.recoveries.amount(), 0.0);
+        }
+    }
 }
 
 /// DSCR on live terms: a floating SOFR + 300 loan at a flat 4.3% curve pays
@@ -635,7 +595,7 @@ fn dscr_uses_the_live_floating_coupon_and_the_amortization_schedule() {
         .base_date(close())
         .day_count(DayCount::Act360)
         .index_tenor(finstack_quant_core::dates::Tenor::quarterly())
-        .knots([(0.0, 1.0), (10.0, (-0.43_f64).exp())])
+        .knots([(0.0, 1.0), (10.0, 0.650_509_094_723_316_5)])
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -644,7 +604,7 @@ fn dscr_uses_the_live_floating_coupon_and_the_amortization_schedule() {
         .insert(sofr)
         .expect("insert market curve");
     let mut context = MetricContext::new(
-        Arc::new(cmbs(vec![floating])),
+        Arc::new(cmbs(vec![floating], TRANCHES_100M)),
         Arc::new(market.clone()),
         close(),
         usd(0.0),
@@ -654,7 +614,7 @@ fn dscr_uses_the_live_floating_coupon_and_the_amortization_schedule() {
         .calculate(&mut context)
         .expect("dscr");
     assert!(
-        (dscr - 8.0 / 7.3).abs() < 0.01,
+        (dscr - 1.095_890_410_958_904).abs() < 0.01,
         "8M NOI over 7.3% on 100M: {dscr}, not the spread-only 2.667"
     );
 
@@ -669,10 +629,10 @@ fn dscr_uses_the_live_floating_coupon_and_the_amortization_schedule() {
     amortizing.asset_type = AssetType::CommercialMortgage { ltv: None };
     amortizing.amortization_term_months = Some(360);
     amortizing.noi = Some(usd(1_200_000.0));
-    let r: f64 = 0.08 / 12.0;
-    let level_payment = 10_000_000.0 * r / (1.0 - (1.0 + r).powi(-360));
+
+    // Offline 360-month level-payment schedule at 8% on USD 10M.
     let mut context = MetricContext::new(
-        Arc::new(cmbs(vec![amortizing])),
+        Arc::new(cmbs(vec![amortizing], TRANCHES_10M)),
         Arc::new(market),
         close(),
         usd(0.0),
@@ -682,7 +642,7 @@ fn dscr_uses_the_live_floating_coupon_and_the_amortization_schedule() {
         .calculate(&mut context)
         .expect("dscr");
     assert!(
-        (dscr - 1_200_000.0 / (12.0 * level_payment)).abs() < 1e-6,
+        (dscr - 1.362_834_941_339_629).abs() < 1e-6,
         "NOI over twelve level payments: {dscr}"
     );
 }
@@ -693,13 +653,19 @@ fn dscr_uses_the_live_floating_coupon_and_the_amortization_schedule() {
 /// closing.
 #[test]
 fn a_loan_entering_default_is_specially_serviced_from_the_next_period() {
-    let mut dynamic = cmbs(vec![loan("L1", maturity()), loan("L2", maturity())]);
+    let mut dynamic = cmbs(
+        vec![loan("L1", maturity()), loan("L2", maturity())],
+        TRANCHES_20M,
+    );
     dynamic.fees = Some(fees(0.0, Some(25.0)));
     default_in_month(&mut dynamic, 6);
-    let mut from_closing = cmbs(vec![
-        serviced(loan("L1", maturity())),
-        serviced(loan("L2", maturity())),
-    ]);
+    let mut from_closing = cmbs(
+        vec![
+            serviced(loan("L1", maturity())),
+            serviced(loan("L2", maturity())),
+        ],
+        TRANCHES_20M,
+    );
     from_closing.fees = Some(fees(0.0, Some(25.0)));
     default_in_month(&mut from_closing, 6);
 
@@ -732,69 +698,63 @@ fn a_loan_entering_default_is_specially_serviced_from_the_next_period() {
 /// waterfall. Both are reported as fees paid.
 #[test]
 fn workout_and_liquidation_fees_come_off_collections_and_recoveries() {
-    let free = cmbs(vec![
-        loan("L1", maturity()),
-        serviced(loan("L2", maturity())),
-    ]);
-    let mut workout = cmbs(vec![
-        loan("L1", maturity()),
-        serviced(loan("L2", maturity())),
-    ]);
+    let free = cmbs(
+        vec![loan("L1", maturity()), serviced(loan("L2", maturity()))],
+        TRANCHES_20M,
+    );
+    let mut workout = cmbs(
+        vec![loan("L1", maturity()), serviced(loan("L2", maturity()))],
+        TRANCHES_20M,
+    );
     workout.fees = Some(special_servicing_fees(Some(1.0), None));
     let free_periods = periods(&free);
     let workout_periods = periods(&workout);
-    let l2_interest = 10_000_000.0 * 0.08 * accrual(close(), free_periods[0].payment_date);
-    let fee = workout_periods[0].fees_paid.amount();
+    // Hand ledger in USD for one month at 8% on each loan, with a
+    // workout fee of 1% on the second loan alone.
+    assert!((workout_periods[0].fees_paid.amount() - 666.666_666_666_666_6).abs() < 1e-6);
+    assert!((free_periods[0].interest_collections.amount() - 133_333.333_333_333_34).abs() < 1e-6);
     assert!(
-        (fee - 0.01 * l2_interest).abs() < 1e-6,
-        "1% of L2's interest: {fee} vs {}",
-        0.01 * l2_interest
-    );
-    assert!(
-        (free_periods[0].interest_collections.amount()
-            - workout_periods[0].interest_collections.amount()
-            - fee)
-            .abs()
-            < 1e-6,
-        "the fee comes out of the interest collections"
+        (workout_periods[0].interest_collections.amount() - 132_666.666_666_666_66).abs() < 1e-6
     );
 
-    let mut free = cmbs(vec![loan("L1", maturity()), loan("L2", maturity())]);
+    let mut free = cmbs(
+        vec![loan("L1", maturity()), loan("L2", maturity())],
+        TRANCHES_20M,
+    );
     default_in_month(&mut free, 1);
-    let mut liquidation = cmbs(vec![loan("L1", maturity()), loan("L2", maturity())]);
+    let mut liquidation = cmbs(
+        vec![loan("L1", maturity()), loan("L2", maturity())],
+        TRANCHES_20M,
+    );
     default_in_month(&mut liquidation, 1);
     liquidation.fees = Some(special_servicing_fees(None, Some(2.0)));
-    let free_recoveries: f64 = periods(&free)[..3]
-        .iter()
-        .map(|p| p.recoveries.amount())
-        .sum();
+    let free_periods = periods(&free);
     let liquidation_periods = periods(&liquidation);
-    let net_recoveries: f64 = liquidation_periods[..3]
-        .iter()
-        .map(|p| p.recoveries.amount())
-        .sum();
-    let fees: f64 = liquidation_periods[..3]
-        .iter()
-        .map(|p| p.fees_paid.amount())
-        .sum();
-    assert!(free_recoveries > 0.0);
+    let free_recoveries = free_periods[0].recoveries.amount();
+    let net_recoveries = liquidation_periods[0].recoveries.amount();
+    let fees = liquidation_periods[0].fees_paid.amount();
+    for p in &free_periods[1..3] {
+        assert_eq!(p.recoveries.amount(), 0.0);
+    }
+    for p in &liquidation_periods[1..3] {
+        assert_eq!(p.recoveries.amount(), 0.0);
+        assert_eq!(p.fees_paid.amount(), 0.0);
+    }
+    // One monthly default at 12% annual on USD 20M, immediate 50%
+    // recovery and a 2% liquidation fee on the recovery.
     assert!(
-        (net_recoveries - 0.98 * free_recoveries).abs() < 1e-6,
-        "2% of the proceeds: {net_recoveries} vs {}",
-        0.98 * free_recoveries
+        (free_recoveries - 105_962.410_353_189_77).abs() < 1e-6,
+        "{free_recoveries}"
     );
-    assert!((fees - 0.02 * free_recoveries).abs() < 1e-6, "{fees}");
+    assert!(
+        (net_recoveries - 103_843.162_146_125_98).abs() < 1e-6,
+        "{net_recoveries}"
+    );
+    assert!((fees - 2_119.248_207_063_795_5).abs() < 1e-6, "{fees}");
 }
 
 fn flat_curve(rate: f64) -> DiscountCurve {
-    DiscountCurve::builder("USD-YM")
-        .base_date(close())
-        .knots((0..=10).map(|i| (f64::from(i), (-rate * f64::from(i)).exp())))
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("curve")
+    DiscountCurve::flat("USD-YM", close(), rate, DayCount::Act365F).expect("curve")
 }
 
 /// Discounting the annual lost coupons on a flat 5% curve over five
@@ -821,13 +781,10 @@ fn yield_maintenance_discounts_the_lost_coupons_on_the_curve() {
     }
     .premium(1_000_000.0, 0.08, date, maturity, Some(&flat_curve(0.05)))
     .expect("premium");
-    let years = (maturity - date).whole_days() as f64 / 365.25;
-    assert!((undiscounted - 30_000.0 * years).abs() < 1e-6);
-    let ratio = discounted / undiscounted;
-    assert!(
-        (ratio - 0.866).abs() < 0.005,
-        "discounted premium is 13.4% below undiscounted: ratio {ratio}"
-    );
+    // Act/365.25 with 1,827 days remaining and USD 30,000 lost annually.
+    assert!((undiscounted - 150_061.601_642_710_48).abs() < 1e-6);
+    // ACT/365F discounting on five anniversaries and a 0.75-day ACT/365.25 stub at maturity.
+    assert!((discounted - 129_456.224_213_395).abs() < 1e-6);
     assert!(
         PrepaymentPenalty::YieldMaintenance {
             discount_curve_id: Some("USD-YM".into()),
@@ -883,7 +840,7 @@ fn yield_maintenance_floor_binds_when_rates_rise() {
 #[test]
 fn lockout_stops_the_deal_cpr_on_the_locked_loan() {
     let loan_maturity = d(2029, 1, 1);
-    let mut control = cmbs(vec![loan("L1", loan_maturity)]);
+    let mut control = cmbs(vec![loan("L1", loan_maturity)], TRANCHES_10M);
     control.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.20);
     let mut locked_loan = loan("L1", loan_maturity);
     locked_loan.prepayment_penalty = Some(PrepaymentPenalty::Lockout {
@@ -930,10 +887,8 @@ fn lockout_stops_the_deal_cpr_on_the_locked_loan() {
     let mut stepped = control;
     stepped.pool.assets = vec![stepped_loan];
     let stepped = periods(&stepped);
-    let prepaid = 10_000_000.0 - without[0].pool_balance.amount();
-    let premium =
-        stepped[0].interest_collections.amount() - without[0].interest_collections.amount();
-    assert!((premium - 0.05 * prepaid).abs() < 1e-6, "{premium}");
+    // 5% on the first month's USD 184,234.701262 prepayment.
+    assert!((stepped[0].interest_collections.amount() - 75_878.401_729_790_84).abs() < 1e-6);
     let (later, later_control) = stepped
         .iter()
         .zip(&without)

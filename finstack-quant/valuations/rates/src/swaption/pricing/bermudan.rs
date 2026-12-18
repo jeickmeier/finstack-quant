@@ -1132,6 +1132,15 @@ mod lsmc_diagnostics_tests {
                 let payment = &path.cashflows[0];
                 assert!(dates.contains(&payment.payment_date.expect("payment date")));
                 assert_eq!(payment.payment_time, Some(path.outcomes["exercise_time"]));
+                assert_eq!(payment.component, "cash_settlement");
+                assert_eq!(payment.amount.currency(), swaption.notional.currency());
+                assert!(
+                    (payment.amount.amount() - path.settlement.expect("settlement")).abs() < 1e-8
+                );
+                assert!(payment.discount_factor.expect("bank discount") > 0.0);
+                assert!(path.pv.is_finite() && path.pv > 0.0);
+                // The captured path ties its own fields together: the
+                // reported PV is the settlement at its bank discount.
                 let discounted =
                     payment.amount.amount() * payment.discount_factor.expect("bank discount");
                 assert!((discounted - path.pv).abs() <= 1e-12 * path.pv.max(1.0));
@@ -1213,7 +1222,6 @@ mod lsmc_diagnostics_tests {
         let model = &mut swaption.instrument_pricing_overrides.model_config;
         model.hw1f_mean_reversion = Some(0.03);
         model.hw1f_sigma = Some(0.012);
-        model.mc_paths = Some(32);
 
         // Curve ends at 1Y with `ExtrapolationPolicy::Error`, well short of the
         // swaption's maturity, so `ModelDiscountCurve::get_df` returns an
@@ -1221,7 +1229,7 @@ mod lsmc_diagnostics_tests {
         let short_curve = DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .knots([(0.0, 1.0), (1.0, (-0.03_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 0.970_445_533_548_508_2)])
             .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Error)
             .build()

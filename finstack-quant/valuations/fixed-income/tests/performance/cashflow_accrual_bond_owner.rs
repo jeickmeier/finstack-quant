@@ -27,35 +27,40 @@ fn actual_windowed_bond_record() -> Value {
         .expect("full signed schedule");
     let events = BondValuator::exercise_event_dates(&schedule);
     let right = &bond.call_put.as_ref().expect("call schedule").calls[0];
-    let dates = BondValuator::exercise_candidates(
-        right.start.max(as_of),
-        right.end.min(bond.maturity),
-        &events,
-    );
+    let dates = BondValuator::exercise_candidates(right.start, right.end, &events);
     assert!(
         dates.len() > 20,
         "windowed consumer must issue repeated queries"
     );
     assert!(dates.windows(2).all(|pair| pair[0] < pair[1]));
     let cfg = bond.accrual_config();
-    let query_record = support::queries(&schedule, &cfg, &dates);
+    let references = support::references();
+    let query_record = support::queries(&schedule, &cfg, &dates, &references.bond_calls);
     let index = finstack_quant_cashflows::accrual::AccrualIndex::build(&schedule, &cfg)
         .expect("actual claim index");
     let discount = market
         .get_discount(&bond.discount_curve_id)
         .expect("discount");
+    assert_eq!(dates.len(), references.bond_calls.len());
     let claims: Vec<_> = dates.iter().enumerate().map(|(ordinal, &date)| {
         let ai = index
             .accrued_at(date)
             .expect("selector-date accrued claim")
             .amount();
-        let expected_ai = support::expected_linear(&schedule, date);
+        let reference = &references.bond_calls[ordinal];
+        let expected_ai = reference.cash_usd;
         support::close(ai, expected_ai, support::AI_BOUND_USD);
         let time = discount.day_count().year_fraction(as_of, date, DayCountContext::default()).expect("exercise time");
+        // The production Hull-White grid includes each exercise date.
+        let step = tree.time_grid().iter().position(|&t| (t-time).abs() < 1e-12)
+            .expect("exercise date present on the prepared grid");
+        let actual = valuator.call_vec[step].expect("call at selector date");
+        let expected = reference.dirty_usd.expect("bond dirty call reference");
+        support::close(actual, expected, support::AI_BOUND_USD);
         json!({
             "ordinal": ordinal, "date": date.to_string(), "curve_time": support::scalar(time),
             "cash_accrued": support::scalar(ai), "independent_cash_accrued": support::scalar(expected_ai),
-            "clean_call_principal": support::scalar(100.0), "dirty_call_before_grid_mapping": support::scalar(100.0 + ai),
+            "actual_stored_call": support::scalar(actual), "independent_dirty_call": support::scalar(expected),
         })
     }).collect();
     let grid: Vec<_> = tree
@@ -76,14 +81,7 @@ fn actual_windowed_bond_record() -> Value {
             "outstanding_principal": support::scalar(valuator.outstanding_principal_vec[step])})
         })
         .collect();
-    assert!(
-        valuator
-            .call_vec
-            .iter()
-            .filter(|call| call.is_some())
-            .count()
-            > 20
-    );
+    assert_eq!(valuator.call_vec.iter().flatten().count(), dates.len());
     let prepared_price = prepared.price(0.0).expect("prepared zero-OAS price").amount;
     let public_price = fi::bond::pricing::quote_conversions::price_from_oas(
         &bond,

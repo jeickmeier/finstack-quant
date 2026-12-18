@@ -1,8 +1,7 @@
 //! References in tests/golden/calibration.R and tests/golden/calibration.py.
 use super::*;
-use crate::{ForecastActual, ForecastPoint, Release};
+use crate::{ForecastActual, ForecastPoint};
 use finstack_quant_core::Result;
-use finstack_quant_core::math::stats::LeastSquares;
 
 fn pair() -> ModelConfidenceSetSpec {
     let mut s = model_confidence_set_example();
@@ -113,7 +112,6 @@ fn plus_one_tail_at_the_exact_rejection_boundary() -> Result<()> {
 #[test]
 fn resolved_small_gaps_keep_the_same_elimination_sequence() -> Result<()> {
     let mut s = model_confidence_set_example();
-    let reference = model_confidence_set(&s)?;
     for a in &mut s.evaluation.actuals {
         a.value *= 1e-20;
     }
@@ -121,11 +119,18 @@ fn resolved_small_gaps_keep_the_same_elimination_sequence() -> Result<()> {
         p.value = p.value.map(|v| v * 1e-20);
     }
     let fit = model_confidence_set(&s)?;
-    assert_eq!(fit.groups[0].retained, reference.groups[0].retained);
-    for (got, want) in fit.groups[0].tests.iter().zip(&reference.groups[0].tests) {
-        assert_eq!(got.eliminated, want.eliminated);
-        assert_eq!(got.p_value, want.p_value);
-        assert!((got.statistic - want.statistic).abs() < 1e-11);
+    // The independent resampling controls from golden/calibration.py are dimensionless.
+    assert_eq!(fit.groups.len(), 1);
+    let group = &fit.groups[0];
+    assert_eq!(group.retained, ["analyst", "trend"]);
+    assert_eq!(group.tests.len(), 2);
+    for (got, (eliminated, statistic, p)) in group.tests.iter().zip([
+        (Some("flat"), 13.877962935095411, 0.005),
+        (None, 0.9554287187944728, 0.45),
+    ]) {
+        assert_eq!(got.eliminated.as_deref(), eliminated);
+        assert_eq!(got.p_value, p);
+        assert!((got.statistic - statistic).abs() < 1e-11);
     }
     Ok(())
 }
@@ -260,98 +265,129 @@ fn quantile_corrections_are_asymmetric_and_never_reorder_crossings() -> Result<(
 // retain their original training history, always predicting with the same lag.
 #[test]
 fn juniper_lag_only_recalibration_matches_independent_qr_replay() -> Result<()> {
+    // Frozen independently using expanding NumPy SVD regressions, with
+    // the first-release labels, holdout and type-7 quantiles of calibration.R.
+    // All scores remain in decimal growth units (1e-11 covers QR roundoff).
     #[derive(serde::Deserialize)]
     struct Fixture {
-        releases: Vec<Release>,
+        actuals: Vec<ForecastActual>,
+        archive: Vec<Archive>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Archive {
+        lag: usize,
+        submitted: Vec<Submission>,
+        cases: Vec<Case>,
+        width: f64,
+        pinball: [f64; 2],
+    }
+    #[derive(serde::Deserialize)]
+    struct Submission {
+        id: String,
+        period: i32,
+        end: i32,
+        cutoff: i32,
+        base: String,
+        base_period: i32,
+        value: f64,
+    }
+    #[derive(serde::Deserialize)]
+    struct Case {
+        count: usize,
+        id: String,
+        cutoff: i32,
+        delay: Option<(String, i32)>,
+        value: f64,
+        p10: f64,
+        p90: f64,
     }
     let source: Fixture =
-        serde_json::from_str(include_str!("../../examples/quarterly_borrower.json")).unwrap();
-    let mut releases = source
-        .releases
-        .iter()
-        .filter(|r| r.entity == "macro" && r.name == "output" && r.period <= 8102)
-        .collect::<Vec<_>>();
-    releases.sort_by_key(|r| (r.period, r.available));
-    releases.dedup_by_key(|r| r.period);
-    let y: Vec<_> = releases.iter().map(|r| r.value).collect();
-    for (lag, width, loss) in [
-        (1, 4.095267776985307, 0.2985995284782061),
-        (2, 4.310647517048533, 0.3079616615075618),
-    ] {
-        let mut covered = 0;
-        let mut widths = 0.;
-        let mut pinball = 0.;
-        for t in 52..63 {
-            let mut spec = recalibrate_example();
-            let archive = &mut spec.archive;
-            let mut window = archive.schedule[0].clone();
-            archive.schedule.clear();
-            archive.forecasts.clear();
-            spec.vintages.clear();
-            spec.window = 64;
-            archive.as_of = releases[t].period_end - 1;
-            archive.actuals = releases
-                .iter()
-                .enumerate()
-                .map(|(i, r)| ForecastActual {
-                    id: r.id.clone(),
-                    issuer: window.issuer.clone(),
-                    target: "output".into(),
-                    period: r.period,
-                    value: r.value,
-                    available: if lag == 2 && i + 1 == t {
-                        archive.as_of + 1
-                    } else {
-                        r.available
-                    },
-                })
-                .collect();
-            for j in 12 + lag..=t {
-                let r = releases[j];
-                let n = if j == t { j + 1 - lag } else { j };
-                let fit = LeastSquares::fit(&y[..n - lag], 1, &y[lag..n], true, None)?;
-                let beta = fit.coefficients();
-                window.id = r.id.clone();
-                window.target = "output".into();
-                window.unit = "decimal".into();
-                window.origin = r.period;
-                window.period = r.period;
-                window.origin_end = r.period_end;
-                window.period_end = r.period_end;
-                window.cutoff = r.period_end - 1;
-                window.decision = r.period_end;
-                archive.schedule.push(window.clone());
-                archive.forecasts.push(ForecastPoint {
-                    schedule_id: window.id.clone(),
-                    model: archive.models[0].clone(),
-                    issued: window.cutoff,
-                    value: Some(beta[0] + beta[1] * y[j - lag]),
-                    steps: Some(lag),
-                    base_id: Some(releases[j - lag].id.clone()),
-                    base_period: Some(releases[j - lag].period),
-                    ..ForecastPoint::default()
-                });
-                spec.vintages.push(CalibrationVintage {
-                    schedule_id: window.id.clone(),
-                    feeds: vec![CalibrationFeed {
-                        name: "orders".into(),
-                        months: [false; 3],
-                        lag,
-                    }],
-                });
-            }
-            spec.schedule_id = window.id.clone();
-            let adjusted = recalibrate(&spec)?.adjusted.unwrap();
-            let (lo, hi) = (adjusted.p10.unwrap(), adjusted.p90.unwrap());
-            covered += usize::from((lo..=hi).contains(&y[t]));
-            widths += hi - lo;
-            for (p, endpoint) in [(0.1, lo), (0.9, hi)] {
-                pinball += crate::evaluation::scoring::pinball(p, endpoint, y[t])?;
-            }
+        serde_json::from_str(include_str!("../../tests/data/quarterly_lag_archive.json")).unwrap();
+    assert_eq!(source.archive.len(), 2);
+    for panel in source.archive {
+        let lag = panel.lag;
+        let mut spec = recalibrate_example();
+        let mut window = spec.archive.schedule[0].clone();
+        spec.archive.schedule.clear();
+        spec.archive.forecasts.clear();
+        spec.vintages.clear();
+        spec.window = 64;
+        spec.archive.actuals = source.actuals.clone();
+        let mut evaluation = spec.archive.clone();
+        evaluation.as_of = 20500;
+        // Evaluate paired submissions before and after interval calibration.
+        evaluation.models.push("submitted".into());
+        for item in panel.submitted {
+            window.id = item.id.clone();
+            window.target = "output".into();
+            window.unit = "decimal".into();
+            window.origin = item.period;
+            window.period = item.period;
+            window.origin_end = item.end;
+            window.period_end = item.end;
+            window.decision = item.end;
+            window.cutoff = item.cutoff;
+            spec.archive.schedule.push(window.clone());
+            spec.archive.forecasts.push(ForecastPoint {
+                schedule_id: item.id.clone(),
+                model: "analyst".into(),
+                issued: item.cutoff,
+                value: Some(item.value),
+                steps: Some(lag),
+                base_id: Some(item.base),
+                base_period: Some(item.base_period),
+                ..ForecastPoint::default()
+            });
+            spec.vintages.push(CalibrationVintage {
+                schedule_id: item.id,
+                feeds: vec![CalibrationFeed {
+                    name: "orders".into(),
+                    months: [false; 3],
+                    lag,
+                }],
+            });
         }
-        assert_eq!(covered, 6);
-        assert!((100. * widths / 11. - width).abs() < 1e-9);
-        assert!((100. * pinball / 22. - loss).abs() < 1e-9);
+        for case in panel.cases {
+            let mut request = spec.clone();
+            request.schedule_id = case.id;
+            request.vintages.truncate(case.count);
+            let archive = &mut request.archive;
+            archive.as_of = case.cutoff;
+            archive.schedule.truncate(case.count);
+            archive.forecasts.truncate(case.count);
+            archive.forecasts.last_mut().unwrap().value = Some(case.value);
+            if let Some((id, day)) = case.delay {
+                archive
+                    .actuals
+                    .iter_mut()
+                    .find(|r| r.id == id)
+                    .unwrap()
+                    .available = day;
+            }
+            evaluation
+                .schedule
+                .push(archive.schedule.last().unwrap().clone());
+            evaluation.forecasts.push(ForecastPoint {
+                model: "submitted".into(),
+                ..archive.forecasts.last().unwrap().clone()
+            });
+            let adjusted = recalibrate(&request)?.adjusted.unwrap();
+            assert!((adjusted.p10.unwrap() - case.p10).abs() < 1e-11);
+            assert!((adjusted.p90.unwrap() - case.p90).abs() < 1e-11);
+            evaluation.forecasts.push(adjusted);
+        }
+        let report = crate::evaluate_forecasts(&evaluation)?;
+        let group = &report.summaries[0];
+        assert_eq!(group.matched, 11);
+        let scores = &group.scores["analyst"];
+        let interval = scores.interval.unwrap();
+        assert_eq!(interval.count, 11);
+        assert!((interval.coverage - 0.5454545454545454).abs() < 1e-11);
+        assert!((interval.width - panel.width).abs() < 1e-11);
+        assert_eq!(scores.quantiles.len(), 2);
+        for (score, expected) in scores.quantiles.iter().zip(panel.pinball) {
+            assert!((score.pinball - expected).abs() < 1e-11);
+        }
     }
     Ok(())
 }

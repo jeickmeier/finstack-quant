@@ -40,28 +40,13 @@ proptest! {
             results_vec.push(results);
         }
 
-        // All results should be identical
-        for i in 1..results_vec.len() {
-            let period_q1 = PeriodId::quarter(2025, 1).expect("valid period fixture");
-            let period_q2 = PeriodId::quarter(2025, 2).expect("valid period fixture");
-
-            prop_assert_eq!(
-                results_vec[0].get("revenue", &period_q1),
-                results_vec[i].get("revenue", &period_q1),
-                "Revenue Q1 not deterministic on iteration {}", i
-            );
-
-            prop_assert_eq!(
-                results_vec[0].get("gross_profit", &period_q1),
-                results_vec[i].get("gross_profit", &period_q1),
-                "Gross profit Q1 not deterministic on iteration {}", i
-            );
-
-            prop_assert_eq!(
-                results_vec[0].get("gross_profit", &period_q2),
-                results_vec[i].get("gross_profit", &period_q2),
-                "Gross profit Q2 not deterministic on iteration {}", i
-            );
+        for (q, expected_revenue) in [(1, revenue_q1), (2, revenue_q2)] {
+            let period = PeriodId::quarter(2025, q).unwrap();
+            let first = results_vec[0].get("gross_profit", &period).expect("profit");
+            for run in &results_vec {
+                prop_assert_eq!(run.get("revenue", &period), Some(expected_revenue));
+                prop_assert_eq!(run.get("gross_profit", &period), Some(first));
+            }
         }
     }
 
@@ -124,8 +109,8 @@ proptest! {
         for q in 2..=4 {
             let period = PeriodId::quarter(2025, q).expect("valid period fixture");
             prop_assert_eq!(
-                results1.get("revenue", &period),
-                results2.get("revenue", &period),
+                results1.get("revenue", &period).expect("seeded revenue"),
+                results2.get("revenue", &period).expect("replayed revenue"),
                 "Forecast not deterministic for Q{}", q
             );
         }
@@ -148,13 +133,36 @@ proptest! {
         let mut evaluator = Evaluator::new();
         let results = evaluator.evaluate(&model).unwrap();
 
-        // Verify growth rate is applied correctly
+        // Any positive growth on a positive level raises revenue.
         let q1_value = results.get("revenue", &PeriodId::quarter(2025, 1).expect("valid period fixture")).unwrap();
         let q2_value = results.get("revenue", &PeriodId::quarter(2025, 2).expect("valid period fixture")).unwrap();
 
-        let expected_q2 = q1_value * (1.0 + growth_rate);
-        let diff = (q2_value - expected_q2).abs();
+        prop_assert_eq!(q1_value, base_value);
+        prop_assert!(q2_value > q1_value);
+    }
+}
 
-        prop_assert!(diff < 0.01, "Growth calculation incorrect: expected {}, got {}", expected_q2, q2_value);
+/// Independent two-quarter amounts for 60% variable cost, plus two
+/// quarterly growth cases in the range covered by the properties above.
+#[test]
+fn gross_profit_and_growth_levels() {
+    for (base, growth, revenue, profit) in [
+        (100_000., 0.05, [100_000., 105_000.], [40_000., 42_000.]),
+        (125_000., 0.12, [125_000., 140_000.], [50_000., 56_000.]),
+    ] {
+        let mut builder = ModelBuilder::new("forecast-levels");
+        builder.periods("2025Q1..Q2", Some("2025Q1")).unwrap();
+        builder.value_scalar("revenue", &[(PeriodId::quarter(2025, 1).unwrap(), base)]);
+        builder.forecast("revenue", ForecastSpec::growth(growth));
+        builder.compute("cogs", "revenue * 0.6").unwrap();
+        builder.compute("gross_profit", "revenue - cogs").unwrap();
+        let result = Evaluator::new()
+            .evaluate(&builder.build().unwrap())
+            .unwrap();
+        for ((quarter, sales), income) in [1, 2].into_iter().zip(revenue).zip(profit) {
+            let p = PeriodId::quarter(2025, quarter).unwrap();
+            assert!((result.get("revenue", &p).unwrap() - sales).abs() < 1e-9);
+            assert!((result.get("gross_profit", &p).unwrap() - income).abs() < 1e-9);
+        }
     }
 }

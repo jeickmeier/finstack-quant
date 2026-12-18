@@ -14,7 +14,7 @@ fn base_context() -> MarketContext {
     let swap = sample_swap(PayReceive::Receive);
     add_series(
         super::common::base_context(),
-        &price_series(&swap, 4_900.0, 5.0),
+        &price_series(&swap, RISING_4900),
     )
 }
 
@@ -498,7 +498,7 @@ fn test_dv01_matches_bump_and_reprice() {
 fn test_dv01_at_maturity_is_zero() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
-    let prices = price_series(&swap, 5_000.0, 3.0);
+    let prices = price_series(&swap, CLOSE_UP_3);
     let ctx = add_series(base_context(), &prices);
 
     // Act
@@ -629,7 +629,7 @@ fn test_all_metrics_mid_period() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::weekly();
-    let prices = price_series(&swap, 5_000.0, 5.0);
+    let prices = price_series(&swap, CLOSE_UP_5);
     let ctx = add_series(
         add_unitless(base_context(), format!("{}_IMPL_VOL", UNDERLYING_ID), 0.23),
         &prices,

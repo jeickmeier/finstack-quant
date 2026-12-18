@@ -128,20 +128,20 @@ fn dynamic_variance_recovers_units_from_poor_starts() -> Result<()> {
     spec.x = vec![1.; 11];
     spec.process_variance = vec![0.];
     spec.initial_covariance = vec![0.];
-    for scale in [1e6, 1., 1e-6] {
+    for (scale, variance, likelihood, tol) in [
+        (1000000.0, 1000000000000.0, -152.3444909116895, 10000.0),
+        (1.0, 1.0, -14.189385332046726, 1e-08),
+        (1e-06, 1e-12, 123.96572024759601, 1e-20),
+    ] {
         spec.y = (0..10)
             .map(|i| Some(if i % 2 == 0 { scale } else { -scale }))
             .chain([None])
             .collect();
-        for start in [1., scale * scale] {
+        for start in [1., variance] {
             spec.measurement_variance = start;
             let fit = dynamic_regression(&spec)?;
-            near(fit.measurement_variance / (scale * scale), 1., 1e-8);
-            near(
-                fit.states.log_likelihood,
-                -5. * (libm::log(std::f64::consts::TAU * scale * scale) + 1.),
-                1e-10,
-            );
+            near(fit.measurement_variance, variance, tol);
+            near(fit.states.log_likelihood, likelihood, 1e-10);
         }
     }
     spec.y = vec![Some(2.); 11];
@@ -184,19 +184,19 @@ fn rank_one_projection_uses_the_same_noise_and_gain() -> Result<()> {
     };
     let fit = dynamic_regression(&spec)?;
     near(fit.variance[0], 1.01, 1e-12);
-    near(fit.variance[2], 0.01 + 1. / 101., 1e-12);
-    near(fit.predicted[2], 1. / 1.01, 1e-12);
+    near(fit.variance[2], 0.0199009900990099, 1e-12);
+    near(fit.predicted[2], 0.9900990099009901, 1e-12);
     for b in &fit.states.filtered_mean[..4] {
-        near(*b, 1. / 1.01, 1e-12);
+        near(*b, 0.9900990099009901, 1e-12);
     }
     for v in &fit.states.filtered_covariance[..8] {
-        near(*v, 1. / 101., 1e-12);
+        near(*v, 0.009900990099009901, 1e-12);
     }
     for b in fit.states.smoothed_mean {
-        near(b, 3. / 2.01, 1e-12);
+        near(b, 1.492537313432836, 1e-12);
     }
     for v in fit.states.smoothed_covariance {
-        near(v, 1. / 201., 1e-12);
+        near(v, 0.004975124378109453, 1e-12);
     }
     let mut first = spec;
     first.y[2] = None;
@@ -255,28 +255,31 @@ fn state_design_needs_variation_within_each_state() -> Result<()> {
 fn changing_exposure_matches_batch_likelihood_in_two_units() -> Result<()> {
     let mut spec = fitted_regression_example();
     spec.x = vec![1.; 10];
-    for unit in [1., 1e6] {
+    for (unit, measurement, process, likelihood, tolerance) in [
+        (
+            1.,
+            0.4766579291422691,
+            1.9962487296975147,
+            -19.097581465849522,
+            2e-6,
+        ),
+        (
+            1e6,
+            476657929142.2691,
+            1996248729697.5146,
+            -157.25268704549225,
+            2e6,
+        ),
+    ] {
         spec.y = [1., 2., 1., 4., 3., 5., 6., 7., 6., 9.]
             .into_iter()
             .map(|v| Some(unit * v))
             .collect();
         spec.initial_covariance[0] = unit * unit;
         let fit = dynamic_regression(&spec)?;
-        near(
-            fit.measurement_variance / (unit * unit),
-            0.4766579291422691,
-            2e-6,
-        );
-        near(
-            fit.process_variance[0] / (unit * unit),
-            1.9962487296975147,
-            2e-6,
-        );
-        near(
-            fit.states.log_likelihood + 10. * libm::log(unit),
-            -19.097581465849522,
-            1e-10,
-        );
+        near(fit.measurement_variance, measurement, tolerance);
+        near(fit.process_variance[0], process, tolerance);
+        near(fit.states.log_likelihood, likelihood, 1e-10);
     }
     Ok(())
 }

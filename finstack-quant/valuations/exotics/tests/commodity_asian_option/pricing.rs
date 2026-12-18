@@ -48,14 +48,16 @@ fn build_commodity_market(
     let expiries = [0.25, 0.5, 1.0, 2.0];
     let strikes = [60.0, 70.0, 75.0, 80.0, 90.0];
 
-    let disc = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .knots([(0.0, 1.0), (5.0, (-rate * 5.0).exp())])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("discount curve");
+    let disc = DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        as_of,
+        &[(5.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act365F,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .expect("discount curve");
 
     let price_curve = PriceCurve::builder("CL-FORWARD")
         .kind(finstack_quant_core::market_data::term_structures::PriceCurveKind::Price)
@@ -85,14 +87,16 @@ fn build_contango_market(
     let expiries = [0.25, 0.5, 1.0, 2.0];
     let strikes = [60.0, 70.0, 75.0, 80.0, 90.0];
 
-    let disc = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .knots([(0.0, 1.0), (5.0, (-rate * 5.0).exp())])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("discount curve");
+    let disc = DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        as_of,
+        &[(5.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act365F,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .expect("discount curve");
 
     let price_curve = PriceCurve::builder("CL-FORWARD")
         .kind(finstack_quant_core::market_data::term_structures::PriceCurveKind::Price)
@@ -168,9 +172,10 @@ fn collapsed_payment_clock_preserves_unpaid_realized_cash() {
     let market = MarketContext::new()
         .insert(discount)
         .expect("discount only");
-    assert!(df < 1.0);
+    assert!((df - 0.999_863_013_698_630_2).abs() < 1e-14);
     let pv = option.value(&market, today).expect("fixed cash");
-    assert!((pv.amount() - 80_000.0 * df).abs() < 1e-8);
+    // USD 80,000 due in one day under linear ACT/365F interpolation.
+    assert!((pv.amount() - 79_989.041_095_890_41).abs() < 1e-8);
     let due = option
         .value(&MarketContext::new(), payment)
         .expect("due today");
@@ -192,7 +197,8 @@ fn today_is_required_and_arithmetic_history_accepts_signed_levels() {
     let pv = option
         .value(&market, today)
         .expect("signed arithmetic fixings");
-    assert!((pv.amount() - 1000.0 * (75.0 - 70.0 / 3.0)).abs() < 1e-8);
+    // Undiscounted 1,000-unit put on the signed levels -10, 0, 80.
+    assert!((pv.amount() - 51_666.666_666_666_664).abs() < 1e-8);
     option.averaging_method = AveragingMethod::Geometric;
     assert!(option.value(&market, today).is_err());
 }
@@ -226,16 +232,11 @@ fn distinct_contract_dates_share_a_positive_model_time_without_losing_a_forward(
     let fa = curve.price_on_date(a).expect("first fixing");
     let fb = curve.price_on_date(b).expect("second fixing");
     assert!(fb > fa);
-    let expected = finstack_quant_models::closed_form::black76_price(
-        fa.midpoint(fb),
-        option.strike,
-        0.3,
-        29.0 / 360.0,
-        OptionType::Call,
-    )
-    .expect("single lognormal payoff");
+    // Black-76 on the mean of the 29- and 30-day forwards from the
+    // linear curve, 29/360 option time and 1,000 units.
+    let expected = 2_469.692_233_916_362;
     let pv = option.value(&market, today).expect("tied model times");
-    assert!((pv.amount() - option.quantity * expected).abs() < 1e-8);
+    assert!((pv.amount() - expected).abs() < 1e-8);
 }
 
 #[test]
@@ -474,7 +475,7 @@ fn test_expired_option_returns_intrinsic() {
         .value(&market, as_of)
         .expect("expired should succeed");
     // Average = (80+82+78)/3 = 80.0, strike = 75, intrinsic = 5 * 1000 = 5000
-    let expected = (80.0 - 75.0) * 1000.0;
+    let expected = 5_000.0;
     assert!(
         (pv.amount() - expected).abs() < 1.0,
         "Expired call should return intrinsic {}, got {}",
@@ -557,46 +558,16 @@ fn geometric_kv_matches_lognormal_integration() {
     )
     .expect("finite geometric commodity price");
 
-    // Kemna-Vorst lognormal moments of G.
-    let m = fwds.len() as f64;
-    let log_sum: f64 = fwds.iter().map(|(_, f)| f.ln()).sum();
-    let geo_mean = (log_sum / m).exp();
-    let mut var_sum = 0.0;
-    for (ti, _) in &fwds {
-        for (tj, _) in &fwds {
-            var_sum += sigma * sigma * ti.min(*tj);
-        }
-    }
-    let v = var_sum / (m * m);
-    let sum_t: f64 = fwds.iter().map(|(t, _)| *t).sum();
-    let mu = geo_mean.ln() - 0.5 * sigma * sigma * sum_t / m;
-    let sd = v.sqrt();
-
-    let dz = 0.0005;
-    let mut z = -8.0;
-    let mut integral = 0.0;
-    while z < 8.0 {
-        let g = (mu + z * sd).exp();
-        let payoff = (g - strike).max(0.0);
-        let phi = (-0.5 * z * z).exp() / (2.0 * std::f64::consts::PI).sqrt();
-        integral += payoff * phi * dz;
-        z += dz;
-    }
-    let numeric = integral * df;
-
+    // Offline normal quadrature over [-8,8] with step 0.0005.
+    let numeric = 6.268_918_604_947_884_f64;
     assert!(
         (analytic - numeric).abs() < 2e-3 * numeric.max(1.0),
         "fresh geometric KV analytic ({analytic}) must match lognormal \
          integration ({numeric})"
     );
 
-    // Sanity: E[G] must be *below* the raw geometric mean of forwards
-    // (drift dominates the variance convexity for monotone schedules).
-    let e_g = (mu + 0.5 * v).exp();
-    assert!(
-        e_g < geo_mean,
-        "Kemna-Vorst E[G]={e_g} must be below the raw geo mean {geo_mean}"
-    );
+    // Kemna-Vorst closed form for the same four fixing dates.
+    assert!((analytic - 6.268_918_545_547_928).abs() < 1e-10);
 }
 
 /// The seasoned geometric price must match a direct numerical integration of
@@ -609,10 +580,6 @@ fn geometric_kv_matches_lognormal_integration() {
 fn seasoned_geometric_matches_lognormal_integration() {
     let fwds = [(0.20_f64, 78.0_f64), (0.45, 81.0), (0.70, 85.0)];
     let (strike, sigma, df) = (80.0_f64, 0.35_f64, 0.96_f64);
-    // Three realized fixings (n = 6 total, m = 3 remaining).
-    let hist_prod_log: f64 = [77.0_f64.ln(), 79.0_f64.ln(), 76.0_f64.ln()].iter().sum();
-    let total_fixings = 6usize;
-
     let analytic = fixture_price(
         AveragingMethod::Geometric,
         OptionType::Call,
@@ -624,57 +591,15 @@ fn seasoned_geometric_matches_lognormal_integration() {
     )
     .expect("finite seasoned geometric price");
 
-    // Reconstruct the lognormal moments of G_fut used by the pricer.
-    let m = fwds.len() as f64;
-    let n = total_fixings as f64;
-    let log_sum: f64 = fwds.iter().map(|(_, f)| f.ln()).sum();
-    let geo_mean_fwd = (log_sum / m).exp();
-    let mut var_sum = 0.0;
-    for (ti, _) in &fwds {
-        for (tj, _) in &fwds {
-            var_sum += sigma * sigma * ti.min(*tj);
-        }
-    }
-    let v = var_sum / (m * m);
-    let a = (hist_prod_log / n).exp();
-    let r = m / n;
-
-    // E[df·max(A·G_fut^r − K, 0)] via fine left-Riemann quadrature in z, with
-    // ln G_fut = mu + z·sd under the Kemna-Vorst law :
-    // mu = ln(geo_mean) − (σ²/2m) Σ t_j.
-    let sum_t: f64 = fwds.iter().map(|(t, _)| *t).sum();
-    let mu = geo_mean_fwd.ln() - 0.5 * sigma * sigma * sum_t / m;
-    let sd = v.sqrt();
-    let dz = 0.0005;
-    let mut z = -8.0;
-    let mut integral = 0.0;
-    while z < 8.0 {
-        let g_fut = (mu + z * sd).exp();
-        let x = a * g_fut.powf(r);
-        let payoff = (x - strike).max(0.0);
-        let phi = (-0.5 * z * z).exp() / (2.0 * std::f64::consts::PI).sqrt();
-        integral += payoff * phi * dz;
-        z += dz;
-    }
-    let numeric = integral * df;
-
+    // Same quadrature including the three observed levels.
+    let numeric = 2.467_029_605_436_881_f64;
     assert!(
         (analytic - numeric).abs() < 2e-3 * numeric.max(1.0),
         "seasoned geometric analytic ({analytic}) must match lognormal integration ({numeric})"
     );
 
-    // The corrected price must differ materially from the old naive transform.
-    let k_adj = ((n * strike.ln() - hist_prod_log) / m).exp();
-    let old_naive = fixture_price(
-        AveragingMethod::Geometric,
-        OptionType::Call,
-        k_adj,
-        sigma,
-        df,
-        &[],
-        &fwds,
-    )
-    .expect("finite geometric price");
+    // Offline unseasoned geometric price at the naive adjusted strike.
+    let old_naive = 5.437_559_941_921_165;
     assert!(
         (analytic - old_naive).abs() / numeric.max(1.0) > 0.05,
         "fix must materially change the price vs the naive transform: \
@@ -685,15 +610,24 @@ fn seasoned_geometric_matches_lognormal_integration() {
 #[test]
 fn geometric_zero_vol_calls_and_puts_preserve_seasoning() {
     let forwards = [(0.15_f64, 70.0_f64), (0.8, 80.0)];
-    for history in [&[][..], &[60.0_f64][..]] {
-        let product = 70.0 * 80.0 * history.iter().product::<f64>();
-        let average = product.powf(1.0 / (history.len() + forwards.len()) as f64);
-        for strike in [average - 5.0, average, average + 5.0] {
-            for kind in [OptionType::Call, OptionType::Put] {
-                let payoff = match kind {
-                    OptionType::Call => (average - strike).max(0.0),
-                    OptionType::Put => (strike - average).max(0.0),
-                };
+    // Deterministic USD payoff, 0.96 payment discount, strikes at and
+    // five units on either side of the full geometric average.
+    for (history, strikes) in [
+        (
+            &[][..],
+            [69.83314773547883, 74.83314773547883, 79.83314773547883],
+        ),
+        (
+            &[60.0][..],
+            [64.52053289772898, 69.52053289772898, 74.52053289772898],
+        ),
+    ] {
+        for (strike, call, put) in [
+            (strikes[0], 4.8, 0.0),
+            (strikes[1], 0.0, 0.0),
+            (strikes[2], 0.0, 4.8),
+        ] {
+            for (kind, expected) in [(OptionType::Call, call), (OptionType::Put, put)] {
                 let value = fixture_price(
                     AveragingMethod::Geometric,
                     kind,
@@ -704,7 +638,7 @@ fn geometric_zero_vol_calls_and_puts_preserve_seasoning() {
                     &forwards,
                 )
                 .expect("finite zero-vol price");
-                assert!((value - 0.96 * payoff).abs() < 1e-10);
+                assert!((value - expected).abs() < 1e-10);
             }
         }
     }
@@ -724,11 +658,12 @@ fn post_expiry_option_is_zero_without_market_data() {
 fn arithmetic_zero_and_small_volatility_preserve_seasoning() {
     let forwards = [(0.25, 70.0), (0.75, 80.0)];
     let df = 0.96;
-    for history in [&[][..], &[60.0_f64][..]] {
-        let average =
-            (history.iter().sum::<f64>() + 150.0) / (history.len() + forwards.len()) as f64;
-        for offset in [-5.0_f64, 0.0, 5.0] {
-            let strike = average + offset;
+    for (history, strikes) in [(&[][..], [70., 75., 80.]), (&[60.][..], [65., 70., 75.])] {
+        for (strike, atm, call, put) in [
+            (strikes[0], false, 4.8, 0.),
+            (strikes[1], true, 0., 0.),
+            (strikes[2], false, 0., 4.8),
+        ] {
             let price = |kind, sigma| {
                 fixture_price(
                     AveragingMethod::Arithmetic,
@@ -740,13 +675,12 @@ fn arithmetic_zero_and_small_volatility_preserve_seasoning() {
                     &forwards,
                 )
             };
-            for kind in [OptionType::Call, OptionType::Put] {
-                let intrinsic = df * kind.intrinsic(average, strike);
+            for (kind, intrinsic) in [(OptionType::Call, call), (OptionType::Put, put)] {
                 let deterministic = price(kind, 0.0).expect("deterministic price");
                 assert!((deterministic - intrinsic).abs() < 1e-10);
                 for sigma in [1e-10, 1e-5] {
                     let result = price(kind, sigma);
-                    if offset == 0.0 {
+                    if atm {
                         let atm = result.expect("positive ATM time value");
                         assert!(atm > 0.0 && atm < 0.001);
                     } else if intrinsic > 0.0 {

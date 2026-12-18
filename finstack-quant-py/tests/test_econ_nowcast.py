@@ -38,10 +38,23 @@ def test_factor_refit_attempts_and_attribution() -> None:
     full = econ.nowcast(spec)
     assert full["errors"] == 50
     assert full["covariance"] is not None
-    for row in full["rows"]:
+    # Dense Gaussian conditioning in R using the factors.R design with
+    # three monthly indicators and three quarterly averages. No revisions
+    # were released between the two cutoffs. Allow 1e-12 for EM rounding.
+    expected = [
+        (0.007081143895319046, 0.00006211604876625761, -0.00003681693253176042, 0.007106443011553543),
+        (0.007809125821652981, 0.00004280071225719068, -0.00002404673390715012, 0.007827879800003022),
+        (0.04186064380922482, 0.00002225346507402082, -0.00001178169781199112, 0.04187111557648685),
+    ]
+    for row, (prior, news, refit, value) in zip(full["rows"], expected, strict=True):
         update = row["update"]
         assert row["update_reason"] is None
-        assert sum(update[k] for k in ("prior", "revision", "news", "refit")) == pytest.approx(row["value"], abs=1e-12)
+        assert update is not None
+        assert update["prior"] == pytest.approx(prior, abs=1e-12)
+        assert update["revision"] == pytest.approx(0, abs=1e-12)
+        assert update["news"] == pytest.approx(news, abs=1e-12)
+        assert update["refit"] == pytest.approx(refit, abs=1e-12)
+        assert row["value"] == pytest.approx(value, abs=1e-12)
     settings["max_iterations"] = 24
     limited = econ.nowcast(spec)
     assert limited["means"] == full["means"]

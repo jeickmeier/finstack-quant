@@ -171,7 +171,7 @@ PV standard error/confidence interval uses independent estimates, averaging anti
 
 ## Domain, failures and alternatives
 
-Month-based frequency and contiguous input-order attachment bands are required. Cumulative-loss/timing default curves, severity vectors and NPL resolution are rejected in stochastic pricing. Missing stochastic specifications become deterministic specs. No calibration fit occurs. Supported alternatives include deterministic inputs, different stochastic pool model specs and granularity; deterministic expected flows and the separate OAS engine have materially different assumptions.
+Month-based frequency and contiguous attachment bands are required. The validator checks bands in attachment order and preserves input order for reporting and for payment priority among notes of equal seniority. Cumulative-loss/timing default curves, severity vectors and NPL resolution are rejected in stochastic pricing. Missing stochastic specifications become deterministic specs. No calibration fit occurs. Supported alternatives include deterministic inputs, different stochastic pool model specs and granularity; deterministic expected flows and the separate OAS engine have materially different assumptions.
 
 ## Implementation and validation evidence
 

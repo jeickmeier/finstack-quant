@@ -10,9 +10,8 @@
 //!   each strike includes cutoff selection and fixed-cutoff quadrature.
 //!
 //! Fixtures and financial checks run only for selected Criterion cases, before
-//! timing. The COS timers return their full price vector; Heston consumes a single
-//! scalar price directly or every scalar price and its sum, without adding a
-//! batch output allocation.
+//! timing. The COS timers return their full price vector. The Heston timer
+//! consumes each scalar price directly without allocating a batch output.
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_models::closed_form::{bs_price, heston_price};
@@ -30,14 +29,27 @@ fn make_strikes(spot: f64, n: usize) -> Vec<f64> {
         .collect()
 }
 
-/// Check every call against discounted no-arbitrage bounds and strike ordering.
-fn validate_call_prices(spot: f64, strikes: &[f64], prices: &[f64], r: f64, q: f64, time: f64) {
-    assert_eq!(prices.len(), strikes.len(), "one price per strike");
-    let discounted_spot = spot * (-q * time).exp();
-    let discount = (-r * time).exp();
-    let tolerance = 1e-9 * discounted_spot;
-    for (&strike, &price) in strikes.iter().zip(prices) {
-        let lower_bound = (discounted_spot - strike * discount).max(0.0);
+// QuantLib 1.43 Black and analytic Heston. Merton uses 30 Poisson
+// terms. VG uses a 160-node generalized Laguerre mixture of Black calls
+// (100 vs 160 nodes differ by less than 2e-10 across the grid).
+const BLACK_ATM: f64 = 8.827_321_225_352_126;
+fn validate_call_prices(model: &str, strikes: &[f64], prices: &[f64]) {
+    use std::collections::BTreeMap;
+    let grids: BTreeMap<String, BTreeMap<String, Vec<f64>>> =
+        serde_json::from_str(include_str!("support/fourier.json"))
+            .expect("independent option grids");
+    let targets = &grids[&strikes.len().to_string()];
+    assert_eq!(prices.len(), strikes.len());
+    assert_eq!(targets[model].len(), strikes.len());
+    let discounted_spot = 99.004_983_374_916_8;
+    let tolerance = 9.9e-8;
+    for (i, (&strike, &price)) in strikes.iter().zip(prices).enumerate() {
+        let lower_bound = targets["lower"][i];
+        assert!(
+            (price - targets[model][i]).abs() < tolerance,
+            "{model} at {strike}: {price} vs {}",
+            targets[model][i]
+        );
         assert!(price.is_finite(), "non-finite call price at K={strike}");
         assert!(
             price >= lower_bound - tolerance && price <= discounted_spot + tolerance,
@@ -107,10 +119,10 @@ fn validate_heston_controls() {
         option_type: OptionType::Call,
     })
     .expect("valid Black-Scholes limit control");
-    // This is an independent closed-form control, with the O(vol_of_vol)
-    // correction bound used by the model's deterministic-limit regression.
+    assert!((reference - BLACK_ATM).abs() < 1e-12);
+    assert!((heston - BLACK_ATM).abs() < 3e-9);
     assert!(
-        heston.is_finite() && (heston - reference).abs() < 20.0 * params.model.vol_of_vol + 1e-9,
+        heston.is_finite() && (heston - reference).abs() < 3e-9,
         "Heston deterministic-limit disagreement: {heston} vs {reference}"
     );
 }
@@ -147,7 +159,7 @@ fn bench_cos_batch(c: &mut Criterion) {
                     .collect::<Vec<_>>()
             };
             let prices = price_batch(&strikes);
-            validate_call_prices(spot, &strikes, &prices, r, q, t);
+            validate_call_prices("black", &strikes, &prices);
             for (&strike, &price) in strikes.iter().zip(&prices) {
                 let reference = bs_price(&OptionMarketParams {
                     spot,
@@ -211,7 +223,7 @@ fn bench_cos_merton_jump(c: &mut Criterion) {
                     .collect::<Vec<_>>()
             };
             let prices = price_batch(&strikes);
-            validate_call_prices(spot, &strikes, &prices, r, q, t);
+            validate_call_prices("merton", &strikes, &prices);
 
             // Published Merton COS reference (fourier/cos.rs) at K = 110.0.
             let ref_contract = OptionContractParams {
@@ -233,6 +245,7 @@ fn bench_cos_merton_jump(c: &mut Criterion) {
             // Independent Black-Scholes limit checks (zero and tiny jump intensity).
             let bs_ref = bs_price(&ref_contract.with_volatility(sigma).expect("valid BS"))
                 .expect("BS reference");
+            assert!((bs_ref - 4.894_674_659_084_043).abs() < 1e-12);
             let merton_zero =
                 merton_jump_cos_price(&ref_contract, sigma, mu_jump, sigma_jump, 0.0, &config)
                     .expect("Merton zero-jump");
@@ -293,7 +306,7 @@ fn bench_cos_vg(c: &mut Criterion) {
                     .collect::<Vec<_>>()
             };
             let prices = price_batch(&strikes);
-            validate_call_prices(spot, &strikes, &prices, r, q, t);
+            validate_call_prices("vg", &strikes, &prices);
 
             // Exact analytical VG call value: S=K=1, r=q=0, T=4, sigma=0.5, theta=-0.125, nu=4 => 1/3.
             let exact_vg = vg_cos_price(
@@ -312,7 +325,7 @@ fn bench_cos_vg(c: &mut Criterion) {
             )
             .expect("exact VG reference");
             assert!(
-                (exact_vg - 1.0 / 3.0).abs() < 1e-8,
+                (exact_vg - 0.333_333_333_333_333_3).abs() < 1e-8,
                 "VG exact analytical disagreement: {exact_vg}"
             );
 
@@ -327,6 +340,7 @@ fn bench_cos_vg(c: &mut Criterion) {
             };
             let bs_atm = bs_price(&atm_contract.with_volatility(sigma).expect("valid BS"))
                 .expect("BS ATM reference");
+            assert!((bs_atm - BLACK_ATM).abs() < 1e-12);
             let vg_bs_limit =
                 vg_cos_price(&atm_contract, sigma, 0.0, 1e-4, &config).expect("VG BS limit");
             assert!(
@@ -365,91 +379,34 @@ fn bench_heston_fourier_scalar_batch(c: &mut Criterion) {
             } else {
                 make_strikes(spot, n)
             };
-            let prices: Vec<f64> = strikes
-                .iter()
-                .map(|&strike| {
-                    {
-                        let dynamics = &params;
-                        heston_price(
-                            &finstack_quant_models::types::OptionContractParams {
-                                spot,
-                                strike,
-                                rate: dynamics.r,
-                                dividend_yield: dynamics.q,
-                                time_to_expiry: time,
-                                option_type: finstack_quant_models::types::OptionType::Call,
-                            },
-                            &dynamics.model,
-                        )
-                    }
-                    .expect("valid Heston preflight price")
-                })
-                .collect();
-            validate_call_prices(spot, &strikes, &prices, params.r, params.q, time);
+            let price = |strike| {
+                heston_price(
+                    &OptionContractParams {
+                        spot,
+                        strike,
+                        rate: params.r,
+                        dividend_yield: params.q,
+                        time_to_expiry: time,
+                        option_type: OptionType::Call,
+                    },
+                    &params.model,
+                )
+                .expect("valid Heston Fourier call")
+            };
+            let prices: Vec<_> = strikes.iter().copied().map(price).collect();
+            validate_call_prices("heston", &strikes, &prices);
             validate_heston_controls();
-            let repeat_first = heston_price(
-                &OptionContractParams {
-                    spot,
-                    strike: strikes[0],
-                    rate: params.r,
-                    dividend_yield: params.q,
-                    time_to_expiry: time,
-                    option_type: OptionType::Call,
-                },
-                &params.model,
-            )
-            .expect("valid Heston repeat price");
             assert_eq!(
                 prices[0].to_bits(),
-                repeat_first.to_bits(),
+                price(strikes[0]).to_bits(),
                 "Heston Fourier scalar price must repeat bit-for-bit"
             );
 
-            if n == 1 {
-                let strike = strikes[0];
-                b.iter(|| {
-                    black_box(
-                        {
-                            let dynamics = &params;
-                            heston_price(
-                                &finstack_quant_models::types::OptionContractParams {
-                                    spot,
-                                    strike: black_box(strike),
-                                    rate: dynamics.r,
-                                    dividend_yield: dynamics.q,
-                                    time_to_expiry: time,
-                                    option_type: finstack_quant_models::types::OptionType::Call,
-                                },
-                                &dynamics.model,
-                            )
-                        }
-                        .expect("Heston Fourier call price"),
-                    )
-                });
-            } else {
-                b.iter(|| {
-                    let mut acc = 0.0_f64;
-                    for &k in &strikes {
-                        let price = {
-                            let dynamics = &params;
-                            heston_price(
-                                &finstack_quant_models::types::OptionContractParams {
-                                    spot,
-                                    strike: black_box(k),
-                                    rate: dynamics.r,
-                                    dividend_yield: dynamics.q,
-                                    time_to_expiry: time,
-                                    option_type: finstack_quant_models::types::OptionType::Call,
-                                },
-                                &dynamics.model,
-                            )
-                        }
-                        .expect("Heston Fourier call price");
-                        acc += black_box(price);
-                    }
-                    black_box(acc)
-                });
-            }
+            b.iter(|| {
+                for &strike in &strikes {
+                    black_box(price(black_box(strike)));
+                }
+            });
         });
     }
     group.finish();

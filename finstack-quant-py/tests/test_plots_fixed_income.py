@@ -45,14 +45,19 @@ def test_sorted_quotes_retain_signed_basis_points_and_decimal_yields() -> None:
     assert plots.price_spread(quotes, ax=right) is right
     assert left.lines[0].get_label() == "Treasury"
     assert isinstance(left.xaxis.get_major_formatter(), PercentFormatter)
-    ordered = [quotes[1], quotes[2], quotes[0]]
-    assert left.lines[0].get_xdata() == pytest.approx([q.ytm for q in ordered])
-    assert left.lines[0].get_ydata() == pytest.approx([q.clean_price_pct for q in ordered])
-    assert right.lines[0].get_xdata() == pytest.approx([q.z_spread * 10_000 for q in ordered if q.z_spread is not None])
+    # Offline semiannual DCF for the 4.25% Treasury at 18 March settlement.
+    # 119/181 periods to the next coupon. Spread uses dated payments on ACT/365F.
+    # Root tolerances are in decimal yield and basis points respectively.
+    yields = [0.03583773361088505, 0.04249311445339443, 0.04955271008280193]
+    assert left.lines[0].get_xdata() == pytest.approx(yields, abs=1e-10)
+    assert left.lines[0].get_ydata() == pytest.approx([105, 100, 95])
+    assert right.lines[0].get_xdata() == pytest.approx(
+        [-46.11471337969089, 20.3527535623331, 90.85718199378576], abs=1e-6
+    )
     assert right.lines[0].get_ydata() == pytest.approx([105, 100, 95])
     assert np.asarray(right.lines[0].get_xdata())[0] < 0
     plots.price_yield(quotes, measure="ytw", label="Worst", ax=left)
-    assert left.lines[1].get_xdata() == pytest.approx([q.ytw for q in ordered])
+    assert left.lines[1].get_xdata() == pytest.approx(yields, abs=1e-10)
     assert left.get_legend_handles_labels()[1] == ["Treasury", "Worst"]
 
 
@@ -70,8 +75,15 @@ def test_floating_term_loan_uses_input_quotes_and_solved_margins() -> None:
     plots.price_yield(grid, ax=right)
     assert left.get_xlabel() == "Discount margin (bp)"
     assert left.lines[0].get_label() == loan.id
-    assert left.lines[0].get_xdata() == pytest.approx([grid[p]["discount_margin"] * 10_000 for p in reversed(grid)])
-    assert right.lines[0].get_xdata() == pytest.approx([grid[p]["ytm"] for p in reversed(grid)])
+    # Quarterly DCF on $14.6m drawn at 19 March settlement. QuantLib SOFR calendar,
+    # 4% continuous forward zero, 400 bp margin, 25 bp usage and $150k quarterly paydown.
+    # Spread uses ACT/365F discount times and quarterly compounding. Yield uses annual ACT/360 XIRR.
+    assert left.lines[0].get_xdata() == pytest.approx(
+        [318.02061147820035, 437.3354500299521, 564.6148180934408], abs=1e-6
+    )
+    assert right.lines[0].get_xdata() == pytest.approx(
+        [0.0729209481315648, 0.08537748187025562, 0.09878419609889877], abs=1e-10
+    )
     for ax in (left, right):
         assert ax.lines[0].get_ydata() == pytest.approx([105, 100, 95])
 
@@ -108,7 +120,11 @@ def test_relative_value_preserves_each_security_and_both_metric_choices() -> Non
     assert plots.spread_duration(marks, ax=ax) is ax
     np.testing.assert_allclose(
         np.asarray(ax.collections[0].get_offsets()),
-        np.array([[r["spread_duration"], 10_000 * r["z_spread"]] for r in marks]),
+        # Independent 1 bp forward change in dirty PV and flat-curve spread in bp.
+        # The amortizer quotes per original 100, with 84 left after two repayments of 8.
+        [[7.305359402945966, -33.12301433481782], [2.4739086487568507, -603.0318442037493]],
+        rtol=0,
+        atol=1e-6,
     )
     assert [t.get_text() for t in ax.texts] == [r.instrument_id for r in marks]
     second = plots.spread_duration(
@@ -117,7 +133,10 @@ def test_relative_value_preserves_each_security_and_both_metric_choices() -> Non
     assert not second.texts
     np.testing.assert_allclose(
         np.asarray(second.collections[0].get_offsets()),
-        np.array([[r["duration_mod"], 10_000 * r["i_spread"]] for r in marks]),
+        # Modified duration and street yield less the par annuity rate (ICMA stub on the Treasury).
+        [[7.299035084501764, -32.86960888886643], [2.4696869940786974, -607.4481106865757]],
+        rtol=0,
+        atol=1e-6,
     )
     with pytest.raises(ValueError, match="one mark"):
         plots.spread_duration([marks[0], marks[0]], ax=ax)
@@ -139,6 +158,22 @@ def test_workout_ladder_marks_native_worst_and_preserves_exit_dates(clean: float
     assert plots.workout_ladder(ladder, ax=left) is left
     assert plots.workout_ladder(ladder, measure="i_spread", ax=right) is right
     assert isinstance(left.xaxis.get_major_formatter(), PercentFormatter)
+    # 5% coupons to 103/101/100 calls and par maturity. Independently bisected
+    # 30/360 yields on dated call payments and contractual maturity slots against the quote plus 64 days accrued, then compared with
+    # the semiannual par rates to each exit on the flat 4% curve.
+    yields, spreads = {
+        92.0: (
+            [0.11507855971359837, 0.07681182727681901, 0.06678637191593739, 0.06189109175131979],
+            [745.8627144381986, 363.38507232359103, 263.36545713404007, 214.4532404069905],
+        ),
+        108.0: (
+            [0.021227691457270437, 0.030157063048968036, 0.034695157496756, 0.039179536338252996],
+            [-192.64596812508069, -103.16256995491872, -57.54668705777385, -12.662313723677473],
+        ),
+    }[clean]
+    assert [item.get_offsets()[0, 0] for item in left.collections] == pytest.approx(yields, abs=1e-10)
+    assert [item.get_offsets()[0, 0] for item in right.collections] == pytest.approx(spreads, abs=1e-6)
+    assert len(ladder.rows) == 4
     for i, row in enumerate(ladder.rows):
         label = left.get_yticklabels()[i].get_text()
         assert row.date.isoformat() in label
@@ -146,7 +181,6 @@ def test_workout_ladder_marks_native_worst_and_preserves_exit_dates(clean: float
         assert ("YTW" in label) == row.is_worst
         assert row.i_spread is not None
         assert left.collections[i].get_offsets()[0, 0] == row.yield_rate
-        assert right.collections[i].get_offsets()[0, 0] == pytest.approx(row.i_spread * 10_000)
 
 
 def test_absent_exit_yield_is_visibly_unavailable() -> None:

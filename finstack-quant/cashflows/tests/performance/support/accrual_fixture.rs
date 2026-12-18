@@ -1,16 +1,21 @@
 //! Test-only contractual fixtures and independent references shared with Criterion.
 
+#[path = "accrual_reference.rs"]
+mod reference;
+
 use finstack_quant_cashflows::accrual::{AccrualConfig, AccrualIndex, accrued_interest_amount};
 use finstack_quant_cashflows::builder::{
     CashFlowSchedule, CouponType, FixedCouponSpec, RollRule, ScheduleParams,
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, DayCount, StubKind, Tenor};
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
+use finstack_quant_core::math::summation::neumaier_sum;
 use finstack_quant_core::money::Money;
 use rust_decimal_macros::dec;
-use time::Month;
 
+// Bounds account for binary allocation of each coupon and accumulation
+// across up to 480 converted monetary outputs, far below one cent.
 pub(super) const SCALAR_BOUND: f64 = 1e-7;
 pub(super) const TOTAL_BOUND: f64 = 1e-6;
 
@@ -65,37 +70,15 @@ pub(super) struct Fixture {
     pub(super) schedule: CashFlowSchedule,
     pub(super) config: AccrualConfig,
     pub(super) dates: Vec<Date>,
-    pub(super) expected: Vec<f64>,
-}
-
-pub(super) fn issue() -> Date {
-    Date::from_calendar_date(2025, Month::January, 15).expect("fixture issue")
-}
-
-/// Independent reference from contractual monthly anchors and actual elapsed days.
-pub(super) fn expected_accrued(periods: usize, date: Date) -> f64 {
-    let issue = issue();
-    for period in 0..periods {
-        let start = issue
-            .add_months(period as i32)
-            .expect("monthly reference start");
-        let end = issue
-            .add_months((period + 1) as i32)
-            .expect("monthly reference end");
-        if start <= date && date < end {
-            return 1_000_000.0 * 0.06 * (date - start).whole_days() as f64 / 365.0;
-        }
-    }
-    0.0
+    pub(super) expected: reference::CaseData,
 }
 
 pub(super) fn fixture(case: Case) -> Fixture {
     assert!([60, 120, 240, 480].contains(&case.periods));
     assert!(!case.rebuild || matches!(case.shape, QueryShape::Synthetic));
-    let base = issue();
-    let maturity = base
-        .add_months(case.periods as i32)
-        .expect("fixture maturity");
+    let reference = reference::load(case.periods, case.shape.label());
+    let base = reference.coupons.first().expect("monthly issue").0;
+    let maturity = reference.coupons.last().expect("monthly maturity").1;
     let schedule = CashFlowSchedule::builder()
         .principal(Money::from((1_000_000_i64, Currency::USD)), base, maturity)
         .fixed_cf(FixedCouponSpec {
@@ -136,13 +119,7 @@ pub(super) fn fixture(case: Case) -> Fixture {
     );
     close(principal[0].get_amount().amount(), -1_000_000.0, 0.0);
     close(principal[1].get_amount().amount(), 1_000_000.0, 0.0);
-    for (period, coupon) in schedule.coupons().enumerate() {
-        let start = base
-            .add_months(period as i32)
-            .expect("reference coupon start");
-        let end = base
-            .add_months((period + 1) as i32)
-            .expect("reference coupon end");
+    for (coupon, &(start, end, factor, amount)) in schedule.coupons().zip(&reference.coupons) {
         let accrual = coupon.get_accrual().as_ref().expect("coupon metadata");
         assert_eq!(coupon.get_kind(), CFKind::Fixed);
         assert_eq!(coupon.get_amount().currency(), Currency::USD);
@@ -151,39 +128,12 @@ pub(super) fn fixture(case: Case) -> Fixture {
             (start, end, end)
         );
         assert_eq!(accrual.get_day_count(), DayCount::Act365F);
-        close(
-            coupon.get_accrual_factor(),
-            (end - start).whole_days() as f64 / 365.0,
-            1e-12,
-        );
+        close(coupon.get_accrual_factor(), factor, 1e-12);
         close(coupon.get_rate().expect("monthly fixed rate"), 0.06, 1e-14);
-        close(
-            coupon.get_amount().amount(),
-            1_000_000.0 * 0.06 * (end - start).whole_days() as f64 / 365.0,
-            SCALAR_BOUND,
-        );
+        close(coupon.get_amount().amount(), amount, SCALAR_BOUND);
     }
-    let dates: Vec<_> = (0..case.periods)
-        .map(|i| match case.shape {
-            QueryShape::Synthetic => base + time::Duration::days(i as i64 * 30 + 15),
-            shape => {
-                let span = case.periods / 4;
-                let offset = match shape {
-                    QueryShape::Early | QueryShape::Synthetic => 0,
-                    QueryShape::Middle => case.periods / 2,
-                    QueryShape::Late => 3 * case.periods / 4,
-                };
-                let period = offset + i * span / case.periods;
-                base.add_months(period as i32)
-                    .expect("contractual query anchor")
-                    + time::Duration::days(15)
-            }
-        })
-        .collect();
-    let expected = dates
-        .iter()
-        .map(|&date| expected_accrued(case.periods, date))
-        .collect();
+    let expected = reference.results;
+    let dates = expected.queries.iter().map(|query| query.0).collect();
     Fixture {
         schedule,
         config: AccrualConfig::default(),
@@ -205,22 +155,26 @@ pub(super) fn close(actual: f64, expected: f64, bound: f64) {
 
 pub(super) fn validate(case: Case, fixture: &Fixture) {
     assert_eq!(fixture.dates.len(), case.periods);
-    assert_eq!(fixture.expected.len(), case.periods);
+    assert_eq!(fixture.expected.queries.len(), case.periods);
     assert!(fixture.dates.windows(2).all(|pair| pair[0] <= pair[1]));
     let index = AccrualIndex::build(&fixture.schedule, &fixture.config).expect("accrual index");
-    let mut total = 0.0;
-    let mut expected_total = 0.0;
-    for (&date, &expected) in fixture.dates.iter().zip(&fixture.expected) {
-        let actual = if case.rebuild {
-            accrued_interest_amount(&fixture.schedule, date, &fixture.config)
-                .expect("direct query")
-                .amount()
-        } else {
-            index.accrued_at(date).expect("indexed query").amount()
-        };
-        close(actual, expected, SCALAR_BOUND);
-        total += actual;
-        expected_total += expected;
+    let mut amounts = Vec::with_capacity(case.periods);
+    for (&date, &(expected_date, first, upper, expected)) in
+        fixture.dates.iter().zip(&fixture.expected.queries)
+    {
+        assert_eq!(date, expected_date);
+        assert!(first < upper && upper <= case.periods);
+        let direct = accrued_interest_amount(&fixture.schedule, date, &fixture.config)
+            .expect("direct query");
+        let indexed = index.accrued_at(date).expect("indexed query");
+        assert_eq!(direct, indexed);
+        close(direct.amount(), expected, SCALAR_BOUND);
+        close(indexed.amount(), expected, SCALAR_BOUND);
+        amounts.push(indexed.amount());
     }
-    close(total, expected_total, TOTAL_BOUND);
+    close(
+        neumaier_sum(amounts).expect("aggregate"),
+        fixture.expected.total,
+        TOTAL_BOUND,
+    );
 }

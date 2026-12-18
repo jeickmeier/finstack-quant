@@ -5,8 +5,8 @@
 //! exact QuantLib day counter (`quantlib_convention`) and, for 30E/360 ISDA,
 //! the termination input; `source: "hand"` cases (ACT/ACT ICMA, ACT/365L) are
 //! hand-computed from the accepted formulas. Every case runs through the
-//! public `DayCount::year_fraction`; for the 30/360 family the synthetic day
-//! count is checked as `year_fraction * 360`.
+//! public `DayCount::year_fraction`. The 30/360 kernel tests check the
+//! corresponding QuantLib integer day counts directly.
 
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext, Tenor};
 use finstack_quant_test_utils::golden::{GoldenSuite, load_suite_from_path};
@@ -20,7 +20,8 @@ use time::Month;
 struct DayCountExpected {
     /// Synthetic 30/360 day count (QuantLib `dayCount`).
     #[serde(default)]
-    days: Option<i64>,
+    #[serde(rename = "days")]
+    _days: Option<i64>,
     /// Actual elapsed days (documentation for actual-day cases).
     #[serde(default)]
     #[allow(dead_code)]
@@ -86,17 +87,6 @@ fn parse_convention(s: &str) -> DayCount {
         .unwrap_or_else(|err| panic!("unknown convention {s}: {err}"))
 }
 
-/// Parse frequency string to Tenor (e.g., "6M" -> semi-annual, "3M" -> quarterly).
-fn parse_frequency(s: &str) -> Option<Tenor> {
-    match s {
-        "1M" => Some(Tenor::monthly()),
-        "3M" => Some(Tenor::quarterly()),
-        "6M" => Some(Tenor::semi_annual()),
-        "1Y" => Some(Tenor::annual()),
-        _ => None,
-    }
-}
-
 #[test]
 fn test_daycount_quantlib_parity() {
     let path = golden_path!("data/daycount_quantlib.json");
@@ -104,7 +94,7 @@ fn test_daycount_quantlib_parity() {
         load_suite_from_path(path).expect("Failed to load daycount golden suite");
 
     assert_eq!(suite.meta.suite_id, "daycount_quantlib_parity");
-    assert!(!suite.cases.is_empty(), "Suite should have test cases");
+    assert_eq!(suite.cases.len(), 37);
 
     let failures: Vec<String> = suite
         .cases
@@ -136,7 +126,12 @@ fn check_case(case: &DayCountCase) -> Result<(), String> {
     let day_count = parse_convention(&case.convention);
     let ctx = DayCountContext {
         calendar: None,
-        frequency: case.frequency.as_deref().and_then(parse_frequency),
+        frequency: case
+            .frequency
+            .as_deref()
+            .map(Tenor::parse)
+            .transpose()
+            .map_err(|e| e.to_string())?,
         bus_basis: None,
         coupon_period: case
             .coupon_period
@@ -150,21 +145,13 @@ fn check_case(case: &DayCountCase) -> Result<(), String> {
         .map_err(|e| format!("year_fraction failed: {}", e))?;
 
     let expected_yf = case.expected.year_fraction;
-    if (yf - expected_yf).abs() > case.expected.tolerance {
+    if !yf.is_finite() || (yf - expected_yf).abs() > case.expected.tolerance {
         return Err(format!(
             "year_fraction mismatch: expected {:.15}, got {:.15} (diff: {:.2e})",
             expected_yf,
             yf,
             (yf - expected_yf).abs()
         ));
-    }
-    if let Some(days) = case.expected.days {
-        let synthetic = yf * 360.0;
-        if (synthetic - days as f64).abs() > 1e-9 {
-            return Err(format!(
-                "synthetic day count mismatch: expected {days}, got {synthetic}"
-            ));
-        }
     }
     Ok(())
 }
@@ -183,7 +170,7 @@ fn test_actact_isda_year_boundary_splitting() {
 
     // Expected: 184/366 (H2 2024) + 365/365 (full 2025)
     // = 0.5027322404... + 1.0 = 1.5027322404...
-    let expected = 184.0 / 366.0 + 1.0;
+    let expected = 1.502_732_240_437_158_6;
 
     assert!(
         (yf - expected).abs() < 1e-12,

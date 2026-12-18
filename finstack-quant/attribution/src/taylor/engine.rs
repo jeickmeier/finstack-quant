@@ -271,7 +271,7 @@ pub(super) fn compute_taylor_result(
     let recalibration_provider = request.recalibration.unwrap_or(&local_provider);
     let mut independent_forwards = Vec::new();
     let mut ownership_changed = false;
-    for id in &market_deps.curves.forward_curves {
+    for id in rate_forwards(&market_deps, market_t0) {
         let source = market_t0.get_overnight_projection_source(id);
         if source != market_t1.get_overnight_projection_source(id) {
             ownership_changed = true;

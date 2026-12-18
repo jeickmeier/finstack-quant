@@ -26,20 +26,7 @@ use finstack_quant_valuations_test_support::tolerances;
 
 /// Helper to build a standard flat yield curve for testing
 fn build_flat_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(DayCount::Act365F)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-            (30.0, (-rate * 30.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::flat(curve_id, base_date, rate, DayCount::Act365F).expect("flat discount curve")
 }
 
 #[test]
@@ -358,25 +345,14 @@ fn test_bond_yield_dv01_market_standard() {
 
     let mod_duration = *result.measures.get("duration_mod").unwrap();
     let yield_dv01 = *result.measures.get("yield_dv01").unwrap();
-    let price = result.value.amount();
-
-    // Yield DV01 is the direct yield-basis analog of modified duration.
+    // Fabozzi annual par benchmark. Independent central 1 bp price
+    // difference at 8% on five annual periods, in USD per USD 100.
+    // The analytic benchmark permits the existing ACT/365F leap-day basis.
+    assert!((mod_duration - 3.993).abs() < 3.993 * tolerances::RELATIVE);
+    let expected = -0.039_927_102_584_424;
     assert!(
-        yield_dv01 < 0.0,
-        "Yield DV01 should be negative for fixed-rate bond"
-    );
-
-    // Approximate relationship: Yield DV01 ≈ −Price × ModDur × 1bp
-    let approx_dv01 = -(price * mod_duration * 0.0001);
-    let relative_diff = ((yield_dv01 - approx_dv01) / approx_dv01).abs();
-
-    assert!(
-        relative_diff < tolerances::BUMP_VS_ANALYTICAL,
-        "Yield DV01={:.6} differs from duration estimate {:.6} by {:.2}% (max {:.1}%)",
-        yield_dv01,
-        approx_dv01,
-        relative_diff * 100.0,
-        tolerances::BUMP_VS_ANALYTICAL * 100.0,
+        (yield_dv01 - expected).abs() < expected.abs() * tolerances::BUMP_VS_ANALYTICAL,
+        "yield DV01 {yield_dv01} versus benchmark {expected}"
     );
 }
 

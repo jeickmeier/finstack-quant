@@ -512,9 +512,10 @@ mod tests {
         let rho = pearson(&[1e308, 0.0, 1.0], &[0.0, 1.0, -1.0])
             .expect("exact pearson should succeed")
             .expect("non-constant inputs yield correlation");
-        // Sxy=-1 and sqrt(Sxx*Syy) is asymptotically 2e308/sqrt(3).
-        let expected = -(3.0_f64.sqrt() / 2.0) / 1e308;
+        // Pearson correlation evaluated with 740-digit Decimal arithmetic
+        // on the binary64 inputs, then rounded once to binary64.
+        let expected = -8.660254037844386e-309;
         assert!(rho < 0.0);
-        assert!((rho / expected - 1.0).abs() < 1e-14);
+        assert!((rho - expected).abs() < 1e-14 * expected.abs());
     }
 }

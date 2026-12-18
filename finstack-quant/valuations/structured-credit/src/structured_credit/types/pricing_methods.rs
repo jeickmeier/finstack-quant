@@ -219,7 +219,7 @@ impl StructuredCredit {
             ));
         }
 
-        self.validate_stochastic_tranches()?;
+        self.tranches.validate_structure()?;
 
         let pricer = StochasticPricer::new(config);
         let result = pricer.price(self, context)?;
@@ -287,52 +287,6 @@ impl StructuredCredit {
         tree_config.seasoning_months = self.pool.seasoning_months(as_of, self.closing_date);
         tree_config.seed = self.derive_seed(as_of);
         Ok(tree_config)
-    }
-
-    fn validate_stochastic_tranches(&self) -> finstack_quant_core::Result<()> {
-        let mut previous_detachment = 0.0;
-        const EPS: f64 = 1e-9;
-
-        for (idx, tranche) in self.tranches.tranches.iter().enumerate() {
-            let attachment = tranche.effective_attach_pct();
-            let detachment = tranche.effective_detach_pct();
-            if !attachment.is_finite() || !detachment.is_finite() {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "structured-credit tranche '{}' has non-finite attachment/detachment",
-                    tranche.id
-                )));
-            }
-            if !(0.0..=100.0).contains(&attachment)
-                || !(0.0..=100.0).contains(&detachment)
-                || attachment >= detachment
-            {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "structured-credit tranche '{}' has invalid attachment/detachment [{attachment}, {detachment}]",
-                    tranche.id
-                )));
-            }
-            if idx == 0 && attachment.abs() > EPS {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "structured-credit tranche '{}' starts at {attachment}; first attachment must be 0",
-                    tranche.id
-                )));
-            }
-            if idx > 0 && (attachment - previous_detachment).abs() > EPS {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "structured-credit tranche '{}' creates a gap/overlap: attachment {attachment} after previous detachment {previous_detachment}",
-                    tranche.id
-                )));
-            }
-            previous_detachment = detachment;
-        }
-
-        if !self.tranches.tranches.is_empty() && (previous_detachment - 100.0).abs() > EPS {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "structured-credit final tranche detachment must be exactly 100, got {previous_detachment}"
-            )));
-        }
-
-        Ok(())
     }
 
     fn derive_seed(&self, as_of: Date) -> u64 {
@@ -511,26 +465,9 @@ mod production_structured_assumptions {
         let StochasticDefaultSpec::Deterministic(default) = config.default_spec else {
             panic!("deterministic default model");
         };
-        assert!(
-            (prepay.smm(12).expect("SMM")
-                - deal
-                    .credit_model
-                    .prepayment_spec
-                    .smm(12)
-                    .expect("resolved SMM"))
-            .abs()
-                < 1e-14
-        );
-        assert!(
-            (default.mdr(12).expect("MDR")
-                - deal
-                    .credit_model
-                    .default_spec
-                    .mdr(12)
-                    .expect("resolved MDR"))
-            .abs()
-                < 1e-14
-        );
+        // Offline Decimal twelfth roots of 77% and 88% annual survival.
+        assert!((prepay.smm(12).expect("SMM") - 0.021_544_916_879_633_274).abs() < 1e-14);
+        assert!((default.mdr(12).expect("MDR") - 0.010_596_241_035_319_002).abs() < 1e-14);
         assert!(
             matches!(config.recovery_spec, RecoverySpec::Constant { rate } if (rate - 0.71).abs() < 1e-14)
         );

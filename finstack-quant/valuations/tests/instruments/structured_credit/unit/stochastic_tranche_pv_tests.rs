@@ -271,19 +271,42 @@ fn registry_scenario_shock_reaches_stochastic_details_and_measures_once() {
     let result = stochastic_two_estimators(&shocked, &market);
     let details = stochastic_details(&result);
 
-    // The headline is shocked exactly once, and the detail payload agrees with it.
-    assert!((result.value.amount() - base.npv.amount() * 0.90).abs() < 1e-8);
+    // QuantLib 1.43 NYSE payment dates. Offline discounting of 24
+    // monthly USD 5k pool coupons and USD 1M redemption against 0.90
+    // at 5 years, ACT/365F. The senior earns 5% ACT/360 on USD 800k.
+    // Prices are per 100. Deterministic collateral has zero sampling error.
+    assert!((base.npv.amount() - 1_076_018.841_828_336_7).abs() < 1e-8);
+    assert!((result.value.amount() - 968_416.957_645_503_1).abs() < 1e-8);
     assert_eq!(result.value, details.npv);
-    assert!((details.clean_price - base.clean_price * 0.90).abs() < 1e-10);
-    assert!((details.dirty_price - base.dirty_price * 0.90).abs() < 1e-10);
-    assert!((details.pv_std_error - base.pv_std_error * 0.90).abs() < 1e-10);
+    for price in [base.clean_price, base.dirty_price] {
+        assert!((price - 107.601_884_182_833_67).abs() < 1e-10);
+    }
+    for price in [details.clean_price, details.dirty_price] {
+        assert!((price - 96.841_695_764_550_31).abs() < 1e-10);
+    }
+    assert_eq!(base.pv_std_error, 0.0);
+    assert_eq!(details.pv_std_error, 0.0);
     assert_eq!(
         result.measures[&MetricId::custom("pv_std_error")],
         details.pv_std_error
     );
-    for (base_tranche, tranche) in base.tranche_results.iter().zip(&details.tranche_results) {
-        assert!((tranche.npv.amount() - base_tranche.npv.amount() * 0.90).abs() < 1e-8);
-        let key = MetricId::custom(format!("tranche_npv::{}", tranche.tranche_id));
+    for (id, unshocked, shocked) in [
+        ("SR", 846_356.056_198_355_7, 761_720.450_578_520_2),
+        ("EQ", 229_662.785_629_981_05, 206_696.507_066_982_94),
+    ] {
+        let before = base
+            .tranche_results
+            .iter()
+            .find(|row| row.tranche_id == id)
+            .expect("base tranche");
+        let tranche = details
+            .tranche_results
+            .iter()
+            .find(|row| row.tranche_id == id)
+            .expect("shocked tranche");
+        assert!((before.npv.amount() - unshocked).abs() < 1e-8);
+        assert!((tranche.npv.amount() - shocked).abs() < 1e-8);
+        let key = MetricId::custom(format!("tranche_npv::{id}"));
         assert_eq!(result.measures[&key], tranche.npv.amount());
     }
 }
@@ -460,7 +483,7 @@ fn non_pik_deferred_interest_cannot_consume_principal() {
     // With no losses or prepayments, senior receives 800,000 principal and
     // exactly the pool's 1% interest for two 30/360 years. The 20% unpaid
     // coupon claim cannot consume the equity holder's 200,000 principal.
-    let expected = 800_000.0 + 1_000_000.0 * 0.01 * 2.0;
+    let expected = 820_000.0;
     assert!(
         (senior.npv.amount() - expected).abs() < 1e-6,
         "senior cash {}, required {expected}",

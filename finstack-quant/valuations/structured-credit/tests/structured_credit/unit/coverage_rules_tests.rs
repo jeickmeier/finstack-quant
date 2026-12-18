@@ -19,7 +19,7 @@ use finstack_quant_valuations_fixed_income::bond::{Bond, CashflowSpec};
 use finstack_quant_valuations_structured_credit::structured_credit::{
     AssetPool, CccBucketRule, CoverageRules, CoverageTestSpec, DealType, DefaultedValuation,
     DiscountObligationRule, InstrumentCollateral, PoolAsset, StructuredCredit, TestContext,
-    Tranche, TrancheCashflows, TrancheStructure,
+    Tranche, TrancheStructure,
 };
 use time::Month;
 use time::macros::date;
@@ -284,17 +284,7 @@ fn deal_rules_reach_the_generated_waterfall() {
 // ---------------------------------------------------------------------------
 
 fn market(as_of: Date) -> MarketContext {
-    let knots: Vec<(f64, f64)> = (0..=12)
-        .map(|i| (f64::from(i), (-0.05 * f64::from(i)).exp()))
-        .collect();
-    let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .knots(knots)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("curve");
+    let curve = DiscountCurve::flat("USD-OIS", as_of, 0.05, DayCount::Act365F).expect("curve");
     MarketContext::new()
         .insert(curve)
         .expect("insert market curve")
@@ -376,15 +366,6 @@ fn clo_with_closing_default(valuation: DefaultedValuation) -> (StructuredCredit,
     (deal, close)
 }
 
-fn principal_on(results: &FxHashMap<String, TrancheCashflows>, id: &str, date: Date) -> f64 {
-    results[id]
-        .principal_flows
-        .iter()
-        .filter(|(flow_date, _)| *flow_date == date)
-        .map(|(_, amount)| amount.amount())
-        .sum()
-}
-
 /// The pending 4M recovery counts in full under the recovery convention
 /// (94M / 60M = 1.567, passes 1.54) but only 20% of the 10M defaulted par
 /// under the market-value convention (92M / 60M = 1.533, fails). The cure is
@@ -409,18 +390,18 @@ fn defaulted_collateral_at_market_value_fails_the_test_that_recovery_value_passe
         .map(|run| run.tranches)
         .expect("market run");
 
-    let recovery_cure = principal_on(&recovery_run, "A", first_payment);
-    let market_value_cure = principal_on(&market_value_run, "A", first_payment);
-
-    assert_ne!(
-        recovery_cure, market_value_cure,
-        "defaulted-asset valuation must move the OC cure"
-    );
-    assert_eq!(recovery_cure, 0.0, "recovery basis passes: no cure");
     assert!(
-        (market_value_cure - 259_740.26).abs() < 1.0,
-        "market-value basis cure: expected 60M − 92M / 1.54 = 259,740.26, got {market_value_cure}"
+        recovery_run["A"]
+            .principal_flows
+            .iter()
+            .all(|(date, _)| *date > first_payment)
     );
+    let (date, cure) = market_value_run["A"]
+        .principal_flows
+        .first()
+        .expect("senior OC cure");
+    assert_eq!(*date, first_payment);
+    assert!((cure.amount() - 259_740.259_740_26).abs() < 1e-6);
 }
 
 // ---------------------------------------------------------------------------
@@ -447,6 +428,7 @@ fn bond_deal(rules: Option<CoverageRules>) -> StructuredCredit {
             closing: date!(2024 - 01 - 15),
             maturity: date!(2034 - 01 - 15),
             senior: 900_000.0,
+            senior_coupon: 0.05,
             equity: 100_000.0,
         })
     };

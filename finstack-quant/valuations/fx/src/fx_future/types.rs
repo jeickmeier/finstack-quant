@@ -289,7 +289,7 @@ mod tests {
         let settlement = date!(2027 - 01 - 01);
         let domestic = DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
-            .knots([(0.0, 1.0), (1.0, (-0.04_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 0.960_789_439_152_323_2)])
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -297,7 +297,7 @@ mod tests {
             .expect("domestic curve");
         let foreign = DiscountCurve::builder("EUR-OIS")
             .base_date(as_of)
-            .knots([(0.0, 1.0), (1.0, (-0.02_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 0.980_198_673_306_755_3)])
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -331,9 +331,11 @@ mod tests {
             .expect("future");
 
         let fair = future.fair_price(&market, as_of).expect("fair price");
-        let expected_fair = 1.10 * (-0.02_f64).exp() / (-0.04_f64).exp();
+        // Offline 2% continuous carry over one year. USD P&L and FX01
+        // use the two contracted EUR 125k lots.
+        let expected_fair = 1.122_221_474_029_431_4;
         assert!((fair - expected_fair).abs() < 1.0e-12);
-        let expected_pnl = 2.0 * 125_000.0 * (expected_fair - 1.10);
+        let expected_pnl = 5_555.368_507_357_827;
         assert!((future.npv_raw(&market, as_of).expect("pv") - expected_pnl).abs() < 1.0e-8);
 
         use finstack_quant_valuations_core::instruments::Instrument;
@@ -351,7 +353,7 @@ mod tests {
             .measures
             .get(finstack_quant_valuations_core::metrics::MetricId::Fx01.as_str())
             .expect("fx01");
-        let expected_fx01 = 2.0 * 125_000.0 * expected_fair * 0.01;
+        let expected_fx01 = 2_805.553_685_073_578_4;
         assert!((fx01 - expected_fx01).abs() < 1e-6);
         assert!(matches!(
             bumped.details,

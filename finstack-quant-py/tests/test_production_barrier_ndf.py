@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +10,12 @@ import pytest
 
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.valuations.instruments import instrument_cashflows, price_instrument
+
+REFERENCE = json.loads(
+    (
+        Path(__file__).resolve().parents[2] / "finstack-quant/valuations/tests/fixtures/host_valuation_references.json"
+    ).read_text()
+)
 
 
 def fixture(kind: str) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -29,8 +34,8 @@ def test_ndf_quote_orientation_preserves_long_base_payoff(reciprocal: bool) -> N
     instrument, market = fixture("ndf")
     spec = instrument["instrument"]["spec"]
     spec["notional"]["amount"] = "7000000"
-    spec["contract_rate"] = 1.0 / 7.0 if reciprocal else 7.0
-    spec["observed_fixing"] = 1.0 / 8.0 if reciprocal else 8.0
+    spec["contract_rate"] = 0.14285714285714285 if reciprocal else 7.0
+    spec["observed_fixing"] = 0.125 if reciprocal else 8.0
     spec["quote_convention"] = "settlement_per_base" if reciprocal else "base_per_settlement"
     result = price_instrument(instrument, MarketContext.from_json(json.dumps(market)), "2024-01-02", "discounting", [])
     assert result.value.amount == pytest.approx(-125_000.0, abs=1e-8)
@@ -63,21 +68,15 @@ def quanto_fixture() -> dict[str, Any]:
 
 def test_quanto_asset_financing_and_required_market_inputs() -> None:
     f = quanto_fixture()
-    log_mean = 0.10 - 0.5 * 0.20 * 0.10 - 0.5 * 0.20**2
-
-    def cdf(z: float) -> float:
-        return 0.5 * (1.0 + math.erf(z / math.sqrt(2.0)))
-
-    expected = 8000.0 * (cdf((math.log(1.2) - log_mean) / 0.2) - cdf((math.log(0.8) - log_mean) / 0.2))
+    expected = REFERENCE["quanto_range"]
     market = MarketContext.from_json(json.dumps(f["market"]))
     result = price_instrument(f["instrument"], market, f["as_of"], "static_replication", [])
-    assert result.value.amount == pytest.approx(expected, abs=0.02)
+    assert result.value.amount == pytest.approx(expected["pv_20"], abs=0.02)
     f["instrument"]["instrument"]["spec"]["instrument_pricing_overrides"] = {
         "market_quotes": {"implied_volatility": 0.4}
     }
-    expected_override = 8000.0 * (cdf(math.log(1.2) / 0.4) - cdf(math.log(0.8) / 0.4))
     overridden = price_instrument(f["instrument"], market, f["as_of"], "static_replication", [])
-    assert overridden.value.amount == pytest.approx(expected_override, abs=0.02)
+    assert overridden.value.amount == pytest.approx(expected["pv_40"], abs=0.02)
     del f["market"]["prices"]["EURUSD"]
     without_fx_price = MarketContext.from_json(json.dumps(f["market"]))
     with pytest.raises(KeyError, match="EURUSD"):
@@ -110,7 +109,7 @@ def test_fixed_ndf_exports_only_settlement_cash() -> None:
     (row,) = result.flows
     assert row["kind"] == "derivative_settlement"
     assert row["currency"] == "USD"
-    assert row["amount"] == pytest.approx(10_000_000 * (1 / 7.30 - 1 / 7.25))
+    assert row["amount"] == pytest.approx(REFERENCE["settlements"]["ndf"])
     assert row.get("principal_delta") is None
     assert row.get("principal_date") is None
     pv = price_instrument(instrument, loaded, "2025-03-14", "discounting", [])
@@ -143,10 +142,9 @@ def test_variance_settlement_includes_preceding_close() -> None:
             ],
         }
     ]
-    variance = 252 * math.log(1.1) ** 2 / 3
     loaded = MarketContext.from_json(json.dumps(market))
     settlement = price_instrument(instrument, loaded, spec["maturity"], "discounting", [])
-    assert float(settlement.value.amount) == pytest.approx(1_000_000 * (variance - 0.04), abs=1e-7)
+    assert float(settlement.value.amount) == pytest.approx(REFERENCE["settlements"]["variance_swap"], abs=1e-7)
     del spec["previous_close_date"]
     with pytest.raises((ValueError, RuntimeError), match="previous_close_date"):
         price_instrument(instrument, loaded, spec["maturity"], "discounting", [])

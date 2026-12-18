@@ -98,7 +98,7 @@ fn matrix_record(fixture: &Fixture, schedule: &CashFlowSchedule) -> Value {
         "payment_lag_days":0, "term_reset_lag_business_days":2,
         "overnight_reset_lag":0, "spread_bp":200, "gearing":1,
         "compounding":"in_arrears_lookback0",
-        "curve_knots":[[0.0,0.03],[40.0,0.05]], "curve_interpolation":"linear",
+        "curve_knots":[[0.0,0.03],[40.0,0.05]], "curve_interpolation":"log_linear",
         "series_currency":"USD", "series_interpolation":"linear",
     });
     json!({
@@ -265,14 +265,13 @@ fn short_market(observations: Vec<(Date, f64)>) -> MarketContext {
 }
 
 fn short_past() -> Vec<(Date, f64)> {
-    (2u8..=6)
-        .map(|day| {
-            (
-                d(2025, Month::June, day),
-                0.020 + f64::from(day - 2) * 0.001,
-            )
-        })
-        .collect()
+    vec![
+        (d(2025, Month::June, 2), 0.020),
+        (d(2025, Month::June, 3), 0.021),
+        (d(2025, Month::June, 4), 0.022),
+        (d(2025, Month::June, 5), 0.023),
+        (d(2025, Month::June, 6), 0.024),
+    ]
 }
 
 fn short_record() -> Value {
@@ -296,7 +295,10 @@ fn short_record() -> Value {
         )
         .unwrap();
     assert_eq!(flow_record(&output), flow_record(&future_output));
-    let proj_1d = ((0.09_f64 / 360.0).exp() - 1.0) * 360.0;
+    // Independent Decimal ACT/360 deposits for one and three days on a
+    // 9% continuous curve. The bounds allow accumulated binary rounding
+    // in the annualized rate and its million-dollar coupon.
+    let proj_1d = 0.0900112509375586;
     let weights = [
         (0.020, 1.0),
         (0.021, 1.0),
@@ -307,14 +309,17 @@ fn short_record() -> Value {
         (proj_1d, 1.0),
         (proj_1d, 1.0),
         (proj_1d, 1.0),
-        ((0.09_f64 * 3.0 / 360.0).exp_m1() * 360.0 / 3.0, 3.0),
+        (0.09003375843908226, 3.0),
     ];
-    let expected = 1_000_000.0
-        * (weights.iter().fold(1.0, |product, (rate, days)| {
-            product * (1.0 + rate * days / 360.0)
-        }) - 1.0);
-    let amount = output.coupons().next().unwrap().get_amount().amount();
-    assert!((amount - expected).abs() <= 1e-8);
+    let expected = 2029.8039461684361;
+    let expected_rate = 0.05219495861575979;
+    for schedule in [&output, &future_output] {
+        assert_eq!(schedule.coupons().count(), 1);
+        let coupon = schedule.coupons().next().unwrap();
+        assert!((coupon.get_rate().unwrap() - expected_rate).abs() <= 1e-12);
+        assert!((coupon.get_amount().amount() - expected).abs() <= 1e-8);
+    }
+
     let mut missing = short_past();
     missing.retain(|(date, _)| *date != d(2025, Month::June, 4));
     let error = short_builder(method)
@@ -369,7 +374,9 @@ fn holiday_record() -> Value {
         })
         .build(Some(&market))
         .unwrap();
-    let expected = 1_000_000.0 * 0.05 * 4.0 / 360.0;
+    // Independent ACT/360 four-day carry from Maundy Thursday.
+    let expected = 555.5555555555555;
+    assert!((output.coupons().next().unwrap().get_rate().unwrap() - 0.05).abs() <= 1e-12);
     assert_eq!(output.coupons().count(), 1);
     assert_eq!(output.get_meta().projected_fixings.len(), 1);
     assert_eq!(output.get_meta().projected_fixings[0].date, start);
@@ -385,6 +392,22 @@ fn ccm_history_sofr_holiday_carry() {
 fn convention_records() -> Vec<Value> {
     let may = Month::May;
     let june = Month::June;
+    // Dated market inputs and independent 60-digit Decimal ACT/360
+    // settlement records. Tolerances cover binary overnight accumulation.
+    let fixings = std::collections::BTreeMap::from([
+        (d(2025, may, 29), 0.0207),
+        (d(2025, may, 30), 0.0208),
+        (d(2025, june, 2), 0.0211),
+        (d(2025, june, 3), 0.0212),
+        (d(2025, june, 4), 0.0213),
+        (d(2025, june, 5), 0.0214),
+        (d(2025, june, 6), 0.0215),
+        (d(2025, june, 9), 0.0201),
+        (d(2025, june, 10), 0.0202),
+        (d(2025, june, 11), 0.0203),
+        (d(2025, june, 12), 0.0204),
+        (d(2025, june, 13), 0.0205),
+    ]);
     let ordinary = vec![
         (d(2025, june, 2), 1),
         (d(2025, june, 3), 1),
@@ -434,13 +457,13 @@ fn convention_records() -> Vec<Value> {
         (d(2025, june, 11), 3),
     ];
     [
-        ("historical_lookback2",FloatingLegCompounding::CompoundedInArrears { lookback_days:2 },lookback),
-        ("historical_shift2",FloatingLegCompounding::CompoundedWithObservationShift { shift_days:2 },shifted),
-        ("historical_cutoff2",FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days:2 },cutoff),
-        ("historical_simple_average",FloatingLegCompounding::SimpleAverage,ordinary),
-    ].into_iter().map(|(id,method,expected_slices)| {
+        ("historical_lookback2",FloatingLegCompounding::CompoundedInArrears { lookback_days:2 },lookback,0.020850186714361455,810.8405944473899),
+        ("historical_shift2",FloatingLegCompounding::CompoundedWithObservationShift { shift_days:2 },shifted,0.020950244875366928,814.7317451531584),
+        ("historical_cutoff2",FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days:2 },cutoff,0.0208144403654722,809.4504586572523),
+        ("historical_simple_average",FloatingLegCompounding::SimpleAverage,ordinary,0.02085714285714286,811.1111111111111),
+    ].into_iter().map(|(id,method,expected_slices,expected_rate,expected)| {
         let mut observed = std::collections::BTreeMap::new();
-        for (date,_) in &expected_slices { observed.insert(*date,history_workloads::historical_rate(*date)); }
+        for (date,_) in &expected_slices { observed.insert(*date,fixings[date]); }
         let market = short_market(observed.iter().map(|(date,rate)| (*date,*rate)).collect());
         let output = short_builder(method)
             .build_as_of(&market,d(2025,june,16)).unwrap();
@@ -451,15 +474,11 @@ fn convention_records() -> Vec<Value> {
             assert_eq!(actual.observation_date,*date);
             assert_eq!(i64::from(actual.weight_days),*days);
         }
-        let growth = if method == FloatingLegCompounding::SimpleAverage {
-            expected_slices.iter().map(|(date,days)| observed[date]*(*days as f64)/360.0).sum()
-        } else {
-            expected_slices.iter().fold(1.0,|product,(date,days)| product*(1.0+observed[date]*(*days as f64)/360.0))-1.0
-        };
-        let expected = 1_000_000.0*growth;
+        let coupon=output.coupons().next().unwrap();
+        assert!((coupon.get_rate().unwrap() - expected_rate).abs() <= 1e-12);
         assert_eq!(output.coupons().count(),1);
         assert_eq!(output.get_meta().projected_fixings.len(),observed.len());
-        assert!((output.coupons().next().unwrap().get_amount().amount()-expected).abs() <= 1e-8);
+        assert!((coupon.get_amount().amount()-expected).abs() <= 1e-8);
         let reference:Vec<_> = expected_slices.iter().map(|(date,days)| json!({"date":date.to_string(),"weight_days":days,"raw_rate":observed[date]})).collect();
         json!({"id":id,"method":method,"market":market,"explicit_observation_reference":reference,
             "expected_amount":expected,"amount_bound_usd":1e-8,"output":flow_record(&output)})
@@ -497,6 +516,9 @@ fn roll_record(leg: Leg) -> Value {
     assert_eq!(curve_base_after, horizon);
     let direct = fixture.builder.build_as_of(&realized, horizon).unwrap();
     let advanced = fixture.builder.build_as_of(&rolled, horizon).unwrap();
+    // Both markets retain the original contractual economics after materialization.
+    history_workloads::check(&fixture, &direct);
+    history_workloads::check(&fixture, &advanced);
     assert_eq!(direct.get_flows().len(), advanced.get_flows().len());
     for (left, right) in direct.get_flows().iter().zip(advanced.get_flows()) {
         assert_eq!(
@@ -521,7 +543,7 @@ fn roll_record(leg: Leg) -> Value {
         .map(|fixing| json!({"date":fixing.date.to_string(),"value_bits":fixing.value.map(f64::to_bits)})).collect();
     assert!(!origin_fixings.is_empty());
     json!({"id":format!("{}_materialize_roll_rebuild",leg.index()),"origin":fixture.as_of.to_string(),"horizon":horizon.to_string(),
-        "curve_base_before":curve_base_before.to_string(),"curve_base_after":curve_base_after.to_string(),"roll_days":(horizon - curve_base_before).whole_days(),
+        "curve_base_before":curve_base_before.to_string(),"curve_base_after":curve_base_after.to_string(),"roll_days":318,
         "crossed_raw_observations":origin_fixings,"input_market_hash":before,
         "realized_market":realized,"rolled_market":rolled,"initial":flow_record(&initial),
         "unrolled_forward_rebuild":flow_record(&direct),"rolled_forward_rebuild":flow_record(&advanced),

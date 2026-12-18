@@ -316,7 +316,10 @@ fn bench_portfolio_scaling(c: &mut Criterion) {
             validity::bench(
                 b,
                 || value_portfolio(&book, &market, &config, &options).expect("deposit portfolio"),
-                |result| validity::valuation(&book, result, &[]),
+                |result| {
+                    validity::valuation(&book, result, &[]);
+                    check_selective_marks(result, 0, false);
+                },
             );
         });
     }
@@ -428,6 +431,63 @@ fn bench_affected_positions(c: &mut Criterion) {
     group.finish();
 }
 
+// Each 100k ACT/360 deposit earns 4% for 730 days. D(2) is .92
+// opening and .91 shifted. EUR/USD goes from 1.10 to 1.15 in the
+// conversion-only case. USD totals independently tabulated by cohort.
+// Allow half a cent on monetary amounts, 1e-7 on central DV01.
+fn check_selective_marks(marks: &PortfolioValuation, dirty: usize, fx_refresh: bool) {
+    if marks.position_values.len() == 3_000 {
+        let expected = match (dirty, fx_refresh) {
+            (0, false) => 313_306_000.,
+            (90, false) => 313_208_700.,
+            (750, false) => 312_495_166.666_666_7,
+            (1500, false) => 311_684_333.333_333_3,
+            (3000, false) => 309_900_500.,
+            (0, true) => 320_765_666.666_666_7,
+            _ => panic!("unknown repricing shape"),
+        };
+        assert!(
+            (marks.total_base_currency.amount() - expected).abs() < 0.005,
+            "{dirty} {:?}",
+            marks.total_base_currency
+        );
+        assert!((marks.by_entity["SELECTIVE_ENTITY"].amount() - expected).abs() < 0.005);
+    }
+    for (index, row) in marks.position_values.values().enumerate() {
+        let (native, dv01) = if index < dirty {
+            (98_381.111_111_111, -19.676222353397)
+        } else {
+            (99_462.222_222_222, -19.892444577061)
+        };
+        assert!(
+            (row.value_native.amount() - native).abs() < 0.005,
+            "{index}: {:?}",
+            row.value_native
+        );
+        if let Some(risk) = row
+            .valuation_result
+            .as_ref()
+            .expect("deposit")
+            .measures
+            .get(&MetricId::Dv01)
+        {
+            assert!((risk - dv01).abs() < 1e-7, "{index}: {risk}");
+        }
+        let usd = if index < marks.position_values.len() / 2 {
+            native
+        } else {
+            assert_eq!(row.fx_rate, Some(if fx_refresh { 1.15 } else { 1.10 }));
+            if fx_refresh {
+                114_381.555_555_556
+            } else if index < dirty {
+                108_219.222_222_222
+            } else {
+                109_408.444_444_444
+            }
+        };
+        assert!((row.value_base.amount() - usd).abs() < 0.005);
+    }
+}
 // The dirty curve bands are consecutive from the start of the book. Only
 // the EUR half should change base PV on a pure FX move, with no native reprices.
 fn check_selective_valuation(
@@ -437,6 +497,8 @@ fn check_selective_valuation(
     expected_dirty: usize,
     fx_refresh: bool,
 ) {
+    check_selective_marks(prior, 0, false);
+    check_selective_marks(selective, expected_dirty, fx_refresh);
     assert_eq!(selective.total_base_currency, full.total_base_currency);
     assert_eq!(selective.by_entity, full.by_entity);
     for (index, (id, expected)) in full.position_values.iter().enumerate() {
@@ -488,7 +550,10 @@ fn bench_selective_repricing_shapes(c: &mut Criterion) {
                 )
                 .expect("full selective control")
             },
-            |result| validity::valuation(&portfolio, result, &[]),
+            |result| {
+                validity::valuation(&portfolio, result, &[]);
+                check_selective_marks(result, 0, false);
+            },
         );
     });
     let curves = |count: usize| {
@@ -631,11 +696,43 @@ fn bench_shared_lots(c: &mut Criterion) {
             let options = PortfolioValuationOptions::default();
             let market = create_market_context();
             let prior = value_portfolio(&portfolio, &market, &config, &options).expect("prior");
+            // Independent rollup of the same ten AAPL lots. The five funds
+            // hold a total of 4,500 shares at USD 150 opening and 155 closing.
+            let mut stocks = portfolio.clone();
+            stocks
+                .set_positions(
+                    portfolio
+                        .positions()
+                        .iter()
+                        .filter(|lot| lot.instrument_id.starts_with("EQUITY_"))
+                        .cloned()
+                        .collect(),
+                )
+                .expect("equity lots");
+            let opening =
+                value_portfolio(&stocks, &market, &config, &options).expect("lot opening");
+            assert_eq!(opening.total_base_currency.amount(), 675_000.);
+            assert_eq!(
+                prior.position_values["POS_6_1"].value_native.amount(),
+                15_000.
+            );
+            assert_eq!(
+                prior.position_values["POS_7_5"].value_native.amount(),
+                150_000.
+            );
             let market = market.insert_price(
                 "AAPL",
                 MarketScalar::price(Money::new(155.0, Currency::USD).expect("updated spot")),
             );
             let changed = [MarketFactorKey::spot("AAPL")];
+            let closing = if selective {
+                revalue_affected(&stocks, &market, &config, &options, &opening, &changed)
+            } else {
+                value_portfolio(&stocks, &market, &config, &options)
+            }
+            .expect("lot closing");
+            assert_eq!(closing.total_base_currency.amount(), 697_500.);
+            assert_eq!(closing.by_entity["FUND_5"].amount(), 232_500.);
 
             // Independent instruments make the full reference insensitive to lot sharing.
             let mut control = portfolio.clone();
@@ -658,6 +755,14 @@ fn bench_shared_lots(c: &mut Criterion) {
                 },
                 |result| {
                     validity::valuation(&portfolio, result, &[MetricId::Dv01]);
+                    assert_eq!(
+                        result.position_values["POS_6_1"].value_native.amount(),
+                        15_500.
+                    );
+                    assert_eq!(
+                        result.position_values["POS_7_5"].value_native.amount(),
+                        155_000.
+                    );
                     assert_eq!(result.total_base_currency, expected.total_base_currency);
                     assert_eq!(result.by_entity, expected.by_entity);
                     let distinct_marks = result

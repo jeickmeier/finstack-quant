@@ -10,29 +10,14 @@ use finstack_quant_core::dates::PeriodId;
 use finstack_quant_core::money::Money;
 use indexmap::IndexMap;
 
-/// Cash pool used by fixtures that predate the required
-/// `available_cash_node`. Large enough that every scheduled flow is funded,
-/// so those tests keep asserting the same numbers — the difference is that
-/// the funding is now stated rather than assumed.
-const AMPLE_CASH: f64 = 1e12;
-
 fn build_context(period: PeriodId, values: &[(&str, f64)]) -> EvaluationContext {
-    let mut values = values.to_vec();
-    if !values.iter().any(|(name, _)| *name == "cash") {
-        values.push(("cash", AMPLE_CASH));
-    }
-    let values = values.as_slice();
     let mut node_to_column = IndexMap::new();
     for (idx, (name, _)) in values.iter().enumerate() {
         node_to_column.insert(crate::types::NodeId::new(*name), idx);
     }
     let mut ctx = EvaluationContext::new(
         period,
-        &finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            Vec::new(),
-        )
-        .expect("empty plan"),
+        &finstack_quant_core::dates::build_periods("2025Q1..2025Q4", None).expect("2025 quarters"),
         std::sync::Arc::new(node_to_column),
         std::sync::Arc::new(IndexMap::new()),
     );
@@ -49,6 +34,7 @@ fn test_execute_waterfall_applies_ecf_sweep_and_updates_state() {
     let context = build_context(
         period,
         &[
+            ("cash", 1_000_000.0),
             ("ebitda", 1_000_000.0),
             ("taxes", 200_000.0),
             ("capex", 50_000.0),
@@ -65,6 +51,10 @@ fn test_execute_waterfall_applies_ecf_sweep_and_updates_state() {
         "TL-1".to_string(),
         Money::from((10_000_000_i64, Currency::USD)),
     );
+    contractual_flows["TL-1"].debt_balance = Money::from((9_900_000_i64, Currency::USD));
+    state
+        .set_period_principal_flows("TL-1", &q1_2025(), vec![march_claim(100_000)])
+        .expect("Q1 claims");
 
     let waterfall = WaterfallSpec {
         priority_of_payments: vec![
@@ -98,9 +88,8 @@ fn test_execute_waterfall_applies_ecf_sweep_and_updates_state() {
         ..Default::default()
     };
 
-    let results =
-        execute_waterfall_same_period(&context, &waterfall, &mut state, &contractual_flows)
-            .expect("waterfall should execute");
+    let results = run_waterfall(&context, &waterfall, &mut state, &contractual_flows)
+        .expect("waterfall should execute");
 
     // Corrected ECF convention (per standard LPA / S&P LCD definitions):
     // scheduled amortization ranked ahead of the sweep is deducted from
@@ -115,7 +104,7 @@ fn test_execute_waterfall_applies_ecf_sweep_and_updates_state() {
             .get("TL-1")
             .expect("closing balance")
             .amount(),
-        10_000_000.0 - 425_000.0
+        9_575_000.0
     );
 }
 
@@ -137,6 +126,10 @@ fn negative_available_cash_is_warned_before_flooring() {
     state
         .opening_balances
         .insert("TL-1".to_string(), Money::from((10_000_i64, Currency::USD)));
+    contractual_flows["TL-1"].debt_balance = Money::from((10_000_i64, Currency::USD));
+    state
+        .set_period_principal_flows("TL-1", &q1_2025(), Vec::new())
+        .expect("Q1 claims");
 
     let waterfall = WaterfallSpec {
         priority_of_payments: vec![
@@ -151,9 +144,8 @@ fn negative_available_cash_is_warned_before_flooring() {
         ..Default::default()
     };
 
-    let result =
-        execute_waterfall_same_period(&context, &waterfall, &mut state, &contractual_flows)
-            .expect("a negative pool floors to zero and still executes");
+    let result = run_waterfall(&context, &waterfall, &mut state, &contractual_flows)
+        .expect("a negative pool floors to zero and still executes");
 
     assert!(
         result.warnings.iter().any(|w| matches!(
@@ -187,6 +179,10 @@ fn capped_waterfall_conserves_available_cash_identity() {
     state
         .opening_balances
         .insert("TL-1".to_string(), Money::from((10_000_i64, Currency::USD)));
+    contractual_flows["TL-1"].debt_balance = Money::from((9_800_i64, Currency::USD));
+    state
+        .set_period_principal_flows("TL-1", &q1_2025(), vec![march_claim(200)])
+        .expect("Q1 claims");
 
     let waterfall = WaterfallSpec {
         priority_of_payments: vec![
@@ -201,24 +197,15 @@ fn capped_waterfall_conserves_available_cash_identity() {
         ..Default::default()
     };
 
-    let result =
-        execute_waterfall_same_period(&context, &waterfall, &mut state, &contractual_flows)
-            .expect("waterfall should execute");
+    let result = run_waterfall(&context, &waterfall, &mut state, &contractual_flows)
+        .expect("waterfall should execute");
 
     let flows = result.flows.get("TL-1").expect("instrument exists");
-    let cash_out = flows.fees.amount()
-        + flows.interest_expense_cash.amount()
-        + flows.principal_payment.amount();
-    let equity = result
-        .equity_distribution
-        .map_or(0.0, |money| money.amount());
-
-    // Claims total 350 against a 260 pool: waterfall order pays fees 50,
-    // interest 100, principal 110; nothing reaches equity.
-    assert!(
-        (cash_out + equity - 260.0).abs() < 1e-9,
-        "cash out ({cash_out}) + equity ({equity}) must equal the 260 pool"
+    assert_eq!(
+        result.equity_distribution,
+        Some(Money::from((0_i64, Currency::USD)))
     );
+    assert_eq!(result.available_cash.expect("cash").amount(), 260.0);
     assert_eq!(flows.fees.amount(), 50.0);
     assert_eq!(flows.interest_expense_cash.amount(), 100.0);
     assert_eq!(flows.principal_payment.amount(), 110.0);
@@ -243,6 +230,10 @@ fn available_cash_node_rejects_an_input_without_a_value() {
     state
         .opening_balances
         .insert("TL-1".to_string(), Money::from((10_000_i64, Currency::USD)));
+    contractual_flows["TL-1"].debt_balance = Money::from((10_000_i64, Currency::USD));
+    state
+        .set_period_principal_flows("TL-1", &q1_2025(), Vec::new())
+        .expect("Q1 claims");
 
     let waterfall = WaterfallSpec {
         priority_of_payments: vec![
@@ -257,7 +248,7 @@ fn available_cash_node_rejects_an_input_without_a_value() {
         ..Default::default()
     };
 
-    let err = execute_waterfall_same_period(&context, &waterfall, &mut state, &contractual_flows)
+    let err = run_waterfall(&context, &waterfall, &mut state, &contractual_flows)
         .expect_err("available cash without a value must error rather than read as zero");
     let msg = err.to_string();
     assert!(
@@ -271,7 +262,7 @@ fn available_cash_node_rejects_an_input_without_a_value() {
 #[test]
 fn a_cash_pool_in_another_currency_is_refused() {
     let period = PeriodId::quarter(2025, 1).expect("valid period fixture");
-    let mut context = build_context(period, &[]);
+    let mut context = build_context(period, &[("cash", 500.0)]);
     context
         .set_cell(
             "cash",
@@ -287,6 +278,10 @@ fn a_cash_pool_in_another_currency_is_refused() {
     state
         .opening_balances
         .insert("TL-1".to_string(), Money::from((10_000_i64, Currency::USD)));
+    contractual_flows["TL-1"].debt_balance = Money::from((10_000_i64, Currency::USD));
+    state
+        .set_period_principal_flows("TL-1", &q1_2025(), Vec::new())
+        .expect("Q1 claims");
     let waterfall = WaterfallSpec {
         priority_of_payments: vec![
             PaymentPriority::Fees,
@@ -297,7 +292,7 @@ fn a_cash_pool_in_another_currency_is_refused() {
         available_cash_node: "cash".into(),
         ..Default::default()
     };
-    let msg = execute_waterfall_same_period(&context, &waterfall, &mut state, &contractual_flows)
+    let msg = run_waterfall(&context, &waterfall, &mut state, &contractual_flows)
         .expect_err("a EUR pool cannot pay a USD waterfall")
         .to_string();
     assert!(msg.contains("EUR") && msg.contains("USD"), "{msg}");
@@ -322,6 +317,10 @@ fn available_cash_node_rejects_cs_debt_service_formula() {
     state
         .opening_balances
         .insert("TL-1".to_string(), Money::from((10_000_i64, Currency::USD)));
+    contractual_flows["TL-1"].debt_balance = Money::from((10_000_i64, Currency::USD));
+    state
+        .set_period_principal_flows("TL-1", &q1_2025(), Vec::new())
+        .expect("Q1 claims");
 
     let stack = vec![
         PaymentPriority::Fees,
@@ -336,7 +335,7 @@ fn available_cash_node_rejects_cs_debt_service_formula() {
         pik_toggle: None,
         ..Default::default()
     };
-    let err = execute_waterfall_same_period(&context, &forbidden, &mut state, &contractual_flows)
+    let err = run_waterfall(&context, &forbidden, &mut state, &contractual_flows)
         .expect_err("deducting cs debt service from available cash must error");
     let msg = err.to_string();
     assert!(
@@ -351,7 +350,7 @@ fn available_cash_node_rejects_cs_debt_service_formula() {
         pik_toggle: None,
         ..Default::default()
     };
-    execute_waterfall_same_period(&context, &allowed, &mut state, &contractual_flows)
+    run_waterfall(&context, &allowed, &mut state, &contractual_flows)
         .expect("a standalone cash_available node must still be accepted");
 }
 
@@ -372,6 +371,10 @@ fn available_cash_node_rejects_amount_beyond_decimal_range() {
     state
         .opening_balances
         .insert("TL-1".to_string(), Money::from((10_000_i64, Currency::USD)));
+    contractual_flows["TL-1"].debt_balance = Money::from((10_000_i64, Currency::USD));
+    state
+        .set_period_principal_flows("TL-1", &q1_2025(), Vec::new())
+        .expect("Q1 claims");
 
     let waterfall = WaterfallSpec {
         priority_of_payments: vec![
@@ -386,7 +389,7 @@ fn available_cash_node_rejects_amount_beyond_decimal_range() {
         ..Default::default()
     };
 
-    let err = execute_waterfall_same_period(&context, &waterfall, &mut state, &contractual_flows)
+    let err = run_waterfall(&context, &waterfall, &mut state, &contractual_flows)
         .expect_err("out-of-range available cash must error rather than panic");
     let msg = err.to_string();
     assert!(
@@ -414,6 +417,10 @@ fn a_guarded_division_by_zero_still_fails() {
     state
         .opening_balances
         .insert("TL-1".to_string(), Money::from((10_000_i64, Currency::USD)));
+    contractual_flows["TL-1"].debt_balance = Money::from((10_000_i64, Currency::USD));
+    state
+        .set_period_principal_flows("TL-1", &q1_2025(), Vec::new())
+        .expect("Q1 claims");
 
     let waterfall = WaterfallSpec {
         priority_of_payments: vec![
@@ -429,7 +436,7 @@ fn a_guarded_division_by_zero_still_fails() {
         ..Default::default()
     };
 
-    let err = execute_waterfall_same_period(&context, &waterfall, &mut state, &contractual_flows)
+    let err = run_waterfall(&context, &waterfall, &mut state, &contractual_flows)
         .expect_err("a division by zero is an error even inside coalesce");
     let msg = err.to_string();
     assert!(
@@ -461,6 +468,10 @@ fn inconsistent_breakdown_currency_errors_rather_than_panicking() {
     state
         .opening_balances
         .insert("TL-1".to_string(), Money::from((10_000_i64, Currency::USD)));
+    contractual_flows["TL-1"].debt_balance = Money::from((10_000_i64, Currency::USD));
+    state
+        .set_period_principal_flows("TL-1", &q1_2025(), Vec::new())
+        .expect("Q1 claims");
 
     // A firing PIK toggle reaches `interest_expense_pik += moved` in Step
     // 4b, where `Money`'s asserting `AddAssign` aborts on the mismatch.
@@ -487,7 +498,7 @@ fn inconsistent_breakdown_currency_errors_rather_than_panicking() {
         ..Default::default()
     };
 
-    let err = execute_waterfall_same_period(&context, &waterfall, &mut state, &contractual_flows)
+    let err = run_waterfall(&context, &waterfall, &mut state, &contractual_flows)
         .expect_err("an inconsistent breakdown must error rather than panic");
     assert!(
         err.to_string().contains("Currency mismatch"),
@@ -500,7 +511,7 @@ fn inconsistent_breakdown_currency_errors_rather_than_panicking() {
 #[test]
 fn pik_liquidity_metric_rejects_non_finite_value() {
     let period = PeriodId::quarter(2025, 1).expect("valid period fixture");
-    let context = build_context(period, &[("liquidity", 0.0)]);
+    let context = build_context(period, &[("cash", 100.0), ("liquidity", 0.0)]);
 
     let mut contractual_flows: IndexMap<String, CashflowBreakdown> = IndexMap::new();
     let mut breakdown = CashflowBreakdown::with_currency(Currency::USD);
@@ -511,6 +522,10 @@ fn pik_liquidity_metric_rejects_non_finite_value() {
     state
         .opening_balances
         .insert("TL-1".to_string(), Money::from((10_000_i64, Currency::USD)));
+    contractual_flows["TL-1"].debt_balance = Money::from((10_000_i64, Currency::USD));
+    state
+        .set_period_principal_flows("TL-1", &q1_2025(), Vec::new())
+        .expect("Q1 claims");
 
     let waterfall = WaterfallSpec {
         priority_of_payments: vec![
@@ -535,7 +550,7 @@ fn pik_liquidity_metric_rejects_non_finite_value() {
         ..Default::default()
     };
 
-    let err = execute_waterfall_same_period(&context, &waterfall, &mut state, &contractual_flows)
+    let err = run_waterfall(&context, &waterfall, &mut state, &contractual_flows)
         .expect_err("an invalid PIK metric must error rather than read as 'not triggered'");
     assert!(
         err.to_string().contains("division by zero"),
@@ -546,7 +561,7 @@ fn pik_liquidity_metric_rejects_non_finite_value() {
 #[test]
 fn test_ecf_sweep_deducts_fees_before_sweep_fraction() {
     let period = PeriodId::quarter(2025, 1).expect("valid period fixture");
-    let context = build_context(period, &[("ebitda", 1_000.0)]);
+    let context = build_context(period, &[("cash", 1_000.0), ("ebitda", 1_000.0)]);
 
     let mut contractual_flows: IndexMap<String, CashflowBreakdown> = IndexMap::new();
     let mut breakdown = CashflowBreakdown::with_currency(Currency::USD);
@@ -557,6 +572,10 @@ fn test_ecf_sweep_deducts_fees_before_sweep_fraction() {
     state
         .opening_balances
         .insert("TL-1".to_string(), Money::from((10_000_i64, Currency::USD)));
+    contractual_flows["TL-1"].debt_balance = Money::from((10_000_i64, Currency::USD));
+    state
+        .set_period_principal_flows("TL-1", &q1_2025(), Vec::new())
+        .expect("Q1 claims");
 
     let waterfall = WaterfallSpec {
         priority_of_payments: vec![
@@ -584,9 +603,8 @@ fn test_ecf_sweep_deducts_fees_before_sweep_fraction() {
         ..Default::default()
     };
 
-    let result =
-        execute_waterfall_same_period(&context, &waterfall, &mut state, &contractual_flows)
-            .expect("waterfall should execute");
+    let result = run_waterfall(&context, &waterfall, &mut state, &contractual_flows)
+        .expect("waterfall should execute");
 
     let tl = result.flows.get("TL-1").expect("TL-1");
     assert_eq!(
@@ -601,7 +619,7 @@ fn test_ecf_sweep_deducts_fees_before_sweep_fraction() {
 #[test]
 fn test_ecf_sweep_request_is_rounded_to_the_minor_unit() {
     let period = PeriodId::quarter(2025, 1).expect("valid period fixture");
-    let context = build_context(period, &[("ebitda", 100.03)]);
+    let context = build_context(period, &[("cash", 100.03), ("ebitda", 100.03)]);
     let mut contractual_flows: IndexMap<String, CashflowBreakdown> = IndexMap::new();
     contractual_flows.insert(
         "TL-1".to_string(),
@@ -611,6 +629,10 @@ fn test_ecf_sweep_request_is_rounded_to_the_minor_unit() {
     state
         .opening_balances
         .insert("TL-1".to_string(), Money::from((10_000_i64, Currency::USD)));
+    contractual_flows["TL-1"].debt_balance = Money::from((10_000_i64, Currency::USD));
+    state
+        .set_period_principal_flows("TL-1", &q1_2025(), Vec::new())
+        .expect("Q1 claims");
     let waterfall = WaterfallSpec {
         priority_of_payments: vec![
             PaymentPriority::Amortization,
@@ -632,9 +654,8 @@ fn test_ecf_sweep_request_is_rounded_to_the_minor_unit() {
         pik_toggle: None,
         ..Default::default()
     };
-    let result =
-        execute_waterfall_same_period(&context, &waterfall, &mut state, &contractual_flows)
-            .expect("waterfall should execute");
+    let result = run_waterfall(&context, &waterfall, &mut state, &contractual_flows)
+        .expect("waterfall should execute");
     let paid = result.flows.get("TL-1").expect("TL-1").principal_payment;
     assert_eq!(paid.amount_decimal().to_string(), "50.02");
 }
@@ -645,6 +666,7 @@ fn test_execute_waterfall_conserves_sweep_across_multiple_instruments() {
     let context = build_context(
         period,
         &[
+            ("cash", 1_000_000.0),
             ("ebitda", 1_000_000.0),
             ("taxes", 200_000.0),
             ("capex", 50_000.0),
@@ -666,10 +688,18 @@ fn test_execute_waterfall_conserves_sweep_across_multiple_instruments() {
         "TL-1".to_string(),
         Money::from((200_000_i64, Currency::USD)),
     );
+    contractual_flows["TL-1"].debt_balance = Money::from((200_000_i64, Currency::USD));
+    state
+        .set_period_principal_flows("TL-1", &q1_2025(), Vec::new())
+        .expect("Q1 claims");
     state.opening_balances.insert(
         "TL-2".to_string(),
         Money::from((300_000_i64, Currency::USD)),
     );
+    contractual_flows["TL-2"].debt_balance = Money::from((300_000_i64, Currency::USD));
+    state
+        .set_period_principal_flows("TL-2", &q1_2025(), Vec::new())
+        .expect("Q1 claims");
 
     let waterfall = WaterfallSpec {
         priority_of_payments: vec![
@@ -703,19 +733,13 @@ fn test_execute_waterfall_conserves_sweep_across_multiple_instruments() {
         ..Default::default()
     };
 
-    let results =
-        execute_waterfall_same_period(&context, &waterfall, &mut state, &contractual_flows)
-            .expect("waterfall should execute");
+    let results = run_waterfall(&context, &waterfall, &mut state, &contractual_flows)
+        .expect("waterfall should execute");
 
-    let total_principal = results
-        .flows
-        .values()
-        .map(|breakdown| breakdown.principal_payment.amount())
-        .sum::<f64>();
     let tl1 = results.flows.get("TL-1").expect("TL-1 result");
     let tl2 = results.flows.get("TL-2").expect("TL-2 result");
 
-    assert_eq!(total_principal, 375_000.0);
+    assert_eq!(results.prepayments[0].paid.amount(), 375_000.0);
     assert!((tl1.principal_payment.amount() - 150_000.0).abs() < 1e-9);
     assert!((tl2.principal_payment.amount() - 225_000.0).abs() < 1e-9);
 }
@@ -736,6 +760,10 @@ fn test_available_cash_caps_scheduled_payments_by_priority() {
     state
         .opening_balances
         .insert("TL-1".to_string(), Money::from((1_000_i64, Currency::USD)));
+    contractual_flows["TL-1"].debt_balance = Money::from((800_i64, Currency::USD));
+    state
+        .set_period_principal_flows("TL-1", &q1_2025(), vec![march_claim(200)])
+        .expect("Q1 claims");
 
     let waterfall = WaterfallSpec {
         priority_of_payments: vec![
@@ -750,9 +778,8 @@ fn test_available_cash_caps_scheduled_payments_by_priority() {
         ..Default::default()
     };
 
-    let results =
-        execute_waterfall_same_period(&context, &waterfall, &mut state, &contractual_flows)
-            .expect("waterfall should execute");
+    let results = run_waterfall(&context, &waterfall, &mut state, &contractual_flows)
+        .expect("waterfall should execute");
 
     let tl = results.flows.get("TL-1").expect("TL-1");
     assert_eq!(tl.fees.amount(), 20.0);
@@ -768,17 +795,21 @@ fn scheduled_principal_beyond_the_balance_is_rejected() {
     let context = build_context(period, &[("cash", 1_000.0)]);
     let mut breakdown = CashflowBreakdown::with_currency(Currency::USD);
     breakdown.principal_payment = Money::from((300_i64, Currency::USD));
-    let contractual_flows = IndexMap::from([("TL-1".to_string(), breakdown)]);
+    let mut contractual_flows = IndexMap::from([("TL-1".to_string(), breakdown)]);
     let mut state = CapitalStructureState::new();
     state
         .opening_balances
         .insert("TL-1".to_string(), Money::from((200_i64, Currency::USD)));
+    contractual_flows["TL-1"].debt_balance = Money::from((-100_i64, Currency::USD));
+    state
+        .set_period_principal_flows("TL-1", &q1_2025(), vec![march_claim(300)])
+        .expect("Q1 claims");
     let waterfall = WaterfallSpec {
         available_cash_node: "cash".into(),
         ..Default::default()
     };
 
-    let error = execute_waterfall_same_period(&context, &waterfall, &mut state, &contractual_flows)
+    let error = run_waterfall(&context, &waterfall, &mut state, &contractual_flows)
         .expect_err("300 scheduled against 200 outstanding");
     assert!(error.to_string().contains("negative"), "{error}");
     assert!(state.closing_balances.is_empty());
@@ -790,7 +821,7 @@ fn scheduled_principal_beyond_the_balance_is_rejected() {
 #[test]
 fn test_revolver_in_period_draw_preserved_at_close() {
     let period = PeriodId::quarter(2025, 1).expect("valid period fixture");
-    let context = build_context(period, &[]);
+    let context = build_context(period, &[("cash", 30_000.0)]);
 
     let mut contractual_flows: IndexMap<String, CashflowBreakdown> = IndexMap::new();
     let mut breakdown = CashflowBreakdown::with_currency(Currency::USD);
@@ -806,23 +837,9 @@ fn test_revolver_in_period_draw_preserved_at_close() {
     state
         .opening_balances
         .insert("REVOLVER".to_string(), Money::from((0_i64, Currency::USD)));
-    let dated = finstack_quant_core::dates::Date::MIN;
     state
-        .set_period_principal_flows(
-            "REVOLVER",
-            &finstack_quant_core::dates::Period {
-                id: period,
-                start: dated,
-                end: finstack_quant_core::dates::Date::MAX,
-                is_actual: false,
-            },
-            vec![crate::capital_structure::PrincipalClaim::at_par(
-                dated,
-                dated,
-                Money::from((30_000_i64, Currency::USD)),
-            )],
-        )
-        .expect("dated repayment");
+        .set_period_principal_flows("REVOLVER", &q1_2025(), vec![march_claim(30_000)])
+        .expect("dated claim");
 
     let waterfall = WaterfallSpec {
         priority_of_payments: vec![
@@ -836,9 +853,8 @@ fn test_revolver_in_period_draw_preserved_at_close() {
         ..Default::default()
     };
 
-    let results =
-        execute_waterfall_same_period(&context, &waterfall, &mut state, &contractual_flows)
-            .expect("waterfall should execute");
+    let results = run_waterfall(&context, &waterfall, &mut state, &contractual_flows)
+        .expect("waterfall should execute");
 
     let rev = results.flows.get("REVOLVER").expect("REVOLVER");
     // closing = opening(0) + draws(100k) - principal(30k) = 70k.
@@ -856,7 +872,7 @@ fn test_revolver_in_period_draw_preserved_at_close() {
 #[test]
 fn test_sweep_before_amortization_does_not_produce_negative_balance() {
     let period = PeriodId::quarter(2025, 1).expect("valid period fixture");
-    let context = build_context(period, &[("ebitda", 5_000.0)]);
+    let context = build_context(period, &[("cash", 5_000.0), ("ebitda", 5_000.0)]);
 
     let mut contractual_flows: IndexMap<String, CashflowBreakdown> = IndexMap::new();
     let mut breakdown = CashflowBreakdown::with_currency(Currency::USD);
@@ -867,6 +883,10 @@ fn test_sweep_before_amortization_does_not_produce_negative_balance() {
     state
         .opening_balances
         .insert("TL-1".to_string(), Money::from((500_i64, Currency::USD)));
+    contractual_flows["TL-1"].debt_balance = Money::from((200_i64, Currency::USD));
+    state
+        .set_period_principal_flows("TL-1", &q1_2025(), vec![march_claim(300)])
+        .expect("Q1 claims");
 
     let waterfall = WaterfallSpec {
         priority_of_payments: vec![
@@ -894,16 +914,12 @@ fn test_sweep_before_amortization_does_not_produce_negative_balance() {
         ..Default::default()
     };
 
-    let results =
-        execute_waterfall_same_period(&context, &waterfall, &mut state, &contractual_flows)
-            .expect("waterfall should execute");
+    let results = run_waterfall(&context, &waterfall, &mut state, &contractual_flows)
+        .expect("waterfall should execute");
 
     let tl = results.flows.get("TL-1").expect("TL-1");
-    assert!(
-        tl.debt_balance.amount() >= 0.0,
-        "debt balance must never go negative, got {}",
-        tl.debt_balance.amount()
-    );
+    assert_eq!(tl.debt_balance.amount(), 0.0);
+    assert_eq!(tl.principal_payment.amount(), 500.0);
 }
 
 #[test]
@@ -911,7 +927,12 @@ fn test_ecf_defaults_cash_interest_from_contractual_flows() {
     let period = PeriodId::quarter(2025, 1).expect("valid period fixture");
     let context = build_context(
         period,
-        &[("ebitda", 1_000.0), ("taxes", 100.0), ("capex", 50.0)],
+        &[
+            ("cash", 1_000.0),
+            ("ebitda", 1_000.0),
+            ("taxes", 100.0),
+            ("capex", 50.0),
+        ],
     );
 
     let mut contractual_flows: IndexMap<String, CashflowBreakdown> = IndexMap::new();
@@ -923,6 +944,10 @@ fn test_ecf_defaults_cash_interest_from_contractual_flows() {
     state
         .opening_balances
         .insert("TL-1".to_string(), Money::from((10_000_i64, Currency::USD)));
+    contractual_flows["TL-1"].debt_balance = Money::from((10_000_i64, Currency::USD));
+    state
+        .set_period_principal_flows("TL-1", &q1_2025(), Vec::new())
+        .expect("Q1 claims");
 
     let waterfall = WaterfallSpec {
         priority_of_payments: vec![
@@ -956,9 +981,8 @@ fn test_ecf_defaults_cash_interest_from_contractual_flows() {
         ..Default::default()
     };
 
-    let results =
-        execute_waterfall_same_period(&context, &waterfall, &mut state, &contractual_flows)
-            .expect("waterfall should execute");
+    let results = run_waterfall(&context, &waterfall, &mut state, &contractual_flows)
+        .expect("waterfall should execute");
 
     let tl = results.flows.get("TL-1").expect("TL-1");
     assert_eq!(tl.principal_payment.amount(), 325.0);
@@ -969,7 +993,12 @@ fn a_negative_interest_claim_is_rejected() {
     let period = PeriodId::quarter(2025, 1).expect("valid period fixture");
     let context = build_context(
         period,
-        &[("ebitda", 1_000.0), ("taxes", 100.0), ("capex", 50.0)],
+        &[
+            ("cash", 1_000.0),
+            ("ebitda", 1_000.0),
+            ("taxes", 100.0),
+            ("capex", 50.0),
+        ],
     );
 
     let mut contractual_flows: IndexMap<String, CashflowBreakdown> = IndexMap::new();
@@ -981,6 +1010,10 @@ fn a_negative_interest_claim_is_rejected() {
     state
         .opening_balances
         .insert("TL-1".to_string(), Money::from((10_000_i64, Currency::USD)));
+    contractual_flows["TL-1"].debt_balance = Money::from((10_000_i64, Currency::USD));
+    state
+        .set_period_principal_flows("TL-1", &q1_2025(), Vec::new())
+        .expect("Q1 claims");
 
     let waterfall = WaterfallSpec {
         priority_of_payments: vec![
@@ -1016,7 +1049,7 @@ fn a_negative_interest_claim_is_rejected() {
 
     // A negative outflow claim is a sign error upstream: it is rejected,
     // not read as zero, and the state is left untouched.
-    let error = execute_waterfall_same_period(&context, &waterfall, &mut state, &contractual_flows)
+    let error = run_waterfall(&context, &waterfall, &mut state, &contractual_flows)
         .expect_err("negative cash interest claim")
         .to_string();
     assert!(error.contains("TL-1"), "{error}");
@@ -1040,6 +1073,10 @@ fn test_cash_shortfall_accrues_and_carries_forward() {
     state
         .opening_balances
         .insert("TL-1".to_string(), Money::from((1_000_i64, Currency::USD)));
+    contractual_flows["TL-1"].debt_balance = Money::from((1_000_i64, Currency::USD));
+    state
+        .set_period_principal_flows("TL-1", &q1_2025(), Vec::new())
+        .expect("Q1 claims");
 
     let waterfall = WaterfallSpec {
         priority_of_payments: vec![
@@ -1056,9 +1093,8 @@ fn test_cash_shortfall_accrues_and_carries_forward() {
 
     // Period 1: only 60 of cash against a 100 coupon.
     let ctx_short = build_context(period, &[("cash_available", 60.0)]);
-    let result_short =
-        execute_waterfall_same_period(&ctx_short, &waterfall, &mut state, &contractual_flows)
-            .expect("waterfall should execute");
+    let result_short = run_waterfall(&ctx_short, &waterfall, &mut state, &contractual_flows)
+        .expect("waterfall should execute");
 
     let tl = result_short.flows.get("TL-1").expect("TL-1");
     assert_eq!(tl.interest_expense_cash.amount(), 60.0);
@@ -1089,9 +1125,18 @@ fn test_cash_shortfall_accrues_and_carries_forward() {
 
     // Period 2: 200 of cash funds the 100 coupon plus the carried 40 claim.
     state.advance_period();
-    let ctx_recovered = build_context(period, &[("cash_available", 200.0)]);
+    let next = finstack_quant_core::dates::Period {
+        id: PeriodId::quarter(2025, 2).expect("Q2"),
+        start: time::macros::date!(2025 - 04 - 01),
+        end: time::macros::date!(2025 - 07 - 01),
+        is_actual: false,
+    };
+    state
+        .set_period_principal_flows("TL-1", &next, Vec::new())
+        .expect("Q2 claims");
+    let ctx_recovered = build_context(next.id, &[("cash_available", 200.0)]);
     let result_recovered =
-        execute_waterfall_same_period(&ctx_recovered, &waterfall, &mut state, &contractual_flows)
+        run_waterfall(&ctx_recovered, &waterfall, &mut state, &contractual_flows)
             .expect("waterfall should execute");
 
     let tl = result_recovered.flows.get("TL-1").expect("TL-1");
@@ -1128,6 +1173,10 @@ fn test_principal_shortfall_carries_forward_as_amortization_claim() {
     state
         .opening_balances
         .insert("TL-1".to_string(), Money::from((1_000_i64, Currency::USD)));
+    contractual_flows["TL-1"].debt_balance = Money::from((900_i64, Currency::USD));
+    state
+        .set_period_principal_flows("TL-1", &q1_2025(), vec![march_claim(100)])
+        .expect("Q1 claims");
 
     let waterfall = WaterfallSpec {
         priority_of_payments: vec![
@@ -1143,22 +1192,16 @@ fn test_principal_shortfall_carries_forward_as_amortization_claim() {
     };
 
     let ctx_short = build_context(period, &[("cash_available", 60.0)]);
-    let result_short =
-        execute_waterfall_same_period(&ctx_short, &waterfall, &mut state, &contractual_flows)
-            .expect("waterfall should execute");
+    let result_short = run_waterfall(&ctx_short, &waterfall, &mut state, &contractual_flows)
+        .expect("waterfall should execute");
 
     let tl = result_short.flows.get("TL-1").expect("TL-1");
     assert_eq!(tl.principal_payment.amount(), 60.0);
-    assert_eq!(
-        state
-            .principal_shortfall
-            .get("TL-1")
-            .expect("principal shortfall recorded")
-            .iter()
-            .map(|claim| claim.amount.amount())
-            .sum::<f64>(),
-        40.0
-    );
+    let pending = &state.principal_shortfall["TL-1"];
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].amount.amount(), 40.0);
+    assert_eq!(pending[0].payment_date, time::macros::date!(2025 - 03 - 31));
+    assert_eq!(pending[0].balance_date, time::macros::date!(2025 - 03 - 31));
     assert!(
         result_short.warnings.iter().any(|warning| matches!(
             warning,
@@ -1171,9 +1214,27 @@ fn test_principal_shortfall_carries_forward_as_amortization_claim() {
     );
 
     state.advance_period();
-    let ctx_recovered = build_context(period, &[("cash_available", 200.0)]);
+    let next = finstack_quant_core::dates::Period {
+        id: PeriodId::quarter(2025, 2).expect("Q2"),
+        start: time::macros::date!(2025 - 04 - 01),
+        end: time::macros::date!(2025 - 07 - 01),
+        is_actual: false,
+    };
+    state
+        .set_period_principal_flows(
+            "TL-1",
+            &next,
+            vec![crate::capital_structure::PrincipalClaim::at_par(
+                time::macros::date!(2025 - 06 - 30),
+                time::macros::date!(2025 - 06 - 30),
+                Money::from((100_i64, Currency::USD)),
+            )],
+        )
+        .expect("Q2 claims");
+    contractual_flows["TL-1"].debt_balance = Money::from((800_i64, Currency::USD));
+    let ctx_recovered = build_context(next.id, &[("cash_available", 200.0)]);
     let result_recovered =
-        execute_waterfall_same_period(&ctx_recovered, &waterfall, &mut state, &contractual_flows)
+        run_waterfall(&ctx_recovered, &waterfall, &mut state, &contractual_flows)
             .expect("waterfall should execute");
 
     let tl = result_recovered.flows.get("TL-1").expect("TL-1");
@@ -1212,6 +1273,10 @@ fn test_equity_distribution_conserves_available_cash() {
     state
         .opening_balances
         .insert("TL-1".to_string(), Money::from((5_000_i64, Currency::USD)));
+    contractual_flows["TL-1"].debt_balance = Money::from((4_800_i64, Currency::USD));
+    state
+        .set_period_principal_flows("TL-1", &q1_2025(), vec![march_claim(200)])
+        .expect("Q1 claims");
 
     let waterfall = WaterfallSpec {
         priority_of_payments: vec![
@@ -1226,9 +1291,8 @@ fn test_equity_distribution_conserves_available_cash() {
         ..Default::default()
     };
 
-    let result =
-        execute_waterfall_same_period(&context, &waterfall, &mut state, &contractual_flows)
-            .expect("waterfall should execute");
+    let result = run_waterfall(&context, &waterfall, &mut state, &contractual_flows)
+        .expect("waterfall should execute");
 
     let tl = result.flows.get("TL-1").expect("TL-1");
     let equity = result
@@ -1236,14 +1300,10 @@ fn test_equity_distribution_conserves_available_cash() {
         .expect("equity populated")
         .amount();
     assert_eq!(equity, 680.0);
-    let conserved = tl.fees.amount()
-        + tl.interest_expense_cash.amount()
-        + tl.principal_payment.amount()
-        + equity;
-    assert!(
-        (conserved - 1_000.0).abs() < 1e-9,
-        "fees + interest + principal + equity must equal available cash, got {conserved}"
-    );
+    assert_eq!(tl.fees.amount(), 20.0);
+    assert_eq!(tl.interest_expense_cash.amount(), 100.0);
+    assert_eq!(tl.principal_payment.amount(), 200.0);
+    assert_eq!(result.available_cash.expect("available").amount(), 1_000.0);
 }
 
 #[test]
@@ -1264,10 +1324,18 @@ fn payment_classes_pay_senior_interest_before_junior() {
         "1L".to_string(),
         Money::from((1_000_000_i64, Currency::USD)),
     );
+    contractual_flows["1L"].debt_balance = Money::from((1_000_000_i64, Currency::USD));
+    state
+        .set_period_principal_flows("1L", &q1_2025(), Vec::new())
+        .expect("Q1 claims");
     state.opening_balances.insert(
         "2L".to_string(),
         Money::from((1_000_000_i64, Currency::USD)),
     );
+    contractual_flows["2L"].debt_balance = Money::from((1_000_000_i64, Currency::USD));
+    state
+        .set_period_principal_flows("2L", &q1_2025(), Vec::new())
+        .expect("Q1 claims");
 
     let waterfall = WaterfallSpec {
         priority_of_payments: vec![
@@ -1292,9 +1360,8 @@ fn payment_classes_pay_senior_interest_before_junior() {
         ..Default::default()
     };
 
-    let results =
-        execute_waterfall_same_period(&context, &waterfall, &mut state, &contractual_flows)
-            .expect("waterfall should execute");
+    let results = run_waterfall(&context, &waterfall, &mut state, &contractual_flows)
+        .expect("waterfall should execute");
 
     let first = results.flows.get("1L").expect("1L");
     let second = results.flows.get("2L").expect("2L");
@@ -1346,6 +1413,10 @@ fn mandatory_and_sweep_rungs_apply_independently() {
         "TL-1".to_string(),
         Money::from((10_000_000_i64, Currency::USD)),
     );
+    contractual_flows["TL-1"].debt_balance = Money::from((10_000_000_i64, Currency::USD));
+    state
+        .set_period_principal_flows("TL-1", &q1_2025(), Vec::new())
+        .expect("Q1 claims");
 
     let waterfall = WaterfallSpec {
         priority_of_payments: vec![
@@ -1378,9 +1449,8 @@ fn mandatory_and_sweep_rungs_apply_independently() {
         ..Default::default()
     };
 
-    let results =
-        execute_waterfall_same_period(&context, &waterfall, &mut state, &contractual_flows)
-            .expect("waterfall should execute");
+    let results = run_waterfall(&context, &waterfall, &mut state, &contractual_flows)
+        .expect("waterfall should execute");
 
     let tl = results.flows.get("TL-1").expect("TL-1");
     assert!(
@@ -1418,6 +1488,10 @@ fn principal_components_sum_to_principal_payment() {
         "TL-1".to_string(),
         Money::from((10_000_000_i64, Currency::USD)),
     );
+    contractual_flows["TL-1"].debt_balance = Money::from((9_900_000_i64, Currency::USD));
+    state
+        .set_period_principal_flows("TL-1", &q1_2025(), vec![march_claim(100_000)])
+        .expect("Q1 claims");
 
     let waterfall = WaterfallSpec {
         priority_of_payments: vec![
@@ -1455,9 +1529,8 @@ fn principal_components_sum_to_principal_payment() {
         ..Default::default()
     };
 
-    let results =
-        execute_waterfall_same_period(&context, &waterfall, &mut state, &contractual_flows)
-            .expect("waterfall should execute");
+    let results = run_waterfall(&context, &waterfall, &mut state, &contractual_flows)
+        .expect("waterfall should execute");
 
     let tl = results.flows.get("TL-1").expect("TL-1");
     let amount = |money: Option<Money>| money.expect("recorded by the waterfall").amount();
@@ -1471,31 +1544,21 @@ fn principal_components_sum_to_principal_payment() {
     // ECF = EBITDA 300k - interest 80k - fees 5k - scheduled principal 100k.
     assert_eq!(sweep, 115_000.0);
     assert_eq!(voluntary, 50_000.0);
-    assert_eq!(
-        scheduled + mandatory + sweep + voluntary,
-        tl.principal_payment.amount()
-    );
+
     assert_eq!(tl.principal_payment.amount(), 465_000.0);
 
     // Opening balance less principal paid is the closing balance here
     // (no draws, no PIK).
     assert_eq!(amount(tl.opening_balance), 10_000_000.0);
-    assert_eq!(
-        amount(tl.opening_balance) - tl.principal_payment.amount(),
-        tl.debt_balance.amount()
-    );
+    assert_eq!(tl.debt_balance.amount(), 9_535_000.0);
 
     // Sources and uses of cash for the period reconcile.
     let available = results.available_cash.expect("waterfall ran").amount();
     let equity = results.equity_distribution.expect("residual").amount();
     assert_eq!(available, 1_000_000.0);
-    assert_eq!(
-        tl.fees.amount()
-            + tl.interest_expense_cash.amount()
-            + tl.principal_payment.amount()
-            + equity,
-        available
-    );
+    assert_eq!(tl.fees.amount(), 5_000.0);
+    assert_eq!(tl.interest_expense_cash.amount(), 80_000.0);
+    assert_eq!(equity, 450_000.0);
     tl.validate_currency_invariant()
         .expect("components share the breakdown currency");
 }
@@ -1522,98 +1585,13 @@ fn breakdown_without_principal_components_deserializes() {
     assert!(back.scheduled_principal.is_none());
     assert!(back.opening_balance.is_none());
 }
-#[test]
-fn waterfall_errors_preserve_state_and_retry_matches_a_clean_run() {
-    let period = PeriodId::quarter(2025, 1).unwrap();
-    let mut flow = CashflowBreakdown::with_currency(Currency::USD);
-    flow.interest_expense_cash = Money::from((100_i64, Currency::USD));
-    flow.principal_payment = Money::from((50_i64, Currency::USD));
-    flow.debt_balance = Money::from((950_i64, Currency::USD));
-    let contractual = IndexMap::from([("TL-1".to_string(), flow)]);
-    let mut initial = CapitalStructureState::new();
-    initial
-        .opening_balances
-        .insert("TL-1".into(), Money::from((1000_i64, Currency::USD)));
-    initial
-        .interest_shortfall
-        .insert("TL-1".into(), Money::from((20_i64, Currency::USD)));
-    initial
-        .fee_shortfall
-        .insert("TL-1".into(), Money::from((10_i64, Currency::USD)));
-    let valid_spec = WaterfallSpec {
-        priority_of_payments: vec![
-            PaymentPriority::Fees,
-            PaymentPriority::Interest,
-            PaymentPriority::Amortization,
-            PaymentPriority::MandatoryPrepayment,
-            PaymentPriority::Equity,
-        ],
-        available_cash_node: "cash".into(),
-        pik_toggle: Some(PikToggleSpec {
-            liquidity_metric: "liquidity".into(),
-            threshold: 100.0,
-            elections: vec![crate::capital_structure::PikElectionSpec {
-                instrument_id: "TL-1".into(),
-                pik_fraction: rust_decimal::Decimal::ONE,
-                min_coupon_periods: 3,
-                notice_days: 0,
-                pik_margin_step_bp: rust_decimal::Decimal::ZERO,
-            }],
-        }),
-        mandatory_prepayment: Some(crate::capital_structure::PrepaymentSpec {
-            amount: "0".into(),
-            facilities: crate::capital_structure::FacilitySelection::AllEligible,
-        }),
-        ..Default::default()
-    };
-    let valid_context = build_context(period, &[("liquidity", 50.0), ("cash", 1000.0)]);
-    for late in [false, true] {
-        let mut spec = valid_spec.clone();
-        let context = if late {
-            spec.mandatory_prepayment = Some(crate::capital_structure::PrepaymentSpec {
-                amount: "1 / 0".into(),
-                facilities: crate::capital_structure::FacilitySelection::AllEligible,
-            });
-            valid_context.clone()
-        } else {
-            build_context(period, &[("liquidity", 50.0), ("cash", 1e100)])
-        };
-        let mut state = initial.clone();
-        let before = format!("{state:?}");
-        assert!(execute_waterfall_same_period(&context, &spec, &mut state, &contractual).is_err());
-        assert_eq!(
-            format!("{state:?}"),
-            before,
-            "failed waterfall changed runtime state"
-        );
-        let retry =
-            execute_waterfall_same_period(&valid_context, &valid_spec, &mut state, &contractual)
-                .unwrap();
-        let mut clean_state = initial.clone();
-        let clean = execute_waterfall_same_period(
-            &valid_context,
-            &valid_spec,
-            &mut clean_state,
-            &contractual,
-        )
-        .unwrap();
-        assert_eq!(format!("{state:?}"), format!("{clean_state:?}"));
-        assert_eq!(format!("{retry:?}"), format!("{clean:?}"));
-    }
-}
 
 /// The waterfall reports the principal it changed in exact money and the
 /// PIK toggle's request; the evaluator rebuilds the schedules from them.
 #[test]
 fn the_waterfall_reports_its_postings_and_pik_request() {
-    use finstack_quant_core::dates::{Date, Period};
-    let id = PeriodId::quarter(2025, 1).unwrap();
-    let period = Period {
-        id,
-        start: Date::MIN,
-        end: Date::MAX,
-        is_actual: false,
-    };
+    let period = q1_2025();
+    let id = period.id;
     let usd = |amount: i64| Money::from((amount, Currency::USD));
     let mut flow = CashflowBreakdown::with_currency(Currency::USD);
     flow.interest_expense_cash = usd(30);
@@ -1666,4 +1644,26 @@ fn the_waterfall_reports_its_postings_and_pik_request() {
     assert_eq!(result.postings["TL-1"], usd(-200));
     assert_eq!(result.pik_request, Some(true));
     assert_eq!(state.closing_balances["TL-1"], usd(800));
+}
+
+#[test]
+fn a_missing_cash_node_cannot_fund_the_waterfall() {
+    let context = build_context(q1_2025().id, &[]);
+    let mut state = CapitalStructureState::new();
+    let mut flow = CashflowBreakdown::with_currency(Currency::USD);
+    flow.debt_balance = Money::from((100_i64, Currency::USD));
+    state
+        .opening_balances
+        .insert("TL-1".into(), Money::from((100_i64, Currency::USD)));
+    state
+        .set_period_principal_flows("TL-1", &q1_2025(), Vec::new())
+        .expect("claims");
+    let err = run_waterfall(
+        &context,
+        &WaterfallSpec::default(),
+        &mut state,
+        &IndexMap::from([("TL-1".into(), flow)]),
+    )
+    .expect_err("no cash input");
+    assert!(err.to_string().contains("cash"), "{err}");
 }

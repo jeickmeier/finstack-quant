@@ -27,10 +27,8 @@ class HazardCurve:
     >>> curve = HazardCurve(
     ...     "ACME-HZD", "2025-01-01", [(1.0, 0.02), (5.0, 0.03)], recovery_rate=0.4, day_count="act_365f"
     ... )
-    >>> round(curve.sp(1.0), 6)
-    0.980199
-    >>> round(curve.conditional_default_prob("2025-01-01", "2026-01-01"), 6)
-    0.019801
+    >>> assert abs(curve.sp(1.0) - 0.9801986733067553) < 1e-12
+    >>> assert abs(curve.conditional_default_prob("2025-01-01", "2026-01-01") - 0.0198013266932447) < 1e-12
     >>> list(zip(curve.knots, curve.hazard_rates, strict=True))
     [(1.0, 0.02), (5.0, 0.03)]
 
@@ -87,8 +85,7 @@ class HazardCurve:
         ...     day_count="act_365f",
         ...     recovery_rate=0.4,
         ... )
-        >>> round(curve.sp("2026-01-01"), 6)
-        0.980199
+        >>> assert abs(curve.sp("2026-01-01") - 0.9801986733067553) < 1e-12
         """
         ...
 
@@ -195,8 +192,9 @@ class HazardCurve:
         Examples
         --------
         >>> from finstack_quant.core.market_data import HazardCurve
-        >>> round(HazardCurve.flat("ACME", "2025-01-01", 0.02, 0.4, "act_365f").sp(5.0), 6)
-        0.904837
+        >>> assert (
+        ...     abs(HazardCurve.flat("ACME", "2025-01-01", 0.02, 0.4, "act_365f").sp(5.0) - 0.9048374180359595) < 1e-12
+        ... )
 
         """
         ...
@@ -245,8 +243,7 @@ class HazardCurve:
         --------
         >>> from finstack_quant.core.market_data import HazardCurve
         >>> curve = HazardCurve.from_survival_probs("ACME", "2025-01-01", [(1.0, 0.98), (5.0, 0.90)], 0.4, "act_365f")
-        >>> round(curve.sp(5.0), 6)
-        0.9
+        >>> assert abs(curve.sp(5.0) - 0.9) < 1e-12
 
         """
         ...

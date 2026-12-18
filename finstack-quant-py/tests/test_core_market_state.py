@@ -1,7 +1,6 @@
 """Credit-index references stay canonical across Python market mutations."""
 
 import json
-import math
 import pickle
 
 import pytest
@@ -37,7 +36,7 @@ def test_credit_index_resolves_canonical_curves_before_snapshot() -> None:
         )
     )
     for context in (market, restored):
-        assert context.get_credit_index("INDEX").index_credit_curve.sp(5.0) == pytest.approx(math.exp(-0.1))
+        assert context.get_credit_index("INDEX").index_credit_curve.sp(5.0) == pytest.approx(0.9048374180359595)
 
 
 def test_credit_index_missing_or_wrong_type_reference_is_atomic() -> None:
@@ -125,13 +124,13 @@ def test_replacing_overnight_source_preserves_and_refreshes_projection() -> None
     state = json.loads(MarketContext().insert(curve).to_json())
     state["overnight_projections"] = {"OIS": {"index_id": "SOFR", "projection_curve_id": "PROJ"}}
     market = MarketContext.from_json(json.dumps(state))
-    for replacement, rate in [
-        (market.get_discount("OIS"), 0.04),
-        (DiscountCurve.flat("OIS", "2025-01-01", 0.07, "act_365f"), 0.07),
+    for replacement, expected_df in [
+        (market.get_discount("OIS"), 0.9607894391523232),
+        (DiscountCurve.flat("OIS", "2025-01-01", 0.07, "act_365f"), 0.9323938199059483),
     ]:
         market.insert(replacement)
         assert sorted(market.curve_ids()) == ["OIS", "PROJ"]
-        assert market.get_forward("PROJ").df(1.0) == pytest.approx(math.exp(-rate))
+        assert market.get_forward("PROJ").df(1.0) == pytest.approx(expected_df)
         assert json.loads(market.to_json())["overnight_projections"] == state["overnight_projections"]
 
 

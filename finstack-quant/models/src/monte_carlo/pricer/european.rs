@@ -148,14 +148,15 @@ impl EuropeanPricer {
     ///     .with_parallel(false);
     /// let process = finstack_quant_models::monte_carlo::process::gbm::GbmParams::new(0.03, 0.01, 0.20).map(GbmProcess::new).unwrap();
     /// let payoff = European::new(OptionType::Call, 100.0, 1.0, 252);
-    /// let discount_factor = (-0.03_f64).exp();
+    /// let discount_factor = 0.9704455335485082;
     ///
     /// let grid = TimeGrid::uniform(1.0, 252).expect("valid grid");
     /// let result = pricer
     ///     .price(&process, 100.0, grid, &payoff, Currency::USD, discount_factor)
     ///     .expect("pricing should succeed");
     ///
-    /// assert!(result.estimate.mean.amount().is_finite());
+    /// // Independent Philox4x32-10 and log-GBM path average, allowing binary64 roundoff.
+    /// assert!((result.estimate.mean.amount() - 8.811515247896688).abs() < 1e-10);
     /// ```
     pub fn price<P>(
         &self,
@@ -371,11 +372,28 @@ mod tests {
         let data = result.capture.unwrap().paths.unwrap();
         assert_eq!(data.paths.len(), 3);
         assert_eq!(data.run.unwrap().seed, Some(12));
-        for path in data.paths {
+        // Independent NumPy GBM on the irregular grid with Philox4x32-10
+        // seed 12. Compare spot, expiry cash and PV to binary64 roundoff.
+        assert!((plain.estimate.mean.amount() - 20.979531878172086).abs() < 1e-12);
+        assert!((plain.estimate.stderr.unwrap() - 4.183295413399131).abs() < 1e-12);
+        let expected = [
+            (
+                0,
+                124.74347877838971,
+                44.743478778389715,
+                42.506304839470225,
+            ),
+            (4, 87.03012379643216, 7.030123796432164, 6.678617606610556),
+            (7, 88.91587846939674, 8.915878469396745, 8.470084545926907),
+        ];
+        for (path, (id, spot, cash, pv)) in data.paths.into_iter().zip(expected) {
+            assert_eq!(path.path_id, id);
             assert_eq!(path.times, grid.times());
             assert_eq!(path.states.first(), Some(&100.));
             assert_eq!(path.payoffs[2], path.settlement);
-            assert_eq!(path.pv, path.settlement.unwrap() * 0.95);
+            assert!((path.states[2] - spot).abs() < 1e-12);
+            assert!((path.settlement.unwrap() - cash).abs() < 1e-12);
+            assert!((path.pv - pv).abs() < 1e-12);
         }
     }
 
@@ -458,8 +476,10 @@ mod tests {
             .price(&gbm, 100.0, grid(1.0, 10), &call, Currency::USD, 0.95)
             .expect("should succeed");
 
-        assert!(result.estimate.mean.amount() > 0.0);
-        assert!(result.estimate.mean.amount() < 50.0); // Sanity check
+        // Independent NumPy Philox4x32-10 sample with exact GBM increments.
+        // Tolerance covers binary64 transcendentals and reduction order.
+        assert!((result.estimate.mean.amount() - 10.221966857895925).abs() < 1e-10);
+        assert!((result.estimate.stderr.unwrap() - 0.4464999688010781).abs() < 1e-12);
         assert_eq!(result.estimate.num_paths, 1000);
     }
 
@@ -477,8 +497,10 @@ mod tests {
             .price(&gbm, 100.0, grid(1.0, 252), &call, Currency::USD, 1.0)
             .expect("should succeed");
 
-        // ATM call with σ=20%, T=1y should have positive value
-        assert!(result.estimate.mean.amount() > 5.0);
+        // Independent NumPy Philox4x32-10 sample with exact GBM increments.
+        // Tolerance covers binary64 transcendentals and reduction order.
+        assert!((result.estimate.mean.amount() - 9.543904293843852).abs() < 1e-10);
+        assert!((result.estimate.stderr.unwrap() - 0.14511883442802273).abs() < 1e-12);
     }
 
     #[test]
@@ -495,6 +517,10 @@ mod tests {
             .price(&gbm, 100.0, grid(1.0, 100), &call, Currency::USD, 1.0)
             .expect("should succeed");
 
+        // Independent NumPy Philox4x32-10 sample with exact GBM increments.
+        // Tolerance covers binary64 transcendentals and reduction order.
+        assert!((result.estimate.mean.amount() - 49.981300017734725).abs() < 1e-10);
+        assert!((result.estimate.stderr.unwrap() - 0.010004321886655999).abs() < 1e-12);
         assert!((result.estimate.mean.amount() - 50.0).abs() < 5.0);
     }
 
@@ -502,6 +528,8 @@ mod tests {
     fn test_philox_exact_gbm_european_prices_match_black_scholes() {
         struct Case {
             name: &'static str,
+            expected: f64,
+            seeded_stderr: f64,
             is_call: bool,
             spot: f64,
             strike: f64,
@@ -514,6 +542,8 @@ mod tests {
         let cases = [
             Case {
                 name: "atm_call_with_dividend",
+                expected: 9.227005508154036,
+                seeded_stderr: 0.0622513417515096,
                 is_call: true,
                 spot: 100.0,
                 strike: 100.0,
@@ -524,6 +554,8 @@ mod tests {
             },
             Case {
                 name: "atm_put_with_dividend",
+                expected: 6.3300806275499255,
+                seeded_stderr: 0.04098825512318496,
                 is_call: false,
                 spot: 100.0,
                 strike: 100.0,
@@ -534,6 +566,8 @@ mod tests {
             },
             Case {
                 name: "short_dated_otm_call",
+                expected: 0.4185954246224117,
+                seeded_stderr: 0.010301861791747063,
                 is_call: true,
                 spot: 80.0,
                 strike: 100.0,
@@ -544,6 +578,8 @@ mod tests {
             },
             Case {
                 name: "long_dated_itm_put",
+                expected: 27.71022661847274,
+                seeded_stderr: 0.10838224940690311,
                 is_call: false,
                 spot: 80.0,
                 strike: 100.0,
@@ -579,17 +615,14 @@ mod tests {
                     Some(Currency::USD),
                 )
                 .expect("pricing should succeed");
-            let expected = crate::closed_form::bs_price(&crate::types::OptionMarketParams {
-                spot: case.spot,
-                strike: case.strike,
-                rate: case.rate,
-                dividend_yield: case.div_yield,
-                volatility: case.vol,
-                time_to_expiry: case.expiry,
-                option_type,
-            })
-            .expect("valid Black-Scholes inputs");
-
+            // Independent Black-Scholes values use Python NormalDist. The
+            // NumPy sample SE uses Random123 Philox4x32-10 and Box-Muller.
+            // Six sampling errors cover MC noise, 1e-12 covers reduction roundoff.
+            let expected = case.expected;
+            assert!(
+                (result.estimate.stderr.expect("standard error") - case.seeded_stderr).abs()
+                    < 1e-12
+            );
             assert!(
                 result.estimate.stderr.expect("standard error").is_finite()
                     && result.estimate.stderr.expect("standard error") > 0.0,

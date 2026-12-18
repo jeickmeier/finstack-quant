@@ -2,16 +2,12 @@ use super::*;
 use crate::BondQuoteInput;
 use crate::bond::{Bond, BondSettlementConvention, CallPut, CallPutSchedule};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
-use finstack_quant_valuations_core::pricer::{
-    InstrumentType, ModelKey, Pricer, PricerKey, PricerRegistry, PricingError, expect_inst,
-};
-use finstack_quant_valuations_core::results::ValuationResult;
+use finstack_quant_valuations_core::pricer::{InstrumentType, ModelKey, PricerRegistry};
 use std::sync::{Arc, Mutex};
 use time::macros::date;
 
@@ -108,63 +104,13 @@ fn quote_set_rejects_a_non_finite_metric_with_its_name() {
     }
 }
 
-struct LinearTreeOasPricer {
-    call_dates: Arc<Mutex<Vec<Date>>>,
-}
-
-impl LinearTreeOasPricer {
-    fn price(
-        &self,
-        instrument: &dyn Instrument,
-        as_of: Date,
-    ) -> std::result::Result<f64, PricingError> {
-        self.call_dates
-            .lock()
-            .expect("call-date recorder should not be poisoned")
-            .push(as_of);
-        let bond = expect_inst::<Bond>(instrument, InstrumentType::Bond)?;
-        let oas = bond
-            .instrument_pricing_overrides
-            .market_quotes
-            .quoted_oas
-            .unwrap_or(0.0);
-        Ok(1_000.0 - 10_000.0 * oas)
-    }
-}
-
-impl Pricer for LinearTreeOasPricer {
-    fn key(&self) -> PricerKey {
-        PricerKey::new(InstrumentType::Bond, ModelKey::Tree)
-    }
-
-    fn price_dyn(
-        &self,
-        instrument: &dyn Instrument,
-        _market: &MarketContext,
-        as_of: Date,
-    ) -> std::result::Result<ValuationResult, PricingError> {
-        Ok(ValuationResult::stamped(
-            instrument.id(),
-            as_of,
-            Money::new(self.price(instrument, as_of)?, Currency::USD).expect("valid test amount"),
-        ))
-    }
-
-    fn price_raw_dyn(
-        &self,
-        instrument: &dyn Instrument,
-        _market: &MarketContext,
-        as_of: Date,
-    ) -> std::result::Result<f64, PricingError> {
-        self.price(instrument, as_of)
-    }
-}
-
-struct FixedYtmCalculator;
-
-impl MetricCalculator for FixedYtmCalculator {
-    fn calculate(&self, _context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
-        Ok(0.123_456)
+struct RecordingYtmCalculator(Arc<Mutex<Vec<f64>>>);
+impl MetricCalculator for RecordingYtmCalculator {
+    fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
+        let ytm = crate::bond::metrics::YtmCalculator::Bond(YieldCompounding::Street)
+            .calculate(context)?;
+        self.0.lock().unwrap().push(ytm);
+        Ok(ytm)
     }
 }
 
@@ -198,23 +144,9 @@ fn asset_swap_forward_paths_use_discount_factor_implied_rates() {
         .build()
         .expect("forward curve should build");
     let schedule = [base, date!(2025 - 07 - 01), date!(2026 - 01 - 01)];
-    let mut expected_float_pv = 0.0;
-    for dates in schedule.windows(2) {
-        let t1 = fwd
-            .day_count()
-            .year_fraction(base, dates[0], DayCountContext::default())
-            .expect("valid start time");
-        let t2 = fwd
-            .day_count()
-            .year_fraction(base, dates[1], DayCountContext::default())
-            .expect("valid end time");
-        let yf = fwd
-            .day_count()
-            .year_fraction(dates[0], dates[1], DayCountContext::default())
-            .expect("valid accrual fraction");
-        let df = disc.df_on_date(dates[1]).expect("valid discount factor");
-        expected_float_pv += fwd.rate_between(t1, t2, yf).expect("valid term forward") * yf * df;
-    }
+    // Independent per-unit forward PV from log-linear projection
+    // at days 181 and 365 discounted on the ACT/360 clock.
+    let expected_float_pv = 0.10875539344946074;
 
     let (float_pv, _, float_annuity) = asset_swap_forward_components(
         &disc,
@@ -226,15 +158,8 @@ fn asset_swap_forward_paths_use_discount_factor_implied_rates() {
         0.0,
     )
     .expect("asset-swap components should succeed");
-    let contractual_annuity: f64 = schedule
-        .windows(2)
-        .map(|period| {
-            f64::from(i32::try_from((period[1] - period[0]).whole_days()).unwrap()) / 360.0
-                * disc.df_on_date(period[1]).unwrap()
-        })
-        .sum();
-    let numerator = 0.05 * contractual_annuity;
-    assert!((10_000.0 * numerator / float_annuity - 500.0).abs() < 1e-10);
+    // ACT/360 annuity for 181 and 184 days at a 0.95 one-year DF.
+    assert!((float_annuity - 0.9751871081255221).abs() < 1e-14);
 
     assert!((float_pv - expected_float_pv).abs() < 1e-14);
 }
@@ -269,13 +194,9 @@ fn overnight_asset_swap_forward_paths_use_observation_average() {
         .build()
         .expect("forward curve should build");
     let schedule = [base, date!(2026 - 01 - 01)];
-    let t2 = fwd
-        .day_count()
-        .year_fraction(base, schedule[1], DayCountContext::default())
-        .expect("valid end time");
-    let yf = t2;
-    let df = disc.df_on_date(schedule[1]).expect("valid discount factor");
-    let expected_float_pv = fwd.rate_between(0.0, t2, yf).expect("valid projected rate") * yf * df;
+    // One ACT/360 year plus five days, extrapolated on the final
+    // log-linear projection and discount segments, per unit notional.
+    let expected_float_pv = 0.11329633052382167;
 
     let (float_pv, _, _) = asset_swap_forward_components(
         &disc,
@@ -482,6 +403,10 @@ fn compute_quotes_preserves_custom_tree_and_metric_registries_for_oas_roundtrip(
         }],
         puts: Vec::new(),
     });
+    bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.0);
+    bond.instrument_pricing_overrides
+        .model_config
+        .hw1f_mean_reversion = Some(0.03);
     assert_eq!(bond.default_model(), ModelKey::Tree);
 
     let market = MarketContext::new()
@@ -500,18 +425,20 @@ fn compute_quotes_preserves_custom_tree_and_metric_registries_for_oas_roundtrip(
         crate::bond::pricing::settlement::settlement_date(&bond, as_of).expect("settlement date");
     assert_ne!(quote_date, as_of);
 
-    let call_dates = Arc::new(Mutex::new(Vec::new()));
+    let call_dates = Arc::new(std::sync::Mutex::new(Vec::new()));
     let mut pricers = PricerRegistry::new();
     pricers
-        .register(LinearTreeOasPricer {
-            call_dates: Arc::clone(&call_dates),
-        })
-        .expect("unique custom Tree pricer");
+        .register(
+            crate::bond::pricing::BondPricer::new(ModelKey::Tree)
+                .record_dates(Arc::clone(&call_dates)),
+        )
+        .unwrap();
 
     let mut metrics = crate::FIXED_INCOME.metrics().clone();
+    let yields = Arc::new(Mutex::new(Vec::new()));
     metrics.replace_metric(
         MetricId::Ytm,
-        Arc::new(FixedYtmCalculator),
+        Arc::new(RecordingYtmCalculator(Arc::clone(&yields))),
         &[InstrumentType::Bond],
     );
 
@@ -527,9 +454,16 @@ fn compute_quotes_preserves_custom_tree_and_metric_registries_for_oas_roundtrip(
     )
     .expect("custom Tree OAS quote roundtrip");
 
-    assert!((quotes.dirty_price_currency - 980.0).abs() < 1.0e-12);
+    // Positive deterministic rates leave the par call unexercised. USD 1,000
+    // due 1,824 ACT/365F days after settlement on a 0.80 five-year
+    // curve with a continuous 20 bp OAS.
+    assert!(
+        (quotes.dirty_price_currency - 792.1410564694494).abs() < 1.0e-12,
+        "{}",
+        quotes.dirty_price_currency
+    );
     assert!((quotes.oas.expect("OAS metric") - target_oas).abs() < 1.0e-10);
-    assert_eq!(quotes.ytm, Some(0.123_456));
+    assert_eq!(quotes.ytm.unwrap(), yields.lock().unwrap()[0]);
 
     let recorded = call_dates
         .lock()

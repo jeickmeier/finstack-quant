@@ -55,13 +55,13 @@ fn frozen_profile_preserves_missing_volatility_and_mathematical_mid() -> Result<
     let tiny = LiquidityProfile::new(
         "AC",
         u,
-        2.0 * u,
+        f64::from_bits(2),
         0.0,
         1,
         Some(SpreadVolatility::Absolute(u)),
     )?;
-    assert_eq!(tiny.relative_spread()?, 2.0 / 3.0);
-    assert_eq!(tiny.relative_spread_volatility()?, Some(2.0 / 3.0));
+    assert_eq!(tiny.relative_spread()?, 0.6666666666666666);
+    assert_eq!(tiny.relative_spread_volatility()?, Some(0.6666666666666666));
     assert!(tiny.half_spread().is_err());
     let locked = LiquidityProfile::new(
         "AC",
@@ -123,17 +123,33 @@ fn roll_separates_errors_absence_and_tiny_negative_covariance() -> Result<()> {
     let adjacent = 1.0_f64.next_up();
     assert_eq!(roll_effective_spread(&[1.0, adjacent])?, Some(f64::EPSILON));
     assert_eq!(roll_effective_spread(&[0.0, f64::MAX])?, Some(f64::MAX));
-    for n in 2..18 {
-        let returns = (0..n)
-            .map(|i| if i % 2 == 0 { 0.125 } else { -0.125 })
-            .collect::<Vec<_>>();
-        // Each adjacent product equals mean² - (1/8)².
-        let mean = if n % 2 == 0 { 0.0 } else { 0.125 / n as f64 };
-        let expected = 2.0 * (0.125_f64.powi(2) - mean * mean).sqrt();
-        assert!((roll_effective_spread(&returns)?.unwrap() - expected).abs() < 1e-15);
+    // Offline decimal lag-one sample covariance for lengths 2 through 17.
+    let alternating = [
+        0.125, -0.125, 0.125, -0.125, 0.125, -0.125, 0.125, -0.125, 0.125, -0.125, 0.125, -0.125,
+        0.125, -0.125, 0.125, -0.125, 0.125,
+    ];
+    for (n, expected) in (2..18).zip([
+        0.25,
+        0.23570226039551584,
+        0.25,
+        0.2449489742783178,
+        0.25,
+        0.24743582965269675,
+        0.25,
+        0.24845199749997662,
+        0.25,
+        0.2489647988659846,
+        0.25,
+        0.24925925763107154,
+        0.25,
+        0.24944382578492943,
+        0.25,
+        0.24956709924231088,
+    ]) {
+        assert!((roll_effective_spread(&alternating[..n])?.unwrap() - expected).abs() < 1e-15);
     }
-    let spread = roll_effective_spread(&[1.0 / 128.0, -1.0 / 128.0, 2.0 / 128.0])?.unwrap();
-    assert!((spread - 2.0 * (25.0_f64 / 294912.0).sqrt()).abs() < 1e-16);
+    let spread = roll_effective_spread(&[0.0078125, -0.0078125, 0.015625])?.unwrap();
+    assert!((spread - 0.018414239093399676).abs() < 1e-16);
     Ok(())
 }
 
@@ -175,7 +191,7 @@ fn cancelling_factors_preserve_finite_execution_and_proxy_results() -> Result<()
 
     // At T = 3 the timing-risk multiplier sqrt(T/3) is exactly one.
     let kyle = KyleLambdaModel::new(0.0)?;
-    let trade = TradeParams::new(5.0, 3.0, 1.0, f64::MAX / 5.0)?;
+    let trade = TradeParams::new(5.0, 3.0, 1.0, 3.5953862697246315e307)?;
     assert_eq!(kyle.estimate_cost(&trade)?.execution_risk(), f64::MAX);
 
     // Linear temporary cost is exactly eta when T = Q². Multiplying by
@@ -259,10 +275,10 @@ fn nonlinear_rate_and_optimal_inventory_survive_extreme_intermediates() -> Resul
     let trade = TradeParams::new(1e150, 2.0, 1.0, 1.0)?;
     let path = model.optimal_trajectory(&trade, 2, 640_000.0)?;
     // The midpoint factor 1/(2 cosh(800)) underflows on its own.
-    let midpoint = (1e150_f64.ln() - 800.0).exp();
+    let midpoint = 3.667874584177687e-198; // Decimal hyperbolic inventory.
     assert!((path.remaining()[1] / midpoint - 1.0).abs() < 1e-12);
     assert!((path.expected_cost() / 1e300 - 1.0).abs() < 1e-14);
-    assert!((path.cost_variance() / (1e300 / 3.0) - 1.0).abs() < 1e-14);
+    assert!((path.cost_variance() / 3.3333333333333335e299 - 1.0).abs() < 1e-14);
     Ok(())
 }
 
@@ -270,11 +286,14 @@ fn nonlinear_rate_and_optimal_inventory_survive_extreme_intermediates() -> Resul
 fn rounded_uniform_times_use_actual_adjacent_widths() -> Result<()> {
     let u = f64::from_bits(1);
     let model = AlmgrenChrissModel::new(0.0, u, 1.0)?;
-    let trade = TradeParams::new(3.0, 3.0 * u, 1.0, 1.0)?;
+    let trade = TradeParams::new(3.0, f64::from_bits(3), 1.0, 1.0)?;
     let path = model.optimal_trajectory(&trade, 2, 0.0)?;
-    assert_eq!(path.time_points(), &[0.0, 2.0 * u, 3.0 * u]);
+    assert_eq!(
+        path.time_points(),
+        &[0.0, f64::from_bits(2), f64::from_bits(3)]
+    );
     assert_eq!(path.remaining(), &[3.0, 1.0, 0.0]);
     assert!((path.expected_cost() - 3.0).abs() < 1e-14);
-    assert_eq!(path.cost_variance(), 9.0 * u);
+    assert_eq!(path.cost_variance(), f64::from_bits(9));
     Ok(())
 }

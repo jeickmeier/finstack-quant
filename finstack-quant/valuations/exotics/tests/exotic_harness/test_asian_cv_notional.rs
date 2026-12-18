@@ -5,9 +5,9 @@
 //! same notional units before the adjustment; a per-unit control silently
 //! collapses the adjusted price by roughly `β·P_geo·(N−1)` for notional `N`.
 //!
-//! With a shared deterministic seed the whole estimator is linear in notional,
-//! so `price(notional = N) / N` must match `price(notional = 1)` up to
-//! floating-point accumulation error.
+//! The fixed USD position values use 20,000 seeded GBM paths as inputs.
+//! The four-fixing payoffs, joint lognormal control mean and OLS adjustment
+//! were calculated offline at 5% continuous discount and 1% dividend yield.
 
 mod cv_notional_tests {
     use finstack_quant_core::currency::Currency;
@@ -39,14 +39,16 @@ mod cv_notional_tests {
     }
 
     fn market(as_of: Date) -> MarketContext {
-        let discount = DiscountCurve::builder("USD-OIS")
-            .base_date(as_of)
-            .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (5.0, (-RATE * 5.0).exp())])
-            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .expect("discount curve");
+        let discount = DiscountCurve::from_zero_rates(
+            "USD-OIS",
+            as_of,
+            &[(5.0, RATE)],
+            finstack_quant_core::math::Compounding::Continuous,
+            DayCount::Act365F,
+            finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+            finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+        )
+        .expect("discount curve");
         let surface = VolSurface::builder("SPX-VOL")
             .secondary_axis(VolSurfaceAxis::Strike)
             .quote_type(VolQuoteType::BlackLognormal)
@@ -124,29 +126,30 @@ mod cv_notional_tests {
             .amount()
     }
 
-    /// The same instrument ID selects identical paths. The adjusted estimator
-    /// must scale linearly up to floating-point error.
-    fn assert_notional_linear(option_type: OptionType) {
-        let notional = 100_000.0;
+    // Split the 1e-10 per-unit agreement budget between the two
+    // positions so a regression in either price fails independently.
+    fn assert_notional_linear(option_type: OptionType, unit: f64, scaled: f64) {
         let unit_pv = priced(option_type, 1.0);
-        let scaled_pv = priced(option_type, notional);
-
-        assert!(unit_pv.is_finite() && unit_pv > 0.0, "unit pv: {unit_pv}");
-        let per_unit = scaled_pv / notional;
-        assert!(
-            (per_unit - unit_pv).abs() < 1e-10,
-            "CV-adjusted Asian {option_type:?} price is not linear in notional: \
-             unit pv = {unit_pv}, scaled pv / N = {per_unit}"
-        );
+        let scaled_pv = priced(option_type, 100_000.0);
+        assert!((unit_pv - unit).abs() < 5e-11, "{unit_pv} vs {unit}");
+        assert!((scaled_pv - scaled).abs() < 5e-6, "{scaled_pv} vs {scaled}");
     }
 
     #[test]
     fn arithmetic_asian_call_cv_price_scales_with_notional() {
-        assert_notional_linear(OptionType::Call);
+        assert_notional_linear(
+            OptionType::Call,
+            6.539_872_614_730_371,
+            653_987.261_473_037_2,
+        );
     }
 
     #[test]
     fn arithmetic_asian_put_cv_price_scales_with_notional() {
-        assert_notional_linear(OptionType::Put);
+        assert_notional_linear(
+            OptionType::Put,
+            4.135_569_345_096_952,
+            413_556.934_509_695_2,
+        );
     }
 }

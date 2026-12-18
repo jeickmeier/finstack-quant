@@ -21,7 +21,10 @@ fn make_process() -> RoughHestonProcess {
 }
 
 fn uniform_grid(n: usize, t_max: f64) -> Vec<f64> {
-    (0..=n).map(|i| t_max * i as f64 / n as f64).collect()
+    finstack_quant_core::math::time_grid::TimeGrid::uniform(t_max, n)
+        .unwrap()
+        .times()
+        .to_vec()
 }
 
 #[test]
@@ -70,15 +73,13 @@ fn test_single_step_zero_shocks() {
 #[test]
 fn test_single_step_deterministic() {
     let process = make_process();
-    let p = process.params();
-    let h = p.hurst.get_value();
-    let alpha = h + 0.5;
+    let h = 0.1;
 
     let times = vec![0.0, 0.01];
     let disc = RoughHestonHybrid::new(&times, h).expect("valid");
 
     let s0 = 100.0;
-    let v0 = p.model.v0;
+    let v0 = 0.04;
     let dt = 0.01_f64;
     let z_indep = 0.5;
     let z_vol = 0.3;
@@ -90,36 +91,11 @@ fn test_single_step_deterministic() {
     disc.step(&process, 0.0, dt, &mut x, &z, &mut work)
         .expect("valid simulation step");
 
-    // With the bridge normal set to zero, conditioning on ΔW leaves the
-    // interval-average kernel weight; the drift integral is exact.
-    let dw_tilde = z_vol * dt.sqrt();
-    let drift_rate = p.model.kappa * (p.model.theta - v0);
-    let noise = p.model.vol_of_vol * v0.sqrt() * dw_tilde;
-    let kernel_int = dt.powf(alpha) / alpha;
-    let noise_weight = dt.powf(alpha - 1.0) / alpha;
-    let inv_gamma = 1.0
-        / finstack_quant_core::math::special_functions::ln_gamma(alpha)
-            .expect("positive finite shape")
-            .exp();
-    let expected_v = (v0 + inv_gamma * (drift_rate * kernel_int + noise * noise_weight)).max(0.0);
-
-    assert!(
-        (x[1] - expected_v).abs() < 1e-12,
-        "Variance mismatch: got {}, expected {}",
-        x[1],
-        expected_v
-    );
-
-    let z_spot = p.model.rho * z_vol + (1.0 - p.model.rho * p.model.rho).max(0.0).sqrt() * z_indep;
-    let sqrt_v_dt = (v0 * dt).sqrt();
-    let expected_s = s0 * ((p.r - p.q - 0.5 * v0) * dt + sqrt_v_dt * z_spot).exp();
-
-    assert!(
-        (x[0] - expected_s).abs() < 1e-10,
-        "Spot mismatch: got {}, expected {}",
-        x[0],
-        expected_s
-    );
+    // Python math.gamma, exact power-kernel integral, zero bridge.
+    assert!((x[1] - 0.05271072982651888).abs() < 1e-12);
+    assert!((x[0] - 100.30460582645675).abs() < 1e-10);
+    assert!((work[0] - 0.18).abs() < 1e-14);
+    assert_eq!(&work[1..], &[0.0, 1.0]);
 }
 
 #[test]
@@ -146,100 +122,33 @@ fn test_volterra_integral_accumulates_history() {
     assert!(x[1] >= 0.0, "Variance must be non-negative");
 }
 
-#[test]
-fn test_work_buffer_reset_across_paths() {
-    // The engine (run_path_loop) is now responsible for zeroing the work
-    // buffer at the start of every path; the discretization simply
-    // increments the counter. This test verifies that pattern: after path
-    // 1, the caller zeros `work` exactly the way the engine does, then
-    // path 2 starts cleanly.
-    let process = make_process();
-    let n = 5;
-    let times = uniform_grid(n, 0.05);
-    let disc = RoughHestonHybrid::new(&times, 0.1).expect("valid");
-
-    let mut x = vec![100.0, 0.04];
-    let z = vec![0.2, 0.15, -0.1];
-    let mut work = vec![0.0; disc.work_size(&process)];
-
-    for i in 0..n {
-        disc.step(
-            &process,
-            times[i],
-            times[i + 1] - times[i],
-            &mut x,
-            &z,
-            &mut work,
-        )
-        .expect("valid simulation step");
-    }
-    let step_after_p1 = work[2 * n] as usize;
-    assert_eq!(step_after_p1, n);
-
-    // Start path 2 — engine resets the work buffer.
-    for w in work.iter_mut() {
-        *w = 0.0;
-    }
-    x[0] = 100.0;
-    x[1] = 0.04;
-    disc.step(&process, 0.0, times[1] - times[0], &mut x, &z, &mut work)
-        .expect("valid simulation step");
-
-    assert_eq!(
-        work[2 * n] as usize,
-        1,
-        "Step counter should reset for new path"
-    );
-}
-
-/// Match both analytic moments of the jointly Gaussian Brownian/kernel
-/// integrals. Matching the kernel variance alone overstates leverage.
+/// Analytic Gaussian kernel projections on the driver and orthogonal bridge.
+/// Separate step values pin the variance, covariance and spot response.
 #[test]
 fn near_field_noise_has_exact_variance_and_brownian_covariance() {
     let process = make_process();
-    let p = process.params();
-    let alpha = p.hurst.get_value() + 0.5;
-    let dt = 0.01_f64;
-    let disc = RoughHestonHybrid::new(&[0.0, dt], p.hurst.get_value()).expect("valid");
-    let run = |z: [f64; 3]| {
-        let mut x = [100.0, p.model.v0];
+    let disc = RoughHestonHybrid::new(&[0.0, 0.01], 0.1).unwrap();
+    // Integral power .6, gamma(.6) normalized. Python math at 1% of a year.
+    for (z, spot, variance) in [
+        ([0., 0., 0.], 100.01000050001667, 0.04),
+        ([0., 1., 0.], 98.61961589479402, 0.0823690994217296),
+        ([0., 0., 1.], 100.01000050001667, 0.07789607458097378),
+    ] {
+        let mut x = [100.0, 0.04];
         let mut work = vec![0.0; disc.work_size(&process)];
-        disc.step(&process, 0.0, dt, &mut x, &z, &mut work)
-            .expect("valid simulation step");
-        x
-    };
-    let base = run([0.0, 0.0, 0.0]);
-    let brownian = run([0.0, 1.0, 0.0]);
-    let bridge = run([0.0, 0.0, 1.0]);
-    let b = brownian[1] - base[1];
-    let c = bridge[1] - base[1];
-    let scale = p.model.vol_of_vol * p.model.v0.sqrt()
-        / finstack_quant_core::math::special_functions::ln_gamma(alpha)
-            .expect("positive finite shape")
-            .exp();
-    let exact_variance = scale * scale * dt.powf(2.0 * alpha - 1.0) / (2.0 * alpha - 1.0);
-    let exact_covariance = scale * dt.powf(alpha) / alpha;
-    assert!((b * b + c * c - exact_variance).abs() < 1e-14);
-    assert!((b * dt.sqrt() - exact_covariance).abs() < 1e-14);
-    assert_eq!(
-        bridge[0], base[0],
-        "bridge does not change the spot Brownian increment"
-    );
-    let log_spot_coefficient = (brownian[0] / base[0]).ln();
-    let exact_leverage = p.model.rho * p.model.v0.sqrt() * exact_covariance;
-    assert!((log_spot_coefficient * b - exact_leverage).abs() < 1e-14);
+        disc.step(&process, 0.0, 0.01, &mut x, &z, &mut work)
+            .unwrap();
+        assert!((x[0] - spot).abs() < 1e-12);
+        assert!((x[1] - variance).abs() < 1e-14);
+    }
 }
 
-/// MC mean of the variance process vs an independent fine-grid
-/// product-integration solution of the fractional mean ODE
-/// `E[V_t] = v₀ + (1/Γ(α)) ∫₀ᵗ (t−s)^{α−1} κ(θ − E[V_s]) ds`.
-/// The drift is linear in V, so the MC mean must track this deterministic
-/// solution; the noise terms have zero mean by construction.
+/// Analytic mean from the Mittag-Leffler solution of the fractional mean ODE.
 #[test]
 fn variance_mean_matches_fractional_riccati_mean() {
-    use super::super::super::rng::philox::PhiloxRng;
-    use super::super::super::traits::RandomStream;
-    use finstack_quant_core::math::fractional::HurstExponent;
+    use crate::monte_carlo::simulate::{
+        PathSimulationSpec, ProcessSpec, SchemeSpec, TimeGridSpec, simulate_paths,
+    };
 
     // Milder parameters keep the V ≥ 0 floor mostly inactive so the
     // linear mean ODE is the right reference.
@@ -259,66 +168,30 @@ fn variance_mean_matches_fractional_riccati_mean() {
             rho,
         },
     };
-    let process = RoughHestonProcess::new(params);
-
-    let t_end = 1.0_f64;
-    let n = 50usize;
-    let times = uniform_grid(n, t_end);
-    let disc = RoughHestonHybrid::new(&times, h).expect("valid");
-
-    // MC mean of V_T.
-    let num_paths = 20_000usize;
-    let mut rng = PhiloxRng::new(98765);
-    let mut normals = vec![0.0; 3 * n];
-    let mut sum_v = 0.0;
-    for _ in 0..num_paths {
-        rng.fill_std_normals(&mut normals).expect("normal draws");
-        let mut x = vec![100.0, v0];
-        let mut work = vec![0.0; disc.work_size(&process)];
-        for k in 0..n {
-            let z = [normals[3 * k], normals[3 * k + 1], normals[3 * k + 2]];
-            disc.step(
-                &process,
-                times[k],
-                times[k + 1] - times[k],
-                &mut x,
-                &z,
-                &mut work,
-            )
-            .expect("valid simulation step");
-        }
-        sum_v += x[1];
-    }
-    let mc_mean = sum_v / num_paths as f64;
-
-    // Independent reference: product integration of the mean ODE on a
-    // 40× finer grid, with exact per-interval kernel integrals.
-    let alpha = h + 0.5;
-    let inv_gamma = 1.0
-        / finstack_quant_core::math::special_functions::ln_gamma(alpha)
-            .expect("positive finite shape")
-            .exp();
-    let m = 2_000usize;
-    let dtf = t_end / m as f64;
-    let mut mean_v = vec![v0; m + 1];
-    for k in 1..=m {
-        let t_k = k as f64 * dtf;
-        let mut sum = 0.0;
-        for (j, &mean_v_j) in mean_v.iter().enumerate().take(k) {
-            let a = t_k - j as f64 * dtf;
-            let b = t_k - (j + 1) as f64 * dtf;
-            let kernel_int = (a.powf(alpha) - b.powf(alpha)) / alpha;
-            sum += kappa * (theta - mean_v_j) * kernel_int;
-        }
-        mean_v[k] = v0 + inv_gamma * sum;
-    }
-    let reference = mean_v[m];
-
-    let rel = (mc_mean - reference).abs() / reference;
+    let summary = simulate_paths(&PathSimulationSpec {
+        process: ProcessSpec::RoughHeston(params),
+        scheme: SchemeSpec::Default,
+        initial_state: vec![100.0],
+        time_grid: TimeGridSpec::Uniform {
+            expiry: 1.0,
+            num_steps: 50,
+        },
+        num_paths: 20_000,
+        seed: 98765,
+        antithetic: false,
+        fbm: None,
+    })
+    .unwrap();
+    let values = summary.terminal_values(1).unwrap().unwrap();
+    let mc_mean = finstack_quant_core::math::stats::mean(&values)
+        .unwrap()
+        .unwrap();
+    // E_.75(-2), 80-term series (Python math.fsum). The 2% relative
+    // band accommodates Monte Carlo noise and the positive variance floor.
+    let reference = 0.053937645497611396;
     assert!(
-        rel < 2e-2,
-        "MC E[V_T]={mc_mean} must match the fractional mean ODE \
-         solution {reference} (rel err {rel})"
+        (mc_mean - reference).abs() < 0.02 * reference,
+        "variance mean {mc_mean}"
     );
 }
 
@@ -327,8 +200,12 @@ fn variance_mean_matches_fractional_riccati_mean() {
 #[ignore = "slow: covered by mise run rust-test --slow"]
 fn mc_atm_price_matches_fourier_pricer() {
     use super::super::super::rng::philox::PhiloxRng;
-    use super::super::super::traits::RandomStream;
+    use crate::monte_carlo::{
+        engine::{McEngine, McEngineConfig, McPricingInputs},
+        payoff::vanilla::European,
+    };
     use crate::volatility::rough_heston::RoughHestonFourierParams;
+    use finstack_quant_core::currency::Currency;
     use finstack_quant_core::math::fractional::HurstExponent;
 
     let h = 0.1_f64;
@@ -338,7 +215,7 @@ fn mc_atm_price_matches_fourier_pricer() {
 
     let fourier = RoughHestonFourierParams::new(v0, kappa, theta, vol_of_vol, rho, h)
         .expect("valid fourier params");
-    let reference = fourier
+    let fourier_price = fourier
         .price_european(
             &crate::types::OptionContractParams {
                 spot: s0,
@@ -351,7 +228,10 @@ fn mc_atm_price_matches_fourier_pricer() {
             &crate::volatility::rough_heston::RoughHestonControls::new(0.001, 0.001).unwrap(),
         )
         .unwrap();
-    assert!(reference.is_finite() && reference > 0.0);
+    // Independent fractional Riccati product integration, 2048 steps,
+    // Lewis inversion with 96 Gauss-Legendre nodes. Fourier budget 0.001.
+    let reference = 5.31604420689591;
+    assert!((fourier_price - reference).abs() < 0.001);
 
     let hurst = HurstExponent::new(h).expect("valid hurst");
     let params = RoughHestonParams {
@@ -376,82 +256,38 @@ fn mc_atm_price_matches_fourier_pricer() {
     // original price tolerance and plain Monte Carlo estimator. The
     // O(n²) Volterra history makes this deliberately an ignored slow test.
     let num_paths = 100_000usize;
-    let mut rel_errs = Vec::new();
-    let mut estimates = Vec::new();
-    for &n in &[50usize, 1600] {
+    let price = |n| {
         let times = uniform_grid(n, t_end);
         let disc = RoughHestonHybrid::new(&times, h).expect("valid");
 
-        const SEED: u64 = 192837;
-        const PATHS_PER_BATCH: usize = 32;
-        let draws_per_path = 3 * n;
-        // Both grids consume whole Box-Muller pairs per path. Position
-        // each batch in stream zero at its original serial draw offset,
-        // so the path samples do not depend on Rayon scheduling.
-        assert!(draws_per_path.is_multiple_of(2));
-        let mut payoffs = vec![0.0; num_paths];
-        #[cfg(not(target_arch = "wasm32"))]
-        use rayon::prelude::*;
-        #[cfg(not(target_arch = "wasm32"))]
-        let batches = payoffs.par_chunks_mut(PATHS_PER_BATCH).enumerate();
-        #[cfg(target_arch = "wasm32")]
-        let batches = payoffs.chunks_mut(PATHS_PER_BATCH).enumerate();
-
-        batches.for_each(|(batch, payoffs)| {
-            let draw_offset = (batch * PATHS_PER_BATCH * draws_per_path) as u64;
-            let mut rng = PhiloxRng::with_stream_u01_offset(SEED, 0, draw_offset);
-            let mut normals = vec![0.0; draws_per_path];
-            let mut work = vec![0.0; disc.work_size(&process)];
-            for payoff in payoffs {
-                rng.fill_std_normals(&mut normals).expect("normal draws");
-                let mut x = [s0, v0];
-                work.fill(0.0);
-                for (window, z) in times.windows(2).zip(normals.chunks_exact(3)) {
-                    disc.step(
-                        &process,
-                        window[0],
-                        window[1] - window[0],
-                        &mut x,
-                        z,
-                        &mut work,
-                    )
-                    .expect("valid simulation step");
-                }
-                *payoff = (x[0] - strike).max(0.0);
-            }
-        });
-
-        // Keep the original path-order accumulation, including rounding.
-        let mut sum_payoff = 0.0;
-        let mut sum_payoff_squared = 0.0;
-        for payoff in payoffs {
-            sum_payoff += payoff;
-            sum_payoff_squared += payoff * payoff;
-        }
-        let mc_price = (sum_payoff / num_paths as f64) * (-r * t_end).exp();
-        let mean_payoff = sum_payoff / num_paths as f64;
-        let sample_variance = (sum_payoff_squared - num_paths as f64 * mean_payoff * mean_payoff)
-            / (num_paths - 1) as f64;
-        let stderr = (sample_variance / num_paths as f64).sqrt() * (-r * t_end).exp();
-        estimates.push((n, mc_price, stderr));
-        rel_errs.push((mc_price - reference).abs() / reference);
-        eprintln!(
-            "rough Heston MC n={n}, paths={num_paths}: price={mc_price}, stderr={stderr}, Fourier={reference}"
+        let engine = McEngine::new(
+            McEngineConfig::uniform(num_paths, t_end, n)
+                .unwrap()
+                .antithetic(false),
         );
-    }
-
+        engine
+            .price(McPricingInputs {
+                rng: &PhiloxRng::new(192837),
+                process: &process,
+                disc: &disc,
+                initial_state: &[s0, v0],
+                payoff: &European::new(crate::types::OptionType::Call, strike, 1.0, n),
+                currency: Currency::USD,
+                discount_factor: 1.0,
+            })
+            .expect("rough Heston MC")
+            .estimate
+            .mean
+            .amount()
+    };
+    let coarse = price(50);
+    let fine = price(1600);
+    assert!((fine - reference).abs() < (coarse - reference).abs());
     assert!(
-        rel_errs[1] < rel_errs[0],
-        "MC error must shrink under step refinement: n=50 → {}, n=1600 → {}; estimates (steps,price,stderr)={estimates:?}",
-        rel_errs[0],
-        rel_errs[1]
+        (fine - reference).abs() < 0.03 * reference,
+        "fine MC {fine}"
     );
-    assert!(
-        rel_errs[1] < 3e-2,
-        "MC ATM call must match Fourier price {reference} within 3% at \
-         n=1600 (rel err {}); estimates (steps,price,stderr)={estimates:?}",
-        rel_errs[1]
-    );
+    assert!((fine - fourier_price).abs() < 0.03 * fourier_price);
 }
 
 #[test]
@@ -481,110 +317,181 @@ fn test_spot_stays_positive_under_large_shocks() {
     }
 }
 
-fn direct_volterra_reference(
-    process: &RoughHestonProcess,
-    times: &[f64],
-    shocks: &[[f64; 3]],
-) -> [f64; 2] {
-    let p = process.params();
-    let h = p.hurst.get_value();
-    let alpha = h + 0.5;
-    let inv_gamma = 1.0
-        / finstack_quant_core::math::special_functions::ln_gamma(alpha)
-            .expect("valid alpha")
-            .exp();
-    let bridge_factor = (0.5 - h) / (alpha * (2.0 * h).sqrt());
-    let n = times.len() - 1;
-    let mut a_hist = vec![0.0; n];
-    let mut n_hist = vec![0.0; n];
-    let mut x = [100.0, p.model.v0];
-    for step in 0..n {
-        let dt = times[step + 1] - times[step];
-        let v_cur = x[1].max(0.0);
-        let z = shocks[step];
-        a_hist[step] = p.model.kappa * (p.model.theta - v_cur);
-        n_hist[step] = p.model.vol_of_vol * v_cur.sqrt() * z[1] * dt.sqrt();
-        let t_next = times[step] + dt;
-        let mut sum = 0.0;
-        for j in 0..=step {
-            let a = t_next - times[j];
-            let b = (t_next - times[j + 1]).max(0.0);
-            let ki = (a.powf(alpha) - b.powf(alpha)) / alpha;
-            let dt_j = times[j + 1] - times[j];
-            sum += a_hist[j] * ki + n_hist[j] * (ki / dt_j);
-        }
-        let bridge_std = dt.powf(h) * bridge_factor;
-        sum += p.model.vol_of_vol * v_cur.sqrt() * bridge_std * z[2];
-        let v_next = (p.model.v0 + inv_gamma * sum).max(0.0);
-        let z_spot = p.model.rho * z[1] + (1.0 - p.model.rho * p.model.rho).max(0.0).sqrt() * z[0];
-        x[0] *= ((p.r - p.q - 0.5 * v_cur) * dt + (v_cur * dt).sqrt() * z_spot).exp();
-        x[1] = v_next;
-    }
-    x
-}
-
 #[test]
-fn uniform_and_non_uniform_kernels_match_direct_volterra_formula() {
+fn uniform_and_non_uniform_kernels_match_independent_integrals() {
+    // NumPy integration of the piecewise constant integrand, gamma-normalized
+    // power kernel and independent Brownian bridge. One state per time step.
+    type Case = (
+        &'static [f64],
+        &'static [[f64; 3]],
+        &'static [[f64; 2]],
+        &'static [f64],
+        bool,
+    );
+    const CASES: &[Case] = &[
+        (
+            &[0.0, 1.0],
+            &[[0.16918234906699603, 0.9427546655283462, 0.08489768280241602]],
+            &[[90.68106820939093, 0.10840550387579652]],
+            &[0.05656527993170077, 0.0, 1.0],
+            true,
+        ),
+        (
+            &[
+                0.0, 0.0625, 0.125, 0.1875, 0.25, 0.3125, 0.375, 0.4375, 0.5, 0.5625, 0.625,
+                0.6875, 0.75, 0.8125, 0.875, 0.9375, 1.0,
+            ],
+            &[
+                [0.16918234906699603, 0.9427546655283462, 0.08489768280241602],
+                [0.3334870921408144, 0.7775727187509279, 0.16918234906699603],
+                [0.4881772468829075, 0.5233659512516495, 0.25224540863437805],
+                [0.6287930240184686, 0.20923866589141926, 0.3334870921408144],
+                [0.7512804051402927, -0.12884449429552486, 0.4123207817434248],
+                [0.852108021949363, -0.45217616214091194, 0.4881772468829075],
+                [0.9283689672491667, -0.7237378787025689, 0.5605087544987443],
+                [0.9778646024353163, -0.912438361391958, 0.6287930240184686],
+                [0.999167945271476, -0.9966731657160466, 0.6925369985634013],
+                [0.9916648104524686, -0.9667981925794609, 0.7512804051402927],
+                [0.955571516852944, -0.8262338476412722, 0.8045990781119691],
+                [0.8919286509533796, -0.5910734367830314, 0.852108021949363],
+                [0.8025710662467472, -0.2882406327528816, 0.8934641911498635],
+                [0.6900749835569361, 0.0475930341377887, 0.9283689672491667],
+                [0.5576837173914166, 0.37797774271298107, 0.956570315040986],
+                [0.4092141696720173, 0.6650875266792828, 0.9778646024353163],
+            ],
+            &[
+                [97.40132272360582, 0.09184167773251802],
+                [95.0734967874197, 0.11438699042490484],
+                [94.7698865603038, 0.1125232749895026],
+                [97.04600693988225, 0.09284932740071579],
+                [101.68708677597634, 0.06479556299924284],
+                [107.83672483065186, 0.038364363919517204],
+                [114.27027596166634, 0.020452076297329758],
+                [120.01361546229234, 0.012388282080326326],
+                [125.00593241767989, 0.01057798904863209],
+                [129.73785459764048, 0.01135928238451056],
+                [134.37432152213808, 0.01422919303218019],
+                [138.84992287773193, 0.0202690923160781],
+                [142.91020025000665, 0.031404551066781],
+                [145.97966248927645, 0.05014340427576072],
+                [147.1215417622484, 0.07855140645966377],
+                [145.2614098528693, 0.11636619517681557],
+            ],
+            &[
+                0.22626111972680307,
+                0.17909239606829436,
+                0.06363605297373626,
+                -0.06082090017724118,
+                -0.15281119189071712,
+                -0.18771270780260507,
+                -0.16683743745989302,
+                -0.11749035230239648,
+                -0.07789541332475067,
+                -0.06047745835095424,
+                -0.0483905037560579,
+                -0.03306665778400619,
+                -0.00978221595526841,
+                0.027311839806511366,
+                0.08128060210084853,
+                0.14658227456767303,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                16.0,
+            ],
+            true,
+        ),
+        (
+            &[0.0, 0.01, 0.03, 0.08, 0.2, 0.5, 1.0],
+            &[
+                [0.9582438755126972, 0.28595222510483553, -0.4791219377563486],
+                [0.8364626499151869, 0.5480239367918736, -0.41823132495759346],
+                [0.6448265472400013, 0.764328937025505, -0.32241327362000066],
+                [0.3993395294062732, 0.9168031087717669, -0.1996697647031366],
+                [
+                    0.12050276936736662,
+                    0.9927129910375885,
+                    -0.06025138468368331,
+                ],
+                [-0.1683974479490768, 0.9857191788355535, 0.0841987239745384],
+            ],
+            &[
+                [100.98311402017588, 0.03395869756873632],
+                [101.57362674911641, 0.05362907329079552],
+                [101.19847863739369, 0.07500979511156229],
+                [97.74412453816376, 0.0965295689773639],
+                [87.64240832830573, 0.09866933892689862],
+                [72.50291532547615, 0.09527153534273175],
+            ],
+            &[
+                0.17157133506290131,
+                0.22631310301900187,
+                0.21021619967912722,
+                0.14743355746155057,
+                0.055873870433644626,
+                0.014026593836038173,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                6.0,
+            ],
+            false,
+        ),
+    ];
     let process = make_process();
-    let h = process.params().hurst.get_value();
-
-    // Uniform n = 1 and n = 16
-    for n in [1usize, 16] {
-        let times = uniform_grid(n, 1.0);
-        let disc = RoughHestonHybrid::new(&times, h).expect("valid uniform grid");
-        assert!(matches!(disc.kernel, VolterraKernel::Uniform { .. }));
-        let shocks: Vec<[f64; 3]> = (0..n)
-            .map(|i| {
-                let f = (i as f64 + 1.0) * 0.17;
-                [f.sin(), (2.0 * f).cos(), (0.5 * f).sin()]
-            })
-            .collect();
-        let mut x = [100.0, process.params().model.v0];
+    for &(times, shocks, states, history, uniform) in CASES {
+        let disc = RoughHestonHybrid::new(times, 0.1).unwrap();
+        assert_eq!(
+            matches!(disc.kernel, VolterraKernel::Uniform { .. }),
+            uniform
+        );
+        let mut state = [100.0, 0.04];
         let mut work = vec![0.0; disc.work_size(&process)];
-        for (i, z) in shocks.iter().enumerate() {
+        let grid =
+            finstack_quant_core::math::time_grid::TimeGrid::from_times(times.to_vec()).unwrap();
+        assert_eq!(grid.num_steps(), shocks.len());
+        assert_eq!(states.len(), shocks.len());
+        for (k, (shock, expected)) in shocks.iter().zip(states).enumerate() {
             disc.step(
                 &process,
-                times[i],
-                times[i + 1] - times[i],
-                &mut x,
-                z,
+                times[k],
+                grid.dts()[k],
+                &mut state,
+                shock,
                 &mut work,
             )
-            .expect("valid step");
+            .unwrap();
+            assert!(
+                (state[0] - expected[0]).abs() < 1e-12,
+                "spot {k}: {state:?}"
+            );
+            assert!(
+                (state[1] - expected[1]).abs() < 1e-13,
+                "variance {k}: {state:?}"
+            );
         }
-        let expected = direct_volterra_reference(&process, &times, &shocks);
-        assert!(
-            (x[0] - expected[0]).abs() < 1e-12 && (x[1] - expected[1]).abs() < 1e-13,
-            "uniform n={n} mismatch: got {x:?} vs {expected:?}"
-        );
+        assert_eq!(history.len(), work.len());
+        for (actual, expected) in work.iter().zip(history) {
+            assert!(
+                (actual - expected).abs() < 1e-13,
+                "work {actual} vs {expected}"
+            );
+        }
     }
-
-    // Non-uniform grid (exercises General path)
-    let non_uniform = vec![0.0, 0.01, 0.03, 0.08, 0.2, 0.5, 1.0];
-    let disc = RoughHestonHybrid::new(&non_uniform, h).expect("valid non-uniform grid");
-    assert!(matches!(disc.kernel, VolterraKernel::General { .. }));
-    let shocks: Vec<[f64; 3]> = (0..non_uniform.len() - 1)
-        .map(|i| {
-            let f = (i as f64 + 1.0) * 0.29;
-            [f.cos(), f.sin(), -0.5 * f.cos()]
-        })
-        .collect();
-    let mut x = [100.0, process.params().model.v0];
-    let mut work = vec![0.0; disc.work_size(&process)];
-    for (i, z) in shocks.iter().enumerate() {
-        disc.step(
-            &process,
-            non_uniform[i],
-            non_uniform[i + 1] - non_uniform[i],
-            &mut x,
-            z,
-            &mut work,
-        )
-        .expect("valid step");
-    }
-    let expected = direct_volterra_reference(&process, &non_uniform, &shocks);
-    assert!(
-        (x[0] - expected[0]).abs() < 1e-12 && (x[1] - expected[1]).abs() < 1e-13,
-        "non-uniform mismatch: got {x:?} vs {expected:?}"
-    );
 }

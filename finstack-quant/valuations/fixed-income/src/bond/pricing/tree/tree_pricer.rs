@@ -811,7 +811,7 @@ mod tests {
             .expect("rolled-maturity test bond");
         let discount = DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
-            .knots([(0.0, 1.0), (1.0, (-0.03_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 0.970_445_533_548_508_2)])
             .interp(InterpStyle::LogLinear)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -854,43 +854,38 @@ mod tests {
             });
             bond
         };
-        let pricer = TreePricer::with_config(TreePricerConfig {
-            tree_steps: 200,
-            tree_model: TreeModelChoice::HoLee { sigma: 0.01 },
-            tree_discount_curve_id: None,
-            oas_quote_compounding: finstack_quant_core::math::Compounding::Continuous,
-            tree_compounding: finstack_quant_core::math::Compounding::Continuous,
-        });
+        let config =
+            crate::bond::pricing::tree::bond_tree_config(&bullet, &market).expect("model settings");
+        let pricer = TreePricer::with_config(config);
         let bullet_pv = pricer
             .price_at_oas(&bullet, &market, as_of, 0.0)
             .expect("rolled bullet price");
         let callable_pv = pricer
             .price_at_oas(&with_call(90.0), &market, as_of, 0.0)
             .expect("maturity callable price");
-        assert!(callable_pv > 0.0 && callable_pv < bullet_pv);
+        // USD 105 due two ACT/365F days after contractual maturity.
+        // Exercise today pays the clean strike plus USD 5 accrued.
+        assert!(
+            (bullet_pv - 104.98274114460231).abs() < 1e-10,
+            "{bullet_pv}"
+        );
+        assert!((callable_pv - 95.0).abs() < 1e-10, "{callable_pv}");
         let puttable_pv = pricer
-            .price_at_oas(&with_put(200.0), &market, as_of, 0.0)
+            .price_at_oas(&with_put(110.0), &market, as_of, 0.0)
             .expect("maturity puttable price");
-        assert!(puttable_pv > bullet_pv);
+        assert!((puttable_pv - 115.0).abs() < 1e-10, "{puttable_pv}");
 
-        // A far out-of-the-money call keeps the short rolled-payment interval
-        // OAS-sensitive, allowing a clean round trip through the public solver.
-        let high_strike = with_call(200.0);
-        let expected_oas_bp = 125.0;
+        // A par call pays USD 105 immediately. Holding the rolled payment
+        // at 3% continuous plus 125 bp gives the lower settlement value.
+        let mut quoted = with_call(100.0);
         let dirty = pricer
-            .price_at_oas(&high_strike, &market, as_of, expected_oas_bp)
-            .expect("known-OAS price");
-        let quote =
-            crate::bond::pricing::settlement::QuoteDateContext::new(&high_strike, &market, as_of)
-                .expect("quote context");
-        assert_eq!(quote.quote_date, as_of);
-        let clean_pct =
-            (dirty - quote.accrued_at_quote_date) / high_strike.notional.amount() * 100.0;
-        let mut quoted = high_strike;
+            .price_at_oas(&quoted, &market, as_of, 125.0)
+            .expect("rolled dirty price");
+        assert!((dirty - 104.97555079214155).abs() < 1e-10, "{dirty}");
         quoted
             .instrument_pricing_overrides
             .market_quotes
-            .quoted_clean_price_pct = Some(clean_pct);
+            .quoted_clean_price_pct = Some(99.97555079214155);
         let implied = finstack_quant_valuations_core::instruments::Instrument::price_with_metrics(
             &quoted,
             &market,
@@ -900,11 +895,10 @@ mod tests {
                 .with_model(finstack_quant_valuations_core::pricer::ModelKey::Tree),
         )
         .expect("rolled-maturity OAS")
-        .measures["oas"]
-            * 10_000.0;
+        .measures["oas"];
         assert!(
-            (implied - expected_oas_bp).abs() < 1.0e-5,
-            "rolled-maturity OAS must round trip: implied={implied}, expected={expected_oas_bp}"
+            (implied - 0.0125).abs() < 1e-9,
+            "rolled-maturity OAS {implied}"
         );
     }
 }

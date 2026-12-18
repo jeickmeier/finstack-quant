@@ -767,7 +767,7 @@ mod tests {
         assert_eq!(diffusion[1], 0.0);
 
         // Credit spread: σ_λ * √λ = 0.05 * √0.015
-        assert!((diffusion[2] - 0.05 * 0.015_f64.sqrt()).abs() < 1e-10);
+        assert!((diffusion[2] - 0.0061237243569579455).abs() < 1e-10);
     }
 
     #[test]

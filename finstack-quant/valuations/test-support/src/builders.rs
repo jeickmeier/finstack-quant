@@ -68,18 +68,16 @@ impl TestMarketBuilder {
 
     /// Build the market context.
     pub fn build(self) -> MarketContext {
-        let disc_curve = DiscountCurve::builder(DISCOUNT_CURVE_ID)
-            .base_date(self.as_of)
-            .day_count(DayCount::Act365F)
-            .knots([
-                (0.0_f64, 1.0_f64),
-                (1.0_f64, (-self.rate).exp()),
-                (TENOR_YEARS, (-self.rate * TENOR_YEARS).exp()),
-            ])
-            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .expect("discount curve should build in tests");
+        let disc_curve = DiscountCurve::from_zero_rates(
+            DISCOUNT_CURVE_ID,
+            self.as_of,
+            &[(0.0, self.rate), (1.0, self.rate), (TENOR_YEARS, self.rate)],
+            finstack_quant_core::math::Compounding::Continuous,
+            DayCount::Act365F,
+            finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+            finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+        )
+        .expect("discount curve should build in tests");
 
         let vol_surface = crate::volatility::flat_vol_surface(
             VOL_SURFACE_ID,

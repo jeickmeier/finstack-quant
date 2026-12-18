@@ -1,9 +1,12 @@
-"""Host-level checks for canonical models audit fixes."""
+"""Host-level checks for canonical models audit fixes.
+
+Offline pricing and smile benchmarks use QuantLib 1.43 Black and Bachelier
+formulas and Hagan SABR volatility for the inputs in each test.
+"""
 
 import copy
 import math
 import pickle
-import statistics
 
 import pytest
 
@@ -50,21 +53,27 @@ def test_cos_and_closed_form_share_the_checked_option_contract() -> None:
     )
     market = contract.with_volatility(0.0)
     assert market.contract() == contract
-    expected = 100.0 * math.exp(-0.02) - 85.0 * math.exp(-0.05)
+    expected = 17.165366248114854
     assert bs_price(market) == pytest.approx(expected, abs=1e-12)
     assert bs_cos_price(market, {"initial_terms": 128, "initial_l": 10.0, "price_abs_tol": 1e-8}) == pytest.approx(
         expected, abs=1e-12
     )
     market_with_vol = contract.with_volatility(0.2)
+    assert bs_price(market_with_vol) == pytest.approx(18.752522889021705, abs=1e-12)
     assert bs_cos_price(
         market_with_vol, {"initial_terms": 128, "initial_l": 10.0, "price_abs_tol": 1e-8}
-    ) == pytest.approx(bs_price(market_with_vol), abs=1e-8)
+    ) == pytest.approx(18.752522889021705, abs=1e-8)
 
 
 @pytest.mark.parametrize("strike", [101.0, 102.0])
 def test_one_day_merton_refuses_unresolved_window(strike: float) -> None:
     contract = OptionContractParams(
-        spot=100.0, strike=strike, rate=0.0, dividend_yield=0.0, time_to_expiry=1.0 / 365.0, option_type="call"
+        spot=100.0,
+        strike=strike,
+        rate=0.0,
+        dividend_yield=0.0,
+        time_to_expiry=0.0027397260273972603,
+        option_type="call",
     )
     with pytest.raises(RuntimeError, match="window"):
         merton_jump_cos_price(
@@ -171,13 +180,11 @@ def test_sabr_repair_enforces_maximum_spread_payoff() -> None:
     with pytest.raises(ValueError, match="max_abs_reduction"):
         smile.repair_arbitrage(strikes, 1e-8, 0.01)
     vols = smile.repair_arbitrage(strikes, 1e-8, 10.0)
-    normal = statistics.NormalDist()
-    calls = []
-    for strike, vol in zip(strikes, vols, strict=True):
-        w = vol * math.sqrt(10.0)
-        d1 = math.log(100.0 / strike) / w + w / 2
-        calls.append(100.0 * normal.cdf(d1) - strike * normal.cdf(d1 - w))
-    assert 0 <= calls[0] - calls[1] <= 5.0 + 1e-8
+    # The convex envelope is the chord from the zero-strike call at 100
+    # to the 90 call. QuantLib independently inverts those target premiums.
+    assert vols == pytest.approx([0.24053546764223668, 0.22503764268308313, 0.20957318800105243], abs=1e-10)
+    calls = [black76_price(100.0, strike, vol, 10.0, True) for strike, vol in zip(strikes, vols, strict=True)]
+    assert calls == pytest.approx([37.74612668967422, 33.85525960777886, 29.964392525883493], abs=1e-8)
 
 
 IV_CONTROLS = {"max_vol": 5.0, "vol_tol": 1e-14, "max_iterations": 150, "price_abs_tol": 0.0, "price_rel_tol": 1e-9}
@@ -186,11 +193,17 @@ IV_CONTROLS = {"max_vol": 5.0, "vol_tol": 1e-14, "max_iterations": 150, "price_a
 # MODB-019: a normal-model price inverts to its normal vol, including the
 # negative forward/strike case the lognormal solvers reject.
 @pytest.mark.parametrize(
-    ("forward", "strike", "normal_vol", "is_call"),
-    [(0.03, 0.025, 0.005, True), (-0.002, -0.001, 0.006, True), (-0.002, -0.001, 0.006, False)],
+    ("forward", "strike", "normal_vol", "is_call", "price"),
+    [
+        (0.03, 0.025, 0.005, True, 0.005416577352938429),
+        (-0.002, -0.001, 0.006, True, 0.0019268221292225432),
+        (-0.002, -0.001, 0.006, False, 0.002926822129222543),
+    ],
 )
-def test_implied_vol_inverts_bachelier_price(forward: float, strike: float, normal_vol: float, is_call: bool) -> None:
-    price = bachelier_price(forward, strike, normal_vol, 1.0, is_call)
+def test_implied_vol_inverts_bachelier_price(
+    forward: float, strike: float, normal_vol: float, is_call: bool, price: float
+) -> None:
+    assert bachelier_price(forward, strike, normal_vol, 1.0, is_call) == pytest.approx(price, abs=1e-14)
     assert implied_vol(
         {"kind": "bachelier", "forward": forward, "strike": strike, "expiry": 1.0, "is_call": is_call},
         price,
@@ -199,7 +212,8 @@ def test_implied_vol_inverts_bachelier_price(forward: float, strike: float, norm
 
 
 def test_implied_vol_matches_undiscounted_black76() -> None:
-    price = black76_price(100.0, 105.0, 0.25, 1.0, True)
+    price = 7.888845756294358
+    assert black76_price(100.0, 105.0, 0.25, 1.0, True) == pytest.approx(price, abs=1e-12)
     assert implied_vol(
         {"kind": "black76", "forward": 100.0, "strike": 105.0, "expiry": 1.0, "is_call": True}, price, IV_CONTROLS
     ) == pytest.approx(0.25, abs=1e-12)
@@ -212,7 +226,9 @@ def test_implied_vol_matches_undiscounted_black76() -> None:
 # MODB-020: the SABR typed surface binds the Rust members.
 def test_sabr_parameters_round_trip_compare_and_pickle() -> None:
     strikes = [0.02, 0.025, 0.03, 0.035, 0.04]
-    vols = SabrSmile(SabrParameters(0.05, 0.5, 0.4, -0.2), 0.03, 1.0, "black_lognormal").generate_smile(strikes)
+    vols = [0.34949989829770506, 0.31514646887869674, 0.291710449002737, 0.27665719111487735, 0.2678902642210958]
+    smile = SabrSmile(SabrParameters(0.05, 0.5, 0.4, -0.2), 0.03, 1.0, "black_lognormal")
+    assert smile.generate_smile(strikes) == pytest.approx(vols, abs=1e-13)
     fitted = (
         SabrCalibrator()
         .calibrate(forward=0.03, strikes=strikes, market_vols=vols, t=1.0, beta=0.5, quote_type="black_lognormal")
@@ -268,10 +284,10 @@ def test_sabr_smile_dataframe_log_moneyness_is_shift_aware() -> None:
     """MODB-006: ``log_moneyness`` is ``ln((K+s)/(F+s))``, computed in Rust."""
     shifted = SabrParameters(alpha=0.01, beta=0.5, nu=0.3, rho=-0.2, shift=0.02)
     frame = SabrSmile(shifted, -0.001, 1.0, "shifted_black_lognormal").to_pandas(strikes=[-0.005, 0.0, 0.005])
-    expected = [math.log((k + 0.02) / (-0.001 + 0.02)) for k in (-0.005, 0.0, 0.005)]
+    expected = [-0.2363887780642304, 0.05129329438755048, 0.27443684570176036]
     assert list(frame["log_moneyness"]) == pytest.approx(expected, abs=1e-14)
     positive = SabrSmile(shifted, 0.01, 1.0, "shifted_black_lognormal").to_pandas(strikes=[0.005, 0.01, 0.02])
-    expected = [math.log((k + 0.02) / 0.03) for k in (0.005, 0.01, 0.02)]
+    expected = [-0.1823215567939546, 0.0, 0.287682072451781]
     assert list(positive["log_moneyness"]) == pytest.approx(expected, abs=1e-14)
 
 

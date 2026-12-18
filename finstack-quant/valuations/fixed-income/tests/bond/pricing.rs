@@ -32,19 +32,16 @@ use finstack_quant_valuations_test_support::tolerances;
 const PAR_BOND_COMPOUNDING_DEVIATION: f64 = 3.0; // ~0.3% on $1000 notional
 
 fn create_flat_curve(rate: f64, base_date: Date, id: &str) -> DiscountCurve {
-    DiscountCurve::builder(id)
-        .base_date(base_date)
-        .day_count(DayCount::Act365F)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::from_zero_rates(
+        id,
+        base_date,
+        &[1.0, 5.0, 10.0].map(|t| (t, rate)),
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act365F,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap()
 }
 
 #[test]
@@ -210,13 +207,9 @@ fn test_bond_price_zero_coupon() {
     // Zero coupon bond should be priced at discount
     assert!(pv.amount() < 1000.0);
 
-    // Expected: 1000 * exp(-0.05 * 5) = 778.8007...
-    // Note: The test curve is constructed using continuous compounding (exp),
-    // so the expected value uses the same logic. This validates that the
-    // pricing engine correctly retrieves the discount factor from the curve.
-    // Market standard zero-coupon bonds may use discrete compounding (e.g. simple interest),
-    // which would require a curve constructed with those conventions.
-    let expected = 1000.0 * (-0.05 * 5.0_f64).exp();
+    // USD 1,000 discounted continuously at 5% for 1,826 ACT/365F days.
+    // Allow for the US holiday payment roll.
+    let expected = 778.6941053394887;
     assert!(
         (pv.amount() - expected).abs() < 1.0,
         "Zero coupon bond should price near {:.2}, got {:.2}",
@@ -442,12 +435,11 @@ fn test_bond_curve_parallel_shift() {
     // Price decreases when rates rise
     assert!(pv_up.amount() < pv_base.amount());
 
-    // Verify reasonable magnitudes
-    let delta_down = pv_down.amount() - pv_base.amount();
-    let delta_up = pv_base.amount() - pv_up.amount();
-
-    // Due to convexity, down move has larger impact
-    assert!(delta_down > delta_up * 0.9); // Allow some tolerance
+    // Independent USD scenario PVs for ten USD 25 semiannual coupons
+    // and par. One dollar allows for payment-day rolls.
+    assert!((pv_down.amount() - 1042.97).abs() < 1.0);
+    assert!((pv_base.amount() - 997.14).abs() < 1.0);
+    assert!((pv_up.amount() - 953.46).abs() < 1.0);
 }
 
 #[test]

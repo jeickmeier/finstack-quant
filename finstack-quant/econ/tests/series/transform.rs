@@ -35,10 +35,19 @@ fn seven_codes_match_definitions() {
     close(&transform(&values, 3).unwrap(), &[1.0, 2.0], 0.0);
     close(
         &transform(&values, 4).unwrap(),
-        &[0.0, 2.0_f64.ln(), 4.0_f64.ln(), 8.0_f64.ln()],
+        &[
+            0.,
+            std::f64::consts::LN_2,
+            1.3862943611198906,
+            2.0794415416798357,
+        ],
         1e-14,
     );
-    close(&transform(&values, 5).unwrap(), &[2.0_f64.ln(); 3], 1e-14);
+    close(
+        &transform(&values, 5).unwrap(),
+        &[std::f64::consts::LN_2; 3],
+        1e-14,
+    );
     close(&transform(&values, 6).unwrap(), &[0.0; 2], 1e-14);
     close(&transform(&values, 7).unwrap(), &[0.0; 2], 1e-14);
 }

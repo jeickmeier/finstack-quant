@@ -145,25 +145,27 @@ fn sparse_gate_counts_pairs_once_and_intercept_requires_no_svd() {
 #[test]
 fn dense_fit_preserves_scaled_quadratic_and_rejects_rank_loss() {
     let spots = [50., 60., 70., 80., 90.];
-    let target = |s: f64| {
-        let z = (s - 100.) / 100.;
-        4. + z * (3. + 2. * z)
-    };
-    let responses = spots.map(target);
+    // Independent quadratic data in relative moneyness, with coefficients
+    // 4, 3 and 2. NumPy SVD on the column-normalized matrix gives the
+    // rank ratio below. Check admission on both sides of that ratio.
+    let responses = [3.0, 3.12, 3.28, 3.48, 3.72];
     let fit = |settings: &LsmcSettings, spots: &[f64], y: &[f64]| {
         ExerciseBoundaryPoint::fit(settings, 1, 0.5, 100., spots.len(), spots, y)
     };
     let mut config = settings();
     let point = fit(&config, &spots, &responses).unwrap();
     assert_eq!(point.column_scales, [1., 0.5, 0.25]);
-    for spot in [20., 56., 80., 99.] {
-        assert!((point.continuation(spot, 100.).unwrap() - target(spot)).abs() < 1e-11);
+    assert!((point.rank_ratio.unwrap() - 0.03280671640360793).abs() < 1e-14);
+    for (spot, expected) in [(20., 2.88), (56., 3.0672), (80., 3.48), (99., 3.9702)] {
+        assert!((point.continuation(spot, 100.).unwrap() - expected).abs() < 1e-11);
     }
     let zero = fit(&config, &spots, &[0.; 5]).unwrap();
     assert_eq!(zero.continuation(20., 100.).unwrap(), 0.);
     assert!(zero.rank_ratio.is_some());
     assert!(fit(&config, &[80.; 5], &[0.; 5]).is_err());
-    config.rank_tolerance = point.rank_ratio.unwrap();
+    config.rank_tolerance = 0.0328067164035;
+    assert!(fit(&config, &spots, &responses).is_ok());
+    config.rank_tolerance = 0.0328067164037;
     assert!(fit(&config, &spots, &responses).is_err());
 }
 
@@ -174,13 +176,13 @@ fn exercise_uses_the_contractual_strike_even_at_small_scales() {
         ..settings()
     };
     let strike = 1.0e-18;
-    let spots = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6].map(|x| x * strike);
+    let spots = [1e-19, 2e-19, 3e-19, 4e-19, 5e-19, 6e-19];
     let point =
         ExerciseBoundaryPoint::fit(&config, 1, 0.5, strike, spots.len(), &spots, &[1.; 6]).unwrap();
     assert_eq!(point.column_scales.len(), 5);
     assert!((point.column_scales[1] - 0.9).abs() < 1e-14);
-    assert!((point.column_scales[4] - 0.9_f64.powi(4)).abs() < 1e-14);
-    assert!((point.continuation(0.8 * strike, strike).unwrap() - 1.).abs() < 1e-10);
+    assert!((point.column_scales[4] - 0.6561).abs() < 1e-14);
+    assert!((point.continuation(8e-19, strike).unwrap() - 1.).abs() < 1e-10);
 }
 
 #[test]
@@ -228,10 +230,9 @@ fn deterministic_discount_preserves_large_cash_when_factor_is_subnormal() {
         .unwrap()
         .price_american(&option)
         .unwrap();
-    // Two half-year factors stay normal and reproduce the same single-date PV.
-    let half = (-372.0_f64).exp();
-    let expected = (option.spot - option.strike) * half * half;
-    assert!((result.estimate.mean.amount() / expected - 1.).abs() < 1e-10);
+    // Decimal evaluation of the subnormal-discount cashflow. The bound
+    // includes the final 28-decimal-place money conversion.
+    assert!((result.estimate.mean.amount() - 7.671944704179979e-17).abs() < 7.67e-27);
 }
 
 #[test]
@@ -293,9 +294,7 @@ fn exact_exercise_dates_and_deterministic_timing() {
     })
     .unwrap();
     let result = pricer.price_american(&params).unwrap();
-    assert!(
-        (result.estimate.mean.amount() - (100.0 * (-0.05_f64 * 0.03).exp() - 50.0)).abs() < 1e-11
-    );
+    assert!((result.estimate.mean.amount() - 49.85011244377108).abs() < 1e-11);
     assert_eq!(result.estimate.stderr, None);
     assert_eq!((result.training_groups, result.estimate.num_paths), (0, 0));
     let tied = OptionMarketParams {
@@ -443,15 +442,12 @@ fn result_restoration_checks_nested_coverage_rank_order_and_sampling() {
     for (path, value) in [
         ("/basis_degree", json!(1)),
         ("/rank_tolerance", json!(0.)),
-        (
-            "/exercise_boundary/0/rank_ratio",
-            json!(result.rank_tolerance),
-        ),
+        ("/exercise_boundary/0/rank_ratio", json!(1e-10)),
         ("/exercise_boundary/0/column_scales", json!([])),
         ("/exercise_boundary/1/step", json!(1)),
         ("/exercise_boundary/1/time", json!(0.01)),
         ("/training_groups", json!(0)),
-        ("/training_simulated_paths", json!(result.training_groups)),
+        ("/training_simulated_paths", json!(2048)),
         ("/pricing_start", json!("0")),
         ("/exercised_at_start", json!(true)),
         ("/estimate/stderr", json!(-1.)),
@@ -481,7 +477,8 @@ fn eight_exercise_dates_preserve_call_value_and_add_put_exercise_value() {
     };
     // With positive rates and no dividends a call gains nothing from early exercise.
     let call_value = pricer.price_american(&call).unwrap().estimate.mean.amount();
-    let european_call = crate::closed_form::bs_price(&call).unwrap();
+    // Independent Black-Scholes values using Python NormalDist.
+    let european_call = 10.450583572185565;
     assert!(
         (call_value - european_call).abs() < 0.40,
         "call = {call_value}, European = {european_call}"
@@ -497,7 +494,7 @@ fn eight_exercise_dates_preserve_call_value_and_add_put_exercise_value() {
         .estimate
         .mean
         .amount();
-    let european_put = crate::closed_form::bs_price(&put()).unwrap();
+    let european_put = 5.573526022256971;
     assert!(
         put_value > european_put,
         "put = {put_value}, European = {european_put}"
@@ -552,26 +549,319 @@ fn capture_contains_only_held_out_paths_through_the_actual_exercise_date() {
     let restored: LsmcResult = serde_json::from_value(wire).unwrap();
     let data = restored.capture.unwrap().paths.unwrap();
     assert_eq!(data.paths.len(), 63);
-    assert_eq!(data.num_paths_total, settings().num_paths * 2);
-    assert!(data.paths.iter().any(|p| p.times.len() < 9));
-    for path in data.paths {
+    assert_eq!(data.num_paths_total, 4096);
+    // Independent Random123 seed 42 and NumPy Polynomial.fit on streams
+    // 0..2048, followed by first exercise on streams 2048..4096. Each row
+    // lists the physical path ID, step, time, cash, payment factor and PV.
+    // Allow 1e-12 for double-precision path evolution and money conversion.
+    assert!((restored.estimate.mean.amount() - 5.958800640168375).abs() < 1e-12);
+    assert!((restored.estimate.stderr.unwrap() - 0.07120575023585138).abs() < 1e-12);
+    let ledger = [
+        (15, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (
+            72,
+            6,
+            0.75,
+            17.156739726524847,
+            0.9631944177208218,
+            16.525275930877793,
+        ),
+        (268, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (
+            282,
+            2,
+            0.25,
+            16.846921168470544,
+            0.9875778004938814,
+            16.63764535265195,
+        ),
+        (305, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (349, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (419, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (
+            449,
+            2,
+            0.25,
+            18.078724596780788,
+            0.9875778004938814,
+            17.854147073023405,
+        ),
+        (
+            486,
+            8,
+            1.0,
+            3.2967420021458906,
+            0.951229424500714,
+            3.135957997428567,
+        ),
+        (566, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (572, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (626, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (630, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (656, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (750, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (
+            853,
+            7,
+            0.875,
+            11.770100375688997,
+            0.9571932258697183,
+            11.266260347416136,
+        ),
+        (900, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (
+            901,
+            8,
+            1.0,
+            8.835349344084705,
+            0.951229424500714,
+            8.404444271836455,
+        ),
+        (1039, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (
+            1221,
+            3,
+            0.375,
+            19.2785725611689,
+            0.9814246877477771,
+            18.920467056068052,
+        ),
+        (1233, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (1253, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (1440, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (
+            1510,
+            7,
+            0.875,
+            20.755679662594716,
+            0.9571932258697183,
+            19.867195971357543,
+        ),
+        (1523, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (
+            1573,
+            4,
+            0.5,
+            14.369268969598863,
+            0.9753099120283326,
+            14.014490454650916,
+        ),
+        (1615, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (
+            1683,
+            2,
+            0.25,
+            15.043418944558368,
+            0.9875778004938814,
+            14.85654659317494,
+        ),
+        (
+            1731,
+            8,
+            1.0,
+            0.32033639718049756,
+            0.951229424500714,
+            0.3047134067366368,
+        ),
+        (1734, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (1758, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (
+            1762,
+            4,
+            0.5,
+            14.132664048385791,
+            0.9753099120283326,
+            13.783727329757125,
+        ),
+        (
+            1900,
+            8,
+            1.0,
+            4.352959252761892,
+            0.951229424500714,
+            4.140662924879752,
+        ),
+        (1901, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (
+            2024,
+            7,
+            0.875,
+            12.301923660590802,
+            0.9571932258697183,
+            11.775317993083924,
+        ),
+        (2029, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (
+            2196,
+            3,
+            0.375,
+            23.43217526148142,
+            0.9814246877477771,
+            22.99691528925059,
+        ),
+        (2220, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (
+            2240,
+            2,
+            0.25,
+            13.416157447412118,
+            0.9875778004938814,
+            13.249499262994867,
+        ),
+        (
+            2285,
+            3,
+            0.375,
+            16.117355129420346,
+            0.9814246877477771,
+            15.817970225211397,
+        ),
+        (
+            2296,
+            5,
+            0.625,
+            17.571879523499135,
+            0.9692332344763441,
+            17.031249626389705,
+        ),
+        (2340, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (
+            2346,
+            5,
+            0.625,
+            17.07139362611136,
+            0.9692332344763441,
+            16.54616206125476,
+        ),
+        (2463, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (2477, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (
+            2523,
+            6,
+            0.75,
+            12.933699915798613,
+            0.9631944177208218,
+            12.457667559373487,
+        ),
+        (2524, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (
+            2576,
+            8,
+            1.0,
+            9.97127540736362,
+            0.951229424500714,
+            9.48497056728462,
+        ),
+        (2628, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (
+            2662,
+            8,
+            1.0,
+            8.261547951207334,
+            0.951229424500714,
+            7.858627503112005,
+        ),
+        (
+            2850,
+            7,
+            0.875,
+            13.907313749721453,
+            0.9571932258697183,
+            13.311986511278166,
+        ),
+        (
+            2951,
+            7,
+            0.875,
+            18.409081400041273,
+            0.9571932258697183,
+            17.621048010603737,
+        ),
+        (
+            2952,
+            8,
+            1.0,
+            5.194558229061641,
+            0.951229424500714,
+            4.941216634765754,
+        ),
+        (
+            3111,
+            8,
+            1.0,
+            3.350717770071327,
+            0.951229424500714,
+            3.187301336089264,
+        ),
+        (
+            3238,
+            2,
+            0.25,
+            13.88871043230968,
+            0.9875778004938814,
+            13.716182100436818,
+        ),
+        (3518, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (
+            3546,
+            2,
+            0.25,
+            13.352935190819977,
+            0.9875778004938814,
+            13.187062365887341,
+        ),
+        (
+            3583,
+            8,
+            1.0,
+            11.231864373992579,
+            0.951229424500714,
+            10.684079884543033,
+        ),
+        (
+            3590,
+            7,
+            0.875,
+            13.062472614727625,
+            0.9571932258697183,
+            12.503310299925989,
+        ),
+        (3624, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+        (
+            3691,
+            4,
+            0.5,
+            15.802546347250797,
+            0.9753099120283326,
+            15.412380087760823,
+        ),
+        (
+            3837,
+            4,
+            0.5,
+            14.726562457141597,
+            0.9753099120283326,
+            14.362962334554517,
+        ),
+        (3974, 8, 1.0, 0.0, 0.951229424500714, 0.0),
+    ];
+    assert_eq!(data.paths.len(), ledger.len());
+    for (path, (id, step, time, cash, df, pv)) in data.paths.into_iter().zip(ledger) {
+        assert_eq!(path.path_id, id);
         assert_eq!(path.partner, Some(path.path_id ^ 1));
         assert_eq!(path.states.first(), Some(&put().spot));
         let event = path.events.last().unwrap();
-        assert_eq!(event.step + 1, path.times.len());
-        assert_eq!(
-            path.termination_step,
-            (event.step < 8).then_some(event.step)
-        );
-        assert_eq!(path.payoffs[event.step], path.settlement);
-        assert_eq!(path.cashflows[0].amount.amount(), path.settlement.unwrap());
-        assert_eq!(
-            path.cashflows[0].discount_factor,
-            Some((-put().rate * event.time).exp())
-        );
-        assert!(
-            (path.pv - path.settlement.unwrap() * (-put().rate * event.time).exp()).abs() < 1e-12
-        );
+        assert_eq!((event.step, event.time), (step, time));
+        assert_eq!(step + 1, path.times.len());
+        assert_eq!(path.termination_step, (step < 8).then_some(step));
+        assert_eq!(path.payoffs[step], path.settlement);
+        assert!((path.settlement.unwrap() - cash).abs() < 1e-12);
+        assert_eq!(path.cashflows.len(), 1);
+        let payment = &path.cashflows[0];
+        assert_eq!(payment.payment_time, Some(time));
+        assert!((payment.amount.amount() - cash).abs() < 1e-12);
+        assert_eq!(payment.discount_factor, Some(df));
+        assert!((path.pv - pv).abs() < 1e-12);
     }
 }
 
@@ -700,6 +990,10 @@ fn aggregate_origin_continuation_uses_training_streams_once() {
         (event.kind.as_str(), event.exercise),
         ("continue", Some(1.))
     );
+    // NumPy Philox4x32-10 streams 0..2048, antithetic, exact GBM.
+    // The tolerance covers rounding in expiry and sample reductions.
+    assert!((training.estimate.mean.amount() - 11.171000672258845).abs() < 1e-12);
+    assert!((event.continuation.unwrap() - 11.171000672258845).abs() < 1e-12);
     assert!((event.continuation.unwrap() - training.estimate.mean.amount()).abs() < 1e-12);
     assert!(
         data.paths
@@ -744,18 +1038,32 @@ fn zero_volatility_replay_can_request_capture_after_fitting() {
         let paths = data.paths.unwrap();
         assert_eq!(paths.paths.len(), 1);
         let path = &paths.paths[0];
-        let cash = market.spot * (market.rate * market.time_to_expiry).exp() - market.strike;
-        assert!((path.settlement.unwrap() - cash).abs() < 1e-11);
-        assert!((path.pv - price.estimate.mean.amount()).abs() < 1e-12);
+        // Zero-volatility forward curve at eighth-year intervals and its
+        // maturity cash/PV from the independent lognormal worksheet.
+        assert!((path.settlement.unwrap() - 5.127109637602412).abs() < 1e-11);
+        assert!((path.pv - 4.877057549928598).abs() < 1e-12);
+        assert!((price.estimate.mean.amount() - 4.877057549928598).abs() < 1e-12);
         if request.states {
-            assert_eq!(path.states.len(), 9);
-            for (&t, &spot) in path.times.iter().zip(&path.states) {
-                assert!((spot - market.spot * (market.rate * t).exp()).abs() < 1e-11);
-            }
             assert_eq!(
-                path.cashflows[0].discount_factor,
-                Some((-market.rate).exp())
+                path.times,
+                [0., 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.]
             );
+            let levels = [
+                100.,
+                100.6269572003762,
+                101.25784515406345,
+                101.89268850520263,
+                102.53151205244289,
+                103.17434074991027,
+                103.8211997081825,
+                104.47211419526991,
+                105.12710963760242,
+            ];
+            assert_eq!(path.states.len(), levels.len());
+            for (&spot, expected) in path.states.iter().zip(levels) {
+                assert!((spot - expected).abs() < 1e-11);
+            }
+            assert_eq!(path.cashflows[0].discount_factor, Some(0.951229424500714));
         } else {
             assert!(path.states.is_empty() && path.cashflows.is_empty() && path.events.is_empty());
         }

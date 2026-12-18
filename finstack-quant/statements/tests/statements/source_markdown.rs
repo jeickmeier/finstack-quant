@@ -84,8 +84,11 @@ fn a_parsed_three_statement_document_imports() {
     close(result.get("interest_expense", &q2_prior), 62_000.0);
     close(result.get("net_income", &q2_prior), 120_000.0);
     close(result.get("ebitda", &q2), 306_000.0);
-    close(result.get("fin.gross_margin", &q2), 570.0 / 1300.0);
-    close(result.get("fin.ebitda_margin", &q2_prior), 270.0 / 1150.0);
+    close(result.get("fin.gross_margin", &q2), 0.43846153846153846);
+    close(
+        result.get("fin.ebitda_margin", &q2_prior),
+        0.23478260869565218,
+    );
     let revenue = result.get_money("revenue", &q2).expect("money");
     assert_eq!(revenue.currency().to_string(), "USD");
 
@@ -204,7 +207,7 @@ fn cumulative_columns_land_on_sibling_nodes() {
         .expect("formula");
     let model = builder.build().expect("model");
     let result = Evaluator::new().evaluate(&model).expect("evaluation");
-    close(result.get("first_half_margin", &q2), 1070.0 / 2500.0);
+    close(result.get("first_half_margin", &q2), 0.428);
 }
 
 /// The same figures typed into numeric frames, under the same mapping, give

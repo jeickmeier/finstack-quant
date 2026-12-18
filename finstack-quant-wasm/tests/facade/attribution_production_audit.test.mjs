@@ -24,7 +24,14 @@ test('Taylor and metrics attribution count risky discount moves only as credit',
       )
     )
   );
-  for (const method of ['metrics_based', { taylor: {} }]) {
+  // Independent 200-step jump-to-default CRR. ACT/360 piecewise hazards
+  // and ACT/365F risk-free factors use the supplied endpoint knots. Linear
+  // interpolation of hazard moves estimates the 150bp par-spread tangent
+  // at T0 (metrics) and T1 (rolled Taylor). Allow one cent for rebootstrap.
+  for (const [method, credit, residual] of [
+    ['metrics_based', -63.4956180042, 2.9788222],
+    [{ taylor: {} }, -63.46779408356, 2.9509983],
+  ]) {
     const params = {
       market_t0: fixture.market_t0,
       market_t1: fixture.market_t1,
@@ -36,11 +43,17 @@ test('Taylor and metrics attribution count risky discount moves only as credit',
     const result = attribution.attributePnl(fixture.instrument, params);
     // Rolled-forward rate moves leave only float noise on unchanged rates.
     assert.ok(Math.abs(Number(result.rates_curves_pnl.amount)) < 1e-6);
-    assert.ok(Number(result.credit_curves_pnl.amount) < 0);
     assert.ok(
-      Math.abs(Number(result.credit_curves_pnl.amount)) >
-        5 * Math.abs(Number(result.residual.amount))
+      Math.abs(Number(result.credit_curves_pnl.amount) - credit) < 0.01,
+      result.credit_curves_pnl.amount
     );
+    assert.ok(
+      Math.abs(Number(result.total_pnl.amount) - -60.41574879772) < 1e-6,
+      result.total_pnl.amount
+    );
+    // The frozen opening hazards add USD 0.101047 of carry over the day.
+    // The remaining curvature reconciles exact and first-order credit.
+    assert.ok(Math.abs(Number(result.residual.amount) - residual) < 0.01);
   }
 });
 
@@ -83,19 +96,27 @@ test('metrics attribution reports gross carry and a separate funding overlay', (
       }),
     (error) => error.kind === 'validation' && /unknown variant/.test(error.message)
   );
-  const amount = (m) => Number(m.amount);
+  // USD 1,018,250.696060391 dirty DCF. Ten remaining semiannual
+  // coupons, 5% OIS, 3% repo. One day of street yield accretion on
+  // unadjusted 30/360 dates from June 18 settlement (5.06983338643% yield).
+  // The payment dates follow USNY. No intervening cash. Allow a cent.
   const detail = result.carry_detail;
-  assert.ok(amount(detail.funding_cost) > 0);
-  assert.ok(Math.abs(amount(result.carry) - amount(result.total_pnl)) < 0.01);
-  assert.ok(Math.abs(amount(result.residual)) < 0.01);
-  assert.ok(
-    Math.abs(
-      amount(detail.total) -
-        amount(detail.coupon_income.total) -
-        amount(detail.pull_to_par) -
-        amount(detail.roll_down.total)
-    ) < 0.01
-  );
+  for (const [money, expected] of [
+    [result.total_pnl, 139.495951019655],
+    [result.carry, 139.495951019655],
+    [detail.total, 139.495951019655],
+    [detail.coupon_income.total, 0],
+    [detail.pull_to_par, 141.6213958091943],
+    [detail.roll_down.total, -2.1254447895393014],
+    [detail.funding_cost, 83.6952775171968],
+    [result.residual, 0],
+  ]) {
+    assert.equal(money.currency, 'USD');
+    assert.ok(
+      Math.abs(Number(money.amount) - expected) < 0.01,
+      [money.amount, expected].join(' vs ')
+    );
+  }
 });
 
 test('scalar volatility moves stay out of generic scalar attribution', () => {
@@ -121,8 +142,16 @@ test('scalar volatility moves stay out of generic scalar attribution', () => {
       full_cross_attribution: false,
     };
     const result = attribution.attributePnl(instrument, params);
-    assert.ok(Number(result.total_pnl.amount) > 0.01);
-    assert.ok(Math.abs(Number(result.vol_pnl.amount) - Number(result.total_pnl.amount)) < 0.01);
+    // Independent 200-step CRR with a zero-mean exercise kink correction,
+    // USD 800 conversion value and 275 days remaining. Allow a cent.
+    assert.ok(
+      Math.abs(Number(result.total_pnl.amount) - 1.854895813879) < 0.01,
+      result.total_pnl.amount
+    );
+    assert.ok(
+      Math.abs(Number(result.vol_pnl.amount) - 1.854895813879) < 0.01,
+      result.vol_pnl.amount
+    );
     assert.ok(Math.abs(Number(result.market_scalars_pnl.amount)) < 0.01);
   }
 });

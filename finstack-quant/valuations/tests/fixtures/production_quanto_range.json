@@ -1,5 +1,5 @@
 {
-  "description": "Inputs only: EUR asset financing at 10%, USD payoff discounting at zero, asset/FX volatilities 20%/10%, correlation 0.5 to USD per EUR. Independent lognormal interval probability is calculated in tests.",
+  "description": "EUR asset financing at 10%, USD payoff discounting at zero, asset/FX volatilities 20%/10%, correlation 0.5 to USD per EUR. See quanto_range in host_valuation_references.json for the independent lognormal interval payoffs.",
   "as_of": "2025-01-02",
   "instrument": {
     "instrument": {

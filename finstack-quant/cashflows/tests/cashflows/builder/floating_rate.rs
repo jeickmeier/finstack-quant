@@ -6,13 +6,12 @@ use finstack_quant_cashflows::builder::{
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{
-    BusinessDayConvention, DayCount, DayCountContext, StubKind, Tenor,
-};
+use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
 use finstack_quant_core::money::Money;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 use time::Month;
+use time::macros::date;
 
 type Date = finstack_quant_core::dates::Date;
 
@@ -78,6 +77,9 @@ fn term_coupon_uses_the_actual_reset_date_fixing() {
         .insert(fwd)
         .expect("insert market curve");
 
+    // Monday's published fixing disagrees with both the 8% curve and
+    // the issue-day observation. Only the lagged reset is contractual.
+    let market = attach_fixings(market, &[(date!(2025 - 01 - 13), 0.042), (issue, 0.071)]);
     let mut builder = CashFlowSchedule::builder();
     let _ = builder
         .principal(
@@ -87,7 +89,7 @@ fn term_coupon_uses_the_actual_reset_date_fixing() {
         )
         .floating_cf(spec);
     let schedule = builder
-        .build(Some(&market))
+        .build_as_of(&market, date!(2025 - 01 - 16))
         .expect("floating schedule should build");
     let first_float = schedule
         .get_flows()
@@ -97,16 +99,8 @@ fn term_coupon_uses_the_actual_reset_date_fixing() {
     let reset_date = first_float
         .get_reset_date()
         .expect("floating coupon should have a reset date");
-    let fwd = market
-        .get_forward("USD-SOFR-3M")
-        .expect("forward curve should exist");
-    let accrual = fwd
-        .day_count()
-        .year_fraction(issue, maturity, DayCountContext::default())
-        .expect("valid accrual year fraction");
-    let expected_rate = fwd
-        .rate_between_dates(issue, maturity, accrual)
-        .expect("factor projection over coupon period");
+    assert_eq!(first_float.get_date(), maturity);
+    assert!((first_float.get_amount().amount() - 10_500.0).abs() < 1e-8);
     let built_rate = first_float
         .get_rate()
         .expect("floating coupon should store its rate");
@@ -115,7 +109,7 @@ fn term_coupon_uses_the_actual_reset_date_fixing() {
         reset_date,
         Date::from_calendar_date(2025, Month::January, 13).expect("valid reset date")
     );
-    assert!((built_rate - expected_rate).abs() < RATE_TOLERANCE);
+    assert!((built_rate - 0.042).abs() < RATE_TOLERANCE);
 }
 
 #[test]
@@ -209,24 +203,24 @@ fn test_floating_rate_projects_index_and_spread() {
         .filter(|cf| cf.get_kind() == CFKind::Floating)
         .collect();
 
-    assert!(
-        !float_flows.is_empty(),
-        "Should have Floating flows when curve is present"
-    );
-
-    for cf in &float_flows {
+    // Independent SOFR T+2 deposits of 90, 91, 92 and 95 days. The
+    // last interval spans both 3.5% and 4.125% continuous forward slopes.
+    let reference = [
+        (0.035153572593264924, 0.05515357259326492),
+        (0.03515528399506617, 0.05515528399506617),
+        (0.035156995507876945, 0.05515699550787695),
+        (0.03582618762803303, 0.05582618762803303),
+    ];
+    assert_eq!(float_flows.len(), reference.len());
+    for (cf, (expected_index, expected_rate)) in float_flows.iter().zip(reference) {
         let rate = cf.get_rate().expect("Floating should have a rate");
         let index_rate = cf
             .get_accrual()
             .as_ref()
             .and_then(|accrual| accrual.get_projected_index_rate())
             .expect("projected index rate should be stored on the flow");
-        assert!(
-            rate > 0.04 && rate < 0.06,
-            "Rate should be ~5% (index + spread), got {}",
-            rate
-        );
-        assert!((rate - index_rate - 0.02).abs() < 1e-10);
+        assert!((index_rate - expected_index).abs() < RATE_TOLERANCE);
+        assert!((rate - expected_rate).abs() < RATE_TOLERANCE);
     }
 }
 
@@ -254,12 +248,31 @@ fn test_pik_flow_metadata() {
         .filter(|cf| cf.get_kind() == CFKind::Pik)
         .collect();
 
-    assert!(
-        !pik_flows.is_empty(),
-        "Should have at least one PIK flow for a 100% PIK coupon"
-    );
-
-    for cf in &pik_flows {
+    // 200 bp capitalized on each ACT/360 balance, including prior PIK.
+    let reference = [
+        (date!(2025 - 04 - 15), 0.25, 5000.0),
+        (
+            date!(2025 - 07 - 15),
+            0.25277777777777777,
+            5080.833333333333,
+        ),
+        (
+            date!(2025 - 10 - 15),
+            0.25555555555555554,
+            5162.635370370371,
+        ),
+        (
+            date!(2026 - 01 - 15),
+            0.25555555555555554,
+            5189.022173374486,
+        ),
+    ];
+    assert_eq!(pik_flows.len(), reference.len());
+    for (cf, (day, fraction, posting)) in pik_flows.iter().zip(reference) {
+        assert_eq!(cf.get_date(), day);
+        assert_eq!(cf.get_balance_date(), Some(day));
+        assert!((cf.get_accrual_factor() - fraction).abs() < 1e-12);
+        assert!((cf.get_principal_delta().expect("PIK delta").amount() - posting).abs() < 1e-8);
         let rate = cf
             .get_rate()
             .expect("PIK flow should carry rate from parent coupon");
@@ -303,66 +316,50 @@ fn make_flat_forward_market(
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
 
-    let cont_rate = 4.0 * (flat_rate * 0.25).ln_1p();
-    let fwd = ForwardCurve::flat("USD-SOFR-3M", base, cont_rate, DayCount::Act360)
+    let fwd = ForwardCurve::flat("USD-SOFR-3M", base, flat_rate, DayCount::Act360)
         .expect("Flat ForwardCurve should succeed");
     MarketContext::new()
         .insert(fwd)
         .expect("insert market curve")
 }
 
-fn make_exact_quarterly_market(
+// Independent ACT/360 deposit strips. QuantLib's SOFR calendar gives
+// 91-day deposits through July 17, then two 92-day deposits. Overnight
+// strips below likewise use independently tabulated business-day nodes.
+const TERM_450_BP: &[(Date, f64)] = &[
+    (date!(2024 - 01 - 15), 1.0),
+    (date!(2024 - 07 - 17), 0.9773893689151159),
+    (date!(2025 - 01 - 17), 0.9552913310230577),
+];
+const TERM_MINUS_40_BP: &[(Date, f64)] = &[
+    (date!(2024 - 01 - 15), 1.0),
+    (date!(2024 - 07 - 17), 1.0020475721406352),
+    (date!(2025 - 01 - 17), 1.0040993482530038),
+];
+const SEASONED_TERM_300_BP: &[(Date, f64)] = &[
+    (date!(2025 - 06 - 15), 1.0),
+    (date!(2025 - 07 - 17), 0.9973404255319149),
+    (date!(2025 - 10 - 17), 0.9897523243783476),
+    (date!(2026 - 01 - 20), 0.981978329271614),
+];
+
+fn deposit_market(
     curve_base: Date,
-    issue: Date,
-    quarters: i32,
-    simple_rate: f64,
+    points: &[(Date, f64)],
 ) -> finstack_quant_core::market_data::context::MarketContext {
-    use finstack_quant_core::dates::{DateExt, DayCountContext};
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
     use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
-
-    // Calibrate each T+2 spot-to-3M deposit to the requested simple quote,
-    // independently of the unadjusted cash coupon that uses it.
-    let mut nodes = std::collections::BTreeMap::from([(curve_base, 1.0)]);
-    let calendar = finstack_quant_core::dates::calendar_by_id_strict("usny").unwrap();
-    for q in 0..quarters {
-        let fixing = issue.add_months(3 * q).unwrap();
-        let spot = fixing.add_business_days(2, calendar).unwrap();
-        let end = Tenor::quarterly()
-            .add_to_date(
-                spot,
-                Some(calendar),
-                BusinessDayConvention::ModifiedFollowing,
-            )
-            .unwrap();
-        if spot < curve_base {
-            continue;
-        }
-        let (previous_date, previous_df) = nodes
-            .range(..=spot)
-            .next_back()
-            .map(|(&d, &v)| (d, v))
-            .unwrap();
-        let prior = (spot - previous_date).whole_days() as f64 / 360.0;
-        let spot_df = previous_df / (1.0 + simple_rate * prior);
-        nodes.insert(spot, spot_df);
-        let alpha = DayCount::Act360
-            .year_fraction(spot, end, DayCountContext::default())
-            .unwrap();
-        nodes.insert(end, spot_df / (1.0 + simple_rate * alpha));
-    }
-    let points: Vec<_> = nodes.into_iter().collect();
     let fwd = ForwardCurve::from_dates(
         "USD-SOFR-3M",
         curve_base,
-        &points,
+        points,
         DayCount::Act360,
         InterpStyle::LogLinear,
         ExtrapolationPolicy::Extend,
         None,
     )
-    .expect("Exact quarterly ForwardCurve should succeed");
+    .expect("dated deposit curve");
     MarketContext::new()
         .insert(fwd)
         .expect("insert market curve")
@@ -386,6 +383,35 @@ fn attach_fixings(
     market
 }
 
+// Signed coupon references are independently calculated on USD 1m,
+// ACT/360, for 91, 91, 92 and 92 days. USD 1e-7 covers daily product
+// and rate-conversion rounding, well below one cent.
+fn assert_quarterly(schedule: &CashFlowSchedule, expected: [(f64, f64); 4]) {
+    let dates = [
+        (date!(2024 - 04 - 15), 0.25277777777777777),
+        (date!(2024 - 07 - 15), 0.25277777777777777),
+        (date!(2024 - 10 - 15), 0.25555555555555554),
+        (date!(2025 - 01 - 15), 0.25555555555555554),
+    ];
+    let coupons: Vec<_> = schedule.coupons().collect();
+    assert_eq!(coupons.len(), expected.len());
+    for ((coupon, (day, fraction)), (rate, cash)) in coupons.iter().zip(dates).zip(expected) {
+        assert_eq!(coupon.get_kind(), CFKind::Floating);
+        assert_eq!(coupon.get_date(), day);
+        assert!((coupon.get_accrual_factor() - fraction).abs() < 1e-12);
+        let actual = coupon.get_rate().expect("floating rate");
+        assert!(
+            (actual - rate).abs() < RATE_TOLERANCE,
+            "{day} rate {actual} vs {rate}"
+        );
+        let amount = coupon.get_amount().amount();
+        assert!(
+            (amount - cash).abs() < 1e-7,
+            "{day} cash {amount} vs {cash}"
+        );
+    }
+}
+
 /// Golden value: SOFR + 200bp, quarterly, Act/360, $1M notional.
 /// Flat forward curve at 4.5%.
 /// All-in rate = 4.5% + 2.0% = 6.5%
@@ -398,7 +424,7 @@ fn test_floating_rate_golden_sofr_200bp() {
     let init = Money::new(notional, Currency::USD).expect("valid money fixture");
 
     let spec = make_float_spec(dec!(200.0));
-    let market = make_exact_quarterly_market(issue, issue, 4, 0.045);
+    let market = deposit_market(issue, TERM_450_BP);
 
     let mut b = CashFlowSchedule::builder();
     let _ = b.principal(init, issue, maturity).floating_cf(spec);
@@ -407,52 +433,15 @@ fn test_floating_rate_golden_sofr_200bp() {
         .build(Some(&market))
         .expect("Golden SOFR+200bp build should succeed with flat curve");
 
-    let float_flows: Vec<_> = schedule
-        .get_flows()
-        .iter()
-        .filter(|cf| cf.get_kind() == CFKind::Floating)
-        .collect();
-
-    assert_eq!(
-        float_flows.len(),
-        4,
-        "Expected 4 quarterly Floating flows, got {}",
-        float_flows.len()
+    assert_quarterly(
+        &schedule,
+        [
+            (0.065, 16430.555555555555),
+            (0.065, 16430.555555555555),
+            (0.065, 16611.11111111111),
+            (0.065, 16611.11111111111),
+        ],
     );
-
-    let expected_rate = 0.065; // 4.5% index + 2.0% spread
-
-    for (i, cf) in float_flows.iter().enumerate() {
-        let rate = cf.get_rate().expect("Floating should have a rate");
-        assert!(
-            (rate - expected_rate).abs() < RATE_TOLERANCE,
-            "Flow {}: rate should be {} (SOFR 4.5% + 200bp), got {}",
-            i,
-            expected_rate,
-            rate
-        );
-
-        // Coupon amount = notional * rate * accrual_factor
-        // For quarterly Act/360, accrual_factor ~ days_in_period / 360
-        // Each quarter has ~90-92 days, so accrual ~ 0.25
-        // Expected coupon ~ 1_000_000 * 0.065 * 0.25 ~ $16,250
-        let amount = cf.get_amount().amount().abs();
-        assert!(
-            amount > 15_000.0 && amount < 18_500.0,
-            "Flow {}: coupon amount should be ~$16,250 (within bounds), got {:.2}",
-            i,
-            amount
-        );
-
-        let expected_amount = notional * expected_rate * cf.get_accrual_factor();
-        assert!(
-            (amount - expected_amount).abs() < 1.0,
-            "Flow {}: amount {:.2} should match rate * notional * accrual ({:.2})",
-            i,
-            amount,
-            expected_amount
-        );
-    }
 }
 
 /// Golden value: SOFR + 0bp. Rate should equal index rate (4.5%).
@@ -464,7 +453,7 @@ fn test_floating_rate_golden_zero_spread() {
     let init = Money::new(notional, Currency::USD).expect("valid money fixture");
 
     let spec = make_float_spec(dec!(0.0));
-    let market = make_exact_quarterly_market(issue, issue, 4, 0.045);
+    let market = deposit_market(issue, TERM_450_BP);
 
     let mut b = CashFlowSchedule::builder();
     let _ = b.principal(init, issue, maturity).floating_cf(spec);
@@ -473,42 +462,15 @@ fn test_floating_rate_golden_zero_spread() {
         .build(Some(&market))
         .expect("Golden zero-spread build should succeed with flat curve");
 
-    let float_flows: Vec<_> = schedule
-        .get_flows()
-        .iter()
-        .filter(|cf| cf.get_kind() == CFKind::Floating)
-        .collect();
-
-    assert_eq!(
-        float_flows.len(),
-        4,
-        "Expected 4 quarterly Floating flows, got {}",
-        float_flows.len()
+    assert_quarterly(
+        &schedule,
+        [
+            (0.045, 11375.0),
+            (0.045, 11375.0),
+            (0.045, 11500.0),
+            (0.045, 11500.0),
+        ],
     );
-
-    let expected_rate = 0.045; // Index rate only, no spread
-
-    for (i, cf) in float_flows.iter().enumerate() {
-        let rate = cf.get_rate().expect("Floating should have a rate");
-        assert!(
-            (rate - expected_rate).abs() < RATE_TOLERANCE,
-            "Flow {}: rate should be exactly {} (index only, zero spread), got {}",
-            i,
-            expected_rate,
-            rate
-        );
-
-        // Coupon amount = notional * 0.045 * accrual ~ $11,250 per quarter
-        let amount = cf.get_amount().amount().abs();
-        let expected_amount = notional * expected_rate * cf.get_accrual_factor();
-        assert!(
-            (amount - expected_amount).abs() < 1.0,
-            "Flow {}: amount {:.2} should match rate * notional * accrual ({:.2})",
-            i,
-            amount,
-            expected_amount
-        );
-    }
 }
 
 /// Golden value: gearing=1.5 on 4.5% SOFR + 200bp.
@@ -524,7 +486,7 @@ fn test_floating_rate_golden_gearing_includes_spread() {
     spec.rate_spec.gearing = dec!(1.5);
     spec.rate_spec.gearing_includes_spread = true;
 
-    let market = make_exact_quarterly_market(issue, issue, 4, 0.045);
+    let market = deposit_market(issue, TERM_450_BP);
 
     let mut b = CashFlowSchedule::builder();
     let _ = b.principal(init, issue, maturity).floating_cf(spec);
@@ -533,43 +495,15 @@ fn test_floating_rate_golden_gearing_includes_spread() {
         .build(Some(&market))
         .expect("Golden gearing (includes spread) build should succeed");
 
-    let float_flows: Vec<_> = schedule
-        .get_flows()
-        .iter()
-        .filter(|cf| cf.get_kind() == CFKind::Floating)
-        .collect();
-
-    assert_eq!(
-        float_flows.len(),
-        4,
-        "Expected 4 quarterly Floating flows, got {}",
-        float_flows.len()
+    assert_quarterly(
+        &schedule,
+        [
+            (0.0975, 24645.833333333332),
+            (0.0975, 24645.833333333332),
+            (0.0975, 24916.666666666668),
+            (0.0975, 24916.666666666668),
+        ],
     );
-
-    // gearing_includes_spread=true: (index + spread) * gearing
-    // = (0.045 + 0.02) * 1.5 = 0.065 * 1.5 = 0.0975
-    let expected_rate = 0.0975;
-
-    for (i, cf) in float_flows.iter().enumerate() {
-        let rate = cf.get_rate().expect("Floating should have a rate");
-        assert!(
-            (rate - expected_rate).abs() < RATE_TOLERANCE,
-            "Flow {}: rate should be {} (1.5 * (4.5% + 2%)), got {}",
-            i,
-            expected_rate,
-            rate
-        );
-
-        let amount = cf.get_amount().amount().abs();
-        let expected_amount = notional * expected_rate * cf.get_accrual_factor();
-        assert!(
-            (amount - expected_amount).abs() < 1.0,
-            "Flow {}: amount {:.2} should match rate * notional * accrual ({:.2})",
-            i,
-            amount,
-            expected_amount
-        );
-    }
 }
 
 /// Golden value: gearing=1.5 on 4.5% SOFR + 200bp.
@@ -585,7 +519,7 @@ fn test_floating_rate_golden_gearing_excludes_spread() {
     spec.rate_spec.gearing = dec!(1.5);
     spec.rate_spec.gearing_includes_spread = false;
 
-    let market = make_exact_quarterly_market(issue, issue, 4, 0.045);
+    let market = deposit_market(issue, TERM_450_BP);
 
     let mut b = CashFlowSchedule::builder();
     let _ = b.principal(init, issue, maturity).floating_cf(spec);
@@ -594,55 +528,14 @@ fn test_floating_rate_golden_gearing_excludes_spread() {
         .build(Some(&market))
         .expect("Golden gearing (excludes spread) build should succeed");
 
-    let float_flows: Vec<_> = schedule
-        .get_flows()
-        .iter()
-        .filter(|cf| cf.get_kind() == CFKind::Floating)
-        .collect();
-
-    assert_eq!(
-        float_flows.len(),
-        4,
-        "Expected 4 quarterly Floating flows, got {}",
-        float_flows.len()
-    );
-
-    // gearing_includes_spread=false (affine): (index * gearing) + spread
-    // = (0.045 * 1.5) + 0.02 = 0.0675 + 0.02 = 0.0875
-    let expected_rate = 0.0875;
-
-    for (i, cf) in float_flows.iter().enumerate() {
-        let rate = cf.get_rate().expect("Floating should have a rate");
-        assert!(
-            (rate - expected_rate).abs() < RATE_TOLERANCE,
-            "Flow {}: rate should be {} (1.5 * 4.5% + 2%), got {}",
-            i,
-            expected_rate,
-            rate
-        );
-
-        let amount = cf.get_amount().amount().abs();
-        let expected_amount = notional * expected_rate * cf.get_accrual_factor();
-        assert!(
-            (amount - expected_amount).abs() < 1.0,
-            "Flow {}: amount {:.2} should match rate * notional * accrual ({:.2})",
-            i,
-            amount,
-            expected_amount
-        );
-    }
-
-    // Standard (includes spread): 0.0975
-    // Affine (excludes spread): 0.0875
-    // Difference = spread * (gearing - 1) = 0.02 * 0.5 = 0.01
-    let standard_rate = 0.0975;
-    let affine_rate = expected_rate;
-    let expected_diff = 0.02 * (1.5 - 1.0); // spread * (gearing - 1) = 0.01
-    assert!(
-        ((standard_rate - affine_rate) - expected_diff).abs() < RATE_TOLERANCE,
-        "Difference between standard and affine should be spread*(gearing-1) = {}, got {}",
-        expected_diff,
-        standard_rate - affine_rate
+    assert_quarterly(
+        &schedule,
+        [
+            (0.0875, 22118.055555555555),
+            (0.0875, 22118.055555555555),
+            (0.0875, 22361.11111111111),
+            (0.0875, 22361.11111111111),
+        ],
     );
 }
 
@@ -667,30 +560,15 @@ fn test_floating_rate_index_floor_zero() {
         .build(Some(&market))
         .expect("Index floor test should succeed with flat curve");
 
-    let float_flows: Vec<_> = schedule
-        .get_flows()
-        .iter()
-        .filter(|cf| cf.get_kind() == CFKind::Floating)
-        .collect();
-
-    assert!(
-        !float_flows.is_empty(),
-        "Should have at least one Floating flow"
+    assert_quarterly(
+        &schedule,
+        [
+            (0.03, 7583.333333333333),
+            (0.03, 7583.333333333333),
+            (0.03, 7666.666666666667),
+            (0.03, 7666.666666666667),
+        ],
     );
-
-    // Index = -0.4%, floored at 0% -> eff_index = 0%
-    // all-in = (0% + 3%) * 1.0 = 3% = 0.03
-    let expected_rate = 0.03;
-    for (i, cf) in float_flows.iter().enumerate() {
-        let rate = cf.get_rate().expect("Floating should have a rate");
-        assert!(
-            (rate - expected_rate).abs() < RATE_TOLERANCE,
-            "Flow {}: rate should be {} (index floored at 0% + 300bp spread), got {}",
-            i,
-            expected_rate,
-            rate
-        );
-    }
 }
 
 /// Index cap at 5%: index rate clamped to cap.
@@ -714,30 +592,15 @@ fn test_floating_rate_index_cap() {
         .build(Some(&market))
         .expect("Index cap test should succeed with flat curve");
 
-    let float_flows: Vec<_> = schedule
-        .get_flows()
-        .iter()
-        .filter(|cf| cf.get_kind() == CFKind::Floating)
-        .collect();
-
-    assert!(
-        !float_flows.is_empty(),
-        "Should have at least one Floating flow"
+    assert_quarterly(
+        &schedule,
+        [
+            (0.07, 17694.444444444445),
+            (0.07, 17694.444444444445),
+            (0.07, 17888.88888888889),
+            (0.07, 17888.88888888889),
+        ],
     );
-
-    // Index = 6%, capped at 5% -> eff_index = 5%
-    // all-in = (5% + 2%) * 1.0 = 7% = 0.07
-    let expected_rate = 0.07;
-    for (i, cf) in float_flows.iter().enumerate() {
-        let rate = cf.get_rate().expect("Floating should have a rate");
-        assert!(
-            (rate - expected_rate).abs() < RATE_TOLERANCE,
-            "Flow {}: rate should be {} (index capped at 5% + 200bp spread), got {}",
-            i,
-            expected_rate,
-            rate
-        );
-    }
 }
 
 /// All-in cap at 7%: total rate clamped after adding spread.
@@ -761,29 +624,15 @@ fn test_floating_rate_all_in_cap() {
         .build(Some(&market))
         .expect("All-in cap test should succeed with flat curve");
 
-    let float_flows: Vec<_> = schedule
-        .get_flows()
-        .iter()
-        .filter(|cf| cf.get_kind() == CFKind::Floating)
-        .collect();
-
-    assert!(
-        !float_flows.is_empty(),
-        "Should have at least one Floating flow"
+    assert_quarterly(
+        &schedule,
+        [
+            (0.07, 17694.444444444445),
+            (0.07, 17694.444444444445),
+            (0.07, 17888.88888888889),
+            (0.07, 17888.88888888889),
+        ],
     );
-
-    // Uncapped = 6% + 2% = 8%, but all-in cap at 7% -> rate = 0.07
-    let expected_rate = 0.07;
-    for (i, cf) in float_flows.iter().enumerate() {
-        let rate = cf.get_rate().expect("Floating should have a rate");
-        assert!(
-            (rate - expected_rate).abs() < RATE_TOLERANCE,
-            "Flow {}: rate should be {} (all-in capped at 7%), got {}",
-            i,
-            expected_rate,
-            rate
-        );
-    }
 }
 
 /// Negative rate: EUR EURIBOR at -0.40% + 300bp spread, no floor.
@@ -797,7 +646,7 @@ fn test_floating_rate_negative_index_no_floor() {
 
     // No floor, negative index rate
     let spec = make_float_spec(dec!(300.0)); // 3% spread, no floor
-    let market = make_exact_quarterly_market(issue, issue, 4, -0.004); // -0.4% flat curve
+    let market = deposit_market(issue, TERM_MINUS_40_BP); // -0.4% flat curve
 
     let mut b = CashFlowSchedule::builder();
     let _ = b.principal(init, issue, maturity).floating_cf(spec);
@@ -806,30 +655,15 @@ fn test_floating_rate_negative_index_no_floor() {
         .build(Some(&market))
         .expect("Negative index no-floor test should succeed with flat curve");
 
-    let float_flows: Vec<_> = schedule
-        .get_flows()
-        .iter()
-        .filter(|cf| cf.get_kind() == CFKind::Floating)
-        .collect();
-
-    assert!(
-        !float_flows.is_empty(),
-        "Should have at least one Floating flow"
+    assert_quarterly(
+        &schedule,
+        [
+            (0.026, 6572.222222222223),
+            (0.026, 6572.222222222223),
+            (0.026, 6644.444444444444),
+            (0.026, 6644.444444444444),
+        ],
     );
-
-    // No floor: index = -0.4%, spread = 3%
-    // all-in = (-0.004 + 0.03) * 1.0 = 0.026
-    let expected_rate = 0.026;
-    for (i, cf) in float_flows.iter().enumerate() {
-        let rate = cf.get_rate().expect("Floating should have a rate");
-        assert!(
-            (rate - expected_rate).abs() < RATE_TOLERANCE,
-            "Flow {}: rate should be {} (negative index -0.4% + 300bp spread, no floor), got {}",
-            i,
-            expected_rate,
-            rate
-        );
-    }
 }
 
 /// All-in floor at 1%: total rate floored after adding spread.
@@ -853,29 +687,15 @@ fn test_floating_rate_all_in_floor() {
         .build(Some(&market))
         .expect("All-in floor test should succeed with flat curve");
 
-    let float_flows: Vec<_> = schedule
-        .get_flows()
-        .iter()
-        .filter(|cf| cf.get_kind() == CFKind::Floating)
-        .collect();
-
-    assert!(
-        !float_flows.is_empty(),
-        "Should have at least one Floating flow"
+    assert_quarterly(
+        &schedule,
+        [
+            (0.01, 2527.777777777778),
+            (0.01, 2527.777777777778),
+            (0.01, 2555.5555555555557),
+            (0.01, 2555.5555555555557),
+        ],
     );
-
-    // Unfloored = -2% + 2% = 0%, but all-in floor at 1% -> rate = 0.01
-    let expected_rate = 0.01;
-    for (i, cf) in float_flows.iter().enumerate() {
-        let rate = cf.get_rate().expect("Floating should have a rate");
-        assert!(
-            (rate - expected_rate).abs() < RATE_TOLERANCE,
-            "Flow {}: rate should be {} (all-in floored at 1%), got {}",
-            i,
-            expected_rate,
-            rate
-        );
-    }
 }
 
 use finstack_quant_cashflows::builder::FloatingLegCompounding;
@@ -890,7 +710,9 @@ fn make_overnight_float_spec(
     spec
 }
 
-fn check_flat_overnight_schedule(method: FloatingLegCompounding) {
+// Independent Decimal controls for 4.5% continuous deposits with
+// one-day and Friday three-day simple observations on ACT/360.
+fn check_flat_overnight_schedule(method: FloatingLegCompounding, expected: [(f64, f64); 4]) {
     let issue = Date::from_calendar_date(2024, Month::January, 15).unwrap();
     let maturity = Date::from_calendar_date(2025, Month::January, 15).unwrap();
     let notional = 1_000_000.0;
@@ -900,31 +722,10 @@ fn check_flat_overnight_schedule(method: FloatingLegCompounding) {
     let mut builder = CashFlowSchedule::builder();
     let _ = builder.principal(init, issue, maturity).floating_cf(spec);
     let schedule = builder.build(Some(&market)).expect("overnight schedule");
-    let coupons: Vec<_> = schedule
-        .get_flows()
-        .iter()
-        .filter(|flow| flow.get_kind() == CFKind::Floating)
-        .collect();
-    assert_eq!(coupons.len(), 4, "expected four quarterly coupons");
-    for (i, coupon) in coupons.iter().enumerate() {
-        let rate = coupon.get_rate().expect("floating rate");
-        // 4.5% flat forward plus 200 bp, allowing for daily compounding.
-        assert!(
-            (rate - 0.065).abs() < 0.001,
-            "{method:?} coupon {i}: {rate}"
-        );
-        let amount = coupon.get_amount().amount().abs();
-        let expected = notional * rate * coupon.get_accrual_factor();
-        assert!(
-            (amount - expected).abs() < 1.0,
-            "{method:?} coupon {i}: {amount} vs {expected}"
-        );
-    }
+    assert_quarterly(&schedule, expected);
 }
 
 fn overnight_rate_from_varying_fixings(method: FloatingLegCompounding) -> f64 {
-    use time::macros::date;
-
     // Monday through Friday with three days of interest on Friday's fixing.
     let issue = date!(2025 - 06 - 02);
     let maturity = date!(2025 - 06 - 09);
@@ -942,9 +743,17 @@ fn overnight_rate_from_varying_fixings(method: FloatingLegCompounding) -> f64 {
 #[test]
 fn overnight_compounding_matches_daily_product() {
     let method = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
-    check_flat_overnight_schedule(method);
+    check_flat_overnight_schedule(
+        method,
+        [
+            (0.06525691069563708, 16495.49687028604),
+            (0.06525691069563708, 16495.49687028604),
+            (0.06525974473321199, 16677.49032070973),
+            (0.06525974473321199, 16677.49032070973),
+        ],
+    );
     let rate = overnight_rate_from_varying_fixings(method);
-    let expected = expected_compounded(&[(0.02, 1), (0.03, 1), (0.04, 1), (0.06, 1), (0.08, 3)], 7);
+    let expected = 0.055731748346697536;
     assert!(
         (rate - expected).abs() < RATE_TOLERANCE,
         "{rate} vs {expected}"
@@ -954,9 +763,17 @@ fn overnight_compounding_matches_daily_product() {
 #[test]
 fn overnight_simple_average_weights_calendar_days() {
     let method = FloatingLegCompounding::SimpleAverage;
-    check_flat_overnight_schedule(method);
+    check_flat_overnight_schedule(
+        method,
+        [
+            (0.0650052237333034, 16431.875999251693),
+            (0.0650052237333034, 16431.875999251693),
+            (0.06500519752551957, 16612.439367632778),
+            (0.06500519752551957, 16612.439367632778),
+        ],
+    );
     let rate = overnight_rate_from_varying_fixings(method);
-    let expected = (0.02 + 0.03 + 0.04 + 0.06 + 3.0 * 0.08) / 7.0;
+    let expected = 0.055714285714285716;
     assert!(
         (rate - expected).abs() < RATE_TOLERANCE,
         "{rate} vs {expected}"
@@ -966,10 +783,18 @@ fn overnight_simple_average_weights_calendar_days() {
 #[test]
 fn overnight_lockout_repeats_the_preceding_fixing() {
     let method = FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days: 2 };
-    check_flat_overnight_schedule(method);
+    check_flat_overnight_schedule(
+        method,
+        [
+            (0.0652567231737295, 16495.449468914958),
+            (0.0652567231737295, 16495.449468914958),
+            (0.06525955922639913, 16677.44291341311),
+            (0.0652598684353432, 16677.521933476597),
+        ],
+    );
     let rate = overnight_rate_from_varying_fixings(method);
     // Thursday and Friday take Wednesday's rate, retaining their own weights.
-    let expected = expected_compounded(&[(0.02, 1), (0.03, 1), (0.04, 1), (0.04, 1), (0.04, 3)], 7);
+    let expected = 0.03572293746918578;
     assert!(
         (rate - expected).abs() < RATE_TOLERANCE,
         "{rate} vs {expected}"
@@ -1057,20 +882,32 @@ fn test_overnight_observation_shift_samples_pre_accrual_window() {
         .map(|cf| cf.get_rate().expect("Floating has a rate"))
         .collect();
 
-    assert_eq!(
-        arrears_rates.len(),
-        shifted_rates.len(),
-        "both schedules produce the same number of Floating flows"
-    );
-    assert!(
-        !arrears_rates.is_empty(),
-        "schedule emits at least one coupon"
-    );
-
-    // On a rising curve, every shifted coupon must be strictly below the
-    // in-arrears coupon for the same period. A non-trivial gap (> 1 bp)
-    // proves the observation window actually moved — not just a floating
-    // point rounding difference.
+    // Both boundaries fall on Mondays. Five business days move the
+    // entire strip back seven calendar days. Independent Hagan-West
+    // Region I integration uses cubic Hermite log discount factors.
+    let expected = [
+        (
+            date!(2024 - 04 - 15),
+            0.2964190216218768,
+            0.28853624611667644,
+        ),
+        (
+            date!(2024 - 07 - 15),
+            0.40465296516949284,
+            0.39823669733460737,
+        ),
+    ];
+    assert_eq!(arrears_rates.len(), expected.len());
+    assert_eq!(shifted_rates.len(), expected.len());
+    for ((day, plain, shifted), (unshifted, moved)) in expected
+        .into_iter()
+        .zip(arrears_schedule.coupons().zip(shifted_schedule.coupons()))
+    {
+        assert_eq!(unshifted.get_date(), day);
+        assert_eq!(moved.get_date(), day);
+        assert!((unshifted.get_rate().unwrap() - plain).abs() < RATE_TOLERANCE);
+        assert!((moved.get_rate().unwrap() - shifted).abs() < RATE_TOLERANCE);
+    }
     for (i, (arr, sh)) in arrears_rates
         .iter()
         .copied()
@@ -1165,12 +1002,32 @@ fn test_overnight_lookback_samples_pre_accrual_rates() {
         .map(|cf| cf.get_rate().expect("Floating has a rate"))
         .collect();
 
-    assert_eq!(arrears_rates.len(), lookback_rates.len(), "same schedule");
-    assert!(
-        !arrears_rates.is_empty(),
-        "schedule emits at least one coupon"
-    );
-
+    // Both boundaries fall on Mondays. Five business days move the
+    // entire strip back seven calendar days. Independent Hagan-West
+    // Region I integration uses cubic Hermite log discount factors.
+    let expected = [
+        (
+            date!(2024 - 04 - 15),
+            0.2964190216218768,
+            0.28853624611667644,
+        ),
+        (
+            date!(2024 - 07 - 15),
+            0.40465296516949284,
+            0.39823669733460737,
+        ),
+    ];
+    assert_eq!(arrears_rates.len(), expected.len());
+    assert_eq!(lookback_rates.len(), expected.len());
+    for ((day, plain, shifted), (unshifted, moved)) in expected
+        .into_iter()
+        .zip(arrears_schedule.coupons().zip(lookback_schedule.coupons()))
+    {
+        assert_eq!(unshifted.get_date(), day);
+        assert_eq!(moved.get_date(), day);
+        assert!((unshifted.get_rate().unwrap() - plain).abs() < RATE_TOLERANCE);
+        assert!((moved.get_rate().unwrap() - shifted).abs() < RATE_TOLERANCE);
+    }
     for (i, (arr, lb)) in arrears_rates
         .iter()
         .copied()
@@ -1238,6 +1095,26 @@ fn test_overnight_vs_term_rate_flat_curve_equivalence() {
         .build(Some(&market))
         .expect("Term rate build should succeed");
 
+    // Simple daily averaging and a full term deposit have different
+    // returns even at one continuous slope.
+    assert_quarterly(
+        &overnight_schedule,
+        [
+            (0.0650052237333034, 16431.875999251693),
+            (0.0650052237333034, 16431.875999251693),
+            (0.06500519752551957, 16612.439367632778),
+            (0.06500519752551957, 16612.439367632778),
+        ],
+    );
+    assert_quarterly(
+        &term_schedule,
+        [
+            (0.06525691069563708, 16495.49687028604),
+            (0.06525691069563708, 16495.49687028604),
+            (0.06525974473321199, 16677.49032070973),
+            (0.06525974473321199, 16677.49032070973),
+        ],
+    );
     let overnight_flows: Vec<_> = overnight_schedule
         .get_flows()
         .iter()
@@ -1360,38 +1237,49 @@ fn test_overnight_compounding_weekend_start_no_lost_days() {
         .filter(|cf| cf.get_kind() == CFKind::Floating)
         .collect();
 
-    assert!(
-        !sat_floats.is_empty(),
-        "Saturday schedule should have float flows"
-    );
-    assert!(
-        !mon_floats.is_empty(),
-        "Monday schedule should have float flows"
-    );
-
-    // Both should produce ~5% rate on a flat curve
-    for cf in &sat_floats {
-        let rate = cf.get_rate().expect("Floating should have a rate");
-        assert!(
-            (rate - 0.05).abs() < 0.002,
-            "Saturday-start overnight rate should be ~5%, got {:.6}",
-            rate
-        );
+    // Tabulated 5% ACT/360 deposits. Saturday carries Friday's fixing
+    // for two days. The Monday leg cuts the final Friday interval at
+    // Sunday and carries the remaining day in its stub.
+    for (rows, expected) in [
+        (
+            sat_floats,
+            [
+                (
+                    date!(2025 - 04 - 04),
+                    0.05031388428997406,
+                    12578.471072493516,
+                ),
+                (
+                    date!(2025 - 04 - 08),
+                    0.050013891461262616,
+                    555.7099051251402,
+                ),
+            ],
+        ),
+        (
+            mon_floats,
+            [
+                (
+                    date!(2025 - 04 - 07),
+                    0.05031388428997406,
+                    12578.471072493516,
+                ),
+                (
+                    date!(2025 - 04 - 08),
+                    0.05001041843516802,
+                    277.83565797315566,
+                ),
+            ],
+        ),
+    ] {
+        assert_eq!(rows.len(), expected.len());
+        for (row, (date, rate, cash)) in rows.iter().zip(expected) {
+            assert_eq!(row.get_date(), date);
+            assert!((row.get_rate().expect("rate") - rate).abs() < RATE_TOLERANCE);
+            let actual = row.get_amount().amount();
+            assert!((actual - cash).abs() < 1e-7, "{date}: {actual} vs {cash}");
+        }
     }
-
-    // The Saturday schedule covers 2 extra calendar days (Sat+Sun) at the start.
-    // With the fix, these days are assigned to Monday's fixing, so the total
-    // coupon for the Saturday schedule should be >= the Monday schedule.
-    let sat_total: f64 = sat_floats.iter().map(|cf| cf.get_amount().amount()).sum();
-    let mon_total: f64 = mon_floats.iter().map(|cf| cf.get_amount().amount()).sum();
-
-    assert!(
-        sat_total >= mon_total * 0.99,
-        "Saturday-start total ({:.2}) should not be materially less than Monday-start ({:.2}); \
-         lost weekend days would cause a shortfall",
-        sat_total,
-        mon_total,
-    );
 }
 
 /// A weekend-only stub requires the preceding business-day fixing and carries
@@ -1406,7 +1294,7 @@ fn test_weekend_only_stub_requires_and_carries_preceding_fixing() {
     let maturity = Date::from_calendar_date(2025, Month::January, 5).unwrap();
     let init = Money::new(1_000_000.0, Currency::USD).expect("valid money fixture");
 
-    let cont_rate = 360.0 * (0.05_f64 / 360.0).ln_1p();
+    let cont_rate = 0.049996528099246346;
     let fwd = ForwardCurve::flat("USD-SOFR-ON", issue, cont_rate, DayCount::Act360).unwrap();
     let market = MarketContext::new()
         .insert(fwd)
@@ -1470,8 +1358,8 @@ fn test_weekend_only_stub_requires_and_carries_preceding_fixing() {
         .iter()
         .find(|flow| flow.get_kind() == CFKind::Floating)
         .expect("one weekend coupon");
-    let fri_quote = (cont_rate * 3.0 / 360.0).exp_m1() * 360.0 / 3.0;
-    assert!((coupon.get_amount().amount() - 1_000_000.0 * (fri_quote + 0.01) / 360.0).abs() < 1e-7);
+    // Saturday uses one day's weight of the Friday three-day quote.
+    assert!((coupon.get_amount().amount() - 166.6859576831847).abs() < 1e-7);
 }
 
 /// A coupon whose required observation date is
@@ -1485,7 +1373,7 @@ fn test_seasoned_coupon_before_curve_base_errors_by_default() {
 
     // Curve based mid-life: the first accrual periods start strictly before it.
     let curve_base = Date::from_calendar_date(2025, Month::June, 15).unwrap();
-    let market = make_exact_quarterly_market(curve_base, issue, 4, 0.03);
+    let market = deposit_market(curve_base, SEASONED_TERM_300_BP);
 
     let spec = make_float_spec(dec!(0.0));
     let mut b = CashFlowSchedule::builder();
@@ -1572,6 +1460,9 @@ fn test_overnight_sampling_uses_fixing_calendar() {
     };
     assert!(expects_fixing(&weekends_only));
     assert!(!expects_fixing(&usny));
+    // Apr 15 to Jul 15 is a full 91-day deposit in either calendar.
+    // Cubic Hermite integration of the Hagan-West forward strip.
+    assert!((first_rate(&usny) - 0.40465296516949284).abs() < RATE_TOLERANCE);
     assert!((first_rate(&weekends_only) - first_rate(&usny)).abs() < 1e-12);
 }
 
@@ -1587,56 +1478,53 @@ fn make_market_with_fixings(
     attach_fixings(make_flat_forward_market(curve_base, flat_rate), fixings)
 }
 
-fn make_exact_overnight_market_with_fixings(
-    curve_base: Date,
-    end: Date,
-    flat_rate: f64,
-    fixings: &[(Date, f64)],
-) -> finstack_quant_core::market_data::context::MarketContext {
-    use finstack_quant_core::market_data::context::MarketContext;
-    use finstack_quant_core::market_data::term_structures::ForwardCurve;
+// Offline daily deposit strips. Monday through Thursday settle on
+// the next day and Friday settles on Monday, all quoted ACT/360.
+const JUNE_9_500_BP: &[(Date, f64)] = &[
+    (date!(2025 - 06 - 09), 1.0),
+    (date!(2025 - 06 - 10), 0.9998611303985557),
+    (date!(2025 - 06 - 11), 0.9997222800818777),
+    (date!(2025 - 06 - 12), 0.9995834490472878),
+    (date!(2025 - 06 - 13), 0.9994446372921083),
+    (date!(2025 - 06 - 16), 0.9990283754689963),
+];
+const JUNE_9_400_BP: &[(Date, f64)] = &[
+    (date!(2025 - 06 - 09), 1.0),
+    (date!(2025 - 06 - 10), 0.9998889012331963),
+    (date!(2025 - 06 - 11), 0.9997778148093286),
+    (date!(2025 - 06 - 12), 0.9996667407270257),
+    (date!(2025 - 06 - 13), 0.9995556789849162),
+    (date!(2025 - 06 - 16), 0.9992226047833217),
+];
+const JUNE_2_400_BP: &[(Date, f64)] = &[
+    (date!(2025 - 06 - 02), 1.0),
+    (date!(2025 - 06 - 03), 0.9998889012331963),
+    (date!(2025 - 06 - 04), 0.9997778148093286),
+    (date!(2025 - 06 - 05), 0.9996667407270257),
+    (date!(2025 - 06 - 06), 0.9995556789849162),
+    (date!(2025 - 06 - 09), 0.9992226047833217),
+    (date!(2025 - 06 - 10), 0.9991115923841679),
+    (date!(2025 - 06 - 11), 0.9990005923183548),
+    (date!(2025 - 06 - 12), 0.998889604584512),
+    (date!(2025 - 06 - 13), 0.9987786291812697),
+    (date!(2025 - 06 - 16), 0.9984458139099663),
+];
+const MAY_29_400_BP: &[(Date, f64)] = &[
+    (date!(2025 - 05 - 29), 1.0),
+    (date!(2025 - 05 - 30), 0.9998889012331963),
+    (date!(2025 - 06 - 02), 0.9995557159945314),
+    (date!(2025 - 06 - 03), 0.9994446665871329),
+    (date!(2025 - 06 - 04), 0.9993336295171865),
+    (date!(2025 - 06 - 05), 0.9992226047833217),
+    (date!(2025 - 06 - 06), 0.9991115923841679),
+    (date!(2025 - 06 - 09), 0.9987786661621139),
+    (date!(2025 - 06 - 10), 0.9986677030839934),
+    (date!(2025 - 06 - 11), 0.9985567523337342),
+    (date!(2025 - 06 - 12), 0.9984458139099663),
+    (date!(2025 - 06 - 13), 0.9983348878113206),
+    (date!(2025 - 06 - 16), 0.9980022204045191),
+];
 
-    use finstack_quant_core::dates::{DateExt, WEEKENDS_ONLY};
-    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
-    let mut next = curve_base;
-    let mut factor = 1.0;
-    let mut points = vec![(next, factor)];
-    while next <= end {
-        let following = next.add_business_days(1, &WEEKENDS_ONLY).unwrap();
-        factor /= 1.0 + flat_rate * (following - next).whole_days() as f64 / 360.0;
-        points.push((following, factor));
-        next = following;
-    }
-    let fwd = ForwardCurve::from_dates(
-        "USD-SOFR-3M",
-        curve_base,
-        &points,
-        DayCount::Act360,
-        InterpStyle::LogLinear,
-        ExtrapolationPolicy::Extend,
-        None,
-    )
-    .unwrap();
-    attach_fixings(
-        MarketContext::new()
-            .insert(fwd)
-            .expect("insert market curve"),
-        fixings,
-    )
-}
-
-/// Helper: ISDA 2021 compounded-in-arrears expectation over `(rate, days)`
-/// pairs with an Act/360 compounding basis.
-fn expected_compounded(rates_weights: &[(f64, u32)], total_days: u32) -> f64 {
-    let mut product = 1.0;
-    for &(rate, days) in rates_weights {
-        product *= 1.0 + rate * f64::from(days) / 360.0;
-    }
-    (product - 1.0) * 360.0 / f64::from(total_days)
-}
-
-/// Helper: single-period overnight schedule [issue, maturity) and the emitted
-/// Floating rate.
 fn build_single_overnight_coupon(
     method: FloatingLegCompounding,
     issue: Date,
@@ -1697,7 +1585,7 @@ fn test_seasoned_overnight_coupon_mixes_fixings_and_curve() {
             0.024,
         ),
     ];
-    let market = make_exact_overnight_market_with_fixings(curve_base, maturity, 0.05, &fixings);
+    let market = attach_fixings(deposit_market(curve_base, JUNE_9_500_BP), &fixings);
 
     let rate = build_single_overnight_coupon(
         FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
@@ -1710,21 +1598,7 @@ fn test_seasoned_overnight_coupon_mixes_fixings_and_curve() {
     // Realized: Mon-Thu weight 1, Fri weight 3 (weekend). Projected: curve
     // base Mon 06-09 onwards at the flat 5% (06-09 has no published fixing,
     // so t = 0 projection applies).
-    let expected = expected_compounded(
-        &[
-            (0.020, 1),
-            (0.021, 1),
-            (0.022, 1),
-            (0.023, 1),
-            (0.024, 3),
-            (0.05, 1),
-            (0.05, 1),
-            (0.05, 1),
-            (0.05, 1),
-            (0.05, 3),
-        ],
-        14,
-    );
+    let expected = 0.03630740074900928;
     assert!(
         (rate - expected).abs() < RATE_TOLERANCE,
         "seasoned compounded rate should mix realized fixings with projected forwards: \
@@ -1794,21 +1668,7 @@ fn test_fully_seasoned_overnight_coupon_from_fixings_only() {
     )
     .expect("fully seasoned compounded coupon builds from fixings only");
 
-    let expected = expected_compounded(
-        &[
-            (0.020, 1),
-            (0.021, 1),
-            (0.022, 1),
-            (0.023, 1),
-            (0.024, 3),
-            (0.025, 1),
-            (0.026, 1),
-            (0.027, 1),
-            (0.028, 1),
-            (0.029, 3),
-        ],
-        14,
-    );
+    let expected = 0.025081925117271812;
     assert!(
         (rate - expected).abs() < RATE_TOLERANCE,
         "fully seasoned compounded rate should come from fixings only: \
@@ -1926,7 +1786,7 @@ fn test_seasoned_overnight_coupon_prefers_fixing_on_curve_base_date() {
             0.030,
         ),
     ];
-    let market = make_exact_overnight_market_with_fixings(curve_base, maturity, 0.05, &fixings)
+    let market = attach_fixings(deposit_market(curve_base, JUNE_9_500_BP), &fixings)
         .with_published_fixings(curve_base, vec!["USD-SOFR-3M".into()])
         .unwrap();
 
@@ -1938,21 +1798,7 @@ fn test_seasoned_overnight_coupon_prefers_fixing_on_curve_base_date() {
     )
     .expect("published same-day fixing is preferred over the curve");
 
-    let expected = expected_compounded(
-        &[
-            (0.020, 1),
-            (0.021, 1),
-            (0.022, 1),
-            (0.023, 1),
-            (0.024, 3),
-            (0.030, 1), // published fixing on the curve base date
-            (0.05, 1),
-            (0.05, 1),
-            (0.05, 1),
-            (0.05, 3),
-        ],
-        14,
-    );
+    let expected = 0.03487701090787417;
     assert!(
         (rate - expected).abs() < RATE_TOLERANCE,
         "the published base-date fixing should beat the t=0 projection: \
@@ -1987,10 +1833,14 @@ fn test_seasoned_overnight_lockout_resolves_from_fixings() {
         .expect("seasoned lockout coupon resolves from fixings");
 
     // Unseasoned reference: same flat 4% curve based at issue, no fixings.
-    let reference_market = make_exact_overnight_market_with_fixings(issue, maturity, 0.04, &[]);
+    let reference_market = deposit_market(issue, JUNE_2_400_BP);
     let reference = build_single_overnight_coupon(method, issue, maturity, &reference_market)
         .expect("unseasoned lockout coupon projects from the curve");
 
+    // Eight one-day and two three-day simple deposits at 4%.
+    let expected = 0.040026994570480534;
+    assert!((seasoned - expected).abs() < RATE_TOLERANCE);
+    assert!((reference - expected).abs() < RATE_TOLERANCE);
     assert!(
         (seasoned - reference).abs() < RATE_TOLERANCE,
         "seasoned lockout rate {seasoned:.12} should equal the unseasoned reference \
@@ -2024,22 +1874,20 @@ fn test_seasoned_overnight_lookback_resolves_from_fixings() {
     .map(|d| (d, 0.04))
     .collect();
 
-    let seasoned_market =
-        make_exact_overnight_market_with_fixings(curve_base, maturity, 0.04, &fixings);
+    let seasoned_market = attach_fixings(deposit_market(curve_base, JUNE_9_400_BP), &fixings);
     let seasoned = build_single_overnight_coupon(method, issue, maturity, &seasoned_market)
         .expect("seasoned lookback coupon resolves shifted observations from fixings");
 
     // Unseasoned reference: flat 4% curve based before the first shifted
     // observation, no fixings required.
-    let reference_market = make_exact_overnight_market_with_fixings(
-        Date::from_calendar_date(2025, Month::May, 29).unwrap(),
-        maturity,
-        0.04,
-        &[],
-    );
+    let reference_market = deposit_market(date!(2025 - 05 - 29), MAY_29_400_BP);
     let reference = build_single_overnight_coupon(method, issue, maturity, &reference_market)
         .expect("unseasoned lookback coupon projects from the curve");
 
+    // Eight one-day and two three-day simple deposits at 4%.
+    let expected = 0.040026994570480534;
+    assert!((seasoned - expected).abs() < RATE_TOLERANCE);
+    assert!((reference - expected).abs() < RATE_TOLERANCE);
     assert!(
         (seasoned - reference).abs() < RATE_TOLERANCE,
         "seasoned lookback rate {seasoned:.12} should equal the unseasoned reference \
@@ -2068,10 +1916,7 @@ fn test_seasoned_term_reset_resolves_from_exact_fixing_with_spread_and_gearing()
             0.042,
         ),
     ];
-    let market = attach_fixings(
-        make_exact_quarterly_market(curve_base, issue, 4, 0.03),
-        &fixings,
-    );
+    let market = attach_fixings(deposit_market(curve_base, SEASONED_TERM_300_BP), &fixings);
 
     // SOFR + 100 bp, 2x gearing including spread: rate = (index + 1%) * 2.
     let mut spec = make_float_spec(dec!(100.0));
@@ -2093,19 +1938,20 @@ fn test_seasoned_term_reset_resolves_from_exact_fixing_with_spread_and_gearing()
 
     // Historical resets: (fixing + spread) * gearing.
     assert!(
-        (rates[0] - (0.040 + 0.01) * 2.0).abs() < RATE_TOLERANCE,
+        (rates[0] - 0.10).abs() < RATE_TOLERANCE,
         "Jan-15 reset should be (4.0% fixing + 100bp) * 2: {}",
         rates[0]
     );
     assert!(
-        (rates[1] - (0.042 + 0.01) * 2.0).abs() < RATE_TOLERANCE,
+        (rates[1] - 0.104).abs() < RATE_TOLERANCE,
         "Apr-15 reset should be (4.2% fixing + 100bp) * 2: {}",
         rates[1]
     );
     // Post-base resets: projected from the flat 3% curve with the same
     // spread/gearing treatment.
+    assert!((rates[2] - 0.08).abs() < RATE_TOLERANCE);
     assert!(
-        (rates[3] - (0.03 + 0.01) * 2.0).abs() < 1e-6,
+        (rates[3] - 0.08).abs() < RATE_TOLERANCE,
         "post-base reset should project from the curve: {}",
         rates[3]
     );
@@ -2186,7 +2032,7 @@ fn test_overnight_index_floor_defaults_to_daily_fixing_application() {
         .and_then(|cf| cf.get_rate())
         .expect("rate");
 
-    let expected_daily_floor = expected_compounded(&[(0.0, 1), (0.020, 1), (0.0, 1)], 3);
+    let expected_daily_floor = 0.006666666666666667;
     assert!(
         (rate - expected_daily_floor).abs() < RATE_TOLERANCE,
         "daily index floor expected {expected_daily_floor}, got {rate}"
@@ -2204,7 +2050,14 @@ fn test_term_reset_on_curve_base_projects_without_same_day_fixing() {
     let init = Money::new(1_000_000.0, Currency::USD).expect("valid money fixture");
     let prior_date = Date::from_calendar_date(2025, Month::June, 13).unwrap();
     let market = attach_fixings(
-        make_exact_quarterly_market(issue, issue, 1, 0.03),
+        deposit_market(
+            issue,
+            &[
+                (date!(2025 - 06 - 16), 1.0),
+                (date!(2025 - 06 - 18), 0.9998333611064822),
+                (date!(2025 - 09 - 18), 0.992226292861213),
+            ],
+        ),
         &[(prior_date, 0.0475)],
     );
 
@@ -2273,7 +2126,7 @@ fn overnight_projection_is_invariant_to_the_curve_day_count_clock() {
         let curve = ForwardCurve::from_dates(
             "USD-SOFR-3M",
             issue,
-            &[(issue, 1.0), (maturity, 1.0 / (1.0 + 0.045 / 360.0))],
+            &[(issue, 1.0), (maturity, 0.9998750156230471)],
             curve_day_count,
             finstack_quant_core::math::interp::InterpStyle::LogLinear,
             finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
@@ -2379,12 +2232,12 @@ fn overnight_basis_none_inherits_act365f() {
         "Act/365F compounding must not match a 360-basis product scaled by 360/365"
     );
 
-    let product_minus_one =
-        inferred_cf.get_rate().expect("rate") * inferred_cf.get_accrual_factor();
-    assert!(
-        (inferred_cf.get_amount().amount() - notional * product_minus_one).abs() < 1.0,
-        "coupon must equal N * (product - 1) when compounding and accrual share 365"
-    );
+    // First 91 days at a continuous 5% on the ACT/360 curve.
+    // Discount growth is unchanged by quote basis. An explicit 360
+    // basis with 365 accrual pays the lower contractual amount.
+    assert!((inferred_cf.get_rate().unwrap() - 0.05101615911300181).abs() < RATE_TOLERANCE);
+    assert!((inferred_cf.get_amount().amount() - 12719.09720351552).abs() < 1e-7);
+    assert!((act360_cf.get_amount().amount() - 12544.862995248182).abs() < 1e-7);
 }
 
 /// Act/360 coupon schedules still compound on 360 when `overnight_basis` is omitted.
@@ -2420,6 +2273,7 @@ fn overnight_basis_none_inherits_act360() {
         .expect("float coupon")
         .get_amount()
         .amount();
+    assert!((inferred_cf - 12719.09720351552).abs() < 1e-7);
     assert!(
         (inferred_cf - explicit_cf).abs() < 1e-6,
         "None overnight_basis on Act/360 must keep the 360 compounding basis"
@@ -2453,7 +2307,6 @@ fn sizing_and_cash_use_the_same_published_fixing_with_and_without_payment_lag() 
     use finstack_quant_cashflows::sculpting::{SculptingRequest, TargetDscrSpec, sculpt_debt};
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
-    use time::macros::date;
 
     let issue = date!(2025 - 01 - 15);
     let maturity = date!(2025 - 04 - 15);
@@ -2483,29 +2336,33 @@ fn sizing_and_cash_use_the_same_published_fixing_with_and_without_payment_lag() 
         .insert(ForwardCurve::flat("USD-SOFR-3M", issue, 0.03, DayCount::Act360).expect("curve"))
         .expect("market");
 
-    for lag in [0, 2] {
+    for (lag, payment) in [(0, maturity), (2, date!(2025 - 04 - 17))] {
         request.schedule.payment_lag_days = lag;
         for snapshot in [&market, &known, &released] {
             let result = sculpt_debt(&request, Some(snapshot)).expect("observed reset");
-            let expected = (40_000.0 / 1.25) / (1.0 + (0.06 + 0.0035) * 90.0 / 360.0);
+            // One USD 32,000 service discounted at 6% plus a 35 bp
+            // fee for 90 ACT/360 days. Payment lag affects settlement only.
+            let expected = 31499.93847668266;
+            assert_eq!(result.periods.len(), 1);
+            assert!((result.periods[0].fees.amount() - 27.562446167097328).abs() < 1e-8);
             assert!((result.sized_principal.amount() - expected).abs() < 1e-8);
             assert!((result.periods[0].effective_rate - 0.06).abs() < RATE_TOLERANCE);
             let coupon = result.schedule.coupons().next().expect("one term coupon");
-            assert!((coupon.get_amount().amount() - expected * 0.06 * 0.25).abs() < 1e-8);
+            assert_eq!(coupon.get_date(), payment);
+            assert!((coupon.get_amount().amount() - 472.4990771502399).abs() < 1e-8);
         }
     }
 
     // Without an explicit cutoff, the forward base date governs publication.
     request.as_of = None;
     let projected = sculpt_debt(&request, Some(&market)).expect("curve-base projection");
-    let simple_forward = (0.03_f64 * 0.25).exp_m1() / 0.25;
+    let simple_forward = 0.030112781778135755;
     assert!((projected.periods[0].effective_rate - simple_forward).abs() < RATE_TOLERANCE);
 }
 
 #[test]
 fn published_term_fixing_prices_with_no_projection_curve() {
     use finstack_quant_core::market_data::context::MarketContext;
-    use time::macros::date;
     let (issue, maturity) = (date!(2025 - 01 - 15), date!(2025 - 04 - 15));
     let spec = make_float_spec(dec!(100));
     let market = attach_fixings(MarketContext::new(), &[(issue, 0.05)]);
@@ -2534,21 +2391,19 @@ fn euribor_fixing_before_curve_origin_projects_its_spot_quarter_not_the_coupon_s
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
     use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
-    use time::macros::date;
     // Friday fixing is two TARGET settlement days before Tuesday spot. The
     // contractual stub ends a month later, while 3M EURIBOR matures in April.
     let spot = date!(2025 - 01 - 14);
     let maturity = date!(2025 - 04 - 14);
     let stub_end = date!(2025 - 02 - 14);
     let fixing = date!(2025 - 01 - 10);
-    let alpha = (maturity - spot).whole_days() as f64 / 360.0;
     let curve = ForwardCurve::from_dates(
         "PROXY",
         spot,
         &[
             (spot, 1.0),
             (stub_end, 0.999),
-            (maturity, 1.0 / (1.0 + 0.06 * alpha)),
+            (maturity, 0.9852216748768474),
         ],
         DayCount::Act365F,
         InterpStyle::LogLinear,
@@ -2560,7 +2415,7 @@ fn euribor_fixing_before_curve_origin_projects_its_spot_quarter_not_the_coupon_s
     let mut spec = FloatingRateSpec::euribor_3m(Decimal::ZERO);
     spec.forward_curve_id = "PROXY".into();
     let rate = RateSpec::Floating(spec)
-        .rate_for_period(spot, stub_end, 31.0 / 365.0, fixing, &m)
+        .rate_for_period(spot, stub_end, 0.08493150684931507, fixing, &m)
         .unwrap();
     assert!((rate - 0.06).abs() < 1e-13);
 }
@@ -2572,7 +2427,6 @@ fn friday_sofr_quotes_the_weekend_and_obeys_monday_publication() {
     use finstack_quant_core::market_data::scalars::{SeriesExtrapolation, SeriesInterpolation};
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
     use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
-    use time::macros::date;
     let (fri, sat, mon) = (
         date!(2025 - 01 - 10),
         date!(2025 - 01 - 11),
@@ -2583,8 +2437,8 @@ fn friday_sofr_quotes_the_weekend_and_obeys_monday_publication() {
         fri,
         &[
             (fri, 1.0),
-            (sat, 1.0 / (1.0 + 0.02 / 360.0)),
-            (mon, 1.0 / (1.0 + 0.06 * 3.0 / 360.0)),
+            (sat, 0.9999444475306928),
+            (mon, 0.9995002498750625),
         ],
         DayCount::Act365F,
         InterpStyle::LogLinear,
@@ -2624,13 +2478,11 @@ fn friday_sofr_quotes_the_weekend_and_obeys_monday_publication() {
     };
     // Even an already-loaded value is unseen before Monday's publication.
     let pre = b.build_as_of(&with_history, mon).unwrap();
-    assert!((cash(&pre) - 100_000_000.0 * 0.06 / 360.0).abs() < 1e-6);
+    assert!((cash(&pre) - 16666.666666666668).abs() < 1e-6);
     let after = with_history
         .with_published_fixings(mon, vec!["USD-SOFR".into()])
         .unwrap();
-    assert!(
-        (cash(&b.build_as_of(&after, mon).unwrap()) - 100_000_000.0 * 0.03 / 360.0).abs() < 1e-6
-    );
+    assert!((cash(&b.build_as_of(&after, mon).unwrap()) - 8333.333333333334).abs() < 1e-6);
     let missing = market
         .clone()
         .with_published_fixings(mon, vec!["USD-SOFR".into()])
@@ -2663,7 +2515,6 @@ fn friday_sofr_quotes_the_weekend_and_obeys_monday_publication() {
 fn zero_lag_term_sofr_selects_the_published_business_date() {
     use finstack_quant_cashflows::builder::{RateSpec, term_reset_date};
     use finstack_quant_core::market_data::context::MarketContext;
-    use time::macros::date;
     let holiday = date!(2024 - 01 - 15);
     let following = date!(2024 - 01 - 16);
     let maturity = date!(2024 - 04 - 15);
@@ -2679,7 +2530,11 @@ fn zero_lag_term_sofr_selects_the_published_business_date() {
         spec.rate_spec.index_tenor,
         spec.rate_spec.index_day_count,
         wednesday,
-        (date!(2025 - 04 - 21), date!(2025 - 05 - 21), 30.0 / 360.0),
+        (
+            date!(2025 - 04 - 21),
+            date!(2025 - 05 - 21),
+            0.08333333333333333,
+        ),
         bank_calendar,
     )
     .unwrap();
@@ -2688,7 +2543,7 @@ fn zero_lag_term_sofr_selects_the_published_business_date() {
         (date!(2025 - 04 - 21), date!(2025 - 07 - 21))
     );
     let rate = RateSpec::Floating(spec.rate_spec.clone())
-        .rate_for_period(holiday, maturity, 91.0 / 360.0, as_of, &market)
+        .rate_for_period(holiday, maturity, 0.25277777777777777, as_of, &market)
         .unwrap();
     assert_eq!(rate, 0.05);
     let mut builder = CashFlowSchedule::builder();

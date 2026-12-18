@@ -176,7 +176,6 @@ pub(super) fn route_reserve_interest(
 
 #[cfg(test)]
 mod tests {
-    use super::super::pool_flows::PoolFlows;
     use super::*;
     use crate::structured_credit::types::TrancheSeniority;
     use crate::structured_credit::{
@@ -254,7 +253,15 @@ mod tests {
         assert_eq!(state.cumulative_unfunded_draws, usd(200_000.0));
 
         // A draw fully covered by the reserve leaves principal untouched.
-        state.reserve_balance = usd(2_000_000.0);
+        let covered = self::pool(2_000_000.0, 0.0, None);
+        let mut state = SimulationState::new(
+            &covered,
+            &tranches,
+            date!(2025 - 01 - 01),
+            date!(2025 - 01 - 01),
+            6,
+        )
+        .expect("funded state");
         let funding =
             fund_collateral_draws(&mut state, usd(1_000_000.0), usd(500_000.0)).expect("funding");
         assert_eq!(funding.from_reserve, usd(1_000_000.0));
@@ -304,270 +311,315 @@ mod tests {
         pool(0.0, 0.0, None)
     }
 
-    /// Deterministic pool flows plus one collateral draw in `draw_period`,
-    /// funded through the shared helper and applied to the first asset.
-    struct DrawingSource {
-        draw_period: usize,
-        draw: f64,
-        period: usize,
-    }
-
-    impl super::super::PoolFlowSource for DrawingSource {
-        fn calculate_pool_flows(
-            &mut self,
-            request: super::super::PoolFlowRequest<'_, '_>,
-        ) -> Result<PoolFlows> {
-            let idx = self.period;
-            self.period += 1;
-            let super::super::PoolFlowRequest {
-                state,
-                instrument,
-                pay_date,
-                accrual_end,
-                prev_date,
-                seasoning_months,
-                months_per_period,
-                context,
-            } = request;
-            let mut flows = super::super::DeterministicPoolFlowSource.calculate_pool_flows(
-                super::super::PoolFlowRequest {
-                    state: &mut *state,
-                    instrument,
-                    pay_date,
-                    accrual_end,
-                    prev_date,
-                    seasoning_months,
-                    months_per_period,
-                    context,
-                },
-            )?;
-            if idx == self.draw_period {
-                let collections = flows.scheduled_principal.checked_add(flows.prepayment)?;
-                let funding = fund_collateral_draws(
-                    state,
-                    Money::new(self.draw, state.currency)?,
-                    collections,
-                )?;
-                let funded = funding.from_reserve.checked_add(funding.from_principal)?;
-                state.pool_state.balances[0] += funded.amount();
-                flows.draw_from_principal = funding.from_principal;
-                assert_eq!(funding.unfunded, usd(0.0));
-            }
-            Ok(flows)
-        }
-    }
-
-    /// The example deal with an equity tranche so residual cash (repaid draws,
-    /// reserve interest) has a recipient, and no prepayment or default noise.
-    fn quiet_example(reserve: f64, rate: f64) -> StructuredCredit {
-        let mut deal = StructuredCredit::example().expect("example");
-        deal.tranches = TrancheStructure::new(vec![
-            Tranche::new(
-                "A",
-                10.0,
-                100.0,
-                TrancheSeniority::Senior,
-                usd(90_000_000.0),
-                RateSpec::Fixed { rate: 0.06 },
-                deal.maturity,
-            )
-            .expect("senior"),
+    /// Quarterly ACT/360 coupons. The revolver pays 6% on USD 10m
+    /// drawn at closing, and the senior note pays 5% on USD 9m.
+    fn revolver_deal(
+        maturity: Date,
+        draws: Vec<finstack_quant_valuations_fixed_income::revolving_credit::DrawRepayEvent>,
+        reserve_rate: f64,
+        destination: ReserveInterestDestination,
+    ) -> StructuredCredit {
+        use crate::structured_credit::{InstrumentCollateral, StandardDealParams};
+        use finstack_quant_core::dates::Tenor;
+        use finstack_quant_valuations_fixed_income::revolving_credit::{
+            DrawRepaySpec, RevolvingCredit, RevolvingCreditFees,
+        };
+        let closing = date!(2024 - 01 - 01);
+        let facility = RevolvingCredit::builder()
+            .id(finstack_quant_core::types::InstrumentId::new("RCF"))
+            .commitment(usd(15_000_000.0))
+            .drawn(usd(10_000_000.0))
+            .issue_date(closing)
+            .maturity(maturity)
+            .rate(RateSpec::Fixed { rate: 0.06 })
+            .day_count(DayCount::Act360)
+            .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
+            .frequency(Tenor::quarterly())
+            .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
+            .fees(RevolvingCreditFees::flat(0.0, 0.0, 0.0).expect("zero fees"))
+            .draw_repay_spec(DrawRepaySpec::Deterministic(draws))
+            .discount_curve_id("USD-OIS".into())
+            .recovery_rate(0.4)
+            .build()
+            .expect("facility");
+        let mut pool = AssetPool::new("POOL", DealType::Clo, Currency::USD);
+        pool.instruments = Some(InstrumentCollateral {
+            revolvers: vec![facility],
+            ..Default::default()
+        });
+        pool.reserve_account = usd(5_000_000.0);
+        pool.reserve_account_rate = reserve_rate;
+        pool.reserve_interest_destination = destination;
+        let tranches = TrancheStructure::new(vec![
             Tranche::new(
                 "EQ",
                 0.0,
                 10.0,
                 TrancheSeniority::Equity,
-                usd(10_000_000.0),
+                usd(1_000_000.0),
                 RateSpec::Fixed { rate: 0.0 },
-                deal.maturity,
+                maturity,
             )
             .expect("equity"),
+            Tranche::new(
+                "A",
+                10.0,
+                100.0,
+                TrancheSeniority::Senior,
+                usd(9_000_000.0),
+                RateSpec::Fixed { rate: 0.05 },
+                maturity,
+            )
+            .expect("senior"),
         ])
-        .expect("tranches");
+        .expect("structure");
+        let mut deal = StructuredCredit::new_standard(
+            DealType::Clo,
+            StandardDealParams {
+                id: "RESERVE".into(),
+                pool,
+                tranches,
+                closing_date: closing,
+                maturity,
+                discount_curve_id: "USD-OIS".into(),
+                calendar_id: Some("nyse".into()),
+            },
+        )
+        .expect("deal");
         deal.credit_model.prepayment_spec =
             finstack_quant_cashflows::builder::PrepaymentModelSpec::constant_cpr(0.0);
         deal.credit_model.default_spec =
             finstack_quant_cashflows::builder::DefaultModelSpec::constant_cdr(0.0);
-        deal.pool.reserve_account = usd(reserve);
-        deal.pool.reserve_account_rate = rate;
         deal
-    }
-
-    fn totals(run: &super::super::SimulationRun) -> (f64, f64) {
-        let interest: f64 = run
-            .tranches
-            .values()
-            .map(|r| r.total_interest.amount())
-            .sum();
-        let principal: f64 = run
-            .tranches
-            .values()
-            .map(|r| r.total_principal.amount())
-            .sum();
-        (interest, principal)
     }
 
     #[test]
     fn collateral_draw_is_funded_from_the_reserve_and_conserves_value() {
-        let deal = quiet_example(5_000_000.0, 0.0);
-        let market = MarketContext::new();
-        let baseline = super::super::simulate_with_source(
-            &deal,
-            &market,
-            deal.closing_date,
-            Some(&mut super::super::DeterministicPoolFlowSource),
-        )
-        .expect("baseline");
-        let drawn = super::super::simulate_with_source(
-            &deal,
-            &market,
-            deal.closing_date,
-            Some(&mut DrawingSource {
-                draw_period: 1,
-                draw: 1_000_000.0,
-                period: 0,
-            }),
-        )
-        .expect("drawn run passes cash conservation");
-
-        let d = &drawn.diagnostics;
+        use finstack_quant_valuations_fixed_income::revolving_credit::DrawRepayEvent;
+        let deal = revolver_deal(
+            date!(2024 - 07 - 01),
+            vec![DrawRepayEvent {
+                date: date!(2024 - 05 - 01),
+                amount: usd(1_000_000.0),
+                is_draw: true,
+            }],
+            0.0,
+            ReserveInterestDestination::Waterfall,
+        );
+        let run = deal
+            .run_simulation(&MarketContext::new(), deal.closing_date)
+            .expect("drawn run");
+        let d = &run.diagnostics;
         assert_eq!(d.draws_from_reserve, usd(1_000_000.0));
         assert_eq!(d.draws_from_principal, usd(0.0));
         assert_eq!(d.unfunded_draws, usd(0.0));
+        assert_eq!(
+            d.reserve_balance_path,
+            vec![
+                (date!(2024 - 04 - 01), usd(5_000_000.0)),
+                (date!(2024 - 07 - 01), usd(4_000_000.0))
+            ]
+        );
+        assert_eq!(d.periods.len(), 2);
+        assert_eq!(d.periods[0].pool_balance, usd(10_000_000.0));
+        assert_eq!(d.periods[1].principal_collections, usd(11_000_000.0));
+        assert_eq!(d.periods[1].pool_balance, usd(0.0));
+        // Hand ACT/360 schedule with 61 days of additional drawn balance.
+        // USD 11m repayment and USD 4m final reserve are distributed once.
+        assert!((run.tranches["A"].total_interest.amount() - 227_500.0).abs() < 1e-6);
+        assert!((run.tranches["EQ"].total_interest.amount() - 86_000.0).abs() < 1e-6);
+        assert_eq!(run.tranches["A"].total_principal, usd(9_000_000.0));
+        assert_eq!(run.tranches["EQ"].total_principal, usd(6_000_000.0));
+    }
 
-        // The reserve path is the baseline path shifted down by the draw from
-        // the draw period onward.
-        let base_path = &baseline.diagnostics.reserve_balance_path;
-        assert_eq!(base_path.len(), d.reserve_balance_path.len());
-        for (k, ((date_b, bal_b), (date_d, bal_d))) in
-            base_path.iter().zip(&d.reserve_balance_path).enumerate()
-        {
-            assert_eq!(date_b, date_d);
-            let expected = if k >= 1 {
-                bal_b.amount() - 1_000_000.0
-            } else {
-                bal_b.amount()
-            };
-            assert!(
-                (bal_d.amount() - expected).abs() < 1e-6,
-                "period {k}: reserve {} vs expected {expected}",
-                bal_d.amount()
-            );
-        }
+    #[test]
+    fn draw_at_commitment_limit_repaid_before_maturity_replenishes_the_reserve() {
+        use finstack_quant_valuations_fixed_income::revolving_credit::DrawRepayEvent;
+        let mut deal = revolver_deal(
+            date!(2024 - 07 - 01),
+            vec![
+                DrawRepayEvent {
+                    date: date!(2024 - 02 - 01),
+                    amount: usd(5_000_000.0),
+                    is_draw: true,
+                },
+                DrawRepayEvent {
+                    date: date!(2024 - 03 - 01),
+                    amount: usd(15_000_000.0),
+                    is_draw: false,
+                },
+            ],
+            0.0,
+            ReserveInterestDestination::Waterfall,
+        );
+        deal.pool.reserve_target = Some(usd(5_000_000.0));
+        let run = deal
+            .run_simulation(&MarketContext::new(), deal.closing_date)
+            .expect("funded draw");
+        let d = &run.diagnostics;
+        assert_eq!(d.draws_from_reserve, usd(5_000_000.0));
+        assert_eq!(d.reserve_replenished, usd(5_000_000.0));
+        assert_eq!(d.unfunded_draws, usd(0.0));
+        assert_eq!(d.periods[0].payment_date, date!(2024 - 04 - 01));
+        assert_eq!(d.periods[0].pool_balance, usd(0.0));
+        // The balance was USD 10m for January and USD 15m for February.
+        assert!((d.periods[0].interest_collections.amount() - 124_166.666_666_666_67).abs() < 1e-6);
+        assert_eq!(run.tranches["A"].total_principal, usd(9_000_000.0));
+        assert_eq!(run.tranches["EQ"].total_principal, usd(6_000_000.0));
+    }
 
-        // Value conserved: the drawn 1M is repaid by the collateral and the
-        // reserve released at deal end is 1M smaller, so the only change in
-        // total tranche cash is the extra coupon earned on the larger balance
-        // (positive, and well below the 1M principal itself). The waterfall
-        // may classify the repaid draw as residual rather than principal, so
-        // the split is not asserted.
-        let (int_b, prin_b) = totals(&baseline);
-        let (int_d, prin_d) = totals(&drawn);
-        let extra = (int_d + prin_d) - (int_b + prin_b);
+    #[test]
+    fn terminal_repayment_cannot_fund_its_own_draw() {
+        use finstack_quant_valuations_fixed_income::revolving_credit::DrawRepayEvent;
+        let mut deal = revolver_deal(
+            date!(2024 - 07 - 01),
+            vec![
+                DrawRepayEvent {
+                    date: date!(2024 - 02 - 01),
+                    amount: usd(4_000_000.0),
+                    is_draw: false,
+                },
+                DrawRepayEvent {
+                    date: date!(2024 - 05 - 01),
+                    amount: usd(9_000_000.0),
+                    is_draw: true,
+                },
+            ],
+            0.0,
+            ReserveInterestDestination::Waterfall,
+        );
+        deal.pool.reserve_account = usd(0.0);
+        // Only USD 6m of the terminal USD 15m repayment is opening par.
+        let err = deal
+            .run_simulation(&MarketContext::new(), deal.closing_date)
+            .expect_err("unfunded draw");
+        let msg = err.to_string();
         assert!(
-            extra > 1.0 && extra < 1_000_000.0,
-            "total tranche cash moved by {extra}; expected only the coupon on the drawn 1M"
+            msg.contains("exceed the reserve")
+                && msg.contains("2024-07-01")
+                && msg.contains("6000000.00"),
+            "{msg}"
         );
     }
 
     #[test]
+    fn production_waterfall_trap_cure_rebreach_conserves_interest() {
+        use crate::structured_credit::{CoverageTrigger, TriggerConsequence};
+        use finstack_quant_valuations_fixed_income::revolving_credit::DrawRepayEvent;
+
+        let mut deal = revolver_deal(
+            date!(2025 - 01 - 01),
+            vec![
+                DrawRepayEvent {
+                    date: date!(2024 - 05 - 01),
+                    amount: usd(3_000_000.0),
+                    is_draw: true,
+                },
+                DrawRepayEvent {
+                    date: date!(2024 - 08 - 01),
+                    amount: usd(3_000_000.0),
+                    is_draw: false,
+                },
+            ],
+            0.0,
+            ReserveInterestDestination::Waterfall,
+        );
+        deal.pool.reserve_target = Some(usd(5_000_000.0));
+        let senior = deal
+            .tranches
+            .tranches
+            .iter_mut()
+            .find(|t| t.id.as_str() == "A")
+            .expect("senior");
+        senior.oc_trigger = Some(CoverageTrigger {
+            cure_level: Some(1.40),
+            ..CoverageTrigger::new(1.20, TriggerConsequence::TrapExcessSpread)
+        });
+        let run = deal
+            .run_simulation(&MarketContext::new(), deal.closing_date)
+            .expect("reserve-backed changes in OC");
+        // Opening par of USD 10m fails against USD 9m of notes. A USD 3m
+        // advance cures the trap and the August repayment restores it.
+        // ACT/360 gives 61 and 31 days of incremental interest respectively.
+        for (index, payment, par, trapped) in [
+            (
+                0,
+                date!(2024 - 04 - 01),
+                10_000_000.0,
+                37_916.666_666_666_664,
+            ),
+            (1, date!(2024 - 07 - 01), 13_000_000.0, 0.0),
+            (
+                2,
+                date!(2024 - 10 - 01),
+                10_000_000.0,
+                53_833.333_333_333_336,
+            ),
+        ] {
+            let period = &run.diagnostics.periods[index];
+            assert_eq!(period.payment_date, payment);
+            assert_eq!(period.pool_balance, usd(par));
+            assert!(
+                (period.waterfall.remaining_interest.amount() - trapped).abs() < 1e-6,
+                "{payment}: {:?}",
+                period.waterfall.remaining_interest
+            );
+        }
+        let releases = &run.tranches["EQ"].interest_flows;
+        assert_eq!(releases[0].0, date!(2024 - 07 - 01));
+        assert!((releases[0].1.amount() - 106_333.333_333_333_33).abs() < 1e-6);
+    }
+
+    #[test]
     fn deal_level_reserve_interest_reaches_its_destination() {
-        let market = MarketContext::new();
-        let silent = quiet_example(5_000_000.0, 0.0);
-        let base = super::super::simulate_with_source(
-            &silent,
-            &market,
-            silent.closing_date,
-            Some(&mut super::super::DeterministicPoolFlowSource),
-        )
-        .expect("base");
-        let (int_base, prin_base) = totals(&base);
-
-        // Waterfall: interest proceeds rise.
-        let wf = quiet_example(5_000_000.0, 0.04);
-        let run_wf = super::super::simulate_with_source(
-            &wf,
-            &market,
-            wf.closing_date,
-            Some(&mut super::super::DeterministicPoolFlowSource),
-        )
-        .expect("waterfall destination");
-        let earned: f64 = run_wf
-            .diagnostics
-            .reserve_interest_paid
-            .iter()
-            .map(|(_, m)| m.amount())
-            .sum();
-        assert!(earned > 0.0);
-        let (int_wf, prin_wf) = totals(&run_wf);
-        assert!(
-            ((int_wf + prin_wf) - (int_base + prin_base) - earned).abs() < 1.0,
-            "waterfall destination must distribute exactly the reserve earnings {earned}"
-        );
-
-        // Named tranche: that tranche alone receives exactly the earnings.
-        let target = wf
-            .tranches
-            .tranches
-            .iter()
-            .find(|t| t.seniority == TrancheSeniority::Equity)
-            .or_else(|| wf.tranches.tranches.last())
-            .expect("a tranche")
-            .id
-            .clone();
-        let mut direct = quiet_example(5_000_000.0, 0.04);
-        direct.pool.reserve_interest_destination = ReserveInterestDestination::Tranche {
-            tranche_id: target.as_str().to_string(),
-        };
-        let run_direct = super::super::simulate_with_source(
-            &direct,
-            &market,
-            direct.closing_date,
-            Some(&mut super::super::DeterministicPoolFlowSource),
-        )
-        .expect("tranche destination");
-        let earned_direct: f64 = run_direct
-            .diagnostics
-            .reserve_interest_paid
-            .iter()
-            .map(|(_, m)| m.amount())
-            .sum();
-        let got = run_direct.tranches[target.as_str()].total_interest.amount()
-            - base.tranches[target.as_str()].total_interest.amount();
-        assert!(
-            (got - earned_direct).abs() < 1e-6,
-            "tranche {target} received {got}, reserve earned {earned_direct}"
-        );
-        for (id, res) in &run_direct.tranches {
-            if id != target.as_str() {
-                assert!(
-                    (res.total_interest.amount() - base.tranches[id].total_interest.amount()).abs()
-                        < 1e-6,
-                    "tranche {id} interest must be unchanged"
-                );
+        // Hand ACT/360 schedules, 91 days per quarter. Undrawn cash earns
+        // 4% on USD 5m, capitalized each quarter only in the retained case.
+        use ReserveInterestDestination::{Retain, Tranche, Waterfall};
+        for (rate, destination, interest, principal, second_coupon) in [
+            (0.0, Waterfall, 75_833.333_333_333_33, 6_000_000.0, None),
+            (
+                0.04,
+                Waterfall,
+                176_944.444_444_444_44,
+                6_000_000.0,
+                Some(50_555.555_555_555_555),
+            ),
+            (
+                0.04,
+                Tranche {
+                    tranche_id: "EQ".into(),
+                },
+                176_944.444_444_444_44,
+                6_000_000.0,
+                Some(50_555.555_555_555_555),
+            ),
+            (
+                0.04,
+                Retain,
+                75_833.333_333_333_33,
+                6_101_622.283_950_618,
+                Some(51_066.728_395_061_735),
+            ),
+        ] {
+            let deal = revolver_deal(date!(2024 - 07 - 01), vec![], rate, destination);
+            let run = deal
+                .run_simulation(&MarketContext::new(), deal.closing_date)
+                .expect("reserve interest");
+            assert!((run.tranches["A"].total_interest.amount() - 227_500.0).abs() < 1e-6);
+            assert_eq!(run.tranches["A"].total_principal, usd(9_000_000.0));
+            assert!((run.tranches["EQ"].total_interest.amount() - interest).abs() < 1e-6);
+            assert!((run.tranches["EQ"].total_principal.amount() - principal).abs() < 1e-6);
+            let payments = &run.diagnostics.reserve_interest_paid;
+            if let Some(second) = second_coupon {
+                assert_eq!(payments.len(), 2);
+                assert_eq!(payments[0].0, date!(2024 - 04 - 01));
+                assert_eq!(payments[1].0, date!(2024 - 07 - 01));
+                assert!((payments[0].1.amount() - 50_555.555_555_555_555).abs() < 1e-6);
+                assert!((payments[1].1.amount() - second).abs() < 1e-6);
+            } else {
+                assert!(payments.is_empty());
             }
         }
-
-        // Retain: the reserve grows and is released as principal at deal end.
-        let mut retain = quiet_example(5_000_000.0, 0.04);
-        retain.pool.reserve_interest_destination = ReserveInterestDestination::Retain;
-        let run_retain = super::super::simulate_with_source(
-            &retain,
-            &market,
-            retain.closing_date,
-            Some(&mut super::super::DeterministicPoolFlowSource),
-        )
-        .expect("retain destination");
-        let earned_retain: f64 = run_retain
-            .diagnostics
-            .reserve_interest_paid
-            .iter()
-            .map(|(_, m)| m.amount())
-            .sum();
-        assert!(earned_retain > earned, "retained interest compounds");
-        let (int_retain, prin_retain) = totals(&run_retain);
-        assert!((int_retain - int_base).abs() < 1e-6);
-        assert!((prin_retain - prin_base - earned_retain).abs() < 1.0);
     }
 
     #[test]
@@ -575,7 +627,7 @@ mod tests {
         let tranches = tranches();
         let start = date!(2025 - 01 - 01);
         let pay = date!(2025 - 04 - 01); // 90 days
-        let expected = 1_000_000.0 * 0.04 * 90.0 / 360.0;
+        let expected = 10_000.0; // USD 1m at 4% for 90 Act/360 days.
 
         // Waterfall destination.
         let pool_wf = pool(1_000_000.0, 0.04, None);
@@ -606,7 +658,7 @@ mod tests {
         let mut state = SimulationState::new(&pool_ret, &tranches, start, start, 6).expect("state");
         let routed = route_reserve_interest(&mut state, amount, pay).expect("route");
         assert_eq!(routed.to_waterfall, usd(0.0));
-        assert!((state.reserve_balance.amount() - (1_000_000.0 + expected)).abs() < 1e-9);
+        assert!((state.reserve_balance.amount() - (1_010_000.0)).abs() < 1e-9);
 
         // Zero rate or empty reserve earns nothing.
         let pool_zero = pool(1_000_000.0, 0.0, None);

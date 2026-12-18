@@ -15,18 +15,12 @@ fn test_kahan_sum_basic() {
 
 #[test]
 fn test_kahan_sum_large_small_large() {
-    // Classic floating-point issue: adding small number to large number
-    // Kahan should handle this better than naive summation
+    // Binary64 spacing at 1e16 is two. Both the addition of one and
+    // Kahan's compensation on the last operand round to the even endpoint.
     let values = vec![1e16, 1.0, -1e16];
     let result = kahan_sum(values).expect("finite");
 
-    // Naive sum would lose the 1.0 completely; Kahan should preserve something
-    // but may not preserve exactly 1.0 due to the extreme magnitude difference
-    assert!(
-        (0.0..=2.0).contains(&result),
-        "Kahan should preserve small value: got {}",
-        result
-    );
+    assert_eq!(result, 0.0);
 }
 
 #[test]
@@ -160,7 +154,7 @@ fn test_neumaier_sum_large_then_small_additions() {
     let result = neumaier_sum(values).expect("finite");
 
     // The sum of 1e-5, 2e-5, ..., 100e-5 = 1e-5 * (1+2+...+100) = 1e-5 * 5050 = 0.05050
-    let expected = 1e10 + 0.05050;
+    let expected = 10_000_000_000.050_5;
     assert!(
         (result - expected).abs() < 1e-8,
         "Should preserve small additions to large base"
@@ -297,6 +291,8 @@ fn test_neumaier_accumulator_matches_function() {
     let acc_total = acc.get_total().expect("finite");
     let func_total = neumaier_sum(values.iter().copied()).expect("finite");
 
+    assert!((acc_total - 1.5).abs() < 1e-15);
+    assert!((func_total - 1.5).abs() < 1e-15);
     assert!(
         (acc_total - func_total).abs() < 1e-15,
         "Accumulator should match function"
@@ -306,15 +302,14 @@ fn test_neumaier_accumulator_matches_function() {
 #[test]
 fn test_methods_with_large_cancellation() {
     // Large positive, then nearly-equal large negative
-    let values = [1e15, -1e15 + 1.0];
+    let values = [1e15, -999_999_999_999_999.0];
 
     let kahan_result = kahan_sum(values.iter().copied()).expect("finite");
     let neumaier_result = neumaier_sum(values.iter().copied()).expect("finite");
 
-    // All should detect the 1.0 remainder
-    // (Though precision may vary)
-    assert!((0.0..=2.0).contains(&kahan_result));
-    assert!((0.0..=2.0).contains(&neumaier_result));
+    // Both operands and their difference are exactly representable.
+    assert_eq!(kahan_result, 1.0);
+    assert_eq!(neumaier_result, 1.0);
 }
 
 #[test]

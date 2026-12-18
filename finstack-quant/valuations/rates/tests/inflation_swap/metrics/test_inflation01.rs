@@ -1,7 +1,6 @@
 //! Inflation01 (inflation rate sensitivity) metric tests for InflationSwap.
 
 use finstack_quant_core::dates::{Date, DayCount};
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
 use finstack_quant_valuations_test_support::inflation::*;
 use rust_decimal::Decimal;
 
@@ -13,7 +12,7 @@ use finstack_quant_valuations_rates::inflation_swap::InflationSwap;
 use time::Month;
 
 #[test]
-fn test_inflation01_finite_difference_validation() {
+fn test_inflation01_lagged_cpi_reference() {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let maturity = Date::from_calendar_date(2030, Month::January, 1).unwrap();
 
@@ -35,7 +34,7 @@ fn test_inflation01_finite_difference_validation() {
         .build()
         .unwrap();
 
-    // Get analytic inflation01
+    // Request inflation01
     let result = swap
         .price_with_metrics(
             &ctx,
@@ -46,26 +45,12 @@ fn test_inflation01_finite_difference_validation() {
         .unwrap();
     let infl01_analytic = *result.measures.get("inflation01").unwrap();
 
-    // Compute finite difference inflation01
-    let pv0 = swap.value(&ctx, as_of).unwrap().amount();
-
-    let ctx_bumped = ctx
-        .bump([MarketBump::InflationCurve {
-            id: "US-CPI-U".into(),
-            spec: BumpSpec::parallel_bp(1.0),
-        }])
-        .unwrap();
-    let pv1 = swap.value(&ctx_bumped, as_of).unwrap().amount();
-
-    let infl01_fd = pv1 - pv0;
-
-    // Check sign consistency
-    assert_eq!(
-        infl01_analytic.signum(),
-        infl01_fd.signum(),
-        "Inflation01 sign should match FD: analytic={}, FD={}",
-        infl01_analytic,
-        infl01_fd
+    // Offline USD/bp for a ±1bp shift of projected annual inflation, holding published CPI fixed.
+    // October 2024 fixing, October 2029 projection, January 2030 payment.
+    // Sub-cent tolerance distinguishes day-count and scaling errors.
+    assert!(
+        (infl01_analytic - (421.414_470_978_725_83)).abs() < 1e-6,
+        "reported {infl01_analytic} USD/bp"
     );
 }
 
@@ -259,14 +244,7 @@ fn test_inflation01_scales_with_notional() {
         )
         .unwrap();
 
-    let infl01_1 = result1.measures.get("inflation01").unwrap().abs();
-    let infl01_2 = result2.measures.get("inflation01").unwrap().abs();
-
-    let ratio = infl01_2 / infl01_1;
-    let expected_ratio = large_notional().amount() / standard_notional().amount();
-
-    assert!(
-        (ratio - expected_ratio).abs() / expected_ratio < 0.01,
-        "Inflation01 should scale linearly with notional"
-    );
+    // Same lagged CPI reference as above, for USD 1m and USD 100m.
+    assert!((result1.measures["inflation01"] - 421.414_470_978_725_83).abs() < 1e-6);
+    assert!((result2.measures["inflation01"] - 42_141.447_097_872_58).abs() < 1e-4);
 }

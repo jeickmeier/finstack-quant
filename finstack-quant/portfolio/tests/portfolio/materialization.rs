@@ -1,6 +1,5 @@
 //! Contract and fast-path tests for portfolio materialization bundles.
 
-use std::any::Any;
 use std::sync::{Arc, Barrier};
 use std::thread;
 
@@ -8,7 +7,6 @@ use finstack_quant_core::canonical::{content_hash, to_canonical_bytes};
 use finstack_quant_core::contract::LoadLimits;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::types::Attributes;
 use finstack_quant_portfolio::materialization::{
     InstrumentArtifact, InstrumentArtifactCache, MaterializedPosition, PortfolioHeader,
     PortfolioMaterializationEnvelope,
@@ -21,7 +19,6 @@ use finstack_quant_valuations::instruments::rates::deposit::Deposit;
 use finstack_quant_valuations::instruments::{
     Instrument, MarketDependencies, VolatilityDependency,
 };
-use finstack_quant_valuations::pricer::InstrumentType;
 use indexmap::IndexMap;
 use time::macros::date;
 
@@ -107,13 +104,6 @@ fn materialization_envelope_has_exact_canonical_bytes_and_hash() {
         .join("canonical");
     let json_path = directory.join("portfolio_materialization.json");
     let hash_path = directory.join("portfolio_materialization.sha256");
-
-    if std::env::var_os("FQ_UPDATE_CANONICAL_GOLDENS").is_some() {
-        std::fs::create_dir_all(&directory).expect("create canonical fixture directory");
-        std::fs::write(&json_path, &canonical).expect("write materialization canonical fixture");
-        std::fs::write(&hash_path, format!("{hash}\n"))
-            .expect("write materialization hash fixture");
-    }
 
     assert_eq!(
         canonical,
@@ -714,72 +704,13 @@ fn export_deduplicates_instruments_by_content_hash() {
     );
 }
 
-#[derive(Clone)]
-struct NonSerializableInstrument {
-    id: String,
-    attributes: Attributes,
-}
-
-finstack_quant_valuations::impl_empty_cashflow_provider!(
-    NonSerializableInstrument,
-    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-);
-
-impl Instrument for NonSerializableInstrument {
-    fn includes_valuation_date_cashflows(&self) -> bool {
-        true
-    }
-    /// Test mock: reads no market data.
-    fn market_dependencies(
-        &self,
-    ) -> finstack_quant_core::Result<finstack_quant_valuations::instruments::MarketDependencies>
-    {
-        Ok(finstack_quant_valuations::instruments::MarketDependencies::new())
-    }
-
-    fn id(&self) -> &str {
-        &self.id
-    }
-
-    fn key(&self) -> InstrumentType {
-        InstrumentType::Basket
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
-
-    fn attributes(&self) -> &Attributes {
-        &self.attributes
-    }
-
-    fn attributes_mut(&mut self) -> &mut Attributes {
-        &mut self.attributes
-    }
-
-    fn clone_box(&self) -> Box<dyn Instrument> {
-        Box::new(self.clone())
-    }
-
-    fn base_value(
-        &self,
-        _curves: &finstack_quant_core::market_data::context::MarketContext,
-        _as_of: finstack_quant_core::dates::Date,
-    ) -> finstack_quant_core::Result<Money> {
-        Ok(Money::new(0.0, Currency::USD).expect("valid money fixture"))
-    }
-}
-
 #[test]
 fn export_fails_instead_of_emitting_null_for_non_serializable_instrument() {
-    let instrument = NonSerializableInstrument {
-        id: "opaque".to_string(),
-        attributes: Attributes::new(),
-    };
+    // The pricing observer can value a share, but it has no wire representation.
+    let instrument = crate::evaluation_plan::watch(
+        crate::test_optimization_fixes::share("opaque", 100.),
+        &crate::evaluation_plan::Probe::default(),
+    );
     let portfolio = Portfolio::builder("portfolio")
         .base_currency(Currency::USD)
         .as_of(date!(2025 - 01 - 01))
@@ -789,7 +720,7 @@ fn export_fails_instead_of_emitting_null_for_non_serializable_instrument() {
                 "position",
                 "entity",
                 "opaque",
-                Arc::new(instrument),
+                instrument,
                 1.0,
                 PositionUnit::Units,
             )

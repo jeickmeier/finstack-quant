@@ -89,7 +89,7 @@ fn test_otm_delta_lower_than_atm() {
 }
 
 #[test]
-fn test_delta_finite_difference_validation() {
+fn test_payer_forward_delta_in_usd() {
     let (as_of, expiry, swap_start, swap_end) = standard_dates();
     let swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
     let market = create_flat_market(as_of, 0.05, 0.30);
@@ -105,18 +105,12 @@ fn test_delta_finite_difference_validation() {
         .unwrap();
     let delta_analytical = *result.measures.get("delta").unwrap();
 
-    // Note: Delta measures sensitivity to forward rate, which is complex to bump directly
-    // This test validates that delta is reasonable in magnitude
-    let disc = market.get_discount("USD_OIS").unwrap();
-    let annuity = swaption.swap_annuity(disc.as_ref(), as_of).unwrap();
-    let notional = swaption.notional.amount();
-
-    // Delta should scale with notional * annuity
-    let expected_scale = notional * annuity;
-    let delta_normalized = delta_analytical / expected_scale;
-
-    // Normalized delta should be between 0 and 1
-    assert_reasonable(delta_normalized, 0.0, 1.0, "Normalized delta");
+    // QuantLib 1.43 BlackCalculator, 1Y into 5Y, ACT/365F,
+    // 30% volatility. USD per unit rate. Allow USD 0.01 of rollback noise.
+    assert!(
+        (delta_analytical - 2_465_161.598_000_76).abs() < 0.01,
+        "{delta_analytical}"
+    );
 }
 
 #[test]
@@ -153,12 +147,14 @@ fn test_delta_volatility_independence() {
         .copied()
         .unwrap();
 
-    // Delta values should be reasonably close (both affect option probability differently)
-    // For ATM, delta should be relatively stable across vol
-    let rel_diff = ((delta_high - delta_low) / delta_low).abs();
+    // QuantLib BlackCalculator forward delta in USD per unit of rate.
     assert!(
-        rel_diff < 0.5,
-        "ATM delta should be relatively stable across volatility"
+        (delta_low - 2_488_472.337_282_109_5).abs() < 1e-5,
+        "{delta_low}"
+    );
+    assert!(
+        (delta_high - 2_567_575.475_956_543_3).abs() < 1e-5,
+        "{delta_high}"
     );
 }
 

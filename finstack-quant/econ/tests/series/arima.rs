@@ -84,10 +84,9 @@ fn autoregression_matches_exact_conditional_least_squares() {
     close(&fit.forecasts, &[2.0, 1.0, 0.5], 1e-13);
     close(&fit.forecast_variance, &[2.0, 2.5, 2.625], 1e-13);
     assert!(fit.bic_by_order.is_empty());
-    let deviance = 9.0 * (1.0 + (2.0 * std::f64::consts::TAU).ln());
     close(
         &[fit.aic, fit.bic],
-        &[deviance + 4.0, deviance + 2.0 * 9.0_f64.ln()],
+        &[35.779218222723614, 36.17366737739606],
         1e-13,
     );
 }
@@ -149,11 +148,11 @@ fn ma_sign_and_invertibility_follow_a_single_known_impulse() {
     // simultaneously only with these positive-convention MA coefficients.
     let fit = arima(&[1.0, 0.4, -0.35, 0.0, 0.0, 0.0], &spec(0, 0, 2)).unwrap();
     close(&fit.coefficients, &[0.4, -0.35], 1e-7);
-    close(&[fit.ma_radius], &[0.2 + 0.39_f64.sqrt()], 1e-7);
+    close(&[fit.ma_radius], &[0.8244997998398398], 1e-7);
     close(&fit.innovations, &[1.0, 0.0, 0.0, 0.0, 0.0, 0.0], 1e-7);
     close(
         &fit.forecast_variance,
-        &[1.0 / 6.0, 1.16 / 6.0, 1.2825 / 6.0],
+        &[0.16666666666666666, 0.19333333333333333, 0.21375],
         1e-7,
     );
 }
@@ -169,17 +168,43 @@ fn moving_average_intercept_and_variance_follow_response_units() {
     model.intercept = true;
     let case = reference(&model);
     compare(&case);
-    for scale in [1e-80, 1e80] {
+    // Moving-average rows of golden/arima.json converted offline to each reporting unit.
+    for (scale, offset, variance, forecasts, atol, vtol) in [
+        (
+            1e-80,
+            3.156832125241092e-81,
+            1.9915316923899374e-160,
+            [
+                9.340927282469674e-81,
+                3.156832125241092e-81,
+                3.156832125241092e-81,
+            ],
+            9.999999999999999e-87,
+            1e-169,
+        ),
+        (
+            1e+80,
+            3.156832125241092e+79,
+            1.9915316923899373e+160,
+            [
+                9.340927282469674e+79,
+                3.156832125241092e+79,
+                3.156832125241092e+79,
+            ],
+            1e+74,
+            1e+151,
+        ),
+    ] {
         let y: Vec<_> = case.y.iter().map(|value| value * scale).collect();
         let fit = arima(&y, &model).unwrap();
-        close(
-            &[fit.coefficients[0] / scale, fit.coefficients[1]],
-            &case.coefficients,
-            1e-6,
-        );
-        close(&[fit.variance / scale / scale], &[case.variance], 1e-9);
-        let forecasts: Vec<_> = fit.forecasts.iter().map(|v| v / scale).collect();
-        close(&forecasts, &case.forecasts, 1e-6);
+        assert_eq!(fit.coefficients.len(), 2);
+        assert!((fit.coefficients[0] - offset).abs() <= atol + 1e-6 * offset.abs());
+        close(&[fit.coefficients[1]], &[0.47744591035161804], 1e-6);
+        assert!((fit.variance - variance).abs() <= vtol + 1e-9 * variance);
+        assert_eq!(fit.forecasts.len(), 3);
+        for (actual, target) in fit.forecasts.iter().zip(forecasts) {
+            assert!((actual - target).abs() <= atol + 1e-6 * target.abs());
+        }
     }
 }
 

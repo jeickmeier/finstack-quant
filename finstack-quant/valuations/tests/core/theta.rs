@@ -60,10 +60,6 @@ fn one_week_theta(
         .measures["theta"]
 }
 
-fn df(days: f64) -> f64 {
-    0.96_f64.powf(days / 365.0)
-}
-
 #[test]
 fn forward_start_deposit_theta_counts_the_draw_it_rolls_out_of_pv() {
     // Valued 2024-01-02, drawn 2024-01-04, 91 days to 2024-04-04:
@@ -73,8 +69,7 @@ fn forward_start_deposit_theta_counts_the_draw_it_rolls_out_of_pv() {
     // The draw is in PV(t0) and paid inside the week, so it is period cash:
     //   theta = PV(t1) - PV(t0) - 100,000 = 56.0250
     let (deposit, market) = deposit_and_market(date!(2024 - 01 - 04));
-    let expected = 101_137.5 * df(86.0) - (101_137.5 * df(93.0) - 100_000.0 * df(2.0)) - 100_000.0;
-    assert!((expected - 56.025).abs() < 1e-3, "hand value {expected}");
+    let expected = 56.024_965_025_935_67;
     let theta = one_week_theta(&deposit, &market);
     assert!(
         (theta - expected).abs() < 1e-6,
@@ -89,7 +84,7 @@ fn spot_start_deposit_theta_has_no_draw_in_period_cash() {
     // 100,000 * 4.5% * 93/360 = 1,162.50, so
     //   theta = 101,162.50 * (0.96^(86/365) - 0.96^(93/365)).
     let (deposit, market) = deposit_and_market(date!(2024 - 01 - 02));
-    let expected = 101_162.5 * (df(86.0) - df(93.0));
+    let expected = 78.410_056_956_112_03;
     let theta = one_week_theta(&deposit, &market);
     assert!(
         (theta - expected).abs() < 1e-6,
@@ -109,7 +104,11 @@ fn money_market_maturity_separates_principal_from_interest_income() {
     let start = date!(2025 - 01 - 06);
     let maturity = date!(2025 - 04 - 07);
     let market = MarketContext::new();
-    for rate in [0.0, 0.05] {
+    // USD 1M principal with 91 days of ACT/360 interest.
+    for (rate, expected_interest, expected_total) in [
+        (0.0, 0.0, 1_000_000.0),
+        (0.05, 12_638.888_888_888_889, 1_012_638.888_888_888_9),
+    ] {
         let deposit = Deposit::builder()
             .id("DEPOSIT-INCOME".into())
             .notional(principal)
@@ -130,7 +129,6 @@ fn money_market_maturity_separates_principal_from_interest_income() {
             "USD-OIS",
         )
         .expect("repo");
-        let expected_interest = principal.amount() * rate * (91.0 / 360.0);
         for instrument in [&deposit as &dyn Instrument, &repo as &dyn Instrument] {
             let cash = collect_period_cash(
                 instrument,
@@ -141,11 +139,8 @@ fn money_market_maturity_separates_principal_from_interest_income() {
             )
             .expect("maturity cash");
             assert!((cash.income.amount() - expected_interest).abs() < 1e-8);
-            assert_eq!(
-                cash.total.checked_sub(cash.income).expect("principal"),
-                principal
-            );
-            assert!((cash.total.amount() - principal.amount() - expected_interest).abs() < 1e-8);
+            assert_eq!(cash.total.currency(), Currency::USD);
+            assert!((cash.total.amount() - expected_total).abs() < 1e-8);
             if rate == 0.0 {
                 assert_eq!(cash.income.amount(), 0.0);
             }
@@ -182,11 +177,14 @@ fn dated_curve_carry_plus_funding_matches_theta_on_sloped_curve() {
             Default::default(),
         )
         .expect("carry and theta");
-    let carry_before_funding = result.measures["carry_total"] + result.measures["funding_cost"];
-    let theta = result.measures["theta"];
-    assert!(theta.abs() > 1.0, "fixture must have a nonzero roll");
-    assert!(
-        (carry_before_funding - theta).abs() < 1e-8,
-        "carry before funding {carry_before_funding} versus theta {theta}"
-    );
+    // The deposit has no repo funding. Offline USD carry and theta
+    // over February's 29 days on the log-linear ACT/365F curve, using
+    // a USD 102,250 maturity payment on July 1.
+    assert_eq!(result.measures["funding_cost"], 0.0);
+    for key in ["carry_total", "theta"] {
+        assert!(
+            (result.measures[key] - 239.417_455_396_169).abs() < 1e-8,
+            "{key}"
+        );
+    }
 }

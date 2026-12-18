@@ -38,38 +38,14 @@ use crate::math::interp::exact_f64_eq;
 /// # Examples
 ///
 /// ```rust
-/// use finstack_quant_core::market_data::traits::Discounting;
-/// use finstack_quant_core::types::CurveId;
-/// use finstack_quant_core::dates::Date;
-/// use finstack_quant_core::Result;
+/// use finstack_quant_core::dates::DayCount;
+/// use finstack_quant_core::market_data::{term_structures::DiscountCurve,traits::Discounting};
 /// use time::macros::date;
 ///
-/// struct FlatCurve {
-///     id: CurveId,
-///     rate: f64,
-/// }
-///
-/// impl FlatCurve {
-///     fn new(id: &str, rate: f64) -> Self {
-///         Self { id: CurveId::from(id), rate }
-///     }
-/// }
-///
-/// impl Discounting for FlatCurve {
-///     fn id(&self) -> &CurveId { &self.id }
-///     fn base_date(&self) -> Date {
-///         date!(2025 - 01 - 01)
-///     }
-///     fn df(&self, t: f64) -> Result<f64> {
-///         Ok((-self.rate * t).exp())
-///     }
-///     fn instantaneous_forward(&self, _t: f64) -> Result<f64> {
-///         Ok(self.rate)
-///     }
-/// }
-///
-/// let curve = FlatCurve::new("USD", 0.03);
-/// assert!(curve.df(1.0)? < 1.0);
+/// let curve = DiscountCurve::flat("USD",date!(2025 - 01 - 01),0.03,DayCount::Act365F)?;
+/// let discounting: &dyn Discounting = &curve;
+/// // One year at 3% continuously compounded, to within rounding.
+/// assert!((discounting.df(1.0)? - 0.9704455335485082).abs() < 1e-14);
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 pub trait Discounting: Send + Sync {
@@ -259,163 +235,128 @@ pub trait Discounting: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::CurveId;
+    use crate::market_data::term_structures::{DiscountCurve, NelsonSiegelModel, ParametricCurve};
+    use crate::math::interp::{ExtrapolationPolicy, InterpStyle};
+    use time::macros::date;
 
-    struct FlatCurve {
-        id: CurveId,
-        df_const: f64,
-    }
-
-    impl FlatCurve {
-        fn new(id: &'static str, df_const: f64) -> Self {
-            Self {
-                id: CurveId::new(id),
-                df_const,
-            }
-        }
-    }
-
-    impl Discounting for FlatCurve {
-        fn id(&self) -> &crate::types::CurveId {
-            &self.id
-        }
-
-        fn base_date(&self) -> Date {
-            Date::from_calendar_date(2025, time::Month::January, 1).expect("Valid test date")
-        }
-
-        fn df(&self, t: f64) -> crate::Result<f64> {
-            if !t.is_finite() {
-                return Err(crate::Error::Validation("non-finite t".into()));
-            }
-            if !self.df_const.is_finite() || self.df_const <= 0.0 {
-                return Err(crate::InputError::NonPositiveValue.into());
-            }
-            Ok(self.df_const)
-        }
-
-        fn instantaneous_forward(&self, t: f64) -> crate::Result<f64> {
-            let _ = self.df(t)?;
-            Ok(0.0)
-        }
-    }
+    const BASE: Date = date!(2025 - 01 - 01);
 
     #[test]
-    fn discounting_trait_works() {
-        let c = FlatCurve::new("TEST", 0.9);
-        let df = c.df(1.0).expect("valid df");
-        assert_eq!(df, 0.9);
+    fn discounting_trait_prices_flat_curve() {
+        let curve =
+            DiscountCurve::flat("TEST", BASE, 0.03, DayCount::Act365F).expect("valid curve");
+        let c: &dyn Discounting = &curve;
+        // One ACT/365F year, continuous discounting. Allow binary64 interpolation rounding.
+        assert!((c.df(1.0).expect("factor") - 0.9704455335485082).abs() < 1e-14);
     }
 
     #[test]
     fn discounting_df_between_dates_constant_curve_is_one() {
-        let c = FlatCurve::new("TEST", 0.9);
-        let as_of = c.base_date();
-        let to = as_of + time::Duration::days(365);
-        let df = c
-            .df_between_dates(as_of, to)
-            .expect("constant curve should produce valid DFs");
-        assert_eq!(df, 1.0);
+        let curve = ParametricCurve::builder("CONSTANT")
+            .base_date(BASE)
+            .day_count(DayCount::Act365F)
+            .model(NelsonSiegelModel::ns(0., 0., 0., 1.).expect("zero yield"))
+            .build()
+            .expect("curve");
+        let c: &dyn Discounting = &curve;
+        assert_eq!(
+            c.df_between_dates(BASE, date!(2026 - 01 - 01))
+                .expect("zero carry"),
+            1.0
+        );
     }
 
     #[test]
     fn relative_discounting_rejects_overflow_and_underflow() {
-        struct ExtremeCurve {
-            id: CurveId,
-            reverse: bool,
-        }
-        impl Discounting for ExtremeCurve {
-            fn id(&self) -> &CurveId {
-                &self.id
-            }
-            fn base_date(&self) -> Date {
-                Date::from_calendar_date(2025, time::Month::January, 1).expect("date")
-            }
-            fn df(&self, t: f64) -> crate::Result<f64> {
-                if (t > 0.0) != self.reverse {
-                    Ok(1e308)
-                } else {
-                    Ok(1e-308)
-                }
-            }
-            fn instantaneous_forward(&self, _t: f64) -> crate::Result<f64> {
-                Ok(0.0)
-            }
-        }
-        for reverse in [false, true] {
-            let curve = ExtremeCurve {
-                id: CurveId::new("EXTREME"),
-                reverse,
-            };
-            let base = curve.base_date();
+        let curve = DiscountCurve::builder("EXTREME")
+            .base_date(BASE)
+            .day_count(DayCount::Act365F)
+            .knots([(0., 1.), (1., 1e200), (2., 1e-200)])
+            .interp(InterpStyle::Linear)
+            .extrapolation(ExtrapolationPolicy::Error)
+            .build()
+            .expect("finite factors");
+        let c: &dyn Discounting = &curve;
+        let first = date!(2026 - 01 - 01);
+        let second = date!(2027 - 01 - 01);
+        assert_eq!(c.df_on_date(first).expect("positive"), 1e200);
+        assert_eq!(c.df_on_date(second).expect("positive"), 1e-200);
+        for (a, b) in [(first, second), (second, first)] {
+            let err = c
+                .df_between_dates(a, b)
+                .expect_err("unrepresentable factor ratio");
             assert!(
-                curve
-                    .df_between_dates(base, base + time::Duration::days(365))
-                    .is_err()
+                err.to_string().contains("Invalid relative discount factor"),
+                "{err}"
+            );
+        }
+        for (a, b) in [(1., 2.), (2., 1.)] {
+            let err = c
+                .df_between_times(a, b)
+                .expect_err("unrepresentable factor ratio");
+            assert!(
+                err.to_string().contains("Invalid relative discount factor"),
+                "{err}"
             );
         }
     }
 
     #[test]
     fn discounting_df_between_times_validates_denominator() {
-        let c = FlatCurve::new("TEST", 0.0);
-        assert!(c.df_between_times(0.0, 1.0).is_err());
-        assert!(c.df_between_times(0.0, 0.0).is_err());
-    }
-
-    struct QuadraticLogDfCurve {
-        id: CurveId,
-        a: f64,
-        b: f64,
-    }
-
-    impl Discounting for QuadraticLogDfCurve {
-        fn id(&self) -> &crate::types::CurveId {
-            &self.id
-        }
-
-        fn base_date(&self) -> Date {
-            Date::from_calendar_date(2025, time::Month::January, 1).expect("Valid test date")
-        }
-
-        fn df(&self, t: f64) -> crate::Result<f64> {
-            Ok((-(self.a * t + 0.5 * self.b * t * t)).exp())
-        }
-
-        fn instantaneous_forward(&self, t: f64) -> crate::Result<f64> {
-            Ok(self.a + self.b * t)
-        }
+        let curve = DiscountCurve::builder("BOUNDED")
+            .base_date(BASE)
+            .day_count(DayCount::Act365F)
+            .knots([(0., 1.), (1., 0.9)])
+            .interp(InterpStyle::Linear)
+            .extrapolation(ExtrapolationPolicy::Error)
+            .build()
+            .expect("finite factors");
+        // The unavailable denominator must fail even for an equal-time query.
+        assert!(curve.df_between_times(2., 1.).is_err());
+        assert!(curve.df_between_times(2., 2.).is_err());
+        assert!(
+            DiscountCurve::builder("ZERO")
+                .base_date(BASE)
+                .day_count(DayCount::Act365F)
+                .knots([(0., 1.), (1., 0.)])
+                .interp(InterpStyle::Linear)
+                .extrapolation(ExtrapolationPolicy::Error)
+                .build()
+                .is_err()
+        );
     }
 
     #[test]
     fn instantaneous_forward_matches_analytic_value() {
-        let curve = QuadraticLogDfCurve {
-            id: CurveId::new("QUADRATIC"),
-            a: 0.02,
-            b: 0.01,
-        };
-
-        let t = 2.0;
-        let expected = curve.a + curve.b * t;
-        let actual = curve
-            .instantaneous_forward(t)
-            .expect("instantaneous forward should be computable");
-
-        assert!((actual - expected).abs() < 1e-12);
+        let curve = ParametricCurve::builder("TERM")
+            .base_date(BASE)
+            .day_count(DayCount::Act365F)
+            .model(NelsonSiegelModel::ns(0.04, -0.02, 0.015, 2.).expect("model"))
+            .build()
+            .expect("curve");
+        let c: &dyn Discounting = &curve;
+        // Nelson–Siegel forward at one decay time, rounded to binary64.
+        assert!(
+            (c.instantaneous_forward(2.).expect("forward") - 0.03816060279414279).abs() < 1e-12
+        );
     }
 
     #[test]
     fn df_between_times_and_instantaneous_forward_reject_non_finite_times() {
-        let curve = FlatCurve::new("TEST", 0.95);
-        assert!(
-            curve
-                .df_between_times(f64::INFINITY, f64::INFINITY)
-                .is_err()
-        );
-        assert!(curve.df_between_times(f64::NAN, 1.0).is_err());
-        assert!(curve.df_between_times(0.0, f64::NAN).is_err());
-
-        assert!(curve.instantaneous_forward(f64::NAN).is_err());
-        assert!(curve.instantaneous_forward(f64::INFINITY).is_err());
+        let curve =
+            DiscountCurve::flat("TEST", BASE, 0.03, DayCount::Act365F).expect("valid curve");
+        let c: &dyn Discounting = &curve;
+        for (a, b) in [
+            (f64::INFINITY, f64::INFINITY),
+            (f64::NAN, 1.),
+            (0., f64::NAN),
+        ] {
+            assert!(matches!(
+                c.df_between_times(a, b),
+                Err(crate::Error::Validation(_))
+            ));
+        }
+        assert!(c.instantaneous_forward(f64::NAN).is_err());
+        assert!(c.instantaneous_forward(f64::INFINITY).is_err());
     }
 }

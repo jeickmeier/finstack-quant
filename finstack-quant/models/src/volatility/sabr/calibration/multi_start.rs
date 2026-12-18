@@ -129,19 +129,30 @@ pub(super) fn run_deterministic_sabr_starts<Solve, Reconstruct>(
     path: &str,
     beta: f64,
     mut solve: Solve,
-    mut reconstruct: Reconstruct,
+    reconstruct: Reconstruct,
 ) -> Result<SabrMultiStartResult>
 where
     Solve: FnMut([f64; 3]) -> (Result<LmSolution>, usize),
     Reconstruct: FnMut(&LmSolution) -> Option<[f64; 3]>,
 {
+    let attempts = starts.into_iter().map(|start| (start, solve(start)));
+    select_sabr_start(attempts, residual_tolerance, path, beta, reconstruct)
+}
+
+/// Select a converged physical fit and account for every attempted solve.
+pub(super) fn select_sabr_start(
+    attempts: impl IntoIterator<Item = ([f64; 3], (Result<LmSolution>, usize))>,
+    residual_tolerance: f64,
+    path: &str,
+    beta: f64,
+    mut reconstruct: impl FnMut(&LmSolution) -> Option<[f64; 3]>,
+) -> Result<SabrMultiStartResult> {
     let mut best: Option<(f64, LmSolution, [f64; 3], [f64; 3])> = None;
     let mut rejected = RejectedSabrStarts::default();
     let mut total_iterations = 0;
     let mut residual_evaluations = 0;
 
-    for physical_start in starts {
-        let (solution, calls) = solve(physical_start);
+    for (physical_start, (solution, calls)) in attempts {
         residual_evaluations += calls;
         let Ok(solution) = solution else {
             rejected.record_solver_failure();

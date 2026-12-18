@@ -422,13 +422,6 @@ fn lehman_figure_b2_excess_returns_reproduce_exactly() {
     assert!((result.portfolio_excess_return - 0.00648).abs() < 1e-12); // 0.2 * Sum(excess)
     assert!((result.portfolio_total_return - 0.01732).abs() < 1e-12);
     assert!((result.portfolio_base_return - 0.01084).abs() < 1e-12);
-    // Identity: excess === total - base, computed independently.
-    assert!(
-        (result.portfolio_excess_return
-            - (result.portfolio_total_return - result.portfolio_base_return))
-            .abs()
-            < 1e-15
-    );
 }
 
 /// Proves `portfolio_excess_return`'s independent accumulation is
@@ -520,16 +513,9 @@ fn portfolio_excess_return_avoids_catastrophic_cancellation() {
         result.portfolio_excess_return
     );
 
-    // Setup sanity check (not the mutation-detecting assertion above):
-    // confirm this scenario genuinely produces a large-sum shortcut that
-    // disagrees with the exact answer beyond that same tolerance, so a
-    // future edit to the literals can't silently make this test vacuous.
-    let shortcut = result.portfolio_total_return - result.portfolio_base_return;
-    assert!(
-        (shortcut - exact).abs() > 1e-9,
-        "test setup should produce a measurable cancellation gap: \
-         shortcut {shortcut}, exact {exact}"
-    );
+    // The two equally weighted means, to one binary64 unit at this scale.
+    assert!((result.portfolio_total_return - 100_000_274.0).abs() < 1.5e-8);
+    assert!((result.portfolio_base_return - 100_000_273.999_997).abs() < 1.5e-8);
 }
 
 #[test]

@@ -8,7 +8,7 @@ pinned to one Rust result. Python returns JSON text where WASM returns plain
 objects; the cases compare the parsed documents.
 
 The golden is derived from the published schemas; ``mise run gen-write``
-regenerates it through the WASM facade test. The instrument payload is the
+regenerates it separately from both test runners. The instrument payload is the
 golden's JSON text (the WASM serialization of the bond schema example), so both
 hosts validate the same bytes.
 """

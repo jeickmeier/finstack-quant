@@ -583,7 +583,7 @@ mod tests {
 
         // Check that Floating flows with reset_date < as_of use the fixing rate.
         // Fixing rate = 0.02, spread = 300 bp = 0.03 => all_in = 0.05 (with gearing=1).
-        let fixing_rate_expected = 0.02 + 0.03; // 5% all-in (but from 2% fixing + 300 bp)
+        let fixing_rate_expected = 0.05; // 5% all-in (but from 2% fixing + 300 bp)
 
         let past_float_flows: Vec<_> = schedule
             .get_flows()
@@ -621,7 +621,8 @@ mod tests {
             .iter()
             .find(|row| row.get_kind() == CFKind::Pik)
             .expect("first interest capitalization");
-        let expected = 10_000_000.0 * 0.05 * 91.0 / 360.0;
+        // 91 days at 5% Act/360 on $10m, in USD.
+        let expected = 126_388.888_888_888_89;
         assert!(
             (first
                 .get_principal_delta()
@@ -660,8 +661,10 @@ mod tests {
         assert_eq!(coupons[0].get_reset_date(), Some(date(2025, 1, 2)));
         assert_eq!(coupons[1].get_reset_date(), Some(date(2025, 4, 2)));
         assert!(coupons.iter().all(|row| row.get_date() == loan.maturity));
-        let cash: f64 = coupons.iter().map(|row| row.get_amount().amount()).sum();
-        assert!((cash - 2_000_000.0).abs() < 0.01);
+        // The two fixing periods in quarterly_resets.json earn $0.5m and
+        // $1.5m. Compare each row to half the aggregate cent tolerance.
+        assert!((coupons[0].get_amount().amount() - 500_000.0).abs() < 0.005);
+        assert!((coupons[1].get_amount().amount() - 1_500_000.0).abs() < 0.005);
         let reset_boundary = date(2025, 4, 2);
         let claims = crate::term_loan::pricing::call::ExerciseClaims::new(&loan, &schedule)
             .expect("contractual exercise claims");
@@ -691,11 +694,11 @@ mod tests {
                 .iter()
                 .all(|row| row.get_balance_date() == Some(loan.maturity))
         );
-        let capitalized: f64 = earnings
-            .iter()
-            .map(|row| row.get_principal_delta().expect("principal").amount())
-            .sum();
-        assert!((capitalized - 2_000_000.0).abs() < 0.01);
+        assert_eq!(earnings.len(), 2);
+        for (row, expected) in earnings.iter().zip([500_000.0, 1_500_000.0]) {
+            let capitalized = row.get_principal_delta().expect("principal").amount();
+            assert!((capitalized - expected).abs() < 0.005);
+        }
     }
 
     #[test]

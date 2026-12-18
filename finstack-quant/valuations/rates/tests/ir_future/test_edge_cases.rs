@@ -7,7 +7,23 @@ use finstack_quant_valuations_rates::ir_future::FutureContractSpecs;
 use time::macros::date;
 
 #[test]
-fn test_zero_tau() {
+fn test_zero_tau_is_rejected() {
+    let (as_of, start, _) = standard_dates();
+    let future = create_custom_future("ZERO_TAU", 1.0, start, start, start, 97.50, Position::Long);
+    let err = future
+        .value(&build_standard_market(as_of, 0.05), as_of)
+        .expect_err("zero-length accrual is invalid");
+    assert!(
+        matches!(
+            err,
+            finstack_quant_core::Error::Input(finstack_quant_core::InputError::InvalidDateRange)
+        ),
+        "{err}"
+    );
+}
+
+#[test]
+fn test_one_day_accrual() {
     let start = date!(2024 - 07 - 01);
     let end = date!(2024 - 07 - 02); // One day accrual (minimal but non-zero)
     let as_of = date!(2024 - 01 - 01);
@@ -15,7 +31,7 @@ fn test_zero_tau() {
     // Very short accrual period
     let future = create_custom_future(
         "NEAR_ZERO_TAU",
-        1_000_000.0,
+        1.0,
         start,
         start,
         end,
@@ -26,10 +42,10 @@ fn test_zero_tau() {
 
     let pv = future.value(&market, as_of).unwrap();
 
-    // Very short tau should give small PV
+    // One-day ACT/360 simple forward at 5% continuous, 97.50 entry.
     assert!(
-        pv.amount().abs() < 10000.0,
-        "Very short tau should give small PV"
+        (pv.amount() - (-6_250.868_095_744_707)).abs() < 1e-6,
+        "{pv:?}"
     );
 }
 
@@ -61,15 +77,7 @@ fn test_negative_quoted_price() {
     let market = build_standard_market(as_of, 0.05);
 
     // Negative price (unusual but possible in some markets)
-    let future = create_custom_future(
-        "NEG_PRICE",
-        1_000_000.0,
-        start,
-        start,
-        end,
-        -1.0,
-        Position::Long,
-    );
+    let future = create_custom_future("NEG_PRICE", 1.0, start, start, end, -1.0, Position::Long);
     let pv = future.value(&market, as_of).unwrap();
 
     // Should still calculate
@@ -81,22 +89,13 @@ fn test_very_large_notional() {
     let (as_of, start, end) = standard_dates();
     let market = build_standard_market(as_of, 0.05);
 
-    // Billion dollar position
-    let notional = 1_000_000_000.0;
-    let future = create_custom_future("LARGE", notional, start, start, end, 97.50, Position::Long);
+    // 1,000 contracts, 97.50 entry, 92-day ACT/360 forward quoted
+    // from the 5% continuous curve. Daily variation margin is undiscounted.
+    let future = create_custom_future("LARGE", 1_000.0, start, start, end, 97.50, Position::Long);
     let pv = future.value(&market, as_of).unwrap();
-
-    assert!(pv.amount().is_finite());
-
-    // Scale-aware bound: PV should be at most a few percent of notional
-    // For a 2.5% rate (price 97.50 vs implied 100-5=95), PV is notional × price_diff × DF
-    // Maximum reasonable bound: ~5% of notional = $50M for $1B position
-    let max_reasonable_pv = notional * 0.05;
     assert!(
-        pv.amount().abs() < max_reasonable_pv,
-        "PV should be reasonable for notional: pv={:.2}, max={:.2}",
-        pv.amount(),
-        max_reasonable_pv
+        (pv.amount() - (-6_330_202.349_658_476)).abs() < 1e-6,
+        "{pv:?}"
     );
 }
 
@@ -106,7 +105,7 @@ fn test_very_small_notional() {
     let market = build_standard_market(as_of, 0.05);
 
     // $1 position
-    let future = create_custom_future("SMALL", 1.0, start, start, end, 97.50, Position::Long);
+    let future = create_custom_future("SMALL", 0.000_001, start, start, end, 97.50, Position::Long);
     let pv = future.value(&market, as_of).unwrap();
 
     assert!(pv.amount().is_finite());
@@ -162,15 +161,7 @@ fn test_inverted_period_dates() {
     let start = date!(2024 - 10 - 01);
     let end = date!(2024 - 07 - 01); // End before start
 
-    let future = create_custom_future(
-        "INVERTED",
-        1_000_000.0,
-        start,
-        start,
-        end,
-        97.50,
-        Position::Long,
-    );
+    let future = create_custom_future("INVERTED", 1.0, start, start, end, 97.50, Position::Long);
     let market = build_standard_market(as_of, 0.05);
 
     // Should return InvalidDateRange error
@@ -194,7 +185,7 @@ fn test_cashflow_expired() {
 
     let future = create_custom_future(
         "EXPIRED_CF",
-        1_000_000.0,
+        1.0,
         expiry,
         expiry,
         end,
@@ -236,15 +227,7 @@ fn test_extreme_rate_difference() {
 
     // Market rate 10%, implied rate 0.5% (quoted price 99.5)
     let market = build_standard_market(as_of, 0.10);
-    let future = create_custom_future(
-        "EXTREME",
-        1_000_000.0,
-        start,
-        start,
-        end,
-        99.5,
-        Position::Long,
-    );
+    let future = create_custom_future("EXTREME", 1.0, start, start, end, 99.5, Position::Long);
 
     let pv = future.value(&market, as_of).unwrap();
 
@@ -280,7 +263,7 @@ fn test_price_at_par() {
     let market = build_standard_market(as_of, 0.05);
 
     // Price at par (100.0) => 0% implied rate
-    let future = create_custom_future("PAR", 1_000_000.0, start, start, end, 100.0, Position::Long);
+    let future = create_custom_future("PAR", 1.0, start, start, end, 100.0, Position::Long);
     let pv = future.value(&market, as_of).unwrap();
 
     // Should still produce valid valuation (negative due to positive market rate)

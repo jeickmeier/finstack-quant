@@ -430,19 +430,24 @@ fn pik_recovery_uses_accreted_notional() {
         price(&cash_bond, &market_no_rec, issue).expect("Cash bond no-recovery price");
     let pv_pik_norec = price(&pik_bond, &market_no_rec, issue).expect("PIK bond no-recovery price");
 
-    // Recovery benefit = PV(with recovery) - PV(without recovery)
-    let rec_benefit_cash = pv_cash.amount() - pv_cash_norec.amount();
-    let rec_benefit_pik = pv_pik.amount() - pv_pik_norec.amount();
-
-    // PIK accretes notional above par, so its recovery base is larger on
-    // average → the PIK recovery benefit must exceed the cash bond's.
-    assert!(
-        rec_benefit_pik > rec_benefit_cash,
-        "PIK recovery benefit ({:.2}) should exceed cash bond recovery benefit ({:.2}) \
-         because PIK accretes notional above par",
-        rec_benefit_pik,
-        rec_benefit_cash
-    );
+    assert!(pv_cash.amount() > pv_cash_norec.amount());
+    assert!(pv_pik.amount() > pv_pik_norec.amount());
+    // Compare the daily recovery legs themselves. Once the first coupon
+    // capitalizes, the PIK balance has a strictly larger recovery base.
+    let recoveries = |bond: &Bond| {
+        let mut rows = std::collections::BTreeMap::new();
+        price_with_components(bond, &market, issue, 0.0, |date, _, _, value| {
+            rows.insert(date, value);
+            Ok(())
+        })
+        .unwrap();
+        rows
+    };
+    let cash = recoveries(&cash_bond);
+    let pik = recoveries(&pik_bond);
+    let first_coupon = time::macros::date!(2025 - 07 - 01);
+    assert_eq!(cash[&first_coupon], pik[&first_coupon]);
+    assert!(pik[&maturity] > cash[&maturity]);
 }
 
 #[test]
@@ -487,23 +492,26 @@ fn local_intensity_preserves_small_default_mass_and_zero_terminal_survival() {
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .unwrap();
-    for hazard in [2_f64.powi(-54), 1000.0] {
+    // FRACTIONAL recovery of USD 400k, first ACT/365F day and one-year PV.
+    // Exact integrated exponential default mass for hazards 2^-54 and 1000.
+    for (hazard, first_recovery, expected_pv) in [
+        (5.551115123125783e-17, 6.083413833562502e-14, 1_050_000.0),
+        (1000.0, 374_164.784_070_902_04, 400_000.0),
+    ] {
         let market = MarketContext::new()
             .insert(discount.clone())
             .unwrap()
             .insert(build_flat_hazard("USD-CREDIT", issue, hazard, 0.4))
             .unwrap();
-        let mut recovery = 0.0;
-        price_with_components(&bond, &market, issue, 0.0, |_, _, _, value| {
-            recovery += value;
+        let mut recoveries = Vec::new();
+        let pv = price_with_components(&bond, &market, issue, 0.0, |_, _, _, value| {
+            recoveries.push(value);
             Ok(())
         })
         .unwrap();
-        let expected = 400_000.0 * -(-hazard).exp_m1();
-        assert!(
-            (recovery - expected).abs() <= 1e-12 * expected,
-            "{recovery} vs {expected}"
-        );
+        assert_eq!(recoveries.len(), 366);
+        assert!((recoveries[1] - first_recovery).abs() <= 1e-12 * first_recovery);
+        assert!((pv - expected_pv).abs() <= 1e-12 * expected_pv);
     }
 }
 

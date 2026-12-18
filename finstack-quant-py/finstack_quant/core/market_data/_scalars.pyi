@@ -21,8 +21,7 @@ class ScalarTimeSeries:
     --------
     >>> from finstack_quant.core.market_data import ScalarTimeSeries
     >>> series = ScalarTimeSeries("SOFR", [("2025-01-01", 0.04), ("2025-01-03", 0.05)], "linear", "flat")
-    >>> round(series.get_value("2025-01-02"), 4)
-    0.045
+    >>> assert abs(series.get_value("2025-01-02") - 0.045) < 1e-12
     >>> (series.first_date, series.extrapolation, len(series))
     (datetime.date(2025, 1, 1), 'flat', 2)
 

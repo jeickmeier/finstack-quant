@@ -15,7 +15,7 @@ use finstack_quant_valuations::metrics::MetricId;
 
 use finstack_quant_core::Error;
 use finstack_quant_core::config::FinstackConfig;
-use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxProvider};
+use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
 use std::sync::Arc;
 use time::macros::date;
 
@@ -97,9 +97,13 @@ impl Instrument for CountingInstrument {
             Money::from((100_i64, Currency::USD)),
         );
         if metrics.contains(&MetricId::Accrued) {
-            result
-                .measures
-                .insert(MetricId::Accrued, f64::from(as_of.day()));
+            // Fixed external accrued marks for the fault-injection cases.
+            let accrued = match as_of {
+                d if d == date!(2025 - 01 - 15) => 15.0,
+                d if d == date!(2025 - 01 - 16) => 16.0,
+                _ => return Err(Error::Validation("unexpected accrued date".into()).into()),
+            };
+            result.measures.insert(MetricId::Accrued, accrued);
         }
         if self.has_yield && metrics.contains(&MetricId::Ytm) {
             result.measures.insert(MetricId::Ytm, 0.05);
@@ -112,7 +116,7 @@ fn counting_market() -> MarketContext {
     let curve = |id| {
         DiscountCurve::builder(id)
             .base_date(date!(2025 - 01 - 15))
-            .knots([(0.0, 1.0), (100.0, (-0.05_f64 * 100.0).exp())])
+            .knots([(0.0, 1.0), (100.0, 0.006737946999085467)])
             .interp(InterpStyle::LogLinear)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -124,6 +128,14 @@ fn counting_market() -> MarketContext {
         .expect("insert market curve")
         .insert(curve("USD-REPO"))
         .expect("insert market curve")
+}
+
+fn eur_usd(rate: f64) -> FxMatrix {
+    let provider = SimpleFxProvider::new();
+    provider
+        .set_quotes(&[(Currency::EUR, Currency::USD, rate)])
+        .unwrap();
+    FxMatrix::new(Arc::new(provider), None)
 }
 
 #[test]
@@ -260,28 +272,6 @@ fn carry_partition_separates_principal_and_coupon_accrual() {
     assert_eq!(detail.roll_down.expect("roll down").total.amount(), -1.0);
 }
 
-// Simple test FX provider
-struct TestFx;
-impl FxProvider for TestFx {
-    fn rate(
-        &self,
-        from: Currency,
-        to: Currency,
-        _on: Date,
-        _policy: FxConversionPolicy,
-    ) -> Result<f64> {
-        if from == Currency::EUR && to == Currency::USD {
-            Ok(1.1)
-        } else if from == Currency::USD && to == Currency::EUR {
-            Ok(1.0 / 1.1)
-        } else if from == to {
-            Ok(1.0)
-        } else {
-            Err(Error::Validation("FX rate not found".to_string()))
-        }
-    }
-}
-
 #[test]
 fn validate_attribution_period_accepts_forward_and_same_day() {
     assert!(
@@ -316,7 +306,7 @@ fn discount_only_bond_does_not_use_unused_book_families() {
         "USD-OIS",
     )
     .expect("bond");
-    let factor_use = InstrumentFactorUse::of(&bond);
+    let factor_use = InstrumentFactorUse::of(&bond, &MarketContext::new());
     assert!(factor_use.uses_attribution_factor(&AttributionFactor::RatesCurves));
     for unused in [
         AttributionFactor::CreditCurves,
@@ -332,7 +322,8 @@ fn discount_only_bond_does_not_use_unused_book_families() {
     assert!(factor_use.uses_attribution_factor(&AttributionFactor::ModelParameters));
 
     // Empty declarations are undeclared, not "uses nothing".
-    let undeclared = InstrumentFactorUse::from_deps(&MarketDependencies::new(), &bond);
+    let undeclared =
+        InstrumentFactorUse::from_deps(&MarketDependencies::new(), &bond, &MarketContext::new());
     for factor in [
         AttributionFactor::Fx,
         AttributionFactor::CreditCurves,
@@ -363,7 +354,7 @@ fn flat_ytm_market_uses_street_semiannual_compounding() {
     .expect("bond construction");
     let base_curve = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
-        .knots([(0.0, 1.0), (10.0, (-0.03_f64 * 10.0).exp())])
+        .knots([(0.0, 1.0), (10.0, 0.7408182206817179)])
         .interp(InterpStyle::LogLinear)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -376,19 +367,19 @@ fn flat_ytm_market_uses_street_semiannual_compounding() {
     let flat = build_flat_ytm_market(&bond, &market, 0.05).expect("flat market");
     let curve = flat.get_discount("USD-OIS").expect("flat curve");
 
-    let expected_1y = (1.0_f64 + 0.05 / 2.0).powi(-2);
+    let expected_1y = 0.9518143961927426;
     assert!(
         (curve.df(1.0).expect("df") - expected_1y).abs() < 1e-12,
         "DF(1y) at 5% street (semi-annual) YTM must be (1.025)^-2 = \
          {expected_1y}, got {} (continuous exp(-0.05) = {})",
         curve.df(1.0).expect("df"),
-        (-0.05_f64).exp()
+        0.951229424500714
     );
 
     // Grid must stay on the semi-annual flat curve out to 100y (log-linear
     // extrapolation of a flat yield is exact) without building a 201-knot
     // 0..=200 half-year grid for a 10y bond.
-    let expected_100y = (1.0_f64 + 0.05 / 2.0).powi(-200);
+    let expected_100y = 0.0071651769750182065;
     assert!(
         ((curve.df(100.0).expect("df") - expected_100y) / expected_100y).abs() < 1e-9,
         "DF(100y) must be on the semi-annual flat curve, expected \
@@ -426,7 +417,7 @@ fn flat_ytm_market_measures_time_on_the_coupon_day_count() {
         .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
-                .knots([(0.0, 1.0), (10.0, (-0.3_f64).exp())])
+                .knots([(0.0, 1.0), (10.0, 0.7408182206817179)])
                 .interp(InterpStyle::LogLinear)
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -436,7 +427,7 @@ fn flat_ytm_market_measures_time_on_the_coupon_day_count() {
         .expect("insert market curve");
     let flat = build_flat_ytm_market(&bond, &market, 0.05).expect("flat market");
     let curve = flat.get_discount("USD-OIS").expect("flat curve");
-    let expected = 1.025_f64.powf(-2.0 * 240.0 / 360.0);
+    let expected = 0.9676125951303353; // Street semiannual at 240/360;
     use finstack_quant_core::market_data::traits::Discounting;
     let df = curve
         .df_between_dates(as_of, date!(2025 - 08 - 31))
@@ -465,7 +456,7 @@ fn flat_ytm_market_uses_bond_coupon_frequency() {
     let base_curve = DiscountCurve::builder("EUR-OIS")
         .base_date(as_of)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .knots([(0.0, 1.0), (10.0, (-0.03_f64 * 10.0).exp())])
+        .knots([(0.0, 1.0), (10.0, 0.7408182206817179)])
         .interp(InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -477,8 +468,8 @@ fn flat_ytm_market_uses_bond_coupon_frequency() {
     let flat = build_flat_ytm_market(&bond, &market, 0.05).expect("flat market");
     let curve = flat.get_discount("EUR-OIS").expect("flat curve");
 
-    let expected_1y = 1.0_f64 / 1.05;
-    let street2_1y = (1.0_f64 + 0.05 / 2.0).powi(-2);
+    let expected_1y = 0.9523809523809523;
+    let street2_1y = 0.9518143961927426;
     assert!(
         (curve.df(1.0).expect("df") - expected_1y).abs() < 1e-12,
         "DF(1y) at 5% annual Street YTM must be 1/1.05 = {expected_1y}, \
@@ -508,7 +499,7 @@ fn reprice_funding_cost_uses_repo_curve_when_configured() {
 
     let ois = DiscountCurve::builder("USD-OIS")
         .base_date(as_of_t0)
-        .knots([(0.0, 1.0), (10.0, (-0.05_f64 * 10.0).exp())])
+        .knots([(0.0, 1.0), (10.0, 0.6065306597126334)])
         .interp(InterpStyle::LogLinear)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -516,7 +507,7 @@ fn reprice_funding_cost_uses_repo_curve_when_configured() {
         .expect("ois");
     let repo = DiscountCurve::builder("USD-REPO")
         .base_date(as_of_t0)
-        .knots([(0.0, 1.0), (10.0, (-0.03_f64 * 10.0).exp())])
+        .knots([(0.0, 1.0), (10.0, 0.7408182206817179)])
         .interp(InterpStyle::LogLinear)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -552,7 +543,7 @@ fn reprice_funding_cost_uses_repo_curve_when_configured() {
 fn test_compute_pnl() {
     let val_t0 = Money::from((1000_i64, Currency::EUR));
     let val_t1 = Money::from((1100_i64, Currency::EUR));
-    let fx = FxMatrix::new(Arc::new(TestFx), None);
+    let fx = eur_usd(1.1);
     let market = MarketContext::new().insert_fx(fx);
     let as_of = date!(2025 - 01 - 15);
 
@@ -569,31 +560,11 @@ fn test_compute_pnl_with_fx() {
     let pv = Money::from((1000_i64, Currency::EUR));
 
     // T0 market: EUR/USD = 1.1
-    let fx_t0 = FxMatrix::new(Arc::new(TestFx), None);
+    let fx_t0 = eur_usd(1.1);
     let market_t0 = MarketContext::new().insert_fx(fx_t0);
 
     // T1 market: EUR/USD = 1.2 (10% appreciation)
-    struct TestFxT1;
-    impl FxProvider for TestFxT1 {
-        fn rate(
-            &self,
-            from: Currency,
-            to: Currency,
-            _on: Date,
-            _policy: FxConversionPolicy,
-        ) -> Result<f64> {
-            if from == Currency::EUR && to == Currency::USD {
-                Ok(1.2)
-            } else if from == Currency::USD && to == Currency::EUR {
-                Ok(1.0 / 1.2)
-            } else if from == to {
-                Ok(1.0)
-            } else {
-                Err(Error::Validation("FX rate not found".to_string()))
-            }
-        }
-    }
-    let fx_t1 = FxMatrix::new(Arc::new(TestFxT1), None);
+    let fx_t1 = eur_usd(1.2);
     let market_t1 = MarketContext::new().insert_fx(fx_t1);
 
     let as_of_t0 = date!(2025 - 01 - 15);

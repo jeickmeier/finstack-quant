@@ -12,7 +12,8 @@
 
 use finstack_quant_cashflows::builder::{DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec};
 
-// Prepayment Model Spec Tests
+// Monthly decimal rates were computed offline as the complements of
+// monthly survival, retaining the original absolute rate tolerances.
 
 #[test]
 fn test_prepayment_spec_psa() {
@@ -20,7 +21,7 @@ fn test_prepayment_spec_psa() {
 
     // Month 30: 150% PSA = 9% CPR
     let smm = spec.smm(30).expect("valid CPR");
-    let expected_smm = 1.0 - (1.0 - 0.09_f64).powf(1.0 / 12.0);
+    let expected_smm = 0.007_828_420_342_483;
     assert!((smm - expected_smm).abs() < 0.001);
 }
 
@@ -29,7 +30,7 @@ fn test_prepayment_spec_constant_cpr() {
     let spec = PrepaymentModelSpec::constant_cpr(0.12);
 
     let smm = spec.smm(12).expect("valid CPR");
-    let expected_smm = 1.0 - (1.0 - 0.12_f64).powf(1.0 / 12.0);
+    let expected_smm = 0.010_596_241_035_319;
     assert!((smm - expected_smm).abs() < 0.0001);
 }
 
@@ -53,7 +54,7 @@ fn test_default_spec_constant_cdr() {
     let spec = DefaultModelSpec::constant_cdr(0.02);
 
     let mdr = spec.mdr(12).expect("valid CDR");
-    let expected_mdr = 1.0 - (1.0 - 0.02_f64).powf(1.0 / 12.0);
+    let expected_mdr = 0.001_682_142_552_740;
     assert!((mdr - expected_mdr).abs() < 0.0001);
 }
 

@@ -68,9 +68,10 @@ fn flat_and_zero_rate_and_dated_builders_construct_positive_factors() {
     let flat = ForwardCurve::flat("USD-SOFR-3M", base, 0.04, DayCount::Act360).expect("flat");
     assert_eq!(flat.index_tenor(), None);
     let f1 = flat.df(1.0).expect("df(1)");
-    assert!((f1 - (-0.04_f64).exp()).abs() < 1e-12);
+    assert!((f1 - 0.9607894391523232).abs() < 1e-12);
     let r = flat.rate_between(0.0, 0.25, 0.25).expect("3m rate");
-    let expected = ((0.04_f64 * 0.25).exp() - 1.0) / 0.25;
+    // Three-month simple quote equivalent to 4% continuous.
+    let expected = 0.04020066833667223;
     assert!((r - expected).abs() < 1e-12);
 
     let zr = ForwardCurve::from_zero_rates(
@@ -150,11 +151,13 @@ fn rate_between_dates_handles_pre_spot_and_thirty360_mar30_to_mar31() {
     let pre_factor = extend
         .df_on_date(pre_spot)
         .expect("pre-origin factor admitted");
-    assert!(pre_factor > 1.0);
+    // Decimal 4% continuous factor four days before spot, ACT/360.
+    assert!((pre_factor - 1.0004445432245102).abs() < 1e-14);
     let pre_rate = extend
-        .rate_between_dates(pre_spot, end, 92.0 / 360.0)
+        .rate_between_dates(pre_spot, end, 0.25555555555555554)
         .expect("pre-spot reset admitted under Extend tail");
-    assert!(pre_rate.is_finite() && pre_rate > 0.0);
+    // Independently converted 92-day simple quote.
+    assert!((pre_rate - 0.04020514285386991).abs() < 1e-14);
 
     let err_tail = ForwardCurve::builder("ERR")
         .base_date(base)
@@ -180,7 +183,7 @@ fn rate_between_dates_handles_pre_spot_and_thirty360_mar30_to_mar31() {
     let mar30 = d(2025, Month::March, 30);
     let mar31 = d(2025, Month::March, 31);
     assert_eq!(
-        c30.rate_between_dates(mar30, mar31, 1.0 / 360.0)
+        c30.rate_between_dates(mar30, mar31, 0.002777777777777778)
             .expect("equal coordinate admits 0.0"),
         0.0
     );
@@ -209,7 +212,17 @@ fn from_discount_curve_bumps_and_conditions_match_discount_curve() {
     assert_eq!(fwd.index_tenor(), Some(Tenor::quarterly()));
     assert!(fwd.rate_calibration().is_none());
 
-    for t in [-0.25, 0.0, 0.5, 1.25, 4.0] {
+    // Hagan–West integral and complex-step derivative, prepared offline at
+    // 181 ACT/365F days with a 15 bp parallel shift. Allow binary interpolation error.
+    for (t, factor, forward) in [
+        (-0.25, 1.0081696958323905, 0.03141221294519333),
+        (0.0, 1.0, 0.03396681272658769),
+        (0.5, 0.9820135400010277, 0.03627606274759919),
+        (1.25, 0.9557309755796237, 0.03611945325629038),
+        (4.0, 0.8631386092257922, 0.03756817736620903),
+    ] {
+        assert!((fwd.df(t).unwrap() - factor).abs() < 1e-13);
+        assert!((fwd.instantaneous_forward(t).unwrap() - forward).abs() < 1e-13);
         assert!((fwd.df(t).expect("fwd df") - disc.df(t).expect("disc df")).abs() < 1e-13);
         assert!(
             (fwd.instantaneous_forward(t).expect("fwd inst")

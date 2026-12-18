@@ -1,6 +1,28 @@
 use super::*;
 use finstack_quant_core::dates::PeriodId;
 
+// Reference paths prepared offline with Python integer PCG XSL-RR 128/64,
+// stream v1 SHA-256 keys, 53-bit uniforms, Box-Muller pairs and explicit
+// drift/volatility parameters. Libm rounding is allowed at 1e-13 relative
+// or 1e-13 absolute for levels smaller than one.
+fn check(values: &IndexMap<PeriodId, f64>, periods: &[PeriodId], expected: &[f64]) {
+    assert_eq!(values.len(), expected.len());
+    assert_eq!(periods.len(), expected.len());
+    for (period, &target) in periods.iter().zip(expected) {
+        assert!(
+            (values[period] - target).abs() <= 1e-13 * target.abs().max(1.0),
+            "{period} expected {target}, got {}",
+            values[period]
+        );
+    }
+}
+const PATH5_Z: [f64; 2] = [-0.7957210497517349, 0.770432025629443];
+const NODE_Z: [f64; 4] = [
+    -0.2532492364617779,
+    0.8684450793485553,
+    0.4136573266935042,
+    -1.3332318424727556,
+];
 /// The stream of node `node` for `seed`, on path `path` of run 0 when set.
 fn rng_for(seed: u64, path: Option<u64>) -> Pcg64Rng {
     StreamKey {
@@ -260,6 +282,8 @@ fn mean_reverting_is_deterministic_per_seed() {
 
     let other_seed = MeanRevertingParams { seed: 43, ..params };
     let c = mean_reverting_forecast(0.10, &periods, &other_seed).expect("forecast");
+    check(&a, &periods, &[0.08496750763538223, 0.08491008152002222]);
+    check(&c, &periods, &[0.09321769092651738, 0.07826718718603079]);
     assert_ne!(a[&periods[0]], c[&periods[0]]);
 }
 
@@ -276,16 +300,11 @@ fn mean_reverting_zero_vol_decays_gap_geometrically() {
     };
 
     let results = mean_reverting_forecast(0.10, &periods, &params).expect("forecast");
-    let theta = 0.05;
-    let kappa: f64 = 0.25;
-    for (i, pid) in periods.iter().enumerate() {
-        let expected = theta + (0.10 - theta) * (1.0 - kappa).powi(i as i32 + 1);
-        assert!(
-            (results[pid] - expected).abs() < 1e-12,
-            "period {i}: expected {expected}, got {}",
-            results[pid]
-        );
-    }
+    check(
+        &results,
+        &periods,
+        &[0.0875, 0.078125, 0.07109375, 0.0658203125],
+    );
 }
 
 #[test]
@@ -324,20 +343,19 @@ fn mean_reverting_records_the_sampled_shocks() {
         PeriodId::quarter(2025, 1).unwrap(),
         PeriodId::quarter(2025, 2).unwrap(),
     ];
-    let (_, shocks) = mean_reverting_forecast_with_stream(
+    let (values, shocks) = mean_reverting_forecast_with_stream(
         0.10,
         &periods,
         &mean_reverting_params(),
         &mut rng_for(42, Some(5)),
     )
     .expect("forecast");
-    let mut rng = rng_for(42, Some(5));
-    for pid in &periods {
-        assert_eq!(
-            shocks[pid].to_bits(),
-            rng.normal(0.0, 1.0).unwrap().to_bits()
-        );
-    }
+    check(
+        &values,
+        &periods,
+        &[0.07954278950248266, 0.07986141238315642],
+    );
+    check(&shocks, &periods, &PATH5_Z);
 }
 
 /// With ρ = ±1 the correlated series' shocks must equal (mirror) the
@@ -355,7 +373,10 @@ fn mean_reverting_correlated_series_mixes_peer_shocks() {
         entry.insert(*pid, z);
     }
 
-    for rho in [1.0, -1.0] {
+    for (rho, z, levels) in [
+        (1.0, [0.7, -1.2], [0.0945, 0.071375]),
+        (-1.0, [-0.7, 1.2], [0.0805, 0.084875]),
+    ] {
         let parameters = ForecastSpec::MeanReverting(MeanRevertingParams {
             correlation_with: Some("peer".into()),
             correlation: Some(rho),
@@ -377,21 +398,8 @@ fn mean_reverting_correlated_series_mixes_peer_shocks() {
         })
         .expect("correlated series");
 
-        let theta = 0.05;
-        let kappa = 0.25;
-        let sigma = 0.01;
-        let mut prev = 0.10;
-        for (pid, z_peer) in periods.iter().zip(peer_z) {
-            let z = rho * z_peer;
-            assert!((z_out[pid] - z).abs() < 1e-12);
-            let expected = prev + kappa * (theta - prev) + sigma * z;
-            assert!(
-                (values[pid] - expected).abs() < 1e-12,
-                "rho = {rho}: expected {expected}, got {}",
-                values[pid]
-            );
-            prev = expected;
-        }
+        check(&z_out, &periods, &z);
+        check(&values, &periods, &levels);
     }
 }
 
@@ -418,6 +426,35 @@ fn bootstrap_is_deterministic_per_seed() {
 
     let other_seed = BootstrapParams { seed: 43, ..params };
     let c = bootstrap_forecast(100.0, &periods, &other_seed).expect("forecast");
+    // PCG64 indices for seeds 42 and 43 are 21100100 and 21021111.
+    check(
+        &a,
+        &periods,
+        &[
+            110.,
+            104.5,
+            99.275,
+            104.23875,
+            109.4506875,
+            103.978153125,
+            109.17706078125,
+            114.6359138203125,
+        ],
+    );
+    check(
+        &c,
+        &periods,
+        &[
+            110.,
+            104.5,
+            109.725,
+            120.6975,
+            114.662625,
+            108.92949375,
+            103.4830190625,
+            98.308868109375,
+        ],
+    );
     assert_ne!(a, c);
 }
 
@@ -430,18 +467,7 @@ fn bootstrap_growth_mode_resamples_observed_rates() {
         .collect();
     let results = bootstrap_forecast(100.0, &periods, &bootstrap_params()).expect("forecast");
 
-    let observed_rates = [0.05, -0.05, 0.10];
-    let mut prev = 100.0;
-    for pid in &periods {
-        let value = results[pid];
-        assert!(value > 0.0);
-        let rate = value / prev - 1.0;
-        assert!(
-            observed_rates.iter().any(|r| (rate - r).abs() < 1e-9),
-            "step rate {rate} is not one of the observed rates"
-        );
-        prev = value;
-    }
+    check(&results, &periods, &[110., 104.5, 99.275, 104.23875]);
 }
 
 /// Diff mode resamples level changes and works for sign-crossing series
@@ -461,16 +487,8 @@ fn bootstrap_diff_mode_handles_sign_crossing_history() {
     };
 
     let results = bootstrap_forecast(0.0, &periods, &params).expect("forecast");
-    let observed_diffs = [15.0, -7.0, 10.0];
-    let mut prev = 0.0;
-    for pid in &periods {
-        let diff = results[pid] - prev;
-        assert!(
-            observed_diffs.iter().any(|d| (diff - d).abs() < 1e-9),
-            "step diff {diff} is not one of the observed diffs"
-        );
-        prev = results[pid];
-    }
+    // Seed 7, PCG64 indices 1012.
+    check(&results, &periods, &[-7., 8., 1., 11.]);
 }
 
 #[test]
@@ -521,7 +539,15 @@ fn test_normal_forecast_deterministic() {
     ];
     let params = distribution(100_000.0, 15_000.0, 42);
 
-    let results1 = normal_forecast(0.0, &periods, &params).expect("normal_forecast should succeed");
+    let (results1, shocks) =
+        normal_forecast_with_stream(0.0, &periods, &params, &mut rng_for(42, None))
+            .expect("normal");
+    check(
+        &results1,
+        &periods,
+        &[96201.26145307333, 209227.93764330167],
+    );
+    check(&shocks, &periods, &NODE_Z[..2]);
     let results2 = normal_forecast(0.0, &periods, &params).expect("normal_forecast should succeed");
 
     assert_eq!(results1, results2);
@@ -536,6 +562,8 @@ fn test_normal_forecast_different_seeds() {
     let results2 = normal_forecast(0.0, &periods, &distribution(100_000.0, 15_000.0, 43))
         .expect("normal_forecast should succeed");
 
+    check(&results1, &periods, &[96201.26145307333]);
+    check(&results2, &periods, &[108576.53638977607]);
     assert_ne!(results1[&periods[0]], results2[&periods[0]]);
 }
 
@@ -565,9 +593,24 @@ fn test_lognormal_forecast_always_positive() {
         PeriodId::quarter(2025, 4).expect("valid period fixture"),
     ];
 
-    let results = lognormal_forecast(1.0, &periods, &distribution(11.5, 0.15, 42))
-        .expect("lognormal_forecast should succeed");
-
+    let (results, shocks) = lognormal_forecast_with_stream(
+        1.0,
+        &periods,
+        &distribution(11.5, 0.15, 42),
+        &mut rng_for(42, None),
+    )
+    .expect("lognormal");
+    check(&shocks, &periods, &NODE_Z);
+    check(
+        &results,
+        &periods,
+        &[
+            93972.98389121963,
+            10449075854.107815,
+            1085240455625042.2,
+            8.673101305368165e19,
+        ],
+    );
     for value in results.values() {
         assert!(*value > 0.0);
     }
@@ -583,6 +626,7 @@ fn test_lognormal_forecast_deterministic() {
     let results2 =
         lognormal_forecast(1.0, &periods, &params).expect("lognormal_forecast should succeed");
 
+    check(&results1, &periods, &[93972.98389121963]);
     assert_eq!(results1, results2);
 }
 
@@ -622,6 +666,7 @@ fn test_normal_forecast_no_nan() {
     for seed in 0..1000 {
         let result = normal_forecast(0.0, &periods, &distribution(100.0, 15.0, seed))
             .expect("normal_forecast should succeed");
+        assert_eq!(result.len(), periods.len());
         for value in result.values() {
             assert!(
                 value.is_finite(),
@@ -644,15 +689,11 @@ fn test_lognormal_zero_stddev_degenerate() {
 
     let values = lognormal_forecast(1.0, &periods, &distribution(11.5, 0.0, 42))
         .expect("lognormal std_dev=0 should succeed");
-    for (index, value) in values.values().enumerate() {
-        let expected = (11.5_f64 * (index + 1) as f64).exp();
-        assert!(
-            (*value - expected).abs() < 1e-10 * expected,
-            "Expected {}, got {}",
-            expected,
-            value
-        );
-    }
+    check(
+        &values,
+        &periods,
+        &[98715.7710107605, 9744803446.248903, 961965785544776.4],
+    );
 }
 
 #[test]
@@ -689,16 +730,9 @@ fn gaussian_kernels_retain_exact_draws_when_levels_round_flat() {
     ];
     for (method, run) in runs {
         let (values, shocks) = run.expect("forecast");
-        let mut rng = rng_for(42, Some(5));
-        for period in &periods {
-            // The lognormal level is restored from its logarithm.
-            assert!((values[period] / 1e16 - 1.0).abs() < 1e-12, "{method}");
-            assert_eq!(
-                shocks[period].to_bits(),
-                rng.normal(0.0, 1.0).unwrap().to_bits(),
-                "{method}"
-            );
-        }
+        assert_eq!(values.len(), 2, "{method}");
+        check(&values, &periods, &[1e16, 1e16]);
+        check(&shocks, &periods, &PATH5_Z);
     }
 }
 
@@ -770,10 +804,9 @@ fn zero_volatility_consumes_no_draws() {
             _ => mean_reverting_forecast_with_stream(10.0, &periods, &reverting, &mut rng),
         }
         .expect("forecast");
-        assert!(shocks.values().all(|z| *z == 0.0), "{kernel}");
-        assert_eq!(
-            rng.normal(0.0, 1.0).unwrap().to_bits(),
-            rng_for(42, None).normal(0.0, 1.0).unwrap().to_bits(),
+        check(&shocks, &periods, &[0.; 4]);
+        assert!(
+            (rng.normal(0.0, 1.0).expect("first draw") - NODE_Z[0]).abs() < 1e-14,
             "{kernel}"
         );
     }

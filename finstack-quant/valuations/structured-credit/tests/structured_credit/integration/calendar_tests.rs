@@ -268,7 +268,7 @@ fn test_valid_target2_calendar_succeeds() {
 fn test_clo_schedule_avoids_us_holidays() {
     // Arrange: Create CLO spanning a period with US holidays
     // Using a first payment date near July 4th to test holiday adjustment
-    let clo = StructuredCredit::new_standard(
+    let mut clo = StructuredCredit::new_standard(
         finstack_quant_valuations_structured_credit::structured_credit::DealType::Clo,
         finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
             id: "HOLIDAY_TEST_CLO".into(),
@@ -283,11 +283,23 @@ fn test_clo_schedule_avoids_us_holidays() {
     .expect("valid structured-credit dates")
     .with_calendar_id("nyse");
 
+    clo.first_payment_date = time::macros::date!(2024 - 04 - 04);
     let market = create_test_market();
 
     // Act
     let flows = clo.dated_cashflows(&market, test_date()).unwrap();
 
+    // Friday July 4 is closed. Following Monday July 7 is open.
+    assert!(
+        flows
+            .iter()
+            .any(|(day, _)| *day == time::macros::date!(2025 - 07 - 07))
+    );
+    assert!(
+        !flows
+            .iter()
+            .any(|(day, _)| *day == time::macros::date!(2025 - 07 - 04))
+    );
     // Assert: No payment dates should fall on weekends
     for (date, _) in &flows {
         let weekday = date.weekday();

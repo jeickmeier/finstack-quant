@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 import pickle
 
 import pytest
@@ -106,14 +105,14 @@ def test_regression_dimension_matches_the_hand_calculation() -> None:
     assert dimension.peer_stats is not None
     assert (dimension.peer_stats.count, dimension.peer_stats.mean) == (5, pytest.approx(248.0))
     assert dimension.percentile == 0.6
-    assert dimension.z_score == pytest.approx(52.0 / math.sqrt(11_370.0))
+    assert dimension.z_score == pytest.approx(0.487666711453614, abs=1e-12)
     # P5 has no leverage: the fit is over four pairs, y = 10 + 95x, fitted 247.5 at 2.5.
     assert dimension.regression is not None
     assert dimension.regression.slope == pytest.approx(95.0)
     assert dimension.regression.intercept == pytest.approx(10.0)
     assert dimension.regression.fitted_value == pytest.approx(247.5)
     assert dimension.regression.residual == pytest.approx(52.5)
-    assert dimension.signal == pytest.approx(52.5 / math.sqrt(350.0 / 3.0))
+    assert dimension.signal == pytest.approx(4.860555523805895, abs=1e-12)
     assert dimension.excluded_reason is None
     assert [
         (point.company_id, point.is_subject, point.x, point.y, pytest.approx(point.fitted_y))

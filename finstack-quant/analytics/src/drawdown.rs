@@ -577,7 +577,7 @@ mod tests {
     #[test]
     fn endpoint_statistics_exclude_baseline_and_empty_is_unavailable() {
         let path = [0.0, -0.1, -0.2, 0.0, -0.05];
-        assert!((ulcer_index(&path).unwrap() - (0.0525_f64 / 5.0).sqrt()).abs() < 1e-15);
+        assert!((ulcer_index(&path).unwrap() - 0.10246950765959599).abs() < 1e-15);
         assert!((pain_index(&path).unwrap() - 0.07).abs() < 1e-15);
         assert!(deepest(&[]).is_nan());
         assert!(ulcer_index(&[]).unwrap().is_nan());

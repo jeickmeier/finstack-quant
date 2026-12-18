@@ -68,7 +68,9 @@ pub fn vm_result_requires_call(
 /// await init();
 /// const calc = new margin.VmCalculator(margin.csaSpecUsdRegulatory());
 /// const vm = calc.calculate(1_000_000, 0, "USD", "2024-06-17");
-/// margin.vmResultRequiresCall(vm); // true
+/// // The USD regulatory agreement collects the full unsecured exposure.
+/// if (!margin.vmResultRequiresCall(vm) || vm.collect_amount.amount !== "1000000" ||
+///     vm.post_amount.amount !== "0") throw new Error("Unexpected VM direction or amount");
 /// ```
 #[wasm_bindgen(js_name = VmCalculator)]
 pub struct JsVmCalculator {
@@ -218,8 +220,11 @@ impl JsVmCalculator {
 /// import init, { margin } from "finstack-quant-wasm";
 /// await init();
 /// const calc = margin.ScheduleImCalculator.fromRegistryId("bcbs_iosco");
-/// calc.rate("interest_rate", 5.0); // 0.04
-/// calc.calculateForNotional(1_000_000, "USD", "interest_rate", 5.0, "2025-01-15").amount.amount;
+/// // The BCBS-IOSCO schedule charges 4% at five years.
+/// const im = calc.calculateForNotional(1_000_000, "USD", "interest_rate", 5.0, "2025-01-15");
+/// if (calc.rate("interest_rate", 5.0) !== 0.04 || im.amount.amount !== "40000") {
+///   throw new Error("Unexpected five-year interest rate IM");
+/// }
 /// ```
 #[wasm_bindgen(js_name = ScheduleImCalculator)]
 #[derive(Clone)]
@@ -394,8 +399,11 @@ impl JsScheduleImCalculator {
 /// import init, { margin } from "finstack-quant-wasm";
 /// await init();
 /// const calc = margin.HaircutImCalculator.fromSchedule(margin.eligibleCollateralScheduleBcbsStandard());
-/// calc.haircutFor("cash"); // 0
-/// calc.calculateForCollateral(1e7, "USD", "cash", true, "2025-01-15").amount.amount;
+/// // Cash has zero base haircut and an 8% FX mismatch add-on.
+/// const im = calc.calculateForCollateral(1e7, "USD", "cash", true, "2025-01-15");
+/// if (calc.haircutFor("cash") !== 0 || im.amount.amount !== "800000") {
+///   throw new Error("Unexpected cash haircut");
+/// }
 /// ```
 #[wasm_bindgen(js_name = HaircutImCalculator)]
 #[derive(Clone)]

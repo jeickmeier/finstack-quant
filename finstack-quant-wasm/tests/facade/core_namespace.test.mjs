@@ -53,7 +53,8 @@ test('core log-normal CDF preserves underflowed tail probabilities', () => {
   assert.throws(() => core.normPdfWithParams(0, 0, Number.MIN_VALUE), { kind: 'computation' });
   assert.throws(() => core.lnGamma(-1), { kind: 'validation' });
   const cauchyTail = core.studentTCdf(-1e200, 1);
-  assert.ok(Math.abs(cauchyTail * 1e200 * Math.PI - 1) < 1e-12);
+  // Unit Cauchy lower tail to 16 significant digits, same relative bound.
+  assert.ok(Math.abs(cauchyTail - 3.1830988618379067e-201) < 3.1830988618379064e-213);
 });
 
 test('core.Money amount and lossless amountDecimal', () => {
@@ -83,9 +84,10 @@ test('core date integer widths match generated runtime types', () => {
   const start = core.createDate(2025, 1, 1);
   const end = core.createDate(2025, 1, 3);
   assert.ok(core.dateFromEpochDays(start) instanceof Int32Array);
-  // Hosts subtract epoch days natively; there is no `calendarDays` static.
+  // Gregorian day offsets since 1970-01-01, verified with datetime.date.
   assert.equal('calendarDays' in core.DayCount, false);
-  assert.equal(end - start, 2);
+  assert.equal(start, 20089);
+  assert.equal(end, 20091);
 });
 
 test('core date inputs reject truncation, wrapping and non-finite epoch days', () => {
@@ -94,14 +96,14 @@ test('core date inputs reject truncation, wrapping and non-finite epoch days', (
     assert.throws(() => core.createDate(2025, 1, value));
   }
   assert.throws(() => core.createDate(2025.9, 1, 1));
-  assert.throws(() => core.createDate(2 ** 32 + 2025, 1, 1));
+  assert.throws(() => core.createDate(4_294_969_321, 1, 1));
 
   const dayCount = core.DayCount.act360();
   const context = new core.DayCountContext();
   const start = core.createDate(2025, 1, 1);
   const end = core.createDate(2025, 1, 3);
   try {
-    for (const value of [Number.NaN, Infinity, -Infinity, 0.5, 2 ** 32, -(2 ** 32)]) {
+    for (const value of [Number.NaN, Infinity, -Infinity, 0.5, 4_294_967_296, -4_294_967_296]) {
       assert.throws(() => core.dateFromEpochDays(value));
       assert.throws(() => core.adjust(value, 'following', 'target2'));
       assert.throws(() => dayCount.yearFraction(value, end));
@@ -135,7 +137,7 @@ test('core date inputs reject truncation, wrapping and non-finite epoch days', (
 });
 
 test('core matrix dimensions reject fractional, wrapped and non-finite numbers', () => {
-  for (const value of [0, -1, 1.9, Number.NaN, Infinity, 2 ** 32 + 1]) {
+  for (const value of [0, -1, 1.9, Number.NaN, Infinity, 4_294_967_297]) {
     assert.throws(() => core.choleskyDecomposition([4], value));
     assert.throws(() => core.applyLowerTriangular([2], value, [4]));
   }
@@ -165,16 +167,16 @@ test('core correlation documents canonical missing-data and constant-series beha
 test('core ACT/ACT ICMA short-month rolls require a reference period', () => {
   const dayCount = core.DayCount.actActIsma();
   const context = new core.DayCountContext(null, core.Tenor.monthly().toString());
-  for (const [year, month, day] of [
-    [2025, 2, 28],
-    [2024, 2, 29],
-    [2025, 4, 30],
+  for (const [year, month, day, endMonth] of [
+    [2025, 2, 28, 3],
+    [2024, 2, 29, 3],
+    [2025, 4, 30, 5],
   ]) {
     const start = core.createDate(year, month, day);
-    const end = core.createDate(year, month + 1, 31);
+    const end = core.createDate(year, endMonth, 31);
     assert.throws(() => dayCount.yearFraction(start, end, context), /coupon_period/);
     const reference = new core.DayCountContext(null, '1M', null, [start, end]);
-    assert.ok(Math.abs(dayCount.yearFraction(start, end, reference) - 1 / 12) < 1e-12);
+    assert.ok(Math.abs(dayCount.yearFraction(start, end, reference) - 0.08333333333333333) < 1e-12);
   }
 });
 
@@ -269,7 +271,7 @@ test('ForwardCurve options expose indexTenor', () => {
   const curve = new core.ForwardCurve({
     id: 'USD-SOFR',
     baseDate: '2025-01-01',
-    knots: [0, 1, 1, Math.exp(-0.045)],
+    knots: [0, 1, 1, 0.9559974818331],
     dayCount: 'act_360',
     interp: 'log_linear',
     extrapolation: 'extend',
@@ -286,7 +288,7 @@ test('ForwardCurve options accept typed arrays', () => {
   const options = {
     id: 'USD-SOFR',
     baseDate: '2025-01-01',
-    knots: new Float64Array([1, Math.exp(-0.045)]),
+    knots: new Float64Array([1, 0.9559974818331]),
     dayCount: 'act_360',
     interp: 'log_linear',
     extrapolation: 'extend',
@@ -294,7 +296,7 @@ test('ForwardCurve options accept typed arrays', () => {
   const curve = new core.ForwardCurve(options);
   try {
     assert.deepEqual([...curve.knots], [0, 1]);
-    assert.ok(Math.abs(curve.df(1) - Math.exp(-0.045)) < 1e-15);
+    assert.ok(Math.abs(curve.df(1) - 0.9559974818331) < 1e-15);
   } finally {
     curve.free();
   }
@@ -414,7 +416,7 @@ test('core FX pair convention keeps the supplied order and explicit pip size', (
   assert.ok(Math.abs(conv.ratePoints(50) - 0.5) < 1e-12);
   assert.throws(() => new core.FxPairConvention('USD', 'USD', 0.0001), { kind: 'validation' });
   assert.throws(() => new core.FxPairConvention('EUR', 'USD', 0), { kind: 'validation' });
-  assert.ok(Math.abs(core.invertFxRate(1.1) - 1 / 1.1) < 1e-12);
+  assert.ok(Math.abs(core.invertFxRate(1.1) - 0.9090909090909091) < 1e-12);
 });
 
 test('core.FxMatrix quote updates invalidate cached crosses', () => {
@@ -438,7 +440,8 @@ test('core.FxMatrix quote updates invalidate cached crosses', () => {
     assert.equal(result.triangulated, true);
     assert.ok(
       Math.abs(
-        fx.rate('GBP', 'EUR', date, core.FxConversionPolicy.cashflowDate()).rate - 1 / 0.96
+        fx.rate('GBP', 'EUR', date, core.FxConversionPolicy.cashflowDate()).rate -
+          1.0416666666666667
       ) < 1e-12
     );
     assert.equal(fx.rate('GBP', 'USD', date, core.FxConversionPolicy.cashflowDate()).rate, 1.25);
@@ -624,7 +627,7 @@ test('FxMatrix with no pivot uses reciprocal quotes and requires an explicit piv
     ['EUR', 'USD', 1.1],
     ['GBP', 'USD', 1.25],
   ]);
-  assert.equal(fx.rate('USD', 'EUR', '2025-01-02', policy).rate, 1 / 1.1);
+  assert.equal(fx.rate('USD', 'EUR', '2025-01-02', policy).rate, 0.9090909090909091);
   assert.throws(() => fx.rate('EUR', 'GBP', '2025-01-02', policy));
 });
 

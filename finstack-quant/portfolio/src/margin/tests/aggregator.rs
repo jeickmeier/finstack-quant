@@ -1,285 +1,272 @@
 use super::*;
-use crate::Portfolio;
-use crate::position::{Position, PositionUnit};
 use crate::types::{DUMMY_ENTITY_ID, Entity};
-use finstack_quant_core::types::Attributes;
-use finstack_quant_margin::Marginable;
-use finstack_quant_margin::calculators::im::ClearingHouseImCalculator;
+use finstack_quant_core::dates::DayCount;
+use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
 use finstack_quant_margin::types::{CsaSpec, OtcMarginSpec, VmParameters};
-use finstack_quant_valuations::instruments::{Instrument, MarketDependencies};
-use finstack_quant_valuations::pricer::InstrumentType;
-use std::any::Any;
+use finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap;
+use finstack_quant_valuations::instruments::rates::irs::InterestRateSwap;
 use std::sync::Arc;
 use time::macros::date;
 
-#[derive(Clone)]
-struct TestMarginableInstrument {
-    id: String,
-    netting_set_id: NettingSetId,
-    attributes: Attributes,
-    ir_delta: f64,
-    mtm: Money,
-    margin_spec: Option<OtcMarginSpec>,
-    im_exposure_base: Option<Money>,
+#[path = "../../../tests/common/fixed_trade.rs"]
+mod fixed_trade;
+use fixed_trade::FixedTrade;
+
+const AS_OF: Date = date!(2023 - 12 - 20);
+
+/// A one-lot position in a trade whose margin inputs are stated outright.
+fn stated_position(trade: FixedTrade) -> Position {
+    let id = trade.id.clone();
+    Position::new(
+        id.as_str(),
+        DUMMY_ENTITY_ID,
+        id.as_str(),
+        Arc::new(trade),
+        1.0,
+        PositionUnit::Units,
+    )
+    .unwrap()
 }
 
-impl TestMarginableInstrument {
-    fn new(id: &str, netting_set_id: NettingSetId, ir_delta: f64, mtm: Money) -> Self {
-        Self {
-            id: id.to_string(),
-            netting_set_id,
-            attributes: Attributes::default(),
-            ir_delta,
-            mtm,
-            margin_spec: None,
-            im_exposure_base: None,
-        }
-    }
-
-    fn with_margin_spec(mut self, margin_spec: OtcMarginSpec) -> Self {
-        self.margin_spec = Some(margin_spec);
-        self
-    }
-
-    fn with_im_exposure_base(mut self, im_exposure_base: Money) -> Self {
-        self.im_exposure_base = Some(im_exposure_base);
-        self
-    }
-}
-
-finstack_quant_valuations::impl_empty_cashflow_provider!(
-    TestMarginableInstrument,
-    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-);
-
-impl Instrument for TestMarginableInstrument {
-    fn includes_valuation_date_cashflows(&self) -> bool {
-        true
-    }
-    fn id(&self) -> &str {
-        &self.id
-    }
-
-    fn key(&self) -> InstrumentType {
-        InstrumentType::Irs
-    }
-
-    fn expiry(&self) -> Option<Date> {
-        Some(date!(2025 - 01 - 01))
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
-
-    fn attributes(&self) -> &Attributes {
-        &self.attributes
-    }
-
-    fn attributes_mut(&mut self) -> &mut Attributes {
-        &mut self.attributes
-    }
-
-    fn clone_box(&self) -> Box<dyn Instrument> {
-        Box::new(self.clone())
-    }
-
-    fn base_value(
-        &self,
-        _market: &MarketContext,
-        _as_of: Date,
-    ) -> finstack_quant_core::Result<Money> {
-        Ok(self.mtm)
-    }
-
-    fn market_dependencies(&self) -> finstack_quant_core::Result<MarketDependencies> {
-        Ok(MarketDependencies::new())
-    }
-
-    fn as_marginable(&self) -> Option<&dyn Marginable> {
-        Some(self)
+fn stated_trade(id: &str, netting_set: NettingSetId, ir_delta_5y: f64, mtm: i64) -> FixedTrade {
+    FixedTrade {
+        id: id.to_owned(),
+        netting_set,
+        ir_delta_5y,
+        mtm: Money::from((mtm, Currency::USD)),
+        margin_spec: None,
+        exposure_base: None,
+        expiry: date!(2025 - 01 - 01),
+        attributes: Default::default(),
     }
 }
 
-impl Marginable for TestMarginableInstrument {
-    fn id(&self) -> &str {
-        &self.id
-    }
+// Independent worksheet for the 10m payer. QuantLib 1.43 Federal Reserve
+// payments and SOFR value dates, 4% semiannual coupons, quarterly forwards.
+// Central 1 bp triangular zero shocks, netting both curves and distributing
+// 7Y 60:40 to 5Y/10Y, give USD DV01 by 3M,6M,1Y,2Y,3Y,5Y,10Y of
+// [-36.462000, 8.448696, 28.245097, 71.804225, 127.809233, 4279.085892,
+// 94.198338]. SIMM v2.6 D.2, regular USD. Check to half a cent.
+fn market() -> MarketContext {
+    MarketContext::new()
+        .insert(DiscountCurve::flat("USD-OIS", AS_OF, 0.04, DayCount::Act365F).unwrap())
+        .unwrap()
+        .insert(ForwardCurve::flat("USD-SOFR-3M", AS_OF, 0.045, DayCount::Act360).unwrap())
+        .unwrap()
+}
 
-    fn margin_spec(&self) -> Option<&OtcMarginSpec> {
-        self.margin_spec.as_ref()
-    }
+fn swap_position(id: &str, spec: OtcMarginSpec, lots: f64, unit: PositionUnit) -> Position {
+    let mut swap = InterestRateSwap::example().unwrap();
+    swap.id = id.into();
+    swap.margin_spec = Some(spec);
+    Position::new(id, DUMMY_ENTITY_ID, id, Arc::new(swap), lots, unit).unwrap()
+}
 
-    fn netting_set_id(&self) -> Option<NettingSetId> {
-        Some(self.netting_set_id.clone())
+fn book(positions: impl IntoIterator<Item = Position>) -> Portfolio {
+    let mut builder = Portfolio::builder("book")
+        .base_currency(Currency::USD)
+        .as_of(AS_OF)
+        .entity(Entity::new(DUMMY_ENTITY_ID));
+    for p in positions {
+        builder = builder.position(p);
     }
-
-    fn simm_sensitivities(
-        &self,
-        _market: &MarketContext,
-        _as_of: Date,
-    ) -> finstack_quant_core::Result<SimmSensitivities> {
-        let mut sensitivities = SimmSensitivities::new(self.mtm.currency());
-        sensitivities.add_ir_delta(self.mtm.currency(), "5Y", self.ir_delta);
-        Ok(sensitivities)
-    }
-
-    fn mtm_for_vm(
-        &self,
-        _market: &MarketContext,
-        _as_of: Date,
-    ) -> finstack_quant_core::Result<Money> {
-        Ok(self.mtm)
-    }
-
-    fn im_exposure_base(
-        &self,
-        _market: &MarketContext,
-        _as_of: Date,
-    ) -> finstack_quant_core::Result<Option<Money>> {
-        Ok(self.im_exposure_base)
-    }
+    builder.build().unwrap()
 }
 
 #[test]
-fn production_csa_threshold_is_applied_once_with_mpor_and_separate_custody() {
-    let as_of = date!(2024 - 01 - 01);
-    for (mta, current, segregated, expected_transfer) in [
-        (1500.0, 13000.0, true, 0.0),
-        (1000.0, 13000.0, true, 1000.0),
-        (1000.0, 16000.0, false, -2000.0),
+fn production_csa_threshold_is_applied_once_with_separate_custody() {
+    // The account stage consumes two independent $12k IM statements
+    // under one CSA. A single $10k threshold leaves $14k required.
+    let market = market();
+    let run = MarginRun {
+        market: &market,
+        as_of: AS_OF,
+        base_currency: Currency::USD,
+        simm_calculator: SimmCalculator::new(finstack_quant_margin::SimmVersion::default())
+            .unwrap(),
+    };
+    for (mta, balance, segregated, transfer, custody) in [
+        (1500, 13000, true, 0, 14000),
+        (1000, 13000, true, 1000, 14000),
+        (1000, 16000, false, -2000, 0),
     ] {
         let mut spec = OtcMarginSpec::usd_bilateral().unwrap();
         spec.csa.id = "shared-csa".into();
         let params = spec.csa.im_params.as_mut().unwrap();
-        params.mpor_days = 40;
-        params.threshold = Money::new(10000.0, Currency::USD).unwrap();
-        params.mta = Money::new(mta, Currency::USD).unwrap();
+        params.threshold = Money::from((10000_i64, Currency::USD));
+        params.mta = Money::from((i64::from(mta), Currency::USD));
         params.segregated = segregated;
-        let mut builder = Portfolio::builder("two-netting-sets")
-            .base_currency(Currency::USD)
-            .as_of(as_of)
-            .entity(Entity::new(DUMMY_ENTITY_ID));
-        for n in ["a", "b"] {
-            let instrument = Arc::new(
-                TestMarginableInstrument::new(
-                    n,
-                    NettingSetId::bilateral("BANK", n),
-                    100.0,
-                    Money::from((0_i64, Currency::USD)),
-                )
-                .with_margin_spec(spec.clone()),
-            );
-            builder = builder.position(
-                Position::new(n, DUMMY_ENTITY_ID, n, instrument, 1.0, PositionUnit::Units).unwrap(),
-            );
+        spec.validate().unwrap();
+        let mut result = PortfolioMarginResult::new(AS_OF, Currency::USD);
+        let mut sets = NettingSets::default();
+        for name in ["a", "b"] {
+            let id = NettingSetId::bilateral("BANK", name);
+            let mut set = NettingSet::new(id.clone());
+            set.margin_spec = Some(spec.clone());
+            sets.insert(id.clone(), set);
+            let mut statement = NettingSetMargin::new(
+                id,
+                AS_OF,
+                Money::from((12_000_i64, Currency::USD)),
+                Money::zero(Currency::USD),
+                1,
+                ImMethodology::Simm,
+            )
+            .unwrap();
+            statement.csa_id = Some("shared-csa".into());
+            result.add_netting_set(statement).unwrap();
         }
-        let portfolio = builder.build().unwrap();
         let current = FxHashMap::from_iter([(
             "shared-csa".to_owned(),
-            Money::new(current, Currency::USD).unwrap(),
+            Money::from((i64::from(balance), Currency::USD)),
         )]);
-        let result = portfolio_margin(&portfolio, &MarketContext::new(), as_of, &current).unwrap();
-        // USD 5Y RW=60, no concentration, sqrt(40/10)=2 on each NS.
+        run.apply_csa_im_terms(&sets, &mut result, &current)
+            .unwrap();
         assert_eq!(result.total_initial_margin.amount(), 24000.0);
         assert_eq!(result.by_csa.len(), 1);
         assert_eq!(result.total_required_im_collateral.amount(), 14000.0);
-        assert_eq!(result.total_im_transfer.amount(), expected_transfer);
-        assert_eq!(
-            result.total_segregated_im.amount(),
-            if segregated { 14000.0 } else { 0.0 }
-        );
+        assert_eq!(result.total_im_transfer.amount(), f64::from(transfer));
+        assert_eq!(result.total_segregated_im.amount(), f64::from(custody));
         let json = serde_json::to_string(&result).unwrap();
         let restored: PortfolioMarginResult = serde_json::from_str(&json).unwrap();
-        assert_eq!(restored.total_im_transfer, result.total_im_transfer);
+        assert_eq!(restored.total_im_transfer.amount(), f64::from(transfer));
         assert_eq!(restored.by_csa, result.by_csa);
     }
 }
 
 #[test]
-fn production_schedule_dispatches_and_csa_methodology_conflicts_fail() {
+fn portfolio_margin_applies_one_csa_threshold_across_netting_sets_at_the_csa_mpor() {
+    // End to end through `portfolio_margin`: two netting sets under one CSA,
+    // each stating a USD 100/bp 5Y rate delta. ISDA SIMM v2.6 regular-currency
+    // 5Y weight is 60 and concentration is inactive, so each set is 6,000 at
+    // the 10-day horizon and 12,000 at the CSA's 40-day MPOR (sqrt(40/10) = 2).
+    // The single 10,000 threshold then leaves 14,000 required.
     let as_of = date!(2024 - 01 - 01);
-    let mut spec = OtcMarginSpec::bilateral_schedule(
-        finstack_quant_margin::types::CsaSpec::usd_regulatory().unwrap(),
-    );
+    for (mta, balance, segregated, transfer, custody) in [
+        (1500, 13000, true, 0, 14000),
+        (1000, 13000, true, 1000, 14000),
+        (1000, 16000, false, -2000, 0),
+    ] {
+        let mut spec = OtcMarginSpec::usd_bilateral().unwrap();
+        spec.csa.id = "shared-csa".into();
+        let params = spec.csa.im_params.as_mut().unwrap();
+        params.mpor_days = 40;
+        params.threshold = Money::from((10000_i64, Currency::USD));
+        params.mta = Money::from((i64::from(mta), Currency::USD));
+        params.segregated = segregated;
+        let mut builder = Portfolio::builder("two-netting-sets")
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .entity(Entity::new(DUMMY_ENTITY_ID));
+        for name in ["a", "b"] {
+            let mut trade = stated_trade(name, NettingSetId::bilateral("BANK", name), 100.0, 0);
+            trade.margin_spec = Some(spec.clone());
+            builder = builder.position(stated_position(trade));
+        }
+        let portfolio = builder.build().unwrap();
+        let current = FxHashMap::from_iter([(
+            "shared-csa".to_owned(),
+            Money::from((i64::from(balance), Currency::USD)),
+        )]);
+        let result = portfolio_margin(&portfolio, &MarketContext::new(), as_of, &current).unwrap();
+        assert!(
+            result.degraded_positions.is_empty(),
+            "{:?}",
+            result.degraded_positions
+        );
+        assert_eq!(result.by_netting_set.len(), 2);
+        assert_eq!(result.total_initial_margin.amount(), 24000.0);
+        assert_eq!(result.by_csa.len(), 1);
+        assert_eq!(result.total_required_im_collateral.amount(), 14000.0);
+        assert_eq!(result.total_im_transfer.amount(), f64::from(transfer));
+        assert_eq!(result.total_segregated_im.amount(), f64::from(custody));
+    }
+}
+
+#[test]
+fn portfolio_margin_charges_schedule_im_on_the_stated_regulatory_notional() {
+    // End to end: a schedule CSA and a stated USD 1m regulatory notional
+    // expiring in one year. The BCBS-IOSCO interest-rate rate for up to two
+    // years is 1% and NGR is 1, so IM is 10,000. The stated SIMM delta is
+    // enormous and must not enter a schedule netting set.
+    let as_of = date!(2024 - 01 - 01);
+    let mut spec = OtcMarginSpec::bilateral_schedule(CsaSpec::usd_regulatory().unwrap());
     spec.csa.im_params.as_mut().unwrap().methodology = ImMethodology::Schedule;
-    let instrument = Arc::new(
-        TestMarginableInstrument::new(
-            "schedule",
-            NettingSetId::bilateral("BANK", "CSA"),
-            1e12,
-            Money::from((100_i64, Currency::USD)),
-        )
-        .with_margin_spec(spec.clone())
-        .with_im_exposure_base(Money::from((1_000_000_i64, Currency::USD))),
+    let mut trade = stated_trade(
+        "schedule",
+        NettingSetId::bilateral("BANK", "CSA"),
+        1e12,
+        100,
     );
+    trade.margin_spec = Some(spec);
+    trade.exposure_base = Some(Money::from((1_000_000_i64, Currency::USD)));
     let portfolio = Portfolio::builder("schedule")
         .base_currency(Currency::USD)
         .as_of(as_of)
         .entity(Entity::new(DUMMY_ENTITY_ID))
-        .position(
-            Position::new(
-                "p",
-                DUMMY_ENTITY_ID,
-                "schedule",
-                instrument,
-                1.0,
-                PositionUnit::Units,
-            )
-            .unwrap(),
-        )
+        .position(stated_position(trade))
         .build()
         .unwrap();
     let result = portfolio_margin(
         &portfolio,
         &MarketContext::new(),
         as_of,
-        &finstack_quant_core::FxHashMap::default(),
+        &FxHashMap::default(),
     )
     .unwrap();
-    assert_eq!(
-        result
-            .by_netting_set
-            .values()
-            .next()
-            .unwrap()
-            .im_methodology,
-        ImMethodology::Schedule
+    assert!(
+        result.degraded_positions.is_empty(),
+        "{:?}",
+        result.degraded_positions
     );
-    // One-year IRS grid is 1%, NGR = 1. Huge irrelevant SIMM input has no effect.
+    let net = &result.by_netting_set[&NettingSetId::bilateral("BANK", "CSA")];
+    assert_eq!(net.im_methodology, ImMethodology::Schedule);
     assert_eq!(result.total_initial_margin.amount(), 10_000.0);
-    spec.csa.im_params.as_mut().unwrap().methodology = ImMethodology::ClearingHouse;
-    let instrument = Arc::new(
-        TestMarginableInstrument::new(
-            "conflict",
-            NettingSetId::bilateral("BANK", "CSA"),
-            0.0,
-            Money::from((0_i64, Currency::USD)),
-        )
-        .with_margin_spec(spec),
+}
+
+#[test]
+fn production_schedule_dispatches_and_csa_methodology_conflicts_fail() {
+    let mut spec = OtcMarginSpec::bilateral_schedule(CsaSpec::usd_regulatory().unwrap());
+    let portfolio = book([swap_position(
+        "schedule",
+        spec.clone(),
+        1.0,
+        PositionUnit::Units,
+    )]);
+    let result = portfolio_margin(&portfolio, &market(), AS_OF, &FxHashMap::default()).unwrap();
+    let net = &result.by_netting_set[&NettingSetId::bilateral(&spec.csa.id, &spec.csa.id)];
+    assert_eq!(net.im_methodology, ImMethodology::Schedule);
+    // The production swap does not supply a schedule-approved notional.
+    assert_eq!(net.initial_margin.amount(), 0.0);
+    assert_eq!(result.degraded_positions.len(), 1);
+    assert!(
+        result.degraded_positions[0]
+            .1
+            .contains("requires regulatory notional")
     );
-    let portfolio = Portfolio::builder("conflict")
-        .base_currency(Currency::USD)
-        .as_of(as_of)
-        .entity(Entity::new(DUMMY_ENTITY_ID))
-        .position(
-            Position::new(
-                "p",
-                DUMMY_ENTITY_ID,
-                "conflict",
-                instrument,
+    // With declared regulatory exposure, the BCBS-IOSCO one-year IRS
+    // rate is 1% on USD 1m, NGR 1.
+    let schedule = ScheduleImCalculator::from_registry_id("bcbs_iosco").unwrap();
+    let im = schedule
+        .calculate_netting_set_with_ngr(
+            &[(
+                Money::from((100_i64, Currency::USD)),
+                Money::from((1_000_000_i64, Currency::USD)),
+                ScheduleAssetClass::InterestRate,
                 1.0,
-                PositionUnit::Units,
-            )
-            .unwrap(),
+            )],
+            AS_OF,
         )
-        .build()
-        .unwrap();
-    assert!(build_netting_sets(&portfolio).is_err());
+        .unwrap()
+        .expect("schedule amount");
+    assert_eq!(im.amount.amount(), 10_000.0);
+    spec.csa.im_params.as_mut().unwrap().methodology = ImMethodology::ClearingHouse;
+    let invalid = book([swap_position("conflict", spec, 1.0, PositionUnit::Units)]);
+    let err = build_netting_sets(&invalid).expect_err("cleared methodology on bilateral swap");
+    assert!(
+        err.to_string()
+            .contains("Clearing status conflicts with IM methodology")
+    );
 }
 
 #[test]
@@ -289,34 +276,9 @@ fn conflicting_csa_terms_are_rejected_in_either_order() {
     let mut second = first.clone();
     second.csa.vm_params.settlement_lag = 2;
     for specs in [[first.clone(), second.clone()], [second, first]] {
-        let mut builder = Portfolio::builder("CONFLICT")
-            .base_currency(Currency::USD)
-            .as_of(date!(2024 - 01 - 01))
-            .entity(Entity::new(DUMMY_ENTITY_ID));
-        for (i, spec) in specs.into_iter().enumerate() {
-            let id = format!("position-{i}");
-            let instrument = Arc::new(
-                TestMarginableInstrument::new(
-                    &id,
-                    NettingSetId::bilateral("BANK", "CSA"),
-                    0.0,
-                    Money::from((0_i64, Currency::USD)),
-                )
-                .with_margin_spec(spec),
-            );
-            builder = builder.position(
-                Position::new(
-                    id.as_str(),
-                    DUMMY_ENTITY_ID,
-                    &id,
-                    instrument,
-                    1.0,
-                    PositionUnit::Units,
-                )
-                .unwrap(),
-            );
-        }
-        let portfolio = builder.build().unwrap();
+        let portfolio = book(specs.into_iter().enumerate().map(|(i, spec)| {
+            swap_position(&format!("position-{i}"), spec, 1.0, PositionUnit::Units)
+        }));
         let error = build_netting_sets(&portfolio).expect_err("conflicting CSA");
         assert!(
             error
@@ -341,34 +303,21 @@ fn different_credit_classifications_share_one_agreement() {
                 sector: SimmCreditSector::Sovereign,
             });
     for specs in [[first.clone(), second.clone()], [second, first]] {
-        let mut builder = Portfolio::builder("CONFLICT")
-            .base_currency(Currency::USD)
-            .as_of(date!(2024 - 01 - 01))
-            .entity(Entity::new(DUMMY_ENTITY_ID));
-        for (i, spec) in specs.into_iter().enumerate() {
-            let id = format!("position-{i}");
-            let instrument = Arc::new(
-                TestMarginableInstrument::new(
-                    &id,
-                    NettingSetId::bilateral("BANK", "CSA"),
-                    0.0,
-                    Money::from((0_i64, Currency::USD)),
-                )
-                .with_margin_spec(spec),
-            );
-            builder = builder.position(
-                Position::new(
-                    id.as_str(),
-                    DUMMY_ENTITY_ID,
-                    &id,
-                    instrument,
-                    1.0,
-                    PositionUnit::Units,
-                )
-                .unwrap(),
-            );
-        }
-        let portfolio = builder.build().unwrap();
+        let portfolio = book(specs.into_iter().enumerate().map(|(i, spec)| {
+            let id = format!("credit-{i}");
+            let mut cds = CreditDefaultSwap::example().unwrap();
+            cds.id = id.as_str().into();
+            cds.margin_spec = Some(spec);
+            Position::new(
+                id.as_str(),
+                DUMMY_ENTITY_ID,
+                &id,
+                Arc::new(cds),
+                1.0,
+                PositionUnit::Units,
+            )
+            .unwrap()
+        }));
         let (netting_sets, _) = build_netting_sets(&portfolio)
             .expect("instrument classifications may differ within one CSA");
         assert_eq!(netting_sets.len(), 1);
@@ -403,198 +352,140 @@ fn mo17_cross_currency_fx_delta_rebase_fails_fast() {
 
 #[test]
 fn test_b2_repeated_runs_do_not_accumulate_simm_sensitivities() {
-    let as_of = date!(2024 - 01 - 01);
-    let netting_set_id = NettingSetId::bilateral("BANK", "CSA");
-    let instrument = Arc::new(TestMarginableInstrument::new(
-        "irs-1",
-        netting_set_id,
-        1_000_000.0,
-        Money::from((0_i64, Currency::USD)),
-    ));
-    let position = Position::new(
-        "pos-1",
-        DUMMY_ENTITY_ID,
-        "irs-1",
-        instrument,
-        1.0,
-        PositionUnit::Units,
-    )
-    .expect("position should build");
-    let portfolio = Portfolio::builder("portfolio")
-        .base_currency(Currency::USD)
-        .as_of(as_of)
-        .entity(Entity::new(DUMMY_ENTITY_ID))
-        .position(position)
-        .build()
-        .expect("portfolio should build");
-    let run = || {
-        portfolio_margin(
-            &portfolio,
-            &MarketContext::new(),
-            as_of,
-            &finstack_quant_core::FxHashMap::default(),
-        )
-    };
-    let first = run().expect("first margin run should succeed");
-    let second = run().expect("second margin run should succeed");
-
-    assert_eq!(first.by_netting_set.len(), 1);
-    assert_eq!(second.by_netting_set.len(), 1);
-    assert!(
-        (first.total_initial_margin.amount() - second.total_initial_margin.amount()).abs() < 1e-9,
-        "B-2 repeated margin runs should be idempotent, first IM {}, second IM {}",
-        first.total_initial_margin.amount(),
-        second.total_initial_margin.amount()
-    );
+    let market = market();
+    // The 40-day CSA doubles the independent 10-day USD charge.
+    for (mpor, expected) in [(10, 274_886.475_343), (40, 549_772.950_686)] {
+        let mut spec = OtcMarginSpec::usd_bilateral().unwrap();
+        spec.csa.im_params.as_mut().unwrap().mpor_days = mpor;
+        let portfolio = book([swap_position("swap", spec, 1.0, PositionUnit::Units)]);
+        for _ in 0..2 {
+            let result =
+                portfolio_margin(&portfolio, &market, AS_OF, &FxHashMap::default()).unwrap();
+            assert_eq!(result.by_netting_set.len(), 1);
+            assert!(result.degraded_positions.is_empty());
+            assert!(
+                (result.total_initial_margin.amount() - expected).abs() < 0.005,
+                "{}",
+                result.total_initial_margin
+            );
+        }
+    }
 }
 
 #[test]
 fn minor18_calculate_degrades_notional_currency_mismatch_for_vm() {
-    let as_of = date!(2024 - 01 - 01);
-    let netting_set_id = NettingSetId::bilateral("BANK", "CSA");
-    let instrument = Arc::new(TestMarginableInstrument::new(
-        "irs-1",
-        netting_set_id,
-        0.0,
-        Money::from((100_i64, Currency::USD)),
-    ));
-    let position = Position::new(
+    let portfolio = book([swap_position(
         "pos-1",
-        DUMMY_ENTITY_ID,
-        "irs-1",
-        instrument,
+        OtcMarginSpec::usd_bilateral().unwrap(),
         1.0,
         PositionUnit::Notional(Some(Currency::EUR)),
-    )
-    .expect("position should build");
-    let portfolio = Portfolio::builder("portfolio")
-        .base_currency(Currency::USD)
-        .as_of(as_of)
-        .entity(Entity::new(DUMMY_ENTITY_ID))
-        .position(position)
-        .build()
-        .expect("portfolio should build");
-    let result = portfolio_margin(
-        &portfolio,
-        &MarketContext::new(),
-        as_of,
-        &finstack_quant_core::FxHashMap::default(),
-    )
-    .expect("minor 18: portfolio-level margin should degrade the bad position");
-    assert!(
-        result
-            .degraded_positions
-            .iter()
-            .any(|(id, reason)| id.as_str() == "pos-1" && reason.contains("notional currency")),
-        "minor 18: expected degraded notional-currency mismatch, got {:?}",
-        result.degraded_positions
-    );
+    )]);
+    let result = portfolio_margin(&portfolio, &market(), AS_OF, &FxHashMap::default()).unwrap();
+    assert_eq!(result.degraded_positions.len(), 1);
+    assert_eq!(result.degraded_positions[0].0.as_str(), "pos-1");
+    assert!(result.degraded_positions[0].1.contains("notional currency"));
     assert_eq!(result.total_variation_margin.amount(), 0.0);
     assert_eq!(result.total_positions, 0);
-    assert_eq!(result.degraded_positions.len(), 1);
     assert_eq!(result.positions_without_margin, 1);
 }
 
 #[test]
 fn m13_calculate_applies_csa_vm_threshold_and_mta() {
-    let as_of = date!(2024 - 01 - 01);
-    let netting_set_id = NettingSetId::bilateral("BANK", "CSA");
-    let mut csa = CsaSpec::usd_regulatory().expect("registry should load");
+    // The independent swap PV is USD 276,204.292821. With a $1m threshold
+    // and $100k MTA, 3.9 lots are inside the MTA, five lots require a
+    // $381,021.46 collection before rounding to the next $10k.
+    let mut csa = CsaSpec::usd_regulatory().unwrap();
     csa.vm_params = VmParameters::with_threshold(
         Money::from((1_000_000_i64, Currency::USD)),
         Money::from((100_000_i64, Currency::USD)),
     );
-    let margin_spec = OtcMarginSpec::bilateral_simm(csa);
-    let instrument = Arc::new(
-        TestMarginableInstrument::new(
-            "irs-1",
-            netting_set_id,
-            0.0,
-            Money::from((1_200_000_i64, Currency::USD)),
-        )
-        .with_margin_spec(margin_spec),
-    );
-    let position = Position::new(
-        "pos-1",
-        DUMMY_ENTITY_ID,
-        "irs-1",
-        instrument,
-        1.0,
-        PositionUnit::Units,
-    )
-    .expect("position should build");
-    let portfolio = Portfolio::builder("portfolio")
-        .base_currency(Currency::USD)
-        .as_of(as_of)
-        .entity(Entity::new(DUMMY_ENTITY_ID))
-        .position(position)
-        .build()
-        .expect("portfolio should build");
-    let result = portfolio_margin(
-        &portfolio,
-        &MarketContext::new(),
-        as_of,
-        &finstack_quant_core::FxHashMap::default(),
-    )
-    .expect("M-13: CSA VM terms should calculate");
-
-    assert_eq!(
-        result.total_variation_margin.amount(),
-        -200_000.0,
-        "M-13: positive exposure above threshold is a desk collection"
-    );
+    for (lots, expected) in [(3.9, 0.0), (5.0, -390_000.0)] {
+        let portfolio = book([swap_position(
+            "swap",
+            OtcMarginSpec::bilateral_simm(csa.clone()),
+            lots,
+            PositionUnit::Units,
+        )]);
+        let result = portfolio_margin(&portfolio, &market(), AS_OF, &FxHashMap::default()).unwrap();
+        assert!(result.degraded_positions.is_empty());
+        assert_eq!(result.total_variation_margin.amount(), expected);
+    }
 }
 
 #[test]
 fn m10_cleared_netting_set_uses_clearing_house_im_calculator() {
-    let as_of = date!(2024 - 01 - 01);
-    let netting_set_id = NettingSetId::cleared("LCH");
-    let exposure_base = Money::from((10_000_000_i64, Currency::USD));
-    let expected_im = ClearingHouseImCalculator::for_ccp("LCH")
-        .calculate_conservative(exposure_base)
-        .expect("conservative im")
-        .amount();
-    let instrument = Arc::new(
-        TestMarginableInstrument::new(
-            "irs-1",
-            netting_set_id,
-            9_999_999.0,
-            Money::from((0_i64, Currency::USD)),
-        )
-        .with_im_exposure_base(exposure_base),
-    );
-    let position = Position::new(
-        "pos-1",
-        DUMMY_ENTITY_ID,
-        "irs-1",
-        instrument,
+    let spec = OtcMarginSpec::cleared("LCH", Currency::USD).unwrap();
+    let portfolio = book([swap_position(
+        "swap",
+        spec.clone(),
         1.0,
         PositionUnit::Units,
-    )
-    .expect("position should build");
+    )]);
+    let result = portfolio_margin(&portfolio, &market(), AS_OF, &FxHashMap::default()).unwrap();
+    let net = &result.by_netting_set[&NettingSetId::cleared("LCH")];
+    assert_eq!(net.im_methodology, ImMethodology::ClearingHouse);
+    assert_eq!(net.initial_margin.amount(), 0.0);
+    assert_eq!(result.degraded_positions.len(), 1);
+    assert!(
+        result.degraded_positions[0]
+            .1
+            .contains("requires an explicit CCP exposure base")
+    );
+
+    // An explicit USD 10m scan-risk amount attracts the LCH SwapClear 2%
+    // charge. Both sides post the gross amount at the five-day MPOR.
+    let calculator = ClearingHouseImCalculator::for_ccp("LCH");
+    let unit = calculator
+        .calculate_conservative(Money::from((10_000_000_i64, Currency::USD)))
+        .unwrap();
+    assert_eq!(unit, Money::from((200_000_i64, Currency::USD)));
+    for (lots, days, expected) in [
+        (1.0, None, 200_000_i64),
+        (-1.0, Some(5), 200_000),
+        (10.0, Some(5), 2_000_000),
+        (-10.0, Some(20), 4_000_000),
+    ] {
+        let p = swap_position("swap", spec.clone(), lots, PositionUnit::Notional(None));
+        let held = scale_cleared_im(&p, unit, 5, days).unwrap();
+        assert_eq!(held, Money::from((expected, Currency::USD)));
+    }
+}
+
+#[test]
+fn m10_portfolio_margin_charges_cleared_im_on_the_stated_ccp_exposure_base() {
+    // End to end: a cleared netting set with a stated USD 10m CCP exposure
+    // base. LCH SwapClear's conservative proxy rate is 2%, so IM is 200,000.
+    // The stated SIMM delta must not enter a cleared netting set.
+    let as_of = date!(2024 - 01 - 01);
+    let mut trade = stated_trade("irs-1", NettingSetId::cleared("LCH"), 9_999_999.0, 0);
+    trade.exposure_base = Some(Money::from((10_000_000_i64, Currency::USD)));
     let portfolio = Portfolio::builder("portfolio")
         .base_currency(Currency::USD)
         .as_of(as_of)
         .entity(Entity::new(DUMMY_ENTITY_ID))
-        .position(position)
+        .position(stated_position(trade))
         .build()
-        .expect("portfolio should build");
+        .unwrap();
     let result = portfolio_margin(
         &portfolio,
         &MarketContext::new(),
         as_of,
-        &finstack_quant_core::FxHashMap::default(),
+        &FxHashMap::default(),
     )
-    .expect("M-10: cleared IM should calculate from CCP exposure base");
-    let netting_set = result
-        .by_netting_set
-        .get(&NettingSetId::cleared("LCH"))
-        .expect("M-10: cleared netting set should be present");
-
-    assert_eq!(netting_set.im_methodology, ImMethodology::ClearingHouse);
+    .unwrap();
     assert!(
-        (netting_set.initial_margin.amount() - expected_im).abs() < 1e-9,
-        "M-10: cleared IM should use CCP calculator, expected {expected_im}, got {}",
-        netting_set.initial_margin.amount()
+        result.degraded_positions.is_empty(),
+        "{:?}",
+        result.degraded_positions
+    );
+    let net = &result.by_netting_set[&NettingSetId::cleared("LCH")];
+    assert_eq!(net.im_methodology, ImMethodology::ClearingHouse);
+    assert_eq!(
+        net.initial_margin,
+        Money::from((200_000_i64, Currency::USD))
+    );
+    assert_eq!(
+        result.total_initial_margin,
+        Money::from((200_000_i64, Currency::USD))
     );
 }

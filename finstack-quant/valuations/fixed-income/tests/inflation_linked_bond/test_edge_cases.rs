@@ -219,9 +219,9 @@ fn test_extreme_deflation() {
     // Act
     let pv = ilb.value(&ctx, as_of).unwrap();
 
-    // Assert - with no deflation protection, value should be significantly reduced
-    assert!(pv.amount() > 0.0);
-    assert!(pv.amount() < ilb.notional.amount() * 0.5);
+    // Offline semiannual ACT/ACT ISDA cashflows at the flat CPI level,
+    // independently discounted with Hagan–West USD forwards.
+    assert!((pv.amount() - 330_770.831_928_219_36).abs() < 1e-7, "{pv}");
 }
 
 #[test]
@@ -255,8 +255,8 @@ fn test_extreme_inflation() {
     // Act
     let pv = ilb.value(&ctx, as_of).unwrap();
 
-    // Assert - value should be much higher due to inflation adjustment
-    assert!(pv.amount() > ilb.notional.amount() * 2.0);
+    // Same independent schedule with CPI of 1,000 and base CPI 100.
+    assert!((pv.amount() - 9_923_124.957_846_582).abs() < 1e-7, "{pv}");
 }
 
 #[test]

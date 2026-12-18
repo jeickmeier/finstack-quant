@@ -45,24 +45,8 @@ fn test_dv01_long_vs_short() {
     let (as_of, start, end) = standard_dates();
     let market = build_standard_market(as_of, 0.05);
 
-    let long = create_custom_future(
-        "LONG",
-        1_000_000.0,
-        start,
-        start,
-        end,
-        97.50,
-        Position::Long,
-    );
-    let short = create_custom_future(
-        "SHORT",
-        1_000_000.0,
-        start,
-        start,
-        end,
-        97.50,
-        Position::Short,
-    );
+    let long = create_custom_future("LONG", 1.0, start, start, end, 97.50, Position::Long);
+    let short = create_custom_future("SHORT", 1.0, start, start, end, 97.50, Position::Short);
 
     let result_long = long
         .price_with_metrics(
@@ -84,12 +68,15 @@ fn test_dv01_long_vs_short() {
     let dv01_long = *result_long.measures.get("dv01").unwrap();
     let dv01_short = *result_short.measures.get("dv01").unwrap();
 
-    // Long and short should have opposite signs
+    // Signed dollar sensitivity of one contract to a 1 bp central
+    // move of the 5% continuous ACT/360 projection, 92-day tenor.
     assert!(
-        (dv01_long + dv01_short).abs() < 1e-6,
-        "Long and short DV01 should offset: {} vs {}",
-        dv01_long,
-        dv01_short
+        (dv01_long - (-25.321_494_060_046_827)).abs() < 1e-6,
+        "{dv01_long}"
+    );
+    assert!(
+        (dv01_short - 25.321_494_060_046_827).abs() < 1e-6,
+        "{dv01_short}"
     );
 }
 
@@ -98,24 +85,8 @@ fn test_dv01_multiple_contracts() {
     let (as_of, start, end) = standard_dates();
     let market = build_standard_market(as_of, 0.05);
 
-    let single = create_custom_future(
-        "SINGLE",
-        1_000_000.0,
-        start,
-        start,
-        end,
-        97.50,
-        Position::Long,
-    );
-    let double = create_custom_future(
-        "DOUBLE",
-        2_000_000.0,
-        start,
-        start,
-        end,
-        97.50,
-        Position::Long,
-    );
+    let single = create_custom_future("SINGLE", 1.0, start, start, end, 97.50, Position::Long);
+    let double = create_custom_future("DOUBLE", 2.0, start, start, end, 97.50, Position::Long);
 
     let result_single = single
         .price_with_metrics(
@@ -137,12 +108,13 @@ fn test_dv01_multiple_contracts() {
     let dv01_single = *result_single.measures.get("dv01").unwrap();
     let dv01_double = *result_double.measures.get("dv01").unwrap();
 
-    // Should scale linearly (allow for small rounding differences)
     assert!(
-        (dv01_double - 2.0 * dv01_single).abs() < 0.02,
-        "DV01 should scale with contracts: {} vs {}",
-        dv01_double,
-        2.0 * dv01_single
+        (dv01_single - (-25.321_494_060_046_827)).abs() < 1e-6,
+        "{dv01_single}"
+    );
+    assert!(
+        (dv01_double - (-50.642_988_120_093_654)).abs() < 1e-6,
+        "{dv01_double}"
     );
 }
 
@@ -156,7 +128,7 @@ fn test_dv01_near_vs_far() {
 
     let near = create_custom_future(
         "NEAR",
-        1_000_000.0,
+        1.0,
         near_start,
         near_start,
         near_end,
@@ -165,7 +137,7 @@ fn test_dv01_near_vs_far() {
     );
     let far = create_custom_future(
         "FAR",
-        1_000_000.0,
+        1.0,
         far_start,
         far_start,
         far_end,
@@ -203,24 +175,8 @@ fn test_theta_long_vs_short() {
     let (as_of, start, end) = standard_dates();
     let market = build_standard_market(as_of, 0.05);
 
-    let long = create_custom_future(
-        "LONG",
-        1_000_000.0,
-        start,
-        start,
-        end,
-        97.50,
-        Position::Long,
-    );
-    let short = create_custom_future(
-        "SHORT",
-        1_000_000.0,
-        start,
-        start,
-        end,
-        97.50,
-        Position::Short,
-    );
+    let long = create_custom_future("LONG", 1.0, start, start, end, 97.50, Position::Long);
+    let short = create_custom_future("SHORT", 1.0, start, start, end, 97.50, Position::Short);
 
     let result_long = long
         .price_with_metrics(
@@ -242,13 +198,9 @@ fn test_theta_long_vs_short() {
     let theta_long = *result_long.measures.get("theta").unwrap();
     let theta_short = *result_short.measures.get("theta").unwrap();
 
-    // Should be opposite signs
-    assert!(
-        (theta_long + theta_short).abs() < 1e-6,
-        "Long and short theta should offset: {} vs {}",
-        theta_long,
-        theta_short
-    );
+    // No cash margin change after a one-day roll on flat curves.
+    assert!(theta_long.abs() < 1e-8, "{theta_long}");
+    assert!(theta_short.abs() < 1e-8, "{theta_short}");
 }
 
 #[test]
@@ -290,11 +242,13 @@ fn test_bucketed_dv01_metric() {
         )
         .unwrap();
 
-    // BucketedDv01 should be present
-    if result.measures.contains_key("bucketed_dv01") {
-        let bucketed = *result.measures.get("bucketed_dv01").unwrap();
-        assert!(bucketed.is_finite());
-    }
+    assert!(result.measures[MetricId::BucketedDv01.as_str()].is_finite());
+    assert!(
+        result
+            .measures
+            .keys()
+            .any(|key| key.as_str().starts_with("bucketed_dv01::"))
+    );
 }
 
 #[test]
@@ -305,15 +259,7 @@ fn test_metrics_with_very_short_tau() {
     // Very short tau (1 day)
     let start = time::macros::date!(2024 - 07 - 01);
     let end = time::macros::date!(2024 - 07 - 02);
-    let future = create_custom_future(
-        "SHORT_TAU",
-        1_000_000.0,
-        start,
-        start,
-        end,
-        97.50,
-        Position::Long,
-    );
+    let future = create_custom_future("SHORT_TAU", 1.0, start, start, end, 97.50, Position::Long);
 
     let result = future
         .price_with_metrics(

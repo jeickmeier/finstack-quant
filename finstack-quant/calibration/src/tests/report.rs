@@ -122,7 +122,7 @@ fn rms_residual_computation_is_correct() {
     let diag = CalibrationDiagnostics::from_residuals(&residuals);
 
     // RMS of [3.0, 4.0] = sqrt((9 + 16) / 2) = sqrt(12.5) = 3.5355...
-    let expected_rms = (12.5_f64).sqrt();
+    let expected_rms = 3.535_533_905_932_737_8;
     assert!(
         (diag.rms_residual - expected_rms).abs() < 1e-12,
         "Expected RMS {expected_rms}, got {}",
@@ -210,8 +210,7 @@ fn report_with_diagnostics_roundtrip() {
 #[test]
 fn small_penalty_residual_not_recognized_without_explicit_flag() {
     // Simulate a tiny bound violation: d=1e-4, penalty = PENALTY * d/(1+d) ≈ 100.
-    let d = 1e-4_f64;
-    let small_penalty = PENALTY * (d / (1.0 + d));
+    let small_penalty = 99.990_000_999_9;
 
     // Verify this value is below the threshold (confirming the gap exists).
     assert!(
@@ -255,8 +254,7 @@ fn small_penalty_residual_not_recognized_without_explicit_flag() {
 /// and flag the calibration as having penalty residuals.
 #[test]
 fn explicit_has_penalty_flag_overrides_threshold_detection() {
-    let d = 1e-4_f64;
-    let small_penalty = PENALTY * (d / (1.0 + d));
+    let small_penalty = 99.990_000_999_9;
 
     let mut residuals = BTreeMap::new();
     residuals.insert("quote_1Y".to_string(), 1e-10);

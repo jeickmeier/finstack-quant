@@ -68,8 +68,8 @@ fn flat_discount_curve(base: Date) -> DiscountCurve {
         .base_date(base)
         .knots(vec![
             (0.0, 1.0),
-            (1.0, (-0.04_f64).exp()),
-            (5.0, (-0.2_f64).exp()),
+            (1.0, 0.960_789_439_152_323_2),
+            (5.0, 0.818_730_753_077_981_8),
         ])
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)

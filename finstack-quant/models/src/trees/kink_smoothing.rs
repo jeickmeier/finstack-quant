@@ -301,8 +301,8 @@ mod tests {
         let mut min_values = exercise;
         smoothed_min(&mut min_values, &hold);
         for i in 0..hold.len() {
-            assert_eq!(max_values[i].to_bits(), hold[i].max(exercise[i]).to_bits());
-            assert_eq!(min_values[i].to_bits(), exercise[i].min(hold[i]).to_bits());
+            assert_eq!(max_values[i].to_bits(), hold[i].to_bits());
+            assert_eq!(min_values[i].to_bits(), exercise[i].to_bits());
         }
 
         let mut all_exercise = exercise;
@@ -312,64 +312,50 @@ mod tests {
         }
     }
 
-    /// Sweep the root of a linear difference of slope 2 over [-1, 1] on the
-    /// nodes x = -2..=2 and return, per crossing position, the corrections
-    /// added to the plain max. The outer nodes keep the crossing interior.
-    fn linear_sweep() -> Vec<(f64, [f64; 5])> {
-        let slope = 2.0;
-        (0..=400)
-            .map(|step| {
-                let root = -1.0 + f64::from(step) / 200.0;
-                let exercise: Vec<f64> = [-2.0, -1.0, 0.0, 1.0, 2.0]
-                    .iter()
-                    .map(|x| slope * (x - root))
-                    .collect();
-                let mut values = vec![0.0; 5];
-                smoothed_max(&mut values, &exercise);
-                let mut corrections = [0.0; 5];
-                for i in 0..5 {
-                    corrections[i] = values[i] - exercise[i].max(0.0);
-                }
-                (root, corrections)
-            })
-            .collect()
+    // Five lattice nodes per block. The two rational-arithmetic worksheets
+    // store the input followed by two independent output vectors.
+    fn rows(data: &str) -> impl Iterator<Item = [f64; 15]> {
+        data.lines().map(|line| {
+            line.split_whitespace()
+                .map(|v| v.parse::<f64>().unwrap())
+                .collect::<Vec<_>>()
+                .try_into()
+                .expect("three node vectors")
+        })
     }
 
+    /// Linear exercise ramps of slope two. The root sweeps [-1,1] in 1/200
+    /// steps. Independent exact positive-part integrals on unit cells and
+    /// linearly apportioned Euler–Maclaurin weights yield the correction
+    /// vector and final maximum. The per-segment mean correction is 1/240000.
     #[test]
-    fn total_correction_is_the_euler_maclaurin_kink_term() {
-        for (root, corrections) in linear_sweep() {
-            // Crossing position within its segment, measured from the left node.
-            let theta = root - root.floor();
-            let expected = 2.0 * (0.5 * (theta - 0.5) * (theta - 0.5) - 1.0 / 24.0);
-            let total: f64 = corrections.iter().sum();
-            assert!(
-                (total - expected).abs() < 1e-13,
-                "root {root}: total correction {total} vs {expected}"
-            );
-        }
-    }
-
-    #[test]
-    fn correction_has_zero_mean_and_varies_continuously_with_the_crossing() {
-        let sweep = linear_sweep();
-        // One full segment: crossings in [0, 1), 200 equally spaced samples.
-        let segment: Vec<f64> = sweep
-            .iter()
-            .filter(|(root, _)| (0.0..1.0).contains(root))
-            .map(|(_, corrections)| corrections.iter().sum::<f64>())
-            .collect();
-        let mean = segment.iter().sum::<f64>() / segment.len() as f64;
-        assert!(mean.abs() < 1e-5, "mean correction {mean}");
-
-        for pair in sweep.windows(2) {
-            for node in 0..5 {
-                let jump: f64 = pair[1].1[node] - pair[0].1[node];
+    fn linear_crossings_match_exact_cell_integrals() {
+        let data = include_str!("tests/kink_ramp.txt");
+        assert_eq!(data.lines().count(), 401);
+        let mut previous: Option<[f64; 5]> = None;
+        for (index, row) in rows(data).enumerate() {
+            let exercise = &row[..5];
+            let corrections = kink_corrections(exercise);
+            let mut values = [0.; 5];
+            smoothed_max(&mut values, exercise);
+            for (actual, target) in corrections.iter().zip(&row[5..10]) {
                 assert!(
-                    jump.abs() < 0.01,
-                    "node {node} jumps by {jump} at root {}",
-                    pair[1].0
+                    (actual - target).abs() < 1e-14,
+                    "row {index}: {actual} vs {target}"
                 );
             }
+            for (actual, target) in values.iter().zip(&row[10..]) {
+                assert!(
+                    (actual - target).abs() < 1e-14,
+                    "row {index}: {actual} vs {target}"
+                );
+            }
+            if let Some(before) = previous {
+                for (now, then) in corrections.iter().zip(before) {
+                    assert!((now - then).abs() < 0.01, "row {index}: {then} -> {now}");
+                }
+            }
+            previous = Some(corrections.as_slice().try_into().unwrap());
         }
     }
 
@@ -379,11 +365,12 @@ mod tests {
         // it to round-off deep in the money. Whichever way round-off sets the
         // sign there, the result is the plain maximum to that precision.
         let exercise = [100.0_f64, 110.0, 121.0, 133.1, 146.41];
-        for noise in [-3e-13_f64, 0.0, 3e-13] {
-            let mut hold = [100.9_f64, 110.15, 121.0, 133.1, 146.41];
-            hold[2] -= noise;
-            hold[3] += noise;
-            let plain: Vec<f64> = hold.iter().zip(exercise).map(|(h, e)| h.max(e)).collect();
+        let plain = [100.9, 110.15, 121.0, 133.1, 146.41];
+        for mut hold in [
+            [100.9, 110.15, 121.0000000000003, 133.0999999999997, 146.41],
+            plain,
+            [100.9, 110.15, 120.9999999999997, 133.1000000000003, 146.41],
+        ] {
             smoothed_max(&mut hold, &exercise);
             for (value, expected) in hold.iter().zip(plain) {
                 assert!((value - expected).abs() < 1e-12, "{value} vs {expected}");
@@ -397,27 +384,38 @@ mod tests {
         // same from node 2 on. Round-off on the tied nodes must not move the
         // kink that sits where the tie begins.
         let exercise = [900.0_f64, 1100.0, 1300.0, 1500.0, 1700.0];
-        let reference = {
-            let mut hold = [1046.0_f64, 1097.25, 1300.0, 1500.0, 1700.0];
-            smoothed_max(&mut hold, &exercise);
-            hold
-        };
-        for noise in [
-            [4.5e-13_f64, 0.0, -4.5e-13],
-            [-4.5e-13, 4.5e-13, 0.0],
-            [0.0, -9e-13, 4.5e-13],
+        // Analytic crossing fractions 146/148.75 and 1. The clipped rise
+        // at each side of the isolated positive node is 2.75.
+        let reference = [
+            1045.9978816526611,
+            1100.2063347986252,
+            1300.2291666666667,
+            1500.,
+            1700.,
+        ];
+        for mut hold in [
+            [1046., 1097.25, 1300., 1500., 1700.],
+            [
+                1046.,
+                1097.25,
+                1300.0000000000005,
+                1500.,
+                1699.9999999999995,
+            ],
+            [
+                1046.,
+                1097.25,
+                1299.9999999999995,
+                1500.0000000000005,
+                1700.,
+            ],
+            [1046., 1097.25, 1300., 1499.999999999999, 1700.0000000000005],
         ] {
-            let mut hold = [1046.0_f64, 1097.25, 1300.0, 1500.0, 1700.0];
-            for (value, shift) in hold[2..].iter_mut().zip(noise) {
-                *value += shift;
-            }
             smoothed_max(&mut hold, &exercise);
             for (value, expected) in hold.iter().zip(reference) {
                 assert!((value - expected).abs() < 1e-11, "{value} vs {expected}");
             }
         }
-        // The kink at the start of the tie is corrected, not ignored.
-        assert!((reference[1] - 1100.0).abs() > 1e-3 || (reference[2] - 1300.0).abs() > 1e-3);
     }
 
     #[test]
@@ -426,7 +424,7 @@ mod tests {
         let cap = [0.0_f64; 4];
         let mut capped = hold;
         smoothed_min(&mut capped, &cap);
-        let mut floored: Vec<f64> = hold.iter().map(|v| -v).collect();
+        let mut floored = [-0.4, -0.1, 0.3, 0.9];
         smoothed_max(&mut floored, &cap);
         for i in 0..hold.len() {
             assert!((capped[i] + floored[i]).abs() < 1e-15);
@@ -436,7 +434,7 @@ mod tests {
         // segment, blended to 0.325: node 1 nets 0.325 * (1/32 - 3/96) = 0
         // and node 2 gives back 0.325 * (1/4) / 24.
         assert!(capped[1].abs() < 1e-15);
-        assert!((capped[2] - (-0.3 + 0.325 * 0.25 / 24.0)).abs() < 1e-15);
+        assert!((capped[2] + 0.29661458333333335).abs() < 1e-15);
         assert_eq!(capped[0].to_bits(), 0.0_f64.to_bits());
         assert_eq!(capped[3].to_bits(), (-0.9_f64).to_bits());
     }
@@ -449,72 +447,59 @@ mod tests {
         smoothed_min(&mut capped, &price);
         let mut called = hold;
         smoothed_call(&mut called, &price, &[0.0; 5]);
-        for (a, b) in capped.iter().zip(called) {
+        // Cell integration at crossing fractions .2 and .9, with edge fade.
+        let expected = [0., 0.04615, -0.29725, -0.8991666666666667, 0.0915];
+        for ((a, b), target) in capped.iter().zip(called).zip(expected) {
+            assert!((a - target).abs() < 1e-15);
             assert_eq!(a.to_bits(), b.to_bits());
         }
     }
 
-    /// Hold values `100 + 2 (x - root)` on the nodes x = -2..=2, called at 100
-    /// with the given friction once they exceed `100 + friction`.
-    fn called_level(root: f64, friction: f64) -> [f64; 5] {
-        let mut values = [-2.0_f64, -1.0, 0.0, 1.0, 2.0].map(|x| 100.0 + 2.0 * (x - root));
-        smoothed_call(&mut values, &[100.0; 5], &[friction; 5]);
-        values
-    }
-
+    /// Five hold values, five caps and five issuer-call values at 2,401
+    /// crossings. Exact rational integration of the positive ramp and the
+    /// three-unit step on unit cells, with the half-cell boundary taper.
+    /// The dense grid includes every point of the original 1,201-case sweep.
     #[test]
-    fn friction_drops_the_value_over_the_part_of_each_cell_beyond_the_threshold() {
-        let friction = 3.0;
-        // The threshold 100 + friction is crossed at x = root + friction / 2.
-        for step in 0..=1200 {
-            let root = -4.5 + f64::from(step) / 200.0;
-            let crossing = root + friction / 2.0;
-            // The same level capped at the threshold, without the drop.
-            let mut capped = [-2.0_f64, -1.0, 0.0, 1.0, 2.0].map(|x| 100.0 + 2.0 * (x - root));
-            smoothed_min(&mut capped, &[100.0 + friction; 5]);
-            let dropped: f64 = called_level(root, friction)
-                .iter()
-                .zip(capped)
-                .map(|(called, capped)| capped - called)
-                .sum();
-            // Length of the cells [-2.5, 2.5] beyond the crossing.
-            let beyond = (2.5 - crossing).clamp(0.0, 5.0);
-            assert!(
-                (dropped - friction * beyond).abs() < 1e-11,
-                "root {root}: dropped {dropped} vs {}",
-                friction * beyond
-            );
-        }
-    }
-
-    #[test]
-    fn a_call_with_friction_moves_continuously_as_the_threshold_crosses_the_level() {
-        let friction = 3.0;
-        let mut previous = called_level(-4.5, friction);
-        for step in 1..=2400 {
-            let root = -4.5 + f64::from(step) / 400.0;
-            let current = called_level(root, friction);
-            for (now, before) in current.iter().zip(previous) {
-                // Hold values move by 0.005 per sample; the jump would be 3.
+    fn issuer_call_matches_cell_integrals_and_is_continuous() {
+        let data = include_str!("tests/kink_call.txt");
+        assert_eq!(data.lines().count(), 2401);
+        let mut previous: Option<[f64; 5]> = None;
+        for (index, row) in rows(data).enumerate() {
+            let mut capped: [f64; 5] = row[..5].try_into().unwrap();
+            let mut called = capped;
+            smoothed_min(&mut capped, &[103.; 5]);
+            smoothed_call(&mut called, &[100.; 5], &[3.; 5]);
+            for (actual, target) in capped.iter().zip(&row[5..10]) {
                 assert!(
-                    (now - before).abs() < 0.02,
-                    "root {root}: {before} -> {now}"
+                    (actual - target).abs() < 1e-12,
+                    "cap row {index}: {actual} vs {target}"
                 );
             }
-            previous = current;
+            for (actual, target) in called.iter().zip(&row[10..]) {
+                assert!(
+                    (actual - target).abs() < 1e-12,
+                    "call row {index}: {actual} vs {target}"
+                );
+            }
+            if let Some(before) = previous {
+                for (now, then) in called.iter().zip(before) {
+                    assert!((now - then).abs() < 0.02, "row {index}: {then} -> {now}");
+                }
+            }
+            previous = Some(called);
         }
     }
 
     #[test]
     fn a_hold_value_that_only_touches_the_threshold_is_not_called() {
-        let mut values = [102.0_f64, 103.0 + 1e-9, 102.0];
+        let mut values = [102., 103.000000001, 102.];
         smoothed_call(&mut values, &[100.0; 3], &[3.0; 3]);
         for (value, hold) in values.iter().zip([102.0, 103.0, 102.0]) {
             assert!((value - hold).abs() < 1e-8, "{value} vs {hold}");
         }
 
         // Round-off around a tie with the threshold decides nothing.
-        let mut tied = [103.0_f64 + 4.5e-13, 103.0 - 4.5e-13, 103.0];
+        let mut tied = [103.00000000000045, 102.99999999999955, 103.];
         smoothed_call(&mut tied, &[100.0; 3], &[3.0; 3]);
         for value in tied {
             assert!((value - 103.0).abs() < 1e-11, "{value}");
@@ -535,7 +520,7 @@ mod tests {
         let mut level = [1.0, 1.0, 1.0, 1.0];
         smoothed_max(&mut level, &[1.0, 1.0, 2.0, 3.0]);
         assert_eq!(level[0], 1.0);
-        assert!((level[1] - (1.0 + 1.0 / 12.0)).abs() < 1e-15);
+        assert!((level[1] - 1.0833333333333333).abs() < 1e-15);
         assert_eq!(level[2], 2.0);
         assert_eq!(level[3], 3.0);
 
@@ -543,8 +528,7 @@ mod tests {
         // reaches the edge node the correction fades out instead of switching
         // off when the edge node stops exercising.
         // The correction shrinks in proportion to the edge node's exercise margin.
-        for edge_exercise in [1.4_f64, 1.01, 1.0001, 1.0] {
-            let bound = 0.2 * (edge_exercise - 1.0);
+        for (edge_exercise, bound) in [(1.4, 0.08), (1.01, 0.002), (1.0001, 0.00002), (1., 0.)] {
             let mut level = [1.0, 1.0, 1.0];
             smoothed_max(&mut level, &[0.0, 0.5, edge_exercise]);
             let plain = [1.0, 1.0, edge_exercise];

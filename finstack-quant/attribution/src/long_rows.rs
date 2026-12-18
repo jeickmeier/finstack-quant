@@ -671,14 +671,15 @@ mod tests {
         assert_eq!(rows[0].explained_pnl, Some(120.0));
         assert_eq!(rows[0].gamma_pnl, Some(1.5));
         assert_eq!(rows[0].move_unit, Some("basis_point"));
-        let explained: f64 = rows.iter().filter_map(|row| row.explained_pnl).sum();
-        assert_eq!(explained, 120.0, "bucket rows carry no P&L");
-        let rebuilt: f64 = rows
-            .iter()
-            .filter(|row| row.tenor_years.is_some())
-            .filter_map(|row| Some(row.sensitivity? * row.market_move?))
-            .sum();
-        assert_eq!(rebuilt, 120.0, "bucket rows rebuild the factor P&L");
+        for (row, tenor, sensitivity, movement) in
+            [(&rows[1], 2.0, -4.0, 10.0), (&rows[2], 5.0, -8.0, -20.0)]
+        {
+            assert_eq!(row.tenor_years, Some(tenor));
+            assert_eq!(row.sensitivity, Some(sensitivity));
+            assert_eq!(row.market_move, Some(movement));
+            assert_eq!(row.explained_pnl, None);
+            assert_eq!(row.gamma_pnl, None);
+        }
     }
 
     /// Audit O1 (S16): the carry's rates/credit split reaches the long view

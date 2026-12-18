@@ -5,8 +5,6 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, create_date};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxProvider};
-use finstack_quant_core::types::Attributes;
 use finstack_quant_portfolio::Portfolio;
 use finstack_quant_portfolio::optimization::{
     CandidatePosition, Constraint, Inequality, MetricExpr, MissingMetricPolicy, Objective,
@@ -15,18 +13,13 @@ use finstack_quant_portfolio::optimization::{
 };
 use finstack_quant_portfolio::position::{Position, PositionUnit};
 use finstack_quant_portfolio::types::Entity;
-use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::rates::deposit::Deposit;
 use finstack_quant_valuations::metrics::MetricId;
-use finstack_quant_valuations::pricer::InstrumentType;
-use finstack_quant_valuations::results::ValuationResult;
-use indexmap::IndexMap;
-use std::any::Any;
 use std::sync::Arc;
 use time::Month;
 
-// Mock market context builder (simplified)
-fn build_mock_market() -> finstack_quant_core::market_data::context::MarketContext {
+// Ten-year discount quote for deposit portfolios
+fn deposit_market() -> finstack_quant_core::market_data::context::MarketContext {
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
 
@@ -71,22 +64,6 @@ pub(crate) fn build_multi_currency_market()
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
 
-    struct StaticFx {
-        rate: f64,
-    }
-
-    impl FxProvider for StaticFx {
-        fn rate(
-            &self,
-            _from: Currency,
-            _to: Currency,
-            _on: Date,
-            _policy: FxConversionPolicy,
-        ) -> finstack_quant_core::Result<f64> {
-            Ok(self.rate)
-        }
-    }
-
     let as_of = create_date(2024, Month::January, 1).unwrap();
     let usd_curve = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
@@ -110,160 +87,145 @@ pub(crate) fn build_multi_currency_market()
         .expect("insert market curve")
         .insert(eur_curve)
         .expect("insert market curve")
-        .insert_fx(FxMatrix::new(Arc::new(StaticFx { rate: 1.2 }), None))
+        .insert_fx(crate::common::fx_matrix(1.2))
 }
 
-#[derive(Clone)]
-pub(crate) struct MetricInstrument {
-    id: String,
-    value: Money,
-    measures: IndexMap<MetricId, f64>,
-    attributes: Attributes,
-    failing_metrics: bool,
+use finstack_quant_valuations::instruments::{equity::spot::Equity, fixed_income::bond::Bond};
+
+pub(super) fn share(id: &str, spot: f64) -> Equity {
+    Equity::new(id, "AAPL", Currency::USD).with_quoted_spot(spot)
 }
 
-finstack_quant_valuations::impl_empty_cashflow_provider!(
-    MetricInstrument,
-    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-);
-
-impl MetricInstrument {
-    pub(crate) fn new(id: &str, value: Money, measures: IndexMap<MetricId, f64>) -> Self {
-        Self {
-            id: id.to_string(),
-            value,
-            measures,
-            attributes: Attributes::new(),
-            failing_metrics: false,
-        }
-    }
-
-    /// The risk batch fails while the PV is still admitted.
-    pub(crate) fn with_failing_metrics(mut self) -> Self {
-        self.failing_metrics = true;
-        self
-    }
+pub(super) fn note(id: &str, face: f64, coupon: f64, curve: &str) -> Bond {
+    Bond::fixed(
+        id,
+        Money::new(face, Currency::USD).unwrap(),
+        finstack_quant_core::types::Rate::from_decimal(coupon).unwrap(),
+        time::macros::date!(2024 - 01 - 02),
+        time::macros::date!(2024 - 07 - 02),
+        finstack_quant_core::dates::StubKind::ShortFront,
+        curve,
+    )
+    .unwrap()
 }
 
-impl Instrument for MetricInstrument {
-    fn includes_valuation_date_cashflows(&self) -> bool {
-        true
+/// Semiannual par issues settle January 2. Each curve has one day of zero carry.
+/// At each adjusted payment date the independent discount factor is the
+/// reciprocal of the compounded semiannual coupon, with ACT/365F knot times.
+pub(super) fn note_market() -> MarketContext {
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    let mut market = crate::common::test_fx_market().unwrap();
+    for (id, dfs) in [
+        (
+            "USD-0",
+            vec![
+                (0.0, 1.0),
+                (0.0027397260273972603, 1.0),
+                (0.5013698630136987, 1.0),
+            ],
+        ),
+        (
+            "USD-1",
+            vec![
+                (0.0, 1.0),
+                (0.0027397260273972603, 1.0),
+                (0.5013698630136987, 0.9950248756218907),
+            ],
+        ),
+        (
+            "USD-3",
+            vec![
+                (0.0, 1.0),
+                (0.0027397260273972603, 1.0),
+                (0.5013698630136987, 0.9852216748768474),
+                (1.0054794520547945, 0.9706617486471404),
+                (1.5013698630136987, 0.9563169937410251),
+                (2.0054794520547947, 0.9421842302867243),
+                (2.5013698630136987, 0.9282603254056399),
+                (3.010958904109589, 0.9145421925178718),
+                (3.5013698630136987, 0.9010267906580018),
+                (4.008219178082192, 0.8877111238009872),
+                (4.506849315068493, 0.874592240198017),
+                (5.008219178082192, 0.8616672317221843),
+            ],
+        ),
+        (
+            "USD-4",
+            vec![
+                (0.0, 1.0),
+                (0.0027397260273972603, 1.0),
+                (0.5013698630136987, 0.9803921568627451),
+            ],
+        ),
+        (
+            "USD-5",
+            vec![
+                (0.0, 1.0),
+                (0.0027397260273972603, 1.0),
+                (0.5013698630136987, 0.9756097560975611),
+                (1.0054794520547945, 0.9518143961927426),
+                (1.5013698630136987, 0.928599410919749),
+                (2.0054794520547947, 0.9059506447997552),
+                (2.5013698630136987, 0.8838542876095173),
+                (3.010958904109589, 0.8622968659605047),
+                (3.5013698630136987, 0.8412652350834193),
+                (4.008219178082192, 0.8207465708130921),
+                (4.506849315068493, 0.8007283617688704),
+                (5.008219178082192, 0.7811984017257273),
+            ],
+        ),
+        (
+            "USD-7",
+            vec![
+                (0.0, 1.0),
+                (0.0027397260273972603, 1.0),
+                (0.5013698630136987, 0.9661835748792271),
+            ],
+        ),
+        (
+            "USD-8",
+            vec![
+                (0.0, 1.0),
+                (0.0027397260273972603, 1.0),
+                (0.5013698630136987, 0.9615384615384615),
+                (1.0054794520547945, 0.9245562130177514),
+                (1.5013698630136987, 0.8889963586709148),
+                (2.0054794520547947, 0.8548041910297257),
+                (2.5013698630136987, 0.8219271067593517),
+                (3.010958904109589, 0.7903145257301458),
+                (3.5013698630136987, 0.7599178132020632),
+                (4.008219178082192, 0.7306902050019839),
+                (4.506849315068493, 0.7025867355788306),
+                (5.008219178082192, 0.6755641688257986),
+            ],
+        ),
+        (
+            "USD-10",
+            vec![
+                (0.0, 1.0),
+                (0.0027397260273972603, 1.0),
+                (0.5013698630136987, 0.9523809523809523),
+            ],
+        ),
+    ] {
+        market = market
+            .insert(
+                DiscountCurve::builder(id)
+                    .base_date(crate::common::base_date())
+                    .knots(dfs)
+                    .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+                    .day_count(DayCount::Act365F)
+                    .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+                    .build()
+                    .unwrap(),
+            )
+            .unwrap();
     }
-    /// Test mock: reads no market data.
-    fn market_dependencies(
-        &self,
-    ) -> finstack_quant_core::Result<finstack_quant_valuations::instruments::MarketDependencies>
-    {
-        Ok(finstack_quant_valuations::instruments::MarketDependencies::new())
-    }
-
-    fn id(&self) -> &str {
-        &self.id
-    }
-
-    fn key(&self) -> InstrumentType {
-        InstrumentType::Basket
-    }
-
-    fn applicable_metrics(
-        &self,
-        menu: &[MetricId],
-        _registry: &finstack_quant_valuations::metrics::MetricRegistry,
-    ) -> Vec<MetricId> {
-        // The mock computes the measures it carries; a failing one is asked
-        // for the whole menu, so its batch has something to fail.
-        menu.iter()
-            .filter(|id| self.failing_metrics || self.measures.contains_key(*id))
-            .cloned()
-            .collect()
-    }
-
-    fn metric_basis(
-        &self,
-        registry: &finstack_quant_valuations::metrics::MetricRegistry,
-        id: &MetricId,
-    ) -> Option<finstack_quant_valuations::metrics::MetricBasis> {
-        use finstack_quant_valuations::metrics::{MetricAggregation, MetricBasis, ShockBasis};
-        // The mock publishes outputs a bond would: declare them as the bond
-        // calculators do. Greeks are size-linear: a factor-qualified one is a
-        // quantity of that factor, an unqualified one has no portfolio sum.
-        if [MetricId::Delta, MetricId::Gamma, MetricId::Vega].contains(&id.base()) {
-            let aggregation = if id.as_str().contains("::") {
-                MetricAggregation::FactorQuantity
-            } else {
-                MetricAggregation::PositionOnly
-            };
-            return Some(MetricBasis::new(aggregation, ShockBasis::None));
-        }
-        registry.declared_basis(id, InstrumentType::Bond)
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
-        self
-    }
-
-    fn attributes(&self) -> &Attributes {
-        &self.attributes
-    }
-
-    fn attributes_mut(&mut self) -> &mut Attributes {
-        &mut self.attributes
-    }
-
-    fn clone_box(&self) -> Box<dyn Instrument> {
-        Box::new(self.clone())
-    }
-
-    fn base_value(
-        &self,
-        _curves: &MarketContext,
-        _as_of: Date,
-    ) -> finstack_quant_core::Result<Money> {
-        Ok(self.value)
-    }
-
-    fn price_with_metrics(
-        &self,
-        _curves: &MarketContext,
-        as_of: Date,
-        metrics: &[MetricId],
-        _options: finstack_quant_valuations::instruments::PricingOptions,
-    ) -> std::result::Result<ValuationResult, finstack_quant_valuations::pricer::PricingError> {
-        let mut result = ValuationResult::stamped(self.id(), as_of, self.value);
-        if self.failing_metrics {
-            // PV is admitted; the risk batch fails as a whole and is withheld.
-            result.metric_failure = Some(Box::new(
-                finstack_quant_valuations::results::MetricFailure {
-                    metric_id: None,
-                    withheld_metrics: metrics.to_vec(),
-                    cause: finstack_quant_core::ErrorKind::Validation,
-                    message: "metric pricing fails".to_string(),
-                },
-            ));
-            return Ok(result);
-        }
-        Ok(result.with_measures(self.measures.clone()))
-    }
+    market
 }
 
 fn regression_position(id: &str, value: f64, quantity: f64, unit: PositionUnit) -> Position {
-    Position::new(
-        id,
-        "ENT_A",
-        id,
-        Arc::new(MetricInstrument::new(
-            id,
-            Money::new(value, Currency::USD).unwrap(),
-            IndexMap::new(),
-        )),
-        quantity,
-        unit,
-    )
-    .unwrap()
+    Position::new(id, "ENT_A", id, Arc::new(share(id, value)), quantity, unit).unwrap()
 }
 
 fn regression_portfolio(positions: Vec<Position>) -> finstack_quant_portfolio::Portfolio {
@@ -288,11 +250,7 @@ fn candidate_position_id_must_not_collide_with_existing_holdings() {
     let candidate = CandidatePosition::new(
         "COLLISION",
         "ENT_A",
-        Arc::new(MetricInstrument::new(
-            "NEW_INSTRUMENT",
-            Money::new(100.0, Currency::USD).unwrap(),
-            IndexMap::new(),
-        )),
+        Arc::new(share("NEW_INSTRUMENT", 100.0)),
         PositionUnit::Units,
     );
     let problem = PortfolioOptimizationProblem::new(
@@ -303,7 +261,7 @@ fn candidate_position_id_must_not_collide_with_existing_holdings() {
         }),
     )
     .with_trade_universe(TradeUniverse::default().with_candidate(candidate));
-    let error = optimize(&problem, &MarketContext::new(), &FinstackConfig::default())
+    let error = optimize(&problem, &note_market(), &FinstackConfig::default())
         .expect_err("candidate ID collision must fail before solving");
     assert!(error.to_string().contains("COLLISION"));
     assert!(error.to_string().contains("already exists"));
@@ -330,7 +288,7 @@ fn held_zero_and_tiny_pv_positions_retain_exact_quantities() {
         .with_trade_universe(TradeUniverse::filtered(PositionFilter::ByPositionIds(
             vec!["TRADEABLE".into()],
         )));
-        let result = optimize(&problem, &MarketContext::new(), &FinstackConfig::default()).unwrap();
+        let result = optimize(&problem, &note_market(), &FinstackConfig::default()).unwrap();
         assert!(result.status.is_feasible());
         assert_eq!(result.implied_quantities["HELD"], quantity);
         assert!(result.to_trade_list().is_empty());
@@ -351,9 +309,10 @@ fn held_zero_and_tiny_pv_positions_retain_exact_quantities() {
 
 #[test]
 fn trade_direction_follows_quantity_changes_for_shorts_and_negative_pv() {
-    for (multiplier, expected_direction) in
-        [(2.0, TradeDirection::Sell), (0.5, TradeDirection::Buy)]
-    {
+    for (multiplier, expected_direction, expected_trade) in [
+        (2.0, TradeDirection::Sell, -10.0),
+        (0.5, TradeDirection::Buy, 5.0),
+    ] {
         let portfolio = regression_portfolio(vec![regression_position(
             "SHORT",
             100.0,
@@ -369,15 +328,23 @@ fn trade_direction_follows_quantity_changes_for_shorts_and_negative_pv() {
         );
         problem.weighting = WeightingScheme::UnitScaling;
         problem.constraints = vec![Constraint::Budget { rhs: multiplier }];
-        let result = optimize(&problem, &MarketContext::new(), &FinstackConfig::default()).unwrap();
+        let result = optimize(&problem, &note_market(), &FinstackConfig::default()).unwrap();
         let trades = result.to_trade_list();
         assert_eq!(trades.len(), 1);
         assert_eq!(trades[0].direction, expected_direction);
-        assert_eq!(trades[0].delta_quantity, -10.0 * multiplier + 10.0);
+        assert_eq!(trades[0].delta_quantity, expected_trade);
     }
 
     let portfolio = regression_portfolio(vec![
-        regression_position("LIABILITY", -100.0, 1.0, PositionUnit::Units),
+        Position::new(
+            "LIABILITY",
+            "ENT_A",
+            "LIABILITY",
+            Arc::new(share("LIABILITY", 100.0).with_quantity(-1.0)),
+            1.0,
+            PositionUnit::Units,
+        )
+        .unwrap(),
         regression_position("ASSET", 200.0, 1.0, PositionUnit::Units),
     ]);
     // Close the negative-PV liability explicitly (a [0, 0] bound replaces its
@@ -396,7 +363,7 @@ fn trade_direction_follows_quantity_changes_for_shorts_and_negative_pv() {
         min: 0.0,
         max: 0.0,
     });
-    let result = optimize(&problem, &MarketContext::new(), &FinstackConfig::default()).unwrap();
+    let result = optimize(&problem, &note_market(), &FinstackConfig::default()).unwrap();
     let trades = result.to_trade_list();
     let liability_trade = trades
         .iter()
@@ -410,18 +377,14 @@ fn trade_direction_follows_quantity_changes_for_shorts_and_negative_pv() {
 fn exclude_freezes_missing_attributes_and_custom_keys_in_objectives_and_bounds() {
     for metric in [
         PerPositionMetric::Attribute("score".into()),
-        PerPositionMetric::CustomKey("custom_score".into()),
+        PerPositionMetric::CustomKey("ytm".into()),
     ] {
         for use_bound in [false, true] {
             let scored = Position::new(
                 "SCORED",
                 "ENT_A",
                 "SCORED",
-                Arc::new(MetricInstrument::new(
-                    "SCORED",
-                    Money::new(100.0, Currency::USD).unwrap(),
-                    IndexMap::from([(MetricId::custom("custom_score"), 1.0)]),
-                )),
+                Arc::new(note("SCORED", 100.0, 0.1, "USD-10")),
                 1.0,
                 PositionUnit::Units,
             )
@@ -451,11 +414,10 @@ fn exclude_freezes_missing_attributes_and_custom_keys_in_objectives_and_bounds()
                         filter: None,
                     },
                     op: Inequality::Ge,
-                    rhs: 0.5,
+                    rhs: 0.01,
                 });
             }
-            let result =
-                optimize(&problem, &MarketContext::new(), &FinstackConfig::default()).unwrap();
+            let result = optimize(&problem, &note_market(), &FinstackConfig::default()).unwrap();
             assert!(result.status.is_feasible());
             assert_eq!(result.optimal_weights["MISSING"], 0.5);
             assert_eq!(result.implied_quantities["MISSING"], 1.0);
@@ -469,11 +431,7 @@ fn exclude_missing_inputs_only_freeze_positions_matching_expression_filters() {
         "SCORED",
         "ENT_A",
         "SCORED",
-        Arc::new(MetricInstrument::new(
-            "SCORED",
-            Money::new(100.0, Currency::USD).unwrap(),
-            IndexMap::from([(MetricId::custom("custom_score"), 1.0)]),
-        )),
+        Arc::new(note("SCORED", 100.0, 0.1, "USD-10")),
         1.0,
         PositionUnit::Units,
     )
@@ -498,18 +456,18 @@ fn exclude_missing_inputs_only_freeze_positions_matching_expression_filters() {
     problem.constraints.push(Constraint::MetricBound {
         label: None,
         metric: MetricExpr::WeightedSum {
-            metric: PerPositionMetric::CustomKey("custom_score".into()),
+            metric: PerPositionMetric::CustomKey("ytm".into()),
             filter: Some(PositionFilter::ByPositionIds(vec!["SCORED".into()])),
         },
         op: Inequality::Ge,
         rhs: 0.0,
     });
-    let result = optimize(&problem, &MarketContext::new(), &FinstackConfig::default()).unwrap();
+    let result = optimize(&problem, &note_market(), &FinstackConfig::default()).unwrap();
     assert!(result.status.is_feasible());
-    assert!((result.optimal_weights["MISSING"] - 1.0 / 3.0).abs() < 1e-12);
+    assert!((result.optimal_weights["MISSING"] - 0.3333333333333333).abs() < 1e-12);
     assert_eq!(result.implied_quantities["MISSING"], 1.0);
     assert_eq!(result.optimal_weights["OUTSIDE"], 0.0);
-    assert!((result.optimal_weights["SCORED"] - 2.0 / 3.0).abs() < 1e-12);
+    assert!((result.optimal_weights["SCORED"] - 0.6666666666666666).abs() < 1e-12);
 }
 
 #[test]
@@ -579,7 +537,7 @@ fn test_notional_weighting() -> Result<(), Box<dyn std::error::Error>> {
     );
     problem.weighting = WeightingScheme::NotionalWeight;
 
-    let market = build_mock_market();
+    let market = deposit_market();
     let config = FinstackConfig::default();
 
     let result = optimize(&problem, &market, &config)?;
@@ -649,7 +607,7 @@ fn test_candidate_batching() -> Result<(), Box<dyn std::error::Error>> {
         problem.trade_universe.candidates.push(cand);
     }
 
-    let market = build_mock_market();
+    let market = deposit_market();
     let config = FinstackConfig::default();
 
     let result = optimize(&problem, &market, &config)?;
@@ -663,18 +621,12 @@ fn test_candidate_batching() -> Result<(), Box<dyn std::error::Error>> {
 #[test]
 fn test_missing_metric_exclude_freezes_position_at_current_weight() {
     let as_of = create_date(2024, Month::January, 1).unwrap();
-    let mut rich_measures = IndexMap::new();
-    rich_measures.insert(MetricId::Ytm, 0.08);
 
     let missing_metric = Position::new(
         "POS_MISSING",
         "ENT_A",
         "MISSING",
-        Arc::new(MetricInstrument::new(
-            "MISSING",
-            Money::new(50.0, Currency::USD).expect("valid money fixture"),
-            IndexMap::new(),
-        )),
+        Arc::new(share("MISSING", 50.0)),
         1.0,
         PositionUnit::Units,
     )
@@ -683,11 +635,7 @@ fn test_missing_metric_exclude_freezes_position_at_current_weight() {
         "POS_RICH",
         "ENT_A",
         "RICH",
-        Arc::new(MetricInstrument::new(
-            "RICH",
-            Money::new(50.0, Currency::USD).expect("valid money fixture"),
-            rich_measures,
-        )),
+        Arc::new(note("RICH", 50.0, 0.08, "USD-8")),
         1.0,
         PositionUnit::Units,
     )
@@ -711,7 +659,7 @@ fn test_missing_metric_exclude_freezes_position_at_current_weight() {
     );
     problem.missing_metric_policy = MissingMetricPolicy::Exclude;
 
-    let market = build_mock_market();
+    let market = note_market();
     let config = FinstackConfig::default();
     let result = optimize(&problem, &market, &config)
         .expect("Exclude policy should freeze missing-metric positions");
@@ -735,22 +683,14 @@ fn test_short_candidates_can_take_negative_weights() {
     let short_candidate = CandidatePosition::new(
         "SHORT_CANDIDATE",
         "ENT_A",
-        Arc::new(MetricInstrument::new(
-            "SHORT_CANDIDATE",
-            Money::new(100.0, Currency::USD).expect("valid money fixture"),
-            IndexMap::new(),
-        )),
+        Arc::new(share("SHORT_CANDIDATE", 100.0)),
         PositionUnit::Units,
     )
     .with_max_weight(0.4);
     let long_candidate = CandidatePosition::new(
         "LONG_CANDIDATE",
         "ENT_A",
-        Arc::new(MetricInstrument::new(
-            "LONG_CANDIDATE",
-            Money::new(100.0, Currency::USD).expect("valid money fixture"),
-            IndexMap::new(),
-        )),
+        Arc::new(share("LONG_CANDIDATE", 100.0)),
         PositionUnit::Units,
     )
     .with_min_weight(0.6)
@@ -773,7 +713,7 @@ fn test_short_candidates_can_take_negative_weights() {
     universe.held_filter = Some(PositionFilter::ByPositionIds(vec!["SEED".into()]));
     problem = problem.with_trade_universe(universe);
 
-    let market = build_mock_market();
+    let market = deposit_market();
     let config = FinstackConfig::default();
     let result = optimize(&problem, &market, &config).unwrap();
 
@@ -828,16 +768,8 @@ fn test_short_candidates_can_take_negative_weights() {
 #[test]
 fn m7_existing_short_accepts_negative_weight_bounds() -> Result<(), Box<dyn std::error::Error>> {
     let as_of = create_date(2024, Month::January, 1)?;
-    let long_instrument = Arc::new(MetricInstrument::new(
-        "LONG_INST",
-        Money::new(100.0, Currency::USD).expect("valid money fixture"),
-        IndexMap::new(),
-    ));
-    let short_instrument = Arc::new(MetricInstrument::new(
-        "SHORT_INST",
-        Money::new(100.0, Currency::USD).expect("valid money fixture"),
-        IndexMap::new(),
-    ));
+    let long_instrument = Arc::new(share("LONG_INST", 100.0));
+    let short_instrument = Arc::new(share("SHORT_INST", 100.0));
     let long = Position::new(
         "POS_LONG",
         "ENT_A",
@@ -888,7 +820,7 @@ fn m7_existing_short_accepts_negative_weight_bounds() -> Result<(), Box<dyn std:
         finstack_quant_portfolio::optimization::Constraint::Budget { rhs: 0.5 },
     ];
 
-    let result = optimize(&problem, &MarketContext::new(), &FinstackConfig::default())?;
+    let result = optimize(&problem, &note_market(), &FinstackConfig::default())?;
 
     assert!(
         result.status.is_feasible(),
@@ -918,21 +850,13 @@ fn m8_candidate_entity_filters_apply_to_metric_constraints()
     let non_target = CandidatePosition::new(
         "NON_TARGET_CAND",
         "OTHER",
-        Arc::new(MetricInstrument::new(
-            "NON_TARGET",
-            Money::new(100.0, Currency::USD).expect("valid money fixture"),
-            IndexMap::new(),
-        )),
+        Arc::new(share("NON_TARGET", 100.0)),
         PositionUnit::Units,
     );
     let target = CandidatePosition::new(
         "TARGET_CAND",
         "TARGET",
-        Arc::new(MetricInstrument::new(
-            "TARGET",
-            Money::new(100.0, Currency::USD).expect("valid money fixture"),
-            IndexMap::new(),
-        )),
+        Arc::new(share("TARGET", 100.0)),
         PositionUnit::Units,
     );
     let mut problem = PortfolioOptimizationProblem::new(
@@ -963,7 +887,7 @@ fn m8_candidate_entity_filters_apply_to_metric_constraints()
         },
     );
 
-    let result = optimize(&problem, &MarketContext::new(), &FinstackConfig::default())?;
+    let result = optimize(&problem, &note_market(), &FinstackConfig::default())?;
 
     assert!(
         result.status.is_feasible(),
@@ -979,20 +903,12 @@ fn m8_candidate_entity_filters_apply_to_metric_constraints()
 #[test]
 fn m9_turnover_slack_uses_actual_turnover() -> Result<(), Box<dyn std::error::Error>> {
     let as_of = create_date(2024, Month::January, 1)?;
-    let mut low_measures = IndexMap::new();
-    low_measures.insert(MetricId::Ytm, 0.0);
-    let mut high_measures = IndexMap::new();
-    high_measures.insert(MetricId::Ytm, 0.10);
 
     let low = Position::new(
         "POS_LOW",
         "ENT_A",
         "LOW_INST",
-        Arc::new(MetricInstrument::new(
-            "LOW_INST",
-            Money::new(100.0, Currency::USD).expect("valid money fixture"),
-            low_measures,
-        )),
+        Arc::new(note("LOW_INST", 100.0, 0.0, "USD-0")),
         1.0,
         PositionUnit::Units,
     )?;
@@ -1000,11 +916,7 @@ fn m9_turnover_slack_uses_actual_turnover() -> Result<(), Box<dyn std::error::Er
         "POS_HIGH",
         "ENT_A",
         "HIGH_INST",
-        Arc::new(MetricInstrument::new(
-            "HIGH_INST",
-            Money::new(100.0, Currency::USD).expect("valid money fixture"),
-            high_measures,
-        )),
+        Arc::new(note("HIGH_INST", 100.0, 0.1, "USD-10")),
         1.0,
         PositionUnit::Units,
     )?;
@@ -1030,7 +942,7 @@ fn m9_turnover_slack_uses_actual_turnover() -> Result<(), Box<dyn std::error::Er
         },
     ];
 
-    let result = optimize(&problem, &MarketContext::new(), &FinstackConfig::default())?;
+    let result = optimize(&problem, &note_market(), &FinstackConfig::default())?;
 
     assert!(
         result.status.is_feasible(),
@@ -1060,11 +972,7 @@ fn m9_duplicate_turnover_constraints_are_rejected() -> Result<(), Box<dyn std::e
         "POS_A",
         "ENT_A",
         "A_INST",
-        Arc::new(MetricInstrument::new(
-            "A_INST",
-            Money::new(100.0, Currency::USD).expect("valid money fixture"),
-            IndexMap::new(),
-        )),
+        Arc::new(share("A_INST", 100.0)),
         1.0,
         PositionUnit::Units,
     )?;
@@ -1072,11 +980,7 @@ fn m9_duplicate_turnover_constraints_are_rejected() -> Result<(), Box<dyn std::e
         "POS_B",
         "ENT_A",
         "B_INST",
-        Arc::new(MetricInstrument::new(
-            "B_INST",
-            Money::new(100.0, Currency::USD).expect("valid money fixture"),
-            IndexMap::new(),
-        )),
+        Arc::new(share("B_INST", 100.0)),
         1.0,
         PositionUnit::Units,
     )?;
@@ -1106,7 +1010,7 @@ fn m9_duplicate_turnover_constraints_are_rejected() -> Result<(), Box<dyn std::e
         },
     ];
 
-    let err = optimize(&problem, &MarketContext::new(), &FinstackConfig::default())
+    let err = optimize(&problem, &note_market(), &FinstackConfig::default())
         .expect_err("M-9: duplicate turnover constraints must fail fast");
     assert!(
         err.to_string().contains("M-9") && err.to_string().contains("MaxTurnover"),
@@ -1119,19 +1023,11 @@ fn m9_duplicate_turnover_constraints_are_rejected() -> Result<(), Box<dyn std::e
 fn mo6_filtered_value_weighted_average_metric_bound_uses_filtered_denominator()
 -> Result<(), Box<dyn std::error::Error>> {
     let as_of = create_date(2024, Month::January, 1)?;
-    let mut low_measures = IndexMap::new();
-    low_measures.insert(MetricId::Ytm, 0.0);
-    let mut high_measures = IndexMap::new();
-    high_measures.insert(MetricId::Ytm, 10.0);
     let low = Position::new(
         "POS_LOW",
         "ENT_A",
         "LOW_INST",
-        Arc::new(MetricInstrument::new(
-            "LOW_INST",
-            Money::new(100.0, Currency::USD).expect("valid money fixture"),
-            low_measures,
-        )),
+        Arc::new(note("LOW_INST", 100.0, 0.0, "USD-0")),
         1.0,
         PositionUnit::Units,
     )?;
@@ -1139,11 +1035,7 @@ fn mo6_filtered_value_weighted_average_metric_bound_uses_filtered_denominator()
         "POS_HIGH",
         "ENT_A",
         "HIGH_INST",
-        Arc::new(MetricInstrument::new(
-            "HIGH_INST",
-            Money::new(100.0, Currency::USD).expect("valid money fixture"),
-            high_measures,
-        )),
+        Arc::new(note("HIGH_INST", 100.0, 0.1, "USD-10")),
         1.0,
         PositionUnit::Units,
     )?;
@@ -1174,11 +1066,11 @@ fn mo6_filtered_value_weighted_average_metric_bound_uses_filtered_denominator()
                 ),
             },
             op: finstack_quant_portfolio::optimization::Inequality::Le,
-            rhs: 5.0,
+            rhs: 0.05,
         },
     ];
 
-    let result = optimize(&problem, &MarketContext::new(), &FinstackConfig::default())?;
+    let result = optimize(&problem, &note_market(), &FinstackConfig::default())?;
 
     assert!(
         result.status.is_feasible(),
@@ -1190,7 +1082,7 @@ fn mo6_filtered_value_weighted_average_metric_bound_uses_filtered_denominator()
             .optimal_weights
             .get("POS_HIGH")
             .copied()
-            .unwrap_or_default()
+            .expect("high metric weight must be present")
             .abs()
             < 1e-8,
         "MO-6: filtered average cap should force the high-metric bucket out"
@@ -1213,11 +1105,7 @@ fn mo8_value_weight_existing_zero_pv_position_errors() -> Result<(), Box<dyn std
         "POS_ZERO",
         "ENT_A",
         "ZERO_INST",
-        Arc::new(MetricInstrument::new(
-            "ZERO_INST",
-            Money::new(0.0, Currency::USD).expect("valid money fixture"),
-            IndexMap::new(),
-        )),
+        Arc::new(share("ZERO_INST", 0.0)),
         1.0,
         PositionUnit::Units,
     )?;
@@ -1235,7 +1123,7 @@ fn mo8_value_weight_existing_zero_pv_position_errors() -> Result<(), Box<dyn std
         }),
     );
 
-    let err = optimize(&problem, &MarketContext::new(), &FinstackConfig::default())
+    let err = optimize(&problem, &note_market(), &FinstackConfig::default())
         .expect_err("MO-8: zero-PV existing ValueWeight positions must fail fast");
     assert!(err.to_string().contains("MO-8"), "unexpected error: {err}");
     Ok(())
@@ -1248,11 +1136,7 @@ fn notional_weight_rejects_missing_instrument_notional() -> Result<(), Box<dyn s
         "POS_PERCENT",
         "ENT_A",
         "PERCENT_INST",
-        Arc::new(MetricInstrument::new(
-            "PERCENT_INST",
-            Money::new(100.0, Currency::USD).expect("valid money fixture"),
-            IndexMap::new(),
-        )),
+        Arc::new(Equity::new("PERCENT_INST", "AAPL", Currency::USD).with_spot_id("AAPL-SPOT")),
         50.0,
         PositionUnit::Percentage,
     )?;
@@ -1260,11 +1144,7 @@ fn notional_weight_rejects_missing_instrument_notional() -> Result<(), Box<dyn s
         "POS_UNIT",
         "ENT_A",
         "UNIT_INST",
-        Arc::new(MetricInstrument::new(
-            "UNIT_INST",
-            Money::new(100.0, Currency::USD).expect("valid money fixture"),
-            IndexMap::new(),
-        )),
+        Arc::new(share("UNIT_INST", 100.0)),
         1.0,
         PositionUnit::Units,
     )?;
@@ -1284,7 +1164,12 @@ fn notional_weight_rejects_missing_instrument_notional() -> Result<(), Box<dyn s
     );
     problem.weighting = WeightingScheme::NotionalWeight;
 
-    let err = optimize(&problem, &MarketContext::new(), &FinstackConfig::default())
+    // A market-priced share has a PV but no contractual notional.
+    let market = note_market().insert_price(
+        "AAPL-SPOT",
+        finstack_quant_core::market_data::scalars::MarketScalar::unitless(100.).unwrap(),
+    );
+    let err = optimize(&problem, &market, &FinstackConfig::default())
         .expect_err("NotionalWeight must fail when instrument.notional() is None");
     assert!(
         err.to_string().contains("NotionalWeight"),
@@ -1355,7 +1240,7 @@ fn test_notional_weighting_implied_quantities_use_notional_denominator() {
             },
         );
 
-    let market = build_mock_market();
+    let market = deposit_market();
     let config = FinstackConfig::default();
     let result = optimize(&problem, &market, &config).unwrap();
 
@@ -1373,21 +1258,13 @@ fn test_notional_weighting_implied_quantities_use_notional_denominator() {
 #[test]
 fn mo19_unfiltered_vwa_objective_with_non_unit_budget_is_rejected() {
     let as_of = create_date(2024, Month::January, 1).unwrap();
-    let mut high_measures = IndexMap::new();
-    high_measures.insert(MetricId::Ytm, 0.10);
-    let mut low_measures = IndexMap::new();
-    low_measures.insert(MetricId::Ytm, 0.01);
 
     let high = Position::new(
         "POS_HI",
         "ENT_A",
         "HI_INST",
-        Arc::new(MetricInstrument::new(
-            "HI_INST",
-            Money::new(-100.0, Currency::USD).expect("valid money fixture"),
-            high_measures,
-        )),
-        1.0,
+        Arc::new(note("HI_INST", 100.0, 0.1, "USD-10")),
+        -1.0,
         PositionUnit::Units,
     )
     .unwrap();
@@ -1395,12 +1272,8 @@ fn mo19_unfiltered_vwa_objective_with_non_unit_budget_is_rejected() {
         "POS_LO",
         "ENT_A",
         "LO_INST",
-        Arc::new(MetricInstrument::new(
-            "LO_INST",
-            Money::new(-100.0, Currency::USD).expect("valid money fixture"),
-            low_measures,
-        )),
-        1.0,
+        Arc::new(note("LO_INST", 100.0, 0.01, "USD-1")),
+        -1.0,
         PositionUnit::Units,
     )
     .unwrap();
@@ -1424,7 +1297,7 @@ fn mo19_unfiltered_vwa_objective_with_non_unit_budget_is_rejected() {
     problem.constraints =
         vec![finstack_quant_portfolio::optimization::Constraint::Budget { rhs: 2.0 }];
 
-    let err = optimize(&problem, &MarketContext::new(), &FinstackConfig::default())
+    let err = optimize(&problem, &note_market(), &FinstackConfig::default())
         .expect_err("MO-19: VWA objective with Σw = 2 budget must fail, not rescale");
     let msg = err.to_string();
     assert!(
@@ -1439,20 +1312,12 @@ fn mo19_unfiltered_vwa_objective_with_non_unit_budget_is_rejected() {
 #[test]
 fn mo19_unfiltered_vwa_objective_with_unit_budget_picks_high_yield() {
     let as_of = create_date(2024, Month::January, 1).unwrap();
-    let mut high_measures = IndexMap::new();
-    high_measures.insert(MetricId::Ytm, 0.10);
-    let mut low_measures = IndexMap::new();
-    low_measures.insert(MetricId::Ytm, 0.01);
 
     let high = Position::new(
         "POS_HI",
         "ENT_A",
         "HI_INST",
-        Arc::new(MetricInstrument::new(
-            "HI_INST",
-            Money::new(100.0, Currency::USD).expect("valid money fixture"),
-            high_measures,
-        )),
+        Arc::new(note("HI_INST", 100.0, 0.1, "USD-10")),
         1.0,
         PositionUnit::Units,
     )
@@ -1461,11 +1326,7 @@ fn mo19_unfiltered_vwa_objective_with_unit_budget_picks_high_yield() {
         "POS_LO",
         "ENT_A",
         "LO_INST",
-        Arc::new(MetricInstrument::new(
-            "LO_INST",
-            Money::new(100.0, Currency::USD).expect("valid money fixture"),
-            low_measures,
-        )),
+        Arc::new(note("LO_INST", 100.0, 0.01, "USD-1")),
         1.0,
         PositionUnit::Units,
     )
@@ -1490,7 +1351,7 @@ fn mo19_unfiltered_vwa_objective_with_unit_budget_picks_high_yield() {
     problem.constraints =
         vec![finstack_quant_portfolio::optimization::Constraint::Budget { rhs: 1.0 }];
 
-    let result = optimize(&problem, &MarketContext::new(), &FinstackConfig::default())
+    let result = optimize(&problem, &note_market(), &FinstackConfig::default())
         .expect("MO-19: unit budget keeps the VWA objective well-posed");
     assert!(
         result.status.is_feasible(),
@@ -1498,7 +1359,7 @@ fn mo19_unfiltered_vwa_objective_with_unit_budget_picks_high_yield() {
         result.status
     );
     assert!(
-        (result.optimal_weights.get("POS_HI").copied().unwrap_or(0.0) - 1.0).abs() < 1e-8,
+        (result.optimal_weights["POS_HI"] - 1.0).abs() < 1e-8,
         "maximizing the average yield should allocate to the high-yield name: {:?}",
         result.optimal_weights
     );
@@ -1514,11 +1375,7 @@ fn infeasible_result_turnover_is_nan() {
         "POS_A",
         "ENT_A",
         "A_INST",
-        Arc::new(MetricInstrument::new(
-            "A_INST",
-            Money::new(100.0, Currency::USD).expect("valid money fixture"),
-            IndexMap::new(),
-        )),
+        Arc::new(share("A_INST", 100.0)),
         1.0,
         PositionUnit::Units,
     )
@@ -1551,7 +1408,7 @@ fn infeasible_result_turnover_is_nan() {
         finstack_quant_portfolio::optimization::Constraint::Budget { rhs: 0.5 },
     ];
 
-    let result = optimize(&problem, &MarketContext::new(), &FinstackConfig::default())
+    let result = optimize(&problem, &note_market(), &FinstackConfig::default())
         .expect("infeasible problems return a status-carrying result, not Err");
     assert!(
         !result.status.is_feasible(),
@@ -1574,18 +1431,12 @@ fn infeasible_result_turnover_is_nan() {
 #[test]
 fn exclude_policy_removes_missing_metric_positions_from_vwa_bound_denominator() {
     let as_of = create_date(2024, Month::January, 1).unwrap();
-    let mut scored_measures = IndexMap::new();
-    scored_measures.insert(MetricId::Ytm, 700.0);
 
     let scored = Position::new(
         "POS_SCORED",
         "ENT_A",
         "SCORED_INST",
-        Arc::new(MetricInstrument::new(
-            "SCORED_INST",
-            Money::new(50.0, Currency::USD).expect("valid money fixture"),
-            scored_measures,
-        )),
+        Arc::new(note("SCORED_INST", 50.0, 0.07, "USD-7")),
         1.0,
         PositionUnit::Units,
     )
@@ -1594,11 +1445,7 @@ fn exclude_policy_removes_missing_metric_positions_from_vwa_bound_denominator() 
         "POS_UNSCORED",
         "ENT_A",
         "UNSCORED_INST",
-        Arc::new(MetricInstrument::new(
-            "UNSCORED_INST",
-            Money::new(50.0, Currency::USD).expect("valid money fixture"),
-            IndexMap::new(),
-        )),
+        Arc::new(share("UNSCORED_INST", 50.0)),
         1.0,
         PositionUnit::Units,
     )
@@ -1629,15 +1476,15 @@ fn exclude_policy_removes_missing_metric_positions_from_vwa_bound_denominator() 
                 filter: None,
             },
             op: finstack_quant_portfolio::optimization::Inequality::Ge,
-            rhs: 500.0,
+            rhs: 0.05,
         },
     );
 
-    let result = optimize(&problem, &MarketContext::new(), &FinstackConfig::default())
+    let result = optimize(&problem, &note_market(), &FinstackConfig::default())
         .expect("Exclude policy problem should solve");
     assert!(
         result.status.is_feasible(),
-        "average of the scored basket is 700 >= 500 and must be feasible, got {:?}",
+        "yield of the scored basket is 7% >= 5% and must be feasible, got {:?}",
         result.status
     );
     // The unscored position is frozen at its current weight, not distorted
@@ -1653,18 +1500,12 @@ fn exclude_policy_removes_missing_metric_positions_from_vwa_bound_denominator() 
 #[test]
 fn vwa_bound_slack_is_reported_in_metric_units() {
     let as_of = create_date(2024, Month::January, 1).unwrap();
-    let mut scored_measures = IndexMap::new();
-    scored_measures.insert(MetricId::Ytm, 8.0);
 
     let scored = Position::new(
         "POS_SCORED",
         "ENT_A",
         "SCORED_INST",
-        Arc::new(MetricInstrument::new(
-            "SCORED_INST",
-            Money::new(100.0, Currency::USD).expect("valid money fixture"),
-            scored_measures,
-        )),
+        Arc::new(note("SCORED_INST", 100.0, 0.08, "USD-8")),
         1.0,
         PositionUnit::Units,
     )
@@ -1673,11 +1514,7 @@ fn vwa_bound_slack_is_reported_in_metric_units() {
         "POS_OTHER",
         "ENT_A",
         "OTHER_INST",
-        Arc::new(MetricInstrument::new(
-            "OTHER_INST",
-            Money::new(100.0, Currency::USD).expect("valid money fixture"),
-            IndexMap::new(),
-        )),
+        Arc::new(share("OTHER_INST", 100.0)),
         1.0,
         PositionUnit::Units,
     )
@@ -1719,11 +1556,11 @@ fn vwa_bound_slack_is_reported_in_metric_units() {
                 ),
             },
             op: finstack_quant_portfolio::optimization::Inequality::Le,
-            rhs: 10.0,
+            rhs: 0.10,
         },
     ];
 
-    let result = optimize(&problem, &MarketContext::new(), &FinstackConfig::default())
+    let result = optimize(&problem, &note_market(), &FinstackConfig::default())
         .expect("VWA slack problem should solve");
     assert!(result.status.is_feasible(), "got {:?}", result.status);
 
@@ -1735,7 +1572,7 @@ fn vwa_bound_slack_is_reported_in_metric_units() {
         .copied()
         .expect("VWA bound slack is reported");
     assert!(
-        (slack - 2.0).abs() < 1e-8,
+        (slack - 0.02).abs() < 1e-8,
         "slack must be in metric units (rhs − achieved average = 2.0), got {slack}"
     );
 }
@@ -1749,11 +1586,7 @@ fn mo21_duplicate_budget_constraints_are_rejected() {
         "POS_A",
         "ENT_A",
         "A_INST",
-        Arc::new(MetricInstrument::new(
-            "A_INST",
-            Money::new(100.0, Currency::USD).expect("valid money fixture"),
-            IndexMap::new(),
-        )),
+        Arc::new(share("A_INST", 100.0)),
         1.0,
         PositionUnit::Units,
     )
@@ -1778,7 +1611,7 @@ fn mo21_duplicate_budget_constraints_are_rejected() {
         finstack_quant_portfolio::optimization::Constraint::Budget { rhs: 0.4 },
     ];
 
-    let err = optimize(&problem, &MarketContext::new(), &FinstackConfig::default())
+    let err = optimize(&problem, &note_market(), &FinstackConfig::default())
         .expect_err("MO-21: duplicate Budget constraints must fail fast");
     let msg = err.to_string();
     assert!(
@@ -1794,11 +1627,7 @@ fn mo9_unit_scaling_without_budget_does_not_synthesize_sum_multiplier_budget() {
         "POS_1",
         "ENT_A",
         "INST_1",
-        Arc::new(MetricInstrument::new(
-            "INST_1",
-            Money::new(100.0, Currency::USD).expect("valid money fixture"),
-            IndexMap::new(),
-        )),
+        Arc::new(share("INST_1", 100.0)),
         1.0,
         PositionUnit::Units,
     )
@@ -1821,7 +1650,7 @@ fn mo9_unit_scaling_without_budget_does_not_synthesize_sum_multiplier_budget() {
     );
     problem.weighting = WeightingScheme::UnitScaling;
 
-    let err = optimize(&problem, &build_mock_market(), &FinstackConfig::default())
+    let err = optimize(&problem, &deposit_market(), &FinstackConfig::default())
         .expect_err("MO-9: UnitScaling must not get a synthetic budget");
     assert!(err.to_string().contains("MO-9"), "unexpected error: {err}");
 }
@@ -1867,8 +1696,8 @@ fn notional_weight_uses_instrument_deal_notional() -> Result<(), Box<dyn std::er
                 filter: finstack_quant_portfolio::optimization::PositionFilter::ByPositionIds(
                     vec!["POS_1M".into()],
                 ),
-                min: 1.0 / 3.0,
-                max: 1.0 / 3.0,
+                min: 0.3333333333333333,
+                max: 0.3333333333333333,
             },
         )
         .with_constraint(
@@ -1877,19 +1706,19 @@ fn notional_weight_uses_instrument_deal_notional() -> Result<(), Box<dyn std::er
                 filter: finstack_quant_portfolio::optimization::PositionFilter::ByPositionIds(
                     vec!["POS_2M".into()],
                 ),
-                min: 2.0 / 3.0,
-                max: 2.0 / 3.0,
+                min: 0.6666666666666666,
+                max: 0.6666666666666666,
             },
         );
 
-    let result = optimize(&problem, &build_mock_market(), &FinstackConfig::default())?;
+    let result = optimize(&problem, &deposit_market(), &FinstackConfig::default())?;
     assert!(
-        (result.current_weights["POS_1M"] - (1.0 / 3.0)).abs() < 1e-9,
+        (result.current_weights["POS_1M"] - (0.3333333333333333)).abs() < 1e-9,
         "1M deal should be one-third of 3M gross, got {}",
         result.current_weights["POS_1M"]
     );
     assert!(
-        (result.current_weights["POS_2M"] - (2.0 / 3.0)).abs() < 1e-9,
+        (result.current_weights["POS_2M"] - (0.6666666666666666)).abs() < 1e-9,
         "2M deal should be two-thirds of 3M gross, got {}",
         result.current_weights["POS_2M"]
     );
@@ -1914,11 +1743,7 @@ fn value_weight_percentage_reconstructs_via_scale_factor() -> Result<(), Box<dyn
         "POS_PERCENT",
         "ENT_A",
         "PERCENT_INST",
-        Arc::new(MetricInstrument::new(
-            "PERCENT_INST",
-            Money::new(100.0, Currency::USD).expect("valid money fixture"),
-            IndexMap::new(),
-        )),
+        Arc::new(share("PERCENT_INST", 100.0)),
         50.0,
         PositionUnit::Percentage,
     )?;
@@ -1926,11 +1751,7 @@ fn value_weight_percentage_reconstructs_via_scale_factor() -> Result<(), Box<dyn
         "POS_UNIT",
         "ENT_A",
         "UNIT_INST",
-        Arc::new(MetricInstrument::new(
-            "UNIT_INST",
-            Money::new(50.0, Currency::USD).expect("valid money fixture"),
-            IndexMap::new(),
-        )),
+        Arc::new(share("UNIT_INST", 50.0)),
         1.0,
         PositionUnit::Units,
     )?;
@@ -1970,7 +1791,7 @@ fn value_weight_percentage_reconstructs_via_scale_factor() -> Result<(), Box<dyn
             },
         );
 
-    let result = optimize(&problem, &MarketContext::new(), &FinstackConfig::default())?;
+    let result = optimize(&problem, &note_market(), &FinstackConfig::default())?;
     assert!(
         (result.implied_quantities["POS_PERCENT"] - 25.0).abs() < 1e-9,
         "Percentage 50 at half the current PV share must reconstruct 25 points, not scale 0.25; got {}",
@@ -1989,20 +1810,12 @@ fn value_weight_percentage_reconstructs_via_scale_factor() -> Result<(), Box<dyn
 #[test]
 fn exclude_policy_skips_missing_metric_in_weighted_sum() {
     let as_of = create_date(2024, Month::January, 1).unwrap();
-    let mut high_measures = IndexMap::new();
-    high_measures.insert(MetricId::Ytm, 0.10);
-    let mut low_measures = IndexMap::new();
-    low_measures.insert(MetricId::Ytm, 0.01);
 
     let high = Position::new(
         "POS_HI",
         "ENT_A",
         "HI_INST",
-        Arc::new(MetricInstrument::new(
-            "HI_INST",
-            Money::new(100.0, Currency::USD).expect("valid money fixture"),
-            high_measures,
-        )),
+        Arc::new(note("HI_INST", 100.0, 0.1, "USD-10")),
         1.0,
         PositionUnit::Units,
     )
@@ -2011,11 +1824,7 @@ fn exclude_policy_skips_missing_metric_in_weighted_sum() {
         "POS_LO",
         "ENT_A",
         "LO_INST",
-        Arc::new(MetricInstrument::new(
-            "LO_INST",
-            Money::new(100.0, Currency::USD).expect("valid money fixture"),
-            low_measures,
-        )),
+        Arc::new(note("LO_INST", 100.0, 0.01, "USD-1")),
         1.0,
         PositionUnit::Units,
     )
@@ -2024,11 +1833,7 @@ fn exclude_policy_skips_missing_metric_in_weighted_sum() {
         "POS_MISSING",
         "ENT_A",
         "MISSING_INST",
-        Arc::new(MetricInstrument::new(
-            "MISSING_INST",
-            Money::new(100.0, Currency::USD).expect("valid money fixture"),
-            IndexMap::new(),
-        )),
+        Arc::new(share("MISSING_INST", 100.0)),
         1.0,
         PositionUnit::Units,
     )
@@ -2053,11 +1858,11 @@ fn exclude_policy_skips_missing_metric_in_weighted_sum() {
     );
     problem.missing_metric_policy = MissingMetricPolicy::Exclude;
 
-    let result = optimize(&problem, &MarketContext::new(), &FinstackConfig::default())
+    let result = optimize(&problem, &note_market(), &FinstackConfig::default())
         .expect("Exclude WeightedSum should solve");
     assert!(result.status.is_feasible(), "got {:?}", result.status);
     assert!(
-        (result.optimal_weights["POS_MISSING"] - (1.0 / 3.0)).abs() < 1e-9,
+        (result.optimal_weights["POS_MISSING"] - (0.3333333333333333)).abs() < 1e-9,
         "missing Ytm must stay frozen at current weight, got {}",
         result.optimal_weights["POS_MISSING"]
     );
@@ -2081,11 +1886,7 @@ fn unit_scaling_zero_turnover_preserves_long_and_short_quantities() {
                 id,
                 "ENT_A",
                 id,
-                Arc::new(MetricInstrument::new(
-                    id,
-                    Money::from((100_i64, Currency::USD)),
-                    IndexMap::new(),
-                )),
+                Arc::new(share(id, 100.0)),
                 quantity,
                 PositionUnit::Units,
             )
@@ -2107,7 +1908,7 @@ fn unit_scaling_zero_turnover_preserves_long_and_short_quantities() {
             max_turnover: 0.0,
         },
     ];
-    let market = build_mock_market();
+    let market = deposit_market();
     for held in [None, Some(PositionFilter::All)] {
         problem.trade_universe.held_filter = held;
         let result = optimize(&problem, &market, &FinstackConfig::default()).unwrap();
@@ -2117,14 +1918,21 @@ fn unit_scaling_zero_turnover_preserves_long_and_short_quantities() {
         assert!((result.implied_quantities["SHORT"] + 10.0).abs() < 1e-9);
     }
     problem.trade_universe.held_filter = None;
-    problem.constraints = vec![Constraint::Budget { rhs: 4.0 }];
+    // The multiplier sum alone has many optima. Pin one side through
+    // a caller constraint so that each signed quantity is specified.
+    problem.constraints = vec![
+        Constraint::Budget { rhs: 4.0 },
+        Constraint::WeightBounds {
+            label: None,
+            filter: PositionFilter::ByPositionIds(vec!["SHORT".into()]),
+            min: 1.0,
+            max: 1.0,
+        },
+    ];
     let expanded = optimize(&problem, &market, &FinstackConfig::default()).unwrap();
-    assert!(
-        (expanded.implied_quantities["LONG"] / 10.0 + expanded.implied_quantities["SHORT"] / -10.0
-            - 4.0)
-            .abs()
-            < 1e-9
-    );
+    assert!((expanded.implied_quantities["LONG"] - 30.).abs() < 1e-9);
+    assert!((expanded.implied_quantities["SHORT"] + 10.).abs() < 1e-9);
+    assert!(expanded.constraint_slacks["budget"].abs() < 1e-9);
 }
 
 #[test]
@@ -2181,8 +1989,9 @@ fn notional_weights_convert_native_currencies_before_normalizing() {
         &FinstackConfig::default(),
     )
     .unwrap();
-    assert!((result.current_weights["USD"] - 1.0 / 2.2).abs() < 1e-9);
-    assert!((result.current_weights["EUR"] - 1.2 / 2.2).abs() < 1e-9);
+    // Equal foreign face amounts give the USD and EUR gross shares 5:6.
+    assert!((result.current_weights["USD"] - 0.45454545454545453).abs() < 1e-9);
+    assert!((result.current_weights["EUR"] - 0.5454545454545454).abs() < 1e-9);
     assert!((result.implied_quantities["EUR"] - 1.0).abs() < 1e-9);
 
     // The shared host path must honor this explicit budget exactly once.

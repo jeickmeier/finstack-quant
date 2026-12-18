@@ -63,17 +63,21 @@ fn deterministic_discount_retains_the_complete_spot_and_strike_legs() {
 
 #[test]
 fn black_forward_greeks_scale_before_rounding_the_denominator() {
-    for (vol, expiry) in [(2.0, 1.0), (1.0, 4.0)] {
+    for (vol, expiry, vega) in [
+        (2.0, 1.0, 2.419_707_245_191_433_6e307),
+        (1.0, 4.0, 4.839_414_490_382_867e307),
+    ] {
         let g = black76_greeks(1e308, 1e308, vol, expiry, OptionType::Call)
             .unwrap()
             .unwrap();
         let shifted = black_shifted_greeks(1e308, 1e308, vol, expiry, 0.0, OptionType::Call)
             .unwrap()
             .unwrap();
-        // d1 = 1 and gamma = phi(1) / (2F).
-        assert!((g.get_gamma() * 1e308 - 0.120_985_362_259_571_68).abs() < 1e-13);
-        assert!((g.get_vega() / (1e308 * 0.241_970_724_519_143_37) - expiry.sqrt()).abs() < 1e-12);
-        assert!((g.get_gamma() / shifted.get_gamma() - 1.0).abs() < 1e-12);
+        // 100-digit Gaussian density at d1 = 1 in raw forward units.
+        for greeks in [g, shifted] {
+            assert!((greeks.get_gamma() - 1.209_853_622_595_72e-309).abs() < 1e-321);
+            assert!((greeks.get_vega() / vega - 1.0).abs() < 5e-13);
+        }
     }
 }
 
@@ -86,14 +90,23 @@ fn black_inverse_includes_the_repriced_upper_endpoint() {
         is_call: true,
     };
     let controls = IvControls::new(0.2, 1e-12, 180, 1e-10, 1e-8).unwrap();
-    // Exact input reference 4.887684583857812329..., just above the quoted premium.
+    // The binary64 volatility input gives 4.887684583857812329... by
+    // high-precision Gaussian integration. The QuantLib quote is one ULP
+    // below the rounded endpoint. Both belong to the requested bracket.
     let price = black76_price(100.0, 108.0, 0.2, 1.0, OptionType::Call).unwrap();
-    assert!((implied_vol(&model, price, &controls).unwrap() - 0.2).abs() < 1e-12);
-    assert!(implied_vol(&model, price + 1e-11, &controls).is_err());
+    assert!((price - 4.887_684_583_857_812).abs() < 1e-13);
+    for quote in [4.887_684_583_857_811, 4.887_684_583_857_812] {
+        let vol = implied_vol(&model, quote, &controls).unwrap();
+        assert!(vol <= 0.2 && (vol - 0.2).abs() < 1e-12);
+    }
+    // Even a one-ULP excess falls outside the bracket, regardless of
+    // the looser premium tolerance for the final repricing.
+    assert!(implied_vol(&model, 4.887_684_583_857_813, &controls).is_err());
+    assert!(implied_vol(&model, 4.887_684_583_867_812, &controls).is_err());
 
     // The ITM premium rounds to F at the upper endpoint but its time
     // value is far below the required F - (F - 1) = 1.
-    let forward = 2.0_f64.powi(54);
+    let forward = 18_014_398_509_481_984.0;
     let model = OptionModel::Bachelier {
         forward,
         strike: 1.0,
@@ -105,27 +118,69 @@ fn black_inverse_includes_the_repriced_upper_endpoint() {
 }
 
 #[test]
+fn black_inverse_brackets_quotes_around_the_upper_endpoint_premium() {
+    // In-the-money Black-76 call, F = 100, K = 80, T = 1, bracket top 0.5.
+    // All four inputs are exact in binary64. 80-digit decimal arithmetic with
+    // the Maclaurin series of the normal distribution gives the call premium
+    // at volatility 0.5 as 29.4629657976505727022... and its vega as
+    // 31.3064387... QuantLib 1.43 blackFormula agrees to 3e-15.
+    let model = OptionModel::Black76 {
+        forward: 100.0,
+        strike: 80.0,
+        expiry: 1.0,
+        is_call: true,
+    };
+    // A zero relative allowance leaves the 1e-10 absolute premium gate alone.
+    let controls = IvControls::new(0.5, 1e-12, 180, 1e-10, 0.0).unwrap();
+
+    // Quote 1e-6 below the endpoint premium. The same decimal pricer inverts
+    // the exact binary64 quote to 0.49999996805768903466..., which is 3.19e-8
+    // inside the bracket. The accepted volatility reprices the quote within
+    // 1e-10, so it lies within 1e-10 / 31.3 = 3.2e-12 of that root. The
+    // bound below allows three times that distance.
+    let vol = implied_vol(&model, 29.462_964_797_650_573, &controls).unwrap();
+    assert!(vol <= 0.5, "{vol}");
+    assert!((vol - 0.499_999_968_057_689_03).abs() < 1e-11, "{vol}");
+
+    // Quote 1e-6 above the endpoint premium, still far below the cap F = 100.
+    // No volatility in the bracket reaches it.
+    assert!(implied_vol(&model, 29.462_966_797_650_573, &controls).is_err());
+}
+
+#[test]
 fn normalized_time_value_resolves_nearly_coincident_gaussian_tails() {
     // Independently evaluated with 130-digit decimal arithmetic by integrating
     // the Gaussian power series from zero to each exercise threshold.
     for (distance, sd, expected) in [
-        (0.04, 0.2, 0.060_039_976_325_067_58),
-        (0.8, 0.1, 5.054_948_501_302_132e-18),
-        (3e-8, 1e-8, 3.821_543_113_154_093_5e-12),
-        (1e-16, 2e-17, 1.069_233_106_766_565_6e-24),
+        (0.04, 0.2, -2.812744666536281),
+        (0.8, 0.1, -39.826164009147426),
+        (3e-08, 1e-08, -26.29036681855539),
+        (1e-16, 2e-17, -55.19510056299982),
     ] {
-        let actual = black_log_time_value(distance, sd).unwrap().exp();
-        assert!(
-            (actual / expected - 1.0).abs() < 2e-13,
-            "{actual} vs {expected}"
-        );
+        let actual = black_log_time_value(distance, sd).unwrap();
+        assert!((actual - expected).abs() < 2e-13, "{actual} vs {expected}");
     }
 }
 
 #[test]
 fn tiny_atm_premiums_match_the_first_order_vega_limit() {
     for option_type in [OptionType::Call, OptionType::Put] {
-        for volatility in [1e-9, 1e-18] {
+        // 100-digit Gaussian integration at the stated variance. For the
+        // arithmetic average, moment-match fixings at 0.5 and 1 offline.
+        for (volatility, variance, expected, average) in [
+            (
+                1e-9,
+                1e-18,
+                3.989_422_804_014_327e-8,
+                3.153_915_652_525_2e-8,
+            ),
+            (
+                1e-18,
+                1e-36,
+                3.989_422_804_014_327e-17,
+                3.153_915_652_525_2e-17,
+            ),
+        ] {
             let market = OptionMarketParams {
                 spot: 100.0,
                 strike: 100.0,
@@ -135,9 +190,6 @@ fn tiny_atm_premiums_match_the_first_order_vega_limit() {
                 volatility,
                 option_type,
             };
-            // The first omitted relative term in the ATM premium is σ²T/24.
-            let expected = 100.0 * volatility / (2.0 * std::f64::consts::PI).sqrt();
-            let variance = volatility * volatility;
             let heston = HestonParams::new(variance, 1.0, variance, 0.0, 0.0).unwrap();
             let batch = bs_price_many(&market, Some(&[100.0, 100.0]), None).unwrap();
             let asian = |averaging, times: &[f64]| {
@@ -177,14 +229,14 @@ fn tiny_atm_premiums_match_the_first_order_vega_limit() {
 
             // Covariance of the Brownian average (W(1/2)+W(1))/2 is 5/8.
             let two_fixings = asian(AveragingMethod::Arithmetic, &[0.5, 1.0]);
-            assert!((two_fixings / (expected * 0.625_f64.sqrt()) - 1.0).abs() < 2e-14);
+            assert!((two_fixings / average - 1.0).abs() < 2e-14);
         }
     }
 }
 
 #[test]
 fn deterministic_extrema_preserve_small_nonzero_drift() {
-    let drift = 2.0_f64.powi(-56);
+    let drift = 1.387_778_780_781_445_7e-17;
     for (side, rate) in [(OptionType::Call, drift), (OptionType::Put, -drift)] {
         let market = OptionMarketParams {
             spot: 100.0,
@@ -196,7 +248,7 @@ fn deterministic_extrema_preserve_small_nonzero_drift() {
             option_type: side,
         };
         // The first omitted relative term, |r| / 2, is below half an ulp.
-        let expected = 100.0 * drift;
+        let expected = 1.387_778_780_781_445_7e-15;
         for actual in [
             lookback_option_price(&market, 100.0, "fixed").unwrap(),
             lookback_option_price(&market, 100.0, "floating").unwrap(),
@@ -211,11 +263,11 @@ fn deterministic_extrema_preserve_small_nonzero_drift() {
 fn deterministic_strike_comparison_agrees_with_the_barrier() {
     // Rounded ln(2) is strictly below ln(2). The path misses the upper
     // barrier and leaves a positive put, even though both rounded legs tie.
-    let spot = 2.0_f64.powi(80);
+    let spot = 1.208_925_819_614_629_2e24;
     let params = BarrierParams::new(
         spot,
-        2.0 * spot,
-        2.0 * spot,
+        2.417_851_639_229_258_3e24,
+        2.417_851_639_229_258_3e24,
         1.0,
         std::f64::consts::LN_2,
         0.0,
@@ -241,7 +293,7 @@ fn deterministic_strike_comparison_agrees_with_the_barrier() {
 
 #[test]
 fn deterministic_extrema_discount_before_restore() {
-    let spot = 2.0_f64.powi(1000);
+    let spot = 1.071_508_607_186_267_3e301;
     let market = OptionMarketParams {
         spot,
         strike: spot,
@@ -251,7 +303,7 @@ fn deterministic_extrema_discount_before_restore() {
         time_to_expiry: 32.0,
         option_type: OptionType::Call,
     };
-    let expected = spot * -(-32.0_f64).exp_m1();
+    let expected = 1.0715086071862538e+301;
     for style in ["fixed", "floating"] {
         let actual = lookback_option_price(&market, spot, style).unwrap();
         assert!((actual / expected - 1.0).abs() < 1e-14);
@@ -271,32 +323,37 @@ fn deterministic_extrema_discount_before_restore() {
 fn deterministic_touch_and_rebates_respect_the_mathematical_path() {
     // 100 exp(exact_f64(0.05)) = 105.12710963760240426..., strictly between
     // these adjacent floats. Rounding the exponential first gives the upper one.
-    let upper = 105.127_109_637_602_42_f64;
-    for (barrier, hit) in [(upper, false), (upper.next_down(), true)] {
+    // Offline deterministic first-passage and expiry payoffs coincide
+    // to displayed precision at the lower barrier.
+    for (barrier, premium, probability, rebate_ref) in [
+        (105.127_109_637_602_42, 4.877_057_549_928_599, 0.0, 0.0),
+        (105.127_109_637_602_4, 0.0, 1.0, 0.951_229_424_500_714),
+    ] {
         let params = BarrierParams::new(100.0, 100.0, barrier, 1.0, 0.05, 0.0, 0.0);
-        let vanilla = 100.0 * -(-0.05_f64).exp_m1();
         let price = barrier_price(&params, BarrierType::UpAndOut, OptionType::Call);
-        assert!((price - if hit { 0.0 } else { vanilla }).abs() < 1e-13);
+        assert!((price - premium).abs() < 1e-13);
         assert_eq!(
             barrier_touch_probability(100.0, barrier, 1.0, 0.05, 0.0, 0.0, true),
-            if hit { 1.0 } else { 0.0 }
+            probability
         );
         for timing in [PayoutTiming::AtHit, PayoutTiming::AtExpiry] {
             let rebate = barrier_rebate(&params, 1.0, BarrierType::UpAndOut, timing);
-            assert!((rebate - if hit { (-0.05_f64).exp() } else { 0.0 }).abs() < 1e-14);
+            assert!((rebate - rebate_ref).abs() < 1e-14);
         }
     }
     // The represented ln(2) is slightly below the exact logarithm. A
     // falling path therefore remains above half the initial spot.
-    let ln2 = std::f64::consts::LN_2;
-    for (drift, hit) in [(ln2, false), (ln2.next_up(), true)] {
+    for (drift, probability, expected) in [
+        (std::f64::consts::LN_2, 0.0, 1.0),
+        (std::f64::consts::LN_2.next_up(), 1.0, 0.0),
+    ] {
         let params = BarrierParams::new(2.0, 2.0, 1.0, 1.0, 0.0, drift, 0.0);
         assert_eq!(
             barrier_touch_probability(2.0, 1.0, 1.0, 0.0, drift, 0.0, false),
-            if hit { 1.0 } else { 0.0 }
+            probability
         );
         let put = barrier_price(&params, BarrierType::DownAndOut, OptionType::Put);
-        assert_eq!(put, if hit { 0.0 } else { 1.0 });
+        assert_eq!(put, expected);
     }
 }
 
@@ -307,10 +364,9 @@ fn shifted_displacement_keeps_the_original_spread() {
         (k.next_up(), k, OptionType::Call),
         (k, k.next_up(), OptionType::Put),
     ] {
-        assert_eq!(f + 0.03, k + 0.03);
         for (vol, t) in [(0.0, 1.0), (0.2, 0.0), (1e-18, 1.0)] {
             let premium = black_shifted_price(f, k, vol, t, 0.03, side).unwrap();
-            assert_eq!(premium, (f - k).abs());
+            assert_eq!(premium, 1.734_723_475_976_807e-18);
             if vol == 0.0 || t == 0.0 {
                 assert!(
                     black_shifted_greeks(f, k, vol, t, 0.03, side)
@@ -324,31 +380,48 @@ fn shifted_displacement_keeps_the_original_spread() {
 
 #[test]
 fn lookbacks_resolve_comparable_carry_and_total_volatility() {
-    let sigma = 2.0_f64.powi(-24);
-    // Independent quadrature of P(max(log(S_t/S_0)) > x) * S_0 exp(x)
-    // and its minimum counterpart on x/σ in [0,12], 10,000 Simpson panels.
-    for (carry, maximum, minimum) in [
-        (sigma, 8.491_636_955_830_916e-6, 2.531_172_123_021_024_4e-6),
-        (-sigma, 2.531_172_149_787_092_3e-6, 8.491_636_272_054_247e-6),
-        (0.0, 4.755_762_670_660_124e-6, 4.755_762_493_024_44e-6),
+    let sigma = 5.960_464_477_539_063e-8;
+    // Independent quadrature of extrema tail probabilities over 12
+    // standard deviations, with floating-strike claims evaluated offline.
+    for (dividend_yield, maximum, minimum, floating_put, floating_call) in [
+        (
+            -5.960464477539063e-08,
+            8.491636955830916e-06,
+            2.5311721230210244e-06,
+            2.5311723006561654e-06,
+            8.491636778195776e-06,
+        ),
+        (
+            5.960464477539063e-08,
+            2.5311721497870923e-06,
+            8.491636272054247e-06,
+            8.491636449690475e-06,
+            2.531171972150865e-06,
+        ),
+        (
+            -0.0,
+            4.755762670660124e-06,
+            4.75576249302444e-06,
+            4.755762670660124e-06,
+            4.75576249302444e-06,
+        ),
     ] {
-        let drift = 100.0 * carry.exp_m1();
         for (actual, expected) in [
             (
-                fixed_strike_lookback_call(100.0, 100.0, 1.0, 0.0, -carry, sigma, 100.0),
+                fixed_strike_lookback_call(100.0, 100.0, 1.0, 0.0, dividend_yield, sigma, 100.0),
                 maximum,
             ),
             (
-                fixed_strike_lookback_put(100.0, 100.0, 1.0, 0.0, -carry, sigma, 100.0),
+                fixed_strike_lookback_put(100.0, 100.0, 1.0, 0.0, dividend_yield, sigma, 100.0),
                 minimum,
             ),
             (
-                floating_strike_lookback_put(100.0, 1.0, 0.0, -carry, sigma, 100.0),
-                maximum - drift,
+                floating_strike_lookback_put(100.0, 1.0, 0.0, dividend_yield, sigma, 100.0),
+                floating_put,
             ),
             (
-                floating_strike_lookback_call(100.0, 1.0, 0.0, -carry, sigma, 100.0),
-                minimum + drift,
+                floating_strike_lookback_call(100.0, 1.0, 0.0, dividend_yield, sigma, 100.0),
+                floating_call,
             ),
         ] {
             assert!(

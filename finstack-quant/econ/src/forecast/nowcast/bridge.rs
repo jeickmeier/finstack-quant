@@ -1323,6 +1323,7 @@ mod tests {
         assert!(row.equations[3].reason.is_some());
         for equation in &row.equations[..3] {
             assert_eq!(equation.training_periods, (1..15).collect::<Vec<_>>());
+            assert_eq!(equation.coefficients.len(), 3);
             for (&actual, expected) in equation.coefficients.iter().zip([2.0, 0.5, 0.4]) {
                 assert!((actual - expected).abs() < 1e-11);
             }
@@ -1339,7 +1340,7 @@ mod tests {
         let equation = &fit.rows[0].equations[0];
         assert_eq!(equation.mask, vec![true, false, true]);
         // Current and previous first-month levels are 5 and 2, both third months are 9.
-        assert_eq!(equation.signal, Some(14.0 / 11.0 - 1.0));
+        assert_eq!(equation.signal, Some(0.2727272727272727));
         assert_eq!(equation.source_ids.len(), 5);
         spec.monthly.retain(|r| !(r.period == 14 && r.month == 1));
         let missing = run(&spec, &labels, 3, 15, None)?;
@@ -1374,10 +1375,10 @@ mod tests {
         labels.reverse();
         spec.monthly.reverse();
         assert_eq!(before, run(&spec, &labels, -50, 15, None)?);
-        let check = update(5.0, 4.7, 4.7 + 2.0 * 0.4, 5.6).unwrap();
+        let check = update(5.0, 4.7, 5.5, 5.6).unwrap();
         assert!((check.revision + 0.3).abs() < 1e-12);
         assert!((check.refit - 0.1).abs() < 1e-12);
-        assert!((check.revision + check.news + check.refit - 0.6).abs() < 1e-12);
+        assert!((check.news - 0.8).abs() < 1e-12);
         Ok(())
     }
 
@@ -1387,30 +1388,25 @@ mod tests {
         let fit = run(&spec, &labels, -85, 14, None)?;
         assert_eq!(fit.rows[1].equations[0].lag, Some(2));
         assert_eq!(fit.rows[1].equations[0].mask, vec![false; 3]);
+        // Expanding-window NumPy SVD fits. At day -85 the older period
+        // has all three orders months and lag one, the newer has only lag
+        // two. Without a published calendar the most recent known close
+        // is p-2, so training ends at p-3 and p-2 respectively. Four
+        // training rows first exist in both models in period 7.
+        assert_eq!(fit.error_periods, [7, 8, 9, 10, 11, 12, 13]);
+        assert_eq!(fit.errors, 7);
+        assert!((fit.means[0].unwrap() - 7.677218821990171).abs() < 1e-11);
+        assert!((fit.means[1].unwrap() - 6.912031536283388).abs() < 1e-11);
         let matrix = fit.covariance.unwrap();
         assert_eq!(matrix.len(), 4);
-        assert_eq!(matrix[1], matrix[2]);
-        assert!(matrix[0] > 0.0 && matrix[3] > 0.0);
-        assert!(matrix[0] * matrix[3] - matrix[1] * matrix[2] >= -1e-12);
-        assert!(fit.errors >= 3 && fit.error_periods.iter().all(|p| *p < 14));
-        let mut paired = Vec::new();
-        for &p in &fit.error_periods {
-            let mut request = spec.clone();
-            request.first = p - 1;
-            request.last = p;
-            request.cutoff = p * 90 - 85;
-            request.period_end = p * 90;
-            let replay = nowcast(&request)?;
-            paired.push((
-                replay.means[0].unwrap() - labels[p as usize - 1].value,
-                replay.means[1].unwrap() - labels[p as usize].value,
-            ));
+        for (actual, expected) in matrix.iter().zip([
+            8.815288647262937,
+            3.767106010114564,
+            3.767106010114564,
+            4.307747925290906,
+        ]) {
+            assert!((actual - expected).abs() < 1e-11, "{actual} != {expected}");
         }
-        let n = paired.len() as f64;
-        let cross = paired.iter().map(|(a, b)| a * b).sum::<f64>();
-        let means =
-            paired.iter().map(|r| r.0).sum::<f64>() * paired.iter().map(|r| r.1).sum::<f64>() / n;
-        assert!((matrix[1] - (cross - means) / (n - 1.0)).abs() < 1e-11);
         let partly_known = run(&spec, &labels, -40, 14, None)?;
         assert_eq!(
             partly_known.rows[0].observed_id.as_deref(),

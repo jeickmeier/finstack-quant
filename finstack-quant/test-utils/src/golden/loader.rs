@@ -138,7 +138,7 @@ mod tests {
     }
 
     #[test]
-    fn test_load_canonical_format() {
+    fn test_load_canonical_format() -> Result<(), crate::Error> {
         let json = r#"{
             "meta": {
                 "suite_id": "test",
@@ -154,13 +154,12 @@ mod tests {
             ]
         }"#;
 
-        let result = load_suite_from_str::<SimpleCase>(json);
-        assert!(result.is_ok(), "Should parse canonical format");
-        if let Ok(suite) = result {
-            assert_eq!(suite.meta.suite_id, "test");
-            assert_eq!(suite.cases.len(), 2);
-            assert_eq!(suite.cases[0].id, "case1");
-        }
+        let suite = load_suite_from_str::<SimpleCase>(json)?;
+        assert_eq!(suite.meta.suite_id, "test");
+        assert_eq!(suite.cases.len(), 2);
+        assert_eq!(suite.cases[0].id, "case1");
+        assert_eq!(suite.cases[1].id, "case2");
+        Ok(())
     }
 
     #[test]

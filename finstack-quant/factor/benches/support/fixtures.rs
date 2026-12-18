@@ -28,15 +28,6 @@ use finstack_quant_factor::{
 };
 use time::Month;
 
-/// Splitmix-style `u64` mapped into `[0, 1)`.
-pub fn det_unit(seed_a: usize, seed_b: usize) -> f64 {
-    let x = (seed_a.wrapping_mul(1_664_525).wrapping_add(1_013_904_223))
-        ^ (seed_b
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407));
-    (x & 0xFFFF) as f64 / 65535.0
-}
-
 /// `F0`, `F1`, … factor identifiers.
 pub fn factor_ids(n: usize) -> Vec<FactorId> {
     (0..n).map(|i| FactorId::new(format!("F{i}"))).collect()
@@ -44,13 +35,11 @@ pub fn factor_ids(n: usize) -> Vec<FactorId> {
 
 /// Symmetric PSD fixture: unit diagonal, off-diagonal `0.3 / (|i−j| + 1)`.
 pub fn psd_matrix(n: usize) -> Vec<f64> {
-    let mut data = vec![0.0; n * n];
+    let lags: Vec<f64> = serde_json::from_str(include_str!("covariance_lags.json")).unwrap();
+    let mut data = Vec::with_capacity(n * n);
     for i in 0..n {
-        data[i * n + i] = 1.0;
-        for j in (i + 1)..n {
-            let cov = 0.3 / ((j - i) as f64 + 1.0);
-            data[i * n + j] = cov;
-            data[j * n + i] = cov;
+        for j in 0..n {
+            data.push(lags[i.abs_diff(j)]);
         }
     }
     data
@@ -152,10 +141,9 @@ impl CreditBook {
         );
         let dates = monthly_dates(n_months);
         let as_of = dates[n_months - 1];
-        let generic: Vec<f64> = (0..n_months)
-            .map(|i| 0.010 + 0.0005 * (i as f64 * 0.3).sin())
-            .collect();
-
+        // Fixed monthly decimal paths, first row CDX then one row per issuer.
+        let panel: Vec<Vec<f64>> = serde_json::from_str(include_str!("credit_panel.json")).unwrap();
+        let generic = panel[0][..n_months].to_vec();
         let mut spreads = BTreeMap::new();
         let mut tags = BTreeMap::new();
         let mut as_of_spreads = BTreeMap::new();
@@ -163,13 +151,10 @@ impl CreditBook {
 
         for idx in 0..n_issuers {
             let issuer = IssuerId::new(format!("ISSUER-{idx:04}"));
-            let base = 0.008 + (idx % 20) as f64 * 0.001;
-            let beta_pc = 0.4 + (idx % 10) as f64 * 0.06;
-            let series: Vec<Option<f64>> = (0..n_months)
-                .map(|t| {
-                    let noise = 0.0002 * det_unit(idx, t) - 0.0001;
-                    Some(base + beta_pc * (generic[t] - 0.010) + noise)
-                })
+            let series: Vec<_> = panel[idx + 1][..n_months]
+                .iter()
+                .copied()
+                .map(Some)
                 .collect();
             as_of_spreads.insert(issuer.clone(), series[n_months - 1].expect("dense panel"));
             spreads.insert(issuer.clone(), series);
@@ -185,7 +170,7 @@ impl CreditBook {
                 tag_row.insert("sector".to_owned(), sector_label(idx).to_owned());
             }
             tags.insert(issuer.clone(), IssuerTags(tag_row));
-            spread_durations.insert(issuer, 4.0 + (idx % 5) as f64 * 0.5);
+            spread_durations.insert(issuer, [4., 4.5, 5., 5.5, 6.][idx % 5]);
         }
 
         let inputs = CreditCalibrationInputs {
@@ -261,6 +246,16 @@ impl CreditBook {
             min_history: 24,
             overrides: BTreeMap::new(),
         })
+    }
+
+    /// Verify the terminal generic level in bp and the first issuer's PC
+    /// loading (offline least squares with intercept on 35 monthly moves).
+    pub fn check_calibration(&self, pc_beta: f64) {
+        let model = self.calibrate();
+        assert_eq!(model.issuer_betas.len(), self.n_issuers);
+        assert_eq!(model.issuer_betas[0].issuer_id.as_str(), "ISSUER-0000");
+        assert!((model.issuer_betas[0].betas.pc - pc_beta).abs() < 1e-10);
+        assert!((model.anchor_state.pc - 95.60152120014166).abs() < 1e-10);
     }
 
     /// Run [`CreditCalibrator::calibrate`] on a clone of the panel.

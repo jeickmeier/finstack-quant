@@ -43,7 +43,12 @@ test('time roll preserves the raw crossed fixing and supports repeated rolls', (
     base: f.as_of,
     day_count: 'act_360',
     index_tenor: { count: 3, unit: 'months' },
-    knot_points: [0, 1, 2].map((t) => [t, Math.exp(-0.03 * t)]),
+    // ACT/360 projection factors for a flat 3% continuous forward.
+    knot_points: [
+      [0, 1],
+      [1, 0.9704455335485082],
+      [2, 0.9417645335842487],
+    ],
     interp_style: 'log_linear',
     extrapolation: 'extend',
     rate_calibration: null,
@@ -67,7 +72,7 @@ test('time roll preserves the raw crossed fixing and supports repeated rolls', (
   assert.ok(observed, 'crossed reset must have a fixing series');
   const rate = observed.observations.find(([date]) => date === '2025-01-03')[1];
   // Flat 3% continuous factor curve; the 2025-01-03 to 2025-04-03 accrual is 90/360.
-  const expected = Math.expm1(0.03 * 0.25) / 0.25;
+  const expected = 0.030112781778135755;
   assert.ok(
     Math.abs(rate - expected) < 1e-12,
     `${rate} versus ${expected}: the 150bp spread must not enter the index fixing`
@@ -94,8 +99,8 @@ test('overnight time roll records daily raw observations across a weekend', () =
   const floating = { ...option.underlying_float_leg, start: fixed.start, end: fixed.end };
   f.market.curves[0].knot_points = [
     [0, 1],
-    [1, Math.exp(-0.04)],
-    [2, Math.exp(-0.08)],
+    [1, 0.9607894391523232],
+    [2, 0.9231163463866358],
   ];
   const instrument = {
     schema: 'finstack_quant.instrument/1',
@@ -132,18 +137,18 @@ test('overnight time roll records daily raw observations across a weekend', () =
     const observations = result.market.series.find(
       (series) => series.id === 'FIXING:USD-OIS'
     ).observations;
-    const friday = observations.find(([date]) => date === '2025-01-03')[1];
-    const expected = Math.expm1((0.04 * 3) / 365) / (3 / 365);
-    assert.ok(Math.abs(friday - expected) < 1e-11, `${friday} versus ${expected}`);
-    assert.ok(friday < 0.041, 'the 100bp coupon spread must not enter daily fixings');
-    // USD-OIS uses a same-day release. Monday's rate is available after that release.
-    const dates = afterRelease
-      ? ['2025-01-02', '2025-01-03', '2025-01-06']
-      : ['2025-01-02', '2025-01-03'];
-    assert.deepEqual(
-      observations.map(([date]) => date),
-      dates
-    );
+    // One- and three-day ACT/365F resets at 4% continuous, excluding the
+    // coupon spread. Monday's same-day release adds one further observation.
+    const expected = [
+      ['2025-01-02', 0.040002191860889165],
+      ['2025-01-03', 0.040006576063110456],
+    ];
+    if (afterRelease) expected.push(['2025-01-06', 0.040002191860889165]);
+    assert.equal(observations.length, expected.length);
+    for (const [i, [date, rate]] of expected.entries()) {
+      assert.equal(observations[i][0], date);
+      assert.ok(Math.abs(observations[i][1] - rate) < 1e-11, date);
+    }
     const horizon = scenarios.computeHorizonReturn(
       JSON.stringify(instrument),
       JSON.stringify(market),
@@ -182,13 +187,13 @@ function flatRollMarket() {
   return f;
 }
 
-function addForward(market, id, rate) {
+function addForward(market, id, knots) {
   market.curves.push({
     type: 'forward',
     id,
     base: '2025-01-02',
     day_count: 'act_360',
-    knot_points: [0, 1, 10].map((t) => [t, Math.exp(-rate * t)]),
+    knot_points: knots,
     interp_style: 'log_linear',
     extrapolation: 'extend',
     rate_calibration: null,
@@ -200,14 +205,33 @@ test('basis swap rolls both raw overnight indices without spread contamination',
   const f = flatRollMarket();
   const instrument = swapExample('basis_swap');
   const spec = instrument.instrument.spec;
-  for (const [leg, rate] of [
-    [spec.primary_leg, 0.03],
-    [spec.reference_leg, 0.04],
-  ]) {
+  // Independent ACT/360 factors and three-day Friday resets from 44-digit
+  // decimal compounding, at 3% and 4% continuous rates respectively.
+  const cases = [
+    {
+      leg: spec.primary_leg,
+      knots: [
+        [0, 1],
+        [1, 0.9704455335485082],
+        [10, 0.7408182206817179],
+      ],
+      friday: 0.030003750312519534,
+    },
+    {
+      leg: spec.reference_leg,
+      knots: [
+        [0, 1],
+        [1, 0.9607894391523232],
+        [10, 0.6703200460356393],
+      ],
+      friday: 0.04000666740746914,
+    },
+  ];
+  for (const { leg, knots } of cases) {
     leg.start = '2025-01-03';
     leg.end = '2026-01-03';
     leg.compounding = { compounded_in_arrears: { lookback_days: 0 } };
-    addForward(f.market, leg.forward_curve_id, rate);
+    addForward(f.market, leg.forward_curve_id, knots);
   }
   const scenario = {
     id: 'basis-roll',
@@ -223,20 +247,15 @@ test('basis swap rolls both raw overnight indices without spread contamination',
     JSON.stringify([instrument])
   );
   assert.deepEqual(result.report.time_roll.failed_instruments, []);
-  for (const [leg, rate] of [
-    [spec.primary_leg, 0.03],
-    [spec.reference_leg, 0.04],
-  ]) {
+  for (const { leg, friday } of cases) {
     const observations = result.market.series.find(
       (series) => series.id === `FIXING:${leg.forward_curve_id}`
     ).observations;
-    assert.ok(observations.length >= 1);
-    for (const [date, value] of observations) {
-      // Daily fixing over the next weekends-only business day under ACT/360.
-      const days = new Date(`${date}T00:00:00Z`).getUTCDay() === 5 ? 3 : 1;
-      const expected = Math.expm1((rate * days) / 360) / (days / 360);
-      assert.ok(Math.abs(value - expected) < 1e-10, `${date}: ${value} versus ${expected}`);
-    }
+    assert.deepEqual(
+      observations.map(([date]) => date),
+      ['2025-01-03']
+    );
+    assert.ok(Math.abs(observations[0][1] - friday) < 1e-10, leg.forward_curve_id);
   }
 });
 

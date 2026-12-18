@@ -240,7 +240,7 @@ mod coverage_tests {
     /// cure must bring the OC ratio to exactly the required ratio.
     #[test]
     fn test_oc_cure_with_cash_in_numerator_restores_exact_ratio() {
-        // Numerator = collateral (90k, stays) + cash (30k, leaves on diversion).
+        // Numerator = collateral (90k) + cash (30k), both retained on interest diversion.
         // Denominator = 100k. Ratio = 120k / 100k = 1.20, breaches a 1.25 trigger.
         let pool = AssetPool::new("TEST", DealType::Clo, Currency::USD);
         let trigger_level = 1.25_f64;
@@ -295,17 +295,20 @@ mod coverage_tests {
             "cure {x} should be fundable from available cash {cash}"
         );
 
-        // numerator = collateral + cash, denominator = 100k.
-        let numerator = collateral + cash;
-        let denominator = 100_000.0_f64;
-        // The cure is diverted interest, which is not in the numerator: it
-        // only pays down the denominator. The cured ratio must equal the
-        // required ratio exactly.
-        let cured_ratio = numerator / (denominator - x);
-        assert!(
-            (cured_ratio - trigger_level).abs() < 1e-6,
-            "cured ratio {cured_ratio} should equal required {trigger_level}; cure X={x}"
+        // USD 120k of collateral and cash covers USD 96k at the 1.25 trigger.
+        assert!((x - 4_000.0).abs() < 1e-6);
+        let mut balances = finstack_quant_core::FxHashMap::default();
+        balances.insert(
+            "SENIOR".to_string(),
+            Money::from((96_000_i64, Currency::USD)),
         );
+        let cured = test
+            .evaluate(&TestContext {
+                tranche_balances: Some(&balances),
+                ..context
+            })
+            .expect("post-cure OC");
+        assert!((cured.ratio - trigger_level).abs() < 1e-6);
     }
 
     /// Item 11 — a near-1.0 OC trigger must NOT produce an exploding cure.
@@ -656,13 +659,9 @@ mod haircut_tests {
              vs {without:.4} without. Equal values mean the numerator is still \
              raw collections."
         );
-        // 10,000 collections less 4,000 of fees is 60% of the un-netted figure.
-        assert!(
-            (with / without - 0.6).abs() < 1e-9,
-            "the ratio must fall exactly in proportion to the fee deduction: \
-             expected 0.60x, got {:.4}x",
-            with / without
-        );
+        // A USD 6,250 coupon against USD 10,000 gross or USD 6,000 net.
+        assert!((without - 1.60).abs() < 1e-9);
+        assert!((with - 0.96).abs() < 1e-9);
     }
 
     /// The IC cure must be a PRINCIPAL paydown, since that is how the
@@ -720,28 +719,9 @@ mod haircut_tests {
             .expect("a breach must produce a cure")
             .amount();
 
-        // The cash shortfall for comparison: R*I_due - I_coll. With a 500k
-        // balance at 5% over ~a quarter, I_due is on the order of 6k, so the
-        // shortfall is a few thousand. De-levering must be far larger, because
-        // it has to retire principal whose COUPON is the problem.
-        let interest_due = 500_000.0 * 0.05 * 0.25;
-        let cash_shortfall = 1.20 * interest_due - 100.0;
-        assert!(
-            cure > cash_shortfall * 10.0,
-            "the de-levering cure {cure:.2} must be far larger than the cash \
-             shortfall {cash_shortfall:.2} — they are different quantities, and \
-             using the shortfall under-cures an IC breach by roughly 1/(r*tau) \
-            "
-        );
-
-        // Sanity: paying down exactly `cure` of principal must clear the test.
-        let remaining_balance = (500_000.0 - cure).max(0.0);
-        let due_after = remaining_balance * 0.05 * 0.25;
-        assert!(
-            due_after <= 100.0 / 1.20 + 1e-6,
-            "after paying down the cure the interest due {due_after:.4} must be \
-             coverable by collections at the required ratio"
-        );
+        // A USD 100 collection at 1.20x supports USD 6,666.67 of the
+        // USD 500k note for the 90-day Act/360 quarter at 5%.
+        assert!((cure - 493_333.333_333_333_3).abs() < 1e-6);
     }
 
     #[test]
@@ -802,29 +782,9 @@ mod haircut_tests {
             .evaluate(&ctx)
             .expect("IC test");
         let actual = result.cure_amount.expect("breach cure").amount();
-        let senior = &tranches.tranches[0];
-        let junior = &tranches.tranches[1];
-        let senior_tau = senior
-            .day_count
-            .year_fraction(
-                period_start,
-                as_of,
-                finstack_quant_core::dates::DayCountContext::default(),
-            )
-            .expect("senior accrual");
-        let junior_tau = junior
-            .day_count
-            .year_fraction(
-                period_start,
-                as_of,
-                finstack_quant_core::dates::DayCountContext::default(),
-            )
-            .expect("junior accrual");
-        let total_due = 100_000.0 * 0.04 * senior_tau + 100_000.0 * 0.16 * junior_tau;
-        let target_due = collections / trigger_level;
-        let reduction_after_senior = total_due - target_due - 100_000.0 * 0.04 * senior_tau;
-        let expected = 100_000.0 + reduction_after_senior / (0.16 * junior_tau);
-
+        // The 90-day quarter at 16% leaves USD 2,083.33 of B outstanding
+        // after the entire USD 100k A note has been paid off.
+        let expected = 197_916.666_666_666_66;
         assert!(
             (actual - expected).abs() < 1e-6,
             "cure must exhaust the 100k senior balance, then use the junior \
@@ -842,7 +802,7 @@ mod haircut_tests {
             .base_date(as_of)
             .day_count(DayCount::Act360)
             .index_tenor(Tenor::quarterly())
-            .knots([(0.0, 1.0), (1.0, (-0.04_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 0.960_789_439_152_323_2)])
             .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
@@ -918,17 +878,16 @@ mod haircut_tests {
         };
 
         let ic = CoverageTestSpec::ic("A", trigger_level);
-        let assert_cure = |context: &TestContext<'_>, interest_per_dollar: f64| {
+        let assert_cure = |context: &TestContext<'_>, expected_ratio: f64, expected_cure: f64| {
             let result = ic.evaluate(context).expect("IC test");
-            let expected_ratio = collections / (100_000.0 * interest_per_dollar);
-            let expected_cure = 100_000.0 - collections / (trigger_level * interest_per_dollar);
+            assert!(!result.passing);
             assert!((result.ratio - expected_ratio).abs() < 1e-12);
             assert!(
                 (result.cure_amount.expect("breach cure").amount() - expected_cure).abs() < 1e-6
             );
         };
         // The published 3.25% reset plus 100 bp determines quarterly point-in-time coverage.
-        assert_cure(&ctx, (0.0325 + 0.01) / 4.0);
+        assert_cure(&ctx, 0.094_117_647_058_823_53, 92_156.862_745_098_04);
 
         let payment = Date::from_calendar_date(2025, Month::August, 1).unwrap();
         let start = Date::from_calendar_date(2025, Month::May, 1).unwrap();
@@ -938,16 +897,17 @@ mod haircut_tests {
             period_start: Some(start),
             ..ctx
         };
-        // May 1 to August 1 spans 92 actual days. The flat 4% continuous curve
-        // implies exp(0.04 * accrual) - 1 interest per dollar before the spread.
-        let accrual = 92.0 / 360.0;
-        let projected_interest = (0.04_f64 * accrual).exp_m1() + 0.01 * accrual;
-        assert_cure(&projected, projected_interest);
+        // Independently evaluated IC and principal cure in USD on USD 100k.
+        // May to August covers 92 Act/360 days at 4% continuously compounded
+        // plus a simple 100 bp spread, with USD 100 collected at 1.20x.
+        let ratio = 0.077_941_088_418_977_47;
+        let cure = 93_504.909_298_418_54;
+        assert_cure(&projected, ratio, cure);
         let before_release = TestContext {
             valuation_date: start,
             ..projected
         };
-        assert_cure(&before_release, projected_interest);
+        assert_cure(&before_release, ratio, cure);
 
         let published_market = market
             .clone()

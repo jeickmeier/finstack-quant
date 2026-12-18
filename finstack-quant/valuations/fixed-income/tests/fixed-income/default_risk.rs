@@ -45,14 +45,16 @@ fn hazard_curve(recovery: f64) -> HazardCurve {
 }
 
 fn market_at(recovery: f64) -> MarketContext {
-    let discount = DiscountCurve::builder("USD-OIS")
-        .base_date(AS_OF)
-        .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (10.0, (-RATE * 10.0).exp())])
-        .interp(InterpStyle::LogLinear)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("discount curve");
+    let discount = DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        AS_OF,
+        &[(10.0, RATE)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act365F,
+        InterpStyle::LogLinear,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .expect("discount curve");
     MarketContext::new()
         .insert(discount)
         .expect("insert market curve")
@@ -155,24 +157,18 @@ fn error_of(instrument: &dyn Instrument, market: &MarketContext, id: MetricId) -
 /// ```
 ///
 /// An immediate default pays `R N`, so `jump_to_default = R N − PV`.
-fn zero_coupon_closed_form() -> (f64, f64) {
-    let t = (date!(2030 - 01 - 01) - AS_OF).whole_days() as f64 / 365.0;
-    let total = RATE + HAZARD;
-    let default_leg = NOTIONAL * HAZARD / total * (1.0 - (-total * t).exp());
-    let pv = NOTIONAL * (-total * t).exp() + RECOVERY * default_leg;
-    (pv, RECOVERY * NOTIONAL - pv)
-}
-
+/// References evaluated offline at T = 1,826/365, r = 3%, λ = 2%,
+/// R = 40% and N = USD 1mm. The microdollar tolerance allows for rounding
+/// when the engine accumulates daily recovery contributions.
 #[test]
 fn zero_coupon_matches_the_closed_form() {
-    let (pv, jump) = zero_coupon_closed_form();
+    let pv = 814_103.048_485_170_5;
+    let jump = -414_103.048_485_170_5;
     let bond = zero_coupon();
     let market = market();
     assert!((bond.value_raw(&market, AS_OF).expect("pv") - pv).abs() < 1e-6);
     let got = measure(&bond, &market, MetricId::JumpToDefault);
     assert!((got - jump).abs() < 1e-6, "{got} vs {jump}");
-    // Inputs: 5y, r 3%, λ 2%, R 40%, N 1mm.
-    assert!((jump + 414_103.048_485).abs() < 1e-3, "{jump}");
 }
 
 #[test]
@@ -208,7 +204,11 @@ fn coupon_bond_jump_is_recovery_of_par_with_no_accrued_less_value() {
         )
         .expect("jump");
     let got = result.measures["jump_to_default"];
-    assert!((got - (RECOVERY * NOTIONAL - pv)).abs() < 1e-6, "{got}");
+    // Offline flat-hazard valuation from Mar 15. Ten USD 25,000 payments
+    // on USNY adjusted dates (QuantLib 1.43), par and continuous recovery
+    // through Jan 2, 2030. Immediate recovery excludes accrued interest.
+    assert!((pv - 1_041_206.595_950_15).abs() < 1e-6, "{pv}");
+    assert!((got + 641_206.595_950_15).abs() < 1e-6, "{got}");
     assert!(got < 0.0, "a long holder loses on default: {got}");
 }
 
@@ -235,7 +235,7 @@ fn quoted_bond_jumps_from_the_quote() {
     let jump = measure(&bond, &market, MetricId::JumpToDefault);
     let quoted_value = bond.value_raw(&market, AS_OF).expect("pv");
     assert!((quoted_value - 950_000.0).abs() < 1e-6, "{quoted_value}");
-    assert!((jump - (RECOVERY * NOTIONAL - quoted_value)).abs() < 1e-6);
+    assert!((jump + 550_000.0).abs() < 1e-6, "{jump}");
 }
 
 #[test]
@@ -258,7 +258,20 @@ fn rates_credit_callable_is_hazard_priced() {
     let market = market();
     let pv = bond.value_raw(&market, AS_OF).expect("pv");
     let jump = measure(&bond, &market, MetricId::JumpToDefault);
-    assert!((jump - (RECOVERY * NOTIONAL - pv)).abs() < 1e-6, "{jump}");
+    // Independent daily binomial valuation with deterministic 2% hazard,
+    // continuous recovery, a July 1 ex-coupon call at 101 and the final
+    // USNY payment on Jan 2, 2026. Immediate default pays USD 400,000.
+    // The public callable pricer uses least-squares Monte Carlo. The offline
+    // lattice's second moment gives a standalone path SD of USD 5,540.82.
+    // Four standard errors for 20,000 estimators, before antithetic savings.
+    let sampling_tolerance = 156.72;
+    let pv_error = pv - 1_007_049.028_348_827;
+    let jump_error = jump - (-607_049.028_348_827);
+    assert!(pv_error.abs() < sampling_tolerance, "{pv}");
+    assert!(jump_error.abs() < sampling_tolerance, "{jump}");
+    // Conservation remains exact to a microdollar. The two signed sampling
+    // errors cancel because the immediate recovery is deterministic.
+    assert!((pv_error + jump_error).abs() < 1e-6, "{pv}, {jump}");
 }
 
 #[test]
@@ -301,8 +314,11 @@ fn term_loan_jump_is_recovery_of_balance() {
     let market = market();
     let pv = loan.value_raw(&market, AS_OF).expect("pv");
     let jump = measure(&loan, &market, MetricId::JumpToDefault);
-    let balance = loan.notional_limit.amount();
-    assert!((jump - (RECOVERY * balance - pv)).abs() < 1e-6, "{jump}");
+    // Offline deterministic 100-step valuation from T+2. Quarterly ACT/360
+    // at 6%, 2.5% of remaining principal repaid each quarter. Survival
+    // on the nearest step, cash discounted on the actual payment date.
+    assert!((pv - 10_655_720.669_305_934).abs() < 1e-6, "{pv}");
+    assert!((jump + 6_655_720.669_305_934).abs() < 1e-6, "{jump}");
     assert!(jump < 0.0, "{jump}");
 }
 
@@ -331,11 +347,12 @@ fn revolver_jump_recovers_the_drawn_balance_and_loses_on_the_draw_at_default() {
     let facility = revolver();
     let market = market();
     let pv = facility.value_raw(&market, AS_OF).expect("pv");
-    // R × 4mm drawn, and (R − 1) × 50% × 6mm undrawn drawn at default.
-    let on_default = 0.4 * 4_000_000.0 - 0.6 * 0.5 * 6_000_000.0;
+    // Offline quarterly ACT/360 cashflows and monthly trapezoidal
+    // recovery including payment dates. USD 1.6mm is recovered on drawn
+    // funds and USD 1.8mm lost on the draw at default.
     let jump = measure(&facility, &market, MetricId::JumpToDefault);
-    assert!((jump - (on_default - pv)).abs() < 1e-6, "{jump}");
-    assert!((on_default + 200_000.0).abs() < 1e-6);
+    assert!((pv - 3_988_937.471_562_297_5).abs() < 1e-6, "{pv}");
+    assert!((jump + 4_188_937.471_562_297_5).abs() < 1e-6, "{jump}");
 }
 
 #[test]

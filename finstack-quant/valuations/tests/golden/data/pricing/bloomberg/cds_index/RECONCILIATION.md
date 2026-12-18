@@ -138,6 +138,6 @@ The native IG checks use the full price precision. No case uses an unresolved-me
 Run from the repository root with the Python extension built.
 
 ```sh
-GOLDEN_IGNORE_NON_EXECUTABLE=1 GOLDEN_FIXTURE_FILTER=bloomberg/cds_index mise run rust-test-filter -- finstack-quant-valuations golden_pricing_fixtures_from_existing_json_files --integration valuations --slow
-GOLDEN_IGNORE_NON_EXECUTABLE=1 PYTEST_ADDOPTS='-k "bloomberg and cds_index"' mise run python-test-file -- finstack-quant-py/tests/golden/test_pricing.py
+GOLDEN_FIXTURE_FILTER=bloomberg/cds_index mise run rust-test-filter -- finstack-quant-valuations golden_pricing_fixtures_from_existing_json_files --integration valuations --slow
+PYTEST_ADDOPTS='-k "bloomberg and cds_index"' mise run python-test-file -- finstack-quant-py/tests/golden/test_pricing.py
 ```

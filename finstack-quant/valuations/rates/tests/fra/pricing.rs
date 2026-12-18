@@ -292,12 +292,10 @@ fn test_pv_scales_with_notional() {
     let pv_1m = fra_1m.value(&market, BASE_DATE).unwrap().amount();
     let pv_10m = fra_10m.value(&market, BASE_DATE).unwrap().amount();
 
-    approx_eq(
-        pv_10m,
-        pv_1m * 10.0,
-        1.0,
-        "PV should scale linearly with notional",
-    );
+    // April 1 advance settlement at 5% for the 91-day ACT/360 coupon,
+    // discounted to January 1 at 5% continuous.
+    approx_eq(pv_1m, 2_464.877_213_704_873, 1e-6, "USD 1m FRA");
+    approx_eq(pv_10m, 24_648.772_137_048_73, 1e-5, "USD 10m FRA");
 }
 
 #[test]
@@ -386,7 +384,7 @@ fn test_inverted_curve() {
 #[test]
 fn test_negative_rate_environment() {
     let disc = build_flat_discount_curve(-0.01, BASE_DATE, "USD_OIS");
-    let fwd = build_flat_forward_curve(-0.01, BASE_DATE, "USD_LIBOR_3M");
+    let fwd = build_flat_forward_curve(NEGATIVE_ONE_PERCENT, BASE_DATE, "USD_LIBOR_3M");
     let market = MarketContext::new()
         .insert(disc)
         .expect("insert market curve")
@@ -407,7 +405,7 @@ fn test_negative_rate_environment() {
 #[test]
 fn test_high_rate_environment() {
     let disc = build_flat_discount_curve(0.15, BASE_DATE, "USD_OIS");
-    let fwd = build_flat_forward_curve(0.15, BASE_DATE, "USD_LIBOR_3M");
+    let fwd = build_flat_forward_curve(FIFTEEN_PERCENT, BASE_DATE, "USD_LIBOR_3M");
 
     let market = MarketContext::new()
         .insert(disc)
@@ -433,7 +431,7 @@ fn test_different_curve_base_dates() {
     let curve_base = date!(2024 - 01 - 15);
 
     let disc = build_flat_discount_curve(0.05, curve_base, "USD_OIS");
-    let fwd = build_flat_forward_curve(0.05, curve_base, "USD_LIBOR_3M");
+    let fwd = build_flat_forward_curve(JAN_15_FIVE_PERCENT, curve_base, "USD_LIBOR_3M");
 
     let market = MarketContext::new()
         .insert(disc)

@@ -102,8 +102,8 @@ mod tests {
     #[test]
     fn zero_loading_preserves_small_positive_prepayments() {
         let base = PrepaymentModelSpec::constant_cpr(5e-11);
-        let monthly = base.smm(1).unwrap();
-        assert!(monthly > 0.0);
+        let monthly = 4.166666666762153e-12;
+        assert_eq!(base.smm(1).unwrap(), monthly);
         let model = FactorCorrelatedPrepay::new(base, 0.0, 0.4).unwrap();
         assert_eq!(
             model.conditional_smm(1, &[-3.0], 0.05, 1.0).unwrap(),
@@ -116,14 +116,16 @@ mod tests {
     fn expected_smm_matches_conditional_rate_with_clipping_and_nonlinear_conversion() {
         let model =
             FactorCorrelatedPrepay::new(PrepaymentModelSpec::constant_cpr(0.20), 1.0, 1.0).unwrap();
-        let step = 0.0001;
-        let integrated: f64 = (0..200_000)
-            .map(|i| {
-                let z = -10.0 + (f64::from(i) + 0.5) * step;
-                let density = (-0.5 * z * z).exp() / (2.0 * std::f64::consts::PI).sqrt();
-                model.conditional_smm(30, &[z], 0.05, 1.0).unwrap() * density * step
-            })
-            .sum();
+        // Offline 128-point Gauss-Legendre integral after removing the
+        // annual-cap cusp by z = log(5) - u^12, plus the Gaussian upper tail.
+        for (z, expected) in [
+            (-2.0, 0.002284063929605535),
+            (0.0, 0.018423470126248325),
+            (2.0, 1.0),
+        ] {
+            assert!((model.conditional_smm(30, &[z], 0.05, 1.0).unwrap() - expected).abs() < 1e-14);
+        }
+        let integrated = 0.08176149769301932;
         assert!((model.expected_smm(30).unwrap() - integrated).abs() < 2e-6);
         assert!(model.expected_smm(30).unwrap() > 0.08);
     }
@@ -143,7 +145,7 @@ mod tests {
         let model = FactorCorrelatedPrepay::new(base, 0.4, 0.20).unwrap();
 
         let smm = model.conditional_smm(12, &[0.0], 0.05, 1.0).unwrap();
-        let expected_smm = capped_annual_to_monthly(0.10).unwrap();
+        let expected_smm = 0.008741610954696706;
 
         assert!(
             (smm - expected_smm).abs() < 1e-6,

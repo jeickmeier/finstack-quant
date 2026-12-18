@@ -186,15 +186,13 @@ mod tests {
         mismatched_fx["meta"]["fx_policy_applied"] = serde_json::json!("different_policy");
         assert!(serde_json::from_value::<PortfolioResult>(mismatched_fx).is_err());
         // The envelope carries the valuation it was built from, unchanged.
-        let positions_total: f64 = results
-            .valuation
-            .position_values
-            .values()
-            .map(|value| value.value_base.amount())
-            .sum();
+        // Flat unit discount factors and 31 days at 4.5% Act/360.
+        assert_eq!(results.valuation.total_base_currency.amount(), 1_003_875.);
         assert_eq!(
-            results.valuation.total_base_currency.amount(),
-            positions_total
+            results.valuation.position_values["POS_001"]
+                .value_base
+                .amount(),
+            1_003_875.
         );
 
         assert_eq!(results.metrics.get_total("absent"), None);

@@ -10,12 +10,12 @@ fn test_date() -> Date {
     Date::from_calendar_date(2024, Month::January, 15).unwrap()
 }
 
-/// The provider's answer for `from → to` on the test date, or `None` when
-/// neither a direct nor a reciprocal quote is stored.
-fn direct(provider: &SimpleFxProvider, from: Currency, to: Currency) -> Option<f64> {
-    provider
-        .rate(from, to, test_date(), FxConversionPolicy::CashflowDate)
-        .ok()
+fn direct(
+    provider: &SimpleFxProvider,
+    from: Currency,
+    to: Currency,
+) -> finstack_quant_core::Result<f64> {
+    provider.rate(from, to, test_date(), FxConversionPolicy::CashflowDate)
 }
 
 #[test]
@@ -67,11 +67,14 @@ fn simple_fx_provider_set_and_rate() {
         .expect("valid test quote");
 
     // Direct lookup
-    assert_eq!(direct(&provider, Currency::EUR, Currency::USD), Some(1.15));
+    assert_eq!(
+        direct(&provider, Currency::EUR, Currency::USD).expect("quoted pair"),
+        1.15
+    );
 
     // Opposite direction is served through the reciprocal of the stored quote.
     let reciprocal = direct(&provider, Currency::USD, Currency::EUR).expect("reciprocal");
-    assert!((reciprocal - 1.0 / 1.15).abs() < 1e-15);
+    assert!((reciprocal - 0.8695652173913043).abs() < 1e-15);
 }
 
 #[test]
@@ -102,7 +105,7 @@ fn simple_fx_provider_reciprocal_fallback() {
             FxConversionPolicy::CashflowDate,
         )
         .unwrap();
-    assert!((rate_recip - 1.0 / 1.30).abs() < 1e-12);
+    assert!((rate_recip - 0.7692307692307693).abs() < 1e-12);
 }
 
 #[test]
@@ -118,11 +121,17 @@ fn simple_fx_provider_set_quotes_bulk() {
         .expect("valid test quotes");
 
     // All should be retrievable
-    assert_eq!(direct(&provider, Currency::EUR, Currency::USD), Some(1.10));
-    assert_eq!(direct(&provider, Currency::GBP, Currency::USD), Some(1.25));
     assert_eq!(
-        direct(&provider, Currency::JPY, Currency::USD),
-        Some(0.0091)
+        direct(&provider, Currency::EUR, Currency::USD).expect("quoted pair"),
+        1.10
+    );
+    assert_eq!(
+        direct(&provider, Currency::GBP, Currency::USD).expect("quoted pair"),
+        1.25
+    );
+    assert_eq!(
+        direct(&provider, Currency::JPY, Currency::USD).expect("quoted pair"),
+        0.0091
     );
 }
 
@@ -141,8 +150,12 @@ fn simple_fx_provider_set_quotes_is_atomic() {
             ])
             .is_err()
     );
-    assert_eq!(direct(&provider, Currency::EUR, Currency::USD), Some(1.10));
-    assert_eq!(direct(&provider, Currency::GBP, Currency::USD), None);
+    assert_eq!(
+        direct(&provider, Currency::EUR, Currency::USD).expect("quoted pair"),
+        1.10
+    );
+    assert!(matches!(direct(&provider,Currency::GBP,Currency::USD),
+Err(finstack_quant_core::Error::Input(finstack_quant_core::InputError::NotFound{id})) if id=="FX:GBP->USD"));
 }
 
 #[test]
@@ -153,13 +166,19 @@ fn simple_fx_provider_update_existing_quote() {
     provider
         .set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
         .expect("valid test quote");
-    assert_eq!(direct(&provider, Currency::EUR, Currency::USD), Some(1.10));
+    assert_eq!(
+        direct(&provider, Currency::EUR, Currency::USD).expect("quoted pair"),
+        1.10
+    );
 
     // Update quote
     provider
         .set_quotes(&[(Currency::EUR, Currency::USD, 1.15)])
         .expect("valid test quote");
-    assert_eq!(direct(&provider, Currency::EUR, Currency::USD), Some(1.15));
+    assert_eq!(
+        direct(&provider, Currency::EUR, Currency::USD).expect("quoted pair"),
+        1.15
+    );
 }
 
 #[test]
@@ -236,7 +255,7 @@ fn simple_fx_provider_multiple_pairs() {
             FxConversionPolicy::CashflowDate,
         )
         .unwrap();
-    assert!((eur_usd - 1.0 / 0.92).abs() < 1e-12);
+    assert!((eur_usd - 1.0869565217391304).abs() < 1e-12);
 }
 
 #[test]
@@ -281,8 +300,14 @@ fn simple_fx_provider_thread_safety() {
     handle.join().unwrap();
 
     // Both quotes should be available
-    assert_eq!(direct(&provider, Currency::EUR, Currency::USD), Some(1.10));
-    assert_eq!(direct(&provider, Currency::GBP, Currency::USD), Some(1.25));
+    assert_eq!(
+        direct(&provider, Currency::EUR, Currency::USD).expect("quoted pair"),
+        1.10
+    );
+    assert_eq!(
+        direct(&provider, Currency::GBP, Currency::USD).expect("quoted pair"),
+        1.25
+    );
 }
 
 #[test]
@@ -304,7 +329,7 @@ fn simple_fx_provider_many_currencies() {
     // Verify all are stored correctly
     for (from, to, expected) in pairs {
         let rate = direct(&provider, from, to);
-        assert_eq!(rate, Some(expected));
+        assert_eq!(rate.expect("quoted pair"), expected);
     }
 }
 

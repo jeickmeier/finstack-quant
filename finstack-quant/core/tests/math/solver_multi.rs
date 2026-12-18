@@ -5,8 +5,8 @@ use finstack_quant_core::math::solver_multi::{LevenbergMarquardtSolver, LmTermin
 
 #[test]
 fn test_lm_solution_is_invariant_to_uniform_residual_scale() {
-    for scale in [1e-12, 1.0, 1e12] {
-        let solution = LevenbergMarquardtSolver::new(scale * 1e-10, 1e-12, 100)
+    for (scale, tolerance) in [(1e-12, 1e-22), (1.0, 1e-10), (1e12, 100.0)] {
+        let solution = LevenbergMarquardtSolver::new(tolerance, 1e-12, 100)
             .expect("valid tolerances")
             .solve_least_squares(
                 |p, residuals| {
@@ -49,6 +49,8 @@ fn test_lm_stats_reports_convergence_reason() {
     assert!(solution.stats.jacobian_evals >= 1);
     assert!(solution.stats.last_step_norm.is_some());
     assert!(solution.stats.last_lambda.is_some());
+    assert!((solution.params[0] - 3.0).abs() < 1e-12);
+    assert!((solution.params[1] - 2.0).abs() < 1e-12);
 }
 
 #[test]
@@ -70,8 +72,12 @@ fn test_lm_stats_reports_max_iterations_and_validates_config() {
     );
     assert_eq!(solution.stats.iterations, 1);
     assert_eq!(solution.stats.accepted_steps, 1);
-    assert!(solution.stats.last_step_norm.is_some());
-    assert!(solution.stats.last_lambda.is_some());
+    // One damped normal-equation step for x^2 - 2 at 10, evaluated
+    // at 75 decimal digits. Allow finite-difference slope error.
+    assert!((solution.params[0] - 5.104895104895105).abs() < 1e-9);
+    let step = solution.stats.last_step_norm.expect("one step");
+    assert!((step - 4.895104895104895).abs() < 1e-9);
+    assert_eq!(solution.stats.last_lambda, Some(0.001));
 
     assert!(matches!(
         LevenbergMarquardtSolver::new(1e-12, 1e-12, 0),
@@ -130,9 +136,9 @@ fn test_jacobian_system() {
         solution.stats.termination_reason,
         LmTerminationReason::ConvergedResidualNorm
     );
-    let expected = 2.0_f64.sqrt();
-    assert!((solution.params[0] - expected).abs() < 1e-8);
-    assert!((solution.params[1] - expected).abs() < 1e-8);
+    // Positive intersection of the radius-two circle and the diagonal.
+    assert!((solution.params[0] - std::f64::consts::SQRT_2).abs() < 1e-10);
+    assert!((solution.params[1] - std::f64::consts::SQRT_2).abs() < 1e-10);
 }
 
 #[test]
@@ -164,12 +170,12 @@ fn test_solve_least_squares_overdetermined() {
     );
     let result = &solution.params;
     assert!(
-        (result[0] - 3.0).abs() < 1e-4,
+        (result[0] - 3.0).abs() < 1e-8,
         "x = {}, expected 3.0",
         result[0]
     );
     assert!(
-        (result[1] - 2.0).abs() < 1e-4,
+        (result[1] - 2.0).abs() < 1e-8,
         "y = {}, expected 2.0",
         result[1]
     );
@@ -204,13 +210,15 @@ fn test_solve_least_squares_highly_overdetermined() {
         LmTerminationReason::ConvergedResidualNorm
     );
     let result = &solution.params;
+    // Rows with a = 1 and a = 0 directly constrain x and y to the
+    // solver's declared residual budget.
     assert!(
-        (result[0] - 3.0).abs() < 0.1,
+        (result[0] - 3.0).abs() < 1e-6,
         "x = {}, expected ~3.0",
         result[0]
     );
     assert!(
-        (result[1] - 2.0).abs() < 0.1,
+        (result[1] - 2.0).abs() < 1e-6,
         "y = {}, expected ~2.0",
         result[1]
     );
@@ -234,6 +242,9 @@ fn test_solve_least_squares_returns_correct_length() {
         .params;
 
     assert_eq!(result.len(), 3, "Result should have same length as initial");
+    assert!((result[0] - 1.0).abs() < 1e-8);
+    assert!((result[1] - 2.0).abs() < 1e-8);
+    assert!((result[2] - 3.0).abs() < 1e-8);
 }
 
 #[test]
@@ -261,7 +272,8 @@ fn test_jacobian_system_nonzero_residual_minimum() {
         solution.stats.termination_reason,
         LmTerminationReason::StepTooSmall
     );
-    assert!(solution.stats.final_residual_norm > 1.0);
+    // The residual vector at the mean is [2, 1, 0, -1, -2].
+    assert!((solution.stats.final_residual_norm - 3.1622776601683795).abs() < 1e-12);
 }
 
 #[test]
@@ -356,5 +368,6 @@ fn test_lm_converges_on_final_accepted_step() {
         solution.stats.termination_reason,
         LmTerminationReason::ConvergedResidualNorm
     );
-    assert!((solution.params[0] - 2.0).abs() < 1e-2);
+    // One damped linear step at lambda 0.001, allowing for the FD slope.
+    assert!((solution.params[0] - 1.998001998001998).abs() < 1e-9);
 }

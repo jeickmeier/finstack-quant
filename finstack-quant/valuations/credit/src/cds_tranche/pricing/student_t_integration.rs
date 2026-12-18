@@ -219,7 +219,15 @@ fn integrate_scale(
 
 #[cfg(test)]
 mod tests {
+    use super::super::pool::PoolPayoff;
     use super::*;
+
+    // With two equal names at zero recovery the upper half of the
+    // capital structure takes a loss only on the second default.
+    const SECOND_TO_DEFAULT: PoolPayoff = PoolPayoff::Band {
+        attach_pct: 50.0,
+        width_pct: 50.0,
+    };
 
     #[test]
     fn nonlinear_joint_default_at_the_median_matches_the_elliptical_sign_law() {
@@ -235,11 +243,14 @@ mod tests {
                         .copula()
                         .conditional_default_prob(0.5, state, rho)
                         .expect("valid copula inputs");
-                    Ok((p * p, p))
+                    let joint =
+                        pricer.conditional_pool_expectation(2, SECOND_TO_DEFAULT, p, 1.0)?;
+                    Ok((joint, p))
                 },
             )
             .expect("zero-threshold payoffs are independent of the mixing scale");
-        let joint = 0.25 + rho.asin() / (2.0 * std::f64::consts::PI);
+        // Elliptical sign law at correlation 0.30 and median marginals.
+        let joint = 0.298_493_342_010_339_17;
         assert!((pair.0 - joint).abs() < 1e-10);
         assert!((pair.1 - 0.5).abs() < 1e-10);
     }
@@ -257,7 +268,8 @@ mod tests {
                     .copula()
                     .conditional_default_prob_prepared(threshold, state, 0.30)
                     .expect("valid copula inputs");
-                Ok((p * p, 0.0))
+                let joint = pricer.conditional_pool_expectation(2, SECOND_TO_DEFAULT, p, 1.0)?;
+                Ok((joint, 0.0))
             })
             .expect_err("32 and 64 nodes disagree beyond the tranche budget");
         assert!(err.to_string().contains("quadrature unresolved"), "{err}");
@@ -291,7 +303,9 @@ mod tests {
                         .copula()
                         .conditional_default_prob_prepared(threshold, state, 0.0)
                         .expect("valid copula inputs");
-                    Ok(if swap { (0.0, p * p) } else { (p * p, 0.0) })
+                    let joint =
+                        pricer.conditional_pool_expectation(2, SECOND_TO_DEFAULT, p, 1.0)?;
+                    Ok(if swap { (0.0, joint) } else { (joint, 0.0) })
                 })
                 .expect_err("both payoff components need agreement");
             assert!(

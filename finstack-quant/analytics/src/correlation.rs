@@ -240,7 +240,7 @@ mod tests {
         let a = [1e308, 0.0, 1.0];
         let b = [0.0, 1.0, -1.0];
         let result = estimate(&["A".into(), "B".into()], &[&a, &b], &dates()).unwrap();
-        let expected = -(3.0_f64.sqrt() / 2.0) / 1e308;
+        let expected = -8.660254037844386e-309;
         assert!(result.matrix[0][1] < 0.0);
         assert!((result.matrix[0][1] / expected - 1.0).abs() < 1e-14);
     }

@@ -96,6 +96,7 @@ fn parity_deal(reserve: f64) -> StructuredCredit {
         closing: CLOSING,
         maturity: MATURITY,
         senior: 11_700_000.0,
+        senior_coupon: 0.05,
         equity: 1_300_000.0,
     })
 }
@@ -145,21 +146,26 @@ fn zero_volatility_paths_reproduce_the_deterministic_pool() {
         "every path must be identical without volatility"
     );
     assert_eq!(stochastic.unfunded_draw_path_fraction, 0.0);
-    let pv = stochastic.npv.amount();
-    assert!(
-        (pv - deterministic.amount()).abs() <= 1e-6 * deterministic.amount().abs(),
-        "stochastic {pv} vs deterministic {}",
-        deterministic.amount()
-    );
-    for id in ["A", "EQ"] {
-        let expected = deal
+    // Offline ACT/360 cash ledger with QuantLib 1.43 SOFR and NYSE dates.
+    // Discount at 3% continuous. The fixed revolver runs at USD 10m, 15m,
+    // then 12m, and the frozen one at 10m. Both charge 6% plus 10 bp on
+    // drawn, 25 bp on unused and 5 bp on commitment. Include the 103 call
+    // in 2027 and USD 55m unused reserve at final. For A see the OAS test.
+    // USD 1e-6 covers rounding over the 40 periods on both pricing paths.
+    assert!((deterministic.amount() - 71_606_761.924_669_07).abs() < 1e-6);
+    assert!((stochastic.npv.amount() - 71_606_761.924_669_07).abs() < 1e-6);
+    assert_eq!(stochastic.tranche_results.len(), 2);
+    for (id, expected) in [("A", 12_289_726.302_026_175), ("EQ", 59_317_035.622_642_9)] {
+        let value = deal
             .value_tranche(id, &market, CLOSING)
-            .expect("tranche pv")
-            .amount();
-        let actual = tranche_npv(&stochastic, id);
+            .expect("tranche pv");
         assert!(
-            (actual - expected).abs() <= 1e-6 * expected.abs().max(1.0),
-            "tranche {id}: stochastic {actual} vs deterministic {expected}"
+            (value.amount() - expected).abs() < 1e-6,
+            "deterministic {id}"
+        );
+        assert!(
+            (tranche_npv(&stochastic, id) - expected).abs() < 1e-6,
+            "stochastic {id}"
         );
     }
     // The deterministic revolver draws 5M once and the frozen stochastic
@@ -220,6 +226,7 @@ fn spread_sensitivity_raises_draws_and_losses_on_stress_paths() {
             closing: CLOSING,
             maturity: MATURITY,
             senior: 45_900_000.0,
+            senior_coupon: 0.05,
             equity: 5_100_000.0,
         });
         deal.instrument_pricing_overrides
@@ -282,6 +289,7 @@ fn same_seed_is_bit_identical_across_thread_counts() {
         closing: CLOSING,
         maturity: MATURITY,
         senior: 45_900_000.0,
+        senior_coupon: 0.05,
         equity: 5_100_000.0,
     });
     deal.instrument_pricing_overrides
@@ -315,7 +323,9 @@ fn same_seed_is_bit_identical_across_thread_counts() {
         .expect("single-thread pool")
         .install(price);
 
+    assert_eq!(parallel.tranche_results.len(), 2);
     for other in [&again, &serial] {
+        assert_eq!(other.tranche_results.len(), 2);
         assert_eq!(parallel.npv, other.npv);
         assert_eq!(
             parallel.pv_std_error.to_bits(),
@@ -327,6 +337,7 @@ fn same_seed_is_bit_identical_across_thread_counts() {
             other.expected_collateral_draws
         );
         for (a, b) in parallel.tranche_results.iter().zip(&other.tranche_results) {
+            assert_eq!(a.tranche_id, b.tranche_id);
             assert_eq!(a.npv, b.npv);
             assert_eq!(a.expected_loss, b.expected_loss);
         }
@@ -334,18 +345,18 @@ fn same_seed_is_bit_identical_across_thread_counts() {
     assert!(parallel.pv_std_error > 0.0, "the paths must differ");
 }
 
-/// Option-adjusted spread runs on instrument collateral: at the model price
-/// with no stochastic dimension the spread is zero, and a stochastic rate
-/// path re-projects the floating collateral and still solves.
+/// Independent CPython reference for a clean par quote at closing.
+/// The 5% ACT/360 senior receives USD 3m on July 15, 2025 and USD 8.7m on
+/// January 15, 2027. Discount quarterly payments at 3% continuous ACT/360
+/// and solve the ACT/365F spread by bisection. For the eight rate paths,
+/// use Philox4x32-10 seed 42 (even streams) and Box-Muller normals. The
+/// monthly OU discount shocks use closed-form geometric weights and their
+/// squared norm for the variance correction (kappa 0.05, sigma 0.01).
 #[test]
 fn oas_solves_on_instrument_collateral() {
     let deal = parity_deal(60_000_000.0);
     let market = market_with_curves(CLOSING);
-    let senior = deal
-        .value_tranche("A", &market, CLOSING)
-        .expect("senior pv")
-        .amount();
-    let price_pct = senior / 11_700_000.0 * 100.0;
+    let price_pct = 100.0;
 
     let deterministic = tranche_oas(
         &deal,
@@ -361,11 +372,9 @@ fn oas_solves_on_instrument_collateral() {
         },
     )
     .expect("deterministic oas");
-    assert!(
-        deterministic.oas.abs() < 1e-6,
-        "oas at the model price must be zero, got {}",
-        deterministic.oas
-    );
+    // Default OAS solver tolerance is 1e-7 in decimal spread units.
+    assert!((deterministic.oas - 0.019_959_017_670_252_262).abs() < 1e-7);
+    assert_eq!(deterministic.price_std_error, 0.0);
 
     let stochastic = tranche_oas(
         &deal,
@@ -382,12 +391,10 @@ fn oas_solves_on_instrument_collateral() {
         },
     )
     .expect("stochastic-rate oas");
-    assert!(stochastic.oas.is_finite());
     assert_eq!(stochastic.num_paths, 8);
-    assert!(
-        stochastic.price_std_error > 0.0,
-        "rate paths must move the price"
-    );
+    assert!((stochastic.oas - 0.020_909_700_693_429_59).abs() < 1e-7);
+    // Price error in points per 100, allowing for the spread solve.
+    assert!((stochastic.price_std_error - 0.738_185_996_749_82).abs() < 1e-6);
 }
 
 /// Currency is preserved on every reported money field.

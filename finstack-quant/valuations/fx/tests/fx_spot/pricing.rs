@@ -182,7 +182,18 @@ fn test_triangulated_rate() {
     let pv = fx.value(&market, test_date()).unwrap();
 
     assert_eq!(pv.currency(), Currency::GBP);
-    let expected = 1_000_000.0 * (1.20 / 1.40);
+    let quote = market
+        .fx()
+        .expect("FX matrix")
+        .rate(finstack_quant_core::money::fx::FxQuery::new(
+            Currency::EUR,
+            Currency::GBP,
+            test_date(),
+            finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
+        ))
+        .expect("EUR/GBP cross");
+    assert!(quote.triangulated);
+    let expected = 857_142.857_142_857_2;
     approx_eq(pv.amount(), expected, LARGE_EPSILON, "Triangulated rate");
 }
 
@@ -204,7 +215,7 @@ fn test_inverse_pair() {
     let pv = fx.value(&market, test_date()).unwrap();
 
     assert_eq!(pv.currency(), Currency::EUR);
-    let expected = 1_000_000.0 / 1.20; // Inverse of EUR/USD rate
+    let expected = 833_333.333_333_333_4; // Inverse of EUR/USD rate
     approx_eq(pv.amount(), expected, LARGE_EPSILON, "Inverse pair");
 }
 
@@ -286,7 +297,15 @@ fn settlement_cashflow_is_discounted_when_curve_configured() {
     let rate = 0.05_f64;
     let curve = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
-        .knots([(0.0, 1.0), (2.0, (-rate * 2.0_f64).exp())])
+        .knots([
+            (0.0, 1.0),
+            (
+                2.0,
+                finstack_quant_core::math::Compounding::Continuous
+                    .df_from_rate(rate, 2.0)
+                    .expect("continuous zero rate"),
+            ),
+        ])
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -318,10 +337,11 @@ fn settlement_cashflow_is_discounted_when_curve_configured() {
         "1y DF at 5% must be materially below 1, got {df}"
     );
     assert!((pv_undisc.amount() - 1.10).abs() < 1e-10);
-    assert!(
-        (pv_disc.amount() - 1.10 * df).abs() < 1e-10,
-        "settlement cashflow must be discounted: got {}, expected {}",
+    // USD settlement at 5% continuous for one ACT/365F year.
+    approx_eq(
         pv_disc.amount(),
-        1.10 * df
+        1.046_352_366_950_785_5,
+        1e-10,
+        "Discounted settlement",
     );
 }

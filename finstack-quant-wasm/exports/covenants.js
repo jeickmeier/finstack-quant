@@ -24,7 +24,9 @@ import * as wasm from '../pkg/finstack_quant_wasm.js';
  *   { debt_to_ebitda: 4.5, interest_coverage: 3, fixed_charge_coverage: 2, capex: 1e7 },
  *   "2026-03-31"
  * );
- * console.log(Object.values(reports).every((report) => report.passed));
+ * for (const id of ["max_debt_ebitda", "min_interest_coverage", "min_fcc", "max_capex"]) {
+ *   if (reports[id]?.passed !== true) throw new Error(id);
+ * }
  * engine.free();
  * ```
  */

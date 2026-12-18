@@ -9,10 +9,10 @@ use finstack_quant_valuations::pricer::{
 };
 use finstack_quant_valuations::results::ValuationDetails;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 
-/// Minimal flat discount curve anchored at `base_date`.
-fn flat_discount_curve(
+/// Linear discount factors anchored at `base_date`.
+pub(super) fn flat_discount_curve(
     id: &str,
     base_date: finstack_quant_core::dates::Date,
 ) -> finstack_quant_core::market_data::term_structures::DiscountCurve {
@@ -80,7 +80,8 @@ fn flat_hazard_curve(
         .expect("HazardCurve should build with valid test data")
 }
 
-fn fixed_test_bond() -> finstack_quant_valuations::instruments::fixed_income::bond::Bond {
+pub(super) fn fixed_test_bond() -> finstack_quant_valuations::instruments::fixed_income::bond::Bond
+{
     finstack_quant_valuations::instruments::fixed_income::bond::Bond::fixed(
         "US912828XG33",
         finstack_quant_core::money::Money::from((
@@ -119,7 +120,15 @@ fn commodity_swaption_market(
 ) -> finstack_quant_core::market_data::context::MarketContext {
     let disc = finstack_quant_core::market_data::term_structures::DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
-        .knots([(0.0, 1.0), (5.0, (-rate * 5.0).exp())])
+        .knots([
+            (0.0, 1.0),
+            (
+                5.0,
+                finstack_quant_core::math::Compounding::Continuous
+                    .df_from_rate(rate, 5.0)
+                    .expect("continuous zero rate"),
+            ),
+        ])
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -144,76 +153,55 @@ fn commodity_swaption_market(
         .insert_surface(flat_vol_surface("NG-VOL", vol))
 }
 
-struct FixedBondPricer {
-    amount: f64,
-    model: ModelKey,
-}
+// Offline USD references. The ten remaining USD 20 coupons and USD
+// 1,000 redemption use USNY payment dates, linear discount factors
+// (1.00 at issue of the curve, 0.90 at 10y) and ACT/365F times.
+// DV01 is the symmetric change in value for a 1 bp zero-rate shift.
+const BOND_PV: f64 = 1144.4706849315;
+pub(super) const BOND_DV01: f64 = -0.528338270311;
 
-impl Pricer for FixedBondPricer {
-    fn key(&self) -> PricerKey {
-        PricerKey::new(InstrumentType::Bond, self.model)
-    }
-
-    fn price_dyn(
-        &self,
-        instrument: &dyn Priceable,
-        _market: &Market,
-        as_of: finstack_quant_core::dates::Date,
-    ) -> std::result::Result<finstack_quant_valuations::results::ValuationResult, PricingError>
-    {
-        Ok(
-            finstack_quant_valuations::results::ValuationResult::stamped(
-                instrument.id(),
-                as_of,
-                finstack_quant_core::money::Money::new(
-                    self.amount,
-                    finstack_quant_core::currency::Currency::USD,
-                )
-                .expect("valid money fixture"),
-            ),
-        )
-    }
+fn check_discounting(result: &finstack_quant_valuations::results::ValuationResult) {
+    assert!((result.value.amount() - BOND_PV).abs() < 1e-8);
+    assert!((result.measures["dv01"] - BOND_DV01).abs() < 1e-9);
 }
 
 struct RichBondPricer;
 
 impl Pricer for RichBondPricer {
     fn key(&self) -> PricerKey {
-        PricerKey::new(InstrumentType::Bond, ModelKey::HazardRate)
+        PricerKey::new(InstrumentType::Bond, ModelKey::Discounting)
     }
 
     fn price_dyn(
         &self,
         instrument: &dyn Priceable,
-        _market: &Market,
-        _as_of: finstack_quant_core::dates::Date,
+        market: &Market,
+        as_of: finstack_quant_core::dates::Date,
     ) -> std::result::Result<finstack_quant_valuations::results::ValuationResult, PricingError>
     {
-        let result_as_of = time::macros::date!(2025 - 01 - 16);
-        let mut measures = indexmap::IndexMap::new();
-        measures.insert(finstack_quant_valuations::metrics::MetricId::Dv01, 7.0);
-        measures.insert(
-            finstack_quant_valuations::metrics::MetricId::custom("model_measure"),
-            2.0,
-        );
-        let mut result = finstack_quant_valuations::results::ValuationResult::stamped(
-            instrument.id(),
-            result_as_of,
-            finstack_quant_core::money::Money::from((
-                100_i64,
-                finstack_quant_core::currency::Currency::USD,
-            )),
-        )
-        .with_measures(measures)
-        .with_details(finstack_quant_valuations::results::ValuationDetails::Fx(
-            finstack_quant_valuations::results::FxValuationDetails {
-                fx_triangulated: Some(true),
-            },
-        ))
-        .with_explanation(finstack_quant_core::explain::ExplanationTrace::new(
-            "rich-pricer",
-        ));
+        use finstack_quant_valuations::metrics::MetricId;
+        // The extension supplies metadata only. Both model measures and
+        // pricing come from the standard registry.
+        let mut result = STANDARD
+            .pricers()
+            .price_with_metrics(
+                instrument,
+                ModelKey::Discounting,
+                market,
+                as_of,
+                &[MetricId::Dv01, MetricId::Accrued],
+                Default::default(),
+            )?
+            .with_details(finstack_quant_valuations::results::ValuationDetails::Fx(
+                finstack_quant_valuations::results::FxValuationDetails {
+                    fx_triangulated: Some(true),
+                },
+            ))
+            .with_explanation(finstack_quant_core::explain::ExplanationTrace::new(
+                "rich-pricer",
+            ));
         result.meta.fx_policy_applied = Some("pricer-fx-policy".to_string());
+        result.meta.parallel = true;
         result.meta.timestamp = Some(time::OffsetDateTime::UNIX_EPOCH);
         result.meta.version = Some("model-version".to_string());
         Ok(result)
@@ -243,7 +231,7 @@ fn metric_attachment_preserves_the_model_result_envelope() {
     let result = registry
         .price_with_metrics(
             &instrument,
-            ModelKey::HazardRate,
+            ModelKey::Discounting,
             &market,
             date!(2025 - 01 - 15),
             &[finstack_quant_valuations::metrics::MetricId::Dv01],
@@ -277,20 +265,9 @@ fn metric_attachment_preserves_the_model_result_envelope() {
     );
     assert_eq!(result.meta.version.as_deref(), Some("model-version"));
     assert_eq!(result.meta.rounding.output_scale(Currency::USD), 4);
-    assert_eq!(
-        result
-            .measures
-            .get(&finstack_quant_valuations::metrics::MetricId::Dv01),
-        Some(&7.0)
-    );
-    assert_eq!(
-        result
-            .measures
-            .get(&finstack_quant_valuations::metrics::MetricId::custom(
-                "model_measure"
-            )),
-        Some(&2.0)
-    );
+    check_discounting(&result);
+    // The extra model measure is one 30/360 day of 4% annual interest.
+    assert!((result.measures["accrued"] - 0.11111111111111).abs() < 1e-12);
 }
 
 /// Default discounting path parity:
@@ -332,12 +309,9 @@ fn bond_discounting_parity_instrument_vs_registry() {
         )
         .expect("registry price_with_metrics should succeed");
 
-    let trait_pv = trait_result.value.amount();
-    let registry_pv = registry_result.value.amount();
-    assert!(
-        (trait_pv - registry_pv).abs() < 1.0,
-        "Bond PV parity: trait={trait_pv:.4} registry={registry_pv:.4} diff > $1"
-    );
+    for result in [trait_result, registry_result] {
+        assert!((result.value.amount() - BOND_PV).abs() < 1e-8);
+    }
 }
 
 #[test]
@@ -371,46 +345,36 @@ fn commodity_swaption_default_model_matches_registry() {
         )
         .expect("registry Black76 path should succeed");
 
-    assert!(
-        (instrument_result.value.amount() - registry_result.value.amount()).abs() < 1e-9,
-        "commodity swaption default model should match explicit Black76 registry pricing",
-    );
+    // Offline Black-76 using erfc. The 151-day call has F=3.75, K=3.50
+    // and twelve monthly discount weights totaling 11.4154021431.
+    for result in [instrument_result, registry_result] {
+        assert!((result.value.amount() - 48078.98678622594).abs() < 1e-9);
+    }
 }
 
 #[test]
 fn instrument_can_compose_custom_pricer_and_metric_registries() {
     use finstack_quant_valuations::instruments::Instrument;
-    use finstack_quant_valuations::metrics::{
-        MetricCalculator, MetricContext, MetricId, MetricRegistry,
+    use finstack_quant_valuations::metrics::sensitivities::dv01::{
+        Dv01CalculatorConfig, UnifiedDv01Calculator,
     };
-    use std::sync::Arc;
+    use finstack_quant_valuations::metrics::{MetricId, MetricRegistry};
     use time::macros::date;
-
-    struct ConstantDv01;
-
-    impl MetricCalculator for ConstantDv01 {
-        fn calculate(&self, _context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
-            Ok(42.0)
-        }
-    }
 
     let as_of = date!(2025 - 01 - 15);
     let bond = fixed_test_bond();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
         .insert(flat_discount_curve("USD-TREASURY", as_of))
         .expect("insert market curve");
-    let mut pricers = PricerRegistry::new();
-    pricers
-        .register(FixedBondPricer {
-            amount: 990.0,
-            model: ModelKey::Discounting,
-        })
-        .expect("unique test pricer registration");
+    let (pricers, calls) =
+        super::counted_registry(PricerKey::new(InstrumentType::Bond, ModelKey::Discounting));
     let mut metrics = MetricRegistry::new();
     metrics
         .register_metric(
             MetricId::Dv01,
-            Arc::new(ConstantDv01),
+            Arc::new(UnifiedDv01Calculator::new(
+                Dv01CalculatorConfig::parallel_combined(),
+            )),
             &[InstrumentType::Bond],
         )
         .expect("custom metric registration");
@@ -426,8 +390,12 @@ fn instrument_can_compose_custom_pricer_and_metric_registries() {
         )
         .expect("custom pricer and metric registries should compose");
 
-    assert_eq!(result.value.amount(), 990.0);
-    assert_eq!(result.measures.get(&MetricId::Dv01), Some(&42.0));
+    check_discounting(&result);
+    assert_eq!(
+        calls.load(Ordering::Relaxed),
+        3,
+        "base and both parallel repricings"
+    );
 }
 
 #[test]
@@ -474,14 +442,7 @@ fn non_discounting_risk_only_metrics_preserve_config_metadata() {
     );
 }
 
-/// StructuredCredit overridden path:
-/// Both `instrument.price_with_metrics` (instrument-level override) and
-/// `registry.price_with_metrics` must follow the same code path: either both
-/// succeed with the same PV, or both fail with the same error type.
-///
-/// The example CLO (minimal, empty pool) may or may not produce a valid PV
-/// depending on the waterfall simulation; what matters is that both paths are
-/// consistent.
+/// The standard structured credit fixture must price through both entry points.
 #[test]
 fn structured_credit_parity_instrument_vs_registry() {
     use finstack_quant_core::dates::Date;
@@ -513,41 +474,9 @@ fn structured_credit_parity_instrument_vs_registry() {
         finstack_quant_valuations::instruments::PricingOptions::default(),
     );
 
-    match (trait_result, registry_result) {
-        (Ok(t), Ok(r)) => {
-            let trait_pv = t.value.amount();
-            let registry_pv = r.value.amount();
-            assert!(
-                (trait_pv - registry_pv).abs() < 1.0,
-                "StructuredCredit PV parity: trait={trait_pv:.4} registry={registry_pv:.4} diff > $1"
-            );
-        }
-        (Err(t_err), Err(r_err)) => {
-            // Both paths fail: verify the underlying error message is the same.
-            // The registry wraps errors in ModelFailure, so we compare the
-            // inner cause rather than the full error string.
-            let t_msg = t_err.to_string();
-            let r_msg = r_err.to_string();
-            assert!(
-                t_msg.contains("two data points")
-                    || r_msg.contains("two data points")
-                    || t_msg == r_msg,
-                "Both paths fail but with unrelated errors; trait={t_err:?} registry={r_err:?}"
-            );
-        }
-        (Ok(t), Err(r_err)) => {
-            panic!(
-                "Trait succeeded (PV={:.4}) but registry failed ({r_err:?})",
-                t.value.amount()
-            );
-        }
-        (Err(t_err), Ok(r)) => {
-            panic!(
-                "Registry succeeded (PV={:.4}) but trait failed ({t_err:?})",
-                r.value.amount()
-            );
-        }
-    }
+    let direct = trait_result.expect("direct structured credit valuation");
+    let registered = registry_result.expect("registered structured credit valuation");
+    assert_eq!(direct.value, registered.value);
 }
 
 #[test]
@@ -558,48 +487,10 @@ fn composite_reuses_leaf_results_only_within_one_request() {
     use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
     use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
     use time::macros::date;
-    struct CountingEquity {
-        calls: Arc<AtomicUsize>,
-    }
-    impl Pricer for CountingEquity {
-        fn key(&self) -> PricerKey {
-            PricerKey::new(InstrumentType::Equity, ModelKey::Discounting)
-        }
-        fn price_dyn(
-            &self,
-            instrument: &dyn Priceable,
-            market: &Market,
-            as_of: finstack_quant_core::dates::Date,
-        ) -> std::result::Result<finstack_quant_valuations::results::ValuationResult, PricingError>
-        {
-            self.calls.fetch_add(1, Ordering::SeqCst);
-            let equity = finstack_quant_valuations::pricer::expect_inst::<Equity>(
-                instrument,
-                InstrumentType::Equity,
-            )?;
-            Ok(
-                finstack_quant_valuations::results::ValuationResult::stamped(
-                    instrument.id(),
-                    as_of,
-                    equity.base_value(market, as_of).map_err(|error| {
-                        PricingError::from_core(
-                            error,
-                            finstack_quant_valuations::pricer::PricingErrorContext::from_instrument(
-                                instrument,
-                            ),
-                        )
-                    })?,
-                ),
-            )
-        }
-    }
-    let calls = Arc::new(AtomicUsize::new(0));
-    let mut registry = finstack_quant_valuations::pricer::STANDARD
-        .pricers()
-        .clone();
-    registry.replace(CountingEquity {
-        calls: Arc::clone(&calls),
-    });
+    let (registry, calls) = super::counted_registry(PricerKey::new(
+        InstrumentType::Equity,
+        ModelKey::Discounting,
+    ));
     let options = PricingOptions::default().with_registry(Arc::new(registry));
     let mut composite = CompositeInstrument::example().unwrap();
     let market = Market::new();
@@ -612,14 +503,9 @@ fn composite_reuses_leaf_results_only_within_one_request() {
     };
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     assert!(result.measures.is_empty());
-    assert_eq!(
-        detail
-            .leg_results
-            .iter()
-            .map(|leg| leg.reporting_value.amount())
-            .sum::<f64>(),
-        10.0
-    );
+    assert_eq!(detail.leg_results.len(), 2);
+    assert_eq!(detail.leg_results[0].reporting_value.amount(), 100.0);
+    assert_eq!(detail.leg_results[1].reporting_value.amount(), -90.0);
     assert_eq!(detail.leg_results[0].native_value.amount(), 100.0);
     *composite.spec.legs[0].instrument = InstrumentJson::Equity(
         Equity::new("COMPOSITE-LONG", "LONG", Currency::USD)
@@ -635,14 +521,9 @@ fn composite_reuses_leaf_results_only_within_one_request() {
         other => panic!("composite valuation expected, got {other:?}"),
     };
     assert_eq!(calls.load(Ordering::SeqCst), 4);
-    assert_eq!(
-        detail
-            .leg_results
-            .iter()
-            .map(|leg| leg.reporting_value.amount())
-            .sum::<f64>(),
-        30.0
-    );
+    assert_eq!(detail.leg_results.len(), 2);
+    assert_eq!(detail.leg_results[0].reporting_value.amount(), 120.0);
+    assert_eq!(detail.leg_results[1].reporting_value.amount(), -90.0);
 }
 
 #[test]
@@ -690,44 +571,14 @@ fn fx_policy_pricer_stamp_takes_precedence_over_curve_stamp() {
         .insert(disc)
         .expect("insert market curve");
 
-    /// Stamps its own FX policy and parallel flag, as a model pricer may.
-    struct PolicyStampingPricer;
-
-    impl Pricer for PolicyStampingPricer {
-        fn key(&self) -> PricerKey {
-            PricerKey::new(InstrumentType::Bond, ModelKey::Tree)
-        }
-
-        fn price_dyn(
-            &self,
-            instrument: &dyn Priceable,
-            _market: &Market,
-            as_of: Date,
-        ) -> std::result::Result<finstack_quant_valuations::results::ValuationResult, PricingError>
-        {
-            let mut result = finstack_quant_valuations::results::ValuationResult::stamped(
-                instrument.id(),
-                as_of,
-                finstack_quant_core::money::Money::new(
-                    1_000.0,
-                    finstack_quant_core::currency::Currency::USD,
-                )
-                .expect("valid money fixture"),
-            );
-            result.meta.fx_policy_applied = Some("pricer::explicit_policy".to_string());
-            result.meta.parallel = true;
-            Ok(result)
-        }
-    }
-
     let mut registry = PricerRegistry::new();
     registry
-        .register(PolicyStampingPricer)
+        .register(RichBondPricer)
         .expect("unique test pricer registration");
     let result = registry
         .price_with_metrics(
             &bond,
-            ModelKey::Tree,
+            ModelKey::Discounting,
             &market,
             as_of,
             &[],
@@ -737,7 +588,7 @@ fn fx_policy_pricer_stamp_takes_precedence_over_curve_stamp() {
 
     assert_eq!(
         result.meta.fx_policy_applied.as_deref(),
-        Some("pricer::explicit_policy"),
+        Some("pricer-fx-policy"),
         "explicit pricer stamp must outrank curve-walking fallback"
     );
     assert!(
@@ -789,21 +640,13 @@ fn bond_hazard_rate_instrument_override_matches_registry() {
         )
         .expect("registry hazard-rate path should succeed");
 
-    assert!(
-        registry_result.value.amount().is_finite(),
-        "Hazard-rate registry PV must be finite"
-    );
-    let dv01 = registry_result.get_metric("dv01").expect("registry DV01");
-    assert!(dv01.is_finite(), "Hazard-rate registry DV01 must be finite");
-    assert!(
-        (instrument_result.value.amount() - registry_result.value.amount()).abs() < 1.0,
-        "instrument override PV should match registry PV",
-    );
-    assert_eq!(
-        instrument_result.get_metric("dv01"),
-        Some(dv01),
-        "instrument override metrics should match registry metrics",
-    );
+    // Analytical FRP reference. On the same linear discount factors,
+    // survival-weighted USD 20 coupons and principal plus continuous
+    // recovery of USD 400 at 2% intensity give USD 1,080.912367793.
+    for result in [instrument_result, registry_result] {
+        assert!((result.value.amount() - 1080.9123677927).abs() < 1e-8);
+        assert!((result.measures["dv01"] - (-0.488584659328)).abs() < 1e-9);
+    }
 }
 
 #[test]
@@ -827,13 +670,8 @@ fn instrument_can_use_custom_registry_override() {
         )
         .expect("default pricing path should succeed");
 
-    let mut registry = PricerRegistry::new();
-    registry
-        .register(FixedBondPricer {
-            amount: 990.0,
-            model: ModelKey::Discounting,
-        })
-        .expect("unique test pricer registration");
+    let (registry, calls) =
+        super::counted_registry(PricerKey::new(InstrumentType::Bond, ModelKey::Discounting));
 
     let result = bond
         .price_with_metrics(
@@ -845,50 +683,69 @@ fn instrument_can_use_custom_registry_override() {
         )
         .expect("custom registry override should succeed");
 
-    assert_eq!(result.value.amount(), 990.0);
-    assert!(
-        default_result
-            .measures
-            .get("dv01")
-            .copied()
-            .unwrap_or_default()
-            .abs()
-            > 1e-9,
-        "control path should have non-zero DV01 so the override test is meaningful",
-    );
-    assert_eq!(
-        result.measures.get("dv01").copied(),
-        Some(0.0),
-        "custom registry must also drive metric repricing, not just base PV",
-    );
+    check_discounting(&default_result);
+    check_discounting(&result);
+    assert!(calls.load(Ordering::Relaxed) >= 1);
 }
 
+/// Input fixture for routing tests: a caller-supplied pricer whose result
+/// does not depend on the market, so the values below can only come from it.
+struct ConstantBondPricer {
+    amount: f64,
+    measures: Vec<(finstack_quant_valuations::metrics::MetricId, f64)>,
+    calls: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl Pricer for ConstantBondPricer {
+    fn key(&self) -> PricerKey {
+        PricerKey::new(InstrumentType::Bond, ModelKey::Discounting)
+    }
+
+    fn price_dyn(
+        &self,
+        instrument: &dyn Priceable,
+        _market: &Market,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> std::result::Result<finstack_quant_valuations::results::ValuationResult, PricingError>
+    {
+        self.calls.fetch_add(1, Ordering::Relaxed);
+        Ok(
+            finstack_quant_valuations::results::ValuationResult::stamped(
+                instrument.id(),
+                as_of,
+                finstack_quant_core::money::Money::new(
+                    self.amount,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("valid money fixture"),
+            )
+            .with_measures(self.measures.iter().cloned().collect()),
+        )
+    }
+}
+
+/// A supplied registry must drive the metric repricings as well as the base
+/// value. The constant pricer returns USD 990 for every market, so the base
+/// value is 990 and the symmetric rate bump difference is exactly zero. The
+/// standard pricer on the same inputs gives the non-zero `BOND_DV01`.
 #[test]
-fn instrument_model_override_controls_metric_repricing() {
+fn custom_registry_values_distinguish_base_and_metric_repricing() {
     use finstack_quant_valuations::instruments::Instrument;
-    use std::sync::Arc;
+    use finstack_quant_valuations::metrics::MetricId;
     use time::macros::date;
 
     let as_of = date!(2025 - 01 - 15);
     let bond = fixed_test_bond();
-    let market = finstack_quant_core::market_data::context::MarketContext::new()
+    let market = Market::new()
         .insert(flat_discount_curve("USD-TREASURY", as_of))
         .expect("insert market curve");
-
-    let default_result = bond
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[finstack_quant_valuations::metrics::MetricId::Dv01],
-            finstack_quant_valuations::instruments::PricingOptions::default(),
-        )
-        .expect("default pricing path should succeed");
-
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let mut registry = PricerRegistry::new();
     registry
-        .register(FixedBondPricer {
-            amount: 995.0,
-            model: ModelKey::HazardRate,
+        .register(ConstantBondPricer {
+            amount: 990.0,
+            measures: Vec::new(),
+            calls: Arc::clone(&calls),
         })
         .expect("unique test pricer registration");
 
@@ -896,29 +753,115 @@ fn instrument_model_override_controls_metric_repricing() {
         .price_with_metrics(
             &market,
             as_of,
-            &[finstack_quant_valuations::metrics::MetricId::Dv01],
+            &[MetricId::Dv01],
             finstack_quant_valuations::instruments::PricingOptions::default()
-                .with_model(ModelKey::HazardRate)
                 .with_registry(Arc::new(registry)),
         )
-        .expect("model override path should succeed");
+        .expect("custom registry override should succeed");
 
-    assert_eq!(result.value.amount(), 995.0);
-    assert!(
-        default_result
-            .measures
-            .get("dv01")
-            .copied()
-            .unwrap_or_default()
-            .abs()
-            > 1e-9,
-        "control path should have non-zero DV01 so the override test is meaningful",
-    );
+    assert_eq!(result.value.amount(), 990.0);
     assert_eq!(
         result.measures.get("dv01").copied(),
         Some(0.0),
-        "explicit model override must control metric repricing as well",
+        "custom registry must also drive metric repricing, not just base PV",
     );
+    assert_eq!(
+        calls.load(Ordering::Relaxed),
+        3,
+        "base and both parallel repricings"
+    );
+}
+
+/// Measures the model result already carries are kept as the model reported
+/// them: a requested metric the pricer supplied is not recomputed, and an
+/// extra model measure survives metric attachment. The standard DV01 for
+/// this bond is `BOND_DV01`, so 7.0 can only be the pricer's own value.
+#[test]
+fn metric_attachment_keeps_measures_supplied_by_the_model_result() {
+    use finstack_quant_valuations::metrics::MetricId;
+    use time::macros::date;
+
+    let as_of = date!(2025 - 01 - 15);
+    let market = Market::new()
+        .insert(flat_discount_curve("USD-TREASURY", as_of))
+        .expect("insert market curve");
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let mut registry = PricerRegistry::new();
+    registry
+        .register(ConstantBondPricer {
+            amount: 100.0,
+            measures: vec![
+                (MetricId::Dv01, 7.0),
+                (MetricId::custom("model_measure"), 2.0),
+            ],
+            calls: Arc::clone(&calls),
+        })
+        .expect("unique test pricer registration");
+
+    let result = registry
+        .price_with_metrics(
+            &fixed_test_bond(),
+            ModelKey::Discounting,
+            &market,
+            as_of,
+            &[MetricId::Dv01],
+            finstack_quant_valuations::instruments::PricingOptions::default(),
+        )
+        .expect("model result with its own measures");
+
+    assert_eq!(result.value.amount(), 100.0);
+    assert_eq!(result.measures.get(&MetricId::Dv01), Some(&7.0));
+    assert_eq!(
+        result.measures.get(&MetricId::custom("model_measure")),
+        Some(&2.0)
+    );
+}
+
+#[test]
+fn instrument_model_override_controls_metric_repricing() {
+    use finstack_quant_valuations::instruments::PricingOptions;
+    use finstack_quant_valuations::metrics::MetricId;
+    let (bond, market) = credit_bond();
+    let (registry, calls) =
+        super::counted_registry(PricerKey::new(InstrumentType::Bond, ModelKey::HazardRate));
+    let result = bond
+        .price_with_metrics(
+            &market,
+            time::macros::date!(2025 - 01 - 15),
+            &[MetricId::Dv01],
+            PricingOptions::default()
+                .with_model(ModelKey::HazardRate)
+                .with_registry(Arc::new(registry)),
+        )
+        .expect("explicit hazard model");
+    // Zero recovery, 2% constant hazard. Each scheduled amount pays
+    // only upon survival to its USNY payment date.
+    assert!((result.value.amount() - 1043.7642633767).abs() < 1e-8);
+    assert!((result.measures["dv01"] - (-0.479526862551)).abs() < 1e-9);
+    assert_eq!(
+        calls.load(Ordering::Relaxed),
+        3,
+        "base and both hazard-model repricings"
+    );
+}
+
+pub(super) fn credit_bond() -> (
+    finstack_quant_valuations::instruments::fixed_income::bond::Bond,
+    Market,
+) {
+    use finstack_quant_core::{dates::DayCount, market_data::term_structures::HazardCurve};
+    let as_of = time::macros::date!(2025 - 01 - 15);
+    let mut bond = fixed_test_bond();
+    bond.credit_curve_id = Some("USD-CREDIT".into());
+    let market = Market::new()
+        .insert(flat_discount_curve("USD-TREASURY", as_of))
+        .expect("discount")
+        .insert(
+            HazardCurve::flat("USD-CREDIT", as_of, 0.02, 0.0, DayCount::Act365F)
+                .expect("zero recovery"),
+        )
+        .expect("hazard");
+    (bond, market)
 }
 
 /// Regression guard: empty metrics slice must not cause a difference in PV.
@@ -954,10 +897,7 @@ fn empty_metrics_does_not_alter_pv() {
         )
         .expect("registry price_with_metrics should succeed");
 
-    assert!(
-        (baseline.amount() - with_metrics.value.amount()).abs() < 1.0,
-        "PV with empty metrics should equal bare value: baseline={:.4} with_metrics={:.4}",
-        baseline.amount(),
-        with_metrics.value.amount()
-    );
+    assert!((baseline.amount() - BOND_PV).abs() < 1e-8);
+    assert!((with_metrics.value.amount() - BOND_PV).abs() < 1e-8);
+    assert!(with_metrics.measures.is_empty());
 }

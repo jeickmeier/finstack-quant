@@ -15,6 +15,7 @@ use finstack_quant_core::dates::{
     BusinessDayConvention, Date, DateExt, DayCount, DayCountContext, StubKind, Tenor,
 };
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::market_data::surfaces::{
     VolGridOpts, VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
 };
@@ -22,6 +23,7 @@ use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCu
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
+use finstack_quant_models::rates::hull_white::hw1f_scalar_keys;
 use finstack_quant_models::types::OptionType;
 use finstack_quant_models::volatility::sabr::SabrParameters;
 use finstack_quant_valuations_core::instruments::{Instrument, SettlementType};
@@ -255,11 +257,21 @@ fn create_market() -> MarketContext {
         .insert_surface(vol_surface)
 }
 
+// Independent QuantLib Black and Hagan SABR quotes. Semiannual 30/360
+// fixed, quarterly ACT/360 with SOFR T+2 index periods, weekends-only
+// payments. Linear discount factors and log-linear projection, daily
+// theta by rolling the numeraire. USD roundoff bounds allow for the
+// 10-million notional and scaling of derivatives in decimal-rate units.
 fn bench_swaption_pv(c: &mut Criterion) {
     let mut group = c.benchmark_group("swaption_pv");
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
 
-    for (expiry_months, swap_tenor) in [(3, 5), (6, 5), (12, 5), (12, 10)].iter() {
+    for (expiry_months, swap_tenor, expected) in &[
+        (3, 5, 111522.89815236803),
+        (6, 5, 154535.67300076684),
+        (12, 5, 220332.63920339392),
+        (12, 10, 568656.1032034667),
+    ] {
         group.bench_with_input(
             BenchmarkId::from_parameter(format!("{}Mx{}Y", expiry_months, swap_tenor)),
             &(expiry_months, swap_tenor),
@@ -274,7 +286,10 @@ fn bench_swaption_pv(c: &mut Criterion) {
                             .value(black_box(&market), black_box(as_of))
                             .expect("Black76 swaption PV")
                     },
-                    assert_usd,
+                    |pv| {
+                        assert_usd(pv);
+                        assert!((pv.amount() - expected).abs() < 1e-7);
+                    },
                 );
             },
         );
@@ -286,7 +301,12 @@ fn bench_swaption_sabr(c: &mut Criterion) {
     let mut group = c.benchmark_group("swaption_sabr");
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
 
-    for (expiry_months, swap_tenor) in [(3, 5), (6, 5), (12, 5), (12, 10)].iter() {
+    for (expiry_months, swap_tenor, expected) in &[
+        (3, 5, 312142.7824236929),
+        (6, 5, 437020.07211029704),
+        (12, 5, 613502.5192039161),
+        (12, 10, 1267182.1513535727),
+    ] {
         group.bench_with_input(
             BenchmarkId::from_parameter(format!("{}Mx{}Y", expiry_months, swap_tenor)),
             &(expiry_months, swap_tenor),
@@ -301,7 +321,10 @@ fn bench_swaption_sabr(c: &mut Criterion) {
                             .value(black_box(&market), black_box(as_of))
                             .expect("SABR swaption PV")
                     },
-                    assert_usd,
+                    |pv| {
+                        assert_usd(pv);
+                        assert!((pv.amount() - expected).abs() < 1e-7);
+                    },
                 );
             },
         );
@@ -320,7 +343,38 @@ fn bench_swaption_greeks(c: &mut Criterion) {
         MetricId::Theta,
     ];
 
-    for (expiry_months, swap_tenor) in [(3, 5), (6, 5), (12, 10)].iter() {
+    for (expiry_months, swap_tenor, expected) in &[
+        (
+            3,
+            5,
+            [
+                30376542.660725188,
+                4188963499.5787215,
+                3537.194981305018,
+                -387.9039393074345,
+            ],
+        ),
+        (
+            6,
+            5,
+            [
+                30177337.042874124,
+                2899719167.5030065,
+                5037.249334379544,
+                -270.1956414647284,
+            ],
+        ),
+        (
+            12,
+            10,
+            [
+                64092373.51422951,
+                2751245839.551236,
+                11403.272781334585,
+                -281.4013002861757,
+            ],
+        ),
+    ] {
         group.bench_with_input(
             BenchmarkId::from_parameter(format!("{}Mx{}Y", expiry_months, swap_tenor)),
             &(expiry_months, swap_tenor),
@@ -343,12 +397,11 @@ fn bench_swaption_greeks(c: &mut Criterion) {
                     |result| {
                         assert_usd(&result.value);
                         assert!(result.measures.values().all(|value| value.is_finite()));
-                        for metric in &greeks {
-                            assert!(
-                                result.measures.contains_key(metric),
-                                "missing metric {metric}"
-                            );
-                        }
+                        let [delta,gamma,vega,theta] = *expected;
+                        assert!((result.measures[&MetricId::Delta] - delta).abs() < 1e-5);
+                        assert!((result.measures[&MetricId::Gamma] - gamma).abs() < 1e-3);
+                        assert!((result.measures[&MetricId::Vega] - vega).abs() < 1e-7);
+                        assert!((result.measures[&MetricId::Theta] - theta).abs() < 1e-7);
                     },
                 );
             },
@@ -360,10 +413,13 @@ fn bench_swaption_greeks(c: &mut Criterion) {
 fn bench_swaption_metric_reuse(c: &mut Criterion) {
     let mut group = c.benchmark_group("swaption_metric_reuse");
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-    let market = create_market();
+    let (kappa, sigma) = hw1f_scalar_keys("USD-OIS");
+    let market = create_market()
+        .insert_price(kappa, MarketScalar::unitless(0.03).expect("HW1F kappa"))
+        .insert_price(sigma, MarketScalar::unitless(0.01).expect("HW1F sigma"));
     let european = create_swaption(18, 5);
     let maturity = as_of.add_months(60).unwrap();
-    let mut bermudan = BermudanSwaption::new(BermudanSwaptionParams {
+    let bermudan = BermudanSwaption::new(BermudanSwaptionParams {
         id: "BERM-REUSE".into(),
         option_type: OptionType::Call,
         notional: european.notional,
@@ -381,9 +437,6 @@ fn bench_swaption_metric_reuse(c: &mut Criterion) {
         vol_surface_id: "SWAPTION-VOL".into(),
     })
     .unwrap();
-    let params = &mut bermudan.instrument_pricing_overrides.model_config;
-    params.hw1f_mean_reversion = Some(0.03);
-    params.hw1f_sigma = Some(0.01);
     let cases: [(&str, &dyn Instrument, &[MetricId]); 5] = [
         ("physical_pv", &european, &[]),
         (
@@ -422,9 +475,39 @@ fn bench_swaption_metric_reuse(c: &mut Criterion) {
                         assert!(value.is_finite() && value != 0.0);
                         assert_eq!(value, standalone.measures[id]);
                     }
-                    if menu.contains(&MetricId::Dv01) {
-                        let expected = result.measures[&MetricId::Delta] * 1e-4;
-                        assert!((result.measures[&MetricId::Dv01] - expected).abs() < 1e-9);
+                    if option.id() == european.id() {
+                        assert!((result.value.amount() - 272_023.475_605_315_4).abs() < 1e-7);
+                        if !menu.is_empty() {
+                            assert!(
+                                (result.measures[&MetricId::Delta] - 30_496_418.987_253_584).abs()
+                                    < 1e-5
+                            );
+                            assert!(
+                                (result.measures[&MetricId::Gamma] - 1_507_158_504.098_089).abs()
+                                    < 1e-3
+                            );
+                            assert!(
+                                (result.measures[&MetricId::Vega] - 8_540.799_948_367_874).abs()
+                                    < 1e-7
+                            );
+                        }
+                    } else {
+                        // Independent QuantLib Hull-White finite differences (100 × 300),
+                        // daily linear discount samples, ±1 bp parallel zero-rate shocks.
+                        // QuantLib trees at 100/150/200/300/400 steps deviate from the
+                        // PDE by up to USD 330 and USD 28/bp because of exercise nodes.
+                        // Check each unit directly, in addition to exact route parity above.
+                        assert!((result.value.amount() - 172_848.888_862_520_8).abs() <= 350.0);
+                        if menu.contains(&MetricId::Dv01) {
+                            assert!(
+                                (result.measures[&MetricId::Delta] - 14_061_817.598_796_189).abs()
+                                    <= 300_000.0
+                            );
+                            assert!(
+                                (result.measures[&MetricId::Dv01] - 1_406.181_759_879_618_8).abs()
+                                    <= 30.0
+                            );
+                        }
                     }
                 },
             );
@@ -437,7 +520,12 @@ fn bench_forward_swap_rate(c: &mut Criterion) {
     let mut group = c.benchmark_group("swaption_forward_rate");
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
 
-    for (expiry_months, swap_tenor) in [(3, 5), (6, 5), (12, 5), (12, 10)].iter() {
+    for (expiry_months, swap_tenor, expected) in &[
+        (3, 5, 0.04137960985869693),
+        (6, 5, 0.041851487782787446),
+        (12, 5, 0.04272541711033032),
+        (12, 10, 0.04552343865179053),
+    ] {
         group.bench_with_input(
             BenchmarkId::from_parameter(format!("{}Mx{}Y", expiry_months, swap_tenor)),
             &(expiry_months, swap_tenor),
@@ -452,7 +540,7 @@ fn bench_forward_swap_rate(c: &mut Criterion) {
                             .forward_swap_rate(black_box(&market), black_box(as_of))
                             .expect("forward swap rate")
                     },
-                    |rate| assert!(rate.is_finite() && *rate > 0.0),
+                    |rate| assert!((rate - expected).abs() < 1e-12),
                 );
             },
         );
@@ -464,7 +552,12 @@ fn bench_swap_annuity(c: &mut Criterion) {
     let mut group = c.benchmark_group("swaption_annuity");
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
 
-    for (expiry_months, swap_tenor) in [(3, 5), (6, 5), (12, 5), (12, 10)].iter() {
+    for (expiry_months, swap_tenor, expected) in &[
+        (3, 5, 4.6580146118721455),
+        (6, 5, 4.625888584474886),
+        (12, 5, 4.557839269406393),
+        (12, 10, 8.297933789954337),
+    ] {
         group.bench_with_input(
             BenchmarkId::from_parameter(format!("{}Mx{}Y", expiry_months, swap_tenor)),
             &(expiry_months, swap_tenor),
@@ -482,7 +575,7 @@ fn bench_swap_annuity(c: &mut Criterion) {
                             .swap_annuity(black_box(disc.as_ref()), black_box(as_of))
                             .expect("swap annuity")
                     },
-                    |annuity| assert!(annuity.is_finite() && *annuity > 0.0),
+                    |annuity| assert!((annuity - expected).abs() < 1e-12),
                 );
             },
         );

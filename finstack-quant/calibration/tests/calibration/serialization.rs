@@ -226,23 +226,18 @@ fn step_params_v2_roundtrip_for_all_variants() {
 
 #[test]
 fn market_quote_roundtrip_smoke() {
-    let base_date = Date::from_calendar_date(2025, Month::January, 2).unwrap();
-
     let rq = MarketQuote::Rates(RateQuote::Deposit {
-        id: QuoteId::new(format!("DEP-{:?}", base_date + time::Duration::days(30))),
+        id: QuoteId::new(format!("DEP-{:?}", time::macros::date!(2025 - 02 - 01))),
         index: IndexId::new("USD-Deposit"),
-        pillar: Pillar::Date(base_date + time::Duration::days(30)),
+        pillar: Pillar::Date(time::macros::date!(2025 - 02 - 01)),
         rate: 0.05,
     });
     let _ = roundtrip_json(&rq);
 
     let cq = MarketQuote::Cds(CdsQuote::CdsParSpread {
-        id: QuoteId::new(format!(
-            "CDS-{:?}",
-            base_date + time::Duration::days(365 * 5)
-        )),
+        id: QuoteId::new(format!("CDS-{:?}", time::macros::date!(2030 - 01 - 01))),
         entity: "ACME".to_string(),
-        pillar: Pillar::Date(base_date + time::Duration::days(365 * 5)),
+        pillar: Pillar::Date(time::macros::date!(2030 - 01 - 01)),
         spread_bp: 120.0,
         recovery_rate: 0.40,
         convention: CdsConventionKey {
@@ -254,8 +249,8 @@ fn market_quote_roundtrip_smoke() {
 
     let vq = MarketQuote::Vol(VolQuote::SwaptionVol {
         id: QuoteId::new("USD-SWPTN-VOL-1Yx5Y-0.04"),
-        expiry: base_date + time::Duration::days(365),
-        maturity: base_date + time::Duration::days(365 * 5),
+        expiry: time::macros::date!(2026 - 01 - 02),
+        maturity: time::macros::date!(2030 - 01 - 01),
         strike: 0.04,
         vol: 0.01,
         quote_type: VolQuoteType::Normal,

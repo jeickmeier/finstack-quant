@@ -634,7 +634,7 @@ mod tests {
         let corrected = dynamic_panel(&s)?;
         close(corrected.coefficients[1], 0.3119050218508013);
         close(corrected.covariance[1][1], 0.0009460285739922395);
-        close(corrected.std_errors[0].unwrap().powi(2), 0.1828895371636295);
+        close(corrected.std_errors[0].unwrap(), 0.4276558630062606);
         assert_eq!(corrected.std_errors[1], None);
         close(corrected.ar1.statistic.unwrap(), -1.156651589592382);
         close(corrected.ar2.statistic.unwrap(), 0.09142025812537949);

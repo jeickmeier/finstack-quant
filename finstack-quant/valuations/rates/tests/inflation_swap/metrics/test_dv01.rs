@@ -157,18 +157,10 @@ fn test_dv01_scales_with_notional() {
         )
         .unwrap();
 
-    let dv01_1 = result1.measures.get("dv01").unwrap().abs();
-    let dv01_2 = result2.measures.get("dv01").unwrap().abs();
-
-    let ratio = dv01_2 / dv01_1;
-    let expected_ratio = large_notional().amount() / standard_notional().amount();
-
-    assert!(
-        (ratio - expected_ratio).abs() / expected_ratio < 0.01,
-        "DV01 should scale linearly with notional: {} vs {}",
-        ratio,
-        expected_ratio
-    );
+    // Signed USD/bp on the Jan 2030 settlement, central one-bp change
+    // in the 4% continuous discount yield, ACT/365F.
+    assert!((result1.measures["dv01"] - (-0.453_625_700_134_723_9)).abs() < 1e-7);
+    assert!((result2.measures["dv01"] - (-45.362_570_013_472_39)).abs() < 1e-5);
 }
 
 #[test]

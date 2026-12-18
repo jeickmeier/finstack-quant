@@ -2,7 +2,22 @@ use super::*;
 use crate::monte_carlo::traits::state_keys;
 
 fn create_state(step: usize, spot: f64) -> PathState {
-    let mut state = PathState::new(step, step as f64 * 0.1);
+    let mut state = PathState::new(
+        step,
+        [
+            0.,
+            0.1,
+            0.2,
+            0.30000000000000004,
+            0.4,
+            0.5,
+            0.6000000000000001,
+            0.7000000000000001,
+            0.8,
+            0.9,
+            1.,
+        ][step],
+    );
     state.set(state_keys::SPOT, spot);
     state
 }
@@ -510,15 +525,10 @@ fn continuous_bridge_resets_and_samples_both_sides() {
         call.on_event(&mut end).unwrap();
         put.on_event(&mut start).unwrap();
         put.on_event(&mut end).unwrap();
-        let log_extreme = (-0.5_f64 * 0.04 * 0.5_f64.ln()).sqrt();
-        assert!(
-            (call.value(Currency::USD).unwrap().amount() - 100.0 * log_extreme.exp_m1()).abs()
-                < 1e-10
-        );
-        assert!(
-            (put.value(Currency::USD).unwrap().amount() - 100.0 * -(-log_extreme).exp_m1()).abs()
-                < 1e-10
-        );
+        // Independent log-bridge median extrema with two equal endpoints,
+        // 20% volatility and a one-year interval. Allow exponential roundoff.
+        assert!((call.value(Currency::USD).unwrap().amount() - 12.49527134133746).abs() < 1e-10);
+        assert!((put.value(Currency::USD).unwrap().amount() - 11.107374729933163).abs() < 1e-10);
         call.reset();
         put.reset();
     }

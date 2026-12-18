@@ -943,7 +943,6 @@ dependencies = [
  "criterion",
  "finstack-quant-core",
  "indexmap",
- "nalgebra",
  "schemars",
  "serde",
  "serde_json",

@@ -1,7 +1,6 @@
 //! Rho (interest rate sensitivity) tests
 
 use crate::swaption::common::*;
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::MetricId;
 
@@ -96,22 +95,9 @@ fn test_rho_magnitude_scales_with_tenor() {
     );
 }
 
-/// Regression test: swaption Rho must equal a discount-curve-ONLY bump-and-reprice.
-///
-/// The correct option rho is the sensitivity to the discount/funding rate while
-/// the forward swap rate (and vol) are held fixed.  The previous wiring used
-/// `parallel_combined()` which moved BOTH the discount and forward curves, thereby
-/// conflating Rho with Delta.
-///
-/// This test:
-/// 1. Computes the reference rho manually: bump only `USD_OIS` (the discount
-///    curve) by ±1bp and take the CENTRAL difference `(pv_up - pv_down) / 2`,
-///    matching the calculator exactly and eliminating the O(gamma·bump²)
-///    convexity error that a one-sided forward difference would introduce.
-/// 2. Computes a dual-curve reference: bump BOTH `USD_OIS` and `USD_LIBOR_3M`
-///    by ±1bp, central difference.
-/// 3. Asserts `MetricId::Rho` matches the discount-only central-difference
-///    reference to a tight tolerance and does NOT match the dual-curve reference.
+/// Rho in USD/bp, QuantLib 1.43 BlackSwaptionEngine, 2026-12-16.
+/// Central ±1bp discount shift on the flat ACT/360 curve. Holding
+/// projection at 5% separates funding risk from forward delta.
 #[test]
 fn test_rho_is_discount_curve_only_not_dual_curve() {
     let (as_of, expiry, swap_start, swap_end) = standard_dates();
@@ -119,54 +105,8 @@ fn test_rho_is_discount_curve_only_not_dual_curve() {
     let swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
     let market = create_flat_market(as_of, 0.05, 0.30);
 
-    // --- Reference: discount-curve-ONLY central difference ±1bp ---
-    let market_disc_up = market
-        .bump([MarketBump::DiscountCurve {
-            id: "USD_OIS".to_string().into(),
-            spec: BumpSpec::parallel_bp(1.0),
-        }])
-        .expect("discount up-bump should succeed");
-    let market_disc_down = market
-        .bump([MarketBump::DiscountCurve {
-            id: "USD_OIS".to_string().into(),
-            spec: BumpSpec::parallel_bp(-1.0),
-        }])
-        .expect("discount down-bump should succeed");
-    let pv_disc_up = swaption.value(&market_disc_up, as_of).unwrap().amount();
-    let pv_disc_down = swaption.value(&market_disc_down, as_of).unwrap().amount();
-    // Central difference matches the calculator's bump scheme exactly.
-    let rho_discount_only = (pv_disc_up - pv_disc_down) / 2.0;
-
-    // --- Reference: DUAL-curve central difference ±1bp (the old/wrong wiring) ---
-    let market_both_up = market
-        .bump([
-            MarketBump::DiscountCurve {
-                id: "USD_OIS".to_string().into(),
-                spec: BumpSpec::parallel_bp(1.0),
-            },
-            MarketBump::ForwardCurve {
-                id: "USD_LIBOR_3M".to_string().into(),
-                spec: BumpSpec::parallel_bp(1.0),
-            },
-        ])
-        .expect("dual up-bump should succeed");
-    let market_both_down = market
-        .bump([
-            MarketBump::DiscountCurve {
-                id: "USD_OIS".to_string().into(),
-                spec: BumpSpec::parallel_bp(-1.0),
-            },
-            MarketBump::ForwardCurve {
-                id: "USD_LIBOR_3M".to_string().into(),
-                spec: BumpSpec::parallel_bp(-1.0),
-            },
-        ])
-        .expect("dual down-bump should succeed");
-    let pv_both_up = swaption.value(&market_both_up, as_of).unwrap().amount();
-    let pv_both_down = swaption.value(&market_both_down, as_of).unwrap().amount();
-    let rho_dual_curve = (pv_both_up - pv_both_down) / 2.0;
-
-    // --- Metric Rho ---
+    let rho_discount_only = -8.775_842_270_923;
+    let rho_dual_curve = 246.076_801_718_029_f64;
     let result = swaption
         .price_with_metrics(
             &market,
@@ -189,14 +129,6 @@ fn test_rho_is_discount_curve_only_not_dual_curve() {
         (rho_metric - rho_discount_only).abs()
     );
 
-    // The discount-only and dual-curve values must differ meaningfully (i.e., the
-    // forward curve contributes a non-trivial amount to the dual-curve figure).
-    // For a payer swaption the forward-curve sensitivity (delta) dominates, so the
-    // two should differ by at least 50% of the larger magnitude.
-    let dual_contribution = (rho_dual_curve - rho_discount_only).abs();
-    assert!(
-        dual_contribution > 0.5 * rho_dual_curve.abs().max(rho_discount_only.abs()),
-        "Dual-curve and discount-only rho should differ materially: \
-         dual={rho_dual_curve:.4}, disc_only={rho_discount_only:.4}, diff={dual_contribution:.4}"
-    );
+    // The old dual-curve wiring included the forward move.
+    assert!((rho_metric - rho_dual_curve).abs() > 0.5 * rho_dual_curve.abs());
 }

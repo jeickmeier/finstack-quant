@@ -190,38 +190,43 @@ fn supported_specs() -> Vec<PathSimulationSpec> {
     specs
 }
 
-/// Values of `factor` at the last time on every stored path.
+/// Fixed streams computed in NumPy from Random123 Philox4x32-10
+/// (zero-key known-answer vector checked), reflected Box-Muller pairs and
+/// the stated process laws. Allow platform libm roundoff over the full path.
+pub(super) fn assert_paths(paths: &PathSummary, data: &str) {
+    let reference: Vec<f64> = data
+        .split_whitespace()
+        .map(|x| x.parse().unwrap())
+        .collect();
+    assert_eq!(paths.values.len(), reference.len());
+    for (i, (actual, target)) in paths.values.iter().zip(reference).enumerate() {
+        assert!(
+            (actual - target).abs() <= 64.0 * f64::EPSILON * target.abs(),
+            "index {i}: {actual} vs {target}"
+        );
+    }
+}
+
 pub(super) fn terminal(summary: &PathSummary, factor: usize) -> Vec<f64> {
-    let path_len = summary.times.len() * summary.dim;
     summary
-        .values
-        .chunks(path_len)
-        .map(|path| path[path_len - summary.dim + factor])
-        .collect()
+        .terminal_values(factor)
+        .unwrap()
+        .expect("simulated factor")
 }
 
 pub(super) fn mean_var(xs: &[f64]) -> (f64, f64) {
-    let n = xs.len() as f64;
-    let mean = xs.iter().sum::<f64>() / n;
-    let var = xs.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1.0);
-    (mean, var)
-}
-
-fn correlation(xs: &[f64], ys: &[f64]) -> f64 {
-    let ((mx, vx), (my, vy)) = (mean_var(xs), mean_var(ys));
-    let cov = xs
-        .iter()
-        .zip(ys)
-        .map(|(x, y)| (x - mx) * (y - my))
-        .sum::<f64>()
-        / (xs.len() as f64 - 1.0);
-    cov / (vx * vy).sqrt()
+    let (mean, var) = finstack_quant_core::math::stats::mean_var(xs).unwrap();
+    (mean.unwrap(), var.unwrap())
 }
 
 /// Assert the sample mean is within four standard errors of `expected`.
 pub(super) fn assert_mean(xs: &[f64], expected: f64, what: &str) {
-    let (mean, var) = mean_var(xs);
-    let stderr = (var / xs.len() as f64).sqrt();
+    let mut stats = finstack_quant_core::math::stats::OnlineStats::new();
+    for &x in xs {
+        stats.update(x).unwrap();
+    }
+    let mean = stats.get_mean().unwrap().unwrap();
+    let stderr = stats.get_stderr().unwrap().unwrap();
     assert!(
         (mean - expected).abs() <= 4.0 * stderr,
         "{what}: mean {mean} vs {expected}, stderr {stderr}"
@@ -234,7 +239,7 @@ fn one_step_qe_paths_recover_the_forward_in_the_underflow_regime() {
         let params = HestonProcessParams::new(0.0, 0.0, 2.0, 0.01, sigma, -0.7, 0.09).unwrap();
         let mut request = spec(ProcessSpec::Heston(params), &[100.0], 1);
         request.time_grid = TimeGridSpec::Uniform {
-            expiry: 1.0 / 12.0,
+            expiry: 0.08333333333333333,
             num_steps: 1,
         };
         let paths = simulate_paths(&request).unwrap();
@@ -247,7 +252,7 @@ fn one_step_qe_paths_recover_the_forward_in_the_underflow_regime() {
 /// (normal-sample standard error `σ² √(2/n)`).
 fn assert_var(xs: &[f64], expected: f64, what: &str) {
     let (_, var) = mean_var(xs);
-    let stderr = expected * (2.0 / xs.len() as f64).sqrt();
+    let stderr = expected * 0.01; // Normal samples, N=20,000.
     assert!(
         (var - expected).abs() <= 4.0 * stderr,
         "{what}: variance {var} vs {expected}, stderr {stderr}"
@@ -255,13 +260,14 @@ fn assert_var(xs: &[f64], expected: f64, what: &str) {
 }
 
 /// Assert the sample correlation is within four standard errors
-/// `(1 - ρ²)/√n` of `expected`.
-fn assert_correlation(xs: &[f64], ys: &[f64], expected: f64, what: &str) {
-    let rho = correlation(xs, ys);
-    let stderr = (1.0 - expected * expected) / (xs.len() as f64).sqrt();
+/// Four asymptotic standard errors at the declared sample size.
+fn assert_correlation(xs: &[f64], ys: &[f64], expected: f64, tolerance: f64, what: &str) {
+    let rho = finstack_quant_core::math::stats::correlation(xs, ys)
+        .unwrap()
+        .unwrap();
     assert!(
-        (rho - expected).abs() <= 4.0 * stderr,
-        "{what}: correlation {rho} vs {expected}, stderr {stderr}"
+        (rho - expected).abs() <= tolerance,
+        "{what}: correlation {rho} vs {expected}"
     );
 }
 
@@ -272,18 +278,58 @@ pub(super) fn error_message(spec: &PathSimulationSpec) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// GBM bit pin
+// GBM seeded path references
 // ---------------------------------------------------------------------------
 
-/// Reconstruct every path from the stream's uniform coordinates and the exact
-/// GBM transition. This checks the seed, substream, normal-pair order, grid and
-/// arithmetic on the active target, including differences in platform libm.
+/// Exact lognormal law applied to the accumulated Brownian path, including
+/// a negative carry scenario and a grid with an odd number of innovations.
 #[test]
-fn gbm_default_paths_match_direct_reflected_box_muller_draws() {
-    use crate::monte_carlo::traits::RandomStream;
-    for (r, q, sigma, initial, expiry, steps, paths, seed) in [
-        (0.04, 0.01, 0.25, 100.0, 1.3, 17, 32, 19),
-        (-0.01, 0.03, 0.6, 42.5, 0.37, 1, 5, 7_919),
+fn gbm_default_paths_match_independent_reflected_box_muller_draws() {
+    let grid = [
+        0.0,
+        0.07647058823529412,
+        0.15294117647058825,
+        0.22941176470588237,
+        0.3058823529411765,
+        0.3823529411764706,
+        0.45882352941176474,
+        0.5352941176470588,
+        0.611764705882353,
+        0.6882352941176471,
+        0.7647058823529412,
+        0.8411764705882354,
+        0.9176470588235295,
+        0.9941176470588236,
+        1.0705882352941176,
+        1.1470588235294117,
+        1.223529411764706,
+        1.3,
+    ];
+    for (r, q, sigma, initial, expiry, steps, paths, seed, times, reference) in [
+        (
+            0.04,
+            0.01,
+            0.25,
+            100.0,
+            1.3,
+            17,
+            32,
+            19,
+            &grid[..],
+            include_str!("references/gbm.txt"),
+        ),
+        (
+            -0.01,
+            0.03,
+            0.6,
+            42.5,
+            0.37,
+            1,
+            5,
+            7919,
+            &[0., 0.37][..],
+            include_str!("references/gbm_short.txt"),
+        ),
     ] {
         let summary = simulate_paths(&PathSimulationSpec {
             process: ProcessSpec::Gbm(GbmParams::new(r, q, sigma).unwrap()),
@@ -299,32 +345,8 @@ fn gbm_default_paths_match_direct_reflected_box_muller_draws() {
             fbm: None,
         })
         .unwrap();
-        let times: Vec<_> = (0..=steps)
-            .map(|i| expiry * (i as f64 / steps as f64))
-            .collect();
         assert_eq!(summary.times, times);
-        assert_eq!(summary.values.len(), paths * (steps + 1));
-        for (id, captured) in summary.values.chunks_exact(steps + 1).enumerate() {
-            let mut uniform = PhiloxRng::with_stream(seed, id as u64);
-            let mut normals = Vec::with_capacity(steps + 1);
-            while normals.len() < steps {
-                let radius = (-2.0 * (-uniform.next_u01()).ln_1p()).sqrt();
-                let (sin, cos) = (std::f64::consts::TAU * uniform.next_u01()).sin_cos();
-                normals.extend([radius * cos, radius * sin]);
-            }
-            let mut spot = initial;
-            assert_eq!(captured[0].to_bits(), spot.to_bits());
-            for (i, interval) in times.windows(2).enumerate() {
-                let dt = interval[1] - interval[0];
-                let drift = (r - q) * dt - 0.5 * sigma * sigma * dt;
-                spot *= (drift + sigma * dt.sqrt() * normals[i]).exp();
-                assert_eq!(
-                    captured[i + 1].to_bits(),
-                    spot.to_bits(),
-                    "path {id}, step {i}"
-                );
-            }
-        }
+        assert_paths(&summary, reference);
     }
 }
 
@@ -567,31 +589,29 @@ fn antithetic_partner_mirrors_the_stream_draws() {
 }
 
 // ---------------------------------------------------------------------------
-// Analytic moments (all within four standard errors at N = 20 000)
+// Independent Python math references for 1Y endpoint distributions
+// and Euler recursions. Four sampling standard errors at N=20,000.
 // ---------------------------------------------------------------------------
 
 #[test]
-fn gbm_exact_log_moments() {
+fn gbm_exact_lognormal_moments() {
     let out = simulate_paths(&spec(gbm(), &[100.0], 8)).unwrap();
-    let logs: Vec<f64> = terminal(&out, 0).iter().map(|s| s.ln()).collect();
-    assert_mean(
-        &logs,
-        100.0_f64.ln() + 0.04 - 0.01 - 0.5 * 0.25 * 0.25,
-        "gbm log mean",
-    );
-    assert_var(&logs, 0.25 * 0.25, "gbm log variance");
+    let spots = terminal(&out, 0);
+    assert_mean(&spots, 103.0454533953517, "GBM mean");
+    let (_, variance) = mean_var(&spots);
+    // Same 4% relative variance error bound used for the Gaussian tests.
+    assert!((variance - 684.8257352865144).abs() < 27.393029411460574);
 }
 
 #[test]
 fn gbm_approximate_schemes_recover_the_forward() {
     // Euler and Milstein compound the drift as (1 + (r-q)Δt)^N; log-Euler is
     // exact for constant coefficients.
-    let steps = 64_i32;
-    let compounded = 100.0 * (1.0 + 0.03 / f64::from(steps)).powi(steps);
+    let compounded = 103.04472908589189;
     for (scheme, forward) in [
         (SchemeSpec::Euler, compounded),
         (SchemeSpec::Milstein, compounded),
-        (SchemeSpec::LogEuler, 100.0 * 0.03_f64.exp()),
+        (SchemeSpec::LogEuler, 103.0454533953517),
     ] {
         let mut s = spec(gbm(), &[100.0], 64);
         s.scheme = scheme;
@@ -605,28 +625,51 @@ fn gbm_with_dividends_forward_drops_by_each_dividend() {
     // 2% of spot at t = 0.25 (a grid knot), then 1.5 in cash at t = 0.6
     // (inside a step), both carried forward at r = 4%.
     let out = simulate_paths(&spec(gbm_with_dividends(), &[100.0], 4)).unwrap();
-    let after_first = 100.0 * (0.04_f64 * 0.25).exp() * 0.98;
-    let after_second = after_first * (0.04_f64 * 0.35).exp() - 1.5;
     assert_mean(
         &terminal(&out, 0),
-        after_second * (0.04_f64 * 0.4).exp(),
+        100.47526284274491,
         "gbm with dividends forward",
     );
 }
 
 #[test]
-fn multi_gbm_log_means_and_correlation() {
-    for scheme in SCHEMES {
+fn multi_gbm_terminal_means_and_correlation() {
+    // Exact lognormal and discretized product moments, including
+    // the Euler and Milstein cross terms at 32 steps.
+    for (scheme, first, second, rho) in [
+        (
+            SchemeSpec::Default,
+            103.0454533953517,
+            50.502508354208395,
+            0.5939878261687662,
+        ),
+        (
+            SchemeSpec::LogEuler,
+            103.0454533953517,
+            50.502508354208395,
+            0.5939878261687662,
+        ),
+        (
+            SchemeSpec::Euler,
+            103.04400523387609,
+            50.50242946053639,
+            0.5941921458416478,
+        ),
+        (
+            SchemeSpec::Milstein,
+            103.04400523387609,
+            50.50242946053639,
+            0.5939989116403659,
+        ),
+    ] {
         let mut s = spec(multi_gbm(), &[100.0, 50.0], 32);
         s.scheme = scheme;
         let out = simulate_paths(&s).unwrap();
-        let a: Vec<f64> = terminal(&out, 0).iter().map(|s| s.ln()).collect();
-        let b: Vec<f64> = terminal(&out, 1).iter().map(|s| s.ln()).collect();
-        assert_correlation(&a, &b, 0.6, &format!("multi gbm {scheme:?}"));
-        if scheme == SchemeSpec::Default || scheme == SchemeSpec::LogEuler {
-            assert_mean(&a, 100.0_f64.ln() + 0.03 - 0.5 * 0.0625, "asset 0 log mean");
-            assert_mean(&b, 50.0_f64.ln() + 0.01 - 0.5 * 0.0225, "asset 1 log mean");
-        }
+        let a = terminal(&out, 0);
+        let b = terminal(&out, 1);
+        assert_correlation(&a, &b, rho, 0.01810, &format!("multi GBM {scheme:?}"));
+        assert_mean(&a, first, "asset 0 mean");
+        assert_mean(&b, second, "asset 1 mean");
     }
 }
 
@@ -646,7 +689,7 @@ fn multi_brownian_moments_and_correlation() {
     assert_mean(&b, -2.1, "component 1 mean");
     assert_var(&a, 0.25, "component 0 variance");
     assert_var(&b, 0.04, "component 1 variance");
-    assert_correlation(&a, &b, -0.4, "multi brownian");
+    assert_correlation(&a, &b, -0.4, 0.02375, "multi brownian");
 }
 
 #[test]
@@ -661,56 +704,57 @@ fn multi_brownian_retains_the_rank_of_process_correlations() {
         request.num_paths = 32;
         simulate_paths(&request)
     };
-    // At rho = -1/2 the sum has zero variance. Just above it there is a
-    // genuine third factor, even though its variance is below 1e-10.
-    let max_sum = |paths: &PathSummary| {
-        paths
-            .values
-            .chunks_exact(3)
-            .map(|state| state.iter().sum::<f64>().abs())
-            .fold(0.0, f64::max)
-    };
-    let singular = simulate(-0.5).unwrap();
-    assert!(singular.values.iter().any(|x| x.abs() > 0.1));
-    assert!(max_sum(&singular) < 1e-12);
-    assert!(max_sum(&simulate(-0.5 + 1e-13).unwrap()) > 1e-8);
-    assert!(max_sum(&simulate(-0.5 - 1e-12).unwrap()) < 1e-9);
+    // Three blocks of 32 paths, initial and terminal components in path order.
+    // Independent Random123 Philox streams with 80-digit Decimal conditional
+    // Gaussian moments. The singular and admitted indefinite cases have no
+    // third innovation. Just above the boundary its standard deviation is
+    // 7.745e-7. In that coordinate a 1e-15 variance roundoff can move the
+    // largest draw (|z| < 2.15) by 1.4e-9. All other errors are libm-scale.
+    let mut reference = include_str!("references/multi_brownian_rank.txt")
+        .split_whitespace()
+        .map(|x| x.parse::<f64>().unwrap());
+    for (rho, third_tolerance) in [
+        (-0.5, 1e-14),
+        (-0.4999999999999, 1.4e-9),
+        (-0.500000000001, 1e-14),
+    ] {
+        let paths = simulate(rho).unwrap();
+        assert_eq!(paths.values.len(), 192);
+        for (index, state) in paths.values.chunks_exact(3).enumerate() {
+            for (actual, tolerance) in state.iter().zip([1e-14, 1e-14, third_tolerance]) {
+                let expected = reference.next().unwrap();
+                assert!(
+                    (actual - expected).abs() < tolerance,
+                    "rho {rho}, state {index}: {actual} vs {expected}"
+                );
+            }
+        }
+    }
+    assert!(reference.next().is_none());
     assert!(simulate(-0.5001).is_err());
 }
 
 #[test]
 fn multi_ou_euler_mean() {
     // The Euler mean recursion is exact: m_N = θ + (x0 - θ)(1 - κΔt)^N.
-    let steps = 252_i32;
     let out = simulate_paths(&spec(multi_ou(), &[2.0, 0.0], 252)).unwrap();
-    let decay = |kappa: f64| (1.0 - kappa / f64::from(steps)).powi(steps);
-    assert_mean(&terminal(&out, 0), 1.0 + decay(2.0), "ou component 0");
-    assert_mean(&terminal(&out, 1), -1.0 + decay(0.5), "ou component 1");
-    // Close to the continuous-time mean θ + (x0 - θ) e^{-κT} as well.
-    assert!((decay(2.0) - (-2.0_f64).exp()).abs() < 2e-3);
+    assert_mean(&terminal(&out, 0), 1.1342597729502821, "ou component 0");
+    assert_mean(&terminal(&out, 1), -0.39377052250048317, "ou component 1");
 }
 
 #[test]
 fn hull_white_moments() {
     let exact = simulate_paths(&spec(hull_white(), &[0.02], 4)).unwrap();
     let rates = terminal(&exact, 0);
-    assert_mean(
-        &rates,
-        0.05 + (0.02 - 0.05) * (-0.8_f64).exp(),
-        "hull-white exact mean",
-    );
-    assert_var(
-        &rates,
-        0.01 * 0.01 * (1.0 - (-1.6_f64).exp()) / 1.6,
-        "hull-white exact variance",
-    );
+    assert_mean(&rates, 0.03652013107648336, "hull-white exact mean");
+    assert_var(&rates, 4.988146762533404e-5, "hull-white exact variance");
 
     let mut s = spec(hull_white(), &[0.02], 64);
     s.scheme = SchemeSpec::Euler;
     let euler = simulate_paths(&s).unwrap();
     assert_mean(
         &terminal(&euler, 0),
-        0.05 + (0.02 - 0.05) * (1.0_f64 - 0.8 / 64.0).powi(64),
+        0.036587926343519594,
         "hull-white euler mean",
     );
 }
@@ -719,31 +763,32 @@ fn hull_white_moments() {
 fn cir_means() {
     let qe = simulate_paths(&spec(cir(), &[0.03], 12)).unwrap();
     assert!(qe.values.iter().all(|rate| *rate >= 0.0));
-    assert_mean(
-        &terminal(&qe, 0),
-        0.04 + (0.03 - 0.04) * (-0.5_f64).exp(),
-        "cir qe mean",
-    );
+    assert_mean(&terminal(&qe, 0), 0.03393469340287367, "cir qe mean");
 
     // Feller holds comfortably (2κθ = 0.04 > σ² = 0.01), so truncation is
     // inactive and the Euler mean recursion is exact.
     let mut s = spec(cir(), &[0.03], 64);
     s.scheme = SchemeSpec::Euler;
     let euler = simulate_paths(&s).unwrap();
-    assert_mean(
-        &terminal(&euler, 0),
-        0.04 + (0.03 - 0.04) * (1.0_f64 - 0.5 / 64.0).powi(64),
-        "cir euler mean",
-    );
+    assert_mean(&terminal(&euler, 0), 0.033946590085563035, "cir euler mean");
 }
 
 #[test]
 fn cir_plus_plus_is_the_cir_factor_plus_the_shift() {
+    use crate::monte_carlo::process::cir::{CirPlusPlusProcess, CirProcess};
+    let model = CirPlusPlusProcess::new(
+        CirProcess::new(CirParams::new(0.5, 0.04, 0.1).unwrap()),
+        vec![0.01, 0.02],
+        vec![0., 0.5],
+    )
+    .unwrap();
+    assert_eq!(model.actual_rate(0.03, 0.25), 0.04);
+    assert_eq!(model.actual_rate(0.03, 0.5), 0.05);
     for scheme in [SchemeSpec::Default, SchemeSpec::Euler] {
         let mut shifted = spec(cir_plus_plus(), &[0.04], 12);
         shifted.scheme = scheme;
         shifted.num_paths = 50;
-        let mut factor = spec(cir(), &[0.04 - 0.01], 12);
+        let mut factor = spec(cir(), &[0.03], 12);
         factor.scheme = scheme;
         factor.num_paths = 50;
         let (shifted, factor) = (
@@ -753,31 +798,22 @@ fn cir_plus_plus_is_the_cir_factor_plus_the_shift() {
         for (r, x) in shifted.values.chunks(13).zip(factor.values.chunks(13)) {
             assert_eq!(r[0], 0.04);
             for step in 1..13 {
-                let shift = if shifted.times[step] >= 0.5 {
-                    0.02
-                } else {
-                    0.01
-                };
-                assert_eq!(r[step], x[step] + shift);
+                assert_eq!(r[step], model.actual_rate(x[step], shifted.times[step]));
             }
         }
     }
 
     let out = simulate_paths(&spec(cir_plus_plus(), &[0.04], 12)).unwrap();
-    assert_mean(
-        &terminal(&out, 0),
-        0.02 + 0.04 + (0.03 - 0.04) * (-0.5_f64).exp(),
-        "cir++ mean",
-    );
+    assert_mean(&terminal(&out, 0), 0.053934693402873664, "cir++ mean");
 }
 
 #[test]
 fn heston_qe_forward_and_variance_mean() {
     let out = simulate_paths(&spec(heston(), &[100.0], 50)).unwrap();
-    assert_mean(&terminal(&out, 0), 100.0 * 0.03_f64.exp(), "heston forward");
+    assert_mean(&terminal(&out, 0), 103.0454533953517, "heston forward");
     assert_mean(
         &terminal(&out, 1),
-        0.05 + (0.03 - 0.05) * (-2.0_f64).exp(),
+        0.04729329433526775,
         "heston variance mean",
     );
     assert!(terminal(&out, 1).iter().all(|v| *v >= 0.0));
@@ -792,66 +828,61 @@ fn heston_euler_recovers_the_forward() {
     let out = simulate_paths(&s).unwrap();
     assert_mean(
         &terminal(&out, 0),
-        100.0 * (1.0_f64 + 0.03 / 100.0).powi(100),
+        103.04498978457404,
         "heston euler forward",
     );
 }
 
 #[test]
-fn schwartz_smith_log_spot_mean_and_futures() {
-    let (kappa, lambda, mu_y) = (1.5_f64, 0.05, 0.02);
+fn schwartz_smith_factor_means_and_futures() {
     let (x0, y0) = (0.2, 4.0);
 
     let exact = simulate_paths(&spec(schwartz_smith(), &[x0, y0], 4)).unwrap();
-    let logs: Vec<f64> = terminal(&exact, 0)
-        .iter()
-        .zip(terminal(&exact, 1))
-        .map(|(x, y)| x + y)
-        .collect();
-    let decay = (-kappa).exp();
     assert_mean(
-        &logs,
-        decay * x0 + y0 + mu_y - (1.0 - decay) * lambda / kappa,
-        "schwartz-smith log spot",
+        &terminal(&exact, 0),
+        0.018730370701300292,
+        "Schwartz-Smith exact X",
     );
+    assert_mean(&terminal(&exact, 1), 4.02, "Schwartz-Smith exact Y");
     let ProcessSpec::SchwartzSmith(params) = schwartz_smith() else {
         unreachable!()
     };
-    let spots: Vec<f64> = logs.iter().map(|log| log.exp()).collect();
-    assert_mean(
-        &spots,
-        SchwartzSmithProcess::new(params, x0, y0).futures_price(1.0),
-        "schwartz-smith futures",
-    );
+    let model = SchwartzSmithProcess::new(params, x0, y0);
+    let spots: Vec<_> = exact
+        .values
+        .chunks_exact(10)
+        .map(|path| model.spot_from_state(&path[8..]))
+        .collect();
+    // Analytic joint Gaussian expectation, Python math at 1Y.
+    assert!((model.futures_price(1.0) - 58.62876187987863).abs() < 1e-12);
+    assert_mean(&spots, 58.62876187987863, "schwartz-smith futures");
 
     // Euler: x_N = a^N x0 - (λ/κ)(1 - a^N) with a = 1 - κΔt; y is exact.
     let mut s = spec(schwartz_smith(), &[x0, y0], 100);
     s.scheme = SchemeSpec::Euler;
     let euler = simulate_paths(&s).unwrap();
-    let a_n = (1.0 - kappa / 100.0).powi(100);
     assert_mean(
         &terminal(&euler, 0),
-        a_n * x0 - (lambda / kappa) * (1.0 - a_n),
+        0.0181420791095237,
         "schwartz-smith euler x",
     );
-    assert_mean(&terminal(&euler, 1), y0 + mu_y, "schwartz-smith euler y");
+    assert_mean(&terminal(&euler, 1), 4.02, "schwartz-smith euler y");
 
     // First-step increments of the exact scheme (Δt = 0.25, four values per
     // time): corr(ΔX, ΔY) = ρ (1 - e^{-κΔt})/κ / sqrt((1 - e^{-2κΔt})/(2κ) Δt).
-    let dt = 0.25_f64;
-    let increments = |factor: usize| -> Vec<f64> {
+    // Correlation is translation invariant. Read the first observed states.
+    let observations = |factor: usize| -> Vec<f64> {
         exact
             .values
-            .chunks(10)
-            .map(|path| path[2 + factor] - path[factor])
+            .chunks_exact(10)
+            .map(|path| path[2 + factor])
             .collect()
     };
-    let var_x = (1.0 - (-2.0 * kappa * dt).exp()) / (2.0 * kappa);
-    let cov = 0.3 * (1.0 - (-kappa * dt).exp()) / kappa;
     assert_correlation(
-        &increments(0),
-        &increments(1),
-        cov / (var_x * dt).sqrt(),
+        &observations(0),
+        &observations(1),
+        0.2982615227546238,
+        0.02576,
         "schwartz-smith increment correlation",
     );
 }

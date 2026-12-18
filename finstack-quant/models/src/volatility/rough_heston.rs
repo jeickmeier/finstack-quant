@@ -526,12 +526,6 @@ impl RoughHestonControls {
     }
 }
 
-#[cfg(test)]
-const INITIAL_RICCATI_STEPS: usize = 200;
-#[cfg(test)]
-const MAX_CHARACTERISTIC_STEPS: usize = 3200;
-#[cfg(test)]
-const CHARACTERISTIC_TOLERANCE: f64 = 1e-6;
 const GL_ORDER: usize = 16;
 
 impl RoughHestonFourierParams {
@@ -595,71 +589,6 @@ impl RoughHestonFourierParams {
             )));
         }
         Ok(())
-    }
-
-    /// Compute the risk-neutral characteristic function φ(u, T).
-    ///
-    /// Returns E[exp(iu · ln(S_T / S_0))] under the risk-neutral measure:
-    ///
-    /// ```text
-    /// φ(u, T) = exp(iu(r−q)T + C(u,T) + I^{1−α}D(u,T) · v₀)
-    /// ```
-    ///
-    /// The v₀ coefficient is the fractional integral `I^{1−α}D(T)`, not
-    /// `D(T)` (El Euch & Rosenbaum 2019, Thm 4.1; .
-    ///
-    /// # Arguments
-    ///
-    /// * `u` - Fourier frequency (complex)
-    /// * `r` - Risk-free rate
-    /// * `q` - Dividend yield
-    /// * `t` - Finite non-negative time to expiry in years.
-    ///
-    /// # Returns
-    ///
-    /// The characteristic function, or complex NaN when inputs are invalid,
-    /// any solver value is non-finite, or step refinement does not converge
-    /// within 3,200 steps at absolute tolerance `1e-6`.
-    #[cfg(test)]
-    fn char_func(&self, u: Complex64, r: f64, q: f64, t: f64) -> Complex64 {
-        if !u.is_finite() || !r.is_finite() || !q.is_finite() || !t.is_finite() || t < 0.0 {
-            return Complex64::new(f64::NAN, f64::NAN);
-        }
-        if t == 0.0 {
-            return Complex64::new(1.0, 0.0);
-        }
-        let drift = Complex64::i() * u * (r - q) * t;
-        let mut previous: Option<Complex64> = None;
-        let mut steps = INITIAL_RICCATI_STEPS;
-        while steps <= MAX_CHARACTERISTIC_STEPS {
-            let Ok(solver) = FractionalRiccatiSolver::new(self.hurst, t, steps) else {
-                return Complex64::new(f64::NAN, f64::NAN);
-            };
-            let value = self
-                .demeaned_char_func(&solver, u)
-                .ok()
-                .map(|value| value * drift.exp());
-            if let (Some(current), Some(prior)) = (value, previous)
-                && (current - prior).norm() <= CHARACTERISTIC_TOLERANCE
-            {
-                return current;
-            }
-            previous = value;
-            steps *= 2;
-        }
-        Complex64::new(f64::NAN, f64::NAN)
-    }
-
-    /// Evaluate the demeaned characteristic function without concealing solver failure.
-    #[cfg(test)]
-    fn demeaned_char_func(
-        &self,
-        solver: &FractionalRiccatiSolver,
-        u: Complex64,
-    ) -> finstack_quant_core::Result<Complex64> {
-        let mut d = Vec::new();
-        let mut f_vals = Vec::new();
-        self.demeaned_char_func_with_scratch(solver, u, &mut d, &mut f_vals)
     }
 
     /// Evaluate the demeaned characteristic function using caller-owned scratch buffers.
@@ -873,19 +802,6 @@ impl RoughHestonFourierParams {
             (cross.next_up() * 2.0_f64.powi(-power) / (3.0 * u * g) * (1.0 + 16.0 * f64::EPSILON))
                 .next_up(),
         )
-    }
-
-    #[cfg(test)]
-    fn lewis_grid(
-        &self,
-        t: f64,
-        m: f64,
-        steps: usize,
-        panels: usize,
-        cutoff: f64,
-    ) -> finstack_quant_core::Result<(f64, f64)> {
-        let solver = FractionalRiccatiSolver::new(self.hurst, t, steps)?;
-        self.lewis_grid_with_solver(&solver, m, panels, cutoff)
     }
 
     fn lewis_grid_with_solver(

@@ -323,12 +323,40 @@ fn cashflows_json_bridge_builds_floating_schedule_with_market_json() {
         .filter(|flow| flow["kind"] == "floating")
         .collect();
 
-    assert!(!float_flows.is_empty());
-    assert!(
-        float_flows
-            .iter()
-            .all(|flow| flow["rate"].as_f64().unwrap() > 0.015)
-    );
+    // Offline Decimal projection of the two log-linear SOFR strips at T+2,
+    // plus 150 bp. The last quote matures Jan 20 after the US holiday while
+    // the coupon accrues only through Jan 15. USD 1e-8 covers binary64 rates
+    // on the USD 1m notional.
+    let expected = [
+        (
+            "2025-04-15",
+            0.050_786_311_723_801_18,
+            12_696.577_930_950_294,
+        ),
+        ("2025-07-15", 0.050_788_085_196_132, 12_838.099_313_466_7),
+        (
+            "2025-10-15",
+            0.050_789_858_785_561_52,
+            12_979.630_578_532_388,
+        ),
+        (
+            "2026-01-15",
+            0.051_990_967_205_829_31,
+            13_286.580_508_156_38,
+        ),
+    ];
+    assert_eq!(float_flows.len(), expected.len());
+    for (flow, (date, rate, usd)) in float_flows.iter().zip(expected) {
+        assert_eq!(flow["date"], date);
+        assert_eq!(flow["amount"]["currency"], "USD");
+        assert!((flow["rate"].as_f64().unwrap() - rate).abs() < 1e-14);
+        let amount = flow["amount"]["amount"]
+            .as_str()
+            .unwrap()
+            .parse::<f64>()
+            .unwrap();
+        assert!((amount - usd).abs() < 1e-8);
+    }
 }
 
 #[wasm_bindgen_test]
@@ -337,13 +365,21 @@ fn cashflows_json_bridge_builds_step_up_with_payment_program() {
         build_schedule_json(&step_up_cashflow_spec_json(), None, None).expect("step-up builds");
     let schedule: serde_json::Value =
         serde_json::from_str(&schedule_json).expect("schedule JSON parses");
-    assert!(
-        schedule["flows"]
-            .as_array()
-            .expect("flows array")
-            .iter()
-            .any(|flow| flow["kind"] == "pik")
-    );
+    // Annual 30/360. The first 6% coupon capitalizes in full and the
+    // second pays 7% cash on USD 1.06m, followed by redemption at par.
+    let flows = schedule["flows"].as_array().expect("flows array");
+    assert_eq!(flows.len(), 4);
+    assert_eq!(flows[1]["kind"], "pik");
+    assert_eq!(flows[1]["date"], "2025-01-01");
+    assert_eq!(flows[1]["rate"], 0.06);
+    assert_eq!(flows[1]["amount"]["amount"], "0");
+    assert_eq!(flows[1]["principal_delta"]["amount"], "60000");
+    assert_eq!(flows[2]["kind"], "fixed");
+    assert_eq!(flows[2]["date"], "2026-01-01");
+    assert_eq!(flows[2]["rate"], 0.07);
+    assert_eq!(flows[2]["amount"]["amount"], "74200");
+    assert_eq!(flows[3]["kind"], "notional");
+    assert_eq!(flows[3]["amount"]["amount"], "1060000");
 }
 
 #[wasm_bindgen_test]

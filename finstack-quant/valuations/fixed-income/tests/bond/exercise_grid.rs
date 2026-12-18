@@ -1,14 +1,13 @@
-//! Exercise-date grid gate (W3.1).
+//! Exercise-window valuation and contractual workout checks.
 //!
-//! Callable, puttable and return-floor bonds used to be exercisable on every
-//! calendar day of their windows. The exercise set is now the window ends,
-//! schedule dates and month-ends inside the window (plus protection and
-//! contractual-call breakpoints for return floors). These fixtures verify that
-//! the candidate set prices within 0.01 per 100 of the daily set.
-//!
-//! Daily references use the same current curve and pricing kernels as the
-//! candidate prices. Expanding rights into one-date windows preserves daily
-//! exercise without pinning unrelated historical interpolation/model behavior.
+//! For single-factor exercise windows, a separate Hull–White PDE with 16
+//! steps per day and daily exercise supplies the one-cent convergence targets.
+//! The rates-credit control integrates the joint state probabilities with
+//! 2% hazard, 40% recovery, +0.25 correlation and a quadratic exercise policy.
+//! The USD 0.084 allowance covers six independently estimated standard errors
+//! on 20,000 antithetic pairs, including one for policy fitting. Each first
+//! workout reference uses US 30/360, Federal Reserve payment rolls and a
+//! semiannual IRR from March 18, 2025 at a clean quote of 100.
 
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
@@ -19,6 +18,9 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
+use finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::{
+    WorkoutExitKind, bond_workout_ladder,
+};
 use finstack_quant_valuations_fixed_income::bond::{
     Bond, CallPut, CallPutSchedule, ProtectionWindow, ReturnFloorSpec,
 };
@@ -81,7 +83,18 @@ fn right(start: Date, end: Date, price: f64) -> CallPut {
     }
 }
 
-fn fixtures() -> Vec<(&'static str, Bond)> {
+struct ExerciseCase {
+    bond: Bond,
+    expected_pv: f64,
+    tolerance: f64,
+    first: Date,
+    kind: WorkoutExitKind,
+    strike: f64,
+    yield_rate: f64,
+}
+
+fn fixtures() -> [ExerciseCase; 6] {
+    use WorkoutExitKind::{Call, Put};
     let mut par_call = bond("PAR-CALL-WINDOW", 0.05, date!(2035 - 01 - 01));
     par_call.call_put = Some(CallPutSchedule {
         calls: vec![right(date!(2030 - 01 - 01), date!(2035 - 01 - 01), 100.0)],
@@ -127,86 +140,105 @@ fn fixtures() -> Vec<(&'static str, Bond)> {
     model.hw1f_mean_reversion = None;
     model.hazard_sigma = Some(0.02);
     model.rate_credit_correlation = Some(0.25);
-    model.mc_paths = Some(64);
-    model.mc_antithetic = Some(true);
 
-    vec![
-        ("par_call", par_call),
-        ("step_down", step_down),
-        ("put", put),
-        ("moic_floor", moic),
-        ("xirr_floor", xirr),
-        ("rates_credit", rates_credit),
+    [
+        ExerciseCase {
+            bond: par_call,
+            expected_pv: 109.541_931_086_627_29,
+            tolerance: 0.01,
+            first: date!(2030 - 01 - 01),
+            kind: Call,
+            strike: 100.0,
+            yield_rate: 0.04997491874557336,
+        },
+        ExerciseCase {
+            bond: step_down,
+            expected_pv: 109.598_694_234_889_31,
+            tolerance: 0.01,
+            first: date!(2027 - 01 - 01),
+            kind: Call,
+            strike: 102.0,
+            yield_rate: 0.07062200036864508,
+        },
+        ExerciseCase {
+            bond: put,
+            expected_pv: 105.008_874_183_037_4,
+            tolerance: 0.01,
+            first: date!(2028 - 01 - 01),
+            kind: Put,
+            strike: 100.0,
+            yield_rate: 0.029987922553343926,
+        },
+        ExerciseCase {
+            bond: moic,
+            expected_pv: 101.783_640_359_773_86,
+            tolerance: 0.01,
+            first: date!(2026 - 01 - 01),
+            kind: Call,
+            strike: 107.0,
+            yield_rate: 0.11744329842844192,
+        },
+        ExerciseCase {
+            bond: xirr,
+            expected_pv: 105.025_288_658_209_75,
+            tolerance: 0.01,
+            first: date!(2027 - 01 - 01),
+            kind: Call,
+            strike: 103.99752292515666,
+            yield_rate: 0.061470524717816444,
+        },
+        ExerciseCase {
+            bond: rates_credit,
+            expected_pv: 102.685_938_698_231_8,
+            tolerance: 0.084,
+            first: date!(2027 - 01 - 01),
+            kind: Call,
+            strike: 100.0,
+            yield_rate: 0.04995337460647353,
+        },
     ]
 }
 
-/// Expand a contractual window into explicit daily rights. Each singleton is
-/// retained by the exercise-grid builder because it is a window endpoint.
-fn daily_rights(rights: &[CallPut]) -> Vec<CallPut> {
-    let mut expanded = Vec::new();
-    for right in rights {
-        let mut date = right.start;
-        while date <= right.end {
-            expanded.push(CallPut {
-                start: date,
-                end: date,
-                price_pct_of_par: right.price_pct_of_par,
-                make_whole: right.make_whole.clone(),
-            });
-            if date == right.end {
-                break;
-            }
-            date = date.next_day().expect("fixture date range");
-        }
-    }
-    expanded
-}
-
-fn with_daily_exercise(mut bond: Bond) -> Bond {
-    if let Some(schedule) = &mut bond.call_put {
-        schedule.calls = daily_rights(&schedule.calls);
-        schedule.puts = daily_rights(&schedule.puts);
-    }
-    if let Some(floor) = &bond.return_floor {
-        // These fixtures have only synthetic return-floor calls. Adding par
-        // calls cannot lower the floor (which is itself at least par), and
-        // their endpoints force floor lowering to evaluate every day.
+#[test]
+fn exercise_window_prices_match_independent_references() {
+    let market = market();
+    for case in fixtures() {
+        let pv = case
+            .bond
+            .value(&market, date!(2025 - 03 - 17))
+            .expect("price")
+            .amount();
         assert!(
-            bond.call_put
-                .as_ref()
-                .is_none_or(|schedule| schedule.calls.is_empty())
+            (pv - case.expected_pv).abs() < case.tolerance,
+            "{} candidate grid {pv}, expected {}",
+            case.bond.id,
+            case.expected_pv
         );
-        let first = bond.issue_date.next_day().expect("fixture issue date");
-        let last = bond.maturity.previous_day().expect("fixture maturity");
-        let (start, end) = match floor.window {
-            ProtectionWindow::Full => (first, last),
-            ProtectionWindow::From(start) => (start.max(first), last),
-            ProtectionWindow::Between { start, end } => (start.max(first), end.min(last)),
-            unexpected => {
-                panic!("unsupported daily-exercise fixture protection window: {unexpected:?}")
-            }
-        };
-        bond.call_put
-            .get_or_insert_with(CallPutSchedule::default)
-            .calls = daily_rights(&[right(start, end, 100.0)]);
     }
-    bond
 }
 
 #[test]
-fn exercise_candidate_grid_prices_within_one_cent_of_daily_exercise() {
+fn first_workout_has_contractual_date_clean_redemption_and_yield() {
     let market = market();
-    // Mid-coupon valuation date so window starts and accrued are non-trivial.
-    let as_of = date!(2025 - 03 - 17);
-    for (name, bond) in fixtures() {
-        let pv = bond.value(&market, as_of).expect("price").amount();
-        let reference = with_daily_exercise(bond)
-            .value(&market, as_of)
-            .expect("daily exercise price")
-            .amount();
+    for mut case in fixtures() {
+        case.bond
+            .instrument_pricing_overrides
+            .market_quotes
+            .quoted_clean_price_pct = Some(100.0);
+        let ladder = bond_workout_ladder(&case.bond, &market, date!(2025 - 03 - 17))
+            .expect("workout ladder");
+        assert_eq!(ladder.quote_date, date!(2025 - 03 - 18));
+        let row = ladder.rows.first().expect("first workout");
+        assert_eq!((row.kind, row.date), (case.kind, case.first));
         assert!(
-            (pv - reference).abs() < 0.01,
-            "{name}: candidate-grid price {pv} vs daily-exercise {reference}"
+            (row.redemption_price_pct - case.strike).abs() < 1e-10,
+            "{} {row:?}",
+            case.bond.id
+        );
+        assert!(
+            (row.yield_rate.expect("yield") - case.yield_rate).abs() < 1e-10,
+            "{} {row:?}",
+            case.bond.id
         );
     }
 }

@@ -61,22 +61,20 @@ def _theta(instrument: dict[str, Any], market: MarketContext) -> float:
     return price_instrument(instrument, market, AS_OF, metrics=["theta"])["theta"]
 
 
+# Offline 91 to 90 ACT/365F days at 10% volatility, USD 4% and EUR 2.5%.
+# QuantLib 1.43 AnalyticBarrierEngine and the lognormal first-passage
+# probability for the one-touch. USD tolerance covers subtraction roundoff.
 @pytest.mark.parametrize(
-    "case",
-    ["fx_barrier_option", "fx_touch_option"],
+    ("case", "expected"),
+    [("fx_barrier_option", -69.94057621322281), ("fx_touch_option", -469.97376472822)],
 )
-def test_theta_equals_spot_held_reprice(case: str) -> None:
-    """Theta equals the one-day reprice with the as-of spot's observed state."""
+def test_theta_observes_the_held_spot(case: str, expected: float) -> None:
+    """A live observation and an explicit unbreached state give the same carry."""
     golden, market = _golden()
     envelope = golden if case == "fx_barrier_option" else _touch()
-    # EURUSD spot 1.10 sits below the 1.25 barrier: the roll observes no breach.
     observed = _with_spec(envelope, observed_barrier_breached=False)
-
-    theta = _theta(envelope, market)
-    rolled_pv = float(price_instrument(observed, market.condition(ROLLED), ROLLED).price)
-    base_pv = float(price_instrument(envelope, market, AS_OF).price)
-    assert theta == pytest.approx(rolled_pv - base_pv, rel=1e-9, abs=1e-9)
-    assert theta == _theta(observed, market)
+    assert _theta(envelope, market) == pytest.approx(expected, abs=1e-9, rel=0)
+    assert _theta(observed, market) == pytest.approx(expected, abs=1e-9, rel=0)
 
 
 @pytest.mark.parametrize(

@@ -576,7 +576,7 @@ mod tests {
             .with_std_dev(2.0);
         let wire = serde_json::to_value(&estimate).unwrap();
         assert!(serde_json::from_value::<Estimate>(wire.clone()).is_ok());
-        for sd in [0.0, 8.0_f64.sqrt(), 2.1] {
+        for sd in [0.0, 2.8284271247461903, 2.1] {
             let mut invalid = wire.clone();
             invalid["std_dev"] = serde_json::json!(sd);
             assert!(serde_json::from_value::<Estimate>(invalid).is_err());
@@ -585,13 +585,19 @@ mod tests {
         // ULP-based tolerance must not conflate zero and positive uncertainty.
         let tiny = f64::from_bits(1);
         let tiny_se = Estimate::new(0.0, tiny, (-tiny, tiny), 4);
-        assert!(tiny_se.clone().with_std_dev(tiny * 2.0).validate().is_ok());
+        assert!(
+            tiny_se
+                .clone()
+                .with_std_dev(f64::from_bits(2))
+                .validate()
+                .is_ok()
+        );
         assert!(tiny_se.with_std_dev(0.0).validate().is_err());
         // A blanket four-ulp allowance would accept SE four times larger
         // than the sample SD, or a positive SE when it must round to zero.
-        for (groups, se) in [(4, 4.0 * tiny), (100, tiny)] {
-            let invalid =
-                Estimate::new(0.0, se, (-10.0 * tiny, 10.0 * tiny), groups).with_std_dev(tiny);
+        for (groups, se) in [(4, f64::from_bits(4)), (100, tiny)] {
+            let invalid = Estimate::new(0.0, se, (-f64::from_bits(10), f64::from_bits(10)), groups)
+                .with_std_dev(tiny);
             assert!(serde_json::to_string(&invalid).is_err());
             let mut wire = serde_json::to_value(&estimate).unwrap();
             wire["num_paths"] = groups.into();

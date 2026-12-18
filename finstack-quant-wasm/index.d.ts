@@ -1813,7 +1813,7 @@ export interface AnalyticsSchemaNamespace {
  *   [0.01, 0.02],
  *   [0.5, 0.5]
  * );
- * console.log(factorReturns[0]);
+ * if (!(Math.abs(factorReturns[0] - (0.01)) < 1e-12)) throw new Error("unexpected estimate");
  * ```
  */
 export interface AnalyticsNamespace {
@@ -1837,7 +1837,7 @@ export interface AnalyticsNamespace {
    * ```typescript
    * import init, { analytics } from "finstack-quant-wasm";
    * await init();
-   * console.log(analytics.constrainedLeastSquares([1, 2], 1, [0.01, 0.02], [0.5, 0.5])[0]); // 0.01
+   * if (!(Math.abs(analytics.constrainedLeastSquares([1, 2], 1, [0.01, 0.02], [0.5, 0.5])[0] - (0.01)) < 1e-12)) throw new Error("unexpected estimate"); // 0.01
    * ```
    */
   readonly constrainedLeastSquares: typeof wasm.constrainedLeastSquares;
@@ -1859,7 +1859,7 @@ export interface AnalyticsNamespace {
    * import init, { analytics } from "finstack-quant-wasm";
    * await init();
    * const result = analytics.multiFactorGreeks([0.03, 0.01, 0.05], [[0.01, 0, 0.02]], 12, "excess");
-   * console.log(result.betas[0]); // 2
+   * if (!(Math.abs(result.betas[0] - (2)) < 1e-12)) throw new Error("unexpected estimate"); // 2
    * ```
    */
   readonly multiFactorGreeks: typeof wasm.multiFactorGreeks;
@@ -1890,7 +1890,7 @@ export interface AnalyticsNamespace {
    * ```typescript
    * import init, { analytics } from "finstack-quant-wasm";
    * await init();
-   * console.log(analytics.maxDrawdown([0.1, -1])); // -1
+   * if (!(Math.abs(analytics.maxDrawdown([0.1, -1]) - (-1)) < 1e-12)) throw new Error("unexpected estimate"); // -1
    * ```
    */
   readonly maxDrawdown: typeof wasm.maxDrawdown;
@@ -1906,7 +1906,7 @@ export interface AnalyticsNamespace {
    * ```typescript
    * import init, { analytics } from "finstack-quant-wasm";
    * await init();
-   * console.log(analytics.sharpe([0.02, 0, -0.01], 0, 12));
+   * if (!(Math.abs(analytics.sharpe([0.02, 0, -0.01], 0, 12) - (0.7559289460184544)) < 1e-12)) throw new Error("unexpected estimate");
    * ```
    */
   readonly sharpe: typeof wasm.sharpe;
@@ -1921,7 +1921,7 @@ export interface AnalyticsNamespace {
    * ```typescript
    * import init, { analytics } from "finstack-quant-wasm";
    * await init();
-   * console.log(analytics.sortino([0.02, 0, -0.01], 0, 12)); // 2
+   * if (!(Math.abs(analytics.sortino([0.02, 0, -0.01], 0, 12) - (2)) < 1e-12)) throw new Error("unexpected estimate"); // 2
    * ```
    */
   readonly sortino: typeof wasm.sortino;
@@ -1935,7 +1935,7 @@ export interface AnalyticsNamespace {
    * ```typescript
    * import init, { analytics } from "finstack-quant-wasm";
    * await init();
-   * console.log(analytics.volatility([0.01, -0.01], 12));
+   * if (!(Math.abs(analytics.volatility([0.01, -0.01], 12) - (0.04898979485566356)) < 1e-12)) throw new Error("unexpected estimate");
    * ```
    */
   readonly volatility: typeof wasm.volatility;
@@ -1948,12 +1948,13 @@ export interface AnalyticsNamespace {
  * The Python `finstack_quant.<crate>.schema` functions return the same documents as JSON text.
  * @example
  * ```typescript
- * import init, { core } from "finstack-quant-wasm";
+ * import init, { attribution } from "finstack-quant-wasm";
  * await init();
- * const paths = core.schema.index().artifacts.map((row) => row.path);
- * const document = core.schema.get("period_plan.schema.json");
- * const failures = core.schema.validate("period_plan.schema.json", {});
- * console.log(paths.length, document.title, failures[0]?.message);
+ * const schema = attribution.schema;
+ * const file = "attribution_inputs.schema.json";
+ * if (!schema.index().artifacts.some((row) => row.path.endsWith(file))) throw new Error("Missing schema");
+ * if (schema.get(file).title !== "Finstack Quant Shared Attribution Inputs") throw new Error("Wrong document");
+ * if (schema.validate(file, {}).length === 0) throw new Error("Missing required fields accepted");
  * ```
  */
 export interface AttributionSchemaNamespace {
@@ -2189,12 +2190,13 @@ export interface AttributionNamespace {
  * The Python `finstack_quant.<crate>.schema` functions return the same documents as JSON text.
  * @example
  * ```typescript
- * import init, { core } from "finstack-quant-wasm";
+ * import init, { calibration } from "finstack-quant-wasm";
  * await init();
- * const paths = core.schema.index().artifacts.map((row) => row.path);
- * const document = core.schema.get("period_plan.schema.json");
- * const failures = core.schema.validate("period_plan.schema.json", {});
- * console.log(paths.length, document.title, failures[0]?.message);
+ * const schema = calibration.schema;
+ * const file = "hull_white_swaption_quote.schema.json";
+ * if (!schema.index().artifacts.some((row) => row.path.endsWith(file))) throw new Error("Missing schema");
+ * if (schema.get(file).title !== "Hull-White Swaption Quote") throw new Error("Wrong document");
+ * if (schema.validate(file, {}).length === 0) throw new Error("Missing required fields accepted");
  * ```
  */
 export interface CalibrationSchemaNamespace {
@@ -3413,7 +3415,9 @@ export interface CashflowsNamespace {
  *   { debt_to_ebitda: 4.5, interest_coverage: 3, fixed_charge_coverage: 2, capex: 1e7 },
  *   "2026-03-31"
  * );
- * console.log(Object.values(reports).every((report) => report.passed));
+ * for (const id of ["max_debt_ebitda", "min_interest_coverage", "min_fcc", "max_capex"]) {
+ *   if (reports[id]?.passed !== true) throw new Error(id);
+ * }
  * engine.free();
  * ```
  */
@@ -3772,37 +3776,56 @@ export interface EconSchemaNamespace {
  * arrays in one common order and use the Rust schema's field names in specs.
  * @example
  * ```typescript
- * import init, { econ } from "finstack-quant-wasm";
+ * import init, { core, econ } from "finstack-quant-wasm";
  * await init();
  * const fit = econ.linear(new Float64Array([-2, -1, 0, 1, 2]), [0, 0, 2, 3, 5], {
  *   names: ["x"], intercept: true, covariance: "hc0", level: 0.95
  * });
  * const forecast = econ.predict(fit, [[0], [1]], ["x"]);
  * const table = econ.coefficientTable(fit);
- * console.log(forecast.mean, table.columns.map((column) => column.name));
+ * if (table.columns.length !== 8) throw new Error("missing coefficients");
+ * const check = (value: number, target: number) => {
+ *   if (!(Math.abs(value - target) < 1e-8)) throw new Error("unexpected estimate");
+ * };
+ * check(forecast.mean[0], 2);
+ * check(forecast.mean[1], 3.3);
  * const spread = [10, 12, 13, 17, 15, 19, 22, 21, 24, 22, 20, 23, 17, 19, 15, 16];
  * const test = econ.adf(spread, { lags: 1, regression: "constant" });
- * console.log(test.p_value, econ.hurst(spread, 4).exponent, econ.meanReversion(spread).half_life);
+ * // OLS, MacKinnon constant-case p-value and log increment dispersion slope.
+ * check(test.p_value, 0.33222042737733815);
+ * check(econ.hurst(spread, 4).exponent, 0.45602317694649647);
+ * check(econ.meanReversion(spread).half_life, 1.4406486828235685);
+ * const mean = (data: Float64Array | number[]) => {
+ *   const value = core.mean(data);
+ *   if (value === undefined) throw new Error("empty sample");
+ *   return value;
+ * };
  * const average = econ.metricTest(spread, null,
- *   sample => sample.reduce((sum, x) => sum + x, 0) / sample.length,
+ *   mean,
  *   { seed: 42, block_length: 2, null_value: 18 }
  * );
- * console.log(average.estimate, average.p_value);
+ * // 999 circular block draws, seed 42. Columns are spread and spread gap.
+ * check(average.estimate, 17.8125);
+ * check(average.p_value, 0.903);
  * const family = econ.jointMetricTest(
- *   spread.map((v, i) => [v, i]),
+ *   [[10, 10], [12, 11], [13, 11], [17, 14], [15, 11], [19, 14], [22, 16], [21, 14], [24, 16], [22, 13], [20, 10], [23, 12], [17, 5], [19, 6], [15, 1], [16, 1]],
  *   rows => ({
- *     meanSpread: rows.reduce((sum, row) => sum + row[0], 0) / rows.length,
- *     meanGap: rows.reduce((sum, row) => sum + row[0] - row[1], 0) / rows.length,
+ *     meanSpread: mean(rows.map(row=>row[0])),
+ *     meanGap: mean(rows.map(row=>row[1])),
  *   }),
- *   { names: ["a", "b"], seed: 42, block_length: 2 }
+ *   { names: ["spread", "gap"], seed: 42, block_length: 2 }
  * );
- * console.log(family.metrics.map(test => [test.name, test.adjusted_p_value]));
+ * check(family.metrics[0].estimate, 10.3125);
+ * check(family.metrics[1].estimate, 17.8125);
+ * check(family.metrics[0].adjusted_p_value, 0.001);
+ * check(family.metrics[1].adjusted_p_value, 0.001);
  * const comparison = econ.sharpeTest(
  *   [0.02, -0.01, 0.01, 0.03, -0.02, 0.01, 0.01, -0.01],
  *   [-0.01, -0.02, 0.01, 0.01, 0.01, 0.02, 0.01, -0.02],
  *   { periods_per_year: 12, bandwidth: 1, level: 0.95 }
  * );
- * console.log(comparison.difference, comparison.p_value);
+ * check(comparison.difference, 0.7458084010846013);
+ * check(comparison.p_value, 0.5931696916599634);
  * ```
  */
 export interface EconNamespace {
@@ -4660,7 +4683,7 @@ export interface EconNamespace {
  *   ["2026-01-01", "2026-01-02", "2026-01-03"],
  *   "diff"
  * );
- * console.log(changes);
+ * if (changes.length !== 3 || changes[0] !== null || changes[1] !== 2 || changes[2] !== 3) throw new Error("unexpected differences");
  * ```
  */
 export interface FeaturesNamespace {
@@ -7482,12 +7505,13 @@ export interface ModelsNamespace {
  * The Python `finstack_quant.<crate>.schema` functions return the same documents as JSON text.
  * @example
  * ```typescript
- * import init, { core } from "finstack-quant-wasm";
+ * import init, { margin } from "finstack-quant-wasm";
  * await init();
- * const paths = core.schema.index().artifacts.map((row) => row.path);
- * const document = core.schema.get("period_plan.schema.json");
- * const failures = core.schema.validate("period_plan.schema.json", {});
- * console.log(paths.length, document.title, failures[0]?.message);
+ * const schema = margin.schema;
+ * const file = "im_collateral_result.schema.json";
+ * if (!schema.index().artifacts.some((row) => row.path.endsWith(file))) throw new Error("Missing schema");
+ * if (schema.get(file).title !== "ImCollateralResult") throw new Error("Wrong document");
+ * if (schema.validate(file, {}).length === 0) throw new Error("Missing required fields accepted");
  * ```
  */
 export interface MarginSchemaNamespace {
@@ -7531,7 +7555,9 @@ export interface MarginSchemaNamespace {
  * await init();
  * const csa = margin.csaSpecUsdRegulatory();
  * const vm = new margin.VmCalculator(csa).calculate( 1_000_000, 0, "USD", "2026-01-02");
- * console.log(vm.collect_amount.amount); // exact decimal string
+ * // Zero threshold and collateral leave the full USD exposure to collect.
+ * if (!margin.vmResultRequiresCall(vm) || vm.collect_amount.amount !== "1000000" ||
+ *     vm.post_amount.amount !== "0") throw new Error("Unexpected VM call");
  * ```
  */
 export interface MarginNamespace {
@@ -7616,7 +7642,13 @@ export interface MarginNamespace {
    *   hz, hz, df, 0.4, 0.4,
    *   JSON.stringify({ funding_spread_bp: 50.0 }),
    * );
-   * result.total_xva; // CVA - DVA + FVA + MVA
+   * // Annual default increments, average endpoint discount and survival
+   * // factors, 60% LGD and 50bp funding. Allow one microdollar for roundoff.
+   * if (!(Math.abs(result.cva - 23065.096084009285) < 1e-6 && result.dva === 0 &&
+   *       result.fva != null && Math.abs(result.fva - 9610.777048091612) < 1e-6 &&
+   *       result.mva === undefined && Math.abs(result.total_xva - 32675.873132100896) < 1e-6)) {
+   *   throw new Error("Unexpected bilateral adjustments in USD");
+   * }
    * ```
    *
    * @example
@@ -7636,7 +7668,13 @@ export interface MarginNamespace {
    *   hz, hz, df, 0.4, 0.4,
    *   JSON.stringify({ funding_spread_bp: 50.0 }),
    * );
-   * result.total_xva; // CVA - DVA + FVA + MVA
+   * // Annual default increments, average endpoint discount and survival
+   * // factors, 60% LGD and 50bp funding. Allow one microdollar for roundoff.
+   * if (!(Math.abs(result.cva - 22395.17126052159) < 1e-6 && result.dva === 0 &&
+   *       result.fva != null && Math.abs(result.fva - 9331.632400522332) < 1e-6 &&
+   *       result.mva === undefined && Math.abs(result.total_xva - 31726.803661043923) < 1e-6)) {
+   *   throw new Error("Unexpected bilateral adjustments in USD");
+   * }
    * ```
    */
   readonly computeBilateralXva: typeof wasm.computeBilateralXva;
@@ -11102,9 +11140,11 @@ export interface StatementsNamespace {
  * ```typescript
  * import init, { statements_analytics } from "finstack-quant-wasm";
  * await init();
- * console.log(
- *   statements_analytics.wacc({ equity_weight: '0.6', cost_of_equity: 0.1, debt_weight: '0.4', cost_of_debt: 0.05, tax_rate: 0.25 })
- * );
+ * const wacc = statements_analytics.wacc({
+ *   equity_weight: '0.6', cost_of_equity: 0.1, debt_weight: '0.4', cost_of_debt: 0.05, tax_rate: 0.25,
+ * });
+ * // Six percentage points from equity and 1.5 from after-tax debt.
+ * if (!(Math.abs(wacc - 0.075) < 1e-12)) throw new Error("Unexpected WACC");
  * ```
  */
 export interface StatementsAnalyticsNamespace {
@@ -12397,12 +12437,13 @@ export interface StatementsAnalyticsNamespace {
  * The Python `finstack_quant.<crate>.schema` functions return the same documents as JSON text.
  * @example
  * ```typescript
- * import init, { core } from "finstack-quant-wasm";
+ * import init, { portfolio } from "finstack-quant-wasm";
  * await init();
- * const paths = core.schema.index().artifacts.map((row) => row.path);
- * const document = core.schema.get("period_plan.schema.json");
- * const failures = core.schema.validate("period_plan.schema.json", {});
- * console.log(paths.length, document.title, failures[0]?.message);
+ * const schema = portfolio.schema;
+ * const file = "credit_allocation.schema.json";
+ * if (!schema.index().artifacts.some((row) => row.path.endsWith(file))) throw new Error("Missing schema");
+ * if (schema.get(file).title !== "CreditAllocation") throw new Error("Wrong document");
+ * if (schema.validate(file, {}).length === 0) throw new Error("Missing required fields accepted");
  * ```
  */
 export interface PortfolioSchemaNamespace {
@@ -12661,7 +12702,7 @@ export interface PortfolioNamespace {
    *   basis: { portfolio_series_id: "portfolio", benchmark_series_id: "benchmark", return_policy: "reinvested", valuation: "dirty", fx: "native", fees: "net" },
    *   sectors: ["Credit"],
    * });
-   * console.log(report.active_return); // 0
+   * if (report.active_return !== 0) throw new Error("Identical holdings must have zero active return");
    * ```
    */
   readonly campisiAttribution: typeof wasm.campisiAttribution;
@@ -13274,7 +13315,9 @@ export interface PortfolioNamespace {
    *     { ...loan, id: "B", funded: 0, min_funded: 0, max_funded: 5_000_000 },
    *   ],
    * });
-   * console.log(review.action, review.position_id, Math.round(review.amount)); // buy B 1500000
+   * // USD 150,000 of stress capacity at a 10% loss rate, checked to one cent.
+   * if (review.action !== "buy" || review.position_id !== "B" ||
+   *     !(Math.abs(review.amount - 1_500_000) < 0.01)) throw new Error("Unexpected credit allocation");
    * ```
    */
   readonly creditAllocation: typeof wasm.creditAllocation;
@@ -13664,12 +13707,13 @@ export interface PortfolioNamespace {
  * The Python `finstack_quant.<crate>.schema` functions return the same documents as JSON text.
  * @example
  * ```typescript
- * import init, { core } from "finstack-quant-wasm";
+ * import init, { scenarios } from "finstack-quant-wasm";
  * await init();
- * const paths = core.schema.index().artifacts.map((row) => row.path);
- * const document = core.schema.get("period_plan.schema.json");
- * const failures = core.schema.validate("period_plan.schema.json", {});
- * console.log(paths.length, document.title, failures[0]?.message);
+ * const schema = scenarios.schema;
+ * const file = "horizon_summary.schema.json";
+ * if (!schema.index().artifacts.some((row) => row.path.endsWith(file))) throw new Error("Missing schema");
+ * if (schema.get(file).title !== "HorizonSummary") throw new Error("Wrong document");
+ * if (schema.validate(file, {}).length === 0) throw new Error("Missing required fields accepted");
  * ```
  */
 export interface ScenariosSchemaNamespace {

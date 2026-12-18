@@ -22,8 +22,7 @@ use finstack_quant_cashflows::sculpting::{
 };
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{
-    BusinessDayConvention, Date, DateExt, DayCount, DayCountContext, StubKind, Tenor,
-    WEEKENDS_ONLY, calendar_by_id_strict,
+    BusinessDayConvention, Date, DayCount, DayCountContext, StubKind, Tenor, WEEKENDS_ONLY,
 };
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::{
@@ -89,12 +88,35 @@ fn tier1_overnight_all_four_methods_incremental_matches_oneshot() {
         FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days: 2 }
     );
 
+    // Offline Decimal replay of the ten business observations through 20 January.
+    // The last two columns give the raw annualized ACT/360 rate and daily-bounded
+    // rate. None of the raw rates breaches the period limits.
     let methods = [
-        FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
-        FloatingLegCompounding::CompoundedInArrears { lookback_days: 3 },
-        FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 2 },
-        FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days: 2 },
-        FloatingLegCompounding::SimpleAverage,
+        (
+            FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
+            0.040098515857333684,
+            0.04038459974606277,
+        ),
+        (
+            FloatingLegCompounding::CompoundedInArrears { lookback_days: 3 },
+            0.042351198459972254,
+            0.041171230050099,
+        ),
+        (
+            FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 2 },
+            0.04052765904023654,
+            0.04038459974606277,
+        ),
+        (
+            FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days: 2 },
+            0.03934753540057481,
+            0.04038459974606277,
+        ),
+        (
+            FloatingLegCompounding::SimpleAverage,
+            0.04007142857142857,
+            0.040357142857142855,
+        ),
     ];
     let constraint_sets = [
         OvernightRateConstraints::default(),
@@ -111,15 +133,18 @@ fn tier1_overnight_all_four_methods_incremental_matches_oneshot() {
     ];
 
     let rate_fn = |slice: &finstack_quant_cashflows::builder::OvernightObservationSlice| {
-        let day_num = f64::from(slice.observation_date.day());
-        Ok(0.030 + 0.0015 * (day_num % 15.0))
+        const DAILY_FIXINGS: [f64; 17] = [
+            0.0315, 0.033, 0.0345, 0.036, 0.0375, 0.039, 0.0405, 0.042, 0.0435, 0.045, 0.0465,
+            0.048, 0.0495, 0.051, 0.03, 0.0315, 0.033,
+        ];
+        Ok(DAILY_FIXINGS[usize::from(slice.observation_date.day()) - 1])
     };
 
-    for method in methods {
+    for (method, raw, daily) in methods {
         let sched = OvernightObservationSchedule::compile(start, end, method, &WEEKENDS_ONLY)
             .expect("compile overnight schedule");
-        assert!(!sched.observations().is_empty());
-        for constraints in constraint_sets {
+        assert_eq!(sched.observations().len(), 10);
+        for (constraints, bounded) in constraint_sets.into_iter().zip([raw, daily, raw]) {
             let mut one_acc = sched
                 .accumulator(360.0, constraints)
                 .expect("one-shot accumulator");
@@ -135,7 +160,17 @@ fn tier1_overnight_all_four_methods_incremental_matches_oneshot() {
                     .advance(&mut acc, cursor, rate_fn)
                     .expect("daily incremental advance");
             }
-            assert_eq!(incremental.weight_days, oneshot.weight_days);
+            for result in [oneshot, incremental] {
+                assert_eq!(result.weight_days, 14);
+                assert!(
+                    (result.projected_rate - raw).abs() < 1e-13,
+                    "raw {method:?}"
+                );
+                assert!(
+                    (result.constrained_rate - bounded).abs() < 1e-13,
+                    "bounded {method:?}"
+                );
+            }
             assert!(
                 (incremental.projected_rate - oneshot.projected_rate).abs() < 1e-13,
                 "method {method:?} projected mismatch: {} vs {}",
@@ -164,8 +199,13 @@ fn tier1_registered_overnight_indices_publication_lags_and_aliases() {
         "expected 19 rate index convention entries"
     );
 
-    let t_plus_1_groups: &[(&[&str], &str)] = &[
-        (&["USD-SOFR-OIS", "SOFR-OIS", "USD-SOFR", "SOFR"], "sofr"),
+    // QuantLib 1.43 settlement calendars, 17 April 2025 plus one business day.
+    // Fedwire and Tokyo open on Good Friday. London and TARGET also close on Easter Monday.
+    let t_plus_1_groups: &[(&[&str], Date)] = &[
+        (
+            &["USD-SOFR-OIS", "SOFR-OIS", "USD-SOFR", "SOFR"],
+            d(2025, Month::April, 21),
+        ),
         (
             &[
                 "USD-FEDFUNDS-OIS",
@@ -174,9 +214,12 @@ fn tier1_registered_overnight_indices_publication_lags_and_aliases() {
                 "USD-EFFR-OIS",
                 "USD-EFFR",
             ],
-            "usny",
+            d(2025, Month::April, 18),
         ),
-        (&["GBP-SONIA-OIS", "GBP-SONIA", "SONIA-OIS"], "gblo"),
+        (
+            &["GBP-SONIA-OIS", "GBP-SONIA", "SONIA-OIS"],
+            d(2025, Month::April, 22),
+        ),
         (
             &[
                 "EUR-ESTR-OIS",
@@ -186,7 +229,7 @@ fn tier1_registered_overnight_indices_publication_lags_and_aliases() {
                 "EUR-EST",
                 "EST-OIS",
             ],
-            "target2",
+            d(2025, Month::April, 22),
         ),
         (
             &[
@@ -197,9 +240,12 @@ fn tier1_registered_overnight_indices_publication_lags_and_aliases() {
                 "JPY-TONAR",
                 "TONAR-OIS",
             ],
-            "jpto",
+            d(2025, Month::April, 18),
         ),
-        (&["CAD-CORRA", "CAD-CORRA-OIS", "CORRA"], "cato"),
+        (
+            &["CAD-CORRA", "CAD-CORRA-OIS", "CORRA"],
+            d(2025, Month::April, 21),
+        ),
     ];
     let t_plus_0_aliases = [
         "USD-OIS",
@@ -210,21 +256,12 @@ fn tier1_registered_overnight_indices_publication_lags_and_aliases() {
     ];
 
     let val_date = d(2025, Month::April, 17); // Thursday before Good Friday 2025-04-18
-    for (aliases, pub_cal_id) in t_plus_1_groups {
-        let cal = calendar_by_id_strict(pub_cal_id).expect("pub cal");
-        let expected_pub = val_date
-            .add_business_days(1, cal)
-            .expect("T+1 publication date");
-        for &alias in *aliases {
+    for &(aliases, expected_pub) in t_plus_1_groups {
+        for &alias in aliases {
             let got = rate_publication_date(alias, val_date).expect("rate_publication_date");
             assert_eq!(got, expected_pub, "T+1 mismatch for alias {alias}");
         }
     }
-    // Specifically verify USD-SOFR skips Good Friday 2025-04-18 -> Monday 2025-04-21.
-    assert_eq!(
-        rate_publication_date("USD-SOFR", val_date).expect("SOFR Good Friday"),
-        d(2025, Month::April, 21)
-    );
 
     // T+0 publication lag aliases publish on the value date itself.
     for alias in t_plus_0_aliases {
@@ -337,7 +374,8 @@ fn tier1_registered_term_indices_joint_calendars_and_eom_roll() {
     )
     .expect("BBSW-3M interval");
     assert_eq!(bs, bbsw_fix);
-    assert!((balpha - (be - bs).whole_days() as f64 / 365.0).abs() < 1e-12);
+    assert_eq!(be, d(2025, Month::June, 17));
+    assert!((balpha - 0.25205479452054796).abs() < 1e-12);
 
     // index_business_eom: true on EUR-EURIBOR-3M & USD-LIBOR-3M:
     // Fixing 2025-02-26 -> spot T+2 = 2025-02-28 (last business day of Feb) -> 3M rolls to May 30 (last biz day of May)!
@@ -371,7 +409,7 @@ fn tier1_compiled_floating_coupon_term_and_overnight_lifecycle() {
     let start = d(2025, Month::January, 6);
     let end = d(2025, Month::January, 20);
     let pay = d(2025, Month::January, 22);
-    let af = 14.0 / 360.0;
+    let af = 0.03888888888888889;
 
     // 1. Term CompiledFloatingCoupon with Split cash/PIK.
     let term = CompiledFloatingCoupon::compile_with_nominal_dates(
@@ -424,17 +462,16 @@ fn tier1_compiled_floating_coupon_term_and_overnight_lifecycle() {
     let mid_accr = term
         .accrued_amount(&term_state, d(2025, Month::January, 13))
         .expect("mid accrued");
-    let expected_mid = 1_000_000.0 * 0.05 * (7.0 / 360.0);
+    let expected_mid = 972.2222222222222;
     assert!((mid_accr - expected_mid).abs() < 1e-9);
     assert_eq!(term.accrued_amount(&term_state, pay).expect("at pay"), 0.0);
 
     let settlement = term.settle(&term_state).expect("settle term");
-    let expected_total = 1_000_000.0 * 0.05 * af;
+    let expected_total = 1944.4444444444443;
     assert!((settlement.all_in_rate - 0.05).abs() < 1e-12);
     assert!((settlement.total_amount - expected_total).abs() < 1e-10);
-    assert!(
-        (settlement.cash_amount + settlement.pik_amount - settlement.total_amount).abs() < 1e-10
-    );
+    assert!((settlement.cash_amount - 1361.111111111111).abs() < 1e-10);
+    assert!((settlement.pik_amount - 583.3333333333334).abs() < 1e-10);
 
     // 2. Overnight CompiledFloatingCoupon with Daily bounds.
     let ov_sched = OvernightObservationSchedule::compile(
@@ -487,12 +524,14 @@ fn tier1_compiled_floating_coupon_term_and_overnight_lifecycle() {
         .expect("advance to mid");
     // Daily floor 300bp clamps 2% to 3%, + 50bp spread = 3.5%.
     let ov_mid_accr = ov.accrued_amount(&ov_state, mid).expect("ov mid accrued");
-    assert!(ov_mid_accr > 1_000_000.0 * 0.034 * (7.0 / 360.0));
+    // Four overnight periods and a three-day weekend at the 3% daily floor.
+    assert!((ov_mid_accr - 680.680568287664).abs() < 1e-7);
     ov.advance_overnight(&mut ov_state, end, |_| Ok(0.02))
         .expect("advance to end");
     let ov_settle = ov.settle(&ov_state).expect("settle overnight");
-    assert!(ov_settle.projected_index_rate < ov_settle.all_in_rate);
-    assert!(ov_settle.all_in_rate > 0.035);
+    // Two weeks on the same calendar at 2% raw and 3% bounded plus 50 bp.
+    assert!((ov_settle.projected_index_rate - 0.020006747337021864).abs() < 1e-13);
+    assert!((ov_settle.all_in_rate - 0.03501518297700655).abs() < 1e-13);
 }
 
 #[test]
@@ -534,7 +573,7 @@ fn tier1_rate_helpers_calculate_and_project_conventions() {
         .base_date(base)
         .day_count(DayCount::Act360)
         .index_tenor(Tenor::quarterly())
-        .knots([(0.0, 1.0), (1.0, (-0.045_f64).exp())])
+        .knots([(0.0, 1.0), (1.0, 0.9559974818331)])
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Error)
         .build()
@@ -544,18 +583,19 @@ fn tier1_rate_helpers_calculate_and_project_conventions() {
     let idx_r = project_index_rate(&fwd_flat, base, d(2025, Month::April, 1), 0.25).expect("idx");
     let flt_r = project_floating_rate(&fwd_flat, &p_exc, base, d(2025, Month::April, 1), 0.25)
         .expect("flt");
-    let expected_simple = ((0.045_f64 * 0.25).exp() - 1.0) / 0.25;
+    let expected_simple = 0.04525407689444579;
     assert!((idx_r - expected_simple).abs() < 1e-12);
-    assert!((flt_r - (idx_r * 1.5 + 0.015)).abs() < 1e-12);
+    assert!((flt_r - 0.08288111534166868).abs() < 1e-12);
 
     let ov_360 =
         project_overnight_rate(&fwd_flat, base, d(2025, Month::January, 2), 360.0).expect("ov 360");
     let ov_365 =
         project_overnight_rate(&fwd_flat, base, d(2025, Month::January, 2), 365.0).expect("ov 365");
-    assert!(
-        ov_365 > ov_360,
-        "same DF over 1/365 vs 1/360 scales rate by 365/360"
-    );
+    // Offline Decimal evaluation of the one-day 4.5% ACT/360 projection.
+    // Allow for the loss of precision from the short accrual interval.
+    assert!((ov_360 - 0.045_002_812_617_191_16).abs() < 1e-12);
+    assert!((ov_365 - 0.045_627_851_681_318_82).abs() < 1e-12);
+    assert!(ov_365 > ov_360);
 
     // Verify canonical presets.
     let sofr = FloatingRateSpec::sofr(dec!(125));
@@ -566,7 +606,7 @@ fn tier1_rate_helpers_calculate_and_project_conventions() {
     euribor.validate().expect("euribor valid");
     assert!(sofr.compounding.expect("sofr comp").is_overnight());
     assert!(sonia.compounding.expect("sonia comp").is_overnight());
-    assert!(!euribor.compounding.unwrap_or_default().is_overnight());
+    assert_eq!(euribor.compounding, None);
 }
 
 // ---------------------------------------------------------------------------
@@ -634,6 +674,36 @@ fn tier1_materialize_fixings_realizes_crossed_overnight_and_term_schedules() {
     // Rebuilding both schedules at new_date reproduces opening coupon amounts!
     let s_ov_rebuilt = build_sofr_schedule(issue, mat, &rolled, new_date);
     let s_term_rebuilt = b_term.build_as_of(&rolled, new_date).expect("rebuild term");
+    let dates = [d(2025, Month::April, 15), d(2025, Month::July, 15)];
+    for schedule in [&s_ov, &s_term, &s_ov_rebuilt, &s_term_rebuilt] {
+        assert_eq!(
+            schedule.coupons().map(|c| c.get_date()).collect::<Vec<_>>(),
+            dates
+        );
+    }
+    // Independent 90- and 91-day ACT/360 settlements, using continuous
+    // 4.5% SOFR and 4.8% three-month projection curves plus 100 bp.
+    for (opening, rebuilt, amounts) in [
+        (
+            &s_ov,
+            &s_ov_rebuilt,
+            [13813.519223611447, 13967.71909250826],
+        ),
+        (
+            &s_term,
+            &s_term_rebuilt,
+            [14572.288866077753, 14735.01861230231],
+        ),
+    ] {
+        for schedule in [opening, rebuilt] {
+            for (coupon, expected) in schedule.coupons().zip(amounts) {
+                assert!(
+                    (coupon.get_amount().amount() - expected).abs() < 1e-6,
+                    "{coupon:?} vs {expected}"
+                );
+            }
+        }
+    }
     for (a, b) in s_ov.coupons().zip(s_ov_rebuilt.coupons()) {
         assert!(
             (a.get_amount().amount() - b.get_amount().amount()).abs() < 1e-6,
@@ -1048,10 +1118,7 @@ fn tier1_sculpt_fixed_constant_and_stepped_dscr_closed_form_match() {
     );
     assert!((res_const.dscr_uplift_factor - 1.0).abs() < 1e-12);
 
-    let expected_const = (130.0 / 1.30) / 1.08
-        + (156.0 / 1.30) / 1.08_f64.powi(2)
-        + (182.0 / 1.30) / 1.08_f64.powi(3)
-        + (140.0 / 1.30) / 1.08_f64.powi(4);
+    let expected_const = 385.7668258420176;
     assert!((res_const.sized_principal.amount() - expected_const).abs() < 1e-6);
 
     // Stepped DSCR with step dates EQUAL to exact accrual_end dates (first period 2026-01-01
@@ -1068,10 +1135,7 @@ fn tier1_sculpt_fixed_constant_and_stepped_dscr_closed_form_match() {
     assert_eq!(res_boundary.periods[1].target_dscr, 1.30);
     assert_eq!(res_boundary.periods[2].target_dscr, 1.40);
     assert_eq!(res_boundary.periods[3].target_dscr, 1.40);
-    let expected_boundary = (130.0 / 1.30) / 1.08
-        + (156.0 / 1.30) / 1.08_f64.powi(2)
-        + (182.0 / 1.40) / 1.08_f64.powi(3)
-        + (140.0 / 1.40) / 1.08_f64.powi(4);
+    let expected_boundary = 372.174427641074;
     assert!((res_boundary.sized_principal.amount() - expected_boundary).abs() < 1e-6);
 
     // Stepped DSCR: 1.30x Y1-Y3, 1.40x Y4.
@@ -1083,10 +1147,7 @@ fn tier1_sculpt_fixed_constant_and_stepped_dscr_closed_form_match() {
         ],
     };
     let res_step = sculpt_debt(&req_step, None).expect("stepped DSCR sculpt");
-    let expected_step = 100.0 / 1.08
-        + 120.0 / 1.08_f64.powi(2)
-        + 140.0 / 1.08_f64.powi(3)
-        + 100.0 / 1.08_f64.powi(4);
+    let expected_step = 380.11275005127567;
     assert!((res_step.sized_principal.amount() - expected_step).abs() < 1e-6);
 
     // Plugging res_step.amortization into CashFlowBuilder reproduces exact schedule (dates, kinds, exact Decimal amounts)!
@@ -1188,16 +1249,26 @@ fn tier1_sculpt_floating_overnight_sofr_with_seasoned_fixings_and_fees() {
     let mat = d(2026, Month::January, 1);
     let as_of = d(2025, Month::January, 15);
 
-    // Populate daily SOFR fixings across the lookback & seasoned window.
-    let sofr_cal = calendar_by_id_strict("sofr").expect("sofr cal");
-    let mut fixings = Vec::new();
-    let mut cur = d(2024, Month::December, 20);
-    while cur <= as_of {
-        if sofr_cal.is_business_day(cur).expect("sofr biz day") {
-            fixings.push((cur, 0.044));
-        }
-        cur += Duration::days(1);
-    }
+    // SOFR value dates from the QuantLib 1.43 calendar, including 9 January.
+    let fixings = vec![
+        (d(2024, Month::December, 20), 0.044),
+        (d(2024, Month::December, 23), 0.044),
+        (d(2024, Month::December, 24), 0.044),
+        (d(2024, Month::December, 26), 0.044),
+        (d(2024, Month::December, 27), 0.044),
+        (d(2024, Month::December, 30), 0.044),
+        (d(2024, Month::December, 31), 0.044),
+        (d(2025, Month::January, 2), 0.044),
+        (d(2025, Month::January, 3), 0.044),
+        (d(2025, Month::January, 6), 0.044),
+        (d(2025, Month::January, 7), 0.044),
+        (d(2025, Month::January, 8), 0.044),
+        (d(2025, Month::January, 9), 0.044),
+        (d(2025, Month::January, 10), 0.044),
+        (d(2025, Month::January, 13), 0.044),
+        (d(2025, Month::January, 14), 0.044),
+        (d(2025, Month::January, 15), 0.044),
+    ];
     let market = flat_forward_market("USD-SOFR", issue, 0.042, DayCount::Act360).insert_series(
         ScalarTimeSeries::new(
             "FIXING:USD-SOFR",
@@ -1231,11 +1302,20 @@ fn tier1_sculpt_floating_overnight_sofr_with_seasoned_fixings_and_fees() {
     let res = sculpt_debt(&req, Some(&market)).expect("overnight SOFR sculpt");
     res.schedule.validate().expect("sculpted schedule valid");
     assert_eq!(res.periods.len(), 4);
-    for p in &res.periods {
-        assert!(p.fees.amount() > 0.0, "periodic fee must be positive");
+    // Offline Decimal service ledger, 4.4% published fixings, 4.2% flat
+    // continuous forwards and 50 bp on each quarterly opening balance.
+    assert!((res.sized_principal.amount() - 375.8701698699897).abs() < 1e-6);
+    for (p, (rate, fee)) in res.periods.iter().zip([
+        (0.06251246782378056, 0.4698377123374871),
+        (0.06222374109385715, 0.36640955139881776),
+        (0.06222620859968814, 0.2538674785535219),
+        (0.06222623551749576, 0.13045115194916707),
+    ]) {
+        assert!((p.fees.amount() - fee).abs() < 1e-9);
         assert!(
-            p.effective_rate > 0.06 && p.effective_rate < 0.07,
-            "SOFR + 200bp expected near 6.2-6.5%, got {}",
+            (p.effective_rate - rate).abs() < 1e-12,
+            "rate on {}: {} vs {rate}",
+            p.accrual_end,
             p.effective_rate
         );
         assert!(
@@ -1284,13 +1364,9 @@ fn tier1_sculpt_llcr_with_external_discount_curve_and_brent_uplift() {
     assert_eq!(res.binding_constraint, SculptingBindingConstraint::MinLlcr);
     assert!((res.llcr.expect("llcr") - 1.80).abs() < 1e-6);
     assert!(res.dscr_uplift_factor > 1.0);
-    // Because target_balloon == 50.0 > 0, Brent solver adjusts uplift differently from naive unconstrained / sized!
-    let naive_ratio = res.unconstrained_principal.amount() / res.sized_principal.amount();
-    assert!(
-        (res.dscr_uplift_factor - naive_ratio).abs() > 1e-4,
-        "target_balloon must trigger non-naive Brent uplift ({} vs naive {naive_ratio})",
-        res.dscr_uplift_factor
-    );
+    // ACT/365F OIS discounting, annual 30/360 debt service and USD 50 balloon.
+    assert!((res.sized_principal.amount() - 320.0200727208656).abs() < 1e-6);
+    assert!((res.dscr_uplift_factor - 1.5853104861451686).abs() < 1e-6);
     assert!((res.periods[3].closing_balance.amount() - 50.0).abs() < 1e-6);
     assert!(res.min_dscr >= 1.20 - 1e-5);
 }
@@ -1334,28 +1410,59 @@ fn tier1_sculpt_to_table_all_columns_and_conservation() {
     // Exact balance & debt-service conservation checks.
     assert_eq!(res.periods[0].opening_balance, res.sized_principal);
     assert_eq!(res.periods[0].scheduled_principal.amount_decimal(), dec!(0));
-    let mut sum_prin = Decimal::ZERO;
-    for i in 0..res.periods.len() {
-        let p = &res.periods[i];
-        if i > 0 {
-            assert_eq!(p.opening_balance, res.periods[i - 1].closing_balance);
+    // USD 40 balloon, first year interest-only and 25 bp annual fees.
+    let ledger = [
+        (
+            393.48341135762263,
+            393.48341135762263,
+            23.609004681457357,
+            0.9837085283940565,
+            0.0,
+            0.0,
+            24.592713209851414,
+        ),
+        (
+            393.48341135762263,
+            298.07612456747404,
+            23.609004681457357,
+            0.9837085283940565,
+            0.0,
+            95.40728679014859,
+            120.0,
+        ),
+        (
+            298.07612456747404,
+            180.7058823529412,
+            17.884567474048442,
+            0.7451903114186851,
+            0.0,
+            117.37024221453287,
+            136.0,
+        ),
+        (
+            180.7058823529412,
+            40.0,
+            10.84235294117647,
+            0.45176470588235296,
+            0.0,
+            140.7058823529412,
+            152.0,
+        ),
+    ];
+    assert_eq!(res.periods.len(), ledger.len());
+    for (p, (open, close, cash, fees, pik, principal, total)) in res.periods.iter().zip(ledger) {
+        for (actual, expected) in [
+            (p.opening_balance, open),
+            (p.closing_balance, close),
+            (p.interest, cash),
+            (p.fees, fees),
+            (p.capitalized_interest, pik),
+            (p.scheduled_principal, principal),
+            (p.total_debt_service, total),
+        ] {
+            assert!((actual.amount() - expected).abs() < 1e-9);
         }
-        assert_eq!(
-            p.total_debt_service.amount_decimal(),
-            p.interest.amount_decimal()
-                + p.fees.amount_decimal()
-                + p.scheduled_principal.amount_decimal()
-        );
-        sum_prin += p.scheduled_principal.amount_decimal();
     }
-    let balloon_dec = res
-        .periods
-        .last()
-        .expect("last")
-        .closing_balance
-        .amount_decimal();
-    assert!((balloon_dec - dec!(40)).abs() < dec!(0.0001));
-    assert_eq!(sum_prin + balloon_dec, res.sized_principal.amount_decimal());
 
     // Lagging settlement leaves contractual coverage and balances unchanged.
     let mut lagged_req = req;
@@ -1363,7 +1470,7 @@ fn tier1_sculpt_to_table_all_columns_and_conservation() {
     let res_lag = sculpt_debt(&lagged_req, None).expect("lagged sculpt");
     let table_lag = res_lag.to_table().expect("lagged to_table");
     assert_sculpt_table_matches_periods(&table_lag, &res_lag.periods, "USD");
-    let mut lag_sum_prin = Decimal::ZERO;
+    assert_eq!(res_lag.periods.len(), ledger.len());
     for (p, unlagged) in res_lag.periods.iter().zip(&res.periods) {
         assert_eq!(p.fees, unlagged.fees);
         assert_eq!(p.total_debt_service, unlagged.total_debt_service);
@@ -1375,7 +1482,7 @@ fn tier1_sculpt_to_table_all_columns_and_conservation() {
             p.payment_date,
             p.accrual_end
         );
-        lag_sum_prin += p.scheduled_principal.amount_decimal();
+        assert_eq!(p.scheduled_principal, unlagged.scheduled_principal);
     }
     let lag_balloon = res_lag
         .periods
@@ -1384,8 +1491,5 @@ fn tier1_sculpt_to_table_all_columns_and_conservation() {
         .closing_balance
         .amount_decimal();
     assert!((lag_balloon - dec!(40)).abs() < dec!(0.0001));
-    assert_eq!(
-        lag_sum_prin + lag_balloon,
-        res_lag.sized_principal.amount_decimal()
-    );
+    assert_eq!(res_lag.sized_principal, res.sized_principal);
 }

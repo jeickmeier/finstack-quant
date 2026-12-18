@@ -99,27 +99,25 @@ fn an_index_floor_above_the_forward_lifts_the_pool_coupon() {
         .run_simulation(&market, close())
         .expect("run");
 
-    let first =
-        |run: &finstack_quant_valuations_structured_credit::structured_credit::SimulationRun| {
-            run.diagnostics.periods[0].interest_collections.amount()
-        };
-    let base = first(&unfloored);
-    let lifted = first(&floored);
-    // `flat_forward_curve` calibrates exact 4% simple over 0.25y (90/360);
-    // Jan 15 -> Apr 15 2024 is 91 days (~0.0022 bp continuous convexity).
-    assert!(
-        (lifted / base - 10.0 / 8.0).abs() < 1e-4,
-        "a 6% floor on a 4% index lifts SOFR+400 from 8% to 10%: {base} -> {lifted}"
-    );
-    assert!(
-        (first(&slack) - base).abs() < 1e-6,
-        "a floor below the index is inert"
-    );
-    assert!(
-        floored.tranches["E"].total_interest.amount()
-            > unfloored.tranches["E"].total_interest.amount() + 500_000.0,
-        "the extra coupon reaches the residual"
-    );
+    // The January reset uses the supplied 4% fixing. The 91-day
+    // ACT/360 coupon funds USD 113,750 of senior interest.
+    for (run, income, residual) in [
+        (&unfloored, 202_222.222_222_222, 88_472.222_222_222),
+        (&slack, 202_222.222_222_222, 88_472.222_222_222),
+        (&floored, 252_777.777_777_778, 139_027.777_777_778),
+    ] {
+        let first = &run.diagnostics.periods[0];
+        assert_eq!(first.payment_date, d(2024, 4, 15));
+        assert!((first.interest_collections.amount() - income).abs() < 1e-6);
+        assert!((run.tranches["E"].interest_flows[0].1.amount() - residual).abs() < 1e-6);
+    }
+    // All 1,827 accrual days are floored at 6% plus the 400 bp spread.
+    assert!((floored.tranches["E"].total_interest.amount() - 2_791_250.0).abs() < 1e-6);
+    // The other two schedules use successive three-month forwards from
+    // the two-business-day fixing dates, with a 4% initial fixing.
+    for run in [&unfloored, &slack] {
+        assert!((run.tranches["E"].total_interest.amount() - 1_776_396.805_034_415).abs() < 1e-6);
+    }
 }
 
 /// The floor changes the collateral's rate-path dependence, so the OAS at a

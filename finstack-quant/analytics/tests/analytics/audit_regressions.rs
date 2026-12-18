@@ -29,13 +29,13 @@ fn close(actual: f64, expected: f64) {
 
 fn assert_rolling_risk_matches(actual: f64, expected: f64) {
     if expected.is_nan() {
-        assert!(actual.is_nan(), "rolling={actual}, fresh={expected}");
+        assert!(actual.is_nan(), "rolling={actual}, reference={expected}");
     } else if expected == 0.0 || !expected.is_finite() {
         assert_eq!(actual, expected);
     } else {
         assert!(
             (actual / expected - 1.0).abs() < 1e-8,
-            "rolling={actual}, fresh={expected}"
+            "rolling={actual}, reference={expected}"
         );
     }
 }
@@ -48,109 +48,161 @@ fn assert_rolling_ratio_matches(actual: f64, expected: f64) {
     }
 }
 
+// Independently tabulated on the exact binary64 inputs with Python Decimal
+// (70 digits), using sample SD, population lower partial moment, intercept
+// OLS and 252 periods. The CSV columns after the inputs contain two entry
+// windows, one repeated constant-window control, then every exit window.
+// Each row is a case. NaN and signed infinity are explicit expectations.
+fn controls(line: &str) -> (usize, Vec<f64>) {
+    let mut cells = line.split(',');
+    let window = cells.next().unwrap().parse().unwrap();
+    (window, cells.map(|s| s.parse().unwrap()).collect())
+}
 #[test]
 fn rolling_risk_recovers_after_outliers_leave_constant_windows() {
-    for window in [2, 3, 21, 63, 252] {
-        for level in [0.0, 0.001, 0.01, -0.01] {
-            let mut returns = vec![level; window + 1100];
-            returns[0] = -0.1;
-            returns[1] = -0.2;
-            // Cross a scheduled rebuild and then resume varying returns.
-            returns.extend([0.02, -0.03, 0.01, -0.01]);
-            let perf = panel(returns.clone(), PeriodKind::Daily);
-            let vol = perf.rolling_volatility(0, window).unwrap();
-            let ratio = perf.rolling_sharpe(0, window, 0.0).unwrap();
-            assert_eq!(vol.dates, dates(returns.len())[window - 1..]);
-            assert_eq!(ratio.dates, vol.dates);
-            for (start, slice) in returns.windows(window).enumerate() {
-                assert_rolling_risk_matches(vol.values[start], volatility(slice, 252.0).unwrap());
-                assert_rolling_ratio_matches(
-                    ratio.values[start],
-                    sharpe(slice, 0.0, 252.0).unwrap(),
-                );
-            }
+    let cases = include_str!("../data/rolling_risk.csv");
+    assert_eq!(cases.lines().count(), 20);
+    for line in cases.lines() {
+        let (window, data) = controls(line);
+        assert_eq!(data.len(), 15);
+        let level = data[0];
+        let mut returns = vec![level; window + 1100];
+        returns[0] = -0.1;
+        returns[1] = -0.2;
+        // Cross a scheduled rebuild and then resume varying returns.
+        returns.extend([0.02, -0.03, 0.01, -0.01]);
+        let perf = panel(returns.clone(), PeriodKind::Daily);
+        let vol = perf.rolling_volatility(0, window).unwrap();
+        let ratio = perf.rolling_sharpe(0, window, 0.0).unwrap();
+        assert_eq!(vol.dates, dates(returns.len())[window - 1..]);
+        assert_eq!(ratio.dates, vol.dates);
+        assert_eq!(vol.values.len(), 1105);
+        assert_eq!(ratio.values.len(), 1105);
+        let targets: Vec<_> = data[1..].chunks_exact(2).collect();
+        assert_eq!(targets.len(), 7);
+        let expected = targets[..2]
+            .iter()
+            .copied()
+            .chain(std::iter::repeat_n(targets[2], 1099))
+            .chain(targets[3..].iter().copied());
+        for (i, target) in expected.enumerate() {
+            let slice = &returns[i..i + window];
+            assert_rolling_risk_matches(vol.values[i], target[0]);
+            assert_rolling_ratio_matches(ratio.values[i], target[1]);
+            assert_rolling_risk_matches(volatility(slice, 252.0).unwrap(), target[0]);
+            assert_rolling_ratio_matches(sharpe(slice, 0.0, 252.0).unwrap(), target[1]);
         }
     }
 }
 
 #[test]
 fn rolling_risk_preserves_small_nonzero_variance_after_outliers_leave() {
-    for movement in [1e-10, 1e-18] {
-        let returns = vec![0.1, -0.1, movement, 2.0 * movement, 3.0 * movement];
+    for (returns, sd) in [
+        (vec![0.1, -0.1, 1e-10, 2e-10, 3e-10], 1.5874507866387544e-9),
+        (vec![0.1, -0.1, 1e-18, 2e-18, 3e-18], 1.5874507866387544e-17),
+    ] {
         let perf = panel(returns.clone(), PeriodKind::Daily);
-        assert_rolling_risk_matches(
-            perf.rolling_volatility(0, 3).unwrap().values[2],
-            volatility(&returns[2..], 252.0).unwrap(),
-        );
-        assert_rolling_risk_matches(
-            perf.rolling_sharpe(0, 3, 0.0).unwrap().values[2],
-            sharpe(&returns[2..], 0.0, 252.0).unwrap(),
-        );
+        let vol = perf.rolling_volatility(0, 3).unwrap();
+        let ratio = perf.rolling_sharpe(0, 3, 0.0).unwrap();
+        assert_eq!(vol.dates, dates(5)[2..]);
+        assert_eq!(ratio.dates, vol.dates);
+        assert_eq!(vol.values.len(), 3);
+        assert_eq!(ratio.values.len(), 3);
+        assert_rolling_risk_matches(vol.values[2], sd);
+        assert_rolling_risk_matches(volatility(&returns[2..], 252.).unwrap(), sd);
+        assert_rolling_risk_matches(ratio.values[2], 31.74901573277509);
+        assert_rolling_risk_matches(sharpe(&returns[2..], 0., 252.).unwrap(), 31.74901573277509);
     }
 }
 
 #[test]
 fn rolling_risk_sortino_recovers_after_large_losses_leave() {
-    for window in [2, 3, 21, 63, 252] {
-        for mar in [0.0, 0.005] {
-            for tail in [0.001, 0.0, -1e-10, -1e-18] {
-                let mut returns = vec![mar + tail; window + 1100];
-                returns[0] = mar - 0.03;
-                returns[1] = mar - 0.01;
-                returns.extend([mar - 0.02, mar + 0.03, mar - 0.01]);
-                let perf = panel(returns.clone(), PeriodKind::Daily);
-                let rolling = perf.rolling_sortino(0, window, mar).unwrap();
-                assert_eq!(rolling.dates, dates(returns.len())[window - 1..]);
-                for (start, slice) in returns.windows(window).enumerate() {
-                    assert_rolling_ratio_matches(
-                        rolling.values[start],
-                        sortino(slice, mar, 252.0).unwrap(),
-                    );
-                }
-            }
+    let cases = include_str!("../data/rolling_sortino.csv");
+    assert_eq!(cases.lines().count(), 40);
+    for line in cases.lines() {
+        let (window, data) = controls(line);
+        assert_eq!(data.len(), 13);
+        let mar = data[0];
+        let mut returns = vec![data[1]; window + 1100];
+        returns[..2].copy_from_slice(&data[2..4]);
+        returns.extend_from_slice(&data[4..7]);
+        let perf = panel(returns.clone(), PeriodKind::Daily);
+        let rolling = perf.rolling_sortino(0, window, mar).unwrap();
+        assert_eq!(rolling.dates, dates(returns.len())[window - 1..]);
+        assert_eq!(rolling.values.len(), 1104);
+        let targets = &data[7..];
+        assert_eq!(targets.len(), 6);
+        let expected = targets[..2]
+            .iter()
+            .copied()
+            .chain(std::iter::repeat_n(targets[2], 1099))
+            .chain(targets[3..].iter().copied());
+        for (i, target) in expected.enumerate() {
+            assert_rolling_ratio_matches(rolling.values[i], target);
+            assert_rolling_ratio_matches(
+                sortino(&returns[i..i + window], mar, 252.).unwrap(),
+                target,
+            );
         }
     }
 }
 
 #[test]
 fn rolling_greeks_matches_fresh_windows_across_constant_benchmark_spans() {
-    for window in [1, 3, 21, 63, 252] {
-        for level in [0.001, 0.01, 0.03, -0.01] {
-            let n = window + 150;
-            let mut benchmark = vec![level; n];
-            benchmark[0] = 0.02;
-            benchmark[1] = -0.03;
-            // Stay constant across multiple scheduled rebuilds, then resume
-            // moving so the regression must recover immediately.
-            for (i, value) in benchmark.iter_mut().enumerate().skip(window + 130) {
-                *value += (i % 7) as f64 * 0.001;
-            }
-            let returns: Vec<f64> = (0..n).map(|i| (i % 7) as f64 * 0.001 - 0.003).collect();
-            let grid = dates(n);
-            let mut perf = Performance::new(&crate::support::returns_panel(
-                Date::from_calendar_date(2023, Month::December, 31).unwrap(),
-                grid.clone(),
-                vec![benchmark, returns],
-                vec!["B".into(), "P".into()],
-                Some("B"),
-                PeriodKind::Daily,
-            ))
-            .unwrap();
-            let rolling = perf.rolling_greeks(1, window, 0.02).unwrap();
-            assert_eq!(rolling.dates, grid[window - 1..]);
-            for start in 0..rolling.betas.len() {
-                perf.reset_date_range(grid[start], grid[start + window - 1])
-                    .unwrap();
-                let fresh = &perf.greeks(0.02).unwrap()[1];
-                if fresh.beta.is_nan() {
-                    assert!(
-                        rolling.betas[start].is_nan(),
-                        "window={window}, level={level}, start={start}"
-                    );
-                    assert!(rolling.alphas[start].is_nan());
+    let cases = include_str!("../data/rolling_greeks.csv");
+    assert_eq!(cases.lines().count(), 20);
+    for line in cases.lines() {
+        let (window, data) = controls(line);
+        assert_eq!(data.len(), 47);
+        let level = data[0];
+        let n = window + 150;
+        let mut benchmark = vec![level; n];
+        benchmark[0] = 0.02;
+        benchmark[1] = -0.03;
+        // Stay constant across multiple scheduled rebuilds, then resume
+        // moving so the regression must recover immediately.
+        for (i, value) in benchmark.iter_mut().enumerate().skip(window + 130) {
+            *value += (i % 7) as f64 * 0.001;
+        }
+        let returns: Vec<f64> = (0..n).map(|i| (i % 7) as f64 * 0.001 - 0.003).collect();
+        let grid = dates(n);
+        let mut perf = Performance::new(&crate::support::returns_panel(
+            Date::from_calendar_date(2023, Month::December, 31).unwrap(),
+            grid.clone(),
+            vec![benchmark, returns],
+            vec!["B".into(), "P".into()],
+            Some("B"),
+            PeriodKind::Daily,
+        ))
+        .unwrap();
+        let rolling = perf.rolling_greeks(1, window, 0.02).unwrap();
+        assert_eq!(rolling.dates, grid[window - 1..]);
+        assert_eq!(rolling.betas.len(), 151);
+        assert_eq!(rolling.alphas.len(), 151);
+        let targets: Vec<_> = data[1..].chunks_exact(2).collect();
+        assert_eq!(targets.len(), 23);
+        let expected = targets[..2]
+            .iter()
+            .copied()
+            .chain(std::iter::repeat_n(targets[2], 129))
+            .chain(targets[3..].iter().copied());
+        for (start, target) in expected.enumerate() {
+            perf.reset_date_range(grid[start], grid[start + window - 1])
+                .unwrap();
+            let fresh = &perf.greeks(0.02).unwrap()[1];
+            for (value, control) in [
+                (rolling.alphas[start], target[0]),
+                (rolling.betas[start], target[1]),
+                (fresh.alpha, target[0]),
+                (fresh.beta, target[1]),
+            ] {
+                if control.is_nan() {
+                    assert!(value.is_nan());
                 } else {
-                    assert!((rolling.betas[start] - fresh.beta).abs() < 1e-10);
-                    assert!((rolling.alphas[start] - fresh.alpha).abs() < 1e-10);
+                    assert!(
+                        (value - control).abs() < 1e-10,
+                        "{window}, {level}, {start}: {value} vs {control}"
+                    );
                 }
             }
         }
@@ -178,13 +230,36 @@ fn rolling_greeks_reproduced_three_observation_window_is_undefined() {
 
 #[test]
 fn rolling_greeks_preserves_small_nonzero_benchmark_variance() {
-    for (level, movement) in [(0.0, 1e-18), (0.001, 1e-10)] {
-        let mut benchmark: Vec<f64> = (0..160)
-            .map(|i| level + (i % 7) as f64 * movement)
-            .collect();
-        benchmark[0] = 0.02;
-        benchmark[1] = -0.03;
-        let returns = benchmark.iter().map(|b| 2.0 * b).collect();
+    for (b, r) in [
+        (
+            [0.0, 1e-18, 2e-18, 3e-18, 4e-18, 5e-18, 6e-18],
+            [0.0, 2e-18, 4e-18, 6e-18, 8e-18, 1e-17, 1.2e-17],
+        ),
+        (
+            [
+                0.001,
+                0.0010000001,
+                0.0010000002,
+                0.0010000003,
+                0.0010000004,
+                0.0010000005,
+                0.0010000006,
+            ],
+            [
+                0.002,
+                0.0020000002,
+                0.0020000004,
+                0.0020000006,
+                0.0020000008,
+                0.002000001,
+                0.0020000012,
+            ],
+        ),
+    ] {
+        let mut benchmark: Vec<_> = b.into_iter().cycle().take(160).collect();
+        benchmark[..2].copy_from_slice(&[0.02, -0.03]);
+        let mut returns: Vec<_> = r.into_iter().cycle().take(160).collect();
+        returns[..2].copy_from_slice(&[0.04, -0.06]);
         let perf = Performance::new(&crate::support::returns_panel(
             Date::from_calendar_date(2023, Month::December, 31).unwrap(),
             dates(benchmark.len()),
@@ -195,6 +270,9 @@ fn rolling_greeks_preserves_small_nonzero_benchmark_variance() {
         ))
         .unwrap();
         let rolling = perf.rolling_greeks(1, 3, 0.0).unwrap();
+        assert_eq!(rolling.dates, dates(160)[2..]);
+        assert_eq!(rolling.betas.len(), 158);
+        assert_eq!(rolling.alphas.len(), 158);
         for (&beta, &alpha) in rolling.betas.iter().zip(&rolling.alphas) {
             close(beta, 2.0);
             close(alpha, 0.0);
@@ -216,7 +294,7 @@ fn tail_mass_is_exact_with_ties_and_fractional_observations() {
     let fractional = panel(vec![-0.2, -0.1, 0.1, 0.2], PeriodKind::Daily);
     close(
         fractional.expected_shortfall(0.625).unwrap()[0],
-        -0.25 / 1.5,
+        -0.16666666666666666,
     );
     close(fractional.expected_shortfall(0.99).unwrap()[0], -0.2);
 }
@@ -427,8 +505,7 @@ fn cagr_annualizes_log_growth_before_reconstructing_terminal_wealth() {
     ))
     .unwrap();
     // The 20-year wealth is 1e-20, but the annual growth factor remains 0.1.
-    let years = 7305.0 / 365.0;
-    let expected = 0.1_f64.powf(20.0 / years) - 1.0;
+    let expected = -0.8998422723804015; // Actual/365, 7305 days.
     close(
         perf.cagr(CagrDayCount::default(), DayCountContext::default())
             .unwrap()[0],
@@ -450,7 +527,7 @@ fn cagr_annualizes_log_growth_before_reconstructing_terminal_wealth() {
     let result = overflow
         .cagr(CagrDayCount::default(), DayCountContext::default())
         .unwrap()[0];
-    let expected = 1e200_f64.powf(2.0 / (731.0 / 365.0));
+    let expected = 5.326012590769781e+199; // Actual/365, 731 days.
     assert!(result.is_finite());
     assert!((result / expected - 1.0).abs() < 1e-12);
 }
@@ -501,7 +578,7 @@ fn positive_near_wipeout_growth_is_not_exact_wipeout() {
         vec![near_wipeout, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
         PeriodKind::Daily,
     );
-    let expected = (1.0 + near_wipeout).powf(1.0 / 8.0) - 1.0;
+    let expected = -0.9898684409792889;
     close(perf.geometric_mean().unwrap()[0], expected);
     assert!(perf.geometric_mean().unwrap()[0] > -1.0);
 }
@@ -510,10 +587,10 @@ fn positive_near_wipeout_growth_is_not_exact_wipeout() {
 fn compounded_metrics_preserve_returns_smaller_than_machine_epsilon() {
     let movement = 1e-18;
     let perf = panel(vec![movement, movement], PeriodKind::Daily);
-    assert!((perf.cumulative_returns().unwrap()[0][1] / (2.0 * movement) - 1.0).abs() < 1e-12);
+    assert!((perf.cumulative_returns().unwrap()[0][1] - 2e-18).abs() < 2e-30);
     assert!((perf.geometric_mean().unwrap()[0] / movement - 1.0).abs() < 1e-12);
     let excess = perf.excess_returns(&[movement; 2]).unwrap();
-    let expected = movement * (1.0 - 1.0 / 252.0);
+    let expected = 9.96031746031746e-19;
     assert!((excess[0][0] / expected - 1.0).abs() < 1e-12);
 }
 
@@ -525,18 +602,23 @@ fn rolling_returns_preserve_tiny_windows_after_positive_outlier_leaves() {
     let perf = panel(returns.clone(), PeriodKind::Daily);
     let singleton = perf.rolling_returns(0, 1).unwrap();
     assert_eq!(singleton.dates, dates(returns.len()));
+    assert_eq!(singleton.values.len(), 1111);
     for (&actual, &expected) in singleton.values.iter().zip(&returns) {
         assert!((actual / expected - 1.0).abs() < 1e-12);
     }
 
     let rolling = perf.rolling_returns(0, 3).unwrap();
     assert_eq!(rolling.dates, dates(returns.len())[2..]);
+    assert_eq!(rolling.values.len(), 1109);
     close(rolling.values[0], 0.1);
     // At this scale the product correction is below f64 resolution: each
     // alternating three-return window compounds to its first return.
     // The series also crosses the scheduled accumulator rebuild.
-    for (start, &actual) in rolling.values.iter().enumerate().skip(1) {
-        assert!((actual / returns[start] - 1.0).abs() < 1e-12);
+    for (pair, expected) in rolling.values[1..]
+        .iter()
+        .zip([1e-18, -1e-18].into_iter().cycle())
+    {
+        assert!((pair - expected).abs() < 1e-30);
     }
 }
 
@@ -562,19 +644,26 @@ fn drawdown_ratios_propagate_invalid_cash_before_zero_risk_sentinels() {
 fn burke_uses_all_episodes_with_observation_normalization() {
     // Binary-fraction losses recover exactly, with depths 50%, 75%, 87.5%.
     let perf = panel(vec![-0.5, 1.0, -0.75, 3.0, -0.875, 7.0], PeriodKind::Daily);
-    let excess_cagr = perf
-        .cagr(CagrDayCount::default(), DayCountContext::default())
-        .unwrap()[0]
-        - 0.01;
-    let denominator = ((0.25 + 0.5625 + 0.765625) / 6.0_f64).sqrt();
     close(
-        perf.burke_ratio(0.01).unwrap()[0],
-        excess_cagr / denominator,
+        perf.cagr(CagrDayCount::default(), DayCountContext::default())
+            .unwrap()[0],
+        0.0,
     );
+    close(perf.max_drawdown().unwrap()[0], -0.875);
+    close(perf.burke_ratio(0.01).unwrap()[0], -0.0194986671288573);
 }
 
 #[test]
 fn fiscal_period_stats_matches_shared_boundary_groups() {
+    // Decimal gross products on the independently enumerated fiscal calendar,
+    // then unweighted means, extrema and counts of the completed buckets.
+    #[derive(serde::Deserialize)]
+    struct Reference {
+        n_obs: usize,
+        best: f64,
+        worst: f64,
+        avg_return: f64,
+    }
     #[derive(serde::Deserialize)]
     struct Case {
         name: String,
@@ -583,7 +672,7 @@ fn fiscal_period_stats_matches_shared_boundary_groups() {
         start_day: u8,
         dates: Vec<String>,
         returns: Vec<f64>,
-        groups: std::collections::BTreeMap<String, Vec<Vec<usize>>>,
+        stats: std::collections::BTreeMap<String, std::collections::BTreeMap<String, Reference>>,
     }
     let cases: Vec<Case> =
         serde_json::from_str(include_str!("../data/fiscal_buckets.json")).unwrap();
@@ -605,40 +694,24 @@ fn fiscal_period_stats_matches_shared_boundary_groups() {
             PeriodKind::Daily,
         ))
         .unwrap();
-        for trim in [false, true] {
-            if trim {
-                let first = perf.get_dates()[1];
-                let last = perf.get_dates()[case.returns.len() - 2];
-                perf.reset_date_range(first, last).unwrap();
+        for period in ["full", "trimmed"] {
+            if period == "trimmed" {
+                perf.reset_date_range(
+                    perf.get_dates()[1],
+                    perf.get_dates()[case.returns.len() - 2],
+                )
+                .unwrap();
             }
-            for (label, groups) in &case.groups {
-                let expected: Vec<f64> = groups
-                    .iter()
-                    .filter_map(|group| {
-                        let indices: Vec<_> = group
-                            .iter()
-                            .filter(|i| !trim || (**i > 0 && **i + 1 < case.returns.len()))
-                            .collect();
-                        (!indices.is_empty()).then(|| {
-                            indices
-                                .iter()
-                                .map(|i| 1.0 + case.returns[**i])
-                                .product::<f64>()
-                                - 1.0
-                        })
-                    })
-                    .collect();
+            let ledger = &case.stats[period];
+            assert_eq!(ledger.len(), 6, "{}", case.name);
+            for (label, expected) in ledger {
                 let stats = perf
                     .period_stats(0, label.parse().unwrap(), Some(config))
                     .unwrap();
-                let best = expected.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-                let worst = expected.iter().copied().fold(f64::INFINITY, f64::min);
-                assert!((stats.best - best).abs() < 1e-12, "{} {label}", case.name);
-                assert!((stats.worst - worst).abs() < 1e-12, "{} {label}", case.name);
-                close(
-                    stats.avg_return,
-                    expected.iter().sum::<f64>() / expected.len() as f64,
-                );
+                assert_eq!(stats.n_obs, expected.n_obs, "{} {label}", case.name);
+                close(stats.best, expected.best);
+                close(stats.worst, expected.worst);
+                close(stats.avg_return, expected.avg_return);
             }
         }
     }

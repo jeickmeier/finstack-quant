@@ -783,9 +783,12 @@ mod tests {
             .iter()
             .find(|row| row.target.vertex == "1Y")
             .expect("1Y risk");
-        let expected = -200_000.0 * (1.0 / 1.0571 - 1.0 / 1.057);
-        assert!((one_year.positions[0].pnl_native_per_bp.amount() - expected).abs() < 0.02);
-        assert!((one_year.positions[0].pnl_base_per_pp - expected * 100.0).abs() < 2.0);
+        // Short GBP 200k, one-year simple deposit from 5.70% to 5.71%.
+        // Two pence per bp allow for the calibrated pillar tolerance.
+        assert!(
+            (one_year.positions[0].pnl_native_per_bp.amount() - 17.899419047506804).abs() < 0.02
+        );
+        assert!((one_year.positions[0].pnl_base_per_pp - 1789.9419047506804).abs() < 2.);
         assert_eq!(
             finstack_quant_core::canonical::content_hash(&market).expect("unchanged hash"),
             before

@@ -44,13 +44,10 @@ fn workout_lgd_returns_net_recovery_and_lgd() {
         .evaluate(100.0)
         .unwrap();
 
-    // net = (gross − costs·EAD) · DF = (56 − 8) / 1.05² — workout costs
-    // are discounted alongside recoveries per the Basel workout-LGD
-    // methodology ().
-    let expected_net = 48.0 / (1.05_f64 * 1.05);
-    assert!((net_recovery - expected_net).abs() < 1e-12);
-    assert!((lgd - (1.0 - expected_net / 100.0)).abs() < 1e-12);
-    assert!((recovery_rate - (1.0 - lgd)).abs() < 1e-12);
+    // Gross 56 less costs of 8, settled in two years at 5% annual discount.
+    assert!((net_recovery - 43.537_414_965_986_39).abs() < 1e-12);
+    assert!((lgd - 0.564_625_850_340_136).abs() < 1e-12);
+    assert!((recovery_rate - 0.435_374_149_659_863_93).abs() < 1e-12);
 }
 
 #[test]

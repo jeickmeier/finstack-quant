@@ -14,19 +14,15 @@ use crate::quotes::{Pillar, QuoteId};
 use crate::recalibration::CachedRecalibrationProvider;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
-use finstack_quant_core::dates::{DateExt, Tenor, adjust, calendar_by_id_strict};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, RateCalibrationRecipe};
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
-use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, IndexId};
-use finstack_quant_valuations_core::instruments::{Instrument, PayReceive};
-use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
+use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::recalibration::QuoteBump;
 use finstack_quant_valuations_core::recalibration::{
     RateMarketRecalibrationRequest, RecalibrationProvider,
 };
-use finstack_quant_valuations_rates::irs::{ConventionSwapParams, InterestRateSwap};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -68,11 +64,13 @@ fn linked_rate_replay_reprices_bumped_swaps_with_bumped_discounting()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
     let mut input = joint_swap_fixture()?;
     let source = calibrate(&input.to_string())?;
-    for quote in input["market_data"]
-        .as_array_mut()
-        .expect("fixture market data is an array")
-    {
-        quote["rate"] = json!(quote["rate"].as_f64().expect("fixture rate") + 1e-4);
+    // Authored parallel +1bp quote panel in envelope order.
+    let rows = input["market_data"].as_array_mut().expect("quotes");
+    assert_eq!(rows.len(), 9);
+    for (row, rate) in rows.iter_mut().zip([
+        0.0526, 0.0521, 0.0511, 0.0491, 0.0451, 0.0411, 0.0201, 0.0401, 0.0601,
+    ]) {
+        row["rate"] = json!(rate);
     }
     let direct = calibrate(&input.to_string())?;
     let provider = CachedRecalibrationProvider::default();
@@ -84,54 +82,18 @@ fn linked_rate_replay_reprices_bumped_swaps_with_bumped_discounting()
             bump: QuoteBump::ParallelBp(1.0),
         })?;
 
-    // These are the same spot-starting swaps as the calibration quotes. The
-    // independent full calibration establishes their expected zero PV before
-    // testing the delivered replay market, including its projection curve.
-    let as_of = source.get_discount("USD-OIS")?.base_date();
-    let registry = ConventionRegistry::try_global()?;
-    let convention = registry.require_rate_index(&"USD-SOFR-3M".into())?;
-    let calendar = calendar_by_id_strict(&convention.market_calendar_id)?;
-    let start = adjust(
-        as_of.add_business_days(convention.market_settlement_days, calendar)?,
-        convention.market_business_day_convention,
-        calendar,
-    )?;
-    const NOTIONAL: f64 = 1_000_000.0;
-    const FIT_TOLERANCE: f64 = 1e-8;
-    for (years, fixed_rate) in [(1, 0.0201), (2, 0.0401), (5, 0.0601)] {
-        let tenor: Tenor = format!("{years}Y").parse()?;
-        let maturity = tenor.add_to_date(
-            start,
-            Some(calendar),
-            convention.market_business_day_convention,
-        )?;
-        let mut swap = InterestRateSwap::from_conventions(ConventionSwapParams {
-            id: format!("FWD-{years}Y").into(),
-            notional: Money::new(NOTIONAL, convention.currency)?,
-            side: PayReceive::Pay,
-            fixed_rate,
-            start_date: start,
-            maturity,
-            index_id: "USD-SOFR-3M".into(),
-            discount_curve_id: "USD-OIS".into(),
-            forward_curve_id: "USD-SOFR-3M".into(),
-        })?;
-        swap.fixed_leg.business_day_convention = convention.market_business_day_convention;
-        swap.float_leg.business_day_convention = convention.market_business_day_convention;
-        swap.fixed_leg.end_of_month = start == start.end_of_month();
-        swap.float_leg.end_of_month = start == start.end_of_month();
-
-        let direct_residual = swap.base_value_raw(&direct, as_of)? / NOTIONAL;
-        assert!(
-            direct_residual.abs() <= FIT_TOLERANCE,
-            "direct {years}Y calibration residual: {direct_residual:.12e}"
-        );
-        let replay_residual = swap.base_value_raw(&replay, as_of)? / NOTIONAL;
-        assert!(
-            replay_residual.abs() <= FIT_TOLERANCE,
-            "replayed {years}Y bumped quote residual: {replay_residual:.12e}; \
-             direct calibration residual: {direct_residual:.12e}"
-        );
+    // Par instruments have zero PV. The USD 0.01 gate is 1e-8 of USD 1m.
+    let as_of = time::macros::date!(2026 - 05 - 08);
+    for (years, rate, maturity) in [
+        (1, 0.0201, time::macros::date!(2027 - 05 - 12)),
+        (2, 0.0401, time::macros::date!(2028 - 05 - 12)),
+        (5, 0.0601, time::macros::date!(2031 - 05 - 12)),
+    ] {
+        let swap = projection_swap(as_of, years, rate, maturity)?;
+        for market in [&direct, &replay] {
+            let pv = swap.base_value_raw(market, as_of)?;
+            assert!(pv.abs() <= 0.01, "{years}Y par PV USD {pv}");
+        }
     }
     Ok(())
 }
@@ -343,40 +305,7 @@ fn bucketed_swap_dv01_replays_one_exact_projection_quote()
         .find(|binding| binding.quote_id == "FWD-2Y")
         .expect("executed quote");
     let as_of = center.get_discount("USD-OIS")?.base_date();
-    let registry = ConventionRegistry::try_global()?;
-    let convention = registry.require_rate_index(&"USD-SOFR-3M".into())?;
-    let calendar = calendar_by_id_strict(&convention.market_calendar_id)?;
-    let start = adjust(
-        as_of.add_business_days(convention.market_settlement_days, calendar)?,
-        convention.market_business_day_convention,
-        calendar,
-    )?;
-    let mut swap = InterestRateSwap::from_conventions(ConventionSwapParams {
-        id: "EXACT-QUOTE-RISK".into(),
-        notional: Money::new(1_000_000.0, convention.currency)?,
-        side: PayReceive::Pay,
-        fixed_rate: 0.043,
-        start_date: start,
-        maturity: binding.pillar_date,
-        index_id: "USD-SOFR-3M".into(),
-        discount_curve_id: "USD-OIS".into(),
-        forward_curve_id: "USD-SOFR-3M".into(),
-    })?;
-    swap.fixed_leg.business_day_convention = convention.market_business_day_convention;
-    swap.float_leg.business_day_convention = convention.market_business_day_convention;
-    let recompute = |shift| -> std::result::Result<f64, Box<dyn std::error::Error>> {
-        let mut shocked = input.clone();
-        let quote = shocked["market_data"]
-            .as_array_mut()
-            .unwrap()
-            .iter_mut()
-            .find(|quote| quote["id"] == "FWD-2Y")
-            .expect("authored quote");
-        quote["rate"] = json!(quote["rate"].as_f64().unwrap() + shift);
-        let markets = calibrate(&shocked.to_string())?;
-        Ok(swap.base_value_raw(&markets, as_of)?)
-    };
-    let expected = (recompute(0.0001)? - recompute(-0.0001)?) / 2.0;
+    let swap = projection_swap(as_of, 2, 0.043, time::macros::date!(2028 - 05 - 12))?;
     let result = swap.price_with_metrics(
         &center,
         as_of,
@@ -387,12 +316,44 @@ fn bucketed_swap_dv01_replays_one_exact_projection_quote()
         "bucketed_dv01::USD-SOFR-3M::{}",
         format_key_rate_label(binding.pillar_time)
     );
-    assert!((result.measures[key.as_str()] - expected).abs() < 1e-6);
-    let total = result.measures["bucketed_dv01"];
-    let parallel = result.measures["dv01"];
+    // USD 1m, 30/360 semiannual. Discounted half-year coupons at
+    // Nov/May 12, 2026-28 on the ACT/360 deposit + annual OIS worksheet.
+    // Projection-only PV01 = USD 100 per annuity year. Parallel includes
+    // the annuity change on the -30bp fixed spread.
     assert!(
-        (total - parallel).abs() <= 0.02,
-        "bucketed {total}; parallel {parallel}"
+        (result.measures[key.as_str()] - 187.97982287910705).abs() < 1e-6,
+        "{:?}",
+        result.measures
     );
+    assert!((result.measures["dv01"] - 188.66031064225444).abs() <= 0.02);
+    assert!((result.measures["bucketed_dv01"] - 188.66030794092012).abs() <= 0.02);
     Ok(())
+}
+
+fn projection_swap(
+    as_of: Date,
+    years: u32,
+    rate: f64,
+    maturity: Date,
+) -> std::result::Result<Box<dyn Instrument>, Box<dyn std::error::Error>> {
+    let ctx = crate::build::BuildCtx::new(
+        as_of,
+        1_000_000.,
+        [
+            ("discount".into(), "USD-OIS".into()),
+            ("forward".into(), "USD-SOFR-3M".into()),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    let quote = RateQuote::Swap {
+        id: QuoteId::new(format!("FWD-{years}Y")),
+        index: IndexId::new("USD-SOFR-3M"),
+        pillar: Pillar::Tenor(format!("{years}Y").parse()?),
+        rate,
+        spread_decimal: None,
+    };
+    let (swap, pillar) = crate::build::rates::build_rate_instrument_with_dates(&quote, &ctx)?;
+    assert_eq!(pillar, maturity);
+    Ok(swap)
 }

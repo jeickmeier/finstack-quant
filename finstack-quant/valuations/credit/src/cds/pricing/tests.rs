@@ -4,20 +4,17 @@
 
 use super::conventions::{date_from_hazard_time, haz_t, settlement_date, sp_cond_to};
 use super::*;
-use crate::cds::{CreditDefaultSwap, IsdaCdsSchedule};
-use crate::constants::credit;
+use crate::cds::CreditDefaultSwap;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DateExt, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::units::ONE_BASIS_POINT;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::PayReceive;
 use finstack_quant_valuations_core::market::conventions::CdsValuationConvention;
 use finstack_quant_valuations_core::market::conventions::ids::CdsDocClause;
 use rust_decimal::Decimal;
-use time::Duration;
 use time::macros::date;
 
 fn create_test_cds(
@@ -122,10 +119,17 @@ fn premium_leg_scales_linearly_with_notional_when_accrual_on_default_enabled() {
     let pv_large =
         pv_premium_leg_raw(&cds_large, &disc, &credit, as_of).expect("large notional premium leg");
 
-    let scaled_unit = pv_unit * cds_large.notional.amount();
+    // Independent 44-digit Decimal reference from the Hagan-West
+    // cumulative log discounts at each day and the exact default accrual
+    // integral between them. Quarterly ACT/360, QuantLib 1.43 US settlement
+    // dates, half-day bias. Allow USD 1e-14 per dollar for daily roundoff.
     assert!(
-        (pv_large - scaled_unit).abs() < 1e-8,
-        "premium leg PV should scale with notional, unit={pv_unit}, large={pv_large}, scaled_unit={scaled_unit}"
+        (pv_unit - 0.029_522_396_790_165_658).abs() < 1e-14,
+        "unit {pv_unit}"
+    );
+    assert!(
+        (pv_large - 29_522.396_790_165_658).abs() < 1e-8,
+        "large {pv_large}"
     );
 }
 
@@ -155,10 +159,10 @@ fn test_par_spread_calculation() {
 }
 
 #[test]
-fn risky_pv01_reconciles_clean_npv_to_par_spread() {
+fn seasoned_clean_par_spread_zeroes_npv_and_pv01_excludes_accrued() {
     let (disc, credit) = create_test_curves();
     let as_of = Date::from_calendar_date(2025, time::Month::January, 1).expect("valid date");
-    // Seasoned: 42 days of accrued premium separate the clean and dirty annuities.
+    // The November stub has already settled. The current coupon starts Dec 20.
     let start = Date::from_calendar_date(2024, time::Month::November, 20).expect("valid date");
     let mut cds = create_test_cds(
         "CDS-RPV01",
@@ -171,18 +175,33 @@ fn risky_pv01_reconciles_clean_npv_to_par_spread() {
     let par_spread_val = par_spread(&cds, &disc, &credit, as_of).expect("par spread");
     let risky_pv01_val = risky_pv01(&cds, &disc, &credit, as_of).expect("risky pv01");
 
-    let clean_npv = npv_full(&cds, &disc, &credit, as_of).expect("clean NPV");
-    let implied = (par_spread_val - 100.0) * risky_pv01_val;
+    let mut at_par = cds.clone();
+    at_par.premium_leg.coupon_bp = Decimal::try_from(par_spread_val).expect("valid coupon");
+    let clean_npv = npv_full(&at_par, &disc, &credit, as_of).expect("clean NPV");
     assert!(
-        (clean_npv - implied).abs() < 1e-6 * clean_npv.abs().max(1.0),
-        "clean npv {clean_npv} should equal (par - coupon) x risky_pv01 = {implied}"
+        clean_npv.abs() < 1e-6,
+        "seasoned clean NPV at par {clean_npv}"
     );
-    let dirty_annuity_pv01 = risky_annuity(&cds, &disc, &credit, as_of).expect("risky annuity")
-        * cds.notional.amount()
-        * 1e-4;
+
+    // Independent 44-digit Decimal integration on the Hagan-West curve
+    // and QuantLib 1.43 US settlement dates. The clean PV01 includes
+    // half-day default accrual and a 13-day rebate settling Jan 6.
+    // Dirty PV01 uses only scheduled coupons on unadjusted rolls.
+    // Allow USD 1e-6 in price and USD 1e-9 per bp for daily roundoff.
+    let price = npv_full(&cds, &disc, &credit, as_of).expect("seasoned NPV");
     assert!(
-        risky_pv01_val < dirty_annuity_pv01,
-        "clean risky pv01 {risky_pv01_val} excludes accrued premium in {dirty_annuity_pv01}"
+        (price - 362_184.718_805_898_6).abs() < 1e-6,
+        "price {price}"
+    );
+    assert!(
+        (risky_pv01_val - 4_213.026_061_388_004).abs() < 1e-9,
+        "clean PV01 {risky_pv01_val}"
+    );
+    cds.valuation_convention = CdsValuationConvention::IsdaDirty;
+    let dirty = risky_pv01(&cds, &disc, &credit, as_of).expect("dirty PV01");
+    assert!(
+        (dirty - 4_229.828_742_594_729).abs() < 1e-9,
+        "dirty PV01 {dirty}"
     );
 }
 
@@ -208,15 +227,22 @@ fn test_settlement_delay_reduces_protection_pv() {
         .amount();
     assert!(pv20 < pv0);
 
-    // Both opening-day rebates settle on Monday Jan 6 (three business
-    // days after Jan 1). Delaying default cash cannot move that rebate.
-    for cds in [&cds0, &cds20] {
-        let schedule = IsdaCdsSchedule::new(cds, &disc, as_of, date!(2025 - 01 - 06))
-            .expect("explicit cash date");
-        let legs = schedule.spot_legs(&credit).expect("spot legs");
-        let expected = legs.npv(cds, engine::spread_decimal(cds).expect("coupon"), 0.0);
+    // Offline 44-digit Decimal integration with Hagan-West log discounts
+    // and QuantLib 1.43 UnitedStates::FederalReserve for USNY. A Saturday
+    // holiday leaves the preceding Friday open (e.g. July 3, 2026).
+    // Both opening-day rebates pay on Monday Jan 6. Only default-contingent
+    // payments move by 20 business days from each default date.
+    // USD 1e-8 covers floating-point accumulation over 1,826 days.
+    for (cds, protection, expected_protection, expected) in [
+        (&cds0, pv0, 783_487.324_944_699, 362_150.278_430_852_4),
+        (&cds20, pv20, 780_705.627_360_463_8, 359_374.468_925_585_1),
+    ] {
+        assert!(
+            (protection - expected_protection).abs() < 1e-8,
+            "protection {protection}"
+        );
         let pv = npv_full(cds, &disc, &credit, as_of).expect("clean NPV");
-        assert!((pv - expected).abs() < 1e-8);
+        assert!((pv - expected).abs() < 1e-8, "clean NPV {pv}");
     }
 }
 
@@ -527,16 +553,24 @@ fn test_premium_leg_per_bp_matches_risky_annuity_without_accrual_on_default() {
     let per_bp_without_aod =
         premium_leg_annuity(&cds, &disc, &credit, as_of, ONE_BASIS_POINT, false)
             .expect("premium leg per bp");
+    // Independent 44-digit Decimal coupon ledger at QuantLib 1.43 US
+    // settlement dates with Hagan-West discounting and ACT/365F survival.
+    // Allow 1e-14 per bp (1e-10 at unit spread) for floating-point error.
     assert!(
-        (per_bp_without_aod - risky_annuity_val * ONE_BASIS_POINT).abs() < 1e-14,
-        "premium leg per bp without AoD should equal risky annuity × 1bp"
+        (risky_annuity_val - 4.199_567_947_708_296).abs() < 1e-10,
+        "annuity {risky_annuity_val}"
+    );
+    assert!(
+        (per_bp_without_aod - 0.000_419_956_794_770_829_6).abs() < 1e-14,
+        "scheduled {per_bp_without_aod}"
     );
 
     let per_bp_with_aod = premium_leg_annuity(&cds, &disc, &credit, as_of, ONE_BASIS_POINT, true)
         .expect("premium leg per bp with AoD");
+    // Add the daily default accrual integral with the ACT/360 half-day bias.
     assert!(
-        per_bp_with_aod > per_bp_without_aod,
-        "including AoD should increase premium leg PV per bp"
+        (per_bp_with_aod - 0.000_421_614_626_013_066_7).abs() < 1e-14,
+        "full {per_bp_with_aod}"
     );
 }
 
@@ -568,23 +602,25 @@ fn dirty_par_spread_uses_the_full_premium_annuity() {
     cds.valuation_convention = CdsValuationConvention::IsdaDirty;
 
     let isda_spread = par_spread(&cds, &disc, &credit, as_of).expect("ISDA par spread");
-    let protection = pv_protection_leg_raw(&cds, &disc, &credit, as_of).expect("protection leg");
-    let full_denominator = premium_leg_annuity(&cds, &disc, &credit, as_of, 1.0, true)
+    let full = premium_leg_annuity(&cds, &disc, &credit, as_of, 1.0, true)
         .expect("full-premium denominator");
-    let full_spread = protection / (full_denominator * cds.notional.amount()) * 10_000.0;
-
-    let scheduled_annuity = risky_annuity(&cds, &disc, &credit, as_of).expect("scheduled annuity");
-    let scheduled_only_spread = protection / (scheduled_annuity * cds.notional.amount()) * 10_000.0;
-    assert!((isda_spread - full_spread).abs() < 1e-10);
-    assert!(isda_spread < scheduled_only_spread);
+    let scheduled = risky_annuity(&cds, &disc, &credit, as_of).expect("scheduled annuity");
+    assert!(full > scheduled);
+    let selected = super::metrics::par_spread_denominator(&cds, &disc, &credit, as_of)
+        .expect("dirty denominator");
+    assert!((selected - full).abs() < 1e-10);
+    cds.premium_leg.coupon_bp = Decimal::try_from(isda_spread).expect("valid par spread");
+    let at_par = npv_full(&cds, &disc, &credit, as_of).expect("dirty NPV");
+    assert!(at_par.abs() < 1e-8, "dirty NPV at par {at_par}");
 }
 
 #[test]
 fn test_npv_full_discounts_dated_upfront() {
     use finstack_quant_valuations_core::instruments::Instrument;
 
-    let (disc, credit) = create_test_curves();
-    let as_of = Date::from_calendar_date(2025, time::Month::January, 1).expect("valid date");
+    let (_, credit) = create_test_curves();
+    let as_of = date!(2025 - 01 - 01);
+    let disc = DiscountCurve::flat("USD-OIS", as_of, 0.05, DayCount::Act365F).expect("flat curve");
     let mut cds = create_test_cds(
         "CDS-UPFRONT",
         as_of,
@@ -603,14 +639,20 @@ fn test_npv_full_discounts_dated_upfront() {
         Money::new(dated_upfront_amount, Currency::USD).expect("valid money fixture"),
     ));
 
-    let dated_df = disc
-        .df_between_dates(as_of, dated_upfront_date)
-        .expect("discount factor");
-    let expected = base_npv - dated_upfront_amount * dated_df;
+    // Independent ACT/365F piecewise exponential integrals at 44-digit
+    // Decimal precision. Each of the 25 substeps per year discounts at
+    // nearest whole days. Dirty quarterly ACT/360 coupons use unadjusted
+    // rolls, QuantLib 1.43 US settlement payment dates and no default
+    // accrual bias. Protection starts Jan 2. USD 150k settles July 1,
+    // 181 days from valuation. USD 1e-8 permits floating-point roundoff.
+    assert!(
+        (base_npv - 357_674.573_366_749_5).abs() < 1e-8,
+        "base {base_npv}"
+    );
     let npv_with_upfront = npv_full(&cds, &disc, &credit, as_of).expect("npv with upfront");
     assert!(
-        (npv_with_upfront - expected).abs() < 1e-8,
-        "dated upfront should be discounted from its payment date"
+        (npv_with_upfront - 211_348.022_551_891_07).abs() < 1e-8,
+        "with upfront {npv_with_upfront}"
     );
 
     let market = MarketContext::new()
@@ -631,14 +673,8 @@ fn test_time_and_settlement_helpers_match_curve_and_calendar_conventions() {
     let base_date = disc.base_date();
     let one_year = base_date.add_months(12).expect("valid fixture date");
 
-    let expected_haz_t = credit
-        .day_count()
-        .year_fraction(
-            credit.base_date(),
-            one_year,
-            finstack_quant_core::dates::DayCountContext::default(),
-        )
-        .expect("hazard year fraction");
+    // Jan 1 2025 through Jan 1 2026 on ACT/365F.
+    let expected_haz_t = 1.0;
     assert!(
         (haz_t(&credit, one_year).expect("haz_t") - expected_haz_t).abs() < 1e-12,
         "haz_t should respect the hazard curve day-count"
@@ -649,16 +685,8 @@ fn test_time_and_settlement_helpers_match_curve_and_calendar_conventions() {
         credit.base_date(),
         "negative hazard times should clamp to the curve base date"
     );
-    let days_per_year: f64 = match credit.day_count() {
-        DayCount::Act365F => 365.0,
-        DayCount::Act360 | DayCount::Thirty360 | DayCount::ThirtyE360 => 360.0,
-        DayCount::Bus252 => 252.0,
-        _ => 365.25,
-    };
-    let hazard_time = 1.25_f64;
-    let expected_date =
-        credit.base_date() + Duration::days((hazard_time * days_per_year).round() as i64);
-    assert_eq!(date_from_hazard_time(&credit, hazard_time), expected_date);
+    // ACT/365F maps 1.25 years to 456 whole calendar days.
+    assert_eq!(date_from_hazard_time(&credit, 1.25), date!(2026 - 04 - 02));
 
     // 3 business days at 252 bdays/year ≈ 4.35 calendar days → rounds to 4.
     // base_date is 2025-01-01 (Wednesday), so +4 calendar days lands on
@@ -670,20 +698,7 @@ fn test_time_and_settlement_helpers_match_curve_and_calendar_conventions() {
         !fallback_settlement.is_weekend(),
         "fallback settlement must not land on a weekend, got {fallback_settlement:?}"
     );
-    let raw = base_date + Duration::days(4);
-    let expected = if raw.is_weekend() {
-        let mut d = raw;
-        while d.is_weekend() {
-            d += Duration::days(1);
-        }
-        d
-    } else {
-        raw
-    };
-    assert_eq!(
-        fallback_settlement, expected,
-        "fallback settlement = 4 calendar days rolled forward off weekends"
-    );
+    assert_eq!(fallback_settlement, date!(2025 - 01 - 06));
 
     let nyse = finstack_quant_core::dates::calendar_by_id_strict("nyse").expect("nyse calendar");
     let friday =
@@ -703,10 +718,8 @@ fn test_survival_and_default_density_helpers_cover_boundary_cases() {
     let as_of = disc.base_date();
     let one_year = as_of.add_months(12).expect("valid fixture date");
 
-    let t_asof = haz_t(&credit, as_of).expect("haz_t as_of");
-    let t_one_year = haz_t(&credit, one_year).expect("haz_t future");
-    let expected_conditional_survival =
-        credit.sp(t_one_year).expect("sp") / credit.sp(t_asof).expect("sp");
+    // Exponential survival over one ACT/365F year at 2% hazard.
+    let expected_conditional_survival = 0.980_198_673_306_755_3;
     assert!(
         (sp_cond_to(&credit, as_of, one_year).expect("conditional survival")
             - expected_conditional_survival)
@@ -714,14 +727,9 @@ fn test_survival_and_default_density_helpers_cover_boundary_cases() {
             < 1e-12
     );
 
-    let mut late_as_of = as_of;
-    while credit
-        .sp(haz_t(&credit, late_as_of).expect("haz_t late"))
-        .expect("sp")
-        > credit::SURVIVAL_PROBABILITY_FLOOR
-    {
-        late_as_of = late_as_of.add_months(600).expect("valid fixture date");
-    }
+    // A millennium of this curve, including the 5% flat tail, puts
+    // survival below the 1e-15 effective-default floor.
+    let late_as_of = date!(3025 - 01 - 01);
     assert_eq!(
         sp_cond_to(
             &credit,
@@ -926,12 +934,9 @@ fn clean_quote_accrual_includes_opening_day_at_valuation_close() {
     );
     let coupon_date = date!(2024 - 06 - 20);
     let next_day = date!(2024 - 06 - 21);
-    let one_day = DayCount::Act360
-        .year_fraction(coupon_date, next_day, Default::default())
-        .expect("one accrued day");
-    let two_days = DayCount::Act360
-        .year_fraction(coupon_date, date!(2024 - 06 - 22), Default::default())
-        .expect("two accrued days");
+    // ACT/360 day fractions for June 20 and June 20–21, inclusive.
+    let one_day = 0.002_777_777_777_777_778;
+    let two_days = 0.005_555_555_555_555_556;
     assert_eq!(
         cds.clean_quote_accrual(date!(2024 - 06 - 19)).expect("eve"),
         0.0

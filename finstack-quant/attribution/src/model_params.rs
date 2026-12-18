@@ -60,10 +60,6 @@ pub(crate) fn extract_model_params(instrument: &dyn Instrument) -> ModelParamsSn
             conversion_spec: convertible.conversion.clone(),
         };
     }
-    #[cfg(test)]
-    if let Some(snapshot) = crate::taylor::tests::extract_mock_model_params(instrument) {
-        return snapshot;
-    }
     ModelParamsSnapshot::None
 }
 
@@ -96,11 +92,6 @@ pub(crate) fn instrument_with_model_params(
                 )?;
                 return Ok(Arc::new(tranche.with_deal(deal)?));
             }
-            #[cfg(test)]
-            if let Some(result) = crate::taylor::tests::apply_mock_model_params(instrument, params)
-            {
-                return result;
-            }
             Err(Error::Validation(if any.is::<ConvertibleBond>() {
                 "Instrument type mismatch: expected ConvertibleBond model parameters".to_string()
             } else {
@@ -116,11 +107,6 @@ pub(crate) fn instrument_with_model_params(
                 let mut modified = convertible.clone();
                 modified.conversion = conversion_spec.clone();
                 return Ok(Arc::new(modified));
-            }
-            #[cfg(test)]
-            if let Some(result) = crate::taylor::tests::apply_mock_model_params(instrument, params)
-            {
-                return result;
             }
             Err(Error::Validation(
                 if any.is::<StructuredCredit>() || any.is::<StructuredCreditTranche>() {

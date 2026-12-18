@@ -280,11 +280,11 @@ mod tests {
         ] {
             assert!(serde_json::from_value::<EadCalculator>(wire).is_err());
         }
-        for ccf in [0.0, 0.75, 1.0] {
+        for (ccf, exposure) in [(0.0, 100.0), (0.75, 115.0), (1.0, 120.0)] {
             let wire = serde_json::json!({"drawn": 100.0, "undrawn": 20.0, "ccf": {"ccf": ccf}});
             let restored: EadCalculator =
                 serde_json::from_value(wire.clone()).expect("valid exposure wire");
-            assert_eq!(restored.ead().unwrap(), 100.0 + 20.0 * ccf);
+            assert_eq!(restored.ead().unwrap(), exposure);
             assert_eq!(
                 serde_json::to_value(restored).expect("canonical wire"),
                 wire

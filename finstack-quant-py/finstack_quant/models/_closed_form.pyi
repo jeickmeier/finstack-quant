@@ -26,8 +26,7 @@ class OptionMarketParams:
     ...     time_to_expiry=1.0,
     ...     option_type="call",
     ... )
-    >>> round(bs_greeks(market).delta, 4)
-    0.6368
+    >>> assert abs(bs_greeks(market).delta - 0.636830651175619) < 1e-12
     """
 
     @staticmethod
@@ -505,8 +504,7 @@ class BsGreeks(_FactoryOnly):
     ...     "option_type": "call",
     ... }
     >>> g = bs_greeks(market)
-    >>> round(g.delta, 4)
-    0.6368
+    >>> assert abs(g.delta - 0.636830651175619) < 1e-12
     >>> g.to_series().index
     ['delta', 'gamma', 'vega', 'theta', 'rho_r', 'rho_q']
     """
@@ -787,8 +785,7 @@ class ForwardGreeks(_FactoryOnly):
     --------
     >>> from finstack_quant.models import black76_greeks
     >>> g = black76_greeks(100.0, 100.0, 0.2, 1.0, True)
-    >>> round(g.delta, 4)
-    0.5398
+    >>> assert abs(g.delta - 0.539827837277029) < 1e-12
     >>> g.to_series().index
     ['delta', 'gamma', 'vega']
     """
@@ -1155,7 +1152,7 @@ def option_calculation(request: OptionCalculation) -> OptionCalculationResult:
 
     Examples
     --------
-    >>> from finstack_quant.models import bs_price, option_calculation
+    >>> from finstack_quant.models import option_calculation
     >>> model = {
     ...     "kind": "black_scholes",
     ...     "spot": 100.0,
@@ -1165,24 +1162,13 @@ def option_calculation(request: OptionCalculation) -> OptionCalculationResult:
     ...     "expiry": 1.0,
     ...     "is_call": True,
     ... }
-    >>> price = bs_price(
-    ...     dict(
-    ...         spot=100.0,
-    ...         strike=100.0,
-    ...         rate=0.05,
-    ...         dividend_yield=0.0,
-    ...         volatility=0.2,
-    ...         time_to_expiry=1.0,
-    ...         option_type="call",
-    ...     )
-    ... )
+    >>> price = 10.450583572185565
     >>> controls = dict(max_vol=5.0, vol_tol=1e-13, max_iterations=100, price_abs_tol=0.0, price_rel_tol=1e-9)
     >>> solved = option_calculation({
     ...     "model": model,
     ...     "solve": {"kind": "implied_vol", "price": price, "controls": controls},
     ... })
-    >>> round(solved.vol, 8)
-    0.2
+    >>> assert abs(solved.vol - 0.2) < 1e-9
     """
     ...
 
@@ -1320,8 +1306,7 @@ def bs_price(market: OptionMarketParams | dict[str, Any]) -> float:
     ...     time_to_expiry=1.0,
     ...     option_type="call",
     ... )
-    >>> round(bs_price(market), 4)
-    10.4506
+    >>> assert abs(bs_price(market) - 10.450583572185577) < 1e-10
     """
     ...
 
@@ -1442,8 +1427,8 @@ def bs_greeks(
     ...     "option_type": "call",
     ... }
     >>> greeks = bs_greeks(market)
-    >>> (round(greeks.delta, 4), round(greeks.rho_r, 4))
-    (0.6368, 0.5323)
+    >>> assert abs(greeks.delta - 0.636830651175619) < 1e-12
+    >>> assert abs(greeks.rho_r - 0.5323248154537634) < 1e-12
 
     Sources
     -------
@@ -1492,8 +1477,7 @@ def implied_vol(model: OptionModel, price: float, controls: IvControls) -> float
     >>> from finstack_quant.models import implied_vol
     >>> model = dict(kind="black76", forward=100.0, strike=100.0, expiry=1.0, is_call=True)
     >>> controls = dict(max_vol=5.0, vol_tol=1e-13, max_iterations=100, price_abs_tol=0.0, price_rel_tol=1e-9)
-    >>> round(implied_vol(model, 7.9655674554058, controls), 6)
-    0.2
+    >>> assert abs(implied_vol(model, 7.9655674554058, controls) - 0.2) < 1e-9
     """
     ...
 
@@ -1529,8 +1513,7 @@ def black76_price(forward: float, strike: float, vol: float, expiry: float, is_c
     Examples
     --------
     >>> from finstack_quant.models import black76_price
-    >>> round(black76_price(100.0, 100.0, 0.2, 1.0, True), 6)
-    7.965567
+    >>> assert abs(black76_price(100.0, 100.0, 0.2, 1.0, True) - 7.9655674554058) < 1e-12
     """
     ...
 
@@ -1576,8 +1559,7 @@ def black76_greeks(
     Examples
     --------
     >>> from finstack_quant.models import black76_greeks
-    >>> round(black76_greeks(100.0, 100.0, 0.2, 1.0, True).delta, 4)
-    0.5398
+    >>> assert abs(black76_greeks(100.0, 100.0, 0.2, 1.0, True).delta - 0.539827837277029) < 1e-12
 
     Sources
     -------
@@ -1623,8 +1605,7 @@ def bachelier_price(
     Examples
     --------
     >>> from finstack_quant.models import bachelier_price
-    >>> round(bachelier_price(0.03, 0.03, 0.0075, 1.0, True), 6)
-    0.002992
+    >>> assert abs(bachelier_price(0.03, 0.03, 0.0075, 1.0, True) - 0.0029920671030107455) < 1e-12
 
     Sources
     -------
@@ -1673,8 +1654,7 @@ def bachelier_greeks(
     Examples
     --------
     >>> from finstack_quant.models import bachelier_greeks
-    >>> round(bachelier_greeks(0.03, 0.03, 0.0075, 1.0, True).delta, 2)
-    0.5
+    >>> assert abs(bachelier_greeks(0.03, 0.03, 0.0075, 1.0, True).delta - 0.5) < 1e-12
 
     Sources
     -------
@@ -1726,8 +1706,7 @@ def black_shifted_price(
     Examples
     --------
     >>> from finstack_quant.models import black_shifted_price
-    >>> round(black_shifted_price(-0.005, -0.005, 0.25, 1.0, 0.03, True), 6)
-    0.002487
+    >>> assert abs(black_shifted_price(-0.005, -0.005, 0.25, 1.0, 0.03, True) - 0.0024869112415056406) < 1e-12
     """
     ...
 
@@ -1768,8 +1747,7 @@ def black_shifted_greeks(
     --------
     >>> from finstack_quant.models import black_shifted_greeks
     >>> greeks = black_shifted_greeks(-0.005, -0.005, 0.25, 1.0, 0.03, True)
-    >>> greeks.vega > 0
-    True
+    >>> assert abs(greeks.vega - 0.009895942173618739) < 1e-12
     """
     ...
 
@@ -1980,8 +1958,7 @@ def heston_price(
     ...     spot=100, strike=100, rate=0.05, dividend_yield=0.02, time_to_expiry=1, option_type="call"
     ... )
     >>> heston = HestonParams(v0=0.04, kappa=2.0, theta=0.04, vol_of_vol=0.3, rho=-0.7)
-    >>> 5.0 < heston_price(contract, heston) < 15.0
-    True
+    >>> assert abs(heston_price(contract, heston) - 9.059506894704409) < 1e-8
     """
     ...
 
@@ -2038,10 +2015,9 @@ def barrier_option_price(
     ...     "time_to_expiry": 1.0,
     ...     "option_type": "call",
     ... }
-    >>> round(barrier_option_price(call, 120.0, "up", "out"), 4)
-    1.1761
-    >>> barrier_option_price({**call, "option_type": "put"}, 80.0, "down", "out") > 0
-    True
+    >>> assert abs(barrier_option_price(call, 120.0, "up", "out") - 1.176065399650374) < 1e-10
+    >>> put = barrier_option_price({**call, "option_type": "put"}, 80.0, "down", "out")
+    >>> assert abs(put - 1.6210155090817708) < 1e-10
 
     Sources
     -------
@@ -2157,8 +2133,7 @@ def lookback_option_price(
     ...     "time_to_expiry": 1.0,
     ...     "option_type": "call",
     ... }
-    >>> round(lookback_option_price(market, 100.0), 4)
-    19.1676
+    >>> assert abs(lookback_option_price(market, 100.0) - 19.167625257332315) < 1e-10
 
     Sources
     -------
@@ -2219,8 +2194,7 @@ def quanto_option_price(
     ...     "time_to_expiry": 1.0,
     ...     "option_type": "call",
     ... }
-    >>> round(quanto_option_price(market, 0.02, 0.1, 0.3), 4)
-    7.7844
+    >>> assert abs(quanto_option_price(market, 0.02, 0.1, 0.3) - 7.784406889599719) < 1e-10
 
     Sources
     -------

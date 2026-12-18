@@ -59,7 +59,7 @@ fn term_projection_converts_curve_basis_and_preserves_fixings_and_path_shocks() 
             DiscountCurve::builder("USD-OIS")
                 .base_date(start)
                 .day_count(DayCount::Act365F)
-                .knots([(0.0, 1.0), (1.0, (-0.04_f64).exp())])
+                .knots([(0.0, 1.0), (1.0, 0.960_789_439_152_323_2)])
                 .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
                 .build()
@@ -74,21 +74,25 @@ fn term_projection_converts_curve_basis_and_preserves_fixings_and_path_shocks() 
         finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
     )
     .expect("observed index");
-    let total_accrual = (end - start).whole_days() as f64 / 360.0;
-    let stepped_accrual = (end - step).whole_days() as f64 / 360.0;
-    for observed in [false, true] {
-        let as_of = if observed {
-            date!(2025 - 01 - 03)
-        } else {
-            start
-        };
-        let fixing_series = observed.then_some(&fixings);
-        let contractual_index = if observed {
-            0.07
-        } else {
-            (0.04 * (end - start).whole_days() as f64 / 365.0).exp_m1() / total_accrual
-        };
-        let expected = 1_000_000.0 * (contractual_index * total_accrual + 0.01 * stepped_accrual);
+    // 90 Act/360 days on $1m including a 100 bp step for the final
+    // 47 days. The projected index comes from the 4% Act/365F curve.
+    // Only the unfixed coupon responds to a 70 bp path shock.
+    for (as_of, fixing_series, contractual_index, expected, shocked) in [
+        (
+            start,
+            None,
+            0.039_647_254_096_275_11,
+            11_217.369_079_624_334,
+            12_967.369_079_624_334,
+        ),
+        (
+            date!(2025 - 01 - 03),
+            Some(&fixings),
+            0.07,
+            18_805.555_555_555_56,
+            18_805.555_555_555_56,
+        ),
+    ] {
         let schedule = CashflowEngine::new(&facility, Some(&market), as_of, fixing_series)
             .expect("deterministic engine")
             .generate_deterministic()
@@ -119,15 +123,12 @@ fn term_projection_converts_curve_basis_and_preserves_fixings_and_path_shocks() 
             let engine = CashflowEngine::new(&path_facility, Some(&market), as_of, fixing_series)
                 .expect("path engine");
             let dates = vec![start, step, end];
-            for shock in [0.0, 0.007] {
+            for (short_rate, path_coupon) in [(0.04, expected), (0.047, shocked)] {
                 let path = ThreeFactorPathData {
                     utilization_path: vec![1.0; dates.len()],
-                    short_rate_path: vec![0.04 + shock; dates.len()],
+                    short_rate_path: vec![short_rate; dates.len()],
                     credit_spread_path: vec![0.0; dates.len()],
-                    time_points: dates
-                        .iter()
-                        .map(|date| (*date - start).whole_days() as f64 / 365.0)
-                        .collect(),
+                    time_points: vec![0.0, 0.117_808_219_178_082_2, 0.246_575_342_465_753_4],
                     payment_dates: dates.clone(),
                     bank_discounts: stochastic_rates.then(|| vec![(as_of, 1.0)]),
                 };
@@ -149,15 +150,9 @@ fn term_projection_converts_curve_basis_and_preserves_fixings_and_path_shocks() 
                     .iter()
                     .find(|flow| flow.get_kind() == CFKind::Floating)
                     .expect("floating path coupon");
-                let expected = expected
-                    + if observed {
-                        0.0
-                    } else {
-                        1_000_000.0 * shock * total_accrual
-                    };
                 assert!(
-                    (coupon.get_amount().amount() - expected).abs() < 1e-5,
-                    "observed={observed}, stochastic_rates={stochastic_rates}, shock={shock}: {} vs {expected}",
+                    (coupon.get_amount().amount() - path_coupon).abs() < 1e-5,
+                    "as_of={as_of}, stochastic_rates={stochastic_rates}, short_rate={short_rate}: {} vs {path_coupon}",
                     coupon.get_amount().amount()
                 );
             }
@@ -173,14 +168,33 @@ fn act365l_slices_preserve_actual_coupon_denominators_in_both_engines() {
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
     use rust_decimal::Decimal;
 
-    for (start, end, step, frequency, stub, denominator) in [
+    // Monthly index factors prepared offline at 5% simple Act/365L.
+    // The four enclosing coupons use denominators 366, 366, 365 and
+    // 365 respectively. Expected USD allow roundoff in factor ratios.
+    for (start, end, step, frequency, stub, accrual, expected, date_factors) in [
         (
             date!(2023 - 03 - 01),
             date!(2024 - 03 - 01),
             date!(2023 - 06 - 01),
             Tenor::annual(),
             StubKind::ShortFront,
-            366.0,
+            1.0,
+            57_486.338_797_814_205,
+            &[
+                (date!(2023 - 03 - 01), 1.0),
+                (date!(2023 - 04 - 01), 0.995782886682084),
+                (date!(2023 - 05 - 01), 0.9917184667364429),
+                (date!(2023 - 06 - 01), 0.9875362775827455),
+                (date!(2023 - 07 - 01), 0.9835055172660813),
+                (date!(2023 - 08 - 01), 0.9793579630509747),
+                (date!(2023 - 09 - 01), 0.9752278995419854),
+                (date!(2023 - 10 - 01), 0.9712473775030386),
+                (date!(2023 - 11 - 01), 0.9671515172523796),
+                (date!(2023 - 12 - 01), 0.9632039600391046),
+                (date!(2024 - 01 - 01), 0.9591420197913543),
+                (date!(2024 - 02 - 01), 0.9550972092059193),
+                (date!(2024 - 03 - 01), 0.9513282856697958),
+            ][..],
         ),
         (
             date!(2023 - 12 - 01),
@@ -188,7 +202,14 @@ fn act365l_slices_preserve_actual_coupon_denominators_in_both_engines() {
             date!(2023 - 12 - 15),
             Tenor::quarterly(),
             StubKind::ShortFront,
-            366.0,
+            0.248_633_879_781_420_76,
+            14_535.519_125_683_06,
+            &[
+                (date!(2023 - 12 - 01), 1.0),
+                (date!(2024 - 01 - 01), 0.995782886682084),
+                (date!(2024 - 02 - 01), 0.9915835574089042),
+                (date!(2024 - 03 - 01), 0.9876706545425471),
+            ][..],
         ),
         (
             date!(2024 - 03 - 01),
@@ -196,7 +217,21 @@ fn act365l_slices_preserve_actual_coupon_denominators_in_both_engines() {
             date!(2024 - 06 - 01),
             Tenor::annual(),
             StubKind::ShortFront,
-            365.0,
+            0.838_356_164_383_561_6,
+            47_780.821_917_808_22,
+            &[
+                (date!(2024 - 03 - 01), 1.0),
+                (date!(2024 - 04 - 01), 0.9957713818033009),
+                (date!(2024 - 05 - 01), 0.9916959191219779),
+                (date!(2024 - 06 - 01), 0.9875024157127864),
+                (date!(2024 - 07 - 01), 0.9834607960031844),
+                (date!(2024 - 08 - 01), 0.9793021157854651),
+                (date!(2024 - 09 - 01), 0.9751610210385888),
+                (date!(2024 - 10 - 01), 0.9711699118119643),
+                (date!(2024 - 11 - 01), 0.9670632050507897),
+                (date!(2024 - 12 - 01), 0.9631052383179761),
+                (date!(2025 - 01 - 01), 0.9590326339818885),
+            ][..],
         ),
         (
             date!(2023 - 12 - 01),
@@ -204,7 +239,24 @@ fn act365l_slices_preserve_actual_coupon_denominators_in_both_engines() {
             date!(2024 - 01 - 15),
             Tenor::annual(),
             StubKind::LongFront,
-            365.0,
+            1.087_671_232_876_712_4,
+            64_027.397_260_273_96,
+            &[
+                (date!(2023 - 12 - 01), 1.0),
+                (date!(2024 - 01 - 01), 0.9957713818033009),
+                (date!(2024 - 02 - 01), 0.9915606448184553),
+                (date!(2024 - 03 - 01), 0.9876371547516337),
+                (date!(2024 - 04 - 01), 0.9834608143073149),
+                (date!(2024 - 05 - 01), 0.9794357359404364),
+                (date!(2024 - 06 - 01), 0.9752940761649413),
+                (date!(2024 - 07 - 01), 0.9713024223743618),
+                (date!(2024 - 08 - 01), 0.9671951552766117),
+                (date!(2024 - 09 - 01), 0.9631052562432498),
+                (date!(2024 - 10 - 01), 0.9591634884823634),
+                (date!(2024 - 11 - 01), 0.9551075523013576),
+                (date!(2024 - 12 - 01), 0.95119851729876),
+                (date!(2025 - 01 - 01), 0.9471762619398373),
+            ][..],
         ),
     ] {
         for floating in [false, true] {
@@ -243,23 +295,10 @@ fn act365l_slices_preserve_actual_coupon_denominators_in_both_engines() {
                 .recovery_rate(0.0)
                 .build()
                 .expect("facility");
-            let mut reset_grid =
-                crate::revolving_credit::schedule_projection::build_reset_dates(&facility)
-                    .expect("reset dates")
-                    .unwrap_or_else(|| vec![start]);
-            reset_grid.push(end);
-            let mut date_factors = Vec::with_capacity(reset_grid.len());
-            let mut factor = 1.0_f64;
-            date_factors.push((reset_grid[0], factor));
-            for pair in reset_grid.windows(2) {
-                let seg_days = (pair[1] - pair[0]).whole_days() as f64;
-                factor /= 1.0 + 0.05 * seg_days / denominator;
-                date_factors.push((pair[1], factor));
-            }
             let term_fwd = ForwardCurve::from_dates(
                 "TERM",
                 start,
-                &date_factors,
+                date_factors,
                 DayCount::Act365F,
                 finstack_quant_core::math::interp::InterpStyle::LogLinear,
                 finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
@@ -272,7 +311,7 @@ fn act365l_slices_preserve_actual_coupon_denominators_in_both_engines() {
             let n = observations.len();
             let time_points = observations
                 .iter()
-                .map(|day| (*day - start).whole_days() as f64 / 365.0)
+                .map(|day| finstack_quant_models::rates::clock::model_time(start, *day))
                 .collect();
             let market = MarketContext::new()
                 .insert(term_fwd)
@@ -292,9 +331,6 @@ fn act365l_slices_preserve_actual_coupon_denominators_in_both_engines() {
                     bank_discounts: None,
                 })
                 .expect("constant path schedule");
-            let first_days = (step - start).whole_days() as f64;
-            let last_days = (end - step).whole_days() as f64;
-            let expected = 1_000_000.0 * (0.05 * first_days + 0.06 * last_days) / denominator;
             for schedule in [&deterministic.schedule, &stochastic.schedule] {
                 let coupons: Vec<_> = schedule
                     .get_flows()
@@ -302,11 +338,7 @@ fn act365l_slices_preserve_actual_coupon_denominators_in_both_engines() {
                     .filter(|flow| matches!(flow.get_kind(), CFKind::Fixed | CFKind::Floating))
                     .collect();
                 assert_eq!(coupons.len(), 1);
-                assert!(
-                    (coupons[0].get_accrual_factor() - (first_days + last_days) / denominator)
-                        .abs()
-                        < 1e-14
-                );
+                assert!((coupons[0].get_accrual_factor() - accrual).abs() < 1e-14);
                 assert!(
                     (coupons[0].get_amount().amount() - expected).abs() < 1e-7,
                     "floating={floating}, {start} -> {end}: expected {expected}, got {}",

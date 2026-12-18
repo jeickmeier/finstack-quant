@@ -126,8 +126,7 @@ def factor_contributions(result: RiskDecomposition, *, unit: str = "Risk", ax: A
     ... )
     >>> risk = decompose_factors(matrix, FactorCovarianceMatrix(["F"], [[0.04]]), "volatility")
     >>> ax = plots.factor_contributions(risk, unit="USD", ax=Figure().subplots())
-    >>> round(float(ax.patches[0].get_width()), 4)
-    0.4
+    >>> assert abs(ax.patches[0].get_width() - 0.4) < 1e-12
     """
     entries = sorted(result.factor_contributions, key=lambda row: -abs(row.absolute_risk))
     labels = [row.factor_id for row in entries]

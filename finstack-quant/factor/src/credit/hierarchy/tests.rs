@@ -607,9 +607,7 @@ fn validate_rejects_bucket_only_row_with_non_unit_betas() {
     ok_row.betas.levels = vec![1.0, 0.0, 1.0];
     model.vol_state.idiosyncratic.insert(
         ok_row.issuer_id.clone(),
-        VolModel::Sample {
-            variance: ok_row.adder_vol_annualized.powi(2),
-        },
+        VolModel::Sample { variance: 0.0001 },
     );
     model.issuer_betas = vec![ok_row];
     assert!(model.validate().is_ok(), "unit/folded betas must validate");

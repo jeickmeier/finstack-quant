@@ -573,12 +573,8 @@ mod tests {
             .price_internal(&inst, &market, as_of)
             .expect("seasoned spread option PV")
             .amount();
-        let df = market
-            .get_discount("USD-OIS")
-            .expect("discount curve")
-            .df_between_dates(as_of, payment)
-            .expect("df");
-        let expected = (long_observed - short_observed) * df * inst.notional.amount();
+        // USD 50,000 observed spread payment, 59 days at 3% ACT/365F.
+        let expected = 49_758.121_193_843_82;
         assert!(
             (pv - expected).abs() < 0.01,
             "seasoned spread option must price intrinsic on the recorded \
@@ -607,44 +603,97 @@ mod tests {
         inst.payment_date = date(2026, 1, 12);
         inst.strike = rust_decimal::Decimal::new(25, 4);
         let market = future_market(as_of);
-        for order in [10, 15, 20] {
+        // Independent NumPy Gauss–Hermite calculation on the long rate
+        // with a conditional lognormal short rate. Annual Hagan means at
+        // 30% and 20% volatility, 6 day delay. Each order has its own
+        // USD reference because the conditional payoff can have a kink.
+        // The per-leg bound preserves the 1e-6 put-call parity budget.
+        for (order, correlation, strike, call_usd, put_usd) in [
+            (10, -1.0, -25, 98527.4076309515, 67677.0023856895),
+            (10, -1.0, 0, 86281.6360651291, 79922.7739515119),
+            (10, -1.0, 25, 74035.8644993068, 92168.5455173342),
+            (10, -0.8, -25, 92649.7507962184, 61799.3455509565),
+            (10, -0.8, 0, 80154.6226897141, 73795.7605760968),
+            (10, -0.8, 25, 68319.3306812110, 86452.0116992384),
+            (10, 0.0, -25, 73897.8994777963, 43047.4942325343),
+            (10, 0.0, 0, 61039.1590491240, 54680.2969355068),
+            (10, 0.0, 25, 49888.7984336142, 68021.4794516416),
+            (10, 0.85, -25, 43849.4888972014, 12999.0836519395),
+            (10, 0.85, 0, 30237.8170171620, 23878.9549035447),
+            (10, 0.85, 25, 20274.3174329888, 38406.9984510162),
+            (10, 1.0, -25, 33858.5476568823, 3008.1424116204),
+            (10, 1.0, 0, 20068.6515125386, 13709.7893989213),
+            (10, 1.0, 25, 10293.6960348845, 28426.3770529119),
+            (15, -1.0, -25, 94261.6922020162, 63411.2869567543),
+            (15, -1.0, 0, 79271.2733980277, 72912.4112844104),
+            (15, -1.0, 25, 70922.8351914601, 89055.5162094875),
+            (15, -0.8, -25, 91582.6287456286, 60732.2235003667),
+            (15, -0.8, 0, 78775.4730873359, 72416.6109737186),
+            (15, -0.8, 25, 67584.1959027183, 85716.8769207457),
+            (15, 0.0, -25, 73895.0190272514, 43044.6137819895),
+            (15, 0.0, 0, 61035.5483378728, 54676.6862242555),
+            (15, 0.0, 25, 49888.6335631094, 68021.3145811368),
+            (15, 0.85, -25, 43849.4244044127, 12999.0191591508),
+            (15, 0.85, 0, 30237.7027855416, 23878.8406719243),
+            (15, 0.85, 25, 20275.3010875519, 38407.9821055793),
+            (15, 1.0, -25, 34155.6833191803, 3305.2780739183),
+            (15, 1.0, 0, 19165.2645151917, 12806.4024015745),
+            (15, 1.0, 25, 10816.8263086241, 28949.5073266515),
+            (20, -1.0, -25, 96840.2020974067, 65989.7968521448),
+            (20, -1.0, 0, 84594.4305315844, 78235.5684179671),
+            (20, -1.0, 25, 72348.6589657620, 90481.3399837894),
+            (20, -0.8, -25, 91918.2366074777, 61067.8313622158),
+            (20, -0.8, 0, 79267.5035311084, 72908.6414174911),
+            (20, -0.8, 25, 67735.2100778724, 85867.8910958998),
+            (20, 0.0, -25, 73895.0806348363, 43044.6753895744),
+            (20, 0.0, 0, 61035.6300731921, 54676.7679595748),
+            (20, 0.0, 25, 49888.5620485129, 68021.2430665403),
+            (20, 0.85, -25, 43849.4247442076, 12999.0194989457),
+            (20, 0.85, 0, 30237.7032102238, 23878.8410966065),
+            (20, 0.85, 25, 20275.2803048672, 38407.9613228946),
+            (20, 1.0, -25, 34262.5313836346, 3412.1261383726),
+            (20, 1.0, 0, 19740.7359754487, 13381.8738618314),
+            (20, 1.0, 25, 11052.7578755209, 29185.4388935482),
+        ] {
             let pricer = CmsSpreadOptionPricer {
                 quadrature_order: order,
             };
-            for correlation in [-1.0, -0.8, 0.0, 0.85, 1.0] {
-                for strike in [-25, 0, 25] {
-                    inst.correlation = correlation;
-                    inst.strike = rust_decimal::Decimal::new(strike, 4);
-                    inst.option_type = OptionType::Call;
-                    let call = pricer.price_dyn(&inst, &market, as_of).expect("call");
-                    inst.option_type = OptionType::Put;
-                    let put = pricer.price_dyn(&inst, &market, as_of).expect("put");
-                    let mean = call.measures[&MetricId::custom("cms_spread_forward")];
-                    let df = market
-                        .get_discount("USD-OIS")
-                        .expect("discount")
-                        .df_between_dates(as_of, inst.payment_date)
-                        .expect("df");
-                    let expected = inst.notional.amount() * df * (mean - inst.strike_rate());
-                    assert!(
-                        (call.value.amount() - put.value.amount() - expected).abs() < 1.0e-6,
-                        "order {order}, correlation {correlation}, strike {strike}"
-                    );
-                }
-            }
+            inst.correlation = correlation;
+            inst.strike = rust_decimal::Decimal::new(strike, 4);
+            inst.option_type = OptionType::Call;
+            let call = pricer.price_dyn(&inst, &market, as_of).expect("call");
+            inst.option_type = OptionType::Put;
+            let put = pricer.price_dyn(&inst, &market, as_of).expect("put");
+            let mean = call.measures[&MetricId::custom("cms_spread_forward")];
+            assert!((mean - 0.000_649_087_531_912_312_4).abs() < 1e-14);
+            assert!(
+                (call.value.amount() - call_usd).abs() < 5e-7,
+                "order {order}, correlation {correlation}, strike {strike}, call {}",
+                call.value.amount()
+            );
+            assert!(
+                (put.value.amount() - put_usd).abs() < 5e-7,
+                "order {order}, correlation {correlation}, strike {strike}, put {}",
+                put.value.amount()
+            );
         }
     }
 
     #[test]
     fn conditional_payoff_handles_nonpositive_threshold_and_zero_variance() {
-        for threshold in [-0.02, 0.0, 0.02, 0.06] {
+        for (threshold, call_target, put_target) in [
+            (-0.02, 0.0, 0.06),
+            (0.0, 0.0, 0.04),
+            (0.02, 0.0, 0.02),
+            (0.06, 0.019_999_999_999_999_997, 0.0),
+        ] {
             let mean = 0.04;
             let call = conditional_spread_payoff(mean, threshold, 0.0, OptionType::Call)
                 .expect("conditional price");
             let put = conditional_spread_payoff(mean, threshold, 0.0, OptionType::Put)
                 .expect("conditional price");
-            assert_eq!(call, (threshold - mean).max(0.0));
-            assert_eq!(put, (mean - threshold).max(0.0));
+            assert_eq!(call, call_target);
+            assert_eq!(put, put_target);
             if threshold <= 0.0 {
                 assert_eq!(
                     conditional_spread_payoff(mean, threshold, 0.8, OptionType::Call)
@@ -654,7 +703,7 @@ mod tests {
                 assert_eq!(
                     conditional_spread_payoff(mean, threshold, 0.8, OptionType::Put)
                         .expect("conditional price"),
-                    mean - threshold
+                    put_target
                 );
             }
         }

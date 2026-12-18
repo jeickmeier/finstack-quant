@@ -10,8 +10,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::helpers::*;
-use finstack_quant_core::dates::{DayCount, DayCountContext};
-use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_core::dates::DayCount;
 use finstack_quant_valuations_core::instruments::Instrument;
 use time::macros::date;
 
@@ -33,7 +32,6 @@ fn terminal_payoff_is_fixed_on_last_observation_not_at_expiry() {
         date!(2025 - 10 - 01),
         date!(2026 - 01 - 01),
     ];
-    let last_obs = *observation_dates.last().unwrap();
 
     let mut at_obs =
         create_quarterly_autocallable(observation_dates.clone(), DayCount::Act365F, Some("base"));
@@ -47,49 +45,11 @@ fn terminal_payoff_is_fixed_on_last_observation_not_at_expiry() {
     let last_payment = deferred.payment_dates.len() - 1;
     deferred.payment_dates[last_payment] = deferred.expiry;
 
-    let as_of = date!(2025 - 01 - 01);
-    let market = build_market_with_day_count(as_of, 100.0, 1e-4, 0.03, 0.0, DayCount::Act365F);
-    let disc = market.get_discount(DISC_ID).expect("curve");
-    let df_obs = disc
-        .df_between_dates(as_of, last_obs)
-        .expect("df to last obs");
-    let df_exp = disc
-        .df_between_dates(as_of, deferred.expiry)
-        .expect("df to expiry");
-    assert!(df_exp < df_obs, "test needs a genuine settlement gap");
-
-    // Deterministic terminal fixing at the LAST OBSERVATION date:
-    // S_T/S0 = 1/DF(as_of, last_obs); participation payoff = 1 + (S_T/S0 - 1).
-    let growth = 1.0 / df_obs;
-    let expected_payoff = 1.0 + (growth - 1.0); // rate = 1.0, well under the 1.5 cap
-    let expected_pv = expected_payoff * 100_000.0 * df_exp;
-
-    let pv_deferred = pv(&deferred);
-    let rel_err = (pv_deferred - expected_pv).abs() / expected_pv;
-    assert!(
-        rel_err < 1e-4,
-        "deferred-settlement autocallable must fix the terminal payoff on the \
-         final observation date and discount from expiry: pv={pv_deferred}, \
-         expected={expected_pv}, rel_err={rel_err}"
-    );
-
-    // Cross-check: the payoff must be IDENTICAL to the expiry==last_obs
-    // variant, differing only by the discount-factor ratio.
-    let pv_at_obs = pv(&at_obs);
-    let expected_from_ratio = pv_at_obs / df_obs * df_exp;
-    let rel_err_ratio = (pv_deferred - expected_from_ratio).abs() / expected_from_ratio;
-    assert!(
-        rel_err_ratio < 1e-4,
-        "settlement gap must only defer payment, not change the fixing: \
-         pv_deferred={pv_deferred}, pv_at_obs={pv_at_obs}, \
-         expected={expected_from_ratio}, rel_err={rel_err_ratio}"
-    );
-
-    // Sanity on the time basis the assertion relies on.
-    let t_obs = DayCount::Act365F
-        .year_fraction(as_of, last_obs, DayCountContext::default())
-        .unwrap();
-    assert!(t_obs > 0.9 && t_obs < 1.1);
+    // Independent USD values at 3% continuous ACT/365F. The fully participating
+    // note carries no net discount until the 181-day settlement gap starts.
+    let expected = 98523.3399247085;
+    assert!((pv(&deferred) - expected).abs() / expected < 1e-4);
+    assert!((pv(&at_obs) - 100_000.0).abs() / 100_000.0 < 1e-4);
 }
 
 #[test]
@@ -111,22 +71,16 @@ fn early_autocall_is_discounted_to_contractual_payment_date() {
     delayed.payment_dates[0] = date!(2025 - 05 - 01);
 
     let market = build_market_with_day_count(as_of, 100.0, 1e-4, 0.03, 0.0, DayCount::Act365F);
-    let curve = market.get_discount(DISC_ID).expect("curve");
-    let df_same = curve
-        .df_between_dates(as_of, observation_dates[0])
-        .expect("observation df");
-    let df_delayed = curve
-        .df_between_dates(as_of, delayed.payment_dates[0])
-        .expect("payment df");
-
+    // USD 100,000 on day 90 or 120 at 3% continuous ACT/365F.
     let same_pv = same_day
         .value(&market, as_of)
         .expect("same-day pv")
         .amount();
     let delayed_pv = delayed.value(&market, as_of).expect("delayed pv").amount();
-    let expected = same_pv * df_delayed / df_same;
-
-    assert!((delayed_pv - expected).abs() / expected < 1e-4);
+    let expected_same = 99263.0032118035;
+    let expected_delayed = 99018.5466303754;
+    assert!((same_pv - expected_same).abs() / expected_same < 1e-4);
+    assert!((delayed_pv - expected_delayed).abs() / expected_delayed < 1e-4);
 }
 
 #[test]
@@ -136,55 +90,61 @@ fn terminal_principal_and_last_coupon_use_their_own_payment_dates() {
     let as_of = date!(2025 - 01 - 01);
     let observations = vec![date!(2025 - 07 - 01), date!(2026 - 01 - 01)];
     let market = build_market_with_day_count(as_of, 100.0, 0.0, 0.08, 0.0, DayCount::Act365F);
-    let curve = market.get_discount(DISC_ID).unwrap();
+    // Independent USD cashflow values at 8% continuous ACT/365F. Principal
+    // pays on day 546. Coupons pay on days 181 and 365 or 396. The day-365
+    // values exclude coupons already paid by the roll date.
+    for (coupon, final_coupon_payment, expected, expected_rolled) in [
+        (
+            0.0,
+            date!(2026 - 01 - 01),
+            88721.2074935624,
+            96110.5367062828,
+        ),
+        (
+            0.0,
+            date!(2026 - 02 - 01),
+            88721.2074935624,
+            96110.5367062828,
+        ),
+        (
+            0.02,
+            date!(2026 - 01 - 01),
+            92489.6509204614,
+            96110.5367062828,
+        ),
+        (
+            0.02,
+            date!(2026 - 02 - 01),
+            92477.1491742754,
+            98096.9937263163,
+        ),
+    ] {
+        let mut note = create_quarterly_autocallable(
+            observations.clone(),
+            DayCount::Act365F,
+            Some("separate-settlement"),
+        );
+        note.expiry = date!(2026 - 07 - 01);
+        note.payment_dates[1] = final_coupon_payment;
+        note.autocall_barriers = vec![10.0; 2];
+        note.coupon_barriers = vec![0.1; 2];
+        note.coupons = vec![coupon; 2];
+        note.final_payoff_type = FinalPayoffType::CapitalProtection {
+            floor: 1.0,
+            participation_rate: 0.0,
+        };
 
-    for coupon in [0.0, 0.02] {
-        for final_coupon_payment in [date!(2026 - 01 - 01), date!(2026 - 02 - 01)] {
-            let mut note = create_quarterly_autocallable(
-                observations.clone(),
-                DayCount::Act365F,
-                Some("separate-settlement"),
-            );
-            note.expiry = date!(2026 - 07 - 01);
-            note.payment_dates[1] = final_coupon_payment;
-            note.autocall_barriers = vec![10.0; 2];
-            note.coupon_barriers = vec![0.1; 2];
-            note.coupons = vec![coupon; 2];
-            note.final_payoff_type = FinalPayoffType::CapitalProtection {
-                floor: 1.0,
-                participation_rate: 0.0,
-            };
+        let actual = note.value(&market, as_of).unwrap().amount();
+        assert!(
+            (actual - expected).abs() < 1e-7,
+            "coupon={coupon}, last_coupon={final_coupon_payment}: {actual} vs {expected}"
+        );
 
-            let principal = curve.df_between_dates(as_of, note.expiry).unwrap();
-            let coupons: f64 = note
-                .payment_dates
-                .iter()
-                .map(|&date| coupon * curve.df_between_dates(as_of, date).unwrap())
-                .sum();
-            let expected = note.notional.amount() * (principal + coupons);
-            let actual = note.value(&market, as_of).unwrap().amount();
-            assert!(
-                (actual - expected).abs() < 1e-7,
-                "coupon={coupon}, last_coupon={final_coupon_payment}: {actual} vs {expected}"
-            );
-
-            // Roll across the final observation with its known fixing. Remove
-            // coupons already paid, then compare the same remaining cashflows
-            // at a common valuation date on each side of the live/fixed branch.
-            let roll_date = observations[1];
-            note.initial_level = Some(100.0);
-            note.past_fixings = observations.iter().map(|&date| (date, 100.0)).collect();
-            let rolled_pv = note.value(&market, roll_date).unwrap().amount();
-            let paid_coupons: f64 = note
-                .payment_dates
-                .iter()
-                .filter(|&&date| date <= roll_date)
-                .map(|&date| {
-                    coupon * note.notional.amount() * curve.df_between_dates(as_of, date).unwrap()
-                })
-                .sum();
-            let rolled_discounted = rolled_pv * curve.df_between_dates(as_of, roll_date).unwrap();
-            assert!((actual - paid_coupons - rolled_discounted).abs() < 1e-7);
-        }
+        // Roll across the final observation with its known fixing.
+        let roll_date = observations[1];
+        note.initial_level = Some(100.0);
+        note.past_fixings = observations.iter().map(|&date| (date, 100.0)).collect();
+        let rolled_pv = note.value(&market, roll_date).unwrap().amount();
+        assert!((rolled_pv - expected_rolled).abs() < 1e-7);
     }
 }

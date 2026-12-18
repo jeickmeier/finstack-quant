@@ -619,9 +619,9 @@ mod tests {
             .build()
             .expect("forward curve");
         let spread_bp = 125.0;
-        let accrual = (end - start).whole_days() as f64 / 360.0;
-        let growth =
-            fwd.df_on_date(start).expect("start DF") / fwd.df_on_date(end).expect("end DF") - 1.0;
+        // 91 ACT/360 days. The 91/365 log-linear forward factor
+        // and 125 bp contractual margin give this per-unit cash payment.
+        let accrual = 0.25277777777777777;
         let (pv, annuity) = floating_leg_pv_and_annuity(
             &disc,
             &fwd,
@@ -632,7 +632,7 @@ mod tests {
         )
         .expect("floating asset swap");
         assert!((annuity - accrual).abs() < 1e-14);
-        assert!((pv - growth - spread_bp * 1e-4 * accrual).abs() < 1e-14);
+        assert!((pv - 0.014125662167211511).abs() < 1e-14);
     }
 
     #[test]
@@ -645,7 +645,11 @@ mod tests {
         let disc = DiscountCurve::builder("ACT365L-ANNUITY")
             .base_date(schedule[0])
             .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (366.0 / 365.0, 0.97), (731.0 / 365.0, 0.93)])
+            .knots([
+                (0.0, 1.0),
+                (1.0027397260273974, 0.97),
+                (2.0027397260273974, 0.93),
+            ])
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
@@ -654,12 +658,23 @@ mod tests {
             .expect("annual ACT/365L annuity");
         assert!((annuity - 1.90).abs() < 1e-14);
 
-        // A balance or rate split changes cashflow weights, never the full
-        // coupon's denominator. These two slices reconstruct each unit coupon.
-        let mut segmented_annuity = 0.0;
-        for (start, end, split, denominator, df) in [
-            (schedule[0], schedule[1], date!(2023 - 06 - 01), 366.0, 0.97),
-            (schedule[1], schedule[2], date!(2024 - 06 - 01), 365.0, 0.93),
+        // The first slice is 92 days in each contract year, followed
+        // by 274 days on the 366 clock and 273 days on the 365 clock.
+        for (start, end, split, expected_first, expected_second) in [
+            (
+                schedule[0],
+                schedule[1],
+                date!(2023 - 06 - 01),
+                0.25136612021857924,
+                0.7486338797814208,
+            ),
+            (
+                schedule[1],
+                schedule[2],
+                date!(2024 - 06 - 01),
+                0.25205479452054796,
+                0.7479452054794521,
+            ),
         ] {
             let context = DayCountContext {
                 frequency: Some(Tenor::annual()),
@@ -672,11 +687,9 @@ mod tests {
             let second = DayCount::Act365L
                 .year_fraction(split, end, context)
                 .expect("second slice");
-            assert!((first - (split - start).whole_days() as f64 / denominator).abs() < 1e-14);
-            assert!((second - (end - split).whole_days() as f64 / denominator).abs() < 1e-14);
-            segmented_annuity += (first + second) * df;
+            assert!((first - expected_first).abs() < 1e-14);
+            assert!((second - expected_second).abs() < 1e-14);
         }
-        assert!((annuity - segmented_annuity).abs() < 1e-14);
         // ACT/365L takes its denominator from each coupon's end year; no
         // frequency is needed.
         let without_frequency = fixed_leg_annuity(&disc, DayCount::Act365L, None, &schedule)
@@ -686,24 +699,25 @@ mod tests {
 
     #[test]
     fn act365l_annuity_uses_actual_stub_and_nonannual_boundaries() {
-        for (start, end, frequency, denominator) in [
+        // 306 and 397 days ending in 2025, then 92 ending in 2024.
+        for (start, end, frequency, expected) in [
             (
                 date!(2024 - 03 - 01),
                 date!(2025 - 01 - 01),
                 Tenor::annual(),
-                365.0,
+                0.8383561643835616,
             ),
             (
                 date!(2023 - 12 - 01),
                 date!(2025 - 01 - 01),
                 Tenor::annual(),
-                365.0,
+                1.0876712328767124,
             ),
             (
                 date!(2024 - 03 - 01),
                 date!(2024 - 06 - 01),
                 Tenor::quarterly(),
-                366.0,
+                0.25136612021857924,
             ),
         ] {
             let disc = DiscountCurve::builder("ACT365L-STUB-ANNUITY")
@@ -717,7 +731,6 @@ mod tests {
             let annuity =
                 fixed_leg_annuity(&disc, DayCount::Act365L, Some(frequency), &[start, end])
                     .expect("ACT/365L annuity");
-            let expected = (end - start).whole_days() as f64 / denominator;
             assert!((annuity - expected).abs() < 1e-14, "{start} -> {end}");
         }
     }
@@ -765,8 +778,8 @@ mod tests {
             .day_count(DayCount::Act365F)
             .knots([
                 (0.0, 1.0),
-                (2.0, (-0.04_f64 * 2.0).exp()),
-                (5.0, (-0.04_f64 * 5.0).exp()),
+                (2.0, 0.9231163463866358),
+                (5.0, 0.8187307530779818),
             ])
             .rate_calibration(recipe)
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
@@ -829,7 +842,7 @@ mod tests {
                 (0.0, 1.0),
                 (1.0, 0.96),
                 (2.0, 0.92),
-                ((adjusted_end - issue).whole_days() as f64 / 365.0, 0.919),
+                (2.0054794520547947, 0.919),
             ])
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -842,16 +855,9 @@ mod tests {
         let sched = bond
             .full_cashflow_schedule(&market, bond.issue_date)
             .expect("schedule");
-        let disc_ref = market.get_discount("USD-OIS").expect("disc");
-        let expected_coupon_pv: f64 = sched
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_date() > issue && f.get_kind().is_coupon())
-            .map(|f| {
-                f.get_amount().amount() * disc_ref.df_on_date(f.get_date()).expect("df")
-                    / bond.notional.amount()
-            })
-            .sum();
+        assert!(sched.coupons().any(|f| f.get_date() == adjusted_end));
+        // Per USD 1, the two 4% coupons contribute 0.03840 and 0.03676.
+        let expected_coupon_pv = 0.07516;
         // With par notional, principal_pv == df(adjusted_end) == df_maturity, so net principal cancels to 0.
         assert!(
             (coupon_pv - expected_coupon_pv).abs() < 1e-12,

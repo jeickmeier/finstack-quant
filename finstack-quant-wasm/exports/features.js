@@ -16,7 +16,7 @@ import * as wasm from '../pkg/finstack_quant_wasm.js';
  *   ["2026-01-01", "2026-01-02", "2026-01-03"],
  *   "diff"
  * );
- * console.log(changes);
+ * if (changes.length !== 3 || changes[0] !== null || changes[1] !== 2 || changes[2] !== 3) throw new Error("unexpected differences");
  * ```
  */
 export const features = {

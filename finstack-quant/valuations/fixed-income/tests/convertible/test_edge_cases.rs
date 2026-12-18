@@ -85,7 +85,7 @@ fn test_currency_safety_mismatch() {
         );
 
     // Should detect currency mismatch and fail
-    let result = price_convertible_bond(&with_tree_steps(&bond, 20), &market, dates::base_date());
+    let result = price_convertible_bond(&bond, &market, dates::base_date());
     assert!(
         result.is_err(),
         "Should fail on currency mismatch between bond and equity"
@@ -112,9 +112,6 @@ fn test_day_count_propagation_for_call_put() {
         price_pct_of_par: 101.0,
         make_whole: None,
     });
-    bond.instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.01);
     bond.call_put = Some(call_put);
 
     let market = create_market_context();
@@ -238,10 +235,10 @@ fn test_narrow_conversion_window_with_few_steps() {
     let price =
         price_convertible_bond(&with_tree_steps(&bond, 10), &market, dates::base_date()).unwrap();
 
+    // Independent 10-step CRR grid with conversion restricted to step 5.
     assert!(
-        price.amount() > bond_params::NOTIONAL * 0.5,
-        "Narrow window with few steps should work: {}",
-        price.amount()
+        (price.amount() - 1589.9769548078045).abs() < 1e-8,
+        "{price:?}"
     );
 }
 
@@ -265,16 +262,12 @@ fn test_call_put_on_same_date() {
         price_pct_of_par: 98.0,
         make_whole: None,
     });
-    bond.instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.01);
     bond.call_put = Some(call_put);
 
     let market = create_market_context();
 
     // Should handle call and put on same date
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date()).unwrap();
+    let price = price_convertible_bond(&bond, &market, dates::base_date()).unwrap();
     assert!(price.amount().is_finite(), "Same date call/put should work");
 }
 
@@ -290,16 +283,12 @@ fn test_call_put_at_maturity() {
         price_pct_of_par: 100.0,
         make_whole: None,
     });
-    bond.instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.01);
     bond.call_put = Some(call_put);
 
     let market = create_market_context();
 
     // Call at maturity should work
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date()).unwrap();
+    let price = price_convertible_bond(&bond, &market, dates::base_date()).unwrap();
     assert!(price.amount().is_finite(), "Call at maturity should work");
 }
 
@@ -319,14 +308,11 @@ fn test_call_put_before_issue() {
         price_pct_of_par: 102.0,
         make_whole: None,
     });
-    bond.instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.01);
     bond.call_put = Some(call_put);
 
     let market = create_market_context();
 
-    let error = price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date())
+    let error = price_convertible_bond(&bond, &market, dates::base_date())
         .expect_err("pre-issue call must be rejected");
     assert!(error.to_string().contains("outside instrument life"));
 }
@@ -347,14 +333,11 @@ fn test_call_put_after_maturity() {
         price_pct_of_par: 102.0,
         make_whole: None,
     });
-    bond.instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.01);
     bond.call_put = Some(call_put);
 
     let market = create_market_context();
 
-    let error = price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date())
+    let error = price_convertible_bond(&bond, &market, dates::base_date())
         .expect_err("post-maturity call must be rejected");
     assert!(error.to_string().contains("outside instrument life"));
 }
@@ -375,7 +358,7 @@ fn test_zero_conversion_ratio() {
 
     let market = create_market_context();
 
-    let error = price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date())
+    let error = price_convertible_bond(&bond, &market, dates::base_date())
         .expect_err("zero conversion ratio must be rejected");
     assert!(error.to_string().contains("conversion ratio"));
 }
@@ -397,8 +380,7 @@ fn test_very_high_conversion_ratio() {
     let market = create_market_context();
 
     // Should handle high conversion ratio
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date()).unwrap();
+    let price = price_convertible_bond(&bond, &market, dates::base_date()).unwrap();
     assert!(
         price.amount().is_finite() && price.amount() > 0.0,
         "Very high conversion ratio should work: {}",
@@ -414,7 +396,7 @@ fn test_missing_underlying_equity() {
     let market = create_market_context();
 
     // Should fail gracefully
-    let result = price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date());
+    let result = price_convertible_bond(&bond, &market, dates::base_date());
     assert!(result.is_err(), "Should fail with an empty spot_id");
 }
 
@@ -447,7 +429,7 @@ fn test_missing_volatility_data() {
         );
 
     // Should fail due to missing volatility
-    let result = price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date());
+    let result = price_convertible_bond(&bond, &market, dates::base_date());
     assert!(result.is_err(), "Should fail with missing volatility data");
 }
 
@@ -468,7 +450,7 @@ fn test_missing_discount_curve() {
         );
 
     // Should fail due to missing discount curve
-    let result = price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date());
+    let result = price_convertible_bond(&bond, &market, dates::base_date());
     assert!(result.is_err(), "Should fail with missing discount curve");
 }
 
@@ -483,8 +465,7 @@ fn test_numerical_stability_extreme_parameters() {
         0.10,   // High dividend yield
     );
 
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date()).unwrap();
+    let price = price_convertible_bond(&bond, &market, dates::base_date()).unwrap();
 
     assert!(
         price.amount().is_finite() && !price.amount().is_nan(),
@@ -496,16 +477,12 @@ fn test_numerical_stability_extreme_parameters() {
 #[test]
 fn test_empty_call_put_schedule() {
     let mut bond = create_standard_convertible();
-    bond.instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.01);
     bond.call_put = Some(finstack_quant_valuations_fixed_income::bond::CallPutSchedule::default()); // Empty schedule
 
     let market = create_market_context();
 
     // Should work with empty call/put schedule
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date()).unwrap();
+    let price = price_convertible_bond(&bond, &market, dates::base_date()).unwrap();
     assert!(price.amount() > 0.0, "Empty call/put schedule should work");
 }
 

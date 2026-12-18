@@ -8,7 +8,6 @@ use finstack_quant_core::market_data::surfaces::{
 };
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_models::types::OptionType;
@@ -24,10 +23,10 @@ fn standard_market(as_of: Date) -> MarketContext {
     // Add OIS Curve (Flat 3%)
     let knots = vec![
         (0.0, 1.0),
-        (1.0, (-0.03 * 1.0f64).exp()),
-        (5.0, (-0.03 * 5.0f64).exp()),
-        (10.0, (-0.03 * 10.0f64).exp()),
-        (30.0, (-0.03 * 30.0f64).exp()),
+        (1.0, 0.9704455335485082),
+        (5.0, 0.8607079764250578),
+        (10.0, 0.7408182206817179),
+        (30.0, 0.4065696597405991),
     ];
 
     let discount_curve = DiscountCurve::builder(CurveId::new("USD-OIS"))
@@ -188,13 +187,13 @@ fn test_vanna_computable() {
         .measures
         .get(MetricId::Vanna.as_str())
         .copied()
-        .unwrap_or(f64::NAN);
+        .expect("vanna");
 
     let vega = result
         .measures
         .get(MetricId::Vega.as_str())
         .copied()
-        .unwrap_or(f64::NAN);
+        .expect("vega");
 
     println!("Analytical Vanna: {}, Vega: {}", analytical_vanna, vega);
 
@@ -205,55 +204,9 @@ fn test_vanna_computable() {
         analytical_vanna
     );
 
-    // Independently differentiate the Black delta of the convexity-adjusted
-    // forward with respect to one absolute vol point. This replaces the old
-    // self-captured value, which embedded obsolete reference-swap defaults.
-    use finstack_quant_core::dates::{DateExt, DayCountContext};
-    use finstack_quant_core::math::special_functions::norm_cdf;
-    use finstack_quant_valuations_rates::cms_option::pricer::convexity_adjustment_with_frequency;
-    let disc = market
-        .get_discount(inst.discount_curve_id.as_str())
-        .unwrap();
-    let surface = market.get_surface(inst.vol_surface_id.as_str()).unwrap();
-    let reference = inst.reference_swap();
-    let strike: f64 = inst.strike.to_string().parse().unwrap();
-    let h = 1e-5;
-    let mut expected_vanna = 0.0;
-    for (i, fixing) in inst.fixing_dates.iter().copied().enumerate() {
-        let t = DayCount::Act365F
-            .year_fraction(as_of, fixing, DayCountContext::default())
-            .unwrap();
-        if t <= 1e-6 {
-            continue;
-        }
-        let start = reference.reference_swap_start(fixing).unwrap();
-        let end = start
-            .add_months(inst.cms_tenor.months().expect("month tenor") as i32)
-            .expect("valid date shift");
-        let (forward, _) = reference
-            .forward_rate_and_annuity(&market, as_of, start, end)
-            .unwrap();
-        let vol = finstack_quant_models::volatility::get_surface_vol_clamped(&surface, t, strike)
-            .expect("valid volatility lookup");
-        let delta = |sigma: f64| {
-            let convexity = convexity_adjustment_with_frequency(
-                sigma,
-                t,
-                inst.cms_tenor.to_years_approx(),
-                forward,
-                reference.payments_per_year().unwrap(),
-                (inst.payment_dates[i] - start).whole_days() as f64 / 365.0,
-            );
-            let adjusted = forward + convexity;
-            let d1 = ((adjusted / strike).ln() + 0.5 * sigma * sigma * t) / (sigma * t.sqrt());
-            norm_cdf(d1).expect("valid normal variate")
-        };
-        let df = disc.df_on_date(inst.payment_dates[i]).unwrap() / disc.df_on_date(as_of).unwrap();
-        expected_vanna += df * inst.accrual_fractions[i] * (delta(vol + h) - delta(vol - h))
-            / (2.0 * h)
-            * 0.01
-            * inst.notional.amount();
-    }
+    // Offline central difference of Hagan-adjusted Black delta at
+    // +/-1e-5 absolute volatility. USD delta per volatility point.
+    let expected_vanna = -27_768.711_841_692_893_f64;
     assert!(
         (analytical_vanna - expected_vanna).abs() < 1e-6 * expected_vanna.abs(),
         "Vanna should be per vol point: expected {}, got {}",
@@ -270,24 +223,18 @@ fn test_vanna_computable() {
 }
 
 #[test]
-fn rho_matches_manual_one_bp_discount_reprice() {
+fn rho_matches_one_bp_discount_reference() {
     // Pin the rho scale: the metric must equal PV(discount curve + 1bp) - PV(base).
     // A previous version passed `0.0001` to a basis-point bump helper, which
     // reported a rho ~10^4x too small.
-    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
 
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let market = standard_market(as_of);
     let inst = CmsOption::example().expect("example");
 
-    let base_pv = inst.value(&market, as_of).unwrap().amount();
-    let bumped = market
-        .bump([MarketBump::DiscountCurve {
-            id: inst.discount_curve_id.clone(),
-            spec: BumpSpec::parallel_bp(1.0),
-        }])
-        .unwrap();
-    let manual_rho = inst.value(&bumped, as_of).unwrap().amount() - base_pv;
+    // Hagan mean and Black caplets, evaluated offline at 3% and
+    // 3.01% continuous discount. USD change per basis point.
+    let expected = -8.483_996_434_282_744_f64;
 
     let result = inst
         .price_with_metrics(
@@ -304,12 +251,8 @@ fn rho_matches_manual_one_bp_discount_reprice() {
         .unwrap();
 
     assert!(
-        manual_rho.abs() > 1.0,
-        "1bp rho should be material, got {manual_rho}"
-    );
-    assert!(
-        (rho - manual_rho).abs() <= 1e-9 * manual_rho.abs(),
-        "rho {rho} should equal manual 1bp reprice {manual_rho}"
+        (rho - expected).abs() <= 1e-9 * expected.abs(),
+        "rho {rho}, expected {expected}"
     );
 }
 
@@ -439,12 +382,8 @@ fn test_seasoned_cms_option_uses_historical_fixing() {
         .expect("seasoned pricing")
         .amount();
 
-    let df = market
-        .get_discount("USD-OIS")
-        .unwrap()
-        .df_between_dates(as_of, payment)
-        .unwrap();
-    let expected = (observed - 0.025) * 0.25 * df * 1_000_000.0;
+    // USD 6,250 earned coupon discounted for 151 ACT/365F days at 3%.
+    let expected = 6_172.910_871_365_909;
     assert!(
         (pv - expected).abs() < 0.01,
         "seasoned CMS caplet must price intrinsic on the recorded fixing: \
@@ -490,12 +429,8 @@ fn test_seasoned_cms_option_replication_uses_historical_fixing() {
         .value
         .amount();
 
-    let df = market
-        .get_discount("USD-OIS")
-        .unwrap()
-        .df_between_dates(as_of, payment)
-        .unwrap();
-    let expected = (observed - 0.025) * 0.25 * df * 1_000_000.0;
+    // USD 6,250 earned coupon discounted for 151 ACT/365F days at 3%.
+    let expected = 6_172.910_871_365_909;
     assert!(
         (pv - expected).abs() < 0.01,
         "seasoned replication CMS caplet must price intrinsic on the recorded \
@@ -583,7 +518,6 @@ fn convexity_adjustment_uses_atm_vol_not_strike_vol() {
 /// and is dominated by their price gap rather than the sensitivity.
 #[test]
 fn replication_greeks_reprice_with_the_replication_pricer() {
-    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
     use finstack_quant_valuations_core::instruments::PricingOptions;
     use finstack_quant_valuations_core::pricer::{ModelKey, Pricer};
     use finstack_quant_valuations_rates::cms_option::replication_pricer::CmsReplicationPricer;
@@ -613,93 +547,20 @@ fn replication_greeks_reprice_with_the_replication_pricer() {
         "the request must price with static replication"
     );
 
-    for (metric, bump) in [
-        (
-            MetricId::ForwardPv01,
-            MarketBump::ForwardCurve {
-                id: inst.forward_curve_id.clone(),
-                spec: BumpSpec::parallel_bp(1.0),
-            },
-        ),
-        (
-            MetricId::Rho,
-            MarketBump::DiscountCurve {
-                id: inst.discount_curve_id.clone(),
-                spec: BumpSpec::parallel_bp(1.0),
-            },
-        ),
+    // Offline Breeden–Litzenberger integration of the piecewise-linear
+    // volatility smile. A 1e-6 strike grid (checked at 2e-6 and 5e-6)
+    // gives USD PV and the separate +1 bp projection and discount changes.
+    assert!((result.value.amount() - 101_852.156_34).abs() < 0.01);
+    for (metric, expected) in [
+        (MetricId::ForwardPv01, 962.316_855_28_f64),
+        (MetricId::Rho, -8.628_242_35),
     ] {
-        let bumped = market.bump([bump]).unwrap();
-        let expected = replication(&bumped) - base;
         let actual = result.measures.get(metric.as_str()).copied().unwrap();
         assert!(
             (actual - expected).abs() <= 0.01 + 1e-6 * expected.abs(),
             "{metric:?} {actual} should equal the replication 1bp reprice {expected}"
         );
     }
-}
-
-/// Independent oracle for the CMS-option vanna (per vol point): the central
-/// difference, under a parallel vol shift, of the Black delta of the
-/// convexity-adjusted forward exactly as the pricer builds it — σ(F) drives the
-/// Hagan convexity adjustment, σ(K) drives the Black payoff. Seasoned periods
-/// carry no vol dependence and are skipped.
-fn vanna_oracle(inst: &CmsOption, market: &MarketContext, as_of: Date) -> f64 {
-    use finstack_quant_core::dates::{DateExt, DayCountContext};
-    use finstack_quant_core::math::special_functions::norm_cdf;
-    use finstack_quant_valuations_rates::cms_option::pricer::convexity_adjustment_with_frequency;
-
-    let disc = market
-        .get_discount(inst.discount_curve_id.as_str())
-        .unwrap();
-    let surface = market.get_surface(inst.vol_surface_id.as_str()).unwrap();
-    let reference = inst.reference_swap();
-    let strike: f64 = inst.strike.to_string().parse().unwrap();
-    let h = 1e-5;
-    let mut expected_vanna = 0.0;
-    for (i, fixing) in inst.fixing_dates.iter().copied().enumerate() {
-        if inst.payment_dates[i] <= as_of || fixing < as_of {
-            continue;
-        }
-        let t = DayCount::Act365F
-            .year_fraction(as_of, fixing, DayCountContext::default())
-            .unwrap();
-        if t <= 1e-6 {
-            continue;
-        }
-        let start = reference.reference_swap_start(fixing).unwrap();
-        let end = start
-            .add_months(inst.cms_tenor.months().expect("month tenor") as i32)
-            .expect("valid date shift");
-        let (forward, _) = reference
-            .forward_rate_and_annuity(market, as_of, start, end)
-            .unwrap();
-        let strike_vol =
-            finstack_quant_models::volatility::get_surface_vol_clamped(&surface, t, strike)
-                .expect("valid volatility lookup");
-        let atm_vol =
-            finstack_quant_models::volatility::get_surface_vol_clamped(&surface, t, forward)
-                .expect("valid volatility lookup");
-        let delta = |shift: f64| {
-            let convexity = convexity_adjustment_with_frequency(
-                atm_vol + shift,
-                t,
-                inst.cms_tenor.to_years_approx(),
-                forward,
-                reference.payments_per_year().unwrap(),
-                (inst.payment_dates[i] - start).whole_days() as f64 / 365.0,
-            );
-            let adjusted = forward + convexity;
-            let sigma = strike_vol + shift;
-            let d1 = ((adjusted / strike).ln() + 0.5 * sigma * sigma * t) / (sigma * t.sqrt());
-            norm_cdf(d1).expect("valid normal variate")
-        };
-        let df = disc.df_on_date(inst.payment_dates[i]).unwrap() / disc.df_on_date(as_of).unwrap();
-        expected_vanna += df * inst.accrual_fractions[i] * (delta(h) - delta(-h)) / (2.0 * h)
-            * 0.01
-            * inst.notional.amount();
-    }
-    expected_vanna
 }
 
 fn vanna_of(inst: &CmsOption, market: &MarketContext, as_of: Date) -> f64 {
@@ -728,7 +589,8 @@ fn vanna_uses_atm_vol_for_convexity_on_skewed_surface() {
     inst.strike = Decimal::try_from(0.02).expect("valid decimal");
 
     let analytical = vanna_of(&inst, &market, as_of);
-    let expected = vanna_oracle(&inst, &market, as_of);
+    // Offline Black delta difference as above, ATM 20% and wing 35%.
+    let expected = -15_952.756_908_933_232_f64;
     assert!(
         (analytical - expected).abs() < 1e-6 * expected.abs(),
         "vanna on a skewed surface must use σ(F) for the convexity term: \
@@ -748,7 +610,7 @@ fn vanna_skips_seasoned_fixed_period() {
 
     let seasoned = vanna_of(&inst, &market, as_of);
 
-    let mut remaining = inst.clone();
+    let mut remaining = inst;
     remaining.fixing_dates.remove(0);
     remaining.payment_dates.remove(0);
     remaining.accrual_fractions.remove(0);
@@ -759,7 +621,8 @@ fn vanna_skips_seasoned_fixed_period() {
         (seasoned - unfixed).abs() < 1e-9 * unfixed.abs(),
         "seasoned vanna {seasoned} must equal the unfixed-period vanna {unfixed}"
     );
-    let expected = vanna_oracle(&inst, &market, as_of);
+    // Same offline delta calculation for the three live optionlets only.
+    let expected = -14_435.718_114_710_422_f64;
     assert!((seasoned - expected).abs() < 1e-6 * expected.abs());
 }
 
@@ -780,10 +643,10 @@ fn test_single_curve_cms_option_dv01_uses_discount_curve_only() {
 
     let knots = vec![
         (0.0, 1.0),
-        (1.0, (-0.03 * 1.0f64).exp()),
-        (5.0, (-0.03 * 5.0f64).exp()),
-        (10.0, (-0.03 * 10.0f64).exp()),
-        (30.0, (-0.03 * 30.0f64).exp()),
+        (1.0, 0.9704455335485082),
+        (5.0, 0.8607079764250578),
+        (10.0, 0.7408182206817179),
+        (30.0, 0.4065696597405991),
     ];
     let discount_curve = DiscountCurve::builder(CurveId::new("USD-OIS"))
         .base_date(as_of)

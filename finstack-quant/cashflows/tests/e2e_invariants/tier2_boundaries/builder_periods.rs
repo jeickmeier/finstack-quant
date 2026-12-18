@@ -1,4 +1,4 @@
-//! Tier 2 boundary, corner-case, error, and proptest invariant tests for Area 5:
+//! Tier 2 boundary, corner-case, error, and invariant tests for Area 5:
 //! Builder, Periods, Day Counts (`ActActIsma`, `Bus252`), Amortization (`LevelPayment`), and Fees.
 
 use finstack_quant_cashflows::builder::{
@@ -18,7 +18,6 @@ use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
-use proptest::prelude::*;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 use time::{Duration, Month};
@@ -278,10 +277,10 @@ fn tier2_builder_level_payment_floating_neg_amort_and_cap_zero_boundaries() {
     let mat = d(2027, Month::January, 1);
 
     // Steep upward curve: ~2% in Y1, jumping to ~35% in Y2 so Y2 interest > Y1 origination PMT!
-    let p_half = (-0.01_f64).exp();
-    let p_1 = (-0.02_f64).exp();
-    let p_1_5 = p_1 * (-0.175_f64).exp();
-    let p_2 = p_1 * (-0.35_f64).exp();
+    let p_half = 0.9900498337491681;
+    let p_1 = 0.9801986733067553;
+    let p_1_5 = 0.8228346580560184;
+    let p_2 = 0.6907343306373547;
     let fwd = ForwardCurve::builder("USD-STEEP")
         .base_date(issue)
         .day_count(DayCount::Thirty360)
@@ -333,28 +332,6 @@ fn tier2_builder_level_payment_floating_neg_amort_and_cap_zero_boundaries() {
         },
     };
 
-    // Analytical annuity PMT helper for semi-annual Thirty360 (yf = 0.5) over n remaining periods
-    // using a held period rate `g = rate * 0.5` or a slice of period rates `gs`.
-    let annuity_pmt = |bal: f64, gs: &[f64], tail: usize, hold_first: bool| -> f64 {
-        let mut d_k = 1.0_f64;
-        let mut sum_d = 0.0_f64;
-        for &g in gs {
-            let eff = if hold_first { gs[0] } else { g };
-            d_k /= 1.0 + eff;
-            sum_d += d_k;
-        }
-        if tail > 0 {
-            let eff = if hold_first {
-                gs[0]
-            } else {
-                *gs.last().expect("last")
-            };
-            let u = 1.0 / (1.0 + eff);
-            sum_d += d_k * u * (1.0 - u.powi(tail as i32)) / (1.0 - u);
-        }
-        bal / sum_d
-    };
-
     // 1. ReamortizeOnReset: ZERO maturity Notional balloon, 4 CFKind::Amortization rows,
     //    and each period's (interest + amortization) matches exact analytical re-amortized PMT!
     let mut b_reamort = CashFlowSchedule::builder();
@@ -384,31 +361,81 @@ fn tier2_builder_level_payment_floating_neg_amort_and_cap_zero_boundaries() {
         mat_notional_reamort.is_empty(),
         "fully amortizing ReamortizeOnReset must leave ZERO maturity Notional balloon"
     );
-    let reamort_coupons: Vec<_> = s_reamort.coupons().collect();
-    let reamort_amorts: Vec<_> = s_reamort
+    let coupons: Vec<_> = s_reamort.coupons().collect();
+    let amorts: Vec<_> = s_reamort
         .get_flows()
         .iter()
         .filter(|f| f.get_kind() == CFKind::Amortization)
         .collect();
-    assert_eq!(reamort_coupons.len(), 4);
-    assert_eq!(reamort_amorts.len(), 4);
-    let gs: Vec<f64> = reamort_coupons
+    let piks: Vec<_> = s_reamort
+        .get_flows()
         .iter()
-        .map(|c| c.get_rate().expect("rate") * 0.5)
+        .filter(|f| f.get_kind() == CFKind::Pik)
         .collect();
-    let mut bal_oracle = 100_000.0_f64;
-    for i in 0..4 {
-        // ARM ReamortizeOnReset holds the current reset rate flat across the remaining periods.
-        let exp_pmt = annuity_pmt(bal_oracle, &gs[i..], 0, true);
-        let got_pmt =
-            reamort_coupons[i].get_amount().amount() + reamort_amorts[i].get_amount().amount();
+    let path = s_reamort.outstanding_by_date().expect("principal path");
+    let references = [
+        (
+            d(2025, Month::July, 1),
+            0.020100334168336113,
+            1005.0167084168057,
+        ),
+        (
+            d(2026, Month::January, 1),
+            0.020100334168336113,
+            757.5186875668752,
+        ),
+        (
+            d(2026, Month::July, 1),
+            0.38249243322471627,
+            9657.930751614635,
+        ),
+        (
+            d(2027, Month::January, 1),
+            0.38249243322471627,
+            5250.424795234394,
+        ),
+    ];
+    assert_eq!(coupons.len(), references.len());
+    for (f, (date, rate, cash)) in coupons.iter().zip(references) {
+        assert_eq!(f.get_date(), date);
         assert!(
-            (got_pmt - exp_pmt).abs() < 1e-4,
-            "ReamortizeOnReset period {i}: got int+amort {got_pmt} vs oracle {exp_pmt}"
+            (f.get_rate().expect("rate") - rate).abs() < 1e-12,
+            "rate at {date} {:?}",
+            f.get_rate()
         );
-        bal_oracle -= reamort_amorts[i].get_amount().amount();
+        assert!(
+            (f.get_amount().amount() - cash).abs() < 1e-6,
+            "interest at {date} {:?}",
+            f.get_amount()
+        );
     }
-    assert!(bal_oracle.abs() < 1e-4);
+    let principal = [
+        (d(2025, Month::July, 1), 24626.25932257505),
+        (d(2026, Month::January, 1), 24873.75734342498),
+        (d(2026, Month::July, 1), 23046.238688809866),
+        (d(2027, Month::January, 1), 27453.744645190105),
+    ];
+    assert_eq!(amorts.len(), principal.len());
+    for (f, (date, cash)) in amorts.iter().zip(principal) {
+        assert_eq!(f.get_date(), date);
+        assert!((f.get_amount().amount() - cash).abs() < 1e-6);
+    }
+    assert!(piks.is_empty());
+    for (date, closing) in [
+        (d(2025, Month::July, 1), 75373.74067742495),
+        (d(2026, Month::January, 1), 50499.983333999975),
+        (d(2026, Month::July, 1), 27453.744645190105),
+    ] {
+        assert!(
+            (finstack_quant_cashflows::builder::outstanding_on(&path, date, 100_000.0) - closing)
+                .abs()
+                < 1e-6
+        );
+    }
+    assert_eq!(
+        path.last().expect("final").1.amount_decimal(),
+        Decimal::ZERO
+    );
 
     // 2. FixedPaymentCapZero: Y1 amortizes at origination 12-period PMT, Y2 interest exceeds PMT
     //    so Y2 has ZERO CFKind::Amortization, and maturity Notional balloon equals exact remaining balance!
@@ -430,32 +457,86 @@ fn tier2_builder_level_payment_floating_neg_amort_and_cap_zero_boundaries() {
             .iter()
             .all(|f| f.get_kind() != CFKind::Pik)
     );
-    let orig_pmt = annuity_pmt(100_000.0, &gs, 8, true);
-    let cap_amorts: Vec<_> = s_cap
+    let coupons: Vec<_> = s_cap.coupons().collect();
+    let amorts: Vec<_> = s_cap
         .get_flows()
         .iter()
         .filter(|f| f.get_kind() == CFKind::Amortization)
         .collect();
+    let piks: Vec<_> = s_cap
+        .get_flows()
+        .iter()
+        .filter(|f| f.get_kind() == CFKind::Pik)
+        .collect();
+    let path = s_cap.outstanding_by_date().expect("principal path");
+    let references = [
+        (
+            d(2025, Month::July, 1),
+            0.020100334168336113,
+            1005.0167084168057,
+        ),
+        (
+            d(2026, Month::January, 1),
+            0.020100334168336113,
+            925.7944710293892,
+        ),
+        (
+            d(2026, Month::July, 1),
+            0.38249243322471627,
+            16094.405775307376,
+        ),
+        (
+            d(2027, Month::January, 1),
+            0.38249243322471627,
+            16094.405775307376,
+        ),
+    ];
+    assert_eq!(coupons.len(), references.len());
+    for (f, (date, rate, cash)) in coupons.iter().zip(references) {
+        assert_eq!(f.get_date(), date);
+        assert!(
+            (f.get_rate().expect("rate") - rate).abs() < 1e-12,
+            "rate at {date} {:?}",
+            f.get_rate()
+        );
+        assert!(
+            (f.get_amount().amount() - cash).abs() < 1e-6,
+            "interest at {date} {:?}",
+            f.get_amount()
+        );
+    }
+    let principal = [
+        (d(2025, Month::July, 1), 7882.678638469067),
+        (d(2026, Month::January, 1), 7961.900875856483),
+    ];
+    assert_eq!(amorts.len(), principal.len());
+    for (f, (date, cash)) in amorts.iter().zip(principal) {
+        assert_eq!(f.get_date(), date);
+        assert!((f.get_amount().amount() - cash).abs() < 1e-6);
+    }
+    assert!(piks.is_empty());
+    for (date, closing) in [
+        (d(2025, Month::July, 1), 92117.32136153094),
+        (d(2026, Month::January, 1), 84155.42048567445),
+        (d(2026, Month::July, 1), 84155.42048567445),
+    ] {
+        assert!(
+            (finstack_quant_cashflows::builder::outstanding_on(&path, date, 100_000.0) - closing)
+                .abs()
+                < 1e-6
+        );
+    }
     assert_eq!(
-        cap_amorts.len(),
-        2,
-        "Y2 rate spike must cap Y2 amortization to 0, leaving only 2 Y1 amortizations"
+        path.last().expect("final").1.amount_decimal(),
+        Decimal::ZERO
     );
-    let cap_coupons: Vec<_> = s_cap.coupons().collect();
-    let y1_p0_pmt = cap_coupons[0].get_amount().amount() + cap_amorts[0].get_amount().amount();
-    let y1_p1_pmt = cap_coupons[1].get_amount().amount() + cap_amorts[1].get_amount().amount();
-    assert!((y1_p0_pmt - orig_pmt).abs() < 1e-4);
-    assert!((y1_p1_pmt - orig_pmt).abs() < 1e-4);
-    let expected_cap_balloon = dec!(100000)
-        - cap_amorts[0].get_amount().amount_decimal()
-        - cap_amorts[1].get_amount().amount_decimal();
-    let cap_balloon: Decimal = s_cap
+    let balloon = s_cap
         .get_flows()
         .iter()
         .filter(|f| f.get_kind() == CFKind::Notional && f.get_date() == mat)
-        .map(|f| f.get_amount().amount_decimal())
-        .sum();
-    assert_eq!(cap_balloon, expected_cap_balloon);
+        .collect::<Vec<_>>();
+    assert_eq!(balloon.len(), 1);
+    assert!((balloon[0].get_amount().amount() - 84155.42048567445).abs() < 1e-6);
 
     // 3. FixedPaymentNegativeAmort: Y2 cash coupon is capped at origination PMT,
     //    and exact `cash_coupon + pik == full_period_interest`!
@@ -471,43 +552,94 @@ fn tier2_builder_level_payment_floating_neg_amort_and_cap_zero_boundaries() {
         })
         .floating_cf(float_spec);
     let s_neg = b_neg.build(Some(&market)).expect("neg amort");
-    let neg_piks: Vec<_> = s_neg
+    let coupons: Vec<_> = s_neg.coupons().collect();
+    let amorts: Vec<_> = s_neg
+        .get_flows()
+        .iter()
+        .filter(|f| f.get_kind() == CFKind::Amortization)
+        .collect();
+    let piks: Vec<_> = s_neg
         .get_flows()
         .iter()
         .filter(|f| f.get_kind() == CFKind::Pik)
         .collect();
-    assert_eq!(
-        neg_piks.len(),
-        2,
-        "both Y2 periods must capitalize PIK shortfall under FixedPaymentNegativeAmort"
-    );
-    let neg_coupons: Vec<_> = s_neg.coupons().collect();
-    let neg_path = s_neg.outstanding_by_date().expect("neg path");
-    for (p_idx, pik_flow) in neg_piks.iter().enumerate() {
-        let coupon = neg_coupons[p_idx + 2];
-        assert_eq!(coupon.get_date(), pik_flow.get_date());
-        // Cash coupon capped at origination PMT!
+    let path = s_neg.outstanding_by_date().expect("principal path");
+    let references = [
+        (
+            d(2025, Month::July, 1),
+            0.020100334168336113,
+            1005.0167084168057,
+        ),
+        (
+            d(2026, Month::January, 1),
+            0.020100334168336113,
+            925.7944710293892,
+        ),
+        (
+            d(2026, Month::July, 1),
+            0.38249243322471627,
+            8887.695346885874,
+        ),
+        (
+            d(2027, Month::January, 1),
+            0.38249243322471627,
+            8887.695346885874,
+        ),
+    ];
+    assert_eq!(coupons.len(), references.len());
+    for (f, (date, rate, cash)) in coupons.iter().zip(references) {
+        assert_eq!(f.get_date(), date);
         assert!(
-            (coupon.get_amount().amount() - orig_pmt).abs() < 1e-4,
-            "Y2 cash coupon must equal origination PMT ({} vs {orig_pmt})",
-            coupon.get_amount().amount()
+            (f.get_rate().expect("rate") - rate).abs() < 1e-12,
+            "rate at {date} {:?}",
+            f.get_rate()
         );
-        // Full interest = opening_bal_before_pik * rate * 0.5 == cash_coupon + pik_delta!
-        let bal_before = neg_path
-            .iter()
-            .rev()
-            .find(|(dt, _)| *dt < coupon.get_date())
-            .expect("prior bal")
-            .1
-            .amount();
-        let expected_full_int = bal_before * coupon.get_rate().expect("rate") * 0.5;
-        let cash_plus_pik = coupon.get_amount().amount()
-            + pik_flow.get_principal_delta().expect("pik delta").amount();
         assert!(
-            (cash_plus_pik - expected_full_int).abs() < 1e-4,
-            "cash + pik ({cash_plus_pik}) must conserve full interest ({expected_full_int})"
+            (f.get_amount().amount() - cash).abs() < 1e-6,
+            "interest at {date} {:?}",
+            f.get_amount()
         );
     }
+    let principal = [
+        (d(2025, Month::July, 1), 7882.678638469067),
+        (d(2026, Month::January, 1), 7961.900875856483),
+    ];
+    assert_eq!(amorts.len(), principal.len());
+    for (f, (date, cash)) in amorts.iter().zip(principal) {
+        assert_eq!(f.get_date(), date);
+        assert!((f.get_amount().amount() - cash).abs() < 1e-6);
+    }
+    let capitalized = [
+        (d(2026, Month::July, 1), 7206.710428421503),
+        (d(2027, Month::January, 1), 8584.966532077942),
+    ];
+    assert_eq!(piks.len(), capitalized.len());
+    for (f, (date, delta)) in piks.iter().zip(capitalized) {
+        assert_eq!(f.get_date(), date);
+        assert!((f.get_principal_delta().expect("PIK principal").amount() - delta).abs() < 1e-6);
+    }
+    for (date, closing) in [
+        (d(2025, Month::July, 1), 92117.32136153094),
+        (d(2026, Month::January, 1), 84155.42048567445),
+        (d(2026, Month::July, 1), 91362.13091409595),
+    ] {
+        assert!(
+            (finstack_quant_cashflows::builder::outstanding_on(&path, date, 100_000.0) - closing)
+                .abs()
+                < 1e-6
+        );
+    }
+    assert_eq!(
+        path.last().expect("final").1.amount_decimal(),
+        Decimal::ZERO
+    );
+    let balloon = s_neg
+        .get_flows()
+        .iter()
+        .filter(|f| f.get_kind() == CFKind::Notional && f.get_date() == mat)
+        .collect::<Vec<_>>();
+    assert_eq!(balloon.len(), 1);
+    assert!((balloon[0].get_amount().amount() - 99947.0974461739).abs() < 1e-6);
 
     // 4. Zero-rate (0.0) LevelPayment + mid-life DDTL draw (+60,000 on Oct 1 2025 between P1 and P2):
     //    P1 (Jul 1) pays 100k / 4 = 25,000 (bal -> 75,000);
@@ -907,7 +1039,7 @@ fn tier2_periods_icma_grid_limit_and_degenerate_inputs() {
     ))
     .expect("ShortFront ISMA");
     assert_eq!(sf_periods.len(), 3);
-    assert!((sf_periods[0].accrual_year_fraction - 59.0 / (2.0 * 182.0)).abs() < 1e-12);
+    assert!((sf_periods[0].accrual_year_fraction - 0.1620879120879121).abs() < 1e-12);
     assert!((sf_periods[1].accrual_year_fraction - 0.5).abs() < 1e-12);
     assert!((sf_periods[2].accrual_year_fraction - 0.5).abs() < 1e-12);
 
@@ -924,7 +1056,7 @@ fn tier2_periods_icma_grid_limit_and_degenerate_inputs() {
     ))
     .expect("LongFront ISMA");
     assert_eq!(lf_periods.len(), 2);
-    let exp_lf = 0.5 * (59.0 / 182.0 + 1.0);
+    let exp_lf = 0.6620879120879121;
     assert!((lf_periods[0].accrual_year_fraction - exp_lf).abs() < 1e-12);
     assert!((lf_periods[1].accrual_year_fraction - 0.5).abs() < 1e-12);
 
@@ -941,7 +1073,7 @@ fn tier2_periods_icma_grid_limit_and_degenerate_inputs() {
     ))
     .expect("ShortBack ISMA");
     assert_eq!(sb_periods.len(), 3);
-    assert!((sb_periods[2].accrual_year_fraction - 61.0 / (2.0 * 183.0)).abs() < 1e-12);
+    assert!((sb_periods[2].accrual_year_fraction - 0.16666666666666666).abs() < 1e-12);
 
     // DayCount::Bus252 without calendar fails; period_accrual out-of-range fails.
     assert_input_err_contains(
@@ -1101,45 +1233,45 @@ fn tier2_fees_extreme_decimal_magnitudes_and_tier_errors() {
     assert_validation_err_contains(evaluate_fee_tiers(&desc, dec!(0.5)), "strictly ascending");
 }
 
-proptest! {
-    #![proptest_config(ProptestConfig::with_cases(64))]
-
-    #[test]
-    fn tier2_proptest_icma_and_contractual_accrual_additivity(
-        dc_idx in 0usize..=6,
-        mid_off in 0i64..=180,
-    ) {
-        let start = d(2024, Month::January, 1);
-        let end = d(2024, Month::July, 1); // spans leap day 2024-02-29 (182 days)
-        let mid = start + Duration::days(mid_off);
-        let cal = calendar_by_id_strict("target2").expect("target2");
-
-        let dcs = [
-            DayCount::Act360,
-            DayCount::Act365F,
-            DayCount::Act365L,
-            DayCount::ActAct,
-            DayCount::ActActIsma,
-            DayCount::Thirty360,
-            DayCount::Bus252,
-        ];
-        let dc = dcs[dc_idx];
-        let ctx = DayCountContext {
-            calendar: Some(cal),
-            frequency: Some(Tenor::semi_annual()),
-            bus_basis: None,
-            coupon_period: Some((start, end)),
-            end_is_termination_date: Some(false),
-        };
-        let left = contractual_accrual(dc, (start, end), start, mid, ctx).expect("left");
-        let right = contractual_accrual(dc, (start, end), mid, end, ctx).expect("right");
-        let full = contractual_accrual(dc, (start, end), start, end, ctx).expect("full");
-
-        prop_assert!(left >= 0.0 && left <= full + 1e-12);
-        prop_assert!(right >= 0.0 && right <= full + 1e-12);
-        prop_assert!(
-            ((left + right) - full).abs() < 1e-12,
-            "additivity mismatch for {dc:?} at mid={mid}: {left} + {right} != {full}"
-        );
+#[test]
+fn tier2_contractual_accrual_leap_period_all_splits() {
+    let start = d(2024, Month::January, 1);
+    let end = d(2024, Month::July, 1);
+    let ctx = DayCountContext {
+        calendar: Some(calendar_by_id_strict("target2").expect("TARGET")),
+        frequency: Some(Tenor::semi_annual()),
+        bus_basis: None,
+        coupon_period: Some((start, end)),
+        end_is_termination_date: Some(false),
+    };
+    let conventions = [
+        (DayCount::Act360, 0.5055555555555555),
+        (DayCount::Act365F, 0.4986301369863014),
+        (DayCount::Act365L, 0.4972677595628415),
+        (DayCount::ActAct, 0.4972677595628415),
+        (DayCount::ActActIsma, 0.5),
+        (DayCount::Thirty360, 0.5),
+        (DayCount::Bus252, 0.5),
+    ];
+    // Independent prefix and remaining accrual fractions at every possible division,
+    // including leap day, both endpoints and the TARGET Easter holidays.
+    let splits = include!("../fixtures/leap_period.in");
+    assert_eq!(splits.len(), 183);
+    for (mid, rows) in splits {
+        assert_eq!(rows.len(), conventions.len());
+        for ((dc, total), (prefix, suffix)) in conventions.into_iter().zip(rows) {
+            for (a, b, expected) in [
+                (start, mid, prefix),
+                (mid, end, suffix),
+                (start, end, total),
+            ] {
+                let accrued =
+                    contractual_accrual(dc, (start, end), a, b, ctx).expect("contractual accrual");
+                assert!(
+                    (accrued - expected).abs() < 1e-12,
+                    "{dc:?} {a} to {b} {accrued} vs {expected}"
+                );
+            }
+        }
     }
 }

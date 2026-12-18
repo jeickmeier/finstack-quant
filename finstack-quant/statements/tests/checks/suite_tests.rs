@@ -294,6 +294,16 @@ fn run_model_evaluates_with_value_forecast_formula_precedence() {
         .unwrap();
 
     assert!(!report.has_errors());
+    assert_eq!(report.results.len(), 1);
+    let check = &report.results[0];
+    assert_eq!(check.check_id, "revenue_positive");
+    assert_eq!(check.outcome, CheckOutcome::Pass);
+    assert_eq!(check.evaluated, 4);
+    let result = Evaluator::new().evaluate(&model).unwrap();
+    // Actuals through Q2 and two successive 5% forecasts from 110.
+    for (quarter, expected) in [(1, 100.), (2, 110.), (3, 115.5), (4, 121.275)] {
+        assert!((result.get("revenue", &q(quarter)).unwrap() - expected).abs() < 1e-12);
+    }
 }
 
 #[test]
@@ -405,13 +415,13 @@ use finstack_quant_statements::checks::{CheckConfig, CheckOutcome};
 use finstack_quant_statements::evaluator::ObservationCutoff;
 use finstack_quant_statements::types::FinancialModelSpec;
 
-/// Assets of 100 against liabilities plus equity of 100 - `gap`.
-fn balance_model(gap: f64) -> FinancialModelSpec {
+/// A single quarter with assets of 100, liabilities of 60 and a quoted equity balance.
+fn balance_model(equity: f64) -> FinancialModelSpec {
     let mut builder = ModelBuilder::new("policy");
     builder.periods("2025Q1..Q1", None).unwrap();
     builder.value("assets", &[(q(1), s(100.0))]);
     builder.value("liabilities", &[(q(1), s(60.0))]);
-    builder.value("equity", &[(q(1), s(40.0 - gap))]);
+    builder.value("equity", &[(q(1), s(equity))]);
     builder.build().unwrap()
 }
 
@@ -461,7 +471,7 @@ fn identity_tolerance_is_zero_unless_stated_and_inclusive_at_the_allowance() {
             .unwrap()
     };
     // A gap of 0.5: exact comparison fails.
-    let model = balance_model(0.5);
+    let model = balance_model(39.5);
     assert_eq!(
         run(&model, &suite(CheckConfig::default())).outcome,
         CheckOutcome::Fail
@@ -514,7 +524,7 @@ fn identity_tolerance_is_zero_unless_stated_and_inclusive_at_the_allowance() {
     assert_eq!(run(&model, &overridden).outcome, CheckOutcome::Fail);
     // An exactly balanced sheet passes with no tolerance at all.
     assert_eq!(
-        run(&balance_model(0.0), &suite(CheckConfig::default())).outcome,
+        run(&balance_model(40.0), &suite(CheckConfig::default())).outcome,
         CheckOutcome::Pass
     );
 }
@@ -523,7 +533,7 @@ fn identity_tolerance_is_zero_unless_stated_and_inclusive_at_the_allowance() {
 /// unevaluated: a pass requires evaluated work.
 #[test]
 fn a_suite_with_no_evaluated_work_is_unevaluated() {
-    let model = balance_model(0.0);
+    let model = balance_model(40.0);
     let empty = CheckSuite::builder("empty").build().unwrap();
     let report = run(&model, &empty);
     assert_eq!(report.outcome, CheckOutcome::Unevaluated);
@@ -548,7 +558,7 @@ fn a_suite_with_no_evaluated_work_is_unevaluated() {
 /// is the one an unfiltered run gives.
 #[test]
 fn filters_hide_advisories_but_not_failures_or_coverage() {
-    let model = balance_model(0.5);
+    let model = balance_model(39.5);
     let suite = |config: CheckConfig| {
         CheckSuite::builder("filters")
             .add_check(balance_check())
@@ -581,11 +591,21 @@ fn filters_hide_advisories_but_not_failures_or_coverage() {
     );
     assert_eq!(outcomes(&filtered), outcomes(&unfiltered));
     assert_eq!(filtered.outcome, CheckOutcome::Fail);
-    assert_eq!(filtered.summary, {
-        let mut summary = unfiltered.summary.clone();
-        summary.warnings -= 1;
-        summary
-    });
+    for (summary, warnings) in [(&unfiltered.summary, 2), (&filtered.summary, 1)] {
+        assert_eq!(
+            *summary,
+            finstack_quant_statements::checks::CheckSummary {
+                total_checks: 3,
+                passed: 1,
+                failed: 1,
+                incomplete: 1,
+                unevaluated: 0,
+                errors: 1,
+                warnings,
+                infos: 0,
+            }
+        );
+    }
     // The advisory warning is hidden; the error, the coverage finding and
     // the recorded comparison are not.
     assert_eq!(unfiltered.results[1].findings.len(), 1);
@@ -636,7 +656,7 @@ fn check_identifiers_are_unique_and_merges_are_compatible() {
         .unwrap();
     let merged = left.merge(right).unwrap();
     assert_eq!(merged.check_ids(), ["b", "a", "c"]);
-    let report = run(&balance_model(0.0), &merged);
+    let report = run(&balance_model(40.0), &merged);
     let order: Vec<&str> = report.results.iter().map(|r| r.check_id.as_str()).collect();
     assert_eq!(order, ["b", "a", "c"]);
 
@@ -662,7 +682,7 @@ fn check_identifiers_are_unique_and_merges_are_compatible() {
 /// under the requested cutoff.
 #[test]
 fn supplied_results_need_verified_provenance() {
-    let model = balance_model(0.0);
+    let model = balance_model(40.0);
     let suite = CheckSuite::builder("provenance")
         .add_check(balance_check())
         .build()
@@ -690,7 +710,7 @@ fn supplied_results_need_verified_provenance() {
     assert!(rejected(&model, &full, &stripped).contains("no provenance"));
     assert!(suite.run(&model, &stripped).is_err());
     // Another model's content.
-    assert!(rejected(&balance_model(0.5), &full, &results).contains("model content"));
+    assert!(rejected(&balance_model(39.5), &full, &results).contains("model content"));
     // A tampered run identity.
     let mut tampered = results.clone();
     tampered.provenance.as_mut().unwrap().run_id = "sha256:00".into();
@@ -716,14 +736,14 @@ fn a_configured_suite_runs_at_single_run_finalization() {
     };
     let balanced = Evaluator::new()
         .with_checks(suite())
-        .evaluate(&balance_model(0.0))
+        .evaluate(&balance_model(40.0))
         .unwrap();
     let report = balanced.check_report.as_ref().unwrap();
     assert_eq!(report.outcome, CheckOutcome::Pass);
     assert_eq!(report.results[0].comparisons[0].tolerance.value(), 0.0);
     let off = Evaluator::new()
         .with_checks(suite())
-        .evaluate(&balance_model(0.005))
+        .evaluate(&balance_model(39.995))
         .unwrap();
     assert_eq!(off.check_report.unwrap().outcome, CheckOutcome::Fail);
 }

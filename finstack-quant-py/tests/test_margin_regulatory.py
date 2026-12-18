@@ -144,13 +144,17 @@ def test_sa_ccr_engine_returns_typed_result() -> None:
     result = SaCcrEngine().calculate_ead([trade], unmargined_config())
 
     assert isinstance(result, EadResult)
-    assert result.ead == pytest.approx(result.alpha * (result.rc + result.pfe))
+    # CRE52. 1826 ACT/365F days, 50 bp supervisory factor,
+    # uncapped duration 4.42611789321023, unmargined USD exposure.
+    assert result.rc == 10000.0
+    assert result.pfe == pytest.approx(22130.589466051133, abs=1e-7)
+    assert result.ead == pytest.approx(44982.825252471586, abs=1e-7)
     # Fields the old (rc, pfe, ead) tuple dropped entirely.
     assert result.alpha == pytest.approx(1.4)
-    assert result.multiplier > 0.0
-    assert result.maturity_factor > 0.0
-    assert result.add_on_aggregate > 0.0
-    assert result.add_on_by_asset_class["interest_rate"] == pytest.approx(result.add_on_aggregate)
+    assert result.multiplier == 1.0
+    assert result.maturity_factor == 1.0
+    assert result.add_on_aggregate == pytest.approx(22130.589466051133, abs=1e-7)
+    assert result.add_on_by_asset_class == pytest.approx({"interest_rate": 22130.589466051133}, abs=1e-7)
 
 
 def test_ead_result_wire_and_frame_surfaces() -> None:
@@ -206,13 +210,13 @@ def test_frtb_sba_engine_returns_typed_result() -> None:
     result = FrtbSbaEngine().calculate(sample_sensitivities())
 
     assert isinstance(result, FrtbSbaResult)
-    assert result.total > 0.0
-    assert result.rrao > 0.0
-    assert result.drc >= 0.0
+    # MAR21 USD 5Y at 1.1, equity bucket 1 at 55 and 1% residual risk.
+    assert result.total == pytest.approx(737500.0)
+    assert result.rrao == pytest.approx(50000.0)
+    assert result.drc == 0.0
     assert result.binding_scenario in {"low", "medium", "high"}
-    assert set(result.scenario_charges) <= {"low", "medium", "high"}
-    assert result.delta_by_risk_class["girr"] > 0.0
-    assert result.delta_by_risk_class["equity"] > 0.0
+    assert result.scenario_charges == pytest.approx({"low": 687500.0, "medium": 687500.0, "high": 687500.0})
+    assert result.delta_by_risk_class == pytest.approx({"girr": 27500.0, "equity": 660000.0})
 
 
 def test_frtb_sba_result_wire_and_frame_surfaces() -> None:
@@ -350,7 +354,7 @@ def test_frtb_sensitivities_adders_and_dataframe_round_trip() -> None:
         "pnl_adjustment": 0.0,
     })
     charged = FrtbSbaEngine().calculate(sens)
-    assert charged.drc > 0.0
+    assert charged.drc == pytest.approx(22500.0)  # MAR22, 75% LGD and 3% A rating.
     with_drc = FrtbSensitivities.from_dataframe(sens.to_arrow(), "USD")
     assert with_drc.to_json() == sens.to_json()
 
@@ -366,7 +370,8 @@ def test_frtb_basis_repo_and_option_categories_round_trip() -> None:
     sens.add_commodity_delta("WTI", 2, "1Y", "Houston", -100.0)
     sens.add_equity_repo_delta("ACME", 3, 1_000.0)
     assert FrtbSensitivities.from_dataframe(sens.to_polars(), "USD").to_json() == sens.to_json()
-    assert FrtbSbaEngine().calculate(sens).total > 0
+    # Low correlation 0.998 on both offsets, plus equity repo weight 0.45.
+    assert FrtbSbaEngine().calculate(sens).total == pytest.approx(702.9822128134705, abs=1e-8)
     option = SaCcrTrade(
         trade_id="OPT",
         asset_class="equity",

@@ -57,8 +57,7 @@ def forward_curve(curve: ForwardCurve, *, ax: Axes | None = None) -> Axes:
     >>> from finstack_quant.reporting import plots
     >>> curve = ForwardCurve.flat("USD-SOFR", "2025-01-01", 0.04, "act_360")
     >>> ax = plots.forward_curve(curve, ax=Figure().subplots())
-    >>> round(float(ax.lines[0].get_ydata()[0]), 4)
-    0.04
+    >>> assert abs(ax.lines[0].get_ydata()[0] - 0.04) < 1e-12
     """
     import numpy as np
 
@@ -116,8 +115,7 @@ def inflation_curve(curve: InflationCurve, *, ax: Axes | None = None) -> Axes:
     ...     extrapolation="extend",
     ... )
     >>> ax = plots.inflation_curve(cpi, ax=Figure().subplots())
-    >>> round(float(ax.lines[0].get_ydata()[0]), 4)
-    0.02
+    >>> assert abs(ax.lines[0].get_ydata()[0] - 0.02) < 1e-12
     """
     times = [t for t in curve.knots if t > 0]
     if not times:

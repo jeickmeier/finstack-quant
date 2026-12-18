@@ -8,14 +8,14 @@
         {
           "metric": "embedded_option_value",
           "reason": "The captured S23 yields do not determine the discount factors between pillars or the full OAS lattice conventions.",
-          "evidence": "The unrounded May 1 holder value is approximately USD -19504.69 versus USD -19800 from the May 5 OAS1 settlement display on USD 1 million face.",
-          "max_abs_diff": 300.0
+          "evidence": "On the unadjusted coupon schedule the unrounded May 1 holder value is approximately USD -19533.71 versus USD -19800 from the May 5 OAS1 settlement display on USD 1 million face.",
+          "max_abs_diff": 266.3
         },
         {
           "metric": "option_free_ytm",
           "reason": "The dated S23 discount factors, spread compounding and full exercise conventions underlying the OAS1 screen are unavailable.",
-          "evidence": "At the same solved OAS the straight bond has yield 8.822193% versus the 8.815% OAS1 option-free yield.",
-          "max_abs_diff": 7.1928e-05
+          "evidence": "At the same solved OAS the straight bond on the unadjusted coupon schedule has yield 8.82160% versus the 8.815% OAS1 option-free yield.",
+          "max_abs_diff": 6.599e-05
         }
       ]
     },

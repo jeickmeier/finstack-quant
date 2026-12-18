@@ -29,32 +29,30 @@
 //!
 //! # Usage
 //!
-//! ```no_run
+//! ```rust
+//! # use finstack_quant_core::{currency::Currency, config::FinstackConfig};
+//! # use finstack_quant_core::market_data::{context::MarketContext, scalars::MarketScalar};
+//! # use finstack_quant_valuations::instruments::equity::spot::Equity;
+//! # use finstack_quant_portfolio::{Portfolio, position::{Position,PositionUnit},types::Entity};
+//! # use time::macros::date;
+//! # use std::sync::Arc;
+//! # fn main() -> Result<(),Box<dyn std::error::Error>> {
+//! let as_of = date!(2025-11-20);
+//! let equity = Equity::new("ABC","ABC",Currency::USD).with_spot_id("ABC");
+//! let lot = Position::new("lot","fund","ABC",Arc::new(equity),2.,PositionUnit::Units)?;
+//! let portfolio = Portfolio::builder("desk").as_of(as_of)
+//!     .base_currency(Currency::USD).entity(Entity::new("fund"))
+//!     .position(lot).build()?;
+//! # let usd = finstack_quant_core::market_data::term_structures::DiscountCurve::flat(
+//! #     "USD", as_of, 0.03, finstack_quant_core::dates::DayCount::Act365F)?;
+//! let market = MarketContext::new().insert(usd)?.insert_price("ABC",MarketScalar::unitless(100.)?);
 //! use finstack_quant_portfolio::margin::portfolio_margin;
-//! use finstack_quant_core::market_data::context::MarketContext;
-//! use finstack_quant_portfolio::Portfolio;
-//! use time::macros::date;
-//!
-//! # fn main() -> finstack_quant_portfolio::Result<()> {
-//! # let portfolio: Portfolio = unimplemented!("Provide your portfolio");
-//! # let market: MarketContext = unimplemented!("Provide market context");
-//! let as_of = date!(2025-11-21);
-//!
-//! // One call groups positions into netting sets and calculates margin.
-//! let margin_results = portfolio_margin(
-//!     &portfolio,
-//!     &market,
-//!     as_of,
-//!     &finstack_quant_core::FxHashMap::default(),
-//! )?;
-//!
-//! // Get margin by netting set
-//! for (netting_set, margin) in &margin_results.by_netting_set {
-//!     println!(
-//!         "{:?}: IM={:?}, VM={:?}",
-//!         netting_set, margin.initial_margin, margin.variation_margin
-//!     );
-//! }
+//! // An outright cash equity lot has no derivatives margin agreement.
+//! let margins = portfolio_margin(&portfolio,&market,as_of,&Default::default())?;
+//! assert_eq!(margins.total_positions,1);
+//! assert_eq!(margins.positions_without_margin,1);
+//! assert_eq!(margins.total_initial_margin.amount(),0.);
+//! assert_eq!(margins.total_variation_margin.amount(),0.);
 //! # Ok(())
 //! # }
 //! ```

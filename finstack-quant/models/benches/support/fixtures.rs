@@ -9,9 +9,7 @@
 #![allow(clippy::expect_used)]
 #![allow(dead_code)]
 
-use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::time_grid::TimeGrid;
-use finstack_quant_core::money::Money;
 use finstack_quant_core::types::BarrierType;
 use finstack_quant_models::monte_carlo::discretization::euler::EulerMaruyama;
 use finstack_quant_models::monte_carlo::discretization::exact::{ExactGbm, ExactMultiGbm};
@@ -39,7 +37,6 @@ use finstack_quant_models::monte_carlo::process::schwartz_smith::{
     SchwartzSmithParams, SchwartzSmithProcess,
 };
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
-use finstack_quant_models::monte_carlo::traits::{PathState, Payoff};
 use finstack_quant_models::types::OptionType;
 
 pub const SPOT: f64 = 100.0;
@@ -78,7 +75,7 @@ pub fn cir() -> CirProcess {
 
 pub fn schwartz_smith() -> SchwartzSmithProcess {
     let params = SchwartzSmithParams::new(1.5, 0.3, 0.02, 0.15, SS_RHO).expect("valid SS");
-    SchwartzSmithProcess::new(params, 0.0, SPOT.ln())
+    SchwartzSmithProcess::from_spot(params, SPOT, Some(0.0)).expect("Schwartz-Smith spot")
 }
 
 pub fn european_call(num_steps: usize) -> European {
@@ -166,7 +163,7 @@ pub fn philox() -> PhiloxRng {
 }
 
 pub fn discount() -> f64 {
-    (-RATE).exp()
+    0.951_229_424_500_714
 }
 
 /// Equicorrelated multi-asset GBM with exact correlated log steps.
@@ -212,45 +209,6 @@ pub fn lmm_process(num_forwards: usize) -> LmmProcess {
         initial_forwards: forwards,
     };
     LmmProcess::new(params)
-}
-
-/// Caplet-style payoff on the first LMM forward (`spot_0`).
-#[derive(Clone)]
-pub struct IndexedSpotCall {
-    strike: f64,
-    maturity_step: usize,
-    last: f64,
-}
-
-impl IndexedSpotCall {
-    pub fn new(strike: f64, maturity_step: usize) -> Self {
-        Self {
-            strike,
-            maturity_step,
-            last: 0.0,
-        }
-    }
-}
-
-impl Payoff for IndexedSpotCall {
-    fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
-        if state.step == self.maturity_step {
-            self.last = state.get("spot_0").unwrap_or(0.0);
-        }
-        Ok(())
-    }
-
-    fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-        Ok(Money::new((self.last - self.strike).max(0.0), currency).expect("valid money fixture"))
-    }
-
-    fn reset(&mut self) {
-        self.last = 0.0;
-    }
-
-    fn max_event_step(&self) -> Option<usize> {
-        Some(self.maturity_step)
-    }
 }
 
 pub fn exact_gbm() -> ExactGbm {

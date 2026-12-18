@@ -667,7 +667,10 @@ fn equality(
 ///     &[0.0,1.0,1.0,0.0,0.0,1.0], 2,
 ///     &[0.05,0.02,0.01], &[0.6,0.3,0.1],
 /// )?;
-/// assert!((0.3*fit[0]+0.7*fit[1]-0.037).abs() < 1e-12);
+/// // Direct solution of the constrained normal equations.
+/// assert_eq!(fit.len(), 2);
+/// assert!((fit[0] - 0.028955223880597014).abs() < 1e-12);
+/// assert!((fit[1] - 0.04044776119402985).abs() < 1e-12);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn constrained_least_squares(

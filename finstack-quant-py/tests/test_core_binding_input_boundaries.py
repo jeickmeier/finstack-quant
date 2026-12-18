@@ -30,7 +30,7 @@ def matrix_layout(values: list[list[float]], layout: str) -> npt.NDArray[np.floa
 def test_triangular_operations_preserve_logical_matrix_order(layout: str) -> None:
     lower = matrix_layout([[1.0, 0.0], [2.0, 3.0]], layout)
     assert linalg.apply_lower_triangular(lower, [4.0, 5.0]) == pytest.approx([4.0, 23.0])
-    assert linalg.cholesky_solve(lower, [1.0, 1.0]) == pytest.approx([11.0 / 9.0, -1.0 / 9.0])
+    assert linalg.cholesky_solve(lower, [1.0, 1.0]) == pytest.approx([1.2222222222222223, -0.1111111111111111])
 
 
 @pytest.mark.parametrize("layout", ["c", "fortran", "transpose", "strided", "reversed"])
@@ -109,12 +109,16 @@ def test_pairwise_statistic_array_inputs_preserve_strides(function: str) -> None
 
 def test_ohlc_array_inputs_match_list_semantics() -> None:
     opening = np.array([100.0, 101.0, 103.0, 102.0])[::-1]
-    high, low, close = opening + 2.0, opening - 2.0, opening + 1.0
+    high = np.array([104.0, 105.0, 103.0, 102.0])
+    low = np.array([100.0, 101.0, 99.0, 98.0])
+    close = np.array([103.0, 104.0, 102.0, 101.0])
     actual = stats.realized_variance_ohlc(opening, high, low, close, previous_close=100.0)
-    expected = stats.realized_variance_ohlc(
+    from_lists = stats.realized_variance_ohlc(
         opening.tolist(), high.tolist(), low.tolist(), close.tolist(), previous_close=100.0
     )
-    assert actual == pytest.approx(expected)
+    # NumPy sample variances and Rogers-Satchell range, Yang-Zhang annualization.
+    assert actual == pytest.approx(0.29438974497605097, abs=1e-13)
+    assert from_lists == pytest.approx(0.29438974497605097, abs=1e-13)
 
 
 @pytest.mark.parametrize("data", [np.ones((2, 2)), np.array(1.0), [[1.0]], ["invalid"]])
@@ -139,12 +143,16 @@ def test_statistics_keep_empty_and_non_finite_policies_in_rust() -> None:
 
 
 def test_mean_preserves_small_terms_after_large_values_cancel() -> None:
-    for residual in (1e-20, -1e-12, 4.0):
+    for residual, expected in [
+        (1e-20, 3.3333333333333333e-21),
+        (-1e-12, -3.3333333333333334e-13),
+        (4.0, 1.3333333333333333),
+    ]:
         sample = np.array([1e308, -1e308, residual])
         for shift in range(3):
             values = np.roll(sample, shift)
-            assert stats.mean(values) == residual / 3.0
-            assert stats.mean(values[::-1].tolist()) == residual / 3.0
+            assert stats.mean(values) == expected
+            assert stats.mean(values[::-1].tolist()) == expected
     assert stats.mean([1e308, 1e308]) == 1e308
 
 
@@ -172,14 +180,16 @@ def test_flat_curves_reject_non_real_rates(curve_name: str, value: object) -> No
 
 
 @pytest.mark.parametrize("curve_name", ["DiscountCurve", "ForwardCurve"])
-@pytest.mark.parametrize("rate", [-0.01, 0, np.float64(0.04), 2.0])
-def test_flat_curves_preserve_real_rate_domain(curve_name: str, rate: float) -> None:
-    import math
+@pytest.mark.parametrize(
+    ("rate", "expected_df"),
+    [(-0.01, 1.010050167084168), (0, 1.0), (np.float64(0.04), 0.9607894391523232), (2.0, 0.1353352832366127)],
+)
+def test_flat_curves_preserve_real_rate_domain(curve_name: str, rate: float, expected_df: float) -> None:
 
     from finstack_quant.core import market_data
 
     curve = getattr(market_data, curve_name).flat("D", "2025-01-01", rate, "act_365f")
-    assert curve.df(1.0) == pytest.approx(math.exp(-rate), rel=1e-14)
+    assert curve.df(1.0) == pytest.approx(expected_df, rel=1e-14)
 
 
 def test_symmetric_eigen_reports_output_overflow_as_runtime_error() -> None:
@@ -187,10 +197,21 @@ def test_symmetric_eigen_reports_output_overflow_as_runtime_error() -> None:
         linalg.symmetric_eigen([[1e308, 9e307], [9e307, 1e308]])
 
 
-@pytest.mark.parametrize("scale", [1e-300, 1.0, 1e307])
-def test_symmetric_eigen_preserves_finite_eigenpairs_at_extreme_scales(scale: float) -> None:
-    values, vectors = linalg.symmetric_eigen([[scale, 0.9 * scale], [0.9 * scale, scale]])
-    assert sorted(value / scale for value in values) == pytest.approx([0.1, 1.9], abs=1e-14)
+# Equal-diagonal 2x2 matrices with symmetric and antisymmetric modes.
+# Each absolute tolerance allows 1e-14 of that matrix's diagonal entry.
+@pytest.mark.parametrize(
+    ("scale", "off", "expected", "tolerance"),
+    [
+        (1e-300, 9e-301, [1e-301, 1.9e-300], 1e-314),
+        (1.0, 0.9, [0.1, 1.9], 1e-14),
+        (1e307, 9e306, [1e306, 1.9e307], 1e293),
+    ],
+)
+def test_symmetric_eigen_preserves_finite_eigenpairs_at_extreme_scales(
+    scale: float, off: float, expected: list[float], tolerance: float
+) -> None:
+    values, vectors = linalg.symmetric_eigen([[scale, off], [off, scale]])
+    assert sorted(values) == pytest.approx(expected, abs=tolerance)
     assert np.isfinite(vectors).all()
 
 
@@ -303,9 +324,16 @@ def test_real_inputs_reject_boolean_scalars(flag: bool | np.bool_) -> None:
     assert special_functions.norm_cdf(0) == special_functions.norm_cdf(np.float64(0)) == 0.5
 
 
-@pytest.mark.parametrize("value", [1, 0.025, np.int64(1), np.float64(0.025)])
-def test_real_inputs_preserve_integer_and_fractional_values(value: float) -> None:
-    import math
+@pytest.mark.parametrize(
+    ("value", "expected_df"),
+    [
+        (1, 0.36787944117144233),
+        (0.025, 0.9753099120283326),
+        (np.int64(1), 0.36787944117144233),
+        (np.float64(0.025), 0.9753099120283326),
+    ],
+)
+def test_real_inputs_preserve_integer_and_fractional_values(value: float, expected_df: float) -> None:
 
     from finstack_quant.core.cashflow import CashFlowAccrual
     from finstack_quant.core.config import ToleranceConfig
@@ -324,7 +352,7 @@ def test_real_inputs_preserve_integer_and_fractional_values(value: float) -> Non
     forward = ForwardCurve.from_zero_rates(
         "F", base, [(1.0, value), (2.0, value)], "continuous", "act_365f", "linear", "flat"
     )
-    assert forward.df(1.0) == pytest.approx(math.exp(-value))
+    assert forward.df(1.0) == pytest.approx(expected_df)
     accrual = CashFlowAccrual(base, "2025-04-02", DayCount.ACT_360, DayCountContext(), value)
     assert accrual.projected_index_rate == value
     assert ToleranceConfig(value).generic_epsilon == value
@@ -367,7 +395,7 @@ def test_dated_price_curve_requires_distinct_bus_252_times() -> None:
     with pytest.raises(ValueError, match="strictly increasing"):
         from_dates([("2025-01-04", 1.0), ("2025-01-05", 2.0)], calendar_id="nyse")
     curve = from_dates(points, calendar_id="nyse")
-    assert list(curve.knots) == [0.0, 20 / 252]
+    assert list(curve.knots) == [0.0, 0.07936507936507936]
 
 
 def test_fx_surface_pair_parsing_respects_rust_spelling() -> None:

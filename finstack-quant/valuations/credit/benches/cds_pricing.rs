@@ -67,10 +67,10 @@ fn create_market() -> MarketContext {
         .base_date(base)
         .recovery_rate(STANDARD_RECOVERY_SENIOR)
         .knots([
-            (1.0, 0.0100 / 0.60),
-            (3.0, 0.0110 / 0.60),
-            (5.0, 0.0120 / 0.60),
-            (10.0, 0.0150 / 0.60),
+            (1.0, 0.016_666_666_666_666_666),
+            (3.0, 0.018_333_333_333_333_333),
+            (5.0, 0.02),
+            (10.0, 0.025),
         ])
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .build()

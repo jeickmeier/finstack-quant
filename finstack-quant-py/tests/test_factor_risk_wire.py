@@ -42,12 +42,58 @@ DECOMPOSITION_KEYS = [
     "var_contributions",
 ]
 
-
-def _scenario_pnls(n_scenarios: int = 20) -> list[list[float]]:
-    return [
-        [float(i - n_scenarios // 2) for i in range(n_scenarios)],
-        [(i - n_scenarios // 2) / 2.0 for i in range(n_scenarios)],
-    ]
+HISTORICAL_PNLS = [
+    [-10.0, -9.0, -8.0, -7.0, -6.0, -5.0, -4.0, -3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0],
+    [-5.0, -4.5, -4.0, -3.5, -3.0, -2.5, -2.0, -1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5],
+]
+LONG_HISTORY = [
+    [
+        -20.0,
+        -19.0,
+        -18.0,
+        -17.0,
+        -16.0,
+        -15.0,
+        -14.0,
+        -13.0,
+        -12.0,
+        -11.0,
+        *HISTORICAL_PNLS[0],
+        10.0,
+        11.0,
+        12.0,
+        13.0,
+        14.0,
+        15.0,
+        16.0,
+        17.0,
+        18.0,
+        19.0,
+    ],
+    [
+        -10.0,
+        -9.5,
+        -9.0,
+        -8.5,
+        -8.0,
+        -7.5,
+        -7.0,
+        -6.5,
+        -6.0,
+        -5.5,
+        *HISTORICAL_PNLS[1],
+        5.0,
+        5.5,
+        6.0,
+        6.5,
+        7.0,
+        7.5,
+        8.0,
+        8.5,
+        9.0,
+        9.5,
+    ],
+]
 
 
 def test_parametric_var_decomposition_wire_shape_matches_wasm() -> None:
@@ -68,7 +114,9 @@ def test_parametric_var_decomposition_wire_shape_matches_wasm() -> None:
     assert sorted(doc["es_contributions"][0]) == ["component_es", "marginal_es", "position_id", "relative_es"]
     assert doc["confidence"] == 0.95
     assert doc["method"] == "parametric"
+    # Gaussian quantile and lower-tail mean with variance 0.0336.
     assert doc["portfolio_var"] == pytest.approx(PARAMETRIC_VAR_95, abs=1e-12)
+    assert doc["portfolio_es"] == pytest.approx(-0.3781015030943066, abs=1e-12)
     assert doc["var_contributions"][0]["incremental_var"] is None
 
     explicit = position_risk_report({
@@ -82,7 +130,11 @@ def test_parametric_var_decomposition_wire_shape_matches_wasm() -> None:
         },
     }).decomposition
     assert explicit.confidence == 0.99
-    assert explicit.var_contributions[0].incremental_var is not None
+    assert explicit.portfolio_var == pytest.approx(-0.42642660902366986, abs=1e-12)
+    assert explicit.portfolio_es == pytest.approx(-0.4885418363202947, abs=1e-12)
+    # Removing either leg leaves volatility 0.12.
+    for row in explicit.var_contributions:
+        assert row.incremental_var == pytest.approx(-0.147264864138769, abs=1e-12)
 
 
 def test_position_risk_request_rejects_unknown_fields() -> None:
@@ -92,7 +144,7 @@ def test_position_risk_request_rejects_unknown_fields() -> None:
 
 
 def test_historical_decomposition_has_es_rows_and_explicit_confidence() -> None:
-    pnls = _scenario_pnls()
+    pnls = HISTORICAL_PNLS
     result = position_risk_report({
         "position_ids": VAR_IDS,
         "confidence": 0.9,
@@ -103,24 +155,29 @@ def test_historical_decomposition_has_es_rows_and_explicit_confidence() -> None:
     assert doc["method"] == "historical"
     assert len(doc["es_contributions"]) == 2
     assert doc["euler_residual"] is None
-    # Two tail scenarios at 95% need at least 40 scenarios.
-    longer = _scenario_pnls(40)
-    assert (
-        position_risk_report({
-            "position_ids": VAR_IDS,
-            "confidence": 0.95,
-            "source": {"kind": "historical", "pnls": longer},
-        }).decomposition.confidence
-        == 0.95
-    )
+    # The first two observations fall in the tail at each confidence.
+    assert doc["portfolio_var"] == -13.5
+    assert doc["portfolio_es"] == -14.25
+    assert [row["component_es"] for row in doc["es_contributions"]] == [-9.5, -4.75]
+    longer = position_risk_report({
+        "position_ids": VAR_IDS,
+        "confidence": 0.95,
+        "source": {"kind": "historical", "pnls": LONG_HISTORY},
+    }).decomposition
+    assert longer.confidence == 0.95
+    assert longer.portfolio_var == -28.5
+    assert longer.portfolio_es == -29.25
+    assert [row.component_es for row in longer.es_contributions] == [-19.5, -9.75]
 
 
 def test_tied_tail_preserves_offsetting_position_means() -> None:
-    a = [1e16, -1e16 + 2.0] + [0.0] * 38
+    flat = [0.0] * 38
+    a = [1e16, -9_999_999_999_999_998.0, *flat]
+    b = [-1e16, 9_999_999_999_999_998.0, *flat]
     risk = position_risk_report({
         "position_ids": ["a", "fee", "b"],
         "confidence": 0.95,
-        "source": {"kind": "historical", "pnls": [a, [-1.0] * 40, [-x for x in a]]},
+        "source": {"kind": "historical", "pnls": [a, [-1.0] * 40, b]},
     }).decomposition
     assert risk.portfolio_var == risk.portfolio_es == -1.0
     assert [row.component_es for row in risk.es_contributions] == [0.05, -1.0, -0.05]
@@ -128,7 +185,7 @@ def test_tied_tail_preserves_offsetting_position_means() -> None:
 
 def test_scenario_major_pnls_are_rejected_like_wasm() -> None:
     """Only the Rust position-major layout is read; no orientation guessing."""
-    pnls = _scenario_pnls()
+    pnls = HISTORICAL_PNLS
     scenario_major = [[a, b] for a, b in zip(pnls[0], pnls[1], strict=True)]
     with pytest.raises(ValueError, match="must have 2 rows, got 20"):
         position_risk_report({
@@ -141,7 +198,7 @@ def test_scenario_major_pnls_are_rejected_like_wasm() -> None:
 
 
 def test_stress_attribution_requires_confidence() -> None:
-    pnls = _scenario_pnls(40)
+    pnls = LONG_HISTORY
     with pytest.raises(TypeError, match="confidence"):
         build_stress_attribution(VAR_IDS, pnls)
 
@@ -224,7 +281,7 @@ def test_duplicate_position_ids_are_rejected(method: str, budgeted: bool, bad_id
         "position_ids": ["A", bad_id],
         "confidence": 0.9,
         "source": (
-            {"kind": "historical", "pnls": _scenario_pnls()}
+            {"kind": "historical", "pnls": HISTORICAL_PNLS}
             if method == "historical"
             else {"kind": "parametric", "weights": [1, 2], "covariance": [[1, 0], [0, 1]]}
         ),
@@ -259,7 +316,7 @@ def test_restore_requires_one_position_axis_across_budget_stress_and_decompositi
     report = position_risk_report({
         "position_ids": VAR_IDS,
         "confidence": 0.9,
-        "source": {"kind": "historical", "pnls": _scenario_pnls()[::-1]},
+        "source": {"kind": "historical", "pnls": HISTORICAL_PNLS[::-1]},
         "budget": {"targets": [0.5, 0.5], "utilization_threshold": 1.2},
     })
     # Contributions are ranked by magnitude and need not have the P&L column order.
@@ -289,7 +346,7 @@ def test_nonfinite_risk_authoring_is_rejected(invalid: float) -> None:
 
     from finstack_quant.models.factor.risk import PositionRiskBudget, PositionRiskRequest, PositionRiskSource
 
-    source = PositionRiskSource.historical(_scenario_pnls())
+    source = PositionRiskSource.historical(HISTORICAL_PNLS)
     budget = PositionRiskBudget([0.5, 0.5], utilization_threshold=1.2)
     request = PositionRiskRequest(VAR_IDS, source, confidence=0.9, budget=budget)
     restored = pickle.loads(pickle.dumps(request))  # noqa: S301
@@ -314,7 +371,7 @@ def test_nonfinite_risk_authoring_is_rejected(invalid: float) -> None:
 def test_report_requires_explicit_confidence_and_budget_threshold() -> None:
     from finstack_quant.models.factor.risk import PositionRiskRequest
 
-    request = {"position_ids": VAR_IDS, "source": {"kind": "historical", "pnls": _scenario_pnls()}}
+    request = {"position_ids": VAR_IDS, "source": {"kind": "historical", "pnls": HISTORICAL_PNLS}}
     with pytest.raises(ValueError, match="confidence"):
         position_risk_report(request)
     with pytest.raises(ValueError, match="utilization_threshold"):
@@ -333,7 +390,8 @@ def test_factor_covariance_factory_validates_the_inferred_shape() -> None:
 
 
 def test_stress_publishes_fractional_weights_and_boundary_ties() -> None:
-    pnls = [[-6.0, -8.0, 0.0, -2.0] + [1.0] * 246, [-4.0, 0.0, -2.0, 0.0] + [1.0] * 246]
+    quiet = [1.0] * 246
+    pnls = [[-6.0, -8.0, 0.0, -2.0, *quiet], [-4.0, 0.0, -2.0, 0.0, *quiet]]
     result = build_stress_attribution(VAR_IDS, pnls, 0.99)
     assert result.tail_mass == 2.5
     assert result.n_tail_scenarios == 4
@@ -344,25 +402,56 @@ def test_stress_publishes_fractional_weights_and_boundary_ties() -> None:
 def test_stress_restore_rejects_ambiguous_contributions() -> None:
     from finstack_quant.models.factor.risk import StressAttribution
 
-    result = build_stress_attribution(VAR_IDS, _scenario_pnls(), 0.9)
+    result = build_stress_attribution(VAR_IDS, HISTORICAL_PNLS, 0.9)
     wire = json.loads(result.to_json())
     wire["position_contributions"][1]["position_id"] = wire["position_contributions"][0]["position_id"]
     with pytest.raises(ValueError, match="duplicate position_id"):
         StressAttribution.from_json(json.dumps(wire))
 
 
-@pytest.mark.parametrize("scale", [1e-18, 1e307])
-def test_historical_shares_preserve_the_tail_across_monetary_scales(scale: float) -> None:
-    pnls = [[x * scale for x in row] + [scale] * 246 for row in ([-6, -8, 0, -2], [-4, 0, -2, 0])]
+@pytest.mark.parametrize(
+    ("pnls", "var", "es", "var_by_position", "es_by_position"),
+    [
+        (
+            [[-6e-18, -8e-18, 0.0, -2e-18, *([1e-18] * 246)], [-4e-18, 0.0, -2e-18, 0.0, *([1e-18] * 246)]],
+            -2e-18,
+            -7.6e-18,
+            [-1.5263157894736843e-18, -4.736842105263158e-19],
+            [-5.8e-18, -1.8e-18],
+        ),
+        (
+            [[-6e307, -8e307, 0.0, -2e307, *([1e307] * 246)], [-4e307, 0.0, -2e307, 0.0, *([1e307] * 246)]],
+            -2e307,
+            -7.6e307,
+            [-1.5263157894736843e307, -4.736842105263158e306],
+            [-5.8e307, -1.8e307],
+        ),
+    ],
+)
+def test_historical_shares_preserve_the_tail_across_monetary_scales(
+    pnls: list[list[float]],
+    var: float,
+    es: float,
+    var_by_position: list[float],
+    es_by_position: list[float],
+) -> None:
     report = position_risk_report({
         "position_ids": VAR_IDS,
         "confidence": 0.99,
         "source": {"kind": "historical", "pnls": pnls},
     })
     result = report.decomposition
-    assert result.portfolio_es / scale == pytest.approx(-7.6)
-    assert sum(c.component_var for c in result.var_contributions) / scale == pytest.approx(-2.0)
-    shares = [5.8 / 7.6, 1.8 / 7.6]
+    # Two full losses and quarter shares of the two tied losses give 29:9
+    # position contributions. VaR allocates the boundary loss in the same ratio.
+    shares = [0.7631578947368421, 0.2368421052631579]
+    assert result.portfolio_var == pytest.approx(var, rel=1e-12, abs=0.0)
+    assert result.portfolio_es == pytest.approx(es, rel=1e-12, abs=0.0)
+    assert [c.component_var for c in result.var_contributions] == pytest.approx(var_by_position, rel=1e-12, abs=0.0)
+    assert [c.component_es for c in result.es_contributions] == pytest.approx(es_by_position, rel=1e-12, abs=0.0)
+    assert report.stress is not None
+    assert [p.avg_tail_pnl for p in report.stress.position_contributions] == pytest.approx(
+        es_by_position, rel=1e-12, abs=0.0
+    )
     assert [c.relative_var for c in result.var_contributions] == pytest.approx(shares)
     assert [c.relative_es for c in result.es_contributions] == pytest.approx(shares)
     assert [p.tail_loss_share for p in report.stress.position_contributions] == pytest.approx(shares)
@@ -375,6 +464,9 @@ def test_tiny_nonzero_parametric_risk_retains_attribution_and_budget() -> None:
         "source": {"kind": "parametric", "weights": [1e-18], "covariance": [[1.0]]},
         "budget": {"targets": [1.0], "utilization_threshold": 1.2},
     })
+    assert report.decomposition.portfolio_var == pytest.approx(-1.6448536269514715e-18, rel=1e-12, abs=0.0)
+    assert report.decomposition.portfolio_es == pytest.approx(-2.0627128075074305e-18, rel=1e-12, abs=0.0)
     assert report.decomposition.var_contributions[0].relative_var == pytest.approx(1.0)
     assert report.decomposition.es_contributions[0].relative_es == pytest.approx(1.0)
+    assert report.budget is not None
     assert report.budget.positions[0].utilization == pytest.approx(1.0)

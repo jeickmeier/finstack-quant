@@ -32,13 +32,25 @@ def test_funded_bond_carry_matches_gross_endpoint_pnl() -> None:
     )
     payload = json.loads(result.to_json())
     detail = payload["carry_detail"]
-    assert float(detail["funding_cost"]["amount"]) > 0
-    assert abs(float(payload["carry"]["amount"]) - float(payload["total_pnl"]["amount"])) < 0.01
+    # Independent USD PV of ten remaining $25k coupons plus par
+    # (USNY, ACT/365F). One day of growth at 5% OIS and 3% repo.
+    # Check each in cents, including gross P&L before financing.
+    assert float(detail["funding_cost"]["amount"]) == pytest.approx(83.6952775172, abs=0.01)
+    assert float(payload["carry"]["amount"]) == pytest.approx(139.4959510197, abs=0.01)
+    assert float(payload["total_pnl"]["amount"]) == pytest.approx(139.4959510197, abs=0.01)
     assert abs(float(payload["residual"]["amount"])) < 0.01
 
 
-@pytest.mark.parametrize("method", ["metrics_based", {"taylor": {}}])
-def test_convertible_credit_move_is_not_counted_as_rates(method: str | dict) -> None:
+# Independent 200-step CRR valuation with voluntary conversion and
+# zero recovery. Risk-free time ACT/365F, CDS hazard time ACT/360.
+# The 150 bp widening is applied to the opening and rolled tangents,
+# respectively. Allow one cent for the quote bootstrap versus interpolation
+# between the two given sets of calibrated hazard pillars.
+@pytest.mark.parametrize(
+    ("method", "credit", "residual"),
+    [("metrics_based", -63.4956180042, 2.9788221979), ({"taylor": {}}, -63.46779408356, 2.95099827728)],
+)
+def test_convertible_credit_move_is_not_counted_as_rates(method: str | dict, credit: float, residual: float) -> None:
     fixture = json.loads(
         (
             Path(__file__).resolve().parents[2]
@@ -60,9 +72,9 @@ def test_convertible_credit_move_is_not_counted_as_rates(method: str | dict) -> 
     payload = json.loads(result.to_json())
     # Rolled-forward rate moves leave only float noise on unchanged rates.
     assert abs(float(payload["rates_curves_pnl"]["amount"])) < 1e-6
-    credit = float(payload["credit_curves_pnl"]["amount"])
-    assert credit < 0.0
-    assert abs(credit) > 5.0 * abs(float(payload["residual"]["amount"]))
+    assert float(payload["total_pnl"]["amount"]) == pytest.approx(-60.415748797719175, abs=1e-7)
+    assert float(payload["credit_curves_pnl"]["amount"]) == pytest.approx(credit, abs=0.01)
+    assert float(payload["residual"]["amount"]) == pytest.approx(residual, abs=0.01)
 
 
 def test_attribute_pnl_envelope_preserves_canonical_json() -> None:

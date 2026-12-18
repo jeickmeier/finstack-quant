@@ -329,7 +329,7 @@ fn bench_equity_pv(c: &mut Criterion) {
             |pv| {
                 assert!(pv.amount().is_finite());
                 assert_eq!(pv.currency(), Currency::USD);
-                assert_eq!(pv.amount(), 100.0 * 5000.0);
+                assert_eq!(pv.amount(), 500_000.0);
             },
         );
     });
@@ -447,7 +447,7 @@ fn bench_vol_index_future_pv(c: &mut Criterion) {
                 .id(InstrumentId::new(format!("VIX-FUT-{label}")))
                 .terms(
                     ListedFutureTerms::new(
-                        100_000.0 / (1_000.0 * 18.5),
+                        5.405_405_405_405_405, // USD 100,000 at 18.5 points with a 1,000 multiplier
                         1_000.0,
                         Currency::USD,
                         18.5,

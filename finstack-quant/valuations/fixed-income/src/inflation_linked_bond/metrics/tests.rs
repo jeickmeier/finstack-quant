@@ -1,8 +1,6 @@
 use crate::inflation_linked_bond::InflationLinkedBond;
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, InflationCurve};
-use finstack_quant_core::math::units::ONE_BASIS_POINT;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::PricingOptions;
@@ -64,29 +62,11 @@ fn inflation_convexity_is_raw_dollar_second_derivative() {
     let bond = sample_bond();
     let market = market(as_of);
 
-    let base_pv = bond.value(&market, as_of).expect("base pv").amount();
-
-    let bump = ONE_BASIS_POINT;
-    let curves_up = market
-        .bump([MarketBump::InflationCurve {
-            id: bond.inflation_index_id.clone(),
-            spec: BumpSpec::inflation_shift_pct(bump * 100.0),
-        }])
-        .expect("bump up");
-    let curves_down = market
-        .bump([MarketBump::InflationCurve {
-            id: bond.inflation_index_id.clone(),
-            spec: BumpSpec::inflation_shift_pct(-bump * 100.0),
-        }])
-        .expect("bump down");
-    let pv_up = bond.value(&curves_up, as_of).expect("pv up").amount();
-    let pv_down = bond.value(&curves_down, as_of).expect("pv down").amount();
-
-    // Raw dollar second derivative ($ per decimal²) — the MetricId unit.
-    let expected = (pv_up + pv_down - 2.0 * base_pv) / (bump * bump);
-    // The (1/P)-normalized figure would be ~base_pv× smaller and break
-    // the consumer formula `½ × C × Δi²` (no P₀ factor).
-    let wrong_dimensionless = (pv_up + pv_down - 2.0 * base_pv) / (bump * bump) / base_pv;
+    // USD per decimal squared, from independently discounted TIPS cashflows
+    // (20 coupons of 12,500 plus 1M redemption). Annual growth at the 5y/10y
+    // pillars is shifted by ±1 bp before log interpolation and 3-month CPI lag.
+    // The relative budget covers cancellation in second differences.
+    let expected: f64 = 77_152_330.754_324_8;
 
     let result = bond
         .price_with_metrics(
@@ -104,10 +84,6 @@ fn inflation_convexity_is_raw_dollar_second_derivative() {
     assert!(
         (reported - expected).abs() < 1e-6 * expected.abs().max(1.0),
         "reported {reported} should match the raw dollar figure {expected}"
-    );
-    assert!(
-        (reported - wrong_dimensionless).abs() > 1.0,
-        "reported {reported} must NOT equal the (1/P)-normalized figure {wrong_dimensionless}"
     );
 }
 

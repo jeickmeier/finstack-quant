@@ -22,7 +22,9 @@ from finstack_quant.statements_analytics import (
     CorporateAnalysis,
     CorporateDcfRequest,
     DcfInputs,
+    DcfOptions,
     DcfProjection,
+    EquityBridge,
     GoalSeekSpec,
     ScorecardConfig,
     StatementValuationCut,
@@ -64,7 +66,7 @@ class TestGoalSeek:
                 update_model=False,
             ),
         )
-        assert outcome.solved_value > 100_000.0
+        assert outcome.solved_value == pytest.approx(110_000.0, abs=1e-7)
         assert outcome.model is None
 
     def test_update_model_true_returns_model(self) -> None:
@@ -83,7 +85,7 @@ class TestGoalSeek:
                 update_model=True,
             ),
         )
-        assert outcome.solved_value > 100_000.0
+        assert outcome.solved_value == pytest.approx(110_000.0, abs=1e-7)
         assert isinstance(outcome.model, statements.FinancialModelSpec)
         json.loads(outcome.model.to_json())
 
@@ -221,7 +223,8 @@ class TestEvaluateDcf:
         b.with_meta("currency", "USD")
         request = CorporateDcfRequest(
             cut=StatementValuationCut("2025-01-01", "2025-01-01", "USD"),
-            inputs=DcfInputs(wacc=0.10, terminal_value=TerminalValueSpec.gordon_growth(0.02), net_debt_override=0.0),
+            inputs=DcfInputs(wacc=0.10, terminal_value=TerminalValueSpec.gordon_growth(0.02)),
+            options=DcfOptions(equity_bridge=EquityBridge(total_debt=0.0, cash=0.0)),
             projection=DcfProjection(
                 terminal_date="2026-12-31", normalized_annual_fcff=TerminalFcffBasis.trailing_additive()
             ),
@@ -261,8 +264,10 @@ class TestScorecardConfig:
 
 
 class TestRollForward:
-    @pytest.mark.parametrize("opening", [None, 100.0])
-    def test_opening_balance_seeds_first_period(self, opening: float | None) -> None:
+    @pytest.mark.parametrize(("opening", "q1", "q2", "twice"), [(None, 10.0, 20.0, 40.0), (100.0, 110.0, 120.0, 240.0)])
+    def test_opening_balance_seeds_first_period(
+        self, opening: float | None, q1: float, q2: float, twice: float
+    ) -> None:
         b = statements.ModelBuilder("rf")
         b.periods("2024Q1..Q2", None)
         b.value("adds", [("2024Q1", 10.0), ("2024Q2", 10.0)])
@@ -274,10 +279,9 @@ class TestRollForward:
         model = b.build()
         assert isinstance(model, statements.FinancialModelSpec)
         result = statements.Evaluator().evaluate(model)
-        beginning = 0.0 if opening is None else opening
-        assert result.get("bal_end", "2024Q1") == pytest.approx(beginning + 10.0)
-        assert result.get("bal_end", "2024Q2") == pytest.approx(beginning + 20.0)
-        assert result.get("twice_balance", "2024Q2") == pytest.approx(2 * (beginning + 20.0))
+        assert result.get("bal_end", "2024Q1") == q1
+        assert result.get("bal_end", "2024Q2") == q2
+        assert result.get("twice_balance", "2024Q2") == twice
 
 
 class TestStatementResultTypedAccessors:

@@ -262,9 +262,9 @@ mod tests {
 
         let integral = curve.integrate(0.05, 2.0, 0.0, 2.0).expect("integral");
 
-        let first = 0.01_f64.powi(2) * ((-0.10_f64).exp() - (-0.20_f64).exp()) / 0.10;
-        let second = 0.02_f64.powi(2) * (1.0 - (-0.10_f64).exp()) / 0.10;
-        assert!((integral - (first + second)).abs() < 1.0e-14);
+        // Two one-year exponential antiderivatives evaluated at 75 decimal
+        // digits. Allow for the binary64 logarithmic representation.
+        assert!((integral - 0.0004667569928141394).abs() < 1e-17);
     }
 
     #[test]
@@ -272,9 +272,9 @@ mod tests {
         let curve =
             PiecewiseConstantCurve::new(vec![0.0, 1.0], vec![0.01, 0.025]).expect("schedule");
         let value = curve.integrate(1e-12, 2.0, 0.0, 2.0).expect("integral");
-        // At zero mean reversion each one-year interval contributes sigma^2;
-        // the exact 1e-12 correction is less than 4e-15 in absolute variance.
-        assert!((value - (0.01_f64.powi(2) + 0.025_f64.powi(2))).abs() < 4e-15);
+        // The 75-digit antiderivative retains the 9.25e-16 correction
+        // relative to zero reversion, well above the rounding allowance.
+        assert!((value - 0.000724999999999075).abs() < 1e-17);
     }
 }
 
@@ -290,19 +290,23 @@ mod boundary_tests {
             assert!(c.get_value(t).is_err());
         }
         assert_eq!(c.get_value(1.0)?, 2.0);
-        let v = c.integrate(2f64.powi(-50), 2f64.powi(50), 0.0, 1.0)?;
+        // Exact binary powers 2^-50 and 2^50 keep the damping product at one.
+        let v = c.integrate(8.881784197001252e-16, 1_125_899_906_842_624.0, 0.0, 1.0)?;
         assert!((v - 0.1353352832366128).abs() < 5e-16);
         assert_eq!(
-            PiecewiseConstantCurve::constant(2f64.powi(50))?.integrate(
+            PiecewiseConstantCurve::constant(1_125_899_906_842_624.0)?.integrate(
                 0.0,
                 1.0,
                 0.0,
-                2f64.powi(-100)
+                7.888609052210118e-31
             )?,
             1.0
         );
-        let tiny =
-            PiecewiseConstantCurve::new(vec![0.0, 0.25, 0.5, 0.75], vec![2f64.powi(-537); 4])?;
+        // Constant 2^-537 gives one least subnormal in total variance.
+        let tiny = PiecewiseConstantCurve::new(
+            vec![0.0, 0.25, 0.5, 0.75],
+            vec![2.2227587494850775e-162; 4],
+        )?;
         assert_eq!(tiny.integrate(0.0, 1.0, 0.0, 1.0)?.to_bits(), 1);
         assert!(c.integrate(-f64::MAX, 1.0, 0.0, 1.0).is_err());
         Ok(())

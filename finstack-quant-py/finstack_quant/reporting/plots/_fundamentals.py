@@ -80,7 +80,13 @@ def check_summary(report: CheckReport, *, ax: Axes | None = None) -> Axes:
     >>> b = ModelBuilder("balance").periods("2026..2027").value("total_assets", [("2026", 85), ("2027", 95)])
     >>> report = run_three_statement_checks(b.build())
     >>> panel = plots.check_summary(report, ax=Figure().subplots())
-    >>> sum(int(bar.get_width()) for bar in panel.patches) == report.total_checks
+
+    The assets-only case runs growth and finite-value checks. The three
+    core reconciliations lack inputs. Six optional checks and the check for
+    required cash, retained earnings and net income have no data to examine.
+    The order is passed, failed, incomplete and unevaluated.
+
+    >>> [bar.get_width() for bar in panel.patches] == [2, 0, 3, 7]
     True
     """
     if not report.total_checks:

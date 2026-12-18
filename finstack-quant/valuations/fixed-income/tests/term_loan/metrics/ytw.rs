@@ -75,16 +75,18 @@ fn test_ytw_is_minimum_of_ytm_and_ytc() {
     let ytc = *result.measures.get("ytc").unwrap();
     let ytw = *result.measures.get("ytw").unwrap();
 
-    // YTW must be minimum of YTM and YTC
-    assert!(ytw <= ytm + 1e-12);
-    assert!(ytw <= ytc + 1e-12);
+    // Independent ACT/360 XIRRs on the settlement value from a 100-step
+    // Ho-Lee rollback with a standing 101 call. The 2027 call is worst.
+    assert!((ytm - 0.055_380_076_135).abs() < 1e-9, "{ytm}");
+    assert!((ytc - 0.055_311_879_444).abs() < 1e-9, "{ytc}");
+    assert!((ytw - 0.055_311_879_444).abs() < 1e-9, "{ytw}");
 }
 
 /// Regression test: callable AMORTIZING loan where call falls on a coupon date.
 ///
 /// Verifies YTW == min(YTC, YTM) even when there is amortization at the call date.
 /// This exercises the kind-aware flow filtering in `solve_irr_to_exercise` which
-/// must include the coupon at the call date while excluding amortization/notional.
+/// includes the call-date coupon and scheduled principal before redemption.
 #[test]
 fn test_ytw_callable_amortizing_loan_coupon_on_call_date() {
     // Arrange: quarterly loan with 2.5% per-period amortization, callable at 102%
@@ -146,23 +148,12 @@ fn test_ytw_callable_amortizing_loan_coupon_on_call_date() {
     let ytc = *result.measures.get("ytc").unwrap();
     let ytw = *result.measures.get("ytw").unwrap();
 
-    // Assert: all yields must be finite and positive
-    assert!(ytm.is_finite() && ytm > 0.0, "YTM = {ytm}");
-    assert!(ytc.is_finite() && ytc > 0.0, "YTC = {ytc}");
-    assert!(ytw.is_finite() && ytw > 0.0, "YTW = {ytw}");
-
-    // Assert: YTW <= min(YTM, YTC) with tolerance for IRR convergence
-    let expected_min = ytm.min(ytc);
-    assert!(
-        ytw <= expected_min + 1e-8,
-        "YTW ({ytw}) should be <= min(YTM={ytm}, YTC={ytc}) = {expected_min}"
-    );
-
-    // Assert: YTW should be very close to the minimum
-    assert!(
-        (ytw - expected_min).abs() < 1e-6,
-        "YTW ({ytw}) should approximately equal min(YTM, YTC) = {expected_min}"
-    );
+    // The same ACT/360 inversion on a 2.5%-of-remaining quarterly
+    // amortizer includes July 1 cash interest and principal before
+    // the 102 call. Maturity is the least favorable redemption date.
+    assert!((ytm - 0.054_179_053_144).abs() < 1e-9, "{ytm}");
+    assert!((ytc - 0.055_970_753_753).abs() < 1e-9, "{ytc}");
+    assert!((ytw - 0.054_179_053_144).abs() < 1e-9, "{ytw}");
 }
 
 fn noncallable_ddtl_with_future_draws(second_draw_date: Date) -> TermLoan {

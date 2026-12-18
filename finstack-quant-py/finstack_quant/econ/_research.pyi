@@ -77,9 +77,10 @@ def joint_metric_test(
     --------
     >>> from finstack_quant import econ
     >>> data = [[0.01, 0.02], [0.03, 0.01], [-0.01, 0.00], [0.02, 0.01]]
+    >>> from statistics import fmean
     >>> def metrics(rows):
-    ...     active = [a - b for a, b in rows]
-    ...     return {"mean": sum(active) / len(active), "total": sum(active)}
+    ...     fund, index = zip(*rows)
+    ...     return {"fund": fmean(fund), "index": fmean(index)}
     >>> test = econ.joint_metric_test(data, metrics, {"names": ["fund", "index"], "seed": 42, "block_length": 1})
     >>> len(test["metrics"]), len(test["covariance"])
     (2, 2)
@@ -162,8 +163,9 @@ def deflated_sharpe(returns: SeriesInput, spec: DeflatedSharpeSpec) -> DeflatedS
     >>> from finstack_quant import econ
     >>> excess = [0.02, -0.01, 0.04, -0.03, 0.05, 0.01]
     >>> score = econ.deflated_sharpe(excess, {"effective_trials": 10, "trial_std_dev": 0.1})
-    >>> 0 <= score["probability"] <= 1
-    True
+    >>> # Bailey and López de Prado deflated Sharpe probability.
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(score["probability"], 0.7258569294798429, atol=1e-10, rtol=0)
     """
     ...
 
@@ -206,11 +208,11 @@ def reality_check(benchmark: SeriesInput, losses: MatrixInput, spec: SelectionSp
     Examples
     --------
     >>> from finstack_quant import econ
-    >>> losses = [[-r] for r in [0.02, -0.01, 0.04, -0.03, 0.05, 0.01]]
+    >>> losses = [[-0.02], [0.01], [-0.04], [0.03], [-0.05], [-0.01]]
     >>> spec = {"names": ["fund"], "seed": 42, "block_length": 2}
     >>> check = econ.reality_check([0.0] * 6, losses, spec)
-    >>> round(check["differences"][0], 4)
-    0.0133
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(check["differences"][0], 0.013333333333333334, atol=1e-10, rtol=0)
     """
     ...
 
@@ -253,11 +255,12 @@ def spa_test(benchmark: SeriesInput, losses: MatrixInput, spec: SelectionSpec) -
     Examples
     --------
     >>> from finstack_quant import econ
-    >>> losses = [[-r] for r in [0.02, -0.01, 0.04, -0.03, 0.05, 0.01]]
+    >>> losses = [[-0.02], [0.01], [-0.04], [0.03], [-0.05], [-0.01]]
     >>> spec = {"names": ["fund"], "seed": 42, "block_length": 2}
     >>> test = econ.spa_test([0.0] * 6, losses, spec)
-    >>> 0 <= test["p_value"] <= 1
-    True
+    >>> # NumPy PCG64 stationary bootstrap, seed 42. There are 51 exceedances among 999 draws.
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(test["p_value"], 0.052, atol=1e-10, rtol=0)
     """
     ...
 
@@ -300,8 +303,9 @@ def wald_test(fit: LinearFit, spec: WaldSpec) -> WaldTest:
     >>> spec = {"names": ["x"], "intercept": True, "covariance": "classical", "level": 0.95}
     >>> fit = econ.linear(x, y, spec)
     >>> test = econ.wald_test(fit, {"restrictions": [[0, 1]], "targets": [1]})
-    >>> 0 <= test["p_value"] <= 1
-    True
+    >>> # SciPy F(1, 6) upper tail for the restricted slope.
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(test["p_value"], 0.04209869966993646, atol=1e-10, rtol=0)
     """
     ...
 
@@ -395,8 +399,9 @@ def chow_test(x: MatrixInput, y: SeriesInput, split: int, spec: LinearSpec) -> C
     >>> x = [[i] for i in range(1, 9)]
     >>> y = [1, 4, 3, 8, 9, 8, 10, 13]
     >>> spec = {"names": ["x"], "intercept": True, "covariance": "classical", "level": 0.95}
-    >>> 0 <= econ.chow_test(x, y, 4, spec)["p_value"] <= 1
-    True
+    >>> # SciPy F(2, 4) upper tail from the split and pooled residual sums of squares.
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(econ.chow_test(x, y, 4, spec)["p_value"], 0.7998856350870175, atol=1e-10, rtol=0)
     """
     ...
 
@@ -435,8 +440,11 @@ def cusum_test(fit: LinearFit) -> CusumTest:
     >>> x = [[i] for i in range(1, 9)]
     >>> y = [1, 4, 3, 8, 9, 8, 10, 13]
     >>> spec = {"names": ["x"], "intercept": True, "covariance": "classical", "level": 0.95}
-    >>> 0 <= econ.cusum_test(econ.linear(x, y, spec))["p_value"] <= 1
-    True
+    >>> # SciPy Brownian bridge tail using the OLS residual partial sums.
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(
+    ...     econ.cusum_test(econ.linear(x, y, spec))["p_value"], 0.9957371839499214, atol=1e-10, rtol=0
+    ... )
     """
     ...
 
@@ -484,8 +492,8 @@ def forward_returns(spec: ForwardSpec) -> ForwardReturns:
     ...     "signals": obs,
     ...     "returns": returns,
     ... })
-    >>> round(p["rows"][0]["outcome"], 2)
-    0.03
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(p["rows"][0]["outcome"], 0.03, atol=1e-10, rtol=0)
     """
     ...
 
@@ -527,11 +535,14 @@ def signal_study(panel: ForwardReturns, spec: SignalSpec) -> SignalStudy:
     Examples
     --------
     >>> from finstack_quant import econ
-    >>> rows = [{"entity": e, "period": 1, "delay": 0, "values": [i], "outcome": 0.01 * i} for i, e in enumerate("ABC")]
+    >>> rows = [
+    ...     {"entity": e, "period": 1, "delay": 0, "values": [i], "outcome": y}
+    ...     for e, i, y in [("A", 0, 0.0), ("B", 1, 0.01), ("C", 2, 0.02)]
+    ... ]
     >>> panel = {"names": ["x"], "horizon": 1, "rows": rows}
     >>> result = econ.signal_study(panel, {"signal": "x", "quantiles": 2, "bandwidth": 0})
-    >>> round(result["delays"][0]["ic"]["mean"], 4)
-    1.0
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(result["delays"][0]["ic"]["mean"], 1.0, atol=1e-10, rtol=0)
     """
     ...
 
@@ -570,10 +581,13 @@ def fama_macbeth(panel: ForwardReturns, spec: FamaMacBethSpec) -> FamaMacBethFit
     Examples
     --------
     >>> from finstack_quant import econ
-    >>> rows = [{"entity": e, "period": 1, "delay": 0, "values": [i], "outcome": 0.01 * i} for i, e in enumerate("ABC")]
+    >>> rows = [
+    ...     {"entity": e, "period": 1, "delay": 0, "values": [i], "outcome": y}
+    ...     for e, i, y in [("A", 0, 0.0), ("B", 1, 0.01), ("C", 2, 0.02)]
+    ... ]
     >>> panel = {"names": ["x"], "horizon": 1, "rows": rows}
     >>> fit = econ.fama_macbeth(panel, {"bandwidth": 0})
-    >>> round(fit["delays"][0]["coefficients"][1]["mean"], 3)
-    0.01
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(fit["delays"][0]["coefficients"][1]["mean"], 0.01, atol=1e-10, rtol=0)
     """
     ...

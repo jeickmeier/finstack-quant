@@ -4,7 +4,7 @@ use crate::monte_carlo::discretization::exact::ExactGbm;
 use crate::monte_carlo::payoff::vanilla::European;
 use crate::monte_carlo::process::gbm::{GbmParams, GbmProcess};
 use crate::types::OptionType;
-use finstack_quant_core::math::special_functions::{norm_cdf, norm_pdf};
+
 use finstack_quant_core::math::time_grid::TimeGrid;
 
 const SPOT: f64 = 100.0;
@@ -120,58 +120,6 @@ fn test_engine(num_paths: usize) -> McEngine {
     )
 }
 
-fn bs_call(spot: f64) -> f64 {
-    crate::closed_form::bs_price(&crate::types::OptionMarketParams {
-        spot,
-        strike: STRIKE,
-        rate: RATE,
-        dividend_yield: DIVIDEND_YIELD,
-        volatility: VOLATILITY,
-        time_to_expiry: EXPIRY,
-        option_type: crate::types::OptionType::Call,
-    })
-    .expect("valid Black-Scholes inputs")
-}
-
-fn deterministic_stencil(bump_fraction: f64) -> (f64, f64) {
-    let base = SPOT;
-    let h = base * bump_fraction;
-    let (down, up) = (base - h, base + h);
-    let up_value = bs_call(up);
-    let base_value = bs_call(base);
-    let down_value = bs_call(down);
-    (
-        (up_value - down_value) / (2.0 * h),
-        (up_value - 2.0 * base_value + down_value) / (h * h),
-    )
-}
-
-fn analytic_bs_greeks() -> (f64, f64) {
-    let root_t = EXPIRY.sqrt();
-    let d1 = ((SPOT / STRIKE).ln()
-        + (RATE - DIVIDEND_YIELD + 0.5 * VOLATILITY * VOLATILITY) * EXPIRY)
-        / (VOLATILITY * root_t);
-    let carry_discount = (-DIVIDEND_YIELD * EXPIRY).exp();
-    (
-        carry_discount * norm_cdf(d1).expect("valid Gaussian variate"),
-        carry_discount * norm_pdf(d1).expect("valid Gaussian variate")
-            / (SPOT * VOLATILITY * root_t),
-    )
-}
-
-fn assert_within_reported_error(label: &str, estimate: f64, reference: f64, stderr: f64) {
-    assert!(
-        stderr.is_finite() && stderr >= 0.0,
-        "{label} reported invalid stderr {stderr}"
-    );
-    let tolerance = 5.0 * stderr + 1e-10 * reference.abs().max(1.0);
-    assert!(
-        (estimate - reference).abs() <= tolerance,
-        "{label} estimate {estimate} differs from reference {reference} by {}, tolerance {tolerance}, stderr {stderr}",
-        (estimate - reference).abs()
-    );
-}
-
 fn assert_validation_contains(result: Result<FiniteDiffEstimate>, expected: &str) {
     match result {
         Err(finstack_quant_core::Error::Validation(message)) => assert!(
@@ -184,21 +132,58 @@ fn assert_validation_contains(result: Result<FiniteDiffEstimate>, expected: &str
 
 #[test]
 fn deterministic_central_stencil_converges_to_analytic_greeks() {
-    let (analytic_delta, analytic_gamma) = analytic_bs_greeks();
+    // Black-Scholes values from Python NormalDist on the three spot grids,
+    // including finite-width central quotients and the zero-width limit.
+    // The 1e-13 allowance covers decimal input rounding at the narrowest grid.
+    let (analytic_delta, analytic_gamma) = (0.636830651175619, 0.018762017345846895);
     let mut previous_delta_error = f64::INFINITY;
     let mut previous_gamma_error = f64::INFINITY;
-
-    for bump_fraction in [0.02, 0.01, 0.005] {
-        let (delta, gamma) = deterministic_stencil(bump_fraction);
+    for (down, up, low, high, expected_delta, expected_gamma) in [
+        (
+            98.0,
+            102.0,
+            9.21511470482725,
+            11.761063750361359,
+            0.6364872613835271,
+            0.018752827704370034,
+        ),
+        (
+            99.0,
+            101.0,
+            9.823218737631592,
+            11.096708127437417,
+            0.6367446949029123,
+            0.018759720697879345,
+        ),
+        (
+            99.5,
+            100.5,
+            10.134524174939365,
+            10.771333330239663,
+            0.6368091553002984,
+            0.018761443231596786,
+        ),
+    ] {
+        let prices = [low, 10.450583572185565, high].map(|x| Money::new(x, Currency::USD).unwrap());
+        let observe = |unit| {
+            Stencil::new(unit, down, SPOT, up, false)
+                .unwrap()
+                .observation(&[prices])
+                .unwrap()
+        };
+        let delta = observe(FiniteDiffUnit::CurrencyPerSpot);
+        let gamma = observe(FiniteDiffUnit::CurrencyPerSpotSquared);
+        assert!((delta - expected_delta).abs() < 1e-13);
+        assert!((gamma - expected_gamma).abs() < 1e-13);
         let delta_error = (delta - analytic_delta).abs();
         let gamma_error = (gamma - analytic_gamma).abs();
         assert!(
             delta_error < previous_delta_error,
-            "delta error did not decrease at bump {bump_fraction}: {delta_error} >= {previous_delta_error}"
+            "delta error did not decrease at upper spot {up}: {delta_error} >= {previous_delta_error}"
         );
         assert!(
             gamma_error < previous_gamma_error,
-            "gamma error did not decrease at bump {bump_fraction}: {gamma_error} >= {previous_gamma_error}"
+            "gamma error did not decrease at upper spot {up}: {gamma_error} >= {previous_gamma_error}"
         );
         previous_delta_error = delta_error;
         previous_gamma_error = gamma_error;
@@ -222,10 +207,10 @@ fn monte_carlo_estimators_match_the_black_scholes_stencil() {
         GbmParams::new(RATE, DIVIDEND_YIELD, VOLATILITY).expect("valid GBM parameters"),
     );
     let disc = ExactGbm::new();
-    let call = European::new(OptionType::Call, STRIKE, EXPIRY, 1);
-    let discount_factor = (-RATE * EXPIRY).exp();
+    let call = European::new(OptionType::Call, STRIKE, 1.0, 1);
+    let discount_factor = 0.951229424500714;
     let bump_fraction = 0.01;
-    let (reference_delta, reference_gamma) = deterministic_stencil(bump_fraction);
+    let (reference_delta, reference_gamma) = (0.6367446949029123, 0.018759720697879345);
     let inputs = FiniteDiffInputs {
         engine: &engine,
         seed: 42,
@@ -247,13 +232,21 @@ fn monte_carlo_estimators_match_the_black_scholes_stencil() {
         ..
     } = finite_diff_gamma_from_inputs(&inputs, SPOT, bump_fraction).expect("paired gamma");
 
-    assert_within_reported_error("paired delta", delta, reference_delta, delta_stderr);
-    assert_within_reported_error("paired gamma", gamma, reference_gamma, gamma_stderr);
-
-    // The paired standard errors must sit below the bound obtained by
-    // combining the three valuations' standard errors as if independent.
-    let stencil_stderr = |spot: f64| {
-        engine
+    // Independent Random123 Philox4x32-10 streams, direct lognormal terminal
+    // values and NumPy sample standard errors. The final two bounds use
+    // independent node samples, so the paired estimator must improve on them.
+    assert!((delta - reference_delta).abs() < 5.0 * delta_stderr);
+    assert!((gamma - reference_gamma).abs() < 5.0 * gamma_stderr);
+    assert!((delta - 0.6367302885212044).abs() < 1e-12);
+    assert!((gamma - 0.019315308483007124).abs() < 1e-12);
+    assert!((delta_stderr - 0.004046660692377852).abs() < 1e-12);
+    assert!((gamma_stderr - 0.0007789957962914154).abs() < 1e-12);
+    for (spot, expected_se) in [
+        (99.0, 0.10142244196095866),
+        (100.0, 0.10460166746651962),
+        (101.0, 0.10774728004219421),
+    ] {
+        let node = engine
             .price(crate::monte_carlo::engine::McPricingInputs {
                 rng: &rng,
                 process: &gbm,
@@ -263,28 +256,11 @@ fn monte_carlo_estimators_match_the_black_scholes_stencil() {
                 currency: Currency::USD,
                 discount_factor,
             })
-            .expect("stencil valuation")
-            .estimate
-            .stderr
-            .expect("independent groups")
-    };
-    let (down, base, up, h) = (99.0, SPOT, 101.0, 1.0);
-    let (se_down, se_base, se_up) = (
-        stencil_stderr(down),
-        stencil_stderr(base),
-        stencil_stderr(up),
-    );
-    let delta_bound = (se_up * se_up + se_down * se_down).sqrt() / (2.0 * h);
-    let gamma_bound =
-        (se_up * se_up + 4.0 * se_base * se_base + se_down * se_down).sqrt() / (h * h);
-    assert!(
-        delta_stderr < delta_bound,
-        "paired delta stderr {delta_stderr} should be below independence bound {delta_bound}"
-    );
-    assert!(
-        gamma_stderr < gamma_bound,
-        "paired gamma stderr {gamma_stderr} should be below independence bound {gamma_bound}"
-    );
+            .expect("stencil valuation");
+        assert!((node.estimate.stderr.expect("independent groups") - expected_se).abs() < 1e-12);
+    }
+    assert!(delta_stderr < 0.0739864651301423);
+    assert!(gamma_stderr < 0.25624602130944485);
     assert!(delta > 0.0);
     assert!(gamma > 0.0);
 }
@@ -296,8 +272,8 @@ fn estimators_reject_invalid_or_collapsed_stencils() {
         GbmParams::new(RATE, DIVIDEND_YIELD, VOLATILITY).expect("valid GBM parameters"),
     );
     let disc = ExactGbm::new();
-    let call = European::new(OptionType::Call, STRIKE, EXPIRY, 1);
-    let discount_factor = (-RATE * EXPIRY).exp();
+    let call = European::new(OptionType::Call, STRIKE, 1.0, 1);
+    let discount_factor = 0.951229424500714;
     let inputs = FiniteDiffInputs {
         engine: &engine,
         seed: 42,
@@ -414,11 +390,9 @@ fn paired_greeks_honor_the_same_antithetic_estimator_as_engine_prices() {
         disc: &disc,
         payoff: &payoff,
         currency: Currency::USD,
-        discount_factor: (-RATE * EXPIRY).exp(),
+        discount_factor: 0.951229424500714,
     };
-    // The paired estimates must equal the finite difference of the
-    // engine's own antithetic prices at the stencil points.
-    let (down, base, up, h) = (99.0, SPOT, 101.0, 1.0);
+    // Independent Philox terminal samples, paired before computing moments.
     let price = |spot: f64| {
         engine
             .price(crate::monte_carlo::engine::McPricingInputs {
@@ -435,22 +409,25 @@ fn paired_greeks_honor_the_same_antithetic_estimator_as_engine_prices() {
             .mean
             .amount()
     };
-    let (v_down, v_base, v_up) = (price(down), price(base), price(up));
-    let delta = (v_up - v_down) / (2.0 * h);
-    let gamma = (v_up - 2.0 * v_base + v_down) / (h * h);
+    for (spot, pv) in [
+        (99.0, 9.613472330101995),
+        (100.0, 10.226902136845158),
+        (101.0, 10.857755326427835),
+    ] {
+        assert!((price(spot) - pv).abs() < 1e-12);
+    }
     let delta_paired = finite_diff_delta_from_inputs(&inputs, SPOT, 0.01)
         .unwrap()
         .mean;
     let gamma_paired = finite_diff_gamma_from_inputs(&inputs, SPOT, 0.01)
         .unwrap()
         .mean;
-    assert!((delta - delta_paired).abs() < 1e-12);
-    assert!((gamma - gamma_paired).abs() < 1e-12);
+    assert!((0.6221414981629183 - delta_paired).abs() < 1e-12);
+    assert!((0.017423382839513932 - gamma_paired).abs() < 1e-12);
 }
 
 #[test]
-fn crn_replay_matches_independent_engine_across_plain_antithetic_and_barrier() {
-    use crate::monte_carlo::engine::{PathInputs, PathScratch};
+fn crn_replay_matches_independent_references_across_plain_antithetic_and_barrier() {
     use crate::monte_carlo::payoff::barrier::{
         BarrierBridge, BarrierMonitoring, BarrierOptionParams, BarrierOptionPayoff,
     };
@@ -461,10 +438,8 @@ fn crn_replay_matches_independent_engine_across_plain_antithetic_and_barrier() {
         GbmParams::new(RATE, DIVIDEND_YIELD, VOLATILITY).expect("valid GBM parameters"),
     );
     let disc = ExactGbm::new();
-    let discount_factor = (-RATE * EXPIRY).exp();
+    let discount_factor = 0.951229424500714;
     let bump_fraction = 0.01;
-    let (down, base, up, h) = (99.0, SPOT, 101.0, 1.0);
-    let rng = PhiloxRng::new(0xC0DE_51DE);
 
     let barrier_payoff = BarrierOptionPayoff::new(BarrierOptionParams {
         strike: STRIKE,
@@ -479,49 +454,49 @@ fn crn_replay_matches_independent_engine_across_plain_antithetic_and_barrier() {
         monitoring: BarrierMonitoring::Continuous { start_step: 0 },
     });
     assert!(barrier_payoff.needs_uniform_random());
-    let european_payoff = European::new(OptionType::Call, STRIKE, EXPIRY, 12);
+    let european_payoff = European::new(OptionType::Call, STRIKE, 1.0, 12);
 
-    for antithetic in [false, true] {
+    // Independent NumPy path worksheet. Each group uses Random123 draws
+    // in chronological order with a uniform per monitored interval. The
+    // reflected leg uses complementary uniforms. Rows give delta and gamma
+    // (mean, sample SE) for vanilla and continuously monitored calls.
+    for (antithetic, vanilla, barrier) in [
+        (
+            false,
+            [
+                (0.6710387680230129, 0.06943820767490796),
+                (0.03352388644381443, 0.01962845428883384),
+            ],
+            [
+                (0.4666363900453031, 0.08166620874576859),
+                (0.15801110844702843, 0.06061347827414279),
+            ],
+        ),
+        (
+            true,
+            [
+                (0.6196119808761287, 0.01472175561288066),
+                (0.02610279470153612, 0.011125819111656112),
+            ],
+            [
+                (0.5377432648735045, 0.028258157609156804),
+                (0.08488296021963945, 0.03724418377825421),
+            ],
+        ),
+    ] {
         let engine = McEngine::new(
             McEngineConfig::new(64, grid.clone())
                 .parallel(false)
                 .antithetic(antithetic),
         );
-        let (prepared_disc, correlation) = engine
-            .prepare_run(&process, &disc)
-            .expect("prepare discretization");
-
-        // Check both European (no uniforms) and Continuous Barrier (uniforms + 1 - u antithetic).
-        // European check
-        let mut ref_delta_eu = OnlineStats::new();
-        let mut ref_gamma_eu = OnlineStats::new();
-        let base_inputs = PathInputs {
-            process: &process,
-            disc: &prepared_disc,
-            initial_state: &[base],
-            correlation: correlation.as_ref(),
-            currency: Currency::USD,
-            discount_factor,
+        let check = |estimate: FiniteDiffEstimate, (mean, se): (f64, f64)| {
+            assert!(
+                (estimate.mean - mean).abs() < 1e-13,
+                "{estimate:?} vs {mean}"
+            );
+            assert!((estimate.stderr - se).abs() < 1e-13, "{estimate:?} vs {se}");
+            assert_eq!(estimate.grid, grid.times());
         };
-        let mut scratch = PathScratch::new(base_inputs, &european_payoff, antithetic);
-        for path_id in 0..64 {
-            let split = rng.split(path_id as u64).expect("split");
-            let mut eval = |s0: f64| {
-                let mut r = split.clone();
-                let inp = PathInputs {
-                    initial_state: &[s0],
-                    ..base_inputs
-                };
-                engine
-                    .simulate_discounted(&mut r, inp, &mut scratch, path_id, None)
-                    .expect("ref eval")
-            };
-            let vu = eval(up);
-            let vb = eval(base);
-            let vd = eval(down);
-            ref_delta_eu.update((vu - vd) / (2.0 * h)).unwrap();
-            ref_gamma_eu.update((vu - 2.0 * vb + vd) / (h * h)).unwrap();
-        }
         let fd_eu = FiniteDiffInputs {
             engine: &engine,
             seed: 0xC0DE_51DE,
@@ -533,38 +508,8 @@ fn crn_replay_matches_independent_engine_across_plain_antithetic_and_barrier() {
         };
         let delta = finite_diff_delta_from_inputs(&fd_eu, SPOT, bump_fraction).expect("eu delta");
         let gamma = finite_diff_gamma_from_inputs(&fd_eu, SPOT, bump_fraction).expect("eu gamma");
-        // The independent engine takes binary64 views of leg cash before
-        // discounting. The stencil retains the exact stored decimal PVs.
-        for (estimate, reference) in [(delta, ref_delta_eu), (gamma, ref_gamma_eu)] {
-            assert!((estimate.mean - reference.get_mean().unwrap().unwrap()).abs() < 1e-13);
-            assert!((estimate.stderr - reference.get_stderr().unwrap().unwrap()).abs() < 1e-13);
-            assert_eq!(estimate.grid, grid.times());
-        }
-
-        // Continuous Barrier check (exercises uniform recording & antithetic 1 - u replay)
-        let mut ref_delta_bar = OnlineStats::new();
-        let mut ref_gamma_bar = OnlineStats::new();
-        let mut scratch_bar = PathScratch::new(base_inputs, &barrier_payoff, antithetic);
-        for path_id in 0..64 {
-            let split = rng.split(path_id as u64).expect("split");
-            let mut eval = |s0: f64| {
-                let mut r = split.clone();
-                let inp = PathInputs {
-                    initial_state: &[s0],
-                    ..base_inputs
-                };
-                engine
-                    .simulate_discounted(&mut r, inp, &mut scratch_bar, path_id, None)
-                    .expect("ref barrier eval")
-            };
-            let vu = eval(up);
-            let vb = eval(base);
-            let vd = eval(down);
-            ref_delta_bar.update((vu - vd) / (2.0 * h)).unwrap();
-            ref_gamma_bar
-                .update((vu - 2.0 * vb + vd) / (h * h))
-                .unwrap();
-        }
+        check(delta, vanilla[0]);
+        check(gamma, vanilla[1]);
         let fd_bar = FiniteDiffInputs {
             engine: &engine,
             seed: 0xC0DE_51DE,
@@ -576,12 +521,7 @@ fn crn_replay_matches_independent_engine_across_plain_antithetic_and_barrier() {
         };
         let delta = finite_diff_delta_from_inputs(&fd_bar, SPOT, bump_fraction).expect("bar delta");
         let gamma = finite_diff_gamma_from_inputs(&fd_bar, SPOT, bump_fraction).expect("bar gamma");
-        // The independent engine takes binary64 views of leg cash before
-        // discounting. The stencil retains the exact stored decimal PVs.
-        for (estimate, reference) in [(delta, ref_delta_bar), (gamma, ref_gamma_bar)] {
-            assert!((estimate.mean - reference.get_mean().unwrap().unwrap()).abs() < 1e-13);
-            assert!((estimate.stderr - reference.get_stderr().unwrap().unwrap()).abs() < 1e-13);
-            assert_eq!(estimate.grid, grid.times());
-        }
+        check(delta, barrier[0]);
+        check(gamma, barrier[1]);
     }
 }

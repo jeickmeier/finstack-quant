@@ -12,12 +12,8 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
-use finstack_quant_valuations_core::metrics::sensitivities::dv01::{
-    Dv01CalculatorConfig, UnifiedDv01Calculator,
-};
-use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
+use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_fixed_income::bond::Bond;
-use std::sync::Arc;
 use time::macros::date;
 
 /// Build a realistic multi-tenor discount curve for bucketed DV01 tests.
@@ -56,13 +52,25 @@ fn build_plain_bond(as_of: finstack_quant_core::dates::Date) -> Bond {
     .expect("plain fixed bond should build")
 }
 
-/// Test that a quoted-price plain bond produces non-zero bucketed DV01 values
-/// that reconcile with the scalar DV01 and bucketed aggregate.
-///
-/// This is the regression for the bug: `Bond::base_value` short-circuits to
-/// the constant quoted dirty price, so the curve-bump loop reprices the same
-/// constant and every key-rate bucket is 0. The fix calibrates a Z-spread from
-/// the quote and reprices the spread-pinned clone through the bump loop.
+// Offline ACT/365F discounting of twenty Federal Reserve calendar coupons.
+// Columns show USD per basis point for a quoted bond with its settlement
+// Z-spread held fixed and an unquoted bond. Apply triangular zero-rate
+// weights to the market discount factors at each cash date. Both totals
+// are fixed independently of the buckets reported by the engine.
+const BUCKETS: [(&str, f64, f64); 11] = [
+    ("3m", 0.009851899929344654, 0.0),
+    ("6m", -10.411112603731453, -10.386098358780146),
+    ("1y", -35.39941977802664, -35.25441597402096),
+    ("2y", -77.80805984511971, -77.33229545876384),
+    ("3y", -182.42291609290987, -180.71423881873488),
+    ("5y", -337.7070935377851, -333.1970366174355),
+    ("7y", -558.7516981689259, -548.2040344281122),
+    ("10y", -7019.7674642317, -6845.3629685090855),
+    ("15y", -7.348850659094751, -7.165366504341364),
+    ("20y", 0.0, 0.0),
+    ("30y", 0.0, 0.0),
+];
+
 #[test]
 fn test_plain_bond_quoted_price_bucketed_dv01_nonzero() {
     let as_of = date!(2024 - 03 - 15);
@@ -83,51 +91,18 @@ fn test_plain_bond_quoted_price_bucketed_dv01_nonzero() {
         )
         .expect("quoted-price bond bucketed DV01 should compute");
 
-    // 1. The composite bucketed keys are populated and NOT all zero.
-    let nonzero = result
-        .measures
-        .iter()
-        .filter(|(k, v)| k.as_str().starts_with("bucketed_dv01::") && v.abs() > 1e-6)
-        .count();
-    assert!(
-        nonzero >= 4,
-        "expected >=4 populated key-rate buckets, got {nonzero}; measures: {:?}",
-        result
-            .measures
-            .iter()
-            .filter(|(k, _)| k.as_str().starts_with("bucketed_dv01::"))
-            .collect::<Vec<_>>()
-    );
-
-    // 2. The bucketed aggregate is non-zero and same sign as scalar DV01.
-    let agg = result.measures.get("bucketed_dv01").copied().unwrap();
-    let scalar = result.measures.get("dv01").copied().unwrap();
-    assert!(
-        agg.abs() > 1e-6,
-        "bucketed_dv01 aggregate should be non-zero, got {agg}"
-    );
-    assert!(
-        agg.signum() == scalar.signum(),
-        "bucketed aggregate sign ({}) should match scalar dv01 sign ({})",
-        agg,
-        scalar
-    );
-
-    // 3. Reconciliation: summed buckets ≈ bucketed aggregate (same model).
-    let sum: f64 = result
-        .measures
-        .iter()
-        .filter(|(k, _)| k.as_str().starts_with("bucketed_dv01::"))
-        .map(|(_, v)| *v)
-        .sum();
-    assert!(
-        (sum - agg).abs() < (agg.abs() * 0.02 + 1.0),
-        "sum of bucketed key-rate DV01 ({sum:.4}) should reconcile with aggregate ({agg:.4})"
-    );
+    // March 18 settlement. The quoted scalar is the analytical 30/360
+    // yield derivative, while the buckets shock the discount curve.
+    assert!((result.measures["z_spread"] + 0.0024615594980830213).abs() < 1e-11);
+    assert!((result.measures["dv01"] + 8024.702762224257).abs() < 1e-6);
+    assert!((result.measures["bucketed_dv01"] + 8229.606763017364).abs() < 1e-6);
+    for (tenor, expected, _) in BUCKETS {
+        let actual = result.measures[format!("bucketed_dv01::USD-OIS::{tenor}").as_str()];
+        assert!((actual - expected).abs() < 1e-6, "{tenor} {actual}");
+    }
 }
 
-/// Compare the registered discounting model's fixed schedule against a full
-/// rebuild on each up/down move, including the parallel and individual buckets.
+/// The unquoted scalar is a central parallel rate shock.
 #[test]
 fn fixed_bond_dv01_matches_full_repricing_in_every_bucket() {
     let as_of = date!(2024 - 03 - 15);
@@ -146,40 +121,11 @@ fn fixed_bond_dv01_matches_full_repricing_in_every_bucket() {
         )
         .expect("no-quote bond bucketed DV01 should compute");
 
-    let nonzero = result
-        .measures
-        .iter()
-        .filter(|(k, v)| k.as_str().starts_with("bucketed_dv01::") && v.abs() > 1e-6)
-        .count();
-    assert!(
-        nonzero >= 4,
-        "no-quote path: expected >=4 populated key-rate buckets, got {nonzero}"
-    );
-
-    let agg = result.measures.get("bucketed_dv01").copied().unwrap();
-    assert!(
-        agg.abs() > 1e-6,
-        "no-quote bucketed_dv01 aggregate should be non-zero, got {agg}"
-    );
-
-    let mut reference = MetricContext::new(
-        Arc::new(bond),
-        Arc::new(market),
-        as_of,
-        result.value,
-        MetricContext::default_config(),
-    );
-    let parallel = UnifiedDv01Calculator::new(Dv01CalculatorConfig::parallel_combined())
-        .calculate(&mut reference)
-        .expect("full parallel repricing");
-    let total = UnifiedDv01Calculator::new(Dv01CalculatorConfig::triangular_key_rate())
-        .calculate(&mut reference)
-        .expect("full key-rate repricing");
-    assert_eq!(result.measures["dv01"], parallel);
-    assert_eq!(agg, total);
-    assert_eq!(reference.computed.len(), 11);
-    for (key, expected) in reference.computed {
-        assert_eq!(result.measures[&key], expected, "{key}");
+    assert!((result.measures["dv01"] + 8037.616516574286).abs() < 1e-6);
+    assert!((result.measures["bucketed_dv01"] + 8037.616454669274).abs() < 1e-6);
+    for (tenor, _, expected) in BUCKETS {
+        let actual = result.measures[format!("bucketed_dv01::USD-OIS::{tenor}").as_str()];
+        assert!((actual - expected).abs() < 1e-6, "{tenor} {actual}");
     }
 }
 

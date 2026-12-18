@@ -106,10 +106,8 @@ fn to_table_summarises_each_check() {
     assert_eq!(texts(&table, "category"), [some("accounting_identity")]);
     assert_eq!(texts(&table, "outcome"), [some("fail")]);
     assert_eq!(ints(&table, "evaluated"), [Some(2)]);
-    assert_eq!(
-        ints(&table, "finding_count"),
-        [Some(i64::try_from(result.findings.len()).expect("count"))]
-    );
+    assert_eq!(result.findings.len(), 1);
+    assert_eq!(ints(&table, "finding_count"), [Some(1)]);
 }
 
 #[test]
@@ -139,7 +137,7 @@ fn to_findings_table_flattens_findings_with_materiality_and_comparison() {
         ]
     );
     assert_eq!(table.row_count, findings.len());
-    assert!(!findings.is_empty());
+    assert_eq!(findings.len(), 1);
 
     let row = findings
         .iter()
@@ -163,6 +161,10 @@ fn to_findings_table_flattens_findings_with_materiality_and_comparison() {
     );
 
     let materiality = finding.materiality.as_ref().expect("materiality");
+    // Q1 assets of USD 1,000 exceed liabilities and equity by USD 100.
+    assert_eq!(materiality.relative, Some(0.1));
+    assert_eq!(materiality.reference_value, 1000.0);
+    assert_eq!(materiality.reference_label, "total_assets");
     assert_eq!(
         nums(&table, "materiality_absolute")[row],
         Some(materiality.absolute)
@@ -182,6 +184,9 @@ fn to_findings_table_flattens_findings_with_materiality_and_comparison() {
     );
 
     let comparison = finding.comparison.as_ref().expect("comparison");
+    assert_eq!(comparison.actual.value(), 1000.0);
+    assert_eq!(comparison.expected.value(), 900.0);
+    assert_eq!(comparison.tolerance.value(), 0.0);
     assert_eq!(
         nums(&table, "comparison_actual")[row],
         Some(comparison.actual.value())
@@ -247,9 +252,10 @@ fn to_comparisons_table_includes_passing_and_failing_periods() {
             Some(comparison.tolerance.value())
         );
     }
-    let diff_q1 = nums(&table, "difference")[0].expect("difference");
-    assert!((diff_q1.abs() - 100.0).abs() < 1e-9);
-    assert_eq!(nums(&table, "difference")[1], Some(0.0));
+    assert_eq!(nums(&table, "actual"), [Some(1000.0), Some(1100.0)]);
+    assert_eq!(nums(&table, "expected"), [Some(900.0), Some(1100.0)]);
+    assert_eq!(nums(&table, "difference"), [Some(100.0), Some(0.0)]);
+    assert_eq!(nums(&table, "tolerance"), [Some(0.0), Some(0.0)]);
     let TableColumnData::NullableBoolean(within) =
         &table.column("within_tolerance").expect("within").data
     else {

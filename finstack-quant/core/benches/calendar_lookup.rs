@@ -5,7 +5,7 @@
 //! rule-scan or cold year-materialization measurements.
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
-use finstack_quant_core::dates::{DateExt, HolidayCalendar, calendar_by_id_strict};
+use finstack_quant_core::dates::{HolidayCalendar, calendar_by_id_strict};
 use std::hint::black_box;
 use time::{Date, Month};
 
@@ -37,18 +37,23 @@ fn checked_fixture(id: &str) -> (&'static dyn HolidayCalendar, Vec<Date>) {
     );
     assert!(cal.is_business_day(open).expect("calendar lookup"));
 
-    let mut holidays = 0;
-    let mut business_days = 0;
-    for &date in &dates {
-        let holiday = cal.is_holiday(date).expect("calendar lookup");
-        let business = cal.is_business_day(date).expect("calendar lookup");
-        let budget_session = id == "bse" && date == time::macros::date!(2025 - 02 - 01);
-        assert_eq!(business, budget_session || (!date.is_weekend() && !holiday));
-        holidays += usize::from(holiday);
-        business_days += usize::from(business);
+    // Fixed 2025 session and holiday flags are distinct, including weekend
+    // closures and the BSE special budget session. See data/README.md.
+    let flags: std::collections::BTreeMap<String, Vec<(bool, bool)>> =
+        serde_json::from_str(include_str!("data/calendar_2025.json")).expect("calendar cases");
+    assert_eq!(flags[id].len(), dates.len());
+    for (&date, &(holiday, business)) in dates.iter().zip(&flags[id]) {
+        assert_eq!(
+            cal.is_holiday(date).expect("calendar lookup"),
+            holiday,
+            "{id} holiday on {date}"
+        );
+        assert_eq!(
+            cal.is_business_day(date).expect("calendar lookup"),
+            business,
+            "{id} opening on {date}"
+        );
     }
-    assert!(holidays > 0 && holidays < dates.len());
-    assert!((200..=262).contains(&business_days));
     (cal, dates)
 }
 
@@ -58,12 +63,9 @@ fn bench_is_holiday(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new(*id, 365), id, |b, id| {
             let (cal, dates) = checked_fixture(id);
             b.iter(|| {
-                let mut count = 0usize;
-                for date in &dates {
-                    count +=
-                        usize::from(cal.is_holiday(black_box(*date)).expect("calendar lookup"));
+                for &date in &dates {
+                    black_box(cal.is_holiday(black_box(date)).expect("calendar lookup"));
                 }
-                black_box(count)
             });
         });
     }
@@ -76,14 +78,12 @@ fn bench_is_business_day(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new(*id, 365), id, |b, id| {
             let (cal, dates) = checked_fixture(id);
             b.iter(|| {
-                let mut count = 0usize;
-                for date in &dates {
-                    count += usize::from(
-                        cal.is_business_day(black_box(*date))
+                for &date in &dates {
+                    black_box(
+                        cal.is_business_day(black_box(date))
                             .expect("calendar lookup"),
                     );
                 }
-                black_box(count)
             });
         });
     }

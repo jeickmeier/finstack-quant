@@ -19,30 +19,19 @@ fn test_max_target_impact_rejects_nonfinite_and_overflowing_deltas() {
         ),
     );
 
-    assert!(max_target_impact(&baseline, &scenario, &["gross_profit".to_string()]).is_err());
+    assert!(max_target_impact(&baseline, &scenario, std::slice::from_ref(&metric)).is_err());
     baseline
-        .cells
-        .get_mut("gross_profit")
-        .expect("metric")
-        .insert(
-            period,
-            finstack_quant_statements::evaluator::ResultCell::scalar(-f64::MAX).expect("finite"),
-        );
+        .set_scalar(&metric, period, -f64::MAX)
+        .expect("finite");
     scenario
-        .cells
-        .get_mut("gross_profit")
-        .expect("metric")
-        .insert(
-            period,
-            finstack_quant_statements::evaluator::ResultCell::scalar(f64::MAX).expect("finite"),
-        );
-    assert!(max_target_impact(&baseline, &scenario, &["gross_profit".to_string()]).is_err());
-    scenario
-        .cells
-        .get_mut("gross_profit")
-        .expect("metric")
-        .clear();
-    assert!(max_target_impact(&baseline, &scenario, &["gross_profit".to_string()]).is_err());
+        .set_scalar(&metric, period, f64::MAX)
+        .expect("finite");
+    assert!(max_target_impact(&baseline, &scenario, std::slice::from_ref(&metric)).is_err());
+    let mut missing = StatementResult::new();
+    missing
+        .set_series(&metric, Default::default())
+        .expect("empty series");
+    assert!(max_target_impact(&baseline, &missing, &[metric]).is_err());
 }
 
 #[test]
@@ -73,7 +62,7 @@ fn rejects_oversized_diagonal_and_tornado_sweeps() {
             "revenue",
             period,
             100.0,
-            vec![100.0; MAX_SCENARIOS + 1],
+            vec![100.0; 10_001],
         ));
         assert!(
             run_sensitivity(&model, &config, None, None, None)

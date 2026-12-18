@@ -107,7 +107,12 @@ test('statements_analytics matches the cross-host golden', () => {
 
   const exposure = INPUTS.exposure;
   const schedule = INPUTS.pd_schedule;
-  const stressed = schedule.map(([t, pd]) => [t, pd * 1.5]);
+  const stressed = [
+    [0, 0],
+    [1, 0.03],
+    [2, 0.075],
+    [3, 0.135],
+  ];
 
   const dcfBuilder = new statements.ModelBuilder('dcf');
   dcfBuilder.periods('2025..2026');
@@ -303,6 +308,25 @@ test('statements_analytics matches the cross-host golden', () => {
   tracer.free();
   corkscrew.free();
   scorecard.free();
+  // Q1 margin 60% falls inside the fixture's AAA band. Debt opens at
+  // 10 and receives net inflows of 60 in Q1 and 70 in Q2.
+  const score = actual.scorecard.report.data;
+  assert.equal(score.rating, 'AAA');
+  assert.equal(score.total_score, 100);
+  assert.equal(score.metric_scores[0].value, 0.6);
+  assert.deepEqual(actual.templates['roll_forward.end'], [70, 140]);
+  // Quarterly midpoint worksheet. USD 400 loss severity, 5% annual EIR,
+  // 2%, 3%, 4% annual default increments and a 60/40 baseline/stress mix.
+  assertMatches(
+    actual.ecl,
+    {
+      stage: 'stage1',
+      single: 7.807926574140965,
+      lifetime: 33.126146531106,
+      weighted: 39.7513758373272,
+    },
+    'ECL'
+  );
   assertMatches(plain(actual), EXPECTED.statements_analytics, 'statements_analytics');
 });
 
@@ -646,11 +670,16 @@ test('dated DCF reuses matching statements for its grid and coherent sample path
     assert.deepEqual(shocked.sensitivity.value.baseline_enterprise_value, value.enterprise_value);
     const [waccPair, growthPair] = shocked.sensitivity.value.pairs;
     assert.deepEqual([waccPair.parameter_id, growthPair.parameter_id], ['wacc', 'terminal_growth']);
-    // A lower discount rate and a higher terminal growth rate both raise the value.
-    assert.ok(Number(waccPair.low.change.amount) > 0 && Number(waccPair.high.change.amount) < 0);
-    assert.ok(
-      Number(growthPair.low.change.amount) < 0 && Number(growthPair.high.change.amount) > 0
-    );
+    // ACT/365.25 Gordon worksheet: 100 due after 365 days, terminal
+    // capitalized at day 366. Changes are USD vs the 10%/2% base.
+    for (const [shock, change] of [
+      [waccPair.low, 178.5611923531901],
+      [waccPair.high, -138.88033495706213],
+      [growthPair.low, -73.51502282070737],
+      [growthPair.high, 83.31702586346773],
+    ]) {
+      assert.ok(Math.abs(Number(shock.change.amount) - change) < 1e-7);
+    }
     const baseline = value.enterprise_value;
     assert.ok(Math.abs(Number(baseline.amount) - 1249.77910868) < 1e-7);
     const grid = sa.dcfSensitivityGrid(
@@ -667,6 +696,14 @@ test('dated DCF reuses matching statements for its grid and coherent sample path
       [3, 3]
     );
     assert.deepEqual(grid.cells[1][1].enterprise_value, baseline);
+    for (const [i, j, pv] of [
+      [0, 0, 1333.119057282671],
+      [0, 1, 1428.340301035121],
+      [1, 0, 1176.2640858612235],
+      [1, 1, 1249.779108681931],
+    ]) {
+      assert.ok(Math.abs(Number(grid.cells[i][j].enterprise_value.amount) - pv) < 1e-7);
+    }
     assert.ok(grid.cells.every((row) => row[2].status === 'unavailable'));
     const shocks = sa.dcfSensitivityOnResults(model, results, request, {
       wacc: { low: '0.01', high: '0.02' },
@@ -741,7 +778,8 @@ test('statement credit scores use annual monetary sources and a string period', 
     const results = evaluator.evaluate(builder.build());
     const model = { model: 'zmijewski' };
     const score = sa.scoreStatement(results, '2025', model);
-    assert.ok(Math.abs(score.score - (-4.336 - 4.513 * 0.075 + 5.679 * 0.5 + 0.004 * 1.6)) < 1e-12);
+    // Zmijewski worksheet with ROA 7.5%, leverage 50%, current ratio 1.6.
+    assert.ok(Math.abs(score.score - -1.828575) < 1e-12);
     assert.throws(() => sa.scoreStatement(results, 2025, model), /period/);
     assert.throws(
       () => sa.scoreStatement(results, '2025Q4', model),

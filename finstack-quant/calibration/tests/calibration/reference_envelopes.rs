@@ -1,7 +1,7 @@
 //! Reference envelope integration tests.
 //!
 //! Each test loads one of the JSON examples under
-//! `finstack-quant/valuations/examples/market_bootstrap/`, runs it through the
+//! `finstack-quant/calibration/examples/market_bootstrap/`, runs it through the
 //! calibration engine, and asserts that the resulting `MarketContext` answers
 //! a typical analyst-style accessor query. The reference envelopes are the
 //! canonical user-facing examples for the "build a MarketContext from quotes"
@@ -9,8 +9,10 @@
 
 use finstack_quant_calibration::api::engine;
 use finstack_quant_calibration::api::schema::CalibrationEnvelope;
+use finstack_quant_core::currency::Currency;
 use finstack_quant_core::market_data::context::MarketContext;
 use std::path::PathBuf;
+use time::macros::date;
 
 fn examples_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/market_bootstrap")
@@ -30,6 +32,11 @@ pub(crate) fn load_envelope(file_name: &str) -> CalibrationEnvelope {
 
 pub(crate) fn execute(envelope: &CalibrationEnvelope) -> MarketContext {
     let result = engine::calibrate(envelope).expect("calibration engine succeeded");
+    assert!(result.result.report.success, "{:?}", result.result.report);
+    for step in &envelope.plan.steps {
+        let report = &result.result.step_reports[&step.id];
+        assert!(report.success, "{}: {:?}", step.id, report);
+    }
     MarketContext::try_from(result.result.final_market)
         .expect("rehydrate MarketContext from final_market state")
 }
@@ -40,39 +47,115 @@ fn sparse_surface_report_matches_published_grid_and_enforces_tolerance() {
     use finstack_quant_calibration::api::schema::StepParams;
     use finstack_quant_calibration::quotes::VolQuote;
     let mut envelope = load_envelope("08_equity_vol_surface.json");
-    envelope.plan.settings.vol_surface.validation_tolerance = 0.001;
     envelope.plan.settings.fail_on_bad_fit = false;
-    let base_date = match &mut envelope.plan.steps[1].params {
-        StepParams::VolSurface(params) => {
-            params.target_strikes = vec![140.0, 180.0, 220.0];
-            params.base_date
-        }
-        _ => unreachable!("equity surface example"),
+    let StepParams::VolSurface(params) = &mut envelope.plan.steps[1].params else {
+        unreachable!("equity surface")
     };
+    // Omit the ATM strike. A total variance interpolation cannot
+    // match the supplied ATM levels within the normal acceptance gate.
+    params.target_strikes = vec![145., 155., 195.];
     let result = engine::calibrate(&envelope).expect("diagnostic calibration");
     let report = &result.result.step_reports[&envelope.plan.steps[1].id];
     let market = MarketContext::try_from(result.result.final_market).expect("market");
     let surface = market.get_surface("AAPL-EQUITY-VOL").expect("surface");
+    // The table is the idealisation with no fit error. The 155 and 195 rows
+    // hold the supplied quotes. The 175 rows hold the root mean square of
+    // those two quotes, which is the published grid's total-variance
+    // interpolation at the midpoint strike, and that value less the 175 quote.
+    // Production does not interpolate through the quotes: it fits each
+    // expiry's SABR slice to all of its quotes by least squares and rejects
+    // a slice that misses a quote by more than the default 0.001 volatility
+    // validation tolerance. The published grid may therefore differ from
+    // these rows by up to that tolerance, and the 0.001 bands below bound it
+    // to the fit budget. The rows are not an independent calibration
+    // reference. The exact checks are the residual identities below.
+    assert_eq!(report.residuals.len(), 9);
     let mut worst = 0.0_f64;
-    for datum in &envelope.market_data {
-        if let MarketDatum::VolQuote(VolQuote::OptionVol {
-            id,
-            expiry,
-            strike,
-            vol,
-            ..
-        }) = datum
-        {
-            let t = (*expiry - base_date).whole_days() as f64 / 365.0;
-            let residual = finstack_quant_models::volatility::get_surface_vol(&surface, t, *strike)
-                .expect("published lookup")
-                - vol;
-            assert!((report.residuals[id.as_str()] - residual).abs() < 1e-12);
-            worst = worst.max(residual.abs());
-        }
+    for (id, t, k, expected, delta) in [
+        (
+            "AAPL-VOL-20260808-155.0",
+            0.25205479452054796,
+            155.0,
+            0.28,
+            0.0,
+        ),
+        (
+            "AAPL-VOL-20260808-175.0",
+            0.25205479452054796,
+            175.0,
+            0.25179356624028343,
+            0.0017935662402834285,
+        ),
+        (
+            "AAPL-VOL-20260808-195.0",
+            0.25205479452054796,
+            195.0,
+            0.22,
+            0.0,
+        ),
+        (
+            "AAPL-VOL-20261108-155.0",
+            0.5041095890410959,
+            155.0,
+            0.27,
+            0.0,
+        ),
+        (
+            "AAPL-VOL-20261108-175.0",
+            0.5041095890410959,
+            175.0,
+            0.24186773244895649,
+            0.001867732448956494,
+        ),
+        (
+            "AAPL-VOL-20261108-195.0",
+            0.5041095890410959,
+            195.0,
+            0.21,
+            0.0,
+        ),
+        ("AAPL-VOL-20270508-155.0", 1.0, 155.0, 0.26, 0.0),
+        (
+            "AAPL-VOL-20270508-175.0",
+            1.0,
+            175.0,
+            0.23194827009486405,
+            0.0019482700948640352,
+        ),
+        ("AAPL-VOL-20270508-195.0", 1.0, 195.0, 0.2, 0.0),
+    ] {
+        let actual =
+            finstack_quant_models::volatility::get_surface_vol(&surface, t, k).expect("vol");
+        assert!((actual - expected).abs() <= 0.001);
+        assert!((report.residuals[id] - delta).abs() <= 0.001);
+        // The report and the published surface must agree with each other
+        // to binary64: each reported residual is the published volatility
+        // less the supplied quote.
+        let quote = envelope
+            .market_data
+            .iter()
+            .find_map(|datum| match datum {
+                MarketDatum::VolQuote(VolQuote::OptionVol {
+                    id: quote_id, vol, ..
+                }) if quote_id.as_str() == id => Some(*vol),
+                _ => None,
+            })
+            .expect("quoted volatility");
+        assert!(
+            (report.residuals[id] - (actual - quote)).abs() < 1e-12,
+            "{id}: residual={}, surface={actual}, quote={quote}",
+            report.residuals[id]
+        );
+        worst = worst.max(report.residuals[id].abs());
     }
-    assert!((report.max_residual - worst).abs() < 1e-12);
-    assert!(worst > 0.001);
+    assert!((report.max_residual - 0.0019482700948640352).abs() <= 0.001);
+    // The headline residual is the largest reported one.
+    assert!(
+        (report.max_residual - worst).abs() < 1e-12,
+        "max={}, worst={worst}",
+        report.max_residual
+    );
+    assert!(report.max_residual > 0.001);
     assert!(!report.success);
     envelope.plan.settings.fail_on_bad_fit = true;
     assert!(engine::calibrate(&envelope).is_err());
@@ -140,11 +223,13 @@ fn example_01_usd_discount_builds_queryable_curve() {
         "df at t=0 should be 1.0, got {df_today}"
     );
 
-    let df_one_year = curve.df(1.0).expect("valid");
+    // May 12 spot, First 31-day ACT/360 deposit at 5.25%.
     assert!(
-        df_one_year > 0.0 && df_one_year < 1.0,
-        "df at t=1y should be in (0, 1), got {df_one_year}"
+        (curve.df_on_date(date!(2026 - 06 - 12)).expect("1M") - 0.9949202818482888).abs() < 1e-8
     );
+    // Log-linear table between the 3M deposit and OIS annual coupon,
+    // ACT/365F 1Y point on May 8 2027, discounting from May 8 2026.
+    assert!((curve.df(1.).expect("1Y") - 0.9507990163037011).abs() < 1e-8);
 }
 
 #[test]
@@ -164,6 +249,10 @@ fn example_03_single_name_hazard_composes_on_initial_market() {
 
     // Survival probability must be in (0, 1) for any positive horizon.
     let survival_one_year = hazard.sp(1.0).expect("valid");
+    // 80 bp IMM Jun 2027 CDS on log-linear USD discount factors.
+    // Daily four-node Gauss-Legendre integration of ACT/360 protection
+    // and coupon accrual, 40% recovery. Allow 1e-7 for the nested roots.
+    assert!((survival_one_year - 0.9868428074309142).abs() < 1e-7);
     assert!(
         survival_one_year > 0.0 && survival_one_year < 1.0,
         "sp(1y) should be in (0, 1), got {survival_one_year}"
@@ -172,9 +261,7 @@ fn example_03_single_name_hazard_composes_on_initial_market() {
 
 #[test]
 fn example_09_fx_matrix_supports_cross_rate_lookup() {
-    use finstack_quant_core::currency::Currency;
     use finstack_quant_core::money::fx::FxQuery;
-    use time::macros::date;
 
     let envelope = load_envelope("09_fx_matrix.json");
     let market = execute(&envelope);
@@ -198,14 +285,7 @@ fn example_09_fx_matrix_supports_cross_rate_lookup() {
         !eur_usd.triangulated,
         "EUR/USD is a direct quote and should not be marked as triangulated"
     );
-    assert!(
-        eur_usd.rate > 0.5 && eur_usd.rate < 2.0,
-        "EUR/USD rate should be in a sane range (0.5, 2.0), got {}",
-        eur_usd.rate
-    );
-
-    // --- Triangulated cross: EUR/JPY via USD pivot ---
-    // EUR/JPY is not a direct quote; it must be computed as EUR→USD→JPY.
+    assert_eq!(eur_usd.rate, 1.085);
     let eur_jpy = fx
         .rate(FxQuery::new(
             Currency::EUR,
@@ -225,21 +305,17 @@ fn example_09_fx_matrix_supports_cross_rate_lookup() {
     );
 
     // Sanity: EUR/JPY ≈ EUR/USD × USD/JPY = 1.085 × 152.40 ≈ 165.35
-    let expected_approx = eur_usd.rate
-        * fx.rate(FxQuery::new(
+    let usd_jpy = fx
+        .rate(FxQuery::new(
             Currency::USD,
             Currency::JPY,
             as_of,
             finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
         ))
-        .expect("USD/JPY direct quote must be retrievable")
-        .rate;
-    assert!(
-        (eur_jpy.rate - expected_approx).abs() < 1e-6,
-        "EUR/JPY cross rate {:.6} should match EUR/USD × USD/JPY {:.6}",
-        eur_jpy.rate,
-        expected_approx
-    );
+        .expect("USD/JPY");
+    assert!(!usd_jpy.triangulated);
+    assert_eq!(usd_jpy.rate, 152.4);
+    assert!((eur_jpy.rate - 165.354).abs() < 1e-12);
 }
 
 #[test]
@@ -258,6 +334,19 @@ fn example_02_usd_3m_forward_builds_queryable_curve() {
         .expect("forward curve present after forward step");
 
     // Forward rate at t=1y should be a sane positive rate.
+    // Quoted FRA for 92 ACT/360 days.
+    assert!(
+        (forward
+            .rate_between_dates(
+                date!(2026 - 05 - 12),
+                date!(2026 - 08 - 12),
+                0.25555555555555554
+            )
+            .expect("3M")
+            - 0.0495)
+            .abs()
+            < 1e-8
+    );
     let rate_one_year = forward.instantaneous_forward(1.0).expect("forward rate");
     assert!(
         rate_one_year > 0.0 && rate_one_year < 0.20,
@@ -279,6 +368,10 @@ fn example_04_cdx_ig_hazard_builds_queryable_curve() {
         .expect("CDX hazard curve present after calibration");
 
     let survival_5y = hazard.sp(5.0).expect("valid");
+    // 50, 75, 100 bp IMM Jun 2027/29/31 CDS on linear USD factors.
+    // Daily four-node Gauss-Legendre integration of ACT/360 protection
+    // and coupon accrual, 40% recovery. Allow 1e-7 for the nested roots.
+    assert!((survival_5y - 0.9193483251751674).abs() < 1e-7);
     assert!(
         survival_5y > 0.0 && survival_5y < 1.0,
         "5y survival should be in (0, 1), got {survival_5y}"
@@ -301,12 +394,24 @@ fn example_05_cdx_base_correlation_builds_queryable_curve() {
         .get_base_correlation("CDX-NA-IG-46_CORR")
         .expect("base correlation curve present after calibration");
 
-    // detachment_pct is in percentage units: 7.0 means the 7% detachment point.
-    let corr_7pct = bc.get_correlation(7.0).expect("valid detachment");
-    assert!(
-        (0.0..=1.0).contains(&corr_7pct),
-        "base correlation at 7% detachment should be in [0, 1], got {corr_7pct}"
-    );
+    // Independent USD deposit/OIS and ACT/360 par CDS bootstrap.
+    // 125-name Gaussian conditional binomial, 40% recovery, NYSE dates,
+    // 224-point Legendre integration. Solve the upfront equations in
+    // detachment order. Allow 1e-6 in correlation for nested root errors.
+    assert_eq!(bc.detachment_points(), &[3., 7., 10., 15., 30.]);
+    for (strike, expected) in [
+        (3., 0.20052377909159846),
+        (7., 0.2108983824024776),
+        (10., 0.2192996820705005),
+        (15., 0.2310297692832179),
+        (30., 0.24102156597075608),
+    ] {
+        let actual = bc.get_correlation(strike).expect("detachment");
+        assert!(
+            (actual - expected).abs() < 1e-6,
+            "{strike}: {actual} vs {expected}"
+        );
+    }
 }
 
 #[test]
@@ -325,17 +430,22 @@ fn example_06_cdx_index_vol_builds_queryable_surface() {
         .get_surface("CDX-NA-IG-46-CDSO-VOL")
         .expect("CDX index vol surface present after calibration");
 
-    // Sanity-query the SABR surface at the ATM forward (~55 bp) and 40-day
-    // expiry (June 2026 from base 2026-05-08 ≈ 0.10959y on Act365F). With
-    // fail_on_bad_fit relaxed the fit is approximate, but the queried vol
-    // must still be a positive number in a sane lognormal range.
-    let vol =
-        finstack_quant_models::volatility::get_surface_vol(&surface, 40.0 / 365.0, 0.00552848)
-            .expect("vol query at ATM forward should succeed");
-    assert!(
-        vol > 0.0 && vol < 5.0,
-        "ATM vol should be in (0, 5), got {vol}"
-    );
+    // Snapshot quotes, ACT/365F from May 8. Standard 0.001 vol fit limit.
+    for (expiry, strike, expected) in [
+        (0.1095890410958904, 0.004, 0.3603),
+        (0.1095890410958904, 0.01, 0.3603),
+        (0.1095890410958904, 0.0125, 0.3603),
+        (0.36164383561643837, 0.004, 0.37),
+        (0.36164383561643837, 0.01, 0.37),
+        (0.36164383561643837, 0.0125, 0.37),
+        (0.6109589041095891, 0.004, 0.38),
+        (0.6109589041095891, 0.01, 0.38),
+        (0.6109589041095891, 0.0125, 0.38),
+    ] {
+        let vol = finstack_quant_models::volatility::get_surface_vol(&surface, expiry, strike)
+            .expect("volatility");
+        assert!((vol - expected).abs() <= 0.001, "{expiry} {strike}: {vol}");
+    }
 }
 
 #[test]
@@ -358,10 +468,6 @@ fn example_07_swaption_vol_surface_builds_queryable_surface() {
     )
     .expect("swaption vol cube present after calibration");
 
-    // Sanity-query the produced surface at a representative (expiry, tenor, strike).
-    // Use a 1y expiry × 5y swap × ATM-ish strike. With normal vols, ATM-ish for
-    // a 5% rate environment is around 0.05; SABR will pin closely if non-flat,
-    // approximately if flat (see 06_cdx_index_vol.json for the flat-grid issue).
     let vol = surface
         .get_normal_vol(1.0, 5.0, 0.05)
         .expect("vol query at 1y × 5y × ATM should succeed");
@@ -370,6 +476,8 @@ fn example_07_swaption_vol_surface_builds_queryable_surface() {
         .get_vol(1.0, 5.0, 0.05)
         .expect("explicit relative quote");
     assert!(black > vol);
+    // Envelope 07, 1y x 5y payer at 5%, quoted normal volatility 60bp.
+    assert!((vol - 0.006).abs() <= 0.0005);
     assert!(
         vol > 0.0 && vol < 0.05,
         "normal volatility must be below 500 bp, got {vol}"
@@ -389,13 +497,9 @@ fn example_08_equity_vol_surface_builds_queryable_surface() {
     let scalar = market
         .get_price("AAPL")
         .expect("AAPL spot price present in source_market.prices");
-    let spot = scalar
-        .get_price()
-        .map(|m| m.amount())
-        .or_else(|| scalar.get_unitless())
-        .expect("numeric scalar");
-    assert!(spot > 0.0, "AAPL spot should be positive, got {spot}");
-
+    let spot = scalar.get_price().expect("AAPL money quote");
+    assert_eq!(spot.currency(), Currency::USD);
+    assert_eq!(spot.amount(), 175.);
     // Equity vol surface produced by the calibration step. The vol_surface
     // step stores its output as a VolSurface (not a VolCube), so use
     // get_surface — which returns Arc<VolSurface>, already implementing
@@ -404,12 +508,22 @@ fn example_08_equity_vol_surface_builds_queryable_surface() {
         .get_surface("AAPL-EQUITY-VOL")
         .expect("AAPL equity vol surface present after calibration");
 
-    let vol = finstack_quant_models::volatility::get_surface_vol(&surface, 0.5, 175.0)
-        .expect("vol query at 6m × ATM should succeed");
-    assert!(
-        vol > 0.0 && vol < 5.0,
-        "AAPL equity vol should be positive, got {vol}"
-    );
+    // Snapshot quotes, ACT/365F from May 8. Standard 0.001 vol fit limit.
+    for (expiry, strike, expected) in [
+        (0.25205479452054796, 155.0, 0.28),
+        (0.25205479452054796, 175.0, 0.25),
+        (0.25205479452054796, 195.0, 0.22),
+        (0.5041095890410959, 155.0, 0.27),
+        (0.5041095890410959, 175.0, 0.24),
+        (0.5041095890410959, 195.0, 0.21),
+        (1.0, 155.0, 0.26),
+        (1.0, 175.0, 0.23),
+        (1.0, 195.0, 0.2),
+    ] {
+        let vol = finstack_quant_models::volatility::get_surface_vol(&surface, expiry, strike)
+            .expect("volatility");
+        assert!((vol - expected).abs() <= 0.001, "{expiry} {strike}: {vol}");
+    }
 }
 
 #[test]
@@ -420,6 +534,7 @@ fn example_08_equity_vol_surface_reports_fitted_sabr_slices() {
     let result = engine::calibrate(&envelope).expect("calibration engine succeeded");
     let report = &result.result.step_reports[&envelope.plan.steps[1].id];
 
+    assert!(report.success);
     assert_eq!(
         report.solver_method,
         Some(SolverMethod::PerSliceLeastSquares)
@@ -433,7 +548,7 @@ fn example_08_equity_vol_surface_reports_fitted_sabr_slices() {
         slices.len().to_string(),
         report.metadata["calibrated_expiry_count"]
     );
-    assert!(!slices.is_empty());
+    assert_eq!(slices.len(), 3);
     assert!(
         slices
             .windows(2)
@@ -466,27 +581,19 @@ fn example_10_bond_prices_supports_lookup() {
     let envelope = load_envelope("10_bond_prices.json");
     let market = execute(&envelope);
 
-    // At least two distinct bond IDs must be retrievable.
-    let scalar1 = market
-        .get_price("US-TREASURY-10Y-2026-05-08")
-        .expect("US 10Y treasury price present in source_market.prices");
-    let p1 = scalar1
-        .get_price()
-        .map(|m| m.amount())
-        .or_else(|| scalar1.get_unitless())
-        .expect("numeric scalar");
-
-    let scalar2 = market
-        .get_price("IBM-7YR-2033")
-        .expect("IBM corporate bond price present");
-    let p2 = scalar2
-        .get_price()
-        .map(|m| m.amount())
-        .or_else(|| scalar2.get_unitless())
-        .expect("numeric scalar");
-
-    assert!(p1 > 0.0, "treasury price should be positive, got {p1}");
-    assert!(p2 > 0.0, "IBM bond price should be positive, got {p2}");
+    for (id, expected) in [
+        ("US-TREASURY-10Y-2026-05-08", 99.875),
+        ("IBM-7YR-2033", 101.25),
+        ("MSFT-5YR-2031", 103.50),
+    ] {
+        let price = market
+            .get_price(id)
+            .expect("bond quote")
+            .get_price()
+            .expect("clean price in USD");
+        assert_eq!(price.currency(), Currency::USD);
+        assert_eq!(price.amount(), expected);
+    }
 }
 
 #[test]
@@ -494,35 +601,34 @@ fn example_11_equity_spots_and_dividends_support_lookup() {
     let envelope = load_envelope("11_equity_spots_dividends.json");
     let market = execute(&envelope);
 
-    let scalar_aapl = market
-        .get_price("AAPL")
-        .expect("AAPL spot present in source_market.prices");
-    let aapl_spot = scalar_aapl
-        .get_price()
-        .map(|m| m.amount())
-        .or_else(|| scalar_aapl.get_unitless())
-        .expect("numeric scalar");
-    assert!(aapl_spot > 0.0, "AAPL spot should be positive");
-
-    let scalar_msft = market.get_price("MSFT").expect("MSFT spot present");
-    let msft_spot = scalar_msft
-        .get_price()
-        .map(|m| m.amount())
-        .or_else(|| scalar_msft.get_unitless())
-        .expect("numeric scalar");
-    assert!(msft_spot > 0.0, "MSFT spot should be positive");
-
+    for (id, expected) in [("AAPL", 175.), ("MSFT", 410.)] {
+        let price = market
+            .get_price(id)
+            .expect("equity quote")
+            .get_price()
+            .expect("spot money");
+        assert_eq!(price.currency(), Currency::USD);
+        assert_eq!(price.amount(), expected);
+    }
     // Dividend schedule for AAPL must be retrievable by schedule ID.
     let aapl_divs = market
         .dividends_iter()
         .find(|(id, _)| id.as_str() == "AAPL-DIVS")
         .map(|(_, schedule)| schedule)
         .expect("AAPL dividend schedule present in source_market.dividends");
-    // The schedule should have at least one dividend entry.
-    assert!(
-        !aapl_divs.get_events().is_empty(),
-        "AAPL dividend schedule should be non-empty"
-    );
+    let events = aapl_divs.get_events();
+    assert_eq!(events.len(), 4);
+    for (event, day) in events.iter().zip([
+        date!(2026 - 08 - 15),
+        date!(2026 - 11 - 15),
+        date!(2027 - 02 - 15),
+        date!(2027 - 05 - 15),
+    ]) {
+        assert_eq!(event.get_pay_date(), day);
+        assert_eq!(event.get_ex_date(), day);
+        assert_eq!(event.get_amount().currency(), Currency::USD);
+        assert_eq!(event.get_amount().amount(), 0.25);
+    }
 }
 
 #[test]
@@ -545,11 +651,10 @@ fn example_12_full_credit_desk_market_chains_steps() {
     let fx = market.fx().expect("fx matrix from source_market");
     let _ = fx;
 
-    // A 100 bp five-year par spread at 40% recovery gives a survival
-    // probability close to exp(-0.01 * 5 / 0.60).
+    // Same par panel and ACT/360 worksheet as the 04 CDX example.
     let sp_5y = hazard.sp(5.0).expect("valid");
     assert!(
-        (0.91..0.94).contains(&sp_5y),
+        (sp_5y - 0.9193483251751674).abs() < 1e-7,
         "5y SP should reflect a 100 bp par spread at 40% recovery, got {sp_5y}"
     );
 }

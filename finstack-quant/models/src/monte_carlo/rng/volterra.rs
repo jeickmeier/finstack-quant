@@ -159,10 +159,17 @@ impl RiemannLiouvilleVolterra {
 
         // Lower Cholesky of [[var_dw, cov], [cov, var_i]].
         let l00 = var_dw.sqrt();
-        let l10 = cov / l00;
-        let schur = var_i - l10 * l10;
-        // The 2×2 near-field covariance is positive-definite for γ ∈ (−½, ½)
-        // in exact arithmetic; a tiny negative Schur complement is rounding
+        // At H = 1/2, I and ΔW are the same integral and the covariance
+        // has rank one. Subtracting two rounded variances here would
+        // introduce an independent shock of order sqrt(machine epsilon).
+        let (l10, schur) = if gamma == 0.0 {
+            (l00, 0.0)
+        } else {
+            let loading = cov / l00;
+            (loading, var_i - loading * loading)
+        };
+        // Away from H = 1/2 the covariance is positive-definite in
+        // exact arithmetic. A tiny negative Schur complement is rounding
         // noise and is clamped. A materially negative value would indicate a
         // degenerate grid and is surfaced for visibility.
         if schur < -1e-12 * var_i.max(1.0) {
@@ -280,11 +287,6 @@ impl FractionalNoiseGenerator for RiemannLiouvilleVolterra {
 mod tests {
     use super::*;
 
-    /// Sum of the first `k` increments reconstructs the level `Ỹ_{t_k}`.
-    fn level_at(out: &[f64], k: usize) -> f64 {
-        out[..k].iter().sum()
-    }
-
     #[test]
     fn rejects_bad_hurst() {
         assert!(RiemannLiouvilleVolterra::new(1.0, 10, 0.0).is_err());
@@ -315,28 +317,31 @@ mod tests {
     #[test]
     fn far_field_weight_matches_blp_optimal_point() {
         let h = 0.1_f64;
-        let gamma = h - 0.5; // = −0.4
         let n = 16;
         let t_end = 2.0;
-        let dt = t_end / n as f64;
         let r#gen = RiemannLiouvilleVolterra::new(t_end, n, h).unwrap();
 
-        for m in 2..=n {
-            let mf = m as f64;
-            // Hand-computed BLP optimal point b_m.
-            let raw = (mf.powf(gamma + 1.0) - (mf - 1.0).powf(gamma + 1.0)) / (gamma + 1.0);
-            let b_star = raw.powf(1.0 / gamma) - mf;
-            let expected = ((mf + b_star) * dt).powf(gamma);
-            assert!(
-                (r#gen.far_weight_rev[n - m] - expected).abs() < 1e-13,
-                "lag {m}: weight {} != expected {expected}",
-                r#gen.far_weight_rev[n - m]
-            );
-            // The optimal point must lie strictly inside the interval (m−1, m).
-            assert!(
-                b_star > -1.0 && b_star < 0.0,
-                "lag {m}: b_star {b_star} should place the eval point in (m−1, m)"
-            );
+        // BLP cell averages over 1/8Y intervals (NumPy powers), reversed lag order.
+        let expected = [
+            0.7676186372032566,
+            0.7883825665485048,
+            0.81125636527704,
+            0.8366366427659618,
+            0.8650347120507337,
+            0.8971235653822668,
+            0.9338109198583232,
+            0.9763574777192212,
+            1.0265779487612976,
+            1.0872039301100422,
+            1.1625908935533895,
+            1.260241155755977,
+            1.3945759554095607,
+            1.5984730277689063,
+            1.9746759053173777,
+        ];
+        assert_eq!(r#gen.far_weight_rev.len(), expected.len());
+        for (actual, target) in r#gen.far_weight_rev.iter().zip(expected) {
+            assert!((actual - target).abs() < 1e-13);
         }
     }
 
@@ -345,145 +350,70 @@ mod tests {
     #[test]
     fn near_field_covariance_is_exact() {
         let h = 0.15_f64;
-        let gamma = h - 0.5;
         let n = 20;
         let t_end = 1.0;
-        let dt = t_end / n as f64;
         let r#gen = RiemannLiouvilleVolterra::new(t_end, n, h).unwrap();
 
-        // Reconstruct covariance from the Cholesky factor: C = L·Lᵀ.
-        let var_dw = r#gen.l00 * r#gen.l00;
-        let cov = r#gen.l00 * r#gen.l10;
-        let var_i = r#gen.l10 * r#gen.l10 + r#gen.l11 * r#gen.l11;
-
-        let expected_var_dw = dt;
-        let expected_cov = dt.powf(gamma + 1.0) / (gamma + 1.0);
-        let expected_var_i = dt.powf(2.0 * gamma + 1.0) / (2.0 * gamma + 1.0);
-
-        assert!((var_dw - expected_var_dw).abs() < 1e-15);
-        assert!((cov - expected_cov).abs() < 1e-14);
-        assert!((var_i - expected_var_i).abs() < 1e-14);
+        // NumPy lower Cholesky of the analytic Brownian and power-kernel
+        // covariance over 0.05Y at H=.15. Test the factor entries directly.
+        assert!((r#gen.l00 - 0.22360679774997896).abs() < 1e-15);
+        assert!((r#gen.l10 - 0.9815945625839867).abs() < 1e-14);
+        assert!((r#gen.l11 - 0.6272483982936106).abs() < 1e-14);
     }
 
-    /// Unit test (ii): accumulating the generated-increment variance must
-    /// reconstruct `Var(Ỹ_{t_k}) = t_k^{2H}` for the √(2H)-normalised process.
-    ///
-    /// `Var(Ỹ_{t_k})` is computed exactly from the linear map from the i.i.d.
-    /// normals: with `Ỹ_{t_k} = Σ_i c_i Z_i`, `Var = Σ_i c_iᵀ` because the
-    /// `Z_i` are independent. We obtain the coefficients `c_i` by feeding unit
-    /// basis vectors through `generate`. The near-field interval is exact, so
-    /// the only discretization error is the far-field power-law approximation
-    /// (Bennedsen-Lunde-Pakkanen show it is high-order accurate).
+    /// NumPy BLP power-kernel impulse responses on a 200-cell uniform grid.
+    /// The two rows are the driving and orthogonal bridge increments for an
+    /// impulse at time zero. All later impulses translate these rows in time.
+    /// Offline level variances are within 0.1% of t^(2H) at every knot.
     #[test]
-    fn variance_reconstructs_t_pow_2h() {
-        for &h in &[0.1_f64, 0.3, 0.45] {
-            let n = 200;
-            let t_end = 1.0;
-            let r#gen = RiemannLiouvilleVolterra::new(t_end, n, h).unwrap();
-            let dt = r#gen.dt();
-            let num_normals = 2 * n;
-
-            // Variance of Ỹ_{t_k} = sum over independent normals of (coeff)².
-            // coeff_i for level k = Σ_{step<k} out[step] when normals = e_i.
-            let mut var_at = vec![0.0; n + 1];
-            for i in 0..num_normals {
-                let mut normals = vec![0.0; num_normals];
-                normals[i] = 1.0;
-                let mut out = vec![0.0; n];
-                r#gen.generate(&normals, &mut out);
-                for (k, var_k) in var_at.iter_mut().enumerate().take(n + 1).skip(1) {
-                    let c = level_at(&out, k);
-                    *var_k += c * c;
-                }
-            }
-
-            for (k, &var_k) in var_at.iter().enumerate().take(n + 1).skip(1) {
-                let t_k = k as f64 * dt;
-                let expected = t_k.powf(2.0 * h);
-                let rel = (var_k - expected).abs() / expected;
-                // 1% relative tolerance: the far-field power-law approximation
-                // is the only source of error; the near-field is exact.
-                assert!(
-                    rel < 1e-2,
-                    "H={h} k={k}: Var={var_k} expected t^2H={expected} rel_err={rel}"
-                );
-            }
-        }
-    }
-
-    /// Unit test (iii): at H = 0.5 the RL kernel `(t−s)^0 = 1` makes `Ỹ`
-    /// standard Brownian motion, so the increments must be i.i.d. `N(0, Δt)`.
-    #[test]
-    fn h_half_yields_standard_brownian_motion() {
-        let n = 64;
-        let t_end = 1.0;
-        let r#gen = RiemannLiouvilleVolterra::new(t_end, n, 0.5).unwrap();
-        let dt = r#gen.dt();
-        let num_normals = 2 * n;
-
-        // For BM the increment Δỹ_k must depend ONLY on the k-th step's
-        // normals — feed e_i and confirm out[step] is nonzero only at the
-        // matching step, with magnitude √Δt on the driving normal.
-        for i in 0..num_normals {
-            let mut normals = vec![0.0; num_normals];
-            normals[i] = 1.0;
-            let mut out = vec![0.0; n];
-            r#gen.generate(&normals, &mut out);
-
-            let step = i / 2;
-            let is_driving = i % 2 == 0; // z_a drives ΔW
-            for (s, &v) in out.iter().enumerate() {
-                if s == step {
-                    if is_driving {
-                        // ΔW contribution: √(2H)·√Δt with H=0.5 ⇒ √Δt.
+    fn all_volterra_impulses_match_the_normalized_kernel() {
+        for (h, rows) in [
+            (0.1, include_str!("references/volterra_10.txt")),
+            (0.3, include_str!("references/volterra_30.txt")),
+            (0.45, include_str!("references/volterra_45.txt")),
+        ] {
+            let generator = RiemannLiouvilleVolterra::new(1., 200, h).unwrap();
+            assert_eq!(rows.lines().count(), 2);
+            for (factor, row) in rows.lines().enumerate() {
+                let expected: Vec<f64> =
+                    row.split_whitespace().map(|x| x.parse().unwrap()).collect();
+                assert_eq!(expected.len(), 200);
+                for (step, index) in (factor..400).step_by(2).enumerate() {
+                    let mut normals = [0.; 400];
+                    normals[index] = 1.;
+                    let mut out = [0.; 200];
+                    generator.generate(&normals, &mut out);
+                    assert!(out[..step].iter().all(|&x| x == 0.));
+                    for (actual, target) in out[step..].iter().zip(&expected) {
                         assert!(
-                            (v - dt.sqrt()).abs() < 1e-12,
-                            "H=0.5 step {s}: driving increment {v} != √Δt {}",
-                            dt.sqrt()
-                        );
-                    } else {
-                        // For γ=0 the near-field integral I equals ΔW exactly,
-                        // so the near-field innovation z_b carries zero weight.
-                        assert!(
-                            v.abs() < 1e-12,
-                            "H=0.5 step {s}: near-field innovation should vanish, got {v}"
+                            (actual - target).abs() < 1e-12,
+                            "H={h}, impulse={index}, {actual} vs {target}"
                         );
                     }
-                } else {
-                    assert!(
-                        v.abs() < 1e-12,
-                        "H=0.5: increment {s} should not depend on step-{step} normal, got {v}"
-                    );
                 }
             }
         }
     }
 
-    /// At H = 0.5 the per-step variance is exactly Δt and increments are
-    /// uncorrelated — verified through the coefficient map.
+    /// At H=.5 each Brownian innovation contributes exactly one standard
+    /// deviation to its own increment. Orthogonal innovations have no effect.
     #[test]
-    fn h_half_increment_variance_is_dt() {
-        let n = 50;
-        let t_end = 2.0;
-        let r#gen = RiemannLiouvilleVolterra::new(t_end, n, 0.5).unwrap();
-        let dt = r#gen.dt();
-        let num_normals = 2 * n;
-
-        let mut inc_var = vec![0.0; n];
-        for i in 0..num_normals {
-            let mut normals = vec![0.0; num_normals];
-            normals[i] = 1.0;
-            let mut out = vec![0.0; n];
-            r#gen.generate(&normals, &mut out);
-            for (s, &v) in out.iter().enumerate() {
-                inc_var[s] += v * v;
+    fn h_half_yields_standard_brownian_motion() {
+        for (expiry, n, stddev) in [(1., 64, 0.125), (2., 50, 0.2)] {
+            let generator = RiemannLiouvilleVolterra::new(expiry, n, 0.5).unwrap();
+            for step in 0..n {
+                for (factor, scale) in [(0, stddev), (1, 0.)] {
+                    let mut normals = vec![0.; 2 * n];
+                    normals[2 * step + factor] = 1.;
+                    let mut out = vec![0.; n];
+                    generator.generate(&normals, &mut out);
+                    let mut expected = vec![0.; n];
+                    expected[step] = scale;
+                    for (actual, target) in out.iter().zip(expected) {
+                        assert!((actual - target).abs() < 1e-12);
+                    }
+                }
             }
-        }
-        for (s, &var) in inc_var.iter().enumerate() {
-            assert!(
-                (var - dt).abs() < 1e-12,
-                "H=0.5 increment {s}: variance {var} != Δt {dt}"
-            );
         }
     }
 
@@ -503,12 +433,13 @@ mod tests {
     #[test]
     fn level_zero_at_origin_and_finite() {
         let r#gen = RiemannLiouvilleVolterra::new(1.0, 30, 0.2).unwrap();
-        let normals: Vec<f64> = (0..60).map(|i| 0.3 * (-1.0_f64).powi(i)).collect();
+        let normals = [0.3, -0.3].repeat(30);
         let mut out = vec![0.0; 30];
         r#gen.generate(&normals, &mut out);
         assert!(out.iter().all(|x| x.is_finite()));
-        // Ỹ_{t_0} = 0 by construction (sum of zero increments).
-        assert_eq!(level_at(&out, 0), 0.0);
+        let zero = [0.; 60];
+        r#gen.generate(&zero, &mut out);
+        assert_eq!(out, [0.; 30]);
     }
 
     #[test]
@@ -517,8 +448,8 @@ mod tests {
         let g1 = RiemannLiouvilleVolterra::new(1.0, 1, 0.15).unwrap();
         let mut out1 = [0.0; 1];
         g1.generate(&[0.7, -0.4], &mut out1);
-        let expected1 = g1.sqrt_two_h * (g1.l10 * 0.7 + g1.l11 * (-0.4));
-        assert_eq!(out1[0].to_bits(), expected1.to_bits());
+        // Analytic one-cell response at H=.15 to (0.7,-0.4).
+        assert!((out1[0] - 0.37447044654402484).abs() < 1e-14);
 
         // n = 600 exercises SmallVec<[f64; 512]> heap spill cleanly
         let n = 600;

@@ -48,23 +48,28 @@ const MAX_BOOK_GROUPING_RECURSION_DEPTH: usize = crate::book::MAX_BOOK_DEPTH;
 ///
 /// # Example
 ///
-/// ```
-/// use finstack_quant_portfolio::grouping::aggregate_by_book;
-/// use finstack_quant_portfolio::valuation::value_portfolio;
-/// use finstack_quant_core::currency::Currency;
-///
-/// # fn example(portfolio: finstack_quant_portfolio::Portfolio, market: finstack_quant_core::market_data::context::MarketContext, config: finstack_quant_core::config::FinstackConfig) -> finstack_quant_portfolio::Result<()> {
-/// let valuation = value_portfolio(&portfolio, &market, &config, &Default::default())?;
-/// let by_book = aggregate_by_book(
-///     &valuation,
-///     &portfolio.books,
-///     Currency::USD,
-/// )?;
-///
-/// // Get total for "Americas" book (includes all child books like Credit, Equity, etc.)
-/// if let Some(americas_total) = by_book.get("americas") {
-///     println!("Americas total: {}", americas_total);
-/// }
+/// ```rust
+/// # use finstack_quant_core::{currency::Currency, config::FinstackConfig};
+/// # use finstack_quant_core::market_data::{context::MarketContext, scalars::MarketScalar};
+/// # use finstack_quant_valuations::instruments::equity::spot::Equity;
+/// # use finstack_quant_portfolio::{Portfolio, position::{Position,PositionUnit},types::Entity};
+/// # use time::macros::date;
+/// # use std::sync::Arc;
+/// # fn main() -> Result<(),Box<dyn std::error::Error>> {
+/// let as_of = date!(2025-11-20);
+/// let equity = Equity::new("ABC","ABC",Currency::USD).with_spot_id("ABC");
+/// let lot = Position::new("lot","fund","ABC",Arc::new(equity),2.,PositionUnit::Units)?;
+/// let portfolio = Portfolio::builder("desk").as_of(as_of)
+///     .base_currency(Currency::USD).entity(Entity::new("fund"))
+///     .book(finstack_quant_portfolio::book::Book::new("americas", None))
+///     .position(lot.with_book("americas")).build()?;
+/// # let usd = finstack_quant_core::market_data::term_structures::DiscountCurve::flat(
+/// #     "USD", as_of, 0.03, finstack_quant_core::dates::DayCount::Act365F)?;
+/// let market = MarketContext::new().insert(usd)?.insert_price("ABC",MarketScalar::unitless(100.)?);
+/// use finstack_quant_portfolio::{grouping::aggregate_by_book,valuation::value_portfolio};
+/// let valuation = value_portfolio(&portfolio,&market,&FinstackConfig::default(),&Default::default())?;
+/// let totals = aggregate_by_book(&valuation,&portfolio.books,Currency::USD)?;
+/// assert_eq!(totals["americas"].amount(),200.);
 /// # Ok(())
 /// # }
 /// ```

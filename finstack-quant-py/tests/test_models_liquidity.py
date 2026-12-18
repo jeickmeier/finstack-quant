@@ -66,9 +66,12 @@ def test_almgren_chriss_model_returns_typed_estimate() -> None:
     ]
     assert result.to_pandas().shape == (1, 5)
     assert result.to_arrow().num_rows == 1
-    assert result.total_cost == pytest.approx(result.permanent_impact + result.temporary_impact)
-    assert result.cost_bp == pytest.approx(result.total_cost / (10_000.0 * 100.0) * 10_000.0)
-    assert result.execution_risk >= 0.0
+    # Uniform one-day liquidation, square-root temporary impact, USD 1m trade.
+    assert result.permanent_impact == 0.0
+    assert result.temporary_impact == pytest.approx(20.0, abs=1e-12)
+    assert result.total_cost == pytest.approx(20.0, abs=1e-12)
+    assert result.cost_bp == pytest.approx(0.2, abs=1e-12)
+    assert result.execution_risk == pytest.approx(11547.005383792515, abs=1e-10)
 
 
 def test_lvar_bangia_returns_typed_scalar() -> None:
@@ -78,8 +81,11 @@ def test_lvar_bangia_returns_typed_scalar() -> None:
     with pytest.raises(TypeError):
         lvar_bangia(-100.0, 0.02, 0.01, 0.99, 500.0)
     assert isinstance(result, LvarBangiaScalar)
-    assert result.lvar <= result.var <= 0.0
-    assert result.spread_cost >= 0.0
+    # Bangia half-spread charge at 1% stressed spread on USD 1m.
+    assert result.var == -100.0
+    assert result.spread_cost == 5000.0
+    assert result.lvar == -5100.0
+    assert result.lvar_ratio == 51.0
     assert result.to_pandas().columns.tolist() == ["var", "spread_cost", "lvar", "lvar_ratio"]
 
 
@@ -105,7 +111,7 @@ def test_tiny_nonzero_var_has_a_checked_ratio() -> None:
 def test_liquidity_cancelling_scales_preserve_finite_results() -> None:
     maximum = sys.float_info.max
     assert kyle_volume_proxy([maximum], [3.0], 3.0) == maximum
-    trade = TradeParams(5.0, 3.0, 1.0, maximum / 5.0)
+    trade = TradeParams(5.0, 3.0, 1.0, 3.5953862697246315e307)
     assert KyleLambdaModel(0.0).estimate_cost(trade).execution_risk == maximum
     linear = AlmgrenChrissModel(0.0, maximum, 1.0)
     assert linear.estimate_cost(TradeParams(23.0, 529.0, 0.0, maximum)).total_cost == maximum

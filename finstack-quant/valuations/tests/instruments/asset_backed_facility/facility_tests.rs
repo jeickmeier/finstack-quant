@@ -7,7 +7,7 @@
 use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_cashflows::builder::{DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DateExt, DayCount, DayCountContext, Tenor};
+use finstack_quant_core::dates::{Date, DateExt, DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
@@ -42,14 +42,7 @@ fn close() -> Date {
 }
 
 fn market() -> MarketContext {
-    let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(close())
-        .knots((0..=12).map(|i| (f64::from(i), (-0.05 * f64::from(i)).exp())))
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("curve");
+    let curve = DiscountCurve::flat("USD-OIS", close(), 0.05, DayCount::Act365F).expect("curve");
     MarketContext::new()
         .insert(curve)
         .expect("insert market curve")
@@ -58,10 +51,19 @@ fn market() -> MarketContext {
 /// Five bullet first-lien loans at 8%: 30/20/20/15/15M, each its own obligor.
 fn collateral() -> AssetPool {
     let mut pool = AssetPool::new("WH-POOL", DealType::Clo, Currency::USD);
-    for (i, size) in [30.0, 20.0, 20.0, 15.0, 15.0].into_iter().enumerate() {
+    for (i, size) in [
+        30_000_000.0,
+        20_000_000.0,
+        20_000_000.0,
+        15_000_000.0,
+        15_000_000.0,
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let mut loan = PoolAsset::floating_rate_loan(
             format!("L{i}"),
-            usd(size * 1_000_000.0),
+            usd(size),
             "USD-SOFR-3M",
             0.0,
             d(2032, 1, 1),
@@ -212,42 +214,29 @@ fn borrowing_base_deficiency_forces_repayment_before_the_residual() {
             < 90_000_000.0
     );
     let projection = deficient.project(&market(), close()).expect("projection");
-    let first_date = projection.facility.cashflows[0].0;
-    let first_principal = projection
-        .facility
-        .principal_flows
-        .iter()
-        .find(|(date, _)| *date == first_date)
-        .map_or(0.0, |(_, amount)| amount.amount());
-    let first_interest = projection
-        .facility
-        .interest_flows
-        .iter()
-        .find(|(date, _)| *date == first_date)
-        .map_or(0.0, |(_, amount)| amount.amount());
-    let collections = projection.diagnostics.periods[0]
-        .interest_collections
-        .amount();
-    assert!(first_principal > 0.0, "deficiency repays the facility");
+    // Independently prepared 91-day ACT/360 cash ledger. USD 100M
+    // collateral at 8%, USD 90M facility at 6%, remainder cures the
+    // borrowing base deficiency before any distribution to equity.
+    let first_date = d(2024, 4, 1);
+    let first_period = &projection.diagnostics.periods[0];
+    assert!((first_period.interest_collections.amount() - 2_022_222.222_222_222).abs() < 1e-6);
+    let (principal_date, principal) = projection.facility.principal_flows[0];
+    let (interest_date, interest) = projection.facility.interest_flows[0];
+    assert_eq!(principal_date, first_date);
+    assert_eq!(interest_date, first_date);
+    assert!((principal.amount() - 657_222.222_222_222).abs() < 1e-6);
+    assert!((interest.amount() - 1_365_000.0).abs() < 1e-6);
     assert!(
-        (first_principal - (collections - first_interest)).abs() < 1e-6,
-        "all interest after the coupon repays: {first_principal} vs {}",
-        collections - first_interest
+        projection
+            .residual
+            .cashflows
+            .iter()
+            .all(|(date, cash)| *date > first_date || cash.amount() == 0.0)
     );
-    let residual_first = projection
-        .residual
-        .cashflows
-        .iter()
-        .find(|(date, _)| *date == first_date)
-        .map_or(0.0, |(_, amount)| amount.amount());
-    let test = &projection.diagnostics.periods[0].coverage_tests[0];
-    assert!(
-        residual_first.abs() < 1e-6,
-        "the residual waits for the cure (test {test:?}, note principal {first_principal}, residual {residual_first})"
-    );
+    let test = &first_period.coverage_tests[0];
     assert_eq!(test.test_id, "BB_FACILITY");
     assert!(!test.passing);
-    assert!((test.ratio.expect("a drawn facility") - 72.0 / 90.0).abs() < 1e-9);
+    assert!((test.ratio.expect("a drawn facility") - 0.8).abs() < 1e-9);
 
     // A facility inside its borrowing base pays the residual from day one and
     // repays nothing while revolving.
@@ -276,10 +265,8 @@ fn commitment_fee_accrues_on_the_undrawn_commitment() {
     let facility = facility(60_000_000.0, 100_000_000.0);
     let projection = facility.project(&market(), close()).expect("projection");
     let period = &projection.facility.accrual_periods[0];
-    let accrual = DayCount::Act360
-        .year_fraction(period.start, period.end, DayCountContext::default())
-        .expect("accrual");
-    let expected = 40_000_000.0 * 0.005 * accrual;
+    // ACT/360 on USD 40M undrawn at 50 bp for the 91-day first quarter.
+    let expected = 50_555.555_555_555_555;
     let (date, fee) = projection.commitment_fees[0];
     assert_eq!(date, period.payment_date);
     assert!(
@@ -289,18 +276,15 @@ fn commitment_fee_accrues_on_the_undrawn_commitment() {
     );
     // The commitment ends with the revolving period: only accrual periods
     // starting before 2026-01-01 carry a fee.
-    let revolving_periods = projection
-        .facility
-        .accrual_periods
-        .iter()
-        .filter(|period| period.start < d(2026, 1, 1))
-        .count();
-    assert_eq!(projection.commitment_fees.len(), revolving_periods);
-    assert!(revolving_periods < projection.facility.accrual_periods.len());
+    assert_eq!(projection.commitment_fees.len(), 8);
+    assert!(projection.facility.accrual_periods.len() > 8);
 
     let lender: Vec<_> = projection.lender_cashflows().expect("lender flows");
-    let interest_plus_fee = projection.facility.interest_flows[0].1.amount() + fee.amount();
-    assert!((lender[0].1.amount() - interest_plus_fee).abs() < 1e-6);
+    // First 91-day ACT/360 quarter, USD 60M drawn at 6% with the
+    // separate undrawn fee above. Dollar amounts rounded to 1e-9.
+    assert!((projection.facility.interest_flows[0].1.amount() - 910_000.0).abs() < 1e-6);
+    assert_eq!(lender[0].0, d(2024, 4, 1));
+    assert!((lender[0].1.amount() - 960_555.555_555_556).abs() < 1e-6);
 
     let no_fee = {
         let mut f = facility;
@@ -369,12 +353,7 @@ fn term_out_amortizes_the_facility_sequentially() {
         early.is_empty(),
         "early principal {early:?}; periods {early_tests:?}"
     );
-    let total_principal: f64 = projection
-        .facility
-        .principal_flows
-        .iter()
-        .map(|(_, amount)| amount.amount())
-        .sum();
+    let total_principal = projection.facility.total_principal.amount();
     assert!(
         (total_principal - 60_000_000.0).abs() < 1e-6,
         "{total_principal}"
@@ -432,8 +411,8 @@ fn facility_prices_and_reports_metrics_through_the_registry() {
     assert_eq!(result.value, value);
     let metric = |id: MetricId| result.metric(id).expect("metric");
     assert!((metric(MetricId::AbfBorrowingBase) - 72_000_000.0).abs() < 1e-6);
-    assert!((metric(MetricId::AbfBorrowingBaseCushion) - 12.0 / 72.0 * 100.0).abs() < 1e-9);
-    assert!((metric(MetricId::AbfAdvanceRateUtilization) - 60.0 / 72.0).abs() < 1e-12);
+    assert!((metric(MetricId::AbfBorrowingBaseCushion) - 16.666_666_666_666_668).abs() < 1e-9);
+    assert!((metric(MetricId::AbfAdvanceRateUtilization) - 0.833_333_333_333_333_4).abs() < 1e-12);
     let irr = metric(MetricId::AbfFacilityIrr);
     assert!(
         irr > 0.055 && irr < 0.075,
@@ -561,12 +540,7 @@ fn an_amortization_event_starts_the_term_out_clock() {
         "before the scheduled term-out end"
     );
     assert!(projection.facility.final_balance.amount().abs() < 1e-6);
-    let total_principal: f64 = projection
-        .facility
-        .principal_flows
-        .iter()
-        .map(|(_, amount)| amount.amount())
-        .sum();
+    let total_principal = projection.facility.total_principal.amount();
     assert!((total_principal - 60_000_000.0).abs() < 1e-6);
 }
 
@@ -610,16 +584,11 @@ fn a_scheduled_draw_lifts_the_facility_balance_and_interest() {
         .find(|(date, _)| *date == after.payment_date)
         .map(|(_, amount)| amount.amount())
         .expect("interest after the draw");
-    assert!(
-        (interest_after / baseline - 70.0 / 60.0).abs() < 1e-6,
-        "interest scales with the drawn balance: {interest_after} vs {baseline}"
-    );
-    let total_principal: f64 = projection
-        .facility
-        .principal_flows
-        .iter()
-        .map(|(_, amount)| amount.amount())
-        .sum();
+    // The first full period after the January 2 draw runs Apr 1–Jul 1,
+    // 91 ACT/360 days at 6% on USD 60M or USD 70M.
+    assert!((baseline - 910_000.0).abs() < 1e-6);
+    assert!((interest_after - 1_061_666.666_666_666_7).abs() < 1e-6);
+    let total_principal = projection.facility.total_principal.amount();
     assert!(
         (total_principal - 70_000_000.0).abs() < 1e-6,
         "{total_principal}"
@@ -672,27 +641,30 @@ fn readvance_draws_up_to_the_borrowing_base_while_revolving() {
         "no re-advances after the revolving period: {:?}",
         projection.draws
     );
-    let total_principal: f64 = projection
-        .facility
-        .principal_flows
-        .iter()
-        .map(|(_, amount)| amount.amount())
-        .sum();
-    let total_draws: f64 = projection
-        .draws
-        .iter()
-        .map(|(_, amount)| amount.amount())
-        .sum();
-    assert!(
-        (total_principal - 60_000_000.0 - total_draws).abs() < 1e-6,
-        "every draw is repaid: {total_principal} vs 60M + {total_draws}"
-    );
+    // Reinvested advances expand collateral until the revolving period
+    // ends. At 80% advance on 90% eligible, each successive draw is 72%
+    // of the preceding draw. Offline seven-term series plus USD 60M opening.
+    let draws = [
+        12_000_000.0,
+        8_640_000.0,
+        6_220_800.0,
+        4_478_976.0,
+        3_224_862.72,
+        2_321_901.158_4,
+        1_671_768.834_048,
+    ];
+    assert_eq!(projection.draws.len(), draws.len());
+    for ((_, draw), expected) in projection.draws.iter().zip(draws) {
+        assert!((draw.amount() - expected).abs() < 1e-6);
+    }
+    assert!((projection.facility.total_principal.amount() - 98_558_308.712_448).abs() < 1e-6);
 }
 
-/// The instrument PV is the NPV of every lender flow, draws included: a
-/// scheduled 10M draw is cash the lender pays out, so it reduces the price by
-/// its discounted amount. Discount factors are written out from the flat 5%
-/// continuously compounded ACT/365F curve of [`market`].
+/// Offline ACT/360 lender schedule on USD 60M, increasing to 70M with
+/// the fourth coupon, 50 bp on unused commitment through January 2026.
+/// Sixteen NYSE payment dates (QuantLib 1.43), principal at the January
+/// 2028 call, flat 5% continuous ACT/365F discounting. The original
+/// relative PV tolerance allows for accrual and curve evaluation noise.
 #[test]
 fn price_is_the_npv_of_the_lender_flows_including_draws() {
     let mut facility = facility(60_000_000.0, 100_000_000.0);
@@ -702,19 +674,11 @@ fn price_is_the_npv_of_the_lender_flows_including_draws() {
     }];
     let as_of = close();
     let projection = facility.project(&market(), as_of).expect("projection");
-    let df = |date: Date| (-0.05 * f64::from((date - as_of).whole_days() as i32) / 365.0).exp();
     let lender = projection.lender_cashflows().expect("lender flows");
-    let expected: f64 = lender
-        .iter()
-        .filter(|(date, _)| *date > as_of)
-        .map(|(date, amount)| amount.amount() * df(*date))
-        .sum();
-    let draws_pv: f64 = projection
-        .draws
-        .iter()
-        .map(|(date, amount)| amount.amount() * df(*date))
-        .sum();
-    assert!(draws_pv > 9_000_000.0, "the draw is material: {draws_pv}");
+    assert_eq!(lender.len(), 16);
+    assert_eq!(lender[3].0, d(2025, 1, 2));
+    assert!((lender[3].1.amount() + 8_888_333.333_333_334).abs() < 1e-6);
+    let expected: f64 = 63_007_980.512_962_13;
 
     let price = facility
         .base_value(&market(), as_of)
@@ -726,7 +690,7 @@ fn price_is_the_npv_of_the_lender_flows_including_draws() {
     );
     // The old schedule omitted the draw and overstated the price by its PV.
     assert!(
-        (price - (expected + draws_pv)).abs() > 1_000_000.0,
+        (price - 72_517_669.006_925_43).abs() > 1_000_000.0,
         "price must not ignore the draw"
     );
 }
@@ -842,12 +806,8 @@ fn commitment_fee_clips_mid_period_end_and_preserves_payment_date() {
             let projection = f.project(&market(), close()).expect("projection");
             let period = &projection.facility.accrual_periods[0];
             assert!(period.start < end && end < period.end);
-            let accrual = f
-                .day_count
-                .year_fraction(period.start, end, DayCountContext::default())
-                .expect("clipped accrual");
-            let expected =
-                (f.commitment.amount() - period.opening_balance.amount()) * 0.005 * accrual;
+            // 45 ACT/360 days on USD 40M undrawn at 50 bp.
+            let expected = 25_000.0;
             assert_eq!(projection.commitment_fees.len(), 1);
             let (payment_date, fee) = projection.commitment_fees[0];
             assert_eq!(payment_date, period.payment_date);

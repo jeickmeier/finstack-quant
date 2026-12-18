@@ -566,7 +566,7 @@ mod tests {
         assert_eq!((all.count, all.observed, all.overrides), (2, 1, 1));
         close(all.observed_to_expected, 1.);
         close(all.brier, 0.04);
-        close(all.log_loss, -0.8_f64.ln());
+        close(all.log_loss, 0.2231435513142097);
         close(all.auc, 1.);
         close(all.model.precision, 1.);
         close(all.model.recall, 1.);

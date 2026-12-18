@@ -43,22 +43,8 @@ fn create_test_discount_curve(base: Date) -> DiscountCurve {
         .unwrap()
 }
 
-fn hazard_total_variation(
-    curve: &finstack_quant_core::market_data::term_structures::HazardCurve,
-) -> f64 {
-    let mut total = 0.0;
-    let mut prev: Option<f64> = None;
-    for (_t, lambda) in curve.iter_knots() {
-        if let Some(last) = prev {
-            total += (lambda - last).abs();
-        }
-        prev = Some(lambda);
-    }
-    total
-}
-
 #[test]
-fn hazard_recipe_act365f_inputs_replay_round_trip_and_reject_tampering() {
+fn hazard_recipe_act360_credit_act365f_discount_replays_and_rejects_tampering() {
     // Use ISDA-friendly dates (IMM 20th) because canonical hazard bootstrapping builds
     // canonical CDS instruments under ISDA conventions.
     let base = Date::from_calendar_date(2025, Month::March, 20).unwrap();
@@ -195,15 +181,21 @@ fn hazard_recipe_act365f_inputs_replay_round_trip_and_reject_tampering() {
         recipe.calibration_inputs()[0].pillar_date,
         Date::from_calendar_date(2026, Month::March, 20).expect("valid pillar date")
     );
+    // JPY:isda_as uses ACT/360 for CDS pillars, independent of the
+    // ACT/365F discount curve. March 20 2025 to March 20 2026 is 365 days.
     assert_eq!(
         recipe.calibration_inputs()[0].pillar_time,
-        recipe.spread_risk_inputs()[0].pillar_time
+        1.0138888888888888
+    );
+    assert_eq!(
+        recipe.spread_risk_inputs()[0].pillar_time,
+        1.0138888888888888
     );
 
     let mut mismatched_cal = recipe.calibration_inputs().to_vec();
     let mut mismatched_risk = recipe.spread_risk_inputs().to_vec();
-    mismatched_cal[0].pillar_time += 0.25;
-    mismatched_risk[0].pillar_time += 0.25;
+    mismatched_cal[0].pillar_time = 1.25;
+    mismatched_risk[0].pillar_time = 1.25;
     let mismatched_recipe =
         finstack_quant_core::market_data::term_structures::HazardCalibrationRecipe::new(
             recipe.hazard_params().clone(),
@@ -399,8 +391,17 @@ fn hazard_recipe_act365f_inputs_replay_round_trip_and_reject_tampering() {
         None,
     )
     .expect("down replay");
-    assert!(up.hazard_rate(3.0).expect("valid") > zero.hazard_rate(3.0).expect("valid"));
-    assert!(down.hazard_rate(3.0).expect("valid") < zero.hazard_rate(3.0).expect("valid"));
+    // Independent daily four-point Gauss-Legendre worksheet on Tokyo
+    // IMM-20 dates (QuantLib Japan calendar), ACT/360 premium and
+    // default density, 60% LGD. Allow 1e-7 for roots and quadrature.
+    for (curve, expected) in [
+        (&down, 0.029212841404646618),
+        (&zero, 0.029380199402207603),
+        (&up, 0.029547557737488073),
+    ] {
+        let actual = curve.hazard_rate(3.0).expect("3Y intensity");
+        assert!((actual - expected).abs() < 1e-7, "{actual} vs {expected}");
+    }
 }
 
 #[test]
@@ -947,17 +948,26 @@ fn hazard_calibration_handles_extreme_high_spread() {
     let ctx = MarketContext::try_from(result.result.final_market).expect("restore context");
     let curve = ctx.get_hazard(hazard_id.as_str()).expect("hazard curve");
 
-    // Verify hazard rates are high (consistent with distressed spreads)
-    for (_t, lambda) in curve.iter_knots() {
+    // Independent daily four-node Gauss-Legendre integration of
+    // discounted default density and accrued coupon, NYSE IMM dates,
+    // ACT/360 premium and survival, 60% LGD and linear discount factors.
+    // Allow 1e-7 of intensity for root and quadrature errors.
+    let knots: Vec<_> = curve.iter_knots().collect();
+    assert_eq!(knots.len(), 3);
+    for ((t, actual), expected) in
+        knots
+            .into_iter()
+            .zip([0.2494474835742913, 0.40387058896846517, 1.0021021490119941])
+    {
         assert!(
-            lambda > 0.10,
-            "hazard rate for distressed credit should be high, got {lambda}"
+            (actual - expected).abs() < 1e-7,
+            "{t}: {actual} vs {expected}"
         );
     }
 }
 
 #[test]
-fn hazard_calibration_global_solve_sqrt_time_is_not_rougher_than_bootstrap() {
+fn hazard_calibration_global_solve_sqrt_time_recovers_segment_intensities() {
     let base = Date::from_calendar_date(2025, Month::March, 20).unwrap();
     let currency = Currency::USD;
 
@@ -1082,7 +1092,7 @@ fn hazard_calibration_global_solve_sqrt_time_is_not_rougher_than_bootstrap() {
         .expect("bootstrap curve");
 
     let mut global_settings = CalibrationConfig::default();
-    global_settings.discount_curve.weighting_scheme = ResidualWeightingScheme::SqrtTime;
+    global_settings.hazard_curve.weighting_scheme = ResidualWeightingScheme::SqrtTime;
 
     let global_plan = CalibrationPlan {
         id: "plan-global".to_string(),
@@ -1128,10 +1138,10 @@ fn hazard_calibration_global_solve_sqrt_time_is_not_rougher_than_bootstrap() {
         .expect("global report");
     assert!(global_report.success);
     assert!(
-        global_report.max_residual <= global_settings.discount_curve.validation_tolerance,
+        global_report.max_residual <= global_settings.hazard_curve.validation_tolerance,
         "max_residual {} exceeds tolerance {}",
         global_report.max_residual,
-        global_settings.discount_curve.validation_tolerance
+        global_settings.hazard_curve.validation_tolerance
     );
 
     let global_ctx =
@@ -1140,15 +1150,23 @@ fn hazard_calibration_global_solve_sqrt_time_is_not_rougher_than_bootstrap() {
         .get_hazard(hazard_id_global.as_str())
         .expect("global curve");
 
-    let bootstrap_tv = hazard_total_variation(&bootstrap_curve);
-    let global_tv = hazard_total_variation(&global_curve);
-
-    assert!(
-        global_tv <= bootstrap_tv + 1e-6,
-        "expected global solve to be no rougher (global {:.6e}, bootstrap {:.6e})",
-        global_tv,
-        bootstrap_tv
-    );
+    // Same daily ACT/360 default-density worksheet as the distressed
+    // case. Both solvers should agree with each independent segment.
+    let a: Vec<_> = bootstrap_curve.iter_knots().collect();
+    let b: Vec<_> = global_curve.iter_knots().collect();
+    assert_eq!(a.len(), 4);
+    assert_eq!(b.len(), 4);
+    for (((ta, x), (tb, y)), expected) in a.into_iter().zip(b).zip([
+        0.018286508884422938,
+        0.03362112552876038,
+        0.04656628753495153,
+        0.021080348012701436,
+    ]) {
+        assert_eq!(ta, tb);
+        assert!((x - expected).abs() < 1e-7, "{ta}: {x} vs {expected}");
+        assert!((y - expected).abs() < 1e-7, "{tb}: {y} vs {expected}");
+        assert!((x - y).abs() < 1e-7);
+    }
 }
 
 #[test]

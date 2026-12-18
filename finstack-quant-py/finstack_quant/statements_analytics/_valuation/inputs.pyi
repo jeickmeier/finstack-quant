@@ -1353,8 +1353,8 @@ def evaluate_dcf(
     ...         terminal_date="2026-01-01", normalized_annual_fcff=TerminalFcffBasis.authored(Money(100, "USD"))
     ...     ),
     ... )
-    >>> round(evaluate_dcf(builder.build(), request).enterprise_value.amount, 2)
-    1249.78
+    >>> abs(evaluate_dcf(builder.build(), request).enterprise_value.amount - 1249.779108681931) < 1e-7
+    True
     """
     ...
 
@@ -1410,7 +1410,7 @@ def evaluate_dcf_from_results(
     ...         terminal_date="2026-01-01", normalized_annual_fcff=TerminalFcffBasis.authored(Money(100, "USD"))
     ...     ),
     ... )
-    >>> round(evaluate_dcf_from_results(model, results, request).enterprise_value.amount, 2)
-    1249.78
+    >>> abs(evaluate_dcf_from_results(model, results, request).enterprise_value.amount - 1249.779108681931) < 1e-7
+    True
     """
     ...

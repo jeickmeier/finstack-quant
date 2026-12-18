@@ -1,9 +1,9 @@
 use super::*;
 use finstack_quant_core::types::Attributes;
-use indexmap::IndexMap;
 
-// Helper: build a CompanyMetrics with common fields populated
-
+// Explicit observations. The ten-company sector panel has a constant
+// EV/EBITDA of 10 for the zero-dispersion exclusion case. Values in
+// tests/analysis/relative_value_report.rs exercise a varying panel.
 fn make_company(
     id: &str,
     sector: &str,
@@ -11,48 +11,130 @@ fn make_company(
     country: &str,
     leverage: f64,
     oas_bp: f64,
-    market_cap: f64,
+    [market_cap, enterprise_value, ebitda]: [f64; 3],
 ) -> CompanyMetrics {
     CompanyMetrics {
-        id: CompanyId::new(id),
         attributes: Attributes::default()
             .with_meta("gics_sector", sector)
             .with_meta("rating", rating)
             .with_meta("country", country),
-        enterprise_value: Some(market_cap * 1.5),
+        enterprise_value: Some(enterprise_value),
         market_cap: Some(market_cap),
-        share_price: Some(50.0),
         oas_bp: Some(oas_bp),
-        yield_pct: Some(oas_bp / 100.0 + 3.0),
-        ebitda: Some(market_cap * 0.15),
-        revenue: Some(market_cap * 0.5),
-        ebit: Some(market_cap * 0.12),
-        ufcf: Some(market_cap * 0.08),
-        lfcf: Some(market_cap * 0.06),
-        net_income: Some(market_cap * 0.07),
-        book_value: Some(market_cap * 0.6),
-        tangible_book_value: Some(market_cap * 0.45),
-        dividends_per_share: Some(2.0),
         leverage: Some(leverage),
-        interest_coverage: Some(8.0 / leverage),
-        revenue_growth: Some(0.05),
-        ebitda_margin: Some(0.30),
-        custom: IndexMap::new(),
+        ebitda: Some(ebitda),
+        ..CompanyMetrics::new(id)
     }
+}
+
+fn energy_peer(id: &str, leverage: f64, spread: f64) -> CompanyMetrics {
+    make_company(
+        id,
+        "Energy",
+        "BB",
+        "US",
+        leverage,
+        spread,
+        [5000., 7500., 750.],
+    )
+}
+
+fn energy_subject(spread: f64) -> CompanyMetrics {
+    make_company(
+        "SUBJECT",
+        "Energy",
+        "BB",
+        "US",
+        4.,
+        spread,
+        [6500., 9750., 975.],
+    )
 }
 
 fn make_universe() -> Vec<CompanyMetrics> {
     vec![
-        make_company("A", "Energy", "BB", "US", 3.0, 250.0, 5_000.0),
-        make_company("B", "Energy", "BB", "US", 4.0, 320.0, 8_000.0),
-        make_company("C", "Energy", "B", "US", 5.5, 450.0, 3_000.0),
-        make_company("D", "Energy", "BB", "CA", 3.5, 280.0, 6_000.0),
-        make_company("E", "Tech", "BBB", "US", 2.0, 150.0, 20_000.0),
-        make_company("F", "Energy", "BB", "US", 4.5, 380.0, 7_000.0),
-        make_company("G", "Energy", "CCC", "US", 6.0, 550.0, 2_000.0),
-        make_company("H", "Financials", "A", "US", 1.5, 100.0, 50_000.0),
-        make_company("I", "Energy", "BB", "US", 3.8, 310.0, 9_000.0),
-        make_company("J", "Energy", "B", "CA", 5.0, 420.0, 4_000.0),
+        energy_peer("A", 3.0, 250.0),
+        make_company(
+            "B",
+            "Energy",
+            "BB",
+            "US",
+            4.0,
+            320.0,
+            [8_000.0, 12000.0, 1200.0],
+        ),
+        make_company(
+            "C",
+            "Energy",
+            "B",
+            "US",
+            5.5,
+            450.0,
+            [3_000.0, 4500.0, 450.0],
+        ),
+        make_company(
+            "D",
+            "Energy",
+            "BB",
+            "CA",
+            3.5,
+            280.0,
+            [6_000.0, 9000.0, 900.0],
+        ),
+        make_company(
+            "E",
+            "Tech",
+            "BBB",
+            "US",
+            2.0,
+            150.0,
+            [20_000.0, 30000.0, 3000.0],
+        ),
+        make_company(
+            "F",
+            "Energy",
+            "BB",
+            "US",
+            4.5,
+            380.0,
+            [7_000.0, 10500.0, 1050.0],
+        ),
+        make_company(
+            "G",
+            "Energy",
+            "CCC",
+            "US",
+            6.0,
+            550.0,
+            [2_000.0, 3000.0, 300.0],
+        ),
+        make_company(
+            "H",
+            "Financials",
+            "A",
+            "US",
+            1.5,
+            100.0,
+            [50_000.0, 75000.0, 7500.0],
+        ),
+        make_company(
+            "I",
+            "Energy",
+            "BB",
+            "US",
+            3.8,
+            310.0,
+            [9_000.0, 13500.0, 1350.0],
+        ),
+        make_company(
+            "J",
+            "Energy",
+            "B",
+            "CA",
+            5.0,
+            420.0,
+            [4_000.0, 6000.0, 600.0],
+        ),
     ]
 }
 
@@ -102,8 +184,7 @@ fn z_score_known_values() {
     assert!(z.abs() < 1e-10, "z-score of the mean should be ~0, got {z}");
 
     // Value 1 standard deviation above
-    let sd = (2.5_f64).sqrt(); // sample std dev of [1,2,3,4,5]
-    let z_above = z_score(&values, 3.0 + sd).expect("z-score should be defined");
+    let z_above = z_score(&values, 4.58113883008419).expect("z-score should be defined");
     assert!(
         (z_above - 1.0).abs() < 1e-10,
         "z-score should be 1.0, got {z_above}"
@@ -160,17 +241,11 @@ fn regression_residual_sign() {
 
     // Subject above the line: actual 10 vs fitted 7 => positive residual (cheap)
     let above = regression_fair_value(&x, &y, 3.0, 10.0).expect("regression");
-    assert!(
-        above.residual > 0.0,
-        "Subject above line should have positive residual"
-    );
+    assert_eq!(above.residual, 3.0);
 
     // Subject below the line: actual 4 vs fitted 7 => negative residual (rich)
     let below = regression_fair_value(&x, &y, 3.0, 4.0).expect("regression");
-    assert!(
-        below.residual < 0.0,
-        "Subject below line should have negative residual"
-    );
+    assert_eq!(below.residual, -3.0);
 }
 
 #[test]
@@ -182,16 +257,11 @@ fn regression_with_noise() {
     ];
 
     let result = regression_fair_value(&x, &y, 5.5, 375.0).expect("regression");
-    assert!(
-        result.r_squared > 0.99,
-        "R-squared should be high for near-linear data, got {}",
-        result.r_squared
-    );
-    assert!(
-        (result.slope - 50.0).abs() < 2.0,
-        "Slope should be approximately 50, got {}",
-        result.slope
-    );
+    // Python statistics.linear_regression, subject at sample mean x.
+    assert!((result.r_squared - 0.9995961821819342).abs() < 1e-12);
+    assert!((result.slope - 50.07272727272727).abs() < 1e-10);
+    assert!((result.intercept - 101.6).abs() < 1e-10);
+    assert!((result.residual + 2.0).abs() < 1e-10);
 }
 
 #[test]
@@ -213,7 +283,7 @@ fn peer_stats_correctness() {
     assert!((stats.max - 5.0).abs() < 1e-10);
     assert!((stats.q1 - 2.0).abs() < 1e-10);
     assert!((stats.q3 - 4.0).abs() < 1e-10);
-    assert!(stats.std_dev > 0.0);
+    assert!((stats.std_dev - 1.5811388300841898).abs() < 1e-12);
 }
 
 #[test]
@@ -323,7 +393,7 @@ fn peer_filter_excluded_tags() {
     };
 
     let accepted: Vec<_> = universe.iter().filter(|c| filter.accepts(c)).collect();
-    assert_eq!(accepted.len(), universe.len() - 1);
+    assert_eq!(accepted.len(), 9);
 }
 
 // PeerSet construction tests
@@ -339,14 +409,14 @@ fn peer_set_excludes_subject() {
 
     // Subject should not appear in peers, nor count as excluded
     assert!(!peer_set.peers.iter().any(|p| p.id.as_str() == "A"));
-    assert_eq!(peer_set.peer_count(), universe.len() - 1);
+    assert_eq!(peer_set.peer_count(), 9);
     assert_eq!(excluded, 0);
 }
 
 #[test]
 fn peer_set_with_filter() {
     let universe = make_universe();
-    let subject = make_company("SUBJECT", "Energy", "BB", "US", 4.0, 330.0, 6_500.0);
+    let subject = energy_subject(330.0);
     let filter = PeerFilter {
         gics_sectors: vec!["Energy".to_string()],
         ratings: vec!["BB".to_string()],
@@ -357,14 +427,22 @@ fn peer_set_with_filter() {
         PeerSet::from_universe(subject, &universe, &filter, PeriodBasis::Ltm);
     // Energy + BB: A, B, D, F, I
     assert_eq!(peer_set.peer_count(), 5);
-    assert_eq!(excluded, universe.len() - 5);
+    assert_eq!(excluded, 5);
 }
 
 // Multiples computation tests
 
 #[test]
 fn compute_ev_ebitda() {
-    let c = make_company("TEST", "Energy", "BB", "US", 4.0, 300.0, 10_000.0);
+    let c = make_company(
+        "TEST",
+        "Energy",
+        "BB",
+        "US",
+        4.0,
+        300.0,
+        [10_000.0, 15000.0, 1500.0],
+    );
     let ev_ebitda = compute_multiple(&c, Multiple::EvEbitda);
     assert!(ev_ebitda.is_some());
     // EV = 15000, EBITDA = 1500 => 10.0x
@@ -436,7 +514,7 @@ fn compute_multiple_negative_denominator() {
 #[test]
 fn scoring_single_dimension_univariate() {
     let universe = make_universe();
-    let subject = make_company("SUBJECT", "Energy", "BB", "US", 4.0, 330.0, 6_500.0);
+    let subject = energy_subject(330.0);
     let peer_set = PeerSet::new(subject, universe, PeriodBasis::Ltm);
 
     let dimensions = vec![ScoringDimension {
@@ -449,23 +527,26 @@ fn scoring_single_dimension_univariate() {
 
     let result = score_relative_value(&peer_set, &dimensions).expect("scoring should succeed");
 
-    assert_eq!(result.company_id.as_str(), "SUBJECT");
+    assert_eq!(result.company_id, CompanyId::new("SUBJECT"));
     assert_eq!(result.dimensions.len(), 1);
     assert_eq!(result.peer_count, 10);
 
     let dim = &result.dimensions[0];
-    assert!(dim.percentile >= 0.0 && dim.percentile <= 1.0);
+    // Six of ten spreads are at or below 330. Sample-standardized score.
+    assert_eq!(dim.percentile, 0.6);
+    assert!((dim.z_score - 0.06601289414800116).abs() < 1e-12);
+    assert!((result.composite_score - 0.06601289414800116).abs() < 1e-12);
     assert!(dim.regression_residual.is_none()); // No X extractor
 }
 
 #[test]
 fn scoring_regression_positive_residual_is_cheap() {
     let peers = vec![
-        make_company("A", "Energy", "BB", "US", 1.0, 110.0, 5_000.0),
-        make_company("B", "Energy", "BB", "US", 2.0, 180.0, 5_000.0),
-        make_company("C", "Energy", "BB", "US", 3.0, 310.0, 5_000.0),
+        energy_peer("A", 1.0, 110.0),
+        energy_peer("B", 2.0, 180.0),
+        energy_peer("C", 3.0, 310.0),
     ];
-    let subject = make_company("SUBJECT", "Energy", "BB", "US", 2.0, 250.0, 5_000.0);
+    let subject = energy_peer("SUBJECT", 2.0, 250.0);
     let peer_set = PeerSet::new(subject, peers, PeriodBasis::Ltm);
 
     let dimensions = vec![ScoringDimension {
@@ -480,15 +561,14 @@ fn scoring_regression_positive_residual_is_cheap() {
     let dim = &result.dimensions[0];
 
     assert_eq!(dim.regression_residual, Some(50.0));
-    assert!(
-        result.composite_score > 0.0,
-        "positive residual should produce a cheap positive score"
-    );
+    // Peer residuals 10,-20,10. Sample residual deviation sqrt(300).
+    assert_eq!(dim.percentile, 0.6666666666666666);
+    assert!((result.composite_score - 2.8867513459481287).abs() < 1e-12);
 }
 
 #[test]
 fn scoring_empty_dimensions_error() {
-    let subject = make_company("SUBJECT", "Energy", "BB", "US", 4.0, 330.0, 6_500.0);
+    let subject = energy_subject(330.0);
     let peer_set = PeerSet::new(subject, vec![], PeriodBasis::Ltm);
 
     let result = score_relative_value(&peer_set, &[]);
@@ -498,7 +578,7 @@ fn scoring_empty_dimensions_error() {
 #[test]
 fn scoring_multi_dimension_weights() {
     let universe = make_universe();
-    let subject = make_company("SUBJECT", "Energy", "BB", "US", 4.0, 330.0, 6_500.0);
+    let subject = energy_subject(330.0);
     let peer_set = PeerSet::new(subject, universe, PeriodBasis::Ltm);
 
     let dimensions = vec![
@@ -532,6 +612,11 @@ fn scoring_multi_dimension_weights() {
     assert_eq!(result.dimensions.len(), 2);
     // Verify weights are preserved
     assert!((result.dimensions[0].weight - 0.5).abs() < 1e-10);
+    // Independent OLS and sample SDs (Python statistics). Signals
+    // -0.156317793061 and 0.066012894148 with relative weights 5:3.
+    assert!((result.dimensions[0].regression_residual.unwrap() + 2.22904318374259).abs() < 1e-9);
+    assert!((result.confidence - 0.9890606211515756).abs() < 1e-12);
+    assert!((result.composite_score + 0.07294378535762802).abs() < 1e-10);
     assert!((result.dimensions[1].weight - 0.3).abs() < 1e-10);
 }
 
@@ -539,7 +624,15 @@ fn scoring_multi_dimension_weights() {
 
 #[test]
 fn serde_company_metrics_roundtrip() {
-    let c = make_company("TEST", "Energy", "BB", "US", 4.0, 300.0, 10_000.0);
+    let c = make_company(
+        "TEST",
+        "Energy",
+        "BB",
+        "US",
+        4.0,
+        300.0,
+        [10_000.0, 15000.0, 1500.0],
+    );
     let json = serde_json::to_string(&c).expect("serialize CompanyMetrics");
     let deserialized: CompanyMetrics =
         serde_json::from_str(&json).expect("deserialize CompanyMetrics");
@@ -551,7 +644,7 @@ fn serde_company_metrics_roundtrip() {
 #[test]
 fn serde_peer_set_roundtrip() {
     let universe = make_universe();
-    let subject = make_company("SUBJECT", "Energy", "BB", "US", 4.0, 330.0, 6_500.0);
+    let subject = energy_subject(330.0);
     let peer_set = PeerSet::new(subject, universe, PeriodBasis::Ltm);
 
     let json = serde_json::to_string(&peer_set).expect("serialize PeerSet");
@@ -579,7 +672,7 @@ fn serde_peer_filter_roundtrip() {
 #[test]
 fn serde_relative_value_result_roundtrip() {
     let universe = make_universe();
-    let subject = make_company("SUBJECT", "Energy", "BB", "US", 4.0, 330.0, 6_500.0);
+    let subject = energy_subject(330.0);
     let peer_set = PeerSet::new(subject, universe, PeriodBasis::Ltm);
 
     let dimensions = vec![ScoringDimension {
@@ -593,12 +686,10 @@ fn serde_relative_value_result_roundtrip() {
     let result = score_relative_value(&peer_set, &dimensions).expect("scoring");
 
     let dim = &result.dimensions[0];
-    assert!(
-        dim.regression_residual.is_some(),
-        "Regression residual should be present"
-    );
-    assert!(dim.r_squared.is_some(), "R-squared should be present");
-    assert!(result.confidence > 0.0, "Confidence should be positive");
+    assert!((dim.regression_residual.unwrap() + 2.22904318374259).abs() < 1e-9);
+    assert!((dim.r_squared.unwrap() - 0.9890606211515756).abs() < 1e-12);
+    assert!((result.confidence - 0.9890606211515756).abs() < 1e-12);
+    assert!((result.composite_score + 0.15631779306100554).abs() < 1e-10);
 
     let json = serde_json::to_string(&result).expect("serialize RelativeValueResult");
     let deserialized: RelativeValueResult =
@@ -613,22 +704,15 @@ fn serde_relative_value_result_roundtrip() {
 #[test]
 fn percentile_rank_always_bounded() {
     let values = [10.0, 20.0, 30.0, 40.0, 50.0];
-    for test_val in [0.0, 10.0, 25.0, 50.0, 100.0] {
-        let p = percentile_rank(&values, test_val).unwrap();
-        assert!(
-            (0.0..=1.0).contains(&p),
-            "Percentile {p} out of [0,1] for value {test_val}"
-        );
+    for (test_val, rank) in [(0., 0.), (10., 0.2), (25., 0.4), (50., 1.), (100., 1.)] {
+        assert_eq!(percentile_rank(&values, test_val), Some(rank));
     }
 }
 
 #[test]
 fn z_score_of_mean_is_zero() {
     let values = [10.0, 20.0, 30.0, 40.0, 50.0];
-    let m = finstack_quant_core::math::stats::mean(&values)
-        .unwrap()
-        .unwrap();
-    let z = z_score(&values, m).expect("z-score of mean");
+    let z = z_score(&values, 30.0).expect("z-score of mean");
     assert!(z.abs() < 1e-10, "z-score of mean should be ~0, got {z}");
 }
 
@@ -641,16 +725,16 @@ fn z_score_of_mean_is_zero() {
 #[test]
 fn scoring_regression_aligns_pairs_when_peer_missing_one_metric() {
     let mut peers = vec![
-        make_company("P1", "Energy", "BB", "US", 1.0, 100.0, 5_000.0),
-        make_company("P2", "Energy", "BB", "US", 2.0, 200.0, 5_000.0),
-        make_company("P3", "Energy", "BB", "US", 3.0, 310.0, 5_000.0),
-        make_company("P4", "Energy", "BB", "US", 4.0, 380.0, 5_000.0),
-        make_company("P5", "Energy", "BB", "US", 9.9, 9_999.0, 5_000.0),
+        energy_peer("P1", 1.0, 100.0),
+        energy_peer("P2", 2.0, 200.0),
+        energy_peer("P3", 3.0, 310.0),
+        energy_peer("P4", 4.0, 380.0),
+        energy_peer("P5", 9.9, 9_999.0),
     ];
     // P5 has the y metric (oas) but is missing the x metric (leverage).
     peers[4].leverage = None;
 
-    let subject = make_company("SUBJECT", "Energy", "BB", "US", 2.5, 300.0, 5_000.0);
+    let subject = energy_peer("SUBJECT", 2.5, 300.0);
     let peer_set = PeerSet::new(subject, peers, PeriodBasis::Ltm);
 
     let dimensions = vec![ScoringDimension {
@@ -679,12 +763,12 @@ fn scoring_regression_aligns_pairs_when_peer_missing_one_metric() {
 #[test]
 fn scoring_composite_is_standardized_residual() {
     let peers = vec![
-        make_company("P1", "Energy", "BB", "US", 1.0, 100.0, 5_000.0),
-        make_company("P2", "Energy", "BB", "US", 2.0, 200.0, 5_000.0),
-        make_company("P3", "Energy", "BB", "US", 3.0, 310.0, 5_000.0),
-        make_company("P4", "Energy", "BB", "US", 4.0, 380.0, 5_000.0),
+        energy_peer("P1", 1.0, 100.0),
+        energy_peer("P2", 2.0, 200.0),
+        energy_peer("P3", 3.0, 310.0),
+        energy_peer("P4", 4.0, 380.0),
     ];
-    let subject = make_company("SUBJECT", "Energy", "BB", "US", 2.5, 300.0, 5_000.0);
+    let subject = energy_peer("SUBJECT", 2.5, 300.0);
     let peer_set = PeerSet::new(subject, peers, PeriodBasis::Ltm);
 
     let dimensions = vec![ScoringDimension {
@@ -699,7 +783,7 @@ fn scoring_composite_is_standardized_residual() {
 
     // Peer residuals from the fitted line y = 10 + 95x: [-5, 0, 15, -10];
     // sample std = sqrt(350/3). Subject residual = 52.5.
-    let expected = 52.5 / (350.0_f64 / 3.0).sqrt();
+    let expected = 4.860555523805895;
     assert!(
         (result.composite_score - expected).abs() < 1e-9,
         "composite should be the standardized residual {expected}, got {}",
@@ -712,9 +796,15 @@ fn scoring_composite_is_standardized_residual() {
 #[test]
 fn scoring_direction_flag_flips_sign_consistently() {
     let universe = make_universe();
-    let subject = make_company("SUBJECT", "Energy", "BB", "US", 4.0, 500.0, 6_500.0);
+    let subject = energy_subject(500.0);
 
-    for x_extractor in [None, Some(MetricExtractor::Named("leverage".to_string()))] {
+    for (x_extractor, expected) in [
+        (None, 1.3129231169435787),
+        (
+            Some(MetricExtractor::Named("leverage".to_string())),
+            11.765400464434949,
+        ),
+    ] {
         let peer_set = PeerSet::new(subject.clone(), universe.clone(), PeriodBasis::Ltm);
         let dims_cheap = vec![ScoringDimension {
             label: "dim".to_string(),
@@ -734,16 +824,8 @@ fn scoring_direction_flag_flips_sign_consistently() {
         let cheap = score_relative_value(&peer_set, &dims_cheap).expect("scoring");
         let rich = score_relative_value(&peer_set, &dims_rich).expect("scoring");
 
-        assert!(
-            cheap.composite_score != 0.0,
-            "test setup should produce a non-zero signal"
-        );
-        assert!(
-            (cheap.composite_score + rich.composite_score).abs() < 1e-12,
-            "directions must negate each other: cheap={} rich={}",
-            cheap.composite_score,
-            rich.composite_score
-        );
+        assert!((cheap.composite_score - expected).abs() < 1e-12);
+        assert!((rich.composite_score + expected).abs() < 1e-12);
     }
 }
 
@@ -781,8 +863,10 @@ fn peer_stats_filters_non_finite_and_reports_iqr() {
     assert!((stats.mean - 3.0).abs() < 1e-12);
     assert_eq!(stats.min, 1.0);
     assert_eq!(stats.max, 5.0);
-    assert!((stats.iqr - (stats.q3 - stats.q1)).abs() < 1e-12);
-    assert!(stats.std_dev.is_finite());
+    assert_eq!(stats.q1, 2.0);
+    assert_eq!(stats.q3, 4.0);
+    assert_eq!(stats.iqr, 2.0);
+    assert!((stats.std_dev - 1.5811388300841898).abs() < 1e-12);
 
     // All-NaN input has no usable observations.
     assert!(peer_stats(&[f64::NAN, f64::NAN]).is_none());

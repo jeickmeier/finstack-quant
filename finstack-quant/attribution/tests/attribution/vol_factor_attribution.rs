@@ -31,8 +31,6 @@ const SPOT: f64 = 100.0;
 const STRIKE: f64 = 100.0;
 /// Flat implied vol in absolute units (20%).
 const VOL_BASE: f64 = 0.20;
-/// 1 vol point shift in absolute terms.
-const VOL_SHIFT_ABS: f64 = 0.01;
 /// Risk-free rate.
 const RATE: f64 = 0.05;
 /// Continuous dividend yield.
@@ -46,9 +44,21 @@ fn build_market(as_of: Date, vol: f64) -> MarketContext {
         .day_count(DayCount::Act365F)
         .knots([
             (0.0f64, 1.0f64),
-            (0.5f64, (-RATE * 0.5f64).exp()),
-            (1.0f64, (-RATE).exp()),
-            (2.0f64, (-RATE * 2.0f64).exp()),
+            (
+                0.5f64,
+                finstack_quant_core::cashflow::flat_discount_factor(RATE, 0.5f64)
+                    .expect("valid continuous zero quote"),
+            ),
+            (
+                1.0f64,
+                finstack_quant_core::cashflow::flat_discount_factor(RATE, 1.0)
+                    .expect("valid continuous zero quote"),
+            ),
+            (
+                2.0f64,
+                finstack_quant_core::cashflow::flat_discount_factor(RATE, 2.0f64)
+                    .expect("valid continuous zero quote"),
+            ),
         ])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -111,47 +121,24 @@ fn build_option() -> EquityOption {
 
 // ---- Test ----
 
-/// Verify that the Taylor vol-factor `explained_pnl` matches full-revaluation P&L
-/// for a pure 1-vol-point shift (0.01 absolute vol).
-///
-/// # Unit analysis
-///
-/// `measure_vol_surface_shift` returns the native sigma change. Taylor converts to points.
-/// A 0.01 absolute shift → 1.0 vol point reported.
-///
-/// `vega_per_point` must be in **$ per vol point** so that:
-///   `explained_pnl = vega_per_point × vol_move_points` is in dollars.
-///
-/// Before the fix, `vega_per_point` was computed as:
-///   `(pv_up - pv_down) / (2 × vol_bump_abs)`   ← $ per absolute vol unit
-/// which is 100× too large when multiplied by the move expressed in vol points.
-///
-/// After the fix:
-///   `vega_per_point = (pv_up - pv_down) / (2 × vol_bump_abs × 100)`  ← $ per vol point
-///
-/// For a 1-vol-point move the second-order term is
-///   `0.5 × volga × 1² ≈ 0.5 × volga`
-/// which is tiny relative to the first-order term for a 1-point move,
-/// so the residual `|explained - full_reval|` must be < 1% of `|full_reval|`.
+/// Vega is reported in USD per one volatility point. The 364-day ATM
+/// control is the central difference at 19% and 21%.
+/// The endpoint difference includes one day of time decay.
 #[test]
 fn taylor_vol_factor_matches_full_revaluation() {
     let as_of_t0 = date!(2025 - 01 - 01);
     let as_of_t1 = date!(2025 - 01 - 02);
 
     let market_t0 = build_market(as_of_t0, VOL_BASE);
-    let market_t1 = build_market(as_of_t1, VOL_BASE + VOL_SHIFT_ABS); // exactly +1 vol point
+    let market_t1 = build_market(as_of_t1, 0.21); // exactly +1 vol point
 
     let option = build_option();
     let inst: Arc<dyn Instrument> = Arc::new(option.clone());
 
-    // Isolate the vol move by repricing the closing quote on the opening date.
-    let pv_t0 = option.value(&market_t0, as_of_t0).unwrap().amount();
-    let shifted_pv = option
-        .value(&build_market(as_of_t0, VOL_BASE + VOL_SHIFT_ABS), as_of_t0)
-        .unwrap()
-        .amount();
-    let full_reval_pnl = shifted_pv - pv_t0;
-
+    // Independent Black-Scholes ledger, 5% rate and 2% yield,
+    // one million ATM calls on USD 100, 365 then 364 ACT/365F days.
+    // Cent tolerance allows for numerical differences in the normal CDF.
+    assert!((option.value_raw(&market_t0, as_of_t0).unwrap() - 9_227_005.508154).abs() < 1e-5);
     // Taylor attribution.
     let config = TaylorAttributionConfig {
         include_gamma: false,
@@ -173,86 +160,27 @@ fn taylor_vol_factor_matches_full_revaluation() {
         },
     )
     .expect("Taylor attribution must succeed");
-    super::audit_steps::assert_sensitivity_steps_reconcile(&result);
-    let explained = result.vol_pnl.amount();
-
-    eprintln!(
-        "full_reval_pnl = {:.4}, explained = {:.4}",
-        full_reval_pnl, explained
-    );
-
-    // full_reval_pnl must be non-trivial (sanity: ATM option gains value when vol rises).
-    assert!(
-        full_reval_pnl > 0.0,
-        "Full-reval P&L should be positive for a long call when vol increases, got {:.4}",
-        full_reval_pnl
-    );
-
-    // The explained P&L should be close to full-reval P&L (within 1% relative).
-    // The residual is the genuine second-order term which is small for a 1-point move.
-    let relative_error = ((explained - full_reval_pnl) / full_reval_pnl).abs();
-    assert!(
-        relative_error < 0.01,
-        "Taylor vol explained P&L ({:.4}) should match full-reval P&L ({:.4}) within 1% \
-         (relative error: {:.2}%). This likely indicates a unit mismatch (100× factor).",
-        explained,
-        full_reval_pnl,
-        relative_error * 100.0
-    );
+    super::audit_steps::assert_sensitivity_structure(&result);
+    assert!((result.pv_t1.unwrap().amount() - 9_591_705.242195).abs() < 0.01);
+    assert!((result.vol_pnl.amount() - 378_532.981376).abs() < 0.01);
+    assert!((result.total_pnl.amount() - 364_699.734041).abs() < 0.01);
+    assert!((result.residual.amount() - 118.497728).abs() < 0.01);
 }
 
-/// Verify that the Taylor vol-factor `gamma_pnl` (volga term) is correctly scaled
-/// for a large vol move.
-///
-/// # Why this test guards the ÷100² scaling
-///
-/// After the fix, volga is computed as:
-///   `volga [$/pt²] = ΔΔP / (vol_bump_points)²`  where `vol_bump_points = vol_bump_abs × 100`
-///
-/// Before the fix the denominator was `(vol_bump_abs)²` — 10,000× too small — making
-/// volga (and therefore `gamma_pnl`) 10,000× too large for a given vol-point move.
-///
-/// This test uses a 5-vol-point shift (0.05 absolute) which makes the second-order term
-/// material: with a 20% base vol an ATM 1Y option has volga > 0, so the linear
-/// approximation under-estimates and `gamma_pnl` gives a meaningful positive correction.
-///
-/// # Assertions
-///
-/// 1. `gamma_pnl` is `Some(..)` and non-zero.
-/// 2. `gamma_pnl` is positive (ATM option has positive volga; large vol move → positive correction).
-/// 3. `gamma_pnl` is a sensible fraction of `full_reval_pnl` — between 0.001% and 1%.
-///    With the pre-fix bug (10,000× volga), this ratio would be ~100%, failing hard.
-/// 4. The first-order explained P&L alone is within 10% of full-reval (confirming the
-///    first-order vega unit is correct), and the second-order gamma_pnl is in the right
-///    direction (same sign as the first-order residual).
-///
-/// With the pre-fix bug (10,000× too large volga), `gamma_pnl` would be orders of
-/// magnitude larger than the entire option value — assertion 3 would fail catastrophically.
+/// A five-point shift makes volga material. The independent 364-day
+/// Black-Scholes ledger has 19%, 20%, 21% marks of USD 8,834,639.279443,
+/// 9,213,053.763091 and 9,591,705.242195. Check the reported vega and
+/// volga contributions separately, including the sign of the residual.
 #[test]
 fn taylor_vol_factor_gamma_matches_full_revaluation() {
-    // A 5 vol-point (0.05 absolute) shift makes the second-order volga term material
-    // while keeping the Taylor expansion in its valid regime.
-    const VOL_SHIFT_LARGE_ABS: f64 = 0.05; // 5 vol points absolute
-
     let as_of_t0 = date!(2025 - 01 - 01);
     let as_of_t1 = date!(2025 - 01 - 02);
 
     let market_t0 = build_market(as_of_t0, VOL_BASE);
-    let market_t1 = build_market(as_of_t1, VOL_BASE + VOL_SHIFT_LARGE_ABS); // +5 vol points
+    let market_t1 = build_market(as_of_t1, 0.25); // +5 vol points
 
     let option = build_option();
-    let inst: Arc<dyn Instrument> = Arc::new(option.clone());
-
-    // Price both vol quotes on the opening date to exclude one day of carry.
-    let pv_t0 = option.value(&market_t0, as_of_t0).unwrap().amount();
-    let shifted_pv = option
-        .value(
-            &build_market(as_of_t0, VOL_BASE + VOL_SHIFT_LARGE_ABS),
-            as_of_t0,
-        )
-        .unwrap()
-        .amount();
-    let full_reval_pnl = shifted_pv - pv_t0;
+    let inst: Arc<dyn Instrument> = Arc::new(option);
 
     // Taylor attribution with include_gamma = true.
     let config = TaylorAttributionConfig {
@@ -275,40 +203,28 @@ fn taylor_vol_factor_gamma_matches_full_revaluation() {
         },
     )
     .expect("Taylor attribution with gamma must succeed");
-    super::audit_steps::assert_sensitivity_steps_reconcile(&result);
-    let combined = result.vol_pnl.amount();
-
-    eprintln!(
-        "full_reval_pnl = {:.4}, combined = {:.4}",
-        full_reval_pnl, combined,
-    );
-
-    // The gamma-inclusive Taylor vol bucket should stay close to full revaluation.
-    // The pre-fix 10,000x volga scaling bug would make this bucket explode.
-    let relative_error = (combined - full_reval_pnl).abs() / full_reval_pnl.abs();
-    assert!(
-        relative_error < 0.02,
-        "Taylor vol P&L ({:.4}) should be within 2% of full-reval ({:.4}); \
-         relative error: {:.2}%. This likely indicates a vol unit mismatch.",
-        combined,
-        full_reval_pnl,
-        relative_error * 100.0,
-    );
+    super::audit_steps::assert_sensitivity_structure(&result);
+    let vol = result
+        .sensitivity_steps
+        .iter()
+        .find(|s| s.factor == "Vol:EQ-VOL")
+        .expect("single vol surface");
+    assert!((vol.explained_pnl.amount() - 1_892_664.906881).abs() < 0.01);
+    assert!((vol.gamma_pnl.unwrap().amount() - 2_962.443206).abs() < 0.01);
+    assert!((result.vol_pnl.amount() - 1_895_627.350087).abs() < 0.01);
+    assert!((result.pv_t1.unwrap().amount() - 11_107_471.433168).abs() < 0.01);
+    assert!((result.total_pnl.amount() - 1_880_465.925014).abs() < 0.01);
+    assert!((result.residual.amount() + 1_209.680010).abs() < 0.01);
 }
 
-/// A pure SKEW change — wings move, ATM column fixed —
-/// must not be misread as a parallel vol move. `measure_vol_surface_shift`
-/// averages the surface move, so an antisymmetric skew nets toward zero and
-/// the vol factor must attribute LESS P&L than a genuine 1-point parallel
-/// shift; the unexplained smile P&L lands in the residual and the
-/// reconciliation must still close.
+/// A strike skew around the ATM column leaves this contract's quote unchanged.
 #[test]
 fn vol_skew_change_attributes_less_than_parallel_shift() {
     let as_of_t0 = date!(2025 - 01 - 01);
     let as_of_t1 = date!(2025 - 01 - 02);
 
     // T1 surface: skew steepens ±2 vol points around an UNCHANGED ATM column.
-    let skewed = |vol: f64, skew: f64| {
+    let skewed = || {
         VolSurface::builder("EQ-VOL")
             .expiry_clock(
                 VolatilityClock::new(as_of_t1, DayCount::Act365F, Default::default()).unwrap(),
@@ -318,9 +234,9 @@ fn vol_skew_change_attributes_less_than_parallel_shift() {
             .secondary_axis(VolSurfaceAxis::Strike)
             .quote_type(VolQuoteType::BlackLognormal)
             .interpolation_mode(VolInterpolationMode::Vol)
-            .row(&[vol + skew, vol, vol - skew])
-            .row(&[vol + skew, vol, vol - skew])
-            .row(&[vol + skew, vol, vol - skew])
+            .row(&[0.22, 0.20, 0.18])
+            .row(&[0.22, 0.20, 0.18])
+            .row(&[0.22, 0.20, 0.18])
             .build()
             .unwrap()
     };
@@ -329,12 +245,12 @@ fn vol_skew_change_attributes_less_than_parallel_shift() {
         let mut m = build_market(as_of_t1, VOL_BASE);
         m.replace_surfaces_mut([(
             finstack_quant_core::types::CurveId::new("EQ-VOL"),
-            std::sync::Arc::new(skewed(VOL_BASE, 0.02)),
+            std::sync::Arc::new(skewed()),
         )])
         .unwrap();
         m
     };
-    let parallel_market = build_market(as_of_t1, VOL_BASE + VOL_SHIFT_ABS);
+    let parallel_market = build_market(as_of_t1, 0.21);
 
     let option: Arc<dyn Instrument> = Arc::new(build_option());
     let run = |market_t1: &MarketContext| {
@@ -358,29 +274,22 @@ fn vol_skew_change_attributes_less_than_parallel_shift() {
     let skew_attr = run(&skew_market);
     let parallel_attr = run(&parallel_market);
 
-    // Reconciliation closes for the skew scenario (factors + residual = total).
-    let attributed = skew_attr.carry.amount()
-        + skew_attr.rates_curves_pnl.amount()
-        + skew_attr.vol_pnl.amount()
-        + skew_attr.market_scalars_pnl.amount()
-        + skew_attr.cross_factor_pnl.amount()
-        + skew_attr.residual.amount();
+    // Unchanged ATM quote leaves only one day of decay. Taylor
+    // uses the aged 364-day 19%/21% central vega for a one-point move.
+    assert!(!skew_attr.result_invalid && !parallel_attr.result_invalid);
+    assert!(skew_attr.vol_pnl.amount().abs() < 1e-6);
+    assert!(skew_attr.residual.amount().abs() < 1e-6);
+    assert!((skew_attr.total_pnl.amount() + 13_951.745063).abs() < 1e-5);
     assert!(
-        (attributed - skew_attr.total_pnl.amount()).abs() < 1e-6,
-        "skew scenario must reconcile: attributed {attributed}, total {}",
-        skew_attr.total_pnl.amount()
+        (parallel_attr.vol_pnl.amount() - 378_532.981376).abs() < 1e-5,
+        "{}",
+        parallel_attr.vol_pnl
     );
-    assert!(!skew_attr.result_invalid, "skew attribution must be valid");
-
-    // The ATM option's vol factor under a ±2pt skew (ATM fixed) must be
-    // smaller than under a genuine 1pt parallel move — the averaged shift
-    // nets toward zero rather than registering a large parallel move.
+    assert!((parallel_attr.total_pnl.amount() - 364_699.734041).abs() < 1e-5);
     assert!(
-        skew_attr.vol_pnl.amount().abs() < parallel_attr.vol_pnl.amount().abs(),
-        "a pure skew (ATM fixed) must attribute less vol P&L ({}) than a 1pt \
-         parallel shift ({})",
-        skew_attr.vol_pnl.amount(),
-        parallel_attr.vol_pnl.amount()
+        (parallel_attr.residual.amount() - 118.497728).abs() < 1e-5,
+        "{}",
+        parallel_attr.residual
     );
 }
 
@@ -390,17 +299,12 @@ fn equity_carry_holds_the_opening_quote_and_vol_restore_uses_its_own_date() {
     let start = date!(2025 - 01 - 02);
     let end = date!(2025 - 01 - 03);
     let opening = build_market(start, VOL_BASE);
-    let closing = build_market(end, VOL_BASE + VOL_SHIFT_ABS);
+    let closing = build_market(end, 0.21);
     let option = build_option();
-    let mut frozen = option.clone();
-    frozen
-        .instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(VOL_BASE);
-    let expected_carry =
-        frozen.value_raw(&opening, end).unwrap() - option.value_raw(&opening, start).unwrap();
-    let expected_vol =
-        option.value_raw(&closing, end).unwrap() - frozen.value_raw(&closing, end).unwrap();
+    // Independently valued BSM ladder in USD. 364 and 363 days at
+    // 20% vol, then 363 days at 21%, 5% USD curve and 2% dividend.
+    let expected_carry: f64 = -13_968.598623881117;
+    let expected_vol: f64 = 378_183.8014472574;
     assert!(option.value_raw(&opening, end).is_err());
     let instrument: Arc<dyn Instrument> = Arc::new(option);
     let config = finstack_quant_core::config::FinstackConfig::default();
@@ -475,22 +379,20 @@ fn swaption_carry_and_vol_restore_hold_opening_cube_coordinates() {
     let opening = market(start, 0.030, 0.12);
     let closing = market(end, 0.035, 0.16);
 
-    // With beta=1 and nu=0 each node's Black volatility equals alpha.
-    // Interpolate the opening 1Y/3Y quotes at the contractual expiry. The
-    // scalar reference keeps the swap rate and annuity live on either curve.
-    let opening_years = (swaption.expiry - start).whole_days() as f64 / 365.0;
-    let opening_sigma = 0.12 + (0.32 - 0.12) * (opening_years - 1.0) / (3.0 - 1.0);
-    let mut frozen = swaption.clone();
-    frozen.instrument_pricing_overrides =
-        InstrumentPricingOverrides::default().with_implied_volatility(opening_sigma);
+    // Independent QuantLib Black-76 controls for 10m USD payer at
+    // 3%, collateralized settlement, semiannual 30/360 fixed leg and
+    // quarterly overnight coupons. Payment and fixed accrual dates
+    // follow weekends, USD-OIS compounded accruals follow USNY holidays.
+    // SABR beta=1, nu=0 gives Black vols 22.35616438% then 23.89041096%.
+    // Aged marks before and after the rate move are USD 161,666.99234914
+    // and 303,408.77552315. Microdollars allow for daily compounding.
+    let carry = -9_072.70692152;
+    let rates = 141_741.78317402;
+    let volatility = 9_783.76941914;
     let opening_pv = swaption.value_raw(&opening, start).unwrap();
     let closing_pv = swaption.value_raw(&closing, end).unwrap();
-    let aged_pv = frozen.value_raw(&opening, end).unwrap();
-    let updated_rates_pv = frozen.value_raw(&closing, end).unwrap();
-    let carry = aged_pv - opening_pv;
-    let rates = updated_rates_pv - aged_pv;
-    let volatility = closing_pv - updated_rates_pv;
-    assert!(carry.abs() > 1.0 && rates.abs() > 1.0 && volatility.abs() > 1.0);
+    assert!((opening_pv - 170_739.69927065).abs() < 1e-6, "{opening_pv}");
+    assert!((closing_pv - 313_192.54494229).abs() < 1e-6);
     assert!(swaption.value_raw(&opening, end).is_err());
 
     let instrument: Arc<dyn Instrument> = Arc::new(swaption);
@@ -546,7 +448,19 @@ fn fx_delta_vol_surface_option_is_attributed_by_every_repricing_method() {
         DiscountCurve::builder(id)
             .base_date(base)
             .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (1.0, (-rate).exp()), (5.0, (-rate * 5.0).exp())])
+            .knots([
+                (0.0, 1.0),
+                (
+                    1.0,
+                    finstack_quant_core::cashflow::flat_discount_factor(rate, 1.0)
+                        .expect("valid continuous zero quote"),
+                ),
+                (
+                    5.0,
+                    finstack_quant_core::cashflow::flat_discount_factor(rate, 5.0)
+                        .expect("valid continuous zero quote"),
+                ),
+            ])
             .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
@@ -612,32 +526,28 @@ fn fx_delta_vol_surface_option_is_attributed_by_every_repricing_method() {
     // the opening effective volatility (as for an equity option), so every
     // method can value the option at T1 on the opening state, and restoring
     // the T0 delta surface reprices it the same way.
-    let reference = attribute_pnl(&AttributionMethod::Parallel, &request)
-        .unwrap_or_else(|e| panic!("Parallel on a delta-quoted surface: {e}"));
-    assert!(
-        reference.vol_pnl.amount() > 1_000.0,
-        "a +1 vol point move on a long call must gain: {:?}",
-        reference.vol_pnl
-    );
+    // Independent Garman-Kohlhagen using ATM delta-neutral straddle
+    // and 25-delta forward call pillars, interpolated in strike. Opening
+    // sigma is held for the aged price, closing sigma resets at 174 days.
     for method in [
+        AttributionMethod::Parallel,
         AttributionMethod::Waterfall(finstack_quant_attribution::default_waterfall_order()),
         AttributionMethod::Taylor(TaylorAttributionConfig::default()),
     ] {
         let pnl = attribute_pnl(&method, &request)
             .unwrap_or_else(|e| panic!("{method:?} on a delta-quoted surface: {e}"));
         assert!(!pnl.result_invalid, "{method:?}: {:?}", pnl.meta.notes);
+        assert!((pnl.pv_t0.unwrap().amount() - 30_310.358572593).abs() < 1e-6);
+        assert!((pnl.pv_t1.unwrap().amount() - 32_700.544662071).abs() < 1e-6);
         assert!(
-            (pnl.vol_pnl.amount() - reference.vol_pnl.amount()).abs()
-                <= 0.01 * reference.vol_pnl.amount(),
-            "{method:?}: vol {} vs Parallel {}",
-            pnl.vol_pnl.amount(),
-            reference.vol_pnl.amount()
+            (pnl.vol_pnl.amount() - 3_254.048602157).abs() < 1e-6,
+            "{method:?}: {:?}",
+            pnl.vol_pnl
         );
         assert!(
-            (pnl.carry.amount() - reference.carry.amount()).abs() < 1e-6,
-            "{method:?}: carry {} vs Parallel {}",
-            pnl.carry.amount(),
-            reference.carry.amount()
+            (pnl.carry.amount() + 863.862512679).abs() < 1e-6,
+            "{method:?}: {:?}",
+            pnl.carry
         );
     }
 }
@@ -653,7 +563,7 @@ fn taylor_range_accrual_attributes_its_surface_once() {
     let start = date!(2025 - 01 - 02);
     let end = date!(2025 - 01 - 09);
     let opening = build_market(start, VOL_BASE);
-    let closing = build_market(end, VOL_BASE + VOL_SHIFT_ABS);
+    let closing = build_market(end, 0.21);
     let observation_dates = (2..=12)
         .map(|month| {
             Date::from_calendar_date(2025, time::Month::try_from(month).unwrap(), 28).unwrap()
@@ -697,10 +607,13 @@ fn taylor_range_accrual_attributes_its_surface_once() {
     let config = finstack_quant_core::config::FinstackConfig::default();
     let request = AttributionRequest::new(&instrument, &opening, &closing, start, end, &config);
     let parallel = attribute_pnl(&AttributionMethod::Parallel, &request).unwrap();
-    let reference = parallel.vol_pnl.amount();
+    // Digital-spread coupon ledger. Eleven 28th-of-month observations,
+    // 1bp centred call spreads at 90 and 110, ACT/365 and discount at 5%.
+    let reference: f64 = -15_155.31736543;
     assert!(
-        reference.abs() > 100.0,
-        "fixture must move vol P&L: {reference}"
+        (parallel.vol_pnl.amount() - reference).abs() < 0.01,
+        "{}",
+        parallel.vol_pnl
     );
 
     // The surface has two reference strikes. A double count would be ~2x.
@@ -712,7 +625,7 @@ fn taylor_range_accrual_attributes_its_surface_once() {
     assert!(!taylor.result_invalid, "{:?}", taylor.meta.notes);
     assert!(
         (taylor.vol_pnl.amount() - reference).abs() <= 1e-6 * reference.abs(),
-        "Taylor vol {} vs Parallel reprice {reference}; notes {:?}",
+        "Taylor vol {} vs call spreads {reference}; notes {:?}",
         taylor.vol_pnl.amount(),
         taylor.meta.notes
     );
@@ -820,7 +733,13 @@ fn taylor_range_accrual_tilted_vol_move_is_repriced() {
     let request = AttributionRequest::new(&instrument, &opening, &closing, start, end, &config);
     let parallel = attribute_pnl(&AttributionMethod::Parallel, &request).unwrap();
     assert!(!parallel.result_invalid, "{:?}", parallel.meta.notes);
-    assert!(parallel.vol_pnl.amount().abs() > 100.0);
+    // Same coupon ledger with a 0.025 vol point per USD strike slope.
+    let reference: f64 = -20_132.03299096;
+    assert!(
+        (parallel.vol_pnl.amount() - reference).abs() < 0.01,
+        "{}",
+        parallel.vol_pnl
+    );
     let taylor = attribute_pnl(
         &AttributionMethod::Taylor(TaylorAttributionConfig::default()),
         &request,
@@ -828,10 +747,8 @@ fn taylor_range_accrual_tilted_vol_move_is_repriced() {
     .unwrap();
     assert!(!taylor.result_invalid, "{:?}", taylor.meta.notes);
     assert!(
-        (taylor.vol_pnl.amount() - parallel.vol_pnl.amount()).abs()
-            <= 1e-6 * parallel.vol_pnl.amount().abs(),
-        "Taylor vol {} vs Parallel {}",
-        taylor.vol_pnl.amount(),
-        parallel.vol_pnl.amount()
+        (taylor.vol_pnl.amount() - reference).abs() < 0.01,
+        "{}",
+        taylor.vol_pnl
     );
 }

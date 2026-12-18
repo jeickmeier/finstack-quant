@@ -94,16 +94,13 @@ fn validate_money(value: &Money) {
     assert!(value.amount().is_finite());
 }
 
-fn validate_stochastic(result: &StochasticPricingResult, mode: &StructuredCreditPricingMode) {
+fn validate_stochastic(
+    result: &StochasticPricingResult,
+    mode: &StructuredCreditPricingMode,
+    expected_paths: usize,
+) {
     assert_eq!(&result.pricing_mode, mode);
-    let StructuredCreditPricingMode::MonteCarlo {
-        num_paths,
-        antithetic,
-    } = mode;
-    assert_eq!(
-        result.num_paths,
-        num_paths * if *antithetic { 2 } else { 1 }
-    );
+    assert_eq!(result.num_paths, expected_paths);
     for money in [
         result.npv,
         result.expected_loss,
@@ -174,41 +171,44 @@ fn bench_waterfall_baseline(c: &mut Criterion) {
 fn bench_stochastic_mc(c: &mut Criterion) {
     let mut group = c.benchmark_group("structured_credit_stochastic_mc");
 
-    for num_paths in [100usize, 1000] {
-        for antithetic in [false, true] {
-            let mode = StructuredCreditPricingMode::MonteCarlo {
-                num_paths,
-                antithetic,
-            };
-            group.bench_with_input(
-                BenchmarkId::new(
-                    if antithetic {
-                        format!("{num_paths}_paths_antithetic")
-                    } else {
-                        format!("{num_paths}_paths")
-                    },
-                    num_paths,
-                ),
-                &mode,
-                |b, mode| {
-                    let deal = create_deal("SC-BENCH-STOCHASTIC", 1_000_000.0);
-                    let market = create_market();
-                    support::bench(
-                        b,
-                        || {
-                            deal.price_stochastic_with_mode(
-                                black_box(&market),
-                                black_box(closing_date()),
-                                mode.clone(),
-                                None,
-                            )
-                            .expect("structured-credit stochastic NPV")
-                        },
-                        |result| validate_stochastic(result, mode),
-                    );
+    for (num_paths, antithetic, expected_paths) in [
+        (100, false, 100),
+        (100, true, 200),
+        (1000, false, 1000),
+        (1000, true, 2000),
+    ] {
+        let mode = StructuredCreditPricingMode::MonteCarlo {
+            num_paths,
+            antithetic,
+        };
+        group.bench_with_input(
+            BenchmarkId::new(
+                if antithetic {
+                    format!("{num_paths}_paths_antithetic")
+                } else {
+                    format!("{num_paths}_paths")
                 },
-            );
-        }
+                num_paths,
+            ),
+            &mode,
+            |b, mode| {
+                let deal = create_deal("SC-BENCH-STOCHASTIC", 1_000_000.0);
+                let market = create_market();
+                support::bench(
+                    b,
+                    || {
+                        deal.price_stochastic_with_mode(
+                            black_box(&market),
+                            black_box(closing_date()),
+                            mode.clone(),
+                            None,
+                        )
+                        .expect("structured-credit stochastic NPV")
+                    },
+                    |result| validate_stochastic(result, mode, expected_paths),
+                );
+            },
+        );
     }
     group.finish();
 }

@@ -426,9 +426,14 @@ fn test_scorecard_extension_with_valid_config() {
     // Execute extension via inherent method
     let report = extension.execute(&model, &results).unwrap();
 
-    assert_eq!(report.status, ScorecardStatus::Success);
-    assert!(report.data.contains_key("rating"));
-    assert!(report.data.contains_key("total_score"));
+    // TTM EBITDA 114k, interest 21.4k and debt 350k. The fixture
+    // assigns 60 for BBB leverage and 75 for A coverage, equally weighted.
+    let scores = &report.data["metric_scores"];
+    assert_eq!(scores[0]["score"], 60.0);
+    assert_eq!(scores[1]["score"], 75.0);
+    assert_eq!(report.data["total_score"], 67.5);
+    assert_eq!(report.data["rating"], "A-");
+    assert!(report.warnings.is_empty());
     assert!(report.data.contains_key("metric_scores"));
 }
 
@@ -509,7 +514,10 @@ fn test_scorecard_moodys_rating_scale() {
 
     let report = extension.execute(&model, &results).unwrap();
 
-    assert_eq!(report.status, ScorecardStatus::Success);
+    // Ratio 2.0 lies on the shared boundary and takes the better band.
+    assert_eq!(report.data["metric_scores"][0]["score"], 95.0);
+    assert_eq!(report.data["total_score"], 95.0);
+    assert_eq!(report.data["rating"], "Aa1");
     assert!(report.data.contains_key("rating"));
 }
 
@@ -577,7 +585,7 @@ fn test_scorecard_with_minimum_rating_warning() {
     let mut evaluator = Evaluator::new();
     let results = evaluator.evaluate(&model).unwrap();
 
-    // Debt/EBITDA = 600/400 = 1.5 (should be A rating range)
+    // Debt/EBITDA = 600/400 = 1.5 (AA rating range)
     let mut thresholds = indexmap::IndexMap::new();
     thresholds.insert("AAA".into(), (0.0, 1.0));
     thresholds.insert("AA".into(), (1.0, 2.0));
@@ -602,10 +610,11 @@ fn test_scorecard_with_minimum_rating_warning() {
 
     let report = extension.execute(&model, &results).unwrap();
 
-    // Should have warnings about not meeting minimum rating
-    assert!(
-        !report.warnings.is_empty(),
-        "Should warn about not meeting minimum rating"
+    assert_eq!(report.data["total_score"], 90.0);
+    assert_eq!(report.data["rating"], "AA");
+    assert_eq!(
+        report.warnings,
+        ["Credit rating AA is below minimum required AAA"]
     );
 }
 
@@ -668,9 +677,9 @@ fn test_scorecard_multiple_metrics_weighted() {
     thresholds1.insert("A".into(), (2.0, 3.0));
 
     let mut thresholds2 = indexmap::IndexMap::new();
-    thresholds2.insert("AAA".into(), (0.0, 2.0));
-    thresholds2.insert("AA".into(), (2.0, 3.0));
-    thresholds2.insert("A".into(), (3.0, 4.0));
+    thresholds2.insert("AAA".into(), (0.0, 1.0));
+    thresholds2.insert("AA".into(), (1.0, 2.0));
+    thresholds2.insert("A".into(), (2.0, 4.0));
 
     let config = ScorecardConfig {
         rating_scale: "sp".into(),
@@ -704,6 +713,13 @@ fn test_scorecard_multiple_metrics_weighted() {
     let metric_scores = report.data.get("metric_scores").unwrap();
     assert!(metric_scores.is_array());
     assert_eq!(metric_scores.as_array().unwrap().len(), 2);
+    // 30% AA and 70% A on the fixture scale give 79.5 (A+).
+    assert_eq!(metric_scores[0]["score"], 90.0);
+    assert_eq!(metric_scores[1]["score"], 75.0);
+    assert_eq!(metric_scores[0]["weighted_score"], 27.0);
+    assert_eq!(metric_scores[1]["weighted_score"], 52.5);
+    assert_eq!(report.data["total_score"], 79.5);
+    assert_eq!(report.data["rating"], "A+");
 }
 
 #[test]

@@ -265,7 +265,7 @@ mod tests {
         //   K_3   = S_3 = 200_000
         //
         // Table 5 sectors 1/3 have gamma=10%: variance = 121e9 + 40e9 + 16e9.
-        assert_charge(charge, 177_000_000_000.0_f64.sqrt(), "CSR non-sec vega");
+        assert_charge(charge, 420713.67935925256, "CSR non-sec vega");
     }
 
     #[test]
@@ -311,25 +311,25 @@ mod tests {
     }
 
     #[test]
-    fn vega_charges_would_change_if_the_risk_weight_changed() {
-        // Direct guard on the audit finding that the old unit-input tests
-        // "would still pass if the weight were deleted". Scaling a
-        // sensitivity scales the charge linearly, so a charge that ignored
-        // the weight entirely could not track it.
+    fn single_factor_vega_checks_capped_fx_and_uncapped_equity() {
         let mut sens = FrtbSensitivities::new(Currency::USD);
         sens.add_fx_vega(Currency::EUR, Currency::USD, "1Y", 300_000.0);
 
         let base = vega_charge(FrtbRiskClass::Fx, &sens, CorrelationScenario::Medium);
-        assert_charge(
-            base,
-            300_000.0 * fx::FX_VEGA_RISK_WEIGHT,
-            "FX vega, one factor",
-        );
+        assert_charge(base, 300_000.0, "FX vega, one factor");
 
         let mut doubled = FrtbSensitivities::new(Currency::USD);
         doubled.add_fx_vega(Currency::EUR, Currency::USD, "1Y", 600_000.0);
         let scaled = vega_charge(FrtbRiskClass::Fx, &doubled, CorrelationScenario::Medium);
-        assert_charge(scaled, 2.0 * base, "FX vega is linear in the sensitivity");
+        assert_charge(scaled, 600_000.0, "FX vega, doubled input");
+        // MAR21.92 Table 13, 20-day large-cap liquidity horizon at 55% sigma.
+        let mut equity = FrtbSensitivities::new(Currency::USD);
+        equity.add_equity_vega("ACME", 1, "1Y", 300_000.0);
+        assert_charge(
+            vega_charge(FrtbRiskClass::Equity, &equity, CorrelationScenario::Medium),
+            233345.2377915607,
+            "large-cap equity vega",
+        );
     }
 
     #[test]

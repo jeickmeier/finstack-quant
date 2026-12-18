@@ -71,7 +71,9 @@ fn fixture_paths() -> Result<Vec<PathBuf>, String> {
     let entries = std::fs::read_dir(&root)
         .map_err(|error| format!("read SABR fixture directory {root:?}: {error}"))?;
     let mut paths = entries
-        .filter_map(Result::ok)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| format!("read SABR fixture entry in {root:?}: {error}"))?
+        .into_iter()
         .map(|entry| entry.path())
         .filter(|path| {
             path.extension()
@@ -79,8 +81,16 @@ fn fixture_paths() -> Result<Vec<PathBuf>, String> {
         })
         .collect::<Vec<_>>();
     paths.sort();
-    if let Ok(filter) = std::env::var("GOLDEN_FIXTURE_FILTER") {
-        paths.retain(|path| path.to_string_lossy().contains(&filter));
+    let expected = [
+        "beta0_normal_smile.json",
+        "beta1_smile.json",
+        "beta_half_smile.json",
+    ]
+    .map(|name| root.join(name));
+    if paths != expected {
+        return Err(format!(
+            "unexpected SABR fixture inventory {paths:?}, expected {expected:?}"
+        ));
     }
     Ok(paths)
 }

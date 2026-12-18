@@ -118,7 +118,8 @@ fn cecl_impaired_dpd_uses_lgd_ead_shortcut() {
     exp.days_past_due = 90;
     let result = engine.compute_cecl(&exp).unwrap();
 
-    let expected = exp.ead - (1.0 - exp.lgd) * exp.ead / 1.05;
+    // 1m carrying amount less 550,000 recovery due in one year at 5%.
+    let expected = 476190.4761904762;
     assert!(
         (result.ecl - expected).abs() < 1e-6,
         "CECL impaired ECL {} != carrying value less PV recovery {}",
@@ -154,10 +155,10 @@ fn cecl_discount_toggle_controls_expected_loss_discounting() {
     .compute_cecl(&exposure("undiscounted"))
     .unwrap();
 
-    assert!(
-        undiscounted.ecl > discounted.ecl,
-        "turning discounting off should increase CECL ECL"
-    );
+    // Quarterly survival worksheet, 0.5% quarterly default mass for
+    // 2 years then 98% annual survival for 3 years. 45% LGD, 5% EIR.
+    assert!((discounted.ecl - 38601.22562669659).abs() < 1e-8);
+    assert!((undiscounted.ecl - 43405.056).abs() < 1e-8);
 }
 
 #[test]
@@ -192,7 +193,10 @@ fn cecl_linear_reversion_does_not_query_forecast_after_rs_horizon() {
         .unwrap()
         .compute_cecl(&exp)
         .unwrap();
-    assert!(base_result.ecl > 0.0);
+    // Quarterly midpoint hazard weights 1/8, 3/8, 5/8 and 7/8
+    // between last forecast quarter (98/98.5 survival) and 3% annual PD.
+    assert!((base_result.ecl - 19053.164324797202).abs() < 1e-8);
+    assert!((shocked_result.ecl - 19053.164324797202).abs() < 1e-8);
     assert!((base_result.ecl - shocked_result.ecl).abs() < 1e-12);
 }
 
@@ -232,12 +236,10 @@ fn amortizing_ead_schedule_reduces_lifetime_ecl_in_ifrs9_and_cecl() {
     let ifrs9_constant = compute_ecl_from_curve(&constant, Stage::Stage2, &curve, &config).unwrap();
     let ifrs9_amortizing =
         compute_ecl_from_curve(&amortizing, Stage::Stage2, &curve, &config).unwrap();
-    assert!(
-        ifrs9_amortizing.ecl < ifrs9_constant.ecl,
-        "IFRS 9: amortizing ECL ({}) must be below constant-EAD ECL ({})",
-        ifrs9_amortizing.ecl,
-        ifrs9_constant.ecl
-    );
+    // 20 midpoint EADs, constant or declining by 50k per quarter.
+    // IFRS 9 uses linear cumulative PD over all five years.
+    assert!((ifrs9_constant.ecl - 39931.25371445115).abs() < 1e-8);
+    assert!((ifrs9_amortizing.ecl - 20774.56524579311).abs() < 1e-8);
 
     // CECL (always lifetime)
     let scenario = MacroScenario {
@@ -249,12 +251,9 @@ fn amortizing_ead_schedule_reduces_lifetime_ecl_in_ifrs9_and_cecl() {
     let engine = CeclEngine::new(CeclConfig::default(), pd_sources).unwrap();
     let cecl_constant = engine.compute_cecl(&constant).unwrap();
     let cecl_amortizing = engine.compute_cecl(&amortizing).unwrap();
-    assert!(
-        cecl_amortizing.ecl < cecl_constant.ecl,
-        "CECL: amortizing ECL ({}) must be below constant-EAD ECL ({})",
-        cecl_amortizing.ecl,
-        cecl_constant.ecl
-    );
+    // CECL switches to 98% annual survival after two years.
+    assert!((cecl_constant.ecl - 38601.22562669659).abs() < 1e-8);
+    assert!((cecl_amortizing.ecl - 20430.347572452876).abs() < 1e-8);
 }
 
 #[test]
@@ -285,7 +284,7 @@ fn undrawn_ccf_scales_stage1_ecl() {
     let result =
         compute_ecl_from_curve(&exp, Stage::Stage1, &curve, &EclConfig::default()).unwrap();
 
-    let expected = 0.02 * 0.45 * 1_300_000.0;
+    let expected = 11700.0;
     assert!(
         (result.ecl - expected).abs() < 1e-9,
         "revolver ECL {} != 0.02 × LGD × 1.3e6 {}",

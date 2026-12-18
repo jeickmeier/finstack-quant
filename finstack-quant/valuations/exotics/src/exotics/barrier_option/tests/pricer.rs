@@ -10,7 +10,6 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_core::types::{BarrierType, PayoutTiming};
-use finstack_quant_models::closed_form::{BarrierParams, barrier_price, barrier_rebate};
 use finstack_quant_models::types::OptionType;
 use time::Month;
 
@@ -20,14 +19,16 @@ fn date(year: i32, month: u8, day: u8) -> Date {
 }
 
 fn market(as_of: Date, spot: f64, vol: f64, rate: f64, div_yield: f64) -> MarketContext {
-    let discount = DiscountCurve::builder("USD_DISC")
-        .base_date(as_of)
-        .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (5.0, (-rate * 5.0).exp())])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("discount curve");
+    let discount = DiscountCurve::from_zero_rates(
+        "USD_DISC",
+        as_of,
+        &[(5.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act365F,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .expect("discount curve");
     let surface = VolSurface::builder("SPX_VOL")
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
@@ -93,7 +94,6 @@ fn capture_barrier_labels_only_the_mapped_civil_dates_under_gbm_and_heston() {
     inst.monitoring = finstack_quant_valuations_core::instruments::Monitoring::Discrete {
         observation_dates: vec![observation, expiry],
     };
-    inst.instrument_pricing_overrides.model_config.mc_paths = Some(8);
     let mut market = market(as_of, 100.0, 0.2, 0.03, 0.0);
     for (id, value) in [
         ("HESTON_KAPPA", 1.0),
@@ -151,7 +151,6 @@ fn discrete_barrier_uses_intermediate_discount_curve_carry() {
     inst.monitoring = finstack_quant_valuations_core::instruments::Monitoring::Discrete {
         observation_dates: vec![observation],
     };
-    inst.instrument_pricing_overrides.model_config.mc_paths = Some(128);
     let pv = BarrierOptionMcPricer::new()
         .price_internal(&inst, &market, as_of)
         .expect("GBM");
@@ -191,15 +190,8 @@ fn analytical_pricer_matches_reiner_rubinstein_down_and_out_call() {
     let market = market(as_of, spot, vol, rate, div_yield);
     let pv = option.value(&market, as_of).expect("barrier pv").amount();
 
-    let t = option
-        .day_count
-        .year_fraction(as_of, expiry, DayCountContext::default())
-        .expect("year fraction");
-    let expected = barrier_price(
-        &BarrierParams::new(spot, strike, barrier, t, rate, div_yield, vol),
-        BarrierType::DownAndOut,
-        OptionType::Call,
-    );
+    // QuantLib 1.43 AnalyticBarrierEngine, Act/365F continuous barrier.
+    let expected = 6.87437874036624;
 
     assert!((pv - expected).abs() < 1e-12);
 }
@@ -243,25 +235,12 @@ fn analytical_pricer_adds_reiner_rubinstein_rebate_value() {
         .expect("rebate pv at expiry")
         .amount();
 
-    let t = with_rebate
-        .day_count
-        .year_fraction(as_of, expiry, DayCountContext::default())
-        .expect("year fraction");
-    let p = BarrierParams::new(spot, barrier, barrier, t, rate, div_yield, vol);
-
-    // Explicit at-hit timing values the discounted first-passage rebate.
-    let expected_at_hit = finstack_quant_models::closed_form::barrier_rebate(
-        &p,
-        rebate,
-        BarrierType::UpAndOut,
-        finstack_quant_core::types::PayoutTiming::AtHit,
-    );
-    assert!(((rebate_pv - base_pv) - expected_at_hit).abs() < 1e-12);
-
-    // Explicit AtExpiry values the rebate paid at expiry.
-    let expected_at_expiry =
-        barrier_rebate(&p, rebate, BarrierType::UpAndOut, PayoutTiming::AtExpiry);
-    assert!(((rebate_pv_at_expiry - base_pv) - expected_at_expiry).abs() < 1e-12);
+    // QuantLib 1.43 AnalyticBarrierEngine with no rebate and at-hit
+    // payout. The at-expiry PV uses the discounted reflection-principle
+    // hit probability. Half the rebate-difference tolerance per price.
+    assert!((base_pv - 1.4258550812820079).abs() < 5e-13);
+    assert!((rebate_pv - 2.24930026778177).abs() < 5e-13);
+    assert!((rebate_pv_at_expiry - 2.2338432136642203).abs() < 5e-13);
 
     // At-hit must dominate at-expiry under positive rates.
     assert!(rebate_pv >= rebate_pv_at_expiry);
@@ -353,7 +332,6 @@ fn model_clock_drift_is_invariant_to_curve_day_count_for_same_df() {
     let strike = 100.0;
     let barrier = 75.0;
     let vol = 0.25;
-    let rate = 0.05;
     let div_yield = 0.0;
 
     let t_365 = DayCount::Act365F
@@ -362,7 +340,7 @@ fn model_clock_drift_is_invariant_to_curve_day_count_for_same_df() {
     let t_360 = DayCount::Act360
         .year_fraction(as_of, expiry, DayCountContext::default())
         .expect("Act/360 year fraction");
-    let df_at_expiry = (-rate * t_365).exp();
+    let df_at_expiry = 0.951_099_128_024_717_4; // 5% continuous over 366 ACT/365F days.
 
     // Put the common expiry DF at the expiry's native year-fraction knot
     // on each curve. The curves therefore differ only in their coordinate
@@ -439,7 +417,6 @@ fn model_clock_drift_is_invariant_to_curve_day_count_for_same_df() {
     // Use the MC pricer explicitly so the drift branch is exercised.
     let mc_pricer = BarrierOptionMcPricer {
         config: PathDependentPricerConfig {
-            num_paths: 4_000,
             seed: 42,
             steps_per_year: 50.0,
             min_steps: 50,
@@ -491,54 +468,10 @@ fn analytical_pricer_matches_put_reference_branch() {
     let market = market(as_of, spot, vol, rate, div_yield);
     let pv = option.value(&market, as_of).expect("put pv").amount();
 
-    let t = option
-        .day_count
-        .year_fraction(as_of, expiry, DayCountContext::default())
-        .expect("year fraction");
-    let df = (-rate * t).exp();
-    let p = BarrierParams::with_df(spot, strike, barrier, t, df, div_yield, vol)
-        .expect("positive df constructs");
-    let expected = barrier_price(&p, BarrierType::UpAndOut, OptionType::Put);
+    // QuantLib 1.43 AnalyticBarrierEngine, Act/365F up-and-out put.
+    let expected = 3.9307875513677977;
 
     assert!((pv - expected).abs() < 1e-12);
-}
-
-/// Verify that the MC pricer captures the terminal spot at the correct maturity step.
-///
-/// A degenerate up-and-out call with barrier >> spot is effectively a vanilla call
-/// (zero knockout probability). Its MC price must therefore equal the Black-Scholes
-/// call price within MC standard error.
-///
-/// To make the off-by-one detectable, we use `steps_per_year = 2.0` / `min_steps = 2`
-/// so the time grid has exactly 2 steps (dt = 0.5 years each).  With
-/// `maturity_step = num_steps - 1 = 1`, the payoff reads the spot at t = 0.5
-/// instead of t = 1.0 — a 50% underestimate of the horizon.  The resulting MC
-/// price would equal the BS call at T = 0.5 (≈ 6.89) rather than at T = 1.0
-/// (≈ 10.47), a gap of ~3.6 that is far outside 5 MC standard errors (≈ 0.22).
-///
-/// After the fix (`maturity_step = num_steps = 2`), the terminal spot is correctly
-/// read at step 2 (t = 1.0) and the MC price converges to the 1-year BS call.
-/// Black-Scholes call price (norm_cdf via Horner rational approximation; max err < 7.5e-8).
-fn bs_call_price(spot: f64, strike: f64, t: f64, r: f64, q: f64, sigma: f64) -> f64 {
-    fn n(x: f64) -> f64 {
-        if x < -8.0 {
-            return 0.0;
-        }
-        if x > 8.0 {
-            return 1.0;
-        }
-        let tt = 1.0 / (1.0 + 0.2316419 * x.abs());
-        let poly = tt
-            * (0.319_381_53
-                + tt * (-0.356_563_782
-                    + tt * (1.781_477_937 + tt * (-1.821_255_978 + tt * 1.330_274_429))));
-        let phi = (-0.5 * x * x).exp() / (2.0 * std::f64::consts::PI).sqrt();
-        let c = 1.0 - phi * poly;
-        if x >= 0.0 { c } else { 1.0 - c }
-    }
-    let d1 = ((spot / strike).ln() + (r - q + 0.5 * sigma * sigma) * t) / (sigma * t.sqrt());
-    let d2 = d1 - sigma * t.sqrt();
-    spot * (-q * t).exp() * n(d1) - strike * (-r * t).exp() * n(d2)
 }
 
 /// W-43 / W-44 cross-check: the MC barrier pricer with the Brownian
@@ -606,6 +539,21 @@ fn mc_bridge_barrier_matches_analytical_continuous() {
     );
 }
 
+/// Verify that the MC pricer captures the terminal spot at the correct maturity step.
+///
+/// A degenerate up-and-out call with barrier >> spot is effectively a vanilla call
+/// (zero knockout probability). Its MC price must therefore equal the Black-Scholes
+/// call price within MC standard error.
+///
+/// To make the off-by-one detectable, we use `steps_per_year = 2.0` / `min_steps = 2`
+/// so the time grid has exactly 2 steps (dt = 0.5 years each).  With
+/// `maturity_step = num_steps - 1 = 1`, the payoff reads the spot at t = 0.5
+/// instead of t = 1.0 — a 50% underestimate of the horizon.  The resulting MC
+/// price would equal the BS call at T = 0.5 (≈ 6.89) rather than at T = 1.0
+/// (≈ 10.47), a gap of ~3.6 that is far outside 5 MC standard errors (≈ 0.22).
+///
+/// After the fix (`maturity_step = num_steps = 2`), the terminal spot is correctly
+/// read at step 2 (t = 1.0) and the MC price converges to the 1-year BS call.
 #[test]
 fn barrier_uao_degenerate_matches_bs() {
     use finstack_quant_models::monte_carlo::pricer::path_dependent::PathDependentPricerConfig;
@@ -619,12 +567,8 @@ fn barrier_uao_degenerate_matches_bs() {
     let rate = 0.05_f64;
     let q = 0.0_f64;
 
-    let t = DayCount::Act365F
-        .year_fraction(as_of, expiry, DayCountContext::default())
-        .expect("year fraction");
-
-    // Analytic Black-Scholes call at T = 1 year
-    let bs_price_t1 = bs_call_price(spot, strike, t, rate, q, vol);
+    // Black-Scholes vanilla call, 366/365 years at 20% volatility.
+    let bs_price_t1 = 10.468148385179154;
 
     // 2-step grid: num_steps = max(round(t * 2.0), 2) = 2.
     // Bug: maturity_step = 1 → spot read at t = 0.5 → price ≈ bs_call(t=0.5) ≈ 6.89.

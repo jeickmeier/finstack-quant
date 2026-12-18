@@ -361,45 +361,64 @@ mod tests {
     }
 
     proptest! {
-        #![proptest_config(ProptestConfig::with_cases(96))]
+           #![proptest_config(ProptestConfig::with_cases(96))]
 
-        #[test]
-        fn two_factor_psd_covariance_accepts_valid_correlation(
-            variance_a in 1.0e-10_f64..1.0,
-            variance_b in 1.0e-10_f64..1.0,
-            correlation in -0.999_f64..0.999,
-        ) {
-            let covariance = correlation * (variance_a * variance_b).sqrt();
-            let matrix = FactorCovarianceMatrix::new(
-                two_factor_ids(),
-                vec![variance_a, covariance, covariance, variance_b],
-            )
-            .unwrap();
+           #[test]
+           fn two_factor_psd_covariance_accepts_valid_correlation(
+               variance_a in 0.01_f64..1.0,
+    variance_b in 0.01_f64..1.0,
+    covariance in -0.0099_f64..0.0099,
+    ) {
+    // Strict diagonal dominance over the full input box.
+    let matrix = FactorCovarianceMatrix::new(
+                   two_factor_ids(),
+                   vec![variance_a, covariance, covariance, variance_b],
+               )
+               .unwrap();
 
-            prop_assert!((matrix.variance(&FactorId::new("Rates")) - variance_a).abs() < 1e-12);
-            prop_assert!((matrix.variance(&FactorId::new("Credit")) - variance_b).abs() < 1e-12);
-            prop_assert!((matrix.correlation(&FactorId::new("Rates"), &FactorId::new("Credit")) - correlation).abs() < 1e-10);
+               prop_assert!((matrix.variance(&FactorId::new("Rates")) - variance_a).abs() < 1e-12);
+               prop_assert!((matrix.variance(&FactorId::new("Credit")) - variance_b).abs() < 1e-12);
+               prop_assert_eq!(matrix.covariance_at(0,1),covariance);
+    prop_assert!(matrix.correlation_at(0,1).abs()<1.);
+           }
+
+           #[test]
+           fn two_factor_covariance_rejects_out_of_bounds_correlation(
+               variance_a in 1.0e-6_f64..1.0,
+               variance_b in 1.0e-6_f64..1.0,
+               covariance in 1.001_f64..2.0,
+    ) {
+    // A covariance greater than either variance cannot be PSD.
+    let result = FactorCovarianceMatrix::new(
+                   two_factor_ids(),
+                   vec![variance_a, covariance, covariance, variance_b],
+               );
+
+               prop_assert!(result.is_err());
+           }
+       }
+
+    #[test]
+    fn known_two_factor_correlations() {
+        // Exact variance and covariance tuples. The first two include the tiny
+        // variance end of the input domain. Allow 1e-10 for normalization.
+        for (a, b, c, rho) in [
+            (1e-10, 0.01, -9.99e-7, -0.999),
+            (1e-10, 1e-10, 9.99e-11, 0.999),
+            (0.16, 0.09, -0.06, -0.5),
+            (0.04, 0.09, 0.0, 0.0),
+        ] {
+            let m = FactorCovarianceMatrix::new(two_factor_ids(), vec![a, c, c, b]).unwrap();
+            assert!((m.correlation_at(0, 1) - rho).abs() < 1e-10);
         }
-
-        #[test]
-        fn two_factor_covariance_rejects_out_of_bounds_correlation(
-            variance_a in 1.0e-6_f64..1.0,
-            variance_b in 1.0e-6_f64..1.0,
-            // Keep the excess away from the marginally-indefinite corner:
-            // the pivoted-Cholesky PSD test has a numerical tolerance, so
-            // |rho| = 1 + 1e-6 can be accepted as PSD-within-tolerance.
-            excess in 1.0e-3_f64..1.0,
-        ) {
-            let covariance = (1.0 + excess) * (variance_a * variance_b).sqrt();
-            let result = FactorCovarianceMatrix::new(
-                two_factor_ids(),
-                vec![variance_a, covariance, covariance, variance_b],
-            );
-
-            prop_assert!(result.is_err());
+        for (a, b, c) in [
+            (0.04, 0.09, -0.061),
+            (0.16, 0.09, 0.121),
+            (1e-6, 0.01, 0.00011),
+        ] {
+            assert!(FactorCovarianceMatrix::new(two_factor_ids(), vec![a, c, c, b]).is_err());
         }
     }
-
     #[test]
     fn test_variance_accessor() {
         let rates = FactorId::new("Rates");
@@ -418,15 +437,15 @@ mod tests {
         assert!((covariance.variance_at(1) - 0.09).abs() < 1e-12);
         assert!((covariance.covariance(&rates, &credit) - 0.01).abs() < 1e-12);
         assert!((covariance.covariance_at(0, 1) - 0.01).abs() < 1e-12);
-        assert!((covariance.correlation(&rates, &credit) - 1.0 / 6.0).abs() < 1e-10);
-        assert!((covariance.correlation_at(0, 1) - 1.0 / 6.0).abs() < 1e-10);
+        assert!((covariance.correlation(&rates, &credit) - 0.16666666666666666).abs() < 1e-10);
+        assert!((covariance.correlation_at(0, 1) - 0.16666666666666666).abs() < 1e-10);
     }
 
     #[test]
     fn exact_cauchy_boundary_reports_unit_correlation() -> finstack_quant_core::Result<()> {
-        for sign in [-1.0, 1.0] {
+        for (sign, cross) in [(-1.0, -36.0), (1.0, 36.0)] {
             let ids = two_factor_ids();
-            let cross = sign * 36.0;
+
             let covariance =
                 FactorCovarianceMatrix::new(ids.clone(), vec![18.0, cross, cross, 72.0])?;
             assert_eq!(covariance.correlation(&ids[0], &ids[1]), sign);

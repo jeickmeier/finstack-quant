@@ -840,11 +840,10 @@ mod tests {
         assert_eq!(out.len(), 2);
         assert_eq!(out[0].date, d(2021, 1, 20));
         assert_eq!(out[1].date, d(2021, 2, 25));
-        assert!((out[0].value - (1.01 * 1.02 - 1.0)).abs() < 1e-12);
-        assert!((out[1].value - (0.99 * 1.03 - 1.0)).abs() < 1e-12);
-        let total = (1.0 + out[0].value) * (1.0 + out[1].value) - 1.0;
-        let expected = 1.01 * 1.02 * 0.99 * 1.03 - 1.0;
-        assert!((total - expected).abs() < 1e-12);
+        // Decimal gross factors over January, February and all four observations.
+        assert!((out[0].value - 0.0302).abs() < 1e-12);
+        assert!((out[1].value - 0.0197).abs() < 1e-12);
+        assert!((comp_total(&rets).unwrap() - 0.05049494).abs() < 1e-12);
     }
 
     #[test]
@@ -926,10 +925,10 @@ mod tests {
         assert_eq!((three.n_obs, three.wins, three.losses), (3, 1, 1));
         assert!((three.payoff_ratio - 2.0).abs() < 1e-14);
         assert!((three.profit_factor - 2.0).abs() < 1e-14);
-        assert!((three.cpc_index - 4.0 / 3.0).abs() < 1e-14);
+        assert!((three.cpc_index - 1.3333333333333333).abs() < 1e-14);
         assert!((two.cpc_index - 2.0).abs() < 1e-14);
         assert!((three.kelly_risk_fraction - 0.25).abs() < 1e-14);
-        assert!((two.kelly_risk_fraction - three.kelly_risk_fraction).abs() < 1e-14);
+        assert!((two.kelly_risk_fraction - 0.25).abs() < 1e-14);
     }
 
     #[test]
@@ -1011,13 +1010,11 @@ mod tests {
 
     #[test]
     fn adjacent_gain_loss_ratio_retains_signed_kelly_difference() {
-        let loss = 0.01_f64;
-        let gain = loss.next_up();
-        let stats = period_stats_slice(&[gain, -loss]).unwrap();
-        assert_eq!(stats.profit_factor, gain / loss);
-        assert_eq!(stats.payoff_ratio, gain / loss);
-        let expected = 0.5 * ((gain - loss) / gain);
-        assert_eq!(stats.kelly_risk_fraction, expected);
+        // Exact adjacent binary64 inputs and the 70-digit decimal loss-normalized fraction.
+        let stats = period_stats_slice(&[0.010000000000000002, -0.01]).unwrap();
+        assert_eq!(stats.profit_factor, 1.0000000000000002);
+        assert_eq!(stats.payoff_ratio, 1.0000000000000002);
+        assert_eq!(stats.kelly_risk_fraction, 8.673617379884034e-17);
         assert!(stats.kelly_risk_fraction > 0.0);
     }
 
@@ -1051,7 +1048,7 @@ mod tests {
             "all observations should fall in one ISO week"
         );
         assert_eq!(grouped[0].date, d(2025, 1, 2));
-        assert!((grouped[0].value - (1.01 * 1.02 * 1.03 - 1.0)).abs() < 1e-12);
+        assert!((grouped[0].value - 0.061106).abs() < 1e-12);
     }
 }
 
@@ -1071,14 +1068,34 @@ mod fiscal_reconciliation {
         ]
         .map(|value| parse_iso_date(value).unwrap());
         let returns = [0.01, -0.02, 0.03, 0.04, -0.01];
-        for kind in [
-            PeriodKind::Daily,
-            PeriodKind::Weekly,
-            PeriodKind::Monthly,
-            PeriodKind::Quarterly,
-            PeriodKind::SemiAnnual,
-            PeriodKind::Annual,
-        ] {
+        // Calendar ledger for an April 6 fiscal start. Week five contains
+        // both May observations, while May 6 begins fiscal month two.
+        type ExpectedBuckets = &'static [(usize, f64)];
+        let by_frequency: [(PeriodKind, ExpectedBuckets); 6] = [
+            (
+                PeriodKind::Daily,
+                &[(0, 0.01), (1, -0.02), (2, 0.03), (3, 0.04), (4, -0.01)],
+            ),
+            (
+                PeriodKind::Weekly,
+                &[(0, 0.01), (1, -0.02), (3, 0.0712), (4, -0.01)],
+            ),
+            (
+                PeriodKind::Monthly,
+                &[(0, 0.01), (2, 0.0094), (3, 0.04), (4, -0.01)],
+            ),
+            (
+                PeriodKind::Quarterly,
+                &[(0, 0.01), (3, 0.049776), (4, -0.01)],
+            ),
+            (
+                PeriodKind::SemiAnnual,
+                &[(0, 0.01), (3, 0.049776), (4, -0.01)],
+            ),
+            (PeriodKind::Annual, &[(0, 0.01), (4, 0.03927824)]),
+        ];
+        assert!((comp_total(&returns).unwrap() - 0.0496710224).abs() < 1e-12);
+        for (kind, ledger) in by_frequency {
             let grouped = group_period_buckets(
                 &dates,
                 &returns,
@@ -1086,12 +1103,11 @@ mod fiscal_reconciliation {
                 Some(FiscalConfig::new(4, 6).expect("valid fiscal start")),
             )
             .unwrap();
-            let linked: Vec<_> = grouped.iter().map(|point| point.value).collect();
-            assert!(
-                (comp_total(&linked).unwrap() - comp_total(&returns).unwrap()).abs() < 1e-12,
-                "{kind}"
-            );
-            assert_eq!(grouped.last().unwrap().date, *dates.last().unwrap());
+            assert_eq!(grouped.len(), ledger.len(), "{kind}");
+            for (bucket, &(index, amount)) in grouped.iter().zip(ledger) {
+                assert_eq!(bucket.date, dates[index], "{kind}");
+                assert!((bucket.value - amount).abs() < 1e-12, "{kind}");
+            }
         }
     }
 }

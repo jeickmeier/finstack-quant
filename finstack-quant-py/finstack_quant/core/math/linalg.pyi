@@ -178,8 +178,13 @@ def cholesky_decomposition(
     Examples
     --------
     >>> from finstack_quant.core.math import linalg
-    >>> [[round(value, 6) for value in row] for row in linalg.cholesky_decomposition([[4.0, 2.0], [2.0, 3.0]])]
-    [[2.0, 0.0], [1.0, 1.414214]]
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(
+    ...     linalg.cholesky_decomposition([[4.0, 2.0], [2.0, 3.0]]),
+    ...     [[2.0, 0.0], [1.0, 1.4142135623730951]],
+    ...     rtol=0,
+    ...     atol=1e-12,
+    ... )
 
     """
     ...
@@ -221,8 +226,10 @@ def cholesky_solve(chol: MatrixInput, b: VectorInput) -> list[float]:
     Examples
     --------
     >>> from finstack_quant.core.math import linalg
-    >>> [round(value, 6) for value in linalg.cholesky_solve([[2.0, 0.0], [1.0, 2**0.5]], [6.0, 5.0])]
-    [1.0, 1.0]
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(
+    ...     linalg.cholesky_solve([[2.0, 0.0], [1.0, 1.4142135623730951]], [6.0, 5.0]), [1.0, 1.0], rtol=0, atol=1e-12
+    ... )
 
     """
     ...
@@ -263,8 +270,9 @@ def symmetric_eigen(
     --------
     >>> from finstack_quant.core.math import linalg
     >>> values, _ = linalg.symmetric_eigen([[2.0, 0.0], [0.0, 5.0]])
-    >>> sorted(round(v, 10) for v in values)
-    [2.0, 5.0]
+    >>> assert len(values) == 2
+    >>> assert abs(min(values) - 2.0) < 1e-12
+    >>> assert abs(max(values) - 5.0) < 1e-12
 
     """
     ...
@@ -312,8 +320,7 @@ def ledoit_wolf_shrinkage(
     --------
     >>> from finstack_quant.core.math import linalg
     >>> cov, delta = linalg.ledoit_wolf_shrinkage([[1.0, 1.0], [-1.0, -1.0], [2.0, -2.0], [-2.0, 2.0]])
-    >>> round(delta, 10)
-    0.9444444444
+    >>> assert abs(delta - 0.9444444444444444) < 1e-12
 
     """
     ...

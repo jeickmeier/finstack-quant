@@ -127,7 +127,6 @@ fn admissible_lower_volatility(evaluate: &impl Fn(f64) -> Result<f64>, upper: f6
 
 #[cfg(test)]
 mod tests {
-    use finstack_quant_core::market_data::traits::Discounting;
     use std::sync::Arc;
 
     use crate::convertible::ConvertibleBond;
@@ -210,7 +209,7 @@ mod tests {
         // spot=150, ratio=10 → conversion value = 1500 > notional, deep ITM).
         // r ≈ 1% from knots [(0,1),(10,0.90)].  Setting div yield = r keeps
         // CRR risk-neutral probability p ≈ 0.5 at any vol (stable at vol=0.001).
-        let r_approx = (1.0_f64 / 0.90_f64).ln() / 10.0; // ≈ 0.01054
+        let dividend_yield = 0.010536051565782628;
         let discount_curve = DiscountCurve::builder("USD-OIS")
             .base_date(base_date)
             .knots([(0.0, 1.0), (10.0, 0.90)])
@@ -230,32 +229,38 @@ mod tests {
             )
             .insert_price(
                 "AAPL-DIVYIELD",
-                MarketScalar::unitless(r_approx).expect("valid scalar"),
+                MarketScalar::unitless(dividend_yield).expect("valid scalar"),
             )
     }
 
-    /// Regression: quoted_clean_price_pct is percentage-of-par, so it must be scaled
-    /// by notional/100 before adding notional-scaled accrued interest to form the
-    /// dirty price target.  Before the fix the solver compared a ~1500 model price
-    /// against ~150 target (pct only, unscaled), couldn't bracket, and returned an
-    /// error.
-    ///
-    /// Setup: notional=1000, 5% coupon, 5yr, spot=150, ratio=10 (conversion value=1500,
-    /// deep ITM). With div yield ≈ r the CRR probability p ≈ 0.5 keeping the lower
-    /// bracket (vol=0.001) numerically stable. The model price varies with vol
-    /// (optionality near ATM after scaling) and a 155% quoted price (target=1550)
-    /// lies within the bracketed range, so the solver converges to a finite implied
-    /// vol after the fix.
+    // Independent 200-step CRR rollback with linear discount factors and
+    // ACT/365F coupons, inverted off-line for a clean quote of 180 per 100.
+    // The June quote settles June 4 with 154 days' accrued interest.
     #[test]
     fn implied_vol_quoted_clean_price_pct_scaled_to_notional() {
-        // notional=1000 matches the standard test bond; 155% → target = 1550 USD,
-        // which is between straight-bond and ITM-parity prices.
-        let notional = 1_000.0;
-        let quoted_clean_pct = 180.0; // 180% of par = $1800 target dirty (≈ notional-scale)
-        let bond = make_bond_with_quote(notional, quoted_clean_pct);
-        let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
+        let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
+        let bond = make_bond_with_quote(1_000.0, 180.0);
+        let vol = implied_vol(&bond, as_of);
+        assert!((vol - 0.30756055475282834).abs() < 1e-9, "{vol}");
+    }
+
+    #[test]
+    fn implied_vol_forward_values_to_settlement_date() {
+        let mut bond = make_bond_with_quote(1_000.0, 180.0);
+        bond.settlement_days = Some(2);
+        let as_of = Date::from_calendar_date(2025, Month::June, 2).unwrap();
+        let settle = crate::convertible::pricing::settlement_date(&bond, as_of).unwrap();
+        assert_eq!(
+            settle,
+            Date::from_calendar_date(2025, Month::June, 4).unwrap()
+        );
+        let vol = implied_vol(&bond, as_of);
+        assert!((vol - 0.3375663002316485).abs() < 1e-9, "{vol}");
+    }
+
+    fn implied_vol(bond: &ConvertibleBond, as_of: Date) -> f64 {
         let market = make_market(as_of);
-        let instrument: Arc<dyn Instrument> = Arc::new(bond);
+        let instrument: Arc<dyn Instrument> = Arc::new(bond.clone());
         let base_value = instrument.value(&market, as_of).expect("base value");
         let mut ctx = MetricContext::new(
             instrument,
@@ -264,74 +269,8 @@ mod tests {
             base_value,
             Arc::new(FinstackConfig::default()),
         );
-        let result = super::ImpliedVolCalculator.calculate(&mut ctx);
-        assert!(
-            result.is_ok(),
-            "Implied vol solver should converge with correctly scaled target; got: {:?}",
-            result.err()
-        );
-        let ivol = result.unwrap();
-        assert!(
-            ivol > 0.01 && ivol < 3.0,
-            "Implied vol should be in (1%, 300%) range; got {ivol}"
-        );
-        assert!(ivol.is_finite(), "Implied vol must be finite; got {ivol}");
-    }
-
-    /// Regression: the quoted clean price is a settlement-date price, so the
-    /// solver objective must forward-value the model PV to settlement (divide
-    /// by DF(as_of → settle)) exactly like the OAS objective. Before the fix,
-    /// bonds with `settlement_days` set solved against a target mismatched by
-    /// the settlement discount factor. Verified by round-trip: repricing with
-    /// the solved vol and forward-valuing must recover the dirty target.
-    #[test]
-    fn implied_vol_forward_values_to_settlement_date() {
-        use crate::convertible::pricing::{
-            calculate_accrued_interest, price_convertible_bond, settlement_date,
-        };
-
-        let notional = 1_000.0;
-        let quoted_clean_pct = 180.0;
-        let mut bond = make_bond_with_quote(notional, quoted_clean_pct);
-        bond.settlement_days = Some(2); // T+2, US corporate convention
-        let as_of = Date::from_calendar_date(2025, Month::June, 2).expect("valid date");
-        let market = make_market(as_of);
-
-        let instrument: Arc<dyn Instrument> = Arc::new(bond.clone());
-        let base_value = instrument.value(&market, as_of).expect("base value");
-        let mut ctx = MetricContext::new(
-            instrument,
-            Arc::new(market.clone()),
-            as_of,
-            base_value,
-            Arc::new(FinstackConfig::default()),
-        );
-        let ivol = super::ImpliedVolCalculator
+        super::ImpliedVolCalculator
             .calculate(&mut ctx)
-            .expect("implied vol should converge with settlement lag");
-
-        // Round-trip: reprice at the solved vol, forward-value to settlement,
-        // and compare against the dirty target implied by the quote.
-        let settle = settlement_date(&bond, as_of).expect("settlement date should resolve");
-        assert!(settle > as_of, "T+2 settlement must roll forward");
-        let settle_df = market
-            .get_discount("USD-OIS")
-            .expect("curve")
-            .df_between_dates(as_of, settle)
-            .expect("df");
-        let accrued = calculate_accrued_interest(&bond, &market, as_of).expect("accrued");
-        let target_dirty = quoted_clean_pct * notional / 100.0 + accrued;
-
-        let repriced = market.insert_price(
-            "AAPL-VOL",
-            MarketScalar::unitless(ivol).expect("valid scalar"),
-        );
-        let pv = price_convertible_bond(&bond, &repriced, as_of).expect("reprice at solved vol");
-        let recovered = pv.amount() / settle_df;
-        assert!(
-            (recovered - target_dirty).abs() < 1e-3,
-            "round-trip at solved vol must recover the settlement-date dirty target: \
-             got {recovered}, want {target_dirty}"
-        );
+            .expect("implied vol from market quote")
     }
 }

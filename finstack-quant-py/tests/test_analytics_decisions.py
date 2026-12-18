@@ -17,7 +17,7 @@ def test_return_frame_uses_the_supplied_actual_opening_valuation() -> None:
         Performance.from_returns(returns)
     perf = Performance.from_returns(returns, date(2025, 1, 3))
     assert perf.get_dates() == [date(2025, 1, 6)]
-    assert perf.cagr()["FUND"] == pytest.approx(math.expm1(math.log1p(0.01) * 365 / 3))
+    assert perf.cagr()["FUND"] == pytest.approx(2.3555764945923907)
     with pytest.raises(AnalyticsError):
         Performance.from_returns(returns, date(2025, 1, 6))
 

@@ -32,7 +32,8 @@ use rust_decimal_macros::dec;
 use time::{Duration, Month};
 
 use super::super::support::{
-    annual_30360, assert_accrual_bit_exact, d, flat_forward_market, quarterly_act360, usd_i,
+    aggregate_usd, annual_30360, assert_accrual_bit_exact, d, flat_forward_market,
+    quarterly_act360, usd_i,
 };
 
 // ---------------------------------------------------------------------------
@@ -484,14 +485,8 @@ fn tier1_builder_fixed_cash_pik_split_exact_conservation() {
             .amount_decimal(),
         dec!(24000)
     );
-    assert_eq!(
-        split_c1.get_amount().amount_decimal()
-            + split_p1
-                .get_principal_delta()
-                .expect("pik delta")
-                .amount_decimal(),
-        dec!(40000)
-    );
+    let cash_c1 = cash_sched.coupons().next().expect("whole cash coupon");
+    assert_eq!(cash_c1.get_amount().amount_decimal(), dec!(40000));
     // PIK date sits on accrual_end (2025-07-01), NOT lagged payment_date (> 2025-07-01)!
     assert_eq!(split_p1.get_date(), d(2025, Month::July, 1));
     assert!(split_c1.get_date() > d(2025, Month::July, 1));
@@ -738,12 +733,13 @@ fn tier1_builder_amortization_all_variants_conservation() {
             "variant {idx} must finish at exact zero balance"
         );
 
-        let repaid: Decimal = sched
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_kind().is_principal_like() && f.get_date() > issue)
-            .map(|f| f.get_amount().amount_decimal())
-            .sum();
+        let repaid: Decimal = aggregate_usd(
+            sched
+                .get_flows()
+                .iter()
+                .filter(|f| f.get_kind().is_principal_like() && f.get_date() > issue)
+                .map(|f| (f.get_date(), f.get_amount())),
+        );
         assert_eq!(
             repaid,
             dec!(1000000),
@@ -760,11 +756,12 @@ fn tier1_builder_amortization_all_variants_conservation() {
             .collect()
     };
     let mat_notional = |s: &CashFlowSchedule| -> Decimal {
-        s.get_flows()
-            .iter()
-            .filter(|f| f.get_kind() == CFKind::Notional && f.get_date() == mat)
-            .map(|f| f.get_amount().amount_decimal())
-            .sum()
+        aggregate_usd(
+            s.get_flows()
+                .iter()
+                .filter(|f| f.get_kind() == CFKind::Notional && f.get_date() == mat)
+                .map(|f| (f.get_date(), f.get_amount())),
+        )
     };
 
     // Exact non-maturity CFKind::Amortization oracles for EVERY variant (catching broken emit_amortization_on!):
@@ -848,30 +845,68 @@ fn tier1_builder_amortization_all_variants_conservation() {
     );
     assert_eq!(mat_notional(&built_schedules[6]), dec!(0));
 
-    // 7: LevelPayment fully amortizing -> 4 Amorts matching exact 4Y 6% annuity PMT + ZERO maturity Notional!
-    let lp_full_amorts = amort_items(&built_schedules[7]);
-    assert_eq!(lp_full_amorts.len(), 4);
-    assert_eq!(mat_notional(&built_schedules[7]), dec!(0));
-    let pmt_4y = 1_000_000.0 * 0.06 / (1.0 - 1.06_f64.powi(-4));
-    for (c, (_, a)) in built_schedules[7].coupons().zip(&lp_full_amorts) {
-        let total = c.get_amount().amount() + a.to_string().parse::<f64>().expect("f64");
-        assert!(
-            (total - pmt_4y).abs() < 1e-3,
-            "4Y PMT mismatch: {total} vs {pmt_4y}"
-        );
-    }
-
-    // 8: LevelPayment 10Y amortization_periods -> 4 Amorts matching 10Y 6% annuity PMT + positive balloon!
-    let lp_10y_amorts = amort_items(&built_schedules[8]);
-    assert_eq!(lp_10y_amorts.len(), 4);
-    assert!(mat_notional(&built_schedules[8]) > dec!(600000));
-    let pmt_10y = 1_000_000.0 * 0.06 / (1.0 - 1.06_f64.powi(-10));
-    for (c, (_, a)) in built_schedules[8].coupons().zip(&lp_10y_amorts) {
-        let total = c.get_amount().amount() + a.to_string().parse::<f64>().expect("f64");
-        assert!(
-            (total - pmt_10y).abs() < 1e-3,
-            "10Y PMT mismatch: {total} vs {pmt_10y}"
-        );
+    // Offline annual 6% ledgers on USD 1M with four- and ten-year terms.
+    // Check principal and interest separately within the sub-cent payment bound.
+    for (index, ledger, balloon) in [
+        (
+            7,
+            [
+                (d(2026, Month::January, 1), 60000.0, dec!(228591.4923732734)),
+                (
+                    d(2027, Month::January, 1),
+                    46284.510457603596,
+                    dec!(242306.9819156699),
+                ),
+                (
+                    d(2028, Month::January, 1),
+                    31746.091542663402,
+                    dec!(256845.4008306100),
+                ),
+                (
+                    d(2029, Month::January, 1),
+                    16335.3674928268,
+                    dec!(272256.1248804466),
+                ),
+            ],
+            dec!(-0.000000000),
+        ),
+        (
+            8,
+            [
+                (d(2026, Month::January, 1), 60000.0, dec!(75867.9582203838)),
+                (
+                    d(2027, Month::January, 1),
+                    55447.92250677697,
+                    dec!(80420.0357136068),
+                ),
+                (
+                    d(2028, Month::January, 1),
+                    50622.72036396056,
+                    dec!(85245.2378564233),
+                ),
+                (
+                    d(2029, Month::January, 1),
+                    45508.00609257517,
+                    dec!(90359.9521278087),
+                ),
+            ],
+            dec!(668106.816081777),
+        ),
+    ] {
+        let schedule = &built_schedules[index];
+        let coupons: Vec<_> = schedule.coupons().collect();
+        let payments = amort_items(schedule);
+        assert_eq!(coupons.len(), ledger.len());
+        assert_eq!(payments.len(), ledger.len());
+        assert!((mat_notional(schedule) - balloon).abs() < dec!(0.0001));
+        for ((coupon, (date, principal)), (expected_date, interest, expected_principal)) in
+            coupons.iter().zip(payments).zip(ledger)
+        {
+            assert_eq!(coupon.get_date(), expected_date);
+            assert_eq!(date, expected_date);
+            assert!((coupon.get_amount().amount() - interest).abs() < 1e-4);
+            assert!((principal - expected_principal).abs() < dec!(0.0001));
+        }
     }
 
     // Verify WeightedSchedule honors all 3 PrepaymentApplicationOrder policies with DISTINCT schedules!
@@ -902,12 +937,13 @@ fn tier1_builder_amortization_all_variants_conservation() {
             })
             .fixed_cf(fixed_spec.clone());
         let sched = b.build(None).expect("weighted with prepayment");
-        let repaid: Decimal = sched
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_kind().is_principal_like() && f.get_date() > issue)
-            .map(|f| f.get_amount().amount_decimal())
-            .sum();
+        let repaid: Decimal = aggregate_usd(
+            sched
+                .get_flows()
+                .iter()
+                .filter(|f| f.get_kind().is_principal_like() && f.get_date() > issue)
+                .map(|f| (f.get_date(), f.get_amount())),
+        );
         assert_eq!(repaid, dec!(1000000));
         order_amorts.push(amort_items(&sched));
     }
@@ -936,19 +972,13 @@ fn tier1_builder_amortization_all_variants_conservation() {
         order_amorts[1][0],
         (d(2026, Month::January, 1), dec!(100000))
     );
-    let pr_sum: Decimal = order_amorts[1].iter().map(|(_, a)| *a).sum();
-    assert_eq!(pr_sum, dec!(800000));
-    for (idx_p, expected_base) in [(1, 200_000.0_f64), (2, 300_000.0), (3, 400_000.0)] {
-        let got_f = order_amorts[1][idx_p]
-            .1
-            .to_string()
-            .parse::<f64>()
-            .expect("f64");
-        assert!(
-            (got_f - expected_base * (7.0 / 9.0)).abs() < 1e-4,
-            "ProRata slot {idx_p} mismatch: {got_f} vs {}",
-            expected_base * (7.0 / 9.0)
-        );
+    for ((actual_date, actual), (date, amount)) in order_amorts[1][1..].iter().zip([
+        (d(2027, Month::January, 1), dec!(155555.555555555556)),
+        (d(2028, Month::January, 1), dec!(233333.333333333333)),
+        (d(2029, Month::January, 1), dec!(311111.111111111111)),
+    ]) {
+        assert_eq!(*actual_date, date);
+        assert!((*actual - amount).abs() < dec!(0.0001));
     }
     assert_ne!(order_amorts[1], order_amorts[0]);
     assert_ne!(order_amorts[1], order_amorts[2]);
@@ -1264,18 +1294,20 @@ fn tier1_builder_fees_fixed_periodic_twa_undrawn_and_tiers() {
     // Drawn: PointInTime uses 400k for full year (4_000); TWA uses 400k*0.5 + 800k*0.5 = 6_000!
     let pit_drawn = build_fee_sched(FeeAccrualBasis::PointInTime, FeeBase::Drawn);
     let twa_drawn = build_fee_sched(FeeAccrualBasis::TimeWeightedAverage, FeeBase::Drawn);
-    let pit_mat_fee: Decimal = pit_drawn
-        .get_flows()
-        .iter()
-        .filter(|f| f.get_kind() == CFKind::Fee && f.get_date() == mat)
-        .map(|f| f.get_amount().amount_decimal())
-        .sum();
-    let twa_mat_fee: Decimal = twa_drawn
-        .get_flows()
-        .iter()
-        .filter(|f| f.get_kind() == CFKind::Fee && f.get_date() == mat)
-        .map(|f| f.get_amount().amount_decimal())
-        .sum();
+    let pit_mat_fee: Decimal = aggregate_usd(
+        pit_drawn
+            .get_flows()
+            .iter()
+            .filter(|f| f.get_kind() == CFKind::Fee && f.get_date() == mat)
+            .map(|f| (f.get_date(), f.get_amount())),
+    );
+    let twa_mat_fee: Decimal = aggregate_usd(
+        twa_drawn
+            .get_flows()
+            .iter()
+            .filter(|f| f.get_kind() == CFKind::Fee && f.get_date() == mat)
+            .map(|f| (f.get_date(), f.get_amount())),
+    );
     assert_eq!(pit_mat_fee, dec!(4000));
     assert_eq!(twa_mat_fee, dec!(6000));
 
@@ -1286,12 +1318,13 @@ fn tier1_builder_fees_fixed_periodic_twa_undrawn_and_tiers() {
             commitment: usd_i(1_000_000),
         },
     );
-    let undrawn_fee: Decimal = twa_undrawn
-        .get_flows()
-        .iter()
-        .filter(|f| f.get_kind() == CFKind::Fee && f.get_date() == mat)
-        .map(|f| f.get_amount().amount_decimal())
-        .sum();
+    let undrawn_fee: Decimal = aggregate_usd(
+        twa_undrawn
+            .get_flows()
+            .iter()
+            .filter(|f| f.get_kind() == CFKind::Fee && f.get_date() == mat)
+            .map(|f| (f.get_date(), f.get_amount())),
+    );
     assert_eq!(undrawn_fee, dec!(4000));
 
     // Pre-issue fixed fee and negative rebate both emitted verbatim.
@@ -1371,16 +1404,14 @@ fn tier1_credit_rate_conversions_and_constants() {
     let smm_1 = abs_to_smm(0.015, 1).expect("abs m1");
     let smm_10 = abs_to_smm(0.015, 10).expect("abs m10");
     assert!((smm_1 - 0.015).abs() < 1e-15);
-    assert!((smm_10 - 0.015 / (1.0 - 0.015 * 9.0)).abs() < 1e-15);
+    assert!((smm_10 - 0.017341040462427744).abs() < 1e-15);
 }
 
 #[test]
 fn tier1_prepayment_all_five_variants() {
     let constant = PrepaymentModelSpec::constant_cpr(0.08);
     constant.validate().expect("constant validate");
-    assert!(
-        (constant.smm(1).expect("const m1") - annual_to_monthly(0.08).expect("m")).abs() < 1e-15
-    );
+    assert!((constant.smm(1).expect("const m1") - 0.00692438262829944).abs() < 1e-15);
     assert_eq!(
         constant.smm(1).expect("m1").to_bits(),
         constant.smm(120).expect("m120").to_bits()
@@ -1398,7 +1429,7 @@ fn tier1_prepayment_all_five_variants() {
     cmbs.validate().expect("cmbs validate");
     assert_eq!(cmbs.smm(1).expect("lockout 1"), 0.0);
     assert_eq!(cmbs.smm(24).expect("lockout 24"), 0.0);
-    assert!((cmbs.smm(25).expect("post 25") - annual_to_monthly(0.12).expect("m")).abs() < 1e-15);
+    assert!((cmbs.smm(25).expect("post 25") - 0.010596241035319002).abs() < 1e-15);
 
     let abs = PrepaymentModelSpec::abs(0.02);
     abs.validate().expect("abs validate");
@@ -1407,7 +1438,7 @@ fn tier1_prepayment_all_five_variants() {
 
     let vec_spec = PrepaymentModelSpec::vector(vec![0.02, 0.04, 0.06]);
     vec_spec.validate().expect("vec validate");
-    assert!((vec_spec.smm(2).expect("v2") - annual_to_monthly(0.04).expect("m")).abs() < 1e-15);
+    assert!((vec_spec.smm(2).expect("v2") - 0.0033960531989175873).abs() < 1e-15);
     // Hold-last past vector end.
     assert_eq!(
         vec_spec.smm(3).expect("v3").to_bits(),
@@ -1442,8 +1473,8 @@ fn tier1_default_rate_based_constant_sda_vector() {
     assert_eq!(m45.to_bits(), m60.to_bits());
     assert!(m60 > m90 && m90 > m120);
     assert_eq!(m120.to_bits(), m240.to_bits());
-    assert!((m30 - annual_to_monthly(0.006).expect("peak")).abs() < 1e-15);
-    assert!((m120 - annual_to_monthly(0.0003).expect("term")).abs() < 1e-15);
+    assert!((m30 - 0.0005013802940021463).abs() < 1e-15);
+    assert!((m120 - 2.5003438158998326e-05).abs() < 1e-15);
 
     let vec_cdr = DefaultModelSpec::vector(vec![0.01, 0.03]);
     vec_cdr.validate().expect("vec cdr");
@@ -1482,17 +1513,36 @@ fn tier1_default_target_based_cumulative_loss_and_timing() {
     );
     assert_eq!(timing.mdr(25).expect("post-horizon"), 0.0);
 
-    // Exact lifetime survival conservation without amortization.
-    let mut balance = 1.0_f64;
-    for m in 1..=24 {
-        let rate = timing.mdr(m).expect("timing mdr");
-        balance *= 1.0 - rate;
+    // Monthly default rates for the two-year 40/60 allocation. Offline
+    // rational ledger including the shrinking denominator for surviving loans.
+    for (m, expected) in [
+        (1, 0.0033333333333333335),
+        (2, 0.003344481605351171),
+        (3, 0.0033557046979865775),
+        (4, 0.0033670033670033673),
+        (5, 0.0033783783783783786),
+        (6, 0.0033898305084745766),
+        (7, 0.0034013605442176874),
+        (8, 0.0034129692832764505),
+        (9, 0.0034246575342465756),
+        (10, 0.0034364261168384883),
+        (11, 0.003448275862068966),
+        (12, 0.0034602076124567475),
+        (13, 0.005208333333333334),
+        (14, 0.005235602094240838),
+        (15, 0.005263157894736842),
+        (16, 0.005291005291005292),
+        (17, 0.0053191489361702135),
+        (18, 0.005347593582887701),
+        (19, 0.005376344086021506),
+        (20, 0.005405405405405406),
+        (21, 0.005434782608695653),
+        (22, 0.00546448087431694),
+        (23, 0.005494505494505495),
+        (24, 0.005524861878453039),
+    ] {
+        assert!((timing.mdr(m).expect("monthly default") - expected).abs() < 1e-12);
     }
-    assert!(
-        ((1.0 - balance) - 0.10).abs() < 1e-12,
-        "cumulative timing defaults must conserve 0.10, got {}",
-        1.0 - balance
-    );
 
     // CumulativeLoss model (percentage units, severity = 0.5 -> 2x default fraction).
     let cum_loss = DefaultModelSpec::cumulative_loss(vec![0.5, 1.5, 3.0], 0.5);

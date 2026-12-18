@@ -396,31 +396,12 @@ mod tests {
     use rust_decimal::Decimal;
     use time::macros::date;
 
-    /// European swaption on the same underlying, exercisable only at the
-    /// Bermudan's first exercise date.
-    fn european_at_first_exercise(contract: &BermudanSwaption) -> crate::swaption::Swaption {
-        let first_exercise = contract.first_exercise().expect("first exercise");
-        let mut fixed = contract.underlying_fixed_leg.clone();
-        fixed.start = first_exercise;
-        let mut float = contract.underlying_float_leg.clone();
-        float.start = first_exercise;
-        crate::swaption::Swaption::builder()
-            .id(finstack_quant_core::types::InstrumentId::new(format!(
-                "{}-EURO",
-                contract.id.as_str()
-            )))
-            .option_type(contract.option_type)
-            .notional(contract.notional)
-            .expiry(first_exercise)
-            .settlement(contract.settlement)
-            .cash_settlement_method(crate::swaption::CashSettlementMethod::default())
-            .vol_model(crate::VolatilityModel::Black)
-            .vol_surface_id(contract.vol_surface_id.clone())
-            .underlying_fixed_leg(fixed)
-            .underlying_float_leg(float)
-            .build()
-            .expect("European contract")
-    }
+    // Two-factor terminal-measure LMM, annual ACT/360 accruals. Offline
+    // NumPy worksheet with 25,000 Philox antithetic pairs (seed 42),
+    // monthly predictor-corrector, pricing directly in terminal bond units.
+    // The default sample and the DCF exercise values below are in USD.
+    const BASE_VOL: f64 = 0.20;
+    const PAYER_USD: f64 = 1_422_972.432_326_79;
 
     fn supported_contract() -> (Date, BermudanSwaption, MarketContext) {
         let as_of = date!(2025 - 01 - 02);
@@ -448,7 +429,7 @@ mod tests {
         option
             .instrument_pricing_overrides
             .model_config
-            .lmm_base_vol = Some(1e-10);
+            .lmm_base_vol = Some(BASE_VOL);
         let discount = DiscountCurve::builder("D")
             .base_date(as_of)
             .day_count(DayCount::Act365F)
@@ -470,25 +451,92 @@ mod tests {
     fn lmm_supported_domain_reproduces_contract_and_terminal_bond() {
         let (as_of, option, market) = supported_contract();
         let discount = market.get_discount("D").expect("discount");
-        let params =
-            BermudanSwaptionLmmPricer::build_lmm_params(&option, discount.as_ref(), as_of, 1e-10)
-                .expect("supported domain");
+        let params = BermudanSwaptionLmmPricer::build_lmm_params(
+            &option,
+            discount.as_ref(),
+            as_of,
+            BASE_VOL,
+        )
+        .expect("supported domain");
         // Accrual convention and model clock are independent.
         assert_eq!(params.tenors[0], 1.0);
-        assert!((params.accrual_factors[0] - 365.0 / 360.0).abs() < 1e-14);
-        let forward_bond: f64 = params
-            .initial_forwards
-            .iter()
-            .zip(&params.accrual_factors)
-            .map(|(forward, tau)| 1.0 / (1.0 + tau * forward))
-            .product();
-        let p_start = discount
-            .df_between_dates(as_of, option.get_underlying_start_date())
-            .expect("start DF");
-        let p_end = discount
-            .df_between_dates(as_of, option.get_underlying_maturity())
-            .expect("end DF");
-        assert!((forward_bond - p_end / p_start).abs() < 1e-14);
+        assert!((params.accrual_factors[0] - 1.013_888_888_888_888_8).abs() < 1e-14);
+        // Independent DCF worksheet (2026-12-16), using the fixture's
+        // monotone-convex discount factors. Check each annual ACT/360
+        // simple forward, including the final period to the terminal bond.
+        let forwards = [
+            0.04628076355723506,
+            0.05214417743332249,
+            0.05419391586160598,
+            0.057523428156332324,
+            0.05974695705695826,
+        ];
+        assert_eq!(params.initial_forwards.len(), forwards.len());
+        for (actual, expected) in params.initial_forwards.iter().zip(forwards) {
+            assert!((actual - expected).abs() < 1e-14);
+        }
+        let pricer = BermudanSwaptionLmmPricer::default();
+        // Single exercise. Check each signed strike and the paired standard
+        // error against the independent terminal-bond worksheet.
+        for (option_type, strike, expected, stderr) in [
+            (OptionType::Call, 2, PAYER_USD, 385.211_709_279_271_13),
+            (
+                OptionType::Put,
+                8,
+                1_117_750.975_026_648,
+                303.634_919_482_813_6,
+            ),
+        ] {
+            let mut contract = option.clone();
+            contract.option_type = option_type;
+            contract.underlying_fixed_leg.rate = Decimal::new(strike, 2);
+            let result = pricer
+                .price_dyn(&contract, &market, as_of)
+                .expect("LMM price");
+            let actual = result.value.amount();
+            assert!((result.measures["mc_stderr"] - stderr).abs() < 1e-6);
+            assert!(
+                (actual - expected).abs() < 0.01,
+                "{option_type:?}: actual={actual}, expected={expected}"
+            );
+        }
+    }
+
+    /// European swaption on the same underlying, exercisable only at the
+    /// Bermudan's first exercise date.
+    fn european_at_first_exercise(contract: &BermudanSwaption) -> crate::swaption::Swaption {
+        let first_exercise = contract.first_exercise().expect("first exercise");
+        let mut fixed = contract.underlying_fixed_leg.clone();
+        fixed.start = first_exercise;
+        let mut float = contract.underlying_float_leg.clone();
+        float.start = first_exercise;
+        crate::swaption::Swaption::builder()
+            .id(finstack_quant_core::types::InstrumentId::new(format!(
+                "{}-EURO",
+                contract.id.as_str()
+            )))
+            .option_type(contract.option_type)
+            .notional(contract.notional)
+            .expiry(first_exercise)
+            .settlement(contract.settlement)
+            .cash_settlement_method(crate::swaption::CashSettlementMethod::default())
+            .vol_model(crate::VolatilityModel::Black)
+            .vol_surface_id(contract.vol_surface_id.clone())
+            .underlying_fixed_leg(fixed)
+            .underlying_float_leg(float)
+            .build()
+            .expect("European contract")
+    }
+
+    /// Deterministic limit: with a 1e-10 loading the single-exercise LMM
+    /// price is the production zero-volatility European swaption price.
+    #[test]
+    fn lmm_zero_volatility_limit_matches_the_deterministic_european_price() {
+        let (as_of, mut option, market) = supported_contract();
+        option
+            .instrument_pricing_overrides
+            .model_config
+            .lmm_base_vol = Some(1e-10);
         let pricer = BermudanSwaptionLmmPricer::with_config(Hw1fMcConfig {
             num_paths: 4,
             antithetic: true,
@@ -522,6 +570,25 @@ mod tests {
     }
 
     #[test]
+    fn default_lmm_rejects_unresolved_antithetic_confidence_interval() {
+        // At the original 1e-10 loading, antithetic pairing cancels the
+        // leading shock. The remaining positive uncertainty cannot resolve a
+        // binary64 endpoint under the default count (MODELS-MONTE-CARLO-01 §7).
+        let (as_of, mut option, market) = supported_contract();
+        option
+            .instrument_pricing_overrides
+            .model_config
+            .lmm_base_vol = Some(1e-10);
+        let error = BermudanSwaptionLmmPricer::default()
+            .price_dyn(&option, &market, as_of)
+            .expect_err("a positive error must resolve both confidence endpoints");
+        assert!(
+            error.to_string().contains("interval must strictly bracket"),
+            "{error}"
+        );
+    }
+
+    #[test]
     fn lmm_seasoned_contract_prices_only_remaining_exercises() {
         let (original_as_of, mut option, market) = supported_contract();
         let first = option.get_underlying_start_date();
@@ -533,76 +600,37 @@ mod tests {
             &option,
             discount.as_ref(),
             original_as_of,
-            1e-10,
+            BASE_VOL,
         )
         .expect("original structure");
-        let periods = option
-            .fixed_schedule_periods()
-            .expect("contractual periods");
-        let pricer = BermudanSwaptionLmmPricer::with_config(Hw1fMcConfig {
-            num_paths: 16,
-            min_steps_between_events: 1,
-            antithetic: true,
-            oos_lsmc: false,
-            ..Default::default()
-        });
+        let pricer = BermudanSwaptionLmmPricer::default();
 
-        for as_of in [first, date!(2026 - 07 - 02), next] {
+        // Immediate exercise wins on the two January dates (DCF). July
+        // retains two future dates, with continuation fitted by NumPy SVD.
+        // Each row fixes the first strictly future period and model time.
+        for (as_of, first_live, tenor, count, expected) in [
+            (first, 1, 1.0, 4, 1_466_903.667_765_560_6),
+            (
+                date!(2026 - 07 - 02),
+                1,
+                0.5041095890410959,
+                4,
+                1_238_148.611_346_517_2,
+            ),
+            (next, 2, 1.0, 3, 1_269_278.256_588_930_5),
+        ] {
             let params = BermudanSwaptionLmmPricer::build_lmm_params(
                 &option,
                 discount.as_ref(),
                 as_of,
-                1e-10,
+                BASE_VOL,
             )
             .expect("remaining structure");
-            let future_exercises: Vec<_> = option
-                .exercise_schedule
-                .effective_dates()
-                .into_iter()
-                .filter(|date| *date > as_of)
-                .collect();
-            let first_live =
-                periods.partition_point(|period| period.accrual_start < future_exercises[0]);
-            assert_eq!(
-                params.tenors[0],
-                DayCount::Act365F
-                    .year_fraction(as_of, future_exercises[0], DayCountContext::default())
-                    .expect("next exercise time")
-            );
-            assert_eq!(params.num_forwards, periods.len() - first_live);
+            assert_eq!(params.tenors[0], tenor);
+            assert_eq!(params.num_forwards, count);
             assert_eq!(params.vol_values[0], original.vol_values[0][first_live..]);
             assert!(params.tenors.iter().all(|time| *time > 0.0));
 
-            // In the zero-volatility limit, the optimal exercise is the
-            // largest discounted remaining swap payoff on the live schedule.
-            let terminal_df = discount
-                .df_between_dates(as_of, option.get_underlying_maturity())
-                .expect("terminal discount");
-            // An exercise date equal to the valuation date is still live
-            // that day, so it competes with the strictly future dates.
-            let live_exercises = option
-                .exercise_schedule
-                .effective_dates()
-                .into_iter()
-                .filter(|date| *date >= as_of);
-            let expected = live_exercises
-                .map(|exercise| {
-                    let annuity: f64 = periods
-                        .iter()
-                        .filter(|period| period.accrual_start >= exercise)
-                        .map(|period| {
-                            period.accrual_year_fraction
-                                * discount
-                                    .df_between_dates(as_of, period.payment_date)
-                                    .expect("payment discount")
-                        })
-                        .sum();
-                    let start_df = discount
-                        .df_between_dates(as_of, exercise)
-                        .expect("exercise discount");
-                    (start_df - terminal_df - 0.02 * annuity).max(0.0) * option.notional.amount()
-                })
-                .fold(0.0_f64, f64::max);
             let actual = pricer
                 .price_dyn(&option, &market, as_of)
                 .expect("seasoned LMM price")
@@ -678,7 +706,7 @@ mod tests {
                 &invalid,
                 discount.as_ref(),
                 as_of,
-                1e-10,
+                BASE_VOL,
             )
             .expect_err("unrepresented contract must fail")
             .to_string();
@@ -707,12 +735,6 @@ mod tests {
         RATES
             .register_pricers(&mut registry)
             .expect("rates pricers");
-        registry.replace(BermudanSwaptionLmmPricer::with_config(Hw1fMcConfig {
-            num_paths: 4,
-            antithetic: true,
-            oos_lsmc: false,
-            ..Default::default()
-        }));
         let registry = Arc::new(registry);
         let price = |model: ModelKey| {
             option.price_with_metrics(
@@ -751,8 +773,7 @@ mod tests {
         use finstack_quant_valuations_core::pricer::{ModelKey, PricerRegistry};
         use std::sync::Arc;
 
-        let (as_of, mut option, market) = supported_contract();
-        option.instrument_pricing_overrides.model_config.mc_paths = Some(32);
+        let (as_of, option, market) = supported_contract();
 
         let mut registry = PricerRegistry::new();
         RATES
@@ -768,8 +789,32 @@ mod tests {
                     .with_model(ModelKey::LmmMonteCarlo)
                     .with_registry(Arc::clone(&registry)),
             )
-            .expect("LMM respects mc_paths override");
-        assert!(priced.value.amount().is_finite());
+            .expect("default LMM pricing");
+        assert!((priced.value.amount() - PAYER_USD).abs() < 0.01);
+
+        // A single independent observation cannot produce sample statistics.
+        // Check the override on its own contract, leaving model validation on defaults.
+        let mut insufficient = option.clone();
+        insufficient
+            .instrument_pricing_overrides
+            .model_config
+            .mc_paths = Some(1);
+        let path_error = insufficient
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[],
+                PricingOptions::default()
+                    .with_model(ModelKey::LmmMonteCarlo)
+                    .with_registry(Arc::clone(&registry)),
+            )
+            .expect_err("LMM must validate the instrument path count");
+        assert!(
+            path_error
+                .to_string()
+                .contains("at least two independent pricing observations"),
+            "{path_error}"
+        );
 
         let vega_err = option
             .price_with_metrics(

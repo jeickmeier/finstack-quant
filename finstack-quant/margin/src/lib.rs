@@ -37,7 +37,7 @@
 //!
 //! # Quick Start
 //!
-//! ```no_run
+//! ```
 //! use finstack_quant_margin::types::{CsaSpec, OtcMarginSpec};
 //!
 //! # fn main() -> finstack_quant_core::Result<()> {

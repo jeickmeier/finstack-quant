@@ -7,6 +7,16 @@ await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
 
+const referenceValues = JSON.parse(
+  readFileSync(
+    new URL(
+      '../../../finstack-quant/valuations/tests/fixtures/host_valuation_references.json',
+      import.meta.url
+    ),
+    'utf8'
+  )
+);
+
 function read(relative) {
   return JSON.parse(readFileSync(new URL(relative, import.meta.url)));
 }
@@ -77,7 +87,7 @@ test('PDE total rebates follow continuous closed forms and payment timing', () =
   const f = pdeFixture();
   f.market.curves.find((c) => c.id === 'USD-OIS').knot_points = [
     [0, 1],
-    [10, Math.exp(-0.5)],
+    [10, 0.6065306597126334],
   ];
   const s = f.instrument.instrument.spec;
   s.quantity = 1000;
@@ -114,7 +124,7 @@ test('GBM and Heston observe discrete barriers only on contractual dates', () =>
   s.instrument_pricing_overrides = { model_config: { mc_paths: 128 } };
   f.market.surfaces.find((surface) => surface.id === 'SPX-VOL').vols_row_major.fill(1e-8);
   for (const [id, scalar] of Object.entries({
-    DIV: -Math.log(0.8),
+    DIV: 0.2231435513142097,
     HESTON_KAPPA: 1,
     HESTON_THETA: 1e-16,
     HESTON_V0: 1e-16,
@@ -142,8 +152,8 @@ test('reciprocal NDF quotes preserve the long-base loss', () => {
   s.notional.amount = '7000000';
   assert.ok(Math.abs(value(f) + 125000) < 1e-8);
   s.quote_convention = 'settlement_per_base';
-  s.contract_rate = 1 / 7;
-  s.observed_fixing = 1 / 8;
+  s.contract_rate = 0.14285714285714285;
+  s.observed_fixing = 0.125;
   assert.ok(Math.abs(value(f) + 125000) < 1e-8);
 });
 
@@ -175,12 +185,16 @@ test('expired at-hit rebate has already been paid', () => {
 test('quanto range uses asset financing and requires actual FX market inputs', () => {
   const f = read('../../../finstack-quant/valuations/tests/fixtures/production_quanto_range.json');
   // 8000 * [Phi((ln(1.2)-.07)/.2) - Phi((ln(.8)-.07)/.2)].
-  assert.ok(Math.abs(value(f, f.as_of, 'static_replication') - 5131.566118) < 0.02);
+  assert.ok(
+    Math.abs(value(f, f.as_of, 'static_replication') - referenceValues.quanto_range.pv_20) < 0.02
+  );
   f.instrument.instrument.spec.instrument_pricing_overrides = {
     market_quotes: { implied_volatility: 0.4 },
   };
   // At 40% asset vol, the log mean is .10-.5*.4*.1-.5*.4*.4 = 0.
-  assert.ok(Math.abs(value(f, f.as_of, 'static_replication') - 3098.112965071095) < 0.02);
+  assert.ok(
+    Math.abs(value(f, f.as_of, 'static_replication') - referenceValues.quanto_range.pv_40) < 0.02
+  );
   delete f.market.prices.EURUSD;
   assert.throws(() => value(f, f.as_of, 'static_replication'), /EURUSD/);
 });
@@ -213,7 +227,7 @@ test('fixed NDF exports signed settlement cash without principal', () => {
   const [row] = result.flows;
   assert.equal(row.kind, 'derivative_settlement');
   assert.equal(row.currency, 'USD');
-  assert.ok(Math.abs(row.amount - 10000000 * (1 / 7.3 - 1 / 7.25)) < 1e-8);
+  assert.ok(Math.abs(row.amount - referenceValues.settlements.ndf) < 1e-8);
   assert.equal(row.principal_delta, undefined);
   assert.equal(row.principal_date, undefined);
   assert.ok(Math.abs(Number(row.native_pv.amount) - value(f, asOf)) < 1e-8);
@@ -245,7 +259,7 @@ test('variance swap settles every target bar including the first overnight gap',
       ],
     },
   ];
-  const expected = 1000000 * ((252 * Math.log(1.1) ** 2) / 3 - 0.04);
+  const expected = referenceValues.settlements.variance_swap;
   assert.ok(Math.abs(value(f, spec.maturity) - expected) < 1e-7);
   delete spec.previous_close_date;
   assert.throws(() => value(f, spec.maturity), /previous_close_date/);

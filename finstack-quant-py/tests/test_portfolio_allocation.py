@@ -33,7 +33,9 @@ def test_credit_allocation_reports_the_binding_limit_and_cash_benchmark() -> Non
     assert result["before"]["stress_loss"] == pytest.approx(800_000)
     assert result["after"]["stress_loss"] == pytest.approx(950_000)
     assert result["after"]["cash"] == pytest.approx(90_500_000)
-    assert result["after"]["net_return"] - result["before"]["net_return"] == pytest.approx(73_500)
+    # Net yield 7% on funded amounts, 2% on cash, 10 bp cost on the new ticket.
+    assert result["before"]["net_return"] == pytest.approx(2_400_000)
+    assert result["after"]["net_return"] == pytest.approx(2_473_500)
 
     spec["limits"]["stress_limit"] = 2_000_000
     parent_limited = portfolio.credit_allocation(spec)
@@ -147,8 +149,10 @@ def test_allocate_weights_inverse_volatility_from_dict_spec() -> None:
     assert result["scheme"] == "inverse_volatility"
     low, high = result["allocations"]
     assert low["id"] == "low_vol"
-    assert low["weight"] > high["weight"]
-    assert low["weight"] + high["weight"] == pytest.approx(1.0)
+    # Alternating deviations 0.005 and 0.05 imply a 10:1 allocation.
+    assert high["id"] == "high_vol"
+    assert low["weight"] == pytest.approx(0.9090909090909091, abs=1e-14)
+    assert high["weight"] == pytest.approx(0.09090909090909091, abs=1e-14)
 
 
 def test_allocation_inputs_pickle_through_canonical_json() -> None:

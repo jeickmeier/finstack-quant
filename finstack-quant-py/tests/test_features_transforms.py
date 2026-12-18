@@ -129,7 +129,8 @@ def test_finance_specific_transform_entrypoints() -> None:
         {"window": 3, "min_periods": 3},
     )
     assert beta[:2] == [None, None]
-    assert beta[2] == pytest.approx(9.0 / 14.0)
+    # Three-point OLS slope 9/14. The second regression ends with a residual of 1/3.
+    assert beta[2] == pytest.approx(0.6428571428571429)
 
     rolling_residual = rolling_regression_residual(
         [1.0, 2.0, 5.0],
@@ -139,7 +140,7 @@ def test_finance_specific_transform_entrypoints() -> None:
         {"window": 3, "min_periods": 3},
     )
     assert rolling_residual[:2] == [None, None]
-    assert rolling_residual[2] == pytest.approx(1.0 / 3.0)
+    assert rolling_residual[2] == pytest.approx(0.3333333333333333)
 
 
 def test_pipeline_helper_entrypoints() -> None:

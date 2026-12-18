@@ -131,14 +131,8 @@ fn metrics_based_no_model_matches_existing_credit_total() {
     assert!((parsed.credit_curves_pnl.amount() - (-250.5)).abs() < 1e-12);
 }
 
-/// PR-7 named test 3: end-to-end Taylor dispatch through `AttributionSpec`.
-///
-/// Constructs a minimal bond with a credit curve and issuer metadata, builds
-/// `AttributionSpec` with `method = AttributionMethod::Taylor(...)` and
-/// `credit_factor_model = Some(Box::new(...))`, and
-/// executes it.  Asserts:
-///  - `credit_factor_detail` is populated (Taylor wire is active)
-///  - reconciliation invariant holds at 1e-8
+/// The parallel one-bp repricing and the four individual quote sensitivities
+/// have distinct finite-difference errors even under a flat quote move.
 #[test]
 fn taylor_credit_detail_reconciles_to_credit_curves_pnl() {
     use finstack_quant_attribution::TaylorAttributionConfig;
@@ -170,10 +164,26 @@ fn taylor_credit_detail_reconciles_to_credit_curves_pnl() {
             .day_count(DayCount::Act365F)
             .knots([
                 (0.0_f64, 1.0_f64),
-                (1.0_f64, (-r).exp()),
-                (5.0_f64, (-r * 5.0).exp()),
-                (10.0_f64, (-r * 10.0).exp()),
-                (30.0_f64, (-r * 30.0).exp()),
+                (
+                    1.0_f64,
+                    finstack_quant_core::cashflow::flat_discount_factor(r, 1.0)
+                        .expect("valid continuous zero quote"),
+                ),
+                (
+                    5.0_f64,
+                    finstack_quant_core::cashflow::flat_discount_factor(r, 5.0)
+                        .expect("valid continuous zero quote"),
+                ),
+                (
+                    10.0_f64,
+                    finstack_quant_core::cashflow::flat_discount_factor(r, 10.0)
+                        .expect("valid continuous zero quote"),
+                ),
+                (
+                    30.0_f64,
+                    finstack_quant_core::cashflow::flat_discount_factor(r, 30.0)
+                        .expect("valid continuous zero quote"),
+                ),
             ])
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -279,51 +289,27 @@ fn taylor_credit_detail_reconciles_to_credit_curves_pnl() {
         .expect("taylor attribution with credit detail should succeed");
     let attribution = result.result.attribution;
 
-    // The credit-factor detail must be populated (Taylor dispatch is active).
-    let detail = attribution
-        .credit_factor_detail
-        .as_ref()
-        .expect("credit_factor_detail must be Some for Taylor with credit_factor_model");
-
-    // Reconciliation invariant: generic + Σ levels + adder + curve_shape ≡
-    // credit_curves_pnl. `curve_shape` carries the non-parallel residual —
-    // here, the convexity of the +100bp move not captured by a 1bp CS01.
-    let parallel_part = detail.generic_pnl.amount()
-        + detail.levels.iter().map(|l| l.total.amount()).sum::<f64>()
-        + detail.adder_pnl_total.amount();
-    let attributed = parallel_part + detail.curve_shape_pnl.amount();
-    let expected = attribution.credit_curves_pnl.amount();
-    assert!(
-        (attributed - expected).abs() < 1e-6,
-        "taylor end-to-end reconciliation failed: attributed={attributed}, credit_curves_pnl={expected}"
-    );
-    // The hazard move is parallel, so the factor steps carry the bulk of the
-    // credit P&L; curve_shape is only the small convexity residual.
-    assert!(
-        detail.curve_shape_pnl.amount().abs() < 0.25 * expected.abs(),
-        "parallel move: curve_shape should be a small residual, got {} vs credit_pnl {expected}",
-        detail.curve_shape_pnl.amount()
-    );
-    // Each factor widened the spread, so every step shares the sign of the
-    // (loss-making) total credit P&L.
-    assert!(
-        detail.generic_pnl.amount() * expected > 0.0,
-        "generic should share the credit P&L sign"
-    );
-    assert!(
-        detail.adder_pnl_total.amount() * expected > 0.0,
-        "adder should share the credit P&L sign"
+    // Independent quarterly CDS and recovery-of-par worksheet documented in
+    // credit_factor_waterfall_parallel. The generic and hierarchy spreads
+    // widen by 11, 22.5 and 15.75 bp after applying the issuer loadings.
+    // The remaining 10.75 bp are idiosyncratic. Taylor uses rolled key rates.
+    super::credit_factor_waterfall_parallel::check_credit(
+        &attribution,
+        [
+            -7_506.394350432791,
+            -7_335.794478832046,
+            0.14346947664,
+            -40_943.825714702216,
+        ],
+        &[
+            ("rating", Some("IG"), -15_353.988444067072),
+            ("region", Some("IG.EU"), -10_747.79191084695),
+        ],
     );
 }
 
-/// A non-parallel (twisted) hazard-curve move no longer omits or explodes the
-/// credit-factor detail. `compute_credit_factor_detail` measures a real CS01
-/// (no `−credit_pnl / ds_i` back-solve) and routes the non-parallel residual
-/// into `curve_shape_pnl`, so the detail is produced and reconciles. (Taylor's
-/// first-order credit P&L is itself signed-average-based, so for a pure twist
-/// it is near zero — the meaningful "twist → curve_shape" magnitude check is
-/// the full-reval waterfall test
-/// `waterfall_twisted_hazard_attributes_curve_shape_not_adder`.)
+/// The twist moves the issuer average by 20 bp. A seven-pillar sensitivity
+/// calculation separately prices the nonparallel move.
 #[test]
 fn twisted_hazard_curve_does_not_omit_or_explode_credit_detail() {
     use finstack_quant_attribution::TaylorAttributionConfig;
@@ -351,10 +337,26 @@ fn twisted_hazard_curve_does_not_omit_or_explode_credit_detail() {
             .day_count(DayCount::Act365F)
             .knots([
                 (0.0_f64, 1.0_f64),
-                (1.0_f64, (-r).exp()),
-                (5.0_f64, (-r * 5.0).exp()),
-                (10.0_f64, (-r * 10.0).exp()),
-                (30.0_f64, (-r * 30.0).exp()),
+                (
+                    1.0_f64,
+                    finstack_quant_core::cashflow::flat_discount_factor(r, 1.0)
+                        .expect("valid continuous zero quote"),
+                ),
+                (
+                    5.0_f64,
+                    finstack_quant_core::cashflow::flat_discount_factor(r, 5.0)
+                        .expect("valid continuous zero quote"),
+                ),
+                (
+                    10.0_f64,
+                    finstack_quant_core::cashflow::flat_discount_factor(r, 10.0)
+                        .expect("valid continuous zero quote"),
+                ),
+                (
+                    30.0_f64,
+                    finstack_quant_core::cashflow::flat_discount_factor(r, 30.0)
+                        .expect("valid continuous zero quote"),
+                ),
             ])
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -466,27 +468,16 @@ fn twisted_hazard_curve_does_not_omit_or_explode_credit_detail() {
         .expect("attribution should succeed even with a twisted hazard curve");
     let attribution = result.result.attribution;
 
-    // The detail is produced — a twist is no longer a reason to omit it.
-    let detail = attribution
-        .credit_factor_detail
-        .as_ref()
-        .expect("credit_factor_detail must be Some for a twisted curve");
-
-    // It reconciles, with the non-parallel residual carried by curve_shape.
-    let attributed = detail.generic_pnl.amount()
-        + detail.levels.iter().map(|l| l.total.amount()).sum::<f64>()
-        + detail.adder_pnl_total.amount()
-        + detail.curve_shape_pnl.amount();
-    let credit_pnl = attribution.credit_curves_pnl.amount();
-    assert!(
-        (attributed - credit_pnl).abs() < 1e-6,
-        "reconciliation must hold under a twist: attributed={attributed}, credit_curves_pnl={credit_pnl}"
-    );
-    // Every reported number stays finite — no blown synthetic-CS01 divide.
-    assert!(
-        credit_pnl.is_finite()
-            && detail.curve_shape_pnl.amount().is_finite()
-            && detail.generic_pnl.amount().is_finite(),
-        "all credit-detail numbers must remain finite"
+    // Independent central differences at the seven CDS quotes, with
+    // the systematic factors held fixed. All amounts are in USD.
+    super::credit_factor_waterfall_parallel::check_credit(
+        &attribution,
+        [
+            0.,
+            -12_552.658403490204,
+            14_931.639991261149,
+            2_378.981587770944,
+        ],
+        &[("rating", Some("IG"), 0.), ("region", Some("IG.EU"), 0.)],
     );
 }

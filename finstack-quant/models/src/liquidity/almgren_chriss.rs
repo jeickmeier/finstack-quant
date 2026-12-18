@@ -205,10 +205,8 @@ mod tests {
         assert!(est.temporary_impact() >= 0.0);
         assert!(est.cost_bp().unwrap() >= 0.0);
         assert!(est.execution_risk() >= 0.0);
-        let expected_execution_risk = params.daily_volatility() * params.horizon_days().sqrt()
-            / 3.0_f64.sqrt()
-            * params.quantity().abs()
-            * params.reference_price();
+        // Independent continuous uniform inventory integral (AC 2001, eq. 7).
+        let expected_execution_risk = 25819.888974716113;
         assert!((est.execution_risk() - expected_execution_risk).abs() < 1e-9);
         Ok(())
     }
@@ -249,12 +247,22 @@ mod tests {
         assert_eq!(traj.remaining().len(), 11);
         assert_eq!(traj.time_points().len(), 11);
 
-        let total_traded: f64 = traj.quantities().iter().sum();
-        assert!(
-            (total_traded - 50_000.0).abs() < 1e-6,
-            "trajectory should trade entire quantity, got {total_traded}"
-        );
-
+        // Decimal hyperbolic inventory at each half day (kappa = 0.02).
+        let trades = [
+            5014.23915663775,
+            5009.740543065154,
+            5005.742907721664,
+            5002.245850840411,
+            4999.249022712795,
+            4996.752123653504,
+            4994.754903970554,
+            4993.257163940309,
+            4992.258753787521,
+            4991.75957367034,
+        ];
+        for (trade, expected) in traj.quantities().iter().zip(trades) {
+            assert!((trade - expected).abs() < 1e-8);
+        }
         assert!((traj.remaining()[0] - 50_000.0).abs() < 1e-10);
         assert!(traj.remaining()[10].abs() < 1e-10);
         Ok(())
@@ -271,7 +279,7 @@ mod tests {
         assert!(urgent.quantities()[0] > traj.quantities()[0]);
 
         // With zero risk aversion, kappa = 0 => uniform execution
-        let expected_per_bucket = 10_000.0 / 5.0;
+        let expected_per_bucket = 2_000.0;
         for q in traj.quantities() {
             assert!(
                 (q - expected_per_bucket).abs() < 1e-6,
@@ -293,14 +301,12 @@ mod tests {
         let eta = 0.01;
         let model = AlmgrenChrissModel::new(gamma, eta, 1.0)?;
         let params = test_params(10_000.0)?;
-        let q = params.quantity();
-        let t = params.horizon_days();
-
         let traj = model.optimal_trajectory(&params, 5, 0.0)?;
 
-        let expected_permanent = 0.5 * gamma * q * q;
-        let expected_temporary = eta * q * q / t;
-        let expected_total = expected_permanent + expected_temporary;
+        let est = model.estimate_cost(&params)?;
+        assert!((est.permanent_impact() - 50_000.0).abs() < 1e-6);
+        assert!((est.temporary_impact() - 200_000.0).abs() < 1e-6);
+        let expected_total = 250_000.0;
         assert!(
             (traj.expected_cost() - expected_total).abs() < 1e-6,
             "expected closed-form cost {expected_total}, got {}",
@@ -320,8 +326,9 @@ mod tests {
     -> std::result::Result<(), Box<dyn std::error::Error>> {
         let model = AlmgrenChrissModel::new(0.001, 0.01, 1.0)?;
         let params = test_params(10_000.0)?;
-        let expected = model.estimate_cost(&params)?.execution_risk().powi(2);
-        assert!(expected > 0.0);
+        // Offline 50-digit inventory integral, price volatility 2 per day.
+        let expected = 666666666.6666666;
+        assert!((model.estimate_cost(&params)?.execution_risk() - 25819.888974716113).abs() < 1e-9);
         for n in [1_usize, 5] {
             let traj = model.optimal_trajectory(&params, n, 0.0)?;
             assert!(

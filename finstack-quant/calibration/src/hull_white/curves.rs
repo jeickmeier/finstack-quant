@@ -182,18 +182,7 @@ mod tests {
 
     fn flat_curve(id: &str, rate: f64) -> DiscountCurve {
         let base = Date::from_calendar_date(2026, Month::January, 2).expect("date");
-        let knots: Vec<(f64, f64)> = [0.0, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 30.0]
-            .iter()
-            .map(|&t: &f64| (t, (-rate * t).exp()))
-            .collect();
-        DiscountCurve::builder(id)
-            .base_date(base)
-            .day_count(DayCount::Act365F)
-            .knots(knots)
-            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .expect("curve")
+        DiscountCurve::flat(id, base, rate, DayCount::Act365F).expect("curve")
     }
 
     fn cap_quotes() -> Vec<CapFloorQuote> {
@@ -219,7 +208,7 @@ mod tests {
             bootstrap_hull_white_sigma_schedule_to_cap_floors(&curve, None, &cap_quotes(), config)
                 .expect("curve form");
         let model = ModelDiscountCurve::new(&curve, curve.base_date()).expect("model curve");
-        let df = |t: f64| model.get_df(t).unwrap_or(f64::NAN);
+        let df = |t: f64| model.get_df(t).expect("discount");
         let (from_closure, _) = bootstrap_hull_white_sigma_schedule_to_cap_floors_with_fn(
             &df,
             &df,
@@ -228,6 +217,16 @@ mod tests {
             config,
         )
         .expect("closure form");
+        // Semiannual Gaussian bond options matched to the Bachelier
+        // strip prices. Volatility segment boundaries are last live fixings.
+        assert_eq!(from_curve.get_times(), &[0., 0.5, 1.5]);
+        for (sigma, expected) in from_curve.get_values().iter().zip([
+            0.007000194715323109,
+            0.008215619739866658,
+            0.009015288576904597,
+        ]) {
+            assert!((sigma - expected).abs() < 1e-9, "{sigma} vs {expected}");
+        }
         assert_eq!(from_curve, from_closure);
     }
 
@@ -246,6 +245,7 @@ mod tests {
         let (explicit, _) =
             calibrate_hull_white_to_cap_floors(&curve, Some(&curve), &quote, config)
                 .expect("explicit forward");
+        assert!((single.sigma - 0.007565416987476873).abs() < 1e-10);
         assert_eq!(single, explicit);
     }
 
@@ -256,7 +256,7 @@ mod tests {
         let discount = DiscountCurve::builder("DISCOUNT")
             .base_date(as_of)
             .day_count(DayCount::Act360)
-            .knots([(0.0, 1.0), (20.0, (-0.03_f64 * 20.0).exp())])
+            .knots([(0.0, 1.0), (20.0, 0.5488116360940264)])
             .interp(InterpStyle::LogLinear)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
@@ -264,7 +264,7 @@ mod tests {
         let forward = DiscountCurve::builder("FORWARD")
             .base_date(forward_base)
             .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (20.0, (-0.04_f64 * 20.0).exp())])
+            .knots([(0.0, 1.0), (20.0, 0.44932896411722156)])
             .interp(InterpStyle::LogLinear)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
@@ -276,21 +276,16 @@ mod tests {
             fixed_kappa: Some(0.03),
             initial_guess: None,
         };
-        let discount_df = |time: f64| (-0.03 * time * 365.0 / 360.0).exp();
-        let forward_df = |time: f64| (-0.04 * time).exp();
-        let (expected, _) = calibrate_hull_white_to_cap_floors_with_fn(
-            &discount_df,
-            &forward_df,
-            &quotes,
-            None,
-            config,
-        )
-        .expect("reference fit");
         let (actual, report) =
             calibrate_hull_white_to_cap_floors(&discount, Some(&forward), &quotes, config)
                 .expect("curve fit");
         assert!(report.success);
-        assert!((actual.sigma - expected.sigma).abs() < 1e-12);
+        // Separate quarterly Gaussian bond options vs Bachelier premiums.
+        // ACT/360 discount 3%, ACT/365F projection 4%, model clock ACT/365F.
+        assert!(
+            (actual.sigma - 0.00933120199953643).abs() < 1e-12,
+            "{actual:?}"
+        );
     }
 
     #[test]

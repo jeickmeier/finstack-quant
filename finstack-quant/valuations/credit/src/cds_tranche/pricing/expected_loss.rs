@@ -269,7 +269,7 @@ impl CdsTranchePricer {
     ) -> Result<f64> {
         PreparedPool::new(self, index_data, maturity, &[], 1.0)?.expectation(
             self,
-            PoolPayoff::Cap(cap_pct / 100.0),
+            PoolPayoff::Cap(finstack_quant_core::types::Rate::from_percent(cap_pct)?.as_decimal()),
             self.smooth_correlation_boundary(correlation),
             exposure,
         )
@@ -344,66 +344,12 @@ impl CdsTranchePricer {
             correlation,
         )
     }
-
-    /// Expose the actual four caps used by projection to offline numerical tests.
-    ///
-    /// Mirrors [`PreparedExpectedLoss::evaluate`]: both established smoothing
-    /// passes and the same pool pairing at the effective attachment/detachment.
-    ///
-    /// # Arguments
-    /// * `tranche` - Frozen contract supplying effective attachment and detachment.
-    /// * `index_data` - Frozen constituent data and base-correlation curve.
-    /// * `date` - Accrual-end date at which projection evaluates default exposure.
-    #[cfg(test)]
-    pub(super) fn paired_capped_expectations_for_test(
-        &self,
-        tranche: &CdsTranche,
-        index_data: &CreditIndexData,
-        date: Date,
-    ) -> Result<[f64; 4]> {
-        let inv = ElInvariants {
-            erosion: tranche.erosion()?,
-            maturity: tranche.maturity,
-        };
-        if inv.erosion.exhausted() {
-            return Ok([0.0; 4]);
-        }
-        let curve = index_data.base_correlation_curve();
-        let smoothed = |pct: f64| -> Result<f64> {
-            Ok(self.smooth_correlation_boundary(
-                self.smooth_correlation_boundary(
-                    self.fixed_correlation
-                        .unwrap_or(curve.get_correlation(pct)?),
-                ),
-            ))
-        };
-        let pool = PreparedPool::new(
-            self,
-            index_data,
-            date,
-            &tranche.credit_events,
-            inv.erosion.pool_factor,
-        )?;
-        let attach = pool.pair(
-            self,
-            inv.erosion.eff_attach,
-            1.0 - inv.erosion.eff_attach,
-            smoothed(inv.erosion.interval.attachment_pct())?,
-        )?;
-        let detach = pool.pair(
-            self,
-            inv.erosion.eff_detach,
-            1.0 - inv.erosion.eff_detach,
-            smoothed(inv.erosion.interval.detachment_pct())?,
-        )?;
-        Ok([attach.0, attach.1, detach.0, detach.1])
-    }
 }
 
 pub(super) struct PreparedExpectedLoss {
     inv: ElInvariants,
     dates: Vec<Date>,
-    pools: Vec<PreparedPool>,
+    pub(super) pools: Vec<PreparedPool>,
     // One raw attachment state only. Caps, pool data and copula are immutable;
     // the actual twice-smoothed interpolation result is the remaining key.
     attachment: Option<Mutex<Option<AttachmentExpectations>>>,
@@ -422,6 +368,17 @@ impl PreparedExpectedLoss {
         pricer: &CdsTranchePricer,
         correlation: &BaseCorrelationCurve,
     ) -> Result<Vec<ElWdPoint>> {
+        self.evaluate_with_caps(pricer, correlation, |_, _, _, _| {})
+    }
+
+    /// Report strikes, first-pass and effective correlations and values for
+    /// each pair used by projection. Direct-band and exhausted paths have no pairs.
+    pub(super) fn evaluate_with_caps(
+        &self,
+        pricer: &CdsTranchePricer,
+        correlation: &BaseCorrelationCurve,
+        mut observe: impl FnMut([f64; 4], [f64; 2], [f64; 2], [f64; 4]),
+    ) -> Result<Vec<ElWdPoint>> {
         let inv = self.inv;
         if inv.erosion.exhausted() {
             return Ok(vec![
@@ -434,18 +391,19 @@ impl PreparedExpectedLoss {
         }
         // Preserve both established smoothing passes, including their rounding
         // near boundaries. Preparation does not change the correlation model.
-        let corr_attach =
-            pricer.smooth_correlation_boundary(
-                pricer.smooth_correlation_boundary(pricer.fixed_correlation.unwrap_or(
-                    correlation.get_correlation(inv.erosion.interval.attachment_pct())?,
-                )),
-            );
-        let corr_detach =
-            pricer.smooth_correlation_boundary(
-                pricer.smooth_correlation_boundary(pricer.fixed_correlation.unwrap_or(
-                    correlation.get_correlation(inv.erosion.interval.detachment_pct())?,
-                )),
-            );
+        let inputs = [
+            correlation.get_correlation(inv.erosion.interval.attachment_pct())?,
+            correlation.get_correlation(inv.erosion.interval.detachment_pct())?,
+        ]
+        .map(|rho| pricer.smooth_correlation_boundary(pricer.fixed_correlation.unwrap_or(rho)));
+        let effective = inputs.map(|rho| pricer.smooth_correlation_boundary(rho));
+        let [corr_attach, corr_detach] = effective;
+        let strikes = [
+            inv.erosion.eff_attach,
+            1.0 - inv.erosion.eff_attach,
+            inv.erosion.eff_detach,
+            1.0 - inv.erosion.eff_detach,
+        ];
         // Two independent cap integrals can lose the entire live width
         // inside their combined absolute quadrature budget. At a common
         // correlation integrate the normalized band instead. Different
@@ -485,23 +443,19 @@ impl PreparedExpectedLoss {
                 let attachment = if let Some(cached) = &cached_attachment {
                     cached[i]
                 } else {
-                    let caps = pool.pair(
-                        pricer,
-                        inv.erosion.eff_attach,
-                        1.0 - inv.erosion.eff_attach,
-                        corr_attach,
-                    )?;
+                    let caps = pool.pair(pricer, strikes[0], strikes[1], corr_attach)?;
                     if self.attachment.is_some() {
                         new_attachment.push(caps);
                     }
                     caps
                 };
-                let detachment = pool.pair(
-                    pricer,
-                    inv.erosion.eff_detach,
-                    1.0 - inv.erosion.eff_detach,
-                    corr_detach,
-                )?;
+                let detachment = pool.pair(pricer, strikes[2], strikes[3], corr_detach)?;
+                observe(
+                    strikes,
+                    inputs,
+                    effective,
+                    [attachment.0, attachment.1, detachment.0, detachment.1],
+                );
                 pricer.el_wd_fraction_from_caps(&inv, date, [attachment, detachment])?
             };
             if el_fraction < prev_el - 1e-6 {
@@ -563,33 +517,40 @@ mod production_credit_audit {
     #[test]
     fn gaussian_nonbinding_caps_use_literal_marginal_probability() {
         let pricer = CdsTranchePricer::new();
-        for count in [1, 125, 10_000] {
-            for pd in [0.0_f64, 1e-8, 0.05, 0.9, 1.0] {
-                for recovery in [0.0_f64, 0.4, 1.0] {
+        // Uncapped Bernoulli means in pool units, rounded to nearest binary64.
+        let pds = [0.0_f64, 1e-8, 0.05, 0.9, 1.0];
+        for (recovery, exposure, amount, means) in [
+            (0.0, PoolExposure::Loss, 1.0_f64, pds),
+            (0.0, PoolExposure::Recovery, 0.0, [0.0; 5]),
+            (0.4, PoolExposure::Loss, 0.6, [0.0, 6e-9, 0.03, 0.54, 0.6]),
+            (
+                0.4,
+                PoolExposure::Recovery,
+                0.4,
+                [0.0, 4e-9, 0.020000000000000004, 0.36000000000000004, 0.4],
+            ),
+            (1.0, PoolExposure::Loss, 0.0, [0.0; 5]),
+            (1.0, PoolExposure::Recovery, 1.0, pds),
+        ] {
+            for (pd, expected) in pds.into_iter().zip(means) {
+                for count in [1, 125, 10_000] {
                     for rho in [0.01, 0.3, 0.99] {
-                        for exposure in [PoolExposure::Loss, PoolExposure::Recovery] {
-                            let amount = match exposure {
-                                PoolExposure::Loss => 1.0 - recovery,
-                                PoolExposure::Recovery => recovery,
-                            };
-                            let expected = amount * pd;
-                            for cap in [amount, amount.next_up(), 1.0] {
-                                let actual = pricer
-                                    .homogeneous_capped_expectation(
-                                        cap, count, pd, recovery, rho, exposure,
-                                    )
-                                    .expect("nonbinding cap");
-                                assert_eq!(actual.to_bits(), expected.to_bits());
-                            }
-                            assert_eq!(
-                                pricer
-                                    .homogeneous_capped_expectation(
-                                        0.0, count, pd, recovery, rho, exposure
-                                    )
-                                    .expect("zero cap"),
-                                0.0
-                            );
+                        for cap in [amount, amount.next_up(), 1.0] {
+                            let actual = pricer
+                                .homogeneous_capped_expectation(
+                                    cap, count, pd, recovery, rho, exposure,
+                                )
+                                .expect("nonbinding cap");
+                            assert_eq!(actual.to_bits(), expected.to_bits());
                         }
+                        assert_eq!(
+                            pricer
+                                .homogeneous_capped_expectation(
+                                    0.0, count, pd, recovery, rho, exposure
+                                )
+                                .expect("zero cap"),
+                            0.0
+                        );
                     }
                 }
             }
@@ -599,33 +560,31 @@ mod production_credit_audit {
     #[test]
     fn gaussian_cap_seam_preserves_finite_pool_value() {
         let pricer = CdsTranchePricer::new();
-        for recovery in [0.0_f64, 0.4, 1.0] {
-            for exposure in [PoolExposure::Loss, PoolExposure::Recovery] {
-                let amount = match exposure {
-                    PoolExposure::Loss => 1.0 - recovery,
-                    PoolExposure::Recovery => recovery,
-                };
-                if amount > 0.0 {
-                    let below = pricer
-                        .homogeneous_capped_expectation(
-                            amount.next_down(),
-                            125,
-                            0.12,
-                            recovery,
-                            0.8,
-                            exposure,
-                        )
-                        .expect("binding cap at seam");
-                    assert!((below - amount * 0.12).abs() < INTEGRATION_TOLERANCE);
-                }
-            }
+        // Limiting uncapped Bernoulli means at 12% default probability.
+        for (recovery, exposure, amount, expected) in [
+            (0.0, PoolExposure::Loss, 1.0_f64, 0.12),
+            (0.4, PoolExposure::Loss, 0.6, 0.072),
+            (0.4, PoolExposure::Recovery, 0.4, 0.048),
+            (1.0, PoolExposure::Recovery, 1.0, 0.12),
+        ] {
+            let below = pricer
+                .homogeneous_capped_expectation(
+                    amount.next_down(),
+                    125,
+                    0.12,
+                    recovery,
+                    0.8,
+                    exposure,
+                )
+                .expect("binding cap at seam");
+            assert!((below - expected).abs() < INTEGRATION_TOLERANCE);
         }
     }
 
     #[test]
     fn cap_identity_validates_inputs_and_preserves_student_t_marginals() {
         let pricer = CdsTranchePricer::new();
-        for cap in [0.0, 1.0] {
+        for (cap, means) in [(0.0, [0.0, 0.0]), (1.0, [0.0006, 0.00006])] {
             assert!(
                 pricer
                     .homogeneous_capped_expectation(
@@ -647,12 +606,11 @@ mod production_credit_audit {
                 degrees_of_freedom: 4.0,
             })
             .expect("copula");
-            for (pd, expected_dollars) in [(0.001, 60_000.0), (0.0001, 6_000.0)] {
+            for (pd, expected) in [0.001, 0.0001].into_iter().zip(means) {
                 let value = student
                     .homogeneous_capped_expectation(cap, 125, pd, 0.4, 0.3, PoolExposure::Loss)
                     .expect("full-cap identity");
-                assert_eq!(value, cap.min(0.6) * pd);
-                assert!((value * 100_000_000.0 - cap * expected_dollars).abs() < 1e-8);
+                assert_eq!(value, expected);
             }
         }
     }
@@ -660,7 +618,12 @@ mod production_credit_audit {
     #[test]
     fn paired_caps_resolve_each_component_independently() {
         let pricer = CdsTranchePricer::new();
-        for (loss_cap, recovery_cap) in [(0.0, 1.0), (0.03, 1.0), (1.0, 0.03), (0.03, 0.03)] {
+        for (loss_cap, recovery_cap, shared_nodes) in [
+            (0.0, 1.0, false),
+            (0.03, 1.0, false),
+            (1.0, 0.03, false),
+            (0.03, 0.03, true),
+        ] {
             let pair = pricer
                 .homogeneous_capped_pair(loss_cap, recovery_cap, 125, 0.12, 0.4, 0.3)
                 .expect("pair");
@@ -677,12 +640,6 @@ mod production_credit_audit {
                     PoolExposure::Recovery,
                 )
                 .expect("recovery");
-            let shared_nodes = pricer
-                .marginal_cap_identity(loss_cap, 125, 0.12, 0.6, 0.3)
-                .is_none()
-                && pricer
-                    .marginal_cap_identity(recovery_cap, 125, 0.12, 0.4, 0.3)
-                    .is_none();
             if shared_nodes {
                 // Neither cap has a marginal identity, so the Gaussian pair
                 // integrates both components on shared adaptive nodes; each
@@ -703,14 +660,12 @@ mod production_credit_audit {
         // E[min(pool loss, 30%)] = 30% * P(at least one default).
         // Independent joint PDs integrate the conditional t(33) CDF against
         // the marginal t(32) density below t(32)^-1(0.05).
-        for (rho, joint) in [
-            (0.0, 0.002_959_043_159_351_085),
-            (0.3, 0.007_750_560_667_115_609),
-        ] {
+        // Joint probabilities are 0.002959043159351085 and 0.007750560667115609.
+        for (rho, expected) in [(0.0, 0.029112287052194676), (0.3, 0.02767483179986532)] {
             let capped = pricer
                 .homogeneous_capped_expectation(0.30, 2, 0.05, 0.40, rho, PoolExposure::Loss)
                 .expect("qualified Student-t partial tranche");
-            assert!((capped - 0.30 * (0.10 - joint)).abs() < INTEGRATION_TOLERANCE);
+            assert!((capped - expected).abs() < INTEGRATION_TOLERANCE);
         }
     }
 }
@@ -718,76 +673,57 @@ mod production_credit_audit {
 #[cfg(test)]
 mod paired_integration_accuracy {
     use super::*;
-    use crate::cds_tranche::pricing::pricer::{
-        CORR_BOUNDARY_WIDTH, MAX_CORRELATION, MIN_CORRELATION,
-    };
+
+    #[derive(serde::Deserialize)]
+    struct References {
+        paired: Vec<Case>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Case {
+        n: usize,
+        pd: f64,
+        correlation: f64,
+        recovery: f64,
+        lower_caps: [f64; 2],
+        upper_caps: [f64; 2],
+        lower: [f64; 2],
+        upper: [f64; 2],
+    }
 
     #[test]
     fn homogeneous_pair_matches_independent_loss_and_recovery_references() {
-        let reference: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../tests/fixtures/production_tranche_loss_reference.json"
+        let reference: References = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/tranche_distribution.json"
         ))
         .expect("independent finite-pool reference");
         let pricer = CdsTranchePricer::new();
-        let identity_band =
-            (MIN_CORRELATION + CORR_BOUNDARY_WIDTH)..=(MAX_CORRELATION - CORR_BOUNDARY_WIDTH);
-        let mut compared = 0;
-        for row in reference["cases"].as_array().expect("reference cases") {
-            let count = row["n"].as_u64().expect("pool size") as usize;
-            let default_prob = row["pd"].as_f64().expect("default probability");
-            let correlation = row["correlation"].as_f64().expect("correlation");
-            if !identity_band.contains(&correlation) {
-                continue;
-            }
-            let recovery = row["recovery"].as_f64().expect("recovery");
-            let loss_exposure = 1.0 - recovery;
-            let loss_cap = row["cap"].as_f64().expect("loss cap");
-            let expected_loss = row["expected_loss"].as_f64().expect("independent loss");
-            assert!(loss_cap <= loss_exposure);
-            let recovery_scale = recovery / loss_exposure;
-            let recovery_cap = loss_cap * recovery_scale;
-            let expected_recovery = expected_loss * recovery_scale;
-
-            // These are genuine complementary production caps. Below the
-            // loss/recovery seam, recovered principal is uncapped and has
-            // the analytic mean R*p. Above it, use the independent identity
-            // min(R*K/N, cap*R/LGD) = (R/LGD)*min(LGD*K/N, cap).
-            // This maps the independently integrated loss pin to recovery
-            // without using production integration to generate its oracle.
-            let lower_pair = pricer
-                .homogeneous_capped_pair(
-                    loss_cap,
-                    1.0 - loss_cap,
-                    count,
-                    default_prob,
-                    recovery,
-                    correlation,
-                )
-                .expect("loss-binding complementary pair");
-            let upper_pair = pricer
-                .homogeneous_capped_pair(
-                    1.0 - recovery_cap,
-                    recovery_cap,
-                    count,
-                    default_prob,
-                    recovery,
-                    correlation,
-                )
-                .expect("recovery-binding complementary pair");
-            for (label, actual, expected) in [
-                ("lower loss", lower_pair.0, expected_loss),
-                ("lower recovery", lower_pair.1, recovery * default_prob),
-                ("upper loss", upper_pair.0, loss_exposure * default_prob),
-                ("upper recovery", upper_pair.1, expected_recovery),
-            ] {
+        assert_eq!(reference.paired.len(), 7);
+        for case in reference.paired {
+            for ([loss_cap, recovery_cap], [loss, recovery]) in
+                [(case.lower_caps, case.lower), (case.upper_caps, case.upper)]
+            {
+                let actual = pricer
+                    .homogeneous_capped_pair(
+                        loss_cap,
+                        recovery_cap,
+                        case.n,
+                        case.pd,
+                        case.recovery,
+                        case.correlation,
+                    )
+                    .expect("complementary caps");
                 assert!(
-                    (actual - expected).abs() < 2e-10,
-                    "{label}: N={count}, PD={default_prob}, rho={correlation}, \
-                     loss cap={loss_cap}: {actual:.15} vs {expected:.15}"
+                    (actual.0 - loss).abs() < 2e-10,
+                    "loss with N={} at cap {loss_cap}",
+                    case.n
+                );
+                assert!(
+                    (actual.1 - recovery).abs() < 2e-10,
+                    "recovery with N={} at cap {recovery_cap}",
+                    case.n
                 );
             }
-            compared += 1;
         }
-        assert!(compared > 0, "no independent paired reference was checked");
     }
 }

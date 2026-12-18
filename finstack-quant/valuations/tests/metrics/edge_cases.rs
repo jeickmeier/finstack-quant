@@ -15,7 +15,6 @@ use finstack_quant_core::market_data::surfaces::{
     VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
 };
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_models::types::{ExerciseStyle, OptionType};
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::SettlementType;
@@ -88,13 +87,12 @@ fn test_deep_itm_option_greeks() {
 
     let results = registry.compute(&[MetricId::Delta], &mut context).unwrap();
     let delta = *results.get(&MetricId::Delta).unwrap();
-    let delta_per_share = delta / 100.0; // Normalize by contract size
 
     // Deep ITM call delta should be high (close to 1.0)
     assert!(
-        delta_per_share > 0.8,
-        "Deep ITM call delta should be > 0.8 per share, got {}",
-        delta_per_share
+        delta > 80.0,
+        "Deep ITM call delta should be > 80 per contract, got {}",
+        delta
     );
 }
 
@@ -104,37 +102,34 @@ fn test_zero_volatility_option_limits() {
     let expiry = date!(2025 - 01 - 01);
     let spot = 100.0;
     let market = Arc::new(simple_option_market(as_of, spot, 0.0, 0.05));
-    let df = market
-        .get_discount("USD-OIS")
-        .unwrap()
-        .df_between_dates(as_of, expiry)
-        .unwrap();
-    let forward = spot / df;
     let registry = STANDARD.metrics();
-
-    for kind in [OptionType::Call, OptionType::Put] {
-        for strike in [50.0, forward, 150.0] {
-            let option = test_option(expiry).strike(strike).option_type(kind).build();
-            let payoff = match kind {
-                OptionType::Call => (forward - strike).max(0.0),
-                OptionType::Put => (strike - forward).max(0.0),
-            };
-            let pv = option.value(&market, as_of).unwrap();
-            assert!((pv.amount() - df * option.quantity * payoff).abs() < 1e-8);
-            let mut context = MetricContext::new(
-                Arc::new(option),
-                Arc::clone(&market),
-                as_of,
-                pv,
-                MetricContext::default_config(),
+    // Offline zero-volatility European limits, USD per 100-share position.
+    // 366 ACT/365F days at 5% continuous carry and no dividends. The middle
+    // strike equals the forward. Tolerance permits discounting roundoff.
+    for (kind, strike, expected_usd) in [
+        (OptionType::Call, 50.0, 5_244.504_359_876_413),
+        (OptionType::Call, 105.141_511_597_938_48, 0.0),
+        (OptionType::Call, 150.0, 0.0),
+        (OptionType::Put, 50.0, 0.0),
+        (OptionType::Put, 105.141_511_597_938_48, 0.0),
+        (OptionType::Put, 150.0, 4_266.486_920_370_761),
+    ] {
+        let option = test_option(expiry).strike(strike).option_type(kind).build();
+        let pv = option.value(&market, as_of).unwrap();
+        assert!((pv.amount() - expected_usd).abs() < 1e-8);
+        let mut context = MetricContext::new(
+            Arc::new(option),
+            Arc::clone(&market),
+            as_of,
+            pv,
+            MetricContext::default_config(),
+        );
+        for metric in [MetricId::Delta, MetricId::Vega] {
+            let err = registry.compute(&[metric], &mut context).unwrap_err();
+            assert!(
+                err.to_string().contains("unavailable at zero volatility"),
+                "{err}"
             );
-            for metric in [MetricId::Delta, MetricId::Vega] {
-                let err = registry.compute(&[metric], &mut context).unwrap_err();
-                assert!(
-                    err.to_string().contains("unavailable at zero volatility"),
-                    "{err}"
-                );
-            }
         }
     }
 }
@@ -224,14 +219,13 @@ fn test_deep_otm_option_greeks() {
 
     let results = registry.compute(&[MetricId::Delta], &mut context).unwrap();
     let delta = *results.get(&MetricId::Delta).unwrap();
-    let delta_per_share = delta / 100.0; // Normalize by contract size
 
     // Deep OTM call delta should be very small (close to 0.0)
     // For 100% OTM option (strike 200 vs spot 100), delta should be < 1%
     assert!(
-        delta_per_share.abs() < 0.01,
-        "Deep OTM call delta should be < 0.01 per share for 100% OTM, got {}",
-        delta_per_share
+        delta.abs() < 1.0,
+        "Deep OTM call delta should be < 1 per contract for 100% OTM, got {}",
+        delta
     );
 }
 
@@ -280,13 +274,12 @@ fn test_deep_itm_put_greeks() {
 
     let results = registry.compute(&[MetricId::Delta], &mut context).unwrap();
     let delta = *results.get(&MetricId::Delta).unwrap();
-    let delta_per_share = delta / 100.0; // Normalize by contract size
 
     // Deep ITM put delta should be close to -1.0
     assert!(
-        delta_per_share < -0.8,
-        "Deep ITM put delta should be < -0.8 per share, got {}",
-        delta_per_share
+        delta < -80.0,
+        "Deep ITM put delta should be < -80 per contract, got {}",
+        delta
     );
 }
 
@@ -335,27 +328,24 @@ fn test_deep_otm_put_greeks() {
 
     let results = registry.compute(&[MetricId::Delta], &mut context).unwrap();
     let delta = *results.get(&MetricId::Delta).unwrap();
-    let delta_per_share = delta / 100.0; // Normalize by contract size
 
     // Deep OTM put delta should be close to 0.0 (but negative)
     // For 50% OTM put (strike 50 vs spot 100), delta should be < 1%
     assert!(
-        delta_per_share.abs() < 0.01,
-        "Deep OTM put delta should be < 0.01 abs per share for 50% OTM, got {}",
-        delta_per_share
+        delta.abs() < 1.0,
+        "Deep OTM put delta should be < 1 abs per contract for 50% OTM, got {}",
+        delta
     );
     // Put delta should be negative (or very close to zero)
     assert!(
-        delta_per_share <= 0.0,
+        delta <= 0.0,
         "Put delta should be non-positive, got {}",
-        delta_per_share
+        delta
     );
 }
 
 #[test]
 fn test_atm_option_gamma_peak() {
-    // ATM options should have maximum gamma (highest sensitivity to spot moves)
-    // This is a property test: gamma is typically highest near ATM
     let as_of = date!(2024 - 01 - 01);
     let expiry = date!(2025 - 01 - 01);
     let spot = 100.0;
@@ -363,11 +353,15 @@ fn test_atm_option_gamma_peak() {
     let market = simple_option_market(as_of, spot, 0.25, 0.05);
     let registry = STANDARD.metrics();
 
-    // Test multiple strikes and verify ATM has higher gamma
-    let strikes = [80.0, 90.0, 100.0, 110.0, 120.0];
-    let mut gammas = Vec::new();
-
-    for strike in strikes {
+    // Black-Scholes spot gamma for 100 shares, 366 ACT/365F days, no
+    // dividends. Positive carry puts the sampled peak at the 110 strike.
+    for (strike, expected_gamma) in [
+        (80.0, 0.760094923719),
+        (90.0, 1.206227729688),
+        (100.0, 1.511391343663),
+        (110.0, 1.591155043601),
+        (120.0, 1.469388094667),
+    ] {
         let option = EquityOption {
             id: format!("ATM_GAMMA_TEST_{}", strike).into(),
             underlying_ticker: "AAPL".to_string(),
@@ -402,27 +396,9 @@ fn test_atm_option_gamma_peak() {
         );
         let results = registry.compute(&[MetricId::Gamma], &mut context).unwrap();
         let gamma = *results.get(&MetricId::Gamma).unwrap();
-        gammas.push((strike, gamma));
-    }
-
-    // ATM (100.0) should have gamma that's relatively high
-    // Find ATM gamma
-    let atm_gamma = gammas
-        .iter()
-        .find(|(s, _)| (*s - spot).abs() < 1e-6)
-        .map(|(_, g)| g);
-    if let Some(&atm_g) = atm_gamma {
-        let max_gamma = gammas.iter().map(|(_, g)| *g).fold(0.0, f64::max);
         assert!(
-            atm_g > 0.0,
-            "ATM option gamma should be positive, got {}",
-            atm_g
-        );
-        assert!(
-            atm_g >= 0.9 * max_gamma,
-            "ATM gamma ({}) should be near the maximum gamma ({})",
-            atm_g,
-            max_gamma
+            (gamma - expected_gamma).abs() < 1e-9,
+            "strike {strike}, gamma {gamma} vs {expected_gamma}"
         );
     }
 }
@@ -531,13 +507,13 @@ fn test_very_short_dated_option() {
         .compute(&[MetricId::Delta, MetricId::Theta], &mut context)
         .unwrap();
 
-    if let Some(&theta) = metrics.get(&MetricId::Theta) {
-        assert!(
-            theta < 0.0,
-            "Short-dated option theta should be negative, got {}",
-            theta
-        );
-    }
+    let theta = metrics[&MetricId::Theta];
+    assert!(metrics[&MetricId::Delta] > 0.0);
+    assert!(
+        theta < 0.0,
+        "Short-dated option theta should be negative, got {}",
+        theta
+    );
 }
 
 #[test]
@@ -549,13 +525,12 @@ fn test_very_low_interest_rate_greeks() {
     let spot = 100.0;
 
     // Create discount curve with very low rate (0.1%)
-    // Note: Curve builder requires strictly decreasing DFs, so we can't directly test negative rates
     let disc_curve = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
         .day_count(DayCount::Act365F)
         .knots([
             (0.0f64, 1.0f64),
-            (1.0f64, (-0.001f64).exp()), // 0.1% rate
+            (1.0f64, 0.999_000_499_833_375), // 0.1% rate
         ])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -661,7 +636,7 @@ fn test_vol_smile_greeks() {
     let disc_curve = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
         .day_count(DayCount::Act365F)
-        .knots([(0.0f64, 1.0f64), (1.0f64, (-0.05f64).exp())])
+        .knots([(0.0f64, 1.0f64), (1.0f64, 0.951_229_424_500_714)])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -741,10 +716,9 @@ fn test_vol_smile_greeks() {
     );
 
     // Verify values are finite and reasonable
-    let delta_per_share = delta / 100.0;
     assert!(
-        (0.0..1.0).contains(&delta_per_share),
-        "Delta per share should be between 0 and 1 for ATM call, got {}",
-        delta_per_share
+        (0.0..100.0).contains(&delta),
+        "Position delta should be between 0 and 100 for ATM call, got {}",
+        delta
     );
 }

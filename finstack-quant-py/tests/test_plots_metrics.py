@@ -27,7 +27,10 @@ def test_history_uses_effective_dates_and_distinguishes_quote_from_rate() -> Non
     assert plots.metric_history(marks, "ytm", ax=b) is b
     assert a.yaxis.get_major_formatter().xmax == 100
     assert b.yaxis.get_major_formatter().xmax == 1
-    np.testing.assert_array_equal(a.lines[0].get_ydata(), [r["dirty_price_pct"] for r in reversed(marks)])
+    # USNY following cash flows with T+1 FICC settlement. Discount from settlement
+    # on ACT/365F and solve the street yield with semiannual ICMA periods.
+    np.testing.assert_allclose(a.lines[0].get_ydata(), [101.54746577293058, 101.91537077502936], rtol=0, atol=1e-9)
+    np.testing.assert_allclose(b.lines[0].get_ydata(), [0.04044657420023534, 0.0404511901495479], rtol=0, atol=1e-10)
     np.testing.assert_array_equal(
         b.lines[0].get_xdata(), np.array([r.as_of for r in reversed(marks)], dtype="datetime64[D]")
     )
@@ -44,9 +47,9 @@ def test_risk_grid_and_slices_preserve_sparse_cells_and_coordinates() -> None:
     plots.metric_grid(marks, "ytm", xlabel="Rate (bp)", ylabel="Spread (bp)", ax=a)
     matrix = a.images[0].get_array()
     assert matrix.mask[1, 0]
-    assert matrix[1, 1] == marks[5, 10]["ytm"]
-    assert matrix[0, 0] == marks[-5, 20]["ytm"]
-    assert a.texts[0].get_text() == f"{marks[-5, 20]['ytm']:.2%}"
+    assert matrix[1, 1] == pytest.approx(0.04044657420023534, abs=1e-10)
+    assert matrix[0, 0] == pytest.approx(0.03025903947194286, abs=1e-10)
+    assert a.texts[0].get_text() == "3.03%"
     plots.price_profile({5: marks[5, 20], -5: marks[-5, 20]}, metric="ytm", xlabel="Rate (bp)", ax=b)
     np.testing.assert_array_equal(b.lines[0].get_ydata(), matrix[0])
     assert b.yaxis.get_major_formatter().xmax == 1
@@ -57,13 +60,32 @@ def test_risk_grid_and_slices_preserve_sparse_cells_and_coordinates() -> None:
     assert len(a.images) == 1
 
 
+def _reported(measures: dict[str, float], name: str = "USD-notes") -> ValuationResult:
+    # Hand-authored wire inputs for display tests. Deserialization uses the public validator.
+    return ValuationResult.from_json(
+        json.dumps({
+            "schema_version": 1,
+            "instrument_id": name,
+            "as_of": "2025-01-15",
+            "value": {"amount": "100", "currency": "USD"},
+            "measures": measures,
+            "meta": {
+                "numeric_mode": "f64",
+                "rounding": {
+                    "ingest_scale_by_currency": {},
+                    "output_scale_by_currency": {},
+                    "tolerances": {"generic_epsilon": 1e-10},
+                    "version": 1,
+                },
+            },
+        })
+    )
+
+
 def test_raw_unit_requires_user_convention_for_comparison() -> None:
-    payload = json.loads(_mark().to_json())
     key = "breakeven"
-    payload["measures"] = {key: 5}
-    first = ValuationResult.from_json(json.dumps(payload))
-    payload["instrument_id"] = "second"
-    second = ValuationResult.from_json(json.dumps(payload))
+    first = _reported({key: 5.0})
+    second = _reported({key: 5.0}, "second")
     a, b = Figure().subplots(1, 2)
     plots.metric_comparison([first], key, ax=a)
     assert "unit unspecified" in a.get_ylabel()
@@ -77,16 +99,15 @@ def test_raw_unit_requires_user_convention_for_comparison() -> None:
 
 def test_all_registered_metric_keys_can_be_displayed_without_unit_inference() -> None:
     """Test transport of every key, including metrics requiring additional pricing inputs."""
-    payload = json.loads(_mark().to_json())
     keys = list_standard_metrics()
-    payload["measures"] = {key: i + 0.25 for i, key in enumerate(keys)}
-    result = ValuationResult.from_json(json.dumps(payload))
-    units = result.metric_units()
+    assert keys
     ax = Figure().subplots()
     for key in keys:
+        result = _reported({key: 5.25})
+        units = result.metric_units()
         ax.clear()
         plots.metric_comparison([result], key, ax=ax)
-        assert ax.patches[0].get_height() == payload["measures"][key], key
+        assert ax.patches[0].get_height() == 5.25, key
         if units[key] == "unknown":
             assert "unspecified" in ax.get_ylabel(), key
 
@@ -103,22 +124,23 @@ def test_bucket_chart_uses_only_composite_rows() -> None:
 
 
 def test_carry_uses_the_reported_total_and_deducts_funding() -> None:
-    mark = _mark()
-    payload = json.loads(mark.to_json())
-    payload["measures"]["funding_cost"] = 2.0
-    payload["measures"]["carry_total"] -= 2.0
-    funded = ValuationResult.from_json(json.dumps(payload))
+    # Quoted USD amounts. Both reports have $8 coupon, $1 price gain and $2 financing.
+    funded = _reported({"coupon_income": 8, "pull_to_par": -0.5, "roll_down": 1.5, "funding_cost": 2, "carry_total": 7})
     ax = plots.carry_bridge(funded, ax=Figure().subplots())
-    assert ax.patches[3].get_height() == pytest.approx(-2.0)
-    assert ax.patches[-1].get_height() == funded["carry_total"]
-    assert ax.patches[-1].get_y() == 0
-    payload["measures"]["carry_decomposition_degenerate"] = 1
-    payload["measures"]["pull_to_par"] = 0
-    payload["measures"]["roll_down"] = mark["roll_down"] + mark["pull_to_par"]
-    unsplit = ValuationResult.from_json(json.dumps(payload))
+    assert [p.get_height() for p in ax.patches] == [8, -0.5, 1.5, -2, 7]
+    assert [p.get_y() for p in ax.patches] == [0, 8, 7.5, 9, 0]
+    unsplit = _reported({
+        "coupon_income": 8,
+        "pull_to_par": 0,
+        "roll_down": 1,
+        "funding_cost": 2,
+        "carry_total": 7,
+        "carry_decomposition_degenerate": 1,
+    })
     ax = plots.carry_bridge(unsplit, ax=Figure().subplots())
     assert "Unsplit PV change" in [t.get_text() for t in ax.get_xticklabels()]
-    assert ax.patches[1].get_height() == pytest.approx(unsplit["roll_down"])
+    assert [p.get_height() for p in ax.patches] == [8, 1, -2, 7]
+    assert [p.get_y() for p in ax.patches] == [0, 8, 9, 0]
 
 
 def test_contract_strip_uses_quotes_instead_of_position_value() -> None:

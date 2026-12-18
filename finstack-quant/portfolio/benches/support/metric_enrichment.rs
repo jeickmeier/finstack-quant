@@ -35,6 +35,11 @@ pub(super) fn bench_metric_enrichment(c: &mut Criterion) {
                 b,
                 || price(&options),
                 |run| {
+                    // Eight USD and eight EUR 100k deposits. ACT/360, 730
+                    // days, 4%, D(2) = .92, EUR/USD 1.10, tolerance 0.5 cent.
+                    assert!(
+                        (run.total_base_currency.amount() - 1_670_965.333_333_333).abs() < 0.005
+                    );
                     assert_eq!(run.total_base_currency, pv_only.total_base_currency);
                     assert_eq!(run.by_entity, pv_only.by_entity);
                     assert_eq!(run.position_values.len(), book.positions().len());
@@ -44,6 +49,7 @@ pub(super) fn bench_metric_enrichment(c: &mut Criterion) {
                         validity::valuation(&book, run, &menu);
                     }
                     for (id, row) in &run.position_values {
+                        assert!((row.value_native.amount() - 99_462.222_222_222).abs() < 0.005);
                         assert_eq!(row.value_native, pv_only.position_values[id].value_native);
                         let result = row.valuation_result.as_ref().expect("canonical result");
                         if failed {
@@ -53,7 +59,10 @@ pub(super) fn bench_metric_enrichment(c: &mut Criterion) {
                             assert!(!row.risk_metrics_complete);
                             assert!(!result.measures.contains_key(&MetricId::Dv01));
                         } else {
-                            assert!(result.measures[&MetricId::Dv01].abs() > 1e-6);
+                            // Central ±1 bp continuous shift at two years.
+                            assert!(
+                                (result.measures[&MetricId::Dv01] + 19.892444577061).abs() < 1e-7
+                            );
                         }
                     }
                 },

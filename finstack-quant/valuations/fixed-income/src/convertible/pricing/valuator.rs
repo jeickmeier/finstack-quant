@@ -133,7 +133,10 @@ impl ConvertibleBondValuator {
         };
         let mut coupon_map: FxHashMap<usize, f64> = FxHashMap::default();
         let mut principal_map: FxHashMap<usize, f64> = FxHashMap::default();
-        let mut effective_step_dates = step_dates.clone();
+        // Exclude separately paid cash from exercise even when a weekend
+        // rolls the contractual payment beyond the date of the grid step.
+        let mut paid_through = step_dates.clone();
+        let mut effective_step_dates = paid_through.clone();
         for cf in cashflow_schedule.get_flows() {
             if cf.get_date() <= base_date || !cf.get_kind().is_cash_settlement() {
                 continue;
@@ -146,7 +149,8 @@ impl ConvertibleBondValuator {
                 DayCount::Act365F,
                 day_count_ctx,
             )?;
-            if cf.get_kind().is_principal_like() && cf.get_date() <= bond.maturity {
+            paid_through[step] = paid_through[step].max(cf.get_date());
+            if cf.get_date() <= bond.maturity && cf.get_kind().is_principal_like() {
                 for slot in &mut effective_step_dates[step..] {
                     *slot = (*slot).max(cf.get_date());
                 }
@@ -245,13 +249,15 @@ impl ConvertibleBondValuator {
                         .take(end_step + 1)
                         .skip(start_step)
                     {
-                        let accrued = accrual.accrued_at(exercise_date)?.amount();
+                        let accrued = accrual
+                            .accrued_after_payments(exercise_date, paid_through[s])?
+                            .amount();
                         let floor_price = principal_by_step[s] * call.price_pct_of_par / 100.0;
                         let call_price = if let Some((curve, spread)) = &reference_curve {
                             let mut pv_remaining = 0.0;
                             for cashflow in
                                 cashflow_schedule.get_flows().iter().filter(|cashflow| {
-                                    cashflow.get_date() > exercise_date
+                                    cashflow.get_date() > paid_through[s]
                                         && cashflow.get_kind().is_cash_settlement()
                                 })
                             {
@@ -306,7 +312,9 @@ impl ConvertibleBondValuator {
                         .skip(start_step)
                     {
                         let dirty_put_price = principal_by_step[s] * put.price_pct_of_par / 100.0
-                            + accrual.accrued_at(exercise_date)?.amount();
+                            + accrual
+                                .accrued_after_payments(exercise_date, paid_through[s])?
+                                .amount();
                         put_map
                             .entry(s)
                             .and_modify(|p| *p = p.max(dirty_put_price))

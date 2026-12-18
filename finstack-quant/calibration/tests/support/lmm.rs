@@ -55,10 +55,10 @@ pub(super) fn test_discount_curve(as_of: Date, curve_id: &str) -> DiscountCurve 
         .base_date(as_of)
         .knots([
             (0.0, 1.0),
-            (1.0, (-0.03_f64).exp()),
-            (3.0, (-0.03_f64 * 3.0).exp()),
-            (6.0, (-0.03_f64 * 6.0).exp()),
-            (12.0, (-0.03_f64 * 12.0).exp()),
+            (1.0, 0.9704455335485082),
+            (3.0, 0.9139311852712282),
+            (6.0, 0.835270211411272),
+            (12.0, 0.697676326071031),
         ])
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)

@@ -125,11 +125,14 @@ fn decay_keeps_the_window_fixed_and_shifts_entry_for_all_members() {
     let panel = forward_returns(&spec).expect("two holding windows");
     let study = signal_study(&panel, &settings()).expect("delayed entry");
     let fit = fama_macbeth(&panel, &premia()).expect("delayed premia");
-    for (i, (sign, premium)) in [(1., 0.02), (-1., -0.01)].into_iter().enumerate() {
+    for (i, (sign, premium, spread)) in [(1., 0.02, 0.04), (-1., -0.01, -0.02)]
+        .into_iter()
+        .enumerate()
+    {
         let d = &study.delays[i];
         assert_eq!(d.delay, i);
         close(d.rank_ic.mean, sign);
-        close(d.spread.mean, 2.0 * premium);
+        close(d.spread.mean, spread);
         close(fit.delays[i].coefficients[1].mean, premium);
         assert!(d.spread.p_value.is_none());
     }
@@ -247,20 +250,14 @@ fn paired_spreads_and_ic_match_scipy() {
     assert_eq!(d.dates[0].counts, [3, 3]);
     close(d.dates[0].rank_ic, 0.28988551782622424);
     close(d.ic.mean, 0.32176808260581435);
-    close(d.ic.std_dev, 0.3824794081918301 * (32.0_f64 / 39.).sqrt());
-    close(
-        d.ic.information_ratio,
-        0.32176808260581435 / (0.3824794081918301 * (32.0_f64 / 39.).sqrt()),
-    );
-    close(d.ic.std_error, 0.1688549772063888 / 8.0_f64.sqrt());
+    close(d.ic.std_dev, 0.34645811994306047);
+    close(d.ic.information_ratio, 0.9287358675810402);
+    close(d.ic.std_error, 0.059699249709868715);
     close(d.rank_ic.mean, 0.29327122121230365);
-    close(
-        d.rank_ic.std_dev,
-        0.3283453602674687 * (32.0_f64 / 39.).sqrt(),
-    );
-    close(d.rank_ic.std_error, 0.149925464189488 / 8.0_f64.sqrt());
+    close(d.rank_ic.std_dev, 0.2974223285590306);
+    close(d.rank_ic.std_error, 0.05300665620046392);
     close(d.spread.mean, 0.011333333333333334);
-    close(d.spread.std_error, 0.008198644874476378 / 8.0_f64.sqrt());
+    close(d.spread.std_error, 0.0028986586936412886);
     assert_eq!(d.spread.n_dates, 40);
 }
 
@@ -272,6 +269,7 @@ fn fama_macbeth_matches_linearmodels_including_joint_covariance() {
     let fit = fama_macbeth(&panel, &premia()).expect("regressions");
     let d = &fit.delays[0];
     assert_eq!(fit.names, ["intercept", "x", "z"]);
+    assert_eq!(d.coefficients.len(), 3);
     for (summary, expected) in d.coefficients.iter().zip([
         0.01286842105263157,
         0.00286842105263158,
@@ -281,25 +279,30 @@ fn fama_macbeth_matches_linearmodels_including_joint_covariance() {
         assert_eq!(summary.n_dates, 40);
     }
     let cov = d.covariance.as_ref().expect("covariance");
+    // Forty dates, Bartlett lag one. Covariance in return units squared.
     let expected = [
         [
-            4.320224684518318e-6,
-            -1.5879624499846107e-6,
-            -3.851815943367188e-6,
+            5.400280855647898e-07,
+            -1.9849530624807634e-07,
+            -4.814769929208985e-07,
         ],
         [
-            -1.5879624499846107e-6,
-            2.281628193290244e-6,
-            -1.2582486919052031e-6,
+            -1.9849530624807634e-07,
+            2.852035241612805e-07,
+            -1.572810864881504e-07,
         ],
         [
-            -3.851815943367188e-6,
-            -1.2582486919052031e-6,
-            2.48948137888581e-5,
+            -4.814769929208985e-07,
+            -1.572810864881504e-07,
+            3.1118517236072626e-06,
         ],
     ];
-    for (&x, y) in cov.iter().flatten().zip(expected.into_iter().flatten()) {
-        close(Some(x), y / 8.);
+    assert_eq!(cov.len(), 3);
+    for (row, reference) in cov.iter().zip(expected) {
+        assert_eq!(row.len(), 3);
+        for (&x, y) in row.iter().zip(reference) {
+            close(Some(x), y);
+        }
     }
     close(d.coefficients[1].lower, 1.821713073497763e-3);
     close(d.coefficients[1].upper, 3.915129031765397e-3);
@@ -320,14 +323,10 @@ fn lag_products_respect_unsupported_cross_sections() {
     let d = &fit.delays[0];
     assert!(d.dates[1].unavailable.is_some());
     assert_eq!(d.coefficients[1].n_dates, 24);
-    let avg = d.coefficients[1].mean.expect("available");
-    let sum: f64 = d
-        .dates
-        .iter()
-        .filter_map(|r| r.coefficients.as_ref())
-        .map(|b| (b[1] - avg).powi(2))
-        .sum();
-    close(d.coefficients[1].std_error, sum.sqrt() / 24.);
+    // NumPy OLS on dates 0, 2, 4 repeated in eight separated blocks.
+    // The one-period lag has no supported pairs.
+    close(d.coefficients[1].mean, 0.0052046783625731025);
+    close(d.coefficients[1].std_error, 0.00038419520888286764);
 }
 
 #[test]

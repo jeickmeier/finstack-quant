@@ -113,7 +113,7 @@ fn training() -> Value {
         "row_count": DURATION.len(),
         "columns": [
             floats("duration", &DURATION),
-            floats("spread", &DURATION.map(|x| 50.0 + 2.0 * x)),
+            floats("spread", &[52.0, 54.0, 56.0, 60.0, 66.0, 70.0]),
             floats("weight", &[1.0; 6]),
         ]
     })
@@ -125,6 +125,14 @@ fn probe(duration: &[f64]) -> Value {
 
 fn typed<T: serde::de::DeserializeOwned>(value: &Value) -> T {
     serde_json::from_value(value.clone()).expect("a typed test input")
+}
+
+// In basis points, allowing for floating-point spline solves.
+fn check_grid(actual: &[f64], expected: &[f64]) {
+    assert_eq!(actual.len(), expected.len());
+    for (value, control) in actual.iter().zip(expected) {
+        assert!((value - control).abs() < 1e-9, "{value} vs {control}");
+    }
 }
 
 #[wasm_bindgen_test]
@@ -158,10 +166,8 @@ fn fit_predicts_what_the_rust_crate_predicts() {
             expected
         );
     }
-    // The rows lie on a line, and outside the fitted range the curve is flat.
-    for (value, x) in expected.iter().zip(grid) {
-        assert!((value - (50.0 + 2.0 * x.clamp(1.0, 10.0))).abs() < 1e-9);
-    }
+    // The straight line incurs zero curvature cost and has flat tails.
+    check_grid(&expected, &[52.0, 52.0, 58.0, 65.0, 70.0, 70.0]);
 }
 
 #[wasm_bindgen_test]
@@ -235,7 +241,17 @@ fn a_constrained_fit_returns_what_the_rust_crate_returns() {
             .predict(&typed::<TableEnvelope>(&probe(&grid)))
             .expect("the Rust prediction")
     );
-    assert!(predicted.iter().all(|value| *value <= 65.0 + 1e-9));
+    // Offline SciPy natural cubic cardinal basis, exact Gauss integration
+    // of curvature and a KKT solve. Only the 10-year cap is active.
+    check_grid(
+        &predicted,
+        &[
+            51.55296843501516,
+            58.785148617766225,
+            63.55624372730099,
+            65.0,
+        ],
+    );
 
     let diagnostics: Diagnostics =
         serde_wasm_bindgen::from_value(model.get_diagnostics().expect("diagnostics"))
@@ -243,9 +259,15 @@ fn a_constrained_fit_returns_what_the_rust_crate_returns() {
     assert_eq!(&diagnostics, expected.get_diagnostics());
     let summary = &diagnostics.constraints[0];
     assert_eq!(summary.comparison.name, "capped");
-    let binding = summary.rows.iter().filter(|row| row.binding).count();
-    assert!(binding > 0);
-    assert_eq!(diagnostics.cohorts[0].binding_rows, Some(binding));
+    assert_eq!(summary.rows.len(), 10);
+    let active: Vec<_> = summary
+        .rows
+        .iter()
+        .filter(|row| row.binding)
+        .map(|row| row.low_x)
+        .collect();
+    assert_eq!(active, [10.0]);
+    assert_eq!(diagnostics.cohorts[0].binding_rows, Some(1));
 
     // A cap the curve already meets leaves the fit as it was.
     let free = fit(crate::js_object(&example()), crate::js_object(&training())).expect("a fit");
@@ -254,11 +276,23 @@ fn a_constrained_fit_returns_what_the_rust_crate_returns() {
         crate::js_object(&training()),
     )
     .expect("a fit");
+    let loose_grid = loose
+        .predict(crate::js_object(&probe(&grid)))
+        .expect("loose");
+    check_grid(&loose_grid, &[52.0, 58.0, 65.0, 70.0]);
     assert_eq!(
-        loose
-            .predict(crate::js_object(&probe(&grid)))
-            .expect("loose"),
+        loose_grid,
         free.predict(crate::js_object(&probe(&grid))).expect("free")
+    );
+    let diagnostics: Diagnostics =
+        serde_wasm_bindgen::from_value(loose.get_diagnostics().expect("diagnostics"))
+            .expect("typed diagnostics");
+    assert_eq!(diagnostics.cohorts[0].binding_rows, Some(0));
+    assert!(
+        diagnostics.constraints[0]
+            .rows
+            .iter()
+            .all(|row| !row.binding)
     );
 
     // A cap and a floor no curve meets together are a validation error
@@ -348,11 +382,7 @@ fn two_cohorts() -> (Value, Value) {
         "penalties": []
     }));
     let currency = ["USD", "EUR", "USD", "EUR", "USD", "EUR"];
-    let spread: Vec<f64> = DURATION
-        .iter()
-        .zip(currency)
-        .map(|(x, currency)| 50.0 + 2.0 * x + if currency == "EUR" { 4.0 } else { -4.0 })
-        .collect();
+    let spread = [48.0, 58.0, 52.0, 64.0, 62.0, 74.0];
     let rows = json!({
         "row_count": 6,
         "columns": [
@@ -395,10 +425,20 @@ fn publish_returns_the_curve_the_rust_crate_publishes() {
     assert!(cohorts[1].curve.is_none());
     assert_eq!(as_spec(&curve.spec().expect("spec")), expected.spec);
 
-    // `value` equals `predict` past the range on both sides, for a query
-    // given as an object and as text.
-    for x in [-1.0, 0.0, 1.0, 2.5, 4.0, 7.5, 10.0, 12.0, 30.0] {
-        for level in [None, Some("EUR"), Some("USD")] {
+    // The zero-residual, zero-curvature solution has centered effects of
+    // +4 bp for EUR and -4 bp for USD. Columns are baseline, EUR and USD.
+    for (x, controls) in [
+        (-1.0, [52.0, 56.0, 48.0]),
+        (0.0, [52.0, 56.0, 48.0]),
+        (1.0, [52.0, 56.0, 48.0]),
+        (2.5, [55.0, 59.0, 51.0]),
+        (4.0, [58.0, 62.0, 54.0]),
+        (7.5, [65.0, 69.0, 61.0]),
+        (10.0, [70.0, 74.0, 66.0]),
+        (12.0, [70.0, 74.0, 66.0]),
+        (30.0, [70.0, 74.0, 66.0]),
+    ] {
+        for (level, control) in [None, Some("EUR"), Some("USD")].into_iter().zip(controls) {
             let query = query("A", x, level);
             let from_object = curve.value(crate::js_object(&query)).expect("an object");
             let from_text = curve.value(JsValue::from(query.to_string())).expect("text");
@@ -409,12 +449,7 @@ fn publish_returns_the_curve_the_rust_crate_publishes() {
                     .value(&typed::<CurveQuery>(&query))
                     .expect("the Rust value")
             );
-            let offset = match level {
-                Some("EUR") => 4.0,
-                Some(_) => -4.0,
-                None => 0.0,
-            };
-            assert!((from_object - (50.0 + 2.0 * x.clamp(1.0, 10.0) + offset)).abs() < 1e-9);
+            assert!((from_object - control).abs() < 1e-9);
             if let Some(level) = level {
                 let row = json!({
                     "row_count": 1,
@@ -425,6 +460,7 @@ fn publish_returns_the_curve_the_rust_crate_publishes() {
                     ]
                 });
                 let predicted = model.predict(crate::js_object(&row)).expect("predict");
+                check_grid(&predicted, &[control]);
                 assert!((from_object - predicted[0]).abs() < 1e-11);
             }
         }

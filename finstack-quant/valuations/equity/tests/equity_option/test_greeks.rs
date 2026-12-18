@@ -115,7 +115,7 @@ fn test_put_delta_always_negative() {
 }
 
 #[test]
-fn test_itm_call_delta_approaches_one() {
+fn test_itm_call_delta_in_contract_units() {
     let as_of = date!(2024 - 01 - 01);
     let expiry = date!(2025 - 01 - 01);
     let strike = 80.0;
@@ -134,10 +134,8 @@ fn test_itm_call_delta_approaches_one() {
         .unwrap();
 
     let delta = *result.measures.get("delta").unwrap();
-    let delta_per_share = delta / 100.0; // Normalize by contract size
-
-    // Deep ITM call delta should be high (approaching 1.0 per share)
-    in_range(delta_per_share, 0.75, 1.0, "Deep ITM call delta per share");
+    // QuantLib 1.43 BlackCalculator. Delta in shares per 100-share contract.
+    approx_eq(delta, 88.81596322872811, 1e-9, "ITM call delta");
 }
 
 #[test]
@@ -160,10 +158,8 @@ fn test_otm_call_delta_approaches_zero() {
         .unwrap();
 
     let delta = *result.measures.get("delta").unwrap();
-    let delta_per_share = delta / 100.0;
-
-    // OTM call delta should be low
-    in_range(delta_per_share, 0.0, 0.35, "OTM call delta per share");
+    // QuantLib 1.43 BlackCalculator, 366 ACT/365F days.
+    approx_eq(delta, 23.496975038245093, 1e-9, "OTM call delta");
 }
 
 #[test]
@@ -450,12 +446,10 @@ fn theta_horizon_follows_theta_period() {
         .expect("weekly theta");
     assert_eq!(weekly.metric(MetricId::ThetaPeriodDays), Some(7.0));
     let weekly_theta = weekly.metric(MetricId::Theta).expect("weekly theta");
-    in_range(
-        weekly_theta / daily_theta,
-        5.0,
-        9.0,
-        "one-week theta vs one-day theta",
-    );
+    // QuantLib 1.43 BlackCalculator. One calendar day of analytic decay
+    // and the ACT/365F seven-day held-market roll, USD per contract.
+    approx_eq(daily_theta, -1.9844368057267676, 1e-8, "daily theta");
+    approx_eq(weekly_theta, -13.940415257714456, 1e-8, "weekly theta");
 }
 
 #[test]
@@ -624,25 +618,17 @@ fn test_all_greeks_computed_together() {
         )
         .unwrap();
 
-    // Verify all Greeks are present
-    assert!(result.measures.contains_key("delta"));
-    assert!(result.measures.contains_key("gamma"));
-    assert!(result.measures.contains_key("vega"));
-    assert!(result.measures.contains_key("theta"));
-    assert!(result.measures.contains_key("rho"));
-
-    // Verify signs
-    let delta = *result.measures.get("delta").unwrap();
-    let gamma = *result.measures.get("gamma").unwrap();
-    let vega = *result.measures.get("vega").unwrap();
-    let theta = *result.measures.get("theta").unwrap();
-    let rho = *result.measures.get("rho").unwrap();
-
-    assert!(delta > 0.0, "Call delta should be positive");
-    assert!(gamma > 0.0, "Gamma should be positive");
-    assert!(vega > 0.0, "Vega should be positive");
-    assert!(theta < 0.0, "Theta should be negative for long option");
-    assert!(rho > 0.0, "Call rho should be positive");
+    // QuantLib 1.43 BlackCalculator on 100 shares. Vega is per volatility
+    // point, theta per calendar day and rho per basis point.
+    for (id, expected) in [
+        (MetricId::Delta, 62.75778113235049),
+        (MetricId::Gamma, 1.5113913436633768),
+        (MetricId::Vega, 37.888303546629864),
+        (MetricId::Theta, -1.9844368057267674),
+        (MetricId::Rho, 0.5054001531262484),
+    ] {
+        approx_eq(result.measures[&id], expected, 1e-8, id.as_str());
+    }
 }
 
 /// The native `OptionGreeksProvider` rho reports currency per 1bp, the same unit as the `rho`

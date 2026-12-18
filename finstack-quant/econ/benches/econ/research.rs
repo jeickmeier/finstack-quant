@@ -54,7 +54,7 @@ pub(super) fn stages(c: &mut Criterion) {
     measure(c, "penalized", path, econ::penalized, |fit| {
         assert_eq!(fit.splits.refit.len(), 240);
         assert_eq!(fit.selected, 1);
-        assert!((fit.model.coefficients[0] - 29. / 11.).abs() < 1e-9);
+        assert!((fit.model.coefficients[0] - 2.6363636363636362).abs() < 1e-9);
     });
 
     #[derive(serde::Deserialize)]
@@ -70,7 +70,8 @@ pub(super) fn stages(c: &mut Criterion) {
         econ::event_study,
         |fit| {
             assert_eq!(fit.matched, 6);
-            assert!(fit.mean_car.is_some_and(f64::is_finite));
+            // NumPy OLS on each 50-session estimation window, three-session CAR.
+            assert!((fit.mean_car.unwrap() + 0.0013146061896885978).abs() < 1e-12);
         },
     );
 
@@ -85,7 +86,9 @@ pub(super) fn stages(c: &mut Criterion) {
     }
     measure(c, "mixed_effects", peers, econ::mixed_effects, |fit| {
         assert_eq!(fit.random.effects.len(), 240);
-        assert!(fit.random.issuer_variance > 0.);
+        // Balanced REML, 240 two-observation groups with means 2 or 6.
+        assert!((fit.random.issuer_variance - 3.01673640167364).abs() < 1e-6);
+        assert!((fit.random.residual_variance - 2.).abs() < 1e-6);
     });
 
     let mut loans: econ::CompetingRisksSpec = example("competing_risks");
@@ -99,7 +102,8 @@ pub(super) fn stages(c: &mut Criterion) {
     }
     measure(c, "competing_risks", loans, econ::competing_risks, |fit| {
         assert_eq!(fit.counts, [200, 80, 80]);
-        assert!(fit.log_likelihood.is_finite());
+        // Intercept-only multinomial log likelihood at counts 200, 80, 80.
+        assert!((fit.log_likelihood + 358.20971646462766).abs() < 1e-9);
     });
 
     measure(
@@ -109,11 +113,9 @@ pub(super) fn stages(c: &mut Criterion) {
         econ::panel_projection,
         |fit| {
             assert_eq!(fit.responses.len(), 2);
-            assert!(
-                fit.responses
-                    .iter()
-                    .all(|r| r.effect.is_some_and(f64::is_finite))
-            );
+            // Explicit issuer dummy regressions in tests/golden/projection.R.
+            assert!((fit.responses[0].effect.unwrap() + 0.3683322537672783).abs() < 1e-10);
+            assert!((fit.responses[1].effect.unwrap() + 0.04435630973847929).abs() < 1e-10);
         },
     );
 
@@ -124,7 +126,8 @@ pub(super) fn stages(c: &mut Criterion) {
         econ::dynamic_factor,
         |fit| {
             assert_eq!(fit.filtered.len(), 18);
-            assert!(fit.log_likelihood.is_finite());
+            // Dense Gaussian conditioning in tests/golden/factors.R.
+            assert!((fit.log_likelihood + 78.69745291593458).abs() < 1e-8);
         },
     );
 
@@ -138,6 +141,9 @@ pub(super) fn stages(c: &mut Criterion) {
         econ::dynamic_regression,
         |fit| {
             assert_eq!(fit.predicted.len(), 180);
+            // Scalar random walk with a missing third measurement each cycle.
+            assert!((fit.variance[179] - 7.315911776868223).abs() < 1e-10);
+            assert!((fit.predicted[179] - 5.653748194867945).abs() < 1e-10);
             assert!(fit.variance.iter().all(|&v| v.is_finite() && v > 0.));
         },
     );
@@ -145,6 +151,11 @@ pub(super) fn stages(c: &mut Criterion) {
     let mut posterior: econ::BvarSpec = example("bvar");
     posterior.draws = 256;
     measure(c, "bvar", posterior, econ::bvar, |fit| {
+        // tests/golden/bayesian.R, Student posterior means with five
+        // simulation standard errors for 256 independent trajectories.
+        assert!((fit.forecasts[0].unwrap() - 6.2518736341578975).abs() < 0.542);
+        assert!((fit.forecasts[1].unwrap() - 18.268731167148996).abs() < 2.984);
+        assert!((fit.log_score.unwrap() + 10.92411022911082).abs() < 1e-9);
         assert_eq!(fit.forecasts.len(), 4);
         assert!(fit.forecasts.iter().all(|v| v.is_some_and(f64::is_finite)));
         assert!(fit.forecast_unavailable.iter().all(Option::is_none));

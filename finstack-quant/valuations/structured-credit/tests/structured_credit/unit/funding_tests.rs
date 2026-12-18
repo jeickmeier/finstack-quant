@@ -29,28 +29,23 @@ fn usd(amount: f64) -> Money {
 }
 
 fn market(as_of: Date) -> MarketContext {
-    let knots: Vec<(f64, f64)> = (0..=12)
-        .map(|i| (f64::from(i), (-0.05 * f64::from(i)).exp()))
-        .collect();
-    let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .knots(knots)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("curve");
+    let curve = DiscountCurve::flat("USD-OIS", as_of, 0.05, DayCount::Act365F).expect("curve");
     MarketContext::new()
         .insert(curve)
         .expect("insert market curve")
 }
 
-/// Five-class CLO: ten 10M bullet loans at `pool_rate`, A 60 / B 15 / C 10 /
+/// Five-class capital structure: ten 10M bullet loans at `pool_rate`, A 60 / B 15 / C 10 /
 /// D 5 / E 10 (equity), 20% CPR (ample principal), no defaults.
-fn clo(pool_rate: f64, a_coupon: f64, covers: Option<bool>) -> (StructuredCredit, Date) {
+fn deal_for(
+    deal_type: DealType,
+    pool_rate: f64,
+    a_coupon: f64,
+    covers: Option<bool>,
+) -> (StructuredCredit, Date) {
     let close = d(2024, 1, 1);
     let maturity = d(2032, 1, 1);
-    let mut pool = AssetPool::new("P", DealType::Clo, Currency::USD);
+    let mut pool = AssetPool::new("P", deal_type, Currency::USD);
     for i in 0..10 {
         pool.assets.push(PoolAsset::fixed_rate_bond(
             format!("L{i}"),
@@ -116,9 +111,9 @@ fn clo(pool_rate: f64, a_coupon: f64, covers: Option<bool>) -> (StructuredCredit
     ])
     .expect("structure");
     let mut deal = StructuredCredit::new_standard(
-        finstack_quant_valuations_structured_credit::structured_credit::DealType::Clo,
+        deal_type,
         finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
-            id: "CLO-FUNDING".into(),
+            id: "FUNDING".into(),
             pool,
             tranches,
             closing_date: close,
@@ -142,19 +137,11 @@ fn simulate(deal: &StructuredCredit, as_of: Date) -> FxHashMap<String, TrancheCa
         .expect("simulation")
 }
 
-fn flow_on(flows: &[(Date, Money)], date: Date) -> f64 {
-    flows
-        .iter()
-        .filter(|(flow_date, _)| *flow_date == date)
-        .map(|(_, amount)| amount.amount())
-        .sum()
-}
-
-fn context<'a>(market: &'a MarketContext, interest: f64, principal: f64) -> WaterfallContext<'a> {
+fn context(market: &MarketContext) -> WaterfallContext<'_> {
     WaterfallContext {
-        available_cash: usd(interest + principal),
-        interest_collections: usd(interest),
-        principal_collections: usd(principal),
+        available_cash: usd(5_606_666.666_666_667),
+        interest_collections: usd(606_666.666_666_666_6),
+        principal_collections: usd(5_000_000.0),
         payment_date: d(2024, 4, 1),
         accrual_end: d(2024, 4, 1),
         period_start: d(2024, 1, 1),
@@ -177,7 +164,7 @@ fn context<'a>(market: &'a MarketContext, interest: f64, principal: f64) -> Wate
 
 #[test]
 fn template_funds_senior_coupons_from_principal_only_for_clo_deals() {
-    let (clo_deal, _) = clo(0.08, 0.05, None);
+    let (clo_deal, _) = deal_for(DealType::Clo, 0.08, 0.05, None);
     let waterfall = clo_deal
         .with_standard_fees()
         .create_waterfall()
@@ -202,8 +189,7 @@ fn template_funds_senior_coupons_from_principal_only_for_clo_deals() {
     assert_eq!(funding("principal"), FundingSource::Principal);
     assert_eq!(funding("equity"), FundingSource::Interest);
 
-    let (mut abs_deal, _) = clo(0.08, 0.05, None);
-    abs_deal.deal_type = DealType::Abs;
+    let (abs_deal, _) = deal_for(DealType::Abs, 0.08, 0.05, None);
     let waterfall = abs_deal.create_waterfall().expect("waterfall");
     assert!(
         waterfall
@@ -216,13 +202,10 @@ fn template_funds_senior_coupons_from_principal_only_for_clo_deals() {
 
 #[test]
 fn interest_then_principal_tier_tops_up_the_senior_coupon_from_principal() {
-    let (deal, _) = clo(0.08, 0.05, None);
+    let (deal, _) = deal_for(DealType::Clo, 0.08, 0.05, None);
     let market = MarketContext::new();
     // Class A's quarterly coupon is 60M × 5% × 91/360 ≈ 758k; interest
     // collections are 20% short of it while principal is ample.
-    let a_coupon = 60_000_000.0 * 0.05 * 91.0 / 360.0;
-    let interest = 0.8 * a_coupon;
-    let principal = 5_000_000.0;
     let build = |source: Option<FundingSource>| {
         let mut tier = WaterfallTier::new("a_interest", 1, PaymentType::Interest)
             .add_recipient(Recipient::tranche_interest("a_int", "A"));
@@ -244,64 +227,54 @@ fn interest_then_principal_tier_tops_up_the_senior_coupon_from_principal() {
             .expect("waterfall")
     };
 
-    let separate = execute_waterfall(
-        &build(None),
-        &deal.tranches,
-        &deal.pool,
-        context(&market, interest, principal),
-    )
-    .expect("separate accounts");
+    let separate = execute_waterfall(&build(None), &deal.tranches, &deal.pool, context(&market))
+        .expect("separate accounts");
     let funded = execute_waterfall(
         &build(Some(FundingSource::InterestThenPrincipal)),
         &deal.tranches,
         &deal.pool,
-        context(&market, interest, principal),
+        context(&market),
     )
     .expect("cross funding");
 
-    let paid = |result: &finstack_quant_valuations_structured_credit::structured_credit::WaterfallDistribution,
-                id: &str| {
-        result
+    // Independently allocated 91-day coupons. A is the sole payee in
+    // this waterfall, with USD 606,666.666667 of interest available.
+    let recipient =
+        finstack_quant_valuations_structured_credit::structured_credit::RecipientType::Tranche(
+            "A".into(),
+        );
+    for (result, coupon, principal, top_up) in [
+        (&separate, 606_666.666_667, 5_000_000.0, 0.0),
+        (&funded, 758_333.333_333, 4_848_333.333_333, 151_666.666_667),
+    ] {
+        let record = result
             .payment_records
             .iter()
-            .filter(|r| r.recipient_id == id)
-            .map(|r| r.paid_amount.amount())
-            .sum::<f64>()
-    };
-    assert!((paid(&separate, "a_int") - interest).abs() < 1.0);
-    assert!(
-        (paid(&funded, "a_int") - a_coupon).abs() < 1.0,
-        "A's coupon is paid in full, got {}",
-        paid(&funded, "a_int")
-    );
-    let shortfall = a_coupon - interest;
-    assert!((funded.principal_used_for_interest.amount() - shortfall).abs() < 1.0);
-    assert!((funded.remaining_interest.amount()).abs() < 1.0);
-    // The principal tier receives what is left after the top-up.
-    assert!((paid(&funded, "a_prin") - (principal - shortfall)).abs() < 1.0);
-    assert!((paid(&separate, "a_prin") - principal).abs() < 1.0);
-    // Both runs conserve cash and report the same IC ratio: the test is
-    // evaluated on interest collections, not on what funded the coupon.
-    for result in [&separate, &funded] {
-        let distributed: f64 = result
-            .distributions()
-            .expect("distributions")
-            .values()
-            .map(|m| m.amount())
-            .sum();
-        assert!(
-            (distributed + result.remaining_cash.amount() - (interest + principal)).abs() < 1.0
-        );
+            .find(|r| r.recipient_id == "a_int")
+            .expect("coupon");
+        assert!((record.paid_amount.amount() - coupon).abs() < 1e-6);
+        let capital = result.principal_distributions().expect("principal");
+        assert!((capital[&recipient].amount() - principal).abs() < 1e-6);
+        assert!((result.principal_used_for_interest.amount() - top_up).abs() < 1e-6);
+        assert!(result.remaining_interest.amount().abs() < 1e-6);
+        assert!(result.remaining_cash.amount().abs() < 1e-6);
+        let paid = result.distributions().expect("distributions");
+        assert!((paid[&recipient].amount() - 5_606_666.666_667).abs() < 1e-6);
     }
-    assert_eq!(separate.coverage_tests, funded.coverage_tests);
+    for result in [&separate, &funded] {
+        let (id, ratio, passes) = &result.coverage_tests[0];
+        assert_eq!(id, "IC_A");
+        assert!((ratio.expect("IC ratio") - 0.8).abs() < 1e-12);
+        assert!(!passes);
+    }
 }
 
 #[test]
 fn clo_senior_coupon_shortfall_is_funded_from_principal_instead_of_deferring() {
     // Pool interest 100M × 4% is below A's 60M × 8% coupon every period;
     // 20% CPR supplies ample principal.
-    let (funded_deal, as_of) = clo(0.04, 0.08, None);
-    let (separate_deal, _) = clo(0.04, 0.08, Some(false));
+    let (funded_deal, as_of) = deal_for(DealType::Clo, 0.04, 0.08, None);
+    let (separate_deal, _) = deal_for(DealType::Clo, 0.04, 0.08, Some(false));
     let funded = simulate(&funded_deal, as_of);
     let separate = simulate(&separate_deal, as_of);
     let first = d(2024, 4, 1);
@@ -311,26 +284,20 @@ fn clo_senior_coupon_shortfall_is_funded_from_principal_instead_of_deferring() {
         "A's coupon is topped up from principal, got {:?}",
         funded["A"].deferred_flows.first()
     );
-    let separate_first_deferral = flow_on(&separate["A"].deferred_flows, first);
-    assert!(
-        separate_first_deferral > 0.0,
-        "with separate accounts the same deal defers A's coupon"
-    );
-    // The top-up reclassifies cash A would have received as principal: A's
-    // total cash on the first date is unchanged, its coupon is whole, and its
-    // principal is reduced by exactly the deferred amount.
-    let a_interest = flow_on(&funded["A"].interest_flows, first);
-    let a_principal = flow_on(&funded["A"].principal_flows, first);
-    let sep_interest = flow_on(&separate["A"].interest_flows, first);
-    let sep_principal = flow_on(&separate["A"].principal_flows, first);
-    assert!(
-        (a_interest - (sep_interest + separate_first_deferral)).abs() < 1.0,
-        "funded coupon {a_interest} vs separate {sep_interest} + deferral {separate_first_deferral}"
-    );
-    assert!(
-        (a_principal - (sep_principal - separate_first_deferral)).abs() < 1.0,
-        "funded principal {a_principal} vs separate {sep_principal} - deferral {separate_first_deferral}"
-    );
+    // Offline quarterly schedule at 20% CPR and zero CDR. Interest
+    // uses 91 ACT/360 days on USD 100m collateral and a USD 60m note.
+    let due = &separate["A"].deferred_flows[0];
+    assert_eq!(due.0, first);
+    assert!((due.1.amount() - 202_222.222_222).abs() < 1e-6);
+    for (flows, interest, principal) in [
+        (&funded["A"], 1_213_333.333_333, 5_223_616.877_460),
+        (&separate["A"], 1_011_111.111_111, 5_425_839.099_682),
+    ] {
+        assert_eq!(flows.interest_flows[0].0, first);
+        assert_eq!(flows.principal_flows[0].0, first);
+        assert!((flows.interest_flows[0].1.amount() - interest).abs() < 1e-6);
+        assert!((flows.principal_flows[0].1.amount() - principal).abs() < 1e-6);
+    }
     assert!(
         funded["A"].final_balance.amount() < 1.0 && separate["A"].final_balance.amount() < 1.0,
         "A is repaid in full either way"

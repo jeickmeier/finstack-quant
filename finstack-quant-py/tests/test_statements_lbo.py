@@ -312,7 +312,7 @@ def test_the_lbo_arm_runs_the_lbo_model_check_suite_on_taxonomy_ids() -> None:
     assert by_id["coverage_floor"]["outcome"] == "incomplete"
     assert by_id["coverage_floor"]["findings"][0]["nodes"] == ["interest_expense"]
     assert by_id["fcf_sign"]["outcome"] == "unevaluated"
-    assert result.exit.sized_moic == pytest.approx(880 / 310)
+    assert result.exit.sized_moic == pytest.approx(2.838709677419355)
 
 
 def test_a_typed_check_policy_may_sit_in_place_of_its_dict_and_json_text_is_refused() -> None:
@@ -325,7 +325,8 @@ def test_a_typed_check_policy_may_sit_in_place_of_its_dict_and_json_text_is_refu
     )
     typed = evaluate_lbo(model, LboRequest(**document))
     assert json.loads(typed.checks.to_json()) == json.loads(from_dict.checks.to_json())
-    assert typed.exit.sized_moic == from_dict.exit.sized_moic
+    assert from_dict.exit.sized_moic == pytest.approx(2.838709677419355)
+    assert typed.exit.sized_moic == pytest.approx(2.838709677419355)
 
     # JSON text is refused; its `json.loads` form is the dict.
     checks_text = json.dumps(INPUTS["lbo_checked_request"]["checks"])
@@ -364,7 +365,7 @@ def test_lbo_tables_and_nested_inputs_preserve_exact_wire_evidence() -> None:
     assert rows["required_sponsor_cash"] == {
         "date": "2025-12-31",
         "measure": "required_sponsor_cash",
-        "amount": str(result.funding.required_sponsor_cash.amount_decimal),
+        "amount": "320",
         "currency": "USD",
         "multiple": None,
         "rate": None,
@@ -374,6 +375,8 @@ def test_lbo_tables_and_nested_inputs_preserve_exact_wire_evidence() -> None:
     assert rows["sized_moic"]["multiple"] == 2.125
     assert rows["funded_irr"]["rate"] is None
     assert rows["sized_irr"]["rate"] is not None
-    assert rows["sized_irr"]["rate"] == pytest.approx(result.exit.sized_irr)
+    # ACT/365F annual yield for USD 320 invested 1,096 days before USD 680 exits.
+    assert result.exit.sized_irr == pytest.approx(0.28534609681709035, abs=1e-10)
+    assert rows["sized_irr"]["rate"] == pytest.approx(0.28534609681709035, abs=1e-10)
     restored = pickle.loads(pickle.dumps(result.funding))  # noqa: S301 - own serialized result
     assert restored.to_json() == result.funding.to_json()

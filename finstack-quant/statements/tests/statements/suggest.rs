@@ -25,7 +25,8 @@ fn suggest_label(taxonomy: &Taxonomy, label: &str) -> RowSuggestion {
 }
 
 /// A suggestion as the golden file records it: the proposal, or the ranked
-/// candidates with their scores to two places when nothing is proposed.
+/// candidates with their raw Jaccard scores. Two common tokens in a union
+/// of three are recorded as the nearest f64 to 2/3.
 fn golden_entry(label: &str, suggestion: &RowSuggestion) -> serde_json::Value {
     let mut entry = serde_json::json!({ "label": label, "status": suggestion.status });
     match &suggestion.to {
@@ -35,9 +36,7 @@ fn golden_entry(label: &str, suggestion: &RowSuggestion) -> serde_json::Value {
             entry["candidates"] = suggestion
                 .candidates
                 .iter()
-                .map(|candidate| {
-                    serde_json::json!([candidate.item, (candidate.score * 100.0).round() / 100.0])
-                })
+                .map(|candidate| serde_json::json!([candidate.item, candidate.score]))
                 .collect();
         }
     }

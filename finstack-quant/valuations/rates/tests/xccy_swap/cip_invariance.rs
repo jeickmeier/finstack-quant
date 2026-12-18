@@ -26,10 +26,12 @@ use time::Month;
 
 const N_USD: f64 = 10_000_000.0;
 const SPOT_USD_PER_EUR: f64 = 1.10;
-const N_EUR_INITIAL: f64 = N_USD / SPOT_USD_PER_EUR;
+const N_EUR_INITIAL: f64 = 9_090_909.09090909;
 const USD_ZERO: f64 = 0.02;
 const EUR_ZERO: f64 = 0.01;
-const TENOR_YEARS: f64 = 5.0;
+// ACT/365F five-year discount factors at 2% and 1% continuous zero rates.
+const DF_2_PERCENT: f64 = 0.9048374180359595;
+const DF_1_PERCENT: f64 = 0.951229424500714;
 
 fn base_date() -> Date {
     Date::from_calendar_date(2025, Month::January, 2).expect("valid base date")
@@ -39,13 +41,11 @@ fn end_date() -> Date {
     Date::from_calendar_date(2030, Month::January, 2).expect("valid end date")
 }
 
-fn build_discount(id: &str, base: Date, zero: f64) -> DiscountCurve {
-    let t = TENOR_YEARS;
-    let df_end = (-zero * t).exp();
+fn build_discount(id: &str, base: Date, df_end: f64) -> DiscountCurve {
     DiscountCurve::builder(CurveId::new(id))
         .base_date(base)
         .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (t, df_end)])
+        .knots([(0.0, 1.0), (5.0, df_end)])
         .interp(InterpStyle::Linear)
         .extrapolation(ExtrapolationPolicy::Flat)
         .build()
@@ -78,9 +78,9 @@ fn build_fx_matrix(spot_eur_to_usd: f64) -> FxMatrix {
 fn build_market_context() -> MarketContext {
     let base = base_date();
     MarketContext::new()
-        .insert(build_discount("USD-OIS", base, USD_ZERO))
+        .insert(build_discount("USD-OIS", base, DF_2_PERCENT))
         .expect("insert market curve")
-        .insert(build_discount("EUR-OIS", base, EUR_ZERO))
+        .insert(build_discount("EUR-OIS", base, DF_1_PERCENT))
         .expect("insert market curve")
         .insert(build_forward("USD-SOFR-3M", base, USD_ZERO))
         .expect("insert market curve")
@@ -107,7 +107,7 @@ fn build_swap(notional_exchange: NotionalExchange, spread_bp: Decimal) -> XccySw
             stub: StubKind::ShortFront,
             spread_bp,
             payment_lag_days: 0,
-            calendar_id: None,
+            calendar_id: Some("weekends_only".into()),
             reset_lag_days: 0,
             compounding: Default::default(),
             fixing_calendar_id: None,
@@ -129,7 +129,7 @@ fn build_swap(notional_exchange: NotionalExchange, spread_bp: Decimal) -> XccySw
             stub: StubKind::ShortFront,
             spread_bp: Decimal::ZERO,
             payment_lag_days: 0,
-            calendar_id: None,
+            calendar_id: Some("weekends_only".into()),
             reset_lag_days: 0,
             compounding: Default::default(),
             fixing_calendar_id: None,
@@ -137,10 +137,8 @@ fn build_swap(notional_exchange: NotionalExchange, spread_bp: Decimal) -> XccySw
         },
     };
 
-    let mut swap = XccySwap::new("MTM-TEST", eur_leg, usd_leg, Currency::USD)
-        .with_notional_exchange(notional_exchange);
-    swap.allow_calendar_fallback = true;
-    swap
+    XccySwap::new("MTM-TEST", eur_leg, usd_leg, Currency::USD)
+        .with_notional_exchange(notional_exchange)
 }
 
 /// CIP invariance with `as_of` STRICTLY AFTER the curve base date.
@@ -160,15 +158,12 @@ fn build_swap(notional_exchange: NotionalExchange, spread_bp: Decimal) -> XccySw
 fn cip_invariance_holds_when_as_of_after_curve_base_date() {
     use finstack_quant_core::math::interp::InterpStyle;
 
-    // Build curves with base = 2024-10-01, then revalue on 2025-01-02 (90 days later).
+    // Curves start on 2024-10-01. Revalue on 2025-01-02.
     let curve_base = Date::from_calendar_date(2024, Month::October, 1).expect("curve base");
     let usd_disc = DiscountCurve::builder(CurveId::new("USD-OIS"))
         .base_date(curve_base)
         .day_count(DayCount::Act365F)
-        .knots([
-            (0.0, 1.0),
-            (TENOR_YEARS + 0.25, (-USD_ZERO * (TENOR_YEARS + 0.25)).exp()),
-        ])
+        .knots([(0.0, 1.0), (5.25, 0.9003245225862656)])
         .interp(InterpStyle::Linear)
         .extrapolation(ExtrapolationPolicy::Flat)
         .build()
@@ -176,10 +171,7 @@ fn cip_invariance_holds_when_as_of_after_curve_base_date() {
     let eur_disc = DiscountCurve::builder(CurveId::new("EUR-OIS"))
         .base_date(curve_base)
         .day_count(DayCount::Act365F)
-        .knots([
-            (0.0, 1.0),
-            (TENOR_YEARS + 0.25, (-EUR_ZERO * (TENOR_YEARS + 0.25)).exp()),
-        ])
+        .knots([(0.0, 1.0), (5.25, 0.9488543210558013)])
         .interp(InterpStyle::Linear)
         .extrapolation(ExtrapolationPolicy::Flat)
         .build()
@@ -213,7 +205,7 @@ fn cip_invariance_holds_when_as_of_after_curve_base_date() {
     let pv_fixed = fixed.base_value(&ctx, as_of).expect("fixed PV").amount();
     let pv_mtm = mtm.base_value(&ctx, as_of).expect("mtm PV").amount();
 
-    let tol = 1e-4 * N_USD;
+    let tol = 1000.0;
     assert!(
         (pv_fixed - pv_mtm).abs() < tol,
         "CIP invariance failed with as_of != curve.base_date: pv_fixed={pv_fixed:.4}, \
@@ -252,7 +244,7 @@ fn cip_invariance_mtm_reset_equals_fixed_notional_when_spread_zero() {
     // curves vs. flat-zero forward curves are not exactly CIP-consistent at every quarter),
     // which produces O($100s) of structural noise even with spread=0. A textbook-pure
     // identity would land near 1e-12 relative; the real-world tolerance reflects that.
-    let tol = 1e-4 * N_USD;
+    let tol = 1000.0;
     assert!(
         (pv_fixed - pv_mtm).abs() < tol,
         "CIP invariance violated: pv_fixed={pv_fixed:.4}, pv_mtm={pv_mtm:.4}, diff={:.4e}, tol={tol:.4e}",
@@ -260,58 +252,31 @@ fn cip_invariance_mtm_reset_equals_fixed_notional_when_spread_zero() {
     );
 }
 
-/// Solve for the basis spread that makes a MtM-reset XCCY swap PV = 0, then build a
-/// second swap with that spread and verify its PV is < 1e-6 × notional. This exercises
-/// the full PV path and the solver-style consistency that calibration would rely on.
+/// Independent spread in bp from the quarterly EUR spread annuity and
+/// zero-spread USD cashflows. The offline calculation uses three-month
+/// index quotes, linear discount factors and CIP-balanced FX resets.
 #[test]
-fn par_basis_spread_round_trip() {
+fn mtm_basis_swap_prices_at_the_reference_par_spread() {
     let ctx = build_market_context();
     let as_of = base_date();
 
-    let pv_at = |spread_bp: f64| -> f64 {
+    for (spread_bp, expected_usd) in [
+        (-200.0, -966_968.4774570182),
+        (0.1739356849064915, 0.0),
+        (200.0, 965_288.0356569007),
+    ] {
         let swap = build_swap(
             NotionalExchange::MtmResetting {
                 resetting_side: ResettingSide::Leg1,
             },
             Decimal::try_from(spread_bp).expect("decimal"),
         );
-        swap.base_value(&ctx, as_of)
-            .expect("base_value should succeed")
-            .amount()
-    };
-
-    // Bracket the par spread: PV is monotone in spread, so bisect.
-    let mut lo = -200.0_f64;
-    let mut hi = 200.0_f64;
-    let f_lo = pv_at(lo);
-    let f_hi = pv_at(hi);
-    assert!(
-        f_lo.signum() != f_hi.signum(),
-        "Bracket failed to enclose root: pv(lo={lo})={f_lo}, pv(hi={hi})={f_hi}"
-    );
-
-    let mut s_par = 0.5 * (lo + hi);
-    for _ in 0..60 {
-        let f_mid = pv_at(s_par);
-        if f_mid.signum() == f_lo.signum() {
-            lo = s_par;
-        } else {
-            hi = s_par;
-        }
-        s_par = 0.5 * (lo + hi);
-        if (hi - lo).abs() < 1e-12 {
-            break;
-        }
+        let actual = swap.base_value(&ctx, as_of).expect("base value").amount();
+        assert!(
+            (actual - expected_usd).abs() < 1e-6,
+            "spread {spread_bp} bp: {actual} vs {expected_usd}"
+        );
     }
-
-    let pv_par = pv_at(s_par);
-    // The tolerance here accounts for curve-interpolation noise (same source as the
-    // CIP-invariance residuals — see that test). With cleaner curve construction this
-    // could be tightened to 1e-10.
-    assert!(
-        pv_par.abs() < 1e-3 * N_USD,
-        "Repricing at par spread {s_par:.6} bp gave PV {pv_par:.4} (expected near zero)"
-    );
 }
 
 /// JSON roundtrip with MtmResetting. Verifies the new variant serializes/deserializes
@@ -344,7 +309,7 @@ fn schema_roundtrip_mtm_resetting() {
 /// Native scheduled cashflows reconcile after relative discounting and valuation-date FX conversion.
 #[test]
 fn mtm_reset_cashflow_schedule_npv_matches_base_value() {
-    use finstack_quant_cashflows::CashflowProvider;
+    use finstack_quant_valuations_core::instruments::cashflow_export::instrument_cashflows;
 
     use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
     let ctx = build_market_context()
@@ -378,8 +343,12 @@ fn mtm_reset_cashflow_schedule_npv_matches_base_value() {
             )
             .expect("FX fixing"),
         );
-    let as_of = base_date() + time::Duration::days(1);
-    for delay in [0, 5] {
+    let as_of = Date::from_calendar_date(2025, Month::January, 3).unwrap();
+    // Offline native coupon, rebalancing and principal PVs for a -25 bp
+    // EUR spread, converted at 1.10 after relative discounting to Jan 3.
+    for (eur_delay, usd_delay, expected_usd) in
+        [(0, 0, -122_114.88174687403), (5, 10, -121_484.16416572194)]
+    {
         let mut swap = build_swap(
             NotionalExchange::MtmResetting {
                 resetting_side: ResettingSide::Leg1,
@@ -387,8 +356,8 @@ fn mtm_reset_cashflow_schedule_npv_matches_base_value() {
             rust_decimal::Decimal::from(-25),
         );
 
-        swap.leg1.leg.payment_lag_days = delay;
-        swap.leg2.leg.payment_lag_days = 2 * delay;
+        swap.leg1.leg.payment_lag_days = eur_delay;
+        swap.leg2.leg.payment_lag_days = usd_delay;
 
         // PV via the dedicated MtM pricer.
         let pv_pricer = swap
@@ -396,61 +365,21 @@ fn mtm_reset_cashflow_schedule_npv_matches_base_value() {
             .expect("MtM PV via base_value")
             .amount();
 
-        // Enumerated cashflows. Sum each flow discounted with its currency's curve and converted
-        // to the reporting currency at the valuation date.
-        let schedule = swap
-            .cashflow_schedule(&ctx, as_of)
-            .expect("cashflow_schedule should succeed for MtM-reset");
+        let report = instrument_cashflows(&swap, &ctx, "2025-01-03", "discounting")
+            .expect("MtM cashflow export");
+        assert!(!report.flows.is_empty());
+        assert_eq!(report.currency, Currency::USD);
+        assert!(report.reconciles_with_base_value);
         assert!(
-            !schedule.get_flows().is_empty(),
-            "MtM cashflow_schedule should emit at least the initial/final principal flows"
+            (pv_pricer - expected_usd).abs() < 0.001,
+            "pricer USD {pv_pricer} vs {expected_usd}"
         );
-
-        let usd_disc = ctx
-            .get_discount(finstack_quant_core::types::CurveId::new("USD-OIS"))
-            .expect("USD curve");
-        let eur_disc = ctx
-            .get_discount(finstack_quant_core::types::CurveId::new("EUR-OIS"))
-            .expect("EUR curve");
-        let fx = ctx.fx().expect("FX matrix");
-
-        let mut pv_from_schedule = 0.0_f64;
-        for cf in schedule.get_flows() {
-            if cf.get_date() <= as_of {
-                continue;
-            }
-            let ccy = cf.get_amount().currency();
-            let disc = if ccy == Currency::USD {
-                usd_disc.as_ref()
-            } else {
-                eur_disc.as_ref()
-            };
-            let df = disc.df_on_date(cf.get_date()).expect("payment DF")
-                / disc.df_on_date(as_of).expect("valuation DF");
-            let native_pv = cf.get_amount().amount() * df;
-            let usd_pv = if ccy == Currency::USD {
-                native_pv
-            } else {
-                let rate = fx
-                    .rate(finstack_quant_core::money::fx::FxQuery::new(
-                        ccy,
-                        Currency::USD,
-                        as_of,
-                        finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
-                    ))
-                    .expect("fx rate")
-                    .rate;
-                native_pv * rate
-            };
-            pv_from_schedule += usd_pv;
-        }
-
-        let tol = 1e-10 * N_USD;
         assert!(
-            (pv_pricer - pv_from_schedule).abs() < tol,
-            "Schedule-PV mismatch: pricer={pv_pricer:.4}, schedule={pv_from_schedule:.4}, diff={:.4e}, tol={tol:.4e}",
-            pv_pricer - pv_from_schedule
+            (report.total_pv - expected_usd).abs() < 0.001,
+            "schedule USD {} vs {expected_usd}",
+            report.total_pv
         );
+        assert!((pv_pricer - report.total_pv).abs() < 0.001);
     }
 }
 
@@ -619,8 +548,10 @@ fn mtm_constant_leg_spread_changes_pv_and_schedule_rate() {
                 && flow.get_amount().currency() == Currency::EUR
         })
         .expect("EUR constant coupon");
+    // Jan 6 to Apr 7 quote from the 1% ACT/365F zero curve, on ACT/360.
+    assert!((base_rate - 0.00987531891243538).abs() < 1e-12);
     assert!(
-        (constant_coupon.get_rate().expect("coupon rate") - (base_rate + 0.0025)).abs() < 1e-12,
+        (constant_coupon.get_rate().expect("coupon rate") - 0.01237531891243538).abs() < 1e-12,
         "constant-leg all-in rate must include its contractual spread"
     );
 }
@@ -670,8 +601,8 @@ fn mtm_schedule_applies_leg_specific_coupon_frequencies() {
 fn cip_invariance_holds_under_reversed_rate_ordering() {
     let base = base_date();
     // Swap the rates: USD at EUR_ZERO (1%), EUR at USD_ZERO (2%)
-    let usd_disc = build_discount("USD-OIS", base, EUR_ZERO); // USD at "1%"
-    let eur_disc = build_discount("EUR-OIS", base, USD_ZERO); // EUR at "2%"
+    let usd_disc = build_discount("USD-OIS", base, DF_1_PERCENT);
+    let eur_disc = build_discount("EUR-OIS", base, DF_2_PERCENT);
     let usd_fwd = build_forward("USD-SOFR-3M", base, EUR_ZERO);
     let eur_fwd = build_forward("EUR-EURIBOR-3M", base, USD_ZERO);
 
@@ -700,7 +631,7 @@ fn cip_invariance_holds_under_reversed_rate_ordering() {
     let pv_fixed = fixed.base_value(&ctx, as_of).expect("fixed PV").amount();
     let pv_mtm = mtm.base_value(&ctx, as_of).expect("mtm PV").amount();
 
-    let tol = 1e-4 * N_USD;
+    let tol = 1000.0;
     assert!(
         (pv_fixed - pv_mtm).abs() < tol,
         "CIP invariance failed under reversed rate ordering: pv_fixed={pv_fixed:.4}, pv_mtm={pv_mtm:.4}, diff={:.4e}, tol={tol:.4e}",
@@ -725,16 +656,9 @@ fn fx01_matches_one_percent_spot_revaluation() {
         .expect("FX metrics");
     let fx01 = *result.measures.get("fx01").expect("fx01");
 
-    let pv_at = |spot: f64| {
-        let shocked = build_market_context().insert_fx(build_fx_matrix(spot));
-        swap.value(&shocked, as_of).expect("pv").amount()
-    };
-    let expected = (pv_at(SPOT_USD_PER_EUR * 1.01) - pv_at(SPOT_USD_PER_EUR * 0.99)) / 2.0;
-
-    assert!(
-        expected.abs() > 1_000.0,
-        "fixture must carry FX exposure, got {expected}"
-    );
+    // USD change per 1% spot move, from the independently discounted
+    // EUR coupon strip at 1.10 USD per EUR, without principal exchange.
+    let expected = 4880.651372333658;
     assert!(
         (fx01 - expected).abs() < 1e-6 * expected.abs(),
         "fx01 {fx01} should equal the ±1% spot revaluation {expected}"

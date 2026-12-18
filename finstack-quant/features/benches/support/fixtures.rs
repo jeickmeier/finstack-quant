@@ -21,8 +21,8 @@ pub const HOT_FACTORS: usize = 3;
 /// Industry-style groups for the grouped cross-section bench.
 pub const HOT_GROUPS: usize = 10;
 
-/// Splitmix64-style iteration mapped into `(-0.02, 0.02)`.
-pub fn synthetic_returns(n: usize, seed: u64) -> Vec<f64> {
+// Seeded uniform samples used only to supply benchmark inputs.
+fn samples(n: usize, seed: u64, center: f64, width: f64) -> Vec<f64> {
     let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
     (0..n)
         .map(|_| {
@@ -31,51 +31,24 @@ pub fn synthetic_returns(n: usize, seed: u64) -> Vec<f64> {
             z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
             z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
             let u = ((z ^ (z >> 31)) as f64) / (u64::MAX as f64);
-            (u - 0.5) * 0.04
+            center + (u - 0.5) * width
         })
         .collect()
 }
 
 /// ISO-8601 calendar days starting at 2020-01-01, one string per observation.
 pub fn iso_dates(n: usize) -> Vec<String> {
-    let mut year = 2020_i32;
-    let mut month = 1_u32;
-    let mut day = 1_u32;
-    let mut dates = Vec::with_capacity(n);
-    for _ in 0..n {
-        dates.push(format!("{year:04}-{month:02}-{day:02}"));
-        day += 1;
-        let dim = days_in_month(year, month);
-        if day > dim {
-            day = 1;
-            month += 1;
-            if month > 12 {
-                month = 1;
-                year += 1;
-            }
-        }
-    }
-    dates
-}
-
-fn days_in_month(year: i32, month: u32) -> u32 {
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if is_leap(year) => 29,
-        _ => 28,
-    }
-}
-
-fn is_leap(year: i32) -> bool {
-    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+    std::iter::successors(Some(time::macros::date!(2020 - 01 - 01)), |d| d.next_day())
+        .take(n)
+        .map(|d| d.to_string())
+        .collect()
 }
 
 /// Date-major research panel consumed by every public features entry point.
 pub struct FeaturePanel {
     /// Row-aligned return-like observations; ~5% missing.
     pub values: Vec<Option<f64>>,
-    /// Compounded positive levels for `drawdown`.
+    /// Positive price observations for `drawdown`.
     pub levels: Vec<Option<f64>>,
     /// Second return column for pairwise rolling stats.
     pub other: Vec<Option<f64>>,
@@ -122,8 +95,10 @@ pub fn feature_panel(n_entities: usize, n_obs: usize, n_factors: usize, seed: u6
         .map(|group| format!("G{group:02}"))
         .collect::<Vec<_>>();
 
-    let returns = synthetic_returns(n_rows, seed);
-    let other_raw = synthetic_returns(n_rows, seed.wrapping_add(1));
+    let returns = samples(n_rows, seed, 0., 0.04);
+    let other_raw = samples(n_rows, seed.wrapping_add(1), 0., 0.04);
+    let prices = samples(n_rows, seed.wrapping_add(2), 100., 20.);
+    let vols = samples(n_rows, seed.wrapping_add(3), 0.02, 0.02);
 
     let mut values = Vec::with_capacity(n_rows);
     let mut levels = Vec::with_capacity(n_rows);
@@ -133,37 +108,32 @@ pub fn feature_panel(n_entities: usize, n_obs: usize, n_factors: usize, seed: u6
     let mut order = Vec::with_capacity(n_rows);
     let mut time_key = Vec::with_capacity(n_rows);
     let mut groups = Vec::with_capacity(n_rows);
-    let mut exposures = vec![Vec::with_capacity(n_rows); n_factors];
-    let mut running_level = vec![100.0; n_entities];
+    // Separate seeded input streams vary within both dates and entities.
+    let mut exposures: Vec<_> = (0..n_factors)
+        .map(|j| {
+            samples(n_rows, 1000 + j as u64, 0., 0.04)
+                .into_iter()
+                .map(Some)
+                .collect::<Vec<_>>()
+        })
+        .collect();
 
     for (obs, date) in dates.iter().enumerate() {
         for name in 0..n_entities {
             let idx = obs * n_entities + name;
             let missing = idx % 20 == 19;
-            let ret = returns[idx];
-            let value = if missing { None } else { Some(ret) };
-            if let Some(r) = value {
-                running_level[name] *= 1.0 + r;
-            }
-            values.push(value);
-            levels.push(if missing {
-                None
-            } else {
-                Some(running_level[name])
-            });
-            other.push(if missing { None } else { Some(other_raw[idx]) });
-            volatility.push(if missing {
-                None
-            } else {
-                Some(0.01 + other_raw[idx].abs())
-            });
+            values.push((!missing).then_some(returns[idx]));
+            levels.push((!missing).then_some(prices[idx]));
+            other.push((!missing).then_some(other_raw[idx]));
+            volatility.push((!missing).then_some(vols[idx]));
             entity.push(entity_ids[name].clone());
             order.push(date.clone());
             time_key.push(date.clone());
             groups.push(group_ids[name % HOT_GROUPS].clone());
-            for (factor, column) in exposures.iter_mut().enumerate() {
-                let loading = entity_loading(name, n_entities, factor, ret);
-                column.push(if missing { None } else { Some(loading) });
+            if missing {
+                for column in &mut exposures {
+                    column[idx] = None;
+                }
             }
         }
     }
@@ -182,12 +152,20 @@ pub fn feature_panel(n_entities: usize, n_obs: usize, n_factors: usize, seed: u6
     }
 }
 
-fn entity_loading(name: usize, n_entities: usize, factor: usize, ret: f64) -> f64 {
-    let size = name as f64 / n_entities as f64;
-    match factor {
-        0 => size,
-        1 => ((name * 7) % n_entities) as f64 / n_entities as f64,
-        _ => 0.25 * ret + 0.1 * ((name * (factor + 3)) % 11) as f64,
+// NumPy least squares with intercept on the first entity's first two
+// complete windows. The absolute tolerance covers double precision SVD noise.
+pub fn check_residuals(panel: &FeaturePanel, params: &Value, controls: [(usize, f64); 2]) {
+    let actual = finstack_quant_features::rolling_regression_residual(
+        &panel.values,
+        &panel.exposures,
+        &panel.entity,
+        &panel.order,
+        Some(params),
+    )
+    .expect("rolling regression");
+    assert_eq!(actual.len(), panel.n_rows);
+    for (idx, target) in controls {
+        assert!((actual[idx].expect("full rank window") - target).abs() < 1e-12);
     }
 }
 

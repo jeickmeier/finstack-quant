@@ -2092,68 +2092,91 @@ mod cds_review_regression_tests {
     fn cds_final_coupon_uses_unadjusted_inclusive_maturity() -> finstack_quant_core::Result<()> {
         // Weekday, Sunday, Saturday and a holiday: payment may roll by
         // different amounts but contractual accrual always adds exactly one day.
-        for (start, end) in [
-            (date!(2025 - 03 - 20), date!(2025 - 06 - 20)),
-            (date!(2026 - 06 - 20), date!(2026 - 09 - 20)),
-            (date!(2025 - 06 - 20), date!(2025 - 09 - 20)),
-            (date!(2025 - 12 - 20), date!(2026 - 06 - 19)),
+        // Inclusive ACT/360 fractions for the final 93, 93, 93 and 92 days.
+        for (start, end, expected) in [
+            (
+                date!(2025 - 03 - 20),
+                date!(2025 - 06 - 20),
+                0.258_333_333_333_333_36,
+            ),
+            (
+                date!(2026 - 06 - 20),
+                date!(2026 - 09 - 20),
+                0.258_333_333_333_333_36,
+            ),
+            (
+                date!(2025 - 06 - 20),
+                date!(2025 - 09 - 20),
+                0.258_333_333_333_333_36,
+            ),
+            (
+                date!(2025 - 12 - 20),
+                date!(2026 - 06 - 19),
+                0.255_555_555_555_555_54,
+            ),
         ] {
             let cds = contract(start, end, CdsValuationConvention::BloombergCdswClean)?;
             let periods = coupon_periods(&cds)?;
             let final_period = periods.last().expect("coupon period");
             assert_eq!(final_period.accrual_end, end);
             assert!(final_period.payment_date >= end);
-            let expected = ((end - final_period.accrual_start).whole_days() + 1) as f64 / 360.0;
             close(coupon_accrual(&cds, final_period)?, expected);
         }
         Ok(())
     }
 
+    // USD 10m at 100 bp, ACT/360 and zero discounting. Dirty omits the
+    // final day (92 days), clean includes it (93 days). Each row lists
+    // premium USD, annuity per bp, annuity per unit spread and buyer PV.
+    const DIRTY_COUPON: (f64, f64, f64, f64) = (
+        25_555.555_555_555_555,
+        2.555_555_555_555_555_4e-5,
+        0.255_555_555_555_555_54,
+        -25_555.555_555_555_555,
+    );
+    const CLEAN_COUPON: (f64, f64, f64, f64) = (
+        25_833.333_333_333_332,
+        2.583_333_333_333_333_2e-5,
+        0.258_333_333_333_333_36,
+        -25_833.333_333_333_332,
+    );
+
     #[test]
     fn cds_unpaid_final_coupon_survives_protection_expiry_and_cache()
     -> finstack_quant_core::Result<()> {
         let start = date!(2025 - 06 - 20);
-        let end = date!(2025 - 09 - 20); // Saturday; payment is Monday September 22.
-        for convention in [
-            CdsValuationConvention::IsdaDirty,
-            CdsValuationConvention::BloombergCdswClean,
+        let end = date!(2025 - 09 - 20); // Saturday. Payment is Monday September 22.
+        for (convention, pending) in [
+            (CdsValuationConvention::IsdaDirty, DIRTY_COUPON),
+            (CdsValuationConvention::BloombergCdswClean, CLEAN_COUPON),
         ] {
             let cds = contract(start, end, convention)?;
-            let expected_days =
-                (end - start).whole_days() + i64::from(convention.uses_clean_price());
-            let expected_coupon = 10_000_000.0 * 0.01 * expected_days as f64 / 360.0;
-            for as_of in [
-                end,
-                date!(2025 - 09 - 21),
-                date!(2025 - 09 - 22),
-                date!(2025 - 09 - 23),
+            let settled = (0.0, 0.0, 0.0, 0.0);
+            for (as_of, (expected, per_bp, annuity, signed)) in [
+                (end, pending),
+                (date!(2025 - 09 - 21), pending),
+                (date!(2025 - 09 - 22), settled),
+                (date!(2025 - 09 - 23), settled),
             ] {
                 for hazard_rate in [0.0, 0.2] {
                     let (disc, surv) = flat_market(as_of, hazard_rate)?;
-                    let expected = if as_of < date!(2025 - 09 - 22) {
-                        expected_coupon
-                    } else {
-                        0.0
-                    };
                     close(pv_protection_leg_raw(&cds, &disc, &surv, as_of)?, 0.0);
                     close(pv_premium_leg_raw(&cds, &disc, &surv, as_of)?, expected);
-                    close(
-                        premium_leg_annuity(&cds, &disc, &surv, as_of, ONE_BASIS_POINT, true)?
-                            * 100.0
-                            * 10_000_000.0,
-                        expected,
+                    // Same USD 1e-7 limit expressed in each native annuity unit.
+                    assert!(
+                        (premium_leg_annuity(&cds, &disc, &surv, as_of, ONE_BASIS_POINT, true)?
+                            - per_bp)
+                            .abs()
+                            < 1e-16
                     );
-                    close(
-                        risky_annuity(&cds, &disc, &surv, as_of)? * 0.01 * 10_000_000.0,
-                        expected,
-                    );
+                    assert!((risky_annuity(&cds, &disc, &surv, as_of)? - annuity).abs() < 1e-12);
                     let market = MarketContext::new()
                         .insert(disc.clone())
                         .expect("insert market curve")
                         .insert(surv.clone())
                         .expect("insert market curve");
                     let cached = PreparedCds::new(&cds, &market, as_of)?.price(&surv)?;
-                    close(cached, -expected);
+                    close(cached, signed);
                     close(cached, npv_full(&cds, &disc, &surv, as_of)?);
                 }
             }
@@ -2174,39 +2197,37 @@ mod cds_review_regression_tests {
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .build()?;
         assert!(surv.sp(5.0)? < crate::constants::credit::SURVIVAL_PROBABILITY_FLOOR);
-        for convention in [
-            CdsValuationConvention::IsdaDirty,
-            CdsValuationConvention::BloombergCdswClean,
-            CdsValuationConvention::BloombergCdswCleanFullPremium,
+        for (convention, pending) in [
+            (CdsValuationConvention::IsdaDirty, DIRTY_COUPON),
+            (CdsValuationConvention::BloombergCdswClean, CLEAN_COUPON),
+            (
+                CdsValuationConvention::BloombergCdswCleanFullPremium,
+                CLEAN_COUPON,
+            ),
         ] {
             let cds = contract(start, end, convention)?;
-            let accrual = ((end - start).whole_days() + i64::from(convention.uses_clean_price()))
-                as f64
-                / 360.0;
-            for as_of in [end, date!(2025 - 09 - 21), date!(2025 - 09 - 22)] {
+            for (as_of, (expected_premium, per_bp, expected_annuity, signed)) in [
+                (end, pending),
+                (date!(2025 - 09 - 21), pending),
+                (date!(2025 - 09 - 22), (0.0, 0.0, 0.0, 0.0)),
+            ] {
                 let (disc, _) = flat_market(as_of, 0.0)?;
-                let expected_annuity = if as_of < date!(2025 - 09 - 22) {
-                    accrual
-                } else {
-                    0.0
-                };
-                let expected_premium = expected_annuity * 10_000_000.0 * 0.01;
                 close(
                     pv_premium_leg_raw(&cds, &disc, &surv, as_of)?,
                     expected_premium,
                 );
-                close(
-                    premium_leg_annuity(&cds, &disc, &surv, as_of, ONE_BASIS_POINT, true)?
-                        * 10_000_000.0
-                        * 100.0,
-                    expected_premium,
+                assert!(
+                    (premium_leg_annuity(&cds, &disc, &surv, as_of, ONE_BASIS_POINT, true)?
+                        - per_bp)
+                        .abs()
+                        < 1e-16
                 );
                 close(risky_annuity(&cds, &disc, &surv, as_of)?, expected_annuity);
                 close(
                     par_spread_denominator(&cds, &disc, &surv, as_of)?,
                     expected_annuity,
                 );
-                close(npv_full(&cds, &disc, &surv, as_of)?, -expected_premium);
+                close(npv_full(&cds, &disc, &surv, as_of)?, signed);
                 let market = MarketContext::new()
                     .insert(disc)
                     .expect("insert market curve")
@@ -2214,7 +2235,7 @@ mod cds_review_regression_tests {
                     .expect("insert market curve");
                 close(
                     PreparedCds::new(&cds, &market, as_of)?.price(&surv)?,
-                    -expected_premium,
+                    signed,
                 );
             }
         }
@@ -2229,7 +2250,30 @@ mod cds_review_regression_tests {
         let lambda: f64 = 0.2;
         let (disc, surv) = flat_market(as_of, lambda)?;
         // Include a seasoned standard coupon, a front stub and a new coupon.
-        for start in [date!(2024 - 12 - 20), date!(2025 - 01 - 01), as_of] {
+        // Closed-form integral of the ACT/360 default accrual with half-day
+        // bias against ACT/365F exponential density, 20% intensity for 64
+        // days, zero rates and USD 10m notional. Clean PV includes the
+        // opening-day rebate. Cash comparisons allow USD 1e-7 for rounding.
+        for (start, expected_premium, per_bp, accrued) in [
+            (
+                date!(2024 - 12 - 20),
+                24_974.456_175_805_713,
+                0.000_024_974_456_175_805_712,
+                0.075,
+            ),
+            (
+                date!(2025 - 01 - 01),
+                21_641.122_842_472_38,
+                0.000_021_641_122_842_472_38,
+                0.041_666_666_666_666_664,
+            ),
+            (
+                as_of,
+                17_752.233_953_583_49,
+                0.000_017_752_233_953_583_49,
+                0.002_777_777_777_777_778,
+            ),
+        ] {
             let mut values = Vec::new();
             let mut denominators = Vec::new();
             for convention in [
@@ -2237,31 +2281,21 @@ mod cds_review_regression_tests {
                 CdsValuationConvention::BloombergCdswCleanFullPremium,
             ] {
                 let cds = contract(start, end, convention)?;
-                let t = (end - as_of).whole_days() as f64 / 365.0;
-                // At valuation close the trade day has accrued. The ISDA
-                // default integrand adds a further half day on ACT/360.
-                let elapsed = ((as_of - start).whole_days() as f64 + 1.5) / 360.0;
-                let coupon = ((end - start).whole_days() + 1) as f64 / 360.0;
-                // Independent integral of [elapsed + 365/360*t] times the
-                // conditional exponential default density lambda*exp(-lambda*t).
-                // Clean accrued settlement is a separate deterministic cashflow.
-                let i0 = -(-lambda * t).exp_m1() / lambda;
-                let i1 = (1.0 - (-lambda * t).exp() * (1.0 + lambda * t)) / lambda.powi(2);
-                let default_accrual = lambda * (elapsed * i0 + 365.0 / 360.0 * i1);
-                let expected_premium =
-                    10_000_000.0 * 0.01 * (coupon * (-lambda * t).exp() + default_accrual);
                 let premium = pv_premium_leg_raw(&cds, &disc, &surv, as_of)?;
                 close(premium, expected_premium);
-                close(
-                    premium_leg_annuity(&cds, &disc, &surv, as_of, ONE_BASIS_POINT, true)?
-                        * 100.0
-                        * 10_000_000.0,
-                    expected_premium,
+                assert!(
+                    (premium_leg_annuity(&cds, &disc, &surv, as_of, ONE_BASIS_POINT, true)?
+                        - per_bp)
+                        .abs()
+                        < 1e-16
                 );
-                let accrued = clean_quote_accrual_fraction(&cds, as_of)? * 10_000_000.0 * 0.01;
-                let expected_protection = 10_000_000.0 * 0.6 * (1.0 - (-lambda * t).exp());
+                assert!((clean_quote_accrual_fraction(&cds, as_of)? - accrued).abs() < 1e-12);
+                close(
+                    pv_protection_leg_raw(&cds, &disc, &surv, as_of)?,
+                    206_764.313_008_711,
+                );
                 let npv = npv_full(&cds, &disc, &surv, as_of)?;
-                close(npv, expected_protection - expected_premium + accrued);
+                close(npv, 189_289.856_832_905_3);
                 let market = MarketContext::new()
                     .insert(disc.clone())
                     .expect("insert market curve")

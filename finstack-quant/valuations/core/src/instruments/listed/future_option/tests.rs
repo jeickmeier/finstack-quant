@@ -5,7 +5,6 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::DayCount;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_models::types::{ExerciseStyle, OptionType};
 use time::macros::date;
@@ -83,7 +82,8 @@ fn normal_atm_matches_closed_form() {
     let market = market(0.0);
     let as_of = date!(2026 - 01 - 01);
     let option = option(FutureOptionModel::Normal, OptionType::Call);
-    let expected = 5.0 / (2.0 * std::f64::consts::PI).sqrt() * 10.0;
+    // One-year Bachelier ATM premium in USD for a ten-unit position.
+    let expected = 19.947_114_020_071_638;
     let actual = option
         .npv_raw(
             &InstrumentId::new("TEST-FOP"),
@@ -123,9 +123,12 @@ fn futures_style_value_is_pnl_against_reference_quote() {
             401,
         )
         .expect("undiscounted quote");
-    assert!((undiscounted_quote * futures_style.multiplier / paid - 0.05_f64.exp()).abs() < 1e-10);
+    // Offline Black-76 ATM call, 20% over a year and 5% continuous
+    // discounting. The paid premium covers ten units, the quote one.
+    assert!((paid - 75.770_821_464_272_8).abs() < 1e-10);
+    assert!((undiscounted_quote - 7.965_567_455_405_804).abs() < 1e-10);
 
-    futures_style.option_reference_price = Some(undiscounted_quote);
+    futures_style.option_reference_price = Some(7.965_567_455_405_804);
     let pnl = futures_style
         .npv_raw(
             &InstrumentId::new("TEST-FOP"),
@@ -366,65 +369,82 @@ fn fixed_date_cash_american_matches_european_and_recorded_exercise() {
     let id = InstrumentId::new("CASH-SETTLEMENT");
     for model in [FutureOptionModel::Black76, FutureOptionModel::Normal] {
         for kind in [OptionType::Call, OptionType::Put] {
-            for rate in [-0.05, 0.0, 0.05] {
+            // Offline zero-volatility cash settlements. USD 100 paid at
+            // 365 or 396 ACT/365F days vs a futures quote of 1.25.
+            for (rate, payment_date, long, short) in [
+                (
+                    -0.05,
+                    date!(2027 - 01 - 01),
+                    105.127_109_637_602_42,
+                    -105.127_109_637_602_42,
+                ),
+                (
+                    -0.05,
+                    date!(2027 - 02 - 01),
+                    105.574_489_072_137_62,
+                    -105.574_489_072_137_62,
+                ),
+                (0.0, date!(2027 - 01 - 01), 100.0, -100.0),
+                (0.0, date!(2027 - 02 - 01), 100.0, -100.0),
+                (
+                    0.05,
+                    date!(2027 - 01 - 01),
+                    95.122_942_450_071_4,
+                    -95.122_942_450_071_4,
+                ),
+                (
+                    0.05,
+                    date!(2027 - 02 - 01),
+                    94.719_852_190_495_9,
+                    -94.719_852_190_495_9,
+                ),
+            ] {
                 let market = market(rate);
-                for payment_date in [date!(2027 - 01 - 01), date!(2027 - 02 - 01)] {
-                    for premium_style in [
+                for (premium_style, position, expected) in [
+                    (FutureOptionPremiumStyle::PremiumPaid, Position::Long, long),
+                    (
                         FutureOptionPremiumStyle::PremiumPaid,
+                        Position::Short,
+                        short,
+                    ),
+                    (FutureOptionPremiumStyle::FuturesStyle, Position::Long, 87.5),
+                    (
                         FutureOptionPremiumStyle::FuturesStyle,
-                    ] {
-                        for position in [Position::Long, Position::Short] {
-                            let mut terms = option(model, kind);
-                            terms.futures_price = if kind == OptionType::Call {
-                                110.0
-                            } else {
-                                90.0
-                            };
-                            terms.position = position;
-                            terms.premium_style = premium_style;
-                            terms.option_reference_price = Some(1.25);
-                            terms.settlement = FutureOptionSettlement::Cash { payment_date };
-                            for sigma in [0.0, 1e-10, vol(model).expect("vol")] {
-                                terms.exercise_style = ExerciseStyle::European;
-                                let european = terms
-                                    .npv_raw(&id, &config, Some(sigma), &market, as_of)
-                                    .expect("European");
-                                terms.exercise_style = ExerciseStyle::American;
-                                let american = terms
-                                    .npv_raw(&id, &config, Some(sigma), &market, as_of)
-                                    .expect("American");
-                                assert!((american - european).abs() < 1e-12);
-                                if sigma == 0.0 {
-                                    let df =
-                                        if premium_style == FutureOptionPremiumStyle::PremiumPaid {
-                                            market
-                                                .get_discount("USD-OIS")
-                                                .expect("curve")
-                                                .df_between_dates(as_of, payment_date)
-                                                .expect("df")
-                                        } else {
-                                            1.0
-                                        };
-                                    let reference = if premium_style
-                                        == FutureOptionPremiumStyle::FuturesStyle
-                                    {
-                                        1.25
-                                    } else {
-                                        0.0
-                                    };
-                                    let expected = position.sign() * 10.0 * (10.0 * df - reference);
-                                    assert!((american - expected).abs() < 1e-10);
-                                    let mut exercised = terms.clone();
-                                    exercised.exercise = Some(
-                                        FutureOptionExercise::new(as_of, terms.futures_price)
-                                            .expect("exercise"),
-                                    );
-                                    let settled = exercised
-                                        .npv_raw(&id, &config, None, &market, as_of)
-                                        .expect("recorded");
-                                    assert!((settled - american).abs() < 1e-12);
-                                }
-                            }
+                        Position::Short,
+                        -87.5,
+                    ),
+                ] {
+                    let mut terms = option(model, kind);
+                    terms.futures_price = if kind == OptionType::Call {
+                        110.0
+                    } else {
+                        90.0
+                    };
+                    terms.position = position;
+                    terms.premium_style = premium_style;
+                    terms.option_reference_price = Some(1.25);
+                    terms.settlement = FutureOptionSettlement::Cash { payment_date };
+                    for sigma in [0.0, 1e-10, vol(model).expect("vol")] {
+                        terms.exercise_style = ExerciseStyle::European;
+                        let european = terms
+                            .npv_raw(&id, &config, Some(sigma), &market, as_of)
+                            .expect("European");
+                        terms.exercise_style = ExerciseStyle::American;
+                        let american = terms
+                            .npv_raw(&id, &config, Some(sigma), &market, as_of)
+                            .expect("American");
+                        assert!((american - european).abs() < 1e-12);
+                        if sigma == 0.0 {
+                            assert!((american - expected).abs() < 1e-10);
+                            let mut exercised = terms.clone();
+                            exercised.exercise = Some(
+                                FutureOptionExercise::new(as_of, terms.futures_price)
+                                    .expect("exercise"),
+                            );
+                            let settled = exercised
+                                .npv_raw(&id, &config, None, &market, as_of)
+                                .expect("recorded");
+                            assert!((settled - american).abs() < 1e-12);
                         }
                     }
                 }
@@ -440,49 +460,57 @@ fn future_delivery_american_zero_vol_retains_exercise_economics() {
     let id = InstrumentId::new("FUTURE-DELIVERY");
     for model in [FutureOptionModel::Black76, FutureOptionModel::Normal] {
         for kind in [OptionType::Call, OptionType::Put] {
-            for rate in [-0.05, 0.0, 0.05] {
-                let market = market(rate);
-                for premium_style in [
+            // One-year zero-volatility delivery at a ten point intrinsic.
+            // Negative rates favor deferral, positive rates immediate exercise.
+            for (rate, premium_style, expected, expected_european) in [
+                (
+                    -0.05,
                     FutureOptionPremiumStyle::PremiumPaid,
-                    FutureOptionPremiumStyle::FuturesStyle,
-                ] {
-                    let mut terms = option(model, kind);
-                    terms.futures_price = if kind == OptionType::Call {
-                        110.0
-                    } else {
-                        90.0
-                    };
-                    terms.premium_style = premium_style;
-                    terms.option_reference_price = Some(1.25);
-                    terms.settlement = FutureOptionSettlement::Future {
-                        underlying_last_trading_date: date!(2027 - 02 - 01),
-                        underlying_settlement_date: date!(2027 - 02 - 02),
-                        underlying_settlement_price: None,
-                    };
-                    let european = terms
-                        .npv_raw(&id, &config, Some(0.0), &market, as_of)
-                        .expect("European");
-                    terms.exercise_style = ExerciseStyle::American;
-                    let american = terms
-                        .npv_raw(&id, &config, Some(0.0), &market, as_of)
-                        .expect("American");
-                    let tiny = terms
-                        .npv_raw(&id, &config, Some(1e-6), &market, as_of)
-                        .expect("tiny sigma");
-                    let df = terms.pricing_discount_factor(&market, as_of).expect("df");
-                    let expected = terms
-                        .position_value_from_unit_quote(10.0 * df.max(1.0))
-                        .expect("scaled value");
-                    assert!((american - expected).abs() < 1e-10);
-                    assert!(
-                        (american - tiny).abs() < 1e-5,
-                        "{model:?}: zero={american}, tiny={tiny}"
-                    );
-                    assert!(american >= european - 1e-10);
-                    if rate > 0.0 && premium_style == FutureOptionPremiumStyle::PremiumPaid {
-                        assert!(american > european);
-                    }
-                }
+                    105.127_109_637_602_42,
+                    105.127_109_637_602_42,
+                ),
+                (0.0, FutureOptionPremiumStyle::PremiumPaid, 100.0, 100.0),
+                (
+                    0.05,
+                    FutureOptionPremiumStyle::PremiumPaid,
+                    100.0,
+                    95.122_942_450_071_4,
+                ),
+                (-0.05, FutureOptionPremiumStyle::FuturesStyle, 87.5, 87.5),
+                (0.0, FutureOptionPremiumStyle::FuturesStyle, 87.5, 87.5),
+                (0.05, FutureOptionPremiumStyle::FuturesStyle, 87.5, 87.5),
+            ] {
+                let market = market(rate);
+                let mut terms = option(model, kind);
+                terms.futures_price = if kind == OptionType::Call {
+                    110.0
+                } else {
+                    90.0
+                };
+                terms.premium_style = premium_style;
+                terms.option_reference_price = Some(1.25);
+                terms.settlement = FutureOptionSettlement::Future {
+                    underlying_last_trading_date: date!(2027 - 02 - 01),
+                    underlying_settlement_date: date!(2027 - 02 - 02),
+                    underlying_settlement_price: None,
+                };
+                let european = terms
+                    .npv_raw(&id, &config, Some(0.0), &market, as_of)
+                    .expect("European");
+                terms.exercise_style = ExerciseStyle::American;
+                let american = terms
+                    .npv_raw(&id, &config, Some(0.0), &market, as_of)
+                    .expect("American");
+                let tiny = terms
+                    .npv_raw(&id, &config, Some(1e-6), &market, as_of)
+                    .expect("tiny sigma");
+                assert!((european - expected_european).abs() < 1e-10);
+                assert!((american - expected).abs() < 1e-10);
+                assert!(
+                    (american - tiny).abs() < 1e-5,
+                    "{model:?}: zero={american}, tiny={tiny}"
+                );
+                assert!(american >= european - 1e-10);
             }
         }
     }
@@ -493,68 +521,65 @@ fn delivered_future_delta_stops_when_official_settlement_fixes_the_mark() {
     let config = ModelConfig::default();
     let market = market(0.0);
     let id = InstrumentId::new("DELIVERED");
-    for kind in [OptionType::Call, OptionType::Put] {
-        for position in [Position::Long, Position::Short] {
-            let mut terms = option(FutureOptionModel::Black76, kind);
-            terms.position = position;
-            terms.expiry = date!(2026 - 06 - 01);
-            terms.futures_price = 105.0;
-            let official_exercise = if kind == OptionType::Call {
-                110.0
-            } else {
-                90.0
-            };
-            terms.exercise =
-                Some(FutureOptionExercise::new(terms.expiry, official_exercise).expect("exercise"));
-            terms.settlement = FutureOptionSettlement::Future {
-                underlying_last_trading_date: date!(2026 - 06 - 05),
-                underlying_settlement_date: date!(2026 - 06 - 10),
-                underlying_settlement_price: Some(108.0),
-            };
-            for as_of in [
-                date!(2026 - 06 - 04),
-                date!(2026 - 06 - 05),
-                date!(2026 - 06 - 06),
-                date!(2026 - 06 - 10),
-                date!(2026 - 06 - 11),
-            ] {
-                let delta = terms
-                    .cash_delta(&config, None, &market, as_of)
-                    .expect("delta");
-                let mut up = terms.clone();
-                let mut down = terms.clone();
-                up.futures_price += 0.01;
-                down.futures_price -= 0.01;
-                let fd = (up.npv_raw(&id, &config, None, &market, as_of).expect("up")
-                    - down
-                        .npv_raw(&id, &config, None, &market, as_of)
-                        .expect("down"))
-                    / 0.02;
-                assert!((delta - fd).abs() < 1e-8);
-                if as_of > date!(2026 - 06 - 05) {
-                    assert_eq!(delta, 0.0);
-                } else {
-                    assert_eq!(delta, terms.exercise_direction() * 10.0);
-                }
-            }
-            if let FutureOptionSettlement::Future {
-                underlying_settlement_price,
-                ..
-            } = &mut terms.settlement
-            {
-                *underlying_settlement_price = None;
-            }
-            assert!(
-                terms
-                    .cash_delta(&config, None, &market, date!(2026 - 06 - 06))
-                    .is_err()
-            );
-            assert!(
-                terms
-                    .npv_raw(&id, &config, None, &market, date!(2026 - 06 - 06))
-                    .is_err()
-            );
+    // Ten USD per price point on a strike of 100. The delivered future
+    // trades at 105 and settles at 108 irrespective of the exercise mark.
+    for (kind, position, official_exercise, live_delta, live_usd, fixed_usd) in [
+        (OptionType::Call, Position::Long, 110.0, 10.0, 50.0, 80.0),
+        (
+            OptionType::Call,
+            Position::Short,
+            110.0,
+            -10.0,
+            -50.0,
+            -80.0,
+        ),
+        (OptionType::Put, Position::Long, 90.0, -10.0, -50.0, -80.0),
+        (OptionType::Put, Position::Short, 90.0, 10.0, 50.0, 80.0),
+    ] {
+        let mut terms = option(FutureOptionModel::Black76, kind);
+        terms.position = position;
+        terms.expiry = date!(2026 - 06 - 01);
+        terms.futures_price = 105.0;
+        terms.exercise =
+            Some(FutureOptionExercise::new(terms.expiry, official_exercise).expect("exercise"));
+        terms.settlement = FutureOptionSettlement::Future {
+            underlying_last_trading_date: date!(2026 - 06 - 05),
+            underlying_settlement_date: date!(2026 - 06 - 10),
+            underlying_settlement_price: Some(108.0),
+        };
+        for (as_of, expected_delta, expected_usd) in [
+            (date!(2026 - 06 - 04), live_delta, live_usd),
+            (date!(2026 - 06 - 05), live_delta, live_usd),
+            (date!(2026 - 06 - 06), 0.0, fixed_usd),
+            (date!(2026 - 06 - 10), 0.0, fixed_usd),
+            (date!(2026 - 06 - 11), 0.0, 0.0),
+        ] {
+            let pv = terms
+                .npv_raw(&id, &config, None, &market, as_of)
+                .expect("delivered future");
+            let delta = terms
+                .cash_delta(&config, None, &market, as_of)
+                .expect("delta");
+            assert_eq!(pv, expected_usd);
+            assert_eq!(delta, expected_delta);
         }
+        if let FutureOptionSettlement::Future {
+            underlying_settlement_price,
+            ..
+        } = &mut terms.settlement
+        {
+            *underlying_settlement_price = None;
+        }
+        assert!(
+            terms
+                .cash_delta(&config, None, &market, date!(2026 - 06 - 06))
+                .is_err()
+        );
+        assert!(
+            terms
+                .npv_raw(&id, &config, None, &market, date!(2026 - 06 - 06))
+                .is_err()
+        );
     }
 }
 
@@ -653,6 +678,10 @@ fn option_greeks_honors_custom_spot_and_vol_bumps() {
         .expect("wide delta")
         .delta
         .expect("delta");
+    // Offline QuantLib 1.43 Black-76 calls at 10% vol, 3% continuous
+    // discounting. USD per futures point for ±0.01 and ±25 price moves.
+    assert!((small_delta - 5.045_722_821_778_753).abs() < 1e-8);
+    assert!((wide_delta - 4.860_926_477_382_78).abs() < 1e-8);
     assert!((small_delta - wide_delta).abs() > 1e-3);
 
     let small_vega = terms
@@ -691,7 +720,9 @@ fn option_greeks_honors_custom_spot_and_vol_bumps() {
         .expect("wide vega")
         .vega
         .expect("vega");
-    // Both report vega per +0.01 vol point, differing only by convexity over the bump width.
+    // Same call in USD per vol point, evaluated at vol 10.01% and 25%.
+    assert!((small_vega - 3.866_676_333_075_247_4).abs() < 1e-8);
+    assert!((wide_vega - 3.855_828_408_383_346).abs() < 1e-8);
     assert!((small_vega - wide_vega).abs() < 20.0);
     assert!((small_vega - wide_vega).abs() > 1e-3);
 
@@ -756,9 +787,24 @@ fn capture_listed_futures_reconciles_both_margin_quotes() -> finstack_quant_core
         paths: None,
         tree: Some(TreeWindow::default()),
     };
-    for (model, vol, name) in [
-        (FutureOptionModel::Normal, 20.0, "normal_futures"),
-        (FutureOptionModel::Black76, 0.20, "leisen_reimer"),
+    // Three-step terminal binomial sums computed offline at zero carry
+    // (symmetric additive and Leisen-Reimer with Peizer-Pratt II). Root
+    // quotes are per unit and P&L is USD for three 100-unit contracts.
+    for (model, vol, name, quote, expected_usd) in [
+        (
+            FutureOptionModel::Normal,
+            20.0,
+            "normal_futures",
+            8.660_254_037_844_387,
+            1_623.076_211_353_316_2,
+        ),
+        (
+            FutureOptionModel::Black76,
+            0.20,
+            "leisen_reimer",
+            7.935_198_238_999_072,
+            1_405.559_471_699_721_6,
+        ),
     ] {
         terms.model = model;
         let price = || {
@@ -790,7 +836,8 @@ fn capture_listed_futures_reconciles_both_margin_quotes() -> finstack_quant_core
         assert_eq!(tree.nodes.len(), 10);
         assert_eq!(tree.edges.len(), 12);
         assert_eq!(tree.nodes[0].value, tree.root_value);
-        assert_eq!(pv, (tree.root_value.expect("root") - 3.25) * 300.0);
+        assert!((tree.root_value.expect("root") - quote).abs() < 1e-12);
+        assert!((pv - expected_usd).abs() < 1e-9);
         if model == FutureOptionModel::Normal {
             assert!(tree.edges.iter().all(|e| e.probability == 0.5));
         }

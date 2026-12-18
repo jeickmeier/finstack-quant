@@ -342,7 +342,11 @@ def calculate_pool_stats(pool: AssetPool, as_of: datetime.date | str) -> PoolSta
     --------
     >>> from finstack_quant.valuations.instruments import StandardDealParams, StructuredCredit, calculate_pool_stats
     >>> stats = calculate_pool_stats(StructuredCredit.example().pool, "2024-01-01")
-    >>> stats.wac, round(stats.weighted_avg_maturity, 1)
-    (0.07, 10.0)
+    >>> from math import isclose
+    >>> stats.wac
+    0.07
+    >>> # The single collateral matures after 3,653 ACT/365F days.
+    >>> isclose(stats.weighted_avg_maturity, 10.00821917808219, rel_tol=0, abs_tol=1e-12)
+    True
     """
     ...

@@ -11,24 +11,6 @@ use finstack_quant_core::dates::PeriodId;
 
 /// Per-period forecast levels or standard-normal shocks.
 pub(super) type ForecastSeries = indexmap::IndexMap<PeriodId, f64>;
-/// Apply a forecast for a specific node in single-run (non-Monte-Carlo) mode.
-///
-/// Runs the method of `parameters` on the node's own single-run stream and
-/// applies its `min`/`max` bounds.
-#[cfg(test)]
-pub(crate) fn apply_forecast_for_node(
-    parameters: &ForecastSpec,
-    base_value: f64,
-    forecast_periods: &[PeriodId],
-    node_id: &str,
-) -> Result<ForecastSeries> {
-    let mut results = apply_forecast_unbounded(parameters, base_value, forecast_periods, node_id)?;
-    for value in results.values_mut() {
-        *value = apply_bounds(*value, parameters.bounds());
-    }
-    Ok(results)
-}
-
 /// The single-run forecast series as generated, before output bounds.
 pub(crate) fn apply_forecast_unbounded(
     parameters: &ForecastSpec,

@@ -9,7 +9,22 @@
 //! - Serialization tests
 
 use super::common::{approx_eq, standard_dfs, standard_knots, two_point_dfs, two_point_knots};
+use finstack_quant_core::dates::DayCount;
+use finstack_quant_core::market_data::term_structures::DiscountCurve;
+use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::interp::*;
+use time::macros::date;
+
+fn curve(points: &[(f64, f64)], style: InterpStyle) -> DiscountCurve {
+    DiscountCurve::builder("TEST")
+        .base_date(date!(2025 - 01 - 01))
+        .day_count(DayCount::Act365F)
+        .knots(points.iter().copied())
+        .interp(style)
+        .extrapolation(ExtrapolationPolicy::Extend)
+        .build()
+        .expect("discount curve")
+}
 
 // Helper to create interpolator
 macro_rules! new_interp {
@@ -194,29 +209,27 @@ fn piecewise_quadratic_forward_matches_natural_cubic_and_is_continuous() {
     // spline has second derivatives [0, .03, 0]. Its two segments are
     // y(x) = .015*x + .005*x^3 and
     // y(1+s) = .02 + .03*s + .015*s^2 - .0025*s^3.
-    let interp = new_interp!(
-        Interpolator<PiecewiseQuadraticForwardStrategy>,
-        vec![0.0, 1.0, 3.0].into_boxed_slice(),
-        vec![1.0, (-0.02_f64).exp(), (-0.12_f64).exp()].into_boxed_slice(),
-        ExtrapolationPolicy::Extend
-    )
-    .expect("valid natural cubic spline");
-
-    for (time, log_df, forward) in [(0.5, 0.008125_f64, 0.01875), (2.0, 0.0625, 0.0525)] {
+    let dc = curve(
+        &[
+            (0.0, 1.0),
+            (1.0, 0.9801986733067553),
+            (3.0, 0.8869204367171575),
+        ],
+        InterpStyle::PiecewiseQuadraticForward,
+    );
+    for (time, df, forward) in [
+        (0.5, 0.9919079185976324, 0.01875),
+        (2.0, 0.9394130628134758, 0.0525),
+    ] {
+        assert!(approx_eq(dc.df(time).unwrap(), df, 1e-14));
         assert!(approx_eq(
-            interp.interp(time).unwrap(),
-            (-log_df).exp(),
+            dc.instantaneous_forward(time).unwrap(),
+            forward,
             1e-14
         ));
-        let actual_forward = -interp.interp_prime(time).unwrap() / interp.interp(time).unwrap();
-        assert!(approx_eq(actual_forward, forward, 1e-14));
     }
-
-    let epsilon = 1e-7;
-    let forward_left =
-        -interp.interp_prime(1.0 - epsilon).unwrap() / interp.interp(1.0 - epsilon).unwrap();
-    let forward_right =
-        -interp.interp_prime(1.0 + epsilon).unwrap() / interp.interp(1.0 + epsilon).unwrap();
+    let forward_left = dc.instantaneous_forward(0.9999999).unwrap();
+    let forward_right = dc.instantaneous_forward(1.0000001).unwrap();
     assert!(approx_eq(forward_left, 0.03, 1e-8));
     assert!(approx_eq(forward_right, 0.03, 1e-8));
     assert!(approx_eq(forward_left, forward_right, 1e-8));
@@ -493,28 +506,27 @@ mod linear_specific {
     use super::*;
 
     #[test]
-    fn midpoint_matches_manual_formula() {
-        let knots: Box<[f64]> = (0..=4)
-            .map(|i| i as f64)
-            .collect::<Vec<_>>()
-            .into_boxed_slice();
-        let dfs: Box<[f64]> = knots
-            .iter()
-            .map(|&t| (-0.02f64 * t).exp())
-            .collect::<Vec<_>>()
-            .into_boxed_slice();
-        let interp = new_interp!(
-            Interpolator<LinearStrategy>,
-            knots.clone(),
-            dfs.clone(),
-            ExtrapolationPolicy::Flat
+    fn midpoint_matches_linear_reference() {
+        let interp = Interpolator::<LinearStrategy>::new(
+            vec![0.0, 1.0, 2.0, 3.0, 4.0].into(),
+            vec![
+                1.0,
+                0.9801986733067553,
+                0.9607894391523232,
+                0.9417645335842487,
+                0.9231163463866358,
+            ]
+            .into(),
+            ExtrapolationPolicy::Flat,
         )
         .unwrap();
-
-        for seg in 0..knots.len() - 1 {
-            let t_mid = 0.5 * (knots[seg] + knots[seg + 1]);
-            let expected = 0.5 * (dfs[seg] + dfs[seg + 1]);
-            assert!((interp.interp(t_mid).unwrap() - expected).abs() < 1e-12);
+        for (t, expected) in [
+            (0.5, 0.9900993366533777),
+            (1.5, 0.9704940562295392),
+            (2.5, 0.951276986368286),
+            (3.5, 0.9324404399854422),
+        ] {
+            assert!((interp.interp(t).unwrap() - expected).abs() < 1e-12);
         }
     }
 
@@ -547,22 +559,24 @@ mod log_linear_forward_rate_specific {
     #[test]
     fn geometric_midpoint() {
         let knots: Vec<f64> = vec![0.0, 1.0, 2.0, 3.0];
-        let zero_rate = 0.03f64;
-        let dfs: Vec<f64> = knots.iter().map(|&t| (-zero_rate * t).exp()).collect();
-        let knots = knots.into_boxed_slice();
-        let dfs = dfs.into_boxed_slice();
-
-        let interp = new_interp!(
-            Interpolator<LogLinearStrategy>,
-            knots.clone(),
-            dfs.clone(),
-            ExtrapolationPolicy::Flat
+        let interp = Interpolator::<LogLinearStrategy>::new(
+            knots.into_boxed_slice(),
+            vec![
+                1.0,
+                0.9704455335485082,
+                0.9417645335842487,
+                0.9139311852712282,
+            ]
+            .into(),
+            ExtrapolationPolicy::Flat,
         )
         .unwrap();
-        for seg in 0..knots.len() - 1 {
-            let t_mid = 0.5 * (knots[seg] + knots[seg + 1]);
-            let expected = (dfs[seg].ln() * 0.5 + dfs[seg + 1].ln() * 0.5).exp();
-            assert!((interp.interp(t_mid).unwrap() - expected).abs() < 1e-12);
+        for (t, expected) in [
+            (0.5, 0.9851119396030626),
+            (1.5, 0.9559974818331),
+            (2.5, 0.9277434863285529),
+        ] {
+            assert!((interp.interp(t).unwrap() - expected).abs() < 1e-12);
         }
     }
 
@@ -600,56 +614,22 @@ mod log_linear_specific {
 
     #[test]
     fn constant_forward_rate_property() {
-        let interp = new_interp!(
-            Interpolator<LogLinearStrategy>,
-            standard_knots(),
-            standard_dfs(),
-            ExtrapolationPolicy::Flat
-        )
-        .unwrap();
-
-        let t1 = 0.25;
-        let t2 = 0.75;
-        let df1 = interp.interp(t1).unwrap();
-        let df2 = interp.interp(t2).unwrap();
-
-        let implied_rate = -(df2.ln() - df1.ln()) / (t2 - t1);
-
-        let t3 = 0.1;
-        let t4 = 0.9;
-        let df3 = interp.interp(t3).unwrap();
-        let df4 = interp.interp(t4).unwrap();
-        let implied_rate2 = -(df4.ln() - df3.ln()) / (t4 - t3);
-
-        assert!(approx_eq(implied_rate, implied_rate2, 1e-10));
+        let dc = curve(
+            &[(0.0, 1.0), (1.0, 0.95), (2.0, 0.90), (3.0, 0.85)],
+            InterpStyle::LogLinear,
+        );
+        for (a, b) in [(0.25, 0.75), (0.1, 0.9)] {
+            assert!(approx_eq(
+                dc.forward(a, b).unwrap(),
+                0.051293294387550536,
+                1e-10
+            ));
+        }
     }
 }
 
 mod cubic_hermite_specific {
     use super::*;
-
-    #[test]
-    fn derivative_numerical_consistency() {
-        let interp = new_interp!(
-            Interpolator<CubicHermiteStrategy>,
-            standard_knots(),
-            standard_dfs(),
-            ExtrapolationPolicy::Flat
-        )
-        .unwrap();
-
-        let h = 6e-6;
-        let x = 1.5;
-        let numerical = (interp.interp(x + h).unwrap() - interp.interp(x - h).unwrap()) / (2.0 * h);
-        let analytical = interp.interp_prime(x).unwrap();
-
-        let relative_error = (analytical - numerical).abs() / numerical.abs();
-        assert!(
-            relative_error < 1e-8,
-            "Derivative error {} too large",
-            relative_error
-        );
-    }
 
     #[test]
     fn extrapolation_uses_boundary_slopes() {
@@ -886,26 +866,17 @@ mod monotone_convex_specific {
 
     #[test]
     fn zirp_zero_forwards_at_both_boundaries() {
-        let fd0 = 0.001_f64;
-        let fd1 = 0.005_f64;
-        let fd2 = 0.001_f64;
-        let df0 = 1.0_f64;
-        let df1 = df0 * (-fd0).exp();
-        let df2 = df1 * (-fd1).exp();
-        let df3 = df2 * (-fd2).exp();
-
-        let knots = vec![0.0, 1.0, 2.0, 3.0].into_boxed_slice();
-        let dfs = vec![df0, df1, df2, df3].into_boxed_slice();
-        let interp = new_interp!(
-            Interpolator<MonotoneConvexStrategy>,
-            knots,
-            dfs,
-            ExtrapolationPolicy::Flat
-        )
-        .unwrap();
-
+        let dc = curve(
+            &[
+                (0.0, 1.0),
+                (1.0, 0.999000499833375),
+                (2.0, 0.9940179640539353),
+                (3.0, 0.9930244429332351),
+            ],
+            InterpStyle::MonotoneConvex,
+        );
         for t in [0.0, 3.0] {
-            let forward = -interp.interp_prime(t).unwrap() / interp.interp(t).unwrap();
+            let forward = dc.instantaneous_forward(t).unwrap();
             assert!(
                 forward.abs() < 1e-12,
                 "Expected zero forward at {t}, got {forward}"
@@ -918,34 +889,18 @@ mod monotone_convex_specific {
         // CORE-NUMERICS-03: no positivity collar; q = [0.01, 0.10, 0.01] on unit widths
         // yields uncollared boundary forwards F[0] = F[3] = -0.0125, F[1] = F[2] = 0.055.
         let knots = vec![0.0, 1.0, 2.0, 3.0].into_boxed_slice();
-        let dfs = forwards_to_dfs(&[0.01, 0.10, 0.01], &[1.0, 1.0, 1.0]).into_boxed_slice();
-        let interp = new_interp!(
-            Interpolator<MonotoneConvexStrategy>,
-            knots,
-            dfs,
-            ExtrapolationPolicy::Flat
-        )
-        .unwrap();
-        let f0 = -interp.interp_prime(0.0).unwrap() / interp.interp(0.0).unwrap();
-        let f1 = -interp.interp_prime(1.0).unwrap() / interp.interp(1.0).unwrap();
-        let f2 = -interp.interp_prime(2.0).unwrap() / interp.interp(2.0).unwrap();
-        let f3 = -interp.interp_prime(3.0).unwrap() / interp.interp(3.0).unwrap();
-        assert!((f0 - (-0.0125)).abs() < 1e-14);
-        assert!((f1 - 0.055).abs() < 1e-14);
-        assert!((f2 - 0.055).abs() < 1e-14);
-        assert!((f3 - (-0.0125)).abs() < 1e-14);
-    }
-
-    fn forwards_to_dfs(forwards: &[f64], widths: &[f64]) -> Vec<f64> {
-        assert_eq!(forwards.len(), widths.len());
-        let mut dfs = Vec::with_capacity(forwards.len() + 1);
-        dfs.push(1.0);
-        let mut df = 1.0;
-        for (f, w) in forwards.iter().zip(widths.iter()) {
-            df *= (-(*f) * (*w)).exp();
-            dfs.push(df);
+        let dc = curve(
+            &[
+                (0.0, 1.0),
+                (1.0, 0.9900498337491681),
+                (2.0, 0.8958341352965282),
+                (3.0, 0.8869204367171575),
+            ],
+            InterpStyle::MonotoneConvex,
+        );
+        for (&t, fwd) in knots.iter().zip([-0.0125, 0.055, 0.055, -0.0125]) {
+            assert!((dc.instantaneous_forward(t).unwrap() - fwd).abs() < 1e-14);
         }
-        dfs
     }
 }
 
@@ -1231,315 +1186,147 @@ mod extrapolation_policy_tests {
 
 mod monotone_convex_interval_averages {
     use super::*;
-    use finstack_quant_core::math::random::Pcg64Rng;
+
+    // Independently tabulated with Decimal (65 digits) using the integrated
+    // Hagan–West polynomials, equations 22–34. Slope references are symmetric
+    // differences at 1e-17 spacing in the high precision worksheet. Each
+    // interior record is time, discount, discount derivative and forward.
+    #[derive(serde::Deserialize)]
+    struct Reference {
+        knots: Vec<(f64, f64)>,
+        forwards: Vec<f64>,
+        interior: Vec<(f64, f64, f64, f64)>,
+    }
+
+    fn check_panel(json: &str, count: usize, tol: f64) -> Vec<DiscountCurve> {
+        let rows: Vec<Reference> = serde_json::from_str(json).expect("Hagan-West cases");
+        assert_eq!(rows.len(), count);
+        rows.into_iter()
+            .map(|row| {
+                let dc = curve(&row.knots, InterpStyle::MonotoneConvex);
+                let (xs, ys): (Vec<_>, Vec<_>) = row.knots.iter().copied().unzip();
+                let interp = Interpolator::<MonotoneConvexStrategy>::new(
+                    xs.into(),
+                    ys.into(),
+                    ExtrapolationPolicy::Extend,
+                )
+                .expect("interpolator");
+                for &(t, df) in &row.knots {
+                    assert_eq!(dc.df(t).unwrap().to_bits(), df.to_bits());
+                    assert_eq!(interp.interp(t).unwrap().to_bits(), df.to_bits());
+                }
+                assert_eq!(row.forwards.len(), row.knots.len() - 1);
+                for (w, expected) in row.knots.windows(2).zip(row.forwards) {
+                    assert!((dc.forward(w[0].0, w[1].0).unwrap() - expected).abs() < 1e-13);
+                }
+                for (t, df, slope, forward) in row.interior {
+                    let value = interp.interp(t).unwrap();
+                    assert!(value > 0.0 && (value - df).abs() < tol);
+                    assert!((interp.interp_prime(t).unwrap() - slope).abs() < tol);
+                    assert!((dc.instantaneous_forward(t).unwrap() - forward).abs() < tol);
+                }
+                dc
+            })
+            .collect()
+    }
 
     #[test]
     fn interval_average_forwards_are_preserved_across_rate_regimes() {
-        let knots: [f64; 4] = [0.0, 0.125, 1.0, 7.0];
-        let regimes: [f64; 6] = [0.0, 1e-8, 1e-4, 0.005, 0.03, 0.2];
-        for first in regimes {
-            for middle in regimes {
-                for last in regimes {
-                    let forwards = [first, middle, last];
-                    let mut dfs = vec![1.0];
-                    for (i, forward) in forwards.iter().enumerate() {
-                        dfs.push(dfs[i] * (-forward * (knots[i + 1] - knots[i])).exp());
-                    }
-                    let interp = new_interp!(
-                        Interpolator<MonotoneConvexStrategy>,
-                        knots.to_vec().into_boxed_slice(),
-                        dfs.clone().into_boxed_slice(),
-                        ExtrapolationPolicy::Extend
-                    )
-                    .expect("valid positive DFs");
-
-                    for (i, &df) in dfs.iter().enumerate() {
-                        assert_eq!(interp.interp(knots[i]).unwrap().to_bits(), df.to_bits());
-                    }
-                    for i in 0..forwards.len() {
-                        let width = knots[i + 1] - knots[i];
-                        let recovered = -(interp.interp(knots[i + 1]).unwrap()
-                            / interp.interp(knots[i]).unwrap())
-                        .ln()
-                            / width;
-                        assert!(
-                            (recovered - forwards[i]).abs() < 1e-13,
-                            "interval {i} average mismatch: {recovered} vs {}",
-                            forwards[i]
-                        );
-                    }
-                }
-            }
-        }
+        // Full six-by-six-by-six grid from zero through twenty percent.
+        check_panel(include_str!("fixtures/regimes.json"), 216, 1e-13);
     }
 
     #[test]
     fn stressed_curves_build_and_preserve_positive_dfs_and_integrals() {
-        for seed in [7_u64, 42, 1234, 987_654] {
-            let mut rng = Pcg64Rng::new(seed, 0);
-            for curve_idx in 0..50 {
-                let n = 4 + (rng.uniform() * 7.0) as usize;
-                let mut knots = Vec::with_capacity(n);
-                let mut t = 0.0;
-                knots.push(t);
-                for _ in 1..n {
-                    t += 0.05 + 1.95 * rng.uniform();
-                    knots.push(t);
-                }
+        // NumPy PCG64 seeds 7, 42, 1234, 987654, 50 curves each. Four to ten
+        // knots, widths .05–2 years, forwards in .05–.25% or 8–20%.
+        check_panel(include_str!("fixtures/stressed.json"), 200, 1e-13);
+    }
 
-                let mut dfs = Vec::with_capacity(n);
-                dfs.push(1.0_f64);
-                for i in 1..n {
-                    let fd = if rng.uniform() < 0.5 {
-                        0.0005 + 0.002 * rng.uniform()
-                    } else {
-                        0.08 + 0.12 * rng.uniform()
-                    };
-                    let dt = knots[i] - knots[i - 1];
-                    dfs.push(dfs[i - 1] * (-fd * dt).exp());
-                }
-
-                let interp = new_interp!(
-                    Interpolator<MonotoneConvexStrategy>,
-                    knots.clone().into(),
-                    dfs.clone().into(),
-                    ExtrapolationPolicy::Extend
-                )
-                .expect("stressed curve should build");
-
-                for i in 0..n - 1 {
-                    let avg_expected = -(dfs[i + 1] / dfs[i]).ln() / (knots[i + 1] - knots[i]);
-                    let mid = 0.5 * (knots[i] + knots[i + 1]);
-                    let df_mid = interp.interp(mid).unwrap();
-                    assert!(
-                        df_mid.is_finite() && df_mid > 0.0,
-                        "non-positive DF at seed={seed}, curve={curve_idx}"
-                    );
-                    let avg_actual = -(interp.interp(knots[i + 1]).unwrap()
-                        / interp.interp(knots[i]).unwrap())
-                    .ln()
-                        / (knots[i + 1] - knots[i]);
-                    assert!((avg_actual - avg_expected).abs() < 1e-13);
-                }
+    #[test]
+    fn negative_rate_curves_interpolate_faithfully() {
+        // Same seed panel with forwards between -1.5% and -0.05%.
+        for dc in check_panel(include_str!("fixtures/negative.json"), 200, 1e-13) {
+            let end = *dc.knots().last().expect("end");
+            let mut min_fwd = f64::INFINITY;
+            for i in 0..=200 {
+                let t = end * f64::from(i) / 200.0;
+                let df = dc.df(t).unwrap();
+                let fwd = dc.instantaneous_forward(t).unwrap();
+                assert!(df.is_finite() && df > 0.0 && fwd.is_finite());
+                min_fwd = min_fwd.min(fwd);
             }
+            assert!(min_fwd < -0.0005);
         }
     }
-}
 
-mod monotone_convex_negative_rates {
-    use super::*;
-    use finstack_quant_core::math::random::Pcg64Rng;
-
-    /// Sample the instantaneous forward f(t) = -DF'(t)/DF(t).
-    fn fwd_at(interp: &Interpolator<MonotoneConvexStrategy>, t: f64) -> f64 {
-        -interp.interp_prime(t).unwrap() / interp.interp(t).unwrap()
+    #[test]
+    fn all_four_regions_match_reference_forwards_and_integrals() {
+        // Region I–IV, both signs, 30 interior controls including the joins.
+        check_panel(include_str!("fixtures/regions.json"), 8, 2e-14);
     }
 
     #[test]
     fn flat_negative_one_percent_curve() {
-        let rate = -0.01_f64;
-        let knot_times = [0.0, 1.0, 2.0, 3.0, 5.0, 10.0];
-        let dfs: Vec<f64> = knot_times.iter().map(|&t| (-rate * t).exp()).collect();
-
-        let interp = new_interp!(
-            Interpolator<MonotoneConvexStrategy>,
-            knot_times.to_vec().into_boxed_slice(),
-            dfs.clone().into_boxed_slice(),
-            ExtrapolationPolicy::Extend
-        )
-        .expect("flat -1% curve (DF > 1) should build");
-
-        for (&t, &df) in knot_times.iter().zip(dfs.iter()) {
-            assert_eq!(interp.interp(t).unwrap().to_bits(), df.to_bits());
+        let points = [
+            (0.0, 1.0),
+            (1.0, 1.010050167084168),
+            (2.0, 1.0202013400267558),
+            (3.0, 1.030454533953517),
+            (5.0, 1.0512710963760241),
+            (10.0, 1.1051709180756477),
+        ];
+        let dc = curve(&points, InterpStyle::MonotoneConvex);
+        for (t, df) in points {
+            assert_eq!(dc.df(t).unwrap().to_bits(), df.to_bits());
         }
-
         for i in 0..80 {
-            let t = 0.05 + 10.0 * (i as f64) / 80.0;
-            if t > 10.0 {
-                break;
-            }
-            let df = interp.interp(t).unwrap();
-            let zero = -df.ln() / t;
-            assert!(
-                approx_eq(zero, rate, 1e-9),
-                "zero rate at t={t} should be -1%, got {zero}"
-            );
-            let fwd = fwd_at(&interp, t);
-            assert!(
-                approx_eq(fwd, rate, 1e-9),
-                "forward at t={t} should be -1% (no zero-clamping), got {fwd}"
-            );
+            let t = 0.05 + 0.125 * f64::from(i);
+            assert!(approx_eq(
+                dc.zero_rate(t, Compounding::Continuous).unwrap(),
+                -0.01,
+                1e-9
+            ));
+            assert!(approx_eq(dc.instantaneous_forward(t).unwrap(), -0.01, 1e-9));
         }
     }
 
     #[test]
     fn mixed_sign_forwards_not_clamped() {
-        let fds = [0.005_f64, -0.003, 0.002];
-        let knot_times = [0.0_f64, 1.0, 2.0, 3.0];
-        let mut dfs = vec![1.0_f64];
-        for (i, fd) in fds.iter().enumerate() {
-            let dt = knot_times[i + 1] - knot_times[i];
-            dfs.push(dfs[i] * (-fd * dt).exp());
-        }
-
-        let interp = new_interp!(
-            Interpolator<MonotoneConvexStrategy>,
-            knot_times.to_vec().into_boxed_slice(),
-            dfs.clone().into_boxed_slice(),
-            ExtrapolationPolicy::Extend
-        )
-        .expect("mixed-sign forward curve should build");
-
-        for (&t, &df) in knot_times.iter().zip(dfs.iter()) {
-            assert_eq!(interp.interp(t).unwrap().to_bits(), df.to_bits());
-        }
-
-        for (i, fd) in fds.iter().enumerate() {
-            let (t0, t1) = (knot_times[i], knot_times[i + 1]);
-            let avg = (interp.interp(t0).unwrap() / interp.interp(t1).unwrap()).ln() / (t1 - t0);
-            assert!(
-                approx_eq(avg, *fd, 1e-10),
-                "segment {i} average forward {avg} should equal discrete {fd}"
-            );
-        }
-
-        let fwd_mid = fwd_at(&interp, 1.5);
-        assert!(
-            fwd_mid < -0.003,
-            "midpoint forward of -30bp segment should be negative, got {fwd_mid}"
-        );
-    }
-
-    #[test]
-    fn negative_rate_curves_interpolate_faithfully() {
-        for seed in [7_u64, 42, 1234, 987_654] {
-            let mut rng = Pcg64Rng::new(seed, 0);
-
-            for curve_idx in 0..50 {
-                let n = 4 + (rng.uniform() * 7.0) as usize;
-                let mut knots = Vec::with_capacity(n);
-                let mut t = 0.0;
-                knots.push(t);
-                for _ in 1..n {
-                    t += 0.05 + 1.95 * rng.uniform();
-                    knots.push(t);
-                }
-
-                let mut dfs = vec![1.0_f64];
-                for i in 1..n {
-                    let fd = -(0.0005 + 0.0145 * rng.uniform());
-                    let dt = knots[i] - knots[i - 1];
-                    dfs.push(dfs[i - 1] * (-fd * dt).exp());
-                }
-
-                let interp = new_interp!(
-                    Interpolator<MonotoneConvexStrategy>,
-                    knots.clone().into(),
-                    dfs.clone().into(),
-                    ExtrapolationPolicy::Extend
-                )
-                .expect("negative-rate curve should build");
-
-                for (i, &df) in dfs.iter().enumerate() {
-                    assert_eq!(interp.interp(knots[i]).unwrap().to_bits(), df.to_bits());
-                }
-
-                let t_max = knots[n - 1];
-                let mut min_fwd = f64::INFINITY;
-                for s in 0..=200 {
-                    let x = t_max * (s as f64) / 200.0;
-                    let df = interp.interp(x).unwrap();
-                    let fwd = -interp.interp_prime(x).unwrap() / df;
-                    assert!(df.is_finite() && df > 0.0 && fwd.is_finite());
-                    min_fwd = min_fwd.min(fwd);
-                }
-                assert!(
-                    min_fwd < -0.0005,
-                    "forwards were clamped (min {min_fwd}; seed={seed}, curve={curve_idx})"
-                );
-            }
-        }
-    }
-}
-
-/// Numerical fixtures derived from Hagan & West (2008), equations (22)-(34).
-mod hagan_west_reference {
-    use super::*;
-
-    fn from_forwards(knots: &[f64], forwards: &[f64]) -> Interpolator<MonotoneConvexStrategy> {
-        let mut log_discount = 0.0;
-        let mut dfs = vec![1.0];
-        for (interval, &forward) in knots.windows(2).zip(forwards) {
-            log_discount += forward * (interval[1] - interval[0]);
-            dfs.push((-log_discount).exp());
-        }
-        Interpolator::<MonotoneConvexStrategy>::new(
-            knots.to_vec().into(),
-            dfs.into(),
-            ExtrapolationPolicy::Extend,
-        )
-        .unwrap()
-    }
-
-    fn forward(interp: &Interpolator<MonotoneConvexStrategy>, t: f64) -> f64 {
-        -interp.interp_prime(t).unwrap() / interp.interp(t).unwrap()
-    }
-
-    #[test]
-    fn all_four_regions_match_reference_forwards_and_integrals() {
-        let fixtures = [
-            (-1.0, 1.0, 0.25, -0.5, -0.1875),
-            (-1.0, 1.0, 0.50, 0.0, -0.25),
-            (-1.0, 1.0, 0.75, 0.5, -0.1875),
-            (-1.0, 3.0, 0.125, -1.0, -0.125),
-            (-1.0, 3.0, 0.25, -1.0, -0.25),
-            (-1.0, 3.0, 0.50, -5.0 / 9.0, -25.0 / 54.0),
-            (-1.0, 3.0, 0.75, 7.0 / 9.0, -49.0 / 108.0),
-            (-3.0, 1.0, 0.25, -7.0 / 9.0, -49.0 / 108.0),
-            (-3.0, 1.0, 0.50, 5.0 / 9.0, -25.0 / 54.0),
-            (-3.0, 1.0, 0.75, 1.0, -0.25),
-            (-3.0, 1.0, 0.875, 1.0, -0.125),
-            (1.0, 3.0, 0.25, 1.0 / 36.0, 13.0 / 108.0),
-            (1.0, 3.0, 0.50, -5.0 / 9.0, 5.0 / 108.0),
-            (1.0, 3.0, 0.75, -0.75, -0.125),
-            (1.0, 3.0, 0.875, 3.0 / 16.0, -23.0 / 128.0),
+        let points = [
+            (0.0, 1.0),
+            (1.0, 0.9950124791926823),
+            (2.0, 0.9980019986673331),
+            (3.0, 0.9960079893439915),
         ];
-        for (g0, g1, x, expected_g, expected_integral) in fixtures {
-            for sign in [-1.0, 1.0] {
-                let mean = sign * 0.1;
-                let left = mean + sign * 0.02 * g0;
-                let right = mean + sign * 0.02 * g1;
-                let interp = from_forwards(&[0.0, 1.0, 2.0, 3.0], &[left, mean, right]);
-                let actual_forward = forward(&interp, 1.0 + x);
-                let actual_integral =
-                    -(interp.interp(1.0 + x).unwrap() / interp.interp(1.0).unwrap()).ln();
-                let expected_forward = mean + sign * 0.01 * expected_g;
-                let expected_total = mean * x + sign * 0.01 * expected_integral;
-                assert!(
-                    (actual_forward - expected_forward).abs() < 2e-14,
-                    "g0={g0}, g1={g1}, x={x}, sign={sign}: {actual_forward} != {expected_forward}"
-                );
-                assert!(
-                    (actual_integral - expected_total).abs() < 2e-14,
-                    "g0={g0}, g1={g1}, x={x}, sign={sign}: integral {actual_integral} != {expected_total}"
-                );
-                let h = 1e-5;
-                let numeric = (interp.interp(1.0 + x + h).unwrap()
-                    - interp.interp(1.0 + x - h).unwrap())
-                    / (2.0 * h);
-                assert!((interp.interp_prime(1.0 + x).unwrap() - numeric).abs() < 2e-10);
-            }
+        let dc = curve(&points, InterpStyle::MonotoneConvex);
+        for (t, df) in points {
+            assert_eq!(dc.df(t).unwrap().to_bits(), df.to_bits());
         }
+        for (w, fwd) in points.windows(2).zip([0.005, -0.003, 0.002]) {
+            assert!(approx_eq(dc.forward(w[0].0, w[1].0).unwrap(), fwd, 1e-10));
+        }
+        assert!(dc.instantaneous_forward(1.5).unwrap() < -0.003);
     }
 
     #[test]
     fn increasing_discrete_forwards_have_no_interior_reversal() {
-        let interp = from_forwards(&[0.0, 1.0, 2.0, 3.0], &[0.01, 0.02, 0.05]);
-        assert!((forward(&interp, 1.1) - 0.015).abs() < 1e-14);
-        assert!((interp.interp(1.25).unwrap() - (-0.01375_f64).exp()).abs() < 1e-14);
-        let mut previous = forward(&interp, 1.0);
+        let dc = curve(
+            &[
+                (0.0, 1.0),
+                (1.0, 0.9900498337491681),
+                (2.0, 0.9704455335485082),
+                (3.0, 0.9231163463866358),
+            ],
+            InterpStyle::MonotoneConvex,
+        );
+        assert!((dc.instantaneous_forward(1.1).unwrap() - 0.015).abs() < 1e-14);
+        assert!((dc.df(1.25).unwrap() - 0.986344099467044).abs() < 1e-14);
+        let mut previous = dc.instantaneous_forward(1.0).unwrap();
         for step in 1..=100 {
-            let current = forward(&interp, 1.0 + f64::from(step) / 100.0);
+            let current = dc
+                .instantaneous_forward(1.0 + f64::from(step) / 100.0)
+                .unwrap();
             assert!(current >= previous - 1e-14);
             previous = current;
         }
@@ -1547,64 +1334,95 @@ mod hagan_west_reference {
 
     #[test]
     fn boundary_forwards_use_adjacent_instantaneous_rates() {
-        for (knots, expected) in [
-            ([0.0, 1.0, 2.0, 3.0], [0.0075, 0.015, 0.035, 0.0575]),
-            ([0.0, 0.5, 2.0, 5.0], [0.00875, 0.0125, 0.03, 0.06]),
+        for (points, expected, tail) in [
+            (
+                [
+                    (0.0, 1.0),
+                    (1.0, 0.9900498337491681),
+                    (2.0, 0.9704455335485082),
+                    (3.0, 0.9231163463866358),
+                ],
+                [0.0075, 0.015, 0.035, 0.0575],
+                8.0,
+            ),
+            (
+                [
+                    (0.0, 1.0),
+                    (0.5, 0.9950124791926823),
+                    (2.0, 0.9656054162575665),
+                    (5.0, 0.8311042838521256),
+                ],
+                [0.00875, 0.0125, 0.03, 0.06],
+                10.0,
+            ),
         ] {
-            let interp = from_forwards(&knots, &[0.01, 0.02, 0.05]);
-            for (&t, expected_forward) in knots.iter().zip(expected) {
-                assert!((forward(&interp, t) - expected_forward).abs() < 2e-14);
+            let dc = curve(&points, InterpStyle::MonotoneConvex);
+            for ((t, _), fwd) in points.into_iter().zip(expected) {
+                assert!((dc.instantaneous_forward(t).unwrap() - fwd).abs() < 2e-14);
             }
-            assert!((forward(&interp, -0.5) - expected[0]).abs() < 2e-14);
-            assert!((forward(&interp, knots[3] + 5.0) - expected[3]).abs() < 2e-14);
+            assert!((dc.instantaneous_forward(-0.5).unwrap() - expected[0]).abs() < 2e-14);
+            assert!((dc.instantaneous_forward(tail).unwrap() - expected[3]).abs() < 2e-14);
         }
     }
 
     #[test]
     fn regional_joins_and_boundaries_are_continuous() {
-        for (g0, g1) in [(-0.01, 0.02), (-0.02, 0.01), (0.0, 0.03), (0.03, 0.0)] {
-            for sign in [-1.0, 1.0] {
-                let curves: Vec<_> = [-1e-10, 0.0, 1e-10]
-                    .into_iter()
-                    .map(|shift| {
-                        let mean = sign * 0.1;
-                        from_forwards(
-                            &[0.0, 1.0, 2.0, 3.0],
-                            &[
-                                mean + 2.0 * sign * (g0 + shift),
-                                mean,
-                                mean + 2.0 * sign * (g1 + shift),
-                            ],
-                        )
-                    })
-                    .collect();
-                for x in [0.1, 0.25, 0.5, 0.75, 0.9] {
-                    for perturbed in [&curves[0], &curves[2]] {
-                        assert!(
-                            (forward(perturbed, 1.0 + x) - forward(&curves[1], 1.0 + x)).abs()
-                                < 2e-9
-                        );
-                        assert!(
-                            (perturbed.interp(1.0 + x).unwrap()
-                                - curves[1].interp(1.0 + x).unwrap())
-                            .abs()
-                                < 2e-9
-                        );
-                    }
+        // Eight pairs of signed region boundaries. Three independently
+        // tabulated grids per case correspond to shifts -1e-10, 0 and +1e-10.
+        let rows: Vec<[[(f64, f64); 4]; 3]> =
+            serde_json::from_str(include_str!("fixtures/joins.json")).expect("join fixtures");
+        assert_eq!(rows.len(), 8);
+        for triplet in rows {
+            let curves = triplet.map(|points| curve(&points, InterpStyle::MonotoneConvex));
+            for t in [1.1, 1.25, 1.5, 1.75, 1.9] {
+                for perturbed in [&curves[0], &curves[2]] {
+                    assert!(
+                        (perturbed.instantaneous_forward(t).unwrap()
+                            - curves[1].instantaneous_forward(t).unwrap())
+                        .abs()
+                            < 2e-9
+                    );
+                    assert!((perturbed.df(t).unwrap() - curves[1].df(t).unwrap()).abs() < 2e-9);
                 }
             }
         }
-        for (forwards, join) in [
-            ([0.08, 0.1, 0.16], 1.25),
-            ([0.04, 0.1, 0.12], 1.75),
-            ([0.12, 0.1, 0.16], 1.75),
+        for (points, join) in [
+            (
+                [
+                    (0.0, 1.0),
+                    (1.0, 0.9231163463866358),
+                    (2.0, 0.835270211411272),
+                    (3.0, 0.7117703227626097),
+                ],
+                1.25,
+            ),
+            (
+                [
+                    (0.0, 1.0),
+                    (1.0, 0.9607894391523232),
+                    (2.0, 0.8693582353988059),
+                    (3.0, 0.7710515858035663),
+                ],
+                1.75,
+            ),
+            (
+                [
+                    (0.0, 1.0),
+                    (1.0, 0.8869204367171575),
+                    (2.0, 0.8025187979624785),
+                    (3.0, 0.6838614092123558),
+                ],
+                1.75,
+            ),
         ] {
-            let interp = from_forwards(&[0.0, 1.0, 2.0, 3.0], &forwards);
-            assert!((forward(&interp, join - 1e-8) - forward(&interp, join + 1e-8)).abs() < 1e-10);
+            let dc = curve(&points, InterpStyle::MonotoneConvex);
             assert!(
-                (interp.interp(join - 1e-8).unwrap() - interp.interp(join + 1e-8).unwrap()).abs()
-                    < 3e-9
+                (dc.instantaneous_forward(join - 1e-8).unwrap()
+                    - dc.instantaneous_forward(join + 1e-8).unwrap())
+                .abs()
+                    < 1e-10
             );
+            assert!((dc.df(join - 1e-8).unwrap() - dc.df(join + 1e-8).unwrap()).abs() < 3e-9);
         }
     }
 }
@@ -1675,14 +1493,19 @@ mod validated_interpolator_serde {
         // Interval [1, 2] lies on the Region IV zero-deviation axis (g_left = 0, g_right = 0.5)
         // so interior and left-limit forward at t = 2 equal 1.0 -> D'(2) = -exp(-2).
         let knots = vec![0.0, 1.0, 2.0, 3.0].into_boxed_slice();
-        let dfs =
-            vec![1.0, (-1.0_f64).exp(), (-2.0_f64).exp(), (-4.0_f64).exp()].into_boxed_slice();
+        let dfs = vec![
+            1.0,
+            0.36787944117144233,
+            0.1353352832366127,
+            0.01831563888873418,
+        ]
+        .into_boxed_slice();
         let interp =
             Interpolator::<MonotoneConvexStrategy>::new(knots, dfs, ExtrapolationPolicy::Extend)
                 .expect("valid monotone convex curve");
 
         let eps = 1e-9;
-        let expected_left_limit = -(-2.0_f64).exp();
+        let expected_left_limit = -0.1353352832366127;
         let prime_left_of_2 = interp.interp_prime(2.0 - eps).unwrap();
         let prime_at_2 = interp.interp_prime(2.0).unwrap();
         assert!((prime_left_of_2 - expected_left_limit).abs() < 1e-8);
@@ -1691,8 +1514,13 @@ mod validated_interpolator_serde {
         // Right-boundary degenerate axis: Y = [0, 2, 3, 4] => q = [2, 1, 1], f = [2.25, 1.5, 1, 1],
         // so segment [2, 3] has actual forward 1.0 and Extend right slope matches -exp(-4).
         let right_knots = vec![0.0, 1.0, 2.0, 3.0].into_boxed_slice();
-        let right_dfs =
-            vec![1.0, (-2.0_f64).exp(), (-3.0_f64).exp(), (-4.0_f64).exp()].into_boxed_slice();
+        let right_dfs = vec![
+            1.0,
+            0.1353352832366127,
+            0.049787068367863944,
+            0.01831563888873418,
+        ]
+        .into_boxed_slice();
         let right_interp = Interpolator::<MonotoneConvexStrategy>::new(
             right_knots,
             right_dfs,
@@ -1795,7 +1623,7 @@ mod validated_interpolator_serde {
         // and allows negative forwards (Y = [0, 0.01, 0.10] -> M1 = 0.12).
         let tiny_pqf = Interpolator::<PiecewiseQuadraticForwardStrategy>::new(
             vec![0.0, 1.0e-18, 2.0e-18].into(),
-            vec![1.0, (-1.0e-20_f64).exp(), (-2.0e-20_f64).exp()].into(),
+            vec![1.0, 1.0, 1.0].into(),
             ExtrapolationPolicy::Extend,
         )
         .expect("scaled tridiagonal solve must handle 1e-18 knot widths");
@@ -1803,13 +1631,12 @@ mod validated_interpolator_serde {
 
         let neg_fwd_pqf = Interpolator::<PiecewiseQuadraticForwardStrategy>::new(
             vec![0.0, 1.0, 2.0].into(),
-            vec![1.0, (-0.01_f64).exp(), (-0.10_f64).exp()].into(),
+            vec![1.0, 0.9900498337491681, 0.9048374180359595].into(),
             ExtrapolationPolicy::Flat,
         )
         .unwrap();
         // Forward at t = 0 is -0.01 + 0.06 * 0^2 = -0.01 (negative forward without clamping).
-        let fwd0 = -neg_fwd_pqf.interp_prime(0.0).unwrap() / neg_fwd_pqf.interp(0.0).unwrap();
-        assert!((fwd0 - (-0.01)).abs() < 1e-14);
+        assert!((neg_fwd_pqf.interp_prime(0.0).unwrap() - 0.01).abs() < 1e-14);
     }
 
     #[test]

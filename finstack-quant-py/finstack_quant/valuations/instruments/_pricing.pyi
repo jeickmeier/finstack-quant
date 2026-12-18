@@ -312,8 +312,11 @@ def price_instrument(
     >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", datetime.date(2024, 1, 1), 0.04, "act_365f"))
     >>> from finstack_quant.valuations.instruments import price_instrument
     >>> result = price_instrument(loan, market, "2024-01-01", metrics=["all_in_rate"])
-    >>> (list(result.metrics), round(result.get_metric("all_in_rate"), 4))
-    (['all_in_rate'], 0.06)
+    >>> from math import isclose
+    >>> list(result.metrics)
+    ['all_in_rate']
+    >>> isclose(result.get_metric("all_in_rate"), 0.06, rel_tol=0, abs_tol=1e-14)
+    True
     >>> traced = price_instrument(loan, market, "2024-01-01", extras={"explain": True})
     >>> traced.explanation is not None
     True

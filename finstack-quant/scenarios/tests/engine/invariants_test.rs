@@ -75,8 +75,9 @@ fn test_discount_curve_df_monotonic_after_parallel_shock() {
 
     engine.apply(&scenario, &mut ctx).unwrap();
 
-    // Check monotonicity: DF should be strictly decreasing
+    // 1Y DF 0.96 with a 50 bp continuous-zero shift.
     let curve = market.get_discount("USD_SOFR").unwrap();
+    assert!((curve.df(1.).unwrap() - 0.955211980024975).abs() < 1e-12);
     let knots = curve.knots();
     let dfs = curve.dfs();
 
@@ -151,8 +152,9 @@ fn test_discount_curve_df_monotonic_after_node_shock() {
 
     engine.apply(&scenario, &mut ctx).unwrap();
 
-    // Check monotonicity
+    // 2Y DF 0.92 with a 25 bp continuous-zero shift.
     let curve = market.get_discount("USD_SOFR").unwrap();
+    assert!((curve.df(2.).unwrap() - 0.9154114808572678).abs() < 1e-12);
     let knots = curve.knots();
     let dfs = curve.dfs();
 
@@ -190,16 +192,31 @@ fn sample_forward_curve(as_of: time::Date) -> ForwardCurve {
 
 /// Assert finite positive factors and finite non-negative simple forwards
 /// between consecutive knots.
-fn assert_period_forwards_finite_non_negative(curve: &ForwardCurve, label: &str) {
+fn assert_period_forwards_finite_non_negative(curve: &ForwardCurve, label: &str, rates: [f64; 5]) {
+    assert_eq!(curve.knots(), &[0., 0.25, 0.5, 1., 2., 5.]);
     for (i, &factor) in curve.factors().iter().enumerate() {
         assert!(
             factor.is_finite() && factor > 0.0,
             "Projection factor at index {i} is invalid after {label}: {factor}"
         );
     }
-    for window in curve.knots().windows(2) {
-        let (t1, t2) = (window[0], window[1]);
-        let fwd = curve.rate_between(t1, t2, t2 - t1).unwrap();
+    // Quoted accrual intervals and simple forwards from the shifted
+    // continuous zeros, computed offline. Allow roundoff only.
+    for ((t1, t2, accrual), expected) in [
+        (0., 0.25, 0.25),
+        (0.25, 0.5, 0.25),
+        (0.5, 1., 0.5),
+        (1., 2., 1.),
+        (2., 5., 3.),
+    ]
+    .into_iter()
+    .zip(rates)
+    {
+        let fwd = curve.rate_between(t1, t2, accrual).unwrap();
+        assert!(
+            (fwd - expected).abs() < 1e-12,
+            "{label} {t1}-{t2}: {fwd} vs {expected}"
+        );
         assert!(
             fwd.is_finite() && fwd >= 0.0,
             "Forward rate over [{t1}, {t2}] is invalid after {label}: {fwd}"
@@ -251,7 +268,17 @@ fn test_forward_curve_rates_finite_after_parallel_shock() {
     engine.apply(&scenario, &mut ctx).unwrap();
 
     let curve = market.get_forward("USD_LIBOR_3M").unwrap();
-    assert_period_forwards_finite_non_negative(&curve, "parallel shock");
+    assert_period_forwards_finite_non_negative(
+        &curve,
+        "parallel shock",
+        [
+            0.06045225846287591,
+            0.062482992233242995,
+            0.06400275119129187,
+            0.06609239876150524,
+            0.07339398863329084,
+        ],
+    );
 }
 
 #[test]
@@ -299,7 +326,17 @@ fn test_forward_curve_rates_finite_after_node_shock() {
     engine.apply(&scenario, &mut ctx).unwrap();
 
     let curve = market.get_forward("USD_LIBOR_3M").unwrap();
-    assert_period_forwards_finite_non_negative(&curve, "node shock");
+    assert_period_forwards_finite_non_negative(
+        &curve,
+        "node shock",
+        [
+            0.05031380616253751,
+            0.052339469439236626,
+            0.06400275119129187,
+            0.05022035074002814,
+            0.06137337964132314,
+        ],
+    );
 }
 
 #[test]

@@ -8,6 +8,7 @@
 //! - Fee tiering
 //! - As-of filtering
 
+use finstack_quant_cashflows::CashflowScheduleSource;
 use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, Tenor};
@@ -22,26 +23,6 @@ use finstack_quant_valuations_fixed_income::revolving_credit::{
     DrawRepayEvent, DrawRepaySpec, RevolvingCredit, RevolvingCreditFees,
 };
 use time::Month;
-
-/// Helper function to generate deterministic cashflows with curves using the new engine
-fn _generate_deterministic_cashflows_with_curves_replaced(
-    facility: &RevolvingCredit,
-    market: &MarketContext,
-    as_of: Date,
-) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-    use finstack_quant_valuations_fixed_income::revolving_credit::cashflow_engine::CashflowEngine;
-    let fixings = match &facility.rate {
-        RateSpec::Floating(spec) => finstack_quant_core::market_data::fixings::get_fixing_series(
-            market,
-            spec.forward_curve_id.as_str(),
-        )
-        .ok(),
-        RateSpec::Fixed { .. } => None,
-    };
-    let engine = CashflowEngine::new(facility, Some(market), as_of, fixings)?;
-    let path_schedule = engine.generate_deterministic()?;
-    Ok(path_schedule.schedule)
-}
 
 #[test]
 fn test_upfront_fee_sign() {
@@ -163,8 +144,7 @@ fn test_mid_period_draw_accrual() {
         .insert(disc_curve)
         .expect("insert market curve");
 
-    let schedule =
-        _generate_deterministic_cashflows_with_curves_replaced(&facility, &market, start).unwrap();
+    let schedule = facility.raw_cashflow_schedule(&market, start).unwrap();
 
     // Find interest cashflow at period end (Apr-1)
     let interest_flow = schedule
@@ -258,7 +238,7 @@ fn test_floating_vs_margin_only() {
     let disc_curve = DiscountCurve::builder("USD-OIS")
         .base_date(start)
         .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (1.0, (-0.02f64).exp())])
+        .knots([(0.0, 1.0), (1.0, 0.980_198_673_306_755_3)])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -311,9 +291,9 @@ fn test_reset_frequency_mismatch() {
         start,
         &[
             (0.0, 0.01),
-            (1.0 / 12.0, 0.011),
-            (2.0 / 12.0, 0.012),
-            (3.0 / 12.0, 0.013),
+            (0.083_333_333_333_333_33, 0.011),
+            (0.166_666_666_666_666_66, 0.012),
+            (0.25, 0.013),
         ],
         finstack_quant_core::math::Compounding::Continuous,
         DayCount::Act365F,
@@ -388,8 +368,7 @@ fn test_reset_frequency_mismatch() {
             .unwrap(),
         );
 
-    let schedule =
-        _generate_deterministic_cashflows_with_curves_replaced(&facility, &market, start).unwrap();
+    let schedule = facility.raw_cashflow_schedule(&market, start).unwrap();
 
     // Should have interest flow at quarter end
     let interest_flow = schedule
@@ -493,47 +472,26 @@ fn test_utilization_tier() {
         .insert(disc_curve)
         .expect("insert market curve");
 
-    let schedule_low =
-        _generate_deterministic_cashflows_with_curves_replaced(&facility_low_util, &market, start)
-            .unwrap();
+    let schedule_low = facility_low_util
+        .raw_cashflow_schedule(&market, start)
+        .unwrap();
 
-    let schedule_high =
-        _generate_deterministic_cashflows_with_curves_replaced(&facility_high_util, &market, start)
-            .unwrap();
+    let schedule_high = facility_high_util
+        .raw_cashflow_schedule(&market, start)
+        .unwrap();
 
-    let fee_low: f64 = schedule_low
-        .get_flows()
-        .iter()
-        .filter(|cf| {
-            matches!(
-                cf.get_kind(),
-                finstack_quant_core::cashflow::CFKind::UsageFee
-            )
-        })
-        .map(|cf| cf.get_amount().amount())
-        .sum();
-
-    let fee_high: f64 = schedule_high
-        .get_flows()
-        .iter()
-        .filter(|cf| {
-            matches!(
-                cf.get_kind(),
-                finstack_quant_core::cashflow::CFKind::UsageFee
-            )
-        })
-        .map(|cf| cf.get_amount().amount())
-        .sum();
-
-    // High utilization (70%) should pay more fees than low (30%)
-    // Low: 3M * 10 bp * 0.25 = 750
-    // High: 7M * 20 bp * 0.25 = 3,500
-    assert!(
-        fee_high > fee_low,
-        "High utilization should pay more fees. Low: {}, High: {}",
-        fee_low,
-        fee_high
-    );
+    // One 90-day ACT/360 coupon and one usage fee per facility.
+    // 30% utilization is in the 10 bp tier, 70% in the 20 bp tier.
+    for (schedule, expected) in [(schedule_low, 750.0), (schedule_high, 3_500.0)] {
+        let mut fees = schedule
+            .get_flows()
+            .iter()
+            .filter(|cf| cf.get_kind() == finstack_quant_core::cashflow::CFKind::UsageFee);
+        let fee = fees.next().expect("one usage fee");
+        assert_eq!(fee.get_date(), end);
+        assert!((fee.get_amount().amount() - expected).abs() < 1e-8);
+        assert!(fees.next().is_none());
+    }
 }
 
 #[test]
@@ -574,8 +532,7 @@ fn test_as_of_filtering() {
         .expect("insert market curve");
 
     // As-of at Q1 end: no interest/fee cashflows should have date <= as_of
-    let schedule =
-        _generate_deterministic_cashflows_with_curves_replaced(&facility, &market, q1_end).unwrap();
+    let schedule = facility.raw_cashflow_schedule(&market, q1_end).unwrap();
 
     let non_principal_flows: Vec<_> = schedule
         .get_flows()

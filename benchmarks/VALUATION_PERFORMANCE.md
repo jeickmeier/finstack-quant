@@ -145,8 +145,15 @@ performance or cross-language workload parity.
   calibration controls with three frozen PV-budget gates each. Exact-model
   baseline gates covered 273 periods across 11 fixtures; 231 periods across
   seven former-grid fixtures were report-only. Exact references exist for 17
-  of 18 fixtures. Genuine recovery dispersion retains unchanged-output policy
-  because an exact whole-pool reference is unavailable.
+  of 18 fixtures. At P5, genuine recovery dispersion retained unchanged-output
+  policy because an exact whole-pool reference was unavailable. Since
+  2026-12-17 the concentrated and recovery-dispersion 50-name fixtures take
+  the exact grouped-count path instead of the grid, so their output is no
+  longer unchanged. The regression holds both to independent references, and
+  their archive bits await a reseal. The Gaussian factor quadrature also runs
+  at a quarter of the integration tolerance since that date, so the integrated
+  archive bits of the four-name heterogeneous fixture await the same reseal;
+  its conditional node caps remain pinned bit for bit.
 - P5 deliberately changes some former approximate-grid N>17 prices. The
   largest disclosed PV movement is USD `450.62676834710874`; acceptance rests
   on independent exact-reference gates, not B0 bit equality. Standalone BC6

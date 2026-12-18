@@ -21,19 +21,16 @@ fn build_flat_forward_curve(rate: f64, base_date: Date, curve_id: &str) -> Forwa
 }
 
 fn build_flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::from_zero_rates(
+        curve_id,
+        base_date,
+        &[(0.0, rate), (1.0, rate), (5.0, rate), (10.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap()
 }
 
 fn build_flat_vol_surface(vol: f64, _base_date: Date, vol_surface_id: &str) -> VolSurface {
@@ -86,10 +83,8 @@ fn test_black_model_symmetry() {
     };
 
     // Test with quarterly-equivalent forward slightly above and below 5% strike
-    let fwd1 =
-        build_flat_forward_curve(4.0 * (1.0_f64 + 0.0501 * 0.25).ln(), as_of, "USD_LIBOR_3M");
-    let fwd2 =
-        build_flat_forward_curve(4.0 * (1.0_f64 + 0.0499 * 0.25).ln(), as_of, "USD_LIBOR_3M");
+    let fwd1 = build_flat_forward_curve(0.049_788_844_207_021_13, as_of, "USD_LIBOR_3M");
+    let fwd2 = build_flat_forward_curve(0.049_591_313_342_783_45, as_of, "USD_LIBOR_3M");
     let disc_curve1 = build_flat_discount_curve(0.05, as_of, "USD_OIS");
     let disc_curve2 = build_flat_discount_curve(0.05, as_of, "USD_OIS");
     let vol_surface1 = build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL");
@@ -189,14 +184,13 @@ fn test_vega_gamma_relation() {
 }
 
 #[test]
-fn test_delta_by_finite_difference() {
-    // Verify delta by finite difference approximation
+fn black_delta_and_vega_match_quantlib() {
     let as_of = date!(2024 - 01 - 01);
     let start = date!(2024 - 03 - 01); // Future start to get t_fix > 0
     let end = date!(2024 - 06 - 01);
 
     let caplet = CapFloor {
-        id: "CAPLET_FD".into(),
+        id: "CAPLET".into(),
         rate_option_type: RateOptionType::Caplet,
         notional: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         strike: Decimal::try_from(0.05).expect("valid decimal"),
@@ -222,81 +216,37 @@ fn test_delta_by_finite_difference() {
         attributes: Default::default(),
     };
 
-    let bump = 0.0001; // 1bp
-    let fwd_down = build_flat_forward_curve(0.05 - bump, as_of, "USD_LIBOR_3M");
-    let fwd_base = build_flat_forward_curve(0.05, as_of, "USD_LIBOR_3M");
-    let fwd_up = build_flat_forward_curve(0.05 + bump, as_of, "USD_LIBOR_3M");
-
-    let disc_curve1 = build_flat_discount_curve(0.05, as_of, "USD_OIS");
-    let disc_curve2 = build_flat_discount_curve(0.05, as_of, "USD_OIS");
-    let disc_curve3 = build_flat_discount_curve(0.05, as_of, "USD_OIS");
-    let vol_surface1 = build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL");
-    let vol_surface2 = build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL");
-    let vol_surface3 = build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL");
-
-    let market_down = MarketContext::new()
-        .insert(disc_curve1)
-        .expect("insert market curve")
-        .insert(fwd_down)
-        .expect("insert market curve")
-        .insert_surface(vol_surface1);
-
-    let market_base = MarketContext::new()
-        .insert(disc_curve2)
-        .expect("insert market curve")
-        .insert(fwd_base)
-        .expect("insert market curve")
-        .insert_surface(vol_surface2);
-
-    let market_up = MarketContext::new()
-        .insert(disc_curve3)
-        .expect("insert market curve")
-        .insert(fwd_up)
-        .expect("insert market curve")
-        .insert_surface(vol_surface3);
-
-    let pv_down = caplet.value(&market_down, as_of).unwrap().amount();
-    let pv_up = caplet.value(&market_up, as_of).unwrap().amount();
-
-    // Finite difference delta
-    let fd_delta = (pv_up - pv_down) / (2.0 * bump);
-
-    // Analytical delta
+    let market = MarketContext::new()
+        .insert(build_flat_discount_curve(0.05, as_of, "USD_OIS"))
+        .unwrap()
+        .insert(build_flat_forward_curve(0.05, as_of, "USD_LIBOR_3M"))
+        .unwrap()
+        .insert_surface(build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL"));
+    // Offline QuantLib 1.43 BlackCalculator, 60/365 to fixing,
+    // 92/360 accrual, June 3 payment. USD per unit forward and per
+    // 0.01 volatility. Allow 1e-6 for forward-factor roundoff.
     let result = caplet
         .price_with_metrics(
-            &market_base,
+            &market,
             as_of,
-            &[MetricId::Delta],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
+            &[MetricId::Delta, MetricId::Vega],
+            Default::default(),
         )
         .unwrap();
-    let analytic_delta = *result.measures.get("delta").unwrap();
-
-    // FD vs analytic delta should match within 2% relative error for meaningful values,
-    // or within absolute tolerance of $10 for small values.
-    let abs_diff = (fd_delta - analytic_delta).abs();
-    let within_relative = analytic_delta.abs() > 100.0 && abs_diff / analytic_delta.abs() < 0.02;
-    let within_absolute = abs_diff < 10.0;
-
-    assert!(
-        within_relative || within_absolute,
-        "FD delta ({:.4}) should match analytic delta ({:.4}): \
-        abs_diff={:.4}, rel_error={:.2}%",
-        fd_delta,
-        analytic_delta,
-        abs_diff,
-        abs_diff / analytic_delta.abs().max(1e-10) * 100.0
-    );
+    let delta = result.measures["delta"];
+    let vega = result.measures["vega"];
+    assert!((delta - 136_366.092_413_752_02).abs() < 1e-6, "{delta}");
+    assert!((vega - 20.229_762_757_612_047).abs() < 1e-6, "{vega}");
 }
 
 #[test]
-fn test_vega_by_finite_difference() {
+fn black_vega_reflects_new_year_fixing_roll() {
     let as_of = date!(2024 - 01 - 01);
     let start = date!(2024 - 01 - 01);
     let end = date!(2024 - 04 - 01);
 
     let caplet = CapFloor {
-        id: "CAPLET_VEGA_FD".into(),
+        id: "CAPLET_VEGA".into(),
         rate_option_type: RateOptionType::Caplet,
         notional: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         strike: Decimal::try_from(0.05).expect("valid decimal"),
@@ -322,73 +272,19 @@ fn test_vega_by_finite_difference() {
         attributes: Default::default(),
     };
 
-    let vol_base = 0.30;
-    let vol_bump = 0.01; // 1% vol bump
-
-    let vol_down = build_flat_vol_surface(vol_base - vol_bump, as_of, "USD_CAP_VOL");
-    let vol_up = build_flat_vol_surface(vol_base + vol_bump, as_of, "USD_CAP_VOL");
-    let vol_mid = build_flat_vol_surface(vol_base, as_of, "USD_CAP_VOL");
-
-    let disc_curve1 = build_flat_discount_curve(0.05, as_of, "USD_OIS");
-    let disc_curve2 = build_flat_discount_curve(0.05, as_of, "USD_OIS");
-    let disc_curve3 = build_flat_discount_curve(0.05, as_of, "USD_OIS");
-    let fwd_curve1 = build_flat_forward_curve(0.05, as_of, "USD_LIBOR_3M");
-    let fwd_curve2 = build_flat_forward_curve(0.05, as_of, "USD_LIBOR_3M");
-    let fwd_curve3 = build_flat_forward_curve(0.05, as_of, "USD_LIBOR_3M");
-
-    let market_down = MarketContext::new()
-        .insert(disc_curve1)
-        .expect("insert market curve")
-        .insert(fwd_curve1)
-        .expect("insert market curve")
-        .insert_surface(vol_down);
-
-    let market_up = MarketContext::new()
-        .insert(disc_curve2)
-        .expect("insert market curve")
-        .insert(fwd_curve2)
-        .expect("insert market curve")
-        .insert_surface(vol_up);
-
-    let market_mid = MarketContext::new()
-        .insert(disc_curve3)
-        .expect("insert market curve")
-        .insert(fwd_curve3)
-        .expect("insert market curve")
-        .insert_surface(vol_mid);
-
-    let pv_down = caplet.value(&market_down, as_of).unwrap().amount();
-    let pv_up = caplet.value(&market_up, as_of).unwrap().amount();
-
-    // FD vega scaled to match the library convention: per 1% vol change.
-    let fd_vega = (pv_up - pv_down) / (2.0 * vol_bump) * 0.01;
-
-    // Analytical vega (per 1% vol change)
+    let market = MarketContext::new()
+        .insert(build_flat_discount_curve(0.05, as_of, "USD_OIS"))
+        .unwrap()
+        .insert(build_flat_forward_curve(0.05, as_of, "USD_LIBOR_3M"))
+        .unwrap()
+        .insert_surface(build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL"));
     let result = caplet
-        .price_with_metrics(
-            &market_mid,
-            as_of,
-            &[MetricId::Vega],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
+        .price_with_metrics(&market, as_of, &[MetricId::Vega], Default::default())
         .unwrap();
-    let analytic_vega = *result.measures.get("vega").unwrap();
-
-    // FD vs analytic vega should match within 2% relative error for meaningful values,
-    // or within absolute tolerance of $1 for small values.
-    let abs_diff = (fd_vega - analytic_vega).abs();
-    let within_relative = analytic_vega.abs() > 10.0 && abs_diff / analytic_vega.abs() < 0.02;
-    let within_absolute = abs_diff < 1.0;
-
-    assert!(
-        within_relative || within_absolute,
-        "FD vega ({:.4}) should match analytic vega ({:.4}): \
-        abs_diff={:.4}, rel_error={:.2}%",
-        fd_vega,
-        analytic_vega,
-        abs_diff,
-        abs_diff / analytic_vega.abs().max(1e-10) * 100.0
-    );
+    // January 1 rolls to January 2 on the Federal Reserve calendar.
+    // Offline one-day option vega in USD per 0.01 vol, to sub-cent precision.
+    let vega = result.measures["vega"];
+    assert!((vega - 2.410_463_271_805_151_3).abs() < 1e-6, "{vega}");
 }
 
 #[test]

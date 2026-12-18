@@ -56,7 +56,7 @@ fn stationary_null_matches_statsmodels_and_labels_clipped_tails() {
         },
     )
     .unwrap();
-    close(fit.statistic, 2. / 16.);
+    close(fit.statistic, 0.125);
 }
 
 #[test]
@@ -99,24 +99,25 @@ fn overlapping_robust_variances_match_arch_and_keep_horizon_order() {
     // At horizon 2 every change is zero even though one-step changes alternate.
     let test = variance_ratio(&[1., 0., 1., 0., 1.], &[2]).unwrap();
     close(test.tests[0].ratio, 0.);
-    close(test.tests[0].statistic, -4. / 3_f64.sqrt());
+    close(test.tests[0].statistic, -2.3094010767585034);
 }
 
 #[test]
 fn exact_ou_transition_has_consistent_diffusion_and_time_units() {
     // NumPy polyfit on adjacent levels, then std(ddof=0) of innovations.
     let fit = ou_fit(&LEVELS, 0.25).unwrap();
-    close(fit.phi, 335. / 542.);
-    close(fit.equilibrium, 3929. / 207.);
+    close(fit.phi, 0.6180811808118081);
+    close(fit.equilibrium, 18.980676328502415);
     close(fit.speed, 1.9245418784583195);
     close(fit.stationary_std, 3.1963836965039647);
     close(fit.diffusion, 6.271011361455314);
     close(fit.half_life, 0.360162170705893);
     let periods = ou_fit(&LEVELS, 1.).unwrap();
-    close(periods.diffusion * 2., fit.diffusion);
-    close(periods.speed * 4., fit.speed);
-    close(periods.half_life, 4. * fit.half_life);
-    close((-fit.speed * fit.time_step).exp(), fit.phi);
+    // Same transition estimated in periods instead of years.
+    close(periods.diffusion, 3.135505680727657);
+    close(periods.speed, 0.48113546961457987);
+    close(periods.half_life, 1.440648682823572);
+    close(periods.phi, 0.6180811808118081);
 }
 
 #[test]
@@ -162,17 +163,18 @@ fn baseline_and_unit_changes_preserve_dimensionless_results() {
         regression: KpssRegression::Trend,
         bandwidth: 2,
     };
-    for (scale, shift) in [(1e200, 0.), (1e-200, 0.), (-1., 1e15)] {
+    for (scale, shift, diffusion) in [
+        (1e200, 0., 6.271011361455314e200_f64),
+        (1e-200, 0., 6.271011361455315e-200),
+        (-1., 1e15, 6.271011361455314),
+    ] {
         let y = LEVELS.map(|v| v * scale + shift);
         close(kpss(&y, &spec).unwrap().statistic, 0.17143905012395289);
         close(
             variance_ratio(&y, &[2]).unwrap().tests[0].ratio,
             0.6556581716156185,
         );
-        close(
-            ou_fit(&y, 0.25).unwrap().diffusion / scale.abs(),
-            6.271011361455314,
-        );
+        assert!((ou_fit(&y, 0.25).unwrap().diffusion - diffusion).abs() <= 1e-11 * diffusion);
         close(
             half_life_interval(&y, &BOOT).unwrap().phi_lower,
             0.33616253646560357,

@@ -350,24 +350,13 @@ mod tests {
     use super::*;
 
     use crate::quotes::QuoteId;
-    use finstack_quant_core::dates::{Date, DateExt};
-    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::dates::Date;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_models::volatility::sabr::SabrParameters;
     use time::Month;
 
     fn params(alpha: f64, beta: f64, nu: f64, rho: f64) -> SabrParameters {
         SabrParameters::new(alpha, beta, nu, rho).expect("unshifted Black SABR fixture")
-    }
-
-    fn slice_vol(p: &SabrParameters, forward: f64, strike: f64, expiry: f64) -> f64 {
-        p.implied_vol(forward, strike, expiry, VolQuoteType::BlackLognormal)
-            .expect("SABR vol")
-    }
-
-    fn slice_total_variance(p: &SabrParameters, forward: f64, strike: f64, expiry: f64) -> f64 {
-        let sigma = slice_vol(p, forward, strike, expiry);
-        sigma * sigma * expiry
     }
 
     #[test]
@@ -393,8 +382,8 @@ mod tests {
         let p1 = params(0.10, 0.5, 0.30, -0.20);
         let p2 = params(0.20, 0.5, 0.40, -0.10);
         let mut map = BTreeMap::new();
-        map.insert(OrderedF64(1.0), p1.clone());
-        map.insert(OrderedF64(2.0), p2.clone());
+        map.insert(OrderedF64(1.0), p1);
+        map.insert(OrderedF64(2.0), p2);
         let forward_fn = |_t: f64| Ok(100.0);
         let strike = 100.0;
 
@@ -406,9 +395,8 @@ mod tests {
             FittedExpiryExtrapolation::FlatTotalVariance,
         )
         .expect("clamp-left");
-        let w1 = slice_total_variance(&p1, 100.0, strike, 1.0);
         assert!(
-            (left - (w1 / 0.5).sqrt()).abs() < 1e-12,
+            (left - 0.01424079175109775).abs() < 1e-12,
             "left clamp should hold the front-slice total variance"
         );
 
@@ -420,9 +408,8 @@ mod tests {
             FittedExpiryExtrapolation::FlatTotalVariance,
         )
         .expect("clamp-right");
-        let w2 = slice_total_variance(&p2, 100.0, strike, 2.0);
         assert!(
-            (right - (w2 / 3.0).sqrt()).abs() < 1e-12,
+            (right - 0.01675573458550833).abs() < 1e-12,
             "right clamp should hold the back-slice total variance"
         );
     }
@@ -432,10 +419,15 @@ mod tests {
         let p1 = params(0.10, 0.5, 0.30, -0.20);
         let p2 = params(0.20, 0.5, 0.50, 0.10);
         let mut map = BTreeMap::new();
-        map.insert(OrderedF64(1.0), p1.clone());
-        map.insert(OrderedF64(2.0), p2.clone());
-        let forward_value = |t: f64| 100.0 * ((0.01 + 0.09 * t) * t).exp();
-        let forward_fn = |t: f64| Ok(forward_value(t));
+        map.insert(OrderedF64(1.0), p1);
+        map.insert(OrderedF64(2.0), p2);
+        // Independent QuantLib SABR controls at F(t)=100 exp(.01t+.09t²).
+        let forwards: BTreeMap<OrderedF64, f64> = [
+            (OrderedF64::from(1.0), 110.51709180756477),
+            (OrderedF64::from(2.0), 146.22845894342245),
+        ]
+        .into();
+        let forward_fn = |t: f64| Ok(forwards[&OrderedF64::from(t)]);
         let strike = 95.0;
 
         let at_t1 = interpolate_total_variance_vol(
@@ -446,7 +438,7 @@ mod tests {
             FittedExpiryExtrapolation::Error,
         )
         .expect("knot t=1");
-        let expected_t1 = slice_vol(&p1, forward_value(1.0), strike, 1.0);
+        let expected_t1 = 0.021878156996698785;
         assert!(
             (at_t1 - expected_t1).abs() < 1e-12,
             "exact match at t=1: got {at_t1}, expected {expected_t1}"
@@ -460,7 +452,7 @@ mod tests {
             FittedExpiryExtrapolation::Error,
         )
         .expect("knot t=2");
-        let expected_t2 = slice_vol(&p2, forward_value(2.0), strike, 2.0);
+        let expected_t2 = 0.06891894797411799;
         assert!(
             (at_t2 - expected_t2).abs() < 1e-12,
             "exact match at t=2: got {at_t2}, expected {expected_t2}"
@@ -481,36 +473,28 @@ mod tests {
         let p2 = params(0.22, 1.0, 0.18, -0.15);
         let p3 = params(0.20, 1.0, 0.16, -0.10);
         let mut map = BTreeMap::new();
-        map.insert(OrderedF64(t1), p1.clone());
-        map.insert(OrderedF64(t2), p2.clone());
-        map.insert(OrderedF64(t3), p3.clone());
+        map.insert(OrderedF64(t1), p1);
+        map.insert(OrderedF64(t2), p2);
+        map.insert(OrderedF64(t3), p3);
 
-        let spot = 100.0_f64;
-        let forward_value = |t: f64| spot * ((0.01 + 0.09 * t) * t).exp();
-        let forward_fn = |t: f64| Ok(forward_value(t));
-        assert!(
-            (forward_value(t1) - forward_value(t2)).abs() > 1.0,
-            "test fixture must use a non-flat forward curve"
-        );
+        // Independent annual vols for T=.50 through 3.00 in .05 steps,
+        // then strikes 80,95,103,115,135. F(t)=100 exp(.01t+.09t²).
+        // QuantLib sabrVolatility evaluated on each slice.
+        // Linear interpolation of total variance at each fixed strike.
+        let forwards: BTreeMap<OrderedF64, f64> = [
+            (OrderedF64::from(0.5), 102.78816151072527),
+            (OrderedF64::from(1.5), 124.2965429507731),
+            (OrderedF64::from(3.0), 231.6366976781092),
+        ]
+        .into();
+        let forward_fn = |t: f64| Ok(forwards[&OrderedF64::from(t)]);
 
-        let strikes = [80.0_f64, 95.0, 103.0, 115.0, 135.0];
-        for &strike in &strikes {
-            let w1 = slice_total_variance(&p1, forward_value(t1), strike, t1);
-            let w2 = slice_total_variance(&p2, forward_value(t2), strike, t2);
-            let w3 = slice_total_variance(&p3, forward_value(t3), strike, t3);
-            assert!(
-                w1 <= w2 + 1e-12 && w2 <= w3 + 1e-12,
-                "fixture slices must themselves be calendar-monotone at K={strike}: \
-                 w({t1})={w1}, w({t2})={w2}, w({t3})={w3}"
-            );
-        }
-
-        let n_steps = 50;
-        for &strike in &strikes {
-            let mut prev_w = f64::NEG_INFINITY;
-            let mut prev_t = t1;
-            for i in 0..=n_steps {
-                let t = t1 + (t3 - t1) * (i as f64) / (n_steps as f64);
+        let rows: Vec<[f64; 6]> =
+            serde_json::from_str(include_str!("../../tests/fixtures/vol_calendar.json"))
+                .expect("calendar grid");
+        assert_eq!(rows.len(), 51);
+        for [t, a, b, c, d, e] in rows {
+            for (strike, expected) in [(80., a), (95., b), (103., c), (115., d), (135., e)] {
                 let vol = interpolate_total_variance_vol(
                     t,
                     strike,
@@ -518,16 +502,11 @@ mod tests {
                     &map,
                     FittedExpiryExtrapolation::Error,
                 )
-                .expect("interpolation ok");
-                let w = vol * vol * t;
+                .expect("interpolated vol");
                 assert!(
-                    w >= prev_w - 1e-9,
-                    "calendar-spread arbitrage in interpolate_total_variance_vol at \
-                     strike={strike:.1}: w(T={prev_t:.4})={prev_w:.6} > \
-                     w(T={t:.4})={w:.6}"
+                    (vol - expected).abs() < 1e-12,
+                    "{t} {strike}: {vol} vs {expected}"
                 );
-                prev_w = w;
-                prev_t = t;
             }
         }
     }
@@ -568,7 +547,7 @@ mod tests {
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
             .expect("discount curve");
-        let ctx = MarketContext::new()
+        let ctx = crate::test_support::spx_market()
             .insert(disc)
             .expect("insert market curve");
 
@@ -580,14 +559,13 @@ mod tests {
             beta: 0.5,
             target_expiries: vec![1.0, 2.0],
             target_strikes: vec![90.0, 100.0, 110.0],
-            spot_override: Some(100.0),
-            dividend_yield_override: Some(0.0),
-            // Allow building the surface even if an expiry bucket fails.
-            expiry_extrapolation: FittedExpiryExtrapolation::FlatTotalVariance,
+            spot_override: None,
+            dividend_yield_override: None,
+            expiry_extrapolation: FittedExpiryExtrapolation::Error,
         };
 
-        let expiry_1y = base_date.add_months(12).expect("valid date shift");
-        let expiry_2y = base_date.add_months(24).expect("valid date shift");
+        let expiry_1y = date(2026, Month::January, 2);
+        let expiry_2y = date(2027, Month::January, 2);
 
         // One valid expiry (all strikes > 0), one invalid expiry (strike=0 triggers SABR error).
         let quotes = vec![

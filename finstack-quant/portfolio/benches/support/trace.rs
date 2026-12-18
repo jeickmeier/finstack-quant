@@ -1,17 +1,11 @@
 //! Portfolio workloads for the valuation trace. Validate the requested
-//! coordinates with independent PV-only shocks before starting each timer.
+//! coordinates with independent reference tables before starting each timer.
 use super::{
-    bench_common::{create_institutional_portfolio, create_market_context},
+    bench_common::{TRACE_NAV_USD, create_institutional_portfolio, create_market_context},
     validity,
 };
 use criterion::Criterion;
-use finstack_quant_core::{
-    config::FinstackConfig,
-    market_data::{
-        bumps::{BumpSpec, MarketBump},
-        context::MarketContext,
-    },
-};
+use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_models::types::ExerciseStyle;
 use finstack_quant_portfolio::{
     Portfolio,
@@ -21,7 +15,7 @@ use finstack_quant_portfolio::{
 };
 use finstack_quant_valuations::{
     instruments::equity::equity_option::EquityOption,
-    metrics::{MetricId, STANDARD_BUCKETS_YEARS, format_key_rate_label},
+    metrics::{MetricId, STANDARD_BUCKETS_YEARS},
 };
 use std::{collections::BTreeMap, sync::Arc};
 const SHORT_GRID: [f64; 11] = [0.25, 0.5, 1., 2., 3., 4., 5., 6., 7., 8., 10.];
@@ -42,8 +36,86 @@ fn subset(source: &Portfolio, holdings: impl IntoIterator<Item = Position>) -> P
 // These expectations come from the frozen book, independently of registry
 // eligibility. The three FX spots are the only rows without parallel risk.
 fn check_menu(label: &str, priced: &PortfolioValuation, menu: &[MetricId]) {
+    // Reference subtotals in USD. The frozen book has 12 increasing lots
+    // of each simple instrument, 152 USD filler deposits, and six matched
+    // pay/receive CDS pairs. The other lots appear with unit quantity
+    // except FX spot (one million of each base currency). FX conversion
+    // uses EUR 1.10, GBP 1.25 and JPY .0067. A cent covers integration
+    // errors, including the independent Gaussian quadrature below.
+    let reference = match label.split_once('/').expect("named trace").0 {
+        "full" | "separated" => Some(TRACE_NAV_USD),
+        "no_tranches" => Some(214_527_646.919_243),
+        // 730 days at 4% ACT/360 with linear two-year discount factors.
+        "DEPOSIT_164" => Some(102_321_761.111_111_12),
+        // USNY-adjusted cash flows as in the key-rate worksheet below.
+        "BOND_12" | "bond12" => Some(84_316_781.773_972_62),
+        // QuantLib US settlement payment calendar and SOFR T+2
+        // projection. Quarterly ACT/360 vs semiannual 30/360 at 4%,
+        // log-linear projection DFs, six net received unit notionals.
+        "IRS_12" | "irs12" => Some(-828_218.948_002_379),
+        "EQUITY_12" => Some(1_170_000.),
+        "OPTION_12" => Some(182_211.657_272_071_43),
+        "CDS_12" => Some(0.),
+        "FXSPOT_3" => Some(3_350_000.),
+        // 3% ACT/360 from Jan 2 2025 to Jan 4 2027, both legs discounted.
+        "REPO_3" => Some(-442_017.534_246_576),
+        // Physical Black payer, 20% vol, 3.3470095890411 annuity,
+        // F=.0482482880542, K=.04. Weekend payments, SOFR T+2 resets.
+        "SWAPTION_3" | "swaption3" => Some(482_585.739_470_874),
+        // Garman–Kohlhagen call K=1.15, 10% vol, 2y USD/EUR D=.915/.9325.
+        "FXOPTION_2" => Some(92_537.798_717_022_46),
+        "CDSOPTION_2" => Some(279_783.789_971_789_1),
+        "VARSWAP_2" => Some(624.647556162844),
+        "single_tranche" => Some(4_041_230.202_321_41),
+        "tranches" => Some(8_082_460.404_642_82),
+        // ACT/365F semiannual coupons, three-month lagged linear CPI.
+        // The maturity floor is a Black put with 2% vol to Oct 1 2029.
+        "TIPS_2" => Some(1_800_847.443_627_24),
+        // Quarterly par-preserving senior note on ten bullet loans.
+        // Independent NYSE schedule, 2% annual CDR then 20% CPR on
+        // survivors, 60% recoveries after twelve months, ACT/360 4%
+        // on opening par. Includes four post-maturity recovery dates.
+        "CLO_2" => Some(19_206_798.806_052_156),
+        // Ten ACT/365F coupons and par. At ten shares per million the
+        // lognormal conversion tail contributes less than a micro-dollar.
+        "CONV_3" => Some(2_736_313.934_997_19),
+        // Oct 2029 lagged CPI 109.50137 vs 2% compounded for 1826 days.
+        "INFLSWAP_2" => Some(-142_363.301_256_244),
+        "american" | "european" => None, // Single contracts checked below.
+        _ => unreachable!("trace class or position count has no reference: {label}"),
+    };
+    if let Some(reference) = reference {
+        let total = priced.total_base_currency.amount();
+        assert!(
+            (total - reference).abs() < 0.01,
+            "{label}: {total} vs {reference}"
+        );
+    }
+
     for row in priced.position_values.values() {
         let mark = row.valuation_result.as_ref().expect("canonical mark");
+        if matches!(mark.instrument_id.as_str(), "CDSOPTION_0" | "CDSOPTION_1") {
+            // Independent quarterly ACT/360 schedule using QuantLib US Fed.
+            // Daily expected defaults settle T+3 with 40% recovery. Integrate
+            // 30% log-spread volatility via 96-point Gauss–Legendre split at
+            // the 100 bp strike. Allow a cent for quadrature and spread solves.
+            assert!(
+                (mark.value.amount() - 139_891.894_985_895).abs() < 0.01,
+                "{:?}",
+                mark.value
+            );
+        }
+        if matches!(mark.instrument_id.as_str(), "VARSWAP_0" | "VARSWAP_1") {
+            // Independent Black-76 strip quadrature on the 11 quoted strikes,
+            // 64 trapezoids in each wing. USNY final observation Jan 4 2027,
+            // ACT/365F 733 days, D=.9146301369863014, 25% vol, q=2%.
+            // Allow one micro-dollar for the normal CDF and summation.
+            assert!(
+                (mark.value.amount() - 312.323778081422).abs() < 1e-6,
+                "{:?}",
+                mark.value
+            );
+        }
         for id in menu {
             let expected = *id != MetricId::Dv01 || !mark.instrument_id.starts_with("FXSPOT_");
             assert_eq!(
@@ -53,10 +125,14 @@ fn check_menu(label: &str, priced: &PortfolioValuation, menu: &[MetricId]) {
                 mark.instrument_id
             );
         }
+        // Independent 201-step Leisen–Reimer tree (1% central spot
+        // delta, one-day theta) and QuantLib analytic European option.
+        // 100 calls, S=K=150, T=2, D=.915, sigma=.25, q=.02.
+        // Micro-dollar accuracy accommodates tree and CDF roundoff.
         let (pv, delta, theta) = if label.starts_with("american/") {
-            (2336.3101644793624, 59.92675472609671, -1.6443991486749354)
+            (2336.310164479106, 59.926754725770, -1.644399149105)
         } else if label.starts_with("european/") {
-            (2336.0468881034803, 59.912740413264686, -1.6418390923483426)
+            (2336.04688810348, 59.912740413265, -1.641839092348)
         } else {
             continue;
         };
@@ -70,63 +146,153 @@ fn check_menu(label: &str, priced: &PortfolioValuation, menu: &[MetricId]) {
     }
 }
 
-fn check_buckets(
-    book: &Portfolio,
-    market: &MarketContext,
-    cfg: &FinstackConfig,
-    priced: &PortfolioValuation,
-    grid: &[f64],
-) {
-    let pv_only = PortfolioValuationOptions {
-        strict_risk: true,
-        metrics: RequestedMetrics::Only(vec![]),
+// Per-instrument native money per bp, with no lot scaling. Bond workbook:
+// ten USNY-adjusted semiannual 25k coupons plus 1mm on Jan 2 2030.
+// Tranche workbook: conditional binomial expansion for 125 names,
+// 256-point Gaussian-factor quadrature, quarterly ACT/360 premiums at
+// 5% and expected default timing. Both use ACT/365F linear DFs with
+// triangular ±1 bp continuous zero-rate shifts. Allow 1e-7 relative
+// or absolute for central differences of million-unit cash flows.
+fn check_buckets(priced: &PortfolioValuation, grid: &[f64]) {
+    let short = grid == SHORT_GRID;
+    let tenors = if short {
+        [
+            "3m", "6m", "1y", "2y", "3y", "4y", "5y", "6y", "7y", "8y", "10y",
+        ]
+    } else {
+        [
+            "3m", "6m", "1y", "2y", "3y", "5y", "7y", "10y", "15y", "20y", "30y",
+        ]
     };
-    for (i, &tenor) in grid.iter().enumerate() {
-        let endpoint = |bp| {
-            let spec = BumpSpec::triangular_key_rate_bucket_bp(
-                grid[..i].last().copied(),
-                tenor,
-                grid.get(i + 1).copied(),
-                bp,
-            );
-            // Each row has one discount source. Bumping both currencies together
-            // obtains a fresh endpoint for all rows without consulting the risk calculator.
-            let shifted = market
-                .bump(["USD-OIS", "EUR-OIS"].map(|id| MarketBump::DiscountCurve {
-                    id: id.into(),
-                    spec,
-                }))
-                .expect("valid discount shock");
-            value_portfolio(book, &shifted, cfg, &pv_only).expect("full shock valuation")
-        };
-        let up = endpoint(1.);
-        let down = endpoint(-1.);
-        for (id, row) in &priced.position_values {
-            let detail = row.valuation_result.as_ref().expect("instrument result");
-            let curve = format!("{}-OIS", row.value_native.currency());
-            let key = MetricId::composite(
-                &MetricId::BucketedDv01,
-                &[&curve, &format_key_rate_label(tenor)],
-            );
-            let reported = detail.measures[&key] * row.metric_scale;
-            let reference = (up.position_values[id].value_native.amount()
-                - down.position_values[id].value_native.amount())
-                * 0.5;
+    for (id, row) in &priced.position_values {
+        let detail = row.valuation_result.as_ref().expect("instrument result");
+        let (curve, parallel, amounts): (_, f64, [f64; 11]) =
+            if detail.instrument_id.starts_with("CDSTRANCHE_") {
+                (
+                    "USD-OIS",
+                    -798.636707105,
+                    if short {
+                        [
+                            -8.553556081,
+                            -18.015020870,
+                            -108.756942274,
+                            -198.212046954,
+                            -198.814498693,
+                            -187.217373372,
+                            -79.074248123,
+                            0.006986027,
+                            0.,
+                            0.,
+                            0.,
+                        ]
+                    } else {
+                        [
+                            -8.553556081,
+                            -18.015020870,
+                            -108.756942274,
+                            -198.212046954,
+                            -292.423185249,
+                            -172.679442112,
+                            0.003493013,
+                            0.,
+                            0.,
+                            0.,
+                            0.,
+                        ]
+                    },
+                )
+            } else if matches!(
+                detail.instrument_id.as_str(),
+                "BOND_0" | "BOND_2" | "BOND_4" | "BOND_6" | "BOND_8" | "BOND_10"
+            ) {
+                (
+                    "USD-OIS",
+                    -448.623822356,
+                    if short {
+                        [
+                            -0.019974827,
+                            -1.195160471,
+                            -4.167427179,
+                            -9.107671895,
+                            -12.980014285,
+                            -16.493967264,
+                            -402.467348907,
+                            -2.192256852,
+                            0.,
+                            0.,
+                            0.,
+                        ]
+                    } else {
+                        [
+                            -0.019974827,
+                            -1.195160471,
+                            -4.167427179,
+                            -9.107671895,
+                            -21.226997857,
+                            -411.810461085,
+                            -1.096128426,
+                            0.,
+                            0.,
+                            0.,
+                            0.,
+                        ]
+                    },
+                )
+            } else {
+                (
+                    "EUR-OIS",
+                    -470.629244300,
+                    if short {
+                        [
+                            -0.020075885,
+                            -1.201207096,
+                            -4.218342191,
+                            -9.287372299,
+                            -13.358543861,
+                            -17.149636691,
+                            -423.089326046,
+                            -2.304739528,
+                            0.,
+                            0.,
+                            0.,
+                        ]
+                    } else {
+                        [
+                            -0.020075885,
+                            -1.201207096,
+                            -4.218342191,
+                            -9.287372299,
+                            -21.933362144,
+                            -432.816514282,
+                            -1.152369764,
+                            0.,
+                            0.,
+                            0.,
+                            0.,
+                        ]
+                    },
+                )
+            };
+        assert_eq!(
+            detail
+                .measures
+                .keys()
+                .filter(|k| k.as_str().starts_with("bucketed_dv01::"))
+                .count(),
+            11
+        );
+        let dv01 = detail.measures[&MetricId::Dv01];
+        assert!(
+            (dv01 - parallel).abs() < 1e-7 * parallel.abs(),
+            "{id}: {dv01} vs {parallel}"
+        );
+        for (tenor, reference) in tenors.into_iter().zip(amounts) {
+            let key = MetricId::composite(&MetricId::BucketedDv01, &[curve, tenor]);
+            let reported = detail.measures[&key];
             assert!(
                 (reported - reference).abs() < 1e-7 * reference.abs().max(1.),
                 "{id} {key}: {reported} vs {reference}"
             );
-            if i == 0 {
-                assert_eq!(
-                    detail
-                        .measures
-                        .keys()
-                        .filter(|k| k.as_str().starts_with("bucketed_dv01::"))
-                        .count(),
-                    grid.len()
-                );
-                assert!(detail.measures[&MetricId::Dv01].abs() > 1e-6);
-            }
         }
     }
 }
@@ -278,13 +444,9 @@ pub(super) fn bench_trace(c: &mut Criterion) {
                         validity::valuation(&book, v, &menu);
                         check_menu(&label, v, &menu);
                         if bucketed {
-                            check_buckets(&book, &market, config, v, grid);
+                            check_buckets(v, grid);
                         }
                         if label == "full/standard" || label == "separated/standard" {
-                            assert!(
-                                (v.total_base_currency.amount() - 222_610_776.748_487_5).abs()
-                                    < 0.01
-                            );
                             assert_eq!(
                                 v.position_values
                                     .values()
@@ -304,6 +466,9 @@ pub(super) fn bench_trace(c: &mut Criterion) {
                                 &opts,
                             )
                             .expect("original order");
+                            // Ordering invariant only. Independent subtotals
+                            // and marks above cover numerical correctness.
+                            assert_eq!(v.total_base_currency, original.total_base_currency);
                             for (id, row) in &v.position_values {
                                 let before = &original.position_values[id];
                                 assert_eq!(row.value_base, before.value_base);

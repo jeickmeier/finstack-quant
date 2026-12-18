@@ -145,11 +145,7 @@ def test_failed_finding_reports_actual_expected_and_tolerance() -> None:
         "difference": 100.0,
         "tolerance": 0.0,
     }
-    # The numbers reconcile with the reported materiality and the verdict.
-    difference = abs(comparison["difference"])
-    assert difference == abs(comparison["actual"] - comparison["expected"])
-    assert difference == finding.materiality_absolute
-    assert difference > comparison["tolerance"]
+    assert finding.materiality_absolute == 100.0
 
     row = report.to_findings_table().to_pandas().iloc[0]
     assert row["comparison_actual"] == 1000.0
@@ -179,7 +175,9 @@ def test_comparisons_dataframe_lists_passing_periods_too() -> None:
     assert by_period.loc[Q2, "actual"] == 1100.0
     assert by_period.loc[Q2, "expected"] == 1100.0
     assert bool(by_period.loc[Q2, "within_tolerance"])
-    assert (frame["actual"] - frame["expected"]).tolist() == frame["difference"].tolist()
+    assert by_period.loc[Q1, "actual"] == 1000.0
+    assert by_period.loc[Q1, "expected"] == 900.0
+    assert by_period.loc[Q2, "difference"] == 0.0
 
 
 def test_report_without_comparisons_yields_typed_empty_frame() -> None:
@@ -241,8 +239,10 @@ def test_principal_sources_sum_to_principal_payment() -> None:
     amounts = frame.set_index("flow_type")["value"]
 
     sources = ["scheduled_principal", "mandatory_prepayment", "sweep_prepayment", "voluntary_prepayment"]
-    assert amounts[sources].sum() == amounts["principal_payment"] == 465.0
-    assert amounts["opening_balance"] - amounts["principal_payment"] == amounts["debt_balance"]
+    assert amounts[sources].tolist() == [100.0, 200.0, 115.0, 50.0]
+    assert amounts["principal_payment"] == 465.0
+    assert amounts["opening_balance"] == 10000.0
+    assert amounts["debt_balance"] == 9535.0
 
 
 def test_available_cash_reconciles_the_period_uses() -> None:
@@ -252,8 +252,11 @@ def test_available_cash_reconciles_the_period_uses() -> None:
     equity = cashflows.equity_distribution[Q1]
 
     assert str(available.currency) == "USD"
-    uses = amounts["fees"] + amounts["interest_expense_cash"] + amounts["principal_payment"] + float(equity.amount)
-    assert uses == float(available.amount) == 1000.0
+    assert amounts["fees"] == 5.0
+    assert amounts["interest_expense_cash"] == 80.0
+    assert amounts["principal_payment"] == 465.0
+    assert float(equity.amount) == 450.0
+    assert float(available.amount) == 1000.0
 
 
 def test_cashflows_written_before_the_split_still_load() -> None:

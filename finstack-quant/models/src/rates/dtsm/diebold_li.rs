@@ -474,7 +474,7 @@ pub(crate) fn ns_loading_matrix(lambda: f64, tenors: &[f64]) -> DMatrix<f64> {
 /// // so the short rate is beta1 + beta2.
 /// assert!((ys[0] - 0.04).abs() < 1e-12);
 /// // At long maturities both loadings vanish and the yield tends to beta1.
-/// assert!((ys[2] - 0.06).abs() < 1e-3);
+/// assert!((ys[2] - 0.059_543_878_851_351_23).abs() < 1e-12);
 /// ```
 ///
 /// # References
@@ -517,19 +517,12 @@ pub fn nelson_siegel_yields(
 mod tests {
     use super::*;
 
-    /// Generate synthetic yields from known NS parameters.
-    fn make_ns_yields(beta0: f64, beta1: f64, beta2: f64, lambda: f64, tenors: &[f64]) -> Vec<f64> {
-        tenors
-            .iter()
-            .map(|&tau| {
-                let lt = lambda * tau;
-                let exp_lt = (-lt).exp();
-                let slope = (1.0 - exp_lt) / lt;
-                beta0 + beta1 * slope + beta2 * (slope - exp_lt)
-            })
-            .collect()
-    }
+    use super::super::panel_inputs;
 
+    // Fixed Nelson-Siegel panels in decimal yield units were prepared
+    // independently in NumPy. Horizons and bands below use least squares
+    // with an intercept and T-5 residual degrees of freedom. Tolerances
+    // allow binary64 SVD and regression conditioning error.
     fn standard_tenors() -> Vec<f64> {
         vec![0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 20.0, 30.0]
     }
@@ -537,9 +530,8 @@ mod tests {
     #[test]
     fn constant_tenors_have_no_score_even_with_a_cross_sectional_residual() {
         let first = vec![0.01, 0.02, 0.02, 0.01];
-        for change in [0.0, 1e-16] {
-            let mut second = first.clone();
-            second[1] += change;
+        for (second_yield, has_dispersion) in [(0.02, false), (0.020_000_000_000_000_1, true)] {
+            let second = vec![0.01, second_yield, 0.02, 0.01];
             let panel =
                 YieldPanel::from_rows(vec![1.0, 2.0, 4.0, 8.0], vec![first.clone(), second], None)
                     .unwrap();
@@ -551,7 +543,7 @@ mod tests {
             assert!(fit.residuals.amax() > 8e-5);
             assert_eq!(fit.r_squared[0], None);
             assert_eq!(fit.r_squared_avg, None);
-            if change > 0.0 {
+            if has_dispersion {
                 assert!(fit.r_squared[1].is_some_and(|r| r < 0.0));
             } else {
                 assert!(fit.r_squared.iter().all(Option::is_none));
@@ -582,18 +574,8 @@ mod tests {
 
     fn dated_panel() -> YieldPanel {
         let tenors = standard_tenors();
-        let rows: Vec<Vec<f64>> = (0..12)
-            .map(|i| {
-                let t = i as f64;
-                make_ns_yields(
-                    0.05 + 0.002 * (t * 1.3).sin(),
-                    -0.02 + 0.001 * (t * 0.7).cos(),
-                    0.01 + 0.001 * (t * 2.1).sin(),
-                    0.7308,
-                    &tenors,
-                )
-            })
-            .collect();
+        // Twelve consecutive observations, annual decay 0.7308.
+        let rows = panel_inputs(include_str!("fixtures/dated.csv"));
         let dates = (1..=12)
             .map(|day| {
                 finstack_quant_core::dates::Date::from_calendar_date(
@@ -644,23 +626,14 @@ mod tests {
     fn extract_factors_recovers_known_ns() {
         let lambda = 0.0609;
         let tenors = standard_tenors();
-        let beta0 = 0.06;
-        let beta1 = -0.02;
-        let beta2 = 0.01;
-
-        // Shift the level one basis point each date so every tenor has defined R².
-        let level = |i: usize| beta0 + i as f64 * 1e-4;
-        let n = tenors.len();
-        let t = 20;
-        let mut data = DMatrix::zeros(t, n);
-        for i in 0..t {
-            let yields_row = make_ns_yields(level(i), beta1, beta2, lambda, &tenors);
-            for j in 0..n {
-                data[(i, j)] = yields_row[j];
-            }
-        }
-
-        let panel = YieldPanel::new(data, tenors, None).unwrap();
+        // Twenty dates with a 1 bp level change per date, fixed slope
+        // and curvature. The decay here intentionally uses 0.0609.
+        let levels = [
+            0.06, 0.060_1, 0.060_2, 0.060_3, 0.060_4, 0.060_5, 0.060_6, 0.060_7, 0.060_8, 0.060_9,
+            0.061, 0.061_1, 0.061_2, 0.061_3, 0.061_4, 0.061_5, 0.061_6, 0.061_7, 0.061_8, 0.061_9,
+        ];
+        let rows = panel_inputs(include_str!("fixtures/clean.csv"));
+        let panel = YieldPanel::from_rows(tenors, rows, None).unwrap();
         let model = DieboldLi::new(Some(lambda))
             .unwrap()
             .extract_factors(&panel)
@@ -668,24 +641,25 @@ mod tests {
 
         let fts = model.factors().unwrap();
 
-        for i in 0..t {
+        assert_eq!(fts.num_dates(), levels.len());
+        for (i, level) in levels.into_iter().enumerate() {
             assert!(
-                (fts.factors[(i, 0)] - level(i)).abs() < 1e-10,
+                (fts.factors[(i, 0)] - level).abs() < 1e-10,
                 "beta0 mismatch at date {i}"
             );
             assert!(
-                (fts.factors[(i, 1)] - beta1).abs() < 1e-10,
+                (fts.factors[(i, 1)] + 0.02).abs() < 1e-10,
                 "beta1 mismatch at date {i}"
             );
             assert!(
-                (fts.factors[(i, 2)] - beta2).abs() < 1e-10,
+                (fts.factors[(i, 2)] - 0.01).abs() < 1e-10,
                 "beta2 mismatch at date {i}"
             );
         }
 
         // Residuals should be effectively zero for clean NS data
-        for i in 0..t {
-            for j in 0..n {
+        for i in 0..panel.num_dates() {
+            for j in 0..panel.num_tenors() {
                 assert!(
                     fts.residuals[(i, j)].abs() < 1e-10,
                     "Non-zero residual at ({i}, {j}): {}",
@@ -694,7 +668,7 @@ mod tests {
             }
         }
 
-        assert!(fts.r_squared_avg.is_some_and(|value| value > 0.999));
+        assert!((fts.r_squared_avg.expect("nonconstant tenors") - 1.0).abs() < 1e-12);
     }
 
     #[test]
@@ -710,9 +684,17 @@ mod tests {
         let model = DieboldLi::new(None).unwrap();
         let tenors = standard_tenors();
         let panel = {
-            let n = tenors.len();
-            let data = DMatrix::from_fn(5, n, |_, j| 0.03 + 0.001 * j as f64);
-            YieldPanel::new(data, tenors, None).unwrap()
+            YieldPanel::from_rows(
+                tenors,
+                vec![
+                    vec![
+                        0.03, 0.031, 0.032, 0.033, 0.034, 0.035, 0.036, 0.037, 0.038, 0.039
+                    ];
+                    5
+                ],
+                None,
+            )
+            .unwrap()
         };
         let model = model.extract_factors(&panel).unwrap();
         let x = model.loading_matrix();
@@ -733,57 +715,88 @@ mod tests {
         let panel = dated_panel();
         let model = DieboldLi::new(None).unwrap().fit(&panel).unwrap();
         let mean = model.long_run_mean().unwrap().unwrap();
-        let phi = model.phi().unwrap();
+        let transition = model.phi().unwrap();
         let intercept = model.intercept().unwrap();
-        assert!((&mean - (intercept + phi * &mean)).norm() < 1e-12);
-        let last = model
-            .factors()
-            .unwrap()
-            .factors
-            .row(panel.num_dates() - 1)
-            .transpose();
-        let fc = model.forecast(1).unwrap();
-        assert!((DVector::from_row_slice(&fc.factors) - (intercept + phi * last)).norm() < 1e-12);
-        assert_eq!(fc.tenors, panel.tenors);
-
-        // Confidence bands should widen with horizon
-        let fc1 = model.forecast(1).unwrap();
-        let fc12 = model.forecast(12).unwrap();
-        let width1: f64 = fc1
-            .upper_95
-            .iter()
-            .zip(fc1.lower_95.iter())
-            .map(|(u, l)| u - l)
-            .sum();
-        let width12: f64 = fc12
-            .upper_95
-            .iter()
-            .zip(fc12.lower_95.iter())
-            .map(|(u, l)| u - l)
-            .sum();
-        assert!(
-            width12 >= width1,
-            "12-step band should be wider than 1-step"
+        let covariance = model.q_cov().unwrap().unwrap();
+        let stationary = DVector::from_row_slice(&[
+            0.050_209_946_362_510_19,
+            -0.020_087_804_238_206_827,
+            0.010_005_041_485_942_334,
+        ]);
+        let drift = DVector::from_row_slice(&[
+            0.036_392_235_183_779_95,
+            -0.005_974_827_199_746_525,
+            0.021_113_159_905_123_472,
+        ]);
+        let phi = DMatrix::from_row_slice(
+            3,
+            3,
+            &[
+                0.275_109_348_633_403_9,
+                0.158_610_245_644_842_33,
+                0.318_900_937_011_845_74,
+                0.021_962_078_422_048_12,
+                0.724_774_148_600_594_5,
+                -0.065_623_976_168_547_87,
+                -0.071_277_777_679_986_6,
+                0.090_026_146_555_937_19,
+                -0.571_795_471_786_140_4,
+            ],
         );
+        let q = DMatrix::from_row_slice(
+            3,
+            3,
+            &[
+                2.9870445034671693e-06,
+                -3.055413570987685e-08,
+                1.921882291112648e-07,
+                -3.055413570987685e-08,
+                2.83890709538021e-07,
+                3.362834063407563e-08,
+                1.921882291112648e-07,
+                3.362834063407563e-08,
+                5.887020785648203e-07,
+            ],
+        );
+        assert!((mean - stationary).norm() < 1e-12);
+        assert!((intercept - drift).norm() < 1e-12);
+        assert!((transition - phi).norm() < 1e-11);
+        assert!((covariance - q).norm() < 1e-15);
+
+        // Columns are factors, ten yields, then the lower and upper 95%
+        // limits. The independent controls cover every tenor at both horizons.
+        let controls = super::super::fixture_rows::<33>(include_str!("fixtures/forecast.csv"));
+        assert_eq!(controls.len(), 2);
+        for (horizon, reference) in [1, 12].into_iter().zip(controls) {
+            let fc = model.forecast(horizon).unwrap();
+            assert_eq!(fc.tenors, panel.tenors);
+            assert_eq!(fc.horizon, horizon);
+            let outputs = fc
+                .factors
+                .iter()
+                .chain(&fc.yields)
+                .chain(&fc.lower_95)
+                .chain(&fc.upper_95);
+            assert_eq!(outputs.clone().count(), reference.len());
+            for (value, expected) in outputs.zip(reference) {
+                assert!(
+                    (value - expected).abs() < 1e-12,
+                    "horizon={horizon}, value={value}, expected={expected}"
+                );
+            }
+        }
     }
 
     #[test]
     fn var_forecast_horizon_zero_rejected() {
         let lambda = 0.0609;
         let tenors = standard_tenors();
-        let n = tenors.len();
-        let t = 50;
-        let mut data = DMatrix::zeros(t, n);
-        for i in 0..t {
-            let b0 = 0.06 + 0.002 * ((i as f64) * 0.3).sin();
-            let b1 = -0.02 + 0.001 * ((i as f64) * 0.5).cos();
-            let b2 = 0.01 + 0.001 * ((i as f64) * 0.7).sin();
-            let row = make_ns_yields(b0, b1, b2, lambda, &tenors);
-            for j in 0..n {
-                data[(i, j)] = row[j];
-            }
-        }
-        let panel = YieldPanel::new(data, tenors, None).unwrap();
+        let panel = YieldPanel::from_rows(
+            tenors,
+            panel_inputs(include_str!("fixtures/long.csv")),
+            None,
+        )
+        .unwrap();
         let model = DieboldLi::new(Some(lambda))
             .unwrap()
             .extract_factors(&panel)
@@ -796,9 +809,17 @@ mod tests {
     #[test]
     fn forecast_without_var_rejected() {
         let tenors = standard_tenors();
-        let n = tenors.len();
-        let data = DMatrix::from_fn(20, n, |_, j| 0.03 + 0.001 * j as f64);
-        let panel = YieldPanel::new(data, tenors, None).unwrap();
+        let panel = YieldPanel::from_rows(
+            tenors,
+            vec![
+                vec![
+                    0.03, 0.031, 0.032, 0.033, 0.034, 0.035, 0.036, 0.037, 0.038, 0.039
+                ];
+                20
+            ],
+            None,
+        )
+        .unwrap();
         let model = DieboldLi::new(None)
             .unwrap()
             .extract_factors(&panel)
@@ -813,7 +834,18 @@ mod tests {
         let tenors = standard_tenors();
         let (b0, b1, b2) = (0.06, -0.02, 0.01);
 
-        let expected = make_ns_yields(b0, b1, b2, lambda, &tenors);
+        let expected = [
+            0.042_530_138_518_831_76,
+            0.044_684_209_496_649_79,
+            0.048_090_122_574_092_45,
+            0.052_425_910_774_935_83,
+            0.054_831_556_120_214_62,
+            0.057_075_246_072_620_98,
+            0.057_996_904_809_011_034,
+            0.058_625_852_019_425_52,
+            0.059_315_814_097_516_78,
+            0.059_543_878_851_351_23,
+        ];
         let actual = nelson_siegel_yields(lambda, [b0, b1, b2], &tenors).unwrap();
 
         assert_eq!(actual.len(), tenors.len());
@@ -827,15 +859,9 @@ mod tests {
         let (b0, b1, b2) = (0.06, -0.02, 0.01);
         let ys = nelson_siegel_yields(DEFAULT_LAMBDA, [b0, b1, b2], &[0.0, 200.0]).unwrap();
         // tau -> 0: slope loading 1, curvature loading 0.
-        assert!((ys[0] - (b0 + b1)).abs() < 1e-12);
-        // tau -> infinity: both loadings vanish, yield tends to the level.
-        // The slope loading decays only as O(1/(lambda*tau)), so at 200y the
-        // residual is ~1/146 of (b1 + b2); 1e-4 is the appropriate tolerance.
-        assert!(
-            (ys[1] - b0).abs() < 1e-4,
-            "long-end yield {} vs level {b0}",
-            ys[1]
-        );
+        assert!((ys[0] - 0.04).abs() < 1e-12);
+        // The 200-year point still has a small residual slope loading.
+        assert!((ys[1] - 0.059_931_581_828_133_546).abs() < 1e-12);
     }
 
     #[test]
@@ -843,8 +869,15 @@ mod tests {
         // With the years-convention default the curvature loading peaks at
         // ≈2.45 years (the ≈30-month peak of Diebold & Li's months lambda).
         let peak = nelson_siegel_yields(DEFAULT_LAMBDA, [0.0, 0.0, 1.0], &[2.45]).unwrap()[0];
-        for tau in [0.5, 1.0, 5.0, 10.0] {
+        assert!((peak - 0.298_425_313_984_801_1).abs() < 1e-12);
+        for (tau, target) in [0.5, 1.0, 5.0, 10.0].into_iter().zip([
+            0.143_740_994_843_109_1,
+            0.227_940_508_454_969_66,
+            0.240_700_648_906_483_54,
+            0.136_074_486_008_042_4,
+        ]) {
             let other = nelson_siegel_yields(DEFAULT_LAMBDA, [0.0, 0.0, 1.0], &[tau]).unwrap()[0];
+            assert!((other - target).abs() < 1e-12);
             assert!(
                 other < peak,
                 "curvature at {tau}y ({other}) should be < peak {peak}"

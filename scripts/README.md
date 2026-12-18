@@ -231,6 +231,17 @@ run by hand when the fixture's inputs change; no gate calls them.
 | `golden/lr_quantlib_reference.py` | `finstack-quant/models/tests/fixtures/production_lr_quantlib.json` (QuantLib Leisen-Reimer) |
 | `golden/tranche_loss_reference.py` | `finstack-quant/valuations/credit/tests/fixtures/production_tranche_loss_reference.json` (SciPy finite-pool Gaussian loss) |
 
+### Engine-free reference calculations
+
+`golden/reference/` holds twelve scripts that recompute fixed test
+expectations without importing the engine: the pricing-catalogue wire-key
+tables and the 27 synthetic fixtures under `regression_goldens/`. Run one with
+`uv run --no-sync python -m scripts.golden.reference.<name>`; the `regression_*`
+scripts exit non-zero when a fixture field falls outside its tolerance. No gate
+calls them. The folder's [README](golden/reference/README.md) lists what each
+reproduces, where it mirrors a production choice, and which pins still have no
+generator.
+
 ### Tranche numerical references
 
 `golden/valuation_tranche_reference.py` produces independent references from a
@@ -271,6 +282,7 @@ gives the scoped Rust command that checks current prices against those pins.
 | `check_mod_rs_purity.py` | Domain `mod.rs` files under `finstack-quant/` stay pure imports/exports/module declarations (no logic, definitions, or inline test blocks) and no mixed `foo.rs` + `foo/` module roots exist. Shares `rust_source.py` with `check_loc.py`. | pre-commit `rust-mod-purity` (PR) |
 | `check_recalibration_boundary.py` | Calibration's fit path names no recalibration provider: under `finstack-quant/calibration/src`, only `recalibration/provider.rs` and its re-export in `recalibration/mod.rs` may name `RecalibrationProvider`, the `recalibration_provider` option or `pricing_options()`. A fit that held one could request quote-bump risk, which re-enters calibration; Cargo cannot see that loop because it is inverted through the trait. Shares `rust_source.py` with `check_loc.py`. | pre-commit `rust-recalibration-boundary` (PR) |
 | `check_docs_boundary.py` | The engine never reads the docs site: no tracked text file under `finstack-quant/`, `finstack-quant-py/` or `finstack-quant-wasm/` names `docs-site`, in code, comments or prose. Input an engine test and the docs site both need lives in the engine tree. | pre-commit `docs-boundary` (PR) |
+| `check_fixture_origins.py` | Every test data file in a directory the ledger `scripts/golden/reference/fixtures.toml` covers has a recorded origin: a named engine-free generator, `unverified` (expected values with no checked-in calculation) or `earlier` (not yet classified). A new data file beside ledgered ones fails until it is listed. | pre-commit `fixture-origins` (PR) |
 | `check_text_format.py` | Tracked text formatting without editing files: no trailing whitespace, and exactly one final line ending (empty files pass). | pre-commit `check-text-format` (PR) |
 | `check_single_path.py` | The one-public-path rule over rustdoc JSON (nightly toolchain): fails on duplicate public paths, renames, and re-exports or globs outside the umbrella crates' mounts; `--compare <base>` also fails when a public item became unnameable. | `rust-doc` (nightly) |
 | `audit_hardcoded_assumptions.py` | Flags source lines carrying market-convention, rating-agency, regulatory, accounting, or product assumptions that belong in a data registry. Reviewed matches live in `hardcoded_assumptions_allowlist.json`. `--format {text,markdown,json}`, `--include-allowed`, `--fail-on-candidates`. | `python3 scripts/audit_hardcoded_assumptions.py` (local) |

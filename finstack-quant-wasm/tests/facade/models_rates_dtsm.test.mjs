@@ -40,9 +40,12 @@ test('constant tenors have null scores and PCA restores only a valid decompositi
   );
   const saved = JSON.parse(pca.toJson());
   const prefix = pca.truncated(1);
-  assert.equal(prefix.total_variance, pca.eigenvalues[0] + pca.eigenvalues[1]);
+  // NumPy sample covariance of the three changes. The full trace is retained
+  // after truncation. Allow the last binary64 bits in the spectral solve.
+  assert.ok(Math.abs(prefix.total_variance - 0.000002333333333333333) < 1e-20);
+  assert.ok(Math.abs(prefix.explained_variance_ratio[0] - 0.5714285714285714) < 1e-14);
+  assert.ok(Math.abs(prefix.cumulative_variance[0] - 0.5714285714285714) < 1e-14);
   assert.equal(prefix.explained_variance_ratio[0], pca.varianceExplained[0]);
-  assert.ok(prefix.cumulative_variance[0] < 1);
   assert.equal('eigenvalues' in saved, false);
   saved.loadings[0][0] = 2;
   assert.throws(() => YieldPca.fromJson(saved), /orthonormal/);
@@ -125,17 +128,20 @@ test('nelsonSiegelYields takes factors as one [level, slope, curvature] array li
 });
 
 test('VAR needs six dates, distinguishes intercept from mean and admits singular innovations', () => {
-  const { DieboldLi, YieldPanel, nelsonSiegelYields } = facade.models.rates.dtsm;
+  const { DieboldLi, YieldPanel } = facade.models.rates.dtsm;
   const tenors = [1, 2, 5, 10];
-  const factors = [
-    [1, 0, 1],
-    [0, 1, 1],
-    [1, 1, -1],
-    [0, -1, 1],
-    [-1, -1, -1],
-    [0, 0, -1],
+  // Offline NumPy Nelson-Siegel loadings at lambda 0.7308 on factor rows
+  // (1,0,1), (0,1,1), (1,1,-1), (0,-1,1), (-1,-1,-1), (0,0,-1).
+  // Independent least squares and stationary linear solve give the references
+  // below. The absolute tolerance allows for two successive numerical fits.
+  const yields = [
+    [1.2279405084549697, 1.2936789349181237, 1.2407006489064836, 1.1360744860080425],
+    [0.9374046339778317, 0.8192228636303936, 0.5072886697286759, 0.272819128040787],
+    [1.4815236170678923, 1.2318649937941464, 1.025887371915709, 1.0006701560247024],
+    [-0.48152361706789243, -0.23186499379414627, -0.025887371915708862, -0.0006701560247022453],
+    [-1.9374046339778317, -1.8192228636303938, -1.507288669728676, -1.272819128040787],
+    [-0.22794050845496966, -0.2936789349181237, -0.24070064890648354, -0.1360744860080424],
   ];
-  const yields = factors.map((row) => Array.from(nelsonSiegelYields(0.7308, row, tenors)));
   const unfitted = new DieboldLi();
   const short = new YieldPanel(tenors, yields.slice(0, 5));
   const extracted = unfitted.extractFactors(short);
@@ -150,7 +156,10 @@ test('VAR needs six dates, distinguishes intercept from mean and admits singular
   const forecast = model.forecast(1);
   for (let i = 0; i < 3; i++) {
     close(intercept[i], [0.1, 0, -0.4][i]);
-    close(mean[i], intercept[i] + model.phi[i].reduce((sum, x, j) => sum + x * mean[j], 0));
+    close(mean[i], [-0.08333333333333333, -0.25, -0.3333333333333333][i]);
+    close(model.phi[0][i], [-0.6, 0.8, 0.1][i]);
+    close(model.phi[1][i], [-0.5, 0.5, 0.5][i]);
+    close(model.phi[2][i], [1.4, -0.2, -0.4][i]);
     close(forecast.factors[i], [0, -0.5, 0][i]);
     close(model.qCov[0][i], [0.4, 1, 0.4][i]);
   }

@@ -33,7 +33,12 @@ def test_portfolio_loss_binding_is_reproducible_and_loss_positive() -> None:
 
     assert isinstance(first, PortfolioLossResult)
     assert first.losses == second.losses
-    assert first.expected_loss == second.expected_loss
+    # Offline Philox4x32-10 replay, FNV-1a name/role streams. The four
+    # loss bins 0/40/60/100 held 1693, 192, 104 and 11 observations.
+    assert first.expected_loss == pytest.approx(7.51, abs=1e-12)
+    assert second.expected_loss == pytest.approx(7.51, abs=1e-12)
+    assert first.var == 60.0
+    assert first.expected_shortfall == pytest.approx(82.0, abs=1e-12)
     assert first.expected_shortfall >= first.var >= 0.0
     assert len(first.losses) == config.num_paths
     assert json.loads(first.to_json())["expected_loss"] == first.expected_loss
@@ -48,6 +53,8 @@ def test_portfolio_loss_binding_accepts_canonical_recovery_spec() -> None:
     modeled = simulate_portfolio_loss(exposures, config, recovery)
 
     assert modeled.losses == direct.losses
+    assert direct.expected_loss == pytest.approx(5.58, abs=1e-12)
+    assert modeled.expected_loss == pytest.approx(5.58, abs=1e-12)
 
 
 def test_portfolio_simulation_integer_controls_reject_boolean_coordinates_and_seeds() -> None:
@@ -70,8 +77,13 @@ def test_recovery_coordinate_survives_json_and_preserves_default_loading_sign() 
     config = PortfolioLossConfig(100, 7, 0.99, CopulaSpec.student_t(5.0), recovery_factor_index=1)
     restored = PortfolioLossConfig.from_json(config.to_json())
     assert restored.recovery_factor_index == 1
-    losses = simulate_portfolio_loss(exposures, restored, recovery).losses
-    assert 0 < max(losses) <= 50.0
+    # With a zero default threshold only the sign of the systematic draw
+    # matters. Independent seed-7 Philox paths and logistic recovery.
+    result = simulate_portfolio_loss(exposures, restored, recovery)
+    assert result.expected_loss == pytest.approx(20.124945164525684, abs=1e-12)
+    # The 99th order statistic is VaR. The remaining top observation is ES.
+    assert result.var == pytest.approx(48.07883126089259, abs=1e-12)
+    assert result.expected_shortfall == pytest.approx(48.73364055239593, abs=1e-12)
     with pytest.raises(ValueError, match="requires recovery_factor_index"):
         simulate_portfolio_loss(exposures, PortfolioLossConfig(100, 7, 0.99, CopulaSpec.gaussian()), recovery)
 
@@ -89,7 +101,7 @@ def test_portfolio_loading_norm_uses_exact_represented_squares() -> None:
     for first in (math.nextafter(0.5, 0.0), 0.5):
         name = CreditExposure("unit", 1.0, 0.5, 1.0, [first, -0.5, 0.5, 0.5])
         assert len(simulate_portfolio_loss([name], config).losses) == 4
-    for loadings in ([math.nextafter(0.5, 1.0), -0.5, 0.5, 0.5], [math.sqrt(0.5)] * 2):
+    for loadings in ([math.nextafter(0.5, 1.0), -0.5, 0.5, 0.5], [0.7071067811865476] * 2):
         name = CreditExposure("over", 1.0, 0.5, 1.0, loadings)
         with pytest.raises(ValueError, match="factor-loading norm"):
             simulate_portfolio_loss([name], config)
@@ -123,7 +135,8 @@ def test_identifiers_and_streams_are_stable_when_the_portfolio_changes() -> None
     fixed = simulate_portfolio_loss([zero, a], config).losses
     modeled = simulate_portfolio_loss([zero, a], config, recovery).losses
     assert [x > 0 for x in fixed] == [x > 0 for x in modeled]
-    assert modeled[1] == pytest.approx(1 / (1 + math.exp(0.16367000863808448)), abs=1e-14)
+    # Seed 42, A recovery stream, path 1. Independent Philox replay gives shock 0.16367000863808448.
+    assert modeled[1] == pytest.approx(0.459173594885269, abs=1e-14)
 
 
 def test_recovery_tail_retains_positive_loss_after_recovery_rounds_to_one() -> None:

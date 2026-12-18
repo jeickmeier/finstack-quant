@@ -12,7 +12,7 @@ test('monotone-convex interpolation uses uncollared Hagan-West on a flat first s
   const curve = new core.DiscountCurve({
     id: 'USD-OIS',
     baseDate: '2025-01-01',
-    knots: [0, 1, 1, 1, 2, Math.exp(-0.005), 3, Math.exp(-0.035)],
+    knots: [0, 1, 1, 1, 2, 0.9950124791926823, 3, 0.9656054162575665],
     interp: 'monotone_convex',
     extrapolation: 'extend',
     dayCount: 'act_365f',
@@ -20,8 +20,14 @@ test('monotone-convex interpolation uses uncollared Hagan-West on a flat first s
   try {
     assert.equal(curve.df(0), 1);
     assert.equal(curve.df(1), 1);
-    for (const t of [0.1, 1 / 3, 0.5, 0.9]) {
-      const expected = Math.exp(0.00125 * t * (1 - t) * (1 + t));
+    // Offline 60-digit Decimal integration of the uncollared Hagan-West
+    // first strip. Absolute 1e-14 allows for interpolation in binary64.
+    for (const [t, expected] of [
+      [0.1, 1.0001237576573472],
+      [0.3333333333333333, 1.0003704389659442],
+      [0.5, 1.0004688598804494],
+      [0.9, 1.000213772846159],
+    ]) {
       assert.ok(Math.abs(curve.df(t) - expected) < 1e-14);
     }
   } finally {
@@ -40,9 +46,9 @@ test('ACT/ACT ICMA enforces contained single-period slices and preserves roll da
   const secondCtx = new core.DayCountContext(null, monthly, null, [february, march30]);
   try {
     assert.throws(() => dc.yearFraction(start, end, firstCtx), /coupon_period/);
-    const total =
-      dc.yearFraction(start, february, firstCtx) + dc.yearFraction(february, end, secondCtx);
-    assert.ok(Math.abs(total - 0.125) < 1e-14);
+    // One full monthly ICMA period, then 15 days of the 30-day March period.
+    assert.ok(Math.abs(dc.yearFraction(start, february, firstCtx) - 0.08333333333333333) < 1e-14);
+    assert.ok(Math.abs(dc.yearFraction(february, end, secondCtx) - 0.041666666666666664) < 1e-14);
   } finally {
     firstCtx.free();
     secondCtx.free();
@@ -66,8 +72,10 @@ test('ACT/365L partial accrual uses the enclosing coupon denominator', () => {
   try {
     const partial = dc.yearFraction(start, middle, context);
     const remaining = dc.yearFraction(middle, end, context);
-    assert.ok(Math.abs(partial - 61 / 366) < 1e-14);
-    assert.ok(Math.abs(partial + remaining - dc.yearFraction(start, end, context)) < 1e-14);
+    assert.ok(Math.abs(partial - 0.16666666666666666) < 1e-14);
+    // 61, 122 and 183 days with the leap-year denominator of the coupon.
+    assert.ok(Math.abs(remaining - 0.3333333333333333) < 1e-14);
+    assert.ok(Math.abs(dc.yearFraction(start, end, context) - 0.5) < 1e-14);
     assert.throws(() => dc.yearFraction(start, middle), validation(/coupon_period/));
     assert.throws(() => dc.yearFraction(start, middle, frequency), validation(/coupon_period/));
   } finally {
@@ -159,16 +167,15 @@ test('XIRR ignores zero dated anchors and rejects rootless cashflows', () => {
     { date: '2031-01-01', amount: 110 },
   ];
   const zero = { date: '2025-01-01', amount: 0 };
-  assert.ok(
-    Math.abs(
-      portfolio.mwrXirr(JSON.stringify([zero, ...flows])) - portfolio.mwrXirr(JSON.stringify(flows))
-    ) < 1e-12
-  );
+  // Exactly 365 days from USD 100 to USD 110.
+  assert.ok(Math.abs(portfolio.mwrXirr(JSON.stringify([zero, ...flows])) - 0.1) < 1e-12);
+  assert.ok(Math.abs(portfolio.mwrXirr(JSON.stringify(flows)) - 0.1) < 1e-12);
+  const dates = ['2030-01-01', '2031-01-01', '2032-01-01'];
   for (const amounts of [
     [-100, 100, -100],
     [-1, 10000, -100000000],
   ]) {
-    const rootless = amounts.map((amount, i) => ({ date: `${2030 + i}-01-01`, amount }));
+    const rootless = amounts.map((amount, i) => ({ date: dates[i], amount }));
     assert.throws(() => portfolio.mwrXirr(JSON.stringify([zero, ...rootless])));
   }
 });
@@ -226,7 +233,8 @@ test('core stepwise audit 2026-12 regressions hold across WASM facade', () => {
   // Slices 1 & 2: smooth normCdf & high-precision standardNormalInvCdf.
   const k = Math.SQRT1_2;
   assert.ok(
-    core.normCdf(k - 1e-15) <= core.normCdf(k) && core.normCdf(k) <= core.normCdf(k + 1e-15)
+    core.normCdf(0.7071067811865466) <= core.normCdf(k) &&
+      core.normCdf(k) <= core.normCdf(0.7071067811865486)
   );
   assert.ok(Math.abs(core.standardNormalInvCdf(1e-300) - -37.0470962993612) < 1e-12);
 
@@ -236,7 +244,8 @@ test('core stepwise audit 2026-12 regressions hold across WASM facade', () => {
   const recovery = new models.credit.lgd.BetaRecovery(0.4, 0.2);
   try {
     const q = recovery.quantile(0.5);
-    assert.ok(q > 0 && q < 1);
+    // Median of Beta(2,3) by independent bisection on its quartic CDF.
+    assert.ok(Math.abs(q - 0.3857275681323895) < 1e-12);
   } finally {
     recovery.free();
   }
@@ -257,11 +266,9 @@ test('core stepwise audit 2026-12 regressions hold across WASM facade', () => {
     .fixingLagBusinessDays(2)
     .build();
   try {
-    assert.deepEqual(Array.from(gblo.fixingDates), [
-      core.createDate(2025, 3, 17),
-      core.createDate(2025, 6, 16),
-    ]);
-    assert.deepEqual(Array.from(eom.fixingDates), [core.createDate(2025, 5, 28)]);
+    // Python datetime epoch days for 17 March, 16 June and 28 May 2025.
+    assert.deepEqual(Array.from(gblo.fixingDates), [20164, 20255]);
+    assert.deepEqual(Array.from(eom.fixingDates), [20236]);
   } finally {
     gblo.free();
     eom.free();
@@ -269,7 +276,7 @@ test('core stepwise audit 2026-12 regressions hold across WASM facade', () => {
 
   // Slice 8: Money.checkedMulF64 admits deep discount factors without scale > 28 cliff.
   const vnd = new core.Money(25_000_000_000_000, new core.Currency('VND'));
-  const pv = vnd.checkedMulF64(Math.exp(-30));
+  const pv = vnd.checkedMulF64(9.357622968840175e-14);
   try {
     assert.ok(Math.abs(pv.amount - 2.339405742210044) < 1e-12);
   } finally {
@@ -279,7 +286,7 @@ test('core stepwise audit 2026-12 regressions hold across WASM facade', () => {
 });
 
 test('covariance survives cancellation and price midpoints use stable ratios', () => {
-  const x = [2 ** 54, 0, 1],
+  const x = [18_014_398_509_481_984, 0, 1],
     y = [0, 1, -1];
   for (const order of [
     [0, 1, 2],
@@ -297,8 +304,8 @@ test('covariance survives cancellation and price midpoints use stable ratios', (
       -0.5
     );
   }
-  const a = 1.5 * 2 ** 537,
-    b = 2 ** -537;
+  const a = 6.748370691814795e161,
+    b = 2.2227587494850775e-162;
   for (const [left, right] of [
     [a, b],
     [b, a],
@@ -312,7 +319,7 @@ test('covariance survives cancellation and price midpoints use stable ratios', (
       interp: 'log_linear',
       extrapolation: 'flat',
     });
-    assert.ok(Math.abs(curve.price(0.5) - Math.sqrt(1.5)) < 1e-13);
+    assert.ok(Math.abs(curve.price(0.5) - 1.224744871391589) < 1e-13);
     curve.free();
   }
 });
@@ -347,7 +354,7 @@ test('calendar-aware price dates, explicit tenor roll and typed compounding', ()
     })
   );
   const price = core.PriceCurve.fromDates(dated);
-  assert.deepEqual([...price.knots], [0, 20 / 252]);
+  assert.deepEqual([...price.knots], [0, 0.07936507936507936]);
   price.free();
   const tenor = core.Tenor.parse('1M');
   const dc = core.DayCount.act360();

@@ -47,37 +47,37 @@ fn tier5_gap10_to_table_byte_exact_wire_encoding_all_variants_and_escapes() {
         Tenor::new(3, TenorUnit::Months).expect("3M"),
         Tenor::new(1, TenorUnit::Years).expect("1Y"),
     ];
+    // Explicit wire cases by June day, kind, settlement cash and principal posting.
     let all_kinds = [
-        CFKind::Fixed,
-        CFKind::Floating,
-        CFKind::InflationCoupon,
-        CFKind::Fee,
-        CFKind::CommitmentFee,
-        CFKind::UsageFee,
-        CFKind::FacilityFee,
-        CFKind::LcFee,
-        CFKind::FrontingFee,
-        CFKind::Notional,
-        CFKind::Pik,
-        CFKind::Amortization,
-        CFKind::PrePayment,
-        CFKind::RevolvingDraw,
-        CFKind::RevolvingRepayment,
-        CFKind::DefaultedNotional,
-        CFKind::Recovery,
-        CFKind::AccruedOnDefault,
-        CFKind::ProtectionPayment,
-        CFKind::Stub,
-        CFKind::InitialMarginPost,
-        CFKind::InitialMarginReturn,
-        CFKind::VariationMarginReceive,
-        CFKind::VariationMarginPay,
-        CFKind::MarginInterest,
-        CFKind::CollateralSubstitutionIn,
-        CFKind::CollateralSubstitutionOut,
-        CFKind::DerivativeSettlement,
+        (1, CFKind::Fixed, 1, None),
+        (2, CFKind::Floating, 2, None),
+        (3, CFKind::InflationCoupon, 3, None),
+        (4, CFKind::Fee, 4, None),
+        (5, CFKind::CommitmentFee, 5, None),
+        (6, CFKind::UsageFee, 6, None),
+        (7, CFKind::FacilityFee, 7, None),
+        (8, CFKind::LcFee, 8, None),
+        (9, CFKind::FrontingFee, 9, None),
+        (10, CFKind::Notional, 10, Some(10)),
+        (11, CFKind::Pik, 0, Some(11)),
+        (12, CFKind::Amortization, 12, Some(-12)),
+        (13, CFKind::PrePayment, 13, Some(-13)),
+        (14, CFKind::RevolvingDraw, 14, Some(14)),
+        (15, CFKind::RevolvingRepayment, 15, Some(-15)),
+        (16, CFKind::DefaultedNotional, 0, Some(-16)),
+        (17, CFKind::Recovery, 17, None),
+        (18, CFKind::AccruedOnDefault, 18, None),
+        (19, CFKind::ProtectionPayment, 19, None),
+        (20, CFKind::Stub, 20, None),
+        (21, CFKind::InitialMarginPost, 21, None),
+        (22, CFKind::InitialMarginReturn, 22, None),
+        (23, CFKind::VariationMarginReceive, 23, None),
+        (24, CFKind::VariationMarginPay, 24, None),
+        (25, CFKind::MarginInterest, 25, None),
+        (26, CFKind::CollateralSubstitutionIn, 26, None),
+        (27, CFKind::CollateralSubstitutionOut, 27, None),
+        (28, CFKind::DerivativeSettlement, 28, None),
     ];
-
     let mut flows = Vec::new();
     let s = d(2025, Month::January, 15);
     let e = d(2025, Month::April, 15);
@@ -251,38 +251,11 @@ fn tier5_gap10_to_table_byte_exact_wire_encoding_all_variants_and_escapes() {
     }
 
     // 4. All 28 `CFKind` arms of `cf_kind_to_string`.
-    for (i, &kind) in all_kinds.iter().enumerate() {
-        let dt = d(2025, Month::June, 1 + (i as u8 % 28));
-        let is_noncash_principal = matches!(kind, CFKind::Pik | CFKind::DefaultedNotional);
-        let is_principal = matches!(
-            kind,
-            CFKind::Notional
-                | CFKind::Amortization
-                | CFKind::PrePayment
-                | CFKind::RevolvingDraw
-                | CFKind::RevolvingRepayment
-                | CFKind::Pik
-                | CFKind::DefaultedNotional
-        );
-        let cash_amt = if is_noncash_principal {
-            usd_i(0)
-        } else {
-            usd_i(1 + i as i64)
-        };
-        let mut params = CashFlowParams::new(dt, None, cash_amt, kind, 0.0, None);
-        if is_principal {
-            let delta = if matches!(
-                kind,
-                CFKind::Amortization
-                    | CFKind::PrePayment
-                    | CFKind::RevolvingRepayment
-                    | CFKind::DefaultedNotional
-            ) {
-                usd_i(-(1 + i as i64))
-            } else {
-                usd_i(1 + i as i64)
-            };
-            params = params.with_principal(delta, dt);
+    for (day, kind, amount, delta) in all_kinds {
+        let dt = d(2025, Month::June, day);
+        let mut params = CashFlowParams::new(dt, None, usd_i(amount), kind, 0.0, None);
+        if let Some(change) = delta {
+            params = params.with_principal(usd_i(change), dt);
         }
         flows.push(params.build().expect("kind flow"));
     }
@@ -371,12 +344,17 @@ fn tier5_gap11_json_build_spec_program_step_boundaries_0_16_17() {
     };
 
     for step_count in [0_usize, 16, 17] {
-        let margin_steps: Vec<MarginStepSpec> = (0..step_count)
-            .map(|i| MarginStepSpec {
-                date: d(2026 + i as i32, Month::January, 15),
-                spread_bp: dec!(100) + Decimal::from((i as i64 + 1) * 10),
-            })
-            .collect();
+        let margin_steps: Vec<MarginStepSpec> = [
+            110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 210, 220, 230, 240, 250, 260, 270,
+        ]
+        .into_iter()
+        .take(step_count)
+        .enumerate()
+        .map(|(i, spread)| MarginStepSpec {
+            date: d(2026 + i as i32, Month::January, 15),
+            spread_bp: Decimal::from(spread),
+        })
+        .collect();
         let payment_steps: Vec<PaymentStepSpec> = (0..step_count)
             .map(|i| PaymentStepSpec {
                 date: d(2026 + i as i32, Month::January, 15),

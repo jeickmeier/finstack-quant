@@ -59,8 +59,11 @@ def adf(y: SeriesInput, spec: AdfSpec) -> AdfTest:
     >>> from finstack_quant import econ
     >>> spread = [10, 12, 13, 17, 15, 19, 22, 21, 24, 22, 20, 23, 17, 19, 15, 16]
     >>> test = econ.adf(spread, {"lags": 1, "regression": "constant"})
-    >>> round(test["statistic"], 3), test["statistic"] < test["critical_5pct"]
-    (-1.9, False)
+    >>> # OLS t statistic for the lagged level, with an intercept and one lagged difference.
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(test["statistic"], -1.899661375, atol=1e-8, rtol=0)
+    >>> test["statistic"] < test["critical_5pct"]
+    False
     """
     ...
 
@@ -103,8 +106,9 @@ def hurst(y: SeriesInput, max_lag: int) -> HurstFit:
     --------
     >>> from finstack_quant import econ
     >>> spread = [10, 12, 13, 17, 15, 19, 22, 21, 24, 22, 20, 23, 17, 19, 15, 16]
-    >>> round(econ.hurst(spread, max_lag=4)["exponent"], 3)
-    0.456
+    >>> # Least-squares slope of the four log increment deviations on log lag.
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(econ.hurst(spread, max_lag=4)["exponent"], 0.4560231769464965, atol=1e-10, rtol=0)
     """
     ...
 
@@ -142,8 +146,8 @@ def mean_reversion(y: SeriesInput) -> MeanReversion:
     --------
     >>> from finstack_quant import econ
     >>> fit = econ.mean_reversion([4, 6, 7, 7.5, 7.75])
-    >>> round(fit["equilibrium"], 3), round(fit["half_life"], 3)
-    (8.0, 1.0)
+    >>> import numpy as np
+    >>> np.testing.assert_allclose([fit["equilibrium"], fit["half_life"]], [8.0, 1.0], atol=1e-10, rtol=0)
     """
     ...
 
@@ -203,18 +207,18 @@ def metric_test(
 
     Examples
     --------
-    >>> from statistics import stdev
+    >>> from finstack_quant.analytics import volatility
     >>> from finstack_quant import econ
     >>> a = [0.01, -0.01, 0.03, 0.02, 0.01, 0.02]
     >>> b = [0.02, -0.02, 0.01, -0.01, 0.03, 0.00]
     >>> def annual_volatility(monthly):
-    ...     return stdev(monthly) * 12**0.5
+    ...     return volatility(monthly, 12)
     >>> test = econ.metric_test(a, b, annual_volatility, {"seed": 42, "block_length": 2})
-    >>> round(test["estimate"], 4)
-    -0.0175
+    >>> # Annualized sample deviations from the two monthly series.
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(test["estimate"], -0.017478768719281678, atol=1e-10, rtol=0)
     >>> single = econ.metric_test(a, None, annual_volatility, {"seed": 42, "block_length": 2, "null_value": 0.05})
-    >>> round(single["estimate"], 4)
-    0.0473
+    >>> np.testing.assert_allclose(single["estimate"], 0.04732863826479693, atol=1e-10, rtol=0)
     """
     ...
 
@@ -265,7 +269,9 @@ def sharpe_test(a: SeriesInput, b: SeriesInput, spec: SharpeSpec) -> SharpeTest:
     >>> a = [0.01, -0.01, 0.03, 0.02, 0.01, 0.02]
     >>> b = [0.02, -0.02, 0.01, -0.01, 0.03, 0.00]
     >>> test = econ.sharpe_test(a, b, {"periods_per_year": 12, "bandwidth": 1, "level": 0.95})
-    >>> round(test["difference"], 3), round(test["p_value"], 4)
-    (2.455, 0.0725)
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(
+    ...     [test["difference"], test["p_value"]], [2.454796919141515, 0.0725024892], atol=1e-9, rtol=0
+    ... )
     """
     ...

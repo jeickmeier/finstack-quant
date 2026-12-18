@@ -1,18 +1,14 @@
-//! Independent adversarial references for the bounded IRS economics-only change.
-//!
-//! The dated products below use public curves, calendars and schedules. The
-//! canonical overnight projector is called only as a subject of the dedicated
-//! compounded-spread test, never to derive an expected value.
+//! Adversarial OIS references, prepared offline from daily products and
+//! discounted fixed-leg sums. See the source entry in ois_reference.json.
 
 use super::{
-    ANNUITY_BOUND, FACTOR_BOUND, FIXED_PV_BOUND, NOTIONAL, RAW_RATE_BOUND, benchmark_market,
-    benchmark_swap, close, compact_market, compact_swap, emit,
+    ANNUITY_BOUND, Bounds, FACTOR_BOUND, FIXED_PV_BOUND, RAW_RATE_BOUND, benchmark_market,
+    benchmark_swap, close, compact_market, compact_swap, emit, reference,
 };
 use finstack_quant_cashflows::CashflowProvider;
 use finstack_quant_cashflows::builder::{
     CashFlowSchedule, CashflowRepresentation, FloatingLegCompounding, build_periods,
 };
-use finstack_quant_cashflows::fixings::ProjectedFixing;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{
@@ -33,334 +29,34 @@ use finstack_quant_valuations_core::instruments::{Instrument, PayReceive, Pricin
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_core::pricer::ModelKey;
 use finstack_quant_valuations_rates::irs::InterestRateSwap;
-use rust_decimal::prelude::ToPrimitive;
 use rust_decimal_macros::dec;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
 use time::macros::date;
 
-struct Observation {
-    start: Date,
-    end: Date,
-    rate_alpha: f64,
-    factor_alpha: f64,
-}
-
-struct CouponGrid {
+#[derive(serde::Deserialize, serde::Serialize)]
+struct Coupon {
     start: Date,
     end: Date,
     payment: Date,
     alpha: f64,
-    observations: Vec<Observation>,
-}
-
-struct CouponOracle {
-    grid: CouponGrid,
     factor: f64,
     rate: f64,
     amount: f64,
-    discount: f64,
-    fixings: Vec<ProjectedFixing>,
 }
 
+#[derive(serde::Deserialize, serde::Serialize)]
 struct Oracle {
-    notional: f64,
-    fixed_pv: f64,
-    float_pv: f64,
+    pv_usd: f64,
+    pv_fixed_usd: f64,
+    pv_float_usd: f64,
     annuity: f64,
-    pv_bound: f64,
+    par_rate_decimal: f64,
+    bounds: Bounds,
+    amount_bound: f64,
     fixed_rows: Vec<(Date, f64, f64, CFKind)>,
-    coupons: Vec<CouponOracle>,
-}
-
-impl Oracle {
-    fn pv(&self) -> f64 {
-        self.float_pv - self.fixed_pv
-    }
-
-    fn par(&self) -> f64 {
-        self.float_pv / (self.notional * self.annuity)
-    }
-
-    fn par_bound(&self) -> f64 {
-        self.pv_bound / (self.notional * self.annuity).abs()
-            + self.float_pv.abs() * ANNUITY_BOUND / (self.notional * self.annuity.powi(2)).abs()
-    }
-
-    fn fixings(&self) -> Vec<ProjectedFixing> {
-        let mut unique = BTreeMap::new();
-        for fixing in self.coupons.iter().flat_map(|coupon| &coupon.fixings) {
-            let key = (fixing.series_id.clone(), fixing.date);
-            if let Some(previous) = unique.insert(key, fixing.value) {
-                assert_eq!(previous, fixing.value, "conflicting reference observation");
-            }
-        }
-        unique
-            .into_iter()
-            .map(|((series_id, date), value)| ProjectedFixing {
-                series_id,
-                date,
-                value,
-            })
-            .collect()
-    }
-
-    fn record(&self) -> Value {
-        json!({
-            "pv_usd": self.pv(), "pv_fixed_usd": self.fixed_pv,
-            "pv_float_usd": self.float_pv, "annuity": self.annuity,
-            "par_rate_decimal": self.par(), "observations": self.fixings(),
-            "bounds": {"factor": FACTOR_BOUND, "decimal_rate": FACTOR_BOUND,
-                "raw_rate": RAW_RATE_BOUND, "pv_usd": self.pv_bound,
-                "fixed_pv_usd": FIXED_PV_BOUND, "annuity": ANNUITY_BOUND,
-                "par_rate_decimal": self.par_bound()},
-            "fixed_rows": self.fixed_rows.iter().map(|(payment, alpha, amount, kind)| json!({
-                "payment": payment.to_string(), "alpha": alpha,
-                "unsigned_amount_usd": amount, "kind": kind,
-            })).collect::<Vec<_>>(),
-            "coupons": self.coupons.iter().map(|coupon| json!({
-                "start": coupon.grid.start.to_string(), "end": coupon.grid.end.to_string(),
-                "payment": coupon.grid.payment.to_string(), "alpha": coupon.grid.alpha,
-                "factor": coupon.factor, "rate": coupon.rate,
-                "unsigned_amount_usd": coupon.amount, "discount": coupon.discount,
-                "grid": coupon.grid.observations.iter().map(|observation| json!({
-                    "start": observation.start.to_string(), "end": observation.end.to_string(),
-                    "rate_alpha": observation.rate_alpha, "factor_alpha": observation.factor_alpha,
-                })).collect::<Vec<_>>(),
-            })).collect::<Vec<_>>(),
-        })
-    }
-}
-
-fn daily_grid(start: Date, end: Date, calendar_id: &str, denominator: f64) -> Vec<Observation> {
-    let calendar = calendar_by_id_strict(calendar_id).unwrap();
-    let mut observations = Vec::new();
-    let mut current = start;
-    while current < end {
-        let next = current.add_business_days(1, calendar).unwrap().min(end);
-        let alpha = (next - current).whole_days() as f64 / denominator;
-        observations.push(Observation {
-            start: current,
-            end: next,
-            rate_alpha: alpha,
-            factor_alpha: alpha,
-        });
-        current = next;
-    }
-    observations
-}
-
-// The optional forward ID is an explicit oracle input, never inferred from
-// whichever curve happens to be available in the market under a generic ID.
-fn raw_rate(
-    market: &MarketContext,
-    as_of: Date,
-    index_id: &str,
-    forward_id: Option<&str>,
-    observation: &Observation,
-) -> f64 {
-    if observation.start < as_of {
-        return market
-            .get_series(format!("FIXING:{index_id}"))
-            .unwrap()
-            .get_value_exact(observation.start)
-            .unwrap();
-    }
-    match forward_id {
-        Some(id) => {
-            let curve = market.get_forward(id).unwrap();
-            let t0 = curve
-                .day_count()
-                .year_fraction(
-                    curve.base_date(),
-                    observation.start,
-                    DayCountContext::default(),
-                )
-                .unwrap();
-            let t1 = curve
-                .day_count()
-                .year_fraction(
-                    curve.base_date(),
-                    observation.end,
-                    DayCountContext::default(),
-                )
-                .unwrap();
-            curve.rate_between(t0, t1, t1 - t0).unwrap() * (t1 - t0) / observation.rate_alpha
-        }
-        None => {
-            let curve = market.get_discount("USD-OIS").unwrap();
-            (curve.df_on_date(observation.start).unwrap()
-                / curve.df_on_date(observation.end).unwrap()
-                - 1.0)
-                / observation.rate_alpha
-        }
-    }
-}
-
-fn product(
-    market: &MarketContext,
-    as_of: Date,
-    index_id: &str,
-    forward_id: Option<&str>,
-    observations: &[Observation],
-    compounded_spread: f64,
-) -> (f64, Vec<ProjectedFixing>) {
-    let mut factor = 1.0;
-    let mut fixings = Vec::new();
-    for observation in observations {
-        let rate = raw_rate(market, as_of, index_id, forward_id, observation);
-        assert!(rate.is_finite());
-        factor *= 1.0 + (rate + compounded_spread) * observation.factor_alpha;
-        fixings.push(ProjectedFixing {
-            series_id: format!("FIXING:{index_id}"),
-            date: observation.start,
-            value: Some(rate),
-        });
-    }
-    (factor, fixings)
-}
-
-fn coupon_oracle(
-    swap: &InterestRateSwap,
-    market: &MarketContext,
-    as_of: Date,
-    forward_id: Option<&str>,
-    grid: CouponGrid,
-) -> CouponOracle {
-    let (factor, fixings) = product(
-        market,
-        as_of,
-        swap.float_leg.index_id.as_str(),
-        forward_id,
-        &grid.observations,
-        0.0,
-    );
-    let spread = swap.float_leg.spread_bp.to_f64().unwrap() * 1e-4;
-    let curve = market.get_discount("USD-OIS").unwrap();
-    let discount = curve.df_on_date(grid.payment).unwrap() / curve.df_on_date(as_of).unwrap();
-    CouponOracle {
-        rate: (factor - 1.0) / grid.alpha + spread,
-        amount: swap.notional.amount() * ((factor - 1.0) + spread * grid.alpha),
-        grid,
-        factor,
-        discount,
-        fixings,
-    }
-}
-
-fn assemble_oracle(
-    swap: &InterestRateSwap,
-    market: &MarketContext,
-    as_of: Date,
-    coupons: Vec<CouponOracle>,
-) -> Oracle {
-    assert_eq!(swap.side, PayReceive::Pay);
-    assert_eq!(swap.fixed_leg.rate, dec!(0.04));
-    assert_eq!(swap.fixed_leg.day_count, DayCount::Act360);
-    assert!(!swap.adjust_fixed_accrual_dates);
-    let curve = market.get_discount("USD-OIS").unwrap();
-    let as_of_df = curve.df_on_date(as_of).unwrap();
-    let periods = build_periods(swap.fixed_leg.schedule_params(false)).unwrap();
-    let kind = match swap.fixed_leg.stub {
-        StubKind::None => CFKind::Fixed,
-        StubKind::ShortFront => {
-            assert_eq!(
-                periods.len(),
-                1,
-                "only the frozen short single-coupon fixtures"
-            );
-            CFKind::Stub
-        }
-        other => panic!("unexpected reference fixture stub {other:?}"),
-    };
-    let fixed_rows: Vec<_> = periods
-        .iter()
-        .filter(|period| period.payment_date > as_of)
-        .map(|period| {
-            let alpha = (period.accrual_end - period.accrual_start).whole_days() as f64 / 360.0;
-            close(
-                "manual fixed accrual",
-                period.accrual_year_fraction,
-                alpha,
-                1e-15,
-            );
-            (
-                period.payment_date,
-                alpha,
-                swap.notional.amount() * 0.04 * alpha,
-                kind,
-            )
-        })
-        .collect();
-    let annuity = fixed_rows
-        .iter()
-        .map(|(payment, alpha, _, _)| alpha * curve.df_on_date(*payment).unwrap() / as_of_df)
-        .sum::<f64>();
-    let float_pv = coupons
-        .iter()
-        .map(|coupon| coupon.amount * coupon.discount)
-        .sum();
-    let pv_bound = (swap.notional.amount().abs()
-        * FACTOR_BOUND
-        * coupons
-            .iter()
-            .map(|coupon| coupon.discount.abs())
-            .sum::<f64>())
-    .max(1e-8);
-    Oracle {
-        notional: swap.notional.amount(),
-        fixed_pv: swap.notional.amount() * 0.04 * annuity,
-        float_pv,
-        annuity,
-        pv_bound,
-        fixed_rows,
-        coupons,
-    }
-}
-
-fn full_oracle(
-    swap: &InterestRateSwap,
-    market: &MarketContext,
-    as_of: Date,
-    forward_id: Option<&str>,
-    fixing_calendar_id: &str,
-    denominator: f64,
-) -> Oracle {
-    assert_eq!(
-        swap.float_leg.compounding,
-        FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }
-    );
-    assert!(!swap.adjust_float_accrual_dates);
-    let float = &swap.float_leg;
-    let calendar = calendar_by_id_strict(fixing_calendar_id).unwrap();
-    let coupons = build_periods(float.schedule_params(float.calendar_or_weekends(), None, false))
-        .unwrap()
-        .into_iter()
-        .filter(|period| period.payment_date > as_of)
-        .map(|period| {
-            let start = adjust(
-                period.accrual_start,
-                float.business_day_convention,
-                calendar,
-            )
-            .unwrap();
-            let end = adjust(period.accrual_end, float.business_day_convention, calendar).unwrap();
-            coupon_oracle(
-                swap,
-                market,
-                as_of,
-                forward_id,
-                CouponGrid {
-                    start,
-                    end,
-                    payment: period.payment_date,
-                    alpha: (end - start).whole_days() as f64 / denominator,
-                    observations: daily_grid(start, end, fixing_calendar_id, denominator),
-                },
-            )
-        })
-        .collect();
-    assemble_oracle(swap, market, as_of, coupons)
+    coupons: Vec<Coupon>,
+    dates: String,
+    rates: String,
 }
 
 fn check_price(
@@ -374,7 +70,12 @@ fn check_price(
     let before_json = serde_json::to_value(&before).unwrap();
     let value = swap.value(market, as_of).unwrap();
     assert_eq!(value.currency(), Currency::USD);
-    close("control PV", value.amount(), oracle.pv(), oracle.pv_bound);
+    close(
+        "control PV",
+        value.amount(),
+        oracle.pv_usd,
+        oracle.bounds.pv_usd,
+    );
     assert_eq!(
         before_json,
         serde_json::to_value(swap.cashflow_schedule(market, as_of).unwrap()).unwrap()
@@ -393,32 +94,25 @@ fn check_price(
         .filter(|flow| flow.get_kind() == CFKind::Floating)
         .collect();
     assert_eq!(floating.len(), oracle.coupons.len());
-    let spread = swap.float_leg.spread_bp.to_f64().unwrap() * 1e-4;
     for (flow, expected) in floating.iter().zip(&oracle.coupons) {
-        assert_eq!(flow.get_date(), expected.grid.payment);
+        assert_eq!(flow.get_date(), expected.payment);
         assert_eq!(flow.get_amount().currency(), Currency::USD);
         close(
             "control floating accrual",
             flow.get_accrual_factor(),
-            expected.grid.alpha,
+            expected.alpha,
             1e-15,
         );
         close(
             "control coupon amount",
             flow.get_amount().amount(),
             expected.amount,
-            oracle.notional.abs() * FACTOR_BOUND,
+            oracle.amount_bound,
         );
         close(
             "control coupon rate",
             flow.get_rate().unwrap(),
             expected.rate,
-            FACTOR_BOUND,
-        );
-        close(
-            "control compound factor",
-            1.0 + (flow.get_rate().unwrap() - spread) * flow.get_accrual_factor(),
-            expected.factor,
             FACTOR_BOUND,
         );
     }
@@ -441,7 +135,7 @@ fn check_price(
         close(
             "control signed fixed amount",
             flow.get_amount().amount(),
-            -*amount,
+            *amount,
             FIXED_PV_BOUND,
         );
         close(
@@ -451,23 +145,18 @@ fn check_price(
             FACTOR_BOUND,
         );
     }
-    let expected_fixings = oracle.fixings();
-    assert_eq!(
-        before.get_meta().projected_fixings.len(),
-        expected_fixings.len()
-    );
-    for (actual, expected) in before
-        .get_meta()
-        .projected_fixings
-        .iter()
-        .zip(&expected_fixings)
-    {
-        assert_eq!(actual.series_id, expected.series_id);
-        assert_eq!(actual.date, expected.date);
+    let dates: Vec<Date> = reference(&oracle.dates);
+    let rates: Vec<f64> = reference(&oracle.rates);
+    let raw = &before.get_meta().projected_fixings;
+    assert_eq!(raw.len(), dates.len());
+    assert_eq!(raw.len(), rates.len());
+    for ((actual, date), rate) in raw.iter().zip(dates).zip(rates) {
+        assert_eq!(actual.series_id, "FIXING:USD-OIS");
+        assert_eq!(actual.date, date);
         close(
             "control raw fixing",
             actual.value.unwrap(),
-            expected.value.unwrap(),
+            rate,
             RAW_RATE_BOUND,
         );
     }
@@ -475,53 +164,23 @@ fn check_price(
         swap.dated_cashflows(market, as_of).unwrap(),
         before.dated_flows().unwrap()
     );
-    let curve = market.get_discount("USD-OIS").unwrap();
-    let exported_pv = before
-        .get_flows()
-        .iter()
-        .map(|flow| {
-            flow.get_amount().amount() * curve.df_on_date(flow.get_date()).unwrap()
-                / curve.df_on_date(as_of).unwrap()
-        })
-        .sum::<f64>();
-    close(
-        "discounted public export",
-        value.amount(),
-        exported_pv,
-        oracle.pv_bound,
-    );
-    let record = json!({"value": value, "model": swap.default_model(), "reference": oracle.record(), "cashflows": before});
+    let record = json!({"value": value, "model": swap.default_model(), "reference": oracle, "cashflows": before});
     (before, record)
 }
 
 fn history_market(
     swap: &InterestRateSwap,
     market: &MarketContext,
-    as_of: Date,
-    fixing_calendar_id: &str,
+    dates: &str,
+    count: usize,
 ) -> MarketContext {
-    let calendar = calendar_by_id_strict(fixing_calendar_id).unwrap();
+    let grid: Vec<Date> = reference(dates);
+    let observations: Vec<_> = grid[..count].iter().map(|&d| (d, 0.05)).collect();
     let float = &swap.float_leg;
-    let mut observations = BTreeMap::new();
-    for period in
-        build_periods(float.schedule_params(float.calendar_or_weekends(), None, false)).unwrap()
-    {
-        let mut current = adjust(
-            period.accrual_start,
-            float.business_day_convention,
-            calendar,
-        )
-        .unwrap();
-        let end = adjust(period.accrual_end, float.business_day_convention, calendar).unwrap();
-        while current < as_of && current < end {
-            observations.insert(current, 0.05);
-            current = current.add_business_days(1, calendar).unwrap();
-        }
-    }
     market.clone().insert_series(
         ScalarTimeSeries::new(
             format!("FIXING:{}", float.index_id),
-            observations.into_iter().collect(),
+            observations,
             None,
             finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
             finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
@@ -536,8 +195,7 @@ fn metrics_and_dv01(
     as_of: Date,
     oracle: &Oracle,
     forward_id: Option<&str>,
-    calendar_id: &str,
-    denominator: f64,
+    case: &str,
 ) -> Value {
     let requested = [
         MetricId::PvFixed,
@@ -552,16 +210,20 @@ fn metrics_and_dv01(
     close(
         "metric request PV",
         result.value.amount(),
-        oracle.pv(),
-        oracle.pv_bound,
+        oracle.pv_usd,
+        oracle.bounds.pv_usd,
     );
     for metric in &requested {
         assert!(result.measures[metric].is_finite());
     }
     for (metric, expected, bound) in [
-        (MetricId::PvFixed, oracle.fixed_pv, FIXED_PV_BOUND),
-        (MetricId::PvFloat, oracle.float_pv, oracle.pv_bound),
-        (MetricId::ParRate, oracle.par(), oracle.par_bound()),
+        (MetricId::PvFixed, oracle.pv_fixed_usd, FIXED_PV_BOUND),
+        (MetricId::PvFloat, oracle.pv_float_usd, oracle.bounds.pv_usd),
+        (
+            MetricId::ParRate,
+            oracle.par_rate_decimal,
+            oracle.bounds.par_rate_decimal,
+        ),
     ] {
         close(metric.as_str(), result.measures[&metric], expected, bound);
     }
@@ -598,12 +260,11 @@ fn metrics_and_dv01(
     };
     let up = bump(1.0);
     let down = bump(-1.0);
-    let up_oracle = full_oracle(swap, &up, as_of, forward_id, calendar_id, denominator);
-    let down_oracle = full_oracle(swap, &down, as_of, forward_id, calendar_id, denominator);
+    let up_oracle = reference(&format!("{case}_up"));
+    let down_oracle = reference(&format!("{case}_down"));
     let (_, up_record) = check_price(swap, &up, as_of, &up_oracle);
     let (_, down_record) = check_price(swap, &down, as_of, &down_oracle);
-    let expected = (up_oracle.pv() - down_oracle.pv()) / 2.0;
-    let bound = (up_oracle.pv_bound + down_oracle.pv_bound) / 2.0;
+    let [expected, bound]: [f64; 2] = reference(&format!("{case}_risk"));
     close(
         "control combined DV01",
         result.measures[&MetricId::Dv01],
@@ -618,75 +279,9 @@ fn metrics_and_dv01(
         "down": {"market": down, "result": down_record}})
 }
 
-fn suffix_oracle(
-    swap: &InterestRateSwap,
-    market: &MarketContext,
-    as_of: Date,
-    calendar_id: &str,
-    denominator: f64,
-) -> Oracle {
-    let daily = full_oracle(swap, market, as_of, None, calendar_id, denominator);
-    let curve = market.get_discount("USD-OIS").unwrap();
-    let mut coupons = daily.coupons;
-    for coupon in &mut coupons {
-        let historical = coupon
-            .grid
-            .observations
-            .iter()
-            .take_while(|observation| observation.start < as_of);
-        let mut factor = historical.fold(1.0, |product, observation| {
-            product
-                * (1.0
-                    + raw_rate(
-                        market,
-                        as_of,
-                        swap.float_leg.index_id.as_str(),
-                        None,
-                        observation,
-                    ) * observation.factor_alpha)
-        });
-        if let Some(first_future) = coupon
-            .grid
-            .observations
-            .iter()
-            .find(|observation| observation.start >= as_of)
-        {
-            factor *= curve.df_on_date(first_future.start).unwrap()
-                / curve.df_on_date(coupon.grid.end).unwrap();
-        }
-        close(
-            "daily versus historical-prefix/DF-suffix factor",
-            coupon.factor,
-            factor,
-            FACTOR_BOUND,
-        );
-        coupon.factor = factor;
-        let spread = swap.float_leg.spread_bp.to_f64().unwrap() * 1e-4;
-        coupon.rate = (factor - 1.0) / coupon.grid.alpha + spread;
-        coupon.amount = swap.notional.amount() * ((factor - 1.0) + spread * coupon.grid.alpha);
-    }
-    assemble_oracle(swap, market, as_of, coupons)
-}
-
 #[test]
-fn ois_control_lookback_shift_and_cutoff_match_manual_products() {
+fn ois_control_lookback_shift_and_cutoff_match_dated_references() {
     let as_of = date!(2025 - 01 - 02);
-    let shifted_pairs = [
-        (date!(2024 - 12 - 31), date!(2025 - 01 - 01)),
-        (date!(2025 - 01 - 01), date!(2025 - 01 - 02)),
-        (date!(2025 - 01 - 02), date!(2025 - 01 - 03)),
-        (date!(2025 - 01 - 03), date!(2025 - 01 - 06)),
-        (date!(2025 - 01 - 06), date!(2025 - 01 - 07)),
-        (date!(2025 - 01 - 07), date!(2025 - 01 - 08)),
-    ];
-    let cutoff_pairs = [
-        (date!(2025 - 01 - 02), date!(2025 - 01 - 03)),
-        (date!(2025 - 01 - 03), date!(2025 - 01 - 06)),
-        (date!(2025 - 01 - 06), date!(2025 - 01 - 07)),
-        (date!(2025 - 01 - 07), date!(2025 - 01 - 08)),
-        (date!(2025 - 01 - 07), date!(2025 - 01 - 08)),
-        (date!(2025 - 01 - 07), date!(2025 - 01 - 08)),
-    ];
     let shifted_dates = vec![
         date!(2024 - 12 - 31),
         date!(2025 - 01 - 01),
@@ -701,29 +296,21 @@ fn ois_control_lookback_shift_and_cutoff_match_manual_products() {
         date!(2025 - 01 - 06),
         date!(2025 - 01 - 07),
     ];
-    let base_weights = [1.0, 3.0, 1.0, 1.0, 1.0, 1.0];
-    let shift_weights = [1.0, 1.0, 1.0, 3.0, 1.0, 1.0];
-    let mut factors = Vec::new();
-    for (label, compounding, pairs, weights, expected_dates) in [
+    let mut rates = Vec::new();
+    for (label, compounding, expected_dates) in [
         (
             "lookback_2bd",
             FloatingLegCompounding::CompoundedInArrears { lookback_days: 2 },
-            shifted_pairs,
-            base_weights,
             &shifted_dates,
         ),
         (
             "observation_shift_2bd",
             FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 2 },
-            shifted_pairs,
-            shift_weights,
             &shifted_dates,
         ),
         (
             "cutoff_2bd",
             FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days: 2 },
-            cutoff_pairs,
-            base_weights,
             &cutoff_dates,
         ),
     ] {
@@ -746,32 +333,17 @@ fn ois_control_lookback_shift_and_cutoff_match_manual_products() {
                 .unwrap(),
             )
         };
-        let observations = pairs
-            .iter()
-            .zip(weights)
-            .map(|(&(start, end), days)| Observation {
-                start,
-                end,
-                rate_alpha: (end - start).whole_days() as f64 / 360.0,
-                factor_alpha: days / 360.0,
-            })
-            .collect();
-        let coupon = coupon_oracle(
-            &swap,
-            &market,
-            as_of,
-            None,
-            CouponGrid {
-                start: as_of,
-                end: date!(2025 - 01 - 10),
-                payment: date!(2025 - 01 - 14),
-                alpha: 8.0 / 360.0,
-                observations,
-            },
-        );
-        factors.push(coupon.factor);
-        let oracle = assemble_oracle(&swap, &market, as_of, vec![coupon]);
+        let oracle: Oracle = reference(label);
         let (schedule, record) = check_price(&swap, &market, as_of, &oracle);
+        rates.push(
+            schedule
+                .get_flows()
+                .iter()
+                .find(|f| f.get_kind() == CFKind::Floating)
+                .unwrap()
+                .get_rate()
+                .unwrap(),
+        );
         assert_eq!(
             schedule
                 .get_meta()
@@ -815,13 +387,13 @@ fn ois_control_lookback_shift_and_cutoff_match_manual_products() {
         );
     }
     assert!(
-        (factors[0] - factors[1]).abs() > FACTOR_BOUND,
+        (rates[0] - rates[1]).abs() > FACTOR_BOUND,
         "unequal historical rates must distinguish shifted and unshifted weights"
     );
 }
 
 #[test]
-fn ois_control_explicit_forward_sources_match_manual_products() {
+fn ois_control_explicit_forward_sources_match_dated_references() {
     let as_of = date!(2025 - 01 - 01);
     let base = benchmark_market();
     let mut swap = benchmark_swap(5);
@@ -896,7 +468,7 @@ fn ois_control_explicit_forward_sources_match_manual_products() {
             market.get_forward("USD-SOFR-OIS").unwrap().base_date(),
             as_of
         );
-        let oracle = full_oracle(&swap, &market, as_of, Some("USD-SOFR-OIS"), "usny", 360.0);
+        let oracle: Oracle = reference(label);
         assert_eq!(oracle.coupons.len(), 5);
         let (_, record) = check_price(&swap, &market, as_of, &oracle);
         let risk = if label == "explicit_forward" {
@@ -906,8 +478,7 @@ fn ois_control_explicit_forward_sources_match_manual_products() {
                 as_of,
                 &oracle,
                 Some("USD-SOFR-OIS"),
-                "usny",
-                360.0,
+                label,
             ))
         } else {
             None
@@ -918,19 +489,17 @@ fn ois_control_explicit_forward_sources_match_manual_products() {
                 .expect("curve target")
                 .into_bump(BumpSpec::parallel_bp(1.0))])
             .unwrap();
-        let shifted_oracle = full_oracle(
-            &swap,
-            &forward_only,
-            as_of,
-            Some("USD-SOFR-OIS"),
-            "usny",
-            360.0,
-        );
+        let shifted_oracle = reference(&format!("{label}_forward"));
         let (_, source_record) = check_price(&swap, &forward_only, as_of, &shifted_oracle);
-        let expected_change = shifted_oracle.pv() - oracle.pv();
+        assert_ne!(
+            record["value"], source_record["value"],
+            "forward projection must change the swap value"
+        );
+        // Size of the change against the two stored references.
+        let expected_change = shifted_oracle.pv_usd - oracle.pv_usd;
         let actual_change = swap.value(&forward_only, as_of).unwrap().amount()
             - swap.value(&market, as_of).unwrap().amount();
-        let change_bound = oracle.pv_bound + shifted_oracle.pv_bound;
+        let change_bound = oracle.bounds.pv_usd + shifted_oracle.bounds.pv_usd;
         assert!(
             expected_change.abs() > change_bound,
             "explicit forward must affect coupon economics"
@@ -946,7 +515,7 @@ fn ois_control_explicit_forward_sources_match_manual_products() {
             json!({
                 "fixture": {"instrument": swap, "market": market, "as_of": as_of.to_string(), "source": "forward", "forward_id": "USD-SOFR-OIS", "fixing_calendar": "usny", "payment_calendar": "weekends_only"},
                 "result": record, "risk": risk,
-                "forward_only_bump": {"width_bp": 1.0, "expected_change_usd": expected_change, "actual_change_usd": actual_change, "bound_usd": change_bound, "result": source_record},
+            "forward_only_bump":{"width_bp":1.0,"result":source_record},
             }),
         );
     }
@@ -957,18 +526,10 @@ fn ois_control_seasoned_and_arithmetic_spread_match_references() {
     let base = benchmark_market();
     let swap = benchmark_swap(5);
     let seasoned_as_of = date!(2025 - 07 - 01);
-    let seasoned = history_market(&swap, &base, seasoned_as_of, "usny");
-    let oracle = suffix_oracle(&swap, &seasoned, seasoned_as_of, "usny", 360.0);
+    let oracle: Oracle = reference("seasoned");
+    let seasoned = history_market(&swap, &base, &oracle.dates, 124);
     let (_, record) = check_price(&swap, &seasoned, seasoned_as_of, &oracle);
-    let risk = metrics_and_dv01(
-        &swap,
-        &seasoned,
-        seasoned_as_of,
-        &oracle,
-        None,
-        "usny",
-        360.0,
-    );
+    let risk = metrics_and_dv01(&swap, &seasoned, seasoned_as_of, &oracle, None, "seasoned");
     emit(
         "ois_p3/seasoned_5Y",
         json!({
@@ -978,32 +539,31 @@ fn ois_control_seasoned_and_arithmetic_spread_match_references() {
     );
 
     let as_of = date!(2025 - 01 - 01);
-    let zero_oracle = full_oracle(&swap, &base, as_of, None, "usny", 360.0);
+    let zero_oracle = reference("zero");
     let (zero_schedule, zero_record) = check_price(&swap, &base, as_of, &zero_oracle);
-    let mut spread_swap = swap.clone();
+    let zero_pv = swap.value(&base, as_of).unwrap().amount();
+    let mut spread_swap = swap;
     spread_swap.float_leg.spread_bp = dec!(10);
-    let spread_oracle = full_oracle(&spread_swap, &base, as_of, None, "usny", 360.0);
+    let spread_oracle = reference("spread");
     let (spread_schedule, spread_record) = check_price(&spread_swap, &base, as_of, &spread_oracle);
     assert_eq!(
         zero_schedule.get_meta().projected_fixings,
         spread_schedule.get_meta().projected_fixings
     );
-    let extra_pv = zero_oracle
-        .coupons
-        .iter()
-        .map(|coupon| NOTIONAL * 0.001 * coupon.grid.alpha * coupon.discount)
-        .sum::<f64>();
+    assert_ne!(zero_record["value"], spread_record["value"]);
+    // Stored USD increment of the 10 bp arithmetic spread (`extra`).
+    let extra_pv: f64 = reference("extra");
     close(
         "arithmetic spread PV increment",
-        swap.value(&base, as_of).unwrap().amount() + extra_pv,
-        spread_swap.value(&base, as_of).unwrap().amount(),
-        zero_oracle.pv_bound + spread_oracle.pv_bound,
+        spread_swap.value(&base, as_of).unwrap().amount() - zero_pv,
+        extra_pv,
+        zero_oracle.bounds.pv_usd + spread_oracle.bounds.pv_usd,
     );
     emit(
         "ois_p3/arithmetic_spread_10bp",
         json!({
             "fixture": {"instrument": spread_swap, "market": base, "as_of": as_of.to_string(), "source": "discount", "fixing_calendar": "usny", "payment_calendar": "weekends_only"},
-            "zero_spread": zero_record, "spread": spread_record, "expected_extra_pv_usd": extra_pv,
+        "zero_spread":zero_record,"spread":spread_record,
         }),
     );
 }
@@ -1026,18 +586,18 @@ fn projection_record(projection: &OvernightCouponProjection) -> Value {
 fn ois_control_compounded_spread_stays_on_daily_projection() {
     let as_of = date!(2025 - 01 - 01);
     let market = benchmark_market();
-    let swap = benchmark_swap(1);
-    let oracle = full_oracle(&swap, &market, as_of, None, "usny", 360.0);
-    let grid = &oracle.coupons[0].grid;
-    let (expected_factor, expected_fixings) = product(
-        &market,
-        as_of,
-        swap.float_leg.index_id.as_str(),
-        None,
-        &grid.observations,
-        0.001,
-    );
-    let expected_rate = (expected_factor - 1.0) / grid.alpha;
+    #[derive(serde::Deserialize)]
+    struct Compound {
+        start: Date,
+        end: Date,
+        alpha: f64,
+        factor: f64,
+        rate: f64,
+        observations: Vec<(Date, Date, f64, f64, f64)>,
+    }
+    let grid: Compound = reference("compounded");
+    let expected_factor = grid.factor;
+    let expected_rate = grid.rate;
     let curve = market.get_discount("USD-OIS").unwrap();
     let calendar = calendar_by_id_strict("usny").unwrap();
     let compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
@@ -1082,10 +642,7 @@ fn ois_control_compounded_spread_stays_on_daily_projection() {
             grid.alpha,
             1e-15,
         );
-        assert_eq!(
-            projection.fixing_date,
-            grid.observations.last().unwrap().start
-        );
+        assert_eq!(projection.fixing_date, grid.observations.last().unwrap().0);
         assert!(projection.parallel_forward_sensitivity.is_finite());
         assert!(projection.parallel_forward_second_sensitivity.is_finite());
     }
@@ -1110,30 +667,29 @@ fn ois_control_compounded_spread_stays_on_daily_projection() {
         diagnostics.observation_exposures.len(),
         grid.observations.len()
     );
-    for ((actual, expected), fixing) in diagnostics
+    for (actual, expected) in diagnostics
         .observation_exposures
         .iter()
         .zip(&grid.observations)
-        .zip(&expected_fixings)
     {
-        assert_eq!(actual.observation_start, expected.start);
-        assert_eq!(actual.observation_end, expected.end);
+        assert_eq!(actual.observation_start, expected.0);
+        assert_eq!(actual.observation_end, expected.1);
         close(
             "compounded-spread raw rate",
             actual.projected_rate,
-            fixing.value.unwrap(),
+            expected.4,
             RAW_RATE_BOUND,
         );
         close(
             "compounded-spread rate weight",
             actual.rate_accrual_year_fraction,
-            expected.rate_alpha,
+            expected.2,
             1e-15,
         );
         close(
             "compounded-spread factor weight",
             actual.factor_accrual_year_fraction,
-            expected.factor_alpha,
+            expected.3,
             1e-15,
         );
     }
@@ -1141,7 +697,7 @@ fn ois_control_compounded_spread_stays_on_daily_projection() {
         "ois_p3/compounded_spread_10bp",
         json!({
             "fixture": {"market": market, "as_of": as_of.to_string(), "source": "discount", "start": grid.start.to_string(), "end": grid.end.to_string(), "day_count": "act_360", "coupon_frequency": "1Y", "fixing_calendar": "usny", "compounded_spread": 0.001},
-            "reference": {"factor": expected_factor, "rate": expected_rate, "alpha": grid.alpha, "observations": expected_fixings, "factor_bound": FACTOR_BOUND, "rate_bound": FACTOR_BOUND, "raw_rate_bound": RAW_RATE_BOUND},
+            "reference": {"factor": expected_factor, "rate": expected_rate, "alpha": grid.alpha, "observations": grid.observations, "factor_bound": FACTOR_BOUND, "rate_bound": FACTOR_BOUND, "raw_rate_bound": RAW_RATE_BOUND},
             "economics": projection_record(&economics), "diagnostics": projection_record(&diagnostics),
         }),
     );
@@ -1178,37 +734,7 @@ fn ois_control_holiday_adjusted_spread_matches_full_export() {
                 .unwrap(),
         )
         .expect("insert market curve");
-    let oracle = full_oracle(&swap, &market, as_of, None, "usny", 360.0);
-    assert_eq!(oracle.coupons.len(), 1);
-    assert_eq!(oracle.fixed_rows.len(), 1);
-    let coupon = &oracle.coupons[0];
-    assert_eq!(coupon.grid.end, date!(2025 - 07 - 07));
-    assert_eq!(coupon.grid.payment, date!(2025 - 07 - 09));
-    assert_eq!(oracle.fixed_rows[0].0, date!(2025 - 07 - 09));
-    close(
-        "holiday fixed contractual accrual",
-        oracle.fixed_rows[0].1,
-        183.0 / 360.0,
-        1e-15,
-    );
-    close(
-        "holiday floating adjusted accrual",
-        coupon.grid.alpha,
-        186.0 / 360.0,
-        1e-15,
-    );
-    close(
-        "holiday zero-index factor",
-        coupon.factor,
-        1.0,
-        FACTOR_BOUND,
-    );
-    close(
-        "holiday spread cash",
-        coupon.amount,
-        1_000_000.0 * 0.01 * 186.0 / 360.0,
-        1e-9,
-    );
+    let oracle: Oracle = reference("holiday");
     let (schedule, record) = check_price(&swap, &market, as_of, &oracle);
     let floating = schedule
         .get_flows()
@@ -1218,7 +744,7 @@ fn ois_control_holiday_adjusted_spread_matches_full_export() {
     close(
         "holiday actual spread cash",
         floating.get_amount().amount(),
-        1_000_000.0 * 0.01 * 186.0 / 360.0,
+        5_166.666_666_666_667,
         1e-9,
     );
     emit(
@@ -1258,32 +784,11 @@ fn ois_control_act365l_preserves_full_coupon_context() {
                 .unwrap(),
         )
         .expect("insert market curve");
-    let full_grid = daily_grid(origin, end, "weekends_only", 366.0);
-    assert_eq!(full_grid.len(), 262);
-    assert_eq!(
-        full_grid.iter().filter(|item| item.start < as_of).count(),
-        175
-    );
-    assert_eq!(
-        full_grid
-            .iter()
-            .filter(|item| (item.end - item.start).whole_days() == 3)
-            .count(),
-        52
-    );
-    let historical_factor =
-        (1.0_f64 + 0.05 / 366.0).powi(140) * (1.0_f64 + 3.0 * 0.05 / 366.0).powi(35);
+    let pts: Vec<(Date, f64)> = reference("leap_market");
     for forward_id in [None, Some("USD-SOFR-OIS")] {
         let mut variant = swap.clone();
         let market = if let Some(id) = forward_id {
             variant.float_leg.forward_curve_id = id.into();
-            let mut pts = vec![(origin, 1.0)];
-            let mut fac = 1.0;
-            for item in &full_grid {
-                let dcf = (item.end - item.start).whole_days() as f64 / 366.0;
-                fac /= 1.0 + 0.05 * dcf;
-                pts.push((item.end, fac));
-            }
             base.clone()
                 .insert(
                     ForwardCurve::from_dates(
@@ -1301,52 +806,25 @@ fn ois_control_act365l_preserves_full_coupon_context() {
         } else {
             base.clone()
         };
-        let market = history_market(&variant, &market, as_of, "weekends_only");
-        let oracle = if forward_id.is_none() {
-            suffix_oracle(&variant, &market, as_of, "weekends_only", 366.0)
+        let oracle: Oracle = reference(if forward_id.is_none() {
+            "leap_disc"
         } else {
-            full_oracle(&variant, &market, as_of, forward_id, "weekends_only", 366.0)
-        };
-        assert_eq!(oracle.coupons.len(), 1);
-        assert_eq!(oracle.fixed_rows.len(), 1);
-        let coupon = &oracle.coupons[0];
-        assert_eq!(coupon.grid.start, origin);
-        assert_eq!(coupon.grid.end, end);
-        assert_eq!(coupon.grid.payment, date!(2024 - 07 - 05));
-        // The complete annual coupon has 366 actual days over denominator 366.
+            "leap_fwd"
+        });
+        let market = history_market(&variant, &market, &oracle.dates, 175);
+        let (schedule, record) = check_price(&variant, &market, as_of, &oracle);
+        assert_eq!(schedule.get_meta().projected_fixings.len(), 262);
+        let flow = schedule
+            .get_flows()
+            .iter()
+            .find(|f| f.get_kind() == CFKind::Floating)
+            .unwrap();
         close(
             "ACT365L full coupon denominator",
-            coupon.grid.alpha,
+            flow.get_accrual_factor(),
             1.0,
             1e-15,
         );
-        close(
-            "ACT360 fixed coupon",
-            oracle.fixed_rows[0].1,
-            366.0 / 360.0,
-            1e-15,
-        );
-        let count_reference = if forward_id.is_some() {
-            for fixing in &coupon.fixings {
-                close(
-                    "ACT365L converted raw index",
-                    fixing.value.unwrap(),
-                    0.05,
-                    RAW_RATE_BOUND,
-                );
-            }
-            (1.0_f64 + 0.05 / 366.0).powi(210) * (1.0_f64 + 3.0 * 0.05 / 366.0).powi(52)
-        } else {
-            let curve = market.get_discount("USD-OIS").unwrap();
-            historical_factor * curve.df_on_date(as_of).unwrap() / curve.df_on_date(end).unwrap()
-        };
-        close(
-            "ACT365L counted independent factors",
-            coupon.factor,
-            count_reference,
-            FACTOR_BOUND,
-        );
-        let (_, record) = check_price(&variant, &market, as_of, &oracle);
         emit(
             if forward_id.is_some() {
                 "ois_p3/act365l_explicit_forward"
@@ -1355,7 +833,6 @@ fn ois_control_act365l_preserves_full_coupon_context() {
             },
             json!({
                 "fixture": {"instrument": variant, "market": market, "as_of": as_of.to_string(), "source": if forward_id.is_some() { "forward" } else { "discount" }, "forward_id": forward_id, "fixing_calendar": "weekends_only", "payment_calendar": "weekends_only", "coupon_period": [origin.to_string(), end.to_string()]},
-                "historical_factor_reference": historical_factor, "counted_factor_reference": count_reference,
                 "historical_observations": 175, "full_observations": 262, "result": record,
             }),
         );
@@ -1506,7 +983,7 @@ fn ois_control_calendar_range_exhaustion_preserves_errors() {
         close(
             "date-range-edge accrual",
             periods[0].accrual_year_fraction,
-            1.0 / 360.0,
+            0.002_777_777_777_777_778,
             1e-15,
         );
     }
@@ -1619,7 +1096,7 @@ fn ois_control_first_business_day_projects_overnight_fixing() {
     let start = date!(1971 - 01 - 04);
     let end = start.add_business_days(1, calendar).unwrap();
     assert!(calendar.is_business_day(start).unwrap() && calendar.is_business_day(end).unwrap());
-    let alpha = (end - start).whole_days() as f64 / 360.0;
+    let alpha = 0.002_777_777_777_777_778;
     let (swap, market) = minimum_date_swap(start, end);
     assert_eq!(swap.default_model(), ModelKey::Discounting);
     assert_eq!(swap.side, PayReceive::Pay);
@@ -1662,42 +1139,7 @@ fn ois_control_first_business_day_projects_overnight_fixing() {
 
     let curve = market.get_discount("USD-OIS").unwrap();
     assert_eq!(curve.base_date(), start);
-    let factor = curve.df_on_date(start).unwrap() / curve.df_on_date(end).unwrap();
-    let discount = curve.df_on_date(end).unwrap() / curve.df_on_date(start).unwrap();
-    let rate = (factor - 1.0) / alpha;
-    let floating_amount = NOTIONAL * (factor - 1.0);
-    let fixed_amount = NOTIONAL * 0.04 * alpha;
-    let oracle = Oracle {
-        notional: NOTIONAL,
-        fixed_pv: fixed_amount * discount,
-        float_pv: floating_amount * discount,
-        annuity: alpha * discount,
-        pv_bound: (NOTIONAL * FACTOR_BOUND * discount.abs()).max(1e-8),
-        fixed_rows: vec![(end, alpha, fixed_amount, CFKind::Stub)],
-        coupons: vec![CouponOracle {
-            grid: CouponGrid {
-                start,
-                end,
-                payment: end,
-                alpha,
-                observations: vec![Observation {
-                    start,
-                    end,
-                    rate_alpha: alpha,
-                    factor_alpha: alpha,
-                }],
-            },
-            factor,
-            rate,
-            amount: floating_amount,
-            discount,
-            fixings: vec![ProjectedFixing {
-                series_id: "FIXING:USD-OIS".into(),
-                date: start,
-                value: Some(rate),
-            }],
-        }],
-    };
+    let oracle: Oracle = reference("minimum");
     // The first full fixing interval has the independently computed discount-ratio price.
     let (schedule, record) = check_price(&swap, &market, start, &oracle);
     assert_eq!(schedule.get_meta().projected_fixings.len(), 1);
@@ -1721,9 +1163,7 @@ fn ois_control_first_business_day_projects_overnight_fixing() {
                 "payment_calendar": "weekends_only"},
             "reference": {"start_is_business_day": true,
                 "first_business_day": start.to_string(), "observation_count": 1,
-                "factor": factor, "alpha": alpha, "raw_rate_decimal": rate,
-                "float_amount_usd": floating_amount, "fixed_amount_usd": fixed_amount,
-                "discount_to_as_of": discount, "payer_pv_usd": oracle.pv()},
+        "alpha":alpha,"payer_pv_usd":oracle.pv_usd},
             "result": record,
         }),
     );

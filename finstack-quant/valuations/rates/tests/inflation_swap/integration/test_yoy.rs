@@ -77,14 +77,12 @@ fn test_yoy_pay_receive_sign_symmetry() {
         .unwrap()
         .amount();
 
-    // Pay-fixed and receive-fixed at the same terms are mirror positions.
+    // Offline annual cashflows, October/November monthly anchors at a
+    // 14/31 weight and ACT/365F payment discounting. USD, sub-cent tolerance.
+    assert!((pay - 22_429.107_456_131_613).abs() < 1e-6, "payer {pay}");
     assert!(
-        (pay + receive).abs() <= 1e-6 + 1e-6 * pay.abs().max(1.0),
-        "pay-fixed and receive-fixed YoY PVs should be opposite: pay={pay}, receive={receive}"
-    );
-    assert!(
-        pay.abs() > 1.0,
-        "test setup should produce a non-trivial off-par PV, got {pay}"
+        (receive - (-22_429.107_456_131_613)).abs() < 1e-6,
+        "receiver {receive}"
     );
 
     let pay_2m = build_yoy(PayReceive::Pay, 0.02, 2_000_000.0)
@@ -92,8 +90,8 @@ fn test_yoy_pay_receive_sign_symmetry() {
         .unwrap()
         .amount();
     assert!(
-        (pay_2m - 2.0 * pay).abs() <= 1e-6 * pay.abs().max(1.0),
-        "YoY PV should scale linearly with notional: 1M={pay}, 2M={pay_2m}"
+        (pay_2m - 44_858.214_912_263_23).abs() < 1e-6,
+        "payer {pay_2m}"
     );
 }
 
@@ -102,26 +100,31 @@ fn test_yoy_par_rate_zeros_the_pv() {
     let as_of = Date::from_calendar_date(2025, Month::January, 15).unwrap();
     let market = market(as_of);
 
-    // A vanilla YoY swap's PV is linear in the fixed rate (the fixed leg is
-    // rate × annuity), so we can solve the par rate by interpolating two PVs.
-    let pv_at = |rate: f64| {
-        build_yoy(PayReceive::Pay, rate, 1_000_000.0)
+    // Offline discounted annual CPI growth and fixed-leg annuity,
+    // using the same lagged references as the payer case above.
+    let trade = build_yoy(PayReceive::Pay, 0.01, 1_000_000.0);
+    let par_rate = trade.par_rate(&market, as_of).expect("par quote");
+    assert!(
+        (par_rate - 0.024_758_955_056_794_24).abs() < 1e-12,
+        "par {par_rate}"
+    );
+    for (rate, expected) in [
+        (0.01, 69_559.427_428_601_51),
+        (0.04, -71_831.532_488_808_17),
+    ] {
+        let pv = build_yoy(PayReceive::Pay, rate, 1_000_000.0)
             .value(&market, as_of)
             .unwrap()
-            .amount()
-    };
-    let (r1, r2) = (0.01, 0.04);
-    let (pv1, pv2) = (pv_at(r1), pv_at(r2));
-    let par_rate = r1 - pv1 * (r2 - r1) / (pv2 - pv1);
-
-    assert!(
-        par_rate.is_finite() && par_rate > 0.0,
-        "interpolated par rate should be sensible and positive, got {par_rate}"
-    );
-
-    // Rebuilt at its par rate, the swap must price to (approximately) zero —
-    // which also confirms PV is genuinely linear in the fixed rate.
-    let pv_at_par = pv_at(par_rate);
+            .amount();
+        assert!(
+            (pv - expected).abs() < 1e-6,
+            "rate {rate}: {pv} vs {expected}"
+        );
+    }
+    let pv_at_par = build_yoy(PayReceive::Pay, par_rate, 1_000_000.0)
+        .value(&market, as_of)
+        .unwrap()
+        .amount();
     assert!(
         pv_at_par.abs() < 1.0,
         "YoY swap struck at its par rate ({par_rate}) should have ~zero PV, got {pv_at_par}"
@@ -145,8 +148,9 @@ fn test_yoy_inflation01_is_finite_and_nonzero() {
         .get("inflation01")
         .expect("inflation01 measure");
 
+    // USD/bp for a parallel inflation shift, excluding known fixings.
     assert!(
-        inflation01.is_finite() && inflation01.abs() > 0.0,
-        "YoY Inflation01 should be finite and non-zero, got {inflation01}"
+        (inflation01 - 446.524_448_201_143_97).abs() < 1e-6,
+        "Inflation01 {inflation01}"
     );
 }

@@ -63,12 +63,6 @@ pub mod market_params {
     /// Standard volatility
     pub const VOL_STANDARD: f64 = 0.25;
 
-    /// Low volatility
-    pub const VOL_LOW: f64 = 0.05;
-
-    /// High volatility
-    pub const VOL_HIGH: f64 = 0.50;
-
     /// Standard dividend yield
     pub const DIV_YIELD: f64 = 0.02;
 
@@ -88,7 +82,7 @@ pub mod bond_params {
     pub const CONVERSION_PRICE: f64 = 100.0;
 
     /// Standard coupon rate
-    pub const COUPON_RATE: f64 = 0.05;
+    pub const COUPON_RATE: rust_decimal::Decimal = rust_decimal_macros::dec!(0.05);
 }
 
 /// Create standard market context with configurable parameters
@@ -124,7 +118,7 @@ pub fn create_floating_market_context() -> MarketContext {
 pub fn create_market_context_with_params(spot: f64, vol: f64, div_yield: f64) -> MarketContext {
     let base_date = dates::base_date();
 
-    // Create flat discount curve at ~3% (df = e^(-0.03*t))
+    // Linear interpolation of discount factors at 0, 1 and 10 years.
     let discount_curve = DiscountCurve::builder("USD-OIS")
         .base_date(base_date)
         .knots([(0.0, 1.0), (1.0, 0.9741), (10.0, 0.741)])
@@ -152,15 +146,16 @@ pub fn create_market_context_with_params(spot: f64, vol: f64, div_yield: f64) ->
 pub fn create_market_context_with_rate(rate: f64) -> MarketContext {
     let base_date = dates::base_date();
 
-    let df_10y = (-rate * 10.0).exp();
-    let discount_curve = DiscountCurve::builder("USD-OIS")
-        .base_date(base_date)
-        .knots([(0.0, 1.0), (1.0, (-rate).exp()), (10.0, df_10y)])
-        .interp(InterpStyle::Linear)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
+    let discount_curve = DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        base_date,
+        &[(1.0, rate), (10.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act365F,
+        InterpStyle::Linear,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .expect("zero curve");
 
     MarketContext::new()
         .insert(discount_curve)
@@ -200,7 +195,7 @@ pub fn create_convertible_with_policy(policy: ConversionPolicy) -> ConvertibleBo
 
     let fixed_coupon = FixedCouponSpec {
         coupon_type: CouponType::Cash,
-        rate: rust_decimal::Decimal::from_f64_retain(bond_params::COUPON_RATE).unwrap_or_default(),
+        rate: bond_params::COUPON_RATE,
         schedule: finstack_quant_cashflows::builder::ScheduleParams {
             frequency: Tenor::semi_annual(),
 
@@ -263,7 +258,7 @@ pub fn create_convertible_with_conversion_price() -> ConvertibleBond {
 
     let fixed_coupon = FixedCouponSpec {
         coupon_type: CouponType::Cash,
-        rate: rust_decimal::Decimal::from_f64_retain(bond_params::COUPON_RATE).unwrap_or_default(),
+        rate: bond_params::COUPON_RATE,
         schedule: finstack_quant_cashflows::builder::ScheduleParams {
             frequency: Tenor::semi_annual(),
 
@@ -395,9 +390,6 @@ pub fn create_callable_convertible(call_date: Date, call_price_pct: f64) -> Conv
         price_pct_of_par: call_price_pct,
         make_whole: None,
     });
-    bond.instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.01);
 
     bond.call_put = Some(call_put);
     bond
@@ -414,9 +406,6 @@ pub fn create_puttable_convertible(put_date: Date, put_price_pct: f64) -> Conver
         price_pct_of_par: put_price_pct,
         make_whole: None,
     });
-    bond.instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.01);
 
     bond.call_put = Some(call_put);
     bond
@@ -444,9 +433,6 @@ pub fn create_callable_puttable_convertible(
         price_pct_of_par: put_price_pct,
         make_whole: None,
     });
-    bond.instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.01);
 
     bond.call_put = Some(call_put);
     bond
@@ -490,31 +476,6 @@ pub fn create_zero_coupon_convertible() -> ConvertibleBond {
     }
 }
 
-/// Calculate theoretical bond floor (PV of debt cashflows without conversion)
-pub fn calculate_bond_floor(coupon_rate: f64, maturity_years: f64, risk_free_rate: f64) -> f64 {
-    let periods = (maturity_years * 2.0) as usize; // semi-annual
-    let coupon = coupon_rate / 2.0; // semi-annual coupon
-    let discount_rate = risk_free_rate / 2.0; // semi-annual discount
-
-    let mut pv = 0.0;
-    for i in 1..=periods {
-        pv += coupon / (1.0 + discount_rate).powi(i as i32);
-    }
-    pv += 1.0 / (1.0 + discount_rate).powi(periods as i32); // principal
-
-    pv
-}
-
-/// Calculate theoretical conversion value
-pub fn theoretical_conversion_value(spot: f64, conversion_ratio: f64) -> f64 {
-    spot * conversion_ratio
-}
-
-/// Calculate theoretical parity
-pub fn theoretical_parity(spot: f64, conversion_ratio: f64, notional: f64) -> f64 {
-    theoretical_conversion_value(spot, conversion_ratio) / notional
-}
-
 /// Create market context with an issuer hazard curve.
 ///
 /// The flat zero-recovery hazard curve `USD-CREDIT` has hazard rate
@@ -525,7 +486,6 @@ pub fn theoretical_parity(spot: f64, conversion_ratio: f64, notional: f64) -> f6
 #[allow(dead_code)] // Used by umbrella's calibration-pinned `test_credit_curve.rs` via #[path].
 pub fn create_market_context_with_credit(credit_spread_bp: f64) -> MarketContext {
     let base_date = dates::base_date();
-    let rf_rate = market_params::RISK_FREE_RATE;
 
     let rf_curve = DiscountCurve::builder("USD-OIS")
         .base_date(base_date)
@@ -534,8 +494,8 @@ pub fn create_market_context_with_credit(credit_spread_bp: f64) -> MarketContext
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .knots([
             (0.0, 1.0),
-            (5.0, 0.5 * (1.0 + (-rf_rate * 10.0).exp())),
-            (10.0, (-rf_rate * 10.0).exp()),
+            (5.0, 0.870_409_110_340_858_9),
+            (10.0, 0.740_818_220_681_717_9),
         ])
         .interp(InterpStyle::Linear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -545,7 +505,9 @@ pub fn create_market_context_with_credit(credit_spread_bp: f64) -> MarketContext
     let credit_curve = HazardCurve::flat(
         "USD-CREDIT",
         base_date,
-        credit_spread_bp / 10_000.0,
+        finstack_quant_core::types::Rate::from_bp(credit_spread_bp)
+            .expect("credit spread")
+            .as_decimal(),
         0.0,
         finstack_quant_core::dates::DayCount::Act365F,
     )
@@ -580,9 +542,6 @@ pub fn create_convertible_with_credit() -> ConvertibleBond {
 
 /// Tolerance for floating point comparisons
 pub const TOLERANCE: f64 = 1e-9;
-
-/// Relative tolerance for price comparisons (1%)
-pub const PRICE_TOLERANCE_PCT: f64 = 0.01;
 
 /// Clone `bond` with `instrument_pricing_overrides.model_config.tree_steps`
 /// set to `steps` (the convertible lattice size).

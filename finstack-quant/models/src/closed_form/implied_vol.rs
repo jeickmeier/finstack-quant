@@ -427,10 +427,9 @@ pub fn implied_vol(model: &OptionModel, price: f64, controls: &IvControls) -> Re
         let root = BrentSolver::new(controls.vol_tol, controls.max_iterations)?.solve_in_bracket(
             |sigma| {
                 let residual = law.objective(sigma, h, otm, log_target)?;
-                // Normalizing the premium can flip the sign of a rounded
-                // endpoint zero. Require equality of the OTM leg in original
-                // units, since equality of rounded ITM premiums can hide an
-                // out-of-bracket target. Both replay gates still apply.
+                // Normalization can round a small positive endpoint residual
+                // through zero. Check the sign in the OTM leg's original
+                // units. The rounded ITM premium can hide a bracket miss.
                 if sigma.to_bits() == controls.max_vol.to_bits() && residual < 0.0 {
                     let mut leg = *model;
                     if otm < price {
@@ -440,8 +439,11 @@ pub fn implied_vol(model: &OptionModel, price: f64, controls: &IvControls) -> Re
                         | OptionModel::Bachelier { is_call, .. }) = &mut leg;
                         *is_call = !*is_call;
                     }
-                    if price_at(&leg, sigma)?.to_bits() == otm.to_bits() {
-                        return Ok(0.0);
+                    let premium = price_at(&leg, sigma)?;
+                    if premium >= otm {
+                        // Same (q-p)/(q+p) objective. Subtract before scaling
+                        // to retain adjacent premiums and avoid q+p overflow.
+                        return Ok(((premium - otm) / premium) / (1.0 + otm / premium));
                     }
                 }
                 Ok(residual)

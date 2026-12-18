@@ -37,8 +37,7 @@ class ForwardCurve:
     ...     day_count="act_360",
     ...     index_tenor="3M",
     ... )
-    >>> round(curve.rate_between(0.0, 0.25, 0.25), 6)
-    0.040201
+    >>> assert abs(curve.rate_between(0.0, 0.25, 0.25) - 0.040200668336672234) < 1e-12
     >>> str(curve.index_tenor)
     '3M'
 
@@ -129,8 +128,10 @@ class ForwardCurve:
         Examples
         --------
         >>> from finstack_quant.core.market_data import ForwardCurve
-        >>> round(ForwardCurve.flat("USD-SOFR-3M", "2025-01-01", 0.04, "act_360").df(2.0), 6)
-        0.923116
+        >>> assert (
+        ...     abs(ForwardCurve.flat("USD-SOFR-3M", "2025-01-01", 0.04, "act_360").df(2.0) - 0.9231163463866358)
+        ...     < 1e-12
+        ... )
 
         """
         ...
@@ -243,8 +244,7 @@ class ForwardCurve:
         ...     "log_linear",
         ...     "extend",
         ... )
-        >>> round(curve.df(2.0), 6)
-        0.924556
+        >>> assert abs(curve.df(2.0) - 0.9245562130177514) < 1e-12
 
         """
         ...
@@ -305,8 +305,7 @@ class ForwardCurve:
         ...     interp="log_linear",
         ...     extrapolation="extend",
         ... )
-        >>> round(curve.df("2026-01-01"), 4)
-        0.96
+        >>> assert abs(curve.df("2026-01-01") - 0.96) < 1e-12
 
         """
         ...
@@ -406,8 +405,7 @@ class ForwardCurve:
         --------
         >>> from finstack_quant.core.market_data import ForwardCurve
         >>> curve = ForwardCurve.flat("USD-SOFR-3M", "2025-01-01", 0.04, "act_360")
-        >>> round(curve.df_between_dates("2025-01-01", "2025-04-01"), 6)
-        0.99005
+        >>> assert abs(curve.df_between_dates("2025-01-01", "2025-04-01") - 0.9900498337491681) < 1e-12
 
         """
         ...
@@ -449,8 +447,7 @@ class ForwardCurve:
         --------
         >>> from finstack_quant.core.market_data import ForwardCurve
         >>> curve = ForwardCurve.flat("USD-SOFR-3M", "2025-01-01", 0.04, "act_360")
-        >>> round(curve.rate_between(0.0, 0.25, 91 / 360), 6)
-        0.039759
+        >>> assert abs(curve.rate_between(0.0, 0.25, 0.25277777777777777) - 0.03975890275055496) < 1e-12
 
         """
         ...
@@ -486,8 +483,7 @@ class ForwardCurve:
         --------
         >>> from finstack_quant.core.market_data import ForwardCurve
         >>> curve = ForwardCurve.flat("USD-SOFR-3M", "2025-01-01", 0.04, "act_360")
-        >>> round(curve.rate_between_dates("2025-01-01", "2025-04-01", 90 / 360), 6)
-        0.040201
+        >>> assert abs(curve.rate_between_dates("2025-01-01", "2025-04-01", 0.25) - 0.040200668336672234) < 1e-12
 
         """
         ...
@@ -519,8 +515,7 @@ class ForwardCurve:
         --------
         >>> from finstack_quant.core.market_data import ForwardCurve
         >>> curve = ForwardCurve.flat("USD-SOFR-3M", "2025-01-01", 0.04, "act_360")
-        >>> round(curve.instantaneous_forward(3.0), 6)
-        0.04
+        >>> assert abs(curve.instantaneous_forward(3.0) - 0.04) < 1e-12
 
         """
         ...

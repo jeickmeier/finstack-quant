@@ -65,18 +65,16 @@ fn config() -> CalibrationConfig {
 }
 
 fn market(day_count: DayCount, base: Date) -> MarketContext {
-    let denominator = if day_count == DayCount::Act360 {
-        360.0
-    } else {
-        365.0
+    // Equivalent continuous 2% ACT/365F discounting on either clock.
+    let last = match day_count {
+        DayCount::Act360 => 0.8209769265766185,
+        DayCount::Act365F => 0.8187307530779818,
+        _ => unreachable!("fixture clocks"),
     };
     let discount = DiscountCurve::builder("USD-OIS")
         .base_date(base)
         .day_count(day_count)
-        .knots([
-            (0.0, 1.0),
-            (10.0, (-0.02_f64 * denominator / 365.0 * 10.0).exp()),
-        ])
+        .knots([(0.0, 1.0), (10.0, last)])
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Flat)
         .build()
@@ -119,7 +117,12 @@ fn deposit(rate: f64) -> MarketQuote {
 fn xccy_basis_builds_signed_spread_output_with_default_discount_interpolation() {
     let base = date!(2025 - 01 - 02);
     let maturity = date!(2026 - 01 - 06);
-    for (rate, expected_sign) in [(0.01, -1.0), (0.03, 1.0)] {
+    // T+2, ACT/360 par deposit and log-linear interpolation back to
+    // Jan 2. D(369)=(1+365r/360)^(-369/365).
+    for (rate, df, expected) in [
+        (0.01, 0.9898534404435766, -0.009912164849605953),
+        (0.03, 0.9701625777686721, 0.009963251185379258),
+    ] {
         let (context, report) = cal_utils::execute_step(
             &params(DayCount::Act365F),
             &[deposit(rate), xccy_basis()],
@@ -137,7 +140,11 @@ fn xccy_basis_builds_signed_spread_output_with_default_discount_interpolation() 
             maturity,
             DayCount::Act365F,
         );
-        assert!(spread * expected_sign > 0.0);
+        assert!(
+            (domestic.df_between_dates(base, maturity).unwrap() - 0.9799838587835505).abs() < 1e-12
+        );
+        assert!((foreign.df_between_dates(base, maturity).unwrap() - df).abs() < 1e-12);
+        assert!((spread - expected).abs() < 1e-12);
     }
 }
 
@@ -158,18 +165,12 @@ fn xccy_basis_preserves_foreign_curve_day_count_and_zero_rate_difference() {
     // ESTR deposits start two TARGET business days after 2 January and mature
     // one year later, so the pillar date is 6 January 2026.
     let maturity = date!(2026 - 01 - 06);
-    let time = (maturity - base).whole_days() as f64 / 360.0;
-    assert!((foreign.knots()[1] - time).abs() < 1e-12);
+    assert!((foreign.knots()[1] - 1.025).abs() < 1e-12);
+    assert!((foreign.df_between_dates(base, maturity).unwrap() - 0.9701625777686721).abs() < 1e-12);
     assert!(
-        (foreign.df_between_dates(base, maturity).expect("dated DF") - foreign.dfs()[1]).abs()
-            < 1e-12
+        (domestic.df_between_dates(base, maturity).unwrap() - 0.9799838587835505).abs() < 1e-12
     );
-    let expected = (domestic
-        .df_between_dates(base, maturity)
-        .expect("domestic dated DF")
-        / foreign.dfs()[1])
-        .ln()
-        / time;
+    let expected = 0.009826768292428859;
     let spread = discounting_zero_rate_diff(
         domestic.as_ref(),
         foreign.as_ref(),
@@ -209,7 +210,7 @@ fn xccy_basis_is_invariant_to_domestic_curve_clock_and_base() {
     assert!(
         spreads
             .iter()
-            .all(|spread| (spread - spreads[0]).abs() < 1e-12)
+            .all(|spread| (spread - 0.009963251185379258).abs() < 1e-12)
     );
 }
 

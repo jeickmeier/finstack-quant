@@ -460,25 +460,6 @@ impl RatesCreditTree {
         }
     }
 
-    /// Moment-matched up-probability for a mean-reverting factor on the additive
-    /// normal lattice.
-    ///
-    /// For κ beyond [`KAPPA_MAX`] the variance degradation becomes material; use
-    /// [`HullWhiteTree`] instead.
-    ///
-    /// [`HullWhiteTree`]: crate::trees::hull_white_tree::HullWhiteTree
-    #[cfg(test)]
-    #[inline]
-    pub(super) fn mean_reverting_up_prob(
-        x: f64,
-        x_ref: f64,
-        kappa: f64,
-        sigma: f64,
-        dt: f64,
-    ) -> f64 {
-        Self::up_prob_from_scale(x, x_ref, Self::prob_scale(kappa, sigma, dt))
-    }
-
     /// Weighted sum `Σ_j q[j] * exp(-max_or_raw(row_j + shift) * dt)` using
     /// 16-node re-anchored geometric `exp` recurrence.
     #[inline]

@@ -6,7 +6,6 @@
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::DayCount;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_models::monte_carlo::process::schwartz_smith::SchwartzSmithParams;
@@ -123,15 +122,14 @@ fn test_schwartz_smith_gbm_limit_converges_to_black76() {
     // For E[S_T] = F_0 (forward is a martingale under the forward measure),
     // we need the Ito correction: mu_y = -0.5 * sigma_y^2.
     // This ensures E[exp(Y_T)] = exp(Y_0) = S_0 = F_0.
-    let sigma_y = 0.20;
     let mc_params = CommodityMcParams {
         params: SchwartzSmithParams {
-            kappa: 0.01,                    // Very small mean reversion
-            sigma_x: 0.001,                 // Negligible short-term vol
-            sigma_y,                        // Dominant long-term vol (matching Black-76 vol)
-            rho_xy: 0.0,                    // No correlation
-            mu_y: -0.5 * sigma_y * sigma_y, // Ito correction for martingale
-            lambda_x: 0.0,                  // No risk premium
+            kappa: 0.01,    // Very small mean reversion
+            sigma_x: 0.001, // Negligible short-term vol
+            sigma_y: 0.20,  // Dominant long-term vol (matching Black-76 vol)
+            rho_xy: 0.0,    // No correlation
+            mu_y: -0.02,    // Ito correction for martingale
+            lambda_x: 0.0,  // No risk premium
         },
         num_paths: 100_000,
         num_steps: 100,
@@ -142,18 +140,11 @@ fn test_schwartz_smith_gbm_limit_converges_to_black76() {
         .expect("MC price")
         .value;
 
-    let analytical_val = analytical_pv.amount();
-    let mc_val = mc_pv.amount();
-
-    // With 100k paths, MC should be within ~5% of analytical
-    let relative_error = (mc_val - analytical_val).abs() / analytical_val.max(1e-10);
-    assert!(
-        relative_error < 0.05,
-        "MC price ({:.4}) should be within 5% of Black-76 ({:.4}), relative error: {:.4}",
-        mc_val,
-        analytical_val,
-        relative_error,
-    );
+    // QuantLib 1.43 BlackCalculator. USD premium for one unit at
+    // F=K=100, 20% volatility and 3% continuous discounting for one year.
+    assert!((analytical_pv.amount() - 7.73014935927791).abs() < 1e-10);
+    // USD 0.24 is under 5% and allows five MC standard errors.
+    assert!((mc_pv.amount() - 7.73014935927791).abs() < 0.24);
 }
 
 /// Point estimates remain consistent when the path budget changes.
@@ -194,28 +185,11 @@ fn test_mc_estimates_consistent_across_path_counts() {
         .expect("100k paths")
         .value;
 
-    // Both should produce positive values for an ATM call
-    assert!(
-        pv_10k.amount() > 0.0,
-        "10k-path MC price should be positive: {}",
-        pv_10k.amount()
-    );
-    assert!(
-        pv_100k.amount() > 0.0,
-        "100k-path MC price should be positive: {}",
-        pv_100k.amount()
-    );
-
-    // The prices should be in a reasonable range (not wildly different)
-    // Both should be roughly the same value; we just check they're close
-    let ratio = pv_10k.amount() / pv_100k.amount();
-    assert!(
-        (0.80..=1.20).contains(&ratio),
-        "10k and 100k path prices should be within 20%: 10k={:.4}, 100k={:.4}, ratio={:.4}",
-        pv_10k.amount(),
-        pv_100k.amount(),
-        ratio,
-    );
+    // Exact joint-Gaussian Schwartz-Smith terminal log variance with
+    // unit-year market forward 100. The 10k and 100k sampling budgets
+    // correspond to five standard errors on a discounted USD call.
+    assert!((pv_10k.amount() - 6.131239635351257).abs() < 0.51);
+    assert!((pv_100k.amount() - 6.131239635351257).abs() < 0.16);
 }
 
 /// Put-call parity should hold approximately for MC prices:
@@ -232,13 +206,12 @@ fn test_put_call_parity_mc() {
     let put = build_commodity_spot_option(100.0, OptionType::Put);
 
     // Near-GBM limit with Ito correction for martingale property
-    let sigma_y = 0.20;
     let ss_model = SchwartzSmithParams {
         kappa: 0.01,
         sigma_x: 0.001,
-        sigma_y,
+        sigma_y: 0.20,
         rho_xy: 0.0,
-        mu_y: -0.5 * sigma_y * sigma_y,
+        mu_y: -0.02,
         lambda_x: 0.0,
     };
 
@@ -256,27 +229,12 @@ fn test_put_call_parity_mc() {
         .expect("MC put price")
         .value;
 
-    // Get forward and discount factor
-    let forward = call.forward_price(&market, as_of).expect("forward");
-    let disc = market.get_discount("USD-OIS").expect("discount curve");
-    let expiry = date(2026, 1, 1);
-    let df = disc.df_between_dates(as_of, expiry).expect("df");
-
-    // Put-call parity: C - P = DF * (F - K)
-    let lhs = call_pv.amount() - put_pv.amount();
-    let rhs = df * (forward - 100.0);
-
-    let error = (lhs - rhs).abs();
-    // MC put-call parity: allow ~5% of option price as tolerance
-    let tolerance = 0.05 * call_pv.amount().max(1.0);
-    assert!(
-        error < tolerance,
-        "Put-call parity violated: C-P={:.4}, DF*(F-K)={:.4}, error={:.4}, tolerance={:.4}",
-        lhs,
-        rhs,
-        error,
-        tolerance,
-    );
+    // QuantLib Black-76 reference for each side, one-year flat forward
+    // equal to strike. USD 0.24 covers five sampling errors and the
+    // residual 0.001 short-factor volatility.
+    assert!((call_pv.amount() - 7.73014935927791).abs() < 0.24);
+    assert!((put_pv.amount() - 7.73014935927791).abs() < 0.24);
+    assert!((call_pv.amount() - put_pv.amount()).abs() < 0.38);
 }
 
 /// Verify that MC Schwartz-Smith produces positive call and put values
@@ -361,7 +319,12 @@ fn mc_result_reports_scaled_uncertainty_and_replay_metadata() {
         }
     };
     let base = details(&unit);
-    assert!(base.standard_error.expect("sampling error") > 0.0);
+    // Offline NumPy Philox4x32-10 with seed 123, Box-Muller pairs and
+    // exact Gaussian transition covariance over 12 months. Terminal log
+    // spot obtained by a single weighted sum. Check means and sample SE
+    // in USD, allowing binary64 reduction differences.
+    assert!((unit.value.amount() - 6.047449179119456).abs() < 1e-11);
+    assert!((base.standard_error.expect("sampling error") - 0.22059688448274137).abs() < 1e-12);
     assert_eq!(
         (base.estimator_paths, base.simulated_paths, base.seed),
         (2000, 2000, 123)
@@ -382,19 +345,18 @@ fn mc_result_reports_scaled_uncertainty_and_replay_metadata() {
     call.quantity = 10.0;
     call.multiplier = 100.0;
     let scaled = price_with_mc_registry(&call, &params, &market, as_of).unwrap();
-    assert!((scaled.value.amount() - 1000.0 * unit.value.amount()).abs() < 1e-8);
-    assert_eq!(
-        details(&scaled).standard_error.expect("sampling error"),
-        1000.0 * base.standard_error.expect("sampling error")
+    assert!((scaled.value.amount() - 6047.449179119456).abs() < 1e-8);
+    assert!(
+        (details(&scaled).standard_error.expect("sampling error") - 220.59688448274137).abs()
+            < 1e-9
     );
     call.instrument_pricing_overrides.model_config.mc_paths = Some(8000);
     let larger = price_with_mc_registry(&call, &params, &market, as_of).unwrap();
     assert_eq!(details(&larger).estimator_paths, 8000);
-    let ratio = details(&larger).standard_error.expect("sampling error")
-        / details(&scaled).standard_error.expect("sampling error");
+    assert!((larger.value.amount() - 6081.953732885567).abs() < 1e-8);
     assert!(
-        (0.4..0.6).contains(&ratio),
-        "SE scales with inverse sqrt(paths): {ratio}"
+        (details(&larger).standard_error.expect("sampling error") - 110.70022136267466).abs()
+            < 1e-9
     );
     let wire = serde_json::to_value(&larger).unwrap();
     assert_eq!(wire["details"]["type"], "monte_carlo");
@@ -402,7 +364,7 @@ fn mc_result_reports_scaled_uncertainty_and_replay_metadata() {
 
     call.scenario_pricing_overrides.scenario_price_shock_decimal = Some(0.1);
     let shocked = price_with_mc_registry(&call, &params, &market, as_of).unwrap();
-    assert!((shocked.value.amount() - 1.1 * larger.value.amount()).abs() < 1e-8);
+    assert!((shocked.value.amount() - 6_690.149_106_174_124).abs() < 1e-8);
     assert!(shocked.provenance.is_some());
     assert_eq!(details(&shocked).estimator_paths, 8000);
 

@@ -204,9 +204,16 @@ fn conditioning_preserves_conditional_survival_and_handles_exact_and_tail_horizo
         .expect("exact-pillar conditioning succeeds");
     // Exact pillar conditioning at t_1 = 1.0 transitions immediately to lambda_2 = 0.02.
     assert_eq!(rolled_1y.hazard_rate(0.0).expect("t=0"), 0.02);
-    for days in [180_i64, 365, 1460, 3285, 4000] {
-        let target = base + Duration::days(365 + days);
-        let expected = curve.sp_on_date(target).expect("base") / curve.sp(1.0).expect("s1");
+    // Conditional survival from the first pillar, four years at 2%
+    // then a 3% tail on an ACT/365F clock. Decimal worksheet references.
+    for (days, expected) in [
+        (180_i64, 0.9901854663037541),
+        (365_i64, 0.9801986733067553),
+        (1460_i64, 0.9231163463866358),
+        (3285_i64, 0.794533602503334),
+        (4000_i64, 0.7491866532141856),
+    ] {
+        let target = rolled_1y.base_date() + Duration::days(days);
         assert!(
             (rolled_1y.sp_on_date(target).expect("rolled") - expected).abs() < 1e-12,
             "days={days}"
@@ -214,12 +221,12 @@ fn conditioning_preserves_conditional_survival_and_handles_exact_and_tail_horizo
     }
 
     // Multi-knot conditioning past t_last retains constant tail
-    let beyond = base + Duration::days(365 * 12);
+    let beyond = base + Duration::days(4380);
     let rolled_tail = curve
         .condition(beyond)
         .expect("conditioning past final knot succeeds");
     let target = beyond + Duration::days(730);
-    assert!((rolled_tail.sp_on_date(target).expect("tail sp") - (-0.06_f64).exp()).abs() < 1e-12);
+    assert!((rolled_tail.sp_on_date(target).expect("tail sp") - 0.9417645335842487).abs() < 1e-12);
     // Re-conditioning retains the original source timeline without offset drift
     let back_within = rolled_tail
         .condition(base + Duration::days(730))
@@ -242,8 +249,10 @@ fn bumps_apply_direct_intensity_atomically_and_require_exact_knots() {
     let parallel = curve
         .apply_bump(BumpSpec::parallel_bp(10.0))
         .expect("parallel direct shift");
-    for ((_, base_l), (_, bumped_l)) in curve.iter_knots().zip(parallel.iter_knots()) {
-        assert!((bumped_l - base_l - 0.0010).abs() < 1e-15);
+    let rates: Vec<_> = parallel.iter_knots().map(|(_, rate)| rate).collect();
+    assert_eq!(rates.len(), 4);
+    for (actual, expected) in rates.into_iter().zip([0.011, 0.016, 0.021, 0.026]) {
+        assert!((actual - expected).abs() < 1e-15);
     }
 
     // Exact tenor targeting succeeds for valid unique knots and rejects off-grid/duplicates
@@ -301,70 +310,101 @@ fn triangular_key_rate_bumps_partition_the_parallel_hazard_shift() {
         .recovery_rate(0.40)
         .build()
         .expect("valid hazard curve");
-    let buckets = [1.0, 3.0, 5.0, 10.0];
-    let spec_for = |i: usize| match i {
-        0 => BumpSpec::triangular_key_rate_bucket_bp(None, buckets[0], Some(buckets[1]), 10.0),
-        3 => BumpSpec::triangular_key_rate_bucket_bp(Some(buckets[2]), buckets[3], None, 10.0),
-        _ => BumpSpec::triangular_key_rate_bucket_bp(
-            Some(buckets[i - 1]),
-            buckets[i],
-            Some(buckets[i + 1]),
-            10.0,
+    let buckets = [
+        BumpSpec::triangular_key_rate_bucket_bp(None, 1., Some(3.), 10.),
+        BumpSpec::triangular_key_rate_bucket_bp(Some(1.), 3., Some(5.), 10.),
+        BumpSpec::triangular_key_rate_bucket_bp(Some(3.), 5., Some(10.), 10.),
+        BumpSpec::triangular_key_rate_bucket_bp(Some(5.), 10., None, 10.),
+    ];
+    let scenarios = [
+        buckets[0],
+        buckets[1],
+        buckets[2],
+        buckets[3],
+        BumpSpec::parallel_bp(10.),
+    ]
+    .map(|spec| curve.apply_bump(spec).expect("hazard shock"));
+    // Offline piecewise integration of constant hazard plus 10 bp
+    // triangular shifts. Each row gives time, intensities and integrals.
+    // Columns are the 1y, 3y, 5y, 10y buckets and the parallel shock.
+    // Tolerances cover binary rounding over the integration intervals.
+    for (t, rates, integrals) in [
+        (0.0, [0.011, 0.01, 0.01, 0.01, 0.011], [0.0; 5]),
+        (
+            0.5,
+            [0.011, 0.01, 0.01, 0.01, 0.011],
+            [0.0055, 0.005, 0.005, 0.005, 0.0055],
         ),
-    };
-    let parallel = curve
-        .apply_bump(BumpSpec::parallel_bp(10.0))
-        .expect("parallel bump");
-
-    let query_times = [0.0, 0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 7.5, 10.0, 12.0];
-    let mut summed_rates = vec![0.0; query_times.len()];
-    let mut summed_integrals = vec![0.0; query_times.len()];
-    for i in 0..buckets.len() {
-        let bumped = curve.apply_bump(spec_for(i)).expect("key-rate bump");
-        for (idx, &t) in query_times.iter().enumerate() {
-            summed_rates[idx] += bumped.hazard_rate(t).unwrap() - curve.hazard_rate(t).unwrap();
-            summed_integrals[idx] += bumped.integrated_hazard(0.0, t).unwrap()
-                - curve.integrated_hazard(0.0, t).unwrap();
+        (
+            1.0,
+            [0.011, 0.01, 0.01, 0.01, 0.011],
+            [0.011, 0.01, 0.01, 0.01, 0.011],
+        ),
+        (
+            2.0,
+            [0.0125, 0.0125, 0.012, 0.012, 0.013],
+            [0.02375, 0.02225, 0.022, 0.022, 0.024],
+        ),
+        (
+            3.0,
+            [0.015, 0.016, 0.015, 0.015, 0.016],
+            [0.039, 0.038, 0.037, 0.037, 0.04],
+        ),
+        (
+            4.0,
+            [0.015, 0.0155, 0.0155, 0.015, 0.016],
+            [0.054, 0.05375, 0.05225, 0.052, 0.056],
+        ),
+        (
+            5.0,
+            [0.015, 0.015, 0.016, 0.015, 0.016],
+            [0.069, 0.069, 0.068, 0.067, 0.072],
+        ),
+        (
+            7.5,
+            [0.02, 0.02, 0.0205, 0.0205, 0.021],
+            [0.119, 0.119, 0.119875, 0.117625, 0.1245],
+        ),
+        (
+            10.0,
+            [0.02, 0.02, 0.02, 0.021, 0.021],
+            [0.169, 0.169, 0.1705, 0.1695, 0.177],
+        ),
+        (
+            12.0,
+            [0.02, 0.02, 0.02, 0.021, 0.021],
+            [0.209, 0.209, 0.2105, 0.2115, 0.219],
+        ),
+    ] {
+        for ((scenario, rate), integral) in scenarios.iter().zip(rates).zip(integrals) {
+            assert!(
+                (scenario.hazard_rate(t).unwrap() - rate).abs() < 1e-15,
+                "rate at {t}"
+            );
+            assert!(
+                (scenario.integrated_hazard(0., t).unwrap() - integral).abs() < 1e-14,
+                "integral at {t}"
+            );
         }
     }
-    for (idx, &t) in query_times.iter().enumerate() {
-        let par_rate_diff = parallel.hazard_rate(t).unwrap() - curve.hazard_rate(t).unwrap();
-        let par_int_diff =
-            parallel.integrated_hazard(0.0, t).unwrap() - curve.integrated_hazard(0.0, t).unwrap();
-        assert!(
-            (summed_rates[idx] - par_rate_diff).abs() < 1e-15,
-            "rate partition mismatch at t={t}"
-        );
-        assert!(
-            (summed_integrals[idx] - par_int_diff).abs() < 1e-14,
-            "integral partition mismatch at t={t}"
-        );
-    }
-    let first = curve.apply_bump(spec_for(0)).expect("first bucket");
-    assert!((first.hazard_rate(2.0).unwrap() - (0.012 + 0.5 * 0.0010)).abs() < 1e-15);
-
-    // Flat curve key-rate ladder distributes 10Y survival risk across all four buckets
-    // and sums exactly to the parallel shift (and round-trips through JSON).
-    let flat = HazardCurve::flat("FLAT-KR", base, 0.02, 0.40, DayCount::Act365F).unwrap();
-    let flat_parallel = flat.apply_bump(BumpSpec::parallel_bp(10.0)).unwrap();
-    let mut flat_int_sum = 0.0;
-    for i in 0..buckets.len() {
-        let bumped = flat.apply_bump(spec_for(i)).unwrap();
-        let diff = bumped.integrated_hazard(0.0, 10.0).unwrap()
-            - flat.integrated_hazard(0.0, 10.0).unwrap();
-        assert!(diff > 0.0, "flat curve bucket {i} must carry positive risk");
-        flat_int_sum += diff;
-        // Overlay persists across JSON round-trip.
+    let flat = HazardCurve::flat("FLAT-KR", base, 0.02, 0.4, DayCount::Act365F).unwrap();
+    let flat_parallel = flat.apply_bump(BumpSpec::parallel_bp(10.)).unwrap();
+    assert!((flat_parallel.integrated_hazard(0., 10.).unwrap() - 0.21).abs() < 1e-14);
+    // The four triangle areas are 2, 2, 3.5 and 2.5 years.
+    for (spec, (integral, survival)) in buckets.into_iter().zip([
+        (0.202, 0.8170949279422367),
+        (0.202, 0.8170949279422367),
+        (0.2035, 0.8158702043226737),
+        (0.2025, 0.8166864825981108),
+    ]) {
+        let bumped = flat.apply_bump(spec).unwrap();
+        assert!((bumped.integrated_hazard(0., 10.).unwrap() - integral).abs() < 1e-14);
         let json = serde_json::to_string(&bumped).unwrap();
         let restored: HazardCurve = serde_json::from_str(&json).unwrap();
-        assert!(
-            (restored.sp(10.0).unwrap() - bumped.sp(10.0).unwrap()).abs() < 1e-15,
-            "overlay roundtrip mismatch on bucket {i}"
-        );
+        for c in [&bumped, &restored] {
+            assert!((c.sp(10.).unwrap() - survival).abs() < 1e-15);
+        }
     }
-    let flat_par_diff = flat_parallel.integrated_hazard(0.0, 10.0).unwrap()
-        - flat.integrated_hazard(0.0, 10.0).unwrap();
-    assert!((flat_int_sum - flat_par_diff).abs() < 1e-14);
 }
 
 #[test]
@@ -383,7 +423,7 @@ fn conditioned_hazard_bumps_use_live_coordinates_and_leave_expired_knots_untouch
         ])
         .build()
         .unwrap();
-    let cond = curve.condition(base + Duration::days(365 * 2)).unwrap();
+    let cond = curve.condition(base + Duration::days(730)).unwrap();
     let bumped = cond
         .apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
             Some(3.0),
@@ -397,7 +437,7 @@ fn conditioned_hazard_bumps_use_live_coordinates_and_leave_expired_knots_untouch
     assert!((bumped.hazard_rate(5.0).unwrap() - 0.0260).abs() < 1e-15);
     assert!((bumped.hazard_rate(3.0).unwrap() - 0.0200).abs() < 1e-15);
     assert!((bumped.source_hazard_rate(1.0).unwrap() - 0.010).abs() < 1e-15);
-    let target_5y = cond.base_date() + Duration::days(365 * 5);
+    let target_5y = cond.base_date() + Duration::days(1825);
     assert!((bumped.hazard_rate_on_date(target_5y).unwrap() - 0.0260).abs() < 1e-15);
 
     // Downward parallel shock succeeds even when an expired knot is smaller than the shock.
@@ -470,7 +510,7 @@ fn sub_nanosecond_segment_and_subnormal_unconditional_pd_are_preserved() {
         .recovery_rate(0.4)
         .build()
         .expect("curve");
-    let start = base + Duration::days(365 * 125);
+    let start = base + Duration::days(45625);
     let end = start + Duration::days(365);
     let cond = tiny.conditional_default_prob(start, end).expect("tiny PD");
     assert!(cond > 0.0 && (cond / 1e-18 - 1.0).abs() < 1e-14);
@@ -506,8 +546,8 @@ fn from_survival_probs_validates_strict_order_and_reproduces_pillars() {
         base,
         &[
             (0.0, 1.0),
-            (1.0, (-0.02_f64).exp()),
-            (3.0, (-0.12_f64).exp()),
+            (1.0, 0.9801986733067553),
+            (3.0, 0.8869204367171575),
         ],
         0.4,
         DayCount::Act365F,

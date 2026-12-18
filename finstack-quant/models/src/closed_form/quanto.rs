@@ -34,8 +34,6 @@
 use super::black::{D1D2Terms, SMALL_SD, deterministic_log_moneyness, regular_price, scaled_price};
 use super::vanilla::{checked_closed_form_value, validate_spot_model_inputs};
 use crate::types::{OptionMarketParams, OptionType};
-#[cfg(test)]
-use finstack_quant_core::math::special_functions::norm_cdf;
 use finstack_quant_core::{Error, Result};
 
 /// Compute the quanto drift adjustment.
@@ -209,28 +207,12 @@ mod tests {
         )
         .unwrap();
 
-        let sqrt_t = time.sqrt();
-        let d1 =
-            ((spot / strike).ln() + (rate - div_yield + 0.5 * vol * vol) * time) / (vol * sqrt_t);
-        let d2 = d1 - vol * sqrt_t;
-        let vanilla =
-            spot * (-div_yield * time).exp() * norm_cdf(d1).expect("valid Gaussian variate")
-                - strike * (-rate * time).exp() * norm_cdf(d2).expect("valid Gaussian variate");
-
-        assert!(
-            (quanto_call_price - vanilla).abs() < 0.01,
-            "Quanto with zero corr {} should match vanilla {}",
-            quanto_call_price,
-            vanilla
-        );
+        // 100-digit integration of the terminal lognormal payoff.
+        assert!((quanto_call_price - 9.227_005_508_154_049).abs() < 1e-12);
     }
 
     #[test]
-    fn test_quanto_put_call_parity() {
-        // Modified put-call parity for quanto:
-        // C - P = exp(-r_dom*T) * [F_adjusted - K]
-        // where F_adjusted = S * exp((r_for - q + quanto_adj) * T)
-
+    fn quanto_call_and_put_by_correlation() {
         let spot = 100.0;
         let strike = 100.0;
         let time = 1.0;
@@ -258,31 +240,16 @@ mod tests {
             )
             .unwrap()
         };
-        let call = price(OptionType::Call, correlation);
-        let put = price(OptionType::Put, correlation);
-        assert!(call > 0.0 && call < 100.0, "quanto call {call}");
-        assert!(put > 0.0 && put < 100.0, "quanto put {put}");
-
-        // Negative correlation raises the adjusted drift and the call value.
-        let call_neg_corr = price(OptionType::Call, -correlation);
-        assert!(
-            call_neg_corr > call,
-            "negative correlation call {call_neg_corr} should exceed positive correlation call {call}"
-        );
-
-        let quanto_adj = quanto_drift_adjustment(correlation, vol_asset, vol_fx);
-        let forward_adj = spot * ((r_for - div_yield + quanto_adj) * time).exp();
-        let discount = (-r_dom * time).exp();
-
-        let lhs = call - put;
-        let rhs = discount * (forward_adj - strike);
-
-        assert!(
-            (lhs - rhs).abs() < 0.01,
-            "Quanto put-call parity failed: {} vs {}",
-            lhs,
-            rhs
-        );
+        // Independent Decimal integration under domestic pricing with
+        // net foreign drifts of 1% and 3%. Allow binary64 rounding.
+        for (side, rho, expected) in [
+            (OptionType::Call, correlation, 8.102_643_534_463_217),
+            (OptionType::Put, correlation, 7.146_642_069_302_296),
+            (OptionType::Call, -0.5, 9.227_005_508_154_049),
+        ] {
+            let actual = price(side, rho);
+            assert!((actual - expected).abs() < 1e-12, "{actual}");
+        }
     }
 
     #[test]

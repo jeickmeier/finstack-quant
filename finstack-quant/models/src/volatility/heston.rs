@@ -397,34 +397,6 @@ pub(crate) fn heston_log_cf(
     Ok(log)
 }
 
-/// Independent Black-Scholes reference for the deterministic-variance limit.
-#[cfg(test)]
-fn bs_reference(spot: f64, strike: f64, r: f64, q: f64, t: f64, vol: f64, is_call: bool) -> f64 {
-    use finstack_quant_core::math::special_functions::norm_cdf;
-
-    if vol <= 0.0 || t <= 0.0 {
-        return if is_call {
-            (spot * (-q * t).exp() - strike * (-r * t).exp()).max(0.0)
-        } else {
-            (strike * (-r * t).exp() - spot * (-q * t).exp()).max(0.0)
-        };
-    }
-
-    let sqrt_t = t.sqrt();
-    // d1/d2 intentionally inline: In finstack_quant_core, cannot import from valuations
-    let d1 = ((spot / strike).ln() + (r - q + 0.5 * vol * vol) * t) / (vol * sqrt_t);
-    let d2 = d1 - vol * sqrt_t;
-
-    let call = spot * (-q * t).exp() * norm_cdf(d1).expect("valid Gaussian variate")
-        - strike * (-r * t).exp() * norm_cdf(d2).expect("valid Gaussian variate");
-
-    if is_call {
-        call.max(0.0)
-    } else {
-        (call - spot * (-q * t).exp() + strike * (-r * t).exp()).max(0.0)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -453,7 +425,7 @@ mod tests {
     }
 
     #[test]
-    fn put_call_parity() {
+    fn discounted_call_and_put_match_quantlib() {
         let model = HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.7).unwrap();
         let contract = crate::types::OptionContractParams {
             spot: 100.0,
@@ -472,9 +444,10 @@ mod tests {
             &model,
         )
         .unwrap();
-        let parity = contract.spot * (-contract.dividend_yield).exp()
-            - contract.strike * (-contract.rate).exp();
-        assert!((call - put - parity).abs() < 1e-12);
+        // QuantLib AnalyticHestonEngine, 160-point Gauss–Laguerre. Both
+        // discounted premiums are independently accurate to native roundoff.
+        assert!((call - 9.059506894704413).abs() < 1e-12, "call {call}");
+        assert!((put - 6.16258201410027).abs() < 1e-12, "put {put}");
     }
 
     #[test]
@@ -494,6 +467,9 @@ mod tests {
             )
             .expect("checked Heston price")
         });
+        assert!((itm - 16.9662416118307).abs() < 1e-10);
+        assert!((atm - 10.368685937786815).abs() < 1e-10);
+        assert!((otm - 5.562389653470972).abs() < 1e-10);
         assert!(atm > 0.0, "Call should be positive, got {atm}");
         assert!(atm < 100.0, "Call should be < spot, got {atm}");
         assert!(itm > atm, "ITM > ATM: {itm:.4} vs {atm:.4}");
@@ -502,100 +478,46 @@ mod tests {
 
     #[test]
     fn black_scholes_limit() {
-        let vol = 0.2;
-        let var = vol * vol;
-        // vol_of_vol → 0: Heston degenerates to Black-Scholes
-        let p = HestonParams::new(var, 2.0, var, 1e-12, 0.0).expect("valid");
-        let heston = {
-            let dynamics = &crate::monte_carlo::process::heston::HestonProcessParams {
-                r: 0.05,
-                q: 0.0,
-                model: p,
-            };
-            crate::closed_form::heston_price(
+        // QuantLib blackFormula, 20% annual volatility. Check exact zero
+        // and the original small positive vol-of-vol limit separately.
+        for sigma in [0.0, 1e-12] {
+            let model = HestonParams::new(0.04, 2.0, 0.04, sigma, 0.0).unwrap();
+            let premium = crate::closed_form::heston_price(
                 &crate::types::OptionContractParams {
                     spot: 100.0,
                     strike: 100.0,
-                    rate: dynamics.r,
-                    dividend_yield: dynamics.q,
+                    rate: 0.05,
+                    dividend_yield: 0.0,
                     time_to_expiry: 1.0,
                     option_type: crate::types::OptionType::Call,
                 },
-                &dynamics.model,
+                &model,
             )
+            .unwrap();
+            assert!((premium - 10.450583572185577).abs() < 1e-10);
         }
-        .expect("checked Heston price");
-        let bs = bs_reference(100.0, 100.0, 0.05, 0.0, 1.0, vol, true);
-
-        assert!(
-            (heston - bs).abs() < 0.01,
-            "Heston → BS limit: Heston={heston:.4}, BS={bs:.4}"
-        );
     }
 
     #[test]
     fn sigma_v_zero_limit_uses_time_averaged_variance() {
-        // v0 ≠ θ: the σ_v → 0 limit is the time-averaged deterministic CIR
-        // variance, NOT v0. v̄ = θ + (v0−θ)(1−e^{−κT})/(κT).
-        let v0 = 0.01;
-        let theta = 0.09;
-        let kappa = 2.0;
-        let t = 1.0;
-        let p = HestonParams::new(v0, kappa, theta, 1e-12, 0.0).expect("valid");
-
-        // Closed form
-        let v_bar = theta + (v0 - theta) * (1.0 - (-kappa * t).exp()) / (kappa * t);
-        assert!(
-            (v_bar - 0.0554134).abs() < 1e-6,
-            "expected v̄ ≈ 0.0554, got {v_bar:.6}"
-        );
-
-        // Brute-force average of the deterministic variance path
-        // v(s) = θ + (v0−θ)e^{−κs} via fine trapezoidal integration.
-        let n = 100_000;
-        let h = t / n as f64;
-        let v = |s: f64| theta + (v0 - theta) * (-kappa * s).exp();
-        let mut integral = 0.0;
-        for j in 0..n {
-            integral += 0.5 * (v(j as f64 * h) + v((j + 1) as f64 * h)) * h;
-        }
-        let v_bar_numeric = integral / t;
-        assert!(
-            (v_bar - v_bar_numeric).abs() < 1e-9,
-            "closed form v̄={v_bar:.10} vs brute force {v_bar_numeric:.10}"
-        );
-
-        // The limiting price must match Black-Scholes at σ = √v̄ (≈ 23.5%),
-        // not at √v0 = 10%.
-        let heston = {
-            let dynamics = &crate::monte_carlo::process::heston::HestonProcessParams {
-                r: 0.05,
-                q: 0.0,
-                model: p,
-            };
-            crate::closed_form::heston_price(
+        // QuantLib blackFormula with integrated deterministic CIR variance
+        // 0.05541341132946451 over one year. 1e-10 covers double rounding.
+        for sigma in [0.0, 1e-12] {
+            let model = HestonParams::new(0.01, 2.0, 0.09, sigma, 0.0).unwrap();
+            let premium = crate::closed_form::heston_price(
                 &crate::types::OptionContractParams {
                     spot: 100.0,
                     strike: 100.0,
-                    rate: dynamics.r,
-                    dividend_yield: dynamics.q,
-                    time_to_expiry: t,
+                    rate: 0.05,
+                    dividend_yield: 0.0,
+                    time_to_expiry: 1.0,
                     option_type: crate::types::OptionType::Call,
                 },
-                &dynamics.model,
+                &model,
             )
+            .unwrap();
+            assert!((premium - 11.783964072886002).abs() < 1e-10);
         }
-        .expect("checked Heston price");
-        let bs_avg = bs_reference(100.0, 100.0, 0.05, 0.0, t, v_bar.sqrt(), true);
-        let bs_v0 = bs_reference(100.0, 100.0, 0.05, 0.0, t, v0.sqrt(), true);
-        assert!(
-            (heston - bs_avg).abs() < 1e-10,
-            "limit should use √v̄: heston={heston:.6}, bs(√v̄)={bs_avg:.6}"
-        );
-        assert!(
-            (heston - bs_v0).abs() > 1.0,
-            "limit must not collapse to √v0: heston={heston:.6}, bs(√v0)={bs_v0:.6}"
-        );
     }
 
     #[test]
@@ -684,19 +606,52 @@ mod tests {
     #[test]
     fn normalized_transform_matches_independent_riccati_solution() {
         let model = HestonParams::new(0.04, 1.2, 0.07, 0.8, -0.65).unwrap();
-        for (side, reference) in [
+        // Independent 60-digit Taylor integration of the affine Riccati ODE
+        // on the share and cash contours. Refining 128 to 256 steps changed
+        // each component by < 1e-22. Allow 1e-12 for binary64 arithmetic.
+        // At |u| = 40 the phase exceeds pi, so the logarithm's branch matters.
+        for (side, u, real, imag) in [
             (
                 Contour::Share,
-                Complex64::new(0.838316830407, 0.126196705081),
+                2.5,
+                -0.16515512877259086,
+                0.14941392824355093,
+            ),
+            (
+                Contour::Share,
+                -2.5,
+                -0.16515512877259086,
+                -0.14941392824355093,
             ),
             (
                 Contour::Cash,
-                Complex64::new(0.782882070479, 0.019203976927),
+                2.5,
+                -0.24447244054568498,
+                0.024524928183030512,
             ),
+            (
+                Contour::Cash,
+                -2.5,
+                -0.24447244054568498,
+                -0.024524928183030512,
+            ),
+            (Contour::Share, 40., -6.3819115702519875, 5.499900579202872),
+            (
+                Contour::Share,
+                -40.,
+                -6.3819115702519875,
+                -5.499900579202872,
+            ),
+            (Contour::Cash, 40., -6.53002891898017, 5.327147332877695),
+            (Contour::Cash, -40., -6.53002891898017, -5.327147332877695),
         ] {
-            let log = heston_log_cf(side, 2.5, 1.7, &model).unwrap();
-            assert!((log.exp() - reference).norm() < 1e-12);
-            assert_eq!(log.conj(), heston_log_cf(side, -2.5, 1.7, &model).unwrap());
+            let log = heston_log_cf(side, u, 1.7, &model).unwrap();
+            assert!(
+                (log - Complex64::new(real, imag)).norm() < 1e-12,
+                "{side:?} at {u}: {log}"
+            );
+        }
+        for side in [Contour::Share, Contour::Cash] {
             assert_eq!(
                 heston_log_cf(side, 0.0, 1.7, &model).unwrap(),
                 Complex64::default()

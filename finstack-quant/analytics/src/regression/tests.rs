@@ -66,7 +66,6 @@ fn active_constraint_with_zero_loading_preserves_equality() {
     .unwrap();
     assert_eq!(f_large[0], 0.0);
     assert!((f_large[1] - 0.01).abs() < 1e-14);
-    assert!((1e308 * f_large[0] + f_large[1] - 0.01).abs() < 1e-14);
 
     let f_unit = constrained_least_squares(
         &[1e308, 1.0, 1e308, 2.0, 1e308, 3.0],
@@ -75,7 +74,7 @@ fn active_constraint_with_zero_loading_preserves_equality() {
         &[1.0, 0.0, 0.0],
     )
     .unwrap();
-    assert!((1e308 * f_unit[0]).abs() < 1e-12);
+    assert!(f_unit[0].abs() < 1e-320);
     assert!((f_unit[1] - 1.0).abs() < 1e-12);
 }
 
@@ -127,7 +126,7 @@ fn lower_exponent_terms_survive_large_cancellation() {
 #[test]
 fn original_design_retains_tiny_held_exposure_after_column_scaling() {
     let fit = constrained_least_squares(&[1e308, 1e-308], 1, &[0.0, 1.0], &[0.0, 1.0]).unwrap();
-    assert!((fit[0] / 1e308 - 1.0).abs() < 1e-12);
+    assert!((fit[0] - 1e308).abs() < 1e296);
 }
 
 #[test]
@@ -193,20 +192,13 @@ fn binary_factor_case_matches_hand_closed_form() {
 #[test]
 fn continuous_case_satisfies_constraint_and_matches_hand_derivation() {
     // Paper Exhibit 6 exposures; returns/holdings in decimals.
-    // Hand-derived (this plan, NOT the paper's unreproducible Exhibit 8):
-    // f ≈ (0.04695653, 0.01130477).
+    // Equality-constrained normal equations, independently solved in NumPy.
     let x = [1.2, -0.8, 0.5, 1.2, -0.7, 0.7];
     let r = [0.05, 0.02, 0.01];
     let w = [0.6, 0.3, 0.1];
     let f = constrained_least_squares(&x, 2, &r, &w).unwrap();
-    assert!((f[0] - 0.04695653).abs() < 1e-6);
-    assert!((f[1] - 0.01130477).abs() < 1e-6);
-    // Exact identity: w'Xf == w'r
-    let wxf = w[0] * (x[0] * f[0] + x[1] * f[1])
-        + w[1] * (x[2] * f[0] + x[3] * f[1])
-        + w[2] * (x[4] * f[0] + x[5] * f[1]);
-    let wr = 0.6 * 0.05 + 0.3 * 0.02 + 0.1 * 0.01;
-    assert!((wxf - wr).abs() < 1e-12);
+    assert!((f[0] - 0.04695654921788592).abs() < 1e-12);
+    assert!((f[1] - 0.011304787486174746).abs() < 1e-12);
 }
 
 #[test]
@@ -247,7 +239,7 @@ fn normalized_weights_avoid_spurious_lagrange_multiplier_overflow() {
     let coefficients =
         constrained_least_squares(&[1.0, 0.0], 1, &[0.0, 1.0e200], &[1.0e-150, 1.0e-150])
             .expect("the constrained coefficient is finite despite tiny holdings");
-    assert!((coefficients[0] / 1.0e200 - 1.0).abs() < 1.0e-12);
+    assert!((coefficients[0] - 1e200).abs() < 1e188);
 }
 
 #[test]
@@ -265,10 +257,10 @@ fn uniform_weight_scaling_preserves_reachable_and_unreachable_constraints() {
 
 #[test]
 fn exposure_normalization_supports_extreme_finite_column_scales() {
-    for scale in [1.0e-200, 1.0e200] {
+    for (scale, expected, tol) in [(1e-200, 1e200, 1e188), (1e200, 1e-200, 1e-212)] {
         let coefficients = constrained_least_squares(&[scale, 0.0], 1, &[0.0, 1.0], &[1.0, 1.0])
             .expect("a representable coefficient must not fail because its column norm overflows");
-        assert!((coefficients[0] * scale - 1.0).abs() < 1.0e-12);
+        assert!((coefficients[0] - expected).abs() < tol);
     }
 }
 
@@ -412,17 +404,17 @@ fn near_degenerate_boundary_is_scale_invariant() {
     let x = [1.0, -1.0];
     let r = [0.02, 0.01];
 
-    let classify = |delta: f64, c: f64| -> bool {
-        let w = [c * 0.5, c * (0.5 + delta)];
-        constrained_least_squares(&x, 1, &r, &w).is_err()
-    };
-
-    // Both directions are nonzero and resolved. There is no separate
-    // magnitude/cosine floor on feasible constraints.
-    assert!(!classify(1e-12, 1.0));
-    assert!(!classify(1e-12, 100.0));
-    assert!(!classify(1e-8, 1.0), "delta=1e-8, c=1 should NOT error");
-    assert!(!classify(1e-8, 100.0), "delta=1e-8, c=100 should NOT error");
+    // Independent solution of the single equality in binary64 input units.
+    // The 1e-12 separation amplifies unit roundoff by up to 1e12.
+    for (weights, expected, tol) in [
+        ([0.5, 0.500000000001], -15000331833.152542, 10000000.0),
+        ([50.0, 50.000000000099995], -15000798161.950737, 10000000.0),
+        ([0.5, 0.50000001], -1500000.0024628611, 0.1),
+        ([50.0, 50.000001000000005], -1500000.003128995, 0.1),
+    ] {
+        let result = constrained_least_squares(&x, 1, &r, &weights).unwrap();
+        assert!((result[0] - expected).abs() < tol);
+    }
 }
 
 #[test]

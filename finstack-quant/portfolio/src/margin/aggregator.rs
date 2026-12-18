@@ -247,6 +247,22 @@ fn rescale_to_mpor(amount: f64, source_days: u32, target_days: u32) -> Result<f6
     Ok(amount * (f64::from(target_days) / f64::from(source_days)).sqrt())
 }
 
+/// A cleared position contributes its gross lots at the CSA's margin
+/// period of risk. Opposite trades cannot offset standalone CCP charges.
+fn scale_cleared_im(
+    position: &Position,
+    per_lot: Money,
+    source_days: u32,
+    target_days: Option<u32>,
+) -> Result<Money> {
+    let scale = rescale_to_mpor(
+        position.scale_factor().abs(),
+        source_days,
+        target_days.unwrap_or(source_days),
+    )?;
+    Ok(per_lot.checked_mul_f64(scale)?)
+}
+
 /// Inputs shared by every netting set of one margin run.
 struct MarginRun<'a> {
     market: &'a MarketContext,
@@ -646,13 +662,12 @@ impl MarginRun<'_> {
 
             match calculator.calculate(marginable, self.market, self.as_of) {
                 Ok(im_result) => {
-                    // This conservative proxy grants no portfolio offsets. A short
-                    // requires collateral just as a long does; signed sensitivity
-                    // netting belongs to the SIMM path, not standalone IM amounts.
-                    let days = target_mpor.unwrap_or(im_result.mpor_days);
-                    let scale =
-                        rescale_to_mpor(position.scale_factor().abs(), im_result.mpor_days, days)?;
-                    let scaled_im = im_result.amount.checked_mul_f64(scale)?;
+                    let scaled_im = scale_cleared_im(
+                        position,
+                        im_result.amount,
+                        im_result.mpor_days,
+                        target_mpor,
+                    )?;
                     let amount = if scaled_im.currency() == self.base_currency {
                         Ok(scaled_im.amount())
                     } else {

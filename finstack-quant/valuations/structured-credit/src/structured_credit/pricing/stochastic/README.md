@@ -138,7 +138,7 @@ mise run rust-test-crate -- finstack-quant-models
 
 ## Deterministic-only inputs
 
-`validate_stochastic_tranches` rejects, with a named `Validation` error,
+`effective_stochastic_specs` rejects, with a named `Validation` error,
 deal inputs the path engines do not model: cumulative-loss and timing default
 curves (`DefaultCurve::{CumulativeLoss, Timing}`), month-of-default severity
 vectors (`RecoveryModelSpec.severity_vector`) and NPL resolution timelines

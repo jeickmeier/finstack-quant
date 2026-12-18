@@ -165,10 +165,12 @@ fn instrument_collateral_round_trips_and_materializes() {
     assert!(matches!(rcf.asset_type, AssetType::RevolverLoan { .. }));
     assert_eq!(rcf.recovery_rate, Some(0.0));
 
-    // Raw pool balance agrees with the materialized rows.
-    let raw_total = pool.total_balance().expect("raw total").amount();
-    let materialized_total: f64 = normalized.assets.iter().map(|a| a.balance.amount()).sum();
-    assert!((raw_total - materialized_total).abs() < 1e-6);
+    // Six USD 1m bonds, a USD 15m funded term loan and a USD 10m draw.
+    assert_eq!(pool.total_balance().expect("raw total"), usd(31_000_000.0));
+    assert_eq!(
+        normalized.total_balance().expect("materialized total"),
+        usd(31_000_000.0)
+    );
 
     // Undrawn commitment: revolver 40M + DDTL 5M.
     let stats = calculate_pool_stats(&normalized, CLOSING).expect("stats");

@@ -47,7 +47,9 @@ fn sofr_preset_carries_thursday_fixing_across_repo_market_holidays() {
         assert!((replay.projected_rate - 0.05).abs() < 1e-12);
 
         let coupon = historical_sofr_coupon(start, end);
-        assert!((coupon - 1_000_000.0 * 0.05 * 4.0 / 360.0).abs() < 1e-8);
+        // Four ACT/360 days at the Thursday 5% fixing on USD 1m.
+        // The 1e-8 dollar budget covers floating point compounding.
+        assert!((coupon - 555.5555555555555).abs() < 1e-8);
     }
 }
 

@@ -32,8 +32,8 @@
 //!   (`large_granular_pool_per_name_matches_lhp`, …) — per-name Gaussian-copula
 //!   default-simulation MC vs the large-homogeneous-pool (LHP) limit (Task 17).
 //! * `src/exotics/snowball/tests/pricer.rs`
-//!   (`deterministic_mc_snowball_matches_discounted_coupon_formula`) — HW1F MC
-//!   in the σ→0 limit vs the discounted in-advance coupon formula (Task 21).
+//!   (`low_vol_snowball_matches_discounted_coupon_formula`) — HW1F MC
+//!   at 10 bp of annual volatility vs a Gaussian payment-measure reference.
 
 #![allow(clippy::expect_used)]
 #![allow(clippy::unwrap_used)]
@@ -123,14 +123,16 @@ mod gbm_barrier {
     /// A small positive vol-of-vol `1e-8` exercises the stochastic QE branch.
     /// The deterministic time-change regression below uses literal zero.
     fn market(as_of: Date) -> MarketContext {
-        let discount = DiscountCurve::builder("USD-OIS")
-            .base_date(as_of)
-            .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (5.0, (-RATE * 5.0).exp())])
-            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .expect("discount curve");
+        let discount = DiscountCurve::from_zero_rates(
+            "USD-OIS",
+            as_of,
+            &[(5.0, RATE)],
+            finstack_quant_core::math::Compounding::Continuous,
+            DayCount::Act365F,
+            finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+            finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+        )
+        .expect("discount curve");
         let surface = VolSurface::builder("SPX-VOL")
             .secondary_axis(VolSurfaceAxis::Strike)
             .quote_type(VolQuoteType::BlackLognormal)
@@ -147,7 +149,7 @@ mod gbm_barrier {
         // Degenerate Heston parameters. v0 = theta = VOL^2 pins the variance at
         // the GBM variance; vol_of_vol ~ 0 removes vol-of-vol; rho = 0 removes the
         // spot/variance correlation (and hence the QE variance-correction term).
-        let variance = VOL * VOL;
+        let variance = 0.04;
         MarketContext::new()
             .insert(discount)
             .expect("insert market curve")
@@ -217,7 +219,6 @@ mod gbm_barrier {
 
     #[test]
     fn heston_continuous_barrier_with_zero_initial_variance_matches_time_changed_hit_law() {
-        use finstack_quant_core::math::special_functions::norm_cdf;
         use finstack_quant_core::types::PayoutTiming;
 
         let as_of = date(2025, Month::January, 1);
@@ -229,9 +230,10 @@ mod gbm_barrier {
         option.strike = option.barrier;
         option.rebate = Some(Money::new(1.0, Currency::USD).unwrap());
         option.rebate_timing = Some(PayoutTiming::AtExpiry);
-        let config = &mut option.instrument_pricing_overrides.model_config;
-        config.mc_paths = Some(16_384);
-        config.mc_antithetic = Some(true);
+        option
+            .instrument_pricing_overrides
+            .model_config
+            .mc_antithetic = Some(true);
         let mut market = market(as_of);
         for (name, value) in [
             ("SPX-DIV", RATE),
@@ -254,12 +256,7 @@ mod gbm_barrier {
         // With r=q, log spot has drift -1/2 per unit of variance time.
         // Here kappa*T = 1 and I = theta*T/e. The reflection principle
         // gives the continuous down-hit probability on this exact clock.
-        let t = 5.0 / 365.0;
-        let sd = (VOL * VOL * t / std::f64::consts::E).sqrt();
-        let a = (SPOT / option.barrier).ln();
-        let hit =
-            norm_cdf(-a / sd + 0.5 * sd).unwrap() + a.exp() * norm_cdf(-a / sd - 0.5 * sd).unwrap();
-        let expected = (-RATE * t).exp() * hit;
+        let expected = 0.4811646139875653;
         let stderr = result.measures[&MetricId::custom("mc_stderr")];
         let actual = result.value.amount();
         assert!(
@@ -421,21 +418,15 @@ mod sabr_beta {
     fn off_atm_vol_converges_to_atm_branch_across_beta_branches() {
         let forward = 100.0_f64;
         let expiry = 1.5_f64;
-        // alpha is scaled per beta so each branch produces a sensible vol:
-        // for beta<1 the vol scales like alpha / F^(1-beta).
-        for &(beta, alpha) in &[
-            (0.0_f64, 0.20_f64 * forward), // normal branch: alpha is a price vol
-            (0.5_f64, 0.20_f64 * forward.sqrt()),
-            (1.0_f64, 0.20_f64),
+        // Nominal 20% vol at F=100, with normal vol quoted in price units.
+        for (beta, alpha, quote_type) in [
+            (0.0, 20.0, VolQuoteType::Normal),
+            (0.5, 2.0, VolQuoteType::BlackLognormal),
+            (1.0, 0.2, VolQuoteType::BlackLognormal),
         ] {
             let params =
                 SabrParameters::new(alpha, beta, 0.35, -0.25).expect("SABR params should be valid");
 
-            let quote_type = if beta == 0.0 {
-                VolQuoteType::Normal
-            } else {
-                VolQuoteType::BlackLognormal
-            };
             // Exactly ATM: routed through the ATM short-circuit path.
             let atm = params
                 .implied_vol(forward, forward, expiry, quote_type)
@@ -443,14 +434,14 @@ mod sabr_beta {
             // Strikes a hair away from the forward, from both sides: each is
             // routed through the off-ATM z/χ(z) branch, but close enough that
             // it must collapse to the ATM value.
-            for &eps in &[1e-6_f64, -1e-6_f64] {
+            for strike in [100.0001, 99.9999] {
                 let near_atm = params
-                    .implied_vol(forward, forward * (1.0 + eps), expiry, quote_type)
+                    .implied_vol(forward, strike, expiry, quote_type)
                     .expect("near-ATM vol should compute");
                 let rel = (near_atm - atm).abs() / atm;
                 assert!(
                     rel < 1e-4,
-                    "β={beta}: near-ATM (K=F·(1+{eps:e})) implied vol \
+                    "β={beta}: near-ATM (K={strike}) implied vol \
                      ({near_atm}) must converge to the ATM-branch vol ({atm}); \
                      relative gap {rel:.2e}. A mismatch means the off-ATM and \
                      ATM code paths for this β branch disagree in the limit."
@@ -475,12 +466,8 @@ mod sabr_beta {
         let expiry = 1.0_f64;
         let nu = 0.30_f64;
         let rho = -0.20_f64;
-        // Target ATM vol level; alpha(beta) keeps alpha / F^(1-beta) constant
-        // so the only thing moving is the *shape* contributed by beta.
-        let atm_target = 0.20_f64;
-
-        let vol_at = |beta: f64| -> f64 {
-            let alpha = atm_target * forward.powf(1.0 - beta);
+        // Matched nominal ATM level of 20% at F=100.
+        let vol_at = |(beta, alpha): (f64, f64)| -> f64 {
             let params =
                 SabrParameters::new(alpha, beta, nu, rho).expect("SABR params should be valid");
             params
@@ -489,8 +476,14 @@ mod sabr_beta {
         };
 
         // Fine β grid through the exact β=1 lognormal special-case boundary.
-        let betas = [0.90, 0.95, 0.98, 0.999, 1.0];
-        let vols: Vec<f64> = betas.iter().map(|&b| vol_at(b)).collect();
+        let parameters = [
+            (0.900, 0.3169786384922227),
+            (0.950, 0.2517850823588335),
+            (0.980, 0.21929563922863704),
+            (0.999, 0.20092315805567906),
+            (1.000, 0.2),
+        ];
+        let vols = parameters.map(vol_at);
 
         for w in vols.windows(2) {
             let step = (w[1] - w[0]).abs();
@@ -547,14 +540,13 @@ mod sabr_beta {
 /// from the exact lognormal moments on these ACT/365F dates.
 mod asian_geometric {
     use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::dates::{Date, DateExt, DayCount, DayCountContext};
+    use finstack_quant_core::dates::{Date, DateExt, DayCount};
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::scalars::MarketScalar;
     use finstack_quant_core::market_data::surfaces::{
         VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
     };
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
-    use finstack_quant_core::math::special_functions::norm_cdf;
     use finstack_quant_core::money::Money;
     use finstack_quant_core::types::Attributes;
     use finstack_quant_core::types::InstrumentId;
@@ -578,14 +570,16 @@ mod asian_geometric {
     }
 
     fn market(as_of: Date) -> MarketContext {
-        let discount = DiscountCurve::builder("USD-OIS")
-            .base_date(as_of)
-            .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (3.0, (-RATE * 3.0).exp())])
-            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .expect("discount curve");
+        let discount = DiscountCurve::from_zero_rates(
+            "USD-OIS",
+            as_of,
+            &[(3.0, RATE)],
+            finstack_quant_core::math::Compounding::Continuous,
+            DayCount::Act365F,
+            finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+            finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+        )
+        .expect("discount curve");
         let surface = VolSurface::builder("SPX-VOL")
             .secondary_axis(VolSurfaceAxis::Strike)
             .quote_type(VolQuoteType::BlackLognormal)
@@ -640,41 +634,12 @@ mod asian_geometric {
         }
     }
 
-    /// Standard deviation of DF·max(G−K,0) from the first two truncated
-    /// lognormal moments. The double sum is the covariance of the actual slots.
-    fn geometric_payoff_std(times: &[f64], df: f64) -> f64 {
-        let n = times.len() as f64;
-        let min_sum = times
-            .iter()
-            .flat_map(|a| times.iter().map(move |b| a.min(*b)))
-            .sum::<f64>();
-        let s = VOL * min_sum.sqrt() / n;
-        let m = SPOT.ln() + (RATE - DIV_YIELD - 0.5 * VOL * VOL) * times.iter().sum::<f64>() / n;
-        let fwd_g = (m + 0.5 * s * s).exp();
-        let n_cdf = |x: f64| norm_cdf(x).expect("valid normal variate");
-        let d1 = (m + s * s - STRIKE.ln()) / s;
-        let d2 = d1 - s;
-        // E[(G-K)·1_{G>K}] = E[G]·N(d1) - K·N(d2)
-        let e1 = fwd_g * n_cdf(d1) - STRIKE * n_cdf(d2);
-        // E[(G-K)²·1_{G>K}] = E[G²]·N(d1+s) - 2K·E[G]·N(d1) + K²·N(d2)
-        let e_g2 = (2.0 * m + 2.0 * s * s).exp();
-        let e2 =
-            e_g2 * n_cdf(d1 + s) - 2.0 * STRIKE * fwd_g * n_cdf(d1) + STRIKE * STRIKE * n_cdf(d2);
-        let var_payoff = (e2 - e1 * e1).max(0.0);
-        df * var_payoff.sqrt()
-    }
-
     #[test]
     fn geometric_asian_mc_matches_kemna_vorst_closed_form() {
         let as_of = date(2025, Month::January, 1);
         let expiry = as_of.add_months(N_FIXINGS).expect("expiry");
         let market = market(as_of);
         let option = geometric_asian_call(as_of, expiry);
-
-        let t = DayCount::Act365F
-            .year_fraction(as_of, expiry, DayCountContext::default())
-            .expect("year fraction");
-        let df = (-RATE * t).exp();
 
         let registry = finstack_quant_valuations_exotics::EXOTICS.pricers();
 
@@ -713,17 +678,10 @@ mod asian_geometric {
             "geometric Asian closed-form PV must be finite and positive, got {analytic_pv}"
         );
 
-        let times: Vec<_> = option
-            .fixing_dates
-            .iter()
-            .map(|&date| {
-                option
-                    .day_count
-                    .year_fraction(as_of, date, DayCountContext::default())
-                    .expect("fixing time")
-            })
-            .collect();
-        let se = geometric_payoff_std(&times, df) / (PATHS as f64).sqrt();
+        // Offline Kemna-Vorst and truncated second lognormal moment.
+        // USD per call and sampling error for 100,000 monthly paths.
+        assert!((analytic_pv - 6.964187715040202).abs() < 1e-10);
+        let se = 0.032199390355547704;
         let tol = 4.0 * se;
         let diff = (mc_pv - analytic_pv).abs();
 

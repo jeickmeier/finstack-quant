@@ -140,6 +140,7 @@ fn run_discount_plan(base_date: Date, quotes: Vec<MarketQuote>) -> DiscountCurve
     };
 
     let result = engine::calibrate(&envelope).expect("calibration should succeed");
+    assert!(result.result.report.success, "{:?}", result.result.report);
     let ctx = MarketContext::try_from(result.result.final_market).expect("restore market context");
     ctx.get_discount("USD-OIS")
         .expect("discount curve")
@@ -197,6 +198,7 @@ fn run_hazard_plan(
     };
 
     let result = engine::calibrate(&envelope).expect("calibration should succeed");
+    assert!(result.result.report.success, "{:?}", result.result.report);
     let ctx = MarketContext::try_from(result.result.final_market).expect("restore market context");
     ctx.get_hazard("TEST-ENTITY-SENIOR")
         .expect("hazard curve")
@@ -211,7 +213,18 @@ fn hazard_curve_calibration_is_deterministic_across_runs() {
 
     let baseline_curve = run_hazard_plan(base_date, build_credit_quotes());
     let baseline_knots: Vec<(f64, f64)> = baseline_curve.iter_knots().collect();
-    assert!(!baseline_knots.is_empty(), "baseline should have knots");
+    // USD IMM-20 par CDS, ACT/360, 60% LGD and linear discounting.
+    // Daily four-node Gauss-Legendre integration of protection and
+    // accrued coupons. Allow 1e-7 for bootstrap and quadrature error.
+    assert_eq!(baseline_knots.len(), 3);
+    for (&(time, actual), (years, expected)) in baseline_knots.iter().zip([
+        (1.0138888888888888, 0.01662405776741259),
+        (3.0444444444444443, 0.02938005304929548),
+        (5.072222222222222, 0.04776161955802775),
+    ]) {
+        assert!((time - years).abs() < 1e-12);
+        assert!((actual - expected).abs() < 1e-7);
+    }
 
     // Subsequent runs must match exactly (engine determinism).
     for i in 0..20 {
@@ -236,6 +249,20 @@ fn discount_curve_bootstrap_is_order_independent() {
     let curve_sorted = run_discount_plan(base_date, quotes_sorted);
     let curve_shuffled = run_discount_plan(base_date, quotes_shuffled);
 
+    // Jan 17 spot, 32, 181 and 368-day simple USD deposits on ACT/360.
+    // The independent factors use the 1e-8 par residual budget.
+    use finstack_quant_core::market_data::traits::Discounting;
+    use time::macros::date;
+    for (maturity, expected) in [
+        (date!(2025 - 02 - 18), 0.995575221238938),
+        (date!(2025 - 07 - 17), 0.9745216722791895),
+        (date!(2026 - 01 - 20), 0.9486066023019519),
+    ] {
+        let factor = curve_sorted
+            .df_between_dates(date!(2025 - 01 - 17), maturity)
+            .expect("discount");
+        assert!((factor - expected).abs() < 1e-8);
+    }
     assert_eq!(
         curve_sorted.knots(),
         curve_shuffled.knots(),
@@ -329,6 +356,24 @@ fn discount_curve_global_solve_smoke() {
 
     let ctx = MarketContext::try_from(result.result.final_market).expect("restore context");
     let curve = ctx.get_discount("USD-OIS").expect("discount curve");
+    // ACT/360 USD deposits from Jan 17 spot. The one-year anniversary
+    // is followed by a US holiday. Compare spot-to-maturity factors.
+    use finstack_quant_core::market_data::traits::Discounting;
+    use time::macros::date;
+    for (maturity, expected) in [
+        (date!(2025 - 07 - 17), 0.9851407930383383),
+        (date!(2026 - 01 - 20), 0.9692844526773791),
+        (date!(2026 - 07 - 17), 0.9544033785879603),
+    ] {
+        assert!(
+            (curve
+                .df_between_dates(date!(2025 - 01 - 17), maturity)
+                .expect("discount")
+                - expected)
+                .abs()
+                < 1e-8
+        );
+    }
     assert!(
         curve.dfs().windows(2).all(|w| w[1] < w[0]),
         "discount factors should decay"

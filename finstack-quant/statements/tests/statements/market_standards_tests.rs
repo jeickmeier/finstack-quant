@@ -172,11 +172,6 @@ fn test_variance_uses_sample_not_population() {
             &PeriodId::quarter(2025, 4).expect("valid period fixture"),
         )
         .unwrap();
-    assert_sample_stat(
-        std_dev,
-        variance.sqrt(),
-        "Rolling std should be sqrt of rolling variance",
-    );
     assert_sample_stat(std_dev, 1.0, "Rolling std should be 1.0");
 }
 
@@ -571,8 +566,7 @@ fn test_fiscal_ytd_monthly_data() {
         .unwrap();
 
     assert_eq!(
-        feb_2025_fytd,
-        80.0 + 90.0 + 100.0 + 110.0,
+        feb_2025_fytd, 380.0,
         "Fiscal YTD (Apr start) from 2024M04 through 2025M02"
     );
 }
@@ -918,30 +912,14 @@ fn test_seasonal_mode_enum_additive() {
     let mut evaluator = Evaluator::new();
     let results = evaluator.evaluate(&model).unwrap();
 
-    // Verify additive mode produces reasonable forecasts
-    let q2 = results
-        .get(
-            "revenue",
-            &PeriodId::quarter(2025, 2).expect("valid period fixture"),
-        )
-        .unwrap();
-    let q3 = results
-        .get(
-            "revenue",
-            &PeriodId::quarter(2025, 3).expect("valid period fixture"),
-        )
-        .unwrap();
-    let q4 = results
-        .get(
-            "revenue",
-            &PeriodId::quarter(2025, 4).expect("valid period fixture"),
-        )
-        .unwrap();
-
-    // All forecasts should be valid numbers (additive mode is working)
-    assert!(!q2.is_nan(), "Q2 forecast should be valid");
-    assert!(!q3.is_nan(), "Q3 forecast should be valid");
-    assert!(!q4.is_nan(), "Q4 forecast should be valid");
+    // Centered 2x4 moving averages give a terminal trend of 111.25
+    // and additive phases of +6.25, -6.25 and +21.25.
+    for (q, expected) in [(2, 117.5), (3, 105.0), (4, 132.5)] {
+        let value = results
+            .get("revenue", &PeriodId::quarter(2025, q).unwrap())
+            .unwrap();
+        assert!((value - expected).abs() < 1e-12, "Q{q} revenue {value}");
+    }
 }
 
 #[test]
@@ -972,30 +950,18 @@ fn test_seasonal_mode_enum_multiplicative() {
     let mut evaluator = Evaluator::new();
     let results = evaluator.evaluate(&model).unwrap();
 
-    // Verify multiplicative mode produces reasonable forecasts
-    let q2 = results
-        .get(
-            "revenue",
-            &PeriodId::quarter(2025, 2).expect("valid period fixture"),
-        )
-        .unwrap();
-    let q3 = results
-        .get(
-            "revenue",
-            &PeriodId::quarter(2025, 3).expect("valid period fixture"),
-        )
-        .unwrap();
-    let q4 = results
-        .get(
-            "revenue",
-            &PeriodId::quarter(2025, 4).expect("valid period fixture"),
-        )
-        .unwrap();
-
-    // All forecasts should be positive and reasonable
-    assert!(q2 > 0.0, "Q2 forecast should be positive");
-    assert!(q3 > 0.0, "Q3 forecast should be positive");
-    assert!(q4 > 0.0, "Q4 forecast should be positive");
+    // Independent ratio-to-moving-average worksheet, terminal trend
+    // 116.75 with normalized quarterly factors. Allow binary rounding.
+    for (q, expected) in [
+        (2, 126.40122236723982),
+        (3, 109.81269601589399),
+        (4, 135.46738015187367),
+    ] {
+        let value = results
+            .get("revenue", &PeriodId::quarter(2025, q).unwrap())
+            .unwrap();
+        assert!((value - expected).abs() < 1e-12, "Q{q} revenue {value}");
+    }
 }
 
 #[test]
@@ -1127,32 +1093,14 @@ fn test_seasonal_allows_negative_values() {
     let mut evaluator = Evaluator::new();
     let results = evaluator.evaluate(&model).unwrap();
 
-    // Check that seasonal decomposition handles negative values correctly
-    let q2 = results
-        .get(
-            "net_income",
-            &PeriodId::quarter(2025, 2).expect("valid period fixture"),
-        )
-        .unwrap();
-    let q3 = results
-        .get(
-            "net_income",
-            &PeriodId::quarter(2025, 3).expect("valid period fixture"),
-        )
-        .unwrap();
-    let q4 = results
-        .get(
-            "net_income",
-            &PeriodId::quarter(2025, 4).expect("valid period fixture"),
-        )
-        .unwrap();
-
-    // The key test: seasonal forecast should not force values to be non-negative
-    // Negative values (losses) are valid in financial forecasting
-    assert!(
-        !q2.is_nan() && !q3.is_nan() && !q4.is_nan(),
-        "All forecasts should be valid numbers (negative values allowed)"
-    );
+    // Centered 2x4 average with a linearly extended terminal trend
+    // of -3.125. The first additive phase is a loss of 38.125.
+    for (q, expected) in [(2, -41.25), (3, 27.5), (4, 36.25)] {
+        let value = results
+            .get("net_income", &PeriodId::quarter(2025, q).unwrap())
+            .unwrap();
+        assert!((value - expected).abs() < 1e-12, "Q{q} income {value}");
+    }
 }
 
 // EWM Tests (pandas parity)

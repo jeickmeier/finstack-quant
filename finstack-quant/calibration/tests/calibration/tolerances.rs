@@ -28,41 +28,23 @@
 /// floating-point steps and convention adjustments.
 pub const F64_ABS_TOL_LOOSE: f64 = 1e-10;
 
-/// Bloomberg DF difference tolerances (basis points of DF, i.e. (df - bbg_df) * 10_000).
-///
-/// These tolerances account for:
-/// - Convention differences between our implementation and Bloomberg
-/// - Interpolation method variations
-/// - Calendar and business day convention effects
-#[allow(dead_code)]
-pub const BBG_DF_TOL_BP_SHORT: f64 = 0.25;
-#[allow(dead_code)]
-pub const BBG_DF_TOL_BP_MID: f64 = 1.0;
-#[allow(dead_code)]
-pub const BBG_DF_TOL_BP_LONG: f64 = 2.5; // Slightly relaxed for 10Y-25Y range
+/// Absolute DF error budgets on the USSOC ACT/365F comparison dates.
+/// The first three allow 0.25, 1 and 2.5 basis points of DF respectively.
+pub const BBG_DF_SHORT: f64 = 0.000025;
+/// Two to ten years.
+pub const BBG_DF_MID: f64 = 0.0001;
+/// Ten to twenty-five years.
+pub const BBG_DF_LONG: f64 = 0.00025;
+/// One percentage point of DF at 25Y and 30Y, where the quoted DFs
+/// are .358105 and .297434.
+pub const BBG_DF_ULTRA_LONG: f64 = 0.01;
 
-/// Bloomberg zero-rate tolerance (basis points).
-#[allow(dead_code)]
-pub const BBG_ZERO_TOL_BP: f64 = 1.0;
-
-/// Bloomberg DF tolerance for ultra-long end (>= 25Y), in DF basis points.
-///
-/// Ultra-long maturities have looser tolerances due to:
-/// 1. Convention differences (day count, compounding) between implementations
-/// 2. Interpolation method sensitivity at humped/inverted curve regions
-/// 3. Small differences in OIS swap pricing (payment delays, calendar effects)
-/// 4. The compounding effect of small rate differences over long horizons
-#[allow(dead_code)]
-pub const BBG_DF_TOL_BP_ULTRA_LONG: f64 = 100.0; // ~1% DF tolerance at 25Y+
-
-/// Bloomberg zero-rate tolerance for ultra-long end (>= 25Y), in basis points.
-///
-/// A 12 bp tolerance at 25Y+ reflects real-world calibration challenges:
-/// - Different OIS compounding implementations (FEDFUNDS vs SOFR conventions)
-/// - Curve interpolation method differences (log-linear vs monotone convex)
-/// - Market data interpretation differences at illiquid long tenors
-#[allow(dead_code)]
-pub const BBG_ZERO_TOL_BP_ULTRA_LONG: f64 = 100.0;
+/// Continuous zero error in decimal rates. One basis point out to 25Y.
+pub const BBG_ZERO_STANDARD: f64 = 0.0001;
+/// On the long-end quotes, a one-point DF move corresponds to about
+/// 11.3 bp at 25Y and 11.4 bp at 30Y under z = -log(DF)/T. Round up to
+/// 12 bp for the independent rate check. Both error limits must hold.
+pub const BBG_ZERO_ULTRA_LONG: f64 = 0.0012;
 
 /// Base-correlation Brent root-finder (solver) tolerance.
 ///

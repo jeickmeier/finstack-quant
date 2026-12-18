@@ -9,35 +9,43 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::InterpStyle;
-use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxProvider, SimpleFxProvider};
+use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
 use std::sync::Arc;
+mod fixed_trade;
 mod markets;
+pub use fixed_trade::FixedTrade;
 pub use markets::{
     base_date, build_test_market_at, market_with_usd, sensitivity_market, sensitivity_spot_market,
 };
 
-/// Simulate an isolated metric failure after a test instrument has admitted PV.
-pub(crate) fn failed_metric_batch(
-    mut result: finstack_quant_valuations::results::ValuationResult,
-    metrics: &[finstack_quant_valuations::metrics::MetricId],
-    options: &finstack_quant_valuations::instruments::PricingOptions,
-    message: String,
-) -> Result<
-    finstack_quant_valuations::results::ValuationResult,
-    finstack_quant_valuations::pricer::PricingError,
-> {
-    if !options.retain_base_on_metric_failure {
-        return Err(finstack_quant_core::Error::Validation(message).into());
-    }
-    result.metric_failure = Some(Box::new(
-        finstack_quant_valuations::results::MetricFailure {
-            metric_id: Some(metrics[0].clone()),
-            withheld_metrics: metrics[1..].to_vec(),
-            cause: finstack_quant_core::ErrorKind::Validation,
-            message,
-        },
-    ));
-    Ok(result)
+/// A live mixed-basis composite. Its market admits PV, but DV01
+/// cannot aggregate workout-yield risk with direct curve risk.
+pub(crate) fn incompatible_book_leg()
+-> finstack_quant_valuations::instruments::composite::CompositeInstrument {
+    crate::composite_valuation::deposit_and_bullet(true)
+}
+pub(crate) fn mixed_market() -> MarketContext {
+    MarketContext::new()
+        .insert(
+            DiscountCurve::flat(
+                "USD-OIS",
+                base_date(),
+                0.04,
+                finstack_quant_core::dates::DayCount::Act365F,
+            )
+            .unwrap(),
+        )
+        .unwrap()
+        .insert(
+            DiscountCurve::flat(
+                "USD",
+                base_date(),
+                0.0,
+                finstack_quant_core::dates::DayCount::Act365F,
+            )
+            .unwrap(),
+        )
+        .unwrap()
 }
 
 // Discount Curves
@@ -54,34 +62,20 @@ fn eur_curve() -> DiscountCurve {
         .expect("flat EUR curve should build")
 }
 
-/// Create a USD discount curve with a flat rate in basis points.
-///
-/// DF(t) = exp(-rate * t) where rate = bp / 10000
-pub fn usd_curve_at_rate(rate_bp: f64) -> DiscountCurve {
-    let rate = rate_bp / 10000.0;
-    DiscountCurve::builder("USD")
-        .base_date(base_date())
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .knots(vec![
-            (0.0, 1.0),
-            (1.0, (-rate * 1.0_f64).exp()),
-            (5.0, (-rate * 5.0_f64).exp()),
-        ])
-        .interp(InterpStyle::Linear)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("USD curve at rate should build")
-}
-
-// Market Contexts
-
-/// Create a market context with USD curve at a specific rate level (in basis points).
-pub fn market_with_usd_at_rate(rate_bp: f64) -> MarketContext {
+/// Continuous ACT/365F USD curve, rate in decimal units.
+pub fn market_with_usd_at_rate(rate: f64) -> MarketContext {
     MarketContext::new()
-        .insert(usd_curve_at_rate(rate_bp))
-        .expect("insert market curve")
+        .insert(
+            DiscountCurve::flat(
+                "USD",
+                base_date(),
+                rate,
+                finstack_quant_core::dates::DayCount::Act365F,
+            )
+            .expect("USD curve"),
+        )
+        .expect("USD market")
 }
-
 /// Create a market context with a flat EUR discount curve.
 pub fn market_with_eur() -> MarketContext {
     MarketContext::new()
@@ -96,32 +90,16 @@ pub fn market_with_eur_and_fx(rate: f64) -> MarketContext {
 
 // FX Infrastructure
 
-/// Simple FX provider that returns a static rate for any currency pair.
-pub struct StaticFx {
-    /// Static exchange rate returned for every requested currency pair.
-    pub rate: f64,
-}
-
-impl FxProvider for StaticFx {
-    fn rate(
-        &self,
-        _from: Currency,
-        _to: Currency,
-        _on: Date,
-        _policy: FxConversionPolicy,
-    ) -> finstack_quant_core::Result<f64> {
-        Ok(self.rate)
-    }
-}
-
-/// Build an FX matrix with a static rate provider.
-fn fx_matrix(rate: f64) -> FxMatrix {
-    FxMatrix::new(Arc::new(StaticFx { rate }), None)
-}
-
-/// Create a market context with a flat USD curve and an FX matrix at the given rate.
-pub fn market_with_usd_and_fx(rate: f64) -> MarketContext {
-    market_with_usd().insert_fx(fx_matrix(rate))
+/// Explicit EUR/USD quote with a distinct USD/JPY cross.
+pub(crate) fn fx_matrix(rate: f64) -> FxMatrix {
+    let provider = Arc::new(SimpleFxProvider::new());
+    provider
+        .set_quotes(&[
+            (Currency::EUR, Currency::USD, rate),
+            (Currency::USD, Currency::JPY, 150.0),
+        ])
+        .unwrap();
+    FxMatrix::new(provider, Some(Currency::USD))
 }
 
 /// Attach an independent USD curve for selective sensitivity repricing.
@@ -141,10 +119,58 @@ pub fn with_other_curve(
 
 /// A triangulated EUR/USD/JPY market for cross-rate sensitivity tests.
 pub fn test_fx_market() -> finstack_quant_core::Result<MarketContext> {
-    let provider = Arc::new(SimpleFxProvider::new());
-    provider.set_quotes(&[
-        (Currency::EUR, Currency::USD, 1.10),
-        (Currency::USD, Currency::JPY, 150.0),
-    ])?;
-    Ok(MarketContext::new().insert_fx(FxMatrix::new(provider, Some(Currency::USD))))
+    let market = MarketContext::new().insert_fx(fx_matrix(1.10));
+    fx_curves(market)
+}
+pub(crate) fn fx_curves(mut market: MarketContext) -> finstack_quant_core::Result<MarketContext> {
+    for id in ["JPY", "EUR", "USD"] {
+        market = market.insert(DiscountCurve::flat(
+            id,
+            base_date(),
+            0.0,
+            finstack_quant_core::dates::DayCount::Act365F,
+        )?)?;
+    }
+    Ok(market)
+}
+pub(crate) fn eur_forward(
+    id: &str,
+    quote: Currency,
+    amount: i64,
+    rate: f64,
+) -> finstack_quant_valuations::instruments::fx::fx_forward::FxForward {
+    use finstack_quant_valuations::instruments::fx::{FxSpotBasis, fx_forward::FxForward};
+    FxForward::builder()
+        .id(id.into())
+        .spot_basis(FxSpotBasis::Cash)
+        .base_currency(Currency::EUR)
+        .quote_currency(quote)
+        .maturity(time::macros::date!(2026 - 01 - 05))
+        .contract_rate_opt(Some(rate))
+        .notional(finstack_quant_core::money::Money::from((
+            amount,
+            Currency::EUR,
+        )))
+        .domestic_discount_curve_id(quote.to_string().into())
+        .foreign_discount_curve_id("EUR".into())
+        .attributes(Default::default())
+        .build()
+        .unwrap()
+}
+#[test]
+fn quote_directions_and_missing_pair() {
+    use finstack_quant_core::money::fx::{FxConversionPolicy, FxQuery};
+    let matrix = fx_matrix(1.25);
+    let q = |from, to| {
+        matrix.rate(FxQuery::new(
+            from,
+            to,
+            base_date(),
+            FxConversionPolicy::CashflowDate,
+        ))
+    };
+    assert_eq!(q(Currency::EUR, Currency::USD).unwrap().rate, 1.25);
+    assert_eq!(q(Currency::USD, Currency::EUR).unwrap().rate, 0.8);
+    assert_eq!(q(Currency::EUR, Currency::JPY).unwrap().rate, 187.5);
+    assert!(q(Currency::GBP, Currency::JPY).is_err());
 }

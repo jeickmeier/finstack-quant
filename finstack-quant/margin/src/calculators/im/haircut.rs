@@ -39,24 +39,20 @@ pub const HAIRCUT_MPOR_DAYS: u32 = 2;
 ///
 /// # Example
 ///
-/// ```no_run
-/// use finstack_quant_margin::Marginable;
-/// use finstack_quant_margin::types::EligibleCollateralSchedule;
-/// use finstack_quant_margin::calculators::im::HaircutImCalculator;
-/// use finstack_quant_margin::calculators::ImCalculator;
-/// use finstack_quant_core::dates::Date;
-/// use finstack_quant_core::market_data::context::MarketContext;
-/// use time::macros::date;
-///
+/// ```
+/// use finstack_quant_core::{currency::Currency, money::Money};
 /// # fn main() -> finstack_quant_core::Result<()> {
-/// let schedule = EligibleCollateralSchedule::us_treasuries()?;
-/// let calc = HaircutImCalculator::from_schedule(schedule);
-///
-/// # let repo: &dyn Marginable = todo!("provide a marginable secured financing instrument");
-/// # let context = MarketContext::new();
-/// # let as_of: Date = date!(2025-01-01);
-/// let im = calc.calculate(repo, &context, as_of)?;
-/// println!("Haircut IM: {}", im.amount);
+/// use finstack_quant_core::types::CreditRating;
+/// use finstack_quant_margin::types::{CollateralAssetClass, EligibleCollateralSchedule};
+/// use finstack_quant_margin::calculators::im::HaircutImCalculator;
+/// let calc = HaircutImCalculator::from_schedule(EligibleCollateralSchedule::us_treasuries()?)
+///     .with_collateral_terms(0.5, Some(CreditRating::AAA))?;
+/// let collateral = Money::from((10_000_000_i64, Currency::USD));
+/// let im = calc.calculate_for_collateral(
+///     collateral, &CollateralAssetClass::GovernmentBonds, false, time::macros::date!(2025-01-02)
+/// )?;
+/// // The short Treasury band has a 0.5% haircut in the collateral currency.
+/// assert_eq!(im.amount, Money::from((50_000_i64, Currency::USD)));
 /// # Ok(())
 /// # }
 /// ```
@@ -321,9 +317,8 @@ mod tests {
             )
             .expect("calculation ok");
 
-        // Should apply ~1-2% haircut
-        assert!(im.amount.amount() > 0.0);
-        assert!(im.amount.amount() < 500_000.0); // Less than 5%
+        // Six-month Treasury, 50 bp haircut, no FX add-on.
+        assert_eq!(im.amount, Money::from((50_000_i64, Currency::USD)));
     }
 
     #[test]
@@ -351,44 +346,15 @@ mod tests {
 
     #[test]
     fn calculate_respects_currency_mismatch_runtime_flag() {
-        use crate::Marginable;
+        use crate::calculators::im::inputs::TradeInputs;
         use finstack_quant_core::market_data::context::MarketContext;
         use time::macros::date;
 
-        struct TestMarginable {
-            value: Money,
-        }
-        impl Marginable for TestMarginable {
-            fn id(&self) -> &str {
-                "TEST"
-            }
-            fn margin_spec(&self) -> Option<&crate::types::OtcMarginSpec> {
-                None
-            }
-            fn netting_set_id(&self) -> Option<crate::types::NettingSetId> {
-                None
-            }
-            fn simm_sensitivities(
-                &self,
-                _m: &MarketContext,
-                _a: Date,
-            ) -> Result<crate::types::SimmSensitivities> {
-                Ok(crate::types::SimmSensitivities::new(self.value.currency()))
-            }
-            fn mtm_for_vm(&self, _m: &MarketContext, _a: Date) -> Result<Money> {
-                Ok(self.value)
-            }
-            fn im_exposure_base(
-                &self,
-                _market: &MarketContext,
-                _as_of: Date,
-            ) -> Result<Option<Money>> {
-                Ok(Some(self.value))
-            }
-        }
-
-        let instrument = TestMarginable {
-            value: Money::from((10_000_000_i64, Currency::USD)),
+        let instrument = TradeInputs {
+            id: "CASH",
+            mtm: Money::from((25_000_i64, Currency::USD)),
+            exposure: Some(Money::from((10_000_000_i64, Currency::USD))),
+            sensitivities: crate::types::SimmSensitivities::new(Currency::USD),
         };
         let context = MarketContext::new();
         let as_of: Date = date!(2025 - 01 - 01);
@@ -441,48 +407,15 @@ mod tests {
 
     #[test]
     fn calculate_uses_im_exposure_base_not_net_mtm() {
-        use crate::Marginable;
+        use crate::calculators::im::inputs::TradeInputs;
         use finstack_quant_core::market_data::context::MarketContext;
         use time::macros::date;
 
-        struct TestRepo {
-            mtm: Money,
-            exposure_base: Money,
-        }
-        impl Marginable for TestRepo {
-            fn id(&self) -> &str {
-                "REPO"
-            }
-            fn margin_spec(&self) -> Option<&crate::types::OtcMarginSpec> {
-                None
-            }
-            fn netting_set_id(&self) -> Option<crate::types::NettingSetId> {
-                None
-            }
-            fn simm_sensitivities(
-                &self,
-                _m: &MarketContext,
-                _a: Date,
-            ) -> Result<crate::types::SimmSensitivities> {
-                Ok(crate::types::SimmSensitivities::new(
-                    self.exposure_base.currency(),
-                ))
-            }
-            fn mtm_for_vm(&self, _m: &MarketContext, _a: Date) -> Result<Money> {
-                Ok(self.mtm)
-            }
-            fn im_exposure_base(
-                &self,
-                _market: &MarketContext,
-                _as_of: Date,
-            ) -> Result<Option<Money>> {
-                Ok(Some(self.exposure_base))
-            }
-        }
-
-        let repo = TestRepo {
-            mtm: Money::from((0_i64, Currency::USD)),
-            exposure_base: Money::from((100_000_000_i64, Currency::USD)),
+        let repo = TradeInputs {
+            id: "REPO",
+            mtm: Money::zero(Currency::USD),
+            exposure: Some(Money::from((100_000_000_i64, Currency::USD))),
+            sensitivities: crate::types::SimmSensitivities::new(Currency::USD),
         };
         let calc = HaircutImCalculator::from_schedule(
             EligibleCollateralSchedule::bcbs_standard().expect("registry should load"),

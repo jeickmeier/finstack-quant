@@ -138,25 +138,19 @@ mod tests {
     }
 
     #[test]
-    fn test_integration_recovers_unconditional() {
+    fn conditional_probabilities_match_gaussian_reference() {
         let copula = GaussianCopula::new();
-        let pd = 0.05;
-        let correlation = 0.30;
-
-        // E[P(default|Z)] should equal P(default)
-        let integrated_prob = super::super::oracle::normals(1, 20, &|z| {
-            Ok(copula
-                .conditional_default_prob(0.05, z, correlation)
-                .unwrap())
-        })
-        .unwrap();
-
-        assert!(
-            (integrated_prob - pd).abs() < 0.001,
-            "Integrated probability {} should equal unconditional {}",
-            integrated_prob,
-            pd
-        );
+        // NormalDist values for 5% one-name probability and 30% correlation.
+        for (z, expected) in [
+            (-2.0, 0.2556969591566819),
+            (0.0, 0.02465068496566722),
+            (2.0, 0.0005277800192691668),
+        ] {
+            assert!(
+                (copula.conditional_default_prob(0.05, &[z], 0.30).unwrap() - expected).abs()
+                    < 1e-12
+            );
+        }
     }
 
     #[test]
@@ -217,38 +211,26 @@ mod tests {
         // N(0,1): the fraction of draws below Φ⁻¹(PD) must equal PD. This is
         // the correctness anchor for finite-pool simulation — without it the
         // realized default count would be biased.
-        use crate::monte_carlo::rng::philox::PhiloxRng;
-        use crate::monte_carlo::traits::RandomStream;
-
-        let copula = GaussianCopula::new();
-        let pd = 0.05;
-        let threshold = standard_normal_inv_cdf(pd).expect("valid marginal");
-        let rho = 0.30;
-
-        let mut rng = PhiloxRng::new(7);
-        let trials = 400_000usize;
-        let mut defaults = 0usize;
-        for _ in 0..trials {
-            let z = rng.next_std_normal().expect("normal draw");
-            let eps = rng.next_std_normal().expect("normal draw");
-            if copula
-                .spec()
-                .prepare(rho)
-                .unwrap()
-                .condition(&[z])
-                .unwrap()
-                .event(threshold, eps)
-                .unwrap()
-            {
-                defaults += 1;
-            }
-        }
-        let realized = defaults as f64 / trials as f64;
-        // 3-sigma binomial MC error at p=0.05, n=4e5 is ≈ 0.001.
-        assert!(
-            (realized - pd).abs() < 0.0015,
-            "latent-variable marginal {realized} should recover PD {pd}"
-        );
+        use crate::correlation::{CreditExposure, PortfolioLossConfig, simulate_portfolio_loss};
+        let portfolio = [CreditExposure {
+            id: "A".into(),
+            notional: 1.0,
+            default_probability: 0.05,
+            lgd: 1.0,
+            factor_loadings: vec![0.5477225575051661],
+        }];
+        let cfg = PortfolioLossConfig {
+            num_paths: 400_000,
+            seed: 7,
+            confidence: 0.99,
+            copula: GaussianCopula::new().spec(),
+            recovery_factor_index: None,
+        };
+        let result = simulate_portfolio_loss(&portfolio, &cfg, None).unwrap();
+        // Unit severity gives 5% expected loss. The sampling band is
+        // approximately three standard errors at 400k paths.
+        assert_eq!(result.losses.len(), 400_000);
+        assert!((result.expected_loss - 0.05).abs() < 0.001);
     }
 
     #[test]

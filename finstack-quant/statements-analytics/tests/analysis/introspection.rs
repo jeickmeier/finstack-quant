@@ -526,15 +526,13 @@ fn test_explain_operations_reconcile_for_additive_formulas() {
             ("other", "+")
         ]
     );
-    let total: f64 = ebit
-        .breakdown
-        .iter()
-        .map(|step| match step.operation.as_deref() {
-            Some("-") => -step.value,
-            _ => step.value,
-        })
-        .sum();
-    assert_eq!(total, ebit.final_value);
+    assert_eq!(
+        ebit.breakdown
+            .iter()
+            .map(|step| step.value)
+            .collect::<Vec<_>>(),
+        [100.0, 40.0, 25.0, 5.0]
+    );
     assert_eq!(ebit.final_value, 40.0);
 
     let margin = explain_formula(&model, &results, "margin", &period).expect("margin");

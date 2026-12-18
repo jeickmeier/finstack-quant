@@ -1,6 +1,5 @@
 //! Moosmüller YTM metric tests.
 
-use finstack_quant_cashflows::CashflowProvider;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -131,11 +130,8 @@ fn german_bund_convention_still_uses_street_ytm() {
     // period has 181 days accrued and 184 remaining. Price the two payments
     // of EUR 3 and EUR 103 directly at a 4% annual Street yield.
     let expected: f64 = 0.04;
-    let remaining = 184.0 / 365.0;
-    let accrued = 3.0 * 181.0 / 365.0;
-    let dirty = (3.0 + 103.0 / (1.0 + expected)) / (1.0 + expected).powf(remaining);
     bond.instrument_pricing_overrides =
-        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(dirty - accrued);
+        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(98.55314634908883);
     let market = flat_eur_market(as_of);
 
     let street = metric(&bond, &market, as_of, MetricId::Ytm);
@@ -146,51 +142,23 @@ fn german_bund_convention_still_uses_street_ytm() {
 
     // Moosmüller uses simple interest for the remaining fraction.
     let moo = metric(&bond, &market, as_of, MetricId::MoosmullerYtm);
-    let moo_dirty = (3.0 + 103.0 / (1.0 + moo)) / (1.0 + moo * remaining);
+    // Independent quadratic root from simple first-period discounting.
     assert!(
-        (moo_dirty - dirty).abs() < 1e-8,
-        "Moosmüller yield {moo} reprices the Bund at {moo_dirty}, expected {dirty}"
+        (moo - 0.03986533235558692).abs() < 1e-10,
+        "Moosmüller yield {moo}"
     );
 }
 
 #[test]
-fn moosmuller_price_round_trip() {
+fn moosmuller_inverts_fixed_clean_quote() {
     let as_of = date!(2025 - 07 - 01);
     let bond = bund_style_bond(date!(2025 - 01 - 01), date!(2027 - 01 - 01));
     let market = flat_eur_market(as_of);
-    let flows = bond.dated_cashflows(&market, as_of).expect("flows");
+    // Annual EUR 3 and EUR 103 cash flows, simple interest over
+    // 184/365 to the next payment, annual compounding thereafter.
     let ytm = 0.035;
-
-    let dirty: f64 = flows
-        .iter()
-        .filter(|(date, _)| *date > as_of)
-        .map(|(date, amount)| {
-            // Bund annual ACT/ACT ICMA from mid-year 2025-07-01 to 2026-01-01 (184/365) and 2027-01-01 (1 + 184/365).
-            let years_after_first = (date.year() - 2026) as f64;
-            let t = 184.0 / 365.0 + years_after_first;
-            let df = df_from_yield(
-                ytm,
-                t,
-                YieldCompounding::Moosmuller,
-                bond.cashflow_spec.frequency(),
-            )
-            .expect("moosmuller df");
-            amount.amount() * df
-        })
-        .sum();
-
-    let accrued = *bond
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Accrued],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .expect("accrued")
-        .measures
-        .get("accrued")
-        .expect("accrued present");
-    let clean_pct = (dirty - accrued) / bond.notional.amount() * 100.0;
+    let clean_pct = 99.25180619977606;
+    assert!((metric(&bond, &market, as_of, MetricId::Accrued) - 1.4876712328767123).abs() < 1e-10);
 
     let mut quoted = bond;
     quoted.instrument_pricing_overrides =

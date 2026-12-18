@@ -360,7 +360,6 @@ impl Performance {
 mod tests {
     use super::*;
     use crate::Performance;
-    use crate::returns::comp_total;
     use finstack_quant_core::dates::PeriodKind;
     use time::Month;
 
@@ -473,10 +472,6 @@ mod tests {
                 Some(FiscalConfig::new(10, 1).expect("valid fiscal start")),
             )
             .expect("lookback");
-        assert_eq!(us_federal.mtd, vec![comp_total(&r[7..9]).unwrap()]);
-        assert_eq!(us_federal.qtd, vec![comp_total(&r[5..9]).unwrap()]);
-        assert_eq!(us_federal.ytd, vec![comp_total(&r[1..9]).unwrap()]);
-        assert_eq!(us_federal.fytd, vec![comp_total(&r[0..9]).unwrap()]);
 
         let clamped = perf
             .lookback_returns(
@@ -484,7 +479,52 @@ mod tests {
                 Some(FiscalConfig::new(2, 30).expect("day 30 clamps")),
             )
             .expect("lookback");
-        assert_eq!(clamped.fytd, vec![comp_total(&r[3..9]).unwrap()]);
+        // Decimal gross products to May 15 inclusive. Holding starts are the
+        // last prices before the included returns. Allow only binary rounding.
+        for (values, samples, n, start, expected) in [
+            (
+                &us_federal.mtd,
+                &us_federal.mtd_samples,
+                2,
+                on(2025, Month::April, 30),
+                -0.0172,
+            ),
+            (
+                &us_federal.qtd,
+                &us_federal.qtd_samples,
+                4,
+                on(2025, Month::March, 31),
+                -0.01149976,
+            ),
+            (
+                &us_federal.ytd,
+                &us_federal.ytd_samples,
+                8,
+                on(2024, Month::December, 31),
+                0.068000174101952,
+            ),
+            (
+                &us_federal.fytd,
+                &us_federal.fytd_samples,
+                9,
+                on(2024, Month::December, 30),
+                0.07868017584297152,
+            ),
+            (
+                &clamped.fytd,
+                &clamped.fytd_samples,
+                6,
+                on(2025, Month::February, 27),
+                0.07944226208,
+            ),
+        ] {
+            assert_eq!(values.len(), 1);
+            assert!((values[0] - expected).abs() < 1e-15);
+            assert_eq!(samples.len(), 1);
+            assert_eq!(samples[0].n_obs, n);
+            assert_eq!(samples[0].holding_start, Some(start));
+            assert_eq!(samples[0].holding_end, Some(ref_date));
+        }
     }
 
     #[test]
@@ -543,12 +583,21 @@ mod tests {
             .expect("calendar periods");
         assert_eq!(periodic.len(), perf.get_ticker_names().len());
         assert_eq!(periodic[0].len(), 2);
-        assert_eq!(periodic[0][0].date.month(), Month::January);
-        assert_eq!(periodic[0][1].date.month(), Month::February);
+        // Both months have 26 observations at 10 bp per observation.
+        assert_eq!(
+            periodic[0][0].date,
+            Date::from_calendar_date(2021, Month::January, 29).unwrap()
+        );
+        assert_eq!(
+            periodic[0][1].date,
+            Date::from_calendar_date(2021, Month::February, 26).unwrap()
+        );
+        for point in &periodic[0] {
+            assert!((point.value - 0.02632761501601089).abs() < 1e-12);
+        }
         let cum = perf.cumulative_returns().unwrap();
-        let total = *cum[0].last().unwrap();
-        let chained = (1.0 + periodic[0][0].value) * (1.0 + periodic[0][1].value) - 1.0;
-        assert!((chained - total).abs() < 1e-12);
+        assert_eq!(cum[0].len(), 52);
+        assert!((cum[0][51] - 0.05334837334445306).abs() < 1e-12);
     }
 
     #[test]
@@ -601,7 +650,10 @@ mod tests {
         let perf = rectangular_perf();
         let rf = vec![0.0; perf.get_active_dates().len()];
         let excess = perf.excess_returns(&rf).expect("aligned rf");
-        assert_eq!(excess, perf.get_returns());
+        assert_eq!(
+            excess,
+            [vec![0.01, 0.02, 0.03, 0.04], vec![0.05, 0.06, 0.07, 0.08]]
+        );
     }
 
     #[test]
@@ -610,16 +662,21 @@ mod tests {
         let rf = vec![0.001, 0.002, 0.003, 0.004];
         let excess = perf.excess_returns(&rf).expect("aligned periodic rf");
         assert_eq!(excess[0].len(), 4);
-        let q = |cash: f64| (cash.ln_1p() / 252.0).exp_m1();
-        assert!((excess[0][0] - (0.01 - q(0.001))).abs() < 1e-15);
+        // Effective annual cash, 252 sessions. B starts on the third rate.
         assert_eq!(excess[1].len(), 2);
-        assert!(
-            (excess[1][0] - (0.10 - q(0.003))).abs() < 1e-15,
-            "ticker B must subtract rf[2], not rf[0]; got {}",
-            excess[1][0]
-        );
-        assert!((excess[1][1] - (0.20 - q(0.004))).abs() < 1e-15);
-        assert!((excess[1][0] - (0.10 - q(0.001))).abs() > 1e-6);
+        for (series, expected) in excess.iter().zip([
+            vec![
+                0.009996033720971307,
+                0.019992071386573978,
+                0.029988112988954017,
+                0.03998415852028089,
+            ],
+            vec![0.09998811298895402, 0.1999841585202809],
+        ]) {
+            for (&actual, target) in series.iter().zip(expected) {
+                assert!((actual - target).abs() < 1e-15);
+            }
+        }
     }
 
     #[test]

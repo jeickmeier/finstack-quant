@@ -203,7 +203,7 @@ def test_canonical_nested_sensitivity_json_roundtrips_and_reconciles_risk() -> N
     decomposition = decompose_factors(matrix, {"factor_ids": ["F"], "n": 1, "data": [0.04]})
     assert decomposition.total_risk == pytest.approx(1.0)
     contributions = decomposition.position_factor_contributions
-    assert sum(row.risk_contribution for row in contributions) == pytest.approx(1.0)
+    assert [row.risk_contribution for row in contributions] == pytest.approx([0.4, 0.6], abs=1e-14)
     assert decomposition.to_position_factor_table().to_pandas()["position_id"].tolist() == ["A", "B"]
     assert decomposition.to_factor_table().to_pandas()["factor_id"].tolist() == ["F"]
 
@@ -262,7 +262,13 @@ def test_typed_position_risk_matches_wire_with_budget() -> None:
         "confidence": 0.975,
         "budget": {"targets": [0.4, 0.6], "utilization_threshold": 1.2},
     }
-    assert position_risk_report(typed).to_json() == position_risk_report(wire).to_json()
+    # Gaussian 97.5% left tail from NormalDist and variance 4400.
+    direct = position_risk_report(typed)
+    decoded = position_risk_report(wire)
+    assert direct.to_json() == decoded.to_json()
+    for report in (direct, decoded):
+        assert report.decomposition.portfolio_var == pytest.approx(-130.00930278658578, abs=1e-10)
+        assert report.decomposition.portfolio_es == pytest.approx(-155.07229391154596, abs=1e-10)
 
     invalid = PositionRiskRequest(["A", "B"], source, confidence=0.5)
     with pytest.raises(ValueError, match="confidence"):
@@ -278,8 +284,8 @@ def test_position_risk_preserves_representable_volatility_below_variance_range()
         "source": {"kind": "parametric", "weights": [1e-200], "covariance": [[1.0]]},
         "budget": {"targets": [1.0], "utilization_threshold": 1.2},
     })
-    assert report.decomposition.portfolio_var / 1e-200 == pytest.approx(-1.6448536269514722)
-    assert report.decomposition.portfolio_es / 1e-200 == pytest.approx(-2.062712807507426)
+    assert report.decomposition.portfolio_var == pytest.approx(-1.6448536269514722e-200, rel=1e-12, abs=0.0)
+    assert report.decomposition.portfolio_es == pytest.approx(-2.062712807507426e-200, rel=1e-12, abs=0.0)
     assert report.decomposition.var_contributions[0].relative_var == pytest.approx(1.0)
     assert report.budget.positions[0].utilization == pytest.approx(1.0)
 

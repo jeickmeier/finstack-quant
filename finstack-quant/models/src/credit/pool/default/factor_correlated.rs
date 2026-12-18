@@ -79,8 +79,8 @@ mod tests {
     #[test]
     fn zero_loading_preserves_small_positive_defaults() {
         let base = DefaultModelSpec::constant_cdr(1e-15);
-        let monthly = base.mdr(1).unwrap();
-        assert!((monthly * 12.0 / 1e-15 - 1.0).abs() < 2e-15);
+        let monthly = 8.333333333333339e-17;
+        assert_eq!(base.mdr(1).unwrap(), monthly);
         let model = FactorCorrelatedDefault::new(base, 0.0, 0.4).unwrap();
         assert_eq!(model.conditional_mdr(1, &[-3.0]).unwrap(), monthly);
         assert_eq!(model.expected_mdr(1).unwrap(), monthly);
@@ -88,19 +88,28 @@ mod tests {
 
     #[test]
     fn expected_mdr_matches_conditional_log_normal_mean_including_cap() {
-        for base_cdr in [0.20, 0.99] {
+        // Independent truncated-lognormal moments and explicit stress nodes.
+        for (base_cdr, mean, at_zero, at_two) in [
+            (
+                0.20,
+                0.030291132099500146,
+                0.018423470126248325,
+                0.0024933455477370897,
+            ),
+            (
+                0.99,
+                0.3161705278197698,
+                0.3187079309420387,
+                0.04313242810379561,
+            ),
+        ] {
             let model =
                 FactorCorrelatedDefault::new(DefaultModelSpec::constant_cdr(base_cdr), 1.0, 1.0)
                     .unwrap();
-            let step = 0.0001;
-            let integrated: f64 = (0..200_000)
-                .map(|i| {
-                    let z = -10.0 + (f64::from(i) + 0.5) * step;
-                    let density = (-0.5 * z * z).exp() / (2.0 * std::f64::consts::PI).sqrt();
-                    model.conditional_mdr(30, &[z]).unwrap() * density * step
-                })
-                .sum();
-            assert!((model.expected_mdr(30).unwrap() - integrated).abs() < 1e-8);
+            assert!((model.expected_mdr(30).unwrap() - mean).abs() < 1e-8);
+            for (z, rate) in [(-4.0, 0.5), (0.0, at_zero), (2.0, at_two)] {
+                assert!((model.conditional_mdr(30, &[z]).unwrap() - rate).abs() < 1e-14);
+            }
         }
     }
 
@@ -108,9 +117,7 @@ mod tests {
     fn deterministic_expected_mdr_matches_the_conditional_cap() {
         let model =
             FactorCorrelatedDefault::new(DefaultModelSpec::constant_cdr(1.0), 1.0, 0.0).unwrap();
-        assert_eq!(
-            model.expected_mdr(30).unwrap(),
-            model.conditional_mdr(30, &[0.0]).unwrap()
-        );
+        assert_eq!(model.expected_mdr(30).unwrap(), 0.50);
+        assert_eq!(model.conditional_mdr(30, &[0.0]).unwrap(), 0.50);
     }
 }

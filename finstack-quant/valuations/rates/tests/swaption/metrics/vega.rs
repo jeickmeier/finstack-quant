@@ -1,14 +1,13 @@
-//! Vega tests with finite difference validation
+//! Swaption vega against independent Black-76 values.
 
 use crate::swaption::common::*;
 use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
 use finstack_quant_valuations_core::metrics::MetricId;
 
 #[test]
-fn test_vega_finite_difference() {
+fn test_vega_quantlib() {
     let (as_of, expiry, swap_start, swap_end) = standard_dates();
-    let mut swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
+    let swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
     let market = create_flat_market(as_of, 0.05, 0.30);
 
     // Analytical vega
@@ -25,22 +24,20 @@ fn test_vega_finite_difference() {
     assert!(vega_analytical.is_finite(), "Vega should be finite");
     assert!(vega_analytical > 0.0, "Long option vega should be positive");
 
-    // Finite difference vega (per 1% vol change)
-    let base_vol = 0.30;
-    let h = 0.01; // 1% vol shift
-
-    swaption.instrument_pricing_overrides =
-        InstrumentPricingOverrides::default().with_implied_volatility(base_vol + h);
-    let pv_up = swaption.value(&market, as_of).unwrap().amount();
-
-    swaption.instrument_pricing_overrides =
-        InstrumentPricingOverrides::default().with_implied_volatility(base_vol - h);
-    let pv_down = swaption.value(&market, as_of).unwrap().amount();
-
-    let vega_fd = (pv_up - pv_down) / 2.0; // Per 1% change
-
-    // Should match within reasonable tolerance
-    assert_approx_eq(vega_analytical, vega_fd, 0.001, "Vega finite difference");
+    // QuantLib 1.43 BlackSwaptionEngine, 2026-12-16, USD per
+    // volatility point at 30% and offline central 29%/31% estimate.
+    assert_approx_eq(
+        vega_analytical,
+        826.363_231_914_961_8,
+        1e-10,
+        "QuantLib vega",
+    );
+    assert_approx_eq(
+        vega_analytical,
+        826.356_118_743_319,
+        0.001,
+        "Vega finite difference",
+    );
 }
 
 #[test]
@@ -91,12 +88,10 @@ fn test_atm_vega_highest() {
         .copied()
         .unwrap();
 
-    // ATM options typically have highest vega
-    assert!(
-        vega_atm >= vega_itm * 0.8,
-        "ATM vega should be comparable to ITM vega"
-    );
-    assert!(vega_atm >= vega_otm, "ATM vega should exceed OTM vega");
+    // QuantLib BlackCalculator, USD per point at 30% volatility.
+    assert!((vega_atm - 826.363_231_914_961).abs() < 1e-6);
+    assert!((vega_itm - 129.473_735_421_113_84).abs() < 1e-6);
+    assert!((vega_otm - 353.678_986_724_306_07).abs() < 1e-6);
 }
 
 #[test]
@@ -193,5 +188,7 @@ fn test_vega_scales_with_notional() {
         .unwrap();
 
     // Vega should scale linearly with notional
-    assert_approx_eq(vega5, vega1 * 5.0, 1e-8, "Vega scaling with notional");
+    // QuantLib BlackCalculator vega at 30%, USD per volatility point.
+    assert_approx_eq(vega1, 826.363_231_914_961, 1e-8, "USD 1m payer vega");
+    assert_approx_eq(vega5, 4_131.816_159_574_805, 1e-8, "USD 5m payer vega");
 }

@@ -904,7 +904,10 @@ fn tree_capture_is_request_local_and_survives_metrics_and_explain() {
     assert_eq!(tree["nodes"].as_array().expect("nodes").len(), 3);
     assert_eq!(wire["provenance"]["scenario_price_shock_decimal"], -0.25);
     let root = tree["root_value"].as_f64().expect("unshocked root");
-    assert!((root * 0.75 - captured.value.amount()).abs() < 1e-9);
+    // Clean par plus 90 days of ACT/365F accrual, at zero rates. The
+    // unshocked tree and the 25% shocked headline are distinct USD amounts.
+    assert!((root - 1_012.328_767_123_287_7).abs() < 1e-9);
+    assert!((captured.value.amount() - 759.246_575_342_465_8).abs() < 1e-9);
     assert_eq!(
         wire["capture"],
         serde_json::to_value(typed.capture).expect("typed capture")

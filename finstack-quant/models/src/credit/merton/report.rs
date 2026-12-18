@@ -409,11 +409,26 @@ mod tests {
     #[test]
     fn grades_come_from_the_default_master_scale() {
         let report = merton_report(&terms(equity())).expect("report");
-        let expected = MasterScale::default_calibration()
-            .expect("scale")
-            .map_pds(&report.default_probabilities)
-            .expect("grades");
-        assert_eq!(report.grades, expected);
+        // Independent QuantLib BlackCalculator equity/delta inversion
+        // and terminal Gaussian tails, then documented default PD bands.
+        // The input tolerance allows the 1e-8 equity calibration residual.
+        assert_eq!(report.grades.len(), 2);
+        assert_eq!(report.default_probabilities.len(), 2);
+        for ((grade, pd), (label, index, central, expected_pd)) in report
+            .grades
+            .iter()
+            .zip(&report.default_probabilities)
+            .zip([
+                ("AA", 1, 0.0002, 0.00035356472191770596),
+                ("B", 5, 0.04, 0.055094992591546973),
+            ])
+        {
+            assert_eq!(grade.grade, label);
+            assert_eq!(grade.grade_index, index);
+            assert_eq!(grade.central_pd, central);
+            assert_eq!(grade.input_pd, *pd);
+            assert!((grade.input_pd - expected_pd).abs() < 1e-8);
+        }
     }
 
     #[test]

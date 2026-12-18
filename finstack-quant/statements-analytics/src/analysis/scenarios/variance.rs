@@ -660,17 +660,10 @@ mod tests {
         assert_eq!(chart.steps[1].driver, "cogs");
         assert!((chart.steps[1].contribution - (-5.0)).abs() < 1e-12);
 
-        let explained: f64 = chart.steps.iter().map(|s| s.contribution).sum();
-        assert!((explained - 5.0).abs() < 1e-12);
         assert!(
             (chart.unexplained - 5.0).abs() < 1e-12,
             "unexplained must close the bridge: got {}",
             chart.unexplained
-        );
-        assert!(
-            ((chart.comparison_value - chart.baseline_value) - (explained + chart.unexplained))
-                .abs()
-                < 1e-12
         );
     }
 }

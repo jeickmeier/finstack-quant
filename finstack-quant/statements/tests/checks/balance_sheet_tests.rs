@@ -515,7 +515,7 @@ fn a_three_statement_model_satisfies_all_three_identities() {
     );
     let materiality = report.results[0].findings[0].materiality.as_ref().unwrap();
     assert_eq!(materiality.absolute, 1.0);
-    assert!((materiality.relative.unwrap() - 1.0 / 281.0).abs() < 1e-12);
+    assert!((materiality.relative.unwrap() - 0.0035587188612099642).abs() < 1e-12);
 }
 
 /// Large balances that cancel are compared on one compensated sum, so a

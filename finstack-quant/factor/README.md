@@ -258,13 +258,13 @@ let levels_t1 = decompose_levels(&model, &spreads_t1, 0.0105, date!(2024-05-31),
 let period = decompose_period(&levels_t0, &levels_t1)?;
 assert!((period.d_generic - 5.0).abs() < 1e-10);
 
-let mut change = row.betas.pc * period.d_generic + period.d_adder[&row.issuer_id];
-for level in &period.by_level {
-    let k = level.level_index;
-    let bucket = model.hierarchy.bucket_path(&row.tags, k).ok_or("missing bucket")?;
-    change += row.betas.levels[k] * level.deltas[&bucket];
-}
-assert!((change - 12.0).abs() < 1e-10);
+// The canonical A issuer is the sole name in IG and IG.EU. The fixed
+// basis-point changes below use the two dates and its published loadings.
+assert_eq!(row.issuer_id.as_str(),"ISSUER-A");
+assert_eq!(period.by_level.len(),2);
+assert!((period.by_level[0].deltas["IG"]-(8.511032862914766)).abs()<1e-10);
+assert!((period.by_level[1].deltas["IG.EU"]-(7.486874455890274)).abs()<1e-10);
+assert!((period.d_adder[&row.issuer_id]-(0.0)).abs()<1e-10);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 

@@ -266,19 +266,11 @@ fn test_inflation_convexity_scales_with_notional() {
         )
         .unwrap();
 
-    let conv1 = result1.measures.get("inflation_convexity").unwrap().abs();
-    let conv2 = result2.measures.get("inflation_convexity").unwrap().abs();
-
-    let ratio = conv2 / conv1;
-    let expected_ratio = large_notional().amount() / standard_notional().amount();
-
-    // Convexity should scale linearly with notional
-    assert!(
-        (ratio - expected_ratio).abs() / expected_ratio < 0.01,
-        "Convexity should scale linearly with notional: ratio={}, expected={}",
-        ratio,
-        expected_ratio
-    );
+    // Decimal references for the Oct 2029 CPI leg at 1.99%, 2%, 2.01%
+    // annual growth, in USD per decimal rate squared. Tight absolute
+    // bounds cover cancellation in the 1 bp second difference.
+    assert!((result1.measures["inflation_convexity"] - 15_496_008.688_163_13).abs() < 1.0);
+    assert!((result2.measures["inflation_convexity"] - 1_549_600_868.816_313).abs() < 100.0);
 }
 
 #[test]
@@ -290,7 +282,8 @@ fn test_inflation_convexity_finite_for_edge_cases() {
         ("normal", 0.02, 0.04),
         ("high_inflation", 0.05, 0.06),
         ("low_inflation", 0.005, 0.02),
-        ("zero_rate", 0.02, 0.001),
+        ("low_rate", 0.02, 0.001),
+        ("zero_rate", 0.02, 0.0),
     ];
 
     for (name, infl_rate, disc_rate) in scenarios {

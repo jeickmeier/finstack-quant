@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import init, { analytics, econ } from '../../index.js';
+import init, { analytics, core, econ } from '../../index.js';
 import { investmentCases } from './econ_investment.mjs';
 import { econCases } from './econ_cases.mjs';
 import { financeCases } from './econ_finance.mjs';
@@ -18,10 +18,15 @@ test('econ: joint resampling retains row alignment and callback isolation', () =
   const original = new Float64Array([0, 1, 1, 3, 2, 5, 3, 7, 4, 9]);
   const spec = { names: ['x', 'y'], seed: 42, block_length: 2, replications: 99 };
   const metric = (rows) => {
-    const total = rows.reduce((sum, [x, y]) => {
-      assert.equal(y, 2 * x + 1);
-      return sum + x;
-    }, 0);
+    const pairs = [
+      [0, 1],
+      [1, 3],
+      [2, 5],
+      [3, 7],
+      [4, 9],
+    ];
+    for (const row of rows) assert.deepEqual(Array.from(row), pairs[row[0]]);
+    const total = core.neumaierSum(rows.map((row) => row[0]));
     rows[0].fill(NaN);
     return { ['__proto__']: total };
   };
@@ -88,7 +93,7 @@ test('econ: bootstrap a metric from analytics against a volatility target', () =
     seed: 42,
     null_value: 0.05,
   });
-  assert.equal(fit.estimate, analytics.volatility(monthly, 12));
+  assert.ok(Math.abs(fit.estimate - 0.04732863826479693) < 1e-12);
   assert.ok(fit.lower < 0.05 && fit.upper > 0.05);
 });
 
@@ -121,9 +126,9 @@ test('econ: predict and report from a persisted native Rust fit', () => {
   const prediction = econ.predict(fit, [0, 2], ['x']);
   assert.equal(prediction.level, 0.95);
   assert.ok(Math.abs(prediction.mean[1] - 4.6) < 1e-12);
-  assert.ok(Math.abs(prediction.std_errors[1] ** 2 - 0.0864) < 1e-12);
+  assert.ok(Math.abs(prediction.std_errors[1] - 0.29393876913398137) < 1e-12);
   // Native schema examples round each endpoint to 12 significant digits.
-  assert.ok(Math.abs(prediction.lower[0] - fit.lower[0]) < 1e-11);
+  assert.ok(Math.abs(prediction.lower[0] - 1.33244443124) < 1e-11);
   assert.deepEqual(econ.coefficientTable(fit).columns[0].data.values, fit.names);
 });
 

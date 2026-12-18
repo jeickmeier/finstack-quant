@@ -33,17 +33,7 @@ fn maturity() -> Date {
 }
 
 fn market() -> MarketContext {
-    let knots: Vec<(f64, f64)> = (0..=10)
-        .map(|i| (f64::from(i), (-0.05 * f64::from(i)).exp()))
-        .collect();
-    let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(close())
-        .knots(knots)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("curve");
+    let curve = DiscountCurve::flat("USD-OIS", close(), 0.05, DayCount::Act365F).expect("curve");
     MarketContext::new()
         .insert(curve)
         .expect("insert market curve")
@@ -52,7 +42,7 @@ fn market() -> MarketContext {
 /// Monthly auto ABS: ten 1M five-year level-pay 8% auto loans, class A of
 /// `senior` at 4%, equity for the rest, no fees, no prepayments or defaults,
 /// target OC 12% of current with a 1.5%-of-original floor.
-fn auto_abs(senior: f64) -> StructuredCredit {
+fn auto_abs(senior: f64, equity: f64) -> StructuredCredit {
     let mut pool = AssetPool::new("P", DealType::Abs, Currency::USD);
     for i in 0..10 {
         let mut loan = PoolAsset::fixed_rate_bond(
@@ -65,23 +55,19 @@ fn auto_abs(senior: f64) -> StructuredCredit {
         loan.asset_type = AssetType::NewAutoLoan { ltv: None };
         pool.assets.push(loan);
     }
-    let tranches = TrancheStructure::new(vec![
-        Tranche::new(
+    let tranches = TrancheStructure::from_balances(vec![
+        Tranche::from_balance(
             "A",
-            0.0,
-            senior / 100_000.0,
             TrancheSeniority::Senior,
             usd(senior),
             RateSpec::Fixed { rate: 0.04 },
             maturity(),
         )
         .expect("A"),
-        Tranche::new(
+        Tranche::from_balance(
             "E",
-            senior / 100_000.0,
-            100.0,
             TrancheSeniority::Equity,
-            usd(10_000_000.0 - senior),
+            usd(equity),
             RateSpec::Fixed { rate: 0.0 },
             maturity(),
         )
@@ -119,88 +105,52 @@ fn simulate(deal: &StructuredCredit) -> SimulationRun {
     deal.run_simulation(&market(), close()).expect("simulation")
 }
 
-fn on(run: &SimulationRun, id: &str, date: Date) -> (f64, f64) {
-    let flows = &run.tranches[id];
-    let sum = |flows: &[(Date, Money)]| -> f64 {
-        flows
-            .iter()
-            .filter(|(flow_date, _)| *flow_date == date)
-            .map(|(_, amount)| amount.amount())
-            .sum()
-    };
-    (sum(&flows.interest_flows), sum(&flows.principal_flows))
+// Independently amortized in 42-digit Decimal. Ten USD 1m, 8% loans
+// with 60 level monthly payments under 30/360 collect USD 202,763.942884.
+// Note interest accrues ACT/360 for 31 days. Retain the USD 1 bound on
+// allocations to cover component-level rounding.
+fn assert_first_collections(run: &SimulationRun) {
+    let first = &run.diagnostics.periods[0];
+    assert_eq!(first.payment_date, d(2024, 2, 1));
+    assert!((first.pool_balance.amount() - 9_863_902.723_783).abs() < 1.0);
+    assert!((first.principal_collections.amount() - 136_097.276_217).abs() < 1.0);
+    assert!((first.interest_collections.amount() - 66_666.666_667).abs() < 1.0);
 }
 
-/// Regular principal distribution amount, period one, from the diagnostics:
-/// the pool after collections, the 12% target and the floor.
-fn required(run: &SimulationRun, notes: f64) -> f64 {
-    let closing_pool = run.diagnostics.periods[0].pool_balance.amount();
-    let target = (0.12 * closing_pool).max(0.015 * 10_000_000.0);
-    (notes - (closing_pool - target).max(0.0)).max(0.0)
-}
-
-/// With 12% OC already in place (A 8.8M on a 10M pool) the period-one
-/// requirement is below the scheduled collections: A receives exactly the
-/// hand-computed amount and equity the released remainder plus the excess
-/// interest.
+/// At 12% opening enhancement, 88% of scheduled principal is needed to
+/// preserve the target. Interest funds the requirement ahead of collections.
 #[test]
 fn notes_receive_the_regular_principal_distribution_amount_and_equity_the_release() {
-    let run = simulate(&auto_abs(8_800_000.0));
-    let first = run.diagnostics.periods[0].payment_date;
-    let collections = run.diagnostics.periods[0].principal_collections.amount();
-    let expected = required(&run, 8_800_000.0);
-    assert!(
-        expected > 1_000.0 && expected < collections,
-        "the requirement is positive and inside the period's collections: {expected} vs {collections}"
-    );
-    let (a_interest, a_principal) = on(&run, "A", first);
-    assert!(
-        (a_principal - expected).abs() < 1.0,
-        "A is paid down to the target: {a_principal} vs {expected}"
-    );
-    let pool_interest = run.diagnostics.periods[0].interest_collections.amount();
-    let (e_interest, e_principal) = on(&run, "E", first);
-    assert!(
-        (e_interest + e_principal - (pool_interest - a_interest + collections - expected)).abs()
-            < 1.0,
-        "equity receives the excess interest and the released collections: {} vs {}",
-        e_interest + e_principal,
-        pool_interest - a_interest + collections - expected
-    );
-    // The requirement is paid from interest first: A's principal exceeds the
-    // interest left after its coupon only when collections are needed.
-    assert!(a_principal > pool_interest - a_interest);
+    let run = simulate(&auto_abs(8_800_000.0, 1_200_000.0));
+    assert_first_collections(&run);
+    let a = &run.tranches["A"];
+    let e = &run.tranches["E"];
+    let first = d(2024, 2, 1);
+    assert_eq!(a.interest_flows[0].0, first);
+    assert_eq!(a.principal_flows[0].0, first);
+    assert_eq!(e.interest_flows[0].0, first);
+    assert!((a.interest_flows[0].1.amount() - 30_311.111_111).abs() < 1.0);
+    assert!((a.principal_flows[0].1.amount() - 119_765.603_071).abs() < 1.0);
+    assert!((e.interest_flows[0].1.amount() - 52_687.228_702).abs() < 1.0);
+    assert!(e.principal_flows.iter().all(|(date, _)| *date > first));
 }
 
-/// With 10% OC (A 9M) the period-one requirement exceeds the collections:
-/// every dollar of excess interest turbos the notes and equity gets nothing.
+/// At 10% opening enhancement all excess interest also pays down class A.
+/// The monthly schedule restores the 12% target in the fourth period.
 #[test]
 fn a_requirement_above_the_collections_turbos_from_excess_interest() {
-    let run = simulate(&auto_abs(9_000_000.0));
-    let first = run.diagnostics.periods[0].payment_date;
-    let collections = run.diagnostics.periods[0].principal_collections.amount();
-    let expected = required(&run, 9_000_000.0);
-    assert!(expected > collections, "{expected} vs {collections}");
-    let pool_interest = run.diagnostics.periods[0].interest_collections.amount();
-    let (a_interest, a_principal) = on(&run, "A", first);
-    assert!(
-        (a_principal - (collections + pool_interest - a_interest)).abs() < 1.0,
-        "A takes the collections plus all excess interest: {a_principal}"
-    );
-    let (e_interest, e_principal) = on(&run, "E", first);
-    assert!(
-        e_interest + e_principal < 1.0,
-        "nothing reaches equity while the target is unmet: {}",
-        e_interest + e_principal
-    );
-    // Once the target is restored the notes receive only the requirement and
-    // the release resumes.
-    let later = run.diagnostics.periods[12].payment_date;
-    let (_, e_later) = on(&run, "E", later);
-    let (e_later_interest, _) = on(&run, "E", later);
-    assert!(
-        e_later + e_later_interest > 1_000.0,
-        "equity receives releases once the OC target is met: {}",
-        e_later + e_later_interest
-    );
+    let run = simulate(&auto_abs(9_000_000.0, 1_000_000.0));
+    assert_first_collections(&run);
+    let a = &run.tranches["A"];
+    let e = &run.tranches["E"];
+    let first = d(2024, 2, 1);
+    assert_eq!(a.interest_flows[0].0, first);
+    assert_eq!(a.principal_flows[0].0, first);
+    assert!((a.interest_flows[0].1.amount() - 31_000.0).abs() < 1.0);
+    assert!((a.principal_flows[0].1.amount() - 171_763.942_884).abs() < 1.0);
+    assert!(e.principal_flows.iter().all(|(date, _)| *date > first));
+    assert_eq!(e.interest_flows[0].0, d(2024, 5, 1));
+    assert!((e.interest_flows[0].1.amount() - 9_657.052_041).abs() < 1.0);
+    assert_eq!(e.interest_flows[9].0, d(2025, 2, 3));
+    assert!((e.interest_flows[9].1.amount() - 47_882.660474).abs() < 1.0);
 }

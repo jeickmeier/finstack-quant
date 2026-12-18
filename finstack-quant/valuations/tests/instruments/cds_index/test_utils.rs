@@ -131,11 +131,22 @@ pub fn standard_cdx_params() -> CdsIndexParams {
 
 /// Create equal-weight constituents (active, not defaulted).
 pub fn equal_weight_constituents(count: usize) -> Vec<CdsIndexConstituent> {
+    let weight = match count {
+        1 => 1.0,
+        2 => 0.5,
+        3 => 0.333_333_333_333_333_3,
+        5 => 0.2,
+        10 => 0.1,
+        25 => 0.04,
+        100 => 0.01,
+        125 => 0.008,
+        _ => panic!("missing constituent weight fixture for count {count}"),
+    };
     (0..count)
         .map(|i| {
             CdsIndexConstituent::active(
                 CreditParams::new(format!("NAME{}", i + 1), 0.40, format!("HZ{}", i + 1)),
-                1.0 / count as f64,
+                weight,
             )
         })
         .collect()
@@ -210,11 +221,6 @@ pub(super) fn metric_value(
     value
 }
 
-/// Analytical par spread for a flat hazard rate and constant recovery (bp)
-pub fn flat_hazard_par_spread_bp(hazard_rate: f64, recovery: f64) -> f64 {
-    hazard_rate * (1.0 - recovery) * 10000.0
-}
-
 /// Assert money values are approximately equal (within tolerance)
 pub fn assert_money_approx_eq(actual: Money, expected: Money, tolerance: f64, message: &str) {
     assert_eq!(actual.currency(), expected.currency());
@@ -226,29 +232,5 @@ pub fn assert_money_approx_eq(actual: Money, expected: Money, tolerance: f64, me
         expected.amount(),
         actual.amount(),
         diff
-    );
-}
-
-/// Assert metric scales linearly with notional
-pub fn assert_linear_scaling(
-    value1: f64,
-    notional1: f64,
-    value2: f64,
-    notional2: f64,
-    metric_name: &str,
-    tolerance: f64,
-) {
-    let expected_ratio = notional2 / notional1;
-    let actual_ratio = value2 / value1;
-    let ratio_diff = (actual_ratio - expected_ratio).abs();
-
-    assert!(
-        ratio_diff < tolerance,
-        "{} should scale linearly with notional: {:.0}→{:.0} expected ratio {:.2}, got {:.2}",
-        metric_name,
-        value1,
-        value2,
-        expected_ratio,
-        actual_ratio
     );
 }

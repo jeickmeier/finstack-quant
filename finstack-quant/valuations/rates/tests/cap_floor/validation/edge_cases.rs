@@ -21,19 +21,16 @@ fn build_flat_forward_curve(rate: f64, base_date: Date, curve_id: &str) -> Forwa
 }
 
 fn build_flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::from_zero_rates(
+        curve_id,
+        base_date,
+        &[(1.0, rate), (5.0, rate), (10.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap()
 }
 
 fn build_flat_vol_surface(vol: f64, _base_date: Date, vol_surface_id: &str) -> VolSurface {
@@ -85,19 +82,25 @@ fn test_zero_vol_itm_cap() {
 
     let disc_curve = build_flat_discount_curve(0.05, as_of, "USD_OIS");
     let fwd_curve = build_flat_forward_curve(0.05, as_of, "USD_LIBOR_3M");
-    let vol_surface = build_flat_vol_surface(0.0001, as_of, "USD_CAP_VOL"); // Near-zero vol
+    for volatility in [0.0, 0.0001] {
+        let vol_surface = build_flat_vol_surface(volatility, as_of, "USD_CAP_VOL");
 
-    let market = MarketContext::new()
-        .insert(disc_curve)
-        .expect("insert market curve")
-        .insert(fwd_curve)
-        .expect("insert market curve")
-        .insert_surface(vol_surface);
+        let market = MarketContext::new()
+            .insert(disc_curve.clone())
+            .expect("insert market curve")
+            .insert(fwd_curve.clone())
+            .expect("insert market curve")
+            .insert_surface(vol_surface);
 
-    let pv = cap.value(&market, as_of).unwrap().amount();
+        let pv = cap.value(&market, as_of).unwrap().amount();
 
-    // With zero vol, ITM cap should still have intrinsic value
-    assert!(pv > 0.0, "Zero-vol ITM cap should have intrinsic value");
+        // With zero vol, ITM cap should still have intrinsic value
+        // QuantLib BlackCalculator for the 20 quarterly ACT/360 payments.
+        assert!(
+            (pv - 90_489.118_092_872_07).abs() < 0.01,
+            "vol {volatility}: {pv}"
+        );
+    }
 }
 
 #[test]
@@ -134,23 +137,20 @@ fn test_zero_vol_otm_cap() {
 
     let disc_curve = build_flat_discount_curve(0.05, as_of, "USD_OIS");
     let fwd_curve = build_flat_forward_curve(0.05, as_of, "USD_LIBOR_3M");
-    let vol_surface = build_flat_vol_surface(0.0001, as_of, "USD_CAP_VOL");
+    for volatility in [0.0, 0.0001] {
+        let vol_surface = build_flat_vol_surface(volatility, as_of, "USD_CAP_VOL");
 
-    let market = MarketContext::new()
-        .insert(disc_curve)
-        .expect("insert market curve")
-        .insert(fwd_curve)
-        .expect("insert market curve")
-        .insert_surface(vol_surface);
+        let market = MarketContext::new()
+            .insert(disc_curve.clone())
+            .expect("insert market curve")
+            .insert(fwd_curve.clone())
+            .expect("insert market curve")
+            .insert_surface(vol_surface);
 
-    let pv = cap.value(&market, as_of).unwrap().amount();
+        let pv = cap.value(&market, as_of).unwrap().amount();
 
-    // With zero vol, OTM cap should have near-zero value
-    assert!(
-        pv < 100.0,
-        "Zero-vol OTM cap should have negligible value: {}",
-        pv
-    );
+        assert_eq!(pv, 0.0, "vol {volatility}");
+    }
 }
 
 #[test]

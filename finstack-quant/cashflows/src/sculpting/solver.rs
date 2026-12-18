@@ -187,7 +187,7 @@ fn validate_request(request: &SculptingRequest) -> Result<()> {
     Ok(())
 }
 
-fn configure_rate_leg(builder: &mut CashFlowBuilder, request: &SculptingRequest) -> Result<()> {
+fn configure_cashflows(builder: &mut CashFlowBuilder, request: &SculptingRequest) -> Result<()> {
     match &request.rate {
         RateSpec::Fixed { rate } => {
             let _ = builder.fixed_cf(FixedCouponSpec {
@@ -211,6 +211,18 @@ fn configure_rate_leg(builder: &mut CashFlowBuilder, request: &SculptingRequest)
                 schedule: request.schedule.clone(),
             });
         }
+    }
+    if !request.periodic_fee_bp.is_zero() {
+        let _ = builder.fee(FeeSpec::PeriodicBp {
+            base: FeeBase::Drawn,
+            bp: request.periodic_fee_bp,
+            frequency: request.schedule.frequency,
+            day_count: request.schedule.day_count,
+            business_day_convention: request.schedule.business_day_convention,
+            calendar_id: request.schedule.calendar_id.to_string(),
+            stub: request.schedule.stub,
+            accrual_basis: FeeAccrualBasis::TimeWeightedAverage,
+        });
     }
     Ok(())
 }
@@ -725,19 +737,7 @@ pub fn sculpt_debt(
         request.issue_date,
         request.maturity,
     );
-    configure_rate_leg(&mut builder, request)?;
-    if !request.periodic_fee_bp.is_zero() {
-        let _ = builder.fee(FeeSpec::PeriodicBp {
-            base: FeeBase::Drawn,
-            bp: request.periodic_fee_bp,
-            frequency: request.schedule.frequency,
-            day_count: request.schedule.day_count,
-            business_day_convention: request.schedule.business_day_convention,
-            calendar_id: request.schedule.calendar_id.to_string(),
-            stub: request.schedule.stub,
-            accrual_basis: FeeAccrualBasis::TimeWeightedAverage,
-        });
-    }
+    configure_cashflows(&mut builder, request)?;
     let mut plan = builder.compile_plan()?;
     let (projected, projections) = plan.project_period_rates(market, request.as_of)?;
     let fee_segments = plan.sculpting_fee_segments(&projected)?;
@@ -929,6 +929,37 @@ mod tests {
         Money::new(amount, Currency::USD).expect("valid USD amount")
     }
 
+    // Independently discounted debt service at 1.25x coverage. QuantLib
+    // settlement calendars and 60-digit Decimal deposits on the 4.5%
+    // continuous ACT/360 curve, with historical resets through Feb 10.
+    // Each row is (coupon fraction, effective rate, fee, interest, repayment).
+    // Allow binary curve interpolation and conversion to posted USD amounts.
+    fn check_sculpted(
+        result: &SculptedDebtResult,
+        principal: f64,
+        rows: &[(f64, f64, f64, f64, f64)],
+    ) {
+        assert!(
+            (result.sized_principal.amount() - principal).abs() <= 1e-9,
+            "principal {:?} expected {principal}",
+            result.sized_principal
+        );
+        assert_eq!(result.periods.len(), rows.len());
+        for (period, &(fraction, rate, fee, interest, repayment)) in result.periods.iter().zip(rows)
+        {
+            assert!((period.year_fraction - fraction).abs() < 1e-14);
+            assert!(
+                (period.effective_rate - rate).abs() < 1e-13,
+                "rate {} expected {rate}",
+                period.effective_rate
+            );
+            assert!((period.fees.amount() - fee).abs() < 1e-9);
+            assert!((period.interest.amount() - interest).abs() < 1e-9);
+            assert!((period.scheduled_principal.amount() - repayment).abs() < 1e-9);
+            assert!((period.actual_dscr.expect("debt service") - 1.25).abs() < 1e-12);
+        }
+    }
+
     fn build_round_trip_schedule(
         req: &SculptingRequest,
         res: &SculptedDebtResult,
@@ -938,19 +969,7 @@ mod tests {
         let _ = builder
             .principal(res.sized_principal, req.issue_date, req.maturity)
             .amortization(res.amortization.clone());
-        configure_rate_leg(&mut builder, req).expect("configure rate leg");
-        if !req.periodic_fee_bp.is_zero() {
-            let _ = builder.fee(FeeSpec::PeriodicBp {
-                base: FeeBase::Drawn,
-                bp: req.periodic_fee_bp,
-                frequency: req.schedule.frequency,
-                day_count: req.schedule.day_count,
-                business_day_convention: req.schedule.business_day_convention,
-                calendar_id: req.schedule.calendar_id.to_string(),
-                stub: req.schedule.stub,
-                accrual_basis: FeeAccrualBasis::TimeWeightedAverage,
-            });
-        }
+        configure_cashflows(&mut builder, req).expect("configure rate and fee legs");
         builder
             .build_with_cutoff(market, req.as_of)
             .expect("round-trip CashFlowSchedule::builder")
@@ -1007,63 +1026,161 @@ mod tests {
             index_day_count: None,
         };
 
-        for stub in [StubKind::LongFront, StubKind::LongBack] {
-            for fee_bp in [Decimal::ZERO, Decimal::from(50)] {
-                let req = SculptingRequest {
-                    issue_date: issue,
-                    maturity,
-                    currency: Currency::USD,
-                    cfads: vec![
-                        (d(2025, Month::May, 1), usd(200.0)),
-                        (d(2025, Month::November, 1), usd(220.0)),
-                        (d(2026, Month::May, 1), usd(240.0)),
-                        (d(2026, Month::November, 1), usd(260.0)),
-                    ],
-                    cfads_alignment: CfadsAlignment::AggregateByPeriod,
-                    target_dscr: TargetDscrSpec::Constant { dscr: 1.25 },
-                    rate: RateSpec::Floating(float_spec.clone()),
-                    schedule: ScheduleParams {
-                        frequency: Tenor::semi_annual(),
-                        day_count: DayCount::ActActIsma,
-                        business_day_convention: BusinessDayConvention::ModifiedFollowing,
-                        calendar_id: "usny".into(),
-                        stub,
-                        end_of_month: false,
-                        payment_lag_days: 0,
-                        adjust_accrual_dates: false,
-                        roll_rule: RollRule::None,
-                    },
-                    periodic_fee_bp: fee_bp,
-                    constraints: SculptingConstraints::default(),
-                    as_of: Some(as_of),
-                };
+        // ICMA nominal dates are May/November 1 for the long front
+        // and January/July 15 for the long back. Both reset quarterly.
+        for (stub, fee_bp, principal, rows) in [
+            (
+                StubKind::LongFront,
+                Decimal::from(0),
+                685.8789426513559,
+                [
+                    (
+                        0.7928176795580111,
+                        0.059796260702782635,
+                        0.0,
+                        32.51582837223628,
+                        303.4841716277637,
+                    ),
+                    (
+                        0.5,
+                        0.06025835120092377,
+                        0.0,
+                        11.521239204868225,
+                        180.47876079513176,
+                    ),
+                    (
+                        0.5,
+                        0.060262579125406716,
+                        0.0,
+                        6.083989771539516,
+                        201.9160102284605,
+                    ),
+                ],
+            ),
+            (
+                StubKind::LongFront,
+                Decimal::from(50),
+                681.9621007119632,
+                [
+                    (
+                        0.7928176795580111,
+                        0.059796260702782635,
+                        2.7033580511648263,
+                        32.33014056008367,
+                        300.9665013887515,
+                    ),
+                    (
+                        0.5,
+                        0.06025835120092377,
+                        0.9524889983080292,
+                        11.479083315012263,
+                        179.5684276866797,
+                    ),
+                    (
+                        0.5,
+                        0.060262579125406716,
+                        0.50356792909133,
+                        6.069260434376694,
+                        201.42717163653197,
+                    ),
+                ],
+            ),
+            (
+                StubKind::LongBack,
+                Decimal::from(0),
+                681.0696270335521,
+                [
+                    (
+                        0.5,
+                        0.05963192747681201,
+                        0.0,
+                        20.30674730296209,
+                        139.6932526970379,
+                    ),
+                    (
+                        0.5,
+                        0.06025974473321199,
+                        0.0,
+                        16.311601061055082,
+                        159.6883989389449,
+                    ),
+                    (
+                        0.7961956521739131,
+                        0.06025708011806439,
+                        0.0,
+                        18.312024602430718,
+                        381.6879753975693,
+                    ),
+                ],
+            ),
+            (
+                StubKind::LongBack,
+                Decimal::from(50),
+                676.7955990564125,
+                [
+                    (
+                        0.5,
+                        0.05963192747681201,
+                        1.6919889976410312,
+                        20.179313039778762,
+                        138.12869796258022,
+                    ),
+                    (
+                        0.5,
+                        0.06025974473321199,
+                        1.3466672527345807,
+                        16.229964978072342,
+                        158.42336776919308,
+                    ),
+                    (
+                        0.7961956521739131,
+                        0.06025708011806439,
+                        1.5137412400016208,
+                        18.24272543535916,
+                        380.2435333246392,
+                    ),
+                ],
+            ),
+        ] {
+            let req = SculptingRequest {
+                issue_date: issue,
+                maturity,
+                currency: Currency::USD,
+                cfads: vec![
+                    (d(2025, Month::May, 1), usd(200.0)),
+                    (d(2025, Month::November, 1), usd(220.0)),
+                    (d(2026, Month::May, 1), usd(240.0)),
+                    (d(2026, Month::November, 1), usd(260.0)),
+                ],
+                cfads_alignment: CfadsAlignment::AggregateByPeriod,
+                target_dscr: TargetDscrSpec::Constant { dscr: 1.25 },
+                rate: RateSpec::Floating(float_spec.clone()),
+                schedule: ScheduleParams {
+                    frequency: Tenor::semi_annual(),
+                    day_count: DayCount::ActActIsma,
+                    business_day_convention: BusinessDayConvention::ModifiedFollowing,
+                    calendar_id: "usny".into(),
+                    stub,
+                    end_of_month: false,
+                    payment_lag_days: 0,
+                    adjust_accrual_dates: false,
+                    roll_rule: RollRule::None,
+                },
+                periodic_fee_bp: fee_bp,
+                constraints: SculptingConstraints::default(),
+                as_of: Some(as_of),
+            };
 
-                let res = sculpt_debt(&req, Some(&market)).expect("ActActIsma long stub sculpt");
-                assert!(res.sized_principal.amount() > 0.0);
+            let res = sculpt_debt(&req, Some(&market)).expect("ActActIsma long stub sculpt");
+            check_sculpted(&res, principal, &rows);
 
-                // Verify the returned amortization reproduces the schedule with a fresh CashFlowSchedule::builder()
-                // flow-for-flow, and period year fractions match project_period_rates() bit-for-bit.
-                let rebuilt = build_round_trip_schedule(&req, &res, Some(&market));
-                assert_eq!(res.schedule.get_flows(), rebuilt.get_flows());
-                assert_eq!(
-                    res.schedule.get_meta().projected_fixings,
-                    rebuilt.get_meta().projected_fixings
-                );
-
-                let mut probe = CashFlowSchedule::builder();
-                let _ = probe.principal(Money::from((1_i64, Currency::USD)), issue, maturity);
-                configure_rate_leg(&mut probe, &req).expect("probe");
-                let (projected, _) = probe
-                    .compile_plan()
-                    .expect("compile probe")
-                    .project_period_rates(Some(&market), Some(as_of))
-                    .expect("project_period_rates");
-                assert_eq!(res.periods.len(), projected.len());
-                for (p, exp) in res.periods.iter().zip(&projected) {
-                    assert_eq!(p.year_fraction.to_bits(), exp.year_fraction.to_bits());
-                    assert_eq!(p.effective_rate.to_bits(), exp.rate.to_bits());
-                }
-            }
+            // The returned amortization must also reproduce each posted flow.
+            let rebuilt = build_round_trip_schedule(&req, &res, Some(&market));
+            assert_eq!(res.schedule.get_flows(), rebuilt.get_flows());
+            assert_eq!(
+                res.schedule.get_meta().projected_fixings,
+                rebuilt.get_meta().projected_fixings
+            );
         }
 
         // Also verify RollRule::Imm multi-reset floating round-trip parity (Act360, fee = 0)
@@ -1094,6 +1211,26 @@ mod tests {
             as_of: None,
         };
         let imm_res = sculpt_debt(&imm_req, Some(&market)).expect("IMM multi-reset sculpt");
+        check_sculpted(
+            &imm_res,
+            321.01718774777953,
+            &[
+                (
+                    0.5055555555555555,
+                    0.060261161870202355,
+                    0.0,
+                    9.77990584984852,
+                    150.22009415015148,
+                ),
+                (
+                    0.5055555555555555,
+                    0.06025549379504143,
+                    0.0,
+                    5.202906402371955,
+                    170.79709359762805,
+                ),
+            ],
+        );
         let imm_rebuilt = build_round_trip_schedule(&imm_req, &imm_res, Some(&market));
         assert_eq!(imm_res.schedule.get_flows(), imm_rebuilt.get_flows());
     }
@@ -1195,6 +1332,10 @@ mod tests {
             ],
         ];
         let ref_huge = sculpt_debt(&make_req(huge_perms[0].clone()), None).expect("huge perm 0");
+        // Zero coupon and unit coverage make the dated ledger fully repayable.
+        assert_eq!(ref_huge.sized_principal.amount(), 10_000_000_000_000_012.0);
+        assert_eq!(ref_huge.min_dscr, 1.0);
+        assert_eq!(ref_huge.average_dscr, 1.0);
         for perm in &huge_perms[1..] {
             let cur = sculpt_debt(&make_req(perm.clone()), None).expect("huge perm");
             assert_eq!(
@@ -1237,6 +1378,10 @@ mod tests {
             ],
         ];
         let ref_frac = sculpt_debt(&make_req(frac_perms[0].clone()), None).expect("frac perm 0");
+        // Zero coupon and unit coverage make the dated ledger fully repayable.
+        assert_eq!(ref_frac.sized_principal.amount(), 11.0);
+        assert_eq!(ref_frac.min_dscr, 1.0);
+        assert_eq!(ref_frac.average_dscr, 1.0);
         for perm in &frac_perms[1..] {
             let cur = sculpt_debt(&make_req(perm.clone()), None).expect("frac perm");
             assert_eq!(

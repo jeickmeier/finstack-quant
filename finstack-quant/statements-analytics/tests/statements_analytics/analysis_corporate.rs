@@ -78,7 +78,10 @@ fn test_dcf_evaluation_gordon_growth() {
     )
     .expect("DCF evaluation should succeed");
 
-    assert!(result.equity_value.amount() > 0.0);
+    // ACT/365.25 worksheet, days 89/180/272/364. Annualized
+    // FCFF 460,000, terminal 5,865,000, USD amounts within a cent.
+    assert!((result.enterprise_value.amount() - 5766213.070282739).abs() < 0.01);
+    assert!((result.equity_value.amount() - 5716213.070282739).abs() < 0.01);
     assert_eq!(result.equity_value.currency(), Currency::USD);
 }
 
@@ -200,14 +203,15 @@ fn test_cs_cashflows_populated_on_statement_result() {
     assert!(cs.totals.contains_key(&q1), "totals should contain Q1 2025");
     assert!(cs.totals.contains_key(&q2), "totals should contain Q2 2025");
 
-    // Debt balance should be positive
+    // Bullet principal remains at par throughout the first half.
     let total_balance_q1 = cs
         .get_component("debt_balance", "total", &q1)
         .expect("total debt balance Q1");
-    assert!(
-        total_balance_q1 > 0.0,
-        "debt balance should be positive, got {}",
-        total_balance_q1
+    assert_eq!(total_balance_q1, 10_000_000.0);
+    assert_eq!(
+        cs.get_component("debt_balance", "total", &q2)
+            .expect("total debt balance Q2"),
+        10_000_000.0
     );
 }
 
@@ -267,7 +271,6 @@ fn test_dcf_with_market_context() {
     )
     .expect("should succeed without market context");
 
-    assert!(result_no_market.equity_value.amount() > 0.0);
     assert_eq!(result_no_market.equity_value.currency(), Currency::USD);
 
     let market = MarketContext::new();
@@ -290,7 +293,11 @@ fn test_dcf_with_market_context() {
     )
     .expect("should succeed with market context and as_of");
 
-    assert!(result_with_market.equity_value.amount() > 0.0);
+    // Flat quarterly 100k receipts plus 5.1m Gordon terminal at 10%.
+    for value in [&result_with_market, &result_no_market] {
+        assert!((value.enterprise_value.amount() - 5015079.194490745).abs() < 0.01);
+        assert!((value.equity_value.amount() - 5015079.194490745).abs() < 0.01);
+    }
     // With empty market, results should be the same
     assert!(
         (result_no_market.equity_value.amount() - result_with_market.equity_value.amount()).abs()
@@ -657,6 +664,10 @@ fn parity_orchestrator_dcf_matches_standalone() {
         .equity
         .expect("equity result");
 
+    for value in [&standalone, &orchestrated] {
+        assert!((value.enterprise_value.amount() - 5766213.070282739).abs() < 0.01);
+        assert!((value.equity_value.amount() - 5716213.070282739).abs() < 0.01);
+    }
     assert!(
         (standalone.equity_value.amount() - orchestrated.equity_value.amount()).abs() < 1e-6,
         "standalone and orchestrated DCF must match: {} vs {}",
@@ -695,14 +706,14 @@ fn quarterly_gordon_terminal_value_uses_annualized_flow() {
     .expect("DCF evaluation");
 
     let dcf = result.dcf_instrument.expect("instrument");
-    let annual_flow = 100_000.0 + 110_000.0 + 120_000.0 + 130_000.0;
+    let annual_flow = 460_000.0;
     assert_eq!(
         dcf.normalized_annual_fcff.map(|flow| flow.amount()),
         Some(annual_flow)
     );
 
     let tv = dcf.calculate_terminal_value().expect("terminal value");
-    let expected_tv = annual_flow * 1.02 / (0.10 - 0.02);
+    let expected_tv = 5_865_000.0;
     assert!(
         (tv - expected_tv).abs() < 1e-6,
         "quarterly-grid TV must capitalize the trailing annual flow: expected {expected_tv}, got {tv}"
@@ -765,7 +776,7 @@ fn annual_gordon_terminal_value_unchanged() {
     );
 
     let tv = dcf.calculate_terminal_value().expect("terminal value");
-    let expected_tv = 480_000.0 * 1.02 / (0.10 - 0.02);
+    let expected_tv = 6_120_000.0;
     assert!((tv - expected_tv).abs() < 1e-6);
 }
 
@@ -829,13 +840,15 @@ fn usd_discount_curve_does_not_mix_discounting_bases() {
     .expect("DCF without market");
 
     // Internal consistency of the envelope: equity = EV - net debt.
-    assert!(
-        (with_market.equity_value.amount()
-            - (with_market.enterprise_value.amount() - with_market.net_debt.amount()))
-        .abs()
-            < 1e-6,
-        "equity must reconcile to EV - net debt with a market curve loaded"
-    );
+    for value in [&with_market, &without_market] {
+        assert!((value.enterprise_value.amount() - 5766213.070282739).abs() < 1e-6);
+        assert_eq!(value.net_debt.amount(), 50_000.0);
+        assert_eq!(
+            value.equity_bridge.as_ref().unwrap().net_adjustment(),
+            50_000.0
+        );
+        assert!((value.equity_value.amount() - 5716213.070282739).abs() < 1e-6);
+    }
 
     // Loading a conventionally-named curve must not change the valuation.
     assert!(
@@ -1006,21 +1019,17 @@ fn evaluate_dcf_uses_curve_for_cs_interest() {
     )
     .expect("standalone DCF must evaluate CS interest from the market curve");
 
-    assert!(result.enterprise_value.amount() > 0.0);
-    let dcf = result.dcf_instrument.expect("instrument");
-    assert_eq!(dcf.flows.len(), 3, "three forecast quarters are explicit");
-    // Semi-annual US corporate coupon from 2025-01-01 pays in Q3; that
-    // period's UFCF must be revenue minus curve-priced interest.
-    let q3_ufcf = dcf.flows[1].1;
-    assert!(
-        q3_ufcf.amount() < 1_200_000.0,
-        "Q3 UFCF must deduct the July coupon, got {q3_ufcf}"
-    );
-    let no_market_flows = no_market.dcf_instrument.expect("instrument").flows;
-    assert_eq!(
-        no_market_flows[1].1, q3_ufcf,
-        "the fixed coupon is the same with or without the market"
-    );
+    // Semiannual 30/360 July coupon is USD 25,000. Annual FCFF
+    // includes actual Q1, explicit PV includes Q2 to Q4 only.
+    for value in [&result, &no_market] {
+        assert!((value.enterprise_value.amount() - 56371932.86555667).abs() < 0.01);
+        let dcf = value.dcf_instrument.as_ref().unwrap();
+        assert_eq!(dcf.flows.len(), 3);
+        assert_eq!(dcf.flows[0].1.amount(), 1_100_000.0);
+        assert_eq!(dcf.flows[1].1.amount(), 1_175_000.0);
+        assert_eq!(dcf.flows[2].1.amount(), 1_300_000.0);
+        assert_eq!(dcf.normalized_annual_fcff.unwrap().amount(), 4_575_000.0);
+    }
 }
 
 /// Quarterly model with actuals through 2025Q2 whose UFCF is explicit in

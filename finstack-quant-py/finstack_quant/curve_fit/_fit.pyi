@@ -330,14 +330,17 @@ class FittedModel(_FactoryOnly):
     >>> duration = [1.0, 2.0, 3.0, 5.0, 8.0, 10.0]
     >>> training = pd.DataFrame({
     ...     "duration": duration,
-    ...     "spread": [50.0 + 2.0 * x for x in duration],
+    ...     "spread": [52.0, 54.0, 56.0, 60.0, 66.0, 70.0],
     ...     "weight": [1.0] * 6,
     ... })
     >>> model = fit(spec, training)
     >>> model
     FittedModel(cohorts=1, converged=1)
-    >>> [round(value, 6) for value in model.predict(pd.DataFrame({"duration": [4.0, 12.0]}))]
-    [58.0, 70.0]
+    >>> # The affine 50 + 2x fit clamps outside [1, 10].
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(
+    ...     model.predict(pd.DataFrame({"duration": [4.0, 12.0]})), [58.0, 70.0], atol=1e-9, rtol=0
+    ... )
     """
 
     def predict(self, data: pd.DataFrame | pl.DataFrame | Any) -> list[float]:
@@ -415,12 +418,15 @@ class FittedModel(_FactoryOnly):
         >>> duration = [1.0, 2.0, 3.0, 5.0, 8.0, 10.0]
         >>> training = pl.DataFrame({
         ...     "duration": duration,
-        ...     "spread": [50.0 + 2.0 * x for x in duration],
+        ...     "spread": [52.0, 54.0, 56.0, 60.0, 66.0, 70.0],
         ...     "weight": [1.0] * 6,
         ... })
         >>> model = fit(spec, training)
-        >>> [round(value, 6) for value in model.predict(pl.DataFrame({"duration": [0.0, 4.0]}))]
-        [52.0, 58.0]
+        >>> # The affine 50 + 2x fit clamps outside [1, 10].
+        >>> import numpy as np
+        >>> np.testing.assert_allclose(
+        ...     model.predict(pl.DataFrame({"duration": [0.0, 4.0]})), [52.0, 58.0], atol=1e-9, rtol=0
+        ... )
         """
         ...
 
@@ -471,7 +477,7 @@ class FittedModel(_FactoryOnly):
         >>> training = pd.DataFrame({
         ...     "rating": ["A"] * 6,
         ...     "duration": duration,
-        ...     "spread": [50.0 + 2.0 * x for x in duration],
+        ...     "spread": [52.0, 54.0, 56.0, 60.0, 66.0, 70.0],
         ...     "weight": [1.0] * 6,
         ... })
         >>> summaries = fit(spec, training).get_diagnostics().cohorts
@@ -546,7 +552,7 @@ class FittedModel(_FactoryOnly):
         >>> duration = [1.0, 2.0, 3.0, 5.0, 8.0, 10.0]
         >>> training = pd.DataFrame({
         ...     "duration": duration,
-        ...     "spread": [50.0 + 2.0 * x for x in duration],
+        ...     "spread": [52.0, 54.0, 56.0, 60.0, 66.0, 70.0],
         ...     "weight": [1.0] * 6,
         ... })
         >>> curve = fit(spec, training).publish(datetime.date(2026, 6, 30))
@@ -672,7 +678,7 @@ def fit(spec: ModelSpec, data: pd.DataFrame | pl.DataFrame | Any) -> FittedModel
     >>> duration = [1.0, 2.0, 3.0, 5.0, 8.0, 10.0]
     >>> training = pd.DataFrame({
     ...     "duration": duration,
-    ...     "spread": [50.0 + 2.0 * x for x in duration],
+    ...     "spread": [52.0, 54.0, 56.0, 60.0, 66.0, 70.0],
     ...     "weight": [1.0] * 6,
     ... })
     >>> fit(spec, training).get_diagnostics().cohorts[0]["outcome"]
@@ -703,9 +709,15 @@ def fit(spec: ModelSpec, data: pd.DataFrame | pl.DataFrame | Any) -> FittedModel
     >>> held = fit(ModelSpec(capped), training)
     >>> held.get_diagnostics().constraints[0]["outcome"]
     {'status': 'enforced'}
-    >>> held.get_diagnostics().cohorts[0]["binding_rows"] > 0
-    True
-    >>> bool(max(held.predict(training)) <= 65.0 + 1e-9)
-    True
+    >>> held.get_diagnostics().cohorts[0]["binding_rows"]
+    1
+    >>> # Cardinal spline KKT solution with the endpoint fixed at 65. Compare at solver feasibility precision.
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(
+    ...     held.predict(training),
+    ...     [51.55296843501516, 54.119714245024724, 56.56944574321488, 60.64980855685934, 63.915203568932434, 65.0],
+    ...     atol=1e-9,
+    ...     rtol=0,
+    ... )
     """
     ...

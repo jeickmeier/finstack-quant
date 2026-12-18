@@ -9,8 +9,6 @@ use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::money::Money;
 
-#[cfg(test)]
-use super::quote_conversions::flow_times;
 use super::quote_conversions::{YieldCompounding, bond_flow_times, price_from_ytm_timed};
 
 /// Specification for yield-to-maturity calculations
@@ -134,39 +132,6 @@ fn initial_guess(
     Ok(initial_guess.clamp(-1.0, 10.0))
 }
 
-/// Solve for the yield that reprices `cashflows` to `target_price`.
-///
-/// Uses Brent's method with tolerance `1e-12` on the yield axis and at most
-/// 50 iterations, seeded by a current-yield plus pull-to-par guess.
-/// ACT/365L requires contractual coupon boundaries absent from raw dated
-/// flows; bond quote paths supply their schedule through the shared solver.
-///
-/// # Arguments
-///
-/// * `cashflows` - Dated contractual coupon and principal payments in the
-///   same currency as `spec.notional`; payments on or before `as_of` do not
-///   contribute to the solved price.
-/// * `as_of` - Valuation date from which remaining cashflow times are measured
-///   with `spec.day_count`.
-/// * `target_price` - Dirty present value in the bond currency that the yield
-///   solve must reproduce.
-/// * `spec` - Coupon, notional, day-count, payment-frequency, and compounding
-///   conventions used to discount the supplied cashflows.
-///
-/// # Returns
-///
-/// Yield to maturity as decimal.
-#[cfg(test)]
-pub(crate) fn solve_ytm(
-    cashflows: &[(Date, Money)],
-    as_of: Date,
-    target_price: Money,
-    spec: YtmPricingSpec,
-) -> Result<f64> {
-    let timed = flow_times(spec.day_count, spec.frequency, cashflows, as_of)?;
-    solve_ytm_timed(&timed, target_price, spec)
-}
-
 /// Solve bond yield with contractual coupon boundaries for ACT/365L timing.
 ///
 /// # Arguments
@@ -202,8 +167,7 @@ pub(crate) fn solve_bond_ytm(
 mod tests {
     use super::*;
     use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::market_data::traits::Discounting;
-    use time::Month;
+    use time::macros::date;
 
     #[test]
     fn act365l_fixed_and_floating_bond_yield_round_trip_uses_actual_coupons() {
@@ -215,7 +179,6 @@ mod tests {
         use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
         use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
         use finstack_quant_valuations_core::metrics::MetricId;
-        use time::macros::date;
 
         let issue = date!(2023 - 10 - 15);
         let as_of = date!(2023 - 12 - 15);
@@ -251,27 +214,65 @@ mod tests {
                     (date!(2023 - 12 - 01), 0.04),
                 ],
             ));
-        for (maturity, convention, lag, final_time, final_payment) in [
+        // Offline ACT/365L coupon worksheet. For each maturity, fixed then
+        // projected coupons: actual-date PV, 4.7% yield price (USD),
+        // Macaulay years and scaled convexity. Projection uses the 4%
+        // fixing then the ACT/365F forward curve plus 100 bp.
+        for (maturity, convention, lag, final_time, final_payment, references) in [
             (
                 date!(2025 - 04 - 15),
                 BusinessDayConvention::Unadjusted,
                 0,
-                305.0 / 366.0 + 182.0 / 365.0,
+                1.3319634703196348,
                 date!(2025 - 04 - 15),
+                [
+                    (
+                        1017.0577837643026,
+                        1012.099588110267,
+                        1.2958262080182423,
+                        0.022489914139989534,
+                    ),
+                    (
+                        1017.4951964939066,
+                        1012.5352826929243,
+                        1.2957198873338085,
+                        0.022487159128916363,
+                    ),
+                ],
             ),
             (
                 date!(2025 - 06 - 01),
                 BusinessDayConvention::Following,
                 3,
-                352.0 / 366.0 + 182.0 / 365.0,
+                1.4603787708660827,
                 date!(2025 - 06 - 05),
+                [
+                    (
+                        1011.0174715853822,
+                        1006.0796863798935,
+                        1.4242415085646898,
+                        0.02643726820853276,
+                    ),
+                    (
+                        1011.4522877482445,
+                        1006.5127894798519,
+                        1.4241351878802564,
+                        0.02643425252878849,
+                    ),
+                ],
             ),
         ] {
-            for mut cashflow_spec in [
+            for (
+                mut cashflow_spec,
+                (expected_curve_pv, expected_target, expected_duration, expected_convexity),
+            ) in [
                 CashflowSpec::fixed(0.05, frequency, DayCount::Act365L).expect("fixed spec"),
                 CashflowSpec::floating("ACT365L-FWD", 100.0, frequency, DayCount::Act365L, Some(0))
                     .expect("floating spec"),
-            ] {
+            ]
+            .into_iter()
+            .zip(references)
+            {
                 match &mut cashflow_spec {
                     CashflowSpec::Fixed(spec) => {
                         spec.schedule.business_day_convention = convention;
@@ -298,31 +299,27 @@ mod tests {
                 let timed = bond_flow_times(&bond, &flows, as_of).expect("coupon times");
                 assert_eq!(timed.last().expect("final flow").0, final_payment);
                 assert!((timed.last().expect("final flow").1 - final_time).abs() < 1e-14);
-                let discount = market.get_discount("ACT365L-DISC").expect("discount curve");
-                let expected_curve_pv = flows
-                    .iter()
-                    .filter(|(date, _)| *date > as_of)
-                    .map(|(date, amount)| {
-                        amount.amount()
-                            * discount
-                                .df_between_dates(as_of, *date)
-                                .expect("actual payment discount")
-                    })
-                    .sum::<f64>();
                 let curve_pv =
                     crate::bond::pricing::discount::price_with_oas(&bond, &market, as_of, 0.0)
                         .expect("actual-date curve price");
-                assert!((curve_pv - expected_curve_pv).abs() < 1e-10);
+                assert!(
+                    (curve_pv - expected_curve_pv).abs() < 1e-10,
+                    "{maturity}, {curve_pv}, {expected_curve_pv}, {timed:?}"
+                );
                 let yield_rate = 0.047;
                 let target = super::super::quote_conversions::price_from_ytm(
                     &bond, &flows, as_of, yield_rate,
                 )
                 .expect("bond yield price");
+                assert!(
+                    (target - expected_target).abs() < 1e-10,
+                    "{maturity}, {target}, {expected_target}, {timed:?}"
+                );
                 let solved = solve_bond_ytm(
                     &bond,
                     &flows,
                     as_of,
-                    Money::new(target, Currency::USD).expect("target"),
+                    Money::new(expected_target, Currency::USD).expect("target"),
                     YtmPricingSpec {
                         day_count: DayCount::Act365L,
                         frequency,
@@ -333,10 +330,8 @@ mod tests {
                 )
                 .expect("ACT365L yield");
                 assert!((solved - yield_rate).abs() < 1e-10);
-                let quote = super::super::settlement::QuoteDateContext::new(&bond, &market, as_of)
-                    .expect("quote context");
                 bond.instrument_pricing_overrides = InstrumentPricingOverrides::default()
-                    .with_quoted_clean_price_pct((target - quote.accrued_at_quote_date) / 10.0);
+                    .with_quoted_dirty_price_currency(expected_target);
                 let result = bond
                     .price_with_metrics(
                         &market,
@@ -351,173 +346,112 @@ mod tests {
                     )
                     .expect("schedule-aware bond metrics");
                 assert!((result.measures["ytm"] - yield_rate).abs() < 1e-10);
-                let expected_duration: f64 = timed
-                    .iter()
-                    .map(|&(_, t, amount)| {
-                        t * amount.amount() * (1.0 + yield_rate / 2.0_f64).powf(-2.0 * t)
-                    })
-                    .sum::<f64>()
-                    / target;
                 assert!((result.measures["duration_mac"] - expected_duration).abs() < 1e-12);
-                let expected_convexity = timed
-                    .iter()
-                    .map(|&(_, t, amount)| {
-                        amount.amount()
-                            * t
-                            * (t + 0.5)
-                            * (1.0 + yield_rate / 2.0_f64).powf(-2.0 * t - 2.0)
-                    })
-                    .sum::<f64>()
-                    / target
-                    / 100.0;
                 assert!((result.measures["convexity"] - expected_convexity).abs() < 1e-12);
-                let expected_zspread_price = flows
-                    .iter()
-                    .filter(|(date, _)| *date > quote.quote_date)
-                    .map(|(date, amount)| {
-                        let time = (*date - quote.quote_date).whole_days() as f64 / 365.0;
-                        let df = discount
-                            .df_between_dates(quote.quote_date, *date)
-                            .expect("zspread payment discount");
-                        let base_rate = 2.0 * (df.powf(-1.0 / (2.0 * time)) - 1.0);
-                        amount.amount()
-                            * (1.0 + (base_rate + result.measures["z_spread"]) / 2.0)
-                                .powf(-2.0 * time)
-                    })
-                    .sum::<f64>();
-                assert!((expected_zspread_price - target).abs() < 1e-7);
+                let repriced = super::super::quote_conversions::price_from_z_spread(
+                    &bond,
+                    &market,
+                    as_of,
+                    result.measures["z_spread"],
+                )
+                .expect("z-spread round trip");
+                assert!((repriced - expected_target).abs() < 1e-7);
             }
         }
-        // Raw flows have no actual coupon boundaries to select denominators.
+        // The raw date conversion cannot select ACT/365L coupon denominators.
         assert!(
-            solve_ytm(
+            super::super::quote_conversions::flow_times(
+                DayCount::Act365L,
+                frequency,
                 &[(date!(2025 - 06 - 05), notional)],
                 as_of,
-                notional,
-                YtmPricingSpec {
-                    day_count: DayCount::Act365L,
-                    frequency,
-                    notional,
-                    coupon_rate: 0.0,
-                    compounding: YieldCompounding::Street,
-                },
             )
             .is_err()
         );
     }
 
-    /// ACT/ACT ICMA needs a reference coupon period for any span that is not a
-    /// whole number of coupons. `initial_guess` measures settlement to
-    /// maturity, which is irregular unless settlement lands exactly on a coupon
-    /// date — so the seed calculation used to hard-error and take the whole YTM
-    /// solve down with it, even though the seed only picks Brent's starting point.
-    ///
-    /// Fixed by inferring the reference coupon period from the cashflow
-    /// schedule (`icma_reference_period`) and threading it through the
-    /// day-count context in both `price_from_ytm_compounded_params` and the
-    /// solver's seed/zero-coupon paths, so ISMA spans resolve on the
-    /// quasi-coupon grid.
     #[test]
     fn ytm_solves_for_an_act_act_icma_bond_settling_off_a_coupon_date() {
-        // Semi-annual Jan/Jul coupons; settlement deliberately mid-period.
-        let as_of = Date::from_calendar_date(2025, Month::March, 17).expect("valid date");
-        let notional = Money::from((1000_i64, Currency::USD));
-        let coupon_rate = 0.0425;
-        let mut cashflows = vec![];
-        for (year, month) in [
-            (2025, Month::July),
-            (2026, Month::January),
-            (2026, Month::July),
-            (2027, Month::January),
-        ] {
-            cashflows.push((
-                Date::from_calendar_date(year, month, 15).expect("valid date"),
-                Money::new(21.25, Currency::USD).expect("valid money fixture"),
-            ));
-        }
-        cashflows.push((
-            Date::from_calendar_date(2027, Month::July, 15).expect("valid date"),
-            Money::new(1021.25, Currency::USD).expect("valid money fixture"),
-        ));
+        use crate::bond::{Bond, CashflowSpec};
+        use finstack_quant_core::market_data::context::MarketContext;
 
-        let ytm = solve_ytm(
-            &cashflows,
+        let as_of = date!(2025 - 03 - 17);
+        let notional = Money::from((1000_i64, Currency::USD));
+        let frequency = Tenor::semi_annual();
+        let bond = Bond::builder()
+            .id("ICMA-STREET".into())
+            .notional(notional)
+            .issue_date(date!(2025 - 01 - 15))
+            .maturity(date!(2027 - 07 - 15))
+            .cashflow_spec(CashflowSpec::fixed(0.0425, frequency, DayCount::ActActIsma).unwrap())
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+            .discount_curve_id("USD-OIS".into())
+            .attributes(Default::default())
+            .build()
+            .unwrap();
+        let flows = bond
+            .pricing_dated_cashflows(&MarketContext::new(), as_of)
+            .unwrap();
+        let ytm = solve_bond_ytm(
+            &bond,
+            &flows,
             as_of,
             notional,
             YtmPricingSpec {
                 day_count: DayCount::ActActIsma,
                 notional,
-                coupon_rate,
+                coupon_rate: 0.0425,
                 compounding: YieldCompounding::Street,
-                frequency: Tenor::semi_annual(),
+                frequency,
             },
         )
-        .expect("ACT/ACT ICMA must not fail merely because settlement is mid-coupon");
-
-        // Priced at par, so the solved yield sits near the coupon.
-        assert!(
-            (ytm - coupon_rate).abs() < 0.02,
-            "expected a yield near the {coupon_rate} coupon, got {ytm}"
-        );
+        .expect("mid-period ICMA settlement");
+        // Offline bisection for USD 1,000 dirty, five 21.25 coupons and par
+        // redemption, with 120 of 181 days remaining to the first coupon.
+        assert!((ytm - 0.04574886702420877).abs() < 1e-12);
     }
+
+    // ACT/365F from 2025-01-01, including the 2028 leap day.
+    fn annual_flows() -> [(Date, f64, Money); 5] {
+        let coupon = Money::from((50_i64, Currency::USD));
+        [
+            (date!(2026 - 01 - 01), 1.0, coupon),
+            (date!(2027 - 01 - 01), 2.0, coupon),
+            (date!(2028 - 01 - 01), 3.0, coupon),
+            (date!(2029 - 01 - 01), 4.002739726027397, coupon),
+            (
+                date!(2030 - 01 - 01),
+                5.002739726027397,
+                Money::from((1050_i64, Currency::USD)),
+            ),
+        ]
+    }
+
     #[test]
     fn test_ytm_solver_par_bond() {
-        let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
-        let _maturity = Date::from_calendar_date(2030, Month::January, 1).expect("valid date");
         let notional = Money::from((1000_i64, Currency::USD));
-        let coupon_rate = 0.05;
-        let mut cashflows = vec![];
-        for year in 1..=5 {
-            let date =
-                Date::from_calendar_date(2025 + year, Month::January, 1).expect("valid date");
-            if year < 5 {
-                cashflows.push((date, Money::from((50_i64, Currency::USD))));
-            } else {
-                cashflows.push((date, Money::from((1050_i64, Currency::USD))));
-            }
-        }
-        let ytm = solve_ytm(
-            &cashflows,
-            as_of,
+        let ytm = solve_ytm_timed(
+            &annual_flows(),
             notional,
             YtmPricingSpec {
                 day_count: DayCount::Act365F,
                 notional,
-                coupon_rate,
+                coupon_rate: 0.05,
                 compounding: YieldCompounding::Street,
                 frequency: Tenor::annual(),
             },
         )
         .expect("should succeed");
-        assert!((ytm - coupon_rate).abs() < 1e-4);
+        // Offline bisection of the annual 5% cashflows at par.
+        assert!((ytm - 0.049973343466978126).abs() < 1e-12);
     }
 
-    /// Item 6 regression: when `price_from_ytm_compounded_params` fails (only
-    /// possible in the deep-negative-yield regime, where the price diverges to
-    /// `+infinity`), the solver must not "converge" to a fake yield off the
-    /// back of a `sign(y)`-flipped residual. A target price unreachable by any
-    /// valid yield must surface as an explicit `Err`.
+    /// An invalid compounding base during bracketing must not create a fake root.
     #[test]
     fn ytm_unreachable_target_does_not_return_fake_yield() {
-        let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
-        let mut cashflows = vec![];
-        for year in 1..=5 {
-            let date =
-                Date::from_calendar_date(2025 + year, Month::January, 1).expect("valid date");
-            let amt = if year < 5 { 50.0 } else { 1050.0 };
-            cashflows.push((
-                date,
-                Money::new(amt, Currency::USD).expect("valid money fixture"),
-            ));
-        }
         let notional = Money::from((1000_i64, Currency::USD));
-
-        // A target far above the largest attainable price: the sum of the
-        // undiscounted cashflows is 1250, so a $5,000,000 target can only be
-        // "solved" by a non-physical deeply negative yield.
-        let result = solve_ytm(
-            &cashflows,
-            as_of,
+        let result = solve_ytm_timed(
+            &annual_flows(),
             Money::from((5_000_000_i64, Currency::USD)),
             YtmPricingSpec {
                 day_count: DayCount::Act365F,
@@ -537,14 +471,12 @@ mod tests {
 
     #[test]
     fn test_zcb_ytm_honors_street_compounding() {
-        let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
-        let maturity = Date::from_calendar_date(2027, Month::January, 1).expect("valid date");
-        let cashflows = vec![(maturity, Money::from((1000_i64, Currency::USD)))];
+        let maturity = date!(2027 - 01 - 01);
+        let cashflows = [(maturity, 2.0, Money::from((1000_i64, Currency::USD)))];
         let target_price = Money::from((900_i64, Currency::USD));
 
-        let ytm = solve_ytm(
+        let ytm = solve_ytm_timed(
             &cashflows,
-            as_of,
             target_price,
             YtmPricingSpec {
                 day_count: DayCount::Act365F,
@@ -556,22 +488,18 @@ mod tests {
         )
         .expect("should solve");
 
-        let m = 2.0_f64;
-        let years = 2.0_f64;
-        let expected = m * ((1000.0_f64 / 900.0_f64).powf(1.0 / (m * years)) - 1.0);
+        let expected = 0.053380192160681794;
         assert!((ytm - expected).abs() < 1e-12);
     }
 
     #[test]
     fn test_zcb_ytm_honors_moosmuller_simple_first_period() {
-        let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
-        let maturity = Date::from_calendar_date(2027, Month::January, 1).expect("valid date");
-        let cashflows = vec![(maturity, Money::from((1000_i64, Currency::USD)))];
+        let maturity = date!(2027 - 01 - 01);
+        let cashflows = [(maturity, 2.0, Money::from((1000_i64, Currency::USD)))];
         let target_price = Money::from((900_i64, Currency::USD));
 
-        let ytm = solve_ytm(
+        let ytm = solve_ytm_timed(
             &cashflows,
-            as_of,
             target_price,
             YtmPricingSpec {
                 day_count: DayCount::Act365F,
@@ -583,8 +511,7 @@ mod tests {
         )
         .expect("should solve");
 
-        let years = 2.0_f64;
-        let expected = (1000.0_f64 / 900.0_f64 - 1.0) / years;
+        let expected = 0.05555555555555555;
         assert!((ytm - expected).abs() < 1e-12);
     }
 }

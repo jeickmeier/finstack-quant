@@ -11,6 +11,7 @@ import sys
 from typing import Any
 
 from finstack_quant import econ
+from finstack_quant.core.math import stats
 
 type _Value = dict[str, _Value] | list[_Value] | float | int | bool | str | None
 
@@ -56,12 +57,12 @@ def _reshape(name: str, args: list[Any]) -> None:
 
 
 def _joint_mean(rows: list[list[float]]) -> dict[str, float]:
-    """Replay the two statistics in econ_finance.mjs in the same summation order."""
-    x = xy = 0.0
-    for first, second in rows:
-        x += first
-        xy += first * second
-    return {"x": x / len(rows), "xy": xy / len(rows)}
+    """Use the same production statistic on the supplied x and xy columns."""
+    x = stats.mean([row[0] for row in rows])
+    xy = stats.mean([row[1] for row in rows])
+    if x is None or xy is None:
+        raise ValueError("Empty resampled panel")
+    return {"x": x, "xy": xy}
 
 
 def _compare(actual: _Value, expected: _Value, path: str) -> float:
@@ -95,7 +96,7 @@ def main() -> None:
         _reshape(name, args)
         if name == "metric_test" and args[2] == "mean":
             # JSON carries the name of the shared test statistic, never executable code.
-            args[2] = lambda values: sum(values) / len(values)
+            args[2] = stats.mean
         if name == "joint_metric_test":
             args[1] = {"joint_mean": _joint_mean, "joint_scalar": lambda rows: _joint_mean(rows)["xy"]}[args[1]]
         result = operations[name](*args)

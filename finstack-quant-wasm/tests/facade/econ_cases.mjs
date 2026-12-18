@@ -1,3 +1,4 @@
+import { core } from '../../index.js';
 // The same public facade checks run in Node and the browser, with no host shims.
 function equal(actual, expected) {
   if (actual !== expected) throw new Error(`Expected ${expected}, got ${actual}`);
@@ -31,7 +32,7 @@ const y = [0, 0, 2, 3, 5];
 // The recorder identifies this callback by reference for the Python replay.
 export function mean(sample) {
   equal(sample instanceof Float64Array, true);
-  return sample.reduce((sum, value) => sum + value, 0) / sample.length;
+  return core.mean(sample);
 }
 
 function quarterlySlot(origin, horizon) {
@@ -112,9 +113,11 @@ export const econCases = {
   },
 
   'promoted forecasting kernels compose and validate schemas'(econ) {
-    const x = Array.from({ length: 12 }, (_, t) => [(t * 3 + 1) % 7]);
-    const y = Array.from({ length: 12 }, (_, t) => 1 + 0.4 * (t % 5) + 0.5 * x[t][0]);
-    const periods = Array.from({ length: 12 }, (_, t) => t);
+    // NumPy least squares on the 11 lagged responses, with a constant
+    // and contemporaneous orders. Forecast with lagged output 5 and orders 4.
+    const x = [[1], [4], [0], [3], [6], [2], [5], [1], [4], [0], [3], [6]];
+    const y = [1.5, 3.4, 1.8, 3.7, 5.6, 2, 3.9, 2.3, 4.2, 2.6, 2.5, 4.4];
+    const periods = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
     const ardlSpec = {
       names: ['orders'],
       orders: [{ p: 1, q: 0 }],
@@ -122,6 +125,7 @@ export const econCases = {
     };
     const fit = econ.ardl(x, y, periods, ardlSpec);
     equal(fit.order.p, 1);
+    vector(fit.coefficients, [1.87370084786858, -0.008579642217, 0.4728443731681]);
     equal(econ.schema.validate('ardl_spec.schema.json', ardlSpec).length, 0);
     equal(econ.schema.validate('ardl_fit.schema.json', fit).length, 0);
     rejects('invalid_type', () => econ.ardl(x, [1, undefined, ...y.slice(2)], periods, ardlSpec));
@@ -137,29 +141,38 @@ export const econCases = {
     };
     const pred = econ.predictArdl(fit, predSpec);
     vector(pred.periods, [12]);
-    equal(pred.mean.length, 1);
+    vector(pred.mean, [3.7221801294559453]);
     equal(econ.schema.validate('ardl_prediction_spec.schema.json', predSpec).length, 0);
     equal(econ.schema.validate('ardl_prediction.schema.json', pred).length, 0);
 
-    const releases = Array.from({ length: 9 }, (_, p) => {
-      const m1 = ((3 * p + 2) % 7) + 1;
-      return {
-        id: `q-${p}`,
-        entity: 'macro',
-        name: 'output',
-        period: p,
-        period_end: p * 90,
-        available: p * 90 + 10,
-        value: 1.5 + 0.3 * m1 + 0.2 * (p % 4),
-      };
-    });
-    const monthly = Array.from({ length: 9 }, (_, p) => ({
-      id: `ord-${p}-1`,
+    // Period, quarter end, release date, output, first-month order date, orders.
+    const vintages = [
+      [0, 0, 10, 2.4, -40, 3],
+      [1, 90, 100, 3.5, 50, 6],
+      [2, 180, 190, 2.5, 140, 2],
+      [3, 270, 280, 3.6, 230, 5],
+      [4, 360, 370, 1.8, 320, 1],
+      [5, 450, 460, 2.9, 410, 4],
+      [6, 540, 550, 4, 500, 7],
+      [7, 630, 640, 3, 590, 3],
+      [8, 720, 730, 3.3, 680, 6],
+    ];
+    const releases = vintages.map(([period, period_end, available, value]) => ({
+      id: `q-${period}`,
+      entity: 'macro',
+      name: 'output',
+      period,
+      period_end,
+      available,
+      value,
+    }));
+    const monthly = vintages.map(([period, , , , available, value]) => ({
+      id: `ord-${period}-1`,
       name: 'orders',
-      period: p,
+      period,
       month: 1,
-      available: p * 90 - 40,
-      value: ((3 * p + 2) % 7) + 1,
+      available,
+      value,
     }));
     const nowcastSpec = {
       entity: 'macro',
@@ -169,7 +182,7 @@ export const econCases = {
       rules: [
         { target: 'output', indicator: 'orders', aggregation: 'sum', weights: null, growth: false },
       ],
-      calendar: Array.from({ length: 9 }, (_, p) => ({ period: p, period_end: p * 90 })),
+      calendar: vintages.map(([period, period_end]) => ({ period, period_end })),
       first: 8,
       last: 8,
       period_end: 720,
@@ -180,7 +193,9 @@ export const econCases = {
       min_errors: 2,
     };
     const nowcastFit = econ.nowcast(nowcastSpec);
-    equal(nowcastFit.means.length, 1);
+    // Output in periods 1-7 regressed on prior output and current orders by
+    // NumPy least squares. At cutoff 710, the new predictor row is [1,3,6].
+    vector(nowcastFit.means, [3.7686113188731]);
     equal(nowcastFit.rows[0].period, 8);
     equal(econ.schema.validate('nowcast_spec.schema.json', nowcastSpec).length, 0);
     equal(econ.schema.validate('nowcast_fit.schema.json', nowcastFit).length, 0);
@@ -210,6 +225,10 @@ export const econCases = {
     };
     const varFit = econ.conditionalVar(varSpec);
     equal(varFit.paths.length, 2);
+    // OLS orders on a constant and own lag, then a -0.5 index point shock.
+    equal(varFit.paths[0].first, 11);
+    vector(varFit.paths[0].mean.flat(), [6, 1.5448430493273548]);
+    vector(varFit.paths[1].mean.flat(), [6, 1.0448430493273548]);
     equal(econ.schema.validate('conditional_var_spec.schema.json', varSpec).length, 0);
     equal(econ.schema.validate('conditional_var_fit.schema.json', varFit).length, 0);
 
@@ -353,6 +372,11 @@ export const econCases = {
   'named forecast models, reversed losses and exact calendar overlap'(econ) {
     const models = ['peer median', 'AR(1)'];
     const values = [3, 5, 2, 8, 7, 4, 6, 9];
+    // Forecast inputs fixed independently of the observed release vector.
+    const predictions = [
+      [2, 5, 3, 7, 7, 5, 5, 9],
+      [2, 5, 3, 10, 6, 4, 7, 11],
+    ];
     const schedule = values.map((_, i) => quarterlySlot(i + 1, 2));
     const spec = {
       as_of: 1000,
@@ -360,15 +384,15 @@ export const econCases = {
       schedule,
       loss: 'squared',
       bootstrap: { seed: 83, replications: 20, block_length: 3 },
-      forecasts: values.flatMap((actual, i) =>
+      forecasts: schedule.flatMap((slot, i) =>
         models.map((model, j) => ({
-          schedule_id: schedule[i].id,
-          issued: schedule[i].cutoff,
+          schedule_id: slot.id,
+          issued: slot.cutoff,
           base_period: i,
           base_id: `cash-${i}-0`,
           steps: 3,
           model,
-          value: actual + (j ? (i % 4) - 1 : (i % 3) - 1),
+          value: predictions[j][i],
         }))
       ),
       actuals: [
@@ -381,21 +405,25 @@ export const econCases = {
     equal(group.horizon, 2);
     equal(group.tested_depth, 3);
     vector(group.lag_pairs, [8, 7, 6]);
-    equal(Number.isFinite(group.scores['peer median'].calibration.p_value), true);
+    close(group.scores['peer median'].calibration.p_value, 0.2599577031628767);
     const [pair] = group.comparisons;
     equal(pair.first, models[0]);
     equal(pair.second, models[1]);
     equal(pair.adjustment, 'hln');
-    close(pair.mean_difference, (5 - 12) / 8);
+    close(pair.mean_difference, -0.875);
     // The depth-three Bartlett covariance is 139/96. The squared HLN factor is 30/64.
-    close(pair.statistic, -Math.sqrt(2205 / 1112));
+    close(pair.statistic, -1.4081596745627778);
+    close(pair.p_value, 0.2019124135360132); // Two-sided Student, 7 df.
+
     const [block] = evaluation.cohorts[0].comparisons;
-    close(block.mean_difference, pair.mean_difference);
-    equal(Number.isFinite(block.lower) && block.lower <= block.upper, true);
+    // NumPy PCG64 stream zero. R-7 percentiles on 20 contiguous block draws.
+    close(block.mean_difference, -0.875);
+    close(block.lower, -1.071875);
+    close(block.upper, 0.065625);
     const reversed = econ.evaluateForecasts({ ...spec, models: [...models].reverse() });
     const [reverse] = reversed.summaries[0].comparisons;
-    close(reverse.statistic, -pair.statistic);
-    close(reverse.p_value, pair.p_value);
+    close(reverse.statistic, 1.4081596745627778);
+    close(reverse.p_value, 0.2019124135360132);
     for (const base of [
       { base_period: null, base_id: null, steps: 3 },
       { base_period: 0, base_id: 'cash-0-0', steps: 4 },
@@ -410,7 +438,7 @@ export const econCases = {
       const descriptive = report.summaries[0];
       equal(descriptive.tested_depth, null);
       equal(typeof descriptive.inference_unavailable, 'string');
-      close(descriptive.comparisons[0].mean_difference, pair.mean_difference);
+      close(descriptive.comparisons[0].mean_difference, -0.875);
       equal(descriptive.comparisons[0].p_value, null);
       equal(descriptive.scores['peer median'].calibration.p_value, null);
       const cohort = report.cohorts[0].comparisons[0];
@@ -526,7 +554,7 @@ export const econCases = {
         segment: label,
         vintage: label,
         grade: label,
-        probability: (index + 1) / 5,
+        probability: [0.2, 0.4, 0.6, 0.8][index],
         policy_flag: false,
         event_date: '2025-01-11',
       })),
@@ -537,8 +565,8 @@ export const econCases = {
       const saved = JSON.parse(JSON.stringify(group));
       for (const [index, label] of labels.entries()) {
         equal(Object.hasOwn(group, label), true);
-        close(group[label].expected, (index + 1) / 5);
-        close(saved[label].expected, (index + 1) / 5);
+        close(group[label].expected, [0.2, 0.4, 0.6, 0.8][index]);
+        close(saved[label].expected, [0.2, 0.4, 0.6, 0.8][index]);
       }
     }
   },
@@ -550,10 +578,11 @@ export const econCases = {
     equal(fit.names.join(','), 'intercept,signal');
     equal(fit.n_obs, 8);
     equal(fit.ridge, 0);
-    vector(fit.coefficients, [-Math.log(3), 2 * Math.log(3)]);
-    vector(fit.std_errors, [Math.sqrt(4 / 3), Math.sqrt(8 / 3)]);
+    // Saturated binomial log odds and inverse Fisher information for two groups of four.
+    vector(fit.coefficients, [-1.0986122886681098, 2.1972245773362196]);
+    vector(fit.std_errors, [1.1547005383792515, 1.632993161855452]);
     vector(fit.probabilities, [0.25, 0.25, 0.25, 0.25, 0.75, 0.75, 0.75, 0.75]);
-    close(fit.log_likelihood, 2 * Math.log(0.25) + 6 * Math.log(0.75));
+    close(fit.log_likelihood, -4.498681156950466);
     equal(econ.schema.validate('logit_spec.schema.json', spec).length, 0);
     equal(econ.schema.validate('logit_fit.schema.json', fit).length, 0);
 
@@ -568,7 +597,7 @@ export const econCases = {
     rejects('validation', () => econ.predictLogit({ ...fit, coefficients: [] }, [1], spec.names));
 
     const constant = econ.logit([], [0, 1, 1, 1], { names: [], intercept: true });
-    vector(constant.coefficients, [Math.log(3)]);
+    vector(constant.coefficients, [1.0986122886681098]);
     vector(econ.predictLogit(constant, [], []), [0.75]);
     rejects('validation', () => econ.predictLogit(constant, [[], []], []));
   },
@@ -585,10 +614,10 @@ export const econCases = {
     rejects('validation', () => econ.logit(signal, [0, 1, 1, 0], { ...spec, ridge: -1 }));
 
     // At slope log(3), the summed likelihood score and the penalty derivative are both 1.
-    const fit = econ.logit(signal, outcomes, { ...spec, ridge: 1 / Math.log(3) });
-    vector(fit.coefficients, [0, Math.log(3)]);
+    const fit = econ.logit(signal, outcomes, { ...spec, ridge: 0.9102392266268374 });
+    vector(fit.coefficients, [0, 1.0986122886681098]);
     vector(fit.probabilities, [0.25, 0.25, 0.75, 0.75]);
-    close(fit.log_likelihood, 4 * Math.log(0.75));
+    close(fit.log_likelihood, -1.1507282898071236);
     equal(fit.std_errors, null);
     equal(econ.schema.validate('logit_fit.schema.json', fit).length, 0);
   },
@@ -627,9 +656,11 @@ export const econCases = {
   },
 
   'Huber weights, stored predictions and issuer bootstrap'(econ) {
-    const signal = Array.from({ length: 16 }, (_, i) => i % 4);
-    const clusters = signal.map((_, i) => Math.floor(i / 4));
-    const outcomes = signal.map((v, i) => 1 + 2 * v + [1, -1, -1, 1][v] + (clusters[i] - 1.5) / 5);
+    const signal = [0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3];
+    const clusters = [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3];
+    const outcomes = [
+      1.7, 1.7, 3.7, 7.7, 1.9, 1.9, 3.9, 7.9, 2.1, 2.1, 4.1, 8.1, 2.3, 2.3, 4.3, 8.3,
+    ];
     const spec = {
       names: ['x'],
       intercept: true,
@@ -656,8 +687,9 @@ export const econCases = {
     vector(forecast, [5, -1]);
     const clipped = econ.robust([], [-100, -2, -1, 1, 2, 100], { names: [], intercept: true });
     vector(econ.predictRobust(clipped, [], []), [0]);
-    close(clipped.weights[0], (1.345 * clipped.scale) / 100);
-    close(clipped.weights[2], 1);
+    // Median absolute residual 2, normal consistency factor and Huber cutoff 1.345.
+    close(clipped.scale, 2.965204437011204);
+    vector(clipped.weights, [0.03988199967780069, 1, 1, 1, 1, 0.03988199967780069]);
     rejects('validation', () => econ.robust(signal, outcomes, { ...spec, tuning: 0 }));
     rejects('validation', () =>
       econ.robust(signal, outcomes, { ...spec, bootstrap: { seed: 2, clusters: [1] } })
@@ -674,12 +706,12 @@ export const econCases = {
     ];
     const fit = econ.pca(observations, spec);
     equal(fit.rank, 1);
-    vector(fit.singular_values, [Math.sqrt(10)]);
+    vector(fit.singular_values, [3.1622776601683795]);
     vector(fit.eigenvalues, [5]);
     vector(fit.explained_variance, [1]);
     const saved = JSON.parse(JSON.stringify(fit));
     const projected = econ.projectPca(saved, new Float64Array([2, 4, -3, -6]), spec.names);
-    vector(projected.flat(), [2 * Math.sqrt(5), -3 * Math.sqrt(5)]);
+    vector(projected.flat(), [4.47213595499958, -6.708203932499369]);
     vector(econ.reconstructPca(saved, projected).flat(), [2, 4, -3, -6]);
     equal(econ.schema.validate('pca_spec.schema.json', spec).length, 0);
     equal(econ.schema.validate('pca_fit.schema.json', fit).length, 0);
@@ -689,7 +721,7 @@ export const econCases = {
       threshold: 0.95,
     });
     vector(scaled.scales, [1, 2]);
-    vector(econ.projectPca(scaled, [[12, 8]], spec.names)[0], [2 * Math.SQRT2]);
+    vector(econ.projectPca(scaled, [[12, 8]], spec.names)[0], [2.8284271247461903]);
     vector(econ.reconstructPca(scaled, [0]).flat(), [10, 4]);
     rejects('validation', () => econ.pca(observations, { ...spec, threshold: 0.8 }));
     rejects('validation', () => econ.pca([[0, 0], [1], [2, 2, 3]], spec));
@@ -735,11 +767,9 @@ export const econCases = {
       order.map((i) => y[i]),
       linearSpec
     );
-    vector(reordered.coefficients, result.coefficients);
-    vector(
-      reordered.residuals,
-      order.map((i) => result.residuals[i])
-    );
+    vector(result.residuals, [0.6, -0.7, 0, -0.3, 0.4]);
+    vector(reordered.coefficients, [2, 1.3]);
+    vector(reordered.residuals, [-0.3, -0.7, 0.4, 0.6, 0]);
     equal(econ.schema.validate('linear_fit.schema.json', result).length, 0);
     equal(econ.schema.validate('linear_spec.schema.json', linearSpec).length, 0);
   },
@@ -755,7 +785,8 @@ export const econCases = {
     });
     equal(econ.schema.validate('linear_fit.schema.json', fit).length, 0);
     vector(fit.coefficients, [0, 10]);
-    close(fit.std_errors[0], Math.sqrt(fit.covariance[0][0]));
+    close(fit.std_errors[0], 0);
+    close(fit.covariance[0][0], 0);
     equal(
       fit.warnings.some((warning) => warning.includes('flag')),
       true
@@ -774,12 +805,13 @@ export const econCases = {
     const fit = econ.linear(x, y, { ...linearSpec, level: 0.9 });
     const prediction = econ.predict(fit, [[0], [1]], ['x']);
     vector(prediction.mean, [2, 3.3]);
-    vector(prediction.std_errors, [Math.sqrt(0.044), Math.sqrt(0.0386)]);
-    close(prediction.lower[0], fit.lower[0]);
-    close(prediction.upper[0], fit.upper[0]);
+    // OLS HC0 sandwich and Student critical 2.3533634348 (3 df).
+    vector(prediction.std_errors, [0.20976176963403032, 0.196468827043885]);
+    vector(prediction.lower, [1.5063543213239494, 2.837637446356517]);
+    vector(prediction.upper, [2.493645678676051, 3.7623625536434826]);
     equal(prediction.level, 0.9);
     equal(econ.schema.validate('prediction.schema.json', prediction).length, 0);
-    vector(econ.predict(fit, new Float64Array([0, 1]), ['x']).mean, prediction.mean);
+    vector(econ.predict(fit, new Float64Array([0, 1]), ['x']).mean, [2, 3.3]);
     const { columns } = econ.coefficientTable(fit);
     equal(
       columns.map((column) => column.name).join(','),
@@ -805,23 +837,27 @@ export const econCases = {
   },
 
   'weights, cluster correction and integer codes'(econ) {
-    const weights = [1, 1, 2, 2, 3];
-    const wls = (scale) =>
-      econ.linear(x, y, {
-        ...linearSpec,
-        covariance: 'hc3',
-        weights: weights.map((w) => scale * w),
-      });
-    const weighted = wls(1);
-    equal(weighted.weighted, true);
-    vector(wls(9).coefficients, weighted.coefficients);
-    vector(wls(9).covariance.flat(), weighted.covariance.flat());
+    // NumPy pseudoinverse on the whitened design with leave-one-out HC3 residuals.
+    for (const weights of [
+      [1, 1, 2, 2, 3],
+      [9, 9, 18, 18, 27],
+    ]) {
+      const weighted = econ.linear(x, y, { ...linearSpec, covariance: 'hc3', weights });
+      equal(weighted.weighted, true);
+      vector(weighted.coefficients, [2.020547945205479, 1.3630136986301364]);
+      vector(
+        weighted.covariance.flat(),
+        [0.14181988419769725, -0.0353673596478385, -0.0353673596478385, 0.11838657295390095]
+      );
+    }
     const clustered = { ...linearSpec, covariance: 'cr1', clusters: [-2, -2, 5, 5, 8] };
     const fit = econ.linear(x, y, clustered);
     equal(fit.cluster_count, 3);
     equal(fit.reference_df, 2);
     const raw = econ.linear(x, y, { ...clustered, covariance: 'cr0' });
-    close(fit.covariance[1][1], 2 * raw.covariance[1][1]);
+    // Grouped score sandwich with three clusters and two fitted coefficients.
+    vector(fit.covariance.flat(), [0.0208, 0.0184, 0.0184, 0.0196]);
+    vector(raw.covariance.flat(), [0.0104, 0.0092, 0.0092, 0.0098]);
     for (const bad of [1.2, 2 ** 31, true]) {
       rejects('validation', () => econ.linear(x, y, { ...clustered, clusters: [bad, 1, 2, 2, 3] }));
     }
@@ -845,7 +881,7 @@ export const econCases = {
     equal(raw.other_cluster_count, 2);
     equal(raw.intersection_count, 4);
     const corrected = econ.linear([], responses, { ...spec, covariance: 'cr1_two_way' });
-    close(corrected.covariance[0][0], 2 / 3);
+    close(corrected.covariance[0][0], 0.6666666666666666);
     rejects('validation', () => econ.linear([], responses, { ...spec, other_clusters: [1, 2] }));
     const panel = {
       entities: [10, 10, 10, 20, 20, 20],
@@ -860,7 +896,7 @@ export const econCases = {
     });
     equal(fe.fit.other_cluster_count, 3);
     equal(fe.fit.intersection_count, 6);
-    close(fe.fit.covariance[0][0], 1 / 36);
+    close(fe.fit.covariance[0][0], 0.027777777777777776);
     equal(fe.entities.length, 6);
     equal(fe.periods[3], 1);
     equal(fe.residual_tolerances.length, 6);
@@ -869,17 +905,32 @@ export const econCases = {
     equal(report.excluded_pairs, 0);
     equal(report.pairs[0].overlap, 3);
     close(report.mean_correlation, 1);
-    close(report.cd, Math.sqrt(3));
+    close(report.cd, 1.7320508075688772);
     close(report.p_value, 0.0832645166635504);
     equal(econ.schema.validate('panel_dependence.schema.json', report).length, 0);
     rejects('validation', () => econ.panelDependence({ ...fe, periods: [1, 2] }));
     rejects('invalid_type', () => econ.panelDependence(null));
-    const x = Array.from({ length: 33 }, (_, i) => (i % 3) + 1);
-    for (const scale of [1, 10]) {
-      const y = [...x.slice(0, 30), 2, 0, 4].map((v) => v * scale);
+    const x = [
+      1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1,
+      2, 3,
+    ];
+    const entities = [
+      0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 7, 7, 7, 8, 8, 8, 9, 9, 9, 10,
+      10, 10,
+    ];
+    for (const y of [
+      [
+        1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 2,
+        0, 4,
+      ],
+      [
+        10, 20, 30, 10, 20, 30, 10, 20, 30, 10, 20, 30, 10, 20, 30, 10, 20, 30, 10, 20, 30, 10, 20,
+        30, 10, 20, 30, 10, 20, 30, 20, 0, 40,
+      ],
+    ]) {
       const mixed = econ.fixedEffects(x, y, {
         panel: {
-          entities: x.map((_, i) => Math.floor(i / 3)),
+          entities,
           periods: x,
           time_effects: false,
         },
@@ -923,14 +974,13 @@ export const econCases = {
   },
 
   'within regression, two-stage least squares and Anderson–Rubin'(econ) {
-    const entities = Array.from({ length: 12 }, (_, i) => Math.floor(i / 3));
-    const periods = entities.map((_, i) => i % 3);
+    const entities = [0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3];
+    const periods = [0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2];
     const panel = { entities, periods, time_effects: true };
-    const z = entities.map((unit, i) => (unit < 2 ? 1 : -1) * (periods[i] - 1));
-    const u = entities.map((unit, i) => (unit % 2 === 0 ? 1 : -1) * (periods[i] - 1));
-    const d = z.map((v, i) => v + u[i]);
-    const response = d.map((v, i) => 3 * v + 2 * u[i]);
-    const levels = response.map((v, i) => v + entities[i] + periods[i]);
+    const z = [-1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0, -1];
+    const d = [-2, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, -2];
+    const response = [-8, 0, 8, 2, 0, -2, -2, 0, 2, 8, 0, -8];
+    const levels = [-8, 1, 10, 3, 2, 1, 0, 3, 6, 11, 4, -3];
     const fe = { panel, names: ['treatment'], covariance: 'cr1', level: 0.95 };
     const within = econ.fixedEffects(d, levels, fe);
     close(within.fit.coefficients[0], 4);
@@ -979,9 +1029,8 @@ export const econCases = {
     const entities = Array.from({ length: 12 }, (_, i) => Math.floor(i / 4));
     const periods = entities.map((_, i) => 1 + (i % 4));
     const spec = { entities, periods, level: 0.95 };
-    const effects = [0, 2, 4, 6, 0, 0, 10, 12, 0, 0, 0, 0];
-    const treated = effects.map((v) => v !== 0);
-    const outcomes = effects.map((v, i) => v + entities[i] + periods[i]);
+    const treated = [false, true, true, true, false, false, true, true, false, false, false, false];
+    const outcomes = [1, 4, 7, 10, 2, 3, 14, 17, 3, 4, 5, 6];
     const fit = econ.did(outcomes, treated, spec);
     vector(
       fit.events.filter((e) => e.event_time >= 0).map((e) => e.effect.estimate),
@@ -992,7 +1041,7 @@ export const econCases = {
     equal(fit.simple.lower, null);
     equal(fit.simple.upper, null);
     equal(fit.simple.unavailable.includes('control'), true);
-    close(fit.covariance.at(-1).at(-1), 2 * 1.68 ** 2);
+    close(fit.covariance.at(-1).at(-1), 5.6448);
     const reference = fit.events.find((e) => e.event_time === -1).effect;
     equal(reference.std_error, 0);
     equal(reference.unavailable, null);
@@ -1009,19 +1058,27 @@ export const econCases = {
   },
 
   'sharp and fuzzy score cutoffs'(econ) {
-    const scores = Array.from({ length: 36 }, (_, i) => Math.floor(i / 4) - 4);
-    const takeup = scores.map((s, i) => Number(i % 4 < (s < 0 ? 1 : 3)));
+    const scores = [
+      -4, -4, -4, -4, -3, -3, -3, -3, -2, -2, -2, -2, -1, -1, -1, -1, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2,
+      2, 2, 3, 3, 3, 3, 4, 4, 4, 4,
+    ];
+    const takeup = [
+      1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1,
+      0, 1, 1, 1, 0,
+    ];
+    const sharpOutcome = [
+      -7, -7, -7, -7, -5, -5, -5, -5, -3, -3, -3, -3, -1, -1, -1, -1, 6, 6, 6, 6, 8, 8, 8, 8, 10,
+      10, 10, 10, 12, 12, 12, 12, 14, 14, 14, 14,
+    ];
+    const outcome = [
+      -3, -7, -7, -7, -1, -5, -5, -5, 1, -3, -3, -3, 3, -1, -1, -1, 5, 5, 5, 1, 7, 7, 7, 3, 9, 9, 9,
+      5, 11, 11, 11, 7, 13, 13, 13, 9,
+    ];
     const spec = { cutoff: 0, bandwidth: 5, bias_bandwidth: 5, level: 0.95 };
-    const sharp = econ.rd(
-      scores,
-      scores.map((s) => 1 + 2 * s + 5 * Number(s >= 0)),
-      null,
-      spec
-    );
+    const sharp = econ.rd(scores, sharpOutcome, null, spec);
     close(sharp.estimate, 5);
     close(sharp.bias_corrected, 5);
     equal(sharp.n_right, 20);
-    const outcome = scores.map((s, i) => 1 + 2 * s + 4 * takeup[i]);
     const fuzzy = econ.rd(scores, outcome, takeup, spec);
     close(fuzzy.outcome_jump, 2);
     close(fuzzy.treatment_jump, 0.5);
@@ -1065,12 +1122,14 @@ export const econCases = {
     vector(model.coefficients, [1.25, 0.25]);
     vector(model.forecasts, [2, 1.75]);
     vector(model.fevd, [1, 1]);
-    equal(model.irf.length, 3);
-    close(model.irf[1], 0.25 * model.irf[0]);
-    close(model.forecast_covariance[0], model.covariance[0]);
-    for (let i = 0; i < model.n_obs; i++) {
-      close(model.initial[i] + model.deterministic[i] + model.history[i], series[i + 1]);
-    }
+    // Scalar AR(1) OLS. The innovation variance is RSS / 6. Shock
+    // responses are in units of one innovation standard deviation.
+    vector(model.irf, [0.9354143466934853, 0.23385358667337133, 0.05846339666834283]);
+    vector(model.covariance, [0.875]);
+    vector(model.forecast_covariance, [0.875, 0.9296875]);
+    vector(model.initial, [0, 0, 0, 0, 0, 0]);
+    vector(model.deterministic, [1.25, 1.5625, 1.640625, 1.66015625, 1.6650390625, 1.666259765625]);
+    vector(model.history, [-0.25, -1.5625, 0.359375, -0.66015625, 0.3349609375, 1.333740234375]);
     rejects('validation', () => econ.var(series, { ...spec, lags: 0 }));
     rejects('validation', () => econ.var(series, { ...spec, horizon: 2 ** 31 }));
   },
@@ -1181,13 +1240,14 @@ export const econCases = {
     equal(paired.estimate_a, 4.5);
     equal(paired.estimate_b, 2.5);
     equal(paired.estimate, 2);
-    // A common index draw makes a difference of means equal the mean difference.
-    const differences = a.map((value, i) => value - b[i]);
-    const spread = econ.metricTest(differences, null, mean, spec);
-    close(paired.std_error, spread.std_error);
-    equal(paired.p_value, spread.p_value);
-    close(paired.lower, spread.lower);
-    close(paired.upper, spread.upper);
+    // NumPy PCG64, 99 shared circular-block draws. Rank 95 of absolute errors.
+    const spread = econ.metricTest([-1, 0, -2, 3, 5, 2, 5, 4], null, mean, spec);
+    for (const result of [paired, spread]) {
+      close(result.std_error, 0.9937689165251946);
+      close(result.p_value, 0.06);
+      close(result.lower, 0);
+      close(result.upper, 4);
+    }
     equal(econ.schema.validate('metric_spec.schema.json', spec).length, 0);
     equal(econ.schema.validate('metric_test.schema.json', paired).length, 0);
     rejects('validation', () => econ.metricTest(a, b.slice(1), mean, spec));
@@ -1207,9 +1267,15 @@ export const econCases = {
     equal(test.n_obs, 8);
     close(test.difference, 0.7458084010846013);
     const reverse = econ.sharpeTest(b, a, spec);
-    close(reverse.statistic, -test.statistic);
-    close(reverse.p_value, test.p_value);
-    close(reverse.lower, -test.upper);
+    // Paired influence scores, Bartlett lag one, two-sided normal interval.
+    close(test.statistic, 0.5342483933336544);
+    close(reverse.statistic, -0.5342483933336544);
+    close(test.p_value, 0.5931696916599634);
+    close(reverse.p_value, 0.5931696916599634);
+    close(test.lower, -1.9902926779883114);
+    close(test.upper, 3.4819094801575137);
+    close(reverse.lower, -3.4819094801575137);
+    close(reverse.upper, 1.9902926779883114);
     equal(econ.schema.validate('sharpe_spec.schema.json', spec).length, 0);
     equal(econ.schema.validate('sharpe_test.schema.json', test).length, 0);
     rejects('validation', () => econ.sharpeTest(a, b.slice(1), spec));
@@ -1309,7 +1375,7 @@ export const econCases = {
       max_iterations: 100,
     };
     const fit = econ.bellman(spec);
-    vector(fit.values, [4 / 3, 8 / 3]);
+    vector(fit.values, [1.3333333333333333, 2.6666666666666665]);
     vector(fit.policy, [0, 1]);
     vector(fit.transition, [0, 1, 1, 0]);
     rejects('validation', () => econ.bellman({ ...spec, discount: 1 }));

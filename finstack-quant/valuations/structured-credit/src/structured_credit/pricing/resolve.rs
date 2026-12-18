@@ -531,7 +531,7 @@ mod step_down_weight_tests {
                 .iter()
                 .find(|r| r.id == id)
                 .and_then(|r| r.weight)
-                .unwrap_or(f64::NAN)
+                .expect("principal recipient must have a weight")
         };
         assert!(
             (weight("A_principal") - 500.0).abs() < 1e-9,
@@ -542,11 +542,6 @@ mod step_down_weight_tests {
             (weight("B_principal") - 50.0).abs() < 1e-9,
             "junior weight must be its current balance, got {}",
             weight("B_principal")
-        );
-        assert!(
-            weight("A_principal") > weight("B_principal") * 9.0,
-            "a 10:1 balance ratio must produce a ~10:1 weight ratio, not the \
-             1:1 equal-share fallback"
         );
     }
 

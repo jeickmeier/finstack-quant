@@ -64,7 +64,7 @@ fn test_compounding_lookback_sensitivity() {
     // remains focused on the lookback sensitivity (not fixing-data availability).
     let earliest_obs = start
         .add_business_days(-2, cal)
-        .unwrap_or(start.add_weekdays(-2).expect("valid date shift"));
+        .expect("two-day business lookback");
     let ctx = if earliest_obs < base {
         let mut obs: Vec<(Date, f64)> = Vec::new();
         let mut d = earliest_obs;

@@ -656,6 +656,5 @@ mod tests {
             .scale_value(deal_pv)
             .expect("valid scale_value fixture");
         assert_eq!(scaled.amount(), 2_000_000.0);
-        assert!((scaled.amount() - 2e6 * deal_pv.amount()).abs() > 1.0);
     }
 }

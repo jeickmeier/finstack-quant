@@ -128,9 +128,14 @@ fn test_put_option() {
 fn test_various_strikes() {
     let as_of = date!(2025 - 01 - 01);
 
-    for strike_bp in [25.0, 50.0, 100.0, 200.0, 500.0] {
+    for (strike_bp, expected) in [
+        (25.0, Decimal::new(25, 4)),
+        (50.0, Decimal::new(5, 3)),
+        (100.0, Decimal::new(1, 2)),
+        (200.0, Decimal::new(2, 2)),
+        (500.0, Decimal::new(5, 2)),
+    ] {
         let option = CdsOptionBuilder::new().strike(strike_bp).build(as_of);
-        let expected = Decimal::try_from(strike_bp / 10000.0).unwrap();
         assert_eq!(option.strike.spread_decimal(), Some(expected));
     }
 }

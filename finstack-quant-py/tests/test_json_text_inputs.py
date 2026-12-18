@@ -27,7 +27,6 @@ from dataclasses import dataclass, field
 import datetime as dt
 import importlib
 import json
-import math
 import pkgutil
 import re
 import types
@@ -1669,7 +1668,8 @@ def _schedule_market(with_forward_curve: bool) -> MarketContext:
             ForwardCurve(
                 id="USD-SOFR-3M",
                 base_date=dt.date(2025, 1, 15),
-                knots=[(0.0, 1.0), (1.0, math.exp(-0.035)), (5.0, math.exp(-0.215))],
+                # Forward discount factors for continuous 3.5% and 4.3% zero rates.
+                knots=[(0.0, 1.0), (1.0, 0.9656054162575665), (5.0, 0.8065414401773269)],
                 interp="log_linear",
                 extrapolation="extend",
                 day_count="act_360",

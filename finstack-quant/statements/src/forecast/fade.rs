@@ -221,12 +221,16 @@ mod tests {
         let periods = quarters(4);
         let p = params(200.0, ForecastFadeShape::Geometric, None);
         let results = fade_to_target(100.0, &periods, &p).expect("geometric fade should succeed");
-        let cagr = 2.0_f64.powf(0.25);
-        for (i, pid) in periods.iter().enumerate() {
-            let expected = 100.0 * cagr.powi(i as i32 + 1);
+        // Fourth-root interpolation over four steps, independently rounded.
+        assert_eq!(results.len(), 4);
+        for (pid, expected) in periods.iter().zip([
+            118.9207115002721,
+            141.4213562373095,
+            168.1792830507429,
+            200.0,
+        ]) {
             assert!((results[pid] - expected).abs() < 1e-9);
         }
-        assert!((results[&periods[3]] - 200.0).abs() < 1e-9);
     }
 
     #[test]
@@ -293,16 +297,20 @@ mod tests {
     #[test]
     fn geometric_path_survives_an_unrepresentable_endpoint_ratio() {
         let periods = quarters(4);
-        for (base, target) in [(1e-200, 1e200), (1e200, 1e-200), (-1e-200, -1e200)] {
+        // A quarter of the log interval is 100 decades. Pin each signed
+        // level with relative tolerance for log/exp rounding.
+        for (base, target, path) in [
+            (1e-200, 1e200, [1e-100_f64, 1., 1e100, 1e200]),
+            (1e200, 1e-200, [1e100, 1., 1e-100, 1e-200]),
+            (-1e-200, -1e200, [-1e-100, -1., -1e100, -1e200]),
+        ] {
             let p = params(target, ForecastFadeShape::Geometric, None);
             let results = fade_to_target(base, &periods, &p).expect("representable path");
-            // Independent reference: the geometric mean of the endpoints is
-            // 1 in magnitude, reached at the midpoint.
-            assert!((results[&periods[1]].abs() - 1.0).abs() < 1e-12);
-            assert_eq!(results[&periods[1]].signum(), target.signum());
+            assert_eq!(results.len(), 4);
+            for (pid, expected) in periods.iter().zip(path) {
+                assert!((results[pid] - expected).abs() < 1e-12 * expected.abs());
+            }
             assert_eq!(results[&periods[3]].to_bits(), target.to_bits());
-            let quarter_point = results[&periods[0]].abs().log10();
-            assert!((quarter_point - base.abs().log10() / 2.0).abs() < 1e-9);
         }
     }
 

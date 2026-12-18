@@ -4,7 +4,6 @@ from collections.abc import Callable
 import datetime
 from decimal import Decimal
 import json
-import math
 from pathlib import Path
 import pickle
 from typing import TYPE_CHECKING
@@ -686,8 +685,11 @@ def test_lmm_replays_annual_black_vol_on_the_delivered_surface_clock() -> None:
         market = MarketContext().insert(DiscountCurve.flat("D", as_of, 0.03, "act_365f")).insert(surface)
         return calibrate_bermudan_lmm_base_vol(trade, MarketContext.from_json(market.to_json()), as_of)
 
-    model_sigma = evaluate(DayCount.ACT_365F, 0.2, 15.0)
-    assert model_sigma > 0
-    assert evaluate(DayCount.ACT_360, 0.2 * math.sqrt(360.0 / 365.0), 15.0) == pytest.approx(model_sigma, abs=1e-12)
+    # Rebonato basket on Jan 17 anniversaries 2029..2037. Under a
+    # single 3% continuous curve the float PV weights are adjacent DF
+    # drops. Weighted second loading 0.213742477241042, norm 0.814792451285719.
+    # Each clock supplies the same Black total variance. Allow binary roundoff.
+    assert evaluate(DayCount.ACT_365F, 0.2, 15.0) == pytest.approx(0.24546128242156118, abs=1e-12)
+    assert evaluate(DayCount.ACT_360, 0.1986254132645683, 15.0) == pytest.approx(0.24546128242156118, abs=1e-12)
     with pytest.raises(ValueError, match="out of bounds"):
         evaluate(DayCount.ACT_365F, 0.2, 3.0)

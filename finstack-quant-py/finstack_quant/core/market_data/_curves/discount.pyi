@@ -33,10 +33,8 @@ class DiscountCurve:
     ...     extrapolation="extend",
     ...     day_count="act_365f",
     ... )
-    >>> round(curve.df(1.0), 4)
-    0.95
-    >>> round(curve.df("2026-01-01"), 4)
-    0.95
+    >>> assert abs(curve.df(1.0) - 0.95) < 1e-12
+    >>> assert abs(curve.df("2026-01-01") - 0.95) < 1e-12
     >>> curve.knots, curve.day_count
     ([0.0, 1.0, 5.0], DayCount.ACT_365F)
 
@@ -162,8 +160,9 @@ class DiscountCurve:
         Examples
         --------
         >>> from finstack_quant.core.market_data import DiscountCurve
-        >>> round(DiscountCurve.flat("USD-OIS", "2025-01-01", 0.05, "act_365f").df(2.0), 6)
-        0.904837
+        >>> assert (
+        ...     abs(DiscountCurve.flat("USD-OIS", "2025-01-01", 0.05, "act_365f").df(2.0) - 0.9048374180359595) < 1e-12
+        ... )
 
         """
         ...
@@ -226,8 +225,7 @@ class DiscountCurve:
         ...     "monotone_convex",
         ...     "extend",
         ... )
-        >>> round(curve.df(2.0), 6)
-        0.907029
+        >>> assert abs(curve.df(2.0) - 0.9070294784580498) < 1e-12
 
         """
         ...
@@ -287,8 +285,7 @@ class DiscountCurve:
         ...     interp="monotone_convex",
         ...     extrapolation="extend",
         ... )
-        >>> round(curve.df("2026-01-01"), 4)
-        0.95
+        >>> assert abs(curve.df("2026-01-01") - 0.95) < 1e-12
 
         """
         ...

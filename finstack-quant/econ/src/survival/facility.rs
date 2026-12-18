@@ -208,7 +208,6 @@ pub(crate) fn facility_path_example() -> FacilityPathSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nalgebra::SMatrix;
 
     fn close(a: f64, b: f64) {
         assert!((a - b).abs() < 1e-13, "{a} != {b}");
@@ -222,31 +221,34 @@ mod tests {
         grades.default_risk = request.borrower.clone();
         grades.x.resize(3, vec![]);
         let rating = crate::predict_migration(&grades)?;
-        for term in [2, 3, 4, 16] {
+        // tests/golden/facility.R, project() for ages 2..4, columns
+        // open, default, maturity, refinancing and prepayment.
+        let first = [0.54, 0.10, 0., 0.225, 0.135];
+        let second = [0.2592, 0.208, 0., 0.333, 0.1998];
+        let end3 = [0., 0.208, 0.432, 0.225, 0.135];
+        for (term, states) in [
+            (2, [[0., 0.1, 0.9, 0., 0.]; 3]),
+            (3, [first, end3, end3]),
+            (4, [first, second, [0., 0.28576, 0.18144, 0.333, 0.1998]]),
+            (
+                16,
+                [first, second, [0.108864, 0.28576, 0., 0.37836, 0.227016]],
+            ),
+        ] {
             request.maturity_age = term;
             request.facility = format!("loan-{term}");
             let loan = facility_path(&request)?;
-            let mut cumulative = SMatrix::<f64, 5, 5>::identity();
-            for (i, d) in [0.1, 0.2, 0.3].into_iter().enumerate() {
-                let age = i as u32 + 2;
-                let mut step = SMatrix::<f64, 5, 5>::identity();
-                // State zero is open. Every other state is absorbing.
-                let transition = if age == term {
-                    [0., d, 1. - d, 0., 0.]
-                } else {
-                    [0.6 * (1. - d), d, 0., 0.25 * (1. - d), 0.15 * (1. - d)]
-                };
-                for (j, p) in transition.iter().enumerate() {
-                    step[(0, j)] = *p;
-                }
-                cumulative *= step;
+            assert_eq!(loan.curve.len(), 3);
+            assert_eq!(rating.transitions.len(), 3);
+            for (i, expected) in states.iter().enumerate() {
                 let row = &loan.curve[i];
-                close(row.survival, cumulative[(0, 0)]);
-                close(row.incidence.iter().sum::<f64>() + row.survival, 1.);
-                for (j, p) in row.incidence.iter().enumerate() {
-                    close(*p, cumulative[(0, j + 1)]);
+                close(row.survival, expected[0]);
+                assert_eq!(row.incidence.len(), 4);
+                for (actual, target) in row.incidence.iter().zip(&expected[1..]) {
+                    close(*actual, *target);
                 }
-                let pd = request.borrower.curve[i].incidence[0];
+                let pd = [0.1, 0.28, 0.496][i];
+                close(request.borrower.curve[i].incidence[0], pd);
                 assert!(row.incidence[0] <= pd + 1e-15);
                 for grade in &rating.transitions[i][..2] {
                     close(grade[2], pd);
@@ -308,7 +310,7 @@ mod tests {
         })?;
         assert_eq!((scores.count, scores.issuers, scores.censored), (3, 1, 1));
         // Loan A exits before C is censored. B carries weight two at default.
-        assert_eq!(scores.observed, Some(2. / 3.));
+        assert_eq!(scores.observed, Some(0.6666666666666666));
         assert_eq!(scores.brier_se, None);
         Ok(())
     }
@@ -356,38 +358,41 @@ mod tests {
         spec.maturity_age = 16;
         spec.borrower.as_of = 8102;
         spec.conditional.as_of = 8102;
-        spec.borrower.curve.clear();
-        spec.conditional.curve.clear();
-        let mut old_pd = 0.;
-        let mut old_open = 1.;
-        for (i, x) in [1.3409335, 1.3589575226021913].into_iter().enumerate() {
-            let age = (2. + i as f64).ln();
-            let odds = (-5.318808698835652 - 0.240570182381089 * x
-                + 0.12884260808462616 * (32. + i as f64).ln())
-            .exp();
-            let d = odds / (1. + odds);
-            let loan =
-                (-4.4891792759285005 - 0.1979347277657615 * x - 0.3246454618091027 * age).exp();
-            let r =
-                (-3.6736709247851316 + 0.4246709482612745 * x - 0.012034539822988207 * age).exp();
-            let p =
-                (-3.3384518416419904 - 0.2267034164995575 * x - 0.04584481742609845 * age).exp();
-            old_open /= 1. + loan + r + p;
-            old_pd += old_open * loan;
-            let z = 1. + r + p;
-            append(&mut spec.borrower.curve, i as u32 + 1, vec![d], 1. - d);
-            append(
-                &mut spec.conditional.curve,
-                i as u32 + 1,
-                vec![r / z, p / z],
-                1. / z,
-            );
+        // Quarterly paths evaluated by tests/golden/facility.R.
+        spec.borrower.curve = vec![
+            SurvivalPoint {
+                quarter: 1,
+                hazards: vec![0.005514399468708532],
+                incidence: vec![0.005514399468708532],
+                survival: 0.9944856005312914,
+            },
+            SurvivalPoint {
+                quarter: 2,
+                hazards: vec![0.0055123634083992235],
+                incidence: vec![0.010996365503257222],
+                survival: 0.9890036344967428,
+            },
+        ];
+        spec.conditional.curve = vec![
+            SurvivalPoint {
+                quarter: 1,
+                hazards: vec![0.04158227289558254, 0.02371263010296609],
+                incidence: vec![0.04158227289558254, 0.02371263010296609],
+                survival: 0.9347050970014514,
+            },
+            SurvivalPoint {
+                quarter: 2,
+                hazards: vec![0.041715168232771986, 0.023190655396923516],
+                incidence: vec![0.08057365326502755, 0.045389053905274715],
+                survival: 0.8740372928296977,
+            },
+        ];
+        for (i, old_pd) in [0.006386589075923495, 0.011574291406409021]
+            .into_iter()
+            .enumerate()
+        {
             assert!(old_pd > spec.borrower.curve[i].incidence[0]);
-            if i == 0 {
-                close(old_pd, 0.006386589075923495);
-            }
         }
-        close(old_pd, 0.011574291406409021);
         let path = facility_path(&spec)?;
         close(path.curve[0].incidence[0], 0.005514399468708532);
         close(path.curve[1].incidence[0], 0.010638421062789961);

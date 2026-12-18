@@ -4,11 +4,12 @@ use super::pricer::{
     CdsTranchePricer, GRID_STEP, MAX_CONVOLUTION_WORK, MAX_GRID_POINTS, PoolExposure,
 };
 use finstack_quant_core::{Error, Result};
-use finstack_quant_models::correlation::CopulaSpec;
+use finstack_quant_models::correlation::{ConditionalDefault, CopulaSpec};
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 
 pub(super) struct PreparedHeterogeneousPool {
-    marginals: Vec<finstack_quant_models::correlation::PreparedMarginal>,
+    pub(super) marginals: Vec<finstack_quant_models::correlation::PreparedMarginal>,
     probabilities: Vec<f64>,
     weights: Vec<f64>,
     loss_exposures: Vec<f64>,
@@ -29,6 +30,12 @@ impl PreparedHeterogeneousPool {
             recovery_exposures: recoveries,
         }
     }
+    fn exposures(&self, exposure: PoolExposure) -> &[f64] {
+        match exposure {
+            PoolExposure::Loss => &self.loss_exposures,
+            PoolExposure::Recovery => &self.recovery_exposures,
+        }
+    }
     /// Integrate the prepared constituent pool using a bounded count, subset
     /// or grid distribution at every factor node.
     pub(super) fn expectation(
@@ -38,10 +45,7 @@ impl PreparedHeterogeneousPool {
         correlation: f64,
         exposure: PoolExposure,
     ) -> Result<f64> {
-        let exposures = match exposure {
-            PoolExposure::Loss => &self.loss_exposures,
-            PoolExposure::Recovery => &self.recovery_exposures,
-        };
+        let exposures = self.exposures(exposure);
         let weights = &self.weights;
         if !(0.0..=1.0).contains(&correlation)
             || matches!(payoff, PoolPayoff::Cap(cap) if !cap.is_finite() || cap < 0.0)
@@ -93,26 +97,25 @@ impl PreparedHeterogeneousPool {
             return expected.get_total();
         }
         let law = pricer.copula_spec.prepare(correlation)?;
-        self.integrate_payoff(
-            payoff,
-            exposures,
-            |i, node| pricer.conditional_pd(node, self.marginals[i]),
-            |integrand| {
-                pricer.integrate_factors(&self.marginals, correlation, &|factors| {
-                    integrand(&law.condition(factors)?)
-                })
-            },
-        )
+        self.with_conditional_payoff(pricer, payoff, exposure, |integrand| {
+            pricer.integrate_factors(&self.marginals, correlation, &|factors| {
+                integrand(&law.condition(factors)?)
+            })
+        })
     }
 
-    /// Apply the conditional loss distribution under the requested factor integral.
-    fn integrate_payoff<Node>(
+    /// Prepare one finite-pool distribution for repeated factor evaluations.
+    /// The pool owns conditional probabilities, exposures and state limits.
+    pub(super) fn with_conditional_payoff(
         &self,
+        pricer: &CdsTranchePricer,
         payoff: PoolPayoff,
-        exposures: &[f64],
-        conditional_p: impl Fn(usize, &Node) -> Result<f64>,
-        integrate: impl FnOnce(&dyn Fn(&Node) -> Result<f64>) -> Result<f64>,
+        exposure: PoolExposure,
+        integrate: impl FnOnce(&dyn Fn(&ConditionalDefault) -> Result<f64>) -> Result<f64>,
     ) -> Result<f64> {
+        let conditional_p =
+            |i: usize, node: &ConditionalDefault| pricer.conditional_pd(node, self.marginals[i]);
+        let exposures = self.exposures(exposure);
         let weights = &self.weights;
         let count = weights.len();
         let exact_states = u32::try_from(count)
@@ -194,6 +197,46 @@ impl PreparedHeterogeneousPool {
             ));
         }
         let max_points = checked_convolution_grid(count, max_grid_index)?;
+        // Conditional subsets that differ only by which names within one
+        // equal-increment group defaulted have the same payoff. Keep all
+        // such states exactly whenever their product fits the work limits.
+        if let Some(groups) = CountGroups::prepare(weights, exposures, max_points) {
+            let mut payoffs = vec![0.0; groups.states];
+            let mut stride = 1;
+            for (&bits, names) in &groups.by_increment {
+                let increment = f64::from_bits(bits);
+                for k in 1..=names.len() {
+                    for i in 0..stride {
+                        payoffs[k * stride + i] = payoffs[i] + k as f64 * increment;
+                    }
+                }
+                stride *= names.len() + 1;
+            }
+            for amount in &mut payoffs {
+                *amount = payoff.value(*amount);
+            }
+            let buffers = RefCell::new((vec![0.0; count + 1], vec![0.0; groups.states]));
+            return integrate(&|factors| {
+                let mut buffers = buffers.borrow_mut();
+                let (pmf, joint) = &mut *buffers;
+                joint[0] = 1.0;
+                let mut stride = 1;
+                for names in groups.by_increment.values() {
+                    default_count_pmf(pmf, names.iter().map(|&i| conditional_p(i, factors)))?;
+                    // Write the zero-default slice last: it holds the
+                    // distribution over all preceding groups.
+                    for k in (0..=names.len()).rev() {
+                        for i in 0..stride {
+                            joint[k * stride + i] = joint[i] * pmf[k];
+                        }
+                    }
+                    stride *= names.len() + 1;
+                }
+                finstack_quant_core::math::summation::neumaier_sum(
+                    joint.iter().zip(&payoffs).map(|(mass, value)| mass * value),
+                )
+            });
+        }
         let buffers = RefCell::new((vec![0.0; max_points], vec![0.0; max_points]));
         integrate(&|factors| {
             let mut buffers = buffers.borrow_mut();
@@ -236,19 +279,59 @@ impl PreparedHeterogeneousPool {
             )
         })
     }
+}
 
-    #[cfg(test)]
-    pub(super) fn conditional_capped(&self, cap: f64, exposure: PoolExposure) -> Result<f64> {
-        let amounts = match exposure {
-            PoolExposure::Loss => &self.loss_exposures,
-            PoolExposure::Recovery => &self.recovery_exposures,
-        };
-        self.integrate_payoff(
-            PoolPayoff::Cap(cap),
-            amounts,
-            |i, _| Ok(self.probabilities[i]),
-            |payoff| payoff(&()),
-        )
+/// The Cartesian product of exact conditional count distributions. Each
+/// issuer keeps its own probability even within an equal-increment group.
+struct CountGroups {
+    by_increment: BTreeMap<u64, Vec<usize>>,
+    states: usize,
+}
+
+impl CountGroups {
+    fn prepare(weights: &[f64], exposures: &[f64], grid_points: usize) -> Option<Self> {
+        // Never expand more states per node than the checked convolution's
+        // issuer-grid work. Stop counting before allocating any PMFs.
+        let visit_limit = weights
+            .len()
+            .checked_mul(grid_points)?
+            .min(MAX_CONVOLUTION_WORK);
+        let mut by_increment = BTreeMap::<u64, Vec<usize>>::new();
+        for (index, (weight, exposure)) in weights.iter().zip(exposures).enumerate() {
+            let increment = weight * exposure;
+            if increment > 0.0 {
+                by_increment
+                    .entry(increment.to_bits())
+                    .or_default()
+                    .push(index);
+                // Even two states per group would exceed the storage limit.
+                if by_increment.len() >= usize::BITS as usize
+                    || 1_usize << by_increment.len() > MAX_GRID_POINTS
+                {
+                    return None;
+                }
+            }
+        }
+        let mut states = 1usize;
+        let mut work = 0usize;
+        for names in by_increment.values() {
+            let points = names.len().checked_add(1)?;
+            states = states.checked_mul(points)?;
+            // Bound the Poisson-binomial updates and the joint PMF expansion.
+            work = work
+                .checked_add(points.checked_mul(names.len())?)?
+                .checked_add(states)?;
+            if states > MAX_GRID_POINTS || work > visit_limit {
+                return None;
+            }
+        }
+        if work.checked_add(states)? > visit_limit {
+            return None;
+        }
+        Some(Self {
+            by_increment,
+            states,
+        })
     }
 }
 
@@ -435,12 +518,12 @@ mod work_limit_tests {
         let full = pool
             .expectation(&pricer, PoolPayoff::Cap(1.0), 0.3, PoolExposure::Loss)
             .expect("full pool");
-        assert!((full * 100_000_000.0 - 24_500.0).abs() < 1e-8);
+        assert!((full - 0.000_245).abs() < 1e-16);
         let capped = pool
             .expectation(&pricer, PoolPayoff::Cap(0.30), 1.0, PoolExposure::Loss)
             .expect("perfect dependence");
         // First name alone defaults over U in (0.0001, 0.001]; below that both default.
-        assert!((capped - (0.0009 * 0.20 + 0.0001 * 0.30)).abs() < 1e-18);
+        assert!((capped - 0.000_21).abs() < 1e-18);
     }
 
     #[test]
@@ -457,6 +540,90 @@ mod work_limit_tests {
         );
         assert!(checked_convolution_grid(100, 50_000.0).is_err());
         assert!(checked_convolution_grid(65_535, 65_535.0).is_err());
+    }
+
+    #[test]
+    fn grouped_counts_respect_grid_work_and_storage_budgets() {
+        let weights = [0.05; 20];
+        let exposures = [
+            0.4, 0.4, 0.4, 0.4, 0.4, 0.4, 0.4, 0.4, 0.4, 0.4, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6,
+            0.6, 0.6, 0.6,
+        ];
+        // Two independent 11-state groups, requiring up to 473 visits.
+        let groups = CountGroups::prepare(&weights, &exposures, 24).expect("within visit budget");
+        assert_eq!(groups.states, 121);
+        assert!(CountGroups::prepare(&weights, &exposures, 23).is_none());
+        assert!(CountGroups::prepare(&weights, &exposures, usize::MAX).is_none());
+        // 18 unique increments already exceed the state limit.
+        assert!(
+            CountGroups::prepare(
+                &[0.05; 18],
+                &[
+                    0.1, 0.11, 0.12, 0.13, 0.14, 0.15, 0.16, 0.17, 0.18, 0.19, 0.2, 0.21, 0.22,
+                    0.23, 0.24, 0.25, 0.26, 0.27
+                ],
+                10_000
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn grouped_counts_match_exact_two_group_enumeration_at_one_node() {
+        // The 20-name pool of the budget test above: weight 0.05 each, ten
+        // names with exposure 0.4 and ten with 0.6, so a default adds 0.02 or
+        // 0.03 of pool notional. Twenty names exceed the exact-subset limit
+        // and the exposures differ, so the pool takes the grouped-count path.
+        let pds = [
+            0.01, 0.02, 0.03, 0.05, 0.08, 0.10, 0.15, 0.20, 0.25, 0.30, 0.02, 0.04, 0.06, 0.09,
+            0.12, 0.16, 0.22, 0.28, 0.35, 0.45,
+        ];
+        let exposures = [
+            0.4, 0.4, 0.4, 0.4, 0.4, 0.4, 0.4, 0.4, 0.4, 0.4, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6,
+            0.6, 0.6, 0.6,
+        ];
+        let pricer = CdsTranchePricer::new();
+        let marginals = pds
+            .iter()
+            .map(|&pd| pricer.copula_spec.prepare_marginal(pd).expect("valid PD"))
+            .collect();
+        let pool = PreparedHeterogeneousPool::new(
+            marginals,
+            pds.to_vec(),
+            vec![0.05; 20],
+            exposures.to_vec(),
+        );
+        // At zero correlation the conditional law returns each authored
+        // probability unchanged, so the node fixes the literals above.
+        let node = pricer
+            .copula_spec
+            .prepare(0.0)
+            .expect("independent law")
+            .condition(&[0.0])
+            .expect("finite factor");
+        // Offline exact rational enumeration (Python `fractions`): the two
+        // exact Poisson-binomial count laws K1, K2 of the ten-name groups,
+        // then the sum over all 121 (k1, k2) of P(k1) P(k2) f(0.02 k1 + 0.03 k2).
+        // A NumPy sum over all 2^20 default subsets agrees to 1e-16.
+        //   f(L) = min(L, 0.07):                     0.057906768521456624028...
+        //   f(L) = clamp((100 L - 3) / 4, 0, 1):     0.733182323489287922371...
+        for (payoff, expected) in [
+            (PoolPayoff::Cap(0.07), 0.057_906_768_521_456_62),
+            (
+                PoolPayoff::Band {
+                    attach_pct: 3.0,
+                    width_pct: 4.0,
+                },
+                0.733_182_323_489_287_9,
+            ),
+        ] {
+            let actual = pool
+                .with_conditional_payoff(&pricer, payoff, PoolExposure::Recovery, |value| {
+                    value(&node)
+                })
+                .expect("grouped conditional expectation");
+            assert!((actual - expected).abs() < 1e-13, "{actual} vs {expected}");
+        }
     }
 
     #[test]

@@ -48,7 +48,14 @@ fn closing_date() -> Date {
 // Helper to create a pool with a specified number of assets
 fn create_pool(deal_type: DealType, num_assets: usize) -> AssetPool {
     let mut pool = AssetPool::new("POOL", deal_type, Currency::USD);
-    let asset_balance = 10_000_000.0 / (num_assets as f64);
+    let asset_balance = match num_assets {
+        10 => 1_000_000.0,
+        20 => 500_000.0,
+        25 => 400_000.0,
+        50 => 200_000.0,
+        100 => 100_000.0,
+        _ => unreachable!("benchmark pool sizes"),
+    };
 
     for i in 0..num_assets {
         let asset = PoolAsset::fixed_rate_bond(
@@ -66,13 +73,13 @@ fn create_pool(deal_type: DealType, num_assets: usize) -> AssetPool {
 }
 
 // Create tranches with realistic structure
-fn create_tranches(total_balance: f64) -> TrancheStructure {
+fn create_tranches() -> TrancheStructure {
     let senior = Tranche::new(
         "SENIOR",
         0.0,
         70.0, // 70% senior
         TrancheSeniority::Senior,
-        Money::new(total_balance * 0.70, Currency::USD).expect("valid money fixture"),
+        Money::new(7_000_000.0, Currency::USD).expect("valid money fixture"),
         RateSpec::Fixed { rate: 0.035 },
         maturity_date(),
     )
@@ -83,7 +90,7 @@ fn create_tranches(total_balance: f64) -> TrancheStructure {
         70.0,
         90.0, // 20% mezzanine
         TrancheSeniority::Mezzanine,
-        Money::new(total_balance * 0.20, Currency::USD).expect("valid money fixture"),
+        Money::new(2_000_000.0, Currency::USD).expect("valid money fixture"),
         RateSpec::Fixed { rate: 0.06 },
         maturity_date(),
     )
@@ -94,7 +101,7 @@ fn create_tranches(total_balance: f64) -> TrancheStructure {
         90.0,
         100.0, // 10% equity
         TrancheSeniority::Equity,
-        Money::new(total_balance * 0.10, Currency::USD).expect("valid money fixture"),
+        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         RateSpec::Fixed { rate: 0.12 },
         maturity_date(),
     )
@@ -127,7 +134,7 @@ fn create_market() -> MarketContext {
 
 fn create_deal(deal_type: DealType, num_assets: usize) -> StructuredCredit {
     let pool = create_pool(deal_type, num_assets);
-    let tranches = create_tranches(10_000_000.0);
+    let tranches = create_tranches();
 
     let id = format!("{deal_type:?}-BENCHMARK");
     let (close, legal) = (closing_date(), maturity_date());

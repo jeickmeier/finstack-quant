@@ -895,8 +895,10 @@ class SimmCalculator:
         >>> sens = SimmSensitivities("USD")
         >>> sens.add_ir_delta("USD", "5Y", 50_000.0)
         >>> result = SimmCalculator("v2_6").calculate_from_sensitivities(sens, "USD", "2025-01-15")
-        >>> (result.amount.amount > 0.0, result.breakdown_keys())
-        (True, ['IR_Delta'])
+        >>> import numpy as np
+        >>> np.testing.assert_allclose(result.amount.amount, 3_000_000.0, atol=1e-10, rtol=0)
+        >>> result.breakdown_keys()
+        ['IR_Delta']
         """
         ...
 

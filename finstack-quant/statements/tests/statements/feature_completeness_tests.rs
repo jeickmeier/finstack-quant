@@ -30,43 +30,13 @@ fn test_timeseries_forecast_with_trend_detection() {
     let mut evaluator = Evaluator::new();
     let results = evaluator.evaluate(&model).unwrap();
 
-    // Check that trend was detected and applied
-    let q2_sales = results
-        .get(
-            "sales",
-            &PeriodId::quarter(2025, 2).expect("valid period fixture"),
-        )
-        .unwrap();
-    let q3_sales = results
-        .get(
-            "sales",
-            &PeriodId::quarter(2025, 3).expect("valid period fixture"),
-        )
-        .unwrap();
-    let q4_sales = results
-        .get(
-            "sales",
-            &PeriodId::quarter(2025, 4).expect("valid period fixture"),
-        )
-        .unwrap();
-
-    // Linear trend should continue
-    assert!(q2_sales > 100_000.0, "Q2 should show growth");
-    assert!(q3_sales > q2_sales, "Q3 should be higher than Q2");
-    assert!(q4_sales > q3_sales, "Q4 should be higher than Q3");
-
-    // Check that the trend is approximately linear
-    let q2_growth = q2_sales - 100_000.0;
-    let q3_growth = q3_sales - q2_sales;
-    let q4_growth = q4_sales - q3_sales;
-    assert!(
-        (q2_growth - q3_growth).abs() < 100.0,
-        "Growth should be approximately linear"
-    );
-    assert!(
-        (q3_growth - q4_growth).abs() < 100.0,
-        "Growth should be approximately linear"
-    );
+    // The supplied equally spaced observations lie exactly on a 5000/quarter line.
+    for (q, expected) in [(2, 105_000.), (3, 110_000.), (4, 115_000.)] {
+        let actual = results
+            .get("sales", &PeriodId::quarter(2025, q).unwrap())
+            .unwrap();
+        assert!((actual - expected).abs() < 1e-9, "Q{q}: {actual}");
+    }
 }
 
 #[test]
@@ -109,49 +79,14 @@ fn test_seasonal_forecast_with_decomposition() {
     let mut evaluator = Evaluator::new();
     let results = evaluator.evaluate(&model).unwrap();
 
-    // Q1 is actual, Q2-Q4 are forecast
-    let q1 = results
-        .get(
-            "seasonal_sales",
-            &PeriodId::quarter(2025, 1).expect("valid period fixture"),
-        )
-        .unwrap();
-    let q2 = results
-        .get(
-            "seasonal_sales",
-            &PeriodId::quarter(2025, 2).expect("valid period fixture"),
-        )
-        .unwrap();
-    let q3 = results
-        .get(
-            "seasonal_sales",
-            &PeriodId::quarter(2025, 3).expect("valid period fixture"),
-        )
-        .unwrap();
-    let q4 = results
-        .get(
-            "seasonal_sales",
-            &PeriodId::quarter(2025, 4).expect("valid period fixture"),
-        )
-        .unwrap();
-
-    // Check that seasonal pattern produces variation
-    assert!(
-        q1 != q2 || q2 != q3 || q3 != q4,
-        "Seasonal pattern should create variation"
-    );
-
-    // Check that at least some seasonal differences exist
-    let values = [q1, q2, q3, q4];
-    let max = values.iter().fold(f64::NEG_INFINITY, |a, &b| a.max(b));
-    let min = values.iter().fold(f64::INFINITY, |a, &b| a.min(b));
-    assert!(max > min, "There should be seasonal variation");
-
-    // All values should be positive
-    assert!(
-        q1 > 0.0 && q2 > 0.0 && q3 > 0.0 && q4 > 0.0,
-        "All values should be positive"
-    );
+    // Rational 2x4 moving average worksheet, terminal trend 108.125
+    // at 2% per slot with additive effects 5.625, -5.625, 13.125.
+    for (q, expected) in [(1, 115.0), (2, 115.9125), (3, 106.86825), (4, 127.868115)] {
+        let actual = results
+            .get("seasonal_sales", &PeriodId::quarter(2025, q).unwrap())
+            .unwrap();
+        assert!((actual - expected).abs() < 1e-12, "Q{q}: {actual}");
+    }
 }
 
 #[test]
@@ -229,56 +164,45 @@ fn test_all_features_integrated() {
     let mut evaluator = Evaluator::new();
     let results = evaluator.evaluate(&model).unwrap();
 
-    // Verify all features produced meaningful results
-    for quarter in 3..=4 {
-        let period = PeriodId::quarter(2025, quarter as u8).expect("valid period fixture");
-
-        // Seasonal forecast should work
-        let revenue = results.get("revenue", &period).unwrap();
-        assert!(
-            revenue > 0.0,
-            "Seasonal forecast should produce positive revenue"
-        );
-
-        // Time-series forecast should work
-        let costs = results.get("costs", &period).unwrap();
-        assert!(
-            costs > 0.0,
-            "Time-series forecast should produce positive costs"
-        );
-
-        // Statistical functions should work
-        let rank = results.get("profit_rank", &period).unwrap();
-        assert!(rank > 0.0, "Rank should be positive");
-
-        let quantile = results.get("profit_75th", &period).unwrap();
-        assert!(quantile >= 0.0, "Quantile should be non-negative");
-
-        let ewm = results.get("profit_ewm", &period);
-        assert!(ewm.is_some(), "EWM should have a value");
+    // Independent rational worksheet. Seasonal terminal trend 103125 with
+    // normalized ratio-to-moving-average factors. Holt ends at 60049.58205
+    // with trend 2506.591555. Profits start at 40000, 35000, sorted ascending
+    // for ranks and linear quartiles, first profit seeds the 20% EWM.
+    // Absolute tolerances cover conversion of the rational controls to f64.
+    for (q, revenue, costs, profit, rank, quartile, ewm, margin) in [
+        (
+            3,
+            111232.91155919697,
+            62556.173605,
+            48676.73795419698,
+            3.,
+            44338.368977098486,
+            40935.347590839396,
+            0.43761093072073126,
+        ),
+        (
+            4,
+            101076.53676026783,
+            65062.76516,
+            36013.77160026783,
+            2.,
+            42169.18448854925,
+            39951.03239272508,
+            0.35630199405906515,
+        ),
+    ] {
+        let period = PeriodId::quarter(2025, q).unwrap();
+        for (node, expected) in [
+            ("revenue", revenue),
+            ("costs", costs),
+            ("profit", profit),
+            ("profit_75th", quartile),
+            ("profit_ewm", ewm),
+        ] {
+            let value = results.get(node, &period).unwrap();
+            assert!((value - expected).abs() < 1e-8, "{node} Q{q}: {value}");
+        }
+        assert_eq!(results.get("profit_rank", &period), Some(rank));
+        assert!((results.get("margin", &period).unwrap() - margin).abs() < 1e-12);
     }
-
-    // Verify seasonality is preserved in revenue
-    let q2_revenue = results
-        .get(
-            "revenue",
-            &PeriodId::quarter(2025, 2).expect("valid period fixture"),
-        )
-        .unwrap();
-    let q3_revenue = results
-        .get(
-            "revenue",
-            &PeriodId::quarter(2025, 3).expect("valid period fixture"),
-        )
-        .unwrap();
-    let q4_revenue = results
-        .get(
-            "revenue",
-            &PeriodId::quarter(2025, 4).expect("valid period fixture"),
-        )
-        .unwrap();
-
-    // Q3 should be peak, Q4 should be trough (based on historical pattern)
-    assert!(q3_revenue > q2_revenue, "Q3 should be higher than Q2");
-    assert!(q4_revenue < q3_revenue, "Q4 should be lower than Q3");
 }

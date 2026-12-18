@@ -1,5 +1,5 @@
 {
-  "description": "Shared inputs for models.credit merton_report in both hosts; the Python test and tests/facade/merton_report_parity.test.mjs assert identical reports against the pinned expected JSON. Regenerate with UPDATE_MERTON_PARITY=1 uv run --no-sync pytest finstack-quant-py/tests/test_merton_report_parity.py.",
+  "description": "Shared inputs for models.credit merton_report in both hosts; the Python test and tests/facade/merton_report_parity.test.mjs assert identical reports against the pinned expected JSON.",
   "terms": {
     "horizons": [
       0.5,

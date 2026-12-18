@@ -278,37 +278,19 @@ fn test_forecast_determinism_with_seed() {
     let mut evaluator2 = Evaluator::new();
     let results2 = evaluator2.evaluate(&model).unwrap();
 
-    // Results should be identical with same seed
-    assert_eq!(
-        results1.get(
-            "revenue",
-            &PeriodId::quarter(2025, 2).expect("valid period fixture")
-        ),
-        results2.get(
-            "revenue",
-            &PeriodId::quarter(2025, 2).expect("valid period fixture")
-        )
-    );
-    assert_eq!(
-        results1.get(
-            "revenue",
-            &PeriodId::quarter(2025, 3).expect("valid period fixture")
-        ),
-        results2.get(
-            "revenue",
-            &PeriodId::quarter(2025, 3).expect("valid period fixture")
-        )
-    );
-    assert_eq!(
-        results1.get(
-            "revenue",
-            &PeriodId::quarter(2025, 4).expect("valid period fixture")
-        ),
-        results2.get(
-            "revenue",
-            &PeriodId::quarter(2025, 4).expect("valid period fixture")
-        )
-    );
+    // Independent c1/v1 SHA-256 stream, O’Neill PCG XSL-RR 128/64 and
+    // Box–Muller worksheet. Absolute tolerance covers f64 libm roundoff.
+    for (q, expected) in [
+        (2, 180122.56668579183),
+        (3, 282570.6218211253),
+        (4, 394268.48996881786),
+    ] {
+        let period = PeriodId::quarter(2025, q).unwrap();
+        let first = results1.get("revenue", &period).expect("seeded revenue");
+        let second = results2.get("revenue", &period).expect("replayed revenue");
+        assert_eq!(first, second);
+        assert!((first - expected).abs() < 1e-8, "Q{q} revenue {first}");
+    }
 }
 
 #[test]
@@ -345,17 +327,13 @@ fn test_forecast_different_seeds_produce_different_results() {
     let results1 = evaluator.evaluate(&model1).unwrap();
     let results2 = evaluator.evaluate(&model2).unwrap();
 
-    // Different seeds should produce different forecasts
-    assert_ne!(
-        results1.get(
-            "revenue",
-            &PeriodId::quarter(2025, 2).expect("valid period fixture")
-        ),
-        results2.get(
-            "revenue",
-            &PeriodId::quarter(2025, 2).expect("valid period fixture")
-        )
-    );
+    // c1/v1 worksheet, first revenue levels for seeds 42 and 99.
+    let period = PeriodId::quarter(2025, 2).unwrap();
+    let first = results1.get("revenue", &period).expect("seed 42");
+    let second = results2.get("revenue", &period).expect("seed 99");
+    assert_ne!(first, second);
+    assert!((first - 180122.56668579183).abs() < 1e-8);
+    assert!((second - 183424.80452920595).abs() < 1e-8);
 }
 
 #[test]
@@ -382,16 +360,16 @@ fn test_lognormal_forecast_determinism() {
     let mut evaluator2 = Evaluator::new();
     let results2 = evaluator2.evaluate(&model).unwrap();
 
-    // Same seed should produce identical results
-    for period in &[
-        PeriodId::quarter(2025, 2).expect("valid period fixture"),
-        PeriodId::quarter(2025, 3).expect("valid period fixture"),
-    ] {
+    // Drift-corrected GBM, c1/v1 PCG64 Box–Muller worksheet.
+    // Large levels require relative tolerance for logarithm roundoff.
+    for (q, expected) in [(2, 10169306148.191387), (3, 1080855626631144.8)] {
+        let period = PeriodId::quarter(2025, q).unwrap();
+        let first = results1.get("price", &period).expect("seeded price");
         assert_eq!(
-            results1.get("price", period),
-            results2.get("price", period),
-            "LogNormal forecast should be deterministic with same seed"
+            first,
+            results2.get("price", &period).expect("replayed price")
         );
+        assert!((first - expected).abs() < 1e-13 * expected, "Q{q}: {first}");
     }
 }
 

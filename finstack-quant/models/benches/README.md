@@ -8,17 +8,17 @@ models `mc` feature, and the crate has no Cargo features.
 | Target | Cases | Measured work |
 | --- | ---: | --- |
 | `mc_hot_paths` | 13 | Full serial pricing, least squares, direct rough-Heston stepping and supported Sobol/bridge prices |
-| `mc_scaling` | 38 | Separate path, step, asset, regression and LMM tenor axes plus a complete model caplet |
+| `mc_scaling` | 39 | Path, step, asset, regression and LMM tenor axes, raw forward simulations and a displaced Black unit call |
 | `fourier_pricing` | 13 | COS scalar batches (Black-Scholes, Merton jump, Variance Gamma) and repeated independent scalar Heston calls |
 | `migration_matrix` | 8 | Recorded paths, empirical transition matrices, generator extraction and matrix-exponential projection |
 | `liquidity` | 5 | Roll spread, Amihud illiquidity, Kyle volume proxy and Almgren-Chriss optimal execution trajectories |
 | `pde_solvers` | 8 | 1D Black-Scholes European/American penalty PDEs, 2D Heston ADI PDE and 1D implicit Thomas kernel |
-| `tree_pricing` | 13 | Binomial CRR American put, HW1F trinomial, short-rate trees (Ho-Lee/BDT/BK) and 2F rates-credit tree |
+| `tree_pricing` | 13 | Leisen–Reimer American put, HW1F trinomial, short-rate trees (Ho-Lee/BDT/BK) and 2F rates-credit tree |
 | `volatility_models` | 17 | SABR smile/calibration, SVI calibration, Black/Bachelier IV, LocalVol extract/calibrate, Rough Heston Fourier, arbitrage suite, FX delta surface and Carr-Madan variance replication |
 | `closed_form_and_rates` | 16 | BS/Black-76/Bachelier batches, Asian/Barrier/Lookback/Quanto exotics, analytic HW1F bond options & 20Y cap, HW1F MC/LSMC engines and DTSM Diebold-Li/PCA |
 | `correlation_and_credit` | 17 | Copula conditional PD quadrature, serial/parallel portfolio loss MC, Merton calibration/PD/simulation, credit pool default/prepay, nested-MC toggle, workout LGD and recovery waterfall |
 | `mc_extended` | 24 | Parallel Rayon MC scaling, path-dependent payoffs, additional stochastic processes, LRM/CRN Greeks, `simulate_paths`, path capture and `CholeskyFbm` |
-| Total | 172 | Checked selected-case workloads |
+| Total | 173 | Checked selected-case workloads |
 
 ## Validity and timing boundaries
 
@@ -31,9 +31,10 @@ Valid-case errors remain fatal in the timer. Complete results are consumed throu
 
 `support/validity.rs` checks currencies, confidence intervals, estimator/physical
 counts, deterministic repeats and known regression coefficients. Monte Carlo
-preflight uses a fixed six-standard-error envelope plus an explicit discretization
-or fitting allowance. These are benchmark smoke checks; they do not replace or relax
-existing tighter model/product regression, convergence and martingale tests.
+preflight uses fixed budgets prepared from external moments or independent
+simulation. Where uncertainty is checked, its ceiling is independent of the
+observed price error. See [fixture sources](support/README.md) for the
+reference grids and calibration conventions.
 
 The full-price cases retain engine preparation, allocations and result destruction.
 EuropeanPricer also retains consumed `TimeGrid` construction inside the timer.
@@ -49,9 +50,7 @@ estimator uses two physical paths. Other generic engine cases explicitly disable
 antithetic and capture, retaining adaptive deterministic chunking.
 EuropeanPricer exposes seed/parallel settings only; its observed independent/physical
 counts and absent capture diagnostics are checked. Migration recreates seed 42 for
-recorded paths and seed 7 for empirical matrices. Volterra normals are generated from
-a fresh seed 42 per selected size, outside timing, so filtering/registration order
-does not change the fixture. No seed applies to fixed direct innovations, least
+recorded paths and seed 7 for empirical matrices. Volterra normals and increments are fixed NumPy PCG64 seed 42 panels for each grid. No seed applies to fixed direct innovations, least
 squares, PDEs, trees, volatility calibration, Fourier, closed-form, DTSM or liquidity.
 
 ## Cases and work units
@@ -83,7 +82,8 @@ squares, PDEs, trees, volatility calibration, Fourier, closed-form, DTSM or liqu
 | `scaling_multi_gbm_assets/{2,5,10}` | 2,000 physical paths x52, call on first marginal, correlation .3 | Assets |
 | `scaling_volterra_steps/{64,128,256}` | RL Volterra H=.1, T=1, two pregenerated normals per step | Triangular kernel terms |
 | `scaling_exact_gbm_steps/{52,126,252,504}` | One synthetic exact-GBM path, z=.5 | Steps |
-| `lmm_caplet_terminal_measure/forwards40_estimators2048_steps8` | 40-forward LMM terminal-measure caplet, 2,048 physical paths | Physical paths |
+| `lmm_terminal_measure/forwards40_estimators2048_steps8` | 40-forward LMM, 2,048 terminal-measure paths | Physical paths |
+| `lmm_terminal_measure/displaced_black_unit_call` | Displaced Black call on a unit notional | Prices |
 
 The LMM forward axis holds horizon/steps fixed; at eight steps its alive-forward-step
 counts are 68/148/308 for 10/20/40 forwards; the step axis has counts 148/296/592.
@@ -94,7 +94,7 @@ terminal-forward path.
 `fourier_pricing` registers:
 
 - `cos_batch/{16,64,256}`: Black-Scholes scalar COS batches with `CosConfig(64, 10.0, 1e-8)`,
-  linear strikes 70..130. Checked against `bs_price` within `1e-6` and bit-exact repeat.
+  linear strikes 70..130. Checks use a fixed QuantLib grid, `bs_price` and bit-exact repeat.
 - `cos_merton_jump/{16,64,256}`: Merton jump-diffusion scalar COS batches (`CosConfig(64, 10.0, 1e-8)`),
   checked against no-arbitrage bounds, published reference, Black-Scholes limits and repeat.
 - `cos_vg/{16,64,256}`: Variance Gamma scalar COS batches (`CosConfig(64, 10.0, 1e-8)`),
@@ -124,16 +124,16 @@ terminal-forward path.
 `pde_solvers` registers:
 
 - `pde_1d_bs_european/{100x100,200x200}`: Rannacher 1D sinh-concentrated Black-Scholes European call.
-- `pde_1d_bs_american/{100x100,200x200}`: Rannacher 1D penalty-iteration American put verified against QuantLib and CRR-1200.
-- `pde_2d_heston_adi/{51x25x50,101x41x100}`: 2D Heston MCS-ADI with damping halfsteps verified against Heston Fourier.
-- `pde_1d_thomas_kernel/{200,1000}`: 1D implicit `ThetaStepper` heat step verified against exact tridiagonal linear residual `< 1e-12`.
+- `pde_1d_bs_american/{100x100,200x200}`: Rannacher 1D penalty-iteration American put verified against QuantLib and Leisen–Reimer with 1,201 steps.
+- `pde_2d_heston_adi/{51x25x50,101x41x100}`: 2D Heston MCS-ADI with damping halfsteps verified against QuantLib and Heston Fourier.
+- `pde_1d_thomas_kernel/{200,1000}`: 1D implicit `ThetaStepper` heat step verified against a precomputed discrete sine eigenmode.
 
 `tree_pricing` registers:
 
-- `binomial_american_put/{200,500,1000}`: CRR binomial American put verified against QuantLib and CRR-2000.
+- `binomial_american_put/{201,501,1001}`: Leisen–Reimer American put verified against QuantLib and a 2,001-step tree.
 - `hw1f_trinomial_calibrate_and_price/{50,100}`: Hull-White 1F trinomial calibration + callable bond backward induction with kink smoothing.
 - `short_rate_tree/{ho_lee_100,bdt_100,bk_100}`: Ho-Lee, BDT and Black-Karasinski calibration + callable bond pricing.
-- `rates_credit_2f_tree/{calibrate_50,price_50,price_100,price_50_node_coupons,sample_paths_2048x50}`: Two-factor rates-credit lattice calibration, callable risky bond pricing, floating node-coupon folding and 2,048-path sampling.
+- `rates_credit_2f_tree/{calibrate_50,price_50,price_100,price_50_node_coupons,sample_paths_2048x50}`: Two-factor rates-credit lattice calibration, explicit scheduled claims with production exercise caps, floating node-coupon folding and 2,048-path sampling. The full callable bond PV and OAS benchmarks run in `valuations/fixed-income/benches/bond_rates_credit.rs`.
 
 `volatility_models` registers:
 
@@ -151,7 +151,7 @@ terminal-forward path.
 - `closed_form_batch/{bs_price_many_256,bs_greeks_many_256,bs_implied_vol_64,black76_64,bachelier_64}`
 - `closed_form_exotics/{asian_geom_252,asian_tw_252,barrier_64,lookback_64,quanto_64}`
 - `rates_hull_white_analytic/{bond_option_64,cap_floor_20y_80q}`
-- `rates_hw1f_engines/{mc_tarn_2048_20q,lsmc_callable_2048_12q}`
+- `rates_hw1f_engines/{mc_forwards_2048_20q,lsmc_account_units_2048_12q}` measures the quarterly forward observation and exercise policy for a bank-account claim. Product TARN and callable range accrual run in `valuations/exotics/benches/rate_exotics_pricing.rs`.
 - `rates_dtsm/{diebold_li_fit_250x10,pca_fit_250x10}`
 
 `correlation_and_credit` registers:
@@ -169,7 +169,7 @@ terminal-forward path.
 - `mc_processes/{rough_bergomi,cheyette_rough,schwartz_smith,cir_qe,local_vol,credit_line}`
 - `mc_greeks/{lrm_delta_vega,finite_diff_delta_crn,finite_diff_gamma_crn}`
 - `mc_simulate_paths/{gbm_5000x100,heston_2000x52,path_capture_500_of_5000}`
-- `mc_cholesky_fbm/{64,128}` (exact algebraic `L L^T = Σ` preflight)
+- `mc_cholesky_fbm/{64,128}` (each column checked against independent NumPy factors)
 
 ## Pre-C0 B3 additions
 
@@ -186,15 +186,15 @@ they do not optimize production code or establish a timing improvement.
   adds two controls. The loading knots are exactly .75/1.25; the three-factor
   innovation is [.4,-.2,.1]. One-factor LMM is an expected validation failure,
   since the current supported dimension is two or three factors.
-- `lmm_caplet_terminal_measure/forwards40_estimators2048_steps8` includes model/grid
-  validation, RNG/scratch setup, 2,048 ordinary physical paths, payoff/reduction
-  and output construction. It fixes nonterminal F2 at T2=2 and pays at T3=3;
-  the terminal-measure estimand uses the bond ratio product over forwards3..39
-  and initial terminal discount from the same model. Its displaced-Black smoke
-  bound is six sampling standard errors plus USD5 for the approximate scheme;
-  the frozen paired original-drift numerical panel uses much tighter bounds.
-- `heston_fourier_scalar_batch/1` times one scalar public call at explicit ATM
-  strike100. The existing 16/64/256 repeated-call boundaries remain unchanged.
+- `lmm_terminal_measure/forwards40_estimators2048_steps8` times model and grid
+  validation, RNG and workspace setup, 2,048 ordinary physical paths and
+  production statistics on the raw last forward. Its fixed tolerance uses
+  the driftless forward's lognormal variance. The separate
+  `lmm_terminal_measure/displaced_black_unit_call` checks a two-year unit
+  option against an independent QuantLib price. Product settlement and
+  discounting belong to valuations.
+- `heston_fourier_scalar_batch/1` times one scalar public call at the ATM
+  strike of 100. The 16/64/256 batches consume each scalar price individually.
 - Two additive full public-pricer LMM consumer rows live in the existing
   valuations `mc_pricing` target, under
   `mc_lmm_consumer/{single_exercise_20f_2048_estimators,two_exercise_20f_2048_estimators}`.
@@ -202,14 +202,11 @@ they do not optimize production code or establish a timing improvement.
   single-curve semiannual schedules, 20 forwards, 2,048 estimators/4,096 physical
   paths, and includes schedule/parameter/grid construction inside pricing.
 
-The original pairwise LMM drift/step oracle and the Heston inversion reference
-panel live under `tests/performance`. The Heston panel records cutoff, initial
-panel count, tail bound and deviations from independent inversion prices.
-Ignored numerical exporters use distinct `CCM_MODEL_NUMERICS_OUTPUT`,
-`CCM_HESTON_NUMERICS_OUTPUT` and `CCM_LMM_CONSUMER_NUMERICS_OUTPUT` file paths. They
-record seed/grid/reference/output fingerprints and numerical errors separately
-from benchmark timing. Preserve the existing exact LMM default-PV fingerprint,
-Heston tail and convergence errors and tighter model/product tests.
+The [LMM panel](../tests/performance/lmm.rs) uses independent NumPy
+covariance, drift, step and fixing controls. The Heston panel records
+inversion controls, tail bounds and errors. Model and consumer records use
+`CCM_MODEL_NUMERICS_OUTPUT`, `CCM_HESTON_NUMERICS_OUTPUT` and
+`CCM_LMM_CONSUMER_NUMERICS_OUTPUT` separately from benchmark timings.
 
 ## Running checks and measurements
 

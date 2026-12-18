@@ -175,71 +175,28 @@ pub(super) fn year_fraction_act_act_afb(start: Date, end: Date) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dates::date_extensions::DateExt;
-
-    fn reference_act_act_afb(start: Date, end: Date) -> f64 {
-        let mut residual_end = end;
-        let mut whole_years: u32 = 0;
-
-        while let Ok(mut candidate) = residual_end.add_months(-12) {
-            if candidate.month() == Month::February
-                && candidate.day() == 28
-                && time::util::is_leap_year(candidate.year())
-            {
-                candidate += time::Duration::days(1);
-            }
-            if candidate >= start {
-                whole_years += 1;
-                residual_end = candidate;
-            } else {
-                break;
-            }
-        }
-
-        let mut has_feb29 = false;
-        for year in start.year()..=residual_end.year() {
-            if time::util::is_leap_year(year)
-                && let Ok(feb_29) = Date::from_calendar_date(year, Month::February, 29)
-                && feb_29 >= start
-                && feb_29 < residual_end
-            {
-                has_feb29 = true;
-                break;
-            }
-        }
-        let days = (residual_end - start).whole_days() as f64;
-        f64::from(whole_years) + days / if has_feb29 { 366.0 } else { 365.0 }
-    }
-
     #[test]
-    fn o1_act_act_afb_matches_reference_across_leap_and_century_boundaries() {
-        let years = [
-            1996, 1999, 2000, 2001, 2020, 2023, 2024, 2025, 2099, 2100, 2101, 2104, 2105,
-        ];
-        let mut dates = Vec::new();
-        for y in years {
-            for &(m, d) in &[
-                (Month::January, 1),
-                (Month::February, 27),
-                (Month::February, 28),
-                (Month::February, 29),
-                (Month::March, 1),
-                (Month::December, 31),
-            ] {
-                if let Ok(dt) = Date::from_calendar_date(y, m, d) {
-                    dates.push(dt);
-                }
-            }
-        }
-        for (i, &start) in dates.iter().enumerate() {
-            for &end in &dates[i + 1..] {
-                let fast = year_fraction_act_act_afb(start, end);
-                let slow = reference_act_act_afb(start, end);
-                assert_eq!(
-                    fast.to_bits(),
-                    slow.to_bits(),
-                    "AFB mismatch for {start}..{end}: fast={fast}, slow={slow}"
-                );
+    fn act_act_afb_matches_quantlib_across_leap_and_century_boundaries() {
+        // QuantLib 1.43 ActualActual(AFB).yearFraction, evaluated offline
+        // for each start and every later endpoint in order. The binary64
+        // representation preserves the original exact comparison.
+        let cases: Vec<((i32, u8, u8), Vec<u64>)> =
+            serde_json::from_str(include_str!("afb_intervals.json")).expect("reference bits");
+        assert_eq!(cases.len(), 70);
+        let endpoints: Vec<_> = cases
+            .iter()
+            .map(|&((year, month, day), _)| {
+                Date::from_calendar_date(year, Month::try_from(month).expect("month"), day)
+                    .expect("reference date")
+            })
+            .collect();
+        for (i, (_, values)) in cases.iter().enumerate() {
+            let start = endpoints[i];
+            let ends = &endpoints[i + 1..];
+            assert_eq!(values.len(), ends.len());
+            for (&end, &expected) in ends.iter().zip(values) {
+                let actual = year_fraction_act_act_afb(start, end);
+                assert_eq!(actual.to_bits(), expected, "ACT/ACT AFB {start}..{end}");
             }
         }
     }

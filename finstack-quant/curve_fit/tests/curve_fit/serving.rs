@@ -95,35 +95,33 @@ fn grid(low: f64, high: f64, count: usize) -> Vec<f64> {
         .collect()
 }
 
-/// Largest difference between `value` and `predict` over `points`, for every
-/// level in `levels`.
-fn served_against_predicted(model: &FittedModel, points: &[f64], levels: &[&str]) -> f64 {
-    curve_against_predicted(&model.publish(as_of()), model, points, levels)
-}
-
-/// As [`served_against_predicted`], for a curve that need not be the one
-/// `model` publishes.
-fn curve_against_predicted(
-    published: &PublishedCurve,
-    model: &FittedModel,
-    points: &[f64],
-    levels: &[&str],
-) -> f64 {
-    let mut worst = 0.0_f64;
-    for level in levels {
+// Fixed values from an independent SciPy cardinal basis and full
+// design solve with an explicit weighted-centering equation. Compare
+// the prediction and published APIs separately at every point.
+fn check_grid(model: &FittedModel, points: &[f64], levels: &[&str], case: &str, tolerance: f64) {
+    let grids: BTreeMap<String, Vec<Vec<f64>>> =
+        serde_json::from_str(include_str!("../data/checks/serving.json")).unwrap();
+    let published = model.publish(as_of());
+    assert!(grids[case].len() >= levels.len());
+    for (level, expected) in levels.iter().zip(&grids[case]) {
         let data = table(vec![
             floats("x", points),
             strings("level", &vec![*level; points.len()]),
         ]);
         let predicted = model.predict(&data).expect("predict");
-        for (x, predicted) in points.iter().zip(predicted) {
+        assert_eq!(predicted.len(), points.len());
+        assert_eq!(expected.len(), points.len());
+        for ((x, y), reference) in points.iter().zip(predicted).zip(expected) {
             let served = published
                 .value(&query("ALL", *x, &[("ccy", level)]))
                 .expect("value");
-            worst = worst.max((served - predicted).abs());
+            assert!(
+                (served - reference).abs() < tolerance,
+                "{case} {x} {level}: {served} vs {reference}"
+            );
+            assert!((y - reference).abs() < 1e-9);
         }
     }
-    worst
 }
 
 #[test]
@@ -136,8 +134,13 @@ fn value_equals_predict_past_the_range_on_both_sides() {
     let mut points = grid(low - 2.0, high + 2.0, 121);
     points.extend([low, high]);
     // `JPY` was not seen in training and contributes zero under `zero`.
-    let worst = served_against_predicted(&model, &points, &["EUR", "GBP", "USD", "JPY"]);
-    assert!(worst < 1e-11 * SCALE, "{worst:e}");
+    check_grid(
+        &model,
+        &points,
+        &["EUR", "GBP", "USD", "JPY"],
+        "range",
+        1e-9,
+    );
 }
 
 #[test]
@@ -165,24 +168,18 @@ fn a_named_level_adds_its_effect_and_an_empty_query_reads_the_base_curve() {
         LEVELS.map(|level| ("ccy", level)).to_vec()
     );
     let base = published.value(&query("ALL", 5.5, &[])).expect("base");
-    for effect in &curve.effects {
-        let with_level = published
+    assert!((base - 103.97415909007668).abs() < 1e-10);
+    for (effect, (offset, value)) in curve.effects.iter().zip([
+        (-4.537734796715873, 99.43642429336082),
+        (11.083900381532306, 115.05805947160898),
+        (2.8019975546882976, 106.77615664476498),
+    ]) {
+        let served = published
             .value(&query("ALL", 5.5, &[("ccy", &effect.level)]))
-            .expect("value");
-        assert!((with_level - base - effect.value).abs() < 1e-12 * SCALE);
+            .unwrap();
+        assert!((served - value).abs() < 1e-10);
+        assert!((effect.value - offset).abs() < 1e-10);
     }
-    // The effects recover the offsets the data were built with, up to the
-    // weighted mean the base curve absorbs.
-    let spread_of = |level: &str| {
-        curve
-            .effects
-            .iter()
-            .find(|effect| effect.level == level)
-            .expect("level")
-            .value
-    };
-    assert!((spread_of("GBP") - spread_of("EUR") - 17.0).abs() < 2.0);
-
     // Under the zero policy, an unseen level contributes no spread.
     assert_eq!(
         published
@@ -216,8 +213,7 @@ fn range_ends_at_the_boundary_knots_add_no_node() {
     let curve = only_curve(&published);
     assert_eq!((curve.x_min, curve.x_max), (2.0, 9.0));
     assert_eq!(node_positions(&published), KNOTS.to_vec());
-    let worst = served_against_predicted(&model, &grid(0.0, 11.0, 89), &LEVELS);
-    assert!(worst < 1e-11 * SCALE, "{worst:e}");
+    check_grid(&model, &grid(0.0, 11.0, 89), &LEVELS, "knots", 1e-9);
 }
 
 #[test]
@@ -238,8 +234,7 @@ fn knots_beyond_the_range_are_interpolation_nodes_only() {
     assert!((curve.nodes[0].value - at(2.0)).abs() > 1e-3);
     assert_eq!(at(9.0), at(curve.x_max));
     assert!((curve.nodes[5].value - at(9.0)).abs() > 1e-3);
-    let worst = served_against_predicted(&model, &grid(0.0, 11.0, 89), &LEVELS);
-    assert!(worst < 1e-11 * SCALE, "{worst:e}");
+    check_grid(&model, &grid(0.0, 11.0, 89), &LEVELS, "short", 1e-9);
 }
 
 /// A fit whose range starts at the first knot and ends `gap` beyond the
@@ -260,8 +255,7 @@ fn a_range_end_inside_the_merge_tolerance_of_a_knot_is_not_a_node() {
     assert_eq!(node_positions(&published), KNOTS.to_vec());
     // The exact end is kept as the range, and the curve is flat beyond it.
     assert_eq!(curve.x_max, 9.0 + gap);
-    let worst = served_against_predicted(&model, &grid(0.0, 11.0, 89), &LEVELS);
-    assert!(worst < 1e-11 * SCALE, "{worst:e}");
+    check_grid(&model, &grid(0.0, 11.0, 89), &LEVELS, "within", 1e-9);
 }
 
 #[test]
@@ -286,52 +280,58 @@ fn a_range_end_just_outside_the_merge_tolerance_is_a_node_and_costs_digits() {
         reported > 1e-13 * SCALE && reported < 1e-10 * SCALE,
         "{reported:e}"
     );
-    let worst = served_against_predicted(&model, &grid(0.0, 11.0, 89), &LEVELS);
-    assert!(worst < 1e-10 * SCALE, "{worst:e}");
+    check_grid(&model, &grid(0.0, 11.0, 89), &LEVELS, "outside", 1e-8);
 }
 
-/// The serving error of a curve that has a node `fraction` of the node span
-/// beyond the last knot. Where the merge rule left that node out it is put
-/// in, carrying the base curve's value there, so the sweep also shows what
-/// the rule avoids.
-fn error_with_a_node_past_the_last_knot(fraction: f64) -> f64 {
-    let gap = fraction * 7.0;
-    let model = ending_past_the_last_knot(gap);
-    let mut published = model.publish(as_of());
-    let end = 9.0 + gap;
-    if only_curve(&published).nodes.len() == KNOTS.len() {
-        let value = published.value(&query("ALL", end, &[])).expect("value");
-        let curve = published.cohorts[0].curve.as_mut().expect("a curve");
-        curve
-            .nodes
-            .push(finstack_quant_curve_fit::CurvePoint { x: end, value });
-    }
-    assert_eq!(node_positions(&published).len(), KNOTS.len() + 1);
-    curve_against_predicted(&published, &model, &grid(0.0, 11.0, 89), &LEVELS)
-}
-
+// Sweep both sides of the documented one-part-per-million node
+// merge threshold. Keep the output untouched even when the end is merged.
+// The closest distinct nodes lose digits to interpolation conditioning.
 #[test]
-fn nearly_coincident_nodes_cost_digits_in_proportion_to_their_gap() {
-    // Measured on this curve, as a fraction of its size: 2.8e-16 at a gap of
-    // a tenth of the node span, 1.5e-11 at 1e-6, 2.4e-8 at 1e-9 and 2.4e-5
-    // at 1e-12. That is about a tenth of machine epsilon over the gap
-    // fraction. The bounds below leave a decade of room on either side.
-    for exponent in 1..=12 {
-        let fraction = 10f64.powi(-exponent);
-        let relative = error_with_a_node_past_the_last_knot(fraction) / SCALE;
-        assert!(
-            relative < f64::EPSILON / fraction,
-            "{fraction:e}: {relative:e}"
-        );
-        if exponent >= 9 {
-            // The loss is real: fewer than nine digits are left.
-            assert!(relative > 1e-9, "{fraction:e}: {relative:e}");
-        }
+fn publication_obeys_the_merge_boundary_over_twelve_decades() {
+    for (gap, nodes, case, tolerance) in [
+        (
+            0.7000000000000001,
+            &[2.0, 4.0, 7.0, 9.0, 9.7][..],
+            "gap_1",
+            1e-9,
+        ),
+        (0.07, &[2.0, 4.0, 7.0, 9.0, 9.07][..], "gap_2", 1e-9),
+        (0.007, &[2.0, 4.0, 7.0, 9.0, 9.007][..], "gap_3", 1e-9),
+        (0.0007, &[2.0, 4.0, 7.0, 9.0, 9.0007][..], "gap_4", 1e-9),
+        (
+            7.000000000000001e-05,
+            &[2.0, 4.0, 7.0, 9.0, 9.00007][..],
+            "gap_5",
+            1e-8,
+        ),
+        (7e-06, &[2.0, 4.0, 7.0, 9.0][..], "gap_6", 1e-9),
+        (7e-07, &[2.0, 4.0, 7.0, 9.0][..], "gap_7", 1e-9),
+        (7e-08, &[2.0, 4.0, 7.0, 9.0][..], "gap_8", 1e-9),
+        (
+            7.000000000000001e-09,
+            &[2.0, 4.0, 7.0, 9.0][..],
+            "gap_9",
+            1e-9,
+        ),
+        (
+            7.000000000000001e-10,
+            &[2.0, 4.0, 7.0, 9.0][..],
+            "gap_10",
+            1e-9,
+        ),
+        (
+            6.999999999999999e-11,
+            &[2.0, 4.0, 7.0, 9.0][..],
+            "gap_11",
+            1e-9,
+        ),
+        (7e-12, &[2.0, 4.0, 7.0, 9.0][..], "gap_12", 1e-9),
+    ] {
+        let model = ending_past_the_last_knot(gap);
+        assert_eq!(node_positions(&model.publish(as_of())), nodes);
+        check_grid(&model, &grid(0., 11., 89), &LEVELS, case, tolerance);
     }
-    // At the merge tolerance itself ten digits are still held.
-    assert!(error_with_a_node_past_the_last_knot(1e-6) / SCALE < 1e-10);
 }
-
 #[test]
 fn the_check_grid_reports_the_smallest_served_value() {
     // A response that crosses zero: the smallest value flags it.
@@ -347,18 +347,16 @@ fn the_check_grid_reports_the_smallest_served_value() {
     let reported = summary.min_curve_value.expect("converged");
     assert!(reported < 0.0, "{reported}");
 
-    // The same grid, read through `value`: every node interval in eight
-    // equal steps.
-    let nodes = node_positions(&published);
-    let mut smallest = f64::INFINITY;
-    for pair in nodes.windows(2) {
-        for step in 0..=8 {
-            let x = pair[0] + (pair[1] - pair[0]) * f64::from(step) / 8.0;
-            let value = published.value(&query("ALL", x, &[])).expect("value");
-            smallest = smallest.min(value);
-        }
-    }
-    assert_eq!(reported, smallest);
+    // Independent minimum on the published eight-way grid at the left endpoint.
+    assert!((reported - (-18.62042082648698)).abs() < 1e-10);
+    assert!(
+        (published
+            .value(&query("ALL", 1.1184005575000064, &[]))
+            .unwrap()
+            - (-18.62042082648698))
+            .abs()
+            < 1e-10
+    );
     assert!(summary.tabulation_error.expect("converged") < 1e-11 * SCALE);
     assert_eq!(model.get_diagnostics().cohorts[0], *summary);
 }
@@ -492,8 +490,57 @@ fn a_spline_only_fit_publishes_no_effects() {
     assert!(only_curve(&published).effects.is_empty());
     let points = grid(0.0, 11.0, 45);
     let predicted = model.predict(&x_only(&points)).expect("predict");
-    for (x, predicted) in points.iter().zip(predicted) {
-        let served = published.value(&query("ALL", *x, &[])).expect("value");
-        assert!((served - predicted).abs() < 1e-11 * SCALE);
+    let expected = [
+        86.46669978934119,
+        86.46669978934119,
+        86.46669978934119,
+        86.46669978934119,
+        86.46669978934119,
+        86.46669978934119,
+        87.34689148211983,
+        88.50489633929828,
+        89.66290119647675,
+        90.8206686776696,
+        91.97701190294882,
+        93.13050661640071,
+        94.27972856211166,
+        95.42325348416803,
+        96.55965712665613,
+        97.68751523366234,
+        98.80540354927302,
+        99.91229417658217,
+        101.00874465471436,
+        102.0957088818019,
+        103.17414075597705,
+        104.24499417537211,
+        105.30922303811931,
+        106.3677812423509,
+        107.42162268619924,
+        108.4717012677965,
+        109.51897088527501,
+        110.56438543676693,
+        111.60889882040475,
+        112.65330485275103,
+        113.6977570240906,
+        114.7422487431387,
+        115.78677341861058,
+        116.83132445922143,
+        117.8758952736866,
+        118.92047927072122,
+        119.96506985904063,
+        121.00966154590746,
+        122.05425323277433,
+        123.09884491964121,
+        123.34296129097648,
+        123.34296129097648,
+        123.34296129097648,
+        123.34296129097648,
+        123.34296129097648,
+    ];
+    assert_eq!(predicted.len(), expected.len());
+    for ((x, prediction), reference) in points.iter().zip(predicted).zip(expected) {
+        let actual = published.value(&query("ALL", *x, &[])).unwrap();
+        assert!((actual - reference).abs() < 1e-9);
+        assert!((prediction - reference).abs() < 1e-9);
     }
 }

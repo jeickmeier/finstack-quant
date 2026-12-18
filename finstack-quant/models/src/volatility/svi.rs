@@ -666,8 +666,8 @@ mod tests {
     fn raw_domain_distinguishes_asymmetric_wings_and_exact_minimum() {
         let zero_minimum = SviParams::new(-1.0, 1.0, 0.0, 0.0, 1.0).expect("zero minimum");
         assert_eq!(
-            zero_minimum.total_variance(2.0_f64.powi(-40)),
-            2.0_f64.powi(-81)
+            zero_minimum.total_variance(9.094947017729282e-13),
+            4.1359030627651384e-25
         );
         assert!(SviParams::new(-1e-15, 0.0, 0.0, 0.0, 0.1).is_err());
         // A tiny negative skew keeps the right slope below two. Its left slope
@@ -683,11 +683,14 @@ mod tests {
     #[test]
     fn svi_wide_geometry_scales_before_adding_the_wings() {
         // At k=0, m=sigma and b*sigma ≈ 1, w(0) = sqrt(2) - rho.
-        for rho in [0.5, -0.5] {
+        for (rho, expected, vol) in [
+            (0.5, 0.9142135623730951, 0.9561451575849219),
+            (-0.5, 1.9142135623730951, 1.3835510696656972),
+        ] {
             let params = SviParams::new(0.0, 1e-308, rho, 1e308, 1e308).expect("wide smile");
-            let expected = 2.0_f64.sqrt() - rho;
+
             assert!((params.total_variance(0.0) - expected).abs() < 1e-15);
-            assert!((params.implied_vol(0.0, 1.0).expect("IV") - expected.sqrt()).abs() < 1e-15);
+            assert!((params.implied_vol(0.0, 1.0).expect("IV") - vol).abs() < 1e-15);
         }
     }
 
@@ -715,7 +718,7 @@ mod tests {
 
         // At k = m, w(m) = a + b * sigma
         let w_at_m = params.total_variance(0.0);
-        let expected = 0.04 + 0.4 * 0.1;
+        let expected = 0.08;
         assert!(
             (w_at_m - expected).abs() < 1e-12,
             "w(0) = {w_at_m}, expected {expected}"
@@ -836,12 +839,17 @@ mod tests {
 
     #[test]
     fn annual_fit_cap_is_enforced_per_quote_at_every_expiry() {
-        for expiry in [0.01, 1.0, 5.0] {
-            let params =
-                SviParams::new(0.21 * 0.21 * expiry, 0.0, 0.0, 0.0, 0.1).expect("flat variance");
+        for (expiry, variance) in [(0.01, 0.000441), (1.0, 0.0441), (5.0, 0.2205)] {
+            let params = SviParams::new(variance, 0.0, 0.0, 0.0, 0.1).expect("flat variance");
             let vols = [0.21, 0.21, 0.20, 0.21, 0.21];
             let strikes = [80.0, 90.0, 100.0, 110.0, 120.0];
-            let ks = strikes.map(|strike| (strike / 100.0_f64).ln());
+            let ks = [
+                -0.22314355131420976,
+                -0.1053605156578263,
+                0.0,
+                0.09531017980432487,
+                0.18232155679395462,
+            ];
             assert!(check_fitted_quotes(&params, &ks, &strikes, &vols, expiry, 0.005).is_err());
             check_fitted_quotes(&params, &ks, &strikes, &vols, expiry, 0.011)
                 .expect("all quotes within cap");
@@ -860,32 +868,39 @@ mod tests {
     }
 
     #[test]
-    fn calibrate_svi_round_trip() {
-        let true_params = SviParams {
-            a: 0.04,
-            b: 0.3,
-            rho: -0.3,
-            m: 0.02,
-            sigma: 0.15,
-        };
-        true_params.validate().expect("true params should be valid");
-
+    fn calibrate_svi_from_independent_quotes() {
+        // 45-digit Decimal, Gatheral raw SVI (0.04,0.3,-0.3,0.02,0.15).
+        // The 0.005 quote cap is the explicit fit acceptance contract.
         let forward = 100.0;
         let expiry = 1.0;
         let strikes: Vec<f64> = vec![
             70.0, 80.0, 85.0, 90.0, 95.0, 100.0, 105.0, 110.0, 120.0, 130.0,
         ];
 
-        let vols: Vec<f64> = strikes
-            .iter()
-            .map(|&k| {
-                let log_k = (k / forward).ln();
-                true_params
-                    .implied_vol(log_k, expiry)
-                    .expect("valid checked inputs")
-            })
-            .collect();
-
+        let vols = [
+            0.4421918590358244,
+            0.384174342067153,
+            0.3567928396121787,
+            0.33155484732535373,
+            0.3102266070295903,
+            0.2952934774952956,
+            0.2884965555211746,
+            0.2890939243315724,
+            0.30281348413608217,
+            0.32201760881369157,
+        ];
+        let log_strikes = [
+            -0.3566749439387324,
+            -0.22314355131420976,
+            -0.1625189294977749,
+            -0.1053605156578263,
+            -0.051293294387550536,
+            0.0,
+            0.048790164169432,
+            0.09531017980432487,
+            0.18232155679395462,
+            0.26236426446749106,
+        ];
         let solver = finstack_quant_core::math::solver_multi::LevenbergMarquardtSolver::new(
             1e-12, 1e-12, 300,
         )
@@ -901,8 +916,7 @@ mod tests {
             calibrate_svi_with_solver(&strikes, &vols, forward, expiry, 0.005, &limited).is_err()
         );
 
-        for (&k, &mkt_vol) in strikes.iter().zip(vols.iter()) {
-            let log_k = (k / forward).ln();
+        for ((&k, &mkt_vol), log_k) in strikes.iter().zip(vols.iter()).zip(log_strikes) {
             let cal_vol = calibrated
                 .implied_vol(log_k, expiry)
                 .expect("valid checked inputs");
@@ -943,29 +957,21 @@ mod tests {
 
     #[test]
     fn calibrate_svi_rejects_moderate_fit_error() {
-        let true_params = SviParams {
-            a: 0.04,
-            b: 0.3,
-            rho: -0.3,
-            m: 0.02,
-            sigma: 0.15,
-        };
+        // Same independent slice with opposing three-vol-point dislocations.
         let strikes = &[80.0, 90.0, 95.0, 100.0, 105.0, 110.0, 120.0];
-        let mut vols: Vec<f64> = strikes
-            .iter()
-            .map(|&k| {
-                true_params
-                    .implied_vol((k / 100.0_f64).ln(), 1.0)
-                    .expect("valid checked inputs")
-            })
-            .collect();
-        vols[1] += 0.03;
-        vols[5] -= 0.03;
-
+        let vols = [
+            0.384174342067153,
+            0.36155484732535376,
+            0.3102266070295903,
+            0.2952934774952956,
+            0.2884965555211746,
+            0.2590939243315724,
+            0.30281348413608217,
+        ];
         let result = calibrate_svi(strikes, &vols, 100.0, 1.0, 0.005);
         assert!(
             result.is_err(),
-            "10 vol-point perturbations should exceed production fit tolerance"
+            "3 vol-point perturbations should exceed production fit tolerance"
         );
     }
 
@@ -1028,10 +1034,10 @@ mod tests {
 
     #[test]
     fn durrleman_at_the_vertex_does_not_cube_the_smoothing_width() {
-        for width in [1e-200, 1e200] {
+        for (width, expected) in [(1e-200, 5e198), (1e200, 1.0)] {
             let slice = SviParams::new(0.04, 0.1, 0.0, 0.0, width).expect("valid slice");
             // With zero skew, the first derivative vanishes at the vertex.
-            let expected = 1.0 + 0.05 / width;
+
             assert!((slice.durrleman_g(0.0) / expected - 1.0).abs() < 1e-14);
         }
         let flat = SviParams::new(1e-310, 0.0, 0.0, 0.0, 0.1).expect("flat slice");
@@ -1039,80 +1045,33 @@ mod tests {
     }
 
     #[test]
-    fn durrleman_g_matches_finite_difference_density() {
-        // g(k) is (up to a positive factor) the risk-neutral density implied
-        // by the slice. Cross-check the closed-form g against the density
-        // computed by central finite differences of the undiscounted Black
-        // call in strike: sign agreement everywhere, and g >= 0 exactly where
-        // the FD density is >= 0.
-        use crate::closed_form::black_call;
-
-        let params = SviParams {
-            a: 0.02,
-            b: 0.15,
-            rho: 0.3,
-            m: 0.1,
-            sigma: 0.25,
-        };
-        params.validate().expect("valid slice");
-        let (forward, t) = (100.0, 1.0);
-        for i in 0..=80 {
-            let k = -1.0 + 2.0 * f64::from(i) / 80.0;
-            let g = params.durrleman_g(k);
-            let strike = forward * k.exp();
-            let dk = strike * 1e-3;
-            let call_at = |kk: f64| {
-                let lm = (kk / forward).ln();
-                let vol = params.implied_vol(lm, t).expect("vol");
-                black_call(forward, kk, vol, t)
-            };
-            let density =
-                (call_at(strike - dk) - 2.0 * call_at(strike) + call_at(strike + dk)) / (dk * dk);
-            assert!(
-                (g >= -1e-8) == (density >= -1e-10),
-                "g and FD density disagree at k={k}: g={g:.6e}, density={density:.6e}"
-            );
-            assert!(g >= 0.0, "fixture slice must be butterfly-free, g({k})={g}");
+    fn durrleman_checks_independent_density_and_call_wing_violations() {
+        // Gatheral–Jacquier density factor from an offline 45-digit Decimal
+        // central difference of total variance with log-strike step 1e-10.
+        // 1e-12 absorbs binary64 evaluation and input rounding.
+        #[derive(serde::Deserialize)]
+        struct References {
+            density: Vec<(f64, f64)>,
+            wings: Vec<(f64, f64, f64)>,
         }
-    }
-
-    #[test]
-    fn butterfly_violation_detects_negative_density_slice() {
-        // A steep slice that passes the necessary conditions (validate()) but
-        // violates Durrleman in the call wing — the exact gap the full scan
-        // exists to close.
-        let steep = SviParams {
-            a: 0.015,
-            b: 0.50,
-            rho: 0.6,
-            m: 0.20,
-            sigma: 0.10,
-        };
-        steep
-            .validate()
-            .expect("necessary conditions hold for the steep slice");
-        let scan = |params: &SviParams| {
-            (0..=200)
-                .map(|i| -1.5 + 0.015 * f64::from(i))
-                .map(|k| (k, params.durrleman_g(k)))
-                .filter(|&(_, g)| g < -1e-10)
-                .min_by(|left, right| left.1.total_cmp(&right.1))
-        };
-        let (k, g) = scan(&steep).expect("steep slice must be flagged by the Durrleman scan");
-        assert!(
-            g < 0.0 && (0.0..1.0).contains(&k),
-            "call-wing violation expected, got k={k}, g={g}"
-        );
-
-        // A mild slice passes.
-        let mild = SviParams {
-            a: 0.02,
-            b: 0.15,
-            rho: 0.3,
-            m: 0.1,
-            sigma: 0.25,
-        };
-        assert!(scan(&mild).is_none());
+        let grid: References =
+            serde_json::from_str(include_str!("tests/svi_density.json")).unwrap();
+        let mild = SviParams::new(0.02, 0.15, 0.3, 0.1, 0.25).unwrap();
+        let steep = SviParams::new(0.015, 0.50, 0.6, 0.20, 0.10).unwrap();
+        assert_eq!(grid.density.len(), 81);
+        assert_eq!(grid.wings.len(), 201);
+        for (k, expected) in grid.density {
+            let g = mild.durrleman_g(k);
+            assert!(g >= 0.0 && (g - expected).abs() < 1e-12, "k={k} g={g}");
+        }
+        for (k, expected_mild, expected_steep) in grid.wings {
+            assert!((mild.durrleman_g(k) - expected_mild).abs() < 1e-12, "k={k}");
+            assert!(
+                (steep.durrleman_g(k) - expected_steep).abs() < 1e-12,
+                "k={k}"
+            );
+        }
+        assert!(steep.durrleman_g(0.5) < 0.0);
     }
 
     #[test]
@@ -1130,6 +1089,7 @@ mod tests {
         let w_left = params.total_variance(-0.2);
         let w_right = params.total_variance(0.2);
 
+        assert!((w_left - 0.10708203932499369).abs() < 1e-12);
         assert!(
             (w_left - w_right).abs() < 1e-12,
             "Symmetric smile expected: w(-0.2)={w_left}, w(0.2)={w_right}"

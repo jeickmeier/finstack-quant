@@ -249,36 +249,65 @@ fn negative_rate_opt_in_preserves_the_configured_forward_floor() {
         allow_negative_rates: true,
         ..ValidationConfig::default()
     };
-    let grids: &[&[f64]] = &[&[0.0, 0.1], &[0.0, 0.25], &[0.0, 0.25, 0.5, 1.0]];
-    for &times in grids {
-        for (rate, accepted) in [(-0.03_f64, false), (-0.005, true), (0.03, true)] {
-            let curve = DiscountCurve::builder("SIGNED-FORWARD-FLOOR")
-                .base_date(base_date)
-                .knots(times.iter().map(|&time| (time, (-rate * time).exp())))
-                .interp(InterpStyle::LogLinear)
-                .day_count(finstack_quant_core::dates::DayCount::Act365F)
-                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-                .build()
-                .expect("structurally valid discount curve");
+    // Independent continuous zero tables exp(-rt), including both short horizons.
+    let cases: &[(&[(f64, f64)], bool)] = &[
+        (&[(0.0, 1.0), (0.1, 1.003004504503377)], false),
+        (&[(0.0, 1.0), (0.1, 1.0005001250208359)], true),
+        (&[(0.0, 1.0), (0.1, 0.997004495503373)], true),
+        (&[(0.0, 1.0), (0.25, 1.0075281954445339)], false),
+        (&[(0.0, 1.0), (0.25, 1.0012507815756226)], true),
+        (&[(0.0, 1.0), (0.25, 0.9925280548191384)], true),
+        (
+            &[
+                (0.0, 1.0),
+                (0.25, 1.0075281954445339),
+                (0.5, 1.015113064615719),
+                (1.0, 1.030454533953517),
+            ],
+            false,
+        ),
+        (
+            &[
+                (0.0, 1.0),
+                (0.25, 1.0012507815756226),
+                (0.5, 1.0025031276057952),
+                (1.0, 1.005012520859401),
+            ],
+            true,
+        ),
+        (
+            &[
+                (0.0, 1.0),
+                (0.25, 0.9925280548191384),
+                (0.5, 0.9851119396030626),
+                (1.0, 0.9704455335485082),
+            ],
+            true,
+        ),
+    ];
+    for &(knots, accepted) in cases {
+        let curve = DiscountCurve::builder("SIGNED-FORWARD-FLOOR")
+            .base_date(base_date)
+            .knots(knots.iter().copied())
+            .interp(InterpStyle::LogLinear)
+            .day_count(finstack_quant_core::dates::DayCount::Act365F)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("structurally valid discount curve");
 
-            // All fixtures pass the remaining curve checks. The -3% curve must
-            // fail against the -1% forward floor, including before the first
-            // standard sampling tenor and at a three-month-only horizon.
-            curve
-                .validate_monotonicity(&config)
-                .expect("negative rates opted in");
-            curve
-                .validate_bounds(&config)
-                .expect("zero-rate and DF bounds");
-            let result = curve.validate(&config);
-            assert_eq!(
-                result.is_ok(),
-                accepted,
-                "times={times:?}, rate={rate}: {result:?}"
-            );
-            if let Err(error) = result {
-                assert!(error.to_string().contains("Negative forward rate"));
-            }
+        // All fixtures pass the remaining curve checks. The -3% curve must
+        // fail against the -1% forward floor, including before the first
+        // standard sampling tenor and at a three-month-only horizon.
+        curve
+            .validate_monotonicity(&config)
+            .expect("negative rates opted in");
+        curve
+            .validate_bounds(&config)
+            .expect("zero-rate and DF bounds");
+        let result = curve.validate(&config);
+        assert_eq!(result.is_ok(), accepted, "knots={knots:?}: {result:?}");
+        if let Err(error) = result {
+            assert!(error.to_string().contains("Negative forward rate"));
         }
     }
 }
@@ -292,9 +321,9 @@ fn discount_forward_floor_checks_knots_between_standard_sampling_tenors() {
         .base_date(base_date)
         .knots([
             (0.0, 1.0),
-            (0.5, (-0.015_f64).exp()),
-            (0.75, (-0.0075_f64).exp()),
-            (1.0, (-0.03_f64).exp()),
+            (0.5, 0.9851119396030626),
+            (0.75, 0.9925280548191384),
+            (1.0, 0.9704455335485082),
         ])
         .interp(InterpStyle::LogLinear)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -343,19 +372,21 @@ fn test_call_convexity_rejects_vertical_spread_above_strike_width() -> Result<()
 
     let strikes = [90.0, 100.0, 110.0];
     let vols = [0.80, 0.01, 0.01];
-    let calls: [f64; 3] = std::array::from_fn(|index| {
-        black76_price(
+    // Black-76 at unit annuity and one year. The 90/100 spread costs
+    // 34.37329150513755 and the 90/100/110 butterfly is positive.
+    for (index, price) in [34.77223212328572, 0.39894061814816695, 8.39024876708887e-23]
+        .into_iter()
+        .enumerate()
+    {
+        let call = black76_price(
             100.0,
             strikes[index],
             vols[index],
             1.0,
             finstack_quant_models::types::OptionType::Call,
-        )
-        .expect("valid option inputs")
-    });
-    assert!(calls[0] - calls[1] > strikes[1] - strikes[0]);
-    assert!(calls[1] < (calls[0] + calls[2]) / 2.0);
-
+        )?;
+        assert!((call - price).abs() < 1e-12);
+    }
     // The low-strike spread exceeds its maximum payoff on both grids.
     for point_count in [2, 3] {
         let surface = VolSurface::from_grid(
@@ -375,7 +406,7 @@ fn test_call_convexity_rejects_vertical_spread_above_strike_width() -> Result<()
             .expect("call spread must not cost more than its maximum payoff");
         assert!(breach.description.contains("strike width"));
         assert!(breach.description.contains("T=1, K=[90, 100]"));
-        assert!((breach.magnitude - (calls[0] - calls[1] - 10.0)).abs() < 1e-12);
+        assert!((breach.magnitude - 24.37329150513755).abs() < 1e-12);
     }
     Ok(())
 }

@@ -75,7 +75,7 @@ fn test_fx_shock() {
     );
     let rate = fx.rate(query).unwrap().rate;
 
-    let expected = 1.1 * 1.1; // 10% increase
+    let expected = 1.21; // 10% increase
     assert!(
         (rate - expected).abs() < 1e-6,
         "Expected {}, got {}",
@@ -240,12 +240,7 @@ fn test_rate_binding() {
         AmountOrScalar::Scalar(s) => {
             // Original curve had DF(1Y) = 0.98 → rate ≈ -ln(0.98)/1 ≈ 0.0202
             // After +100bp shock: rate ≈ 0.0302
-            // Allow 50bp tolerance for rate extraction method differences
-            assert!(
-                *s > 0.025 && *s < 0.040,
-                "Expected rate around 3% after +100bp shock, got {}",
-                s
-            );
+            assert!((s - 0.030202707317519466).abs() < 1e-12, "bound rate {s}");
         }
         AmountOrScalar::Amount(_) => panic!("Expected scalar value"),
     }

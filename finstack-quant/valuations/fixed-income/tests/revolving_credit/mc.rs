@@ -54,10 +54,6 @@ fn test_mc_pricer_stochastic_utilization() {
                 mc_config: None,
             },
         )))
-        .instrument_pricing_overrides(
-            finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
-                .with_mc_paths(10_000),
-        )
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
         .build()
@@ -89,7 +85,7 @@ fn test_mc_pricer_stochastic_utilization() {
 }
 
 #[test]
-fn test_mc_pricer_market_anchored_zero_vol_and_vol_sensitivity() {
+fn test_mc_pricer_market_anchored_zero_utilization_vol_and_vol_sensitivity() {
     use finstack_quant_valuations_fixed_income::revolving_credit::{
         CreditSpreadProcessSpec, McConfig,
     };
@@ -118,53 +114,66 @@ fn test_mc_pricer_market_anchored_zero_vol_and_vol_sensitivity() {
         .insert(hazard)
         .expect("insert market curve");
 
-    // Zero vol (should collapse toward deterministic behavior wrt default randomness off)
-    let facility_zero_vol = RevolvingCredit::builder()
-        .id("RC-MC-ANCHOR".into())
-        .commitment(Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"))
-        .drawn(Money::new(2_000_000.0, Currency::USD).expect("valid money fixture"))
-        .issue_date(issue_date)
-        .maturity(maturity_date)
-        .rate(RateSpec::Fixed { rate: 0.055 })
-        .day_count(DayCount::Act360)
-        .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
-        .frequency(Tenor::quarterly())
-        .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
-        .fees(RevolvingCreditFees::flat(25.0, 50.0, 0.0).unwrap())
-        .draw_repay_spec(DrawRepaySpec::Stochastic(Box::new(
-            StochasticUtilizationSpec {
-                utilization_process: UtilizationProcess::MeanReverting {
-                    theta: 0.4,
-                    kappa: 0.5,
-                    sigma: 1e-8, // near-zero, but positive to satisfy model constraints
-                    spread_sensitivity: 0.0,
-                },
-                mc_config: Some(McConfig {
-                    correlation_matrix: None,
-                    credit_spread_process: CreditSpreadProcessSpec::MarketAnchored {
-                        credit_curve_id: "BORROWER-HZD".into(),
+    // Zero utilization volatility means a fixed balance. Market-anchored
+    // credit has its own volatility and is subject to CIR validation.
+    let facility = |spread_vol| {
+        RevolvingCredit::builder()
+            .id("RC-MC-ANCHOR".into())
+            .commitment(Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"))
+            .drawn(Money::new(2_000_000.0, Currency::USD).expect("valid money fixture"))
+            .issue_date(issue_date)
+            .maturity(maturity_date)
+            .rate(RateSpec::Fixed { rate: 0.055 })
+            .day_count(DayCount::Act360)
+            .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
+            .frequency(Tenor::quarterly())
+            .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
+            .fees(RevolvingCreditFees::flat(25.0, 50.0, 0.0).unwrap())
+            .draw_repay_spec(DrawRepaySpec::Stochastic(Box::new(
+                StochasticUtilizationSpec {
+                    utilization_process: UtilizationProcess::MeanReverting {
+                        theta: 0.4,
                         kappa: 0.5,
-                        implied_vol: 1e-8, // near-zero, but positive to satisfy CIR constraints
-                        tenor_years: None,
+                        sigma: 0.0,
+                        spread_sensitivity: 0.0,
                     },
-                    interest_rate_process: None,
-                    util_credit_corr: Some(0.8),
-                }),
-            },
-        )))
-        .instrument_pricing_overrides(
-            finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
-                .with_mc_paths(5_000),
-        )
-        .discount_curve_id("USD-OIS".into())
-        .recovery_rate(0.4)
-        .build()
-        .unwrap();
+                    mc_config: Some(McConfig {
+                        correlation_matrix: None,
+                        credit_spread_process: CreditSpreadProcessSpec::MarketAnchored {
+                            credit_curve_id: "BORROWER-HZD".into(),
+                            kappa: 0.5,
+                            implied_vol: spread_vol,
+                            tenor_years: None,
+                        },
+                        interest_rate_process: None,
+                        util_credit_corr: Some(0.8),
+                    }),
+                },
+            )))
+            .discount_curve_id("USD-OIS".into())
+            .recovery_rate(0.4)
+            .build()
+            .unwrap()
+    };
 
-    let pv_zero = facility_zero_vol.value(&market, val_date).unwrap();
-    assert!(pv_zero.amount().is_finite());
+    let error = facility(0.0)
+        .value(&market, val_date)
+        .expect_err("zero CIR volatility");
+    assert!(
+        matches!(error, finstack_quant_core::Error::Validation(ref reason) if reason.contains("CIR sigma")),
+        "{error}"
+    );
 
-    // Higher vol should not increase PV for the lender on average (default risk)
+    // Independent deterministic credit DCF with 2% hazard and 40% recovery,
+    // including quarterly fees and accrued principal recovery. The narrow
+    // allowance includes spread convexity and Monte Carlo sampling error.
+    let pv_frozen = facility(0.20).value(&market, val_date).unwrap();
+    assert!(
+        (pv_frozen.amount() - 2_120_974.43).abs() < 2_000.0,
+        "{pv_frozen:?}"
+    );
+
+    // Both utilization and credit spread are stochastic here.
     let facility_high_vol = RevolvingCredit::builder()
         .id("RC-MC-ANCHOR-HV".into())
         .commitment(Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"))
@@ -198,10 +207,6 @@ fn test_mc_pricer_market_anchored_zero_vol_and_vol_sensitivity() {
                 }),
             },
         )))
-        .instrument_pricing_overrides(
-            finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
-                .with_mc_paths(5_000),
-        )
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
         .build()
@@ -209,8 +214,12 @@ fn test_mc_pricer_market_anchored_zero_vol_and_vol_sensitivity() {
 
     let pv_high_vol = facility_high_vol.value(&market, val_date).unwrap();
 
-    // Allow tolerance due to path randomness and competing utilization effect
-    assert!(pv_high_vol.amount() <= pv_zero.amount() * 1.02);
+    // Allow 2% of the opening drawn balance for correlated changes
+    // in credit exposure, bounded utilization and sampling uncertainty.
+    assert!(
+        (pv_high_vol.amount() - 2_120_974.43).abs() < 40_000.0,
+        "{pv_high_vol:?}"
+    );
 }
 
 #[test]
@@ -243,10 +252,6 @@ fn test_mc_pricer_deterministic_reproducibility() {
                 mc_config: None,
             },
         )))
-        .instrument_pricing_overrides(
-            finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
-                .with_mc_paths(1_000),
-        )
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.0)
         .build()
@@ -281,11 +286,10 @@ fn test_mc_pricer_convergence() {
         .insert(disc_curve)
         .expect("insert market curve");
 
-    // Test with different number of paths
-    let num_paths_list = vec![100, 1000, 5000];
-    let mut results = Vec::new();
-
-    for &num_paths in &num_paths_list {
+    // Independent ACT/360 DCF of the OU mean drawn balance, including
+    // quarterly fees and midpoint draws. The USD 20k allowance covers the
+    // 100-path sample and the difference from bounded utilization.
+    for num_paths in [100, 1000, 5000] {
         let facility = RevolvingCredit::builder()
             .id(format!("RC-MC-003-{}", num_paths).into())
             .commitment(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
@@ -319,19 +323,9 @@ fn test_mc_pricer_convergence() {
             .unwrap();
 
         let pv = facility.value(&market, val_date).unwrap();
-        results.push(pv.amount());
-    }
-
-    // Results should be relatively stable (within reasonable range)
-    let mean = results.iter().sum::<f64>() / results.len() as f64;
-    for &result in &results {
-        let relative_diff = (result - mean).abs() / mean;
         assert!(
-            relative_diff < 0.1,
-            "Results should converge: {:?}, mean: {}, diff: {}",
-            results,
-            mean,
-            relative_diff
+            (pv.amount() - 6_151_260.31).abs() < 20_000.0,
+            "{num_paths} paths, PV = {pv:?}"
         );
     }
 }
@@ -367,10 +361,6 @@ fn test_mc_utilization_mean_reversion() {
                 mc_config: None,
             },
         )))
-        .instrument_pricing_overrides(
-            finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
-                .with_mc_paths(5_000),
-        )
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.0)
         .build()
@@ -411,10 +401,6 @@ fn test_mc_utilization_mean_reversion() {
                 mc_config: None,
             },
         )))
-        .instrument_pricing_overrides(
-            finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
-                .with_mc_paths(5_000),
-        )
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.0)
         .build()
@@ -494,7 +480,7 @@ fn test_mc_stochastic_floating_rate_index_cap() {
         }
     };
 
-    // Near-zero vol stochastic spec for deterministic-like utilization
+    // Fixed utilization with stochastic path generation
     let make_stoch_spec = |id: &str, all_in_cap_bp: Option<Decimal>| -> RevolvingCredit {
         RevolvingCredit::builder()
             .id(id.into())
@@ -513,16 +499,12 @@ fn test_mc_stochastic_floating_rate_index_cap() {
                     utilization_process: UtilizationProcess::MeanReverting {
                         theta: 0.5,
                         kappa: 0.5,
-                        sigma: 1e-8, // near-zero to keep utilization deterministic
+                        sigma: 0.0,
                         spread_sensitivity: 0.0,
                     },
                     mc_config: None,
                 },
             )))
-            .instrument_pricing_overrides(
-                finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
-                    .with_mc_paths(1_000),
-            )
             .discount_curve_id("USD-OIS".into())
             .recovery_rate(0.0)
             .build()
@@ -540,34 +522,13 @@ fn test_mc_stochastic_floating_rate_index_cap() {
     let mc_with_cap = facility_with_cap.value(&market, val_date).unwrap();
     let pv_with_cap = mc_with_cap.amount();
 
-    // Both should produce positive PV
+    // Independent ACT/360 DCF on the four quarterly payment dates.
+    // The December fixing applies to the first coupon, followed by
+    // projected 8% continuous forwards. The capped index pays 3%.
+    assert!((pv_no_cap - 5_300_943.780969).abs() < 0.01, "{pv_no_cap}");
     assert!(
-        pv_no_cap > 0.0,
-        "Uncapped PV should be positive, got {}",
-        pv_no_cap
-    );
-    assert!(
-        pv_with_cap > 0.0,
-        "Capped PV should be positive, got {}",
-        pv_with_cap
-    );
-
-    // The capped facility should have lower PV because the lender earns less interest
-    // (index rate 3% + 100bps = 4% vs uncapped 8% + 100bps = 9%)
-    assert!(
-        pv_with_cap < pv_no_cap,
-        "Capped PV ({}) should be less than uncapped PV ({}) because cap \
-         limits the index rate and hence the interest income",
-        pv_with_cap,
-        pv_no_cap
-    );
-
-    // The difference should be material (on ~5M drawn, 5% rate diff over 1 year ≈ $250k)
-    let diff = pv_no_cap - pv_with_cap;
-    assert!(
-        diff > 100_000.0,
-        "PV difference ({}) should be material (> 100k) given 5% index rate gap",
-        diff
+        (pv_with_cap - 5_049_172.808520).abs() < 0.01,
+        "{pv_with_cap}"
     );
 }
 
@@ -627,7 +588,7 @@ fn overnight_rfr_rejects_stochastic_hull_white_and_prices_when_sigma_is_zero() {
                     utilization_process: UtilizationProcess::MeanReverting {
                         theta: 0.5,
                         kappa: 0.5,
-                        sigma: 1e-8,
+                        sigma: 0.0,
                         spread_sensitivity: 0.0,
                     },
                     mc_config: Some(McConfig {
@@ -643,10 +604,6 @@ fn overnight_rfr_rejects_stochastic_hull_white_and_prices_when_sigma_is_zero() {
                     }),
                 },
             )))
-            .instrument_pricing_overrides(
-                finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
-                    .with_mc_paths(64),
-            )
             .discount_curve_id("USD-OIS".into())
             .recovery_rate(0.4)
             .build()
@@ -681,15 +638,15 @@ fn stochastic_utilization_coupon_integral_converges_to_independent_ou_mean() {
     // With zero discount/default and E[u(t)] = u(0) = theta = 0.5,
     // expected principal flows telescope to the opening balance and coupon
     // expectation is 0.04 * commitment * integral_0^1 0.5 dt.
-    let reference = commitment * 0.5 * 1.04;
-    let budget = commitment * 1e-4;
+    let reference = 520_000.0;
+    let budget = 100.0;
     let mut values = Vec::new();
     for frequency in [Tenor::semi_annual(), Tenor::quarterly(), Tenor::monthly()] {
         for seed in ["ou-grid-a", "ou-grid-b"] {
             let mut facility = RevolvingCredit::builder()
                 .id("OU-INDEPENDENT-REFERENCE".into())
                 .commitment(Money::new(commitment, Currency::USD).unwrap())
-                .drawn(Money::new(commitment * 0.5, Currency::USD).unwrap())
+                .drawn(Money::new(500_000.0, Currency::USD).unwrap())
                 .issue_date(start)
                 .maturity(end)
                 .rate(RateSpec::Fixed { rate: 0.04 })
@@ -729,10 +686,11 @@ fn stochastic_utilization_coupon_integral_converges_to_independent_ou_mean() {
                 panic!("missing revolving credit estimates")
             };
             let estimate = details.pv;
-            let half_width = 2.5758293035489004 * estimate.stderr.expect("standard error");
+            // Maximum standard error for a USD 100 two-sided 99% interval half-width.
+            let stderr = estimate.stderr.expect("standard error");
             assert!(
-                half_width < budget,
-                "99% OU coupon half-width {half_width} exceeds {budget}"
+                (0.0..38.822448312946435).contains(&stderr),
+                "stderr={stderr}"
             );
             assert!(
                 (estimate.mean.amount() - reference).abs() < budget,

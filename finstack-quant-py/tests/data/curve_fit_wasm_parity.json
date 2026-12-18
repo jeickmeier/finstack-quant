@@ -1,5 +1,5 @@
 {
- "description": "Python outputs of one synthetic curve fit, for the cross-host tests. Inputs are closed-form sequences rounded to four decimals; no market data.",
+ "description": "Read-only Python wire snapshot for cross-host agreement on synthetic inputs. Independent SciPy controls are in curve_fit_controls.json.",
  "as_of": "2026-06-30",
  "spec": {
   "schema": "finstack_quant.curve_fit_spec/1",

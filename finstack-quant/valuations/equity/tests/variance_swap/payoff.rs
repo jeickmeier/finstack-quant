@@ -23,14 +23,14 @@ fn test_payoff_at_the_money_is_zero() {
 fn test_payoff_receive_side_profits_when_realized_exceeds_strike() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
-    let realized_var = swap.strike_variance + 0.01; // Higher realized variance
+    let realized_var = 0.05; // Higher realized variance
 
     // Act
     let payoff = swap.payoff(realized_var).expect("valid variance payoff");
 
     // Assert
     assert!(payoff.amount() > 0.0);
-    let expected = DEFAULT_NOTIONAL * 0.01;
+    let expected = 10_000.0;
     assert!((payoff.amount() - expected).abs() < EPSILON);
 }
 
@@ -38,14 +38,14 @@ fn test_payoff_receive_side_profits_when_realized_exceeds_strike() {
 fn test_payoff_receive_side_loses_when_realized_below_strike() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
-    let realized_var = swap.strike_variance - 0.01; // Lower realized variance
+    let realized_var = 0.03; // Lower realized variance
 
     // Act
     let payoff = swap.payoff(realized_var).expect("valid variance payoff");
 
     // Assert
     assert!(payoff.amount() < 0.0);
-    let expected = -DEFAULT_NOTIONAL * 0.01;
+    let expected = -10_000.0;
     assert!((payoff.amount() - expected).abs() < EPSILON);
 }
 
@@ -71,8 +71,7 @@ fn test_payoff_scales_linearly_with_notional() {
     // Arrange
     let swap_1m = sample_swap(PayReceive::Receive);
     let mut swap_2m = sample_swap(PayReceive::Receive);
-    swap_2m.notional =
-        Money::new(2.0 * DEFAULT_NOTIONAL, Currency::USD).expect("valid money fixture");
+    swap_2m.notional = Money::new(2_000_000.0, Currency::USD).expect("valid money fixture");
     let realized_var = 0.05;
 
     // Act
@@ -80,26 +79,22 @@ fn test_payoff_scales_linearly_with_notional() {
     let payoff_2m = swap_2m.payoff(realized_var).expect("valid variance payoff");
 
     // Assert
-    assert!((payoff_2m.amount() - 2.0 * payoff_1m.amount()).abs() < EPSILON);
+    assert!((payoff_1m.amount() - 10_000.0).abs() < EPSILON);
+    assert!((payoff_2m.amount() - 20_000.0).abs() < EPSILON);
 }
 
 #[test]
 fn test_payoff_scales_linearly_with_variance_difference() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
-    let var_diff_small = 0.01;
-    let var_diff_large = 0.02;
 
     // Act
-    let payoff_small = swap
-        .payoff(swap.strike_variance + var_diff_small)
-        .expect("valid variance payoff");
-    let payoff_large = swap
-        .payoff(swap.strike_variance + var_diff_large)
-        .expect("valid variance payoff");
+    let payoff_small = swap.payoff(0.05).expect("valid variance payoff");
+    let payoff_large = swap.payoff(0.06).expect("valid variance payoff");
 
     // Assert
-    assert!((payoff_large.amount() - 2.0 * payoff_small.amount()).abs() < EPSILON);
+    assert!((payoff_small.amount() - 10_000.0).abs() < EPSILON);
+    assert!((payoff_large.amount() - 20_000.0).abs() < EPSILON);
 }
 
 #[test]
@@ -139,8 +134,7 @@ fn test_payoff_calculation_matches_theoretical_formula() {
     // Arrange: Payoff = Notional * (RealizedVar - StrikeVar) * Side.sign()
     let swap = sample_swap(PayReceive::Receive);
     let realized_var = 0.0625; // 25% vol
-    let strike_var = 0.04; // 20% vol
-    let expected = DEFAULT_NOTIONAL * (realized_var - strike_var) * 1.0;
+    let expected = 22_500.0; // USD 1m notional, 20% strike, 25% realized.
 
     // Act
     let payoff = swap.payoff(realized_var).expect("valid variance payoff");

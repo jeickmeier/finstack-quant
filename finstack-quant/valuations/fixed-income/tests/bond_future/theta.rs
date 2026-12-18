@@ -123,6 +123,12 @@ fn theta_result(
     )
 }
 
+// Independent ACT/365F funding worksheet for ten contracts. A QuantLib
+// 1.43 US banking calendar supplies the semiannual CTD payment dates.
+// Each price uses log-linear Treasury DFs and the separate 98% repo DF.
+// USD per two calendar days, with a 1e-8 USD roundoff budget.
+const LONG_TWO_DAY_THETA: f64 = 135.168_608_761_377_98;
+
 #[test]
 fn theta_matches_held_market_repricing_across_ctd_coupon() {
     let as_of = date!(2025 - 01 - 14);
@@ -141,15 +147,25 @@ fn theta_matches_held_market_repricing_across_ctd_coupon() {
         flow.get_date() == date!(2025 - 01 - 15) && flow.get_amount().amount() > 0.0
     }));
 
-    let expected = long
+    let rolled = long
         .value(&rolled_market, rolled_date)
-        .expect("rolled future PV")
-        .checked_sub(long.value(&market, as_of).expect("base future PV"))
-        .expect("same currency")
-        .amount();
+        .expect("rolled future PV");
+    assert!(
+        (rolled.amount() + 79_658.696_424_568_95).abs() < 1e-8,
+        "rolled={rolled:?}"
+    );
     let result = theta_result(&long, &market, as_of).expect("pre-delivery theta");
     assert_eq!(result.value.currency(), Currency::USD);
-    assert!((result.measures["theta"] - expected).abs() < 1e-8);
+    assert!(
+        (result.value.amount() + 79_793.865_033_330_32).abs() < 1e-8,
+        "base={:?}",
+        result.value
+    );
+    assert!(
+        (result.measures["theta"] - LONG_TWO_DAY_THETA).abs() < 1e-8,
+        "theta={}",
+        result.measures["theta"]
+    );
     assert_eq!(result.measures["theta_carry"], 0.0);
     assert_eq!(result.measures["theta_roll_down"], result.measures["theta"]);
     assert_eq!(result.measures["theta_period_days"], 2.0);
@@ -157,7 +173,7 @@ fn theta_matches_held_market_repricing_across_ctd_coupon() {
     let mut short = long.clone();
     short.terms.position = Position::Short;
     let short_result = theta_result(&short, &market, as_of).expect("short theta");
-    assert!((short_result.measures["theta"] + result.measures["theta"]).abs() < 1e-8);
+    assert!((short_result.measures["theta"] + LONG_TWO_DAY_THETA).abs() < 1e-8);
 
     let error = long
         .cashflow_schedule(&market, as_of)
@@ -281,21 +297,13 @@ fn pre_delivery_components_work_as_single_metric_requests() {
 #[test]
 fn pre_delivery_carry_embeds_ctd_financing_without_receiving_its_coupon() {
     let as_of = date!(2025 - 01 - 14);
-    let rolled = date!(2025 - 01 - 16);
     let market = market(as_of);
-    let held = market.condition(rolled).expect("condition curves");
     let mut contract = future(Position::Long);
     contract.metric_pricing_overrides.theta_period = Some(Tenor::parse("2D").expect("tenor"));
     contract.metric_pricing_overrides.breakeven_config = Some(BreakevenConfig {
         target: BreakevenTarget::Ytm,
         mode: BreakevenMode::Linear,
     });
-    let expected = contract.value(&held, rolled).expect("rolled mark").amount()
-        - contract
-            .value(&market, as_of)
-            .expect("opening mark")
-            .amount();
-    assert!(expected.abs() > 1.0);
     let result = contract
         .price_with_metrics(
             &market,
@@ -314,14 +322,29 @@ fn pre_delivery_carry_embeds_ctd_financing_without_receiving_its_coupon() {
         )
         .expect("mark and carry");
     let metrics = &result.measures;
-    assert!((metrics["carry_total"] - expected).abs() < 1e-8);
+    assert!(
+        (metrics["carry_total"] - LONG_TWO_DAY_THETA).abs() < 1e-8,
+        "carry={}",
+        metrics["carry_total"]
+    );
     assert_eq!(metrics["roll_down"], metrics["theta"]);
     assert_eq!(metrics["theta_period_days"], 2.0);
     assert_eq!(metrics["carry_decomposition_degenerate"], 1.0);
     for name in ["coupon_income", "funding_cost", "pull_to_par"] {
         assert_eq!(metrics[name], 0.0, "{name}");
     }
-    assert!((metrics["breakeven"] * metrics["dv01"] + expected).abs() < 1e-8);
+    // Independent symmetric 1 bp parallel Treasury and repo shift.
+    // Linear breakeven in bp has a separate 1e-11 bp roundoff budget.
+    assert!(
+        (metrics["dv01"] + 882.608_507_785_320_3).abs() < 1e-8,
+        "dv01={}",
+        metrics["dv01"]
+    );
+    assert!(
+        (metrics["breakeven"] - 0.153_146_732_179_762_18).abs() < 1e-11,
+        "breakeven={}",
+        metrics["breakeven"]
+    );
 
     contract.terms.position = Position::Short;
     let short = contract
@@ -332,7 +355,7 @@ fn pre_delivery_carry_embeds_ctd_financing_without_receiving_its_coupon() {
             PricingOptions::default(),
         )
         .expect("short carry");
-    assert!((short.measures["carry_total"] + expected).abs() < 1e-8);
+    assert!((short.measures["carry_total"] + LONG_TWO_DAY_THETA).abs() < 1e-8);
 }
 
 #[test]

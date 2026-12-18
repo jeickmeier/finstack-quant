@@ -19,7 +19,25 @@
       "semi_annual": [[0], [1, 2, 3, 4]],
       "annual": [[0], [1, 2, 3, 4]]
     },
-    "returns": [0.01, -0.02, 0.03, -0.04, 0.05]
+    "returns": [0.01, -0.02, 0.03, -0.04, 0.05],
+    "stats": {
+      "full": {
+        "daily": {"n_obs": 5, "best": 0.05, "worst": -0.04, "avg_return": 0.006},
+        "weekly": {"n_obs": 3, "best": 0.05, "worst": -0.030976, "avg_return": 0.009674666666666666},
+        "monthly": {"n_obs": 2, "best": 0.0174752, "worst": 0.01, "avg_return": 0.0137376},
+        "quarterly": {"n_obs": 2, "best": 0.0174752, "worst": 0.01, "avg_return": 0.0137376},
+        "semi_annual": {"n_obs": 2, "best": 0.0174752, "worst": 0.01, "avg_return": 0.0137376},
+        "annual": {"n_obs": 2, "best": 0.0174752, "worst": 0.01, "avg_return": 0.0137376}
+      },
+      "trimmed": {
+        "daily": {"n_obs": 3, "best": 0.03, "worst": -0.04, "avg_return": -0.01},
+        "weekly": {"n_obs": 1, "best": -0.030976, "worst": -0.030976, "avg_return": -0.030976},
+        "monthly": {"n_obs": 1, "best": -0.030976, "worst": -0.030976, "avg_return": -0.030976},
+        "quarterly": {"n_obs": 1, "best": -0.030976, "worst": -0.030976, "avg_return": -0.030976},
+        "semi_annual": {"n_obs": 1, "best": -0.030976, "worst": -0.030976, "avg_return": -0.030976},
+        "annual": {"n_obs": 1, "best": -0.030976, "worst": -0.030976, "avg_return": -0.030976}
+      }
+    }
   },
   {
     "name": "april_sixth",
@@ -45,7 +63,25 @@
       "semi_annual": [[0], [1, 2, 3, 4, 5, 6, 7], [8]],
       "annual": [[0], [1, 2, 3, 4, 5, 6, 7, 8]]
     },
-    "returns": [0.01, -0.02, 0.03, -0.04, 0.05, -0.06, 0.07, -0.08, 0.09]
+    "returns": [0.01, -0.02, 0.03, -0.04, 0.05, -0.06, 0.07, -0.08, 0.09],
+    "stats": {
+      "full": {
+        "daily": {"n_obs": 9, "best": 0.09, "worst": -0.08, "avg_return": 0.005555555555555556},
+        "weekly": {"n_obs": 6, "best": 0.07, "worst": -0.06, "avg_return": 0.0067},
+        "monthly": {"n_obs": 7, "best": 0.09, "worst": -0.08, "avg_return": 0.007003428571428571},
+        "quarterly": {"n_obs": 4, "best": 0.09, "worst": -0.043573312, "avg_return": 0.010206672},
+        "semi_annual": {"n_obs": 3, "best": 0.09, "worst": -0.0584935683328, "avg_return": 0.0138354772224},
+        "annual": {"n_obs": 2, "best": 0.026242010517248, "worst": 0.01, "avg_return": 0.018121005258624}
+      },
+      "trimmed": {
+        "daily": {"n_obs": 7, "best": 0.07, "worst": -0.08, "avg_return": -0.007142857142857143},
+        "weekly": {"n_obs": 5, "best": 0.07, "worst": -0.08, "avg_return": -0.01052},
+        "monthly": {"n_obs": 5, "best": 0.07, "worst": -0.08, "avg_return": -0.0101952},
+        "quarterly": {"n_obs": 2, "best": -0.0156, "worst": -0.043573312, "avg_return": -0.029586656},
+        "semi_annual": {"n_obs": 1, "best": -0.0584935683328, "worst": -0.0584935683328, "avg_return": -0.0584935683328},
+        "annual": {"n_obs": 1, "best": -0.0584935683328, "worst": -0.0584935683328, "avg_return": -0.0584935683328}
+      }
+    }
   },
   {
     "name": "january_midmonth",
@@ -61,7 +97,25 @@
       "semi_annual": [[0], [1, 2, 3]],
       "annual": [[0], [1, 2, 3]]
     },
-    "returns": [0.01, -0.02, 0.03, -0.04]
+    "returns": [0.01, -0.02, 0.03, -0.04],
+    "stats": {
+      "full": {
+        "daily": {"n_obs": 4, "best": 0.03, "worst": -0.04, "avg_return": -0.005},
+        "weekly": {"n_obs": 3, "best": 0.01, "worst": -0.02, "avg_return": -0.007066666666666666},
+        "monthly": {"n_obs": 3, "best": 0.01, "worst": -0.04, "avg_return": -0.006866666666666667},
+        "quarterly": {"n_obs": 2, "best": 0.01, "worst": -0.030976, "avg_return": -0.010488},
+        "semi_annual": {"n_obs": 2, "best": 0.01, "worst": -0.030976, "avg_return": -0.010488},
+        "annual": {"n_obs": 2, "best": 0.01, "worst": -0.030976, "avg_return": -0.010488}
+      },
+      "trimmed": {
+        "daily": {"n_obs": 2, "best": 0.03, "worst": -0.02, "avg_return": 0.005},
+        "weekly": {"n_obs": 2, "best": 0.03, "worst": -0.02, "avg_return": 0.005},
+        "monthly": {"n_obs": 1, "best": 0.0094, "worst": 0.0094, "avg_return": 0.0094},
+        "quarterly": {"n_obs": 1, "best": 0.0094, "worst": 0.0094, "avg_return": 0.0094},
+        "semi_annual": {"n_obs": 1, "best": 0.0094, "worst": 0.0094, "avg_return": 0.0094},
+        "annual": {"n_obs": 1, "best": 0.0094, "worst": 0.0094, "avg_return": 0.0094}
+      }
+    }
   },
   {
     "name": "leap_month_end",
@@ -80,7 +134,25 @@
       "semi_annual": [[0, 1, 2, 3]],
       "annual": [[0, 1, 2, 3]]
     },
-    "returns": [0.01, -0.02, 0.03, -0.04]
+    "returns": [0.01, -0.02, 0.03, -0.04],
+    "stats": {
+      "full": {
+        "daily": {"n_obs": 4, "best": 0.03, "worst": -0.04, "avg_return": -0.005},
+        "weekly": {"n_obs": 2, "best": -0.0102, "worst": -0.0112, "avg_return": -0.0107},
+        "monthly": {"n_obs": 3, "best": 0.01, "worst": -0.04, "avg_return": -0.006866666666666667},
+        "quarterly": {"n_obs": 1, "best": -0.02128576, "worst": -0.02128576, "avg_return": -0.02128576},
+        "semi_annual": {"n_obs": 1, "best": -0.02128576, "worst": -0.02128576, "avg_return": -0.02128576},
+        "annual": {"n_obs": 1, "best": -0.02128576, "worst": -0.02128576, "avg_return": -0.02128576}
+      },
+      "trimmed": {
+        "daily": {"n_obs": 2, "best": 0.03, "worst": -0.02, "avg_return": 0.005},
+        "weekly": {"n_obs": 2, "best": 0.03, "worst": -0.02, "avg_return": 0.005},
+        "monthly": {"n_obs": 1, "best": 0.0094, "worst": 0.0094, "avg_return": 0.0094},
+        "quarterly": {"n_obs": 1, "best": 0.0094, "worst": 0.0094, "avg_return": 0.0094},
+        "semi_annual": {"n_obs": 1, "best": 0.0094, "worst": 0.0094, "avg_return": 0.0094},
+        "annual": {"n_obs": 1, "best": 0.0094, "worst": 0.0094, "avg_return": 0.0094}
+      }
+    }
   },
   {
     "name": "clamped_february",
@@ -96,6 +168,24 @@
       "semi_annual": [[0], [1, 2, 3]],
       "annual": [[0], [1, 2, 3]]
     },
-    "returns": [0.01, -0.02, 0.03, -0.04]
+    "returns": [0.01, -0.02, 0.03, -0.04],
+    "stats": {
+      "full": {
+        "daily": {"n_obs": 4, "best": 0.03, "worst": -0.04, "avg_return": -0.005},
+        "weekly": {"n_obs": 4, "best": 0.03, "worst": -0.04, "avg_return": -0.005},
+        "monthly": {"n_obs": 3, "best": 0.01, "worst": -0.04, "avg_return": -0.006866666666666667},
+        "quarterly": {"n_obs": 2, "best": 0.01, "worst": -0.030976, "avg_return": -0.010488},
+        "semi_annual": {"n_obs": 2, "best": 0.01, "worst": -0.030976, "avg_return": -0.010488},
+        "annual": {"n_obs": 2, "best": 0.01, "worst": -0.030976, "avg_return": -0.010488}
+      },
+      "trimmed": {
+        "daily": {"n_obs": 2, "best": 0.03, "worst": -0.02, "avg_return": 0.005},
+        "weekly": {"n_obs": 2, "best": 0.03, "worst": -0.02, "avg_return": 0.005},
+        "monthly": {"n_obs": 1, "best": 0.0094, "worst": 0.0094, "avg_return": 0.0094},
+        "quarterly": {"n_obs": 1, "best": 0.0094, "worst": 0.0094, "avg_return": 0.0094},
+        "semi_annual": {"n_obs": 1, "best": 0.0094, "worst": 0.0094, "avg_return": 0.0094},
+        "annual": {"n_obs": 1, "best": 0.0094, "worst": 0.0094, "avg_return": 0.0094}
+      }
+    }
   }
 ]

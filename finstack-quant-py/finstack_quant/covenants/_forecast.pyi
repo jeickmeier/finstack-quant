@@ -839,8 +839,12 @@ def forecast_covenant(
     >>> frame = pd.DataFrame({"debt_to_ebitda": [4.0, 4.4]}, index=pd.to_datetime(["2026-03-31", "2026-06-30"]))
     >>> cfg = CovenantForecastConfig(stochastic=True, volatility=0.25, reference_date="2025-12-31")
     >>> forecast = forecast_covenant(spec, frame, cfg)
-    >>> [0.0 < p < 1.0 for p in forecast.breach_probability]
-    [True, True]
+    >>> # Analytic lognormal upper tails over 90 and 181 ACT/365.25 days.
+    >>> march, june = forecast.breach_probability
+    >>> abs(march - 0.15597009851825142) < 1e-12
+    True
+    >>> abs(june - 0.4146149772327086) < 1e-12
+    True
     """
     ...
 

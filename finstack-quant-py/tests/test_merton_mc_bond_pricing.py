@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import json
+from pathlib import Path
 import pickle
 
 import pytest
@@ -76,25 +77,24 @@ def test_merton_mc_bond_price_smoke() -> None:
         .pik_schedule(PikSchedule.uniform(PikMode.pik()))
         .barrier_crossing(BarrierCrossing.DISCRETE)
     )
-    bond = Bond.fixed(
-        "PIK-1",
-        Money(100.0, Currency("USD")),
-        Rate(0.08),
-        datetime.date(2024, 1, 15),
-        datetime.date(2029, 1, 15),
-        StubKind.SHORT_FRONT,
-        "USD-OIS",
-    )
-    # Path count lives on the bond's model_config, not on MertonMcConfig.
-    envelope = json.loads(bond.to_json())
-    spec = envelope["instrument"]["spec"]
-    spec.setdefault("instrument_pricing_overrides", {}).setdefault("model_config", {})["mc_paths"] = 64
-    bond = Bond.from_json(json.dumps(envelope))
+    # The shared input contract declares 64 antithetic groups. Use only the
+    # bond input from the parity fixture, and the independent two-state PVs.
+    root = Path(__file__).parents[2]
+    inputs = json.loads((root / "finstack-quant-wasm/tests/facade/valuations_parity.golden.json").read_text())
+    bond = Bond.from_json(inputs["merton"]["bond"])
+    expected = json.loads(
+        (root / "finstack-quant/valuations/tests/fixtures/host_valuation_references.json").read_text()
+    )["merton"]
     result = bond.price_merton_mc(config, 0.04, datetime.date(2024, 1, 15))
     assert result.num_paths == 64
-    assert result.clean_price_pct > 0.0
-    assert result.expected_shortfall_95 is not None
-    assert 0.0 <= result.path_statistics.default_rate <= 1.0
+    assert result.clean_price_pct == pytest.approx(expected["clean_price_pct"], abs=1e-12)
+    assert result.dirty_price_pct == pytest.approx(expected["clean_price_pct"], abs=1e-12)  # Issue date
+    assert result.expected_shortfall_95 == pytest.approx(expected["expected_shortfall_95"], abs=1e-14)
+    assert result.path_statistics.default_rate == expected["default_rate"]
+    assert result.standard_error == pytest.approx(expected["standard_error"], abs=1e-11)
+    assert result.effective_spread_bp == pytest.approx(expected["effective_spread_bp"], abs=1e-9)
+    assert result.expected_loss == pytest.approx(expected["expected_loss"], abs=1e-14)
+    assert result.path_pv_dispersion_fraction == pytest.approx(expected["path_pv_dispersion_fraction"], abs=1e-14)
     assert result.capture is None
     observed = bond.price_merton_mc(config, 0.04, datetime.date(2024, 1, 15), capture={"mode": "all", "payoffs": True})
     assert observed.clean_price_pct == result.clean_price_pct
@@ -104,7 +104,15 @@ def test_merton_mc_bond_price_smoke() -> None:
     assert observed.num_simulated_paths == result.num_simulated_paths == paths.num_paths_total
     assert observed.to_pandas().num_simulated_paths.iloc[0] == paths.num_paths_total
     assert [factor["name"] for factor in paths.factors] == ["asset_value", "debt", "barrier"]
-    assert paths.outcomes_table().to_pandas().pv.mean() == pytest.approx(result.dirty_price_pct)
+    outcomes = paths.outcomes_table().to_pandas()
+    assert outcomes.path_id.tolist() == list(range(128))
+    assert outcomes.loc[outcomes.default_time.notna(), "path_id"].tolist() == expected["default_path_ids"]
+    assert outcomes.loc[outcomes.default_time.notna(), "pv"].tolist() == pytest.approx(
+        [expected["recovery_pv"]] * 15, abs=1e-11
+    )
+    assert outcomes.loc[outcomes.default_time.isna(), "pv"].tolist() == pytest.approx(
+        [expected["survival_pv"]] * 113, abs=1e-11
+    )
     assert paths.path(0)["payoffs"][-1] == paths.path(0)["pv"]
     assert paths.cashflows_table().to_pandas().payment_date.notna().all()
     for value in (result, result.path_statistics, observed):
@@ -154,8 +162,6 @@ def _merton_bond_with_config(config: MertonMcConfig, as_of: datetime.date) -> Bo
     )
     envelope = json.loads(bond.to_json())
     spec = envelope["instrument"]["spec"]
-    model_config = spec.setdefault("instrument_pricing_overrides", {}).setdefault("model_config", {})
-    model_config["mc_paths"] = 2000
     spec["merton_mc_config"] = json.loads(config.to_json())
     return Bond.from_json(json.dumps(envelope))
 
@@ -217,4 +223,9 @@ def test_merton_mc_config_typed_cashflow_dfs_moves_price() -> None:
     bond = _merton_bond_with_config(base, as_of)
     flat_price = bond.price_merton_mc(base, 0.04, as_of).clean_price_pct
     steep_price = bond.price_merton_mc(steep, 0.04, as_of).clean_price_pct
-    assert steep_price < flat_price - 1.0
+    # Terminal Merton default probability 0.16064115188229. Discount the ten
+    # semiannual USD 4 coupons on Federal Reserve dates, with 40% recovery
+    # replacing the last coupon and principal on default. Five standard errors
+    # from the independent two-state distribution of 5,000 antithetic pairs.
+    assert flat_price == pytest.approx(109.3389788442, abs=0.866)
+    assert steep_price == pytest.approx(84.2908777273, abs=0.634)

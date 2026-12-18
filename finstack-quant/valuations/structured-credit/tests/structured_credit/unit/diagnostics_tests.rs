@@ -36,17 +36,7 @@ fn maturity() -> Date {
 }
 
 fn market() -> MarketContext {
-    let knots: Vec<(f64, f64)> = (0..=12)
-        .map(|i| (f64::from(i), (-0.05 * f64::from(i)).exp()))
-        .collect();
-    let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(close())
-        .knots(knots)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("curve");
+    let curve = DiscountCurve::flat("USD-OIS", close(), 0.05, DayCount::Act365F).expect("curve");
     MarketContext::new()
         .insert(curve)
         .expect("insert market curve")
@@ -129,82 +119,92 @@ fn clo(cdr: f64) -> StructuredCredit {
 fn period_diagnostics_carry_the_executor_coverage_ratios_and_pool_path() {
     let clean = (clo(0.0)).run_simulation(&market(), close()).expect("run");
     let periods = &clean.diagnostics.periods;
-    assert_eq!(periods.len(), clean.tranches["A"].interest_flows.len());
+    assert_eq!(periods.len(), 32);
+    assert_eq!(clean.tranches["A"].interest_flows.len(), 32);
 
     let first = &periods[0];
-    assert_eq!(first.payment_date, clean.tranches["A"].interest_flows[0].0);
+    assert_eq!(first.payment_date, d(2024, 4, 1));
+    assert_eq!(clean.tranches["A"].interest_flows[0].0, d(2024, 4, 1));
     assert!((first.pool_factor - 1.0).abs() < 1e-12);
     assert_eq!(first.coverage_tests.len(), 1);
     let oc = &first.coverage_tests[0];
     let ratio = oc.ratio.expect("notes outstanding");
-    assert!((ratio - 100.0 / 60.0).abs() < 1e-9, "OC ratio {ratio}");
+    assert!(
+        (ratio - 1.666_666_666_666_667).abs() < 1e-9,
+        "OC ratio {ratio}"
+    );
     assert_eq!(oc.trigger_level, 1.20);
-    assert!((oc.cushion.expect("notes outstanding") - (100.0 / 60.0 - 1.20)).abs() < 1e-9);
+    assert!((oc.cushion.expect("notes outstanding") - 0.466_666_666_666_667).abs() < 1e-9);
     assert!(oc.passing);
     assert!((first.wac.expect("fixed-rate balance") - 0.08).abs() < 1e-12);
     assert_eq!(first.defaults.amount(), 0.0);
-    assert!(first.interest_collections.amount() > 0.0);
+    assert!((first.interest_collections.amount() - 2_022_222.222_222_222).abs() < 1e-6);
 
     let stressed = (clo(0.10)).run_simulation(&market(), close()).expect("run");
     let periods = &stressed.diagnostics.periods;
-    assert!(periods[0].defaults.amount() > 0.0);
+    assert!((periods[0].defaults.amount() - 2_599_625.357_470_324).abs() < 1e-6);
     assert!(
         periods
             .windows(2)
             .all(|pair| pair[1].pool_factor <= pair[0].pool_factor + 1e-12)
     );
-    // Recoveries arrive one year after the first defaults.
+    // A year after the first defaults the trust collects 40% of the loss.
     assert_eq!(periods[0].recoveries.amount(), 0.0);
-    assert!(
-        periods
-            .iter()
-            .any(|period| period.recoveries.amount() > 0.0)
-    );
-    // A failing OC test in the record is exactly a period in which the
-    // executor diverted cash into class A principal.
-    for period in periods {
-        let diverted = stressed.tranches["A"]
+    assert!((periods[4].recoveries.amount() - 1_039_850.142_988_13).abs() < 1e-6);
+
+    // Independent quarterly roll-forward at 10% CDR with 12-month
+    // recoveries. The final four periods breach OC and the last retires A.
+    assert_eq!(periods.len(), 32);
+    assert!(periods[..28].iter().all(|p| p.coverage_tests[0].passing));
+    for (period, (date, ratio, principal)) in periods[28..].iter().zip([
+        (d(2031, 4, 1), 1.192_734_687_447_375, 802_410.374_659_478),
+        (d(2031, 7, 1), 1.184_770_381_392_119, 956_777.024_279_531),
+        (d(2031, 10, 1), 1.181_923_600_074_822, 935_171.304_980_886),
+        (d(2032, 1, 2), 1.179_114_916_584_113, 38_563_281.296_080_105),
+    ]) {
+        assert_eq!(period.payment_date, date);
+        let test = &period.coverage_tests[0];
+        assert!(!test.passing);
+        assert!((test.ratio.expect("OC ratio") - ratio).abs() < 1e-12);
+        let (_, paid) = stressed.tranches["A"]
             .principal_flows
             .iter()
-            .any(|(date, amount)| *date == period.payment_date && amount.amount() > 0.0);
-        let failing = period.coverage_tests.iter().any(|test| !test.passing);
-        if failing && period.interest_collections.amount() > 0.0 {
-            assert!(
-                diverted,
-                "failing OC on {} must divert",
-                period.payment_date
-            );
-        }
+            .find(|(payment_date, _)| *payment_date == date)
+            .expect("senior paydown");
+        assert!((paid.amount() - principal).abs() < 1e-6);
     }
 }
 
-/// Equity IRR is the XIRR of the invested balance against every projected
-/// distribution, including reserve interest routed straight to the equity
-/// class; MOIC and the cash-on-cash series come from the same flows.
 /// No defaults and no prepayments leave the bullet pool's weights unchanged, so
 /// the simulated period WARF is the report's, including the unrated rows.
 #[test]
 fn period_warf_is_the_pool_report_warf() {
     let mut deal = clo(0.0);
-    for (i, asset) in deal.pool.assets.iter_mut().enumerate() {
-        asset.rating = match i % 3 {
-            0 => Some(CreditRating::BB),
-            1 => Some(CreditRating::B),
-            _ => None,
-        };
+    let ratings = [
+        Some(CreditRating::BB),
+        Some(CreditRating::B),
+        None,
+        Some(CreditRating::BB),
+        Some(CreditRating::B),
+        None,
+        Some(CreditRating::BB),
+        Some(CreditRating::B),
+        None,
+        Some(CreditRating::BB),
+    ];
+    for (asset, rating) in deal.pool.assets.iter_mut().zip(ratings) {
+        asset.rating = rating;
     }
     let report = pool_report(&deal.pool, close()).expect("report");
     let run = deal.run_simulation(&market(), close()).expect("simulation");
     let first = run.diagnostics.periods.first().expect("a period");
-    assert_eq!(first.warf, report.warf);
-    assert_eq!(
-        report.warf,
-        Some((4.0 * 1350.0 + 3.0 * 2720.0 + 3.0 * 3650.0) / 10.0)
-    );
+    // Four BB loans, three B and three unrated at equal par.
+    assert_eq!(report.warf, Some(2_451.0));
+    assert_eq!(first.warf, Some(2_451.0));
 }
 
 #[test]
-fn equity_irr_reproduces_xirr_of_the_equity_flows() {
+fn equity_return_includes_the_reserve_and_late_recoveries() {
     let mut deal = clo(0.02);
     deal.pool.reserve_account = usd(5_000_000.0);
     deal.pool.reserve_account_rate = 0.05;
@@ -225,37 +225,33 @@ fn equity_irr_reproduces_xirr_of_the_equity_flows() {
     let metrics = deal
         .equity_metrics(&market(), close(), None)
         .expect("equity metrics");
-    let mut flows: Vec<(Date, f64)> = vec![(close(), -25_000_000.0)];
-    flows.extend(
-        equity
-            .cashflows
-            .iter()
-            .map(|(date, amount)| (*date, amount.amount())),
-    );
-    let expected = finstack_quant_core::cashflow::xirr(&flows).expect("xirr");
-
+    // Offline 42-digit Decimal quarterly projection. The 2% annual
+    // defaults are mid-period, with 40% recovered a year after each
+    // payment. Coupon accruals use contractual dates, reserve interest
+    // uses adjusted dates. Solve the ACT/365F IRR by bisection through
+    // 2033-01-03. Tolerances allow root-solver and allocation roundoff.
     assert_eq!(metrics.tranche_id, "E");
     assert_eq!(metrics.invested, 25_000_000.0);
-    let irr = metrics.irr.expect("irr");
-    assert!((irr - expected).abs() < 1e-12, "{irr} vs {expected}");
-    let total: f64 = equity
-        .cashflows
-        .iter()
-        .map(|(_, amount)| amount.amount())
-        .sum();
-    let moic = metrics.moic.expect("invested");
-    assert!((moic - total / 25_000_000.0).abs() < 1e-12);
-    assert_eq!(metrics.cash_on_cash.len(), equity.cashflows.len());
-    assert!(metrics.nav_pct > 0.0);
+    assert!((equity.total_interest.amount() - 30_022_888.956_627).abs() < 0.01);
+    assert!((equity.total_principal.amount() - 21_045_781.354_907).abs() < 0.01);
+    assert!((metrics.irr.expect("irr") - 0.150_053_428_418_801).abs() < 1e-12);
+    assert!((metrics.moic.expect("invested") - 2.042_746_812_461_376).abs() < 1e-12);
+    assert!((metrics.nav_pct - 155.497_648_450_350).abs() < 1e-9);
+    assert_eq!(metrics.cash_on_cash.len(), 69);
+    assert_eq!(metrics.cash_on_cash[0].0, d(2024, 4, 1));
+    assert!(
+        (metrics.cash_on_cash[0].1.expect("reserve interest") - 0.002_527_777_777_778).abs()
+            < 1e-12
+    );
+    assert_eq!(metrics.cash_on_cash[68].0, d(2033, 1, 3));
+    assert!((metrics.cash_on_cash[68].1.expect("recovery") - 0.006_892_477_723_612).abs() < 1e-12);
 
     let at_discount = deal
         .equity_metrics(&market(), close(), Some(80.0))
         .expect("equity metrics");
-    assert!(
-        at_discount.irr.expect("irr") > irr,
-        "a cheaper entry raises the IRR"
-    );
-    assert!((at_discount.moic.expect("invested") - moic / 0.8).abs() < 1e-9);
+    assert_eq!(at_discount.invested, 20_000_000.0);
+    assert!((at_discount.irr.expect("irr") - 0.210_610_452_465_991).abs() < 1e-12);
+    assert!((at_discount.moic.expect("invested") - 2.553_433_515_576_72).abs() < 1e-9);
 }
 
 /// An equity class that receives nothing has no IRR and a true zero MOIC and NAV.

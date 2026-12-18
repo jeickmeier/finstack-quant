@@ -112,21 +112,14 @@ impl CcpMethodology {
 ///
 /// # Example
 ///
-/// ```no_run
-/// use finstack_quant_margin::Marginable;
-/// use finstack_quant_margin::calculators::im::ClearingHouseImCalculator;
-/// use finstack_quant_margin::calculators::ImCalculator;
-/// use finstack_quant_core::market_data::context::MarketContext;
-/// use finstack_quant_core::dates::Date;
-/// use time::macros::date;
-///
+/// ```
+/// use finstack_quant_core::{currency::Currency, money::Money};
 /// # fn main() -> finstack_quant_core::Result<()> {
-/// let calc = ClearingHouseImCalculator::new(finstack_quant_margin::calculators::im::CcpMethodology::LchSwapClear);
-/// # let cleared_trade: &dyn Marginable = todo!("provide a cleared marginable instrument");
-/// # let context = MarketContext::new();
-/// # let as_of: Date = date!(2025-01-01);
-/// let im = calc.calculate(cleared_trade, &context, as_of)?;
-/// # let _ = im;
+/// use finstack_quant_margin::calculators::im::{ClearingHouseImCalculator, CcpMethodology};
+/// let calc = ClearingHouseImCalculator::new(CcpMethodology::LchSwapClear);
+/// // Conservative proxy at 2% of the USD exposure base.
+/// let im = calc.calculate_conservative(Money::from((100_000_000_i64, Currency::USD)))?;
+/// assert_eq!(im, Money::from((2_000_000_i64, Currency::USD)));
 /// # Ok(())
 /// # }
 /// ```
@@ -235,55 +228,9 @@ impl ClearingHouseImCalculator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::calculators::im::inputs::TradeInputs;
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::market_data::context::MarketContext;
-
-    #[derive(Clone)]
-    struct TestInstrument {
-        id: String,
-        value: Money,
-        exposure_base: Option<Money>,
-    }
-
-    impl TestInstrument {
-        fn new(value: Money) -> Self {
-            Self {
-                id: "TEST-INST".to_string(),
-                value,
-                exposure_base: None,
-            }
-        }
-    }
-
-    impl Marginable for TestInstrument {
-        fn id(&self) -> &str {
-            &self.id
-        }
-
-        fn margin_spec(&self) -> Option<&crate::types::OtcMarginSpec> {
-            None
-        }
-
-        fn netting_set_id(&self) -> Option<crate::types::NettingSetId> {
-            None
-        }
-
-        fn simm_sensitivities(
-            &self,
-            _market: &MarketContext,
-            _as_of: Date,
-        ) -> Result<crate::types::SimmSensitivities> {
-            Ok(crate::types::SimmSensitivities::new(self.value.currency()))
-        }
-
-        fn mtm_for_vm(&self, _market: &MarketContext, _as_of: Date) -> Result<Money> {
-            Ok(self.value)
-        }
-
-        fn im_exposure_base(&self, _market: &MarketContext, _as_of: Date) -> Result<Option<Money>> {
-            Ok(self.exposure_base)
-        }
-    }
 
     #[test]
     fn ccp_methodology_display() {
@@ -359,7 +306,12 @@ mod tests {
     fn fails_closed_without_exposure_base() {
         let calc =
             ClearingHouseImCalculator::new(crate::calculators::im::CcpMethodology::LchSwapClear);
-        let instrument = TestInstrument::new(Money::from((0_i64, Currency::USD)));
+        let instrument = TradeInputs {
+            id: "CCP-MISSING",
+            mtm: Money::zero(Currency::USD),
+            exposure: None,
+            sensitivities: crate::types::SimmSensitivities::new(Currency::USD),
+        };
         let market = MarketContext::new();
         let as_of = Date::from_calendar_date(2024, time::Month::January, 1).expect("valid date");
 
@@ -379,9 +331,12 @@ mod tests {
         // That number is a proxy, not SPAN/VaR — the result must say so.
         let calc =
             ClearingHouseImCalculator::new(crate::calculators::im::CcpMethodology::LchSwapClear);
-        let notional = Money::from((100_000_000_i64, Currency::USD));
-        let mut inst = TestInstrument::new(notional);
-        inst.exposure_base = Some(notional);
+        let inst = TradeInputs {
+            id: "CCP",
+            mtm: Money::from((250_000_i64, Currency::USD)),
+            exposure: Some(Money::from((100_000_000_i64, Currency::USD))),
+            sensitivities: crate::types::SimmSensitivities::new(Currency::USD),
+        };
         let market = MarketContext::new();
         let as_of = Date::from_calendar_date(2024, time::Month::January, 1).expect("valid date");
 

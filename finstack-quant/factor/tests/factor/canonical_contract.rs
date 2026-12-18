@@ -63,34 +63,17 @@ fn eom_months_before(end: Date, steps: i32) -> Date {
     stepped.end_of_month()
 }
 
-/// Reload until `to_canonical_bytes(from_json(bytes)) == bytes`.
-///
-/// Some f64 values are not a fixed point of JSON parse → Ryu shortest
-/// emit. The checked-in golden must be that fixed point so the load path
-/// is byte-stable.
-fn stabilize_canonical_bytes(model: &CreditFactorModel) -> Vec<u8> {
-    let mut bytes = to_canonical_bytes(model).expect("credit factor model canonicalizes");
-    for _ in 0..8 {
-        let reloaded = CreditFactorModel::from_json(std::str::from_utf8(&bytes).expect("UTF-8"))
-            .expect("reload while stabilizing canonical bytes");
-        let next = to_canonical_bytes(&reloaded).expect("reloaded model canonicalizes");
-        if next == bytes {
-            return bytes;
-        }
-        bytes = next;
-    }
-    panic!("credit factor model canonical bytes did not reach a JSON f64 fixed point")
-}
-
+// The 24-date decimal panel is an input shared with the independent
+// covariance checks. This contract measures serialization only.
 fn build_canonical_credit_model() -> CreditFactorModel {
     let n = 24usize;
     let end = create_date(2024, Month::March, 31).expect("end date");
     let dates: Vec<Date> = (0..n)
         .map(|i| eom_months_before(end, i32::try_from(n - 1 - i).expect("fit")))
         .collect();
-    let generic: Vec<f64> = (0..n)
-        .map(|i| 0.0100 + 0.00005 * (i as f64).sin())
-        .collect();
+    let panel: [Vec<f64>; 7] =
+        serde_json::from_str(include_str!("../data/monthly_credit.json")).unwrap();
+    let generic = panel[0].clone();
     let specs = [
         ("ISSUER-A", "IG", "EU"),
         ("ISSUER-B", "IG", "NA"),
@@ -105,14 +88,7 @@ fn build_canonical_credit_model() -> CreditFactorModel {
     let mut spread_durations = BTreeMap::new();
     for (idx, (id, rating, region)) in specs.into_iter().enumerate() {
         let issuer = IssuerId::new(id);
-        let base = 0.0100 + (idx as f64) * 0.0025;
-        let beta_pc = 0.7 + 0.05 * (idx as f64);
-        let series: Vec<f64> = (0..n)
-            .map(|i| {
-                base + beta_pc * (generic[i] - 0.0100)
-                    + 0.00001 * (idx as f64 + i as f64 * 0.5).cos()
-            })
-            .collect();
+        let series = &panel[idx + 1];
         tags.insert(
             issuer.clone(),
             IssuerTags(BTreeMap::from([
@@ -167,43 +143,17 @@ fn build_canonical_credit_model() -> CreditFactorModel {
 
 #[test]
 fn credit_factor_model_has_exact_canonical_bytes_and_hash() {
-    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests")
-        .join("data")
-        .join("canonical");
-    let json_path = directory.join("credit_factor_model.json");
-    let hash_path = directory.join("credit_factor_model.sha256");
-
-    if std::env::var_os("FQ_UPDATE_CANONICAL_GOLDENS").is_some() {
-        let model = build_canonical_credit_model();
-        let canonical = stabilize_canonical_bytes(&model);
-        let reloaded =
-            CreditFactorModel::from_json(std::str::from_utf8(&canonical).expect("UTF-8"))
-                .expect("reload stabilized model");
-        let hash = content_hash(&reloaded).expect("credit factor model hashes");
-        std::fs::create_dir_all(&directory).expect("create canonical fixture directory");
-        std::fs::write(&json_path, &canonical)
-            .expect("write credit factor model canonical fixture");
-        std::fs::write(&hash_path, format!("{hash}\n"))
-            .expect("write credit factor model hash fixture");
-    }
-
-    let source = std::fs::read(&json_path).expect("read credit factor model canonical fixture");
-    let live = stabilize_canonical_bytes(&build_canonical_credit_model());
-    assert_eq!(
-        live, source,
-        "checked-in credit factor model must match a fresh calibration"
-    );
-    let model = CreditFactorModel::from_json(std::str::from_utf8(&source).expect("UTF-8"))
+    let source = include_bytes!("../data/canonical/credit_factor_model.json");
+    let live = build_canonical_credit_model();
+    let first = to_canonical_bytes(&live).expect("first serialization");
+    assert_eq!(first, source);
+    let expected_hash = include_str!("../data/canonical/credit_factor_model.sha256").trim();
+    assert_eq!(content_hash(&live).expect("live hash"), expected_hash);
+    let model = CreditFactorModel::from_json(std::str::from_utf8(source).expect("UTF-8"))
         .expect("valid credit factor model");
     let canonical = to_canonical_bytes(&model).expect("credit factor model canonicalizes");
     let hash = content_hash(&model).expect("credit factor model hashes");
 
     assert_eq!(canonical, source);
-    assert_eq!(
-        hash,
-        std::fs::read_to_string(&hash_path)
-            .expect("read credit factor model hash fixture")
-            .trim()
-    );
+    assert_eq!(hash, expected_hash);
 }

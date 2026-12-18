@@ -61,11 +61,13 @@ fn shared_price_history_matches_statsmodels_and_scipy() -> Result<()> {
     let suite = load_suite_from_str::<Reference>(include_str!("golden/finance.json")).unwrap();
     assert_eq!(suite.cases.len(), 1);
     let case = &suite.cases[0];
-    let changes = case.levels.windows(2);
-    let y: Vec<_> = changes.clone().map(|w| w[1][0] - w[0][0]).collect();
-    let x: Vec<_> = changes
-        .flat_map(|w| [w[1][1] - w[0][1], w[1][2] - w[0][2]])
-        .collect();
+    let asset: Vec<_> = case.levels.iter().map(|v| v[0]).collect();
+    let factor: Vec<_> = case.levels.iter().map(|v| v[1]).collect();
+    let other: Vec<_> = case.levels.iter().map(|v| v[2]).collect();
+    let y = finstack_quant_econ::transform(&asset, 2)?;
+    let dx = finstack_quant_econ::transform(&factor, 2)?;
+    let dz = finstack_quant_econ::transform(&other, 2)?;
+    let x: Vec<_> = dx.into_iter().zip(dz).flat_map(|(x, z)| [x, z]).collect();
     let mut spec = regression(&["x", "z"], 3);
     let fit = linear(&x, &y, &spec)?;
     for (actual, reference) in fit.covariance.iter().zip(case.hac) {
@@ -87,9 +89,13 @@ fn shared_price_history_matches_statsmodels_and_scipy() -> Result<()> {
     compare(&[arch.statistic, arch.p_value], &case.arch);
     compare(&[chow.statistic, chow.p_value], &case.chow);
 
-    let asset: Vec<_> = case.levels.iter().map(|v| v[0]).collect();
-    let factor: Vec<_> = case.levels.iter().map(|v| v[1]).collect();
-    let spread: Vec<_> = case.levels.iter().map(|v| v[0] - 2. * v[1]).collect();
+    // Original stationary draws from golden/finance.py, NumPy seed 61000.
+    let spread = [
+        2.0, -2.0, -7.0, 6.0, -2.0, -6.0, 5.0, -4.0, 4.0, 6.0, -3.0, 4.0, 2.0, 3.0, -3.0, -7.0,
+        -5.0, -1.0, 0.0, 6.0, -1.0, 7.0, -1.0, 6.0, -1.0, -6.0, 0.0, 1.0, 2.0, -2.0, 7.0, -4.0,
+        -1.0, -7.0, 4.0, -3.0, 3.0, 4.0, -5.0, 7.0, -1.0, 7.0, 3.0, -1.0, 3.0, -2.0, 5.0, -6.0,
+        -7.0, 7.0, 7.0, 4.0, 0.0, -3.0, 7.0, 3.0, 5.0, 4.0, 2.0, -7.0,
+    ];
     let eg = engle_granger(
         &asset,
         &factor,
@@ -180,11 +186,15 @@ fn romano_wolf_controls_joint_rejections_with_a_shared_benchmark() -> Result<()>
     let mut covered = 0;
     for stream in 0..SAMPLES {
         let mut rng = Pcg64Rng::new(61001, stream as u64);
-        let data = (0..3 * N)
-            .map(|_| rng.normal(0., 1.))
-            .collect::<Result<Vec<_>>>()?;
+        // Both observations have independent unit-variance noise and a
+        // shared unit-variance Gaussian benchmark shock at each date.
+        let mut data = Vec::with_capacity(2 * N);
+        for _ in 0..N {
+            let common = rng.normal(0., 1.)?;
+            data.extend([rng.normal(common, 1.)?, rng.normal(common, 1.)?]);
+        }
         let mut spec = JointMetricSpec {
-            names: vec!["a".into(), "b".into(), "benchmark".into()],
+            names: vec!["a".into(), "b".into()],
             seed: 71001 + stream as u32,
             block_length: 1,
             replications: 399,
@@ -194,15 +204,13 @@ fn romano_wolf_controls_joint_rejections_with_a_shared_benchmark() -> Result<()>
             adjustment: PValueAdjustment::RomanoWolf,
         };
         let metric = |sample: &[f64]| {
-            let excess = |i: usize| {
-                sample
-                    .chunks_exact(3)
-                    .map(|row| row[i] - row[2])
-                    .sum::<f64>()
-                    / N as f64
+            let column_mean = |j| {
+                let column: Vec<_> = sample.iter().skip(j).step_by(2).copied().collect();
+                finstack_quant_core::math::stats::mean(&column)?
+                    .ok_or_else(|| finstack_quant_core::Error::Validation("empty column".into()))
             };
             Ok(MetricValues::Named(
-                [("a".into(), excess(0)), ("b".into(), excess(1))].into(),
+                [("a".into(), column_mean(0)?), ("b".into(), column_mean(1)?)].into(),
             ))
         };
         let fit = joint_metric_test(&data, metric, &spec)?;
@@ -226,7 +234,7 @@ fn hac_detects_a_mean_shift_and_covers_the_true_ma_mean() -> Result<()> {
     const N: usize = 720;
     let mut rejected = [0; 2];
     let mut covered = 0;
-    let mut se = 0.;
+    let mut standard_errors = Vec::with_capacity(SAMPLES);
     let spec = regression(&[], 10);
     for stream in 0..SAMPLES {
         let mut rng = Pcg64Rng::new(61002, stream as u64);
@@ -238,7 +246,7 @@ fn hac_detects_a_mean_shift_and_covers_the_true_ma_mean() -> Result<()> {
             prev = shock;
         }
         let fit = linear(&[], &response, &spec)?;
-        se += fit.std_errors[0];
+        standard_errors.push(fit.std_errors[0]);
         covered += usize::from(fit.lower[0].unwrap() <= 0. && fit.upper[0].unwrap() >= 0.);
         for (i, target) in [0., -0.35].into_iter().enumerate() {
             let test = wald_test(
@@ -254,8 +262,8 @@ fn hac_detects_a_mean_shift_and_covers_the_true_ma_mean() -> Result<()> {
     size_power("MA(1) intercept", rejected, SAMPLES);
     frequency("HAC coverage", covered, SAMPLES, 0.95);
     // Variance of the sum includes 2(N - 1) adjacent covariances.
-    let expected = (1.36 * N as f64 + 1.2 * (N - 1) as f64).sqrt() / N as f64;
-    assert!((se / SAMPLES as f64 / expected - 1.).abs() < 0.10);
+    let reported = finstack_quant_core::math::stats::mean(&standard_errors)?.unwrap();
+    assert!((reported - 0.05960906592743037).abs() < 0.005960906592743037);
     Ok(())
 }
 
@@ -342,9 +350,8 @@ fn risk_tests_detect_distinct_frequency_timing_and_severity_failures() -> Result
 #[ignore = "grid-bootstrap test inversion for 400 synthetic AR(1) samples"]
 fn half_life_intervals_cover_stable_and_persistent_shocks() -> Result<()> {
     const SAMPLES: usize = 200;
-    for phi in [0.5_f64, 0.98] {
+    for (phi, truth) in [(0.5, 1.), (0.98, 34.309618491520645)] {
         let mut covered = 0;
-        let truth = -std::f64::consts::LN_2 / phi.ln();
         for stream in 0..SAMPLES {
             let mut rng = Pcg64Rng::new(61005, stream as u64);
             let mut y = [0.; 96];

@@ -728,7 +728,7 @@ mod tests {
             vec![
                 InflationObservation {
                     reference_month: date!(2025 - 01 - 01),
-                    value: f64::MIN_POSITIVE / 2.0,
+                    value: 1.1125369292536007e-308,
                     available_on: date!(2025 - 02 - 12),
                 },
                 InflationObservation {
@@ -746,7 +746,7 @@ mod tests {
             index
                 .qualified_monthly_observation(2025, time::Month::January, date!(2025 - 02 - 12))
                 .unwrap(),
-            f64::MIN_POSITIVE / 2.0
+            1.1125369292536007e-308
         );
         // Query before available_on fails
         assert!(

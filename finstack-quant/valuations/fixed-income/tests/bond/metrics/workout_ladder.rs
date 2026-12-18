@@ -18,7 +18,8 @@ use finstack_quant_valuations_fixed_income::bond::{
 use time::Date;
 use time::macros::date;
 
-const AS_OF: Date = date!(2025 - 01 - 15);
+const AS_OF: Date = date!(2025 - 01 - 14);
+const SETTLEMENT: Date = date!(2025 - 01 - 15);
 
 fn market() -> MarketContext {
     let curve = DiscountCurve::builder("USD-OIS")
@@ -35,7 +36,7 @@ fn market() -> MarketContext {
 }
 
 fn bullet(id: &str) -> Bond {
-    let mut bond = Bond::fixed(
+    Bond::fixed(
         id,
         Money::new(1_000_000.0, Currency::USD).expect("money"),
         Rate::from_decimal(0.06).expect("rate"),
@@ -44,9 +45,7 @@ fn bullet(id: &str) -> Bond {
         finstack_quant_core::dates::StubKind::ShortFront,
         "USD-OIS",
     )
-    .expect("bond");
-    bond.settlement_convention = None;
-    bond
+    .expect("bond")
 }
 
 fn call(on: Date, price_pct_of_par: f64) -> CallPut {
@@ -92,9 +91,9 @@ fn measure(bond: &Bond, id: MetricId, name: &str) -> f64 {
 #[test]
 fn worst_row_is_the_ytw_metric_and_the_i_spread_metric() {
     // A premium price makes the early call worst; a discount makes maturity worst.
-    for (clean, worst_date) in [
-        (112.0, date!(2027 - 01 - 15)),
-        (88.0, date!(2032 - 01 - 15)),
+    for (clean, worst_date, expected) in [
+        (112.0, date!(2027 - 01 - 15), 0.013806516597025587),
+        (88.0, date!(2032 - 01 - 15), 0.08294172832242253),
     ] {
         let bond = callable(clean);
         let ladder = bond_workout_ladder(&bond, &market(), AS_OF).expect("ladder");
@@ -110,12 +109,9 @@ fn worst_row_is_the_ytw_metric_and_the_i_spread_metric() {
             measure(&bond, MetricId::ISpread, "i_spread"),
             "worst I-spread at {clean}"
         );
-        let lowest = ladder
-            .rows
-            .iter()
-            .filter_map(|r| r.yield_rate)
-            .fold(f64::INFINITY, f64::min);
-        assert_eq!(row.yield_rate, Some(lowest));
+        // Semiannual IRRs for four USD 3 coupons plus 103 and
+        // fourteen USD 3 coupons plus 100 per USD 100 face.
+        assert!((row.yield_rate.unwrap() - expected).abs() < 1e-10);
     }
 }
 
@@ -139,7 +135,7 @@ fn every_exit_has_a_row_in_date_order_with_its_redemption() {
     assert_eq!(ladder.rows[2].redemption_amount.amount(), 1_000_000.0);
     assert_eq!(ladder.clean_price_pct, 101.0);
     assert_eq!(ladder.dirty_price.amount(), 1_010_000.0);
-    assert_eq!(ladder.quote_date, AS_OF);
+    assert_eq!(ladder.quote_date, SETTLEMENT);
 }
 
 #[test]
@@ -189,7 +185,7 @@ fn a_bond_with_no_exercise_rights_has_one_maturity_row() {
 #[test]
 fn a_rolled_bullet_row_holds_the_metrics_yield_and_spread() {
     // 2034-01-15 is a Sunday, so the final payment rolls past contractual maturity.
-    let mut plain = Bond::fixed(
+    let plain = Bond::fixed(
         "LADDER-ROLLED",
         Money::new(1_000_000.0, Currency::USD).expect("money"),
         Rate::from_decimal(0.06).expect("rate"),
@@ -199,7 +195,6 @@ fn a_rolled_bullet_row_holds_the_metrics_yield_and_spread() {
         "USD-OIS",
     )
     .expect("bond");
-    plain.settlement_convention = None;
     let at_price = quoted(plain.clone(), 97.5);
     // A floor whose window has passed lowers to no exit, so the metric has no
     // workout path even though the bond carries a right.
@@ -290,8 +285,13 @@ fn a_make_whole_call_redeems_above_its_strike() {
     let row = &ladder.rows[0];
     assert!(row.make_whole);
     assert!(row.redemption_price_pct > 100.0, "{row:?}");
-    let from_pct = row.redemption_price_pct / 100.0 * 1_000_000.0;
-    assert!((row.redemption_amount.amount() - from_pct).abs() < 1e-6);
+    // Ten USD 30,000 coupons and principal on rolled payment dates
+    // at the continuous rate implied by DF(10Y)=0.70, plus 25 bp.
+    assert!(
+        (row.redemption_price_pct - 109.66729161297594).abs() < 1e-10,
+        "{row:?}"
+    );
+    assert!((row.redemption_amount.amount() - 1096672.9161297595).abs() < 1e-6);
     assert!(!ladder.rows[1].make_whole);
 }
 
@@ -300,13 +300,13 @@ fn an_exit_on_the_quote_date_has_no_yield() {
     // Callable today above the price: no future cash on that path, so no yield.
     let mut bond = bullet("LADDER-TODAY");
     bond.call_put = Some(CallPutSchedule {
-        calls: vec![call(AS_OF, 105.0)],
+        calls: vec![call(SETTLEMENT, 105.0)],
         puts: vec![],
     });
     let bond = quoted(bond, 100.0);
     let ladder = bond_workout_ladder(&bond, &market(), AS_OF).expect("ladder");
     let today = &ladder.rows[0];
-    assert_eq!(today.date, AS_OF);
+    assert_eq!(today.date, SETTLEMENT);
     assert_eq!(today.yield_rate, None);
     assert_eq!(today.i_spread, None);
     assert!(!today.is_worst);
@@ -318,13 +318,13 @@ fn an_exit_on_the_quote_date_has_no_yield() {
     // The ladder shows the limiting worst path without a numeric yield.
     let mut below = bullet("LADDER-TODAY-BELOW");
     below.call_put = Some(CallPutSchedule {
-        calls: vec![call(AS_OF, 95.0)],
+        calls: vec![call(SETTLEMENT, 95.0)],
         puts: vec![],
     });
     let below = quoted(below, 100.0);
     let ladder = bond_workout_ladder(&below, &market(), AS_OF).expect("ladder");
     let today = worst(&ladder);
-    assert_eq!(today.date, AS_OF);
+    assert_eq!(today.date, SETTLEMENT);
     assert_eq!(today.yield_rate, None);
     let error = below
         .price_with_metrics(

@@ -43,8 +43,13 @@ def bs_cos_price(market: OptionMarketParams | dict[str, Any], config: CosConfig)
     ...     time_to_expiry=1.0,
     ...     option_type="call",
     ... )
-    >>> round(bs_cos_price(inputs, {"initial_terms": 64, "initial_l": 10.0, "price_abs_tol": 1e-8}), 2)
-    10.45
+    >>> assert (
+    ...     abs(
+    ...         bs_cos_price(inputs, {"initial_terms": 64, "initial_l": 10.0, "price_abs_tol": 1e-8})
+    ...         - 10.450583572185577
+    ...     )
+    ...     < 1e-9
+    ... )
     """
     ...
 
@@ -96,8 +101,7 @@ def vg_cos_price(
     ...     option_type="call",
     ... )
     >>> config = {"initial_terms": 64, "initial_l": 10.0, "price_abs_tol": 1e-8}
-    >>> vg_cos_price(contract, 0.2, -0.14, 0.2, config) > 0
-    True
+    >>> assert abs(vg_cos_price(contract, 0.2, -0.14, 0.2, config) - 10.608436380654497) < 1e-8
     """
     ...
 
@@ -152,7 +156,7 @@ def merton_jump_cos_price(
     ...     option_type="call",
     ... )
     >>> config = {"initial_terms": 64, "initial_l": 10.0, "price_abs_tol": 1e-8}
-    >>> merton_jump_cos_price(contract, 0.2, -0.05, 0.15, 0.7, config) > 0
-    True
+    >>> price = merton_jump_cos_price(contract, 0.2, -0.05, 0.15, 0.7, config)
+    >>> assert abs(price - 11.790381462764763) < 1e-8
     """
     ...

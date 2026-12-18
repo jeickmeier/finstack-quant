@@ -43,16 +43,17 @@ pub(super) fn cme_specs(standard_maturity_years: f64) -> BondFutureSpecs {
 
 /// Helper to create a simple market context with a flat discount curve
 pub(super) fn create_test_market(rate: f64) -> MarketContext {
-    // Create a flat discount curve at the given rate
-    // Using a simple 2-knot curve to approximate flat discount rate
     let base_date = date!(2025 - 01 - 15);
-
-    // Calculate discount factors for a flat rate
-    // DF(t) = exp(-rate * t) for continuous compounding
-    // For semi-annual compounding: DF(t) = 1 / (1 + rate/2)^(2*t)
-    let df_1y = 1.0 / (1.0 + rate / 2.0).powi(2);
-    let df_5y = 1.0 / (1.0 + rate / 2.0).powi(10);
-    let df_10y = 1.0 / (1.0 + rate / 2.0).powi(20);
+    let compounding = finstack_quant_core::math::Compounding::SEMI_ANNUAL;
+    let df_1y = compounding
+        .df_from_rate(rate, 1.0)
+        .expect("1Y discount factor");
+    let df_5y = compounding
+        .df_from_rate(rate, 5.0)
+        .expect("5Y discount factor");
+    let df_10y = compounding
+        .df_from_rate(rate, 10.0)
+        .expect("10Y discount factor");
 
     let curve = DiscountCurve::builder(CurveId::new("USD-TREASURY"))
         .base_date(base_date)
@@ -95,7 +96,7 @@ pub(super) fn create_test_bond(
 
 /// Helper to create a test BondFuture
 pub(super) fn create_test_bond_future(
-    notional: f64,
+    contracts: f64,
     entry_price: f64,
     position: Position,
     expiry: Date,
@@ -104,7 +105,7 @@ pub(super) fn create_test_bond_future(
         .id(InstrumentId::new("TYH5"))
         .terms(
             ListedFutureTerms::new(
-                notional / 100_000.0,
+                contracts,
                 1_000.0,
                 Currency::USD,
                 entry_price,

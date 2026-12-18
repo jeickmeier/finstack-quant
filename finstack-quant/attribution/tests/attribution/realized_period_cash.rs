@@ -35,8 +35,8 @@ fn market(base: time::Date) -> MarketContext {
         .day_count(DayCount::Act365F)
         .knots([
             (0.0, 1.0),
-            (1.0, (-0.04_f64).exp()),
-            (5.0, (-0.2_f64).exp()),
+            (1.0, 0.9607894391523232),
+            (5.0, 0.8187307530779818),
         ])
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Extend)
@@ -93,11 +93,31 @@ fn coupon_resetting_and_paying_inside_the_window_uses_the_realized_fixing() {
         .with_published_fixings(date!(2025 - 01 - 02), vec![INDEX.into()])
         .unwrap();
 
-    // Hand: the first coupon 2024-10-02 → 2025-01-02 is 92 days Act/360 at
-    // the realized 7.5%.
-    let realized_coupon = 1_000_000.0 * 0.075 * 92.0 / 360.0;
-    // Before the fix every method booked the 3% projection, 7,696.77.
-    let projected_coupon = 7_696.77;
+    // Offline ACT/360 quarterly SOFR ledger. The first 92 days pay
+    // 7.5%, the next 90 pay 3%, remaining resets use the 3% continuous
+    // curve. T+2 US index tenors are 94, 91, 94, 92 and 92 days.
+    // Discount separate cashflows at 4% continuous ACT/365F.
+    let opening = instrument.value(&market_t0, as_of_t0).unwrap();
+    let closing = instrument.value(&market_t1, as_of_t1).unwrap();
+    assert!(
+        (opening.amount() - 988_037.33037245).abs() < 1e-6,
+        "{opening:?} {closing:?}"
+    );
+    assert!((closing.amount() - 990_651.629108823).abs() < 1e-6);
+    let realized_market = market_t1.clone().with_fixings_known_through(as_of_t1);
+    let cash = finstack_quant_valuations::metrics::collect_period_cash(
+        instrument.as_ref(),
+        &realized_market,
+        as_of_t0,
+        as_of_t1,
+        Currency::USD,
+    )
+    .unwrap();
+    assert!(
+        (cash.income.amount() - 19_166.666666667).abs() < 1e-6,
+        "{cash:?}"
+    );
+    assert!((cash.total.amount() - 19_166.666666667).abs() < 1e-6);
     let config = FinstackConfig::default();
     let request = AttributionRequest::new(
         &instrument,
@@ -107,36 +127,31 @@ fn coupon_resetting_and_paying_inside_the_window_uses_the_realized_fixing() {
         as_of_t1,
         &config,
     );
-    let reference = attribute_pnl(&AttributionMethod::Parallel, &request)
-        .unwrap()
-        .rates_curves_pnl
-        .amount();
-    for method in [
-        AttributionMethod::Parallel,
-        AttributionMethod::Waterfall(finstack_quant_attribution::default_waterfall_order()),
-        AttributionMethod::Taylor(TaylorAttributionConfig::default()),
-        AttributionMethod::MetricsBased,
+    // The realized cash surprise is USD 19,166.666667 less the
+    // projected USD 7,696.773004. The three revaluation paths also
+    // capture the USD -28.232806 PV impact of January's new fixing.
+    // The opening metrics have no sensitivity to the new publication.
+    for (method, rates_reference) in [
+        (AttributionMethod::Parallel, 11_441.660856215),
+        (
+            AttributionMethod::Waterfall(finstack_quant_attribution::default_waterfall_order()),
+            11_441.660856215,
+        ),
+        (
+            AttributionMethod::Taylor(TaylorAttributionConfig::default()),
+            11_441.660856215,
+        ),
+        (AttributionMethod::MetricsBased, 11_469.893662572),
     ] {
         let pnl = attribute_pnl(&method, &request)
             .unwrap_or_else(|e| panic!("{method:?} with an in-window reset: {e}"));
         let mtm = pnl.mark_to_market_pnl.expect("raw endpoint P&L").amount();
-        let cash = pnl.total_pnl.amount() - mtm;
+        assert!((mtm - 2_614.298736373).abs() < 1e-6);
+        assert!((pnl.total_pnl.amount() - 21_780.96540304).abs() < 1e-6);
+        let rates = pnl.rates_curves_pnl.amount();
         assert!(
-            (cash - realized_coupon).abs() < 1e-6,
-            "{method:?}: period cash {cash} vs realized coupon {realized_coupon}; notes {:?}",
-            pnl.meta.notes
-        );
-        // The fixing surprise in that cash (≈ 11,470) is rates, not residual.
-        assert!(
-            pnl.rates_curves_pnl.amount() > realized_coupon - projected_coupon - 100.0,
-            "{method:?}: rates {} must hold the fixing surprise; notes {:?}",
-            pnl.rates_curves_pnl.amount(),
-            pnl.meta.notes
-        );
-        assert!(
-            (pnl.rates_curves_pnl.amount() - reference).abs() < 0.02 * reference.abs(),
-            "{method:?}: rates {} vs Parallel {reference}",
-            pnl.rates_curves_pnl.amount()
+            (rates - rates_reference).abs() < 1e-6,
+            "{method:?}: {rates}"
         );
     }
 }

@@ -5,12 +5,11 @@
  * Each case computes one JSON value from fixed inputs. The values are pinned
  * in `golden/covenants_parity.json`, and
  * `finstack-quant-py/tests/test_covenants_wasm_parity.py` asserts the Python
- * twins against the same file. Regenerate deliberately with
- * `UPDATE_PARITY_GOLDEN=1 node --test tests/facade/covenants_parity.test.mjs`, then
- * `npx prettier --write tests/facade/golden`.
+ * twins against the same read-only contract. Independent threshold cases
+ * below distinguish numerical decisions from host document agreement.
  */
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import init, { covenants } from '../../index.js';
 
@@ -19,8 +18,6 @@ await init({
 });
 
 const GOLDEN = new URL('./golden/covenants_parity.json', import.meta.url);
-const UPDATE = process.env.UPDATE_PARITY_GOLDEN === '1';
-
 const QUARTERLY = { count: 3, unit: 'months' };
 const leverage = () => ({
   ...covenants.covenantNew({ max_debt_to_ebitda: { threshold: 4.5 } }, 'max_leverage'),
@@ -228,18 +225,34 @@ const cases = {
   }),
 };
 
-const golden = UPDATE ? {} : JSON.parse(readFileSync(GOLDEN, 'utf8'));
+test('leverage thresholds and an effective waiver determine the covenant decisions', () => {
+  const { pass, breach } = cases.engine_evaluate();
+  assert.equal(pass.max_total_leverage.passed, true);
+  assert.equal(pass.max_total_leverage.headroom_raw, 2);
+  assert.equal(breach.max_total_leverage.passed, false);
+  assert.equal(breach.max_total_leverage.headroom_raw, -0.5);
+  for (const reports of [pass, breach]) {
+    assert.equal(reports.max_senior_leverage.passed, true);
+    assert.equal(reports.max_senior_leverage.headroom_raw, 1.5);
+    assert.equal(reports.negative.passed, true);
+  }
+  const { breached, amended } = cases.engine_track_waive_and_round_trip();
+  assert.equal(breached.max_leverage.passed, false);
+  assert.equal(breached.max_leverage.threshold, 4.5);
+  assert.equal(amended.max_leverage.passed, true);
+  assert.equal(amended.max_leverage.threshold, 5.5);
+});
+
+const golden = JSON.parse(readFileSync(GOLDEN, 'utf8'));
 
 for (const [name, compute] of Object.entries(cases)) {
   test(`covenants parity golden: ${name}`, () => {
     const actual = JSON.parse(JSON.stringify(compute()));
-    if (UPDATE) golden[name] = actual;
-    else assert.deepEqual(actual, golden[name]);
+    assert.deepEqual(actual, golden[name]);
   });
 }
 
 test('covenants parity golden: file is complete', () => {
-  if (UPDATE) writeFileSync(GOLDEN, `${JSON.stringify(golden, null, 2)}\n`);
   assert.deepEqual(Object.keys(golden).sort(), Object.keys(cases).sort());
 });
 

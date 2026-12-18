@@ -117,12 +117,10 @@ fn workout_lgd_tables_export_collateral_and_evaluated_loss() {
     let result = workout.evaluate(90.0).expect("evaluate");
     let table = result.to_table().expect("result table");
     assert_eq!(names(&table), ["net_recovery", "lgd", "recovery_rate"]);
-    assert_eq!(*data(&table, "net_recovery"), f64s(&[result.net_recovery]));
-    let lgd = float_cell(&table, "lgd");
-    let recovery_rate = float_cell(&table, "recovery_rate");
-    assert!(lgd > 0.0 && lgd < 1.0);
-    assert!((lgd + recovery_rate - 1.0).abs() < 1e-12);
-    assert!((recovery_rate - result.net_recovery / 90.0).abs() < 1e-12);
+    // USD 46.20 net collateral at year two, discounted at 6% annually.
+    assert!((float_cell(&table, "net_recovery") - 41.117_835_528_657_885).abs() < 1e-12);
+    assert!((float_cell(&table, "lgd") - 0.543_135_160_792_690_2).abs() < 1e-12);
+    assert!((float_cell(&table, "recovery_rate") - 0.456_864_839_207_309_8).abs() < 1e-12);
 }
 
 #[test]
@@ -350,11 +348,11 @@ fn liability_management_tables_export_offer_and_exercise_economics() {
     let impact = lme.leverage_impact.as_ref().expect("leverage impact");
     assert_eq!(
         *data(&table, "pre_leverage"),
-        TableColumnData::NullableFloat64(vec![Some(impact.pre_leverage)])
+        TableColumnData::NullableFloat64(vec![Some(10.0)])
     );
     assert_eq!(
         *data(&table, "post_total_debt"),
-        TableColumnData::NullableFloat64(vec![Some(impact.post_total_debt)])
+        TableColumnData::NullableFloat64(vec![Some(0.0)])
     );
 
     let leverage = impact.to_table().expect("leverage table");
@@ -370,10 +368,7 @@ fn liability_management_tables_export_offer_and_exercise_economics() {
     );
     assert_eq!(*data(&leverage, "pre_total_debt"), f64s(&[100.0]));
     assert_eq!(*data(&leverage, "pre_leverage"), f64s(&[10.0]));
-    assert_eq!(
-        *data(&leverage, "leverage_reduction"),
-        f64s(&[impact.pre_leverage - impact.post_leverage])
-    );
+    assert_eq!(*data(&leverage, "leverage_reduction"), f64s(&[10.0]));
 
     let dropdown = analyze_lme(&LmeTerms::Dropdown {
         asset_basis: "IP portfolio".into(),

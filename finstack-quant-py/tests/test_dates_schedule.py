@@ -56,7 +56,7 @@ def test_nl365_uses_exclusive_start_inclusive_end_leap_days() -> None:
     from finstack_quant.core.dates import DayCount
 
     assert DayCount.NL_365.year_fraction("2024-02-28", "2024-02-29") == 0.0
-    assert DayCount.NL_365.year_fraction("2024-02-29", "2024-03-01") == pytest.approx(1.0 / 365.0)
+    assert DayCount.NL_365.year_fraction("2024-02-29", "2024-03-01") == pytest.approx(0.0027397260273972603)
 
 
 def test_fiscal_boundaries_and_actuals_cutoffs_are_consistent() -> None:
@@ -364,9 +364,13 @@ def test_thirty360_and_date_extension_free_functions() -> None:
     # The 30/360 family is selected through DayCount; 30E/360 ISDA needs an
     # explicit termination status for its later endpoint.
     assert DayCount.from_name("30_360_isda") == DayCount.THIRTY_360_ISDA
-    assert DayCount.THIRTY_360_ISDA.year_fraction("2025-02-28", "2025-03-31") * 360 == pytest.approx(33)
+    assert DayCount.THIRTY_360_ISDA.year_fraction("2025-02-28", "2025-03-31") == pytest.approx(
+        0.09166666666666666, abs=1e-15
+    )
     ordinary = DayCountContext(end_is_termination_date=False)
-    assert DayCount.THIRTY_E_360_ISDA.year_fraction("2024-01-31", "2024-02-29", ordinary) * 360 == pytest.approx(30)
+    assert DayCount.THIRTY_E_360_ISDA.year_fraction("2024-01-31", "2024-02-29", ordinary) == pytest.approx(
+        0.08333333333333333, abs=1e-15
+    )
     with pytest.raises(ValueError, match="end_is_termination_date"):
         DayCount.THIRTY_E_360_ISDA.year_fraction("2024-01-31", "2024-01-31")
     assert DayCountContext().end_is_termination_date is None

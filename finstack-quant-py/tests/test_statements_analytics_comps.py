@@ -87,7 +87,9 @@ class TestCompsBindings:
         assert result.company_id == "SUBJ"
         assert not hasattr(result, "by_dimension")
         assert result.dimensions[0].label == "Spread vs Leverage"
-        assert result.composite_score > 0.0
+        # OLS residual 46 2/3 bp, peer residual sample variance 100/3.
+        assert result.dimensions[0].regression_residual == pytest.approx(46.66666666666667, abs=1e-12)
+        assert result.composite_score == pytest.approx(8.08290376865476, abs=1e-12)
 
     def test_score_relative_value_refuses_json_strings(self) -> None:
         import json
@@ -119,7 +121,7 @@ class TestCompsBindings:
         stats = peer_stats([1.0, 2.0, 3.0, 4.0, 5.0])
         assert stats.count == 5
         assert not hasattr(stats, "n")
-        assert stats.iqr == pytest.approx(stats.q3 - stats.q1)
+        assert (stats.q1, stats.q3, stats.iqr) == (2.0, 4.0, 2.0)
         # No-result path returns None, matching the WASM twin's `undefined`.
         assert peer_stats([]) is None
 
@@ -150,9 +152,11 @@ class TestCompsBindings:
         rich_convention = score_relative_value(pe_peer_set(), [dimension("higher_is_rich")])
         # High multiple vs peers: rich (negative) under higher_is_rich, cheap
         # (positive) under the default higher_is_cheap convention.
-        assert cheap_convention.composite_score > 0.0
-        assert rich_convention.composite_score < 0.0
-        assert rich_convention.composite_score == pytest.approx(-cheap_convention.composite_score)
+        # Peer mean 15, sample deviation 5. Subject PE of 30 is three sigmas above.
+        assert cheap_convention.dimensions[0].z_score == 3.0
+        assert rich_convention.dimensions[0].z_score == 3.0
+        assert cheap_convention.composite_score == 3.0
+        assert rich_convention.composite_score == -3.0
 
     def test_score_relative_value_rejects_unknown_direction(self) -> None:
         peer_set = {
@@ -197,6 +201,9 @@ class TestCompsBindings:
         )
         assert result.peer_count == 3
         assert result.dimensions[0].label == "EV/EBITDA"
+        # Subject 12x against 8x/9x/10x. One multiple per standard deviation.
+        assert result.dimensions[0].z_score == 3.0
+        assert result.composite_score == 3.0
 
     def test_non_numeric_metric_raises_value_error(self) -> None:
         peer_set = {

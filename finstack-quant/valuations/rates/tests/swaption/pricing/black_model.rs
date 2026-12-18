@@ -138,12 +138,35 @@ fn test_black_pricing_rejects_for_non_positive_forward() {
 fn test_black_pricing_rejects_for_non_positive_strike() {
     let (as_of, expiry, swap_start, swap_end) = standard_dates();
     let swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.0);
-    let market = create_flat_market(as_of, 0.03, 0.30);
+    // Tenor quotes let the invalid strike reach Black's coordinate
+    // validation without an earlier out-of-grid strike lookup.
+    use finstack_quant_core::market_data::surfaces::{
+        VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
+    };
+    let surface = VolSurface::builder("USD_SWAPTION_VOL")
+        .secondary_axis(VolSurfaceAxis::Tenor)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .expiries(&[0.5, 2.0])
+        .secondary_values(&[1.0, 10.0])
+        .row(&[0.30, 0.30])
+        .row(&[0.30, 0.30])
+        .build()
+        .expect("valid Black tenor surface");
+    let market = MarketContext::new()
+        .insert(build_flat_discount_curve(0.03, as_of, "USD_OIS"))
+        .expect("insert discount curve")
+        .insert(build_flat_forward_curve(0.03, as_of, "USD_LIBOR_3M"))
+        .expect("insert forward curve")
+        .insert_surface(surface);
 
     let error = swaption
         .value(&market, as_of)
         .expect_err("invalid Black coordinates");
-    assert!(error.to_string().contains("positive forward and strike"));
+    assert!(
+        error.to_string().contains("positive forward and strike"),
+        "{error}"
+    );
 }
 
 #[test]

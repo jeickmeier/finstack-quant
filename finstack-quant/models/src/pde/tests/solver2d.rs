@@ -1,4 +1,3 @@
-use super::super::adi::fill_boundaries;
 use super::super::boundary::BoundaryCondition;
 use super::super::grid::Grid1D;
 use super::super::problem2d::PdeProblem2D;
@@ -47,17 +46,19 @@ fn linear_boundaries_preserve_affine_surface_on_nonuniform_grid() {
     let gx = Grid1D::from_points(vec![0.0, 0.1, 0.4, 0.65, 1.0]).expect("x grid");
     let gy = Grid1D::from_points(vec![0.0, 0.2, 0.3, 0.7, 1.0]).expect("y grid");
     let grid = Grid2D::new(gx, gy);
-    let solver = Solver2D::new(grid.clone(), McsStepper::new(100));
+    let solver = Solver2D::new(grid, McsStepper::new(100));
     let solution = solver.solve(&AffineHeat2D, 0.1).expect("solve");
-    for (i, &x) in grid.x().points().iter().enumerate() {
-        for (j, &y) in grid.y().points().iter().enumerate() {
-            let expected = 1.0 + x + 2.0 * y;
-            let actual = solution.values[i * grid.ny() + j];
-            assert!(
-                (actual - expected).abs() < 1e-9,
-                "x={x}, y={y}, actual={actual}, expected={expected}"
-            );
-        }
+    // Stationary affine values in x-major order, tabulated in decimal.
+    let expected = [
+        [1.0, 1.4, 1.6, 2.4, 3.0],
+        [1.1, 1.5, 1.7, 2.5, 3.1],
+        [1.4, 1.8, 2.0, 2.8, 3.4],
+        [1.65, 2.05, 2.25, 3.05, 3.65],
+        [2.0, 2.4, 2.6, 3.4, 4.0],
+    ];
+    assert_eq!(solution.values.len(), 25);
+    for (actual, target) in solution.values.iter().zip(expected.into_iter().flatten()) {
+        assert!((actual - target).abs() < 1e-9, "{actual} vs {target}");
     }
 }
 
@@ -67,20 +68,25 @@ fn boundary_corners_use_current_adjacent_edges() {
     let gy = Grid1D::from_points(vec![0.0, 0.2, 0.5, 0.8, 1.0]).expect("y grid");
     let grid = Grid2D::new(gx, gy);
     let mut full = vec![f64::NAN; grid.total()];
-    let mut interior = Vec::new();
-    for &x in &grid.x().points()[1..grid.nx() - 1] {
-        for &y in &grid.y().points()[1..grid.ny() - 1] {
-            interior.push(1.0 + x + 2.0 * y);
-        }
-    }
-    fill_boundaries(&AffineHeat2D, &grid, &mut full, &interior, 0.0);
-    for (i, &x) in grid.x().points().iter().enumerate() {
-        for (j, &y) in grid.y().points().iter().enumerate() {
-            let value = full[i * grid.ny() + j];
-            assert!(
-                (value - (1.0 + x + 2.0 * y)).abs() < 1e-12,
-                "stale boundary ({i},{j}): {value}"
-            );
-        }
+    let interior = [1.5, 2.1, 2.7, 1.8, 2.4, 3.0, 2.05, 2.65, 3.25];
+    fill_boundaries_with_ratios(
+        &AffineHeat2D,
+        &grid,
+        &GridRatios2D::new(&grid),
+        &mut full,
+        &interior,
+        0.0,
+    );
+    // Same affine surface with the middle y knots at 0.5 and 0.8.
+    let expected = [
+        [1.0, 1.4, 2.0, 2.6, 3.0],
+        [1.1, 1.5, 2.1, 2.7, 3.1],
+        [1.4, 1.8, 2.4, 3.0, 3.4],
+        [1.65, 2.05, 2.65, 3.25, 3.65],
+        [2.0, 2.4, 3.0, 3.6, 4.0],
+    ];
+    assert_eq!(full.len(), 25);
+    for (actual, target) in full.iter().zip(expected.into_iter().flatten()) {
+        assert!((actual - target).abs() < 1e-12, "{actual} vs {target}");
     }
 }

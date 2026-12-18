@@ -40,12 +40,9 @@ fn test_dv01_scales_with_notional() {
         .unwrap();
     let dv01_10m = *result_10m.measures.get("dv01").unwrap();
 
-    approx_eq(
-        dv01_10m,
-        dv01_1m * 10.0,
-        1.0,
-        "DV01 should scale linearly with notional",
-    );
+    // At-par 91-day ACT/360 deposit settled on day 91, signed USD/bp.
+    approx_eq(dv01_1m, -24.960_305_229_336_43, 1e-6, "USD 1m DV01");
+    approx_eq(dv01_10m, -249.603_052_293_364_3, 1e-5, "USD 10m DV01");
 }
 
 #[test]

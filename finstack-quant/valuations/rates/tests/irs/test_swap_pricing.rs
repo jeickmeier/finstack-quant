@@ -15,7 +15,6 @@ use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::PayReceive;
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_rates::irs::InterestRateSwap;
-use finstack_quant_valuations_test_support::tolerances;
 use time::Month;
 
 fn create_test_swap() -> InterestRateSwap {
@@ -344,28 +343,16 @@ fn test_swap_pay_vs_receive_determinism() {
         assert_eq!(rec_prices[i], rec_prices[0]);
     }
 
-    // Verify symmetry: pay + receive ≈ 0 (and this relationship is deterministic)
-    let sym_sum: Vec<f64> = pay_prices
-        .iter()
-        .zip(rec_prices.iter())
-        .map(|(p, r)| p + r)
-        .collect();
-
-    for i in 1..sym_sum.len() {
-        assert_eq!(
-            sym_sum[i], sym_sum[0],
-            "Symmetry sum differs at iteration {}: {:.15} vs {:.15}",
-            i, sym_sum[i], sym_sum[0]
-        );
-    }
-
-    // Correctness: pay + receive should sum to approximately zero
-    let notional = 10_000_000.0;
-    let sym_tolerance = notional * tolerances::NUMERICAL; // 0.01%
+    // QuantLib dates with 2-day SOFR spot and 3M tenor, log-linear
+    // forward factors, linear discount factors. USD 10m, 4% fixed.
     assert!(
-        sym_sum[0].abs() < sym_tolerance,
-        "Pay + Receive sum {} should be ~0 (tolerance {})",
-        sym_sum[0],
-        sym_tolerance
+        (pay_prices[0] - 41_113.966_499_289_03).abs() < 1e-5,
+        "{}",
+        pay_prices[0]
+    );
+    assert!(
+        (rec_prices[0] - (-41_113.966_499_289_03)).abs() < 1e-5,
+        "{}",
+        rec_prices[0]
     );
 }

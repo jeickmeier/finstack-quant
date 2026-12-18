@@ -13,7 +13,7 @@ use finstack_quant_cashflows::aggregation::aggregate_cashflows_checked;
 use finstack_quant_cashflows::builder::{CashFlowSchedule, CouponType, FixedCouponSpec};
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
 use finstack_quant_core::math::interp::InterpStyle;
@@ -270,6 +270,10 @@ fn bench_schedule_builder_fixed(c: &mut Criterion) {
                     for flow in flows {
                         assert_eq!(flow.get_amount().currency(), Currency::USD);
                         assert!(flow.get_amount().amount().is_finite());
+                        if flow.get_kind() == CFKind::Fixed {
+                            // Each contractual 30/360 half-year coupon on USD 1m at 5%.
+                            assert_eq!(flow.get_amount().amount(), 25_000.0);
+                        }
                     }
                 },
             );
@@ -286,15 +290,17 @@ fn bench_compensated_summation(c: &mut Criterion) {
         &num_flows,
         |b, _| {
             let base = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-            let flows: Vec<(Date, Money)> = (0..num_flows)
-                .map(|i| {
-                    let date = base + time::Duration::days(i * 6 * 30);
+            let flows: Vec<(Date, Money)> = (0..300)
+                .step_by(6)
+                .map(|months| {
+                    let date = base.add_months(months).expect("semiannual fixture date");
                     (
                         date,
                         Money::new(1000.0, Currency::USD).expect("valid money fixture"),
                     )
                 })
                 .collect();
+            assert_eq!(flows.len(), num_flows);
             support::bench(
                 b,
                 || {

@@ -53,7 +53,7 @@ fn test_accrued_uses_settlement_at_issue() {
         )
         .unwrap();
     let accrued = *result.measures.get("accrued").unwrap();
-    assert!((accrued - 100.0 * 0.06 / 360.0).abs() < 1e-12);
+    assert!((accrued - 0.016666666666666666).abs() < 1e-12);
 }
 
 #[test]
@@ -118,11 +118,10 @@ fn test_quoted_price_accrued_uses_settlement_date() {
     let clean = *result.measures.get("clean_price").unwrap();
     let dirty = *result.measures.get("dirty_price").unwrap();
 
-    assert!(
-        (accrued - (dirty - clean)).abs() < 1e-9,
-        "quoted bond accrued should be settlement-date accrued: accrued={accrued}, dirty-clean={}",
-        dirty - clean
-    );
+    // April 2 settlement includes 91 US 30/360 days at 6%.
+    assert!((clean - 985.0).abs() < 1e-9);
+    assert!((accrued - 15.166666666666666).abs() < 1e-9);
+    assert!((dirty - 1000.1666666666666).abs() < 1e-9);
 }
 
 #[test]
@@ -187,7 +186,8 @@ fn test_accrued_frn_uses_published_reset() {
         .unwrap();
     let accrued = *result.measures.get("accrued").unwrap();
 
-    let expected = 100.0 * 0.04 * (as_of - issue).whole_days() as f64 / 360.0;
+    // USD 100 at 4% for 73 ACT/360 days.
+    let expected = 0.8111111111111111;
     assert!(
         (accrued - expected).abs() < 1e-12,
         "{accrued} != {expected}"
@@ -243,7 +243,11 @@ fn test_clean_dirty_ex_coupon_parity() {
     let acc_before = res_before.measures["accrued"];
     let dirty_before = res_before.measures["dirty_price"];
     let clean_before = res_before.measures["clean_price"];
-    assert!((clean_before - (dirty_before - acc_before)).abs() < 1e-6);
+    // June 30 settlement. USD 3 due July 1 and USD 103 due January 2,
+    // discounted at the continuous rate implied by DF(5Y)=0.90.
+    assert!((acc_before - 2.9833333333333334).abs() < 1e-9);
+    assert!((dirty_before - 104.89971830374309).abs() < 1e-6);
+    assert!((clean_before - 101.91638497040975).abs() < 1e-6);
 
     // After coupon date: check parity and ensure accrued decreased
     let res_after = bond
@@ -261,7 +265,10 @@ fn test_clean_dirty_ex_coupon_parity() {
     let acc_after = res_after.measures["accrued"];
     let dirty_after = res_after.measures["dirty_price"];
     let clean_after = res_after.measures["clean_price"];
-    assert!((clean_after - (dirty_after - acc_after)).abs() < 1e-6);
+    // July 3 settlement includes only the rolled final payment.
+    assert!((acc_after - 0.03333333333333333).abs() < 1e-9);
+    assert!((dirty_after - 101.91754161175446).abs() < 1e-6);
+    assert!((clean_after - 101.88420827842113).abs() < 1e-6);
     assert!(
         acc_after < acc_before,
         "Accrued should decrease after coupon"

@@ -108,9 +108,24 @@ fn matches_r_stats_and_direct_kernel_matrices() {
     assert_eq!(fit.pair_counts, [12, 11, 10, 9, 8]);
     close(
         &fit.autocovariance,
-        &[10.5, -31. / 6., -7. / 12., 7. / 6., -1.],
+        &[
+            10.5,
+            -5.166666666666667,
+            -0.5833333333333334,
+            1.1666666666666667,
+            -1.,
+        ],
     );
-    close(&fit.acf, &[1., -31. / 63., -1. / 18., 1. / 9., -2. / 21.]);
+    close(
+        &fit.acf,
+        &[
+            1.,
+            -0.49206349206349204,
+            -0.05555555555555555,
+            0.1111111111111111,
+            -0.09523809523809523,
+        ],
+    );
     close(
         &fit.pacf,
         &[
@@ -194,8 +209,8 @@ fn bandwidth_zero_matches_uncentered_hc0_meat_per_observation() {
         ..spec()
     };
     let fit = correlogram(&[1., -1., 3., 2.], &settings).unwrap();
-    close(&fit.long_run_covariance[0], &[15. / 4., 11. / 4.]);
-    close(&fit.long_run_covariance[1], &[11. / 4., 14. / 4.]);
+    close(&fit.long_run_covariance[0], &[3.75, 2.75]);
+    close(&fit.long_run_covariance[1], &[2.75, 3.5]);
 }
 
 #[test]
@@ -209,7 +224,7 @@ fn exact_calendar_pairs_survive_shuffle_and_gaps_disable_inference() {
     let fit = correlogram(&[3., 1., 2., 4.], &settings).unwrap();
     assert_eq!(fit.pair_counts, [4, 2, 1, 2]);
     close(&fit.autocovariance, &[7.5, 3.5, 1.5, 2.75]);
-    close(&fit.long_run_covariance[0], &[7.5 + 2. * (7. / 3. + 0.5)]);
+    close(&fit.long_run_covariance[0], &[13.166666666666668]);
     assert!(fit.ljung_box.is_none() && fit.p_value.is_none() && fit.unavailable.is_some());
     settings.periods = Some(vec![-2, -1, 1, 2]);
     assert_eq!(fit, correlogram(&[1., 2., 3., 4.], &settings).unwrap());
@@ -235,9 +250,8 @@ fn checked_upper_tail_does_not_cancel_to_zero() {
     let y: Vec<_> = (0..100).map(|i| f64::from(i % 2)).collect();
     let fit = correlogram(&y, &spec()).unwrap();
     // At two degrees of freedom the upper tail is exp(-Q/2).
-    let expected = (-fit.ljung_box.unwrap() / 2.).exp();
-    assert!(expected < 1e-30);
-    assert!((fit.p_value.unwrap() / expected - 1.).abs() < 1e-12);
+    assert!((fit.ljung_box.unwrap() - 200.94).abs() < 1e-11);
+    assert!((fit.p_value.unwrap() - 2.3250559231970073e-44).abs() < 2.325055923197007e-56);
 }
 
 #[test]

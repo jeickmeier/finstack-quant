@@ -559,9 +559,10 @@ mod tests {
             portfolio.base_currency,
         )
         .expect("roll up the constructed book");
-        assert!(valuation.total_base_currency.amount() > 0.0);
-        assert_eq!(totals["ROOT"], valuation.total_base_currency);
-        assert_eq!(totals["CHILD"], valuation.total_base_currency);
+        // USD 1m, 31 Act/360 days at 4.5%, unit discount factor.
+        assert_eq!(valuation.total_base_currency.amount(), 1_003_875.);
+        assert_eq!(totals["ROOT"].amount(), 1_003_875.);
+        assert_eq!(totals["CHILD"].amount(), 1_003_875.);
         assert_eq!(
             portfolio.books["CHILD"].position_ids,
             vec![PositionId::new("POS_BOOK_TEST")]

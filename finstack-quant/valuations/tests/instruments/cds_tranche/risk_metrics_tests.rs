@@ -291,12 +291,9 @@ fn test_jump_to_default_scales_with_notional() {
         .unwrap();
 
     // Assert
-    relative_eq(
-        jtd_20 / jtd_10,
-        2.0,
-        0.001,
-        "JTD should scale linearly with notional",
-    );
+    // Single 48 bp pool loss in the 0-3% equity tranche.
+    approx_eq(jtd_10, 1_600_000.0, 1e-8, "USD 10m jtd");
+    approx_eq(jtd_20, 3_200_000.0, 1e-8, "USD 20m jtd");
 }
 
 // ==================== Spread DV01 Tests ====================
@@ -354,12 +351,9 @@ fn test_spread_dv01_scales_with_notional() {
         .unwrap();
 
     // Assert
-    relative_eq(
-        dv01_20 / dv01_10,
-        2.0,
-        0.001,
-        "Spread DV01 should scale linearly with notional",
-    );
+    // Independent 125-name conditional binomial, 256-point Gauss-Legendre integration.
+    approx_eq(dv01_10, 4_064.199_715_66, 1e-5, "USD 10m dv01");
+    approx_eq(dv01_20, 8_128.399_431_32, 1e-5, "USD 20m dv01");
 }
 
 // ==================== Par Spread Tests ====================
@@ -490,7 +484,26 @@ fn affine_coupon_matches_public_repricing_with_upfront_and_seasoned_losses() {
     let market = standard_market_context();
     let pricer = CdsTranchePricer::new();
     let as_of = base_date();
-    for side in [PayReceive::Pay, PayReceive::Receive] {
+    // Independent finite-pool calculation. Conditional binomial losses of
+    // 123 surviving names, 25%/30% base correlations, 256-point Legendre
+    // quadrature over +/-10 normal standard deviations (checked at 384).
+    // ACT/360 quarterly accruals, weekend-adjusted payments, log-linear
+    // discounting and USD 1,000 upfront at day 7. Allow a cent in the
+    // protection leg and a microdollar per bp for copula integration.
+    for (side, expected_zero, expected_one, expected_pv01) in [
+        (
+            PayReceive::Pay,
+            3_186_319.714_719,
+            3_182_425.460_596,
+            -3_894.254_122_831,
+        ),
+        (
+            PayReceive::Receive,
+            -3_186_319.714_719,
+            -3_182_425.460_596,
+            3_894.254_122_831,
+        ),
+    ] {
         let mut tranche = mezzanine_tranche();
         tranche.side = side;
         tranche.credit_events = vec![
@@ -512,13 +525,13 @@ fn affine_coupon_matches_public_repricing_with_upfront_and_seasoned_losses() {
             .unwrap();
         tranche.coupon_bp = 1.0;
         let one = tranche.base_value(&market, as_of).unwrap().amount();
-        assert!(
-            (one - zero - derivative).abs() < 1e-6,
-            "unit coupon must reconcile to pricing"
-        );
+        approx_eq(zero, expected_zero, 0.01, "0 bp coupon USD");
+        approx_eq(one, expected_one, 0.01, "1 bp coupon USD");
+        approx_eq(derivative, expected_pv01, 1e-6, "signed premium USD per bp");
         let par = pricer
             .calculate_par_spread(&tranche, &market, as_of)
             .unwrap();
+        approx_eq(par, 818.210_526_128, 1e-5, "par coupon bp");
         tranche.coupon_bp = par;
         assert!(
             tranche.base_value(&market, as_of).unwrap().amount().abs()

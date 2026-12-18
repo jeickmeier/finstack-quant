@@ -334,20 +334,58 @@ impl AccrualIndex {
     /// Returns an error if a day-count calculation fails, a configured
     /// ex-coupon calendar ID cannot be resolved, or the accrued result is non-finite.
     pub fn accrued_at(&self, as_of: Date) -> finstack_quant_core::Result<Money> {
-        if self.period_inputs.is_empty() {
+        self.accrued_after_payments(as_of, as_of)
+    }
+
+    /// Accrued interest excluding coupons already paid outside exercise.
+    ///
+    /// # Arguments
+    ///
+    /// * `as_of` - Date through which remaining coupons earn interest under
+    ///   the indexed day-count and ex-coupon conventions.
+    /// * `paid_through` - Inclusive payment date of the last coupon already
+    ///   booked. Payments on or before `as_of` are always excluded.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same day-count, calendar or amount errors as [`Self::accrued_at`].
+    pub fn accrued_after_payments(
+        &self,
+        as_of: Date,
+        paid_through: Date,
+    ) -> finstack_quant_core::Result<Money> {
+        let range = self.candidate_range(as_of, paid_through);
+        if range.is_empty() {
             return Ok(Money::zero(self.currency));
         }
+        let Some(candidates) = self.period_inputs.get(range) else {
+            return Ok(Money::zero(self.currency));
+        };
 
+        let mut accrued = NeumaierAccumulator::default();
+        visit_active_periods_and_elapsed(candidates, as_of, &self.cfg, |inputs, elapsed_yf| {
+            accrued.add(accrue_in_period(inputs, elapsed_yf)?)
+        })?;
+        finalize_accrued_money(&accrued, self.currency)
+    }
+
+    /// Contiguous candidate rows for the production active-coupon visitor.
+    #[inline]
+    pub(super) fn candidate_range(
+        &self,
+        as_of: Date,
+        paid_through: Date,
+    ) -> std::ops::Range<usize> {
         // Payment dates retain schedule order. Suffix minima bound future
         // whole coupons without assuming that individual segment starts are sorted.
         let first = self
             .period_inputs
-            .partition_point(|inputs| inputs.payment_date <= as_of);
+            .partition_point(|inputs| inputs.payment_date <= as_of.max(paid_through));
         let Some(&min_start) = self.suffix_min_coupon_start.get(first) else {
-            return Ok(Money::zero(self.currency));
+            return first..first;
         };
         if min_start > as_of {
-            return Ok(Money::zero(self.currency));
+            return first..first;
         }
         let upper = match self.suffix_min_coupon_start.get(first + 1) {
             Some(&next_start) if next_start <= as_of => {
@@ -359,15 +397,7 @@ impl AccrualIndex {
             }
             _ => (first + 1).min(self.period_inputs.len()),
         };
-        let Some(candidates) = self.period_inputs.get(first..upper) else {
-            return Ok(Money::zero(self.currency));
-        };
-
-        let mut accrued = NeumaierAccumulator::default();
-        visit_active_periods_and_elapsed(candidates, as_of, &self.cfg, |inputs, elapsed_yf| {
-            accrued.add(accrue_in_period(inputs, elapsed_yf)?)
-        })?;
-        finalize_accrued_money(&accrued, self.currency)
+        first..upper
     }
 }
 

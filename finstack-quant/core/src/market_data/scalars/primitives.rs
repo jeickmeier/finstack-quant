@@ -145,9 +145,9 @@ impl std::str::FromStr for SeriesInterpolation {
 /// let spot = MarketScalar::price(Money::new(152.75, Currency::USD).expect("valid money fixture"));
 ///
 /// assert!(beta.is_unitless());
-/// if let Some(m) = spot.get_price() {
-///     assert_eq!(m.currency(), Currency::USD);
-/// }
+/// let m = spot.get_price().expect("currency price");
+/// assert_eq!(m.currency(), Currency::USD);
+/// assert_eq!(m.amount(), 152.75);
 /// # Ok(())
 /// # }
 /// ```

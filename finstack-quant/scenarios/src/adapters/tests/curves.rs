@@ -141,8 +141,8 @@ fn curve_shocks_preserve_forward_and_vol_index_metadata() {
         .fx_policy("preserve-me")
         .knots([
             (0.0, 1.0),
-            (0.25, (-0.02_f64 * 0.25).exp()),
-            (0.5, (-0.021_f64 * 0.5).exp()),
+            (0.25, 0.9950124791926823),
+            (0.5, 0.9895549325678993),
         ])
         .build()
         .expect("forward curve should build");
@@ -262,9 +262,6 @@ fn interpolated_node_bump_on_discount_curve_hits_native_interpolant() {
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .expect("discount curve should build");
-    let base_zero = curve
-        .zero_rate(3.0, finstack_quant_core::math::Compounding::Continuous)
-        .expect("zero_rate");
     let mut market = MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
@@ -276,7 +273,7 @@ fn interpolated_node_bump_on_discount_curve_hits_native_interpolant() {
         )
         .expect("valid period plan"),
     );
-    let ctx = ExecutionContext {
+    let mut ctx = ExecutionContext {
         market: &mut market,
         model: Some(&mut model),
         instruments: None,
@@ -305,30 +302,36 @@ fn interpolated_node_bump_on_discount_curve_hits_native_interpolant() {
         "direct-shift interpolated discount bump must not warn first-order, got {effects:?}"
     );
 
-    let bumps = effects
-        .iter()
-        .filter_map(|effect| match effect {
-            ScenarioEffect::MarketBump(bump) => Some(bump.clone()),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    let mut bumped_market = market.clone();
-    for bump in bumps {
-        bumped_market = bumped_market
-            .bump([bump])
-            .expect("apply discount curve bump");
+    assert_eq!(effects.len(), 2);
+    for (effect, time) in effects.iter().zip([1., 5.]) {
+        let ScenarioEffect::MarketBump(bump) = effect else {
+            panic!("expected discount bump");
+        };
+        let (_, spec) = bump.target_and_spec().expect("curve bump");
+        assert!(
+            matches!(spec.bump_type,BumpType::TriangularKeyRate{target_bucket,..} if target_bucket==time)
+        );
+        assert!((spec.value - 25.).abs() < 1e-9);
     }
-    let bumped = bumped_market
-        .get_discount("USD-OIS")
-        .expect("discount curve update");
-    let delta = bumped
-        .zero_rate(3.0, finstack_quant_core::math::Compounding::Continuous)
-        .expect("zero_rate")
-        - base_zero;
-    assert!(
-        (delta - 0.0025).abs() < 1e-10,
-        "native interpolant should deliver +25 bp at 3Y: got {delta}"
-    );
+    crate::ScenarioEngine::default()
+        .apply(
+            &crate::ScenarioSpec {
+                id: "3y-interpolate".into(),
+                operations: vec![OperationSpec::CurveNodeBp {
+                    curve_kind: CurveKind::Discount,
+                    curve_id,
+                    discount_curve_id: None,
+                    nodes: vec![("3Y".into(), 25.)],
+                    match_mode: TenorMatchMode::Interpolate,
+                }],
+                ..Default::default()
+            },
+            &mut ctx,
+        )
+        .expect("apply");
+    let actual = ctx.market.get_discount("USD-OIS").unwrap().df(3.).unwrap();
+    // Log-linear midpoint of 0.98 and 0.90 with +25bp continuous zero.
+    assert!((actual - 0.9321312840635171).abs() < 1e-10);
 }
 
 /// Par-CDS solve-to-par rejects curves that do not carry a lossless replay
@@ -410,8 +413,8 @@ fn exact_and_direct_shift_node_bumps_do_not_warn_first_order() {
         .day_count(DayCount::Act365F)
         .knots([
             (0.0, 1.0),
-            (1.0, (-0.021_f64).exp()),
-            (5.0, (-0.022_f64 * 5.0).exp()),
+            (1.0, 0.9792189645694596),
+            (5.0, 0.8958341352965282),
         ])
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Extend)
@@ -584,7 +587,7 @@ fn commodity_exact_node_percent_moves_only_that_pillar() {
 fn commodity_interpolated_node_hits_native_price_percent() {
     let as_of = date!(2025 - 01 - 01);
     let curve = wti_price_curve(as_of);
-    let base_px = curve.price(3.0).unwrap();
+    assert_eq!(curve.price(3.0).unwrap(), 73.5);
     let mut market = MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
@@ -617,7 +620,7 @@ fn commodity_interpolated_node_hits_native_price_percent() {
             _ => None,
         })
         .expect("price curve update");
-    let expected = base_px * 1.10;
+    let expected = 80.85; // 3Y is the midpoint of 72 and 75.
     assert!(
         (bumped.price(3.0).unwrap() - expected).abs() < 1e-10,
         "price(3Y) should move +10%: got {} expected {expected}",
@@ -678,7 +681,11 @@ fn par_cds_interpolated_nodes_share_pillars_by_joint_min_norm_solve() {
     let (seen, first_order) = par_cds_pillar_bumps(&[("2Y", 10.0), ("4Y", 10.0)]);
     assert_pillar_bumps(
         &seen,
-        &[(1.0, 20.0 / 3.0), (3.0, 40.0 / 3.0), (5.0, 20.0 / 3.0)],
+        &[
+            (1.0, 6.666666666666667),
+            (3.0, 13.333333333333334),
+            (5.0, 6.666666666666667),
+        ],
     );
     assert_eq!(
         first_order, 2,

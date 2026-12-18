@@ -918,23 +918,9 @@ mod tests {
             .downcast_ref::<ForwardRateAgreement>()
             .expect("Expected ForwardRateAgreement");
 
-        // If fixing_date is provided, it should be BEFORE the start date (T-2 semantics)
-        if let Some(fixing_date) = fra.fixing_date {
-            assert!(
-                fixing_date < fra.start_date,
-                "Fixing date {} should be before start date {} (T-minus semantics)",
-                fixing_date,
-                fra.start_date
-            );
-
-            // Verify it's approximately 2 business days before (exact depends on calendar)
-            let days_diff = (fra.start_date - fixing_date).whole_days();
-            assert!(
-                (2..=4).contains(&days_diff),
-                "Fixing date should be ~2 business days before start, got {} calendar days",
-                days_diff
-            );
-        }
+        // Jan 2 trade, USNY spot Jan 4, three calendar months to Apr 4.
+        assert_eq!(fra.start_date, time::macros::date!(2024 - 04 - 04));
+        assert_eq!(fra.fixing_date, Some(time::macros::date!(2024 - 04 - 02)));
 
         Ok(())
     }

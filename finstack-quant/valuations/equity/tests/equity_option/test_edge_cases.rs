@@ -21,7 +21,7 @@ fn test_expired_itm_call_equals_intrinsic() {
     let market = build_standard_market(as_of, spot, 0.25, 0.05, 0.0);
 
     let pv = call.value(&market, as_of).unwrap();
-    let expected = (spot - strike) * call.quantity;
+    let expected = 1_000.0; // USD 10 intrinsic on each of 100 shares.
 
     approx_eq(
         pv.amount(),
@@ -59,7 +59,7 @@ fn test_expired_itm_put_equals_intrinsic() {
     let market = build_standard_market(as_of, spot, 0.25, 0.05, 0.0);
 
     let pv = put.value(&market, as_of).unwrap();
-    let expected = (strike - spot) * put.quantity;
+    let expected = 1_000.0; // USD 10 intrinsic on each of 100 shares.
 
     approx_eq(
         pv.amount(),
@@ -141,13 +141,9 @@ fn test_very_deep_itm_call() {
     let market = build_standard_market(as_of, spot, 0.25, 0.05, 0.0);
 
     let pv = call.value(&market, as_of).unwrap();
-    let intrinsic = (spot - strike) * call.quantity;
 
     // Very deep ITM should be close to discounted intrinsic
-    assert!(
-        pv.amount() > intrinsic * 0.9,
-        "Deep ITM call >= 90% of intrinsic"
-    );
+    assert!(pv.amount() > 8_100.0, "Deep ITM call >= 90% of intrinsic");
 }
 
 #[test]
@@ -189,7 +185,7 @@ fn test_very_high_volatility() {
     assert_positive(pv.amount(), "High vol call PV");
     // But should not exceed spot * contract_size
     assert!(
-        pv.amount() < spot * call.quantity,
+        pv.amount() < 10_000.0,
         "Call cannot exceed spot * contract_size"
     );
 }
@@ -306,11 +302,10 @@ fn test_very_high_spot_price() {
     let market = build_standard_market(as_of, spot, 0.25, 0.05, 0.0);
 
     let pv = call.value(&market, as_of).unwrap();
-    let intrinsic = (spot - strike) * call.quantity;
 
     // Deep ITM should be close to intrinsic
     assert!(
-        pv.amount() > intrinsic * 0.95,
+        pv.amount() > 85_500.0,
         "Deep ITM call should approach intrinsic"
     );
 }
@@ -336,8 +331,7 @@ fn test_high_dividend_yield() {
     let no_div_market = build_standard_market(as_of, spot, 0.25, 0.05, 0.0);
     let no_div_pv = call.value(&no_div_market, as_of).unwrap();
 
-    assert!(
-        pv.amount() < no_div_pv.amount() * 0.8,
-        "High dividend should significantly reduce call value"
-    );
+    // QuantLib 1.43 BlackCalculator USD premiums, 366 ACT/365F days.
+    assert!((pv.amount() - 710.068362368452).abs() < 0.01);
+    assert!((no_div_pv.amount() - 1235.58532932574).abs() < 0.01);
 }

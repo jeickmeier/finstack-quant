@@ -7,7 +7,8 @@ from matplotlib.ticker import PercentFormatter
 import numpy as np
 import pytest
 
-from finstack_quant.core.market_data import DiscountCurve, FxDeltaVolSurface, MarketContext
+from finstack_quant.core.dates import DayCount, VolatilityClock
+from finstack_quant.core.market_data import DiscountCurve, FxDeltaVolSurface, MarketContext, VolSurface
 from finstack_quant.models.capture import TreeDataset
 from finstack_quant.models.monte_carlo import EuropeanPricer
 from finstack_quant.models.volatility import get_fx_delta_pillar_vols
@@ -19,6 +20,18 @@ def _put_tree(steps: int = 3, start: int = 0, levels: int = 4) -> TreeDataset:
     as_of = date(2024, 1, 1)
     market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.05, "act_365f"))
     market.insert_price("EQ", 100.0, "USD")
+    market.insert(
+        VolSurface(
+            "EQ-VOL",
+            [0.5, 1.0],
+            [90, 100, 110],
+            [[0.2, 0.2, 0.2], [0.2, 0.2, 0.2]],
+            secondary_axis="strike",
+            quote_type="black_lognormal",
+            interpolation_mode="vol",
+            expiry_clock=VolatilityClock(as_of, DayCount.ACT_365F),
+        )
+    )
     option = (
         EquityOption
         .builder()
@@ -43,7 +56,6 @@ def _put_tree(steps: int = 3, start: int = 0, levels: int = 4) -> TreeDataset:
         [],
         extras={
             "instrument_pricing_overrides": {
-                "market_quotes": {"implied_volatility": 0.2},
                 "model_config": {"tree_steps": steps},
             },
             "capture": {"tree": {"levels": levels, "start_step": start}},
@@ -51,7 +63,11 @@ def _put_tree(steps: int = 3, start: int = 0, levels: int = 4) -> TreeDataset:
     )
     tree = result.capture.tree
     assert tree is not None
-    assert tree.root_value * tree.quantity == pytest.approx(result.price)
+    # Independent Leisen-Reimer rollback for the 365-day 5% put. Only the grid size varies.
+    root, premium = {3: (5.885807949745299, 147.14519874363248), 15: (6.062059671292749, 151.55149178231872)}[steps]
+    assert tree.quantity == 25
+    assert tree.root_value == pytest.approx(root, abs=1e-11)
+    assert result.price == pytest.approx(premium, abs=1e-9)
     return tree
 
 
@@ -169,9 +185,16 @@ def test_payoff_distribution_counts_physical_paths_in_a_retained_sample() -> Non
     paths = result.capture.paths
     ax = Figure().subplots()
     assert plots.payoff_distribution(paths, bins=7, ax=ax) is ax
-    counts, _ = np.histogram(paths.outcomes_table().to_dict()["pv"], bins=7)
-    np.testing.assert_array_equal([bar.get_height() for bar in ax.patches], counts)
-    assert ax.lines[0].get_xdata()[0] == paths.distribution["median"]
+    # Independent NumPy worksheet with Philox4x32-10, seed 42, eight exact
+    # log-GBM steps and continuously discounted put payoffs. The lowest
+    # seed-17 capture scores select these physical paths in ID order.
+    ids = [2, 3, 11, 13, 16, 17, 19, 22, 28, 37, 42, 50, 51, 54, 56, 57, 58, 63, 68, 70, 72, 73, 76, 79]
+    assert paths.outcomes_table().to_dict()["path_id"] == ids
+    # Seven equal bins over [0, 34.86212766563666]. The middle two payoffs
+    # are 6.387684681143841 and 7.784829641222693 before binary64 roundoff.
+    np.testing.assert_array_equal([bar.get_height() for bar in ax.patches], [10, 4, 2, 3, 2, 2, 1])
+    assert paths.distribution["median"] == pytest.approx(7.086257161183267, rel=0, abs=1e-11)
+    np.testing.assert_allclose(ax.lines[0].get_xdata(), [7.086257161183267, 7.086257161183267], rtol=0, atol=1e-11)
     assert "24 of 80" in ax.get_title()
     assert "USD" in ax.get_xlabel()
     with pytest.raises(ValueError, match="positive"):

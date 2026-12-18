@@ -52,10 +52,11 @@ use finstack_quant_core::{Error, Result};
 ///
 /// let grid = TimeGrid::uniform(1.0, 252).expect("valid grid");
 /// let result = pricer
-///     .price(&process, 100.0, grid, &payoff, Currency::USD, (-0.05_f64).exp())
+///     .price(&process, 100.0, grid, &payoff, Currency::USD, 0.951229424500714)
 ///     .unwrap();
 ///
-/// assert!(result.estimate.mean.amount().is_finite());
+/// // Independent Philox4x32-10 and log-GBM path average, allowing binary64 roundoff.
+/// assert!((result.estimate.mean.amount() - 5.128868070719926).abs() < 1e-10);
 /// ```
 #[derive(Clone, Debug)]
 pub struct PathDependentPricer {

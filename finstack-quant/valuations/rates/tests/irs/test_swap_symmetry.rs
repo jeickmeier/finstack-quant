@@ -17,40 +17,31 @@ use proptest::prelude::*;
 use proptest::test_runner::FileFailurePersistence::WithSource;
 use time::Month;
 
-fn create_test_market(base_date: Date, short_rate: f64, long_rate: f64) -> MarketContext {
-    // Create a reasonable discount curve
-    let disc = DiscountCurve::builder("USD-OIS")
-        .base_date(base_date)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-short_rate).exp()),
-            (5.0, (-short_rate * 3.0 - long_rate * 2.0).exp()), // Blend to long rate
-            (10.0, (-long_rate * 10.0).exp()),
-        ])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
-
-    // Forward curve with slightly different rates
-    let fwd_rate = (short_rate + long_rate) / 2.0;
+fn create_test_market(
+    base_date: Date,
+    discount: &[(f64, f64)],
+    forward: &[(f64, f64)],
+) -> MarketContext {
+    let disc = DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        base_date,
+        discount,
+        finstack_quant_core::math::Compounding::Continuous,
+        finstack_quant_core::dates::DayCount::Act365F,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap();
     let fwd = ForwardCurve::from_zero_rates(
         "USD-SOFR-3M",
         base_date,
-        &[
-            (0.0, fwd_rate),
-            (1.0, fwd_rate * 1.05),
-            (5.0, fwd_rate * 1.10),
-            (10.0, fwd_rate * 1.15),
-        ],
+        forward,
         finstack_quant_core::math::Compounding::Continuous,
         finstack_quant_core::dates::DayCount::Act365F,
         finstack_quant_core::math::interp::InterpStyle::LogLinear,
         finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
     )
     .unwrap();
-
     MarketContext::new()
         .insert(disc)
         .expect("insert market curve")
@@ -95,7 +86,7 @@ proptest! {
         .expect("Valid swap construction");
 
         // Create market with reasonable rates
-        let market = create_test_market(base_date, 0.03, 0.05);
+        let market = create_test_market(base_date,&[(1.,0.03),(5.,0.038),(10.,0.05)], &[(1.,0.042),(5.,0.044),(10.,0.046)]);
 
         let result_pay = swap_pay.price_with_metrics(&market, base_date, &[MetricId::Dv01], finstack_quant_valuations_core::instruments::PricingOptions::default()).unwrap();
         let result_rec = swap_rec.price_with_metrics(&market, base_date, &[MetricId::Dv01], finstack_quant_valuations_core::instruments::PricingOptions::default()).unwrap();
@@ -103,14 +94,9 @@ proptest! {
         let dv01_pay = result_pay.measures[MetricId::Dv01.as_str()];
         let dv01_rec = result_rec.measures[MetricId::Dv01.as_str()];
 
-        // Property: DV01(pay) + DV01(receive) ≈ 0
-        let dv01_sum = dv01_pay + dv01_rec;
-
-        prop_assert!(
-            dv01_sum.abs() < 1e-6,
-            "DV01 symmetry violated: Pay DV01 = {:.6}, Receive DV01 = {:.6}, Sum = {:.6}",
-            dv01_pay, dv01_rec, dv01_sum
-        );
+        prop_assert!(dv01_pay.is_finite() && dv01_rec.is_finite());
+        prop_assert_ne!(dv01_pay.is_sign_positive(), dv01_rec.is_sign_positive());
+        prop_assert!((dv01_pay.abs() - dv01_rec.abs()).abs() < 1e-6);
     }
 
     #[test]
@@ -122,7 +108,7 @@ proptest! {
         let start = base_date;
         let end = Date::from_calendar_date(2025 + tenor_years, Month::January, 15).unwrap();
 
-        let market = create_test_market(base_date, 0.04, 0.05);
+        let market = create_test_market(base_date,&[(1.,0.04),(5.,0.044),(10.,0.05)], &[(1.,0.04725),(5.,0.0495),(10.,0.05175)]);
 
         // First, find the par rate for this maturity
         let temp_swap = test_utils::usd_irs_swap(
@@ -140,8 +126,7 @@ proptest! {
             .unwrap();
         let par_rate = par_result.measures[MetricId::ParRate.as_str()];
 
-        // Skip if par rate is unreasonable
-        prop_assume!(par_rate > 0.001 && par_rate < 0.20);
+        prop_assert!(par_rate > 0.001 && par_rate < 0.20);
 
         // Create swaps at par rate
         let swap_pay = test_utils::usd_irs_swap(
@@ -167,14 +152,9 @@ proptest! {
         let pv_pay = swap_pay.value(&market, base_date).unwrap().amount();
         let pv_rec = swap_rec.value(&market, base_date).unwrap().amount();
 
-        // Property: At par rate, PV(pay) + PV(receive) ≈ 0
-        let pv_sum = pv_pay + pv_rec;
-
-        prop_assert!(
-            pv_sum.abs() < 1.0, // Within $1 for million+ notionals
-            "PV symmetry at par violated: Pay PV = {:.2}, Receive PV = {:.2}, Sum = {:.2}",
-            pv_pay, pv_rec, pv_sum
-        );
+        // Each side of a par trade has zero PV independently.
+        prop_assert!(pv_pay.abs() < 1.0, "Pay PV = {pv_pay}");
+        prop_assert!(pv_rec.abs() < 1.0, "Receive PV = {pv_rec}");
     }
 
     #[test]
@@ -197,7 +177,7 @@ proptest! {
         )
         .expect("Valid swap construction");
 
-        let market = create_test_market(base_date, 0.03, 0.05);
+        let market = create_test_market(base_date,&[(1.,0.03),(5.,0.038),(10.,0.05)], &[(1.,0.042),(5.,0.044),(10.,0.046)]);
 
         let result = swap.price_with_metrics(&market, base_date, &[MetricId::Annuity], finstack_quant_valuations_core::instruments::PricingOptions::default()).unwrap();
         let annuity = result.measures[MetricId::Annuity.as_str()];

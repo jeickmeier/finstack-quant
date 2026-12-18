@@ -15,7 +15,7 @@ use time::macros::date;
 use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve;
 
 #[test]
-fn test_dv01_positive_for_asset() {
+fn test_dv01_negative_for_asset() {
     // Arrange
     let as_of = date!(2025 - 01 - 01);
     let loan = TermLoan::builder()
@@ -60,14 +60,8 @@ fn test_dv01_positive_for_asset() {
     let result = result.unwrap();
     let dv01 = *result.measures.get("dv01").unwrap();
 
-    // DV01 should be negative for fixed-rate assets:
-    // When discount rates rise, future cashflows are discounted at higher rates,
-    // reducing the present value. DV01 = ΔPrice / Δ(1bp rate increase) < 0.
-    assert!(
-        dv01 < 0.0,
-        "DV01 for fixed-rate loan should be negative, got {}",
-        dv01
-    );
+    // Dated ACT/360 DCF at 4.99% and 5.01%, USD per bp.
+    assert!((dv01 - -4529.822216).abs() < 0.01, "{dv01}");
 }
 
 #[test]
@@ -152,20 +146,9 @@ fn test_dv01_increases_with_maturity() {
     let dv01_long = *result_long.measures.get("dv01").unwrap();
 
     // Assert
-    // Both DV01s should be negative (fixed-rate asset)
-    // Longer maturity should have larger absolute DV01 (more rate-sensitive)
-    assert!(
-        dv01_long < 0.0 && dv01_short < 0.0,
-        "Both DV01s should be negative: short={}, long={}",
-        dv01_short,
-        dv01_long
-    );
-    assert!(
-        dv01_long.abs() > dv01_short.abs(),
-        "Longer maturity should have larger |DV01|: |{}| > |{}|",
-        dv01_long,
-        dv01_short
-    );
+    // Independent central DCF shocks on the two- and ten-year schedules.
+    assert!((dv01_short - -1951.385249).abs() < 0.01, "{dv01_short}");
+    assert!((dv01_long - -8033.742070).abs() < 0.01, "{dv01_long}");
 }
 
 #[test]
@@ -214,10 +197,11 @@ fn quoted_callable_dv01_freezes_solved_oas() {
     let oas_bp = pricer
         .calculate_oas(&loan, &market, as_of, 90.0)
         .expect("OAS from discounted quote");
-    assert!(
-        oas_bp.abs() > 1.0,
-        "a 90 clean quote must produce a material OAS, got {oas_bp}"
-    );
+    // Independent 100-step Ho-Lee valuation at T+2. The flat-curve
+    // binomial discount factors use the closed-form cosh normalization.
+    // Invert the 90 clean quote once, then hold that spread fixed for
+    // the central +/-1 bp rate shocks. DV01 is USD per bp.
+    assert!((oas_bp - 326.9371085771).abs() < 1e-5, "{oas_bp}");
 
     loan.instrument_pricing_overrides
         .market_quotes
@@ -232,15 +216,18 @@ fn quoted_callable_dv01_freezes_solved_oas() {
         .expect("quoted callable metrics");
     let dv01_quoted = *quoted.measures.get("dv01").unwrap();
     let oas_decimal = *quoted.measures.get("oas").unwrap();
-    assert!(dv01_quoted.is_finite() && dv01_quoted.abs() > 1.0);
-    assert!((oas_decimal * 10_000.0 - oas_bp).abs() < 1e-4);
+    assert!(
+        (oas_decimal - 0.03269371085771).abs() < 1e-9,
+        "{oas_decimal}"
+    );
+    assert!((dv01_quoted - -3852.009988).abs() < 0.01, "{dv01_quoted}");
 
     let mut pinned = loan.clone();
     pinned
         .instrument_pricing_overrides
         .market_quotes
         .quoted_clean_price_pct = None;
-    pinned.instrument_pricing_overrides.market_quotes.quoted_oas = Some(oas_bp / 10_000.0);
+    pinned.instrument_pricing_overrides.market_quotes.quoted_oas = Some(0.03269371085771);
     let pinned_result = pinned
         .price_with_metrics(
             &market,
@@ -250,10 +237,7 @@ fn quoted_callable_dv01_freezes_solved_oas() {
         )
         .expect("OAS-pinned DV01");
     let dv01_pinned = *pinned_result.measures.get("dv01").unwrap();
-    assert!(
-        (dv01_quoted - dv01_pinned).abs() / dv01_quoted.abs() < 1e-6,
-        "clean-quote DV01 must match frozen-OAS DV01: quoted={dv01_quoted}, pinned={dv01_pinned}"
-    );
+    assert!((dv01_pinned - -3852.009988).abs() < 0.01, "{dv01_pinned}");
 
     let mut unquoted = loan;
     unquoted
@@ -272,8 +256,8 @@ fn quoted_callable_dv01_freezes_solved_oas() {
         .get("dv01")
         .unwrap();
     assert!(
-        (dv01_quoted - dv01_zero_oas).abs() > 1.0,
-        "a wide OAS must change callable DV01: quoted={dv01_quoted}, zero_oas={dv01_zero_oas}"
+        (dv01_zero_oas - -2937.714092).abs() < 0.01,
+        "{dv01_zero_oas}"
     );
 }
 
@@ -334,8 +318,12 @@ fn quoted_callable_discounting_dv01_uses_quote_spread_not_tree_oas() {
         .expect("unquoted discounting DV01");
     let unquoted_dv01 = unquoted.measures["dv01"];
 
+    // Independent dated ACT/360 DCF with and without the spread
+    // implied by 90 clean (340.23530644 bp added to semiannual zeros).
+    // Reprice both with a +/-1 bp parallel move to the continuous curve.
+    assert!((quoted_dv01 - -3903.059319).abs() < 0.01, "{quoted_dv01}");
     assert!(
-        (quoted_dv01 - unquoted_dv01).abs() > 1.0,
-        "discounting quote spread must change DV01: quoted={quoted_dv01}, unquoted={unquoted_dv01}"
+        (unquoted_dv01 - -4648.584311).abs() < 0.01,
+        "{unquoted_dv01}"
     );
 }

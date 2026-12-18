@@ -28,6 +28,20 @@ fn index_ratio(
     bond.index_ratio_from_market(date, &market)
 }
 
+fn reference_cpi(index: &InflationIndex, date: Date) -> f64 {
+    let market = MarketContext::new().insert_inflation_index(index.clone());
+    finstack_quant_valuations_core::instruments::pricing::inflation::resolve_reference_inflation(
+        &market,
+        "US-CPI-U",
+        date,
+        index.knowledge_date(),
+        InflationLag::months(3),
+        finstack_quant_core::market_data::scalars::SeriesInterpolation::Linear,
+    )
+    .unwrap()
+    .value
+}
+
 #[test]
 fn test_index_ratio_basic_linear_interpolation() {
     // Arrange
@@ -67,7 +81,7 @@ fn test_index_ratio_with_3month_lag() {
     let ratio = index_ratio(&ilb, d(2025, 4, 1), &index).unwrap();
 
     // Assert - should use Jan 1 CPI (301) vs base (300)
-    relative_eq(ratio, 301.0 / 300.0, REL_TOL, "3-month lag ratio");
+    relative_eq(ratio, 1.003_333_333_333_333_4, REL_TOL, "3-month lag ratio");
 }
 
 #[test]
@@ -95,7 +109,7 @@ fn test_index_ratio_with_8month_lag_uk() {
     let ratio = index_ratio(&ilb, d(2025, 10, 1), &index).unwrap();
 
     // Assert
-    relative_eq(ratio, 326.4 / 320.0, REL_TOL, "8-month lag ratio");
+    relative_eq(ratio, 1.02, REL_TOL, "8-month lag ratio");
 }
 
 /// Monthly US CPI-U (NSA) observations around early 2019, anchored at the
@@ -122,9 +136,8 @@ fn test_ref_cpi_mid_month_matches_treasury_golden() {
     // RefCPI = CPI(Jan) + (15−1)/30 × [CPI(Feb) − CPI(Jan)]
     //        = 251.712 + 14/30 × 1.064 = 252.20853 (Treasury-published value).
     let index = cpi_2019_index();
-    let bond = sample_tips();
-    let ref_cpi = index_ratio(&bond, d(2019, 4, 15), &index).unwrap() * bond.base_cpi;
-    let expected = 251.712 + 14.0 / 30.0 * (252.776 - 251.712);
+    let ref_cpi = reference_cpi(&index, d(2019, 4, 15));
+    let expected = 252.208_533_333_333_33;
     relative_eq(ref_cpi, expected, 1e-12, "mid-month RefCPI");
     assert!(
         (ref_cpi - 252.20853).abs() < 5e-6,
@@ -136,7 +149,12 @@ fn test_ref_cpi_mid_month_matches_treasury_golden() {
     ilb.lag = InflationLag::months(3);
     ilb.base_cpi = 251.712;
     let ratio = index_ratio(&ilb, d(2019, 4, 15), &index).unwrap();
-    relative_eq(ratio, expected / 251.712, 1e-12, "mid-month index ratio");
+    relative_eq(
+        ratio,
+        1.001_972_624_798_711_7,
+        1e-12,
+        "mid-month index ratio",
+    );
 }
 
 #[test]
@@ -147,12 +165,23 @@ fn test_ref_cpi_end_of_month_31_day_month() {
     // at month ends; the official formula weights by the settlement month.
     let index = cpi_2019_index();
     let bond = sample_tips();
-    let ref_cpi = index_ratio(&bond, d(2019, 5, 31), &index).unwrap() * bond.base_cpi;
-    let expected = 252.776 + 30.0 / 31.0 * (254.202 - 252.776);
-    relative_eq(ref_cpi, expected, 1e-12, "end-of-month RefCPI");
+    let ref_cpi = reference_cpi(&index, d(2019, 5, 31));
+    relative_eq(ref_cpi, 254.156, 1e-12, "end-of-month RefCPI");
+    relative_eq(
+        index_ratio(&bond, d(2019, 5, 31), &index).unwrap(),
+        1.016_624,
+        1e-12,
+        "end-of-month index ratio",
+    );
 
     // One day later (June 1) the anchors roll to Mar/Apr with weight 0.
-    let ref_cpi_next = index_ratio(&bond, d(2019, 6, 1), &index).unwrap() * bond.base_cpi;
+    let ref_cpi_next = reference_cpi(&index, d(2019, 6, 1));
+    relative_eq(
+        index_ratio(&bond, d(2019, 6, 1), &index).unwrap(),
+        1.016_808,
+        1e-12,
+        "first-of-month index ratio",
+    );
     relative_eq(ref_cpi_next, 254.202, 1e-12, "first-of-month RefCPI");
     // Continuity across the month boundary: the jump must be small (one
     // day's interpolation step), not a day-clamping artifact.
@@ -187,7 +216,12 @@ fn test_index_ratio_no_deflation_protection() {
 
     // Assert - no floor, ratio can be < 1.0
     assert!(ratio < 1.0);
-    relative_eq(ratio, 295.0 / 300.0, REL_TOL, "deflation no protection");
+    relative_eq(
+        ratio,
+        0.983_333_333_333_333_3,
+        REL_TOL,
+        "deflation no protection",
+    );
 }
 
 #[test]
@@ -223,7 +257,7 @@ fn test_index_ratio_maturity_only_deflation_protection() {
     );
     relative_eq(
         ratio_at_maturity,
-        295.0 / 300.0,
+        0.983_333_333_333_333_3,
         REL_TOL,
         "raw maturity ratio",
     );
@@ -255,7 +289,12 @@ fn test_index_ratio_all_payments_deflation_protection() {
     let ratio = index_ratio(&ilb, d(2025, 1, 1), &index).unwrap();
 
     assert!(ratio < 1.0, "raw ratio should reflect deflation");
-    relative_eq(ratio, 295.0 / 300.0, REL_TOL, "raw deflation ratio");
+    relative_eq(
+        ratio,
+        0.983_333_333_333_333_3,
+        REL_TOL,
+        "raw deflation ratio",
+    );
 }
 
 #[test]
@@ -285,11 +324,9 @@ fn test_index_ratio_from_curve_official_weighting() {
     let mut ilb = sample_tips();
     ilb.base_cpi = 300.0;
 
-    let (market, curve) = market_context_with_curve();
-
-    let cpi_feb = curve.cpi_on_date(d(2025, 2, 1)).unwrap();
-    let cpi_mar = curve.cpi_on_date(d(2025, 3, 1)).unwrap();
-    let expected_ref_cpi = cpi_feb + 14.0 / 31.0 * (cpi_mar - cpi_feb);
+    let (market, _) = market_context_with_curve();
+    // ACT/365F log-linear growth from 300 to 303 over 0.5 years,
+    // sampled 30 and 58 days after January 2.
 
     let ratio = ilb
         .index_ratio_from_market(d(2025, 5, 15), &market)
@@ -297,7 +334,7 @@ fn test_index_ratio_from_curve_official_weighting() {
 
     relative_eq(
         ratio,
-        expected_ref_cpi / 300.0,
+        1.002_328_109_328_862,
         REL_TOL,
         "curve RefCPI weighting",
     );
@@ -326,10 +363,11 @@ fn test_index_ratio_from_market_routes_to_index() {
 fn test_index_ratio_from_market_routes_to_curve() {
     // Arrange: use a date whose 3-month lagged reference is within the curve range
     let ilb = sample_tips();
-    let (ctx, curve) = market_context_with_curve();
+    let (ctx, _) = market_context_with_curve();
 
     let ratio_from_market = ilb.index_ratio_from_market(d(2025, 7, 1), &ctx).unwrap();
-    let ratio_from_curve = curve.cpi_on_date(d(2025, 4, 1)).unwrap() / ilb.base_cpi;
+    // April 1 is 89 ACT/365F days along that first curve segment.
+    let ratio_from_curve = 1.205_837_139_013_559_4;
 
     relative_eq(
         ratio_from_market,
@@ -482,12 +520,35 @@ fn test_index_ratio_time_series() {
 
     // Build a time series with steady 0.5% monthly inflation
     // Extend to 18 months (Jan 2024 to June 2025) to cover lagged query dates
-    let mut observations = Vec::new();
-    for i in 0..18 {
-        let month_date = d(2024, 1, 1).add_months(i).expect("valid date shift");
-        let value = 300.0 * (1.005_f64).powi(i);
-        observations.push((month_date, value));
-    }
+    let observations = [
+        300.0,
+        301.5,
+        303.0075,
+        304.522_537_5,
+        306.045_150_187_5,
+        307.575_375_938_437_33,
+        309.113_252_818_129_5,
+        310.658_819_082_220_13,
+        312.212_113_177_631_2,
+        313.773_173_743_519_3,
+        315.342_039_612_236_9,
+        316.918_749_810_298_04,
+        318.503_343_559_349_5,
+        320.095_860_277_146_2,
+        321.696_339_578_531_9,
+        323.304_821_276_424_55,
+        324.921_345_382_806_63,
+        326.545_952_109_720_6,
+    ]
+    .into_iter()
+    .zip(0..)
+    .map(|(value, i)| {
+        (
+            d(2024, 1, 1).add_months(i).expect("monthly observation"),
+            value,
+        )
+    })
+    .collect();
     let index = fixing_snapshot(
         "US-CPI-U",
         observations,

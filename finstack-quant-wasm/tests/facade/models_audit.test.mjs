@@ -34,7 +34,9 @@ test('small analytical premiums and deterministic boundaries retain their scale'
     time_to_expiry: 1,
     option_type: 'call',
   };
-  const expected = 1e-16 / Math.sqrt(2 * Math.PI);
+  // Offline Gaussian density at zero for a one-year 1e-18 ATM vol
+  // on 100 units. The relative bound allows binary64 tail roundoff.
+  const expected = 3.989422804014327e-17;
   for (const price of [
     models.bsPrice(market),
     models.bsPriceMany(market, [100])[0],
@@ -58,23 +60,28 @@ test('small analytical premiums and deterministic boundaries retain their scale'
   const tail = { ...market, spot: 1e200, strike: 1e200, volatility: 4, rate: -152 };
   for (const price of [
     models.bsPrice(tail),
-    models.black76Price(1e200, 1e200 * Math.exp(152), 4, 1, true),
+    models.black76Price(1e200, 1.0298198277160991e266, 4, 1, true),
     models.quantoOptionPrice(tail, -152, 0.1, 0),
   ]) {
     assert.ok(Math.abs(price / 4.177124093437676e-85 - 1) < 1e-12);
   }
   const deterministic = { ...market, rate: 0.05, volatility: 0 };
   const knockOut = models.barrierOptionPrice(deterministic, 105.12710963760242, 'up', 'out');
-  assert.ok(Math.abs(knockOut + 100 * Math.expm1(-0.05)) < 1e-13);
+  assert.ok(Math.abs(knockOut - 4.877057549928598) < 1e-13);
   const forward = 0.010000000000000002;
-  assert.equal(models.blackShiftedPrice(forward, 0.01, 0, 1, 0.03, true), forward - 0.01);
-  const sigma = 2 ** -24;
+  assert.equal(models.blackShiftedPrice(forward, 0.01, 0, 1, 0.03, true), 1.734723475976807e-18);
+  const sigma = 5.960464477539063e-8;
   const put = { ...market, volatility: sigma, dividend_yield: -sigma, option_type: 'put' };
   const lookback = models.lookbackOptionPrice(put, 100, 'floating');
   assert.ok(Math.abs(lookback / 2.5311723006561654e-6 - 1) < 1e-8);
-  const cos = { ...market, volatility: 2 ** -520, spot: 2 ** 520, strike: 2 ** 520 };
+  const cos = {
+    ...market,
+    volatility: 2.913414348125081e-157,
+    spot: 3.432398830065305e156,
+    strike: 3.432398830065305e156,
+  };
   const controls = { initial_terms: 4096, initial_l: 512, price_abs_tol: 1e-8 };
-  assert.ok(Math.abs(models.bsCosPrice(cos, controls) - 1 / Math.sqrt(2 * Math.PI)) < 1e-8);
+  assert.ok(Math.abs(models.bsCosPrice(cos, controls) - 0.3989422804014327) < 1e-8);
 });
 
 test('one-day Merton quotes require a qualified window', () => {
@@ -84,7 +91,7 @@ test('one-day Merton quotes require a qualified window', () => {
       strike,
       rate: 0,
       dividend_yield: 0,
-      time_to_expiry: 1 / 365,
+      time_to_expiry: 0.0027397260273972603,
       option_type: 'call',
     };
     assert.throws(

@@ -120,11 +120,14 @@ mod tests {
     #[test]
     fn implied_pd_is_graded_on_the_default_master_scale() {
         let report = credit_score_report(&zmijewski()).expect("report");
-        let expected = MasterScale::default_calibration()
-            .expect("scale")
-            .map_score(&report.result)
-            .expect("grade");
-        assert_eq!(report.grade, Some(expected));
+        // The independent probit reference at score -2.5077 lies in the
+        // default BB band above 0.005 and at most 0.02.
+        let grade = report.grade.expect("probit grade");
+        assert_eq!(grade.grade, "BB");
+        assert_eq!(grade.grade_index, 4);
+        assert_eq!(grade.central_pd, 0.01);
+        assert_eq!(Some(grade.input_pd), report.result.implied_pd);
+        assert!((grade.input_pd - 0.006075989497021214).abs() < 1e-12);
     }
 
     #[test]

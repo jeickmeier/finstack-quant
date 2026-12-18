@@ -757,7 +757,7 @@ fn market_context_restores_complete_calibrated_models_and_analytic_discounting()
     let fit = &state.student_t_fits[0];
     assert_eq!(market.get_student_t_fit(&fit.id).unwrap(), fit);
     let discount = market.get_discounting("EUR-NS").unwrap();
-    assert!((discount.df(2.5).unwrap() - (-0.075_f64).exp()).abs() < 1e-14);
+    assert!((discount.df(2.5).unwrap() - 0.9277434863285529).abs() < 1e-14);
     assert!(market.get_discounting("CDX-HAZARD").is_err());
     let roundtrip = MarketContextState::try_from(&market).unwrap();
     assert_eq!(roundtrip.published_fixings, state.published_fixings);
@@ -871,7 +871,7 @@ fn market_context_restore_uses_quote_only_fx_snapshot() {
             finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
         ))
         .expect("reciprocal of captured quote should restore");
-    assert!((reciprocal.rate - (1.0 / 1.10)).abs() < 1e-12);
+    assert!((reciprocal.rate - 0.9090909090909091).abs() < 1e-12);
 
     let triangulated = restored_fx
         .rate(FxQuery::new(
@@ -881,7 +881,7 @@ fn market_context_restore_uses_quote_only_fx_snapshot() {
             finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
         ))
         .expect("restored snapshot should triangulate from captured quotes");
-    assert!((triangulated.rate - (1.0 / 1.10) * 0.80).abs() < 1e-12);
+    assert!((triangulated.rate - 0.7272727272727273).abs() < 1e-12);
 }
 
 #[test]

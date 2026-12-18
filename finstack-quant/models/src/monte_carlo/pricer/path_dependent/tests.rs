@@ -70,7 +70,7 @@ mod unit_tests {
                 .price_asian(&market, &settings, None)
                 .unwrap()
                 .estimate;
-            assert!((price.mean.amount() - (1. / 3. - 0.2)).abs() < 1e-15);
+            assert!((price.mean.amount() - 0.13333333333333333).abs() < 1e-15);
         }
         market.strike = 1e16;
         market.spot = market.strike;
@@ -94,7 +94,7 @@ mod unit_tests {
             .price_asian(&market, &settings, None)
             .unwrap()
             .estimate;
-        assert_eq!(price.mean.amount(), market.spot - market.strike);
+        assert_eq!(price.mean.amount(), 2.0);
     }
 
     #[test]
@@ -136,7 +136,7 @@ mod unit_tests {
             .price_asian(&market, &settings, None)
             .unwrap()
             .estimate;
-        assert!((geometric.mean.amount() - (800_000_f64.cbrt() - 90.0)).abs() < 1e-10);
+        assert!((geometric.mean.amount() - 2.8317766722555575).abs() < 1e-10);
         market.volatility = 0.25;
         for averaging in [AveragingMethod::Arithmetic, AveragingMethod::Geometric] {
             settings.averaging = averaging;
@@ -152,16 +152,8 @@ mod unit_tests {
         }
         settings.fixings.clear();
         settings.history = vec![115.0];
-        assert_eq!(
-            pricer
-                .price_asian(&market, &settings, None)
-                .unwrap()
-                .estimate
-                .mean
-                .amount()
-                .round(),
-            25.0
-        );
+        let observed = pricer.price_asian(&market, &settings, None).unwrap();
+        assert!((observed.estimate.mean.amount() - 25.0).abs() < 1e-12);
         assert!(
             pricer
                 .price_with_lrm_greeks(&market, &settings, None)
@@ -348,9 +340,6 @@ mod unit_tests {
 
     #[test]
     fn paired_scores_average_complete_leg_contributions_before_statistics() {
-        use crate::monte_carlo::rng::philox::PhiloxRng;
-        use crate::monte_carlo::traits::RandomStream;
-        use finstack_quant_core::math::stats::OnlineStats;
         let config = PathDependentPricerConfig::new(32)
             .with_seed(31)
             .with_antithetic(true)
@@ -358,53 +347,38 @@ mod unit_tests {
         let result = PathDependentPricer::new(config)
             .price_with_lrm_greeks(&call_market(), &daily_asian(1), None)
             .unwrap();
-        let mut price = OnlineStats::new();
-        let mut delta = OnlineStats::new();
-        let mut vega = OnlineStats::new();
-        let rng = PhiloxRng::new(31);
-        for group in 0..32 {
-            let mut z = [0.0];
-            rng.substream(group).fill_std_normals(&mut z).unwrap();
-            let leg = |shock: f64| {
-                let pv = (100.0 * (-0.02 + 0.2 * shock).exp() - 90.0).max(0.0);
-                (
-                    pv,
-                    pv * shock / 20.0,
-                    pv * ((shock * shock - 1.0) / 0.2 - shock) * 0.01,
-                )
-            };
-            let (a, b, c) = leg(z[0]);
-            let (x, y, w) = leg(-z[0]);
-            price.update((a + x) / 2.0).unwrap();
-            delta.update((b + y) / 2.0).unwrap();
-            vega.update((c + w) / 2.0).unwrap();
-        }
-        for (mean, stderr, n, paths, stats) in [
+        // Independent Random123 and NumPy worksheet, 32 antithetic
+        // groups. Each pair contributes once to the sample SE. The 1e-11
+        // allowance covers floating-point lognormal and reduction roundoff.
+        for (mean, stderr, n, paths, expected_mean, expected_se) in [
             (
                 result.price.mean.amount(),
                 result.price.stderr.expect("Philox standard error"),
                 result.price.num_paths,
                 result.price.num_simulated_paths,
-                price,
+                15.483661317979664,
+                1.350335870612632,
             ),
             (
                 result.delta.mean,
                 result.delta.stderr,
                 result.delta.num_paths,
                 result.delta.num_simulated_paths,
-                delta,
+                0.9885712700142841,
+                0.19086974120465616,
             ),
             (
                 result.vega.mean,
                 result.vega.stderr,
                 result.vega.num_paths,
                 result.vega.num_simulated_paths,
-                vega,
+                0.6516924523379428,
+                0.3286819158844591,
             ),
         ] {
             assert_eq!((n, paths), (32, 64));
-            assert!((mean - stats.get_mean().unwrap().unwrap()).abs() < 1e-11);
-            assert!((stderr - stats.get_stderr().unwrap().unwrap()).abs() < 1e-11);
+            assert!((mean - expected_mean).abs() < 1e-11);
+            assert!((stderr - expected_se).abs() < 1e-11);
         }
     }
 
@@ -419,8 +393,9 @@ mod unit_tests {
             assert_eq!(single[0], shock);
         }
 
-        let two_steps =
-            super::SobolBridge::new(&TimeGrid::from_times(vec![0.0, eta, 2.0 * eta]).unwrap());
+        let two_steps = super::SobolBridge::new(
+            &TimeGrid::from_times(vec![0.0, eta, f64::from_bits(2)]).unwrap(),
+        );
         let mut pair = [0.0; 2];
         for (shocks, expected) in [
             ([0.0, eta], [eta, -eta]),
@@ -437,14 +412,14 @@ mod unit_tests {
         super::SobolBridge::new(&irregular)
             .fill(&[1.0, 0.0], &mut pair)
             .unwrap();
-        assert_eq!(pair, [eta.sqrt() / 2.0, 1.0]);
+        assert_eq!(pair, [1.1113793747425387e-162, 1.0]);
 
         // The first two positive-time levels both round to 2. The second
         // interval still has a representable standardized innovation.
         let grid = TimeGrid::from_times(vec![0.0, 1.0, 1.0_f64.next_up(), 4.0]).unwrap();
         let mut increments = [0.0; 3];
         super::SobolBridge::new(&grid)
-            .fill(&[1.0, 1.5 / 0.75_f64.sqrt(), 1e-10], &mut increments)
+            .fill(&[1.0, 1.7320508075688774, 1e-10], &mut increments)
             .unwrap();
         assert!((increments[1] - 1e-10).abs() <= 5e-24);
     }
@@ -456,8 +431,8 @@ mod unit_tests {
         let mut out = [0.0; 4];
         let bridge = super::SobolBridge::new(&grid);
         bridge.fill(&[0.0, 0.0, 1.0, 2.0], &mut out).unwrap();
-        let left = 1.0 / 2.0_f64.sqrt();
-        assert_eq!(out, [left, -left, 1.0, -3.0_f64.sqrt()]);
+        let left = 0.7071067811865475;
+        assert_eq!(out, [left, -left, 1.0, -1.7320508075688772]);
         let equal_steps = TimeGrid::from_times(vec![0.0, 1.0, 2.0]).unwrap();
         assert!(
             super::SobolBridge::new(&equal_steps)
@@ -711,7 +686,7 @@ mod unit_tests {
         let gbm = GbmProcess::new(GbmParams::new(0.05, 0.02, 0.2).unwrap());
 
         // Monthly fixings
-        let fixing_steps: Vec<usize> = (0..=12).map(|i| i * 21).collect();
+        let fixing_steps = vec![0, 21, 42, 63, 84, 105, 126, 147, 168, 189, 210, 231, 252];
         let asian = Asian::new(
             crate::types::OptionType::Call,
             100.0,
@@ -733,8 +708,10 @@ mod unit_tests {
             )
             .expect("should succeed");
 
-        assert!(result.estimate.mean.amount() > 0.0);
-        assert!(result.estimate.mean.amount() < 20.0);
+        // Independent NumPy Philox4x32-10 sample with exact GBM increments.
+        // Tolerance covers binary64 transcendentals and reduction order.
+        assert!((result.estimate.mean.amount() - 5.2886901947619585).abs() < 1e-10);
+        assert!((result.estimate.stderr.unwrap() - 0.07791081031265472).abs() < 1e-12);
     }
 
     #[test]
@@ -1018,12 +995,9 @@ mod unit_tests {
     /// true delta for this payoff.
     #[test]
     fn test_lrm_greeks_unbiased_for_path_dependent_payoff() {
-        use finstack_quant_core::math::special_functions::{norm_cdf, norm_pdf};
-
         let (s0, k, r, q, sigma, t) = (100.0, 100.0, 0.05, 0.01, 0.2, 1.0);
         let num_steps = 10usize;
-        let fixing_step = num_steps / 2;
-        let tau = t * fixing_step as f64 / num_steps as f64;
+        let fixing_step = 5;
 
         let config = PathDependentPricerConfig::new(100_000)
             .with_seed(42)
@@ -1039,7 +1013,7 @@ mod unit_tests {
         )
         .expect("nonempty fixing schedule");
 
-        let df = (-r * t).exp();
+        let df = 0.951229424500714;
         let greeks = pricer
             .price_with_lrm_greeks_from_payoff(
                 &gbm,
@@ -1056,12 +1030,14 @@ mod unit_tests {
         assert_eq!(greeks.price.num_paths, 100_000);
         assert!(greeks.delta.stderr > 0.0 && greeks.vega.stderr > 0.0);
 
-        let d1 = ((s0 / k).ln() + (r - q + 0.5 * sigma * sigma) * tau) / (sigma * tau.sqrt());
-        let growth = ((r - q) * tau).exp();
-        let delta_true = df * growth * norm_cdf(d1).expect("valid Gaussian variate");
-        let vega_true =
-            df * growth * s0 * norm_pdf(d1).expect("valid Gaussian variate") * tau.sqrt() * 0.01;
-
+        // Independent Black-Scholes delta and vega per volatility point
+        // from NormalDist for a half-year fixing paid at one year.
+        let delta_true = 0.5667382368371678;
+        let vega_true = 0.26766686212198076;
+        // Random123 and NumPy over all ten shocks, including post-fixing
+        // observations in the vega score.
+        assert!((greeks.delta.stderr - 0.006521682065640053).abs() < 1e-12);
+        assert!((greeks.vega.stderr - 0.009211638608971486).abs() < 1e-12);
         // ≈5σ/8σ statistical tolerances at 100k paths; the old terminal-score
         // estimator was off by ≈50% (≈0.3 absolute in delta), far outside.
         assert!(
@@ -1127,59 +1103,66 @@ mod unit_tests {
                 .with_seed(7)
                 .with_parallel(false),
         );
-        for option_type in [
-            crate::types::OptionType::Call,
-            crate::types::OptionType::Put,
+        // Independent NumPy worksheet on Random123 seed 7. Central
+        // differences use spot 99.5/100.5 and volatility 0.24/0.26.
+        // Score mean/SE references separately check the exact seeded sample.
+        for (option_type, pv, bump_delta, bump_vega, delta, delta_se, vega, vega_se) in [
+            (
+                OptionType::Call,
+                6.783661317592375,
+                0.5571623013325846,
+                0.2360876534229308,
+                0.5597397672997703,
+                0.006355484677832351,
+                0.22186225466875228,
+                0.008751815445540123,
+            ),
+            (
+                OptionType::Put,
+                5.161085856406065,
+                -0.4198528924316012,
+                0.23428067004422637,
+                -0.42159907095873045,
+                0.0045239845805182775,
+                0.2360985413465336,
+                0.0064632746768977295,
+            ),
         ] {
-            let plain = |spot: f64, vol: f64| -> f64 {
-                pricer
-                    .price_asian(
-                        &crate::types::OptionMarketParams {
-                            option_type,
-                            spot,
-                            strike,
-                            rate,
-                            dividend_yield: div_yield,
-                            volatility: vol,
-                            time_to_expiry: expiry,
-                        },
-                        &daily_asian(num_steps),
-                        Some(Currency::USD),
-                    )
-                    .expect("plain Asian price")
-                    .estimate
-                    .mean
-                    .amount()
+            let market = OptionMarketParams {
+                option_type,
+                spot,
+                strike,
+                rate,
+                dividend_yield: div_yield,
+                volatility: vol,
+                time_to_expiry: expiry,
             };
+            let plain = pricer
+                .price_asian(&market, &daily_asian(num_steps), Some(Currency::USD))
+                .expect("plain Asian price");
             let greeks = pricer
-                .price_with_lrm_greeks(
-                    &crate::types::OptionMarketParams {
-                        option_type,
-                        spot,
-                        strike,
-                        rate,
-                        dividend_yield: div_yield,
-                        volatility: vol,
-                        time_to_expiry: expiry,
-                    },
-                    &daily_asian(num_steps),
-                    Some(Currency::USD),
-                )
+                .price_with_lrm_greeks(&market, &daily_asian(num_steps), Some(Currency::USD))
                 .expect("LRM Asian price");
 
             // Scoring the same paths must not change the price estimate.
             assert_eq!(
                 greeks.price.mean.amount().to_bits(),
-                plain(spot, vol).to_bits(),
+                plain.estimate.mean.amount().to_bits(),
                 "{option_type:?} price"
             );
 
-            let spot_bump = 0.5;
-            let bump_delta =
-                (plain(spot + spot_bump, vol) - plain(spot - spot_bump, vol)) / (2.0 * spot_bump);
-            // Per volatility point: a 0.01 bump each way, divided by two points.
-            let bump_vega = (plain(spot, vol + 0.01) - plain(spot, vol - 0.01)) / 2.0;
-
+            for (actual, expected) in [
+                (greeks.price.mean.amount(), pv),
+                (greeks.delta.mean, delta),
+                (greeks.delta.stderr, delta_se),
+                (greeks.vega.mean, vega),
+                (greeks.vega.stderr, vega_se),
+            ] {
+                assert!(
+                    (actual - expected).abs() < 1e-11,
+                    "{option_type:?}: {actual} vs {expected}"
+                );
+            }
             assert!(greeks.delta.stderr > 0.0 && greeks.vega.stderr > 0.0);
             assert!(
                 (greeks.delta.mean - bump_delta).abs() < 5.0 * greeks.delta.stderr,
@@ -1196,11 +1179,11 @@ mod unit_tests {
         }
     }
 
-    /// Independently reconstruct all three replicate means, including seed zero.
+    /// Three scrambled four-point blocks, including a zero scramble label.
     #[test]
     fn sobol_replicate_means_define_price_and_descriptive_spread() {
         use crate::monte_carlo::results::Sampling;
-        use finstack_quant_core::math::random::SobolRng;
+
         let profile = SobolProfile {
             seed: 0x534F_424F_4C53_4352,
             replicates: 3,
@@ -1220,22 +1203,11 @@ mod unit_tests {
                 1.0,
             )
             .unwrap();
-        let means = (0..3_u64)
-            .map(|r| {
-                let mut rng =
-                    SobolRng::new(1, Some(r.wrapping_mul(0x9E37_79B9_7F4A_7C15))).unwrap();
-                (0..4)
-                    .map(|_| {
-                        let mut point = [0.0];
-                        rng.fill_std_normals(&mut point).unwrap();
-                        (100.0 * (-0.02 + 0.2 * point[0]).exp() - 100.0).max(0.0)
-                    })
-                    .sum::<f64>()
-                    / 4.0
-            })
-            .collect::<Vec<_>>();
-        let expected = means.iter().sum::<f64>() / 3.0;
-        let sd = (means.iter().map(|m| (m - expected).powi(2)).sum::<f64>() / 2.0).sqrt();
+        // Joe-Kuo words with a scalar prefix scramble, NormalDist quantiles
+        // and NumPy sample SD across block means 15.009490262658858,
+        // 9.917778917569713 and 8.236110300509694. Allow transform roundoff.
+        let expected = 11.054459826912755;
+        let sd = 3.5268543555354888;
         assert!((result.estimate.mean.amount() - expected).abs() < 1e-12);
         assert_eq!(
             (
@@ -1287,7 +1259,10 @@ mod unit_tests {
             )
             .expect("should succeed");
 
-        assert!(result.estimate.mean.amount() > 0.0);
+        // Independent NumPy Philox4x32-10 sample with exact GBM increments.
+        // Tolerance covers binary64 transcendentals and reduction order.
+        assert!((result.estimate.mean.amount() - 27.856322676014003).abs() < 1e-10);
+        assert!((result.estimate.stderr.unwrap() - 0.25824296714102957).abs() < 1e-12);
     }
 
     #[test]
@@ -1321,18 +1296,6 @@ mod unit_tests {
 
     #[test]
     fn sobol_capture_retains_original_replicate_membership_and_quantiles() {
-        fn interpolated_percentile(sorted_values: &[f64], percentile: f64) -> f64 {
-            let rank = percentile * (sorted_values.len() - 1) as f64;
-            let lower = rank.floor() as usize;
-            let upper = rank.ceil() as usize;
-            if lower == upper {
-                sorted_values[lower]
-            } else {
-                let weight = rank - lower as f64;
-                sorted_values[lower] * (1.0 - weight) + sorted_values[upper] * weight
-            }
-        }
-
         let mut config = sobol_config(8, 11, SobolConstruction::BrownianBridge);
         config.capture = Some(PathRequest::all());
         let pricer = PathDependentPricer::new(config);
@@ -1372,18 +1335,6 @@ mod unit_tests {
             (first.estimate.num_paths, first.estimate.num_simulated_paths),
             (2, 8)
         );
-        assert_eq!(
-            first
-                .capture
-                .as_ref()
-                .unwrap()
-                .paths
-                .as_ref()
-                .map(|p| p.paths.len())
-                .unwrap_or(0),
-            8
-        );
-
         let wire = serde_json::to_value(&first).expect("serializable Sobol run");
         let restored: crate::monte_carlo::results::MonteCarloResult =
             serde_json::from_value(wire).expect("matching Sobol replay metadata");
@@ -1402,8 +1353,26 @@ mod unit_tests {
             .paths
             .as_ref()
             .expect("repeated paths should be captured");
-        assert_eq!(captured.paths.len(), repeated.paths.len());
-        for (path_a, path_b) in captured.paths.iter().zip(&repeated.paths) {
+        // Independent scalar Joe-Kuo scramble and NormalDist quantiles,
+        // followed by the four-knot Brownian bridge matrix in NumPy.
+        let expected = [
+            23.41622954232757,
+            0.,
+            0.,
+            0.,
+            19.003498148487807,
+            0.,
+            1.340520707136875,
+            0.,
+        ];
+        assert_eq!((captured.paths.len(), repeated.paths.len()), (8, 8));
+        for (id, (path_a, path_b)) in captured.paths.iter().zip(&repeated.paths).enumerate() {
+            assert_eq!(path_a.path_id, id);
+            assert!(
+                (path_a.pv - expected[id]).abs() < 1e-12,
+                "{id} {}",
+                path_a.pv
+            );
             assert_eq!(path_a.path_id, path_b.path_id);
             assert_eq!(path_a.pv.to_bits(), path_b.pv.to_bits());
             assert_eq!(path_a.replicate, Some(path_a.path_id / 4));
@@ -1413,24 +1382,13 @@ mod unit_tests {
             assert_eq!(path_a.payoffs, path_b.payoffs);
         }
 
-        let mut final_values: Vec<f64> = captured.paths.iter().map(|path| path.pv).collect();
-        final_values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-
-        let len = final_values.len();
-        let expected_median = if len.is_multiple_of(2) {
-            (final_values[len / 2 - 1] + final_values[len / 2]) / 2.0
-        } else {
-            final_values[len / 2]
-        };
-        let expected_p25 = interpolated_percentile(&final_values, 0.25);
-        let expected_p75 = interpolated_percentile(&final_values, 0.75);
-
         let summary = captured.distribution.as_ref().expect("retained statistics");
-        assert_eq!(summary.median, expected_median);
-        assert_eq!(summary.percentile_25, expected_p25);
-        assert_eq!(summary.percentile_75, expected_p75);
-        assert_eq!(summary.min, final_values[0]);
-        assert_eq!(summary.max, final_values[len - 1]);
+        // NumPy linear sample quantiles of the eight independent references.
+        assert_eq!(summary.median, 0.);
+        assert_eq!(summary.percentile_25, 0.);
+        assert!((summary.percentile_75 - 5.756265067474608).abs() < 1e-12);
+        assert_eq!(summary.min, 0.);
+        assert!((summary.max - 23.41622954232757).abs() < 1e-12);
     }
 
     #[test]
@@ -1517,7 +1475,10 @@ mod unit_tests {
                 Some(Currency::USD),
             )
             .expect("Asian call pricing should succeed");
-        assert!(result.estimate.mean.amount() > 0.0);
+        // Independent NumPy Philox4x32-10 sample with exact GBM increments.
+        // Tolerance covers binary64 transcendentals and reduction order.
+        assert!((result.estimate.mean.amount() - 6.09428126425094).abs() < 1e-10);
+        assert!((result.estimate.stderr.unwrap() - 0.1887438897145192).abs() < 1e-12);
     }
 
     #[test]
@@ -1542,7 +1503,10 @@ mod unit_tests {
                 Some(Currency::USD),
             )
             .expect("Asian put pricing should succeed");
-        assert!(result.estimate.mean.amount() > 0.0);
+        // Independent NumPy Philox4x32-10 sample with exact GBM increments.
+        // Tolerance covers binary64 transcendentals and reduction order.
+        assert!((result.estimate.mean.amount() - 3.505748820317436).abs() < 1e-10);
+        assert!((result.estimate.stderr.unwrap() - 0.12394435434343035).abs() < 1e-12);
     }
 
     /// The references use an independent Philox-4x32-10 and reflected Box–Muller
@@ -1753,13 +1717,14 @@ mod asian_pair_tests {
         ]
     }
 
-    // Retain the old two-pass, global point-order fold as an independent
-    // reference. No candidate pair implementation is used here.
-    fn captured_reference(
+    // Separate production routes retain the scalar capture contract.
+    // Independent moment references come from the worksheet below.
+    fn check_scalar_captures(
         config: &PathDependentPricerConfig,
         option_type: OptionType,
         quantity: f64,
-    ) -> OnlineCovariance {
+        expected: [f64; 5],
+    ) {
         let mut capture_config = config.clone();
         capture_config.capture = Some(PathRequest::all());
         let pricer = PathDependentPricer::new(capture_config);
@@ -1791,7 +1756,8 @@ mod asian_pair_tests {
             assert_eq!(paths.num_paths_total, config.num_paths);
             assert_eq!(paths.paths.len(), config.num_paths);
         }
-        let mut reference = OnlineCovariance::new();
+        assert!((arithmetic.estimate.mean.amount() - expected[0]).abs() < 1e-10);
+        assert!((geometric.estimate.mean.amount() - expected[1]).abs() < 1e-10);
         for (path_id, (arithmetic, geometric)) in arithmetic
             .capture
             .as_ref()
@@ -1816,68 +1782,110 @@ mod asian_pair_tests {
             assert_eq!(arithmetic.path_id, path_id);
             assert_eq!(geometric.path_id, path_id);
             assert!(arithmetic.pv.is_finite() && geometric.pv.is_finite());
-            reference
-                .update(arithmetic.pv, geometric.pv)
-                .expect("finite paired payoffs");
         }
-        reference
     }
 
     fn assert_moments_close(
         actual: &OnlineCovariance,
-        reference: &OnlineCovariance,
-        quantity: f64,
+        expected: [f64; 5],
+        mean_tol: f64,
+        variance_tol: f64,
     ) {
-        assert_eq!(actual.get_count(), reference.get_count());
-        for (index, (actual, reference)) in values(actual)
-            .into_iter()
-            .zip(values(reference))
-            .enumerate()
-        {
-            let scale = if index < 2 {
-                quantity
-            } else {
-                quantity * quantity
-            };
-            assert!(actual.is_finite() && reference.is_finite());
+        assert_eq!(actual.get_count(), 65);
+        let bounds = [mean_tol, mean_tol, variance_tol, variance_tol, variance_tol];
+        for ((actual, reference), tol) in values(actual).into_iter().zip(expected).zip(bounds) {
             assert!(
-                ((actual - reference) / scale).abs() <= 1e-10,
-                "moment {index}: actual={actual:.17e}, reference={reference:.17e}, scale={scale}"
+                (actual - reference).abs() <= tol,
+                "{actual:.17e} vs {reference:.17e}"
             );
         }
     }
 
     #[test]
-    fn asian_pair_philox_matches_captured_moments_and_parallel_bits() {
+    fn asian_pair_philox_matches_independent_moments_and_parallel_bits() {
         let config = config(65);
         let gbm = process();
-        for option_type in [OptionType::Call, OptionType::Put] {
-            for quantity in [1.0, 250.0] {
-                let reference = captured_reference(&config, option_type, quantity);
-                let arithmetic = payoff(option_type, quantity, AveragingMethod::Arithmetic);
-                let price = |parallel| {
-                    PathDependentPricer::new(config.clone().with_parallel(parallel))
-                        .price_asian_pair(
-                            &gbm,
-                            100.0,
-                            grid(),
-                            &arithmetic,
-                            Currency::USD,
-                            DISCOUNT_FACTOR,
-                        )
-                        .expect("paired Philox moments")
-                        .0
-                };
-                let serial = price(false);
-                let parallel = price(true);
-                assert_eq!(serial.get_count(), config.num_paths);
-                assert_moments_close(&serial, &reference, quantity);
-                assert_moments_close(&parallel, &reference, quantity);
-                assert_eq!(
-                    values(&serial).map(f64::to_bits),
-                    values(&parallel).map(f64::to_bits)
-                );
-            }
+        // Random123 normal pairs and NumPy with linearly interpolated
+        // cumulative drift, all seven contractual levels and n-1 covariance.
+        // Columns are the two means, two variances and covariance. Rounding
+        // bounds are stated in each notional's first and second moment units.
+        for (option_type, quantity, expected, mean_tol, var_tol) in [
+            (
+                OptionType::Call,
+                1.,
+                [
+                    4.281862417923669,
+                    3.660171106178721,
+                    34.960487435233205,
+                    26.22076179365261,
+                    30.224858260546778,
+                ],
+                1e-11,
+                1e-10,
+            ),
+            (
+                OptionType::Call,
+                250.,
+                [
+                    1070.4656044809171,
+                    915.0427765446804,
+                    2185030.464702075,
+                    1638797.612103288,
+                    1889053.6412841738,
+                ],
+                1e-10,
+                1e-6,
+            ),
+            (
+                OptionType::Put,
+                1.,
+                [
+                    3.076203887665443,
+                    3.384768051087559,
+                    19.986066634675403,
+                    24.47749205658981,
+                    22.072324868529343,
+                ],
+                1e-11,
+                1e-10,
+            ),
+            (
+                OptionType::Put,
+                250.,
+                [
+                    769.0509719163608,
+                    846.1920127718897,
+                    1249129.1646672126,
+                    1529843.2535368633,
+                    1379520.3042830839,
+                ],
+                1e-10,
+                1e-6,
+            ),
+        ] {
+            check_scalar_captures(&config, option_type, quantity, expected);
+            let arithmetic = payoff(option_type, quantity, AveragingMethod::Arithmetic);
+            let price = |parallel| {
+                PathDependentPricer::new(config.clone().with_parallel(parallel))
+                    .price_asian_pair(
+                        &gbm,
+                        100.,
+                        grid(),
+                        &arithmetic,
+                        Currency::USD,
+                        DISCOUNT_FACTOR,
+                    )
+                    .expect("paired Philox moments")
+                    .0
+            };
+            let serial = price(false);
+            let parallel = price(true);
+            assert_moments_close(&serial, expected, mean_tol, var_tol);
+            assert_moments_close(&parallel, expected, mean_tol, var_tol);
+            assert_eq!(
+                values(&serial).map(f64::to_bits),
+                values(&parallel).map(f64::to_bits)
+            );
         }
     }
 
@@ -1960,8 +1968,8 @@ mod asian_pair_tests {
                     .get_covariance()
                     .expect("finite cov")
                     .expect("35 samples");
-                assert!((mean_x - 10.0 * DISCOUNT_FACTOR).abs() < 1e-12);
-                assert!((mean_y - 10.0 * DISCOUNT_FACTOR).abs() < 1e-12);
+                assert!((mean_x - 9.4).abs() < 1e-12);
+                assert!((mean_y - 9.4).abs() < 1e-12);
                 // A single Philox chunk gives exact
                 // zero. Weighted multi-chunk means can round.
                 if chunk_size == 35 {
@@ -1981,15 +1989,37 @@ mod asian_pair_tests {
     fn asian_pair_preserves_control_adjustment_at_small_notionals() {
         let config = config(65);
         let gbm = process();
-        let unit_reference = captured_reference(&config, OptionType::Call, 1.0);
-        let unit_var_y = unit_reference
-            .get_variance_y()
-            .expect("finite var_y")
-            .expect("65 samples");
-        assert!(unit_var_y.is_finite() && unit_var_y > 0.0);
-        for target_variance in [0.5e-10, 2.0e-10] {
-            let quantity = (target_variance / unit_var_y).sqrt();
-            let reference = captured_reference(&config, OptionType::Call, quantity);
+        // The independent worksheet places control variance on either
+        // side of 1e-10. Fixed external control anchors differ from the
+        // sample means. SE is measured across 65 groups after adjustment.
+        for (quantity, expected, anchor, mean, se) in [
+            (
+                1.3809003815297854e-6,
+                [
+                    5.912825446568844e-6,
+                    5.054331676986493e-6,
+                    6.666565927862604e-11,
+                    5e-11,
+                    5.7635354949648076e-11,
+                ],
+                4.548898509287844e-6,
+                5.330209046096112e-6,
+                5.935246416860876e-8,
+            ),
+            (
+                2.761800763059571e-6,
+                [
+                    1.1825650893137688e-5,
+                    1.0108663353972986e-5,
+                    2.6666263711450416e-10,
+                    2e-10,
+                    2.305414197985923e-10,
+                ],
+                9.097797018575688e-6,
+                1.0660418092192224e-5,
+                1.1870492833721752e-7,
+            ),
+        ] {
             let actual = PathDependentPricer::new(config.clone())
                 .price_asian_pair(
                     &gbm,
@@ -2001,39 +2031,13 @@ mod asian_pair_tests {
                 )
                 .expect("paired moments for small notionals")
                 .0;
-            assert_moments_close(&actual, &reference, quantity);
-            // Offset the anchor so that the adjustment is visible even at
-            // very small notionals.
-            let ref_mean_y = reference
-                .get_mean_y()
-                .expect("finite mean_y")
-                .expect("65 samples");
-            let control_mean = 0.9 * ref_mean_y;
-            let adjust = |moments: &OnlineCovariance| {
-                let [mean_x, mean_y, variance_x, variance_y, covariance] = values(moments);
-                apply_control_variate(
-                    mean_x,
-                    variance_x,
-                    mean_y,
-                    variance_y,
-                    covariance,
-                    control_mean,
-                    moments.get_count(),
-                )
-                .expect("valid paired moments")
-            };
-            let actual_adjusted = adjust(&actual);
-            let reference_adjusted = adjust(&reference);
-            assert!(((actual_adjusted.mean - reference_adjusted.mean) / quantity).abs() <= 1e-10);
-            let actual_variance = actual.get_count() as f64 * actual_adjusted.stderr.powi(2);
-            let reference_variance =
-                reference.get_count() as f64 * reference_adjusted.stderr.powi(2);
-            assert!(((actual_variance - reference_variance) / quantity.powi(2)).abs() <= 1e-10);
-            let actual_mean_x = actual
-                .get_mean_x()
-                .expect("finite mean_x")
-                .expect("65 samples");
-            assert!(actual_adjusted.mean < actual_mean_x);
+            assert_moments_close(&actual, expected, 1e-17, 1e-22);
+            let [x, y, vx, vy, cov] = values(&actual);
+            let adjusted =
+                apply_control_variate(x, vx, y, vy, cov, anchor, 65).expect("valid paired moments");
+            assert!((adjusted.mean - mean).abs() <= 1e-17);
+            assert!((adjusted.stderr - se).abs() <= 1e-18);
+            assert!(adjusted.mean < x);
         }
     }
 
@@ -2073,14 +2077,59 @@ mod asian_pair_tests {
             let paths = capture.unwrap().paths.unwrap();
             assert_eq!(paths.paths.len(), n);
             assert!(paths.paths.iter().all(|path| path.control.is_some()));
-            let mut retained = OnlineCovariance::new();
+            // Independent discounted arithmetic and geometric values for
+            // the first 35 Random123 groups of the irregular schedule.
+            let reference = [
+                (0.0, 0.0),
+                (17.16008873367565, 15.064852858872307),
+                (10.662858478957757, 8.852333775592284),
+                (0.0, 0.0),
+                (0.0, 0.0),
+                (17.689334949903625, 15.2929993963619),
+                (8.780854873495468, 7.815122595887481),
+                (1.995718347602654, 1.773797728103272),
+                (7.327650072779939, 6.655595062915696),
+                (4.870673196554833, 4.134167497952865),
+                (0.0, 0.0),
+                (0.0, 0.0),
+                (0.0, 0.0),
+                (8.85367930978032, 7.367859478993933),
+                (10.052806748355914, 8.566903056812933),
+                (0.0, 0.0),
+                (0.0, 0.0),
+                (12.777280460657801, 10.224036416486848),
+                (0.0, 0.0),
+                (10.562678970087447, 8.448741959784323),
+                (0.0, 0.0),
+                (2.366742298675177, 2.0900731878709964),
+                (0.0, 0.0),
+                (0.0, 0.0),
+                (0.0, 0.0),
+                (10.898548887487792, 9.543240860841038),
+                (7.756537463807268, 6.9502627264085595),
+                (0.0, 0.0),
+                (0.0, 0.0),
+                (0.0, 0.0),
+                (0.0, 0.0),
+                (0.0, 0.0),
+                (0.0, 0.0),
+                (16.460725535929576, 14.696017403227732),
+                (0.0, 0.0),
+            ];
             for path in &paths.paths {
-                retained.update(path.pv, path.control.unwrap()).unwrap();
+                let (pv, control) = reference[path.path_id];
+                assert!((path.pv - pv).abs() < 1e-11);
+                assert!((path.control.unwrap() - control).abs() < 1e-11);
             }
-            if n == 35 {
-                assert_moments_close(&moments, &retained, 1.);
-            } else {
-                assert_eq!(moments.get_count(), 35);
+            assert_eq!(moments.get_count(), 35);
+            for (actual, expected) in values(&moments).into_iter().zip([
+                4.234747952221464,
+                3.642171543031776,
+                34.167607823616265,
+                25.406500633785228,
+                29.431505406958788,
+            ]) {
+                assert!((actual - expected).abs() < 1e-10);
             }
         }
         let mut zero_chunk = base.clone();
@@ -2245,7 +2294,23 @@ mod asian_pair_tests {
             )
             .expect("parallel streaming LRM");
 
-        // Serial vs parallel must be bit-identical across price, quantiles, delta, and vega.
+        // Independent NumPy moments and linear quantiles from Random123
+        // seed 0xA51A0042. Also require bit identity between execution modes.
+        let distribution = &lrm_serial.price_distribution;
+        for (actual, expected) in [
+            (lrm_serial.price.mean.amount(), 6.9871327999222395),
+            (lrm_serial.price.stderr.unwrap(), 0.6276816107600265),
+            (lrm_serial.delta.mean, 0.4687997169953697),
+            (lrm_serial.vega.mean, 0.17356725574064535),
+            (distribution.min, 0.),
+            (distribution.percentile_25, 0.),
+            (distribution.median, 0.),
+            (distribution.percentile_75, 11.80185767569251),
+            (distribution.max, 43.15982901678855),
+        ] {
+            assert!((actual - expected).abs() < 1e-11, "{actual} vs {expected}");
+        }
+
         assert_eq!(
             lrm_serial.price.mean.amount().to_bits(),
             lrm_parallel.price.mean.amount().to_bits()

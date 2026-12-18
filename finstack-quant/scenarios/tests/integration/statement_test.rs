@@ -35,8 +35,12 @@ fn test_statement_forecast_percent() {
 
     // Add a revenue node with explicit values
     let mut revenue_values = IndexMap::new();
-    for (i, period) in periods.iter().enumerate() {
-        revenue_values.insert(period.id, AmountOrScalar::Scalar(100.0 * (i as f64 + 1.0)));
+    assert_eq!(
+        periods.iter().map(|p| p.id.to_string()).collect::<Vec<_>>(),
+        ["2025Q1", "2025Q2", "2025Q3", "2025Q4"]
+    );
+    for (period, value) in periods.iter().zip([100., 200., 300., 400.]) {
+        revenue_values.insert(period.id, AmountOrScalar::Scalar(value));
     }
 
     let revenue_node = NodeSpec::new("Revenue", NodeType::Value).with_values(revenue_values);
@@ -55,7 +59,7 @@ fn test_statement_forecast_percent() {
         .values()
         .map(|v| match v {
             AmountOrScalar::Scalar(s) => *s,
-            AmountOrScalar::Amount(_) => 0.0,
+            AmountOrScalar::Amount(v) => panic!("expected scalar, got {v:?}"),
         })
         .collect();
     assert_eq!(initial_values, vec![100.0, 200.0, 300.0, 400.0]);
@@ -96,7 +100,7 @@ fn test_statement_forecast_percent() {
         .values()
         .map(|v| match v {
             AmountOrScalar::Scalar(s) => *s,
-            AmountOrScalar::Amount(_) => 0.0,
+            AmountOrScalar::Amount(v) => panic!("expected scalar, got {v:?}"),
         })
         .collect();
 
@@ -109,7 +113,7 @@ fn test_statement_forecast_assign() {
     let mut market = MarketContext::new();
 
     // Setup model with explicit values
-    let period_plan = build_periods("2025Q1..Q2", None).unwrap();
+    let period_plan = build_periods("2025Q1..Q4", None).unwrap();
     let periods = period_plan.into_periods();
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
 
@@ -124,8 +128,12 @@ fn test_statement_forecast_assign() {
 
     // Add a node with explicit values
     let mut values = IndexMap::new();
-    for (i, period) in periods.iter().enumerate() {
-        values.insert(period.id, AmountOrScalar::Scalar(100.0 * (i as f64 + 1.0)));
+    assert_eq!(
+        periods.iter().map(|p| p.id.to_string()).collect::<Vec<_>>(),
+        ["2025Q1", "2025Q2", "2025Q3", "2025Q4"]
+    );
+    for (period, value) in periods.iter().zip([100., 200., 300., 400.]) {
+        values.insert(period.id, AmountOrScalar::Scalar(value));
     }
 
     let node = NodeSpec::new("TestNode", NodeType::Value).with_values(values);
@@ -167,11 +175,11 @@ fn test_statement_forecast_assign() {
         .values()
         .map(|v| match v {
             AmountOrScalar::Scalar(s) => *s,
-            AmountOrScalar::Amount(_) => 0.0,
+            AmountOrScalar::Amount(v) => panic!("expected scalar, got {v:?}"),
         })
         .collect();
 
-    assert!(shocked_values.iter().all(|&v| (v - 500.0).abs() < 1e-6));
+    assert_eq!(shocked_values, [500.; 4]);
 }
 
 #[test]
@@ -264,8 +272,8 @@ fn invalid_rate_conversion_reports_failure_without_mutating_forecasts() {
         .index_tenor(Tenor::quarterly())
         .knots([
             (0.0, 1.0),
-            (1.0, 300.0_f64.exp()),
-            (2.0, (-500.0_f64).exp()),
+            (1.0, 1.9424263952412558e130),
+            (2.0, 7.124576406741286e-218),
         ])
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Extend)
@@ -481,6 +489,10 @@ fn forecast_percent_reaches_spec_driven_forecast_periods() {
 
     let results = Evaluator::new().evaluate(&model).expect("evaluate");
     let expected = [100.0, 115.5, 121.275, 127.33875];
+    assert_eq!(
+        periods.iter().map(|p| p.id.to_string()).collect::<Vec<_>>(),
+        ["2025Q1", "2025Q2", "2025Q3", "2025Q4"]
+    );
     for (period, want) in periods.iter().zip(expected) {
         let seen = results.get("Revenue", &period.id).expect("value");
         assert!(
@@ -642,7 +654,11 @@ fn rate_binding_assigns_spec_driven_forecast_periods() {
         .expect("apply");
     assert_eq!(report.operations_applied, 1);
     let results = Evaluator::new().evaluate(&model).expect("evaluate");
-    let zero = -(0.96_f64).ln();
+    let zero = 0.04082199452025517;
+    assert_eq!(
+        periods.iter().map(|p| p.id.to_string()).collect::<Vec<_>>(),
+        ["2025Q1", "2025Q2", "2025Q3", "2025Q4"]
+    );
     for (period, want) in periods.iter().zip([0.05, zero, zero, zero]) {
         let seen = results.get("Rate", &period.id).expect("value");
         assert!(

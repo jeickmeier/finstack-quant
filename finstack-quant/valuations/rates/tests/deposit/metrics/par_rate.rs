@@ -56,7 +56,7 @@ fn test_par_rate_formula_consistency() {
     let dep = DepositBuilder::new(base).maturity(date(2025, 7, 1)).build();
 
     // Execute
-    let metrics = compute_metrics(
+    let result = compute_metrics(
         &dep,
         &ctx,
         base,
@@ -68,14 +68,17 @@ fn test_par_rate_formula_consistency() {
         ],
     );
 
-    let df_s = metrics[&MetricId::DfStart];
-    let df_e = metrics[&MetricId::DfEnd];
-    let yf = metrics[&MetricId::Yf];
-    let par = metrics[&MetricId::ParRate];
+    let df_s = result.measures[&MetricId::DfStart];
+    let df_e = result.measures[&MetricId::DfEnd];
+    let yf = result.measures[&MetricId::Yf];
+    let par = result.measures[&MetricId::ParRate];
 
-    // Validate - par = (DF(start) / DF(end) - 1) / yf
-    let expected = (df_s / df_e - 1.0) / yf;
-    assert!((par - expected).abs() < RATE_TOLERANCE);
+    // Hagan-West first-segment integral at day 181 ACT/365F.
+    // Offline conversion to a simple ACT/360 quote in decimal units.
+    assert_eq!(df_s, 1.0);
+    assert!((df_e - 0.990_070_244_728_651_7).abs() < DF_TOLERANCE);
+    assert!((yf - 0.502_777_777_777_777_8).abs() < RATE_TOLERANCE);
+    assert!((par - 0.019_947_866_926_742_608).abs() < RATE_TOLERANCE);
 }
 
 #[test]

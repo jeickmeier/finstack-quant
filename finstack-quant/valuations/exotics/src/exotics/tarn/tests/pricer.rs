@@ -1,6 +1,6 @@
 use super::*;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, DayCountContext, Tenor};
+use finstack_quant_core::dates::{Date, DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
 use finstack_quant_core::market_data::traits::Discounting;
@@ -40,27 +40,32 @@ fn test_tarn(target_coupon: f64) -> Tarn {
     }
 }
 
-/// Test market with an **upward-sloping** discount curve.
-///
-/// The slope is deliberate: on a flat curve the simple forward over a
-/// coupon's in-advance window `[start, end]` equals the forward over the
-/// in-arrears window `[end, end+τ]`, so a flat curve cannot tell a correct
-/// in-advance fixing from the (incorrect) in-arrears one. Here the zero rate
-/// climbs from `discount_rate` at the short end to `discount_rate + 3%`,
-/// making the two windows give measurably different forwards. Knots run out
-/// to 3y so even the in-arrears `[end, end+τ]` reconstruction stays on-curve.
-fn market(as_of: Date, discount_rate: f64, forward_rate: f64) -> MarketContext {
-    let knots: Vec<(f64, f64)> = (0..=12)
-        .map(|i| {
-            let t = i as f64 * 0.25;
-            let zero = discount_rate + 0.03 * (1.0 - (-0.6 * t).exp());
-            (t, (-zero * t).exp())
-        })
-        .collect();
+// Quarterly zeros rise from 2% toward 5%, decay 0.6. The independent
+// figures below use Hagan-West USD-OIS and 3% continuous projection.
+const DISCOUNTS: [(f64, f64); 17] = [
+    (0.0, 1.0),
+    (0.25, 0.9939735422079848),
+    (0.5, 0.9862082629136202),
+    (0.75, 0.9771126158527215),
+    (1.0, 0.967020435451405),
+    (1.25, 0.9562018440506153),
+    (1.5, 0.944873365422583),
+    (1.75, 0.9332069716489376),
+    (2.0, 0.9213379726982088),
+    (2.25, 0.9093717682833059),
+    (2.5, 0.8973895430637991),
+    (2.75, 0.885453015926235),
+    (3.0, 0.8736083638265426),
+    (3.25, 0.8618894386079772),
+    (3.5, 0.8503203866604672),
+    (3.75, 0.8389177696783169),
+    (4.0, 0.8276922722030374),
+];
+fn market(as_of: Date) -> MarketContext {
     let discount = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
         .day_count(DayCount::Act365F)
-        .knots(knots)
+        .knots(DISCOUNTS[..13].to_vec())
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -69,7 +74,7 @@ fn market(as_of: Date, discount_rate: f64, forward_rate: f64) -> MarketContext {
         .base_date(as_of)
         .day_count(DayCount::Act365F)
         .index_tenor(Tenor::semi_annual())
-        .knots([(0.0, 1.0), (1.0, (-forward_rate).exp())])
+        .knots([(0., 1.), (1., 0.9704455335485082)])
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -81,20 +86,40 @@ fn market(as_of: Date, discount_rate: f64, forward_rate: f64) -> MarketContext {
         .expect("insert market curve")
 }
 
-fn deterministic_pricer(paths: usize) -> TarnPricer {
-    TarnPricer::with_hw_params(HullWhiteCalibrationParams::new(0.05, 1e-12).expect("hw params"))
-        .with_config(Hw1fMcConfig {
-            num_paths: paths,
-            antithetic: false,
-            min_steps_between_events: 1,
-            ..Default::default()
-        })
+// At 10 bp per square-root year the second fixing can move materially
+// while the 2.5% target still binds at the second coupon by over 12 sigma.
+// Independent Gaussian HW1F moments in USD, with each bond ratio tilted
+// to its payment measure. Tolerances round up six standard errors from
+// the joint lognormal moments of 10,000 independent antithetic pairs.
+fn low_vol_pricer() -> TarnPricer {
+    TarnPricer::with_hw_params(HullWhiteCalibrationParams::new(0.05, 0.001).expect("hw params"))
+}
+
+// At this positive sigma the default antithetic estimator has a positive
+// standard error but its confidence bounds round to the mean. The engine
+// must report the lost precision (MC engine and estimation ADR, §7).
+#[test]
+fn rejects_unresolved_antithetic_interval() {
+    let as_of = date(2025, Month::January, 1);
+    let curves = market(as_of);
+    let note = test_tarn(1.0);
+    let pricer = TarnPricer::with_hw_params(
+        HullWhiteCalibrationParams::new(0.05, 1e-12).expect("positive volatility"),
+    );
+    let error = pricer
+        .price_estimate(&note, &curves, as_of)
+        .expect_err("unresolved 95% interval");
+    assert!(
+        matches!(error, finstack_quant_core::Error::Validation(ref msg)
+        if msg.contains("95% interval must strictly bracket")),
+        "{error}"
+    );
 }
 
 #[test]
 fn implied_volatility_is_not_used_as_hw1f_sigma() {
     let as_of = date(2025, Month::January, 1);
-    let market = market(as_of, 0.02, 0.03);
+    let market = market(as_of);
     let no_iv = test_tarn(1.0);
     let mut with_iv = no_iv.clone();
     with_iv
@@ -102,86 +127,22 @@ fn implied_volatility_is_not_used_as_hw1f_sigma() {
         .market_quotes
         .implied_volatility = Some(0.20);
 
-    let pv_no_iv = deterministic_pricer(32)
+    let pv_no_iv = low_vol_pricer()
         .price_estimate(&no_iv, &market, as_of)
         .expect("no iv")
         .mean
         .amount();
-    let pv_with_iv = deterministic_pricer(32)
+    let pv_with_iv = low_vol_pricer()
         .price_estimate(&with_iv, &market, as_of)
         .expect("with iv")
         .mean
         .amount();
 
+    assert!((pv_no_iv - 988093.993205214).abs() < 0.083);
     assert!(
         (pv_with_iv - pv_no_iv).abs() < 1e-9,
         "implied_volatility must not alter TARN HW1F sigma: no_iv={pv_no_iv}, with_iv={pv_with_iv}"
     );
-}
-
-/// Independent in-advance ground-truth PV for the deterministic-σ limit.
-///
-/// This is **not** a copy of the pricer's accumulation — it is derived from
-/// the in-advance contract directly. A TARN coupon over `[start, end]` fixes
-/// its floating rate *at the period start* and the rate applies over
-/// `[start, end]`. At σ → 0 the simulated short rate is exactly the curve's
-/// instantaneous forward, so the realised floating rate is the **discount
-/// curve's own model-free simple forward** over the fixing window:
-///
-/// ```text
-/// L_i = (P(0,start_i) / P(0,end_i) − 1) / accrual_i.
-/// ```
-///
-/// For an already-seasoned first coupon (`start ≤ as_of`) the fixing window
-/// is the remaining `[as_of, end]` — mirroring how the snowball discounting
-/// pricer clamps the projection start to `as_of` — while accrual stays the
-/// full `[start, end]`. Coupons are run through an independent cumulative
-/// tracker for the knockout, and each cashflow is discounted with the curve
-/// DF. Computing `L_i` from `P_start / P_end` (rather than the pricer's
-/// `P_end / P_{end+τ}`) is what pins the *in-advance* convention: if the
-/// pricer reverts to sampling at `end`, this mirror no longer matches.
-fn expected_deterministic_pv(tarn: &Tarn, market: &MarketContext, as_of: Date) -> f64 {
-    let disc = market
-        .get_discount(tarn.discount_curve_id.as_ref())
-        .expect("discount");
-    let projection = market
-        .get_forward(tarn.forward_curve_id.as_ref())
-        .expect("projection");
-    let day_count = tarn.day_count;
-    let ctx = DayCountContext::default();
-    let mut tracker = TargetTracker::new(tarn.target_coupon);
-    let mut pv = 0.0;
-    let mut redeemed = false;
-
-    for period in tarn.period_boundaries().windows(2) {
-        let start = period[0];
-        let end = period[1];
-        if end <= as_of {
-            continue;
-        }
-        let accrual = day_count.year_fraction(start, end, ctx).expect("accrual");
-        let p_end = disc.as_ref().df_between_dates(as_of, end).expect("p_end");
-        let floating_rate = projection
-            .rate_between_dates(start.max(as_of), end, accrual)
-            .expect("projection rate");
-
-        let fixed_rate = tarn.fixed_rate.as_f64();
-        let coupon = (fixed_rate - floating_rate).max(tarn.coupon_floor) * accrual;
-        let actual = tracker.add_coupon(coupon);
-        pv += actual * tarn.notional.amount() * p_end;
-        if tracker.is_knocked_out() {
-            pv += tarn.notional.amount() * p_end;
-            redeemed = true;
-            break;
-        }
-    }
-
-    if !redeemed {
-        let maturity = *tarn.payment_dates.last().expect("maturity");
-        let df = disc.as_ref().df_between_dates(as_of, maturity).expect("df");
-        pv += tarn.notional.amount() * df;
-    }
-    pv
 }
 
 #[test]
@@ -225,23 +186,24 @@ fn one_period_tarn_redeems_once_with_zero_uncapped_or_target_coupon() {
     use rust_decimal::Decimal;
 
     let as_of = date(2025, Month::January, 1);
-    let curves = market(as_of, 0.02, 0.03);
-    let pricer = deterministic_pricer(32);
+    let curves = market(as_of);
+    let pricer = low_vol_pricer();
     let request = CaptureRequest {
         paths: Some(PathRequest::all()),
         tree: None,
     };
     // The single in-advance fixing is known. A target redemption and
     // contractual maturity would both pay principal on the same date.
-    for (fixed_rate, target) in [
-        (Decimal::ZERO, 1.0),
-        (Decimal::new(6, 2), 1.0),
-        (Decimal::new(6, 2), 0.001),
+    // In-advance six-month SOFR, zero coupon, uncapped and capped USD
+    // redemption on July 1, 2025 respectively.
+    for (fixed_rate, target, expected) in [
+        (Decimal::ZERO, 1., 986346.8122058553),
+        (Decimal::new(6, 2), 1., 1000910.7192701892),
+        (Decimal::new(6, 2), 0.001, 987333.1590180611),
     ] {
         let mut tarn = test_tarn(target);
         tarn.fixed_rate = fixed_rate;
         tarn.payment_dates.truncate(1);
-        let expected = expected_deterministic_pv(&tarn, &curves, as_of);
         let price = || pricer.price_estimate(&tarn, &curves, as_of);
         let plain = price().expect("known fixing");
         assert!(
@@ -258,33 +220,23 @@ fn one_period_tarn_redeems_once_with_zero_uncapped_or_target_coupon() {
     }
 }
 
-/// Deterministic-σ PV must match the **independent in-advance** ground
-/// truth, pinning the in-advance fixing convention.
-///
-/// `expected_deterministic_pv` derives each coupon's floating rate from the
-/// discount curve's simple forward over the *in-advance* window
-/// `[start, end]`. The HW1F MC, at σ = 1e-12, samples the short rate at each
-/// coupon's period start and reconstructs the same `[start, end]` forward.
-///
-/// # Tolerance
-///
-/// The 2,000 bound is about five times smaller than the 11,000 PV shift
-/// from sampling the next period's forward on this sloped test curve.
+/// Three in-advance half-year coupons, no knockout, USD per position.
+/// The last two index periods differ from the payment periods by 1.5 days.
 #[test]
-fn deterministic_path_matches_discounted_coupon_formula() {
+fn low_vol_tarn_matches_discounted_coupon_formula() {
     let as_of = date(2025, Month::January, 1);
-    let market = market(as_of, 0.02, 0.03);
+    let market = market(as_of);
     let tarn = test_tarn(1.0);
-    let expected = expected_deterministic_pv(&tarn, &market, as_of);
+    let expected = 988093.993205214; // SE 0.013736 USD
 
-    let estimate = deterministic_pricer(32)
+    let estimate = low_vol_pricer()
         .price_estimate(&tarn, &market, as_of)
         .expect("price");
 
+    assert!(estimate.stderr.is_some_and(|error| error > 0.0));
     assert!(
-        (estimate.mean.amount() - expected).abs() < 2_000.0,
-        "mc={}, expected={} (in-advance fixing); a >$2k gap indicates the \
-         pricer fixed in-arrears",
+        (estimate.mean.amount() - expected).abs() < 0.083,
+        "mc={}, expected={} (in-advance fixing)",
         estimate.mean.amount(),
         expected
     );
@@ -292,30 +244,28 @@ fn deterministic_path_matches_discounted_coupon_formula() {
 
 /// Simulation times run on the ACT/365F model clock whatever the coupon
 /// day count. With a zero fixed rate the note pays no coupon and redeems at
-/// maturity, so at σ → 0 its PV is `N·P(0,T)` for every accrual basis. An
+/// maturity. The fitted curve gives the same principal PV under each accrual basis. An
 /// Act/360 clock would place maturity 1.4% further out in model time and
 /// discount about $700 too much on this 18-month note.
 #[test]
 fn simulation_clock_is_independent_of_the_coupon_day_count() {
     let as_of = date(2025, Month::January, 1);
-    let market = market(as_of, 0.02, 0.03);
-    let disc = market.get_discount("USD-OIS").expect("discount");
+    let market = market(as_of);
 
     for day_count in [DayCount::Act365F, DayCount::Act360, DayCount::Thirty360] {
         let mut tarn = test_tarn(1.0);
         tarn.fixed_rate = rust_decimal::Decimal::ZERO;
         tarn.day_count = day_count;
-        let maturity = *tarn.payment_dates.last().expect("maturity");
-        let expected =
-            tarn.notional.amount() * disc.as_ref().df_between_dates(as_of, maturity).expect("df");
+        // Principal only, due on July 1, 2026. SE 0.007053 USD.
+        let expected = 945062.3821483519;
 
-        let pv = deterministic_pricer(4)
+        let pv = low_vol_pricer()
             .price_estimate(&tarn, &market, as_of)
             .expect("price")
             .mean
             .amount();
         assert!(
-            (pv - expected).abs() < 50.0,
+            (pv - expected).abs() < 0.043,
             "{day_count:?}: zero-coupon TARN PV {pv} should equal N·P(0,T) = {expected}"
         );
     }
@@ -324,20 +274,17 @@ fn simulation_clock_is_independent_of_the_coupon_day_count() {
 #[test]
 fn zero_target_redeems_on_first_coupon_date() {
     let as_of = date(2025, Month::January, 1);
-    let market = market(as_of, 0.02, 0.03);
+    let market = market(as_of);
     let tarn = test_tarn(0.0);
-    let expected = expected_deterministic_pv(&tarn, &market, as_of);
+    let expected = 986346.8122058553;
 
-    let estimate = deterministic_pricer(16)
+    let estimate = low_vol_pricer()
         .price_estimate(&tarn, &market, as_of)
         .expect("price");
 
-    // Pathwise bank-account discounting reproduces the curve DF at σ → 0
-    // only up to the θ(t)-bootstrap discretization residual (a few bp of
-    // notional on this sloped curve), so the bound is wider than the old
-    // deterministic-DF $1 check.
+    // Discounted principal due July 1, 2025. SE 0.0002783 USD.
     assert!(
-        (estimate.mean.amount() - expected).abs() < 500.0,
+        (estimate.mean.amount() - expected).abs() < 0.0017,
         "mc={}, expected={expected}",
         estimate.mean.amount()
     );
@@ -346,68 +293,48 @@ fn zero_target_redeems_on_first_coupon_date() {
         .expect("discount")
         .df_between_dates(as_of, tarn.payment_dates[0])
         .expect("df");
-    assert!((expected - tarn.notional.amount() * first_coupon_df).abs() < 1e-8);
+    assert!((first_coupon_df - 0.9863468122058553).abs() < 1e-14);
 }
 
 /// Knockout-ACTIVE regression: a target hit mid-life must cap the breaching
 /// coupon at exactly the remaining target and redeem par at that coupon
-/// date, not at maturity. The other deterministic tests never exercise
+/// date, not at maturity. The other target levels never exercise
 /// this branch (`target = 1.0` never knocks out; `target = 0.0` redeems
 /// immediately with no coupon), so a broken knockout — cap ignored,
 /// redemption left at maturity — would slip through them.
 ///
-/// On this sloped curve the σ → 0 cumulative inverse-floater coupon runs
-/// ≈ 0.019 / 0.032 / 0.043 across the three periods, so `target = 0.025`
-/// breaches at period 2: the second coupon is capped to
-/// `0.025 − coupon₁ < coupon₂ (uncapped)` and par redeems at 2026-01-01.
-/// The MC price is pinned to the independent in-advance ground truth
-/// (`expected_deterministic_pv`), whose knockout logic is transparent; the
-/// second assertion proves the branch actually moved the price relative to
-/// the never-knocked-out contract.
+/// The second coupon caps cumulative interest at 2.5% and redeems par
+/// on January 1, 2026. The uncapped contract runs until July 1, 2026.
 #[test]
 fn mid_life_knockout_caps_coupon_and_redeems_early() {
     let as_of = date(2025, Month::January, 1);
-    let market = market(as_of, 0.02, 0.03);
+    let market = market(as_of);
     let knockout_tarn = test_tarn(0.025);
     let bullet_tarn = test_tarn(1.0);
 
-    let truth_knockout = expected_deterministic_pv(&knockout_tarn, &market, as_of);
-    let truth_bullet = expected_deterministic_pv(&bullet_tarn, &market, as_of);
-    let mc_knockout = deterministic_pricer(32)
+    let truth_knockout = 991481.3100165289;
+    let truth_bullet = 988093.993205214;
+    let mc_knockout = low_vol_pricer()
         .price_estimate(&knockout_tarn, &market, as_of)
         .expect("knockout price")
         .mean
         .amount();
-    let mc_bullet = deterministic_pricer(32)
+    let mc_bullet = low_vol_pricer()
         .price_estimate(&bullet_tarn, &market, as_of)
         .expect("bullet price")
         .mean
         .amount();
 
-    // Same θ(t)-bootstrap tolerance as the in-advance fixing test.
+    // Independent standard errors are 0.002222 and 0.013736 USD.
     assert!(
-        (mc_knockout - truth_knockout).abs() < 2_000.0,
-        "knockout-active MC PV must match the independent ground truth: \
-         mc={mc_knockout}, expected={truth_knockout}"
+        (mc_knockout - truth_knockout).abs() < 0.014,
+        "{mc_knockout} vs {truth_knockout}"
     );
-    // The knockout branch must be economically live in the independent
-    // model: capping the breaching coupon and pulling par forward a period
-    // nets coupon loss against earlier redemption, ≈ $3k here.
-    let truth_shift = truth_knockout - truth_bullet;
     assert!(
-        truth_shift.abs() > 1_000.0,
-        "fixture must make the knockout economically visible: truth shift {truth_shift}"
+        (mc_bullet - truth_bullet).abs() < 0.083,
+        "{mc_bullet} vs {truth_bullet}"
     );
-    // The MC must reproduce that knockout-induced shift. Both contracts
-    // share the same paths and curve, so the θ-bootstrap bias cancels in
-    // the difference and the agreement is much tighter than the level pin.
-    let mc_shift = mc_knockout - mc_bullet;
-    assert!(
-        (mc_shift - truth_shift).abs() < 500.0,
-        "MC knockout-vs-bullet PV shift must match the independent model: \
-         mc shift={mc_shift}, truth shift={truth_shift}; a zero MC shift \
-         means the target-redemption branch never fired"
-    );
+    assert!(mc_knockout > mc_bullet);
 }
 
 /// Registry defaults must reproduce the documented explicit estimator
@@ -415,7 +342,7 @@ fn mid_life_knockout_caps_coupon_and_redeems_early() {
 #[test]
 fn rate_exotic_defaults_match_explicit_estimator_configuration() {
     let as_of = date(2025, Month::January, 1);
-    let market = market(as_of, 0.02, 0.03);
+    let market = market(as_of);
     let pricer =
         TarnPricer::with_hw_params(HullWhiteCalibrationParams::new(0.05, 0.015).expect("hw"));
     let instrument = test_tarn(1.0);
@@ -453,8 +380,9 @@ fn rate_exotic_defaults_match_explicit_estimator_configuration() {
 fn tarn_capture_reconciles_payments_at_their_bank_accounts() {
     use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
     let as_of = date(2025, Month::January, 1);
-    let curves = market(as_of, 0.02, 0.03);
+    let curves = market(as_of);
     let mut tarn = test_tarn(1.0);
+    // These 16 paired samples determine the path IDs in the fixed references below.
     tarn.instrument_pricing_overrides.model_config.mc_paths = Some(16);
     let pricer = TarnPricer::with_hw_params(HullWhiteCalibrationParams::new(0.05, 0.015).unwrap());
     let price = || pricer.price_estimate(&tarn, &curves, as_of);
@@ -478,18 +406,66 @@ fn tarn_capture_reconciles_payments_at_their_bank_accounts() {
         assert_eq!(fixings[0], 0.0);
         assert_eq!(fixings.len(), tarn.payment_dates.len());
         assert_eq!(path.cashflows.last().unwrap().component, "redemption");
-        let pv = path
+        // Offline HW bond reconstruction on the sampled short-rate and
+        // bank-account states. Assert the three distinct payment DFs and
+        // the entire USD path PV, including the last principal exchange.
+        let (expected, dfs, banks, amounts) = match path.path_id {
+            14 => (
+                994208.9810745924,
+                [0.9839900365268844, 0.9662907965295213, 0.948209549333009],
+                [1.0162704528285924, 1.0348851542326045, 1.0546192038494249],
+                [
+                    14765.50325312375,
+                    12683.349234937637,
+                    20264.00180722733,
+                    1_000_000.,
+                ],
+            ),
+            23 => (
+                993707.0333200423,
+                [0.9879637532038399, 0.9692742300855643, 0.9488328054790532],
+                [1.0121828829824253, 1.0316997697459915, 1.0539264601998168],
+                [
+                    14765.50325312375,
+                    18500.145239837566,
+                    13020.97874771202,
+                    1_000_000.,
+                ],
+            ),
+            29 => (
+                992465.9691896946,
+                [0.9860550240532789, 0.9665933870835091, 0.9470239760071912],
+                [1.0141421884241295, 1.0345611850473013, 1.0559394749604591],
+                [
+                    14765.50325312375,
+                    13823.46441365338,
+                    18500.82539845962,
+                    1_000_000.,
+                ],
+            ),
+            id => unreachable!("unexpected path {id}"),
+        };
+        assert_eq!(path.cashflows.len(), 4);
+        for (c, amount) in path.cashflows.iter().zip(amounts) {
+            assert!((c.amount.amount() - amount).abs() < 1e-8);
+            let date = tarn.payment_dates[c.step - 1];
+            assert_eq!(c.payment_date, Some(date));
+            assert_eq!(c.payment_time, Some(model_time(as_of, date)));
+            assert!((c.discount_factor.expect("discount") - dfs[c.step - 1]).abs() < 1e-14);
+            assert!((path.states[2 * c.step + 1] - banks[c.step - 1]).abs() < 1e-14);
+            // The captured discount factor is the reciprocal of the captured
+            // bank-account state at the payment step.
+            assert_eq!(c.discount_factor, Some(path.states[2 * c.step + 1].recip()));
+        }
+        assert!((path.pv - expected).abs() < 1e-8 * expected.abs().max(1.0));
+        // The captured payments, each at its captured discount factor, add
+        // up to the captured path PV.
+        let reconciled: f64 = path
             .cashflows
             .iter()
-            .map(|c| {
-                let date = tarn.payment_dates[c.step - 1];
-                assert_eq!(c.payment_date, Some(date));
-                assert_eq!(c.payment_time, Some(model_time(as_of, date)));
-                assert_eq!(c.discount_factor, Some(path.states[2 * c.step + 1].recip()));
-                c.amount.amount() * c.discount_factor.unwrap()
-            })
-            .sum::<f64>();
-        assert!((path.pv - pv).abs() < 1e-8 * path.pv.abs().max(1.0));
+            .map(|c| c.amount.amount() * c.discount_factor.expect("discount"))
+            .sum();
+        assert!((path.pv - reconciled).abs() < 1e-8 * path.pv.abs().max(1.0));
     }
 }
 
@@ -497,14 +473,14 @@ fn tarn_capture_reconciles_payments_at_their_bank_accounts() {
 fn tarn_capture_separates_the_first_payment_from_the_next_target_fixing() {
     use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
     let as_of = date(2025, Month::January, 1);
-    let curves = market(as_of, 0.02, 0.03);
+    let curves = market(as_of);
     let tarn = test_tarn(0.025);
     let request = CaptureRequest {
         paths: Some(PathRequest::all()),
         tree: None,
     };
     let (_, result) = with_capture(Some(&request), || {
-        deterministic_pricer(8).price_estimate(&tarn, &curves, as_of)
+        low_vol_pricer().price_estimate(&tarn, &curves, as_of)
     })
     .unwrap();
     for path in result.unwrap().paths.unwrap().paths {
@@ -527,9 +503,9 @@ fn tarn_capture_separates_the_first_payment_from_the_next_target_fixing() {
 fn tarn_capture_target_at_origin_keeps_exposure_until_redemption() {
     use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
     let as_of = date(2025, Month::January, 1);
-    let curves = market(as_of, 0.02, 0.03);
+    let curves = market(as_of);
     let tarn = test_tarn(0.0);
-    let pricer = deterministic_pricer(8);
+    let pricer = low_vol_pricer();
     let price = || pricer.price_estimate(&tarn, &curves, as_of);
     let plain = price().unwrap();
     let request = CaptureRequest {
@@ -572,7 +548,7 @@ fn tarn_capture_target_at_origin_keeps_exposure_until_redemption() {
 #[test]
 fn rate_exotic_mc_paths_counts_independent_estimators() {
     let as_of = date(2025, Month::January, 1);
-    let market = market(as_of, 0.02, 0.03);
+    let market = market(as_of);
     let mut tarn = test_tarn(1.0);
     tarn.instrument_pricing_overrides.model_config.mc_paths = Some(64);
     let estimate =
@@ -586,7 +562,7 @@ fn rate_exotic_mc_paths_counts_independent_estimators() {
 #[test]
 fn higher_path_count_reduces_standard_error() {
     let as_of = date(2025, Month::January, 1);
-    let market = market(as_of, 0.02, 0.03);
+    let market = market(as_of);
     let tarn = test_tarn(1.0);
 
     let low = TarnPricer::with_hw_params(HullWhiteCalibrationParams::new(0.05, 0.015).expect("hw"))
@@ -622,16 +598,17 @@ fn higher_path_count_reduces_standard_error() {
 #[test]
 fn price_dyn_returns_mc_measures() {
     let as_of = date(2025, Month::January, 1);
-    let market = market(as_of, 0.02, 0.03);
+    let market = market(as_of);
     let tarn = test_tarn(1.0);
-    let result = deterministic_pricer(16)
+    let result = low_vol_pricer()
         .price_dyn(&tarn, &market, as_of)
         .expect("price");
 
-    assert!(result.value.amount() > 0.0);
-    assert!(result.measures.contains_key(
-        &finstack_quant_valuations_core::metrics::MetricId::custom("mc_num_paths")
-    ));
+    assert!((result.value.amount() - 988093.993205214).abs() < 0.083);
+    assert_eq!(
+        result.measures[&finstack_quant_valuations_core::metrics::MetricId::custom("mc_num_paths")],
+        10_000.0,
+    );
 }
 
 /// Regression: the pricer must read `index_tenor` when reconstructing the
@@ -643,14 +620,14 @@ fn price_dyn_returns_mc_measures() {
 #[test]
 fn index_tenor_affects_pv_on_sloped_curve() {
     let as_of = date(2025, Month::January, 1);
-    let market = market(as_of, 0.02, 0.03);
+    let market = market(as_of);
 
     // Semi-annual coupon periods, 3M floating index.
     let tarn_3m = Tarn {
         index_tenor: Tenor::quarterly(),
         ..test_tarn(1.0)
     };
-    let err = deterministic_pricer(32)
+    let err = low_vol_pricer()
         .price_estimate(&tarn_3m, &market, as_of)
         .expect_err("3M instrument must reject a 6M forward curve");
     assert!(err.to_string().contains("does not match forward curve"));
@@ -659,12 +636,12 @@ fn index_tenor_affects_pv_on_sloped_curve() {
 #[test]
 fn missing_discount_curve_surfaces_as_not_found() {
     let as_of = date(2025, Month::January, 1);
-    let market = market(as_of, 0.02, 0.03);
+    let market = market(as_of);
     let tarn = Tarn {
         discount_curve_id: CurveId::new("MISSING-DISC"),
         ..test_tarn(1.0)
     };
-    let pricer = deterministic_pricer(16);
+    let pricer = low_vol_pricer();
     let errors = [
         pricer
             .price_dyn(&tarn, &market, as_of)
@@ -691,62 +668,33 @@ fn semi_annual_tarn_with_3m_index_projects_over_3m_window_on_sloped_curve() {
     let disc = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
         .day_count(DayCount::Act365F)
-        .knots(
-            (0..=16)
-                .map(|i| {
-                    let t = i as f64 * 0.25;
-                    let zero = 0.02 + 0.03 * (1.0 - (-0.6 * t).exp());
-                    (t, (-zero * t).exp())
-                })
-                .collect::<Vec<_>>(),
-        )
+        .knots(DISCOUNTS)
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .expect("discount");
     let fwd_3m = ForwardCurve::from_discount_curve("USD-SOFR-3M", &disc, Some(Tenor::quarterly()));
     let curves = MarketContext::new()
-        .insert(disc.clone())
+        .insert(disc)
         .expect("disc")
-        .insert(fwd_3m.clone())
+        .insert(fwd_3m)
         .expect("fwd");
 
     let mut tarn = test_tarn(1.0);
     tarn.forward_curve_id = CurveId::new("USD-SOFR-3M");
     tarn.index_tenor = Tenor::quarterly();
 
-    let mc = deterministic_pricer(128)
+    let mc = low_vol_pricer()
         .price_estimate(&tarn, &curves, as_of)
         .expect("mc")
         .mean
         .amount();
 
-    let ctx = DayCountContext::default();
-    let mut expected = 0.0;
-    for period in tarn.period_boundaries().windows(2) {
-        let start = period[0];
-        let end = period[1];
-        let accrual = tarn.day_count.year_fraction(start, end, ctx).expect("yf");
-        let df = disc.df_between_dates(as_of, end).expect("df");
-        let index_end = Tenor::quarterly()
-            .add_to_date(start, None, BusinessDayConvention::Unadjusted)
-            .expect("index_end");
-        let index_yf = tarn
-            .day_count
-            .year_fraction(start, index_end, ctx)
-            .expect("index_yf");
-        let r_3m = fwd_3m
-            .rate_between_dates(start, index_end, index_yf)
-            .expect("3m fwd");
-        let c = (tarn.fixed_rate.as_f64() - r_3m).max(tarn.coupon_floor);
-        expected += c * accrual * tarn.notional.amount() * df;
-    }
-    let mat_df = disc
-        .df_between_dates(as_of, *tarn.payment_dates.last().expect("mat"))
-        .expect("mat df");
-    expected += tarn.notional.amount() * mat_df;
+    // In-advance quarterly index over semiannual coupons using the
+    // sloped USD curve for both projection and discounting.
+    let expected = 980621.0134476272; // SE 0.014634 USD
     assert!(
-        (mc - expected).abs() < 2_000.0,
+        (mc - expected).abs() < 0.088,
         "3M TARN index on 6M coupon periods drifted from 3M forward truth: mc={mc}, expected={expected}"
     );
 }

@@ -417,7 +417,7 @@ mod tests {
         let r_at_par = spec.recovery_at_notional(100.0);
         let r_at_150 = spec.recovery_at_notional(150.0);
         assert!((r_at_par - 0.40).abs() < 1e-10);
-        assert!((r_at_150 - 0.40 * 100.0 / 150.0).abs() < 1e-10);
+        assert!((r_at_150 - 0.266_666_666_666_666_66).abs() < 1e-10);
         assert!(r_at_150 < r_at_par);
     }
 
@@ -428,7 +428,7 @@ mod tests {
         let r_200 = spec.recovery_at_notional(200.0);
         assert!((r_par - 0.40).abs() < 1e-10);
         // With exponent 0.5: R = 0.40 * (100/200)^0.5 = 0.40 * sqrt(0.5) ≈ 0.2828
-        assert!((r_200 - 0.40 * (0.5_f64).sqrt()).abs() < 1e-6);
+        assert!((r_200 - 0.282_842_712_474_619).abs() < 1e-6);
     }
 
     #[test]

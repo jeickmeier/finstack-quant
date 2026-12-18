@@ -412,7 +412,8 @@ mod tests {
         process.drift(0.0, &x, &mut drift);
 
         assert!(drift[0] < 0.0);
-        assert_eq!(drift[0], 0.1 * (0.03 - 0.04));
+        // Hand-evaluated mean reversion at a one-point spread (binary64).
+        assert_eq!(drift[0], -0.0010000000000000002);
     }
 
     #[test]

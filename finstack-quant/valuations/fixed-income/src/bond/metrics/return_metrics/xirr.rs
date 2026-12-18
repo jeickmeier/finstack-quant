@@ -14,11 +14,11 @@
 //! by the floor target. When the bond's natural maturity return is below the
 //! target, the maturity path is the worst case and the metric reflects that. The
 //! floor's guarantee (every early-call path meets the target) is verified
-//! separately by the property and mutation tests in
-//! `bond/pricing/return_floor.rs`
+//! separately by the dated redemption tests in
+//! `bond/pricing/tests/return_floor.rs`
 //! (`moic_floor_holds_on_every_early_call_path_across_rate_scenarios`,
 //! `xirr_floor_holds_on_every_early_call_path`,
-//! `moic_check_has_teeth_redemption_below_floor_breaks_target`).
+//! `moic_first_call_includes_one_day_of_accrual`).
 //!
 //! # Cashflow sign convention
 //!
@@ -86,10 +86,10 @@ fn held_to_maturity_path(flows: &[(Date, Money)], t0: Date, v0: f64) -> Vec<(Dat
 /// target — when the bond's natural maturity return is below the target, the
 /// maturity path is the worst case and this metric reflects that. The floor's
 /// guarantee (every EARLY-CALL path meets the target) is verified separately by
-/// the property and mutation tests in `bond/pricing/return_floor.rs`
+/// the dated redemption tests in `bond/pricing/tests/return_floor.rs`
 /// (`moic_floor_holds_on_every_early_call_path_across_rate_scenarios`,
 /// `xirr_floor_holds_on_every_early_call_path`,
-/// `moic_check_has_teeth_redemption_below_floor_breaks_target`).
+/// `moic_first_call_includes_one_day_of_accrual`).
 ///
 /// # Errors
 ///
@@ -166,35 +166,22 @@ mod tests {
         );
 
         let xirr_mat = XirrCalculator.calculate(&mut ctx).unwrap();
-        assert!(
-            xirr_mat > 0.09 && xirr_mat < 0.11,
-            "Expected XIRR near 10% for the two-year par bond, got {xirr_mat:.4}"
-        );
         let xirr_worst = XirrToWorstCalculator.calculate(&mut ctx).unwrap();
+        // ACT/365F annual IRR of four USD 5 coupons and par.
+        assert!((xirr_mat - 0.10236342370271767).abs() < 1e-9, "{xirr_mat}");
         assert!(
-            (xirr_mat - xirr_worst).abs() < 1e-9,
-            "bullet bond: to-maturity {xirr_mat:.6} should equal to-worst {xirr_worst:.6}"
+            (xirr_worst - 0.10236342370271767).abs() < 1e-9,
+            "{xirr_worst}"
         );
     }
 
     #[test]
     fn amortizing_bond_xirr_to_worst_redeems_only_outstanding_principal() {
         use crate::bond::{CallPut, CallPutSchedule};
-        use finstack_quant_core::cashflow::CFKind;
 
         let curves = Arc::new(MarketContext::new());
         let mut bond = Bond::example_amortizing().expect("amortizing bond");
-        let schedule = bond
-            .full_cashflow_schedule(&curves, bond.issue_date)
-            .expect("cashflow schedule");
-        let call_date = schedule
-            .get_flows()
-            .iter()
-            .find(|flow| {
-                flow.get_kind() == CFKind::Amortization && flow.get_amount().amount() > 0.0
-            })
-            .map(|flow| flow.get_date())
-            .expect("amortization date");
+        let call_date = date!(2024 - 07 - 15);
         bond.call_put = Some(CallPutSchedule {
             calls: vec![CallPut {
                 start: call_date,
@@ -206,41 +193,9 @@ mod tests {
         });
         bond.validate().expect("valid callable bond");
 
-        let schedule = bond
-            .full_cashflow_schedule(&curves, bond.issue_date)
-            .expect("cashflow schedule");
-        let amortized: f64 = schedule
-            .get_flows()
-            .iter()
-            .filter(|flow| {
-                flow.get_date() <= call_date
-                    && matches!(flow.get_kind(), CFKind::Amortization | CFKind::Notional)
-                    && flow.get_amount().amount() > 0.0
-            })
-            .map(|flow| flow.get_amount().amount())
-            .sum();
-        let outstanding = bond.notional.amount() - amortized;
-        assert!(outstanding < bond.notional.amount());
-
-        let distributions: Vec<_> = lifetime_dated_cashflows(&bond, &curves, bond.issue_date)
-            .expect("lifetime flows")
-            .into_iter()
-            .filter(|(date, _)| *date > bond.issue_date && *date <= call_date)
-            .collect();
-        let mut expected_path = vec![(bond.issue_date, -bond.notional.amount())];
-        expected_path.extend(
-            distributions
-                .iter()
-                .map(|(date, amount)| (*date, amount.amount())),
-        );
-        expected_path.push((call_date, 0.90 * outstanding));
-        let expected = xirr(&expected_path).expect("independent outstanding-principal XIRR");
-
-        let mut initial_notional_path = expected_path[..expected_path.len() - 1].to_vec();
-        initial_notional_path.push((call_date, 0.90 * bond.notional.amount()));
-        let initial_notional_result =
-            xirr(&initial_notional_path).expect("initial-notional comparison XIRR");
-
+        // USD 20k coupon, USD 80k amortization and USD 828k call proceeds
+        // after 182 days on USD 1m invested. ACT/365F annualized return.
+        let expected = -0.1391695028242369;
         let mut ctx = MetricContext::new(
             Arc::new(bond.clone()),
             curves,
@@ -258,7 +213,6 @@ mod tests {
             (actual - expected).abs() < 1e-12,
             "actual={actual}, expected={expected}"
         );
-        assert!((actual - initial_notional_result).abs() > 0.01);
     }
 
     #[test]

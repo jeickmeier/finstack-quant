@@ -29,8 +29,8 @@ fn flat(base: Date) -> DiscountCurve {
         .day_count(DayCount::Act365F)
         .knots([
             (0.0, 1.0),
-            (1.0, (-0.04_f64).exp()),
-            (10.0, (-0.4_f64).exp()),
+            (1.0, 0.9607894391523232),
+            (10.0, 0.6703200460356393),
         ])
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Extend)
@@ -73,12 +73,12 @@ fn taylor_carry_detail_reports_accrued_income_like_parallel() {
             .total
             .amount()
     };
-    let parallel = income(AttributionMethod::Parallel);
-    let taylor = income(AttributionMethod::Taylor(TaylorAttributionConfig::default()));
-    // 6% on $10mm for 28 days of accrual is about $46.7k.
-    assert!(parallel > 40_000.0, "parallel coupon income {parallel}");
-    assert!(
-        (taylor - parallel).abs() < 1e-6,
-        "Taylor coupon income {taylor} vs Parallel {parallel}"
-    );
+    // A month of 30/360 accrual on USD 10m at 6%.
+    for method in [
+        AttributionMethod::Parallel,
+        AttributionMethod::Taylor(TaylorAttributionConfig::default()),
+    ] {
+        let amount = income(method);
+        assert!((amount - 50_000.0).abs() < 1e-6, "{amount}");
+    }
 }

@@ -36,8 +36,6 @@
 //! L'Hôpital's rule limiting forms to avoid division by zero.
 
 use crate::gaussian::{log_norm_cdf_or_nan, norm_cdf_or_nan, norm_pdf_or_nan};
-#[cfg(test)]
-use finstack_quant_core::math::special_functions::norm_cdf;
 
 use super::black::{deterministic_price, mills_quotient, shifted_log_moneyness};
 use super::bs_price_unchecked;
@@ -342,358 +340,143 @@ pub fn floating_strike_lookback_put(
 mod tests {
     use super::*;
 
+    // Independent prices per unit of underlying. Integrate the tail probability
+    // of the running log-Brownian maximum or minimum over levels beyond the
+    // observed extreme and strike. Offline 128- and 256-node Gauss-Legendre
+    // quadrature agree within 1e-11. Allow 1e-10 for f64 cancellation.
     #[test]
     fn low_volatility_with_carry_preserves_locked_in_lookback_payoffs() {
-        // These nonzero-carry reflection powers exceed exp(1,000). Their
-        // Gaussian tails offset them, and the historical extrema still lock
-        // in value. Testing only r = q does not exercise the reflection terms.
+        // Remote extremum, nonzero carry. Individual reflection factors
+        // exceed exp(1,000) even though every premium is finite.
         for vol in [0.003, 0.001, 1e-5] {
-            let positive_df = (-0.05_f64).exp();
-            let negative_df = 0.05_f64.exp();
-            let prices_and_limits = [
-                (
-                    fixed_strike_lookback_call(100.0, 90.0, 1.0, 0.05, 0.0, vol, 110.0),
-                    20.0 * positive_df,
-                ),
-                (
-                    fixed_strike_lookback_put(100.0, 110.0, 1.0, -0.05, 0.0, vol, 90.0),
-                    20.0 * negative_df,
-                ),
-                (
-                    floating_strike_lookback_call(100.0, 1.0, -0.05, 0.0, vol, 90.0),
-                    100.0 - 90.0 * negative_df,
-                ),
-                (
-                    floating_strike_lookback_put(100.0, 1.0, 0.05, 0.0, vol, 110.0),
-                    110.0 * positive_df - 100.0,
-                ),
-            ];
-            for (actual, expected) in prices_and_limits {
-                assert!(actual.is_finite());
-                assert!(
-                    (actual - expected).abs() < 1e-10,
-                    "vol={vol}: price {actual} must preserve locked-in value {expected}"
-                );
-            }
+            assert!(
+                (fixed_strike_lookback_call(100.0, 90.0, 1.0, 0.05, 0.0, vol, 110.0)
+                    - 19.02458849001428)
+                    .abs()
+                    < 1e-10
+            );
+            assert!(
+                (fixed_strike_lookback_put(100.0, 110.0, 1.0, -0.05, 0.0, vol, 90.0)
+                    - 21.025421927520483)
+                    .abs()
+                    < 1e-10
+            );
+            assert!(
+                (floating_strike_lookback_call(100.0, 1.0, -0.05, 0.0, vol, 90.0)
+                    - 5.385601326157837)
+                    .abs()
+                    < 1e-10
+            );
+            assert!(
+                (floating_strike_lookback_put(100.0, 1.0, 0.05, 0.0, vol, 110.0)
+                    - 4.635236695078541)
+                    .abs()
+                    < 1e-10
+            );
         }
     }
 
     #[test]
-    fn test_fixed_strike_lookback_put_positive() {
-        let price = fixed_strike_lookback_put(100.0, 100.0, 1.0, 0.05, 0.02, 0.2, 100.0);
-        assert!(price > 0.0);
-        assert!(price < 150.0);
+    fn fixed_call_premiums_include_seasoned_and_unreached_strikes() {
+        for (spot, strike, time, rate, yield_rate, extreme, expected) in [
+            (100.0, 100.0, 1.0, 0.05, 0.02, 100.0, 17.907193020639337),
+            (100.0, 100.0, 1.0, 0.05, 0.05, 100.0, 16.155941258205665),
+            (100.0, 95.0, 0.0, 0.05, 0.02, 110.0, 15.0),
+            (100.0, 95.0, 0.5, 0.05, 0.02, 110.0, 19.712465385893836),
+            (100.0, 120.0, 0.5, 0.05, 0.02, 105.0, 1.739758715765551),
+            (95.0, 100.0, 1.0, 0.05, 0.0, 95.0, 13.864993980112637),
+        ] {
+            let price =
+                fixed_strike_lookback_call(spot, strike, time, rate, yield_rate, 0.2, extreme);
+            assert!(
+                (price - expected).abs() < 1e-10,
+                "spot={spot} strike={strike} extreme={extreme} price={price}"
+            );
+        }
     }
 
     #[test]
-    fn test_floating_strike_lookback_call_positive() {
-        let price = floating_strike_lookback_call(100.0, 1.0, 0.05, 0.02, 0.2, 95.0);
-        assert!(price > 5.0); // At least intrinsic value
-        assert!(price < 150.0);
+    fn fixed_put_premiums_include_seasoned_and_unreached_strikes() {
+        for (spot, strike, time, rate, yield_rate, extreme, expected) in [
+            (100.0, 100.0, 1.0, 0.05, 0.02, 100.0, 13.078984886299148),
+            (100.0, 100.0, 1.0, 0.05, 0.05, 100.0, 14.25348240920425),
+            (100.0, 105.0, 0.5, 0.05, 0.02, 90.0, 17.570754297169984),
+            (110.0, 100.0, 1.0, 0.05, 0.0, 110.0, 6.067922687618104),
+        ] {
+            let price =
+                fixed_strike_lookback_put(spot, strike, time, rate, yield_rate, 0.2, extreme);
+            assert!(
+                (price - expected).abs() < 1e-10,
+                "spot={spot} strike={strike} extreme={extreme} price={price}"
+            );
+        }
     }
 
     #[test]
-    fn test_floating_strike_lookback_put_positive() {
-        let price = floating_strike_lookback_put(100.0, 1.0, 0.05, 0.02, 0.2, 105.0);
-        assert!(price > 5.0); // At least intrinsic value
-        assert!(price < 150.0);
-    }
-
-    #[test]
-    fn test_floating_intrinsic_value() {
-        let spot = 100.0;
-        let s_min = 95.0;
-
-        let call = floating_strike_lookback_call(spot, 0.0, 0.05, 0.02, 0.2, s_min);
-        assert!((call - (spot - s_min)).abs() < 0.01);
-    }
-
-    #[test]
-    fn test_fixed_intrinsic_value() {
-        let spot = 100.0;
-        let strike = 95.0;
-        let s_max = 110.0;
-
-        let call = fixed_strike_lookback_call(spot, strike, 0.0, 0.05, 0.02, 0.2, s_max);
-        assert!((call - (s_max - strike)).abs() < 0.01);
-    }
-
-    #[test]
-    fn test_lookback_geq_vanilla() {
-        // Fixed-strike lookback should be worth at least as much as vanilla
-        // because it has the optionality of the maximum/minimum
-        let spot = 100.0;
-        let strike = 100.0;
-        let time = 1.0;
-        let rate = 0.05;
-        let div_yield = 0.02;
-        let vol = 0.2;
-
-        let lookback = fixed_strike_lookback_call(spot, strike, time, rate, div_yield, vol, spot);
-        assert!(
-            lookback > 0.0 && lookback < 150.0,
-            "lookback price {lookback}"
+    fn floating_strike_with_zero_and_nonzero_carry() {
+        assert_eq!(
+            floating_strike_lookback_call(100.0, 0.0, 0.05, 0.02, 0.2, 95.0),
+            5.0
         );
-
-        let sqrt_t = time.sqrt();
-        let d1 =
-            ((spot / strike).ln() + (rate - div_yield + 0.5 * vol * vol) * time) / (vol * sqrt_t);
-        let d2 = d1 - vol * sqrt_t;
-        let vanilla =
-            spot * (-div_yield * time).exp() * norm_cdf(d1).expect("valid Gaussian variate")
-                - strike * (-rate * time).exp() * norm_cdf(d2).expect("valid Gaussian variate");
-
-        assert!(
-            lookback >= vanilla - 0.01,
-            "Lookback {} should be ≥ vanilla {}",
-            lookback,
-            vanilla
-        );
-    }
-
-    // ==================== R = Q EDGE CASE TESTS ====================
-
-    #[test]
-    fn test_fixed_call_r_equals_q() {
-        let spot = 100.0;
-        let strike = 100.0;
-        let s_max = 100.0;
-        let time = 1.0;
-        let rate = 0.05;
-        let div_yield = 0.05; // r = q
-        let vol = 0.2;
-
-        let price = fixed_strike_lookback_call(spot, strike, time, rate, div_yield, vol, s_max);
-
-        assert!(price.is_finite(), "Price should be finite when r = q");
-        assert!(price > 0.0, "Price should be positive");
-    }
-
-    #[test]
-    fn test_fixed_put_r_equals_q() {
-        let spot = 100.0;
-        let strike = 100.0;
-        let s_min = 100.0;
-        let time = 1.0;
-        let rate = 0.05;
-        let div_yield = 0.05; // r = q
-        let vol = 0.2;
-
-        let price = fixed_strike_lookback_put(spot, strike, time, rate, div_yield, vol, s_min);
-
-        assert!(price.is_finite(), "Price should be finite when r = q");
-        assert!(price > 0.0, "Price should be positive");
-    }
-
-    // ==================== SEASONED OPTION TESTS ====================
-
-    #[test]
-    fn test_fixed_call_seasoned_itm() {
-        // Seasoned call where max > strike (in-the-money from observed max)
-        let spot = 100.0;
-        let strike = 95.0;
-        let s_max = 110.0; // Already observed max above strike
-        let time = 0.5;
-        let rate = 0.05;
-        let div_yield = 0.02;
-        let vol = 0.2;
-
-        let price = fixed_strike_lookback_call(spot, strike, time, rate, div_yield, vol, s_max);
-        let intrinsic = s_max - strike;
-        let intrinsic_pv = intrinsic * (-rate * time).exp();
-
-        assert!(
-            price >= intrinsic_pv - 0.01,
-            "Seasoned ITM lookback call {} should be >= PV of intrinsic {}",
-            price,
-            intrinsic_pv
-        );
-    }
-
-    #[test]
-    fn test_fixed_call_seasoned_otm() {
-        // Seasoned call where max < strike (out-of-the-money from observed max)
-        let spot = 100.0;
-        let strike = 120.0;
-        let s_max = 105.0; // Max below strike
-        let time = 0.5;
-        let rate = 0.05;
-        let div_yield = 0.02;
-        let vol = 0.2;
-
-        let price = fixed_strike_lookback_call(spot, strike, time, rate, div_yield, vol, s_max);
-
-        assert!(
-            price >= 0.0,
-            "OTM seasoned lookback call should be non-negative"
-        );
-        assert!(
-            price < 50.0,
-            "OTM seasoned lookback call should be reasonable"
-        );
-    }
-
-    #[test]
-    fn test_fixed_put_seasoned_itm() {
-        // Seasoned put where min < strike (in-the-money from observed min)
-        let spot = 100.0;
-        let strike = 105.0;
-        let s_min = 90.0; // Already observed min below strike
-        let time = 0.5;
-        let rate = 0.05;
-        let div_yield = 0.02;
-        let vol = 0.2;
-
-        let price = fixed_strike_lookback_put(spot, strike, time, rate, div_yield, vol, s_min);
-        let intrinsic = strike - s_min;
-        let intrinsic_pv = intrinsic * (-rate * time).exp();
-
-        assert!(
-            price >= intrinsic_pv - 0.01,
-            "Seasoned ITM lookback put {} should be >= PV of intrinsic {}",
-            price,
-            intrinsic_pv
-        );
-    }
-
-    #[test]
-    fn test_r_eq_q_limiting_branch_matches_general_formula() {
-        // Both sides of the exact zero-carry limit should agree for a small
-        // perturbation at ordinary volatility.
-        let spot = 100.0_f64;
-        let s_min = 95.0_f64;
-        let s_max = 105.0_f64;
-        let time = 1.0_f64;
-        let vol = 0.2_f64;
-        let q = 0.05_f64;
-
-        // --- Floating-strike lookback CALL ---
-        let call_limit = floating_strike_lookback_call(spot, time, q, q, vol, s_min);
-        assert!(
-            call_limit.is_finite() && call_limit > 0.0,
-            "invalid call price at r=q: {call_limit}"
-        );
-        assert!(
-            call_limit >= spot - s_min,
-            "call price {call_limit} below intrinsic {}",
-            spot - s_min
-        );
-        let r_outside = q + 2e-7;
-        let call_general = floating_strike_lookback_call(spot, time, r_outside, q, vol, s_min);
-
-        let rel_diff_call = (call_limit - call_general).abs() / call_general.abs().max(1e-10);
-        assert!(
-            rel_diff_call < 1e-4,
-            "Floating-strike call: limiting form {call_limit:.6} vs general {call_general:.6}, \
-             rel_diff={rel_diff_call:.2e} (must be < 1e-4)"
-        );
-
-        // A wider drift change can move the lookback premium substantially.
-        let call_shifted = floating_strike_lookback_call(spot, time, q + 0.02, q, vol, s_min);
-        let rel_shift = (call_limit - call_shifted).abs() / call_limit;
-        assert!(
-            rel_shift < 0.5,
-            "call at r=q {call_limit} vs r=q+0.02 {call_shifted}, relative change {rel_shift}"
-        );
-
-        // --- Floating-strike lookback PUT ---
-        let put_limit = floating_strike_lookback_put(spot, time, q, q, vol, s_max);
-        assert!(
-            put_limit.is_finite() && put_limit > 0.0,
-            "invalid put price at r=q: {put_limit}"
-        );
-        assert!(
-            put_limit >= s_max - spot,
-            "put price {put_limit} below intrinsic {}",
-            s_max - spot
-        );
-        let put_general = floating_strike_lookback_put(spot, time, r_outside, q, vol, s_max);
-
-        let rel_diff_put = (put_limit - put_general).abs() / put_general.abs().max(1e-10);
-        assert!(
-            rel_diff_put < 1e-4,
-            "Floating-strike put: limiting form {put_limit:.6} vs general {put_general:.6}, \
-             rel_diff={rel_diff_put:.2e} (must be < 1e-4)"
-        );
+        for (rate, yield_rate, call, put) in [
+            (0.05, 0.02, 16.482292576468463, 15.449514501745037),
+            (0.05, 0.05, 14.682559916532115, 16.672632444748057),
+            (0.0500002, 0.05, 14.68256840992618, 16.67262067566299),
+            (0.07, 0.05, 15.549189247887496, 15.533966825852694),
+        ] {
+            let actual_call =
+                floating_strike_lookback_call(100.0, 1.0, rate, yield_rate, 0.2, 95.0);
+            let actual_put = floating_strike_lookback_put(100.0, 1.0, rate, yield_rate, 0.2, 105.0);
+            assert!(
+                (actual_call - call).abs() < 1e-10,
+                "rate={rate} call={actual_call}"
+            );
+            assert!(
+                (actual_put - put).abs() < 1e-10,
+                "rate={rate} put={actual_put}"
+            );
+        }
     }
 
     #[test]
     fn reflection_transition_varies_with_standardized_carry() {
-        for vol in [0.2, 1e-4, 2.0_f64.powi(-24)] {
-            let transition = 1e-3 * vol / (1.0 + 0.5 * vol);
-            for carry in [-transition, transition] {
-                let premium = |b| floating_strike_lookback_put(100.0, 1.0, b, 0.0, vol, 100.0);
-                let below = premium(carry * (1.0 - 1e-8));
-                let above = premium(carry * (1.0 + 1e-8));
-                assert!((above / below - 1.0).abs() < 1e-9);
-            }
+        // Paired rates straddle the reflection series boundary. Use relative
+        // precision as premiums range from millionths to whole price units.
+        for (vol, rate, expected) in [
+            (0.2, -0.00018181817999999997, 16.99491214269005),
+            (0.2, -0.00018181818363636362, 16.994912142902873),
+            (0.2, 0.00018181817999999997, 16.97364227437797),
+            (0.2, 0.00018181818363636362, 16.9736422741654),
+            (0.0001, -9.99949992500375e-08, 0.00798409709017531),
+            (0.0001, -9.99950012499375e-08, 0.007984097090275368),
+            (0.0001, 9.99949992500375e-08, 0.007974096792380514),
+            (0.0001, 9.99950012499375e-08, 0.007974096792280564),
+            (
+                5.960464477539063e-08,
+                -5.960464240298741e-11,
+                4.758743695549269e-06,
+            ),
+            (
+                5.960464477539063e-08,
+                -5.960464359508028e-11,
+                4.758743695608905e-06,
+            ),
+            (
+                5.960464477539063e-08,
+                5.960464240298741e-11,
+                4.752783231025506e-06,
+            ),
+            (
+                5.960464477539063e-08,
+                5.960464359508028e-11,
+                4.752783230965933e-06,
+            ),
+        ] {
+            let actual = floating_strike_lookback_put(100.0, 1.0, rate, 0.0, vol, 100.0);
+            assert!(
+                (actual - expected).abs() < 1e-9 * expected,
+                "rate={rate} vol={vol} price={actual}"
+            );
         }
-    }
-
-    /// The exact Conze-Viswanathan OTM fixed-strike lookback (observed extremum
-    /// has not crossed the strike) must match a path Monte Carlo of the
-    /// continuous-extremum payoff, validating the closed form that replaced the
-    /// previous floating-strike approximation. Discrete monitoring slightly
-    /// underestimates the continuous max/min, so MC sits just below the analytic.
-    #[test]
-    fn fixed_strike_lookback_otm_matches_monte_carlo() {
-        let (time, r, q, vol) = (1.0_f64, 0.05_f64, 0.0_f64, 0.20_f64);
-        let n_paths = 12_000usize;
-        let n_steps = 500usize;
-        let dt = time / n_steps as f64;
-        let drift = (r - q - 0.5 * vol * vol) * dt;
-        let diff = vol * dt.sqrt();
-        let df = (-r * time).exp();
-
-        // Broadie-Glasserman-Kou (1997) continuity correction: discrete monitoring
-        // underestimates the continuous extremum by ≈ exp(±β·σ·√dt) in level
-        // (β = −ζ(1/2)/√(2π) ≈ 0.5826). Applying it lets the discrete-path MC
-        // match the continuous-monitoring closed form tightly.
-        let corr = (crate::monte_carlo::payoff::barrier::GOBET_MIRI_BETA * vol * dt.sqrt()).exp();
-        let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
-        // Deterministic GBM MC from `spot`, returning discounted E[payoff(run_max, run_min)].
-        let mut mc = |spot: f64, payoff: &dyn Fn(f64, f64) -> f64| -> f64 {
-            let mut next_unit = || {
-                state = state
-                    .wrapping_mul(6_364_136_223_846_793_005)
-                    .wrapping_add(1_442_695_040_888_963_407);
-                ((state >> 12) as f64 + 0.5) / (1u64 << 52) as f64
-            };
-            let mut sum = 0.0;
-            for _ in 0..n_paths {
-                let mut s = spot;
-                let (mut run_max, mut run_min) = (spot, spot);
-                for _ in 0..n_steps {
-                    let u1 = next_unit();
-                    let u2 = next_unit();
-                    let z = (-2.0 * u1.ln()).sqrt() * (std::f64::consts::TAU * u2).cos();
-                    s *= (drift + diff * z).exp();
-                    run_max = run_max.max(s);
-                    run_min = run_min.min(s);
-                }
-                sum += payoff(run_max * corr, run_min / corr);
-            }
-            df * sum / n_paths as f64
-        };
-
-        // OTM call: observed max = spot (95) < strike (100).
-        let mc_call = mc(95.0, &|run_max, _| (run_max - 100.0).max(0.0));
-        let analytic_call = fixed_strike_lookback_call(95.0, 100.0, time, r, q, vol, 95.0);
-        let rel_call = (analytic_call - mc_call).abs() / analytic_call.max(1.0);
-        assert!(
-            rel_call < 0.02,
-            "OTM fixed-strike lookback call must match MC: analytic={analytic_call:.4}, \
-             mc={mc_call:.4}, rel={rel_call:.4}"
-        );
-
-        // OTM put: observed min = spot (110) > strike (100).
-        let mc_put = mc(110.0, &|_, run_min| (100.0 - run_min).max(0.0));
-        let analytic_put = fixed_strike_lookback_put(110.0, 100.0, time, r, q, vol, 110.0);
-        let rel_put = (analytic_put - mc_put).abs() / analytic_put.max(1.0);
-        assert!(
-            rel_put < 0.02,
-            "OTM fixed-strike lookback put must match MC: analytic={analytic_put:.4}, \
-             mc={mc_put:.4}, rel={rel_put:.4}"
-        );
     }
 }

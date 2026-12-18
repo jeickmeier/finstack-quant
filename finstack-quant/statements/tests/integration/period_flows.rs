@@ -1,4 +1,3 @@
-use crate::support::ScheduleInstrument;
 use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
 use finstack_quant_core::currency::Currency;
@@ -6,6 +5,7 @@ use finstack_quant_core::dates::{Date, DayCount, Period, PeriodId};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_statements::capital_structure::{SuppliedSchedule, calculate_period_flows};
+use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
 use time::Month;
 
 fn test_schedule(flows: Vec<CashFlow>, notional: f64, issue_date: Date) -> CashFlowSchedule {
@@ -32,7 +32,7 @@ fn negative_debt_coupon_is_booked_as_issuer_income() {
         is_actual: false,
     };
 
-    let instrument = ScheduleInstrument::new(test_schedule(
+    let schedule = test_schedule(
         vec![
             CashFlowParams::new(
                 Date::from_calendar_date(2025, Month::February, 15).expect("valid date"),
@@ -57,16 +57,16 @@ fn negative_debt_coupon_is_booked_as_issuer_income() {
         ],
         1_000_000.0,
         start,
-    ));
+    );
 
     let market_ctx = MarketContext::new();
     let (breakdown, _, _) = calculate_period_flows(
-        &instrument,
+        &Bond::example().expect("valid bond"),
         &period,
         Money::from((1_000_000_i64, Currency::USD)),
         &market_ctx,
         start,
-        None,
+        Some(SuppliedSchedule::holder(&schedule)),
     )
     .expect("period flow calculation should succeed");
 
@@ -95,7 +95,7 @@ fn swap_net_receipt_is_booked_as_income_not_expense() {
     let pay_date = Date::from_calendar_date(2025, Month::February, 15).expect("valid date");
 
     // Pay fixed 4% (outflow), receive floating 5.3% (inflow) => net receipt.
-    let instrument = ScheduleInstrument::new(test_schedule(
+    let schedule = test_schedule(
         vec![
             CashFlowParams::new(
                 pay_date,
@@ -120,7 +120,7 @@ fn swap_net_receipt_is_booked_as_income_not_expense() {
         ],
         1_000_000.0,
         start,
-    ));
+    );
 
     let swap = finstack_quant_valuations::instruments::rates::irs::InterestRateSwap::example()
         .expect("valid IRS fixture");
@@ -131,7 +131,7 @@ fn swap_net_receipt_is_booked_as_income_not_expense() {
         Money::from((1_000_000_i64, Currency::USD)),
         &market_ctx,
         start,
-        Some(SuppliedSchedule::holder(&instrument.schedule)),
+        Some(SuppliedSchedule::holder(&schedule)),
     )
     .expect("period flow calculation should succeed");
 
@@ -169,7 +169,7 @@ fn swap_net_payment_is_booked_as_expense() {
     let pay_date = Date::from_calendar_date(2025, Month::February, 15).expect("valid date");
 
     // Pay fixed 4% (outflow), receive floating 1% (inflow) => net payment.
-    let instrument = ScheduleInstrument::new(test_schedule(
+    let schedule = test_schedule(
         vec![
             CashFlowParams::new(
                 pay_date,
@@ -194,7 +194,7 @@ fn swap_net_payment_is_booked_as_expense() {
         ],
         1_000_000.0,
         start,
-    ));
+    );
 
     let swap = finstack_quant_valuations::instruments::rates::irs::InterestRateSwap::example()
         .expect("valid IRS fixture");
@@ -205,7 +205,7 @@ fn swap_net_payment_is_booked_as_expense() {
         Money::from((1_000_000_i64, Currency::USD)),
         &market_ctx,
         start,
-        Some(SuppliedSchedule::holder(&instrument.schedule)),
+        Some(SuppliedSchedule::holder(&schedule)),
     )
     .expect("period flow calculation should succeed");
 
@@ -224,7 +224,7 @@ fn calculate_period_flows_zero_opening_balance_preserves_new_draws() {
         is_actual: false,
     };
 
-    let instrument = ScheduleInstrument::new(test_schedule(
+    let schedule = test_schedule(
         vec![{
             let cash = Money::from((-100_000_i64, Currency::USD));
             CashFlowParams::new(
@@ -236,7 +236,7 @@ fn calculate_period_flows_zero_opening_balance_preserves_new_draws() {
                 None,
             )
             .with_principal(
-                cash.checked_neg(),
+                Money::from((100_000_i64, Currency::USD)),
                 Date::from_calendar_date(2025, Month::February, 15).expect("valid date"),
             )
             .build()
@@ -244,16 +244,16 @@ fn calculate_period_flows_zero_opening_balance_preserves_new_draws() {
         }],
         0.0,
         start,
-    ));
+    );
 
     let market_ctx = MarketContext::new();
     let (breakdown, closing_balance, _) = calculate_period_flows(
-        &instrument,
+        &Bond::example().expect("valid bond"),
         &period,
         Money::from((0_i64, Currency::USD)),
         &market_ctx,
         start,
-        None,
+        Some(SuppliedSchedule::holder(&schedule)),
     )
     .expect("period flow calculation should succeed");
 
@@ -263,95 +263,64 @@ fn calculate_period_flows_zero_opening_balance_preserves_new_draws() {
     assert_eq!(closing_balance.amount(), 100_000.0);
 }
 
-/// Regression test for the scale-denominator off-by-one (review B2):
-/// a quarterly amortizing loan whose payments land exactly on period
-/// boundaries must produce per-period interest equal to the raw schedule
-/// with scale = 1.0 and no `residual_scale_mismatch` warning. The old
-/// `*d <= period.start` filter took the post-payment balance as the
-/// scheduled opening, inflating every flow by opening/post-payment.
+/// Payments exactly on the quarter boundary belong to the new quarter.
+/// B2 used a post-payment opening that inflated subsequent cash flows.
 #[test]
 fn boundary_dated_amortization_matches_raw_schedule_without_scale_warning() {
-    let q_start = |q: u8| {
-        let month = match q {
-            1 => Month::January,
-            2 => Month::April,
-            3 => Month::July,
-            _ => Month::October,
-        };
-        Date::from_calendar_date(2025, month, 1).expect("valid date")
-    };
-    let issue = q_start(1);
+    use finstack_quant_cashflows::builder::AmortizationSpec;
+    use finstack_quant_core::dates::{Tenor, build_periods};
+    use finstack_quant_core::math::Compounding;
+    use finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec;
+    use time::macros::date;
 
-    // Quarterly amortizer: payments dated exactly on the period
-    // boundaries Apr 1 / Jul 1 / Oct 1 (1% coupon on the pre-payment
-    // balance + 100k amortization).
-    let mut flows = Vec::new();
-    let mut outstanding = 1_000_000.0;
-    for q in 2..=4 {
-        flows.push(
-            CashFlowParams::new(
-                q_start(q),
-                None,
-                Money::new(outstanding * 0.01, Currency::USD).expect("valid money fixture"),
-                CFKind::Fixed,
-                0.25,
-                Some(0.04),
-            )
-            .with_accrual(
-                finstack_quant_core::cashflow::CashFlowAccrual::new(
-                    q_start(q - 1),
-                    q_start(q),
-                    DayCount::Act365F,
-                    None,
-                    Default::default(),
-                )
-                .expect("contractual fixture period"),
-            )
-            .build()
-            .expect("valid cashflow"),
+    let issue = date!(2025 - 01 - 01);
+    let bond = Bond::builder()
+        .id("QUARTERLY".into())
+        .notional(Money::from((1_000_000_i64, Currency::USD)))
+        .issue_date(issue)
+        .maturity(date!(2026 - 01 - 01))
+        .cashflow_spec(CashflowSpec::amortizing(
+            CashflowSpec::fixed(0.04, Tenor::quarterly(), DayCount::Thirty360).unwrap(),
+            AmortizationSpec::PercentOfOriginalPerPeriod {
+                fraction: rust_decimal::Decimal::new(1, 1),
+            },
+        ))
+        .quote_compounding(Compounding::QUARTERLY)
+        .discount_curve_id("USD-OIS".into())
+        .instrument_pricing_overrides(Default::default())
+        .attributes(Default::default())
+        .build()
+        .unwrap();
+    let market = MarketContext::new();
+    let periods = build_periods("2025Q2..Q4", None).unwrap().into_periods();
+    assert_eq!(periods.len(), 3);
+    // 30/360, 1% per quarter on the opening face. USD 100k of principal
+    // paid April 1, July 1 and October 1. January redemption is outside 2025.
+    for (period, (open, coupon, close)) in periods.iter().zip([
+        (1_000_000_i64, 10_000_i64, 900_000_i64),
+        (900_000, 9_000, 800_000),
+        (800_000, 8_000, 700_000),
+    ]) {
+        let (flows, closing, funded) = calculate_period_flows(
+            &bond,
+            period,
+            Money::from((open, Currency::USD)),
+            &market,
+            issue,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            flows.interest_expense_cash,
+            Money::from((coupon, Currency::USD))
         );
-        flows.push({
-            let cash = Money::from((100_000_i64, Currency::USD));
-            CashFlowParams::new(q_start(q), None, cash, CFKind::Amortization, 0.0, None)
-                .with_principal(cash.checked_neg(), q_start(q))
-                .build()
-                .expect("valid cashflow")
-        });
-        outstanding -= 100_000.0;
-    }
-    let instrument = ScheduleInstrument::new(test_schedule(flows, 1_000_000.0, issue));
-
-    let market_ctx = MarketContext::new();
-    let mut opening = Money::from((1_000_000_i64, Currency::USD));
-    // Q2..Q4 each contain one boundary-dated coupon + amortization.
-    let expected_interest = [10_000.0, 9_000.0, 8_000.0];
-    for (idx, q) in (2u8..=4).enumerate() {
-        let end = if q == 4 {
-            Date::from_calendar_date(2026, Month::January, 1).expect("valid date")
-        } else {
-            q_start(q + 1)
-        };
-        let period = Period {
-            id: PeriodId::quarter(2025, q).expect("valid period fixture"),
-            start: q_start(q),
-            end,
-            is_actual: false,
-        };
-        let (breakdown, closing, _) =
-            calculate_period_flows(&instrument, &period, opening, &market_ctx, issue, None)
-                .expect("period flow calculation should succeed");
-
-        assert!(
-            (breakdown.interest_expense_cash.amount() - expected_interest[idx]).abs() < 1e-9,
-            "Q{q} interest should equal the raw schedule ({}), got {}",
-            expected_interest[idx],
-            breakdown.interest_expense_cash.amount()
+        assert_eq!(
+            flows.principal_payment,
+            Money::from((100_000_i64, Currency::USD))
         );
-        assert!(
-            (breakdown.principal_payment.amount() - 100_000.0).abs() < 1e-9,
-            "Q{q} principal should equal the raw schedule"
-        );
-        opening = closing;
+        assert_eq!(flows.debt_balance, Money::from((close, Currency::USD)));
+        assert_eq!(closing, Money::from((close, Currency::USD)));
+        assert_eq!(funded, Money::zero(Currency::USD));
     }
 }
 
@@ -369,7 +338,7 @@ fn an_opening_balance_that_disagrees_with_the_schedule_is_an_error() {
         is_actual: false,
     };
     let issue = Date::from_calendar_date(2024, Month::October, 1).expect("valid date");
-    let instrument = ScheduleInstrument::new(test_schedule(
+    let schedule = test_schedule(
         vec![
             CashFlowParams::new(
                 Date::from_calendar_date(2025, Month::February, 15).expect("valid date"),
@@ -394,16 +363,16 @@ fn an_opening_balance_that_disagrees_with_the_schedule_is_an_error() {
         ],
         1_000_000.0,
         issue,
-    ));
+    );
     let market_ctx = MarketContext::new();
     let flows = |opening: i64| {
         calculate_period_flows(
-            &instrument,
+            &Bond::example().expect("valid bond"),
             &period,
             Money::from((opening, Currency::USD)),
             &market_ctx,
             start,
-            None,
+            Some(SuppliedSchedule::holder(&schedule)),
         )
     };
 
@@ -415,7 +384,13 @@ fn an_opening_balance_that_disagrees_with_the_schedule_is_an_error() {
     // Half the scheduled principal used to halve the coupon.
     for opening in [500_000, 0, 1_100_000] {
         let error = flows(opening).expect_err("mismatched opening").to_string();
-        for needle in ["SCHEDULE", "2025Q1", "USD", &opening.to_string(), "1000000"] {
+        for needle in [
+            "instrument 'US912828XG33'",
+            "2025Q1",
+            "USD",
+            &opening.to_string(),
+            "1000000",
+        ] {
             assert!(error.contains(needle), "{needle}: {error}");
         }
     }
@@ -435,7 +410,7 @@ fn first_period_opening_books_boundary_dated_jan1_flows() {
         is_actual: false,
     };
 
-    let instrument = ScheduleInstrument::new(test_schedule(
+    let schedule = test_schedule(
         vec![
             {
                 let cash = Money::from((-1_000_000_i64, Currency::USD));
@@ -470,32 +445,27 @@ fn first_period_opening_books_boundary_dated_jan1_flows() {
             {
                 let cash = Money::from((100_000_i64, Currency::USD));
                 CashFlowParams::new(start, None, cash, CFKind::Amortization, 0.0, None)
-                    .with_principal(cash.checked_neg(), start)
+                    .with_principal(Money::from((-100_000_i64, Currency::USD)), start)
                     .build()
                     .expect("valid cashflow")
             },
         ],
         1_000_000.0,
         issue,
-    ));
+    );
 
     let market_ctx = MarketContext::new();
-    let outstanding_path = instrument
-        .schedule
-        .outstanding_by_date()
-        .expect("outstanding path");
-    let scheduled_opening = outstanding_path
-        .iter()
-        .filter(|(d, _)| *d < period.start)
-        .map(|(_, balance)| {
-            if balance.amount() < 0.0 {
-                Money::new(-balance.amount(), balance.currency()).expect("valid money fixture")
-            } else {
-                *balance
-            }
-        })
-        .next_back()
-        .unwrap_or(instrument.schedule.get_notional().initial);
+    let outstanding_path = schedule.outstanding_by_date().expect("outstanding path");
+    assert_eq!(
+        outstanding_path,
+        [
+            (issue, Money::from((1_000_000_i64, Currency::USD))),
+            (start, Money::from((900_000_i64, Currency::USD))),
+        ]
+    );
+    let scheduled_opening =
+        finstack_quant_statements::capital_structure::scheduled_opening_principal(&schedule, start)
+            .expect("scheduled opening");
 
     assert_eq!(
         scheduled_opening.amount(),
@@ -504,12 +474,12 @@ fn first_period_opening_books_boundary_dated_jan1_flows() {
     );
 
     let (breakdown, _, _) = calculate_period_flows(
-        &instrument,
+        &Bond::example().expect("valid bond"),
         &period,
         scheduled_opening,
         &market_ctx,
         issue,
-        None,
+        Some(SuppliedSchedule::holder(&schedule)),
     )
     .expect("period flow calculation should succeed");
 

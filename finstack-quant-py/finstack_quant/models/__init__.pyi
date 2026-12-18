@@ -6,21 +6,18 @@ credit, Monte Carlo, and rates APIs are grouped under the matching submodules.
 Examples
 --------
 >>> from finstack_quant.models import bs_price
->>> round(
-...     bs_price(
-...         dict(
-...             spot=100.0,
-...             strike=100.0,
-...             rate=0.05,
-...             dividend_yield=0.0,
-...             volatility=0.2,
-...             time_to_expiry=1.0,
-...             option_type="call",
-...         )
-...     ),
-...     4,
+>>> premium = bs_price(
+...     dict(
+...         spot=100.0,
+...         strike=100.0,
+...         rate=0.05,
+...         dividend_yield=0.0,
+...         volatility=0.2,
+...         time_to_expiry=1.0,
+...         option_type="call",
+...     )
 ... )
-10.4506
+>>> assert abs(premium - 10.450583572185565) < 1e-10
 """
 
 from finstack_quant.models import capture as capture

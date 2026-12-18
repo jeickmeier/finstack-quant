@@ -7,6 +7,7 @@ despite a notebook exercising it.
 
 from __future__ import annotations
 
+from cProfile import Profile
 from datetime import date, datetime
 import json
 import pickle
@@ -63,26 +64,32 @@ def _bond_json() -> dict:
     }
 
 
-def _market_json(as_of: str, shift: float = 0.0) -> str:
+OPENING_KNOTS = ((0.0, 1.0), (0.5, 0.980), (1.0, 0.960), (2.0, 0.920), (3.0, 0.880), (5.0, 0.800), (10.0, 0.650))
+CLOSING_KNOTS = ((0.0, 1.0), (0.5, 0.978), (1.0, 0.958), (2.0, 0.918), (3.0, 0.878), (5.0, 0.798), (10.0, 0.648))
+
+# Independent 50-digit Decimal DCF. Eight remaining $25,000 coupons,
+# principal at maturity, weekend Following and ACT/365F. Integrate the
+# Hagan-West quadratic forwards by two-point Gaussian quadrature per piece.
+# USD tolerances allow binary64 interpolation and subtraction of large PVs.
+OPENING_PV = 1020874.7083523158
+ROLLED_PV = 1020987.1425826078
+CLOSING_PV = 1018605.8156054391
+TOTAL_PNL = -2268.8927468767305
+CARRY = 112.43423029198218
+WATERFALL_RATES = -2381.3269771687127
+
+
+def _market_json(as_of: str, knots: tuple[tuple[float, float], ...] = OPENING_KNOTS) -> str:
     base = date.fromisoformat(as_of)
     mc = MarketContext()
-    knots = [
-        (0.0, 1.0),
-        (0.5, 0.980 - shift),
-        (1.0, 0.960 - shift),
-        (2.0, 0.920 - shift),
-        (3.0, 0.880 - shift),
-        (5.0, 0.800 - shift),
-        (10.0, 0.650 - shift),
-    ]
     mc.insert(
         DiscountCurve("USD-OIS", base, knots, day_count="act_365f", interp="monotone_convex", extrapolation="extend")
     )
     return mc.to_json()
 
 
-def _market(as_of: str, shift: float = 0.0) -> MarketContext:
-    return MarketContext.from_json(_market_json(as_of, shift))
+def _market(as_of: str, knots: tuple[tuple[float, float], ...] = OPENING_KNOTS) -> MarketContext:
+    return MarketContext.from_json(_market_json(as_of, knots))
 
 
 def test_attribute_pnl_accepts_bare_method_strings() -> None:
@@ -96,7 +103,7 @@ def test_attribute_pnl_accepts_bare_method_strings() -> None:
         _bond_json(),
         AttributionInputs(
             market_t0=_market(AS_OF_T0),
-            market_t1=_market(AS_OF_T1, shift=0.002),
+            market_t1=_market(AS_OF_T1, CLOSING_KNOTS),
             as_of_t0=AS_OF_T0,
             as_of_t1=AS_OF_T1,
             method="parallel",
@@ -104,7 +111,7 @@ def test_attribute_pnl_accepts_bare_method_strings() -> None:
     )
     assert isinstance(attr, PnlAttribution)
     assert attr.method == "parallel"
-    assert attr.total_pnl != 0.0
+    assert attr.total_pnl == pytest.approx(TOTAL_PNL, abs=1e-8)
     # Rates moved between T0 and T1; the parallel method must attribute it.
     assert attr.rates_curves_pnl != 0.0
 
@@ -114,17 +121,16 @@ def test_attribution_inputs_use_local_calendar_dates_without_mutation() -> None:
     closing = datetime(2025, 1, 16, 17, 30)
     inputs = {
         "market_t0": _market(AS_OF_T0),
-        "market_t1": _market(AS_OF_T1, shift=0.002),
+        "market_t1": _market(AS_OF_T1, CLOSING_KNOTS),
         "as_of_t0": opening,
         "as_of_t1": closing,
         "method": "parallel",
     }
     instrument = _bond_json()
-    expected = attribute_pnl(instrument, AttributionInputs(**{**inputs, "as_of_t0": AS_OF_T0, "as_of_t1": AS_OF_T1}))
     authored = AttributionInputs(**inputs)
     actual = attribute_pnl(instrument, authored)
     assert (str(actual.t0), str(actual.t1)) == (AS_OF_T0, AS_OF_T1)
-    assert actual.total_pnl == expected.total_pnl
+    assert actual.total_pnl == pytest.approx(TOTAL_PNL, abs=1e-8)
     assert len(attribute_pnl_many(authored, [instrument])) == 1
     assert inputs["as_of_t0"] is opening
     assert inputs["as_of_t1"] is closing
@@ -218,20 +224,20 @@ def test_empty_detail_dataframes_keep_schema_columns() -> None:
         ),
     )
     expected_columns = ["kind", "factor", "sub", "key_a", "key_b", "level", "amount", "currency"]
-    for table in (
-        attr.to_credit_factor_table(),
-        attr.to_carry_detail_table(),
-        attr.to_long_table(),
-    ):
-        assert table.column_names() == expected_columns or table.num_rows > 0, (
-            f"empty detail frame must carry schema columns, got {table.column_names()}"
-        )
+    credit = attr.to_credit_factor_table()
+    carry = attr.to_carry_detail_table()
+    details = attr.to_long_table()
+    for table in (credit, carry, details):
+        assert table.column_names() == expected_columns
+    assert credit.num_rows == 0
+    assert carry.num_rows == 4
+    assert details.num_rows == 4
 
 
 def test_attribute_pnl_typed_inputs_many_and_bridge() -> None:
     """Typed MarketContext / date inputs, the batch table and the scalar bridge."""
     market_t0 = MarketContext.from_json(_market_json(AS_OF_T0))
-    market_t1 = MarketContext.from_json(_market_json(AS_OF_T1, shift=0.002))
+    market_t1 = MarketContext.from_json(_market_json(AS_OF_T1, CLOSING_KNOTS))
     attr = attribute_pnl(
         _bond_json(),
         AttributionInputs(
@@ -257,16 +263,18 @@ def test_attribute_pnl_typed_inputs_many_and_bridge() -> None:
         [_bond_json(), _bond_json()],
     )
     assert len(batch) == 2
-    assert batch[0].total_pnl == pytest.approx(attr.total_pnl)
+    assert attr.total_pnl == pytest.approx(TOTAL_PNL, abs=1e-8)
+    assert [row.total_pnl for row in batch] == pytest.approx([TOTAL_PNL, TOTAL_PNL], abs=1e-8)
     # Full results keep notes and tolerances; the wide table is `compare`.
     assert batch[0].notes == attr.notes
     table_arrow = PnlAttribution.compare(batch)
     assert table_arrow.num_rows == 2
-    assert table_arrow.to_pandas()["total_pnl"].iloc[0] == pytest.approx(attr.total_pnl)
+    assert table_arrow.to_pandas()["total_pnl"].to_list() == pytest.approx([TOTAL_PNL, TOTAL_PNL], abs=1e-8)
 
     bridge = pnl_bridge(_bond_json(), market_t0, market_t1, AS_OF_T0, AS_OF_T1, "USD")
     assert str(bridge.currency) == "USD"
-    assert attr.mark_to_market_pnl == pytest.approx(bridge.amount, rel=1e-9)
+    assert attr.mark_to_market_pnl == pytest.approx(TOTAL_PNL, abs=1e-8)
+    assert bridge.amount == pytest.approx(TOTAL_PNL, abs=1e-8)
 
 
 def test_attribute_return_contribution_dict_entrypoint() -> None:
@@ -298,7 +306,7 @@ def test_attribute_return_contribution_dict_entrypoint() -> None:
     result = attribute_return_contribution(json.loads(json.dumps(spec)))
     # A JSON string spec is accepted like WASM's JsonInput.
     assert attribute_return_contribution(json.dumps(spec)).to_json() == result.to_json()
-    assert attribute_return_contribution(spec).portfolio_return == pytest.approx(result.portfolio_return)
+    assert attribute_return_contribution(spec).portfolio_return == pytest.approx(0.0104)
     assert list(result.to_pandas().columns) == ["id", "weight", "return", "contribution", "active_contribution"]
     assert result.to_polars().columns == ["id", "weight", "return", "contribution", "active_contribution"]
     assert result.to_arrow().column_names() == ["id", "weight", "return", "contribution", "active_contribution"]
@@ -361,8 +369,9 @@ def test_principal_redemption_is_total_return_without_coupon_income(method: obje
     payload = json.loads(result.to_json())
     detail = payload["carry_detail"]
     assert float(detail["coupon_income"]["total"]["amount"]) == 0.0
-    assert result.mark_to_market_pnl + 1_000_000.0 == pytest.approx(result.total_pnl, abs=1e-8)
-    assert 0.0 < result.total_pnl < 1_000.0
+    # One day to $1m redemption on the opening Hagan-West curve.
+    assert result.mark_to_market_pnl == pytest.approx(-999889.8769381096, abs=1e-8)
+    assert result.total_pnl == pytest.approx(110.12306189045388, abs=1e-8)
     assert abs(result.residual) < 0.01
 
 
@@ -396,8 +405,9 @@ def test_deposit_principal_redemption_is_not_coupon_income() -> None:
     )
     payload = json.loads(result.to_json())
     assert float(payload["carry_detail"]["coupon_income"]["total"]["amount"]) == 0.0
-    assert result.mark_to_market_pnl + 1_000_000.0 == pytest.approx(result.total_pnl, abs=1e-8)
-    assert 0.0 < result.total_pnl < 1_000.0
+    # One day to $1m redemption on the opening Hagan-West curve.
+    assert result.mark_to_market_pnl == pytest.approx(-999889.8769381096, abs=1e-8)
+    assert result.total_pnl == pytest.approx(110.12306189045388, abs=1e-8)
     assert abs(result.residual) < 0.01
 
 
@@ -544,51 +554,50 @@ def test_waterfall_steps_chain_from_pv_t0_and_rebuild_buckets() -> None:
         _bond_json(),
         AttributionInputs(
             market_t0=_market(AS_OF_T0),
-            market_t1=_market(AS_OF_T1, shift=0.002),
+            market_t1=_market(AS_OF_T1, CLOSING_KNOTS),
             as_of_t0=AS_OF_T0,
             as_of_t1=AS_OF_T1,
             method={"waterfall": ["carry", "rates_curves"]},
         ),
     )
-    assert attr.rates_curves_pnl != 0.0
-    assert attr.pv_t0 is not None
-    assert attr.pv_t1 is not None
-    assert attr.pv_t1 - attr.pv_t0 == pytest.approx(attr.mark_to_market_pnl, abs=1e-8)
-    cash = attr.total_pnl - attr.mark_to_market_pnl
+    assert attr.pv_t0 == pytest.approx(OPENING_PV, abs=1e-8)
+    assert attr.pv_t1 == pytest.approx(CLOSING_PV, abs=1e-8)
+    assert attr.mark_to_market_pnl == pytest.approx(TOTAL_PNL, abs=1e-8)
+    assert attr.total_pnl == pytest.approx(TOTAL_PNL, abs=1e-8)
+    assert attr.rates_curves_pnl == pytest.approx(WATERFALL_RATES, abs=1e-8)
+    assert attr.carry == pytest.approx(CARRY, abs=1e-8)
+    assert attr.residual == pytest.approx(0.0, abs=1e-8)
 
     steps = attr.to_waterfall_steps_table().to_pandas()
     assert list(steps.columns) == ["step_index", "factor", "pv_before", "pv_after", "step_pnl", "currency"]
     assert list(steps["factor"]) == ["carry", "rates_curves"]
     assert list(steps["step_index"]) == [0, 1]
-    assert steps["pv_before"].iloc[0] == pytest.approx(attr.pv_t0, abs=1e-8)
-    assert steps["pv_after"].iloc[0] == pytest.approx(steps["pv_before"].iloc[1], abs=1e-8)
-    assert (steps["pv_after"] - steps["pv_before"]).to_numpy() == pytest.approx(steps["step_pnl"].to_numpy(), abs=1e-8)
-    assert steps["step_pnl"].iloc[0] + cash == pytest.approx(attr.carry, abs=1e-8)
-    assert steps["step_pnl"].iloc[1] == pytest.approx(attr.rates_curves_pnl, abs=1e-8)
-    assert steps["pv_after"].iloc[1] + attr.residual == pytest.approx(attr.pv_t1, abs=1e-6)
+    assert steps["pv_before"].to_list() == pytest.approx([OPENING_PV, ROLLED_PV], abs=1e-8)
+    assert steps["pv_after"].to_list() == pytest.approx([ROLLED_PV, CLOSING_PV], abs=1e-8)
+    assert steps["step_pnl"].to_list() == pytest.approx([CARRY, WATERFALL_RATES], abs=1e-8)
 
     raw = attr.waterfall_steps
     assert [step["factor"] for step in raw] == ["carry", "rates_curves"]
-    assert float(raw[1]["step_pnl"]["amount"]) == pytest.approx(attr.rates_curves_pnl, abs=1e-8)
+    assert float(raw[1]["step_pnl"]["amount"]) == pytest.approx(WATERFALL_RATES, abs=1e-8)
     assert attr.sensitivity_steps == []
     assert attr.to_sensitivity_steps_table().num_rows == 0
 
     wide = attr.to_pandas()
-    assert wide["pv_t0"].iloc[0] == pytest.approx(attr.pv_t0)
-    assert wide["pv_t1"].iloc[0] == pytest.approx(attr.pv_t1)
+    assert wide["pv_t0"].iloc[0] == pytest.approx(OPENING_PV, abs=1e-8)
+    assert wide["pv_t1"].iloc[0] == pytest.approx(CLOSING_PV, abs=1e-8)
 
     restored = PnlAttribution.from_json(attr.to_json())
     assert restored.waterfall_steps == raw
-    assert restored.pv_t0 == attr.pv_t0
+    assert restored.pv_t0 == pytest.approx(OPENING_PV, abs=1e-8)
 
 
 def test_taylor_sensitivity_steps_rebuild_rates_bucket() -> None:
-    """Per-tenor sensitivity × observed move reproduces the Taylor rates P&L."""
+    """Each bucket and Taylor component matches a separate numerical reference."""
     attr = attribute_pnl(
         _bond_json(),
         AttributionInputs(
             market_t0=_market(AS_OF_T0),
-            market_t1=_market(AS_OF_T1, shift=0.002),
+            market_t1=_market(AS_OF_T1, CLOSING_KNOTS),
             as_of_t0=AS_OF_T0,
             as_of_t1=AS_OF_T1,
             method={"taylor": {"include_gamma": True}},
@@ -616,17 +625,51 @@ def test_taylor_sensitivity_steps_rebuild_rates_bucket() -> None:
     assert len(factor_rows) == 1
     assert len(bucket_rows) == 11
     assert set(bucket_rows["move_unit"]) == {"basis_point"}
-    explained = factor_rows["explained_pnl"].iloc[0]
-    gamma = factor_rows["gamma_pnl"].iloc[0]
-    assert (bucket_rows["sensitivity"] * bucket_rows["market_move"]).sum() == pytest.approx(explained, rel=1e-9)
+    # Same independent DCF on the rolled opening curve. Symmetric 1 bp
+    # triangular shocks, continuous zero moves in bp, directional gamma
+    # scaled to a 1 bp maximum move. Gamma magnifies PV roundoff.
+    assert bucket_rows["tenor_years"].to_list() == [0.25, 0.5, 1, 2, 3, 5, 7, 10, 15, 20, 30]
+    assert bucket_rows["sensitivity"].to_list() == pytest.approx(
+        [
+            -0.03311109458164069,
+            -1.1885599581413993,
+            -4.172154985110468,
+            -9.1565948485047,
+            -186.9962678920757,
+            -173.89049512197775,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        ],
+        abs=1e-8,
+    )
+    assert bucket_rows["market_move"].to_list() == pytest.approx(
+        [
+            48.34183814348275,
+            40.8236755172014,
+            20.81440670872618,
+            10.836043455216533,
+            7.535687061554208,
+            4.975007126605615,
+            3.8988450182949426,
+            3.0840159887976166,
+            2.4438432927324074,
+            2.1237569446998026,
+            1.803670596667198,
+        ],
+        abs=1e-10,
+    )
+    assert factor_rows["explained_pnl"].iloc[0] == pytest.approx(-2510.4360366251175, abs=1e-7)
+    assert factor_rows["gamma_pnl"].iloc[0] == pytest.approx(3.092958528836396, abs=1e-6)
     assert bucket_rows["explained_pnl"].isna().all()
-    assert explained + gamma == pytest.approx(attr.rates_curves_pnl, rel=1e-9, abs=1e-8)
+    assert attr.rates_curves_pnl == pytest.approx(-2507.343078096281, abs=1e-6)
 
-    # Theta is isolated by a reprice at the T1 date on the T0 market.
     theta = frame[frame["factor"] == "Theta"].iloc[0]
-    cash = attr.total_pnl - attr.mark_to_market_pnl
-    assert theta["repriced_pv"] - attr.pv_t0 + cash == pytest.approx(theta["explained_pnl"], abs=1e-6)
-    assert theta["explained_pnl"] == pytest.approx(attr.carry, abs=1e-8)
+    assert theta["repriced_pv"] == pytest.approx(ROLLED_PV, abs=1e-8)
+    assert theta["explained_pnl"] == pytest.approx(CARRY, abs=1e-8)
+    assert attr.carry == pytest.approx(CARRY, abs=1e-8)
 
     raw = attr.sensitivity_steps
     rates_raw = next(step for step in raw if step["factor"].startswith("Rates:"))
@@ -637,7 +680,7 @@ def test_taylor_sensitivity_steps_rebuild_rates_bucket() -> None:
 
 def test_typed_attribution_reuses_snapshots_in_single_and_batch_calls() -> None:
     opening = MarketContext.from_json(_market_json(AS_OF_T0))
-    closing = MarketContext.from_json(_market_json(AS_OF_T1, shift=0.002))
+    closing = MarketContext.from_json(_market_json(AS_OF_T1, CLOSING_KNOTS))
     instrument = _bond_json()
     wire = {
         "market_t0": opening,
@@ -663,30 +706,24 @@ def test_typed_attribution_reuses_snapshots_in_single_and_batch_calls() -> None:
 
 def test_attribution_inputs_json_and_pickle_preserve_snapshots() -> None:
     opening = MarketContext.from_json(_market_json(AS_OF_T0))
-    closing = MarketContext.from_json(_market_json(AS_OF_T1, shift=0.002))
+    closing = MarketContext.from_json(_market_json(AS_OF_T1, CLOSING_KNOTS))
     inputs = AttributionInputs(opening, closing, AS_OF_T0, AS_OF_T1, "parallel")
     wire = inputs.to_json()
     restored = AttributionInputs.from_json(wire)
     assert restored.to_json() == wire
     unpickled = pickle.loads(pickle.dumps(inputs))  # noqa: S301
     assert unpickled.to_json() == wire
-    assert attribute_pnl(_bond_json(), restored).total_pnl == pytest.approx(
-        attribute_pnl(_bond_json(), inputs).total_pnl
-    )
+    for snapshot in (inputs, restored, unpickled):
+        assert attribute_pnl(_bond_json(), snapshot).total_pnl == pytest.approx(TOTAL_PNL, abs=1e-8)
     with pytest.raises(ValueError, match="unknown field"):
         AttributionInputs.from_json(json.dumps(dict(json.loads(wire), unexpected=True)))
 
 
-def test_attribution_inputs_capture_native_markets_without_json(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_attribution_inputs_capture_native_markets_without_json() -> None:
     opening = _market(AS_OF_T0)
-    closing = _market(AS_OF_T1, shift=0.002)
+    closing = _market(AS_OF_T1, CLOSING_KNOTS)
 
-    def unexpected_json(*_args: object, **_kwargs: object) -> None:
-        pytest.fail("Capturing native market snapshots should not use Python JSON")
-
-    with monkeypatch.context() as patch:
-        patch.setattr(json, "loads", unexpected_json)
-        patch.setattr(json, "dumps", unexpected_json)
+    with Profile() as calls:
         inputs = AttributionInputs(
             opening,
             closing,
@@ -699,6 +736,9 @@ def test_attribution_inputs_capture_native_markets_without_json(monkeypatch: pyt
         with pytest.raises(ValueError, match=r"unknown field.*unexpected"):
             AttributionInputs(opening, closing, AS_OF_T0, AS_OF_T1, "parallel", unexpected=True)
 
+    called = {entry.code for entry in calls.getstats()}
+    assert json.dumps.__code__ not in called
+    assert json.loads.__code__ not in called
     assert inputs.market_t0.to_json() == opening.to_json()
     assert inputs.market_t1.to_json() == closing.to_json()
     assert inputs.full_cross_attribution

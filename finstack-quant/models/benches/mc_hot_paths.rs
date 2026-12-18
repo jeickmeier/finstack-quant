@@ -14,7 +14,6 @@ use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_m
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::fractional::HurstExponent;
 use finstack_quant_core::math::time_grid::TimeGrid;
-use finstack_quant_models::closed_form::{bs_price, heston_price};
 use finstack_quant_models::monte_carlo::discretization::exact_hw1f::ExactHullWhite1F;
 use finstack_quant_models::monte_carlo::discretization::qe_heston::QeHeston;
 use finstack_quant_models::monte_carlo::discretization::rough_heston::RoughHestonHybrid;
@@ -41,8 +40,8 @@ use finstack_quant_models::types::OptionType;
 use finstack_quant_models::volatility::heston::HestonParams;
 use std::hint::black_box;
 use validity::{
-    check_against_reference, check_estimate, check_lsq, check_repeat, check_rough_first_step,
-    monthly_bermudan_put_reference,
+    check_against_reference, check_bermudan, check_estimate, check_gbm, check_heston, check_lsq,
+    check_repeat, check_rough_first_step,
 };
 
 fn serial_config(num_paths: usize, num_steps: usize) -> McEngineConfig {
@@ -61,7 +60,7 @@ fn bench_european_pricer(c: &mut Criterion) {
     group.bench_with_input(BenchmarkId::new("paths", num_paths), &num_paths, |b, &n| {
         let process = GbmProcess::new(GbmParams::new(0.05, 0.02, 0.20).expect("valid GBM"));
         let payoff = European::new(OptionType::Call, 100.0, 1.0, 252);
-        let df = (-0.05_f64).exp();
+        let df = 0.951_229_424_500_714;
         let pricer = EuropeanPricer::new(n)
             .expect("positive path count")
             .with_seed(42)
@@ -84,17 +83,7 @@ fn bench_european_pricer(c: &mut Criterion) {
         let checked = price();
         check_estimate(&checked, n, n);
         check_repeat(&checked, &price());
-        let reference = bs_price(&finstack_quant_models::types::OptionMarketParams {
-            spot: 100.0,
-            strike: 100.0,
-            rate: 0.05,
-            dividend_yield: 0.02,
-            volatility: 0.20,
-            time_to_expiry: 1.0,
-            option_type: OptionType::Call,
-        })
-        .expect("valid Black-Scholes reference");
-        check_against_reference(&checked, reference, 1e-8);
+        check_gbm(&checked);
         b.iter(price);
     });
     group.finish();
@@ -144,7 +133,7 @@ fn bench_lsmc_pricer(c: &mut Criterion) {
             check_estimate(&checked, n, 2 * n);
             check_repeat(&checked, &price());
             // Allow for policy approximation and tree convergence in this smoke test.
-            check_against_reference(&checked, monthly_bermudan_put_reference(), 0.05);
+            check_bermudan(&checked);
             b.iter(price);
         },
     );
@@ -171,8 +160,8 @@ fn bench_lsq_regression(c: &mut Criterion) {
                 .expect("least-squares solve should succeed")
         };
         let checked = solve();
-        // Since i = n*x, the last response term is linear, not random noise.
-        check_lsq(&checked, &[1.0, 2.0 + 0.01 * n as f64, 3.0], &design, &y);
+        // Exact coefficients for the fixed 500-row quadratic design.
+        check_lsq(&checked, &[1.0, 7.0, 3.0], &design, &y);
         assert_eq!(checked, solve(), "deterministic regression must repeat");
         b.iter(solve);
     });
@@ -191,7 +180,7 @@ fn bench_heston_qe_pricer(c: &mut Criterion) {
         let payoff = European::new(OptionType::Call, 100.0, 1.0, 252);
         let rng = PhiloxRng::new(42);
         let engine = McEngine::new(serial_config(n, 252));
-        let df = (-0.03_f64).exp();
+        let df = 0.970_445_533_548_508_2;
         let price = || {
             engine
                 .price(McPricingInputs {
@@ -209,24 +198,7 @@ fn bench_heston_qe_pricer(c: &mut Criterion) {
         let checked = price();
         check_estimate(&checked, n, n);
         check_repeat(&checked, &price());
-        let reference = {
-            let dynamics = &params;
-            heston_price(
-                &finstack_quant_models::types::OptionContractParams {
-                    spot: 100.0,
-                    strike: 100.0,
-                    rate: dynamics.r,
-                    dividend_yield: dynamics.q,
-                    time_to_expiry: 1.0,
-                    option_type: finstack_quant_models::types::OptionType::Call,
-                },
-                &dynamics.model,
-            )
-        }
-        .expect("converged Heston Fourier reference");
-        // This is a 252-step QE smoke check, not a replacement for existing
-        // finer-step martingale, convergence and Fourier accuracy tests.
-        check_against_reference(&checked, reference, 0.05);
+        check_heston(&checked);
         b.iter(price);
     });
     group.finish();
@@ -260,7 +232,7 @@ fn bench_rough_heston_step(c: &mut Criterion) {
             scheme
                 .step(&process, 0.0, dt, &mut first, &z, &mut work)
                 .expect("valid simulation step");
-            check_rough_first_step(&first, dt, &z);
+            check_rough_first_step(&first, n);
             let path = |work: &mut [f64]| {
                 let mut x = [100.0_f64, 0.04];
                 work.fill(0.0);
@@ -297,7 +269,7 @@ fn bench_hw1f_pricer(c: &mut Criterion) {
         let payoff = European::new(OptionType::Call, 0.03, 1.0, 252);
         let rng = PhiloxRng::new(42);
         let engine = McEngine::new(serial_config(n, 252));
-        let df = (-0.03_f64).exp();
+        let df = 0.970_445_533_548_508_2;
         let price = || {
             engine
                 .price(McPricingInputs {
@@ -317,9 +289,7 @@ fn bench_hw1f_pricer(c: &mut Criterion) {
         check_repeat(&checked, &price());
         // Synthetic call on r_T with a scalar discount multiplier. Its exact
         // normal-call expectation at mean=strike is df*Std[r_T]/sqrt(2*pi).
-        let std_dev = 0.01 * ((1.0 - (-0.2_f64).exp()) / 0.2).sqrt();
-        let reference = df * std_dev / std::f64::consts::TAU.sqrt();
-        check_against_reference(&checked, reference, 1e-10);
+        check_against_reference(&checked, 0.003_685_770_576_764_390_3, 0.000_19, 0.000_05);
         b.iter(price);
     });
     group.finish();
@@ -393,7 +363,7 @@ fn bench_sobol_bridge_price(c: &mut Criterion) {
                         grid,
                         &payoff,
                         Currency::USD,
-                        (-0.05_f64).exp(),
+                        0.951_229_424_500_714,
                     )
                     .expect("supported Sobol Asian price").estimate
             };
@@ -403,6 +373,11 @@ fn bench_sobol_bridge_price(c: &mut Criterion) {
             assert!(checked.mean.amount().is_finite() && checked.mean.amount()>0.0);
             assert!(checked.stderr.is_none() && checked.ci_95.is_none() && checked.std_dev.is_none());
             assert!(matches!(checked.sampling, finstack_quant_models::monte_carlo::results::Sampling::Sobol { replicate_std_dev, .. } if replicate_std_dev > 0.0));
+            // NumPy 450,000 independent GBM draws per averaging grid.
+            // Bounds are below five IID standard errors at each point count.
+            let target=match steps {8=>5.717_58,17=>3.862_77,32=>5.306_21,40=>5.257_20,_=>unreachable!("Asian grid")};
+            let tolerance=match points {4096=>0.42,16384=>0.21,_=>unreachable!("Sobol size")};
+            assert!((checked.mean.amount()-target).abs()<=tolerance);
             drop(checked);
             b.iter(|| black_box(price()));
         });

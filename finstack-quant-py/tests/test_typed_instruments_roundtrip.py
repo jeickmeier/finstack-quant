@@ -81,19 +81,27 @@ def test_public_from_json_runtime_docs_describe_shared_contract(name: str, type_
 
 
 @pytest.mark.parametrize(("name", "factory"), ALL_TYPED)
-def test_typed_instance_is_accepted_by_price_instrument_dispatch(name: str, factory: Callable[[], Any]) -> None:
-    """Assert the dispatch layer accepts native instrument types.
-
-    Market errors are fine, but a ``TypeError`` from
-    ``extract_instrument`` is not.
-    """
+def test_empty_market_identifies_the_missing_input(name: str, factory: Callable[[], Any]) -> None:
+    """Both dispatch paths must report the fixture's actual missing dependency."""
+    expected = {
+        "RevolvingCredit": (KeyError, "USD-SOFR-3M"),
+        "InterestRateSwap": (KeyError, "USD-OIS"),
+        "Swaption": (RuntimeError, "Curve not found: USD-OIS"),
+        "CapFloor": (KeyError, "USD-SOFR-3M"),
+        "CreditDefaultSwap": (KeyError, "USD-OIS"),
+        "CdsIndex": (KeyError, "USD-OIS"),
+        "FxForward": (KeyError, "USD-OIS"),
+        "FxOption": (KeyError, "fx_matrix"),
+        "EquityOption": (RuntimeError, "Curve not found: USD-OIS"),
+        "CdsTranche": (KeyError, "USD-OIS"),
+        "ConvertibleBond": (RuntimeError, "Requested item not found: ACME"),
+        "StructuredCredit": (KeyError, "USD-SOFR-DISC"),
+    }
+    error, message = expected[name]
     instance = factory()
-    try:
-        instruments.price_instrument(instance, MarketContext(), "2024-01-01", "default")
-    except TypeError as exc:  # pragma: no cover - dispatch regression
-        pytest.fail(f"typed {name} rejected by dispatch: {exc}")
-    except (KeyError, RuntimeError):
-        pass  # empty market: expected downstream failure, dispatch worked
+    for trade in (instance, json.loads(instance.to_json())):
+        with pytest.raises(error, match=message):
+            instruments.price_instrument(trade, MarketContext(), "2024-01-01", "default")
 
 
 @pytest.mark.parametrize(

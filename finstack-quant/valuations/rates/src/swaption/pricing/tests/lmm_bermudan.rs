@@ -45,15 +45,10 @@ fn test_swap_rate_computation() {
     let taus = vec![1.0, 1.0, 1.0];
     let (sr, ann) = compute_swap_rate_and_annuity(&forwards, &taus, 0, 3);
 
-    // Annuity = τ_0 df_1 + τ_1 df_2 + τ_2 df_3
-    let df1 = 1.0 / 1.03;
-    let df2 = df1 / 1.035;
-    let df3 = df2 / 1.04;
-    let expected_ann = df1 + df2 + df3;
-    assert!((ann - expected_ann).abs() < 1e-10);
-
-    let expected_sr = (1.0 - df3) / expected_ann;
-    assert!((sr - expected_sr).abs() < 1e-10);
+    // Offline single-curve bootstrap, 2026-12-16. Annual unit
+    // accruals, annuity per USD and decimal fixed par rate.
+    assert!((ann - 2.810879847604204).abs() < 1e-10);
+    assert!((sr - 0.034877422667180046).abs() < 1e-10);
 }
 
 #[test]
@@ -221,7 +216,7 @@ fn lmm_rejects_exercise_between_tenor_starts() {
                 discount_factor_terminal: 0.9,
                 currency: Currency::USD,
             },
-            &test_config(2, false, false),
+            &crate::swaption::lmm_bermudan_mc_config(),
         ),
         "must coincide with tenor starts",
     );
@@ -232,15 +227,8 @@ fn test_bermudan_price_positive() {
     let params = test_lmm_params();
     let exercise_times = vec![1.0, 2.0, 3.0];
     let strike = 0.025; // ITM payer swaption (forwards ~3-3.6%)
-    let df_terminal = (-0.03 * 4.0_f64).exp();
-    let config = Hw1fMcConfig {
-        num_paths: 2500,
-        seed: 123,
-        basis_degree: 2,
-        antithetic: true,
-        min_steps_between_events: 4,
-        oos_lsmc: false,
-    };
+    let df_terminal = 0.886_920_436_717_157_5;
+    let config = crate::swaption::lmm_bermudan_mc_config();
 
     let result = price_bermudan_lmm(
         &params,
@@ -270,7 +258,7 @@ fn test_bermudan_price_positive() {
 #[test]
 fn lmm_default_estimate_matches_independent_bermudan_reference() {
     let params = test_lmm_params();
-    let df_terminal = (-0.03 * 4.0_f64).exp();
+    let df_terminal = 0.886_920_436_717_157_5;
     let estimate = price_bermudan_lmm(
         &params,
         &[1.0, 2.0, 3.0],
@@ -295,15 +283,8 @@ fn test_bermudan_geq_european() {
     // Bermudan (3 exercise dates) should be >= European (1 exercise date)
     let params = test_lmm_params();
     let strike = 0.030;
-    let df_terminal = (-0.03 * 4.0_f64).exp();
-    let config = Hw1fMcConfig {
-        num_paths: 5000,
-        seed: 42,
-        basis_degree: 2,
-        antithetic: true,
-        min_steps_between_events: 4,
-        oos_lsmc: false,
-    };
+    let df_terminal = 0.886_920_436_717_157_5;
+    let config = crate::swaption::lmm_bermudan_mc_config();
 
     let european = price_bermudan_lmm(
         &params,
@@ -351,7 +332,7 @@ fn test_bermudan_oos_lsmc_uses_pricing_half() {
     let params = test_lmm_params();
     let exercise_times = vec![1.0, 2.0, 3.0];
     let strike = 0.025;
-    let df_terminal = (-0.03 * 4.0_f64).exp();
+    let df_terminal = 0.886_920_436_717_157_5;
     let base = Hw1fMcConfig {
         num_paths: 8_000,
         seed: 123,
@@ -408,7 +389,7 @@ fn test_bermudan_oos_lsmc_uses_pricing_half() {
 #[test]
 fn sparse_itm_date_retains_continuation_without_lookahead_bias() {
     let params = test_lmm_params();
-    let df_terminal = (-0.03 * 4.0_f64).exp();
+    let df_terminal = 0.886_920_436_717_157_5;
     let config = Hw1fMcConfig {
         num_paths: 12,
         seed: 99,
@@ -492,19 +473,87 @@ fn capture_observes_actual_lmm_forward_curves_and_exercise() {
     assert_eq!(estimate.stderr, plain.stderr);
     let paths = result.unwrap().paths.unwrap();
     assert_eq!(paths.paths.len(), 64);
-    for path in paths.paths {
+    // Independent terminal-bond ratio estimator, 2026-12-16. Seed 7,
+    // monthly predictor-corrector, 64 antithetic pairs with odd pairs
+    // held out, NumPy SVD fit on [1,S,A,S²,S·A]. Entries are exercise
+    // time, physical exercise value and discounted USD path PV.
+    let references = [
+        (1.0, 15520.28035728254, 15286.89831091957),
+        (1.0, 33908.63728270001, 34050.41735450563),
+        (1.0, 2866.32804275471, 2786.51724685001),
+        (1.0, 50359.26071971928, 51467.8208234409),
+        (1.0, 4547.69820075908, 4428.73242069225),
+        (1.0, 47948.14093666876, 48876.28506313553),
+        (1.0, 29644.77609153474, 29634.19011780503),
+        (1.0, 19330.16761773594, 19115.58662217654),
+        (1.0, 20523.28201249451, 20320.70008069778),
+        (1.0, 28357.25691802104, 28308.78470272955),
+        (1.0, 49000.17369485468, 50008.83759001265),
+        (1.0, 3801.98916842716, 3699.52080661524),
+        (1.0, 37930.88724374963, 38253.79316411842),
+        (1.0, 12145.56814010709, 11920.78636987455),
+        (1.0, 18819.76873996342, 18601.07113023863),
+        (1.0, 30210.47252988078, 30217.48244417683),
+        (1.0, 4622.19066564296, 4501.52305474619),
+        (1.0, 47822.03053045455, 48742.72032058017),
+        (1.0, 10152.49072433157, 9944.17744276127),
+        (1.0, 40421.39699856223, 40873.21230835758),
+        (1.0, 19731.55427085038, 19520.10415346955),
+        (1.0, 29203.09643881385, 29180.04405886896),
+        (1.0, 45341.12819615629, 46090.19496598111),
+        (1.0, 6416.85381865343, 6260.96994663839),
+        (1.0, 28518.88538773718, 28475.2721612613),
+        (1.0, 20367.8103931728, 20163.29836710173),
+        (1.0, 34328.75248156954, 34488.67905374378),
+        (1.0, 15159.99985231112, 14926.06986957271),
+        (1.0, 44703.81208748347, 45412.06635919613),
+        (1.0, 6883.50862426762, 6719.44052936234),
+        (1.0, 30835.4102350382, 30862.85971137099),
+        (1.0, 18255.71383773345, 18032.98803652441),
+        (1.0, 21503.4522847913, 21313.55908304501),
+        (1.0, 27347.05107110691, 27270.56859030877),
+        (1.0, 14715.05905560689, 14481.68996053753),
+        (1.0, 34849.78032994373, 35030.34274759549),
+        (1.0, 30568.15005816995, 30587.75723923141),
+        (1.0, 18476.57928666933, 18254.81611736781),
+        (1.0, 24148.77129208061, 24001.62796518189),
+        (1.0, 24611.47074123291, 24472.53838428787),
+        (1.0, 10196.75846820658, 9988.29677636102),
+        (1.0, 40407.900525615, 40857.3301832759),
+        (1.0, 29767.1704032054, 29761.15792759103),
+        (1.0, 19208.50831594628, 18992.4178967662),
+        (1.0, 2022.41890185539, 1964.36534255785),
+        (1.0, 51578.33427083863, 52784.76672295712),
+        (1.0, 18652.97272147074, 18433.05023512567),
+        (1.0, 30397.32185804256, 30410.28873293087),
+        (1.0, 16862.60970196533, 16631.94289586517),
+        (1.0, 32372.82349485175, 32456.07248888103),
+        (1.0, 28845.83191654997, 28813.38535553507),
+        (1.0, 20110.31656252611, 19901.93113800068),
+        (1.0, 19620.16132668364, 19407.76067461642),
+        (1.0, 29321.32110360792, 29301.64161711243),
+        (1.0, 25518.41983655692, 25398.99534234565),
+        (1.0, 23245.53427699559, 23081.61431154288),
+        (1.0, 28469.77967589092, 28426.24659231429),
+        (1.0, 20449.61866879951, 20245.04425942716),
+        (1.0, 29098.44505268963, 29072.15668494757),
+        (1.0, 19827.40297470031, 19616.9567351999),
+        (1.0, 18899.11432917034, 18680.82076989322),
+        (1.0, 30110.9950270357, 30115.21515346663),
+        (3.0, 1304.11941991297, 1204.6211346851),
+        (1.0, 56499.85862257161, 58129.6889078766),
+    ];
+    assert_eq!(paths.paths.len(), references.len());
+    for (path, (time, exercise, pv)) in paths.paths.into_iter().zip(references) {
         assert_eq!(
             path.state(0, params.num_forwards),
             Some(params.initial_forwards.as_slice())
         );
         let last = path.events.last().unwrap();
         assert_eq!(path.times.last(), Some(&last.time));
-        if last.kind == "exercise" {
-            let forwards = path.state(last.step, params.num_forwards).unwrap();
-            let bond = pathwise_terminal_numeraire(forwards, &params, last.time);
-            assert!((last.exercise.unwrap() / bond * 0.9 - path.pv).abs() < 1e-8);
-        } else {
-            assert_eq!(last.kind, "expire");
-        }
+        assert_eq!(last.time, time);
+        assert_eq!(last.kind, "exercise");
+        assert!((last.exercise.unwrap() - exercise).abs() < 1e-8);
+        assert!((path.pv - pv).abs() < 1e-8);
     }
 }

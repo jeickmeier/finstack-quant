@@ -87,9 +87,24 @@ mod tests {
             .day_count(DayCount::Act360)
             .knots([
                 (0.0, 1.0),
-                (1.0, (-rate).exp()),
-                (5.0, (-rate * 5.0).exp()),
-                (10.0, (-rate * 10.0).exp()),
+                (
+                    1.0,
+                    finstack_quant_core::math::Compounding::Continuous
+                        .df_from_rate(rate, 1.0)
+                        .expect("continuous zero rate"),
+                ),
+                (
+                    5.0,
+                    finstack_quant_core::math::Compounding::Continuous
+                        .df_from_rate(rate, 5.0)
+                        .expect("continuous zero rate"),
+                ),
+                (
+                    10.0,
+                    finstack_quant_core::math::Compounding::Continuous
+                        .df_from_rate(rate, 10.0)
+                        .expect("continuous zero rate"),
+                ),
             ])
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)

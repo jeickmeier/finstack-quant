@@ -106,7 +106,6 @@ mod tests {
         MarketScalar, ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
     };
     use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
-    use finstack_quant_core::math::interp::InterpStyle;
     use time::Month;
 
     fn d(year: i32, month: Month, day: u8) -> Date {
@@ -114,14 +113,8 @@ mod tests {
     }
 
     fn simm_market(as_of: Date) -> MarketContext {
-        let disc = DiscountCurve::builder("USD-OIS")
-            .base_date(as_of)
-            .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (2.0, (-0.04 * 2.0_f64).exp())])
-            .interp(InterpStyle::LogLinear)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .expect("discount curve");
+        let disc =
+            DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).expect("discount curve");
         let fwd = ForwardCurve::from_discount_curve(
             "USD-SOFR-3M",
             &disc,
@@ -160,12 +153,13 @@ mod tests {
         let live_sens = trs
             .simm_sensitivities(&simm_market(live_as_of), live_as_of)
             .expect("live simm");
-        let eq_delta = live_sens.equity_delta.get("SPX").copied().unwrap_or(0.0);
-        assert!(
-            (eq_delta - trs.notional.amount() * 0.01 * (105.0 / 100.0)).abs()
-                < 1e-4 * trs.notional.amount(),
-            "unexpected live equity SIMM delta: {eq_delta}"
-        );
+        let eq_delta = live_sens
+            .equity_delta
+            .get("SPX")
+            .expect("live SPX exposure");
+        // 50,000 index units with a 1.05 point move. Allow USD 500 for
+        // settlement timing, one basis point of the USD 5m notional.
+        assert!((*eq_delta - 52_500.0).abs() < 500.0, "SPX delta {eq_delta}");
         assert!(
             !live_sens.ir_delta.is_empty(),
             "live TRS should emit IR delta"

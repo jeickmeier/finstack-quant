@@ -23,7 +23,7 @@ def test_twrr_modified_dietz_binding_matches_gips_example() -> None:
     }
 
     assert twrr_modified_dietz(period) == pytest.approx(
-        -500_000.0 / 10_600_000.0,
+        -0.04716981132075472,
         abs=1e-12,
     )
 

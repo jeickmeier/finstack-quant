@@ -1113,8 +1113,8 @@ class MarketContext:
         >>> fx.set_quotes([("EUR", "USD", 1.1)])
         >>> ctx = MarketContext().insert_fx(fx)
         >>> converted = ctx.convert_money(Money(100.0, "EUR"), "USD", "2025-01-02", "cashflow_date")
-        >>> (round(converted.amount.amount, 6), converted.rate.triangulated)
-        (110.0, False)
+        >>> assert abs(converted.amount.amount - 110.0) < 1e-12
+        >>> assert converted.rate.triangulated == False
         >>> ctx.convert_money(Money(5.0, "USD"), "USD", "2025-01-02", "cashflow_date").rate is None
         True
         """

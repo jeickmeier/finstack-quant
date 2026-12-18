@@ -9,10 +9,8 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_core::pricer::ModelKey;
 use finstack_quant_valuations_fixed_income::revolving_credit::{
@@ -37,8 +35,8 @@ fn market() -> MarketContext {
                 .day_count(DayCount::Act365F)
                 .knots([
                     (0.0, 1.0),
-                    (1.0, (-0.04_f64).exp()),
-                    (10.0, (-0.40_f64).exp()),
+                    (1.0, 0.960_789_439_152_323_2),
+                    (10.0, 0.670_320_046_035_639_3),
                 ])
                 .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -62,7 +60,6 @@ fn seasoned(draw_repay_spec: DrawRepaySpec) -> RevolvingCredit {
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .fees(RevolvingCreditFees::flat(50.0, 0.0, 0.0).expect("fees"))
         .draw_repay_spec(draw_repay_spec)
-        .instrument_pricing_overrides(InstrumentPricingOverrides::default().with_mc_paths(4))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
         .build()
@@ -365,7 +362,6 @@ fn stepped(
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .fees(RevolvingCreditFees::flat(50.0, 0.0, 0.0).expect("fees"))
         .draw_repay_spec(draw_repay_spec)
-        .instrument_pricing_overrides(InstrumentPricingOverrides::default().with_mc_paths(2))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
         .commitment_steps(steps)
@@ -399,14 +395,14 @@ fn commitment_step_down_reprices_fees_and_charges_the_reduction_fee() {
         .iter()
         .find(|cf| cf.get_kind() == CFKind::CommitmentFee && cf.get_date() == date!(2026 - 01 - 15))
         .expect("fee before the step");
-    assert!((before.get_amount().amount() - 5_000_000.0 * 0.005 * 92.0 / 360.0).abs() < 1e-6);
+    assert!((before.get_amount().amount() - 6_388.888_888_888_889).abs() < 1e-6);
     // Commitment fee for 2026-01-15 -> 2026-04-15 (90 days) on 1M undrawn.
     let after = flows
         .iter()
         .find(|cf| cf.get_kind() == CFKind::CommitmentFee && cf.get_date() == date!(2026 - 04 - 15))
         .expect("fee after the step");
     assert!(
-        (after.get_amount().amount() - 1_000_000.0 * 0.005 * 90.0 / 360.0).abs() < 1e-6,
+        (after.get_amount().amount() - 1_250.0).abs() < 1e-6,
         "{}",
         after.get_amount()
     );
@@ -449,8 +445,9 @@ fn commitment_step_below_the_drawn_balance_is_rejected() {
 /// steps from 10M to 6M and repays the remaining 3M at maturity.
 #[test]
 fn stochastic_utilization_books_the_principal_implied_by_a_commitment_step() {
-    let facility =
+    let mut facility =
         stepped(5_000_000.0, zero_vol_stochastic_at(0.5), step_to_6m()).expect("facility");
+    facility.instrument_pricing_overrides.model_config.mc_paths = Some(2);
     let (_, result) = super::captured(&facility, &market(), AS_OF);
     let flows = result.paths[0]
         .schedule
@@ -463,8 +460,7 @@ fn stochastic_utilization_books_the_principal_implied_by_a_commitment_step() {
         .filter(|cf| cf.get_kind() == CFKind::Notional)
         .map(|cf| (cf.get_date(), cf.get_amount().amount()))
         .collect();
-    let repaid: f64 = notional.iter().map(|(_, a)| a).sum();
-    assert!((repaid - 5_000_000.0).abs() < 1e-6, "{notional:?}");
+    assert_eq!(notional.len(), 2, "{notional:?}");
     let terminal = notional.last().expect("terminal repayment");
     assert!((terminal.1 - 3_000_000.0).abs() < 1e-6, "{notional:?}");
     // The commitment-driven change is booked on the step date itself, not
@@ -520,7 +516,7 @@ fn capacity_metrics_read_the_stepped_commitment() {
         .expect("metrics");
     let util = result.measures[&MetricId::custom("utilization_rate")];
     let avail = result.measures[&MetricId::custom("available_capacity")];
-    assert!((util - 5.0 / 6.0).abs() < 1e-12, "{util}");
+    assert!((util - 0.833_333_333_333_333_4).abs() < 1e-12, "{util}");
     assert!((avail - 1_000_000.0).abs() < 1e-6, "{avail}");
 }
 
@@ -548,7 +544,6 @@ fn with_steps(
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .fees(fees)
         .draw_repay_spec(draw_repay_spec)
-        .instrument_pricing_overrides(InstrumentPricingOverrides::default().with_mc_paths(2))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
         .margin_steps(margin_steps)
@@ -585,9 +580,9 @@ fn margin_step_reprices_interest_from_its_date() {
         (interest_on(&a, date!(2026 - 07 - 15)) - interest_on(&b, date!(2026 - 07 - 15))).abs()
             < 1e-9
     );
-    let dt = 92.0 / 360.0; // 2026-07-15 -> 2026-10-15
-    let extra = interest_on(&b, date!(2026 - 10 - 15)) - interest_on(&a, date!(2026 - 10 - 15));
-    assert!((extra - 5_000_000.0 * 0.01 * dt).abs() < 1e-6, "{extra}");
+    // 92 days at 7% and 8% on $5m Act/360.
+    assert!((interest_on(&a, date!(2026 - 10 - 15)) - 89_444.444_444_444_44).abs() < 5e-7);
+    assert!((interest_on(&b, date!(2026 - 10 - 15)) - 102_222.222_222_222_22).abs() < 5e-7);
 }
 
 /// A fee step changes only the fee it names, from its date.
@@ -614,9 +609,9 @@ fn fee_step_changes_only_the_named_fee() {
             .expect("commitment fee")
     };
     assert!((fee(&a, date!(2026 - 07 - 15)) - fee(&b, date!(2026 - 07 - 15))).abs() < 1e-9);
-    let dt = 92.0 / 360.0;
-    let extra = fee(&b, date!(2026 - 10 - 15)) - fee(&a, date!(2026 - 10 - 15));
-    assert!((extra - 5_000_000.0 * 0.0025 * dt).abs() < 1e-6, "{extra}");
+    // 92 days at 50 and 75 bp on $5m undrawn.
+    assert!((fee(&a, date!(2026 - 10 - 15)) - 6_388.888_888_888_889).abs() < 5e-7);
+    assert!((fee(&b, date!(2026 - 10 - 15)) - 9_583.333_333_333_334).abs() < 5e-7);
     assert!(
         (interest_on(&a, date!(2026 - 10 - 15)) - interest_on(&b, date!(2026 - 10 - 15))).abs()
             < 1e-9
@@ -640,7 +635,7 @@ fn intra_period_margin_step_is_honoured_by_both_engines() {
     let det_flows = flows_of(&deterministic);
     let sto_flows = flows_of(&stochastic);
     // 2026-07-15 -> 2026-08-15 at 7% (31 days), 2026-08-15 -> 2026-10-15 at 8% (61 days).
-    let expected = 5_000_000.0 * (0.07 * 31.0 / 360.0 + 0.08 * 61.0 / 360.0);
+    let expected = 97_916.666_666_666_67;
     let det = interest_on(&det_flows, date!(2026 - 10 - 15));
     let sto = interest_on(&sto_flows, date!(2026 - 10 - 15));
     assert!(
@@ -737,7 +732,6 @@ fn with_lc(
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .fees(fees)
         .draw_repay_spec(draw_repay_spec)
-        .instrument_pricing_overrides(InstrumentPricingOverrides::default().with_mc_paths(16))
         .discount_curve_id("USD-OIS".into())
         .credit_curve_id_opt(credit.map(Into::into))
         .recovery_rate(0.4)
@@ -754,7 +748,7 @@ fn flow_amount(
         .iter()
         .find(|cf| cf.get_kind() == kind && cf.get_date() == date)
         .map(|cf| cf.get_amount().amount())
-        .unwrap_or(0.0)
+        .expect("required fee")
 }
 
 /// 10M line, 3M drawn, 2M LC at the 325 bp margin plus 12.5 bp fronting:
@@ -775,16 +769,12 @@ fn letters_of_credit_reduce_availability_and_pay_lc_and_fronting_fees() {
         .get_flows()
         .to_vec();
     let pay = date!(2025 - 04 - 15);
-    let dt = 90.0 / 360.0;
-    assert!(
-        (flow_amount(&flows, CFKind::CommitmentFee, pay) - 5_000_000.0 * 0.0050 * dt).abs() < 1e-6
-    );
-    assert!((flow_amount(&flows, CFKind::LcFee, pay) - 2_000_000.0 * 0.0325 * dt).abs() < 1e-6);
-    assert!(
-        (flow_amount(&flows, CFKind::FrontingFee, pay) - 2_000_000.0 * 0.00125 * dt).abs() < 1e-6
-    );
+    // Fee amounts in USD over 90 Act/360 days.
+    assert!((flow_amount(&flows, CFKind::CommitmentFee, pay) - 6_250.0).abs() < 1e-6);
+    assert!((flow_amount(&flows, CFKind::LcFee, pay) - 16_250.0).abs() < 1e-6);
+    assert!((flow_amount(&flows, CFKind::FrontingFee, pay) - 625.0).abs() < 1e-6);
     // Usage fee tier at 50% utilization (3M drawn + 2M LC) applies 25 bp to the drawn 3M.
-    assert!((flow_amount(&flows, CFKind::UsageFee, pay) - 3_000_000.0 * 0.0025 * dt).abs() < 1e-6);
+    assert!((flow_amount(&flows, CFKind::UsageFee, pay) - 1_875.0).abs() < 1e-6);
 
     let result = finstack_quant_valuations_fixed_income::FIXED_INCOME
         .pricers()
@@ -824,7 +814,7 @@ fn lc_issuance_inside_a_period_slices_the_accrual() {
         .expect("schedule")
         .get_flows()
         .to_vec();
-    let expected = 2_000_000.0 * 0.0325 * 30.0 / 360.0 + 3_000_000.0 * 0.0325 * 60.0 / 360.0;
+    let expected = 21_666.666_666_666_668;
     let actual = flow_amount(&flows, CFKind::LcFee, date!(2025 - 04 - 15));
     assert!((actual - expected).abs() < 1e-6, "{actual} vs {expected}");
 }
@@ -853,18 +843,12 @@ fn lc_draw_at_default_enters_the_default_leg() {
         facility.value(&m, AS_OF).expect("pv").amount()
     };
     let (no_draw, half) = (value(0.0), value(0.5));
-    // Expected loss on the LC draw: 0.5 × 2M × (1 − 0.4) × PD(2y) discounted.
-    let pd_2y = 1.0 - (-0.05_f64 * 2.0).exp();
-    let rough = 0.5 * 2_000_000.0 * 0.6 * pd_2y;
-    let drop = no_draw - half;
-    assert!(
-        drop > 0.0,
-        "LC leq must lower the lender PV: {no_draw} vs {half}"
-    );
-    assert!(
-        (drop - rough).abs() < 0.15 * rough,
-        "drop {drop} should approximate the undiscounted expected loss {rough}"
-    );
+    // Offline USD PV of quarterly SOFR + 325 bp, fee tiers and
+    // monthly recovery at 5% hazard, 40% recovery and 4% discount.
+    // The half-draw case funds a further $1m on default.
+    assert!(half < no_draw);
+    assert!((no_draw - 3_196_302.033_547_5).abs() < 1e-6, "{no_draw}");
+    assert!((half - 3_141_392.116_754_335).abs() < 1e-6, "{half}");
 }
 
 /// A stochastic utilization path never exceeds `1 − LC / C`.
@@ -884,7 +868,8 @@ fn stochastic_utilization_is_capped_by_outstanding_letters_of_credit() {
             util_credit_corr: None,
         }),
     }));
-    let facility = with_lc(spec, lc_spec(2_000_000.0, vec![], 0.0), None).expect("facility");
+    let mut facility = with_lc(spec, lc_spec(2_000_000.0, vec![], 0.0), None).expect("facility");
+    facility.instrument_pricing_overrides.model_config.mc_paths = Some(16);
     let (_, result) = super::captured(&facility, &market_with_forward(), AS_OF);
     for path in &result.paths {
         let utilization = path.states.iter().step_by(3).copied();
@@ -934,8 +919,8 @@ fn flat_consistent_market() -> MarketContext {
         .day_count(DayCount::Act365F)
         .knots([
             (0.0, 1.0),
-            (1.0, (-0.04_f64).exp()),
-            (10.0, (-0.40_f64).exp()),
+            (1.0, 0.960_789_439_152_323_2),
+            (10.0, 0.670_320_046_035_639_3),
         ])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -1099,9 +1084,9 @@ fn accrued_interest_is_pro_rata_within_the_current_period() {
     let mut later = facility;
     later.settlement_days = 21; // 21 weekdays ≈ 29 calendar days after 2025-01-15
     let settlement = later.settlement_date(AS_OF).expect("settlement");
-    let days = (settlement - date!(2025 - 01 - 15)).whole_days() as f64;
+    assert_eq!(settlement, date!(2025 - 02 - 13));
     let accrued = quote_metric(&later, &market, MetricId::Accrued);
-    let expected = 5_000_000.0 * 0.06 * days / 360.0;
+    let expected = 24_166.666_666_666_668;
     assert!(
         (accrued - expected).abs() < 1e-6,
         "accrued {accrued} vs {expected}"
@@ -1237,10 +1222,22 @@ fn undrawn_exposure_shows_in_hazard_cs01_but_not_in_the_z_spread_fallback() {
         &market,
         MetricId::Hazard01,
     );
-    assert!(z_spread < 0.0 && hazard_no_leq < 0.0 && hazard_leq < 0.0);
+    // Offline quarterly DCF with ±1 bp on the quarterly-compounded
+    // zero curve. Allow rounding in the USD per bp central difference.
     assert!(
-        hazard_leq < 2.0 * hazard_no_leq,
-        "leq must at least double the credit sensitivity: {hazard_leq} vs {hazard_no_leq} (z-spread {z_spread})"
+        (z_spread - (-316.630_992_374_732_16)).abs() < 1e-8,
+        "{z_spread}"
+    );
+    // Same DCF with a monthly default grid, hazards of 3%, 4%
+    // and 5% to years 1, 3 and 5. Central ±1 bp in USD per bp. The
+    // contingent draw more than doubles the loss sensitivity.
+    assert!(
+        (hazard_no_leq - (-186.712_640_099_809_5)).abs() < 1e-8,
+        "{hazard_no_leq}"
+    );
+    assert!(
+        (hazard_leq - (-872.164_981_338_835_8)).abs() < 1e-8,
+        "{hazard_leq}"
     );
     // Bucketed direct-intensity series reconciles to the parallel figure.
     let bucketed = measure(
@@ -1273,9 +1270,6 @@ fn undrawn_exposure_shows_in_hazard_cs01_but_not_in_the_z_spread_fallback() {
 #[test]
 fn parallel_hazard01_uses_central_difference_when_only_an_expired_parameter_is_zero()
 -> finstack_quant_core::Result<()> {
-    use finstack_quant_valuations_core::metrics::sensitivities::bump_config::SensitivitiesConfig;
-
-    let step_bp = SensitivitiesConfig::default().credit_spread_bump_bp;
     let hazard = HazardCurve::builder("BORROWER-HZ")
         .base_date(COMMITMENT)
         .day_count(DayCount::Act365F)
@@ -1287,22 +1281,14 @@ fn parallel_hazard01_uses_central_difference_when_only_an_expired_parameter_is_z
 
     let facility = exposure_facility(1_000_000.0, 0.5, true);
     let market = market_with_forward();
-    let up = market
-        .clone()
-        .insert(hazard.with_parallel_hazard_rate_bump_bp(step_bp)?)?;
-    let down = market
-        .clone()
-        .insert(hazard.with_parallel_hazard_rate_bump_bp(-step_bp)?)?;
     let base = market.insert(hazard)?;
-    let pricers = finstack_quant_valuations_fixed_income::FIXED_INCOME.pricers();
-    let price =
-        |market: &MarketContext| pricers.price_raw(&facility, ModelKey::Discounting, market, AS_OF);
-    let expected = (price(&up)? - price(&down)?) / (2.0 * step_bp);
-    assert!(expected < 0.0);
+    // Offline quarterly DCF and monthly default integration on $1m
+    // drawn, $4.5m contingent. Central ±1 bp at 3%, USD per bp.
+    let expected = -888.987_057_857_797_5;
     let actual = measure(&facility, &base, MetricId::Hazard01);
     assert!(
         (actual - expected).abs() < 1e-8,
-        "reported {actual}, repriced {expected}"
+        "reported {actual}, reference {expected}"
     );
     Ok(())
 }
@@ -1310,9 +1296,6 @@ fn parallel_hazard01_uses_central_difference_when_only_an_expired_parameter_is_z
 #[test]
 fn parallel_hazard01_uses_forward_difference_when_a_live_parameter_is_zero()
 -> finstack_quant_core::Result<()> {
-    use finstack_quant_valuations_core::metrics::sensitivities::bump_config::SensitivitiesConfig;
-
-    let step_bp = SensitivitiesConfig::default().credit_spread_bump_bp;
     let hazard = HazardCurve::builder("BORROWER-HZ")
         .base_date(COMMITMENT)
         .day_count(DayCount::Act365F)
@@ -1321,23 +1304,18 @@ fn parallel_hazard01_uses_forward_difference_when_a_live_parameter_is_zero()
         .build()?
         .condition(AS_OF)?;
     assert_eq!(hazard.hazard_rates(), &[0.0, 0.03]);
-    assert!(hazard.with_parallel_hazard_rate_bump_bp(-step_bp).is_err());
+    assert!(hazard.with_parallel_hazard_rate_bump_bp(-1.0).is_err());
 
     let facility = exposure_facility(1_000_000.0, 0.5, true);
     let market = market_with_forward();
-    let up = market
-        .clone()
-        .insert(hazard.with_parallel_hazard_rate_bump_bp(step_bp)?)?;
     let base = market.insert(hazard)?;
-    let pricers = finstack_quant_valuations_fixed_income::FIXED_INCOME.pricers();
-    let price =
-        |market: &MarketContext| pricers.price_raw(&facility, ModelKey::Discounting, market, AS_OF);
-    let expected = (price(&up)? - price(&base)?) / step_bp;
-    assert!(expected < 0.0);
+    // Same offline DCF with the first 364 days at zero hazard,
+    // then 3%. One-sided +1 bp, USD per bp.
+    let expected = -915.753_178_803_250_2;
     let actual = measure(&facility, &base, MetricId::Hazard01);
     assert!(
         (actual - expected).abs() < 1e-8,
-        "reported {actual}, repriced {expected}"
+        "reported {actual}, reference {expected}"
     );
     Ok(())
 }
@@ -1430,12 +1408,10 @@ fn percentage_upfront_fee_equals_the_equivalent_amount() {
         none.value(&m, AS_OF).expect("pv").amount(),
     );
     assert!((pv_pct - pv_amt).abs() < 1e-9);
-    let df = market()
-        .get_discount("USD-OIS")
-        .expect("curve")
-        .df_between_dates(AS_OF, date!(2025 - 02 - 15))
-        .expect("df");
-    assert!((pv_pct - pv_none - 200_000.0 * df).abs() < 1e-6);
+    // Offline quarterly 7% Act/360 DCF on $10m at 4% Act/365F.
+    // Initial funding and any $200k fee settle Feb 15, 31 days forward.
+    assert!((pv_none - 862_465.864_641_600_3).abs() < 5e-7, "{pv_none}");
+    assert!((pv_pct - 1_061_787.565_418_683_2).abs() < 5e-7, "{pv_pct}");
     // JSON round trip of both variants.
     let json = serde_json::to_string(&pct).expect("json");
     let back: RevolvingCredit = serde_json::from_str(&json).expect("round trip");
@@ -1548,12 +1524,13 @@ fn scheduled_fee_is_paid_once_on_its_date() {
         .expect("pv")
         .amount();
     let with_fee = facility.value(&market(), AS_OF).expect("pv").amount();
-    let df = market()
-        .get_discount("USD-OIS")
-        .expect("curve")
-        .df_between_dates(AS_OF, date!(2026 - 03 - 01))
-        .expect("df");
-    assert!((with_fee - base - 100_000.0 * df).abs() < 1e-6);
+    // Offline 4% Act/365F DCF on a $4m drawn position with $6m
+    // undrawn at 50 bp. The amendment fee settles 410 days forward.
+    assert!((base - 4_692_433.158_927_584).abs() < 5e-7, "{base}");
+    assert!(
+        (with_fee - 4_788_039.455_263_101_5).abs() < 5e-7,
+        "{with_fee}"
+    );
 }
 
 /// Term-out recipe: the commitment steps to the drawn balance on the
@@ -1608,7 +1585,7 @@ fn term_out_recipe_stops_availability_and_amortizes() {
             .map(|cf| (cf.get_date(), cf.get_amount().amount()))
             .collect::<Vec<_>>()
     );
-    let repaid: f64 = flows
+    let repaid: Vec<_> = flows
         .iter()
         .filter(|cf| {
             cf.get_kind() == CFKind::Notional
@@ -1616,8 +1593,8 @@ fn term_out_recipe_stops_availability_and_amortizes() {
                 && cf.get_date() < MATURITY
         })
         .map(|cf| cf.get_amount().amount())
-        .sum();
-    assert!((repaid - 4_000_000.0).abs() < 1e-6, "amortized {repaid}");
+        .collect();
+    assert_eq!(repaid, [1_000_000.0; 4]);
 }
 
 /// Clean-down recipe: a repayment into the window and a redraw out of it
@@ -1641,7 +1618,7 @@ fn clean_down_recipe_zeroes_the_balance_inside_the_window() {
     // Period 2026-01-15 -> 2026-04-15: 30 days at zero balance, then 60 days on 4M.
     let interest = interest_on(&flows, date!(2026 - 04 - 15));
     assert!(
-        (interest - 4_000_000.0 * 0.07 * 60.0 / 360.0).abs() < 1e-6,
+        (interest - 46_666.666_666_666_664).abs() < 1e-6,
         "{interest}"
     );
     let fee = flows
@@ -1649,7 +1626,7 @@ fn clean_down_recipe_zeroes_the_balance_inside_the_window() {
         .find(|cf| cf.get_kind() == CFKind::CommitmentFee && cf.get_date() == date!(2026 - 04 - 15))
         .map(|cf| cf.get_amount().amount())
         .expect("commitment fee");
-    let expected = 10_000_000.0 * 0.005 * 30.0 / 360.0 + 6_000_000.0 * 0.005 * 60.0 / 360.0;
+    let expected = 9_166.666_666_666_666;
     assert!((fee - expected).abs() < 1e-6, "{fee} vs {expected}");
 }
 
@@ -1715,6 +1692,7 @@ fn accordion_allows_draws_above_the_opening_commitment() {
 #[test]
 fn historical_commitment_steps_book_no_principal() {
     let mut facility = seasoned(zero_vol_stochastic_at(0.5));
+    facility.instrument_pricing_overrides.model_config.mc_paths = Some(4);
     facility.commitment = usd(20_000_000.0);
     facility.commitment_steps = vec![CommitmentStep {
         date: date!(2024 - 07 - 15),

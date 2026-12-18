@@ -92,9 +92,7 @@ impl MetricCalculator for Inflation01Calculator {
 
 #[cfg(test)]
 mod tests {
-    use super::ONE_BASIS_POINT;
     use crate::inflation_linked_bond::InflationLinkedBond;
-    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::term_structures::{DiscountCurve, InflationCurve};
     use finstack_quant_core::types::CurveId;
@@ -157,27 +155,11 @@ mod tests {
         let bond = sample_bond();
         let market = market(as_of);
 
-        // Compute the two bumped PVs the same way the calculator does.
-        let bump = ONE_BASIS_POINT;
-        let curves_up = market
-            .bump([MarketBump::InflationCurve {
-                id: bond.inflation_index_id.clone(),
-                spec: BumpSpec::inflation_shift_pct(bump * 100.0),
-            }])
-            .expect("bump up");
-        let curves_down = market
-            .bump([MarketBump::InflationCurve {
-                id: bond.inflation_index_id.clone(),
-                spec: BumpSpec::inflation_shift_pct(-bump * 100.0),
-            }])
-            .expect("bump down");
-        let pv_up = bond.value(&curves_up, as_of).expect("pv up").amount();
-        let pv_down = bond.value(&curves_down, as_of).expect("pv down").amount();
-
-        // Expected: per-1bp sensitivity — the half-difference.
-        let expected_per_1bp = (pv_up - pv_down) / 2.0;
-        // The old (buggy) value would be 10 000× larger.
-        let buggy_per_unit = (pv_up - pv_down) / (2.0 * bump);
+        // Independently discounted USD 12,500 semiannual coupons and 1M
+        // redemption, three-month TIPS lag, ACT/365F log-linear CPI pillars
+        // at 5 and 10 years shifted by ±1 bp of annual growth. The 1e-8
+        // relative budget covers differencing noise in the USD result.
+        let expected_per_1bp: f64 = 941.123_212_612_699_7;
 
         let result = bond
             .price_with_metrics(
@@ -196,11 +178,6 @@ mod tests {
         assert!(
             (reported - expected_per_1bp).abs() < 1e-8 * expected_per_1bp.abs().max(1.0),
             "Inflation01 {reported} should equal per-1bp value {expected_per_1bp}"
-        );
-        // Must NOT match the per-unit (buggy) value.
-        assert!(
-            (reported - buggy_per_unit).abs() > expected_per_1bp.abs() * 100.0,
-            "Inflation01 {reported} must NOT equal the per-unit (10 000×-inflated) value {buggy_per_unit}"
         );
         assert!(
             reported > 0.0,

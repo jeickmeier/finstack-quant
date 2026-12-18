@@ -336,12 +336,11 @@ mod tests {
         let (x0, y0) = (0.1, 4.5);
         let process = SchwartzSmithProcess::new(params, x0, y0);
 
-        let one_minus = 1.0 - (-kappa * tau).exp();
-        let expected =
-            ((-kappa * tau).exp() * x0 + y0 + mu * tau - lambda * one_minus / kappa).exp();
+        // Gaussian log-spot moment, independently evaluated at zero variance.
+        let expected = 94.8511860782741;
         let f = process.futures_price(tau);
         assert!(
-            (f / expected - 1.0).abs() < 1e-10,
+            (f - expected).abs() < 1e-10,
             "futures {f} should match deterministic limit {expected}"
         );
     }
@@ -385,7 +384,10 @@ mod tests {
             .expect("pricing")
             .estimate;
 
-        let futures = process.futures_price(t);
+        // Analytic lognormal expectation from the OU/Brownian joint moments
+        // (Python math, 1Y, X0 = .10, S0 = 90, rho = -.40).
+        let futures = 84.13374886166044;
+        assert!((process.futures_price(t) - futures).abs() < 1e-10);
         let mean = result.mean.amount();
         let tol = 4.0 * result.stderr.unwrap();
         assert!(

@@ -95,6 +95,9 @@ pub(crate) fn correlated_norm(ws: &[f64], rho: impl Fn(usize, usize) -> f64) -> 
     if ws.iter().any(|v| !v.is_finite()) {
         return f64::NAN;
     }
+    if let [v] = *ws {
+        return v.abs();
+    }
     let scale = ws.iter().fold(0.0_f64, |acc, &v| acc.max(v.abs()));
     if scale == 0.0 {
         return 0.0;

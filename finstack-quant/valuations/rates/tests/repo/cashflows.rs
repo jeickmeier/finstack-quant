@@ -4,7 +4,6 @@ use super::fixtures::*;
 use finstack_quant_cashflows::CashflowProvider;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::cashflow_export::instrument_cashflows;
@@ -13,7 +12,6 @@ use finstack_quant_valuations_rates::repo::Repo;
 #[test]
 fn export_reconciles_funding_and_repayment_at_adjusted_settlement_dates() {
     let market = create_standard_market_context();
-    let curve = market.get_discount("USD-OIS").unwrap();
     let principal = Money::from((1_000_000_i64, Currency::USD));
     let repo = Repo::term(
         "REPO-SETTLEMENT",
@@ -34,35 +32,60 @@ fn export_reconciles_funding_and_repayment_at_adjusted_settlement_dates() {
         (maturity, CFKind::Notional, 1_000_000.0),
         (maturity, CFKind::Fixed, 1_000.0),
     ];
-    for as_of in [
-        date(2025, 1, 11),
-        start,
-        date(2025, 1, 18),
-        maturity,
-        date(2025, 1, 22),
-    ] {
+    // USD row PVs and totals computed offline with the linear DF curve
+    // (ACT/365F, DF 0.9875 at 0.25y), rebased at each valuation date.
+    // None denotes an absent exchange. At maturity settled rows have zero PV.
+    let cases = [
+        (
+            date(2025, 1, 11),
+            [
+                Some(-999_725.651_577_503_4),
+                Some(998_628.257_887_517_1),
+                Some(998.628_257_887_517_2),
+            ],
+            -98.765_432_098_801_17,
+        ),
+        (
+            start,
+            [
+                Some(-1_000_000.0),
+                Some(998_902.305_159_165_8),
+                Some(998.902_305_159_165_7),
+            ],
+            -98.792_535_675_077_49,
+        ),
+        (
+            date(2025, 1, 18),
+            [
+                None,
+                Some(999_588.081_834_408_9),
+                Some(999.588_081_834_408_9),
+            ],
+            1_000_587.669_916_243_3,
+        ),
+        (maturity, [None, Some(0.0), Some(0.0)], 0.0),
+        (date(2025, 1, 22), [None, None, None], 0.0),
+    ];
+    for (as_of, expected_rows, expected_total) in cases {
         let export = instrument_cashflows(&repo, &market, &as_of.to_string(), "discounting")
             .expect("repo cashflow export must reconcile");
-        let mut expected_total = 0.0;
-        for (date, kind, cash) in exchanges {
+        for ((date, kind, cash), expected) in exchanges.into_iter().zip(expected_rows) {
             let row = export
                 .flows
                 .iter()
                 .find(|row| row.date == date && row.kind == kind);
-            if date < as_of {
+            let Some(expected) = expected else {
                 assert!(row.is_none());
                 continue;
-            }
+            };
             let row = row.expect("contractual exchange");
             assert_eq!(row.amount, cash);
             if as_of == maturity {
                 assert_eq!(row.native_pv, None);
                 assert_eq!(row.pv, 0.0);
             } else {
-                let expected = cash * curve.df_between_dates(as_of, date).unwrap();
                 assert!((row.pv - expected).abs() < 1e-7);
                 assert!((row.native_pv.unwrap().amount() - expected).abs() < 1e-7);
-                expected_total += expected;
             }
         }
         assert!((export.total_pv - expected_total).abs() < 1e-7);
@@ -90,21 +113,38 @@ fn period_cash_and_pv_conserve_repo_funding_and_repayment() {
     .unwrap();
     let funding = date(2025, 1, 13);
     let repayment = date(2025, 1, 21);
-    for (start, end, expected_cash, expected_income) in [
-        (date(2025, 1, 12), funding, 0.0, 0.0),
-        (funding, date(2025, 1, 14), -1_000_000.0, 0.0),
-        (date(2025, 1, 20), repayment, 1_001_000.0, 1_000.0),
-        (repayment, date(2025, 1, 22), 0.0, 0.0),
-        (funding, repayment, 1_000.0, 1_000.0),
-        (funding, funding, 0.0, 0.0),
-        (repayment, repayment, 0.0, 0.0),
+    // Zero discounting. The repo is worth its interest before funding,
+    // its repayment while outstanding, and zero on or after settlement.
+    for (start, end, expected_cash, expected_income, opening, closing) in [
+        (date(2025, 1, 12), funding, 0.0, 0.0, 1_000.0, 1_000.0),
+        (
+            funding,
+            date(2025, 1, 14),
+            -1_000_000.0,
+            0.0,
+            1_000.0,
+            1_001_000.0,
+        ),
+        (
+            date(2025, 1, 20),
+            repayment,
+            1_001_000.0,
+            1_000.0,
+            1_001_000.0,
+            0.0,
+        ),
+        (repayment, date(2025, 1, 22), 0.0, 0.0, 0.0, 0.0),
+        (funding, repayment, 1_000.0, 1_000.0, 1_000.0, 0.0),
+        (funding, funding, 0.0, 0.0, 1_000.0, 1_000.0),
+        (repayment, repayment, 0.0, 0.0, 0.0, 0.0),
     ] {
         let cash = collect_period_cash(&repo, &market, start, end, Currency::USD).unwrap();
         assert_eq!(cash.total.amount(), expected_cash);
         assert_eq!(cash.income.amount(), expected_income);
         let opening_pv = repo.value(&market, start).unwrap();
         let closing_pv = repo.value(&market, end).unwrap();
-        assert_eq!(closing_pv.checked_add(cash.total).unwrap(), opening_pv);
+        assert_eq!(opening_pv.amount(), opening);
+        assert_eq!(closing_pv.amount(), closing);
     }
 }
 
@@ -204,19 +244,15 @@ fn test_final_cashflow_includes_interest() {
 
     let cashflows = repo.dated_cashflows(&context, date(2025, 1, 10)).unwrap();
 
-    let maturity_date = cashflows[1].0;
-    let cash_inflow = cashflows[1].1.checked_add(cashflows[2].1).unwrap();
-
-    assert_eq!(maturity_date, date(2025, 4, 15));
-    assert!(
-        cash_inflow.amount() > 1_000_000.0,
-        "Final flow should include interest"
+    // 90 ACT/360 days at 5% on USD 1m.
+    assert_eq!(cashflows[1].0, date(2025, 4, 15));
+    assert_eq!(cashflows[1].1, Money::from((12_500_i64, Currency::USD)));
+    assert_eq!(cashflows[2].1, repo.cash_amount);
+    assert_money_approx_eq(
+        repo.total_repayment().unwrap(),
+        Money::from((1_012_500_i64, Currency::USD)),
+        0.01,
     );
-    assert_eq!(cash_inflow.currency(), Currency::USD);
-
-    // Verify it matches total repayment
-    let expected_repayment = repo.total_repayment().unwrap();
-    assert_money_approx_eq(cash_inflow, expected_repayment, 0.01);
 }
 
 #[test]
@@ -257,7 +293,7 @@ fn test_cashflow_dates_match_repo_dates() {
 }
 
 #[test]
-fn test_cashflow_net_present_value() {
+fn test_cashflow_principal_and_interest() {
     let context = create_standard_market_context();
     let collateral = treasury_collateral();
 
@@ -274,16 +310,12 @@ fn test_cashflow_net_present_value() {
 
     let cashflows = repo.dated_cashflows(&context, date(2025, 1, 10)).unwrap();
 
-    // Net cashflow should equal interest amount (ignoring time value)
-    let net_undiscounted = cashflows
-        .iter()
-        .try_fold(Money::from((0_i64, Currency::USD)), |total, (_, cash)| {
-            total.checked_add(*cash)
-        })
-        .unwrap();
-    let interest = repo.interest_amount().unwrap();
-
-    assert_money_approx_eq(net_undiscounted, interest, 0.01);
+    // 90 ACT/360 days at 5% on USD 1m.
+    assert_eq!(cashflows.len(), 3);
+    assert_eq!(cashflows[0].1.amount(), -1_000_000.0);
+    assert_eq!(cashflows[1].1.amount(), 12_500.0);
+    assert_eq!(cashflows[2].1.amount(), 1_000_000.0);
+    assert_eq!(repo.interest_amount().unwrap().amount(), 12_500.0);
 }
 
 #[test]
@@ -304,22 +336,13 @@ fn test_value_matches_discounted_provider_flows() {
     .expect("Repo construction should succeed");
 
     let pv = repo.value(&context, as_of).expect("repo value");
-    let discount = context.get_discount("USD-OIS").expect("discount curve");
-    let provider_flows = repo
-        .dated_cashflows(&context, as_of)
-        .expect("provider flows should build");
-    let discounted_total = provider_flows
-        .into_iter()
-        .try_fold(
-            Money::new(0.0, Currency::USD).expect("valid money fixture"),
-            |acc, (date, amount)| {
-                let df = discount.df_between_dates(as_of, date)?;
-                acc.checked_add(amount.checked_mul_f64(df)?)
-            },
-        )
-        .expect("discounting provider flows should succeed");
-
-    assert_money_approx_eq(pv, discounted_total, 0.01);
+    // Offline USD PV from the linear ACT/365F curve, January 10 base,
+    // funding January 15 and repayment April 15. Compare to the cent.
+    let export = instrument_cashflows(&repo, &context, &as_of.to_string(), "discounting")
+        .expect("discounted provider cashflows");
+    assert_eq!(pv.currency(), Currency::USD);
+    assert!((pv.amount() - (-6.857_769_853_319_041)).abs() < 0.01);
+    assert!((export.total_pv - (-6.857_769_853_319_041)).abs() < 0.01);
 }
 
 #[test]

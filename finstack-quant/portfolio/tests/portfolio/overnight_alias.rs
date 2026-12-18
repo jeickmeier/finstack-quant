@@ -6,99 +6,37 @@
 //! moves with `OIS` even though it declares no dependency on it.
 
 use crate::common::base_date;
+use finstack_quant_cashflows::builder::FloatingLegCompounding;
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount};
-use finstack_quant_core::market_data::bumps::{BumpSpec, BumpUnits, MarketBump};
+use finstack_quant_core::dates::DayCount;
+use finstack_quant_core::market_data::bumps::BumpUnits;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, OvernightProjection};
-use finstack_quant_core::money::Money;
-use finstack_quant_core::types::{Attributes, CurveId};
+use finstack_quant_core::types::CurveId;
 use finstack_quant_factor::{FactorDefinition, FactorId, FactorType, MarketMapping};
 use finstack_quant_portfolio::Portfolio;
 use finstack_quant_portfolio::position::{Position, PositionUnit};
 use finstack_quant_portfolio::types::Entity;
 use finstack_quant_scenarios::{CurveKind, OperationSpec, ScenarioSpec};
-use finstack_quant_valuations::instruments::{Instrument, MarketDependencies, PricingOptions};
-use finstack_quant_valuations::metrics::MetricId;
-use finstack_quant_valuations::pricer::InstrumentType;
-use finstack_quant_valuations::results::ValuationResult;
-use std::any::Any;
+use finstack_quant_valuations::instruments::rates::irs::InterestRateSwap;
 use std::sync::Arc;
-
-/// A two-year floating leg: projects off `PROJ`, discounts on `XCCY`.
-/// PV = 1mm · DF_XCCY(2) · (1 / DF_PROJ(2) − 1).
-#[derive(Clone)]
-struct AliasLeg {
-    attributes: Attributes,
+/// One SOFR quarter Jan 2 to Apr 2, 2024. Its 91 daily overnight
+/// factors telescope, with a 90/360 fixed leg at 4%. Discount at
+/// 3% for 92 days. USD references independently discounted ACT/365F.
+pub(super) fn swap(projection: &str) -> InterestRateSwap {
+    let mut s = InterestRateSwap::example().unwrap();
+    s.fixed_leg.end = time::macros::date!(2024 - 04 - 02);
+    s.float_leg.end = s.fixed_leg.end;
+    s.float_leg.compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
+    s.float_leg.index_id = "USD-SOFR-OIS".into();
+    s.float_leg.forward_curve_id = projection.into();
+    s.float_leg.reset_lag_days = 0;
+    s.float_leg.fixing_calendar_id = Some("sofr".into());
+    s.fixed_leg.discount_curve_id = "XCCY".into();
+    s.float_leg.discount_curve_id = "XCCY".into();
+    s
 }
-
-finstack_quant_valuations::impl_empty_cashflow_provider!(
-    AliasLeg,
-    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-);
-
-impl AliasLeg {
-    fn pv(market: &MarketContext) -> finstack_quant_core::Result<f64> {
-        let projection = market.get_forward("PROJ")?.df(2.0)?;
-        let discount = market.get_discount("XCCY")?.df(2.0)?;
-        Ok(1_000_000.0 * discount * (1.0 / projection - 1.0))
-    }
-}
-
-impl Instrument for AliasLeg {
-    fn includes_valuation_date_cashflows(&self) -> bool {
-        true
-    }
-    fn market_dependencies(&self) -> finstack_quant_core::Result<MarketDependencies> {
-        let mut dependencies = MarketDependencies::new();
-        dependencies.curves.forward_curves.push("PROJ".into());
-        dependencies.curves.discount_curves.push("XCCY".into());
-        Ok(dependencies)
-    }
-    fn id(&self) -> &str {
-        "ALIAS-LEG"
-    }
-    fn key(&self) -> InstrumentType {
-        InstrumentType::Basket
-    }
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
-    fn attributes(&self) -> &Attributes {
-        &self.attributes
-    }
-    fn attributes_mut(&mut self) -> &mut Attributes {
-        &mut self.attributes
-    }
-    fn clone_box(&self) -> Box<dyn Instrument> {
-        Box::new(self.clone())
-    }
-    fn base_value(
-        &self,
-        market: &MarketContext,
-        _as_of: Date,
-    ) -> finstack_quant_core::Result<Money> {
-        Money::new(Self::pv(market)?, Currency::USD)
-    }
-    fn price_with_metrics(
-        &self,
-        market: &MarketContext,
-        as_of: Date,
-        _metrics: &[MetricId],
-        _options: PricingOptions,
-    ) -> std::result::Result<ValuationResult, finstack_quant_valuations::pricer::PricingError> {
-        Ok(ValuationResult::stamped(
-            self.id(),
-            as_of,
-            Money::new(Self::pv(market)?, Currency::USD)?,
-        ))
-    }
-}
-
 fn market() -> MarketContext {
     let as_of = base_date();
     let mut market = MarketContext::new()
@@ -108,7 +46,7 @@ fn market() -> MarketContext {
         .insert_discount_with_projection(
             Arc::new(DiscountCurve::flat("OIS", as_of, 0.05, DayCount::Act365F).expect("OIS")),
             Some(OvernightProjection {
-                index_id: "SOFR".into(),
+                index_id: "USD-SOFR-OIS".into(),
                 projection_curve_id: "PROJ".into(),
             }),
         )
@@ -125,10 +63,8 @@ fn portfolio() -> Portfolio {
             Position::new(
                 "LEG",
                 "E",
-                "ALIAS-LEG",
-                Arc::new(AliasLeg {
-                    attributes: Attributes::new(),
-                }),
+                "IRS-5Y-USD-STD",
+                Arc::new(swap("PROJ")),
                 1.0,
                 PositionUnit::Units,
             )
@@ -138,24 +74,12 @@ fn portfolio() -> Portfolio {
         .expect("portfolio")
 }
 
-fn bumped(market: &MarketContext, bp: f64) -> MarketContext {
-    market
-        .bump(vec![MarketBump::DiscountCurve {
-            id: CurveId::new("OIS"),
-            spec: BumpSpec::parallel_bp(bp),
-        }])
-        .expect("bump OIS")
-}
-
 /// A rates factor on `OIS` moves the `PROJ` projection: the sensitivity is
 /// the full-revaluation central difference (non-zero), not a routed zero.
 #[test]
 fn factor_on_the_discount_source_reaches_the_projection_alias() {
     let market = market();
-    let expected = (AliasLeg::pv(&bumped(&market, 1.0)).unwrap()
-        - AliasLeg::pv(&bumped(&market, -1.0)).unwrap())
-        / 2.0;
-    assert!(expected.abs() > 1.0, "PROJ follows OIS: {expected}");
+    let expected = 250.540739894097;
 
     let factor = FactorDefinition {
         id: FactorId::new("usd-ois"),
@@ -188,8 +112,7 @@ fn factor_on_the_discount_source_reaches_the_projection_alias() {
 #[test]
 fn scenario_on_the_discount_source_reprices_the_projection_alias() {
     let market = market();
-    let expected = AliasLeg::pv(&bumped(&market, 10.0)).unwrap() - AliasLeg::pv(&market).unwrap();
-    assert!(expected.abs() > 1.0, "PROJ follows OIS: {expected}");
+    let expected = 2505.7197425467457;
 
     let scenario = ScenarioSpec {
         id: "ois+10".to_string(),
@@ -245,7 +168,12 @@ fn removing_a_projection_source_or_replacing_its_alias_matches_fresh_pricing() {
         .expect("standalone forward");
     let source = MarketFactorKey::curve("OIS".into(), RatesCurveKind::Discount);
     let fresh = value_portfolio(&book, &replacement, &cfg, &opts).expect("standalone");
-    assert_ne!(fresh.total_base_currency, prior.total_base_currency);
+    assert!(
+        (prior.total_base_currency.amount() - 25246.122128251).abs() < 1e-6,
+        "{:?}",
+        prior.total_base_currency
+    );
+    assert!((fresh.total_base_currency.amount() - 75479.405165913).abs() < 1e-6);
     for keys in [vec![source], vec![]] {
         let selective =
             revalue_affected(&book, &replacement, &cfg, &opts, &prior, &keys).expect("selective");
@@ -265,76 +193,6 @@ fn removing_a_projection_source_or_replacing_its_alias_matches_fresh_pricing() {
 /// moves its projection, so the routed sensitivity matches full revaluation.
 #[test]
 fn same_id_projection_is_routed_to_forward_dependents() {
-    #[derive(Clone)]
-    struct SameIdLeg {
-        attributes: Attributes,
-    }
-    finstack_quant_valuations::impl_empty_cashflow_provider!(
-        SameIdLeg,
-        finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-    );
-    impl SameIdLeg {
-        fn pv(market: &MarketContext) -> finstack_quant_core::Result<f64> {
-            // A same-id link projects off the source curve itself.
-            let projection = market.get_discount("OIS")?.df(2.0)?;
-            let discount = market.get_discount("XCCY")?.df(2.0)?;
-            Ok(1_000_000.0 * discount * (1.0 / projection - 1.0))
-        }
-    }
-    impl Instrument for SameIdLeg {
-        fn includes_valuation_date_cashflows(&self) -> bool {
-            true
-        }
-        fn market_dependencies(&self) -> finstack_quant_core::Result<MarketDependencies> {
-            let mut dependencies = MarketDependencies::new();
-            dependencies.curves.forward_curves.push("OIS".into());
-            dependencies.curves.discount_curves.push("XCCY".into());
-            Ok(dependencies)
-        }
-        fn id(&self) -> &str {
-            "SAME-ID-LEG"
-        }
-        fn key(&self) -> InstrumentType {
-            InstrumentType::Basket
-        }
-        fn as_any(&self) -> &dyn Any {
-            self
-        }
-        fn as_any_mut(&mut self) -> &mut dyn Any {
-            self
-        }
-        fn attributes(&self) -> &Attributes {
-            &self.attributes
-        }
-        fn attributes_mut(&mut self) -> &mut Attributes {
-            &mut self.attributes
-        }
-        fn clone_box(&self) -> Box<dyn Instrument> {
-            Box::new(self.clone())
-        }
-        fn base_value(
-            &self,
-            market: &MarketContext,
-            _as_of: Date,
-        ) -> finstack_quant_core::Result<Money> {
-            Money::new(Self::pv(market)?, Currency::USD)
-        }
-        fn price_with_metrics(
-            &self,
-            market: &MarketContext,
-            as_of: Date,
-            _metrics: &[MetricId],
-            _options: PricingOptions,
-        ) -> std::result::Result<ValuationResult, finstack_quant_valuations::pricer::PricingError>
-        {
-            Ok(ValuationResult::stamped(
-                self.id(),
-                as_of,
-                Money::new(Self::pv(market)?, Currency::USD)?,
-            ))
-        }
-    }
-
     let as_of = base_date();
     let mut market = MarketContext::new()
         .insert(DiscountCurve::flat("XCCY", as_of, 0.03, DayCount::Act365F).expect("XCCY"))
@@ -343,18 +201,12 @@ fn same_id_projection_is_routed_to_forward_dependents() {
         .insert_discount_with_projection(
             Arc::new(DiscountCurve::flat("OIS", as_of, 0.05, DayCount::Act365F).expect("OIS")),
             Some(OvernightProjection {
-                index_id: "SOFR".into(),
+                index_id: "USD-SOFR-OIS".into(),
                 projection_curve_id: "OIS".into(),
             }),
         )
         .expect("link OIS to itself");
-    let expected = (SameIdLeg::pv(&bumped(&market, 1.0)).unwrap()
-        - SameIdLeg::pv(&bumped(&market, -1.0)).unwrap())
-        / 2.0;
-    assert!(
-        expected.abs() > 1.0,
-        "OIS projection follows OIS: {expected}"
-    );
+    let expected = 250.540739894097;
 
     let portfolio = Portfolio::builder("SAME-ID")
         .base_currency(Currency::USD)
@@ -364,10 +216,8 @@ fn same_id_projection_is_routed_to_forward_dependents() {
             Position::new(
                 "LEG",
                 "E",
-                "SAME-ID-LEG",
-                Arc::new(SameIdLeg {
-                    attributes: Attributes::new(),
-                }),
+                "IRS-5Y-USD-STD",
+                Arc::new(swap("OIS")),
                 1.0,
                 PositionUnit::Units,
             )
@@ -384,6 +234,19 @@ fn same_id_projection_is_routed_to_forward_dependents() {
         },
         description: None,
     };
+    // An unrelated discount curve with the right spelling cannot
+    // be used as a forward unless the projection role was published.
+    let unlinked = MarketContext::new()
+        .insert(DiscountCurve::flat("XCCY", as_of, 0.03, DayCount::Act365F).unwrap())
+        .unwrap()
+        .insert(DiscountCurve::flat("OIS", as_of, 0.05, DayCount::Act365F).unwrap())
+        .unwrap();
+    use finstack_quant_cashflows::CashflowProvider;
+    let error = swap("OIS").cashflow_schedule(&unlinked, as_of).unwrap_err();
+    assert!(matches!(
+        error,
+        finstack_quant_core::Error::Input(finstack_quant_core::InputError::WrongCurveType { .. })
+    ));
     let delta = finstack_quant_portfolio::sensitivity::compute_factor_sensitivities(
         &portfolio,
         &[factor],

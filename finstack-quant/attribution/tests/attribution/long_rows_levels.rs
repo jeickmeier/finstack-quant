@@ -19,7 +19,6 @@ use finstack_quant_core::table::{TableColumnData, TableEnvelope};
 use finstack_quant_core::types::Rate;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
-use std::collections::BTreeMap;
 use std::sync::Arc;
 use time::macros::date;
 
@@ -29,9 +28,21 @@ fn curve(base: Date, rate: f64) -> DiscountCurve {
         .day_count(DayCount::Act365F)
         .knots([
             (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
+            (
+                1.0,
+                finstack_quant_core::cashflow::flat_discount_factor(rate, 1.0)
+                    .expect("valid continuous zero quote"),
+            ),
+            (
+                5.0,
+                finstack_quant_core::cashflow::flat_discount_factor(rate, 5.0)
+                    .expect("valid continuous zero quote"),
+            ),
+            (
+                10.0,
+                finstack_quant_core::cashflow::flat_discount_factor(rate, 10.0)
+                    .expect("valid continuous zero quote"),
+            ),
         ])
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Extend)
@@ -52,7 +63,7 @@ fn text_column<'a>(table: &'a TableEnvelope, name: &str) -> Vec<&'a str> {
 }
 
 #[test]
-fn leaf_rows_sum_to_their_factor_fields() {
+fn carry_rows_have_independent_amounts_and_levels() {
     let as_of_t0 = date!(2025 - 02 - 03);
     let as_of_t1 = date!(2025 - 03 - 03);
     let bond = Bond::fixed(
@@ -91,24 +102,30 @@ fn leaf_rows_sum_to_their_factor_fields() {
     else {
         panic!("amount column must be nullable float");
     };
-    let mut leaf: BTreeMap<&str, f64> = BTreeMap::new();
-    let mut all: BTreeMap<&str, f64> = BTreeMap::new();
-    for ((factor, level), amount) in factors.iter().zip(&levels).zip(amounts) {
-        let amount = amount.expect("long-table amounts are populated");
-        *all.entry(factor).or_default() += amount;
-        if *level == "leaf" {
-            *leaf.entry(factor).or_default() += amount;
-        }
+    // USD 250,000 semiannual coupons, US settlement calendar,
+    // ACT/365F at 4%, 30/360 flat T+1 Street yield 4.002014589%
+    // continuous. Require every row within a cent of the offline ledger.
+    let kinds = text_column(&table, "kind");
+    let rows = factors
+        .iter()
+        .enumerate()
+        .filter(|(_, factor)| **factor == "carry")
+        .map(|(i, _)| (kinds[i], levels[i], amounts[i].expect("carry amount")))
+        .collect::<Vec<_>>();
+    let expected = [
+        ("carry.total", "leaf", 32_626.8353954),
+        ("carry.coupon_income", "breakdown", 41_666.66666667),
+        ("carry.pull_to_par", "breakdown", -6_205.16960002),
+        ("carry.roll_down", "breakdown", -2_834.66167125),
+    ];
+    assert!(
+        (pnl.carry.amount() - 32_626.8353954).abs() < 0.01,
+        "{rows:?}"
+    );
+    assert_eq!(rows.len(), expected.len(), "{rows:?}");
+    for (kind, level, value) in expected {
+        let row = rows.iter().find(|row| row.0 == kind).expect("carry row");
+        assert_eq!(row.1, level);
+        assert!((row.2 - value).abs() < 0.01, "{rows:?}");
     }
-    let field = pnl.carry.amount();
-    let leaf_sum = leaf.get("carry").copied().unwrap_or_default();
-    assert!(
-        (leaf_sum - field).abs() < 1e-6,
-        "carry: leaf rows sum to {leaf_sum}, field is {field}"
-    );
-    // Every row of the factor, totals and breakdowns together, double counts.
-    assert!(
-        (all["carry"] - field).abs() > 1.0,
-        "carry: the fixture must have breakdown rows"
-    );
 }

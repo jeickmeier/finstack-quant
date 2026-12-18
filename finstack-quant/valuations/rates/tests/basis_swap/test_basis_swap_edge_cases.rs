@@ -8,7 +8,6 @@ use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_core::{currency::Currency::USD, math::interp::InterpStyle};
@@ -189,15 +188,55 @@ fn adjusted_payment_dates_control_simple_leg_pv_and_settlement() {
             )
             .unwrap(),
         );
-    let discount = ctx.get_discount("USD-OIS").unwrap();
     let notional = 10_000_000.0;
-    // Explicit contractual dates form an independent oracle, including lag
-    // applied after the BDC and no second adjustment by the PV calculation.
-    for (bdc, lag, payment) in [
-        (BusinessDayConvention::Following, 0, d(2025, 9, 2)),
-        (BusinessDayConvention::Following, 2, d(2025, 9, 4)),
-        (BusinessDayConvention::ModifiedFollowing, 0, d(2025, 8, 29)),
-        (BusinessDayConvention::ModifiedFollowing, 2, d(2025, 9, 3)),
+    // USD PVs from the 31-day ACT/360, 100 bp coupon discounted offline
+    // with log-linear OIS factors. Settlements are Sep 2, Sep 4, Aug 29
+    // and Sep 3 respectively, after applying payment lag to the rolled date.
+    for (bdc, lag, values) in [
+        (
+            BusinessDayConvention::Following,
+            0,
+            [
+                8608.7162880539,
+                8609.1951993778,
+                8610.1531019539,
+                8610.6320932091,
+                0.0,
+                0.0,
+                0.0,
+            ],
+        ),
+        (
+            BusinessDayConvention::Following,
+            2,
+            [
+                8607.7585453272,
+                8608.2374033709,
+                8609.1951993778,
+                8609.6741373439,
+                8610.1531019539,
+                8610.6320932091,
+                0.0,
+            ],
+        ),
+        (
+            BusinessDayConvention::ModifiedFollowing,
+            0,
+            [8610.6320932091, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        ),
+        (
+            BusinessDayConvention::ModifiedFollowing,
+            2,
+            [
+                8608.2374033709,
+                8608.7162880539,
+                8609.6741373439,
+                8610.1531019539,
+                8610.6320932091,
+                0.0,
+                0.0,
+            ],
+        ),
     ] {
         let mut primary = make_leg("USD-SOFR-3M", start, end, Decimal::ZERO);
         primary.frequency = Tenor::monthly();
@@ -213,7 +252,7 @@ fn adjusted_payment_dates_control_simple_leg_pv_and_settlement() {
             reference,
         )
         .unwrap();
-        for as_of in [
+        for (as_of, expected) in [
             d(2025, 8, 28),
             d(2025, 8, 29),
             d(2025, 8, 31),
@@ -221,17 +260,10 @@ fn adjusted_payment_dates_control_simple_leg_pv_and_settlement() {
             d(2025, 9, 2),
             d(2025, 9, 3),
             d(2025, 9, 4),
-        ] {
-            // Accrual stays July 31--August 31 under this contract, even
-            // when ModifiedFollowing pays before its unadjusted end.
-            let expected = if as_of < payment {
-                notional
-                    * (0.04 - 0.03)
-                    * (31.0 / 360.0)
-                    * discount.df_between_dates(as_of, payment).unwrap()
-            } else {
-                0.0
-            };
+        ]
+        .into_iter()
+        .zip(values)
+        {
             let actual = swap.value(&ctx, as_of).unwrap().amount();
             assert!(
                 (actual - expected).abs() < 1e-7,

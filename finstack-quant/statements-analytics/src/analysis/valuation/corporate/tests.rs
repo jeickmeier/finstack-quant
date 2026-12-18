@@ -358,12 +358,19 @@ fn valuation_discount_reconciles_the_equity_bridge() {
         None,
     )
     .expect("discounted DCF");
-    let bridge = discounted.enterprise_value.amount()
-        - discounted.net_debt.amount()
-        - discounted.valuation_discount.amount();
-    assert!((bridge - discounted.equity_value.amount()).abs() < 0.01);
-    let pre_discount = discounted.enterprise_value.amount() - discounted.net_debt.amount();
-    assert!((discounted.valuation_discount.amount() - 0.25 * pre_discount).abs() < 0.01);
+    // As of Jan 1, 2025: ACT/365.25 annual receipts of 100, 110 and
+    // 120 plus the 1,530 Gordon terminal, 200 debt, 25% equity haircut.
+    for value in [&plain, &discounted] {
+        assert!((value.enterprise_value.amount() - 1422.1190804457965).abs() < 0.01);
+        assert_eq!(value.net_debt.amount(), 200.0);
+        assert_eq!(
+            value.equity_bridge.as_ref().unwrap().net_adjustment(),
+            200.0
+        );
+    }
+    assert!((plain.equity_value.amount() - 1222.1190804457965).abs() < 0.01);
+    assert!((discounted.valuation_discount.amount() - 305.5297701114491).abs() < 0.01);
+    assert!((discounted.equity_value.amount() - 916.5893103343474).abs() < 0.01);
 }
 
 /// The exported working reproduces every reported DCF number: rows sum to
@@ -373,7 +380,69 @@ fn valuation_discount_reconciles_the_equity_bridge() {
 #[test]
 fn dcf_detail_reconciles_to_enterprise_and_equity_value() {
     let model = sensitivity_model();
-    for mid_year_convention in [false, true] {
+    // Independent ACT/365.25 worksheet. Receipt days 364/729/1094,
+    // midpoint days 182/547/912. Terminal value remains at day 1094.
+    // Tolerances cover binary64 rounding and currency reporting to cents.
+    use time::macros::date;
+    let dates = [
+        date!(2025 - 12 - 31),
+        date!(2026 - 12 - 31),
+        date!(2027 - 12 - 31),
+    ];
+    for (mid_year_convention, rows, explicit, enterprise, equity) in [
+        (
+            false,
+            [
+                (
+                    100.0,
+                    0.9965776865160849,
+                    0.909387485924007,
+                    90.9387485924007,
+                ),
+                (
+                    110.0,
+                    1.995893223819302,
+                    0.8267698299091351,
+                    90.94468129000485,
+                ),
+                (
+                    120.0,
+                    2.9952087611225187,
+                    0.7516579700384187,
+                    90.19895640461024,
+                ),
+            ],
+            272.08238628701577,
+            1422.1190804457965,
+            1222.1190804457965,
+        ),
+        (
+            true,
+            [
+                (
+                    100.0,
+                    0.49828884325804246,
+                    0.9536181027665147,
+                    95.36181027665147,
+                ),
+                (
+                    110.0,
+                    1.4976043805612593,
+                    0.8669821047971052,
+                    95.36803152768158,
+                ),
+                (
+                    120.0,
+                    2.4969199178644765,
+                    0.7882169684675708,
+                    94.5860362161085,
+                ),
+            ],
+            285.3158780204416,
+            1435.352572179222,
+            1235.352572179222,
+        ),
+    ] {
         let result = evaluate_dcf(
             &model,
             &request(
@@ -397,47 +466,31 @@ fn dcf_detail_reconciles_to_enterprise_and_equity_value() {
         let wacc = result.wacc.expect("wacc");
         assert_eq!(wacc, 0.10);
         let dcf = result.dcf_instrument.as_ref().expect("instrument");
-        assert_eq!(result.periods.len(), dcf.flows.len());
-        for (row, (date, amount)) in result.periods.iter().zip(&dcf.flows) {
-            assert_eq!(row.date, *date);
-            assert_eq!(row.free_cash_flow, amount.amount());
-            let factor = (1.0 + wacc).powf(-row.discount_years);
+        assert_eq!(result.periods.len(), 3);
+        assert_eq!(dcf.flows.len(), 3);
+        for (i, (flow, years, factor, pv)) in rows.into_iter().enumerate() {
+            let row = &result.periods[i];
+            assert_eq!(row.date, dates[i]);
+            assert_eq!(dcf.flows[i].0, dates[i]);
+            assert_eq!(row.free_cash_flow, flow);
+            assert_eq!(dcf.flows[i].1.amount(), flow);
+            assert!((row.discount_years - years).abs() < 1e-15);
             assert!((row.discount_factor - factor).abs() < 1e-15);
-            assert!((row.present_value - row.free_cash_flow * row.discount_factor).abs() < 1e-9);
+            assert!((row.present_value - pv).abs() < 1e-9);
         }
-        let rows_pv: f64 = result.periods.iter().map(|row| row.present_value).sum();
-        // The owner sums the same rows with compensation.
-        let owner_pv = dcf.calculate_pv_explicit_flows().expect("valid PV");
-        assert!((rows_pv - owner_pv).abs() < 1e-12);
-        let pv_explicit = result.pv_explicit.expect("pv_explicit").amount();
-        assert!((rows_pv - pv_explicit).abs() < 0.01);
-        assert!(
-            (rows_pv + result.terminal_value_pv.amount() - result.enterprise_value.amount()).abs()
-                < 0.02
-        );
-
-        let terminal_value = result.terminal_value.expect("terminal value").amount();
-        let terminal_years = result.terminal_discount_years.expect("terminal tenor");
-        assert!(
-            (terminal_value / (1.0 + wacc).powf(terminal_years)
-                - result.terminal_value_pv.amount())
-            .abs()
-                < 0.01
-        );
-        assert!(terminal_value > result.terminal_value_pv.amount());
+        assert!((dcf.calculate_pv_explicit_flows().unwrap() - explicit).abs() < 1e-12);
+        assert!((result.pv_explicit.unwrap().amount() - explicit).abs() < 0.01);
+        assert!((result.enterprise_value.amount() - enterprise).abs() < 0.01);
+        assert!((result.terminal_value.unwrap().amount() - 1530.0).abs() < 0.01);
+        assert!((result.terminal_discount_years.unwrap() - 2.9952087611225187).abs() < 1e-15);
+        assert!((result.terminal_value_pv.amount() - 1150.0366941587806).abs() < 0.01);
 
         // A flat net-debt override is reported as gross debt, zero cash.
         let bridge = result.equity_bridge.as_ref().expect("bridge");
         assert_eq!((bridge.total_debt, bridge.cash), (200.0, 0.0));
-        assert!((bridge.total_debt - bridge.cash - result.net_debt.amount()).abs() < 0.01);
-        assert!((bridge.net_adjustment() - result.net_debt.amount()).abs() < 0.01);
-        assert!(
-            (result.enterprise_value.amount()
-                - bridge.net_adjustment()
-                - result.equity_value.amount())
-            .abs()
-                < 0.02
-        );
+        assert_eq!(result.net_debt.amount(), 200.0);
+        assert_eq!(bridge.net_adjustment(), 200.0);
+        assert!((result.equity_value.amount() - equity).abs() < 0.01);
 
         // The detail crosses the wire; the instrument does not.
         let json = serde_json::to_string(&result).expect("serialize");
@@ -543,26 +596,17 @@ fn dcf_shocks_rank_wacc_and_growth_as_enterprise_value_deltas() {
     );
     assert_eq!(result.pairs.len(), 2);
     assert_eq!(result.baseline_enterprise_value.currency(), Currency::USD);
-    assert!(result.baseline_enterprise_value.amount() > 0.0);
-
-    let wacc = result
-        .pairs
-        .iter()
-        .find(|pair| pair.parameter_id == "wacc")
-        .unwrap();
-    assert!(priced_change(&wacc.low) > 0.0);
-    assert!(priced_change(&wacc.high) < 0.0);
-    let growth = result
-        .pairs
-        .iter()
-        .find(|pair| pair.parameter_id == "terminal_growth")
-        .unwrap();
-    assert!(priced_change(&growth.low) < 0.0);
-    assert!(priced_change(&growth.high) > 0.0);
-    let swing = |pair: &super::sensitivity::DcfSensitivityPair| {
-        (priced_change(&pair.high) - priced_change(&pair.low)).abs()
-    };
-    assert!(swing(&result.pairs[0]) >= swing(&result.pairs[1]));
+    // Same annual worksheet as the detail test. Revalued at 9/11%
+    // WACC or 1/3% growth, each change in USD to within one cent.
+    assert!((result.baseline_enterprise_value.amount() - 1422.1190804457965).abs() < 0.01);
+    let wacc = &result.pairs[0];
+    let growth = &result.pairs[1];
+    assert_eq!(wacc.parameter_id, "wacc");
+    assert_eq!(growth.parameter_id, "terminal_growth");
+    assert!((priced_change(&wacc.low) - 205.7445459458704).abs() < 0.01);
+    assert!((priced_change(&wacc.high) + 159.9755934388104).abs() < 0.01);
+    assert!((priced_change(&growth.low) + 137.80396117371038).abs() < 0.01);
+    assert!((priced_change(&growth.high) - 177.17652150905587).abs() < 0.01);
 }
 
 #[test]
@@ -586,13 +630,14 @@ fn dcf_shocks_record_unavailable_endpoints_and_preserve_the_opposite_direction()
     assert!(
         matches!(wacc.low, DcfSensitivityEndpoint::Unavailable { level, .. } if (level - 0.03).abs() < 1e-12)
     );
-    assert!(priced_change(&wacc.high) < 0.0);
+    assert!((result.baseline_enterprise_value.amount() - 21558.160134815433).abs() < 0.01);
+    assert!((priced_change(&wacc.high) + 18486.82063479694).abs() < 0.01);
     let growth = result
         .pairs
         .iter()
         .find(|pair| pair.parameter_id == "terminal_growth")
         .unwrap();
-    assert!(priced_change(&growth.low) < 0.0);
+    assert!((priced_change(&growth.low) + 18313.610279390705).abs() < 0.01);
     assert!(
         matches!(growth.high, DcfSensitivityEndpoint::Unavailable { level, .. } if (level - 0.085).abs() < 1e-12)
     );
@@ -631,13 +676,16 @@ fn dcf_shocks_the_exit_multiple() {
         },
     );
     assert_eq!(result.pairs.len(), 2);
-    let exit = result
-        .pairs
-        .iter()
-        .find(|pair| pair.parameter_id == "exit_multiple")
-        .unwrap();
-    assert!(priced_change(&exit.low) < 0.0);
-    assert!(priced_change(&exit.high) > 0.0);
+    // Terminal proceeds of 1,050, 1,200 and 1,350 on day 1094.
+    assert!((result.baseline_enterprise_value.amount() - 1174.0719503331184).abs() < 0.01);
+    let exit = &result.pairs[0];
+    let wacc = &result.pairs[1];
+    assert_eq!(exit.parameter_id, "exit_multiple");
+    assert_eq!(wacc.parameter_id, "wacc");
+    assert!((priced_change(&exit.low) + 112.74869550576295).abs() < 0.01);
+    assert!((priced_change(&exit.high) - 112.74869550576295).abs() < 0.01);
+    assert!((priced_change(&wacc.low) - 30.018942516728657).abs() < 0.01);
+    assert!((priced_change(&wacc.high) + 28.977595881962998).abs() < 0.01);
 }
 
 fn inputs(
@@ -811,13 +859,8 @@ fn exit_multiple_metric_requires_complete_trailing_year() {
     ] {
         let vals: Vec<_> = plan
             .iter()
-            .enumerate()
-            .map(|(i, p)| {
-                (
-                    p.id,
-                    AmountOrScalar::amount((i + 1) as f64 * 10., Currency::USD).unwrap(),
-                )
-            })
+            .zip([10., 20., 30., 40.])
+            .map(|(p, amount)| (p.id, AmountOrScalar::amount(amount, Currency::USD).unwrap()))
             .collect();
         let mut model = {
             let mut model_builder_1 = ModelBuilder::new("ltm");

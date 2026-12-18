@@ -7,8 +7,7 @@ Examples:
 >>> from finstack_quant.reporting import plots
 >>> curve = DiscountCurve.flat("USD-OIS", "2025-01-15", 0.04, "act_365f")
 >>> ax = plots.yield_curve(curve, ax=Figure().subplots())
->>> round(float(ax.lines[0].get_ydata()[0]), 4)
-0.04
+>>> assert abs(ax.lines[0].get_ydata()[0] - 0.04) < 1e-12
 """
 
 from __future__ import annotations

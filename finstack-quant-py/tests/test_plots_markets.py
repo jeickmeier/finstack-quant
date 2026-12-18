@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import date
-from itertools import pairwise
 import json
 from pathlib import Path
 
@@ -42,20 +41,24 @@ def test_curve_pillars_forwards_and_overlays(ax: Axes) -> None:
     )
     assert plots.yield_curve(curve, ax=ax) is ax
     zero, forward = ax.lines
-    assert np.asarray(zero.get_xdata()).tolist() == curve.knots[1:]
+    assert np.asarray(zero.get_xdata()).tolist() == [0.25, 1.0, 5.0]
     assert zero.get_ydata() == pytest.approx([-0.01, 0.01, 0.04])
-    assert np.asarray(forward.get_xdata()).tolist() == curve.knots
+    assert np.asarray(forward.get_xdata()).tolist() == [0.0, 0.25, 1.0, 5.0]
     assert forward.get_drawstyle() == "steps-post"
-    assert np.asarray(forward.get_ydata())[:-1] == pytest.approx([
-        curve.forward(a, b) for a, b in pairwise(curve.knots)
-    ])
+    # Log-linear discounts give constant interval rates from successive rate-time products.
+    np.testing.assert_allclose(forward.get_ydata(), [-0.01, 0.016666666666666666, 0.0475, 0.0475], rtol=0, atol=1e-14)
     assert isinstance(ax.yaxis.get_major_formatter(), PercentFormatter)
     second = DiscountCurve.flat("CAD", "2025-01-15", 0.03, "act_365f")
     plots.yield_curve(second, forwards=False, ax=ax)
     assert len(ax.lines) == 3
     assert "CAD" in str(ax.lines[-1].get_label())
     factors = plots.discount_factors(curve, ax=Figure().subplots())
-    assert np.asarray(factors.lines[0].get_ydata()).tolist() == curve.dfs
+    np.testing.assert_allclose(
+        factors.lines[0].get_ydata(),
+        [1.0, 1.0025031276057952, 0.9900498337491681, 0.8187307530779818],
+        rtol=0,
+        atol=1e-14,
+    )
     assert factors.get_ylim()[1] > 1.0
 
 
@@ -63,36 +66,92 @@ def test_calibration_signed_native_errors_and_tolerance_ratios(ax: Axes) -> None
     fixture = Path(__file__).parent / "data" / "calibration_wasm_parity.json"
     result = calibrate(json.loads(fixture.read_text())["envelope"])
     step = result.step_report("USD-OIS")
-    assert step.success_tolerance is not None
+    # The 3M deposit and 2Y swap reprice at par. Check the live solver before the exact display cases below.
+    assert step.success
     plots.calibration_residuals(step, ax=ax)
-    expected = sorted(step.residuals.values(), key=abs, reverse=True)
-    assert [p.get_width() for p in ax.patches if isinstance(p, Rectangle)] == [v * 10_000 for v in expected]
-    assert [np.asarray(line.get_xdata())[0] for line in ax.lines] == [
-        0,
-        -step.success_tolerance * 10_000,
-        step.success_tolerance * 10_000,
-    ]
+    np.testing.assert_allclose(
+        [p.get_width() for p in ax.patches if isinstance(p, Rectangle)], [0, 0], rtol=0, atol=1e-9
+    )
     assert "bp of notional" in ax.get_xlabel()
     assert "off scale" in ax.get_xlabel()
     assert "passed" in ax.get_title()
     plan = plots.calibration_residuals(result.report, max_quotes=1, ax=Figure().subplots())
+    # The solver must clear the declared step tolerance.
+    assert 0 <= result.report.max_residual_ratio <= 1
     assert [p.get_width() for p in plan.patches if isinstance(p, Rectangle)] == [result.report.max_residual_ratio]
     assert [np.asarray(line.get_xdata())[0] for line in plan.lines] == [0, 1]
     assert "1 of 2" in plan.get_title()
-    manual = json.loads(step.to_json())
-    manual["success_tolerance"] = abs(expected[0]) / 2
-    manual["success"] = False
-    failed = plots.calibration_residuals(CalibrationReport.from_json(json.dumps(manual)), ax=Figure().subplots())
-    assert "failed" in failed.get_title()
-    assert "off scale" not in failed.get_xlabel()
-    assert failed.get_xlim()[0] <= -manual["success_tolerance"] * 10_000
-    assert failed.get_xlim()[1] >= manual["success_tolerance"] * 10_000
-    del manual["residual_units"]
-    del manual["success_tolerance"]
-    unknown = plots.calibration_residuals(CalibrationReport.from_json(json.dumps(manual)), ax=Figure().subplots())
-    assert [p.get_width() for p in unknown.patches if isinstance(p, Rectangle)] == expected
-    assert "unspecified" in unknown.get_xlabel()
-    assert len(unknown.lines) == 1
+
+
+def test_calibration_plot_selects_largest_normalized_error(ax: Axes) -> None:
+    # Separate report with a half-tolerance miss and an exact quote.
+    report = CalibrationReport.from_json(
+        json.dumps({
+            "success": True,
+            "residual_units": "absolute_residual_over_step_tolerance",
+            "residuals": {"deposit": 0.0, "swap": 0.5},
+            "iterations": 4,
+            "objective_value": 0.25,
+            "max_residual": 0.5,
+            "convergence_reason": "tolerance satisfied",
+            "rmse": 0.3535533905932738,
+            "metadata": {},
+        })
+    )
+    plots.calibration_residuals(report, max_quotes=1, ax=ax)
+    assert [p.get_width() for p in ax.patches if isinstance(p, Rectangle)] == [0.5]
+    assert [tick.get_text() for tick in ax.get_yticklabels()] == ["swap"]
+    assert [np.asarray(line.get_xdata())[0] for line in ax.lines] == [0, 1]
+
+
+@pytest.mark.parametrize(
+    ("outcome", "fields", "widths", "lines"),
+    [
+        (
+            "passed",
+            {"success": True, "success_tolerance": 0.01, "residual_units": "pv_per_unit_notional"},
+            [-2, 1],
+            [0, -100, 100],
+        ),
+        (
+            "failed",
+            {"success": False, "success_tolerance": 0.00015, "residual_units": "pv_per_unit_notional"},
+            [-2, 1],
+            [0, -1.5, 1.5],
+        ),
+        ("failed", {"success": False}, [-0.0002, 0.0001], [0]),
+    ],
+)
+def test_calibration_display_units(
+    ax: Axes, outcome: str, fields: dict[str, object], widths: list[float], lines: list[float]
+) -> None:
+    # Explicit signed PV errors of -2 and +1 bp. Each report is a standalone input to the plot.
+    report = CalibrationReport.from_json(
+        json.dumps({
+            **fields,
+            "residuals": {"A": 0.0001, "B": -0.0002},
+            "iterations": 4,
+            "objective_value": 5e-8,
+            "max_residual": 0.0002,
+            "rmse": 0.00015811388300841897,
+            "metadata": {},
+            "convergence_reason": "iteration limit",
+        })
+    )
+    plots.calibration_residuals(report, ax=ax)
+    assert outcome in ax.get_title()
+    np.testing.assert_allclose(
+        [p.get_width() for p in ax.patches if isinstance(p, Rectangle)], widths, rtol=0, atol=1e-14
+    )
+    np.testing.assert_allclose([line.get_xdata()[0] for line in ax.lines], lines, rtol=0, atol=1e-14)
+    if outcome == "passed":
+        assert "off scale" in ax.get_xlabel()
+    elif len(lines) == 1:
+        assert "unspecified" in ax.get_xlabel()
+    else:
+        assert "off scale" not in ax.get_xlabel()
+        assert ax.get_xlim()[0] <= -1.5
+        assert ax.get_xlim()[1] >= 1.5
 
 
 def test_empty_calibration_and_invalid_limit(ax: Axes) -> None:

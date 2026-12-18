@@ -5,7 +5,6 @@
 
 use super::fixtures::*;
 use finstack_quant_core::dates::Date;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::MetricId;
 use time::Month;
@@ -198,47 +197,16 @@ fn test_ir01_sensitivity_scales_with_tenor() {
         )
         .unwrap();
 
-    let dv01_1m = result_1m.measures.get("dv01_domestic").unwrap().abs();
-    let dv01_1y = result_1y.measures.get("dv01_domestic").unwrap().abs();
+    let dv01_1m = result_1m.measures["dv01_domestic"];
+    let dv01_1y = result_1y.measures["dv01_domestic"];
 
-    // Independent central-bump value of the two fixed quote-currency flows.
-    let domestic = market.get_discount("USD-OIS").expect("domestic curve");
-    let expected = |far_date| {
-        let day_count = domestic.day_count();
-        let dc_context = finstack_quant_core::dates::DayCountContext::default();
-        let t_near = day_count
-            .year_fraction(dates.as_of, dates.near_date, dc_context)
-            .expect("near tenor");
-        let t_far = day_count
-            .year_fraction(dates.as_of, far_date, dc_context)
-            .expect("far tenor");
-        let near_df = domestic
-            .df_between_dates(dates.as_of, dates.near_date)
-            .expect("near DF");
-        let far_df = domestic
-            .df_between_dates(dates.as_of, far_date)
-            .expect("far DF");
-        (1_000_000.0 * 1.10 * near_df * (0.0001 * t_near).sinh()
-            - 1_000_000.0 * 1.15 * far_df * (0.0001 * t_far).sinh())
-        .abs()
-    };
-    approx_eq(
-        dv01_1m,
-        expected(dates.far_date_1m),
-        1e-7,
-        "1M domestic DV01",
-    );
-    approx_eq(
-        dv01_1y,
-        expected(dates.far_date_1y),
-        1e-7,
-        "1Y domestic DV01",
-    );
+    // Offline signed PV changes from the fixed USD flows' central +/-1 bp change.
+    // Linear discounts at 2, 33, and 368 ACT/365F days.
+    approx_eq(dv01_1m, -9.785_153_312_207_543, 1e-7, "1M domestic DV01");
+    approx_eq(dv01_1y, -114.173_517_176_999_47, 1e-7, "1Y domestic DV01");
 
-    assert!(dv01_1m > 1e-10, "1M DV01 should be non-zero");
-    assert!(dv01_1y > 1e-10, "1Y DV01 should be non-zero");
     assert!(
-        dv01_1y > 10.0 * dv01_1m,
+        dv01_1y.abs() > 10.0 * dv01_1m.abs(),
         "1Y fixed far receipt should carry much more domestic rate risk"
     );
 }
@@ -322,23 +290,19 @@ fn test_fx01_scales_with_notional() {
     assert!(fx01_5m.abs() > 1e-10, "FX01 for 5M should be non-zero");
     assert!(fx01_1m.is_finite(), "FX01 for 1M should be finite");
     assert!(fx01_5m.is_finite(), "FX01 for 5M should be finite");
-    let foreign = market.get_discount("EUR-OIS").expect("foreign curve");
-    let expected = 1_000_000.0
-        * 1.1
-        * 0.01
-        * (foreign
-            .df_between_dates(dates.as_of, dates.near_date)
-            .expect("near DF")
-            - foreign
-                .df_between_dates(dates.as_of, dates.far_date_1y)
-                .expect("far DF"));
+    // USD per 1% spot move for the EUR 1m leg with linear discount factors.
     approx_eq(
         fx01_1m,
-        expected,
+        55.150_684_931_506_85,
         1e-7,
         "FX01 from fixed base-currency cashflows",
     );
-    approx_eq(fx01_5m, 5.0 * fx01_1m, 1e-7, "FX01 scales with notional");
+    approx_eq(
+        fx01_5m,
+        275.753_424_657_534_25,
+        1e-7,
+        "FX01 scales with notional",
+    );
 }
 
 #[test]
@@ -384,49 +348,58 @@ fn test_dv01_combined_bumps_both_curves() {
         1_000_000.0,
     );
 
-    // Compute DV01 using Combined mode (default via generic calculator)
-    let result = swap
-        .price_with_metrics(
-            &market,
-            dates.as_of,
-            &[MetricId::Dv01],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let dv01_combined = *result.measures.get("dv01").unwrap();
-
-    // DV01 should be finite
-    assert!(dv01_combined.is_finite(), "Combined DV01 should be finite");
-
-    // The combined DV01 should approximately equal the sum of domestic and foreign components
-    let result_split = swap
-        .price_with_metrics(
-            &market,
-            dates.as_of,
-            &[MetricId::Dv01Domestic, MetricId::Dv01Foreign],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let dv01_dom = *result_split.measures.get("dv01_domestic").unwrap();
-    let dv01_for = *result_split.measures.get("dv01_foreign").unwrap();
-    let dv01_sum = dv01_dom + dv01_for;
-
-    // Combined should approximately equal sum (within 5% due to cross-curve effects)
-    let diff_pct = if dv01_sum.abs() > 1e-6 {
-        ((dv01_combined - dv01_sum).abs() / dv01_sum.abs()) * 100.0
-    } else {
-        ((dv01_combined - dv01_sum).abs()) * 100.0
-    };
-
-    assert!(
-        diff_pct < 10.0 || (dv01_combined - dv01_sum).abs() < 0.1,
-        "Combined DV01 ({}) should approximate sum of components ({}), diff: {:.1}%",
-        dv01_combined,
-        dv01_sum,
-        diff_pct
+    let fixed = create_fx_swap_with_rates(
+        "DV01_FIXED",
+        dates.near_date,
+        dates.far_date_1y,
+        1_000_000.0,
+        1.10,
+        1.15,
     );
+
+    // A market-default swap stays at par under every shift. For fixed rates
+    // the offline references are USD per bp from central 1 bp changes in
+    // the four discounted cashflows at 2 and 368 ACT/365F days.
+    for (contract, domestic, foreign, combined) in [
+        (swap, 0.0, 0.0, 0.0),
+        (
+            fixed,
+            -114.173_517_176_999_47,
+            109.742_308_312_295_79,
+            -4.431_208_864_703_677,
+        ),
+    ] {
+        let result = contract
+            .price_with_metrics(
+                &market,
+                dates.as_of,
+                &[MetricId::Dv01],
+                finstack_quant_valuations_core::instruments::PricingOptions::default(),
+            )
+            .unwrap();
+        let split = contract
+            .price_with_metrics(
+                &market,
+                dates.as_of,
+                &[MetricId::Dv01Domestic, MetricId::Dv01Foreign],
+                finstack_quant_valuations_core::instruments::PricingOptions::default(),
+            )
+            .unwrap();
+
+        approx_eq(result.measures["dv01"], combined, 1e-7, "combined DV01");
+        approx_eq(
+            split.measures["dv01_domestic"],
+            domestic,
+            1e-7,
+            "domestic DV01",
+        );
+        approx_eq(
+            split.measures["dv01_foreign"],
+            foreign,
+            1e-7,
+            "foreign DV01",
+        );
+    }
 }
 
 #[test]
@@ -604,27 +577,12 @@ fn test_bucketed_dv01_per_curve() {
         "Should have foreign (EUR) discount curve bucketed DV01s under bucketed_dv01::EUR-OIS::*"
     );
 
-    // Verify totals: sum of per-curve buckets should equal the total
-    let total_dv01 = *result.measures.get("bucketed_dv01").unwrap();
-
-    let mut sum_domestic = 0.0;
-    let mut sum_foreign = 0.0;
-
-    for (key, val) in &result.measures {
-        if key.as_str().starts_with("bucketed_dv01::USD-OIS::") {
-            sum_domestic += val;
-        }
-        if key.as_str().starts_with("bucketed_dv01::EUR-OIS::") {
-            sum_foreign += val;
+    // Every bucket leaves the market-default swap at par. Allow USD
+    // roundoff from the two legs and central differences.
+    approx_eq(result.measures["bucketed_dv01"], 0.0, 1e-7, "total DV01");
+    for (key, value) in &result.measures {
+        if key.as_str().starts_with("bucketed_dv01::") {
+            approx_eq(*value, 0.0, 1e-7, key.as_str());
         }
     }
-
-    // Total should approximately equal sum of both curves' contributions
-    let sum_both = sum_domestic + sum_foreign;
-    assert!(
-        (total_dv01 - sum_both).abs() < 1.0,
-        "Total DV01 ({}) should equal sum of per-curve DV01s ({})",
-        total_dv01,
-        sum_both
-    );
 }

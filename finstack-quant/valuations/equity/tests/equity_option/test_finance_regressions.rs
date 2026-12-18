@@ -3,8 +3,7 @@
 use super::helpers::*;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_models::types::{ExerciseStyle, OptionMarketParams};
+use finstack_quant_models::types::ExerciseStyle;
 use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations_core::pricer::ModelKey;
 use finstack_quant_valuations_equity::equity_option::EquityOption;
@@ -14,73 +13,126 @@ use time::{Duration, macros::date};
 fn cash_dividend_theta_matches_smooth_calendar_repricing() {
     let as_of = date!(2025 - 01 - 06);
     let expiry = date!(2026 - 01 - 06);
-    for rate in [-0.04, 0.0, 0.08] {
-        for is_call in [true, false] {
-            for dividends in [
-                vec![],
-                vec![(date!(2025 - 05 - 06), 15.0)],
-                vec![(date!(2025 - 05 - 06), 15.0), (date!(2025 - 09 - 06), 20.0)],
-            ] {
-                let mut option = if is_call {
-                    create_call(as_of, expiry, 75.0)
-                } else {
-                    create_put(as_of, expiry, 75.0)
-                };
-                option.discrete_dividends = dividends;
-                let market = build_standard_market(as_of, 100.0, 0.25, rate, 0.0);
-                let actual = crate::support::greeks::direct_equity_greek(
-                    &option,
-                    &market,
-                    as_of,
-                    finstack_quant_valuations_core::instruments::OptionGreekKind::Theta,
-                )
-                .unwrap();
-                let dividend_pv: f64 = option
-                    .discrete_dividends
-                    .iter()
-                    .map(|&(date, amount)| {
-                        amount * (-rate * (date - as_of).whole_days() as f64 / 365.0).exp()
-                    })
-                    .sum();
-                let base = finstack_quant_models::closed_form::bs_greeks(
-                    &OptionMarketParams {
-                        spot: 100.0 - dividend_pv,
-                        strike: option.strike,
-                        rate,
-                        volatility: 0.25,
-                        time_to_expiry: 1.0,
-                        dividend_yield: 0.0,
-                        option_type: option.option_type,
-                    },
-                    option.metric_pricing_overrides.theta_days_per_year(),
-                )
-                .unwrap()
-                .unwrap();
-                let chain_rule = (base.get_theta()
-                    - base.get_delta() * rate * dividend_pv
-                        / option.metric_pricing_overrides.theta_days_per_year())
-                    * option.quantity;
-                assert!((actual - chain_rule).abs() < 1e-9);
-                // Keep spot, volatility, and the flat zero yield fixed while
-                // shortening every dated cashflow's remaining time by one day.
-                let pv_on = |day: Date| {
-                    option
-                        .value(&build_standard_market(day, 100.0, 0.25, rate, 0.0), day)
-                        .unwrap()
-                        .amount()
-                };
-                let expected = (pv_on(as_of + Duration::days(1))
-                    - pv_on(as_of - Duration::days(1)))
-                    * 0.5
-                    * 365.0
-                    / option.metric_pricing_overrides.theta_days_per_year();
-                assert!(
-                    (actual - expected).abs() < 2e-5,
-                    "rate={rate}, call={is_call}, dividends={:?}: theta={actual}, repriced={expected}",
-                    option.discrete_dividends
-                );
-            }
-        }
+    // Offline QuantLib 1.43 BlackCalculator for 100 shares and ACT/365F.
+    // USD/day targets are analytic theta including escrow carry and a symmetric
+    // one-day roll of the same dated dividends at unchanged spot and volatility.
+    for (rate, is_call, dividends, chain_rule, expected) in [
+        (
+            -0.04,
+            true,
+            vec![],
+            -0.0430980387332121,
+            -0.0430971788887291,
+        ),
+        (
+            -0.04,
+            true,
+            vec![(date!(2025 - 05 - 06), 15.0)],
+            -0.433824932067118,
+            -0.433825221902453,
+        ),
+        (
+            -0.04,
+            true,
+            vec![(date!(2025 - 05 - 06), 15.0), (date!(2025 - 09 - 06), 20.0)],
+            -0.451998941942351,
+            -0.451999403454039,
+        ),
+        (-0.04, false, vec![], -0.898558949028327, -0.898558090896174),
+        (
+            -0.04,
+            false,
+            vec![(date!(2025 - 05 - 06), 15.0)],
+            -1.4558454372366,
+            -1.45584572911764,
+        ),
+        (
+            -0.04,
+            false,
+            vec![(date!(2025 - 05 - 06), 15.0), (date!(2025 - 09 - 06), 20.0)],
+            -1.6991126827665,
+            -1.69911314677518,
+        ),
+        (0.0, true, vec![], -0.605513517811882, -0.605512911520009),
+        (
+            0.0,
+            true,
+            vec![(date!(2025 - 05 - 06), 15.0)],
+            -0.954873358401336,
+            -0.954873831021246,
+        ),
+        (
+            0.0,
+            true,
+            vec![(date!(2025 - 05 - 06), 15.0), (date!(2025 - 09 - 06), 20.0)],
+            -0.803478491746905,
+            -0.803478783931496,
+        ),
+        (0.0, false, vec![], -0.605513517811882, -0.605512911520108),
+        (
+            0.0,
+            false,
+            vec![(date!(2025 - 05 - 06), 15.0)],
+            -0.954873358401336,
+            -0.954873831021189,
+        ),
+        (
+            0.0,
+            false,
+            vec![(date!(2025 - 05 - 06), 15.0), (date!(2025 - 09 - 06), 20.0)],
+            -0.803478491746905,
+            -0.803478783931496,
+        ),
+        (0.08, true, vec![], -1.76456987671395, -1.76456967400077),
+        (
+            0.08,
+            true,
+            vec![(date!(2025 - 05 - 06), 15.0)],
+            -2.15653695175299,
+            -2.15653765144407,
+        ),
+        (
+            0.08,
+            true,
+            vec![(date!(2025 - 05 - 06), 15.0), (date!(2025 - 09 - 06), 20.0)],
+            -1.84810147598066,
+            -1.84810107439148,
+        ),
+        (0.08, false, vec![], -0.247118348407154, -0.247118133544973),
+        (
+            0.08,
+            false,
+            vec![(date!(2025 - 05 - 06), 15.0)],
+            -0.318852601982664,
+            -0.318853286961158,
+        ),
+        (
+            0.08,
+            false,
+            vec![(date!(2025 - 05 - 06), 15.0), (date!(2025 - 09 - 06), 20.0)],
+            0.405202909282912,
+            0.405203328912762,
+        ),
+    ] {
+        let mut option = if is_call {
+            create_call(as_of, expiry, 75.0)
+        } else {
+            create_put(as_of, expiry, 75.0)
+        };
+        option.discrete_dividends = dividends;
+        let market = build_standard_market(as_of, 100.0, 0.25, rate, 0.0);
+        let actual = crate::support::greeks::direct_equity_greek(
+            &option,
+            &market,
+            as_of,
+            finstack_quant_valuations_core::instruments::OptionGreekKind::Theta,
+        )
+        .unwrap();
+        assert!((actual - chain_rule).abs() < 1e-9);
+        assert!(
+            (actual - expected).abs() < 2e-5,
+            "rate={rate}, call={is_call}, theta={actual}, calendar roll={expected}"
+        );
     }
 }
 
@@ -126,7 +178,11 @@ fn cash_dividend_theta_on_ex_date_uses_the_post_dividend_state() {
         finstack_quant_valuations_core::instruments::OptionGreekKind::Theta,
     )
     .unwrap();
-    assert!((next_pv - pv - theta).abs() < 0.005);
+    // QuantLib 1.43, ex-dividend spot 90. Use separate USD prices and
+    // the offline one-day change for the smooth theta approximation.
+    assert!((pv - 880.168527884953).abs() < 1e-8);
+    assert!((next_pv - 878.093065607082).abs() < 1e-8);
+    assert!((theta - (-2.07546227787066)).abs() < 0.005);
 }
 
 fn pde_price(option: &EquityOption, market: &MarketContext, as_of: Date) -> f64 {
@@ -149,46 +205,70 @@ fn pde_price(option: &EquityOption, market: &MarketContext, as_of: Date) -> f64 
 fn zero_volatility_pde_matches_discounted_payoffs_and_optimal_exercise() {
     let as_of = date!(2025 - 01 - 06);
     let expiry = as_of + Duration::days(365 * 5);
-    let maturity = 5.0;
-    for (rate, dividend_yield) in [
-        (0.0, 0.0),
-        (0.05, 0.0),
-        (-0.04, 0.0),
-        (0.1, 0.05),
-        (-0.08, -0.03),
+    // Offline deterministic USD values for 100 shares over five years.
+    // European exercise is at expiry. American exercise maximizes discounted
+    // intrinsic over the two endpoints and any interior stationary point.
+    for (rate, dividend_yield, strike, is_call, expected_european, expected_american) in [
+        (0.0, 0.0, 60.0, true, 4000.0, 4000.0),
+        (0.0, 0.0, 60.0, false, 0.0, 0.0),
+        (0.0, 0.0, 100.0, true, 0.0, 0.0),
+        (0.0, 0.0, 100.0, false, -0.0, -0.0),
+        (0.0, 0.0, 120.0, true, 0.0, 0.0),
+        (0.0, 0.0, 120.0, false, 2000.0, 2000.0),
+        (0.05, 0.0, 60.0, true, 5327.19530157157, 5327.19530157157),
+        (0.05, 0.0, 60.0, false, 0.0, 0.0),
+        (0.05, 0.0, 100.0, true, 2211.99216928595, 2211.99216928595),
+        (0.05, 0.0, 100.0, false, 0.0, -0.0),
+        (0.05, 0.0, 120.0, true, 654.390603143142, 654.390603143142),
+        (0.05, 0.0, 120.0, false, 0.0, 2000.0),
+        (-0.04, 0.0, 60.0, true, 2671.58345103898, 4000.0),
+        (-0.04, 0.0, 60.0, false, 0.0, 0.0),
+        (-0.04, 0.0, 100.0, true, 0.0, 0.0),
+        (-0.04, 0.0, 100.0, false, 2214.0275816017, 2214.0275816017),
+        (-0.04, 0.0, 120.0, true, 0.0, 0.0),
+        (-0.04, 0.0, 120.0, false, 4656.83309792204, 4656.83309792204),
+        (0.1, 0.05, 60.0, true, 4148.82387243825, 4166.66666666667),
+        (0.1, 0.05, 60.0, false, 0.0, 0.0),
+        (0.1, 0.05, 100.0, true, 1722.70123358771, 1722.70123358771),
+        (0.1, 0.05, 100.0, false, 0.0, -0.0),
+        (0.1, 0.05, 120.0, true, 509.639914162449, 509.639914162449),
+        (0.1, 0.05, 120.0, false, 0.0, 2000.0),
+        (-0.08, -0.03, 60.0, true, 2667.39424143521, 4000.0),
+        (-0.08, -0.03, 60.0, false, 0.0, 0.0),
+        (-0.08, -0.03, 100.0, true, 0.0, 0.0),
+        (
+            -0.08,
+            -0.03,
+            100.0,
+            false,
+            3299.90454912987,
+            3299.90454912987,
+        ),
+        (-0.08, -0.03, 120.0, true, 0.0, 0.0),
+        (
+            -0.08,
+            -0.03,
+            120.0,
+            false,
+            6283.55394441241,
+            6283.55394441241,
+        ),
     ] {
-        for strike in [60.0, 100.0, 120.0] {
-            for is_call in [true, false] {
-                let mut option = if is_call {
-                    create_call(as_of, expiry, strike)
-                } else {
-                    create_put(as_of, expiry, strike)
-                };
-                let market = build_standard_market(as_of, 100.0, 0.0, rate, dividend_yield);
-                let direction = if is_call { 1.0 } else { -1.0 };
-                let exercise_value = |time: f64| {
-                    (direction
-                        * (100.0 * (-dividend_yield * time).exp() - strike * (-rate * time).exp()))
-                    .max(0.0)
-                        * option.quantity
-                };
-                let expected_european = exercise_value(maturity);
-                // Independent dense optimal-stopping search, including interior
-                // exercise times when carry makes both endpoints suboptimal.
-                let expected_american = (0..=20_000)
-                    .map(|i| exercise_value(maturity * i as f64 / 20_000.0))
-                    .fold(0.0_f64, f64::max);
-                let european = pde_price(&option, &market, as_of);
-                assert!((european - expected_european).abs() < 1e-9);
-                option.exercise_style = ExerciseStyle::American;
-                let american = pde_price(&option, &market, as_of);
-                assert!(
-                    (american - expected_american).abs() < 1e-6,
-                    "rate={rate}, yield={dividend_yield}, strike={strike}, call={is_call}: {american} vs {expected_american}"
-                );
-                assert!(american + 1e-9 >= european);
-            }
-        }
+        let mut option = if is_call {
+            create_call(as_of, expiry, strike)
+        } else {
+            create_put(as_of, expiry, strike)
+        };
+        let market = build_standard_market(as_of, 100.0, 0.0, rate, dividend_yield);
+        let european = pde_price(&option, &market, as_of);
+        assert!((european - expected_european).abs() < 1e-9);
+        option.exercise_style = ExerciseStyle::American;
+        let american = pde_price(&option, &market, as_of);
+        assert!(
+            (american - expected_american).abs() < 1e-6,
+            "rate={rate}, yield={dividend_yield}, strike={strike}, call={is_call}: {american} vs {expected_american}"
+        );
+        assert!(american + 1e-9 >= european);
     }
 }
 
@@ -200,12 +280,9 @@ fn zero_volatility_european_pde_preserves_cash_dividend_escrow() {
     let mut option = create_call(as_of, expiry, 80.0);
     option.discrete_dividends = vec![(ex_date, 10.0)];
     let market = build_standard_market(as_of, 100.0, 0.0, 0.05, 0.03);
-    let curve = market.get_discount(DISC_ID).unwrap();
-    let expected = (100.0
-        - 10.0 * curve.df_between_dates(as_of, ex_date).unwrap()
-        - 80.0 * curve.df_between_dates(as_of, expiry).unwrap())
-    .max(0.0)
-        * option.quantity;
+    // USD 100 spot less the 182-day USD 10 cash dividend and one-year
+    // strike, independently discounted at 5% on ACT/365F for 100 shares.
+    let expected = 1414.78788762939;
     assert!((pde_price(&option, &market, as_of) - expected).abs() < 1e-9);
 }
 
@@ -213,7 +290,7 @@ fn zero_volatility_european_pde_preserves_cash_dividend_escrow() {
 fn positive_volatility_pde_approaches_the_deterministic_limit() {
     let as_of = date!(2025 - 01 - 06);
     let option = create_call(as_of, as_of + Duration::days(365), 100.0);
-    let limit = (100.0 - 100.0 * (-0.05_f64).exp()) * option.quantity;
+    let limit = 487.70575499286;
     let mut previous_error = f64::INFINITY;
     for vol in [0.04, 0.02, 0.01] {
         let market = build_standard_market(as_of, 100.0, vol, 0.05, 0.0);
@@ -241,7 +318,9 @@ fn pending_cash_exercise_keeps_rate_risk_and_accretion() {
     option.exercise = Some(EquityOptionExercise::new(as_of, 100.0, pay, true));
     let market = build_standard_market(as_of, 100.0, 0.25, 0.05, 0.0);
     let pv = option.value(&market, as_of).unwrap().amount();
-    let tau = 31.0 / 365.0;
+    // USD 1,000 payable in 31 days, continuous 5% ACT/365F. References
+    // include the exact rate derivative per bp and calendar-day accretion.
+    assert!((pv - 995.762428608776).abs() < 1e-9);
     assert!(
         (crate::support::greeks::direct_equity_greek(
             &option,
@@ -250,7 +329,7 @@ fn pending_cash_exercise_keeps_rate_risk_and_accretion() {
             finstack_quant_valuations_core::instruments::OptionGreekKind::Rho
         )
         .unwrap()
-            + tau * pv * 1e-4)
+            + 0.00845716035256768)
             .abs()
             < 1e-10
     );
@@ -262,8 +341,8 @@ fn pending_cash_exercise_keeps_rate_risk_and_accretion() {
             finstack_quant_valuations_core::instruments::OptionGreekKind::Theta
         )
         .unwrap()
-            - 0.05 * pv / option.metric_pricing_overrides.theta_days_per_year())
-        .abs()
+            - 0.136405812138188)
+            .abs()
             < 1e-10
     );
     assert_eq!(

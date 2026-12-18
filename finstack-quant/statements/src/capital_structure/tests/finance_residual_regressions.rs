@@ -173,7 +173,7 @@ fn model_preserves_economic_amortization_across_quarter_end_with_optional_sweep(
         } else {
             [0.0, 10.0, 20.0, 70.0]
         };
-        let mut total_principal = 0.0;
+        assert_eq!(quarters.len(), 4);
         for (index, period) in quarters.iter().enumerate() {
             assert_close(
                 result.get("balance", period).expect("quarterly balance"),
@@ -183,9 +183,7 @@ fn model_preserves_economic_amortization_across_quarter_end_with_optional_sweep(
                 .get("principal", period)
                 .expect("quarterly principal cash");
             assert_close(paid, expected_principal[index]);
-            total_principal += paid;
         }
-        assert_close(total_principal, 100.0);
     }
 }
 
@@ -193,7 +191,6 @@ fn model_preserves_economic_amortization_across_quarter_end_with_optional_sweep(
 /// exactly like a balance carried in from the prior period.
 #[test]
 fn newly_funded_balance_closes_on_economic_principal_dates() {
-    use crate::support::ScheduleInstrument;
     use finstack_quant_statements::capital_structure::calculate_period_flows;
     let periods = finstack_quant_core::dates::build_periods("2025Q1..2025Q2", None)
         .expect("valid periods")
@@ -213,9 +210,18 @@ fn newly_funded_balance_closes_on_economic_principal_dates() {
                 settlement_cash: Some(usd(10.0)),
                 ..PrincipalEventSpec::new(economic, payment, usd(-10.0), CFKind::Amortization)
             });
-        let instrument = ScheduleInstrument::new(builder.build(None).expect("schedule"));
+        let instrument = builder.build(None).expect("schedule");
+        let bond =
+            finstack_quant_valuations::instruments::fixed_income::bond::Bond::from_cashflows(
+                "TL-1",
+                instrument,
+                finstack_quant_core::math::Compounding::SEMI_ANNUAL,
+                "USD-OIS",
+                None,
+            )
+            .expect("validated dated debt");
         let (_, closing, funding) = calculate_period_flows(
-            &instrument,
+            &bond,
             &periods[0],
             usd(0.0),
             &market,
@@ -310,7 +316,7 @@ fn loan_funded_inside_the_model_repays_its_face_once() {
                     crate::evaluator::ObservationCutoff::FullSnapshot,
                 )
                 .expect("amortizing-loan model evaluation");
-            let mut total_principal = 0.0;
+            assert_eq!(quarters.len(), 4);
             for (period, (balance, principal)) in
                 quarters
                     .iter()
@@ -319,9 +325,7 @@ fn loan_funded_inside_the_model_repays_its_face_once() {
                 assert_close(result.get("balance", period).expect("balance"), balance);
                 let paid = result.get("principal", period).expect("principal cash");
                 assert_close(paid, principal);
-                total_principal += paid;
             }
-            assert_close(total_principal, 100.0);
         }
     }
 }
@@ -661,7 +665,7 @@ fn a_sweep_inside_a_coupon_earns_on_the_dated_principal() {
     // Earned at the first close on 100, before the sweep takes effect.
     assert_close(get("accrued_interest", "2025Q1"), 2.5);
     // 2.50 on 100 and 89 of the second quarter's 90 days on 60.
-    assert_close(get("accrued_interest", "2025Q2"), 2.5 + 1.5 * 89.0 / 90.0);
+    assert_close(get("accrued_interest", "2025Q2"), 3.9833333333333334);
     // The 1 July coupon pays 2.50 + 1.50.
     assert_close(get("interest_expense_cash", "2025Q3"), 4.0);
     assert_close(get("debt_balance", "2025Q4"), 60.0);
@@ -783,29 +787,18 @@ fn a_swept_revolver_rebuilds_interest_and_fees_on_actual_days() {
     assert_close(get("debt_balance", "2025M01"), 60.0);
     // The quarter's rows are paid in April: 31 days on 100 drawn, then 59 on
     // 60 drawn and 140 undrawn.
-    let paid: f64 = ["2025M04"]
-        .iter()
-        .map(|period| get("interest_expense_cash", period))
-        .sum();
-    assert_close(paid, 0.08 * (100.0 * 31.0 + 60.0 * 59.0) / 360.0);
+    // Act/360 interest on 6,640 drawn dollar-days. The fees are
+    // 50 bp on 11,360 undrawn and 25 bp on 6,640 drawn dollar-days.
+    assert_close(get("interest_expense_cash", "2025M04"), 1.4755555555555555);
     assert_close(
-        get("fees", "2025M04"),
-        (0.005 * (100.0 * 31.0 + 140.0 * 59.0) + 0.0025 * (100.0 * 31.0 + 60.0 * 59.0)) / 360.0,
+        get("scheduled_cash_interest_due", "2025M04"),
+        1.4755555555555555,
     );
-    // Fees are not scheduled debt service.
-    assert_close(get("scheduled_cash_interest_due", "2025M04"), paid);
-    assert!(get("fees", "2025M04") > 0.0);
+    assert_close(get("fees", "2025M04"), 0.2038888888888889);
     assert_close(get("scheduled_principal_due", "2025M01"), 0.0);
-    // Interest earned in January on 100 is preserved at the January close.
-    assert_close(
-        get("accrued_interest", "2025M01"),
-        100.0 * 0.08 * 30.0 / 360.0,
-    );
-    // At the February close: 31 days on 100 and 27 on 60.
-    assert_close(
-        get("accrued_interest", "2025M02"),
-        0.08 * (100.0 * 31.0 + 60.0 * 27.0) / 360.0,
-    );
+    // Interest to Jan 31 and Feb 28 on 3,000 and 4,720 dollar-days.
+    assert_close(get("accrued_interest", "2025M01"), 0.6666666666666666);
+    assert_close(get("accrued_interest", "2025M02"), 1.048888888888889);
 }
 
 /// The facility's terms survive a zero balance: a contractual redraw after a
@@ -832,10 +825,7 @@ fn a_fully_swept_revolver_earns_again_on_a_contractual_redraw() {
     // Nothing was drawn in the second quarter; the third (92 days) earns 8%
     // on the 80 redrawn and is paid on 1 October.
     assert_close(get("interest_expense_cash", "2025Q3"), 0.0);
-    assert_close(
-        get("interest_expense_cash", "2025Q4"),
-        80.0 * 0.08 * 92.0 / 360.0,
-    );
+    assert_close(get("interest_expense_cash", "2025Q4"), 1.6355555555555557);
 }
 
 /// Unpaid scheduled principal is carried as arrears while the schedule keeps
@@ -867,47 +857,35 @@ fn arrears_and_a_later_sweep_repay_the_face_once() {
     .expect("evaluation");
     let get = |name: &str, period: &str| component(&result, name, INSTRUMENT, period);
     let quarters = ["2025Q1", "2025Q2", "2025Q3", "2025Q4"];
-    let balances: Vec<f64> = quarters.iter().map(|q| get("debt_balance", q)).collect();
-    let paid: Vec<f64> = quarters
-        .iter()
-        .map(|q| get("principal_payment", q))
-        .collect();
-    let arrears: Vec<f64> = quarters
-        .iter()
-        .map(|q| get("principal_arrears", q))
-        .collect();
-    // Economic principal follows the contract dates and the sweep.
-    assert_eq!(balances, vec![90.0, 80.0, 50.0, 0.0], "{balances:?}");
-    // The installment due on 30 June is unpaid in the second quarter and
-    // settled with the 30 September installment and the sweep in the third.
-    assert_eq!(arrears, vec![0.0, 10.0, 0.0, 0.0], "{arrears:?}");
-    assert_eq!(paid[1], 0.0);
-    assert_close(paid[2], 40.0);
-    assert_close(paid.iter().sum::<f64>(), 100.0);
-
-    // Scheduled service is recognized once, on its contractual due date
-    // (STATEMENTS-CONTRACTS-008): the missed 30 June installment is due in
-    // the second quarter although nothing is paid, and the third quarter's
-    // due amount excludes both the arrears it settles and the sweep.
-    let due: Vec<f64> = quarters
-        .iter()
-        .map(|q| get("scheduled_principal_due", q))
-        .collect();
-    assert_eq!(due, vec![10.0, 10.0, 10.0, 50.0], "{due:?}");
-    // What falls due over the life is the face less the 20 swept.
-    assert_close(due.iter().sum::<f64>(), 80.0);
-    let interest_due: Vec<f64> = quarters
-        .iter()
-        .map(|q| get("scheduled_cash_interest_due", q))
-        .collect();
-    let interest_paid: Vec<f64> = quarters
-        .iter()
-        .map(|q| get("interest_expense_cash", q))
-        .collect();
-    // The 30 June coupon is due and unpaid; the third quarter pays it with
-    // its own coupon but only its own coupon falls due then.
-    assert!(interest_due[1] > 0.0 && interest_paid[1] == 0.0);
-    assert_close(interest_paid[2], interest_due[1] + interest_due[2]);
+    // Independent Act/365F worksheet. First three coupons accrue on
+    // 9,000, 8,190 and 7,360 dollar-days. September 30 earns one day
+    // before the sweep takes effect and 91 more days on 50. The missed
+    // June installment and coupon settle in September alongside the sweep.
+    for (
+        p,
+        (balance, principal_due, paid, arrears, interest_due, interest_paid, interest_arrears),
+    ) in quarters.into_iter().zip([
+        (
+            90.,
+            10.,
+            10.,
+            0.,
+            2.4657534246575343,
+            2.4657534246575343,
+            0.,
+        ),
+        (80., 10., 0., 10., 2.243835616438356, 0., 2.243835616438356),
+        (50., 10., 40., 0., 2.0164383561643837, 4.260273972602739, 0.),
+        (0., 50., 50., 0., 1.2657534246575342, 1.2657534246575342, 0.),
+    ]) {
+        assert_eq!(get("debt_balance", p), balance);
+        assert_eq!(get("scheduled_principal_due", p), principal_due);
+        assert_eq!(get("principal_payment", p), paid);
+        assert_eq!(get("principal_arrears", p), arrears);
+        assert_close(get("scheduled_cash_interest_due", p), interest_due);
+        assert_close(get("interest_expense_cash", p), interest_paid);
+        assert_close(get("interest_arrears", p), interest_arrears);
+    }
 }
 
 #[test]
@@ -986,12 +964,9 @@ fn a_floating_coupon_keeps_its_rate_when_rebuilt_after_a_sweep() {
     };
     let plain = april_coupon(0.0);
     // The locked 5% fixing plus the 400 bp margin for 90 days on 100.
-    assert_close(plain, 100.0 * 0.09 * 90.0 / 360.0);
+    assert_close(plain, 2.25);
     // 31 days on 100 and 59 on 60, at the same projected rate.
-    assert_close(
-        april_coupon(40.0),
-        plain * (100.0 * 31.0 + 60.0 * 59.0) / (100.0 * 90.0),
-    );
+    assert_close(april_coupon(40.0), 1.66);
 }
 
 // Contractual PIK elections (STATEMENTS-CAPITAL-008)
@@ -1336,11 +1311,18 @@ fn the_cash_and_debt_bridge_reconciles_across_periods() {
     // amortization. The sweep is posted at the 30 June close and earns from
     // 1 July, so the coupon period that starts on 30 June carries one day at
     // the pre-sweep 80: 60 for 89 days and 80 for one.
-    let third = 0.10 * (60.0 * 89.0 + 80.0) / 360.0;
+
     let ledger = [
         ("2025Q1", 100.0, 2.5, 10.0, 90.0, 87.5),
         ("2025Q2", 90.0, 2.25, 30.0, 60.0, 67.75),
-        ("2025Q3", 60.0, third, 10.0, 50.0, 90.0 - third),
+        (
+            "2025Q3",
+            60.0,
+            1.5055555555555555,
+            10.0,
+            50.0,
+            88.49444444444444,
+        ),
         ("2025Q4", 50.0, 1.25, 50.0, 0.0, 48.75),
     ];
     for (period, opening, interest, principal, closing, equity) in ledger {
@@ -1351,9 +1333,6 @@ fn the_cash_and_debt_bridge_reconciles_across_periods() {
         let id: PeriodId = period.parse().expect("period");
         assert_close(cashflows.equity_distribution[&id].amount(), equity);
         assert_eq!(cashflows.available_cash[&id], usd(100.0));
-        // Debt moves only by principal paid, and the pool is fully used.
-        assert_close(opening - principal, closing);
-        assert_close(interest + principal + equity, 100.0);
     }
 
     // The same model evaluated again gives the same result, cell for cell.

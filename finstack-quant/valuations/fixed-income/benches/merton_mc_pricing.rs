@@ -85,7 +85,7 @@ fn bench_merton_mc_path_count(c: &mut Criterion) {
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
     let config_run = MertonMcRun {
         capture: None,
-        num_paths: (n_paths) / 2,
+        num_paths: 5_000, // independent antithetic pairs
         seed: 42,
         antithetic: true,
     };
@@ -117,7 +117,6 @@ fn bench_merton_mc_path_count(c: &mut Criterion) {
 
 fn bench_merton_mc_tenor(c: &mut Criterion) {
     let mut group = c.benchmark_group("merton_mc_tenor");
-    const PATHS: usize = 10_000;
 
     let label = "5Y";
     let maturity_years = 5.0;
@@ -126,7 +125,7 @@ fn bench_merton_mc_tenor(c: &mut Criterion) {
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
     let config_run = MertonMcRun {
         capture: None,
-        num_paths: (PATHS) / 2,
+        num_paths: 5_000, // independent antithetic pairs
         seed: 42,
         antithetic: true,
     };

@@ -7,9 +7,9 @@ golden file ``tests/data/core_wasm_parity.json``. Dates are compared as ISO
 strings: Python returns ``datetime.date`` and WASM returns epoch days, which
 each test converts.
 
-Regenerate the golden (after an intentional Rust change) with::
-
-    UPDATE_CORE_WASM_PARITY=1 uv run --no-sync pytest finstack-quant-py/tests/test_core_wasm_parity.py
+The shared file is a read-only serialization and host-parity baseline. Financial
+controls are separately documented in core_independent.json, including
+calendar dates, statistics, curve and FX references.
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ from __future__ import annotations
 from collections.abc import Callable
 import datetime
 import json
-import os
 from pathlib import Path
 from typing import Any
 
@@ -537,9 +536,30 @@ def _close(actual: Any, expected: Any, path: str) -> None:
         assert actual == expected, path
 
 
+REFERENCES = json.loads(GOLDEN.with_name("core_independent.json").read_text())["expected"]
+
+
+@pytest.mark.parametrize("name", sorted(REFERENCES))
+def test_core_independent_references(name: str) -> None:
+    _close(CASES[name](), REFERENCES[name], name)
+
+
+def test_registry_and_market_queries_match_inputs() -> None:
+    # From the published score bands and ordering in agency_style_rating_scales.json.
+    ratings = CASES["rating_registry"]()
+    assert ratings["classify"] == "A+"
+    assert ratings["level_position"] == 8
+    # Flat 4% continuously compounded ACT/365F, spot USD 1.10 per EUR.
+    context = CASES["market_context_queries"]()
+    assert context["df"] == pytest.approx(0.9607894391523232, abs=1e-14)
+    assert context["vol"] == pytest.approx(0.205, abs=1e-14)
+    assert context["series"] == 0.0433
+    assert context["credit_index"] == 125
+    assert context["fx_rate"] == 1.1
+    assert context["converted"] == [110.0, "USD", 1.1, False, True]
+
+
 def test_golden_lists_exactly_these_cases() -> None:
-    if os.environ.get("UPDATE_CORE_WASM_PARITY"):
-        GOLDEN.write_text(json.dumps({name: case() for name, case in CASES.items()}, indent=2, sort_keys=True) + "\n")
     assert sorted(json.loads(GOLDEN.read_text())) == sorted(CASES)
 
 

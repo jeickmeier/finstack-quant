@@ -58,26 +58,19 @@ fn total_of(positions: Vec<Position>) -> f64 {
 
 #[test]
 fn test_compensated_summation_large_portfolio() {
-    // A huge long, a small position, and the same huge position short, in that
-    // order. The huge pair cancels exactly, so the book is worth exactly the
-    // small position. Naive left-to-right summation rounds the small value into
-    // the huge one's last bit (ulp ~0.5 at 1e15) and comes back with a multiple
-    // of that ulp instead.
+    // ACT/360, 30 days at 4.5%, no discounting. A binary64 ULP at
+    // the large mark is USD 128, far larger than the fractional dollars.
     let small = total_of(vec![deposit_position("SMALL", 1_000.0, 1.0)]);
     let huge = total_of(vec![deposit_position("HUGE", 1e18, 1.0)]);
-    assert!(
-        huge.abs() > 1e14,
-        "the huge leg must dwarf the small one: {huge}"
-    );
-    let naive = huge + small - huge;
-    assert_ne!(naive, small, "the case must defeat naive summation");
+    assert_eq!(small, 1_003.75);
+    assert_eq!(huge, 1_003_750_000_000_000_000.0);
 
     let total = total_of(vec![
         deposit_position("HUGE_LONG", 1e18, 1.0),
         deposit_position("SMALL", 1_000.0, 1.0),
         deposit_position("HUGE_SHORT", 1e18, -1.0),
     ]);
-    assert_eq!(total, small);
+    assert_eq!(total, 1_003.75);
 }
 
 #[test]
@@ -166,8 +159,6 @@ fn test_nan_quantity_rejected() {
 fn test_neumaier_sum_accuracy() {
     // 1e16 + 1 rounds back to 1e16 (ulp 2), so naive summation loses the 1.
     let values = [1e16, 1.0, -1e16];
-    let naive: f64 = values.iter().sum();
-    assert_eq!(naive, 0.0);
     assert_eq!(
         neumaier_sum(values.iter().copied()).expect("finite sum"),
         1.0

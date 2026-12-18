@@ -113,7 +113,7 @@ test('metrics are available, blocked or without data', () => {
     }
   }
   const margin = statements.statementResultGet(result, 'fin.gross_margin', '2025Q2');
-  assert.ok(Math.abs(margin - 570 / 1300) < 1e-12);
+  assert.ok(Math.abs(margin - 0.43846153846153846) < 1e-12);
 });
 
 test('the report answers when the build would fail', () => {

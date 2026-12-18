@@ -94,22 +94,24 @@ fn ordered_bumps_compose_mixed_bucket_and_parallel_shocks_to_one_curve() {
     let original = context.get_discount("USD").expect("original curve");
     let batched = batched.get_discount("USD").expect("batched curve");
     let sequential = sequential.get_discount("USD").expect("sequential curve");
-    for (time, weight) in [
-        (1.0, 0.0),
-        (3.0, 0.0),
-        (4.0, 0.5),
-        (5.0, 1.0),
-        (6.0, 0.5),
-        (7.0, 0.0),
-        (10.0, 0.0),
+    // Decimal continuous discount controls at 5% and after a 6 bp parallel
+    // plus a 20 bp five-year triangular shock. Allow rounding from sequential shocks.
+    for (time, original_df, expected) in [
+        (1.0, 0.951229424500714, 0.9506588580330708),
+        (3.0, 0.8607079764250578, 0.8591600955781827),
+        (4.0, 0.8187307530779818, 0.8135076081503736),
+        (5.0, 0.7788007830714049, 0.7687418973111603),
+        (6.0, 0.7408182206817179, 0.7337403936903597),
+        (7.0, 0.7046880897187134, 0.7017346063984865),
+        (10.0, 0.6065306597126334, 0.6029023715038421),
     ] {
         let orig_df = original.df(time).expect("orig df");
         let batch_df = batched.df(time).expect("batch df");
         let seq_df = sequential.df(time).expect("seq df");
-        let expected = orig_df * (-(0.0006_f64 + 0.002 * weight) * time).exp();
+        assert!((seq_df - expected).abs() < 1e-14);
         assert!((batch_df - expected).abs() < 1e-14);
         assert!((batch_df - seq_df).abs() < 1e-14);
-        assert!((orig_df - (-0.05 * time).exp()).abs() < 1e-14);
+        assert!((orig_df - original_df).abs() < 1e-14);
     }
 }
 
@@ -451,7 +453,7 @@ fn scratch_curve_bump_restores_original_curve() {
         "bump should change the curve before restore"
     );
     assert!(
-        (restored_zero - (-0.85f64.ln() / 5.0)).abs() < 1e-12,
+        (restored_zero - 0.03250378589955498).abs() < 1e-12,
         "restored curve should match original"
     );
 }

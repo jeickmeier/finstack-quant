@@ -53,31 +53,6 @@ impl FlatRatePaths {
     fn iter(&self) -> impl Iterator<Item = &[f64]> {
         self.data.chunks_exact(self.stride)
     }
-
-    #[cfg(test)]
-    fn from_rows(rows: &[Vec<f64>], grid: &TimeGrid) -> Self {
-        let stride = rows.first().map_or(0, Vec::len);
-        let mut data = Vec::with_capacity(rows.len() * stride);
-        for row in rows {
-            assert_eq!(row.len(), stride);
-            data.extend_from_slice(row);
-        }
-        Self {
-            log_banks: rows
-                .iter()
-                .flat_map(|r| {
-                    let mut logs = vec![0.0];
-                    for (i, pair) in r.windows(2).enumerate() {
-                        logs.push(logs[i] + (pair[0] + pair[1]) * 0.5 * grid.dt(i));
-                    }
-                    logs
-                })
-                .collect(),
-            data,
-            stride,
-            num_paths: rows.len(),
-        }
-    }
 }
 
 fn regression_with_aux_basis<B: BasisFunctions>(
@@ -495,7 +470,7 @@ mod tests {
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
                 .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
-                .knots([(0.0, 1.0), (10.0, (-0.3_f64).exp())])
+                .knots([(0.0, 1.0), (10.0, 0.7408182206817179)])
                 .build()
                 .expect("curve");
         FittedHullWhite::new(
@@ -534,27 +509,44 @@ mod tests {
     #[test]
     fn joint_simulation_reprices_flat_curve_with_one_step() {
         let grid = TimeGrid::uniform(5.0, 1).expect("grid");
-        let p = pricer(10000, true, false);
-        let paths = p.generate_rate_paths_with_grid(&grid).expect("paths");
-        let pv = paths
-            .log_banks
-            .chunks_exact(2)
-            .map(|bank| (-bank[1]).exp())
-            .sum::<f64>()
-            / paths.len() as f64;
-        assert!((pv - (-0.15_f64).exp()).abs() < 0.001);
+        let p = SwaptionLsmcPricer::with_config(Hw1fMcConfig::default(), flat_model());
+        // A unit settlement at 5Y has the flat 3% zero-coupon PV.
+        let estimate = p
+            .price_bermudan_with_grid(
+                |_, r| Ok((r, 1.0, 1.0)),
+                &grid,
+                &[1],
+                &PolynomialBasis::new(2).unwrap(),
+                Currency::USD,
+            )
+            .unwrap();
+        assert!((estimate.mean.amount() - 0.8607079764250578).abs() < 0.001);
     }
 
     #[test]
     fn final_exercise_preserves_sparse_itm_and_tiny_positive_payoffs() {
         let grid = TimeGrid::from_times(vec![0.0, 1.0]).expect("grid");
         let p = pricer(4, false, false);
-        let paths =
-            FlatRatePaths::from_rows(&[vec![0.0, -0.1], vec![0.0, 0.0], vec![0.0, 0.1]], &grid);
+        let paths = FlatRatePaths {
+            data: vec![0., -0.1, 0., 0., 0., 0.1],
+            log_banks: vec![0., -0.05, 0., 0., 0., 0.05],
+            stride: 2,
+            num_paths: 3,
+        };
         let values = p
             .backward_induction_swaption_grid(
                 &paths,
-                &|_, r| Ok((r, 1.0, if r > 0.0 { 1e-8 } else { 0.0 })),
+                &|_, r| {
+                    Ok((
+                        r,
+                        1.,
+                        match r {
+                            -0.1 | 0.0 => 0.0,
+                            0.1 => 1e-8,
+                            _ => unreachable!("unexpected fixture rate"),
+                        },
+                    ))
+                },
                 &[1],
                 &PolynomialBasis::new(2).expect("valid regression basis"),
                 &grid,
@@ -563,17 +555,17 @@ mod tests {
             .expect("terminal payoffs");
         assert_eq!(values[0], 0.0);
         assert_eq!(values[1], 0.0);
-        assert!((values[2] - 1e-8 * (-0.05_f64).exp()).abs() < 1e-20);
+        assert!((values[2] - 9.51229424500714e-9).abs() < 1e-20);
     }
 
     #[test]
     fn sparse_earlier_regression_retains_terminal_exercise() {
         let grid = TimeGrid::from_times(vec![0.0, 0.5, 1.0]).expect("grid");
-        let paths = FlatRatePaths::from_rows(&[vec![0.0, 0.0, 0.0]], &grid);
+        let paths = FlatRatePaths::new(1, 3);
         let values = pricer(1, false, false)
             .backward_induction_swaption_grid(
                 &paths,
-                &|step, r| Ok((r, 1.0, if step == 1 { 200.0 } else { 100.0 })),
+                &|step, r| Ok((r, 1., [0., 200., 100.][step])),
                 &[1, 2],
                 &PolynomialBasis::new(2).expect("valid regression basis"),
                 &grid,
@@ -586,134 +578,141 @@ mod tests {
     #[test]
     fn antithetic_statistics_use_pairs_and_pricing_streams_only() {
         let grid = TimeGrid::from_times(vec![0.0, 1.0]).expect("grid");
-        for oos in [false, true] {
-            let pricer = pricer(64, true, oos);
-            let paths = pricer.generate_rate_paths_with_grid(&grid).expect("paths");
-            let mut stats = finstack_quant_core::math::stats::OnlineStats::new();
-            for (group, (rates, banks)) in paths
-                .data
-                .chunks_exact(4)
-                .zip(paths.log_banks.chunks_exact(4))
-                .enumerate()
-            {
-                if oos && group.is_multiple_of(2) {
-                    continue;
-                }
-                // At one-year maturity these are the two discounted legs
-                // of one independent estimator, each with its own bank account.
-                let payoff = |leg: usize| (100.0 + 100.0 * rates[leg]) * (-banks[leg]).exp();
-                stats.update(0.5 * (payoff(1) + payoff(3))).expect("pair");
-            }
-            let mean = stats.get_mean().expect("mean").expect("pricing pairs");
-            let std_dev = stats.get_std_dev().expect("variance").expect("sample");
-            let stderr = stats.get_stderr().expect("stderr").expect("sample");
-            let width = stats
-                .get_ci_half_width(0.05)
-                .expect("95% band")
-                .expect("sample");
-            let estimate = pricer
+        // Offline HW joint-transition draws, 2026-12-16. Seed 42, 64
+        // antithetic pairs, USD 100 terminal settlement. Independently
+        // discounted each leg, computed sample statistics on pair means
+        // (odd pairs only for held-out pricing), Student-t 95% interval.
+        for (oos, mean, stderr, sd, lo, hi, count, legs) in [
+            (
+                false,
+                97.0440001903933,
+                0.0009786951312784386,
+                0.007829561050227508,
+                97.04204442423371,
+                97.0459559565529,
+                64,
+                128,
+            ),
+            (
+                true,
+                97.04472410572541,
+                0.001475339713742711,
+                0.008345781729130326,
+                97.04171513054122,
+                97.0477330809096,
+                32,
+                64,
+            ),
+        ] {
+            let estimate = pricer(64, true, oos)
                 .price_bermudan_with_grid(
-                    |_, r| Ok((r, 1.0, 100.0 + 100.0 * r)),
+                    |_, r| Ok((r, 1., 100.)),
                     &grid,
                     &[1],
-                    &PolynomialBasis::new(2).expect("valid regression basis"),
+                    &PolynomialBasis::new(2).unwrap(),
                     Currency::USD,
                 )
                 .expect("paired estimate");
             assert!((estimate.mean.amount() - mean).abs() < 1e-12);
-            assert!((estimate.stderr.expect("sampled estimate") - stderr).abs() < 1e-12);
-            assert!((estimate.std_dev.expect("stddev") - std_dev).abs() < 1e-12);
-            assert!(
-                (estimate.ci_95.expect("sampled estimate").0.amount() - (mean - width)).abs()
-                    < 1e-12
-            );
-            assert!(
-                (estimate.ci_95.expect("sampled estimate").1.amount() - (mean + width)).abs()
-                    < 1e-12
-            );
-            assert_eq!(estimate.num_paths, if oos { 32 } else { 64 });
-            assert_eq!(estimate.num_simulated_paths, estimate.num_paths * 2);
+            assert!((estimate.stderr.unwrap() - stderr).abs() < 1e-12);
+            assert!((estimate.std_dev.unwrap() - sd).abs() < 1e-12);
+            let band = estimate.ci_95.unwrap();
+            assert!((band.0.amount() - lo).abs() < 1e-12);
+            assert!((band.1.amount() - hi).abs() < 1e-12);
+            assert_eq!(estimate.num_paths, count);
+            assert_eq!(estimate.num_simulated_paths, legs);
         }
     }
 
     #[test]
     fn independent_statistics_match_discounted_path_payoffs() {
-        let grid = TimeGrid::from_times(vec![0.0, 1.0]).expect("grid");
-        let p = pricer(64, false, false);
-        let paths = p.generate_rate_paths_with_grid(&grid).expect("paths");
-        let mut stats = finstack_quant_core::math::stats::OnlineStats::new();
-        for (i, path) in paths.iter().enumerate() {
-            stats
-                .update((100.0 + 100.0 * path[1]) * (-paths.log_banks[i * 2 + 1]).exp())
-                .expect("finite payoff");
-        }
-        let estimate = p
+        // Same offline calculation using the 64 unpaired draws.
+        let grid = TimeGrid::from_times(vec![0., 1.]).unwrap();
+        let estimate = pricer(64, false, false)
             .price_bermudan_with_grid(
-                |_, r| Ok((r, 1.0, 100.0 + 100.0 * r)),
+                |_, r| Ok((r, 1., 100.)),
                 &grid,
                 &[1],
-                &PolynomialBasis::new(2).expect("valid regression basis"),
+                &PolynomialBasis::new(2).unwrap(),
                 Currency::USD,
             )
             .expect("independent estimate");
-        assert!(
-            (estimate.mean.amount() - stats.get_mean().expect("finite mean").expect("64 paths"))
-                .abs()
-                < 1e-12
-        );
-        assert!(
-            (estimate.stderr.expect("sampled estimate")
-                - stats
-                    .get_stderr()
-                    .expect("finite stderr")
-                    .expect("64 paths"))
-            .abs()
-                < 1e-12
-        );
+        assert!((estimate.mean.amount() - 96.9436789562747).abs() < 1e-12);
+        assert!((estimate.stderr.unwrap() - 0.13262290676558824).abs() < 1e-12);
         assert_eq!(estimate.num_paths, 64);
         assert_eq!(estimate.num_simulated_paths, 64);
     }
 
     #[test]
     fn pricing_streams_cannot_change_fitted_exercise_policy() {
+        use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
+        let date = time::macros::date!(2026 - 01 - 01);
+        let request = CaptureRequest {
+            paths: Some(PathRequest {
+                states: false,
+                events: false,
+                ..PathRequest::all()
+            }),
+            tree: None,
+        };
         // Train streams all continue to 100. Price streams can pay either 1
         // or 1,000 at expiry; neither may affect the shared decision to reject
         // 60 at the earlier date. Adjacent antithetic legs stay in one group.
         let grid = TimeGrid::from_times(vec![0.0, 0.5, 1.0]).expect("grid");
-        let rows: Vec<_> = (0..64)
-            .map(|i| vec![0.0, 0.0, if (i / 2) % 2 == 0 { 0.0 } else { 1.0 }])
-            .collect();
-        let paths = FlatRatePaths::from_rows(&rows, &grid);
-        let p = pricer(32, true, true);
-        for price_terminal in [1.0, 1000.0] {
-            let values = p
-                .backward_induction_swaption_grid(
+        let paths = FlatRatePaths {
+            data: [0., 0., 0., 0., 0., 0., 0., 0., 1., 0., 0., 1.].repeat(16),
+            log_banks: [0., 0., 0., 0., 0., 0., 0., 0., 0.25, 0., 0., 0.25].repeat(16),
+            stride: 3,
+            num_paths: 64,
+        };
+        let p = pricer(32, true, true).with_cash_dates(std::iter::once((2, date)));
+        // USD settlements discounted at the supplied log bank of 0.25.
+        for (price_terminal, pv) in [(1.0, 0.7788007830714049), (1000., 778.8007830714049)] {
+            let (values, captured) = with_capture(Some(&request), || {
+                let recorder = SwaptionCapture::new(
+                    &p.config,
+                    Currency::USD,
+                    &grid,
+                    "hull_white_swaption",
+                    || vec!["short_rate".into(), "log_bank".into()],
+                )?;
+                p.backward_induction_swaption_grid(
                     &paths,
                     &|step, r| {
                         Ok((
                             r,
-                            1.0,
-                            if step == 1 {
-                                60.0
-                            } else if r == 0.0 {
-                                100.0
-                            } else {
-                                price_terminal
+                            1.,
+                            match (step, r) {
+                                (1, _) => 60.,
+                                (2, 0.) => 100.,
+                                (2, 1.) => price_terminal,
+                                _ => unreachable!("unexpected fixture state"),
                             },
                         ))
                     },
                     &[1, 2],
                     &PolynomialBasis::new(1).expect("valid regression basis"),
                     &grid,
-                    None,
+                    recorder,
                 )
-                .expect("split policy");
-            for (i, value) in values.iter().enumerate() {
-                let expected = if p.config.split().is_price(i) {
-                    price_terminal * (-0.25_f64).exp()
-                } else {
-                    100.0
-                };
+            })
+            .expect("split policy");
+            let paths = captured
+                .expect("requested")
+                .paths
+                .expect("captured paths")
+                .paths;
+            assert_eq!(paths.len(), 32);
+            for path in paths {
+                assert_eq!(path.cashflows.len(), 1);
+                let payment = &path.cashflows[0];
+                assert_eq!(payment.payment_date, Some(date));
+                assert_eq!(payment.amount.amount(), price_terminal);
+                assert_eq!(payment.discount_factor, Some(0.778_800_783_071_404_9));
+                assert!((path.pv - pv).abs() < 1e-10);
+            }
+            assert_eq!(values.len(), 64);
+            for (value, expected) in values.iter().zip([100., 100., pv, pv].into_iter().cycle()) {
                 assert!((value - expected).abs() < 1e-10);
             }
         }
@@ -801,7 +800,7 @@ mod tests {
         let basis = PolynomialBasis::new(1)?;
         let price = || {
             pricer.price_bermudan_with_grid(
-                |step, rate| Ok((rate, 1.0, if step == 2 { 100.0 } else { 1.0 })),
+                |step, rate| Ok((rate, 1., [0., 1., 100., 1.][step])),
                 &grid,
                 &[1, 2, 3],
                 &basis,
@@ -837,7 +836,7 @@ mod tests {
         let grid = TimeGrid::from_times(vec![0.0, 1.0]).unwrap();
         let price = || {
             pricer.price_bermudan_with_grid(
-                |_, r| Ok((r, 1.0, 100.0 + r)),
+                |_, r| Ok((r, 1., 100.)),
                 &grid,
                 &[1],
                 &PolynomialBasis::new(2).unwrap(),
@@ -854,11 +853,79 @@ mod tests {
         assert_eq!(estimate.stderr, plain.stderr);
         let paths = result.unwrap().paths.unwrap();
         assert_eq!(paths.paths.len(), 64);
-        for path in paths.paths {
+        // Individual discounted legs of the held-out pairs above.
+        let expected = [
+            97.44032261834835,
+            96.63779160820856,
+            98.24466599628798,
+            95.84660394473062,
+            96.76903974378115,
+            97.3081640198223,
+            97.0297485957707,
+            97.04670709451882,
+            96.28533829043589,
+            97.79700376629305,
+            95.92988307899253,
+            98.15937734099708,
+            97.20904039681591,
+            96.8677147000928,
+            96.8110118249446,
+            97.26597640003487,
+            97.44875510840534,
+            96.62942929289771,
+            96.5591882859907,
+            97.51964322171855,
+            95.7974656575342,
+            98.29505954876986,
+            97.37323458064093,
+            96.7043729417269,
+            95.41549855670571,
+            98.688554101432,
+            94.8265337525072,
+            99.30150580010618,
+            95.61194430767841,
+            98.48578710131245,
+            97.77919390624635,
+            96.30287605415631,
+            96.06627624354587,
+            98.02001242929609,
+            96.91952343553427,
+            97.15707689887539,
+            97.95810002051499,
+            96.1269929638949,
+            96.49115647820314,
+            97.58840017173677,
+            98.30538032338653,
+            95.78740818103955,
+            97.70003331202385,
+            96.38090461397712,
+            95.55719704096471,
+            98.54221223537778,
+            97.27720922595516,
+            96.79983283192404,
+            95.92535598414281,
+            98.16400986810164,
+            97.5677479417897,
+            96.51158082532075,
+            97.46205394068234,
+            96.61624407340736,
+            99.26094817445156,
+            94.8652794941991,
+            98.70887908902981,
+            95.39585170383187,
+            97.73750182465119,
+            96.34395616456779,
+            95.78823608872091,
+            98.3045306597659,
+            94.49287798214743,
+            99.65214090746187,
+        ];
+        for (path, pv) in paths.paths.into_iter().zip(expected) {
             assert_eq!((path.outcomes["simulation_path_id"] as usize / 2) % 2, 1);
             let event = path.events.last().unwrap();
             assert_eq!(event.kind, "exercise");
-            assert_eq!(event.exercise.unwrap() * (-path.states[3]).exp(), path.pv);
+            assert_eq!(event.exercise, Some(100.));
+            assert_eq!(path.pv, pv);
         }
     }
 }

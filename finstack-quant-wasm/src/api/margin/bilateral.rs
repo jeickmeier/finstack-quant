@@ -57,7 +57,13 @@ use wasm_bindgen::prelude::*;
 ///   hz, hz, df, 0.4, 0.4,
 ///   JSON.stringify({ funding_spread_bp: 50.0 }),
 /// );
-/// result.total_xva; // CVA - DVA + FVA + MVA
+/// // Annual default increments, average endpoint discount and survival
+/// // factors, 60% LGD and 50bp funding. Allow one microdollar for roundoff.
+/// if (!(Math.abs(result.cva - 23065.096084009285) < 1e-6 && result.dva === 0 &&
+///       result.fva != null && Math.abs(result.fva - 9610.777048091612) < 1e-6 &&
+///       result.mva === undefined && Math.abs(result.total_xva - 32675.873132100896) < 1e-6)) {
+///   throw new Error("Unexpected bilateral adjustments in USD");
+/// }
 /// ```
 ///
 /// @example
@@ -77,7 +83,13 @@ use wasm_bindgen::prelude::*;
 ///   hz, hz, df, 0.4, 0.4,
 ///   JSON.stringify({ funding_spread_bp: 50.0 }),
 /// );
-/// result.total_xva; // CVA - DVA + FVA + MVA
+/// // Annual default increments, average endpoint discount and survival
+/// // factors, 60% LGD and 50bp funding. Allow one microdollar for roundoff.
+/// if (!(Math.abs(result.cva - 22395.17126052159) < 1e-6 && result.dva === 0 &&
+///       result.fva != null && Math.abs(result.fva - 9331.632400522332) < 1e-6 &&
+///       result.mva === undefined && Math.abs(result.total_xva - 31726.803661043923) < 1e-6)) {
+///   throw new Error("Unexpected bilateral adjustments in USD");
+/// }
 /// ```
 #[wasm_bindgen(js_name = computeBilateralXva, unchecked_return_type = "XvaResult")]
 pub fn compute_bilateral_xva(

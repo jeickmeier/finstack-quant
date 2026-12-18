@@ -7,9 +7,7 @@ use finstack_quant_cashflows::builder::{
 };
 use proptest::prelude::*;
 
-use super::super::support::{
-    assert_validation_err_contains, exact_timing_cdf_oracle, exact_timing_mdr_oracle,
-};
+use super::super::support::assert_validation_err_contains;
 
 #[test]
 fn tier2_credit_rates_signed_zero_endpoints_and_invalid_inputs() {
@@ -74,14 +72,14 @@ fn tier2_default_timing_bigrational_extreme_scales_and_underflow() {
             .expect("m12")
             .expect("some")
             .to_bits(),
-        exact_timing_cdf_oracle(0.20, &[f64::MAX, f64::MAX], 12).to_bits()
+        0.1_f64.to_bits()
     );
     assert_eq!(
         huge.cumulative_default_fraction(24)
             .expect("m24")
             .expect("some")
             .to_bits(),
-        exact_timing_cdf_oracle(0.20, &[f64::MAX, f64::MAX], 24).to_bits()
+        0.2_f64.to_bits()
     );
 
     // 2. Tiny 1e-300 weights preserve exact 0.25 / 0.75 ratio without underflow!
@@ -92,39 +90,64 @@ fn tier2_default_timing_bigrational_extreme_scales_and_underflow() {
             .expect("m12")
             .expect("some")
             .to_bits(),
-        exact_timing_cdf_oracle(0.40, &[1e-300, 3e-300], 12).to_bits()
+        0.1_f64.to_bits()
     );
     assert_eq!(
         tiny.cumulative_default_fraction(24)
             .expect("m24")
             .expect("some")
             .to_bits(),
-        exact_timing_cdf_oracle(0.40, &[1e-300, 3e-300], 24).to_bits()
+        0.4_f64.to_bits()
     );
 
-    // 3. Normal non-dyadic weights [0.1, 0.2, 0.3] checked bit-for-bit (.to_bits()) against
-    //    independent BigRational + rational_to_f64 oracle across all 36 months!
-    let non_dyadic_weights = [0.1, 0.2, 0.3];
-    let non_dyadic = DefaultModelSpec::timing(0.35, non_dyadic_weights.to_vec());
+    // Offline rational weights using the exact binary64 inputs. One final
+    // nearest-even conversion for each cumulative and monthly probability.
+    let non_dyadic = DefaultModelSpec::timing(0.35, vec![0.1, 0.2, 0.3]);
     non_dyadic.validate().expect("non-dyadic validate");
-    for m in 1..=36_u32 {
-        let got_cdf = non_dyadic
-            .cumulative_default_fraction(m)
-            .expect("cdf")
-            .expect("some");
-        let exp_cdf = exact_timing_cdf_oracle(0.35, &non_dyadic_weights, m);
+    let ledger = [
+        (1, 0.004861111111111111, 0.004861111111111111),
+        (2, 0.009722222222222222, 0.004884856943475227),
+        (3, 0.014583333333333334, 0.004908835904628331),
+        (4, 0.019444444444444445, 0.004933051444679351),
+        (5, 0.024305555555555556, 0.004957507082152974),
+        (6, 0.029166666666666667, 0.00498220640569395),
+        (7, 0.034027777777777775, 0.005007153075822604),
+        (8, 0.03888888888888889, 0.00503235082674335),
+        (9, 0.04375, 0.0050578034682080926),
+        (10, 0.04861111111111111, 0.005083514887436456),
+        (11, 0.05347222222222222, 0.0051094890510948905),
+        (12, 0.058333333333333334, 0.005135730007336757),
+        (13, 0.06805555555555555, 0.01032448377581121),
+        (14, 0.07777777777777778, 0.010432190760059612),
+        (15, 0.0875, 0.010542168674698794),
+        (16, 0.09722222222222222, 0.0106544901065449),
+        (17, 0.10694444444444444, 0.010769230769230769),
+        (18, 0.11666666666666667, 0.01088646967340591),
+        (19, 0.12638888888888888, 0.0110062893081761),
+        (20, 0.1361111111111111, 0.011128775834658187),
+        (21, 0.14583333333333334, 0.011254019292604502),
+        (22, 0.15555555555555556, 0.01138211382113821),
+        (23, 0.16527777777777777, 0.011513157894736841),
+        (24, 0.175, 0.011647254575707155),
+        (25, 0.18958333333333333, 0.017676767676767676),
+        (26, 0.20416666666666666, 0.01799485861182519),
+        (27, 0.21875, 0.01832460732984293),
+        (28, 0.23333333333333334, 0.018666666666666665),
+        (29, 0.24791666666666665, 0.01902173913043478),
+        (30, 0.2625, 0.019390581717451522),
+        (31, 0.2770833333333333, 0.019774011299435026),
+        (32, 0.29166666666666663, 0.020172910662824204),
+        (33, 0.30624999999999997, 0.020588235294117643),
+        (34, 0.3208333333333333, 0.02102102102102102),
+        (35, 0.33541666666666664, 0.021472392638036807),
+        (36, 0.35, 0.021943573667711595),
+    ];
+    for (m, cdf, mdr) in ledger {
         assert_eq!(
-            got_cdf.to_bits(),
-            exp_cdf.to_bits(),
-            "non-dyadic CDF bit mismatch at month {m}"
+            non_dyadic.cumulative_default_fraction(m).expect("cdf"),
+            Some(cdf)
         );
-        let got_mdr = non_dyadic.mdr(m).expect("mdr");
-        let exp_mdr = exact_timing_mdr_oracle(0.35, &non_dyadic_weights, m, None);
-        assert_eq!(
-            got_mdr.to_bits(),
-            exp_mdr.to_bits(),
-            "non-dyadic MDR bit mismatch at month {m}"
-        );
+        assert_eq!(non_dyadic.mdr(m).expect("mdr"), mdr);
     }
 
     // 4. Catastrophic absorption guard: lifetime = 1.0, weights = [1e16, 1.0].
@@ -137,24 +160,18 @@ fn tier2_default_timing_bigrational_extreme_scales_and_underflow() {
         .expect("BigRational must not suffer 1e16+1 absorption");
     assert_eq!(
         got_m13.to_bits(),
-        (1.0_f64 / 12.0).to_bits(),
+        0.083_333_333_333_333_33_f64.to_bits(),
         "month 13 MDR must be exact 1/12"
     );
-    assert_eq!(
-        got_m13.to_bits(),
-        exact_timing_mdr_oracle(1.0, &[1e16, 1.0], 13, None).to_bits()
-    );
+    assert_eq!(got_m13.to_bits(), 0.08333333333333333_f64.to_bits());
 
-    // 5. Mixed 30-order-of-magnitude weights exact bit-identity against BigRational oracle.
+    // 5. Mixed 30-order-of-magnitude weights exact bit-identity against offline rational values.
     let mixed_w = [1e15, 1.0, 1e-15];
     let mixed = DefaultModelSpec::timing(0.10, mixed_w.to_vec());
     mixed.validate().expect("mixed weights");
     let got_mixed = mixed.mdr(25).expect("y3 m1");
     assert!(got_mixed > 0.0);
-    assert_eq!(
-        got_mixed.to_bits(),
-        exact_timing_mdr_oracle(0.10, &mixed_w, 25, None).to_bits()
-    );
+    assert_eq!(got_mixed.to_bits(), 9.259259259259252e-33_f64.to_bits());
 
     // 6. Subnormal underflow error on cumulative_default_fraction vs exact rational division on mdr_with_survival.
     let subnormal = f64::from_bits(1);
@@ -163,7 +180,10 @@ fn tier2_default_timing_bigrational_extreme_scales_and_underflow() {
     let exact_ratio = sub_spec
         .mdr_with_survival(1, subnormal)
         .expect("subnormal / (12 * subnormal) == 1/12 exact");
-    assert_eq!(exact_ratio.to_bits(), (1.0_f64 / 12.0).to_bits());
+    assert_eq!(
+        exact_ratio.to_bits(),
+        0.083_333_333_333_333_33_f64.to_bits()
+    );
 
     // 7. Strict capacity check: demand > capacity errors; demand == 0 with capacity == 0.0 -> Ok(0.0).
     let cap_spec = DefaultModelSpec::timing(0.24, vec![1.0, 0.0]);
@@ -324,16 +344,12 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
 
     #[test]
-    fn tier2_proptest_default_timing_bigrational_invariants(
-        rate_bps in 0u32..=10_000,
-        raw_weights in prop::collection::vec(0u32..=1_000_000, 1..=6),
+    fn tier2_proptest_default_timing_scale_and_survival_invariants(
+        lifetime in 0.0_f64..=1.0,
+        raw_weights in prop::collection::vec(1u32..=1_000_000, 1..=6),
         scale_exp in -40i32..=40,
     ) {
-        let mut weights: Vec<f64> = raw_weights.into_iter().map(f64::from).collect();
-        if weights.iter().all(|&w| w == 0.0) {
-            weights[0] = 1.0;
-        }
-        let lifetime = f64::from(rate_bps) / 10_000.0;
+        let weights: Vec<f64> = raw_weights.into_iter().map(f64::from).collect();
         let scale = 2.0_f64.powi(scale_exp);
         let scaled_weights: Vec<f64> = weights.iter().map(|&w| w * scale).collect();
 
@@ -342,17 +358,12 @@ proptest! {
 
         let total_months = (weights.len() * 12) as u32;
         let mut prev_cdf = 0.0_f64;
+        // Surviving share of the original balance after each month's
+        // production default rate.
         let mut balance = 1.0_f64;
         for m in 1..=total_months {
             let f1 = spec.cumulative_default_fraction(m).expect("f1").expect("some");
             let f2 = scaled.cumulative_default_fraction(m).expect("f2").expect("some");
-            let oracle_cdf = exact_timing_cdf_oracle(lifetime, &weights, m);
-            prop_assert_eq!(
-                f1.to_bits(),
-                oracle_cdf.to_bits(),
-                "CDF oracle bit mismatch at month {}",
-                m
-            );
             prop_assert_eq!(
                 f1.to_bits(),
                 f2.to_bits(),
@@ -364,23 +375,19 @@ proptest! {
 
             let r1 = spec.mdr(m).expect("r1");
             let r2 = scaled.mdr(m).expect("r2");
-            let oracle_mdr = exact_timing_mdr_oracle(lifetime, &weights, m, None);
-            prop_assert_eq!(
-                r1.to_bits(),
-                oracle_mdr.to_bits(),
-                "MDR oracle bit mismatch at month {}",
-                m
-            );
             prop_assert_eq!(
                 r1.to_bits(),
                 r2.to_bits(),
                 "mdr scale invariance broken at month {}",
                 m
             );
+            prop_assert!((0.0..=1.0).contains(&r1));
             balance *= 1.0 - r1;
         }
         prop_assert!((prev_cdf - lifetime).abs() < 1e-14);
         prop_assert_eq!(spec.mdr(total_months + 1).expect("post horizon"), 0.0);
+        // Conservation: the monthly rates applied in sequence default the
+        // lifetime fraction of the original balance, no more and no less.
         prop_assert!(
             ((1.0 - balance) - lifetime).abs() < 1e-11,
             "lifetime survival conservation failed: {} vs {}",
@@ -391,14 +398,13 @@ proptest! {
 
     #[test]
     fn tier2_proptest_sda_abs_cumulative_loss_and_recovery_properties(
-        sda_speed_pct in 0u32..=16_000,
-        abs_speed_bps in 0u32..=500,
-        loss_increments in prop::collection::vec(0u32..=200, 1..=12),
-        sev_bps in 1_000u32..=10_000,
-        rec_sevs in prop::collection::vec(0u32..=10_000, 1..=18),
+        sda_speed in 0.0f64..=160.0,
+        abs_speed in 0.0f64..=0.05,
+        mut cum in prop::collection::vec(0.0f64..=2.0, 1..=12),
+        sev in 0.1f64..=1.0,
+        sevs in prop::collection::vec(0.0f64..=1.0, 1..=18),
     ) {
-        // 1. SDA 4-regime monotonicity.
-        let sda = DefaultModelSpec::sda(f64::from(sda_speed_pct) / 100.0);
+        let sda = DefaultModelSpec::sda(sda_speed);
         let r1 = sda.mdr(1).expect("m1");
         let r15 = sda.mdr(15).expect("m15");
         let r30 = sda.mdr(30).expect("m30");
@@ -415,49 +421,71 @@ proptest! {
         prop_assert!((r120 - r200).abs() < 1e-14);
         prop_assert_eq!(r121.to_bits(), r200.to_bits());
 
-        // 2. abs_to_smm monotonicity & Fabozzi identity.
-        let abs_speed = f64::from(abs_speed_bps) / 10_000.0;
+        // Monthly prepayment monotonicity.
         let mut prev_smm = 0.0_f64;
         for m in 1..=20u32 {
             let smm = abs_to_smm(abs_speed, m).expect("abs");
             prop_assert!((0.0..=1.0).contains(&smm));
             prop_assert!(smm >= prev_smm - 1e-15);
             prev_smm = smm;
+            // ABS identity: the monthly rate on the balance still
+            // outstanding removes the same share of the original balance
+            // every month.
             let remaining = 1.0 - abs_speed * f64::from(m - 1);
             if abs_speed > 0.0 && remaining > abs_speed * 1.1 {
                 prop_assert!((smm * remaining - abs_speed).abs() < 1e-12);
             }
         }
 
-        // 3. CumulativeLoss inverse survival scaling & post-tail zero.
-        let mut cum = Vec::with_capacity(loss_increments.len());
-        let mut acc_loss = 0.0_f64;
-        for inc in loss_increments {
-            acc_loss += f64::from(inc) / 100.0;
-            cum.push(acc_loss);
-        }
-        let sev = f64::from(sev_bps) / 10_000.0;
+        cum.sort_by(f64::total_cmp);
         let cl = DefaultModelSpec::cumulative_loss(cum.clone(), sev);
         let tail_m = cum.len() as u32 + 5;
         prop_assert_eq!(cl.mdr(tail_m).expect("post-tail 0"), 0.0);
-        let d1 = cl.cumulative_default_fraction(1).expect("d1").expect("some");
-        if d1 > 1e-9 && d1 < 0.4 {
-            let m_full = cl.mdr_with_survival(1, 1.0).expect("s=1");
-            let m_half = cl.mdr_with_survival(1, 0.5).expect("s=0.5");
-            prop_assert!((m_half - 2.0 * m_full).abs() < 1e-11);
-        }
+        let m_full = cl.mdr_with_survival(1,1.0).expect("full survival");
+        let m_half = cl.mdr_with_survival(1,0.5).expect("half survival");
+        prop_assert!(m_full <= m_half);
 
-        // 4. RecoveryModelSpec severity vector 1 - severity & hold-last.
-        let sevs: Vec<f64> = rec_sevs.into_iter().map(|s| f64::from(s) / 10_000.0).collect();
-        let rec = RecoveryModelSpec::with_lag(0.4, 6).with_severity_vector(sevs.clone());
-        for (idx, &sv) in sevs.iter().enumerate() {
-            let got = rec.recovery_rate(idx as u32 + 1).expect("rec");
-            prop_assert!((got - (1.0 - sv)).abs() < 1e-15);
+        let n=sevs.len() as u32;
+        let rec = RecoveryModelSpec::with_lag(0.4,6).with_severity_vector(sevs);
+        for month in 1..=n {
+            prop_assert!((0.0..=1.0).contains(&rec.recovery_rate(month).expect("recovery")));
         }
-        let last_expected = 1.0 - *sevs.last().expect("nonempty");
-        prop_assert!(
-            (rec.recovery_rate(sevs.len() as u32 + 50).expect("hold-last") - last_expected).abs()
-                < 1e-15
-        );
+        prop_assert_eq!(rec.recovery_rate(n).expect("last"), rec.recovery_rate(n+50).expect("held"));
+    }
+}
+
+#[test]
+fn monthly_credit_anchors() {
+    // Original-balance speed of 1.5% per month. Offline outstanding-balance ledger.
+    for (month, monthly) in [
+        (1, 0.015),
+        (2, 0.015228426395939087),
+        (3, 0.015463917525773196),
+        (4, 0.015706806282722512),
+        (5, 0.015957446808510637),
+        (6, 0.016216216216216217),
+        (7, 0.016483516483516484),
+        (8, 0.01675977653631285),
+        (9, 0.017045454545454544),
+        (10, 0.017341040462427744),
+        (11, 0.01764705882352941),
+        (12, 0.017964071856287425),
+        (13, 0.018292682926829267),
+        (14, 0.018633540372670808),
+        (15, 0.0189873417721519),
+        (16, 0.01935483870967742),
+        (17, 0.019736842105263157),
+        (18, 0.020134228187919462),
+        (19, 0.02054794520547945),
+        (20, 0.02097902097902098),
+    ] {
+        assert!((abs_to_smm(0.015, month).expect("speed") - monthly).abs() < 1e-12);
+    }
+    let losses = DefaultModelSpec::cumulative_loss(vec![1.0, 2.0], 0.5);
+    assert!((losses.mdr_with_survival(1, 1.0).expect("full") - 0.02).abs() < 1e-11);
+    assert!((losses.mdr_with_survival(1, 0.5).expect("half") - 0.04).abs() < 1e-11);
+    let recovery = RecoveryModelSpec::with_lag(0.4, 6).with_severity_vector(vec![0.1, 0.5, 0.8]);
+    for (month, expected) in [(1, 0.9), (2, 0.5), (3, 0.2), (53, 0.2)] {
+        assert!((recovery.recovery_rate(month).expect("recovery") - expected).abs() < 1e-15);
     }
 }

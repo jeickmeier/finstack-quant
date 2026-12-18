@@ -44,7 +44,7 @@ fn principal_events_after_maturity_rejected() {
     let _ = builder
         .principal(init, issue, maturity)
         .add_principal_event(PrincipalEventSpec {
-            settlement_cash: Some(draw.checked_neg()),
+            settlement_cash: Some(Money::from((-100000_i64, Currency::USD))),
             ..PrincipalEventSpec::new(post_maturity, post_maturity, draw, CFKind::Notional)
         });
 
@@ -79,7 +79,7 @@ fn principal_events_at_maturity_accepted() {
     let _ = builder
         .principal(init, issue, maturity)
         .add_principal_event(PrincipalEventSpec {
-            settlement_cash: Some(draw.checked_neg()),
+            settlement_cash: Some(Money::from((-500000_i64, Currency::USD))),
             ..PrincipalEventSpec::new(maturity, maturity, draw, CFKind::Notional)
         });
 
@@ -109,7 +109,7 @@ fn principal_events_before_issue_included_and_adjusts_outstanding() {
     let _ = builder
         .principal(init, issue, maturity)
         .add_principal_event(PrincipalEventSpec {
-            settlement_cash: Some(draw.checked_neg()),
+            settlement_cash: Some(Money::from((-100000_i64, Currency::USD))),
             ..PrincipalEventSpec::new(pre_issue, pre_issue, draw, CFKind::Notional)
         });
 
@@ -132,9 +132,9 @@ fn principal_events_before_issue_included_and_adjusts_outstanding() {
         .map(|(_, m)| m.amount())
         .unwrap();
     assert!(
-        (issue_outstanding - (init.amount() + 100_000.0)).abs() < 0.01,
+        (issue_outstanding - 1_100_000.0).abs() < 0.01,
         "Outstanding at issue should include pre-issue draw: expected {}, got {}",
-        init.amount() + 100_000.0,
+        1_100_000.0,
         issue_outstanding
     );
 }
@@ -155,7 +155,7 @@ fn principal_events_at_issue_accepted() {
     let _ = builder
         .principal(init, issue, maturity)
         .add_principal_event(PrincipalEventSpec {
-            settlement_cash: Some(draw.checked_neg()),
+            settlement_cash: Some(Money::from((-500000_i64, Currency::USD))),
             ..PrincipalEventSpec::new(issue, issue, draw, CFKind::Notional)
         });
 
@@ -243,7 +243,7 @@ fn principal_events_currency_mismatch_rejected() {
     let _ = builder
         .principal(init, issue, maturity)
         .add_principal_event(PrincipalEventSpec {
-            settlement_cash: Some(eur_draw.checked_neg()),
+            settlement_cash: Some(Money::from((-100_000_i64, Currency::EUR))),
             ..PrincipalEventSpec::new(mid_date, mid_date, eur_draw, CFKind::Notional)
         });
 
@@ -300,7 +300,7 @@ fn multiple_principal_events_same_date_accepted() {
     let _ = builder
         .principal(init, issue, maturity)
         .add_principal_event(PrincipalEventSpec {
-            settlement_cash: Some(draw.checked_neg()),
+            settlement_cash: Some(Money::from((-200000_i64, Currency::USD))),
             ..PrincipalEventSpec::new(mid_date, mid_date, draw, CFKind::Notional)
         })
         .add_principal_event(PrincipalEventSpec {
@@ -339,9 +339,9 @@ fn multiple_principal_events_same_date_accepted() {
         .map(|(_, m)| m.amount())
         .unwrap();
     assert!(
-        (mid_outstanding - (init.amount() + 100_000.0)).abs() < 0.01,
+        (mid_outstanding - 1_100_000.0).abs() < 0.01,
         "Outstanding after same-day events should be {}, got {}",
-        init.amount() + 100_000.0,
+        1_100_000.0,
         mid_outstanding
     );
 }
@@ -368,7 +368,7 @@ fn principal_event_draw_increases_outstanding() {
     let _ = builder
         .principal(init, issue, maturity)
         .add_principal_event(PrincipalEventSpec {
-            settlement_cash: Some(draw.checked_neg()),
+            settlement_cash: Some(Money::from((-500000_i64, Currency::USD))),
             ..PrincipalEventSpec::new(mid_date, mid_date, draw, CFKind::Notional)
         });
 
@@ -383,9 +383,9 @@ fn principal_event_draw_increases_outstanding() {
         .unwrap();
 
     assert!(
-        (mid_outstanding - (init.amount() + 500_000.0)).abs() < 0.01,
+        (mid_outstanding - 1_500_000.0).abs() < 0.01,
         "Outstanding should increase after draw: expected {}, got {}",
-        init.amount() + 500_000.0,
+        1_500_000.0,
         mid_outstanding
     );
 }
@@ -454,9 +454,9 @@ fn principal_event_repay_effect_on_outstanding() {
         .map(|(_, m)| m.amount())
         .unwrap();
     assert!(
-        (mid_outstanding - (init.amount() - 300_000.0)).abs() < 0.01,
+        (mid_outstanding - 700_000.0).abs() < 0.01,
         "Outstanding should decrease after repayment: expected {}, got {}",
-        init.amount() - 300_000.0,
+        700_000.0,
         mid_outstanding
     );
 }
@@ -607,12 +607,14 @@ fn pre_issue_and_at_issue_events_emit_once_each() {
     );
 
     // Redemption at maturity repays the full outstanding exactly once.
-    let redemption: f64 = schedule
+    let mut redemptions = schedule
         .get_flows()
         .iter()
-        .filter(|cf| cf.get_date() >= maturity && cf.get_kind() == CFKind::Notional)
-        .map(|cf| cf.get_amount().amount())
-        .sum();
+        .filter(|cf| cf.get_date() >= maturity && cf.get_kind() == CFKind::Notional);
+    let repayment = redemptions.next().expect("one redemption");
+    assert_eq!(repayment.get_date(), maturity);
+    assert!(redemptions.next().is_none());
+    let redemption = repayment.get_amount().amount();
     assert!(
         (redemption - 1_300_000.0).abs() < 0.01,
         "redemption must repay outstanding once: got {redemption}"
@@ -1207,7 +1209,7 @@ fn principal_does_not_clear_the_first_builder_error() {
 
 /// Float coupon amounts, in date order, for a 1M loan 2025-01-15 → 2026-01-15
 /// (quarterly Act/360, unadjusted accrual, a flat zero index curve).
-fn margin_step_coupons(steps: &[(Date, Decimal)]) -> finstack_quant_core::Result<Vec<f64>> {
+fn margin_step_coupons(steps: &[(Date, Decimal)]) -> finstack_quant_core::Result<Vec<(Date, f64)>> {
     let issue = Date::from_calendar_date(2025, Month::January, 15).unwrap();
     let maturity = Date::from_calendar_date(2026, Month::January, 15).unwrap();
     let mut builder = CashFlowSchedule::builder();
@@ -1219,26 +1221,28 @@ fn margin_step_coupons(steps: &[(Date, Decimal)]) -> finstack_quant_core::Result
         )
         .float_margin_steps(steps, order_independence_float_spec());
     let schedule = builder.build(Some(&super::zero_index_market(issue, "USD-SOFR-3M")))?;
-    let mut flows: Vec<_> = schedule
+    let flows: Vec<_> = schedule
         .get_flows()
         .iter()
         .filter(|cf| cf.get_kind() == CFKind::Floating)
         .map(|cf| (cf.get_date(), cf.get_amount().amount()))
         .collect();
-    flows.sort_by_key(|flow| flow.0);
-    Ok(flows.into_iter().map(|(_, amount)| amount).collect())
-}
-
-/// Hand-computed coupon for a zero index curve: 1M x spread x days / 360.
-fn act360_coupon(spread_bp: f64, days: f64) -> f64 {
-    1_000_000.0 * spread_bp / 10_000.0 * days / 360.0
+    Ok(flows)
 }
 
 /// Relative tolerance for the hand-computed coupons: the only error is f64
 /// rounding of the Decimal rate and the Act/360 fraction.
-fn assert_coupons(actual: &[f64], expected: &[f64]) {
+fn assert_coupons(actual: &[(Date, f64)], expected: &[f64; 4]) {
+    use time::macros::date;
+    let dates = [
+        date!(2025 - 04 - 15),
+        date!(2025 - 07 - 15),
+        date!(2025 - 10 - 15),
+        date!(2026 - 01 - 15),
+    ];
     assert_eq!(actual.len(), expected.len(), "{actual:?} vs {expected:?}");
-    for (a, e) in actual.iter().zip(expected) {
+    for (((day, a), e), payment) in actual.iter().zip(expected).zip(dates) {
+        assert_eq!(*day, payment);
         assert!(
             (a - e).abs() <= 1e-12 * e.abs(),
             "{actual:?} vs {expected:?}"
@@ -1255,10 +1259,10 @@ fn float_margin_steps_apply_base_spread_until_first_step() {
     assert_coupons(
         &coupons,
         &[
-            act360_coupon(200.0, 90.0),
-            act360_coupon(200.0, 91.0),
-            act360_coupon(250.0, 92.0),
-            act360_coupon(250.0, 92.0),
+            5000.0,
+            5055.555555555556,
+            6388.888888888889,
+            6388.888888888889,
         ],
     );
 }
@@ -1269,10 +1273,10 @@ fn float_margin_steps_without_steps_use_base_spread() {
     assert_coupons(
         &coupons,
         &[
-            act360_coupon(200.0, 90.0),
-            act360_coupon(200.0, 91.0),
-            act360_coupon(200.0, 92.0),
-            act360_coupon(200.0, 92.0),
+            5000.0,
+            5055.555555555556,
+            5111.111111111111,
+            5111.111111111111,
         ],
     );
 }
@@ -1286,10 +1290,10 @@ fn float_margin_step_on_issue_replaces_base_spread_from_issue() {
     assert_coupons(
         &coupons,
         &[
-            act360_coupon(300.0, 90.0),
-            act360_coupon(300.0, 91.0),
-            act360_coupon(300.0, 92.0),
-            act360_coupon(150.0, 92.0),
+            7500.0,
+            7583.333333333333,
+            7666.666666666667,
+            3833.3333333333335,
         ],
     );
 }

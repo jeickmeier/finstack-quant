@@ -1,129 +1,39 @@
 use super::*;
 
+use crate::evaluation::observed::ObservedEquity;
 use crate::position::{Position, PositionUnit};
 use crate::test_utils::market_with_usd;
 use crate::types::DUMMY_ENTITY_ID;
 use finstack_quant_core::currency::Currency;
+use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::types::Attributes;
-use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
-use finstack_quant_valuations::pricer::InstrumentType;
-use finstack_quant_valuations::results::ValuationResult;
-use std::any::Any;
+use finstack_quant_valuations::instruments::equity::spot::Equity;
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
 };
 use time::macros::date;
 
-#[derive(Clone)]
-struct CountingInstrument {
-    id: String,
-    attributes: Attributes,
-    base_calls: Arc<AtomicUsize>,
-    metric_calls: Arc<AtomicUsize>,
-    metrics_fail: bool,
-}
-
-finstack_quant_valuations::impl_empty_cashflow_provider!(
-    CountingInstrument,
-    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-);
-
-impl Instrument for CountingInstrument {
-    fn includes_valuation_date_cashflows(&self) -> bool {
-        true
-    }
-    /// Test mock: reads no market data.
-    fn market_dependencies(
-        &self,
-    ) -> finstack_quant_core::Result<finstack_quant_valuations::instruments::MarketDependencies>
-    {
-        Ok(finstack_quant_valuations::instruments::MarketDependencies::new())
-    }
-
-    fn id(&self) -> &str {
-        &self.id
-    }
-
-    fn key(&self) -> InstrumentType {
-        // Bond, not Basket: the metric menu is narrowed per position to
-        // what the instrument type has calculators for, and `basket` has
-        // no `dv01`. The mock must claim a type that can produce the
-        // metrics these tests request.
-        InstrumentType::Bond
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
-
-    fn attributes(&self) -> &Attributes {
-        &self.attributes
-    }
-
-    fn attributes_mut(&mut self) -> &mut Attributes {
-        &mut self.attributes
-    }
-
-    fn clone_box(&self) -> Box<dyn Instrument> {
-        Box::new(self.clone())
-    }
-
-    fn base_value(
-        &self,
-        _market: &MarketContext,
-        _as_of: Date,
-    ) -> finstack_quant_core::Result<Money> {
-        self.base_calls.fetch_add(1, Ordering::SeqCst);
-        Ok(Money::from((100_i64, Currency::USD)))
-    }
-
-    fn price_with_metrics(
-        &self,
-        _market: &MarketContext,
-        as_of: Date,
-        _metrics: &[MetricId],
-        options: PricingOptions,
-    ) -> std::result::Result<ValuationResult, finstack_quant_valuations::pricer::PricingError> {
-        self.metric_calls.fetch_add(1, Ordering::SeqCst);
-        if self.metrics_fail {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "metric failure for {}",
-                self.id
-            ))
-            .into());
-        }
-        let config = options
-            .config
-            .ok_or_else(|| finstack_quant_core::Error::Validation("missing config".to_string()))?;
-        Ok(ValuationResult::stamped_with_meta(
-            self.id(),
-            as_of,
-            Money::from((100_i64, Currency::USD)),
-            finstack_quant_core::config::results_meta(config.as_ref()),
-        ))
-    }
+fn equity_market() -> MarketContext {
+    market_with_usd().insert_price(
+        "ABC",
+        MarketScalar::price(Money::from((100_i64, Currency::USD))),
+    )
 }
 
 fn counting_portfolio(
     id: &str,
     positions: usize,
-    metrics_fail: bool,
 ) -> (Portfolio, Arc<AtomicUsize>, Arc<AtomicUsize>) {
     let base_calls = Arc::new(AtomicUsize::new(0));
     let metric_calls = Arc::new(AtomicUsize::new(0));
     let instrument_id = format!("{id}_INSTRUMENT");
-    let instrument = CountingInstrument {
-        id: instrument_id.clone(),
-        attributes: Attributes::new(),
-        base_calls: Arc::clone(&base_calls),
+    let instrument = ObservedEquity {
+        equity: Equity::new(instrument_id.clone(), "ABC", Currency::USD).with_spot_id("ABC"),
+        base_value_calls: Arc::clone(&base_calls),
+        pv_only_calls: Arc::clone(&metric_calls),
         metric_calls: Arc::clone(&metric_calls),
-        metrics_fail,
+        configured_calls: Arc::new(AtomicUsize::new(0)),
     };
     let mut builder = Portfolio::builder(id)
         .base_currency(Currency::USD)
@@ -244,8 +154,8 @@ fn exact_jobs_are_deduplicated_but_state_and_policy_changes_are_not() {
 #[test]
 fn duplicate_pv_only_jobs_price_once() {
     let config = FinstackConfig::default();
-    let market = market_with_usd();
-    let (portfolio, base_calls, metric_calls) = counting_portfolio("PV_ONLY", 1, false);
+    let market = equity_market();
+    let (portfolio, base_calls, metric_calls) = counting_portfolio("PV_ONLY", 1);
     let mut plan = PortfolioEvaluationPlan::new(&config);
     let portfolio_state = plan.register_portfolio(Cow::Borrowed(&portfolio));
     let market_state = plan.register_market(Cow::Borrowed(&market), portfolio.as_of);
@@ -276,7 +186,14 @@ fn duplicate_pv_only_jobs_price_once() {
     );
 
     let outcome = plan.execute();
-    assert!(outcome.get(first).is_ok());
+    assert_eq!(
+        outcome
+            .get(first)
+            .expect("one share")
+            .total_base_currency
+            .amount(),
+        100.
+    );
     assert_eq!(base_calls.load(Ordering::SeqCst), 0);
     assert_eq!(
         metric_calls.load(Ordering::SeqCst),
@@ -288,8 +205,8 @@ fn duplicate_pv_only_jobs_price_once() {
 #[test]
 fn state_identity_keeps_distinct_as_of_dates() {
     let config = FinstackConfig::default();
-    let market = market_with_usd();
-    let (portfolio, _, _) = counting_portfolio("DATED", 1, false);
+    let market = equity_market();
+    let (portfolio, _, _) = counting_portfolio("DATED", 1);
     let mut plan = PortfolioEvaluationPlan::new(&config);
     let portfolio_state = plan.register_portfolio(Cow::Borrowed(&portfolio));
     let initial = plan.register_market(Cow::Borrowed(&market), portfolio.as_of);
@@ -324,7 +241,7 @@ fn state_identity_keeps_distinct_as_of_dates() {
 fn both_policies_reject_an_error_without_an_admitted_mark() {
     let config = FinstackConfig::default();
     let market = market_with_usd();
-    let (portfolio, base_calls, metric_calls) = counting_portfolio("METRICS", 1, true);
+    let (portfolio, base_calls, metric_calls) = counting_portfolio("METRICS", 1);
     let mut plan = PortfolioEvaluationPlan::new(&config);
     let portfolio_state = plan.register_portfolio(Cow::Borrowed(&portfolio));
     let market_state = plan.register_market(Cow::Borrowed(&market), portfolio.as_of);
@@ -359,14 +276,14 @@ fn both_policies_reject_an_error_without_an_admitted_mark() {
             .get(best_effort_job)
             .expect_err("unqualified errors have no admitted mark")
             .to_string()
-            .contains("metric failure for METRICS_INSTRUMENT")
+            .contains("METRICS_0")
     );
     assert!(
         outcome
             .get(strict_job)
             .expect_err("strict job must surface metric failure")
             .to_string()
-            .contains("metric failure for METRICS_INSTRUMENT")
+            .contains("METRICS_0")
     );
     assert_eq!(metric_calls.load(Ordering::SeqCst), 2);
     assert_eq!(base_calls.load(Ordering::SeqCst), 0);
@@ -375,8 +292,8 @@ fn both_policies_reject_an_error_without_an_admitted_mark() {
 #[test]
 fn serial_and_parallel_position_evaluation_match_in_logical_order() {
     let config = FinstackConfig::default();
-    let market = market_with_usd();
-    let (portfolio, _, _) = counting_portfolio("EXECUTION", 64, false);
+    let market = equity_market();
+    let (portfolio, _, _) = counting_portfolio("EXECUTION", 64);
     let profile = EvaluationProfile::from_options(&PortfolioValuationOptions {
         strict_risk: true,
         metrics: RequestedMetrics::Only(Vec::new()),
@@ -415,15 +332,17 @@ fn serial_and_parallel_position_evaluation_match_in_logical_order() {
         .expect("parallel result");
 
     assert_eq!(serial.as_of, parallel.as_of);
-    assert_eq!(serial.total_base_currency, parallel.total_base_currency);
+    assert_eq!(serial.total_base_currency.amount(), 6_400.);
+    assert_eq!(parallel.total_base_currency.amount(), 6_400.);
     assert_eq!(
         serial.position_values.keys().collect::<Vec<_>>(),
         parallel.position_values.keys().collect::<Vec<_>>()
     );
     for (position_id, serial_value) in &serial.position_values {
+        assert_eq!(serial_value.value_base.amount(), 100.);
         assert_eq!(
-            parallel.position_values[position_id].value_base,
-            serial_value.value_base
+            parallel.position_values[position_id].value_base.amount(),
+            100.
         );
     }
 }
@@ -432,8 +351,8 @@ fn serial_and_parallel_position_evaluation_match_in_logical_order() {
 fn state_parallel_failures_remain_in_registration_order() {
     let config = FinstackConfig::default();
     let market = market_with_usd();
-    let (first_portfolio, _, _) = counting_portfolio("FIRST", 1, true);
-    let (second_portfolio, _, _) = counting_portfolio("SECOND", 1, true);
+    let (first_portfolio, _, _) = counting_portfolio("FIRST", 1);
+    let (second_portfolio, _, _) = counting_portfolio("SECOND", 1);
     let mut plan = PortfolioEvaluationPlan::new(&config);
     let first_state = plan.register_portfolio(Cow::Borrowed(&first_portfolio));
     let second_state = plan.register_portfolio(Cow::Borrowed(&second_portfolio));
@@ -490,6 +409,6 @@ fn state_parallel_failures_remain_in_registration_order() {
             .get(first)
             .expect_err("first failure")
             .to_string()
-            .contains("FIRST_INSTRUMENT")
+            .contains("FIRST_0")
     );
 }

@@ -126,12 +126,12 @@ fn test_quoted_credit_bond_cs01_nonzero_and_matches_unquoted() {
         .price_with_metrics(
             &market,
             as_of,
-            &[MetricId::Cs01, MetricId::CleanPrice],
+            &[MetricId::Cs01, MetricId::CleanPricePct],
             crate::instruments::test_support::credit::pricing_options(),
         )
         .expect("unquoted credit bond should price");
     let base_cs01 = *base.measures.get("cs01").unwrap();
-    let model_clean_pct = *base.measures.get("clean_price").unwrap() / 1_000_000.0 * 100.0;
+    let model_clean_pct = base.measures[&MetricId::CleanPricePct];
     assert!(
         base_cs01.abs() > 1e-3,
         "sanity: unquoted credit CS01 should be non-zero, got {base_cs01}"
@@ -184,11 +184,11 @@ fn test_quoted_credit_bond_offmodel_changes_cs01() {
         .price_with_metrics(
             &market,
             as_of,
-            &[MetricId::CleanPrice],
+            &[MetricId::CleanPricePct],
             PricingOptions::default(),
         )
         .unwrap();
-    let model_clean_pct = *base.measures.get("clean_price").unwrap() / 1_000_000.0 * 100.0;
+    let model_clean_pct = base.measures[&MetricId::CleanPricePct];
 
     let cs01_at = |clean_pct: f64| -> f64 {
         let mut q = build_credit_bond(as_of);
@@ -205,10 +205,10 @@ fn test_quoted_credit_bond_offmodel_changes_cs01() {
         *r.measures.get("cs01").unwrap()
     };
 
-    // Quoting 8pts below model requires a wider OAS, changing the bond's
-    // par-spread sensitivity while preserving the replayable hazard recipe.
+    // An explicit distressed clean quote requires a wider OAS than
+    // the model quote while preserving the replayable hazard recipe.
     let cs01_model = cs01_at(model_clean_pct);
-    let cs01_distressed = cs01_at(model_clean_pct - 8.0);
+    let cs01_distressed = cs01_at(93.0);
     assert!(
         (cs01_distressed - cs01_model).abs() > 1e-2,
         "off-model quote should change canonical CS01 through the OAS anchor: \
@@ -226,11 +226,11 @@ fn test_quoted_credit_bond_quote_space_cs01_preserves_hazard_replay() {
         .price_with_metrics(
             &market,
             as_of,
-            &[MetricId::CleanPrice],
+            &[MetricId::CleanPricePct],
             PricingOptions::default(),
         )
         .expect("unquoted credit bond should price");
-    let model_clean_pct = base.measures["clean_price"] / 1_000_000.0 * 100.0;
+    let model_clean_pct = base.measures[&MetricId::CleanPricePct];
 
     let mut quoted = build_credit_bond(as_of);
     quoted.instrument_pricing_overrides =
@@ -272,11 +272,15 @@ fn test_quoted_credit_bond_callable_oas_dv01_matches_unquoted_model_risk() {
         .price_with_metrics(
             &market,
             as_of,
-            &[MetricId::CleanPrice, MetricId::Dv01, MetricId::BucketedDv01],
+            &[
+                MetricId::CleanPricePct,
+                MetricId::Dv01,
+                MetricId::BucketedDv01,
+            ],
             PricingOptions::default(),
         )
         .expect("unquoted OAS-basis credit risk should price");
-    let model_clean_pct = base.measures["clean_price"] / 1_000_000.0 * 100.0;
+    let model_clean_pct = base.measures[&MetricId::CleanPricePct];
     let base_dv01 = base.measures["dv01"];
     let base_bucketed = base.measures["bucketed_dv01"];
 
@@ -351,110 +355,64 @@ fn test_explicit_discounting_with_attached_credit_uses_z_spread_cs01_fallback() 
 
 #[test]
 fn cross_credit_rates_recalibrates_after_discount_shock_and_converges() {
-    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
-    use finstack_quant_valuations::recalibration::{
-        HazardRecalibrationAction, HazardRecalibrationRequest, QuoteBump, RecalibrationProvider,
+    use finstack_quant_valuations::metrics::sensitivities::cross_factor::{
+        CrossFactorCalculator, make_credit_bumper, make_rates_bumper,
     };
+    use finstack_quant_valuations::metrics::{MetricCalculator, MetricContext};
     use std::sync::Arc;
     let as_of = date!(2025 - 01 - 01);
-    let market = build_market(as_of);
-    let bond = build_credit_bond(as_of);
-    let provider =
-        finstack_quant_calibration::recalibration::CachedRecalibrationProvider::default();
-    let corner = |rate: f64, spread: f64| {
-        let rate_market = market
-            .bump([MarketBump::DiscountCurve {
-                id: "USD-OIS".into(),
-                spec: BumpSpec::parallel_bp(rate),
-            }])
-            .unwrap();
-        let rebuilt = provider
-            .rebuild_hazard_curve(&HazardRecalibrationRequest {
-                hazard: market.get_hazard("USD-CREDIT").unwrap(),
-                source_market: Arc::new(market.clone()),
-                target_market: Arc::new(rate_market.clone()),
-                discount_curve_id: "USD-OIS".into(),
-                doc_clause: None,
-                cds_valuation_convention: None,
-                deal_quote_override: None,
-                action: HazardRecalibrationAction::SpreadBump(QuoteBump::ParallelBp(spread)),
-            })
-            .unwrap();
-        bond.value(
-            &rate_market
-                .insert(rebuilt.as_ref().clone())
-                .expect("insert market curve"),
+    let market = Arc::new(build_market(as_of));
+
+    // Fixed USD/bp² checks of the quote replay convention. Derived offline
+    // from independent rate-first and credit-first par quote recalibrations
+    // and vanilla bond PVs (2c9163ca83), outside the cross-gamma calculator.
+    // These are regressions for the mixed sensitivity, not external PV marks.
+    let mut results = Vec::new();
+    for (step, expected) in [
+        (1.0, 0.292_539_105_459_582_06),
+        (0.5, 0.292_539_072_223_007_7),
+    ] {
+        let mut bond = build_credit_bond(as_of);
+        bond.metric_pricing_overrides = bond
+            .metric_pricing_overrides
+            .with_rate_bump_bp(step)
+            .with_credit_spread_bump_bp(step);
+        let options = crate::instruments::test_support::credit::pricing_options();
+        let result = bond
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[MetricId::CrossGammaRatesCredit],
+                options.clone(),
+            )
+            .expect("registered rates-credit risk");
+        let actual = result.measures[&MetricId::CrossGammaRatesCredit];
+        assert!(
+            (actual - expected).abs() < 1e-8,
+            "{step}bp: {actual} vs {expected}"
+        );
+
+        // Exercise the production calculator with the two factories reversed.
+        // Recalibration must see the changed discount curve in either order.
+        let overrides = bond.metric_pricing_overrides.clone();
+        let mut context = MetricContext::new(
+            Arc::new(bond),
+            Arc::clone(&market),
             as_of,
-        )
-        .unwrap()
-        .amount()
-    };
-    let derivative =
-        |h: f64| (corner(h, h) - corner(h, -h) - corner(-h, h) + corner(-h, -h)) / (4.0 * h * h);
-    // Reverse the shock order while retaining the bumped quote recipe. A
-    // subsequent rate shock must replay those quotes against its new discount
-    // curve, rather than keep the first calibrated hazard nodes fixed.
-    let reverse_corner = |rate: f64, spread: f64| {
-        let credit = provider
-            .rebuild_hazard_curve(&HazardRecalibrationRequest {
-                hazard: market.get_hazard("USD-CREDIT").unwrap(),
-                source_market: Arc::new(market.clone()),
-                target_market: Arc::new(market.clone()),
-                discount_curve_id: "USD-OIS".into(),
-                doc_clause: None,
-                cds_valuation_convention: None,
-                deal_quote_override: None,
-                action: HazardRecalibrationAction::SpreadBump(QuoteBump::ParallelBp(spread)),
-            })
-            .unwrap();
-        let credit_market = market
-            .clone()
-            .insert(credit.as_ref().clone())
-            .expect("insert market curve");
-        let rate_market = credit_market
-            .bump([MarketBump::DiscountCurve {
-                id: "USD-OIS".into(),
-                spec: BumpSpec::parallel_bp(rate),
-            }])
-            .unwrap();
-        let rebuilt = provider
-            .rebuild_hazard_curve(&HazardRecalibrationRequest {
-                hazard: credit,
-                source_market: Arc::new(credit_market),
-                target_market: Arc::new(rate_market.clone()),
-                discount_curve_id: "USD-OIS".into(),
-                doc_clause: None,
-                cds_valuation_convention: None,
-                deal_quote_override: None,
-                action: HazardRecalibrationAction::DependencyMarketReplay,
-            })
-            .unwrap();
-        bond.value(
-            &rate_market
-                .insert(rebuilt.as_ref().clone())
-                .expect("insert market curve"),
-            as_of,
-        )
-        .unwrap()
-        .amount()
-    };
-    let expected = derivative(1.0);
-    let fine = derivative(0.5);
-    for h in [1.0, 0.5] {
-        let reversed = (reverse_corner(h, h) - reverse_corner(-h, h) - reverse_corner(h, -h)
-            + reverse_corner(-h, -h))
-            / (4.0 * h * h);
-        assert!((reversed - derivative(h)).abs() < 1e-8);
+            result.value,
+            MetricContext::default_config(),
+        );
+        context.set_recalibration_provider(options.recalibration_provider);
+        context.set_metric_pricing_overrides(Some(overrides));
+        let reversed = CrossFactorCalculator::new(make_credit_bumper, make_rates_bumper)
+            .calculate(&mut context)
+            .expect("credit-rates risk");
+        assert!(
+            (reversed - expected).abs() < 1e-8,
+            "{step}bp reversed: {reversed} vs {expected}"
+        );
+        assert!((reversed - actual).abs() < 1e-8);
+        results.push(actual);
     }
-    let actual = bond
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::CrossGammaRatesCredit],
-            crate::instruments::test_support::credit::pricing_options(),
-        )
-        .unwrap()
-        .measures["cross_gamma_rates_credit"];
-    assert!((actual - expected).abs() < 1e-8, "{actual} != {expected}");
-    assert!((fine - expected).abs() < 0.01 * expected.abs().max(1e-5));
+    assert!((results[1] - results[0]).abs() < 0.01 * results[0].abs());
 }

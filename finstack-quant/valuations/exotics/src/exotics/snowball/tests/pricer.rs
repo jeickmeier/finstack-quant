@@ -1,6 +1,6 @@
 use super::*;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DateExt, DayCount, Tenor};
+use finstack_quant_core::dates::{Date, DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
 use finstack_quant_core::types::{CurveId, InstrumentId};
@@ -50,55 +50,45 @@ fn test_inverse_floater() -> Snowball {
     }
 }
 
-/// Sloped zero rate `R(t) = base + 3%·(1 − e^{−0.6 t})` and its discount
-/// factor `P(0,t) = exp(−R(t)·t)`.
-fn sloped_zero(base: f64, t: f64) -> f64 {
-    base + 0.03 * (1.0 - (-0.6 * t).exp())
-}
-
-/// Test market with an **upward-sloping** discount curve.
-///
-/// The slope is deliberate: on a flat curve the simple forward over a
-/// coupon's in-advance window `[start, end]` equals the forward over the
-/// in-arrears window `[end, end+τ]`, so a flat curve cannot tell a correct
-/// in-advance fixing from the (incorrect) in-arrears one. The sloped curve
-/// makes the two windows give measurably different forwards.
-///
-/// `forward_rate` populates a *flat* projection curve (the declared floating
-/// index): the HW1F MC ignores it (single-curve), and the discounting
-/// pricer's own dedicated test supplies a flat rate it can reproduce
-/// exactly. The cross-pricer consistency test instead builds a projection
-/// curve consistent with the discount curve via [`consistent_market`].
-fn market(as_of: Date, discount_rate: f64, forward_rate: f64) -> MarketContext {
-    let knots: Vec<(f64, f64)> = (0..=12)
-        .map(|i| {
-            let t = i as f64 * 0.25;
-            (t, (-sloped_zero(discount_rate, t) * t).exp())
-        })
-        .collect();
+// Quarterly USD-OIS knots, zero rates rising from 2% to 5% with
+// decay 0.6. Simple SOFR-6M forwards are flat at 3% under Act/365F.
+const DISCOUNTS: [(f64, f64); 17] = [
+    (0.0, 1.0),
+    (0.25, 0.9939735422079848),
+    (0.5, 0.9862082629136202),
+    (0.75, 0.9771126158527215),
+    (1.0, 0.967020435451405),
+    (1.25, 0.9562018440506153),
+    (1.5, 0.944873365422583),
+    (1.75, 0.9332069716489376),
+    (2.0, 0.9213379726982088),
+    (2.25, 0.9093717682833059),
+    (2.5, 0.8973895430637991),
+    (2.75, 0.885453015926235),
+    (3.0, 0.8736083638265426),
+    (3.25, 0.8618894386079772),
+    (3.5, 0.8503203866604672),
+    (3.75, 0.8389177696783169),
+    (4.0, 0.8276922722030374),
+];
+fn market(as_of: Date) -> MarketContext {
     let discount = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
         .day_count(DayCount::Act365F)
-        .knots(knots)
+        .knots(DISCOUNTS[..13].to_vec())
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .expect("discount curve");
-    let mut fwd_points = vec![(0.0, 1.0)];
-    let mut prev = as_of;
-    let mut factor = 1.0;
-    for months in [6, 12, 18, 24, 30, 36] {
-        let next = as_of.add_months(months).expect("valid semi-annual date");
-        let yf = DayCount::Act365F
-            .year_fraction(prev, next, DayCountContext::default())
-            .expect("valid yf");
-        let t = DayCount::Act365F
-            .year_fraction(as_of, next, DayCountContext::default())
-            .expect("valid t");
-        factor /= 1.0 + forward_rate * yf;
-        fwd_points.push((t, factor));
-        prev = next;
-    }
+    let fwd_points = [
+        (0.0, 1.0),
+        (0.4958904109589041, 0.9853413600410333),
+        (1.0, 0.9706617629681993),
+        (1.4958904109589042, 0.9564331816629126),
+        (2.0, 0.9421842580885326),
+        (2.495890410958904, 0.9283731182742067),
+        (3.0, 0.9145422329970999),
+    ];
     let forward = ForwardCurve::builder("USD-SOFR-6M")
         .base_date(as_of)
         .day_count(DayCount::Act365F)
@@ -108,7 +98,6 @@ fn market(as_of: Date, discount_rate: f64, forward_rate: f64) -> MarketContext {
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .expect("forward curve");
-    let _ = (forward_rate, &forward);
     MarketContext::new()
         .insert(discount)
         .expect("insert market curve")
@@ -124,17 +113,11 @@ fn market(as_of: Date, discount_rate: f64, forward_rate: f64) -> MarketContext {
 /// (which projects in-advance from the projection curve) and the HW1F MC
 /// pricer (which reconstructs the in-advance forward from the discount curve)
 /// must price the *same* instrument within numerical tolerance.
-fn consistent_market(as_of: Date, base_rate: f64) -> MarketContext {
-    let knots: Vec<(f64, f64)> = (0..=16)
-        .map(|i| {
-            let t = i as f64 * 0.25;
-            (t, (-sloped_zero(base_rate, t) * t).exp())
-        })
-        .collect();
+fn consistent_market(as_of: Date) -> MarketContext {
     let discount = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
         .day_count(DayCount::Act365F)
-        .knots(knots)
+        .knots(DISCOUNTS)
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -148,28 +131,57 @@ fn consistent_market(as_of: Date, base_rate: f64) -> MarketContext {
         .expect("insert market curve")
 }
 
-fn deterministic_mc_pricer(paths: usize) -> SnowballHw1fMcPricer {
+// At 10 bp per square-root year the fixing moves the next coupon and
+// the prior coupon carries risk into subsequent payments. The floor and
+// cap in the inverse-floater fixtures are over eight sigma away.
+// Independent Gaussian HW1F moments in USD, with each bond ratio tilted
+// to its payment measure. Tolerances round up six standard errors from
+// the joint lognormal moments of 10,000 independent antithetic pairs.
+fn low_vol_pricer() -> SnowballHw1fMcPricer {
     SnowballHw1fMcPricer::with_hw_params(
-        HullWhiteCalibrationParams::new(0.05, 1e-12).expect("hw params"),
+        HullWhiteCalibrationParams::new(0.05, 0.001).expect("hw params"),
     )
-    .with_config(Hw1fMcConfig {
-        num_paths: paths,
-        antithetic: false,
-        min_steps_between_events: 1,
-        ..Default::default()
-    })
 }
 
-/// Registry defaults must reproduce the documented explicit estimator
-/// configuration with identical paths, price and sampling error.
+// At this positive sigma the default antithetic estimator has a positive
+// standard error but its confidence bounds round to the mean. The engine
+// must report the lost precision (MC engine and estimation ADR, §7).
+#[test]
+fn rejects_unresolved_antithetic_interval() {
+    let as_of = date(2025, Month::January, 1);
+    let curves = market(as_of);
+    let note = test_snowball();
+    let pricer = SnowballHw1fMcPricer::with_hw_params(
+        HullWhiteCalibrationParams::new(0.05, 1e-12).expect("positive volatility"),
+    );
+    let error = pricer
+        .price_estimate(&note, &curves, as_of)
+        .expect_err("unresolved 95% interval");
+    assert!(
+        matches!(error, finstack_quant_core::Error::Validation(ref msg)
+        if msg.contains("95% interval must strictly bracket")),
+        "{error}"
+    );
+}
+
+/// Fix today and reconcile each path against the seeded USD cashflows.
 #[test]
 fn snowball_capture_fixes_today_and_reconciles_cashflows_without_states() {
     use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
     use finstack_quant_models::rates::clock::model_time;
     let as_of = date(2025, Month::January, 1);
-    let curves = consistent_market(as_of, 0.02);
+    let curves = consistent_market(as_of);
     let note = test_snowball();
-    let pricer = deterministic_mc_pricer(8);
+    // The eight fixed path references below use unpaired event-date draws.
+    let pricer = SnowballHw1fMcPricer::with_hw_params(
+        HullWhiteCalibrationParams::new(0.05, 1e-12).expect("seeded sample"),
+    )
+    .with_config(Hw1fMcConfig {
+        num_paths: 8,
+        antithetic: false,
+        min_steps_between_events: 1,
+        ..Default::default()
+    });
     let price = || pricer.price_estimate(&note, &curves, as_of);
     let plain = price().unwrap();
     let request = CaptureRequest {
@@ -181,10 +193,13 @@ fn snowball_capture_fixes_today_and_reconciles_cashflows_without_states() {
     };
     let (estimate, result) = with_capture(Some(&request), price).unwrap();
     assert_eq!(estimate, plain);
-    for path in result.unwrap().paths.unwrap().paths {
+    let paths = result.unwrap().paths.unwrap().paths;
+    assert_eq!(paths.len(), 8);
+    for path in paths {
         assert!(path.states.is_empty());
         assert_eq!(path.cashflows.len(), note.payment_dates.len() + 1);
         let fixings = path.events.iter().filter(|e| e.kind == "coupon_fixing");
+        assert_eq!(fixings.clone().count(), 3);
         for ((fixing, flow), date) in fixings.zip(&path.cashflows).zip(&note.payment_dates) {
             assert_eq!(fixing.step + 1, flow.step);
             assert!((fixing.value.unwrap() - flow.amount.amount()).abs() < 1e-8);
@@ -195,19 +210,38 @@ fn snowball_capture_fixes_today_and_reconciles_cashflows_without_states() {
         let principal = path.cashflows.last().unwrap();
         assert_eq!(principal.component, "redemption");
         assert_eq!(principal.payment_date, note.payment_dates.last().copied());
-        let pv: f64 = path
+        // Offline coupon accumulation and discounting on the seeded
+        // short-rate and bank-account states for the same eight paths.
+        let (pv, second, third) = [
+            (1031715.0038714408, 31477.151076858354, 32523.955740845617),
+            (1031715.0038693832, 31477.15107660919, 32523.955740056565),
+            (1031715.0038671439, 31477.151076186074, 32523.955739176792),
+            (1031715.0038641023, 31477.151075878475, 32523.955737984303),
+            (1031715.0038683424, 31477.15107682925, 32523.955739583755),
+            (1031715.0038699732, 31477.15107680373, 32523.9557403292),
+            (1031715.0038676077, 31477.151076635157, 32523.955739462417),
+            (1031715.0038656599, 31477.151076197268, 32523.95573874208),
+        ][path.path_id];
+        let amounts = [25829.055231700386, second, third, 1_000_000.];
+        for (flow, amount) in path.cashflows.iter().zip(amounts) {
+            assert!((flow.amount.amount() - amount).abs() < 1e-8);
+        }
+        assert!((path.pv - pv).abs() < 1e-8);
+        // The captured payments, each at its captured discount factor, add
+        // up to the captured path PV.
+        let reconciled: f64 = path
             .cashflows
             .iter()
             .map(|flow| flow.amount.amount() * flow.discount_factor.unwrap())
             .sum();
-        assert!((pv - path.pv).abs() < 1e-8);
+        assert!((reconciled - path.pv).abs() < 1e-8);
     }
 }
 
 #[test]
 fn rate_exotic_defaults_match_explicit_estimator_configuration() {
     let as_of = date(2025, Month::January, 1);
-    let market = market(as_of, 0.02, 0.03);
+    let market = market(as_of);
     let pricer = SnowballHw1fMcPricer::with_hw_params(
         HullWhiteCalibrationParams::new(0.05, 0.015).expect("hw params"),
     );
@@ -245,7 +279,7 @@ fn rate_exotic_defaults_match_explicit_estimator_configuration() {
 #[test]
 fn implied_volatility_is_not_used_as_hw1f_sigma() {
     let as_of = date(2025, Month::January, 1);
-    let market = market(as_of, 0.02, 0.03);
+    let market = market(as_of);
     let no_iv = test_snowball();
     let mut with_iv = no_iv.clone();
     with_iv
@@ -253,96 +287,31 @@ fn implied_volatility_is_not_used_as_hw1f_sigma() {
         .market_quotes
         .implied_volatility = Some(0.20);
 
-    let pv_no_iv = deterministic_mc_pricer(32)
+    let pv_no_iv = low_vol_pricer()
         .price_estimate(&no_iv, &market, as_of)
         .expect("no iv")
         .mean
         .amount();
-    let pv_with_iv = deterministic_mc_pricer(32)
+    let pv_with_iv = low_vol_pricer()
         .price_estimate(&with_iv, &market, as_of)
         .expect("with iv")
         .mean
         .amount();
 
+    assert!((pv_no_iv - 1045820.650350853).abs() < 0.105);
     assert!(
         (pv_with_iv - pv_no_iv).abs() < 1e-9,
         "implied_volatility must not alter Snowball HW1F sigma: no_iv={pv_no_iv}, with_iv={pv_with_iv}"
     );
 }
 
-/// Independent in-advance ground-truth PV for the deterministic-σ limit.
-///
-/// This is **not** a copy of either pricer's accumulation — it is derived
-/// from the in-advance contract directly. A snowball / inverse-floater
-/// coupon over `[start, end]` fixes its floating rate *at the period start*
-/// and the rate applies over `[start, end]`.
-///
-/// `floating_rate`:
-/// - `Some(r)` — every coupon fixes at the flat rate `r`. The discounting
-///   pricer projects the rate from the (flat) forward curve, so the fixing
-///   window is immaterial and a single `r` is the exact ground truth.
-/// - `None` — each coupon fixes at the **discount curve's own model-free
-///   simple forward** over its in-advance window `[max(start, as_of), end]`:
-///   `L_i = (P(0,start_i) / P(0,end_i) − 1) / accrual_i`. At σ → 0 the
-///   simulated HW1F short rate is exactly the curve's instantaneous forward,
-///   so the M7 reconstruction over `[start, end]` collapses to this. Using
-///   `P_start / P_end` (rather than the in-arrears `P_end / P_{end+τ}`) is
-///   what pins the in-advance convention: revert the pricer to sampling at
-///   `end` and this mirror no longer matches.
-fn expected_deterministic_pv(
-    inst: &Snowball,
-    market: &MarketContext,
-    as_of: Date,
-    floating_rate: Option<f64>,
-) -> f64 {
-    let disc = market
-        .get_discount(inst.discount_curve_id.as_ref())
-        .expect("discount");
-    let day_count = inst.day_count;
-    let ctx = DayCountContext::default();
-    let mut pv = 0.0;
-    let mut prev_coupon = inst.initial_coupon;
-
-    for period in inst.period_boundaries().windows(2) {
-        let start = period[0];
-        let end = period[1];
-        if end <= as_of {
-            continue;
-        }
-        let accrual = day_count.year_fraction(start, end, ctx).expect("accrual");
-        let rate = match floating_rate {
-            Some(r) => r,
-            None => {
-                // In-advance fixing: simple forward over the fixing window
-                // [max(start, as_of), end] implied by the discount curve.
-                let fixing_start = start.max(as_of);
-                let p_start = disc
-                    .as_ref()
-                    .df_between_dates(as_of, fixing_start)
-                    .expect("p_start");
-                let p_end = disc.as_ref().df_between_dates(as_of, end).expect("p_end");
-                (p_start / p_end - 1.0) / accrual
-            }
-        };
-        let df = disc.as_ref().df_between_dates(as_of, end).expect("df");
-        let coupon = inst.compute_coupon(rate, prev_coupon);
-        pv += coupon * accrual * inst.notional.amount() * df;
-        prev_coupon = coupon;
-    }
-
-    let maturity = *inst.payment_dates.last().expect("maturity");
-    let df = disc.as_ref().df_between_dates(as_of, maturity).expect("df");
-    pv += inst.notional.amount() * df;
-    pv
-}
-
 #[test]
 fn discounting_inverse_floater_matches_forward_curve_formula() {
     let as_of = date(2025, Month::January, 1);
-    let floating_rate = 0.03;
-    let market = market(as_of, 0.02, floating_rate);
+    let market = market(as_of);
     let inst = test_inverse_floater();
-    let expected = expected_deterministic_pv(&inst, &market, as_of, Some(floating_rate));
+    // Offline 3.5% inverse coupon and par discounted on USD-OIS.
+    let expected = 995646.1872183271;
 
     let price = SnowballDiscountingPricer
         .price_internal(&inst, &market, as_of)
@@ -351,28 +320,12 @@ fn discounting_inverse_floater_matches_forward_curve_formula() {
     assert!((price.amount() - expected).abs() < 1e-8);
 }
 
-/// Cross-pricer consistency: the HW1F MC and the discounting pricer must
-/// agree on the **fixing convention** for the *same* inverse floater.
-///
-/// Both pricers fix the floating index *in advance* — the discounting
-/// pricer via `forward_curve.rate_period_between_dates(start.max(as_of), end)`,
-/// the HW1F MC via the term-forward reconstruction at the short rate
-/// sampled at the period start. On [`consistent_market`] the projection
-/// curve carries the discount curve's own instantaneous forward, so with a
-/// near-zero σ (the two models coincide) they must price to within a small
-/// residual gap (empirically ≈ $5.3k): the simple-vs-continuous-compounding
-/// difference between the discount curve's *simple* forward and the
-/// projection curve's *integral-averaged* rate, amplified by the inverse
-/// floater's 1.5× gearing, plus the θ(t)-bootstrap discretization residual.
-///
-/// This guards the two code paths against silently drifting apart on the
-/// fixing window again: reverting either pricer to an in-arrears
-/// `[end, end+τ]` fixing widens the gap to ≈ $10k on this sloped curve, so
-/// the 6,000 bound remains materially below that regression.
+/// Both pricers fix in advance. The stochastic reference includes the
+/// covariance of the 6M index with discounting to the actual payment date.
 #[test]
 fn hw1f_mc_and_discounting_agree_on_inverse_floater() {
     let as_of = date(2025, Month::January, 1);
-    let market = consistent_market(as_of, 0.02);
+    let market = consistent_market(as_of);
     let inst = test_inverse_floater();
 
     // Discounting pricer: in-advance projection from the forward curve.
@@ -380,62 +333,46 @@ fn hw1f_mc_and_discounting_agree_on_inverse_floater() {
         .price_internal(&inst, &market, as_of)
         .expect("discounting price");
 
-    // HW1F MC at near-zero σ — the deterministic-σ limit where the
-    // short-rate model and the discounting projection coincide.
-    let mc = deterministic_mc_pricer(4_096)
+    // Compare to the payment-measure expectation at 10 bp volatility.
+    let mc = low_vol_pricer()
         .price_estimate(&inst, &market, as_of)
         .expect("mc price");
 
-    let diff = (mc.mean.amount() - discounting.amount()).abs();
+    assert!((discounting.amount() - 978276.0812451085).abs() < 1e-8);
+    // Independent pair SE 0.016944 USD.
     assert!(
-        diff < 6_000.0,
-        "HW1F MC ({}) and discounting ({}) disagree on the inverse-floater \
-         fixing convention: |Δ|={diff:.2} > $6k — the two pricers have \
-         drifted apart on the in-advance fixing window",
-        mc.mean.amount(),
-        discounting.amount(),
+        (mc.mean.amount() - 978276.0799626445).abs() < 0.102,
+        "{mc:?}"
     );
 }
 
 #[test]
 fn discounting_rejects_path_dependent_snowball_variant() {
     let as_of = date(2025, Month::January, 1);
-    let market = market(as_of, 0.02, 0.03);
+    let market = market(as_of);
     let err = SnowballDiscountingPricer
         .price_internal(&test_snowball(), &market, as_of)
         .expect_err("snowball needs MC");
     assert!(err.to_string().contains("InverseFloater"));
 }
 
-/// Deterministic-σ snowball PV must match the **independent in-advance**
-/// ground truth, pinning the in-advance fixing convention.
-///
-/// `expected_deterministic_pv(.., None)` derives each coupon's floating
-/// rate from the discount curve's simple forward over the *in-advance*
-/// window `[start, end]`. The HW1F MC, at σ = 1e-12, samples the short rate
-/// at each coupon's period start and reconstructs the same window.
-///
-/// # Tolerance
-///
-/// The 3,000 bound is about eight times smaller than the 26,000 PV shift
-/// from sampling the next period's forward on this sloped test curve.
+/// The second fixing contributes to both later coupons, each valued
+/// under its own payment measure, plus principal at the final payment.
 #[test]
-fn deterministic_mc_snowball_matches_discounted_coupon_formula() {
+fn low_vol_snowball_matches_discounted_coupon_formula() {
     let as_of = date(2025, Month::January, 1);
-    let market = market(as_of, 0.02, 0.03);
+    let market = market(as_of);
     let inst = test_snowball();
-    // None: the deterministic-σ HW1F path reconstructs the floating index
-    // from the discount curve (M7), in-advance over [start, end].
-    let expected = expected_deterministic_pv(&inst, &market, as_of, Some(0.03));
+    let expected = 1045820.650350853; // SE 0.017477 USD
 
-    let estimate = deterministic_mc_pricer(32)
+    let estimate = low_vol_pricer()
         .price_estimate(&inst, &market, as_of)
         .expect("price");
 
+    assert!(estimate.stderr.is_some_and(|error| error > 0.0));
     assert!(
-        (estimate.mean.amount() - expected).abs() < 3_000.0,
-        "mc={}, expected={expected} (in-advance fixing); a >$3k gap \
-         indicates the pricer fixed in-arrears",
+        (estimate.mean.amount() - expected).abs() < 0.105,
+        "mc={}, expected={expected} (in-advance fixing)",
         estimate.mean.amount()
     );
 }
@@ -443,11 +380,12 @@ fn deterministic_mc_snowball_matches_discounted_coupon_formula() {
 #[test]
 fn one_period_snowball_discounts_principal_once_with_the_coupon() {
     let as_of = date(2025, Month::January, 1);
-    let market = market(as_of, 0.02, 0.03);
+    let market = market(as_of);
     let mut inst = test_snowball();
     inst.payment_dates.truncate(1);
-    let expected = expected_deterministic_pv(&inst, &market, as_of, Some(0.03));
-    let estimate = deterministic_mc_pricer(32)
+    // One 5% rate accrual on 181 days plus par.
+    let expected = 1010802.8085084937;
+    let estimate = low_vol_pricer()
         .price_estimate(&inst, &market, as_of)
         .expect("known fixing");
     assert_eq!(estimate.num_simulated_paths, 0);
@@ -457,7 +395,7 @@ fn one_period_snowball_discounts_principal_once_with_the_coupon() {
 #[test]
 fn higher_path_count_reduces_standard_error() {
     let as_of = date(2025, Month::January, 1);
-    let market = market(as_of, 0.02, 0.03);
+    let market = market(as_of);
     let inst = test_snowball();
 
     let low = SnowballHw1fMcPricer::with_hw_params(
@@ -496,16 +434,17 @@ fn higher_path_count_reduces_standard_error() {
 #[test]
 fn price_dyn_returns_mc_measures() {
     let as_of = date(2025, Month::January, 1);
-    let market = market(as_of, 0.02, 0.03);
+    let market = market(as_of);
     let inst = test_snowball();
-    let result = deterministic_mc_pricer(16)
+    let result = low_vol_pricer()
         .price_dyn(&inst, &market, as_of)
         .expect("price");
 
-    assert!(result.value.amount() > 0.0);
-    assert!(result.measures.contains_key(
-        &finstack_quant_valuations_core::metrics::MetricId::custom("mc_num_paths")
-    ));
+    assert!((result.value.amount() - 1045820.650350853).abs() < 0.105);
+    assert_eq!(
+        result.measures[&finstack_quant_valuations_core::metrics::MetricId::custom("mc_num_paths")],
+        10_000.0,
+    );
 }
 
 /// Regression: the pricer must read `index_tenor` when reconstructing the
@@ -517,14 +456,14 @@ fn price_dyn_returns_mc_measures() {
 #[test]
 fn index_tenor_affects_pv_on_sloped_curve() {
     let as_of = date(2025, Month::January, 1);
-    let market = market(as_of, 0.02, 0.03);
+    let market = market(as_of);
 
     // Semi-annual coupon periods, 3M floating index.
     let inst_3m = Snowball {
         index_tenor: Tenor::quarterly(),
         ..test_snowball()
     };
-    let err = deterministic_mc_pricer(32)
+    let err = low_vol_pricer()
         .price_estimate(&inst_3m, &market, as_of)
         .expect_err("3M instrument must reject a 6M forward curve");
     assert!(err.to_string().contains("does not match forward curve"));
@@ -533,7 +472,7 @@ fn index_tenor_affects_pv_on_sloped_curve() {
 #[test]
 fn missing_discount_curve_surfaces_as_not_found() {
     let as_of = date(2025, Month::January, 1);
-    let market = market(as_of, 0.02, 0.03);
+    let market = market(as_of);
     let snowball = Snowball {
         discount_curve_id: CurveId::new("MISSING-DISC"),
         ..test_snowball()
@@ -542,7 +481,7 @@ fn missing_discount_curve_surfaces_as_not_found() {
         discount_curve_id: CurveId::new("MISSING-DISC"),
         ..test_inverse_floater()
     };
-    let mc = deterministic_mc_pricer(16);
+    let mc = low_vol_pricer();
     let errors = [
         SnowballDiscountingPricer
             .price_dyn(&inverse_floater, &market, as_of)
@@ -573,23 +512,16 @@ fn semi_annual_coupons_with_3m_index_project_over_3m_window_on_sloped_curve() {
     let disc = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
         .day_count(DayCount::Act365F)
-        .knots(
-            (0..=16)
-                .map(|i| {
-                    let t = i as f64 * 0.25;
-                    (t, (-sloped_zero(0.02, t) * t).exp())
-                })
-                .collect::<Vec<_>>(),
-        )
+        .knots(DISCOUNTS)
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .expect("discount");
     let fwd_3m = ForwardCurve::from_discount_curve("USD-SOFR-3M", &disc, Some(Tenor::quarterly()));
     let curves = MarketContext::new()
-        .insert(disc.clone())
+        .insert(disc)
         .expect("disc")
-        .insert(fwd_3m.clone())
+        .insert(fwd_3m)
         .expect("fwd");
 
     let mut inst = test_inverse_floater();
@@ -601,43 +533,22 @@ fn semi_annual_coupons_with_3m_index_project_over_3m_window_on_sloped_curve() {
         .price_internal(&inst, &curves, as_of)
         .expect("discounting")
         .amount();
-    let mc = deterministic_mc_pricer(256)
+    let mc = low_vol_pricer()
         .price_estimate(&inst, &curves, as_of)
         .expect("mc")
         .mean
         .amount();
-    assert!(
-        (mc - discounting).abs() < 2_500.0,
-        "3M index on 6M coupon periods must not inject 6M-3M curve slope bias: mc={mc}, disc={discounting}"
-    );
+    // Independent HW1F 3M-index, 6M-payment expectation, SE 0.018397 USD.
+    assert!((mc - 983947.8133629858).abs() < 0.111, "mc={mc}");
 
-    let mut expected_discounting = 0.0;
-    let ctx = DayCountContext::default();
-    for period in inst.period_boundaries().windows(2) {
-        let start = period[0];
-        let end = period[1];
-        let accrual = inst.day_count.year_fraction(start, end, ctx).expect("yf");
-        let df = disc.df_between_dates(as_of, end).expect("df");
-        let index_end = Tenor::quarterly()
-            .add_to_date(
-                start,
-                None,
-                finstack_quant_core::dates::BusinessDayConvention::Unadjusted,
-            )
-            .expect("index_end");
-        let index_yf = inst
-            .day_count
-            .year_fraction(start, index_end, ctx)
-            .expect("index_yf");
-        let r_3m = fwd_3m
-            .rate_between_dates(start, index_end, index_yf)
-            .expect("3m fwd");
-        expected_discounting +=
-            inst.compute_coupon(r_3m, 0.0) * accrual * inst.notional.amount() * df;
-    }
-    let mat_df = disc
-        .df_between_dates(as_of, *inst.payment_dates.last().expect("mat"))
-        .expect("mat df");
-    expected_discounting += inst.notional.amount() * mat_df;
+    // Three 3M forwards starting January, July and January, applied
+    // to the six-month accruals and discounted using quarterly USD-OIS.
+    let expected_discounting = 983947.5626165032;
+    let df = curves
+        .get_discount("USD-OIS")
+        .expect("curve")
+        .df_between_dates(as_of, date(2026, Month::July, 1))
+        .expect("DF");
+    assert!((df - 0.9450623821483519).abs() < 1e-14);
     assert!((discounting - expected_discounting).abs() < 1e-8);
 }

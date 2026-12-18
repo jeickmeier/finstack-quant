@@ -1,5 +1,5 @@
 use finstack_quant_econ::{
-    GarchSpec, RiskForecast, RiskModel, RiskReplaySpec, RiskSpec, garch, risk_backtest, risk_replay,
+    GarchSpec, RiskForecast, RiskModel, RiskReplaySpec, RiskSpec, risk_backtest, risk_replay,
 };
 
 fn close(actual: Option<f64>, expected: f64) {
@@ -75,11 +75,11 @@ fn ties_and_boundary_counts_keep_coverage_without_fabricating_transitions() {
     assert_eq!(none.ties, 5);
     assert_eq!(none.breaches, 0);
     assert_eq!(none.mean_exceedance, None);
-    close(none.kupiec.statistic, -10. * 0.9_f64.ln());
+    close(none.kupiec.statistic, 1.0536051565782627);
     assert!(none.independence.unavailable.is_some());
     assert!(none.conditional_coverage.p_value.is_none());
     let all = risk_backtest(&es, &q, Some(&es), &SETTINGS).unwrap();
-    close(all.kupiec.statistic, -10. * 0.1_f64.ln());
+    close(all.kupiec.statistic, 23.025850929940457);
     assert!(all.joint_calibration.unavailable.is_some());
     // If each breach lands exactly on ES, the two calibration scores
     // with a constant ES minus VaR are collinear.
@@ -117,7 +117,7 @@ fn historical_forecasts_use_exact_fractional_tail_and_freeze_each_origin() {
     assert_eq!(first.breached, Some(true));
     assert_eq!(replay.forecasts[1].breached, Some(false));
     close(first.var, -3.);
-    close(first.es, (-5. - 0.25 * 3.) / 1.25);
+    close(first.es, -4.6);
     let mut changed = y;
     changed[5..].fill(1e6);
     let rerun = risk_replay(&changed, &spec).unwrap();
@@ -129,7 +129,7 @@ fn historical_forecasts_use_exact_fractional_tail_and_freeze_each_origin() {
     let growing = risk_replay(&y, &spec).unwrap();
     assert_eq!(growing.forecasts[1].training_start, Some(20));
     close(growing.forecasts[1].var, -4.5);
-    close(growing.forecasts[1].es, (-7. - 0.5 * 5.) / 1.5);
+    close(growing.forecasts[1].es, -6.333333333333333);
 }
 
 #[test]
@@ -181,7 +181,6 @@ fn garch_forecasts_use_only_the_training_sample_and_report_failed_dates() {
         0.3, -0.2, 1.6, -1.3, 1.9, -1.6, 1.3, -1.0, 0.3, -0.5, 0.2, -0.2, 0.3, -0.2, 0.2, -0.3,
     ];
     let settings = GarchSpec::default();
-    let sigma = garch(&history, &settings).unwrap().next_variance.sqrt();
     let spec = RiskReplaySpec {
         confidence: 0.95,
         bandwidth: 0,
@@ -194,8 +193,11 @@ fn garch_forecasts_use_only_the_training_sample_and_report_failed_dates() {
     all.push(1e6);
     let replay = risk_replay(&all, &spec).unwrap();
     let first = &replay.forecasts[0];
-    close(first.var, -1.6448536269514729 * sigma);
-    close(first.es, -2.0627128075074253 * sigma);
+    // Independent R conditional Gaussian MLE with zero mean and
+    // mean-square backcast gives variance 0.4394150164324897. R qnorm
+    // and dnorm at 5%, allowing 1e-5 for separate likelihood optimizers.
+    assert!((first.var.unwrap() + 1.0903469270558572).abs() < 1e-5);
+    assert!((first.es.unwrap() + 1.3673390350440207).abs() < 1e-5);
     let failed = risk_replay(&[1.; 33], &spec).unwrap();
     assert_eq!(failed.failed, 1);
     assert!(failed.backtest.is_none());

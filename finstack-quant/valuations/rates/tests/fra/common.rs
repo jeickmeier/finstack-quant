@@ -4,10 +4,9 @@
 //! duplication across the test suite and ensure consistent test setup.
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DateExt, DayCount, DayCountContext};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
-use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
 pub use finstack_quant_test_utils::assert::{approx_eq, in_range};
@@ -27,24 +26,63 @@ pub fn standard_fra_dates() -> (Date, Date, Date) {
     (fixing, start, end)
 }
 
-/// Creates a flat forward curve at the given rate
-pub fn build_flat_forward_curve(rate: f64, base_date: Date, curve_id: &str) -> ForwardCurve {
-    let mut points = vec![(base_date, 1.0)];
-    let mut prev = base_date;
-    let mut factor = 1.0;
-    for quarter in 1..=40 {
-        let next = base_date.add_months(quarter * 3).expect("valid date shift");
-        let yf = DayCount::Act360
-            .year_fraction(prev, next, DayCountContext::default())
-            .expect("valid quarterly accrual");
-        factor *= Compounding::Simple.df_from_rate(rate, yf).unwrap();
-        points.push((next, factor));
-        prev = next;
-    }
+/// ACT/360 quarterly simple deposit factors. Computed offline with
+/// 48-digit Decimal over the full reset grid used by these cases.
+pub const FIVE_PERCENT: &[(Date, f64)] = &[
+    (date!(2024 - 01 - 01), 1.0),
+    (date!(2024 - 04 - 01), 0.9875188588670964),
+    (date!(2024 - 07 - 01), 0.9751934966181723),
+    (date!(2024 - 10 - 01), 0.9628899034079594),
+    (date!(2025 - 01 - 01), 0.9507415392947488),
+    (date!(2025 - 04 - 01), 0.9390039894269124),
+    (date!(2025 - 07 - 01), 0.9272841481105156),
+];
+pub const TEN_PERCENT: &[(Date, f64)] = &[
+    (date!(2024 - 01 - 01), 1.0),
+    (date!(2024 - 04 - 01), 0.9753454348415064),
+    (date!(2024 - 07 - 01), 0.9512987172661671),
+    (date!(2024 - 10 - 01), 0.9275935487969127),
+];
+pub const FIFTEEN_PERCENT: &[(Date, f64)] = &[
+    (date!(2024 - 01 - 01), 1.0),
+    (date!(2024 - 04 - 01), 0.9634684865515857),
+    (date!(2024 - 07 - 01), 0.9282715245780031),
+    (date!(2024 - 10 - 01), 0.8940014682934219),
+];
+pub const NEGATIVE_ONE_PERCENT: &[(Date, f64)] = &[
+    (date!(2024 - 01 - 01), 1.0),
+    (date!(2024 - 04 - 01), 1.0025341836308446),
+    (date!(2024 - 07 - 01), 1.005074789348364),
+    (date!(2024 - 10 - 01), 1.0076498946346526),
+];
+pub const ZERO_PERCENT: &[(Date, f64)] = &[
+    (date!(2024 - 01 - 01), 1.0),
+    (date!(2024 - 04 - 01), 1.0),
+    (date!(2024 - 07 - 01), 1.0),
+    (date!(2024 - 10 - 01), 1.0),
+];
+pub const JAN_15_FIVE_PERCENT: &[(Date, f64)] = &[
+    (date!(2024 - 01 - 15), 1.0),
+    (date!(2024 - 04 - 15), 0.9875188588670964),
+    (date!(2024 - 07 - 15), 0.9751934966181723),
+    (date!(2024 - 10 - 15), 0.9628899034079594),
+];
+pub const TERM_SOFR_FOUR_PERCENT: &[(Date, f64)] = &[
+    (date!(2026 - 12 - 18), 1.0),
+    (date!(2027 - 03 - 18), 0.9900990099009901),
+    (date!(2027 - 06 - 18), 0.9800804101527618),
+    (date!(2027 - 09 - 18), 0.970163186468858),
+];
+
+pub fn build_flat_forward_curve(
+    points: &[(Date, f64)],
+    base_date: Date,
+    curve_id: &str,
+) -> ForwardCurve {
     ForwardCurve::from_dates(
         curve_id,
         base_date,
-        &points,
+        points,
         DayCount::Act360,
         InterpStyle::LogLinear,
         ExtrapolationPolicy::Extend,
@@ -171,7 +209,7 @@ pub fn build_inverted_forward_curve(base_date: Date, curve_id: &str) -> ForwardC
 /// Standard market context with flat 5% curves
 pub fn standard_market() -> MarketContext {
     let disc = build_flat_discount_curve(0.05, BASE_DATE, "USD_OIS");
-    let fwd = build_flat_forward_curve(0.05, BASE_DATE, "USD_LIBOR_3M");
+    let fwd = build_flat_forward_curve(FIVE_PERCENT, BASE_DATE, "USD_LIBOR_3M");
     MarketContext::new()
         .insert(disc)
         .expect("insert market curve")

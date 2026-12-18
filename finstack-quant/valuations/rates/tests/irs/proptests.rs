@@ -21,23 +21,16 @@ use time::macros::date;
 
 /// Helper to build a flat discount curve for property tests.
 fn build_test_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    let builder = DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-            (30.0, (-rate * 30.0).exp()),
-        ])
-        // For property tests we prefer robustness over strict Hagan–West
-        // monotone-convex behaviour; linear interpolation is sufficient and
-        // handles flat/zero-rate curves gracefully.
-        .interp(InterpStyle::Linear)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend);
-
-    builder.build().unwrap()
+    DiscountCurve::from_zero_rates(
+        curve_id,
+        base_date,
+        &[(1.0, rate), (5.0, rate), (10.0, rate), (30.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act360,
+        InterpStyle::Linear,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap()
 }
 
 /// Helper to build a flat forward curve for property tests.
@@ -56,21 +49,11 @@ proptest! {
     /// the present value of the fixed leg received.
     #[test]
     fn receiver_npv_increases_with_fixed_rate(
-        fixed_rate_1 in 0.01f64..0.10,
-        fixed_rate_2 in 0.01f64..0.10,
+        rate_low in 0.01f64..0.05,
+        rate_high in 0.05f64..0.10,
         notional in 1_000_000.0..100_000_000.0f64,
         tenor_years in 1i32..10,
     ) {
-        // Ensure rate_1 < rate_2
-        let (rate_low, rate_high) = if fixed_rate_1 < fixed_rate_2 {
-            (fixed_rate_1, fixed_rate_2)
-        } else {
-            (fixed_rate_2, fixed_rate_1)
-        };
-
-        // Skip if rates are too close
-        prop_assume!((rate_high - rate_low).abs() >= 1e-6);
-
         let base_date = date!(2024-01-01);
         let start = date!(2024-01-01);
         let end = Date::from_ordinal_date(start.year() + tenor_years, 1).unwrap();
@@ -87,7 +70,7 @@ proptest! {
             .side(PayReceive::Receive)
             .fixed_leg(FixedLegSpec {
                 discount_curve_id: CurveId::new("USD-OIS"),
-                rate: rust_decimal::Decimal::from_f64_retain(rate_low).unwrap_or_default(),
+                rate: rust_decimal::Decimal::from_f64_retain(rate_low).expect("finite decimal rate"),
                 frequency: Tenor::semi_annual(),
                 day_count: DayCount::Thirty360,
                 business_day_convention: BusinessDayConvention::ModifiedFollowing,
@@ -123,7 +106,7 @@ proptest! {
             .side(PayReceive::Receive)
             .fixed_leg(FixedLegSpec {
                 discount_curve_id: CurveId::new("USD-OIS"),
-                rate: rust_decimal::Decimal::from_f64_retain(rate_high).unwrap_or_default(),
+                rate: rust_decimal::Decimal::from_f64_retain(rate_high).expect("finite decimal rate"),
                 frequency: Tenor::semi_annual(),
                 day_count: DayCount::Thirty360,
                 business_day_convention: BusinessDayConvention::ModifiedFollowing,
@@ -189,7 +172,7 @@ proptest! {
             .side(PayReceive::Pay)
             .fixed_leg(FixedLegSpec {
                 discount_curve_id: CurveId::new("USD-OIS"),
-                rate: rust_decimal::Decimal::from_f64_retain(fixed_rate).unwrap_or_default(),
+                rate: rust_decimal::Decimal::from_f64_retain(fixed_rate).expect("finite decimal rate"),
                 frequency: Tenor::semi_annual(),
                 day_count: DayCount::Thirty360,
                 business_day_convention: BusinessDayConvention::ModifiedFollowing,
@@ -225,7 +208,7 @@ proptest! {
             .side(PayReceive::Receive)
             .fixed_leg(FixedLegSpec {
                 discount_curve_id: CurveId::new("USD-OIS"),
-                rate: rust_decimal::Decimal::from_f64_retain(fixed_rate).unwrap_or_default(),
+                rate: rust_decimal::Decimal::from_f64_retain(fixed_rate).expect("finite decimal rate"),
                 frequency: Tenor::semi_annual(),
                 day_count: DayCount::Thirty360,
                 business_day_convention: BusinessDayConvention::ModifiedFollowing,
@@ -258,13 +241,10 @@ proptest! {
         let npv_payer = payer.value(&context, base_date)?;
         let npv_receiver = receiver.value(&context, base_date)?;
 
-        // Payer and receiver should be exact opposites
-        let sum = npv_payer.amount() + npv_receiver.amount();
-        prop_assert!(
-            sum.abs() < 1e-6,
-            "Payer and receiver NPVs should sum to zero: payer={}, receiver={}, sum={}",
-            npv_payer.amount(), npv_receiver.amount(), sum
-        );
+        prop_assert!((npv_payer.amount().abs() - npv_receiver.amount().abs()).abs() < 1e-6);
+        if npv_payer.amount().abs() >= 1e-6 {
+            prop_assert_ne!(npv_payer.amount().is_sign_positive(), npv_receiver.amount().is_sign_positive());
+        }
     }
 
     /// Property: NPV should not overflow or underflow for extreme (but valid) rates.
@@ -276,36 +256,19 @@ proptest! {
     fn numerical_stability_extreme_rates(
         fixed_rate in -0.05f64..0.20,
         curve_rate in -0.05f64..0.20,
-        notional in 1_000_000.0..10_000_000.0f64,
+        // Offline conservative bounds for each notional range, allowing
+        // 5.08 years of accrual, a 26% rate gap and discount factors up to 1.30.
+        (notional, max_abs_pv_usd) in prop_oneof![
+            (1_000_000.0f64..5_000_000.0, Just(8_600_000.0)),
+            (5_000_000.0f64..10_000_000.0, Just(17_200_000.0)),
+        ],
     ) {
         let base_date = date!(2024-01-01);
         let start = date!(2024-01-01);
         let end = date!(2029-01-01);
 
-        // Build market curves with potentially extreme rates. Some combinations
-        // of parameters may violate curve builder invariants (e.g., forward
-        // positivity constraints). Those are treated as outside the property
-        // domain and discarded via `prop_assume!`.
-        let disc_res = DiscountCurve::builder("USD-OIS")
-            .base_date(base_date)
-            .day_count(DayCount::Act360)
-            .knots([
-                (0.0, 1.0),
-                (1.0, (-curve_rate).exp()),
-                (5.0, (-curve_rate * 5.0).exp()),
-                (10.0, (-curve_rate * 10.0).exp()),
-                (30.0, (-curve_rate * 30.0).exp()),
-            ])
-            .interp(InterpStyle::Linear)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build();
-
-        let fwd_res = ForwardCurve::flat("USD-SOFR-3M", base_date, curve_rate, DayCount::Act360);
-
-        prop_assume!(disc_res.is_ok() && fwd_res.is_ok());
-        let disc = disc_res.unwrap();
-        let fwd = fwd_res.unwrap();
-
+        let disc = build_test_discount_curve(curve_rate,base_date,"USD-OIS");
+        let fwd = build_test_forward_curve(curve_rate,base_date,"USD-SOFR-3M");
         let context = MarketContext::new().insert(disc).expect("insert market curve").insert(fwd).expect("insert market curve");
 
         let irs = InterestRateSwap::builder()
@@ -314,7 +277,7 @@ proptest! {
             .side(PayReceive::Pay)
             .fixed_leg(FixedLegSpec {
                 discount_curve_id: CurveId::new("USD-OIS"),
-                rate: rust_decimal::Decimal::from_f64_retain(fixed_rate).unwrap_or_default(),
+                rate: rust_decimal::Decimal::from_f64_retain(fixed_rate).expect("finite decimal rate"),
                 frequency: Tenor::semi_annual(),
                 day_count: DayCount::Thirty360,
                 business_day_convention: BusinessDayConvention::ModifiedFollowing,
@@ -353,12 +316,6 @@ proptest! {
             fixed_rate, curve_rate, npv.amount()
         );
 
-        // NPV should be bounded (rough sanity check: within 2x notional * tenor)
-        let max_reasonable_npv = notional * 5.0 * 2.0; // 5 years * 2x factor
-        prop_assert!(
-            npv.amount().abs() < max_reasonable_npv,
-            "NPV should be reasonable for extreme rates: {}, max expected: {}",
-            npv.amount(), max_reasonable_npv
-        );
+        prop_assert!(npv.amount().abs() < max_abs_pv_usd);
     }
 }

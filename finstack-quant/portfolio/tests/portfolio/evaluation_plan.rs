@@ -28,50 +28,77 @@ use std::sync::{
 use time::macros::date;
 
 #[derive(Clone, Default)]
-struct Probe {
-    base_calls: Arc<AtomicUsize>,
-    pv_only_calls: Arc<AtomicUsize>,
-    metric_calls: Arc<AtomicUsize>,
+pub(super) struct Probe {
+    pub(super) base_calls: Arc<AtomicUsize>,
+    pub(super) pv_only_calls: Arc<AtomicUsize>,
+    pub(super) metric_calls: Arc<AtomicUsize>,
     observed_dates: Arc<Mutex<Vec<Date>>>,
+    observed_configs: Arc<Mutex<Vec<bool>>>,
     observed_metrics: Arc<Mutex<Vec<Vec<MetricId>>>>,
 }
 
 #[derive(Clone)]
-struct ProbedInstrument {
-    id: String,
-    attributes: Attributes,
-    instrument_type: InstrumentType,
-    value: f64,
-    fail_base: bool,
-    fail_metrics: bool,
+struct ProbedInstrument<I> {
+    inner: I,
     probe: Probe,
 }
 
-finstack_quant_valuations::impl_empty_cashflow_provider!(
-    ProbedInstrument,
-    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-);
+/// Count calls around a real instrument without supplying its prices, risk, or failure policy.
+pub(super) fn watch<I: Instrument + Clone + 'static>(
+    inner: I,
+    probe: &Probe,
+) -> Arc<dyn Instrument> {
+    Arc::new(ProbedInstrument {
+        inner,
+        probe: probe.clone(),
+    })
+}
 
-impl Instrument for ProbedInstrument {
-    fn includes_valuation_date_cashflows(&self) -> bool {
-        true
+impl<I: Instrument> finstack_quant_cashflows::CashflowScheduleSource for ProbedInstrument<I> {
+    fn notional(&self) -> finstack_quant_core::Result<Option<Money>> {
+        self.inner.notional()
     }
-    /// Test mock: reads no market data.
+    fn raw_cashflow_schedule(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        self.inner.raw_cashflow_schedule(market, as_of)
+    }
+}
+impl<I: Instrument + Clone + 'static> Instrument for ProbedInstrument<I> {
+    fn includes_valuation_date_cashflows(&self) -> bool {
+        self.inner.includes_valuation_date_cashflows()
+    }
     fn market_dependencies(
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_valuations::instruments::MarketDependencies>
     {
-        Ok(finstack_quant_valuations::instruments::MarketDependencies::new())
+        self.inner.market_dependencies()
     }
-
     fn id(&self) -> &str {
-        &self.id
+        self.inner.id()
     }
-
     fn key(&self) -> InstrumentType {
-        self.instrument_type
+        self.inner.key()
     }
-
+    fn applicable_metrics(
+        &self,
+        menu: &[MetricId],
+        registry: &finstack_quant_valuations::metrics::MetricRegistry,
+    ) -> Vec<MetricId> {
+        self.inner.applicable_metrics(menu, registry)
+    }
+    fn metric_basis(
+        &self,
+        registry: &finstack_quant_valuations::metrics::MetricRegistry,
+        id: &MetricId,
+    ) -> Option<finstack_quant_valuations::metrics::MetricBasis> {
+        self.inner.metric_basis(registry, id)
+    }
+    fn validate_invariants(&self) -> finstack_quant_core::Result<()> {
+        self.inner.validate_invariants()
+    }
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -81,11 +108,11 @@ impl Instrument for ProbedInstrument {
     }
 
     fn attributes(&self) -> &Attributes {
-        &self.attributes
+        self.inner.attributes()
     }
 
     fn attributes_mut(&mut self) -> &mut Attributes {
-        &mut self.attributes
+        self.inner.attributes_mut()
     }
 
     fn clone_box(&self) -> Box<dyn Instrument> {
@@ -94,7 +121,7 @@ impl Instrument for ProbedInstrument {
 
     fn base_value(
         &self,
-        _market: &MarketContext,
+        market: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<Money> {
         self.probe.base_calls.fetch_add(1, Ordering::SeqCst);
@@ -103,18 +130,11 @@ impl Instrument for ProbedInstrument {
             .lock()
             .expect("date probe lock")
             .push(as_of);
-        if self.fail_base {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "configured PV failure for {}",
-                self.id
-            )));
-        }
-        Ok(Money::new(self.value, Currency::USD).expect("valid money fixture"))
+        self.inner.value(market, as_of)
     }
-
     fn price_with_metrics(
         &self,
-        _market: &MarketContext,
+        market: &MarketContext,
         as_of: Date,
         metrics: &[MetricId],
         options: PricingOptions,
@@ -134,33 +154,13 @@ impl Instrument for ProbedInstrument {
             .lock()
             .expect("metric probe lock")
             .push(metrics.to_vec());
-        if self.fail_base {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "configured PV failure for {}",
-                self.id
-            ))
-            .into());
-        }
-        let config = options.config.as_deref().ok_or_else(|| {
-            finstack_quant_core::Error::Validation(
-                "evaluation executor did not attach its request config".to_string(),
-            )
-        })?;
-        let result = ValuationResult::stamped_with_meta(
-            self.id(),
-            as_of,
-            Money::new(self.value, Currency::USD).expect("valid money fixture"),
-            finstack_quant_core::config::results_meta(config),
-        );
-        if self.fail_metrics && !metrics.is_empty() {
-            return crate::common::failed_metric_batch(
-                result,
-                metrics,
-                &options,
-                format!("configured metric failure for {}", self.id),
-            );
-        }
-        Ok(result)
+        self.probe
+            .observed_configs
+            .lock()
+            .unwrap()
+            .push(options.config.is_some());
+        self.inner
+            .price_with_metrics(market, as_of, metrics, options)
     }
 }
 
@@ -178,18 +178,26 @@ fn build_probed_portfolio(
     for index in 0..position_count {
         let probe = Probe::default();
         let instrument_id = format!("INSTRUMENT_{index:04}");
-        let instrument: Arc<dyn Instrument> = Arc::new(ProbedInstrument {
-            id: instrument_id.clone(),
-            attributes: Attributes::new(),
-            // `bond` has calculators for the metrics these tests request; the
-            // menu is narrowed per position to the instrument type's own
-            // registered metrics.
-            instrument_type: InstrumentType::Bond,
-            value: (index + 1) as f64,
-            fail_base: fail_base_indices.contains(&index),
-            fail_metrics,
-            probe: probe.clone(),
-        });
+        let instrument = if fail_base_indices.contains(&index) {
+            watch(
+                finstack_quant_valuations::instruments::equity::spot::Equity::new(
+                    instrument_id.as_str(),
+                    "UNKNOWN",
+                    Currency::USD,
+                )
+                .with_spot_id("MISSING"),
+                &probe,
+            )
+        } else if fail_metrics {
+            let mut leg = crate::common::incompatible_book_leg();
+            leg.spec.id = instrument_id.clone().into();
+            watch(leg, &probe)
+        } else {
+            watch(
+                crate::test_optimization_fixes::share(&instrument_id, (index + 1) as f64),
+                &probe,
+            )
+        };
         builder = builder.position(
             Position::new(
                 format!("POSITION_{index:04}"),
@@ -219,21 +227,20 @@ fn build_mixed_type_portfolio() -> (Portfolio, Probe, Probe) {
         .entity(Entity::new("ENTITY"));
     let mut probes = Vec::with_capacity(2);
 
-    for (index, instrument_type) in [InstrumentType::Bond, InstrumentType::Basket]
-        .into_iter()
-        .enumerate()
+    let bond = crate::test_optimization_fixes::note("BOND", 100., 0.05, "USD-5");
+
+    let basket =
+        finstack_quant_valuations::instruments::exotics::basket::Basket::example().unwrap();
+    let bond_probe = Probe::default();
+    let basket_probe = Probe::default();
+    for (index, (instrument, probe)) in [
+        (watch(bond, &bond_probe), bond_probe),
+        (watch(basket, &basket_probe), basket_probe),
+    ]
+    .into_iter()
+    .enumerate()
     {
-        let probe = Probe::default();
-        let instrument_id = format!("INSTRUMENT_{index:04}");
-        let instrument: Arc<dyn Instrument> = Arc::new(ProbedInstrument {
-            id: instrument_id.clone(),
-            attributes: Attributes::new(),
-            instrument_type,
-            value: (index + 1) as f64,
-            fail_base: false,
-            fail_metrics: false,
-            probe: probe.clone(),
-        });
+        let instrument_id = instrument.id().to_string();
         builder = builder.position(
             Position::new(
                 format!("POSITION_{index:04}"),
@@ -263,7 +270,20 @@ fn build_mixed_type_portfolio() -> (Portfolio, Probe, Probe) {
 #[test]
 fn a_metric_list_is_narrowed_per_position_and_the_narrowing_is_reported() {
     let (portfolio, bond_probe, basket_probe) = build_mixed_type_portfolio();
-    let market = MarketContext::new();
+    use finstack_quant_core::market_data::scalars::MarketScalar;
+    let market = crate::test_optimization_fixes::note_market()
+        .insert(
+            finstack_quant_core::market_data::term_structures::DiscountCurve::flat(
+                "USD-OIS",
+                crate::common::base_date(),
+                0.04,
+                finstack_quant_core::dates::DayCount::Act365F,
+            )
+            .unwrap(),
+        )
+        .unwrap()
+        .insert_price("AAPL-SPOT", MarketScalar::unitless(100.).unwrap())
+        .insert_price("UST10Y-PRICE", MarketScalar::unitless(99.).unwrap());
     let config = FinstackConfig::default();
 
     let valuation = value_portfolio(
@@ -310,7 +330,7 @@ fn pv_only_options() -> PortfolioValuationOptions {
 #[test]
 fn public_profile_normalization_preserves_pv_only_and_stable_metric_order() {
     let (portfolio, probes) = build_probed_portfolio(1, &[], false);
-    let market = MarketContext::new();
+    let market = crate::common::mixed_market();
     let config = FinstackConfig::default();
 
     value_portfolio(&portfolio, &market, &config, &pv_only_options()).expect("PV-only valuation");
@@ -325,6 +345,7 @@ fn public_profile_normalization_preserves_pv_only_and_stable_metric_order() {
     value_portfolio(&portfolio, &market, &config, &metric_options).expect("exact-metric valuation");
 
     assert_eq!(probes[0].metric_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(*probes[0].observed_configs.lock().unwrap(), [true, true]);
     let observed_metrics = probes[0]
         .observed_metrics
         .lock()
@@ -340,7 +361,7 @@ fn public_profile_normalization_preserves_pv_only_and_stable_metric_order() {
 #[test]
 fn strict_and_best_effort_profiles_remain_distinct() {
     let (portfolio, probes) = build_probed_portfolio(1, &[], true);
-    let market = MarketContext::new();
+    let market = crate::common::mixed_market();
     let config = FinstackConfig::default();
     let metrics = RequestedMetrics::Only(vec![MetricId::Dv01]);
 
@@ -370,7 +391,7 @@ fn strict_and_best_effort_profiles_remain_distinct() {
     assert!(
         strict_error
             .to_string()
-            .contains("configured metric failure for INSTRUMENT_0000")
+            .contains("incompatible aggregation bases")
     );
     assert_eq!(probes[0].metric_calls.load(Ordering::SeqCst), 2);
     assert_eq!(
@@ -382,7 +403,7 @@ fn strict_and_best_effort_profiles_remain_distinct() {
 
 #[test]
 fn withheld_batches_keep_position_order_and_do_not_mask_a_base_failure() {
-    let market = MarketContext::new();
+    let market = crate::common::mixed_market();
     let config = FinstackConfig::default();
     let options = PortfolioValuationOptions {
         strict_risk: false,
@@ -416,7 +437,7 @@ fn withheld_batches_keep_position_order_and_do_not_mask_a_base_failure() {
 #[test]
 fn explicit_dates_remain_isolated_and_stamp_each_result() {
     let (portfolio, probes) = build_probed_portfolio(1, &[], false);
-    let market = MarketContext::new();
+    let market = crate::common::mixed_market();
     let config = FinstackConfig::default();
     let first_date = portfolio.as_of;
     let second_date = first_date + time::Duration::days(1);
@@ -461,10 +482,10 @@ fn explicit_dates_remain_isolated_and_stamp_each_result() {
 
 #[test]
 fn rayon_threshold_preserves_order_and_totals() {
-    let market = MarketContext::new();
+    let market = crate::common::mixed_market();
     let config = FinstackConfig::default();
 
-    for position_count in [15usize, 16, 63, 64] {
+    for (position_count, expected) in [(15usize, 120.), (16, 136.), (63, 2016.), (64, 2080.)] {
         let (portfolio, probes) = build_probed_portfolio(position_count, &[], false);
         let valuation = value_portfolio(&portfolio, &market, &config, &pv_only_options())
             .expect("threshold valuation");
@@ -478,10 +499,7 @@ fn rayon_threshold_preserves_order_and_totals() {
             .collect::<Vec<_>>();
 
         assert_eq!(actual_ids, expected_ids);
-        assert_eq!(
-            valuation.total_base_currency.amount(),
-            (position_count * (position_count + 1) / 2) as f64
-        );
+        assert_eq!(valuation.total_base_currency.amount(), expected);
         assert_eq!(
             probes
                 .iter()
@@ -495,7 +513,7 @@ fn rayon_threshold_preserves_order_and_totals() {
 #[test]
 fn parallel_position_failures_select_the_earliest_logical_position() {
     let (portfolio, _) = build_probed_portfolio(64, &[3, 51], false);
-    let market = MarketContext::new();
+    let market = crate::common::mixed_market();
     let config = FinstackConfig::default();
 
     for _ in 0..12 {
@@ -515,7 +533,7 @@ fn selective_repricing_retries_a_withheld_batch_even_if_row_flags_are_edited() {
     use finstack_quant_portfolio::valuation::revalue_affected;
 
     let (portfolio, probes) = build_probed_portfolio(1, &[], true);
-    let market = MarketContext::new();
+    let market = crate::common::mixed_market();
     let config = FinstackConfig::default();
     let options = PortfolioValuationOptions {
         strict_risk: false,

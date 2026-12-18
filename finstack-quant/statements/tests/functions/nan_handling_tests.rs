@@ -206,7 +206,7 @@ fn annualization_needs_an_explicit_positive_finite_factor() {
     // Simple: rate × factor. Compound: (1 + rate)^factor − 1.
     assert_eq!(value("annualize_rate(0.02, 4, 0)"), Some(0.08));
     let compound = value("annualize_rate(0.02, 4, 1)").expect("value");
-    assert!((compound - (1.02_f64.powi(4) - 1.0)).abs() < 1e-15);
+    assert!((compound - 0.08243216).abs() < 1e-15);
     // The compound domain includes −100% and rejects rates below it.
     assert_eq!(value("annualize_rate(0 - 1, 4, 1)"), Some(-1.0));
     assert!(failure("annualize_rate(0 - 1.5, 4, 1)").contains("below -100%"));

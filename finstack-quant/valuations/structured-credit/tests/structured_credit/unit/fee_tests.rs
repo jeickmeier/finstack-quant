@@ -8,7 +8,7 @@ use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_cashflows::builder::{DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec};
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DateExt, DayCount, DayCountContext};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
@@ -28,17 +28,7 @@ fn usd(amount: f64) -> Money {
 }
 
 fn market(as_of: Date) -> MarketContext {
-    let knots: Vec<(f64, f64)> = (0..=12)
-        .map(|i| (f64::from(i), (-0.05 * f64::from(i)).exp()))
-        .collect();
-    let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .knots(knots)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("curve");
+    let curve = DiscountCurve::flat("USD-OIS", as_of, 0.05, DayCount::Act365F).expect("curve");
     MarketContext::new()
         .insert(curve)
         .expect("insert market curve")
@@ -140,15 +130,6 @@ fn simulate(deal: &StructuredCredit) -> FxHashMap<String, TrancheCashflows> {
         .expect("simulation")
 }
 
-/// Equity residual per payment date.
-fn residuals(results: &FxHashMap<String, TrancheCashflows>) -> Vec<(Date, f64)> {
-    let mut dates = std::collections::BTreeMap::new();
-    for (date, amount) in &results["E"].interest_flows {
-        *dates.entry(*date).or_insert(0.0) += amount.amount();
-    }
-    dates.into_iter().collect()
-}
-
 #[test]
 fn clo_template_ranks_junior_and_incentive_fee_tiers() {
     let waterfall = clo(|_| {}).create_waterfall().expect("waterfall");
@@ -191,43 +172,47 @@ fn subordinated_fee_reduces_the_residual_by_its_accrual_each_period() {
         fees.subordinated_mgmt_fee_bp = 0.0;
         fees.incentive_fee = None;
     }));
-    let mut prior = d(CLOSE.0, CLOSE.1, CLOSE.2);
-    let mut periods = 0;
-    // The fee accrues on the period's collateral balance, which is zero on
-    // legal final once the bullets have matured, so compare life periods.
-    let legal_final = d(2032, 1, 1);
-    for ((date, paid), (other_date, unfeed)) in residuals(&with_fee)
-        .iter()
-        .zip(residuals(&without))
-        .filter(|((date, _), _)| *date < legal_final)
-    {
-        assert_eq!(*date, other_date);
-        // 35 bp per annum (the registry's subordinated fee) on the flat
-        // 100M pool, ACT/360 over the period.
-        let end = d(CLOSE.0, CLOSE.1, CLOSE.2)
-            .add_months((periods + 1) * 3)
-            .expect("contract end");
-        let accrual = DayCount::Act360
-            .year_fraction(prior, end, DayCountContext::default())
-            .expect("accrual");
-        let expected_fee = 100_000_000.0 * 0.0035 * accrual;
+    // Independent USD residuals with and without the 35 bp subordinated fee.
+    // USD 100m at 8%, USD 5.55m of annual note coupons, 15 bp senior fee
+    // on Act/360 and USD 12,500 trustee fee per quarter. Legal final has
+    // zero fee base after the bullets mature, so check all 31 prior periods.
+    let days_90 = (475_000.0, 562_500.0);
+    let days_91 = (480_416.666_667, 568_888.888_889);
+    let days_92 = (485_833.333_333, 575_277.777_778);
+    let expected = [
+        days_91, days_91, days_92, days_92, // 2024
+        days_90, days_91, days_92, days_92, days_90, days_91, days_92, days_92, days_90, days_91,
+        days_92, days_92, days_91, days_91, days_92, days_92, // 2028
+        days_90, days_91, days_92, days_92, days_90, days_91, days_92, days_92, days_90, days_91,
+        days_92,
+    ];
+    let paid = &with_fee["E"].interest_flows;
+    let unfeed = &without["E"].interest_flows;
+    assert_eq!(paid.len(), 32);
+    assert_eq!(unfeed.len(), 32);
+    for (index, (net, gross)) in expected.into_iter().enumerate() {
+        let (date, actual_net) = paid[index];
+        let (other_date, actual_gross) = unfeed[index];
+        assert_eq!(date, other_date);
         assert!(
-            (unfeed - paid - expected_fee).abs() < 1.0,
-            "on {date} the residual must fall by the accrued subordinated fee {expected_fee}, \
-             got {unfeed} vs {paid}"
+            (actual_net.amount() - net).abs() < 1.0,
+            "net residual on {date} was {actual_net}"
         );
-        prior = end;
-        periods += 1;
+        assert!(
+            (actual_gross.amount() - gross).abs() < 1.0,
+            "gross residual on {date} was {actual_gross}"
+        );
     }
-    assert!(
-        periods >= 30,
-        "quarterly residuals over the deal's life, got {periods}"
-    );
-    for note in ["A", "B", "C", "D"] {
-        assert_eq!(
-            with_fee[note].total_interest, without[note].total_interest,
-            "{note} ranks ahead of the subordinated fee"
-        );
+    // All four notes accrue for 2,922 days on ACT/360 ahead of the fee.
+    for (note, coupons) in [
+        ("A", 24_350_000.0),
+        ("B", 8_522_500.0),
+        ("C", 7_305_000.0),
+        ("D", 4_870_000.0),
+    ] {
+        for book in [&with_fee, &without] {
+            assert!((book[note].total_interest.amount() - coupons).abs() < 1.0);
+        }
     }
 }
 
@@ -245,91 +230,79 @@ fn incentive_fee_starts_once_equity_earns_the_hurdle() {
         fees.subordinated_mgmt_fee_bp = 0.0;
         fees.incentive_fee = None;
     }));
-    let paid = residuals(&with_incentive);
-    let unfeed = residuals(&without);
-    assert_eq!(paid.len(), unfeed.len());
-    let first_fee = paid
-        .iter()
-        .zip(unfeed.iter())
-        .position(|((_, a), (_, b))| *a < b - 1.0)
-        .expect("the residual stream earns the hurdle before legal final");
-    assert!(
-        first_fee > 4,
-        "equity cannot have earned a 4% IRR within the first year, got period {first_fee}"
-    );
-    for ((date, a), (_, b)) in paid[..first_fee].iter().zip(&unfeed[..first_fee]) {
-        assert!(
-            (a - b).abs() < 1.0,
-            "no incentive fee before the hurdle is met, got {a} vs {b} on {date}"
-        );
+    let paid = &with_incentive["E"].interest_flows;
+    let gross = &without["E"].interest_flows;
+    assert_eq!(paid.len(), 32);
+    assert_eq!(gross.len(), 32);
+
+    // Independent ACT/360 residual ledger on NYSE Following payment dates.
+    // No manager incentive is payable for the first 19 quarters.
+    let days_90 = usd(562_500.0);
+    let days_91 = usd(568_888.888_888_889);
+    let days_92 = usd(575_277.777_777_778);
+    let distributions = [
+        (d(2024, 4, 1), days_91),
+        (d(2024, 7, 1), days_91),
+        (d(2024, 10, 1), days_92),
+        (d(2025, 1, 2), days_92),
+        (d(2025, 4, 1), days_90),
+        (d(2025, 7, 1), days_91),
+        (d(2025, 10, 1), days_92),
+        (d(2026, 1, 2), days_92),
+        (d(2026, 4, 1), days_90),
+        (d(2026, 7, 1), days_91),
+        (d(2026, 10, 1), days_92),
+        (d(2027, 1, 4), days_92),
+        (d(2027, 4, 1), days_90),
+        (d(2027, 7, 1), days_91),
+        (d(2027, 10, 1), days_92),
+        (d(2028, 1, 3), days_92),
+        (d(2028, 4, 3), days_91),
+        (d(2028, 7, 3), days_91),
+        (d(2028, 10, 2), days_92),
+    ];
+    for (i, (date, expected)) in distributions.iter().enumerate() {
+        for receipts in [paid, gross] {
+            assert_eq!(receipts[i].0, *date);
+            assert!((receipts[i].1.amount() - expected.amount()).abs() < 1.0);
+        }
     }
-    // Crossing period: the cash that lifts the equity IRR exactly to the
-    // hurdle passes untouched and the manager takes 20% of the excess only.
-    let (date, a) = paid[first_fee];
-    let (_, b) = unfeed[first_fee];
-    let history_before =
-        finstack_quant_valuations_structured_credit::structured_credit::EquityHistory {
-            invested_on: d(CLOSE.0, CLOSE.1, CLOSE.2),
-            invested: usd(10_000_000.0),
-            distributions: unfeed[..first_fee]
-                .iter()
-                .map(|(date, amount)| (*date, usd(*amount)))
-                .collect(),
-        };
-    let shortfall = history_before
-        .hurdle_shortfall(date, usd(b), hurdle)
-        .amount();
-    assert!(
-        shortfall > 1.0 && shortfall < b - 1.0,
-        "the hurdle is crossed inside the period: shortfall {shortfall} of {b}"
-    );
-    assert!(
-        (a - (b - 0.2 * (b - shortfall))).abs() < 1.0,
-        "the manager shares only the excess over the hurdle: {a} vs {b} − 0.2 × ({b} − {shortfall}) on {date}"
-    );
-    let (next_date, next_a) = paid[first_fee + 1];
-    let (_, next_b) = unfeed[first_fee + 1];
-    assert!(
-        (next_a - 0.8 * next_b).abs() < 1.0,
-        "after the crossing the manager takes 20% of the whole residual: {next_a} vs 0.8 × {next_b} on {next_date}"
-    );
-    assert!(
-        with_incentive["E"].total_interest.amount()
-            < without["E"].total_interest.amount() - 100_000.0,
-        "the incentive fee must change equity's cash: {} vs {}",
-        with_incentive["E"].total_interest.amount(),
-        without["E"].total_interest.amount()
-    );
-    // The fee only takes what is above the hurdle on the day it is tested, so
-    // the equity IRR to date at the first fee date is at least the hurdle.
+
+    // Offline ACT/365F discounting at 4% leaves USD 186,243.90 to
+    // clear on Jan 2. The manager takes 20% of the excess.
     let history = finstack_quant_valuations_structured_credit::structured_credit::EquityHistory {
-        invested_on: d(CLOSE.0, CLOSE.1, CLOSE.2),
+        invested_on: d(2024, 1, 1),
         invested: usd(10_000_000.0),
-        distributions: unfeed[..first_fee]
-            .iter()
-            .map(|(date, amount)| (*date, usd(*amount)))
-            .collect(),
+        distributions: distributions.to_vec(),
     };
-    let irr = history
-        .irr_with(date, usd(b))
-        .expect("irr at the first fee date");
-    assert!(
-        irr >= hurdle,
-        "irr {irr} at {date} must reach the hurdle {hurdle}"
-    );
+    let date = d(2029, 1, 2);
+    let shortfall = history.hurdle_shortfall(date, days_92, hurdle);
+    assert!((shortfall.amount() - 186_243.903_079).abs() < 1.0);
+    for (index, date, net, full) in [
+        (19, date, 497_471.002_838, 575_277.777_778),
+        (20, d(2029, 4, 2), 450_000.0, 562_500.0),
+    ] {
+        assert_eq!(paid[index].0, date);
+        assert_eq!(gross[index].0, date);
+        assert!((paid[index].1.amount() - net).abs() < 1.0);
+        assert!((gross[index].1.amount() - full).abs() < 1.0);
+    }
+    // Lifetime coupon ledger includes the final trustee fee and no
+    // senior management fee on the matured collateral.
+    assert!((with_incentive["E"].total_interest.amount() - 16_852_026.558_394).abs() < 1.0);
+    assert!((without["E"].total_interest.amount() - 18_306_666.666_667).abs() < 1.0);
+
+    // Independent ACT/365F bisection on the two gross distribution dates.
+    let irr = history.irr_with(date, days_92).expect("crossing IRR");
+    assert!((irr - 0.052_989_222_474).abs() < 1e-8);
     let before = finstack_quant_valuations_structured_credit::structured_credit::EquityHistory {
-        distributions: unfeed[..first_fee - 1]
-            .iter()
-            .map(|(date, amount)| (*date, usd(*amount)))
-            .collect(),
+        distributions: distributions[..18].to_vec(),
         ..history
     };
-    let (prev_date, prev_residual) = unfeed[first_fee - 1];
-    let prev_irr = before.irr_with(prev_date, usd(prev_residual));
-    assert!(
-        prev_irr.is_none_or(|irr| irr < hurdle),
-        "the period before must be below the hurdle, got {prev_irr:?}"
-    );
+    let prev_irr = before
+        .irr_with(d(2028, 10, 2), days_92)
+        .expect("pre-hurdle IRR");
+    assert!((prev_irr - 0.033_436_385_502).abs() < 1e-8);
 }
 
 /// Principal proceeds reaching equity share the incentive fee too: at
@@ -356,17 +329,17 @@ fn incentive_fee_shares_principal_proceeds_above_the_hurdle() {
         (equity_principal - 8_000_000.0).abs() < 1.0,
         "equity keeps 80% of its 10M principal: {equity_principal}"
     );
-    let notes_principal: f64 = ["A", "B", "C", "D"]
-        .iter()
-        .map(|id| run.tranches[*id].total_principal.amount())
-        .sum();
-    assert!((notes_principal - 90_000_000.0).abs() < 1.0);
+    for (id, principal) in [
+        ("A", 60_000_000.0),
+        ("B", 15_000_000.0),
+        ("C", 10_000_000.0),
+        ("D", 5_000_000.0),
+    ] {
+        assert_eq!(run.tranches[id].total_principal, usd(principal));
+    }
+    // Trustee fee and 20% of both residual coupon and principal at maturity.
     let last = run.diagnostics.periods.last().expect("periods");
-    assert!(
-        last.fees_paid.amount() >= 2_000_000.0 - 1.0,
-        "the manager's 2M share of principal is booked as a fee in the final period: {}",
-        last.fees_paid.amount()
-    );
+    assert!((last.fees_paid.amount() - 2_135_222.222_222).abs() < 1.0);
 
     // During a revolving period principal is recycled, not shared.
     let mut revolving = clo(|fees| {

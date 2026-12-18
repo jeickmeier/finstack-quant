@@ -532,16 +532,6 @@ description = "Regenerate Python wire TypedDict stubs (a stage of gen-write)"
 hide = true
 run = "uv run --no-sync python scripts/generate_python_wire_types.py"
 
-[tasks.gen-write-schema-parity]
-description = "Regenerate the cross-host WASM schema parity golden (a stage of gen-write)"
-hide = true
-run = "UPDATE_SCHEMA_PARITY_GOLDEN=1 node --test --test-timeout=60000 finstack-quant-wasm/tests/facade/schema_parity.test.mjs"
-
-[tasks.gen-write-facade-surface]
-description = "Regenerate the WASM facade surface snapshot (a stage of gen-write)"
-hide = true
-run = "UPDATE_FACADE_SURFACE=1 node --test --test-timeout=60000 finstack-quant-wasm/tests/facade/surface.test.mjs"
-
 [tasks.gen-write]
 # The one regeneration command: every checked-in generated file, in dependency
 # order. Each artifact's check lives where its inputs are built: gen-check
@@ -569,12 +559,8 @@ run = [
   # packages; `index.d.ts` is generated over wasm-bindgen's declarations.
   { task = "wasm-build-dev" },
   "node finstack-quant-wasm/scripts/gen-facade-dts.mjs",
-  # Both snapshot updaters format with Prettier in-memory and write only when
-  # changed, to disjoint files (`schema_parity.golden.json` and `facade-surface.json`).
-  { tasks = [
-    "gen-write-schema-parity",
-    "gen-write-facade-surface",
-  ] },
+  # Export transport metadata separately from the read-only tests.
+  "node finstack-quant-wasm/scripts/gen-facade-snapshots.mjs",
   # Last, so every file written above is listed.
   "uv run --no-sync python scripts/generation_digest.py --write-manifest",
 ]

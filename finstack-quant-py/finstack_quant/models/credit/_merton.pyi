@@ -768,8 +768,8 @@ class MertonModel:
     --------
     >>> from finstack_quant.models.credit import MertonModel
     >>> model = MertonModel(100.0, 0.25, 80.0, 0.05)
-    >>> (round(model.distance_to_default(1.0), 6), round(model.default_probability(1.0), 6))
-    (0.967574, 0.166629)
+    >>> assert abs(model.distance_to_default(1.0) - 0.967574205256839) < 1e-12
+    >>> assert abs(model.default_probability(1.0) - 0.16662853244597006) < 1e-12
 
     """
 
@@ -856,8 +856,9 @@ class MertonModel:
         --------
         >>> from finstack_quant.models.credit import MertonModel
         >>> model = MertonModel.from_equity(25.0, 0.30, 80.0, 0.05, 0.0, 1.0)
-        >>> model.asset_value > 0
-        True
+        >>> # QuantLib call value and delta inversion, allowing for calibration convergence.
+        >>> assert abs(model.asset_value - 101.09825609377032) < 1e-6
+        >>> assert abs(model.asset_vol - 0.07418935937314378) < 1e-9
 
         """
         ...
@@ -917,8 +918,9 @@ class MertonModel:
         --------
         >>> from finstack_quant.models.credit import MertonModel
         >>> model = MertonModel.from_cds_spread(150.0, 0.40, 80.0, 0.04, 5.0, 100.0, 0.0)
-        >>> model.asset_vol > 0
-        True
+        >>> # Independent bisection on quarterly normal survival probabilities.
+        >>> assert abs(model.asset_vol - 0.13897011452531044) < 1e-9
+        >>> assert abs(model.cds_par_spread(5.0, 0.40) - 0.015) < 1e-10
 
         """
         ...
@@ -975,8 +977,7 @@ class MertonModel:
         --------
         >>> from finstack_quant.models.credit import MertonModel
         >>> model = MertonModel.from_target_pd(100.0, 0.25, 0.05, 0.0, 0.05, 1.0)
-        >>> round(model.default_probability(1.0), 6)
-        0.05
+        >>> assert abs(model.default_probability(1.0) - 0.05) < 1e-10
 
         """
         ...
@@ -1072,8 +1073,7 @@ class MertonModel:
         --------
         >>> from finstack_quant.models.credit import MertonModel
         >>> model = MertonModel.credit_grades(100.0, 0.3, 80.0, 0.05, 0.3, 0.4)
-        >>> round(model.default_probability(1.0), 6)
-        0.00013
+        >>> assert abs(model.default_probability(1.0) - 0.00013008714735305226) < 1e-12
 
         """
         ...
@@ -1102,8 +1102,7 @@ class MertonModel:
         --------
         >>> from finstack_quant.models.credit import MertonModel
         >>> model = MertonModel(100.0, 0.25, 80.0, 0.05)
-        >>> round(MertonModel.from_json(model.to_json()).default_probability(1.0), 6)
-        0.166629
+        >>> assert abs(MertonModel.from_json(model.to_json()).default_probability(1.0) - 0.16662853244597006) < 1e-12
 
         """
         ...
@@ -1336,8 +1335,8 @@ class MertonModel:
         Examples
         --------
         >>> from finstack_quant.models.credit import MertonModel
-        >>> MertonModel(100.0, 0.25, 80.0, 0.04).distance_to_default(1.0) > 0
-        True
+        >>> model = MertonModel(100.0, 0.25, 80.0, 0.04)
+        >>> assert abs(model.distance_to_default(1.0) - 0.9275742052568391) < 1e-12
 
         """
         ...
@@ -1376,8 +1375,8 @@ class MertonModel:
         --------
         >>> from finstack_quant.models.credit import MertonModel
         >>> model = MertonModel(100.0, 0.25, 80.0, 0.04)
-        >>> model.distance_to_default_with_drift(0.09, 1.0) > model.distance_to_default(1.0)
-        True
+        >>> assert abs(model.distance_to_default_with_drift(0.09, 1.0) - 1.1275742052568392) < 1e-12
+        >>> assert abs(model.distance_to_default(1.0) - 0.9275742052568391) < 1e-12
 
         """
         ...
@@ -1413,8 +1412,8 @@ class MertonModel:
         Examples
         --------
         >>> from finstack_quant.models.credit import MertonModel
-        >>> 0.0 <= MertonModel(100.0, 0.25, 80.0, 0.04).default_probability(1.0) <= 1.0
-        True
+        >>> model = MertonModel(100.0, 0.25, 80.0, 0.04)
+        >>> assert abs(model.default_probability(1.0) - 0.17681424160118214) < 1e-12
 
         """
         ...
@@ -1482,8 +1481,8 @@ class MertonModel:
         --------
         >>> from finstack_quant.models.credit import MertonModel
         >>> model = MertonModel(100.0, 0.25, 80.0, 0.04)
-        >>> model.default_probability_with_drift(0.11, 5.0) < model.default_probability(5.0)
-        True
+        >>> assert abs(model.default_probability_with_drift(0.11, 5.0) - 0.1348979425035056) < 1e-12
+        >>> assert abs(model.default_probability(5.0) - 0.31652666126117135) < 1e-12
 
         """
         ...
@@ -1523,8 +1522,8 @@ class MertonModel:
         Examples
         --------
         >>> from finstack_quant.models.credit import MertonModel
-        >>> MertonModel(100.0, 0.25, 80.0, 0.04).implied_spread(5.0, 0.40) > 0
-        True
+        >>> model = MertonModel(100.0, 0.25, 80.0, 0.04)
+        >>> assert abs(model.implied_spread(5.0, 0.40) - 0.04212346579703017) < 1e-12
 
         """
         ...
@@ -1558,8 +1557,9 @@ class MertonModel:
         --------
         >>> from finstack_quant.models.credit import MertonModel
         >>> model = MertonModel(100.0, 0.25, 80.0, 0.04)
-        >>> model.debt_spread(5.0) < model.implied_spread(5.0, 0.40)
-        True
+        >>> # The debt spread reference uses a QuantLib put on the firm's assets.
+        >>> assert abs(model.debt_spread(5.0) - 0.01831777929883718) < 1e-12
+        >>> assert abs(model.implied_spread(5.0, 0.40) - 0.04212346579703017) < 1e-12
 
         """
         ...
@@ -1598,8 +1598,9 @@ class MertonModel:
         --------
         >>> from finstack_quant.models.credit import MertonModel
         >>> model = MertonModel(100.0, 0.25, 80.0, 0.04)
-        >>> model.cds_par_spread(5.0, 0.40) > model.implied_spread(5.0, 0.40)
-        True
+        >>> # Quarterly survival controls use a standard normal CDF and midpoint defaults.
+        >>> assert abs(model.cds_par_spread(5.0, 0.40) - 0.05141992454779549) < 1e-12
+        >>> assert abs(model.implied_spread(5.0, 0.40) - 0.04212346579703017) < 1e-12
 
         """
         ...

@@ -31,17 +31,7 @@ fn close() -> Date {
 }
 
 fn market() -> MarketContext {
-    let knots: Vec<(f64, f64)> = (0..=12)
-        .map(|i| (f64::from(i), (-0.05 * f64::from(i)).exp()))
-        .collect();
-    let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(close())
-        .knots(knots)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("curve");
+    let curve = DiscountCurve::flat("USD-OIS", close(), 0.05, DayCount::Act365F).expect("curve");
     MarketContext::new()
         .insert(curve)
         .expect("insert market curve")
@@ -127,67 +117,34 @@ fn simulate(deal: &StructuredCredit) -> SimulationRun {
     deal.run_simulation(&market(), close()).expect("simulation")
 }
 
-/// Month-37 principal to A and the pool prepayment that period, plus A's
-/// live share of the notes at the period's opening.
-fn month_37(run: &SimulationRun) -> (f64, f64, f64) {
+/// Month 37 starts with USD 51.2m outstanding after three years at 20% CPR.
+/// The first shift on Jan 4, 2027 leaves M with USD 9,944,729.59 in the
+/// subordinate shift case. The February amounts below were calculated
+/// offline using monthly survival and the two contractual allocation modes.
+/// Each cash comparison allows one dollar for accumulated rounding.
+fn month_37(run: &SimulationRun, id: &str) -> f64 {
     let period = &run.diagnostics.periods[36];
-    assert!(
-        period.payment_date >= d(2027, 2, 1) && period.payment_date <= d(2027, 2, 3),
-        "month 37 is the February 2027 date: {}",
-        period.payment_date
-    );
-    let paid_before = |id: &str| -> f64 {
-        run.tranches[id]
-            .principal_flows
-            .iter()
-            .filter(|(date, _)| *date < period.payment_date)
-            .map(|(_, amount)| amount.amount())
-            .sum()
-    };
-    // The 36-month step already applies to the January 2027 date, so M's
-    // live balance at month 37 is a touch below par.
-    let a_opening = 90_000_000.0 - paid_before("A");
-    let m_opening = 10_000_000.0 - paid_before("M");
-    let senior_share = a_opening / (a_opening + m_opening);
-    let a_paid = run.tranches["A"]
+    assert_eq!(period.payment_date, d(2027, 2, 1));
+    assert!((period.principal_collections.amount() - 943_281.670_464).abs() < 1.0);
+    run.tranches[id]
         .principal_flows
         .iter()
-        .filter(|(date, _)| *date == period.payment_date)
-        .map(|(_, amount)| amount.amount())
-        .sum();
-    (a_paid, period.principal_collections.amount(), senior_share)
+        .find(|(date, _)| *date == period.payment_date)
+        .expect("month 37 principal")
+        .1
+        .amount()
 }
 
-/// Prospectus reading: a 70% step shifts 70% of the subordinate's pro-rata
-/// share to the senior, so A's month-37 principal is
-/// `(senior_decimal + 0.7 × (1 − senior_decimal)) × prepayment` on live balances
-/// (about `0.805 + 0.7 × 0.195` after three years of full lockout).
 #[test]
 fn shift_of_subordinate_reads_the_step_as_the_shifted_share() {
     let run = simulate(&rmbs(0.70, ShiftMode::ShiftOfSubordinate, Vec::new()));
-    let (a_paid, prepayment, senior_share) = month_37(&run);
-    assert!(
-        (senior_share - 0.805).abs() < 0.01,
-        "three years of lockout leave A at about 80.5% of the notes: {senior_share}"
-    );
-    let expected = (senior_share + 0.7 * (1.0 - senior_share)) * prepayment;
-    assert!(
-        (a_paid - expected).abs() < 1.0,
-        "A takes its pro-rata share plus 70% of M's: {a_paid} vs {expected}"
-    );
-    let m_paid = prepayment - a_paid;
-    assert!(
-        m_paid > 1_000.0,
-        "M receives the unshifted 30% of its share"
-    );
+    // A gets its share and 70% of M's share. M retains the other 30%.
+    assert!((month_37(&run, "A") - 888_316.741_912).abs() < 1.0);
+    assert!((month_37(&run, "M") - 54_964.928_552).abs() < 1.0);
 
-    // The senior-share reading pays A 70% of the prepayment outright.
     let run = simulate(&rmbs(0.70, ShiftMode::SeniorShare, Vec::new()));
-    let (a_paid, prepayment, _) = month_37(&run);
-    assert!(
-        (a_paid - 0.7 * prepayment).abs() < 1.0,
-        "senior-share mode: {a_paid} vs 0.7 × {prepayment}"
-    );
+    assert!((month_37(&run, "A") - 660_297.169_325).abs() < 1.0);
+    assert!((month_37(&run, "M") - 282_984.501_139).abs() < 1.0);
 }
 
 /// While a performance trigger fails the shift reverts to the full lockout;
@@ -201,20 +158,13 @@ fn a_failing_trigger_reverts_to_the_full_lockout() {
         ShiftMode::ShiftOfSubordinate,
         vec![StepDownTrigger::MinCreditEnhancement(0.99)],
     ));
-    let (a_paid, prepayment, _) = month_37(&locked);
+    assert!((month_37(&locked, "A") - 943_281.670_464).abs() < 1.0);
     assert!(
-        (a_paid - prepayment).abs() < 1.0,
-        "a failing trigger locks the subordinate out: {a_paid} vs {prepayment}"
-    );
-    let m_total: f64 = locked.tranches["M"]
-        .principal_flows
-        .iter()
-        .filter(|(date, _)| *date < d(2033, 12, 1))
-        .map(|(_, amount)| amount.amount())
-        .sum();
-    assert!(
-        m_total < 1.0,
-        "M receives nothing before maturity: {m_total}"
+        locked.tranches["M"]
+            .principal_flows
+            .iter()
+            .all(|(date, _)| *date >= d(2033, 12, 1)),
+        "M receives nothing before maturity"
     );
 
     let passing = simulate(&rmbs(
@@ -222,10 +172,6 @@ fn a_failing_trigger_reverts_to_the_full_lockout() {
         ShiftMode::ShiftOfSubordinate,
         vec![StepDownTrigger::MinCreditEnhancement(0.01)],
     ));
-    let (a_paid, prepayment, senior_share) = month_37(&passing);
-    let expected = (senior_share + 0.7 * (1.0 - senior_share)) * prepayment;
-    assert!(
-        (a_paid - expected).abs() < 1.0,
-        "a passing trigger leaves the schedule in force: {a_paid} vs {expected}"
-    );
+    assert!((month_37(&passing, "A") - 888_316.741_912).abs() < 1.0);
+    assert!((month_37(&passing, "M") - 54_964.928_552).abs() < 1.0);
 }

@@ -34,8 +34,8 @@ use rust_decimal_macros::dec;
 use time::{Duration, Month};
 
 use super::super::support::{
-    assert_input_not_found, assert_sculpt_table_matches_periods, assert_validation_err_contains, d,
-    exact_timing_cdf_oracle, exact_timing_mdr_oracle, usd, usd_i,
+    aggregate_usd, assert_input_not_found, assert_sculpt_table_matches_periods,
+    assert_validation_err_contains, d, usd, usd_i,
 };
 
 // ---------------------------------------------------------------------------
@@ -60,7 +60,7 @@ fn tier5_m5_gap4_overnight_curve_cache_fallbacks_and_weekend_leading_slices() {
         .base_date(start)
         .day_count(DayCount::Bus252)
         .calendar_id("usny")
-        .knots([(0.0, 1.0), (1.0, (-0.045_f64).exp())])
+        .knots([(0.0, 1.0), (1.0, 0.9559974818331)])
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Error)
         .build()
@@ -104,7 +104,16 @@ fn tier5_m5_gap4_overnight_curve_cache_fallbacks_and_weekend_leading_slices() {
         ("conditioned", conditioned, end, StubKind::None),
     ];
 
-    for (label, curve, period_end, stub) in curves {
+    let expected_rates = [
+        0.04525407689444579,
+        0.04525407689444579,
+        0.04453177458819708,
+        0.04463071248553894,
+        0.0,
+        1008.5970894716678,
+        0.04525407689444579,
+    ];
+    for ((label, curve, period_end, stub), expected) in curves.into_iter().zip(expected_rates) {
         let obs_sched = OvernightObservationSchedule::compile(
             start,
             period_end,
@@ -112,14 +121,14 @@ fn tier5_m5_gap4_overnight_curve_cache_fallbacks_and_weekend_leading_slices() {
             usny,
         )
         .expect("compile obs sched");
-        let mut oracle_acc = obs_sched
+        let mut projection = obs_sched
             .accumulator(360.0, OvernightRateConstraints::default())
-            .unwrap_or_else(|err| panic!("oracle accumulator {label} failed: {err}"));
-        let oracle = obs_sched
-            .advance(&mut oracle_acc, period_end, |slice| {
+            .unwrap_or_else(|err| panic!("projection accumulator {label} failed: {err}"));
+        let replay = obs_sched
+            .advance(&mut projection, period_end, |slice| {
                 project_overnight_rate(&curve, slice.observation_date, slice.observation_end, 360.0)
             })
-            .unwrap_or_else(|err| panic!("oracle replay {label} failed: {err}"));
+            .unwrap_or_else(|err| panic!("production replay {label} failed: {err}"));
 
         let market = MarketContext::new().insert(curve).expect("insert curve");
         let mut b = CashFlowSchedule::builder();
@@ -165,13 +174,13 @@ fn tier5_m5_gap4_overnight_curve_cache_fallbacks_and_weekend_leading_slices() {
             .unwrap_or_else(|err| panic!("build {label} failed: {err}"));
         let coupon = sched.coupons().next().expect("coupon");
         let got_rate = coupon.get_rate().expect("rate");
-        assert!(
-            (got_rate - oracle.constrained_rate).abs() < 1e-11
-                || (got_rate - oracle.constrained_rate).abs()
-                    <= 1e-12 * oracle.constrained_rate.abs(),
-            "{label}: got_rate={got_rate} vs oracle={}",
-            oracle.constrained_rate
-        );
+        for rate in [got_rate, replay.projected_rate, replay.constrained_rate] {
+            assert!(
+                (rate - expected).abs() < 1e-11
+                    || (rate - expected).abs() <= 1e-12 * expected.abs(),
+                "{label} {rate} vs {expected}"
+            );
+        }
     }
 
     // 2. Streaming `has_leading == true` (Saturday 2025-03-01 .. Sunday 2025-03-23) across all
@@ -185,9 +194,9 @@ fn tier5_m5_gap4_overnight_curve_cache_fallbacks_and_weekend_leading_slices() {
         .day_count(DayCount::Act360)
         .knots([
             (0.0, 1.0),
-            (0.05, (-0.0022_f64).exp()),
-            (0.15, (-0.0075_f64).exp()),
-            (0.50, (-0.0260_f64).exp()),
+            (0.05, 0.997802418226309),
+            (0.15, 0.9925280548191384),
+            (0.50, 0.9743350896087494),
         ])
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Error)
@@ -197,12 +206,53 @@ fn tier5_m5_gap4_overnight_curve_cache_fallbacks_and_weekend_leading_slices() {
         .insert(sloping.clone())
         .expect("insert");
 
-    for method in [
+    let projections = [
+        (
+            0.050621821437899145,
+            0.05562182143789914,
+            0.04812483972808183,
+            0.04812483972808183,
+            0.05311880314771646,
+            11,
+            22,
+        ),
+        (
+            0.05050281623568915,
+            0.05550281623568915,
+            0.048126259863716755,
+            0.05041798652389374,
+            0.05058764594748456,
+            11,
+            21,
+        ),
+        (
+            0.05144422261660352,
+            0.05644422261660353,
+            0.049765560395352015,
+            0.049765560395352015,
+            0.05312288483785503,
+            11,
+            22,
+        ),
+        (
+            0.05137064437388809,
+            0.056370644373888085,
+            0.049733839753960736,
+            0.049733839753960736,
+            0.05300744899381543,
+            11,
+            22,
+        ),
+    ];
+    for (method, (full, all_in, mid, first, last, mid_weight, full_weight)) in [
         FloatingLegCompounding::CompoundedInArrears { lookback_days: 2 },
         FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 2 },
         FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days: 2 },
         FloatingLegCompounding::SimpleAverage,
-    ] {
+    ]
+    .into_iter()
+    .zip(projections)
+    {
         let mk_spec = || FloatingCouponSpec {
             rate_spec: FloatingRateSpec {
                 index_id: "USD-SOFR".into(),
@@ -285,26 +335,11 @@ fn tier5_m5_gap4_overnight_curve_cache_fallbacks_and_weekend_leading_slices() {
             .expect("acc")
             .get_projected_index_rate()
             .expect("proj");
-        assert!(
-            (p1 - replay.projected_rate).abs() < 1e-13,
-            "single-seg leading {method:?}: p1={p1} vs replay={}",
-            replay.projected_rate
-        );
-        assert!(
-            (c1.get_rate().expect("r1") - (replay.constrained_rate + 0.005)).abs() < 1e-13,
-            "single-seg all-in rate mismatch for {method:?}"
-        );
-        // Multi-segment overnight advances incrementally on the parent observation schedule
-        // `[sat_start, sun_end)`: verify exact incremental `advance()` parity on BOTH segments
-        // AND exact accrual-weighted conservation `seg0_p * yf0 + seg1_p * yf1 == p1 * full_yf`!
-        let parent_sched = OvernightObservationSchedule::compile(sat_start, sun_end, method, usny)
-            .expect("compile parent leading");
-        let full_w: f64 = parent_sched
-            .observations()
-            .iter()
-            .map(|s| f64::from(s.weight_days))
-            .sum();
-        let full_yf = (sun_end - sat_start).whole_days() as f64 / 360.0;
+        assert_eq!(s1.coupons().count(), 1);
+        assert!((p1 - full).abs() < 1e-13, "{method:?} {p1} vs {full}");
+        assert!((replay.projected_rate - full).abs() < 1e-13);
+        assert!((c1.get_rate().expect("all-in") - all_in).abs() < 1e-13);
+        let parent_sched = lead_sched;
         let mut inc_acc = parent_sched
             .accumulator(360.0, OvernightRateConstraints::default())
             .expect("inc acc");
@@ -329,31 +364,22 @@ fn tier5_m5_gap4_overnight_curve_cache_fallbacks_and_weekend_leading_slices() {
             })
             .expect("advance end");
 
-        let p_mid = r_mid.projected_rate * full_yf * (f64::from(r_mid.weight_days) / full_w);
-        let p_end = r_end.projected_rate * full_yf * (f64::from(r_end.weight_days) / full_w);
-        let yf0 = segs2[0].get_accrual_factor();
-        let yf1 = segs2[1].get_accrual_factor();
-        let exp_seg_p = [p_mid / yf0, (p_end - p_mid) / yf1];
-
-        let mut weighted_sum = 0.0;
-        for (i, seg) in segs2.iter().enumerate() {
-            let p2 = seg
+        assert_eq!(r_mid.weight_days, mid_weight);
+        assert_eq!(r_end.weight_days, full_weight);
+        assert!((r_mid.projected_rate - mid).abs() < 1e-13);
+        assert!((r_end.projected_rate - full).abs() < 1e-13);
+        for (seg, expected) in segs2.iter().zip([first, last]) {
+            let rate = seg
                 .get_accrual()
                 .as_ref()
-                .expect("acc")
+                .expect("segment")
                 .get_projected_index_rate()
-                .expect("proj");
+                .expect("rate");
             assert!(
-                (p2 - exp_seg_p[i]).abs() < 1e-13,
-                "two-seg[{i}] ({method:?}): p2={p2} vs incremental oracle={}",
-                exp_seg_p[i]
+                (rate - expected).abs() < 1e-13,
+                "{method:?} segment {rate} vs {expected}"
             );
-            weighted_sum += p2 * seg.get_accrual_factor();
         }
-        assert!(
-            (weighted_sum - p1 * c1.get_accrual_factor()).abs() < 1e-13,
-            "two-seg weighted overnight projected rate must conserve single-seg total ({method:?})"
-        );
     }
 }
 
@@ -364,10 +390,14 @@ fn tier5_m5_gap4_overnight_curve_cache_fallbacks_and_weekend_leading_slices() {
 
 #[test]
 fn tier5_m5_gap5_sculpt_fee_attribution_tied_pay_dates_and_table_cache_miss() {
+    // End, opening, closing, cash interest, fee, principal, service and DSCR.
+    type ServiceRow = (Date, f64, f64, f64, f64, f64, f64, f64);
     fn verify_sculpt_rebuild(
         req: &SculptingRequest,
         market: Option<&MarketContext>,
         label: &str,
+        expected: &[ServiceRow],
+        fee_ledger: &[(Date, Date, f64)],
     ) -> SculptedDebtResult {
         let res = sculpt_debt(req, market)
             .unwrap_or_else(|err| panic!("sculpt_debt ({label}) failed: {err}"));
@@ -425,77 +455,94 @@ fn tier5_m5_gap5_sculpt_fee_attribution_tied_pay_dates_and_table_cache_miss() {
             usd_i(0),
             "{label}: final balance must reach 0"
         );
-        // Reconcile each category independently of which dates are shared.
-        let mut reported = [Decimal::ZERO; 3];
-        for p in &res.periods {
-            let dscr = p.actual_dscr.expect("positive service");
-            let expected_dscr = p.cfads.amount() / p.total_debt_service.amount();
-            assert!((dscr - expected_dscr).abs() < 1e-12, "{label}");
-            if req
-                .constraints
-                .grace_end
-                .is_some_and(|end| end >= p.accrual_end)
-            {
-                assert!(dscr >= p.target_dscr, "{label}");
-            } else {
-                assert!((dscr - p.target_dscr).abs() < 1e-9, "{label}");
-            }
-            reported[0] += p.interest.amount_decimal();
-            reported[1] += p.fees.amount_decimal();
-            reported[2] += p.scheduled_principal.amount_decimal();
-            // The ACT/360 fixtures keep a constant drawn balance within each
-            // coupon, even when a contractual fee boundary falls inside it.
-            let days = (p.accrual_end - p.accrual_start).whole_days() as f64;
-            let exposure = p.opening_balance.amount() * days / 360.0;
-            let fee_rate = req.periodic_fee_bp.as_f64() / 10_000.0;
+        // Independent ACT/360 term sheets. Dollar amounts include all sub-cent digits.
+        assert_eq!(res.periods.len(), expected.len());
+        for (p, &(end, opening, closing, interest, fees, principal, service, dscr)) in
+            res.periods.iter().zip(expected)
+        {
+            assert_eq!(p.accrual_end, end, "{label}");
             assert!(
-                (p.fees.amount() - exposure * fee_rate).abs() < 1e-9,
-                "{label}"
+                (p.opening_balance.amount() - opening).abs() < 1e-9,
+                "{label} {end} opening {:?} vs {opening}",
+                p.opening_balance
             );
-            if let RateSpec::Fixed { rate } = &req.rate {
-                assert!(
-                    (p.interest.amount() - exposure * rate).abs() < 1e-9,
-                    "{label}"
-                );
-            }
-            let on_econ_date_amort: Decimal = res
-                .schedule
-                .get_flows()
-                .iter()
-                .filter(|f| {
-                    f.get_kind() == CFKind::Amortization
-                        && f.get_balance_date().unwrap_or_else(|| f.get_date()) == p.accrual_end
-                })
-                .map(|f| f.get_amount().amount_decimal())
-                .sum();
+            assert!(
+                (p.closing_balance.amount() - closing).abs() < 1e-9,
+                "{label} {end}"
+            );
+            assert!(
+                (p.interest.amount() - interest).abs() < 1e-9,
+                "{label} {end}"
+            );
+            assert!((p.fees.amount() - fees).abs() < 1e-9, "{label} {end}");
+            assert!(
+                (p.scheduled_principal.amount() - principal).abs() < 1e-9,
+                "{label} {end}"
+            );
+            assert!(
+                (p.total_debt_service.amount() - service).abs() < 1e-9,
+                "{label} {end}"
+            );
+            assert!(
+                (p.actual_dscr.expect("positive debt service") - dscr).abs() < 1e-12,
+                "{label} {end}"
+            );
+            let posted = aggregate_usd(
+                rebuilt
+                    .get_flows()
+                    .iter()
+                    .filter(|f| {
+                        f.get_kind() == CFKind::Amortization
+                            && f.get_balance_date().expect("principal date") == end
+                    })
+                    .map(|f| (f.get_date(), f.get_amount())),
+            );
             assert_eq!(
                 p.scheduled_principal.amount_decimal(),
-                on_econ_date_amort,
-                "{label}: diagnostic scheduled_principal on {} must match amortization",
-                p.accrual_end
+                posted,
+                "{label} {end}"
             );
+        }
+        let coupons = rebuilt.coupons().collect::<Vec<_>>();
+        assert_eq!(coupons.len(), expected.len());
+        for p in &res.periods {
+            // The final short stub can settle on the preceding coupon date.
+            let coupon = coupons
+                .iter()
+                .find(|c| {
+                    let a = c.get_accrual().as_ref().expect("coupon period");
+                    (a.get_start(), a.get_end()) == (p.accrual_start, p.accrual_end)
+                })
+                .expect("coupon for contractual accrual interval");
+            assert_eq!(coupon.get_date(), p.payment_date);
+            assert_eq!(coupon.get_amount(), p.interest);
+        }
+        let postings = rebuilt
+            .get_flows()
+            .iter()
+            .filter(|f| f.get_kind() == CFKind::Fee)
+            .collect::<Vec<_>>();
+        assert_eq!(postings.len(), fee_ledger.len(), "{label} fee count");
+        for &(start, end, fee) in fee_ledger {
+            let cash = postings
+                .iter()
+                .find(|f| {
+                    let a = f.get_accrual().as_ref().expect("fee period");
+                    (a.get_start(), a.get_end()) == (start, end)
+                })
+                .unwrap_or_else(|| panic!("{label} missing fee interval {start} through {end}"));
+            let accrual = cash.get_accrual().as_ref().expect("fee period");
             assert_eq!(
-                p.total_debt_service.amount_decimal(),
-                p.interest.amount_decimal()
-                    + p.fees.amount_decimal()
-                    + p.scheduled_principal.amount_decimal(),
-                "{label}: total_debt_service conservation"
+                (accrual.get_start(), accrual.get_end()),
+                (start, end),
+                "{label} fee interval"
+            );
+            assert!(
+                (cash.get_amount().amount() - fee).abs() < 1e-9,
+                "{label} {start} posted {:?}",
+                cash.get_amount()
             );
         }
-        let mut emitted = [Decimal::ZERO; 3];
-        for f in rebuilt.get_flows() {
-            let amount = f.get_amount().amount_decimal();
-            match f.get_kind() {
-                CFKind::Fee => emitted[1] += amount,
-                CFKind::Amortization => emitted[2] += amount,
-                kind if kind.is_coupon() => emitted[0] += amount,
-                _ => {}
-            }
-        }
-        assert_eq!(
-            reported, emitted,
-            "{label}: reconcile coupons, fees, principal"
-        );
         res
     }
 
@@ -528,7 +575,75 @@ fn tier5_m5_gap5_sculpt_fee_attribution_tied_pay_dates_and_table_cache_miss() {
         constraints: SculptingConstraints::default(),
         as_of: None,
     };
-    let _ = verify_sculpt_rebuild(&req_eom, None, "eom_fee");
+    let _ = verify_sculpt_rebuild(
+        &req_eom,
+        None,
+        "eom_fee",
+        &[
+            (
+                d(2025, Month::April, 30),
+                123035.05066548425,
+                92966.53007891754,
+                1825.0199182046829,
+                106.4594952286065,
+                30068.520586566712,
+                32000.0,
+                1.25,
+            ),
+            (
+                d(2025, Month::July, 31),
+                92966.53007891754,
+                62475.1702698093,
+                1425.486794543402,
+                83.15339634836512,
+                30491.35980910823,
+                32000.0,
+                1.25,
+            ),
+            (
+                d(2025, Month::October, 31),
+                62475.1702698093,
+                31489.003449576594,
+                957.9526108037426,
+                55.88056896355165,
+                30986.166820232706,
+                32000.0,
+                1.25,
+            ),
+            (
+                d(2026, Month::January, 31),
+                31489.003449576594,
+                0.0,
+                482.8313862268411,
+                28.16516419656573,
+                31489.003449576594,
+                32000.0,
+                1.25,
+            ),
+        ],
+        &[
+            (
+                d(2025, Month::January, 31),
+                d(2025, Month::April, 30),
+                106.4594952286065,
+            ),
+            (
+                d(2025, Month::April, 30),
+                d(2025, Month::July, 31),
+                83.15339634836512,
+            ),
+            (
+                d(2025, Month::July, 31),
+                d(2025, Month::October, 31),
+                55.88056896355165,
+            ),
+            (
+                d(2025, Month::October, 31),
+                d(2026, Month::January, 31),
+                28.16516419656573,
+            ),
+        ],
+    );
 
     // 1b. payment_lag_days: 2
     let req_lag = SculptingRequest {
@@ -559,12 +674,74 @@ fn tier5_m5_gap5_sculpt_fee_attribution_tied_pay_dates_and_table_cache_miss() {
         constraints: SculptingConstraints::default(),
         as_of: None,
     };
-    let lagged = verify_sculpt_rebuild(&req_lag, None, "lag_fee");
-    let fees: Decimal = lagged.periods.iter().map(|p| p.fees.amount_decimal()).sum();
-    assert_eq!(fees.round_dp(2), dec!(273.96));
-    assert_eq!(
-        lagged.periods[0].fees.amount_decimal().round_dp(2),
-        dec!(107.65)
+    let lagged = verify_sculpt_rebuild(
+        &req_lag,
+        None,
+        "lag_fee",
+        &[
+            (
+                d(2025, Month::April, 15),
+                123029.57478546655,
+                92982.66928518584,
+                1845.4436217819982,
+                107.65087793728324,
+                30046.905500280718,
+                32000.0,
+                1.25,
+            ),
+            (
+                d(2025, Month::July, 15),
+                92982.66928518584,
+                62475.1702698093,
+                1410.2371508253186,
+                82.26383379814358,
+                30507.49901537654,
+                32000.0,
+                1.25,
+            ),
+            (
+                d(2025, Month::October, 15),
+                62475.1702698093,
+                31489.003449576594,
+                957.9526108037426,
+                55.88056896355165,
+                30986.166820232706,
+                32000.0,
+                1.25,
+            ),
+            (
+                d(2026, Month::January, 15),
+                31489.003449576594,
+                0.0,
+                482.8313862268411,
+                28.16516419656573,
+                31489.003449576594,
+                32000.0,
+                1.25,
+            ),
+        ],
+        &[
+            (
+                d(2025, Month::January, 15),
+                d(2025, Month::April, 15),
+                107.65087793728324,
+            ),
+            (
+                d(2025, Month::April, 15),
+                d(2025, Month::July, 15),
+                82.26383379814358,
+            ),
+            (
+                d(2025, Month::July, 15),
+                d(2025, Month::October, 15),
+                55.88056896355165,
+            ),
+            (
+                d(2025, Month::October, 15),
+                d(2026, Month::January, 15),
+                28.16516419656573,
+            ),
+        ],
     );
     let fee_dates: Vec<_> = lagged
         .schedule
@@ -611,7 +788,75 @@ fn tier5_m5_gap5_sculpt_fee_attribution_tied_pay_dates_and_table_cache_miss() {
         constraints: SculptingConstraints::default(),
         as_of: None,
     };
-    let _ = verify_sculpt_rebuild(&req_adj, None, "adj_accrual_fee");
+    let _ = verify_sculpt_rebuild(
+        &req_adj,
+        None,
+        "adj_accrual_fee",
+        &[
+            (
+                d(2025, Month::April, 30),
+                123029.57478546655,
+                92982.66928518584,
+                1845.4436217819982,
+                107.65087793728324,
+                30046.905500280718,
+                32000.0,
+                1.25,
+            ),
+            (
+                d(2025, Month::July, 30),
+                92982.66928518584,
+                62475.1702698093,
+                1410.2371508253186,
+                82.26383379814358,
+                30507.49901537654,
+                32000.0,
+                1.25,
+            ),
+            (
+                d(2025, Month::October, 30),
+                62475.1702698093,
+                31489.003449576594,
+                957.9526108037426,
+                55.88056896355165,
+                30986.166820232706,
+                32000.0,
+                1.25,
+            ),
+            (
+                d(2026, Month::January, 30),
+                31489.003449576594,
+                0.0,
+                482.8313862268411,
+                28.16516419656573,
+                31489.003449576594,
+                32000.0,
+                1.25,
+            ),
+        ],
+        &[
+            (
+                d(2025, Month::January, 30),
+                d(2025, Month::April, 30),
+                107.65087793728324,
+            ),
+            (
+                d(2025, Month::April, 30),
+                d(2025, Month::July, 30),
+                82.26383379814358,
+            ),
+            (
+                d(2025, Month::July, 30),
+                d(2025, Month::October, 30),
+                55.88056896355165,
+            ),
+            (
+                d(2025, Month::October, 30),
+                d(2026, Month::January, 30),
+                28.16516419656573,
+            ),
+        ],
+    );
 
     // 1d & 1e. RollRule::Imm fixed & RollRule::Imm floating (USD-SOFR-3M)
     let imm_schedule = ScheduleParams {
@@ -644,14 +889,175 @@ fn tier5_m5_gap5_sculpt_fee_attribution_tied_pay_dates_and_table_cache_miss() {
         constraints: SculptingConstraints::default(),
         as_of: None,
     };
-    let _ = verify_sculpt_rebuild(&req_imm_fix, None, "imm_fixed_fee");
+    let _ = verify_sculpt_rebuild(
+        &req_imm_fix,
+        None,
+        "imm_fixed_fee",
+        &[
+            (
+                d(2025, Month::June, 18),
+                148322.6095083929,
+                112054.39163495979,
+                2062.0962794152956,
+                131.22430869006425,
+                36268.2178734331,
+                38461.53846153846,
+                1.3,
+            ),
+            (
+                d(2025, Month::September, 17),
+                112054.39163495979,
+                75249.85748972329,
+                1557.867305924927,
+                99.13701037704081,
+                36804.534145236496,
+                38461.53846153846,
+                1.3,
+            ),
+            (
+                d(2025, Month::December, 17),
+                75249.85748972329,
+                37901.07629581411,
+                1046.1820464890695,
+                66.57522114021351,
+                37348.78119390918,
+                38461.53846153846,
+                1.3,
+            ),
+            (
+                d(2026, Month::March, 18),
+                37901.07629581411,
+                0.0,
+                526.9302412793045,
+                33.53192444504665,
+                37901.07629581411,
+                38461.53846153846,
+                1.3,
+            ),
+        ],
+        &[
+            (
+                d(2025, Month::March, 19),
+                d(2025, Month::June, 18),
+                131.22430869006425,
+            ),
+            (
+                d(2025, Month::June, 18),
+                d(2025, Month::June, 19),
+                1.0894176964509978,
+            ),
+            (
+                d(2025, Month::June, 19),
+                d(2025, Month::September, 17),
+                98.04759268058982,
+            ),
+            (
+                d(2025, Month::September, 17),
+                d(2025, Month::September, 19),
+                1.4631916734112862,
+            ),
+            (
+                d(2025, Month::September, 19),
+                d(2025, Month::December, 17),
+                65.11202946680224,
+            ),
+            (
+                d(2025, Month::December, 17),
+                d(2025, Month::December, 19),
+                0.7369653724186077,
+            ),
+            (
+                d(2025, Month::December, 19),
+                d(2026, Month::March, 18),
+                32.794959072628046,
+            ),
+        ],
+    );
 
     // With no June repayment the same fee row earns on both sides of
     // the June IMM boundary. Coverage must allocate the extra day to Q3.
     let mut imm_grace = req_imm_fix;
     let june = imm_cfads[0].0;
     imm_grace.constraints.grace_end = Some(june);
-    let grace = verify_sculpt_rebuild(&imm_grace, None, "imm_fee_spans_coupons");
+    let grace = verify_sculpt_rebuild(
+        &imm_grace,
+        None,
+        "imm_fee_spans_coupons",
+        &[
+            (
+                d(2025, Month::June, 18),
+                112054.39163495979,
+                112054.39163495979,
+                1557.867305924927,
+                99.13701037704081,
+                0.0,
+                1657.0043163019677,
+                30.174936485131123,
+            ),
+            (
+                d(2025, Month::September, 17),
+                112054.39163495979,
+                75249.85748972329,
+                1557.867305924927,
+                99.13701037704081,
+                36804.534145236496,
+                38461.53846153846,
+                1.3,
+            ),
+            (
+                d(2025, Month::December, 17),
+                75249.85748972329,
+                37901.07629581411,
+                1046.1820464890695,
+                66.57522114021351,
+                37348.78119390918,
+                38461.53846153846,
+                1.3,
+            ),
+            (
+                d(2026, Month::March, 18),
+                37901.07629581411,
+                0.0,
+                526.9302412793045,
+                33.53192444504665,
+                37901.07629581411,
+                38461.53846153846,
+                1.3,
+            ),
+        ],
+        &[
+            (
+                d(2025, Month::March, 19),
+                d(2025, Month::June, 19),
+                100.2264280734918,
+            ),
+            (
+                d(2025, Month::June, 19),
+                d(2025, Month::September, 17),
+                98.04759268058982,
+            ),
+            (
+                d(2025, Month::September, 17),
+                d(2025, Month::September, 19),
+                1.4631916734112862,
+            ),
+            (
+                d(2025, Month::September, 19),
+                d(2025, Month::December, 17),
+                65.11202946680224,
+            ),
+            (
+                d(2025, Month::December, 17),
+                d(2025, Month::December, 19),
+                0.7369653724186077,
+            ),
+            (
+                d(2025, Month::December, 19),
+                d(2026, Month::March, 18),
+                32.794959072628046,
+            ),
+        ],
+    );
     assert!(grace.schedule.get_flows().iter().any(|f| {
         f.get_kind() == CFKind::Fee
             && f.get_accrual()
@@ -698,7 +1104,90 @@ fn tier5_m5_gap5_sculpt_fee_attribution_tied_pay_dates_and_table_cache_miss() {
         constraints: SculptingConstraints::default(),
         as_of: Some(d(2025, Month::March, 10)),
     };
-    let _ = verify_sculpt_rebuild(&req_imm_flt, Some(&mkt_imm), "imm_float_fee");
+    let _ = verify_sculpt_rebuild(
+        &req_imm_flt,
+        Some(&mkt_imm),
+        "imm_float_fee",
+        &[
+            (
+                d(2025, Month::June, 18),
+                148069.91848656005,
+                111901.36392021131,
+                2161.9831478620404,
+                131.0007473276927,
+                36168.55456634873,
+                38461.53846153846,
+                1.3,
+            ),
+            (
+                d(2025, Month::September, 17),
+                111901.36392021131,
+                75172.62950868282,
+                1633.8024266527761,
+                99.00162335718696,
+                36728.7344115285,
+                38461.53846153846,
+                1.3,
+            ),
+            (
+                d(2025, Month::December, 17),
+                75172.62950868282,
+                37875.09304098834,
+                1097.4950980147714,
+                66.50689582920965,
+                37297.53646769448,
+                38461.53846153846,
+                1.3,
+            ),
+            (
+                d(2026, Month::March, 18),
+                37875.09304098834,
+                0.0,
+                552.936484068031,
+                33.50893648209662,
+                37875.09304098834,
+                38461.53846153846,
+                1.3,
+            ),
+        ],
+        &[
+            (
+                d(2025, Month::March, 19),
+                d(2025, Month::June, 18),
+                131.0007473276927,
+            ),
+            (
+                d(2025, Month::June, 18),
+                d(2025, Month::June, 19),
+                1.0879299270020544,
+            ),
+            (
+                d(2025, Month::June, 19),
+                d(2025, Month::September, 17),
+                97.91369343018489,
+            ),
+            (
+                d(2025, Month::September, 17),
+                d(2025, Month::September, 19),
+                1.4616900182243882,
+            ),
+            (
+                d(2025, Month::September, 19),
+                d(2025, Month::December, 17),
+                65.04520581098527,
+            ),
+            (
+                d(2025, Month::December, 17),
+                d(2025, Month::December, 19),
+                0.7364601424636621,
+            ),
+            (
+                d(2025, Month::December, 19),
+                d(2026, Month::March, 18),
+                32.77247633963296,
+            ),
+        ],
+    );
 
     // 2. The regular period and the short stub settle on the same Friday.
     let req_tied = SculptingRequest {
@@ -727,7 +1216,45 @@ fn tier5_m5_gap5_sculpt_fee_attribution_tied_pay_dates_and_table_cache_miss() {
         constraints: SculptingConstraints::default(),
         as_of: None,
     };
-    let res_tied = verify_sculpt_rebuild(&req_tied, None, "tied_pay_dates");
+    let res_tied = verify_sculpt_rebuild(
+        &req_tied,
+        None,
+        "tied_pay_dates",
+        &[
+            (
+                d(2025, Month::April, 4),
+                78766.49620124711,
+                15997.2227043916,
+                1181.4974430187067,
+                49.22906012577945,
+                62769.273496855516,
+                64000.0,
+                1.25,
+            ),
+            (
+                d(2025, Month::April, 5),
+                15997.2227043916,
+                0.0,
+                2.6662037840652664,
+                0.11109182433605277,
+                15997.2227043916,
+                16000.0,
+                1.25,
+            ),
+        ],
+        &[
+            (
+                d(2025, Month::January, 4),
+                d(2025, Month::April, 4),
+                49.22906012577945,
+            ),
+            (
+                d(2025, Month::April, 4),
+                d(2025, Month::April, 5),
+                0.11109182433605277,
+            ),
+        ],
+    );
     assert_eq!(res_tied.periods.len(), 2);
     assert_eq!(
         res_tied.periods[0].payment_date, res_tied.periods[1].payment_date,
@@ -1036,7 +1563,8 @@ fn tier5_m5_gap7_credit_simd_4lane_validation_and_timing_spill_subnormal_ties() 
                 // (values > 1.0 are valid at the last index if non-decreasing; test negative/non-finite
                 // at every index, plus decreasing steps below).
                 if bad_val != 1.01 {
-                    let mut cl: Vec<f64> = (0..len).map(|i| (i as f64 + 1.0) * 0.05).collect();
+                    let mut cl =
+                        [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.45][..len].to_vec();
                     cl[bad_idx] = bad_val;
                     let cl_spec = DefaultModelSpec::cumulative_loss(cl, 0.5);
                     assert_validation_err_contains(cl_spec.validate(), "cumulative_net_loss_pct");
@@ -1049,8 +1577,9 @@ fn tier5_m5_gap7_credit_simd_4lane_validation_and_timing_spill_subnormal_ties() 
             }
 
             if bad_idx >= 1 {
-                let mut dec_cl: Vec<f64> = (0..len).map(|i| (i as f64 + 1.0) * 0.08).collect();
-                dec_cl[bad_idx] = dec_cl[bad_idx - 1] - 0.01;
+                let mut dec_cl =
+                    [0.08, 0.16, 0.24, 0.32, 0.40, 0.48, 0.56, 0.64, 0.72][..len].to_vec();
+                dec_cl[bad_idx] = [0.0, 0.07, 0.15, 0.23, 0.31, 0.39, 0.47, 0.55, 0.63][bad_idx];
                 let dec_spec = DefaultModelSpec::cumulative_loss(dec_cl, 0.5);
                 assert_validation_err_contains(dec_spec.validate(), "non-decreasing");
                 assert_validation_err_contains(dec_spec.mdr(1), "non-decreasing");
@@ -1086,69 +1615,93 @@ fn tier5_m5_gap7_credit_simd_4lane_validation_and_timing_spill_subnormal_ties() 
         f64::from_bits(2).to_bits(),
         "representable subnormal CDF must equal exact 2 * 2^-1074"
     );
-    assert_eq!(
-        sub_cdf.to_bits(),
-        exact_timing_cdf_oracle(sub_lt, &[1.0], 1).to_bits()
-    );
-
     // 3b. `eval_timing_mdr` `shift_l > total12.leading_zeros()` spill (`lifetime = 2^-130`):
-    let tiny_lt = 2.0_f64.powi(-130);
+    let tiny_lt = 7.346839692639297e-40;
     let tiny_spec = DefaultModelSpec::timing(tiny_lt, vec![1.0, 1.0]);
     let tiny_mdr = tiny_spec.mdr(1).expect("2^-130 mdr Ok");
     assert_eq!(
         tiny_mdr.to_bits(),
-        exact_timing_mdr_oracle(tiny_lt, &[1.0, 1.0], 1, None).to_bits(),
-        "shift_l spill mdr must match exact BigRational oracle bit-for-bit"
+        3.0611832052663735e-41_f64.to_bits(),
+        "shift_l spill mdr must match exact reference bit-for-bit"
     );
 
     // 3c. Half-ULP ties-to-even & rounding carry (`rounded_sig == 1 << 53`).
-    let tie_cases = [
-        (1.0 - 2.0_f64.powi(-53), vec![1.0, 2.0_f64.powi(-54)]),
+    // Exact binary64 fractions and single rounding, computed offline.
+    for (lt, weights, ledger) in [
+        (
+            0.9999999999999999,
+            vec![1.0, 5.551115123125783e-17],
+            [
+                (1, 0.08333333333333331, 0.08333333333333331),
+                (6, 0.49999999999999994, 0.14285714285714282),
+                (12, 0.9999999999999999, 0.999999999999998),
+                (13, 0.9999999999999999, 0.027777777777777776),
+                (18, 0.9999999999999999, 0.03225806451612903),
+                (24, 0.9999999999999999, 0.039999999999999994),
+            ],
+        ),
         (
             0.5,
-            vec![((1_u64 << 52) + 1) as f64, ((1_u64 << 52) - 1) as f64],
+            vec![4503599627370497.0, 4503599627370495.0],
+            [
+                (1, 0.02083333333333334, 0.02083333333333334),
+                (6, 0.12500000000000003, 0.02325581395348838),
+                (12, 0.25000000000000006, 0.027027027027027035),
+                (13, 0.27083333333333337, 0.027777777777777773),
+                (18, 0.375, 0.032258064516129024),
+                (24, 0.5, 0.039999999999999994),
+            ],
         ),
-        (0.5, vec![1.0, 1e40, 1e-40]),
-        (0.5, vec![1e40, 1.0, 1e-40]),
-    ];
-    for (lt, weights) in &tie_cases {
-        let spec = DefaultModelSpec::timing(*lt, weights.clone());
-        for month in [1_u32, 6, 12, 13, 18, 24] {
-            let got_cdf = spec
-                .cumulative_default_fraction(month)
-                .expect("cdf")
-                .expect("some");
-            let exp_cdf = exact_timing_cdf_oracle(*lt, weights, month);
+        (
+            0.5,
+            vec![1.0, 1e+40, 1e-40],
+            [
+                (1, 4.1666666666666664e-42, 4.1666666666666664e-42),
+                (6, 2.5e-41, 4.1666666666666664e-42),
+                (12, 5e-41, 4.1666666666666664e-42),
+                (13, 0.041666666666666664, 0.041666666666666664),
+                (18, 0.25, 0.05263157894736842),
+                (24, 0.5, 0.07692307692307693),
+            ],
+        ),
+        (
+            0.5,
+            vec![1e+40, 1.0, 1e-40],
+            [
+                (1, 0.041666666666666664, 0.041666666666666664),
+                (6, 0.25, 0.05263157894736842),
+                (12, 0.5, 0.07692307692307693),
+                (13, 0.5, 8.333333333333333e-42),
+                (18, 0.5, 8.333333333333333e-42),
+                (24, 0.5, 8.333333333333333e-42),
+            ],
+        ),
+    ] {
+        let spec = DefaultModelSpec::timing(lt, weights);
+        for (month, cdf, mdr) in ledger {
             assert_eq!(
-                got_cdf.to_bits(),
-                exp_cdf.to_bits(),
-                "CDF bit mismatch for lt={lt}, weights={weights:?}, month={month}"
+                spec.cumulative_default_fraction(month).expect("cdf"),
+                Some(cdf)
             );
-            let got_mdr = spec.mdr(month).expect("mdr");
-            let exp_mdr = exact_timing_mdr_oracle(*lt, weights, month, None);
-            assert_eq!(
-                got_mdr.to_bits(),
-                exp_mdr.to_bits(),
-                "MDR bit mismatch for lt={lt}, weights={weights:?}, month={month}"
-            );
+            assert_eq!(spec.mdr(month).expect("mdr"), mdr);
         }
     }
 
     // 3d. `mdr_with_survival` `ratio_pow2_gt_one` extremes (`exp2 > 0` and `exp2 < 0`):
     let high_spec = DefaultModelSpec::timing(0.5, vec![1.0, 1.0]);
     assert_validation_err_contains(
-        high_spec.mdr_with_survival(1, 2.0_f64.powi(-200)),
+        high_spec.mdr_with_survival(1, 6.223015277861142e-61),
         "exceeds",
     );
-    let low_lt = 2.0_f64.powi(-200);
-    let low_surv = 2.0_f64.powi(-190);
+    let low_lt = 6.223015277861142e-61;
+    let low_surv = 6.372367644529809e-58;
     let low_spec = DefaultModelSpec::timing(low_lt, vec![1.0, 1.0]);
     let got_low = low_spec
         .mdr_with_survival(1, low_surv)
         .expect("low_lt / low_surv Ok");
     assert_eq!(
         got_low.to_bits(),
-        exact_timing_mdr_oracle(low_lt, &[1.0, 1.0], 1, Some(low_surv)).to_bits(),
-        "mdr_with_survival extreme negative exponent must match exact oracle bit-for-bit"
+        4.0690104166666664e-05_f64.to_bits(),
+        "mdr_with_survival extreme negative exponent must match exact reference bit-for-bit"
     );
 }

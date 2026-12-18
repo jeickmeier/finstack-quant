@@ -120,7 +120,16 @@ fn test_extrapolation_stability() {
         .insert_surface(surface);
 
     // Test strike outside surface range
-    let deep_otm = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.15);
+    let mut deep_otm = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.15);
+    let err = deep_otm
+        .value(&market, as_of)
+        .expect_err("default rejects the out-of-grid strike");
+    assert!(
+        err.to_string().contains("0.15") || err.to_string().to_lowercase().contains("strike"),
+        "{err}"
+    );
+    deep_otm.instrument_pricing_overrides.model_config.vol_surface_extrapolation =
+        finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
     let pv = deep_otm.value(&market, as_of).unwrap().amount();
 
     // Should handle extrapolation gracefully (clamped or flat)

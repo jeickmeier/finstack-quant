@@ -67,8 +67,8 @@ def test_future_cpi_quotes_interpolate_from_explicit_origin() -> None:
     )
     for reconstructed in (curve, InflationCurve.from_json(curve.to_json())):
         assert reconstructed.cpi(0.0) == 300.0
-        assert reconstructed.cpi(0.5) == pytest.approx(math.sqrt(300.0 * 330.0))
-        assert reconstructed.cpi(1e-6) == pytest.approx(300.0 * 1.1**1e-6)
+        assert reconstructed.cpi(0.5) == pytest.approx(314.6426544510455)
+        assert reconstructed.cpi(1e-6) == pytest.approx(300.0000285930553)
         assert reconstructed.cpi(1.0) == pytest.approx(330.0)
 
 
@@ -104,15 +104,20 @@ def test_monotone_convex_flat_first_strip_stays_flat() -> None:
     curve = DiscountCurve(
         "USD-OIS",
         "2025-01-01",
-        [(0.0, 1.0), (1.0, 1.0), (2.0, math.exp(-0.005)), (3.0, math.exp(-0.035))],
+        [(0.0, 1.0), (1.0, 1.0), (2.0, 0.9950124791926823), (3.0, 0.9656054162575665)],
         interp="monotone_convex",
         extrapolation="extend",
         day_count="act_365f",
     )
     assert curve.df(0.0) == 1.0
     assert curve.df(1.0) == 1.0
-    for t in (0.1, 1 / 3, 0.5, 0.9):
-        expected = math.exp(0.00125 * t * (1.0 - t) * (1.0 + t))
+    # Integrated Hagan-West first strip, tabulated offline to binary64 precision.
+    for t, expected in [
+        (0.1, 1.0001237576573472),
+        (0.3333333333333333, 1.0003704389659442),
+        (0.5, 1.0004688598804494),
+        (0.9, 1.000213772846159),
+    ]:
         assert curve.df(t) == pytest.approx(expected, abs=1e-14)
 
 

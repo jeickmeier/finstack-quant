@@ -17,7 +17,7 @@ use finstack_quant_cashflows::builder::CouponType;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
+use finstack_quant_core::market_data::scalars::{MarketScalar, ScalarTimeSeries};
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve, HazardCurve};
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
@@ -351,47 +351,44 @@ fn bench_bond_yield_dv01(c: &mut Criterion) {
     group.finish();
 }
 
+fn tree_market() -> MarketContext {
+    let (kappa, sigma) = finstack_quant_models::rates::hull_white::hw1f_scalar_keys("USD-OIS");
+    create_market()
+        .insert_price(kappa, MarketScalar::unitless(0.03).expect("HW1F kappa"))
+        .insert_price(sigma, MarketScalar::unitless(0.01).expect("HW1F sigma"))
+}
+
 fn create_callable_bond(maturity_years: i32) -> Bond {
     let mut bond = create_test_bond(maturity_years);
-    let issue_year = bond.issue_date.year();
-    let maturity_year = bond.maturity.year();
-    let total_years = (maturity_year - issue_year).max(0);
+    let call_dates = match maturity_years {
+        5 => [2027, 2028],
+        10 => [2030, 2031],
+        30 => [2040, 2041],
+        _ => unreachable!("benchmark maturities"),
+    };
+    bond.call_put = Some(CallPutSchedule {
+        calls: call_dates
+            .into_iter()
+            .zip([101.0, 100.5])
+            .map(|(year, price_pct_of_par)| {
+                let date = Date::from_calendar_date(year, Month::January, 1).expect("call date");
+                CallPut {
+                    start: date,
+                    end: date,
+                    price_pct_of_par,
+                    make_whole: None,
+                }
+            })
+            .collect(),
+        puts: Vec::new(),
+    });
+    bond
+}
 
-    if total_years > 1 {
-        let call_offset = (total_years / 2).max(1);
-        let first_call_year = (issue_year + call_offset).min(maturity_year - 1);
-        let mut schedule = CallPutSchedule::default();
-
-        if first_call_year < maturity_year {
-            let first_call = Date::from_calendar_date(first_call_year, Month::January, 1).unwrap();
-            schedule.calls.push(CallPut {
-                start: first_call,
-                end: first_call,
-                price_pct_of_par: 101.0,
-                make_whole: None,
-            });
-        }
-
-        if first_call_year + 1 < maturity_year {
-            let second_call =
-                Date::from_calendar_date(first_call_year + 1, Month::January, 1).unwrap();
-            schedule.calls.push(CallPut {
-                start: second_call,
-                end: second_call,
-                price_pct_of_par: 100.5,
-                make_whole: None,
-            });
-        }
-
-        if schedule.has_options() {
-            bond.call_put = Some(schedule);
-        }
-    }
-
-    bond.instrument_pricing_overrides = InstrumentPricingOverrides::default()
-        .with_quoted_clean_price_pct(99.0)
-        .with_hw1f_sigma(0.01)
-        .with_hw1f_mean_reversion(0.03);
+fn quoted_at_99(mut bond: Bond) -> Bond {
+    bond.instrument_pricing_overrides
+        .market_quotes
+        .quoted_clean_price_pct = Some(99.0);
     bond
 }
 
@@ -425,22 +422,20 @@ fn bench_callable_bond_tree_pv(c: &mut Criterion) {
             BenchmarkId::from_parameter(format!("{}Y", tenor)),
             &tenor,
             |b, tenor| {
-                let market = create_market();
+                let market = tree_market();
                 let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-                let mut bond = create_callable_bond(*tenor);
-                // Remove the solver's quote so value executes the model rollback.
-                bond.instrument_pricing_overrides
-                    .market_quotes
-                    .quoted_clean_price_pct = None;
+                let bond = create_callable_bond(*tenor);
                 assert!(
                     bond.call_put
                         .as_ref()
                         .is_some_and(CallPutSchedule::has_options)
                 );
                 assert!(bond.credit_curve_id.is_none());
-                assert_eq!(
-                    bond.instrument_pricing_overrides.model_config.hw1f_sigma,
-                    Some(0.01)
+                assert!(
+                    bond.instrument_pricing_overrides
+                        .market_quotes
+                        .quoted_clean_price_pct
+                        .is_none()
                 );
                 support::bench(
                     b,
@@ -464,9 +459,9 @@ fn bench_tree_oas_solver(c: &mut Criterion) {
             BenchmarkId::from_parameter(format!("{}Y", tenor)),
             &tenor,
             |b, tenor| {
-                let market = create_market();
+                let market = tree_market();
                 let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-                let bond = create_callable_bond(*tenor);
+                let bond = quoted_at_99(create_callable_bond(*tenor));
                 assert!(
                     bond.call_put
                         .as_ref()
@@ -500,9 +495,9 @@ fn bench_tree_step_scaling(c: &mut Criterion) {
         BenchmarkId::from_parameter(format!("{}steps", steps)),
         &steps,
         |b, steps| {
-            let market = create_market();
+            let market = tree_market();
             let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-            let mut bond = create_callable_bond(10);
+            let mut bond = quoted_at_99(create_callable_bond(10));
             bond.instrument_pricing_overrides.model_config.tree_steps = Some(*steps);
             assert_eq!(
                 bond.instrument_pricing_overrides.model_config.tree_steps,
@@ -689,23 +684,15 @@ fn create_call_window_bond() -> Bond {
         }],
         puts: Vec::new(),
     });
-    bond.instrument_pricing_overrides = InstrumentPricingOverrides::default()
-        .with_quoted_clean_price_pct(99.0)
-        .with_hw1f_sigma(0.01)
-        .with_hw1f_mean_reversion(0.03);
     bond
 }
 
 fn bench_call_window(c: &mut Criterion) {
     let mut group = c.benchmark_group("bond_call_window");
     group.bench_function("tree_pv_5y_window", |b| {
-        let market = create_market();
+        let market = tree_market();
         let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-        let mut unquoted = create_call_window_bond();
-        unquoted
-            .instrument_pricing_overrides
-            .market_quotes
-            .quoted_clean_price_pct = None;
+        let unquoted = create_call_window_bond();
         support::bench(
             b,
             || {
@@ -733,9 +720,9 @@ fn bench_call_window(c: &mut Criterion) {
         ("oas_metric_5y_window", vec![MetricId::Oas]),
     ] {
         group.bench_function(label, |b| {
-            let market = create_market();
+            let market = tree_market();
             let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-            let quoted = create_call_window_bond();
+            let quoted = quoted_at_99(create_call_window_bond());
             support::bench(
                 b,
                 || {

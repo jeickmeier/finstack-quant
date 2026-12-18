@@ -1,4 +1,3 @@
-use super::test_support::{SKEWED, forwards, linspace};
 use super::*;
 use crate::volatility::arbitrage::{ArbitrageCheckConfig, check_surface};
 use finstack_quant_core::market_data::surfaces::VolInterpolationMode;
@@ -6,10 +5,64 @@ use finstack_quant_core::market_data::surfaces::VolInterpolationMode;
 const EXPIRIES: [f64; 4] = [0.25, 0.5, 1.0, 2.0];
 const STRIKES: [f64; 7] = [70.0, 80.0, 90.0, 100.0, 110.0, 120.0, 130.0];
 
-/// Coarse arbitrage-free skewed surface under a 2% carry.
+// Gatheral–Jacquier SSVI, 20% ATM, rho=-0.5 and eta=0.6. The coarse
+// quotes and outright forwards (2% carry) were evaluated offline.
+const FORWARDS: [f64; 4] = [
+    100.5012520859401,
+    101.00501670841679,
+    102.02013400267558,
+    104.08107741923882,
+];
+fn skew_surface(expiries: &[f64], strikes: &[f64], vols: &[f64]) -> VolSurface {
+    VolSurface::from_grid(
+        "SSVI",
+        expiries,
+        strikes,
+        vols,
+        VolGridOpts {
+            secondary_axis: VolSurfaceAxis::Strike,
+            quote_type: VolQuoteType::BlackLognormal,
+            interpolation_mode: VolInterpolationMode::Vol,
+        },
+        None,
+    )
+    .expect("SSVI grid")
+}
 fn test_surface() -> (VolSurface, Vec<f64>) {
-    let forwards = forwards(100.0, 0.02, &EXPIRIES);
-    (SKEWED.surface(&EXPIRIES, &STRIKES, &forwards), forwards)
+    let quotes = [
+        0.31279417852395863,
+        0.2736493471326952,
+        0.23581493509591855,
+        0.2015109157275538,
+        0.17866762402835198,
+        0.17329074246192167,
+        0.17801642937060327,
+        0.28314238492286264,
+        0.25366238269215174,
+        0.22625749595913022,
+        0.20214287875801762,
+        0.1841733255724609,
+        0.17497315402075808,
+        0.1733094571741233,
+        0.2611824386581625,
+        0.23952217792146557,
+        0.21999622427919158,
+        0.20304235256459668,
+        0.18949367416327673,
+        0.18014667170338633,
+        0.1750290636253162,
+        0.24566113482707175,
+        0.23006593098539596,
+        0.21627976074429187,
+        0.20432521698494127,
+        0.1943264091319174,
+        0.18641013312839494,
+        0.18058984273030843,
+    ];
+    (
+        skew_surface(&EXPIRIES, &STRIKES, &quotes),
+        FORWARDS.to_vec(),
+    )
 }
 
 fn flat_surface(expiries: &[f64], strikes: &[f64], vol: f64) -> VolSurface {
@@ -185,7 +238,10 @@ fn local_vol_grid_is_row_major_expiry_slow_strike_fast() {
     // corner. If the axes were transposed internally these would agree.
     let in_order = lv.value(0.5, 100.0);
     let swapped = lv.value(100.0, 0.5);
-    assert!(in_order.is_finite() && swapped.is_finite());
+    assert!((lv.value(0.5, 100.0) - 0.19912350456814767).abs() < 1e-10);
+    assert!((lv.value(0.5, 120.0) - 0.1621451922156107).abs() < 1e-10);
+    assert!((lv.value(2.0, 70.0) - 0.28262107114045504).abs() < 1e-10);
+
     assert!(
         (in_order - swapped).abs() > 1e-9,
         "expiry/strike axes appear interchangeable: in_order={in_order}, swapped={swapped}"
@@ -247,14 +303,11 @@ fn local_vol_smoothed_positive_sigma_flattens_the_skew() {
     .expect("positive smoothing should succeed");
 
     assert!(lv.local_vols().iter().all(|v| *v > 0.0 && v.is_finite()));
-    let skew = |surface: &LocalVolSurface| surface.value(1.0, 80.0) - surface.value(1.0, 120.0);
-    assert!(skew(&raw) > 0.0);
-    assert!(
-        skew(&lv) < skew(&raw),
-        "smoothing should flatten the skew: {} vs {}",
-        skew(&lv),
-        skew(&raw)
-    );
+    // Independent NumPy quadratic fits in log strike after Gaussian averaging.
+    assert!((raw.value(1.0, 80.0) - 0.26498689549497073).abs() < 1e-10);
+    assert!((raw.value(1.0, 120.0) - 0.1660692893514455).abs() < 1e-10);
+    assert!((lv.value(1.0, 80.0) - 0.25061870961549954).abs() < 1e-10);
+    assert!((lv.value(1.0, 120.0) - 0.17257827023633932).abs() < 1e-10);
 }
 
 #[test]
@@ -331,13 +384,47 @@ fn local_vol_new_and_serde_enforce_the_grid_invariants() {
 /// rounding, so the tolerance is tight.
 #[test]
 fn local_vol_of_a_flat_surface_is_the_implied_vol() {
-    let expiries = linspace(0.25, 2.0, 8);
-    let strikes = linspace(60.0, 160.0, 21);
+    let expiries = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+    let strikes = [
+        60.0, 65.0, 70.0, 75.0, 80.0, 85.0, 90.0, 95.0, 100.0, 105.0, 110.0, 115.0, 120.0, 125.0,
+        130.0, 135.0, 140.0, 145.0, 150.0, 155.0, 160.0,
+    ];
     let flat = flat_surface(&expiries, &strikes, 0.20);
-    for carry in [0.0, 0.03, -0.02] {
+    for (carry, forwards) in [
+        (
+            0.0,
+            [100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0],
+        ),
+        (
+            0.03,
+            [
+                100.75281954445339,
+                101.51130646157189,
+                102.27550341644461,
+                103.0454533953517,
+                103.8211997081825,
+                104.6027859908717,
+                105.39025620785374,
+                106.18365465453596,
+            ],
+        ),
+        (
+            -0.02,
+            [
+                99.50124791926824,
+                99.0049833749168,
+                98.51119396030626,
+                98.01986733067552,
+                97.53099120283326,
+                97.04455335485082,
+                96.56054162575664,
+                96.07894391523232,
+            ],
+        ),
+    ] {
         let lv = LocalVolSurface::from_implied_vol(
             &flat,
-            &forwards(100.0, carry, &expiries),
+            &forwards,
             crate::volatility::local_vol::ImpliedWingPolicy::Flat,
         )
         .expect("extraction should succeed");
@@ -355,35 +442,32 @@ fn local_vol_of_a_flat_surface_is_the_implied_vol() {
 /// forwards. Interior nodes use second-order central differences.
 #[test]
 fn local_vol_matches_the_exact_ssvi_local_vol() {
-    let expiries = linspace(0.1, 2.0, 77);
-    let strikes = linspace(50.0, 170.0, 241);
-    let forwards = forwards(100.0, 0.02, &expiries);
-    let surface = SKEWED.surface(&expiries, &strikes, &forwards);
-    let lv = LocalVolSurface::from_implied_vol(
-        &surface,
-        &forwards,
-        crate::volatility::local_vol::ImpliedWingPolicy::Flat,
-    )
-    .expect("extraction");
-
-    let mut worst: f64 = 0.0;
-    for (ei, &t) in expiries.iter().enumerate() {
-        // Skip the edge rows and columns, which use one-sided differences.
-        if ei == 0 || ei == expiries.len() - 1 {
-            continue;
-        }
-        for &strike in &strikes[1..strikes.len() - 1] {
-            // Within about three standard deviations of the forward.
-            let k = (strike / forwards[ei]).ln();
-            if k.abs() > 3.0 * 0.2 * t.sqrt() {
-                continue;
-            }
-            let exact = SKEWED.local_vol(k, t);
-            worst = worst.max((lv.value(t, strike) - exact).abs());
-        }
+    // The same SSVI parameters as the coarse grid. Independent five-point
+    // derivatives at h=0.0001 on the continuous smile supply Dupire samples
+    // within three standard deviations. The five vol bp allowance covers
+    // second-order differences on the coarser production extraction grid.
+    #[derive(serde::Deserialize)]
+    struct Grid {
+        expiries: Vec<f64>,
+        strikes: Vec<f64>,
+        forwards: Vec<f64>,
+        quotes: Vec<f64>,
     }
-    // Measured 3.7e-4 (under four basis points of volatility), at the short end.
-    assert!(worst < 5e-4, "worst local-vol error {worst}");
+    let grid: Grid = serde_json::from_str(include_str!("ssvi.json")).unwrap();
+    let samples: Vec<(usize, usize, f64)> =
+        serde_json::from_str(include_str!("ssvi_samples.json")).unwrap();
+    let surface = skew_surface(&grid.expiries, &grid.strikes, &grid.quotes);
+    let lv = LocalVolSurface::from_implied_vol(&surface, &grid.forwards, ImpliedWingPolicy::Flat)
+        .expect("extraction");
+    assert_eq!(lv.grid_shape(), (77, 241));
+    assert_eq!(samples.len(), 15650);
+    for (i, j, expected) in samples {
+        let actual = lv.value(grid.expiries[i], grid.strikes[j]);
+        assert!(
+            (actual - expected).abs() < 5e-4,
+            "i={i} j={j} vol={actual} expected={expected}"
+        );
+    }
 }
 
 /// Per-expiry forwards matter: holding the same cash-strike quotes but
@@ -395,20 +479,21 @@ fn local_vol_depends_on_the_forward_term_structure() {
     // The remapped strikes are exact nodes in both neighboring rows.
     let expiries = [0.5, 1.0, 1.5];
     let strikes = [50.0_f64, 100.0, 200.0];
-    let mut builder = VolSurface::builder("CARRY")
+    let builder = VolSurface::builder("CARRY")
         .expiries(&expiries)
         .secondary_values(&strikes)
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol);
-    for t in expiries {
-        builder = builder.row(&strikes.map(|k| (0.04 + 0.01 * (k / 100.0).ln() / t).sqrt()));
-    }
-    let surface = builder.build().expect("surface");
-    let density = 1.0 - 0.25 * (0.25 + 1.0 / 0.04) * 0.01_f64.powi(2);
-    for (forwards, slope) in [
-        ([50.0, 100.0, 200.0], 0.04 + 0.02 * std::f64::consts::LN_2),
-        ([100.0; 3], 0.04),
+    let surface = builder
+        .row(&[0.16166959017948024, 0.2, 0.23208391502040573])
+        .row(&[0.1818475410732863, 0.2, 0.21663672773931814])
+        .row(&[0.1880931120383387, 0.2, 0.2112367894182568])
+        .build()
+        .unwrap();
+    for (forwards, expected) in [
+        ([50.0, 100.0, 200.0], 0.2321572012043375),
+        ([100.0; 3], 0.20006315490147203),
     ] {
         let local = LocalVolSurface::from_implied_vol(
             &surface,
@@ -416,7 +501,7 @@ fn local_vol_depends_on_the_forward_term_structure() {
             crate::volatility::local_vol::ImpliedWingPolicy::Flat,
         )
         .expect("positive local variance");
-        assert!((local.value(1.0, 100.0) - (slope / density).sqrt()).abs() < 1e-13);
+        assert!((local.value(1.0, 100.0) - expected).abs() < 1e-13);
     }
 }
 
@@ -437,12 +522,13 @@ fn local_vol_of_a_cash_strike_skew_is_steeper_than_the_implied_skew() {
     let surface = builder.build().expect("surface should build");
     let lv = LocalVolSurface::from_implied_vol(
         &surface,
-        &forwards(100.0, 0.02, &EXPIRIES),
+        &FORWARDS,
         crate::volatility::local_vol::ImpliedWingPolicy::Flat,
     )
     .expect("extraction should succeed");
     assert_eq!(lv.grid_shape(), (4, 5));
-    assert!(lv.value(1.0, 90.0) - lv.value(1.0, 110.0) > 0.22 - 0.19);
+    assert!((lv.value(1.0, 90.0) - 0.2472006557809728).abs() < 1e-10);
+    assert!((lv.value(1.0, 110.0) - 0.17467255719317476).abs() < 1e-10);
 
     // The fixture of the Python and WASM tests and of their parity case.
     let host_forwards = [100.5, 101.0, 102.0, 104.0];
@@ -452,7 +538,11 @@ fn local_vol_of_a_cash_strike_skew_is_steeper_than_the_implied_skew() {
         crate::volatility::local_vol::ImpliedWingPolicy::Flat,
     )
     .expect("host fixture extracts");
-    assert!(host.value(1.0, 90.0) - host.value(1.0, 110.0) > 0.22 - 0.19);
+    assert!((host.value(1.0, 80.0) - 0.2912731227799236).abs() < 1e-10);
+    assert!((host.value(1.0, 90.0) - 0.24725592463936838).abs() < 1e-10);
+    assert!((host.value(1.0, 110.0) - 0.17468980048786986).abs() < 1e-10);
+    assert!((host.value(1.0, 120.0) - 0.17107830176331978).abs() < 1e-10);
+
     let smoothed = LocalVolSurface::from_implied_vol_smoothed(
         &surface,
         &host_forwards,
@@ -460,10 +550,8 @@ fn local_vol_of_a_cash_strike_skew_is_steeper_than_the_implied_skew() {
         crate::volatility::local_vol::ImpliedWingPolicy::Flat,
     )
     .expect("smoothed host fixture extracts");
-    assert!(
-        smoothed.value(1.0, 80.0) - smoothed.value(1.0, 120.0)
-            < host.value(1.0, 80.0) - host.value(1.0, 120.0)
-    );
+    assert!((smoothed.value(1.0, 80.0) - 0.2601936237810184).abs() < 1e-10);
+    assert!((smoothed.value(1.0, 120.0) - 0.17326347031593015).abs() < 1e-10);
 }
 
 #[test]

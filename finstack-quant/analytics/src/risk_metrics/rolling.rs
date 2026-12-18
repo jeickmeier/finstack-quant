@@ -834,7 +834,11 @@ mod tests {
         let tiny = 1.0e-200;
         let returns = [0.1, tiny, 0.0, tiny, 0.0];
         let output = rolling_volatility(&returns, &dates(5), 2, 1.0).expect("scaled risk");
-        let expected = tiny / 2.0_f64.sqrt();
+        // Independent two-observation sample deviations, no annual scaling.
+        let expected = 7.071067811865475e-201;
+        assert_eq!(output.dates, dates(5)[1..]);
+        assert_eq!(output.values.len(), 4);
+        assert!((output.values[0] - 0.07071067811865475).abs() < 1e-14);
         for &value in &output.values[1..] {
             assert!((value / expected - 1.0).abs() < 1e-12, "{value}");
         }
@@ -842,8 +846,8 @@ mod tests {
             rolling_sortino(&[-tiny, tiny], &dates(2), 2, 1.0, 0.0).expect("scaled downside");
         assert_eq!(output.values[0], 0.0);
         let output =
-            rolling_sortino(&[-tiny, 3.0 * tiny], &dates(2), 2, 1.0, 0.0).expect("scaled ratio");
-        assert!((output.values[0] - 2.0_f64.sqrt()).abs() < 1e-12);
+            rolling_sortino(&[-tiny, 3e-200], &dates(2), 2, 1.0, 0.0).expect("scaled ratio");
+        assert!((output.values[0] - std::f64::consts::SQRT_2).abs() < 1e-12);
 
         let mar = 0.005;
         let returns = [mar - 0.03, mar - 0.01, mar - 1e-18, mar - 1e-18];
@@ -851,14 +855,14 @@ mod tests {
             .expect("small reward relative to MAR");
         // A constant observation below MAR has equal-magnitude reward and
         // downside, however small its difference from the hurdle.
-        assert!((output.values[2] + 252.0_f64.sqrt()).abs() < 1e-12);
+        assert!((output.values[2] + 15.874507866387544).abs() < 1e-12);
     }
 
     #[test]
     fn requested_ratios_survive_unrequested_annual_mean_overflow() {
         let output = rolling_sharpe_prevalidated(&[0.0, 1.0e308], &dates(2), 2, 12.0, 0.0)
             .expect("representable Sharpe");
-        assert!((output.values[0] - 6.0_f64.sqrt()).abs() < 1e-12);
+        assert!((output.values[0] - 2.449489742783178).abs() < 1e-12);
         let constant = rolling_sharpe_prevalidated(&[1.0e308; 2], &dates(2), 2, 12.0, 0.0)
             .expect("genuine zero risk");
         assert_eq!(constant.values[0], f64::INFINITY);
@@ -869,18 +873,12 @@ mod tests {
 
     #[test]
     fn high_offset_and_rebuild_boundary_have_independent_sample_sd() {
-        let center = 1.0e8;
-        let step = 1.0e-3;
-        let returns: Vec<f64> = (0..2100).map(|i| center + (i % 3) as f64 * step).collect();
-        let output = rolling_volatility(&returns, &dates(returns.len()), 3, 1.0).expect("rolling");
-        let a = center;
-        let b = center + step;
-        let c = center + 2.0 * step;
-        let mean_offset = ((b - a) + (c - a)) / 3.0;
-        let expected =
-            ((mean_offset.powi(2) + (b - a - mean_offset).powi(2) + (c - a - mean_offset).powi(2))
-                / 2.0)
-                .sqrt();
+        // Decimal sample SD of the exact binary64 observations.
+        let returns = [100_000_000.0, 100_000_000.001, 100_000_000.002].repeat(700);
+        let output = rolling_volatility(&returns, &dates(2100), 3, 1.0).unwrap();
+        assert_eq!(output.dates, dates(2100)[2..]);
+        assert_eq!(output.values.len(), 2098);
+        let expected = 0.0010000020265579224;
         for value in output.values {
             assert!((value / expected - 1.0).abs() < 1e-10);
         }

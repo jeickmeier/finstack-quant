@@ -373,7 +373,6 @@ mod tests {
     use finstack_quant_core::dates::{Date, DayCount};
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
-    use finstack_quant_core::market_data::traits::Discounting;
     use finstack_quant_core::types::CurveId;
     use time::Month;
 
@@ -417,7 +416,7 @@ mod tests {
             &market,
         )
         .expect("return");
-        assert!((actual - (-5.0 * 0.3 / 120.0)).abs() < 1e-12, "{actual}");
+        assert!((actual + 0.0125).abs() < 1e-12, "{actual}");
     }
 
     #[test]
@@ -485,13 +484,13 @@ mod tests {
         let disc = DiscountCurve::builder(CurveId::new("DISC"))
             .base_date(period_start)
             .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (1.0, (-0.05_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 0.951_229_424_500_714)])
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
             .expect("discount curve");
         let context = MarketContext::new()
-            .insert(disc.clone())
+            .insert(disc)
             .expect("insert market curve");
 
         let dividend = 5.0;
@@ -527,23 +526,10 @@ mod tests {
         .period_return(&inputs, &context)
         .expect("period return without dividend");
 
-        let df_d = disc
-            .df_between_dates(period_start, div_date)
-            .expect("df to ex-date");
-        let df_pe = disc
-            .df_between_dates(period_start, period_end)
-            .expect("df to period end");
-
-        // Δreturn = [−D·df_d/df_pe + D] / S0 — the funding carry of settling
-        // the dividend at period end instead of its ex-date.
-        let expected_delta = dividend * (1.0 - df_d / df_pe) / 100.0;
-        assert!(expected_delta < 0.0, "positive rates ⇒ carry cost");
-        assert!(
-            ((ret_with - ret_without) - expected_delta).abs() < 1e-12,
-            "period-end dividend settlement must bear exactly the funding \
-             carry: got Δ={}, expected {expected_delta}",
-            ret_with - ret_without
-        );
+        // Offline ACT/365F returns at continuous 5% for 181 days.
+        // The USD 5 dividend settles 91 days after the forward drops.
+        assert!((ret_without - 0.0251044609791251).abs() < 5e-13);
+        assert!((ret_with - 0.0244772722396158).abs() < 5e-13);
 
         let mut on_dividend_date = with_div;
         on_dividend_date.dividend_settlement = TrsDividendSettlement::OnDividendDate;
@@ -602,13 +588,7 @@ mod tests {
 
         // Flat zero curve, no dividends: future periods carry zero return and
         // the current period contributes notional * (spot/100 - 1).
-        let expected_diff = trs.notional.amount() * 0.10;
-        assert!(
-            (pv_up.amount() - pv_base.amount() - expected_diff).abs() < 1e-6 * expected_diff.abs(),
-            "spot bump must move the TR leg PV: base={} up={} expected_diff={expected_diff}",
-            pv_base.amount(),
-            pv_up.amount()
-        );
+        assert!((pv_up.amount() - 500_000.0).abs() < 0.5); // 10% of USD 5m.
         // Realized move at base: spot 100 vs fixing 100 => zero return.
         assert!(
             pv_base.amount().abs() < 1e-6,
@@ -626,7 +606,7 @@ mod tests {
 
         let pv = super::pv_total_return_leg(&trs, &flat_market(as_of, 105.0), as_of)
             .expect("pv with initial_level anchor");
-        let expected = trs.notional.amount() * 0.05;
+        let expected = 250_000.0; // 5% of USD 5m.
         assert!(
             (pv.amount() - expected).abs() < 1e-6 * expected,
             "initial_level anchor must yield realized move 5%: got {}",
@@ -695,12 +675,11 @@ mod tests {
         let as_of = date(2025, 1, 1);
         let period_start = date(2025, 1, 1);
         let period_end = date(2026, 1, 1);
-        let r = 0.04_f64;
         let q = 0.05_f64;
         let disc = DiscountCurve::builder("DISC")
             .base_date(as_of)
             .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (2.0, (-r * 2.0).exp())])
+            .knots([(0.0, 1.0), (2.0, 0.923_116_346_386_635_8)])
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
@@ -726,7 +705,7 @@ mod tests {
         .period_return(&inputs, &context)
         .expect("period return");
 
-        let expected = r.exp() - 1.0;
+        let expected = 0.040_810_774_192_388_2; // One year at continuous 4%.
         assert!(
             (total_return - expected).abs() < 1e-12,
             "gross continuous dividend return ({total_return}) must equal funding growth ({expected})"

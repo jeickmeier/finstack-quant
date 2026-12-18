@@ -1902,8 +1902,9 @@ def sharpe(
     Examples
     --------
     >>> from finstack_quant.analytics import sharpe
-    >>> sharpe([0.01, -0.02, 0.015, 0.003], 0.0, 252) > 0
-    True
+    >>> # Sample deviation on the four returns, annualized over 252 days.
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(sharpe([0.01, -0.02, 0.015, 0.003], 0.0, 252), 2.052242472113226, atol=1e-10, rtol=0)
     """
     ...
 
@@ -1941,8 +1942,11 @@ def sortino(
     Examples
     --------
     >>> from finstack_quant.analytics import sortino
-    >>> sortino([0.01, -0.02, 0.015, 0.003], 0.0, 252) > 0
-    True
+    >>> # The four-day downside RMS is 1% with a zero target.
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(
+    ...     sortino([0.01, -0.02, 0.015, 0.003], 0.0, 252), 3.174901573277509, atol=1e-10, rtol=0
+    ... )
     """
     ...
 
@@ -1977,8 +1981,8 @@ def volatility(
     Examples
     --------
     >>> from finstack_quant.analytics import volatility
-    >>> round(volatility([0.01, -0.01, 0.01, -0.01], 252), 4)
-    0.1833
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(volatility([0.01, -0.01, 0.01, -0.01], 252), 0.1833030277982336, atol=1e-10, rtol=0)
     """
     ...
 
@@ -2010,8 +2014,8 @@ def max_drawdown(
     Examples
     --------
     >>> from finstack_quant.analytics import max_drawdown
-    >>> round(max_drawdown([0.10, -0.20, 0.05]), 4)
-    -0.2
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(max_drawdown([0.10, -0.20, 0.05]), -0.2, atol=1e-10, rtol=0)
     """
     ...
 
@@ -2069,8 +2073,8 @@ def multi_factor_greeks(
     --------
     >>> from finstack_quant.analytics import multi_factor_greeks
     >>> fit = multi_factor_greeks([0.01, 0.02, 0.03], [[0.0, 0.01, 0.02]], 12.0, "excess")
-    >>> round(float(fit.betas[0]), 6)
-    1.0
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(fit.betas[0], 1.0, atol=1e-10, rtol=0)
     """
     ...
 

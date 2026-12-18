@@ -1,6 +1,8 @@
 /**
  * Cross-host goldens for the `core` surface bound in both hosts (parity slice P1).
  *
+ * The read-only cross-host snapshot checks serialization and API parity.
+ * Independent Decimal references below check the financial results.
  * Every case is computed by Rust. The same case names, inputs and expected
  * values are asserted by `finstack-quant-py/tests/test_core_wasm_parity.py`
  * against the shared golden `finstack-quant-py/tests/data/core_wasm_parity.json`.
@@ -19,6 +21,13 @@ await init({
 const GOLDEN = JSON.parse(
   readFileSync(
     new URL('../../../finstack-quant-py/tests/data/core_wasm_parity.json', import.meta.url),
+    'utf8'
+  )
+);
+
+const references = JSON.parse(
+  readFileSync(
+    new URL('../../../finstack-quant-py/tests/data/core_independent.json', import.meta.url),
     'utf8'
   )
 );
@@ -320,7 +329,7 @@ const CASES = {
         .build().dates
     ),
   // --- math -----------------------------------------------------------------------
-  symmetric_eigen: () => Array.from(core.symmetricEigen([2.0, 0.0, 0.0, 5.0], 2)[0]).sort(),
+  symmetric_eigen: () => Array.from(core.symmetricEigen([2.0, 0.0, 0.0, 5.0], 2)[0]),
   ledoit_wolf_shrinkage: () => {
     const [covariance, shrinkage] = core.ledoitWolfShrinkage(
       [1.0, 1.0, -1.0, -1.0, 2.0, -2.0, -2.0, 2.0],
@@ -581,6 +590,30 @@ function close(actual, expected, path) {
   }
 }
 
+// The independent fixture records the method used for each family of
+// values. The full cross-host baseline below also checks serialized inputs.
+for (const [name, expected] of Object.entries(references.expected)) {
+  test(`core independent reference: ${name}`, () => close(CASES[name](), expected, name));
+}
+
+test('market context and rating registry preserve the independently quoted inputs', () => {
+  // Continuously compounded 4% discount for one year (Decimal), midpoint
+  // volatility and direct EUR/USD. The credit index contains 125 names.
+  const context = CASES.market_context_queries();
+  close(context.df, 0.9607894391523232, 'market discount');
+  close(context.vol, 0.205, 'market volatility');
+  close(context.converted, [110, 'USD', 1.1, false, true], 'market conversion');
+  close(context.fx_rate, 1.1, 'market FX');
+  close(context.series, 0.0433, 'published series');
+  assert.equal(context.credit_index, 125);
+  assert.equal(context.rolled_base_date, '2025-02-01');
+  // The test-owned S&P-style table puts 77.5 in the A+ band and BBB
+  // ninth in descending order.
+  const rating = CASES.rating_registry();
+  assert.equal(rating.classify, 'A+');
+  assert.equal(rating.level_position, 8);
+});
+
 test('the golden lists exactly these cases', () => {
   assert.deepEqual(Object.keys(GOLDEN).sort(), Object.keys(CASES).sort());
 });
@@ -608,18 +641,24 @@ test('unitless insertPrice rejects non-finite values in Rust (MarketScalar::unit
 });
 
 test('Rate unit views are single binary64 scalings', () => {
-  assert.equal(new core.Rate(0.00625).asBp, 0.00625 * 10_000);
-  assert.equal(new core.Rate(0.0029).asBp, 0.0029 * 10_000);
-  assert.equal(core.Rate.fromPercent(1.1).asDecimal, 1.1 / 100);
-  assert.equal(core.Rate.fromBp(62.5).asDecimal, 62.5 / 10_000);
+  assert.equal(new core.Rate(0.00625).asBp, 62.5);
+  assert.equal(new core.Rate(0.0029).asBp, 28.999999999999996);
+  assert.equal(core.Rate.fromPercent(1.1).asDecimal, 0.011000000000000001);
+  assert.equal(core.Rate.fromBp(62.5).asDecimal, 0.00625);
   // Text quotes are converted exactly before one rounding.
   assert.equal(core.Rate.parse('1.1%').asDecimal, 0.011);
   assert.throws(() => core.Rate.fromBp(Number.MIN_VALUE));
   assert.throws(() => new core.Rate(Number.MAX_VALUE).asPercent);
-  for (const value of [1e-30, -1e-30, 1e-300, Number.MIN_VALUE]) {
+  // Decimal conversion of exact binary64 inputs, rounded once to binary64.
+  for (const [value, bp] of [
+    [1e-30, 1e-26],
+    [-1e-30, -1e-26],
+    [1e-300, 1e-296],
+    [Number.MIN_VALUE, 4.9407e-320],
+  ]) {
     const rate = new core.Rate(value);
     try {
-      assert.equal(rate.asBp, value * 10_000);
+      assert.equal(rate.asBp, bp);
     } finally {
       rate.free();
     }
@@ -926,7 +965,7 @@ test('dated price curves preserve signed knots and year fractions', () => {
   try {
     assert.equal(curve.price('2024-01-01'), -25);
     assert.equal(curve.price('2025-01-01'), 10);
-    assert.equal(curve.price(366 / 365), 10);
+    assert.equal(curve.price(1.0027397260273974), 10);
     assert.throws(
       () =>
         core.PriceCurve.fromDates({
@@ -1023,11 +1062,16 @@ test('hazard market restoration rejects a 10Y risk quote attached to the 5Y sour
 });
 
 test('mean preserves small terms after large values cancel', () => {
-  for (const residual of [1e-20, -1e-12, 4]) {
+  // Exact thirds of the represented residuals after cancellation.
+  for (const [residual, expected] of [
+    [1e-20, 3.3333333333333333e-21],
+    [-1e-12, -3.3333333333333334e-13],
+    [4, 1.3333333333333333],
+  ]) {
     for (const large of [1e308, -1e308]) {
-      assert.equal(core.mean([large, -large, residual]), residual / 3);
-      assert.equal(core.mean([large, residual, -large]), residual / 3);
-      assert.equal(core.mean(new Float64Array([residual, large, -large])), residual / 3);
+      assert.equal(core.mean([large, -large, residual]), expected);
+      assert.equal(core.mean([large, residual, -large]), expected);
+      assert.equal(core.mean(new Float64Array([residual, large, -large])), expected);
     }
   }
   assert.equal(core.mean([1e308, 1e308]), 1e308);
@@ -1059,9 +1103,11 @@ test('OLS fits a non-square predictor panel in observation order', () => {
 });
 
 test('OLS rejects unrepresentable perfect fits in both scaling directions', () => {
-  for (const exponent of [600, -600]) {
-    const x = 2 ** exponent;
-    const y = 2 ** -exponent;
+  // Binary64 powers of two with exponents 600 and -600.
+  for (const [x, y] of [
+    [4.149515568880993e180, 2.409919865102884e-181],
+    [2.409919865102884e-181, 4.149515568880993e180],
+  ]) {
     assert.throws(() => core.ols([[x], [-x]], [y, -y], false), kind('computation', /represent/));
   }
 });
@@ -1082,7 +1128,7 @@ test('dated hazard and inflation curves preserve distinct origins and quote unit
     'flat'
   );
   try {
-    assert.ok(Math.abs(hazard.sp(pillar) - Math.exp((-0.02 * 366) / 365)) < 1e-14);
+    assert.ok(Math.abs(hazard.sp(pillar) - 0.9801449652618764) < 1e-14);
     assert.ok(Math.abs(inflation.cpi(pillar) - 306) < 1e-12);
     assert.throws(() =>
       core.HazardCurve.fromDates('ABC', origin, [[origin, 0.02]], 'act_365f', 0.4)
@@ -1114,11 +1160,18 @@ test('symmetricEigen rejects non-finite output and preserves representable eigen
     () => core.symmetricEigen([1e308, 9e307, 9e307, 1e308], 2),
     kind('computation', /non-finite eigenvalue/)
   );
-  for (const scale of [1e-300, 1, 1e307]) {
-    const [values, vectors] = core.symmetricEigen([scale, 0.9 * scale, 0.9 * scale, scale], 2);
-    const normalized = Array.from(values, (value) => value / scale).sort((a, b) => a - b);
-    assert.ok(Math.abs(normalized[0] - 0.1) < 1e-14);
-    assert.ok(Math.abs(normalized[1] - 1.9) < 1e-14);
+  // Equal diagonals and a symmetric off-diagonal give the sum and
+  // difference eigenvalues. Absolute bounds preserve 1e-14 of matrix scale.
+  for (const [matrix, small, large, tolerance] of [
+    [[1e-300, 9e-301, 9e-301, 1e-300], 1e-301, 1.9e-300, 1e-314],
+    [[1, 0.9, 0.9, 1], 0.1, 1.9, 1e-14],
+    [[1e307, 9e306, 9e306, 1e307], 1e306, 1.9e307, 1e293],
+  ]) {
+    const [values, vectors] = core.symmetricEigen(matrix, 2);
+    assert.equal(values.length, 2);
+    for (const expected of [small, large]) {
+      assert.ok(values.some((value) => Math.abs(value - expected) < tolerance));
+    }
     assert.ok(Array.from(vectors).every(Number.isFinite));
   }
 });
@@ -1128,9 +1181,15 @@ test('flat discount and projection curves reject boolean rates without restricti
     for (const rate of [true, false]) {
       assert.throws(() => Curve.flat('D', '2025-01-01', rate, 'act_365f'), kind('invalid_type'));
     }
-    for (const rate of [-0.01, 0, 0.04, 2]) {
+    // Independent one-year factors at flat continuous rates, 60-digit Decimal.
+    for (const [rate, expected] of [
+      [-0.01, 1.010050167084168],
+      [0, 1],
+      [0.04, 0.9607894391523232],
+      [2, 0.1353352832366127],
+    ]) {
       const curve = Curve.flat('D', '2025-01-01', rate, 'act_365f');
-      assert.ok(Math.abs(curve.df(1) / Math.exp(-rate) - 1) < 1e-14);
+      assert.ok(Math.abs(curve.df(1) - expected) < 1e-14 * expected);
     }
   }
 });

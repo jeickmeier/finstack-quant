@@ -34,7 +34,13 @@ test('Cox pool pricing distinguishes annual intensities above one', () => {
   });
   Object.assign(spec.pool.assets[0], { maturity, rate: 0 });
   Object.assign(spec.tranches.tranches[0], { maturity, coupon: { fixed: { rate: 0 } } });
-  for (const baseHazard of [1, 2, 12]) {
+  // Exponential survival at 1/12 year on USD 100m face, calculated offline.
+  // USD 0.0001 is one trillionth of face.
+  for (const [baseHazard, expected] of [
+    [1, 7995558.537067675],
+    [2, 15351827.510938592],
+    [12, 63212055.882855766],
+  ]) {
     spec.stochastic_default_spec = {
       model: 'intensity_process',
       base_hazard: baseHazard,
@@ -45,12 +51,8 @@ test('Cox pool pricing distinguishes annual intensities above one', () => {
     };
     const deal = valuations.instruments.StructuredCredit.fromJson(JSON.stringify(f.instrument));
     try {
-      const lossFraction =
-        Number(deal.priceStochastic(f.market, f.as_of, 8, true).expected_loss.amount) / 100_000_000;
-      assert.ok(
-        Math.abs(lossFraction + Math.expm1(-baseHazard / 12)) < 1e-12,
-        `Cox loss at ${baseHazard}`
-      );
+      const loss = Number(deal.priceStochastic(f.market, f.as_of, 8, true).expected_loss.amount);
+      assert.ok(Math.abs(loss - expected) < 1e-4, `Cox loss at ${baseHazard}`);
     } finally {
       deal.free();
     }
@@ -157,13 +159,17 @@ test('clean and dirty targets share coupon-crossing settlement', () => {
     'discounting',
     ['accrued', 'clean_price', 'dirty_price', 'clean_price_pct', 'dirty_price_pct']
   );
-  const accrued = (100_000_000 * 0.06 * 44) / 360;
+  // Offline ACT/360 quarterly coupons on USD 100m, 44 days accrued.
+  // QuantLib 1.43 NYSE Following payment dates discounted from 15 May
+  // on a flat ACT/365F 3% curve. CS01 is the +1bp spread change.
+  const accrued = 733333.3333333333;
+  const clean = 125.60037000793791;
+  const dirty = 126333703.34127124;
   assert.ok(Math.abs(result.measures.accrued - accrued) < 1e-6);
-  const clean = result.measures.clean_price_pct;
-  const dirty = result.measures.dirty_price;
-  assert.ok(Math.abs(result.measures.clean_price - clean * 1_000_000) < 1e-6);
-  assert.ok(Math.abs(result.measures.dirty_price_pct - dirty / 1_000_000) < 1e-10);
-  assert.ok(Math.abs(clean * 1_000_000 + accrued - dirty) < 1e-6);
+  assert.ok(Math.abs(result.measures.clean_price - 125600370.00793791) < 1e-6);
+  assert.ok(Math.abs(result.measures.dirty_price - dirty) < 1e-6);
+  assert.ok(Math.abs(result.measures.clean_price_pct - clean) < 1e-12);
+  assert.ok(Math.abs(result.measures.dirty_price_pct - 126.33370334127125) < 1e-10);
   const id = spec.tranches.tranches[0].id;
   const deal = valuations.instruments.StructuredCredit.fromJson(JSON.stringify(f.instrument));
   try {
@@ -175,7 +181,8 @@ test('clean and dirty targets share coupon-crossing settlement', () => {
       clean
     );
     assert.ok(Math.abs(metrics.z_spread_bp) < 1e-6);
-    assert.ok(Math.abs(metrics.spread_duration + metrics.cs01 / (dirty * 1e-4)) < 1e-10);
+    assert.ok(Math.abs(metrics.cs01 + 96085.49944742024) < 1e-6);
+    assert.ok(Math.abs(metrics.spread_duration - 7.605690081597949) < 1e-10);
     assert.ok(Math.abs(metrics.accrued - accrued) < 1e-6);
     assert.equal(typeof metrics.ytm, 'number');
     assert.equal(metrics.metrics, undefined);
@@ -242,9 +249,8 @@ test('clean and dirty targets share coupon-crossing settlement', () => {
       ['z_spread', 'cs01', 'spread_duration']
     );
     assert.ok(Math.abs(priced.measures.z_spread) < 1e-8);
-    assert.ok(
-      Math.abs(priced.measures.spread_duration + priced.measures.cs01 / (dirty * 1e-4)) < 1e-10
-    );
+    assert.ok(Math.abs(priced.measures.cs01 + 96085.49944742024) < 1e-6);
+    assert.ok(Math.abs(priced.measures.spread_duration - 7.605690081597949) < 1e-10);
   }
 });
 

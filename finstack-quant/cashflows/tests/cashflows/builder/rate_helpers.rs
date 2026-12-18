@@ -1,11 +1,14 @@
 //! Floating rate projections, fixing policy, gearing, caps and floors.
+//!
+//! Forward controls use independently tabulated simple returns from continuous
+//! deposits. A 1e-14 absolute rate budget covers factor and basis rounding.
 
 use finstack_quant_cashflows::builder::{
     FloatingRateParams, FloatingRateSpec, OvernightIndexConstraintApplication,
     calculate_floating_rate, observed_index_fixing, project_floating_rate, project_index_rate,
 };
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::{Date, DateExt, DayCount, DayCountContext};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
@@ -32,16 +35,17 @@ fn index_fixing_policy_requires_history_and_ignores_future_observations() {
         finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
     )
     .expect("no historical or valuation-day observation");
+    for history in [None, Some(&incomplete)] {
+        assert!(matches!(
+            observed_index_fixing(past, history, "TEST", as_of, false),
+            Err(finstack_quant_core::Error::Validation(_))
+        ));
+    }
+    assert_eq!(
+        observed_index_fixing(past, Some(&complete), "TEST", as_of, false).unwrap(),
+        Some(0.041)
+    );
     for history in [None, Some(&incomplete), Some(&complete)] {
-        let past_result = observed_index_fixing(past, history, "TEST", as_of, false);
-        if history.is_some_and(|series| series.get_value_exact(past).is_ok()) {
-            assert_eq!(past_result.expect("recorded fixing"), Some(0.041));
-        } else {
-            assert!(matches!(
-                past_result,
-                Err(finstack_quant_core::Error::Validation(_))
-            ));
-        }
         assert_eq!(
             observed_index_fixing(as_of, history, "TEST", as_of, false).expect("same-day policy"),
             None,
@@ -61,11 +65,9 @@ fn project_floating_rate_from_market(
     market: &MarketContext,
 ) -> Result<f64> {
     let fwd = market.get_forward(forward_curve_id)?;
-    // Fixtures project a quarterly ACT/360 coupon; parameter constraints
-    // are quoted on that contractual basis.
-    let period_end = reset_date.add_months(3)?;
-    let accrual =
-        DayCount::Act360.year_fraction(reset_date, period_end, DayCountContext::default())?;
+    // Jan 15 to Apr 15, 2025 is a 90-day ACT/360 quarter.
+    let period_end = Date::from_calendar_date(2025, Month::April, 15).unwrap();
+    let accrual = 0.25;
     project_floating_rate(fwd.as_ref(), params, reset_date, period_end, accrual)
 }
 
@@ -97,7 +99,8 @@ fn test_project_floating_rate_no_floor_no_cap() {
     let rate = project_floating_rate_from_market(reset, "USD-SOFR-3M", &params, &market)
         .expect("Rate projection should succeed in test");
 
-    assert!(rate > 0.04 && rate < 0.06, "Rate should be ~5%: {}", rate);
+    // The first log-linear segment has a 3.5% continuous slope.
+    assert!((rate - 0.055153572593264935).abs() < 1e-14);
 }
 
 #[test]
@@ -120,7 +123,7 @@ fn test_project_floating_rate_with_floor() {
 
     // Floor lifts index to 1%, plus 1% spread = 2%
     assert!(
-        (rate - 0.02).abs() < 0.001,
+        (rate - 0.02).abs() < 1e-14,
         "Rate should be ~2% (floor + spread): {}",
         rate
     );
@@ -146,7 +149,7 @@ fn test_project_floating_rate_with_cap() {
 
     // 8% index + 2% spread = 10%, capped at 5%
     assert!(
-        (rate - 0.05).abs() < 0.001,
+        (rate - 0.05).abs() < 1e-14,
         "Rate should be capped at 5%: {}",
         rate
     );
@@ -172,7 +175,7 @@ fn test_floor_applied_before_spread() {
 
     // Floor lifts index from 0.01% to 1%, then add 1% spread = 2%
     assert!(
-        (rate - 0.02).abs() < 0.001,
+        (rate - 0.02).abs() < 1e-14,
         "Rate should be 2% (floored index + spread): {}",
         rate
     );
@@ -199,7 +202,7 @@ fn test_cap_applied_after_gearing() {
 
     // (3% index + 1% spread) * 2 = 8%, capped at 6%
     assert!(
-        (rate - 0.06).abs() < 0.001,
+        (rate - 0.06).abs() < 1e-14,
         "Rate should be capped at 6% after gearing: {}",
         rate
     );
@@ -223,12 +226,8 @@ fn test_gearing_multiplies_all_in_rate() {
     let rate = project_floating_rate_from_market(reset, "TEST-INDEX", &params, &market)
         .expect("Rate projection should succeed in test");
 
-    // (2% + 1%) * 1.5 = 4.5%
-    assert!(
-        (rate - 0.045).abs() < 0.001,
-        "Rate should be 4.5% with gearing: {}",
-        rate
-    );
+    // 2% continuous deposit plus 100 bp, both geared.
+    assert!((rate - 0.04507512515640638).abs() < 1e-14);
 }
 
 #[test]
@@ -242,16 +241,12 @@ fn test_direct_curve_projection() {
         spread_bp: 150.0,
         ..Default::default()
     }; // 150 bp
-    let period_end = reset.add_months(3).expect("quarter end");
-    let accrual = (period_end - reset).whole_days() as f64 / 360.0;
+    let period_end = Date::from_calendar_date(2025, Month::April, 15).unwrap();
+    let accrual = 0.25;
     let rate = project_floating_rate(&fwd_curve, &params, reset, period_end, accrual)
         .expect("Rate projection should succeed in test");
 
-    assert!(
-        rate > 0.03 && rate < 0.06,
-        "Rate should be reasonable: {}",
-        rate
-    );
+    assert!((rate - 0.045112781778135755).abs() < 1e-14);
 }
 
 #[test]
@@ -270,30 +265,28 @@ fn term_projection_projects_factor_growth_over_contractual_period() {
     )
     .expect("ForwardCurve should build with valid test data");
     let params = FloatingRateParams::default();
-    let accrual = (period_end - reset).whole_days() as f64 / 360.0;
-    let expected = fwd_curve
+    let accrual = 0.25277777777777777;
+    let direct = fwd_curve
         .rate_between_dates(reset, period_end, accrual)
         .expect("factor interval rate");
 
     let projected = project_floating_rate(&fwd_curve, &params, reset, period_end, accrual)
         .expect("term projection should succeed");
 
-    assert!((projected - expected).abs() < 1e-14);
+    // 91-day return along a log-linear factor curve with 5% slope.
+    assert!((projected - 0.05031730761830316).abs() < 1e-14);
+    assert!((projected - direct).abs() < 1e-14);
 }
 
 #[test]
 fn term_projection_converts_curve_basis_before_coupon_constraints() {
     let reset = Date::from_calendar_date(2025, Month::April, 2).expect("reset");
     let period_end = Date::from_calendar_date(2025, Month::July, 2).expect("period end");
-    let days = (period_end - reset).whole_days() as f64;
-    let t_period = days / 365.0;
-    let simple_365_cont_equiv = (0.04 * t_period).ln_1p() / t_period;
-    let fwd = ForwardCurve::flat("USD-TERM", reset, simple_365_cont_equiv, DayCount::Act365F)
-        .expect("curve");
-    let accrual = days / 360.0;
+    let fwd = ForwardCurve::flat("USD-TERM", reset, 0.04, DayCount::Act365F).expect("curve");
+    let accrual = 0.25277777777777777;
     let index =
         project_index_rate(&fwd, reset, period_end, accrual).expect("contractual index rate");
-    assert!((index - 0.04 * 360.0 / 365.0).abs() < 1e-14);
+    assert!((index - 0.039649430199259914).abs() < 1e-14);
 
     // The contractual 3.98% floor binds after converting the 4% curve quote.
     let params = FloatingRateParams {
@@ -304,7 +297,7 @@ fn term_projection_converts_curve_basis_before_coupon_constraints() {
     };
     let all_in = project_floating_rate(&fwd, &params, reset, period_end, accrual)
         .expect("floored contractual coupon");
-    assert!((all_in - (0.0398 + 0.01) * 1.5).abs() < 1e-14);
+    assert!((all_in - 0.0747).abs() < 1e-14);
 }
 
 #[test]
@@ -345,21 +338,15 @@ fn test_standard_vs_affine_difference() {
     let rate_standard = calculate_floating_rate(0.03, &standard);
     let rate_affine = calculate_floating_rate(0.03, &affine);
     assert!(
-        (rate_standard - 0.08).abs() < 0.0001,
+        (rate_standard - 0.08).abs() < 1e-14,
         "Expected (3% + 1%) × 2 = 8%, got {rate_standard}"
     );
     assert!(
-        (rate_affine - 0.07).abs() < 0.0001,
+        (rate_affine - 0.07).abs() < 1e-14,
         "Expected (3% × 2) + 1% = 7%, got {rate_affine}"
     );
 
-    // Standard is higher by exactly Spread * (Gearing - 1) = 1%
-    let diff = rate_standard - rate_affine;
-    assert!(
-        (diff - 0.01).abs() < 0.0001,
-        "Difference should be 1%, got {}",
-        diff
-    );
+    assert!(rate_standard > rate_affine);
 }
 
 #[test]
@@ -432,8 +419,8 @@ fn test_projection_fails_on_invalid_params() {
         ..Default::default()
     };
 
-    let period_end = reset.add_months(3).expect("quarter end");
-    let accrual = (period_end - reset).whole_days() as f64 / 360.0;
+    let period_end = Date::from_calendar_date(2025, Month::April, 15).unwrap();
+    let accrual = 0.25;
     let result = project_floating_rate(&fwd_curve, &params, reset, period_end, accrual);
     assert!(result.is_err(), "Should fail with contradictory floor/cap");
 }

@@ -71,11 +71,11 @@ def _analytics(calls: _Calls) -> None:
 
 
 def _attribution(calls: _Calls) -> None:
-    from tests.test_attribution_entry import AS_OF_T0, AS_OF_T1, _bond_json, _market
+    from tests.test_attribution_entry import AS_OF_T0, AS_OF_T1, CLOSING_KNOTS, _bond_json, _market
 
     from finstack_quant import attribution as attr
 
-    m0, m1 = _market(AS_OF_T0), _market(AS_OF_T1, 0.002)
+    m0, m1 = _market(AS_OF_T0), _market(AS_OF_T1, CLOSING_KNOTS)
     inputs = attr.AttributionInputs(market_t0=m0, market_t1=m1, as_of_t0=AS_OF_T0, as_of_t1=AS_OF_T1, method="parallel")
     bond = _bond_json()
     pnl = calls(attr.attribute_pnl, bond, inputs)

@@ -201,10 +201,13 @@ test('waterfall validation requires funded prepayment and sweep priorities', () 
   );
 });
 
-for (const [name, side, fixedRate, forwardRate] of [
-  ['receive with negative floating', 'receive', '0.01', -0.01],
-  ['receive with zero fixed', 'receive', '0', -0.01],
-  ['pay with negative fixed', 'pay', '-0.01', 0.01],
+// ACT/360 projection factors for 1.25y at ±1% continuous. Only the July
+// fixed coupon and the first three floating coupons pay inside calendar 2025.
+// Index day counts 91, 91, 92 and contract accrual days 90, 91, 92.
+for (const [name, side, fixedRate, discount, receipt] of [
+  ['receive with negative floating', 'receive', '0.01', 1.0125784515406344, 1.2573721479570474],
+  ['receive with zero fixed', 'receive', '0', 1.0125784515406344, 0.7573721479570475],
+  ['pay with negative fixed', 'pay', '-0.01', 0.9875778004938814, 1.2592961459027867],
 ]) {
   test(`swap receipts: ${name}`, () => {
     const fixture = JSON.parse(
@@ -214,10 +217,10 @@ for (const [name, side, fixedRate, forwardRate] of [
     swap.side = side;
     swap.fixed_leg.rate = fixedRate;
     const forward = fixture.market.curves.find((curve) => curve.type === 'forward');
-    forward.knot_points = forward.knot_points.map(([time]) => [
-      time,
-      Math.exp(-forwardRate * time),
-    ]);
+    forward.knot_points = [
+      [0, 1],
+      [1.25, discount],
+    ];
     const result = evaluateModelWithMarket(
       JSON.stringify(fixture.model),
       JSON.stringify(fixture.market),
@@ -229,8 +232,8 @@ for (const [name, side, fixedRate, forwardRate] of [
     for (const key of ['principal_payment', 'debt_balance', 'accrued_interest']) {
       assert.equal(Number(flow[key].amount), 0);
     }
-    assert.ok(income > 0);
-    assert.equal(statements.statementResultGet(result, 'income', '2025'), income);
+    assert.ok(Math.abs(income - receipt) < 1e-12, name);
+    assert.ok(Math.abs(statements.statementResultGet(result, 'income', '2025') - receipt) < 1e-12);
   });
 }
 

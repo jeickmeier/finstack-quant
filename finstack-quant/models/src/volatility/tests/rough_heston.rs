@@ -1,4 +1,11 @@
+//! Independent fractional references use El Euch–Rosenbaum with flat forward
+//! variance, integrating the Riccati forcing on 2,048 product-integration steps.
+//! A 96-point Gauss–Legendre rule after a tangent substitution covers the Lewis
+//! half-line. The 512/1,024/2,048 refinements agree well within the supplied
+//! 0.001 absolute pricing budget. Limit prices use QuantLib blackFormula and
+//! AnalyticHestonEngine (160-point Gauss–Laguerre).
 use super::*;
+
 fn price(
     params: &RoughHestonFourierParams,
     spot: f64,
@@ -32,16 +39,11 @@ fn implicit_riccati_is_finite_across_stiff_lewis_contour() {
 }
 
 #[test]
-fn stiff_rough_heston_price_matches_refined_native_solver() {
+fn stiff_rough_heston_price_matches_fractional_reference() {
     let params = RoughHestonFourierParams::new(0.04, 10.0, 0.04, 0.3, -0.7, 0.1)
         .expect("valid stiff parameters");
     let price = price(&params, 100.0, 100.0, 0.0, 0.0, 10.0, true);
-    let refined = 100.0 - 100.0 * params.lewis_grid(10.0, 0.0, 1600, 16, 256.0).unwrap().0 / PI;
-    assert!(price > 20.0 && price < 30.0, "stiff ATM call: {price}");
-    assert!(
-        (price - refined).abs() < 1e-3,
-        "price={price}, refined={refined}"
-    );
+    assert!((price - 24.68575113).abs() < 1e-3, "stiff ATM call {price}");
 }
 
 #[test]
@@ -49,15 +51,18 @@ fn deterministic_variance_limit_matches_gaussian_characteristic_and_black_price(
     let params = RoughHestonFourierParams::new(0.04, 10.0, 0.04, 1e-8, 0.0, 0.1)
         .expect("valid deterministic limit");
     let frequency = Complex64::new(1.0, 0.0);
-    let actual = params.char_func(frequency, 0.0, 0.0, 10.0);
-    let gaussian =
-        (-0.5 * 0.04 * 10.0 * (frequency * frequency + Complex64::i() * frequency)).exp();
+    let solver = FractionalRiccatiSolver::new(0.1, 10.0, 6400).unwrap();
+    let actual = params
+        .demeaned_char_func_with_scratch(&solver, frequency, &mut Vec::new(), &mut Vec::new())
+        .unwrap();
+    // Gaussian characteristic function at integrated variance 0.4.
+    let gaussian = Complex64::new(0.8024106473425202, -0.16265669081533915);
     assert!(
         (actual - gaussian).norm() < 2e-6,
         "actual={actual}, gaussian={gaussian}"
     );
     let price = price(&params, 100.0, 100.0, 0.0, 0.0, 10.0, true);
-    let black = crate::closed_form::black_call(100.0, 100.0, 0.2, 10.0);
+    let black = 24.817036595415075;
     assert!((price - black).abs() < 1e-4, "rough={price}, Black={black}");
 }
 
@@ -222,11 +227,8 @@ fn fractional_integral_constant_trajectory() {
     let c = Complex64::new(0.7, -0.3);
     let traj = vec![c; 201];
 
-    let alpha = hurst + 0.5;
-    let expected = c * t.powf(1.0 - alpha)
-        / ln_gamma(2.0 - alpha)
-            .expect("positive Gamma argument")
-            .exp();
+    // Constant-trajectory integral at order 0.4, evaluated with math.gamma.
+    let expected = Complex64::new(0.9278585461583052, -0.39765366263927365);
     let actual = solver.fractional_integral_d(&traj);
     assert!(
         (actual - expected).norm() < 1e-12,
@@ -235,69 +237,42 @@ fn fractional_integral_constant_trajectory() {
 }
 
 #[test]
-fn char_func_at_zero() {
-    let params = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 0.3, -0.7, 0.1).expect("valid");
-    let phi_0 = params.char_func(Complex64::new(0.0, 0.0), 0.05, 0.0, 1.0);
-    // φ(0) = 1 for characteristic functions
-    assert!(
-        (phi_0.re - 1.0).abs() < 1e-6,
-        "φ(0) should be ~1, got {phi_0}"
-    );
-    assert!(phi_0.im.abs() < 1e-6, "Im(φ(0)) should be ~0, got {phi_0}");
-}
-
-#[test]
-fn char_func_real_frequency_converges_to_refined_solution() {
-    let params = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 0.3, -0.7, 0.1)
-        .expect("valid ordinary parameters");
-    let frequency = Complex64::new(10.0, 0.0);
-    let actual = params.char_func(frequency, 0.05, 0.0, 1.0);
-    let solver = FractionalRiccatiSolver::new(0.1, 1.0, 6400).expect("valid Riccati grid");
-    let refined = params
-        .demeaned_char_func(&solver, frequency)
-        .expect("refined characteristic function")
-        * (Complex64::i() * frequency * 0.05).exp();
-    assert!(actual.is_finite());
-    assert!(
-        (actual - refined).norm() < CHARACTERISTIC_TOLERANCE,
-        "actual={actual}, refined={refined}"
-    );
-}
-
-#[test]
-fn char_func_bounded() {
-    let params = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 0.3, -0.7, 0.1).expect("valid");
-    for u_re in [0.1, 1.0, 5.0, 10.0, 20.0] {
-        let phi = params.char_func(Complex64::new(u_re, 0.0), 0.05, 0.0, 1.0);
-        // Allow small numerical overshoot from the Adams scheme
+fn demeaned_characteristic_function_matches_independent_fractional_grid() {
+    let params = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 0.3, -0.7, 0.1).unwrap();
+    let solver = FractionalRiccatiSolver::new(0.1, 1.0, 6400).unwrap();
+    let mut d = Vec::new();
+    let mut f = Vec::new();
+    // The normalized transform at zero and -i is exactly one. Nonzero
+    // frequencies allow 1e-6 for discretization across the two meshes.
+    for (re, im, expected_re, expected_im, tolerance) in [
+        (0.0, 0.0, 1.0, 0.0, 1e-12),
+        (0.0, -1.0, 1.0, 0.0, 1e-10),
+        (0.1, 0.0, 0.99978472, -0.00199811, 1e-6),
+        (1.0, 0.0, 0.97886814, -0.01816171, 1e-6),
+        (5.0, 0.0, 0.62871986, 0.02856640, 1e-6),
+        (10.0, 0.0, 0.19942361, 0.12623094, 1e-6),
+        (20.0, 0.0, -0.01771383, 0.01319976, 1e-6),
+    ] {
+        let u = Complex64::new(re, im);
+        let phi = params
+            .demeaned_char_func_with_scratch(&solver, u, &mut d, &mut f)
+            .unwrap();
+        assert!(phi.norm() <= 1.0);
         assert!(
-            phi.norm() <= 1.0 + 1e-2,
-            "|φ({u_re})| should be ≤ 1 (within tolerance), got {:.6}",
-            phi.norm()
+            (phi - Complex64::new(expected_re, expected_im)).norm() < tolerance,
+            "u={u} phi={phi}"
         );
     }
-}
-
-/// Regression: φ(−i, T) = E[S_T/S_0] = e^{(r−q)T} (martingale
-/// property of the discounted spot). With the correct Riccati constant
-/// term D(−i, ·) ≡ 0 so this holds essentially exactly.
-#[test]
-fn char_func_martingale_property() {
-    let params = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 0.3, -0.7, 0.1).expect("valid");
-    let r = 0.05;
-    let q = 0.02;
-    let t = 1.0;
-    let phi = params.char_func(Complex64::new(0.0, -1.0), r, q, t);
-    let expected = ((r - q) * t).exp();
     assert!(
-        (phi.re - expected).abs() < 1e-10 && phi.im.abs() < 1e-10,
-        "φ(−i) should equal e^{{(r−q)T}} = {expected}, got {phi}"
+        params
+            .demeaned_char_func_with_scratch(&solver, Complex64::new(f64::NAN, 0.0), &mut d, &mut f)
+            .is_err()
     );
 }
 
 #[test]
 #[ignore = "slow: covered by mise run rust-test --slow"]
-fn put_call_parity() {
+fn discounted_call_and_put_match_fractional_reference() {
     let params = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 0.3, -0.7, 0.1).expect("valid");
     let s = 100.0;
     let k = 100.0;
@@ -308,22 +283,26 @@ fn put_call_parity() {
     let call = price(&params, s, k, r, q, t, true);
     let put = price(&params, s, k, r, q, t, false);
 
-    let lhs = call - put;
-    let rhs = s * (-q * t).exp() - k * (-r * t).exp();
-
-    assert!(
-        (lhs - rhs).abs() < 0.05,
-        "Put-call parity violated: C−P = {lhs:.6}, Se^{{-qT}} − Ke^{{-rT}} = {rhs:.6}"
-    );
+    assert!((call - 9.02609056).abs() < 1e-3);
+    assert!((put - 6.12916568).abs() < 1e-3);
 }
 
 #[test]
 #[ignore = "slow: covered by mise run rust-test --slow"]
 fn strike_grid_preserves_price_bounds_and_ordering() {
     let params = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 0.3, -0.7, 0.1).expect("valid");
-    let prices = [80.0, 90.0, 100.0, 110.0, 120.0].map(|k| {
+    let prices = [
+        (80.0, 25.05996761, 1.15832157),
+        (90.0, 17.07240101, 2.68304922),
+        (100.0, 10.36502547, 5.48796792),
+        (110.0, 5.38249313, 10.01772983),
+        (120.0, 2.28404893, 16.43157987),
+    ]
+    .map(|(k, expected_call, expected_put)| {
         let call = price(&params, 100.0, k, 0.05, 0.0, 1.0, true);
         let put = price(&params, 100.0, k, 0.05, 0.0, 1.0, false);
+        assert!((call - expected_call).abs() < 1e-3, "K={k} call {call}");
+        assert!((put - expected_put).abs() < 1e-3, "K={k} put {put}");
         assert!(call >= 0.0, "Negative call for K={k}: {call}");
         assert!(put >= 0.0, "Negative put for K={k}: {put}");
         (call, put)
@@ -337,6 +316,7 @@ fn strike_grid_preserves_price_bounds_and_ordering() {
     assert!(atm > otm, "ATM > OTM: {atm:.4} vs {otm:.4}");
 
     let short = price(&params, 100.0, 100.0, 0.05, 0.0, 0.25, true);
+    assert!((short - 4.46051793).abs() < 1e-3);
     assert!(
         atm > short,
         "Longer maturity should have higher ATM call: short={short:.4}, long={atm:.4}"
@@ -364,57 +344,29 @@ fn expired_option() {
 #[test]
 #[ignore = "slow: covered by mise run rust-test --slow"]
 fn bs_limit_call_prices_across_moneyness() {
-    let vol = 0.2;
-    let params =
-        RoughHestonFourierParams::new(vol * vol, 2.0, vol * vol, 1e-3, 0.0, 0.1).expect("valid");
-    let spot: f64 = 100.0;
-    let r: f64 = 0.05;
-    let q: f64 = 0.0;
-    let t: f64 = 1.0;
-    let forward = spot * ((r - q) * t).exp();
-    let df = (-r * t).exp();
-
-    // Bound both absolute and relative error in the deterministic-variance
-    // limit. The pre-fix pricer was off by 10-40% here; the implicit time
-    // solver and origin-resolved Fourier grid also remove its later bias.
-    for &strike in &[80.0, 100.0, 120.0] {
-        let rough = price(&params, spot, strike, r, q, t, true);
-        let bs = df * crate::closed_form::black_call(forward, strike, vol, t);
-        let abs_err = (rough - bs).abs();
-        let rel = abs_err / bs;
-        assert!(
-            abs_err < 1e-2 && rel < 2e-2,
-            "σ→0 rough Heston call (K={strike}) must match Black-Scholes: \
-             rough={rough:.6}, bs={bs:.6}, abs={abs_err:.2e}, rel={rel:.2e}"
-        );
+    let params = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 1e-3, 0.0, 0.1).unwrap();
+    // One cent covers the finite vol-of-vol approximation to the Black limit.
+    for (strike, expected) in [
+        (80.0, 24.58883544392776),
+        (100.0, 10.450583572185577),
+        (120.0, 3.2474774165608165),
+    ] {
+        let call = price(&params, 100.0, strike, 0.05, 0.0, 1.0, true);
+        assert!((call - expected).abs() < 1e-2, "K={strike} call {call}");
     }
 }
 
-/// Direct put pricing against the same Black-Scholes limit — guards the
-/// put leg independently rather than only through put-call parity.
 #[test]
 #[ignore = "slow: covered by mise run rust-test --slow"]
 fn bs_limit_put_prices_across_moneyness() {
-    let vol = 0.2;
-    let params =
-        RoughHestonFourierParams::new(vol * vol, 2.0, vol * vol, 1e-3, 0.0, 0.1).expect("valid");
-    let spot: f64 = 100.0;
-    let r: f64 = 0.05;
-    let q: f64 = 0.0;
-    let t: f64 = 1.0;
-    let forward = spot * ((r - q) * t).exp();
-    let df = (-r * t).exp();
-
-    for &strike in &[80.0, 100.0, 120.0] {
-        let rough = price(&params, spot, strike, r, q, t, false);
-        let bs = df * crate::closed_form::black_put(forward, strike, vol, t);
-        let abs_err = (rough - bs).abs();
-        let rel = abs_err / bs;
-        assert!(
-            abs_err < 1e-2 && rel < 2e-2,
-            "σ→0 rough Heston put (K={strike}) must match Black-Scholes: \
-             rough={rough:.6}, bs={bs:.6}, abs={abs_err:.2e}, rel={rel:.2e}"
-        );
+    let params = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 1e-3, 0.0, 0.1).unwrap();
+    for (strike, expected) in [
+        (80.0, 0.6871894039848733),
+        (100.0, 5.573526022256966),
+        (120.0, 17.395008356646496),
+    ] {
+        let put = price(&params, 100.0, strike, 0.05, 0.0, 1.0, false);
+        assert!((put - expected).abs() < 1e-2, "K={strike} put {put}");
     }
 }
 
@@ -435,40 +387,18 @@ fn matches_standard_heston_near_h_half_across_moneyness() {
     let rho = -0.5;
 
     let rough = RoughHestonFourierParams::new(v0, kappa, theta, sigma, rho, 0.499).expect("valid");
-    let standard =
-        crate::volatility::heston::HestonParams::new(v0, kappa, theta, sigma, rho).expect("valid");
-
-    let spot = 100.0;
-    let r = 0.05;
-    let q = 0.0;
-    let t = 1.0;
-
-    for &strike in &[80.0, 90.0, 100.0, 110.0, 120.0] {
-        let rough_price = price(&rough, spot, strike, r, q, t, true);
-        let heston_price = {
-            let dynamics = &crate::monte_carlo::process::heston::HestonProcessParams {
-                r,
-                q,
-                model: standard,
-            };
-            crate::closed_form::heston_price(
-                &crate::types::OptionContractParams {
-                    spot,
-                    strike,
-                    rate: dynamics.r,
-                    dividend_yield: dynamics.q,
-                    time_to_expiry: t,
-                    option_type: crate::types::OptionType::Call,
-                },
-                &dynamics.model,
-            )
-        }
-        .expect("checked Heston price");
-        let rel_diff = (rough_price - heston_price).abs() / heston_price;
+    // Retain the 0.5% limit comparison for H=0.499.
+    for (strike, expected) in [
+        (80.0, 24.937266717612196),
+        (90.0, 16.9662416118307),
+        (100.0, 10.368685937786815),
+        (110.0, 5.562389653470972),
+        (120.0, 2.5926794618163953),
+    ] {
+        let premium = price(&rough, 100.0, strike, 0.05, 0.0, 1.0, true);
         assert!(
-            rel_diff < 5e-3,
-            "Rough Heston (H≈0.5, K={strike}) must match standard Heston: \
-             rough={rough_price:.6}, heston={heston_price:.6}, rel_diff={rel_diff:.4e}"
+            (premium - expected).abs() < 5e-3 * expected,
+            "K={strike} call {premium}"
         );
     }
 }
@@ -487,6 +417,10 @@ fn price_increases_with_vol_of_vol() {
     let base_otm = price(&base, 100.0, 80.0, 0.05, 0.0, 1.0, false);
     let high_otm = price(&high, 100.0, 80.0, 0.05, 0.0, 1.0, false);
 
+    assert!((base_price - 10.45206809).abs() < 1e-3);
+    assert!((high_price - 9.98221925).abs() < 1e-3);
+    assert!((base_otm - 1.01948371).abs() < 1e-3);
+    assert!((high_otm - 1.38654094).abs() < 1e-3);
     assert!(
         high_otm > base_otm,
         "Higher sigma should increase OTM put: base={base_otm:.6}, high={high_otm:.6}"
@@ -535,11 +469,6 @@ fn short_expiry_frequency_truncation_cannot_hide_behind_time_convergence() {
         option_type: crate::types::OptionType::Call,
     };
     let result = params.price_european(&c, &RoughHestonControls::new(1e-4, 1e-3).unwrap());
-    match result {
-        Ok(p) => assert!((p - 0.2088157).abs() < 1e-4),
-        Err(finstack_quant_core::Error::Input(
-            finstack_quant_core::InputError::SolverConvergenceFailed { .. },
-        )) => (),
-        Err(other) => panic!("unexpected error: {other}"),
-    }
+    let price = result.expect("short-expiry Gaussian limit should resolve");
+    assert!((price - 0.20881569492069652).abs() < 1e-4);
 }

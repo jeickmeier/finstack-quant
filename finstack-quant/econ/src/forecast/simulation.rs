@@ -618,9 +618,35 @@ mod tests {
         let tied = [1., 0.7, 0.7, 1.];
         let shifted = [1., 0.7, 0.7, 1. + f64::EPSILON];
         let paths = |cov: &[f64]| sample_paths(&[0.; 2], cov, &constant(), 1, &spec(16)).unwrap();
-        for (a, b) in paths(&tied).draws.iter().zip(paths(&shifted).draws) {
-            for (x, y) in a.macro_path.iter().zip(b.macro_path) {
-                assert!((x - y).abs() < 1e-12);
+        // NumPy PCG64 stream zero and the analytic symmetric square root
+        // with eigenvalues sqrt(1.7) and sqrt(0.3). One ULP of input
+        // variance leaves each of the 16 draws inside the 1e-12 budget.
+        let draws = [
+            [0.6547340924044385, 0.3774492927938078],
+            [-1.211366349247626, -0.5146046766020812],
+            [-0.189760600673002, 0.4694454282267277],
+            [-2.1310146335147264, -2.5339348375817545],
+            [-0.18307925825192825, 0.2764781135923411],
+            [0.24099628743780988, 1.1147783421469672],
+            [-0.3172575306822355, 0.4638777495212568],
+            [0.7679059533520435, -0.916901388786177],
+            [0.5902113109682218, 0.3745316181751875],
+            [0.044143751794608534, -0.1826726433761642],
+            [1.2712910261016228, 1.2445467933805519],
+            [0.4500850305135871, -0.4937865444433176],
+            [-0.661843370796403, -1.754100328571681],
+            [-0.07580587133669192, -0.565739178824526],
+            [0.40540761248724877, 0.11466602427463649],
+            [0.12601788933146046, 0.4690837265340497],
+        ];
+        for covariance in [tied, shifted] {
+            let result = paths(&covariance);
+            assert_eq!(result.draws.len(), draws.len());
+            for (row, expected) in result.draws.iter().zip(draws) {
+                assert_eq!(row.macro_path.len(), 2);
+                for (actual, target) in row.macro_path.iter().zip(expected) {
+                    assert!((actual - target).abs() < 1e-12);
+                }
             }
         }
     }
@@ -629,20 +655,45 @@ mod tests {
     fn principal_root_respects_singular_correlations_and_driver_units() {
         let covariance = [1., 0., -2., 0., 0., 0., -2., 0., 4.];
         let factor = path_factor(&covariance, 3).unwrap();
-        let reconstructed = &factor * factor.transpose();
-        for (a, b) in reconstructed.iter().zip(covariance) {
+        // Analytic rank-one correlation root with scales [1,0,2].
+        // nalgebra iterates the resulting matrix in column-major order.
+        let expected = [
+            0.7071067811865475,
+            0.0,
+            -std::f64::consts::SQRT_2,
+            0.0,
+            0.0,
+            0.0,
+            -0.7071067811865475,
+            0.0,
+            std::f64::consts::SQRT_2,
+        ];
+        assert_eq!(factor.shape(), (3, 3));
+        for (a, b) in factor.iter().zip(expected) {
             assert!((a - b).abs() < 1e-12);
         }
-        for draw in sample_paths(&[0., 3., 0.], &covariance, &constant(), 1, &spec(8))
-            .unwrap()
-            .draws
-        {
+        // Independent NumPy PCG64 and Box-Muller on stream zero, seed 20261214.
+        let paths = sample_paths(&[0., 3., 0.], &covariance, &constant(), 1, &spec(8)).unwrap();
+        assert_eq!(paths.draws.len(), 8);
+        for (draw, expected) in paths.draws.iter().zip([
+            [1.3766539181506818, 3.0, -2.7533078363013637],
+            [-0.5196177393345693, 3.0, 1.0392354786691387],
+            [-0.7335614698129401, 3.0, 1.4671229396258803],
+            [-0.6096905763614732, 3.0, 1.2193811527229463],
+            [-1.511599069147287, 3.0, 3.023198138294574],
+            [-1.250322536541969, 3.0, 2.500645073083938],
+            [-0.5906202067775029, 3.0, 1.1812404135550059],
+            [1.2860557030575206, 3.0, -2.572111406115041],
+        ]) {
+            assert_eq!(draw.macro_path.len(), 3);
             assert_eq!(draw.macro_path[1], 3.);
-            assert!((draw.macro_path[2] + 2. * draw.macro_path[0]).abs() < 1e-12);
+            for (value, target) in draw.macro_path.iter().zip(expected) {
+                assert!((value - target).abs() < 1e-12);
+            }
         }
         let mixed = path_factor(&[1e-22, 0., 0., 1e22], 2).unwrap();
-        assert!((mixed[(0, 0)] / 1e-11 - 1.).abs() < 1e-12);
-        assert!((mixed[(1, 1)] / 1e11 - 1.).abs() < 1e-12);
+        assert!((mixed[(0, 0)] - 1e-11).abs() < 1e-23);
+        assert!((mixed[(1, 1)] - 1e11).abs() < 0.1);
     }
 
     #[test]
@@ -664,24 +715,66 @@ mod tests {
             base,
             sample_paths(&[2., 7.], &covariance, &history, 7, &spec(32)).unwrap()
         );
-        let mut saw_change = false;
-        for (a, b) in base.draws.iter().zip(&stress.draws) {
-            assert_eq!(a.innovations, b.innovations);
-            assert_eq!(a.block_starts, b.block_starts);
-            assert_eq!(a.block_starts.len(), 2);
-            saw_change |= a.block_starts[0] != a.block_starts[1];
+        // PCG64 stream one picks the independent four-quarter blocks.
+        // The supported history is centred on [5.5,-6] before sampling.
+        let blocks = [
+            [[-5.5, 11.], [-4.5, 9.], [-3.5, 7.], [-2.5, 5.]],
+            [[2.5, -5.], [3.5, -7.], [4.5, -9.], [5.5, -11.]],
+        ];
+        let scenarios = [
+            ([0, 8], 3.2978989838504877, 4.297898983850487),
+            ([8, 0], -0.5958662996350226, 0.4041337003649774),
+            ([0, 0], 1.0109684304062405, 2.0109684304062405),
+            ([8, 0], -0.8422246369327393, 0.1577753630672607),
+            ([8, 0], 1.232600521954864, 2.232600521954864),
+            ([0, 8], 1.4445312013009741, 2.444531201300974),
+            ([8, 8], 0.6863011964047643, 1.6863011964047643),
+            ([0, 0], 4.9617490053220425, 5.9617490053220425),
+            ([0, 0], 3.1336994930194852, 4.133699493019485),
+            ([8, 8], 2.307861377036574, 3.307861377036574),
+            ([0, 8], 3.978387590309267, 4.978387590309267),
+            ([0, 0], 3.6897483121623544, 4.689748312162354),
+            ([8, 0], 2.141235015443241, 3.141235015443241),
+            ([8, 0], 2.4024491550386875, 3.4024491550386875),
+            ([8, 8], 2.929697358581977, 3.929697358581977),
+            ([0, 0], 1.8300724450244992, 2.8300724450244994),
+            ([0, 0], 4.824474748055443, 5.824474748055443),
+            ([0, 8], -0.6167175430884728, 0.3832824569115272),
+            ([0, 8], -0.21961240418683214, 0.7803875958131679),
+            ([0, 8], -2.3590765022766327, -1.3590765022766327),
+            ([8, 8], 0.052819881752722564, 1.0528198817527226),
+            ([8, 8], 4.33748415368635, 5.33748415368635),
+            ([0, 8], 1.4212132827230282, 2.421213282723028),
+            ([8, 0], 1.7261011590003226, 2.7261011590003226),
+            ([0, 8], 0.36786810447018703, 1.367868104470187),
+            ([8, 8], 2.907472894872514, 3.907472894872514),
+            ([0, 0], 7.814236947145179, 8.81423694714518),
+            ([0, 8], 1.106641338859019, 2.106641338859019),
+            ([8, 0], -0.8809068415208112, 0.11909315847918878),
+            ([0, 8], 4.374127054428232, 5.374127054428232),
+            ([0, 8], 2.1868410129806914, 3.1868410129806914),
+            ([0, 8], 2.59101399784425, 3.59101399784425),
+        ];
+        assert_eq!(base.draws.len(), 32);
+        assert_eq!(stress.draws.len(), 32);
+        for ((a, b), (starts, base_level, stress_level)) in
+            base.draws.iter().zip(&stress.draws).zip(scenarios)
+        {
+            assert_eq!(a.block_starts, starts);
+            assert_eq!(b.block_starts, starts);
             assert_eq!(a.innovations.len(), 7);
+            assert_eq!(a.innovations, b.innovations);
             assert_eq!(a.macro_path[1], 7.);
             assert_eq!(b.macro_path[1], 9.);
-            assert!((b.macro_path[0] - a.macro_path[0] - 1.).abs() < 1e-12);
-            for (i, row) in a.innovations.iter().enumerate() {
-                let first = a.block_starts[i / BLOCK];
-                assert!(matches!(first, 0 | 8));
-                assert_eq!(row[0], f64::from(first) + (i % BLOCK) as f64 - 5.5);
-                assert_eq!(row[1], -2. * row[0]);
+            assert!((a.macro_path[0] - base_level).abs() < 1e-12);
+            assert!((b.macro_path[0] - stress_level).abs() < 1e-12);
+            for (chunk, start) in a.innovations.chunks(BLOCK).zip(starts) {
+                let control = if start == 0 { blocks[0] } else { blocks[1] };
+                for (row, expected) in chunk.iter().zip(control) {
+                    assert_eq!(*row, expected);
+                }
             }
         }
-        assert!(saw_change);
     }
 
     #[test]
@@ -763,10 +856,33 @@ mod tests {
         const ACTUALS: usize = 250;
         // Five Monte Carlo standard errors from both sampling stages, plus
         // one order-statistic spacing for the finite R-7 interpolation.
-        let bound = |p: f64| {
-            5. * (p * (1. - p) * (1. / DRAWS as f64 + 1. / ACTUALS as f64) / RUNS as f64).sqrt()
-                + 1. / (DRAWS + 1) as f64
-        };
+        // Orthogonal training design, with a separate residual contrast.
+        // The fitted equation loads 0.5 and 1 on the two macro drivers.
+        let fit = crate::ardl(
+            &[
+                -1., -1., -1., 1., 1., -1., 1., 1., -1., -1., -1., 1., 1., -1., 1., 1.,
+            ],
+            &[
+                Some(-2.5),
+                Some(-0.5),
+                Some(-1.5),
+                Some(0.5),
+                Some(-0.5),
+                Some(1.5),
+                Some(0.5),
+                Some(2.5),
+            ],
+            &[0, 1, 2, 3, 4, 5, 6, 7],
+            &crate::ArdlSpec {
+                names: vec!["x".into(), "y".into()],
+                orders: vec![crate::ArdlOrder { p: 0, q: 0 }],
+                seasonal: false,
+                start: None,
+            },
+        )
+        .unwrap();
+        let history = BTreeMap::from([(7, 2.5)]);
+        let mut forecast = Recursion::new(&fit, &history, 8).unwrap();
         let mut outcomes = Pcg64Rng::new(962044, 4);
         let mut lower = 0;
         let mut covered = 0;
@@ -775,24 +891,32 @@ mod tests {
         for i in 0..RUNS {
             let mut settings = spec(DRAWS);
             settings.seed += i as u32;
-            let paths =
-                sample_paths(&[0., 0.], &[4., 2., 2., 2.], &constant(), 2, &settings).unwrap();
-            let values: Vec<_> = paths
-                .draws
-                .iter()
-                .map(|draw| {
-                    let v = 0.5 * draw.macro_path[0] + draw.macro_path[1] + draw.innovations[1][0];
-                    samples.push(v);
-                    Ok(v)
-                })
-                .collect();
-            let report = summarize(&values, paths.blocks, &settings).unwrap();
+            let mut projection = |covariance: &[f64]| {
+                let paths = sample_paths(&[0., 0.], covariance, &constant(), 2, &settings).unwrap();
+                let values: Vec<_> = paths
+                    .draws
+                    .iter()
+                    .map(|draw| {
+                        let path = forecast.run(
+                            |_, j| Some(draw.macro_path[j]),
+                            |_| Some(draw.innovations[1][0]),
+                        )?;
+                        Ok(path[0])
+                    })
+                    .collect();
+                let report = summarize(&values, paths.blocks, &settings).unwrap();
+                (report, values)
+            };
+            let (report, values) = projection(&[4., 2., 2., 2.]);
+            samples.extend(values.into_iter().map(Result::unwrap));
+            let (control, _) = projection(&[1., 0.5, 0.5, 0.5]);
             let (lo, hi) = (report.p10.unwrap(), report.p90.unwrap());
+            let short = control.p10.unwrap()..=control.p90.unwrap();
             for _ in 0..ACTUALS {
-                let actual = outcomes.normal(0., 5.0_f64.sqrt()).unwrap();
+                let actual = outcomes.normal(0., 2.23606797749979).unwrap();
                 lower += usize::from(actual < lo);
                 covered += usize::from((lo..=hi).contains(&actual));
-                narrow += usize::from((lo * 0.5..=hi * 0.5).contains(&actual));
+                narrow += usize::from(short.contains(&actual));
             }
         }
         let estimated = variance(&samples).unwrap().unwrap();
@@ -803,9 +927,9 @@ mod tests {
             tail - 0.1,
             coverage - 0.8
         );
-        assert!((estimated - 5.).abs() < 5. * 5. * (2. / (samples.len() - 1) as f64).sqrt());
-        assert!((tail - 0.1).abs() < bound(0.1));
-        assert!((coverage - 0.8).abs() < bound(0.8));
-        assert!(control < 0.8 - bound(0.8));
+        assert!((estimated - 5.).abs() < 0.16157809031753487);
+        assert!((tail - 0.1).abs() < 0.01354502065199552);
+        assert!((coverage - 0.8).abs() < 0.01722669420266069);
+        assert!(control < 0.7827733057973394);
     }
 }
