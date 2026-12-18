@@ -1,7 +1,7 @@
 //! What a model covers of its taxonomy and of a metric registry.
 //!
 //! [`ModelBuilder::coverage`](crate::builder::ModelBuilder::coverage) returns
-//! a [`MappingReport`](crate::coverage::MappingReport). It lists every standard item with where its figures
+//! a [`crate::coverage::MappingReport`]. It lists every standard item with where its figures
 //! come from, every metric as available, blocked or without data, the source
 //! rows kept with no standard home, and warnings about the imported rows. Every status
 //! and finding code is a stable snake_case string, and every entry about a

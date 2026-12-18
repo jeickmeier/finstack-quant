@@ -227,7 +227,7 @@ struct Diagnostic {
     record: Value,
     path_state_bits: Vec<u64>,
     payoff_bits: Vec<[u64; 2]>,
-    candidate_bits: [u64; 7],
+    candidate_bits: [u64; 6],
 }
 
 fn require_capture(result: &MonteCarloResult, n: usize, steps: usize) {
@@ -490,7 +490,6 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
         candidate_variance_y.to_bits(),
         candidate_covariance.to_bits(),
         candidate_beta.to_bits(),
-        production.value.amount().to_bits(),
     ];
     let record = json!({
         "case": case.id, "scenario": scenario,

@@ -319,7 +319,7 @@ class VarResult(_FactoryOnly):
         ...     ' "num_scenarios": 0, "confidence_level": 0.75, "tail_mass": 0.0}'
         ... )
         >>> VarResult.from_json(text).confidence_level
-        0.99
+        0.75
         """
         ...
     def to_json(self) -> str:

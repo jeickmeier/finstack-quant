@@ -49,7 +49,7 @@
 //! use finstack_quant_portfolio::margin::portfolio_margin;
 //! // An outright cash equity lot has no derivatives margin agreement.
 //! let margins = portfolio_margin(&portfolio,&market,as_of,&Default::default())?;
-//! assert_eq!(margins.total_positions,1);
+//! assert_eq!(margins.total_positions,0);
 //! assert_eq!(margins.positions_without_margin,1);
 //! assert_eq!(margins.total_initial_margin.amount(),0.);
 //! assert_eq!(margins.total_variation_margin.amount(),0.);

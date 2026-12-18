@@ -3794,7 +3794,9 @@ export interface EconSchemaNamespace {
  * // OLS, MacKinnon constant-case p-value and log increment dispersion slope.
  * check(test.p_value, 0.33222042737733815);
  * check(econ.hurst(spread, 4).exponent, 0.45602317694649647);
- * check(econ.meanReversion(spread).half_life, 1.4406486828235685);
+ * const { half_life: halfLife } = econ.meanReversion(spread);
+ * if (halfLife === null || halfLife === undefined) throw new Error("expected a half-life");
+ * check(halfLife, 1.4406486828235685);
  * const mean = (data: Float64Array | number[]) => {
  *   const value = core.mean(data);
  *   if (value === undefined) throw new Error("empty sample");

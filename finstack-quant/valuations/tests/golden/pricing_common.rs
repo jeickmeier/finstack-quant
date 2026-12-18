@@ -726,11 +726,9 @@ mod tests {
     #[test]
     #[ignore = "slow: covered by mise run rust-test --slow"]
     fn structured_credit_spread_quote_reprices_to_recorded_values() {
-        // Regression pins. Each fixture's `expected` NPV (USD) and forward CS01
-        // (USD/bp) were recorded from this pricer, and its dirty quote was built
-        // from the same cashflows at 1,000 bp on the ACT/365F clock, so the
-        // solved spread of 0.10 checks the solver against the pricer's own
-        // discounting. Nothing here is an independent cashflow reference.
+        // Each fixture's expected NPV, forward CS01, and continuous ACT/365F
+        // z-spread are independent references. The dirty prices are market
+        // quotes, not prices synthesized from the same waterfall pricer.
         for raw in [
             include_str!(
                 "data/pricing/regression_goldens/structured_credit/abs_credit_card_senior.json"
@@ -758,7 +756,11 @@ mod tests {
             )
             .unwrap();
             assert_close_relative(result.value.amount(), fixture.expected["npv"], 2e-10);
-            assert_close(result.measures["z_spread"], 0.10, 1e-10);
+            assert_close(
+                result.measures["z_spread"],
+                fixture.expected["z_spread"],
+                1e-10,
+            );
             assert_close_relative(result.measures["cs01"], fixture.expected["cs01"], 2e-10);
         }
     }

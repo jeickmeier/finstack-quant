@@ -1,6 +1,6 @@
 //! A borrower's statements as reported, and the mapping onto standard items.
 //!
-//! [`SourceTable`](crate::source::SourceTable) is the reported document: one
+//! [`crate::source::SourceTable`] is the reported document: one
 //! section per table, each with its column headers and labelled rows of
 //! cells. It carries the borrower's own labels and layout and gives nothing
 //! a meaning. A numeric frame gives numeric cells;
@@ -8,7 +8,7 @@
 //! reads the pipe tables a document parser emits and keeps every cell as
 //! text.
 //!
-//! [`SourceMapping`](crate::source::SourceMapping) is the saved, reviewable
+//! [`crate::source::SourceMapping`] is the saved, reviewable
 //! record of how one borrower's layout maps onto a
 //! [`Taxonomy`](crate::taxonomy::Taxonomy): which column is which period,
 //! which row is which standard item, the scale and sign of each, and how a

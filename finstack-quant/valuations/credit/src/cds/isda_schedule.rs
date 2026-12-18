@@ -42,7 +42,7 @@ fn next(date: Date) -> Result<Date> {
         .ok_or_else(|| Error::Validation("CDS accrual exceeds the date range".into()))
 }
 
-/// Integrals of 1 and u against exp(-b u) on [0,1]. Direct evaluation
+/// Integrals of `1` and `u` against `exp(-b u)` on `[0, 1]`. Direct evaluation
 /// of the first moment loses precision for ordinary daily intensities.
 fn moments(b: f64) -> (f64, f64) {
     if b == 0.0 {
