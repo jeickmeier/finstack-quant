@@ -107,8 +107,8 @@ pub fn panel_projection(
 }
 
 /// Fit a two-state Markov switching regression with changing means and variances.
-/// @param spec - Chronological response levels, explanatory rows and autoregressive settings on a common time grid.
-/// @returns State estimates, transition probabilities and separate filtered and retrospective probabilities.
+/// @param spec - Chronological response levels, explanatory rows, lag count and initial training length (`train_rows`). Supports intercept-only series with `names: []`, `x: []`, `lags: 0`.
+/// @returns State estimates ordered by increasing conditional mean at training averages (variance breaking ties), expected durations in periods, transition probabilities, and predicted, filtered (non-lookahead), and retrospective smoothed (full-sample including holdout) probabilities.
 /// @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
 #[wasm_bindgen(js_name = regime, unchecked_return_type = "generated.econ.RegimeFit")]
 pub fn regime(

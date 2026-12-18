@@ -88,7 +88,7 @@ def test_global_calibration_jacobian_is_native_and_signed(ax: Axes) -> None:
     assert plots.calibration_jacobian(report, ax=ax) is ax
     np.testing.assert_array_equal(ax.images[0].get_array(), diagnostics.jacobian)
     assert [t.get_text() for t in ax.get_yticklabels()] == [v.quote_label for v in diagnostics.per_quote]
-    assert "κ(JᵀWJ)" in ax.get_title()
+    assert "κ₂(√W J)" in ax.get_title()
 
 
 def test_published_curves_respect_observed_range_and_surface_missing_cohorts(ax: Axes) -> None:

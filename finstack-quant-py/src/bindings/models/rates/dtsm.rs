@@ -481,13 +481,14 @@ impl PyYieldPca {
 
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPca.fit_yield_changes")]
     #[classmethod]
-    #[pyo3(text_signature = "($cls, yield_changes)")]
+    #[pyo3(text_signature = "($cls, yield_changes, tenors)")]
     fn fit_yield_changes(
         _cls: &Bound<'_, PyType>,
         py: Python<'_>,
         yield_changes: Vec<Vec<f64>>,
+        tenors: Vec<f64>,
     ) -> PyResult<Self> {
-        py.detach(|| YieldPca::fit_yield_changes(yield_changes))
+        py.detach(|| YieldPca::fit_yield_changes(yield_changes, tenors))
             .map(Self::from_inner)
             .map_err(core_to_py)
     }
@@ -553,6 +554,8 @@ py_getters!(PyYieldPca("YieldPca", module = "finstack_quant.models.rates.dtsm") 
     variance_explained -> Vec<f64> = s.inner.variance_explained().to_vec();
     cumulative_variance -> Vec<f64> = s.inner.cumulative_variance().to_vec();
     mean_change -> Vec<f64> = s.inner.mean_change().as_slice().to_vec();
+    mean_origin -> Vec<f64> = s.inner.mean_origin().as_slice().to_vec();
+    mean_offset -> Vec<f64> = s.inner.mean_offset().as_slice().to_vec();
 });
 
 impl PyYieldPca {
@@ -612,6 +615,8 @@ py_getters!(PyYieldPcaView("YieldPcaView", module = "finstack_quant.models.rates
     explained_variance_ratio -> Vec<f64> = s.inner.explained_variance_ratio.clone();
     cumulative_variance -> Vec<f64> = s.inner.cumulative_variance.clone();
     mean_change -> Vec<f64> = s.inner.mean_change.clone();
+    mean_origin -> Vec<f64> = s.inner.mean_origin.clone();
+    mean_offset -> Vec<f64> = s.inner.mean_offset.clone();
     tenors -> Vec<f64> = s.inner.tenors.clone();
     num_components -> usize = s.inner.eigenvalues.len();
 });

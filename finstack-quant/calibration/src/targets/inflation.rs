@@ -409,6 +409,13 @@ impl BootstrapTarget for InflationCurveTarget {
     fn validate_knot(&self, time: f64, value: f64) -> Result<()> {
         self.validate_cpi_knot(time, value)
     }
+
+    fn knot_bounds(&self, _quote: &Self::Quote, _time: f64) -> (Option<f64>, Option<f64>) {
+        (
+            Some(self.config.inflation_curve.cpi_hard_min),
+            Some(self.config.inflation_curve.cpi_hard_max),
+        )
+    }
 }
 
 impl GlobalSolveTarget for InflationCurveTarget {

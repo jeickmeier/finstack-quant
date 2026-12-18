@@ -535,6 +535,97 @@
       ],
       "type": "object"
     },
+    "CovarianceCalibrationDiagnostics": {
+      "additionalProperties": false,
+      "description": "Provenance, PSD repair metrics, and pre-regularization diagnostics for covariance estimation.",
+      "properties": {
+        "annualization_factor": {
+          "description": "Annualization multiplier applied once (`252.0`, `12.0`, or `4.0`).",
+          "format": "double",
+          "type": "number"
+        },
+        "max_repair_distance": {
+          "description": "Configured maximum allowed Frobenius projection distance for repair strategies.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "observation_count": {
+          "description": "Number of aligned bp-change observations used to estimate covariance and variances.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "observation_span": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateRange"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Date span `(first_move_date, last_move_date)` of the aligned bp-change panel."
+        },
+        "pre_ridge_correlation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FactorCorrelationMatrix"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Sample (or repaired) Pearson correlation before diagonal ridge addition."
+        },
+        "repair_applied": {
+          "description": "Whether nearest-correlation PSD projection ran on the sample correlation matrix.",
+          "type": "boolean"
+        },
+        "repair_distance": {
+          "description": "Actual Frobenius projection distance `||rho_repaired - rho_raw||_F` when projection ran.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "shrinkage_intensity": {
+          "description": "Estimated Ledoit–Wolf shrinkage intensity `delta*` in `[0, 1]`, when `strategy == \"ledoit_wolf\"`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "standalone_factor_variances": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "description": "Standalone annualized marginal factor variances (`Sample` or `Ewma`) for diagnostics.",
+          "type": "object"
+        },
+        "strategy": {
+          "description": "Elected covariance strategy (`\"diagonal\"`, `\"full_sample_repaired\"`, `\"ridge\"`, or `\"ledoit_wolf\"`).",
+          "type": "string"
+        },
+        "vol_model": {
+          "$ref": "#/$defs/VolModelChoice",
+          "description": "Marginal variance estimator selected on the panel."
+        }
+      },
+      "required": [
+        "strategy",
+        "observation_count",
+        "annualization_factor",
+        "vol_model",
+        "repair_applied"
+      ],
+      "type": "object"
+    },
     "CreditCalibrationDiagnostics": {
       "description": "Structured diagnostics attached to every calibrated artifact.\n\nConsumers can programmatically check coverage (e.g. \"≥ 95 % of buckets\nhad ≥ 5 issuers\") without parsing free-form log messages.\n\nThis struct omits `#[serde(deny_unknown_fields)]` to allow additive\ndiagnostic fields in future calibration versions.",
       "properties": {
@@ -549,6 +640,17 @@
             "type": "object"
           },
           "type": "array"
+        },
+        "covariance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CovarianceCalibrationDiagnostics"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Covariance assembly diagnostics, repair distance, and estimator metadata."
         },
         "fold_ups": {
           "description": "Log of all fold-up events triggered by insufficient bucket coverage.\n\n**Load-bearing, not purely diagnostic:**\n[`decompose_levels`][crate::credit::decomposition::decompose_levels]\nreads these records to reconstruct which `(issuer, level)` pairs were\nfolded during calibration. Stripping or editing them changes\ndecomposition results.",
@@ -683,7 +785,7 @@
         },
         "static_correlation": {
           "$ref": "#/$defs/FactorCorrelationMatrix",
-          "description": "Correlation estimate retained from covariance calibration.\n\n`config.covariance` is authoritative for both point-in-time risk and\nhorizon forecasts. Under ridge this correlation precedes the diagonal\nridge addition; under Ledoit-Wolf it is derived from the shrunk\ncovariance. Combining it with the unregularized `vol_state.factors`\ndoes not generally reconstruct the selected covariance estimator."
+          "description": "Correlation estimate derived from the authoritative covariance matrix.\n\nBoth `static_correlation` and `vol_state.factors` reflect the final\n`config.covariance` (including after ridge or Ledoit-Wolf shrinkage).\nZero-variance axes map to `None`. Diagnostic `pre_ridge_correlation`\nand `standalone_factor_variances` are preserved separately in\n`diagnostics.covariance`."
         },
         "use_returns_or_levels": {
           "$ref": "#/$defs/PanelSpace",
@@ -691,7 +793,7 @@
         },
         "vol_state": {
           "$ref": "#/$defs/VolState",
-          "description": "EWMA or sample vol state at the anchor date."
+          "description": "Factor variances derived from `config.covariance` and issuer residual\nvariances at the anchor date.\n\n`vol_state.factors` mirrors the diagonal of `config.covariance`;\nstandalone pre-regularization Sample/EWMA factor variances are recorded\nin `diagnostics.covariance.standalone_factor_variances`."
         }
       },
       "required": [
@@ -2882,14 +2984,17 @@
     },
     "FactorCorrelationMatrix": {
       "additionalProperties": false,
-      "description": "Static factor correlation matrix `ρ` for the covariance decomposition\n`Σ(t) = D(t) · ρ · D(t)` where `D(t)` is the diagonal vol matrix.\n\n`factor_ids` defines the row/column ordering; `data[i][j]` is\n`ρ_{factor_ids[i], factor_ids[j]}`. The matrix must be square, symmetric,\nand have unit diagonal.",
+      "description": "Static factor correlation matrix `ρ` derived from the calibrated covariance matrix.\n\n`factor_ids` defines the row/column ordering; `data[i][j]` is\n`Some(ρ_{i, j})` when both axes have strictly positive variance, and `None`\nwhen either axis has zero variance (undefined Pearson correlation).",
       "properties": {
         "data": {
-          "description": "Row-major correlation data. `data[i]` is row `i`.",
+          "description": "Row-major correlation entries (`None` when either axis has zero variance).",
           "items": {
             "items": {
               "format": "double",
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "type": "array"
           },
@@ -6424,6 +6529,42 @@
               },
               "required": [
                 "variance"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ewma"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "VolModelChoice": {
+      "description": "Volatility model selector for the per-factor variance forecast.\n\n`Sample` is the plain (unbiased) sample variance. `Ewma` is the RiskMetrics\nfinite-window exponentially weighted variance estimator (Longerstaey &\nSpencer, 1996, §5.2): both are fully supported by the calibrator.\n\nThe two differ in centering: `Sample` demeans the series before squaring\n(the usual `Var(x) = E[(x − x̄)²]`), while `Ewma` does not — it recurses\ndirectly on squared observations (`σ²_t = λσ²_{t−1} + (1−λ)r²_{t−1}`),\nmatching the RiskMetrics convention of treating financial return series as\nzero-mean. Both estimators always operate on factor and adder *moves*:\nunder [`PanelSpace::Levels`] the calibrator first-differences the peeled\nlevel series before estimating variance, so the zero-mean convention is\nsound in either panel space.",
+      "oneOf": [
+        {
+          "const": "sample",
+          "description": "Plain sample variance (unbiased, Bessel-corrected); demeans before\nsquaring.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "RiskMetrics exponentially weighted moving-average variance.\n\nUncentered (zero-mean) squared moves, no demeaning step — see the\nenum-level docs above. Implemented by `ewma_variance`. `lambda` must\nbe in the open interval `(0, 1)`; validated by\n`validate_calibration_config`.\n\n# References\n\n- Longerstaey, J., & Spencer, M. (1996). *RiskMetrics — Technical\n  Document* (4th ed.). J.P. Morgan/Reuters. §5.2. `docs/REFERENCES.md#jpmorgan1996RiskMetrics`",
+          "properties": {
+            "ewma": {
+              "additionalProperties": false,
+              "properties": {
+                "lambda": {
+                  "description": "Smoothing parameter λ ∈ (0, 1) (RiskMetrics daily default 0.94).",
+                  "exclusiveMaximum": 1.0,
+                  "exclusiveMinimum": 0.0,
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "lambda"
               ],
               "type": "object"
             }

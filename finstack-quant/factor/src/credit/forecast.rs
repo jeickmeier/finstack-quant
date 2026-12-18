@@ -143,7 +143,7 @@ mod tests {
         ];
         let static_correlation = FactorCorrelationMatrix::new(
             vec![rates.clone(), credit.clone()],
-            vec![vec![1.0, 0.5], vec![0.5, 1.0]],
+            vec![vec![Some(1.0), Some(0.5)], vec![Some(0.5), Some(1.0)]],
         )
         .expect("valid correlation fixture");
         let covariance = FactorCovarianceMatrix::new(
@@ -199,6 +199,7 @@ mod tests {
                 fold_ups: vec![],
                 r_squared_histogram: None,
                 tag_taxonomy: BTreeMap::new(),
+                covariance: None,
             },
         }
     }

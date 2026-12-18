@@ -830,6 +830,8 @@ dependencies = [
  "finstack-quant-valuations",
  "indexmap",
  "jsonschema",
+ "num-rational",
+ "num-traits",
  "proptest",
  "rust_decimal",
  "schemars",
@@ -967,7 +969,6 @@ name = "finstack-quant-factor"
 version = "0.11.0"
 dependencies = [
  "criterion",
- "finstack-quant-analytics",
  "finstack-quant-core",
  "finstack-quant-test-utils",
  "jsonschema",
@@ -988,7 +989,6 @@ dependencies = [
  "finstack-quant-core",
  "finstack-quant-test-utils",
  "libm",
- "nalgebra",
  "schemars",
  "serde",
  "serde_json",

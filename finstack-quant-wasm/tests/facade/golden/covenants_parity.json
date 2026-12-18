@@ -114,16 +114,16 @@
           "threshold": 4.5
         }
       },
-      "test_frequency": {
-        "count": 3,
-        "unit": "months"
-      },
       "cure_period_days": 30,
       "consequences": [],
       "is_active": true,
       "scope": "maintenance",
       "springing_condition": null,
-      "label": "max_leverage"
+      "label": "max_leverage",
+      "test_frequency": {
+        "count": 3,
+        "unit": "months"
+      }
     },
     {
       "covenant_type": {
@@ -131,43 +131,39 @@
           "threshold": 4.5
         }
       },
-      "test_frequency": {
-        "count": 3,
-        "unit": "months"
-      },
       "cure_period_days": 30,
       "consequences": [],
       "is_active": true,
       "scope": "maintenance",
       "springing_condition": null,
-      "label": "max_leverage"
+      "label": "max_leverage",
+      "test_frequency": {
+        "count": 3,
+        "unit": "months"
+      }
     },
     {
       "covenant_type": {
         "max_debt_to_ebitda": {
           "threshold": 4.5
         }
-      },
-      "test_frequency": {
-        "count": 3,
-        "unit": "months"
       },
       "cure_period_days": null,
       "consequences": [],
       "is_active": true,
       "scope": "maintenance",
       "springing_condition": null,
-      "label": "max_leverage"
+      "label": "max_leverage",
+      "test_frequency": {
+        "count": 3,
+        "unit": "months"
+      }
     },
     {
       "covenant_type": {
         "max_debt_to_ebitda": {
           "threshold": 4.5
         }
-      },
-      "test_frequency": {
-        "count": 3,
-        "unit": "months"
       },
       "cure_period_days": 30,
       "consequences": [
@@ -180,34 +176,34 @@
       "is_active": true,
       "scope": "maintenance",
       "springing_condition": null,
-      "label": "max_leverage"
+      "label": "max_leverage",
+      "test_frequency": {
+        "count": 3,
+        "unit": "months"
+      }
     },
     {
       "covenant_type": {
         "max_debt_to_ebitda": {
           "threshold": 4.5
         }
-      },
-      "test_frequency": {
-        "count": 3,
-        "unit": "months"
       },
       "cure_period_days": 30,
       "consequences": [],
       "is_active": true,
       "scope": "incurrence",
       "springing_condition": null,
-      "label": "max_leverage"
+      "label": "max_leverage",
+      "test_frequency": {
+        "count": 3,
+        "unit": "months"
+      }
     },
     {
       "covenant_type": {
         "max_debt_to_ebitda": {
           "threshold": 4.5
         }
-      },
-      "test_frequency": {
-        "count": 3,
-        "unit": "months"
       },
       "cure_period_days": 30,
       "consequences": [],
@@ -219,7 +215,11 @@
           "minimum": 0.35
         }
       },
-      "label": "max_leverage"
+      "label": "max_leverage",
+      "test_frequency": {
+        "count": 3,
+        "unit": "months"
+      }
     }
   ],
   "spec_modifiers": {
@@ -1102,9 +1102,9 @@
       "thresholds": [4.5, 4.5, 4.5],
       "headroom": [0.1111111111111111, -0.06666666666666662, 0.022222222222222143],
       "headroom_raw": [0.5, -0.2999999999999998, 0.09999999999999964],
-      "breach_probability": [0.1135, 0.6585, 0.4065],
+      "breach_probability": [0.11349999999999999, 0.6584999999999998, 0.4064999999999999],
       "breach_probability_stderr": [
-        0.006626587482381988, 0.007360837719440086, 0.006168127414037084
+        0.006626587482381987, 0.007360837719440086, 0.0061681274140370805
       ],
       "first_breach_date": "2026-06-30",
       "min_headroom_date": "2026-06-30",

@@ -141,3 +141,28 @@ fn non_finite_arithmetic_is_rejected() {
         Err(Error::Validation(_))
     ));
 }
+
+#[test]
+fn log_and_growth_transforms_retain_small_changes_across_large_levels() {
+    let levels = [1.0e15, 1.0e15 + 1.0, 1.0e15 + 2.0];
+    let t5 = transform(&levels, 5).unwrap();
+    assert!((t5[0] - 1.0e-15).abs() < 1e-29);
+    assert!((t5[1] - 1.0 / (1.0e15 + 1.0)).abs() < 1e-29);
+    let r5 = inverse_transform(&t5, 5, &[levels[0]]).unwrap();
+    close(&r5, &levels[1..], 1e-14);
+
+    let t6 = transform(&levels, 6).unwrap();
+    assert!((t6[0] + 1.0e-30).abs() < 1e-42, "t6={:?}", t6);
+    let r6 = inverse_transform(&t6, 6, &levels[..2]).unwrap();
+    close(&r6, &levels[2..], 1e-14);
+
+    let t7 = transform(&levels, 7).unwrap();
+    assert!((t7[0] + 1.0e-30).abs() < 1e-42, "t7={:?}", t7);
+    let r7 = inverse_transform(&t7, 7, &levels[..2]).unwrap();
+    close(&r7, &levels[2..], 1e-14);
+
+    let extreme = [1.0e-200, 1.0e200];
+    let te5 = transform(&extreme, 5).unwrap();
+    let re5 = inverse_transform(&te5, 5, &[extreme[0]]).unwrap();
+    assert!((re5[0] / extreme[1] - 1.0).abs() < 1e-12);
+}

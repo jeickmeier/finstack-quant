@@ -5,13 +5,7 @@
 //! long-run covariance convention as the Econ correlogram.
 
 use super::correlogram::bartlett_hac;
-use finstack_quant_core::{
-    Error, Result,
-    math::{
-        special_functions::norm_cdf,
-        stats::{mean, population_std},
-    },
-};
+use finstack_quant_core::{Error, Result, math::special_functions::norm_cdf};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -165,26 +159,24 @@ pub(crate) fn influence_score(z: f64, ratio: f64) -> f64 {
 // The paired and deflated tests use different ratios in the influence
 // function, but both standardize each observation with population moments.
 pub(crate) fn standardized_returns(returns: &[f64]) -> Result<(f64, Vec<f64>)> {
-    let lo = returns.iter().copied().fold(f64::INFINITY, f64::min);
-    let hi = returns.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    // Keep small deviations around a large common level and avoid subtracting
-    // opposite extremes. Normalization also handles subnormal return units.
-    let origin = 0.0_f64.clamp(lo, hi);
-    let scale = (hi - origin).max(origin - lo);
-    if scale == 0.0 {
+    if returns.is_empty() {
+        return Err(Error::Validation("Empty return series".into()));
+    }
+    let cs = finstack_quant_core::math::stats::CenterScale::fit(returns)?;
+    if cs.is_constant() {
         return Err(Error::Validation(
             "Sharpe test requires nonconstant returns".into(),
         ));
     }
-    let mut residuals: Vec<_> = returns.iter().map(|r| (r - origin) / scale).collect();
-    let center =
-        mean(&residuals)?.ok_or_else(|| Error::Validation("Empty return series".into()))?;
-    let sigma = population_std(&residuals)?
-        .filter(|&s| s > 0.0)
+    let ratio = cs
+        .standardized_diff_from_reference(0.0, false)?
         .ok_or_else(|| Error::Validation("Sharpe test requires positive volatility".into()))?;
-    let ratio = (origin / scale + center) / sigma;
-    for value in &mut residuals {
-        *value = (*value - center) / sigma;
-    }
+    let residuals = returns
+        .iter()
+        .map(|&r| {
+            cs.standardize_population(r)?
+                .ok_or_else(|| Error::Validation("Sharpe test requires positive volatility".into()))
+        })
+        .collect::<Result<Vec<_>>>()?;
     Ok((ratio, residuals))
 }

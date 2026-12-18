@@ -7,10 +7,9 @@ use crate::{
     AdfRegression, Alternative, ArchLmSpec, DeflatedSharpeSpec, DistributionFamily,
     DistributionSpec, EngleGrangerSpec, FamaMacBethSpec, ForwardReturns, ForwardSpec, GarchFit,
     GarchSpec, HacKernel, HalfLifeSpec, JohansenSpec, JohansenTest, JointMetricSpec,
-    JointMetricTest, KpssRegression, KpssSpec, MarkovFit, MetricValues, PValueAdjustment,
-    ReturnRelease, ReversionSpec, RiskModel, RiskReplaySpec, RiskSpec, RollingSpec, SelectionSpec,
-    SelectionTest, SignalRelease, SignalSpec, SpreadStudy, SpreadStudySpec, VolatilitySpec,
-    WaldSpec,
+    JointMetricTest, KpssRegression, KpssSpec, MetricValues, PValueAdjustment, ReturnRelease,
+    ReversionSpec, RiskModel, RiskReplaySpec, RiskSpec, RollingSpec, SelectionSpec, SelectionTest,
+    SignalRelease, SignalSpec, SpreadStudy, SpreadStudySpec, VolatilitySpec, WaldSpec,
 };
 use finstack_quant_core::Result;
 
@@ -240,10 +239,6 @@ pub(super) fn distribution_spec() -> DistributionSpec {
         seed: 42,
         replications: 99,
     }
-}
-
-pub(super) fn markov_fit() -> Result<MarkovFit> {
-    crate::markov_switching(&RESIDUALS)
 }
 
 pub(super) fn garch_fit() -> Result<GarchFit> {

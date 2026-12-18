@@ -1,9 +1,7 @@
 //! WASM bindings for TWRR / MWRR return linking.
 
-use crate::utils::input::js_f64;
-
-use crate::utils::input::from_js_json;
-use crate::utils::{to_js_err, to_js_value};
+use crate::utils::input::{from_js_json, js_string_seq};
+use crate::utils::{parse_iso_dates, to_js_err, to_js_value};
 use wasm_bindgen::prelude::*;
 
 /// Compute a Modified-Dietz TWRR sub-period return from period JSON.
@@ -25,27 +23,27 @@ pub fn twrr_modified_dietz(
     finstack_quant_portfolio::performance::twrr_modified_dietz(&period).map_err(to_js_err)
 }
 
-/// Geometrically link TWRR sub-period returns from returns JSON.
-/// @param returns - Numeric return-series JSON.
-/// @param horizonYears - Full elapsed horizon in 365-day calendar years; must be finite (`NaN` or `Infinity` throws). Below one year, including zero and negative values, the linked return is not annualised (`annualised` mirrors `cumulative` and `is_annualised` is false).
+/// Geometrically link TWRR sub-period returns over a contiguous valuation-date grid.
+/// @param returns - Nonempty numeric sub-period return-series JSON (`r > -1`, with exact `-1` admitted only in the final period).
+/// @param valuationDates - Strictly increasing ISO-8601 boundary dates (`valuationDates.length === returns.length + 1`). Annualised ACT/365F return is populated only from the first calendar anniversary (`start.add_months(12)`).
 ///
 /// # Errors
 ///
-/// Throws a JavaScript exception if `returns` is malformed, `horizonYears`
-/// is `NaN` or infinite, the return series is invalid (non-finite sub-period return or return at most -1, non-positive compounded
-/// growth factor), or the linked result cannot be converted to a JavaScript
-/// value.
-/// @returns Linked time-weighted return object, including the annualized rate over `horizonYears`.
+/// Throws a JavaScript exception if `returns` or `valuationDates` is malformed,
+/// `returns` is empty, `valuationDates` has the wrong length or is not strictly
+/// increasing, any return is invalid or non-final `-1`, or compounded/annualised
+/// growth overflows or underflows to `-1` without a terminal loss.
+/// @returns Linked time-weighted return object (`LinkedReturn`), including optional `annualised` rate and `terminal_loss` status.
 #[wasm_bindgen(js_name = twrrLinked, unchecked_return_type = "LinkedReturn")]
 pub fn twrr_linked(
     #[wasm_bindgen(unchecked_param_type = "JsonInput")] returns: JsValue,
-    #[wasm_bindgen(js_name = "horizonYears", unchecked_param_type = "number")]
-    horizon_years: JsValue,
+    #[wasm_bindgen(js_name = "valuationDates", unchecked_param_type = "string[]")]
+    valuation_dates: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let horizon_years = js_f64(&horizon_years, "horizonYears")?;
+    let dates = parse_iso_dates(&js_string_seq(&valuation_dates, "valuationDates")?)?;
     let returns: Vec<f64> = from_js_json(&returns, "returns")?;
-    let result = finstack_quant_portfolio::performance::twrr_linked(&returns, horizon_years)
-        .map_err(to_js_err)?;
+    let result =
+        finstack_quant_portfolio::performance::twrr_linked(&returns, &dates).map_err(to_js_err)?;
     to_js_value(&result)
 }
 

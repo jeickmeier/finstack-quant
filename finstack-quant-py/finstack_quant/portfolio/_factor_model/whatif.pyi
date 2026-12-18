@@ -103,14 +103,14 @@ class FactorContributionDelta(_FactoryOnly):
         ...
 
     @property
-    def relative_change(self) -> float:
+    def relative_change(self) -> float | None:
         """
-        Relative contribution change.
+        Relative contribution change, or ``None`` if either endpoint share is undefined.
 
         Returns
         -------
-        float
-            Relative contribution change.
+        float | None
+            Relative contribution change, or ``None`` when undefined at zero total risk.
 
         Notes
         -----

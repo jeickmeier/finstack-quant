@@ -9,7 +9,7 @@ use crate::{
     currency::Currency,
     dates::{Date, DayCount},
     error::InputError,
-    math::interp::exact_f64_eq,
+    math::{interp::exact_f64_eq, probability::hazard_to_pd},
     types::CurveId,
 };
 
@@ -897,7 +897,7 @@ impl HazardCurve {
             HazardIntegral::Overflow => return Ok(0.0),
         };
         let cond_pd = match self.integrate_local(t1, t2)? {
-            HazardIntegral::Finite(v) => -(-v).exp_m1(),
+            HazardIntegral::Finite(v) => hazard_to_pd(v)?,
             HazardIntegral::Overflow => 1.0,
         };
         if exact_f64_eq(cond_pd, 0.0) {
@@ -929,7 +929,7 @@ impl HazardCurve {
     pub fn conditional_default_prob(&self, start: Date, end: Date) -> crate::Result<f64> {
         let (_, _, integral) = self.integrated_between_dates_classified(start, end)?;
         match integral {
-            HazardIntegral::Finite(v) => Ok((-(-v).exp_m1()).clamp(0.0, 1.0)),
+            HazardIntegral::Finite(v) => hazard_to_pd(v),
             HazardIntegral::Overflow => Ok(1.0),
         }
     }

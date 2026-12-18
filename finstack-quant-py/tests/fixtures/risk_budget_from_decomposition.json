@@ -1,8 +1,11 @@
 {
   "decomposition": {
+    "raw_portfolio_var": -0.20805935515022297,
+    "raw_portfolio_es": -0.26091482522095716,
     "portfolio_var": -0.20805935515022297,
     "portfolio_es": -0.26091482522095716,
     "confidence": 0.95,
+    "tail_mass": null,
     "method": "parametric",
     "var_contributions": [
       {

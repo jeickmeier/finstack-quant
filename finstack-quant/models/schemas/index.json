@@ -2,7 +2,7 @@
   "artifacts": [
     {
       "$id": "https://finstack_quant.dev/schemas/factor_model/1/credit_calibration_config.schema.json",
-      "bytes": 17187,
+      "bytes": 18530,
       "kind": "component",
       "path": "schemas/factor_model/1/credit_calibration_config.schema.json",
       "summary": "Estimator choice and bounds for credit factor calibration.",
@@ -20,7 +20,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/factor_model/1/credit_factor_model.schema.json",
-      "bytes": 88529,
+      "bytes": 95049,
       "kind": "input",
       "path": "schemas/factor_model/1/credit_factor_model.schema.json",
       "summary": "Calibrated credit factor hierarchy, loadable as pricing input.",
@@ -785,7 +785,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/position_risk_decomposition.schema.json",
-      "bytes": 7953,
+      "bytes": 9216,
       "kind": "output",
       "path": "schemas/models/1/position_risk_decomposition.schema.json",
       "summary": "Complete position-level risk decomposition of a portfolio.",
@@ -794,7 +794,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/position_risk_report.schema.json",
-      "bytes": 21469,
+      "bytes": 22818,
       "kind": "output",
       "path": "schemas/models/1/position_risk_report.schema.json",
       "summary": "Position VaR/ES decomposition with its optional risk budget and tail stress attribution.",
@@ -893,7 +893,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/risk_decomposition.schema.json",
-      "bytes": 14993,
+      "bytes": 15261,
       "kind": "output",
       "path": "schemas/models/1/risk_decomposition.schema.json",
       "summary": "Portfolio-level decomposition of total risk across common factors and residuals.",
@@ -1163,7 +1163,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/yield_pca.schema.json",
-      "bytes": 2612,
+      "bytes": 3252,
       "kind": "component",
       "path": "schemas/models/1/yield_pca.schema.json",
       "summary": "PCA decomposition of yield curve changes.",
@@ -1172,7 +1172,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/yield_pca_view.schema.json",
-      "bytes": 2898,
+      "bytes": 3505,
       "kind": "output",
       "path": "schemas/models/1/yield_pca_view.schema.json",
       "summary": "Serializable view of the leading components of a `YieldPca` fit.",

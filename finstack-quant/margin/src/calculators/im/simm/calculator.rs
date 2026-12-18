@@ -221,14 +221,16 @@ impl SimmCalculator {
     /// Combine per-currency IR margins with the SIMM inter-currency
     /// correlation `γ` (uniform off-diagonal).
     pub(super) fn aggregate_ir_currencies(&self, buckets: &[(f64, f64, f64)]) -> f64 {
-        let mut variance: f64 = buckets.iter().map(|(k, _, _)| k * k).sum();
-        for (i, (_, s_i, cr_i)) in buckets.iter().enumerate() {
-            for (_, s_j, cr_j) in &buckets[..i] {
-                let g = cr_i.min(*cr_j) / cr_i.max(*cr_j);
-                variance += 2.0 * self.params.ir_inter_currency_correlation * g * s_i * s_j;
+        let pairs: Vec<(f64, f64)> = buckets.iter().map(|&(k, s, _)| (k, s)).collect();
+        inter_bucket_pairwise(&pairs, |i, j| {
+            let cr_i = buckets[i].2;
+            let cr_j = buckets[j].2;
+            if !cr_i.is_finite() || !cr_j.is_finite() || cr_i <= 0.0 || cr_j <= 0.0 {
+                f64::NAN
+            } else {
+                self.params.ir_inter_currency_correlation * (cr_i.min(cr_j) / cr_i.max(cr_j))
             }
-        }
-        variance.max(0.0).sqrt()
+        })
     }
 
     /// Credit-qualifying delta or vega aggregation with concentration netted by issuer before weighting.

@@ -4,10 +4,14 @@ use super::bracketing::BracketDiagnostics;
 use super::bracketing::{ScanStrategy, bracket_solve_1d};
 use super::traits::BootstrapTarget;
 use crate::constants::{OBJECTIVE_VALID_ABS_MAX, RESIDUAL_PENALTY_ABS_MIN};
-use crate::report::{CalibrationDiagnostics, QuoteQuality};
+use crate::report::{CalibrationDiagnostics, DiagnosticUnavailableReason, QuoteQuality};
 use crate::{CalibrationConfig, CalibrationReport};
 use finstack_quant_core::Result;
 use finstack_quant_core::explain::{ExplanationTrace, TraceEntry};
+use finstack_quant_core::math::solver_multi::{
+    FiniteDiffError, FiniteDiffStencil, fornberg_three_point_derivative, one_sided_derivative,
+    plan_finite_diff_stencil,
+};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -623,56 +627,126 @@ where
             }
         })?;
 
-        let sensitivity = if knot_idx < knots.len() {
+        let (sensitivity, sensitivity_unavailable_reason) = if knot_idx < knots.len() {
             let (t, v) = knots[knot_idx];
-            let h = bump_h * (1.0 + v.abs());
+            let (lower, upper) = target.knot_bounds(quote, t);
+            match plan_finite_diff_stencil(v, bump_h, lower, upper) {
+                Ok(FiniteDiffStencil::Central {
+                    x_minus,
+                    x_plus,
+                    span_minus,
+                    span_plus,
+                }) => {
+                    knots_scratch.copy_from_slice(knots);
+                    knots_scratch[knot_idx] = (t, x_plus);
+                    let resid_up = target
+                        .build_curve_final(&knots_scratch)
+                        .and_then(|c| target.calculate_residual(&c, quote));
+                    knots_scratch[knot_idx] = (t, x_minus);
+                    let resid_dn = target
+                        .build_curve_final(&knots_scratch)
+                        .and_then(|c| target.calculate_residual(&c, quote));
 
-            // Central differences: O(h^2) accuracy. Reuse `knots_scratch`:
-            // restore it to the base knots, perturb only `knot_idx` for the up
-            // bump, evaluate, then re-perturb the same entry for the down bump
-            // (every other entry already equals the base knots).
-            knots_scratch.copy_from_slice(knots);
-            knots_scratch[knot_idx] = (t, v + h);
-            let resid_up = target
-                .build_curve_for_solver(&knots_scratch)
-                .and_then(|c| target.calculate_residual(&c, quote));
-            knots_scratch[knot_idx] = (t, v - h);
-            let resid_dn = target
-                .build_curve_for_solver(&knots_scratch)
-                .and_then(|c| target.calculate_residual(&c, quote));
-
-            match (resid_up, resid_dn) {
-                (Ok(r_up), Ok(r_dn)) => (r_up - r_dn) / (2.0 * h),
-                // One-sided fallbacks when a bumped curve fails to build/price:
-                // fall back to a first-order difference against the base residual.
-                (Ok(r_up), Err(_)) => (r_up - resid) / h,
-                (Err(_), Ok(r_dn)) => (resid - r_dn) / h,
-                (Err(e_up), Err(e_dn)) => {
-                    tracing::warn!(
-                        knot_time = t,
-                        %e_up,
-                        %e_dn,
-                        "bootstrap diagnostics: both up/down FD bumps failed; \
-                         reporting zero sensitivity for this knot"
-                    );
-                    0.0
+                    match (resid_up, resid_dn) {
+                        (Ok(r_up), Ok(r_dn)) => match fornberg_three_point_derivative(
+                            r_dn, resid, r_up, span_minus, span_plus,
+                        ) {
+                            Ok(deriv) => (Some(deriv), None),
+                            Err(FiniteDiffError::CollapsedStep) => {
+                                (None, Some(DiagnosticUnavailableReason::CollapsedStep))
+                            }
+                            Err(_) => (None, Some(DiagnosticUnavailableReason::NumericalFailure)),
+                        },
+                        (resid_up, resid_dn) => {
+                            if let Err(err) = &resid_up {
+                                tracing::warn!(
+                                    knot_time = t,
+                                    %err,
+                                    "bootstrap diagnostics: upward FD probe failed"
+                                );
+                            }
+                            if let Err(err) = &resid_dn {
+                                tracing::warn!(
+                                    knot_time = t,
+                                    %err,
+                                    "bootstrap diagnostics: downward FD probe failed"
+                                );
+                            }
+                            (None, Some(DiagnosticUnavailableReason::ProbeFailed))
+                        }
+                    }
                 }
+                Ok(FiniteDiffStencil::Forward { x_plus, span }) => {
+                    knots_scratch.copy_from_slice(knots);
+                    knots_scratch[knot_idx] = (t, x_plus);
+                    match target
+                        .build_curve_final(&knots_scratch)
+                        .and_then(|c| target.calculate_residual(&c, quote))
+                    {
+                        Ok(r_up) => match one_sided_derivative(resid, r_up, span) {
+                            Ok(deriv) => (Some(deriv), None),
+                            Err(FiniteDiffError::CollapsedStep) => {
+                                (None, Some(DiagnosticUnavailableReason::CollapsedStep))
+                            }
+                            Err(_) => (None, Some(DiagnosticUnavailableReason::NumericalFailure)),
+                        },
+                        Err(err) => {
+                            tracing::warn!(
+                                knot_time = t,
+                                %err,
+                                "bootstrap diagnostics: boundary forward FD probe failed"
+                            );
+                            (None, Some(DiagnosticUnavailableReason::ProbeFailed))
+                        }
+                    }
+                }
+                Ok(FiniteDiffStencil::Backward { x_minus, span }) => {
+                    knots_scratch.copy_from_slice(knots);
+                    knots_scratch[knot_idx] = (t, x_minus);
+                    match target
+                        .build_curve_final(&knots_scratch)
+                        .and_then(|c| target.calculate_residual(&c, quote))
+                    {
+                        Ok(r_dn) => match one_sided_derivative(resid, r_dn, -span) {
+                            Ok(deriv) => (Some(deriv), None),
+                            Err(FiniteDiffError::CollapsedStep) => {
+                                (None, Some(DiagnosticUnavailableReason::CollapsedStep))
+                            }
+                            Err(_) => (None, Some(DiagnosticUnavailableReason::NumericalFailure)),
+                        },
+                        Err(err) => {
+                            tracing::warn!(
+                                knot_time = t,
+                                %err,
+                                "bootstrap diagnostics: boundary backward FD probe failed"
+                            );
+                            (None, Some(DiagnosticUnavailableReason::ProbeFailed))
+                        }
+                    }
+                }
+                Err(FiniteDiffError::CollapsedStep) => {
+                    (None, Some(DiagnosticUnavailableReason::CollapsedStep))
+                }
+                Err(_) => (None, Some(DiagnosticUnavailableReason::NumericalFailure)),
             }
         } else {
-            0.0
+            (None, Some(DiagnosticUnavailableReason::NotComputed))
         };
 
         per_quote.push(QuoteQuality {
             quote_label,
             quote_value: target.quote_value(quote),
             residual: resid,
-            sensitivity: sensitivity.abs(),
+            sensitivity,
+            sensitivity_unavailable_reason,
         });
     }
 
     Ok(CalibrationDiagnostics {
         per_quote,
-        condition_number: None, // Bootstrap is sequential; no J^T*J available.
+        condition_number: None, // Bootstrap is sequential; no full Jacobian available.
+        numerical_rank: None,
+        conditioning_unavailable_reason: Some(DiagnosticUnavailableReason::NotComputed),
         ..CalibrationDiagnostics::from_residuals(&resid_values)
     })
 }
@@ -811,6 +885,10 @@ mod tests {
         fn allow_approximate_knots(&self) -> bool {
             true
         }
+
+        fn knot_bounds(&self, _quote: &Self::Quote, _time: f64) -> (Option<f64>, Option<f64>) {
+            (Some(0.0), None)
+        }
     }
 
     #[test]
@@ -833,9 +911,8 @@ mod tests {
             ..Default::default()
         };
 
-        // Both opt-in approximate knots settle at the lower bound, with distinct
-        // nonzero residuals. Down bumps fail, so the diagnostic must subtract the
-        // correct quote's base residual to recover the one-sided derivative.
+        // Both opt-in approximate knots settle at the declared lower bound (0.0),
+        // pre-qualifying a forward one-sided difference with signed derivatives.
         for quotes in [
             vec![short.clone(), long.clone()],
             vec![long.clone(), short.clone()],
@@ -852,22 +929,160 @@ mod tests {
             let diagnostics = report.diagnostics.expect("diagnostics enabled");
             assert_eq!(diagnostics.per_quote.len(), 2);
             assert!(diagnostics.jacobian.is_none());
+            assert_eq!(
+                diagnostics.conditioning_unavailable_reason,
+                Some(DiagnosticUnavailableReason::NotComputed)
+            );
             for (quality, quote) in diagnostics.per_quote.iter().zip([&short, &long]) {
                 assert_eq!(quality.quote_label, quote.label);
                 assert_eq!(quality.residual, quote.residual);
                 assert_eq!(quality.quote_value, None);
                 assert_eq!(report.residuals[&quality.quote_label], quality.residual);
+                assert_eq!(quality.sensitivity_unavailable_reason, None);
+                let sens = quality.sensitivity.expect("signed boundary sensitivity");
                 assert!(
-                    (quality.sensitivity - quote.slope.abs()).abs() < 1e-10,
-                    "{}: expected sensitivity {}, got {}",
+                    (sens - quote.slope).abs() < 1e-10,
+                    "{}: expected signed sensitivity {}, got {}",
                     quote.label,
-                    quote.slope.abs(),
-                    quality.sensitivity
+                    quote.slope,
+                    sens
                 );
             }
             assert_eq!(diagnostics.max_residual, 0.02);
             assert_eq!(diagnostics.rms_residual, report.rmse);
         }
+    }
+
+    #[test]
+    fn bootstrap_diagnostics_reject_non_boundary_one_sided_fallback_and_use_final_curve() {
+        struct FinalDiffersTarget;
+        impl BootstrapTarget for FinalDiffersTarget {
+            type Quote = DiagnosticQuote;
+            type Curve = DummyCurve;
+
+            fn quote_time(&self, quote: &Self::Quote) -> Result<f64> {
+                Ok(quote.time)
+            }
+
+            fn build_curve_for_solver(&self, knots: &[(f64, f64)]) -> Result<Self::Curve> {
+                if knots.iter().any(|(_, v)| *v < 0.0) {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "failed probe".into(),
+                    ));
+                }
+                Ok(DummyCurve(knots.to_vec()))
+            }
+
+            fn build_curve_final(&self, knots: &[(f64, f64)]) -> Result<Self::Curve> {
+                // Negate knot values in final artifact to prove diagnostics evaluate `build_curve_final`.
+                if knots.iter().any(|(_, v)| *v < 0.0) {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "failed probe".into(),
+                    ));
+                }
+                Ok(DummyCurve(knots.iter().map(|&(t, v)| (t, -v)).collect()))
+            }
+
+            fn residual_units(&self) -> crate::report::ResidualUnits {
+                crate::report::ResidualUnits::PvPerUnitNotional
+            }
+
+            fn calculate_residual(&self, curve: &Self::Curve, quote: &Self::Quote) -> Result<f64> {
+                let value = curve
+                    .0
+                    .iter()
+                    .find(|(t, _)| *t == quote.time)
+                    .map(|(_, v)| *v)
+                    .expect("knot exists");
+                Ok(quote.residual + quote.slope * value)
+            }
+
+            fn initial_guess(&self, _: &Self::Quote, _: &[(f64, f64)]) -> Result<f64> {
+                Ok(0.5)
+            }
+
+            fn scan_points(&self, _: &Self::Quote, _: f64) -> Result<Vec<f64>> {
+                Ok((0..9).map(|index| f64::from(index) * 0.1).collect())
+            }
+
+            fn residual_key(&self, quote: &Self::Quote, _: usize) -> String {
+                quote.label.to_string()
+            }
+
+            fn allow_approximate_knots(&self) -> bool {
+                true
+            }
+        }
+
+        // Case 1: Knot at 0.0 WITHOUT declared `knot_bounds` must NOT fall back to one-sided FD.
+        let quote_fail_probe = DiagnosticQuote {
+            time: 1.0,
+            label: "unbounded-fail",
+            residual: 0.01,
+            slope: 2.0,
+        };
+        let config = CalibrationConfig {
+            solver: crate::SolverConfig::default().with_tolerance(0.1),
+            compute_diagnostics: true,
+            ..Default::default()
+        };
+        let (_curve, report) = bootstrap(
+            &FinalDiffersTarget,
+            std::slice::from_ref(&quote_fail_probe),
+            vec![(0.0, 0.0)],
+            &config,
+            0.1,
+        )
+        .expect("bootstrap succeeds");
+        let diag = report.diagnostics.expect("diagnostics");
+        assert_eq!(diag.per_quote[0].sensitivity, None);
+        assert_eq!(
+            diag.per_quote[0].sensitivity_unavailable_reason,
+            Some(DiagnosticUnavailableReason::ProbeFailed)
+        );
+
+        // Case 2: Interior knot evaluates `build_curve_final` (not `build_curve_for_solver`).
+        let interior = DiagnosticQuote {
+            time: 1.0,
+            label: "interior",
+            residual: 1.0,
+            slope: 2.0,
+        };
+        let residuals = BTreeMap::from([("interior".to_string(), 0.0)]);
+        let diag2 = compute_bootstrap_diagnostics(
+            &FinalDiffersTarget,
+            &[interior],
+            &[(0.0, 0.0), (1.0, 0.5)],
+            &residuals,
+            &config,
+        )
+        .expect("diagnostics");
+        assert_eq!(diag2.per_quote[0].sensitivity_unavailable_reason, None);
+        let sens = diag2.per_quote[0].sensitivity.expect("signed derivative");
+        assert!(
+            (sens + 2.0).abs() < 1e-10,
+            "expected -2.0 from build_curve_final, got {sens}"
+        );
+
+        // Case 3: Huge coordinate collapses finite-difference step -> CollapsedStep.
+        let collapsed_diag = compute_bootstrap_diagnostics(
+            &BoundaryDiagnosticTarget,
+            &[DiagnosticQuote {
+                time: 1.0,
+                label: "huge-x",
+                residual: 0.0,
+                slope: 1.0,
+            }],
+            &[(0.0, 0.0), (1.0, f64::MAX)],
+            &BTreeMap::from([("huge-x".to_string(), 0.0)]),
+            &config,
+        )
+        .expect("collapsed step does not error out of diagnostics");
+        assert_eq!(collapsed_diag.per_quote[0].sensitivity, None);
+        assert_eq!(
+            collapsed_diag.per_quote[0].sensitivity_unavailable_reason,
+            Some(DiagnosticUnavailableReason::CollapsedStep)
+        );
     }
 }
 

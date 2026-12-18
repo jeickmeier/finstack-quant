@@ -46,6 +46,7 @@ fn calibrated_anchor_matches_decompose_levels_for_single_level_case() {
         use_returns_or_levels: PanelSpace::Levels,
         panel_frequency: PanelFrequency::Monthly,
         bucket_weighting: BucketWeighting::Equal,
+        correlation_repair: Default::default(),
     };
     let model = CreditCalibrator::new(config)
         .calibrate(CreditCalibrationInputs {

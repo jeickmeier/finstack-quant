@@ -169,3 +169,65 @@ fn test_lm_core_numerics_06_boundary_cases() {
     );
     assert_eq!(sol_damping.stats.last_lambda, Some(LAMBDA_MAX));
 }
+
+#[test]
+fn finite_diff_stencil_plans_represented_steps_and_boundaries() {
+    // 1. Interior point gets central stencil with positive represented spans.
+    let central = plan_finite_diff_stencil(1.0, 1e-6, Some(0.0), Some(2.0)).expect("central");
+    match central {
+        FiniteDiffStencil::Central {
+            x_minus,
+            x_plus,
+            span_minus,
+            span_plus,
+        } => {
+            assert_eq!(span_minus, 1.0 - x_minus);
+            assert_eq!(span_plus, x_plus - 1.0);
+            assert!(span_minus > 0.0 && span_plus > 0.0);
+        }
+        other => panic!("expected central stencil, got {other:?}"),
+    }
+
+    // 2. Declared lower boundary pre-qualifies forward stencil; declared upper pre-qualifies backward.
+    let fwd = plan_finite_diff_stencil(0.0, 1e-6, Some(0.0), Some(1.0)).expect("forward");
+    assert!(matches!(fwd, FiniteDiffStencil::Forward { .. }));
+    let bwd = plan_finite_diff_stencil(1.0, 1e-6, Some(0.0), Some(1.0)).expect("backward");
+    assert!(matches!(bwd, FiniteDiffStencil::Backward { .. }));
+
+    // 3. Fixed bound (lower == upper) collapses.
+    assert_eq!(
+        plan_finite_diff_stencil(0.5, 1e-6, Some(0.5), Some(0.5)),
+        Err(FiniteDiffError::CollapsedStep)
+    );
+
+    // 4. Tiny step at huge coordinate collapses in binary64 rather than computing 0 span.
+    assert_eq!(
+        plan_finite_diff_stencil(1.0e16, 1.0e-18, None, None),
+        Err(FiniteDiffError::CollapsedStep)
+    );
+
+    // 5. Inverted bounds or out-of-bounds base coordinate return NonFiniteInput.
+    assert_eq!(
+        plan_finite_diff_stencil(0.5, 1e-6, Some(1.0), Some(0.0)),
+        Err(FiniteDiffError::NonFiniteInput)
+    );
+    assert_eq!(
+        plan_finite_diff_stencil(-0.1, 1e-6, Some(0.0), None),
+        Err(FiniteDiffError::NonFiniteInput)
+    );
+
+    // 6. Fornberg 3-point recovers exact derivative for any quadratic polynomial on unequal grids.
+    let x0 = 2.0_f64;
+    let span_m = 0.001_f64;
+    let span_p = 0.003_f64;
+    let f = |x: f64| 3.5 * x * x - 4.0 * x + 7.0;
+    let deriv =
+        fornberg_three_point_derivative(f(x0 - span_m), f(x0), f(x0 + span_p), span_m, span_p)
+            .expect("quadratic derivative");
+    assert!((deriv - 10.0).abs() < 1e-11, "got {deriv}");
+
+    let fwd_d = one_sided_derivative(1.0, 4.0, 1.5).expect("forward quotient");
+    assert!((fwd_d - 2.0).abs() < 1e-15);
+    let bwd_d = one_sided_derivative(1.0, 4.0, -1.5).expect("backward quotient");
+    assert!((bwd_d + 2.0).abs() < 1e-15);
+}

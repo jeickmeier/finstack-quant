@@ -1818,4 +1818,121 @@ mod ledoit_wolf_tests {
             Err(CorrelationError::OutOfBounds { i: 0, j: 1, .. })
         ));
     }
+
+    #[test]
+    fn sample_covariance_and_shared_ledoit_wolf_match_and_preserve_offset_scale() {
+        use crate::math::linalg::{
+            ledoit_wolf_shrinkage, sample_and_ledoit_wolf_covariance, sample_covariance_matrix,
+        };
+        let obs = [
+            1.0e15 + 1.0,
+            1.0e15 - 2.0,
+            1.0e15 - 1.0,
+            1.0e15 + 2.0,
+            1.0e15 + 2.0,
+            1.0e15 + 1.0,
+            1.0e15 - 2.0,
+            1.0e15 - 1.0,
+        ];
+        let cov_mle = sample_covariance_matrix(&obs, 4, 2, 0).expect("mle cov");
+        let cov_unbiased = sample_covariance_matrix(&obs, 4, 2, 1).expect("unbiased cov");
+        let (shared_mle, lw) = sample_and_ledoit_wolf_covariance(&obs, 4, 2).expect("shared");
+        let solo_lw = ledoit_wolf_shrinkage(&obs, 4, 2).expect("solo lw");
+
+        assert_eq!(shared_mle, cov_mle);
+        assert_eq!(lw, solo_lw);
+        // Zero-centered columns: [1, -1, 2, -2] and [-2, 2, 1, -1]
+        // sum of squares = 10 -> MLE diag 2.5, unbiased diag 10/3, cross product = 0.
+        assert!((cov_mle[0] - 2.5).abs() < 1e-10);
+        assert!((cov_mle[3] - 2.5).abs() < 1e-10);
+        assert!(cov_mle[1].abs() < 1e-10);
+        assert!((cov_unbiased[0] - 10.0 / 3.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn covariance_to_correlation_handles_scales_and_zero_axes() {
+        use crate::math::linalg::covariance_to_correlation;
+        // Tiny & huge diagonal scales keep exact unit correlation and reject coupling to zero axes.
+        let tiny = [1.0e-200, 0.5e-200, 0.5e-200, 1.0e-200];
+        let huge = [1.0e200, -0.5e200, -0.5e200, 1.0e200];
+        let rho_tiny = covariance_to_correlation(&tiny, 2).expect("tiny corr");
+        let rho_huge = covariance_to_correlation(&huge, 2).expect("huge corr");
+        assert_eq!(rho_tiny[0], Some(1.0));
+        assert!((rho_tiny[1].expect("pos") - 0.5).abs() < 1e-14);
+        assert!((rho_huge[1].expect("neg") + 0.5).abs() < 1e-14);
+
+        let with_zero = [4.0, 0.0, 0.0, 0.0];
+        assert_eq!(
+            covariance_to_correlation(&with_zero, 2).expect("zero axis"),
+            vec![Some(1.0), None, None, None]
+        );
+
+        let coupled_zero = [4.0, 1.0e-12, 1.0e-12, 0.0];
+        assert!(covariance_to_correlation(&coupled_zero, 2).is_err());
+    }
+
+    #[test]
+    fn pearson_correlation_matrix_handles_extreme_scale_and_rejects_constant() {
+        use crate::math::linalg::pearson_correlation_matrix;
+        let a = [-1.0e308, 1.0e308, -1.0e308, 1.0e308];
+        let b = [-2.0e200, 2.0e200, 2.0e200, -2.0e200];
+        let c = [1.0e-200, -1.0e-200, 1.0e-200, -1.0e-200];
+        let mat = pearson_correlation_matrix(&[&a, &b, &c]).expect("extreme pearson");
+        assert_eq!(mat[0], 1.0);
+        assert_eq!(mat[4], 1.0);
+        assert_eq!(mat[8], 1.0);
+        assert!(mat[1].abs() < 1e-14);
+        assert!((mat[2] + 1.0).abs() < 1e-14);
+
+        let constant = [3.0, 3.0, 3.0, 3.0];
+        assert!(pearson_correlation_matrix(&[&a, &constant]).is_err());
+    }
+
+    #[test]
+    fn symmetric_quadratic_form_preserves_cancellation_extreme_scales_and_zeros() {
+        use crate::math::linalg::{symmetric_quadratic_form, symmetric_quadratic_form_excluding};
+
+        let all_ones = vec![1.0; 9];
+        let base = [1.0e16, 1.0, -1.0e16];
+        let perms = [
+            [base[0], base[1], base[2]],
+            [base[0], base[2], base[1]],
+            [base[1], base[0], base[2]],
+            [base[1], base[2], base[0]],
+            [base[2], base[0], base[1]],
+            [base[2], base[1], base[0]],
+        ];
+        for w in perms {
+            let quad = symmetric_quadratic_form(&all_ones, &w).expect("cancellation survives");
+            assert_eq!(quad.variance_f64().expect("var"), 1.0);
+            assert_eq!(quad.volatility_f64().expect("vol"), 1.0);
+        }
+
+        // Tiny exposure: variance underflows binary64, volatility stays exact.
+        let tiny = symmetric_quadratic_form(&[1.0], &[1.0e-200]).expect("tiny scale");
+        assert_eq!(tiny.volatility_f64().expect("tiny vol"), 1.0e-200);
+        assert!(tiny.variance_f64().is_err());
+        assert_eq!(tiny.relative_share(0).expect("share"), Some(1.0));
+
+        // Mixed-scale diagonal matrix: variance = 2.0, volatility = sqrt(2).
+        let mixed_cov = [1.0e200, 0.0, 0.0, 1.0e-200];
+        let mixed = symmetric_quadratic_form(&mixed_cov, &[1.0e-100, 1.0e100]).expect("mixed");
+        assert!((mixed.variance_f64().expect("var") - 2.0).abs() < 1e-12);
+        assert!((mixed.volatility_f64().expect("vol") - std::f64::consts::SQRT_2).abs() < 1e-12);
+
+        // Verified zero on fully hedged rank-one pair, and excluding one position recovers 1.0.
+        let rank_one = [1.0, 1.0, 1.0, 1.0];
+        let hedged = symmetric_quadratic_form(&rank_one, &[1.0, -1.0]).expect("hedged");
+        assert!(hedged.is_zero());
+        assert_eq!(hedged.relative_share(0).expect("none share"), None);
+        assert_eq!(hedged.scaled_marginal(0, 1.0).expect("none marg"), None);
+        assert_eq!(hedged.variance_marginal(0).expect("var marg"), 0.0);
+        let removed = symmetric_quadratic_form_excluding(&rank_one, &[1.0, -1.0], 0)
+            .expect("reduced portfolio");
+        assert_eq!(removed.variance_f64().expect("var after removal"), 1.0);
+
+        // Strictly negative variance must fail rather than clamping to zero.
+        let indefinite = [1.0, 2.0, 2.0, 1.0];
+        assert!(symmetric_quadratic_form(&indefinite, &[1.0, -1.0]).is_err());
+    }
 }

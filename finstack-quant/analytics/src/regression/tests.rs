@@ -116,14 +116,11 @@ fn decoupled_and_cancelled_genuine_underflow_still_fail_closed() {
 
 #[test]
 fn lower_exponent_terms_survive_large_cancellation() {
-    let value = super::svd::scaled_sum(
-        [1e308, -1e308, 1e-320]
-            .into_iter()
-            .map(super::svd::Scaled::new),
-    )
-    .unwrap()
-    .value()
-    .unwrap();
+    use finstack_quant_core::math::linalg::{ScaledFloat, scaled_float_sum};
+    let value = scaled_float_sum([1e308, -1e308, 1e-320].into_iter().map(ScaledFloat::new))
+        .unwrap()
+        .to_f64()
+        .unwrap();
     assert_eq!(value, 1e-320);
 }
 
@@ -426,4 +423,22 @@ fn near_degenerate_boundary_is_scale_invariant() {
     assert!(!classify(1e-12, 100.0));
     assert!(!classify(1e-8, 1.0), "delta=1e-8, c=1 should NOT error");
     assert!(!classify(1e-8, 100.0), "delta=1e-8, c=100 should NOT error");
+}
+
+#[test]
+fn shifted_solve_coordinates_resolve_exact_offset_intercept_fit() {
+    use nalgebra::DMatrix;
+    let delta = 2.0_f64.powi(-18);
+    let x = [1.0 - delta, 1.0, 1.0 + delta];
+    let y = [-0.01, 0.0, 0.01];
+    let design = DMatrix::from_fn(3, 2, |i, j| if j == 0 { 1.0 } else { x[i] });
+    let target = DMatrix::from_column_slice(3, 1, &y);
+    let fit = super::normalized_svd_fit(design, &target).unwrap();
+    assert!((fit.coefficients[(1, 0)] - 2621.44).abs() < 1e-10);
+    assert!((fit.coefficients[(0, 0)] + 2621.44).abs() < 1e-10);
+
+    let exposures: Vec<f64> = x.iter().flat_map(|&v| [1.0, v]).collect();
+    let cls = constrained_least_squares(&exposures, 2, &y, &[0.2, 0.5, 0.3]).unwrap();
+    assert!((cls[1] - 2621.44).abs() < 1e-8);
+    assert!((cls[0] + 2621.44).abs() < 1e-8);
 }

@@ -90,9 +90,6 @@ class PanelTransformResultDict(TypedDict):
     """
 
     columns: list[PanelTransformColumn]
-    """
-    Output columns in the same order as requested operations.
-    """
 
 TimeSeriesOp: TypeAlias = (
     _host_TimeSeriesOp

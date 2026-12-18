@@ -79,7 +79,9 @@ impl WhatIfResult {
                 ),
                 TableColumn::new(
                     "relative_change",
-                    ColumnData::Float64(self.delta.iter().map(|row| row.relative_change).collect()),
+                    ColumnData::NullableFloat64(
+                        self.delta.iter().map(|row| row.relative_change).collect(),
+                    ),
                 ),
             ],
             IndexMap::new(),
@@ -561,6 +563,10 @@ impl GridCarinoLinkedResult {
                     "benchmark_return_compounded",
                     [self.benchmark_return_compounded],
                 ),
+                TableColumn::nullable_finite_f64(
+                    "active_return_compounded",
+                    [self.active_return_compounded],
+                ),
                 TableColumn::nullable_finite_f64("linked_curve", [self.linked_curve]),
                 TableColumn::nullable_finite_f64("linked_sector", [self.linked_sector]),
                 TableColumn::nullable_finite_f64("linked_selection", [self.linked_selection]),
@@ -733,11 +739,12 @@ impl PortfolioMarginResult {
 }
 
 impl WeightAllocationResult {
-    /// Export strategy weights, capital allocations, and optional risk diagnostics in strategy order.
+    /// Export strategy weights, capital presentation amounts, and optional risk diagnostics in strategy order.
     ///
-    /// Capital uses the same units as the allocation request. Weights and risk
-    /// contributions are fractions, and volatility is in decimal return units.
-    /// Missing and non-finite values produce null cells.
+    /// Capital uses the binary64 presentation view of the exact apportioned
+    /// amounts on the wire (`capital_f64`), in units of the allocation request.
+    /// Weights and risk contributions are fractions, and volatility is in
+    /// decimal return units. Missing and non-finite values produce null cells.
     ///
     /// # Errors
     ///
@@ -748,7 +755,7 @@ impl WeightAllocationResult {
             vec![
                 text_column("id", rows.iter().map(|row| row.id.clone())),
                 TableColumn::nullable_finite_f64("weight", rows.iter().map(|row| row.weight)),
-                TableColumn::nullable_finite_f64("capital", rows.iter().map(|row| row.capital)),
+                TableColumn::nullable_finite_f64("capital", rows.iter().map(|row| row.capital_f64)),
                 TableColumn::nullable_finite_f64(
                     "volatility",
                     rows.iter().map(|row| row.volatility),
@@ -764,8 +771,9 @@ impl WeightAllocationResult {
 }
 
 impl LinkedReturn {
-    /// Export one row with cumulative and annualised decimal returns,
-    /// the annualisation flag, and the number of linked sub-periods.
+    /// Export one row with start and end dates, cumulative and optional
+    /// annualised decimal returns, annualisation and terminal-loss flags, and
+    /// the number of linked sub-periods.
     ///
     /// # Errors
     ///
@@ -774,9 +782,12 @@ impl LinkedReturn {
     pub fn to_table(&self) -> Result<TableEnvelope> {
         TableEnvelope::new(
             vec![
+                TableColumn::new("start", ColumnData::Date(vec![self.start])),
+                TableColumn::new("end", ColumnData::Date(vec![self.end])),
                 TableColumn::nullable_finite_f64("cumulative", [self.cumulative]),
                 TableColumn::nullable_finite_f64("annualised", [self.annualised]),
                 boolean_column("is_annualised", [self.is_annualised]),
+                boolean_column("terminal_loss", [self.terminal_loss]),
                 TableColumn::try_nullable_i64("num_periods", [self.num_periods])?,
             ],
             IndexMap::new(),

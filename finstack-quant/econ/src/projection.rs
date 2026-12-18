@@ -12,7 +12,10 @@ use crate::{
         covariance,
         linear::{negligible_residual, residual_tolerance},
     },
-    series::{correlogram::bartlett_hac, metric},
+    series::{
+        correlogram::{HacKernel, long_run_sum},
+        metric,
+    },
 };
 use finstack_quant_core::{
     Error, Result,
@@ -734,8 +737,8 @@ fn date_scores(
         .map(|(t, (sum, _))| Ok((t, sum.get_total()?)))
         .collect::<Result<Scores>>()?;
     let values: Vec<_> = scores.values().copied().collect();
-    let covariance = bartlett_hac(&times, bandwidth + 1, &values, None, false)?;
-    let variance = covariance[0][0] * times.len() as f64;
+    let covariance = long_run_sum(&times, &[&values], bandwidth, HacKernel::Bartlett, false)?;
+    let variance = covariance[0][0];
     let se = variance.sqrt();
     if negligible_residual(residuals, outcome, intercept)
         || !se.is_finite()

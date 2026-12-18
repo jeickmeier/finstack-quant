@@ -138,7 +138,7 @@ pub fn correlogram(y: &[f64], spec: &CorrelogramSpec) -> Result<CorrelogramFit> 
             .saturating_add((last + 1).saturating_mul(12)),
     )?;
     let order = match &spec.periods {
-        Some(dates) => crate::panel::sorted_rows(&vec![0; n], dates)?,
+        Some(dates) => sorted_periods(dates)?,
         None => (0..n).collect(),
     };
     let dates: Vec<_> = order
@@ -271,16 +271,44 @@ struct Lag {
     xx: f64,
 }
 
+/// Yield `(later, earlier)` index pairs whose strictly increasing periods satisfy
+/// `periods[later] - periods[earlier] == offset` without signed overflow or
+/// lag truncation.
+pub(crate) fn exact_period_pairs(
+    periods: &[i64],
+    offset: u64,
+) -> impl Iterator<Item = (usize, usize)> + '_ {
+    let target = i128::from(offset);
+    let mut earlier = 0;
+    (0..periods.len()).filter_map(move |later| {
+        let current = i128::from(periods[later]);
+        while current - i128::from(periods[earlier]) > target {
+            earlier += 1;
+        }
+        (current - i128::from(periods[earlier]) == target).then_some((later, earlier))
+    })
+}
+
+pub(crate) fn sorted_periods(periods: &[i32]) -> Result<Vec<usize>> {
+    if periods.is_empty() {
+        return Err(Error::Validation("Period series must not be empty".into()));
+    }
+    crate::check_workspace(periods.len())?;
+    let mut order: Vec<_> = (0..periods.len()).collect();
+    order.sort_unstable_by_key(|&i| periods[i]);
+    if let Some(pair) = order.windows(2).find(|w| periods[w[0]] == periods[w[1]]) {
+        let period = periods[pair[0]];
+        return Err(Error::Validation(format!(
+            "Duplicate period identifier {period}"
+        )));
+    }
+    Ok(order)
+}
+
 // Both correlograms and forecast tests use exact calendar lags. Missing
 // observations do not shorten a lag or change the common sample divisor.
-fn pairs(dates: &[i64], lag: usize) -> impl Iterator<Item = (usize, usize)> {
-    let mut j = 0;
-    (0..dates.len()).filter_map(move |i| {
-        while dates[i] - dates[j] > lag as i64 {
-            j += 1;
-        }
-        (dates[i] - dates[j] == lag as i64).then_some((i, j))
-    })
+fn pairs(dates: &[i64], lag: usize) -> impl Iterator<Item = (usize, usize)> + '_ {
+    exact_period_pairs(dates, lag as u64)
 }
 
 pub(crate) fn lag_counts(dates: &[i64], horizon: usize) -> Vec<usize> {
@@ -353,6 +381,21 @@ pub(crate) fn long_run_sum(
     long_run_scaled(dates, columns, bandwidth, kernel, demean, false)
 }
 
+fn hac_weighted_sum(
+    bandwidth: usize,
+    kernel: HacKernel,
+    mut lag_pair_sum: impl FnMut(usize) -> Result<f64>,
+) -> Result<f64> {
+    let mut total = NeumaierAccumulator::new();
+    let lag0 = lag_pair_sum(0)?;
+    total.add(lag0)?;
+    for h in 1..=bandwidth {
+        let weight = kernel.weight(h as f64 / (bandwidth + 1) as f64);
+        total.add(weight * lag_pair_sum(h)?)?;
+    }
+    total.get_total()
+}
+
 fn long_run_scaled(
     dates: &[i64],
     columns: &[&[f64]],
@@ -389,9 +432,7 @@ fn long_run_scaled(
     let mut cov = vec![vec![0.0; k]; k];
     for (a, left) in scaled.iter().enumerate() {
         for (b, right) in scaled.iter().enumerate().skip(a) {
-            let mut total = NeumaierAccumulator::new();
-            for h in 0..=bandwidth {
-                let weight = kernel.weight(h as f64 / (bandwidth + 1) as f64);
+            let total = hac_weighted_sum(bandwidth, kernel, |h| {
                 let mut sum = NeumaierAccumulator::new();
                 for (i, j) in pairs(dates, h) {
                     sum.add(left.values[i] * right.values[j])?;
@@ -399,9 +440,9 @@ fn long_run_scaled(
                         sum.add(left.values[j] * right.values[i])?;
                     }
                 }
-                total.add(weight * sum.get_total()?)?;
-            }
-            let entry = rescale(total.get_total()?, divisor, left, right)?;
+                sum.get_total()
+            })?;
+            let entry = rescale(total, divisor, left, right)?;
             cov[a][b] = entry;
             cov[b][a] = entry;
         }
@@ -411,21 +452,30 @@ fn long_run_scaled(
 
 fn hac(lags: &[Lag], y: &Series, x: Option<&Series>, kernel: HacKernel) -> Result<Vec<Vec<f64>>> {
     let n = lags[0].count;
-    let window = |sum: fn(&Lag) -> f64| {
-        neumaier_sum(lags.iter().enumerate().map(|(h, lag)| {
-            let weight = if h == 0 {
-                0.5
-            } else {
-                kernel.weight(h as f64 / lags.len() as f64)
-            };
-            weight * sum(lag)
-        }))
+    let bandwidth = lags.len() - 1;
+    let window = |lag_pair_sum: fn(&Lag, usize) -> f64| {
+        hac_weighted_sum(bandwidth, kernel, |h| Ok(lag_pair_sum(&lags[h], h)))
     };
     // Add each lag and its transpose, counting the symmetric lag zero once.
-    let yy = rescale(window(|lag| 2.0 * lag.yy)?, n as f64, y, y)?;
+    let yy = rescale(
+        window(|lag, h| if h == 0 { lag.yy } else { 2.0 * lag.yy })?,
+        n as f64,
+        y,
+        y,
+    )?;
     if let Some(x) = x {
-        let yx = rescale(window(|lag| lag.yx + lag.xy)?, n as f64, y, x)?;
-        let xx = rescale(window(|lag| 2.0 * lag.xx)?, n as f64, x, x)?;
+        let yx = rescale(
+            window(|lag, h| if h == 0 { lag.yx } else { lag.yx + lag.xy })?,
+            n as f64,
+            y,
+            x,
+        )?;
+        let xx = rescale(
+            window(|lag, h| if h == 0 { lag.xx } else { 2.0 * lag.xx })?,
+            n as f64,
+            x,
+            x,
+        )?;
         Ok(vec![vec![yy, yx], vec![yx, xx]])
     } else {
         Ok(vec![vec![yy]])
@@ -492,6 +542,43 @@ mod tests {
             }
         }
         assert!(long_run(&[0, 2, 1, 3], &columns, 1, HacKernel::Bartlett, true).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn hac_shared_reduction_matches_explicit_gapped_and_extreme_scales() -> Result<()> {
+        let periods = [0_i32, 1, 4, 5];
+        let dates = [0_i64, 1, 4, 5];
+        let y = [2.0e150, -1.0e150, 3.0e150, 4.0e150];
+        let x = [1.0e-150, 2.0e-150, -1.0e-150, 3.0e-150];
+        // Bandwidth 0 (no positive lags), bandwidth 2 with empty lag 2 on [0, 1, 4, 5],
+        // and asymmetric cross-lag terms across both kernels.
+        for kernel in [HacKernel::Bartlett, HacKernel::Parzen] {
+            for bandwidth in [0_usize, 2] {
+                let fit = correlogram(
+                    &y,
+                    &CorrelogramSpec {
+                        periods: Some(periods.to_vec()),
+                        other: Some(x.to_vec()),
+                        max_lag: 2,
+                        fit_df: 0,
+                        kernel,
+                        bandwidth,
+                        demean: false,
+                    },
+                )?;
+                let mv = long_run(&dates, &[&y, &x], bandwidth, kernel, false)?;
+                for (row, mv_row) in mv.iter().enumerate() {
+                    for (col, &b) in mv_row.iter().enumerate() {
+                        let a = fit.long_run_covariance[row][col];
+                        assert!(
+                            (a - b).abs() <= 1e-12 * a.abs().max(1e-300),
+                            "kernel={kernel:?} bw={bandwidth} ({row},{col}): {a} vs {b}"
+                        );
+                    }
+                }
+            }
+        }
         Ok(())
     }
 }

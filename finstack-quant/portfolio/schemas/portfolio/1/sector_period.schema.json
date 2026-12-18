@@ -1,4 +1,11 @@
 {
+  "$defs": {
+    "DecimalWire": {
+      "description": "Exact decimal encoded only as a JSON string.\n\nRestoration routes through [`crate::decimal::parse_decimal`], the single\nexact text-admission rule: JSON numbers, malformed text and inexact values\nare rejected rather than rounded. Serialization writes canonical\nfixed-point text with trailing zeros removed and signed zero normalized\n(`\"1.5\"`, `\"0\"`), never scientific notation.",
+      "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
+      "type": "string"
+    }
+  },
   "$id": "https://finstack_quant.dev/schemas/portfolio/1/sector_period.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
@@ -6,44 +13,48 @@
   "examples": [
     {
       "benchmark_return": 0.03,
-      "benchmark_weight": 0.5,
+      "benchmark_weight": "0.5",
       "portfolio_return": 0.04,
-      "portfolio_weight": 0.6,
+      "portfolio_weight": "0.6",
       "sector": "Technology"
     }
   ],
   "properties": {
     "benchmark_return": {
-      "description": "Benchmark return for the sector over the period.\n\nIgnored when [`benchmark_weight`](Self::benchmark_weight) is zero:\n[`brinson_fachler`] substitutes the benchmark total `r_b` (Campisi\noff-benchmark convention).",
+      "default": null,
+      "description": "Realized benchmark return for the sector; required when `benchmark_weight != 0`\nand omitted (`None`) when `benchmark_weight == 0`.",
       "format": "double",
-      "type": "number"
+      "type": [
+        "number",
+        "null"
+      ]
     },
     "benchmark_weight": {
-      "description": "Benchmark weight in the sector at period start.",
-      "format": "double",
-      "type": "number"
+      "$ref": "#/$defs/DecimalWire",
+      "description": "Exact opening benchmark weight summing to `1` across the partition."
     },
     "portfolio_return": {
-      "description": "Portfolio return for the sector over the period.\n\nIgnored when [`portfolio_weight`](Self::portfolio_weight) is zero:\n[`brinson_fachler`] substitutes the sector's benchmark return, so an\nunheld sector has no selection or interaction effect and any\nplaceholder value is harmless.",
+      "default": null,
+      "description": "Realized portfolio return for the sector; required when `portfolio_weight != 0`\nand omitted (`None`) when `portfolio_weight == 0`.",
       "format": "double",
-      "type": "number"
+      "type": [
+        "number",
+        "null"
+      ]
     },
     "portfolio_weight": {
-      "description": "Portfolio weight in the sector at period start.",
-      "format": "double",
-      "type": "number"
+      "$ref": "#/$defs/DecimalWire",
+      "description": "Exact opening portfolio weight summing to `1` across the partition."
     },
     "sector": {
-      "description": "Sector identifier (industry / country / any grouping).",
+      "description": "Unique, nonblank sector identifier (text and order preserved).",
       "type": "string"
     }
   },
   "required": [
     "sector",
     "portfolio_weight",
-    "benchmark_weight",
-    "portfolio_return",
-    "benchmark_return"
+    "benchmark_weight"
   ],
   "title": "SectorPeriod",
   "type": "object"

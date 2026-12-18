@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from decimal import Decimal
 from typing import Any, Literal
-import numpy as np
-import numpy.typing as npt
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.portfolio import (
+    AllocationCovarianceProvenance,
+    AllocationSampleProvenance,
+    RiskBudgetControls,
+    WeightAllocationSpecDict,
+)
 from finstack_quant.core.table import ArrowTable
 
 class StrategyAllocationInput:
@@ -16,36 +21,45 @@ class StrategyAllocationInput:
 
     Examples
     --------
+    >>> from decimal import Decimal
     >>> from finstack_quant.portfolio import StrategyAllocationInput
-    >>> strategy = StrategyAllocationInput("credit", fixed_weight=0.5)
+    >>> strategy = StrategyAllocationInput("credit", fixed_weight="0.5")
+    >>> strategy.fixed_weight == Decimal("0.5")
+    True
     """
 
     def __init__(
         self,
         id: str,
         *,
-        fixed_weight: float | None = None,
-        returns: list[float] | None = None,
-        risk_budget: float | None = None,
+        fixed_weight: Decimal | int | str | None = None,
+        returns: Sequence[float] | None = None,
+        risk_budget: Decimal | int | str | None = None,
     ) -> None:
         """Store one strategy's allocation inputs.
 
         Parameters
         ----------
         id : str
-            Stable strategy identifier used in the allocation rows.
-        fixed_weight : float, optional
-            Nonnegative capital fraction for the fixed scheme.
-        returns : list[float], optional
-            Historical decimal strategy returns for inverse volatility.
-        risk_budget : float, optional
-            Target contribution fraction for the risk budget scheme.
+            Stable non-empty strategy identifier used in allocation rows.
+        fixed_weight : Decimal | int | str, optional
+            Exact nonnegative decimal fraction for the ``"fixed"`` scheme;
+            forbidden for all other schemes.
+        returns : Sequence[float], optional
+            Historical simple decimal returns matching ``sample["dates"]``
+            intervals for ``"inverse_volatility"`` (``>= -1.0``, with
+            ``-1.0`` allowed only on the final interval).
+        risk_budget : Decimal | int | str, optional
+            Exact nonnegative target contribution fraction for
+            ``"risk_budget"``; forbidden for all other schemes.
 
         Raises
         ------
         TypeError
-            If an argument has an incompatible Python type. Scheme validation
-            occurs when allocate_weights consumes these inputs.
+            If an argument has an incompatible Python type (such as ``float``
+            or ``bool`` for an exact decimal field).
+        ValueError
+            If an exact decimal string cannot be parsed losslessly.
         """
         ...
 
@@ -55,7 +69,7 @@ class StrategyAllocationInput:
         Returns
         -------
         str
-            Compact JSON that ``StrategyAllocationInput.from_json`` accepts.
+            Canonical compact JSON accepted by ``StrategyAllocationInput.from_json``.
 
         Raises
         ------
@@ -71,7 +85,8 @@ class StrategyAllocationInput:
         Parameters
         ----------
         json : str
-            JSON object with the fields and units written by ``to_json``.
+            JSON object with the fields and canonical decimal strings written
+            by ``to_json``.
 
         Returns
         -------
@@ -85,9 +100,10 @@ class StrategyAllocationInput:
 
         Examples
         --------
+        >>> from decimal import Decimal
         >>> from finstack_quant.portfolio import StrategyAllocationInput
-        >>> StrategyAllocationInput.from_json('{"id":"credit","fixed_weight":0.5}').id
-        'credit'
+        >>> StrategyAllocationInput.from_json('{"id":"credit","fixed_weight":"0.5"}').fixed_weight
+        Decimal('0.5')
         """
         ...
 
@@ -122,17 +138,18 @@ class StrategyAllocationInput:
         ...
 
     @property
-    def fixed_weight(self) -> float | None:
-        """Return the requested fixed weight.
+    def fixed_weight(self) -> Decimal | None:
+        """Return the requested exact fixed weight.
 
         Returns
         -------
-        float | None
-            Capital fraction for the fixed scheme, or None when omitted.
+        Decimal | None
+            Exact capital fraction for ``"fixed"``, or ``None`` when omitted.
 
-        Notes
-        -----
-        This accessor does not raise.
+        Raises
+        ------
+        ValueError
+            If the stored decimal cannot be converted to Python ``Decimal``.
         """
         ...
 
@@ -143,7 +160,7 @@ class StrategyAllocationInput:
         Returns
         -------
         list[float]
-            Historical decimal returns in the supplied order.
+            Historical simple decimal returns in chronological order.
 
         Notes
         -----
@@ -152,71 +169,80 @@ class StrategyAllocationInput:
         ...
 
     @property
-    def risk_budget(self) -> float | None:
-        """Return the target risk budget.
+    def risk_budget(self) -> Decimal | None:
+        """Return the target exact risk budget.
 
         Returns
         -------
-        float | None
-            Fraction of total strategy risk, or None when omitted.
+        Decimal | None
+            Exact fraction of total strategy risk, or ``None`` when omitted.
 
-        Notes
-        -----
-        This accessor does not raise.
+        Raises
+        ------
+        ValueError
+            If the stored decimal cannot be converted to Python ``Decimal``.
         """
         ...
 
 class WeightAllocationSpec:
-    """Request strategy weights and rounded capital allocations.
+    """Request strategy weights and exact largest-remainder capital allocations.
 
     Examples
     --------
     >>> from finstack_quant.portfolio import StrategyAllocationInput, WeightAllocationSpec, allocate_weights
-    >>> request = WeightAllocationSpec("equal", 100.0, [StrategyAllocationInput("credit")])
+    >>> request = WeightAllocationSpec("equal", "100", [StrategyAllocationInput("credit")], capital_decimal_places=2)
     >>> allocate_weights(request).allocations[0]["capital"]
-    100.0
+    '100'
     """
 
     def __init__(
         self,
         scheme: Literal["equal", "fixed", "inverse_volatility", "risk_budget"],
-        total_capital: float,
-        strategies: list[StrategyAllocationInput],
+        total_capital: Decimal | int | str,
+        strategies: Sequence[StrategyAllocationInput],
         *,
-        covariance: Sequence[Sequence[float]]
-        | npt.NDArray[np.float64]
-        | pd.DataFrame
-        | pl.DataFrame
-        | Any
-        | None = None,
-        money_decimal_places: int | None = None,
+        capital_decimal_places: int,
+        sample: AllocationSampleProvenance | None = None,
+        covariance: AllocationCovarianceProvenance | dict[str, Any] | None = None,
+        risk_budget_controls: RiskBudgetControls | None = None,
     ) -> None:
-        """Store inputs to the native strategy allocator.
+        """Store validated inputs to the native strategy allocator.
 
         Parameters
         ----------
-        scheme : str
-            Equal, fixed, inverse_volatility or risk_budget, spelled in lowercase.
-        total_capital : float
-            Finite signed capital in the reporting currency.
-        strategies : list[StrategyAllocationInput]
-            Rows in strategy order. Ties in rounding follow this order.
-        covariance : sequence[sequence[float]] | numpy.ndarray | pandas.DataFrame | polars.DataFrame | Any, optional
-            Square strategy-return covariance in strategy order for risk
-            budgeting (nested sequences, 2-D numeric array, pandas/Polars
-            DataFrame, or Arrow table).
-        money_decimal_places : int, optional
-            Scale from zero through 12 for capital rounding. None uses 10.
+        scheme : Literal["equal", "fixed", "inverse_volatility", "risk_budget"]
+            Canonical lowercase allocation scheme identifier.
+        total_capital : Decimal | int | str
+            Exact signed capital to apportion across strategies.
+        strategies : Sequence[StrategyAllocationInput]
+            Ordered strategy rows; largest-remainder ties break by input order.
+        capital_decimal_places : int
+            Explicit minor-unit precision in ``0..=12`` used for half-to-even
+            capital rounding and largest-remainder apportionment.
+        sample : dict[str, Any], optional
+            Required for ``"inverse_volatility"`` and forbidden otherwise; maps
+            ``"dates"`` (strictly increasing, at least 3 ISO dates or
+            ``datetime.date`` objects), ``"return_basis"``, and ``"currency"``.
+        covariance : dict[str, Any], optional
+            Required for ``"risk_budget"`` and forbidden otherwise; maps
+            ``"strategy_ids"``, ``"values"`` (square symmetric covariance matrix
+            as nested sequences, 2-D numeric array, DataFrame, or Arrow table),
+            ``"horizon"``, and ``"source"``.
+        risk_budget_controls : dict[str, Any], optional
+            Required for ``"risk_budget"`` and forbidden otherwise; maps
+            ``"tolerance"`` (strictly in ``(0, 1)``) and ``"max_sweeps"``
+            (``1..=10_000``).
 
         Raises
         ------
         TypeError
-            If an argument has an incompatible Python type.
+            If an argument has an incompatible Python type (such as ``float``
+            or ``bool`` for ``total_capital``, ``bool`` for
+            ``capital_decimal_places`` or matrix entries, or non-dict ``covariance``).
         ValueError
-            If the scheme is unknown.
-        OverflowError
-            If the scale is outside the unsigned 32-bit integer representation.
-            The allocator validates the financial inputs and supported scale.
+            If ``scheme`` is unknown, ``total_capital`` cannot be parsed as an
+            exact decimal, ``capital_decimal_places`` is negative or above 28,
+            or ``sample`` / ``covariance`` / ``risk_budget_controls`` is malformed.
         """
         ...
 
@@ -226,7 +252,7 @@ class WeightAllocationSpec:
         Returns
         -------
         str
-            Compact JSON that ``WeightAllocationSpec.from_json`` accepts.
+            Canonical compact JSON accepted by ``WeightAllocationSpec.from_json``.
 
         Raises
         ------
@@ -256,10 +282,13 @@ class WeightAllocationSpec:
 
         Examples
         --------
+        >>> from decimal import Decimal
         >>> from finstack_quant.portfolio import StrategyAllocationInput, WeightAllocationSpec
-        >>> request = WeightAllocationSpec("equal", 100.0, [StrategyAllocationInput("credit")])
-        >>> WeightAllocationSpec.from_json(request.to_json()).total_capital
-        100.0
+        >>> request = WeightAllocationSpec(
+        ...     "equal", "100", [StrategyAllocationInput("credit")], capital_decimal_places=2
+        ... )
+        >>> WeightAllocationSpec.from_json(request.to_json()).total_capital == Decimal("100")
+        True
         """
         ...
 
@@ -295,13 +324,29 @@ class WeightAllocationSpec:
         ...
 
     @property
-    def total_capital(self) -> float:
-        """Return the total capital to allocate.
+    def total_capital(self) -> Decimal:
+        """Return the exact requested total capital.
 
         Returns
         -------
-        float
-            Signed amount in units of the reporting currency.
+        Decimal
+            Exact signed amount in units of the reporting currency.
+
+        Raises
+        ------
+        ValueError
+            If the stored decimal cannot be converted to Python ``Decimal``.
+        """
+        ...
+
+    @property
+    def capital_decimal_places(self) -> int:
+        """Return the explicit capital rounding precision.
+
+        Returns
+        -------
+        int
+            Number of decimal places in ``0..=12`` applied to apportioned capitals.
 
         Notes
         -----
@@ -325,53 +370,75 @@ class WeightAllocationSpec:
         ...
 
     @property
-    def covariance(self) -> list[list[float]] | None:
-        """Return the supplied covariance matrix.
+    def sample(self) -> dict[str, object] | None:
+        """Return the sample provenance mapping when supplied.
 
         Returns
         -------
-        list[list[float]] | None
-            Strategy return covariance in row-major strategy order, or None when omitted.
+        dict[str, object] | None
+            Dates, return basis, and currency for ``"inverse_volatility"``, or ``None``.
 
-        Notes
-        -----
-        This accessor does not raise.
+        Raises
+        ------
+        ValueError
+            If the stored provenance cannot be converted to Python objects.
         """
         ...
 
     @property
-    def money_decimal_places(self) -> int:
-        """Return the capital-rounding scale.
+    def covariance(self) -> dict[str, object] | None:
+        """Return the covariance provenance mapping when supplied.
 
         Returns
         -------
-        int
-            Number of decimal places applied to reported allocations.
+        dict[str, object] | None
+            Ordered strategy IDs, matrix values, horizon, and source for
+            ``"risk_budget"``, or ``None``.
 
-        Notes
-        -----
-        This accessor does not raise.
+        Raises
+        ------
+        ValueError
+            If the stored covariance provenance cannot be converted to Python objects.
+        """
+        ...
+
+    @property
+    def risk_budget_controls(self) -> dict[str, object] | None:
+        """Return the explicit risk-budget solver controls when supplied.
+
+        Returns
+        -------
+        dict[str, object] | None
+            ``tolerance`` and ``max_sweeps`` mapping for ``"risk_budget"``, or ``None``.
+
+        Raises
+        ------
+        ValueError
+            If the stored controls cannot be converted to Python objects.
         """
         ...
 
 class WeightAllocationResult(_FactoryOnly):
-    """
-    Strategy weight-allocation result.
+    """Strategy weight-allocation result.
 
     Returned by :func:`allocate_weights`.
 
     Examples
     --------
     >>> from finstack_quant.portfolio import allocate_weights
-    >>> spec = {"scheme": "equal", "total_capital": 1000.0, "strategies": [{"id": "a"}, {"id": "b"}]}
+    >>> spec = {
+    ...     "scheme": "equal",
+    ...     "total_capital": "1000",
+    ...     "capital_decimal_places": 2,
+    ...     "strategies": [{"id": "a"}, {"id": "b"}],
+    ... }
     >>> [row["weight"] for row in allocate_weights(spec).allocations]
     [0.5, 0.5]
     """
 
     @property
     def scheme(self) -> str:
-        """
-        Allocation scheme applied (e.g. ``"inverse_volatility"``).
+        """Allocation scheme applied (e.g. ``"inverse_volatility"``).
 
         Returns
         -------
@@ -386,8 +453,13 @@ class WeightAllocationResult(_FactoryOnly):
 
     @property
     def allocations(self) -> list[dict[str, object]]:
-        """
-        Per-strategy allocation rows as records.
+        """Per-strategy allocation rows as records.
+
+        Each record includes ``id``, ``weight``, canonical exact decimal
+        ``capital`` string, ``capital_f64``, and scheme-specific diagnostics
+        (``exact_weight``, ``volatility``, or ``target_risk_budget`` /
+        ``risk_contribution`` / ``risk_contribution_residual`` /
+        ``relative_risk_error`` / ``is_active``).
 
         Returns
         -------
@@ -402,8 +474,7 @@ class WeightAllocationResult(_FactoryOnly):
 
     @property
     def diagnostics(self) -> dict[str, object]:
-        """
-        Portfolio-level diagnostics (``weights_sum``, ``leverage``).
+        """Portfolio-level rounding, conservation, sample, and solver diagnostics.
 
         Returns
         -------
@@ -417,11 +488,11 @@ class WeightAllocationResult(_FactoryOnly):
         ...
 
     def to_arrow(self) -> ArrowTable:
-        """
-        Per-strategy allocations as an :class:`~finstack_quant.core.table.ArrowTable`.
+        """Per-strategy allocations as an :class:`~finstack_quant.core.table.ArrowTable`.
 
-        Columns: ``id``, ``weight``, ``capital``, ``volatility``, ``risk_contribution``. The schema is pinned, so an empty result keeps the
-        same dtypes as a populated one.
+        Columns: ``id``, ``weight``, ``capital`` (``f64`` presentation view),
+        ``volatility``, ``risk_contribution``. The schema is pinned, so an
+        empty result keeps the same dtypes as a populated one.
 
         Returns
         -------
@@ -436,8 +507,7 @@ class WeightAllocationResult(_FactoryOnly):
         ...
 
     def to_pandas(self) -> pd.DataFrame:
-        """
-        Per-strategy allocations as a pandas ``DataFrame``.
+        """Per-strategy allocations as a pandas ``DataFrame``.
 
         Returns
         -------
@@ -452,8 +522,7 @@ class WeightAllocationResult(_FactoryOnly):
         ...
 
     def to_polars(self) -> pl.DataFrame:
-        """
-        Per-strategy allocations as a Polars ``DataFrame``.
+        """Per-strategy allocations as a Polars ``DataFrame``.
 
         Returns
         -------
@@ -468,8 +537,7 @@ class WeightAllocationResult(_FactoryOnly):
         ...
 
     def to_pyarrow(self) -> Any:
-        """
-        Per-strategy allocations as a ``pyarrow.Table``.
+        """Per-strategy allocations as a ``pyarrow.Table``.
 
         Returns
         -------
@@ -487,14 +555,12 @@ class WeightAllocationResult(_FactoryOnly):
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
     def to_json(self) -> str:
-        """
-        Serialize this result to canonical JSON.
+        """Serialize this result to canonical JSON.
 
         Returns
         -------
         str
-            Canonical JSON wire document, byte-identical to the paired
-            ``*_json`` function's output for the same inputs.
+            Canonical JSON wire document, byte-identical to the canonical wire schema.
 
         Raises
         ------
@@ -505,11 +571,10 @@ class WeightAllocationResult(_FactoryOnly):
 
     @staticmethod
     def from_json(json: str) -> WeightAllocationResult:
-        """
-        Deserialize a ``WeightAllocationResult`` from JSON produced by :meth:`to_json`.
+        """Deserialize and validate a ``WeightAllocationResult`` from JSON produced by :meth:`to_json`.
 
-        Completes the wire round-trip, which is also what makes this type
-        picklable.
+        Re-checks scheme consistency, solver convergence diagnostics, unit
+        sum conservation, and exact largest-remainder capital apportionment.
 
         Parameters
         ----------
@@ -524,12 +589,18 @@ class WeightAllocationResult(_FactoryOnly):
         Raises
         ------
         ValueError
-            If ``json`` is malformed or does not match the serialized schema.
+            If ``json`` is malformed, fails schema validation, or violates
+            conservation or apportionment invariants.
 
         Examples
         --------
         >>> from finstack_quant.portfolio import WeightAllocationResult, allocate_weights
-        >>> spec = {"scheme": "equal", "total_capital": 1000.0, "strategies": [{"id": "a"}, {"id": "b"}]}
+        >>> spec = {
+        ...     "scheme": "equal",
+        ...     "total_capital": "1000",
+        ...     "capital_decimal_places": 2,
+        ...     "strategies": [{"id": "a"}, {"id": "b"}],
+        ... }
         >>> result = allocate_weights(spec)
         >>> WeightAllocationResult.from_json(result.to_json()).to_json() == result.to_json()
         True
@@ -546,49 +617,53 @@ class WeightAllocationResult(_FactoryOnly):
         """
         ...
 
-def allocate_weights(spec: WeightAllocationSpec | dict[str, Any]) -> WeightAllocationResult:
-    """
-    Allocate strategy weights from a typed specification.
+def allocate_weights(spec: WeightAllocationSpec | WeightAllocationSpecDict) -> WeightAllocationResult:
+    """Allocate strategy weights and exact capital amounts from a typed specification.
 
-    The specification contains a ``scheme`` (for example
-    ``"inverse_volatility"``), ``total_capital``, and a list of strategy
-    objects with ``id`` and return/history fields required by the selected
-    scheme. The Rust allocator computes normalized weights and money amounts;
-    Python only passes the JSON through.
-
-    ``total_capital`` must be finite and may be positive, negative, or zero.
-    Nonnegative strategy weights allocate capital with the same sign, summing
-    to the total rounded at ``money_decimal_places`` (default 10, maximum 12).
-    Minor units go to the largest fractional remainders, with ties awarded in
-    strategy input order. Zero-weight strategies receive zero capital.
+    For ``"inverse_volatility"`` and ``"risk_budget"``, requires explicit
+    provenance (aligned valuation dates and return basis, or ordered covariance
+    axes, horizon, source, and convergence controls) and solves risk budgeting
+    via deterministic cyclic coordinate descent on the strictly positive-definite
+    active correlation submatrix while admitting singular inactive sleeves.
+    ``total_capital`` is rounded half-to-even at ``capital_decimal_places``
+    (``0..=12``) and apportioned exactly via arbitrary-precision rational
+    largest remainders, breaking ties in strategy input order.
 
     Parameters
     ----------
-    spec : WeightAllocationSpec | dict
-        Typed request or its wire dict with a scheme, finite signed
-        total capital, strategy rows, and any required covariance data.
+    spec : WeightAllocationSpec | dict[str, Any]
+        Typed request or wire mapping carrying ``scheme``, exact string
+        ``total_capital``, explicit ``capital_decimal_places``, strategy inputs,
+        and required scheme metadata.
 
     Returns
     -------
     WeightAllocationResult
-        Typed result with ``scheme``, ``allocations`` and ``diagnostics``
-        getters plus ``to_arrow()`` / ``to_pandas()`` / ``to_polars()`` /
-        ``to_pyarrow()``; serialize with ``to_json()`` for the
-        wire string. A spec that allocates without error is valid.
+        Typed result with ``scheme``, ``allocations`` (exact ``capital`` strings
+        and ``capital_f64`` presentation amounts), ``diagnostics``, and tabular exits.
 
     Raises
     ------
+    TypeError
+        If ``spec`` is neither a ``WeightAllocationSpec`` nor a mapping/dict.
     ValueError
-        If the specification is malformed, required fields are missing, the
-        scheme is unsupported, or the selected scheme cannot be evaluated.
+        If the wire payload is malformed or contains unknown fields.
     PortfolioError
-        If scheme invariants fail or capital cannot be represented at the
-        requested rounding precision.
+        If scheme inputs, dates, returns, covariance PSD/PD admission, or
+        capital precision fail validation.
+    RuntimeError
+        If positive weights/capitals overflow/underflow representable range
+        or cyclic coordinate descent exhausts ``max_sweeps``.
 
     Examples
     --------
     >>> from finstack_quant.portfolio import allocate_weights
-    >>> spec = {"scheme": "equal", "total_capital": 1000.0, "strategies": [{"id": "a"}, {"id": "b"}]}
+    >>> spec = {
+    ...     "scheme": "equal",
+    ...     "total_capital": "1000",
+    ...     "capital_decimal_places": 2,
+    ...     "strategies": [{"id": "a"}, {"id": "b"}],
+    ... }
     >>> [entry["weight"] for entry in allocate_weights(spec).allocations]
     [0.5, 0.5]
     """

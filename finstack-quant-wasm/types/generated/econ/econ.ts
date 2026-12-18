@@ -7158,59 +7158,6 @@ export interface LogitSpec {
   ridge?: number;
 }
 /**
- * Regime parameters, transition probabilities and filtered and smoothed state probabilities.
- */
-export interface MarkovFit {
-  /**
-   * Expected uninterrupted spell lengths in observation periods.
-   *
-   * @minItems 2
-   * @maxItems 2
-   */
-  durations: [number, number];
-  /**
-   * State probabilities conditional on observations through each row and the fitted parameters.
-   */
-  filtered: [number, number][];
-  /**
-   * Number of BFGS refinement iterations after the EM initialization.
-   */
-  iterations: number;
-  /**
-   * Stationary-initialized log likelihood in original units.
-   */
-  log_likelihood: number;
-  /**
-   * Conditional means in input units, one per state.
-   *
-   * @minItems 2
-   * @maxItems 2
-   */
-  means: [number, number];
-  /**
-   * Number of consecutive observations in the fitted path.
-   */
-  n_obs: number;
-  /**
-   * Retrospective state probabilities conditional on the entire supplied path.
-   */
-  smoothed: [number, number][];
-  /**
-   * Transition probabilities from state i (row) to state j (column).
-   *
-   * @minItems 2
-   * @maxItems 2
-   */
-  transition: [[number, number], [number, number]];
-  /**
-   * Conditional innovation variances in squared input units.
-   *
-   * @minItems 2
-   * @maxItems 2
-   */
-  variances: [number, number];
-}
-/**
  * AR(1) parameters with equilibrium and shock half-life for stable fits.
  */
 export interface MeanReversion {
@@ -8071,6 +8018,14 @@ export interface PanelProjectionSpec {
  */
 export interface PcaFit {
   /**
+   * Training centering offsets relative to `center_origins` in original series units.
+   */
+  center_offsets: number[];
+  /**
+   * Training centering origins in original series units.
+   */
+  center_origins: number[];
+  /**
    * Number of retained axes, in decreasing order of variance.
    */
   components: number;
@@ -8924,6 +8879,14 @@ export interface RegimeFit {
    * @maxItems 2
    */
   coefficients: [number[], number[]];
+  /**
+   * Expected uninterrupted spell lengths in modeled periods, equal to the
+   * reciprocals of the state exit probabilities.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  durations: [number, number];
   /**
    * State probabilities after each outcome. Only dates from the training endpoint
    * onwards avoid using later data to estimate parameters.

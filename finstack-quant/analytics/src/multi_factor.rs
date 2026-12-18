@@ -6,7 +6,7 @@
 //! the investment-panel adapter always supplies total returns and explicit cash.
 
 use crate::regression::normalized_svd_fit;
-use finstack_quant_core::math::summation::neumaier_sum;
+use finstack_quant_core::math::summation::{neumaier_sum, scaled_norm};
 use finstack_quant_core::wire::NonFiniteFields;
 use nalgebra::DMatrix;
 
@@ -328,58 +328,6 @@ pub fn multi_factor_greeks(
     };
     let constant = returns.iter().all(|value| (*value - first).abs() <= 0.0);
     let dof = n - p;
-    if !constant
-        && let Some(fast_mf) =
-            crate::regression::try_fast_multi_factor_fit(returns, factors, origin)
-    {
-        let alpha = scaled_sum_product(&[origin, fast_mf.intercept, -cash], ann_factor)?;
-        if fast_mf.total_norm == 0.0 {
-            return Err(Error::Internal(
-                "nonconstant response dispersion collapsed numerically".into(),
-            ));
-        }
-        let relative_residual = fast_mf.residual_norm / fast_mf.total_norm;
-        let r_squared = if relative_residual > std::f64::consts::FRAC_1_SQRT_2 {
-            let fraction = fast_mf.explained_norm / fast_mf.total_norm;
-            fraction * fraction
-        } else {
-            1.0 - relative_residual * relative_residual
-        };
-        if !r_squared.is_finite() || !(0.0..=1.0).contains(&r_squared) {
-            return Err(Error::Internal(
-                "OLS fit statistics are outside their finite domain".into(),
-            ));
-        }
-        let adjusted = if dof > 0 {
-            1.0 - (1.0 - r_squared) * (n - 1) as f64 / dof as f64
-        } else {
-            f64::NAN
-        };
-        let volatility = if dof > 0 {
-            finite_product3(
-                fast_mf.residual_norm,
-                fast_mf.response_scale,
-                ann_factor.sqrt() / (dof as f64).sqrt(),
-            )?
-        } else {
-            f64::NAN
-        };
-        if dof > 0 && !adjusted.is_finite() {
-            return Err(Error::Internal(
-                "adjusted R-squared is not representable".into(),
-            ));
-        }
-        let result = MultiFactorResult {
-            alpha,
-            betas: fast_mf.betas,
-            r_squared,
-            adjusted_r_squared: adjusted,
-            residual_vol: volatility,
-            n_obs: n,
-        };
-        result.validate().map_err(Error::Internal)?;
-        return Ok(result);
-    }
     let mut design = DMatrix::zeros(n, p);
     {
         let slice = design.as_mut_slice();
@@ -434,11 +382,11 @@ pub fn multi_factor_greeks(
                 .zip(fitted_slice)
                 .map(|(value, &f)| value - f)
                 .collect();
-            let t_norm = stable_norm(&centered)?;
-            let r_norm = stable_norm(&residuals)?;
+            let t_norm = scaled_norm(&centered)?;
+            let r_norm = scaled_norm(&residuals)?;
             let e_norm = if r_norm > std::f64::consts::FRAC_1_SQRT_2 * t_norm {
                 let explained: Vec<f64> = fitted_slice.iter().map(|&f| f - mean).collect();
-                Some(stable_norm(&explained)?)
+                Some(scaled_norm(&explained)?)
             } else {
                 None
             };
@@ -498,18 +446,6 @@ pub fn multi_factor_greeks(
     };
     result.validate().map_err(Error::Internal)?;
     Ok(result)
-}
-
-fn stable_norm(values: &[f64]) -> finstack_quant_core::Result<f64> {
-    let scale = values.iter().map(|v| v.abs()).fold(0.0, f64::max);
-    if scale == 0.0 {
-        return Ok(0.0);
-    }
-    finite_product3(
-        neumaier_sum(values.iter().map(|v| (v / scale).powi(2)))?.sqrt(),
-        scale,
-        1.0,
-    )
 }
 
 fn scaled_sum_product(values: &[f64], multiplier: f64) -> finstack_quant_core::Result<f64> {
@@ -908,5 +844,20 @@ mod tests {
                 "{field}"
             );
         }
+    }
+
+    #[test]
+    fn high_offset_factor_retains_resolved_exact_fit() {
+        let delta = 2.0_f64.powi(-18);
+        let x = [1.0 - delta, 1.0, 1.0 + delta];
+        let y = [-0.01, 0.0, 0.01];
+        let fit = multi_factor_greeks(&y, &[&x], 1.0, ReturnKind::Excess).unwrap();
+        assert!(
+            (fit.betas[0] - 2621.44).abs() < 1e-10,
+            "beta={}",
+            fit.betas[0]
+        );
+        assert!((fit.alpha + 2621.44).abs() < 1e-10, "alpha={}", fit.alpha);
+        assert!((fit.r_squared - 1.0).abs() < 1e-12, "r2={}", fit.r_squared);
     }
 }

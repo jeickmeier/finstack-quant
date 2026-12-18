@@ -417,3 +417,36 @@ fn strict_wire_contract_round_trips_observation_and_shock_axes() {
     value["spec"]["extra"] = true.into();
     assert!(serde_json::from_value::<VarFit>(value).is_err());
 }
+
+#[test]
+fn var_reused_design_is_equivariant_under_target_permutation_and_extreme_scales() {
+    let base = var(&DATA, &spec()).expect("baseline VAR fit");
+    let mut swapped_data = Vec::with_capacity(DATA.len());
+    for chunk in DATA.chunks_exact(2) {
+        swapped_data.push(chunk[1]);
+        swapped_data.push(chunk[0]);
+    }
+    let swapped = var(
+        &swapped_data,
+        &VarSpec {
+            names: vec!["y".into(), "x".into()],
+            ..spec()
+        },
+    )
+    .expect("permuted VAR fit");
+    close(swapped.covariance[0], base.covariance[3]);
+    close(swapped.covariance[3], base.covariance[0]);
+    close(swapped.covariance[1], base.covariance[1]);
+    close(swapped.spectral_radius, base.spectral_radius);
+
+    // Rescale series 1 by 1e100 relative to series 0; shared design retains both scales.
+    let mut scaled_data = Vec::with_capacity(DATA.len());
+    for chunk in DATA.chunks_exact(2) {
+        scaled_data.push(chunk[0] * 1.0e-50);
+        scaled_data.push(chunk[1] * 1.0e50);
+    }
+    let scaled = var(&scaled_data, &spec()).expect("mixed-scale VAR fit");
+    close(scaled.covariance[0] / 1.0e-100, base.covariance[0]);
+    close(scaled.covariance[3] / 1.0e100, base.covariance[3]);
+    close(scaled.covariance[1], base.covariance[1]);
+}

@@ -2,11 +2,11 @@
 
 use crate::bindings::dataframe_utils::{
     extract_2d_f64, extract_f64_vec, extract_real_f64, integer, is_bool_scalar, observation_iter,
+    reject_active_mask,
 };
 use crate::bindings::json_bridge::{json_default, py_to_serde_with_default, serde_to_py};
 use crate::bindings::matrix_input::flatten_rectangular_rows;
 use crate::errors::{core_to_py, type_error, value_error};
-use numpy::PyUntypedArray;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
@@ -45,15 +45,7 @@ where
 // A MaskedArray is an ndarray subclass. Checking after dtype conversion or
 // buffer extraction would let a masked observation's backing value into a fit.
 fn check_mask(values: &Bound<'_, PyAny>, label: &str) -> PyResult<()> {
-    if values.is_instance_of::<PyUntypedArray>()
-        && let Some(mask) = values.getattr_opt("mask")?
-        && mask.call_method0("any")?.is_truthy()?
-    {
-        return Err(value_error(format!(
-            "{label} contains masked observations. Resolve missing values explicitly."
-        )));
-    }
-    Ok(())
+    reject_active_mask(values, label)
 }
 
 pub(super) fn vector(values: &Bound<'_, PyAny>, label: &str) -> PyResult<Vec<f64>> {

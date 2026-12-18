@@ -57,7 +57,9 @@
 //!   when f has no simple root." (Context for Newton+Brent fallback in
 //!   XIRR.) `docs/REFERENCES.md#brent-1973`
 
-use finstack_quant_core::dates::Date;
+use finstack_quant_core::dates::{Date, DateExt, DayCount, DayCountContext};
+use finstack_quant_core::math::growth;
+use finstack_quant_core::validation::validate_sorted_strict;
 use serde::{Deserialize, Serialize};
 
 /// A single sub-period of a portfolio, with the information needed to
@@ -168,21 +170,112 @@ pub fn twrr_modified_dietz(period: &TwrrPeriod) -> finstack_quant_core::Result<f
     Ok(r)
 }
 
-/// Result of geometrically linking sub-period returns.
+/// Result of geometrically linking sub-period returns over an explicit
+/// contiguous valuation-date grid.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct LinkedReturn {
-    /// Cumulative return over the full horizon: `Π(1 + r_i) − 1`.
+    /// Opening valuation date of the linked return sequence.
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    pub start: Date,
+    /// Closing valuation date of the linked return sequence.
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    pub end: Date,
+    /// Cumulative return over `[start, end]`: `Π(1 + r_i) − 1`.
     pub cumulative: f64,
-    /// Annualised return assuming the supplied `horizon_years` covers
-    /// the full sequence of periods; equal to `cumulative` when
-    /// `is_annualised` is false.
-    pub annualised: f64,
-    /// Whether `annualised` was annualised: true when `horizon_years` is at
-    /// least one year. Shorter (or non-positive) horizons are reported
-    /// cumulatively per GIPS 2020, so `annualised` then mirrors `cumulative`.
+    /// Annualised return under ACT/365F when `end` is on or after the first
+    /// calendar anniversary of `start`; `None` for shorter horizons per GIPS 2020.
+    pub annualised: Option<f64>,
+    /// Whether `annualised` is populated (`end >= start.add_months(12)`).
     pub is_annualised: bool,
+    /// Whether the final sub-period terminated with an exact `-100%` loss.
+    pub terminal_loss: bool,
     /// Number of sub-periods linked.
     pub num_periods: usize,
+}
+
+impl Serialize for LinkedReturn {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        Self::serialize(self, serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for LinkedReturn {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let raw = Self::deserialize(deserializer)?;
+        raw.validate().map_err(serde::de::Error::custom)?;
+        Ok(raw)
+    }
+}
+
+impl LinkedReturn {
+    fn validate(&self) -> finstack_quant_core::Result<()> {
+        if self.start >= self.end {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "LinkedReturn requires start ({}) strictly before end ({})",
+                self.start, self.end
+            )));
+        }
+        if self.num_periods == 0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "LinkedReturn requires at least one period".to_string(),
+            ));
+        }
+        let expected_annualised = self.end >= self.start.add_months(12)?;
+        if self.is_annualised != expected_annualised {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "LinkedReturn is_annualised ({}) disagrees with calendar anniversary rule for [{}..{}]",
+                self.is_annualised, self.start, self.end
+            )));
+        }
+        if self.annualised.is_some() != self.is_annualised {
+            return Err(finstack_quant_core::Error::Validation(
+                "LinkedReturn annualised presence must match is_annualised".to_string(),
+            ));
+        }
+        if !self.cumulative.is_finite() || self.cumulative < -1.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "LinkedReturn cumulative ({}) must be finite and >= -1.0",
+                self.cumulative
+            )));
+        }
+        if self.terminal_loss {
+            if self.cumulative.to_bits() != (-1.0_f64).to_bits() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "LinkedReturn with terminal_loss=true must have cumulative == -1.0 (got {})",
+                    self.cumulative
+                )));
+            }
+        } else if self.cumulative <= -1.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "LinkedReturn without terminal_loss must have cumulative > -1.0 (got {})",
+                self.cumulative
+            )));
+        }
+        if let Some(ann) = self.annualised {
+            if !ann.is_finite() || ann < -1.0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "LinkedReturn annualised ({ann}) must be finite and >= -1.0"
+                )));
+            }
+            if self.terminal_loss && ann.to_bits() != (-1.0_f64).to_bits() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "LinkedReturn with terminal_loss=true must have annualised == -1.0 (got {ann})"
+                )));
+            }
+            if !self.terminal_loss && ann <= -1.0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "LinkedReturn without terminal_loss must have annualised > -1.0 (got {ann})"
+                )));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// A dated cashflow amount for money-weighted return calculations.
@@ -198,80 +291,98 @@ pub struct DatedCashflow {
     pub amount: f64,
 }
 
-/// Geometrically link sub-period returns. GIPS 2020 §2.A.6.b.i.
+/// Geometrically link sub-period returns over a contiguous valuation-date grid.
+/// GIPS 2020 §2.A.6.b.i / provision 2.A.12.
 ///
-/// # `horizon_years` convention
+/// Uses compensated log-growth accumulation so tiny returns near zero survive
+/// linking and admits an exact `-1.0` return only in the final sub-period
+/// (`terminal_loss = true`).
 ///
-/// `horizon_years` is the elapsed time covered by the full sequence of
-/// sub-periods, expressed as a **fraction of a 365-day calendar year**
-/// (i.e. an annualization base of 365 calendar days). The function does
-/// not assume a trading-day calendar and does *not* know about 252 / 360 /
-/// 365.25 conventions — callers that report on a trading-day basis must
-/// convert (e.g. `trading_days / 252` for ACT/252-quoted strategies)
-/// before passing the value here.
-///
-/// Recommended computation at the call site:
-/// `(end_date - start_date).whole_days() as f64 / 365.0`. This matches
-/// GIPS guidance for periods longer than one year and keeps results
-/// comparable across calendar regimes. Pass `0.0` (or any non-positive
-/// value) to skip annualization and return only the cumulative figure. Per GIPS
-/// 2020, horizons shorter than one year are also reported as cumulative rather
-/// than annualized. In those cases the `annualised` field mirrors `cumulative`
-/// and `is_annualised` is false, so a report can say which figure it shows.
+/// Annualisation uses Actual/365 Fixed (`end - start` days divided by 365) and
+/// is populated (`annualised = Some(...)`, `is_annualised = true`) only when
+/// `end` reaches or passes the first calendar anniversary of `start`
+/// (`start.add_months(12)` via Core anchor-clamping rules). For example,
+/// `2023-03-01` to `2024-02-29` spans 365 days yet precedes the anniversary on
+/// `2024-03-01`, so `annualised` is `None`.
 ///
 /// # Arguments
 ///
-/// * `periods` - Sequential sub-period returns as decimal fractions, such as
-///   `0.02` for 2%; every value must be finite and greater than -1. A
-///   complete loss terminates the return series and is rejected.
-/// * `horizon_years` - Full elapsed horizon in 365-day calendar years; must be
-///   finite. Values below one, including zero and negative values, skip
-///   annualization.
+/// * `periods` - Nonempty sequential sub-period simple returns as decimal
+///   fractions, such as `0.02` for +2%. Values must be finite and greater than
+///   `-1.0`, except that an exact `-1.0` is admitted in the final interval.
+/// * `valuation_dates` - Strictly increasing boundary dates spanning the
+///   periods (`valuation_dates.len() == periods.len() + 1`).
 ///
 /// # Errors
 ///
 /// Returns [`finstack_quant_core::Error::Validation`] when:
-/// - `horizon_years` is NaN or infinite;
-/// - any sub-period return is non-finite or at most -1;
-/// - the compounded growth factor `Π(1 + r_i)` is non-finite or non-positive,
-///   which means the portfolio was wiped out (or worse) and no geometric link
-///   is defined.
+/// - `periods` is empty;
+/// - `valuation_dates.len() != periods.len() + 1` or dates are not strictly increasing;
+/// - any sub-period return is non-finite, below `-1.0`, or `-1.0` before the final interval.
+///
+/// Returns [`finstack_quant_core::Error::Internal`] when cumulative or annualised
+/// growth overflows binary64 or underflows to `-1.0` without a terminal loss.
 pub fn twrr_linked(
     periods: &[f64],
-    horizon_years: f64,
+    valuation_dates: &[Date],
 ) -> finstack_quant_core::Result<LinkedReturn> {
-    if !horizon_years.is_finite() {
+    if periods.is_empty() {
+        return Err(finstack_quant_core::Error::Validation(
+            "TWRR linking requires at least one sub-period return".to_string(),
+        ));
+    }
+    if valuation_dates.len() != periods.len() + 1 {
         return Err(finstack_quant_core::Error::Validation(format!(
-            "TWRR horizon_years is {horizon_years}; it must be a finite number of \
-             365-day years (a non-positive horizon skips annualization)"
+            "TWRR valuation_dates must have {} boundary dates for {} periods (got {})",
+            periods.len() + 1,
+            periods.len(),
+            valuation_dates.len()
         )));
     }
-    for (index, r) in periods.iter().enumerate() {
-        if !r.is_finite() || *r <= -1.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "TWRR sub-period return {index} is invalid ({r}); every linked \
-                 sub-period return must be finite and greater than -1"
-            )));
-        }
-    }
-    let growth: f64 = periods.iter().map(|r| 1.0 + r).product();
-    if !growth.is_finite() || growth <= 0.0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "TWRR compounded growth factor is {growth}; it must be finite and strictly \
-             positive (a sub-period return of -100% or worse leaves the linked return undefined)"
-        )));
-    }
-    let cumulative = growth - 1.0;
-    let is_annualised = horizon_years >= 1.0;
-    let annualised = if is_annualised {
-        growth.powf(1.0 / horizon_years) - 1.0
-    } else {
-        cumulative
+    validate_sorted_strict(valuation_dates, "TWRR valuation_dates")?;
+
+    let Some(comp) = growth::compound_total_with_status(periods)? else {
+        return Err(finstack_quant_core::Error::Validation(
+            "TWRR linking requires at least one sub-period return".to_string(),
+        ));
     };
+    if !comp.terminal && comp.total_return <= -1.0 {
+        return Err(finstack_quant_core::Error::Internal(
+            "TWRR compounded cumulative return underflowed to -1.0 without a terminal -100% loss"
+                .to_string(),
+        ));
+    }
+
+    let start = valuation_dates[0];
+    let end = valuation_dates[valuation_dates.len() - 1];
+    let is_annualised = end >= start.add_months(12)?;
+    let annualised = if is_annualised {
+        let horizon_years =
+            DayCount::Act365F.year_fraction(start, end, DayCountContext::default())?;
+        let ann = growth::annualize_log_growth(
+            comp.log_growth,
+            comp.terminal,
+            horizon_years,
+            "twrr_linked",
+        )?;
+        if !comp.terminal && ann <= -1.0 {
+            return Err(finstack_quant_core::Error::Internal(
+                "TWRR annualised return underflowed to -1.0 without a terminal -100% loss"
+                    .to_string(),
+            ));
+        }
+        Some(ann)
+    } else {
+        None
+    };
+
     Ok(LinkedReturn {
-        cumulative,
+        start,
+        end,
+        cumulative: comp.total_return,
         annualised,
         is_annualised,
+        terminal_loss: comp.terminal,
         num_periods: periods.len(),
     })
 }
@@ -399,70 +510,112 @@ mod tests {
     ///   annualised = 0.0815 (already annual)
     #[test]
     fn linked_return_two_subperiods() {
-        let linked = twrr_linked(&[0.05, 0.03], 1.0).expect("finite");
+        let dates = [
+            date!(2024 - 01 - 01),
+            date!(2024 - 07 - 01),
+            date!(2025 - 01 - 01),
+        ];
+        let linked = twrr_linked(&[0.05, 0.03], &dates).expect("finite");
         assert!((linked.cumulative - 0.0815).abs() < 1e-12);
-        assert!((linked.annualised - 0.0815).abs() < 1e-12);
-        assert!(linked.is_annualised, "a one-year horizon is annualised");
+        // 366 days over leap year 2024 under ACT/365F -> slightly below 0.0815
+        let expected_ann = 1.0815_f64.powf(365.0 / 366.0) - 1.0;
+        assert!((linked.annualised.expect("annualised") - expected_ann).abs() < 1e-12);
+        assert!(linked.is_annualised);
+        assert!(!linked.terminal_loss);
         assert_eq!(linked.num_periods, 2);
     }
 
-    /// Annualisation over a 2-year horizon with 10% cumulative return.
+    /// Annualisation over a 2-year non-leap horizon with 10% cumulative return.
     #[test]
     fn linked_return_annualises_over_multi_year_horizon() {
-        let linked = twrr_linked(&[0.10], 2.0).expect("finite");
+        let dates = [date!(2021 - 01 - 01), date!(2023 - 01 - 01)];
+        let linked = twrr_linked(&[0.10], &dates).expect("finite");
         // annualised = (1.10)^(1/2) − 1 ≈ 4.88088%
-        assert!((linked.annualised - 0.04880884817015154).abs() < 1e-12);
+        assert!((linked.annualised.expect("annualised") - 0.04880884817015154).abs() < 1e-12);
         assert!(linked.is_annualised);
     }
 
     #[test]
-    fn minor7_linked_return_does_not_annualise_sub_one_year_horizon() {
-        let linked = twrr_linked(&[0.10], 0.5).expect("finite");
+    fn linked_return_uses_calendar_anniversary_for_leap_year() {
+        // 2023-03-01 to 2024-02-29 spans 365 days yet precedes the anniversary on 2024-03-01.
+        let before_anniversary =
+            twrr_linked(&[0.10], &[date!(2023 - 03 - 01), date!(2024 - 02 - 29)]).expect("finite");
+        assert!(!before_anniversary.is_annualised);
+        assert_eq!(before_anniversary.annualised, None);
 
-        assert_eq!(
-            linked.annualised, linked.cumulative,
-            "minor 7: sub-one-year horizons should report cumulative return"
-        );
-        assert!(
-            !linked.is_annualised,
-            "the flag says the figure is cumulative"
-        );
-        let skipped = twrr_linked(&[0.10], 0.0).expect("finite");
-        assert!(
-            !skipped.is_annualised,
-            "a non-positive horizon skips annualization"
-        );
-        assert_eq!(skipped.annualised, skipped.cumulative);
-        let negative = twrr_linked(&[0.10], -1.0).expect("finite");
-        assert!(!negative.is_annualised);
+        let on_anniversary =
+            twrr_linked(&[0.10], &[date!(2023 - 03 - 01), date!(2024 - 03 - 01)]).expect("finite");
+        assert!(on_anniversary.is_annualised);
+        let expected_ann = 1.10_f64.powf(365.0 / 366.0) - 1.0;
+        assert!((on_anniversary.annualised.expect("annualised") - expected_ann).abs() < 1e-12);
+
+        // One-day window is never annualised.
+        let one_day =
+            twrr_linked(&[0.01], &[date!(2025 - 01 - 01), date!(2025 - 01 - 02)]).expect("one day");
+        assert!(!one_day.is_annualised);
+        assert_eq!(one_day.annualised, None);
     }
 
-    /// A blank horizon field (NaN) or an overflowing one (infinity) is an
-    /// error, not a silent cumulative or a zero annualised return.
     #[test]
-    fn linked_return_rejects_non_finite_horizon() {
-        for horizon in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-            let error = twrr_linked(&[0.05, 0.03], horizon).expect_err("non-finite horizon");
-            assert!(
-                matches!(error, finstack_quant_core::Error::Validation(ref message)
-                    if message.contains("horizon_years")),
-                "{error}"
-            );
+    fn linked_return_preserves_tiny_return_and_handles_terminal_loss_and_errors() {
+        let dates = [date!(2021 - 01 - 01), date!(2023 - 01 - 01)];
+        let tiny = twrr_linked(&[1e-17], &dates).expect("tiny survives");
+        assert!((tiny.cumulative - 1e-17).abs() <= 1e-32);
+
+        // Final -100% return is admitted with terminal_loss = true.
+        let wiped = twrr_linked(
+            &[0.10, -1.0],
+            &[
+                date!(2021 - 01 - 01),
+                date!(2022 - 01 - 01),
+                date!(2023 - 01 - 01),
+            ],
+        )
+        .expect("final wipeout admitted");
+        assert_eq!(wiped.cumulative, -1.0);
+        assert_eq!(wiped.annualised, Some(-1.0));
+        assert!(wiped.terminal_loss);
+
+        // Non-final -1.0 and < -1.0 returns are rejected.
+        for bad in [vec![-1.0, 0.5], vec![0.1, -1.1], vec![0.05, f64::NAN]] {
+            let bad_dates: Vec<_> = (0..=bad.len())
+                .map(|i| date!(2024 - 01 - 01).saturating_add(time::Duration::days(i as i64 * 30)))
+                .collect();
+            assert!(twrr_linked(&bad, &bad_dates).is_err());
         }
-    }
 
-    /// Non-finite period → validation error.
-    #[test]
-    fn linked_return_rejects_non_finite_period() {
-        assert!(twrr_linked(&[0.05, f64::NAN], 1.0).is_err());
-    }
+        // Partial losses whose compounded cumulative return rounds to -1.0 fail.
+        let partial_underflow = vec![-0.999; 100];
+        let partial_dates: Vec<_> = (0..=partial_underflow.len())
+            .map(|i| date!(2024 - 01 - 01).saturating_add(time::Duration::days(i as i64)))
+            .collect();
+        assert!(twrr_linked(&partial_underflow, &partial_dates).is_err());
 
-    #[test]
-    fn linked_return_rejects_complete_loss_subperiods() {
-        for periods in [[-2.0, -2.0], [-1.0, 0.5], [0.1, -1.1]] {
-            assert!(twrr_linked(&periods, 1.0).is_err());
-        }
-        assert!((twrr_linked(&[0.1, -0.1], 1.0).unwrap().cumulative + 0.01).abs() < 1e-12);
+        // Cumulative overflow fails cleanly.
+        assert!(
+            twrr_linked(
+                &[1e308, 1.0],
+                &[
+                    date!(2021 - 01 - 01),
+                    date!(2022 - 01 - 01),
+                    date!(2023 - 01 - 01)
+                ]
+            )
+            .is_err()
+        );
+
+        // Empty periods, mismatched grid length, or unsorted dates fail.
+        assert!(twrr_linked(&[], &[date!(2024 - 01 - 01)]).is_err());
+        assert!(twrr_linked(&[0.05], &[date!(2024 - 01 - 01)]).is_err());
+        assert!(twrr_linked(&[0.05], &[date!(2024 - 01 - 02), date!(2024 - 01 - 02)]).is_err());
+
+        // Wire round-trip and malformed deserialization checks.
+        let json = serde_json::to_string(&wiped).expect("serialize");
+        let round: LinkedReturn = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(round, wiped);
+
+        let bad_json = json.replace("\"terminal_loss\":true", "\"terminal_loss\":false");
+        assert!(serde_json::from_str::<LinkedReturn>(&bad_json).is_err());
     }
 
     /// Zero denominator (full-redemption mid-period) → validation error.

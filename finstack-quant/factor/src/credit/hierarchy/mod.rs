@@ -71,9 +71,9 @@ mod tests;
 
 pub use correlation::FactorCorrelationMatrix;
 pub use model::{
-    CreditCalibrationDiagnostics, CreditFactorModel, CreditFactorModelSchema, DateRange,
-    FactorHistories, FoldUpRecord, GenericFactorSpec, LevelAnchor, LevelsAtAnchor, VolModel,
-    VolState,
+    CovarianceCalibrationDiagnostics, CreditCalibrationDiagnostics, CreditFactorModel,
+    CreditFactorModelSchema, DateRange, FactorHistories, FoldUpRecord, GenericFactorSpec,
+    LevelAnchor, LevelsAtAnchor, VolModel, VolState,
 };
 pub use spec::{
     AdderVolSource, CreditHierarchySpec, FitQuality, HierarchyDimension, IssuerBetaMode,

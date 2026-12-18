@@ -14,21 +14,25 @@
           "description": "Identifier of the factor being reported."
         },
         "marginal_risk": {
-          "description": "Marginal sensitivity of portfolio risk to the factor. Same sign\nconvention as `absolute_risk`.",
+          "description": "Marginal sensitivity of portfolio risk to the factor, or `None` for\ntransformed measures (`Volatility`, `VaR`, `ExpectedShortfall`) when total\nportfolio risk is verified zero. For `Variance`, `2 * (Σ b)_j` remains\ndefined (`Some`) even at zero portfolio variance.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "relative_risk": {
-          "description": "Contribution expressed as a share of total portfolio risk. Dimensionless,\nnon-negative for standard long-risk portfolios (signs of numerator and\ndenominator cancel).",
+          "description": "Contribution expressed as a share of total portfolio risk, or `None`\nwhen total portfolio risk is verified zero. Dimensionless, non-negative\nfor standard long-risk portfolios (signs of numerator and denominator cancel).",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "required": [
         "factor_id",
-        "absolute_risk",
-        "relative_risk",
-        "marginal_risk"
+        "absolute_risk"
       ],
       "type": "object"
     },
@@ -45,15 +49,17 @@
           "description": "Factor identifier whose contribution changed."
         },
         "relative_change": {
-          "description": "Relative change in the reported risk contribution.",
+          "description": "Relative change in the reported risk contribution (`None` when either baseline or scenario share is undefined).",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "required": [
         "factor_id",
-        "absolute_change",
-        "relative_change"
+        "absolute_change"
       ],
       "type": "object"
     },
@@ -151,7 +157,7 @@
     },
     "RiskDecomposition": {
       "additionalProperties": false,
-      "description": "Portfolio-level decomposition of total risk across common factors and residuals.\n\n# Sign convention\n\nThe sign of [`RiskDecomposition::total_risk`], [`FactorContribution::absolute_risk`],\n[`FactorContribution::marginal_risk`], and [`RiskDecomposition::residual_risk`]\ndepends on the selected [`RiskMeasure`]:\n\n* [`RiskMeasure::Variance`] and [`RiskMeasure::Volatility`] — non-negative.\n* [`RiskMeasure::VaR`] and [`RiskMeasure::ExpectedShortfall`] — **non-positive**\n  (losses reported as negative numbers; see [`RiskMeasure`] for details).\n\n[`FactorContribution::relative_risk`] is always a dimensionless share and\nstays non-negative for a long-risk portfolio because numerator and denominator\ncarry the same sign.",
+      "description": "Portfolio-level decomposition of total risk across common factors and residuals.\n\n# Sign convention\n\nThe sign of [`RiskDecomposition::total_risk`], [`FactorContribution::absolute_risk`],\n[`FactorContribution::marginal_risk`], and [`RiskDecomposition::residual_risk`]\ndepends on the selected [`RiskMeasure`]:\n\n* [`RiskMeasure::Variance`] and [`RiskMeasure::Volatility`] — non-negative.\n* [`RiskMeasure::VaR`] and [`RiskMeasure::ExpectedShortfall`] — **non-positive**\n  (losses reported as negative numbers; see [`RiskMeasure`] for details).\n\n[`FactorContribution::relative_risk`] is always a dimensionless share (`None`\nwhen total portfolio risk is verified zero) and stays non-negative for a\nlong-risk portfolio because numerator and denominator carry the same sign.",
       "properties": {
         "factor_contributions": {
           "description": "Aggregate factor-level contributions to portfolio risk.",

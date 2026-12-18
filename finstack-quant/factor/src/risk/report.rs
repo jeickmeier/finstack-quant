@@ -386,7 +386,7 @@ pub fn position_risk_report(
             let (flat, n_scenarios) = flatten_position_pnls(pnls, ids.len())?;
             let prepared =
                 PreparedHistoricalScenarios::prepare(ids, &flat, n_scenarios, request.confidence)?;
-            let decomposition = historical_var_decomposition_prepared(&prepared);
+            let decomposition = historical_var_decomposition_prepared(&prepared)?;
             let stress = build_stress_attribution_prepared(&prepared);
             (decomposition, Some(stress))
         }

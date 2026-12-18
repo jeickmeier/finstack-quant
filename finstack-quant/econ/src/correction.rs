@@ -9,7 +9,10 @@ use crate::{
 };
 use finstack_quant_core::{
     Error, Result,
-    math::{stats::LeastSquares, summation::neumaier_sum},
+    math::{
+        stats::{DesignOptions, LeastSquares, PreparedDesign},
+        summation::neumaier_sum,
+    },
 };
 use nalgebra::DMatrix;
 use schemars::JsonSchema;
@@ -327,6 +330,7 @@ pub fn vecm(spec: &VecmSpec) -> Result<VecmFit> {
     for t in p..n + p {
         append(&mut design, t, &path)?;
     }
+    let prepared = PreparedDesign::new(&design, n, cols, None, DesignOptions::core_ols(constant))?;
     let mut residuals = vec![0.; n * k];
     let mut intercept = vec![0.; k];
     let mut slopes = vec![0.; k];
@@ -335,7 +339,7 @@ pub fn vecm(spec: &VecmSpec) -> Result<VecmFit> {
         let y: Vec<f64> = (p..n + p)
             .map(|t| path[t * k + j] - path[(t - 1) * k + j])
             .collect();
-        let fit = LeastSquares::fit(&design, cols, &y, constant, None)?;
+        let fit = prepared.solve(&y)?;
         for (row, e) in residuals.chunks_exact_mut(k).zip(fit.residuals()) {
             row[j] = *e;
         }
@@ -348,15 +352,20 @@ pub fn vecm(spec: &VecmSpec) -> Result<VecmFit> {
         }
         equations.push(b[usize::from(constant)..usize::from(constant) + width].to_vec());
     }
-    let mut covariance = vec![0.; k * k];
-    for i in 0..k {
-        for j in 0..=i {
-            let value =
-                neumaier_sum(residuals.chunks_exact(k).map(|row| row[i] * row[j]))? / n as f64;
-            covariance[i * k + j] = value;
-            covariance[j * k + i] = value;
+    let mut residual_scales = vec![0.0_f64; k];
+    for (j, scale) in residual_scales.iter_mut().enumerate() {
+        *scale = residuals
+            .chunks_exact(k)
+            .map(|row| row[j].abs())
+            .fold(0.0, f64::max);
+        if *scale == 0.0 {
+            return Err(Error::Validation(
+                "VECM residual covariance must be positive definite".into(),
+            ));
         }
     }
+    let covariance =
+        crate::series::var::scaled_innovation_covariance(&residuals, k, &residual_scales)?;
     if DMatrix::from_row_slice(k, k, &covariance)
         .cholesky()
         .is_none()

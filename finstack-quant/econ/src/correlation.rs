@@ -9,7 +9,9 @@ use crate::{
 use finstack_quant_core::{
     Error, Result,
     math::{
-        linalg::ledoit_wolf_shrinkage, random::Pcg64Rng, special_functions::student_t_inv_cdf,
+        linalg::{covariance_pair_correlation, sample_and_ledoit_wolf_covariance},
+        random::Pcg64Rng,
+        special_functions::student_t_inv_cdf,
         summation::NeumaierAccumulator,
     },
 };
@@ -128,34 +130,50 @@ fn invalid() -> Error {
 }
 
 fn normalize(q: &DMatrix<f64>) -> Result<DMatrix<f64>> {
-    let scale = q.diagonal().map(f64::sqrt);
-    if scale.iter().any(|s| !s.is_finite() || *s <= 0.) {
+    let k = q.nrows();
+    if k != q.ncols() || q.iter().any(|v| !v.is_finite()) {
         return Err(invalid());
     }
-    let r = DMatrix::from_fn(q.nrows(), q.ncols(), |i, j| {
-        if i == j {
-            1.
-        } else {
-            q[(i, j)] / (scale[i] * scale[j])
+    let mut r = DMatrix::zeros(k, k);
+    for i in 0..k {
+        let diag = q[(i, i)];
+        if diag <= 0.0 {
+            return Err(invalid());
         }
-    });
-    if r.iter().any(|x| !x.is_finite()) {
-        return Err(invalid());
+        r[(i, i)] = 1.0;
+        for j in 0..i {
+            let sym_tol = 1e-10 * (diag.max(q[(j, j)]));
+            if (q[(i, j)] - q[(j, i)]).abs() > sym_tol {
+                return Err(invalid());
+            }
+            let rho = covariance_pair_correlation(q[(i, j)], diag, q[(j, j)])
+                .map_err(|_| invalid())?
+                .ok_or_else(invalid)?;
+            r[(i, j)] = rho;
+            r[(j, i)] = rho;
+        }
     }
     Ok(r)
 }
 
 fn positive_definite(x: &DMatrix<f64>) -> Result<nalgebra::linalg::Cholesky<f64, nalgebra::Dyn>> {
-    if x.iter().any(|v| !v.is_finite()) {
+    let k = x.nrows();
+    if k != x.ncols() || x.iter().any(|v| !v.is_finite()) {
         return Err(invalid());
+    }
+    for i in 0..k {
+        if x[(i, i)] <= 0.0 {
+            return Err(invalid());
+        }
     }
     let factor = x.clone().cholesky().ok_or_else(invalid)?;
     // A rounded pivot on a duplicated asset may be positive by a few ulps.
-    // Compare residual variance with that asset's own scale.
-    let tolerance = 16. * x.nrows() as f64 * f64::EPSILON;
-    for i in 0..x.nrows() {
+    // Compare pivot / sqrt(A_ii) against sqrt(tolerance) so extreme scales never overflow or underflow.
+    let tol_root = (16. * k as f64 * f64::EPSILON).sqrt();
+    for i in 0..k {
         let pivot = factor.l_dirty()[(i, i)];
-        if !pivot.is_finite() || pivot.powi(2) <= tolerance * x[(i, i)] {
+        let ratio = pivot / x[(i, i)].sqrt();
+        if !pivot.is_finite() || !ratio.is_finite() || ratio <= tol_root {
             return Err(invalid());
         }
     }
@@ -275,6 +293,9 @@ struct State {
 
 impl State {
     fn covariance(&self) -> Result<DMatrix<f64>> {
+        if self.h.iter().any(|v| !v.is_finite() || *v <= 0.0) {
+            return Err(invalid());
+        }
         let sd = self.h.map(f64::sqrt);
         Ok(normalize(&self.q)?.component_mul(&(&sd * sd.transpose())))
     }
@@ -330,14 +351,21 @@ impl State {
 }
 
 fn score(covariance: &DMatrix<f64>, error: &DVector<f64>) -> Result<DccLoss> {
+    let deviance = loss(covariance, error)?;
     let mut sum = NeumaierAccumulator::default();
-    for (h, e) in covariance.diagonal().iter().zip(error.iter()) {
-        sum.add(libm::log(*h) + e * e / h)?;
+    for (&h, &e) in covariance.diagonal().iter().zip(error.iter()) {
+        if !h.is_finite() || h <= 0.0 {
+            return Err(invalid());
+        }
+        let term = libm::log(h) + (e * e) / h;
+        if !term.is_finite() {
+            return Err(invalid());
+        }
+        sum.add(term)?;
     }
     Ok(DccLoss {
         qlike: sum.get_total()? / error.len() as f64,
-        negative_log_score: loss(covariance, error)?
-            + 0.5 * error.len() as f64 * libm::log(std::f64::consts::TAU),
+        negative_log_score: deviance + 0.5 * error.len() as f64 * libm::log(std::f64::consts::TAU),
     })
 }
 
@@ -362,13 +390,8 @@ fn evaluate(
         .collect::<Result<_>>()?;
     for i in n..spec.returns.len() {
         let rows: Vec<_> = spec.returns[i - n..i].iter().flatten().copied().collect();
-        let shrunk = ledoit_wolf_shrinkage(&rows, n, k)?;
-        let mut window = DMatrix::from_row_slice(n, k, &rows);
-        for mut column in window.column_iter_mut() {
-            let mean = column.mean();
-            column.add_scalar_mut(-mean);
-        }
-        let historical = window.transpose() * &window / n as f64;
+        let (historical_flat, shrunk) = sample_and_ledoit_wolf_covariance(&rows, n, k)?;
+        let historical = DMatrix::from_row_slice(k, k, &historical_flat);
         if i == n {
             ewma.copy_from(&historical);
         }
@@ -706,5 +729,25 @@ mod tests {
         spec.forecast.horizon = 3;
         spec.marginal.distribution = VolatilityDistribution::StudentT;
         assert!(dcc(&spec).is_err());
+    }
+
+    #[test]
+    fn normalize_handles_extreme_scales_and_strict_score_rejects_singular_psd() {
+        let q_huge = DMatrix::from_row_slice(2, 2, &[1.0e200, 0.5e200, 0.5e200, 1.0e200]);
+        let r_huge = normalize(&q_huge).expect("huge scale diagonal normalization succeeds");
+        assert!((r_huge[(0, 1)] - 0.5).abs() < 1e-14);
+
+        let q_tiny = DMatrix::from_row_slice(2, 2, &[1.0e-200, -0.5e-200, -0.5e-200, 1.0e-200]);
+        let r_tiny = normalize(&q_tiny).expect("tiny scale diagonal normalization succeeds");
+        assert!((r_tiny[(0, 1)] + 0.5).abs() < 1e-14);
+
+        let q_mixed = DMatrix::from_row_slice(2, 2, &[1.0e200, 0.5, 0.5, 1.0e-200]);
+        let r_mixed = normalize(&q_mixed).expect("mixed scale diagonal normalization succeeds");
+        assert!((r_mixed[(0, 1)] - 0.5).abs() < 1e-14);
+
+        // Rank-1 singular PSD covariance passes PSD validation but must fail strict scoring.
+        let singular_psd = DMatrix::from_row_slice(2, 2, &[1.0, 1.0, 1.0, 1.0]);
+        let err = DVector::from_vec(vec![0.1, -0.1]);
+        assert!(score(&singular_psd, &err).is_err());
     }
 }

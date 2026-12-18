@@ -21,8 +21,8 @@ pub struct FactorContributionDelta {
     pub factor_id: FactorId,
     /// Absolute change in the reported risk contribution.
     pub absolute_change: f64,
-    /// Relative change in the reported risk contribution.
-    pub relative_change: f64,
+    /// Relative change in the reported risk contribution (`None` when either baseline or scenario share is undefined).
+    pub relative_change: Option<f64>,
 }
 
 /// Result of a position what-if scenario.
@@ -410,11 +410,13 @@ fn factor_deltas(
             let (abs_after, rel_after) = after_by_id
                 .get(&before_factor.factor_id)
                 .map(|af| (af.absolute_risk, af.relative_risk))
-                .unwrap_or((0.0, 0.0));
+                .unwrap_or((0.0, None));
             FactorContributionDelta {
                 factor_id: before_factor.factor_id.clone(),
                 absolute_change: abs_after - before_factor.absolute_risk,
-                relative_change: rel_after - before_factor.relative_risk,
+                relative_change: rel_after
+                    .zip(before_factor.relative_risk)
+                    .map(|(after_rel, before_rel)| after_rel - before_rel),
             }
         })
         .collect()

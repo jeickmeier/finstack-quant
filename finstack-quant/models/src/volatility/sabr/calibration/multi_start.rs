@@ -2,7 +2,10 @@
 
 use super::super::parameters::SabrParameters;
 use super::calibrator::SabrCalibrationOutcome;
-use finstack_quant_core::math::solver_multi::{LmSolution, LmTerminationReason};
+use finstack_quant_core::math::{
+    solver_multi::{LmSolution, LmTerminationReason},
+    special_functions::logistic,
+};
 use finstack_quant_core::{Error, Result};
 
 pub(super) fn bounded_to_unconstrained(value: f64, lower: f64, upper: f64) -> f64 {
@@ -11,12 +14,7 @@ pub(super) fn bounded_to_unconstrained(value: f64, lower: f64, upper: f64) -> f6
 }
 
 pub(super) fn unconstrained_to_bounded(value: f64, lower: f64, upper: f64) -> f64 {
-    let unit = if value >= 0.0 {
-        1.0 / (1.0 + (-value).exp())
-    } else {
-        let exp_value = value.exp();
-        exp_value / (1.0 + exp_value)
-    };
+    let unit = logistic(value).unwrap_or(f64::NAN);
     lower + (upper - lower) * unit
 }
 

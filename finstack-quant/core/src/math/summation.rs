@@ -251,6 +251,11 @@ impl NeumaierAccumulator {
     }
 
     #[inline]
+    pub(crate) const fn from_parts(sum: f64, c: f64) -> Self {
+        Self { sum, c }
+    }
+
+    #[inline]
     pub(crate) fn sum_and_compensation(&self) -> (f64, f64) {
         (self.sum, self.c)
     }
@@ -285,4 +290,465 @@ fn neumaier_add_error(x: f64) -> crate::Error {
         .into();
     }
     crate::Error::Internal("compensated sum overflowed".to_string())
+}
+
+/// Exponent-retaining scaled compensated sum with exact rational fallback on
+/// cancellation or scaling underflow.
+///
+/// Preserves finite results across extreme magnitudes (such as
+/// `[f64::MAX, f64::MAX, -f64::MAX]`) and heavy cancellation under any element
+/// permutation (such as `[1e16, 1.0, -1e16]`). Returns `+0.0` for empty or
+/// all-zero slices.
+///
+/// # Arguments
+///
+/// * `values` - Finite binary64 observations in a common unit to sum.
+///
+/// # Errors
+///
+/// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+///   when any observation in `values` is `NaN` or infinite.
+/// * Returns [`crate::Error::Validation`] if `values.len()` exceeds `2^53`.
+/// * Returns [`crate::Error::Internal`] if the true sum overflows the finite
+///   binary64 range.
+pub fn scaled_sum(values: &[f64]) -> crate::Result<f64> {
+    use super::interp::exact_f64_eq;
+    use super::stats::{
+        exact, frexp_exp, ldexp, normalize_zero, pow2_normal, validate_finite_slice,
+    };
+    use num_traits::Zero;
+
+    validate_finite_slice(values)?;
+    let max_abs = values.iter().map(|x| x.abs()).fold(0.0_f64, f64::max);
+    if max_abs == 0.0 {
+        return Ok(0.0);
+    }
+    let exp = frexp_exp(max_abs);
+    let inv_scale = pow2_normal(-exp);
+    let mut acc = NeumaierAccumulator::new();
+    let mut abs_sum = 0.0_f64;
+    let mut exact_fallback = false;
+    for &x in values {
+        let scaled = if let Some(inv) = inv_scale {
+            let y = x * inv;
+            if y == 0.0 && x != 0.0 { 0.0 } else { y }
+        } else {
+            ldexp(x, -exp)
+        };
+        if scaled.abs() <= f64::MIN_POSITIVE && x != 0.0 && !exact_f64_eq(ldexp(scaled, exp), x) {
+            exact_fallback = true;
+            break;
+        }
+        abs_sum += scaled.abs();
+        acc.add(scaled)?;
+    }
+    if !exact_fallback {
+        let (sum, c) = acc.sum_and_compensation();
+        let hi = sum + c;
+        if hi.is_finite() && hi.abs() > f64::EPSILON.sqrt() * abs_sum {
+            let lo = if sum.abs() >= c.abs() {
+                (sum - hi) + c
+            } else {
+                (c - hi) + sum
+            };
+            let total = ldexp(hi + lo, exp);
+            if !total.is_finite() {
+                return Err(crate::Error::Internal(
+                    "scaled_sum overflowed finite binary64 range".to_string(),
+                ));
+            }
+            return Ok(normalize_zero(total));
+        }
+    }
+    let exact_total = exact::dyadic_sum(values);
+    if exact_total.is_zero() {
+        return Ok(0.0);
+    }
+    exact::rational_to_f64(&exact_total).map(normalize_zero)
+}
+
+/// Exponent-retaining scaled dot product `Σ lhs[i] * rhs[i]` with error-free
+/// split multiplication and exact rational fallback on cancellation.
+///
+/// Retains product exponents so mixed-scale pairs (such as `1e250 * 1e-250`)
+/// and cancelling large products do not spuriously overflow or lose surviving
+/// terms. Returns `+0.0` for empty slices.
+///
+/// # Arguments
+///
+/// * `lhs` - First finite observation slice, paired element-by-element with `rhs`.
+/// * `rhs` - Second finite observation slice; must match `lhs.len()`.
+///
+/// # Errors
+///
+/// * Returns [`crate::Error::Input`] with [`crate::InputError::DimensionMismatch`]
+///   if `lhs.len() != rhs.len()`.
+/// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+///   when any observation in `lhs` or `rhs` is `NaN` or infinite.
+/// * Returns [`crate::Error::Validation`] if `lhs.len()` exceeds `2^53`.
+/// * Returns [`crate::Error::Internal`] if the true dot product overflows or
+///   nonzero cancellation underflows outside finite binary64 range.
+pub fn scaled_dot(lhs: &[f64], rhs: &[f64]) -> crate::Result<f64> {
+    use super::stats::{exact, frexp, ldexp, normalize_zero, validate_finite_slice};
+    use num_traits::Zero;
+
+    if lhs.len() != rhs.len() {
+        return Err(crate::InputError::DimensionMismatch.into());
+    }
+    validate_finite_slice(lhs)?;
+    validate_finite_slice(rhs)?;
+    if lhs.is_empty() {
+        return Ok(0.0);
+    }
+
+    let mut max_exp: Option<i32> = None;
+    for (&a, &b) in lhs.iter().zip(rhs) {
+        if a == 0.0 || b == 0.0 {
+            continue;
+        }
+        let (_, ea) = frexp(a);
+        let (_, eb) = frexp(b);
+        let pe = ea + eb;
+        max_exp = Some(max_exp.map_or(pe, |m| m.max(pe)));
+    }
+    let Some(max_exp) = max_exp else {
+        return Ok(0.0);
+    };
+
+    let mut acc = NeumaierAccumulator::new();
+    let mut abs_sum = 0.0_f64;
+    for (&a, &b) in lhs.iter().zip(rhs) {
+        if a == 0.0 || b == 0.0 {
+            continue;
+        }
+        let (ma, ea) = frexp(a);
+        let (mb, eb) = frexp(b);
+        let hi = ma * mb;
+        let lo = ma.mul_add(mb, -hi);
+        let shift = (ea + eb) - max_exp;
+        let s_hi = ldexp(hi, shift);
+        let s_lo = ldexp(lo, shift);
+        abs_sum += s_hi.abs();
+        acc.add(s_hi)?;
+        if s_lo != 0.0 {
+            acc.add(s_lo)?;
+        }
+    }
+
+    let (sum, c) = acc.sum_and_compensation();
+    let hi = sum + c;
+    if hi.is_finite() && hi.abs() > f64::EPSILON.sqrt() * abs_sum {
+        let lo = if sum.abs() >= c.abs() {
+            (sum - hi) + c
+        } else {
+            (c - hi) + sum
+        };
+        let total = ldexp(hi + lo, max_exp);
+        if !total.is_finite() || (total == 0.0 && hi + lo != 0.0) {
+            return Err(crate::Error::Internal(
+                "scaled_dot result is outside finite binary64 range".to_string(),
+            ));
+        }
+        return Ok(normalize_zero(total));
+    }
+
+    let exact_total = exact::exact_dot(lhs, rhs)?;
+    if exact_total.is_zero() {
+        return Ok(0.0);
+    }
+    exact::rational_to_f64(&exact_total).map(normalize_zero)
+}
+
+/// Streaming, exponent-retaining sum-of-squares accumulator with separate
+/// `norm`, `rms`, `mean_square`, and `sum_of_squares` finalizers.
+///
+/// Tracks the largest binary exponent seen so far and rescales the running sum
+/// dynamically, ensuring intermediate squares never overflow or underflow a
+/// representable requested `norm` or `rms`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ScaledSumOfSquares {
+    exp: i32,
+    acc: NeumaierAccumulator,
+    count: usize,
+    has_nonzero: bool,
+}
+
+impl ScaledSumOfSquares {
+    /// Create an empty sum-of-squares accumulator.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            exp: 0,
+            acc: NeumaierAccumulator::new(),
+            count: 0,
+            has_nonzero: false,
+        }
+    }
+
+    /// Return the number of observations accumulated so far.
+    #[must_use]
+    pub const fn count(&self) -> usize {
+        self.count
+    }
+
+    /// Add one finite observation to the sum of squares.
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - Finite binary64 observation in caller units.
+    ///
+    /// # Errors
+    ///
+    /// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+    ///   when `x` is `NaN` or infinite.
+    /// * Returns [`crate::Error::Validation`] if adding `x` would exceed the
+    ///   exact count bound `2^53`.
+    pub fn add(&mut self, x: f64) -> crate::Result<()> {
+        self.add_repeated(x, 1)
+    }
+
+    /// Add `repeats` identical copies of a finite observation to the sum of squares.
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - Finite binary64 observation in caller units.
+    /// * `repeats` - Number of identical observations to accumulate (`0` is a no-op).
+    ///
+    /// # Errors
+    ///
+    /// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+    ///   when `x` is `NaN` or infinite.
+    /// * Returns [`crate::Error::Validation`] if the total count would exceed
+    ///   the exact count bound `2^53`.
+    pub fn add_repeated(&mut self, x: f64, repeats: usize) -> crate::Result<()> {
+        use super::stats::{MAX_EXACT_COUNT, frexp_exp, ldexp};
+
+        if !x.is_finite() {
+            return Err(crate::InputError::NonFiniteValue {
+                kind: crate::NonFiniteKind::classify(x),
+            }
+            .into());
+        }
+        let Some(next_count) = self.count.checked_add(repeats) else {
+            return Err(crate::Error::Validation(format!(
+                "Sample count exceeds maximum exact count {MAX_EXACT_COUNT}"
+            )));
+        };
+        if next_count > MAX_EXACT_COUNT {
+            return Err(crate::Error::Validation(format!(
+                "Sample count {next_count} exceeds maximum exact count {MAX_EXACT_COUNT}"
+            )));
+        }
+        if repeats == 0 {
+            return Ok(());
+        }
+        if x == 0.0 {
+            self.count = next_count;
+            return Ok(());
+        }
+        let r = repeats as f64;
+        let ex = frexp_exp(x);
+        if !self.has_nonzero {
+            let u = ldexp(x, -ex);
+            self.acc.add((u * u) * r)?;
+            self.exp = ex;
+            self.has_nonzero = true;
+            self.count = next_count;
+            return Ok(());
+        }
+        if ex > self.exp {
+            let shift = 2_i64 * (i64::from(self.exp) - i64::from(ex));
+            let (s, c) = self.acc.sum_and_compensation();
+            let (ns, nc) = if shift < -1020 {
+                (0.0, 0.0)
+            } else {
+                (ldexp(s, shift as i32), ldexp(c, shift as i32))
+            };
+            let mut next = NeumaierAccumulator::from_parts(ns, nc);
+            let u = ldexp(x, -ex);
+            next.add((u * u) * r)?;
+            self.acc = next;
+            self.exp = ex;
+        } else {
+            let shift = i64::from(ex) - i64::from(self.exp);
+            if shift >= -537 {
+                let u = ldexp(x, -self.exp);
+                self.acc.add((u * u) * r)?;
+            }
+        }
+        self.count = next_count;
+        Ok(())
+    }
+
+    /// Accumulate all finite observations yielded by `iter`.
+    ///
+    /// # Arguments
+    ///
+    /// * `iter` - Iterator of finite binary64 observations.
+    ///
+    /// # Errors
+    ///
+    /// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+    ///   when any observation is `NaN` or infinite.
+    /// * Returns [`crate::Error::Validation`] if the count exceeds `2^53`.
+    pub fn try_from_iter<I>(iter: I) -> crate::Result<Self>
+    where
+        I: IntoIterator<Item = f64>,
+    {
+        let mut ssq = Self::new();
+        for x in iter {
+            ssq.add(x)?;
+        }
+        Ok(ssq)
+    }
+
+    /// Finalize the Euclidean 2-norm `sqrt(Σ x_i^2)` without materializing the
+    /// unscaled squared norm first. Returns `+0.0` for empty or all-zero input.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::Error::Internal`] if the norm overflows or underflows out
+    /// of the positive finite binary64 range.
+    pub fn norm(&self) -> crate::Result<f64> {
+        use super::stats::ldexp;
+
+        if !self.has_nonzero {
+            return Ok(0.0);
+        }
+        let total = self.acc.get_total()?;
+        let res = ldexp(total.sqrt(), self.exp);
+        if !res.is_finite() || res == 0.0 {
+            return Err(crate::Error::Internal(
+                "scaled norm is outside the positive finite binary64 range".to_string(),
+            ));
+        }
+        Ok(res)
+    }
+
+    /// Finalize the root mean square `sqrt(Σ x_i^2 / n)` without materializing
+    /// the unscaled mean square first. Returns `+0.0` for empty or all-zero input.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::Error::Internal`] if the RMS overflows or underflows out
+    /// of the positive finite binary64 range.
+    pub fn rms(&self) -> crate::Result<f64> {
+        use super::stats::ldexp;
+
+        if self.count == 0 || !self.has_nonzero {
+            return Ok(0.0);
+        }
+        let total = self.acc.get_total()?;
+        let res = ldexp((total / self.count as f64).sqrt(), self.exp);
+        if !res.is_finite() || res == 0.0 {
+            return Err(crate::Error::Internal(
+                "scaled RMS is outside the positive finite binary64 range".to_string(),
+            ));
+        }
+        Ok(res)
+    }
+
+    /// Finalize the mean square `Σ x_i^2 / n`. Returns `+0.0` for empty or
+    /// all-zero input.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::Error::Internal`] if the mean square of nonzero inputs
+    /// overflows or underflows out of the positive finite binary64 range.
+    pub fn mean_square(&self) -> crate::Result<f64> {
+        use super::stats::ldexp;
+
+        if self.count == 0 || !self.has_nonzero {
+            return Ok(0.0);
+        }
+        let total = self.acc.get_total()?;
+        let exp2 = self
+            .exp
+            .checked_mul(2)
+            .ok_or_else(|| crate::Error::Internal("mean_square exponent overflowed".to_string()))?;
+        let res = ldexp(total / self.count as f64, exp2);
+        if !res.is_finite() || res == 0.0 {
+            return Err(crate::Error::Internal(
+                "scaled mean square is outside the positive finite binary64 range".to_string(),
+            ));
+        }
+        Ok(res)
+    }
+
+    /// Finalize the unnormalized sum of squares `Σ x_i^2`. Returns `+0.0` for
+    /// empty or all-zero input.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::Error::Internal`] if the sum of squares of nonzero inputs
+    /// overflows or underflows out of the positive finite binary64 range.
+    pub fn sum_of_squares(&self) -> crate::Result<f64> {
+        use super::stats::ldexp;
+
+        if !self.has_nonzero {
+            return Ok(0.0);
+        }
+        let total = self.acc.get_total()?;
+        let exp2 = self.exp.checked_mul(2).ok_or_else(|| {
+            crate::Error::Internal("sum_of_squares exponent overflowed".to_string())
+        })?;
+        let res = ldexp(total, exp2);
+        if !res.is_finite() || res == 0.0 {
+            return Err(crate::Error::Internal(
+                "scaled sum of squares is outside the positive finite binary64 range".to_string(),
+            ));
+        }
+        Ok(res)
+    }
+}
+
+/// Overflow- and underflow-safe Euclidean 2-norm `sqrt(Σ x_i^2)` over a finite slice.
+///
+/// # Arguments
+///
+/// * `values` - Finite binary64 vector whose 2-norm is requested.
+///
+/// # Errors
+///
+/// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+///   when any element is `NaN` or infinite.
+/// * Returns [`crate::Error::Validation`] if `values.len()` exceeds `2^53`.
+/// * Returns [`crate::Error::Internal`] if the norm overflows or underflows out
+///   of the positive finite binary64 range.
+pub fn scaled_norm(values: &[f64]) -> crate::Result<f64> {
+    ScaledSumOfSquares::try_from_iter(values.iter().copied())?.norm()
+}
+
+/// Overflow- and underflow-safe root mean square `sqrt(Σ x_i^2 / n)` over a finite slice.
+///
+/// # Arguments
+///
+/// * `values` - Finite binary64 observations whose RMS is requested.
+///
+/// # Errors
+///
+/// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+///   when any element is `NaN` or infinite.
+/// * Returns [`crate::Error::Validation`] if `values.len()` exceeds `2^53`.
+/// * Returns [`crate::Error::Internal`] if the RMS of nonzero inputs overflows
+///   or underflows out of the positive finite binary64 range.
+pub fn scaled_rms(values: &[f64]) -> crate::Result<f64> {
+    ScaledSumOfSquares::try_from_iter(values.iter().copied())?.rms()
+}
+
+/// Overflow- and underflow-safe mean square `Σ x_i^2 / n` over a finite slice.
+///
+/// # Arguments
+///
+/// * `values` - Finite binary64 observations whose mean square is requested.
+///
+/// # Errors
+///
+/// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+///   when any element is `NaN` or infinite.
+/// * Returns [`crate::Error::Validation`] if `values.len()` exceeds `2^53`.
+/// * Returns [`crate::Error::Internal`] if the mean square of nonzero inputs
+///   overflows or underflows out of the positive finite binary64 range.
+pub fn scaled_mean_square(values: &[f64]) -> crate::Result<f64> {
+    ScaledSumOfSquares::try_from_iter(values.iter().copied())?.mean_square()
 }

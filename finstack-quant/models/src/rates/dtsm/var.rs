@@ -1,85 +1,43 @@
 //! Checked least squares and affine transitions for the three Nelson–Siegel factors.
 
-use finstack_quant_core::math::summation::neumaier_sum;
+use finstack_quant_core::math::linalg::{ColumnScaledDesign, RankCutoff, SvdOptions};
 use finstack_quant_core::{Error, Result};
-use nalgebra::{DMatrix, DVector, Dyn, linalg::SVD};
+use nalgebra::{DMatrix, DVector};
 use num_rational::BigRational;
 use num_traits::{One, Signed};
 use serde::{Deserialize, Serialize};
 
 /// One normalized design shared by all response columns. Both the
 /// cross-sectional fit and the time-series fit require full column rank.
-pub(super) struct Design {
-    svd: SVD<f64, Dyn, Dyn>,
-    scales: Vec<(i32, f64)>,
-}
+pub(super) struct Design(ColumnScaledDesign);
 
 impl Design {
-    pub(super) fn new(mut x: DMatrix<f64>) -> Result<Self> {
-        let (rows, cols) = x.shape();
-        if rows < cols || x.iter().any(|v| !v.is_finite()) {
-            return Err(Error::Validation(
-                "Invalid Diebold-Li regression design".into(),
-            ));
-        }
-        let mut scales = Vec::with_capacity(cols);
-        for mut col in x.column_iter_mut() {
-            let max = col.amax();
-            if max == 0.0 {
-                return Err(Error::Validation(
-                    "Diebold-Li design is rank deficient".into(),
-                ));
+    pub(super) fn new(x: DMatrix<f64>) -> Result<Self> {
+        ColumnScaledDesign::new(
+            x,
+            SvdOptions::thin_analytics(),
+            RankCutoff::RowsEps {
+                factor: 1.0,
+                floor: 0.0,
+            },
+        )
+        .map(Self)
+        .map_err(|err| {
+            if err.kind() == finstack_quant_core::ErrorKind::Validation {
+                Error::Validation("Diebold-Li design is rank deficient".into())
+            } else {
+                err
             }
-            // Keep the exponent separate so the physical norm need not fit.
-            let (_, exponent) = libm::frexp(max);
-            col.apply(|v| *v = libm::ldexp(*v, -exponent));
-            let norm = neumaier_sum(col.iter().map(|v| v * v))?.sqrt();
-            col /= norm;
-            scales.push((exponent, norm));
-        }
-        let svd = x
-            .try_svd(true, true, 5.0 * f64::EPSILON, 1000)
-            .ok_or_else(|| Error::Internal("Diebold-Li SVD did not converge".into()))?;
-        let cutoff = f64::EPSILON * rows as f64 * svd.singular_values[0];
-        if svd
-            .singular_values
-            .iter()
-            .any(|s| !s.is_finite() || *s <= cutoff)
-        {
-            return Err(Error::Validation(
-                "Diebold-Li design is rank deficient".into(),
-            ));
-        }
-        Ok(Self { svd, scales })
+        })
     }
 
-    pub(super) fn solve(&self, mut y: DMatrix<f64>) -> Result<DMatrix<f64>> {
+    pub(super) fn solve(&self, y: DMatrix<f64>) -> Result<DMatrix<f64>> {
         if y.iter().any(|v| !v.is_finite()) {
             return Err(Error::Validation(
                 "Nonfinite Diebold-Li observations".into(),
             ));
         }
-        let mut exponents = Vec::with_capacity(y.ncols());
-        for mut col in y.column_iter_mut() {
-            let (_, exp) = libm::frexp(col.amax());
-            col.apply(|v| *v = libm::ldexp(*v, -exp));
-            exponents.push(exp);
-        }
-        let mut beta = self
-            .svd
-            .solve(&y, 0.0)
-            .map_err(|msg| Error::Internal(format!("Diebold-Li solve failed: {msg}")))?;
-        for (mut col, y_exp) in beta.column_iter_mut().zip(exponents) {
-            for (b, &(x_exp, norm)) in col.iter_mut().zip(&self.scales) {
-                *b = libm::ldexp(*b / norm, y_exp - x_exp);
-                if !b.is_finite() {
-                    return Err(Error::Internal(
-                        "Diebold-Li coefficient is out of range".into(),
-                    ));
-                }
-            }
-        }
-        Ok(beta)
+        self.0.solve(&y)
     }
 }
 

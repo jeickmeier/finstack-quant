@@ -210,9 +210,7 @@ fn gamma_ratio(x: GammaDraw, y: GammaDraw) -> Result<f64> {
         log_ratio(x.base, y.base)
     };
     let delta = neumaier_sum([log_ratio(x.d, y.d), 3.0 * local, boost])?;
-    let t = (-delta.abs()).exp();
-    let small = t / (1.0 + t);
-    Ok(if delta < 0.0 { small } else { 1.0 - small })
+    crate::math::special_functions::logistic(delta)
 }
 
 /// Difference of log(U)/shape terms, expressed over the smaller shape.

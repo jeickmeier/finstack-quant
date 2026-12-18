@@ -385,29 +385,32 @@ mod tests {
     fn sample_decomposition() -> PositionRiskDecomposition {
         // Manually construct a decomposition for budget tests.
         PositionRiskDecomposition {
+            raw_portfolio_var: 100.0,
+            raw_portfolio_es: 120.0,
             portfolio_var: 100.0,
             portfolio_es: 120.0,
             confidence: 0.95,
+            tail_mass: None,
             method: DecompositionMethod::Parametric,
             var_contributions: vec![
                 PositionVarContribution {
                     position_id: String::from("A"),
                     component_var: 40.0,
-                    relative_var: 0.40,
+                    relative_var: Some(0.40),
                     marginal_var: Some(0.10),
                     incremental_var: None,
                 },
                 PositionVarContribution {
                     position_id: String::from("B"),
                     component_var: 35.0,
-                    relative_var: 0.35,
+                    relative_var: Some(0.35),
                     marginal_var: Some(0.09),
                     incremental_var: None,
                 },
                 PositionVarContribution {
                     position_id: String::from("C"),
                     component_var: 25.0,
-                    relative_var: 0.25,
+                    relative_var: Some(0.25),
                     marginal_var: Some(0.08),
                     incremental_var: None,
                 },

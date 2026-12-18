@@ -181,10 +181,12 @@ fn test_market_trading_days_scalar_is_not_an_override_channel() {
     // Act
     let realized_with = swap
         .partial_realized_variance(&with_scalars, as_of)
-        .expect("realized with scalars");
+        .expect("realized with scalars")
+        .expect("completed returns");
     let realized_without = swap
         .partial_realized_variance(&without_scalars, as_of)
-        .expect("realized without scalars");
+        .expect("realized without scalars")
+        .expect("completed returns");
 
     // Assert
     assert_eq!(swap.annualization_factor(), 252.0);

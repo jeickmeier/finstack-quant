@@ -3,8 +3,7 @@
 #![cfg(target_arch = "wasm32")]
 
 use finstack_quant_wasm::api::features::{
-    neutralize, neutralize_and_zscore, rank_to_weights, risk_scaled_weights,
-    transform_cross_sectional, transform_cross_sectional_grouped, transform_panel_json,
+    neutralize, risk_scaled_weights, transform_cross_sectional, transform_panel_json,
     transform_timeseries, transform_timeseries_pairwise,
 };
 use serde_json::json;
@@ -23,14 +22,8 @@ fn transform_timeseries_and_cross_sectional_return_js_arrays() {
     ]);
     let params = crate::js_object(&json!({"periods": 1}));
 
-    let returns = transform_timeseries(
-        values,
-        entity,
-        order,
-        JsValue::from("returns"),
-        Some(params),
-    )
-    .expect("returns");
+    let returns = transform_timeseries(values, entity, order, JsValue::from("returns"), params)
+        .expect("returns");
     let returns: Vec<Option<f64>> = serde_wasm_bindgen::from_value(returns).expect("returns vec");
     assert!((returns[0].expect("A return") - 0.2).abs() < 1e-12);
     assert_eq!(returns[1], None);
@@ -43,8 +36,14 @@ fn transform_timeseries_and_cross_sectional_return_js_arrays() {
         "2026-01-01",
         "2026-01-02",
     ]);
-    let ranks =
-        transform_cross_sectional(values, time_key, JsValue::from("rank"), None).expect("rank");
+    let ranks = transform_cross_sectional(
+        values,
+        time_key,
+        JsValue::from("rank"),
+        JsValue::UNDEFINED,
+        None,
+    )
+    .expect("rank");
     let ranks: Vec<Option<f64>> = serde_wasm_bindgen::from_value(ranks).expect("rank vec");
     assert_eq!(ranks, vec![Some(0.0), Some(0.5), Some(1.0), Some(0.0)]);
 }
@@ -59,8 +58,14 @@ fn transform_expanded_feature_ops_return_js_arrays() {
         "2026-01-01",
     ]);
 
-    let ranks = transform_cross_sectional(values, time_key, JsValue::from("percentile_rank"), None)
-        .expect("percentile");
+    let ranks = transform_cross_sectional(
+        values,
+        time_key,
+        JsValue::from("percentile_rank"),
+        JsValue::UNDEFINED,
+        None,
+    )
+    .expect("percentile");
     let ranks: Vec<Option<f64>> = serde_wasm_bindgen::from_value(ranks).expect("rank vec");
     assert_eq!(ranks, vec![Some(0.2), Some(0.5), Some(0.5), Some(0.8)]);
 
@@ -71,7 +76,8 @@ fn transform_expanded_feature_ops_return_js_arrays() {
         values,
         time_key,
         JsValue::from("fill_missing"),
-        Some(params),
+        params,
+        None,
     )
     .expect("filled");
     let filled: Vec<Option<f64>> = serde_wasm_bindgen::from_value(filled).expect("filled vec");
@@ -80,8 +86,14 @@ fn transform_expanded_feature_ops_return_js_arrays() {
     let values = crate::js_object(&vec![Some(1.0), Some(3.0), Some(6.0)]);
     let entity = crate::js_object(&vec!["A", "A", "A"]);
     let order = crate::js_object(&vec!["2026-01-01", "2026-01-02", "2026-01-03"]);
-    let diff =
-        transform_timeseries(values, entity, order, JsValue::from("diff"), None).expect("diff");
+    let diff = transform_timeseries(
+        values,
+        entity,
+        order,
+        JsValue::from("diff"),
+        JsValue::UNDEFINED,
+    )
+    .expect("diff");
     let diff: Vec<Option<f64>> = serde_wasm_bindgen::from_value(diff).expect("diff vec");
     assert_eq!(diff, vec![None, Some(2.0), Some(3.0)]);
 }
@@ -91,7 +103,26 @@ fn transform_cross_sectional_rejects_removed_aliases() {
     for alias in ["clip_by_quantile", "dollar_neutral_weights"] {
         let values = crate::js_object(&vec![Some(1.0), Some(2.0)]);
         let time_key = crate::js_object(&vec!["2026-01-01", "2026-01-01"]);
-        assert!(transform_cross_sectional(values, time_key, JsValue::from(alias), None).is_err());
+        assert!(
+            transform_cross_sectional(
+                values.clone(),
+                time_key.clone(),
+                JsValue::from(alias),
+                JsValue::UNDEFINED,
+                None
+            )
+            .is_err()
+        );
+        assert!(
+            transform_cross_sectional(
+                values,
+                time_key,
+                JsValue::from("zscore"),
+                JsValue::NULL,
+                None
+            )
+            .is_err()
+        );
     }
 }
 
@@ -105,9 +136,14 @@ fn finance_specific_feature_ops_return_js_arrays() {
         "2026-01-01",
     ]);
     let groups = crate::js_object(&vec!["tech", "tech", "fin", "fin"]);
-    let grouped =
-        transform_cross_sectional_grouped(values, time_key, groups, JsValue::from("zscore"), None)
-            .expect("grouped");
+    let grouped = transform_cross_sectional(
+        values,
+        time_key,
+        JsValue::from("zscore"),
+        JsValue::UNDEFINED,
+        Some(groups),
+    )
+    .expect("grouped");
     let grouped: Vec<Option<f64>> = serde_wasm_bindgen::from_value(grouped).expect("grouped vec");
     assert_approx_options(&grouped, &[-1.0, 1.0, -1.0, 1.0]);
 
@@ -119,7 +155,7 @@ fn finance_specific_feature_ops_return_js_arrays() {
         "2026-01-01",
     ]);
     let exposures = crate::js_object(&vec![vec![Some(0.0), Some(1.0), Some(0.0), Some(1.0)]]);
-    let residual = neutralize(values, time_key, exposures, None).expect("neutralize");
+    let residual = neutralize(values, time_key, exposures, JsValue::UNDEFINED).expect("neutralize");
     let residual: Vec<Option<f64>> = serde_wasm_bindgen::from_value(residual).expect("residual");
     assert_approx_options(&residual, &[-0.5, -1.0, 0.5, 1.0]);
 
@@ -134,7 +170,7 @@ fn finance_specific_feature_ops_return_js_arrays() {
         entity,
         order,
         JsValue::from("rolling_beta"),
-        Some(params),
+        params,
     )
     .expect("beta");
     let beta: Vec<Option<f64>> = serde_wasm_bindgen::from_value(beta).expect("beta vec");
@@ -155,24 +191,42 @@ fn pipeline_helper_feature_ops_return_js_arrays() {
     let values = crate::js_object(&vec![Some(1.0), Some(2.0), Some(100.0)]);
     let time_key = crate::js_object(&vec!["2026-01-01", "2026-01-01", "2026-01-01"]);
     let params = crate::js_object(&json!({"lower": 0.0, "upper": 0.5}));
-    let cleaned =
-        transform_cross_sectional(values, time_key, JsValue::from("winsorize"), Some(params))
-            .expect("cleaned");
+    let cleaned = transform_cross_sectional(
+        values.clone(),
+        time_key.clone(),
+        JsValue::from("winsorize"),
+        params,
+        None,
+    )
+    .expect("cleaned");
     let cleaned: Vec<Option<f64>> = serde_wasm_bindgen::from_value(cleaned).expect("cleaned vec");
     assert_eq!(cleaned, vec![Some(1.0), Some(2.0), Some(2.0)]);
 
-    let values = crate::js_object(&vec![Some(1.0), Some(2.0), Some(100.0)]);
-    let time_key = crate::js_object(&vec!["2026-01-01", "2026-01-01", "2026-01-01"]);
-    let normalized = transform_cross_sectional(values, time_key, JsValue::from("rank"), None)
-        .expect("normalized");
+    let normalized = transform_cross_sectional(
+        values,
+        time_key,
+        JsValue::from("rank"),
+        JsValue::UNDEFINED,
+        None,
+    )
+    .expect("normalized");
     let normalized: Vec<Option<f64>> =
         serde_wasm_bindgen::from_value(normalized).expect("normalized vec");
     assert_eq!(normalized, vec![Some(0.0), Some(0.5), Some(1.0)]);
 
-    let values = crate::js_object(&vec![Some(1.0), Some(2.0), Some(100.0)]);
-    let time_key = crate::js_object(&vec!["2026-01-01", "2026-01-01", "2026-01-01"]);
-    let weights = rank_to_weights(values, time_key).expect("weights");
-    let weights: Vec<Option<f64>> = serde_wasm_bindgen::from_value(weights).expect("weights vec");
+    let rank_weights_spec = json!({
+        "values": [1.0, 2.0, 100.0],
+        "time_key": ["2026-01-01", "2026-01-01", "2026-01-01"],
+        "operations": [
+            {"name": "rank", "family": "cross_sectional", "op": "rank"},
+            {"name": "weights", "family": "cross_sectional", "op": "long_short_weights", "input": "rank"}
+        ]
+    });
+    let weights_out = transform_panel_json(JsValue::from(&rank_weights_spec.to_string()))
+        .expect("rank weights panel");
+    let weights_json: serde_json::Value = serde_json::from_str(&weights_out).expect("weights json");
+    let weights: Vec<Option<f64>> =
+        serde_json::from_value(weights_json["columns"][1]["values"].clone()).expect("weights vec");
     assert_approx_options(&weights, &[-0.5, 0.0, 0.5]);
 
     let values = crate::js_object(&vec![Some(1.0), Some(2.0), Some(2.0), Some(4.0)]);
@@ -183,7 +237,8 @@ fn pipeline_helper_feature_ops_return_js_arrays() {
         "2026-01-01",
     ]);
     let exposures = crate::js_object(&vec![vec![Some(0.0), Some(1.0), Some(0.0), Some(1.0)]]);
-    let scored = neutralize_and_zscore(values, time_key, exposures).expect("scored");
+    let z_params = crate::js_object(&json!({"output": "zscore"}));
+    let scored = neutralize(values, time_key, exposures, z_params).expect("scored");
     let scored: Vec<Option<f64>> = serde_wasm_bindgen::from_value(scored).expect("scored vec");
     assert!((scored[0].expect("score") + 0.632_455_532_033_675_9).abs() < 1e-12);
     assert!((scored[3].expect("score") - 1.264_911_064_067_351_8).abs() < 1e-12);

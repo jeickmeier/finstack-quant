@@ -878,9 +878,9 @@ def _rates_cases() -> dict[str, Callable[[], Any]]:
             pca().components_for_threshold(0.9),
             list(pca().scenario([1.0])),
             list(pca().apply_scenario([0.03, 0.032, 0.036, 0.04], [1.0, -0.5])),
-            list(dtsm.YieldPca.fit_yield_changes(_changes()).truncated(2).eigenvalues),
-            list(dtsm.YieldPca.fit_yield_changes(_changes()).scenario([1.0, 0.0])),
-            list(dtsm.YieldPca.fit_yield_changes(_changes()).cumulative_variance),
+            list(dtsm.YieldPca.fit_yield_changes(_changes(), TENORS).truncated(2).eigenvalues),
+            list(dtsm.YieldPca.fit_yield_changes(_changes(), TENORS).scenario([1.0, 0.0])),
+            list(dtsm.YieldPca.fit_yield_changes(_changes(), TENORS).cumulative_variance),
         ],
     }
 

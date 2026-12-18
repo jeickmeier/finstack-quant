@@ -41,7 +41,6 @@ export type {
   MarketDataTarget,
   MarketScalar,
   NelsonSiegelModel,
-  OpenUnitIntervalF64Wire,
   OvernightProjection,
   PiecewiseConstantCurve,
   PiecewiseLinearAdjustment,
@@ -106,6 +105,18 @@ export type RateBoundsPolicy = "auto_currency" | "explicit";
  * Runtime validation behavior for arbitrage/consistency checks.
  */
 export type ValidationMode = "warn" | "error";
+/**
+ * Machine-readable reason why a sensitivity derivative or conditioning measure is unavailable.
+ */
+export type DiagnosticUnavailableReason =
+  | "not_computed"
+  | "probe_failed"
+  | "collapsed_step"
+  | "incomplete_probes"
+  | "underdetermined"
+  | "zero_matrix"
+  | "rank_deficient"
+  | "numerical_failure";
 /**
  * A single id-addressable input to the calibrator.
  *
@@ -1262,7 +1273,7 @@ export type CalibrationStep =
        * every quote must match one point and every point must be quoted. Distinct
        * fractions must also resolve to distinct percentage-point curve knots.
        */
-      detachment_points?: _common.OpenUnitIntervalF64Wire[];
+      detachment_points?: OpenUnitIntervalF64Wire[];
       /**
        * Discount curve identifier for pricing.
        */
@@ -1639,6 +1650,10 @@ export type SwaptionVolConvention =
         [k: string]: unknown;
       };
     };
+/**
+ * Finite JSON number in the open interval `(0, 1)`.
+ */
+export type OpenUnitIntervalF64Wire = number;
 /**
  * Parameters for Hull-White 1-factor calibration to cap/floor volatility quotes.
  */
@@ -3386,7 +3401,7 @@ export type StepParams =
        * every quote must match one point and every point must be quoted. Distinct
        * fractions must also resolve to distinct percentage-point curve knots.
        */
-      detachment_points?: _common.OpenUnitIntervalF64Wire[];
+      detachment_points?: OpenUnitIntervalF64Wire[];
       /**
        * Discount curve identifier for pricing.
        */
@@ -4257,35 +4272,40 @@ export interface VolSurfaceSolveConfig {
  */
 export interface CalibrationDiagnostics {
   /**
-   * Condition number of the weighted Jacobian's normal equations (J^T * W * J).
-   * `W` contains the configured residual weights; unweighted fits use identity.
+   * Two-norm condition number `κ₂(W^{1/2} J) = σ_max / σ_min` of the active
+   * weighted Jacobian (positive-weight rows, free parameters) over a
+   * resolved full-rank basis. `W` contains configured residual weights.
    *
-   * A high condition number (e.g., > 1e10) indicates an ill-conditioned
-   * calibration problem where small changes in market data can produce
-   * large changes in calibrated parameters.
+   * Absent when conditioning is unavailable or the active Jacobian is not full rank.
    */
   condition_number?: number | null;
   /**
-   * Finite-difference Jacobian of the residuals at the solution.
-   *
-   * `jacobian[i][j]` is the derivative of the residual of quote `i` with
-   * respect to solved parameter `j`: rows follow [`Self::per_quote`] order,
-   * columns follow the solved parameters in knot order (for curve targets,
-   * the knot values at increasing knot times). Entries are in the report's
-   * residual units per unit of the solved parameter, and are unweighted;
-   * [`Self::condition_number`] is computed from this matrix with the
-   * residual weights applied. `per_quote[i].sensitivity` equals
-   * `max_j |jacobian[i][j]|`.
-   *
-   * Present only for global (simultaneous) solves in which every parameter
-   * bump could be priced. Absent for sequential bootstraps, which solve one
-   * knot per quote and build no full Jacobian.
+   * Typed reason [`Self::condition_number`] is `None`.
    */
-  jacobian?: number[][] | null;
+  conditioning_unavailable_reason?: DiagnosticUnavailableReason | null;
+  /**
+   * Finite-difference Jacobian of the residuals evaluated on the final
+   * calibrated artifact.
+   *
+   * `jacobian[i][j]` is the signed derivative of the residual of quote `i` with
+   * respect to parameter `j`: rows follow [`Self::per_quote`] order,
+   * columns follow the parameters in knot order. Entries are unweighted
+   * derivatives in residual units per unit parameter; independently valid
+   * columns remain `Some` even if another column failed.
+   *
+   * Absent (`None`) for sequential bootstraps, which solve one knot per
+   * quote and build no full Jacobian.
+   */
+  jacobian?: (number | null)[][] | null;
   /**
    * Maximum absolute residual across all quotes.
    */
   max_residual: number;
+  /**
+   * Numerical rank of the active weighted Jacobian at the explicit relative
+   * singular-value cutoff, when SVD completed.
+   */
+  numerical_rank?: number | null;
   /**
    * Per-quote quality metrics for each calibration instrument.
    */
@@ -4298,8 +4318,8 @@ export interface CalibrationDiagnostics {
 /**
  * Per-quote quality metrics from a calibration run.
  *
- * Captures the market quote, the residual left after calibration and a local
- * sensitivity measure for a single calibration instrument.
+ * Captures the market quote, the residual left after calibration, a local
+ * signed sensitivity measure, and any typed unavailability reason.
  */
 export interface QuoteQuality {
   /**
@@ -4323,11 +4343,16 @@ export interface QuoteQuality {
    */
   residual: number;
   /**
-   * Absolute residual derivative for the solved bootstrap knot, or the
-   * largest absolute derivative across global-fit parameters. `NaN` when
-   * no sensitivity was recorded.
+   * Signed residual derivative for the solved bootstrap knot, or the signed
+   * entry `J[i][j*]` with maximum magnitude across free global-fit parameters
+   * (breaking ties by lowest column index). `None` when unavailable rather than
+   * a `NaN` or fabricated `0.0` sentinel.
    */
-  sensitivity: number;
+  sensitivity?: number | null;
+  /**
+   * Typed reason [`Self::sensitivity`] is `None`.
+   */
+  sensitivity_unavailable_reason?: DiagnosticUnavailableReason | null;
 }
 /**
  * Canonical typed calibration request and result envelope.

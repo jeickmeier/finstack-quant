@@ -417,4 +417,15 @@ mod tests {
         let residuals = [0.0, 0.0, 0.0, 4.0];
         assert_eq!(residual_scale(&residuals, &[1.0; 4]), 0.0);
     }
+
+    #[test]
+    fn unit_weight_lower_median_remains_distinct_from_type7_median() {
+        let values = [1.0, 2.0, 3.0, 4.0];
+        let weights = [1.0; 4];
+        assert_eq!(weighted_median(&values, &weights), 2.0);
+        assert_eq!(
+            finstack_quant_core::math::stats::median(&values).unwrap(),
+            Some(2.5)
+        );
+    }
 }

@@ -7,6 +7,7 @@ use finstack_quant_core::market_data::bumps::MarketBump;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::MetricRegistry;
+use finstack_quant_valuations_core::metrics::sensitivities::fd_greeks::GenericFdVega;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
 /// Register variance swap metrics with the registry.
@@ -59,23 +60,7 @@ pub(crate) struct ExpectedVarianceCalculator;
 impl MetricCalculator for ExpectedVarianceCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let swap = context.instrument_as::<VarianceSwap>()?;
-        let as_of = context.as_of;
-
-        if as_of >= swap.final_observation_date()? {
-            // At maturity, expected variance equals realized variance
-            return swap.partial_realized_variance(&context.curves, as_of);
-        }
-
-        // If not started, expected variance is purely forward variance
-        if as_of < swap.start_date {
-            return swap.remaining_forward_variance(&context.curves, as_of);
-        }
-
-        // Partially observed: defer to the same seasoned blend the pricer feeds
-        // into the payoff, so this metric always matches the variance implied by
-        // the swap's PV. Both terms are weighted by contractual sample counts,
-        // the basis settlement uses (W-33).
-        swap.seasoned_expected_variance(&context.curves, as_of)
+        swap.seasoned_expected_variance(&context.curves, context.as_of)
     }
 }
 
@@ -95,8 +80,13 @@ pub(crate) struct RealizedVarianceCalculator;
 impl MetricCalculator for RealizedVarianceCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let swap = context.instrument_as::<VarianceSwap>()?;
-        // Use the instrument's own method which handles policy/market data consistently
-        swap.partial_realized_variance(&context.curves, context.as_of)
+        swap.partial_realized_variance(&context.curves, context.as_of)?
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "VarianceSwap '{}' realized variance is unavailable before the {} estimator minimum",
+                    swap.id, swap.realized_var_method
+                ))
+            })
     }
 }
 
@@ -148,42 +138,53 @@ impl MetricCalculator for VarianceVegaCalculator {
     }
 }
 
-/// Signed PV sensitivity per 0.01 increase in remaining forward volatility.
+/// Signed PV sensitivity per 0.01 increase in volatility.
 ///
-/// By the chain rule, `vega = variance_vega · 2 · σ_forward · 0.01`.
-/// Strike volatility is used only for converting quoted vega notional.
+/// Uses full finite-difference reprices of the active `implied_volatility` override
+/// or surface-wide `GenericFdVega` per `+0.01` annual volatility.
 pub(crate) struct VegaCalculator;
 
 impl MetricCalculator for VegaCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let swap = context.instrument_as::<VarianceSwap>()?;
-
-        // Unobserved share of contractual samples: the weight `compute_pv`
-        // gives forward variance, so vega differentiates the same PV.
-        let remaining_fraction = 1.0 - swap.realized_fraction_by_observations(context.as_of)?;
-        if remaining_fraction <= 0.0 {
+        if context.as_of >= swap.final_observation_date()? {
             return Ok(0.0);
         }
-
-        // Vega is the sensitivity of the actual forward-variance leg.  The
-        // strike volatility is appropriate for converting a quoted vega
-        // notional, but it is not the derivative of PV when the market
-        // forward variance differs from strike variance.
-        let forward_variance =
-            swap.remaining_forward_variance(context.curves.as_ref(), context.as_of)?;
-        let forward_vol = forward_variance.max(0.0).sqrt();
-
-        // Discount factor to maturity
-        let disc = context
-            .curves
-            .get_discount(swap.discount_curve_id.as_str())?;
-        let df = disc.df_between_dates(context.as_of, swap.effective_settlement_date()?)?;
-
-        // Vega per 1% vol move: DF * 2 * Notional * σ_forward * 0.01 * remaining_fraction.
-        // Derivation: PV = N * (σ² - K²) * DF * remaining_fraction
-        //             ∂PV/∂σ = N * 2σ * DF * remaining_fraction
-        let vega = df * 2.0 * swap.notional.amount() * forward_vol * 0.01 * remaining_fraction;
-        Ok(vega * swap.side.sign())
+        if let Some(vol) = swap
+            .instrument_pricing_overrides
+            .market_quotes
+            .implied_volatility
+        {
+            if !vol.is_finite() || vol < 0.0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "VarianceSwap '{}' implied-volatility override must be finite and non-negative, got {vol}",
+                    swap.id
+                )));
+            }
+            let bump_abs =
+                finstack_quant_valuations_core::metrics::sensitivities::bump_config::resolve_greek_bumps(
+                    context,
+                )?
+                .vol_bump_decimal;
+            let pv_at = |new_vol: f64| -> Result<f64> {
+                let mut bumped = swap.clone();
+                bumped
+                    .instrument_pricing_overrides
+                    .market_quotes
+                    .implied_volatility = Some(new_vol);
+                Ok(bumped
+                    .value(context.curves.as_ref(), context.as_of)?
+                    .amount())
+            };
+            let pv_up = pv_at(vol + bump_abs)?;
+            let scale = bump_abs * 100.0;
+            if vol <= bump_abs {
+                return Ok((pv_up - context.base_value.amount()) / scale);
+            }
+            let pv_down = pv_at(vol - bump_abs)?;
+            return Ok((pv_up - pv_down) / (2.0 * scale));
+        }
+        GenericFdVega.calculate(context)
     }
 }
 
@@ -222,9 +223,7 @@ mod expected_variance_tests {
             .underlying_ticker("SPX".to_string())
             .spot_id(finstack_quant_core::types::PriceId::new("SPX"))
             .vol_surface_id(CurveId::new("SPX-VOL"))
-            .div_yield_id_opt(Some(finstack_quant_core::types::PriceId::new(
-                "SPX-DIVYIELD",
-            )))
+            .div_yield_id_opt(None)
             .notional(Money::from((1_000_000_i64, Currency::USD)))
             .strike_variance(0.04)
             .start_date(start)
@@ -291,10 +290,12 @@ mod expected_variance_tests {
         let w = year_fraction(as_of) / year_fraction(final_observation);
         let count_realized = swap
             .partial_realized_variance(&market, as_of)
-            .expect("obs-count realized");
+            .expect("obs-count realized")
+            .expect("completed returns");
         let forward = swap
             .remaining_forward_variance(&market, as_of)
-            .expect("forward");
+            .expect("forward")
+            .expect("pending returns");
         let count_blend = count_realized * w + forward * (1.0 - w);
 
         let base_value = swap.value(&market, as_of).expect("base value");

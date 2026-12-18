@@ -225,6 +225,7 @@ pub(crate) fn json_default<'py>(
     if obj.is_instance(datetime_date_class(py)?)? {
         return obj.call_method0("isoformat");
     }
+    crate::bindings::dataframe_utils::reject_active_mask(obj, "serialized input")?;
     if obj.hasattr("tolist")? {
         return obj.call_method0("tolist");
     }

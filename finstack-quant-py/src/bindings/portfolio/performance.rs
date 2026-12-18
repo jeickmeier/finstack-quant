@@ -10,7 +10,9 @@ use pyo3::types::{PyAny, PyDict, PyList, PyModule, PyString, PyTuple};
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::extract_records;
-use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::errors::core_to_py;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._performance", "LinkedReturn")]
@@ -31,10 +33,15 @@ wire_methods!(
     "LinkedReturn",
     module = "finstack_quant.portfolio._performance"
 );
+py_py_getters!(PyLinkedReturn("LinkedReturn", module = "finstack_quant.portfolio._performance") |s, py, 'py| {
+    start -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.start);
+    end -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.end);
+});
 py_getters!(PyLinkedReturn("LinkedReturn", module = "finstack_quant.portfolio._performance") |s| {
     cumulative -> f64 = s.inner.cumulative;
-    annualised -> f64 = s.inner.annualised;
+    annualised -> Option<f64> = s.inner.annualised;
     is_annualised -> bool = s.inner.is_annualised;
+    terminal_loss -> bool = s.inner.terminal_loss;
     num_periods -> usize = s.inner.num_periods;
 });
 serde_repr!(PyLinkedReturn, "LinkedReturn");
@@ -63,11 +70,11 @@ fn twrr_modified_dietz(py: Python<'_>, period: &Bound<'_, PyAny>) -> PyResult<f6
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._performance", "twrr_linked")]
 #[pyfunction]
-#[pyo3(text_signature = "(returns, horizon_years)")]
+#[pyo3(text_signature = "(returns, valuation_dates)")]
 fn twrr_linked(
     py: Python<'_>,
     returns: &Bound<'_, PyAny>,
-    horizon_years: f64,
+    valuation_dates: &Bound<'_, PyAny>,
 ) -> PyResult<PyLinkedReturn> {
     let returns: Vec<f64> = if crate::bindings::dataframe_utils::is_dataframe_like(returns)? {
         let Some((flat, _nrows, ncols)) =
@@ -86,10 +93,17 @@ fn twrr_linked(
     } else {
         crate::bindings::dataframe_utils::extract_f64_vec(returns, "returns")?
     };
+    if valuation_dates.is_instance_of::<PyString>() {
+        return Err(crate::errors::type_error(
+            "valuation_dates must be a sequence of dates, not a string",
+        ));
+    }
+    let date_items: Vec<Bound<'_, PyAny>> =
+        valuation_dates.try_iter()?.collect::<PyResult<Vec<_>>>()?;
+    let dates = crate::bindings::date_utils::dates_from_py(&date_items)?;
     Ok(PyLinkedReturn {
         inner: py.detach(move || {
-            finstack_quant_portfolio::performance::twrr_linked(&returns, horizon_years)
-                .map_err(core_to_py)
+            finstack_quant_portfolio::performance::twrr_linked(&returns, &dates).map_err(core_to_py)
         })?,
     })
 }

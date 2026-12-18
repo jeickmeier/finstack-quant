@@ -9,10 +9,14 @@ both hosts return the canonical Rust result types for explicit risk controls.
 
 from __future__ import annotations
 
+import datetime
 import json
+import math
 
+import pandas as pd
 import pytest
 
+from finstack_quant.analytics import Performance
 from finstack_quant.models.correlation import PortfolioLossResult
 from finstack_quant.models.factor.risk import (
     build_stress_attribution,
@@ -32,6 +36,9 @@ DECOMPOSITION_KEYS = [
     "n_positions",
     "portfolio_es",
     "portfolio_var",
+    "raw_portfolio_es",
+    "raw_portfolio_var",
+    "tail_mass",
     "var_contributions",
 ]
 
@@ -168,6 +175,41 @@ def test_portfolio_loss_result_from_losses_matches_wasm() -> None:
         PortfolioLossResult.from_json(json.dumps({**doc, "var": 99.0}))
     with pytest.raises(ValueError, match="must be finite and non-negative"):
         PortfolioLossResult.from_json(json.dumps({**doc, "losses": [-1.0, 2.0, 3.0, 4.0, 5.0]}))
+    assert PortfolioLossResult.from_losses([0.0, 0.0, 10.0, 20.0], 0.75).var == 10.0
+    assert PortfolioLossResult.from_losses([0.0, 0.0, 10.0, 20.0], 0.75).expected_shortfall == 20.0
+    # binary64 0.9 * 10 > 9, so rank ceil(10 * 0.9) = 10; nextafter(0.9, 0) selects rank 9.
+    ten = [float(i) for i in range(1, 11)]
+    assert PortfolioLossResult.from_losses(ten, 0.9).var == 10.0
+    assert PortfolioLossResult.from_losses(ten, math.nextafter(0.9, 0.0)).var == 9.0
+
+    # Factor worst [-100, -50, -10] at mass 2.5 preserves raw VaR -10 and raw ES -62.
+    eight = [-100.0, -50.0, -10.0] + [0.0] * 5
+    raw_decomp = position_risk_report({
+        "position_ids": ["P"],
+        "confidence": 0.6875,
+        "source": {"kind": "historical", "pnls": [eight]},
+    }).decomposition
+    assert raw_decomp.raw_portfolio_var == -10.0
+    assert raw_decomp.raw_portfolio_es == pytest.approx(-62.0)
+    assert raw_decomp.tail_mass == 2.5
+
+    # Analytics vs Factor conventions on [-0.03, -0.02] + [0.05] * 38 at 0.95.
+    series40 = [-0.03, -0.02] + [0.05] * 38
+    factor40 = position_risk_report({
+        "position_ids": ["P"],
+        "confidence": 0.95,
+        "source": {"kind": "historical", "pnls": [series40]},
+    }).decomposition
+    assert factor40.portfolio_var == -0.02
+    assert factor40.portfolio_es == pytest.approx(-0.025)
+    grid40 = [datetime.date(2024, 1, 1) + datetime.timedelta(days=i) for i in range(40)]
+    perf40 = Performance.from_returns(
+        pd.DataFrame({"P": series40}, index=grid40),
+        initial_date=datetime.date(2023, 12, 31),
+        frequency="daily",
+    )
+    assert perf40.value_at_risk(0.95)["P"] == pytest.approx(0.0465)
+
     with pytest.raises(ValueError, match="must not be empty"):
         PortfolioLossResult.from_losses([], 0.75)
 
@@ -286,7 +328,7 @@ def test_factor_covariance_factory_validates_the_inferred_shape() -> None:
     wire = json.loads(matrix.to_json())
     assert wire["n"] == 2
     assert wire["data"] == [1.0, 0.0, 0.0, 1.0]
-    with pytest.raises(ValueError, match="positive semi-definite"):
+    with pytest.raises(ValueError, match=r"Cauchy-Schwarz|positive semi-definite"):
         FactorCovarianceMatrix(VAR_IDS, [[1.0, 2.0], [2.0, 1.0]])
 
 

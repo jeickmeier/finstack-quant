@@ -4,7 +4,7 @@ use crate::error::{Error, Result};
 use crate::evaluator::results::{CapitalStructureWarning, EvalWarning};
 use crate::types::FinancialModelSpec;
 use finstack_quant_core::dates::PeriodId;
-use finstack_quant_core::math::stats::quantile_sorted;
+use finstack_quant_core::math::stats::quantiles_sorted;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableColumnRole, TableEnvelope};
 use indexmap::IndexMap;
 use serde_json::json;
@@ -1259,15 +1259,15 @@ impl MonteCarloAccumulator {
                 }
                 let mut sorted: Vec<f64> = values.iter().map(|(_, v)| *v).collect();
                 sorted.sort_by(|a, b| a.total_cmp(b));
-                let mut pairs: Vec<(f64, f64)> = Vec::with_capacity(self.percentiles.len());
-                for &q in &self.percentiles {
-                    let value = quantile_sorted(&sorted, q)?.ok_or_else(|| {
-                        Error::eval(format!(
-                            "Monte Carlo aggregation has no samples of '{metric}' in {period_id}"
-                        ))
-                    })?;
-                    pairs.push((q, value));
-                }
+                let missing = || {
+                    Error::eval(format!(
+                        "Monte Carlo aggregation has no samples of '{metric}' in {period_id}"
+                    ))
+                };
+                let quantiles =
+                    quantiles_sorted(&sorted, &self.percentiles)?.ok_or_else(missing)?;
+                let pairs: Vec<(f64, f64)> =
+                    self.percentiles.iter().copied().zip(quantiles).collect();
                 series.values.insert(*period_id, pairs);
             }
             percentile_results.insert(metric.clone(), series);

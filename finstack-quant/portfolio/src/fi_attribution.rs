@@ -8,7 +8,10 @@
 //! precede projection to binary64.
 
 use crate::attribution::ReconciliationReport;
-
+use crate::carino::{
+    CarinoExactPeriod, carino_link_exact, check_net_weight, checked_size, decimal_to_rational,
+    exact_f64, project_f64, validate_contiguous_periods, validate_period_config,
+};
 use crate::error::{Error, Result};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -260,33 +263,11 @@ impl FiAttributionResult {
 }
 
 fn exact(number: f64, field: &str) -> Result<BigRational> {
-    BigRational::from_float(number)
-        .ok_or_else(|| Error::invalid_input(format!("Campisi {field} must be finite")))
-}
-
-fn decimal(number: rust_decimal::Decimal) -> BigRational {
-    // Decimal's maximum scale is 28, so the denominator fits in u128.
-    BigRational::new(number.mantissa().into(), 10_u128.pow(number.scale()).into())
+    exact_f64(number, "Campisi", field)
 }
 
 fn project(number: &BigRational) -> Result<f64> {
-    checked_size(number)?;
-    number
-        .to_f64()
-        .filter(|output| output.is_finite() && (*output != 0.0 || number.is_zero()))
-        .ok_or_else(|| Error::invalid_input("Campisi output cannot be represented as binary64"))
-}
-
-// Rational denominators are bounded at input and after each accumulation to
-// cap CPU and storage even when many independently prime quote values occur.
-fn checked_size(value: &BigRational) -> Result<()> {
-    const MAX_BITS: u64 = 16_384;
-    if value.numer().bits().max(value.denom().bits()) > MAX_BITS {
-        return Err(Error::invalid_input(
-            "Campisi exact arithmetic exceeds its size limit",
-        ));
-    }
-    Ok(())
+    project_f64(number, "Campisi")
 }
 
 fn leg_effect(leg: Option<&FiQuoteLeg>, field: &str) -> Result<BigRational> {
@@ -322,10 +303,10 @@ impl SideAgg {
         self.weight += weight;
         self.gross += weight.abs();
         self.has_exposure |= !weight.is_zero();
-        checked_size(&self.weight)?;
+        checked_size(&self.weight, "Campisi")?;
         for (total, value) in self.components.iter_mut().zip(contributions) {
             *total += value;
-            checked_size(total)?;
+            checked_size(total, "Campisi")?;
         }
         Ok(())
     }
@@ -335,7 +316,7 @@ impl SideAgg {
         // zero or numerically near zero relative to the gross makes it
         // explosive. Same relative guard as the grid attribution.
         if self.has_exposure {
-            crate::brinson::check_net_weight(
+            check_net_weight(
                 "sector",
                 sector,
                 self.weight.to_f64().unwrap_or(0.0),
@@ -375,14 +356,14 @@ fn aggregate_side(
                 "Campisi requires a positive opening mark and coupon income in the reporting currency",
             ));
         }
-        let carry = decimal(position.annual_coupon.amount_decimal())
-            / decimal(position.opening_market_value.amount_decimal())
+        let carry = decimal_to_rational(position.annual_coupon.amount_decimal())
+            / decimal_to_rational(position.opening_market_value.amount_decimal())
             * fraction;
         let treasury = leg_effect(position.treasury.as_ref(), "Treasury")?;
         let spread = leg_effect(position.spread.as_ref(), "Z-spread")?;
         let ret = exact(position.total_return, "total return")?;
         let residual = &ret - &carry - &treasury - &spread;
-        let weight = decimal(position.weight.0);
+        let weight = decimal_to_rational(position.weight.0);
         // Both sums use the same exact weighted contribution, in input order.
         let contributions = [carry, treasury, spread, residual, ret].map(|value| value * &weight);
         total.add(&weight, &contributions)?;
@@ -442,27 +423,8 @@ fn calculate_campisi(
     benchmark: &[FiPositionSnapshot],
     config: &FiAttributionConfig,
 ) -> Result<(FiAttributionResult, ExactCampisiResult)> {
+    validate_period_config("Campisi", config.start, config.end, &config.basis)?;
     let days = (config.end - config.start).whole_days();
-    if days <= 0 {
-        return Err(Error::invalid_input(
-            "Campisi closing date must be after the opening date",
-        ));
-    }
-    if [
-        &config.basis.portfolio_series_id,
-        &config.basis.benchmark_series_id,
-        &config.basis.return_policy,
-        &config.basis.valuation,
-        &config.basis.fx,
-        &config.basis.fees,
-    ]
-    .iter()
-    .any(|basis| basis.trim().is_empty())
-    {
-        return Err(Error::invalid_input(
-            "Campisi reporting bases must be explicit",
-        ));
-    }
     let mut sectors: IndexMap<&str, (SideAgg, SideAgg)> = IndexMap::new();
     for sector in &config.sectors {
         if sector.trim().is_empty()
@@ -515,9 +477,9 @@ fn calculate_campisi(
             ));
         }
         for (accumulator, effect) in totals.iter_mut().zip(&effects) {
-            checked_size(effect)?;
+            checked_size(effect, "Campisi")?;
             *accumulator += effect;
-            checked_size(accumulator)?;
+            checked_size(accumulator, "Campisi")?;
         }
         sector_effects.push(FiSectorEffect {
             sector: sector.to_owned(),
@@ -659,136 +621,66 @@ pub fn campisi_carino_link(periods: &[FiAttributionResult]) -> Result<FiCarinoLi
         Error::invalid_input("Campisi Carino linking requires at least one period")
     })?;
     let first_config = &first.source.config;
-    let mut previous_end = first_config.start;
-    let mut portfolio_growth = BigRational::one();
-    let mut benchmark_growth = BigRational::one();
-    let mut checked = Vec::with_capacity(periods.len());
+    validate_contiguous_periods(
+        "Campisi",
+        periods
+            .iter()
+            .map(|p| &p.source.config)
+            .map(|c| (c.start, c.end, c.currency, &c.basis)),
+    )?;
+    let mut exact_periods = Vec::with_capacity(periods.len());
     for period in periods {
         let source = &period.source;
         let config = &source.config;
-        if config.start != previous_end {
-            return Err(Error::invalid_input(
-                "Campisi Carino periods must be chronological and contiguous",
-            ));
-        }
-        if config.currency != first_config.currency || config.basis != first_config.basis {
-            return Err(Error::invalid_input(
-                "Campisi Carino periods require the same series, currency and reporting basis",
-            ));
-        }
         if config.sectors != first_config.sectors {
             return Err(Error::invalid_input(
                 "Campisi Carino requires the same ordered sector taxonomy",
             ));
         }
-        previous_end = config.end;
         let (restored, exact) = calculate_campisi(&source.portfolio, &source.benchmark, config)?;
         if &restored != period {
             return Err(Error::invalid_input(
                 "Campisi result disagrees with its source observations",
             ));
         }
-        let portfolio_period_growth = BigRational::one() + exact.portfolio_return;
-        let benchmark_period_growth = BigRational::one() + exact.benchmark_return;
-        let coefficient = carino_exact_secant(&portfolio_period_growth, &benchmark_period_growth)?;
-        let period_active = &portfolio_period_growth - &benchmark_period_growth;
-        portfolio_growth *= portfolio_period_growth;
-        benchmark_growth *= benchmark_period_growth;
-        checked_size(&portfolio_growth)?;
-        checked_size(&benchmark_growth)?;
-        checked.push((coefficient, period_active, exact.rows));
-    }
-    let horizon = carino_exact_secant(&portfolio_growth, &benchmark_growth)?;
-    let active = &portfolio_growth - &benchmark_growth;
-    let zero = || std::array::from_fn::<_, 5, _>(|_| BigRational::zero());
-    let mut rows = vec![zero(); first_config.sectors.len()];
-    let mut period_active_magnitude = BigRational::zero();
-    for (coefficient, period_active, effects) in checked {
-        let scale = coefficient / &horizon;
-        period_active_magnitude += (period_active * &scale).abs();
-        checked_size(&period_active_magnitude)?;
-        for (row, period) in rows.iter_mut().zip(effects) {
-            for (aggregate, effect) in row.iter_mut().zip(period) {
-                *aggregate += effect * &scale;
-                checked_size(aggregate)?;
-            }
-        }
-    }
-
-    let mut totals = zero();
-    let mut linked_sectors = Vec::with_capacity(rows.len());
-    for (sector, effects) in first_config.sectors.iter().zip(rows) {
-        let total_active = effects.iter().sum::<BigRational>();
-        for (total, effect) in totals.iter_mut().zip(&effects) {
-            *total += effect;
-            checked_size(total)?;
-        }
-        linked_sectors.push(FiLinkedSectorEffect {
-            sector: sector.clone(),
-            allocation: project(&effects[0])?,
-            active_carry: project(&effects[1])?,
-            active_treasury: project(&effects[2])?,
-            active_spread: project(&effects[3])?,
-            residual: project(&effects[4])?,
-            total_active: project(&total_active)?,
+        exact_periods.push(CarinoExactPeriod {
+            portfolio_return: exact.portfolio_return,
+            benchmark_return: exact.benchmark_return,
+            rows: exact.rows,
         });
     }
-    // The sole inexact calculation before final projection is the logarithm
-    // ratio. Its rounding envelope scales with the observed compressed return
-    // difference, rather than with unrelated offsetting linked effects.
-    let reconstructed = totals.iter().sum::<BigRational>();
-    let error = (&reconstructed - &active).abs();
-    let scale = period_active_magnitude.max(active.abs());
-    if error > scale * exact(32.0 * f64::EPSILON, "Carino log rounding envelope")? {
-        return Err(Error::invalid_input(
-            "Campisi Carino effects do not reconcile to compounded active return",
-        ));
-    }
+
+    let linked = carino_link_exact("Campisi", &exact_periods)?;
+    let linked_sectors = first_config
+        .sectors
+        .iter()
+        .zip(linked.rows)
+        .map(|(sector, effects)| {
+            let total_active = effects.iter().sum::<f64>();
+            FiLinkedSectorEffect {
+                sector: sector.clone(),
+                allocation: effects[0],
+                active_carry: effects[1],
+                active_treasury: effects[2],
+                active_spread: effects[3],
+                residual: effects[4],
+                total_active,
+            }
+        })
+        .collect();
+
     Ok(FiCarinoLinkedResult {
         periods: periods.to_vec(),
-        portfolio_return_compounded: project(&(portfolio_growth - BigRational::one()))?,
-        benchmark_return_compounded: project(&(benchmark_growth - BigRational::one()))?,
-        active_return_compounded: project(&active)?,
+        portfolio_return_compounded: linked.portfolio_return_compounded,
+        benchmark_return_compounded: linked.benchmark_return_compounded,
+        active_return_compounded: linked.active_return_compounded,
         linked_sectors,
-        linked_allocation: project(&totals[0])?,
-        linked_active_carry: project(&totals[1])?,
-        linked_active_treasury: project(&totals[2])?,
-        linked_active_spread: project(&totals[3])?,
-        linked_residual: project(&totals[4])?,
+        linked_allocation: linked.totals[0],
+        linked_active_carry: linked.totals[1],
+        linked_active_treasury: linked.totals[2],
+        linked_active_spread: linked.totals[3],
+        linked_residual: linked.totals[4],
     })
-}
-
-fn carino_exact_secant(a: &BigRational, b: &BigRational) -> Result<BigRational> {
-    if !a.is_positive() || !b.is_positive() {
-        return Err(Error::invalid_input(
-            "Campisi Carino requires strictly positive growth in each interval",
-        ));
-    }
-    if a == b {
-        return Ok(a.recip());
-    }
-    let (low, high) = if a < b { (a, b) } else { (b, a) };
-    let gap = high - low;
-    let relative = (&gap / high)
-        .to_f64()
-        .ok_or_else(|| Error::invalid_input("Carino relative growth gap is unrepresentable"))?;
-    if relative < 0.5 {
-        let log_ratio = if relative == 0.0 {
-            1.0
-        } else {
-            -libm::log1p(-relative) / relative
-        };
-        return Ok(exact(log_ratio, "Carino log1p coefficient")? / high);
-    }
-
-    // Evaluate the log of the ratio without converting the full-sized ratio
-    // itself to binary64. This branch works even when one side is near zero.
-    let ratio = high / low;
-    checked_size(&ratio)?;
-    let exponent = ratio.numer().bits().saturating_sub(ratio.denom().bits()) as usize;
-    let mantissa = BigRational::new(ratio.numer().clone(), ratio.denom() << exponent);
-    let ln_ratio = libm::log(project(&mantissa)?) + (exponent as f64) * std::f64::consts::LN_2;
-    Ok(exact(ln_ratio, "Carino log coefficient")? / gap)
 }
 
 #[cfg(test)]

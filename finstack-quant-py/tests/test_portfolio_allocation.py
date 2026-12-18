@@ -69,14 +69,21 @@ if os.name == 'posix':
 import numpy as np
 from finstack_quant.portfolio import PortfolioError, StrategyAllocationInput, WeightAllocationSpec, allocate_weights
 
-strategies = [StrategyAllocationInput('a', risk_budget=1.0)]
+strategies = [StrategyAllocationInput('a', risk_budget='1')]
 empty_matrix = np.empty((0, 0))
-equal = WeightAllocationSpec('equal', 100.0, strategies, covariance=empty_matrix)
+equal = WeightAllocationSpec('equal', '100', [StrategyAllocationInput('a')], capital_decimal_places=2)
 assert allocate_weights(equal).allocations[0]['weight'] == 1.0
 
 errors = []
 for empty in ([], empty_matrix):
-    request = WeightAllocationSpec('risk_budget', 100.0, strategies, covariance=empty)
+    request = WeightAllocationSpec(
+        'risk_budget',
+        '100',
+        strategies,
+        capital_decimal_places=2,
+        covariance={'strategy_ids': ['a'], 'values': empty, 'horizon': 'annual', 'source': 'sample'},
+        risk_budget_controls={'tolerance': 1e-10, 'max_sweeps': 1000},
+    )
     try:
         allocate_weights(request)
     except PortfolioError as error:
@@ -89,22 +96,36 @@ assert len(errors) == 2 and errors[0] == errors[1]
     assert result.returncode == 0, result.stderr
 
 
-@pytest.mark.parametrize("covariance", [[[True]], np.array([[True]])])
-def test_covariance_rejects_boolean_values(covariance: object) -> None:
-    strategies = [StrategyAllocationInput("a", risk_budget=1.0)]
+@pytest.mark.parametrize("values", [[[True]], np.array([[True]])])
+def test_covariance_rejects_boolean_values(values: object) -> None:
+    strategies = [StrategyAllocationInput("a", risk_budget="1")]
+    cov = {"strategy_ids": ["a"], "values": values, "horizon": "annual", "source": "sample"}
     with pytest.raises(TypeError, match="covariance"):
-        WeightAllocationSpec("risk_budget", 100.0, strategies, covariance=covariance)
+        WeightAllocationSpec(
+            "risk_budget",
+            "100",
+            strategies,
+            capital_decimal_places=2,
+            covariance=cov,
+            risk_budget_controls={"tolerance": 1e-10, "max_sweeps": 1000},
+        )
 
 
 def test_allocate_weights_inverse_volatility_from_dict_spec() -> None:
+    sample = {
+        "dates": ["2025-01-01", "2025-01-02", "2025-01-03", "2025-01-04", "2025-01-05"],
+        "return_basis": "daily_simple_total_return",
+        "currency": "USD",
+    }
     spec = {
         "scheme": "inverse_volatility",
-        "total_capital": 1000.0,
+        "total_capital": "1000",
+        "capital_decimal_places": 2,
         "strategies": [
             {"id": "low_vol", "returns": [0.01, 0.02, 0.01, 0.02]},
             {"id": "high_vol", "returns": [0.05, -0.05, 0.05, -0.05]},
         ],
-        "money_decimal_places": 2,
+        "sample": sample,
     }
 
     wire_result = allocate_weights(spec).to_json()
@@ -112,12 +133,13 @@ def test_allocate_weights_inverse_volatility_from_dict_spec() -> None:
         allocate_weights(json.dumps(spec))
     request = WeightAllocationSpec(
         "inverse_volatility",
-        1000.0,
+        "1000",
         [
             StrategyAllocationInput("low_vol", returns=[0.01, 0.02, 0.01, 0.02]),
             StrategyAllocationInput("high_vol", returns=[0.05, -0.05, 0.05, -0.05]),
         ],
-        money_decimal_places=2,
+        capital_decimal_places=2,
+        sample=sample,
     )
     assert allocate_weights(request).to_json() == wire_result
     result = json.loads(wire_result)
@@ -130,19 +152,23 @@ def test_allocate_weights_inverse_volatility_from_dict_spec() -> None:
 
 
 def test_allocation_inputs_pickle_through_canonical_json() -> None:
-    strategy = StrategyAllocationInput("credit", fixed_weight=1.0)
-    request = WeightAllocationSpec("fixed", 500.0, [strategy], money_decimal_places=2)
+    from decimal import Decimal
+
+    strategy = StrategyAllocationInput("credit", fixed_weight="1")
+    request = WeightAllocationSpec("fixed", "500", [strategy], capital_decimal_places=2)
 
     wire = request.to_json()
     rebuilt = pickle.loads(pickle.dumps(WeightAllocationSpec.from_json(wire)))  # noqa: S301
     assert isinstance(rebuilt, WeightAllocationSpec)
     assert rebuilt.to_json() == wire
     assert rebuilt.scheme == "fixed"
-    assert rebuilt.total_capital == 500.0
-    assert rebuilt.money_decimal_places == 2
+    assert rebuilt.total_capital == Decimal("500")
+    assert rebuilt.capital_decimal_places == 2
+    assert rebuilt.sample is None
     assert rebuilt.covariance is None
+    assert rebuilt.risk_budget_controls is None
     assert rebuilt.strategies[0].id == "credit"
-    assert rebuilt.strategies[0].fixed_weight == 1.0
+    assert rebuilt.strategies[0].fixed_weight == Decimal("1")
     assert rebuilt.strategies[0].returns == []
     assert rebuilt.strategies[0].risk_budget is None
 
@@ -150,3 +176,88 @@ def test_allocation_inputs_pickle_through_canonical_json() -> None:
     assert isinstance(restored_strategy, StrategyAllocationInput)
     assert restored_strategy.to_json() == strategy.to_json()
     assert allocate_weights(rebuilt).to_json() == allocate_weights(request).to_json()
+
+
+def test_allocation_exact_fixed_ccd_risk_budget_and_apportionment() -> None:
+    # Exact 7e28 apportionment across three equal sleeves.
+    huge = allocate_weights({
+        "scheme": "equal",
+        "total_capital": "70000000000000000000000000000",
+        "capital_decimal_places": 0,
+        "strategies": [{"id": "a"}, {"id": "b"}, {"id": "c"}],
+    })
+    assert [row["capital"] for row in huge.allocations] == [
+        "23333333333333333333333333334",
+        "23333333333333333333333333333",
+        "23333333333333333333333333333",
+    ]
+
+    # Non-exact fixed weights rejected cleanly.
+    with pytest.raises(portfolio.PortfolioError, match="sum exactly to 1"):
+        allocate_weights({
+            "scheme": "fixed",
+            "total_capital": "1000",
+            "capital_decimal_places": 2,
+            "strategies": [
+                {"id": "a", "fixed_weight": "0.5000000004"},
+                {"id": "b", "fixed_weight": "0.5"},
+            ],
+        })
+
+    # CCD 2-asset ERC [[1, -1.5], [-1.5, 4]] -> [2/3, 1/3].
+    rb = allocate_weights({
+        "scheme": "risk_budget",
+        "total_capital": "1000",
+        "capital_decimal_places": 2,
+        "strategies": [
+            {"id": "a", "risk_budget": "0.5"},
+            {"id": "b", "risk_budget": "0.5"},
+        ],
+        "covariance": {
+            "strategy_ids": ["a", "b"],
+            "values": [[1.0, -1.5], [-1.5, 4.0]],
+            "horizon": "annual",
+            "source": "sample",
+        },
+        "risk_budget_controls": {"tolerance": 1e-10, "max_sweeps": 1000},
+    })
+    assert rb.allocations[0]["weight"] == pytest.approx(2.0 / 3.0, abs=1e-12)
+    assert rb.allocations[1]["weight"] == pytest.approx(1.0 / 3.0, abs=1e-12)
+    assert rb.diagnostics["risk_budget"]["sweeps"] == 0
+
+    # Singular active covariance fails validation; tight sweep cap raises RuntimeError.
+    with pytest.raises(portfolio.PortfolioError, match="strictly positive definite"):
+        allocate_weights({
+            "scheme": "risk_budget",
+            "total_capital": "1000",
+            "capital_decimal_places": 2,
+            "strategies": [
+                {"id": "a", "risk_budget": "0.5"},
+                {"id": "b", "risk_budget": "0.5"},
+            ],
+            "covariance": {
+                "strategy_ids": ["a", "b"],
+                "values": [[1.0, 1.0], [1.0, 1.0]],
+                "horizon": "annual",
+                "source": "sample",
+            },
+            "risk_budget_controls": {"tolerance": 1e-10, "max_sweeps": 1000},
+        })
+
+    with pytest.raises(RuntimeError, match="did not converge"):
+        allocate_weights({
+            "scheme": "risk_budget",
+            "total_capital": "1000",
+            "capital_decimal_places": 2,
+            "strategies": [
+                {"id": "a", "risk_budget": "0.1"},
+                {"id": "b", "risk_budget": "0.9"},
+            ],
+            "covariance": {
+                "strategy_ids": ["a", "b"],
+                "values": [[1.0, -0.999999], [-0.999999, 1.0]],
+                "horizon": "annual",
+                "source": "sample",
+            },
+            "risk_budget_controls": {"tolerance": 1e-12, "max_sweeps": 2},
+        })

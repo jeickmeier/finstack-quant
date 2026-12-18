@@ -1,5 +1,71 @@
 {
   "$defs": {
+    "AllocationCovarianceProvenance": {
+      "additionalProperties": false,
+      "description": "Ordered covariance matrix and provenance required by `risk_budget`.",
+      "properties": {
+        "horizon": {
+          "description": "Covariance horizon/frequency label (for example `\"annual\"` or `\"daily_252\"`).",
+          "type": "string"
+        },
+        "source": {
+          "description": "Covariance estimation provenance label (for example `\"sample\"` or `\"shrinkage\"`).",
+          "type": "string"
+        },
+        "strategy_ids": {
+          "description": "Strategy identifiers matching the request `strategies` in exact length and order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "values": {
+          "description": "Symmetric `n × n` covariance matrix values in row-major nested-list form.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "strategy_ids",
+        "values",
+        "horizon",
+        "source"
+      ],
+      "type": "object"
+    },
+    "AllocationSampleProvenance": {
+      "additionalProperties": false,
+      "description": "Ordered return sample provenance required by `inverse_volatility`.",
+      "properties": {
+        "currency": {
+          "description": "Reporting or return currency label (for example `\"USD\"`).",
+          "type": "string"
+        },
+        "dates": {
+          "description": "Strictly increasing actual valuation dates aligned across every sleeve\n(`len >= 3`, defining `len - 1 >= 2` return intervals).",
+          "items": {
+            "$ref": "#/$defs/DateWire"
+          },
+          "type": "array"
+        },
+        "return_basis": {
+          "description": "Return convention and data source label (for example `\"daily_simple_total_return\"`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dates",
+        "return_basis",
+        "currency"
+      ],
+      "type": "object"
+    },
     "AllocationScheme": {
       "description": "Strategy allocation scheme.",
       "oneOf": [
@@ -10,40 +76,74 @@
         },
         {
           "const": "fixed",
-          "description": "Caller-supplied fixed weights.",
+          "description": "Caller-supplied exact fixed weights.",
           "type": "string"
         },
         {
           "const": "inverse_volatility",
-          "description": "Inverse sample-volatility weights from strategy returns.",
+          "description": "Inverse sample-volatility weights from aligned strategy returns.",
           "type": "string"
         },
         {
           "const": "risk_budget",
-          "description": "Long-only target risk contribution weights from covariance and budgets.",
+          "description": "Target risk-contribution weights from covariance and budgets.",
           "type": "string"
         }
       ]
+    },
+    "DateWire": {
+      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
+      "format": "date",
+      "type": "string"
+    },
+    "DecimalWire": {
+      "description": "Exact decimal encoded only as a JSON string.\n\nRestoration routes through [`crate::decimal::parse_decimal`], the single\nexact text-admission rule: JSON numbers, malformed text and inexact values\nare rejected rather than rounded. Serialization writes canonical\nfixed-point text with trailing zeros removed and signed zero normalized\n(`\"1.5\"`, `\"0\"`), never scientific notation.",
+      "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
+      "type": "string"
+    },
+    "RiskBudgetControls": {
+      "additionalProperties": false,
+      "description": "Explicit convergence controls required by `risk_budget`.",
+      "properties": {
+        "max_sweeps": {
+          "description": "Maximum number of cyclic coordinate descent sweeps, in `1..=10_000`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tolerance": {
+          "description": "Maximum allowed relative risk-share error `max_i |rc_i / b_i - 1|`, strictly in `(0, 1)`.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "tolerance",
+        "max_sweeps"
+      ],
+      "type": "object"
     },
     "StrategyAllocationInput": {
       "additionalProperties": false,
       "description": "Per-strategy allocation input row.",
       "properties": {
         "fixed_weight": {
-          "description": "Fixed weight for `fixed` scheme.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DecimalWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Exact nonnegative fixed weight for the `fixed` scheme; forbidden for other schemes."
         },
         "id": {
           "description": "Stable strategy identifier.",
           "type": "string"
         },
         "returns": {
-          "default": [],
-          "description": "Historical returns for `inverse_volatility`.",
+          "description": "Simple total decimal returns matching `sample.dates` intervals for `inverse_volatility`.",
           "items": {
             "format": "double",
             "type": "number"
@@ -51,12 +151,15 @@
           "type": "array"
         },
         "risk_budget": {
-          "description": "Target risk budget fraction for `risk_budget`.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DecimalWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Exact nonnegative target risk-budget fraction for `risk_budget`; forbidden otherwise."
         }
       },
       "required": [
@@ -71,78 +174,102 @@
   "description": "JSON specification for strategy-level allocation.",
   "examples": [
     {
-      "covariance": null,
-      "money_decimal_places": 10,
+      "capital_decimal_places": 2,
+      "sample": {
+        "currency": "USD",
+        "dates": [
+          "2025-01-01",
+          "2025-01-02",
+          "2025-01-03",
+          "2025-01-04",
+          "2025-01-05"
+        ],
+        "return_basis": "daily_simple_total_return"
+      },
       "scheme": "inverse_volatility",
       "strategies": [
         {
-          "fixed_weight": null,
           "id": "carry",
           "returns": [
             0.01,
             -0.004,
             0.006,
             0.002
-          ],
-          "risk_budget": null
+          ]
         },
         {
-          "fixed_weight": null,
           "id": "trend",
           "returns": [
             0.02,
             -0.012,
             0.015,
             -0.006
-          ],
-          "risk_budget": null
+          ]
         }
       ],
-      "total_capital": 10000000.0
+      "total_capital": "10000000"
     }
   ],
   "properties": {
-    "covariance": {
-      "description": "Optional covariance matrix for `risk_budget`, row-major as nested lists.",
-      "items": {
-        "items": {
-          "format": "double",
-          "type": "number"
-        },
-        "type": "array"
-      },
-      "type": [
-        "array",
-        "null"
-      ]
-    },
-    "money_decimal_places": {
-      "default": 10,
-      "description": "Number of decimal places for capital rounding, default 10 and at most 12.\nRounded minor units must remain finite and representable by the\nfloating-point output.",
+    "capital_decimal_places": {
+      "description": "Explicit decimal scale for capital apportionment (`0..=12`).",
       "format": "uint32",
       "minimum": 0,
       "type": "integer"
+    },
+    "covariance": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AllocationCovarianceProvenance"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Ordered covariance matrix and provenance required for `risk_budget`."
+    },
+    "risk_budget_controls": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RiskBudgetControls"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Explicit solver convergence controls required for `risk_budget`."
+    },
+    "sample": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AllocationSampleProvenance"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Aligned return dates and provenance required for `inverse_volatility`."
     },
     "scheme": {
       "$ref": "#/$defs/AllocationScheme",
       "description": "Allocation scheme to apply."
     },
     "strategies": {
-      "description": "Strategy input rows.",
+      "description": "Ordered strategy input rows (unique non-empty IDs).",
       "items": {
         "$ref": "#/$defs/StrategyAllocationInput"
       },
       "type": "array"
     },
     "total_capital": {
-      "description": "Finite signed capital to allocate across strategies. Rounded allocations\nretain this sign and sum to the total rounded at `money_decimal_places`.",
-      "format": "double",
-      "type": "number"
+      "$ref": "#/$defs/DecimalWire",
+      "description": "Exact signed total capital to apportion across strategies."
     }
   },
   "required": [
     "scheme",
     "total_capital",
+    "capital_decimal_places",
     "strategies"
   ],
   "title": "WeightAllocationSpec",

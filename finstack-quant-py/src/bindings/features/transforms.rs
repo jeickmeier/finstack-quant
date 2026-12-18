@@ -36,8 +36,8 @@ pub(super) fn transform_timeseries(
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.features._transforms", "transform_cross_sectional")]
 #[pyfunction]
 #[pyo3(
-    signature = (values, time_key, op, params=None),
-    text_signature = "(values, time_key, op, params=None)"
+    signature = (values, time_key, op, params=None, *, groups=None),
+    text_signature = "(values, time_key, op, params=None, *, groups=None)"
 )]
 pub(super) fn transform_cross_sectional(
     py: Python<'_>,
@@ -45,43 +45,20 @@ pub(super) fn transform_cross_sectional(
     time_key: &Bound<'_, PyAny>,
     op: &Bound<'_, PyAny>,
     params: Option<&Bound<'_, PyAny>>,
+    groups: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Vec<Option<f64>>> {
     let values = extract_opt_f64_vec(values, "values")?;
     let time_key = extract_keys(time_key, "time_key")?;
+    let groups = groups.map(|g| extract_keys(g, "groups")).transpose()?;
     let op = extract_op::<PyCrossSectionalOp, CrossSectionalOp>(op, |o| o.inner)?;
     let params = parse_params(py, params, "cross-sectional transform params")?;
     py.detach(move || {
-        finstack_quant_features::transform_cross_sectional(&values, &time_key, op, params.as_ref())
-    })
-    .map_err(core_to_py)
-}
-
-#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.features._transforms", "transform_cross_sectional_grouped")]
-#[pyfunction]
-#[pyo3(
-    signature = (values, time_key, groups, op, params=None),
-    text_signature = "(values, time_key, groups, op, params=None)"
-)]
-pub(super) fn transform_cross_sectional_grouped(
-    py: Python<'_>,
-    values: &Bound<'_, PyAny>,
-    time_key: &Bound<'_, PyAny>,
-    groups: &Bound<'_, PyAny>,
-    op: &Bound<'_, PyAny>,
-    params: Option<&Bound<'_, PyAny>>,
-) -> PyResult<Vec<Option<f64>>> {
-    let values = extract_opt_f64_vec(values, "values")?;
-    let time_key = extract_keys(time_key, "time_key")?;
-    let groups = extract_keys(groups, "groups")?;
-    let op = extract_op::<PyCrossSectionalOp, CrossSectionalOp>(op, |o| o.inner)?;
-    let params = parse_params(py, params, "grouped cross-sectional transform params")?;
-    py.detach(move || {
-        finstack_quant_features::transform_cross_sectional_grouped(
+        finstack_quant_features::transform_cross_sectional(
             &values,
             &time_key,
-            &groups,
             op,
             params.as_ref(),
+            groups.as_deref(),
         )
     })
     .map_err(core_to_py)
@@ -192,39 +169,4 @@ pub(super) fn risk_scaled_weights(
     let time_key = extract_keys(time_key, "time_key")?;
     py.detach(move || finstack_quant_features::risk_scaled_weights(&values, &time_key, &volatility))
         .map_err(core_to_py)
-}
-
-#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.features._transforms", "rank_to_weights")]
-#[pyfunction]
-#[pyo3(signature = (values, time_key), text_signature = "(values, time_key)")]
-pub(super) fn rank_to_weights(
-    py: Python<'_>,
-    values: &Bound<'_, PyAny>,
-    time_key: &Bound<'_, PyAny>,
-) -> PyResult<Vec<Option<f64>>> {
-    let values = extract_opt_f64_vec(values, "values")?;
-    let time_key = extract_keys(time_key, "time_key")?;
-    py.detach(move || finstack_quant_features::rank_to_weights(&values, &time_key))
-        .map_err(core_to_py)
-}
-
-#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.features._transforms", "neutralize_and_zscore")]
-#[pyfunction]
-#[pyo3(
-    signature = (values, time_key, exposures),
-    text_signature = "(values, time_key, exposures)"
-)]
-pub(super) fn neutralize_and_zscore(
-    py: Python<'_>,
-    values: &Bound<'_, PyAny>,
-    time_key: &Bound<'_, PyAny>,
-    exposures: &Bound<'_, PyAny>,
-) -> PyResult<Vec<Option<f64>>> {
-    let values = extract_opt_f64_vec(values, "values")?;
-    let exposures = extract_exposures(exposures)?;
-    let time_key = extract_keys(time_key, "time_key")?;
-    py.detach(move || {
-        finstack_quant_features::neutralize_and_zscore(&values, &time_key, &exposures)
-    })
-    .map_err(core_to_py)
 }

@@ -346,14 +346,8 @@ pub fn ou_fit(y: &[f64], time_step: f64) -> Result<OuFit> {
     let Some(equilibrium) = ar.fit.equilibrium.filter(|_| phi > 0.0) else {
         return Err(Error::Validation("An OU fit needs 0 < phi < 1".into()));
     };
-    if negligible_residual(&ar.residuals, &ar.shifted[1..], true) {
-        return Err(Error::Validation(
-            "AR(1) innovations have negligible variation".into(),
-        ));
-    }
-    let sd = (neumaier_sum(ar.residuals.iter().map(|e| e * e))? / ar.fit.n_obs as f64).sqrt();
+    let stationary_std = ar.stationary_std()?;
     let speed = -phi.ln() / time_step;
-    let stationary_std = sd / ((1. - phi) * (1. + phi)).sqrt() * ar.scale;
     let diffusion = stationary_std * speed.sqrt() * std::f64::consts::SQRT_2;
     let half_life = std::f64::consts::LN_2 / speed;
     if [speed, stationary_std, diffusion, half_life]

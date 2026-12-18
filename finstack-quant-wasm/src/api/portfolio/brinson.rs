@@ -6,23 +6,28 @@ use wasm_bindgen::prelude::*;
 
 /// Compute a single-period Brinson-Fachler attribution from sector JSON.
 ///
-/// Accepts a JSON array of `SectorPeriod` objects and returns a structured
-/// `BrinsonPeriodResult` object.
-/// @param sectors - Sector-classification JSON.
+/// Accepts an array of `SectorPeriod` objects and a `BrinsonPeriodConfig`
+/// reporting window/basis, and returns a structured `BrinsonPeriodResult`.
+/// @param sectors - Array (or JSON text) of `SectorPeriod` objects with decimal-string weights summing exactly to `"1"` on each side.
+/// @param config - `BrinsonPeriodConfig` (`start`, `end`, `currency`, `basis`) as a JS object or JSON string.
 ///
 /// # Errors
 ///
-/// Throws a JavaScript exception if `sectors` is malformed, contains no
-/// sectors or a non-finite weight or return, portfolio or benchmark weights do
-/// not sum to one, or the result cannot be converted to a JavaScript value.
-/// @returns Returns a plain structured JavaScript object; `JSON.stringify` it for a JSON string (integer-like map keys enumerate in numeric order, so it is not byte-identical to the Rust wire JSON).
+/// Throws a JavaScript exception if `sectors` or `config` is malformed, dates or
+/// basis are invalid, weights do not sum to exact `"1"`, active-side returns
+/// disagree with zero/nonzero weights, or the result cannot be serialized.
+/// @returns Returns a plain structured JavaScript object (`BrinsonPeriodResult`).
 #[wasm_bindgen(js_name = brinsonFachler, unchecked_return_type = "BrinsonPeriodResult")]
 pub fn brinson_fachler(
     #[wasm_bindgen(unchecked_param_type = "JsonInput")] sectors: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "JsonInput")] config: JsValue,
 ) -> Result<JsValue, JsValue> {
     let sectors: Vec<finstack_quant_portfolio::brinson::SectorPeriod> =
         from_js_json(&sectors, "sectors")?;
-    let result = finstack_quant_portfolio::brinson::brinson_fachler(&sectors).map_err(to_js_err)?;
+    let config: finstack_quant_portfolio::brinson::BrinsonPeriodConfig =
+        from_js_json(&config, "config")?;
+    let result =
+        finstack_quant_portfolio::brinson::brinson_fachler(&sectors, &config).map_err(to_js_err)?;
     to_js_value(&result)
 }
 
@@ -53,28 +58,25 @@ pub fn carino_link(
 
 /// Attribute each period with Brinson-Fachler and Carino-link the results.
 ///
-/// Binds Rust `brinson_linked`: the multi-period Brinson-Fachler report in one
-/// call, identical to `carinoLink(periods.map(brinsonFachler))`. Returns a
-/// structured `CarinoLinkedAttribution` object with every period's sector
-/// allocation, selection and interaction (`periods`), the linked effects by
-/// sector (`linked_sectors`) and by effect (`linked_allocation`,
-/// `linked_selection`, `linked_interaction`), and the compounded portfolio and
-/// benchmark returns; the linked effects sum to the compounded active return.
-/// @param periods - Chronological array of periods (or its JSON text), each an array of `SectorPeriod` objects (`sector`, `portfolio_weight`, `benchmark_weight`, `portfolio_return`, `benchmark_return`). Weights are decimal fractions summing to one on each side; returns are decimal period returns (`0.015` is +1.5 %). Every period lists the same sectors in the same order; a sector absent on one side keeps a zero weight, and its return on that side is ignored (an unheld sector has no selection or interaction effect).
+/// Binds Rust `brinson_linked`: returns a structured `CarinoLinkedAttribution`
+/// object with every period's decomposition (`periods`), compounded portfolio,
+/// benchmark and active returns, and linked effects.
+/// @param periods - Chronological, contiguous array of `BrinsonAttributionSource` objects (`{ config, sectors }`, or JSON text) with matching currency, basis, and ordered sector labels.
 ///
 /// # Errors
 ///
-/// Throws a JavaScript exception if `periods` is malformed or a row has an
-/// unknown field, there are no periods, a period fails Brinson-Fachler (no
-/// sectors, a non-finite input, or weights not summing to one; the message
-/// names the zero-based period), the sector ordering changes between periods,
-/// or a period return is at most `-1` (kind `validation`).
-/// @returns Returns a plain structured JavaScript object; `JSON.stringify` it for a JSON string (integer-like map keys enumerate in numeric order, so it is not byte-identical to the Rust wire JSON).
+/// Throws a JavaScript exception if `periods` is malformed or empty, dates have
+/// gaps/overlaps, currency or basis differs, sector weights fail exact `1`
+/// sums, sector ordering changes, or any period return is at or below `-1`.
+/// @returns Returns a plain structured JavaScript object (`CarinoLinkedAttribution`).
 #[wasm_bindgen(js_name = brinsonLinked, unchecked_return_type = "CarinoLinkedAttribution")]
 pub fn brinson_linked(
-    #[wasm_bindgen(unchecked_param_type = "generated.portfolio.SectorPeriod[][] | string")] periods: JsValue,
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.portfolio.BrinsonAttributionSource[] | string"
+    )]
+    periods: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let periods: Vec<Vec<finstack_quant_portfolio::brinson::SectorPeriod>> =
+    let periods: Vec<finstack_quant_portfolio::brinson::BrinsonAttributionSource> =
         from_js_json(&periods, "periods")?;
     let result = finstack_quant_portfolio::brinson::brinson_linked(&periods).map_err(to_js_err)?;
     to_js_value(&result)

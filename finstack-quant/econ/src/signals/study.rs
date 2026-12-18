@@ -7,7 +7,7 @@ use finstack_quant_core::{
     Error, Result,
     math::{
         special_functions::{norm_cdf, student_t_cdf, student_t_inv_cdf},
-        stats::{LeastSquares, correlation, mean, std_dev},
+        stats::{LeastSquares, RankedOrder, correlation, mean, midrank, midrank_bucket, std_dev},
     },
 };
 use schemars::JsonSchema;
@@ -277,19 +277,17 @@ fn summary(values: &[f64], fit: &Inference, column: usize) -> Result<DateMean> {
 
 // Midpoints of tied rank intervals, zero based. One set of midpoints for
 // portfolio assignment before outcomes, another on matched pairs for IC.
-fn ranks(values: &[f64]) -> Vec<f64> {
-    let mut order: Vec<_> = (0..values.len()).collect();
-    order.sort_unstable_by(|&i, &j| values[i].total_cmp(&values[j]));
+fn midranks(values: &[f64]) -> Result<Vec<f64>> {
+    let order = RankedOrder::new(values)?;
+    let entries = order.entries();
     let mut ranks = vec![0.0; values.len()];
-    let mut start = 0;
-    for tie in order.chunk_by(|&i, &j| values[i] == values[j]) {
-        let midpoint = start as f64 + (tie.len() - 1) as f64 * 0.5;
-        for &i in tie {
+    for group in order.tie_groups() {
+        let midpoint = midrank(group.start, group.end);
+        for &(i, _) in &entries[group.start..group.end] {
             ranks[i] = midpoint;
         }
-        start += tie.len();
     }
-    ranks
+    Ok(ranks)
 }
 
 fn signal_date(rows: &[&ForwardRow], column: usize, q: usize) -> Result<SignalDate> {
@@ -301,8 +299,17 @@ fn signal_date(rows: &[&ForwardRow], column: usize, q: usize) -> Result<SignalDa
     let mut portfolios = vec![Vec::new(); q];
     let mut x = Vec::new();
     let mut y = Vec::new();
-    for ((&score, outcome), rank) in scores.iter().zip(outcomes).zip(ranks(&scores)) {
-        let bucket = ((rank + 0.5) * q as f64 / scores.len() as f64).floor() as usize;
+    let order = RankedOrder::new(&scores)?;
+    let n = order.len();
+    let entries = order.entries();
+    let mut assigned = vec![0usize; n];
+    for group in order.tie_groups() {
+        let bucket = midrank_bucket(group.start, group.end, n, q)?;
+        for &(idx, _) in &entries[group.start..group.end] {
+            assigned[idx] = bucket;
+        }
+    }
+    for ((&score, outcome), bucket) in scores.iter().zip(outcomes).zip(assigned) {
         counts[bucket] += 1;
         if let Some(value) = outcome {
             portfolios[bucket].push(value);
@@ -323,7 +330,7 @@ fn signal_date(rows: &[&ForwardRow], column: usize, q: usize) -> Result<SignalDa
         .collect::<Result<Vec<_>>>()?;
     let spread = quantiles[q - 1].zip(quantiles[0]).map(|(hi, lo)| hi - lo);
     let ic = correlation(&x, &y)?;
-    let rank_ic = correlation(&ranks(&x), &ranks(&y))?;
+    let rank_ic = correlation(&midranks(&x)?, &midranks(&y)?)?;
     let unavailable = ic.is_none().then(|| {
         if x.len() < 2 {
             "Too few matched entities".into()
@@ -676,6 +683,19 @@ mod tests {
             assert!((65..=139).contains(&rejections[i]));
             assert!(power[i] > 1800);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn midrank_bucket_splits_tied_1223_as_one_and_three() -> Result<()> {
+        let scores = [1.0, 2.0, 2.0, 3.0];
+        let order = RankedOrder::new(&scores)?;
+        let mut counts = [0usize; 2];
+        for g in order.tie_groups() {
+            let b = midrank_bucket(g.start, g.end, order.len(), 2)?;
+            counts[b] += g.end - g.start;
+        }
+        assert_eq!(counts, [1, 3]);
         Ok(())
     }
 }

@@ -6,7 +6,7 @@
 use super::{Result, validate_correlated_inputs, validate_finite_recovery_input};
 use finstack_quant_core::math::{
     integration::adaptive_simpson,
-    special_functions::{norm_cdf_unchecked, norm_pdf_unchecked},
+    special_functions::{logistic, norm_cdf_unchecked, norm_pdf_unchecked},
 };
 
 /// Hard limit on integrand evaluations per recovery expectation.
@@ -208,12 +208,7 @@ impl CorrelatedRecovery {
 }
 
 fn sigmoid(value: f64) -> f64 {
-    if value >= 0.0 {
-        1.0 / (1.0 + (-value).exp())
-    } else {
-        let numerator = value.exp();
-        numerator / (1.0 + numerator)
-    }
+    logistic(value).unwrap_or(f64::NAN)
 }
 
 impl CorrelatedRecovery {

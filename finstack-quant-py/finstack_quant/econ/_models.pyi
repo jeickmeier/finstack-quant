@@ -46,10 +46,11 @@ def pca(x: MatrixInput, spec: PcaSpec) -> PcaFit:
     Returns
     -------
     PcaFit
-        Training means, scales and numerical rank, loadings by variable and component,
-        scores by observation and component, and residuals in the original units.
-        Retained singular values, eigenvalues and fractions of full sample variance
-        follow descending component order.
+        Training means, two-part centering origins/offsets (``center_origins``,
+        ``center_offsets``), scales and numerical rank, loadings by variable and
+        component, scores by observation and component, and residuals in the
+        original units. Retained singular values, eigenvalues and fractions of
+        full sample variance follow descending component order.
 
     Raises
     ------

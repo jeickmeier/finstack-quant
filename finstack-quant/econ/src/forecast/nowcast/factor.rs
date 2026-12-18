@@ -60,7 +60,9 @@ impl NowcastFactors {
                     .monthly
                     .range((s.name.as_str(), start, 1)..=(s.name.as_str(), slot.last, 3))
                 {
-                    if let Some(row) = versions.iter().rev().find(|r| r.available <= slot.cutoff) {
+                    if let Some(row) =
+                        Archive::latest_available(versions, slot.cutoff, |r| r.available)
+                    {
                         releases.push(FactorRelease {
                             id: row.id.clone(),
                             name: s.name.clone(),
@@ -75,7 +77,9 @@ impl NowcastFactors {
                     .quarterly
                     .range((s.name.as_str(), start)..=(s.name.as_str(), slot.last))
                 {
-                    if let Some(row) = versions.iter().rev().find(|r| r.available <= slot.cutoff) {
+                    if let Some(row) =
+                        Archive::latest_available(versions, slot.cutoff, |r| r.available)
+                    {
                         releases.push(FactorRelease {
                             id: row.id.clone(),
                             name: s.name.clone(),

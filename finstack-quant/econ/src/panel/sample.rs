@@ -267,13 +267,7 @@ fn validate_order(prior: &SampleRow, row: &SampleRow) -> Result<()> {
     Ok(())
 }
 
-fn lookup<'a>(rows: &'a [SampleRow], entity: &str, period: Option<i32>) -> Option<&'a SampleRow> {
-    let period = period?;
-    let index = rows
-        .binary_search_by(|row| (row.entity.as_str(), row.period).cmp(&(entity, period)))
-        .ok()?;
-    Some(&rows[index])
-}
+use crate::series::correlogram::exact_period_pairs;
 
 fn shifted(target: Option<&SampleRow>, column: usize) -> (Option<f64>, Option<SampleReason>) {
     match target {
@@ -287,17 +281,33 @@ fn shifted(target: Option<&SampleRow>, column: usize) -> (Option<f64>, Option<Sa
 
 impl Sample {
     fn transform(&mut self) -> Result<()> {
-        for row in &self.rows {
-            let prior = lookup(
-                &self.rows,
-                &row.entity,
-                row.period.checked_sub_unsigned(self.lag),
-            );
-            let next = lookup(
-                &self.rows,
-                &row.entity,
-                row.period.checked_add_unsigned(self.lead),
-            );
+        let n = self.rows.len();
+        let mut lag_partner: Vec<Option<usize>> = vec![None; n];
+        let mut lead_partner: Vec<Option<usize>> = vec![None; n];
+
+        let mut start = 0;
+        while start < n {
+            let entity = self.rows[start].entity.as_str();
+            let mut end = start + 1;
+            while end < n && self.rows[end].entity == entity {
+                end += 1;
+            }
+            let periods: Vec<i64> = self.rows[start..end]
+                .iter()
+                .map(|row| i64::from(row.period))
+                .collect();
+            for (later, earlier) in exact_period_pairs(&periods, u64::from(self.lag)) {
+                lag_partner[start + later] = Some(start + earlier);
+            }
+            for (later, earlier) in exact_period_pairs(&periods, u64::from(self.lead)) {
+                lead_partner[start + earlier] = Some(start + later);
+            }
+            start = end;
+        }
+
+        for (idx, row) in self.rows.iter().enumerate() {
+            let prior = lag_partner[idx].map(|p| &self.rows[p]);
+            let next = lead_partner[idx].map(|p| &self.rows[p]);
             let k = self.names.len();
             let mut lags = Vec::with_capacity(k);
             let mut leads = Vec::with_capacity(k);
@@ -579,5 +589,134 @@ mod tests {
             })
             .is_err()
         );
+    }
+
+    #[test]
+    fn calendar_lag_preserves_missing_period_and_missing_value_reasons() {
+        let mut spec = sample_example();
+        spec.rows = vec![
+            SampleRow {
+                id: "t1".into(),
+                entity: "A".into(),
+                period: 1,
+                available: 1,
+                revision: 1,
+                period_end: 1,
+                values: vec![Some(10.0)],
+            },
+            SampleRow {
+                id: "t2".into(),
+                entity: "A".into(),
+                period: 2,
+                available: 2,
+                revision: 1,
+                period_end: 2,
+                values: vec![None],
+            },
+            SampleRow {
+                id: "t3".into(),
+                entity: "A".into(),
+                period: 3,
+                available: 3,
+                revision: 1,
+                period_end: 3,
+                values: vec![Some(20.0)],
+            },
+        ];
+        spec.as_of = 10;
+        let fitted = sample(&spec).expect("sample");
+        assert_eq!(fitted.lags, vec![vec![None], vec![Some(10.0)], vec![None]]);
+        assert_eq!(
+            fitted.lag_reasons,
+            vec![
+                vec![Some(SampleReason::MissingPeriod)],
+                vec![None],
+                vec![Some(SampleReason::MissingValue)],
+            ]
+        );
+    }
+
+    #[test]
+    fn exhaustive_five_date_patterns_match_exact_calendar_lags_and_quantify_feature_split() {
+        // State 0 = absent date, 1 = present date with null value, 2 = present date with finite value.
+        let mut total_cases = 0usize;
+        let mut diff_count = 0usize;
+        for mask in 1..243_u32 {
+            let mut states = [0_u8; 5];
+            let mut tmp = mask;
+            for slot in &mut states {
+                *slot = (tmp % 3) as u8;
+                tmp /= 3;
+            }
+            for lag in [1_u32, 2_u32] {
+                total_cases += 1;
+                let mut rows = Vec::new();
+                for (date_idx, &st) in states.iter().enumerate() {
+                    if st == 0 {
+                        continue;
+                    }
+                    let val = if st == 2 {
+                        Some((date_idx + 1) as f64 * 10.0)
+                    } else {
+                        None
+                    };
+                    rows.push(SampleRow {
+                        id: format!("r{date_idx}"),
+                        entity: "A".into(),
+                        period: (date_idx + 1) as i32,
+                        available: (date_idx + 1) as i32,
+                        revision: 1,
+                        period_end: (date_idx + 1) as i32,
+                        values: vec![val],
+                    });
+                }
+                let spec = SampleSpec {
+                    names: vec!["x".into()],
+                    units: vec!["USD".into()],
+                    peers: vec!["A".into()],
+                    data_cutoff: 10,
+                    as_of: 10,
+                    lag,
+                    lead: 1,
+                    rows: rows.clone(),
+                };
+                let econ = sample(&spec).expect("valid pattern");
+                let econ_lags: Vec<Option<f64>> = econ.lags.iter().map(|r| r[0]).collect();
+
+                // Independent calendar reference.
+                let mut expected_econ = Vec::with_capacity(rows.len());
+                for r in &rows {
+                    let target_period = r.period - lag as i32;
+                    let found = rows
+                        .iter()
+                        .find(|cand| cand.period == target_period)
+                        .and_then(|cand| cand.values[0]);
+                    expected_econ.push(found);
+                }
+                assert_eq!(econ_lags, expected_econ);
+
+                // Independent finite-observation lag reference (Features convention).
+                let mut finite_history = Vec::new();
+                let mut obs_lags = Vec::with_capacity(rows.len());
+                for r in &rows {
+                    match r.values[0] {
+                        Some(v) => {
+                            let lagged = finite_history
+                                .len()
+                                .checked_sub(lag as usize)
+                                .map(|idx| finite_history[idx]);
+                            finite_history.push(v);
+                            obs_lags.push(lagged);
+                        }
+                        None => obs_lags.push(None),
+                    }
+                }
+                if econ_lags != obs_lags {
+                    diff_count += 1;
+                }
+            }
+        }
+        assert_eq!(total_cases, 484);
+        assert_eq!(diff_count, 247);
     }
 }

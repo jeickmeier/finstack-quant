@@ -194,24 +194,17 @@ impl FactorCovarianceMatrix {
             "correlation index ({i}, {j}) out of bounds for {} factors",
             self.n
         );
-        let stdev_i = self.stdevs[i];
-        let stdev_j = self.stdevs[j];
-        if stdev_i <= 0.0 || stdev_j <= 0.0 {
-            return 0.0;
+        if i == j {
+            return if self.variance_at(i) > 0.0 { 1.0 } else { 0.0 };
         }
-        let cov = self.data[i * self.n + j];
-        if self.variance_at(i).to_bits() == self.variance_at(j).to_bits() {
-            return cov / self.variance_at(i);
+        match finstack_quant_core::math::linalg::covariance_pair_correlation(
+            self.data[i * self.n + j],
+            self.variance_at(i),
+            self.variance_at(j),
+        ) {
+            Ok(Some(rho)) => rho,
+            _ => 0.0,
         }
-        let scale = stdev_i * stdev_j;
-        let rho = if scale.is_normal() {
-            cov / scale
-        } else {
-            (cov / stdev_i.min(stdev_j)) / stdev_i.max(stdev_j)
-        };
-        // The constructor verified the covariance. Rounded standard deviations
-        // can put its normalized value one ulp beyond an exact endpoint.
-        rho.clamp(-1.0, 1.0)
     }
 
     /// Return the variance for a factor, or `0.0` if the factor is unknown.

@@ -8237,13 +8237,6 @@
         }
       ]
     },
-    "OpenUnitIntervalF64Wire": {
-      "description": "Finite JSON number in the open interval `(0, 1)`.",
-      "exclusiveMaximum": 1.0,
-      "exclusiveMinimum": 0.0,
-      "format": "double",
-      "type": "number"
-    },
     "OptionType": {
       "description": "Option payoff direction used by analytical and numerical model engines.",
       "oneOf": [
@@ -10400,6 +10393,13 @@
       ],
       "type": "object"
     },
+    "TailConfidenceF64Wire": {
+      "description": "Finite JSON number in the open interval `(0.5, 1)`.",
+      "exclusiveMaximum": 1.0,
+      "exclusiveMinimum": 0.5,
+      "format": "double",
+      "type": "number"
+    },
     "Tenor": {
       "additionalProperties": false,
       "description": "A parsed tenor representing a time period.\n\nTenors are commonly used in financial markets to specify maturities,\npayment frequencies, and rate fixing periods.\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{Tenor, TenorUnit};\n# fn main() -> finstack_quant_core::Result<()> {\n\nlet tenor = Tenor::new(3, TenorUnit::Months).expect(\"valid tenor fixture\");\nassert_eq!(tenor.count(), 3);\nassert_eq!(tenor.unit(), TenorUnit::Months);\n\n// Parse from string\nlet parsed = Tenor::parse(\"6M\")?;\nassert_eq!(parsed.count(), 6);\nassert_eq!(parsed.unit(), TenorUnit::Months);\n# Ok(())\n# }\n```",
@@ -10988,9 +10988,9 @@
       "description": "Configuration for VaR calculation.\n\nControls statistical properties such as confidence level and pricing method.\nThe historical window/observation count is derived from\n[`crate::metrics::risk::MarketHistory`].",
       "properties": {
         "confidence_level": {
-          "$ref": "#/$defs/OpenUnitIntervalF64Wire",
+          "$ref": "#/$defs/TailConfidenceF64Wire",
           "default": 0.95,
-          "description": "Confidence level (e.g., 0.95 for 95% VaR, 0.99 for 99% VaR)"
+          "description": "Confidence level strictly in `(0.5, 1)` (e.g., 0.95 for 95% VaR, 0.99 for 99% VaR)"
         },
         "method": {
           "$ref": "#/$defs/VarMethod",

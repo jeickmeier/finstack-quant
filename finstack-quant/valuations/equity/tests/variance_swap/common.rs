@@ -89,16 +89,15 @@ pub fn base_context_without_vol() -> MarketContext {
             UNDERLYING_ID,
             MarketScalar::unitless(5_000.0).expect("valid scalar"),
         )
-}
-
-/// Build a complete base market context with a replication-quality volatility surface.
-pub fn base_context() -> MarketContext {
-    base_context_without_vol()
-        .insert_surface(sample_surface())
         .insert_price(
             format!("{}-DIVYIELD", UNDERLYING_ID),
             MarketScalar::unitless(0.0).expect("valid scalar"),
         )
+}
+
+/// Build a complete base market context with a replication-quality volatility surface.
+pub fn base_context() -> MarketContext {
+    base_context_without_vol().insert_surface(sample_surface())
 }
 
 /// Add a time series to the market context.

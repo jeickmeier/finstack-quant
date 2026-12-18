@@ -106,6 +106,7 @@ fn make_model() -> CreditFactorModel {
             fold_ups: vec![],
             r_squared_histogram: None,
             tag_taxonomy: BTreeMap::new(),
+            covariance: None,
         },
     }
 }

@@ -3,7 +3,7 @@
 `finstack-quant-econ` owns econometric estimators and statistical inference in
 the Finstack Quant workspace. It builds on Core's checked numerical primitives
 and shared result contracts while keeping econometric design and model
-assumptions within this crate.
+assumptions within this crate. Shared calculation ownership is indexed in [`ARCHITECTURE.md`](../../ARCHITECTURE.md#calculation-index).
 
 Use `finstack_quant::econ` in Rust, `from finstack_quant import econ` in
 Python and the `econ` namespace of `finstack-quant-wasm` in JavaScript.
@@ -263,7 +263,7 @@ deviation of per-period Sharpes.
 | Does an observed spread revert? | `reversion_report` combines `adf`, `kpss`, `hurst`, `variance_ratio`, `mean_reversion`, `half_life_interval` and stability diagnostics | Read the stationarity evidence alongside the estimated half-life. An unbounded upper endpoint means the data still admit a unit root. Use `ou_fit` for continuous-time parameters. |
 | Does a fitted hedge persist? | `spread_study` fits `engle_granger` for two legs or `johansen` for a basket | Training weights and moments stay fixed. The holdout report describes the later sample. Check the training test or rank before interpreting the candidate. |
 | Does a ranking predict returns? | `forward_returns` → `signal_study` and `fama_macbeth` | Compare Pearson and rank IC, quantile returns and premia at different entry delays. Inspect the kernel, bandwidth, number of disjoint holding windows and any reason for unavailable inference. |
-| Are exposures or volatility changing? | `chow_test` for a prespecified split, `cusum_test` for stability, `markov_switching` for two regimes | Smoothed probabilities use later observations. Refit through each historical decision before using a filtered probability as a signal. |
+| Are exposures or volatility changing? | `chow_test` for a prespecified split, `cusum_test` for stability, `regime` for two Gaussian regimes | Smoothed probabilities use all supplied rows, including any holdout tail. Refit or truncate via `train_rows` and read `filtered` for real-time decisions. |
 | Do forecasts capture tail risk? | `distribution_fit`, `arch_lm`, `garch`, `volatility_forecast`, then `risk_replay` or `risk_backtest` | Use signed outcomes and signed lower-tail forecasts in the same units. A breach occurs strictly below VaR. ES must be at or below VaR. |
 
 See the [method notes](../../docs/decisions/financial/econ/32-finance.md)

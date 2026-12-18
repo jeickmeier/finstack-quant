@@ -180,13 +180,13 @@ def test_pca_has_no_host_only_free_twins_or_invented_component_count() -> None:
     ]
     assert not hasattr(dtsm, "yield_pca_fit")
     assert not hasattr(dtsm, "yield_pca_scenario")
-    pca = dtsm.YieldPca.fit_yield_changes(changes)
+    pca = dtsm.YieldPca.fit_yield_changes(changes, [1.0, 2.0, 5.0, 10.0])
     assert pca.num_components == 4
     with pytest.raises(TypeError):
         pca.truncated()  # type: ignore[call-arg]
     assert pca.truncated(4).num_components == 4
     two_tenor = [row[:2] for row in changes]
-    assert dtsm.YieldPca.fit_yield_changes(two_tenor).truncated(2).num_components == 2
+    assert dtsm.YieldPca.fit_yield_changes(two_tenor, [1.0, 5.0]).truncated(2).num_components == 2
 
 
 def test_factor_construction_preserves_valid_inputs_and_rejects_invalid_values() -> None:

@@ -17,6 +17,9 @@ finstack-quant-models = { path = "../models", version = "0.11.0" }
 finstack-quant-factor = { path = "../factor", version = "0.11.0" }
 finstack-quant-valuations = { path = "../valuations", version = "0.11.0" }
 indexmap = { workspace = true, features = ["serde"] }
+num-rational = { version = "0.4", features = ["num-bigint"] }
+num-traits = "0.2"
+rust_decimal = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -28,7 +31,6 @@ finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0" }
 criterion = { workspace = true }
 jsonschema = { version = "0.28", default-features = false }
 proptest = "1.11.0"
-rust_decimal = { workspace = true }
 smallvec = { version = "1.15", default-features = false }
 time = { workspace = true, features = ["macros"] }
 

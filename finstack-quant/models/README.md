@@ -9,6 +9,8 @@ market-impact engines.
 Instrument definitions, market resolution, calibration orchestration, pricing
 registries, metrics, and valuation results remain in `finstack-quant-valuations`.
 
+Shared calculation ownership is indexed in [`ARCHITECTURE.md`](../../ARCHITECTURE.md#calculation-index).
+
 Within [`monte_carlo`](src/monte_carlo/mod.rs), four traits define the simulation
 contracts: [`RandomStream`](src/monte_carlo/traits.rs),
 [`StochasticProcess`](src/monte_carlo/traits.rs),

@@ -1,6 +1,7 @@
 //! Checked upper-tail probabilities for joint restrictions and specification tests.
 
-use super::beta::{ln_beta, log_regularized_beta_bounded, softplus, stirling_correction};
+use super::beta::{ln_beta, log_regularized_beta_bounded, stirling_correction};
+use super::logistic::softplus_unchecked as softplus;
 use crate::math::distributions::{MAX_CHI_SQUARED_DF, incomplete_gamma::gamma_log_tail_direct};
 use crate::math::log_ratio::checked_log_cross_ratio;
 use crate::math::stats::MAX_EXACT_COUNT;

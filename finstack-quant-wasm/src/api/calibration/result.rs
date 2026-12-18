@@ -45,10 +45,10 @@ pub fn calibration_result_step_report(
 /// Per-quote fit rows of a calibration report.
 ///
 /// The same projection as Python `CalibrationReport.to_arrow()`. Without
-/// recorded diagnostics, each residual produces a row with no quote value
-/// and a `NaN` sensitivity.
+/// recorded diagnostics, each residual produces a row with omitted `quote_value`,
+/// omitted `sensitivity`, and `sensitivity_unavailable_reason: "not_computed"`.
 /// @param report - Calibration report returned by `calibrationResultStepReport` or a calibrator (object or JSON).
-/// @returns One `QuoteQuality` row per quote: `quote_label`, `quote_value` (the market quote in its native units, when recorded), `residual` (signed error in the report's declared units; the target is zero) and `sensitivity`.
+/// @returns One `QuoteQuality` row per quote: `quote_label`, `quote_value` (the market quote in its native units, when recorded), `residual` (signed error in the report's declared units; the target is zero), signed `sensitivity` (when computed), and `sensitivity_unavailable_reason` (when unavailable).
 /// @throws `TypeError` for invalid host shapes or `FinstackError` with `kind: "validation"` if the report does not match the schema.
 #[wasm_bindgen(js_name = calibrationReportQuoteRows, unchecked_return_type = "generated.calibration.QuoteQuality[]")]
 pub fn calibration_report_quote_rows(

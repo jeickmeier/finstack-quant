@@ -18,7 +18,7 @@
 //! time-0 curve DF, which would drop the payoff/numeraire correlation.
 
 use crate::capture::{CapturedPath, PathRecorder, path_request, publish};
-use crate::monte_carlo::estimate::Estimate;
+use crate::monte_carlo::estimate::IndependentEstimatorAccumulator;
 use crate::monte_carlo::results::MoneyEstimate;
 use crate::monte_carlo::results::RunMetadata;
 use crate::monte_carlo::rng::philox::PhiloxRng;
@@ -29,7 +29,6 @@ use crate::rates::hw1f::FittedHullWhite;
 use crate::rates::hw1f::config::{Hw1fMcConfig, SampleSplit};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
-use finstack_quant_core::math::stats::OnlineStats;
 use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::{Error, Result};
 use std::sync::atomic::AtomicUsize;
@@ -489,25 +488,23 @@ pub fn money_estimate_from_pairs(
             "Monte Carlo estimates require complete scalar paths or antithetic pairs".into(),
         ));
     }
-    let mut stats = OnlineStats::new();
+    if !scale.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(
+            "Monte Carlo scale factor must be finite".into(),
+        ));
+    }
+    let mut acc = IndependentEstimatorAccumulator::new(multiplicity == 2);
     for (pair_idx, chunk) in path_values.chunks(multiplicity).enumerate() {
         if !split.is_price(pair_idx * multiplicity) {
             continue;
         }
-        let pair_avg = chunk.iter().sum::<f64>() / chunk.len() as f64;
-        stats.update(pair_avg * scale)?;
+        if multiplicity == 2 {
+            acc.observe_group(chunk[0] * scale, Some(chunk[1] * scale))?;
+        } else {
+            acc.observe_group(chunk[0] * scale, None)?;
+        }
     }
-
-    let estimators = stats.get_count();
-    if estimators < 2 {
-        return Err(finstack_quant_core::Error::Validation(
-            "Monte Carlo estimates require at least 2 independent pricing estimators".into(),
-        ));
-    }
-    MoneyEstimate::from_estimate(
-        Estimate::from_stats(&stats)?.with_num_simulated_paths(estimators * multiplicity),
-        currency,
-    )
+    MoneyEstimate::from_estimate(acc.finish_estimate()?, currency)
 }
 
 fn grid_storage(events: usize, sampling: usize) -> u128 {
@@ -853,6 +850,18 @@ mod tests {
             assert_eq!(estimate.num_paths, 2);
             assert_eq!(estimate.num_simulated_paths, values.len());
         }
+
+        let max_est = money_estimate_from_pairs(
+            &[f64::MAX, f64::MAX, f64::MAX, f64::MAX],
+            SampleSplit {
+                multiplicity: 2,
+                oos_lsmc: false,
+            },
+            1e-290,
+            Currency::USD,
+        )
+        .expect("MAX pairs scaled to money bounds stay finite");
+        assert!((max_est.mean.amount() - f64::MAX * 1e-290).abs() / (f64::MAX * 1e-290) < 1e-14);
     }
 
     #[test]

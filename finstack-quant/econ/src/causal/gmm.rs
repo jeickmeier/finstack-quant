@@ -6,10 +6,13 @@
 
 use crate::{check_finite, check_names, check_workspace, with_intercept_name};
 use finstack_quant_core::{
-    Error, Result,
-    math::{linalg::rows_of, special_functions::chi_squared_survival},
+    Error, ErrorKind, Result,
+    math::{
+        linalg::{BoundedSvd, RankCutoff, SvdOptions, rows_of, whitened_derivative_solve},
+        special_functions::chi_squared_survival,
+    },
 };
-use nalgebra::{DMatrix, DVector, linalg::SVD};
+use nalgebra::{DMatrix, DVector};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -269,10 +272,23 @@ fn moment_map(
     // Never rescale individual weighted columns here. In particular, an
     // indicator supported entirely on exactly fitted observations can have
     // only roundoff left. Normalizing it would manufacture a moment.
-    let svd = SVD::try_new(weighted, false, identity.is_none(), f64::EPSILON, 1000)
-        .ok_or_else(|| Error::Internal("GMM instrument SVD did not converge".into()))?;
-    let cutoff = 8.0 * f64::EPSILON * n as f64 * svd.singular_values[0].max(1.0);
-    if svd.singular_values.iter().any(|&s| s <= cutoff) {
+    let svd = BoundedSvd::compute(
+        weighted,
+        SvdOptions {
+            compute_u: false,
+            compute_v_t: identity.is_none(),
+            eps: f64::EPSILON,
+            max_iters: 1000,
+            common_scale: false,
+        },
+    )?;
+    if svd
+        .check_full_column_rank(RankCutoff::RowsEps {
+            factor: 8.0,
+            floor: 1.0,
+        })
+        .is_err()
+    {
         return Err(Error::Validation(
             "GMM instrument weighting matrix is rank deficient".into(),
         ));
@@ -281,10 +297,11 @@ fn moment_map(
         return Ok(map);
     }
     let mut transform = svd
-        .v_t
+        .v_t()
+        .cloned()
         .ok_or_else(|| Error::Internal("GMM weighting SVD omitted its factors".into()))?;
     let root_n = (n as f64).sqrt();
-    for (i, &sigma) in svd.singular_values.iter().enumerate() {
+    for (i, &sigma) in svd.singular_values().iter().enumerate() {
         let mut row = transform.row_mut(i);
         row.unscale_mut(sigma);
         row.unscale_mut(root_n);
@@ -304,18 +321,17 @@ struct LinearMoments {
 fn solve(x: &DMatrix<f64>, y: &DVector<f64>, map: DMatrix<f64>) -> Result<LinearMoments> {
     let jacobian = &map * x;
     finite_internal(jacobian.iter())?;
-    let svd = SVD::try_new(jacobian, true, true, f64::EPSILON, 1000)
-        .ok_or_else(|| Error::Internal("GMM moment SVD did not converge".into()))?;
     // Include the scale of Z even when all cross-products vanish together.
-    let cutoff = 8.0 * f64::EPSILON * x.nrows() as f64 * svd.singular_values[0].max(map.amax());
-    if svd.singular_values.iter().any(|&s| s <= cutoff) {
-        return Err(Error::Validation(
-            "GMM instruments do not identify all structural coefficients".into(),
-        ));
-    }
-    let derivative = svd
-        .solve(&map, cutoff)
-        .map_err(|e| Error::Internal(format!("GMM coefficient solve failed: {e}")))?;
+    let derivative = whitened_derivative_solve(jacobian, &map, 8.0, x.nrows(), map.amax())
+        .map_err(|err| {
+            if err.kind() == ErrorKind::Validation {
+                Error::Validation(
+                    "GMM instruments do not identify all structural coefficients".into(),
+                )
+            } else {
+                err
+            }
+        })?;
     let beta = &derivative * y;
     let errors = y - x * &beta;
     let objective = (map * &errors).norm_squared();

@@ -275,6 +275,101 @@ pub fn correlation_bounds(p1: f64, p2: f64) -> crate::Result<(f64, f64)> {
     Ok((lower, upper))
 }
 
+/// Convert a dimensionless cumulative hazard `H >= 0` into cumulative or
+/// conditional default probability `1 - exp(-H)` without cancellation near zero.
+///
+/// # Arguments
+///
+/// * `integrated_hazard` - Dimensionless non-negative integrated hazard (`0 <= H <= ∞`).
+///
+/// # Returns
+///
+/// Default probability in `[0, 1]`, preserving small probabilities cleanly via
+/// `-expm1(-H)` and mapping `+∞` to `1.0`.
+///
+/// # Errors
+///
+/// Returns `Error::Validation` if `integrated_hazard` is negative or NaN.
+#[inline]
+pub fn hazard_to_pd(integrated_hazard: f64) -> crate::Result<f64> {
+    if integrated_hazard.is_nan() || integrated_hazard < 0.0 {
+        return Err(crate::Error::Validation(format!(
+            "integrated hazard must be non-negative and non-NaN, got {integrated_hazard}"
+        )));
+    }
+    if integrated_hazard == 0.0 {
+        return Ok(0.0);
+    }
+    if integrated_hazard.is_infinite() {
+        return Ok(1.0);
+    }
+    Ok((-(-integrated_hazard).exp_m1()).clamp(0.0, 1.0))
+}
+
+/// Convert a default probability `p` in `[0, 1]` into its dimensionless
+/// integrated hazard `-ln(1 - p)` without precision loss near zero.
+///
+/// # Arguments
+///
+/// * `pd` - Finite default probability in `[0, 1]`.
+///
+/// # Returns
+///
+/// Non-negative integrated hazard, returning `0.0` at `p = 0` and `+∞` at
+/// `p = 1`.
+///
+/// # Errors
+///
+/// Returns `Error::Validation` if `pd` is NaN or outside `[0, 1]`.
+#[inline]
+pub fn pd_to_hazard(pd: f64) -> crate::Result<f64> {
+    if pd.is_nan() || !(0.0..=1.0).contains(&pd) {
+        return Err(crate::Error::Validation(format!(
+            "default probability must be finite and in [0, 1], got {pd}"
+        )));
+    }
+    if pd == 0.0 {
+        return Ok(0.0);
+    }
+    if pd.to_bits() == 1.0_f64.to_bits() {
+        return Ok(f64::INFINITY);
+    }
+    Ok(-(-pd).ln_1p())
+}
+
+/// Compose two sequential conditional default probabilities `p1` and `p2`
+/// across contiguous adjacent intervals via `p1 + (1 - p1) * p2` without
+/// subtraction cancellation for small probabilities.
+///
+/// # Arguments
+///
+/// * `first_pd` - Conditional default probability over the first sub-interval in `[0, 1]`.
+/// * `second_conditional_pd` - Conditional default probability over the second sub-interval
+///   given survival to the boundary, in `[0, 1]`.
+///
+/// # Returns
+///
+/// Composite conditional default probability in `[0, 1]`.
+///
+/// # Errors
+///
+/// Returns `Error::Validation` if either probability is NaN or outside `[0, 1]`.
+#[inline]
+pub fn compose_conditional_pds(first_pd: f64, second_conditional_pd: f64) -> crate::Result<f64> {
+    if first_pd.is_nan()
+        || second_conditional_pd.is_nan()
+        || !(0.0..=1.0).contains(&first_pd)
+        || !(0.0..=1.0).contains(&second_conditional_pd)
+    {
+        return Err(crate::Error::Validation(
+            "conditional default probabilities must be finite and in [0, 1]".into(),
+        ));
+    }
+    Ok((1.0 - first_pd)
+        .mul_add(second_conditional_pd, first_pd)
+        .clamp(0.0, 1.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -539,5 +634,36 @@ mod tests {
         assert_eq!(p10, dist.joint_p10());
         assert_eq!(p01, dist.joint_p01());
         assert_eq!(p00, dist.joint_p00());
+    }
+
+    #[test]
+    fn hazard_and_pd_conversions_preserve_tiny_and_boundary_probabilities() {
+        assert_eq!(hazard_to_pd(0.0).expect("zero hazard"), 0.0);
+        assert_eq!(hazard_to_pd(f64::INFINITY).expect("inf hazard"), 1.0);
+        assert_eq!(hazard_to_pd(1e-18).expect("tiny hazard"), 1e-18);
+        assert_eq!(hazard_to_pd(1e-300).expect("ultra-tiny hazard"), 1e-300);
+
+        assert_eq!(pd_to_hazard(0.0).expect("zero pd"), 0.0);
+        assert_eq!(pd_to_hazard(1.0).expect("unit pd"), f64::INFINITY);
+        assert_eq!(pd_to_hazard(1e-18).expect("tiny pd"), 1e-18);
+        assert_eq!(pd_to_hazard(1e-300).expect("ultra-tiny pd"), 1e-300);
+
+        let p = 1.0 - 1e-15;
+        let h = pd_to_hazard(p).expect("near-one pd");
+        let back = hazard_to_pd(h).expect("round-trip near-one");
+        assert!((back - p).abs() < 1e-14);
+
+        let comp = compose_conditional_pds(1e-18, 2e-18).expect("tiny compose");
+        assert!((comp - 3e-18).abs() <= 1e-33);
+        assert_eq!(compose_conditional_pds(1.0, 0.25).expect("abs first"), 1.0);
+        assert_eq!(compose_conditional_pds(0.25, 1.0).expect("abs second"), 1.0);
+
+        assert!(hazard_to_pd(-1e-18).is_err());
+        assert!(hazard_to_pd(f64::NAN).is_err());
+        assert!(pd_to_hazard(-1e-18).is_err());
+        assert!(pd_to_hazard(1.1).is_err());
+        assert!(pd_to_hazard(f64::NAN).is_err());
+        assert!(compose_conditional_pds(-0.1, 0.5).is_err());
+        assert!(compose_conditional_pds(0.5, 1.1).is_err());
     }
 }

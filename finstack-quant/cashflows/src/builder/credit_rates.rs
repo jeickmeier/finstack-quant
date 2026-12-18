@@ -37,7 +37,8 @@ pub fn annual_to_monthly(annual: f64) -> finstack_quant_core::Result<f64> {
         return Ok(0.0);
     }
     // Retain precision for small mortality rates and finite-difference risks.
-    let monthly = -((-annual).ln_1p() / 12.0).exp_m1();
+    let hazard = finstack_quant_core::math::probability::pd_to_hazard(annual)?;
+    let monthly = finstack_quant_core::math::probability::hazard_to_pd(hazard / 12.0)?;
     if monthly == 0.0 {
         return Err(finstack_quant_core::Error::Internal(
             "positive annual mortality is too small to represent as a monthly rate".into(),
@@ -142,7 +143,8 @@ pub fn monthly_to_annual(monthly: f64) -> finstack_quant_core::Result<f64> {
         return Ok(0.0);
     }
     // Keep precision for small mortality rates with expm1/ln_1p.
-    Ok(-(12.0 * (-monthly).ln_1p()).exp_m1())
+    let hazard = finstack_quant_core::math::probability::pd_to_hazard(monthly)?;
+    finstack_quant_core::math::probability::hazard_to_pd(12.0 * hazard)
 }
 
 /// Reject non-finite or out-of-range mortality rates with a self-describing

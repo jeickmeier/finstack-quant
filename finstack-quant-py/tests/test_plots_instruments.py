@@ -188,8 +188,8 @@ def test_return_contributions_preserve_signed_groups_and_active_contributions() 
 
 def test_scenario_distribution_uses_portfolio_thresholds_without_return_formatting() -> None:
     risk = VarResult.from_json(
-        '{"var": -10.0, "expected_shortfall": -12.0, "pnl_distribution": [-12.0, 3.0],'
-        ' "num_scenarios": 2, "confidence_level": 0.95}'
+        '{"var": -8.0, "expected_shortfall": -12.0, "pnl_distribution": [-12.0, 4.0],'
+        ' "num_scenarios": 2, "confidence_level": 0.75, "tail_mass": 0.5}'
     )
     ax = plots.pnl_distribution(risk, currency="CAD", bins=2, ax=Figure().subplots())
     assert [p.get_height() for p in ax.patches if isinstance(p, Rectangle)] == [1, 1]

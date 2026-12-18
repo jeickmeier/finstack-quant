@@ -146,13 +146,12 @@ fn estimate(
         }
     }
     let n = errors.len() as f64;
-    let max = errors.iter().copied().map(f64::abs).fold(0., f64::max);
-    if max == 0. {
+    if errors.iter().all(|&e| e == 0.) {
         return Err(Error::Validation(
             "No residual variation to estimate dynamic regression variances".into(),
         ));
     }
-    let scale = max * (neumaier_sum(errors.iter().map(|e| (e / max).powi(2)))? / n).sqrt();
+    let scale = finstack_quant_core::math::summation::scaled_rms(&errors)?;
     for s in &mut units {
         if *s == 0. {
             *s = 1.;

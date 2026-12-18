@@ -539,7 +539,8 @@ test('calibrationResultStepReport reads one step and quote rows project that rep
   for (const row of rows) {
     assert.ok(Math.abs(row.residual) < 1e-8, `${row.quote_label}: ${row.residual}`);
     assert.equal(row.quote_value, undefined);
-    assert.ok(Number.isNaN(row.sensitivity));
+    assert.equal(row.sensitivity, undefined);
+    assert.equal(row.sensitivity_unavailable_reason, 'not_computed');
   }
   assert.deepEqual(calibration.calibrationReportQuoteRows(JSON.stringify(report)), rows);
   assert.throws(

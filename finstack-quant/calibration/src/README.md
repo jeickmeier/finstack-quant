@@ -219,7 +219,7 @@ finite-difference Jacobian evaluation per parameter after convergence and
 produces:
 
 - per-quote sensitivity: max `|d residual / d param|` per quote
-- condition number: `cond(J^T J)` for the finite-difference Jacobian
+- condition number: `κ₂(W^{1/2} J)` direct weighted finite-difference Jacobian condition number and numerical rank
 - consistent RMS / max residual reporting across solvers
 
 Global-solve failures always include the three worst-fit quotes in

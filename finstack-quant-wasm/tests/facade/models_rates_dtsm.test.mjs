@@ -30,11 +30,14 @@ test('constant tenors have null scores and PCA restores only a valid decompositi
   assert.throws(() => DieboldLi.fromJson(history), /constant/);
   delete history.factors.r_squared_avg;
   assert.throws(() => DieboldLi.fromJson(history), /r_squared_avg/);
-  const pca = YieldPca.fitYieldChanges([
-    [0.001, 0],
-    [0, 0.002],
-    [-0.001, 0],
-  ]);
+  const pca = YieldPca.fitYieldChanges(
+    [
+      [0.001, 0],
+      [0, 0.002],
+      [-0.001, 0],
+    ],
+    [1.0, 5.0]
+  );
   const saved = JSON.parse(pca.toJson());
   const prefix = pca.truncated(1);
   assert.equal(prefix.total_variance, pca.eigenvalues[0] + pca.eigenvalues[1]);
@@ -48,11 +51,14 @@ test('constant tenors have null scores and PCA restores only a valid decompositi
 
 test('PCA orients the largest tenor loading positively and checks small score directions', () => {
   const { YieldPca } = facade.models.rates.dtsm;
-  const pca = YieldPca.fitYieldChanges([
-    [0.001, -0.002],
-    [-0.001, 0.002],
-    [0, 0],
-  ]);
+  const pca = YieldPca.fitYieldChanges(
+    [
+      [0.001, -0.002],
+      [-0.001, 0.002],
+      [0, 0],
+    ],
+    [1.0, 5.0]
+  );
   const [first, second] = pca.scenario([1]);
   assert.ok(Math.abs(first + 0.001) < 1e-16);
   assert.ok(Math.abs(second - 0.002) < 1e-16);
@@ -68,13 +74,17 @@ test('small correlated scores and nonfinite PCA yields cannot escape validation'
     tenors: [1, 2, 3],
     loadings: [[1, 0, 0, 0, 1, 0, 0, 0, 1], 3, 3],
     scores: [[1, -1, 0, 0, 0, 0, 1e-8, -1e-8, 0, 0, 5e-9, -5e-9], 4, 3],
-    mean_change: [[0, 0, 0], 3, null],
+    mean_origin: [[0, 0, 0], 3, null],
+    mean_offset: [[0, 0, 0], 3, null],
   };
   assert.throws(() => YieldPca.fromJson(state), /uncorrelated/);
-  const pca = YieldPca.fitYieldChanges([
-    [-2, 0],
-    [2, 0],
-  ]);
+  const pca = YieldPca.fitYieldChanges(
+    [
+      [-2, 0],
+      [2, 0],
+    ],
+    [1.0, 5.0]
+  );
   const computation = (e) => e.kind === 'computation';
   assert.equal(pca.componentsForThreshold(0), 0);
   for (const threshold of [-1, 1.1, NaN, Infinity]) {

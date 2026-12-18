@@ -79,10 +79,10 @@ def test_constant_fit_scores_and_pca_restore() -> None:
 
 
 def test_pca_shock_orientation_and_centered_rank_on_restore() -> None:
-    fit = YieldPca.fit_yield_changes([[0.001, -0.002], [-0.001, 0.002], [0.0, 0.0]])
+    fit = YieldPca.fit_yield_changes([[0.001, -0.002], [-0.001, 0.002], [0.0, 0.0]], [1.0, 5.0])
     assert fit.scenario([1.0]) == pytest.approx([-0.001, 0.002])
     assert YieldPca.from_json(fit.to_json()).scenario([1.0]) == fit.scenario([1.0])
-    short = YieldPca.fit_yield_changes([[0.001, 0.0005], [-0.01, -0.001]])
+    short = YieldPca.fit_yield_changes([[0.001, 0.0005], [-0.01, -0.001]], [1.0, 5.0])
     assert short.components_for_threshold(1.0) == 1
     view = json.loads(short.truncated(1).to_json())
     view["total_variance"] *= 2.0
@@ -93,7 +93,7 @@ def test_pca_shock_orientation_and_centered_rank_on_restore() -> None:
 
 @pytest.mark.parametrize("small", [[1e-17, -1e-17] * 2, [1e-17] * 4])
 def test_pca_rejects_small_dependent_or_uncentered_scores(small: list[float]) -> None:
-    fit = YieldPca.fit_yield_changes([[0.001, 0.0], [-0.001, 0.0]] * 2)
+    fit = YieldPca.fit_yield_changes([[0.001, 0.0], [-0.001, 0.0]] * 2, [1.0, 5.0])
     saved = json.loads(fit.to_json())
     saved["scores"][0][4:] = small
     with pytest.raises(ValueError, match="uncorrelated"):
@@ -105,11 +105,12 @@ def test_pca_small_correlated_axes_and_scenario_overflow() -> None:
         "tenors": [1.0, 2.0, 3.0],
         "loadings": [np.eye(3).ravel().tolist(), 3, 3],
         "scores": [[1, -1, 0, 0, 0, 0, 1e-8, -1e-8, 0, 0, 5e-9, -5e-9], 4, 3],
-        "mean_change": [[0, 0, 0], 3, None],
+        "mean_origin": [[0, 0, 0], 3, None],
+        "mean_offset": [[0, 0, 0], 3, None],
     }
     with pytest.raises(ValueError, match="uncorrelated"):
         YieldPca.from_json(json.dumps(saved))
-    pca = YieldPca.fit_yield_changes([[-2.0, 0.0], [2.0, 0.0]])
+    pca = YieldPca.fit_yield_changes([[-2.0, 0.0], [2.0, 0.0]], [1.0, 5.0])
     assert pca.components_for_threshold(0.0) == 0
     for invalid in (-1.0, 1.1, np.nan, np.inf):
         with pytest.raises(ValueError, match="threshold"):
@@ -171,9 +172,9 @@ def test_var_intercept_stationary_mean_and_rank_one_innovation() -> None:
 
 def test_yield_pca_view_from_yield_changes() -> None:
     panel = YieldPanel(TENORS, YIELDS)
-    view = YieldPca.fit_yield_changes(panel.yield_changes()).truncated(2)
+    view = YieldPca.fit_yield_changes(panel.yield_changes(), TENORS).truncated(2)
     assert isinstance(view, YieldPcaView)
-    assert view.tenors == [1.0, 2.0, 3.0, 4.0]
+    assert view.tenors == TENORS
     assert view.num_components == 2
     assert YieldPcaView.from_json(view.to_json()) == view
 

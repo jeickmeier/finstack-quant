@@ -38,19 +38,6 @@ pub(super) fn distribution_fit<'py>(
     serde_to_py(py, &result)
 }
 
-#[doc = pydoc!("finstack_quant.econ._risk", "markov_switching")]
-#[pyfunction]
-pub(super) fn markov_switching<'py>(
-    py: Python<'py>,
-    y: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let y = vector(y, "y")?;
-    let result = py
-        .detach(|| econ::markov_switching(&y))
-        .map_err(core_to_py)?;
-    serde_to_py(py, &result)
-}
-
 #[doc = pydoc!("finstack_quant.econ._risk", "garch")]
 #[pyfunction]
 pub(super) fn garch<'py>(

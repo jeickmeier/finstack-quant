@@ -74,8 +74,13 @@ def test_backtest_rejects_nonfinite_values(value: float) -> None:
 
 
 def test_backtest_rejects_arithmetic_overflow() -> None:
+    import sys
+
     with pytest.raises(ValueError, match="overflow"):
-        backtest_forecast([1e200], [0.0])
+        backtest_forecast([sys.float_info.max], [-sys.float_info.max])
+    huge = backtest_forecast([1e200], [0.0])
+    assert huge.mae == 1e200
+    assert huge.rmse == 1e200
 
 
 def test_dataframe_constructor_returns_peer_set() -> None:

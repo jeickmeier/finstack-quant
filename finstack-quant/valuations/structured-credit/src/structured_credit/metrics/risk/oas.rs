@@ -37,6 +37,7 @@ use finstack_quant_core::math::stats::mean_var;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::traits::RandomStream;
+use finstack_quant_models::rates::hull_white::{hw_b, ou_transition_std_dev};
 use finstack_quant_valuations_core::instruments::Instrument;
 use serde::{Deserialize, Serialize};
 
@@ -440,18 +441,14 @@ fn simulate_ou_deviation(
     rng: &mut PhiloxRng,
 ) -> Result<Vec<f64>> {
     let dt = 1.0 / 12.0;
-    let exp_k = (-kappa * dt).exp();
-    let vol = if kappa > 0.0 {
-        sigma * ((1.0 - (-2.0 * kappa * dt).exp()) / (2.0 * kappa)).sqrt()
-    } else {
-        sigma * dt.sqrt()
-    };
+    let one_minus_exp_k = -(-kappa * dt).exp_m1();
+    let vol = ou_transition_std_dev(kappa, sigma, dt);
     let mut deviation = Vec::with_capacity(num_months + 1);
     let mut x = 0.0;
     deviation.push(x);
     for _ in 0..num_months {
         let z = rng.next_std_normal()?;
-        x = x * exp_k + vol * z;
+        x = (x - one_minus_exp_k * x) + vol * z;
         deviation.push(x);
     }
     Ok(deviation)
@@ -484,12 +481,8 @@ fn hull_white_alpha(kappa: f64, sigma: f64, t: f64) -> f64 {
     if sigma == 0.0 || t <= 0.0 {
         return 0.0;
     }
-    if kappa.abs() < 1e-8 {
-        // lim_{k->0} (1-e^{-kt})^2 / (2k^2) = t^2/2
-        return sigma * sigma * t * t / 2.0;
-    }
-    let decay = 1.0 - (-kappa * t).exp();
-    sigma * sigma * decay * decay / (2.0 * kappa * kappa)
+    let b = hw_b(kappa, 0.0, t);
+    0.5 * sigma * sigma * b * b
 }
 
 /// Stochastic (OU) contribution to the discount factor at `month`:
@@ -524,11 +517,7 @@ fn ou_discount_factor(deviation: &[f64], month: usize) -> f64 {
 fn ou_integral_convexity_adjustments(kappa: f64, sigma: f64, num_months: usize) -> Vec<f64> {
     let dt = 1.0 / 12.0;
     let a = (-kappa * dt).exp();
-    let b = if kappa > 0.0 {
-        sigma * ((1.0 - (-2.0 * kappa * dt).exp()) / (2.0 * kappa)).sqrt()
-    } else {
-        sigma * dt.sqrt()
-    };
+    let b = ou_transition_std_dev(kappa, sigma, dt);
 
     let mut adj = Vec::with_capacity(num_months + 1);
     let (mut var_x, mut cov_wx, mut var_w) = (0.0_f64, 0.0_f64, 0.0_f64);

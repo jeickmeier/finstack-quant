@@ -51,7 +51,7 @@ def evaluate_risk_budget_from_decomposition(
     Examples
     --------
     >>> from finstack_quant.models.factor.risk import PositionRiskDecomposition, evaluate_risk_budget_from_decomposition
-    >>> doc = '{"portfolio_var":-1.0,"portfolio_es":-1.2,"confidence":0.95,"method":"parametric","var_contributions":[{"position_id":"P1","component_var":-1.0,"relative_var":1.0,"marginal_var":-1.0,"incremental_var":null}],"es_contributions":[],"n_positions":1,"euler_residual":0.0}'
+    >>> doc = '{"raw_portfolio_var":-1.0,"raw_portfolio_es":-1.2,"portfolio_var":-1.0,"portfolio_es":-1.2,"confidence":0.95,"tail_mass":null,"method":"parametric","var_contributions":[{"position_id":"P1","component_var":-1.0,"relative_var":1.0,"marginal_var":-1.0,"incremental_var":null}],"es_contributions":[],"n_positions":1,"euler_residual":0.0}'
     >>> evaluate_risk_budget_from_decomposition(PositionRiskDecomposition.from_json(doc), [1.0], 1.2).has_breach
     False
     """

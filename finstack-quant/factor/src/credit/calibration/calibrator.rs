@@ -5,8 +5,8 @@ use finstack_quant_core::Result;
 use finstack_quant_core::types::IssuerId;
 
 use super::assemble::{
-    anchor_levels, assemble_factor_model_config, build_diagnostics, build_factor_histories,
-    build_factor_id_order, build_vol_state,
+    AssembleFactorModelInput, anchor_levels, assemble_factor_model_config, build_diagnostics,
+    build_factor_histories, build_factor_id_order, build_vol_state,
 };
 use super::config::CreditCalibrationConfig;
 use super::inputs::CreditCalibrationInputs;
@@ -16,7 +16,8 @@ use super::panel::{
 };
 use super::peel_fit::run_peel;
 use super::statistics::{
-    adder_vols_from_history, assign_adder_vol, build_peer_proxy_index, factor_variances,
+    AlignedFactorChanges, adder_vols_from_history, assign_adder_vol, build_peer_proxy_index,
+    factor_variances,
 };
 use super::validation::{validate_calibration_config, validate_calibration_inputs};
 use crate::credit::hierarchy::{
@@ -197,12 +198,15 @@ impl CreditCalibrator {
             &anchor_weights,
         );
 
-        // -- 8. Per-factor variance forecast (sample or EWMA), over moves. --
+        // -- 8. Aligned factor moves and marginal variance forecasts. --------
+        let factor_id_order = build_factor_id_order(&peel_outcome.factor_returns);
+        let aligned_changes =
+            AlignedFactorChanges::from_factor_returns(&factor_id_order, &stat_factor_returns)?;
         let factor_variances = factor_variances(
-            &stat_factor_returns,
+            &aligned_changes,
             self.config.vol_model,
             self.config.panel_frequency.annualization_factor(),
-        );
+        )?;
 
         // -- Build issuer beta rows. ----------------------------------------
         let mut issuer_betas: Vec<IssuerBetaRow> = Vec::new();
@@ -259,19 +263,23 @@ impl CreditCalibrator {
             });
         }
 
-        // -- 9. Correlation matrix and covariance assembly. -----------------
-        let factor_id_order = build_factor_id_order(&peel_outcome.factor_returns);
-
-        // -- 10. Assemble FactorModelConfig (correlations over moves). ------
-        let (static_correlation, config) = assemble_factor_model_config(
-            &factor_id_order,
-            &factor_variances,
-            &stat_factor_returns,
-            &self.config.hierarchy,
-            &issuer_betas,
-            self.config.covariance_strategy,
-            self.config.panel_frequency.annualization_factor(),
-        )?;
+        // -- 9 & 10. Correlation, covariance & config assembly. -------------
+        let observation_span = Some(DateRange {
+            start: dates[1],
+            end: dates[asof_idx],
+        });
+        let (static_correlation, config, cov_diagnostics) =
+            assemble_factor_model_config(AssembleFactorModelInput {
+                aligned: &aligned_changes,
+                factor_variances: &factor_variances,
+                observation_span,
+                vol_model: self.config.vol_model,
+                hierarchy: &self.config.hierarchy,
+                issuer_betas: &issuer_betas,
+                strategy: self.config.covariance_strategy,
+                correlation_repair: self.config.correlation_repair,
+                annualization_factor: self.config.panel_frequency.annualization_factor(),
+            })?;
 
         // -- 11. Diagnostics. -----------------------------------------------
         let diagnostics = build_diagnostics(
@@ -280,6 +288,7 @@ impl CreditCalibrator {
             fold_ups,
             &peel_outcome.fit_quality,
             inventory.tag_taxonomy,
+            cov_diagnostics,
         );
 
         // -- 12. Bundle artifact + final validate(). ------------------------
@@ -293,7 +302,7 @@ impl CreditCalibrator {
             &self.config.use_returns_or_levels,
             &peel_outcome.factor_returns,
         )?);
-        let vol_state = build_vol_state(&factor_variances, &issuer_betas, self.config.vol_model);
+        let vol_state = build_vol_state(&config.covariance, &issuer_betas, self.config.vol_model);
 
         let model = CreditFactorModel {
             schema: CreditFactorModelSchema::CURRENT,

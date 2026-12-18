@@ -2,18 +2,15 @@
 //! observations collected after those weights have been frozen.
 
 use crate::{
-    AdfRegression, AdfSpec, AdfTest, Covariance, CusumTest, EngleGrangerSpec, EngleGrangerTest,
+    AdfRegression, AdfSpec, AdfTest, CusumTest, EngleGrangerSpec, EngleGrangerTest,
     HalfLifeInterval, HalfLifeSpec, HurstFit, JohansenSpec, JohansenTest, KpssRegression, KpssSpec,
-    KpssTest, LinearSpec, MeanReversion, VarianceRatioTest, adf, check_names, check_workspace,
-    cusum_test, engle_granger, half_life_interval, hurst, johansen, kpss, linear,
-    series::reversion::ar1_fit, variance_ratio,
+    KpssTest, MeanReversion, VarianceRatioTest, adf, check_names, check_workspace, engle_granger,
+    hurst, johansen, kpss, persistence::half_life_interval_with_fit,
+    regression::inference::cusum_from_residuals, series::reversion::ar1_fit, variance_ratio,
 };
 use finstack_quant_core::{
     Error, Result,
-    math::{
-        stats::{mean, population_std},
-        summation::neumaier_sum,
-    },
+    math::{stats::CenterScale, summation::neumaier_sum},
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -195,41 +192,31 @@ pub fn reversion_report(y: &[f64], spec: &ReversionSpec) -> Result<ReversionRepo
         return Ok(report);
     }
     let ar_series = ar1_fit(y)?;
-    let (center, phi) = (ar_series.fit.equilibrium, ar_series.fit.phi);
+    let center = ar_series.fit.equilibrium;
+    let interval_fit = ar_series.fit;
     report.reversion = Some(ar_series.fit);
     let Some(center) = center else {
         report.unavailable = Some("AR(1) persistence has magnitude at least one".into());
         return Ok(report);
     };
 
-    let scale = ar_series.scale;
-    let scaled = ar_series.shifted;
-    let fit = linear(
-        &scaled[..y.len() - 1],
-        &scaled[1..],
-        &LinearSpec {
-            names: vec!["lag".into()],
-            intercept: true,
-            covariance: Covariance::Classical,
-            level,
-            weights: None,
-            clusters: None,
-            other_clusters: None,
-            periods: None,
-        },
-    )?;
-    let sd = ((fit.rss / fit.n_obs as f64) / (1.0 - phi.abs()) / (1.0 + phi.abs())).sqrt() * scale;
-    if !sd.is_finite() || sd <= 0.0 {
-        return Err(Error::Internal(
-            "Unresolved stationary spread dispersion".into(),
+    let n_obs = interval_fit.n_obs;
+    if n_obs <= 2 {
+        return Err(Error::Validation(
+            "Reversion diagnostics require positive AR(1) residual degrees of freedom".into(),
         ));
     }
+    let sd = ar_series.stationary_std()?;
     report.stationary_std = Some(sd);
     report.z_score = Some(standardize(report.current, center, sd)?);
-    let stability = cusum_test(&fit)?;
+    let stability = cusum_from_residuals(&ar_series.residuals, n_obs - 2)?;
     report.break_detected = Some(stability.p_value < 1.0 - level);
     report.cusum = Some(stability);
-    report.half_life_interval = Some(half_life_interval(y, &spec.interval)?);
+    report.half_life_interval = Some(half_life_interval_with_fit(
+        y,
+        &interval_fit,
+        &spec.interval,
+    )?);
     Ok(report)
 }
 
@@ -371,8 +358,9 @@ pub fn spread_study(data: &[f64], spec: &SpreadStudySpec) -> Result<SpreadStudy>
         })
         .collect::<Result<Vec<_>>>()?;
     let holdout_spread = training_spread.split_off(split);
-    let training_mean = mean(&training_spread)?.unwrap_or_default();
-    let training_std = population_std(&training_spread)?.unwrap_or_default();
+    let cs = CenterScale::fit(&training_spread)?;
+    let training_mean = cs.mean();
+    let training_std = cs.population_std()?.unwrap_or_default();
     if training_std == 0.0 {
         return Err(Error::Validation(
             "Spread has no training dispersion".into(),
@@ -380,7 +368,10 @@ pub fn spread_study(data: &[f64], spec: &SpreadStudySpec) -> Result<SpreadStudy>
     }
     let holdout_z_scores = holdout_spread
         .iter()
-        .map(|&value| standardize(value, training_mean, training_std))
+        .map(|&value| {
+            cs.standardize_population(value)?
+                .ok_or_else(|| Error::Internal("Unrepresentable spread Z-score".into()))
+        })
         .collect::<Result<Vec<_>>>()?;
     let holdout = reversion_report(&holdout_spread, &spec.report)?;
     Ok(SpreadStudy {

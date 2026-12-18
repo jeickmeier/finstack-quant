@@ -4,18 +4,19 @@ use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::bumps::BumpUnits;
 use finstack_quant_core::math::linalg::{
-    NearestCorrelationOpts, nearest_correlation, symmetric_eigen, unflatten_square,
-    validate_correlation_matrix, validate_covariance_matrix,
+    NearestCorrelationOpts, nearest_correlation, pearson_correlation_matrix,
+    validate_correlation_matrix,
 };
+use finstack_quant_core::math::summation::scaled_norm;
 use finstack_quant_core::types::IssuerId;
 
-use super::config::{CovarianceStrategy, PanelSpace, VolModelChoice};
-use super::statistics::{d_rho_d, ledoit_wolf_cov_and_corr, sample_correlation_flat};
+use super::config::{CorrelationRepairConfig, CovarianceStrategy, PanelSpace, VolModelChoice};
+use super::statistics::{AlignedFactorChanges, d_rho_d, ledoit_wolf_cov};
 use super::validation::validation_err;
 use crate::credit::hierarchy::{
-    CreditCalibrationDiagnostics, CreditHierarchySpec, FactorCorrelationMatrix, FactorHistories,
-    FitQuality, FoldUpRecord, IssuerBetaMode, IssuerBetaRow, IssuerBetas, LevelAnchor,
-    LevelsAtAnchor, VolModel, VolState,
+    CovarianceCalibrationDiagnostics, CreditCalibrationDiagnostics, CreditHierarchySpec, DateRange,
+    FactorCorrelationMatrix, FactorHistories, FitQuality, FoldUpRecord, IssuerBetaMode,
+    IssuerBetaRow, IssuerBetas, LevelAnchor, LevelsAtAnchor, VolModel, VolState,
 };
 use crate::matching::MatchingConfig;
 use crate::matching::{CREDIT_GENERIC_FACTOR_ID, CreditHierarchicalConfig};
@@ -93,64 +94,155 @@ pub(super) fn build_factor_id_order(
     order
 }
 
-fn repaired_sample_cov_and_corr(
-    factor_id_order: &[FactorId],
-    factor_returns: &BTreeMap<FactorId, Vec<Option<f64>>>,
-    stds: &[f64],
+pub(super) fn repair_correlation_if_needed(
+    rho_raw: Vec<f64>,
+    k: usize,
+    repair: CorrelationRepairConfig,
     label: &str,
+) -> Result<(Vec<f64>, bool, Option<f64>)> {
+    if validate_correlation_matrix(&rho_raw, k).is_ok() {
+        return Ok((rho_raw, false, None));
+    }
+    let repaired = nearest_correlation(
+        &rho_raw,
+        k,
+        NearestCorrelationOpts {
+            max_iter: repair.max_iter,
+            tol: repair.tol,
+        },
+    )
+    .map_err(|e| validation_err(format!("{label}: nearest_correlation failed: {e}")))?;
+
+    let diffs: Vec<f64> = repaired.iter().zip(&rho_raw).map(|(a, b)| a - b).collect();
+    let dist = scaled_norm(&diffs)?;
+    if dist > repair.max_distance {
+        return Err(validation_err(format!(
+            "{label}: PSD correlation repair distance {dist:.6} exceeds max_distance {}",
+            repair.max_distance
+        )));
+    }
+    Ok((repaired, true, Some(dist)))
+}
+
+struct SampleCovarianceOutcome {
+    data: Vec<f64>,
+    repair_applied: bool,
+    repair_distance: Option<f64>,
+    pre_ridge_correlation: Option<FactorCorrelationMatrix>,
+}
+
+fn sample_or_repaired_covariance(
+    aligned: &AlignedFactorChanges,
+    factor_variances: &BTreeMap<FactorId, f64>,
+    repair: CorrelationRepairConfig,
     ridge_alpha: Option<f64>,
-) -> Result<(FactorCorrelationMatrix, Vec<f64>)> {
-    let n = factor_id_order.len();
-    let rho_flat = sample_correlation_flat(factor_id_order, factor_returns)?;
-    let mut rho_repaired = if validate_correlation_matrix(&rho_flat, n).is_ok() {
-        rho_flat
+    label: &str,
+) -> Result<SampleCovarianceOutcome> {
+    let n = aligned.factor_ids.len();
+    let mut stds = Vec::with_capacity(n);
+    let mut positive_indices = Vec::new();
+    for (idx, fid) in aligned.factor_ids.iter().enumerate() {
+        let var = *factor_variances.get(fid).ok_or_else(|| {
+            validation_err(format!(
+                "{label}: missing standalone variance for factor {}",
+                fid.as_str()
+            ))
+        })?;
+        if var > 0.0 {
+            stds.push(var.sqrt());
+            positive_indices.push(idx);
+        } else {
+            stds.push(0.0);
+        }
+    }
+
+    let mut full_corr = vec![vec![None; n]; n];
+    let mut repair_applied = false;
+    let mut repair_distance: Option<f64> = None;
+
+    let cov_data = if positive_indices.is_empty() {
+        vec![0.0_f64; n * n]
     } else {
-        nearest_correlation(&rho_flat, n, NearestCorrelationOpts::default())
-            .map_err(|e| validation_err(format!("{label}: nearest_correlation failed: {e}")))?
-    };
-    let mut data = d_rho_d(stds, &rho_repaired, n);
-    if validate_covariance_matrix(&data, n).is_err() {
-        // Projection, marginal rescaling and rounding can leave a negative
-        // direction at the PSD boundary. Shift this estimator's correlation
-        // by its eigenvalue deficit plus the eigensolver roundoff scale, then
-        // restore the unit diagonal before forming the covariance again.
-        let (eigenvalues, _) = symmetric_eigen(&rho_repaired, n)?;
-        let min = eigenvalues.iter().copied().fold(0.0, f64::min);
-        let max = eigenvalues.iter().copied().fold(0.0, f64::max);
-        let scale = 1.0 + (n as f64 * f64::EPSILON * max - min);
-        for i in 0..n {
-            for j in 0..i {
-                rho_repaired[i * n + j] /= scale;
-                rho_repaired[j * n + i] = rho_repaired[i * n + j];
+        let k = positive_indices.len();
+        let pos_cols: Vec<&[f64]> = positive_indices
+            .iter()
+            .map(|&idx| aligned.columns[idx].as_slice())
+            .collect();
+        let rho_raw = pearson_correlation_matrix(&pos_cols).map_err(|e| {
+            validation_err(format!(
+                "{label}: undefined sample Pearson correlation among positive-variance factors: {e}"
+            ))
+        })?;
+
+        let (rho_pos, applied, dist) = repair_correlation_if_needed(rho_raw, k, repair, label)?;
+        repair_applied = applied;
+        repair_distance = dist;
+
+        let mut rho_full = vec![0.0_f64; n * n];
+        for (ai, &i) in positive_indices.iter().enumerate() {
+            for (aj, &j) in positive_indices.iter().enumerate() {
+                let entry = rho_pos[ai * k + aj];
+                rho_full[i * n + j] = entry;
+                full_corr[i][j] = Some(entry);
             }
         }
-        data = d_rho_d(stds, &rho_repaired, n);
-        validate_covariance_matrix(&data, n)?;
-    }
-    let corr_data =
-        unflatten_square(&rho_repaired, n).map_err(|e| validation_err(e.to_string()))?;
-    let corr = FactorCorrelationMatrix::new(factor_id_order.to_vec(), corr_data)
-        .map_err(|e| validation_err(format!("{label}: repaired correlation is not valid: {e}")))?;
-    if let Some(alpha) = ridge_alpha {
+        d_rho_d(&stds, &rho_full, n)
+    };
+
+    let mut data = cov_data;
+    let pre_ridge_correlation = if let Some(alpha) = ridge_alpha {
+        let corr = FactorCorrelationMatrix::new(aligned.factor_ids.clone(), full_corr)
+            .map_err(|e| validation_err(format!("{label}: pre-ridge correlation invalid: {e}")))?;
         for i in 0..n {
             data[i * n + i] += alpha;
         }
-    }
-    Ok((corr, data))
+        Some(corr)
+    } else {
+        None
+    };
+
+    Ok(SampleCovarianceOutcome {
+        data,
+        repair_applied,
+        repair_distance,
+        pre_ridge_correlation,
+    })
 }
 
-/// Assemble `(FactorCorrelationMatrix, FactorModelConfig)` for a given strategy.
-///
-/// Returns the static correlation matrix and the covariance-embedded config.
+pub(super) struct AssembleFactorModelInput<'a> {
+    pub(super) aligned: &'a AlignedFactorChanges,
+    pub(super) factor_variances: &'a BTreeMap<FactorId, f64>,
+    pub(super) observation_span: Option<DateRange>,
+    pub(super) vol_model: VolModelChoice,
+    pub(super) hierarchy: &'a CreditHierarchySpec,
+    pub(super) issuer_betas: &'a [IssuerBetaRow],
+    pub(super) strategy: CovarianceStrategy,
+    pub(super) correlation_repair: CorrelationRepairConfig,
+    pub(super) annualization_factor: f64,
+}
+
+/// Assemble `(FactorCorrelationMatrix, FactorModelConfig, CovarianceCalibrationDiagnostics)`
+/// for a given covariance strategy.
 pub(super) fn assemble_factor_model_config(
-    factor_id_order: &[FactorId],
-    factor_variances: &BTreeMap<FactorId, f64>,
-    factor_returns: &BTreeMap<FactorId, Vec<Option<f64>>>,
-    hierarchy: &CreditHierarchySpec,
-    issuer_betas: &[IssuerBetaRow],
-    strategy: CovarianceStrategy,
-    annualization_factor: f64,
-) -> Result<(FactorCorrelationMatrix, FactorModelConfig)> {
+    input: AssembleFactorModelInput<'_>,
+) -> Result<(
+    FactorCorrelationMatrix,
+    FactorModelConfig,
+    CovarianceCalibrationDiagnostics,
+)> {
+    let AssembleFactorModelInput {
+        aligned,
+        factor_variances,
+        observation_span,
+        vol_model,
+        hierarchy,
+        issuer_betas,
+        strategy,
+        correlation_repair,
+        annualization_factor,
+    } = input;
+
+    let factor_id_order = &aligned.factor_ids;
     let mut factors = Vec::with_capacity(factor_id_order.len());
     for fid in factor_id_order {
         // Empty curve_ids are an honest no-op for hierarchy-derived factors;
@@ -168,72 +260,71 @@ pub(super) fn assemble_factor_model_config(
     }
 
     let n = factor_id_order.len();
+    let mut repair_applied = false;
+    let mut repair_distance: Option<f64> = None;
+    let mut max_repair_distance: Option<f64> = None;
+    let mut shrinkage_intensity: Option<f64> = None;
+    let mut pre_ridge_correlation: Option<FactorCorrelationMatrix> = None;
 
-    // Per-factor standard deviations (sqrt of annualized variances).
-    let stds: Vec<f64> = factor_id_order
-        .iter()
-        .map(|fid| {
-            let var = factor_variances.get(fid).copied().unwrap_or(0.0).max(0.0);
-            var.sqrt()
-        })
-        .collect();
-
-    let (static_correlation, cov_data) = match strategy {
+    let (strategy_name, cov_data) = match strategy {
         CovarianceStrategy::Diagonal => {
-            // Identity correlation; Σ = diag(σ²).
-            let corr = FactorCorrelationMatrix::identity(factor_id_order.to_vec());
             let mut data = vec![0.0_f64; n * n];
             for (i, fid) in factor_id_order.iter().enumerate() {
-                let var = factor_variances.get(fid).copied().unwrap_or(0.0);
-                data[i * n + i] = var.max(0.0);
-            }
-            (corr, data)
-        }
-        CovarianceStrategy::Ridge { alpha } => {
-            if alpha < 0.0 {
-                return Err(validation_err(format!(
-                    "Ridge: alpha must be >= 0.0; got {alpha}"
-                )));
-            }
-            // Sample correlation ρ (PSD-repaired if needed); Σ = D·ρ·D + α·I.
-            repaired_sample_cov_and_corr(
-                factor_id_order,
-                factor_returns,
-                &stds,
-                "Ridge",
-                Some(alpha),
-            )?
-        }
-        CovarianceStrategy::FullSampleRepaired => {
-            // Sample correlation ρ; repair if not PSD; Σ = D·ρ_repaired·D.
-            repaired_sample_cov_and_corr(
-                factor_id_order,
-                factor_returns,
-                &stds,
-                "FullSampleRepaired",
-                None,
-            )?
-        }
-        CovarianceStrategy::LedoitWolf => {
-            // Ledoit-Wolf shrinkage over complete-case observations. Unlike
-            // Ridge/FullSampleRepaired, both ρ and the covariance diagonal
-            // come from the shrunk estimator; `vol_state` keeps the
-            // unregularized vol-model variances for diagnostics. Horizon
-            // forecasts scale the calibrated covariance itself.
-            let (corr_rows, cov_ann) =
-                ledoit_wolf_cov_and_corr(factor_id_order, factor_returns, annualization_factor)?;
-            let corr =
-                FactorCorrelationMatrix::new(factor_id_order.to_vec(), corr_rows).map_err(|e| {
+                let var = *factor_variances.get(fid).ok_or_else(|| {
                     validation_err(format!(
-                        "LedoitWolf: derived correlation is not a valid correlation matrix: {e}"
+                        "Diagonal: missing standalone variance for factor {}",
+                        fid.as_str()
                     ))
                 })?;
-            (corr, cov_ann)
+                data[i * n + i] = var;
+            }
+            ("diagonal", data)
+        }
+        CovarianceStrategy::Ridge { alpha } => {
+            if !alpha.is_finite() || alpha < 0.0 {
+                return Err(validation_err(format!(
+                    "Ridge: alpha must be finite and >= 0.0; got {alpha}"
+                )));
+            }
+            max_repair_distance = Some(correlation_repair.max_distance);
+            let outcome = sample_or_repaired_covariance(
+                aligned,
+                factor_variances,
+                correlation_repair,
+                Some(alpha),
+                "Ridge",
+            )?;
+            repair_applied = outcome.repair_applied;
+            repair_distance = outcome.repair_distance;
+            pre_ridge_correlation = outcome.pre_ridge_correlation;
+            ("ridge", outcome.data)
+        }
+        CovarianceStrategy::FullSampleRepaired => {
+            max_repair_distance = Some(correlation_repair.max_distance);
+            let outcome = sample_or_repaired_covariance(
+                aligned,
+                factor_variances,
+                correlation_repair,
+                None,
+                "FullSampleRepaired",
+            )?;
+            repair_applied = outcome.repair_applied;
+            repair_distance = outcome.repair_distance;
+            ("full_sample_repaired", outcome.data)
+        }
+        CovarianceStrategy::LedoitWolf => {
+            let (delta, cov_ann) = ledoit_wolf_cov(aligned, annualization_factor)?;
+            shrinkage_intensity = Some(delta);
+            ("ledoit_wolf", cov_ann)
         }
     };
 
     let covariance = FactorCovarianceMatrix::new(factor_id_order.to_vec(), cov_data)
         .map_err(|e| validation_err(format!("FactorCovarianceMatrix::new failed: {e}")))?;
+    let static_correlation =
+        FactorCorrelationMatrix::from_covariance(&covariance).map_err(|e| {
+            validation_err(format!("{strategy_name}: derived correlation invalid: {e}"))
+        })?;
 
     let matching = MatchingConfig::CreditHierarchical(CreditHierarchicalConfig {
         horizon_years: 1.0,
@@ -259,7 +350,21 @@ pub(super) fn assemble_factor_model_config(
         unmatched_policy: Some(crate::UnmatchedPolicy::Warn),
     };
 
-    Ok((static_correlation, config))
+    let cov_diag = CovarianceCalibrationDiagnostics {
+        strategy: strategy_name.to_owned(),
+        observation_count: aligned.n_obs,
+        observation_span,
+        annualization_factor,
+        vol_model,
+        repair_applied,
+        repair_distance,
+        max_repair_distance,
+        shrinkage_intensity,
+        pre_ridge_correlation,
+        standalone_factor_variances: factor_variances.clone(),
+    };
+
+    Ok((static_correlation, config, cov_diag))
 }
 
 pub(super) fn build_factor_histories(
@@ -297,7 +402,7 @@ pub(super) fn build_factor_histories(
 }
 
 pub(super) fn build_vol_state(
-    factor_variances: &BTreeMap<FactorId, f64>,
+    covariance: &FactorCovarianceMatrix,
     issuer_betas: &[IssuerBetaRow],
     vol_model: VolModelChoice,
 ) -> VolState {
@@ -305,9 +410,11 @@ pub(super) fn build_vol_state(
         VolModelChoice::Sample => VolModel::Sample { variance },
         VolModelChoice::Ewma { .. } => VolModel::Ewma { variance },
     };
-    let factors = factor_variances
+    let factors = covariance
+        .factor_ids()
         .iter()
-        .map(|(fid, &var)| (fid.clone(), make_model(var)))
+        .enumerate()
+        .map(|(i, fid)| (fid.clone(), make_model(covariance.variance_at(i))))
         .collect();
     let idiosyncratic = issuer_betas
         .iter()
@@ -330,6 +437,7 @@ pub(super) fn build_diagnostics(
     fold_ups: Vec<FoldUpRecord>,
     fit_quality: &BTreeMap<IssuerId, FitQuality>,
     tag_taxonomy: BTreeMap<String, BTreeSet<String>>,
+    covariance: CovarianceCalibrationDiagnostics,
 ) -> CreditCalibrationDiagnostics {
     let mut mode_counts: BTreeMap<String, usize> = BTreeMap::new();
     mode_counts.insert("issuer_beta".to_owned(), 0);
@@ -382,5 +490,6 @@ pub(super) fn build_diagnostics(
         fold_ups,
         r_squared_histogram,
         tag_taxonomy,
+        covariance: Some(covariance),
     }
 }

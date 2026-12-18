@@ -610,8 +610,8 @@ def _flat_period_decomposition(issuers: tuple[str, str] = ("ZEBRA", "ALPHA")) ->
     simply the input order.
     """
     first, second = issuers
-    series = {"ZEBRA": [0.0100, 0.0101], "ALPHA": [0.0090, 0.0091]}
-    as_of = {"ZEBRA": 0.0101, "ALPHA": 0.0091}
+    series = {"ZEBRA": [0.0100, 0.0101, 0.0102], "ALPHA": [0.0090, 0.0091, 0.0092]}
+    as_of = {"ZEBRA": 0.0102, "ALPHA": 0.0092}
     start_spreads = {"ZEBRA": 0.0105, "ALPHA": 0.0095}
     end_spreads = {"ZEBRA": 0.01065, "ALPHA": 0.0096}
 
@@ -631,15 +631,15 @@ def _flat_period_decomposition(issuers: tuple[str, str] = ("ZEBRA", "ALPHA")) ->
     }
     inputs = {
         "history_panel": {
-            "dates": ["2024-01-01", "2024-02-01"],
+            "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
             "spreads": ordered(series),
         },
         "issuer_tags": {"tags": ordered({"ZEBRA": {}, "ALPHA": {}})},
         "generic_factor": {
             "spec": {"name": "G", "series_id": "G"},
-            "values": [0.0100, 0.0101],
+            "values": [0.0100, 0.0101, 0.0102],
         },
-        "as_of": "2024-02-01",
+        "as_of": "2024-03-01",
         "as_of_spreads": ordered(as_of),
         "idiosyncratic_overrides": {},
     }

@@ -483,6 +483,10 @@ impl BootstrapTarget for BaseCorrelationTarget {
         }
         Ok(())
     }
+
+    fn knot_bounds(&self, _quote: &Self::Quote, _time: f64) -> (Option<f64>, Option<f64>) {
+        (Some(0.0), Some(0.999))
+    }
 }
 
 #[cfg(test)]

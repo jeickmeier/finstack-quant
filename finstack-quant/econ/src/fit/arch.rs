@@ -1,11 +1,7 @@
 use crate::{check_workspace, scaled_levels};
 use finstack_quant_core::{
     Error, Result,
-    math::{
-        special_functions::chi_squared_survival,
-        stats::{LeastSquares, mean},
-        summation::neumaier_sum,
-    },
+    math::{special_functions::chi_squared_survival, stats::LeastSquares},
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -72,20 +68,14 @@ pub fn arch_lm(residuals: &[f64], spec: &ArchLmSpec) -> Result<ArchLmTest> {
         *v *= *v;
     }
     let target = &squared[p..];
-    let center = mean(target)?.unwrap_or_default();
-    let total = neumaier_sum(target.iter().map(|x| (x - center).powi(2)))?;
-    if total <= 0.0 {
-        return Err(Error::Validation(
-            "ARCH LM requires variation in squared residuals".into(),
-        ));
-    }
     let mut x = Vec::with_capacity(n * p);
     for row in squared.windows(p + 1) {
         x.extend(row[..p].iter().rev().copied());
     }
     let fit = LeastSquares::fit(&x, p, target, true, None)?;
-    let rss = neumaier_sum(fit.residuals().iter().map(|r| r * r))?;
-    let r_squared = (1.0 - rss / total).max(0.0);
+    let r_squared = fit.r_squared().ok_or_else(|| {
+        Error::Validation("ARCH LM requires variation in squared residuals".into())
+    })?;
     let statistic = (n - spec.fit_df) as f64 * r_squared;
     Ok(ArchLmTest {
         n_obs: n,

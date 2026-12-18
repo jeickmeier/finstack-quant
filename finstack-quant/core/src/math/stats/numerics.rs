@@ -8,7 +8,7 @@ pub(crate) const MAX_EXACT_COUNT: usize = match 1usize.checked_shl(53) {
 };
 
 #[inline]
-pub(super) fn normalize_zero(x: f64) -> f64 {
+pub(crate) fn normalize_zero(x: f64) -> f64 {
     if x == 0.0 { 0.0 } else { x }
 }
 
@@ -116,7 +116,7 @@ fn ldexp_slow(x: f64, shift: i32) -> f64 {
     }
 }
 
-pub(super) fn validate_finite_slice(xs: &[f64]) -> crate::Result<()> {
+pub(crate) fn validate_finite_slice(xs: &[f64]) -> crate::Result<()> {
     if xs.len() > MAX_EXACT_COUNT {
         return Err(crate::Error::Validation(format!(
             "Sample count {} exceeds maximum exact count {MAX_EXACT_COUNT}",

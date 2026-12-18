@@ -28,14 +28,14 @@ fn factor_rows() -> Vec<FactorContribution> {
         FactorContribution {
             factor_id: FactorId::new("rates::usd"),
             absolute_risk: 120.0,
-            relative_risk: 0.6,
-            marginal_risk: 0.12,
+            relative_risk: Some(0.6),
+            marginal_risk: Some(0.12),
         },
         FactorContribution {
             factor_id: FactorId::new("credit::ig"),
             absolute_risk: 80.0,
-            relative_risk: 0.4,
-            marginal_risk: 0.08,
+            relative_risk: Some(0.4),
+            marginal_risk: Some(0.08),
         },
     ]
 }
@@ -119,11 +119,11 @@ fn factor_contribution_table_keeps_slice_order_and_schema() {
     );
     assert_eq!(
         data(&table, "relative_risk"),
-        &TableColumnData::Float64(vec![0.6, 0.4])
+        &TableColumnData::NullableFloat64(vec![Some(0.6), Some(0.4)])
     );
     assert_eq!(
         data(&table, "marginal_risk"),
-        &TableColumnData::Float64(vec![0.12, 0.08])
+        &TableColumnData::NullableFloat64(vec![Some(0.12), Some(0.08)])
     );
 
     let single = rows[1].to_table().expect("single-row table");
@@ -248,7 +248,7 @@ fn position_var_contribution_table_keeps_optional_measures_nullable() {
     let contribution = PositionVarContribution {
         position_id: "BOND-A".into(),
         component_var: 42.0,
-        relative_var: 0.25,
+        relative_var: Some(0.25),
         marginal_var: Some(0.7),
         incremental_var: None,
     };
@@ -272,7 +272,7 @@ fn position_var_contribution_table_keeps_optional_measures_nullable() {
     );
     assert_eq!(
         data(&table, "relative_var"),
-        &TableColumnData::Float64(vec![0.25])
+        &TableColumnData::NullableFloat64(vec![Some(0.25)])
     );
     assert_eq!(
         data(&table, "marginal_var"),
@@ -289,7 +289,7 @@ fn position_es_contribution_table_keeps_marginal_es_nullable() {
     let mut contribution = PositionEsContribution {
         position_id: "SWAP-1".into(),
         component_es: 60.0,
-        relative_es: 0.3,
+        relative_es: Some(0.3),
         marginal_es: None,
     };
     let table = contribution.to_table().expect("es table");
@@ -306,7 +306,7 @@ fn position_es_contribution_table_keeps_marginal_es_nullable() {
     );
     assert_eq!(
         data(&table, "relative_es"),
-        &TableColumnData::Float64(vec![0.3])
+        &TableColumnData::NullableFloat64(vec![Some(0.3)])
     );
     assert_eq!(
         data(&table, "marginal_es"),

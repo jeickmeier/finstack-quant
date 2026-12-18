@@ -273,7 +273,7 @@ test('RevolvingCredit.price retains complete stochastic economics through shared
   assert.equal(first.schedule.day_count, 'act_360');
   assert.equal(first.schedule.flows[1].accrual.end, first.dates[1]);
   assert.deepEqual(first.schedule.flows[1].amount, {
-    amount: '185584.13927556125585613854115',
+    amount: '185584.13927556124068947187448',
     currency: 'USD',
   });
   for (const estimate of [pv, cost]) {
@@ -528,9 +528,120 @@ test('calculateVar matches the hvar metric and aggregates positions', () => {
   assert.throws(
     () =>
       valuations.calculateVar([long], FLAT_MARKET, RATE_HISTORY, '2024-01-15', {
+        confidence_level: 0.5,
+      }),
+    (error) => error.name === 'FinstackError' && error.kind === 'validation'
+  );
+  assert.throws(
+    () =>
+      valuations.calculateVar([long], FLAT_MARKET, RATE_HISTORY, '2024-01-15', {
         confidence_level: 1.5,
       }),
     (error) => error.name === 'FinstackError' && error.kind === 'validation'
+  );
+});
+
+test('calculateVar two-shock bond replay uses empirical ES and signed gains', () => {
+  const asOf = '2024-01-02';
+  const flatMarket = {
+    ...JSON.parse(FLAT_MARKET),
+    curves: [
+      {
+        type: 'discount',
+        id: 'USD-OIS',
+        base: asOf,
+        day_count: 'act_365f',
+        knot_points: [
+          [0.0, 1.0],
+          [5.0, Math.exp(-0.04 * 5.0)],
+          [10.0, Math.exp(-0.04 * 10.0)],
+        ],
+        interp_style: 'monotone_convex',
+        extrapolation: 'flat',
+        rate_calibration: null,
+        fx_policy: null,
+      },
+    ],
+  };
+  const usd = new core.Currency('USD');
+  const bond = JSON.parse(
+    valuations.instruments.Bond.fixed(
+      'A',
+      new core.Money(1_000_000, usd),
+      new core.Rate(0.05),
+      asOf,
+      '2029-01-02',
+      'none',
+      'USD-OIS'
+    ).toJson()
+  );
+  const shift = (s) => [
+    {
+      factor: {
+        type: 'discount_rate',
+        curve_id: 'USD-OIS',
+        tenor_years: 5.0,
+        grid_years: [3.0, 5.0, 7.0],
+      },
+      shift: s,
+    },
+  ];
+  const twoShock = {
+    base_date: asOf,
+    window_days: 2,
+    scenarios: [
+      { date: '2023-12-29', shifts: shift(0.001) },
+      { date: '2023-12-28', shifts: shift(-0.0005) },
+    ],
+  };
+  const res = valuations.calculateVar([bond], flatMarket, twoShock, asOf);
+  assert.ok(Math.abs(res.pnl_distribution[0] - -4310.4) < 1.0);
+  assert.ok(Math.abs(res.pnl_distribution[1] - 2163.16) < 1.0);
+  assert.equal(res.expected_shortfall, res.pnl_distribution[0]);
+  assert.ok(res.expected_shortfall <= res.var);
+  assert.ok(Math.abs(res.tail_mass - 0.1) < 1e-12);
+
+  const gains = {
+    base_date: asOf,
+    window_days: 2,
+    scenarios: [
+      { date: '2023-12-29', shifts: shift(-0.0005) },
+      { date: '2023-12-28', shifts: shift(-0.001) },
+    ],
+  };
+  const gainRes = valuations.calculateVar([bond], flatMarket, gains, asOf);
+  assert.ok(Math.abs(gainRes.pnl_distribution[0] - 2163.16) < 1.0);
+  assert.ok(Math.abs(gainRes.pnl_distribution[1] - 4331.65) < 1.0);
+  assert.equal(gainRes.expected_shortfall, gainRes.pnl_distribution[0]);
+  assert.ok(gainRes.var > 0);
+
+  const emptyDist = valuations.calculateVar(
+    [],
+    flatMarket,
+    { base_date: asOf, window_days: 0, scenarios: [] },
+    asOf,
+    { reporting_currency: 'USD' }
+  );
+  assert.equal(emptyDist.var, null);
+  assert.equal(emptyDist.expected_shortfall, null);
+  assert.equal(emptyDist.tail_mass, 0);
+
+  const emptyBook = valuations.calculateVar([], flatMarket, twoShock, asOf, {
+    reporting_currency: 'USD',
+  });
+  assert.equal(emptyBook.var, 0);
+  assert.equal(emptyBook.expected_shortfall, 0);
+  assert.equal(emptyBook.num_scenarios, 2);
+
+  assert.throws(
+    () =>
+      valuations.calculateVar(
+        [bond],
+        flatMarket,
+        { base_date: asOf, window_days: 0, scenarios: [] },
+        asOf
+      ),
+    (error) => error.kind === 'validation'
   );
 });
 

@@ -102,8 +102,8 @@ pub use factors::{
     factor_nowcast, news,
 };
 pub use fit::{
-    ArchLmSpec, ArchLmTest, DistributionFamily, DistributionFit, DistributionSpec, MarkovFit,
-    arch_lm, distribution_fit, markov_switching,
+    ArchLmSpec, ArchLmTest, DistributionFamily, DistributionFit, DistributionSpec, arch_lm,
+    distribution_fit,
 };
 pub use forecast::ardl::{
     ArdlFit, ArdlOrder, ArdlPrediction, ArdlPredictionSpec, ArdlScore, ArdlSpec, ardl, predict_ardl,

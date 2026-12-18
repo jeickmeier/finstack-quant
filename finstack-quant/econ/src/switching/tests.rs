@@ -1,5 +1,4 @@
 use super::*;
-use crate::markov_switching;
 use finstack_quant_core::Result;
 
 fn near(actual: f64, expected: f64, tolerance: f64) {
@@ -14,8 +13,8 @@ fn real_time_filter_uses_frozen_training_parameters() -> Result<()> {
     let mut spec = regime_example();
     let fit = regime(&spec)?;
     assert!(fit.means[0] < fit.means[1]);
-    let original = markov_switching(&spec.y[..spec.train_rows])?;
-    near(fit.log_likelihood, original.log_likelihood, 1e-7);
+    near(fit.durations[0] * fit.transition[0][1], 1., 1e-14);
+    near(fit.durations[1] * fit.transition[1][0], 1., 1e-14);
     for p in fit
         .filtered
         .iter()

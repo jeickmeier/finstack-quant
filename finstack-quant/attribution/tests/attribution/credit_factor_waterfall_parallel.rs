@@ -105,6 +105,7 @@ fn make_model(levels: Vec<HierarchyDimension>) -> CreditFactorModel {
             fold_ups: vec![],
             r_squared_histogram: None,
             tag_taxonomy: BTreeMap::new(),
+            covariance: None,
         },
     }
 }

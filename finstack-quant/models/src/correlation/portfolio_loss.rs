@@ -14,6 +14,7 @@ use crate::monte_carlo::rng::philox::PhiloxRng;
 use crate::monte_carlo::seed::derive_stream_id;
 use crate::monte_carlo::traits::RandomStream;
 use finstack_quant_core::math::stats::exact::{rational, rational_sqrt, rational_to_f64, sum};
+use finstack_quant_core::math::stats::split_dyadic_product;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::types::TrancheInterval;
 use finstack_quant_core::validation::{validate_f64_non_negative, validate_f64_unit_interval};
@@ -482,16 +483,22 @@ struct EmpiricalTail {
 
 impl EmpiricalTail {
     fn new(n: usize, confidence: f64) -> Result<Self> {
-        let count = rational(n as f64)?;
-        let cut = &count * rational(confidence)?;
-        let ceiling = cut.ceil();
-        let rank = ceiling
-            .to_integer()
-            .to_usize()
+        let split = split_dyadic_product(n, confidence)?;
+        let frac = split.fraction_rational();
+        let cut = split.mass_rational();
+        let rank = split
+            .whole
+            .checked_add(usize::from(split.frac_num > 0))
             .ok_or_else(|| Error::Internal("portfolio loss rank is out of range".into()))?;
+        let boundary_weight = if split.frac_num == 0 {
+            BigRational::zero()
+        } else {
+            BigRational::one() - frac
+        };
+        let count = BigRational::from_integer((n as u128).into());
         Ok(Self {
             rank,
-            boundary_weight: ceiling - &cut,
+            boundary_weight,
             mass: count - cut,
         })
     }
@@ -1060,5 +1067,22 @@ mod tests {
         let parallel = simulate_portfolio_loss(&exposures, &config, None).expect("parallel");
         let serial = simulate_portfolio_loss_serial(&exposures, &config).expect("serial");
         assert_eq!(parallel, serial);
+    }
+
+    #[test]
+    fn loss_var_and_es_preserve_upper_nearest_rank_and_binary64_boundaries() {
+        let res = PortfolioLossResult::from_losses(vec![0.0, 0.0, 10.0, 20.0], 0.75).unwrap();
+        assert_eq!(res.var, 10.0);
+        assert_eq!(res.expected_shortfall, 20.0);
+
+        // 10 * 0.9_f64 is just above 9, so ceil selects rank 10 (max loss),
+        // while 10 * 0.9_f64.next_down() < 9 selects rank 9.
+        let ten: Vec<f64> = (1..=10).map(f64::from).collect();
+        let exact = PortfolioLossResult::from_losses(ten.clone(), 0.9).unwrap();
+        assert_eq!(exact.var, 10.0);
+        let up = PortfolioLossResult::from_losses(ten.clone(), 0.9_f64.next_up()).unwrap();
+        assert_eq!(up.var, 10.0);
+        let down = PortfolioLossResult::from_losses(ten, 0.9_f64.next_down()).unwrap();
+        assert_eq!(down.var, 9.0);
     }
 }

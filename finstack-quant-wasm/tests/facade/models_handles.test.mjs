@@ -1091,7 +1091,10 @@ test('rates handles expose their accessors and reject bad input', () => {
   assert.throws(() => unfitted.forecast(1), kind('validation'));
   assert.throws(() => unfitted.fitVar(), kind('validation'));
   assert.throws(() => new dtsm.DieboldLi(-1), kind('validation'));
-  assert.throws(() => dtsm.YieldPca.fitYieldChanges([[0.001, 0.002]]), kind('validation'));
+  assert.throws(
+    () => dtsm.YieldPca.fitYieldChanges([[0.001, 0.002]], [1.0, 5.0]),
+    kind('validation')
+  );
 });
 
 test('volatility helpers take a VolSurface in its canonical wire form', () => {

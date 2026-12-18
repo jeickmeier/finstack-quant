@@ -87,6 +87,9 @@ fn series_record() -> Value {
     swap.discount_curve_id = CurveId::new("CCM-USD-OIS");
     swap.start_date = fixture::as_of() - Duration::days(31);
     swap.maturity = fixture::as_of() + Duration::days(30);
+    // Keep as_of (Wednesday 2025-01-01) on the observation grid so no straddling
+    // partial return ln(spot / last_close) couples SPX-CLOSE to SPX-SPOT.
+    swap.observation_calendar_id = "weekends_only".into();
     swap.notional = Money::new(1000.0, Currency::USD).expect("variance notional");
     // Keep future variance independent of the realized closes in this route control.
     swap.instrument_pricing_overrides

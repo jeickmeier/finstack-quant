@@ -20,8 +20,7 @@ use std::hint::black_box;
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_features::{
     CrossSectionalOp, PairwiseOp, TimeSeriesOp, neutralize, rolling_regression_residual,
-    transform_cross_sectional, transform_cross_sectional_grouped, transform_timeseries,
-    transform_timeseries_pairwise,
+    transform_cross_sectional, transform_timeseries, transform_timeseries_pairwise,
 };
 use fixtures::{HOT_FACTORS, HOT_OBS, HOT_WINDOW, feature_panel, window_params};
 use serde_json::json;
@@ -169,6 +168,7 @@ fn scaling_zscore_names(c: &mut Criterion) {
                             &panel.time_key,
                             CrossSectionalOp::Zscore,
                             None,
+                            None,
                         )
                         .expect("zscore"),
                     )
@@ -190,12 +190,12 @@ fn scaling_grouped_rows(c: &mut Criterion) {
             |b, panel| {
                 b.iter(|| {
                     black_box(
-                        transform_cross_sectional_grouped(
+                        transform_cross_sectional(
                             &panel.values,
                             &panel.time_key,
-                            &panel.groups,
                             CrossSectionalOp::Zscore,
                             None,
+                            Some(&panel.groups),
                         )
                         .expect("grouped"),
                     )

@@ -20182,13 +20182,6 @@
         }
       ]
     },
-    "OpenUnitIntervalF64Wire": {
-      "description": "Finite JSON number in the open interval `(0, 1)`.",
-      "exclusiveMaximum": 1.0,
-      "exclusiveMinimum": 0.0,
-      "format": "double",
-      "type": "number"
-    },
     "OptionType": {
       "description": "Option payoff direction used by analytical and numerical model engines.",
       "oneOf": [
@@ -26750,6 +26743,13 @@
       ],
       "type": "object"
     },
+    "TailConfidenceF64Wire": {
+      "description": "Finite JSON number in the open interval `(0.5, 1)`.",
+      "exclusiveMaximum": 1.0,
+      "exclusiveMinimum": 0.5,
+      "format": "double",
+      "type": "number"
+    },
     "TargetOcSpec": {
       "additionalProperties": false,
       "description": "Targeted overcollateralization amortization (auto and consumer ABS).\n\nEach period the notes are paid down to the amount that leaves the pool's\novercollateralization (`pool − notes`) at the target: the larger of\n`fraction_of_current` of the pool balance after the period's collections and\n`floor_fraction_of_original` of the cut-off balance. The required principal\ndistribution is `max(0, notes − max(pool − target, 0))`, paid to the\nnotes by priority from interest proceeds first and principal proceeds\nfor the rest; the collections above it are released to the residual\nholder.",
@@ -27879,9 +27879,9 @@
       "description": "Configuration for VaR calculation.\n\nControls statistical properties such as confidence level and pricing method.\nThe historical window/observation count is derived from\n[`crate::metrics::risk::MarketHistory`].",
       "properties": {
         "confidence_level": {
-          "$ref": "#/$defs/OpenUnitIntervalF64Wire",
+          "$ref": "#/$defs/TailConfidenceF64Wire",
           "default": 0.95,
-          "description": "Confidence level (e.g., 0.95 for 95% VaR, 0.99 for 99% VaR)"
+          "description": "Confidence level strictly in `(0.5, 1)` (e.g., 0.95 for 95% VaR, 0.99 for 99% VaR)"
         },
         "method": {
           "$ref": "#/$defs/VarMethod",

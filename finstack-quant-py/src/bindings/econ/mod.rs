@@ -64,7 +64,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(models::leontief, &m)?)?;
     m.add_function(wrap_pyfunction!(estimators::linear, &m)?)?;
     m.add_function(wrap_pyfunction!(estimators::logit, &m)?)?;
-    m.add_function(wrap_pyfunction!(risk::markov_switching, &m)?)?;
     m.add_function(wrap_pyfunction!(diagnostics::mean_reversion, &m)?)?;
     m.add_function(wrap_pyfunction!(diagnostics::metric_test, &m)?)?;
     m.add_function(wrap_pyfunction!(evaluation::nowcast, &m)?)?;
@@ -192,7 +191,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "linear",
             "local_projection",
             "logit",
-            "markov_switching",
             "mean_reversion",
             "metric_test",
             "migration",

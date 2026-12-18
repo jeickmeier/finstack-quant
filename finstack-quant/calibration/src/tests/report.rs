@@ -168,9 +168,12 @@ fn report_with_diagnostics_roundtrip() {
             quote_label: "1Y".to_string(),
             quote_value: Some(0.0),
             residual: 1e-10,
-            sensitivity: 1.0,
+            sensitivity: Some(-1.0),
+            sensitivity_unavailable_reason: None,
         }],
         condition_number: Some(42.0),
+        numerical_rank: Some(1),
+        conditioning_unavailable_reason: None,
         jacobian: None,
         max_residual: 1e-10,
         rms_residual: 1e-10,
@@ -344,4 +347,27 @@ fn typed_method_and_units_round_trip_without_metadata_mirror() {
     let restored: CalibrationReport = serde_json::from_value(json).expect("manual report");
     assert!(restored.solver_method.is_none());
     assert!(restored.residual_units.is_none());
+}
+
+#[test]
+fn scaled_report_rmse_preserves_tiny_and_huge_residual_magnitudes() {
+    for mag in [1.0e-240, 2.0e-240, 1.0e-200, 1.0e200, 1.0e240] {
+        let diag = CalibrationDiagnostics::from_residuals(&[mag]);
+        assert_eq!(diag.max_residual, mag);
+        assert_eq!(diag.rms_residual, mag);
+
+        let report = CalibrationReport::for_type_with_tolerance(
+            "test",
+            BTreeMap::from([("Q1".to_string(), mag)]),
+            1,
+            1.0e250,
+        );
+        assert_eq!(report.max_residual, mag);
+        assert_eq!(report.rmse, mag);
+    }
+    let small_a = finstack_quant_core::math::summation::scaled_norm(&[1.0e-240]).unwrap();
+    let small_b = finstack_quant_core::math::summation::scaled_norm(&[2.0e-240]).unwrap();
+    assert!(small_a < small_b);
+    assert_eq!(small_a, 1.0e-240);
+    assert_eq!(small_b, 2.0e-240);
 }

@@ -19,7 +19,7 @@ use super::value::{self, Aggregate, At, Value};
 use crate::error::Result;
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_core::expr::{BinOp, Expr, ExprNode, Function};
-use finstack_quant_core::math::stats::{quantile, variance};
+use finstack_quant_core::math::stats::{quantile, std_dev, variance};
 use finstack_quant_core::money::Money;
 use std::cmp::Ordering;
 
@@ -128,6 +128,13 @@ fn sample_variance(observations: &[Value], what: &str, here: At<'_>) -> Result<O
     variance(&floats).map_err(|cause| here.error(format!("{what} failed ({cause})")))
 }
 
+/// Sample standard deviation with the `n − 1` denominator; `None` below two
+/// observations, avoiding intermediate variance overflow.
+fn sample_std(observations: &[Value], what: &str, here: At<'_>) -> Result<Option<f64>> {
+    let floats: Vec<f64> = observations.iter().map(|value| value.float()).collect();
+    std_dev(&floats).map_err(|cause| here.error(format!("{what} failed ({cause})")))
+}
+
 /// The median: the middle observation, or the mean of the two middle ones.
 fn median(observations: &[Value], what: &str, here: At<'_>) -> Result<Value> {
     let mut sorted = observations.to_vec();
@@ -163,16 +170,19 @@ fn statistic(func: &Function, series: &Series, here: At<'_>) -> Result<Value> {
         Function::RollingMedian | Function::Median => {
             median(observations, &format!("{func}()"), here)
         }
-        Function::RollingVar | Function::Var | Function::RollingStd | Function::Std => {
+        Function::RollingStd | Function::Std => {
+            let what = format!("{func}()");
+            let Some(sd) = sample_std(observations, &what, here)? else {
+                return Ok(MISSING);
+            };
+            series.lift(sd, &what, here)
+        }
+        Function::RollingVar | Function::Var => {
             let what = format!("{func}()");
             let Some(var) = sample_variance(observations, &what, here)? else {
                 return Ok(MISSING);
             };
-            if matches!(func, Function::RollingStd | Function::Std) {
-                series.lift(var.sqrt(), &what, here)
-            } else {
-                Ok(Value::Scalar(here.finite(var, &what)?))
-            }
+            Ok(Value::Scalar(here.finite(var, &what)?))
         }
         _ => Err(here.error(format!("{func}() is not a historical statistic"))),
     }

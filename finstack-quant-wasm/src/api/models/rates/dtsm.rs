@@ -307,7 +307,7 @@ impl JsDieboldLi {
 ///   [0.001, 0.0012, 0.0011], [-0.0005, -0.0004, -0.0006], [0.0008, 0.0005, 0.0002],
 ///   [-0.001, -0.0007, -0.0003], [0.0002, 0.0004, 0.0007],
 /// ];
-/// const pca = models.rates.dtsm.YieldPca.fitYieldChanges(changes);
+/// const pca = models.rates.dtsm.YieldPca.fitYieldChanges(changes, [1.0, 2.0, 5.0]);
 /// console.log(pca.varianceExplained, pca.scenario([1]));
 /// pca.free();
 /// ```
@@ -341,6 +341,22 @@ wasm_getters!(JsYieldPca, YieldPca |s| {
         .copied()
         .collect::<Vec<f64>>()
         .into_boxed_slice();
+    /// Shifted centering origin per tenor in decimal yield units.
+    mean_origin as meanOrigin -> Box<[f64]> = s
+        .inner
+        .mean_origin()
+        .iter()
+        .copied()
+        .collect::<Vec<f64>>()
+        .into_boxed_slice();
+    /// Centered offset per tenor relative to `meanOrigin` in decimal yield units.
+    mean_offset as meanOffset -> Box<[f64]> = s
+        .inner
+        .mean_offset()
+        .iter()
+        .copied()
+        .collect::<Vec<f64>>()
+        .into_boxed_slice();
 });
 
 #[wasm_bindgen(js_class = YieldPca)]
@@ -359,22 +375,27 @@ impl JsYieldPca {
             .map_err(to_js_err)
     }
 
-    /// Fit the PCA directly to a matrix of yield changes.
+    /// Fit the PCA directly to a matrix of yield changes on a declared tenor grid.
     /// @param yieldChanges - Yield changes as nested rows: one `number[]` per date, one decimal change per tenor.
+    /// @param tenors - Strictly ascending positive maturities in years aligned with each column of `yieldChanges`.
     /// @returns The fitted PCA.
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if the rows are ragged or too few, and a
+    /// Throws a `validation` error if the rows are ragged or too few, `tenors` is misaligned or invalid, and a
     /// `computation` error if the SVD fails.
     #[wasm_bindgen(js_name = fitYieldChanges)]
     pub fn fit_yield_changes(
         #[wasm_bindgen(js_name = "yieldChanges", unchecked_param_type = "NumericArray[]")]
         yield_changes: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "NumericArray")] tenors: JsValue,
     ) -> Result<JsYieldPca, JsValue> {
-        YieldPca::fit_yield_changes(js_f64_matrix(&yield_changes, "yieldChanges")?)
-            .map(|inner| Self { inner })
-            .map_err(to_js_err)
+        YieldPca::fit_yield_changes(
+            js_f64_matrix(&yield_changes, "yieldChanges")?,
+            js_f64_seq(&tenors, "tenors")?,
+        )
+        .map(|inner| Self { inner })
+        .map_err(to_js_err)
     }
 
     /// Loading vector of one component across tenors.

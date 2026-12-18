@@ -685,3 +685,21 @@ fn month_to_quarter_windows_follow_the_fiscal_quarter() {
         "{error}"
     );
 }
+
+#[test]
+fn growth_rate_survives_two_year_extreme_ratio() {
+    let mut builder = ModelBuilder::new("extreme-growth");
+    builder.periods("2023..2025", None).unwrap();
+    let ids = [2023, 2024, 2025].map(|year| PeriodId::annual(year).unwrap());
+    builder.value_scalar("x", &[(ids[0], 1e-200), (ids[2], 1e200)]);
+    builder.compute("cagr", "growth_rate(x, 2)").unwrap();
+    let result = Evaluator::new()
+        .evaluate(&builder.build().unwrap())
+        .unwrap();
+    let cagr = result.get("cagr", &ids[2]).unwrap();
+    assert!(cagr.is_finite(), "expected finite CAGR, got {cagr}");
+    assert!(
+        (cagr / 1e200 - 1.0).abs() < 1e-12,
+        "expected ~1e200 CAGR from 1e-200 to 1e200 over 2 years, got {cagr}"
+    );
+}

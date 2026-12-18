@@ -10,6 +10,8 @@ once per date, the heaviest perform per-factor bump-and-reprice loops. Pick the
 cheapest method that answers your question — every additional tier adds
 repricing cost and operational moving parts.
 
+Shared calculation ownership is indexed in [`ARCHITECTURE.md`](../../ARCHITECTURE.md#calculation-index).
+
 ## Methodologies
 
 | Tier         | Entry point                                                | Behavior                                                                                       |

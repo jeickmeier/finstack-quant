@@ -4,10 +4,50 @@
       "additionalProperties": false,
       "description": "Portfolio-level allocation diagnostics.",
       "properties": {
+        "capital_decimal_places": {
+          "description": "Decimal places applied to capital apportionment.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
         "leverage": {
           "description": "Gross leverage, equal to sum of absolute weights.",
           "format": "double",
           "type": "number"
+        },
+        "requested_total_capital": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Exact caller-requested total capital before precision rounding."
+        },
+        "risk_budget": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RiskBudgetDiagnostics"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Risk-budget solver summary when `scheme == risk_budget`."
+        },
+        "rounded_total_capital": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Exact total capital rounded to `capital_decimal_places` (half-to-even)."
+        },
+        "rounding_rule": {
+          "description": "Canonical rounding and largest-remainder apportionment rule identifier.",
+          "type": "string"
+        },
+        "sample": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AllocationSampleSummary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Aligned return sample metadata when `scheme == inverse_volatility`."
         },
         "weights_sum": {
           "description": "Sum of allocation weights.",
@@ -16,8 +56,48 @@
         }
       },
       "required": [
+        "requested_total_capital",
+        "rounded_total_capital",
+        "capital_decimal_places",
+        "rounding_rule",
         "weights_sum",
         "leverage"
+      ],
+      "type": "object"
+    },
+    "AllocationSampleSummary": {
+      "additionalProperties": false,
+      "description": "Summary of the aligned return sample published on `inverse_volatility` results.",
+      "properties": {
+        "currency": {
+          "description": "Reporting or return currency label.",
+          "type": "string"
+        },
+        "end_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Final valuation date in the aligned sample."
+        },
+        "observation_count": {
+          "description": "Number of aligned return intervals (`dates.len() - 1`).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "return_basis": {
+          "description": "Return convention and data source label.",
+          "type": "string"
+        },
+        "start_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "First valuation date in the aligned sample."
+        }
+      },
+      "required": [
+        "start_date",
+        "end_date",
+        "observation_count",
+        "return_basis",
+        "currency"
       ],
       "type": "object"
     },
@@ -31,44 +111,169 @@
         },
         {
           "const": "fixed",
-          "description": "Caller-supplied fixed weights.",
+          "description": "Caller-supplied exact fixed weights.",
           "type": "string"
         },
         {
           "const": "inverse_volatility",
-          "description": "Inverse sample-volatility weights from strategy returns.",
+          "description": "Inverse sample-volatility weights from aligned strategy returns.",
           "type": "string"
         },
         {
           "const": "risk_budget",
-          "description": "Long-only target risk contribution weights from covariance and budgets.",
+          "description": "Target risk-contribution weights from covariance and budgets.",
           "type": "string"
         }
       ]
     },
-    "StrategyAllocation": {
+    "DateWire": {
+      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
+      "format": "date",
+      "type": "string"
+    },
+    "DecimalWire": {
+      "description": "Exact decimal encoded only as a JSON string.\n\nRestoration routes through [`crate::decimal::parse_decimal`], the single\nexact text-admission rule: JSON numbers, malformed text and inexact values\nare rejected rather than rounded. Serialization writes canonical\nfixed-point text with trailing zeros removed and signed zero normalized\n(`\"1.5\"`, `\"0\"`), never scientific notation.",
+      "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
+      "type": "string"
+    },
+    "RiskBudgetDiagnostics": {
       "additionalProperties": false,
-      "description": "Per-strategy allocation output row.",
+      "description": "Risk-budget solver and convergence diagnostics published on `risk_budget` results.",
       "properties": {
-        "capital": {
-          "description": "Rounded capital allocation with the sign of total capital. Fractional\nminor units are assigned by largest remainder, breaking ties by input order.",
+        "active_count": {
+          "description": "Number of active sleeves with strictly positive risk budget.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "horizon": {
+          "description": "Covariance horizon/frequency label from the input provenance.",
+          "type": "string"
+        },
+        "max_relative_error": {
+          "description": "Maximum achieved relative risk-share error `max_i |rc_i / b_i - 1|` across active sleeves.",
           "format": "double",
           "type": "number"
         },
-        "id": {
-          "description": "Strategy identifier.",
-          "type": "string"
+        "max_sweeps": {
+          "description": "Configured maximum sweep count.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
         },
-        "risk_contribution": {
-          "description": "Risk contribution fraction, when covariance diagnostics are available.",
+        "portfolio_volatility": {
+          "description": "Portfolio volatility `sqrt(wᵀ Σ w)` when representable as finite binary64.",
           "format": "double",
           "type": [
             "number",
             "null"
           ]
         },
+        "risk_contributions_sum": {
+          "description": "Sum of achieved Euler risk contributions across all sleeves.",
+          "format": "double",
+          "type": "number"
+        },
+        "source": {
+          "description": "Covariance source label from the input provenance.",
+          "type": "string"
+        },
+        "sweeps": {
+          "description": "Actual cyclic coordinate-descent sweeps performed (`0` when initial point converges).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tolerance": {
+          "description": "Requested relative risk-share convergence tolerance.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "horizon",
+        "source",
+        "tolerance",
+        "max_sweeps",
+        "sweeps",
+        "active_count",
+        "max_relative_error",
+        "risk_contributions_sum"
+      ],
+      "type": "object"
+    },
+    "StrategyAllocation": {
+      "additionalProperties": false,
+      "description": "Per-strategy allocation output row.",
+      "properties": {
+        "capital": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Exact apportioned capital rounded at `capital_decimal_places`."
+        },
+        "capital_f64": {
+          "description": "Binary64 presentation view of `capital`.",
+          "format": "double",
+          "type": "number"
+        },
+        "exact_weight": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DecimalWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Exact decimal allocation weight when supplied under the `fixed` scheme."
+        },
+        "id": {
+          "description": "Strategy identifier.",
+          "type": "string"
+        },
+        "is_active": {
+          "description": "Whether the sleeve carries positive risk budget under `risk_budget`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "relative_risk_error": {
+          "description": "Relative risk-contribution error `rc_i / b_i - 1` for active `risk_budget` sleeves.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "risk_contribution": {
+          "description": "Achieved Euler risk-contribution share under `risk_budget`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "risk_contribution_residual": {
+          "description": "Absolute risk-contribution residual `rc_i - b_i` under `risk_budget`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "target_risk_budget": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DecimalWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Exact target risk-budget fraction under `risk_budget`."
+        },
         "volatility": {
-          "description": "Sample volatility used by inverse-volatility allocation, when applicable.",
+          "description": "Sample return standard deviation under `inverse_volatility`.",
           "format": "double",
           "type": [
             "number",
@@ -76,7 +281,7 @@
           ]
         },
         "weight": {
-          "description": "Fully invested allocation weight.",
+          "description": "Normalized portfolio allocation weight as finite binary64.",
           "format": "double",
           "type": "number"
         }
@@ -84,7 +289,8 @@
       "required": [
         "id",
         "weight",
-        "capital"
+        "capital",
+        "capital_f64"
       ],
       "type": "object"
     }
@@ -97,20 +303,33 @@
     {
       "allocations": [
         {
-          "capital": 7235196.33747,
+          "capital": "7235196.34",
+          "capital_f64": 7235196.34,
           "id": "carry",
           "volatility": 0.00597215762239,
           "weight": 0.723519633747
         },
         {
-          "capital": 2764803.66253,
+          "capital": "2764803.66",
+          "capital_f64": 2764803.66,
           "id": "trend",
           "volatility": 0.0156284996081,
           "weight": 0.276480366253
         }
       ],
       "diagnostics": {
+        "capital_decimal_places": 2,
         "leverage": 1.0,
+        "requested_total_capital": "10000000",
+        "rounded_total_capital": "10000000",
+        "rounding_rule": "half_to_even_largest_remainder_input_order",
+        "sample": {
+          "currency": "USD",
+          "end_date": "2025-01-05",
+          "observation_count": 4,
+          "return_basis": "daily_simple_total_return",
+          "start_date": "2025-01-01"
+        },
         "weights_sum": 1.0
       },
       "scheme": "inverse_volatility"
@@ -118,7 +337,7 @@
   ],
   "properties": {
     "allocations": {
-      "description": "Per-strategy allocation rows.",
+      "description": "Per-strategy allocation rows in input order.",
       "items": {
         "$ref": "#/$defs/StrategyAllocation"
       },
@@ -126,7 +345,7 @@
     },
     "diagnostics": {
       "$ref": "#/$defs/AllocationDiagnostics",
-      "description": "Portfolio-level diagnostics."
+      "description": "Portfolio-level allocation, rounding, and solver diagnostics."
     },
     "scheme": {
       "$ref": "#/$defs/AllocationScheme",

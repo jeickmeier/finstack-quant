@@ -6,7 +6,10 @@
 
 use crate::{check_names, check_workspace};
 use finstack_quant_core::math::{
-    special_functions::f_survival, stats::LeastSquares, summation::neumaier_sum,
+    linalg::ScaledFloat,
+    special_functions::f_survival,
+    stats::{DesignOptions, PreparedDesign},
+    summation::neumaier_sum,
 };
 use finstack_quant_core::{Error, Result};
 use nalgebra::{DMatrix, DVector, linalg::Schur};
@@ -327,16 +330,24 @@ fn estimate(x: &[f64], spec: &VarSpec, nobs: usize, tests: bool) -> Result<Reduc
     let design = lag_design(x, spec, nobs);
     let mut coefficients = Vec::with_capacity(k * terms);
     let mut innovations = vec![0.0; nobs * k];
-    let mut weights = Vec::new();
+    let prepared = PreparedDesign::new(
+        &design,
+        nobs,
+        width,
+        None,
+        DesignOptions::core_ols(spec.intercept),
+    )?;
+    // The derivative of the OLS coefficient vector with respect to its
+    // outcome is common to all equations with this lag design.
+    let weights = if tests && k > 1 {
+        prepared.coefficient_weights()?
+    } else {
+        Vec::new()
+    };
     let outcomes = &x[width..];
     for j in 0..k {
         let y: Vec<_> = outcomes.chunks_exact(k).map(|row| row[j]).collect();
-        let fit = LeastSquares::fit(&design, width, &y, spec.intercept, None)?;
-        // The derivative of the OLS coefficient vector with respect to its
-        // outcome is common to all equations with this lag design.
-        if tests && k > 1 && j == 0 {
-            weights = fit.coefficient_weights()?;
-        }
+        let fit = prepared.solve(&y)?;
         coefficients.extend_from_slice(fit.coefficients());
         for (row, &error) in innovations.chunks_exact_mut(k).zip(fit.residuals()) {
             row[j] = error;
@@ -427,9 +438,41 @@ fn dynamics_sum(terms: impl Iterator<Item = f64>) -> Result<f64> {
     neumaier_sum(terms).map_err(|error| Error::Internal(format!("VAR recursion failed: {error}")))
 }
 
+pub(crate) fn scaled_innovation_covariance(
+    u: &[f64],
+    k: usize,
+    scales: &[f64],
+) -> Result<Vec<f64>> {
+    let n = u.len() / k;
+    let mut covariance = vec![0.0; k * k];
+    for i in 0..k {
+        let scale_i = ScaledFloat::new(scales[i]);
+        for j in 0..=i {
+            let scale_j = ScaledFloat::new(scales[j]);
+            // Average in scaled units so summation does not overflow before
+            // the ML divisor is applied.
+            let cross = neumaier_sum(
+                u.chunks_exact(k)
+                    .map(|row| (row[i] / scales[i]) * (row[j] / scales[j])),
+            )? / n as f64;
+            let value = ScaledFloat::new(cross)
+                .mul_scaled(scale_i)
+                .mul_scaled(scale_j)
+                .to_f64()?;
+            if i == j && value == 0.0 {
+                return Err(Error::Internal(
+                    "VAR innovation variance underflowed".into(),
+                ));
+            }
+            covariance[i * k + j] = value;
+            covariance[j * k + i] = value;
+        }
+    }
+    Ok(covariance)
+}
+
 fn innovation_covariance(y: &[f64], u: &[f64], spec: &VarSpec) -> Result<Vec<f64>> {
     let k = spec.names.len();
-    let n = u.len() / k;
     let mut scales = vec![0.0_f64; k];
     for (j, scale) in scales.iter_mut().enumerate() {
         let origin = if spec.intercept { y[j] } else { 0.0 };
@@ -446,26 +489,7 @@ fn innovation_covariance(y: &[f64], u: &[f64], spec: &VarSpec) -> Result<Vec<f64
             return Err(singular());
         }
     }
-    let mut covariance = vec![0.0; k * k];
-    for i in 0..k {
-        for j in 0..=i {
-            // Average in scaled units so summation does not overflow before
-            // the ML divisor is applied.
-            let cross = neumaier_sum(
-                u.chunks_exact(k)
-                    .map(|row| (row[i] / scales[i]) * (row[j] / scales[j])),
-            )? / n as f64;
-            let value = finite(cross * scales[i].max(scales[j]) * scales[i].min(scales[j]))?;
-            if i == j && value == 0.0 {
-                return Err(Error::Internal(
-                    "VAR innovation variance underflowed".into(),
-                ));
-            }
-            covariance[i * k + j] = value;
-            covariance[j * k + i] = value;
-        }
-    }
-    Ok(covariance)
+    scaled_innovation_covariance(u, k, &scales)
 }
 
 /// Largest modulus of the eigenvalues of a fitted VAR companion.

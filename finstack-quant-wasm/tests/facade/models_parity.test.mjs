@@ -930,9 +930,9 @@ const CASES = {
       pca.componentsForThreshold(0.9),
       list(pca.scenario([1.0])),
       list(pca.applyScenario([0.03, 0.032, 0.036, 0.04], [1.0, -0.5])),
-      dtsm.YieldPca.fitYieldChanges(CHANGES).truncated(2).eigenvalues,
-      list(dtsm.YieldPca.fitYieldChanges(CHANGES).scenario([1.0, 0.0])),
-      list(dtsm.YieldPca.fitYieldChanges(CHANGES).cumulativeVariance),
+      dtsm.YieldPca.fitYieldChanges(CHANGES, TENORS).truncated(2).eigenvalues,
+      list(dtsm.YieldPca.fitYieldChanges(CHANGES, TENORS).scenario([1.0, 0.0])),
+      list(dtsm.YieldPca.fitYieldChanges(CHANGES, TENORS).cumulativeVariance),
     ];
   },
 

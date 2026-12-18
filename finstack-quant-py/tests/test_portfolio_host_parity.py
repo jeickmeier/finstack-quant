@@ -141,12 +141,17 @@ def _inputs() -> dict[str, Any]:
         ],
         "allocation_spec": {
             "scheme": "inverse_volatility",
-            "total_capital": 1_000_000.0,
+            "total_capital": "1000000",
+            "capital_decimal_places": 2,
             "strategies": [
-                {"id": "S1", "fixed_weight": None, "returns": [0.01, -0.02, 0.015, 0.005], "risk_budget": None},
-                {"id": "S2", "fixed_weight": None, "returns": [0.002, -0.001, 0.003, 0.001], "risk_budget": None},
+                {"id": "S1", "returns": [0.01, -0.02, 0.015, 0.005]},
+                {"id": "S2", "returns": [0.002, -0.001, 0.003, 0.001]},
             ],
-            "covariance": None,
+            "sample": {
+                "dates": ["2025-01-01", "2025-01-02", "2025-01-03", "2025-01-04", "2025-01-05"],
+                "return_basis": "daily_simple_total_return",
+                "currency": "USD",
+            },
         },
         "credit_model": {
             "schema": "finstack_quant.credit_factor_model/1",
@@ -269,7 +274,7 @@ def _compute(inputs: dict[str, Any]) -> dict[str, Any]:
         "builder_spec": json.loads(_built_portfolio(inputs).to_json()),
         "brinson_linked": json.loads(brinson_linked(inputs["brinson_periods"]).to_json()),
         "twrr_linked": [
-            json.loads(twrr_linked(inputs["twrr_returns"], horizon).to_json()) for horizon in inputs["twrr_horizons"]
+            json.loads(twrr_linked(inputs["twrr_returns"], grid).to_json()) for grid in inputs["twrr_date_grids"]
         ],
     }
 
@@ -428,7 +433,7 @@ def test_factor_model_handle_matches_the_shared_host_parity_fixture() -> None:
     what_if_schema = pa.schema([
         pa.field("factor_id", pa.string(), nullable=False),
         pa.field("absolute_change", pa.float64(), nullable=False),
-        pa.field("relative_change", pa.float64(), nullable=False),
+        pa.field("relative_change", pa.float64(), nullable=True),
     ])
     assert what_if_arrow.schema.equals(what_if_schema, check_metadata=True)
     _assert_close(what_if_arrow.to_pylist(), expected["position_what_if"]["delta"])

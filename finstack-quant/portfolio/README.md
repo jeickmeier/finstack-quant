@@ -3,7 +3,7 @@
 Positions, entities, and books; deterministic base-currency valuation and
 rollups with explicit FX; and the portfolio-level analytics that sit on top —
 attribution, factor risk, margin, optimization, scenario P&L, and
-historical replay.
+historical replay. Shared calculation ownership is indexed in [`ARCHITECTURE.md`](../../ARCHITECTURE.md#calculation-index).
 
 ## Where it sits
 

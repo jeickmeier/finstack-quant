@@ -9,35 +9,33 @@ use wasm_bindgen::prelude::*;
 /// Binds Rust `grid_attribution` (Dynkin, Hyman & Vankudre 1998, Appendix A):
 /// decomposes active return into a per-cell curve (positioning) effect, a
 /// within-cell sector allocation effect, and a security-selection residual
-/// per (cell, sector). Returns a structured `GridAttributionResult` object
-/// (`JSON.stringify` it to chain into `gridCarinoLink`) whose
-/// `total_curve`, `total_sector` and `total_selection` sum to
-/// `active_return` to floating-point precision for well-conditioned inputs;
-/// among accepted inputs, the reconciliation residual grows the closer any
-/// bucket's net weight sits to the near-zero-net-weight rejection boundary
-/// (see the Rust module docs for measured magnitudes).
-/// @param portfolio - Canonical JSON array of `GridPosition` objects (`cell`, `sector`, `weight`, `total_return`) for the portfolio side; weights must sum to 1.
-/// @param benchmark - Canonical JSON array of `GridPosition` objects for the benchmark side; same weight-sum requirement.
+/// per (cell, sector) in widened rational arithmetic.
+/// @param portfolio - Canonical JSON array of `GridPosition` objects (`cell`, `sector`, `weight`, `total_return`) with decimal-string weights summing exactly to `"1"`.
+/// @param benchmark - Canonical JSON array of `GridPosition` objects for the benchmark side; same exact weight-sum requirement.
+/// @param config - `GridAttributionConfig` (`start`, `end`, `currency`, `basis`) as a JS object or JSON string.
 ///
 /// # Errors
 ///
-/// Throws a JavaScript exception if either JSON input is malformed, a weight or
-/// return is non-finite, either side's weights do not sum to one, a cell or
-/// cell-sector bucket has a zero or near-zero net weight relative to gross
-/// weight, or the result cannot be converted to a JavaScript value.
-/// @returns Returns a plain structured JavaScript object; `JSON.stringify` it for a JSON string (integer-like map keys enumerate in numeric order, so it is not byte-identical to the Rust wire JSON).
+/// Throws a JavaScript exception if any input is malformed, dates or basis are
+/// invalid, a return is non-finite, weights do not sum to exact `"1"`, a
+/// bucket nets to zero or near zero relative to gross weight, or outputs fail bounds.
+/// @returns Returns a plain structured JavaScript object (`GridAttributionResult`).
 #[wasm_bindgen(js_name = gridAttribution, unchecked_return_type = "GridAttributionResult")]
 pub fn grid_attribution(
     #[wasm_bindgen(unchecked_param_type = "JsonInput")] portfolio: JsValue,
     #[wasm_bindgen(unchecked_param_type = "JsonInput")] benchmark: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "JsonInput")] config: JsValue,
 ) -> Result<JsValue, JsValue> {
     let portfolio: Vec<finstack_quant_portfolio::grid_attribution::GridPosition> =
         from_js_json(&portfolio, "portfolio")?;
     let benchmark: Vec<finstack_quant_portfolio::grid_attribution::GridPosition> =
         from_js_json(&benchmark, "benchmark")?;
-    let result =
-        finstack_quant_portfolio::grid_attribution::grid_attribution(&portfolio, &benchmark)
-            .map_err(to_js_err)?;
+    let config: finstack_quant_portfolio::grid_attribution::GridAttributionConfig =
+        from_js_json(&config, "config")?;
+    let result = finstack_quant_portfolio::grid_attribution::grid_attribution(
+        &portfolio, &benchmark, &config,
+    )
+    .map_err(to_js_err)?;
     to_js_value(&result)
 }
 

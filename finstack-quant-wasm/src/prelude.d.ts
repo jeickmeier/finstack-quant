@@ -412,7 +412,6 @@ export type {
   LinearSpec,
   LogitFit,
   LogitSpec,
-  MarkovFit,
   MeanReversion,
   MetricSpec,
   MetricTest,

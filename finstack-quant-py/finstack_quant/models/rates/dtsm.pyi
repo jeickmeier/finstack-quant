@@ -1411,33 +1411,36 @@ class YieldPca(_FactoryOnly):
         ...
 
     @classmethod
-    def fit_yield_changes(cls, yield_changes: Sequence[Sequence[float]]) -> YieldPca:
-        """Fit PCA to already-differenced yields.
-
-        The result carries a synthetic tenor grid ``1.0, 2.0, ..., N`` because
-        yield changes do not identify the maturities.
+    def fit_yield_changes(
+        cls,
+        yield_changes: Sequence[Sequence[float]],
+        tenors: Sequence[float],
+    ) -> YieldPca:
+        """Fit PCA to already-differenced yields on a declared tenor grid.
 
         Parameters
         ----------
         yield_changes : Sequence[Sequence[float]]
             ``yield_changes[t][tenor]`` in decimal units.
+        tenors : Sequence[float]
+            Strictly ascending positive maturities in years aligned with each column of ``yield_changes``.
 
         Returns
         -------
         YieldPca
-            Fitted decomposition with placeholder tenors.
+            Fitted decomposition carrying the declared tenors.
 
         Raises
         ------
         ValueError
-            For empty/ragged rows, fewer than two rows or tenors, or a
-            degenerate covariance matrix.
+            For empty/ragged rows, fewer than two rows or tenors, invalid or
+            misaligned ``tenors``, or a degenerate covariance matrix.
 
         Examples
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPca
-        >>> YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]]).tenors
-        [1.0, 2.0]
+        >>> YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0]).tenors
+        [1.0, 5.0]
         """
         ...
 
@@ -1514,7 +1517,7 @@ class YieldPca(_FactoryOnly):
         Returns
         -------
         list[float]
-            Tenors in years, or the synthetic sequence ``1..N`` when the fit was run through :meth:`fit_yield_changes`, which takes no tenor grid.
+            Strictly ascending positive maturities in years aligned with each loading row.
 
         Notes
         -----
@@ -1570,6 +1573,38 @@ class YieldPca(_FactoryOnly):
         """
         ...
 
+    @property
+    def mean_origin(self) -> list[float]:
+        """
+        Shifted centering origins in decimal yield units.
+
+        Returns
+        -------
+        list[float]
+            Anchor value per tenor used with :attr:`mean_offset` to avoid collapsing the true mean.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def mean_offset(self) -> list[float]:
+        """
+        Centered mean offsets relative to :attr:`mean_origin` in decimal yield units.
+
+        Returns
+        -------
+        list[float]
+            Signed offset per tenor such that the mean equals ``mean_origin + mean_offset``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
     def loading(self, k: int) -> list[float]:
         """Return the loading vector of component ``k``.
 
@@ -1591,7 +1626,7 @@ class YieldPca(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPca
-        >>> len(YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]]).loading(0))
+        >>> len(YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0]).loading(0))
         2
         """
         ...
@@ -1619,9 +1654,9 @@ class YieldPca(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPca
-        >>> YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]]).components_for_threshold(
-        ...     1.0
-        ... ) >= 1
+        >>> YieldPca.fit_yield_changes(
+        ...     [[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0]
+        ... ).components_for_threshold(1.0) >= 1
         True
         """
         ...
@@ -1650,7 +1685,7 @@ class YieldPca(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPca
-        >>> len(YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]]).scenario([2.0]))
+        >>> len(YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0]).scenario([2.0]))
         2
         """
         ...
@@ -1681,7 +1716,7 @@ class YieldPca(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPca
-        >>> pca = YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]])
+        >>> pca = YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0])
         >>> pca.apply_scenario([0.02, 0.03], [0.0]) == [0.02, 0.03]
         True
         """
@@ -1708,7 +1743,7 @@ class YieldPca(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPca
-        >>> len(YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]]).reconstruct(1))
+        >>> len(YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0]).reconstruct(1))
         3
         """
         ...
@@ -1734,7 +1769,9 @@ class YieldPca(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPca
-        >>> YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]]).truncated(1).num_components
+        >>> YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0]).truncated(
+        ...     1
+        ... ).num_components
         1
         """
         ...
@@ -1772,7 +1809,9 @@ class YieldPca(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPca
-        >>> YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]]).to_pandas().columns.tolist()
+        >>> YieldPca.fit_yield_changes(
+        ...     [[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0]
+        ... ).to_pandas().columns.tolist()
         ['PC1', 'PC2']
         """
         ...
@@ -1831,7 +1870,7 @@ class YieldPca(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPca
-        >>> pca = YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]])
+        >>> pca = YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0])
         >>> YieldPca.from_json(pca.to_json()).num_components == pca.num_components
         True
         """
@@ -1860,9 +1899,9 @@ class YieldPca(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPca
-        >>> pca = YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]])
+        >>> pca = YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0])
         >>> YieldPca.from_json(pca.to_json()).tenors
-        [1.0, 2.0]
+        [1.0, 5.0]
         """
         ...
 
@@ -1888,16 +1927,15 @@ class YieldPcaView(_FactoryOnly):
 
     ``explained_variance_ratio`` is the per-component variance share (the
     ``variance_explained`` accessor on :class:`YieldPca`); ``cumulative_variance``
-    accumulates it. ``tenors`` are placeholders ``1..N`` when the fit came from
-    yield changes rather than a dated panel.
+    accumulates it.
 
     Examples
     --------
     >>> from finstack_quant.models.rates.dtsm import YieldPca
     >>> changes = [[0.001, 0.002, 0.003], [0.002, 0.001, 0.002], [-0.001, 0.0, 0.001]]
-    >>> view = YieldPca.fit_yield_changes(changes).truncated(2)
+    >>> view = YieldPca.fit_yield_changes(changes, [1.0, 2.0, 5.0]).truncated(2)
     >>> (view.num_components, len(view.explained_variance_ratio), view.tenors)
-    (2, 2, [1.0, 2.0, 3.0])
+    (2, 2, [1.0, 2.0, 5.0])
     """
 
     @property
@@ -2013,6 +2051,38 @@ class YieldPcaView(_FactoryOnly):
         ...
 
     @property
+    def mean_origin(self) -> list[float]:
+        """
+        Shifted centering origins in decimal yield units.
+
+        Returns
+        -------
+        list[float]
+            Anchor value per tenor paired with :attr:`mean_offset`.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def mean_offset(self) -> list[float]:
+        """
+        Centered mean offsets relative to :attr:`mean_origin` in decimal yield units.
+
+        Returns
+        -------
+        list[float]
+            Signed offset per tenor paired with :attr:`mean_origin`.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
     def tenors(self) -> list[float]:
         """
         Tenor labels for the loading rows of this view.
@@ -2077,7 +2147,7 @@ class YieldPcaView(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPca
-        >>> view = YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]]).truncated(1)
+        >>> view = YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0]).truncated(1)
         >>> view.to_pandas().shape
         (2, 1)
         """
@@ -2136,7 +2206,7 @@ class YieldPcaView(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPca
-        >>> view = YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]]).truncated(1)
+        >>> view = YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0]).truncated(1)
         >>> view.to_scores_table().to_pandas().shape
         (3, 1)
         """
@@ -2158,7 +2228,7 @@ class YieldPcaView(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPca, YieldPcaView
-        >>> view = YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]]).truncated(1)
+        >>> view = YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0]).truncated(1)
         >>> YieldPcaView.from_json(view.to_json()) == view
         True
         """
@@ -2187,7 +2257,7 @@ class YieldPcaView(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPca, YieldPcaView
-        >>> view = YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]]).truncated(1)
+        >>> view = YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0]).truncated(1)
         >>> YieldPcaView.from_json(view.to_json()).num_components
         1
         """

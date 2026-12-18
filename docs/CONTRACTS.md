@@ -178,7 +178,7 @@ interval consult `unbounded` to distinguish this from a failed calculation.
 | `fama_macbeth` | `famaMacbeth` | `forward_returns`, `fama_mac_beth_spec` | `fama_mac_beth_fit` |
 | `arch_lm` | `archLm` | `arch_lm_spec` | `arch_lm_test` |
 | `distribution_fit` | `distributionFit` | `distribution_spec` | `distribution_fit` |
-| `markov_switching` | `markovSwitching` | Observations alone | `markov_fit` |
+| `regime` | `regime` | `regime_spec` | `regime_fit` |
 | `garch` | `garch` | `garch_spec` | `garch_fit` |
 | `volatility_forecast` | `volatilityForecast` | `garch_fit`, `volatility_spec` | `volatility_forecast` |
 | `risk_backtest` | `riskBacktest` | `risk_spec` | `risk_backtest` |

@@ -159,6 +159,118 @@ macro_rules! solve_small_r_svd {
     }};
 }
 
+/// Extract the `k × k` upper-triangular factor `R` and top-`k` rotated RHS `c1`
+/// from a column-major `[X | y]` buffer reduced by [`reduce_thin_qr_in_place`].
+pub(crate) fn extract_upper_triangular_and_rhs(
+    scratch: &[f64],
+    n: usize,
+    k: usize,
+) -> Result<(DMatrix<f64>, DVector<f64>)> {
+    let mut r_mat = DMatrix::<f64>::zeros(k, k);
+    for c in 0..k {
+        let col = &scratch[c * n..(c + 1) * n];
+        for r in 0..=c {
+            let v = col[r];
+            if !v.is_finite() {
+                return Err(svd_failed_err());
+            }
+            r_mat[(r, c)] = v;
+        }
+    }
+    let rhs_col = &scratch[k * n..(k + 1) * n];
+    let mut c1 = DVector::<f64>::zeros(k);
+    for r in 0..k {
+        let v = rhs_col[r];
+        if !v.is_finite() {
+            return Err(svd_failed_err());
+        }
+        c1[r] = v;
+    }
+    Ok((r_mat, c1))
+}
+
+/// Apply Chan's in-place thin Householder QR reduction `Q^T [X | y] = [R | c1; 0 | c2]`
+/// directly on a column-major `n × (k + 1)` augmented buffer without allocating `Q`.
+pub(crate) fn reduce_thin_qr_in_place(scratch: &mut [f64], n: usize, k: usize) -> Result<()> {
+    if k == 0 || n < k || scratch.len() != n * (k + 1) {
+        return Err(svd_failed_err());
+    }
+    for j in 0..k {
+        let col_start = j * n;
+        let tail_start = col_start + j + 1;
+        let col_end = col_start + n;
+        if tail_start == col_end {
+            continue;
+        }
+
+        let alpha = scratch[col_start + j];
+        let tail_sq = dot_product(&scratch[tail_start..col_end], &scratch[tail_start..col_end]);
+        let norm_sq = alpha * alpha + tail_sq;
+        let fast_ok = norm_sq.is_finite() && norm_sq > 1.0e-200;
+
+        let (col_j, remaining) = scratch[col_start..].split_at_mut(n);
+        let (diag_slot, tail) = col_j[j..n].split_at_mut(1);
+        let tau = if fast_ok {
+            if tail_sq == 0.0 {
+                continue;
+            }
+            let norm = norm_sq.sqrt();
+            let beta = if alpha >= 0.0 { -norm } else { norm };
+            let v0 = alpha - beta;
+            let inv_v0 = 1.0 / v0;
+            for v in tail.iter_mut() {
+                *v *= inv_v0;
+            }
+            diag_slot[0] = beta;
+            -v0 / beta
+        } else {
+            if !alpha.is_finite() {
+                return Err(svd_failed_err());
+            }
+            let mut tail_max = 0.0_f64;
+            for &v in tail.iter() {
+                if !v.is_finite() {
+                    return Err(svd_failed_err());
+                }
+                tail_max = tail_max.max(v.abs());
+            }
+            if tail_max == 0.0 {
+                continue;
+            }
+            let max_abs = alpha.abs().max(tail_max);
+            let s_alpha = alpha / max_abs;
+            let mut s_tail_sq = 0.0_f64;
+            for &v in tail.iter() {
+                let s = v / max_abs;
+                s_tail_sq += s * s;
+            }
+            let s_norm = (s_alpha * s_alpha + s_tail_sq).sqrt();
+            let s_beta = if s_alpha >= 0.0 { -s_norm } else { s_norm };
+            let beta = s_beta * max_abs;
+            if !beta.is_finite() {
+                return Err(svd_failed_err());
+            }
+            let s_v0 = s_alpha - s_beta;
+            for v in tail.iter_mut() {
+                *v = (*v / max_abs) / s_v0;
+            }
+            diag_slot[0] = beta;
+            -s_v0 / s_beta
+        };
+
+        for col in remaining.chunks_exact_mut(n) {
+            let (c0, c_tail) = col[j..n].split_at_mut(1);
+            let dot = c0[0] + dot_product(tail, c_tail);
+            let factor = tau * dot;
+            c0[0] -= factor;
+            for (&u_i, c_i) in tail.iter().zip(c_tail.iter_mut()) {
+                *c_i -= factor * u_i;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Dynamic `k × k` SVD fallback for `k > 6`.
 fn solve_dynamic_r_svd(
     scratch: &[f64],
@@ -167,30 +279,9 @@ fn solve_dynamic_r_svd(
     x_pow512: i32,
     y_pow512: i32,
 ) -> Result<Vec<f64>> {
-    let mut r_mat = DMatrix::<f64>::zeros(k, k);
-    let mut r_max = 0.0_f64;
-    for c in 0..k {
-        let col = &scratch[c * n..(c + 1) * n];
-        for r in 0..=c {
-            let v = col[r];
-            if !v.is_finite() {
-                return Err(svd_failed_err());
-            }
-            r_max = r_max.max(v.abs());
-            r_mat[(r, c)] = v;
-        }
-    }
-    let rhs_col = &scratch[k * n..(k + 1) * n];
-    let mut c1 = DVector::<f64>::zeros(k);
-    let mut c1_max = 0.0_f64;
-    for r in 0..k {
-        let v = rhs_col[r];
-        if !v.is_finite() {
-            return Err(svd_failed_err());
-        }
-        c1_max = c1_max.max(v.abs());
-        c1[r] = v;
-    }
+    let (mut r_mat, mut c1) = extract_upper_triangular_and_rhs(scratch, n, k)?;
+    let r_max = max_abs_or_nonfinite(r_mat.as_slice());
+    let c1_max = max_abs_or_nonfinite(c1.as_slice());
 
     let r_pow512 = if needs_extreme_rescale(r_max) {
         rescale_power_of_two(r_mat.as_mut_slice(), r_max)
@@ -287,85 +378,8 @@ pub(crate) fn solve_least_squares_with_scratch(
     };
 
     // In-place thin Householder QR: Q^T [X | y] = [R | c1; 0 | c2] without
-    // materializing Q. Preserves Σ(R) = Σ(X), V(R) = V(X), and U^T y = U_R^T c1.
-    // Pre-scaling X and y above makes extreme-scale handling column-order
-    // invariant while keeping the per-column scaled Householder fallback as
-    // defense-in-depth for mixed-magnitude columns.
-    for j in 0..k {
-        let col_start = j * n;
-        let tail_start = col_start + j + 1;
-        let col_end = col_start + n;
-        if tail_start == col_end {
-            continue;
-        }
-
-        let alpha = scratch[col_start + j];
-        let tail_sq = dot_product(&scratch[tail_start..col_end], &scratch[tail_start..col_end]);
-        let norm_sq = alpha * alpha + tail_sq;
-        let fast_ok = norm_sq.is_finite() && norm_sq > 1.0e-200;
-
-        let (col_j, remaining) = scratch[col_start..].split_at_mut(n);
-        let (diag_slot, tail) = col_j[j..n].split_at_mut(1);
-        let tau = if fast_ok {
-            if tail_sq == 0.0 {
-                continue;
-            }
-            let norm = norm_sq.sqrt();
-            let beta = if alpha >= 0.0 { -norm } else { norm };
-            let v0 = alpha - beta;
-            let inv_v0 = 1.0 / v0;
-            for v in tail.iter_mut() {
-                *v *= inv_v0;
-            }
-            diag_slot[0] = beta;
-            -v0 / beta
-        } else {
-            // Overflow / underflow / subnormal / non-finite cold fallback.
-            if !alpha.is_finite() {
-                return Err(svd_failed_err());
-            }
-            let mut tail_max = 0.0_f64;
-            for &v in tail.iter() {
-                if !v.is_finite() {
-                    return Err(svd_failed_err());
-                }
-                tail_max = tail_max.max(v.abs());
-            }
-            if tail_max == 0.0 {
-                continue;
-            }
-            let max_abs = alpha.abs().max(tail_max);
-            let s_alpha = alpha / max_abs;
-            let mut s_tail_sq = 0.0_f64;
-            for &v in tail.iter() {
-                let s = v / max_abs;
-                s_tail_sq += s * s;
-            }
-            let s_norm = (s_alpha * s_alpha + s_tail_sq).sqrt();
-            let s_beta = if s_alpha >= 0.0 { -s_norm } else { s_norm };
-            let beta = s_beta * max_abs;
-            if !beta.is_finite() {
-                return Err(svd_failed_err());
-            }
-            let s_v0 = s_alpha - s_beta;
-            for v in tail.iter_mut() {
-                *v = (*v / max_abs) / s_v0;
-            }
-            diag_slot[0] = beta;
-            -s_v0 / s_beta
-        };
-
-        // Apply H_j = I - tau * u * u^T (with u_0 = 1, u_1.. = tail) to columns j+1..k and rhs.
-        for col in remaining.chunks_exact_mut(n) {
-            let (c0, c_tail) = col[j..n].split_at_mut(1);
-            let dot = c0[0] + dot_product(tail, c_tail);
-            let factor = tau * dot;
-            c0[0] -= factor;
-            for (&u_i, c_i) in tail.iter().zip(c_tail.iter_mut()) {
-                *c_i -= factor * u_i;
-            }
-        }
-    }
+    // materializing Q.
+    reduce_thin_qr_in_place(scratch, n, k)?;
 
     match k {
         1 => solve_small_r_svd!(1, scratch, n, x_pow512, y_pow512),
@@ -712,5 +726,45 @@ mod tests {
         let b_y_ext = solve_least_squares(&d_unit, &y_extreme, 3, 2).expect("extreme y");
         assert!((b_y_ext[0] - 2e307).abs() < 1e295, "beta={b_y_ext:?}");
         assert!((b_y_ext[1] - 3e307).abs() < 1e295, "beta={b_y_ext:?}");
+    }
+
+    #[test]
+    fn shared_thin_qr_matches_direct_svd_across_tall_and_rank_deficient_designs() {
+        // Tall full-rank 8x3 design.
+        let n = 8;
+        let k = 3;
+        let mut design = Vec::with_capacity(n * k);
+        let mut y = Vec::with_capacity(n);
+        for i in 0..n {
+            let x = (i as f64 + 1.0) * 0.25;
+            design.extend_from_slice(&[1.0, x, x * x]);
+            y.push(2.0 - 0.5 * x + 1.5 * x * x + if i % 2 == 0 { 0.01 } else { -0.01 });
+        }
+        let beta_qr = solve_least_squares(&design, &y, n, k).unwrap();
+        let mat = DMatrix::from_row_slice(n, k, &design);
+        let rhs = DVector::from_column_slice(&y);
+        let svd = mat.try_svd(true, true, f64::EPSILON, 1000).unwrap();
+        let cutoff = svd.singular_values.amax() * f64::EPSILON * n.max(k) as f64;
+        let beta_svd = svd.solve(&rhs, cutoff).unwrap();
+        for (a, b) in beta_qr.iter().zip(beta_svd.iter()) {
+            assert!((a - b).abs() < 1e-12, "qr={a} vs svd={b}");
+        }
+
+        // Exact rank-deficient 5x3 design (col 2 = 2 * col 1).
+        let rank_def = vec![
+            1.0, 1.0, 2.0, 1.0, 2.0, 4.0, 1.0, 3.0, 6.0, 1.0, 4.0, 8.0, 1.0, 5.0, 10.0,
+        ];
+        let y_def = vec![3.0, 5.0, 7.0, 9.0, 11.0];
+        let beta_qr_def = solve_least_squares(&rank_def, &y_def, 5, 3).unwrap();
+        let svd_def = DMatrix::from_row_slice(5, 3, &rank_def)
+            .try_svd(true, true, f64::EPSILON, 1000)
+            .unwrap();
+        let cutoff_def = svd_def.singular_values.amax() * f64::EPSILON * 5.0;
+        let beta_svd_def = svd_def
+            .solve(&DVector::from_column_slice(&y_def), cutoff_def)
+            .unwrap();
+        for (a, b) in beta_qr_def.iter().zip(beta_svd_def.iter()) {
+            assert!((a - b).abs() < 1e-12, "qr_def={a} vs svd_def={b}");
+        }
     }
 }

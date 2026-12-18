@@ -240,8 +240,8 @@ impl RollingMoments {
     }
 
     #[inline]
-    fn sd_with(&self, sqrt_inv_denom: f64) -> f64 {
-        self.scale * self.m2.sqrt() * sqrt_inv_denom
+    fn scaled_sd_with(&self, multiplier: f64) -> f64 {
+        self.scale * (self.m2.sqrt() * multiplier)
     }
 }
 
@@ -306,14 +306,25 @@ pub(crate) fn rolling_volatility(
     } else {
         1.0
     };
+    let mul = sqrt_inv_denom * sqrt_ann;
     moment_series(
         returns,
         dates,
         window,
         RollingMetric::Volatility,
         |values, state| {
-            let value = state.sd_with(sqrt_inv_denom) * sqrt_ann;
-            if !state.valid() || !value.is_finite() || (value == 0.0 && state.scale > 0.0) {
+            let scale_ok = state.scale == 0.0 || state.scale.is_normal();
+            let value = if scale_ok {
+                state.scaled_sd_with(mul)
+            } else {
+                0.0
+            };
+            if !state.valid()
+                || !scale_ok
+                || !value.is_finite()
+                || (value == 0.0 && state.scale > 0.0)
+                || (value != 0.0 && !value.is_normal())
+            {
                 super::return_based::volatility(values, ann_factor)
             } else {
                 Ok(value)
@@ -699,17 +710,20 @@ pub(crate) fn rolling_sortino(
     Ok(output)
 }
 
-fn log_sum(window: &[f64]) -> Result<(NeumaierAccumulator, usize)> {
+fn log_sum(window: &[f64]) -> Result<(NeumaierAccumulator, usize, f64)> {
     let mut sum = NeumaierAccumulator::new();
     let mut terminals = 0;
+    let mut abs_sum = 0.0_f64;
     for &value in window {
         if value <= -1.0 {
             terminals += 1;
         } else {
-            sum.add(value.ln_1p())?;
+            let lg = value.ln_1p();
+            abs_sum += lg.abs();
+            sum.add(lg)?;
         }
     }
-    Ok((sum, terminals))
+    Ok((sum, terminals, abs_sum))
 }
 
 /// Compounded return from each trailing window's own unit baseline.
@@ -723,9 +737,10 @@ pub(crate) fn rolling_returns(
         return Ok(DatedSeries::with_capacity(RollingMetric::Return, 0));
     }
     let mut output = DatedSeries::with_capacity(RollingMetric::Return, returns.len() - window + 1);
-    let (mut state, mut terminals) = log_sum(&returns[..window])?;
+    let (mut state, mut terminals, mut abs_sum) = log_sum(&returns[..window])?;
     let mut slides = 0;
     for end in window..=returns.len() {
+        let current = &returns[end - window..end];
         if end > window {
             let incoming = returns[end - 1];
             let outgoing = returns[end - window - 1];
@@ -733,7 +748,9 @@ pub(crate) fn rolling_returns(
             if incoming <= -1.0 {
                 terminals += 1;
             } else {
-                add_err |= state.add(incoming.ln_1p()).is_err();
+                let lg = incoming.ln_1p();
+                abs_sum += lg.abs();
+                add_err |= state.add(lg).is_err();
             }
             if outgoing <= -1.0 {
                 terminals -= 1;
@@ -742,17 +759,28 @@ pub(crate) fn rolling_returns(
             }
             slides += 1;
             if add_err
+                || !abs_sum.is_finite()
                 || state.get_total().map_or(true, |v| !v.is_finite())
                 || slides >= ROLLING_KERNEL_RECOMPUTE_INTERVAL
             {
-                (state, terminals) = log_sum(&returns[end - window..end])?;
+                (state, terminals, abs_sum) = log_sum(current)?;
                 slides = 0;
             }
         }
         let value = if terminals > 0 {
             -1.0
         } else {
-            crate::returns::finite_result(state.get_total()?.exp_m1(), "rolling compounded return")?
+            let total_log = state.get_total()?;
+            if total_log.abs() <= 1e-4 * abs_sum || total_log == 0.0 && abs_sum > 0.0 {
+                finstack_quant_core::math::growth::compound_total(current)?.unwrap_or(-1.0)
+            } else {
+                let candidate = total_log.exp_m1();
+                if !candidate.is_finite() || candidate <= -1.0 {
+                    finstack_quant_core::math::growth::compound_total(current)?.unwrap_or(-1.0)
+                } else {
+                    candidate
+                }
+            }
         };
         output.values.push(value);
         output.dates.push(dates[end - 1]);
@@ -875,5 +903,21 @@ mod tests {
         let json = serde_json::json!({"values":["inf","-inf"],"dates":["2025-01-01","2025-01-02"],"value_column":"sortino"});
         let restored: DatedSeries = serde_json::from_value(json).expect("infinite ratios");
         assert_eq!(restored.values, [f64::INFINITY, f64::NEG_INFINITY]);
+    }
+
+    #[test]
+    fn subnormal_rolling_volatility_and_opposing_rolling_returns_match_scalar() {
+        let u = f64::from_bits(1);
+        let d = dates(3);
+        let vol = rolling_volatility(&[0.0, u, 0.0], &d, 2, 252.0).expect("subnormal vol");
+        assert_eq!(vol.values, vec![f64::from_bits(11), f64::from_bits(11)]);
+        assert_eq!(
+            vol.values[0],
+            super::super::return_based::volatility(&[0.0, u], 252.0).expect("scalar subnormal vol")
+        );
+
+        let cancel = [-0.1, 0.11111111111111112, 1e-17];
+        let ret = rolling_returns(&cancel, &d, 2).expect("rolling cancel");
+        assert!((ret.values[0] - 7.709882115452477e-19).abs() < 1e-32);
     }
 }

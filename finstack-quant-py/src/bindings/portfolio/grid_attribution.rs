@@ -46,6 +46,7 @@ serde_getters!(
         module = "finstack_quant.portfolio._grid_attribution"
     ) | s
         | {
+            source = &s.inner.source;
             curve_effects = &s.inner.curve_effects;
             sector_effects = &s.inner.sector_effects;
         }
@@ -94,6 +95,7 @@ wire_methods!(
 py_getters!(PyGridCarinoLinkedResult("GridCarinoLinkedResult", module = "finstack_quant.portfolio._grid_attribution") |s| {
     portfolio_return_compounded -> f64 = s.inner.portfolio_return_compounded;
     benchmark_return_compounded -> f64 = s.inner.benchmark_return_compounded;
+    active_return_compounded -> f64 = s.inner.active_return_compounded;
     linked_curve -> f64 = s.inner.linked_curve;
     linked_sector -> f64 = s.inner.linked_sector;
     linked_selection -> f64 = s.inner.linked_selection;
@@ -124,20 +126,25 @@ tabular_methods!(
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._grid_attribution", "grid_attribution")]
 #[pyfunction]
-#[pyo3(text_signature = "(portfolio, benchmark)")]
+#[pyo3(text_signature = "(portfolio, benchmark, config)")]
 fn grid_attribution(
     py: Python<'_>,
     portfolio: &Bound<'_, PyAny>,
     benchmark: &Bound<'_, PyAny>,
+    config: &Bound<'_, PyAny>,
 ) -> PyResult<PyGridAttributionResult> {
     let portfolio: Vec<finstack_quant_portfolio::grid_attribution::GridPosition> =
         extract_records(py, portfolio, "portfolio")?;
     let benchmark: Vec<finstack_quant_portfolio::grid_attribution::GridPosition> =
         extract_records(py, benchmark, "benchmark")?;
+    let config: finstack_quant_portfolio::grid_attribution::GridAttributionConfig =
+        crate::bindings::json_bridge::py_to_serde(py, config, "config")?;
     Ok(PyGridAttributionResult {
         inner: py.detach(move || {
-            finstack_quant_portfolio::grid_attribution::grid_attribution(&portfolio, &benchmark)
-                .map_err(portfolio_to_py)
+            finstack_quant_portfolio::grid_attribution::grid_attribution(
+                &portfolio, &benchmark, &config,
+            )
+            .map_err(portfolio_to_py)
         })?,
     })
 }

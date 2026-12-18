@@ -363,12 +363,14 @@ fn test_taylor_method_matches_full_revaluation_small_shifts() -> Result<()> {
         None,
     )?;
 
+    let taylor_var = taylor.var.expect("taylor var");
+    let full_var = full.var.expect("full var");
     assert!(
-        taylor.var < 0.0,
+        taylor_var < 0.0,
         "Taylor VaR should be negative (losses-negative convention)"
     );
-    let diff = (taylor.var - full.var).abs();
-    let rel = diff / full.var.abs().max(1.0);
+    let diff = (taylor_var - full_var).abs();
+    let rel = diff / full_var.abs().max(1.0);
     assert!(
         rel < 0.15,
         "Taylor VaR should be close to full revaluation (diff: {:.4}%)",
@@ -512,14 +514,13 @@ fn test_var_calculation_simple_bond() -> Result<()> {
 
     // Verify results
     assert_eq!(result.num_scenarios, 3);
+    let var = result.var.expect("result var");
+    let es = result.expected_shortfall.expect("result es");
     assert!(
-        result.var < 0.0,
+        var < 0.0,
         "VaR should be negative (losses-negative convention)"
     );
-    assert!(
-        result.expected_shortfall <= result.var,
-        "ES should be >= VaR"
-    );
+    assert!(es <= var, "ES should be >= VaR");
 
     // P&L distribution should have 3 values
     assert_eq!(result.pnl_distribution.len(), 3);
@@ -596,7 +597,9 @@ fn test_portfolio_var_with_diversification() -> Result<()> {
         PricingDispatch::InstrumentDefault,
         None,
     )?;
-    let sum_individual_vars = var1.var.abs() + var2.var.abs();
+    let v1 = var1.var.expect("var1");
+    let v2 = var2.var.expect("var2");
+    let sum_individual_vars = v1.abs() + v2.abs();
 
     // Calculate portfolio VaR
     let instruments: Vec<&dyn Instrument> = vec![&bond1, &bond2];
@@ -609,29 +612,30 @@ fn test_portfolio_var_with_diversification() -> Result<()> {
         PricingDispatch::InstrumentDefault,
         None,
     )?;
+    let pv = portfolio_var.var.expect("portfolio_var");
 
     // Verify portfolio VaR <= sum of individual VaRs
     // With only a few scenarios and both bonds having similar rate sensitivity,
     // we might not see diversification benefit in this simple test
     assert!(
-        portfolio_var.var.abs() <= sum_individual_vars + 0.01, // Allow small numerical tolerance
+        pv.abs() <= sum_individual_vars + 0.01, // Allow small numerical tolerance
         "Portfolio VaR ({}) should be <= sum of individual VaRs ({})",
-        portfolio_var.var.abs(),
+        pv.abs(),
         sum_individual_vars
     );
 
     // Calculate diversification benefit (may be zero or small with limited scenarios)
-    let diversification_benefit = sum_individual_vars - portfolio_var.var.abs();
+    let diversification_benefit = sum_individual_vars - pv.abs();
     assert!(
         diversification_benefit >= -0.01, // Allow small numerical t olerance
         "Diversification benefit should be non-negative, got {}",
         diversification_benefit
     );
 
-    println!("Individual VaR 1: ${:.2}", var1.var);
-    println!("Individual VaR 2: ${:.2}", var2.var);
+    println!("Individual VaR 1: ${:.2}", v1);
+    println!("Individual VaR 2: ${:.2}", v2);
     println!("Sum of individual VaRs: ${:.2}", sum_individual_vars);
-    println!("Portfolio VaR: ${:.2}", portfolio_var.var.abs());
+    println!("Portfolio VaR: ${:.2}", pv.abs());
     println!("Diversification benefit: ${:.2}", diversification_benefit);
 
     Ok(())

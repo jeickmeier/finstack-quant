@@ -164,8 +164,8 @@ pub use solver::config::SolverConfig;
 
 /// Calibration diagnostics and results.
 pub use report::{
-    CalibrationDiagnostics, CalibrationReport, FittedSlice, FittedSliceParameters, QuoteQuality,
-    ResidualUnits, SolverMethod,
+    CalibrationDiagnostics, CalibrationReport, DiagnosticUnavailableReason, FittedSlice,
+    FittedSliceParameters, QuoteQuality, ResidualUnits, SolverMethod,
 };
 
 /// Calibration methodology identifiers recorded in audit reports.

@@ -15,6 +15,7 @@ use finstack_quant_models::{
     capture::{
         CaptureBudget, CapturedCashflow, CapturedPath, PathRecorder, PathRequest, PricingEvent,
     },
+    monte_carlo::estimate::independent_estimator_stats,
     monte_carlo::results::RunMetadata,
 };
 use smallvec::SmallVec;
@@ -1074,16 +1075,9 @@ impl MertonMcEngine {
         let clean_price_pct = dirty_price_pct - terms.accrued / notional * 100.0;
         let std_dev = stats::std_dev(&path_pvs)?.ok_or_else(missing_sample)?;
         let path_pv_dispersion_fraction = std_dev / notional;
-        let estimator_std = if run.antithetic {
-            let pairs: Vec<_> = path_pvs
-                .chunks_exact(2)
-                .map(|pair| pair[0].midpoint(pair[1]))
-                .collect();
-            stats::std_dev(&pairs)?.ok_or_else(missing_sample)?
-        } else {
-            std_dev
-        };
-        let standard_error = estimator_std / (num_paths as f64).sqrt() / notional * 100.0;
+        let estimator_stats = independent_estimator_stats(&path_pvs, run.antithetic)?;
+        let standard_error =
+            estimator_stats.get_stderr()?.ok_or_else(missing_sample)? / notional * 100.0;
         if [
             dirty_price_pct,
             clean_price_pct,

@@ -189,18 +189,20 @@ fn var_result_reports_losses_as_negative() -> Result<()> {
     let pnls: Vec<f64> = (0..100).map(|s| f64::from(s) - 50.0).collect();
     let result = VarResult::from_distribution(pnls, 0.99)?;
 
+    let var = result.var.expect("nonempty distribution has VaR");
+    let es = result
+        .expected_shortfall
+        .expect("nonempty distribution has ES");
     assert!(
-        result.var < 0.0,
-        "VaR must be negative (losses-negative convention), got {}",
-        result.var
+        var < 0.0,
+        "VaR must be negative (losses-negative convention), got {var}",
     );
     assert!(
-        result.expected_shortfall <= result.var,
-        "ES ({}) must lie at or beyond VaR ({}) in the loss tail",
-        result.expected_shortfall,
-        result.var
+        es <= var,
+        "ES ({es}) must lie at or beyond VaR ({var}) in the loss tail",
     );
-    assert!((result.var - (-49.01)).abs() < 1e-9);
+    assert!((var - (-49.01)).abs() < 1e-9);
+    assert!((es - (-50.0)).abs() < 1e-12);
     Ok(())
 }
 
@@ -301,11 +303,16 @@ fn relevant_taylor_scenario_keeps_only_instrument_dependencies() -> Result<()> {
 }
 
 #[test]
-fn var_result_clamps_all_gain_distribution_to_zero() -> Result<()> {
+fn var_result_preserves_signed_all_gain_distribution() -> Result<()> {
     let pnls: Vec<f64> = (1..=100).map(f64::from).collect();
     let result = VarResult::from_distribution(pnls, 0.95)?;
-    assert_eq!(result.var, 0.0);
-    assert_eq!(result.expected_shortfall, 0.0);
+    let var = result.var.expect("nonempty distribution has VaR");
+    let es = result
+        .expected_shortfall
+        .expect("nonempty distribution has ES");
+    assert!((var - 5.95).abs() < 1e-12, "var={var}");
+    assert!((es - 3.0).abs() < 1e-12, "es={es}");
+    assert!(es <= var);
     Ok(())
 }
 
@@ -492,17 +499,18 @@ fn test_var_result_from_distribution() {
     let result = VarResult::from_distribution(pnls, 0.95).expect("pnl distribution is finite");
 
     assert_eq!(result.num_scenarios, 8);
+    assert!((result.tail_mass - 0.4).abs() < 1e-12);
+    let var = result.var.expect("var present");
+    let es = result.expected_shortfall.expect("es present");
     assert!(
-        (result.var - (-182.5)).abs() < 1e-9,
-        "interpolated 95% VaR should be 182.5, got {}",
-        result.var
+        (var - (-182.5)).abs() < 1e-9,
+        "interpolated 95% VaR should be -182.5, got {var}",
     );
     assert!(
-        (result.expected_shortfall - (-191.25)).abs() < 1e-9,
-        "interpolated 95% ES should be -191.25, got {}",
-        result.expected_shortfall
+        (es - (-200.0)).abs() < 1e-9,
+        "fractional empirical 95% ES should be -200.0, got {es}",
     );
-    assert!(result.expected_shortfall <= result.var);
+    assert!(es <= var);
 }
 
 #[derive(Clone, Debug)]
@@ -644,23 +652,39 @@ fn taylor_var_precomputes_sensitivities_in_constant_pricings_across_scenarios() 
 
 #[test]
 fn test_var_result_rejects_invalid_confidence() {
-    for confidence_level in [0.0, 1.0, f64::NAN, f64::INFINITY] {
+    for confidence_level in [0.0, 0.25, 0.5, 1.0, f64::NAN, f64::INFINITY] {
         let err = VarResult::from_distribution(vec![-10.0, 5.0], confidence_level)
             .expect_err("invalid confidence should be rejected");
         assert!(
-            err.to_string().contains("in (0, 1)"),
+            err.to_string().contains("0.5") || err.to_string().contains("between"),
             "unexpected error for confidence={confidence_level}: {err}"
         );
     }
 }
 
 #[test]
-fn test_var_result_all_gain_distribution_has_zero_loss() {
+fn test_var_result_all_gain_distribution_preserves_signed_tails() {
     let result = VarResult::from_distribution(vec![10.0, 20.0, 30.0], 0.95)
         .expect("valid all-gain distribution");
 
-    assert_eq!(result.var, 0.0);
-    assert_eq!(result.expected_shortfall, 0.0);
+    let var = result.var.expect("var present");
+    let es = result.expected_shortfall.expect("es present");
+    assert!((var - 11.0).abs() < 1e-12, "var={var}");
+    assert!((es - 10.0).abs() < 1e-12, "es={es}");
+}
+
+#[test]
+fn var_result_singleton_and_wire_tampering_checks() -> Result<()> {
+    let single = VarResult::from_distribution(vec![-42.0], 0.95)?;
+    assert_eq!(single.var, Some(-42.0));
+    assert_eq!(single.expected_shortfall, Some(-42.0));
+    assert!((single.tail_mass - 0.05).abs() < 1e-12);
+
+    let json = serde_json::to_string(&single)
+        .map_err(|e| finstack_quant_core::Error::Internal(e.to_string()))?;
+    let tampered = json.replacen("-42.0", "-99.0", 1);
+    assert!(serde_json::from_str::<VarResult>(&tampered).is_err());
+    Ok(())
 }
 
 #[test]
@@ -682,19 +706,77 @@ fn test_var_result_rejects_nan() {
 fn empty_portfolio_has_explicit_zero_var_state() -> Result<()> {
     let as_of = sample_as_of();
     let base_market = usd_ois_market(as_of)?;
-    let history = history_from_scenarios(as_of, 0, vec![]);
-    let result = calculate_var_with_dispatch(
+    let empty_history = history_from_scenarios(as_of, 0, vec![]);
+    let missing_currency = calculate_var_with_dispatch(
         &[],
         &base_market,
-        &history,
+        &empty_history,
         as_of,
         &VarConfig::var_95(),
         PricingDispatch::InstrumentDefault,
         None,
+    );
+    assert!(missing_currency.is_err());
+
+    let cfg = VarConfig::var_95().with_reporting_currency(Currency::USD);
+    let empty_dist = calculate_var_with_dispatch(
+        &[],
+        &base_market,
+        &empty_history,
+        as_of,
+        &cfg,
+        PricingDispatch::InstrumentDefault,
+        None,
     )?;
-    assert_eq!(result.var, 0.0);
-    assert_eq!(result.expected_shortfall, 0.0);
-    assert_eq!(result.num_scenarios, 0);
+    assert_eq!(empty_dist.var, None);
+    assert_eq!(empty_dist.expected_shortfall, None);
+    assert_eq!(empty_dist.num_scenarios, 0);
+    assert_eq!(empty_dist.tail_mass, 0.0);
+
+    let scenarios = vec![
+        MarketScenario::new(as_of, vec![]),
+        MarketScenario::new(as_of, vec![]),
+    ];
+    let valid_history = history_from_scenarios(as_of, 2, scenarios);
+    let zero_book = calculate_var_with_dispatch(
+        &[],
+        &base_market,
+        &valid_history,
+        as_of,
+        &cfg,
+        PricingDispatch::InstrumentDefault,
+        None,
+    )?;
+    assert_eq!(zero_book.var, Some(0.0));
+    assert_eq!(zero_book.expected_shortfall, Some(0.0));
+    assert_eq!(zero_book.num_scenarios, 2);
+    assert!((zero_book.tail_mass - 0.1).abs() < 1e-12);
+
+    let bad_history = history_from_scenarios(
+        as_of,
+        1,
+        vec![MarketScenario::new(
+            as_of,
+            vec![RiskFactorShift {
+                factor: RiskFactorType::EquitySpot {
+                    ticker: " ".to_string(),
+                },
+                shift: 0.01,
+            }],
+        )],
+    );
+    assert!(
+        calculate_var_with_dispatch(
+            &[],
+            &base_market,
+            &bad_history,
+            as_of,
+            &cfg,
+            PricingDispatch::InstrumentDefault,
+            None,
+        )
+        .is_err()
+    );
     Ok(())
 }
 

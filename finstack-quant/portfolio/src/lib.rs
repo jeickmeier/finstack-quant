@@ -92,6 +92,7 @@ pub mod allocation;
 pub mod attribution;
 pub mod book;
 pub mod brinson;
+pub(crate) mod carino;
 pub mod cashflows;
 pub mod dataframe;
 pub mod dependencies;

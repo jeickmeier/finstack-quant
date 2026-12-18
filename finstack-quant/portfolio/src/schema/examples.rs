@@ -7,8 +7,10 @@
 //! they describe the one-deposit portfolio of the materialization example.
 
 use finstack_quant_core::Result;
+use finstack_quant_core::currency::Currency;
 use finstack_quant_core::schema::{example, example_from_json};
 use serde_json::{Value, json};
+use time::macros::date;
 
 fn usd(amount: &str) -> Value {
     json!({"amount": amount, "currency": "USD"})
@@ -98,21 +100,61 @@ pub(super) fn materialization_report() -> Result<Vec<Value>> {
 // Brinson-Fachler
 // ---------------------------------------------------------------------------
 
+fn brinson_basis() -> crate::fi_attribution::FiReportingBasis {
+    crate::fi_attribution::FiReportingBasis {
+        portfolio_series_id: "PORT".into(),
+        benchmark_series_id: "BENCH".into(),
+        return_policy: "reinvested_total_return".into(),
+        valuation: "USD-eod".into(),
+        fx: "USD".into(),
+        fees: "gross".into(),
+    }
+}
+
+pub(super) fn brinson_period_config() -> Result<Vec<Value>> {
+    example(&crate::brinson::BrinsonPeriodConfig {
+        start: date!(2025 - 01 - 01),
+        end: date!(2025 - 04 - 01),
+        currency: Currency::USD,
+        basis: brinson_basis(),
+    })
+}
+
+pub(super) fn brinson_attribution_source() -> Result<Vec<Value>> {
+    example(&crate::brinson::BrinsonAttributionSource {
+        config: crate::brinson::BrinsonPeriodConfig {
+            start: date!(2025 - 01 - 01),
+            end: date!(2025 - 04 - 01),
+            currency: Currency::USD,
+            basis: brinson_basis(),
+        },
+        sectors: sector_periods(0.0),
+    })
+}
+
 fn sector_periods(shift: f64) -> Vec<crate::brinson::SectorPeriod> {
     vec![
         crate::brinson::SectorPeriod {
             sector: "Technology".to_string(),
-            portfolio_weight: 0.60,
-            benchmark_weight: 0.50,
-            portfolio_return: 0.040 + shift,
-            benchmark_return: 0.030 + shift,
+            portfolio_weight: finstack_quant_core::wire::DecimalWire(rust_decimal::Decimal::new(
+                60, 2,
+            )),
+            benchmark_weight: finstack_quant_core::wire::DecimalWire(rust_decimal::Decimal::new(
+                50, 2,
+            )),
+            portfolio_return: Some(0.040 + shift),
+            benchmark_return: Some(0.030 + shift),
         },
         crate::brinson::SectorPeriod {
             sector: "Utilities".to_string(),
-            portfolio_weight: 0.40,
-            benchmark_weight: 0.50,
-            portfolio_return: 0.010,
-            benchmark_return: 0.015,
+            portfolio_weight: finstack_quant_core::wire::DecimalWire(rust_decimal::Decimal::new(
+                40, 2,
+            )),
+            benchmark_weight: finstack_quant_core::wire::DecimalWire(rust_decimal::Decimal::new(
+                50, 2,
+            )),
+            portfolio_return: Some(0.010),
+            benchmark_return: Some(0.015),
         },
     ]
 }
@@ -123,9 +165,21 @@ pub(super) fn sector_period() -> Result<Vec<Value>> {
 
 /// Two periods of [`sector_period`]-style inputs, attributed and linked.
 pub(super) fn carino_linked_attribution() -> Result<Vec<Value>> {
+    let c1 = crate::brinson::BrinsonPeriodConfig {
+        start: date!(2025 - 01 - 01),
+        end: date!(2025 - 04 - 01),
+        currency: Currency::USD,
+        basis: brinson_basis(),
+    };
+    let c2 = crate::brinson::BrinsonPeriodConfig {
+        start: date!(2025 - 04 - 01),
+        end: date!(2025 - 07 - 01),
+        currency: Currency::USD,
+        basis: brinson_basis(),
+    };
     let periods = [
-        crate::brinson::brinson_fachler(&sector_periods(0.0))?,
-        crate::brinson::brinson_fachler(&sector_periods(-0.02))?,
+        crate::brinson::brinson_fachler(&sector_periods(0.0), &c1)?,
+        crate::brinson::brinson_fachler(&sector_periods(-0.02), &c2)?,
     ];
     example(&crate::brinson::carino_link(&periods)?)
 }
@@ -308,35 +362,72 @@ pub(super) fn fi_carino_linked_result() -> Result<Vec<Value>> {
 // Curve x sector grid attribution
 // ---------------------------------------------------------------------------
 
-fn grid_positions(tilt: f64, alpha: f64) -> Vec<crate::grid_attribution::GridPosition> {
-    let position = |cell: &str, sector: &str, weight: f64, total_return: f64| {
+pub(super) fn grid_attribution_config() -> Result<Vec<Value>> {
+    example(&crate::grid_attribution::GridAttributionConfig {
+        start: date!(2025 - 01 - 01),
+        end: date!(2025 - 04 - 01),
+        currency: Currency::USD,
+        basis: brinson_basis(),
+    })
+}
+
+pub(super) fn grid_attribution_source() -> Result<Vec<Value>> {
+    example(&crate::grid_attribution::GridAttributionSource {
+        config: crate::grid_attribution::GridAttributionConfig {
+            start: date!(2025 - 01 - 01),
+            end: date!(2025 - 04 - 01),
+            currency: Currency::USD,
+            basis: brinson_basis(),
+        },
+        portfolio: grid_positions(1, 0.001),
+        benchmark: grid_positions(0, 0.0),
+    })
+}
+
+fn grid_positions(tilt_tenths: i64, alpha: f64) -> Vec<crate::grid_attribution::GridPosition> {
+    let position = |cell: &str, sector: &str, w_tenths: i64, total_return: f64| {
         crate::grid_attribution::GridPosition {
             cell: cell.to_string(),
             sector: sector.to_string(),
-            weight,
+            weight: finstack_quant_core::wire::DecimalWire(rust_decimal::Decimal::new(w_tenths, 1)),
             total_return,
         }
     };
     vec![
-        position("0-5y", "Industrials", 0.5 + tilt, 0.008 + alpha),
-        position("5-10y", "Industrials", 0.2, 0.013),
-        position("5-10y", "Financials", 0.3 - tilt, 0.015),
+        position("0-5y", "Industrials", 5 + tilt_tenths, 0.008 + alpha),
+        position("5-10y", "Industrials", 2, 0.013),
+        position("5-10y", "Financials", 3 - tilt_tenths, 0.015),
     ]
 }
 
 pub(super) fn grid_position() -> Result<Vec<Value>> {
-    example(&grid_positions(0.0, 0.0)[0])
+    example(&grid_positions(0, 0.0)[0])
 }
 
 pub(super) fn grid_carino_linked_result() -> Result<Vec<Value>> {
-    let period = crate::grid_attribution::grid_attribution(
-        &grid_positions(0.1, 0.001),
-        &grid_positions(0.0, 0.0),
+    let c1 = crate::grid_attribution::GridAttributionConfig {
+        start: date!(2025 - 01 - 01),
+        end: date!(2025 - 04 - 01),
+        currency: Currency::USD,
+        basis: brinson_basis(),
+    };
+    let c2 = crate::grid_attribution::GridAttributionConfig {
+        start: date!(2025 - 04 - 01),
+        end: date!(2025 - 07 - 01),
+        currency: Currency::USD,
+        basis: brinson_basis(),
+    };
+    let p1 = crate::grid_attribution::grid_attribution(
+        &grid_positions(1, 0.001),
+        &grid_positions(0, 0.0),
+        &c1,
     )?;
-    example(&crate::grid_attribution::grid_carino_link(&[
-        period.clone(),
-        period,
-    ])?)
+    let p2 = crate::grid_attribution::grid_attribution(
+        &grid_positions(1, 0.001),
+        &grid_positions(0, 0.0),
+        &c2,
+    )?;
+    example(&crate::grid_attribution::grid_carino_link(&[p1, p2])?)
 }
 
 // ---------------------------------------------------------------------------
@@ -382,9 +473,18 @@ pub(super) fn twrr_period() -> Result<Vec<Value>> {
     }))
 }
 
-/// Three annual returns linked over a three-year horizon.
+/// Three annual returns linked over a three-year valuation grid.
 pub(super) fn linked_return() -> Result<Vec<Value>> {
-    example(&crate::performance::twrr_linked(&[0.08, -0.03, 0.11], 3.0)?)
+    let grid = [
+        date!(2023 - 01 - 01),
+        date!(2024 - 01 - 01),
+        date!(2025 - 01 - 01),
+        date!(2026 - 01 - 01),
+    ];
+    example(&crate::performance::twrr_linked(
+        &[0.08, -0.03, 0.11],
+        &grid,
+    )?)
 }
 
 pub(super) fn dated_cashflow() -> Result<Vec<Value>> {
@@ -436,12 +536,17 @@ pub(super) fn credit_allocation() -> Result<Vec<Value>> {
 fn weight_allocation_spec_value() -> Result<crate::allocation::WeightAllocationSpec> {
     serde_json::from_value(json!({
         "scheme": "inverse_volatility",
-        "total_capital": 10_000_000.0,
+        "total_capital": "10000000",
+        "capital_decimal_places": 2,
         "strategies": [
-            {"id": "carry", "fixed_weight": null, "returns": [0.010, -0.004, 0.006, 0.002], "risk_budget": null},
-            {"id": "trend", "fixed_weight": null, "returns": [0.020, -0.012, 0.015, -0.006], "risk_budget": null}
+            {"id": "carry", "returns": [0.010, -0.004, 0.006, 0.002]},
+            {"id": "trend", "returns": [0.020, -0.012, 0.015, -0.006]}
         ],
-        "covariance": null
+        "sample": {
+            "dates": ["2025-01-01", "2025-01-02", "2025-01-03", "2025-01-04", "2025-01-05"],
+            "return_basis": "daily_simple_total_return",
+            "currency": "USD"
+        }
     }))
     .map_err(|error| {
         finstack_quant_core::Error::Internal(format!("parse weight allocation example: {error}"))

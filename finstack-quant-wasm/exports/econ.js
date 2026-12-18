@@ -132,7 +132,6 @@ export const econ = {
   johansen: wasm.johansen,
   reversionReport: wasm.reversionReport,
   spreadStudy: wasm.spreadStudy,
-  markovSwitching: wasm.markovSwitching,
   archLm: wasm.archLm,
   distributionFit: wasm.distributionFit,
   garch: wasm.garch,

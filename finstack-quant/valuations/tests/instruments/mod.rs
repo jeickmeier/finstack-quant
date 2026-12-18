@@ -64,6 +64,9 @@ mod basket;
 /// Total Return Swap (TRS) tests - Cross-family equity and FI index TRS suites
 mod trs;
 
+/// Cross-family equity and FX variance-swap parity tests
+mod variance_swap;
+
 // FX Derivatives
 
 /// FX barrier option tests - JSON/observed-state regression suite (single-family FX tests live in `fx/tests/`)

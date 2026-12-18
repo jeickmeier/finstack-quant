@@ -63,6 +63,7 @@ fn minimal_model() -> CreditFactorModel {
             fold_ups: vec![],
             r_squared_histogram: None,
             tag_taxonomy: BTreeMap::new(),
+            covariance: None,
         },
     }
 }
@@ -292,10 +293,10 @@ fn validate_rejects_duplicate_hierarchy_dimensions() {
 fn factor_correlation_matrix_identity_roundtrips() {
     let fids = vec![FactorId::new("f1"), FactorId::new("f2")];
     let m = FactorCorrelationMatrix::identity(fids.clone());
-    assert_eq!(m.data[0][0], 1.0);
-    assert_eq!(m.data[0][1], 0.0);
-    assert_eq!(m.data[1][0], 0.0);
-    assert_eq!(m.data[1][1], 1.0);
+    assert_eq!(m.data[0][0], Some(1.0));
+    assert_eq!(m.data[0][1], Some(0.0));
+    assert_eq!(m.data[1][0], Some(0.0));
+    assert_eq!(m.data[1][1], Some(1.0));
 
     let json = serde_json::to_string(&m).unwrap();
     let back: FactorCorrelationMatrix = serde_json::from_str(&json).unwrap();
@@ -306,14 +307,17 @@ fn factor_correlation_matrix_identity_roundtrips() {
 #[test]
 fn factor_correlation_matrix_rejects_non_unit_diagonal() {
     let fids = vec![FactorId::new("f1")];
-    let result = FactorCorrelationMatrix::new(fids, vec![vec![0.9]]);
+    let result = FactorCorrelationMatrix::new(fids, vec![vec![Some(0.9)]]);
     assert!(result.is_err());
 }
 
 #[test]
 fn factor_correlation_matrix_rejects_asymmetric() {
     let fids = vec![FactorId::new("f1"), FactorId::new("f2")];
-    let result = FactorCorrelationMatrix::new(fids, vec![vec![1.0, 0.5], vec![0.6, 1.0]]);
+    let result = FactorCorrelationMatrix::new(
+        fids,
+        vec![vec![Some(1.0), Some(0.5)], vec![Some(0.6), Some(1.0)]],
+    );
     assert!(result.is_err());
 }
 
@@ -376,8 +380,10 @@ fn dynamic_policy_round_trips_json() {
 #[test]
 fn factor_correlation_matrix_rejects_duplicate_factor_ids() {
     let fid_a = FactorId::new("f1");
-    let result =
-        FactorCorrelationMatrix::new(vec![fid_a.clone(), fid_a], vec![vec![1.0], vec![1.0]]);
+    let result = FactorCorrelationMatrix::new(
+        vec![fid_a.clone(), fid_a],
+        vec![vec![Some(1.0), Some(0.0)], vec![Some(0.0), Some(1.0)]],
+    );
     assert!(result.is_err());
 }
 
@@ -389,7 +395,7 @@ fn validate_rejects_corrupt_static_correlation() {
     // This matrix has a non-unit diagonal — structurally invalid.
     model.static_correlation = FactorCorrelationMatrix {
         factor_ids: vec![FactorId::new("f1")],
-        data: vec![vec![0.5]], // diagonal != 1.0
+        data: vec![vec![Some(0.5)]], // diagonal != 1.0
     };
     assert!(model.validate().is_err());
 }

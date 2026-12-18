@@ -388,18 +388,32 @@ OPTION_MARKET = {
     "time_to_expiry": 0.75,
     "option_type": "call",
 }
+BRINSON_CONFIG = {
+    "start": "2025-01-01",
+    "end": "2025-04-01",
+    "currency": "USD",
+    "basis": {
+        "portfolio_series_id": "PORT",
+        "benchmark_series_id": "BENCH",
+        "return_policy": "total_return",
+        "valuation": "dirty settlement",
+        "fx": "native USD",
+        "fees": "net of fees",
+    },
+}
+
 BRINSON_SECTORS = [
     {
         "sector": "TECH",
-        "portfolio_weight": 0.60,
-        "benchmark_weight": 0.40,
+        "portfolio_weight": "0.60",
+        "benchmark_weight": "0.40",
         "portfolio_return": 0.08,
         "benchmark_return": 0.06,
     },
     {
         "sector": "ENERGY",
-        "portfolio_weight": 0.40,
-        "benchmark_weight": 0.60,
+        "portfolio_weight": "0.40",
+        "benchmark_weight": "0.60",
         "portfolio_return": 0.01,
         "benchmark_return": 0.03,
     },
@@ -586,12 +600,17 @@ FACTOR_MODEL = {
 }
 WEIGHT_ALLOCATION = {
     "scheme": "inverse_volatility",
-    "total_capital": 1_000_000.0,
+    "total_capital": "1000000",
+    "capital_decimal_places": 2,
     "strategies": [
-        {"id": "S1", "fixed_weight": None, "returns": [0.01, -0.02, 0.015, 0.005], "risk_budget": None},
-        {"id": "S2", "fixed_weight": None, "returns": [0.002, -0.001, 0.003, 0.001], "risk_budget": None},
+        {"id": "S1", "returns": [0.01, -0.02, 0.015, 0.005]},
+        {"id": "S2", "returns": [0.002, -0.001, 0.003, 0.001]},
     ],
-    "covariance": None,
+    "sample": {
+        "dates": ["2025-01-01", "2025-01-02", "2025-01-03", "2025-01-04", "2025-01-05"],
+        "return_basis": "daily_simple_total_return",
+        "currency": "USD",
+    },
 }
 EXCESS_RETURN_POSITIONS = [
     {"id": "B1", "weight": 0.5, "duration": 0.5, "total_return": 0.03},
@@ -979,16 +998,17 @@ CASES = [
     ),
     Case(
         "dict_records_returns",
-        lambda returns: twrr_linked(returns, 1.0),
+        lambda returns: twrr_linked(
+            returns,
+            ["2024-01-01", "2024-05-01", "2024-09-01", "2025-01-01"],
+        ),
         json.loads,
         lambda: json.dumps([0.01, -0.02, 0.015]),
-        # No return periods is a valid input.
-        accepted=frozenset({"empty-array"}),
         rejects_text=TypeError,
     ),
     Case(
         "dict_records_sectors",
-        brinson_fachler,
+        lambda sectors: brinson_fachler(sectors, BRINSON_CONFIG),
         json.loads,
         lambda: json.dumps(BRINSON_SECTORS),
         rejects_text=TypeError,

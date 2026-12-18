@@ -5,11 +5,14 @@ use crate::types::{
     validate_output,
 };
 use finstack_quant_core::math::special_functions::standard_normal_inv_cdf;
-use finstack_quant_core::math::stats::{mean, population_std, quantile_sorted};
+use finstack_quant_core::math::stats::{
+    CenterScale, RankedOrder, closed_rank, closed_rank_bucket, open_percentile,
+    quantile_bounds_sorted, scaled_median_mad,
+};
+use finstack_quant_core::math::summation::scaled_sum;
 use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 /// Supported cross-sectional transform operation.
@@ -115,6 +118,9 @@ impl CrossSectionalOp {
 ///   accepted parameter keys.
 /// * `params` - Optional operation-specific JSON parameters; omitted keys use
 ///   the operation's documented defaults. See [`CrossSectionalOp::param_keys`].
+/// * `groups` - Optional row-aligned secondary grouping labels; when provided,
+///   length must equal `values` and each `(time_key, group)` pair defines an
+///   independent sub-partition without string concatenation.
 ///
 /// # Errors
 ///
@@ -125,11 +131,25 @@ pub fn transform_cross_sectional(
     time_key: &[String],
     op: CrossSectionalOp,
     params: Option<&Value>,
+    groups: Option<&[String]>,
 ) -> Result<Vec<Option<f64>>> {
     validate_lengths(values.len(), &[("time_key", time_key.len())])?;
+    if let Some(groups) = groups {
+        validate_lengths(values.len(), &[("groups", groups.len())])?;
+    }
     let op = ResolvedCrossSectionalOp::resolve(op, params)?;
-    let partitions = crate::index::partition_by(time_key.iter().map(String::as_str));
-    op.apply_partitions(values, &partitions)
+    if let Some(groups) = groups {
+        let partitions = crate::index::partition_by(
+            time_key
+                .iter()
+                .zip(groups.iter())
+                .map(|(time, group)| (time.as_str(), group.as_str())),
+        );
+        op.apply_partitions(values, &partitions)
+    } else {
+        let partitions = crate::index::partition_by(time_key.iter().map(String::as_str));
+        op.apply_partitions(values, &partitions)
+    }
 }
 
 /// A cross-sectional operation with its parameters parsed and validated.
@@ -160,9 +180,10 @@ impl ResolvedCrossSectionalOp {
             CrossSectionalOp::Zscore => Self::Zscore,
             CrossSectionalOp::Rank => Self::Rank,
             CrossSectionalOp::PercentileRank => Self::PercentileRank,
-            CrossSectionalOp::QuantileBucket => Self::QuantileBucket {
-                buckets: usize_param(params, "buckets", 10)?,
-            },
+            CrossSectionalOp::QuantileBucket => {
+                let buckets = usize_param(params, "buckets", 10)?;
+                Self::QuantileBucket { buckets }
+            }
             CrossSectionalOp::Demean => Self::Demean,
             CrossSectionalOp::RobustZscore => Self::RobustZscore,
             CrossSectionalOp::MinmaxScale => Self::MinmaxScale,
@@ -228,12 +249,12 @@ impl ResolvedCrossSectionalOp {
     ) -> Result<()> {
         match self {
             Self::Zscore => zscore(values, indices, output)?,
-            Self::Rank => ranked(values, indices, output, RankMode::ClosedPercentile),
-            Self::PercentileRank => ranked(values, indices, output, RankMode::OpenPercentile),
-            Self::QuantileBucket { buckets } => quantile_bucket(values, indices, buckets, output),
+            Self::Rank => ranked(values, indices, output, RankMode::ClosedPercentile)?,
+            Self::PercentileRank => ranked(values, indices, output, RankMode::OpenPercentile)?,
+            Self::QuantileBucket { buckets } => quantile_bucket(values, indices, buckets, output)?,
             Self::Demean => demean(values, indices, output)?,
             Self::RobustZscore => robust_zscore(values, indices, output)?,
-            Self::MinmaxScale => minmax_scale(values, indices, output),
+            Self::MinmaxScale => minmax_scale(values, indices, output)?,
             Self::Clip { lower, upper } => clip(values, indices, lower, upper, output),
             Self::ClipBySigma { sigma } => clip_by_sigma(values, indices, sigma, output)?,
             Self::Winsorize { lower, upper } => winsorize(values, indices, lower, upper, output)?,
@@ -268,21 +289,15 @@ fn finite_partition(values: &[Option<f64>], indices: &[usize]) -> Vec<(usize, f6
         .collect()
 }
 
-fn centered_deviations(values: &[f64]) -> Result<Vec<f64>> {
-    let Some(&first) = values.first() else {
+fn centered_scaled_deviations(values: &[f64]) -> Result<Vec<f64>> {
+    if values.is_empty() {
         return Ok(Vec::new());
-    };
-    let overflow = values.iter().any(|&v| !(v - first).is_finite());
-    if overflow {
-        let scale = values.iter().copied().map(f64::abs).fold(0.0, f64::max);
-        let scaled: Vec<f64> = values.iter().map(|&v| v / scale).collect();
-        let center = mean(&scaled)?.unwrap_or(0.0);
-        Ok(scaled.into_iter().map(|v| v - center).collect())
-    } else {
-        let shifted: Vec<f64> = values.iter().map(|&v| v - first).collect();
-        let center = mean(&shifted)?.unwrap_or(0.0);
-        Ok(shifted.into_iter().map(|v| v - center).collect())
     }
+    let cs = CenterScale::fit(values)?;
+    if cs.is_constant() {
+        return Ok(vec![0.0; values.len()]);
+    }
+    values.iter().map(|&v| cs.centered_scaled(v)).collect()
 }
 
 fn zscore(values: &[Option<f64>], indices: &[usize], output: &mut [Option<f64>]) -> Result<()> {
@@ -291,23 +306,18 @@ fn zscore(values: &[Option<f64>], indices: &[usize], output: &mut [Option<f64>])
         .iter()
         .map(|(_, value)| *value)
         .collect::<Vec<_>>();
-    let Some(center) = mean(&sample)? else {
+    if sample.is_empty() {
         return Ok(());
-    };
-    let Some(std) = population_std(&sample)? else {
+    }
+    let cs = CenterScale::fit(&sample)?;
+    if cs.is_constant() {
+        for (idx, _) in finite_values {
+            output[idx] = Some(0.0);
+        }
         return Ok(());
-    };
+    }
     for (idx, value) in finite_values {
-        output[idx] = if std <= 0.0 {
-            Some(0.0)
-        } else {
-            let diff = value - center;
-            Some(if diff.is_finite() {
-                diff / std
-            } else {
-                value / std - center / std
-            })
-        };
+        output[idx] = cs.standardize_population(value)?;
     }
     Ok(())
 }
@@ -318,11 +328,12 @@ fn demean(values: &[Option<f64>], indices: &[usize], output: &mut [Option<f64>])
         .iter()
         .map(|(_, value)| *value)
         .collect::<Vec<_>>();
-    let Some(mean) = mean(&sample)? else {
+    if sample.is_empty() {
         return Ok(());
-    };
+    }
+    let cs = CenterScale::fit(&sample)?;
     for (idx, value) in finite_values {
-        output[idx] = Some(value - mean);
+        output[idx] = Some(cs.centered(value)?);
     }
     Ok(())
 }
@@ -333,51 +344,40 @@ enum RankMode {
     OpenPercentile,
 }
 
-fn ranked(values: &[Option<f64>], indices: &[usize], output: &mut [Option<f64>], mode: RankMode) {
-    for (idx, rank) in partition_ranks(values, indices, mode) {
+fn ranked(
+    values: &[Option<f64>],
+    indices: &[usize],
+    output: &mut [Option<f64>],
+    mode: RankMode,
+) -> Result<()> {
+    for (idx, rank) in partition_ranks(values, indices, mode)? {
         output[idx] = Some(rank);
     }
+    Ok(())
 }
 
-fn partition_ranks(values: &[Option<f64>], indices: &[usize], mode: RankMode) -> Vec<(usize, f64)> {
-    let mut finite_values = finite_partition(values, indices);
-    finite_values.sort_by(|left, right| {
-        left.1
-            .total_cmp(&right.1)
-            .then_with(|| left.0.cmp(&right.0))
-    });
-    let n = finite_values.len();
+fn partition_ranks(
+    values: &[Option<f64>],
+    indices: &[usize],
+    mode: RankMode,
+) -> Result<Vec<(usize, f64)>> {
+    let order = RankedOrder::from_indexed(finite_partition(values, indices))?;
+    let n = order.len();
     if n == 0 {
-        return Vec::new();
+        return Ok(Vec::new());
     }
-    if n == 1 {
-        let rank = match mode {
-            RankMode::ClosedPercentile => 0.0,
-            RankMode::OpenPercentile => 0.5,
-        };
-        return vec![(finite_values[0].0, rank)];
-    }
-
+    let entries = order.entries();
     let mut output = Vec::with_capacity(n);
-    let mut pos = 0;
-    while pos < n {
-        let mut end = pos + 1;
-        while end < n && finite_values[end].1.total_cmp(&finite_values[pos].1) == Ordering::Equal {
-            end += 1;
-        }
+    for group in order.tie_groups() {
         let percentile = match mode {
-            RankMode::ClosedPercentile => pos as f64 / (n - 1) as f64,
-            RankMode::OpenPercentile => {
-                let avg_pos = (pos + end - 1) as f64 / 2.0;
-                (avg_pos + 1.0) / (n + 1) as f64
-            }
+            RankMode::ClosedPercentile => closed_rank(group.start, n),
+            RankMode::OpenPercentile => open_percentile(group.start, group.end, n),
         };
-        for (idx, _) in &finite_values[pos..end] {
-            output.push((*idx, percentile));
+        for &(idx, _) in &entries[group.start..group.end] {
+            output.push((idx, percentile));
         }
-        pos = end;
     }
-    output
+    Ok(output)
 }
 
 fn quantile_bucket(
@@ -385,11 +385,20 @@ fn quantile_bucket(
     indices: &[usize],
     buckets: usize,
     output: &mut [Option<f64>],
-) {
-    for (idx, rank) in partition_ranks(values, indices, RankMode::ClosedPercentile) {
-        let bucket = (rank * buckets as f64).floor().min((buckets - 1) as f64);
-        output[idx] = Some(bucket);
+) -> Result<()> {
+    let order = RankedOrder::from_indexed(finite_partition(values, indices))?;
+    let n = order.len();
+    if n == 0 {
+        return Ok(());
     }
+    let entries = order.entries();
+    for group in order.tie_groups() {
+        let bucket = closed_rank_bucket(group.start, n, buckets)? as f64;
+        for &(idx, _) in &entries[group.start..group.end] {
+            output[idx] = Some(bucket);
+        }
+    }
+    Ok(())
 }
 
 fn robust_zscore(
@@ -398,65 +407,59 @@ fn robust_zscore(
     output: &mut [Option<f64>],
 ) -> Result<()> {
     let finite_values = finite_partition(values, indices);
-    let mut sample = finite_values
+    let sample = finite_values
         .iter()
         .map(|(_, value)| *value)
         .collect::<Vec<_>>();
-    let scale = sample
-        .iter()
-        .copied()
-        .map(f64::abs)
-        .fold(0.0, f64::max)
-        .max(f64::MIN_POSITIVE);
-    for value in &mut sample {
-        *value /= scale;
-    }
-    sample.sort_by(f64::total_cmp);
-    let Some(center) = quantile_sorted(&sample, 0.5)? else {
-        return Ok(());
-    };
-    let mut deviations = sample
-        .iter()
-        .map(|value| (*value - center).abs())
-        .collect::<Vec<_>>();
-    deviations.sort_by(f64::total_cmp);
-    let Some(mad) = quantile_sorted(&deviations, 0.5)? else {
+    let Some(mad) = scaled_median_mad(&sample)? else {
         return Ok(());
     };
     for (idx, value) in finite_values {
-        output[idx] = if mad <= 0.0 {
-            Some(0.0)
-        } else {
-            Some(crate::types::PHI_INV_075 * (value / scale - center) / mad)
-        };
+        output[idx] = mad
+            .standardized_deviation(value)?
+            .map(|ratio| crate::types::PHI_INV_075 * ratio);
     }
     Ok(())
 }
 
-fn minmax_scale(values: &[Option<f64>], indices: &[usize], output: &mut [Option<f64>]) {
+fn minmax_scale(
+    values: &[Option<f64>],
+    indices: &[usize],
+    output: &mut [Option<f64>],
+) -> Result<()> {
     let finite_values = finite_partition(values, indices);
-    let Some(((_, first), rest)) = finite_values.split_first() else {
-        return;
-    };
-    let scale = finite_values
+    let sample = finite_values
         .iter()
-        .map(|(_, v)| v.abs())
-        .fold(0.0, f64::max);
-    let scale = if scale > 0.0 { scale } else { 1.0 };
-    let mut min_value = *first / scale;
-    let mut max_value = *first / scale;
-    for (_, value) in rest {
-        min_value = min_value.min(*value / scale);
-        max_value = max_value.max(*value / scale);
+        .map(|(_, value)| *value)
+        .collect::<Vec<_>>();
+    if sample.is_empty() {
+        return Ok(());
     }
-    let range = max_value - min_value;
-    for (idx, value) in finite_values {
+    let cs = CenterScale::fit(&sample)?;
+    if cs.is_constant() {
+        for (idx, _) in finite_values {
+            output[idx] = Some(0.0);
+        }
+        return Ok(());
+    }
+    let mut scaled = Vec::with_capacity(sample.len());
+    let mut min_z = f64::INFINITY;
+    let mut max_z = f64::NEG_INFINITY;
+    for value in sample {
+        let z = cs.centered_scaled(value)?;
+        min_z = min_z.min(z);
+        max_z = max_z.max(z);
+        scaled.push(z);
+    }
+    let range = max_z - min_z;
+    for ((idx, _), z) in finite_values.into_iter().zip(scaled) {
         output[idx] = if range <= 0.0 {
             Some(0.0)
         } else {
-            Some((value / scale - min_value) / range)
+            Some((z - min_z) / range)
         };
     }
+    Ok(())
 }
 
 fn clip(
@@ -482,17 +485,26 @@ fn clip_by_sigma(
         .iter()
         .map(|(_, value)| *value)
         .collect::<Vec<_>>();
-    let Some(center) = mean(&sample)? else {
+    if sample.is_empty() {
         return Ok(());
-    };
-    let Some(std) = population_std(&sample)? else {
-        return Ok(());
-    };
-    let lower = center - sigma * std;
-    let upper = center + sigma * std;
-    if !lower.is_finite() || !upper.is_finite() {
-        return Err(Error::Validation("non-finite clip_by_sigma bounds".into()));
     }
+    let cs = CenterScale::fit(&sample)?;
+    if cs.is_constant() {
+        for (idx, value) in finite_values {
+            output[idx] = Some(value);
+        }
+        return Ok(());
+    }
+    if sigma == 0.0 {
+        let mean_val = cs.mean();
+        for (idx, _) in finite_values {
+            output[idx] = Some(mean_val);
+        }
+        return Ok(());
+    }
+    // Cutoffs outside finite f64 range leave that side unconstrained.
+    let lower = cs.inverse_population(-sigma).unwrap_or(f64::NEG_INFINITY);
+    let upper = cs.inverse_population(sigma).unwrap_or(f64::INFINITY);
     for (idx, value) in finite_values {
         output[idx] = Some(value.clamp(lower, upper));
     }
@@ -504,7 +516,7 @@ fn normal_score_transform(
     indices: &[usize],
     output: &mut [Option<f64>],
 ) -> Result<()> {
-    for (idx, rank) in partition_ranks(values, indices, RankMode::OpenPercentile) {
+    for (idx, rank) in partition_ranks(values, indices, RankMode::OpenPercentile)? {
         output[idx] = Some(standard_normal_inv_cdf(rank)?);
     }
     Ok(())
@@ -517,8 +529,9 @@ fn long_short_weights(
 ) -> Result<()> {
     let finite_values = finite_partition(values, indices);
     let sample: Vec<_> = finite_values.iter().map(|(_, value)| *value).collect();
-    let centered = centered_deviations(&sample)?;
-    let gross = centered.iter().map(|value| value.abs()).sum::<f64>();
+    let centered = centered_scaled_deviations(&sample)?;
+    let abs_vals: Vec<f64> = centered.iter().map(|v| v.abs()).collect();
+    let gross = scaled_sum(&abs_vals)?;
     for ((idx, _), weight) in finite_values.iter().zip(centered) {
         output[*idx] = Some(if gross > 0.0 { weight / gross } else { 0.0 });
     }
@@ -533,7 +546,7 @@ fn cap_weights(
 ) -> Result<()> {
     let finite_values = finite_partition(values, indices);
     let sample: Vec<_> = finite_values.iter().map(|(_, value)| *value).collect();
-    let centered = centered_deviations(&sample)?;
+    let centered = centered_scaled_deviations(&sample)?;
     let mut long = Vec::new();
     let mut short = Vec::new();
     for ((idx, _), value) in finite_values.iter().zip(centered) {
@@ -565,6 +578,21 @@ fn cap_weights(
             output[idx] = Some(sign * weight);
             remaining = (remaining - weight).max(0.0);
         }
+    }
+    let allocated: Vec<f64> = finite_values
+        .iter()
+        .filter_map(|(idx, _)| output[*idx])
+        .collect();
+    let abs_allocated: Vec<f64> = allocated.iter().map(|w| w.abs()).collect();
+    let net = scaled_sum(&allocated)?;
+    let gross = scaled_sum(&abs_allocated)?;
+    if net.abs() > 1e-12
+        || (gross - 1.0).abs() > 1e-12
+        || allocated.iter().any(|w| w.abs() > max_abs + 1e-15)
+    {
+        return Err(Error::Validation(
+            "cap_weights allocation failed net, gross, or cap conservation".into(),
+        ));
     }
     Ok(())
 }
@@ -605,10 +633,7 @@ fn winsorize(
         .map(|(_, value)| *value)
         .collect::<Vec<_>>();
     sorted.sort_by(f64::total_cmp);
-    let Some(lower_bound) = quantile_sorted(&sorted, lower)? else {
-        return Ok(());
-    };
-    let Some(upper_bound) = quantile_sorted(&sorted, upper)? else {
+    let Some((lower_bound, upper_bound)) = quantile_bounds_sorted(&sorted, lower, upper)? else {
         return Ok(());
     };
     for (idx, value) in finite_values {

@@ -5,19 +5,33 @@
       "description": "Calibration diagnostics providing condition number, residual analysis, and fit quality.\n\nThese diagnostics are only populated when `CalibrationConfig::compute_diagnostics`\nis set to `true`. They are relatively expensive to compute (requiring Jacobian\nanalysis) and are intended for calibration debugging, auditing, and quality\nmonitoring rather than production hot paths.",
       "properties": {
         "condition_number": {
-          "description": "Condition number of the weighted Jacobian's normal equations (J^T * W * J).\n`W` contains the configured residual weights; unweighted fits use identity.\n\nA high condition number (e.g., > 1e10) indicates an ill-conditioned\ncalibration problem where small changes in market data can produce\nlarge changes in calibrated parameters.",
+          "description": "Two-norm condition number `κ₂(W^{1/2} J) = σ_max / σ_min` of the active\nweighted Jacobian (positive-weight rows, free parameters) over a\nresolved full-rank basis. `W` contains configured residual weights.\n\nAbsent when conditioning is unavailable or the active Jacobian is not full rank.",
           "format": "double",
           "type": [
             "number",
             "null"
           ]
         },
+        "conditioning_unavailable_reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiagnosticUnavailableReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Typed reason [`Self::condition_number`] is `None`."
+        },
         "jacobian": {
-          "description": "Finite-difference Jacobian of the residuals at the solution.\n\n`jacobian[i][j]` is the derivative of the residual of quote `i` with\nrespect to solved parameter `j`: rows follow [`Self::per_quote`] order,\ncolumns follow the solved parameters in knot order (for curve targets,\nthe knot values at increasing knot times). Entries are in the report's\nresidual units per unit of the solved parameter, and are unweighted;\n[`Self::condition_number`] is computed from this matrix with the\nresidual weights applied. `per_quote[i].sensitivity` equals\n`max_j |jacobian[i][j]|`.\n\nPresent only for global (simultaneous) solves in which every parameter\nbump could be priced. Absent for sequential bootstraps, which solve one\nknot per quote and build no full Jacobian.",
+          "description": "Finite-difference Jacobian of the residuals evaluated on the final\ncalibrated artifact.\n\n`jacobian[i][j]` is the signed derivative of the residual of quote `i` with\nrespect to parameter `j`: rows follow [`Self::per_quote`] order,\ncolumns follow the parameters in knot order. Entries are unweighted\nderivatives in residual units per unit parameter; independently valid\ncolumns remain `Some` even if another column failed.\n\nAbsent (`None`) for sequential bootstraps, which solve one knot per\nquote and build no full Jacobian.",
           "items": {
             "items": {
               "format": "double",
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "type": "array"
           },
@@ -30,6 +44,15 @@
           "description": "Maximum absolute residual across all quotes.",
           "format": "double",
           "type": "number"
+        },
+        "numerical_rank": {
+          "description": "Numerical rank of the active weighted Jacobian at the explicit relative\nsingular-value cutoff, when SVD completed.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "per_quote": {
           "description": "Per-quote quality metrics for each calibration instrument.",
@@ -1148,6 +1171,51 @@
         }
       },
       "type": "object"
+    },
+    "DiagnosticUnavailableReason": {
+      "description": "Machine-readable reason why a sensitivity derivative or conditioning measure is unavailable.",
+      "oneOf": [
+        {
+          "const": "not_computed",
+          "description": "Diagnostics were not computed for this item (for example, `compute_diagnostics` disabled or sequential bootstrap conditioning).",
+          "type": "string"
+        },
+        {
+          "const": "probe_failed",
+          "description": "One or more finite-difference pricing or curve-build probes returned an error.",
+          "type": "string"
+        },
+        {
+          "const": "collapsed_step",
+          "description": "Finite-difference step collapsed in binary64 arithmetic or parameter bounds are fixed (`lower == upper`).",
+          "type": "string"
+        },
+        {
+          "const": "incomplete_probes",
+          "description": "Some free-column probes succeeded while at least one required entry remained missing.",
+          "type": "string"
+        },
+        {
+          "const": "underdetermined",
+          "description": "Active weighted Jacobian has fewer positive-weight rows than free columns.",
+          "type": "string"
+        },
+        {
+          "const": "zero_matrix",
+          "description": "Active weighted Jacobian is identically zero (`sigma_max == 0`).",
+          "type": "string"
+        },
+        {
+          "const": "rank_deficient",
+          "description": "Active weighted Jacobian has numerical rank strictly below its free column count.",
+          "type": "string"
+        },
+        {
+          "const": "numerical_failure",
+          "description": "Numerical decomposition or output conversion failed finiteness or validation checks.",
+          "type": "string"
+        }
+      ]
     },
     "DiscountCurveTransform": {
       "additionalProperties": false,
@@ -2504,7 +2572,7 @@
     },
     "QuoteQuality": {
       "additionalProperties": false,
-      "description": "Per-quote quality metrics from a calibration run.\n\nCaptures the market quote, the residual left after calibration and a local\nsensitivity measure for a single calibration instrument.",
+      "description": "Per-quote quality metrics from a calibration run.\n\nCaptures the market quote, the residual left after calibration, a local\nsigned sensitivity measure, and any typed unavailability reason.",
       "properties": {
         "quote_label": {
           "description": "Human-readable label identifying this quote (e.g., \"USD-1Y-SWAP\").",
@@ -2524,15 +2592,28 @@
           "type": "number"
         },
         "sensitivity": {
-          "description": "Absolute residual derivative for the solved bootstrap knot, or the\nlargest absolute derivative across global-fit parameters. `NaN` when\nno sensitivity was recorded.",
+          "description": "Signed residual derivative for the solved bootstrap knot, or the signed\nentry `J[i][j*]` with maximum magnitude across free global-fit parameters\n(breaking ties by lowest column index). `None` when unavailable rather than\na `NaN` or fabricated `0.0` sentinel.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "sensitivity_unavailable_reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiagnosticUnavailableReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Typed reason [`Self::sensitivity`] is `None`."
         }
       },
       "required": [
         "quote_label",
-        "residual",
-        "sensitivity"
+        "residual"
       ],
       "type": "object"
     },

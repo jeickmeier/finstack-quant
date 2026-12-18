@@ -23,6 +23,7 @@
 
 use super::super::process::ou::{HullWhite1FParams, HullWhite1FProcess};
 use super::super::traits::{Discretization, StepInterval};
+use crate::rates::hull_white::ou_transition_std_dev;
 use finstack_quant_core::math::time_grid::TimeGrid;
 
 #[derive(Debug, Clone, Copy)]
@@ -103,11 +104,7 @@ impl Hw1fStepConstants {
     #[inline]
     fn compute(kappa: f64, sigma: f64, dt: f64) -> Self {
         let exp_kappa_dt = (-kappa * dt).exp();
-        let std_dev = if (kappa * dt).abs() < 1e-8 {
-            sigma * dt.sqrt() * (1.0 - kappa * dt / 2.0)
-        } else {
-            sigma * ((1.0 - (-2.0 * kappa * dt).exp()) / (2.0 * kappa)).sqrt()
-        };
+        let std_dev = ou_transition_std_dev(kappa, sigma, dt);
         Self {
             dt,
             kappa,
@@ -476,11 +473,13 @@ mod tests {
         let decay = (-kappa * dt).exp();
         let std_dev = if params.model.get_times().len() == 1 {
             let sigma = params.model.get_values()[0];
-            if (kappa * dt).abs() < 1e-8 {
-                sigma * dt.sqrt() * (1.0 - kappa * dt / 2.0)
+            let two_kappa = 2.0 * kappa;
+            let integral = if (two_kappa * dt).abs() < f64::MIN_POSITIVE {
+                dt
             } else {
-                sigma * ((1.0 - (-2.0 * kappa * dt).exp()) / (2.0 * kappa)).sqrt()
-            }
+                -(-two_kappa * dt).exp_m1() / two_kappa
+            };
+            sigma * integral.max(0.0).sqrt()
         } else {
             params.sigma_variance(t, dt).unwrap().sqrt()
         };
@@ -539,7 +538,16 @@ mod tests {
         ];
         // The last grid includes a unit interval, covering both sides of the
         // existing kappa*dt threshold without changing its approximation.
-        for kappa in [1e-10, 0.999999999e-8, 1e-8, 1.000000001e-8, 0.1, 20.0] {
+        for kappa in [
+            0.0,
+            1e-17,
+            1e-10,
+            0.999999999e-8,
+            1e-8,
+            1.000000001e-8,
+            0.1,
+            20.0,
+        ] {
             for piecewise_sigma in [false, true] {
                 let params = if piecewise_sigma {
                     HullWhite1FParams::with_piecewise_sigma(

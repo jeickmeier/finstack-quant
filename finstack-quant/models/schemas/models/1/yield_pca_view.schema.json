@@ -25,6 +25,14 @@
         0.0,
         0.0
       ],
+      "mean_offset": [
+        0.0,
+        0.0
+      ],
+      "mean_origin": [
+        0.0,
+        0.0
+      ],
       "scores": [
         [
           7.08197893495e-19
@@ -87,6 +95,22 @@
       },
       "type": "array"
     },
+    "mean_offset": {
+      "description": "Centered offsets relative to `mean_origin` in decimal yield units (one per tenor).",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "mean_origin": {
+      "description": "Shifted centering origins in decimal yield units (one per tenor).",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
     "scores": {
       "description": "Row-major scores `scores[t][k]` (one row per yield-change observation).",
       "items": {
@@ -120,6 +144,8 @@
     "explained_variance_ratio",
     "cumulative_variance",
     "mean_change",
+    "mean_origin",
+    "mean_offset",
     "tenors"
   ],
   "title": "YieldPcaView",

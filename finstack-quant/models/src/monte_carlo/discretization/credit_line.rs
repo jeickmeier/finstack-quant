@@ -13,6 +13,7 @@ use crate::monte_carlo::discretization::qe_common::{
 };
 use crate::monte_carlo::process::credit_line::{CreditLineProcess, InterestRateSpec};
 use crate::monte_carlo::traits::{Discretization, StepInterval};
+use crate::rates::hull_white::ou_transition_std_dev;
 use finstack_quant_core::math::linalg::{CorrelationFactor, factor_correlation_matrix};
 use finstack_quant_core::math::time_grid::TimeGrid;
 
@@ -33,7 +34,7 @@ enum PreparedRateStep {
 struct PreparedCreditLineStep {
     t_bits: u64,
     dt_bits: u64,
-    util_exp_kappa_dt: f64,
+    util_one_minus_exp_kappa_dt: f64,
     util_std: f64,
     rate: PreparedRateStep,
     cir_qe: QeStepConstants,
@@ -108,13 +109,9 @@ impl CreditLineDiscretization {
 /// * `dt` - Step length in years.
 /// * `z` - Standard normal shock.
 pub fn ou_exact_step(x: f64, theta: f64, kappa: f64, sigma: f64, dt: f64, z: f64) -> f64 {
-    let exp_kappa_dt = (-kappa * dt).exp();
-    let std = if (kappa * dt).abs() < 1e-8 {
-        sigma * dt.sqrt()
-    } else {
-        sigma * ((1.0 - (-2.0 * kappa * dt).exp()) / (2.0 * kappa)).sqrt()
-    };
-    theta + (x - theta) * exp_kappa_dt + std * z
+    let one_minus_exp_kappa_dt = -(-kappa * dt).exp_m1();
+    let std = ou_transition_std_dev(kappa, sigma, dt);
+    x + (theta - x) * one_minus_exp_kappa_dt + std * z
 }
 
 /// Utilization target linked to the simulated credit spread:
@@ -279,12 +276,8 @@ impl Discretization<CreditLineProcess> for CreditLineDiscretization {
             let t = time_grid.time(idx);
             let dt = time_grid.dt(idx);
 
-            let util_exp_kappa_dt = (-util.kappa * dt).exp();
-            let util_std = if (util.kappa * dt).abs() < 1e-8 {
-                util.sigma * dt.sqrt()
-            } else {
-                util.sigma * ((1.0 - (-2.0 * util.kappa * dt).exp()) / (2.0 * util.kappa)).sqrt()
-            };
+            let util_one_minus_exp_kappa_dt = -(-util.kappa * dt).exp_m1();
+            let util_std = ou_transition_std_dev(util.kappa, util.sigma, dt);
 
             let rate = match &params.interest_rate {
                 InterestRateSpec::Fixed { .. } => PreparedRateStep::Fixed,
@@ -313,7 +306,7 @@ impl Discretization<CreditLineProcess> for CreditLineDiscretization {
             steps.push(PreparedCreditLineStep {
                 t_bits: t.to_bits(),
                 dt_bits: dt.to_bits(),
-                util_exp_kappa_dt,
+                util_one_minus_exp_kappa_dt,
                 util_std,
                 rate,
                 cir_qe: QeStepConstants::new(cir.kappa, cir.theta, cir.sigma, dt),
@@ -363,7 +356,7 @@ impl Discretization<CreditLineProcess> for CreditLineDiscretization {
                 x[2].max(0.0),
                 params.credit_spread.initial,
             );
-            x[0] = (theta + (x[0] - theta) * s.util_exp_kappa_dt + s.util_std * z_corr[0])
+            x[0] = (x[0] + (theta - x[0]) * s.util_one_minus_exp_kappa_dt + s.util_std * z_corr[0])
                 .clamp(0.0, 1.0);
 
             match s.rate {

@@ -1,10 +1,7 @@
 //! Exact power-of-two scaling, origin-clamped centering and standardization helpers.
 
 use crate::checks::{check_finite, max_abs};
-use finstack_quant_core::{
-    Error, Result,
-    math::stats::{mean, population_std},
-};
+use finstack_quant_core::{Error, Result, math::stats::CenterScale};
 
 /// Return an exact power-of-two scale near `largest`, or `1.0` when `largest == 0.0`.
 ///
@@ -72,15 +69,13 @@ pub(crate) fn center_scaled(values: &[f64]) -> Result<(Vec<f64>, f64, f64)> {
     if values.is_empty() {
         return Err(Error::Validation("cannot center an empty slice".into()));
     }
-    let (origin, span) = origin_span(values)?;
-    let unit = power_of_two_scale(span)?;
-    let mut shifted: Vec<f64> = values.iter().map(|&v| (v - origin) / unit).collect();
-    let offset = mean(&shifted)?.unwrap_or(0.0);
-    for value in &mut shifted {
-        *value -= offset;
-    }
-    let center = offset.mul_add(unit, origin);
-    Ok((shifted, center, unit))
+    let cs = CenterScale::fit(values)?;
+    let unit = 2.0_f64.powi(cs.exp());
+    let shifted = values
+        .iter()
+        .map(|&v| cs.centered_scaled(v))
+        .collect::<Result<Vec<_>>>()?;
+    Ok((shifted, cs.mean(), unit))
 }
 
 // Likelihoods acquire a log-scale Jacobian when converted back to original units.
@@ -88,31 +83,56 @@ pub(crate) struct Standardized {
     pub(crate) values: Vec<f64>,
     pub(crate) location: f64,
     pub(crate) scale: f64,
+    core: CenterScale,
 }
 
 impl Standardized {
     pub(crate) fn new(y: &[f64]) -> Result<Self> {
-        let (mut values, location, unit) = center_scaled(y)?;
-        let sd = population_std(&values)?.unwrap_or_default();
-        if sd <= 0.0 || !sd.is_finite() {
+        let cs = CenterScale::fit(y)?;
+        if cs.is_constant() {
             return Err(Error::Validation(
                 "standardization requires nonconstant finite data".into(),
             ));
         }
-        for value in &mut values {
-            *value /= sd;
-        }
-        let scale = sd * unit;
+        let scale = cs.population_std()?.unwrap_or_default();
+        let location = cs.mean();
         if !location.is_finite() || !scale.is_finite() || scale <= 0.0 {
             return Err(Error::Validation(
                 "standardized moments exceeded finite representable range".into(),
             ));
         }
+        let values = y
+            .iter()
+            .map(|&v| {
+                cs.standardize_population(v)?.ok_or_else(|| {
+                    Error::Validation("standardization requires nonconstant finite data".into())
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
         Ok(Self {
             values,
             location,
             scale,
+            core: cs,
         })
+    }
+
+    /// Standardize an observation using the frozen two-part fitted transform.
+    pub(crate) fn apply(&self, x: f64) -> Result<f64> {
+        self.core.standardize_population(x)?.ok_or_else(|| {
+            Error::Validation("standardization requires nonconstant finite data".into())
+        })
+    }
+
+    /// Transform a standardized coordinate back to input units using the two-part center.
+    pub(crate) fn inverse(&self, z: f64) -> Result<f64> {
+        self.core.inverse_population(z)
+    }
+
+    /// Natural logarithm of the population scale factor for likelihood Jacobians.
+    pub(crate) fn log_scale(&self) -> f64 {
+        let sd_z = self.core.population_std_scaled().unwrap_or(1.0);
+        f64::from(self.core.exp()) * std::f64::consts::LN_2 + libm::log(sd_z)
     }
 }
 

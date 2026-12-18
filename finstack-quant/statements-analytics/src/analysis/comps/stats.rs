@@ -4,7 +4,10 @@
 //! style. Provides descriptive statistics, percentile ranking, z-scores,
 //! and single-factor OLS regression for fair-value estimation.
 
-use finstack_quant_core::math::stats::{OnlineCovariance, OnlineStats, mean, quantile_sorted};
+use finstack_quant_core::math::stats::{
+    CenterScale, SimpleLinearFit, correlation, count_less_and_equal, mean, quantiles_sorted,
+    std_dev,
+};
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use serde::{Deserialize, Serialize};
 
@@ -93,20 +96,15 @@ pub fn peer_stats(values: &[f64]) -> Option<PeerStats> {
 
     let n = sorted.len();
     let m = mean(&finite).ok()??;
-    let median = quantile_sorted(&sorted, 0.50).ok()??;
-    let q1 = quantile_sorted(&sorted, 0.25).ok()??;
-    let q3 = quantile_sorted(&sorted, 0.75).ok()??;
-
-    let mut os = OnlineStats::new();
-    for &v in &finite {
-        os.update(v).ok()?;
-    }
+    let qs = quantiles_sorted(&sorted, &[0.25, 0.50, 0.75]).ok()??;
+    let [q1, median, q3] = [qs[0], qs[1], qs[2]];
+    let sd = std_dev(&finite).ok()?.unwrap_or(0.0);
 
     let stats = PeerStats {
         count: n,
         mean: m,
         median,
-        std_dev: os.get_std_dev().ok()?.unwrap_or(0.0),
+        std_dev: sd,
         min: sorted[0],
         max: sorted[n - 1],
         q1,
@@ -147,15 +145,12 @@ pub fn percentile_rank(values: &[f64], value: f64) -> Option<f64> {
     if !value.is_finite() {
         return None;
     }
-    let total = values.iter().filter(|v| v.is_finite()).count();
-    if total == 0 {
+    let finite: Vec<f64> = values.iter().copied().filter(|v| v.is_finite()).collect();
+    if finite.is_empty() {
         return None;
     }
-    let count_le = values
-        .iter()
-        .filter(|&&v| v.is_finite() && v <= value)
-        .count();
-    Some(count_le as f64 / total as f64)
+    let (less, equal) = count_less_and_equal(&finite, value);
+    Some((less + equal) as f64 / finite.len() as f64)
 }
 
 /// Z-score of `value` relative to the peer distribution.
@@ -175,22 +170,13 @@ pub fn z_score(values: &[f64], value: f64) -> Option<f64> {
     if !value.is_finite() {
         return None;
     }
-    let mut os = OnlineStats::new();
-    for &v in values {
-        if v.is_finite() {
-            os.update(v).ok()?;
-        }
-    }
-    if os.get_count() < 2 {
+    let finite: Vec<f64> = values.iter().copied().filter(|v| v.is_finite()).collect();
+    if finite.len() < 2 {
         return None;
     }
-    let sd = os.get_std_dev().ok()??;
-    if !sd.is_finite() || sd < 1e-15 {
-        return None;
-    }
-    let m = os.get_mean().ok()??;
-    let score = (value - m) / sd;
-    score.is_finite().then_some(score)
+    let cs = CenterScale::fit(&finite).ok()?;
+    let _ = cs.sample_std().ok()??;
+    cs.standardize_sample(value).ok()?
 }
 
 /// OLS regression result for fair-value estimation.
@@ -285,22 +271,14 @@ pub fn regression_fair_value(
         return None;
     }
 
-    // OnlineCovariance.get_optimal_beta() returns Cov(X,Y)/Var(Y), so pass
-    // (y_i, x_i) to get slope = Cov(Y,X)/Var(X).
-    let mut oc = OnlineCovariance::new();
-    for (x, y) in x_values.iter().zip(y_values) {
-        oc.update(*y, *x).ok()?;
-    }
-
-    let var_y = oc.get_variance_y().ok()??;
-    if !var_y.is_finite() || var_y <= 0.0 {
-        return None;
-    }
-    let slope = oc.get_optimal_beta().ok()??;
-    let intercept = oc.get_mean_x().ok()?? - slope * oc.get_mean_y().ok()??;
-    let corr = oc.get_correlation().ok()?.unwrap_or(0.0);
+    let fit = SimpleLinearFit::fit(x_values, y_values).ok()??;
+    let slope = fit.slope().ok()?;
+    let fitted_value = fit.predict(subject_x).ok()?;
+    let mean_x = mean(x_values).ok()??;
+    let mean_y = mean(y_values).ok()??;
+    let intercept = mean_y - slope * mean_x;
+    let corr = correlation(x_values, y_values).ok()?.unwrap_or(0.0);
     let r_squared = corr * corr;
-    let fitted_value = intercept + slope * subject_x;
     let residual = subject_y - fitted_value;
 
     if [slope, intercept, r_squared, fitted_value, residual]
@@ -327,5 +305,11 @@ mod tests {
     fn finite_extreme_inputs_cannot_return_non_finite_statistics() {
         assert!(peer_stats(&[-f64::MAX, f64::MAX]).is_none());
         assert!(z_score(&[-f64::MAX, f64::MAX], 0.0).is_none());
+    }
+
+    #[test]
+    fn peer_z_score_preserves_tiny_dispersion() {
+        let z = z_score(&[0.0, 1e-18, 2e-18], 2e-18).expect("defined peer z-score");
+        assert!((z - 1.0).abs() < 1e-12);
     }
 }

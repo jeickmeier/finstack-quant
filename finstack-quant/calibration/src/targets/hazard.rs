@@ -671,6 +671,13 @@ impl BootstrapTarget for HazardCurveTarget {
         }
         Ok(())
     }
+
+    fn knot_bounds(&self, _quote: &Self::Quote, _time: f64) -> (Option<f64>, Option<f64>) {
+        (
+            Some(self.config.hazard_curve.hazard_hard_min),
+            Some(self.config.hazard_curve.hazard_hard_max),
+        )
+    }
 }
 
 impl GlobalSolveTarget for HazardCurveTarget {

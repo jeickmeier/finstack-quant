@@ -4,7 +4,6 @@ use super::common::*;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::stats::{RealizedVarMethod, realized_variance};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
@@ -39,9 +38,6 @@ fn first_ohlc_bar_contributes_to_realized_and_seasoned_variance() {
     .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
     .build()
     .unwrap();
-    let df = curve
-        .df_between_dates(as_of, swap.effective_settlement_date().unwrap())
-        .unwrap();
     let mut market = MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
@@ -73,20 +69,25 @@ fn first_ohlc_bar_contributes_to_realized_and_seasoned_variance() {
     ] {
         swap.realized_var_method = method;
         let expected_realized = swap.annualization_factor() * bar_variance;
-        let realized = swap.partial_realized_variance(&market, as_of).unwrap();
+        let realized = swap
+            .partial_realized_variance(&market, as_of)
+            .unwrap()
+            .expect("single bar realized");
         assert!((realized - expected_realized).abs() < 1e-12);
         let weight = swap.realized_fraction_by_observations(as_of).unwrap();
         assert!((weight - 1.0 / 6.0).abs() < 1e-12);
-        let expected = weight * expected_realized + (1.0 - weight) * 0.04;
-        let actual = swap.seasoned_expected_variance(&market, as_of).unwrap();
-        assert!((actual - expected).abs() < 1e-12);
-        let expected_pv = swap.notional.amount() * (expected - swap.strike_variance) * df;
-        let pv = swap.value(&market, as_of).unwrap().amount();
-        assert!((pv - expected_pv).abs() < 1e-8);
-        assert_eq!(
+        let forecast_err = swap
+            .seasoned_expected_variance(&market, as_of)
+            .expect_err("OHLC pre-settlement forecast is unsupported");
+        assert!(forecast_err.to_string().contains("close_to_close"));
+        let pv_err = swap
+            .value(&market, as_of)
+            .expect_err("OHLC pre-settlement PV is unsupported");
+        assert!(pv_err.to_string().contains("close_to_close"));
+        assert!(
             swap.partial_realized_variance(&MarketContext::new(), as_of - time::Duration::days(1))
-                .unwrap(),
-            0.0
+                .unwrap()
+                .is_none()
         );
         assert!(
             swap.partial_realized_variance(&MarketContext::new(), as_of)
@@ -203,7 +204,7 @@ fn test_get_historical_prices_filters_by_as_of_date() {
 // Realized Variance Tests
 
 #[test]
-fn test_partial_realized_variance_before_start_is_zero() {
+fn test_partial_realized_variance_before_start_is_none() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
     let ctx = base_context();
@@ -213,11 +214,11 @@ fn test_partial_realized_variance_before_start_is_zero() {
     let realized = swap.partial_realized_variance(&ctx, as_of).unwrap();
 
     // Assert
-    assert_eq!(realized, 0.0);
+    assert!(realized.is_none());
 }
 
 #[test]
-fn test_partial_realized_variance_with_insufficient_prices_is_zero() {
+fn test_partial_realized_variance_with_insufficient_prices_is_none() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
     let ctx = base_context(); // Only spot, not a series
@@ -227,7 +228,7 @@ fn test_partial_realized_variance_with_insufficient_prices_is_zero() {
     let realized = swap.partial_realized_variance(&ctx, as_of).unwrap();
 
     // Assert
-    assert_eq!(realized, 0.0);
+    assert!(realized.is_none());
 }
 
 #[test]
@@ -239,7 +240,10 @@ fn test_partial_realized_variance_matches_manual_calculation() {
     let as_of = date(2025, 2, 1);
 
     // Act
-    let realized = swap.partial_realized_variance(&ctx, as_of).unwrap();
+    let realized = swap
+        .partial_realized_variance(&ctx, as_of)
+        .unwrap()
+        .unwrap();
 
     // Manual calculation
     let obs_dates = swap.observation_dates().expect("observation schedule");
@@ -266,7 +270,10 @@ fn test_partial_realized_variance_uses_contract_annualization() {
     let as_of = date(2025, 2, 1);
 
     // Act
-    let realized = swap.partial_realized_variance(&ctx, as_of).unwrap();
+    let realized = swap
+        .partial_realized_variance(&ctx, as_of)
+        .unwrap()
+        .unwrap();
 
     // Assert - should be using 260.0 instead of 252.0
     let obs_dates = swap.observation_dates().expect("observation schedule");
@@ -292,7 +299,10 @@ fn test_partial_realized_variance_is_always_non_negative() {
     let as_of = date(2025, 2, 15);
 
     // Act
-    let realized = swap.partial_realized_variance(&ctx, as_of).unwrap();
+    let realized = swap
+        .partial_realized_variance(&ctx, as_of)
+        .unwrap()
+        .unwrap();
 
     // Assert
     assert!(realized >= 0.0, "Variance must be non-negative");
@@ -322,11 +332,16 @@ fn test_remaining_forward_variance_uses_implied_vol_when_present() {
     // Act
     let forward = swap
         .remaining_forward_variance(&ctx, swap.start_date)
-        .unwrap();
+        .unwrap()
+        .expect("pending intervals");
 
-    // Assert
-    let expected = 0.22_f64.powi(2);
-    assert!((forward - expected).abs() < EPSILON);
+    // Assert: 61 USNY intervals over 89/365 ACT/365F years with A=252 and carry convexity
+    let expected = 0.04875678372420323;
+    assert!(
+        (forward - expected).abs() < 1e-12,
+        "got {forward} vs {expected}"
+    );
+    assert!((forward - 0.22_f64.powi(2)).abs() > 1e-4);
 }
 
 #[test]
@@ -342,7 +357,10 @@ fn test_remaining_forward_variance_uses_surface_when_available() {
     let as_of = date(2024, 12, 1);
 
     // Act
-    let forward = swap.remaining_forward_variance(&ctx, as_of).unwrap();
+    let forward = swap
+        .remaining_forward_variance(&ctx, as_of)
+        .unwrap()
+        .expect("pending intervals");
 
     // Assert - should use surface for forward variance
     let t = swap
@@ -371,7 +389,8 @@ fn test_remaining_forward_variance_is_always_positive() {
     // Act
     let forward = swap
         .remaining_forward_variance(&ctx, swap.start_date)
-        .unwrap();
+        .unwrap()
+        .expect("pending intervals");
 
     // Assert
     assert!(forward > 0.0);
@@ -387,7 +406,10 @@ fn test_expected_variance_at_maturity_equals_realized() {
     let ctx = add_series(base_context(), &prices);
 
     // Act
-    let realized = swap.partial_realized_variance(&ctx, swap.maturity).unwrap();
+    let realized = swap
+        .partial_realized_variance(&ctx, swap.maturity)
+        .unwrap()
+        .expect("completed returns");
 
     // Assert
     assert!(realized > 0.0);
@@ -404,8 +426,14 @@ fn test_expected_variance_mid_period_is_weighted_blend() {
     let as_of = dates[dates.len() / 2];
 
     // Act
-    let realized = swap.partial_realized_variance(&ctx, as_of).unwrap();
-    let forward = swap.remaining_forward_variance(&ctx, as_of).unwrap();
+    let realized = swap
+        .partial_realized_variance(&ctx, as_of)
+        .unwrap()
+        .unwrap();
+    let forward = swap
+        .remaining_forward_variance(&ctx, as_of)
+        .unwrap()
+        .expect("pending intervals");
     let weight = observation_weight(&swap, as_of);
     let expected_blend = realized * weight + forward * (1.0 - weight);
 
@@ -522,9 +550,13 @@ fn test_ohlc_partial_realized_variance_differs_from_close_to_close() {
     let ctx = add_ohlc_series(base_context(), &close_swap, 5_000.0, 3.0);
     let as_of = date(2025, 2, 1);
 
-    let rv_close = close_swap.partial_realized_variance(&ctx, as_of).unwrap();
+    let rv_close = close_swap
+        .partial_realized_variance(&ctx, as_of)
+        .unwrap()
+        .unwrap();
     let rv_park = parkinson_swap
         .partial_realized_variance(&ctx, as_of)
+        .unwrap()
         .unwrap();
 
     assert!(rv_close.is_finite() && rv_close > 0.0);
@@ -556,7 +588,7 @@ fn test_all_ohlc_estimators_produce_positive_variance() {
             rv.is_ok(),
             "method {method:?} should succeed with OHLC data: {rv:?}"
         );
-        let rv = rv.unwrap();
+        let rv = rv.unwrap().expect("completed bars");
         assert!(rv.is_finite() && rv >= 0.0, "method {method:?} rv={rv}");
     }
 }

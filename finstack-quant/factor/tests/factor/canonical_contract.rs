@@ -141,6 +141,7 @@ fn build_canonical_credit_model() -> CreditFactorModel {
         use_returns_or_levels: PanelSpace::Returns,
         panel_frequency: PanelFrequency::Monthly,
         bucket_weighting: BucketWeighting::Dts,
+        correlation_repair: Default::default(),
     };
     CreditCalibrator::new(config)
         .calibrate(CreditCalibrationInputs {

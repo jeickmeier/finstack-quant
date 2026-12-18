@@ -5,6 +5,8 @@ Portfolio performance and risk analytics over numeric return series and actual
 all calculations; Python and WASM convert types and expose the same contracts.
 No DataFrame or Polars dependency is required by the Rust crate.
 
+Shared statistical calculation ownership is indexed in [`ARCHITECTURE.md`](../../ARCHITECTURE.md#calculation-index).
+
 ## Entry point
 
 Construct [`Performance`](src/performance/mod.rs) from a

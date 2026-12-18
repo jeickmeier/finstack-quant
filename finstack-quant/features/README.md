@@ -9,12 +9,12 @@ when its row window has enough finite observations; current-value transforms
 (lag, returns, z-score, rank, filters, drawdown, EWMA, regression residuals)
 require a finite current input. Fill and mask operations explicitly handle missing rows.
 
+Shared calculation ownership is indexed in [`ARCHITECTURE.md`](../../ARCHITECTURE.md#calculation-index).
+
 ## Position in the stack
 
-A bindings-facing leaf. Depends on `finstack-quant-core` and the workspace
-version of `nalgebra` for scaled SVD regression (plus `serde` /
-`serde_json` / `schemars` for the JSON entry points); no other domain crate
-depends on it. Its only consumers are the umbrella crate, which re-exports it
+A bindings-facing leaf. Depends on `finstack-quant-core` (plus `serde` / `serde_json` /
+`schemars` for the JSON entry points); no other domain crate depends on it. Its only consumers are the umbrella crate, which re-exports it
 as `finstack_quant::features`, and the two binding crates
 `finstack-quant-py` and `finstack-quant-wasm`.
 
@@ -100,8 +100,8 @@ Notes:
 
 ## Cross-sectional operations
 
-`transform_cross_sectional(values, time_key, op, params)` partitions rows by
-`time_key` and applies `op` independently within each partition (partitions are
+`transform_cross_sectional(values, time_key, op, params, groups)` partitions rows by
+`time_key` (or exact `(time_key, group)` sub-partitions when `groups` is supplied) and applies `op` independently within each partition (partitions are
 processed in sorted-key order).
 
 | `op` | Params (defaults) | Behavior |
@@ -135,13 +135,10 @@ call fails. A constant signal produces zero weights. Missing signals stay missin
 
 | Function | Role |
 |----------|------|
-| `transform_cross_sectional_grouped` | Apply a cross-sectional op within `(time_key, group)` sub-partitions |
-| `neutralize` | Equal-weighted cross-sectional OLS residualization (`fit_intercept`, default `true`); fails if a date is singular or underdetermined |
+| `neutralize` | Equal-weighted cross-sectional OLS residualization (`fit_intercept` default `true`, `output` `"residual"` or `"zscore"` requiring an intercept); fails if a date is singular or underdetermined |
 | `transform_timeseries_pairwise` | Rolling covariance, correlation, and beta between two columns (`rolling_cov`, `rolling_corr`, `rolling_beta`) |
 | `rolling_regression_residual` | Per-entity rolling OLS residuals; rank-deficient windows emit `None` (unlike `neutralize`) |
 | `risk_scaled_weights` | Inverse-vol scale, demean, then gross-normalize so each cross-section is dollar-neutral |
-| `rank_to_weights` | Convert ranks into gross-normalized long/short weights |
-| `neutralize_and_zscore` | Residualize with an intercept, then cross-sectional z-score; intercept fixed to true |
 
 Python callers can pass pandas or Polars series directly as row-aligned value
 and key columns. For indexed data, pass the relevant index values as the key
@@ -208,12 +205,13 @@ let time_key = vec![
     "2026-01-02".into(),
 ];
 
-let _ranks = transform_cross_sectional(&values, &time_key, CrossSectionalOp::Rank, None)?;
+let _ranks = transform_cross_sectional(&values, &time_key, CrossSectionalOp::Rank, None, None)?;
 let _winsorized = transform_cross_sectional(
     &values,
     &time_key,
     CrossSectionalOp::Winsorize,
     Some(&json!({"lower": 0.0, "upper": 0.5})),
+    None,
 )?;
 Ok(())
 }
@@ -302,9 +300,8 @@ The spec uses `serde(deny_unknown_fields)`; unrecognized keys are rejected.
 - **WASM** — the same entry points in camelCase through the `features`
   namespace ([`exports/features.js`](../../finstack-quant-wasm/exports/features.js)):
   `transformTimeseries`, `transformCrossSectional`, `transformPanelJson`,
-  `transformTimeseriesPairwise`, `transformCrossSectionalGrouped`,
-  `neutralize`, `neutralizeAndZscore`,
-  `rankToWeights`, `riskScaledWeights`, `rollingRegressionResidual`. JavaScript
+  `transformTimeseriesPairwise`, `neutralize`,
+  `riskScaledWeights`, `rollingRegressionResidual`. JavaScript
   callers pass `number | null` arrays for values and plain objects for params.
 
 Rust transforms use typed operation selectors. Both bindings convert host

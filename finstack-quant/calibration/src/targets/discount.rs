@@ -513,7 +513,15 @@ impl DiscountCurveTarget {
                     params.curve_id
                 )));
             }
-            if global::compute_condition_number(&derivatives, times.len(), &weights).is_none() {
+            if global::compute_dense_jacobian_conditioning(
+                &derivatives,
+                times.len(),
+                &weights,
+                None,
+            )
+            .condition_number
+            .is_none()
+            {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "Discount quotes do not identify all fitted knots of {}",
                     params.curve_id

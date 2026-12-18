@@ -7,6 +7,8 @@ The crate is standalone from `finstack-quant-valuations` so consumers can share
 CSA terms, IM/VM engines, registry-backed defaults, and capital helpers without
 pulling in the instrument stack.
 
+Shared calculation ownership is indexed in [`ARCHITECTURE.md`](../../ARCHITECTURE.md#calculation-index).
+
 ## Position in the stack
 
 Depends only on `finstack-quant-core` (plus `serde`, `serde_json`, `time`,

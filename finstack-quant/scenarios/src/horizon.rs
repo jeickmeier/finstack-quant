@@ -384,19 +384,44 @@ impl HorizonResult {
     /// negative accumulation factor and cannot be compounded as a capital
     /// return, so it also returns `None`. Exactly `-100%` remains `Some(-1.0)`.
     pub fn annualized_return(&self) -> Option<f64> {
-        let days = self.horizon_days? as f64;
-        if days <= 0.0 {
+        let days = self.horizon_days?;
+        if days <= 0 || self.initial_value.currency() != self.attribution.total_pnl.currency() {
             return None;
         }
+        let zero = Money::zero(self.initial_value.currency());
+        if self.initial_value.checked_cmp(zero).ok()? != std::cmp::Ordering::Greater {
+            return None;
+        }
+        let ending = self
+            .initial_value
+            .checked_add(self.attribution.total_pnl)
+            .ok()?;
+        match ending.checked_cmp(zero).ok()? {
+            std::cmp::Ordering::Less => return None,
+            std::cmp::Ordering::Equal => return Some(-1.0),
+            std::cmp::Ordering::Greater => {}
+        }
+        let iv = self.initial_value.amount();
+        let ev = ending.amount();
         let tr = self.total_return();
-        if !tr.is_finite() || tr < -1.0 {
-            return None;
+        let years = days as f64 / 365.0;
+        if tr.is_finite() && tr.abs() <= 0.25 {
+            finstack_quant_core::math::growth::annualize_log_growth(
+                tr.ln_1p(),
+                false,
+                years,
+                "annualized horizon return",
+            )
+            .ok()
+        } else {
+            finstack_quant_core::math::growth::annualize_positive_ratio(
+                iv,
+                ev,
+                years,
+                "annualized horizon return",
+            )
+            .ok()
         }
-        if tr <= -1.0 {
-            return Some(-1.0);
-        }
-        let out = (1.0 + tr).powf(365.0 / days) - 1.0;
-        out.is_finite().then_some(out)
     }
 
     /// A single factor's P&L as a fraction of initial value.

@@ -879,3 +879,200 @@ impl OnlineCovariance {
         Ok(Some(normalize_zero(beta)))
     }
 }
+
+/// Centered exponentially weighted mean and biased standard deviation state.
+///
+/// Updates mean and variance in standard-deviation form using `libm::hypot` so
+/// large observations do not overflow when squared and native/WASM targets
+/// agree bit-for-bit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EwmaMoments {
+    mean: f64,
+    std_dev: f64,
+    mature: bool,
+}
+
+impl EwmaMoments {
+    /// Initialize EWMA state from the first finite observation.
+    ///
+    /// Sets the mean to `value`, standard deviation to `0.0`, and maturity to
+    /// `false` so callers distinguish uninitialized dispersion from a mature
+    /// zero-dispersion state.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - First finite observation in native units.
+    ///
+    /// # Errors
+    ///
+    /// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+    ///   if `value` is `NaN` or infinite.
+    pub fn first(value: f64) -> crate::Result<Self> {
+        if !value.is_finite() {
+            return Err(crate::InputError::NonFiniteValue {
+                kind: crate::NonFiniteKind::classify(value),
+            }
+            .into());
+        }
+        Ok(Self {
+            mean: normalize_zero(value),
+            std_dev: 0.0,
+            mature: false,
+        })
+    }
+
+    /// Advance the EWMA state with explicit retained prior and added observation
+    /// weights summing to `1.0`.
+    ///
+    /// Supports both constant-span EWMA (`retained = 1 - alpha`,
+    /// `added = alpha`) and calendar-gap-aged EWMA where weights remain normalized.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - Next finite observation in native units.
+    /// * `retained` - Normalized weight on the prior state in `[0.0, 1.0]`.
+    /// * `added` - Normalized weight on `value` in `[0.0, 1.0]`.
+    ///
+    /// # Errors
+    ///
+    /// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+    ///   when `value` is non-finite.
+    /// * Returns [`crate::Error::Validation`] when either weight is non-finite or
+    ///   negative, or both exceed `1.0` inconsistently.
+    /// * Returns [`crate::Error::Internal`] if the updated mean or standard
+    ///   deviation overflows finite binary64 range.
+    pub fn update_with_weights(self, value: f64, retained: f64, added: f64) -> crate::Result<Self> {
+        if !value.is_finite() {
+            return Err(crate::InputError::NonFiniteValue {
+                kind: crate::NonFiniteKind::classify(value),
+            }
+            .into());
+        }
+        if !retained.is_finite() || !added.is_finite() || retained < 0.0 || added < 0.0 {
+            return Err(crate::Error::Validation(
+                "EWMA retained and added weights must be finite and nonnegative".into(),
+            ));
+        }
+        let diff = value - self.mean;
+        let mean = if diff.is_finite() {
+            self.mean + added * diff
+        } else {
+            retained * self.mean + added * value
+        };
+        let cross = retained.sqrt() * added.sqrt();
+        // Product cross <= 0.5 ensures cross * value - cross * mean avoids
+        // intermediate overflow even on opposite +/-f64::MAX values.
+        let std_dev = libm::hypot(
+            retained.sqrt() * self.std_dev,
+            cross * value - cross * self.mean,
+        );
+        if !mean.is_finite() || !std_dev.is_finite() {
+            return Err(crate::Error::Internal(
+                "EWMA state overflowed finite binary64 range".into(),
+            ));
+        }
+        Ok(Self {
+            mean: normalize_zero(mean),
+            std_dev,
+            mature: true,
+        })
+    }
+
+    /// Advance the EWMA state with fixed decay parameter `alpha`.
+    ///
+    /// Uses `retained = 1.0 - alpha` and `added = alpha`.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - Next finite observation in native units.
+    /// * `alpha` - Smoothing factor in `(0.0, 1.0]`.
+    ///
+    /// # Errors
+    ///
+    /// * Returns [`crate::Error::Validation`] if `alpha` is not in `(0.0, 1.0]`.
+    /// * Propagates errors from [`Self::update_with_weights`].
+    pub fn update(self, value: f64, alpha: f64) -> crate::Result<Self> {
+        if !(alpha > 0.0 && alpha <= 1.0) {
+            return Err(crate::Error::Validation(format!(
+                "EWMA alpha must be finite and in (0, 1], got {alpha}"
+            )));
+        }
+        self.update_with_weights(value, 1.0 - alpha, alpha)
+    }
+
+    /// Current exponentially weighted mean.
+    #[must_use]
+    pub const fn mean(&self) -> f64 {
+        self.mean
+    }
+
+    /// Current biased exponentially weighted standard deviation (`0.0` before
+    /// the second finite observation).
+    #[must_use]
+    pub const fn std_dev(&self) -> f64 {
+        self.std_dev
+    }
+
+    /// Return `true` once at least two finite observations have updated the state.
+    #[must_use]
+    pub const fn is_mature(&self) -> bool {
+        self.mature
+    }
+
+    /// Biased EWMA volatility once mature; `None` before the second finite
+    /// observation.
+    #[must_use]
+    pub fn vol(&self) -> Option<f64> {
+        self.mature.then_some(self.std_dev)
+    }
+
+    /// Standardized difference `(value - mean) / std_dev` using overflow-safe
+    /// component division.
+    ///
+    /// Returns `Ok(None)` when not yet mature (`count < 2`), and `Ok(Some(0.0))`
+    /// when mature with exact zero dispersion.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - Finite observation to standardize against the current state.
+    ///
+    /// # Errors
+    ///
+    /// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+    ///   when `value` is `NaN` or infinite.
+    /// * Returns [`crate::Error::Internal`] if standardization overflows finite
+    ///   binary64 range.
+    pub fn standardized_diff(&self, value: f64) -> crate::Result<Option<f64>> {
+        if !value.is_finite() {
+            return Err(crate::InputError::NonFiniteValue {
+                kind: crate::NonFiniteKind::classify(value),
+            }
+            .into());
+        }
+        if !self.mature {
+            return Ok(None);
+        }
+        if self.std_dev == 0.0 {
+            return Ok(Some(0.0));
+        }
+        let diff = value - self.mean;
+        let z = if diff.is_finite() {
+            diff / self.std_dev
+        } else {
+            let max_abs = value.abs().max(self.mean.abs()).max(self.std_dev);
+            let scale_exp = frexp_exp(max_abs).saturating_add(1);
+            let sd_s = ldexp(self.std_dev, -scale_exp);
+            if sd_s > 0.0 {
+                (ldexp(value, -scale_exp) - ldexp(self.mean, -scale_exp)) / sd_s
+            } else {
+                value / self.std_dev - self.mean / self.std_dev
+            }
+        };
+        if !z.is_finite() {
+            return Err(crate::Error::Internal(
+                "EWMA standardized difference overflowed finite binary64 range".into(),
+            ));
+        }
+        Ok(Some(normalize_zero(z)))
+    }
+}

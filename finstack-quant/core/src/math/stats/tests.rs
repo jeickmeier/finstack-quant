@@ -917,3 +917,438 @@ fn mean_and_correlation_boundary_cases() {
     }
     assert_eq!(oc.get_correlation().unwrap(), Some(1.0));
 }
+
+#[test]
+fn scaled_sum_dot_and_norms_preserve_cancellation_and_extremes() {
+    use crate::math::summation::{
+        ScaledSumOfSquares, scaled_dot, scaled_mean_square, scaled_norm, scaled_rms, scaled_sum,
+    };
+
+    let perms = [
+        [1.0e16, 1.0, -1.0e16],
+        [1.0e16, -1.0e16, 1.0],
+        [1.0, 1.0e16, -1.0e16],
+        [1.0, -1.0e16, 1.0e16],
+        [-1.0e16, 1.0e16, 1.0],
+        [-1.0e16, 1.0, 1.0e16],
+    ];
+    for p in perms {
+        assert_eq!(scaled_sum(&p).unwrap(), 1.0);
+    }
+
+    assert_eq!(
+        scaled_sum(&[f64::MAX, f64::MAX, -f64::MAX]).unwrap(),
+        f64::MAX
+    );
+    assert!(scaled_sum(&[f64::MAX, f64::MAX]).is_err());
+    assert_eq!(
+        scaled_sum(&[1.0e100, 1.0e-250, -1.0e100]).unwrap(),
+        1.0e-250
+    );
+    assert_eq!(
+        scaled_sum(&[-0.0, 0.0]).unwrap().to_bits(),
+        0.0_f64.to_bits()
+    );
+    assert_eq!(scaled_sum(&[]).unwrap().to_bits(), 0.0_f64.to_bits());
+
+    // Mixed-exponent and cancelling dot products.
+    assert_eq!(
+        scaled_dot(&[1.0e250, 1.0e-250], &[1.0e-250, 1.0e250]).unwrap(),
+        2.0
+    );
+    assert_eq!(
+        scaled_dot(&[1.0e200, 1.0, -1.0e200], &[1.0e200, 1.0e-200, 1.0e200]).unwrap(),
+        1.0e-200
+    );
+    assert!(scaled_dot(&[1.0e300], &[1.0e300]).is_err());
+
+    // Representable norm and RMS when squared norm overflows or underflows.
+    let big = scaled_norm(&[1.0e200, 1.0e200]).unwrap();
+    assert!((big / (2.0_f64.sqrt() * 1.0e200) - 1.0).abs() < 1e-14);
+    assert!(
+        ScaledSumOfSquares::try_from_iter([1.0e200, 1.0e200])
+            .unwrap()
+            .sum_of_squares()
+            .is_err()
+    );
+
+    assert_eq!(scaled_rms(&[1.0e-240]).unwrap(), 1.0e-240);
+    assert_eq!(scaled_rms(&[1.0e240]).unwrap(), 1.0e240);
+    assert!(scaled_mean_square(&[1.0e-250]).is_err());
+    assert_eq!(scaled_mean_square(&[0.0, -0.0]).unwrap(), 0.0);
+}
+
+#[test]
+fn center_scale_handles_large_offsets_extremes_subnormals_and_constants() {
+    use super::CenterScale;
+
+    let shifted = [1.0e16, 1.0e16 + 2.0];
+    let cs = CenterScale::fit(&shifted).unwrap();
+    assert_eq!(cs.centered(shifted[0]).unwrap(), -1.0);
+    assert_eq!(cs.centered(shifted[1]).unwrap(), 1.0);
+    assert_eq!(cs.standardize_population(shifted[0]).unwrap(), Some(-1.0));
+    assert_eq!(cs.standardize_population(shifted[1]).unwrap(), Some(1.0));
+    assert_eq!(cs.inverse_population(-1.0).unwrap(), shifted[0]);
+    assert_eq!(cs.inverse_population(1.0).unwrap(), shifted[1]);
+    assert_eq!(
+        cs.standardized_diff_from_reference(1.0e16, false).unwrap(),
+        Some(1.0)
+    );
+    assert_eq!(variance(&shifted).unwrap(), Some(2.0));
+
+    // Opposite extremes and subnormals.
+    let extremes = [-f64::MAX, f64::MAX];
+    let cs_ext = CenterScale::fit(&extremes).unwrap();
+    assert_eq!(
+        cs_ext.standardize_population(-f64::MAX).unwrap(),
+        Some(-1.0)
+    );
+    assert_eq!(cs_ext.standardize_population(f64::MAX).unwrap(), Some(1.0));
+    assert_eq!(cs_ext.population_std().unwrap(), Some(f64::MAX));
+    assert!(cs_ext.sample_std().is_err());
+
+    let sub = [f64::from_bits(2), f64::from_bits(4)];
+    let cs_sub = CenterScale::fit(&sub).unwrap();
+    assert_eq!(cs_sub.standardize_population(sub[0]).unwrap(), Some(-1.0));
+    assert_eq!(cs_sub.standardize_population(sub[1]).unwrap(), Some(1.0));
+    assert_eq!(cs_sub.inverse_population(1.0).unwrap(), sub[1]);
+
+    // Constant & singleton.
+    let cst = CenterScale::fit(&[5.0, 5.0, 5.0]).unwrap();
+    assert!(cst.is_constant());
+    assert_eq!(cst.population_std().unwrap(), Some(0.0));
+    assert_eq!(cst.sample_std().unwrap(), Some(0.0));
+    assert_eq!(cst.standardize_population(5.0).unwrap(), None);
+    assert_eq!(cst.inverse_population(0.0).unwrap(), 5.0);
+
+    let single = CenterScale::fit(&[42.0]).unwrap();
+    assert_eq!(single.population_std().unwrap(), Some(0.0));
+    assert_eq!(single.sample_std().unwrap(), None);
+    assert_eq!(single.standardize_sample(42.0).unwrap(), None);
+
+    // Translation invariance.
+    let base = [1.0, 3.0, 5.0];
+    let moved = [1.0e14 + 1.0, 1.0e14 + 3.0, 1.0e14 + 5.0];
+    let cs_b = CenterScale::fit(&base).unwrap();
+    let cs_m = CenterScale::fit(&moved).unwrap();
+    for (&xb, &xm) in base.iter().zip(&moved) {
+        assert_eq!(
+            cs_b.standardize_population(xb).unwrap(),
+            cs_m.standardize_population(xm).unwrap()
+        );
+    }
+}
+
+#[test]
+fn simple_slope_and_centered_prediction_handle_cancellation_and_extremes() {
+    use super::{SimpleLinearFit, simple_slope};
+
+    let x = [-1.0e-100, 0.0, 1.0e-100];
+    let y_sym = [1.0e220, -2.0e220, 1.0e220];
+    assert_eq!(simple_slope(&x, &y_sym).unwrap(), Some(0.0));
+
+    let y_pert = [1.0e220, -2.0e220, 1.0000000000000002e220];
+    let slope = simple_slope(&x, &y_pert).unwrap().unwrap();
+    assert!(slope.is_finite());
+    assert!(
+        (slope / 1.25411412752828e304 - 1.0).abs() < 1e-10,
+        "slope={slope}"
+    );
+
+    let diag = [0.0, 1.0e200, 2.0e200];
+    let fit = SimpleLinearFit::fit(&diag, &diag).unwrap().unwrap();
+    assert_eq!(fit.slope().unwrap(), 1.0);
+    assert_eq!(fit.predict(1.0e200).unwrap(), 1.0e200);
+    assert_eq!(fit.predict(2.0e200).unwrap(), 2.0e200);
+
+    // Constant predictor -> None; constant response with varying predictor -> Some(0.0).
+    assert_eq!(
+        simple_slope(&[1.0, 1.0, 1.0], &[1.0, 2.0, 3.0]).unwrap(),
+        None
+    );
+    assert_eq!(
+        simple_slope(&[1.0, 2.0, 3.0], &[5.0, 5.0, 5.0]).unwrap(),
+        Some(0.0)
+    );
+}
+
+#[test]
+fn ewma_moments_handles_maturity_extreme_scales_and_calendar_weights() {
+    use super::EwmaMoments;
+
+    let mut st = EwmaMoments::first(f64::MAX).unwrap();
+    assert!(!st.is_mature());
+    assert_eq!(st.vol(), None);
+    assert_eq!(st.standardized_diff(f64::MAX).unwrap(), None);
+
+    // span = 19 -> alpha = 0.1
+    st = st.update(-f64::MAX, 0.1).unwrap();
+    assert!(st.is_mature());
+    let z = st.standardized_diff(-f64::MAX).unwrap().unwrap();
+    assert!((z + 3.0).abs() < 1e-14, "z={z}");
+
+    // Constant sequence after maturity has zero volatility and zero score.
+    let c = EwmaMoments::first(5.0).unwrap().update(5.0, 1.0).unwrap();
+    assert_eq!(c.vol(), Some(0.0));
+    assert_eq!(c.standardized_diff(5.0).unwrap(), Some(0.0));
+
+    // Calendar-aged weights [1, gap, 2/3 retained / 1/3 added] at span 3 (alpha = 0.5).
+    let mut aged = EwmaMoments::first(10.0).unwrap();
+    // 1 gap step decays prior weight by 1 - alpha = 0.5, next step by 0.5 -> old_weight = 0.25?
+    // For gap weight aging tested against Statements: [10, gap, 20] at alpha = 0.5 ->
+    // after 1 gap, retained = 0.5 / (0.5 + 0.5) = 0.5? No, Statements gives retained = 1/3, added = 2/3 -> 16 2/3!
+    aged = aged
+        .update_with_weights(20.0, 1.0 / 3.0, 2.0 / 3.0)
+        .unwrap();
+    assert!((aged.mean() - (10.0 / 3.0 + 40.0 / 3.0)).abs() < 1e-12);
+}
+
+#[test]
+fn scaled_median_mad_and_quantile_bounds_cover_ties_and_extremes() {
+    use super::{quantile_bounds_sorted, scaled_median_mad};
+
+    let zero_mad = scaled_median_mad(&[0.0, 0.0, 1.0]).unwrap().unwrap();
+    assert!(!zero_mad.is_constant());
+    assert_eq!(zero_mad.median(), 0.0);
+    assert_eq!(zero_mad.mad().unwrap(), 0.0);
+    assert_eq!(zero_mad.standardized_deviation(0.0).unwrap(), None);
+    assert_eq!(zero_mad.standardized_deviation(1.0).unwrap(), None);
+    assert!(zero_mad.exceeds_scaled_threshold(1.0, 3.0).unwrap());
+    assert!(!zero_mad.exceeds_scaled_threshold(0.0, 3.0).unwrap());
+
+    let constant = scaled_median_mad(&[4.0, 4.0, 4.0]).unwrap().unwrap();
+    assert!(constant.is_constant());
+    assert_eq!(constant.standardized_deviation(4.0).unwrap(), Some(0.0));
+    assert!(!constant.exceeds_scaled_threshold(4.0, 0.0).unwrap());
+
+    let extreme = scaled_median_mad(&[-1.0e308, 0.0, 1.0e308])
+        .unwrap()
+        .unwrap();
+    assert_eq!(extreme.median(), 0.0);
+    assert_eq!(extreme.mad().unwrap(), 1.0e308);
+    assert_eq!(extreme.standardized_deviation(1.0e308).unwrap(), Some(1.0));
+    assert!(!extreme.exceeds_scaled_threshold(1.0e308, 1.0).unwrap());
+
+    let bounds1 = quantile_bounds_sorted(&[0.0, 4.0, 8.0], 0.25, 0.75)
+        .unwrap()
+        .unwrap();
+    assert_eq!(bounds1, (2.0, 6.0));
+}
+
+#[test]
+fn rank_order_and_bucket_boundaries_match_exact_461_cases() {
+    use super::{
+        RankedOrder, closed_rank_bucket, count_less_and_equal, midrank_bucket, open_percentile,
+    };
+
+    // Position 15 of 23 distinct values with 22 buckets -> 15 (not 14).
+    assert_eq!(closed_rank_bucket(15, 23, 22).unwrap(), 15);
+    // [1, 2, 2, 3] with 2 buckets -> Features: [0,0,0,1] (3,1); Econ: [0,1,1,1] (1,3).
+    let order = RankedOrder::new(&[1.0, 2.0, 2.0, 3.0]).unwrap();
+    let groups: Vec<_> = order.tie_groups().collect();
+    assert_eq!(groups.len(), 3);
+    let mut feat_counts = [0usize; 2];
+    let mut econ_counts = [0usize; 2];
+    for g in &groups {
+        let len = g.end - g.start;
+        feat_counts[closed_rank_bucket(g.start, order.len(), 2).unwrap()] += len;
+        econ_counts[midrank_bucket(g.start, g.end, order.len(), 2).unwrap()] += len;
+    }
+    assert_eq!(feat_counts, [3, 1]);
+    assert_eq!(econ_counts, [1, 3]);
+
+    // Signed zero normalization in count_less_and_equal & RankedOrder.
+    assert_eq!(count_less_and_equal(&[-0.0, 0.0, 1.0], -0.0), (0, 2));
+    assert_eq!(open_percentile(0, 1, 1), 0.5);
+
+    // Enumerate all sorted vectors of length 2..=8 from {0, 1, 2} and q in 2..=min(n, 4).
+    fn gen_non_decreasing(n: usize, min_val: usize, cur: &mut Vec<f64>, out: &mut Vec<Vec<f64>>) {
+        if cur.len() == n {
+            out.push(cur.clone());
+            return;
+        }
+        for v in min_val..=2 {
+            cur.push(v as f64);
+            gen_non_decreasing(n, v, cur, out);
+            cur.pop();
+        }
+    }
+    let mut cases = 0usize;
+    let mut differing = 0usize;
+    for n in 2..=8 {
+        let mut vecs = Vec::new();
+        let mut cur = Vec::new();
+        gen_non_decreasing(n, 0, &mut cur, &mut vecs);
+        for v in vecs {
+            let ranked = RankedOrder::new(&v).unwrap();
+            let gs: Vec<_> = ranked.tie_groups().collect();
+            for q in 2..=n.min(4) {
+                cases += 1;
+                let mut f_bins = vec![0usize; n];
+                let mut e_bins = vec![0usize; n];
+                for g in &gs {
+                    let fb = closed_rank_bucket(g.start, n, q).unwrap();
+                    let eb = midrank_bucket(g.start, g.end, n, q).unwrap();
+                    for pos in g.start..g.end {
+                        f_bins[pos] = fb;
+                        e_bins[pos] = eb;
+                    }
+                }
+                if f_bins != e_bins {
+                    differing += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(cases, 461);
+    assert_eq!(differing, 312);
+}
+
+#[test]
+fn core_order_statistics_cover_prefix_multi_prob_and_tails() {
+    use super::{
+        empirical_tail_mean, empirical_upper_tail_mean, expected_shortfall, median, quantile,
+        quantile_and_tail_mean_sorted, quantile_copy, quantile_sorted, quantiles_sorted,
+        split_dyadic_product,
+    };
+
+    // Binary64 0.9 * 10 > 9 while 0.9.next_down() * 10 < 9.
+    let s_exact = split_dyadic_product(10, 0.9).unwrap();
+    assert_eq!(s_exact.whole, 9);
+    assert!(s_exact.frac_num > 0);
+    let s_down = split_dyadic_product(10, 0.9_f64.next_down()).unwrap();
+    assert_eq!(s_down.whole, 8);
+    assert!(s_down.frac_num > 0);
+
+    // ES alone survives even when VaR underflows binary64 range.
+    let tiny = f64::from_bits(1);
+    assert!(quantile_copy(&[0.0, tiny], 0.25).is_err());
+    assert_eq!(expected_shortfall(&[0.0, tiny], 0.75).unwrap(), 0.0);
+    assert_eq!(empirical_tail_mean(&[0.0, tiny], 0.25).unwrap(), 0.0);
+
+    // Reflection symmetry between lower and upper tail means.
+    let sample = [-10.0, -4.0, -4.0, 0.0, 3.0, 10.0];
+    let neg_sample: Vec<f64> = sample.iter().rev().map(|&x| -x).collect();
+    for p in [0.05, 0.25, 0.5, 0.75, 1.0] {
+        assert_eq!(
+            empirical_tail_mean(&sample, p).unwrap(),
+            -empirical_upper_tail_mean(&neg_sample, p).unwrap()
+        );
+    }
+
+    // Multiple-probability validation and consistency with unsorted/median.
+    let unsorted = [4.0, 1.0, 3.0, 2.0, 2.0];
+    let mut sorted = unsorted;
+    sorted.sort_by(f64::total_cmp);
+    let probs = [0.0, 0.25, 0.5, 0.75, 1.0];
+    let batch = quantiles_sorted(&sorted, &probs).unwrap().unwrap();
+    for (&p, &q) in probs.iter().zip(&batch) {
+        let mut copy = unsorted;
+        assert_eq!(q, quantile(&mut copy, p).unwrap().unwrap());
+        assert_eq!(q, quantile_copy(&unsorted, p).unwrap().unwrap());
+        assert_eq!(q, quantile_sorted(&sorted, p).unwrap().unwrap());
+    }
+    assert_eq!(batch[2], median(&unsorted).unwrap().unwrap());
+    assert_eq!(quantiles_sorted(&[], &probs).unwrap(), None);
+
+    // Large n >= 600 triggers prefix selection in quantile_copy & expected_shortfall.
+    let large: Vec<f64> = (0..700).rev().map(|i| i as f64 - 100.0).collect();
+    let mut large_sorted = large.clone();
+    large_sorted.sort_by(f64::total_cmp);
+    assert_eq!(
+        quantile_copy(&large, 0.05).unwrap().unwrap(),
+        quantile_sorted(&large_sorted, 0.05).unwrap().unwrap()
+    );
+    let p95 = 1.0 - 0.95;
+    assert_eq!(
+        expected_shortfall(&large, 0.95).unwrap(),
+        empirical_tail_mean(&large_sorted, p95).unwrap()
+    );
+    assert_eq!(empirical_tail_mean(&large_sorted, 0.05).unwrap(), -83.0);
+    let (var, es) = quantile_and_tail_mean_sorted(&large_sorted, p95).unwrap();
+    assert_eq!(var, quantile_copy(&large, p95).unwrap().unwrap());
+    assert_eq!(es, expected_shortfall(&large, 0.95).unwrap());
+
+    // Extreme opposite-signed cancellation.
+    let extreme = [-f64::MAX, f64::MAX];
+    assert_eq!(quantile_copy(&extreme, 0.5).unwrap(), Some(0.0));
+    assert_eq!(expected_shortfall(&extreme, 0.5).unwrap(), -f64::MAX);
+}
+
+#[test]
+fn log_ratios_growth_and_excess_risk_match_reference_values() {
+    use super::{
+        ScaledRatioOutcome, downside_deviation_scaled, downside_risk_ratio, excess_risk_ratio,
+        scaled_std_dev,
+    };
+    use crate::math::{
+        growth::{
+            annualize_positive_ratio, compound_cumulative, compound_total,
+            compound_total_with_status,
+        },
+        proportional_change, stable_log_cross_ratio, stable_positive_log_ratio,
+        stable_second_growth_diff, stable_signed_log_ratio,
+    };
+
+    // Slice 18: 1e15 -> 1e15 + 1 -> 1e15 + 2
+    let x0 = 1.0e15_f64;
+    let x1 = x0 + 1.0;
+    let x2 = x0 + 2.0;
+    let r1 = stable_positive_log_ratio(x1, x0).unwrap();
+    assert!((r1 - 1.0e-15).abs() < 1e-29, "r1={r1}");
+    let d2 = stable_log_cross_ratio(x2, x0, x1, x1).unwrap();
+    assert!((d2 + 1.0e-30).abs() < 1e-42, "d2={d2}");
+    let g2 = stable_second_growth_diff(x0, x1, x2).unwrap();
+    assert!((g2 + 1.0e-30).abs() < 1e-42, "g2={g2}");
+    assert_eq!(proportional_change(1.0e15, 0.0).unwrap(), -1.0);
+    assert_eq!(proportional_change(-5.0, -5.0).unwrap(), 0.0);
+    assert!(proportional_change(0.0, 1.0).is_err());
+    assert!(stable_signed_log_ratio(-2.0, 2.0).unwrap().is_none());
+    assert!((stable_signed_log_ratio(-4.0, -2.0).unwrap().unwrap() - 2.0_f64.ln()).abs() < 1e-15);
+
+    // Slice 19: compounding, cancellation, and annualization
+    assert_eq!(compound_total(&[1e-17, 1e-17]).unwrap().unwrap(), 2.0e-17);
+    assert!((compound_total(&[1e-8, -1e-8]).unwrap().unwrap() + 1.0e-16).abs() < 1e-30);
+    let cancel_seq = [-0.1, 0.11111111111111112];
+    let exact_cancel = 7.709882115452477e-19;
+    let tot = compound_total(&cancel_seq).unwrap().unwrap();
+    assert!((tot - exact_cancel).abs() < 1e-32, "tot={tot}");
+    let cum = compound_cumulative(&cancel_seq).unwrap();
+    assert!((cum[1] - exact_cancel).abs() < 1e-32);
+    let wiped = compound_total_with_status(&[0.2, -1.0]).unwrap().unwrap();
+    assert_eq!(wiped.total_return, -1.0);
+    assert!(wiped.terminal);
+    assert!(compound_total(&[-1.0, 0.1]).is_err());
+    let wide_cagr = annualize_positive_ratio(1e-200, 1e200, 2.0, "cagr").unwrap();
+    assert!((wide_cagr / 1.0e200 - 1.0).abs() < 1e-13);
+
+    // Slice 20: scaled volatility & Sharpe / Sortino ratios
+    let u = f64::from_bits(1);
+    let sub_vol = scaled_std_dev(&[0.0, u], true, 252.0_f64.sqrt())
+        .unwrap()
+        .unwrap();
+    assert_eq!(sub_vol, f64::from_bits(11));
+
+    let next_01 = 0.01_f64.next_up();
+    let ratio = match excess_risk_ratio(&[0.01, next_01], 0.01, true, 1.0).unwrap() {
+        ScaledRatioOutcome::Finite(v) => v,
+        other => panic!("unexpected outcome: {other:?}"),
+    };
+    assert!((ratio - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-15);
+    assert_eq!(
+        excess_risk_ratio(&[0.0, 0.02], 0.01, true, 1.0).unwrap(),
+        ScaledRatioOutcome::Finite(0.0)
+    );
+    assert_eq!(
+        excess_risk_ratio(&[0.05, 0.05], 0.01, true, 1.0).unwrap(),
+        ScaledRatioOutcome::ZeroDispersion { numerator_sign: 1 }
+    );
+    let dd = downside_deviation_scaled(&[-0.02, 0.02, 0.0], 0.0, 1.0)
+        .unwrap()
+        .unwrap();
+    assert!((dd - (0.0004_f64 / 3.0).sqrt()).abs() < 1e-16);
+    assert!(matches!(
+        downside_risk_ratio(&[0.02, 0.03], 0.0, 1.0).unwrap(),
+        ScaledRatioOutcome::ZeroDispersion { numerator_sign: 1 }
+    ));
+}

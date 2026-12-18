@@ -1,5 +1,9 @@
 //! McCracken–Ng stationarity transformations for a single numeric series.
 
+use finstack_quant_core::math::{
+    proportional_change, scale_mul_exp, scale_mul_one_plus, stable_log_cross_ratio,
+    stable_positive_log_ratio, stable_second_growth_diff, summation::NeumaierAccumulator,
+};
 use finstack_quant_core::{Error, Result};
 
 fn validate_code(code: u8) -> Result<()> {
@@ -85,21 +89,21 @@ pub fn transform(values: &[f64], code: u8) -> Result<Vec<f64>> {
         2 => values.windows(2).map(|pair| pair[1] - pair[0]).collect(),
         3 => values
             .windows(3)
-            .map(|triple| triple[2] - 2.0 * triple[1] + triple[0])
+            .map(|triple| (triple[2] - triple[1]) - (triple[1] - triple[0]))
             .collect(),
         4 => values.iter().map(|value| value.ln()).collect(),
         5 => values
             .windows(2)
-            .map(|pair| pair[1].ln() - pair[0].ln())
-            .collect(),
+            .map(|pair| stable_positive_log_ratio(pair[1], pair[0]))
+            .collect::<Result<Vec<_>>>()?,
         6 => values
             .windows(3)
-            .map(|triple| triple[2].ln() - 2.0 * triple[1].ln() + triple[0].ln())
-            .collect(),
+            .map(|triple| stable_log_cross_ratio(triple[2], triple[0], triple[1], triple[1]))
+            .collect::<Result<Vec<_>>>()?,
         7 => values
             .windows(3)
-            .map(|triple| (triple[2] / triple[1] - 1.0) - (triple[1] / triple[0] - 1.0))
-            .collect(),
+            .map(|triple| stable_second_growth_diff(triple[0], triple[1], triple[2]))
+            .collect::<Result<Vec<_>>>()?,
         _ => return Err(Error::Validation("invalid transform code".into())),
     };
     validate_output(transformed, "transformed values")
@@ -182,33 +186,33 @@ pub fn inverse_transform(values: &[f64], code: u8, anchors: &[f64]) -> Result<Ve
             }
         }
         5 => {
-            let mut previous_log = anchors[0].ln();
+            let anchor = anchors[0];
+            let mut log_acc = NeumaierAccumulator::new();
             for &log_difference in values {
-                let next_log = previous_log + log_difference;
-                levels.push(next_log.exp());
-                previous_log = next_log;
+                log_acc.add(log_difference)?;
+                levels.push(scale_mul_exp(anchor, log_acc.get_total()?)?);
             }
         }
         6 => {
-            let mut previous_log = anchors[1].ln();
-            let mut previous_difference = anchors[1].ln() - anchors[0].ln();
+            let anchor = anchors[1];
+            let mut diff_acc = NeumaierAccumulator::new();
+            diff_acc.add(stable_positive_log_ratio(anchors[1], anchors[0])?)?;
+            let mut log_acc = NeumaierAccumulator::new();
             for &second_difference in values {
-                let difference = previous_difference + second_difference;
-                let next_log = previous_log + difference;
-                levels.push(next_log.exp());
-                previous_log = next_log;
-                previous_difference = difference;
+                diff_acc.add(second_difference)?;
+                log_acc.add(diff_acc.get_total()?)?;
+                levels.push(scale_mul_exp(anchor, log_acc.get_total()?)?);
             }
         }
         7 => {
             let mut previous_level = anchors[1];
-            let mut previous_growth = anchors[1] / anchors[0] - 1.0;
+            let mut growth_acc = NeumaierAccumulator::new();
+            growth_acc.add(proportional_change(anchors[0], anchors[1])?)?;
             for &growth_difference in values {
-                let growth = previous_growth + growth_difference;
-                let next = previous_level * (1.0 + growth);
+                growth_acc.add(growth_difference)?;
+                let next = scale_mul_one_plus(previous_level, growth_acc.get_total()?)?;
                 levels.push(next);
                 previous_level = next;
-                previous_growth = growth;
             }
         }
         _ => return Err(Error::Validation("invalid inverse transform code".into())),

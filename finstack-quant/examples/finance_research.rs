@@ -175,6 +175,7 @@ fn signals(scores: &[[f64; 8]], outcomes: &[[f64; 8]]) -> Result<()> {
             &vec![period.to_string(); 8],
             features::CrossSectionalOp::Zscore,
             None,
+            None,
         )?;
         for (i, value) in z.into_iter().enumerate() {
             signals.push(econ::SignalRelease {

@@ -4,6 +4,9 @@ use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::validation::require_finite_f64;
 use finstack_quant_core::{Error, Result};
+use num_rational::BigRational;
+use num_traits::{ToPrimitive, Zero};
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -223,6 +226,299 @@ struct WeightedPosition<'a> {
     input: &'a ReturnContributionPosition,
     weight: f64,
     contribution: f64,
+}
+
+/// Group-level inputs for exact Brinson–Fachler attribution.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BrinsonGroupInput {
+    /// Unique, nonblank sector or group identifier (text and order preserved).
+    pub label: String,
+    /// Opening portfolio weight in exact decimal representation (signed allowed).
+    pub portfolio_weight: Decimal,
+    /// Opening benchmark weight in exact decimal representation (signed allowed).
+    pub benchmark_weight: Decimal,
+    /// Realized portfolio return for the sector; required when `portfolio_weight != 0`
+    /// and must be `None` when `portfolio_weight == 0`.
+    pub portfolio_return: Option<f64>,
+    /// Realized benchmark return for the sector; required when `benchmark_weight != 0`
+    /// and must be `None` when `benchmark_weight == 0`.
+    pub benchmark_return: Option<f64>,
+}
+
+/// Exact rational per-group decomposition from Brinson–Fachler attribution.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BrinsonGroupExact {
+    /// Preserved group/sector label.
+    pub label: String,
+    /// Exact opening portfolio weight.
+    pub portfolio_weight: BigRational,
+    /// Exact opening benchmark weight.
+    pub benchmark_weight: BigRational,
+    /// Exact observed portfolio return when active (`None` when weight is zero).
+    pub portfolio_return: Option<BigRational>,
+    /// Exact observed benchmark return when active (`None` when weight is zero).
+    pub benchmark_return: Option<BigRational>,
+    /// Exact centered allocation effect `(w_p - w_b) * (r_b_eff - R_b)`.
+    pub allocation: BigRational,
+    /// Exact selection effect `w_b * (r_p_eff - r_b_eff)`.
+    pub selection: BigRational,
+    /// Exact interaction effect `(w_p - w_b) * (r_p_eff - r_b_eff)`.
+    pub interaction: BigRational,
+    /// Exact sum of the three centered effects.
+    pub total: BigRational,
+}
+
+/// Exact rational partition result from [`brinson_fachler_exact`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct BrinsonPartitionExact {
+    /// Per-group effects in input order.
+    pub groups: Vec<BrinsonGroupExact>,
+    /// Exact total portfolio return `Σ w_p,i · r_p,i`.
+    pub portfolio_return: BigRational,
+    /// Exact total benchmark return `Σ w_b,i · r_b,i`.
+    pub benchmark_return: BigRational,
+    /// Exact active return `portfolio_return - benchmark_return`.
+    pub active_return: BigRational,
+    /// Exact sum of allocation effects across groups.
+    pub total_allocation: BigRational,
+    /// Exact sum of selection effects across groups.
+    pub total_selection: BigRational,
+    /// Exact sum of interaction effects across groups.
+    pub total_interaction: BigRational,
+}
+
+fn exact_f64(number: f64, field: &str) -> Result<BigRational> {
+    BigRational::from_float(number)
+        .ok_or_else(|| Error::Validation(format!("{field} must be finite (got {number})")))
+}
+
+fn decimal_to_rational(number: Decimal) -> BigRational {
+    BigRational::new(number.mantissa().into(), 10_u128.pow(number.scale()).into())
+}
+
+fn checked_rational_size(value: &BigRational, context: &str) -> Result<()> {
+    const MAX_BITS: u64 = 16_384;
+    if value.numer().bits().max(value.denom().bits()) > MAX_BITS {
+        return Err(Error::Validation(format!(
+            "{context} exact arithmetic exceeds size limit"
+        )));
+    }
+    Ok(())
+}
+
+/// Convert an exact rational value once to finite binary64.
+///
+/// # Arguments
+///
+/// * `value` - Exact rational quantity produced by attribution arithmetic.
+/// * `context` - Output label included in error diagnostics when non-finite or underflowed.
+///
+/// # Errors
+///
+/// Returns [`Error::Validation`] when `value` exceeds the exact arithmetic
+/// size bound or cannot be represented as a finite `f64` (including nonzero
+/// underflow to zero).
+pub fn project_rational(value: &BigRational, context: &str) -> Result<f64> {
+    checked_rational_size(value, context)?;
+    value
+        .to_f64()
+        .filter(|output| output.is_finite() && (*output != 0.0 || value.is_zero()))
+        .ok_or_else(|| Error::Validation(format!("{context} cannot be represented as binary64")))
+}
+
+type RationalGroupRow = (
+    String,
+    BigRational,
+    BigRational,
+    Option<BigRational>,
+    Option<BigRational>,
+);
+
+fn brinson_effects_from_rational(
+    rows: &[RationalGroupRow],
+    override_benchmark_total: Option<&BigRational>,
+) -> Result<BrinsonPartitionExact> {
+    let mut sum_rp = BigRational::zero();
+    let mut sum_rb = BigRational::zero();
+    for (_, wp, wb, rp_opt, rb_opt) in rows {
+        if let Some(rp) = rp_opt {
+            sum_rp += wp * rp;
+            checked_rational_size(&sum_rp, "Brinson portfolio return")?;
+        }
+        if let Some(rb) = rb_opt {
+            sum_rb += wb * rb;
+            checked_rational_size(&sum_rb, "Brinson benchmark return")?;
+        }
+    }
+    let rb_ref = override_benchmark_total.unwrap_or(&sum_rb);
+    let active_return = &sum_rp - &sum_rb;
+
+    let mut groups = Vec::with_capacity(rows.len());
+    let mut total_allocation = BigRational::zero();
+    let mut total_selection = BigRational::zero();
+    let mut total_interaction = BigRational::zero();
+
+    for (label, wp, wb, rp_opt, rb_opt) in rows {
+        let eff_rb = match rb_opt {
+            Some(rb) if !wb.is_zero() => rb.clone(),
+            _ => rb_ref.clone(),
+        };
+        let eff_rp = match rp_opt {
+            Some(rp) if !wp.is_zero() => rp.clone(),
+            _ => eff_rb.clone(),
+        };
+        let dw = wp - wb;
+        let dr = &eff_rp - &eff_rb;
+        let allocation = &dw * (&eff_rb - rb_ref);
+        let selection = wb * &dr;
+        let interaction = &dw * &dr;
+        let total = &allocation + &selection + &interaction;
+
+        checked_rational_size(&allocation, "Brinson allocation effect")?;
+        checked_rational_size(&selection, "Brinson selection effect")?;
+        checked_rational_size(&interaction, "Brinson interaction effect")?;
+
+        total_allocation += &allocation;
+        total_selection += &selection;
+        total_interaction += &interaction;
+        checked_rational_size(&total_allocation, "Brinson total allocation")?;
+        checked_rational_size(&total_selection, "Brinson total selection")?;
+        checked_rational_size(&total_interaction, "Brinson total interaction")?;
+
+        groups.push(BrinsonGroupExact {
+            label: label.clone(),
+            portfolio_weight: wp.clone(),
+            benchmark_weight: wb.clone(),
+            portfolio_return: rp_opt.clone(),
+            benchmark_return: rb_opt.clone(),
+            allocation,
+            selection,
+            interaction,
+            total,
+        });
+    }
+
+    Ok(BrinsonPartitionExact {
+        groups,
+        portfolio_return: sum_rp,
+        benchmark_return: sum_rb,
+        active_return,
+        total_allocation,
+        total_selection,
+        total_interaction,
+    })
+}
+
+/// Compute exact single-period Brinson–Fachler group attribution over a complete partition.
+///
+/// Validates unique nonblank labels, exact decimal weight sums of `1` on both
+/// sides, and active/absent return contracts before computing portfolio,
+/// benchmark, active returns and centered allocation/selection/interaction
+/// effects in widened exact rational arithmetic.
+///
+/// # Arguments
+///
+/// * `groups` - Nonempty ordered sector/group weights and active-side returns.
+///
+/// # Errors
+///
+/// Returns [`Error::Validation`] if `groups` is empty, contains blank or
+/// duplicate labels, either weight sum differs from exact `1`, an active side
+/// omits its return or has a non-finite return, an exact-zero-weight side
+/// supplies a return, or intermediate rationals exceed the size bound.
+/// Returns [`Error::Internal`] if exact partition closure fails.
+pub fn brinson_fachler_exact(groups: &[BrinsonGroupInput]) -> Result<BrinsonPartitionExact> {
+    if groups.is_empty() {
+        return Err(Error::Validation(
+            "Brinson-Fachler attribution requires at least one sector".to_string(),
+        ));
+    }
+    let mut seen = BTreeSet::new();
+    let mut sum_wp = Decimal::ZERO;
+    let mut sum_wb = Decimal::ZERO;
+    let mut rows = Vec::with_capacity(groups.len());
+
+    for g in groups {
+        if g.label.trim().is_empty() {
+            return Err(Error::Validation(
+                "Brinson sector labels must be nonblank".to_string(),
+            ));
+        }
+        if !seen.insert(g.label.as_str()) {
+            return Err(Error::Validation(format!(
+                "Brinson sector '{}' appears more than once",
+                g.label
+            )));
+        }
+        sum_wp = sum_wp.checked_add(g.portfolio_weight).ok_or_else(|| {
+            Error::Validation("Brinson portfolio weights overflow Decimal".into())
+        })?;
+        sum_wb = sum_wb.checked_add(g.benchmark_weight).ok_or_else(|| {
+            Error::Validation("Brinson benchmark weights overflow Decimal".into())
+        })?;
+
+        let rp = match (g.portfolio_weight.is_zero(), g.portfolio_return) {
+            (true, Some(_)) => {
+                return Err(Error::Validation(format!(
+                    "Brinson sector '{}' has zero portfolio weight and must omit portfolio_return",
+                    g.label
+                )));
+            }
+            (false, None) => {
+                return Err(Error::Validation(format!(
+                    "Brinson sector '{}' has nonzero portfolio weight and requires portfolio_return",
+                    g.label
+                )));
+            }
+            (true, None) => None,
+            (false, Some(r)) => Some(exact_f64(r, "Brinson portfolio_return")?),
+        };
+        let rb = match (g.benchmark_weight.is_zero(), g.benchmark_return) {
+            (true, Some(_)) => {
+                return Err(Error::Validation(format!(
+                    "Brinson sector '{}' has zero benchmark weight and must omit benchmark_return",
+                    g.label
+                )));
+            }
+            (false, None) => {
+                return Err(Error::Validation(format!(
+                    "Brinson sector '{}' has nonzero benchmark weight and requires benchmark_return",
+                    g.label
+                )));
+            }
+            (true, None) => None,
+            (false, Some(r)) => Some(exact_f64(r, "Brinson benchmark_return")?),
+        };
+
+        rows.push((
+            g.label.clone(),
+            decimal_to_rational(g.portfolio_weight),
+            decimal_to_rational(g.benchmark_weight),
+            rp,
+            rb,
+        ));
+    }
+
+    if sum_wp != Decimal::ONE {
+        return Err(Error::Validation(format!(
+            "Portfolio weights must sum exactly to 1 (got {sum_wp})"
+        )));
+    }
+    if sum_wb != Decimal::ONE {
+        return Err(Error::Validation(format!(
+            "Benchmark weights must sum exactly to 1 (got {sum_wb})"
+        )));
+    }
+
+    let result = brinson_effects_from_rational(&rows, None)?;
+    let sum_effects =
+        &result.total_allocation + &result.total_selection + &result.total_interaction;
+    if sum_effects != result.active_return {
+        return Err(Error::Internal(
+            "Brinson-Fachler exact effects failed closure against active return".to_string(),
+        ));
+    }
+    Ok(result)
 }
 
 #[derive(Default)]
@@ -816,9 +1112,7 @@ fn benchmark_relative(
         )?;
     }
 
-    let mut allocation = NeumaierAccumulator::new();
-    let mut selection = NeumaierAccumulator::new();
-    let mut interaction = NeumaierAccumulator::new();
+    let mut rows = Vec::with_capacity(groups.len());
 
     for (key, group) in &groups {
         let portfolio_weight = total_finite(&group.portfolio_weight, "group portfolio weight")?;
@@ -843,65 +1137,49 @@ fn benchmark_relative(
             }
         }
         // Degenerate-group conventions (Bacon, Practical Portfolio Performance
-        // Measurement and Attribution, 2e, Ch. 5): a group absent from the
-        // benchmark takes the total benchmark return as its benchmark group
-        // return, and a group absent from the portfolio takes the benchmark
-        // group return as its portfolio group return. Forcing either to zero
-        // preserves the active total but mislabels allocation vs selection vs
-        // interaction.
-        let benchmark_group_return = if benchmark_weight.abs() <= WEIGHT_TOLERANCE {
+        // Measurement and Attribution, 2e, Ch. 5): an exact-zero group emits a
+        // diagnostic warning and delegates the substitution rule to the shared
+        // Brinson-Fachler kernel.
+        let rb_opt = if benchmark_weight == 0.0 {
             warnings.push(format!(
                 "group '{key}' has zero benchmark weight; using total benchmark \
                  return as its benchmark group return for Brinson attribution"
             ));
-            benchmark_return
+            None
         } else {
-            finite(
+            let group_ret = finite(
                 benchmark_contribution / benchmark_weight,
                 "benchmark group return",
-            )?
+            )?;
+            Some(exact_f64(group_ret, "benchmark group return")?)
         };
-        let portfolio_group_return = if portfolio_weight.abs() <= WEIGHT_TOLERANCE {
+        let rp_opt = if portfolio_weight == 0.0 {
             warnings.push(format!(
                 "group '{key}' has zero portfolio weight; using its benchmark group return \
                  as its portfolio group return for Brinson attribution"
             ));
-            benchmark_group_return
+            None
         } else {
-            finite(
+            let group_ret = finite(
                 portfolio_contribution / portfolio_weight,
                 "portfolio group return",
-            )?
+            )?;
+            Some(exact_f64(group_ret, "portfolio group return")?)
         };
-
-        let weight_delta = finite(portfolio_weight - benchmark_weight, "group active weight")?;
-        let return_delta = finite(
-            portfolio_group_return - benchmark_group_return,
-            "group active return",
-        )?;
-        add_finite(
-            &mut allocation,
-            finite(
-                weight_delta * (benchmark_group_return - benchmark_return),
-                "group allocation effect",
-            )?,
-            "allocation effect",
-        )?;
-        add_finite(
-            &mut selection,
-            finite(benchmark_weight * return_delta, "group selection effect")?,
-            "selection effect",
-        )?;
-        add_finite(
-            &mut interaction,
-            finite(weight_delta * return_delta, "group interaction effect")?,
-            "interaction effect",
-        )?;
+        rows.push((
+            key.clone(),
+            exact_f64(portfolio_weight, "group portfolio weight")?,
+            exact_f64(benchmark_weight, "group benchmark weight")?,
+            rp_opt,
+            rb_opt,
+        ));
     }
 
-    let allocation_effect = total_finite(&allocation, "allocation effect")?;
-    let selection_effect = total_finite(&selection, "selection effect")?;
-    let interaction_effect = total_finite(&interaction, "interaction effect")?;
+    let benchmark_total_rat = exact_f64(benchmark_return, "benchmark return")?;
+    let partition = brinson_effects_from_rational(&rows, Some(&benchmark_total_rat))?;
+    let allocation_effect = project_rational(&partition.total_allocation, "allocation effect")?;
+    let selection_effect = project_rational(&partition.total_selection, "selection effect")?;
+    let interaction_effect = project_rational(&partition.total_interaction, "interaction effect")?;
     let active_return = finite(portfolio_return - benchmark_return, "active return")?;
     let residual = finite(
         active_return - allocation_effect - selection_effect - interaction_effect,

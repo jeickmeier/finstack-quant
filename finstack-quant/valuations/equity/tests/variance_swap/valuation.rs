@@ -23,7 +23,11 @@ fn test_npv_before_start_uses_forward_variance_and_discounting() {
 
     // Assert. Discounting is date-based (`df_between_dates`), correct even
     // when the curve base date differs from `as_of`.
-    let forward_var = 0.22_f64.powi(2);
+    let forward_var = swap
+        .remaining_forward_variance(&ctx, as_of)
+        .unwrap()
+        .expect("pending intervals");
+    assert!((forward_var - 0.04875678372420323).abs() < 5e-4);
     let undiscounted = swap
         .payoff(forward_var)
         .expect("valid variance payoff")
@@ -41,16 +45,19 @@ fn test_npv_before_start_uses_forward_variance_and_discounting() {
 #[test]
 fn test_npv_before_start_at_the_money_forward_is_near_zero() {
     // Arrange
-    let strike_vol = sample_swap(PayReceive::Receive).strike_variance.sqrt();
-    let swap = with_implied_volatility(sample_swap(PayReceive::Receive), strike_vol);
-    let ctx = base_context_without_vol();
     let as_of = date(2024, 12, 1);
+    let ctx = base_context_without_vol();
+    let mut swap = with_implied_volatility(sample_swap(PayReceive::Receive), 0.20);
+    swap.strike_variance = swap
+        .remaining_forward_variance(&ctx, as_of)
+        .unwrap()
+        .expect("pending intervals");
 
     // Act
     let pv = swap.value(&ctx, as_of).unwrap();
 
     // Assert
-    assert!(pv.amount().abs() < LOOSE_EPSILON);
+    assert!(pv.amount().abs() < 1e-8);
 }
 
 #[test]
@@ -100,7 +107,10 @@ fn test_npv_mid_period_blends_realized_and_forward_components() {
         .sum();
     let realized = v_accrued / (past_prices.len() - 1) as f64 * 52.0;
 
-    let forward = swap.remaining_forward_variance(&ctx, as_of).unwrap();
+    let forward = swap
+        .remaining_forward_variance(&ctx, as_of)
+        .unwrap()
+        .expect("pending intervals");
     let expected_var = realized * weight + forward * (1.0 - weight);
     // Date-based discounting, matching the engine's `df_between_dates`.
     let df = ctx
@@ -150,8 +160,14 @@ fn test_npv_mid_period_discounting_reduces_value() {
 
     // Act
     let pv = swap.value(&ctx, as_of).unwrap();
-    let realized = swap.partial_realized_variance(&ctx, as_of).unwrap();
-    let forward = swap.remaining_forward_variance(&ctx, as_of).unwrap();
+    let realized = swap
+        .partial_realized_variance(&ctx, as_of)
+        .unwrap()
+        .unwrap();
+    let forward = swap
+        .remaining_forward_variance(&ctx, as_of)
+        .unwrap()
+        .expect("pending intervals");
     let weight = swap
         .realized_fraction_by_observations(as_of)
         .expect("observed returns");

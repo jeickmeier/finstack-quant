@@ -25,6 +25,7 @@
 //! - ASC 326-20 -- Financial Instruments: Credit Losses `docs/REFERENCES.md#asc-326-cecl`
 //! - FASB Staff Q&A 2019 -- Reasonable and Supportable Forecast Periods
 
+use finstack_quant_core::math::probability::{compose_conditional_pds, hazard_to_pd, pd_to_hazard};
 use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
@@ -452,10 +453,10 @@ impl<'a> CeclEngine<'a> {
         }
 
         // Straddles the boundary: compose forecast(t1,rs) and
-        // reverted(rs,t2) multiplicatively.
+        // reverted(rs,t2) multiplicatively without survival subtraction cancellation.
         let mpd_forecast = pd_source.marginal_pd(rating, t1, rs)?;
         let mpd_reverted = self.reverted_conditional_mpd(pd_source, rating, rs, t2)?;
-        Ok((1.0 - (1.0 - mpd_forecast) * (1.0 - mpd_reverted)).clamp(0.0, 1.0))
+        compose_conditional_pds(mpd_forecast, mpd_reverted)
     }
 
     /// Reverted conditional marginal PD for a bucket fully beyond the R&S
@@ -478,15 +479,15 @@ impl<'a> CeclEngine<'a> {
         let dt = t2 - t1;
         // Zero-width bucket: no default can accrue; short-circuit to avoid
         // `+inf / 0` hazard and `exp(-inf * 0) = NaN` downstream.
-        if dt <= f64::EPSILON {
+        if dt <= 0.0 {
             return Ok(0.0);
         }
-        let lambda_hist = if annual_pd < 1.0 {
-            -(1.0 - annual_pd).ln()
+        let lambda_hist = pd_to_hazard(annual_pd)?;
+        let historical_mpd = if lambda_hist.is_infinite() {
+            1.0
         } else {
-            f64::INFINITY
+            hazard_to_pd(lambda_hist * dt)?
         };
-        let historical_mpd = 1.0 - (-lambda_hist * dt).exp();
 
         match self.config.reversion_method {
             ReversionMethod::Immediate => Ok(historical_mpd),
@@ -506,8 +507,18 @@ impl<'a> CeclEngine<'a> {
                     // hazard and then reverted.
                     let blend = ((t_mid - rs) / reversion_years).clamp(0.0, 1.0);
                     let lambda_fcst = self.forecast_boundary_hazard(pd_source, rating, dt)?;
-                    let lambda_blend = (1.0 - blend) * lambda_fcst + blend * lambda_hist;
-                    Ok(1.0 - (-lambda_blend * dt).exp())
+                    let lambda_blend = if blend == 0.0 {
+                        lambda_fcst
+                    } else if blend.to_bits() == 1.0_f64.to_bits() {
+                        lambda_hist
+                    } else {
+                        (1.0 - blend) * lambda_fcst + blend * lambda_hist
+                    };
+                    if lambda_blend.is_infinite() {
+                        Ok(1.0)
+                    } else {
+                        hazard_to_pd(lambda_blend * dt)
+                    }
                 }
             }
         }
@@ -520,20 +531,21 @@ impl<'a> CeclEngine<'a> {
         bucket_width: f64,
     ) -> Result<f64> {
         let rs = self.config.forecast_horizon_years;
-        let (start, end) = if rs > f64::EPSILON {
+        let (start, end) = if rs > 0.0 {
             ((rs - bucket_width).max(0.0), rs)
         } else {
             (0.0, bucket_width)
         };
         let dt = end - start;
-        if dt <= f64::EPSILON {
+        if dt <= 0.0 {
             return Ok(0.0);
         }
         let fcst_mpd = pd_source.marginal_pd(rating, start, end)?;
-        Ok(if fcst_mpd < 1.0 {
-            -(1.0 - fcst_mpd).ln() / dt
-        } else {
+        let hazard = pd_to_hazard(fcst_mpd)?;
+        Ok(if hazard.is_infinite() {
             f64::INFINITY
+        } else {
+            hazard / dt
         })
     }
 }
@@ -834,5 +846,103 @@ mod tests {
         );
         let parsed: CeclConfig = serde_json::from_str(&json).unwrap();
         assert!(parsed.warm_annual_loss_rate.is_none());
+    }
+
+    #[test]
+    fn cecl_and_ifrs9_preserve_tiny_pd_and_boundary_invariants() {
+        use crate::analysis::ecl::engine::{EclConfig, compute_ecl_from_curve};
+        use crate::analysis::ecl::types::Stage;
+
+        // One-year constant exposure of 1e18, PD 1e-18, LGD 1, zero discount -> ECL 1.0.
+        let exposure = Exposure {
+            id: "TINY-PD".into(),
+            segments: vec![],
+            ead: 1e18,
+            eir: 0.0,
+            remaining_maturity_years: 1.0,
+            lgd: 1.0,
+            days_past_due: 0,
+            current_rating: Some("AAA".into()),
+            origination_rating: Some("AAA".into()),
+            qualitative_flags: QualitativeFlags::default(),
+            consecutive_performing_periods: 0,
+            previous_stage: None,
+            ead_schedule: None,
+            undrawn: 0.0,
+            ccf: 1.0,
+        };
+        let pd_curve =
+            PdTermStructure::Curve(RawPdCurve::new("AAA", vec![(0.0, 0.0), (1.0, 1e-18)]).unwrap());
+        let scenario = MacroScenario {
+            id: "base".into(),
+            weight: finstack_quant_core::wire::DecimalWire("1.0".parse().unwrap()),
+            lgd_override: None,
+        };
+
+        let cecl_cfg = CeclConfig {
+            forecast_horizon_years: 1.0,
+            reversion_method: ReversionMethod::Immediate,
+            historical_annual_pd: 1e-18,
+            bucket_width_years: 0.25,
+            ..CeclConfig::default()
+        };
+        let cecl = CeclEngine::new(cecl_cfg, vec![(&scenario, &pd_curve)])
+            .unwrap()
+            .compute_cecl(&exposure)
+            .unwrap();
+        assert!((cecl.ecl - 1.0).abs() < 1e-12, "CECL got {}", cecl.ecl);
+
+        let ecl_cfg = EclConfig {
+            bucket_width_years: 0.25,
+            ..EclConfig::default()
+        };
+        let ecl = compute_ecl_from_curve(&exposure, Stage::Stage2, &pd_curve, &ecl_cfg).unwrap();
+        assert!((ecl.ecl - 1.0).abs() < 1e-12, "IFRS9 got {}", ecl.ecl);
+
+        // Zero blend with infinite historical hazard and future cutoff protection.
+        let base_curve = PdTermStructure::Curve(
+            RawPdCurve::new("AAA", vec![(0.0, 0.0), (0.5, 1e-18), (2.0, 0.5)]).unwrap(),
+        );
+        let future_curve = PdTermStructure::Curve(
+            RawPdCurve::new("AAA", vec![(0.0, 0.0), (0.5, 1e-18), (2.0, 0.99)]).unwrap(),
+        );
+        let linear_cfg = CeclConfig {
+            forecast_horizon_years: 0.5,
+            reversion_method: ReversionMethod::Linear {
+                reversion_years: 1.0,
+            },
+            historical_annual_pd: 1.0,
+            bucket_width_years: 1.0,
+            ..CeclConfig::default()
+        };
+        let r1 = CeclEngine::new(linear_cfg.clone(), vec![(&scenario, &base_curve)])
+            .unwrap()
+            .compute_cecl(&exposure)
+            .unwrap();
+        let r2 = CeclEngine::new(linear_cfg, vec![(&scenario, &future_curve)])
+            .unwrap()
+            .compute_cecl(&exposure)
+            .unwrap();
+        assert!(r1.ecl.is_finite() && (r1.ecl - r2.ecl).abs() == 0.0);
+
+        // Straddling split with tiny PDs.
+        let split_curve = PdTermStructure::Curve(
+            RawPdCurve::new("AAA", vec![(0.0, 0.0), (0.5, 1e-18), (1.0, 0.9)]).unwrap(),
+        );
+        let split_engine = CeclEngine::new(
+            CeclConfig {
+                forecast_horizon_years: 0.5,
+                reversion_method: ReversionMethod::Immediate,
+                historical_annual_pd: 2e-18,
+                bucket_width_years: 1.0,
+                ..CeclConfig::default()
+            },
+            vec![(&scenario, &split_curve)],
+        )
+        .unwrap();
+        let split_mpd = split_engine
+            .blended_conditional_mpd(&split_curve, "AAA", 0.0, 1.0)
+            .unwrap();
+        assert!((split_mpd - 2e-18).abs() < 1e-25, "split_mpd={split_mpd}");
     }
 }

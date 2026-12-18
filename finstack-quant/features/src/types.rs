@@ -112,6 +112,8 @@ pub(crate) fn validate_lengths(primary: usize, others: &[(&str, usize)]) -> Resu
     Ok(())
 }
 
+pub(crate) const MAX_PORTABLE_INT_PARAM: u64 = u32::MAX as u64;
+
 pub(crate) fn usize_param(params: Option<&Value>, key: &str, default: usize) -> Result<usize> {
     match params.and_then(|value| value.get(key)) {
         Some(value) => {
@@ -125,11 +127,27 @@ pub(crate) fn usize_param(params: Option<&Value>, key: &str, default: usize) -> 
                     "panel transform parameter '{key}' must be positive"
                 )));
             }
+            if raw > MAX_PORTABLE_INT_PARAM {
+                return Err(Error::Validation(format!(
+                    "panel transform parameter '{key}' exceeds portable integer limit {MAX_PORTABLE_INT_PARAM}"
+                )));
+            }
             usize::try_from(raw).map_err(|_| {
                 Error::Validation(format!("panel transform parameter '{key}' is too large"))
             })
         }
         None => Ok(default),
+    }
+}
+
+pub(crate) fn opt_str_param<'a>(params: Option<&'a Value>, key: &str) -> Result<Option<&'a str>> {
+    match params.and_then(|value| value.get(key)) {
+        Some(value) => value.as_str().map(Some).ok_or_else(|| {
+            Error::Validation(format!(
+                "panel transform parameter '{key}' must be a string"
+            ))
+        }),
+        None => Ok(None),
     }
 }
 

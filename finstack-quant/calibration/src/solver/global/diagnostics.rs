@@ -2,8 +2,13 @@
 
 use super::super::traits::GlobalSolveTarget;
 use crate::CalibrationConfig;
-use crate::report::{CalibrationDiagnostics, QuoteQuality};
+use crate::report::{CalibrationDiagnostics, DiagnosticUnavailableReason, QuoteQuality};
 use finstack_quant_core::Result;
+use finstack_quant_core::math::linalg::{SvdConditioning, condition_weighted_matrix};
+use finstack_quant_core::math::solver_multi::{
+    FiniteDiffError, FiniteDiffStencil, fornberg_three_point_derivative, one_sided_derivative,
+    plan_finite_diff_stencil,
+};
 use std::cell::RefCell;
 
 pub(super) fn validate_global_inputs(
@@ -273,176 +278,367 @@ pub(super) fn param_range(params: &[f64]) -> (f64, f64) {
     }
 }
 
-/// Compute calibration diagnostics after a global solve.
+/// Direct SVD conditioning summary for a weighted Jacobian matrix `diag(weight_scales) * J`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct JacobianConditioning {
+    pub(crate) condition_number: Option<f64>,
+    pub(crate) numerical_rank: Option<usize>,
+    pub(crate) unavailable_reason: Option<DiagnosticUnavailableReason>,
+}
+
+/// Inputs for post-fit global calibration diagnostics.
+pub(super) struct GlobalDiagnosticsInput<'a, T: GlobalSolveTarget> {
+    pub(super) target: &'a T,
+    pub(super) active_quotes: &'a [T::Quote],
+    pub(super) times: &'a [f64],
+    pub(super) solved_params: &'a [f64],
+    pub(super) resid_values: &'a [f64],
+    pub(super) weight_scales: &'a [f64],
+    pub(super) lower_bounds: Option<&'a [f64]>,
+    pub(super) upper_bounds: Option<&'a [f64]>,
+    pub(super) config: &'a CalibrationConfig,
+}
+
+/// Compute post-fit global calibration diagnostics on the final calibrated artifact.
 ///
-/// This function builds per-quote quality metrics using finite-difference
-/// sensitivities (dResidual/dParam for the most sensitive parameter per quote),
-/// computes the weighted Jacobian's normal equations (J^T * W * J) for condition number
-/// estimation, and calculates residual summary statistics.
+/// Builds the unweighted finite-difference Jacobian using `build_curve_final_from_params`,
+/// represented-step Fornberg central differences, and boundary-prequalified one-sided
+/// differences, preserving independently valid columns and signed dominant sensitivities.
 pub(super) fn compute_global_diagnostics<T>(
-    target: &T,
-    active_quotes: &[T::Quote],
-    times: &[f64],
-    solved_params: &[f64],
-    resid_values: &[f64],
-    weight_scales: &[f64],
-    config: &CalibrationConfig,
+    input: GlobalDiagnosticsInput<'_, T>,
 ) -> CalibrationDiagnostics
 where
     T: GlobalSolveTarget,
 {
+    let GlobalDiagnosticsInput {
+        target,
+        active_quotes,
+        times,
+        solved_params,
+        resid_values,
+        weight_scales,
+        lower_bounds,
+        upper_bounds,
+        config,
+    } = input;
+
     let n_residuals = resid_values.len();
     let n_params = solved_params.len();
-
-    // 1. Compute per-quote quality with finite-difference sensitivities.
     let bump_h = super::super::bracketing::diagnostics_bump_h(config);
-    let mut per_quote = Vec::with_capacity(n_residuals);
 
-    // Build Jacobian via finite differences (n_params bumps, each producing n_residuals).
-    // jacobian[i][j] = dResidual_i / dParam_j
-    let mut jacobian: Vec<Vec<f64>> = vec![vec![0.0; n_params]; n_residuals];
-    let mut jacobian_ok = true;
+    let free_cols: Vec<bool> = (0..n_params)
+        .map(|j| {
+            let lb = lower_bounds.and_then(|b| b.get(j).copied());
+            let ub = upper_bounds.and_then(|b| b.get(j).copied());
+            !matches!((lb, ub), (Some(l), Some(u)) if l >= u)
+        })
+        .collect();
+
+    let mut jacobian: Vec<Vec<Option<f64>>> = vec![vec![None; n_params]; n_residuals];
+    let mut col_reasons: Vec<Option<DiagnosticUnavailableReason>> = vec![None; n_params];
 
     let mut bumped = solved_params.to_vec();
     let mut resid_up = vec![0.0; n_residuals];
     let mut resid_dn = vec![0.0; n_residuals];
 
     for j in 0..n_params {
-        let h = bump_h * (1.0 + solved_params[j].abs());
+        let lb = lower_bounds.and_then(|b| b.get(j).copied());
+        let ub = upper_bounds.and_then(|b| b.get(j).copied());
 
-        // Central differences: O(h^2) accuracy
-        bumped[j] = solved_params[j] + h;
-        let ok_up = target
-            .build_curve_from_params(times, &bumped)
-            .and_then(|c| target.calculate_residuals(&c, active_quotes, &mut resid_up))
-            .is_ok();
+        match plan_finite_diff_stencil(solved_params[j], bump_h, lb, ub) {
+            Ok(FiniteDiffStencil::Central {
+                x_minus,
+                x_plus,
+                span_minus,
+                span_plus,
+            }) => {
+                bumped[j] = x_plus;
+                let ok_up = target
+                    .build_curve_final_from_params(times, &bumped)
+                    .and_then(|c| target.calculate_residuals(&c, active_quotes, &mut resid_up))
+                    .is_ok();
 
-        bumped[j] = solved_params[j] - h;
-        let ok_dn = target
-            .build_curve_from_params(times, &bumped)
-            .and_then(|c| target.calculate_residuals(&c, active_quotes, &mut resid_dn))
-            .is_ok();
+                bumped[j] = x_minus;
+                let ok_dn = target
+                    .build_curve_final_from_params(times, &bumped)
+                    .and_then(|c| target.calculate_residuals(&c, active_quotes, &mut resid_dn))
+                    .is_ok();
 
-        bumped[j] = solved_params[j];
+                bumped[j] = solved_params[j];
 
-        if ok_up && ok_dn {
-            for i in 0..n_residuals {
-                jacobian[i][j] = (resid_up[i] - resid_dn[i]) / (2.0 * h);
+                if ok_up && ok_dn {
+                    for i in 0..n_residuals {
+                        match fornberg_three_point_derivative(
+                            resid_dn[i],
+                            resid_values[i],
+                            resid_up[i],
+                            span_minus,
+                            span_plus,
+                        ) {
+                            Ok(deriv) => jacobian[i][j] = Some(deriv),
+                            Err(FiniteDiffError::CollapsedStep) => {
+                                col_reasons[j]
+                                    .get_or_insert(DiagnosticUnavailableReason::CollapsedStep);
+                            }
+                            Err(_) => {
+                                col_reasons[j]
+                                    .get_or_insert(DiagnosticUnavailableReason::NumericalFailure);
+                            }
+                        }
+                    }
+                } else {
+                    col_reasons[j] = Some(DiagnosticUnavailableReason::ProbeFailed);
+                }
             }
-        } else if ok_up {
-            for i in 0..n_residuals {
-                jacobian[i][j] = (resid_up[i] - resid_values[i]) / h;
+            Ok(FiniteDiffStencil::Forward { x_plus, span }) => {
+                bumped[j] = x_plus;
+                let ok_up = target
+                    .build_curve_final_from_params(times, &bumped)
+                    .and_then(|c| target.calculate_residuals(&c, active_quotes, &mut resid_up))
+                    .is_ok();
+                bumped[j] = solved_params[j];
+
+                if ok_up {
+                    for i in 0..n_residuals {
+                        match one_sided_derivative(resid_values[i], resid_up[i], span) {
+                            Ok(deriv) => jacobian[i][j] = Some(deriv),
+                            Err(FiniteDiffError::CollapsedStep) => {
+                                col_reasons[j]
+                                    .get_or_insert(DiagnosticUnavailableReason::CollapsedStep);
+                            }
+                            Err(_) => {
+                                col_reasons[j]
+                                    .get_or_insert(DiagnosticUnavailableReason::NumericalFailure);
+                            }
+                        }
+                    }
+                } else {
+                    col_reasons[j] = Some(DiagnosticUnavailableReason::ProbeFailed);
+                }
             }
-        } else {
-            jacobian_ok = false;
+            Ok(FiniteDiffStencil::Backward { x_minus, span }) => {
+                bumped[j] = x_minus;
+                let ok_dn = target
+                    .build_curve_final_from_params(times, &bumped)
+                    .and_then(|c| target.calculate_residuals(&c, active_quotes, &mut resid_dn))
+                    .is_ok();
+                bumped[j] = solved_params[j];
+
+                if ok_dn {
+                    for i in 0..n_residuals {
+                        match one_sided_derivative(resid_values[i], resid_dn[i], -span) {
+                            Ok(deriv) => jacobian[i][j] = Some(deriv),
+                            Err(FiniteDiffError::CollapsedStep) => {
+                                col_reasons[j]
+                                    .get_or_insert(DiagnosticUnavailableReason::CollapsedStep);
+                            }
+                            Err(_) => {
+                                col_reasons[j]
+                                    .get_or_insert(DiagnosticUnavailableReason::NumericalFailure);
+                            }
+                        }
+                    }
+                } else {
+                    col_reasons[j] = Some(DiagnosticUnavailableReason::ProbeFailed);
+                }
+            }
+            Err(FiniteDiffError::CollapsedStep) => {
+                col_reasons[j] = Some(DiagnosticUnavailableReason::CollapsedStep);
+            }
+            Err(_) => {
+                col_reasons[j] = Some(DiagnosticUnavailableReason::NumericalFailure);
+            }
         }
     }
 
-    // Build per-quote quality metrics using the Jacobian.
+    let mut per_quote = Vec::with_capacity(n_residuals);
     for (i, (&resid, quote)) in resid_values.iter().zip(active_quotes.iter()).enumerate() {
-        // Max absolute sensitivity across all parameters for this quote.
-        let sensitivity = if jacobian_ok {
-            jacobian[i].iter().map(|v| v.abs()).fold(0.0_f64, f64::max)
-        } else {
-            0.0
-        };
+        let (sensitivity, sensitivity_unavailable_reason) =
+            summarize_row_sensitivity(&jacobian[i], &free_cols, &col_reasons);
 
         per_quote.push(QuoteQuality {
             quote_label: target.residual_key(quote, i),
             quote_value: target.quote_value(quote),
             residual: resid,
             sensitivity,
+            sensitivity_unavailable_reason,
         });
     }
 
-    // 2. Compute the condition number of J^T * W * J from its eigenvalues.
-    let condition_number = if jacobian_ok && n_params > 0 {
-        compute_condition_number(&jacobian, n_params, weight_scales)
-    } else {
-        None
-    };
+    let conditioning = compute_jacobian_conditioning(&jacobian, &free_cols, weight_scales, None);
 
-    // 3. Basic residual stats (shared with bootstrap so both paths report identically).
     CalibrationDiagnostics {
         per_quote,
-        condition_number,
-        // A partially filled matrix (a bump that could not be priced leaves a
-        // zero column) is not exported.
-        jacobian: jacobian_ok.then_some(jacobian),
+        condition_number: conditioning.condition_number,
+        numerical_rank: conditioning.numerical_rank,
+        conditioning_unavailable_reason: conditioning.unavailable_reason,
+        jacobian: Some(jacobian),
         ..CalibrationDiagnostics::from_residuals(resid_values)
     }
 }
 
-/// Compute the 2-norm condition number of the weighted normal equations matrix
-/// `J^T W J` using a symmetric eigendecomposition.
-///
-/// The eigenvalue ratio is the condition number of the normal equations, not its
-/// square root (which would instead describe `sqrt(W) J`). Normalizing the weighted
-/// Jacobian before forming the Gram matrix makes the result invariant to a common
-/// scale and avoids squaring very large or small residual sensitivities. Returns
-/// `None` for malformed or non-finite inputs and for numerical rank deficiency.
-pub(crate) fn compute_condition_number(
+fn summarize_row_sensitivity(
+    row: &[Option<f64>],
+    free_cols: &[bool],
+    col_reasons: &[Option<DiagnosticUnavailableReason>],
+) -> (Option<f64>, Option<DiagnosticUnavailableReason>) {
+    if row.is_empty() {
+        return (None, Some(DiagnosticUnavailableReason::NotComputed));
+    }
+
+    let inspect_free_only = free_cols.iter().any(|&is_free| is_free);
+    let mut best: Option<f64> = None;
+    let mut any_present = false;
+    let mut missing_reason: Option<DiagnosticUnavailableReason> = None;
+    let mut any_missing = false;
+
+    for (j, (&entry, &is_free)) in row.iter().zip(free_cols.iter()).enumerate() {
+        if inspect_free_only && !is_free {
+            continue;
+        }
+        match entry {
+            Some(val) if val.is_finite() => {
+                any_present = true;
+                best = Some(match best {
+                    None => val,
+                    Some(prev) if val.abs() > prev.abs() => val,
+                    Some(prev) => prev,
+                });
+            }
+            Some(_) => {
+                any_missing = true;
+                missing_reason = Some(DiagnosticUnavailableReason::NumericalFailure);
+            }
+            None => {
+                any_missing = true;
+                let reason =
+                    col_reasons[j].unwrap_or(DiagnosticUnavailableReason::NumericalFailure);
+                missing_reason = Some(match missing_reason {
+                    None => reason,
+                    Some(prev) if prev == reason => prev,
+                    Some(_) => DiagnosticUnavailableReason::IncompleteProbes,
+                });
+            }
+        }
+    }
+
+    if any_missing {
+        let reason = if any_present {
+            DiagnosticUnavailableReason::IncompleteProbes
+        } else {
+            missing_reason.unwrap_or(DiagnosticUnavailableReason::NotComputed)
+        };
+        (None, Some(reason))
+    } else {
+        (best, None)
+    }
+}
+
+/// Compute 2-norm conditioning and numerical rank of a dense Jacobian `J` weighted by `weight_scales`.
+pub(crate) fn compute_dense_jacobian_conditioning(
     jacobian: &[Vec<f64>],
     n_params: usize,
     weight_scales: &[f64],
-) -> Option<f64> {
-    use finstack_quant_core::math::linalg::symmetric_eigen;
+    relative_cutoff: Option<f64>,
+) -> JacobianConditioning {
+    let free_cols = vec![true; n_params];
+    let opt_jac: Vec<Vec<Option<f64>>> = jacobian
+        .iter()
+        .map(|row| row.iter().map(|&v| Some(v)).collect())
+        .collect();
+    compute_jacobian_conditioning(&opt_jac, &free_cols, weight_scales, relative_cutoff)
+}
 
-    if n_params == 0
+/// Compute direct SVD conditioning of the active weighted Jacobian `diag(weight_scales) * J`.
+///
+/// Filters to rows with strictly positive `weight_scales` and parameters marked free in
+/// `free_cols`, delegates to Core's exponent-separated [`condition_weighted_matrix`], and
+/// maps the result without ever forming `Jᵀ W J`.
+pub(crate) fn compute_jacobian_conditioning(
+    jacobian: &[Vec<Option<f64>>],
+    free_cols: &[bool],
+    weight_scales: &[f64],
+    relative_cutoff: Option<f64>,
+) -> JacobianConditioning {
+    let unavailable = |reason| JacobianConditioning {
+        condition_number: None,
+        numerical_rank: None,
+        unavailable_reason: Some(reason),
+    };
+
+    let n_params = free_cols.len();
+    if jacobian.is_empty()
         || jacobian.len() != weight_scales.len()
         || jacobian.iter().any(|row| row.len() != n_params)
         || weight_scales.iter().any(|w| !w.is_finite() || *w < 0.0)
     {
-        return None;
+        return unavailable(DiagnosticUnavailableReason::NumericalFailure);
     }
 
-    let mut scale = 0.0_f64;
-    for (row, &weight) in jacobian.iter().zip(weight_scales) {
-        for &value in row {
-            let weighted = weight * value;
-            if !weighted.is_finite() {
-                return None;
+    let active_cols: Vec<usize> = free_cols
+        .iter()
+        .enumerate()
+        .filter_map(|(j, &is_free)| is_free.then_some(j))
+        .collect();
+    let active_rows: Vec<usize> = weight_scales
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &w)| (w > 0.0).then_some(i))
+        .collect();
+
+    if active_cols.is_empty() || active_rows.len() < active_cols.len() {
+        return unavailable(DiagnosticUnavailableReason::Underdetermined);
+    }
+
+    let mut sub_rows = Vec::with_capacity(active_rows.len());
+    let mut sub_weights = Vec::with_capacity(active_rows.len());
+    for &i in &active_rows {
+        let mut row_vals = Vec::with_capacity(active_cols.len());
+        for &j in &active_cols {
+            let Some(val) = jacobian[i][j] else {
+                return unavailable(DiagnosticUnavailableReason::IncompleteProbes);
+            };
+            if !val.is_finite() {
+                return unavailable(DiagnosticUnavailableReason::NumericalFailure);
             }
-            scale = scale.max(weighted.abs());
+            row_vals.push(val);
         }
-    }
-    if scale == 0.0 {
-        return None;
+        sub_rows.push(row_vals);
+        sub_weights.push(weight_scales[i]);
     }
 
-    // Build the normalized J^T W J, with W = diag(weight_scales^2).
-    let mut jtj = vec![0.0_f64; n_params.checked_mul(n_params)?];
-    for (row, &weight) in jacobian.iter().zip(weight_scales) {
-        for j in 0..n_params {
-            let rj = (weight * row[j]) / scale;
-            for k in j..n_params {
-                let val = rj * ((weight * row[k]) / scale);
-                jtj[j * n_params + k] += val;
-                if k != j {
-                    jtj[k * n_params + j] += val;
-                }
-            }
+    let cutoff = match relative_cutoff {
+        Some(c) if c.is_finite() && c > 0.0 && c < 1.0 => c,
+        Some(_) => return unavailable(DiagnosticUnavailableReason::NumericalFailure),
+        None => 8.0 * f64::EPSILON * active_rows.len().max(active_cols.len()) as f64,
+    };
+    if !cutoff.is_finite() || cutoff <= 0.0 || cutoff >= 1.0 {
+        return unavailable(DiagnosticUnavailableReason::NumericalFailure);
+    }
+
+    match condition_weighted_matrix(&sub_rows, &sub_weights, cutoff) {
+        Ok(SvdConditioning::FullRank {
+            condition_number,
+            rank,
+            ..
+        }) => JacobianConditioning {
+            condition_number: Some(condition_number),
+            numerical_rank: Some(rank),
+            unavailable_reason: None,
+        },
+        Ok(SvdConditioning::RankDeficient { rank, .. }) => JacobianConditioning {
+            condition_number: None,
+            numerical_rank: Some(rank),
+            unavailable_reason: Some(DiagnosticUnavailableReason::RankDeficient),
+        },
+        Ok(SvdConditioning::ZeroMatrix) => JacobianConditioning {
+            condition_number: None,
+            numerical_rank: Some(0),
+            unavailable_reason: Some(DiagnosticUnavailableReason::ZeroMatrix),
+        },
+        Ok(SvdConditioning::Underdetermined { .. }) => {
+            unavailable(DiagnosticUnavailableReason::Underdetermined)
         }
+        Err(_) => unavailable(DiagnosticUnavailableReason::NumericalFailure),
     }
-
-    let (eigenvalues, _) = symmetric_eigen(&jtj, n_params).ok()?;
-    let mut lambda_max = 0.0_f64;
-    let mut lambda_min = f64::INFINITY;
-    for eigenvalue in eigenvalues {
-        if !eigenvalue.is_finite() {
-            return None;
-        }
-        lambda_max = lambda_max.max(eigenvalue);
-        lambda_min = lambda_min.min(eigenvalue);
-    }
-
-    // The Gram matrix loses directions below its relative floating-point resolution.
-    // Do not turn a rounded, tiny positive eigenvalue of a singular matrix into a
-    // spurious finite condition number.
-    let rank_tolerance = f64::EPSILON * n_params.max(jacobian.len()) as f64 * lambda_max;
-    if lambda_max <= 0.0 || lambda_min <= rank_tolerance {
-        return None;
-    }
-
-    Some(lambda_max / lambda_min)
 }

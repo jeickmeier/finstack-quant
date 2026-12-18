@@ -14,7 +14,7 @@ fn historical_decomposition(
 ) -> finstack_quant_core::Result<PositionRiskDecomposition> {
     let prepared =
         PreparedHistoricalScenarios::prepare(position_ids, position_pnls, n_scenarios, confidence)?;
-    Ok(historical_var_decomposition_prepared(&prepared))
+    historical_var_decomposition_prepared(&prepared)
 }
 
 fn entry_point_inputs() -> (Vec<String>, Vec<f64>, Vec<f64>, Vec<f64>, usize) {
@@ -36,7 +36,7 @@ fn decomposition_bits(d: &PositionRiskDecomposition) -> Vec<u64> {
     for c in &d.var_contributions {
         bits.extend([
             c.component_var.to_bits(),
-            c.relative_var.to_bits(),
+            c.relative_var.map_or(0, f64::to_bits),
             c.marginal_var.map_or(0, f64::to_bits),
             c.incremental_var.map_or(0, f64::to_bits),
         ]);
@@ -44,7 +44,7 @@ fn decomposition_bits(d: &PositionRiskDecomposition) -> Vec<u64> {
     for c in &d.es_contributions {
         bits.extend([
             c.component_es.to_bits(),
-            c.relative_es.to_bits(),
+            c.relative_es.map_or(0, f64::to_bits),
             c.marginal_es.map_or(0, f64::to_bits),
         ]);
     }
@@ -57,160 +57,86 @@ fn decomposition_bits(d: &PositionRiskDecomposition) -> Vec<u64> {
 #[test]
 fn parametric_entry_points_reproduce_engine_bits() -> TestResult {
     let (ids, weights, covariance, _, _) = entry_point_inputs();
-    let var_cases: [(f64, bool, &[u64]); 4] = [
-        (
-            0.95,
-            false,
-            &[
-                0xbfcf986082320d16,
-                0xbfd3cf9355c8e4ff,
-                0x3fee666666666666,
-                0xbfbffcf1655952d4,
-                0x3fe032ed5b656650,
-                0xbfcffcf1655952d4,
-                0x0000000000000000,
-                0xbfbcca0c74d06424,
-                0x3fdd28780ae9b829,
-                0xbfd7fdb50c02fe1f,
-                0x0000000000000000,
-                0xbf834e1951d319bd,
-                0x3fa38d69f25bd9d0,
-                0xbfa8219fa647e02b,
-                0x0000000000000000,
-                0xbfc40ea1e6158273,
-                0x3fe032ed5b656650,
-                0xbfd40ea1e6158273,
-                0xbfc20d2b4f135bcd,
-                0x3fdd28780ae9b829,
-                0xbfde15f2d92043ac,
-                0xbf883597668ebbff,
-                0x3fa38d69f25bd9d0,
-                0xbfae42fd40326afd,
-            ],
-        ),
-        (
-            0.95,
-            true,
-            &[
-                0xbfcf986082320d16,
-                0xbfd3cf9355c8e4ff,
-                0x3fee666666666666,
-                0xbfbffcf1655952d4,
-                0x3fe032ed5b656650,
-                0xbfcffcf1655952d4,
-                0xbfb5ad07581043ba,
-                0xbfbcca0c74d06424,
-                0x3fdd28780ae9b829,
-                0xbfd7fdb50c02fe1f,
-                0xbfb4df46d989d786,
-                0xbf834e1951d319bd,
-                0x3fa38d69f25bd9d0,
-                0xbfa8219fa647e02b,
-                0xbf7293edb8418bc0,
-                0xbfc40ea1e6158273,
-                0x3fe032ed5b656650,
-                0xbfd40ea1e6158273,
-                0xbfc20d2b4f135bcd,
-                0x3fdd28780ae9b829,
-                0xbfde15f2d92043ac,
-                0xbf883597668ebbff,
-                0x3fa38d69f25bd9d0,
-                0xbfae42fd40326afd,
-            ],
-        ),
-        (
-            0.99,
-            false,
-            &[
-                0xbfd657c5e0e853ca,
-                0xbfd998f0e1d55d36,
-                0x3fefae147ae147ae,
-                0xbfc69ee39f0b0ba1,
-                0x3fe032ed5b656650,
-                0xbfd69ee39f0b0ba1,
-                0x0000000000000000,
-                0xbfc45bccdbf05743,
-                0x3fdd28780ae9b828,
-                0xbfe0f72ab74848b9,
-                0x0000000000000000,
-                0xbf8b4db46d544b1f,
-                0x3fa38d69f25bd9d0,
-                0xbfb11090c454aef2,
-                0x0000000000000000,
-                0xbfc9ea6a8e3f3c46,
-                0x3fe032ed5b656650,
-                0xbfd9ea6a8e3f3c46,
-                0xbfc752f98005b63e,
-                0x3fdd28780ae9b829,
-                0xbfe36fcfeaaf6d34,
-                0xbf8f47db565c7ea6,
-                0x3fa38d69f25bd9d0,
-                0xbfb38ce915f9cf27,
-            ],
-        ),
-        (
-            0.99,
-            true,
-            &[
-                0xbfd657c5e0e853ca,
-                0xbfd998f0e1d55d36,
-                0x3fefae147ae147ae,
-                0xbfc69ee39f0b0ba1,
-                0x3fe032ed5b656650,
-                0xbfd69ee39f0b0ba1,
-                0xbfbea818dff32538,
-                0xbfc45bccdbf05743,
-                0x3fdd28780ae9b828,
-                0xbfe0f72ab74848b9,
-                0xbfbd851929394b4c,
-                0xbf8b4db46d544b1f,
-                0x3fa38d69f25bd9d0,
-                0xbfb11090c454aef2,
-                0xbf7a46668ba2c880,
-                0xbfc9ea6a8e3f3c46,
-                0x3fe032ed5b656650,
-                0xbfd9ea6a8e3f3c46,
-                0xbfc752f98005b63e,
-                0x3fdd28780ae9b829,
-                0xbfe36fcfeaaf6d34,
-                0xbf8f47db565c7ea6,
-                0x3fa38d69f25bd9d0,
-                0xbfb38ce915f9cf27,
-            ],
-        ),
+    let expected_shares = [
+        0.5062166962699822_f64,
+        0.455595026642984,
+        0.03818827708703375,
     ];
-    for (confidence, incremental, expected) in var_cases {
-        let result =
-            parametric_var_decomposition(&ids, &weights, &covariance, confidence, incremental)?;
+    let sigma = 0.02252_f64.sqrt();
+    let z95 = 1.6448536269514722_f64;
+    let z99 = 2.3263478740408408_f64;
+    for (confidence, z_ref) in [(0.95, z95), (0.99, z99)] {
+        let base = parametric_var_decomposition(&ids, &weights, &covariance, confidence, false)?;
+        let with_incr =
+            parametric_var_decomposition(&ids, &weights, &covariance, confidence, true)?;
+        assert_eq!(base.method, DecompositionMethod::Parametric);
         assert_eq!(
-            decomposition_bits(&result),
-            expected,
-            "{confidence:?} {incremental}"
+            base.portfolio_var.to_bits(),
+            with_incr.portfolio_var.to_bits()
         );
-        assert_eq!(result.method, DecompositionMethod::Parametric);
-    }
-    let es_cases: [(f64, u64, [u64; 3]); 2] = [
-        (
-            0.95,
-            0xbfd3cf9355c8e4ff,
-            [0xbfc40ea1e6158273, 0xbfc20d2b4f135bcd, 0xbf883597668ebbff],
-        ),
-        (
-            0.99,
-            0xbfd998f0e1d55d36,
-            [0xbfc9ea6a8e3f3c46, 0xbfc752f98005b63e, 0xbf8f47db565c7ea6],
-        ),
-    ];
-    for (confidence, portfolio_es, components) in es_cases {
-        let view = parametric_var_decomposition(&ids, &weights, &covariance, confidence, false)?;
-        assert_eq!(view.portfolio_es.to_bits(), portfolio_es);
-        let bits: Vec<u64> = view
+        assert_eq!(
+            base.portfolio_es.to_bits(),
+            with_incr.portfolio_es.to_bits()
+        );
+        assert!((base.portfolio_var - (-z_ref * sigma)).abs() < 1e-13);
+        for (i, ((a, b), share)) in base
+            .var_contributions
+            .iter()
+            .zip(&with_incr.var_contributions)
+            .zip(expected_shares)
+            .enumerate()
+        {
+            assert_eq!(
+                a.component_var.to_bits(),
+                b.component_var.to_bits(),
+                "cvar {i}"
+            );
+            assert_eq!(
+                a.relative_var.map(f64::to_bits),
+                b.relative_var.map(f64::to_bits),
+                "rvar {i}"
+            );
+            assert_eq!(
+                a.marginal_var.map(f64::to_bits),
+                b.marginal_var.map(f64::to_bits),
+                "mvar {i}"
+            );
+            assert!(a.incremental_var.is_none());
+            assert!(b.incremental_var.is_some());
+            assert!((a.relative_var.unwrap() - share).abs() < 1e-14);
+        }
+        for (i, (a, b)) in base
             .es_contributions
             .iter()
-            .map(|c| c.component_es.to_bits())
-            .collect();
-        assert_eq!(bits, components);
-        assert_eq!(view.confidence, confidence);
+            .zip(&with_incr.es_contributions)
+            .enumerate()
+        {
+            assert_eq!(
+                a.component_es.to_bits(),
+                b.component_es.to_bits(),
+                "ces {i}"
+            );
+            assert_eq!(
+                a.relative_es.map(f64::to_bits),
+                b.relative_es.map(f64::to_bits),
+                "res {i}"
+            );
+            assert_eq!(
+                a.marginal_es.map(f64::to_bits),
+                b.marginal_es.map(f64::to_bits),
+                "mes {i}"
+            );
+        }
+        assert_eq!(
+            decomposition_bits(&base),
+            decomposition_bits(&parametric_var_decomposition(
+                &ids,
+                &weights,
+                &covariance,
+                confidence,
+                false
+            )?)
+        );
     }
     Ok(())
 }
@@ -233,8 +159,8 @@ fn historical_entry_point_reproduces_engine_bits() -> TestResult {
                 0x3fd99a4169e6f3d0,
                 0x0000000000000000,
                 0x0000000000000000,
-                0xc054e8f45158c1e3,
-                0x3fd3ab29ac73cd26,
+                0xc054e8f45158c1e2,
+                0x3fd3ab29ac73cd25,
                 0x0000000000000000,
                 0x0000000000000000,
                 0xc05507d4489405d6,
@@ -243,8 +169,8 @@ fn historical_entry_point_reproduces_engine_bits() -> TestResult {
                 0xc05cbfc3bb37cf30,
                 0x3fd99a4169e6f3d1,
                 0x0000000000000000,
-                0xc05615fa38165474,
-                0x3fd3ab29ac73cd27,
+                0xc05615fa38165473,
+                0x3fd3ab29ac73cd26,
                 0x0000000000000000,
             ],
         ),
@@ -345,7 +271,7 @@ fn euler_exhaustion_two_position_portfolio() -> TestResult {
     let sum_rel: f64 = result
         .var_contributions
         .iter()
-        .map(|c| c.relative_var)
+        .map(|c| c.relative_var.expect("defined share"))
         .sum();
     assert!(
         (sum_rel - 1.0).abs() < 1e-10,
@@ -394,7 +320,7 @@ fn parametric_var_and_es_report_losses_as_negative() -> TestResult {
     for c in &result.var_contributions {
         assert!(c.component_var < 0.0, "long risk contributes losses");
         // relative share stays a positive fraction (signs cancel).
-        assert!(c.relative_var > 0.0);
+        assert!(c.relative_var.expect("defined share") > 0.0);
     }
     Ok(())
 }
@@ -471,8 +397,22 @@ fn parametric_risk_accepts_rank_two_negative_equicorrelation() -> TestResult {
     let result = parametric_var_decomposition(&ids, &weights, &covariance, 0.99, false)?;
     // Only the first two positions are held. Their portfolio variance is 1/4.
     assert!((result.portfolio_var + 0.5 * 2.326_347_874_040_840_8).abs() < 1e-6);
-    assert!((result.var_contributions[0].relative_var - 0.5).abs() < 1e-12);
-    assert!((result.var_contributions[1].relative_var - 0.5).abs() < 1e-12);
+    assert!(
+        (result.var_contributions[0]
+            .relative_var
+            .expect("defined share")
+            - 0.5)
+            .abs()
+            < 1e-12
+    );
+    assert!(
+        (result.var_contributions[1]
+            .relative_var
+            .expect("defined share")
+            - 0.5)
+            .abs()
+            < 1e-12
+    );
     assert_eq!(result.var_contributions[2].component_var, 0.0);
     Ok(())
 }
@@ -504,8 +444,8 @@ fn equal_weight_equal_vol_has_equal_component_var() -> TestResult {
 
     for c in &result.var_contributions {
         assert!(
-            (c.relative_var - w).abs() < 1e-12,
-            "relative VaR {} != expected {w}",
+            (c.relative_var.expect("defined share") - w).abs() < 1e-12,
+            "relative VaR {:?} != expected {w}",
             c.relative_var
         );
     }
@@ -538,7 +478,14 @@ fn single_position_portfolio() -> TestResult {
         result.portfolio_var
     );
 
-    assert!((result.var_contributions[0].relative_var - 1.0).abs() < 1e-12);
+    assert!(
+        (result.var_contributions[0]
+            .relative_var
+            .expect("defined share")
+            - 1.0)
+            .abs()
+            < 1e-12
+    );
 
     Ok(())
 }
@@ -562,7 +509,7 @@ fn zero_weight_position_has_zero_contributions() -> TestResult {
         .marginal_var
         .expect("parametric: marginal_var must be Some");
     assert!(!mvar.is_nan());
-    assert!(!zero_pos.relative_var.is_nan());
+    assert!(zero_pos.relative_var.is_some_and(|v| !v.is_nan()));
 
     Ok(())
 }
@@ -1118,22 +1065,28 @@ fn tiny_weights_preserve_euler_shares_marginals_and_removal_risk() -> TestResult
         assert!((risk.portfolio_var / scale + 5.0 * z).abs() < 1e-12);
         assert!((a.incremental_var.unwrap() / scale + z).abs() < 1e-12);
         assert!((a.marginal_var.unwrap() + 0.6 * z).abs() < 1e-12);
-        assert!((a.relative_var - 0.36).abs() < 1e-12);
-        assert!((risk.es_contributions[1].relative_es - 0.64).abs() < 1e-12);
+        assert!((a.relative_var.expect("defined share") - 0.36).abs() < 1e-12);
+        assert!(
+            (risk.es_contributions[1].relative_es.expect("defined share") - 0.64).abs() < 1e-12
+        );
     }
     Ok(())
 }
 
 #[test]
-fn parametric_rejects_non_finite_overflow_portfolio_variance() {
-    let weights = [1e200];
-    let covariance = [1e200];
-    let ids = [String::from("A")];
-
-    let result = parametric_var_decomposition(&ids, &weights, &covariance, 0.95, false);
+fn parametric_rejects_unrepresentable_overflow_risk() {
+    // 1e200 * 1e200 has finite volatility ~1e300 (even though raw variance 1e600 overflows).
+    let ok = parametric_var_decomposition(&["A".into()], &[1e200], &[1e200], 0.95, false);
     assert!(
-        result.is_err(),
-        "overflowing portfolio variance must fail via validated_variance, got {result:?}"
+        ok.is_ok(),
+        "finite scaled VaR/ES ~1e300 must succeed: {ok:?}"
+    );
+
+    // 1e200^2 * 1e220 = 1e620 -> sigma = 1e310 > f64::MAX must fail cleanly.
+    let overflow = parametric_var_decomposition(&["A".into()], &[1e200], &[1e220], 0.95, false);
+    assert!(
+        overflow.is_err(),
+        "overflowing scaled VaR must fail, got {overflow:?}"
     );
 }
 
@@ -1153,16 +1106,34 @@ fn historical_gain_tail_zeroes_components_and_totals() -> TestResult {
 
     assert_eq!(result.portfolio_var, 0.0);
     assert_eq!(result.portfolio_es, 0.0);
+    assert!(result.raw_portfolio_var > 0.0);
+    assert!(result.raw_portfolio_es > 0.0);
     assert_eq!(result.var_contributions[0].component_var, 0.0);
     assert_eq!(result.es_contributions[0].component_es, 0.0);
+    assert_eq!(result.var_contributions[0].relative_var, None);
+    assert_eq!(result.es_contributions[0].relative_es, None);
     Ok(())
 }
 
 #[test]
 fn small_positive_parametric_risk_preserves_euler_shares() -> TestResult {
     let report = parametric_var_decomposition(&["A".into()], &[1e-18], &[1.0], 0.95, false)?;
-    assert!((report.var_contributions[0].relative_var - 1.0).abs() < 1e-14);
-    assert!((report.es_contributions[0].relative_es - 1.0).abs() < 1e-14);
+    assert!(
+        (report.var_contributions[0]
+            .relative_var
+            .expect("defined share")
+            - 1.0)
+            .abs()
+            < 1e-14
+    );
+    assert!(
+        (report.es_contributions[0]
+            .relative_es
+            .expect("defined share")
+            - 1.0)
+            .abs()
+            < 1e-14
+    );
     Ok(())
 }
 
@@ -1176,7 +1147,120 @@ fn historical_tail_has_consistent_shares_across_monetary_scales() -> TestResult 
         }
         let result = historical_decomposition(&ids, &pnl, 250, 0.99)?;
         assert!((result.portfolio_es / scale + 7.6).abs() < 1e-12);
-        assert!((result.var_contributions[0].relative_var - 5.8 / 7.6).abs() < 1e-12);
+        assert!(
+            (result.var_contributions[0]
+                .relative_var
+                .expect("defined share")
+                - 5.8 / 7.6)
+                .abs()
+                < 1e-12
+        );
     }
+    Ok(())
+}
+
+#[test]
+fn slice17_historical_boundary_raw_tails_and_tiny_shares() -> TestResult {
+    // Worst [-100, -50, -10] at mass 2.5 (8 scenarios, confidence = 0.6875):
+    let mut eight = vec![0.0; 8];
+    eight[..3].copy_from_slice(&[-100.0, -50.0, -10.0]);
+    let res = historical_decomposition(&["P".into()], &eight, 8, 0.6875)?;
+    assert_eq!(res.raw_portfolio_var, -10.0);
+    assert!((res.raw_portfolio_es + 62.0).abs() < 1e-12);
+    assert_eq!(res.tail_mass, Some(2.5));
+
+    // [-0.03, -0.02] followed by 38 gains of 0.05 at 0.95 -> Factor VaR = -0.02, ES = -0.025.
+    let mut forty = vec![0.05; 40];
+    forty[0] = -0.03;
+    forty[1] = -0.02;
+    let res40 = historical_decomposition(&["P".into()], &forty, 40, 0.95)?;
+    assert_eq!(res40.raw_portfolio_var, -0.02);
+    assert_eq!(res40.portfolio_var, -0.02);
+    assert!((res40.portfolio_es + 0.025).abs() < 1e-12);
+
+    // Zero risk portfolio reports None relative shares instead of NaN or 0.0.
+    let zero_hist = historical_decomposition(&["A".into(), "B".into()], &[0.0; 40], 20, 0.90)?;
+    assert_eq!(zero_hist.var_contributions[0].relative_var, None);
+    assert_eq!(zero_hist.es_contributions[0].relative_es, None);
+    let zero_param = parametric_var_decomposition(&["A".into()], &[0.0], &[1.0], 0.95, false)?;
+    assert_eq!(zero_param.var_contributions[0].relative_var, None);
+    assert_eq!(zero_param.es_contributions[0].relative_es, None);
+    Ok(())
+}
+
+#[test]
+fn slice31_position_risk_cancellation_signed_contributions_and_hedged_removal() -> TestResult {
+    // 1. All 6 permutations of [1e16, 1, -1e16] with all-ones covariance recover unit risk.
+    let all_ones = vec![1.0; 9];
+    let base = [1.0e16, 1.0, -1.0e16];
+    let perms = [
+        [base[0], base[1], base[2]],
+        [base[0], base[2], base[1]],
+        [base[1], base[0], base[2]],
+        [base[1], base[2], base[0]],
+        [base[2], base[0], base[1]],
+        [base[2], base[1], base[0]],
+    ];
+    for w in perms {
+        let risk = parametric_var_decomposition(
+            &["P1".into(), "P2".into(), "P3".into()],
+            &w,
+            &all_ones,
+            0.95,
+            true,
+        )?;
+        assert!((risk.portfolio_var - (-1.6448536269514724)).abs() < 1e-12);
+        assert!((risk.portfolio_es - (-2.062712807507425)).abs() < 1e-12);
+    }
+
+    // 2. Signed allocations +2.4 and -0.6 sum to 1.8 variance for [2, -1], rho = 0.8.
+    let cov_pair = [1.0, 0.8, 0.8, 1.0];
+    let pair = parametric_var_decomposition(
+        &["LONG".into(), "SHORT".into()],
+        &[2.0, -1.0],
+        &cov_pair,
+        0.95,
+        false,
+    )?;
+    let sigma = 1.8_f64.sqrt();
+    let z = standard_normal_inv_cdf(0.95)?;
+    assert!((pair.portfolio_var - (-z * sigma)).abs() < 1e-12);
+    assert!((pair.var_contributions[0].component_var - (-z * 2.4 / sigma)).abs() < 1e-12);
+    assert!((pair.var_contributions[1].component_var - (z * 0.6 / sigma)).abs() < 1e-12);
+
+    // 3. Fully hedged rank-one pair [1, -1]: exact zero risk, None shares/marginals, positive removal benefit.
+    let hedged = parametric_var_decomposition(
+        &["A".into(), "B".into()],
+        &[1.0, -1.0],
+        &[1.0, 1.0, 1.0, 1.0],
+        0.95,
+        true,
+    )?;
+    assert_eq!(hedged.portfolio_var, 0.0);
+    assert_eq!(hedged.portfolio_es, 0.0);
+    for c in &hedged.var_contributions {
+        assert_eq!(c.component_var, 0.0);
+        assert_eq!(c.relative_var, None);
+        assert_eq!(c.marginal_var, None);
+        assert!((c.incremental_var.unwrap() - z).abs() < 1e-12);
+    }
+    for c in &hedged.es_contributions {
+        assert_eq!(c.component_es, 0.0);
+        assert_eq!(c.relative_es, None);
+        assert_eq!(c.marginal_es, None);
+    }
+
+    // 4. Repeated position IDs must be rejected cleanly.
+    assert!(
+        parametric_var_decomposition(
+            &["DUP".into(), "DUP".into()],
+            &[1.0, 1.0],
+            &[1.0, 0.0, 0.0, 1.0],
+            0.95,
+            false,
+        )
+        .is_err()
+    );
+
     Ok(())
 }

@@ -8,13 +8,13 @@ use crate::{
     check_names, check_workspace, panel::sorted_rows, regression::linear::negligible_residual,
 };
 use finstack_quant_core::{
-    Error, Result,
+    Error, ErrorKind, Result,
     math::{
-        linalg::rows_of,
+        linalg::{BoundedSvd, RankCutoff, SvdOptions, rows_of, whitened_derivative_solve},
         special_functions::{chi_squared_survival, norm_cdf},
     },
 };
-use nalgebra::{DMatrix, DVector, linalg::SVD};
+use nalgebra::{DMatrix, DVector};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::ops::{Range, SubAssign};
@@ -254,19 +254,13 @@ fn weight_map(s: DMatrix<f64>, zx: &DMatrix<f64>) -> Result<(DMatrix<f64>, DMatr
     let w = l
         .solve_lower_triangular(&DMatrix::identity(q, q))
         .ok_or_else(|| invalid("invalid weight"))?;
-    let svd = SVD::try_new(&w * zx, true, true, f64::EPSILON, 1000)
-        .ok_or_else(|| Error::Internal("Dynamic panel SVD did not converge".into()))?;
-    let tolerance = rank_tolerance(&w, svd.singular_values[0]);
-    if svd
-        .singular_values
-        .iter()
-        .any(|&v| !v.is_finite() || v <= tolerance)
-    {
-        return Err(invalid("instruments do not identify every slope"));
-    }
-    let map = svd
-        .solve(&w, tolerance)
-        .map_err(|_| invalid("moment Jacobian solve failed"))?;
+    let map = whitened_derivative_solve(&w * zx, &w, 8.0, w.nrows(), w.amax()).map_err(|err| {
+        if err.kind() == ErrorKind::Validation {
+            invalid("instruments do not identify every slope")
+        } else {
+            err
+        }
+    })?;
     Ok((map, w))
 }
 
@@ -295,19 +289,27 @@ fn deletion_support(
                 jacobian -= &u * (u.transpose() * &jacobian / leverage);
             }
         }
-        let singular = |a| {
-            SVD::try_new(a, false, false, f64::EPSILON, 1000)
-                .ok_or_else(|| Error::Internal("Issuer deletion SVD did not converge".into()))
-        };
+        let singular =
+            |a| BoundedSvd::compute(a, SvdOptions::singular_values_only(f64::EPSILON, false));
         let svd = singular(jacobian.clone())?;
-        let tolerance = rank_tolerance(w, svd.singular_values[0]);
-        let rank = svd.rank(tolerance);
+        let policy = RankCutoff::RowsEps {
+            factor: 8.0,
+            floor: w.amax(),
+        };
+        let rank = svd.rank(policy);
         // Only rank-deficient deletions need individual column checks.
         if rank < jacobian.ncols() {
+            let tolerance =
+                rank_tolerance(w, svd.singular_values().first().copied().unwrap_or(0.0));
             for (j, ok) in supported.iter_mut().enumerate() {
                 if *ok {
-                    *ok = rank > 0
-                        && singular(jacobian.clone().remove_column(j))?.rank(tolerance) < rank;
+                    let deleted = singular(jacobian.clone().remove_column(j))?;
+                    let deleted_rank = deleted
+                        .singular_values()
+                        .iter()
+                        .filter(|&&s| s > tolerance)
+                        .count();
+                    *ok = rank > 0 && deleted_rank < rank;
                 }
             }
         }

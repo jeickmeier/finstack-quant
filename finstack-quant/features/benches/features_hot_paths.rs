@@ -15,8 +15,7 @@ use std::hint::black_box;
 use criterion::{Criterion, criterion_group, criterion_main};
 use finstack_quant_features::{
     CrossSectionalOp, PairwiseOp, PanelOperation, PanelTransformSpec, TimeSeriesOp, neutralize,
-    neutralize_and_zscore, rank_to_weights, risk_scaled_weights, rolling_regression_residual,
-    transform_cross_sectional, transform_cross_sectional_grouped, transform_panel,
+    risk_scaled_weights, rolling_regression_residual, transform_cross_sectional, transform_panel,
     transform_panel_json, transform_timeseries, transform_timeseries_pairwise,
 };
 use fixtures::{FeaturePanel, HOT_WINDOW, hot_panel, span_params, window_params};
@@ -32,7 +31,7 @@ fn ts(
 }
 
 fn cs(panel: &FeaturePanel, op: CrossSectionalOp, params: Option<&Value>) -> Vec<Option<f64>> {
-    transform_cross_sectional(&panel.values, &panel.time_key, op, params).expect("cs")
+    transform_cross_sectional(&panel.values, &panel.time_key, op, params, None).expect("cs")
 }
 
 fn bench_timeseries_linear(c: &mut Criterion) {
@@ -275,12 +274,12 @@ fn bench_multi(c: &mut Criterion) {
     c.bench_function("grouped::zscore 100x252 g=10", |b| {
         b.iter(|| {
             black_box(
-                transform_cross_sectional_grouped(
+                transform_cross_sectional(
                     &panel.values,
                     &panel.time_key,
-                    &panel.groups,
                     CrossSectionalOp::Zscore,
                     None,
+                    Some(&panel.groups),
                 )
                 .expect("grouped"),
             )
@@ -294,11 +293,17 @@ fn bench_multi(c: &mut Criterion) {
             )
         });
     });
-    c.bench_function("neutralize_and_zscore 100x252 k=3", |b| {
+    c.bench_function("neutralize::zscore 100x252 k=3", |b| {
+        let out_z = json!({ "output": "zscore" });
         b.iter(|| {
             black_box(
-                neutralize_and_zscore(&panel.values, &panel.time_key, &panel.exposures)
-                    .expect("naz"),
+                neutralize(
+                    &panel.values,
+                    &panel.time_key,
+                    &panel.exposures,
+                    Some(&out_z),
+                )
+                .expect("naz"),
             )
         });
     });
@@ -316,8 +321,28 @@ fn bench_multi(c: &mut Criterion) {
             )
         });
     });
-    c.bench_function("rank_to_weights 100x252", |b| {
-        b.iter(|| black_box(rank_to_weights(&panel.values, &panel.time_key).expect("rtw")));
+    c.bench_function("panel::rank_to_weights 100x252", |b| {
+        let rank_weights_spec = PanelTransformSpec {
+            values: panel.values.clone(),
+            entity: None,
+            order: None,
+            time_key: Some(panel.time_key.clone()),
+            operations: vec![
+                PanelOperation::CrossSectional {
+                    name: "rank".to_string(),
+                    op: CrossSectionalOp::Rank,
+                    params: None,
+                    input: None,
+                },
+                PanelOperation::CrossSectional {
+                    name: "weights".to_string(),
+                    op: CrossSectionalOp::LongShortWeights,
+                    params: None,
+                    input: Some("rank".to_string()),
+                },
+            ],
+        };
+        b.iter(|| black_box(transform_panel(&rank_weights_spec).expect("rtw")));
     });
     c.bench_function("risk_scaled_weights 100x252", |b| {
         b.iter(|| {
@@ -335,6 +360,7 @@ fn bench_multi(c: &mut Criterion) {
                     &panel.time_key,
                     CrossSectionalOp::Winsorize,
                     None,
+                    None,
                 )
                 .expect("clean"),
             )
@@ -347,6 +373,7 @@ fn bench_multi(c: &mut Criterion) {
                     &panel.values,
                     &panel.time_key,
                     CrossSectionalOp::Zscore,
+                    None,
                     None,
                 )
                 .expect("norm"),

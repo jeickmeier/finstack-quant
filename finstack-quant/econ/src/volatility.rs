@@ -13,7 +13,10 @@ use finstack_quant_core::{
     Error, Result,
     math::{
         random::Pcg64Rng,
-        special_functions::{ln_gamma, student_t_inv_cdf},
+        special_functions::{
+            logistic, softplus, student_t_inv_cdf, student_t_unit_variance_abs_moment,
+            student_t_unit_variance_log_normalizer,
+        },
         summation::{NeumaierAccumulator, neumaier_sum},
     },
 };
@@ -331,7 +334,7 @@ fn start(spec: &GarchSpec, second: bool) -> Vec<f64> {
 }
 
 fn sigmoid(x: f64) -> f64 {
-    1. / (1. + exp(-x))
+    logistic(x).unwrap_or(f64::NAN)
 }
 
 /// Probe nonnegative weights, including transfers between two coefficients
@@ -533,7 +536,16 @@ impl Parameters {
         for v in x {
             let z = (v - self.mean) / h.sqrt();
             let penalty = match self.nu {
-                Some(nu) => (nu + 1.) * log1p(z * z / (nu - 2.)),
+                Some(nu) => {
+                    let denom = nu - 2.;
+                    let ratio = z.abs() / denom.sqrt();
+                    let quad = if ratio.is_finite() && ratio < 1e140 {
+                        log1p(ratio * ratio)
+                    } else {
+                        softplus(2. * log(z.abs()) - log(denom)).ok()?
+                    };
+                    (nu + 1.) * quad
+                }
                 None => z * z,
             };
             total.add(log(h) + penalty).ok()?;
@@ -564,9 +576,9 @@ impl GarchFit {
 // Negative log density at zero and mean absolute standardized innovation.
 fn density(nu: Option<f64>) -> Option<(f64, f64)> {
     if let Some(nu) = nu {
-        let ratio = ln_gamma((nu + 1.) * 0.5).ok()? - ln_gamma(nu * 0.5).ok()?;
-        let abs_mean = 2. * ((nu - 2.) / PI).sqrt() * exp(ratio) / (nu - 1.);
-        Some((0.5 * log(PI * (nu - 2.)) - ratio, abs_mean))
+        let neg_log_norm = -student_t_unit_variance_log_normalizer(nu).ok()?;
+        let abs_mean = student_t_unit_variance_abs_moment(nu).ok()?;
+        Some((neg_log_norm, abs_mean))
     } else {
         Some((0.5 * log(TAU), (2. / PI).sqrt()))
     }

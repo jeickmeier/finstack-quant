@@ -116,18 +116,10 @@ impl Combination {
 }
 
 fn mean_square(errors: &[f64]) -> Result<f64> {
-    let scale = errors.iter().map(|e| e.abs()).fold(0.0, f64::max);
-    if scale == 0.0 {
-        return Ok(0.0);
-    }
-    let scaled = neumaier_sum(errors.iter().map(|e| (e / scale).powi(2)))?;
-    let mse = (scaled / errors.len() as f64 * scale) * scale;
-    if !mse.is_finite() || mse == 0.0 {
-        return Err(Error::Internal(
-            "Combination MSE cannot be represented".into(),
-        ));
-    }
-    Ok(mse)
+    finstack_quant_core::math::summation::scaled_mean_square(errors).map_err(|err| match err {
+        Error::Internal(_) => Error::Internal("Combination MSE cannot be represented".into()),
+        other => other,
+    })
 }
 
 /// Estimate forecast combination weights and optionally aggregate point or draw predictions.

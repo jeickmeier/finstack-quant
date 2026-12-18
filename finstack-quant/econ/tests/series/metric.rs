@@ -142,3 +142,27 @@ fn undefined_or_failed_draw_aborts_instead_of_resampling() {
         assert_eq!(calls, 3);
     }
 }
+
+#[test]
+fn paired_nearly_cancelling_large_components_preserve_precision() {
+    let shift = 1.0e14;
+    let shifted_a: Vec<f64> = A.iter().map(|&x| shift + 2.0 * x).collect();
+    let shifted_b: Vec<f64> = A.iter().map(|&x| shift + x).collect();
+    let fit = metric_test(
+        &shifted_a,
+        Some(&shifted_b),
+        |x| Ok(x.iter().sum::<f64>() - 5.0 * shift),
+        &spec(),
+    )
+    .unwrap();
+    let reference = metric_test(
+        &A.map(|x| 2.0 * x),
+        Some(&A),
+        |x| Ok(x.iter().sum()),
+        &spec(),
+    )
+    .unwrap();
+    assert!((fit.estimate - 10.0).abs() < 1e-10);
+    assert_eq!(fit.p_value, reference.p_value);
+    assert!((fit.std_error - reference.std_error).abs() < 1e-10);
+}

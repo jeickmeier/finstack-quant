@@ -262,19 +262,26 @@ impl JsFactorModel {
     }
 }
 
-/// Allocate strategy weights from a `WeightAllocationSpec`.
+/// Allocate strategy weights and exact capital amounts from a `WeightAllocationSpec`.
 ///
 /// Returns the `WeightAllocationResult` object (`scheme`, per-strategy
-/// `allocations` and portfolio `diagnostics`). A spec that allocates without
-/// error is valid.
-/// @param spec - `WeightAllocationSpec` object or JSON selecting the allocation scheme, the strategy inputs and any covariance data the scheme needs.
+/// `allocations` with exact canonical `capital` strings and `capital_f64`
+/// presentation views, and portfolio/solver `diagnostics`). Exact fixed weights
+/// and risk budgets sum strictly to `1`; inverse-volatility weights require
+/// aligned sample metadata; risk budgeting uses deterministic cyclic coordinate
+/// descent on strictly positive-definite active correlation blocks while
+/// admitting singular inactive sleeves.
+/// @param spec - `WeightAllocationSpec` object or JSON selecting the allocation scheme, exact `total_capital`, explicit `capital_decimal_places`, strategy inputs, and required provenance metadata.
 /// @returns The `WeightAllocationResult`.
 ///
 /// # Errors
 ///
 /// Throws a `TypeError` (kind `invalid_type`) if `spec` is not a JSON string
-/// or plain object, and a `FinstackError` (kind `validation`) if it does not
-/// match the `WeightAllocationSpec` schema or violates a scheme invariant.
+/// or plain object, a `FinstackError` with kind `validation` if it violates
+/// the `WeightAllocationSpec` schema, scheme separation, aligned sample rules,
+/// exact sum checks, or active-block positive definiteness, and a
+/// `FinstackError` with kind `computation` if positive weights/capitals
+/// overflow or underflow or risk-budget solver sweeps are exhausted.
 #[wasm_bindgen(js_name = allocateWeights, unchecked_return_type = "WeightAllocationResult")]
 pub fn allocate_weights(
     #[wasm_bindgen(unchecked_param_type = "WeightAllocationSpec | string")] spec: JsValue,

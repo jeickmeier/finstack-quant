@@ -13,8 +13,8 @@ use crate::pricer::PricingDispatch;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::math::stats::quantile_sorted;
-use finstack_quant_core::math::summation::{NeumaierAccumulator, neumaier_sum};
+use finstack_quant_core::math::stats::quantile_and_tail_mean_sorted;
+use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::money::fx::{FxConversionPolicy, FxQuery};
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
@@ -25,39 +25,84 @@ use finstack_quant_valuations_core::metrics::risk::{VarConfig, VarMethod};
 
 /// VaR calculation results.
 ///
-/// VaR and Expected Shortfall are both derived from a single quantile
-/// definition: the R type-7 / numpy-default linear-interpolated empirical
-/// quantile function (see [`VarResult::from_distribution`]). This guarantees
-/// the two measures are mutually consistent.
+/// VaR and Expected Shortfall are both computed from the sorted signed
+/// reporting-currency scenario P&L distribution: R-7 quantile at `p = 1 - c`
+/// for VaR, and the empirical mean of exactly the lowest `p` mass for ES
+/// (see [`VarResult::from_distribution`]). Empty distributions yield `None`
+/// for both tail measures.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[schemars(!try_from, deny_unknown_fields)]
+#[serde(try_from = "RawVarResult")]
 pub struct VarResult {
-    /// Value-at-Risk at specified confidence level.
+    /// Value-at-Risk at specified confidence level (`None` when the scenario
+    /// distribution is empty).
     ///
-    /// Loss convention (workspace-wide): follows the P&L sign, so losses are
-    /// reported as **negative** numbers (zero for all-gain distributions),
-    /// matching `analytics::value_at_risk` and the portfolio risk engines.
-    /// The signed P&L at the `(1 - α)` quantile of the distribution, computed
-    /// by linear interpolation between bracketing order statistics.
-    pub var: f64,
+    /// Follows the signed P&L convention without zero clipping: negative
+    /// values represent losses, and positive values are preserved on all-gain
+    /// distributions.
+    pub var: Option<f64>,
 
-    /// Expected Shortfall (CVaR) at specified confidence level.
+    /// Expected Shortfall (CVaR) at specified confidence level (`None` when the
+    /// scenario distribution is empty).
     ///
-    /// Same loss convention as [`Self::var`]. The conditional tail
-    /// expectation: the average signed P&L over the worst `(1 - α)` fraction
-    /// of the distribution, computed as the mean of the interpolated quantile
-    /// function over `[0, 1 - α]`. By construction
-    /// `expected_shortfall <= var` (ES lies at or beyond VaR in the loss tail).
-    pub expected_shortfall: f64,
+    /// Same signed P&L convention as [`Self::var`], computed as the mean of
+    /// exactly the lowest `1 - confidence_level` empirical mass without zero
+    /// clipping. By construction `expected_shortfall <= var`.
+    pub expected_shortfall: Option<f64>,
 
-    /// Full P&L distribution from historical simulation (sorted, worst first)
+    /// Full P&L distribution from historical simulation (sorted ascending, worst first)
     pub pnl_distribution: Vec<f64>,
 
     /// Number of scenarios used in calculation
     pub num_scenarios: usize,
 
-    /// Confidence level used
+    /// Confidence level used, strictly in `(0.5, 1)`
     pub confidence_level: f64,
+
+    /// Tail mass `(1 - confidence_level) * num_scenarios` in observation units
+    pub tail_mass: f64,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawVarResult {
+    var: Option<f64>,
+    expected_shortfall: Option<f64>,
+    pnl_distribution: Vec<f64>,
+    num_scenarios: usize,
+    confidence_level: f64,
+    tail_mass: f64,
+}
+
+impl TryFrom<RawVarResult> for VarResult {
+    type Error = finstack_quant_core::Error;
+
+    fn try_from(raw: RawVarResult) -> Result<Self> {
+        if raw.num_scenarios != raw.pnl_distribution.len() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "VarResult num_scenarios ({}) does not match pnl_distribution length ({})",
+                raw.num_scenarios,
+                raw.pnl_distribution.len()
+            )));
+        }
+        if raw.pnl_distribution.iter().any(|v| !v.is_finite())
+            || raw.pnl_distribution.windows(2).any(|w| w[0] > w[1])
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "VarResult pnl_distribution must be finite and sorted ascending".to_string(),
+            ));
+        }
+        let rebuilt = Self::from_distribution(raw.pnl_distribution, raw.confidence_level)?;
+        let carried = (raw.var, raw.expected_shortfall, raw.tail_mass);
+        let expected = (rebuilt.var, rebuilt.expected_shortfall, rebuilt.tail_mass);
+        if carried != expected {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "VarResult aggregates (var, expected_shortfall, tail_mass) = {carried:?} \
+                 do not match pnl_distribution, which gives {expected:?}"
+            )));
+        }
+        Ok(rebuilt)
+    }
 }
 
 impl VarResult {
@@ -81,7 +126,7 @@ impl VarResult {
     /// # Arguments
     ///
     /// * `pnl_distribution` - Unsorted P&L values from historical simulation
-    /// * `confidence_level` - Confidence level for VaR/ES calculation
+    /// * `confidence_level` - Confidence level in `(0.5, 1)` for VaR/ES calculation
     pub fn from_distribution(
         mut pnl_distribution: Vec<f64>,
         confidence_level: f64,
@@ -94,11 +139,12 @@ impl VarResult {
 
         if num_scenarios == 0 {
             return Ok(Self {
-                var: 0.0,
-                expected_shortfall: 0.0,
+                var: None,
+                expected_shortfall: None,
                 pnl_distribution,
                 num_scenarios,
                 confidence_level,
+                tail_mass: 0.0,
             });
         }
 
@@ -110,71 +156,105 @@ impl VarResult {
         }
 
         let p = 1.0 - confidence_level;
-        let var = quantile_sorted(&pnl_distribution, p.clamp(0.0, 1.0))?
-            .unwrap_or(0.0)
-            .min(0.0);
-        let expected_shortfall = tail_quantile_mean(&pnl_distribution, p)?.min(0.0);
-
-        const MIN_RELIABLE_SCENARIOS: usize = 20;
-        if num_scenarios < MIN_RELIABLE_SCENARIOS && num_scenarios > 0 {
-            tracing::warn!(
-                num_scenarios = num_scenarios,
-                confidence_level = confidence_level,
-                var = var,
-                expected_shortfall = expected_shortfall,
-                "VaR calculated with fewer than {} scenarios. Statistical reliability is limited: \
-                 the interpolated tail quantile and ES have high sampling variance. \
-                 Consider using more historical observations or stress scenarios.",
-                MIN_RELIABLE_SCENARIOS
-            );
-        }
+        let (var, expected_shortfall) = quantile_and_tail_mean_sorted(&pnl_distribution, p)?;
+        let tail_mass = p * (num_scenarios as f64);
 
         Ok(Self {
-            var,
-            expected_shortfall,
+            var: Some(var),
+            expected_shortfall: Some(expected_shortfall),
             pnl_distribution,
             num_scenarios,
             confidence_level,
+            tail_mass,
         })
     }
 }
 
-/// Mean of the type-7 quantile function over the tail `[0, p]`.
-pub(super) fn tail_quantile_mean(sorted: &[f64], p: f64) -> Result<f64> {
-    let n = sorted.len();
-    if n == 0 {
-        return Ok(0.0);
-    }
-    if n == 1 {
-        return Ok(sorted[0]);
-    }
-    let n_minus_1 = (n - 1) as f64;
-    let p = p.clamp(0.0, 1.0);
-    let h_p = n_minus_1 * p;
-
-    let segment_area = (0..n - 1).map_while(|j| {
-        let seg_start = j as f64;
-        if seg_start >= h_p {
-            return None;
+fn validate_history_requests(history: &MarketHistory) -> Result<()> {
+    for scenario in &history.scenarios {
+        for shift in &scenario.shifts {
+            if !shift.shift.is_finite() {
+                return Err(finstack_quant_core::Error::Validation(
+                    "historical scenario shifts must be finite".to_string(),
+                ));
+            }
+            match &shift.factor {
+                RiskFactorType::DiscountRate {
+                    curve_id,
+                    tenor_years,
+                    grid_years,
+                }
+                | RiskFactorType::ForwardRate {
+                    curve_id,
+                    tenor_years,
+                    grid_years,
+                } => {
+                    if curve_id.as_str().trim().is_empty()
+                        || !tenor_years.is_finite()
+                        || *tenor_years <= 0.0
+                        || grid_years.is_empty()
+                    {
+                        return Err(finstack_quant_core::Error::Validation(
+                            "rate shift factor requires non-blank curve_id, positive finite tenor_years, and non-empty grid_years".to_string(),
+                        ));
+                    }
+                }
+                RiskFactorType::CreditSpread {
+                    curve_id,
+                    tenor_years,
+                } => {
+                    if curve_id.as_str().trim().is_empty()
+                        || !tenor_years.is_finite()
+                        || *tenor_years <= 0.0
+                    {
+                        return Err(finstack_quant_core::Error::Validation(
+                            "credit spread shift requires non-blank curve_id and positive finite tenor_years".to_string(),
+                        ));
+                    }
+                }
+                RiskFactorType::EquitySpot { ticker } => {
+                    if ticker.trim().is_empty() {
+                        return Err(finstack_quant_core::Error::Validation(
+                            "equity spot shift requires a non-blank ticker".to_string(),
+                        ));
+                    }
+                }
+                RiskFactorType::FxSpot { base, quote } => {
+                    if base == quote {
+                        return Err(finstack_quant_core::Error::Validation(
+                            "FX spot shift requires distinct base and quote currencies".to_string(),
+                        ));
+                    }
+                }
+                RiskFactorType::ImpliedVol {
+                    vol_surface_id,
+                    expiry_years,
+                    strike,
+                } => {
+                    if vol_surface_id.as_str().trim().is_empty()
+                        || !expiry_years.is_finite()
+                        || *expiry_years <= 0.0
+                        || !strike.is_finite()
+                    {
+                        return Err(finstack_quant_core::Error::Validation(
+                            "implied volatility shift requires non-blank vol_surface_id, positive finite expiry_years, and finite strike".to_string(),
+                        ));
+                    }
+                }
+            }
         }
-        let a_h = seg_start;
-        let b_h = h_p.min(seg_start + 1.0);
-        let q_a = sorted[j] + (a_h - seg_start) * (sorted[j + 1] - sorted[j]);
-        let q_b = sorted[j] + (b_h - seg_start) * (sorted[j + 1] - sorted[j]);
-        let width = (b_h - a_h) / n_minus_1;
-        Some(width * 0.5 * (q_a + q_b))
-    });
-    let integral = neumaier_sum(segment_area)?;
-
-    Ok(integral / p)
+    }
+    Ok(())
 }
 
 /// Calculate historical portfolio VaR and expected shortfall.
 ///
 /// Every supplied instrument is revalued under every scenario in
-/// [`MarketHistory`] and the P&Ls are aggregated into one loss distribution.
-/// An empty instrument list returns zero VaR/ES. A non-empty portfolio
-/// requires at least one scenario; missing history returns an error.
+/// [`MarketHistory`] and the P&Ls are aggregated into one reporting-currency
+/// distribution. An empty instrument list requires an explicit reporting
+/// currency and validated scenarios (yielding exact zero P&L per scenario, or
+/// `None` tails if `history` is also empty). A non-empty portfolio requires at
+/// least one scenario; missing history returns an error.
 ///
 /// # Arguments
 ///
@@ -184,8 +264,8 @@ pub(super) fn tail_quantile_mean(sorted: &[f64], p: f64) -> Result<f64> {
 /// * `history` - Ordered market scenarios or return history for the loss
 ///   distribution.
 /// * `as_of` - Valuation date applied consistently to baseline and scenarios.
-/// * `config` - VaR method, confidence level, horizon, and scenario policy
-///   controlling the returned risk measures.
+/// * `config` - VaR method, confidence level strictly in `(0.5, 1)`, and
+///   reporting currency controlling the returned risk measures.
 /// * `dispatch` - Pricing path reused for baseline, bumped, and scenario
 ///   valuations. [`PricingDispatch::InstrumentDefault`] uses each instrument's
 ///   canonical default; [`PricingDispatch::Registered`] preserves one explicit
@@ -195,7 +275,8 @@ pub(super) fn tail_quantile_mean(sorted: &[f64], p: f64) -> Result<f64> {
 ///
 /// # Returns
 ///
-/// VaR result including VaR, ES, and the full P&L distribution.
+/// VaR result including signed R-7 VaR, exact fractional empirical ES,
+/// tail mass in observation units, and the full P&L distribution.
 pub fn calculate_var_with_dispatch(
     instruments: &[&dyn Instrument],
     base_market: &MarketContext,
@@ -206,6 +287,16 @@ pub fn calculate_var_with_dispatch(
     provider: Option<Arc<dyn crate::recalibration::RecalibrationProvider>>,
 ) -> Result<VarResult> {
     config.validate()?;
+    if !matches!(
+        config.method,
+        VarMethod::FullRevaluation | VarMethod::TaylorApproximation
+    ) {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "unsupported VaR calculation method: {:?}",
+            config.method
+        )));
+    }
+    validate_history_requests(history)?;
 
     let _span = tracing::debug_span!(
         "historical_var.calculate",
@@ -217,7 +308,17 @@ pub fn calculate_var_with_dispatch(
     .entered();
 
     if instruments.is_empty() {
-        return VarResult::from_distribution(Vec::new(), config.confidence_level);
+        let Some(_reporting_currency) = config.reporting_currency else {
+            return Err(finstack_quant_core::Error::Validation(
+                "Historical VaR requires an explicit reporting currency for an empty portfolio"
+                    .to_string(),
+            ));
+        };
+        if history.is_empty() {
+            return VarResult::from_distribution(Vec::new(), config.confidence_level);
+        }
+        let pnls = aggregate_scenario_pnls_par(history, base_market, as_of, |_| Ok(0.0), provider)?;
+        return VarResult::from_distribution(pnls, config.confidence_level);
     }
     if history.is_empty() {
         return Err(finstack_quant_core::Error::Validation(

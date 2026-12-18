@@ -67,7 +67,10 @@ fn test_forward_variance_flat_surface() {
         .build()
         .unwrap();
 
-    let fwd_var = swap.remaining_forward_variance(&ctx, as_of).unwrap();
+    let fwd_var = swap
+        .remaining_forward_variance(&ctx, as_of)
+        .unwrap()
+        .expect("forward swap has pending intervals");
     let dates = swap.observation_dates().expect("observation schedule");
     // Under deterministic rates and volatility each log return has variance
     // sigma² dt and mean (r_dom-r_for-sigma²/2) dt. Normalize their squared

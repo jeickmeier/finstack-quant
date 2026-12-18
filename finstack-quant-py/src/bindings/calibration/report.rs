@@ -33,7 +33,9 @@ py_getters!(PyQuoteQuality("QuoteQuality", module = "finstack_quant.calibration.
     quote_label -> String = s.inner.quote_label.clone();
     quote_value -> Option<f64> = s.inner.quote_value;
     residual -> f64 = s.inner.residual;
-    sensitivity -> f64 = s.inner.sensitivity;
+    sensitivity -> Option<f64> = s.inner.sensitivity;
+    sensitivity_unavailable_reason -> Option<&'static str> =
+        s.inner.sensitivity_unavailable_reason.map(|r| r.as_str());
 });
 
 serde_repr!(PyQuoteQuality, "QuoteQuality");
@@ -72,7 +74,10 @@ py_getters!(PyCalibrationDiagnostics("CalibrationDiagnostics", module = "finstac
         .map(PyQuoteQuality::from_inner)
         .collect();
     condition_number -> Option<f64> = s.inner.condition_number;
-    jacobian -> Option<Vec<Vec<f64>>> = s.inner.jacobian.clone();
+    numerical_rank -> Option<usize> = s.inner.numerical_rank;
+    conditioning_unavailable_reason -> Option<&'static str> =
+        s.inner.conditioning_unavailable_reason.map(|r| r.as_str());
+    jacobian -> Option<Vec<Vec<Option<f64>>>> = s.inner.jacobian.clone();
     max_residual -> f64 = s.inner.max_residual;
     rms_residual -> f64 = s.inner.rms_residual;
 });

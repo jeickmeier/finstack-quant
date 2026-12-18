@@ -7,6 +7,8 @@ exotics, structured credit) implement it and the umbrella crate
 [`finstack-quant-valuations`](../README.md) assembles everything into the
 closed world the bindings and the portfolio layer use.
 
+Shared calculation ownership is indexed in [`ARCHITECTURE.md`](../../../ARCHITECTURE.md#calculation-index).
+
 ## Where it sits
 
 Depends on [`finstack-quant-core`](../../core/README.md) (money, dates,

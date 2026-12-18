@@ -48,7 +48,6 @@ use crate::dates::{Date, DayCount};
 use crate::error::InputError;
 use crate::market_data::context::MarketContext;
 use crate::math::interp::exact_f64_eq;
-use crate::math::stats;
 use crate::money::Money;
 use crate::money::fx::{FxConversionPolicy, FxQuery};
 use crate::types::CurveId;
@@ -683,43 +682,7 @@ fn finite_f64_diff(x0: f64, x1: f64, scale: f64) -> Result<f64> {
 }
 
 fn proportional_f64_change(x0: f64, x1: f64, scale: ProportionalDiffScale) -> Result<f64> {
-    if !x0.is_finite() || !x1.is_finite() {
-        return Err(Error::Validation(format!(
-            "proportional change inputs must be finite, got ({x0}, {x1})"
-        )));
-    }
-    if exact_f64_eq(x0, 0.0) {
-        return Err(Error::Validation(
-            "proportional change baseline cannot be zero".to_string(),
-        ));
-    }
-    if exact_f64_eq(x1, 0.0) {
-        return Ok(-scale.scale_factor());
-    }
-    if exact_f64_eq(x1, x0) {
-        return Ok(0.0);
-    }
-
-    let e0 = stats::frexp_exp(x0);
-    let e1 = stats::frexp_exp(x1);
-    let de = e1 - e0;
-    let factor = scale.scale_factor();
-    let m0 = stats::ldexp(x0, -e0);
-
-    let out = if de <= 10 {
-        let s1 = stats::ldexp(x1, -e0);
-        ((s1 - m0) / m0) * factor
-    } else {
-        let m1 = stats::ldexp(x1, -e1);
-        (stats::ldexp(m1 / m0, de) - 1.0) * factor
-    };
-
-    if !out.is_finite() || exact_f64_eq(out, 0.0) {
-        return Err(Error::Validation(format!(
-            "proportional change ({x1} - {x0}) / {x0} overflowed or underflowed f64"
-        )));
-    }
-    Ok(normalize_zero(out))
+    crate::math::log_ratio::proportional_change_scaled(x0, x1, scale.scale_factor())
 }
 
 #[cfg(test)]

@@ -469,6 +469,7 @@ mod tests {
                 fold_ups: vec![],
                 r_squared_histogram: None,
                 tag_taxonomy: std::collections::BTreeMap::new(),
+                covariance: None,
             },
         }
     }

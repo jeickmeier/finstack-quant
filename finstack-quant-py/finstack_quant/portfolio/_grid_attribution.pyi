@@ -7,6 +7,7 @@ from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.portfolio import GridAttributionConfig
 from finstack_quant.core.table import ArrowTable
 
 class GridAttributionResult(_FactoryOnly):
@@ -20,12 +21,41 @@ class GridAttributionResult(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.portfolio import grid_attribution
-    >>> portfolio = [{"cell": "0-3", "sector": "GOVT", "weight": 1.0, "total_return": 0.02}]
-    >>> benchmark = [{"cell": "0-3", "sector": "GOVT", "weight": 1.0, "total_return": 0.01}]
-    >>> result = grid_attribution(portfolio, benchmark)
+    >>> cfg = {
+    ...     "start": "2025-01-01",
+    ...     "end": "2025-04-01",
+    ...     "currency": "USD",
+    ...     "basis": {
+    ...         "portfolio_series_id": "P",
+    ...         "benchmark_series_id": "B",
+    ...         "return_policy": "total_return",
+    ...         "valuation": "eod",
+    ...         "fx": "USD",
+    ...         "fees": "gross",
+    ...     },
+    ... }
+    >>> portfolio = [{"cell": "0-3", "sector": "GOVT", "weight": "1", "total_return": 0.02}]
+    >>> benchmark = [{"cell": "0-3", "sector": "GOVT", "weight": "1", "total_return": 0.01}]
+    >>> result = grid_attribution(portfolio, benchmark, cfg)
     >>> round(result.total_selection, 4)
     0.01
     """
+
+    @property
+    def source(self) -> dict[str, object]:
+        """
+        Retained configuration and side positions used to verify deserialization.
+
+        Returns
+        -------
+        dict[str, object]
+            JSON-shaped view of the canonical Rust field.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
 
     @property
     def portfolio_return(self) -> float:
@@ -288,8 +318,22 @@ class GridAttributionResult(_FactoryOnly):
 
         Examples
         --------
-        >>> from finstack_quant.portfolio import GridAttributionResult
-        >>> doc = '{"portfolio_return": 0.0, "benchmark_return": 0.0, "active_return": 0.0, "curve_effects": [], "sector_effects": [], "total_curve": 0.0, "total_sector": 0.0, "total_selection": 0.0}'
+        >>> from finstack_quant.portfolio import GridAttributionResult, grid_attribution
+        >>> cfg = {
+        ...     "start": "2025-01-01",
+        ...     "end": "2025-04-01",
+        ...     "currency": "USD",
+        ...     "basis": {
+        ...         "portfolio_series_id": "P",
+        ...         "benchmark_series_id": "B",
+        ...         "return_policy": "total_return",
+        ...         "valuation": "eod",
+        ...         "fx": "USD",
+        ...         "fees": "gross",
+        ...     },
+        ... }
+        >>> pos = [{"cell": "0-3", "sector": "GOVT", "weight": "1", "total_return": 0.0}]
+        >>> doc = grid_attribution(pos, pos, cfg).to_json()
         >>> GridAttributionResult.from_json(doc).active_return
         0.0
         """
@@ -316,10 +360,27 @@ class GridCarinoLinkedResult(_FactoryOnly):
     --------
     >>> import json
     >>> from finstack_quant.portfolio import grid_attribution, grid_carino_link
-    >>> portfolio = [{"cell": "0-3", "sector": "GOVT", "weight": 1.0, "total_return": 0.02}]
-    >>> benchmark = [{"cell": "0-3", "sector": "GOVT", "weight": 1.0, "total_return": 0.01}]
-    >>> period = json.loads(grid_attribution(portfolio, benchmark).to_json())
-    >>> result = grid_carino_link([period, period])
+    >>> basis = {
+    ...     "portfolio_series_id": "P",
+    ...     "benchmark_series_id": "B",
+    ...     "return_policy": "total_return",
+    ...     "valuation": "eod",
+    ...     "fx": "USD",
+    ...     "fees": "gross",
+    ... }
+    >>> portfolio = [{"cell": "0-3", "sector": "GOVT", "weight": "1", "total_return": 0.02}]
+    >>> benchmark = [{"cell": "0-3", "sector": "GOVT", "weight": "1", "total_return": 0.01}]
+    >>> p1 = json.loads(
+    ...     grid_attribution(
+    ...         portfolio, benchmark, {"start": "2025-01-01", "end": "2025-02-01", "currency": "USD", "basis": basis}
+    ...     ).to_json()
+    ... )
+    >>> p2 = json.loads(
+    ...     grid_attribution(
+    ...         portfolio, benchmark, {"start": "2025-02-01", "end": "2025-03-01", "currency": "USD", "basis": basis}
+    ...     ).to_json()
+    ... )
+    >>> result = grid_carino_link([p1, p2])
     >>> round(result.linked_selection, 4)
     0.0203
     """
@@ -369,6 +430,22 @@ class GridCarinoLinkedResult(_FactoryOnly):
         Notes
         -----
         This accessor does not raise; it returns the stored or derived value.
+        """
+        ...
+
+    @property
+    def active_return_compounded(self) -> float:
+        """
+        Independently compounded active return ``G_p - G_b``.
+
+        Returns
+        -------
+        float
+            The stored value from the canonical Rust result.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
         """
         ...
 
@@ -424,7 +501,7 @@ class GridCarinoLinkedResult(_FactoryOnly):
         """
         Single-row :class:`~finstack_quant.core.table.ArrowTable` view of the linked totals.
 
-        Columns: ``portfolio_return_compounded``, ``benchmark_return_compounded``, ``linked_curve``, ``linked_sector``, ``linked_selection``. The schema is pinned, so an empty result keeps the
+        Columns: ``portfolio_return_compounded``, ``benchmark_return_compounded``, ``active_return_compounded``, ``linked_curve``, ``linked_sector``, ``linked_selection``. The schema is pinned, so an empty result keeps the
         same dtypes as a populated one.
 
         Returns
@@ -531,8 +608,23 @@ class GridCarinoLinkedResult(_FactoryOnly):
 
         Examples
         --------
-        >>> from finstack_quant.portfolio import GridCarinoLinkedResult
-        >>> doc = '{"periods": [], "portfolio_return_compounded": 0.0, "benchmark_return_compounded": 0.0, "linked_curve": 0.0, "linked_sector": 0.0, "linked_selection": 0.0}'
+        >>> import json
+        >>> from finstack_quant.portfolio import GridCarinoLinkedResult, grid_attribution, grid_carino_link
+        >>> basis = {
+        ...     "portfolio_series_id": "P",
+        ...     "benchmark_series_id": "B",
+        ...     "return_policy": "total_return",
+        ...     "valuation": "eod",
+        ...     "fx": "USD",
+        ...     "fees": "gross",
+        ... }
+        >>> pos = [{"cell": "0-3", "sector": "GOVT", "weight": "1", "total_return": 0.0}]
+        >>> p1 = json.loads(
+        ...     grid_attribution(
+        ...         pos, pos, {"start": "2025-01-01", "end": "2025-02-01", "currency": "USD", "basis": basis}
+        ...     ).to_json()
+        ... )
+        >>> doc = grid_carino_link([p1]).to_json()
         >>> GridCarinoLinkedResult.from_json(doc).linked_curve
         0.0
         """
@@ -551,49 +643,44 @@ class GridCarinoLinkedResult(_FactoryOnly):
 def grid_attribution(
     portfolio: dict[str, Any] | list[Any] | pd.DataFrame | pl.DataFrame | Any,
     benchmark: dict[str, Any] | list[Any] | pd.DataFrame | pl.DataFrame | Any,
+    config: GridAttributionConfig,
 ) -> GridAttributionResult:
     """
     Compute a single-period hierarchical duration-cell x sector grid attribution.
 
     Binds Rust ``finstack_quant_portfolio::grid_attribution`` (Dynkin, Hyman
-    & Vankudre 1998, Appendix A): decomposes active return into a per-cell
-    curve (positioning) effect, a within-cell sector allocation effect, and
-    a security-selection residual per (cell, sector).
+    & Vankudre 1998, Appendix A): validates exact decimal weight sums equal to
+    ``1`` and computes curve, sector-allocation, and security-selection effects
+    in widened rational arithmetic.
 
     Parameters
     ----------
     portfolio : dict | list | pandas.DataFrame | polars.DataFrame | Any
-        Sequence of ``GridPosition`` records or a pandas/Polars
-        DataFrame or Arrow table with ``cell``, ``sector``, ``weight``, and
-        ``total_return`` columns for the portfolio side; weights must sum to
-        ``1.0`` within ``1e-6``.
+        Sequence of ``GridPosition`` records or DataFrame/Arrow table with
+        ``cell``, ``sector``, ``weight`` (exact decimal string or
+        ``decimal.Decimal``), and ``total_return`` columns summing to exact
+        ``1``.
     benchmark : dict | list | pandas.DataFrame | polars.DataFrame | Any
-        Sequence of ``GridPosition`` records or a pandas/Polars
-        DataFrame or Arrow table for the benchmark side; same weight-sum
-        requirement.
+        Sequence of ``GridPosition`` records or DataFrame/Arrow table for the
+        benchmark side; same exact weight-sum requirement.
+    config : GridAttributionConfig
+        ``GridAttributionConfig`` dictionary with ``start``, ``end``,
+        ``currency``, and nonblank ``basis`` fields.
 
     Returns
     -------
     GridAttributionResult
-        Typed result whose ``total_curve``,
-        ``total_sector`` and ``total_selection`` sum to ``active_return`` to
-        floating-point precision for well-conditioned inputs; among
-        *accepted* inputs (those that clear the near-zero-net-weight check
-        below), the reconciliation residual grows the closer any bucket's
-        net weight sits to that check's own rejection boundary — see the
-        Rust module docs' measured residuals for magnitudes.
+        Typed result with retained ``source``, ``total_curve``,
+        ``total_sector``, and ``total_selection`` summing to ``active_return``.
 
     Raises
     ------
     PortfolioError
-        If any weight or return is non-finite, either side's weights don't
-        sum to ``1.0`` within tolerance, or a (cell) or (cell, sector)
-        bucket has positions on a side but nets to a weight that is zero, or
-        numerically near zero (within ``1e-6`` relative to its own gross
-        weight), which is undefined-or-explosive to attribute (the error
-        names the bucket and the side).
+        If dates/basis are invalid, any return is non-finite, weights do not
+        sum to exact ``1``, or a bucket nets to zero or near zero relative to
+        its gross weight.
     ValueError
-        If either argument is malformed or carries unknown fields.
+        If any argument is malformed or carries unknown fields.
 
     Sources
     -------
@@ -602,9 +689,22 @@ def grid_attribution(
     Examples
     --------
     >>> from finstack_quant.portfolio import grid_attribution
-    >>> portfolio = [{"cell": "0-3", "sector": "GOVT", "weight": 1.0, "total_return": 0.02}]
-    >>> benchmark = [{"cell": "0-3", "sector": "GOVT", "weight": 1.0, "total_return": 0.01}]
-    >>> result = grid_attribution(portfolio, benchmark)
+    >>> cfg = {
+    ...     "start": "2025-01-01",
+    ...     "end": "2025-04-01",
+    ...     "currency": "USD",
+    ...     "basis": {
+    ...         "portfolio_series_id": "P",
+    ...         "benchmark_series_id": "B",
+    ...         "return_policy": "total_return",
+    ...         "valuation": "eod",
+    ...         "fx": "USD",
+    ...         "fees": "gross",
+    ...     },
+    ... }
+    >>> portfolio = [{"cell": "0-3", "sector": "GOVT", "weight": "1", "total_return": 0.02}]
+    >>> benchmark = [{"cell": "0-3", "sector": "GOVT", "weight": "1", "total_return": 0.01}]
+    >>> result = grid_attribution(portfolio, benchmark, cfg)
     >>> round(result.total_selection, 4)
     0.01
     """
@@ -617,39 +717,29 @@ def grid_carino_link(
     Carino-link multi-period hierarchical grid attribution results.
 
     Binds Rust ``finstack_quant_portfolio::grid_carino_link`` (Carino 1999):
-    applies Carino smoothing to a chronological sequence of single-period
-    :func:`grid_attribution` results so the three top-level effects
-    (``linked_curve``, ``linked_sector``, ``linked_selection``) sum exactly
-    to the geometrically compounded active return. Only the three top-level
-    effects are linked; per-cell / per-(cell, sector) multi-period linking
-    is out of scope.
+    replays retained period sources into exact rational arithmetic and links
+    the three top-level effects across contiguous windows with matching basis.
 
     Parameters
     ----------
     periods : dict | sequence | pandas.DataFrame | polars.DataFrame | Any
-        Chronological sequence of typed ``GridAttributionResult`` objects (as
-        returned by :func:`grid_attribution`) or their dict form (for example
-        ``json.loads(result.to_json())`` per period).
+        Chronological, contiguous sequence of typed ``GridAttributionResult``
+        objects (or their dict wire form) with matching currency and basis.
 
     Returns
     -------
     GridCarinoLinkedResult
-        Typed result with the three linked effects and compounded returns;
-        use serialize with ``to_json()`` for the wire string.
+        Typed result with the three linked effects and compounded portfolio,
+        benchmark, and active returns.
 
     Raises
     ------
     PortfolioError
-        If ``periods`` is empty; any consumed return or top-level effect
-        is non-finite; ``active_return`` disagrees with the portfolio-minus-
-        benchmark return; the three effect totals do not reconcile to
-        ``active_return`` within an overflow-safe scaled-L1 tolerance; a
-        return-identity or reconciliation residual is non-finite; or any
-        per-period or compounded return is at or below -100% (outside the
-        Carino domain).
+        If ``periods`` is empty, dates have gaps or overlaps, currency/basis
+        differs, a period fails source replay, or any return is at or below
+        ``-1``.
     ValueError
-        If ``periods`` is malformed or does not match the
-        ``GridAttributionResult`` schema.
+        If ``periods`` is malformed.
 
     Sources
     -------
@@ -660,10 +750,27 @@ def grid_carino_link(
     --------
     >>> import json
     >>> from finstack_quant.portfolio import grid_attribution, grid_carino_link
-    >>> portfolio = [{"cell": "0-3", "sector": "GOVT", "weight": 1.0, "total_return": 0.02}]
-    >>> benchmark = [{"cell": "0-3", "sector": "GOVT", "weight": 1.0, "total_return": 0.01}]
-    >>> period = json.loads(grid_attribution(portfolio, benchmark).to_json())
-    >>> result = grid_carino_link([period, period])
+    >>> basis = {
+    ...     "portfolio_series_id": "P",
+    ...     "benchmark_series_id": "B",
+    ...     "return_policy": "total_return",
+    ...     "valuation": "eod",
+    ...     "fx": "USD",
+    ...     "fees": "gross",
+    ... }
+    >>> portfolio = [{"cell": "0-3", "sector": "GOVT", "weight": "1", "total_return": 0.02}]
+    >>> benchmark = [{"cell": "0-3", "sector": "GOVT", "weight": "1", "total_return": 0.01}]
+    >>> p1 = json.loads(
+    ...     grid_attribution(
+    ...         portfolio, benchmark, {"start": "2025-01-01", "end": "2025-02-01", "currency": "USD", "basis": basis}
+    ...     ).to_json()
+    ... )
+    >>> p2 = json.loads(
+    ...     grid_attribution(
+    ...         portfolio, benchmark, {"start": "2025-02-01", "end": "2025-03-01", "currency": "USD", "basis": basis}
+    ...     ).to_json()
+    ... )
+    >>> result = grid_carino_link([p1, p2])
     >>> round(result.linked_selection, 4)
     0.0203
     """

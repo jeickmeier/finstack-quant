@@ -759,14 +759,88 @@ def test_calculate_var_config_model_and_result_round_trip() -> None:
     assert result.to_arrow().to_dict()["pnl"] == result.pnl_distribution
     assert result.to_polars()["pnl"].to_list() == result.pnl_distribution
 
-    empty = calculate_var([], _market(), history, AS_OF)
-    assert (empty.var, empty.num_scenarios) == (0.0, 0)
+    empty_empty = calculate_var(
+        [], MarketContext(), MarketHistory(AS_OF, 0, []), AS_OF, config={"reporting_currency": "USD"}
+    )
+    assert (empty_empty.var, empty_empty.expected_shortfall, empty_empty.num_scenarios, empty_empty.tail_mass) == (
+        None,
+        None,
+        0,
+        0.0,
+    )
+    empty_valid = calculate_var([], _market(), history, AS_OF, config={"reporting_currency": "USD"})
+    assert (empty_valid.var, empty_valid.expected_shortfall, empty_valid.num_scenarios) == (0.0, 0.0, 3)
+    assert empty_valid.tail_mass == pytest.approx(0.15)
+    with pytest.raises(ValueError, match="reporting currency"):
+        calculate_var([], _market(), history, AS_OF)
+    with pytest.raises(ValueError, match="strictly between"):
+        calculate_var([_bond()], _market(), history, AS_OF, config={"confidence_level": 0.5})
     with pytest.raises(ValueError, match="strictly between"):
         calculate_var([_bond()], _market(), history, AS_OF, config={"confidence_level": 1.5})
+    with pytest.raises(ValueError, match="at least one market scenario"):
+        calculate_var([_bond()], _market(), MarketHistory(AS_OF, 0, []), AS_OF)
     with pytest.raises(ValueError, match="unknown field"):
         calculate_var([_bond()], _market(), history, AS_OF, config={"confidence": 0.99})
     with pytest.raises(ValueError, match="no_such_model"):
         calculate_var([_bond()], _market(), history, AS_OF, model="no_such_model")
+
+
+def test_calculate_var_two_shock_bond_empirical_es_and_signed_gains() -> None:
+    as_of = datetime.date(2024, 1, 2)
+    market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.04, "act_365f"))
+    bond = Bond.fixed(
+        "A",
+        Money(1e6, Currency("USD")),
+        Rate(0.05),
+        as_of,
+        datetime.date(2029, 1, 2),
+        StubKind.NONE,
+        "USD-OIS",
+    )
+    shift = lambda s: [  # noqa: E731
+        {
+            "factor": {
+                "type": "discount_rate",
+                "curve_id": "USD-OIS",
+                "tenor_years": 5.0,
+                "grid_years": [3.0, 5.0, 7.0],
+            },
+            "shift": s,
+        }
+    ]
+    two_shock = MarketHistory(
+        as_of,
+        2,
+        [{"date": "2023-12-29", "shifts": shift(0.0010)}, {"date": "2023-12-28", "shifts": shift(-0.0005)}],
+    )
+    res = calculate_var([bond], market, two_shock, as_of)
+    assert res.pnl_distribution[0] == pytest.approx(-4310.40, abs=1.0)
+    assert res.pnl_distribution[1] == pytest.approx(2163.16, abs=1.0)
+    assert res.expected_shortfall == res.pnl_distribution[0]
+    assert res.expected_shortfall <= res.var
+    assert res.tail_mass == pytest.approx(0.10)
+
+    # All-gain two-shock replay retains positive signed VaR and ES (no zero clipping).
+    gains = MarketHistory(
+        as_of,
+        2,
+        [{"date": "2023-12-29", "shifts": shift(-0.0005)}, {"date": "2023-12-28", "shifts": shift(-0.0010)}],
+    )
+    gain_res = calculate_var([bond], market, gains, as_of)
+    assert gain_res.pnl_distribution[0] == pytest.approx(2163.16, abs=1.0)
+    assert gain_res.pnl_distribution[1] == pytest.approx(4331.65, abs=1.0)
+    assert gain_res.expected_shortfall == gain_res.pnl_distribution[0]
+    assert gain_res.var > 0.0
+
+    # Singleton history returns its single P&L for both measures.
+    single = calculate_var(
+        [bond],
+        market,
+        MarketHistory(as_of, 1, [{"date": "2023-12-29", "shifts": shift(0.0010)}]),
+        as_of,
+    )
+    assert single.var == single.pnl_distribution[0]
+    assert single.expected_shortfall == single.pnl_distribution[0]
 
 
 # VALA-007 — instrument_envelope_from_spec for JSON-only instrument types

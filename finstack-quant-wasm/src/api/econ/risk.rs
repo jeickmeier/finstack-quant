@@ -36,17 +36,6 @@ pub fn distribution_fit(
     )
 }
 
-/// Fit two Gaussian regimes with distinct means and variances.
-/// @param y - At least eight consecutive finite observations in chronological order. For a historical decision, fit only through the information cutoff and take the last filtered probability.
-/// @returns Regime parameters in increasing variance order, transition probabilities, expected durations in periods, filtered probabilities and retrospective smoothed probabilities.
-/// @throws Error - Throws for insufficient observations, unidentified regimes, nonconvergence or numerical failure.
-#[wasm_bindgen(js_name = markovSwitching, unchecked_return_type = "generated.econ.MarkovFit")]
-pub fn markov_switching(
-    #[wasm_bindgen(unchecked_param_type = "NumericArray")] y: JsValue,
-) -> Result<JsValue, JsValue> {
-    to_js_value(&econ::markov_switching(&numbers(&y, "y")?).map_err(to_js_err)?)
-}
-
 /// Estimate a conditional GARCH(1,1), GJR-GARCH or asymmetric EGARCH(1,1,1) variance model.
 /// @param y - At least twelve nonconstant finite returns or innovations at consecutive periods, oldest first, such as daily decimal returns. Zero-mean GARCH also requires variation in absolute shock sizes.
 /// @param spec - Variance model "garch" (default), "gjr_garch" for asymmetric variance or "egarch", shock distribution "normal" (default) or "student_t" and mean "zero" (default) or "constant".

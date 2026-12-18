@@ -6,7 +6,10 @@ use crate::types::{
     f64_param, finite, impl_op_enum, reject_unknown_params, required_f64_param, usize_param,
     validate_lengths, validate_output, window_params,
 };
-use finstack_quant_core::math::stats;
+use finstack_quant_core::math::{
+    proportional_change, stable_signed_log_ratio,
+    stats::{self, EwmaMoments},
+};
 use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -165,15 +168,33 @@ pub fn transform_timeseries(
         values.len(),
         &[("entity", entity.len()), ("order", order.len())],
     )?;
-    reject_unknown_params(params, &op.name(), op.param_keys())?;
-    let op = PreparedOp::parse(op, params)?;
-    let mut output = vec![None; values.len()];
+    let op = ResolvedTimeSeriesOp::resolve(op, params)?;
     let indices = crate::index::sorted_indices(entity, order);
-    crate::index::try_for_each_entity(entity, &indices, |entity_indices| {
-        transform_entity(values, entity_indices, op, &mut output)
-    })?;
-    validate_output(&output)?;
-    Ok(output)
+    let runs = crate::index::entity_runs(entity, &indices);
+    op.apply_runs(values, &runs)
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct ResolvedTimeSeriesOp(PreparedOp);
+
+impl ResolvedTimeSeriesOp {
+    pub(crate) fn resolve(op: TimeSeriesOp, params: Option<&Value>) -> Result<Self> {
+        reject_unknown_params(params, &op.name(), op.param_keys())?;
+        Ok(Self(PreparedOp::parse(op, params)?))
+    }
+
+    pub(crate) fn apply_runs(
+        self,
+        values: &[Option<f64>],
+        runs: &[&[usize]],
+    ) -> Result<Vec<Option<f64>>> {
+        let mut output = vec![None; values.len()];
+        for entity_indices in runs {
+            transform_entity(values, entity_indices, self.0, &mut output)?;
+        }
+        validate_output(&output)?;
+        Ok(output)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -273,14 +294,8 @@ fn transform_entity(
     output: &mut [Option<f64>],
 ) -> Result<()> {
     match op {
-        PreparedOp::Returns(periods) => {
-            shifted_ratio(values, indices, periods, output, false);
-            Ok(())
-        }
-        PreparedOp::LogReturns(periods) => {
-            shifted_ratio(values, indices, periods, output, true);
-            Ok(())
-        }
+        PreparedOp::Returns(periods) => shifted_ratio(values, indices, periods, output, false),
+        PreparedOp::LogReturns(periods) => shifted_ratio(values, indices, periods, output, true),
         PreparedOp::Diff(periods) => {
             diff(values, indices, periods, output);
             Ok(())
@@ -294,23 +309,28 @@ fn transform_entity(
             window,
             min_periods,
         } => rolling(values, indices, window, min_periods, output, op),
-        PreparedOp::Drawdown => {
-            drawdown(values, indices, output);
-            Ok(())
-        }
+        PreparedOp::Drawdown => drawdown(values, indices, output),
         PreparedOp::Decay { window, decay } => {
             exponential_decay_weights(values, indices, window, decay, output);
             Ok(())
         }
-        PreparedOp::EwmaMean(alpha) => {
-            ewma_scan(values, indices, alpha, output, |state, _| Some(state.mean))
-        }
+        PreparedOp::EwmaMean(alpha) => ewma_scan(values, indices, alpha, output, |_, state, _| {
+            Ok(Some(state.mean()))
+        }),
         PreparedOp::EwmaVol(alpha) => {
-            ewma_scan(values, indices, alpha, output, |state, _| state.vol())
+            ewma_scan(
+                values,
+                indices,
+                alpha,
+                output,
+                |_, state, _| Ok(state.vol()),
+            )
         }
         PreparedOp::EwmaZscore(alpha) => {
-            ewma_scan(values, indices, alpha, output, |state, value| {
-                Some(state.zscore(value))
+            ewma_scan(values, indices, alpha, output, |idx, state, value| {
+                state
+                    .standardized_diff(value)
+                    .map_err(|err| map_numeric_error(idx, err))
             })
         }
     }
@@ -347,28 +367,31 @@ fn shifted_ratio(
     periods: usize,
     output: &mut [Option<f64>],
     log_return: bool,
-) {
+) -> Result<()> {
+    let mut err: Option<Error> = None;
     for_each_finite_lag(values, indices, periods, |idx, current, previous| {
-        output[idx] = match (current, previous) {
-            (Some(current), Some(previous)) if previous.abs() > 0.0 => {
-                let ratio = current / previous;
-                if log_return {
-                    if ratio > 0.0 && ratio.is_finite() {
-                        Some(ratio.ln())
-                    } else if current.abs() > 0.0
-                        && current.is_sign_positive() == previous.is_sign_positive()
-                    {
-                        Some(current.abs().ln() - previous.abs().ln())
-                    } else {
-                        None
-                    }
+        if err.is_some() {
+            return;
+        }
+        match (current, previous) {
+            (Some(current), Some(previous)) if previous != 0.0 => {
+                let res = if log_return {
+                    stable_signed_log_ratio(current, previous)
                 } else {
-                    Some(ratio - 1.0)
+                    proportional_change(previous, current).map(Some)
+                };
+                match res {
+                    Ok(v) => output[idx] = v,
+                    Err(e) => err = Some(map_numeric_error(idx, e)),
                 }
             }
-            _ => None,
-        };
+            _ => output[idx] = None,
+        }
     });
+    if let Some(e) = err {
+        return Err(e);
+    }
+    Ok(())
 }
 
 fn lag(values: &[Option<f64>], indices: &[usize], periods: usize, output: &mut [Option<f64>]) {
@@ -404,6 +427,15 @@ enum RollingOp {
     Hampel(f64),
 }
 
+fn map_numeric_error(idx: usize, err: Error) -> Error {
+    match err {
+        Error::Internal(msg) => {
+            Error::Validation(format!("non-finite feature result at row {idx}: {msg}"))
+        }
+        other => other,
+    }
+}
+
 fn rolling(
     values: &[Option<f64>],
     indices: &[usize],
@@ -420,68 +452,76 @@ fn rolling(
         RollingOp::Kurtosis => min_periods.max(4),
         _ => min_periods,
     };
-    crate::index::try_for_each_trailing_window(indices, window, |idx, window_indices| {
+    for (idx, window_indices) in crate::index::trailing_windows(indices, window) {
         let mut finite_values = window_indices
             .iter()
             .filter_map(|window_idx| finite(values[*window_idx]))
             .collect::<Vec<_>>();
         if finite_values.len() < required {
             output[idx] = None;
-            return Ok(());
+            continue;
         }
         output[idx] = match op {
-            RollingOp::Mean => stats::mean(&finite_values)?,
-            RollingOp::Sum => Some(finite_values.iter().sum()),
-            RollingOp::Std => stats::std_dev(&finite_values)?,
+            RollingOp::Mean => {
+                stats::mean(&finite_values).map_err(|e| map_numeric_error(idx, e))?
+            }
+            RollingOp::Sum => Some(
+                finstack_quant_core::math::summation::scaled_sum(&finite_values)
+                    .map_err(|err| map_numeric_error(idx, err))?,
+            ),
+            RollingOp::Std => {
+                stats::std_dev(&finite_values).map_err(|e| map_numeric_error(idx, e))?
+            }
             RollingOp::Min => finite_values.into_iter().reduce(f64::min),
             RollingOp::Max => finite_values.into_iter().reduce(f64::max),
-            RollingOp::Zscore => {
-                let current = finite(values[idx]);
-                let center = stats::mean(&finite_values)?;
-                let std = stats::std_dev(&finite_values)?;
-                match (current, center, std) {
-                    (Some(val), Some(center), Some(std)) if std > 0.0 => {
-                        let diff = val - center;
-                        Some(if diff.is_finite() {
-                            diff / std
-                        } else {
-                            val / std - center / std
-                        })
+            RollingOp::Zscore => match finite(values[idx]) {
+                Some(val) => {
+                    let cs = stats::CenterScale::fit(&finite_values)
+                        .map_err(|e| map_numeric_error(idx, e))?;
+                    if cs.is_constant() {
+                        Some(0.0)
+                    } else {
+                        cs.standardize_sample(val)
+                            .map_err(|e| map_numeric_error(idx, e))?
                     }
-                    (Some(_), Some(_), Some(_)) => Some(0.0),
-                    _ => None,
                 }
-            }
-            RollingOp::Rank => {
-                advanced::rolling_rank_value(finite(values[idx]), &mut finite_values)
-            }
+                None => None,
+            },
+            RollingOp::Rank => advanced::rolling_rank_value(finite(values[idx]), &finite_values),
             RollingOp::Quantile(q) => {
                 finite_values.sort_by(f64::total_cmp);
-                stats::quantile_sorted(&finite_values, q)?
+                stats::quantile_sorted(&finite_values, q).map_err(|e| map_numeric_error(idx, e))?
             }
-            RollingOp::Skew => advanced::skewness(&finite_values)?,
-            RollingOp::Kurtosis => advanced::excess_kurtosis(&finite_values)?,
-            RollingOp::Slope => advanced::rolling_slope(values, window_indices)?,
-            RollingOp::Sharpe(risk_free) => advanced::rolling_sharpe(&finite_values, risk_free)?,
+            RollingOp::Skew => {
+                advanced::skewness(&finite_values).map_err(|e| map_numeric_error(idx, e))?
+            }
+            RollingOp::Kurtosis => {
+                advanced::excess_kurtosis(&finite_values).map_err(|e| map_numeric_error(idx, e))?
+            }
+            RollingOp::Slope => advanced::rolling_slope(values, window_indices)
+                .map_err(|e| map_numeric_error(idx, e))?,
+            RollingOp::Sharpe(risk_free) => advanced::rolling_sharpe(&finite_values, risk_free)
+                .map_err(|e| map_numeric_error(idx, e))?,
             RollingOp::Winsorize { lower, upper } => {
                 finite_values.sort_by(f64::total_cmp);
                 match (
                     finite(values[idx]),
-                    stats::quantile_sorted(&finite_values, lower)?,
-                    stats::quantile_sorted(&finite_values, upper)?,
+                    stats::quantile_bounds_sorted(&finite_values, lower, upper)
+                        .map_err(|e| map_numeric_error(idx, e))?,
                 ) {
-                    (Some(current), Some(lower_bound), Some(upper_bound)) => {
+                    (Some(current), Some((lower_bound, upper_bound))) => {
                         Some(current.clamp(lower_bound, upper_bound))
                     }
                     _ => None,
                 }
             }
             RollingOp::Hampel(threshold) => {
-                advanced::hampel_value(finite(values[idx]), &mut finite_values, threshold)?
+                advanced::hampel_value(finite(values[idx]), &finite_values, threshold)
+                    .map_err(|e| map_numeric_error(idx, e))?
             }
         };
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 fn ewma_alpha(params: Option<&Value>) -> Result<f64> {
@@ -494,81 +534,25 @@ fn ewma_alpha(params: Option<&Value>) -> Result<f64> {
     Ok(2.0 / (span + 1.0))
 }
 
-/// Shared pandas `adjust=False` EWMA mean/variance after one finite return.
-#[derive(Clone, Copy)]
-struct EwmaState {
-    mean: f64,
-    std_dev: f64,
-    mature: bool,
-}
-
-impl EwmaState {
-    fn first(value: f64) -> Self {
-        Self {
-            mean: value,
-            std_dev: 0.0,
-            mature: false,
-        }
-    }
-
-    fn update(self, value: f64, alpha: f64) -> Self {
-        let old_weight = 1.0 - alpha;
-        let cross_weight = old_weight.sqrt() * alpha.sqrt();
-        let diff = value - self.mean;
-        Self {
-            mean: if diff.is_finite() {
-                self.mean + alpha * diff
-            } else {
-                old_weight * self.mean + alpha * value
-            },
-            // The centered variance recursion in standard-deviation form;
-            // hypot avoids overflow/underflow from squaring observations.
-            // `libm::hypot` is the same pure-Rust routine std uses on wasm32,
-            // so native and wasm32 builds produce identical bits (the platform
-            // hypot behind `f64::hypot` on native is not correctly rounded and
-            // differs by an ulp).
-            std_dev: libm::hypot(
-                old_weight.sqrt() * self.std_dev,
-                cross_weight * value - cross_weight * self.mean,
-            ),
-            mature: true,
-        }
-    }
-
-    fn vol(self) -> Option<f64> {
-        self.mature.then_some(self.std_dev)
-    }
-
-    fn zscore(self, value: f64) -> f64 {
-        match self.vol() {
-            Some(vol) if vol > 0.0 => (value - self.mean) / vol,
-            _ => 0.0,
-        }
-    }
-}
-
 fn ewma_scan(
     values: &[Option<f64>],
     indices: &[usize],
     alpha: f64,
     output: &mut [Option<f64>],
-    project: impl Fn(EwmaState, f64) -> Option<f64>,
+    project: impl Fn(usize, EwmaMoments, f64) -> Result<Option<f64>>,
 ) -> Result<()> {
-    let mut state: Option<EwmaState> = None;
+    let mut state: Option<EwmaMoments> = None;
     for &idx in indices {
         output[idx] = match finite(values[idx]) {
             Some(value) => {
                 let next = match state {
-                    Some(prev) => prev.update(value, alpha),
-                    None => EwmaState::first(value),
+                    Some(prev) => prev
+                        .update(value, alpha)
+                        .map_err(|e| map_numeric_error(idx, e))?,
+                    None => EwmaMoments::first(value).map_err(|e| map_numeric_error(idx, e))?,
                 };
-                if !next.mean.is_finite() || !next.std_dev.is_finite() {
-                    return Err(Error::Validation(format!(
-                        "non-finite EWMA state at row {idx}"
-                    )));
-                }
                 state = Some(next);
-                project(next, value)
+                project(idx, next, value)?
             }
             None => None,
         };

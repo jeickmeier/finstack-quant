@@ -282,3 +282,35 @@ def test_position_risk_preserves_representable_volatility_below_variance_range()
     assert report.decomposition.portfolio_es / 1e-200 == pytest.approx(-2.062712807507426)
     assert report.decomposition.var_contributions[0].relative_var == pytest.approx(1.0)
     assert report.budget.positions[0].utilization == pytest.approx(1.0)
+
+
+def test_parametric_risk_cancellation_zero_hedged_and_signed_allocations() -> None:
+    import itertools
+
+    from finstack_quant.models.factor.risk import position_risk_report
+
+    all_ones = [[1.0, 1.0, 1.0]] * 3
+    for w in itertools.permutations([1.0e16, 1.0, -1.0e16]):
+        report = position_risk_report({
+            "position_ids": ["P1", "P2", "P3"],
+            "confidence": 0.95,
+            "source": {"kind": "parametric", "weights": list(w), "covariance": all_ones},
+        })
+        assert report.decomposition.portfolio_var == pytest.approx(-1.6448536269514724, rel=1e-12)
+        assert report.decomposition.portfolio_es == pytest.approx(-2.062712807507425, rel=1e-12)
+
+    hedged = position_risk_report({
+        "position_ids": ["LONG", "SHORT"],
+        "confidence": 0.95,
+        "source": {
+            "kind": "parametric",
+            "weights": [1.0, -1.0],
+            "covariance": [[1.0, 1.0], [1.0, 1.0]],
+            "compute_incremental": True,
+        },
+    })
+    assert hedged.decomposition.portfolio_var == 0.0
+    assert hedged.decomposition.portfolio_es == 0.0
+    assert hedged.decomposition.var_contributions[0].relative_var is None
+    assert hedged.decomposition.var_contributions[0].marginal_var is None
+    assert hedged.decomposition.var_contributions[0].incremental_var == pytest.approx(1.6448536269514724, rel=1e-12)

@@ -480,7 +480,14 @@ pub(super) fn reprice_funding_cost(
             return None;
         }
     };
-    let cost = pv * (1.0 / horizon_df - 1.0);
+    let acc = match finstack_quant_core::math::proportional_change(horizon_df, 1.0) {
+        Ok(val) => val,
+        Err(e) => {
+            warnings.push(format!("funding_cost omitted: {e}"));
+            return None;
+        }
+    };
+    let cost = pv * acc;
     if cost.is_finite() {
         match Money::new(cost, currency) {
             Ok(amount) => Some(amount),

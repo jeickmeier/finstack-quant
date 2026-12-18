@@ -6,6 +6,7 @@
 //! quadratic production fits and cubic validation fits.
 
 use super::lsq::solve_least_squares;
+use finstack_quant_core::math::stats::CenterScale;
 use finstack_quant_core::{Error, Result};
 
 const STANDARD_DEVIATION_EPSILON: f64 = 1.0e-12;
@@ -28,8 +29,7 @@ pub enum PolynomialDegree {
 /// handling small or degenerate training samples deterministically.
 #[derive(Debug, Clone)]
 pub struct StandardizedPolynomialPolicy<const N: usize> {
-    means: [f64; N],
-    scales: [f64; N],
+    scalers: [Option<CenterScale>; N],
     terms: Vec<BasisTerm>,
     coefficients: Vec<f64>,
 }
@@ -81,7 +81,7 @@ impl<const N: usize> StandardizedPolynomialPolicy<N> {
             ));
         }
 
-        let (means, scales, active) = standardization(features);
+        let (scalers, active) = standardization(features)?;
         let candidates = candidate_bases(&active, degree);
         let mut last_error = None;
         for terms in candidates {
@@ -90,14 +90,13 @@ impl<const N: usize> StandardizedPolynomialPolicy<N> {
             }
             let mut design = Vec::with_capacity(features.len() * terms.len());
             for row in features {
-                let standardized = standardize(row, &means, &scales);
+                let standardized = standardize(row, &scalers)?;
                 design.extend(terms.iter().map(|term| evaluate_term(*term, &standardized)));
             }
             match solve_least_squares(&design, responses, features.len(), terms.len()) {
                 Ok(coefficients) if coefficients.iter().all(|value| value.is_finite()) => {
                     return Ok(Self {
-                        means,
-                        scales,
+                        scalers,
                         terms,
                         coefficients,
                     });
@@ -141,7 +140,7 @@ impl<const N: usize> StandardizedPolynomialPolicy<N> {
                 "standardized polynomial prediction inputs must be finite".to_string(),
             ));
         }
-        let standardized = standardize(features, &self.means, &self.scales);
+        let standardized = standardize(features, &self.scalers)?;
         let prediction = self
             .terms
             .iter()
@@ -175,47 +174,37 @@ enum BasisTerm {
     TripleInteraction(usize, usize, usize),
 }
 
-fn standardization<const N: usize>(features: &[[f64; N]]) -> ([f64; N], [f64; N], Vec<usize>) {
-    let mut means = [0.0; N];
-    for row in features {
-        for (mean, value) in means.iter_mut().zip(row) {
-            *mean += value;
-        }
-    }
-    for mean in &mut means {
-        *mean /= features.len() as f64;
-    }
-
-    let mut scales = [0.0; N];
-    for row in features {
-        for ((scale, value), mean) in scales.iter_mut().zip(row).zip(means) {
-            *scale += (value - mean).powi(2);
-        }
-    }
-    let denominator = features.len().saturating_sub(1).max(1) as f64;
+fn standardization<const N: usize>(
+    features: &[[f64; N]],
+) -> Result<([Option<CenterScale>; N], Vec<usize>)> {
+    let mut scalers: [Option<CenterScale>; N] = std::array::from_fn(|_| None);
     let mut active = Vec::new();
-    for index in 0..N {
-        scales[index] = (scales[index] / denominator).sqrt();
-        let threshold = STANDARD_DEVIATION_EPSILON * means[index].abs().max(1.0);
-        if scales[index] > threshold {
+    let mut col = Vec::with_capacity(features.len());
+    for (index, slot) in scalers.iter_mut().enumerate() {
+        col.clear();
+        col.extend(features.iter().map(|row| row[index]));
+        let cs = CenterScale::fit(&col)?;
+        let sd = cs.sample_std()?.unwrap_or(0.0);
+        let threshold = STANDARD_DEVIATION_EPSILON * cs.mean().abs().max(1.0);
+        if sd > threshold {
+            *slot = Some(cs);
             active.push(index);
-        } else {
-            scales[index] = 1.0;
         }
     }
-    (means, scales, active)
+    Ok((scalers, active))
 }
 
 fn standardize<const N: usize>(
     features: &[f64; N],
-    means: &[f64; N],
-    scales: &[f64; N],
-) -> [f64; N] {
+    scalers: &[Option<CenterScale>; N],
+) -> Result<[f64; N]> {
     let mut standardized = [0.0; N];
     for index in 0..N {
-        standardized[index] = (features[index] - means[index]) / scales[index];
+        if let Some(cs) = &scalers[index] {
+            standardized[index] = cs.standardize_sample(features[index])?.unwrap_or(0.0);
+        }
     }
-    standardized
+    Ok(standardized)
 }
 
 fn candidate_bases(active: &[usize], degree: PolynomialDegree) -> Vec<Vec<BasisTerm>> {

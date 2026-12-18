@@ -1398,6 +1398,7 @@ fn joint_history_reprices_the_hedge_before_measuring_tail_losses() -> Result<()>
             (MetricId::ExpectedShortfall, reference.expected_shortfall),
         ] {
             if menu.contains(&id) {
+                let expected = expected.expect("nonempty VaR/ES");
                 assert!((result.measures[&id] - expected).abs() < 1e-10);
             }
         }

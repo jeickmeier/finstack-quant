@@ -663,17 +663,146 @@ export interface AggregatedMetric {
   [k: string]: unknown;
 }
 /**
+ * Ordered covariance matrix and provenance required by `risk_budget`.
+ */
+export interface AllocationCovarianceProvenance {
+  /**
+   * Covariance horizon/frequency label (for example `"annual"` or `"daily_252"`).
+   */
+  horizon: string;
+  /**
+   * Covariance estimation provenance label (for example `"sample"` or `"shrinkage"`).
+   */
+  source: string;
+  /**
+   * Strategy identifiers matching the request `strategies` in exact length and order.
+   */
+  strategy_ids: string[];
+  /**
+   * Symmetric `n × n` covariance matrix values in row-major nested-list form.
+   */
+  values: number[][];
+}
+/**
  * Portfolio-level allocation diagnostics.
  */
 export interface AllocationDiagnostics {
+  /**
+   * Decimal places applied to capital apportionment.
+   */
+  capital_decimal_places: number;
   /**
    * Gross leverage, equal to sum of absolute weights.
    */
   leverage: number;
   /**
+   * Exact caller-requested total capital before precision rounding.
+   */
+  requested_total_capital: _common.DecimalWire;
+  /**
+   * Risk-budget solver summary when `scheme == risk_budget`.
+   */
+  risk_budget?: RiskBudgetDiagnostics | null;
+  /**
+   * Exact total capital rounded to `capital_decimal_places` (half-to-even).
+   */
+  rounded_total_capital: _common.DecimalWire;
+  /**
+   * Canonical rounding and largest-remainder apportionment rule identifier.
+   */
+  rounding_rule: string;
+  /**
+   * Aligned return sample metadata when `scheme == inverse_volatility`.
+   */
+  sample?: AllocationSampleSummary | null;
+  /**
    * Sum of allocation weights.
    */
   weights_sum: number;
+}
+/**
+ * Risk-budget solver and convergence diagnostics published on `risk_budget` results.
+ */
+export interface RiskBudgetDiagnostics {
+  /**
+   * Number of active sleeves with strictly positive risk budget.
+   */
+  active_count: number;
+  /**
+   * Covariance horizon/frequency label from the input provenance.
+   */
+  horizon: string;
+  /**
+   * Maximum achieved relative risk-share error `max_i |rc_i / b_i - 1|` across active sleeves.
+   */
+  max_relative_error: number;
+  /**
+   * Configured maximum sweep count.
+   */
+  max_sweeps: number;
+  /**
+   * Portfolio volatility `sqrt(wᵀ Σ w)` when representable as finite binary64.
+   */
+  portfolio_volatility?: number | null;
+  /**
+   * Sum of achieved Euler risk contributions across all sleeves.
+   */
+  risk_contributions_sum: number;
+  /**
+   * Covariance source label from the input provenance.
+   */
+  source: string;
+  /**
+   * Actual cyclic coordinate-descent sweeps performed (`0` when initial point converges).
+   */
+  sweeps: number;
+  /**
+   * Requested relative risk-share convergence tolerance.
+   */
+  tolerance: number;
+}
+/**
+ * Summary of the aligned return sample published on `inverse_volatility` results.
+ */
+export interface AllocationSampleSummary {
+  /**
+   * Reporting or return currency label.
+   */
+  currency: string;
+  /**
+   * Final valuation date in the aligned sample.
+   */
+  end_date: _common.DateWire;
+  /**
+   * Number of aligned return intervals (`dates.len() - 1`).
+   */
+  observation_count: number;
+  /**
+   * Return convention and data source label.
+   */
+  return_basis: string;
+  /**
+   * First valuation date in the aligned sample.
+   */
+  start_date: _common.DateWire;
+}
+/**
+ * Ordered return sample provenance required by `inverse_volatility`.
+ */
+export interface AllocationSampleProvenance {
+  /**
+   * Reporting or return currency label (for example `"USD"`).
+   */
+  currency: string;
+  /**
+   * Strictly increasing actual valuation dates aligned across every sleeve
+   * (`len >= 3`, defining `len - 1 >= 2` return intervals).
+   */
+  dates: _common.DateWire[];
+  /**
+   * Return convention and data source label (for example `"daily_simple_total_return"`).
+   */
+  return_basis: string;
 }
 /**
  * One asset's contribution to the specific (selection) effect.
@@ -772,7 +901,100 @@ export interface Book {
   };
 }
 /**
+ * Period config and sector weights/returns for Brinson-Fachler attribution.
+ */
+export interface BrinsonAttributionSource {
+  /**
+   * Reporting window, currency, and methodology basis.
+   */
+  config: BrinsonPeriodConfig;
+  /**
+   * Ordered sector partition inputs.
+   */
+  sectors: SectorPeriod[];
+}
+/**
+ * Opening valuation dates, reporting currency, and basis for one Brinson period.
+ */
+export interface BrinsonPeriodConfig {
+  /**
+   * Declared common observation, valuation, FX, and fee basis.
+   */
+  basis: FiReportingBasis;
+  /**
+   * Reporting currency for returns and weights.
+   */
+  currency: _common.Currency;
+  /**
+   * Closing valuation date strictly after [`start`](Self::start).
+   */
+  end: _common.DateWire;
+  /**
+   * Opening valuation date of the period.
+   */
+  start: _common.DateWire;
+}
+/**
+ * The common return, valuation, FX and fee conventions for the two sides.
+ */
+export interface FiReportingBasis {
+  /**
+   * Identifier of the benchmark realized return series.
+   */
+  benchmark_series_id: string;
+  /**
+   * Identifier of the common fee treatment.
+   */
+  fees: string;
+  /**
+   * Identifier of the common FX conversion policy.
+   */
+  fx: string;
+  /**
+   * Identifier of the portfolio realized return series.
+   */
+  portfolio_series_id: string;
+  /**
+   * Identifier of the common total-return policy, including reinvestment.
+   */
+  return_policy: string;
+  /**
+   * Identifier of the common valuation clock, settlement and price basis.
+   */
+  valuation: string;
+}
+/**
+ * Per-sector portfolio and benchmark weights and returns for a single period.
+ */
+export interface SectorPeriod {
+  /**
+   * Realized benchmark return for the sector; required when `benchmark_weight != 0`
+   * and omitted (`None`) when `benchmark_weight == 0`.
+   */
+  benchmark_return?: number | null;
+  /**
+   * Exact opening benchmark weight summing to `1` across the partition.
+   */
+  benchmark_weight: _common.DecimalWire;
+  /**
+   * Realized portfolio return for the sector; required when `portfolio_weight != 0`
+   * and omitted (`None`) when `portfolio_weight == 0`.
+   */
+  portfolio_return?: number | null;
+  /**
+   * Exact opening portfolio weight summing to `1` across the partition.
+   */
+  portfolio_weight: _common.DecimalWire;
+  /**
+   * Unique, nonblank sector identifier (text and order preserved).
+   */
+  sector: string;
+}
+/**
  * Single-period Brinson-Fachler result.
+ *
+ * Replays [`source`](Self::source) during deserialization and rejects tampered
+ * or inconsistent results.
  */
 export interface BrinsonPeriodResult {
   /**
@@ -788,12 +1010,15 @@ export interface BrinsonPeriodResult {
    */
   sectors: SectorEffect[];
   /**
+   * Validated configuration and raw sector observations for replay checks.
+   */
+  source: BrinsonAttributionSource;
+  /**
    * Sum of allocation effects across sectors.
    */
   total_allocation: number;
   /**
    * Active return, `portfolio_return − benchmark_return`.
-   * Equals `total_allocation + total_selection + total_interaction`.
    */
   total_excess_return: number;
   /**
@@ -826,8 +1051,7 @@ export interface SectorEffect {
    */
   selection: number;
   /**
-   * Sum of the three effects — equal to the sector's contribution to
-   * active return.
+   * Sum of the three effects — equal to the sector's contribution to active return.
    */
   total: number;
 }
@@ -866,7 +1090,11 @@ export interface CandidatePosition {
  */
 export interface CarinoLinkedAttribution {
   /**
-   * Geometrically compounded benchmark return.
+   * Independently compounded active return `G_p − G_b`.
+   */
+  active_return_compounded: number;
+  /**
+   * Geometrically compounded benchmark return `∏_t (1 + r_b,t) − 1`.
    */
   benchmark_return_compounded: number;
   /**
@@ -879,8 +1107,6 @@ export interface CarinoLinkedAttribution {
   linked_interaction: number;
   /**
    * Per-sector Carino-smoothed effects summed across periods.
-   * `sum(linked_allocation + linked_selection + linked_interaction)`
-   * reconstructs the active compounded return exactly.
    */
   linked_sectors: SectorEffect[];
   /**
@@ -892,11 +1118,9 @@ export interface CarinoLinkedAttribution {
    */
   periods: BrinsonPeriodResult[];
   /**
-   * Geometrically compounded portfolio return,
-   * `∏_t (1 + r_p,t) − 1`.
+   * Geometrically compounded portfolio return `∏_t (1 + r_p,t) − 1`.
    */
   portfolio_return_compounded: number;
-  [k: string]: unknown;
 }
 /**
  * Options for `aggregate_full_cashflows`.
@@ -1897,9 +2121,9 @@ export interface FactorContributionDelta {
    */
   factor_id: _common.Id;
   /**
-   * Relative change in the reported risk contribution.
+   * Relative change in the reported risk contribution (`None` when either baseline or scenario share is undefined).
    */
-  relative_change: number;
+  relative_change?: number | null;
   [k: string]: unknown;
 }
 /**
@@ -1951,35 +2175,6 @@ export interface FiAttributionConfig {
    * Opening valuation date whose observable holdings and rates set the attribution basis.
    */
   start: _common.DateWire;
-}
-/**
- * The common return, valuation, FX and fee conventions for the two sides.
- */
-export interface FiReportingBasis {
-  /**
-   * Identifier of the benchmark realized return series.
-   */
-  benchmark_series_id: string;
-  /**
-   * Identifier of the common fee treatment.
-   */
-  fees: string;
-  /**
-   * Identifier of the common FX conversion policy.
-   */
-  fx: string;
-  /**
-   * Identifier of the portfolio realized return series.
-   */
-  portfolio_series_id: string;
-  /**
-   * Identifier of the common total-return policy, including reinvestment.
-   */
-  return_policy: string;
-  /**
-   * Identifier of the common valuation clock, settlement and price basis.
-   */
-  valuation: string;
 }
 /**
  * Single-period Campisi benchmark-relative attribution result.
@@ -2369,13 +2564,31 @@ export interface GirrQuoteTarget {
   vertex: string;
 }
 /**
+ * Period dates, reporting currency, and basis for hierarchical grid attribution.
+ */
+export interface GridAttributionConfig {
+  /**
+   * Declared common observation, valuation, FX, and fee basis.
+   */
+  basis: FiReportingBasis;
+  /**
+   * Reporting currency for returns and weights.
+   */
+  currency: _common.Currency;
+  /**
+   * Closing valuation date strictly after [`start`](Self::start).
+   */
+  end: _common.DateWire;
+  /**
+   * Opening valuation date of the period.
+   */
+  start: _common.DateWire;
+}
+/**
  * Single-period hierarchical grid attribution result.
  *
- * This type is *input-reachable*: multi-period linking (Task 5) consumes a
- * slice of these, and the Python/WASM bindings deserialize them from JSON.
- * It therefore denies unknown fields, like the other inbound types in this
- * module, so a misspelled or stale key fails closed instead of being
- * silently dropped.
+ * Replays [`source`](Self::source) during deserialization and rejects tampered
+ * or inconsistent results.
  */
 export interface GridAttributionResult {
   /**
@@ -2399,6 +2612,10 @@ export interface GridAttributionResult {
    * (cells, then sectors within each cell).
    */
   sector_effects: GridSectorEffect[];
+  /**
+   * Validated configuration and raw side positions for replay checks.
+   */
+  source: GridAttributionSource;
   /**
    * Sum of the curve effects.
    */
@@ -2460,41 +2677,28 @@ export interface GridSectorEffect {
   selection_effect: number;
 }
 /**
- * Multi-period Carino-linked hierarchical grid attribution.
+ * Period config and portfolio/benchmark positions for hierarchical grid attribution.
  */
-export interface GridCarinoLinkedResult {
+export interface GridAttributionSource {
   /**
-   * Geometrically compounded benchmark return, `∏_t (1 + r_b,t) − 1`.
+   * Benchmark positions/buckets.
    */
-  benchmark_return_compounded: number;
+  benchmark: GridPosition[];
   /**
-   * Sum of per-period Carino-scaled curve effects.
-   *
-   * `linked_curve + linked_sector + linked_selection` reconstructs
-   * `portfolio_return_compounded − benchmark_return_compounded` exactly.
+   * Reporting window, currency, and methodology basis.
    */
-  linked_curve: number;
+  config: GridAttributionConfig;
   /**
-   * Sum of per-period Carino-scaled sector allocation effects.
+   * Portfolio positions/buckets.
    */
-  linked_sector: number;
-  /**
-   * Sum of per-period Carino-scaled selection effects.
-   */
-  linked_selection: number;
-  /**
-   * Per-period single-period grid attribution results, in chronological
-   * order.
-   */
-  periods: GridAttributionResult[];
-  /**
-   * Geometrically compounded portfolio return, `∏_t (1 + r_p,t) − 1`.
-   */
-  portfolio_return_compounded: number;
-  [k: string]: unknown;
+  portfolio: GridPosition[];
 }
 /**
- * One position (or pre-aggregated bucket) in a duration-cell x sector grid, for one period and one side (portfolio or benchmark).
+ * One position (or pre-aggregated bucket) in a duration-cell x sector grid,
+ * for one period and one side (portfolio or benchmark).
+ *
+ * Exact opening decimal weights must sum to `1` across all positions on each
+ * side. Returns are decimals (`0.02` = 2%).
  */
 export interface GridPosition {
   /**
@@ -2511,9 +2715,42 @@ export interface GridPosition {
    */
   total_return: number;
   /**
-   * Weight as a fraction of the whole side at period start (decimal).
+   * Exact opening weight as a fraction of the whole side at period start.
    */
-  weight: number;
+  weight: _common.DecimalWire;
+}
+/**
+ * Multi-period Carino-linked hierarchical grid attribution.
+ */
+export interface GridCarinoLinkedResult {
+  /**
+   * Independently compounded active return `G_p − G_b`.
+   */
+  active_return_compounded: number;
+  /**
+   * Geometrically compounded benchmark return, `∏_t (1 + r_b,t) − 1`.
+   */
+  benchmark_return_compounded: number;
+  /**
+   * Sum of per-period Carino-scaled curve effects.
+   */
+  linked_curve: number;
+  /**
+   * Sum of per-period Carino-scaled sector allocation effects.
+   */
+  linked_sector: number;
+  /**
+   * Sum of per-period Carino-scaled selection effects.
+   */
+  linked_selection: number;
+  /**
+   * Per-period single-period grid attribution results, in chronological order.
+   */
+  periods: GridAttributionResult[];
+  /**
+   * Geometrically compounded portfolio return, `∏_t (1 + r_p,t) − 1`.
+   */
+  portfolio_return_compounded: number;
 }
 /**
  * One unique, content-addressed instrument artifact.
@@ -2541,26 +2778,34 @@ export interface InstrumentArtifact {
  */
 export interface LinkedReturn {
   /**
-   * Annualised return assuming the supplied `horizon_years` covers
-   * the full sequence of periods; equal to `cumulative` when
-   * `is_annualised` is false.
+   * Annualised return under ACT/365F when `end` is on or after the first
+   * calendar anniversary of `start`; `None` for shorter horizons per GIPS 2020.
    */
-  annualised: number;
+  annualised?: number | null;
   /**
-   * Cumulative return over the full horizon: `Π(1 + r_i) − 1`.
+   * Cumulative return over `[start, end]`: `Π(1 + r_i) − 1`.
    */
   cumulative: number;
   /**
-   * Whether `annualised` was annualised: true when `horizon_years` is at
-   * least one year. Shorter (or non-positive) horizons are reported
-   * cumulatively per GIPS 2020, so `annualised` then mirrors `cumulative`.
+   * Closing valuation date of the linked return sequence.
+   */
+  end: _common.DateWire;
+  /**
+   * Whether `annualised` is populated (`end >= start.add_months(12)`).
    */
   is_annualised: boolean;
   /**
    * Number of sub-periods linked.
    */
   num_periods: number;
-  [k: string]: unknown;
+  /**
+   * Opening valuation date of the linked return sequence.
+   */
+  start: _common.DateWire;
+  /**
+   * Whether the final sub-period terminated with an exact `-100%` loss.
+   */
+  terminal_loss: boolean;
 }
 /**
  * Nanoseconds spent in each sequential materialization phase.
@@ -4099,6 +4344,19 @@ export interface ReplaySummary {
   total_mtm_pnl: _common.Money;
 }
 /**
+ * Explicit convergence controls required by `risk_budget`.
+ */
+export interface RiskBudgetControls {
+  /**
+   * Maximum number of cyclic coordinate descent sweeps, in `1..=10_000`.
+   */
+  max_sweeps: number;
+  /**
+   * Maximum allowed relative risk-share error `max_i |rc_i / b_i - 1|`, strictly in `(0, 1)`.
+   */
+  tolerance: number;
+}
+/**
  * Ordered portfolio scenario attribution and stressed revaluation.
  */
 export interface ScenarioAttributionView {
@@ -4195,40 +4453,6 @@ export interface ScenarioPnlBatchItem {
   [k: string]: unknown;
 }
 /**
- * Per-sector portfolio and benchmark weights and returns for a single attribution period.
- */
-export interface SectorPeriod {
-  /**
-   * Benchmark return for the sector over the period.
-   *
-   * Ignored when [`benchmark_weight`](Self::benchmark_weight) is zero:
-   * [`brinson_fachler`] substitutes the benchmark total `r_b` (Campisi
-   * off-benchmark convention).
-   */
-  benchmark_return: number;
-  /**
-   * Benchmark weight in the sector at period start.
-   */
-  benchmark_weight: number;
-  /**
-   * Portfolio return for the sector over the period.
-   *
-   * Ignored when [`portfolio_weight`](Self::portfolio_weight) is zero:
-   * [`brinson_fachler`] substitutes the sector's benchmark return, so an
-   * unheld sector has no selection or interaction effect and any
-   * placeholder value is harmless.
-   */
-  portfolio_return: number;
-  /**
-   * Portfolio weight in the sector at period start.
-   */
-  portfolio_weight: number;
-  /**
-   * Sector identifier (industry / country / any grouping).
-   */
-  sector: string;
-}
-/**
  * Canonical wire form of a factor-sensitivity matrix, shared by both hosts.
  */
 export interface SensitivityMatrixJson {
@@ -4254,24 +4478,47 @@ export interface SensitivityMatrixJson {
  */
 export interface StrategyAllocation {
   /**
-   * Rounded capital allocation with the sign of total capital. Fractional
-   * minor units are assigned by largest remainder, breaking ties by input order.
+   * Exact apportioned capital rounded at `capital_decimal_places`.
    */
-  capital: number;
+  capital: _common.DecimalWire;
+  /**
+   * Binary64 presentation view of `capital`.
+   */
+  capital_f64: number;
+  /**
+   * Exact decimal allocation weight when supplied under the `fixed` scheme.
+   */
+  exact_weight?: _common.DecimalWire | null;
   /**
    * Strategy identifier.
    */
   id: string;
   /**
-   * Risk contribution fraction, when covariance diagnostics are available.
+   * Whether the sleeve carries positive risk budget under `risk_budget`.
+   */
+  is_active?: boolean | null;
+  /**
+   * Relative risk-contribution error `rc_i / b_i - 1` for active `risk_budget` sleeves.
+   */
+  relative_risk_error?: number | null;
+  /**
+   * Achieved Euler risk-contribution share under `risk_budget`.
    */
   risk_contribution?: number | null;
   /**
-   * Sample volatility used by inverse-volatility allocation, when applicable.
+   * Absolute risk-contribution residual `rc_i - b_i` under `risk_budget`.
+   */
+  risk_contribution_residual?: number | null;
+  /**
+   * Exact target risk-budget fraction under `risk_budget`.
+   */
+  target_risk_budget?: _common.DecimalWire | null;
+  /**
+   * Sample return standard deviation under `inverse_volatility`.
    */
   volatility?: number | null;
   /**
-   * Fully invested allocation weight.
+   * Normalized portfolio allocation weight as finite binary64.
    */
   weight: number;
 }
@@ -4280,21 +4527,21 @@ export interface StrategyAllocation {
  */
 export interface StrategyAllocationInput {
   /**
-   * Fixed weight for `fixed` scheme.
+   * Exact nonnegative fixed weight for the `fixed` scheme; forbidden for other schemes.
    */
-  fixed_weight?: number | null;
+  fixed_weight?: _common.DecimalWire | null;
   /**
    * Stable strategy identifier.
    */
   id: string;
   /**
-   * Historical returns for `inverse_volatility`.
+   * Simple total decimal returns matching `sample.dates` intervals for `inverse_volatility`.
    */
   returns?: number[];
   /**
-   * Target risk budget fraction for `risk_budget`.
+   * Exact nonnegative target risk-budget fraction for `risk_budget`; forbidden otherwise.
    */
-  risk_budget?: number | null;
+  risk_budget?: _common.DecimalWire | null;
 }
 /**
  * P&L-only result of a factor-stress scenario.
@@ -4357,11 +4604,11 @@ export interface TwrrPeriod {
  */
 export interface WeightAllocationResult {
   /**
-   * Per-strategy allocation rows.
+   * Per-strategy allocation rows in input order.
    */
   allocations: StrategyAllocation[];
   /**
-   * Portfolio-level diagnostics.
+   * Portfolio-level allocation, rounding, and solver diagnostics.
    */
   diagnostics: AllocationDiagnostics;
   /**
@@ -4374,28 +4621,33 @@ export interface WeightAllocationResult {
  */
 export interface WeightAllocationSpec {
   /**
-   * Optional covariance matrix for `risk_budget`, row-major as nested lists.
+   * Explicit decimal scale for capital apportionment (`0..=12`).
    */
-  covariance?: number[][] | null;
+  capital_decimal_places: number;
   /**
-   * Number of decimal places for capital rounding, default 10 and at most 12.
-   * Rounded minor units must remain finite and representable by the
-   * floating-point output.
+   * Ordered covariance matrix and provenance required for `risk_budget`.
    */
-  money_decimal_places?: number;
+  covariance?: AllocationCovarianceProvenance | null;
+  /**
+   * Explicit solver convergence controls required for `risk_budget`.
+   */
+  risk_budget_controls?: RiskBudgetControls | null;
+  /**
+   * Aligned return dates and provenance required for `inverse_volatility`.
+   */
+  sample?: AllocationSampleProvenance | null;
   /**
    * Allocation scheme to apply.
    */
   scheme: AllocationScheme;
   /**
-   * Strategy input rows.
+   * Ordered strategy input rows (unique non-empty IDs).
    */
   strategies: StrategyAllocationInput[];
   /**
-   * Finite signed capital to allocate across strategies. Rounded allocations
-   * retain this sign and sum to the total rounded at `money_decimal_places`.
+   * Exact signed total capital to apportion across strategies.
    */
-  total_capital: number;
+  total_capital: _common.DecimalWire;
 }
 /**
  * Result of a position what-if scenario.

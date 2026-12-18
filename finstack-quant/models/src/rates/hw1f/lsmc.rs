@@ -2,7 +2,7 @@
 
 use super::FittedHullWhite;
 use crate::capture::{CapturedCashflow, PricingEvent};
-use crate::monte_carlo::rng::fbm::dot_product;
+use crate::monte_carlo::pricer::lsq::{extract_upper_triangular_and_rhs, reduce_thin_qr_in_place};
 use crate::rates::hw1f::config::Hw1fMcConfig;
 use crate::rates::hw1f::exercise::ExerciseBoundaryPayoff;
 use crate::rates::hw1f::mc::{
@@ -157,73 +157,8 @@ impl Policy {
                     *dst = y * inv_resp;
                 }
             }
-            for j in 0..width {
-                let col_start = j * m;
-                let tail_start = col_start + j + 1;
-                let col_end = col_start + m;
-                let alpha = scratch[col_start + j];
-                let tail_sq =
-                    dot_product(&scratch[tail_start..col_end], &scratch[tail_start..col_end]);
-                let norm_sq = alpha * alpha + tail_sq;
-                let (col_j, remaining) = scratch[col_start..].split_at_mut(m);
-                let (diag_slot, tail) = col_j[j..m].split_at_mut(1);
-                let tau = if norm_sq.is_finite() && norm_sq > 1.0e-200 {
-                    if tail_sq == 0.0 {
-                        continue;
-                    }
-                    let norm = norm_sq.sqrt();
-                    let beta = if alpha >= 0.0 { -norm } else { norm };
-                    let v0 = alpha - beta;
-                    let inv_v0 = 1.0 / v0;
-                    for v in tail.iter_mut() {
-                        *v *= inv_v0;
-                    }
-                    diag_slot[0] = beta;
-                    -v0 / beta
-                } else {
-                    let mut tail_max = 0.0_f64;
-                    for &v in tail.iter() {
-                        tail_max = tail_max.max(v.abs());
-                    }
-                    if tail_max == 0.0 {
-                        continue;
-                    }
-                    let max_abs = alpha.abs().max(tail_max);
-                    let s_alpha = alpha / max_abs;
-                    let mut s_tail_sq = 0.0_f64;
-                    for &v in tail.iter() {
-                        let sv = v / max_abs;
-                        s_tail_sq += sv * sv;
-                    }
-                    let s_norm = (s_alpha * s_alpha + s_tail_sq).sqrt();
-                    let s_beta = if s_alpha >= 0.0 { -s_norm } else { s_norm };
-                    let s_v0 = s_alpha - s_beta;
-                    let inv_v0 = 1.0 / (max_abs * s_v0);
-                    for v in tail.iter_mut() {
-                        *v *= inv_v0;
-                    }
-                    diag_slot[0] = max_abs * s_beta;
-                    -s_v0 / s_beta
-                };
-                for other in remaining.chunks_exact_mut(m) {
-                    let other_j = other[j];
-                    let dot = dot_product(tail, &other[j + 1..m]);
-                    let scale = tau * (other_j + dot);
-                    other[j] = other_j - scale;
-                    for (dst, &vi) in other[j + 1..m].iter_mut().zip(tail.iter()) {
-                        *dst -= scale * vi;
-                    }
-                }
-            }
-            let mut r_mat = DMatrix::<f64>::zeros(width, width);
-            for c in 0..width {
-                let col = &scratch[c * m..(c + 1) * m];
-                for r in 0..=c {
-                    r_mat[(r, c)] = col[r];
-                }
-            }
-            let rhs_col = &scratch[width * m..(width + 1) * m];
-            let qt_y = DVector::from_iterator(width, rhs_col[..width].iter().copied());
+            reduce_thin_qr_in_place(scratch, m, width)?;
+            let (r_mat, qt_y) = extract_upper_triangular_and_rhs(scratch, m, width)?;
             let svd = r_mat
                 .try_svd(true, true, f64::EPSILON, iterations)
                 .ok_or_else(|| {

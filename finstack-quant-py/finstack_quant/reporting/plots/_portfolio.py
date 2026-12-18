@@ -267,8 +267,8 @@ def pnl_distribution(result: VarResult, *, currency: str, bins: int = 30, ax: Ax
     >>> from finstack_quant.reporting import plots
     >>> from finstack_quant.valuations import VarResult
     >>> risk = VarResult.from_json(
-    ...     '{"var": -10.0, "expected_shortfall": -12.0, "pnl_distribution": [-12.0, 3.0],'
-    ...     ' "num_scenarios": 2, "confidence_level": 0.95}'
+    ...     '{"var": -8.0, "expected_shortfall": -12.0, "pnl_distribution": [-12.0, 4.0],'
+    ...     ' "num_scenarios": 2, "confidence_level": 0.75, "tail_mass": 0.5}'
     ... )
     >>> plots.pnl_distribution(risk, currency="USD", ax=Figure().subplots()).get_xlabel()
     'P&L (USD)'
@@ -276,7 +276,7 @@ def pnl_distribution(result: VarResult, *, currency: str, bins: int = 30, ax: Ax
     if type(bins) is not int or bins < 1:
         raise ValueError("bins must be a positive integer")
     values = result.pnl_distribution
-    if not values or not currency.strip():
+    if not values or not currency.strip() or result.var is None or result.expected_shortfall is None:
         raise ValueError("Supply a nonempty scenario distribution and currency label.")
     ax = _axes(
         ax, title=f"Scenario risk at {result.confidence_level:.2%}", xlabel=f"P&L ({currency})", ylabel="Scenarios"

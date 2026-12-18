@@ -37,8 +37,8 @@ fn sample_decomposition() -> RiskDecomposition {
         factor_contributions: vec![FactorContribution {
             factor_id: FactorId::new("Rates"),
             absolute_risk: 60.0,
-            relative_risk: 0.6,
-            marginal_risk: 0.3,
+            relative_risk: Some(0.6),
+            marginal_risk: Some(0.3),
         }],
         residual_risk: 40.0,
         position_factor_contributions: vec![PositionFactorContribution {
@@ -72,7 +72,7 @@ fn test_factor_model_report_types_roundtrip() {
     assert_roundtrip_value(&FactorContributionDelta {
         factor_id: FactorId::new("Credit"),
         absolute_change: -12.5,
-        relative_change: -0.2,
+        relative_change: Some(-0.2),
     });
 
     assert_roundtrip_value(&WhatIfResult {
@@ -81,7 +81,7 @@ fn test_factor_model_report_types_roundtrip() {
         delta: vec![FactorContributionDelta {
             factor_id: FactorId::new("Rates"),
             absolute_change: 5.0,
-            relative_change: 0.1,
+            relative_change: Some(0.1),
         }],
     });
 

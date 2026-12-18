@@ -57,22 +57,40 @@ pub mod exact;
 mod moments;
 mod numerics;
 mod ols;
-pub use ols::{LeastSquares, OlsResult, ols};
+pub use ols::{
+    DesignOptions, DesignRankPolicy, LeastSquares, OlsResult, PreparedDesign, ProjectedResiduals,
+    ols,
+};
 mod online;
+pub mod pca;
 mod quantile;
+mod ranks;
 mod realized;
+mod risk_ratios;
 #[cfg(test)]
 mod tests;
 
 pub use moments::{
-    correlation, covariance, excess_kurtosis, finite_count, finite_max, finite_min, mean, mean_var,
-    population_std, population_variance, skewness, std_dev, variance,
+    CenterScale, SimpleLinearFit, correlation, covariance, excess_kurtosis, finite_count,
+    finite_max, finite_min, mean, mean_var, population_std, population_variance, simple_slope,
+    skewness, std_dev, variance,
 };
-pub(crate) use numerics::{MAX_EXACT_COUNT, frexp, frexp_exp, ldexp, pow2_normal};
-use numerics::{normalize_zero, validate_finite_slice};
-pub use online::{OnlineCovariance, OnlineStats};
+pub(crate) use numerics::{
+    MAX_EXACT_COUNT, frexp, frexp_exp, ldexp, normalize_zero, pow2_normal, validate_finite_slice,
+};
+pub use online::{EwmaMoments, OnlineCovariance, OnlineStats};
 pub use quantile::{
-    empirical_tail_mean, empirical_upper_tail_mean, expected_shortfall, median, quantile,
-    quantile_ratio, quantile_sorted,
+    DyadicSplit, ScaledMedianMad, empirical_tail_mean, empirical_upper_tail_mean,
+    expected_shortfall, median, quantile, quantile_and_tail_mean_sorted, quantile_bounds_sorted,
+    quantile_copy, quantile_ratio, quantile_sorted, quantiles_sorted, scaled_median_mad,
+    split_dyadic_product,
+};
+pub use ranks::{
+    RankedOrder, TieGroup, closed_rank, closed_rank_bucket, count_less_and_equal, midrank,
+    midrank_bucket, open_percentile,
 };
 pub use realized::{RealizedVarMethod, log_returns, realized_variance, realized_variance_ohlc};
+pub use risk_ratios::{
+    ScaledRatioOutcome, downside_deviation_and_ratio, downside_deviation_scaled,
+    downside_risk_ratio, excess_risk_ratio, scaled_mean_excess, scaled_std_dev,
+};

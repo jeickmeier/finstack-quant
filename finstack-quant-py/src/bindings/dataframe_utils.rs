@@ -105,14 +105,24 @@ pub(crate) fn is_dataframe_like(obj: &Bound<'_, PyAny>) -> PyResult<bool> {
     Ok(is_polars_dataframe(obj)? || is_pandas_dataframe(obj)? || has_arrow_c_stream(obj)?)
 }
 
-/// Treat `None`, `float::NAN`, `pd.NA`, `pd.NaT`, and `np.datetime64('NaT')` as missing.
+/// Treat `None`, `float::NAN`, `pd.NA`, `pd.NaT`, `np.datetime64('NaT')`, and `np.ma.masked` as missing.
 pub(crate) fn is_missing_cell(obj: &Bound<'_, PyAny>) -> PyResult<bool> {
-    if obj.is_none() || obj.extract::<f64>().is_ok_and(f64::is_nan) {
+    if obj.is_none() {
         return Ok(true);
     }
     let ty = obj.get_type();
     let name = ty.name()?;
-    if name == "NAType" || name == "NaTType" {
+    if name == "NAType" || name == "NaTType" || name == "MaskedConstant" {
+        return Ok(true);
+    }
+    if let Ok(untyped) = obj.cast::<PyUntypedArray>()
+        && untyped.ndim() == 0
+        && let Some(mask) = obj.getattr_opt("mask")?
+        && mask.call_method0("any")?.is_truthy()?
+    {
+        return Ok(true);
+    }
+    if obj.extract::<f64>().is_ok_and(f64::is_nan) {
         return Ok(true);
     }
     if name == "datetime64" {
@@ -474,11 +484,25 @@ fn is_text_or_bytes(obj: &Bound<'_, PyAny>) -> bool {
         || obj.is_instance_of::<PyByteArray>()
 }
 
+/// Reject NumPy masked arrays with any active mask entry before buffer access or casting.
+pub(crate) fn reject_active_mask(obj: &Bound<'_, PyAny>, label: &str) -> PyResult<()> {
+    if obj.is_instance_of::<PyUntypedArray>()
+        && let Some(mask) = obj.getattr_opt("mask")?
+        && mask.call_method0("any")?.is_truthy()?
+    {
+        return Err(value_error(format!(
+            "{label} contains masked observations. Resolve missing values explicitly."
+        )));
+    }
+    Ok(())
+}
+
 /// Read a real numeric scalar without Python's implicit Boolean coercion.
 pub(crate) fn extract_real_f64(obj: &Bound<'_, PyAny>, label: &str) -> PyResult<f64> {
     if obj.is_instance_of::<PyFloat>() {
         return obj.extract();
     }
+    reject_active_mask(obj, label)?;
     if is_bool_scalar(obj) {
         return Err(type_error(format!("{label} must be numeric, not bool")));
     }
@@ -738,6 +762,7 @@ pub(crate) fn extract_f64_vec(obj: &Bound<'_, PyAny>, label: &str) -> PyResult<V
         return extract_float64_column(obj, label);
     }
     if let Ok(untyped) = obj.cast::<PyUntypedArray>() {
+        reject_active_mask(obj, label)?;
         let kind = untyped.dtype().kind();
         if !matches!(kind, b'f' | b'i' | b'u') {
             return Err(type_error(format!(
@@ -804,12 +829,56 @@ pub(crate) fn extract_numeric_sequence(
     }
 }
 
-/// Extract a 1-D optional-float vector (`None`, `pd.NA`, Polars `null`, and `NaN` -> `None`).
+/// Extract a 1-D optional-float vector (`None`, `pd.NA`, Polars `null`, masked cells, and `NaN` -> `None`).
 pub(crate) fn extract_opt_f64_vec(
     obj: &Bound<'_, PyAny>,
     label: &str,
 ) -> PyResult<Vec<Option<f64>>> {
-    if is_polars_series(obj)? || is_pandas_series(obj)? || obj.is_instance_of::<PyUntypedArray>() {
+    if is_polars_series(obj)? || is_pandas_series(obj)? {
+        return Ok(extract_f64_vec(obj, label)?
+            .into_iter()
+            .map(|v| (!v.is_nan()).then_some(v))
+            .collect());
+    }
+    if let Ok(untyped) = obj.cast::<PyUntypedArray>() {
+        let kind = untyped.dtype().kind();
+        if !matches!(kind, b'f' | b'i' | b'u') {
+            return Err(type_error(format!(
+                "{label} must have a real numeric dtype, not bool or non-numeric"
+            )));
+        }
+        if untyped.ndim() != 1 {
+            return Err(type_error(format!(
+                "{label} must be a 1-D sequence, got {}-D array",
+                untyped.ndim()
+            )));
+        }
+        if let Some(mask_obj) = obj.getattr_opt("mask")? {
+            let data_obj = obj.getattr("data")?;
+            let data: Vec<f64> = if let Ok(array) = data_obj.extract::<PyReadonlyArray1<'_, f64>>()
+            {
+                array.as_array().iter().copied().collect()
+            } else {
+                let casted = data_obj.call_method1("astype", ("float64",))?;
+                let array = casted.extract::<PyReadonlyArray1<'_, f64>>()?;
+                array.as_array().iter().copied().collect()
+            };
+            if is_bool_scalar(&mask_obj) {
+                if mask_obj.is_truthy()? {
+                    return Ok(vec![None; data.len()]);
+                }
+                return Ok(data
+                    .into_iter()
+                    .map(|v| (!v.is_nan()).then_some(v))
+                    .collect());
+            }
+            let mask_array = mask_obj.extract::<PyReadonlyArray1<'_, bool>>()?;
+            return Ok(data
+                .into_iter()
+                .zip(mask_array.as_array().iter().copied())
+                .map(|(v, masked)| (!masked && !v.is_nan()).then_some(v))
+                .collect());
+        }
         return Ok(extract_f64_vec(obj, label)?
             .into_iter()
             .map(|v| (!v.is_nan()).then_some(v))
@@ -875,6 +944,7 @@ pub(crate) fn extract_2d_f64(
         return Ok(Some(transpose_cols_to_row_major(&columns)));
     }
     if let Ok(untyped) = obj.cast::<PyUntypedArray>() {
+        reject_active_mask(obj, label)?;
         let kind = untyped.dtype().kind();
         if !matches!(kind, b'f' | b'i' | b'u') {
             return Err(type_error(format!(

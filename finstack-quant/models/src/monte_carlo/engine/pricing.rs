@@ -3,7 +3,7 @@
 use super::config::{MAX_NUM_PATHS, McEngineConfig};
 use super::simulation::{NoiseHook, PathBuffers, PathLoop, Trace, run_path_loop};
 use crate::capture::{CapturedPath, PathRecorder, PricingCapture};
-use crate::monte_carlo::estimate::Estimate;
+use crate::monte_carlo::estimate::IndependentEstimatorAccumulator;
 use crate::monte_carlo::paths::ProcessParams;
 use crate::monte_carlo::results::{MoneyEstimate, MonteCarloResult, RunMetadata};
 use crate::monte_carlo::traits::{
@@ -13,7 +13,7 @@ use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
 use finstack_quant_core::math::linalg::{CorrelationFactor, factor_correlation_matrix};
-use finstack_quant_core::math::stats::{OnlineCovariance, OnlineStats};
+use finstack_quant_core::math::stats::OnlineCovariance;
 use finstack_quant_core::money::Money;
 
 use std::ops::Range;
@@ -162,7 +162,12 @@ impl McEngine {
         use_parallel: bool,
         capture_bytes: usize,
     ) -> Result<usize> {
-        chunk_storage_bytes::<OnlineStats>(num_paths, chunk_size, use_parallel, capture_bytes)
+        chunk_storage_bytes::<IndependentEstimatorAccumulator>(
+            num_paths,
+            chunk_size,
+            use_parallel,
+            capture_bytes,
+        )
     }
 
     /// Validate that a process requiring a dedicated scheme is paired with it.
@@ -407,16 +412,17 @@ impl McEngine {
             None,
             inputs.payoff,
         )?;
-        let stats = self.run_loops(
+        let acc = self.run_loops(
             inputs,
             recorder.as_mut(),
-            |stats: &mut OnlineStats, _, _, price| {
-                stats.update(price)?;
+            || IndependentEstimatorAccumulator::new(self.config.antithetic),
+            |acc: &mut IndependentEstimatorAccumulator, _, _, price| {
+                acc.observe_unit_mean(price)?;
                 Ok(None)
             },
-            OnlineStats::merge,
+            IndependentEstimatorAccumulator::merge,
         )?;
-        let estimate = self.run_estimate(&stats)?;
+        let estimate = acc.finish_estimate()?;
         tracing::debug!(
             mean = estimate.mean,
             stderr = estimate.stderr,
@@ -473,6 +479,7 @@ impl McEngine {
         let moments = self.run_loops(
             inputs,
             recorder.as_mut(),
+            OnlineCovariance::new,
             |moments: &mut OnlineCovariance, payoff, id, target| {
                 let amount =
                     settlement_amount(control_value(payoff, inputs.currency)?, inputs.currency)?;
@@ -708,22 +715,12 @@ impl McEngine {
         })
     }
 
-    /// Wrap merged run statistics in an [`Estimate`].
-    fn run_estimate(&self, combined: &OnlineStats) -> Result<Estimate> {
-        let num_paths = combined.get_count();
-        let num_simulated_paths = if self.config.antithetic {
-            num_paths.saturating_mul(2)
-        } else {
-            num_paths
-        };
-        Ok(Estimate::from_stats(combined)?.with_num_simulated_paths(num_simulated_paths))
-    }
-
     /// Keep the same ordered chunk reductions for plain and controlled payoffs.
     fn run_loops<R, P, D, F, A>(
         &self,
         run: McPricingInputs<'_, R, P, D, F>,
         mut recorder: Option<&mut PathRecorder>,
+        init: impl Fn() -> A + Sync,
         observe: impl Fn(&mut A, &F, usize, f64) -> Result<Option<f64>> + Sync,
         merge: fn(&mut A, &A) -> Result<()>,
     ) -> Result<A>
@@ -732,7 +729,7 @@ impl McEngine {
         P: StochasticProcess,
         D: Discretization<P> + Clone,
         F: Payoff,
-        A: Default + Send,
+        A: Send,
     {
         let meta = self.run_metadata();
         let capture_bytes = recorder.as_ref().map_or(Ok(0), |rec| {
@@ -765,7 +762,7 @@ impl McEngine {
                         scratch: &mut PathScratch<F>,
                         mut sink: Option<Sink<'_>>|
          -> Result<A> {
-            let mut chunk = A::default();
+            let mut chunk = init();
             let mut remaining = AtomicUsize::new(0);
             for id in range {
                 let mut legs = sink.as_ref().map(|s| {
@@ -787,7 +784,7 @@ impl McEngine {
             }
             Ok(chunk)
         };
-        let mut combined = A::default();
+        let mut combined = init();
         #[cfg(not(target_arch = "wasm32"))]
         if meta.use_parallel {
             use rayon::prelude::*;

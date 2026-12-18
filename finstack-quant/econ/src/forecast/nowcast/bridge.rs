@@ -483,10 +483,18 @@ impl<'a> Archive<'a> {
             .map_or(i32::MIN, |n| last.saturating_sub_unsigned(n))
     }
 
+    pub(super) fn latest_available<T>(
+        rows: &[&'a T],
+        day: i32,
+        available: impl Fn(&T) -> i32,
+    ) -> Option<&'a T> {
+        let n = rows.partition_point(|row| available(row) <= day);
+        n.checked_sub(1).map(|i| rows[i])
+    }
+
     pub(super) fn outcome(&self, name: &str, period: i32, day: i32) -> Option<&'a Release> {
         let rows = self.quarterly.get(&(name, period))?;
-        let n = rows.partition_point(|row| row.available <= day);
-        n.checked_sub(1).map(|i| rows[i])
+        Self::latest_available(rows, day, |row| row.available)
     }
 
     pub(super) fn months(
@@ -500,8 +508,7 @@ impl<'a> Archive<'a> {
             if rows.first()?.available > slot.cutoff {
                 return None;
             }
-            let n = rows.partition_point(|row| row.available <= slot.revised_through);
-            n.checked_sub(1).map(|index| rows[index])
+            Self::latest_available(rows, slot.revised_through, |row| row.available)
         })
     }
 }

@@ -365,13 +365,15 @@ where
         }
     }
 
-    let l2_norm: f64 = resid_values.iter().map(|r| r * r).sum::<f64>().sqrt();
-    let weighted_l2_norm: f64 = resid_values
-        .iter()
-        .zip(weight_scales.iter())
-        .map(|(r, w)| (r * w).powi(2))
-        .sum::<f64>()
-        .sqrt();
+    let l2_norm: f64 = finstack_quant_core::math::summation::scaled_norm(&resid_values)?;
+    let weighted_l2_norm: f64 =
+        finstack_quant_core::math::summation::ScaledSumOfSquares::try_from_iter(
+            resid_values
+                .iter()
+                .zip(weight_scales.iter())
+                .map(|(r, w)| r * w),
+        )?
+        .norm()?;
     let max_abs_residual = resid_values.iter().map(|r| r.abs()).fold(0.0_f64, f64::max);
     let weighted_max_abs_residual = resid_values
         .iter()
@@ -489,15 +491,17 @@ where
 
     // Compute optional diagnostics if requested.
     if config.compute_diagnostics {
-        let diagnostics = compute_global_diagnostics(
+        let diagnostics = compute_global_diagnostics(GlobalDiagnosticsInput {
             target,
-            &active_quotes,
-            &times,
-            &solved_params,
-            &resid_values,
-            &weight_scales,
+            active_quotes: &active_quotes,
+            times: &times,
+            solved_params: &solved_params,
+            resid_values: &resid_values,
+            weight_scales: &weight_scales,
+            lower_bounds: lb.as_deref(),
+            upper_bounds: ub.as_deref(),
             config,
-        );
+        });
         report = report.with_diagnostics(diagnostics);
     }
     if config.explain.enabled {
@@ -799,12 +803,13 @@ where
         });
     }
 
-    let weighted_l2: f64 = resid_values
-        .iter()
-        .zip(weight_scales.iter())
-        .map(|(r, w)| (r * w).powi(2))
-        .sum::<f64>()
-        .sqrt();
+    let weighted_l2: f64 = finstack_quant_core::math::summation::ScaledSumOfSquares::try_from_iter(
+        resid_values
+            .iter()
+            .zip(weight_scales.iter())
+            .map(|(r, w)| r * w),
+    )?
+    .norm()?;
 
     let eval_count = eval_counter.get();
     let diagnostics = eval_diagnostics.into_inner();

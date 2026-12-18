@@ -189,6 +189,30 @@ pub enum CovarianceStrategy {
     LedoitWolf,
 }
 
+/// Controls for nearest-correlation PSD projection under
+/// [`CovarianceStrategy::FullSampleRepaired`] and [`CovarianceStrategy::Ridge`].
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct CorrelationRepairConfig {
+    /// Maximum Higham alternating-projection iterations (must be `>= 1`).
+    pub max_iter: usize,
+    /// Frobenius convergence tolerance in `(0, 1)`.
+    pub tol: f64,
+    /// Maximum allowed Frobenius distance `||rho_repaired - rho_raw||_F`.
+    #[schemars(range(min = 0.0))]
+    pub max_distance: f64,
+}
+
+impl Default for CorrelationRepairConfig {
+    fn default() -> Self {
+        Self {
+            max_iter: 200,
+            tol: 1e-10,
+            max_distance: 0.25,
+        }
+    }
+}
+
 /// How bucket factor means are weighted across issuers in the bucket.
 ///
 /// DTS (duration-times-spread) is the desk-standard credit-factor weight
@@ -280,6 +304,9 @@ pub struct CreditCalibrationConfig {
     ///
     /// [`BucketWeighting::Dts`] requires [`super::inputs::CreditCalibrationInputs::spread_durations`].
     pub bucket_weighting: BucketWeighting,
+    /// Nearest-correlation PSD projection limits and maximum distance cap.
+    #[serde(default)]
+    pub correlation_repair: CorrelationRepairConfig,
 }
 
 impl Default for CreditCalibrationConfig {
@@ -292,13 +319,14 @@ impl Default for CreditCalibrationConfig {
             // FullSampleRepaired, not Diagonal: an identity-correlation
             // default silently drops cross-factor correlation, understating
             // the vol of a correlated long book by tens of percent. The
-            // sample correlation (PSD-repaired when needed) works on sparse
-            // panels; opt into Diagonal explicitly for stress-isolated runs.
+            // sample correlation (PSD-repaired when needed) works on complete
+            // aligned panels; opt into Diagonal explicitly for stress-isolated runs.
             covariance_strategy: CovarianceStrategy::FullSampleRepaired,
             beta_shrinkage: BetaShrinkage::None,
             use_returns_or_levels: PanelSpace::Returns,
             panel_frequency: PanelFrequency::Monthly,
             bucket_weighting: BucketWeighting::Dts,
+            correlation_repair: CorrelationRepairConfig::default(),
         }
     }
 }

@@ -61,7 +61,6 @@
   ],
   "properties": {
     "columns": {
-      "description": "Output columns in the same order as requested operations.",
       "items": {
         "$ref": "#/$defs/PanelTransformColumn"
       },

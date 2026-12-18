@@ -12,7 +12,7 @@ use finstack_quant_core::dates::{
 };
 use finstack_quant_core::expr::Expr;
 use finstack_quant_core::market_data::context::{MarketContext, MarketContextState};
-use finstack_quant_core::math::stats::variance;
+use finstack_quant_core::math::stats::std_dev;
 use finstack_quant_core::math::summation::neumaier_sum;
 use finstack_quant_core::money::{Money, fx::FxQuery};
 use finstack_quant_core::types::InstrumentId;
@@ -634,11 +634,9 @@ pub(super) fn sample_std_dev(values: &[f64]) -> Result<f64> {
             "unit-P&L volatility requires at least two finite observations".to_string(),
         ));
     }
-    Ok(variance(values)?
-        .ok_or_else(|| {
-            Error::Validation(
-                "unit-P&L volatility requires at least two finite observations".to_string(),
-            )
-        })?
-        .sqrt())
+    std_dev(values)?.ok_or_else(|| {
+        Error::Validation(
+            "unit-P&L volatility requires at least two finite observations".to_string(),
+        )
+    })
 }

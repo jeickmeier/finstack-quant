@@ -476,19 +476,33 @@ class TestOptimizationAndResultsAudit:
         with pytest.raises(TypeError, match="table must be a list, a dict or a DataFrame, not a string"):
             pf.excess_returns(positions, table.to_json())
 
-        grid = pf.grid_attribution(
-            [
-                {"cell": "0-3", "sector": "GOVT", "weight": 0.5, "total_return": 0.02},
-                {"cell": "3-7", "sector": "CORP", "weight": 0.5, "total_return": 0.03},
-            ],
-            [
-                {"cell": "0-3", "sector": "GOVT", "weight": 0.6, "total_return": 0.01},
-                {"cell": "3-7", "sector": "CORP", "weight": 0.4, "total_return": 0.02},
-            ],
-        )
+        grid_cfg1 = {
+            "start": "2025-01-01",
+            "end": "2025-04-01",
+            "currency": "USD",
+            "basis": {
+                "portfolio_series_id": "PORT",
+                "benchmark_series_id": "BENCH",
+                "return_policy": "total_return",
+                "valuation": "eod",
+                "fx": "USD",
+                "fees": "gross",
+            },
+        }
+        grid_cfg2 = {**grid_cfg1, "start": "2025-04-01", "end": "2025-07-01"}
+        grid_p = [
+            {"cell": "0-3", "sector": "GOVT", "weight": "0.5", "total_return": 0.02},
+            {"cell": "3-7", "sector": "CORP", "weight": "0.5", "total_return": 0.03},
+        ]
+        grid_b = [
+            {"cell": "0-3", "sector": "GOVT", "weight": "0.6", "total_return": 0.01},
+            {"cell": "3-7", "sector": "CORP", "weight": "0.4", "total_return": 0.02},
+        ]
+        grid1 = pf.grid_attribution(grid_p, grid_b, grid_cfg1)
+        grid2 = pf.grid_attribution(grid_p, grid_b, grid_cfg2)
         assert (
-            pf.grid_carino_link([grid, grid]).to_json()
-            == pf.grid_carino_link([json.loads(grid.to_json())] * 2).to_json()
+            pf.grid_carino_link([grid1, grid2]).to_json()
+            == pf.grid_carino_link([json.loads(grid1.to_json()), json.loads(grid2.to_json())]).to_json()
         )
         with pytest.raises(ValueError, match="is not JSON serializable"):
             pf.grid_carino_link([object()])

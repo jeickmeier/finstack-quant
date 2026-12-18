@@ -45,11 +45,14 @@ class CreditFactorModel(_FactoryOnly):
     >>> from finstack_quant.models.factor.credit import CreditCalibrator, CreditFactorModel
     >>> config = {"hierarchy": {"levels": []}, "covariance_strategy": "diagonal", "bucket_weighting": "equal"}
     >>> inputs = {
-    ...     "history_panel": {"dates": ["2024-01-01", "2024-02-01"], "spreads": {"A": [0.010, 0.0101]}},
+    ...     "history_panel": {
+    ...         "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
+    ...         "spreads": {"A": [0.010, 0.0101, 0.0102]},
+    ...     },
     ...     "issuer_tags": {"tags": {"A": {}}},
-    ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101]},
-    ...     "as_of": "2024-02-01",
-    ...     "as_of_spreads": {"A": 0.0101},
+    ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101, 0.0102]},
+    ...     "as_of": "2024-03-01",
+    ...     "as_of_spreads": {"A": 0.0102},
     ...     "idiosyncratic_overrides": {},
     ... }
     >>> calibrated = CreditCalibrator(config).calibrate(inputs)
@@ -300,7 +303,12 @@ class CreditFactorModel(_FactoryOnly):
         -------
         dict[str, Any]
             Canonical serde fields: ``mode_counts``, ``bucket_sizes_per_level``,
-            ``fold_ups`` and, when present, ``r_squared_histogram``.
+            ``fold_ups``, ``tag_taxonomy``, optional ``r_squared_histogram``, and
+            optional ``covariance`` (carrying ``strategy``, ``observation_count``,
+            ``observation_span``, ``annualization_factor``, ``vol_model``,
+            ``repair_applied``, ``repair_distance``, ``max_repair_distance``,
+            ``shrinkage_intensity``, ``pre_ridge_correlation``, and
+            ``standalone_factor_variances``).
 
         Notes
         -----
@@ -311,12 +319,13 @@ class CreditFactorModel(_FactoryOnly):
     @property
     def static_correlation(self) -> dict[str, Any]:
         """
-        Static factor correlation matrix ``rho`` used by vol forecasting.
+        Static factor correlation matrix derived from the calibrated covariance matrix.
 
         Returns
         -------
         dict[str, Any]
-            ``{"factor_ids": [...], "data": [[...], ...]}`` with unit diagonal.
+            ``{"factor_ids": [...], "data": [[float | None, ...], ...]}`` with
+            unit diagonal on positive-variance axes and ``None`` on zero-variance axes.
 
         Notes
         -----
@@ -351,11 +360,14 @@ class CreditFactorModel(_FactoryOnly):
         >>> from finstack_quant.models.factor.credit import CreditCalibrator
         >>> config = {"hierarchy": {"levels": []}, "covariance_strategy": "diagonal", "bucket_weighting": "equal"}
         >>> inputs = {
-        ...     "history_panel": {"dates": ["2024-01-01", "2024-02-01"], "spreads": {"A": [0.010, 0.0101]}},
+        ...     "history_panel": {
+        ...         "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
+        ...         "spreads": {"A": [0.010, 0.0101, 0.0102]},
+        ...     },
         ...     "issuer_tags": {"tags": {"A": {}}},
-        ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101]},
-        ...     "as_of": "2024-02-01",
-        ...     "as_of_spreads": {"A": 0.0101},
+        ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101, 0.0102]},
+        ...     "as_of": "2024-03-01",
+        ...     "as_of_spreads": {"A": 0.0102},
         ...     "idiosyncratic_overrides": {},
         ... }
         >>> CreditCalibrator(config).calibrate(inputs).to_arrow().num_rows
@@ -392,11 +404,14 @@ class CreditFactorModel(_FactoryOnly):
         >>> from finstack_quant.models.factor.credit import CreditCalibrator
         >>> config = {"hierarchy": {"levels": []}, "covariance_strategy": "diagonal", "bucket_weighting": "equal"}
         >>> inputs = {
-        ...     "history_panel": {"dates": ["2024-01-01", "2024-02-01"], "spreads": {"A": [0.010, 0.0101]}},
+        ...     "history_panel": {
+        ...         "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
+        ...         "spreads": {"A": [0.010, 0.0101, 0.0102]},
+        ...     },
         ...     "issuer_tags": {"tags": {"A": {}}},
-        ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101]},
-        ...     "as_of": "2024-02-01",
-        ...     "as_of_spreads": {"A": 0.0101},
+        ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101, 0.0102]},
+        ...     "as_of": "2024-03-01",
+        ...     "as_of_spreads": {"A": 0.0102},
         ...     "idiosyncratic_overrides": {},
         ... }
         >>> list(CreditCalibrator(config).calibrate(inputs).to_pandas()["issuer_id"])
@@ -508,11 +523,14 @@ class CreditCalibrator:
     >>> from finstack_quant.models.factor.credit import CreditCalibrator
     >>> config = {"hierarchy": {"levels": []}, "covariance_strategy": "diagonal", "bucket_weighting": "equal"}
     >>> inputs = {
-    ...     "history_panel": {"dates": ["2024-01-01", "2024-02-01"], "spreads": {"A": [0.010, 0.0101]}},
+    ...     "history_panel": {
+    ...         "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
+    ...         "spreads": {"A": [0.010, 0.0101, 0.0102]},
+    ...     },
     ...     "issuer_tags": {"tags": {"A": {}}},
-    ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101]},
-    ...     "as_of": "2024-02-01",
-    ...     "as_of_spreads": {"A": 0.0101},
+    ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101, 0.0102]},
+    ...     "as_of": "2024-03-01",
+    ...     "as_of_spreads": {"A": 0.0102},
     ...     "idiosyncratic_overrides": {},
     ... }
     >>> CreditCalibrator(config).calibrate(inputs).n_issuers
@@ -571,11 +589,14 @@ class CreditCalibrator:
         >>> from finstack_quant.models.factor.credit import CreditCalibrator
         >>> config = {"hierarchy": {"levels": []}, "covariance_strategy": "diagonal", "bucket_weighting": "equal"}
         >>> inputs = {
-        ...     "history_panel": {"dates": ["2024-01-01", "2024-02-01"], "spreads": {"A": [0.010, 0.0101]}},
+        ...     "history_panel": {
+        ...         "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
+        ...         "spreads": {"A": [0.010, 0.0101, 0.0102]},
+        ...     },
         ...     "issuer_tags": {"tags": {"A": {}}},
-        ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101]},
-        ...     "as_of": "2024-02-01",
-        ...     "as_of_spreads": {"A": 0.0101},
+        ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101, 0.0102]},
+        ...     "as_of": "2024-03-01",
+        ...     "as_of_spreads": {"A": 0.0102},
         ...     "idiosyncratic_overrides": {},
         ... }
         >>> CreditCalibrator(config).calibrate(inputs).n_factors
@@ -658,11 +679,11 @@ class CreditCalibrator:
         --------
         >>> import pandas as pd
         >>> from finstack_quant.models.factor.credit import CreditCalibrator
-        >>> spreads = pd.DataFrame({"A": [0.010, 0.0101]}, index=["2024-01-01", "2024-02-01"])
+        >>> spreads = pd.DataFrame({"A": [0.010, 0.0101, 0.0102]}, index=["2024-01-01", "2024-02-01", "2024-03-01"])
         >>> model = CreditCalibrator.from_dataframe(
         ...     spreads,
         ...     {"A": {}},
-        ...     [0.010, 0.0101],
+        ...     [0.010, 0.0101, 0.0102],
         ...     {"name": "CDX IG 5Y", "series_id": "cdx.ig.5y"},
         ...     config={"covariance_strategy": "diagonal", "bucket_weighting": "equal"},
         ... )
@@ -698,11 +719,14 @@ class LevelsAtDate(_FactoryOnly):
     >>> from finstack_quant.models.factor.credit import CreditCalibrator, decompose_levels
     >>> config = {"hierarchy": {"levels": []}, "covariance_strategy": "diagonal", "bucket_weighting": "equal"}
     >>> inputs = {
-    ...     "history_panel": {"dates": ["2024-01-01", "2024-02-01"], "spreads": {"A": [0.010, 0.0101]}},
+    ...     "history_panel": {
+    ...         "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
+    ...         "spreads": {"A": [0.010, 0.0101, 0.0102]},
+    ...     },
     ...     "issuer_tags": {"tags": {"A": {}}},
-    ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101]},
-    ...     "as_of": "2024-02-01",
-    ...     "as_of_spreads": {"A": 0.0101},
+    ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101, 0.0102]},
+    ...     "as_of": "2024-03-01",
+    ...     "as_of_spreads": {"A": 0.0102},
     ...     "idiosyncratic_overrides": {},
     ... }
     >>> model = CreditCalibrator(config).calibrate(inputs)
@@ -982,11 +1006,14 @@ class PeriodDecomposition(_FactoryOnly):
     >>> from finstack_quant.models.factor.credit import CreditCalibrator, decompose_levels, decompose_period
     >>> config = {"hierarchy": {"levels": []}, "covariance_strategy": "diagonal", "bucket_weighting": "equal"}
     >>> inputs = {
-    ...     "history_panel": {"dates": ["2024-01-01", "2024-02-01"], "spreads": {"A": [0.010, 0.0101]}},
+    ...     "history_panel": {
+    ...         "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
+    ...         "spreads": {"A": [0.010, 0.0101, 0.0102]},
+    ...     },
     ...     "issuer_tags": {"tags": {"A": {}}},
-    ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101]},
-    ...     "as_of": "2024-02-01",
-    ...     "as_of_spreads": {"A": 0.0101},
+    ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101, 0.0102]},
+    ...     "as_of": "2024-03-01",
+    ...     "as_of_spreads": {"A": 0.0102},
     ...     "idiosyncratic_overrides": {},
     ... }
     >>> model = CreditCalibrator(config).calibrate(inputs)
@@ -1312,11 +1339,14 @@ class FactorCovarianceForecast:
     >>> from finstack_quant.models.factor.credit import CreditCalibrator, FactorCovarianceForecast
     >>> config = {"hierarchy": {"levels": []}, "covariance_strategy": "diagonal", "bucket_weighting": "equal"}
     >>> inputs = {
-    ...     "history_panel": {"dates": ["2024-01-01", "2024-02-01"], "spreads": {"A": [0.010, 0.0101]}},
+    ...     "history_panel": {
+    ...         "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
+    ...         "spreads": {"A": [0.010, 0.0101, 0.0102]},
+    ...     },
     ...     "issuer_tags": {"tags": {"A": {}}},
-    ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101]},
-    ...     "as_of": "2024-02-01",
-    ...     "as_of_spreads": {"A": 0.0101},
+    ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101, 0.0102]},
+    ...     "as_of": "2024-03-01",
+    ...     "as_of_spreads": {"A": 0.0102},
     ...     "idiosyncratic_overrides": {},
     ... }
     >>> model = CreditCalibrator(config).calibrate(inputs)
@@ -1428,11 +1458,14 @@ class FactorCovarianceForecast:
         >>> from finstack_quant.models.factor.credit import CreditCalibrator, FactorCovarianceForecast
         >>> config = {"hierarchy": {"levels": []}, "covariance_strategy": "diagonal", "bucket_weighting": "equal"}
         >>> inputs = {
-        ...     "history_panel": {"dates": ["2024-01-01", "2024-02-01"], "spreads": {"A": [0.010, 0.0101]}},
+        ...     "history_panel": {
+        ...         "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
+        ...         "spreads": {"A": [0.010, 0.0101, 0.0102]},
+        ...     },
         ...     "issuer_tags": {"tags": {"A": {}}},
-        ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101]},
-        ...     "as_of": "2024-02-01",
-        ...     "as_of_spreads": {"A": 0.0101},
+        ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101, 0.0102]},
+        ...     "as_of": "2024-03-01",
+        ...     "as_of_spreads": {"A": 0.0102},
         ...     "idiosyncratic_overrides": {},
         ... }
         >>> model = CreditCalibrator(config).calibrate(inputs)
@@ -1490,11 +1523,14 @@ def decompose_levels(
     >>> from finstack_quant.models.factor.credit import CreditCalibrator, decompose_levels
     >>> config = {"hierarchy": {"levels": []}, "covariance_strategy": "diagonal", "bucket_weighting": "equal"}
     >>> inputs = {
-    ...     "history_panel": {"dates": ["2024-01-01", "2024-02-01"], "spreads": {"A": [0.010, 0.0101]}},
+    ...     "history_panel": {
+    ...         "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
+    ...         "spreads": {"A": [0.010, 0.0101, 0.0102]},
+    ...     },
     ...     "issuer_tags": {"tags": {"A": {}}},
-    ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101]},
-    ...     "as_of": "2024-02-01",
-    ...     "as_of_spreads": {"A": 0.0101},
+    ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101, 0.0102]},
+    ...     "as_of": "2024-03-01",
+    ...     "as_of_spreads": {"A": 0.0102},
     ...     "idiosyncratic_overrides": {},
     ... }
     >>> model = CreditCalibrator(config).calibrate(inputs)
@@ -1532,11 +1568,14 @@ def decompose_period(
     >>> from finstack_quant.models.factor.credit import CreditCalibrator, decompose_levels, decompose_period
     >>> config = {"hierarchy": {"levels": []}, "covariance_strategy": "diagonal", "bucket_weighting": "equal"}
     >>> inputs = {
-    ...     "history_panel": {"dates": ["2024-01-01", "2024-02-01"], "spreads": {"A": [0.010, 0.0101]}},
+    ...     "history_panel": {
+    ...         "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
+    ...         "spreads": {"A": [0.010, 0.0101, 0.0102]},
+    ...     },
     ...     "issuer_tags": {"tags": {"A": {}}},
-    ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101]},
-    ...     "as_of": "2024-02-01",
-    ...     "as_of_spreads": {"A": 0.0101},
+    ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101, 0.0102]},
+    ...     "as_of": "2024-03-01",
+    ...     "as_of_spreads": {"A": 0.0102},
     ...     "idiosyncratic_overrides": {},
     ... }
     >>> model = CreditCalibrator(config).calibrate(inputs)

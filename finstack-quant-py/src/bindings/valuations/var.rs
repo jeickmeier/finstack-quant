@@ -95,25 +95,28 @@ crate::bindings::macros::wire_methods!(
 impl PyVarResult {
     fn __repr__(&self) -> String {
         format!(
-            "VarResult(var={}, expected_shortfall={}, num_scenarios={}, confidence_level={})",
+            "VarResult(var={:?}, expected_shortfall={:?}, num_scenarios={}, confidence_level={}, tail_mass={})",
             self.inner.var,
             self.inner.expected_shortfall,
             self.inner.num_scenarios,
-            self.inner.confidence_level
+            self.inner.confidence_level,
+            self.inner.tail_mass
         )
     }
 }
 
 crate::bindings::macros::py_getters!(PyVarResult("VarResult", module = "finstack_quant.valuations._var") |s| {
-    var -> f64 = s.inner.var;
+    var -> Option<f64> = s.inner.var;
 
-    expected_shortfall -> f64 = s.inner.expected_shortfall;
+    expected_shortfall -> Option<f64> = s.inner.expected_shortfall;
 
     pnl_distribution -> Vec<f64> = s.inner.pnl_distribution.clone();
 
     num_scenarios -> usize = s.inner.num_scenarios;
 
     confidence_level -> f64 = s.inner.confidence_level;
+
+    tail_mass -> f64 = s.inner.tail_mass;
 });
 
 /// Register the historical VaR entry point and result type.

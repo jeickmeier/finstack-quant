@@ -14,7 +14,15 @@
         2,
         2
       ],
-      "mean_change": [
+      "mean_offset": [
+        [
+          0.0,
+          0.0
+        ],
+        2,
+        null
+      ],
+      "mean_origin": [
         [
           0.0,
           0.0
@@ -66,8 +74,31 @@
       ],
       "type": "array"
     },
-    "mean_change": {
-      "description": "Mean yield change vector (length N), subtracted before PCA.",
+    "mean_offset": {
+      "description": "Centered offsets relative to `mean_origin` in decimal yield units (length N).",
+      "maxItems": 3,
+      "minItems": 3,
+      "prefixItems": [
+        {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "type": "array"
+    },
+    "mean_origin": {
+      "description": "Shifted centering origins in decimal yield units (length N).",
       "maxItems": 3,
       "minItems": 3,
       "prefixItems": [
@@ -127,7 +158,8 @@
     "loadings",
     "scores",
     "tenors",
-    "mean_change"
+    "mean_origin",
+    "mean_offset"
   ],
   "title": "YieldPca",
   "type": "object"

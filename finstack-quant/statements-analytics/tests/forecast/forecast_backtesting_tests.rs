@@ -234,7 +234,9 @@ fn test_backtest_rejects_nonfinite_input_and_overflow() {
         assert!(backtest_forecast(&[0.0], &[value]).is_err());
     }
     assert!(backtest_forecast(&[f64::MAX], &[-f64::MAX]).is_err());
-    assert!(backtest_forecast(&[1e200], &[0.0]).is_err());
+    let huge = backtest_forecast(&[1e200], &[0.0]).unwrap();
+    assert_eq!(huge.mae, 1e200);
+    assert_eq!(huge.rmse, 1e200);
     // Perfect large observations still have finite, zero errors; the sMAPE
     // denominator must not overflow just because both observations are large.
     let metrics = backtest_forecast(&[f64::MAX], &[f64::MAX]).unwrap();

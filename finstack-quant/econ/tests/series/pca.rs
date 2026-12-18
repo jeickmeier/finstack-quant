@@ -258,13 +258,49 @@ fn malformed_sample_selection_and_fit_metadata_fail_before_projection() {
 }
 
 #[test]
-fn nonrepresentable_score_variances_are_rejected() {
-    // The true midpoint is unrepresentable. Centring on its rounded value
-    // would give a second moment twice the sample variance.
-    assert!(pca(&[1e16, 1e16 + 2.], &spec(&["signal"], 1)).is_err());
+fn two_part_centers_preserve_offset_variances_and_adjacent_reconstructions() {
+    // Two-part centering recovers exact score variances and reconstructions even when
+    // the physical mean collapses onto an endpoint.
+    let fit_pair = pca(&[1e16, 1e16 + 2.0], &spec(&["signal"], 1)).unwrap();
+    compare(&fit_pair.eigenvalues, &[2.0]);
+    let saved_pair: PcaFit =
+        serde_json::from_slice(&serde_json::to_vec(&fit_pair).unwrap()).unwrap();
+    let rec_pair = reconstruct_pca(&saved_pair, &flatten(&saved_pair.scores)).unwrap();
+    assert_eq!(rec_pair, vec![vec![1e16], vec![1e16 + 2.0]]);
+
     let mut standardized = spec(&["signal"], 1);
     standardized.standardize = true;
-    assert!(pca(&[1e16, 1e16, 1e16 + 2.], &standardized).is_err());
+    let fit_std = pca(&[1e16, 1e16, 1e16 + 2.0], &standardized).unwrap();
+    compare(&fit_std.eigenvalues, &[1.0]);
+    let saved_std: PcaFit = serde_json::from_slice(&serde_json::to_vec(&fit_std).unwrap()).unwrap();
+    let rec_std = reconstruct_pca(&saved_std, &flatten(&saved_std.scores)).unwrap();
+    assert_eq!(rec_std, vec![vec![1e16], vec![1e16], vec![1e16 + 2.0]]);
+
+    // Slice 27 acceptance: rows [1e16, 0] and [1e16 + 2, 1] recover leading sample variance 2.5.
+    let fit_two = pca(&[1e16, 0.0, 1e16 + 2.0, 1.0], &spec(&["a", "b"], 1)).unwrap();
+    compare(&fit_two.eigenvalues, &[2.5]);
+    let saved_two: PcaFit = serde_json::from_slice(&serde_json::to_vec(&fit_two).unwrap()).unwrap();
+    let rec_two = reconstruct_pca(&saved_two, &flatten(&saved_two.scores)).unwrap();
+    assert_eq!(rec_two, vec![vec![1e16, 0.0], vec![1e16 + 2.0, 1.0]]);
+
+    // Slice 27 acceptance: [0.001, 0] and [nextUp(0.001), 0] survive bit-exact reconstruction after round trip.
+    let next = 0.001_f64.next_up();
+    let fit_adj = pca(&[0.001, 0.0, next, 0.0], &spec(&["a", "b"], 1)).unwrap();
+    let saved_adj: PcaFit = serde_json::from_slice(&serde_json::to_vec(&fit_adj).unwrap()).unwrap();
+    let rec_adj = reconstruct_pca(&saved_adj, &flatten(&saved_adj.scores)).unwrap();
+    assert_eq!(rec_adj[0][0].to_bits(), 0.001_f64.to_bits());
+    assert_eq!(rec_adj[0][1].to_bits(), 0.0_f64.to_bits());
+    assert_eq!(rec_adj[1][0].to_bits(), next.to_bits());
+    assert_eq!(rec_adj[1][1].to_bits(), 0.0_f64.to_bits());
+
+    // Malformed center_origins / center_offsets fail validation before projection or reconstruction.
+    let mut bad_origin = saved_adj.clone();
+    bad_origin.center_origins.clear();
+    assert!(project_pca(&bad_origin, &[0.001, 0.0], &fit_adj.names).is_err());
+    let mut bad_offset = saved_adj;
+    bad_offset.center_offsets[0] = f64::NAN;
+    assert!(reconstruct_pca(&bad_offset, &[0.0]).is_err());
+
     for scale in [1e-200, 1e200] {
         let rule = spec(&["signal"], 1);
         let x = [-scale, 0., scale];

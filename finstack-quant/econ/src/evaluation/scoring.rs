@@ -14,7 +14,7 @@ use finstack_quant_core::{
     math::{
         special_functions::{chi_squared_survival, norm_cdf, student_t_cdf},
         stats::{LeastSquares, mean},
-        summation::neumaier_sum,
+        summation::{neumaier_sum, scaled_rms},
     },
 };
 use std::collections::BTreeMap;
@@ -212,23 +212,12 @@ impl<'a> Losses<'a> {
         suppression: Option<&str>,
     ) -> Result<ForecastScore> {
         let bias = average(&self.errors)?;
-        let mut values: Vec<_> = self.errors.iter().map(|e| e.abs()).collect();
+        let values: Vec<_> = self.errors.iter().map(|e| e.abs()).collect();
         let mae = average(&values)?;
-        let scale = values.iter().copied().fold(0.0, f64::max);
-        let rmse = if scale > 0.0 {
-            for value in &mut values {
-                *value = (*value / scale).powi(2);
-            }
-            let rms = scale * average(&values)?.sqrt();
-            if !rms.is_finite() || rms == 0.0 {
-                return Err(Error::Internal(
-                    "Forecast RMSE cannot be represented".into(),
-                ));
-            }
-            rms
-        } else {
-            0.0
-        };
+        let rmse = scaled_rms(&self.errors).map_err(|err| match err {
+            Error::Internal(_) => Error::Internal("Forecast RMSE cannot be represented".into()),
+            other => other,
+        })?;
         let coverage = (self.intervals > 0).then(|| self.covered as f64 / self.intervals as f64);
         let (quantiles, interval, crossings) = distribution(&self.points)?;
         Ok(ForecastScore {
@@ -622,6 +611,21 @@ mod tests {
                 close(pair.statistic, statistic);
                 close(pair.p_value, p_value);
             }
+        }
+    }
+
+    #[test]
+    fn extreme_and_zero_forecast_errors_preserve_exact_mae_and_rmse() {
+        for mag in [1.0e-240, 1.0e-200, 1.0e200, 1.0e240, 0.0] {
+            let col = Losses {
+                errors: vec![mag],
+                forecasts: vec![mag],
+                ..Default::default()
+            };
+            let score = col.score(&[1], &[0.0], 1, None).unwrap();
+            assert_eq!(score.bias, mag);
+            assert_eq!(score.mae, mag);
+            assert_eq!(score.rmse, mag);
         }
     }
 }

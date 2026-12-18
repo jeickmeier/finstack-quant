@@ -12,12 +12,15 @@ commodity, and inflation factors are first-class through the generic
 `FactorType`, `FactorDefinition`, `MarketMapping`, `MatchingConfig`, and
 `FactorModelConfig` types, but have no calibrator of their own yet.
 
+Shared calculation ownership is indexed in [`ARCHITECTURE.md`](../../ARCHITECTURE.md#calculation-index).
+
 ## Position in the stack
 
-Package `finstack-quant-factor`. Depends on `finstack-quant-core` (including
-`nearest_correlation` / `validate_correlation_matrix` from `core::math::linalg`
-in covariance assembly) and `finstack-quant-analytics` (`beta` OLS slopes in the
-peel). Consumed by `finstack-quant-attribution` (credit-factor P&L
+Package `finstack-quant-factor`. Depends only on `finstack-quant-core` among
+workspace crates (using `nearest_correlation` / `validate_correlation_matrix`
+from `core::math::linalg` in covariance assembly and `SimpleLinearFit` /
+`ScaledSumOfSquares` from `core::math` in the peel). Consumed by
+`finstack-quant-attribution` (credit-factor P&L
 decomposition), `finstack-quant-portfolio` and the Python/WASM bindings.
 
 It is a crate of its own, not a module of `finstack-quant-models`, so that a

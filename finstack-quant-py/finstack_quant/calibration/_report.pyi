@@ -66,16 +66,37 @@ class QuoteQuality(_FactoryOnly):
         """
 
     @property
-    def sensitivity(self) -> float:
+    def sensitivity(self) -> float | None:
         """
-        Absolute residual derivative for a bootstrap knot or maximum across global-fit parameters.
+        Signed local derivative for a bootstrap knot or dominant global-fit parameter.
+
+        For global fits, returns the signed entry ``jacobian[i][j*]`` with largest
+        absolute value across free parameters (breaking ties by lowest column index),
+        or ``None`` when probes failed or collapsed instead of ``NaN`` or ``0.0``.
 
         This property does not raise.
 
         Returns
         -------
-        float
-            Residual units per parameter unit; ``NaN`` when not recorded.
+        float | None
+            Signed residual units per parameter unit, or ``None`` when unavailable.
+        """
+
+    @property
+    def sensitivity_unavailable_reason(self) -> str | None:
+        """
+        Typed reason :attr:`sensitivity` is ``None``, if unavailable.
+
+        Values include ``"not_computed"``, ``"probe_failed"``,
+        ``"collapsed_step"``, ``"incomplete_probes"``, and
+        ``"numerical_failure"``.
+
+        This property does not raise.
+
+        Returns
+        -------
+        str | None
+            Snake-case unavailability tag when ``sensitivity`` is ``None``, else ``None``.
         """
 
     def to_json(self) -> str:
@@ -167,37 +188,72 @@ class CalibrationDiagnostics(_FactoryOnly):
     @property
     def condition_number(self) -> float | None:
         """
-        Condition number of the Jacobian, or None when not computed.
+        Two-norm condition number ``κ₂(W^{1/2} J)`` of the active weighted Jacobian.
 
         This property does not raise.
 
         Returns
         -------
         float | None
-            Condition number of the Jacobian, or None when not computed.
+            Euclidean condition number ``σ_max / σ_min`` over positive-weight rows
+            and free parameters, or ``None`` when conditioning is unavailable or
+            the Jacobian is not full rank.
         """
 
     @property
-    def jacobian(self) -> list[list[float]] | None:
+    def numerical_rank(self) -> int | None:
         """
-        Finite-difference Jacobian of the residuals at the solution.
-
-        ``jacobian[i][j]`` is the derivative of the residual of quote ``i``
-        (in ``per_quote`` order) with respect to solved parameter ``j`` (the
-        knot values in increasing knot-time order), in the report's residual
-        units per unit of the parameter. The entries are unweighted;
-        ``condition_number`` is computed from this matrix with the residual
-        weights applied, and ``per_quote[i].sensitivity`` equals
-        ``max(abs(v) for v in jacobian[i])``.
+        Numerical rank of the active weighted Jacobian under its relative cutoff.
 
         This property does not raise.
 
         Returns
         -------
-        list[list[float]] | None
-            One row per quote and one column per solved parameter. ``None``
-            for sequential bootstraps, which build no full Jacobian, and when
-            a parameter bump could not be priced.
+        int | None
+            Resolved column rank from direct SVD, or ``None`` when not computed
+            or probes failed.
+        """
+
+    @property
+    def conditioning_unavailable_reason(self) -> str | None:
+        """
+        Typed reason :attr:`condition_number` is ``None``, if unavailable.
+
+        Values include ``"not_computed"``, ``"incomplete_probes"``,
+        ``"underdetermined"``, ``"zero_matrix"``, ``"rank_deficient"``, and
+        ``"numerical_failure"``.
+
+        This property does not raise.
+
+        Returns
+        -------
+        str | None
+            Snake-case unavailability tag when ``condition_number`` is ``None``, else ``None``.
+        """
+
+    @property
+    def jacobian(self) -> list[list[float | None]] | None:
+        """
+        Finite-difference Jacobian of the residuals evaluated on the final artifact.
+
+        ``jacobian[i][j]`` is the signed derivative of the residual of quote ``i``
+        (in ``per_quote`` order) with respect to parameter ``j`` (the parameter
+        values in knot order), in the report's residual units per unit of the
+        parameter. Independently valid columns remain populated even when
+        another column's probe failed or collapsed. The entries are unweighted;
+        ``condition_number`` is computed from positive-weight rows and free
+        parameters with residual weights applied, and ``per_quote[i].sensitivity``
+        equals the signed dominant free entry ``jacobian[i][j*]`` when all free
+        columns succeeded.
+
+        This property does not raise.
+
+        Returns
+        -------
+        list[list[float | None]] | None
+            One row per quote and one column per parameter, with ``None`` in
+            failed or collapsed columns. ``None`` for sequential bootstraps,
+            which solve one knot per quote and build no full Jacobian.
         """
 
     @property

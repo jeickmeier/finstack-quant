@@ -796,3 +796,36 @@ fn horizon_prices_each_endpoint_once() -> Result<()> {
     assert_eq!(all_prices.load(Ordering::Relaxed), 4);
     Ok(())
 }
+
+#[test]
+fn annualized_return_preserves_tiny_moves_and_near_wipeout_in_decimal() {
+    // Tiny positive PnL preserves precision rather than collapsing 1 + tr to 1.0.
+    let mut tiny = synthetic_result(Currency::USD, 100.0, Currency::USD, 0.0, 365);
+    tiny.attribution.total_pnl =
+        Money::from_decimal_str("0.0000000000000001", Currency::USD).expect("decimal pnl");
+    let tiny_ann = tiny.annualized_return().expect("finite tiny return");
+    assert!(
+        (tiny_ann - 1e-18).abs() <= 1e-30,
+        "expected ~1e-18 annualized return, got {tiny_ann}"
+    );
+
+    // Near-wipeout distinguishable in exact Decimal must not falsely report -100%
+    // over 1 year (where binary64 rounds 1e-18 - 1 to -1.0 -> None), and over
+    // 20 years produces the finite positive-ending annualized return ~10^-0.9 - 1.
+    let mut near_wipe = synthetic_result(Currency::USD, 1.0, Currency::USD, 0.0, 365);
+    near_wipe.initial_value =
+        Money::from_decimal_str("10000000000000000", Currency::USD).expect("decimal iv");
+    near_wipe.attribution.total_pnl =
+        Money::from_decimal_str("-9999999999999999.99", Currency::USD).expect("decimal pnl");
+    assert_eq!(near_wipe.annualized_return(), None);
+
+    near_wipe.horizon_days = Some(7300);
+    let expected = 1e-18_f64.powf(0.05) - 1.0;
+    let near_ann = near_wipe
+        .annualized_return()
+        .expect("20-year annualized near-wipeout is representable");
+    assert!(
+        (near_ann - expected).abs() <= 1e-12,
+        "expected {expected}, got {near_ann}"
+    );
+}

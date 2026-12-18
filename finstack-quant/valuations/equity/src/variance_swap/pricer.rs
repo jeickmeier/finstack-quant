@@ -1,18 +1,23 @@
 //! Variance swap pricing, observation schedule and variance estimators.
 //!
 use crate::variance_swap::VarianceSwap;
-use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurfaceAxis};
+use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurface, VolSurfaceAxis};
 use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_core::math::stable_positive_log_ratio;
+use finstack_quant_core::math::stats::RealizedVarMethod;
 use finstack_quant_models::closed_form::bs_price;
 use finstack_quant_models::types::OptionType;
 use finstack_quant_models::volatility::variance_replication::carr_madan_forward_variance;
-use finstack_quant_valuations_core::instruments::pricing::variance_observations::preceding_close;
-
-type OhlcVecs = (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>);
-use finstack_quant_core::{
-    Result, dates::Date, market_data::context::MarketContext, math::stats::realized_variance,
-    money::Money,
+use finstack_quant_valuations_core::instruments::pricing::variance_observations::{
+    OhlcHistory, OhlcSeriesIds, PendingVarianceInterval, PendingVarianceSummary,
+    PreparedVarianceSchedule, VarianceObservationInput, blend_realized_and_pending_variance,
+    check_replication_work_cap, evaluate_realized_variance, load_close_history, load_ohlc_history,
+    project_pending_close_to_close,
 };
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use finstack_quant_core::{Result, dates::Date, market_data::context::MarketContext, money::Money};
 
 pub(crate) fn compute_pv(
     inst: &VarianceSwap,
@@ -27,75 +32,179 @@ pub(crate) fn compute_pv(
     }
 
     inst.validate_as_of(curves, as_of)?;
-    let disc = curves.get_discount(inst.discount_curve_id.as_str())?;
-    let final_observation_date = inst.final_observation_date()?;
+    let schedule = prepare_schedule(inst, as_of)?;
     let settlement_date = inst.effective_settlement_date()?;
 
     if as_of > settlement_date {
         return Ok(Money::from((0_i64, inst.notional.currency())));
     }
 
-    if as_of >= final_observation_date {
-        let realized_var =
-            realized_variance_with_factor(inst, curves, as_of, inst.annualization_factor())?;
-        let df = disc.as_ref().df_between_dates(as_of, settlement_date)?;
-        return inst.payoff(realized_var)?.checked_mul_f64(df);
-    }
-
-    if as_of < inst.start_date {
-        let forward_var = inst.remaining_forward_variance(curves, as_of)?;
-        let undiscounted = inst.payoff(forward_var)?;
-        let df = disc.as_ref().df_between_dates(as_of, settlement_date)?;
-        return undiscounted.checked_mul_f64(df);
-    }
-
-    // Seasoned mark-to-market: the observation-count blend of realized-to-date
-    // and remaining forward variance. Shared with the `ExpectedVariance` metric via
-    // `seasoned_expected_variance` so the reported metric can never drift from the
-    // variance implied by this PV (W-32/W-33).
-    let expected_var = inst.seasoned_expected_variance(curves, as_of)?;
-    let undiscounted = inst.payoff(expected_var)?;
+    let disc = curves.get_discount(inst.discount_curve_id.as_str())?;
+    let expected_var = seasoned_expected_variance_with_schedule(inst, curves, as_of, &schedule)?;
     let df = disc.as_ref().df_between_dates(as_of, settlement_date)?;
-    undiscounted.checked_mul_f64(df)
+    inst.payoff(expected_var)?.checked_mul_f64(df)
+}
+
+fn prepare_schedule(inst: &VarianceSwap, as_of: Date) -> Result<PreparedVarianceSchedule> {
+    PreparedVarianceSchedule::prepare(inst.observation_dates()?, as_of, inst.realized_var_method)
+}
+
+fn require_close_to_close_forecast(inst: &VarianceSwap) -> Result<()> {
+    if inst.realized_var_method.requires_ohlc() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "VarianceSwap '{}': pre-settlement forecasting is supported only for close_to_close; \
+             {} requires an estimator-specific OHLC forecast model. Fully observed settlement remains supported.",
+            inst.id, inst.realized_var_method
+        )));
+    }
+    Ok(())
+}
+
+fn equity_spot(inst: &VarianceSwap, context: &MarketContext) -> Result<f64> {
+    let spot =
+        finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
+            context.get_price(&inst.spot_id)?,
+            inst.notional.currency(),
+        )?;
+    if !spot.is_finite() || spot <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "VarianceSwap '{}' spot price must be finite and positive, got {spot}",
+            inst.id
+        )));
+    }
+    Ok(spot)
+}
+
+fn load_close_history_for_schedule(
+    inst: &VarianceSwap,
+    context: &MarketContext,
+    as_of: Date,
+    schedule: &PreparedVarianceSchedule,
+) -> Result<Vec<f64>> {
+    let closes = load_close_history(schedule, context, inst.close_series_id(), as_of)?;
+    if !closes.is_empty() || schedule.completed_dates().is_empty() {
+        return Ok(closes);
+    }
+    if let Ok(spot) = equity_spot(inst, context) {
+        return Ok(vec![spot]);
+    }
+    Ok(Vec::new())
+}
+
+fn load_ohlc_for_schedule(
+    inst: &VarianceSwap,
+    context: &MarketContext,
+    schedule: &PreparedVarianceSchedule,
+) -> Result<(OhlcHistory, Option<f64>)> {
+    let default_close = inst.close_series_id();
+    let method_label = inst.realized_var_method;
+    let inst_id = inst.id.as_str().to_owned();
+
+    let open_id = inst.open_series_id.as_deref().ok_or_else(|| {
+        finstack_quant_core::Error::Validation(format!(
+            "VarianceSwap '{inst_id}': 'open_series_id' is required for \
+             realized_var_method={method_label}. Set the corresponding *_series_id field."
+        ))
+    })?;
+    let high_id = inst.high_series_id.as_deref().ok_or_else(|| {
+        finstack_quant_core::Error::Validation(format!(
+            "VarianceSwap '{inst_id}': 'high_series_id' is required for \
+             realized_var_method={method_label}. Set the corresponding *_series_id field."
+        ))
+    })?;
+    let low_id = inst.low_series_id.as_deref().ok_or_else(|| {
+        finstack_quant_core::Error::Validation(format!(
+            "VarianceSwap '{inst_id}': 'low_series_id' is required for \
+             realized_var_method={method_label}. Set the corresponding *_series_id field."
+        ))
+    })?;
+
+    load_ohlc_history(
+        schedule,
+        context,
+        OhlcSeriesIds {
+            open: open_id,
+            high: high_id,
+            low: low_id,
+            close: default_close,
+        },
+        inst.previous_close_date,
+    )
+}
+
+fn partial_realized_variance_with_schedule(
+    inst: &VarianceSwap,
+    context: &MarketContext,
+    as_of: Date,
+    schedule: &PreparedVarianceSchedule,
+) -> Result<Option<f64>> {
+    let annualization_factor = inst.annualization_factor();
+    if inst.realized_var_method.requires_ohlc() {
+        let (history, previous_close) = load_ohlc_for_schedule(inst, context, schedule)?;
+        return evaluate_realized_variance(
+            inst.realized_var_method,
+            VarianceObservationInput::Ohlc {
+                history: &history,
+                previous_close,
+            },
+            annualization_factor,
+        );
+    }
+    let prices = load_close_history_for_schedule(inst, context, as_of, schedule)?;
+    evaluate_realized_variance(
+        RealizedVarMethod::CloseToClose,
+        VarianceObservationInput::Close(&prices),
+        annualization_factor,
+    )
+}
+
+fn seasoned_expected_variance_with_schedule(
+    inst: &VarianceSwap,
+    curves: &MarketContext,
+    as_of: Date,
+    schedule: &PreparedVarianceSchedule,
+) -> Result<f64> {
+    if schedule.is_complete() {
+        return partial_realized_variance_with_schedule(inst, curves, as_of, schedule)?.ok_or_else(
+            || {
+                finstack_quant_core::Error::Validation(
+                    "insufficient target bars for contractual realized variance".into(),
+                )
+            },
+        );
+    }
+    require_close_to_close_forecast(inst)?;
+    if schedule.total_samples() == 0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "VarianceSwap requires at least two distinct adjusted observations".into(),
+        ));
+    }
+    let prices = load_close_history_for_schedule(inst, curves, as_of, schedule)?;
+    let realized = evaluate_realized_variance(
+        RealizedVarMethod::CloseToClose,
+        VarianceObservationInput::Close(&prices),
+        inst.annualization_factor(),
+    )?;
+    let pending = project_pending_summary(inst, curves, as_of, schedule, &prices)?;
+    blend_realized_and_pending_variance(schedule, realized, Some(&pending))
 }
 
 impl VarianceSwap {
-    /// Seasoned mark-to-market expected variance: the observation-count
-    /// blend of realized-to-date and remaining forward variance.
+    /// Expected contractual annualized variance, shared by PV and its metric.
     ///
-    /// Uses the same sample-count basis as settlement. The observed part uses
-    /// the contractual estimator and annualization; remaining samples use
-    /// forward variance. A fully observed swap needs no volatility input.
-    ///
-    /// This is exactly the expected variance the pricer feeds into the payoff for
-    /// a partially-observed swap (`start_date <= as_of < maturity`), so the
-    /// `ExpectedVariance` metric and the swap's PV stay consistent (W-33).
+    /// Uses the same sample-count basis as settlement. Completed observations use
+    /// the contractual estimator and annualization; unfixed return intervals
+    /// are projected individually on their contractual schedule. A fully observed
+    /// swap needs no live spot, dividend yield, or volatility input.
     ///
     /// # Arguments
     ///
-    /// * `curves` - Market context holding the close (or OHLC) series, spot, discount curve and volatility surface named by the swap.
-    /// * `as_of` - Valuation date; observations on this date count as realized.
+    /// * `curves` - Market context holding the close (or OHLC) series, discount curve, and
+    ///   for uncompleted swaps the live spot, optional dividend yield and volatility input.
+    /// * `as_of` - Valuation date; observations on this date count as completed.
     pub fn seasoned_expected_variance(&self, curves: &MarketContext, as_of: Date) -> Result<f64> {
-        let w = self.realized_fraction_by_observations(as_of)?;
-        if w == 0.0 {
-            return self.remaining_forward_variance(curves, as_of);
-        }
-        let forward = (w < 1.0)
-            .then(|| self.remaining_forward_variance(curves, as_of))
-            .transpose()?;
-        let dates = self.observation_dates()?;
-        if w < 1.0
-            && self.realized_var_method
-                == finstack_quant_core::math::stats::RealizedVarMethod::YangZhang
-            && dates.partition_point(|date| *date <= as_of) < 2
-        {
-            return Ok(forward.unwrap_or(0.0));
-        }
-        let realized = self.partial_realized_variance(curves, as_of)?;
-        match forward {
-            Some(fwd) => Ok(realized * w + fwd * (1.0 - w)),
-            None => Ok(realized),
-        }
+        let schedule = prepare_schedule(self, as_of)?;
+        seasoned_expected_variance_with_schedule(self, curves, as_of, &schedule)
     }
 
     /// Get observation dates based on frequency.
@@ -158,270 +267,68 @@ impl VarianceSwap {
     /// * `context` - Market context holding the close-price series named by the swap and, as a fallback, its spot price.
     /// * `as_of` - Valuation date; scheduled observations on or before it are returned.
     pub fn get_historical_prices(&self, context: &MarketContext, as_of: Date) -> Result<Vec<f64>> {
-        let close_id = self.close_series_id();
-        let past_dates: Vec<Date> = self
-            .observation_dates()?
-            .into_iter()
-            .filter(|&d| d <= as_of)
-            .collect();
-
-        if let Ok(series) = context.get_series(close_id)
-            && past_dates.len() >= 2
-        {
-            return past_dates
-                .iter()
-                .map(|&date| series.get_value_exact(date))
-                .collect();
-        }
-        if past_dates.len() >= 2 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "VarianceSwap '{}' has {} past observation dates but no historical price data is available in series '{}'. Provide the time series before pricing a seasoned swap.",
-                self.id.as_str(),
-                past_dates.len(),
-                close_id
-            )));
-        }
-        if let Ok(scalar) = context.get_price(&self.spot_id) {
-            let spot =
-                finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
-                    scalar,
-                    self.notional.currency(),
-                )?;
-            return Ok(vec![spot]);
-        }
-
-        // Only acceptable in two cases: (a) the swap hasn't accrued any past
-        // observations yet, or (b) it has accrued ≤ 1, in which case realised
-        // variance is 0 by definition. Otherwise this is a data-availability
-        // failure and must error rather than silently mark the swap to zero
-        // realised variance.
-        Ok(vec![])
+        let schedule = prepare_schedule(self, as_of)?;
+        load_close_history_for_schedule(self, context, as_of, &schedule)
     }
 
-    /// Calculate partial realized variance for the elapsed period.
+    /// Calculate partial realized variance for the elapsed period, returning `None`
+    /// before the elected estimator reaches its minimum required sample count.
     ///
     /// # Arguments
     ///
     /// * `context` - Market context holding the close (or OHLC) series named by the swap.
     /// * `as_of` - Valuation date; observations on or before it enter the estimator.
-    pub fn partial_realized_variance(&self, context: &MarketContext, as_of: Date) -> Result<f64> {
-        realized_variance_with_factor(self, context, as_of, self.annualization_factor())
+    ///
+    /// # Returns
+    ///
+    /// Annualized realized variance over completed contractual samples, or `None` before the
+    /// estimator reaches its minimum required sample count.
+    pub fn partial_realized_variance(
+        &self,
+        context: &MarketContext,
+        as_of: Date,
+    ) -> Result<Option<f64>> {
+        let schedule = prepare_schedule(self, as_of)?;
+        partial_realized_variance_with_schedule(self, context, as_of, &schedule)
     }
 
-    /// Calculate implied forward variance for the remaining period.
+    /// Expected annualized variance of the still-unfixed return intervals.
     ///
-    /// Uses the Carr-Madan (1998) replication formula when a volatility surface is available:
-    /// ```text
-    /// E[σ²] = (2·e^{rT}/T) × ∫ [V(K)/K²] dK − (2/T)·[(F/K₀ − 1) − ln(F/K₀)]
-    /// ```
-    /// where V(K) are OTM put/call prices, F is the forward price, and K₀ is the highest
-    /// strike at or below the forward. The anchor term is the EXACT Demeterfi et al.
-    /// log-contract correction (not its second-order Taylor expansion). For a
-    /// forward-starting swap (`as_of < start_date`) the pre-start leg is removed
-    /// via the total-variance identity. Sparse or missing surfaces error unless
-    /// the instrument carries an explicit flat implied-volatility override.
-    ///
-    /// References: Carr, P. & Madan, D. (1998). "Towards a Theory of Volatility Trading";
-    /// Demeterfi, Derman, Kamal & Zou (1999). "More Than You Ever Wanted to Know About
-    /// Volatility Swaps."
-    ///
-    /// Forward (remaining) variance for the swap's accrual window.
-    ///
-    /// For a live or seasoned swap (`as_of >= start_date`) this is the expected
-    /// variance over `[as_of, final_observation_date]`. For a FORWARD-STARTING
-    /// swap (`as_of < start_date`) variance accrues only from `start_date`, so the
-    /// spot-started replication over `[as_of, T]` must have the pre-start leg
-    /// removed via the total-variance identity (Demeterfi et al. 1999, forward
-    /// variance):
-    ///
-    /// ```text
-    /// K²[start,T] = (t1·K²[as_of,T] − t0·K²[as_of,start]) / (t1 − t0)
-    /// ```
-    ///
-    /// A negative result means the supplied term structure violates calendar
-    /// monotonicity and is rejected as an arbitrageable input.
+    /// Uses the Carr–Madan (1998) replication formula on each pending expiry when a volatility
+    /// surface is active, or the explicit flat implied-volatility override when supplied, and
+    /// projects each unfixed close-to-close interval with `Q + (g + c - Q/2)^2`. Returns `None`
+    /// once all scheduled observations are completed.
     ///
     /// # Arguments
     ///
     /// * `context` - Market context holding the spot, discount curve, optional dividend yield and volatility surface named by the swap.
-    /// * `as_of` - Valuation date; the forward window starts here, or at `start_date` for a forward-starting swap.
-    pub fn remaining_forward_variance(&self, context: &MarketContext, as_of: Date) -> Result<f64> {
-        let final_observation_date = self.final_observation_date()?;
-        let var_to_end = spot_variance_to_date(self, context, as_of, final_observation_date)?;
-
-        if as_of >= self.start_date {
-            return Ok(var_to_end);
+    /// * `as_of` - Valuation date.
+    ///
+    /// # Returns
+    ///
+    /// Annualized expected variance over unfixed return intervals, or `None` when the swap is
+    /// fully observed.
+    pub fn remaining_forward_variance(
+        &self,
+        context: &MarketContext,
+        as_of: Date,
+    ) -> Result<Option<f64>> {
+        let schedule = prepare_schedule(self, as_of)?;
+        if schedule.is_complete() {
+            return Ok(None);
         }
-
-        let t0 = self
-            .day_count
-            .year_fraction(as_of, self.start_date, Default::default())?;
-        let t1 = self
-            .day_count
-            .year_fraction(as_of, final_observation_date, Default::default())?;
-        if t0 <= FORWARD_START_MIN_T || (t1 - t0) <= FORWARD_START_MIN_T {
-            return Ok(var_to_end);
-        }
-
-        let var_to_start = spot_variance_to_date(self, context, as_of, self.start_date)?;
-        let fwd = (var_to_end * t1 - var_to_start * t0) / (t1 - t0);
-        if fwd < 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "VarianceSwap '{}': forward variance is negative over [{}, {}]: \
-                 start_variance={var_to_start}, end_variance={var_to_end}, result={fwd}",
-                self.id, self.start_date, final_observation_date
-            )));
-        }
-        Ok(fwd)
+        let prices = load_close_history_for_schedule(self, context, as_of, &schedule)?;
+        let summary = project_pending_summary(self, context, as_of, &schedule, &prices)?;
+        Ok(Some(summary.annualized_variance))
     }
 }
 
-/// Load aligned OHLC histories from the market context for OHLC-based estimators.
-///
-/// Returns `Err(Validation)` if any required series ID is missing.
-fn get_historical_ohlc(
-    inst: &VarianceSwap,
-    context: &MarketContext,
-    dates: &[Date],
-) -> Result<OhlcVecs> {
-    let default_close = inst.close_series_id();
-
-    let method_label = inst.realized_var_method;
-    let inst_id = inst.id.as_str().to_owned();
-
-    let open_id = inst.open_series_id.as_deref().ok_or_else(|| {
-        finstack_quant_core::Error::Validation(format!(
-            "VarianceSwap '{inst_id}': 'open_series_id' is required for \
-             realized_var_method={method_label}. Set the corresponding *_series_id field."
-        ))
-    })?;
-    let high_id = inst.high_series_id.as_deref().ok_or_else(|| {
-        finstack_quant_core::Error::Validation(format!(
-            "VarianceSwap '{inst_id}': 'high_series_id' is required for \
-             realized_var_method={method_label}. Set the corresponding *_series_id field."
-        ))
-    })?;
-    let low_id = inst.low_series_id.as_deref().ok_or_else(|| {
-        finstack_quant_core::Error::Validation(format!(
-            "VarianceSwap '{inst_id}': 'low_series_id' is required for \
-             realized_var_method={method_label}. Set the corresponding *_series_id field."
-        ))
-    })?;
-
-    if dates.is_empty() {
-        return Ok((vec![], vec![], vec![], vec![]));
-    }
-
-    let exact_values = |id: &str| -> Result<Vec<f64>> {
-        let series = context.get_series(id)?;
-        dates
-            .iter()
-            .map(|&date| series.get_value_exact(date))
-            .collect()
-    };
-    let open_vals = exact_values(open_id)?;
-    let high_vals = exact_values(high_id)?;
-    let low_vals = exact_values(low_id)?;
-    let close_vals = exact_values(default_close)?;
-
-    Ok((open_vals, high_vals, low_vals, close_vals))
+enum VariationSource {
+    Flat { variance: f64 },
+    Surface { spot: f64, surface: Arc<VolSurface> },
 }
 
-/// Realized variance over the elapsed window, annualized with an explicit
-/// annualization factor.
-///
-/// Annualize the configured observed-sample estimator on the settlement basis.
-fn realized_variance_with_factor(
-    inst: &VarianceSwap,
-    context: &MarketContext,
-    as_of: Date,
-    annualization_factor: f64,
-) -> Result<f64> {
-    if inst.realized_var_method.requires_ohlc() {
-        let dates = inst.observation_dates()?;
-        let observed = &dates[..dates.partition_point(|date| *date <= as_of)];
-        if observed.is_empty() {
-            return Ok(0.0);
-        }
-        let (open, high, low, close) = get_historical_ohlc(inst, context, observed)?;
-        let anchor = preceding_close(
-            inst.realized_var_method,
-            inst.previous_close_date,
-            &dates,
-            context,
-            inst.close_series_id(),
-        )?;
-        return finstack_quant_core::math::stats::realized_variance_ohlc(
-            &open,
-            &high,
-            &low,
-            &close,
-            Some(inst.realized_var_method),
-            Some(annualization_factor),
-            anchor,
-        )?
-        .ok_or_else(|| {
-            finstack_quant_core::Error::Validation(
-                "insufficient target bars for contractual realized variance".into(),
-            )
-        });
-    }
-    let prices = inst.get_historical_prices(context, as_of)?;
-    // Before the first return interval, the contractual accrued contribution is zero.
-    Ok(realized_variance(&prices, Some(annualization_factor))?.unwrap_or(0.0))
-}
-
-/// Minimum year-fraction below which the forward-start subtraction is skipped
-/// (the pre-start gap or the accrual window is economically degenerate).
-const FORWARD_START_MIN_T: f64 = 1e-6;
-
-/// Spot-started expected variance over `[as_of, target_date]`.
-///
-/// An explicit `market_quotes.implied_volatility` override is accepted as a
-/// caller-selected flat-volatility assumption. Otherwise canonical pricing
-/// requires a volatility surface with a strike grid sufficient for Carr–Madan
-/// OTM option-strip replication; sparse surfaces and missing surfaces fail.
-fn spot_variance_to_date(
-    inst: &VarianceSwap,
-    context: &MarketContext,
-    as_of: Date,
-    target_date: Date,
-) -> Result<f64> {
-    if let Some(vol) = inst
-        .instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility
-    {
-        if !vol.is_finite() || vol <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "VarianceSwap '{}' implied-volatility override must be finite and positive, got {vol}",
-                inst.id
-            )));
-        }
-        return Ok(vol * vol);
-    }
-
-    let t = inst
-        .day_count
-        .year_fraction(as_of, target_date, Default::default())?;
-
-    let surface = context.get_surface(inst.vol_surface_id.as_str())?;
-    surface.require_quote_type(VolQuoteType::BlackLognormal)?;
-    surface.require_secondary_axis(VolSurfaceAxis::Strike)?;
-    let disc = context.get_discount(&inst.discount_curve_id)?;
-    let spot =
-        finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
-            context.get_price(&inst.spot_id)?,
-            inst.notional.currency(),
-        )?;
-    // Date-based zero rate over [as_of, target_date]: avoids the
-    // axis bias of `disc.zero_rate(t, Continuous)` when curve base != as_of.
-    let df_mat = disc.as_ref().df_between_dates(as_of, target_date)?;
-    let r = finstack_quant_valuations_core::instruments::pricing::discounting::zero_rate_from_df(
-        df_mat,
-        t,
-        "variance-swap replication rate",
-    )?;
+fn load_div_yield(inst: &VarianceSwap, context: &MarketContext) -> Result<f64> {
     let q = match &inst.div_yield_id {
         None => 0.0,
         Some(div_yield_id) => context
@@ -434,11 +341,169 @@ fn spot_variance_to_date(
                 ))
             })?,
     };
+    if !q.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "VarianceSwap '{}' dividend yield must be finite, got {q}",
+            inst.id
+        )));
+    }
+    Ok(q)
+}
+
+fn cumulative_variation_for_endpoint(
+    inst: &VarianceSwap,
+    source: &VariationSource,
+    disc: &finstack_quant_core::market_data::term_structures::DiscountCurve,
+    q_div: f64,
+    as_of: Date,
+    end: Date,
+    cache: &mut HashMap<Date, f64>,
+) -> Result<f64> {
+    if end <= as_of {
+        return Ok(0.0);
+    }
+    if let Some(&cached) = cache.get(&end) {
+        return Ok(cached);
+    }
+    let t = inst
+        .day_count
+        .year_fraction(as_of, end, Default::default())?;
+    let w = match source {
+        VariationSource::Flat { variance } => variance * t,
+        VariationSource::Surface { spot, surface } => {
+            spot_variance_with_surface(inst, *spot, surface, disc, q_div, as_of, end)? * t
+        }
+    };
+    cache.insert(end, w);
+    Ok(w)
+}
+
+fn project_pending_summary(
+    inst: &VarianceSwap,
+    context: &MarketContext,
+    as_of: Date,
+    schedule: &PreparedVarianceSchedule,
+    historical_prices: &[f64],
+) -> Result<PendingVarianceSummary> {
+    require_close_to_close_forecast(inst)?;
+    let disc = context.get_discount(&inst.discount_curve_id)?;
+    let source = if let Some(vol) = inst
+        .instrument_pricing_overrides
+        .market_quotes
+        .implied_volatility
+    {
+        if !vol.is_finite() || vol < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "VarianceSwap '{}' implied-volatility override must be finite and non-negative, got {vol}",
+                inst.id
+            )));
+        }
+        VariationSource::Flat {
+            variance: vol * vol,
+        }
+    } else {
+        let surface = context.get_surface(inst.vol_surface_id.as_str())?;
+        surface.require_quote_type(VolQuoteType::BlackLognormal)?;
+        surface.require_secondary_axis(VolSurfaceAxis::Strike)?;
+        check_replication_work_cap(
+            schedule.pending_intervals(),
+            surface.secondary_values().len(),
+        )?;
+        let spot = equity_spot(inst, context)?;
+        VariationSource::Surface { spot, surface }
+    };
+    let q_div = load_div_yield(inst, context)?;
+
+    let mut endpoint_cache = HashMap::new();
+    let mut intervals = Vec::with_capacity(schedule.pending_intervals());
+    for window in schedule
+        .dates()
+        .windows(2)
+        .filter(|window| window[1] > as_of)
+    {
+        let start = window[0].max(as_of);
+        let end = window[1];
+        let start_variation = cumulative_variation_for_endpoint(
+            inst,
+            &source,
+            disc.as_ref(),
+            q_div,
+            as_of,
+            start,
+            &mut endpoint_cache,
+        )?;
+        let end_variation = cumulative_variation_for_endpoint(
+            inst,
+            &source,
+            disc.as_ref(),
+            q_div,
+            as_of,
+            end,
+            &mut endpoint_cache,
+        )?;
+        let variance_increment = end_variation - start_variation;
+        if variance_increment < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "VarianceSwap '{}': negative forward variation {variance_increment} over [{start}, {end}]",
+                inst.id
+            )));
+        }
+        let df_start = if start == as_of {
+            1.0
+        } else {
+            disc.as_ref().df_between_dates(as_of, start)?
+        };
+        let df_end = disc.as_ref().df_between_dates(as_of, end)?;
+        let dt = inst
+            .day_count
+            .year_fraction(start, end, Default::default())?;
+        let carry = stable_positive_log_ratio(df_start, df_end)? - q_div * dt;
+        let partial_return = if window[0] < as_of {
+            let last_fixing = historical_prices.last().copied().ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "VarianceSwap '{}' missing opening close for active return interval",
+                    inst.id
+                ))
+            })?;
+            let spot = match &source {
+                VariationSource::Surface { spot, .. } => *spot,
+                VariationSource::Flat { .. } => equity_spot(inst, context)?,
+            };
+            stable_positive_log_ratio(spot, last_fixing)?
+        } else {
+            0.0
+        };
+        intervals.push(PendingVarianceInterval {
+            log_forward_ratio: partial_return + carry,
+            variance_increment,
+        });
+    }
+    project_pending_close_to_close(&intervals, inst.annualization_factor())
+}
+
+fn spot_variance_with_surface(
+    inst: &VarianceSwap,
+    spot: f64,
+    surface: &VolSurface,
+    disc: &finstack_quant_core::market_data::term_structures::DiscountCurve,
+    q: f64,
+    as_of: Date,
+    target_date: Date,
+) -> Result<f64> {
+    let t = inst
+        .day_count
+        .year_fraction(as_of, target_date, Default::default())?;
+    let df_mat = disc.df_between_dates(as_of, target_date)?;
+    let r = finstack_quant_valuations_core::instruments::pricing::discounting::zero_rate_from_df(
+        df_mat,
+        t,
+        "variance-swap replication rate",
+    )?;
     let fwd = spot / df_mat * (-q * t).exp();
     let strikes = surface.secondary_values();
     if t > 0.0 {
         let vol_fn = |t_exp: f64, k: f64| {
-            finstack_quant_models::volatility::get_surface_vol_clamped(&surface, t_exp, k)
+            finstack_quant_models::volatility::get_surface_vol_clamped(surface, t_exp, k)
         };
         let bs_fn = |k: f64, v: f64, opt: OptionType| {
             bs_price(&finstack_quant_models::types::OptionMarketParams {
@@ -463,6 +528,36 @@ fn spot_variance_to_date(
          provide a wider OTM strike grid or an explicit implied-volatility override",
         inst.vol_surface_id
     )))
+}
+
+/// Spot-started expected variance over `[as_of, target_date]` (retained for direct unit tests).
+#[cfg(test)]
+fn spot_variance_to_date(
+    inst: &VarianceSwap,
+    context: &MarketContext,
+    as_of: Date,
+    target_date: Date,
+) -> Result<f64> {
+    if let Some(vol) = inst
+        .instrument_pricing_overrides
+        .market_quotes
+        .implied_volatility
+    {
+        if !vol.is_finite() || vol < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "VarianceSwap '{}' implied-volatility override must be finite and non-negative, got {vol}",
+                inst.id
+            )));
+        }
+        return Ok(vol * vol);
+    }
+    let surface = context.get_surface(inst.vol_surface_id.as_str())?;
+    surface.require_quote_type(VolQuoteType::BlackLognormal)?;
+    surface.require_secondary_axis(VolSurfaceAxis::Strike)?;
+    let disc = context.get_discount(&inst.discount_curve_id)?;
+    let spot = equity_spot(inst, context)?;
+    let q = load_div_yield(inst, context)?;
+    spot_variance_with_surface(inst, spot, &surface, disc.as_ref(), q, as_of, target_date)
 }
 
 #[cfg(test)]

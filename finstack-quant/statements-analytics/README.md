@@ -6,6 +6,8 @@ Nothing here re-implements evaluation: every workflow builds or evaluates a
 `FinancialModelSpec` through the statements crate and then interprets the
 resulting `StatementResult`.
 
+Shared calculation ownership is indexed in [`ARCHITECTURE.md`](../../ARCHITECTURE.md#calculation-index).
+
 ## Where it sits
 
 Depends on [`finstack-quant-statements`](../statements/README.md) (models and

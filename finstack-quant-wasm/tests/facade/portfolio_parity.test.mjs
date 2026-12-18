@@ -552,8 +552,8 @@ test('brinsonLinked matches Python', () => {
 
 test('twrrLinked matches Python, annualised flag included', () => {
   assertClose(
-    inputs.twrr_horizons.map((horizon) =>
-      wire(portfolio.twrrLinked(JSON.stringify(inputs.twrr_returns), horizon))
+    inputs.twrr_date_grids.map((grid) =>
+      wire(portfolio.twrrLinked(JSON.stringify(inputs.twrr_returns), grid))
     ),
     expected.twrr_linked
   );

@@ -6,7 +6,8 @@
 //! (`df >= 1e4` with `x² / df <= 1e-3` for the CDF or `z² / df <= 1e-3`
 //! for a standard normal quantile `z`).
 
-use super::beta::{inverse_beta, ln_beta_half, log_regularized_beta, softplus};
+use super::beta::{HALF_LOG_2PI, inverse_beta, ln_beta_half, log_regularized_beta};
+use super::logistic::softplus_unchecked as softplus;
 use super::{norm_cdf_unchecked, standard_normal_inv_cdf};
 use crate::{Error, Result};
 use std::f64::consts::LN_2;
@@ -249,6 +250,197 @@ fn checked_shape(df: f64) -> Result<f64> {
     Ok(shape)
 }
 
+fn log_pdf_with_scale(x: f64, df: f64, scale_denom: f64, log_norm: f64) -> Result<f64> {
+    if x == 0.0 {
+        return Ok(log_norm);
+    }
+    let ax = x.abs();
+    let root = scale_denom.sqrt();
+    let r = ax / root;
+    let penalty = if r.is_finite() && r > 1e-140 && r < 1e140 {
+        0.5 * (df + 1.0) * (r * r).ln_1p()
+    } else if r.is_finite() && r <= 1e-140 {
+        0.5 * ((df + 1.0) / scale_denom) * (x * x)
+    } else {
+        let log_term = softplus(2.0 * ax.ln() - scale_denom.ln());
+        0.5 * (df + 1.0) * log_term
+    };
+    let result = log_norm - penalty;
+    if !result.is_finite() {
+        return Err(computation_error(
+            "Student-t log-density is outside the representable range",
+        ));
+    }
+    Ok(result)
+}
+
+/// Evaluate the Student-t log normalization constant
+/// `ln Gamma((df + 1) / 2) - ln Gamma(df / 2) - 0.5 ln(df * pi)`.
+///
+/// Uses Stirling cancellation for `df >= 2e4` so large degrees of freedom
+/// converge smoothly to `-0.5 * ln(2 * pi)` without subtracting large log-Gamma
+/// values.
+///
+/// # Arguments
+///
+/// * `df` - Finite, strictly positive degrees of freedom (`> 0`).
+///
+/// # Returns
+///
+/// Finite log-density at `x = 0` for the ordinary Student-t distribution.
+///
+/// # Errors
+///
+/// Returns a validation error if `df` is non-finite or non-positive, or a
+/// computation error if the normalizer cannot be represented.
+pub fn student_t_log_normalizer(df: f64) -> Result<f64> {
+    if !df.is_finite() || df <= 0.0 {
+        return Err(Error::Validation(
+            "Student-t log-normalizer requires finite positive degrees of freedom df".into(),
+        ));
+    }
+    let shape = checked_shape(df)?;
+    let result = if shape >= LARGE_DF_THRESHOLD {
+        let inv = shape.recip();
+        -HALF_LOG_2PI - inv * (0.125 - inv * inv / 192.0)
+    } else {
+        -ln_beta_half(shape)? - 0.5 * df.ln()
+    };
+    if !result.is_finite() {
+        return Err(computation_error(
+            "Student-t log-normalizer is outside the representable range",
+        ));
+    }
+    Ok(result)
+}
+
+/// Evaluate the ordinary Student-t log probability density `ln f(x; df)`.
+///
+/// Avoids intermediate overflow in `x² / df` and large-`df` log-Gamma
+/// cancellation.
+///
+/// # Arguments
+///
+/// * `x` - Finite evaluation point.
+/// * `df` - Finite, strictly positive degrees of freedom (`> 0`).
+///
+/// # Returns
+///
+/// Finite log probability density at `x`.
+///
+/// # Errors
+///
+/// Returns a validation error if `x` is non-finite or `df` is non-finite or
+/// non-positive, or a computation error if the log-density cannot be
+/// represented.
+pub fn student_t_log_pdf(x: f64, df: f64) -> Result<f64> {
+    if !x.is_finite() || !df.is_finite() || df <= 0.0 {
+        return Err(Error::Validation(
+            "Student-t log-PDF requires finite variate x and finite positive degrees of freedom df"
+                .into(),
+        ));
+    }
+    let log_norm = student_t_log_normalizer(df)?;
+    log_pdf_with_scale(x, df, df, log_norm)
+}
+
+/// Evaluate the unit-variance Student-t log normalization constant for
+/// standardized variates `Z = sqrt((df - 2) / df) * T` with `df > 2`.
+///
+/// # Arguments
+///
+/// * `df` - Finite degrees of freedom strictly greater than `2`.
+///
+/// # Returns
+///
+/// Finite log-density at `z = 0` for unit-variance Student-t innovations.
+///
+/// # Errors
+///
+/// Returns a validation error if `df` is non-finite or `<= 2`, or a
+/// computation error if the normalizer cannot be represented.
+pub fn student_t_unit_variance_log_normalizer(df: f64) -> Result<f64> {
+    if !df.is_finite() || df <= 2.0 {
+        return Err(Error::Validation(
+            "Unit-variance Student-t requires finite degrees of freedom df > 2".into(),
+        ));
+    }
+    let adj = (-2.0 / df).ln_1p();
+    let result = if !adj.is_finite() {
+        return Err(computation_error(
+            "unit-variance Student-t adjustment is not representable",
+        ));
+    } else {
+        student_t_log_normalizer(df)? - 0.5 * adj
+    };
+    if !result.is_finite() {
+        return Err(computation_error(
+            "unit-variance Student-t log-normalizer is outside the representable range",
+        ));
+    }
+    Ok(result)
+}
+
+/// Evaluate the unit-variance Student-t log probability density for a
+/// standardized variate `z` (`Var(Z) = 1`) with `df > 2`.
+///
+/// # Arguments
+///
+/// * `z` - Finite standardized variate.
+/// * `df` - Finite degrees of freedom strictly greater than `2`.
+///
+/// # Returns
+///
+/// Finite log probability density at `z`.
+///
+/// # Errors
+///
+/// Returns a validation error if `z` is non-finite or `df` is non-finite or
+/// `<= 2`, or a computation error if the log-density cannot be represented.
+pub fn student_t_unit_variance_log_pdf(z: f64, df: f64) -> Result<f64> {
+    if !z.is_finite() || !df.is_finite() || df <= 2.0 {
+        return Err(Error::Validation(
+            "Unit-variance Student-t log-PDF requires finite z and finite df > 2".into(),
+        ));
+    }
+    let log_norm = student_t_unit_variance_log_normalizer(df)?;
+    let scale_denom = df - 2.0;
+    if !scale_denom.is_finite() || scale_denom <= 0.0 {
+        return Err(computation_error(
+            "unit-variance Student-t degrees of freedom underflowed to 2",
+        ));
+    }
+    log_pdf_with_scale(z, df, scale_denom, log_norm)
+}
+
+/// Evaluate `E[|Z|]` where `Z` has the unit-variance Student-t distribution
+/// (`df > 2`), in log space without large-`df` Gamma overflow.
+///
+/// # Arguments
+///
+/// * `df` - Finite degrees of freedom strictly greater than `2`.
+///
+/// # Returns
+///
+/// Positive first absolute moment `E[|Z|]`, approaching `sqrt(2 / pi)` as
+/// `df -> infinity`.
+///
+/// # Errors
+///
+/// Returns a validation error if `df` is non-finite or `<= 2`, or a
+/// computation error if the moment cannot be represented.
+pub fn student_t_unit_variance_abs_moment(df: f64) -> Result<f64> {
+    let log_norm = student_t_unit_variance_log_normalizer(df)?;
+    let log_ratio = (-1.0 / (df - 1.0)).ln_1p();
+    let val = (log_norm + LN_2 + log_ratio).exp();
+    if !val.is_finite() || val <= 0.0 {
+        return Err(computation_error(
+            "unit-variance Student-t absolute moment is outside the representable range",
+        ));
+    }
+    Ok(val)
+}
+
 fn computation_error(message: &str) -> Error {
     Error::Internal(format!("Student-t distribution: {message}"))
 }
@@ -354,5 +546,32 @@ mod tests {
         let log_comp = -softplus(-log_odds);
         let log_front = -(a.ln() + log_odds).exp() + 0.5 * log_comp - ln_beta_half(a).unwrap();
         assert!(log_regularized_beta(a, b, log_x, log_comp, log_front).is_err());
+    }
+
+    #[test]
+    fn student_t_normalizer_and_log_pdf_match_cauchy_gaussian_and_large_x() {
+        // df = 1 is standard Cauchy: normalizer = -ln(pi).
+        let cauchy = student_t_log_normalizer(1.0).expect("cauchy normalizer");
+        assert!((cauchy + PI.ln()).abs() < 1e-15);
+
+        // Large df approaches standard normal normalizer -0.5 * ln(2 * pi).
+        let norm_hi = student_t_log_normalizer(1e12).expect("high df normalizer");
+        assert!((norm_hi + HALF_LOG_2PI).abs() < 1e-12);
+
+        // Extreme x does not overflow x^2 / df inside student_t_log_pdf.
+        let lp_extreme = student_t_log_pdf(1e200, 5.0).expect("extreme x finite");
+        assert!(lp_extreme.is_finite() && lp_extreme < -2700.0);
+
+        // Unit-variance domain checks and large-df limit.
+        assert!(student_t_unit_variance_log_normalizer(2.0).is_err());
+        assert!(student_t_unit_variance_abs_moment(2.0).is_err());
+        assert!((student_t_unit_variance_abs_moment(6.0).expect("df=6") - 0.75).abs() < 1e-14);
+        let gauss_abs_mean = (2.0 / PI).sqrt();
+        let hi_abs_mean = student_t_unit_variance_abs_moment(1e10).expect("df=1e10");
+        assert!((hi_abs_mean - gauss_abs_mean).abs() < 1e-10);
+        let lp_unit = student_t_unit_variance_log_pdf(1.5, 6.0).expect("unit pdf");
+        let lp_raw = student_t_log_pdf(1.5 * (6.0_f64 / 4.0).sqrt(), 6.0).expect("raw pdf")
+            + 0.5 * (6.0_f64 / 4.0).ln();
+        assert!((lp_unit - lp_raw).abs() < 1e-14);
     }
 }

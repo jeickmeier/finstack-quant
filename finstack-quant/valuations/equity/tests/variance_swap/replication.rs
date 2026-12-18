@@ -61,7 +61,11 @@ fn three_target_bars_settle_the_full_overnight_gap() {
     assert!(
         (swap.base_value(&market, swap.maturity).unwrap().amount() - expected_cash).abs() < 1e-7
     );
-    assert!(swap.partial_realized_variance(&market, days[0]).is_err());
+    assert!(
+        swap.partial_realized_variance(&market, days[0])
+            .expect("below Yang-Zhang minimum")
+            .is_none()
+    );
     swap.observation_business_day_convention =
         finstack_quant_core::dates::BusinessDayConvention::Preceding;
     assert_eq!(swap.observation_dates().unwrap()[0], previous);
@@ -107,7 +111,8 @@ fn m18_final_observation_expected_variance_matches_settlement() {
     );
     let expected = swap
         .partial_realized_variance(&market, final_date)
-        .expect("realized");
+        .expect("realized")
+        .expect("completed returns");
     let actual = swap
         .seasoned_expected_variance(&market, final_date)
         .expect("expected variance");
@@ -191,11 +196,15 @@ fn spot_started_flat_surface_replicates_sigma_squared_with_dividends() {
 
     let fair_var = swap
         .remaining_forward_variance(&market, as_of)
-        .expect("fair variance");
+        .expect("fair variance")
+        .expect("pending intervals");
+    // Contractual USNY daily annualization (252 / 250) times flat-surface variance plus
+    // finite strike-grid replication error.
+    let contractual_scale = 252.0 / 250.0;
     assert!(
-        (fair_var - vol * vol).abs() < 5e-4,
-        "flat-surface equity replication must give K_var ≈ σ² = {}: got {fair_var}",
-        vol * vol
+        (fair_var - vol * vol * contractual_scale).abs() < 5e-4,
+        "flat-surface equity replication must match scaled K_var ≈ {}: got {fair_var}",
+        vol * vol * contractual_scale
     );
 }
 
@@ -279,7 +288,8 @@ fn forward_starting_swap_excludes_pre_start_variance() {
 
     let fwd = swap
         .remaining_forward_variance(&market, as_of)
-        .expect("forward variance");
+        .expect("forward variance")
+        .expect("pending intervals");
 
     // Independent expectation from the total-variance identity: both
     // sub-expiries sit in flat-in-t regions of the surface, so
@@ -437,10 +447,12 @@ fn seasoned_mtm_uses_settlement_observation_weighting() {
 
     let realized = swap
         .partial_realized_variance(&market, as_of)
-        .expect("realized");
+        .expect("realized")
+        .expect("completed returns");
     let forward = swap
         .remaining_forward_variance(&market, as_of)
-        .expect("forward");
+        .expect("forward")
+        .expect("pending returns");
     let expected_var = realized * count_w + forward * (1.0 - count_w);
     let disc = market.get_discount("USD-OIS").expect("curve");
     let df = disc
@@ -510,4 +522,159 @@ fn weekly_and_biweekly_annualization_uses_calendar_observation_counts() {
             .iter()
             .all(|d| !matches!(d.weekday(), time::Weekday::Saturday | time::Weekday::Sunday))
     );
+}
+
+#[test]
+fn slice44_zero_vol_exact_carry_q04_completed_no_spot_and_first_close_partial() {
+    use finstack_quant_core::dates::{DayCount, Tenor};
+    use finstack_quant_core::market_data::scalars::{
+        ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+    };
+    use finstack_quant_core::money::Money;
+    use finstack_quant_core::types::{Attributes, CurveId, InstrumentId};
+    use finstack_quant_valuations_core::instruments::PayReceive;
+
+    // 1. Q = 0 (vol = 0.0 override) with nonzero carry still contributes c_i^2.
+    let d0 = date!(2025 - 01 - 01);
+    let d2 = date!(2026 - 01 - 01);
+    let mut zero_vol_swap = VarianceSwap::builder()
+        .id(InstrumentId::new("EQ-ZERO-VOL"))
+        .underlying_ticker("SPX".into())
+        .spot_id("SPX".into())
+        .vol_surface_id(CurveId::new("SPX-VOL"))
+        .notional(Money::from((
+            1_000_000_i64,
+            finstack_quant_core::currency::Currency::USD,
+        )))
+        .strike_variance(0.0)
+        .start_date(d0)
+        .maturity(d2)
+        .observation_frequency(Tenor::semi_annual())
+        .observation_calendar_id("weekends_only".into())
+        .observation_business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::Unadjusted,
+        )
+        .realized_var_method(finstack_quant_core::math::stats::RealizedVarMethod::CloseToClose)
+        .side(PayReceive::Receive)
+        .discount_curve_id(CurveId::new("USD-OIS"))
+        .day_count(DayCount::Act365F)
+        .attributes(Attributes::new())
+        .build()
+        .expect("swap");
+    zero_vol_swap.instrument_pricing_overrides = zero_vol_swap
+        .instrument_pricing_overrides
+        .with_implied_volatility(0.0);
+
+    let market_carry = build_market(d0);
+    let fwd_zero_vol = zero_vol_swap
+        .remaining_forward_variance(&market_carry, d0)
+        .expect("zero vol admitted")
+        .expect("pending intervals");
+    assert!(
+        fwd_zero_vol > 0.0,
+        "deterministic carry gives positive E[r^2]"
+    );
+
+    // 2. Q = 0.04, zero carry, single interval over 1 year with flat zero-rate curve => 0.0404.
+    let mut q04_swap = zero_vol_swap;
+    q04_swap.start_date = date!(2025 - 01 - 01);
+    q04_swap.maturity = date!(2026 - 01 - 01);
+    q04_swap.observation_frequency = Tenor::annual();
+    q04_swap.trading_days_per_year = 1.0; // annualization = 1.0 for annual tenor
+    q04_swap.instrument_pricing_overrides = q04_swap
+        .instrument_pricing_overrides
+        .with_implied_volatility(0.2); // Q = 0.2^2 * 1.0 = 0.04
+    let flat_disc = DiscountCurve::builder("USD-OIS")
+        .base_date(date!(2025 - 01 - 01))
+        .knots([(0.0, 1.0), (2.0, 1.0)])
+        .day_count(DayCount::Act365F)
+        .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("flat");
+    let flat_market = MarketContext::new().insert(flat_disc).expect("insert");
+    let fwd_q04 = q04_swap
+        .remaining_forward_variance(&flat_market, date!(2025 - 01 - 01))
+        .expect("q04")
+        .expect("1 interval");
+    assert!((fwd_q04 - 0.0404).abs() < 1e-12, "got {fwd_q04}");
+
+    // 3. First close on d0 < as_of < d1 feeds partial move g, and completed swap omits live inputs.
+    let partial_dates = q04_swap.observation_dates().expect("dates");
+    assert_eq!(partial_dates.len(), 2);
+    let partial_as_of = date!(2025 - 07 - 01);
+    let first_close_series = ScalarTimeSeries::new(
+        "SPX",
+        vec![(partial_dates[0], 100.0)],
+        None,
+        SeriesInterpolation::Step,
+        SeriesExtrapolation::Error,
+    )
+    .expect("series");
+    let flat_disc_mid = DiscountCurve::builder("USD-OIS")
+        .base_date(partial_as_of)
+        .knots([(0.0, 1.0), (2.0, 1.0)])
+        .day_count(DayCount::Act365F)
+        .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("flat");
+    let partial_market = MarketContext::new()
+        .insert(flat_disc_mid)
+        .expect("insert")
+        .insert_price("SPX", MarketScalar::unitless(110.0).expect("spot"))
+        .insert_series(first_close_series);
+    assert!(
+        q04_swap
+            .partial_realized_variance(&partial_market, partial_as_of)
+            .expect("0 completed returns")
+            .is_none()
+    );
+    let expected_partial = q04_swap
+        .seasoned_expected_variance(&partial_market, partial_as_of)
+        .expect("partial first interval");
+    let t_rem = DayCount::Act365F
+        .year_fraction(partial_as_of, partial_dates[1], Default::default())
+        .expect("t_rem");
+    let q_rem = 0.04 * t_rem;
+    let g = 1.1_f64.ln();
+    let expected_manual = q_rem + (g - 0.5 * q_rem).powi(2);
+    assert!((expected_partial - expected_manual).abs() < 1e-12);
+
+    // Completed swap needs no live spot, dividend yield, or volatility surface.
+    let done_series = ScalarTimeSeries::new(
+        "SPX",
+        vec![(partial_dates[0], 100.0), (partial_dates[1], 110.0)],
+        None,
+        SeriesInterpolation::Step,
+        SeriesExtrapolation::Error,
+    )
+    .expect("done series");
+    let disc_done = DiscountCurve::builder("USD-OIS")
+        .base_date(partial_dates[1])
+        .knots([(0.0, 1.0), (1.0, 0.95)])
+        .day_count(DayCount::Act365F)
+        .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("disc");
+    let mut completed_swap = q04_swap;
+    completed_swap
+        .instrument_pricing_overrides
+        .market_quotes
+        .implied_volatility = None;
+    let completed_market = MarketContext::new()
+        .insert(disc_done)
+        .expect("insert")
+        .insert_series(done_series);
+    assert!(
+        completed_swap
+            .remaining_forward_variance(&completed_market, partial_dates[1])
+            .expect("complete")
+            .is_none()
+    );
+    let pv_done = completed_swap
+        .base_value(&completed_market, partial_dates[1])
+        .expect("completed pv without spot/vol/div");
+    assert!((pv_done.amount() - 1_000_000.0 * 1.1_f64.ln().powi(2)).abs() < 1e-8);
 }

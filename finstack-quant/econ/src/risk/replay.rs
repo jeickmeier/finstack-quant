@@ -5,8 +5,10 @@ use crate::{GarchSpec, check_workspace, garch};
 use finstack_quant_core::{
     Error, Result,
     math::{
-        special_functions::{ln_gamma, norm_pdf, standard_normal_inv_cdf, student_t_inv_cdf},
-        stats::{empirical_tail_mean, quantile_sorted},
+        special_functions::{
+            norm_pdf, standard_normal_inv_cdf, student_t_inv_cdf, student_t_log_pdf,
+        },
+        stats::quantile_and_tail_mean_sorted,
     },
 };
 use schemars::JsonSchema;
@@ -125,9 +127,7 @@ fn submissions(spec: &RiskReplaySpec) -> Result<BTreeMap<i32, RiskForecast>> {
 fn historical(history: &[f64], alpha: f64) -> Result<(f64, f64)> {
     let mut sorted = history.to_vec();
     sorted.sort_unstable_by(f64::total_cmp);
-    let var = quantile_sorted(&sorted, alpha)?
-        .ok_or_else(|| Error::Validation("Empty historical risk sample".into()))?;
-    Ok((var, empirical_tail_mean(&sorted, alpha)?))
+    quantile_and_tail_mean_sorted(&sorted, alpha)
 }
 
 // Lower quantile and tail conditional mean for zero-mean unit-variance shocks.
@@ -135,9 +135,7 @@ fn historical(history: &[f64], alpha: f64) -> Result<(f64, f64)> {
 fn tail(alpha: f64, nu: Option<f64>) -> Result<(f64, f64)> {
     if let Some(df) = nu {
         let t = student_t_inv_cdf(alpha, df)?;
-        let log_density = ln_gamma((df + 1.) / 2.)?
-            - ln_gamma(df / 2.)?
-            - 0.5 * ((df * std::f64::consts::PI).ln() + (df + 1.) * (t * t / df).ln_1p());
+        let log_density = student_t_log_pdf(t, df)?;
         let scale = ((df - 2.) / df).sqrt();
         Ok((
             scale * t,

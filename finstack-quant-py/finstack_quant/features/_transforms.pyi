@@ -105,11 +105,14 @@ def transform_cross_sectional(
     time_key: KeyColumn,
     op: str | CrossSectionalOp,
     params: TransformParams | None = None,
+    *,
+    groups: KeyColumn | None = None,
 ) -> list[float | None]:
     """
     Transform a panel value column across entities at each timestamp.
 
-    Rows are partitioned by ``time_key`` and the selected operation is applied
+    Rows are partitioned by ``time_key`` (or ``(time_key, groups)`` when
+    ``groups`` is supplied) and the selected operation is applied
     independently within each partition. Results are returned in the original
     input order. ``None`` and non-finite numeric values are skipped.
 
@@ -139,6 +142,10 @@ def transform_cross_sectional(
         probabilities; ``cap_weights`` accepts a final weight cap ``max_abs``
         (default 1.0, must satisfy ``0 < max_abs <= 1``);
         ``fill_missing`` accepts ``value``.
+    groups : KeyColumn or None, keyword-only
+        Optional secondary partition key combined with ``time_key``; when
+        supplied, length must match ``values`` and strings stay opaque like
+        ``time_key``.
 
     Returns
     -------
@@ -152,7 +159,7 @@ def transform_cross_sectional(
         If ``op`` is neither a string nor a CrossSectionalOp value, including
         an enum from another operation family.
     ValueError
-        If lengths differ, ``op`` is unsupported, params are
+        If lengths differ, keys are blank, ``op`` is unsupported, params are
         malformed, explicit clip bounds are inverted, ``sigma`` is
         negative, or quantile bounds do not satisfy
         ``0 <= lower <= upper <= 1``, a final weight cap is infeasible,
@@ -175,66 +182,12 @@ def transform_cross_sectional(
     >>> from finstack_quant.features import transform_cross_sectional
     >>> transform_cross_sectional([1.0, 2.0, 3.0], ["2026-01-01"] * 3, "rank")
     [0.0, 0.5, 1.0]
-    """
-    ...
-
-def transform_cross_sectional_grouped(
-    values: ValueColumn,
-    time_key: KeyColumn,
-    groups: KeyColumn,
-    op: str | CrossSectionalOp,
-    params: TransformParams | None = None,
-) -> list[float | None]:
-    """
-    Transform a panel value column within each timestamp/group sub-partition.
-
-    Rows are partitioned by the ``(time_key, groups)`` pair and the selected
-    cross-sectional operation is applied independently within each
-    sub-partition. Results are returned in the original input order.
-
-    Parameters
-    ----------
-    values : list[float | None]
-        Numeric input column. ``None`` represents missing data.
-    time_key : list[str]
-        Cross-sectional partition key for each row; length must match
-        ``values``. Aware datetime keys normalize to UTC with fixed precision,
-        so different offsets for the same instant share a partition. Mixing
-        aware and naive datetimes raises ``ValueError``; strings stay opaque.
-    groups : list[str]
-        Secondary partition key combined with ``time_key``; length must
-        match ``values``.
-    op : str or CrossSectionalOp
-        Cross-sectional operation name. Accepts the same operations as
-        :func:`transform_cross_sectional`.
-    params : TransformParams or None
-        Optional operation parameters, forwarded to the chosen ``op``.
-
-    Returns
-    -------
-    list[float | None]
-        Output column aligned to ``values``. The output length always matches
-        the input length.
-
-    Raises
-    ------
-    TypeError
-        If ``op`` is neither a string nor a CrossSectionalOp value, including
-        an enum from another operation family.
-    ValueError
-        If lengths differ, ``op`` is unsupported, or params are
-        malformed.
-
-    Examples
-    --------
-    >>> from finstack_quant.features import transform_cross_sectional_grouped
-    >>> scores = transform_cross_sectional_grouped(
+    >>> transform_cross_sectional(
     ...     [1.0, 3.0, 10.0, 14.0],
     ...     ["2026-01-01"] * 4,
-    ...     ["tech", "tech", "finance", "finance"],
     ...     "zscore",
+    ...     groups=["tech", "tech", "finance", "finance"],
     ... )
-    >>> [round(value, 3) for value in scores]
     [-1.0, 1.0, -1.0, 1.0]
     """
     ...
@@ -246,12 +199,13 @@ def neutralize(
     params: TransformParams | None = None,
 ) -> list[float | None]:
     """
-    Return cross-sectional OLS residuals after regressing on exposures.
+    Return cross-sectional OLS residuals (or z-scored residuals) after regressing on exposures.
 
     Within each ``time_key`` partition, ``values`` is regressed on the exposure
     columns by ordinary least squares and the residuals are returned. Rows whose
     ``values`` or any exposure is missing are excluded from the fit and map to
-    ``None`` in the output.
+    ``None`` in the output. Pass ``params={"output": "zscore"}`` to standardize
+    the residuals within each partition with whole-vector roundoff suppression.
 
     Parameters
     ----------
@@ -267,20 +221,32 @@ def neutralize(
         row order).
     params : TransformParams or None
         Optional parameters. ``fit_intercept`` (default ``True``) adds an
-        intercept term to the regression.
+        intercept term to the regression. ``output`` selects ``"residual"``
+        (default) or ``"zscore"`` (requires ``fit_intercept=True``).
 
     Returns
     -------
     list[float | None]
-        Residual column aligned to ``values``. The output length always matches
-        the input length.
+        Residual (or z-scored residual) column aligned to ``values``. The output
+        length always matches the input length.
 
     Raises
     ------
     ValueError
         If lengths differ, an exposure column has the wrong length,
-        params are malformed, or a ``time_key`` partition is singular
-        or underdetermined (the error names that ``time_key``).
+        params are malformed (including ``output="zscore"`` with
+        ``fit_intercept=False``), ``exposures`` is empty with
+        ``fit_intercept=False``, a ``time_key`` partition is singular or
+        underdetermined (the error names that ``time_key``), or residual
+        projection overflows.
+
+    Notes
+    -----
+    Under ``output="residual"``, representable raw residuals are preserved
+    directly without per-row exact-fit clamping. Under ``output="zscore"``,
+    whole-vector numerical roundoff in centered scaled coordinates is set to
+    zero before standardizing so exact linear fits emit ``0.0`` rather than
+    amplifying floating-point noise across a cross-section.
 
     Examples
     --------
@@ -288,6 +254,14 @@ def neutralize(
     >>> residuals = neutralize([1.0, 2.0, 2.0, 4.0], ["2026-01-01"] * 4, [[0.0, 1.0, 0.0, 1.0]])
     >>> [round(value, 3) for value in residuals]
     [-0.5, -1.0, 0.5, 1.0]
+    >>> zscores = neutralize(
+    ...     [1.0, 2.0, 2.0, 4.0],
+    ...     ["2026-01-01"] * 4,
+    ...     [[0.0, 1.0, 0.0, 1.0]],
+    ...     {"output": "zscore"},
+    ... )
+    >>> [round(value, 3) for value in zscores]
+    [-0.632, -1.265, 0.632, 1.265]
     """
     ...
 
@@ -411,12 +385,14 @@ def rolling_regression_residual(
     ------
     ValueError
         If lengths differ, an exposure column has the wrong length,
-        or params are malformed.
+        ``exposures`` is empty with ``fit_intercept=False``, params are
+        malformed, or residual projection encounters a numerical failure.
 
     Notes
     -----
     Rank-deficient windows emit ``None`` for that row. That is intentional
-    and unlike :func:`neutralize`, which fails the call.
+    and unlike :func:`neutralize`, which fails the call. Representable raw
+    residuals are preserved without per-row clamping.
 
     Examples
     --------
@@ -479,91 +455,5 @@ def risk_scaled_weights(
     >>> from finstack_quant.features import risk_scaled_weights
     >>> risk_scaled_weights([1.0, 2.0, 2.0, 4.0], ["2026-01-01"] * 4, [1.0, 2.0, 1.0, 2.0])
     [-0.25, -0.25, 0.25, 0.25]
-    """
-    ...
-
-def rank_to_weights(
-    values: ValueColumn,
-    time_key: KeyColumn,
-) -> list[float | None]:
-    """
-    Convert cross-sectional ranks into gross-normalized long/short weights.
-
-    Within each ``time_key`` partition, values are ranked, demeaned, and scaled
-    so the sum of absolute weights is ``1``, yielding a dollar-neutral long/short
-    profile.
-
-    Parameters
-    ----------
-    values : list[float | None]
-        Signal column. ``None`` represents missing data.
-    time_key : list[str]
-        Cross-sectional partition key for each row; length must match
-        ``values``. Aware datetime keys normalize to UTC with fixed precision,
-        so different offsets for the same instant share a partition. Mixing
-        aware and naive datetimes raises ``ValueError``; strings stay opaque.
-    Returns
-    -------
-    list[float | None]
-        Weight column aligned to ``values``. The output length always matches
-        the input length.
-
-    Raises
-    ------
-    ValueError
-        If lengths differ.
-
-    Examples
-    --------
-    >>> from finstack_quant.features import rank_to_weights
-    >>> rank_to_weights([1.0, 2.0, 100.0], ["2026-01-01"] * 3)
-    [-0.5, 0.0, 0.5]
-    """
-    ...
-
-def neutralize_and_zscore(
-    values: ValueColumn,
-    time_key: KeyColumn,
-    exposures: ExposureColumns,
-) -> list[float | None]:
-    """
-    Neutralize a signal against exposures, then cross-sectional z-score.
-
-    Runs :func:`neutralize` to residualize ``values`` on the exposure columns
-    with an intercept within each ``time_key`` partition, then applies a
-    ``"zscore"`` transform to the residuals.
-
-    Parameters
-    ----------
-    values : list[float | None]
-        Signal column. ``None`` represents missing data.
-    time_key : list[str]
-        Cross-sectional partition key for each row; length must match
-        ``values``. Aware datetime keys normalize to UTC with fixed precision,
-        so different offsets for the same instant share a partition. Mixing
-        aware and naive datetimes raises ``ValueError``; strings stay opaque.
-    exposures : list[list[float | None]]
-        Exposure columns, each aligned to ``values`` (same length and
-        row order).
-
-    Returns
-    -------
-    list[float | None]
-        Z-scored residual column aligned to ``values``. The output length always
-        matches the input length.
-
-    Raises
-    ------
-    ValueError
-        If lengths differ, an exposure column has the wrong length,
-        or a ``time_key`` partition is singular or underdetermined (the error
-        names that ``time_key``).
-
-    Examples
-    --------
-    >>> from finstack_quant.features import neutralize_and_zscore
-    >>> scores = neutralize_and_zscore([1.0, 2.0, 2.0, 4.0], ["2026-01-01"] * 4, [[0.0, 1.0, 0.0, 1.0]])
-    >>> [round(value, 3) for value in scores]
-    [-0.632, -1.265, 0.632, 1.265]
     """
     ...

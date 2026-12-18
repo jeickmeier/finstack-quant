@@ -2,7 +2,7 @@
 
 use super::statistics::centered;
 use crate::{
-    check_level, mean_reversion,
+    MeanReversion, check_level, mean_reversion,
     regression::bootstrap::{default_level, default_replications},
     series::reversion::ar1_residuals,
 };
@@ -98,12 +98,27 @@ pub fn half_life_interval(y: &[f64], spec: &HalfLifeSpec) -> Result<HalfLifeInte
             "Grid bootstrap needs eight or more levels".into(),
         ));
     }
+    let fit = mean_reversion(y)?;
+    half_life_interval_with_fit(y, &fit, spec)
+}
+
+pub(crate) fn half_life_interval_with_fit(
+    y: &[f64],
+    fit: &MeanReversion,
+    spec: &HalfLifeSpec,
+) -> Result<HalfLifeInterval> {
+    spec.validate()?;
+    let n = y.len().saturating_sub(1);
+    if n < 7 {
+        return Err(Error::Validation(
+            "Grid bootstrap needs eight or more levels".into(),
+        ));
+    }
     // 33 uniform points, up to 17 near the estimate and two 12-step refinements.
     crate::check_work(
         n.saturating_mul(spec.replications).saturating_mul(74),
         "Grid bootstrap",
     )?;
-    let fit = mean_reversion(y)?;
     let x = centered(y)?;
     let errors = ar1_residuals(&x, fit.phi)?;
     let x_bar = neumaier_sum(x[..n].iter().copied())? / n as f64;

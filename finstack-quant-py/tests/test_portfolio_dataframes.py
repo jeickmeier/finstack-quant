@@ -550,9 +550,12 @@ def test_risk_decomposition_residual_dataframe_keeps_schema_when_empty() -> None
 
 def _position_risk_payload() -> dict[str, object]:
     return {
+        "raw_portfolio_var": -100.0,
+        "raw_portfolio_es": -140.0,
         "portfolio_var": -100.0,
         "portfolio_es": -140.0,
         "confidence": 0.95,
+        "tail_mass": None,
         "method": "parametric",
         "var_contributions": [
             {

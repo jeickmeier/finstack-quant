@@ -1,6 +1,6 @@
 //! Duration-matched excess return engine.
 
-use crate::brinson::check_weights_sum;
+use crate::carino::check_weights_sum;
 use crate::error::{Error, Result};
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
@@ -498,11 +498,17 @@ pub fn cell_returns_from_curves(
             )));
         }
 
+        let base_return = finstack_quant_core::math::proportional_change(df_start, df_end)
+            .map_err(|err| {
+                Error::invalid_input(format!(
+                    "discount factor ratio for duration cell \"{label}\" failed: {err}"
+                ))
+            })?;
         cells.push(CellReturn {
             label,
             lower,
             upper,
-            base_return: df_end / df_start - 1.0,
+            base_return,
             observed: true,
         });
     }

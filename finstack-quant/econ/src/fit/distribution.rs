@@ -6,13 +6,15 @@ use finstack_quant_core::{
     math::{
         random::Pcg64Rng,
         solver::BrentSolver,
-        special_functions::{ln_gamma, log_norm_cdf, student_t_cdf, student_t_inv_cdf},
+        special_functions::{
+            log_norm_cdf, student_t_cdf, student_t_inv_cdf, student_t_log_normalizer,
+        },
         summation::neumaier_sum,
     },
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::f64::consts::{PI, TAU};
+use std::f64::consts::TAU;
 
 /// Continuous location-scale families estimated by maximum likelihood.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -81,7 +83,7 @@ struct Density {
 }
 
 fn log_constant(df: f64) -> Result<f64> {
-    Ok(ln_gamma(0.5 * (df + 1.0))? - ln_gamma(0.5 * df)? - 0.5 * libm::log(PI * df))
+    student_t_log_normalizer(df)
 }
 
 // For fixed degrees of freedom use the weighted location and dispersion

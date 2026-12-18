@@ -153,14 +153,13 @@ fn bench_taylor_var(c: &mut Criterion) {
                     assert_eq!(result.num_scenarios, n);
                     assert_eq!(result.pnl_distribution.len(), n);
                     assert_eq!(result.confidence_level, 0.99);
-                    assert!(result.var.is_finite() && result.var <= 0.0);
+                    let var = result.var.expect("nonempty VaR");
+                    let es = result.expected_shortfall.expect("nonempty ES");
+                    assert!(var.is_finite() && var <= 0.0);
                     if multi_tenor {
-                        assert!(result.var < 0.0 && result.pnl_distribution[n - 1] > 0.0);
+                        assert!(var < 0.0 && result.pnl_distribution[n - 1] > 0.0);
                     }
-                    assert!(
-                        result.expected_shortfall.is_finite()
-                            && result.expected_shortfall <= result.var
-                    );
+                    assert!(es.is_finite() && es <= var);
                     assert!(
                         result
                             .pnl_distribution

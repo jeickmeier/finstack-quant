@@ -354,6 +354,34 @@ pub fn hw_b(kappa: f64, t1: f64, t2: f64) -> f64 {
     }
 }
 
+/// Evaluate the exact Ornstein–Uhlenbeck / Hull–White constant-parameter
+/// transition standard deviation `σ √((1 - exp(-2κΔt)) / (2κ))` using [`hw_b`].
+///
+/// Guards doubled mean-reversion overflow (`2κ`), non-positive step/volatility,
+/// and small `κΔt` cancellation so small-`κ` transitions converge smoothly to the
+/// continuous Brownian limit `σ √Δt`.
+///
+/// # Arguments
+///
+/// * `kappa` - Non-negative mean-reversion speed `κ` in inverse years.
+/// * `sigma` - Annualized short-rate or factor volatility `σ`.
+/// * `dt` - Time step `Δt` in years.
+#[must_use]
+pub fn ou_transition_std_dev(kappa: f64, sigma: f64, dt: f64) -> f64 {
+    if !kappa.is_finite() || !sigma.is_finite() || !dt.is_finite() {
+        return f64::NAN;
+    }
+    if dt <= 0.0 || sigma <= 0.0 {
+        return 0.0;
+    }
+    let two_kappa = 2.0 * kappa;
+    if !two_kappa.is_finite() {
+        sigma * (0.5 / kappa).sqrt()
+    } else {
+        sigma * hw_b(two_kappa, 0.0, dt).max(0.0).sqrt()
+    }
+}
+
 /// Approximate the Hull-White simple-rate futures-to-forward convexity adjustment.
 ///
 /// The returned decimal-rate adjustment is subtracted from a futures-implied
@@ -1311,5 +1339,26 @@ mod tests {
             .unwrap();
         assert!((cap - bond_option).abs() < 1e-14);
         assert!((cap - floor - (df(1.0) - (1.0 + strike) * df(2.0))).abs() < 1e-14);
+    }
+
+    #[test]
+    fn ou_transition_std_dev_preserves_tiny_kappa_and_extreme_regimes() {
+        let dt: f64 = 1.0 / 12.0;
+        let expected_brownian = 0.01 * dt.sqrt();
+        let tiny_kappa_sd = ou_transition_std_dev(1e-17, 0.01, dt);
+        assert!(
+            (tiny_kappa_sd - expected_brownian).abs() < 1e-14,
+            "tiny kappa sd={tiny_kappa_sd}"
+        );
+        assert_eq!(ou_transition_std_dev(0.0, 0.01, dt), expected_brownian);
+        assert_eq!(ou_transition_std_dev(0.5, 0.01, 0.0), 0.0);
+        assert_eq!(ou_transition_std_dev(0.5, 0.0, dt), 0.0);
+
+        let long_sd = ou_transition_std_dev(0.5, 0.02, 1000.0);
+        assert!((long_sd - 0.02).abs() < 1e-15);
+
+        let huge_kappa = f64::MAX * 0.75;
+        let huge_sd = ou_transition_std_dev(huge_kappa, 1e160, 1.0);
+        assert!(huge_sd.is_finite() && huge_sd > 0.0);
     }
 }

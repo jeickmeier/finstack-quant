@@ -203,9 +203,17 @@ fn explanation_is_present_when_enabled() {
     assert_eq!(jacobian.len(), diagnostics.per_quote.len());
     for (row, quote) in jacobian.iter().zip(&diagnostics.per_quote) {
         assert_eq!(row.len(), n_params);
-        let max_abs = row.iter().map(|value| value.abs()).fold(0.0_f64, f64::max);
-        assert!(max_abs > 0.0);
-        assert_eq!(quote.sensitivity, max_abs);
+        let dominant = row
+            .iter()
+            .filter_map(|value| *value)
+            .fold(None, |acc: Option<f64>, val| match acc {
+                None => Some(val),
+                Some(prev) if val.abs() > prev.abs() => Some(val),
+                some => some,
+            })
+            .expect("populated jacobian entry");
+        assert!(dominant.abs() > 0.0);
+        assert_eq!(quote.sensitivity, Some(dominant));
     }
 }
 

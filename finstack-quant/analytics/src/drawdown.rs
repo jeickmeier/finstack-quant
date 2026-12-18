@@ -212,23 +212,31 @@ fn validate_dated_path(drawdown: &[f64], dates: &[Date]) -> Result<()> {
     Ok(())
 }
 
-fn for_each_episode<F>(drawdown: &[f64], mut emit: F)
+fn for_each_episode_bounds<F>(values: &[f64], opening_included: bool, mut emit: F)
 where
     F: FnMut(usize, usize, Option<usize>, f64),
 {
     let mut state: Option<(usize, usize, f64)> = None;
-    for (i, &value) in drawdown.iter().enumerate() {
+    for (idx, &value) in values.iter().enumerate() {
+        let date_idx = if opening_included { idx } else { idx + 1 };
         if value < 0.0 {
             match state.as_mut() {
                 Some((_, valley, depth)) if value < *depth => {
-                    *valley = i;
+                    *valley = date_idx;
                     *depth = value;
                 }
-                None => state = Some((i.saturating_sub(1), i, value)),
+                None => {
+                    let start = if opening_included {
+                        idx.saturating_sub(1)
+                    } else {
+                        idx
+                    };
+                    state = Some((start, date_idx, value));
+                }
                 _ => {}
             }
         } else if let Some((start, valley, depth)) = state.take() {
-            emit(start, valley, Some(i), depth);
+            emit(start, valley, Some(date_idx), depth);
         }
     }
     if let Some((start, valley, depth)) = state {
@@ -247,6 +255,7 @@ where
 /// # Errors
 ///
 /// Rejects malformed paths, missing opening anchors and invalid date alignment.
+#[cfg(test)]
 pub(crate) fn drawdown_details(
     drawdown: &[f64],
     dates: &[Date],
@@ -254,11 +263,12 @@ pub(crate) fn drawdown_details(
 ) -> Result<Vec<DrawdownEpisode>> {
     validate_dated_path(drawdown, dates)?;
     let mut episodes = Vec::new();
-    if drawdown.is_empty() {
+    if drawdown.is_empty() || n == 0 {
         return Ok(episodes);
     }
-    for_each_episode(drawdown, |start, valley, end, max_drawdown| {
-        let end_date = dates[end.unwrap_or(dates.len() - 1)];
+    let last_date = dates[dates.len() - 1];
+    for_each_episode_bounds(drawdown, true, |start, valley, end, max_drawdown| {
+        let end_date = end.map_or(last_date, |ei| dates[ei]);
         episodes.push(DrawdownEpisode {
             start: dates[start],
             valley: dates[valley],
@@ -328,35 +338,14 @@ pub(crate) fn drawdown_details_endpoints_validated(
         ));
     }
     let mut episodes = Vec::with_capacity((endpoints.len() / 8).clamp(16, 1024));
-    let mut state: Option<(usize, usize, f64)> = None;
-    for (idx, &value) in endpoints.iter().enumerate() {
-        let i = idx + 1;
-        if value < 0.0 {
-            match state.as_mut() {
-                Some((_, valley, depth)) if value < *depth => {
-                    *valley = i;
-                    *depth = value;
-                }
-                None => state = Some((idx, i, value)),
-                _ => {}
-            }
-        } else if let Some((start, valley, max_drawdown)) = state.take() {
-            episodes.push(RawEpisode {
-                start,
-                valley,
-                end: Some(i),
-                max_drawdown,
-            });
-        }
-    }
-    if let Some((start, valley, max_drawdown)) = state {
+    for_each_episode_bounds(endpoints, false, |start, valley, end, max_drawdown| {
         episodes.push(RawEpisode {
             start,
             valley,
-            end: None,
+            end,
             max_drawdown,
         });
-    }
+    });
     if episodes.len() > n {
         episodes.select_nth_unstable(n);
         episodes.truncate(n);
@@ -386,7 +375,7 @@ pub(crate) fn drawdown_details_endpoints_validated(
 /// * `n` - Maximum number of episode valleys retained.
 pub(crate) fn worst_episode_depths(drawdown: &[f64], n: usize) -> Vec<f64> {
     let mut depths = Vec::new();
-    for_each_episode(drawdown, |_, _, _, depth| depths.push(depth));
+    for_each_episode_bounds(drawdown, true, |_, _, _, depth| depths.push(depth));
     depths.sort_by(f64::total_cmp);
     depths.truncate(n);
     depths
@@ -433,13 +422,13 @@ pub(crate) fn max_drawdown_duration(drawdown: &[f64], dates: &[Date]) -> Result<
     if drawdown.len() < 2 {
         return Ok(None);
     }
-    Ok(Some(
-        drawdown_details(drawdown, dates, usize::MAX)?
-            .iter()
-            .map(|episode| episode.duration_days)
-            .max()
-            .unwrap_or(0),
-    ))
+    let last_date = dates[dates.len() - 1];
+    let mut max_days = 0_i64;
+    for_each_episode_bounds(drawdown, true, |start, _, end, _| {
+        let end_date = end.map_or(last_date, |ei| dates[ei]);
+        max_days = max_days.max((end_date - dates[start]).whole_days());
+    });
+    Ok(Some(max_days))
 }
 
 /// Root mean square of validated endpoint drawdowns; empty is undefined.

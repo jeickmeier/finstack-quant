@@ -119,9 +119,6 @@ export interface PanelTransformColumn {
  * Ordered result columns from a panel transform pipeline.
  */
 export interface PanelTransformResult {
-  /**
-   * Output columns in the same order as requested operations.
-   */
   columns: PanelTransformColumn[];
 }
 /**

@@ -146,6 +146,7 @@ fn build_config(n_levels: usize) -> CreditCalibrationConfig {
         use_returns_or_levels: PanelSpace::Returns,
         panel_frequency: finstack_quant_factor::credit::calibration::PanelFrequency::Monthly,
         bucket_weighting: finstack_quant_factor::credit::calibration::BucketWeighting::Equal,
+        correlation_repair: Default::default(),
     }
 }
 

@@ -170,3 +170,18 @@ test('summary numeric conversion leaves literal sentinel-like ticker text untouc
   );
   p.free();
 });
+
+test('analytics financial parameters reject booleans while preserving genuine boolean switches', () => {
+  assert.throws(() => analytics.sharpe([0.01, 0.02], false, 12));
+  assert.throws(() => analytics.sharpe([0.01, 0.02], 0, true));
+  assert.throws(() =>
+    analytics.constrainedLeastSquares([true, false], 1, [0.01, 0.02], [0.5, 0.5])
+  );
+  assert.throws(() => analytics.constrainedLeastSquares([1, 2], true, [0.01, 0.02], [0.5, 0.5]));
+  const p = complete();
+  assert.equal(p.meanReturn(true).length, 1);
+  assert.equal(p.volatility(false).length, 1);
+  assert.throws(() => p.sharpe(false));
+  assert.throws(() => p.rollingVolatility(0, true));
+  p.free();
+});

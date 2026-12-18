@@ -110,6 +110,11 @@ impl ForwardCurveBuilder {
 
     /// Supply strictly ordered knot points `(t, factor)` where `t >= 0` is the
     /// year fraction and `factor > 0` is the normalized projection factor.
+    ///
+    /// # Arguments
+    ///
+    /// * `pts` - Iterable sequence of `(t, factor)` curve knots in curve year
+    ///   fractions (`t >= 0.0`) and positive projection factors (`factor > 0.0`).
     pub fn knots<I>(mut self, pts: I) -> Self
     where
         I: IntoIterator<Item = (f64, f64)>,
@@ -119,24 +124,43 @@ impl ForwardCurveBuilder {
     }
 
     /// Select interpolation style for this curve.
+    ///
+    /// # Arguments
+    ///
+    /// * `style` - Interpolation method applied between adjacent curve knots.
     pub fn interp(mut self, style: InterpStyle) -> Self {
         self.style = Some(style);
         self
     }
 
     /// Set the extrapolation policy for out-of-bounds evaluation.
+    ///
+    /// # Arguments
+    ///
+    /// * `policy` - Extrapolation rule applied beyond the final knot pillar.
     pub fn extrapolation(mut self, policy: ExtrapolationPolicy) -> Self {
         self.extrapolation = Some(policy);
         self
     }
 
     /// Attach the typed calibration recipe used to bootstrap this curve.
+    ///
+    /// # Arguments
+    ///
+    /// * `calibration` - Typed calibration recipe describing the quotes and
+    ///   methodology used to construct the forward curve. Mutually exclusive
+    ///   with [`Self::short_rate_quotes`].
     pub fn rate_calibration(mut self, calibration: super::super::RateCalibrationRecipe) -> Self {
         self.rate_calibration = Some(calibration);
         self
     }
 
     /// Optionally attach the typed calibration recipe used to bootstrap this curve.
+    ///
+    /// # Arguments
+    ///
+    /// * `calibration` - Typed calibration recipe, or `None` to leave
+    ///   calibration provenance unset.
     pub fn rate_calibration_opt(
         mut self,
         calibration: Option<super::super::RateCalibrationRecipe>,
@@ -167,12 +191,20 @@ impl ForwardCurveBuilder {
     }
 
     /// Stamp an opaque FX policy on the curve.
+    ///
+    /// # Arguments
+    ///
+    /// * `policy` - Opaque FX policy label stamped onto the constructed curve metadata.
     pub fn fx_policy(mut self, policy: impl Into<String>) -> Self {
         self.fx_policy = Some(policy.into());
         self
     }
 
     /// Optionally stamp an FX policy. `None` leaves the field unset.
+    ///
+    /// # Arguments
+    ///
+    /// * `policy` - Optional FX policy label, or `None` to leave it unset.
     pub fn fx_policy_opt(mut self, policy: Option<String>) -> Self {
         self.fx_policy = policy;
         self

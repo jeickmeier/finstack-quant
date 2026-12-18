@@ -170,7 +170,7 @@ pub(super) fn run_peel(
                                 None
                             } else {
                                 gather_aligned_sparse(r_series, factor_series, &mut xs, &mut ys);
-                                if is_degenerate_regressor(&ys, &xs) {
+                                if is_degenerate_regressor(&ys, &xs)? {
                                     None
                                 } else {
                                     fill_loo_series(r_series, exclude_w, stats, &mut loo_series);
@@ -341,8 +341,8 @@ fn apply_shrinkage(rule: &BetaShrinkage, beta_fit: f64) -> f64 {
 ///
 /// A hierarchy level that does not refine its parent partition produces a
 /// bucket factor that is identically zero *in exact arithmetic* but carries
-/// float noise around `1e-15` in practice. `finstack_quant_analytics::beta`
-/// only rejects an *exactly* zero-variance regressor, so the OLS slope
+/// float noise around `1e-15` in practice. Core's `SimpleLinearFit` only
+/// rejects an *exactly* zero-variance regressor, so the OLS slope
 /// `Cov(y, x) / Var(x)` divides residual-scale noise by squared rounding
 /// noise and returns finite garbage on the order of `1e13`. Requiring
 /// `Var(x) > tol · Var(y)` rejects that case while keeping any regressor
@@ -384,54 +384,57 @@ fn gather_aligned_sparse(
     }
 }
 
-fn is_degenerate_regressor(ys: &[f64], xs: &[f64]) -> bool {
-    let n = xs.len();
-    if n < 2 {
-        return false;
+fn is_degenerate_regressor(ys: &[f64], xs: &[f64]) -> finstack_quant_core::Result<bool> {
+    if xs.len() < 2 {
+        return Ok(false);
     }
-    let nf = n as f64;
-    let mean_x = xs.iter().sum::<f64>() / nf;
-    let mean_y = ys.iter().sum::<f64>() / nf;
-    let var_x = xs.iter().map(|v| (v - mean_x).powi(2)).sum::<f64>();
-    let var_y = ys.iter().map(|v| (v - mean_y).powi(2)).sum::<f64>();
-    // Shared (n − 1) denominator cancels in the ratio test.
-    var_x <= DEGENERATE_REGRESSOR_REL_TOL * var_y
+    let Some(fit) = finstack_quant_core::math::stats::SimpleLinearFit::fit(xs, ys)? else {
+        return Ok(true);
+    };
+    Ok(fit.is_degenerate_regressor(DEGENERATE_REGRESSOR_REL_TOL))
 }
 
-/// Shared OLS core over aligned pairs: degenerate-regressor gate, then
-/// delegate to `finstack_quant_analytics::beta`.
+/// Shared OLS core over aligned pairs: 3-observation minimum and
+/// degenerate-regressor gate, then delegate to Core `SimpleLinearFit`.
 fn ols_slope_pairs(ys: &[f64], xs: &[f64]) -> finstack_quant_core::Result<Option<f64>> {
-    if is_degenerate_regressor(ys, xs) {
+    if xs.len() < 3 {
         return Ok(None);
     }
-    let result = finstack_quant_analytics::beta(ys, xs)?;
-    Ok((!result.beta.is_nan()).then_some(result.beta))
+    let Some(fit) = finstack_quant_core::math::stats::SimpleLinearFit::fit(xs, ys)? else {
+        return Ok(None);
+    };
+    if fit.is_degenerate_regressor(DEGENERATE_REGRESSOR_REL_TOL) {
+        return Ok(None);
+    }
+    fit.slope().map(Some)
 }
 
 /// R² and residual std on the through-origin peel residual `y − β x`.
 ///
-/// The OLS slope itself is the with-intercept estimator from
-/// `finstack_quant_analytics::beta`. Peel subtraction has no intercept, so
-/// diagnostics use `y − β x` (not `y − α − β x`). `residual_std` is a
-/// population std (`√(rss / n)`); calibration windows are required to be
-/// long enough (`min_history` default 24) that the bias is negligible.
+/// The OLS slope itself is the with-intercept estimator from Core
+/// `SimpleLinearFit`. Peel subtraction has no intercept, so diagnostics use
+/// `y − β x` (not `y − α − β x`). `residual_std` is a population std
+/// (`√(rss / n)`); calibration windows are required to be long enough
+/// (`min_history` default 24) that the bias is negligible.
 fn peel_fit_quality_from_pairs(ys: &[f64], xs: &[f64], beta: f64) -> Option<FitQuality> {
     let n = xs.len();
     if n < 3 {
         return None;
     }
-    let nf = n as f64;
-    let mean_y = ys.iter().sum::<f64>() / nf;
-    let mut tss = 0.0;
-    let mut rss = 0.0;
-    for i in 0..n {
-        let resid = ys[i] - beta * xs[i];
-        rss += resid * resid;
-        let dy = ys[i] - mean_y;
-        tss += dy * dy;
-    }
-    let r_squared = if tss > 0.0 { 1.0 - rss / tss } else { 0.0 };
-    let residual_std = (rss / nf).sqrt();
+    let rss_ssq = finstack_quant_core::math::summation::ScaledSumOfSquares::try_from_iter(
+        ys.iter().zip(xs).map(|(&y, &x)| y - beta * x),
+    )
+    .ok()?;
+    let residual_std = rss_ssq.rms().ok()?;
+    let cs_y = finstack_quant_core::math::stats::CenterScale::fit(ys).ok()?;
+    let r_squared = if cs_y.is_constant() {
+        0.0
+    } else if let Some(tss_rms) = cs_y.population_std().ok().flatten().filter(|&v| v > 0.0) {
+        let ratio = residual_std / tss_rms;
+        1.0 - ratio * ratio
+    } else {
+        0.0
+    };
     Some(FitQuality {
         r_squared,
         residual_std,

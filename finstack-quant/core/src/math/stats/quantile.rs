@@ -23,6 +23,31 @@ fn two_prod(a: f64, b: f64) -> (f64, f64) {
     (p, err)
 }
 
+/// Exact dyadic split `count * p = whole + frac_num / 2^frac_shift`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DyadicSplit {
+    /// Integer part `floor(count * p)`.
+    pub whole: usize,
+    /// Odd numerator of the fractional remainder (`0` when `count * p` is an integer).
+    pub frac_num: u128,
+    /// Binary exponent of the fractional denominator (`0` when `frac_num == 0`).
+    pub frac_shift: u32,
+}
+
+impl DyadicSplit {
+    /// Exact fractional remainder `frac_num / 2^frac_shift` as a [`BigRational`].
+    #[must_use]
+    pub fn fraction_rational(&self) -> BigRational {
+        dyadic_fraction_rational(self.frac_num, self.frac_shift)
+    }
+
+    /// Exact total `whole + frac_num / 2^frac_shift` as a [`BigRational`].
+    #[must_use]
+    pub fn mass_rational(&self) -> BigRational {
+        BigRational::from_integer(BigInt::from(self.whole)) + self.fraction_rational()
+    }
+}
+
 /// Exact dyadic decomposition of `count * p = whole + frac_num / 2^frac_shift`
 /// for `0 <= p <= 1` and `count <= 2^53`, computed without heap allocation.
 #[inline]
@@ -45,6 +70,39 @@ fn split_mass_dyadic(count: usize, p: f64) -> (usize, u128, u32) {
         let tz = rem.trailing_zeros();
         (whole, rem >> tz, shift - tz)
     }
+}
+
+/// Exact dyadic split of `count * p` using the supplied binary64 probability.
+///
+/// Preserves consequential near-integer boundary differences (for example,
+/// `10 * 0.9_f64 > 9`) without snapping to decimals or heap-allocating.
+///
+/// # Arguments
+///
+/// * `count` - Non-negative item or sample count at most `2^53`.
+/// * `p` - Finite probability in `[0.0, 1.0]` evaluated at its exact binary64 value.
+///
+/// # Errors
+///
+/// Returns [`crate::Error::Validation`] if `count` exceeds `2^53` or if `p` is
+/// non-finite or outside `[0.0, 1.0]`.
+pub fn split_dyadic_product(count: usize, p: f64) -> crate::Result<DyadicSplit> {
+    if count > MAX_EXACT_COUNT {
+        return Err(crate::Error::Validation(format!(
+            "Exact dyadic split count {count} exceeds limit {MAX_EXACT_COUNT}"
+        )));
+    }
+    if !p.is_finite() || !(0.0..=1.0).contains(&p) {
+        return Err(crate::Error::Validation(format!(
+            "Probability must be finite and in [0, 1], got {p}"
+        )));
+    }
+    let (whole, frac_num, frac_shift) = split_mass_dyadic(count, p);
+    Ok(DyadicSplit {
+        whole,
+        frac_num,
+        frac_shift,
+    })
 }
 
 fn dyadic_fraction_rational(frac_num: u128, frac_shift: u32) -> BigRational {
@@ -124,25 +182,53 @@ fn try_certified_tail_mean(
         (frac_num as f64) * pow2_normal(-(frac_shift as i32))?
     };
     let (mass_hi, mass_lo) = two_sum(whole_vals.len() as f64, f);
-    let mut sum_hi = 0.0_f64;
-    let mut sum_lo = 0.0_f64;
+    let mut s0 = 0.0_f64;
+    let mut e0 = 0.0_f64;
+    let mut s1 = 0.0_f64;
+    let mut e1 = 0.0_f64;
     let mut abs_sum = 0.0_f64;
-    for &v in whole_vals {
-        abs_sum += v.abs();
-        let (s, e) = two_sum(sum_hi, v);
-        sum_hi = s;
-        sum_lo += e;
+    let mut chunks = whole_vals.chunks_exact(2);
+    for pair in &mut chunks {
+        let a = pair[0];
+        let b = pair[1];
+        abs_sum += a.abs() + b.abs();
+        let (ns0, ne0) = two_sum(s0, a);
+        s0 = ns0;
+        e0 += ne0;
+        let (ns1, ne1) = two_sum(s1, b);
+        s1 = ns1;
+        e1 += ne1;
     }
-    if let Some(ex) = extra
+    for &v in chunks.remainder() {
+        abs_sum += v.abs();
+        let (ns0, ne0) = two_sum(s0, v);
+        s0 = ns0;
+        e0 += ne0;
+    }
+    let (sum_hi, sum_e) = two_sum(s0, s1);
+    let sum_lo = e0 + e1 + sum_e;
+    let (sum_hi, sum_lo) = if let Some(ex) = extra
         && f != 0.0
     {
         let (p_hi, p_lo) = two_prod(ex, f);
         abs_sum += p_hi.abs();
         let (s, e) = two_sum(sum_hi, p_hi);
-        sum_hi = s;
-        sum_lo += e + p_lo;
-    }
-    let (sum_hi, sum_lo) = two_sum(sum_hi, sum_lo);
+        two_sum(s, sum_lo + e + p_lo)
+    } else {
+        two_sum(sum_hi, sum_lo)
+    };
+    finish_certified_tail_mean(sum_hi, sum_lo, abs_sum, mass_hi, mass_lo, whole_vals.len())
+}
+
+#[inline]
+fn finish_certified_tail_mean(
+    sum_hi: f64,
+    sum_lo: f64,
+    abs_sum: f64,
+    mass_hi: f64,
+    mass_lo: f64,
+    len: usize,
+) -> Option<f64> {
     if !sum_hi.is_finite() || !sum_lo.is_finite() || !abs_sum.is_finite() || sum_hi == 0.0 {
         return None;
     }
@@ -156,7 +242,7 @@ fn try_certified_tail_mean(
     if !q_lo.is_finite() {
         return None;
     }
-    let n_f = (whole_vals.len() as f64) + 16.0;
+    let n_f = (len as f64) + 16.0;
     let err = n_f * (f64::EPSILON * f64::EPSILON) * (abs_sum / mass_hi + q_hi.abs()) * 8.0
         + 4.0 * f64::EPSILON * q_lo.abs();
     if !err.is_finite() {
@@ -171,6 +257,39 @@ fn try_certified_tail_mean(
     }
 }
 
+fn sample_tail_pivot(values: &[f64], target_k: usize) -> f64 {
+    const SAMPLE_LEN: usize = 256;
+    let n = values.len();
+    let step = n / SAMPLE_LEN;
+    let mut sample = [0.0_f64; SAMPLE_LEN];
+    let mut idx = 0usize;
+    for slot in &mut sample {
+        *slot = values[idx];
+        idx += step;
+    }
+    let rank = ((target_k * SAMPLE_LEN) / n + 8).min(SAMPLE_LEN - 1);
+    sample.select_nth_unstable_by(rank, f64::total_cmp);
+    sample[rank]
+}
+
+fn collect_tail_prefix(values: &[f64], need_index: usize) -> Vec<f64> {
+    let n = values.len();
+    if n >= 512 && need_index.saturating_mul(5) <= n {
+        let pivot = sample_tail_pivot(values, need_index);
+        let cap = (need_index + (n >> 5) + 32).min(n);
+        let mut buf = Vec::with_capacity(cap);
+        for &v in values {
+            if v <= pivot {
+                buf.push(v);
+            }
+        }
+        if buf.len() > need_index {
+            return buf;
+        }
+    }
+    values.to_vec()
+}
+
 fn tail_mean_from_parts(
     whole_vals: &[f64],
     extra: Option<f64>,
@@ -178,10 +297,12 @@ fn tail_mean_from_parts(
     frac_shift: u32,
 ) -> crate::Result<f64> {
     if let Some(val) = try_certified_tail_mean(whole_vals, extra, frac_num, frac_shift) {
-        return Ok(val);
+        return Ok(normalize_zero(val));
     }
     let boundary = extra.map(|x| (x, frac_num, frac_shift));
-    rational_to_f64(&dyadic_mean(whole_vals, boundary))
+    Ok(normalize_zero(rational_to_f64(&dyadic_mean(
+        whole_vals, boundary,
+    ))?))
 }
 
 fn quantile_validated(data: &mut [f64], p: f64) -> crate::Result<Option<f64>> {
@@ -256,6 +377,61 @@ pub fn quantile(data: &mut [f64], p: f64) -> crate::Result<Option<f64>> {
     quantile_validated(data, p)
 }
 
+/// Empirical R-7 quantile of non-empty or empty unsorted observations without mutating `data`.
+///
+/// Uses tail-prefix selection on large lower-tail queries to avoid copying
+/// irrelevant upper observations, matching [`quantile`] bit-for-bit while
+/// preserving the caller's slice.
+///
+/// # Arguments
+///
+/// * `data` - Finite observations in any order; the slice is not mutated.
+/// * `p` - Quantile probability in `[0.0, 1.0]` (R-7 / NumPy linear convention).
+///
+/// # Errors
+///
+/// * Returns [`crate::Error::Validation`] if `p` is non-finite or outside
+///   `[0.0, 1.0]`, or if `data.len()` exceeds `2^53`.
+/// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+///   when any observation in `data` is `NaN` or infinite.
+/// * Returns [`crate::Error::Internal`] when a nonzero interpolated quantile
+///   underflows or overflows binary64 range.
+pub fn quantile_copy(data: &[f64], p: f64) -> crate::Result<Option<f64>> {
+    if !p.is_finite() || !(0.0..=1.0).contains(&p) {
+        return Err(crate::Error::Validation(format!(
+            "Quantile probability must be finite and in [0, 1], got {p}"
+        )));
+    }
+    validate_finite_slice(data)?;
+    if data.is_empty() {
+        return Ok(None);
+    }
+    if data.len() == 1 {
+        return Ok(Some(normalize_zero(data[0])));
+    }
+    let (lo, frac_num, frac_shift) = split_mass_dyadic(data.len() - 1, p);
+    let hi = if frac_num == 0 { lo } else { lo + 1 };
+    let mut scratch = collect_tail_prefix(data, hi);
+    scratch.select_nth_unstable_by(lo, f64::total_cmp);
+    let v_lo = scratch[lo];
+    if frac_num == 0 {
+        return Ok(Some(normalize_zero(v_lo)));
+    }
+    let v_hi = scratch[lo + 1..]
+        .iter()
+        .copied()
+        .min_by(f64::total_cmp)
+        .ok_or_else(|| crate::Error::Internal("missing upper bracket in quantile_copy".into()))?;
+    if exact_f64_eq(v_lo, v_hi) {
+        return Ok(Some(normalize_zero(v_lo)));
+    }
+    let val = match try_certified_interpolate_r7(v_lo, v_hi, frac_num, frac_shift) {
+        Some(v) => v,
+        None => exact_interpolate_r7_f64(v_lo, v_hi, frac_num, frac_shift)?,
+    };
+    Ok(Some(normalize_zero(val)))
+}
+
 /// Empirical R-7 quantile of data that is already sorted ascending.
 ///
 /// Same estimator as [`quantile`] (`h = (n - 1) · p`, linear interpolation
@@ -306,20 +482,331 @@ pub fn quantile_sorted(sorted: &[f64], p: f64) -> crate::Result<Option<f64>> {
     if sorted.is_empty() {
         return Ok(None);
     }
+    Ok(Some(quantile_sorted_unchecked(sorted, p)?))
+}
+
+fn quantile_sorted_unchecked(sorted: &[f64], p: f64) -> crate::Result<f64> {
     let (lo, frac_num, frac_shift) = split_mass_dyadic(sorted.len() - 1, p);
     let v_lo = sorted[lo];
     if frac_num == 0 {
-        return Ok(Some(normalize_zero(v_lo)));
+        return Ok(normalize_zero(v_lo));
     }
     let v_hi = sorted[lo + 1];
     if exact_f64_eq(v_lo, v_hi) {
-        return Ok(Some(normalize_zero(v_lo)));
+        return Ok(normalize_zero(v_lo));
     }
     let val = match try_certified_interpolate_r7(v_lo, v_hi, frac_num, frac_shift) {
         Some(v) => v,
         None => exact_interpolate_r7_f64(v_lo, v_hi, frac_num, frac_shift)?,
     };
-    Ok(Some(normalize_zero(val)))
+    Ok(normalize_zero(val))
+}
+
+/// Multiple R-7 quantiles on an already-sorted sample, validated once.
+///
+/// Validates all probabilities in `probabilities` and the finite ascending
+/// ordering of `sorted` once, returning `Ok(None)` when `sorted` is empty.
+///
+/// # Arguments
+///
+/// * `sorted` - Finite observations sorted in non-decreasing order.
+/// * `probabilities` - Quantile probabilities in `[0.0, 1.0]`.
+///
+/// # Errors
+///
+/// * Returns [`crate::Error::Validation`] if any probability is non-finite or
+///   outside `[0.0, 1.0]`, if `sorted` is not non-decreasing, or if
+///   `sorted.len()` exceeds `2^53`.
+/// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+///   when any observation in `sorted` is `NaN` or infinite.
+/// * Returns [`crate::Error::Internal`] when any nonzero requested quantile
+///   overflows or underflows binary64 range.
+pub fn quantiles_sorted(sorted: &[f64], probabilities: &[f64]) -> crate::Result<Option<Vec<f64>>> {
+    for &p in probabilities {
+        if !p.is_finite() || !(0.0..=1.0).contains(&p) {
+            return Err(crate::Error::Validation(format!(
+                "Quantile probability must be finite and in [0, 1], got {p}"
+            )));
+        }
+    }
+    validate_finite_slice(sorted)?;
+    if sorted.windows(2).any(|pair| pair[0] > pair[1]) {
+        return Err(crate::Error::Validation(
+            "quantiles_sorted requires observations in non-decreasing order".into(),
+        ));
+    }
+    if sorted.is_empty() {
+        return Ok(None);
+    }
+    let mut out = Vec::with_capacity(probabilities.len());
+    for &p in probabilities {
+        out.push(quantile_sorted_unchecked(sorted, p)?);
+    }
+    Ok(Some(out))
+}
+
+/// Lower and upper R-7 quantiles for an already sorted sample, validated once.
+///
+/// Returns `Ok(None)` when `sorted` is empty.
+///
+/// # Arguments
+///
+/// * `sorted` - Finite observations sorted in non-decreasing order.
+/// * `lower` - Lower quantile probability in `[0.0, 1.0]`.
+/// * `upper` - Upper quantile probability in `[lower, 1.0]`.
+///
+/// # Errors
+///
+/// * Returns [`crate::Error::Validation`] if probabilities are invalid or out of
+///   order, if `sorted` is not non-decreasing, or if `sorted.len()` exceeds
+///   `2^53`.
+/// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+///   when any observation in `sorted` is `NaN` or infinite.
+/// * Returns [`crate::Error::Internal`] when an interpolated endpoint overflows
+///   or underflows binary64 range.
+pub fn quantile_bounds_sorted(
+    sorted: &[f64],
+    lower: f64,
+    upper: f64,
+) -> crate::Result<Option<(f64, f64)>> {
+    if !lower.is_finite()
+        || !upper.is_finite()
+        || !(0.0..=1.0).contains(&lower)
+        || !(0.0..=1.0).contains(&upper)
+        || lower > upper
+    {
+        return Err(crate::Error::Validation(format!(
+            "Quantile bounds require finite 0 <= lower <= upper <= 1, got [{lower}, {upper}]"
+        )));
+    }
+    validate_finite_slice(sorted)?;
+    if sorted.windows(2).any(|pair| pair[0] > pair[1]) {
+        return Err(crate::Error::Validation(
+            "quantile_bounds_sorted requires observations in non-decreasing order".into(),
+        ));
+    }
+    if sorted.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some((
+        quantile_sorted_unchecked(sorted, lower)?,
+        quantile_sorted_unchecked(sorted, upper)?,
+    )))
+}
+
+/// Shifted, power-of-two scaled median and median absolute deviation (MAD).
+///
+/// Preserves the exact R-7 sample median in original units while evaluating
+/// deviations and threshold comparisons in power-of-two scaled coordinates so
+/// extreme magnitudes do not overflow or underflow. Distinguishes genuinely
+/// constant samples (`is_constant == true`) from varying zero-MAD samples
+/// (`mad == 0.0 && !is_constant`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScaledMedianMad {
+    median: f64,
+    is_constant: bool,
+    exp: i32,
+    mad_scaled: f64,
+}
+
+impl ScaledMedianMad {
+    fn scaled_abs_dev(&self, value: f64) -> f64 {
+        let diff = value - self.median;
+        if diff.is_finite() {
+            super::ldexp(diff.abs(), -self.exp)
+        } else {
+            (super::ldexp(value, -self.exp) - super::ldexp(self.median, -self.exp)).abs()
+        }
+    }
+
+    fn scaled_signed_dev(&self, value: f64) -> f64 {
+        let diff = value - self.median;
+        if diff.is_finite() {
+            super::ldexp(diff, -self.exp)
+        } else {
+            super::ldexp(value, -self.exp) - super::ldexp(self.median, -self.exp)
+        }
+    }
+
+    /// Exact R-7 sample median in original input units.
+    #[must_use]
+    pub const fn median(&self) -> f64 {
+        self.median
+    }
+
+    /// Whether every observation in the fitted sample was identical.
+    #[must_use]
+    pub const fn is_constant(&self) -> bool {
+        self.is_constant
+    }
+
+    /// Median absolute deviation `median(|x_i - median|)` in input units.
+    ///
+    /// # Errors
+    ///
+    /// * Returns [`crate::Error::Internal`] if rescaling a nonzero MAD overflows
+    ///   or underflows out of finite positive binary64 range.
+    pub fn mad(&self) -> crate::Result<f64> {
+        if self.mad_scaled == 0.0 {
+            return Ok(0.0);
+        }
+        let val = super::ldexp(self.mad_scaled, self.exp);
+        if !val.is_finite() || val == 0.0 {
+            return Err(crate::Error::Internal(
+                "MAD overflowed or underflowed finite binary64 range".into(),
+            ));
+        }
+        Ok(val)
+    }
+
+    /// Compute `(value - median) / mad` in scaled coordinates.
+    ///
+    /// Returns `Ok(Some(0.0))` for constant samples, `Ok(None)` when the
+    /// sample varies yet has zero MAD (`[0, 0, 1]`), and `Ok(Some(ratio))`
+    /// otherwise. Multiply by `0.6744897501960817` (`Phi^{-1}(0.75)`) for the
+    /// standard-normal-consistent robust z-score.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - Finite observation to standardize against this median and MAD.
+    ///
+    /// # Errors
+    ///
+    /// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+    ///   when `value` is `NaN` or infinite.
+    /// * Returns [`crate::Error::Internal`] if the ratio overflows binary64 range.
+    pub fn standardized_deviation(&self, value: f64) -> crate::Result<Option<f64>> {
+        if !value.is_finite() {
+            return Err(crate::InputError::NonFiniteValue {
+                kind: crate::NonFiniteKind::classify(value),
+            }
+            .into());
+        }
+        if self.is_constant {
+            return Ok(Some(0.0));
+        }
+        if self.mad_scaled <= 0.0 {
+            return Ok(None);
+        }
+        let ratio = self.scaled_signed_dev(value) / self.mad_scaled;
+        if !ratio.is_finite() {
+            return Err(crate::Error::Internal(
+                "MAD standardized deviation overflowed finite binary64 range".into(),
+            ));
+        }
+        Ok(Some(normalize_zero(ratio)))
+    }
+
+    /// Return `true` when `|value - median| > multiplier * mad` strictly in
+    /// scaled coordinates.
+    ///
+    /// Equality returns `false`. When the sample is varying with zero MAD, any
+    /// `value != median` satisfies `|value - median| > 0` and returns `true`;
+    /// constant samples always return `false`.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - Finite candidate value tested against the robust band.
+    /// * `multiplier` - Finite nonnegative threshold factor on scaled MAD (for
+    ///   Hampel filtering, `threshold * 1.482602218505602`).
+    ///
+    /// # Errors
+    ///
+    /// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+    ///   when `value` is `NaN` or infinite.
+    /// * Returns [`crate::Error::Validation`] when `multiplier` is non-finite or
+    ///   negative.
+    pub fn exceeds_scaled_threshold(&self, value: f64, multiplier: f64) -> crate::Result<bool> {
+        if !value.is_finite() {
+            return Err(crate::InputError::NonFiniteValue {
+                kind: crate::NonFiniteKind::classify(value),
+            }
+            .into());
+        }
+        if !multiplier.is_finite() || multiplier < 0.0 {
+            return Err(crate::Error::Validation(format!(
+                "MAD threshold multiplier must be finite and nonnegative, got {multiplier}"
+            )));
+        }
+        if self.is_constant {
+            return Ok(false);
+        }
+        let dev_scaled = self.scaled_abs_dev(value);
+        if self.mad_scaled == 0.0 {
+            return Ok(dev_scaled > 0.0);
+        }
+        let limit = multiplier * self.mad_scaled;
+        if limit.is_infinite() {
+            return Ok(false);
+        }
+        Ok(dev_scaled > limit)
+    }
+}
+
+/// Fit shifted, power-of-two scaled median and MAD for finite observations.
+///
+/// Returns `Ok(None)` when `values` is empty.
+///
+/// # Arguments
+///
+/// * `values` - Finite sample observations; the input slice is not mutated.
+///
+/// # Errors
+///
+/// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+///   when any observation in `values` is `NaN` or infinite.
+/// * Returns [`crate::Error::Validation`] if `values.len()` exceeds `2^53`.
+/// * Returns [`crate::Error::Internal`] if median or MAD computation overflows
+///   or underflows out of representable range.
+pub fn scaled_median_mad(values: &[f64]) -> crate::Result<Option<ScaledMedianMad>> {
+    validate_finite_slice(values)?;
+    if values.is_empty() {
+        return Ok(None);
+    }
+    let mut sorted = values.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let n = sorted.len();
+    let median = quantile_sorted_unchecked(&sorted, 0.5)?;
+    let is_constant = exact_f64_eq(sorted[0], sorted[n - 1]);
+    if is_constant {
+        return Ok(Some(ScaledMedianMad {
+            median,
+            is_constant: true,
+            exp: 0,
+            mad_scaled: 0.0,
+        }));
+    }
+    let hi_diff = sorted[n - 1] - median;
+    let lo_diff = median - sorted[0];
+    let (exp, mut deviations) = if hi_diff.is_finite() && lo_diff.is_finite() {
+        let max_dev = hi_diff.abs().max(lo_diff.abs());
+        let exp = if max_dev == 0.0 {
+            0
+        } else {
+            super::frexp_exp(max_dev)
+        };
+        let devs: Vec<f64> = sorted
+            .iter()
+            .map(|&x| super::ldexp((x - median).abs(), -exp))
+            .collect();
+        (exp, devs)
+    } else {
+        let exp = 1024_i32;
+        let med_s = super::ldexp(median, -exp);
+        let devs: Vec<f64> = sorted
+            .iter()
+            .map(|&x| (super::ldexp(x, -exp) - med_s).abs())
+            .collect();
+        (exp, devs)
+    };
+    deviations.sort_by(f64::total_cmp);
+    let mad_scaled = quantile_sorted_unchecked(&deviations, 0.5)?;
+    Ok(Some(ScaledMedianMad {
+        median,
+        is_constant: false,
+        exp,
+        mad_scaled,
+    }))
 }
 
 /// Sample median (R-7 0.5-quantile) over finite observations.
@@ -433,9 +920,10 @@ pub fn expected_shortfall(data: &[f64], confidence: f64) -> crate::Result<f64> {
                 min_val = v;
             }
         }
-        return Ok(min_val);
+        return Ok(normalize_zero(min_val));
     }
-    let mut scratch = data.to_vec();
+    let need_index = if frac_num != 0 { whole } else { whole - 1 };
+    let mut scratch = collect_tail_prefix(data, need_index);
     let extra = if frac_num != 0 {
         scratch.select_nth_unstable_by(whole, f64::total_cmp);
         Some(scratch[whole])
@@ -446,6 +934,49 @@ pub fn expected_shortfall(data: &[f64], confidence: f64) -> crate::Result<f64> {
         None
     };
     tail_mean_from_parts(&scratch[..whole], extra, frac_num, frac_shift)
+}
+
+fn empirical_tail_mean_unchecked(sorted: &[f64], p: f64) -> crate::Result<f64> {
+    let (whole, frac_num, frac_shift) = split_mass_dyadic(sorted.len(), p);
+    if whole == 0 {
+        return Ok(normalize_zero(sorted[0]));
+    }
+    let extra = (frac_num != 0).then(|| sorted[whole]);
+    tail_mean_from_parts(&sorted[..whole], extra, frac_num, frac_shift)
+}
+
+/// Pair of R-7 quantile and fractional empirical lower-tail mean at `p`.
+///
+/// Validates `sorted` and `p` once, evaluates the R-7 quantile at rank
+/// `(sorted.len() - 1) * p` and the empirical mean of the lowest `p` mass,
+/// and checks `tail_mean <= quantile` before returning.
+///
+/// # Arguments
+///
+/// * `sorted` - Nonempty finite observations in ascending order.
+/// * `p` - Lower-tail probability strictly in `(0, 1]`.
+///
+/// # Errors
+///
+/// * Returns [`crate::Error::Validation`] if `sorted` is empty, non-finite, or
+///   not sorted ascending, or if `p` is outside `(0, 1]`.
+/// * Returns [`crate::Error::Internal`] if either requested estimate overflows
+///   or underflows binary64 range or if `tail_mean > quantile`.
+pub fn quantile_and_tail_mean_sorted(sorted: &[f64], p: f64) -> crate::Result<(f64, f64)> {
+    validate_sorted_sample(sorted)?;
+    if !(p > 0.0 && p <= 1.0) {
+        return Err(crate::Error::Validation(
+            "Empirical tail probability must be in (0, 1]".into(),
+        ));
+    }
+    let q = quantile_sorted_unchecked(sorted, p)?;
+    let tail_mean = empirical_tail_mean_unchecked(sorted, p)?;
+    if tail_mean > q {
+        return Err(crate::Error::Internal(
+            "Empirical tail mean exceeds paired R-7 quantile".into(),
+        ));
+    }
+    Ok((q, tail_mean))
 }
 
 /// Mean of exactly the lowest `p` mass of an equal-weight empirical sample.
@@ -487,12 +1018,7 @@ pub fn empirical_tail_mean(sorted: &[f64], p: f64) -> crate::Result<f64> {
             "Empirical tail probability must be in (0, 1]".into(),
         ));
     }
-    let (whole, frac_num, frac_shift) = split_mass_dyadic(sorted.len(), p);
-    if whole == 0 {
-        return Ok(sorted[0]);
-    }
-    let extra = (frac_num != 0).then(|| sorted[whole]);
-    tail_mean_from_parts(&sorted[..whole], extra, frac_num, frac_shift)
+    empirical_tail_mean_unchecked(sorted, p)
 }
 
 /// Mean of exactly the highest `p` mass of an equal-weight empirical sample.

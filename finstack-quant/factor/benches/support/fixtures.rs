@@ -216,6 +216,7 @@ impl CreditBook {
             use_returns_or_levels: PanelSpace::Returns,
             panel_frequency: PanelFrequency::Monthly,
             bucket_weighting: BucketWeighting::Equal,
+            correlation_repair: Default::default(),
         };
 
         Self {

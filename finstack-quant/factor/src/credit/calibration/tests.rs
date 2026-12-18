@@ -4,134 +4,102 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::types::IssuerId;
 
 use super::config::{
-    BetaShrinkage, BucketSizeThresholds, BucketWeighting, CovarianceStrategy,
-    CreditCalibrationConfig, PanelFrequency, PanelSpace, VolModelChoice,
+    BetaShrinkage, BucketSizeThresholds, BucketWeighting, CorrelationRepairConfig,
+    CovarianceStrategy, CreditCalibrationConfig, PanelFrequency, PanelSpace, VolModelChoice,
 };
 use super::inputs::HistoryPanel;
 use super::statistics::{
-    ewma_variance, factor_variances, ledoit_wolf_cov_and_corr, sample_correlation_flat,
+    AlignedFactorChanges, ewma_variance_annualized, factor_variances, ledoit_wolf_cov,
+    sample_variance_annualized,
 };
 use super::validation::validate_calibration_config;
+use crate::FactorCovarianceMatrix;
 use crate::FactorId;
-use crate::credit::hierarchy::{CreditHierarchySpec, IssuerBetaPolicy};
+use crate::credit::hierarchy::{CreditHierarchySpec, FactorCorrelationMatrix, IssuerBetaPolicy};
 
-/// Audit item #5: on a sparse panel the pairwise-overlap mean differs from
-/// each factor's marginal mean. Demeaning the covariance with the marginal
-/// mean (the previous behavior) is not a Pearson correlation; a perfectly
-/// co-moving pair on the overlap window must come back as ρ = +1.
 #[test]
-fn sample_correlation_uses_pairwise_overlap_mean_on_sparse_panel() {
-    // Factor A: observed on dates 0..4. Factor B: observed on dates 2..4.
-    // On the overlap (dates 2,3) the two move identically, so the true
-    // pairwise correlation is exactly +1. A's marginal mean (over 4 obs)
-    // is far from its overlap mean (over 2 obs) — the bug would produce a
-    // biased value, possibly even > 1 before the clamp.
+fn aligned_factor_changes_rejects_incomplete_or_short_panels() {
     let a = FactorId::new("credit::generic");
     let b = FactorId::new("credit::bucket::A");
-    let mut returns: BTreeMap<FactorId, Vec<Option<f64>>> = BTreeMap::new();
-    returns.insert(
-        a.clone(),
-        vec![Some(-5.0), Some(-4.0), Some(1.0), Some(2.0)],
-    );
-    returns.insert(b.clone(), vec![None, None, Some(1.0), Some(2.0)]);
+    let order = vec![a.clone(), b.clone()];
 
-    let order = vec![a, b];
-    let rho = sample_correlation_flat(&order, &returns).unwrap();
-
-    // 2x2 flat row-major: [aa, ab, ba, bb].
-    assert_eq!(rho.len(), 4);
-    assert!((rho[0] - 1.0).abs() < 1e-12, "diagonal must be 1.0");
-    assert!((rho[3] - 1.0).abs() < 1e-12, "diagonal must be 1.0");
+    // Missing observation at index 1 must fail.
+    let mut incomplete: BTreeMap<FactorId, Vec<Option<f64>>> = BTreeMap::new();
+    incomplete.insert(a.clone(), vec![Some(1.0), Some(2.0)]);
+    incomplete.insert(b.clone(), vec![Some(1.0), None]);
     assert!(
-        (rho[1] - 1.0).abs() < 1e-9,
-        "perfectly co-moving overlap must give correlation +1, got {}",
-        rho[1]
+        AlignedFactorChanges::from_factor_returns(&order, &incomplete).is_err(),
+        "incomplete panel must be rejected"
     );
+
+    // Fewer than 2 aligned changes must fail.
+    let mut too_short: BTreeMap<FactorId, Vec<Option<f64>>> = BTreeMap::new();
+    too_short.insert(a, vec![Some(1.0)]);
+    too_short.insert(b, vec![Some(2.0)]);
     assert!(
-        (rho[1] - rho[2]).abs() < 1e-15,
-        "correlation matrix must be symmetric"
+        AlignedFactorChanges::from_factor_returns(&order, &too_short).is_err(),
+        "single change row must be rejected"
     );
 }
 
-/// A perfectly anti-correlated overlap must give ρ = −1 regardless of the
-/// (different) marginal means.
-#[test]
-fn sample_correlation_handles_anti_correlated_overlap() {
-    let a = FactorId::new("credit::generic");
-    let b = FactorId::new("credit::bucket::A");
-    let mut returns: BTreeMap<FactorId, Vec<Option<f64>>> = BTreeMap::new();
-    returns.insert(a.clone(), vec![Some(10.0), Some(1.0), Some(2.0), Some(3.0)]);
-    returns.insert(b.clone(), vec![None, Some(-1.0), Some(-2.0), Some(-3.0)]);
-
-    let order = vec![a, b];
-    let rho = sample_correlation_flat(&order, &returns).unwrap();
-    assert!(
-        (rho[1] - (-1.0)).abs() < 1e-9,
-        "perfectly anti-correlated overlap must give -1, got {}",
-        rho[1]
-    );
-}
-
-/// Audit item #12: `factor_variances` must use the unbiased (`n − 1`)
-/// sample-variance estimator, not population (`÷ n`).
 #[test]
 fn factor_variances_use_unbiased_n_minus_one_estimator() {
-    // Series {0, 2}: mean 1, Σ(dev²) = 1 + 1 = 2.
-    //   population variance = 2/2 = 1.0
-    //   unbiased  variance  = 2/1 = 2.0
-    let fid = FactorId::new("credit::generic");
+    let a = FactorId::new("credit::generic");
+    let b = FactorId::new("credit::bucket::const");
+    let order = vec![a.clone(), b.clone()];
     let mut returns: BTreeMap<FactorId, Vec<Option<f64>>> = BTreeMap::new();
-    returns.insert(fid.clone(), vec![Some(0.0), Some(2.0)]);
+    returns.insert(a.clone(), vec![Some(0.0), Some(2.0)]);
+    // Constant +2 bp changes -> zero demeaned sample variance.
+    returns.insert(b, vec![Some(2.0), Some(2.0)]);
+    let aligned = AlignedFactorChanges::from_factor_returns(&order, &returns).unwrap();
 
-    let out = factor_variances(&returns, VolModelChoice::Sample, 1.0);
-    let var = *out.get(&fid).expect("variance present");
+    let out = factor_variances(&aligned, VolModelChoice::Sample, 1.0).unwrap();
+    let var_a = *out.get(&a).expect("variance present");
     assert!(
-        (var - 2.0).abs() < 1e-12,
-        "expected unbiased variance 2.0 (n-1), got {var}"
+        (var_a - 2.0).abs() < 1e-12,
+        "expected unbiased variance 2.0 (n-1), got {var_a}"
     );
+    let annual_b = sample_variance_annualized(&[2.0, 2.0], 12.0).unwrap();
+    assert_eq!(annual_b, 0.0);
 }
 
 /// RiskMetrics finite-window EWMA (Longerstaey & Spencer 1996, §5.2),
 /// zero-mean convention, normalized weights w_t ∝ λ^{T−1−t}.
-///
-/// λ = 0.5, returns (oldest → newest) [2, 1]:
-///   raw weights (1−λ)·λ^{T−1−t} = [0.25, 0.5], sum = 1 − λ² = 0.75
-///   normalized  = [1/3, 2/3]
-///   σ² = (1/3)·4 + (2/3)·1 = 2.0
 #[test]
-fn ewma_variance_matches_hand_worked_recursion() {
-    let series = vec![Some(2.0), Some(1.0)];
-    let var = ewma_variance(&series, 0.5, 1.0);
+fn ewma_variance_matches_hand_worked_recursion_and_near_one_decay() {
+    // λ = 0.5, [2, 1] -> (1/3)*4 + (2/3)*1 = 2.0
+    let var = ewma_variance_annualized(&[2.0, 1.0], 0.5, 1.0).unwrap();
     assert!((var - 2.0).abs() < 1e-12, "expected 2.0, got {var}");
-}
 
-/// Sparse entries are skipped; annualization multiplies the per-period
-/// variance. Same data as above with a gap and ×12 → 24.0.
-#[test]
-fn ewma_variance_skips_missing_observations_and_annualizes() {
-    let series = vec![Some(2.0), None, Some(1.0)];
-    let var = ewma_variance(&series, 0.5, 12.0);
-    assert!((var - 24.0).abs() < 1e-12, "expected 24.0, got {var}");
-}
+    // λ = 0.5, [1, 1, 3] -> (0.125 + 0.25 + 4.5)/0.875 = 39/7
+    let var_recent = ewma_variance_annualized(&[1.0, 1.0, 3.0], 0.5, 1.0).unwrap();
+    assert!(
+        (var_recent - 39.0 / 7.0).abs() < 1e-12,
+        "expected 39/7, got {var_recent}"
+    );
 
-/// λ = 0.5, returns [1, 1, 3]:
-///   raw weights = [0.125, 0.25, 0.5], sum = 1 − 0.5³ = 0.875
-///   σ² = (0.125·1 + 0.25·1 + 0.5·9)/0.875 = 4.875/0.875 = 39/7
-/// Recency weighting must overweight the large final move relative to the
-/// equally-weighted mean of squares (11/3).
-#[test]
-fn ewma_variance_weights_recent_observations() {
-    let series = vec![Some(1.0), Some(1.0), Some(3.0)];
-    let var = ewma_variance(&series, 0.5, 1.0);
-    assert!((var - 39.0 / 7.0).abs() < 1e-12, "expected 39/7, got {var}");
-}
+    // Two monthly +2 bp changes -> zero-mean second moment 4 bp² * 12 = 48 bp²
+    let two_const = ewma_variance_annualized(&[2.0, 2.0], 0.94, 12.0).unwrap();
+    assert!(
+        (two_const - 48.0).abs() < 1e-12,
+        "expected 48.0, got {two_const}"
+    );
 
-/// Fewer than 2 valid observations → 0.0 (same fallback as
-/// `factor_variances`).
-#[test]
-fn ewma_variance_insufficient_history_is_zero() {
-    assert_eq!(ewma_variance(&[Some(5.0)], 0.94, 12.0), 0.0);
-    assert_eq!(ewma_variance(&[None, None], 0.94, 12.0), 0.0);
+    // Near-one decay remains numerically stable (converges to equal-weighted r²).
+    let near_one = ewma_variance_annualized(&[1.0, 3.0], 1.0 - 1e-15, 1.0).unwrap();
+    assert!(
+        (near_one - 5.0).abs() < 1e-10,
+        "expected equal-weight mean square 5.0 near λ=1, got {near_one}"
+    );
+
+    // Exact zero changes produce exact zero EWMA variance.
+    assert_eq!(
+        ewma_variance_annualized(&[0.0, 0.0], 0.94, 12.0).unwrap(),
+        0.0
+    );
+
+    // Single change fails cleanly rather than returning 0.0.
+    assert!(ewma_variance_annualized(&[5.0], 0.94, 12.0).is_err());
 }
 
 /// Golden Ledoit-Wolf adapter test — same panel as the hand-worked example
@@ -154,41 +122,88 @@ fn ledoit_wolf_adapter_matches_hand_worked_example() {
         vec![Some(1.0), Some(-1.0), Some(-2.0), Some(2.0)],
     );
     let order = vec![a, b];
+    let aligned = AlignedFactorChanges::from_factor_returns(&order, &returns).unwrap();
 
-    let (corr, cov) = ledoit_wolf_cov_and_corr(&order, &returns, 12.0).expect("dense panel");
-
-    // Row-major flat covariance [aa, ab, ba, bb].
+    let (delta, cov) = ledoit_wolf_cov(&aligned, 12.0).expect("dense panel");
+    assert!(
+        (delta - 17.0 / 18.0).abs() < 1e-12,
+        "shrinkage intensity = {delta}"
+    );
     assert!((cov[0] - 30.0).abs() < 1e-12, "cov[0] = {}", cov[0]);
     assert!((cov[3] - 30.0).abs() < 1e-12, "cov[3] = {}", cov[3]);
     assert!((cov[1] - (-1.0)).abs() < 1e-12, "cov[1] = {}", cov[1]);
     assert!((cov[2] - (-1.0)).abs() < 1e-12, "cov[2] = {}", cov[2]);
 
-    assert!((corr[0][0] - 1.0).abs() < 1e-15);
-    assert!((corr[1][1] - 1.0).abs() < 1e-15);
+    let cov_mat = FactorCovarianceMatrix::new(order, cov).unwrap();
+    let corr = FactorCorrelationMatrix::from_covariance(&cov_mat).unwrap();
+    assert!((corr.data[0][0].unwrap() - 1.0).abs() < 1e-15);
+    assert!((corr.data[1][1].unwrap() - 1.0).abs() < 1e-15);
     assert!(
-        (corr[0][1] - (-1.0 / 30.0)).abs() < 1e-12,
-        "rho = {}",
-        corr[0][1]
+        (corr.data[0][1].unwrap() - (-1.0 / 30.0)).abs() < 1e-12,
+        "rho = {:?}",
+        corr.data[0][1]
     );
-    assert!((corr[1][0] - (-1.0 / 30.0)).abs() < 1e-12);
+    assert!((corr.data[1][0].unwrap() - (-1.0 / 30.0)).abs() < 1e-12);
 }
 
-/// Complete-case construction: with no date where both factors are
-/// observed, Ledoit-Wolf must fail with a clean validation error rather
-/// than silently imputing.
 #[test]
-fn ledoit_wolf_adapter_rejects_sparse_overlap() {
-    let a = FactorId::new("credit::generic");
-    let b = FactorId::new("credit::bucket::IG");
-    let mut returns: BTreeMap<FactorId, Vec<Option<f64>>> = BTreeMap::new();
-    returns.insert(a.clone(), vec![Some(1.0), Some(-1.0), None, None]);
-    returns.insert(b.clone(), vec![None, None, Some(1.0), Some(-1.0)]);
-    let err =
-        ledoit_wolf_cov_and_corr(&[a, b], &returns, 12.0).expect_err("no complete observations");
-    assert!(
-        err.to_string().contains("complete observation"),
-        "unexpected error: {err}"
-    );
+fn correlation_repair_config_validation_rejects_invalid_bounds() {
+    let bad = CreditCalibrationConfig {
+        correlation_repair: CorrelationRepairConfig {
+            max_iter: 0,
+            tol: 1e-10,
+            max_distance: 0.25,
+        },
+        ..CreditCalibrationConfig::default()
+    };
+    assert!(validate_calibration_config(&bad).is_err());
+
+    let bad_dist = CreditCalibrationConfig {
+        correlation_repair: CorrelationRepairConfig {
+            max_iter: 200,
+            tol: 1e-10,
+            max_distance: -0.01,
+        },
+        ..CreditCalibrationConfig::default()
+    };
+    assert!(validate_calibration_config(&bad_dist).is_err());
+}
+
+#[test]
+fn correlation_repair_enforces_max_distance_cap() {
+    use finstack_quant_core::math::linalg::validate_correlation_matrix;
+
+    // Non-PSD 3x3 correlation matrix (det = 1 - 3*(0.81) + 2*(0.81)(-0.9) < 0).
+    let non_psd = vec![1.0, 0.9, 0.9, 0.9, 1.0, -0.9, 0.9, -0.9, 1.0];
+
+    let err = super::assemble::repair_correlation_if_needed(
+        non_psd.clone(),
+        3,
+        CorrelationRepairConfig {
+            max_iter: 200,
+            tol: 1e-10,
+            max_distance: 0.25,
+        },
+        "TestRepair",
+    )
+    .expect_err("default cap 0.25 must reject large projection");
+    assert!(err.to_string().contains("max_distance"));
+
+    let (repaired, applied, dist) = super::assemble::repair_correlation_if_needed(
+        non_psd,
+        3,
+        CorrelationRepairConfig {
+            max_iter: 200,
+            tol: 1e-10,
+            max_distance: 1.0,
+        },
+        "TestRepair",
+    )
+    .expect("sufficiently large cap allows repair");
+    assert!(applied);
+    let d = dist.expect("repair distance recorded");
+    assert!(d > 0.25 && d <= 1.0, "unexpected repair distance {d}");
+    assert!(validate_correlation_matrix(&repaired, 3).is_ok());
 }
 
 #[test]
@@ -313,6 +328,7 @@ fn credit_calibration_config_serde_roundtrip() {
         use_returns_or_levels: PanelSpace::Returns,
         panel_frequency: PanelFrequency::Monthly,
         bucket_weighting: BucketWeighting::Equal,
+        correlation_repair: Default::default(),
     };
     let json = serde_json::to_string(&config).unwrap();
     let back: CreditCalibrationConfig = serde_json::from_str(&json).unwrap();
@@ -507,6 +523,7 @@ mod calibration_pipeline {
             use_returns_or_levels: PanelSpace::Returns,
             panel_frequency: PanelFrequency::Monthly,
             bucket_weighting: BucketWeighting::Equal,
+            correlation_repair: Default::default(),
         };
         CreditCalibrator::new(config).calibrate(CreditCalibrationInputs {
             history_panel: HistoryPanel {
@@ -775,6 +792,7 @@ mod calibration_pipeline {
             use_returns_or_levels: PanelSpace::Levels,
             panel_frequency: PanelFrequency::Monthly,
             bucket_weighting: BucketWeighting::Equal,
+            correlation_repair: Default::default(),
         };
         let model = CreditCalibrator::new(config)
             .calibrate(CreditCalibrationInputs {
@@ -968,6 +986,7 @@ mod calibration_pipeline {
             use_returns_or_levels: PanelSpace::Levels,
             panel_frequency: PanelFrequency::Monthly,
             bucket_weighting: BucketWeighting::Equal,
+            correlation_repair: Default::default(),
         };
         let model = CreditCalibrator::new(config)
             .calibrate(CreditCalibrationInputs {
@@ -1054,6 +1073,7 @@ mod calibration_pipeline {
             use_returns_or_levels: PanelSpace::Returns,
             panel_frequency: PanelFrequency::Monthly,
             bucket_weighting: BucketWeighting::Equal,
+            correlation_repair: Default::default(),
         };
         let err = CreditCalibrator::new(config)
             .calibrate(CreditCalibrationInputs {
@@ -1113,6 +1133,7 @@ mod calibration_pipeline {
             use_returns_or_levels: PanelSpace::Levels,
             panel_frequency: PanelFrequency::Monthly,
             bucket_weighting: BucketWeighting::Dts,
+            correlation_repair: Default::default(),
         };
         let model = CreditCalibrator::new(config)
             .calibrate(CreditCalibrationInputs {
@@ -1195,6 +1216,7 @@ mod calibration_pipeline {
             use_returns_or_levels: PanelSpace::Returns,
             panel_frequency: PanelFrequency::Monthly,
             bucket_weighting: BucketWeighting::Dts,
+            correlation_repair: Default::default(),
         };
         let err = CreditCalibrator::new(config)
             .calibrate(CreditCalibrationInputs {
@@ -1260,6 +1282,7 @@ mod calibration_pipeline {
             use_returns_or_levels: PanelSpace::Levels,
             panel_frequency: PanelFrequency::Monthly,
             bucket_weighting: BucketWeighting::Dts,
+            correlation_repair: Default::default(),
         };
         let model = CreditCalibrator::new(config)
             .calibrate(CreditCalibrationInputs {
@@ -1349,6 +1372,7 @@ mod calibration_pipeline {
             use_returns_or_levels: PanelSpace::Returns,
             panel_frequency: PanelFrequency::Daily,
             bucket_weighting: BucketWeighting::Equal,
+            correlation_repair: Default::default(),
         };
         CreditCalibrator::new(config).calibrate(CreditCalibrationInputs {
             history_panel: HistoryPanel {

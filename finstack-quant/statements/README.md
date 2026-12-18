@@ -9,6 +9,8 @@ Higher-level analysis built on top of this engine — DCF, scenario sets,
 sensitivity, ECL, backtesting, corkscrew validation, credit scorecards — lives
 in [`finstack-quant-statements-analytics`](../statements-analytics/README.md).
 
+Shared calculation ownership is indexed in [`ARCHITECTURE.md`](../../ARCHITECTURE.md#calculation-index).
+
 ## Where it sits
 
 Depends on [`finstack-quant-core`](../core/README.md) (dates, periods, money,

@@ -10,7 +10,7 @@ use clarabel::{
 use finstack_quant_core::{
     Error, Result,
     math::{
-        stats::{LeastSquares, median},
+        stats::{DesignOptions, PreparedDesign, median},
         summation::neumaier_sum,
     },
 };
@@ -226,7 +226,7 @@ impl Problem {
             ptr.push(values.len());
         }
         // Apply Core's full-rank policy independently of the response.
-        LeastSquares::fit(&scaled, k, &vec![0.0; n], false, None)?;
+        PreparedDesign::new(&scaled, n, k, None, DesignOptions::core_ols(false))?;
         Ok(Self {
             constraints: CscMatrix::new(k + 2 * n, n, ptr, index, values),
             objective,
