@@ -16,7 +16,10 @@ import sys
 
 import pytest
 
+from finstack_quant.cashflows.aggregation import aggregate_cashflows_checked
+from finstack_quant.cashflows.builder import DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec
 from finstack_quant.core.currency import Currency
+from finstack_quant.core.math.stats import mean_var
 from finstack_quant.core.money import Money
 from finstack_quant.valuations.instruments import (
     AssetPool,
@@ -88,26 +91,24 @@ def pool_deal(
             reserve_interest_destination=destination,
         )
     )
-    deal = StructuredCredit.new_standard(
-        "clo",
-        StandardDealParams(
-            id="POOL-DEAL",
-            pool=pool,
-            tranches=tranches(48_600_000.0, 5_400_000.0),
-            closing_date=AS_OF,
-            maturity=MATURITY,
-            discount_curve_id="USD-OIS",
-        ),
+    return (
+        StructuredCredit
+        .builder()
+        .id("POOL-DEAL")
+        .deal_type("clo")
+        .pool(pool)
+        .tranches(tranches(48_600_000.0, 5_400_000.0))
+        .closing_date(AS_OF)
+        .first_payment_date(datetime.date(2024, 4, 15))
+        .maturity(MATURITY)
+        .frequency("3M")
+        .calendar_id("nyse")
+        .discount_curve_id("USD-OIS")
+        .prepayment_spec(PrepaymentModelSpec.constant_cpr(0.0))
+        .default_spec(DefaultModelSpec.constant_cdr(0.0))
+        .recovery_spec(RecoveryModelSpec(0.6, 12))
+        .build()
     )
-    return StructuredCredit.from_json(json.dumps(_with_calendar(json.loads(deal.to_json()))))
-
-
-def _with_calendar(envelope: dict[str, object]) -> dict[str, object]:
-    spec = envelope["instrument"]["spec"]
-    spec["calendar_id"] = "nyse"
-    spec["prepayment_spec"] = {"cpr": 0.0, "curve": "constant"}
-    spec["default_spec"] = {"cdr": 0.0, "curve": "constant"}
-    return envelope
 
 
 def test_pool_accessors_report_the_collateral_and_reserve() -> None:
@@ -178,13 +179,15 @@ def test_deterministic_pool_prices_and_reports_the_reserve_path() -> None:
     path = diagnostics.reserve_balance_path
     assert path
     assert all(isinstance(d, datetime.date) for d, _ in path)
-    interest = sum(m.amount for _, m in diagnostics.reserve_interest_paid)
-    assert interest > 0.0
+    interest = diagnostics.reserve_interest_paid
+    # USD 40m at 3% ACT/360 over the 91-day opening period, before draws.
+    assert interest[0][0] == datetime.date(2024, 4, 15)
+    assert interest[0][1].amount == pytest.approx(303_333.333_333_333_3, abs=1e-8, rel=0)
     frame = diagnostics.to_pandas()
     assert list(frame.columns)[:3] == ["date", "pool_balance", "pool_factor"]
     assert {"reserve_balance", "reserve_interest", "funding_account"} <= set(frame.columns)
     assert len(frame) == len(diagnostics.periods) == len(path)
-    assert frame["reserve_interest"].sum() == pytest.approx(interest)
+    assert frame["reserve_interest"].tolist() == [m.amount for _, m in interest]
     assert list(frame["reserve_balance"]) == pytest.approx([m.amount for _, m in path])
     again = SimulationDiagnostics.from_json(diagnostics.to_json())
     assert again.draws_from_reserve == diagnostics.draws_from_reserve
@@ -224,13 +227,15 @@ def test_stochastic_pool_reports_draws_and_the_option_cost_by_tranche() -> None:
     assert result.unexpected_loss.amount >= 0.0
     assert result.expected_shortfall.amount >= 0.0
 
-    tranche_costs = {t["tranche_id"]: t["draw_option_cost"] for t in result.tranche_results}
-    total = sum(float(c["amount"]) for c in tranche_costs.values())
-    assert total == pytest.approx(result.draw_option_cost.amount, rel=1e-6)
+    # Check the table and the path capture independently against the typed
+    # channels. Keep date and currency handling in the production aggregator.
+    tranche_costs = [Money.from_json(json.dumps(t["draw_option_cost"])) for t in result.tranche_results]
+    total = aggregate_cashflows_checked([(AS_OF, cost) for cost in tranche_costs], "USD")
+    assert total.amount == pytest.approx(result.draw_option_cost.amount, rel=1e-6)
 
     frame = result.to_pandas()
     assert list(frame["tranche_id"]) == ["EQ", "A"]
-    assert frame["draw_option_cost"].sum() == pytest.approx(result.draw_option_cost.amount, rel=1e-6)
+    assert frame["draw_option_cost"].tolist() == [cost.amount for cost in tranche_costs]
     assert result.capture is not None
     assert result.capture.error is None
     paths = result.capture.paths
@@ -241,7 +246,7 @@ def test_stochastic_pool_reports_draws_and_the_option_cost_by_tranche() -> None:
     costs = list(distribution["draw_option_cost"])
     assert costs[:3] == pytest.approx([-586915.4812023928, -1036343.3517588533, -1183499.3080057928], rel=1e-12)
     assert costs[-1] == pytest.approx(-743401.5800676653, rel=1e-12)
-    assert distribution["draw_option_cost"].mean() == pytest.approx(result.draw_option_cost.amount)
+    assert mean_var(costs)[0] == pytest.approx(result.draw_option_cost.amount)
     assert result.to_arrow().num_rows == 2
     assert result.to_polars().height == 2
 

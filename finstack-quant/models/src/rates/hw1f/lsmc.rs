@@ -13,6 +13,7 @@ use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
 use finstack_quant_core::math::time_grid::TimeGrid;
+use finstack_quant_core::money::Money;
 use nalgebra::{DMatrix, DVector};
 
 /// Generic HW1F LSMC pricer for callable rate exotics.
@@ -592,20 +593,11 @@ impl Hw1fLsmcPricer {
                 if value.currency() != self.currency {
                     return Err(Error::Validation("invalid issuer cash currency".into()));
                 }
-                let selected = called.take();
-                let mut pv = value.amount();
-                for ex in 0..n_ex {
-                    let after = payoff.value_after(ex, self.currency)?;
-                    let kept = value.amount() - after.amount();
-                    if !kept.is_finite() || after.currency() != self.currency {
-                        return Err(Error::Validation("invalid retained cash".into()));
-                    }
-                    if let Some((at, amount)) = selected
-                        && ex == at
-                    {
-                        pv = kept + amount;
-                    }
-                }
+                let pv = issuer_path_pv(
+                    value,
+                    called.take(),
+                    (0..n_ex).map(|ex| payoff.value_after(ex, self.currency)),
+                )?;
                 full[p] = pv;
                 Ok(pv)
             },
@@ -652,6 +644,29 @@ impl Hw1fLsmcPricer {
     }
 }
 
+// Select the held-out path settlement after checking every exercise split.
+// A call replaces only the cashflows strictly after that decision.
+fn issuer_path_pv(
+    value: Money,
+    selected: Option<(usize, f64)>,
+    after: impl Iterator<Item = Result<Money>>,
+) -> Result<f64> {
+    let mut pv = value.amount();
+    for (ex, amount_after) in after.enumerate() {
+        let after = amount_after?;
+        let kept = value.amount() - after.amount();
+        if !kept.is_finite() || after.currency() != value.currency() {
+            return Err(Error::Validation("invalid retained cash".into()));
+        }
+        if let Some((at, amount)) = selected
+            && ex == at
+        {
+            pv = kept + amount;
+        }
+    }
+    Ok(pv)
+}
+
 /// Return type of [`build_grid_with_exercise_map`]: `(grid, event_step_indices, exercise_event_indices)`.
 type GridWithExerciseMap = (TimeGrid, Vec<usize>, Vec<usize>);
 
@@ -684,57 +699,6 @@ fn build_grid_with_exercise_map(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::monte_carlo::traits::Payoff;
-    use crate::rates::hw1f::ShortRateBasis;
-    use finstack_quant_core::money::Money;
-
-    use crate::monte_carlo::traits::{PathState, StateKey};
-
-    /// Zero-coupon-bond payoff: pays `notional` at maturity (the last event),
-    /// discounted pathwise via the bank-account numeraire exposed by the
-    /// harness. Callable at par at every exercise date via `intrinsic_at`,
-    /// which (per the trait contract) returns the *undiscounted* at-exercise
-    /// value.
-    #[derive(Debug, Clone)]
-    struct ParPayoff {
-        notional: f64,
-        call_price: f64,
-        bank_at_last_event: f64,
-    }
-    impl Payoff for ParPayoff {
-        fn on_event(&mut self, s: &mut PathState) -> finstack_quant_core::Result<()> {
-            self.bank_at_last_event = s.get_key(StateKey::BankAccount).unwrap_or(1.0);
-            Ok(())
-        }
-        fn value(&self, ccy: Currency) -> finstack_quant_core::Result<Money> {
-            Money::new(self.notional / self.bank_at_last_event, ccy)
-        }
-        fn reset(&mut self) {
-            self.bank_at_last_event = 1.0;
-        }
-    }
-    impl ExerciseBoundaryPayoff for ParPayoff {
-        fn intrinsic_at(
-            &self,
-            _i: usize,
-            _r: f64,
-            ccy: Currency,
-        ) -> finstack_quant_core::Result<Money> {
-            Money::new(self.call_price, ccy)
-        }
-        fn continuation_basis(&self, _i: usize, _t: f64, r: f64) -> Vec<f64> {
-            ShortRateBasis::new(2).expect("valid basis").row(r)
-        }
-    }
-
-    fn par_payoff() -> ParPayoff {
-        ParPayoff {
-            notional: 1_000_000.0,
-            call_price: 1_000_000.0,
-            bank_at_last_event: 1.0,
-        }
-    }
-
     #[test]
     fn sparse_issuer_decisions_fail_and_common_state_uses_conditional_mean() {
         let rows: Vec<&[f64]> = vec![&[1.0], &[1.0]];
@@ -756,291 +720,28 @@ mod tests {
         assert!(Policy::fit(&rows, &[10.0, 20.0], 2, false, 1e-12, 1000, &mut scratch).is_err());
     }
 
-    /// With θ = r0 the short rate stays near r0 and the at-exercise
-    /// continuation (par discounted from maturity) is always *below* par, so
-    /// the issuer never calls: the LSMC PV is the pathwise-discounted ZCB
-    /// price `notional · E[1/B(2)] ≈ notional · e^{−r0·2}`.
+    // The production callable range accrual settles all its coupons on
+    // redemption. Its end-to-end tests live in valuations-exotics. Exercise
+    // the driver's intermediate-cash contract with fixed path inputs here.
     #[test]
-    fn noexercise_equals_discounted_par() {
-        let pricer = Hw1fLsmcPricer {
-            model: crate::rates::hw1f::fitted::test_model(0.05, 0.001, 0.03),
-            training_groups: 1000,
-            rank_tolerance: 1e-12,
-            svd_iterations: 1000,
-            terminal_time: 2.0,
-            sampling_times: Vec::new(),
-            event_times: vec![1.0, 2.0],
-            exercise_times: vec![1.0, 2.0],
-            config: Hw1fMcConfig {
-                num_paths: 1000,
-                ..Default::default()
-            },
-            currency: Currency::USD,
-        };
-        let est = pricer.price(par_payoff, None).expect("ok").estimate;
-        let expected = 1_000_000.0 * (-0.03_f64 * 2.0).exp();
-        assert!(
-            (est.mean.amount() - expected).abs() < 0.002 * expected,
-            "mean {} should be near discounted par {expected}",
-            est.mean.amount()
-        );
-    }
-
-    #[test]
-    fn heldout_single_call_agrees_with_bond_less_issuer_option() {
-        let pricer = Hw1fLsmcPricer {
-            model: crate::rates::hw1f::fitted::test_model(0.05, 0.02, 0.03),
-            training_groups: 4000,
-            rank_tolerance: 1e-12,
-            svd_iterations: 1000,
-            terminal_time: 5.0,
-            sampling_times: Vec::new(),
-            event_times: vec![2.0, 5.0],
-            exercise_times: vec![2.0],
-            config: Hw1fMcConfig {
-                num_paths: 8000,
-                antithetic: true,
-                ..Default::default()
-            },
-            currency: Currency::USD,
-        };
-        let result = pricer
-            .price(
-                || ParPayoff {
-                    notional: 100.0,
-                    call_price: 96.0,
-                    bank_at_last_event: 1.0,
-                },
-                None,
-            )
-            .expect("single call")
-            .estimate;
-        assert!(
-            (result.mean.amount() - 85.0525230976).abs()
-                < 4.0 * result.stderr.expect("sampled HW1F estimate") + 0.01,
-            "{} ± {}",
-            result.mean.amount(),
-            result.stderr.expect("sampled HW1F estimate")
-        );
-        assert_eq!(result.num_paths, 8000);
-        assert_eq!(result.num_simulated_paths, 16000);
-        result.validate().expect("pricing legs exclude training");
-    }
-
-    /// Coupon-bearing payoff: pays `coupon` at the first event (t=1.0) and
-    /// `notional` at the last event (t=2.0); callable at par at t=1.5.
-    /// `value_after` excludes the coupon (paid before the exercise date).
-    #[derive(Debug, Clone)]
-    struct CouponThenBulletPayoff {
-        coupon: f64,
-        notional: f64,
-        event_idx: usize,
-        bank_at_coupon: f64,
-        bank_at_maturity: f64,
-    }
-    impl Payoff for CouponThenBulletPayoff {
-        fn on_event(&mut self, s: &mut PathState) -> finstack_quant_core::Result<()> {
-            let bank = s.get_key(StateKey::BankAccount).unwrap_or(1.0);
-            match self.event_idx {
-                0 => self.bank_at_coupon = bank,
-                2 => self.bank_at_maturity = bank,
-                _ => {}
-            }
-            self.event_idx += 1;
-            Ok(())
-        }
-        fn capture(
-            &self,
-            state: &PathState,
-            currency: Currency,
-            path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
-        ) -> Result<()> {
-            let (component, cash) = match self.event_idx {
-                1 => ("coupon", self.coupon),
-                3 => ("redemption", self.notional),
-                _ => return Ok(()),
-            };
-            path.cashflow(
-                component,
-                CapturedCashflow {
-                    step: state.step,
-                    time: state.time,
-                    payment_time: Some(state.time),
-                    payment_date: None,
-                    discount_factor: path.discount_factor(),
-                    amount: Money::from_model_value(cash, currency)?,
-                    component: String::new(),
-                },
-            )
-        }
-        fn value(&self, ccy: Currency) -> finstack_quant_core::Result<Money> {
-            Money::new(
-                self.coupon / self.bank_at_coupon + self.notional / self.bank_at_maturity,
-                ccy,
-            )
-        }
-        fn reset(&mut self) {
-            self.event_idx = 0;
-            self.bank_at_coupon = 1.0;
-            self.bank_at_maturity = 1.0;
-        }
-    }
-    impl ExerciseBoundaryPayoff for CouponThenBulletPayoff {
-        fn intrinsic_at(
-            &self,
-            _i: usize,
-            _r: f64,
-            ccy: Currency,
-        ) -> finstack_quant_core::Result<Money> {
-            Money::new(self.notional, ccy)
-        }
-        fn continuation_basis(&self, _i: usize, _t: f64, r: f64) -> Vec<f64> {
-            ShortRateBasis::new(2).expect("valid basis").row(r)
-        }
-        fn value_after(&self, _i: usize, ccy: Currency) -> finstack_quant_core::Result<Money> {
-            Money::new(self.notional / self.bank_at_maturity, ccy)
-        }
-    }
-
-    fn coupon_payoff() -> CouponThenBulletPayoff {
-        CouponThenBulletPayoff {
-            coupon: 50_000.0,
-            notional: 1_000_000.0,
-            event_idx: 0,
-            bank_at_coupon: 1.0,
-            bank_at_maturity: 1.0,
-        }
-    }
-
-    fn coupon_pricer(r0: f64) -> Hw1fLsmcPricer {
-        Hw1fLsmcPricer {
-            model: crate::rates::hw1f::fitted::test_model(0.05, 0.001, r0),
-            training_groups: 1000,
-            rank_tolerance: 1e-12,
-            svd_iterations: 1000,
-            terminal_time: 2.0,
-            sampling_times: Vec::new(),
-            event_times: vec![1.0, 1.5, 2.0],
-            exercise_times: vec![1.5],
-            config: Hw1fMcConfig {
-                num_paths: 1000,
-                ..Default::default()
-            },
-            currency: Currency::USD,
-        }
-    }
-
-    /// Negative rates make the at-exercise continuation (par discounted at a
-    /// negative rate) exceed par, so the issuer always calls at t=1.5. The
-    /// coupon paid at t=1.0 — before the call date — must survive the
-    /// exercise overwrite: PV = c·e^{0.02·1} + N·e^{0.02·1.5} (always-exercise
-    /// analytic bound). The pre-fix harness dropped the coupon on call.
-    #[test]
-    fn coupon_before_exercise_survives_call() {
-        let est = coupon_pricer(-0.02)
-            .price(coupon_payoff, None)
-            .expect("ok")
-            .estimate;
-        let expected = 50_000.0 * (0.02_f64).exp() + 1_000_000.0 * (0.03_f64).exp();
-        assert!(
-            (est.mean.amount() - expected).abs() < 0.002 * expected,
-            "mean {} should be near always-exercise bound {expected}",
-            est.mean.amount()
-        );
-    }
-
-    /// Positive rates make the continuation (par discounted) below par, so
-    /// the issuer never calls: PV = c·e^{−0.03·1} + N·e^{−0.03·2}
-    /// (no-exercise analytic bound).
-    #[test]
-    fn coupon_payoff_noexercise_equals_analytic() {
-        let est = coupon_pricer(0.03)
-            .price(coupon_payoff, None)
-            .expect("ok")
-            .estimate;
-        let expected = 50_000.0 * (-0.03_f64).exp() + 1_000_000.0 * (-0.06_f64).exp();
-        assert!(
-            (est.mean.amount() - expected).abs() < 0.002 * expected,
-            "mean {} should be near no-exercise bound {expected}",
-            est.mean.amount()
-        );
-    }
-
-    /// Split-sample (out-of-sample) LSMC should also reach the discounted-par
-    /// value on the no-call setup, and report stats over the pricing half only.
-    #[test]
-    fn pricing_samples_exclude_the_training_groups() {
-        let pricer = Hw1fLsmcPricer {
-            model: crate::rates::hw1f::fitted::test_model(0.05, 0.001, 0.03),
-            training_groups: 1000,
-            rank_tolerance: 1e-12,
-            svd_iterations: 1000,
-            terminal_time: 2.0,
-            sampling_times: Vec::new(),
-            event_times: vec![1.0, 2.0],
-            exercise_times: vec![1.0, 2.0],
-            config: Hw1fMcConfig {
-                num_paths: 400,
-                antithetic: false, // partition by raw stream parity is easiest to verify without anti
-                oos_lsmc: true,
-                ..Default::default()
-            },
-            currency: Currency::USD,
-        };
-        let est = pricer.price(par_payoff, None).expect("ok").estimate;
-        let expected = 1_000_000.0 * (-0.03_f64 * 2.0).exp();
-        assert!(
-            (est.mean.amount() - expected).abs() < 0.005 * expected,
-            "mean {} should be near discounted par {expected}",
-            est.mean.amount()
-        );
-        // The pricing half is half the path count: 200 of 400.
-        assert_eq!(est.num_paths, 400);
-    }
-
-    #[test]
-    fn issuer_capture_reports_only_held_out_paths_through_call() {
-        use crate::capture::{CaptureRequest, PathRequest, with_capture};
-        let pricer = coupon_pricer(-0.02);
-        let price = || pricer.price(coupon_payoff, None).map(|r| r.estimate);
-        let plain = price().unwrap();
-        let request = CaptureRequest {
-            paths: Some(PathRequest::sample(3, 12).with_payoffs()),
-            tree: None,
-        };
-        let (estimate, result) = with_capture(Some(&request), price).unwrap();
-        assert_eq!(estimate.mean, plain.mean);
-        assert_eq!(estimate.stderr, plain.stderr);
-        let dataset = result.unwrap().paths.unwrap();
-        assert_eq!(dataset.num_paths_total, 2000);
-        assert_eq!(dataset.paths.len(), 3);
-        for path in dataset.paths {
-            assert_eq!(
-                path.outcomes["simulation_path_id"],
-                (path.path_id + 2000) as f64
-            );
-            assert_eq!(path.times.last(), Some(&1.5));
-            assert_eq!(path.termination_step, Some(2));
-            assert_eq!(path.payoffs.last().copied().flatten(), path.settlement);
-            let call = path.events.last().unwrap();
-            assert_eq!(call.kind, "call");
-            assert!(call.continuation > call.exercise);
-            let payment = path.cashflows.last().unwrap();
-            assert_eq!(path.cashflows.len(), 2);
-            assert_eq!(path.cashflows[0].component, "coupon");
-            let pv: f64 = path
-                .cashflows
-                .iter()
-                .map(|flow| flow.amount.amount() * flow.discount_factor.unwrap())
-                .sum();
-            assert!((path.pv - pv).abs() < 1e-8);
-            assert_eq!(payment.component, "call");
-            assert_eq!(payment.payment_time, Some(1.5));
-            assert_eq!(payment.payment_date, None);
-            assert_eq!(
-                payment.discount_factor,
-                Some(path.states[2 * payment.step + 1].recip())
-            );
-        }
+    fn issuer_path_preserves_a_coupon_paid_before_exercise() {
+        // Independently discounted USD 50,000 at year 1 and USD 1,000,000
+        // at year 2, with a par call at 1.5 years. Flat continuous rates
+        // are -2% and 3%. Allow 1e-8 USD for decimal/binary64 conversion.
+        let full = Money::from_model_value(1_091_820.841_193_726, Currency::USD).unwrap();
+        let redemption = Money::from_model_value(1_040_810.774_192_388_2, Currency::USD).unwrap();
+        let pv = issuer_path_pv(
+            full,
+            Some((0, 1_030_454.533_953_517)),
+            [Ok(redemption)].into_iter(),
+        )
+        .unwrap();
+        assert!((pv - 1_081_464.600_954_854_9).abs() < 1e-8);
+        let full = Money::from_model_value(990_286.810_261_674_1, Currency::USD).unwrap();
+        let redemption = Money::from_model_value(941_764.533_584_248_7, Currency::USD).unwrap();
+        let pv = issuer_path_pv(full, None, [Ok(redemption)].into_iter()).unwrap();
+        assert!((pv - 990_286.810_261_674_1).abs() < 1e-8);
+        let wrong_currency = Money::from((1_i64, Currency::EUR));
+        assert!(issuer_path_pv(full, None, [Ok(wrong_currency)].into_iter()).is_err());
     }
 }

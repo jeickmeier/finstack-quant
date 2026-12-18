@@ -460,7 +460,9 @@ def compute_quotes(
     >>> quotes.clean_price_pct, quotes.discount_margin
     (98.5, None)
     >>> back = compute_quotes(bond, market, as_of, {"ytm": quotes.ytm})
-    >>> round(back.clean_price_pct, 6)
-    98.5
+    >>> from math import isclose
+    >>> # Solver tolerance in price points per 100 of face.
+    >>> isclose(back.clean_price_pct, 98.5, rel_tol=0, abs_tol=5e-7)
+    True
     """
     ...

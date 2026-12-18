@@ -729,14 +729,14 @@ mod timing_tests {
                     start_time: 1.01,
                     end_time: 1.51,
                     payment_time: 1.525,
-                    accrual: 0.5 * 365.0 / 360.0,
+                    accrual: 0.5069444444444444,
                 },
                 SwaptionFloatingPeriod {
                     fixing_time: 1.505,
                     start_time: 1.51,
                     end_time: 2.01,
                     payment_time: 2.025,
-                    accrual: 0.5 * 365.0 / 360.0,
+                    accrual: 0.5069444444444444,
                 },
             ],
             floating_is_compounded: false,
@@ -745,49 +745,51 @@ mod timing_tests {
 
     #[test]
     fn swaption_schedule_forward_uses_both_legs_contractual_payments() {
-        let df = |time: f64| (-0.03 * time).exp();
+        let curve = finstack_quant_core::market_data::term_structures::DiscountCurve::flat(
+            "D",
+            time::macros::date!(2025 - 01 - 02),
+            0.03,
+            finstack_quant_core::dates::DayCount::Act365F,
+        )
+        .expect("curve");
+        let df = |time: f64| curve.df(time).expect("factor");
         let schedule = lagged_schedule();
         let (annuity, forward) = compute_swap_annuity_and_rate(&df, 1.0, 1.01, 2, Some(&schedule));
-        let expected_annuity = schedule
-            .payment_times
-            .iter()
-            .zip(&schedule.accruals)
-            .map(|(&payment_time, &accrual)| accrual * df(payment_time))
-            .sum::<f64>();
-        let expected_float: f64 = schedule
-            .floating_periods
-            .iter()
-            .map(|period| {
-                (df(period.start_time) / df(period.end_time) - 1.0) * df(period.payment_time)
-            })
-            .sum();
-        let telescoped_float = df(schedule.swap_start_time) - df(schedule.maturity_time);
-        assert!((expected_float - telescoped_float).abs() > 1e-6);
-        assert!((annuity - expected_annuity).abs() < 1.0e-15);
-        assert!((forward - expected_float / expected_annuity).abs() < 1.0e-15);
+        // Independently discounted semiannual coupons at 1.52 and
+        // 2.02. Floating coupons pay 0.005 years later, each at exp(.015)-1.
+        assert!((annuity - 0.9483118498684759).abs() < 1e-15);
+        assert!((forward - 0.030221595652080192).abs() < 1e-15);
     }
 
     #[test]
     fn explicit_zero_lag_schedule_reduces_to_synthetic_price() {
-        let df = |time: f64| (-0.03 * time).exp();
+        let curve = finstack_quant_core::market_data::term_structures::DiscountCurve::flat(
+            "D",
+            time::macros::date!(2025 - 01 - 02),
+            0.03,
+            finstack_quant_core::dates::DayCount::Act365F,
+        )
+        .expect("curve");
+        let df = |time: f64| curve.df(time).expect("factor");
         let schedule = SwaptionSchedule {
             swap_start_time: 1.0,
             payment_times: vec![1.5, 2.0],
             accruals: vec![0.5, 0.5],
             maturity_time: 2.0,
-            floating_periods: [1.0, 1.5]
+            floating_periods: [(1.0, 1.5), (1.5, 2.0)]
                 .into_iter()
-                .map(|start| SwaptionFloatingPeriod {
+                .map(|(start, end)| SwaptionFloatingPeriod {
                     fixing_time: start,
                     start_time: start,
-                    end_time: start + 0.5,
-                    payment_time: start + 0.5,
+                    end_time: end,
+                    payment_time: end,
                     accrual: 0.5,
                 })
                 .collect(),
             floating_is_compounded: false,
         };
         let (_, forward) = compute_swap_annuity_and_rate(&df, 1.0, 1.0, 2, None);
+        assert!((forward - 0.030226129231437956).abs() < 1e-14);
         let synthetic = hw1f_swaption_price(0.05, 0.01, &df, 1.0, 1.0, forward, 2)
             .expect("valid synthetic swaption");
         let explicit = super::super::contractual_swaption::price(
@@ -801,6 +803,9 @@ mod timing_tests {
             &schedule,
         )
         .expect("explicit schedule price");
+        // Jamshidian inversion of the two coupon bond under the expiry numeraire.
+        assert!((synthetic - 0.0036567586196424346).abs() < 1e-12);
+        assert!((explicit - 0.0036567586196424346).abs() < 1e-12);
         assert!(
             (explicit - synthetic).abs() < 1.0e-12,
             "{explicit} vs {synthetic}"
@@ -836,8 +841,8 @@ mod timing_tests {
     #[test]
     fn term_payments_may_precede_unadjusted_month_end() {
         let mut schedule = lagged_schedule();
-        schedule.payment_times[1] = schedule.maturity_time - 2.0 / 365.0;
-        schedule.floating_periods[1].payment_time = schedule.maturity_time - 2.0 / 365.0;
+        schedule.payment_times[1] = 2.004520547945205;
+        schedule.floating_periods[1].payment_time = 2.004520547945205;
         assert!(valid_swap_schedule(Some(&schedule), 1.0).is_some());
         schedule.floating_is_compounded = true;
         assert!(valid_swap_schedule(Some(&schedule), 1.0).is_none());
@@ -845,7 +850,14 @@ mod timing_tests {
 
     #[test]
     fn synthetic_prepared_cashflows_preserve_reference_price() {
-        let df = |time: f64| (-0.03 * time).exp();
+        let curve = finstack_quant_core::market_data::term_structures::DiscountCurve::flat(
+            "D",
+            time::macros::date!(2025 - 01 - 02),
+            0.03,
+            finstack_quant_core::dates::DayCount::Act365F,
+        )
+        .expect("curve");
+        let df = |time: f64| curve.df(time).expect("factor");
         let (annuity, forward) = compute_swap_annuity_and_rate(&df, 1.0, 5.0, 2, None);
         assert!(annuity > 0.0);
         let cashflows = build_swaption_cashflows(forward, 1.0, 5.0, 2);

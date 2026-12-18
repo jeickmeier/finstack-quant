@@ -6,16 +6,13 @@ Mirrors ``finstack-quant-wasm/tests/facade/statements_parity.test.mjs`` and
 in ``tests/fixtures/statements_parity_expected.json``, so the Python bindings
 and the WASM facade are checked against the same numbers and JSON documents.
 
-Regenerate the pinned outputs after an intentional change with
-``UPDATE_STATEMENTS_PARITY=1 uv run --no-sync pytest <this file>`` and review
-the diff.
+The shared snapshot checks serialization. Separate worked cases below check amounts.
 """
 
 from __future__ import annotations
 
 import json
 import math
-import os
 from pathlib import Path
 from typing import Any
 
@@ -293,7 +290,7 @@ def analytics_cases() -> dict[str, Any]:
         remaining_maturity_years=3.0,
     )
     schedule = [tuple(knot) for knot in INPUTS["pd_schedule"]]
-    stressed = [(t, pd * 1.5) for t, pd in schedule]
+    stressed = [(0.0, 0.0), (1.0, 0.03), (2.0, 0.075), (3.0, 0.135)]
 
     dcf_builder = st.ModelBuilder("dcf")
     dcf_builder.periods("2025..2026", None).source_snapshot("dcf-parity-forecast")
@@ -304,9 +301,8 @@ def analytics_cases() -> dict[str, Any]:
         dcf_model,
         sa.CorporateDcfRequest(
             cut=sa.StatementValuationCut("2025-01-01", "2025-01-01", "USD"),
-            inputs=sa.DcfInputs(
-                wacc=0.10, terminal_value=sa.TerminalValueSpec.gordon_growth(0.02), net_debt_override=0.0
-            ),
+            inputs=sa.DcfInputs(wacc=0.10, terminal_value=sa.TerminalValueSpec.gordon_growth(0.02)),
+            options=sa.DcfOptions(equity_bridge=sa.EquityBridge(total_debt=0.0, cash=0.0)),
             projection=sa.DcfProjection(
                 terminal_date="2026-12-31", normalized_annual_fcff=sa.TerminalFcffBasis.trailing_additive()
             ),
@@ -480,10 +476,28 @@ def jsonable(value: Any) -> Any:
 )
 def test_python_matches_the_cross_host_golden(section: str, cases: Any) -> None:
     actual = jsonable(cases())
-    if os.environ.get("UPDATE_STATEMENTS_PARITY"):
-        pinned = json.loads(EXPECTED_PATH.read_text()) if EXPECTED_PATH.exists() else {}
-        pinned[section] = actual
-        EXPECTED_PATH.write_text(json.dumps(pinned, indent=2, sort_keys=True) + "\n")
+    if section == "statements":
+        # Authored 100/120 revenues less 40/50 costs. Builder forecast is
+        # 5% growth, 50% margin and 10% capex on a starting revenue of 100.
+        assert actual["result.get"] == 70.0
+        assert actual["result.get_scalar"] == 0.6
+        assert actual["builder.values"] == [105.0, 52.5, 10.0, 10.5]
+    else:
+        # USD, 10% ACT/365.25 from January 1. Discount 100 over 364 days,
+        # 110 plus the Gordon value of 1402.50 over 729. Sub-cent PV precision.
+        assert actual["dcf"]["enterprise_value"] == pytest.approx(1341.4281163299675, abs=1e-8)
+        assert actual["dcf"]["equity_value"] == pytest.approx(1341.4281163299675, abs=1e-8)
+        # Uses 820, debt 500, proceeds 680. Peer sample [1, 2, 3, 4, 5.5].
+        assert actual["lbo"]["funded"]["exit"]["funded_moic"] == 2.125
+        assert actual["lbo"]["short"]["exit"]["funded_moic"] is None
+        assert actual["lbo"]["insolvent"]["exit"]["funded_moic"] == 0.0
+        stats = actual["comps_stats"]["peer_stats"][0]
+        assert (stats["mean"], stats["median"], stats["q1"], stats["q3"]) == (3.1, 3.0, 2.0, 4.0)
+        # 400 loss basis, 2/3/4 percentage points of annual marginal PD.
+        # Quarter-midpoint PV at 5%. The stress case uses 3/4.5/6 points.
+        assert actual["ecl"]["single"] == pytest.approx(7.807926574140965, abs=1e-11)
+        assert actual["ecl"]["lifetime"] == pytest.approx(33.126146531106, abs=1e-11)
+        assert actual["ecl"]["weighted"] == pytest.approx(39.7513758373272, abs=1e-11)
     expected = json.loads(EXPECTED_PATH.read_text())[section]
     assert_matches(actual, expected, section)
 
@@ -545,7 +559,8 @@ def test_dated_dcf_reuses_results_for_grid_and_paths() -> None:
     results = evaluation.evaluate_with_market(model, market, day, day)
     request = sa.CorporateDcfRequest(
         cut=sa.StatementValuationCut(day, day, "USD"),
-        inputs=sa.DcfInputs(wacc=0.10, terminal_value=sa.TerminalValueSpec.gordon_growth(0.02), net_debt_override=50),
+        inputs=sa.DcfInputs(wacc=0.10, terminal_value=sa.TerminalValueSpec.gordon_growth(0.02)),
+        options=sa.DcfOptions(equity_bridge=sa.EquityBridge(total_debt=50.0, cash=0.0)),
         projection=sa.DcfProjection(
             terminal_date="2026-01-01",
             normalized_annual_fcff=sa.TerminalFcffBasis.authored(Money(100, "USD")),
@@ -557,7 +572,7 @@ def test_dated_dcf_reuses_results_for_grid_and_paths() -> None:
     assert base == pytest.approx(1249.77910868, abs=1e-7)
     [valuation_row] = valuation.to_arrow().to_records()
     assert valuation_row["currency"] == "USD"
-    assert valuation_row["enterprise_value"] == pytest.approx(base)
+    assert valuation_row["enterprise_value"] == pytest.approx(1249.77910868, abs=1e-7)
     assert valuation_row["diluted_shares"] is None
     assert valuation_row["equity_value_per_share"] is None
     axes = sa.DcfSensitivityGridSpec([0.09, 0.10], [0.015, 0.02, 0.095])
@@ -572,7 +587,10 @@ def test_dated_dcf_reuses_results_for_grid_and_paths() -> None:
     assert grid.index.to_list() == [0.09, 0.10]
     assert grid.index.name == "wacc"
     assert grid.columns.to_list() == ["0.015", "0.02", "0.095"]
-    assert grid.iloc[1, 1] == pytest.approx(base)
+    # ACT/365.25 discounted explicit 100 at 365 days, then growing
+    # perpetuity on 100 at 366 days. Same precision as the base case.
+    assert grid.iloc[0, :2].tolist() == pytest.approx([1333.11905728, 1428.34030104], abs=1e-7)
+    assert grid.iloc[1, :2].tolist() == pytest.approx([1176.26408586, 1249.77910868], abs=1e-7)
     assert grid.iloc[:, 2].isna().all()
     config = st.MonteCarloConfig(3, 7, ["ufcf"], [0.5], include_path_data=True)
     paths = evaluation.evaluate_monte_carlo(model, config, market, day, day)
@@ -584,14 +602,15 @@ def test_dated_dcf_reuses_results_for_grid_and_paths() -> None:
     assert quantiles.to_records() == [
         {
             "probability": 0.5,
-            "enterprise_value": pytest.approx(base),
-            "equity_value": pytest.approx(base - 50),
+            "enterprise_value": pytest.approx(1249.77910868, abs=1e-7),
+            "equity_value": pytest.approx(1199.77910868, abs=1e-7),
             "currency": "USD",
         }
     ]
     assert sample.columns.to_list() == ["path_id", "enterprise_value", "equity_value", "currency"]
     assert sample["path_id"].to_list() == [0, 1, 2]
-    assert sample["enterprise_value"].to_list() == pytest.approx([base] * 3)
+    assert sample["enterprise_value"].to_list() == pytest.approx([1249.77910868] * 3, abs=1e-7)
+    assert sample["equity_value"].to_list() == pytest.approx([1199.77910868] * 3, abs=1e-7)
     replacement = MarketContext().insert_price("NEW-QUOTE", 0.03)
     other_paths = evaluation.evaluate_monte_carlo(model, config, replacement, day, day)
     with pytest.raises(ValueError, match="market snapshot"):

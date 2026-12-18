@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "instrument_id": "EQ-LR-AUDIT",
+  "as_of": "2024-01-02",
+  "value": {"amount": "100", "currency": "USD"},
+  "measures": {
+    "bucketed_vega": 0.5,
+    "bucketed_vega::VOL::0.5y::50": 1.5,
+    "bucketed_vega::VOL::1y::100": 3.5,
+    "bucketed_vega::SECOND::1y::100": -4.5
+  },
+  "meta": {
+    "numeric_mode": "f64",
+    "rounding": {
+      "ingest_scale_by_currency": {},
+      "output_scale_by_currency": {},
+      "tolerances": {"generic_epsilon": 1e-10},
+      "version": 1
+    }
+  }
+}

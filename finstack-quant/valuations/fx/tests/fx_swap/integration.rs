@@ -102,19 +102,38 @@ fn test_fx_rate_shock_scenario() {
     // Base case: EUR/USD = 1.1
     let market_base = setup_standard_market(dates.as_of);
 
-    // Shocked case: EUR/USD = 1.2
-    let market_shock = setup_steep_curve_market(dates.as_of); // Uses 1.2 spot
+    let market_shock = market_base.clone().insert_fx(eurusd_matrix(1.2));
 
-    let swap = create_standard_fx_swap("FX_SHOCK", dates.near_date, dates.far_date_1y, 1_000_000.0);
-
-    let pv_base = swap.value(&market_base, dates.as_of).unwrap();
-    let pv_shock = swap.value(&market_shock, dates.as_of).unwrap();
-
-    // PV should change with FX spot movement
-    assert!(
-        pv_base.amount() != pv_shock.amount(),
-        "PV should change under FX shock"
+    // A swap with market-implied rates remains at par. Explicit contract
+    // rates isolate the spot exposure of the two fixed EUR cashflows.
+    let par = create_standard_fx_swap("FX_SHOCK", dates.near_date, dates.far_date_1y, 1_000_000.0);
+    let fixed = create_fx_swap_with_rates(
+        "FIXED_FX_SHOCK",
+        dates.near_date,
+        dates.far_date_1y,
+        1_000_000.0,
+        1.10,
+        1.15,
     );
+    // USD PV of the four contractual flows using linear discount factors
+    // at 2 and 368 ACT/365F days. Allow for rounding in the offsetting legs.
+    for (market, usd) in [
+        (&market_base, 43_980.821_917_807_945),
+        (&market_shock, 44_482.191_780_821_8),
+    ] {
+        approx_eq(
+            par.value(market, dates.as_of).unwrap().amount(),
+            0.0,
+            1e-7,
+            "par swap PV",
+        );
+        approx_eq(
+            fixed.value(market, dates.as_of).unwrap().amount(),
+            usd,
+            1e-7,
+            "fixed swap PV",
+        );
+    }
 }
 
 #[test]
@@ -155,8 +174,7 @@ fn test_time_series_pv_evolution() {
 }
 
 #[test]
-fn test_portfolio_of_swaps() {
-    // Test aggregating metrics across multiple swaps (simplified portfolio test)
+fn test_market_default_swaps_stay_at_par_across_tenors() {
     let dates = TestDates::standard();
     let market = setup_standard_market(dates.as_of);
 
@@ -165,9 +183,6 @@ fn test_portfolio_of_swaps() {
         create_standard_fx_swap("SWAP_2", dates.near_date, dates.far_date_3m, 2_000_000.0),
         create_standard_fx_swap("SWAP_3", dates.near_date, dates.far_date_1y, 500_000.0),
     ];
-
-    let mut total_pv: f64 = 0.0;
-    let mut total_dv01: f64 = 0.0;
 
     for swap in swaps {
         let result = swap
@@ -179,53 +194,39 @@ fn test_portfolio_of_swaps() {
             )
             .unwrap();
 
-        total_pv += result.value.amount();
-        total_dv01 += result.measures.get("dv01").unwrap();
+        // Model-implied rates keep each swap at par. Check each result
+        // separately to catch offsetting errors across the three positions.
+        approx_eq(result.value.amount(), 0.0, 1e-7, "USD swap PV");
+        approx_eq(result.measures["dv01"], 0.0, 1e-7, "USD swap DV01");
     }
-
-    // Portfolio aggregates should be reasonable
-    assert!(total_pv.is_finite(), "Portfolio PV should be finite");
-    // DV01 for FX swaps at inception with model-implied rates is very small
-    assert!(total_dv01.is_finite(), "Portfolio DV01 should be finite");
 }
 
 #[test]
-fn test_hedge_ratio_calculation() {
-    // Test calculating hedge ratio between two swaps
+fn test_fx01_scales_with_fixed_contract_notional() {
     let dates = TestDates::standard();
     let market = setup_standard_market(dates.as_of);
-
-    let swap1 = create_standard_fx_swap("HEDGE_1", dates.near_date, dates.far_date_1y, 1_000_000.0);
-
-    let swap2 = create_standard_fx_swap("HEDGE_2", dates.near_date, dates.far_date_1y, 2_000_000.0);
-
-    let result1 = swap1
-        .price_with_metrics(
-            &market,
-            dates.as_of,
-            &[MetricId::Fx01],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let result2 = swap2
-        .price_with_metrics(
-            &market,
-            dates.as_of,
-            &[MetricId::Fx01],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let fx01_1 = *result1.measures.get("fx01").unwrap();
-    let fx01_2 = *result2.measures.get("fx01").unwrap();
-
-    // Ratio of FX sensitivities should be ~0.5 (1M vs 2M notional)
-    // Both swaps have same direction, so ratio magnitude is what matters
-    let hedge_ratio = fx01_1 / fx01_2;
-
-    // Should be roughly 0.5 (1M notional vs 2M notional)
-    assert_within_pct(hedge_ratio, 0.5, 10.0, "Hedge ratio calculation");
+    // Market-implied rates keep the original swaps at par. The fixed-rate
+    // USD references are 1% of the discounted EUR flows converted at 1.10
+    // spot, using linear discounting at 2 and 368 ACT/365F days.
+    for (id, notional, usd) in [
+        ("HEDGE_1", 1_000_000.0, 55.150_684_931_506_85),
+        ("HEDGE_2", 2_000_000.0, 110.301_369_863_013_7),
+    ] {
+        let par = create_standard_fx_swap(id, dates.near_date, dates.far_date_1y, notional);
+        let fixed =
+            create_fx_swap_with_rates(id, dates.near_date, dates.far_date_1y, notional, 1.10, 1.15);
+        for (swap, expected) in [(par, 0.0), (fixed, usd)] {
+            let result = swap
+                .price_with_metrics(
+                    &market,
+                    dates.as_of,
+                    &[MetricId::Fx01],
+                    finstack_quant_valuations_core::instruments::PricingOptions::default(),
+                )
+                .unwrap();
+            approx_eq(result.measures["fx01"], expected, 1e-7, "USD FX01");
+        }
+    }
 }
 
 #[test]

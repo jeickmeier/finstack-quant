@@ -47,9 +47,7 @@ pub fn approx_eq(actual: f64, expected: f64, tolerance: f64, label: &str) {
 /// # Arguments
 ///
 /// * `actual` - Observed value produced by the code under test.
-/// * `expected` - Reference value `actual` is compared against. When its
-///   magnitude is below `1e-15`, this falls back to comparing `|actual|`
-///   against `tolerance` directly (avoids a divide-by-zero).
+/// * `expected` - Finite, nonzero reference. Use [`approx_eq`] for a zero target.
 /// * `tolerance` - Maximum allowed `|actual - expected| / |expected|`,
 ///   expressed as a fraction (e.g. `0.01` for 1%).
 /// * `label` - Short description of the compared quantity, included in the
@@ -57,7 +55,7 @@ pub fn approx_eq(actual: f64, expected: f64, tolerance: f64, label: &str) {
 ///
 /// # Panics
 ///
-/// Panics when the relative error exceeds `tolerance`.
+/// Panics for a zero reference, nonfinite inputs or relative error above `tolerance`.
 #[track_caller]
 pub fn relative_eq(actual: f64, expected: f64, tolerance: f64, label: &str) {
     let tol = Tolerance::Rel(tolerance);
@@ -85,7 +83,7 @@ pub fn relative_eq(actual: f64, expected: f64, tolerance: f64, label: &str) {
 #[track_caller]
 pub fn in_range(actual: f64, min: f64, max: f64, label: &str) {
     assert!(
-        actual >= min && actual <= max,
+        actual.is_finite() && actual >= min && actual <= max,
         "{label}: actual={actual} outside range [{min}, {max}]"
     );
 }

@@ -169,7 +169,7 @@ pub struct ValidatedInfo {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(tag = "type", content = "value", deny_unknown_fields)]
 pub enum Tolerance {
-    /// Absolute tolerance (e.g., 0.01 means |actual - expected| < 0.01).
+    /// Absolute tolerance (e.g., 0.01 means |actual - expected| <= 0.01).
     #[serde(rename = "abs")]
     Abs(f64),
 
@@ -201,37 +201,42 @@ impl Tolerance {
         }
     }
 
-    /// Check if actual is within tolerance of expected.
+    /// Check finite values against a finite, nonnegative threshold.
+    ///
+    /// # Arguments
+    ///
+    /// * `actual` - Observation in the same units as the reference.
+    /// * `expected` - Independent reference, nonzero for relative and percent errors.
     pub fn is_within(&self, actual: f64, expected: f64) -> bool {
-        self.compute_error(actual, expected) <= self.value()
+        let threshold = self.value();
+        actual.is_finite()
+            && expected.is_finite()
+            && threshold.is_finite()
+            && self.compute_error(actual, expected) <= threshold
     }
 
-    /// Compute the error between actual and expected.
+    /// Return the unsigned discrepancy in this tolerance's units.
+    /// Relative and percentage errors at a zero reference are undefined
+    /// and return positive infinity so a finite threshold cannot accept them.
+    ///
+    /// # Arguments
+    ///
+    /// * `actual` - Observation in the same units as the reference.
+    /// * `expected` - Reference value, expressed as a decimal rate for basis points.
     pub fn compute_error(&self, actual: f64, expected: f64) -> f64 {
         match self {
             Tolerance::Abs(_) => (actual - expected).abs(),
-            Tolerance::Rel(_) => {
-                if expected.abs() < 1e-15 {
-                    actual.abs()
-                } else {
-                    ((actual - expected) / expected).abs()
-                }
-            }
+            Tolerance::Rel(_) | Tolerance::Pct(_) if expected == 0.0 => f64::INFINITY,
+            Tolerance::Rel(_) => ((actual - expected) / expected).abs(),
             Tolerance::Bps(_) => Self::bp_error(actual, expected),
-            Tolerance::Pct(_) => {
-                if expected.abs() < 1e-15 {
-                    actual.abs()
-                } else {
-                    ((actual - expected) / expected).abs() * 100.0
-                }
-            }
+            Tolerance::Pct(_) => ((actual - expected) / expected).abs() * 100.0,
         }
     }
 }
 
 /// An expected value that can be exact (with tolerance) or a range.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(untagged, deny_unknown_fields)]
+#[serde(untagged, try_from = "ExpectationWire")]
 pub enum Expectation {
     /// Exact value with optional tolerance.
     Exact {
@@ -244,7 +249,7 @@ pub enum Expectation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         notes: Option<String>,
     },
-    /// Range constraint (min <= actual <= max).
+    /// Inclusive range with at least one finite bound.
     Range {
         /// Minimum allowed value (inclusive).
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -258,20 +263,90 @@ pub enum Expectation {
     },
 }
 
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum ExpectationWire {
+    Exact {
+        value: f64,
+        tolerance: Option<Tolerance>,
+        notes: Option<String>,
+    },
+    Range {
+        min: Option<f64>,
+        max: Option<f64>,
+        notes: Option<String>,
+    },
+}
+
+impl TryFrom<ExpectationWire> for Expectation {
+    type Error = &'static str;
+
+    fn try_from(wire: ExpectationWire) -> Result<Self, Self::Error> {
+        let result = match wire {
+            ExpectationWire::Exact {
+                value,
+                tolerance,
+                notes,
+            } => Self::Exact {
+                value,
+                tolerance,
+                notes,
+            },
+            ExpectationWire::Range { min, max, notes } => Self::Range { min, max, notes },
+        };
+        result.validate()?;
+        Ok(result)
+    }
+}
+
 impl Expectation {
-    /// Check if actual satisfies this expectation.
+    fn validate(&self) -> Result<(), &'static str> {
+        match self {
+            Self::Exact {
+                value, tolerance, ..
+            } => {
+                if !value.is_finite() {
+                    return Err("expected value must be finite");
+                }
+                if let Some(tol) = tolerance {
+                    if !tol.value().is_finite() || tol.value() < 0.0 {
+                        return Err("tolerance must be finite and nonnegative");
+                    }
+                    if *value == 0.0 && matches!(tol, Tolerance::Rel(_) | Tolerance::Pct(_)) {
+                        return Err("zero reference requires equality or an absolute tolerance");
+                    }
+                }
+            }
+            Self::Range { min, max, .. } => {
+                if min.is_none() && max.is_none() {
+                    return Err("range requires at least one bound");
+                }
+                if min.is_some_and(|v| !v.is_finite()) || max.is_some_and(|v| !v.is_finite()) {
+                    return Err("range bounds must be finite");
+                }
+                if matches!((min, max), (Some(lo), Some(hi)) if lo > hi) {
+                    return Err("range minimum exceeds maximum");
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Check a finite observation against a valid expectation.
+    ///
+    /// # Arguments
+    ///
+    /// * `actual` - Unmodified result in the units of the expected value or bounds.
     pub fn is_satisfied(&self, actual: f64) -> bool {
+        if !actual.is_finite() || self.validate().is_err() {
+            return false;
+        }
         match self {
             Expectation::Exact {
                 value, tolerance, ..
-            } => {
-                if let Some(tol) = tolerance {
-                    tol.is_within(actual, *value)
-                } else {
-                    // Scale-aware exact comparison: relative tolerance with absolute floor
-                    (actual - value).abs() <= (value.abs() * f64::EPSILON * 8.0).max(1e-15)
-                }
-            }
+            } => tolerance
+                .unwrap_or(Tolerance::Abs(0.0))
+                .is_within(actual, *value),
             Expectation::Range { min, max, .. } => {
                 let above_min = min.is_none_or(|m| actual >= m);
                 let below_max = max.is_none_or(|m| actual <= m);
@@ -297,6 +372,78 @@ mod tests {
         let tol = Tolerance::Rel(0.01); // 1% relative
         assert!(tol.is_within(1.005, 1.0));
         assert!(!tol.is_within(1.02, 1.0));
+    }
+
+    #[test]
+    fn relative_units_are_preserved_for_tiny_references() {
+        for tol in [Tolerance::Rel(0.01), Tolerance::Pct(1.0)] {
+            assert!(tol.is_within(1.005e-16, 1e-16));
+            assert!(tol.is_within(-1.005e-16, -1e-16));
+            assert!(!tol.is_within(0.0, 1e-16));
+            assert!(!tol.is_within(-1.02e-16, -1e-16));
+            assert!(!tol.is_within(0.0, 0.0));
+            assert!(!tol.is_within(1e-16, 0.0));
+        }
+        assert!(Tolerance::Abs(1e-16).is_within(1e-16, 0.0));
+        assert!(!Tolerance::Abs(f64::INFINITY).is_within(1.0, 0.0));
+    }
+
+    #[test]
+    fn exact_references_have_no_implicit_tolerance() -> Result<(), serde_json::Error> {
+        let one: Expectation = serde_json::from_str(r#"{"value":1.0}"#)?;
+        assert!(one.is_satisfied(1.0));
+        assert!(!one.is_satisfied(1.000_000_000_000_000_2));
+        let tiny: Expectation = serde_json::from_str(r#"{"value":1e-16}"#)?;
+        assert!(!tiny.is_satisfied(0.0));
+        Ok(())
+    }
+
+    #[test]
+    fn malformed_expectations_fail_during_suite_loading() {
+        use crate::golden::load_suite_from_str;
+
+        for case in [
+            r#"{}"#,
+            r#"{"notes":"no bounds"}"#,
+            r#"{"min":null,"max":null}"#,
+            r#"{"min":2.0,"max":1.0}"#,
+            r#"{"value":1.0,"tolerance":{"type":"abs","value":-1.0}}"#,
+            r#"{"value":0.0,"tolerance":{"type":"rel","value":0.01}}"#,
+            r#"{"value":0.0,"tolerance":{"type":"pct","value":1.0}}"#,
+        ] {
+            let suite = format!(
+                r#"{{"meta":{{"suite_id":"limits","schema_version":1}},"cases":[{case}]}}"#
+            );
+            assert!(
+                load_suite_from_str::<Expectation>(&suite).is_err(),
+                "{case}"
+            );
+        }
+    }
+
+    #[test]
+    fn ranges_require_a_bound_and_finite_observations() -> Result<(), crate::Error> {
+        use crate::golden::{GoldenAssert, load_suite_from_str};
+
+        let suite = load_suite_from_str::<Expectation>(
+            r#"{"meta":{"suite_id":"limits","schema_version":1},
+                "cases":[{"min":1.0},{"max":1.0}]}"#,
+        )?;
+        let check = GoldenAssert::new(&suite.meta, "one-sided");
+        for range in &suite.cases {
+            check.expected("value", 1.0, range)?;
+            for actual in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+                assert!(check.expected("value", actual, range).is_err());
+            }
+        }
+        let empty = Expectation::Range {
+            min: None,
+            max: None,
+            notes: None,
+        };
+        assert!(check.expected("value", 1.0, &empty).is_err());
+        assert!(check.expected("value", f64::NAN, &empty).is_err());
+        Ok(())
     }
 
     #[test]
@@ -433,7 +580,7 @@ mod tests {
     }
 
     #[test]
-    fn test_suite_meta_deserialize() {
+    fn test_suite_meta_deserialize() -> Result<(), serde_json::Error> {
         let json = r#"{
             "suite_id": "test",
             "description": "Test suite",
@@ -443,14 +590,12 @@ mod tests {
             "schema_version": 1,
             "extra": { "custom_field": "value" }
         }"#;
-        let result = serde_json::from_str::<SuiteMeta>(json);
-        assert!(result.is_ok(), "Should parse SuiteMeta from JSON");
-        if let Ok(meta) = result {
-            assert_eq!(meta.suite_id, "test");
-            assert_eq!(meta.reference_source.name, "ISDA");
-            assert_eq!(meta.reference_source.version, Some("1.8.2".to_string()));
-            assert!(meta.extra.contains_key("custom_field"));
-        }
+        let meta = serde_json::from_str::<SuiteMeta>(json)?;
+        assert_eq!(meta.suite_id, "test");
+        assert_eq!(meta.reference_source.name, "ISDA");
+        assert_eq!(meta.reference_source.version, Some("1.8.2".to_string()));
+        assert!(meta.extra.contains_key("custom_field"));
+        Ok(())
     }
 
     #[test]

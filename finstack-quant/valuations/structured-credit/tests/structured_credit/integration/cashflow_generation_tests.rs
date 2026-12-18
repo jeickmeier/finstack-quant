@@ -37,14 +37,14 @@ fn maturity_date() -> Date {
 fn create_test_pool() -> AssetPool {
     let mut pool = AssetPool::new("TEST_POOL", DealType::Clo, Currency::USD);
 
-    for i in 0..5 {
+    for (i, spread_bp) in [450.0, 500.0, 550.0, 600.0, 650.0].into_iter().enumerate() {
         let asset = finstack_quant_valuations_structured_credit::structured_credit::PoolAsset {
             day_count: finstack_quant_core::dates::DayCount::Act360,
             id: InstrumentId::new(format!("LOAN_{}", i)),
             asset_type: AssetType::FirstLienLoan {},
             balance: Money::new(30_000_000.0, Currency::USD).expect("valid money fixture"),
             rate: 0.08,
-            spread_bp: Some(450.0 + i as f64 * 50.0),
+            spread_bp: Some(spread_bp),
             forward_curve_id: Some("SOFR-3M".to_string()),
             index_floor_bp: None,
             reset_lag_days: Some(2),

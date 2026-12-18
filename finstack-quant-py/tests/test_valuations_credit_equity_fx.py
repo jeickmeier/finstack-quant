@@ -60,11 +60,12 @@ BASE = datetime.date(2024, 1, 1)
 
 
 def _discount(curve_id: str, rate: float) -> DiscountCurve:
-    knots = [(t, math.exp(-rate * t)) for t in (0.0, 1.0, 5.0, 10.0)]
-    return DiscountCurve(curve_id, BASE, knots, day_count="act_365f", interp="monotone_convex", extrapolation="extend")
+    return DiscountCurve.from_zero_rates(
+        curve_id, BASE, [(1.0, rate), (5.0, rate), (10.0, rate)], "continuous", "act_365f", "monotone_convex", "extend"
+    )
 
 
-def _credit_market() -> MarketContext:
+def _credit_market(as_of: datetime.date = BASE) -> MarketContext:
     fixture_path = (
         Path(__file__).parents[2] / "finstack-quant/calibration/examples/market_bootstrap/03_single_name_hazard.json"
     )
@@ -74,7 +75,7 @@ def _credit_market() -> MarketContext:
         envelope = json.loads(json.dumps(template))
         envelope.pop("$schema", None)
         for step in envelope["plan"]["steps"]:
-            step["base_date"] = BASE.isoformat()
+            step["base_date"] = as_of.isoformat()
             if step["kind"] == "hazard":
                 step.update({"id": curve_id, "curve_id": curve_id, "entity": entity})
         for quote in envelope["market_data"]:
@@ -90,7 +91,7 @@ def _credit_market() -> MarketContext:
     return market
 
 
-def _equity_market(day_count: DayCount = DayCount.ACT_365F) -> MarketContext:
+def _equity_market(day_count: DayCount = DayCount.ACT_365F, *, vol: float = 0.2) -> MarketContext:
     market = MarketContext()
     market.insert(_discount("USD-OIS", 0.04))
     market.insert_price("EQUITY-SPOT", 4600.0, currency="USD")
@@ -100,7 +101,7 @@ def _equity_market(day_count: DayCount = DayCount.ACT_365F) -> MarketContext:
             "EQUITY-VOL",
             [0.25, 1.0, 2.0],
             [4000.0, 4500.0, 5000.0],
-            [[0.2, 0.2, 0.2], [0.2, 0.2, 0.2], [0.2, 0.2, 0.2]],
+            [[vol, vol, vol]] * 3,
             secondary_axis="strike",
             quote_type="black_lognormal",
             interpolation_mode="vol",
@@ -110,7 +111,7 @@ def _equity_market(day_count: DayCount = DayCount.ACT_365F) -> MarketContext:
     return market
 
 
-def _fx_market() -> MarketContext:
+def _fx_market(*, vol: float = 0.1) -> MarketContext:
     market = MarketContext()
     market.insert(_discount("USD-OIS", 0.04))
     market.insert(_discount("EUR-OIS", 0.02))
@@ -122,7 +123,7 @@ def _fx_market() -> MarketContext:
             "EURUSD-VOL",
             [0.5, 1.0, 2.0],
             [1.0, 1.12, 1.3],
-            [[0.1, 0.1, 0.1], [0.1, 0.1, 0.1], [0.1, 0.1, 0.1]],
+            [[vol, vol, vol]] * 3,
             secondary_axis="strike",
             quote_type="black_lognormal",
             interpolation_mode="vol",
@@ -215,8 +216,7 @@ class TestCreditDefaultSwap:
         result = price_instrument(cds, _credit_market(), "2024-06-20", "hazard_rate", metrics=["cs01"])
         keys = list(result.metrics)
         assert any(key.startswith("cs01") for key in keys), keys
-        cs01 = price_instrument(cds, _credit_market(), "2024-06-20", "hazard_rate", metrics=["cs01"])["cs01"]
-        assert math.isfinite(cs01)
+        assert math.isfinite(result["cs01"])
 
     def test_clean_spot_rebate_and_booked_upfront_use_separate_dates(self) -> None:
         trade = datetime.date(2024, 7, 3)
@@ -235,15 +235,21 @@ class TestCreditDefaultSwap:
         booked = cds.to_builder().upfront((payment, Money(-22_000.0, USD))).build()
         cash = CreditDefaultSwap.from_convention("isda_na", 0.0, params)
         rebate = cash.to_builder().upfront((settlement, Money(-14_000.0, USD))).build()
-        expected = price_instrument(rebate, market, trade).price
-        assert price_instrument(booked, market, trade).price == pytest.approx(expected, abs=1e-6, rel=0)
+        # USD 14,000 discounted six ACT/365F days at 5% continuously compounded.
+        assert price_instrument(rebate, market, trade).price == pytest.approx(13_988.497878231808, abs=1e-6)
+        assert price_instrument(booked, market, trade).price == pytest.approx(13_988.497878231808, abs=1e-6)
 
     def test_clean_par_spread_reprices_to_zero(self) -> None:
         trade = datetime.date(2024, 7, 3)
-        market = _credit_market()
-        cds = CreditDefaultSwap.from_convention("isda_na", 100.0, _cds_trade_params())
+        # The 5Y pillar in 03_single_name_hazard.json is quoted at 130bp.
+        # The July trade's last quarterly roll was 20 June 2024.
+        market = _credit_market(trade)
+        params = _cds_trade_params()
+        params["start"] = "2024-06-20"
+        cds = CreditDefaultSwap.from_convention("isda_na", 100.0, params)
         result = price_instrument(cds, market, trade, metrics=["par_spread"])
-        par = CreditDefaultSwap.from_convention("isda_na", result["par_spread"], _cds_trade_params())
+        assert result["par_spread"] == pytest.approx(130.0, abs=1e-8)
+        par = CreditDefaultSwap.from_convention("isda_na", 130.0, params)
         assert price_instrument(par, market, trade).price == pytest.approx(0.0, abs=1e-6)
 
     def test_par_spread_is_close_to_flat_hazard_spread(self) -> None:
@@ -699,17 +705,16 @@ class TestEquityOption:
         assert option.exercise_dates is None
 
         market = _equity_market()
-        result = price_instrument(option, market, "2024-01-15")
-        assert result.price > 0.0
+        # QuantLib 1.43 BlackCalculator, 158 ACT/365F days, rates 4%/1%
+        # and SPX 4600. Compare USD premium and the full 100-share delta.
+        result = price_instrument(option, market, "2024-01-15", metrics=["delta"])
+        assert result.price == pytest.approx(32_309.871346251657, abs=1e-8)
         greeks = standard_option_greeks(option, market, "2024-01-15")
         assert greeks == standard_option_greeks(json.loads(option.to_json()), market, "2024-01-15")
-        # Greeks are quantity-scaled; per-unit delta lies in (0, 1) for a call.
-        assert 0.0 < greeks["delta"] / option.quantity < 1.0
-        assert price_instrument(option, market, "2024-01-15", metrics=["delta"])["delta"] == pytest.approx(
-            greeks["delta"]
-        )
-        implied = option.implied_vol(market, "2024-01-15", result.price)
-        assert implied == pytest.approx(0.2, abs=2e-3)
+        assert greeks["delta"] == pytest.approx(62.71508985333137, abs=1e-10)
+        assert result["delta"] == pytest.approx(62.71508985333137, abs=1e-10)
+        implied = option.implied_vol(_equity_market(vol=0.31), "2024-01-15", 32_309.871346251657)
+        assert implied == pytest.approx(0.2, abs=1e-8)
 
     def test_price_instrument_and_greeks_share_extras(self) -> None:
         from finstack_quant.core.config import FinstackConfig
@@ -730,8 +735,14 @@ class TestEquityOption:
         assert theta == pytest.approx(greeks["theta"])
         assert theta != pytest.approx(price_instrument(option, market, "2024-01-15", metrics=["theta"])["theta"])
 
-    @pytest.mark.parametrize("style", ["european", "american", "bermudan"])
-    def test_equity_iv_uses_active_exercise_and_day_count(self, style: str) -> None:
+    # QuantLib BlackCalculator and an independent NumPy Leisen-Reimer
+    # rollback on 237 ACT/360 steps with the USD 20 cash dividend at step
+    # 90, Bermudan exercise at step 99 and ACT/365F discount factors.
+    @pytest.mark.parametrize(
+        ("style", "premium"),
+        [("european", 16_729.609108329576), ("american", 17_265.15717354061), ("bermudan", 16_893.118514753678)],
+    )
+    def test_equity_iv_uses_active_exercise_and_day_count(self, style: str, premium: float) -> None:
         option = (
             EquityOption
             .builder()
@@ -751,14 +762,15 @@ class TestEquityOption:
             .exercise_dates([datetime.date(2024, 3, 21), datetime.date(2024, 6, 21)])
             .build()
         )
-        market = _equity_market(DayCount.ACT_360)
-        price = price_instrument(option, market, "2024-01-15").price
-        assert option.implied_vol(market, "2024-01-15", price) == pytest.approx(0.2, abs=1e-7)
+        price = price_instrument(option, _equity_market(DayCount.ACT_360), "2024-01-15").price
+        assert price == pytest.approx(premium, abs=1e-6)
+        market = _equity_market(DayCount.ACT_360, vol=0.31)
+        assert option.implied_vol(market, "2024-01-15", premium) == pytest.approx(0.2, abs=1e-7)
         for invalid in [-1.0, float("nan"), float("inf")]:
             with pytest.raises(ValueError, match="non-negative PV"):
                 option.implied_vol(market, "2024-01-15", invalid)
         with pytest.raises(ValueError, match="live, unexercised"):
-            option.implied_vol(market, "2024-06-21", price)
+            option.implied_vol(market, "2024-06-21", premium)
 
     def test_european_defaults_match_rust(self) -> None:
         option = EquityOption.european("AAPL-C", "AAPL", 200.0, "2025-06-20", 100.0, "EUR", "call")
@@ -786,7 +798,8 @@ class TestEquityOption:
         )
         price = price_instrument(option, market, BASE)
         assert price.currency == "EUR"
-        assert price.price > 0.0
+        # QuantLib BlackCalculator on 205 spot, 3% EUR and 25% strike volatility.
+        assert price.price == pytest.approx(3127.8809897146816, abs=1e-8)
         put = EquityOption.european("AAPL-P", "AAPL", 180.0, "2025-06-20", 100.0, "USD", "put")
         assert put.option_type == "put"
         assert put.settlement == "cash"
@@ -824,9 +837,11 @@ class TestFxForward:
         assert fwd.quoted_spot is None
         market = _fx_market()
         result = price_instrument(fwd, market, "2025-01-15")
-        assert math.isfinite(result.price)
+        # Covered interest parity for 151 days, cash EURUSD 1.10, 4% USD,
+        # 2% EUR and EUR 1m bought at 1.12.
+        assert result.price == pytest.approx(-10_682.627561995834, abs=1e-8)
         forward = fwd.market_forward_rate(market, "2025-01-15")
-        assert 1.10 < forward < 1.13
+        assert forward == pytest.approx(1.1091391261651593, abs=1e-12)
 
     def test_from_trade_date_and_forward_points(self) -> None:
         params = {
@@ -886,12 +901,14 @@ class TestFxOption:
         assert opt.domestic_discount_curve_id == "USD-OIS"
         assert opt.foreign_discount_curve_id == "EUR-OIS"
         market = _fx_market()
+        # QuantLib 1.43 BlackCalculator, 151 ACT/365F days, EURUSD 1.10,
+        # USD/EUR rates 4%/2%, EUR 1m notional and USD premium.
         result = price_instrument(opt, market, "2025-01-15")
-        assert result.price > 0.0
+        assert result.price == pytest.approx(23_106.07324729081, abs=1e-8)
         greeks = standard_option_greeks(opt, market, "2025-01-15")
-        # Greeks are quantity-scaled; per-unit delta lies in (0, 1) for a call.
-        assert 0.0 < greeks["delta"] / opt.notional.amount < 1.0
-        assert opt.implied_vol(market, "2025-01-15", result.price) == pytest.approx(0.1, abs=2e-3)
+        assert greeks["delta"] == pytest.approx(448_773.4593981499, abs=1e-7)
+        implied = opt.implied_vol(_fx_market(vol=0.18), "2025-01-15", 23_106.07324729081)
+        assert implied == pytest.approx(0.1, abs=1e-8)
 
     def test_builder_day_count_and_attributes(self) -> None:
         opt = (

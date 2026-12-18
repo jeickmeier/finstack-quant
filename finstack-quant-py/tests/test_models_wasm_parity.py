@@ -1,24 +1,19 @@
 """Cross-host goldens for the ``finstack_quant.models`` namespaces.
 
-Each case computes one result through the Python binding and compares it with
-``tests/data/models_parity_golden.json``. The WASM facade test
-``finstack-quant-wasm/tests/facade/models_parity.test.mjs`` computes the same
-cases through the JavaScript binding and compares with the same file, so both
-hosts are pinned to one set of Rust results.
-
-Regenerate the file after an intended numerical change with::
-
-    UPDATE_MODELS_PARITY_GOLDEN=1 uv run --no-sync pytest finstack-quant-py/tests/test_models_wasm_parity.py
+The shared golden preserves the full Python/WASM wire contract. The numerical
+controls in models_independent.json and models_credit_independent.json come
+from separate offline worksheets. Each control identifies its source, the
+reference fields and the absolute tolerance. Both hosts exercise those
+controls directly in addition to comparing the complete wire response.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import date
-from itertools import pairwise
+from decimal import Decimal
 import json
 import math
-import os
 from pathlib import Path
 from typing import Any
 
@@ -55,6 +50,7 @@ from finstack_quant.models.rates import dtsm, hull_white
 
 ROOT = Path(__file__).parents[2]
 GOLDEN = Path(__file__).parent / "data" / "models_parity_golden.json"
+INPUTS = json.loads((GOLDEN.parent / "models_parity_inputs.json").read_text())
 CANONICAL_MODEL = ROOT / "finstack-quant/factor/tests/data/canonical/credit_factor_model.json"
 
 # Monte Carlo and iterative results go through libm on each target; everything
@@ -160,19 +156,12 @@ PATH_SPECS = {
 GBM = (100.0, 100.0, 0.05, 0.0, 0.2, 1.0)
 
 
-def _asian(option_type: str, averaging: str, count: int) -> dict[str, Any]:
-    """Flat carry at the monthly or terminal observations of the parity fixture."""
-    spot, strike, rate, div_yield, vol, expiry = GBM
-    times = [expiry * i / count for i in range(1, count + 1)]
+def _asian(option_type: str, averaging: str, schedule: str) -> dict[str, Any]:
     return {
-        "strike": strike,
+        **INPUTS["asian"],
         "option_type": option_type,
         "averaging": averaging,
-        "volatility": vol,
-        "payment_time": expiry,
-        "payment_df": math.exp(-rate * expiry),
-        "observed_fixings": [],
-        "projected_fixings": [{"time": t, "forward": spot * math.exp((rate - div_yield) * t)} for t in times],
+        "projected_fixings": INPUTS[schedule],
     }
 
 
@@ -329,28 +318,20 @@ def _panel() -> dtsm.YieldPanel:
     return dtsm.YieldPanel(TENORS, YIELDS)
 
 
-def _changes() -> list[list[float]]:
-    return [[b - a for a, b in zip(prev, row, strict=True)] for prev, row in pairwise(YIELDS)]
+# Explicit monthly yield changes from the panel above, in decimal units.
+YIELD_CHANGES = [
+    [0.001, 0.001, 0.0, 0.001],
+    [-0.002, -0.002, -0.001, -0.002],
+    [0.003, 0.003, 0.003, 0.002],
+    [0.001, 0.0, -0.001, 0.001],
+    [-0.002, -0.002, -0.001, -0.002],
+    [-0.001, 0.001, 0.001, 0.001],
+    [0.004, 0.002, 0.002, 0.002],
+]
 
 
 def _money(estimate: Any) -> list[float]:
     return [estimate.mean.amount, estimate.stderr]
-
-
-def _numeric_amounts(value: Any) -> Any:
-    """Parse every ``Money`` wire amount (a decimal string) into a float.
-
-    The two hosts link different ``exp``/``ln`` implementations, so simulated
-    amounts can differ in the last digit; as numbers they are compared with
-    the same tolerance as every other value.
-    """
-    if isinstance(value, dict):
-        if set(value) == {"amount", "currency"}:
-            return {"amount": float(value["amount"]), "currency": value["currency"]}
-        return {key: _numeric_amounts(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_numeric_amounts(item) for item in value]
-    return value
 
 
 def _cube() -> VolCube:
@@ -770,31 +751,34 @@ def _monte_carlo_cases() -> dict[str, Callable[[], Any]]:
         "bump_fraction": 0.01,
         "currency": "USD",
     }
+
+    def relative_stderr() -> float | None:
+        estimate = european().price_gbm(_gbm("call"), grid).estimate
+        return estimate.relative_stderr()
+
     return {
         "monte_carlo.european": lambda: [
             _money(european().price_gbm(_gbm("call"), grid).estimate),
             _money(european().price_gbm(_gbm("put"), {**grid, "num_steps": 16}, "EUR").estimate),
         ],
-        "monte_carlo.gbm_capture": lambda: _numeric_amounts(
-            json.loads(
-                monte_carlo
-                .EuropeanPricer(10, 42, False)
-                .price_gbm(
-                    _gbm("call"),
-                    {**grid, "num_steps": 3},
-                    "USD",
-                    capture={"mode": "sample", "count": 3, "seed": "17", "payoffs": True},
-                )
-                .capture.to_json()
+        "monte_carlo.gbm_capture": lambda: json.loads(
+            monte_carlo
+            .EuropeanPricer(10, 42, False)
+            .price_gbm(
+                _gbm("call"),
+                {**grid, "num_steps": 3},
+                "USD",
+                capture={"mode": "sample", "count": 3, "seed": "17", "payoffs": True},
             )
+            .capture.to_json()
         ),
         "monte_carlo.asian": lambda: [
             _money(asian().price_asian(_gbm("call"), settings).estimate),
             _money(asian().price_asian(_gbm("put"), settings).estimate),
         ],
         "monte_carlo.lrm_greeks": lambda: [
-            _numeric_amounts(json.loads(asian().price_with_lrm_greeks(_gbm("call"), settings).to_json())),
-            _numeric_amounts(json.loads(asian().price_with_lrm_greeks(_gbm("put"), settings, "EUR").to_json())),
+            json.loads(asian().price_with_lrm_greeks(_gbm("call"), settings).to_json()),
+            json.loads(asian().price_with_lrm_greeks(_gbm("put"), settings, "EUR").to_json()),
         ],
         "monte_carlo.lsmc": lambda: [
             _money(lsmc.price_american(_gbm("put")).estimate),
@@ -818,20 +802,16 @@ def _monte_carlo_cases() -> dict[str, Callable[[], Any]]:
             models.HestonParams(v0=0.04, kappa=2.0, theta=0.04, vol_of_vol=0.3, rho=-0.7).satisfies_feller(),
             models.HestonParams(v0=0.04, kappa=0.5, theta=0.04, vol_of_vol=0.5, rho=-0.7).satisfies_feller(),
         ],
-        "monte_carlo.relative_stderr": lambda: [
-            european().price_gbm(_gbm("call"), grid).estimate.relative_stderr(),
-            european().price_gbm(_gbm("call"), grid).estimate.stderr
-            / abs(european().price_gbm(_gbm("call"), grid).estimate.mean.amount),
-        ],
+        "monte_carlo.relative_stderr": relative_stderr,
     }
 
 
 def _rates_cases() -> dict[str, Callable[[], Any]]:
     params = lambda: hull_white.HullWhiteParams.piecewise(0.05, [0.0, 2.5], [0.01, 0.012])  # noqa: E731
-    curve = lambda rate: DiscountCurve(  # noqa: E731
+    curve = lambda knots: DiscountCurve(  # noqa: E731
         "USD-OIS",
         date(2025, 1, 15),
-        [(t, math.exp(-rate * t)) for t in (0.0, 0.5, 1.0, 2.0)],
+        [tuple(knot) for knot in knots],
         day_count="act_365f",
         interp="monotone_convex",
         extrapolation="extend",
@@ -852,10 +832,20 @@ def _rates_cases() -> dict[str, Callable[[], Any]]:
             hull_white.hw1f_zcb_option_price(0.95, 0.80, 0.84, 0.02, True),
             hull_white.hw1f_caplet_forward_rate_normal_vol(0.05, 0.01, 1.0, 0.25),
             hull_white.hw1f_cap_floor_price(
-                hull_white.HullWhiteParams(0.05, 0.01), CAP_PERIODS, 0.03, True, curve(0.03), curve(0.03)
+                hull_white.HullWhiteParams(0.05, 0.01),
+                CAP_PERIODS,
+                0.03,
+                True,
+                curve(INPUTS["discount"]),
+                curve(INPUTS["discount"]),
             ),
             hull_white.hw1f_cap_floor_price(
-                hull_white.HullWhiteParams(0.05, 0.01), CAP_PERIODS, 0.03, False, curve(0.03), curve(0.035)
+                hull_white.HullWhiteParams(0.05, 0.01),
+                CAP_PERIODS,
+                0.03,
+                False,
+                curve(INPUTS["discount"]),
+                curve(INPUTS["projection"]),
             ),
         ],
         "dtsm.yield_panel": lambda: [
@@ -878,9 +868,9 @@ def _rates_cases() -> dict[str, Callable[[], Any]]:
             pca().components_for_threshold(0.9),
             list(pca().scenario([1.0])),
             list(pca().apply_scenario([0.03, 0.032, 0.036, 0.04], [1.0, -0.5])),
-            list(dtsm.YieldPca.fit_yield_changes(_changes()).truncated(2).eigenvalues),
-            list(dtsm.YieldPca.fit_yield_changes(_changes()).scenario([1.0, 0.0])),
-            list(dtsm.YieldPca.fit_yield_changes(_changes()).cumulative_variance),
+            list(dtsm.YieldPca.fit_yield_changes(YIELD_CHANGES).truncated(2).eigenvalues),
+            list(dtsm.YieldPca.fit_yield_changes(YIELD_CHANGES).scenario([1.0, 0.0])),
+            list(dtsm.YieldPca.fit_yield_changes(YIELD_CHANGES).cumulative_variance),
         ],
     }
 
@@ -967,7 +957,7 @@ def _volatility_cases() -> dict[str, Callable[[], Any]]:
         "volatility.fx_delta_surface": lambda: _surface_vols(
             volatility.materialize_fx_delta_surface(
                 fx(),
-                [1.10 * math.exp(0.01 * 0.5), 1.10 * math.exp(0.01 * 1.0)],
+                INPUTS["fx_forwards"],
                 "vol",
             )
         ),
@@ -978,7 +968,6 @@ def _volatility_cases() -> dict[str, Callable[[], Any]]:
 
 def _analytic_cases() -> dict[str, Callable[[], Any]]:
     """Closed-form, COS and SVI kernels (audit finding F128)."""
-    smile = [volatility.SviParams(*SVI).implied_vol(math.log(strike / 100.0), 1.0) for strike in STRIKES]
     return {
         "closed_form.forward_greeks": lambda: [
             _json(models.black76_greeks(0.03, 0.035, 0.25, 2.0, True)),
@@ -1006,9 +995,9 @@ def _analytic_cases() -> dict[str, Callable[[], Any]]:
             for knock in ("in", "out")
         ],
         "closed_form.asian": lambda: [
-            models.asian_option_price(_asian("call", "arithmetic", 12)),
-            models.asian_option_price(_asian("put", "geometric", 12)),
-            models.asian_option_price(_asian("call", "arithmetic", 1)),
+            models.asian_option_price(_asian("call", "arithmetic", "monthly")),
+            models.asian_option_price(_asian("put", "geometric", "monthly")),
+            models.asian_option_price(_asian("call", "arithmetic", "terminal")),
         ],
         "closed_form.quanto": lambda: [
             models.quanto_option_price(
@@ -1131,7 +1120,9 @@ def _analytic_cases() -> dict[str, Callable[[], Any]]:
                 0.2, {"shifted_lognormal": {"shift": 0.02}}, "normal", 0.03, 2.0, 1e-12, 1e-9
             ),
         ],
-        "volatility.calibrate_svi": lambda: _json(volatility.calibrate_svi(STRIKES, smile, 100.0, 1.0, 0.001)),
+        "volatility.calibrate_svi": lambda: _json(
+            volatility.calibrate_svi(STRIKES, INPUTS["svi_quotes"], 100.0, 1.0, 0.001)
+        ),
     }
 
 
@@ -1153,6 +1144,38 @@ def cases() -> dict[str, Callable[[], Any]]:
 
 
 CASES = cases()
+REFERENCES = {
+    **json.loads((GOLDEN.parent / "models_credit_independent.json").read_text()),
+    **json.loads((GOLDEN.parent / "models_independent.json").read_text()),
+}
+
+
+def _assert_reference(actual: Any, expected: Any, tolerance: float, where: str) -> None:
+    """Compare independently tabulated fields, including selected array entries."""
+    if isinstance(expected, dict):
+        for key, value in expected.items():
+            item = actual[int(key)] if isinstance(actual, (list, tuple)) else actual[key]
+            _assert_reference(item, value, tolerance, f"{where}.{key}")
+    elif isinstance(expected, list):
+        for index, value in enumerate(expected):
+            _assert_reference(actual[index], value, tolerance, f"{where}[{index}]")
+    elif isinstance(expected, bool):
+        assert actual is expected, where
+    elif isinstance(expected, (float, int)):
+        if where.startswith("monte_carlo.") and where.endswith(".amount"):
+            assert isinstance(actual, str), where
+            assert Decimal(actual) == pytest.approx(Decimal(str(expected)), abs=Decimal(str(tolerance))), where
+        else:
+            assert not isinstance(actual, bool), where
+            assert actual == pytest.approx(expected, abs=tolerance), where
+    else:
+        assert actual == expected, where
+
+
+@pytest.mark.parametrize("name", sorted(CASES))
+def test_model_independent_references(name: str) -> None:
+    reference = REFERENCES[name]
+    _assert_reference(CASES[name](), reference["expected"], reference["abs_tol"], name)
 
 
 def _plain(value: Any) -> Any:
@@ -1161,7 +1184,18 @@ def _plain(value: Any) -> Any:
 
 
 def _assert_close(actual: Any, expected: Any, where: str) -> None:
-    if isinstance(expected, bool) or expected is None or isinstance(expected, str):
+    if (
+        where.startswith(("monte_carlo.gbm_capture.", "monte_carlo.lrm_greeks["))
+        and where.endswith(".amount")
+        and isinstance(expected, (int, float))
+    ):
+        # These are estimates, never contractual cash. Keep every decimal digit
+        # from the wire and allow cross-host exp/log error only for simulated amounts.
+        assert isinstance(actual, str), where
+        assert Decimal(actual) == pytest.approx(Decimal(str(expected)), rel=Decimal("1e-12"), abs=Decimal("1e-12")), (
+            where
+        )
+    elif isinstance(expected, bool) or expected is None or isinstance(expected, str):
         assert actual == expected, where
     elif isinstance(expected, (int, float)):
         assert isinstance(actual, (int, float)), where
@@ -1179,11 +1213,22 @@ def _assert_close(actual: Any, expected: Any, where: str) -> None:
             _assert_close(actual[key], expected[key], f"{where}.{key}")
 
 
+def test_pca_inputs_and_outputs_match_independent_panel() -> None:
+    # NumPy eigh of the centered sample covariance of the seven changes.
+    import numpy as np
+
+    np.testing.assert_allclose(_panel().yield_changes(), YIELD_CHANGES, rtol=0.0, atol=1e-17)
+    pca = dtsm.YieldPca.fit_yield_changes(YIELD_CHANGES)
+    assert pca.eigenvalues == pytest.approx(
+        [1.3220159284670893e-05, 1.0124073945523095e-06, 5.490099768013224e-07, 2.7947153499281792e-08], abs=1e-16
+    )
+    assert pca.variance_explained == pytest.approx(
+        [0.8926795658459447, 0.0683619141016029, 0.0370714132245266, 0.0018871068279257806], abs=1e-12
+    )
+
+
 def test_golden_file_lists_exactly_these_cases() -> None:
-    if os.environ.get("UPDATE_MODELS_PARITY_GOLDEN") == "1":
-        results = {name: _plain(compute()) for name, compute in sorted(CASES.items())}
-        GOLDEN.write_text(json.dumps(results, indent=2, sort_keys=True) + "\n")
-    assert sorted(json.loads(GOLDEN.read_text())) == sorted(CASES)
+    assert sorted(json.loads(GOLDEN.read_text())) == sorted(CASES) == sorted(REFERENCES)
 
 
 @pytest.mark.parametrize("name", sorted(CASES))
@@ -1208,32 +1253,56 @@ def test_bs_batch_pairs_strided_axes_and_broadcasts_scalar() -> None:
     }
     spots = np.asarray([71.0, 99.0, 118.0, 37.0, 135.0])[::2]
     strikes = [80.0, 98.0, 121.0]
-    expected = [bs_price({**market, "spot": s, "strike": k}) for s, k in zip(spots, strikes, strict=True)]
-    np.testing.assert_array_equal(bs_price_many(market, spots, strikes), expected)
-    np.testing.assert_array_equal(
-        bs_price_many(market, spots, 115.0),
-        [bs_price({**market, "spot": s, "strike": 115.0}) for s in spots],
-    )
-    rows = bs_greeks_many(market, spots, strikes, theta_days_per_year=360.0)
-    assert [row.to_json() for row in rows] == [
-        bs_greeks({**market, "spot": s, "strike": k}, theta_days_per_year=360.0).to_json()
-        for s, k in zip(spots, strikes, strict=True)
+    # QuantLib 1.43 BlackCalculator, 360-day theta and percentage-point
+    # vega and rhos. Absolute tolerances cover binary64 CDF evaluation.
+    expected = [11.589914699432201, 2.8475913340596772, 5.770803644105024]
+    broadcast = [41.891759137676964, 8.759264671710914, 3.971005818687941]
+    greek_rows = [
+        (
+            -0.6150839000131685,
+            0.02183410855761927,
+            0.30047947358235755,
+            -0.00472358932728857,
+            -0.7183913308047731,
+            0.5677224397121544,
+        ),
+        (
+            -0.16783907122075456,
+            0.008821363083855623,
+            0.3353222406523237,
+            -0.006775366823162009,
+            -0.29448382259541334,
+            0.25746513525263753,
+        ),
+        (
+            -0.25883526224597525,
+            0.009917063277703857,
+            0.49341604558469754,
+            -0.009698849305479098,
+            -0.5292763326150521,
+            0.45425588524168675,
+        ),
     ]
+    assert bs_price_many(market, spots, strikes) == pytest.approx(expected, abs=1e-12)
+    assert bs_price_many(market, spots, 115.0) == pytest.approx(broadcast, abs=1e-12)
+    rows = bs_greeks_many(market, spots, strikes, theta_days_per_year=360.0)
+    for s, k, price, flat, row, greeks in zip(spots, strikes, expected, broadcast, rows, greek_rows, strict=True):
+        case = {**market, "spot": s, "strike": k}
+        assert bs_price(case) == pytest.approx(price, abs=1e-12)
+        assert bs_price({**market, "spot": s, "strike": 115.0}) == pytest.approx(flat, abs=1e-12)
+        for g in (row, bs_greeks(case, theta_days_per_year=360.0)):
+            assert g is not None
+            assert (g.delta, g.gamma, g.vega, g.theta, g.rho_r, g.rho_q) == pytest.approx(greeks, abs=1e-12)
     with pytest.raises(ValueError, match="equal lengths"):
         bs_price_many(market, spots, strikes[:2])
     with pytest.raises(ValueError, match="equal lengths"):
         bs_greeks_many(market, spots, strikes[:2])
-    for zero in ("time_to_expiry", "volatility"):
+    for zero, payoff in (("time_to_expiry", [0.0, 0.0, 21.0]), ("volatility", [0.0, 0.0, 19.061826910721408])):
         boundary = {**market, zero: 0.0}
         assert bs_greeks_many(boundary, strikes=strikes) == [None] * len(strikes)
-        np.testing.assert_array_equal(
-            bs_price_many(boundary, strikes=strikes),
-            [bs_price({**boundary, "strike": k}) for k in strikes],
-        )
-    np.testing.assert_array_equal(
-        bs_price_many(market, np.array(71.0), 115.0),
-        [bs_price({**market, "spot": 71.0, "strike": 115.0})],
-    )
+        assert bs_price_many(boundary, strikes=strikes) == pytest.approx(payoff, abs=1e-12)
+        assert [bs_price({**boundary, "strike": k}) for k in strikes] == pytest.approx(payoff, abs=1e-12)
+    assert bs_price_many(market, np.array(71.0), 115.0) == pytest.approx([41.891759137676964], abs=1e-12)
     for invalid_spots in (True, [True, 100.0], np.array(True), np.array([True]), ["100"]):
         with pytest.raises(TypeError, match="spots"):
             bs_price_many(market, invalid_spots)  # type: ignore[arg-type]

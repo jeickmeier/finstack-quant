@@ -10,10 +10,11 @@ impl ShortRateTree {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Validation`] if a discount factor is non-positive, if
-    /// the node-rate clamp `[1e-8, 5.0]` engages materially (a tree too wide
-    /// to calibrate — the lattice would silently misprice the curve), or if
-    /// the calibrated tree fails to reprice the curve within tolerance.
+    /// Returns [`Error::Validation`] if the node-rate clamp `[1e-8, 5.0]`
+    /// engages materially (a tree too wide to calibrate — the lattice would
+    /// silently misprice the curve), or if the calibrated tree fails to
+    /// reprice the curve within tolerance. The caller supplies finite,
+    /// strictly positive discount targets.
     pub(super) fn calibrate_bdt(
         &mut self,
         rates: &mut [Vec<f64>],
@@ -54,15 +55,7 @@ impl ShortRateTree {
         let mut max_error_step = 0_usize;
 
         for step in 0..steps {
-            let current_time = self.time_steps[step + 1];
             let target_df = target_dfs[step + 1];
-
-            if target_df <= 0.0 {
-                return Err(Error::Validation(format!(
-                    "BDT calibration: non-positive discount factor {} at time {}",
-                    target_df, current_time
-                )));
-            }
 
             let num_nodes = step + 1;
             let current_state_prices = &curr_q[..num_nodes];

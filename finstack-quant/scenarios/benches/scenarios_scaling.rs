@@ -20,8 +20,8 @@ use finstack_quant_scenarios::{
 };
 use finstack_quant_valuations::pricer::InstrumentType;
 use fixtures::{
-    USD_SOFR, apply_market, apply_with_instruments, compose_specs, hierarchy_hazard_market,
-    hierarchy_market, lean_market, sample_bonds, spec,
+    USD_SOFR, apply, boxed_bonds, check_discount, check_quotes, compose_specs,
+    hierarchy_hazard_market, hierarchy_market, lean_market, sample_bonds, spec,
 };
 
 fn scaling_same_curve_ops(c: &mut Criterion) {
@@ -29,7 +29,14 @@ fn scaling_same_curve_ops(c: &mut Criterion) {
     let market = lean_market();
     let engine = ScenarioEngine::default();
 
-    for n in [1_usize, 8, 24, 48] {
+    // Consecutive shocks in bp total 1, 36, 300 and 1176. Apply the
+    // cumulative continuous shift to the original one-year DF of 0.96.
+    for (n, df) in [
+        (1_usize, 0.95990400479984),
+        (8, 0.9565502133417536),
+        (24, 0.9316277122065678),
+        (48, 0.8534895380551947),
+    ] {
         let operations = (0..n)
             .map(|i| OperationSpec::CurveParallelBp {
                 curve_kind: CurveKind::Discount,
@@ -39,10 +46,12 @@ fn scaling_same_curve_ops(c: &mut Criterion) {
             })
             .collect();
         let scenario = spec(&format!("same_curve_{n}"), operations);
+        let run = || apply(&engine, &scenario, market.clone(), None, None);
+        let result = run();
+        result.check_report(n, n, n);
+        check_discount(&result.market, USD_SOFR, 1.0, df);
         group.throughput(Throughput::Elements(n as u64));
-        group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| {
-            b.iter(|| black_box(apply_market(&engine, &scenario, &market)));
-        });
+        group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| b.iter(&run));
     }
     group.finish();
 }
@@ -66,10 +75,12 @@ fn scaling_hierarchy_curves(c: &mut Criterion) {
 
     for n in [16_usize, 64, 128] {
         let market = hierarchy_market(n);
+        let run = || apply(&engine, &scenario, market.clone(), None, None);
+        let result = run();
+        result.check_report(1, n, n);
+        check_discount(&result.market, "USD_DISC_0", 1.0, 0.95904047984004);
         group.throughput(Throughput::Elements(n as u64));
-        group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| {
-            b.iter(|| black_box(apply_market(&engine, &scenario, &market)));
-        });
+        group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| b.iter(&run));
     }
     group.finish();
 }
@@ -94,10 +105,12 @@ fn scaling_hierarchy_par_cds(c: &mut Criterion) {
 
     for n in [2_usize, 4, 8] {
         let market = hierarchy_hazard_market(n);
+        let run = || apply(&engine, &scenario, market.clone(), None, None);
+        let result = run();
+        result.check_report(1, n, n);
+        check_quotes(&result.market, "USD_HAZARD_0", &[70., 130.]);
         group.throughput(Throughput::Elements(n as u64));
-        group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| {
-            b.iter(|| black_box(apply_market(&engine, &scenario, &market)));
-        });
+        group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| b.iter(&run));
     }
     group.finish();
 }
@@ -119,18 +132,29 @@ fn historical_credit_quote_replay(c: &mut Criterion) {
     let calibrated = engine::calibrate(&envelope).expect("source calibration");
     let market = MarketContext::try_from(calibrated.result.final_market).expect("market");
     let hazard = market.get_hazard("ISSUER-A-CDS").expect("hazard");
-    let recipe = hazard.hazard_calibration().expect("replay recipe");
+    // Example 03 first IMM expiry June 20 2027, 408 ACT/360 days.
+    check_quotes(&market, "ISSUER-A-CDS", &[80., 110., 130., 145., 155.]);
     let scenario = MarketScenario::new(
         hazard.base_date(),
         vec![RiskFactorShift {
             factor: RiskFactorType::CreditSpread {
                 curve_id: "ISSUER-A-CDS".into(),
-                tenor_years: recipe.spread_risk_inputs()[0].pillar_time,
+                tenor_years: 1.1333333333333333,
             },
             shift: 0.001,
         }],
     );
     let provider = CachedRecalibrationProvider::default();
+    // Prime the persistent provider, verify a cache hit and a fresh provider.
+    for source in [
+        &provider,
+        &provider,
+        &CachedRecalibrationProvider::default(),
+    ] {
+        let shocked =
+            apply_market_scenario(&scenario, &market, Some(source)).expect("exact quote replay");
+        check_quotes(&shocked, "ISSUER-A-CDS", &[90., 110., 130., 145., 155.]);
+    }
     c.bench_function("historical_credit_quote_replay_10bp/cached_result", |b| {
         b.iter(|| {
             black_box(
@@ -164,10 +188,20 @@ fn scaling_instrument_spread(c: &mut Criterion) {
 
     for n in [50_usize, 200, 500] {
         let bonds = sample_bonds(n);
+        let run = || {
+            apply(
+                &engine,
+                &scenario,
+                market.clone(),
+                None,
+                Some(boxed_bonds(&bonds)),
+            )
+        };
+        let result = run();
+        result.check_report(1, 1, n);
+        result.check_spread(n, 25.);
         group.throughput(Throughput::Elements(n as u64));
-        group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| {
-            b.iter(|| black_box(apply_with_instruments(&engine, &scenario, &market, &bonds)));
-        });
+        group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| b.iter(&run));
     }
     group.finish();
 }
@@ -188,10 +222,37 @@ fn scaling_time_roll_instruments(c: &mut Criterion) {
 
     for n in [10_usize, 40, 80] {
         let bonds = sample_bonds(n);
+        let run = || {
+            apply(
+                &engine,
+                &scenario,
+                market.clone(),
+                None,
+                Some(boxed_bonds(&bonds)),
+            )
+        };
+        let result = run();
+        result.check_report(1, 1, 1);
+        let roll = result.report.time_roll.expect("time roll");
+        assert!(roll.failed_instruments.is_empty());
+        assert_eq!(roll.days, 31);
+        assert_eq!(roll.instrument_carry.len(), n);
+        let (id, carry) = &roll.instrument_carry[0];
+        assert_eq!(id, "BENCH-BOND-0");
+        assert_eq!(
+            carry.currency(),
+            finstack_quant_core::currency::Currency::USD
+        );
+        // US corporate semiannual 30/360. Discount USD 25,000 on July 1
+        // and USD 1,025,000 on January 2 with Hagan-West DFs 0.98016439459998
+        // and 0.95989036700779. No period cash, condition on day 31 at
+        // 0.99659910138542. Microdollar tolerance for discount roundoff.
+        assert!(
+            (carry.amount() - 3441.14102983916).abs() < 1e-6,
+            "{carry:?}"
+        );
         group.throughput(Throughput::Elements(n as u64));
-        group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| {
-            b.iter(|| black_box(apply_with_instruments(&engine, &scenario, &market, &bonds)));
-        });
+        group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| b.iter(&run));
     }
     group.finish();
 }
@@ -199,8 +260,11 @@ fn scaling_time_roll_instruments(c: &mut Criterion) {
 fn scaling_compose(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_compose");
 
-    for n in [10_usize, 50, 200] {
+    for (n, count) in [(10_usize, 20), (50, 100), (200, 400)] {
         let scenarios = compose_specs(n);
+        let composed = compose_scenarios(scenarios.clone()).expect("compose");
+        assert_eq!(composed.operations.len(), count);
+        assert_eq!(composed.priority, 0);
         group.throughput(Throughput::Elements(n as u64));
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| {
             b.iter(|| black_box(compose_scenarios(black_box(scenarios.clone())).expect("compose")));

@@ -160,7 +160,7 @@ impl HolidayCalendar for Calendar {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dates::DateExt;
+
     use time::Month;
 
     #[test]
@@ -179,10 +179,18 @@ mod tests {
         );
         let borrowed = &calendar;
         let object: &dyn HolidayCalendar = &borrowed;
-        for day in 1..=7 {
+        // The first week of October 2026 starts on a Thursday.
+        for (day, expected, count) in [
+            (1, true, 1),
+            (2, true, 1),
+            (3, false, 0),
+            (4, false, 0),
+            (5, true, 1),
+            (6, true, 1),
+            (7, true, 1),
+        ] {
             let date =
                 Date::from_calendar_date(2026, Month::October, day).expect("valid test date");
-            let expected = !date.is_weekend();
             assert_eq!(
                 calendar.is_business_day(date).expect("calendar lookup"),
                 expected
@@ -196,7 +204,7 @@ mod tests {
                 object
                     .count_business_days(date, date.next_day().expect("next date"))
                     .expect("calendar lookup"),
-                i32::from(expected)
+                count
             );
         }
     }
@@ -248,7 +256,7 @@ mod tests {
             };
             assert_eq!(
                 DayCount::Bus252.year_fraction(jan(1), jan(8), ctx).unwrap(),
-                5.0 / 252.0
+                0.01984126984126984
             );
         }
     }
@@ -376,5 +384,221 @@ mod tests {
         assert!(!cal.is_business_day(saturday).expect("calendar lookup"));
         assert!(!cal.is_business_day(sunday).expect("calendar lookup"));
         assert!(cal.is_business_day(friday).expect("calendar lookup"));
+    }
+}
+
+// The production calendar constructor is crate-private. Exercise explicit
+// closure dates through that constructor and the public adjustment API.
+#[cfg(test)]
+mod adjustments {
+    use super::*;
+    use crate::dates::{BusinessDayConvention, adjust};
+    use time::macros::date;
+
+    fn adjustment_calendar(exceptions: &'static [(Date, bool)]) -> Calendar {
+        Calendar::new(
+            "roll-test",
+            "Adjustment dates",
+            false,
+            &[],
+            &[(None, None)],
+            exceptions,
+        )
+    }
+
+    #[test]
+    fn test_holiday_calendar_trait() {
+        let cal = adjustment_calendar(&[(date!(2025 - 01 - 01), false)]);
+
+        // Wednesday New Year should be a holiday
+        assert!(
+            cal.is_holiday(date!(2025 - 01 - 01))
+                .expect("calendar lookup")
+        );
+
+        // Regular weekday should not be a holiday
+        assert!(
+            !cal.is_holiday(date!(2025 - 01 - 02))
+                .expect("calendar lookup")
+        ); // Thursday
+
+        // Weekend should not be a business day
+        assert!(
+            !cal.is_business_day(date!(2025 - 01 - 04))
+                .expect("calendar lookup")
+        ); // Saturday
+        assert!(
+            !cal.is_business_day(date!(2025 - 01 - 05))
+                .expect("calendar lookup")
+        ); // Sunday
+
+        // Holiday should not be a business day
+        assert!(
+            !cal.is_business_day(date!(2025 - 01 - 01))
+                .expect("calendar lookup")
+        ); // New Year
+
+        // Regular weekday should be a business day
+        assert!(
+            cal.is_business_day(date!(2025 - 01 - 02))
+                .expect("calendar lookup")
+        ); // Thursday
+    }
+
+    // Unadjusted Convention
+
+    #[test]
+    fn test_adjust_unadjusted() {
+        let cal = adjustment_calendar(&[]);
+        let saturday = date!(2025 - 01 - 04); // Saturday
+
+        // Unadjusted should return the same date even if it's a weekend
+        let result = adjust(saturday, BusinessDayConvention::Unadjusted, &cal).unwrap();
+        assert_eq!(result, saturday);
+    }
+
+    // Following Convention
+
+    #[test]
+    fn test_adjust_following() {
+        let cal = adjustment_calendar(&[(date!(2025 - 01 - 02), false)]);
+
+        // Saturday should move to Monday
+        let saturday = date!(2025 - 01 - 04);
+        let result = adjust(saturday, BusinessDayConvention::Following, &cal).unwrap();
+        assert_eq!(result, date!(2025 - 01 - 06)); // Monday
+
+        // Holiday Thursday should move to Friday
+        let thursday = date!(2025 - 01 - 02);
+        let result = adjust(thursday, BusinessDayConvention::Following, &cal).unwrap();
+        assert_eq!(result, date!(2025 - 01 - 03)); // Friday
+
+        // Business day should remain unchanged
+        let friday = date!(2025 - 01 - 03);
+        let result = adjust(friday, BusinessDayConvention::Following, &cal).unwrap();
+        assert_eq!(result, friday);
+    }
+
+    #[test]
+    fn following_skips_multiple_consecutive_holidays() {
+        // Set up calendar with back-to-back weekday holidays surrounding a weekend.
+        let cal = adjustment_calendar(&[
+            (date!(2025 - 07 - 03), false),
+            (date!(2025 - 07 - 04), false),
+        ]);
+
+        // Start from Thursday holiday: should roll forward to Monday July 7th.
+        let thursday = date!(2025 - 07 - 03);
+        let adjusted = adjust(thursday, BusinessDayConvention::Following, &cal)
+            .expect("Following adjustment should succeed");
+        assert_eq!(adjusted, date!(2025 - 07 - 07));
+    }
+
+    // Preceding Convention
+
+    #[test]
+    fn test_adjust_preceding() {
+        let cal = adjustment_calendar(&[(date!(2025 - 01 - 03), false)]);
+
+        // Sunday should move to Friday (but Friday is holiday, so Thursday)
+        let sunday = date!(2025 - 01 - 05);
+        let result = adjust(sunday, BusinessDayConvention::Preceding, &cal).unwrap();
+        assert_eq!(result, date!(2025 - 01 - 02)); // Thursday
+
+        // Holiday Friday should move to Thursday
+        let friday = date!(2025 - 01 - 03);
+        let result = adjust(friday, BusinessDayConvention::Preceding, &cal).unwrap();
+        assert_eq!(result, date!(2025 - 01 - 02)); // Thursday
+    }
+
+    #[test]
+    fn preceding_skips_multiple_consecutive_holidays() {
+        let cal = adjustment_calendar(&[
+            (date!(2025 - 12 - 29), false),
+            (date!(2025 - 12 - 30), false),
+        ]);
+
+        let holiday = date!(2025 - 12 - 30);
+        let adjusted = adjust(holiday, BusinessDayConvention::Preceding, &cal)
+            .expect("Preceding adjustment should succeed");
+        assert_eq!(adjusted, date!(2025 - 12 - 26)); // Friday, skipping weekend + holidays
+    }
+
+    // ModifiedFollowing Convention
+
+    #[test]
+    fn test_adjust_modified_following() {
+        let cal = adjustment_calendar(&[]);
+
+        // End of month Saturday that would roll to next month
+        let jan25_sat = date!(2025 - 01 - 25); // Saturday
+
+        // This should go following (Monday) since it stays in same month
+        let result = adjust(jan25_sat, BusinessDayConvention::ModifiedFollowing, &cal).unwrap();
+        assert_eq!(result, date!(2025 - 01 - 27)); // Monday
+
+        // Test a case where following would cross month boundary
+        // January 31, 2025 is a Friday, so let's use January 30 (Thursday) as a holiday
+        let cal_with_holiday = adjustment_calendar(&[
+            (date!(2025 - 01 - 30), false),
+            (date!(2025 - 01 - 31), false),
+        ]);
+
+        let jan30 = date!(2025 - 01 - 30);
+        let result = adjust(
+            jan30,
+            BusinessDayConvention::ModifiedFollowing,
+            &cal_with_holiday,
+        )
+        .unwrap();
+        // Following would go to Feb 3 (Monday), but that crosses month, so go preceding to Jan 29
+        assert_eq!(result, date!(2025 - 01 - 29)); // Wednesday
+    }
+
+    // ModifiedPreceding Convention
+
+    #[test]
+    fn test_adjust_modified_preceding() {
+        let cal = adjustment_calendar(&[(date!(2025 - 02 - 03), false)]);
+
+        // February 1, 2025 is a Saturday
+        let feb1_sat = date!(2025 - 02 - 01);
+        let result = adjust(feb1_sat, BusinessDayConvention::ModifiedPreceding, &cal).unwrap();
+        // Preceding would go to Jan 31, but that crosses month, so go following to Feb 4
+        assert_eq!(result, date!(2025 - 02 - 04)); // Tuesday (since Feb 3 is holiday)
+    }
+
+    #[test]
+    fn test_adjust_nearest_tie_rolls_following() {
+        let cal = adjustment_calendar(&[(date!(2025 - 01 - 01), false)]);
+        let wednesday = date!(2025 - 01 - 01);
+        let result = adjust(wednesday, BusinessDayConvention::Nearest, &cal).unwrap();
+        assert_eq!(result, date!(2025 - 01 - 02));
+    }
+
+    #[test]
+    fn calendar_metadata_and_holiday_rule_are_respected() {
+        static NEW_YEAR: [Rule; 1] = [Rule::fixed(time::Month::January, 1)];
+        let cal = Calendar::new(
+            "meta-cal",
+            "Metadata Calendar",
+            false,
+            &NEW_YEAR,
+            &[(None, None)],
+            &[],
+        );
+
+        let metadata = cal.metadata().expect("metadata should be present");
+        assert_eq!(metadata.id, "meta-cal");
+        assert_eq!(metadata.name, "Metadata Calendar");
+        assert!(!metadata.ignore_weekends);
+
+        // Non-holiday weekday should be business day.
+        let jan2 = date!(2025 - 01 - 02);
+        assert!(cal.is_business_day(jan2).expect("calendar lookup"));
+
+        // Holiday should not be business day.
+        let new_year = date!(2025 - 01 - 01);
+        assert!(!cal.is_business_day(new_year).expect("calendar lookup"));
     }
 }

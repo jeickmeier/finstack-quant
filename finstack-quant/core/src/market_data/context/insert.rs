@@ -435,37 +435,24 @@ impl MarketContext {
     /// # Examples
     /// ```rust
     /// use finstack_quant_core::market_data::context::MarketContext;
-    /// use finstack_quant_core::money::fx::{FxMatrix, FxProvider, FxConversionPolicy};
+    /// use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider, FxConversionPolicy, FxQuery};
     /// use finstack_quant_core::currency::Currency;
-    /// use finstack_quant_core::dates::Date;
     /// use std::sync::Arc;
-    /// use time::Month;
+    /// use time::macros::date;
     ///
-    /// struct StaticFx;
-    /// impl FxProvider for StaticFx {
-    ///     fn rate(
-    ///         &self,
-    ///         _from: Currency,
-    ///         _to: Currency,
-    ///         _on: Date,
-    ///         _policy: FxConversionPolicy,
-    ///     ) -> finstack_quant_core::Result<f64> {
-    ///         Ok(1.1)
-    ///     }
-    /// }
-    ///
-    /// // Owned value
-    /// let fx = FxMatrix::new(Arc::new(StaticFx), None);
+    /// let query = FxQuery::new(Currency::EUR, Currency::USD, date!(2024-03-01), FxConversionPolicy::CashflowDate);
+    /// let provider = SimpleFxProvider::new();
+    /// provider.set_quotes(&[(Currency::EUR, Currency::USD, 1.1)])?;
+    /// let fx = FxMatrix::new(Arc::new(provider), None);
     /// let ctx = MarketContext::new().insert_fx(fx);
-    /// assert!(ctx.fx().is_some());
+    /// assert_eq!(ctx.fx().expect("owned matrix").rate(query)?.rate, 1.1);
     ///
-    /// // Pre-wrapped Arc for sharing
-    /// # struct StaticFx2;
-    /// # impl FxProvider for StaticFx2 {
-    /// #     fn rate(&self, _from: Currency, _to: Currency, _on: Date, _policy: FxConversionPolicy) -> finstack_quant_core::Result<f64> { Ok(1.2) }
-    /// # }
-    /// let shared_fx = Arc::new(FxMatrix::new(Arc::new(StaticFx2), None));
+    /// let other = SimpleFxProvider::new();
+    /// other.set_quotes(&[(Currency::EUR, Currency::USD, 1.2)])?;
+    /// let shared_fx = Arc::new(FxMatrix::new(Arc::new(other), None));
     /// let ctx2 = MarketContext::new().insert_fx(Arc::clone(&shared_fx));
+    /// assert_eq!(ctx2.fx().expect("shared matrix").rate(query)?.rate, 1.2);
+    /// # Ok::<(), finstack_quant_core::Error>(())
     /// ```
     ///
     /// # Arguments

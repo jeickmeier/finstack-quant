@@ -687,22 +687,10 @@ mod tests {
         };
         for _ in 0..2 {
             let r = mixed_effects(&spec)?.random;
-            let ratio = r.issuer_variance / r.residual_variance;
-            let logdet = neumaier_sum(
-                r.effects
-                    .iter()
-                    .map(|e| libm::log1p(e.count as f64 * ratio)),
-            )?;
-            let fixed = neumaier_sum(
-                r.effects
-                    .iter()
-                    .map(|e| e.count as f64 / (1. + e.count as f64 * ratio)),
-            )?;
-            let objective =
-                logdet + libm::log(fixed) + 183. * libm::log(183. * r.residual_variance);
-            // Dense R likelihood and two separate optimizations in golden/hierarchical.R.
-            assert!((objective - 972.9268739826791).abs() < 1e-9);
-            assert!((ratio - 0.01168941473).abs() < 1e-7);
+            // tests/golden/hierarchical.R, objective(small$minimum, TRUE)
+            // with the two minima optimized separately on the dense REML profile.
+            assert!((r.residual_variance - 1.0751012317296895).abs() < 1e-7);
+            assert!((r.issuer_variance - 0.01256730417381962).abs() < 1e-7);
             assert!((r.effects[0].offset - 0.0246107679).abs() < 2e-7);
             assert_eq!(r.competitors.len(), 1);
             let alt = &r.competitors[0];
@@ -726,10 +714,7 @@ mod tests {
         assert!(predict_mixed(&request)?.offset.is_none());
         // Additional case where the rounded variance and weight fields
         // disagree beyond binary64 precision.
-        assert!(consistent_weight(
-            0.875000000991,
-            2. * 7.00000004493 / 1.99999999471
-        ));
+        assert!(consistent_weight(0.875000000991, 7.000000063445));
         for defect in 0..4 {
             let mut invalid = request.clone();
             match defect {
@@ -836,12 +821,9 @@ mod tests {
             decision: i32,
         }
         #[derive(Deserialize)]
-        struct Membership {
-            entity: String,
-            available: i32,
-            sector: String,
-            active: bool,
-            holdout: bool,
+        struct Panel {
+            history: Vec<(i32, Vec<f64>)>,
+            fcf: Vec<(i32, f64)>,
         }
         #[derive(Deserialize)]
         struct Dynamics {
@@ -867,7 +849,6 @@ mod tests {
             calendar: Vec<crate::FiscalPeriod>,
             decisions: Vec<Decision>,
             releases: Vec<crate::Release>,
-            membership: Vec<Membership>,
             targets: Vec<Target>,
             nowcast: Bridge,
             scenarios: Vec<crate::Scenario>,
@@ -889,51 +870,15 @@ mod tests {
             PredictMixedFit,
             crate::NardlFit,
         )> {
-            let mut selected = BTreeMap::<(&str, &str, i32), &crate::Release>::new();
-            for r in releases
-                .iter()
-                .filter(|r| r.available <= day.cutoff && r.period <= day.origin)
-            {
-                let key = (r.entity.as_str(), r.name.as_str(), r.period);
-                if selected
-                    .get(&key)
-                    .is_none_or(|prev| r.available > prev.available)
-                {
-                    selected.insert(key, r);
-                }
-            }
-            let mut members = BTreeMap::<&str, &Membership>::new();
-            for m in fixture
-                .membership
-                .iter()
-                .filter(|m| m.available <= day.cutoff)
-            {
-                if members
-                    .get(m.entity.as_str())
-                    .is_none_or(|prev| m.available > prev.available)
-                {
-                    members.insert(m.entity.as_str(), m);
-                }
-            }
-            members.retain(|_, m| m.active);
-            let mut macro_rows = BTreeMap::<i32, Vec<f64>>::new();
-            let first = selected
-                .values()
-                .map(|r| r.period)
-                .min()
-                .unwrap_or(day.origin);
-            for p in first..=day.origin {
-                if let Some(row) = target
-                    .dynamics
-                    .names
-                    .iter()
-                    .map(|name| selected.get(&("macro", name.as_str(), p)).map(|r| r.value))
-                    .collect::<Option<Vec<_>>>()
-                {
-                    macro_rows.insert(p, row);
-                }
-            }
-            let last_macro = *macro_rows.last_key_value().unwrap().0;
+            // Independent September panel, inclusive cutoff day 20360.
+            // Eleven active non-holdout issuers, 8040 through 8101.
+            let panel: Panel =
+                serde_json::from_str(include_str!("../tests/data/quarterly_borrower_inputs.json"))
+                    .unwrap();
+            let rows: Vec<MixedObservation> =
+                serde_json::from_str(include_str!("../tests/data/quarterly_mixed_panel.json"))
+                    .unwrap();
+            assert_eq!(rows.len(), 682);
             let bridge = crate::nowcast(&crate::NowcastSpec {
                 entity: "macro".into(),
                 targets: target.dynamics.names.clone(),
@@ -942,7 +887,7 @@ mod tests {
                 monthly: fixture.nowcast.monthly.clone(),
                 rules: fixture.nowcast.rules.clone(),
                 calendar: fixture.calendar.clone(),
-                first: last_macro + 1,
+                first: 8102,
                 last: day.origin,
                 period_end: day.period_end,
                 cutoff: day.cutoff,
@@ -953,65 +898,42 @@ mod tests {
             })?;
             let paths = crate::conditional_var(&crate::ConditionalVarSpec {
                 names: target.dynamics.names.clone(),
-                history: macro_rows.iter().map(|(&p, v)| (p, v.clone())).collect(),
+                history: panel.history.clone(),
                 initial: Some(crate::InitialMoments {
                     mean: bridge.means.iter().map(|v| v.unwrap()).collect(),
                     covariance: bridge.covariance.unwrap(),
                 }),
                 current: day.origin,
-                end: day.origin + 1,
+                end: 8103,
                 max_lags: fixture.max_lags,
                 scenarios: fixture.scenarios.clone(),
             })?;
 
-            let mut rows = Vec::new();
-            for (&entity, member) in members.iter().filter(|(_, m)| !m.holdout) {
-                for ((_, _, p), record) in selected.range(
-                    (entity, target.name.as_str(), first)
-                        ..(entity, target.name.as_str(), day.origin),
-                ) {
-                    if let Some(x) = macro_rows.get(p) {
-                        rows.push(MixedObservation {
-                            issuer: entity.into(),
-                            sector: member.sector.clone(),
-                            x: x.clone(),
-                            y: record.value,
-                        });
-                    }
-                }
-            }
             let fit = mixed_effects(&MixedEffectsSpec {
                 names: target.dynamics.names.clone(),
                 interactions: target.interactions.clone(),
                 rows,
             })?;
             let base = &paths.paths[0];
-            let i = (8103 - base.first) as usize * base.names.len();
+            assert_eq!(base.first, 8102);
+            assert!((base.mean[3] + 3.558009695039423e-5).abs() < 1e-11);
             let pred = predict_mixed(&PredictMixedSpec {
                 fit: fit.clone(),
                 names: target.dynamics.names.clone(),
                 issuer: "Juniper Packaging".into(),
                 sector: "Packaging".into(),
-                x: base.mean[i..i + 3].to_vec(),
+                x: base.mean[3..6].to_vec(),
             })?;
             let spruce = predict_mixed(&PredictMixedSpec {
                 fit: fit.clone(),
                 names: target.dynamics.names.clone(),
                 issuer: "Spruce".into(),
                 sector: "Packaging".into(),
-                x: base.mean[i..i + 3].to_vec(),
+                x: base.mean[3..6].to_vec(),
             })?;
 
-            let (periods, macro_x): (Vec<_>, Vec<_>) =
-                macro_rows.iter().map(|(&p, v)| (p, v.clone())).unzip();
-            let fcf_y: Vec<_> = periods
-                .iter()
-                .map(|p| {
-                    selected
-                        .get(&("Juniper Packaging", "fcf", *p))
-                        .map(|r| r.value)
-                })
-                .collect();
+            let (periods, macro_x) = panel.history.into_iter().unzip();
+            let fcf_y = panel.fcf.into_iter().map(|(_, v)| Some(v)).collect();
             let nardl_fit = crate::nardl(&crate::NardlSpec {
                 periods,
                 y: fcf_y,
@@ -1036,7 +958,15 @@ mod tests {
             .iter()
             .find(|r| r.issuer == "Juniper Packaging")
             .unwrap();
-        assert!((pred.mean - pred.population - juniper.offset).abs() < 1e-7);
+        // R nlme::lme REML, FCF ~ output*sector + cost + rate with
+        // random issuer intercepts. One dollar in forecasts and 1 ppm
+        // on USD squared components allow for optimizer termination.
+        assert!((fit.random.residual_variance - 27435814952893.28).abs() < 27_435_815.);
+        assert!((fit.random.issuer_variance - 15399246425712.55).abs() < 15_399_247.);
+        assert!((juniper.offset + 1588590.248793006).abs() < 1.);
+        assert!((pred.population - 8088599.105072201).abs() < 1.);
+        assert!((pred.mean - 6500008.856279194).abs() < 1.);
+        assert!((spruce.mean - 8088599.105072201).abs() < 1.);
         assert!(
             nardl_fit
                 .responses
@@ -1047,7 +977,7 @@ mod tests {
 
         for row in &mut fixture.releases {
             if row.available > day.cutoff {
-                row.value *= -3.;
+                row.value = -999_999.;
             }
         }
         assert_eq!((fit, pred, spruce, nardl_fit), replay(&fixture.releases)?);

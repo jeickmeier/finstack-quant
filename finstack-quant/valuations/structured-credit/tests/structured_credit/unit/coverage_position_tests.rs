@@ -27,17 +27,7 @@ fn usd(amount: f64) -> Money {
 }
 
 fn market(as_of: Date) -> MarketContext {
-    let knots: Vec<(f64, f64)> = (0..=12)
-        .map(|i| (f64::from(i), (-0.05 * f64::from(i)).exp()))
-        .collect();
-    let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .knots(knots)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("curve");
+    let curve = DiscountCurve::flat("USD-OIS", as_of, 0.05, DayCount::Act365F).expect("curve");
     MarketContext::new()
         .insert(curve)
         .expect("insert market curve")
@@ -156,20 +146,13 @@ fn first_principal(results: &FxHashMap<String, TrancheCashflows>, id: &str) -> O
         .map(|(date, _)| *date)
 }
 
-fn flow_on(flows: &[(Date, Money)], date: Date) -> f64 {
-    flows
-        .iter()
-        .filter(|(flow_date, _)| *flow_date == date)
-        .map(|(_, amount)| amount.amount())
-        .sum()
-}
-
-fn principal_on(results: &FxHashMap<String, TrancheCashflows>, id: &str, date: Date) -> f64 {
-    flow_on(&results[id].principal_flows, date)
-}
-
-fn residual_on(results: &FxHashMap<String, TrancheCashflows>, date: Date) -> f64 {
-    flow_on(&results["E"].interest_flows, date)
+fn cash_on(flows: &[(Date, Money)], date: Date) -> f64 {
+    let mut rows = flows.iter().filter(|(when, _)| *when == date);
+    let cash = rows
+        .next()
+        .expect("expected a payment on the contractual date");
+    assert!(rows.next().is_none(), "duplicate payment on {date}");
+    cash.1.amount()
 }
 
 fn simulate_run(tests: Vec<CoverageTestSpec>) -> SimulationRun {
@@ -178,53 +161,20 @@ fn simulate_run(tests: Vec<CoverageTestSpec>) -> SimulationRun {
     deal.run_simulation(&market, as_of).expect("simulation")
 }
 
-/// Original balances of the notes, for opening-balance reconstruction.
-fn original_balance(id: &str) -> f64 {
-    match id {
-        "A" => 60_000_000.0,
-        "B" => 15_000_000.0,
-        "D" => 5_000_000.0,
-        _ => 10_000_000.0,
-    }
-}
-
-/// Balance of `id` at the start of the period paid on `date` (par-preserving
-/// notes: original balance less the principal received before that date).
-fn opening_balance(results: &FxHashMap<String, TrancheCashflows>, id: &str, date: Date) -> f64 {
-    original_balance(id)
-        - results[id]
-            .principal_flows
-            .iter()
-            .filter(|(flow_date, _)| *flow_date < date)
-            .map(|(_, amount)| amount.amount())
-            .sum::<f64>()
-}
-
-/// The cure the executor sized on `date`: with the period's OC ratio `r` on
-/// the stack `D`, the interest-funded paydown restoring `trigger` is
-/// `D − N / trigger = D × (1 − r / trigger)`.
-fn cure_on(run: &SimulationRun, test_id: &str, trigger: f64, stack: &[&str], date: Date) -> f64 {
-    let period = run
-        .diagnostics
-        .periods
-        .iter()
-        .find(|period| period.payment_date == date)
-        .expect("period diagnostics");
+// Independently rolled 42-digit Decimal quarter-end balances. Defaults
+// arrive uniformly at 5% annual CDR. Include the unsettled 40% recovery
+// claims in the OC numerator. Compare the reported ratio before the cure.
+fn assert_breach(run: &SimulationRun, id: &str, ratio: f64) {
+    let period = &run.diagnostics.periods[1];
+    assert_eq!(period.payment_date, d(2024, 7, 1));
+    assert!((period.pool_balance.amount() - 97_467_943.448_090).abs() < 0.01);
     let test = period
         .coverage_tests
         .iter()
-        .find(|test| test.test_id == test_id)
-        .expect("test diagnostic");
-    let ratio = test.ratio.expect("a failing test has a ratio");
-    assert!(
-        !test.passing,
-        "{test_id} must fail on {date}, ratio {ratio}"
-    );
-    let denominator: f64 = stack
-        .iter()
-        .map(|id| opening_balance(&run.tranches, id, date))
-        .sum();
-    (denominator * (1.0 - ratio / trigger)).max(0.0)
+        .find(|t| t.test_id == id)
+        .expect("OC diagnostic");
+    assert!(!test.passing);
+    assert!((test.ratio.expect("OC ratio") - ratio).abs() < 1e-12);
 }
 
 fn first_failure(run: &SimulationRun, test_id: &str) -> Date {
@@ -265,24 +215,19 @@ fn d_only_oc_test_traps_only_the_cash_below_the_d_coupon() {
             results[note].deferred_flows.first()
         );
     }
-    let a_paydown = principal_on(results, "A", breach);
-    let residual = residual_on(&control, breach);
-    let cure = cure_on(&run, "OC_D", 1.10, &["A", "B", "C", "D"], breach);
-    assert!(
-        cure > 0.0 && (a_paydown - cure.min(residual)).abs() < 1.0,
-        "A must receive the cure (capped at the residual) on {breach}: paid {a_paydown}, \
-         cure {cure}, residual {residual}"
-    );
-    assert!(
-        (residual_on(results, breach) - (residual - a_paydown)).abs() < 1.0,
-        "equity keeps the residual left after the cure on {breach}: got {}, expected {}",
-        residual_on(results, breach),
-        residual - a_paydown
-    );
+    assert_breach(&run, "OC_D", 1.094_230_734_098_375);
+    // 1.10 OC on USD 90m outstanding. The 91-day ACT/360 period has
+    // USD 580,820.62 available for the cure after coupons. The USD 1
+    // tolerance covers allocation rounding over all ten loans.
+    assert!((cash_on(&results["A"].principal_flows, breach) - 472_030.846_497).abs() < 1.0);
+    assert!((cash_on(&control["E"].interest_flows, breach) - 580_820.623_598).abs() < 1.0);
+    assert!((cash_on(&results["E"].interest_flows, breach) - 108_789.777_101).abs() < 1.0);
     for junior in ["B", "C", "D"] {
         assert!(
-            principal_on(results, junior, breach) < 1.0,
-            "{junior} receives no principal while the cure pays A"
+            results[junior]
+                .principal_flows
+                .iter()
+                .all(|(date, _)| *date > breach)
         );
     }
 }
@@ -306,16 +251,9 @@ fn senior_oc_breach_traps_junior_coupons_only_up_to_the_cure() {
         results["A"].deferred_flows.is_empty(),
         "A ranks above its own test and is never deferred"
     );
-    let interest_below = residual_on(&control, breach)
-        + flow_on(&control["C"].interest_flows, breach)
-        + flow_on(&control["D"].interest_flows, breach);
-    let cure = cure_on(&run, "OC_A", 1.65, &["A"], breach);
-    let a_paydown = principal_on(results, "A", breach);
-    assert!(
-        a_paydown > 0.0 && (a_paydown - cure.min(interest_below)).abs() < 1.0,
-        "A's paydown on {breach} must be the cure capped at the interest below the test: \
-         paid {a_paydown}, cure {cure}, interest below {interest_below}"
-    );
+    assert_breach(&run, "OC_A", 1.641_346_101_147_563);
+    assert!((cash_on(&results["A"].principal_flows, breach) - 314_687.230_998).abs() < 1.0);
+    assert!((cash_on(&results["E"].interest_flows, breach) - 266_133.392_600).abs() < 1.0);
     // As defaults accumulate the cure outgrows the residual and traps the
     // coupons below the test, most junior first.
     let d_first = first_deferral(results, "D").expect("a deeper breach later traps D's coupon");
@@ -327,23 +265,13 @@ fn senior_oc_breach_traps_junior_coupons_only_up_to_the_cure() {
         first_deferral(results, "B").is_none_or(|b_first| b_first >= d_first),
         "B is trapped no earlier than D"
     );
-    // On that date the cure paid to A (its principal beyond the recovery
-    // principal both runs share) is the cure capped at everything ranked
-    // below the test; the earlier cures shrank A's coupon, so more interest
-    // sits below the test than in the control run.
-    let cure_paid = principal_on(results, "A", d_first) - principal_on(&control, "A", d_first);
-    let interest_below_d = residual_on(&control, d_first)
-        + flow_on(&control["B"].interest_flows, d_first)
-        + flow_on(&control["C"].interest_flows, d_first)
-        + flow_on(&control["D"].interest_flows, d_first)
-        + (flow_on(&control["A"].interest_flows, d_first)
-            - flow_on(&results["A"].interest_flows, d_first));
-    let cure_on_d = cure_on(&run, "OC_A", 1.65, &["A"], d_first);
-    assert!(
-        (cure_paid - cure_on_d.min(interest_below_d)).abs() < 1.0,
-        "on {d_first} the cure paid {cure_paid} must be the cure {cure_on_d} capped at the \
-         interest below the test {interest_below_d}"
-    );
+    // In 2027 Q3 the independent schedule gives USD 925,869.337835
+    // in recoveries and USD 387,185.382365 in cure principal. D has
+    // insufficient proceeds to collect its full 92-day ACT/360 coupon.
+    assert_eq!(d_first, d(2027, 10, 1));
+    assert!((cash_on(&results["D"].deferred_flows, d_first) - 12_723.440_199).abs() < 1.0);
+    assert!((cash_on(&control["A"].principal_flows, d_first) - 925_869.337_835).abs() < 1.0);
+    assert!((cash_on(&results["A"].principal_flows, d_first) - 1_313_054.720_200).abs() < 1.0);
 }
 
 #[test]
@@ -355,25 +283,20 @@ fn reinvest_action_retains_the_diverted_interest_as_principal_proceeds() {
     }]);
 
     let breach = first_principal(&pay_down, "A").expect("PayDownSenior redeems A on the breach");
+    assert_eq!(breach, d(2024, 7, 1));
+    for scenario in [&reinvest, &pay_down] {
+        assert!((cash_on(&scenario["E"].interest_flows, breach) - 108_789.777_101).abs() < 1.0);
+    }
     assert!(
-        (residual_on(&reinvest, breach) - residual_on(&pay_down, breach)).abs() < 1.0,
-        "the action changes where the cash goes, not how much is trapped"
-    );
-    assert!(
-        principal_on(&reinvest, "A", breach) < 1.0,
-        "Reinvest retains the trapped interest as principal proceeds instead of \
-         redeeming A on the breach date, got {}",
-        principal_on(&reinvest, "A", breach)
+        reinvest["A"]
+            .principal_flows
+            .iter()
+            .all(|(date, _)| *date > breach)
     );
     // Outside a reinvestment period the retained cash reaches A through the
     // principal tier on the following payment date.
     let next = first_principal(&reinvest, "A").expect("retained cash is repaid to A");
-    assert!(
-        breach < next && next < first_recovery_date(),
-        "the retained cash is repaid on the next payment date after {breach}, got {next}"
-    );
-    assert!(
-        (principal_on(&reinvest, "A", next) - principal_on(&pay_down, "A", breach)).abs() < 1.0,
-        "the deferred paydown carries the trapped amount forward unchanged"
-    );
+    assert_eq!(next, d(2024, 10, 1));
+    assert!((cash_on(&pay_down["A"].principal_flows, breach) - 472_030.846_497).abs() < 1.0);
+    assert!((cash_on(&reinvest["A"].principal_flows, next) - 472_030.846_497).abs() < 1.0);
 }

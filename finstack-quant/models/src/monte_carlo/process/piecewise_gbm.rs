@@ -395,7 +395,8 @@ mod tests {
                     &mut [],
                 )
                 .unwrap();
-            assert!((state[0] / 100.0 - 0.5_f64.exp()).abs() < 1e-14);
+            // Unit shock, log return 0.5. Compare in unscaled spot units.
+            assert!((state[0] - 164.87212707001282).abs() < 1e-12);
         }
     }
 
@@ -460,7 +461,7 @@ mod tests {
         let mut x = [100.0_f64];
         disc.step(&p, 1.0, dt, &mut x, &z, &mut work)
             .expect("valid simulation step");
-        let expected = 100.0 * ((0.02 - 0.5 * 0.20 * 0.20) * dt).exp();
+        let expected = 100.0; // Zero log drift and no shock.
         assert!(
             (x[0] - expected).abs() < 1e-12,
             "boundary step must use interval-[1,2) params: got {}, expected {expected}",

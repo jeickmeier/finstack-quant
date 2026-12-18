@@ -10,8 +10,7 @@
 
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{
-    BusinessDayConvention, Date, DayCount, DayCountContextState, Tenor, VolatilityClock,
-    build_periods,
+    Date, DayCount, DayCountContextState, Tenor, VolatilityClock, build_periods,
 };
 use finstack_quant_core::market_data::bumps::MarketDataTarget;
 use finstack_quant_core::market_data::context::MarketContext;
@@ -176,19 +175,11 @@ pub fn lean_market() -> MarketContext {
         .expect("insert market curve")
 }
 
-fn vol_surface(id: &str, atm: f64) -> VolSurface {
+fn vol_surface(id: &str, quotes: [[f64; 3]; 3]) -> VolSurface {
     let clock =
         VolatilityClock::new(AS_OF, DayCount::Act365F, DayCountContextState::default()).unwrap();
-    let expiries: Vec<f64> = ["3M", "6M", "1Y"]
-        .iter()
-        .map(|s| {
-            let d = Tenor::parse(s)
-                .unwrap()
-                .add_to_date(AS_OF, None, BusinessDayConvention::Unadjusted)
-                .unwrap();
-            clock.expiry_time(d).unwrap()
-        })
-        .collect();
+    // ACT/365F for 3M, 6M and 1Y from January 1 2025.
+    let expiries = [0.2465753424657534, 0.4958904109589041, 1.0];
     VolSurface::builder(id)
         .expiries(&expiries)
         .secondary_values(&[90.0, 100.0, 110.0])
@@ -196,9 +187,9 @@ fn vol_surface(id: &str, atm: f64) -> VolSurface {
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol)
         .expiry_clock(clock)
-        .row(&[atm + 0.05, atm, atm + 0.02])
-        .row(&[atm + 0.04, atm - 0.01, atm + 0.01])
-        .row(&[atm + 0.03, atm - 0.02, atm])
+        .row(&quotes[0])
+        .row(&quotes[1])
+        .row(&quotes[2])
         .build()
         .unwrap()
 }
@@ -287,8 +278,14 @@ pub fn full_market() -> MarketContext {
         .insert(vol_index)
         .expect("insert market curve")
         .insert_fx(FxMatrix::new(fx_provider, None))
-        .insert_surface(vol_surface(SPX_VOL, 0.20))
-        .insert_surface(vol_surface(CDX_IG_VOL, 0.30))
+        .insert_surface(vol_surface(
+            SPX_VOL,
+            [[0.25, 0.20, 0.22], [0.24, 0.19, 0.21], [0.23, 0.18, 0.20]],
+        ))
+        .insert_surface(vol_surface(
+            CDX_IG_VOL,
+            [[0.35, 0.30, 0.32], [0.34, 0.29, 0.31], [0.33, 0.28, 0.30]],
+        ))
         .insert(
             BaseCorrelationCurve::builder(CDX_IG)
                 .knots(vec![(3.0, 0.30), (7.0, 0.50), (10.0, 0.60)])
@@ -347,15 +344,25 @@ pub fn hierarchy_hazard_market(n_curves: usize) -> MarketContext {
     let mut market = MarketContext::new()
         .insert(usd_disc.clone())
         .expect("insert market curve");
-    for (i, id) in ids.iter().enumerate() {
-        let spread = 60.0 + i as f64;
+    let quotes = [
+        (60., 120.),
+        (61., 121.),
+        (62., 122.),
+        (63., 123.),
+        (64., 124.),
+        (65., 125.),
+        (66., 126.),
+        (67., 127.),
+    ];
+    assert!(n_curves <= quotes.len());
+    for (id, (one_year, five_year)) in ids.iter().zip(quotes) {
         market
             .insert_mut(calibrate_hazard(
                 AS_OF,
                 &usd_disc,
                 id.as_str(),
                 0.40,
-                &[("1Y", spread), ("5Y", spread + 60.0)],
+                &[("1Y", one_year), ("5Y", five_year)],
             ))
             .expect("insert market curve");
     }
@@ -390,25 +397,26 @@ pub fn financial_model() -> FinancialModelSpec {
         .expect("valid period plan"),
     );
 
-    let mut revenue_values = IndexMap::new();
-    for (i, period) in periods.iter().enumerate() {
-        revenue_values.insert(
-            period.id,
-            AmountOrScalar::Scalar(1_000_000.0 * (1.0 + i as f64 * 0.05)),
-        );
-    }
+    let revenue_values = periods
+        .iter()
+        .zip([
+            1_000_000., 1_050_000., 1_100_000., 1_150_000., 1_200_000., 1_250_000., 1_300_000.,
+            1_350_000.,
+        ])
+        .map(|(period, amount)| (period.id, AmountOrScalar::Scalar(amount)))
+        .collect();
     model.nodes.insert(
         "Revenue".into(),
         NodeSpec::new("Revenue", NodeType::Value).with_values(revenue_values),
     );
 
-    let mut cogs_values = IndexMap::new();
-    for (i, period) in periods.iter().enumerate() {
-        cogs_values.insert(
-            period.id,
-            AmountOrScalar::Scalar(600_000.0 * (1.0 + i as f64 * 0.04)),
-        );
-    }
+    let cogs_values = periods
+        .iter()
+        .zip([
+            600_000., 624_000., 648_000., 672_000., 696_000., 720_000., 744_000., 768_000.,
+        ])
+        .map(|(period, amount)| (period.id, AmountOrScalar::Scalar(amount)))
+        .collect();
     model.nodes.insert(
         "COGS".into(),
         NodeSpec::new("COGS", NodeType::Value).with_values(cogs_values),
@@ -467,61 +475,128 @@ pub fn structured_credit_with_corr() -> StructuredCredit {
 }
 
 pub fn compose_specs(count: usize) -> Vec<ScenarioSpec> {
-    (0..count)
-        .map(|i| ScenarioSpec {
-            id: format!("scenario_{i}"),
-            name: Some(format!("Test Scenario {i}")),
-            description: Some(format!("Benchmark scenario number {i}")),
-            operations: vec![
-                OperationSpec::CurveParallelBp {
-                    curve_kind: finstack_quant_scenarios::CurveKind::Discount,
-                    curve_id: USD_SOFR.into(),
-                    discount_curve_id: None,
-                    bp: (i as f64 + 1.0) * 10.0,
-                },
-                OperationSpec::EquityPricePct {
-                    ids: vec!["SPY".into()],
-                    pct: -(i as f64 + 1.0) * 2.0,
-                },
-            ],
-            priority: (i % 3) as i32,
-            resolution_mode: Default::default(),
-        })
-        .collect()
+    // Repeat ten valid market scenarios at each scale. Extending a
+    // linear percentage sequence to 200 exceeded a complete equity loss.
+    [
+        (10., -2.),
+        (20., -4.),
+        (30., -6.),
+        (40., -8.),
+        (50., -10.),
+        (60., -12.),
+        (70., -14.),
+        (80., -16.),
+        (90., -18.),
+        (100., -20.),
+    ]
+    .into_iter()
+    .cycle()
+    .take(count)
+    .enumerate()
+    .map(|(i, (bp, pct))| ScenarioSpec {
+        id: format!("scenario_{i}"),
+        name: Some(format!("Test Scenario {i}")),
+        description: Some(format!("Benchmark scenario number {i}")),
+        operations: vec![
+            OperationSpec::CurveParallelBp {
+                curve_kind: finstack_quant_scenarios::CurveKind::Discount,
+                curve_id: USD_SOFR.into(),
+                discount_curve_id: None,
+                bp,
+            },
+            OperationSpec::EquityPricePct {
+                ids: vec!["SPY".into()],
+                pct,
+            },
+        ],
+        priority: (i % 3) as i32,
+        resolution_mode: Default::default(),
+    })
+    .collect()
 }
 
-pub fn apply_market(
+// Keep the exact production outputs available for checks outside Criterion timing.
+pub struct Applied {
+    pub report: ApplicationReport,
+    pub market: MarketContext,
+    pub model: Option<FinancialModelSpec>,
+    pub instruments: Option<Vec<Box<dyn Instrument>>>,
+}
+
+pub fn apply(
     engine: &ScenarioEngine,
     scenario: &ScenarioSpec,
-    market: &MarketContext,
-) -> ApplicationReport {
-    let mut market = market.clone();
+    mut market: MarketContext,
+    mut model: Option<FinancialModelSpec>,
+    mut instruments: Option<Vec<Box<dyn Instrument>>>,
+) -> Applied {
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: None,
-        instruments: None,
+        model: model.as_mut(),
+        instruments: instruments.as_mut(),
         calendar: None,
         as_of: AS_OF,
     };
-    engine.apply(scenario, &mut ctx).expect("apply")
+    let report = engine.apply(scenario, &mut ctx).expect("apply");
+    Applied {
+        report,
+        market,
+        model,
+        instruments,
+    }
 }
 
-pub fn apply_with_instruments(
-    engine: &ScenarioEngine,
-    scenario: &ScenarioSpec,
-    market: &MarketContext,
-    bonds: &[Bond],
-) -> ApplicationReport {
-    let mut market = market.clone();
-    let mut instruments = boxed_bonds(bonds);
-    let mut ctx = ExecutionContext {
-        market: &mut market,
-        model: None,
-        instruments: Some(&mut instruments),
-        calendar: None,
-        as_of: AS_OF,
-    };
-    engine.apply(scenario, &mut ctx).expect("apply")
+impl Applied {
+    pub fn check_report(&self, requested: usize, expanded: usize, applied: usize) {
+        let report = &self.report;
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+        assert_eq!(report.user_operations, requested);
+        assert_eq!(report.expanded_operations, expanded);
+        assert_eq!(report.operations_applied, applied);
+    }
+
+    pub fn check_spread(&self, count: usize, bp: f64) {
+        let indices = &self.report.changes.changed_instrument_indices;
+        let instruments = self.instruments.as_ref().expect("inventory");
+        assert_eq!(indices.len(), count);
+        assert_eq!(instruments.len(), count);
+        for (index, instrument) in instruments.iter().enumerate() {
+            assert_eq!(indices[index], index);
+            assert_eq!(
+                instrument
+                    .get_scenario_pricing_overrides()
+                    .expect("bond")
+                    .scenario_spread_shock_bp,
+                Some(bp)
+            );
+        }
+    }
+}
+
+// Spreads in bp. Tolerance covers decimal to binary quote conversion.
+pub fn check_quotes(market: &MarketContext, id: &str, expected: &[f64]) {
+    let hazard = market.get_hazard(id).expect("hazard");
+    let recipe = hazard.hazard_calibration().expect("replay recipe");
+    let inputs = recipe.spread_risk_inputs();
+    assert_eq!(inputs.len(), expected.len());
+    for (input, target) in inputs.iter().zip(expected) {
+        let actual = input.quote["spread_bp"].as_f64().expect("par quote");
+        assert!((actual - target).abs() < 1e-9, "{id} {actual} vs {target}");
+    }
+}
+
+// Independent continuous-zero shifts of quoted discount knots, rounded
+// to 15 significant figures. Only allow floating-point roundoff.
+pub fn check_discount(market: &MarketContext, id: &str, t: f64, expected: f64) {
+    let actual = market
+        .get_discount(id)
+        .expect("discount")
+        .df(t)
+        .expect("factor");
+    assert!(
+        (actual - expected).abs() < 1e-12,
+        "{id} {actual} vs {expected}"
+    );
 }
 
 pub fn apply_with_mixed_instruments(

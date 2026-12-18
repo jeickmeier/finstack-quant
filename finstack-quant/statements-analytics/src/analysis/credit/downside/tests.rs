@@ -6,7 +6,6 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, PeriodId};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_statements::builder::ModelBuilder;
-use finstack_quant_statements::evaluator::Evaluator;
 use finstack_quant_statements::types::AmountOrScalar;
 use time::macros::date;
 
@@ -76,13 +75,32 @@ fn inclusive_limit_and_cash_waterfall_do_not_double_count_the_gap() {
 
 #[test]
 fn inclusive_boundary_replays_decimal_and_recurring_quotients_without_masking_breaches() {
-    for (debt, limit, boundary) in [(316.35, 4.5, 70.3_f64), (49.0, 5.5, 49.0 / 5.5)] {
+    // Python math.nextafter placed earnings one binary64 value on either
+    // side of the quoted boundary. Headroom uses shortest-decimal amounts.
+    // A rounded ratio exactly at the limit must preserve the side of the
+    // boundary, so these adjacent-value checks require exact equality.
+    for (debt, limit, boundary, high, low) in [
+        (
+            316.35,
+            4.5,
+            70.3,
+            (70.30000000000001, 1e-14, 4.499999999999999),
+            (70.29999999999998, -2e-14, 4.500000000000002),
+        ),
+        (
+            49.0,
+            5.5,
+            8.909090909090908,
+            (8.90909090909091, 2e-15, 5.499999999999999),
+            (8.909090909090907, -1e-15, 5.500000000000002),
+        ),
+    ] {
         let mut input = spec();
         input.leverage_limit = limit;
         for (scenario, earnings) in [
-            (&mut input.base, boundary.next_up()),
+            (&mut input.base, high.0),
             (&mut input.downside, boundary),
-            (&mut input.severe, boundary.next_down()),
+            (&mut input.severe, low.0),
         ] {
             scenario.periods[0].debt = debt;
             scenario.periods[0].ebitda = Some(earnings);
@@ -96,19 +114,19 @@ fn inclusive_boundary_replays_decimal_and_recurring_quotients_without_masking_br
         assert_eq!(at.leverage, Some(limit));
         assert_eq!(at.breach, Some(false));
         assert_eq!(report.downside.first_breach, None);
-        assert!(above.ebitda_headroom.unwrap() > 0.0);
-        assert!(above.leverage.unwrap() < limit);
+        assert_eq!(above.ebitda_headroom, Some(high.1));
+        assert_eq!(above.leverage, Some(high.2));
         assert_eq!(above.breach, Some(false));
-        assert!(below.ebitda_headroom.unwrap() < 0.0);
-        assert!(below.leverage.unwrap() > limit);
+        assert_eq!(below.ebitda_headroom, Some(low.1));
+        assert_eq!(below.leverage, Some(low.2));
         assert_eq!(below.breach, Some(true));
         assert_eq!(report.severe.first_breach, Some(FIRST));
     }
 }
 
 #[test]
-fn statement_goal_seek_and_independent_cash_replays_confirm_the_boundary() {
-    let mut input = spec();
+fn statement_goal_seek_finds_the_five_times_boundary() {
+    let input = spec();
     let period = PeriodId::quarter(2026, 1).unwrap();
     let statement = |earnings| {
         let mut builder = ModelBuilder::new("reverse");
@@ -116,7 +134,6 @@ fn statement_goal_seek_and_independent_cash_replays_confirm_the_boundary() {
         builder.periods("2026Q1..Q1", None).unwrap();
         builder.value("earnings", &[(period, AmountOrScalar::Scalar(earnings))]);
         builder.compute("ratio", "400 / earnings").unwrap();
-        builder.compute("resources", "earnings - 45").unwrap();
         builder.build().unwrap()
     };
     let solve = GoalSeekSpec {
@@ -141,20 +158,30 @@ fn statement_goal_seek_and_independent_cash_replays_confirm_the_boundary() {
         update_model: false,
     };
     let solved = goal_seek(&statement(100.0), &solve, &MarketContext::new()).unwrap();
-    let boundary = credit_downside(&input).unwrap().base.periods[0]
-        .ebitda_boundary
-        .unwrap();
-    assert!((boundary - solved.solved_value.value()).abs() < 1e-8);
-    for earnings in [boundary - 1.0, boundary, boundary + 1.0] {
-        let actual = Evaluator::new().evaluate(&statement(earnings)).unwrap();
+    // Debt 400 at 5x gives an inclusive 80 EBITDA boundary. Cash due
+    // after refinancing is 35. Allow solver precision for the root.
+    assert!((solved.solved_value.value() - 80.0).abs() < 1e-8);
+    assert!((solved.achieved_value.value() - 5.0).abs() < 1e-8);
+}
+
+#[test]
+fn independent_cash_replays_confirm_the_boundary() {
+    let mut input = spec();
+    // 400 debt, 5x inclusive leverage limit and 35 cash due after refinancing.
+    for (earnings, cash, leverage, breach, shortfall) in [
+        (79.0, 34.0, 5.063291139240507, true, 1.0),
+        (80.0, 35.0, 5.0, false, 0.0),
+        (81.0, 36.0, 4.938271604938271, false, 0.0),
+    ] {
         let row = &mut input.base.periods[0];
-        row.ebitda = actual.get("earnings", &period);
-        row.cash_available = actual.get("resources", &period).unwrap();
-        let replay = credit_downside(&input).unwrap();
-        let row = &replay.base.periods[0];
-        assert_eq!(row.leverage, actual.get("ratio", &period));
-        assert_eq!(row.breach, Some(earnings < boundary));
-        assert_eq!(row.cash_shortfall, (80.0 - earnings).max(0.0));
+        row.ebitda = Some(earnings);
+        row.cash_available = cash;
+        let report = credit_downside(&input).unwrap();
+        let row = &report.base.periods[0];
+        assert_eq!(row.ebitda_boundary, Some(80.0));
+        assert!((row.leverage.unwrap() - leverage).abs() < 1e-14);
+        assert_eq!(row.breach, Some(breach));
+        assert_eq!(row.cash_shortfall, shortfall);
     }
 }
 

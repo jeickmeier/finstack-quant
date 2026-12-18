@@ -13,6 +13,10 @@
 //! observation inside the same presence condition as the actual generic make_mut.
 //! Never infer the expected revision from observed events or change the numeric panel.
 
+#[path = "context_bump_inputs.rs"]
+mod inputs;
+use inputs::{DISCOUNT_KNOTS, SERIES, VOLS};
+
 use super::{MarketContext, MarketContextState};
 use crate::currency::Currency;
 use crate::dates::{Date, DayCount};
@@ -129,10 +133,7 @@ fn date() -> Date {
 fn curve(id: &str) -> DiscountCurve {
     DiscountCurve::builder(id)
         .base_date(date())
-        .knots((0..40).map(|i| {
-            let time = f64::from(i) * 0.5;
-            (time, (-0.04 * time).exp())
-        }))
+        .knots(DISCOUNT_KNOTS)
         .day_count(DayCount::Act365F)
         .interp(crate::math::interp::InterpStyle::LogLinear)
         .extrapolation(crate::math::interp::ExtrapolationPolicy::Extend)
@@ -159,7 +160,7 @@ fn mixed_fixture(count: usize) -> MarketContext {
         "EQ-VOL",
         &[0.25, 1.0, 2.0],
         &[80.0, 100.0, 120.0],
-        &[0.18, 0.19, 0.20, 0.20, 0.21, 0.22, 0.22, 0.23, 0.24],
+        &VOLS,
         VolGridOpts {
             secondary_axis: VolSurfaceAxis::Strike,
             quote_type: VolQuoteType::BlackLognormal,
@@ -170,8 +171,10 @@ fn mixed_fixture(count: usize) -> MarketContext {
     .expect("frozen B3 surface");
     let series = ScalarTimeSeries::new(
         "SPX-CLOSE",
-        (0..256)
-            .map(|i| (date() + Duration::days(i), 100.0 + 0.1 * i as f64))
+        SERIES
+            .into_iter()
+            .enumerate()
+            .map(|(i, value)| (date() + Duration::days(i as i64), value))
             .collect(),
         Some(Currency::USD),
         SeriesInterpolation::Step,

@@ -447,7 +447,6 @@ mod tests {
         VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
     };
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
-    use finstack_quant_core::market_data::traits::Discounting;
     use finstack_quant_core::money::Money;
     use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
     use finstack_quant_core::types::Attributes;
@@ -457,23 +456,21 @@ mod tests {
     use std::sync::Arc;
     use time::macros::date;
 
-    fn build_market(as_of: Date) -> MarketContext {
-        let usd_curve = DiscountCurve::builder("USD-OIS")
-            .base_date(as_of)
-            .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (1.0, (-0.03_f64).exp())])
-            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .expect("usd curve");
-        let eur_curve = DiscountCurve::builder("EUR-OIS")
-            .base_date(as_of)
-            .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (1.0, (-0.01_f64).exp())])
-            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .expect("eur curve");
+    fn build_market(as_of: Date, eur_rate: f64) -> MarketContext {
+        let curve = |id: &str, rate: f64| {
+            DiscountCurve::from_zero_rates(
+                id,
+                as_of,
+                &[(0.0, rate), (1.0, rate)],
+                finstack_quant_core::math::Compounding::Continuous,
+                DayCount::Act365F,
+                finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+                finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+            )
+            .expect("flat zero curve")
+        };
+        let usd_curve = curve("USD-OIS", 0.03);
+        let eur_curve = curve("EUR-OIS", eur_rate);
         let vol_surface = VolSurface::builder("EURUSD-VOL")
             .expiries(&[0.25, 0.5, 1.0, 2.0])
             .secondary_values(&[0.9, 1.0, 1.1, 1.2, 1.3])
@@ -523,9 +520,10 @@ mod tests {
 
     #[test]
     fn theta_day_basis_scales_analytic_theta() {
-        // Annual theta / 365 (default) vs / 252: exact 365/252 ratio.
+        // QuantLib 1.43 cash-or-nothing BlackCalculator, 181 ACT/365F days.
+        // USD per calendar or trading day, within floating-point roundoff.
         let as_of = date!(2025 - 01 - 02);
-        let market = build_market(as_of);
+        let market = build_market(as_of, 0.01);
         let calendar = build_option(date!(2025 - 07 - 02));
         let mut trading = calendar.clone();
         trading.metric_pricing_overrides.theta_day_basis =
@@ -537,66 +535,65 @@ mod tests {
         let trading_theta = compute_greeks(&trading, &market, as_of)
             .expect("trading greeks")
             .theta;
-        assert!(calendar_theta != 0.0);
-        assert!((trading_theta / calendar_theta - 365.0 / 252.0).abs() < 1e-12);
+        assert!((calendar_theta - (-0.274_824_762_176_039_4)).abs() < 1e-12);
+        assert!((trading_theta - (-0.398_059_675_374_025_3)).abs() < 1e-12);
     }
 
     #[test]
     fn zero_vol_digital_greeks_match_price_sensitivities() {
         let spot = 1.20_f64;
         let t = 1.0;
-        let cases = [
-            (OptionType::Call, DigitalPayoutType::CashOrNothing),
-            (OptionType::Call, DigitalPayoutType::AssetOrNothing),
-            (OptionType::Put, DigitalPayoutType::CashOrNothing),
-            (OptionType::Put, DigitalPayoutType::AssetOrNothing),
+        // One-year deterministic discounted payouts and derivatives, evaluated
+        // offline. Cash theta uses annual decay / 365. Asset theta rolls one day.
+        use DigitalPayoutType::{AssetOrNothing, CashOrNothing};
+        use OptionType::{Call, Put};
+        let asset = [
+            1_188_059.800_499_001_8,
+            990_049.833_749_168_1,
+            0.0,
+            32.550_029_464_051_28,
         ];
-        for r_d in [0.03_f64, -0.02_f64] {
-            for strike in [1.10, 1.30] {
-                for (option_type, payout_type) in cases {
-                    let price = |s, r, vol, time| {
-                        price_digital(
-                            &fx_market(s, strike, r, 0.01, vol, time, option_type),
-                            payout_type,
-                            100_000.0,
-                            1_000_000.0,
-                        )
-                        .expect("finite reference price")
-                    };
-                    let greeks = greeks_digital(
-                        &fx_market(spot, strike, r_d, 0.01, 0.0, t, option_type),
-                        payout_type,
-                        100_000.0,
-                        1_000_000.0,
-                        365.0,
-                    )
-                    .expect("greeks");
-                    let h = 1e-5;
-                    let pv = price(spot, r_d, 0.0, t);
-                    let spot_bump = 0.001;
-                    let up = price(spot + spot_bump, r_d, 0.0, t);
-                    let down = price(spot - spot_bump, r_d, 0.0, t);
-                    let delta = (up - down) / (2.0 * spot_bump);
-                    let gamma = (up - 2.0 * pv + down) / (spot_bump * spot_bump);
-                    let rho = (price(spot, r_d + 0.0001, 0.0, t)
-                        - price(spot, r_d - 0.0001, 0.0, t))
-                        / 2.0;
-                    let vega = (price(spot, r_d, h, t) - pv) / (h * 100.0);
-                    let theta = match payout_type {
-                        DigitalPayoutType::CashOrNothing => {
-                            (price(spot, r_d, 0.0, t - h) - price(spot, r_d, 0.0, t + h))
-                                / (2.0 * h * 365.0)
-                        }
-                        DigitalPayoutType::AssetOrNothing => {
-                            price(spot, r_d, 0.0, t - 1.0 / 365.0) - pv
-                        }
-                    };
-                    assert!((greeks.delta - delta).abs() < 1e-4);
-                    assert!((greeks.gamma - gamma).abs() < 1e-3);
-                    assert!((greeks.rho_domestic_bp - rho).abs() < 1e-5);
-                    assert!((greeks.vega - vega).abs() < 1e-5);
-                    assert!((greeks.theta - theta).abs() < 1e-5);
-                }
+        for (r_d, cash) in [
+            (
+                0.03,
+                [
+                    97_044.553_354_850_81,
+                    0.0,
+                    -9.704_455_335_485_08,
+                    7.976_264_659_302_807,
+                ],
+            ),
+            (
+                -0.02,
+                [
+                    102_020.134_002_675_58,
+                    0.0,
+                    -10.202_013_400_267_557,
+                    -5.590_144_328_913_730_5,
+                ],
+            ),
+        ] {
+            for (strike, side, payout, [pv, delta, rho, theta]) in [
+                (1.10, Call, CashOrNothing, cash),
+                (1.10, Call, AssetOrNothing, asset),
+                (1.30, Put, CashOrNothing, cash),
+                (1.30, Put, AssetOrNothing, asset),
+                (1.30, Call, CashOrNothing, [0.0; 4]),
+                (1.30, Call, AssetOrNothing, [0.0; 4]),
+                (1.10, Put, CashOrNothing, [0.0; 4]),
+                (1.10, Put, AssetOrNothing, [0.0; 4]),
+            ] {
+                let market = fx_market(spot, strike, r_d, 0.01, 0.0, t, side);
+                let price =
+                    price_digital(&market, payout, 100_000.0, 1_000_000.0).expect("digital PV");
+                let greeks =
+                    greeks_digital(&market, payout, 100_000.0, 1_000_000.0, 365.0).expect("greeks");
+                assert!((price - pv).abs() < 1e-8);
+                assert!((greeks.delta - delta).abs() < 1e-4);
+                assert_eq!(greeks.gamma, 0.0);
+                assert!((greeks.rho_domestic_bp - rho).abs() < 1e-5);
+                assert_eq!(greeks.vega, 0.0);
+                assert!((greeks.theta - theta).abs() < 1e-5);
             }
         }
     }
@@ -605,8 +602,12 @@ mod tests {
     fn zero_vol_asset_digital_theta_includes_exercise_state_change() {
         let spot = 1.20_f64;
         let t = 1.0;
-        let strike = spot * (0.02_f64 * (t - 0.5 / 365.0)).exp();
-        for option_type in [OptionType::Call, OptionType::Put] {
+        // Strike at the deterministic 364.5-day forward. USD per day.
+        let strike = 1.224_208_067_625_593;
+        for (option_type, expected) in [
+            (OptionType::Call, -1_188_059.800_499_001_8),
+            (OptionType::Put, 1_188_092.350_528_465_8),
+        ] {
             let greeks = greeks_digital(
                 &fx_market(spot, strike, 0.03, 0.01, 0.0, t, option_type),
                 DigitalPayoutType::AssetOrNothing,
@@ -615,10 +616,6 @@ mod tests {
                 365.0,
             )
             .expect("greeks");
-            let expected = match option_type {
-                OptionType::Call => -spot * (-0.01_f64 * t).exp() * 1_000_000.0,
-                OptionType::Put => spot * (-0.01_f64 * (t - 1.0 / 365.0)).exp() * 1_000_000.0,
-            };
             assert!((greeks.theta - expected).abs() < 1e-8);
         }
     }
@@ -633,7 +630,7 @@ mod tests {
             .instrument_pricing_overrides
             .market_quotes
             .implied_volatility = Some(0.0);
-        let market = build_market(as_of);
+        let market = build_market(as_of, 0.01);
         let result = option
             .price_with_metrics(
                 &market,
@@ -642,192 +639,78 @@ mod tests {
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
             .expect("metric result");
-        let expected = option.notional.amount()
-            * market
-                .get_discount("EUR-OIS")
-                .expect("foreign curve")
-                .df_between_dates(as_of, option.expiry)
-                .expect("DF");
+        let expected = 990_022.709_467_755_9; // EUR 1m at 1%, 366 ACT/365F days
         assert!((result.measures["delta"] - expected).abs() < 1e-8);
     }
 
     #[test]
     fn zero_vol_forward_at_strike_rejects_undefined_greeks() {
         let as_of = date!(2024 - 01 - 01);
-        let market = build_market(as_of);
-        let mut option = build_option(date!(2025 - 01 - 01));
-        option
-            .instrument_pricing_overrides
-            .market_quotes
-            .implied_volatility = Some(0.0);
-        let FxOptionInputs {
-            spot,
-            r_domestic: r_d,
-            r_foreign: r_f,
-            t,
-            ..
-        } = collect_fx_option_inputs(input_request(&option, &market, as_of)).expect("inputs");
-        option.strike = spot * ((r_d - r_f) * t).exp();
-        for payout_type in [
-            DigitalPayoutType::CashOrNothing,
-            DigitalPayoutType::AssetOrNothing,
+        // ATM strikes from the ratio of the 1Y discount factors extended to
+        // 366 ACT/365F days. USD amounts are half the discounted payouts.
+        for (eur_rate, strike, asset_pv) in [
+            (0.01, 1.224_308_691_601_943_2, 594_013.625_680_653_5),
+            (0.03, 1.20, 582_219.464_507_845_5),
         ] {
-            option.payout_type = payout_type;
-            let price = option.value(&market, as_of).expect("price").amount();
-            let delivered = match payout_type {
-                DigitalPayoutType::CashOrNothing => {
-                    (-r_d * t).exp() * option.payout_amount.amount()
-                }
-                DigitalPayoutType::AssetOrNothing => {
-                    spot * (-r_f * t).exp() * option.notional.amount()
-                }
-            };
-            assert!((price - 0.5 * delivered).abs() < 1e-8);
-            let error = option
-                .price_with_metrics(
-                    &market,
-                    as_of,
-                    &[finstack_quant_valuations_core::metrics::MetricId::Delta],
-                    finstack_quant_valuations_core::instruments::PricingOptions::default(),
-                )
-                .expect_err("undefined greeks");
-            assert!(
-                error
-                    .to_string()
-                    .contains("deterministic forward equals the strike")
-            );
+            let market = build_market(as_of, eur_rate);
+            let mut option = build_option(date!(2025 - 01 - 01));
+            option
+                .instrument_pricing_overrides
+                .market_quotes
+                .implied_volatility = Some(0.0);
+            option.strike = strike;
+            for (payout_type, expected) in [
+                (DigitalPayoutType::CashOrNothing, 48_518.288_708_987_115),
+                (DigitalPayoutType::AssetOrNothing, asset_pv),
+            ] {
+                option.payout_type = payout_type;
+                let price = option.value(&market, as_of).expect("price").amount();
+                assert!(
+                    (price - expected).abs() < 1e-8,
+                    "ATM price {price} at {strike} should be {expected}"
+                );
+                let error = option
+                    .price_with_metrics(
+                        &market,
+                        as_of,
+                        &[finstack_quant_valuations_core::metrics::MetricId::Delta],
+                        finstack_quant_valuations_core::instruments::PricingOptions::default(),
+                    )
+                    .expect_err("undefined greeks");
+                assert!(
+                    error
+                        .to_string()
+                        .contains("deterministic forward equals the strike")
+                );
+            }
         }
     }
 
-    /// W-46: FX digital theta was a finite forward difference mislabelled as
-    /// an analytic greek. The `CashOrNothing` theta is now the exact closed-form
-    /// `∂V/∂τ × (−1/365)` from the Garman–Kohlhagen formula.
-    ///
-    /// This test verifies the analytic theta by comparing it to a fine-step
-    /// finite difference (dt = 1 minute = 1/(365*24*60)) — agreement to 0.1%
-    /// shows correctness. It also confirms that near-ATM (where non-linearity
-    /// in τ is greatest) the full-day finite difference is a poor approximation
-    /// relative to the analytic result.
+    /// QuantLib 1.43 BlackCalculator cash digital references, 0.25 years,
+    /// 15% vol, USD 100k. Analytic USD/day theta distinguishes a one-day
+    /// finite difference. Tight tolerances cover floating-point roundoff.
     #[test]
-    fn w46_cash_or_nothing_theta_is_analytic_not_finite_difference() {
-        use finstack_quant_models::closed_form::d1_d2;
-
-        // Near-ATM inputs where non-linearity in t is highest.
-        let spot = 1.20_f64;
-        let strike = 1.20_f64; // ATM — worst case for finite differences
-        let r_d = 0.03_f64;
-        let r_f = 0.01_f64;
-        let sigma = 0.15_f64;
-        let t = 0.25_f64; // 3 months to expiry
-        let payout_amount = 100_000.0_f64;
-        let notional = 1_000_000.0_f64;
-        let theta_days_per_year = 365.0_f64;
-
-        // Compute the analytic theta via the helper we just added.
-        let (d1, d2) = d1_d2(spot, strike, r_d, sigma, t, r_f).expect("regular digital");
-        let exp_rd_t = (-r_d * t).exp();
-        let sqrt_t = t.sqrt();
-        let pdf_d2 = finstack_quant_core::math::special_functions::norm_pdf(d2)
-            .expect("valid normal variate");
-        let cdf_d2 = finstack_quant_core::math::special_functions::norm_cdf(d2)
-            .expect("valid normal variate");
-        let base_pv_call = exp_rd_t * cdf_d2 * payout_amount;
-
-        let terms = D2Terms {
-            d2,
-            sqrt_t,
-            exp_rd_t,
-            pdf_d2,
-        };
-        let call_market = fx_market(spot, strike, r_d, r_f, sigma, t, OptionType::Call);
-        let put_market = fx_market(spot, strike, r_d, r_f, sigma, t, OptionType::Put);
-        let analytic_theta_call = analytic_theta_cash_or_nothing(
-            &call_market,
-            terms,
-            base_pv_call,
-            payout_amount,
-            theta_days_per_year,
-        );
-
-        // Fine-step finite difference (1 minute) as "ground truth" for ∂V/∂τ.
-        // Convention: theta = -(∂V/∂τ) / 365, i.e. the per-calendar-day decay.
-        // FD approximation: (V(τ-ε) - V(τ)) / ε / 365, where ε is tiny.
-        // Since V(τ-ε) - V(τ) ≈ -(∂V/∂τ)×ε, dividing by (ε×365) cancels ε.
-        let dt_fine = 1.0 / (365.0 * 24.0 * 60.0); // 1-minute step in years
-        let t_minus_fine = t - dt_fine;
-        let (_, d2_minus) = d1_d2(spot, strike, r_d, sigma, t_minus_fine, r_f)
-            .expect("regular digital with shorter expiry");
-        let exp_rd_t_minus = (-r_d * t_minus_fine).exp();
-        let cdf_d2_minus = finstack_quant_core::math::special_functions::norm_cdf(d2_minus)
-            .expect("valid normal variate");
-        let pv_call_t_minus_fine = exp_rd_t_minus * cdf_d2_minus * payout_amount;
-        // (V(τ-ε) - V(τ)) / ε / 365  ≈  -(∂V/∂τ)/365 = analytic_theta
-        let fd_theta_fine = (pv_call_t_minus_fine - base_pv_call) / dt_fine / theta_days_per_year;
-
-        // The analytic theta must agree with the fine-step FD to within 0.1%.
-        let rel_error =
-            (analytic_theta_call - fd_theta_fine).abs() / fd_theta_fine.abs().max(1e-10);
-        assert!(
-            rel_error < 0.001,
-            "Analytic theta {analytic_theta_call:.6} disagrees with fine-step FD {fd_theta_fine:.6} (rel_error={rel_error:.4})"
-        );
-
-        // Run the full greeks path and verify theta comes from analytic formula.
-        // The greeks output theta is ∂V/∂τ×(−1/365) = analytic_theta_call.
-        let greeks = greeks_digital(
-            &call_market,
-            DigitalPayoutType::CashOrNothing,
-            payout_amount,
-            notional,
-            theta_days_per_year,
-        )
-        .expect("cash digital Greeks");
-
-        let theta_abs_err = (greeks.theta - analytic_theta_call).abs();
-        assert!(
-            theta_abs_err < 1e-8,
-            "greeks.theta={} does not match analytic_theta={analytic_theta_call} (err={theta_abs_err})",
-            greeks.theta
-        );
-
-        // Verify the Put theta is also analytic (d1 is used in the put formula).
-        let cdf_neg_d2 = finstack_quant_core::math::special_functions::norm_cdf(-d2)
-            .expect("valid normal variate");
-        let base_pv_put = exp_rd_t * cdf_neg_d2 * payout_amount;
-        let analytic_theta_put = analytic_theta_cash_or_nothing(
-            &put_market,
-            terms,
-            base_pv_put,
-            payout_amount,
-            theta_days_per_year,
-        );
-        let greeks_put = greeks_digital(
-            &put_market,
-            DigitalPayoutType::CashOrNothing,
-            payout_amount,
-            notional,
-            theta_days_per_year,
-        )
-        .expect("put digital Greeks");
-        let theta_put_abs_err = (greeks_put.theta - analytic_theta_put).abs();
-        assert!(
-            theta_put_abs_err < 1e-8,
-            "greeks_put.theta={} does not match analytic_theta_put={analytic_theta_put} (err={theta_put_abs_err})",
-            greeks_put.theta
-        );
-
-        // Sanity: ATM digital theta should be negative (option decays to binary
-        // payoff; uncertainty decreases, so value decreases toward spot>strike probability).
-        // Actually near expiry ATM can be near 0.5*Q, but with r_d discounting
-        // the theta sign depends on rates. At least verify it's finite.
-        assert!(
-            greeks.theta.is_finite(),
-            "theta must be finite, got {}",
-            greeks.theta
-        );
-
-        // Suppress unused-variable warning on d1 in test context.
-        let _ = d1;
+    fn cash_or_nothing_theta_is_analytic() {
+        for (side, pv, theta) in [
+            (
+                OptionType::Call,
+                50_781.126_451_988_33,
+                -2.151_668_013_012_981_3,
+            ),
+            (
+                OptionType::Put,
+                48_471.679_029_925_51,
+                10.309_432_847_142_897,
+            ),
+        ] {
+            let market = fx_market(1.20, 1.20, 0.03, 0.01, 0.15, 0.25, side);
+            let payout = DigitalPayoutType::CashOrNothing;
+            let price = price_digital(&market, payout, 100_000.0, 1_000_000.0).expect("digital PV");
+            let greeks = greeks_digital(&market, payout, 100_000.0, 1_000_000.0, 365.0)
+                .expect("cash digital Greeks");
+            assert!((price - pv).abs() < 1e-8);
+            assert!((greeks.theta - theta).abs() < 1e-8);
+        }
     }
 
     #[test]
@@ -835,7 +718,7 @@ mod tests {
         let as_of = date!(2024 - 01 - 01);
         let expiry = date!(2025 - 01 - 01);
         let option = build_option(expiry);
-        let market = build_market(as_of);
+        let market = build_market(as_of, 0.01);
 
         let via_pricer = compute_pv(&option, &market, as_of).expect("pricer pv");
         let via_instrument = option.value(&market, as_of).expect("instrument pv");

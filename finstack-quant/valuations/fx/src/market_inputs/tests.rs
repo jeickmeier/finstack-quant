@@ -1,7 +1,6 @@
 use super::option::*;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::DayCount;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
 
@@ -21,7 +20,7 @@ fn market(as_of: Date) -> MarketContext {
     let discount = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
         .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (1.0, (-0.04_f64).exp())])
+        .knots([(0.0, 1.0), (1.0, 0.960_789_439_152_323_2)])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -29,7 +28,7 @@ fn market(as_of: Date) -> MarketContext {
     let foreign = DiscountCurve::builder("EUR-OIS")
         .base_date(as_of)
         .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (1.0, (-0.02_f64).exp())])
+        .knots([(0.0, 1.0), (1.0, 0.980_198_673_306_755_3)])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -62,7 +61,7 @@ fn market(as_of: Date) -> MarketContext {
 }
 
 #[test]
-fn shared_fx_option_inputs_reconstruct_date_based_discount_rates() {
+fn shared_fx_option_inputs_resolve_date_based_discount_rates() {
     let as_of = date!(2026 - 01 - 01);
     let expiry = date!(2027 - 01 - 01);
     let market = market(as_of);
@@ -86,19 +85,13 @@ fn shared_fx_option_inputs_reconstruct_date_based_discount_rates() {
     })
     .expect("inputs should resolve");
 
-    let domestic_df = market
-        .get_discount("USD-OIS")
-        .expect("discount")
-        .df_between_dates(as_of, expiry)
-        .expect("df");
-    let foreign_df = market
-        .get_discount("EUR-OIS")
-        .expect("foreign")
-        .df_between_dates(as_of, expiry)
-        .expect("df");
-
-    assert!(((-inputs.r_domestic * inputs.t).exp() - domestic_df).abs() < 1e-12);
-    assert!(((-inputs.r_foreign * inputs.t).exp() - foreign_df).abs() < 1e-12);
+    // One ACT/365F year at the fixture's continuous USD and EUR rates.
+    // Corresponding discount factors are fixed to floating-point precision.
+    assert_eq!(inputs.t, 1.0);
+    assert!((inputs.r_domestic - 0.04).abs() < 1e-12);
+    assert!((inputs.r_foreign - 0.02).abs() < 1e-12);
+    assert!((inputs.df_domestic - 0.960_789_439_152_323_2).abs() < 1e-12);
+    assert!((inputs.df_foreign - 0.980_198_673_306_755_3).abs() < 1e-12);
     assert_eq!(inputs.spot, 1.1);
     assert_eq!(inputs.sigma, 0.20);
 }

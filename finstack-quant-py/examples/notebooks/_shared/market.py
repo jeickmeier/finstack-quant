@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
-from itertools import pairwise
-import math
 
 from finstack_quant.core.market_data import (
     DiscountCurve,
@@ -16,16 +14,6 @@ from finstack_quant.core.market_data import (
 )
 
 DEMO_AS_OF = date(2025, 1, 15)
-
-
-def _projection_factors(rate_knots: list[tuple[float, float]]) -> list[tuple[float, float]]:
-    """Integrate ``(time, rate)`` pillars, linear in rate from ``t = 0``, into projection factors."""
-    knots = [(0.0, 1.0)]
-    log_factor = 0.0
-    for (t0, r0), (t1, r1) in pairwise(rate_knots):
-        log_factor -= 0.5 * (r0 + r1) * (t1 - t0)
-        knots.append((t1, math.exp(log_factor)))
-    return knots
 
 
 def build_demo_market(as_of: date = DEMO_AS_OF) -> MarketContext:
@@ -64,7 +52,13 @@ def build_demo_market(as_of: date = DEMO_AS_OF) -> MarketContext:
         ForwardCurve(
             id="USD-SOFR-3M",
             base_date=as_of,
-            knots=_projection_factors([(0.0, 0.045), (1.0, 0.047), (3.0, 0.049), (10.0, 0.052)]),
+            # Projection factors for the 4.5%, 4.7%, 4.9%, 5.2% linear forward curve.
+            knots=[
+                (0.0, 1.0),
+                (1.0, 0.9550419621907147),
+                (3.0, 0.867621256485914),
+                (10.0, 0.6092661980263268),
+            ],
             interp="log_linear",
             extrapolation="extend",
             day_count="act_360",
@@ -106,13 +100,14 @@ def usd_sofr_curve(as_of: date) -> ForwardCurve:
     return ForwardCurve(
         id="USD-SOFR-3M",
         base_date=as_of,
-        knots=_projection_factors([
-            (0.0, 0.052),
-            (1.0, 0.048),
-            (3.0, 0.045),
-            (5.0, 0.043),
-            (10.0, 0.041),
-        ]),
+        # Integrated linear forwards of 5.2%, 4.8%, 4.5%, 4.3% and 4.1%.
+        knots=[
+            (0.0, 1.0),
+            (1.0, 0.951229424500714),
+            (3.0, 0.8667540688954889),
+            (5.0, 0.7937394660352427),
+            (10.0, 0.6433927065729562),
+        ],
         interp="log_linear",
         extrapolation="extend",
         day_count="act_360",

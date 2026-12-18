@@ -12,6 +12,12 @@ use finstack_quant_models::correlation::{CopulaSpec, FactorPairIntegrand};
 /// integrand is bounded by one portfolio notional, so this is also a loss bound.
 const NORMAL_LIMIT: f64 = 10.0;
 
+// The estimated Simpson error can understate a Gaussian cap error when
+// opposite curvatures cancel on a panel. Reserve half the existing
+// quadrature share for estimator uncertainty. Keep the unit panels so
+// subnormal tails remain representable at the initial mesh.
+const GAUSSIAN_QUADRATURE_BUDGET: f64 = INTEGRATION_TOLERANCE * 0.25;
+
 /// Reject a non-finite tranche integrand with its conditioning value.
 fn finite_integrand(value: f64, x: f64) -> Result<f64> {
     if value.is_finite() {
@@ -110,7 +116,7 @@ impl CdsTranchePricer {
     ) -> Result<f64> {
         let tolerance = INTEGRATION_TOLERANCE;
         match self.copula_spec {
-            CopulaSpec::Gaussian => integrate_normal(&|z| f(&[z]), tolerance * 0.5),
+            CopulaSpec::Gaussian => integrate_normal(&|z| f(&[z]), GAUSSIAN_QUADRATURE_BUDGET),
             CopulaSpec::StudentT { .. } => self
                 .integrate_student_t(marginals, correlation, &|state| Ok((f(state)?, 0.0)))
                 .map(|pair| pair.0),
@@ -135,9 +141,7 @@ impl CdsTranchePricer {
         f: &FactorPairIntegrand<'_>,
     ) -> Result<(f64, f64)> {
         match self.copula_spec {
-            CopulaSpec::Gaussian => {
-                integrate_normal_pair(&|z| f(&[z]), INTEGRATION_TOLERANCE * 0.5)
-            }
+            CopulaSpec::Gaussian => integrate_normal_pair(&|z| f(&[z]), GAUSSIAN_QUADRATURE_BUDGET),
             CopulaSpec::StudentT { .. } => self.integrate_student_t(marginals, correlation, f),
             CopulaSpec::RandomFactorLoading { .. } | CopulaSpec::TwoFactorGaussian { .. } => Ok((
                 self.integrate_factors(marginals, correlation, &|factors| {
@@ -154,7 +158,6 @@ impl CdsTranchePricer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use finstack_quant_core::math::special_functions::norm_cdf;
     use std::cell::Cell;
 
     #[test]
@@ -181,7 +184,8 @@ mod tests {
         let pricer = CdsTranchePricer::new();
         let boundary = 0.123_456_7;
         let amplitude = 1e-4;
-        let expected = amplitude * (1.0 - norm_cdf(boundary).expect("valid normal variate"));
+        // E[1e-4 1{Z >= 0.1234567}] from the complementary error function.
+        let expected = 4.508_727_301_581_668e-5;
         for swapped in [false, true] {
             let (first, second) = pricer
                 .integrate_factors_pair(&[], 0.3, &|factors| {

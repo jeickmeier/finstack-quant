@@ -17,22 +17,21 @@ use finstack_quant_portfolio::{
     types::Entity,
     valuation::{PortfolioValuationOptions, RequestedMetrics, value_portfolio},
 };
-use finstack_quant_valuations::{
-    instruments::fixed_income::bond::{Bond, CashflowSpec},
-    metrics::MetricId,
-};
+use finstack_quant_valuations::{instruments::fixed_income::bond::Bond, metrics::MetricId};
 use std::sync::Arc;
 use time::macros::date;
 
 #[test]
 fn mixed_coupon_menu_retains_dv01_and_only_requests_margin_on_the_floater() {
-    let as_of = date!(2025 - 01 - 01);
+    // Trade before the first reset. Preserve the published two-day fixing lag.
+    let as_of = date!(2024 - 12 - 27);
+    let issue = date!(2025 - 01 - 01);
     let maturity = date!(2030 - 01 - 01);
     let fixed = Bond::fixed(
         "FIXED",
         Money::from((1_000_000_i64, Currency::USD)),
         Rate::from_decimal(0.05).unwrap(),
-        as_of,
+        issue,
         maturity,
         StubKind::ShortFront,
         "USD-OIS",
@@ -40,11 +39,8 @@ fn mixed_coupon_menu_retains_dv01_and_only_requests_margin_on_the_floater() {
     .unwrap();
     let mut frn = Bond::example_floating().unwrap();
     frn.id = "FRN".into();
-    frn.issue_date = as_of;
+    frn.issue_date = issue;
     frn.maturity = maturity;
-    if let CashflowSpec::Floating(spec) = &mut frn.cashflow_spec {
-        spec.rate_spec.reset_lag_days = 0;
-    }
     let mut book = Portfolio::builder("MIXED")
         .base_currency(Currency::USD)
         .entity(Entity::new("E"))
@@ -80,28 +76,34 @@ fn mixed_coupon_menu_retains_dv01_and_only_requests_margin_on_the_floater() {
             metrics: RequestedMetrics::Only(vec![MetricId::Dv01, MetricId::DiscountMargin]),
         };
         let result = value_portfolio(&book, &market, &cfg, &options).unwrap();
-        for name in ["FIXED", "FRN"] {
+        // QuantLib USNY fixed and weekends-only FRN payments. USNY resets,
+        // SOFR calendar T+2 index value and three-month maturity. Central
+        // ±1 bp ACT/365F discount and 3M forward repricing on USD 1m,
+        // 5% fixed semiannual and SOFR plus 150 bp quarterly ACT/360.
+        for (name, expected) in [("FIXED", -470.77147151279496), ("FRN", -24.186903662863187)] {
             let row = result.get_position_value(name).unwrap();
             let priced = row.valuation_result.as_ref().unwrap();
             let dv01 = priced.metric(MetricId::Dv01).unwrap();
-            assert!(dv01.is_finite() && dv01.abs() > 0.01);
-            assert_eq!(
-                Some(dv01),
-                control
-                    .get_position_value(name)
-                    .unwrap()
-                    .valuation_result
-                    .as_ref()
-                    .unwrap()
-                    .metric(MetricId::Dv01)
-            );
+            assert!((dv01 - expected).abs() < 1e-7, "{name} {dv01}");
+            let standard = control
+                .get_position_value(name)
+                .unwrap()
+                .valuation_result
+                .as_ref()
+                .unwrap()
+                .metric(MetricId::Dv01)
+                .unwrap();
+            assert!((standard - expected).abs() < 1e-7);
             assert!(row.risk_metrics_complete && row.risk_error.is_none());
             if name == "FIXED" {
                 assert_eq!(row.inapplicable_metrics, [MetricId::DiscountMargin]);
                 assert_eq!(priced.metric(MetricId::DiscountMargin), None);
             } else {
                 assert!(row.inapplicable_metrics.is_empty());
-                assert!(priced.metric(MetricId::DiscountMargin).unwrap().is_finite());
+                // The model is also the unquoted settlement target, so the
+                // additive spread to that discount curve is zero.
+                let dm = priced.metric(MetricId::DiscountMargin).unwrap();
+                assert!(dm.abs() < 1e-9, "{dm}");
             }
         }
         // Projection is required even for PV. Neither policy may hide that error.

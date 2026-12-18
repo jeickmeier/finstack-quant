@@ -234,20 +234,15 @@ fn test_missing_fx_matrix_error_message() {
 }
 
 #[test]
-fn test_numerical_precision_accumulation() {
+fn test_each_repeated_conversion_retains_precision() {
     // Test that repeated conversions maintain precision
     let fx = eurusd_with_notional(1.0, 1.20);
     let market = MarketContext::new();
 
-    let mut accumulated = fx.value(&market, test_date()).unwrap().amount();
-
     for _ in 0..1000 {
         let pv = fx.value(&market, test_date()).unwrap().amount();
-        accumulated = (accumulated + pv) / 2.0; // Average
+        approx_eq(pv, 1.20, EPSILON, "Numerical precision");
     }
-
-    // Should converge to 1.20
-    approx_eq(accumulated, 1.20, EPSILON, "Numerical precision");
 }
 
 #[test]
@@ -288,7 +283,7 @@ fn test_fractional_notional_precision() {
     let market = MarketContext::new();
     let pv = fx.value(&market, test_date()).unwrap();
 
-    let expected = 1234567.89012345 * 1.23456789;
+    let expected = 1_524_157.875_171_459_3;
     approx_eq(pv.amount(), expected, 1e-2, "Fractional precision"); // Relaxed for Decimal
 }
 

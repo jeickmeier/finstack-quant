@@ -32,10 +32,10 @@ fn test_df_end_less_than_df_start() {
         .build();
 
     // Execute
-    let metrics = compute_metrics(&dep, &ctx, base, &[MetricId::DfStart, MetricId::DfEnd]);
+    let result = compute_metrics(&dep, &ctx, base, &[MetricId::DfStart, MetricId::DfEnd]);
 
     // Validate
-    assert!(metrics[&MetricId::DfEnd] < metrics[&MetricId::DfStart]);
+    assert!(result.measures[&MetricId::DfEnd] < result.measures[&MetricId::DfStart]);
 }
 
 #[test]
@@ -69,20 +69,21 @@ fn test_df_end_from_quote_consistency() {
         .build();
 
     // Execute
-    let metrics = compute_metrics(
+    let result = compute_metrics(
         &dep,
         &ctx,
         base,
         &[MetricId::DfStart, MetricId::Yf, MetricId::DfEndFromQuote],
     );
 
-    let df_s = metrics[&MetricId::DfStart];
-    let yf = metrics[&MetricId::Yf];
-    let df_e_from_quote = metrics[&MetricId::DfEndFromQuote];
+    let df_s = result.measures[&MetricId::DfStart];
+    let yf = result.measures[&MetricId::Yf];
+    let df_e_from_quote = result.measures[&MetricId::DfEndFromQuote];
 
-    // Validate - DF(end) = DF(start) / (1 + rate × yf)
-    let expected = df_s / (1.0 + 0.03 * yf);
-    assert!((df_e_from_quote - expected).abs() < DF_TOLERANCE);
+    // Offline simple-quote conversion at 3%, 181 ACT/360 days.
+    assert_eq!(df_s, 1.0);
+    assert!((yf - 0.502_777_777_777_777_8).abs() < RATE_TOLERANCE);
+    assert!((df_e_from_quote - 0.985_140_793_038_338_3).abs() < DF_TOLERANCE);
 }
 
 #[test]
@@ -96,7 +97,7 @@ fn test_df_end_from_quote_with_zero_rate() {
         .build();
 
     // Execute
-    let metrics = compute_metrics(
+    let result = compute_metrics(
         &dep,
         &ctx,
         base,
@@ -105,7 +106,8 @@ fn test_df_end_from_quote_with_zero_rate() {
 
     // Validate - with zero rate, DFs should be equal
     assert!(
-        (metrics[&MetricId::DfStart] - metrics[&MetricId::DfEndFromQuote]).abs() < DF_TOLERANCE
+        (result.measures[&MetricId::DfStart] - result.measures[&MetricId::DfEndFromQuote]).abs()
+            < DF_TOLERANCE
     );
 }
 
@@ -120,19 +122,21 @@ fn test_df_end_from_quote_with_high_rate() {
         .build();
 
     // Execute
-    let metrics = compute_metrics(
+    let result = compute_metrics(
         &dep,
         &ctx,
         base,
         &[MetricId::DfStart, MetricId::Yf, MetricId::DfEndFromQuote],
     );
 
-    let df_s = metrics[&MetricId::DfStart];
-    let yf = metrics[&MetricId::Yf];
-    let df_e = metrics[&MetricId::DfEndFromQuote];
+    let df_s = result.measures[&MetricId::DfStart];
+    let yf = result.measures[&MetricId::Yf];
+    let df_e = result.measures[&MetricId::DfEndFromQuote];
 
-    // Validate - formula holds
-    assert!((df_e - df_s / (1.0 + 0.10 * yf)).abs() < DF_TOLERANCE);
+    // Offline simple-quote conversion at 10%, 181 ACT/360 days.
+    assert_eq!(df_s, 1.0);
+    assert!((yf - 0.502_777_777_777_777_8).abs() < RATE_TOLERANCE);
+    assert!((df_e - 0.952_129_066_384_554_3).abs() < DF_TOLERANCE);
 }
 
 #[test]

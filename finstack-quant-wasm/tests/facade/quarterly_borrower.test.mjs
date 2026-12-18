@@ -13,50 +13,15 @@ await init({ module_or_path: readFileSync(binary) });
 
 const macroNames = ['output', 'cost', 'rate'];
 
-function visibleMacroRows(releases, maxPeriod, cutoff) {
-  const latest = new Map();
-  for (const r of releases) {
-    if (r.entity !== 'macro' || r.period > maxPeriod || r.available > cutoff) continue;
-    const col = macroNames.indexOf(r.name);
-    if (col < 0) continue;
-    const key = `${r.period}:${col}`;
-    const prev = latest.get(key);
-    if (
-      !prev ||
-      r.available > prev.available ||
-      (r.available === prev.available && r.id > prev.id)
-    ) {
-      latest.set(key, r);
-    }
-  }
-  const byPeriod = new Map();
-  for (const r of latest.values()) {
-    const row = byPeriod.get(r.period) ?? [null, null, null];
-    row[macroNames.indexOf(r.name)] = r.value;
-    byPeriod.set(r.period, row);
-  }
-  return [...byPeriod.entries()]
-    .sort((a, b) => a[0] - b[0])
-    .filter(([, row]) => row.every((v) => v !== null));
-}
-
-function visibleSeries(releases, entity, name, maxPeriod, cutoff) {
-  const latest = new Map();
-  for (const r of releases) {
-    if (r.entity !== entity || r.name !== name || r.period > maxPeriod || r.available > cutoff) {
-      continue;
-    }
-    const prev = latest.get(r.period);
-    if (
-      !prev ||
-      r.available > prev.available ||
-      (r.available === prev.available && r.id > prev.id)
-    ) {
-      latest.set(r.period, r);
-    }
-  }
-  return new Map([...latest.entries()].sort((a, b) => a[0] - b[0]).map(([p, r]) => [p, r.value]));
-}
+const controls = JSON.parse(
+  readFileSync(
+    new URL(
+      '../../../finstack-quant/econ/tests/data/quarterly_borrower_inputs.json',
+      import.meta.url
+    ),
+    'utf8'
+  )
+);
 
 test('nowcast handles sparse monthly outages, error threshold suppression and updates', () => {
   const spec = JSON.parse(readFileSync(fixture, 'utf8'));
@@ -112,8 +77,14 @@ test('nowcast handles sparse monthly outages, error threshold suppression and up
     min_history: spec.nowcast.min_history,
     min_errors: spec.nowcast.min_errors,
   });
-  const u = updated.rows.find((r) => r.update !== null).update;
-  assert.ok(Math.abs(u.revision + u.news + u.refit - (u.current - u.prior)) < 1e-10);
+  // December output bridge. OLS on 62 quarterly pairs. Between cutoffs
+  // 20395 and 20451 two orders months arrive and the target vintage is unchanged.
+  const u = updated.rows.find((row) => row.target === 'output').update;
+  assert.ok(Math.abs(u.prior - 0.008635610323463515) < 1e-10);
+  assert.ok(Math.abs(u.revision) < 1e-10);
+  assert.ok(Math.abs(u.news + 0.022174682521803216) < 1e-10);
+  assert.ok(Math.abs(u.refit) < 1e-10);
+  assert.ok(Math.abs(u.current + 0.013539072198339702) < 1e-10);
 });
 
 test('ardl, predictArdl and simulateArdl preserve base draws across distant scenarios', () => {
@@ -133,7 +104,7 @@ test('ardl, predictArdl and simulateArdl preserve base draws across distant scen
     min_history: spec.nowcast.min_history,
     min_errors: spec.nowcast.min_errors,
   });
-  const macroHistory = visibleMacroRows(spec.releases, sep.origin - 1, sep.cutoff);
+  const macroHistory = controls.history;
   const cvarSpec = {
     names: macroNames,
     history: macroHistory,
@@ -165,35 +136,34 @@ test('ardl, predictArdl and simulateArdl preserve base draws across distant scen
 
   const periods = macroHistory.map(([p]) => p);
   const x = macroHistory.map(([, row]) => row);
-  const fcfMap = visibleSeries(
-    spec.releases,
-    'Juniper Packaging',
-    'fcf',
-    periods.at(-1),
-    sep.cutoff
+  const fcfHistory = controls.fcf;
+  assert.deepEqual(
+    fcfHistory.map(([p]) => p),
+    periods
   );
-  const y = periods.map((p) => fcfMap.get(p) ?? null);
+  const y = fcfHistory.map(([, value]) => value);
   const fcfSpec = spec.targets.find((t) => t.name === 'fcf').dynamics;
   const fit = econ.ardl(x, y, periods, fcfSpec);
-  const fcfHistory = periods.filter((p) => fcfMap.has(p)).map((p) => [p, fcfMap.get(p)]);
-
-  const basePath = varFit.paths[0];
-  const k = macroNames.length;
-  const preDrivers = macroHistory.filter(([p]) => p < basePath.first);
-  const baseDrivers = [
-    ...preDrivers,
-    ...[0, 1].map((s) => [basePath.first + s, basePath.mean.slice(s * k, (s + 1) * k)]),
-  ];
-  const downPath = varFit.paths[1];
-  const downDrivers = [
-    ...preDrivers,
-    ...[0, 1].map((s) => [downPath.first + s, downPath.mean.slice(s * k, (s + 1) * k)]),
-  ];
+  const [basePath, downPath] = varFit.paths;
+  const preDrivers = macroHistory;
+  const { base: baseDrivers, down: downDrivers } = controls;
+  // Independent conditional VAR means in decimal units.
+  for (const [path, drivers] of [
+    [basePath, baseDrivers],
+    [downPath, downDrivers],
+  ]) {
+    assert.equal(path.first, 8102);
+    const expected = drivers.slice(-2).flatMap(([, row]) => row);
+    assert.equal(path.mean.length, expected.length);
+    expected.forEach((target, i) => assert.ok(Math.abs(path.mean[i] - target) < 1e-10));
+  }
 
   const predBase = econ.predictArdl(fit, { history: fcfHistory, drivers: baseDrivers, end: 8103 });
   const predDown = econ.predictArdl(fit, { history: fcfHistory, drivers: downDrivers, end: 8103 });
   assert.deepEqual(predBase.periods, [8102, 8103]);
-  assert.ok(predBase.mean[1] > predDown.mean[1]);
+  // Seasonal OLS on the supplied history, USD. Sub-cent rounding allowance.
+  assert.ok(Math.abs(predBase.mean[1] - 6164987.4789035935) < 0.001);
+  assert.ok(Math.abs(predDown.mean[1] - 1189106.002685687) < 0.001);
 
   const simSpec = {
     fit,
@@ -209,7 +179,9 @@ test('ardl, predictArdl and simulateArdl preserve base draws across distant scen
   const simDown = econ.simulateArdl({ ...simSpec, path: downPath });
   assert.equal(simBase.steps[1].distribution.draws.length, 199);
   assert.deepEqual(simFar, simBase);
-  assert.ok(simBase.steps[1].p50 > simDown.steps[1].p50);
+  // NumPy PCG64 and a symmetric root of the driver correlation matrix, 199 paths.
+  assert.ok(Math.abs(simBase.steps[1].p50 - 5416024.524688776) < 0.001);
+  assert.ok(Math.abs(simDown.steps[1].p50 + 563156.6442756914) < 0.001);
 });
 
 test('combineForecasts computes inverse-MSE weights and empirical mixture quantiles', () => {
@@ -244,11 +216,36 @@ test('Juniper borrower forecast keeps scenarios, guidance and published outcomes
   const dynamic = report.fcf_outlook_usd.filter((r) => r.model === 'dynamic' && r.horizon === 1);
   const base = dynamic.find((r) => r.scenario === 'base');
   const stressed = dynamic.find((r) => r.scenario === 'downside');
-  assert.ok(Number.isFinite(base.forecast));
-  assert.ok(Number.isFinite(stressed.forecast));
-  assert.equal(stressed.change_from_base, stressed.forecast - base.forecast);
-  assert.ok(Number.isFinite(base.p10) && base.p10 <= base.p50 && base.p50 <= base.p90);
-  assert.ok(base.negative_frequency >= 0 && base.negative_frequency <= 1);
+  // Compact report uses five driver periods and 49 PCG64 paths.
+  // Independent NumPy seasonal ARDL, symmetric Gaussian root and four-quarter
+  // residual blocks. Dollar tolerances are below one cent, frequencies exact.
+  for (const [row, point, change, p10, p50, p90, negative] of [
+    [
+      base,
+      6164987.4789035935,
+      0,
+      219528.03192863354,
+      5621666.131112013,
+      11648322.143045975,
+      0.10204081632653061,
+    ],
+    [
+      stressed,
+      1189106.0026856866,
+      -4975881.476217907,
+      -4195971.159487307,
+      864983.0050045522,
+      6367143.3634106675,
+      0.46938775510204084,
+    ],
+  ]) {
+    assert.ok(Math.abs(row.forecast - point) < 0.001);
+    assert.ok(Math.abs(row.change_from_base - change) < 0.001);
+    assert.ok(Math.abs(row.p10 - p10) < 0.001);
+    assert.ok(Math.abs(row.p50 - p50) < 0.001);
+    assert.ok(Math.abs(row.p90 - p90) < 0.001);
+    assert.equal(row.negative_frequency, negative);
+  }
   assert.deepEqual(
     report.q4_fcf_updates.map((r) => r.decision).filter((d) => d >= 20361),
     [20361, 20364, 20396, 20452, 20469]

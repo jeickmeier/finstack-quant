@@ -10,7 +10,6 @@
 use super::common::*;
 use finstack_quant_cashflows::CashflowProvider;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_valuations_core::instruments::Instrument;
 
 #[test]
@@ -24,7 +23,7 @@ fn adjusted_final_payment_remains_live_after_raw_maturity() {
     let base = d(2025, 1, 1);
     let discount = DiscountCurve::builder("USD-OIS")
         .base_date(base)
-        .knots([(0.0, 1.0), (2.0, (-0.10_f64).exp())])
+        .knots([(0.0, 1.0), (2.0, 0.904_837_418_035_959_5)])
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -32,7 +31,7 @@ fn adjusted_final_payment_remains_live_after_raw_maturity() {
         .unwrap();
     let market = MarketContext::new()
         .insert_surface(zero_floor_vol())
-        .insert(discount.clone())
+        .insert(discount)
         .expect("insert market curve")
         .insert(
             InflationCurve::builder("US-CPI")
@@ -54,9 +53,26 @@ fn adjusted_final_payment_remains_live_after_raw_maturity() {
         )
         .unwrap(),
     );
-    for (convention, payment) in [
-        (BusinessDayConvention::Following, d(2026, 2, 2)),
-        (BusinessDayConvention::ModifiedFollowing, d(2026, 1, 30)),
+    // USD 1,012,500 due at the adjusted date, independently discounted
+    // for 0-4 days at 5% continuous ACT/365F. Settled payments drop out.
+    for (convention, payment, prices) in [
+        (
+            BusinessDayConvention::Following,
+            d(2026, 2, 2),
+            [
+                1_011_945.357_450_192_3,
+                1_012_083.989_597_033_6,
+                1_012_222.640_735_880_7,
+                1_012_361.310_869_335_4,
+                0.0,
+                0.0,
+            ],
+        ),
+        (
+            BusinessDayConvention::ModifiedFollowing,
+            d(2026, 1, 30),
+            [1_012_361.310_869_335_4, 0.0, 0.0, 0.0, 0.0, 0.0],
+        ),
     ] {
         let mut bond = InflationLinkedBond::example().unwrap();
         bond.issue_date = d(2025, 1, 31);
@@ -67,21 +83,17 @@ fn adjusted_final_payment_remains_live_after_raw_maturity() {
         bond.day_count = DayCount::ActActIsma;
         bond.calendar_id = Some("usny".into());
         bond.business_day_convention = convention;
-        for as_of in [
+        for (as_of, expected) in [
             d(2026, 1, 29),
             d(2026, 1, 30),
             d(2026, 1, 31),
             d(2026, 2, 1),
             d(2026, 2, 2),
             d(2026, 2, 3),
-        ] {
-            let expected = if as_of < payment {
-                // Flat CPI gives ratio 1. ACT/ACT ICMA gives a half-year
-                // final coupon, independently of the payment-date adjustment.
-                1_012_500.0 * discount.df_between_dates(as_of, payment).unwrap()
-            } else {
-                0.0
-            };
+        ]
+        .into_iter()
+        .zip(prices)
+        {
             let actual = bond.value(&market, as_of).unwrap().amount();
             assert!(
                 (actual - expected).abs() < 1e-6,
@@ -366,10 +378,10 @@ fn test_npv_consistency_with_schedule() {
     // Act
     let pv = ilb.value(&ctx, as_of).unwrap();
     assert_eq!(pv.currency(), Currency::USD);
-    assert!(pv.amount() > ilb.notional.amount() * 0.5);
-    assert!(pv.amount() < ilb.notional.amount() * 3.0);
+    assert!(pv.amount() > 500_000.0);
+    assert!(pv.amount() < 3_000_000.0);
 
-    // Manual NPV from schedule
+    // Routing invariant: the instrument and core NPV APIs agree on the same schedule.
     let flows = ilb.dated_cashflows(&ctx, as_of).unwrap();
     let disc = ctx.get_discount(ilb.discount_curve_id.as_str()).unwrap();
     let expected_pv =
@@ -449,12 +461,16 @@ fn test_npv_scales_with_notional() {
     let pv_1m = ilb_1m.value(&ctx, as_of).unwrap();
     let pv_2m = ilb_2m.value(&ctx, as_of).unwrap();
 
-    // Assert - 2x notional → 2x PV
-    relative_eq(
-        pv_2m.amount() / pv_1m.amount(),
-        2.0,
-        REL_TOL,
-        "notional scaling",
+    // QuantLib 1.43 ACT/ACT ISDA accruals and following weekends.
+    // Offline 14/31 TIPS interpolation at lagged April/October CPI,
+    // four-point Gaussian integration of Hagan–West forwards, USD.
+    assert!(
+        (pv_1m.amount() - 1_222_161.608_737_574).abs() < 1e-7,
+        "{pv_1m}"
+    );
+    assert!(
+        (pv_2m.amount() - 2_444_323.217_475_148).abs() < 1e-7,
+        "{pv_2m}"
     );
 }
 
@@ -528,13 +544,13 @@ fn test_pv_matches_projected_index_ratio_times_nominal_df() {
         .build()
         .unwrap();
 
-    let df_2y = 1.03_f64.powi(-2);
+    let df_2y = 0.942_595_909_133_754_4;
     // Day count set explicitly: the builder would otherwise infer ACT/360 from
     // the "USD-OIS" id, shifting t(maturity) off the 2.0 knot.
     let discount = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
         .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (1.0, 1.03_f64.powi(-1)), (2.0, df_2y)])
+        .knots([(0.0, 1.0), (1.0, 0.970_873_786_407_767), (2.0, df_2y)])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -560,8 +576,8 @@ fn test_pv_matches_projected_index_ratio_times_nominal_df() {
     assert_eq!(value.currency(), Currency::USD);
     let pv = value.amount();
 
-    let index_ratio = 1.0404; // 104.04 / 100 at maturity
-    let expected = 1_000_000.0 * index_ratio * df_2y; // ≈ 980_676.78
+    // USD 1,040,400 projected principal, discounted two years at 3% annually.
+    let expected = 980_676.783_862_758_1;
 
     relative_eq(
         pv,
@@ -573,12 +589,6 @@ fn test_pv_matches_projected_index_ratio_times_nominal_df() {
     // Discriminators: projection actually happened (PV above the unprojected
     // discounted notional) and discounting actually happened (PV below the
     // undiscounted projected principal).
-    assert!(
-        pv > 1_000_000.0 * df_2y + 1_000.0,
-        "projection missing: {pv}"
-    );
-    assert!(
-        pv < 1_000_000.0 * index_ratio - 1_000.0,
-        "discounting missing: {pv}"
-    );
+    assert!(pv > 943_595.909_133_754_4, "projection missing: {pv}");
+    assert!(pv < 1_039_400.0, "discounting missing: {pv}");
 }

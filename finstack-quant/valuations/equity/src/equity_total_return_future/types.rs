@@ -359,16 +359,12 @@ mod tests {
             .build()
             .expect("future");
 
-        let expected_price = 100.0 + 8.0 - 3.0 + 100.0 * 50.0e-4;
+        let expected_price = 105.5; // Spot, accrued distributions, funding and 50 bp spread.
         assert!(
             (future.fair_price(&market, as_of).expect("fair") - expected_price).abs() < 1.0e-12
         );
-        assert!(
-            (future.spot_delta(&market, as_of).expect("spot delta") - 20.0 * 1.005).abs() < 1.0e-12
-        );
-        assert!(
-            (future.spread01(&market, as_of).expect("spread01") - 20.0 * 100.0e-4).abs() < 1.0e-12
-        );
+        assert!((future.spot_delta(&market, as_of).expect("spot delta") - 20.1).abs() < 1.0e-12);
+        assert!((future.spread01(&market, as_of).expect("spread01") - 0.20).abs() < 1.0e-12);
     }
 
     #[test]

@@ -55,8 +55,8 @@ def with_path_chunks(on_chunk: Callable[[PathDataset], object], price: Callable[
     ...     lambda block: sizes.append(block.outcomes_table().num_rows),
     ...     lambda: EuropeanPricer(8, 1).price_gbm(market, grid, capture={"mode": "all"}),
     ... )
-    >>> sum(sizes), result.capture.streamed_paths
-    (8, 8)
+    >>> sizes, result.capture.streamed_paths
+    ([8], 8)
     """
     ...
 

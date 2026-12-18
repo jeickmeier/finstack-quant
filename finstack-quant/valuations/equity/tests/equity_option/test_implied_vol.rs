@@ -1,64 +1,14 @@
-//! Tests for implied volatility calculation.
+//! European IV from offline QuantLib 1.43 BlackCalculator premiums in USD
+//! for 100 shares, ACT/365F, continuously compounded rates and dividends.
+//! The expired premium is the contractual cash amount.
 
 use super::helpers::*;
-use finstack_quant_core::dates::{DayCount, DayCountContext};
-use finstack_quant_core::math::special_functions::norm_cdf;
-use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::MetricId;
 use time::macros::date;
 
-fn bs_price(
-    spot: f64,
-    strike: f64,
-    r: f64,
-    q: f64,
-    sigma: f64,
-    t: f64,
-    option_type: OptionType,
-) -> f64 {
-    if t <= 0.0 || sigma <= 0.0 {
-        return match option_type {
-            OptionType::Call => (spot - strike).max(0.0),
-            OptionType::Put => (strike - spot).max(0.0),
-        };
-    }
-    let sqrt_t = t.sqrt();
-    let d1 = ((spot / strike).ln() + (r - q + 0.5 * sigma * sigma) * t) / (sigma * sqrt_t);
-    let d2 = d1 - sigma * sqrt_t;
-    let disc_q = (-q * t).exp();
-    let disc_r = (-r * t).exp();
-
-    match option_type {
-        OptionType::Call => {
-            spot * disc_q * norm_cdf(d1).expect("valid normal variate")
-                - strike * disc_r * norm_cdf(d2).expect("valid normal variate")
-        }
-        OptionType::Put => {
-            strike * disc_r * norm_cdf(-d2).expect("valid normal variate")
-                - spot * disc_q * norm_cdf(-d1).expect("valid normal variate")
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn analytical_call_price(
-    spot: f64,
-    strike: f64,
-    rate: f64,
-    div_yield: f64,
-    vol: f64,
-    as_of: finstack_quant_core::dates::Date,
-    expiry: finstack_quant_core::dates::Date,
-    notional: f64,
-) -> f64 {
-    let t = DayCount::Act365F
-        .year_fraction(as_of, expiry, DayCountContext::default())
-        .unwrap_or(0.0);
-    bs_price(spot, strike, rate, div_yield, vol, t, OptionType::Call) * notional
-}
 #[test]
-fn test_implied_vol_recovers_surface_vol() {
+fn test_implied_vol_recovers_premium_vol() {
     let as_of = date!(2024 - 01 - 01);
     let expiry = date!(2025 - 01 - 01);
     let strike = 100.0;
@@ -66,13 +16,11 @@ fn test_implied_vol_recovers_surface_vol() {
     let vol = 0.30;
 
     let mut call = create_call(as_of, expiry, strike);
-    let market = build_standard_market(as_of, spot, vol, 0.05, 0.02);
+    let market = build_standard_market(as_of, spot, 0.31, 0.05, 0.02);
 
-    // Use analytical Black-Scholes price as external reference
-    let market_price =
-        analytical_call_price(spot, strike, 0.05, 0.02, vol, as_of, expiry, call.quantity);
+    let market_price = 1303.8884301073;
 
-    // Set market price in attributes
+    // Supply only the independent premium. The surface is deliberately 31% in all inversion cases.
     call.instrument_pricing_overrides
         .market_quotes
         .quoted_premium = Some(market_price);
@@ -99,7 +47,7 @@ fn test_implied_vol_recovers_surface_vol() {
         implied_vol,
         vol,
         1e-4,
-        "Implied vol should recover surface vol",
+        "Implied vol should recover the premium's volatility",
     );
 }
 
@@ -112,10 +60,9 @@ fn test_implied_vol_atm_option() {
     let vol = 0.25;
 
     let mut call = create_call(as_of, expiry, strike);
-    let market = build_standard_market(as_of, spot, vol, 0.05, 0.0);
+    let market = build_standard_market(as_of, spot, 0.31, 0.05, 0.0);
 
-    let market_price =
-        analytical_call_price(spot, strike, 0.05, 0.0, vol, as_of, expiry, call.quantity);
+    let market_price = 1235.58532932574;
     call.instrument_pricing_overrides
         .market_quotes
         .quoted_premium = Some(market_price);
@@ -149,10 +96,9 @@ fn test_implied_vol_itm_option() {
     let vol = 0.28;
 
     let mut call = create_call(as_of, expiry, strike);
-    let market = build_standard_market(as_of, spot, vol, 0.05, 0.0);
+    let market = build_standard_market(as_of, spot, 0.31, 0.05, 0.0);
 
-    let market_price =
-        analytical_call_price(spot, strike, 0.05, 0.0, vol, as_of, expiry, call.quantity);
+    let market_price = 1908.44316529345;
     call.instrument_pricing_overrides
         .market_quotes
         .quoted_premium = Some(market_price);
@@ -186,10 +132,9 @@ fn test_implied_vol_otm_option() {
     let vol = 0.32;
 
     let mut call = create_call(as_of, expiry, strike);
-    let market = build_standard_market(as_of, spot, vol, 0.05, 0.0);
+    let market = build_standard_market(as_of, spot, 0.31, 0.05, 0.0);
 
-    let market_price =
-        analytical_call_price(spot, strike, 0.05, 0.0, vol, as_of, expiry, call.quantity);
+    let market_price = 1084.08603540866;
     call.instrument_pricing_overrides
         .market_quotes
         .quoted_premium = Some(market_price);
@@ -223,10 +168,9 @@ fn test_implied_vol_short_dated() {
     let vol = 0.40;
 
     let mut call = create_call(as_of, expiry, strike);
-    let market = build_standard_market(as_of, spot, vol, 0.05, 0.0);
+    let market = build_standard_market(as_of, spot, 0.31, 0.05, 0.0);
 
-    let market_price =
-        analytical_call_price(spot, strike, 0.05, 0.0, vol, as_of, expiry, call.quantity);
+    let market_price = 485.302408161504;
     call.instrument_pricing_overrides
         .market_quotes
         .quoted_premium = Some(market_price);
@@ -260,10 +204,9 @@ fn test_implied_vol_long_dated() {
     let vol = 0.22;
 
     let mut call = create_call(as_of, expiry, strike);
-    let market = build_standard_market(as_of, spot, vol, 0.05, 0.0);
+    let market = build_standard_market(as_of, spot, 0.31, 0.05, 0.0);
 
-    let market_price =
-        analytical_call_price(spot, strike, 0.05, 0.0, vol, as_of, expiry, call.quantity);
+    let market_price = 1714.43158174705;
     call.instrument_pricing_overrides
         .market_quotes
         .quoted_premium = Some(market_price);
@@ -297,10 +240,9 @@ fn test_implied_vol_high_volatility() {
     let vol = 0.80; // High vol
 
     let mut call = create_call(as_of, expiry, strike);
-    let market = build_standard_market(as_of, spot, vol, 0.05, 0.0);
+    let market = build_standard_market(as_of, spot, 0.31, 0.05, 0.0);
 
-    let market_price =
-        analytical_call_price(spot, strike, 0.05, 0.0, vol, as_of, expiry, call.quantity);
+    let market_price = 3286.5027044408;
     call.instrument_pricing_overrides
         .market_quotes
         .quoted_premium = Some(market_price);
@@ -335,10 +277,9 @@ fn test_implied_vol_low_volatility() {
     let vol = 0.10; // Low vol
 
     let mut call = create_call(as_of, expiry, strike);
-    let market = build_standard_market(as_of, spot, vol, 0.05, 0.0);
+    let market = build_standard_market(as_of, spot, 0.31, 0.05, 0.0);
 
-    let market_price =
-        analytical_call_price(spot, strike, 0.05, 0.0, vol, as_of, expiry, call.quantity);
+    let market_price = 681.843018533215;
     call.instrument_pricing_overrides
         .market_quotes
         .quoted_premium = Some(market_price);
@@ -377,10 +318,9 @@ fn test_implied_vol_rejects_expired() {
             expiry, spot, expiry, true,
         ),
     );
-    let market = build_standard_market(as_of, spot, 0.25, 0.05, 0.0);
+    let market = build_standard_market(as_of, spot, vol, 0.05, 0.0);
 
-    let market_price =
-        analytical_call_price(spot, strike, 0.05, 0.0, vol, as_of, expiry, call.quantity);
+    let market_price = 1000.0;
     call.instrument_pricing_overrides
         .market_quotes
         .quoted_premium = Some(market_price);
@@ -441,16 +381,7 @@ fn test_implied_vol_with_dividends() {
     let mut call = create_call(as_of, expiry, strike);
     let market = build_standard_market(as_of, spot, vol, 0.05, div_yield);
 
-    let market_price = analytical_call_price(
-        spot,
-        strike,
-        0.05,
-        div_yield,
-        vol,
-        as_of,
-        expiry,
-        call.quantity,
-    );
+    let market_price = 1056.3902745558;
     call.instrument_pricing_overrides
         .market_quotes
         .quoted_premium = Some(market_price);

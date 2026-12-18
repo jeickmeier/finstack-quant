@@ -127,10 +127,15 @@ impl StudentTCopula {
             ));
         }
         let shape = nu / 2.0;
+        // Diagonalize the centered mixing variable W - 1. As nu grows,
+        // the spread of the nodes shrinks like 1/sqrt(nu). Rounding the
+        // diagonal near one before diagonalization then contaminates the
+        // eigenvectors and hence the weights. A scalar shift preserves
+        // the eigenvectors exactly and is restored only for the nodes.
         let mut jacobi = DMatrix::<f64>::zeros(effective_n, effective_n);
         for k in 0..effective_n {
             let k_float = k as f64;
-            jacobi[(k, k)] = 1.0 + 2.0 * k_float / shape;
+            jacobi[(k, k)] = 2.0 * k_float / shape;
             if k > 0 {
                 let off_diagonal = ((k_float / shape) * (1.0 + (k_float - 1.0) / shape)).sqrt();
                 jacobi[(k, k - 1)] = off_diagonal;
@@ -145,7 +150,10 @@ impl StudentTCopula {
         let mut nodes_weights: Vec<_> = (0..effective_n)
             .map(|index| {
                 let first_component = eigen.eigenvectors[(0, index)];
-                (eigen.eigenvalues[index], first_component * first_component)
+                (
+                    1.0 + eigen.eigenvalues[index],
+                    first_component * first_component,
+                )
             })
             .collect();
         nodes_weights.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
@@ -227,10 +235,7 @@ impl Copula for StudentTCopula {
 
 #[cfg(test)]
 mod tests {
-    use super::super::oracle;
     use super::*;
-    use finstack_quant_core::math::special_functions::norm_cdf;
-    use finstack_quant_core::math::special_functions::standard_normal_inv_cdf;
 
     #[test]
     fn mixing_orders_and_degrees_of_freedom_validate() {
@@ -260,7 +265,16 @@ mod tests {
     #[test]
     fn conditional_scale_matters_at_zero_correlation() {
         let model = StudentTCopula::new(5.0).unwrap();
-        for w in [1e-18, 0.25, 1.0, 4.0] {
+        // Evaluate the complete standard Gaussian law in 50-digit
+        // decimal arithmetic, including 1/sqrt(2), before rounding once.
+        // The half-erfc argument alone loses precision. Keep parity with
+        // the Gaussian API at the corresponding fixed normal coordinates.
+        for (w, z, expected) in [
+            (1e-18, -1e-9, 0.49999999960105773),
+            (0.25, -0.5, 0.3085375387259869),
+            (1.0, -1.0, 0.15865525393145705),
+            (4.0, -2.0, 0.02275013194817921),
+        ] {
             let prob = model
                 .spec()
                 .prepare(0.0)
@@ -269,7 +283,12 @@ mod tests {
                 .unwrap()
                 .conditional_probability(-1.0)
                 .unwrap();
-            assert_eq!(prob, norm_cdf(-w.sqrt()).unwrap());
+            assert_eq!(
+                prob,
+                finstack_quant_core::math::special_functions::norm_cdf(z).unwrap()
+            );
+            // One binary64 step allows final libm rounding.
+            assert!(prob.to_bits().abs_diff(f64::to_bits(expected)) <= 1);
         }
     }
 
@@ -336,59 +355,155 @@ mod tests {
     }
 
     #[test]
-    fn test_integration_recovers_unconditional() {
-        // Critical self-consistency test: E[P(default|M)] must equal PD
-        for &df in &[4.0, 5.0, 10.0, 30.0] {
-            let copula = StudentTCopula::new(df).expect("valid df");
-            let pd = 0.05;
-            let correlation = 0.30;
-
-            let integrated_prob = oracle::student_t(copula.degrees_of_freedom, &|z| {
-                Ok(copula.conditional_default_prob(pd, z, correlation).unwrap())
-            })
-            .unwrap();
-
-            assert!(
-                (integrated_prob - pd).abs() < 0.005,
-                "df={}: Integrated probability {} should equal unconditional {} (error={})",
-                df,
-                integrated_prob,
-                pd,
-                (integrated_prob - pd).abs()
-            );
-        }
-    }
-
-    #[test]
-    fn test_integration_recovers_unconditional_various_pd() {
-        let copula = StudentTCopula::new(5.0).expect("valid df");
-
-        for &pd in &[0.01, 0.05, 0.10, 0.20] {
-            let correlation = 0.30;
-
-            let integrated_prob = oracle::student_t(copula.degrees_of_freedom, &|z| {
-                Ok(copula.conditional_default_prob(pd, z, correlation).unwrap())
-            })
-            .unwrap();
-
-            assert!(
-                (integrated_prob - pd).abs() < 0.005,
-                "pd={}: Integrated probability {} (error={})",
-                pd,
-                integrated_prob,
-                (integrated_prob - pd).abs()
-            );
+    fn conditional_default_probabilities_match_student_t_reference() {
+        // Independent 96-point angular integration of the t density and
+        // bisection for each quantile, followed by NormalDist at each node.
+        // Allow inversion and high-df asymptotic approximation error.
+        for (df, pd, threshold, expected) in [
+            (
+                4.0,
+                0.05,
+                -2.131846786326647,
+                [
+                    0.3851273977220272,
+                    0.005416436158086561,
+                    1.0307091035674792e-05,
+                ],
+            ),
+            (
+                5.0,
+                0.05,
+                -2.01504837333302,
+                [
+                    0.41206305120873127,
+                    0.008010353692515487,
+                    2.446216051115684e-05,
+                ],
+            ),
+            (
+                10.0,
+                0.05,
+                -1.8124611228116696,
+                [
+                    0.4597068872521891,
+                    0.015143929162119034,
+                    0.00010029505991693697,
+                ],
+            ),
+            (
+                30.0,
+                0.05,
+                -1.6972608865939418,
+                [
+                    0.48710568722225406,
+                    0.021248771535690943,
+                    0.00021290482834813458,
+                ],
+            ),
+            (
+                50.0,
+                0.05,
+                -1.6759050251630736,
+                [
+                    0.49219546734195874,
+                    0.022583834290613853,
+                    0.00024382486907717515,
+                ],
+            ),
+            (
+                200.0,
+                0.05,
+                -1.6525081009108504,
+                [
+                    0.4977731262789052,
+                    0.02412698450925084,
+                    0.0002824793081788614,
+                ],
+            ),
+            (
+                500.0,
+                0.05,
+                -1.6479068539294848,
+                [
+                    0.49887011614457494,
+                    0.024440658207463647,
+                    0.0002907231653745738,
+                ],
+            ),
+            (
+                1000.0,
+                0.05,
+                -1.6463788172854388,
+                [
+                    0.49923441984180794,
+                    0.02454558095547019,
+                    0.00029351005884729095,
+                ],
+            ),
+            (
+                10000.0,
+                0.05,
+                -1.6450060180692172,
+                [
+                    0.4995617134818344,
+                    0.02464016642776104,
+                    0.00029603501316482697,
+                ],
+            ),
+            (
+                5.0,
+                0.01,
+                -3.3649299989071952,
+                [
+                    0.15175163356423674,
+                    2.8870113611667667e-05,
+                    1.130892786280919e-10,
+                ],
+            ),
+            (
+                5.0,
+                0.1,
+                -1.4758840488244793,
+                [
+                    0.5398163599548227,
+                    0.038864403719913704,
+                    0.0008181619366885216,
+                ],
+            ),
+            (
+                5.0,
+                0.2,
+                -0.9195437802408255,
+                [
+                    0.6672920770381884,
+                    0.13586985014196495,
+                    0.013588490860371335,
+                ],
+            ),
+        ] {
+            let copula = StudentTCopula::new(df).unwrap();
+            assert!((copula.spec().default_threshold(pd).unwrap() - threshold).abs() < 1e-9);
+            for (factors, target) in [[-1.5, 0.25], [0.0, 1.0], [1.0, 2.0]].iter().zip(expected) {
+                let actual = copula.conditional_default_prob(pd, factors, 0.30).unwrap();
+                assert!(
+                    (actual - target).abs() < 1e-10,
+                    "df={df}, pd={pd}: got {actual}, expected {target}"
+                );
+            }
         }
     }
 
     #[test]
     fn test_tail_dependence_golden_values() {
-        let test_cases = [(4.0, 0.5), (5.0, 0.5), (10.0, 0.5)];
-
-        for (df, rho) in test_cases {
+        let test_cases = [
+            (4.0, 0.5, 0.25316999510032223),
+            (5.0, 0.5, 0.20703125),
+            (10.0, 0.5, 0.08186423116569319),
+        ];
+        for (df, rho, expected) in test_cases {
             let copula = StudentTCopula::new(df).expect("valid df");
             let lambda = copula.tail_dependence(rho).unwrap();
-
+            assert!((lambda - expected).abs() < 1e-12);
             assert!(
                 (0.0..=1.0).contains(&lambda),
                 "Tail dependence for df={}, ρ={}: got {}, expected in [0,1]",
@@ -433,12 +548,60 @@ mod tests {
 
     #[test]
     fn test_student_t_inv_cdf_roundtrip() {
-        let test_dfs = [3.0, 5.0, 10.0, 30.0];
         let test_probs = [0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95];
-
-        for &df in &test_dfs {
-            for &p in &test_probs {
+        for (df, reference) in [
+            (
+                3.0,
+                [
+                    -2.353363434801821,
+                    -1.6377443536962097,
+                    -0.764892328404345,
+                    0.0,
+                    0.764892328404345,
+                    1.6377443536962097,
+                    2.3533634348018184,
+                ],
+            ),
+            (
+                5.0,
+                [
+                    -2.01504837333302,
+                    -1.4758840488244793,
+                    -0.7266868438004224,
+                    0.0,
+                    0.7266868438004221,
+                    1.4758840488244793,
+                    2.015048373333019,
+                ],
+            ),
+            (
+                10.0,
+                [
+                    -1.8124611228116696,
+                    -1.372183641110333,
+                    -0.6998120613124308,
+                    0.0,
+                    0.6998120613124303,
+                    1.372183641110333,
+                    1.8124611228116687,
+                ],
+            ),
+            (
+                30.0,
+                [
+                    -1.6972608865939418,
+                    -1.3104150253913875,
+                    -0.6827556933212899,
+                    0.0,
+                    0.6827556933212897,
+                    1.3104150253913875,
+                    1.6972608865939414,
+                ],
+            ),
+        ] {
+            for (p, target) in test_probs.into_iter().zip(reference) {
                 let x = student_t_inv_cdf(p, df).expect("valid Student-t inputs");
+                assert!((x - target).abs() < 1e-10);
                 let p_back = student_t_cdf(x, df).expect("valid Student-t inputs");
                 assert!(
                     (p - p_back).abs() < 1e-6,
@@ -453,253 +616,194 @@ mod tests {
     }
 
     #[test]
-    fn test_gamma_quadrature_properties() {
-        for df in [2.01, 4.0, 5.0, 10.0, 20.0, 200.0, 500.0, 1000.0, 1e8] {
-            let copula = StudentTCopula::new(df).expect("valid df");
-            let points = StudentTCopula::mixing_quadrature(copula.degrees_of_freedom, 20)
-                .expect("checked scale rule");
-
-            for &(x, w) in &points {
-                assert!(x > 0.0, "Quadrature node must be positive, got {}", x);
+    fn gamma_quadrature_matches_independent_nodes_and_weights() {
+        // Decimal (50-digit) Laguerre recurrence. Newton-polished roots
+        // and reciprocal Christoffel weights. Keep both the production
+        // order and the 64-point heavy-tail check. The allowance covers
+        // binary64 eigensolver error including tightly clustered roots.
+        #[derive(serde::Deserialize)]
+        struct Rule {
+            df: f64,
+            order: u8,
+            points: Vec<[f64; 2]>,
+        }
+        let cases: Vec<Rule> = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/credit_student_t_mixing.json"
+        ))
+        .unwrap();
+        assert_eq!(cases.len(), 12);
+        for case in cases {
+            let points = StudentTCopula::mixing_quadrature(case.df, case.order).unwrap();
+            assert_eq!(points.len(), usize::from(case.order));
+            assert_eq!(points.len(), case.points.len());
+            for ((x, w), [node, weight]) in points.into_iter().zip(case.points) {
+                assert!(x > 0.0 && w > 0.0);
                 assert!(
-                    w >= 0.0,
-                    "Quadrature weight must be non-negative, got {}",
-                    w
+                    (x - node).abs() < 1e-12,
+                    "df={} node {x} vs {node}",
+                    case.df
+                );
+                assert!(
+                    (w - weight).abs() < 1e-12,
+                    "df={} weight {w} vs {weight}",
+                    case.df
                 );
             }
-
-            let weight_sum: f64 = points.iter().map(|&(_, w)| w).sum();
-            assert!(
-                (weight_sum - 1.0).abs() < 1e-12,
-                "Gamma({}/2) weights sum to {}, expected ~1.0",
-                df,
-                weight_sum
-            );
-
-            assert!(
-                points.len() >= 3,
-                "Expected at least 3 quadrature points, got {}",
-                points.len()
-            );
-
-            let mean: f64 = points.iter().map(|&(w, weight)| w * weight).sum();
-            let second_moment: f64 = points.iter().map(|&(w, weight)| w * w * weight).sum();
-            assert!((mean - 1.0).abs() < 1e-12, "df={df}: E[W]={mean}");
-            assert!(
-                (second_moment - (1.0 + 2.0 / df)).abs() < 1e-12,
-                "df={df}: E[W²]={second_moment}"
-            );
         }
     }
 
     #[test]
-    fn high_df_quadrature_converges_to_gaussian_default_and_joint_probabilities() {
-        use crate::correlation::GaussianCopula;
-
-        let gaussian = GaussianCopula::new();
-        let rho = 0.30;
-        let pd = 0.05;
-        let gaussian_joint = oracle::normals(1, 20, &|factors| {
-            Ok(gaussian
-                .conditional_default_prob(pd, factors, rho)
-                .unwrap()
-                .powi(2))
-        })
-        .unwrap();
-        for df in [200.0, 500.0, 1000.0, 10_000.0] {
-            let copula = StudentTCopula::new(df).expect("valid df");
-            let marginal = oracle::student_t(df, &|factors| {
-                Ok(copula.conditional_default_prob(pd, factors, rho).unwrap())
-            })
-            .unwrap();
-            let joint = oracle::student_t(df, &|factors| {
-                Ok(copula
-                    .conditional_default_prob(pd, factors, rho)
-                    .unwrap()
-                    .powi(2))
-            })
-            .unwrap();
-            assert!((marginal - pd).abs() < 1e-6, "df={df}: PD={marginal}");
-            assert!(
-                (joint - gaussian_joint).abs() < 5e-4,
-                "df={df}: joint={joint}, Gaussian={gaussian_joint}"
-            );
-            let pair = oracle::student_t_pair(df, 20, &|factors| Ok((1.0, factors[1])))
-                .expect("finite Gamma moments");
-            assert!((pair.0 - 1.0).abs() < 1e-12);
-            assert!((pair.1 - 1.0).abs() < 1e-12);
-        }
-    }
-
-    /// Compare joint probability from two-coordinate quadrature with simulated paired events.
-    #[test]
-    #[ignore = "slow: covered by mise run rust-test --slow"]
-    fn quadrature_matches_per_name_mc_joint_default_prob() {
-        use crate::monte_carlo::rng::philox::PhiloxRng;
-        use crate::monte_carlo::traits::RandomStream;
-
-        let nu = 5.0;
-        let copula = StudentTCopula::new(nu).expect("valid df");
-        let pd = 0.05;
-        let threshold = student_t_inv_cdf(pd, nu).expect("valid Student-t inputs");
-        let rho = 0.30;
-
-        let quad_joint = oracle::student_t(nu, &|factors| {
-            let p = copula.conditional_default_prob(pd, factors, rho).unwrap();
-            Ok(p * p)
-        })
-        .unwrap();
-
-        let mut rng = PhiloxRng::new(31337);
-        let trials = 2_000_000usize;
-        let mut joint = 0usize;
-        for _ in 0..trials {
-            let w = copula
-                .sample_mixing(rng.next_u01())
-                .expect("valid mixing draw");
-            let z = rng.next_std_normal().expect("normal draw");
-            let law = copula
-                .spec()
-                .prepare(rho)
-                .unwrap()
-                .condition(&[z, w])
-                .unwrap();
-            let a1 = law
-                .event(threshold, rng.next_std_normal().unwrap())
-                .unwrap();
-            let a2 = law
-                .event(threshold, rng.next_std_normal().unwrap())
-                .unwrap();
-            if a1 && a2 {
-                joint += 1;
-            }
-        }
-        let mc_joint = joint as f64 / trials as f64;
-
-        // p_joint ≈ 0.008; 3σ MC error at n=2e6 ≈ 1.9e-4.
+    fn portfolio_marginal_and_joint_defaults_match_independent_student_t_paths() {
+        use crate::correlation::{CreditExposure, PortfolioLossConfig, simulate_portfolio_loss};
+        let pair = ["A", "B"].map(|id| CreditExposure {
+            id: id.into(),
+            notional: 0.5,
+            default_probability: 0.05,
+            lgd: 1.0,
+            factor_loadings: vec![0.5477225575051661],
+        });
+        let oversized = PortfolioLossConfig {
+            num_paths: 2_000_000,
+            seed: 31337,
+            confidence: 0.99,
+            copula: StudentTCopula::new(5.0).unwrap().spec(),
+            recovery_factor_index: None,
+        };
+        let err = simulate_portfolio_loss(&pair, &oversized, None).expect_err("path budget");
         assert!(
-            (quad_joint - mc_joint).abs() < 3e-4,
-            "shared-W t-copula joint default prob: quadrature {quad_joint} must \
-             match per-name MC {mc_joint} — a mismatch means the quadrature \
-             engine prices a different model than the MC engine samples"
+            err.to_string()
+                .contains("num_paths must not exceed 1000000")
         );
+        // Two independent one-million-path samples exercise the full budget.
+        // Independent Random123 Philox4x32-10 paths. Integrating the chi
+        // density at the event boundary avoids a simulated inverse CDF.
+        // Equal 0.5 exposures leave the senior half exposed to joint default
+        // alone. The final column is the population joint PD from the
+        // bivariate t angular integral at rho=0.30.
+        for (df, seed, num_paths, mean, joint, population, tol) in [
+            (
+                5.0,
+                31337,
+                1_000_000,
+                0.0503135,
+                0.011048,
+                0.01097533323904402,
+                3e-4,
+            ),
+            (
+                5.0,
+                31338,
+                1_000_000,
+                0.0503015,
+                0.011007,
+                0.01097533323904402,
+                3e-4,
+            ),
+            (
+                4.0,
+                31337,
+                262144,
+                0.05048942565917969,
+                0.012256622314453125,
+                0.01186719748158415,
+                5e-4,
+            ),
+            (
+                10.0,
+                31337,
+                262144,
+                0.05048179626464844,
+                0.009334564208984375,
+                0.009094042527427076,
+                5e-4,
+            ),
+            (
+                30.0,
+                31337,
+                262144,
+                0.05033683776855469,
+                0.0079193115234375,
+                0.007791576125965511,
+                5e-4,
+            ),
+            (
+                200.0,
+                31337,
+                262144,
+                0.05045318603515625,
+                0.00733184814453125,
+                0.007233206083289378,
+                5e-4,
+            ),
+            (
+                500.0,
+                31337,
+                262144,
+                0.050495147705078125,
+                0.007350921630859375,
+                0.007174058122957112,
+                5e-4,
+            ),
+            (
+                1000.0,
+                31337,
+                262144,
+                0.050518035888671875,
+                0.00730133056640625,
+                0.007154343132772674,
+                5e-4,
+            ),
+            (
+                10000.0,
+                31337,
+                262144,
+                0.0505523681640625,
+                0.007320404052734375,
+                0.007136600207536328,
+                5e-4,
+            ),
+        ] {
+            let cfg = PortfolioLossConfig {
+                num_paths,
+                seed,
+                confidence: 0.99,
+                copula: StudentTCopula::new(df).unwrap().spec(),
+                recovery_factor_index: None,
+            };
+            let portfolio = simulate_portfolio_loss(&pair, &cfg, None).unwrap();
+            assert_eq!(portfolio.losses.len(), num_paths);
+            assert!(
+                (portfolio.expected_loss - mean).abs() < 1e-14,
+                "df={df} mean {}",
+                portfolio.expected_loss
+            );
+            let tranche = portfolio.tranche_loss_statistics(50.0, 100.0, 1.0).unwrap();
+            assert!((tranche.prob_full_writedown - joint).abs() < 1e-14);
+            assert!((tranche.prob_full_writedown - population).abs() < tol);
+        }
     }
 
     #[test]
     fn test_latent_variable_marginal_recovers_pd() {
-        // The per-name Student-t latent Aᵢ = (√ρ·Z + √(1−ρ)·εᵢ)/√W with
-        // W = χ²(ν)/ν must be marginally t(ν): the fraction of draws below
-        // t_ν⁻¹(PD) must equal PD. Each period draws one shared mixing W and
-        // per-name idiosyncratic εᵢ.
-        use crate::monte_carlo::rng::philox::PhiloxRng;
-        use crate::monte_carlo::traits::RandomStream;
-
-        let nu = 6.0;
-        let copula = StudentTCopula::new(nu).expect("valid df");
-        let pd = 0.05;
-        let threshold = student_t_inv_cdf(pd, nu).expect("valid Student-t inputs");
-        let rho = 0.30;
-
-        let mut rng = PhiloxRng::new(11);
-        // Outer loop = periods (one shared W each); inner = names.
-        let periods = 8_000usize;
-        let names = 64usize;
-        let mut defaults = 0usize;
-        for _ in 0..periods {
-            let w = copula
-                .sample_mixing(rng.next_u01())
-                .expect("valid mixing draw");
-            let z = rng.next_std_normal().expect("normal draw");
-            for _ in 0..names {
-                let eps = rng.next_std_normal().expect("normal draw");
-                if copula
-                    .spec()
-                    .prepare(rho)
-                    .unwrap()
-                    .condition(&[z, w])
-                    .unwrap()
-                    .event(threshold, eps)
-                    .unwrap()
-                {
-                    defaults += 1;
-                }
-            }
-        }
-        let realized = defaults as f64 / (periods * names) as f64;
-        // Heavier-tailed and correlated draws → wider MC error; 0.004 covers
-        // the ~512k correlated sample at p=0.05.
-        assert!(
-            (realized - pd).abs() < 0.004,
-            "Student-t latent marginal {realized} should recover PD {pd}"
-        );
-    }
-
-    #[test]
-    fn test_high_df_converges_to_gaussian() {
-        let df = 50.0;
-        let copula = StudentTCopula::new(df).expect("valid df");
-        let pd = 0.05;
-        let correlation = 0.30;
-
-        let t_prob = copula
-            .conditional_default_prob(pd, &[0.0, 1.0], correlation)
-            .unwrap();
-
-        let gauss_threshold = standard_normal_inv_cdf(pd).expect("valid probability");
-        let sqrt_rho = correlation.sqrt();
-        let sqrt_1mr = (1.0 - correlation).sqrt();
-        let gauss_prob = norm_cdf((gauss_threshold - sqrt_rho * 0.0) / sqrt_1mr)
-            .expect("valid Gaussian variate");
-
-        assert!(
-            (t_prob - gauss_prob).abs() < 0.02,
-            "High-df t ({}) should be close to Gaussian ({})",
-            t_prob,
-            gauss_prob
-        );
-    }
-
-    /// Compare default and high-order Gamma integration in a heavy-tail case.
-    #[test]
-    fn gamma_quadrature_bias_within_5bp_at_nu_4() {
-        let nu = 4.0;
-        let pd = 0.05; // senior-tranche regime: 5% unconditional PD
-        let correlation = 0.30;
-
-        let copula = StudentTCopula::new(nu).expect("valid df");
-        // Default order (20 generalized Laguerre nodes) against the 64-node
-        // reference rule (MAX_LAGUERRE_ORDER).
-        let integrate = |mixing_order: u8| {
-            oracle::student_t_pair(nu, mixing_order, &|z| {
-                Ok((
-                    copula.conditional_default_prob(pd, z, correlation).unwrap(),
-                    0.0,
-                ))
+        use crate::correlation::{CreditExposure, PortfolioLossConfig, simulate_portfolio_loss};
+        let names: Vec<_> = (0..64)
+            .map(|i| CreditExposure {
+                id: i.to_string(),
+                notional: 0.015625,
+                default_probability: 0.05,
+                lgd: 1.0,
+                factor_loadings: vec![0.5477225575051661],
             })
-            .unwrap()
-            .0
+            .collect();
+        let cfg = PortfolioLossConfig {
+            num_paths: 8000,
+            seed: 11,
+            confidence: 0.99,
+            copula: StudentTCopula::new(6.0).unwrap().spec(),
+            recovery_factor_index: None,
         };
-
-        let result_default = integrate(20);
-        let result_ref = integrate(64);
-
-        assert!(
-            (result_ref - pd).abs() < 0.005,
-            "64-node reference: integrated PD {result_ref:.6} should equal {pd} (bias={:.6})",
-            (result_ref - pd).abs()
-        );
-        assert!(
-            (result_default - pd).abs() < 0.005,
-            "default-order: integrated PD {result_default:.6} should equal {pd} (bias={:.6})",
-            (result_default - pd).abs()
-        );
-
-        let bias = (result_default - result_ref).abs();
-        assert!(
-            bias < 0.0005,
-            "ν={nu}: gamma-quadrature bias between 20-node and 64-node rules = {bias:.6} ({:.2} bp); \
-             expected < 5 bp",
-            bias * 10_000.0
-        );
+        let result = simulate_portfolio_loss(&names, &cfg, None).unwrap();
+        assert_eq!(result.losses.len(), 8000);
+        assert!((result.expected_loss - 0.05).abs() < 0.004);
     }
 }

@@ -182,12 +182,13 @@ fn quantiles_are_r7_with_units_and_sample_count() {
     assert_eq!(series.sample_count, 5);
     let by_hand = [
         (0.0, 1.0),
-        (0.1, 1.0),       // h = 0.4: between 1 and 1
-        (0.25, 1.0),      // h = 1
-        (0.5, 3.0),       // h = 2
-        (0.9, 4.0 + 0.6), // h = 3.6: 60% of the way from 4 to 5
+        (0.1, 1.0),  // h = 0.4: between 1 and 1
+        (0.25, 1.0), // h = 1
+        (0.5, 3.0),  // h = 2
+        (0.9, 4.6),  // h = 3.6: 60% of the way from 4 to 5
         (1.0, 5.0),
     ];
+    assert_eq!(series.values[&q(2)].len(), by_hand.len());
     for ((level, expected), (stored_level, value)) in by_hand.iter().zip(&series.values[&q(2)]) {
         assert_eq!(level, stored_level);
         assert!((value - expected).abs() < 1e-12, "q={level}: {value}");
@@ -414,24 +415,22 @@ fn parallel_monte_carlo_reports_the_lowest_failing_path() {
         model_builder.build().expect("valid model")
     };
 
-    // Serial reference: path results do not depend on `n_paths`, so the
-    // smallest `n` that fails isolates the lowest failing path, whose error
-    // is then the only one.
-    let serial_error = (1..=64)
-        .find_map(|n| {
-            Evaluator::new()
-                .evaluate_monte_carlo(&model, &MonteCarloConfig::new(n, 42, ["y"]), None)
-                .err()
-        })
-        .expect("some early path must fail")
-        .to_string();
-
-    let config = MonteCarloConfig::new(2_000, 42, ["y"]);
-    for _ in 0..20 {
-        let error = Evaluator::new()
-            .evaluate_monte_carlo(&model, &config, None)
-            .expect_err("failing paths must fail the run");
-        assert_eq!(error.to_string(), serial_error);
+    // Stream v1 independent PCG64/Box-Muller worksheet, method seed 7,
+    // node x and run seed 42. Paths 0..8 stay positive. Path 9 has
+    // x=-0.62485396939455 in 2025Q2. The evaluator reports the failing
+    // argument, node and period. The prefix fixes its zero-based index.
+    Evaluator::new()
+        .evaluate_monte_carlo(&model, &MonteCarloConfig::new(9, 42, ["y"]), None)
+        .expect("first nine paths");
+    for n in std::iter::once(10).chain(std::iter::repeat_n(2_000, 20)) {
+        let err = Evaluator::new()
+            .evaluate_monte_carlo(&model, &MonteCarloConfig::new(n, 42, ["y"]), None)
+            .expect_err("path 9 fails");
+        assert!(
+            matches!(&err, crate::error::Error::Eval(msg)
+            if msg.contains("[node y]") && msg.contains("sqrt() is undefined for -0.62485396939455") && msg.contains("2025Q2")),
+            "wrong first error: {err}"
+        );
     }
 }
 

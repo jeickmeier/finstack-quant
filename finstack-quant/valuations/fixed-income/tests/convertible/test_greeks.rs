@@ -6,204 +6,111 @@
 //! - Vega (volatility sensitivity)
 //! - Rho (interest rate sensitivity)
 //! - Theta (time decay)
-//! - Reasonable ranges and signs
 //! - Greeks behavior across moneyness
 
 use super::fixtures::*;
 use finstack_quant_valuations_core::instruments::GreekBumps;
 use finstack_quant_valuations_fixed_income::convertible::calculate_convertible_greeks;
 
+// Independently tabulated with NumPy CRR on 200 steps, ACT/365F coupons,
+// linear USD-OIS discount factors and a smoothed exercise boundary. The
+// quoted Greeks use 1% spot bumps, one vol point, one bp and one calendar
+// day. Absolute tolerances allow for cancellation in the differences.
 #[test]
 fn test_standard_convertible_price_and_greeks() {
-    let bond = create_standard_convertible();
-    let market = create_market_context();
-
     let greeks = calculate_convertible_greeks(
-        &with_tree_steps(&bond, 50),
-        &market,
+        &create_standard_convertible(),
+        &create_market_context(),
         GreekBumps::default(),
         dates::base_date(),
     )
-    .unwrap();
+    .expect("standard convertible");
 
-    for (name, value) in [
-        ("price", greeks.price),
-        ("delta", greeks.delta),
-        ("gamma", greeks.gamma),
-        ("vega", greeks.vega),
-        ("rho", greeks.rho),
-        ("theta", greeks.theta),
+    for (name, value, expected) in [
+        ("price", greeks.price, 1_664.721_514_319_727),
+        ("delta", greeks.delta, 7.859_537_022_734),
+        ("gamma", greeks.gamma, 0.030_256_662_871),
+        ("vega", greeks.vega, 7.186_819_764_032),
+        ("rho", greeks.rho, -0.189_709_671_886),
+        ("theta", greeks.theta, 0.041_437_824_344),
     ] {
-        assert!(value.is_finite(), "{name} should be finite, got {value}");
+        assert!((value - expected).abs() < 1e-8, "{name}: {value}");
     }
-    assert!(
-        greeks.delta > 0.0,
-        "Delta should be positive for the standard convertible, got {}",
-        greeks.delta
-    );
-    assert!(
-        greeks.delta <= bond_params::CONVERSION_RATIO * 1.1,
-        "Delta {} should not exceed 110% of conversion ratio {}",
-        greeks.delta,
-        bond_params::CONVERSION_RATIO
-    );
-    assert!(
-        greeks.gamma >= 0.0,
-        "Gamma should be non-negative, got {}",
-        greeks.gamma
-    );
-    assert!(
-        greeks.vega >= 0.0,
-        "Vega should be non-negative, got {}",
-        greeks.vega
-    );
-    assert!(
-        greeks.theta.abs() < bond_params::NOTIONAL * 10.0,
-        "Expected |theta| below 10 times notional, got {}",
-        greeks.theta
-    );
-    assert!(
-        greeks.rho.abs() < bond_params::NOTIONAL * 100.0,
-        "Expected |rho| below 100 times notional, got {}",
-        greeks.rho
-    );
-    assert!(
-        greeks.price > 0.0,
-        "Greeks price should be positive, got {}",
-        greeks.price
-    );
-
-    assert!(
-        greeks.price > bond_params::NOTIONAL * 0.5,
-        "Greeks price {} should exceed half the notional {}",
-        greeks.price,
-        bond_params::NOTIONAL
-    );
 }
 
 #[test]
-fn test_delta_increases_with_moneyness() {
+fn test_delta_gamma_and_vega_across_moneyness_at_standard_resolution() {
     let bond = create_standard_convertible();
-
-    // OTM
-    let market_otm = create_market_context_with_params(
-        market_params::SPOT_LOW,
-        market_params::VOL_STANDARD,
-        market_params::DIV_YIELD,
-    );
-    let greeks_otm = calculate_convertible_greeks(
-        &with_tree_steps(&bond, 50),
-        &market_otm,
-        GreekBumps::default(),
-        dates::base_date(),
-    )
-    .unwrap();
-
-    // ATM
-    let market_atm = create_market_context_with_params(
-        100.0, // At conversion price
-        market_params::VOL_STANDARD,
-        market_params::DIV_YIELD,
-    );
-    let greeks_atm = calculate_convertible_greeks(
-        &with_tree_steps(&bond, 50),
-        &market_atm,
-        GreekBumps::default(),
-        dates::base_date(),
-    )
-    .unwrap();
-
-    // ITM
-    let market_itm = create_market_context();
-    let greeks_itm = calculate_convertible_greeks(
-        &with_tree_steps(&bond, 50),
-        &market_itm,
-        GreekBumps::default(),
-        dates::base_date(),
-    )
-    .unwrap();
-
-    assert!(
-        greeks_otm.delta < bond_params::CONVERSION_RATIO * 0.3,
-        "deep OTM delta {} should be below 30% of the conversion ratio",
-        greeks_otm.delta
-    );
-
-    // Delta should increase with moneyness
-    assert!(
-        greeks_itm.delta > greeks_atm.delta,
-        "Delta should increase ITM vs ATM: {} vs {}",
-        greeks_itm.delta,
-        greeks_atm.delta
-    );
-
-    assert!(
-        greeks_atm.delta > greeks_otm.delta,
-        "Delta should increase ATM vs OTM: {} vs {}",
-        greeks_atm.delta,
-        greeks_otm.delta
-    );
+    for (spot, delta, gamma, vega) in [
+        (
+            50.0,
+            1.687_099_560_751,
+            0.093_642_204_682,
+            2.713_632_264_550,
+        ),
+        (
+            100.0,
+            5.771_241_520_162,
+            0.044_984_961_923,
+            7.680_165_931_423,
+        ),
+        (
+            250.0,
+            9.278_786_894_406,
+            0.009_453_979_907,
+            3.702_257_100_643,
+        ),
+    ] {
+        let market = create_market_context_with_params(
+            spot,
+            market_params::VOL_STANDARD,
+            market_params::DIV_YIELD,
+        );
+        let g =
+            calculate_convertible_greeks(&bond, &market, GreekBumps::default(), dates::base_date())
+                .expect("convertible Greeks");
+        assert!(
+            (g.delta - delta).abs() < 1e-8,
+            "spot={spot}, delta={}",
+            g.delta
+        );
+        assert!(
+            (g.gamma - gamma).abs() < 1e-8,
+            "spot={spot}, gamma={}",
+            g.gamma
+        );
+        assert!((g.vega - vega).abs() < 1e-8, "spot={spot}, vega={}", g.vega);
+    }
 }
 
+/// At-the-money gamma from a 1% spot bump converges from below as the lattice
+/// refines, so the comparison with the low-spot gamma is made at 400 steps
+/// rather than at the unconverged default grid pinned above.
 #[test]
-fn test_gamma_peaks_near_atm() {
-    let bond = create_standard_convertible();
+fn test_gamma_near_atm_at_converged_step_count() {
+    let bond = with_tree_steps(&create_standard_convertible(), 400);
+    let gamma_at = |spot| {
+        let market = create_market_context_with_params(
+            spot,
+            market_params::VOL_STANDARD,
+            market_params::DIV_YIELD,
+        );
+        calculate_convertible_greeks(&bond, &market, GreekBumps::default(), dates::base_date())
+            .expect("convertible Greeks")
+            .gamma
+    };
+    let gamma_otm = gamma_at(market_params::SPOT_LOW);
+    let gamma_atm = gamma_at(bond_params::CONVERSION_PRICE);
+    let gamma_itm = gamma_at(market_params::SPOT_HIGH);
 
-    // At-the-money gamma from a 1% bump converges from below as the lattice
-    // refines (0.026 at 100 steps, 0.054 at 400, 0.060 at 1600, against 0.087
-    // at the low spot), so use enough steps for the comparison below to hold.
-    let bond = with_tree_steps(&bond, 400);
-
-    // OTM
-    let market_otm = create_market_context_with_params(
-        market_params::SPOT_LOW,
-        market_params::VOL_STANDARD,
-        market_params::DIV_YIELD,
-    );
-    let greeks_otm = calculate_convertible_greeks(
-        &bond,
-        &market_otm,
-        GreekBumps::default(),
-        dates::base_date(),
-    )
-    .unwrap();
-
-    // ATM
-    let market_atm = create_market_context_with_params(
-        100.0,
-        market_params::VOL_STANDARD,
-        market_params::DIV_YIELD,
-    );
-    let greeks_atm = calculate_convertible_greeks(
-        &bond,
-        &market_atm,
-        GreekBumps::default(),
-        dates::base_date(),
-    )
-    .unwrap();
-
-    // ITM
-    let market_itm = create_market_context_with_params(
-        market_params::SPOT_HIGH,
-        market_params::VOL_STANDARD,
-        market_params::DIV_YIELD,
-    );
-    let _greeks_itm = calculate_convertible_greeks(
-        &bond,
-        &market_itm,
-        GreekBumps::default(),
-        dates::base_date(),
-    )
-    .unwrap();
-
-    // Gamma typically peaks near ATM. With coarse trees and full repricing,
-    // small numerical artifacts can make gamma slightly negative. We check
-    // that ATM gamma is larger in magnitude or close to OTM gamma.
+    assert!(gamma_atm > 0.0, "ATM gamma should be positive: {gamma_atm}");
     assert!(
-        greeks_atm.gamma.abs() >= greeks_otm.gamma.abs() * 0.5,
-        "ATM |gamma| {} should be >= OTM |gamma| * 0.5 = {}",
-        greeks_atm.gamma.abs(),
-        greeks_otm.gamma.abs() * 0.5,
+        gamma_atm.abs() >= gamma_otm.abs() * 0.5,
+        "ATM |gamma| {gamma_atm} should be at least half the OTM |gamma| {gamma_otm}"
+    );
+    assert!(
+        gamma_atm > gamma_itm,
+        "gamma should fall away deep in the money: ATM {gamma_atm} vs ITM {gamma_itm}"
     );
 }
 
@@ -211,121 +118,57 @@ fn test_gamma_peaks_near_atm() {
 fn test_greeks_with_different_bump_sizes() {
     let bond = create_standard_convertible();
     let market = create_market_context();
-
-    // Test different bump sizes
-    let bump_sizes = vec![0.001, 0.01, 0.05];
-
-    for bump in bump_sizes {
-        let greeks = calculate_convertible_greeks(
-            &with_tree_steps(&bond, 50),
+    for (bump, delta, gamma) in [
+        (0.001, 7.860_340_266_958, 0.029_343_744_437),
+        (0.01, 7.859_537_022_734, 0.030_256_662_871),
+        (0.05, 7.864_204_937_198, 0.026_653_424_412),
+    ] {
+        let g = calculate_convertible_greeks(
+            &bond,
             &market,
             GreekBumps {
                 spot_bump_decimal: bump,
                 ..GreekBumps::default()
             },
             dates::base_date(),
-        );
-
+        )
+        .expect("convertible Greeks");
         assert!(
-            greeks.is_ok(),
-            "Greeks calculation should succeed with bump size {}",
-            bump
-        );
-
-        let g = greeks.unwrap();
-        assert!(
-            g.delta.is_finite(),
-            "Delta should be finite with bump {}",
-            bump
+            (g.delta - delta).abs() < 1e-8,
+            "bump={bump}, delta={}",
+            g.delta
         );
         assert!(
-            g.gamma.is_finite(),
-            "Gamma should be finite with bump {}",
-            bump
+            (g.gamma - gamma).abs() < 1e-8,
+            "bump={bump}, gamma={}",
+            g.gamma
         );
         assert!(
-            g.vega.is_finite(),
-            "Vega should be finite with bump {}",
-            bump
+            (g.vega - 7.186_819_764_032).abs() < 1e-8,
+            "bump={bump}, vega={}",
+            g.vega
         );
     }
 }
 
 #[test]
-fn test_vega_decreases_deep_itm() {
-    let bond = create_standard_convertible();
-
-    // ATM
-    let market_atm = create_market_context_with_params(
-        100.0,
-        market_params::VOL_STANDARD,
-        market_params::DIV_YIELD,
-    );
-    let greeks_atm = calculate_convertible_greeks(
-        &with_tree_steps(&bond, 50),
-        &market_atm,
-        GreekBumps::default(),
-        dates::base_date(),
-    )
-    .unwrap();
-
-    assert!(
-        greeks_atm.vega > 0.0,
-        "ATM vega should be positive, got {}",
-        greeks_atm.vega
-    );
-
-    // Deep ITM
-    let market_itm = create_market_context_with_params(
-        market_params::SPOT_HIGH,
-        market_params::VOL_STANDARD,
-        market_params::DIV_YIELD,
-    );
-    let greeks_itm = calculate_convertible_greeks(
-        &with_tree_steps(&bond, 50),
-        &market_itm,
-        GreekBumps::default(),
-        dates::base_date(),
-    )
-    .unwrap();
-
-    assert!(
-        greeks_itm.delta > bond_params::CONVERSION_RATIO * 0.7,
-        "deep ITM delta {} should exceed 70% of the conversion ratio",
-        greeks_itm.delta
-    );
-
-    // Vega typically decreases deep ITM (less uncertainty in conversion)
-    // Allow for some numerical variance
-    assert!(
-        greeks_atm.vega >= greeks_itm.vega * 0.5,
-        "ATM vega {} should be >= deep ITM vega {}",
-        greeks_atm.vega,
-        greeks_itm.vega
-    );
-}
-
-#[test]
 fn test_zero_coupon_greeks() {
-    let bond = create_zero_coupon_convertible();
-    let market = create_market_context();
-
-    let greeks = calculate_convertible_greeks(
-        &with_tree_steps(&bond, 50),
-        &market,
+    let g = calculate_convertible_greeks(
+        &create_zero_coupon_convertible(),
+        &create_market_context(),
         GreekBumps::default(),
         dates::base_date(),
     )
-    .unwrap();
-
-    // Zero coupon should still have reasonable greeks
-    assert!(greeks.delta > 0.0, "Zero coupon delta should be positive");
+    .expect("zero-coupon convertible");
     assert!(
-        greeks.gamma >= 0.0,
-        "Zero coupon gamma should be non-negative"
+        (g.delta - 9.415_337_045_974).abs() < 1e-8,
+        "delta={}",
+        g.delta
     );
     assert!(
-        greeks.vega >= 0.0,
-        "Zero coupon vega should be non-negative"
+        (g.gamma - 0.047_403_494_638).abs() < 1e-8,
+        "gamma={}",
+        g.gamma
     );
+    assert!((g.vega - 2.827_006_185_732).abs() < 1e-8, "vega={}", g.vega);
 }

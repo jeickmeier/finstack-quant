@@ -485,7 +485,8 @@ fn effective_lgd(config: &EclConfig, base_lgd: f64) -> Result<f64> {
 /// let pd_curve = PdTermStructure::Curve(RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.02)])?);
 ///
 /// let result = compute_ecl_from_curve(&exposure, Stage::Stage1, &pd_curve, &EclConfig::default())?;
-/// assert!(result.ecl > 0.0);
+/// // Four equal quarterly losses of 200, discounted at 5% at midpoints.
+/// assert!((result.ecl - 780.7926574140972).abs() < 1e-9);
 /// # Ok(())
 /// # }
 /// ```

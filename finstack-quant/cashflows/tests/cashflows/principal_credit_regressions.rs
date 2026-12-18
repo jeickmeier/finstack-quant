@@ -95,13 +95,14 @@ fn explicit_amortization_can_repay_capitalized_pik_above_initial_principal() {
         ["2024-03-31", {"amount": "103", "currency": "USD"}]
     ]}});
     let schedule = build(value).expect("90 days of PIK fund the three-unit excess repayment");
-    let amortization: f64 = schedule
+    let mut amortization = schedule
         .get_flows()
         .iter()
-        .filter(|flow| flow.get_kind() == CFKind::Amortization)
-        .map(|flow| flow.get_amount().amount())
-        .sum();
-    close(amortization, 103.0);
+        .filter(|flow| flow.get_kind() == CFKind::Amortization);
+    let repayment = amortization.next().expect("one PIK-funded repayment");
+    assert_eq!(repayment.get_date(), time::macros::date!(2024 - 03 - 31));
+    close(repayment.get_amount().amount(), 103.0);
+    assert!(amortization.next().is_none());
     close(
         schedule
             .outstanding_by_date()
@@ -162,9 +163,11 @@ fn periodic_fee_preserves_tiny_quotes_on_large_notionals() {
             .find(|flow| flow.get_kind() == CFKind::Fee)
             .expect("nonzero fee");
         close(fee.get_amount().amount(), expected_fee);
-        close(
-            fee.get_rate().expect("annual rate metadata") / expected_rate,
-            1.0,
+        // Match the raw decimal annual rate with 1e-12 relative
+        // tolerance even for sub-Decimal quotes.
+        assert!(
+            (fee.get_rate().expect("annual rate metadata") - expected_rate).abs()
+                <= expected_rate.abs() * 1e-12
         );
     }
 }

@@ -4,27 +4,19 @@
 
 use super::super::runner::dispatch;
 use super::super::*;
-use super::core::{assert_mean, engine_states, error_message, mean_var, spec, terminal};
-use crate::monte_carlo::discretization::lmm_predictor_corrector::LmmPredictorCorrector;
-use crate::monte_carlo::discretization::rough_bergomi::RoughBergomiEuler;
+use super::core::{
+    assert_mean, assert_paths, engine_states, error_message, mean_var, spec, terminal,
+};
 use crate::monte_carlo::discretization::rough_heston::RoughHestonHybrid;
-use crate::monte_carlo::engine::simulate_path_fractional;
 use crate::monte_carlo::process::cheyette_rough::BaseVolatility;
 use crate::monte_carlo::process::cheyette_rough::CheyetteRoughVolParams;
 use crate::monte_carlo::process::gbm::GbmParams;
-use crate::monte_carlo::process::lmm::{LmmParams, LmmProcess};
-use crate::monte_carlo::process::rough_bergomi::{RoughBergomiParams, RoughBergomiProcess};
+use crate::monte_carlo::process::lmm::LmmParams;
+use crate::monte_carlo::process::rough_bergomi::RoughBergomiParams;
 use crate::monte_carlo::process::rough_heston::{RoughHestonParams, RoughHestonProcess};
-use crate::monte_carlo::rng::fbm::FractionalNoiseGenerator;
-use crate::monte_carlo::rng::philox::PhiloxRng;
-use crate::monte_carlo::rng::volterra::RiemannLiouvilleVolterra;
-use crate::monte_carlo::traits::{Discretization, PathState, Payoff, RandomStream};
 use crate::volatility::heston::HestonParams;
-use finstack_quant_core::currency::Currency;
 use finstack_quant_core::market_data::term_structures::ForwardVarianceCurve;
 use finstack_quant_core::math::fractional::HurstExponent;
-use finstack_quant_core::math::time_grid::TimeGrid;
-use finstack_quant_core::money::Money;
 
 /// Steps of the shared uniform grid on `[0, 1]`; `0.5` is a grid time, as the
 /// LMM fixture needs.
@@ -340,129 +332,153 @@ fn json_specs_need_every_curve_and_reject_unknown_fields() {
 // Agreement with the production drivers
 // ---------------------------------------------------------------------------
 
-/// Records the spot seen at every payoff event.
-#[derive(Debug, Clone, Default)]
-struct RecordSpot {
-    spots: Vec<f64>,
-}
-
-impl Payoff for RecordSpot {
-    fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
-        self.spots.extend(state.spot());
-        Ok(())
-    }
-
-    fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-        Money::new(0.0, currency)
-    }
-
-    fn reset(&mut self) {
-        self.spots.clear();
-    }
-}
-
-/// Each rough Bergomi stream is bit for bit the path that
-/// `simulate_path_fractional` produces when driven the way the equity option
-/// pricer drives it (generator normals, Volterra increments, driving normals,
-/// then the injected step loop) on that stream's Philox substream.
+/// Force the serial driver to reuse one scratch allocation for consecutive
+/// streams. Python/NumPy reference paths use Random123 Philox4x32-10 with
+/// reflected Box-Muller draws, BLP Volterra levels and power-kernel integrals.
+/// Absolute bounds cover floating-point and platform libm rounding.
 #[test]
-fn rough_bergomi_streams_match_the_pricer_path_function() {
-    let (expiry, num_steps, num_paths, seed) = (0.75, 12, 6, 77);
-    let params = rough_bergomi_params();
-    let mut s = spec(
-        ProcessSpec::RoughBergomi(params.clone()),
-        &[100.0],
-        num_steps,
-    );
-    s.time_grid = TimeGridSpec::Uniform { expiry, num_steps };
-    s.num_paths = num_paths;
-    s.seed = seed;
-    let out = simulate_paths(&s).unwrap();
-
-    let process = RoughBergomiProcess::new(params);
-    let disc = RoughBergomiEuler::new();
-    let fbm_gen = RiemannLiouvilleVolterra::new(expiry, num_steps, 0.1).unwrap();
-    let time_grid = TimeGrid::uniform(expiry, num_steps).unwrap();
-    let root = PhiloxRng::new(seed);
-    let mut expected = Vec::new();
-    for path in 0..num_paths {
-        let mut rng = root.substream(path as u64);
-        let mut fbm_normals = vec![0.0; num_steps * fbm_gen.normals_per_step()];
-        let mut fbm_increments = vec![0.0; num_steps];
-        let mut driving_normals = vec![0.0; num_steps];
-        rng.fill_std_normals(&mut fbm_normals)
-            .expect("normal draws");
-        fbm_gen.generate(&fbm_normals, &mut fbm_increments);
-        fbm_gen.driving_normals_into(&fbm_normals, &mut driving_normals);
-
-        let mut payoff = RecordSpot::default();
-        simulate_path_fractional(
-            &mut rng,
-            &crate::monte_carlo::engine::FractionalPath {
-                time_grid: &time_grid,
-                process: &process,
-                disc: &disc,
-                initial_state: &[100.0],
-                currency: Currency::USD,
-                fbm_increments: &fbm_increments,
-                fbm_z_index: 1,
-                aux: Some((2, &driving_normals)),
-            },
-            &mut payoff,
-            &mut [0.0],
-            &mut [0.0; 3],
-            &mut [0.0],
-            None,
-        )
-        .unwrap();
-        expected.extend(payoff.spots);
-    }
-    assert_eq!(out.values.len(), num_paths * (num_steps + 1));
-    assert_eq!(
-        out.values.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-        expected.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
-    );
-}
-
-/// The LMM arm is the loop of the Bermudan swaption pricer: one substream per
-/// path, one vector of normals per step, no engine-side correlation.
-#[test]
-fn lmm_streams_match_the_pricer_loop() {
-    let params = lmm_params();
-    let mut s = spec(
-        ProcessSpec::Lmm(params.clone()),
-        &params.initial_forwards,
-        STEPS,
-    );
-    s.num_paths = 5;
-    let out = simulate_paths(&s).unwrap();
-
-    let process = LmmProcess::new(params.clone());
-    let disc = LmmPredictorCorrector::new();
-    let time_grid = TimeGrid::uniform(1.0, STEPS).unwrap();
-    let root = PhiloxRng::new(s.seed);
-    let mut expected = Vec::new();
-    for path in 0..5 {
-        let mut rng = root.substream(path);
-        let mut x = params.initial_forwards.clone();
-        let mut work = vec![0.0; disc.work_size(&process)];
-        let mut z = vec![0.0; params.num_factors];
-        expected.extend_from_slice(&x);
-        for step in 0..STEPS {
-            rng.fill_std_normals(&mut z).expect("normal draws");
-            disc.step(
-                &process,
-                time_grid.time(step),
-                time_grid.dt(step),
-                &mut x,
-                &z,
-                &mut work,
-            )
-            .expect("valid simulation step");
-            expected.extend_from_slice(&x);
+fn consecutive_paths_reset_volterra_state_and_history() {
+    let cheyette = CheyetteRoughVolParams::new(
+        0.03,
+        BaseVolatility::flat(0.005).unwrap(),
+        hurst(),
+        1.5,
+        -0.3,
+        &[(0.0, 0.02), (10., 0.03)],
+    )
+    .unwrap();
+    let bergomi = RoughBergomiParams::new(
+        0.05,
+        0.02,
+        hurst(),
+        1.9,
+        -0.9,
+        ForwardVarianceCurve::flat(0.04).unwrap(),
+    )
+    .unwrap();
+    let heston = RoughHestonParams {
+        r: 0.05,
+        q: 0.02,
+        ..rough_heston_params()
+    };
+    for (process, initial_state, expiry, num_steps, expected, tol) in [
+        (
+            ProcessSpec::CheyetteRough(cheyette),
+            vec![0., 0.],
+            0.02,
+            2,
+            vec![
+                0.,
+                0.,
+                0.00019435256976404122,
+                2.5e-7,
+                0.0007312490178441803,
+                4.388809956479676e-7,
+                0.,
+                0.,
+                -0.00011160037907919378,
+                2.5e-7,
+                -6.530809025839069e-5,
+                3.563056755052729e-7,
+            ],
+            1e-15,
+        ),
+        (
+            ProcessSpec::RoughBergomi(bergomi),
+            vec![100.],
+            0.02,
+            2,
+            vec![
+                100.,
+                101.30079201211186,
+                103.25035239971464,
+                100.,
+                99.99537717413098,
+                99.70292008573853,
+            ],
+            1e-12,
+        ),
+        (
+            ProcessSpec::RoughHeston(heston),
+            vec![100.],
+            0.05,
+            5,
+            vec![
+                100.,
+                0.04,
+                97.84114225336786,
+                0.04773754324576329,
+                97.90807850756437,
+                0.00958954513538482,
+                96.51402384256353,
+                0.09009756698080912,
+                98.82967233779668,
+                0.1276949882080676,
+                96.81325118387562,
+                0.2202972743906736,
+                100.,
+                0.04,
+                100.54050855659051,
+                0.036427713422843275,
+                105.20581340654809,
+                0.03410374637248359,
+                106.88511341723827,
+                0.,
+                106.91718376157456,
+                0.03987518720438893,
+                109.06688441385813,
+                0.008975075655561235,
+            ],
+            1e-12,
+        ),
+    ] {
+        let request = PathSimulationSpec {
+            process,
+            initial_state,
+            time_grid: TimeGridSpec::Uniform { expiry, num_steps },
+            scheme: SchemeSpec::Default,
+            num_paths: 2,
+            seed: 42,
+            antithetic: false,
+            fbm: None,
+        };
+        let out = dispatch(&request, false).unwrap();
+        assert_eq!(out.values.len(), expected.len());
+        for (actual, target) in out.values.iter().zip(expected) {
+            assert!(
+                (actual - target).abs() < tol,
+                "{}: {actual} vs {target}",
+                request.process.tag()
+            );
         }
     }
-    assert_eq!(out.values, expected);
+}
+
+/// Python/NumPy BLP quadrature with interleaved Brownian and bridge innovations.
+#[test]
+fn rough_bergomi_streams_match_independent_volterra_paths() {
+    let mut s = spec(
+        ProcessSpec::RoughBergomi(rough_bergomi_params()),
+        &[100.0],
+        12,
+    );
+    s.time_grid = TimeGridSpec::Uniform {
+        expiry: 0.75,
+        num_steps: 12,
+    };
+    s.num_paths = 6;
+    s.seed = 77;
+    let out = simulate_paths(&s).unwrap();
+    assert_paths(&out, include_str!("references/bergomi.txt"));
+}
+
+/// NumPy two-factor displaced terminal-measure predictor-corrector paths.
+#[test]
+fn lmm_streams_match_independent_terminal_measure_paths() {
+    let mut s = spec(ProcessSpec::Lmm(lmm_params()), &[0.03, 0.032, 0.034], STEPS);
+    s.num_paths = 5;
+    let out = simulate_paths(&s).unwrap();
+    assert_paths(&out, include_str!("references/lmm.txt"));
 }
 
 /// Both routes prepare the hybrid kernel from the exact simulation knots.
@@ -502,17 +518,16 @@ fn rough_bergomi_spot_recovers_the_forward_under_every_generator() {
             s.antithetic = antithetic;
             let out = simulate_paths(&s).unwrap();
             assert!(out.values.iter().all(|spot| *spot > 0.0));
-            let mut spots = terminal(&out, 0);
+            let spots = terminal(&out, 0);
+            // Each leg separately has N independent draws and the same forward.
+            let primary: Vec<_> = spots.iter().copied().step_by(2).collect();
+            let partner: Vec<_> = spots.iter().copied().skip(1).step_by(2).collect();
             if antithetic {
-                // Pair averages are the independent samples.
-                spots = spots
-                    .chunks(2)
-                    .map(|pair| 0.5 * (pair[0] + pair[1]))
-                    .collect();
+                assert_mean(&partner, 102.02013400267558, "rough Bergomi antithetic leg");
             }
             assert_mean(
-                &spots,
-                100.0 * (0.02_f64).exp(),
+                if antithetic { &primary } else { &spots },
+                102.02013400267558,
                 &format!("rough Bergomi forward, {fbm:?}, antithetic {antithetic}"),
             );
         }
@@ -533,7 +548,7 @@ fn rough_heston_variance_is_non_negative_and_spot_recovers_the_forward() {
     }
     assert_mean(
         &terminal(&out, 0),
-        100.0 * (0.02_f64).exp(),
+        102.02013400267558,
         "rough Heston forward",
     );
 }
@@ -553,7 +568,7 @@ fn lmm_forwards_fix_stay_positive_and_the_last_is_a_martingale() {
     let fixing_step = STEPS / 2;
     for path in out.values.chunks((STEPS + 1) * 3) {
         for state in path.chunks(3) {
-            assert!(state.iter().all(|forward| forward + 0.005 > 0.0));
+            assert!(state.iter().all(|forward| *forward > -0.005));
         }
         let fixed = path[fixing_step * 3];
         assert_ne!(fixed, 0.03);
@@ -568,13 +583,17 @@ fn lmm_forwards_fix_stay_positive_and_the_last_is_a_martingale() {
 
 /// `E[σ²(t)] = σ₀²` whenever the driver's level variance is `t^(2H)`, so the
 /// mean of `y` follows the deterministic recursion
-/// `y ← y + (σ₀² − 2κ y) Δt`. A window shorter than the path truncates the
-/// level variance and is exempt.
+/// The three-step window has a different driver variance. Each expectation
+/// uses its own Gaussian covariance (NumPy linear solve for the truncated
+/// conditional law, BLP cell averages for Volterra).
 #[test]
 fn cheyette_rough_accumulated_variance_has_the_compensated_mean() {
-    let (kappa, sigma0, dt) = (0.03, 0.005_f64, 1.0 / STEPS as f64);
-    let expected = (0..STEPS).fold(0.0, |y, _| y + (sigma0 * sigma0 - 2.0 * kappa * y) * dt);
-    for fbm in FBMS {
+    for (fbm, expected) in [
+        (FBMS[0], 2.4337081056900135e-5),
+        (FBMS[1], 2.4353502016482718e-5),
+        (FBMS[2], 2.4353502016482718e-5),
+        (FBMS[3], 2.6770191774661357e-5),
+    ] {
         let mut s = spec(
             ProcessSpec::CheyetteRough(cheyette_params()),
             &[0.0, 0.0],
@@ -587,13 +606,11 @@ fn cheyette_rough_accumulated_variance_has_the_compensated_mean() {
         for state in out.values.chunks(2) {
             assert!(state[1] >= 0.0);
         }
-        if fbm != FBMS[3] {
-            assert_mean(
-                &terminal(&out, 1),
-                expected,
-                &format!("Cheyette y, {fbm:?}"),
-            );
-        }
+        assert_mean(
+            &terminal(&out, 1),
+            expected,
+            &format!("Cheyette y, {fbm:?}"),
+        );
         let (_, var_x) = mean_var(&terminal(&out, 0));
         assert!(var_x > 0.0);
     }

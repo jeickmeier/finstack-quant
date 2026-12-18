@@ -46,8 +46,8 @@ test('models.volatility evaluates core data artifacts', () => {
     [0.03]
   );
   const vol = facade.models.volatility.getCubeVol(cube, 1, 5, 0.03, 'lognormal');
-  assert.ok(Number.isFinite(vol));
-  assert.ok(vol > 0);
+  // QuantLib 1.43 SABR at the 3% forward, 1Y into 5Y.
+  assert.ok(Math.abs(vol - 0.17513004435677726) < 1e-12);
 
   const surface = new facade.core.FxDeltaVolSurface(
     'EURUSD-VOL',
@@ -59,22 +59,24 @@ test('models.volatility evaluates core data artifacts', () => {
     {}
   );
   const pillars = facade.models.volatility.getFxDeltaPillarVols(surface, 0);
-  assert.deepEqual(
-    Array.from(pillars).map((value) => Number(value.toFixed(6))),
-    [0.12, 0.117, 0.127]
-  );
-
-  const callStrike = facade.models.volatility.deltaToStrike(true, 0.25, 1.1, 0.12, 1.0);
-  const putStrike = facade.models.volatility.deltaToStrike(false, 0.25, 1.1, 0.12, 1.0);
-  assert.ok(callStrike > 1.1 && putStrike < 1.1);
-  assert.ok(
-    Math.abs(facade.models.volatility.strikeToDelta(true, callStrike, 1.1, 0.12, 1.0) - 0.25) <
-      1e-12
-  );
-  assert.ok(
-    Math.abs(facade.models.volatility.strikeToDelta(false, putStrike, 1.1, 0.12, 1.0) - 0.25) <
-      1e-12
-  );
+  // Independent ATM, 25D put and 25D call quotes. Check the raw pillars
+  // before any display rounding, allowing only binary64 arithmetic error.
+  assert.equal(pillars.length, 3);
+  for (const [i, quote] of [0.12, 0.117, 0.127].entries()) {
+    assert.ok(Math.abs(pillars[i] - quote) < 1e-14);
+  }
+  // Python NormalDist inverse at signed forward delta +25% or -25%.
+  for (const [isCall, strike] of [
+    [true, 1.2013536345363793],
+    [false, 1.0218057546571233],
+  ]) {
+    assert.ok(
+      Math.abs(facade.models.volatility.deltaToStrike(isCall, 0.25, 1.1, 0.12, 1) - strike) < 1e-12
+    );
+    assert.ok(
+      Math.abs(facade.models.volatility.strikeToDelta(isCall, strike, 1.1, 0.12, 1) - 0.25) < 1e-12
+    );
+  }
 
   surface.free();
   cube.free();
@@ -150,7 +152,10 @@ test('cube queries take the output convention and reject shifted lognormal', () 
   );
   const black = volatility.getCubeVol(cube, 1, 5, 0.03, 'lognormal');
   const normal = volatility.getCubeVol(cube, 1, 5, 0.03, 'normal');
-  assert.ok(Math.abs(normal - black * 0.03) / normal < 0.01);
+  // QuantLib 1.43 sabrVolatility at the quoted ATM node, separately in
+  // the Black and Normal conventions. Only binary64 rounding is expected.
+  assert.ok(Math.abs(black - 0.17513004435677726) < 1e-14);
+  assert.ok(Math.abs(normal - 0.005247406140174934) < 1e-14);
   const shifted = { shifted_lognormal: { shift: 0.01 } };
   assert.throws(() => volatility.getCubeVol(cube, 1, 5, 0.03, shifted), /shifted/);
   assert.throws(() => volatility.getCubeVolClamped(cube, 1, 5, 0.03, shifted), /shifted/);
@@ -177,9 +182,9 @@ test('normal SABR beta zero uses arithmetic moneyness across zero', () => {
     [-0.002, 0.002],
     [0.01, 0.014],
   ]) {
-    const z = (nu * (forward - strike)) / alpha;
-    const chi = Math.log((Math.sqrt(1 - 2 * rho * z + z * z) + z - rho) / (1 - rho));
-    const expected = ((alpha * z) / chi) * (1 + ((2 - 3 * rho * rho) * nu * nu * expiry) / 24);
+    // Hagan arithmetic-moneyness limit in 60-digit Decimal. All three
+    // contracts have the same minus 40 bp forward-minus-strike gap.
+    const expected = 0.00817266441622816;
     assert.ok(Math.abs(params.impliedVol(forward, strike, expiry, 'normal') - expected) < 1e-14);
   }
   params.free();
@@ -330,7 +335,11 @@ test('normal implied volatility supports negative forwards', () => {
     price_abs_tol: 0,
     price_rel_tol: 1e-9,
   };
-  for (const isCall of [true, false]) {
+  // QuantLib 1.43 bachelierBlackFormula, unit discount, 60 bp normal vol.
+  for (const [isCall, premium] of [
+    [true, 0.0019268221292225432],
+    [false, 0.002926822129222543],
+  ]) {
     const model = {
       kind: 'bachelier',
       forward: -0.002,
@@ -339,13 +348,15 @@ test('normal implied volatility supports negative forwards', () => {
       is_call: isCall,
     };
     const price = facade.models.bachelierPrice(model.forward, model.strike, 0.006, 1, isCall);
-    assert.ok(Math.abs(facade.models.impliedVol(model, price, controls) - 0.006) < 1e-12);
+    assert.ok(Math.abs(price - premium) < 1e-14);
+    assert.ok(Math.abs(facade.models.impliedVol(model, premium, controls) - 0.006) < 1e-12);
   }
   const { convertAtmVolatility } = facade.models.volatility;
   const small = { shifted_lognormal: { shift: 1e-13 } };
   const large = { shifted_lognormal: { shift: 2e-13 } };
   const converted = convertAtmVolatility(0.2, small, large, 0, 1, 1e-12, 1e-9);
-  assert.ok(converted > 0.099 && converted < 0.101);
+  // NormalDist inversion of the ATM Black premium with doubled shift.
+  assert.ok(Math.abs(converted - 0.09987507822239498) < 1e-9);
   assert.equal(convertAtmVolatility(0, small, large, 0, 1, 1e-12, 1e-9), 0);
   assert.throws(() => convertAtmVolatility(0.2, small, small, 0, Infinity, 1e-12, 1e-9));
 });

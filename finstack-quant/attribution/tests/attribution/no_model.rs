@@ -24,7 +24,13 @@ const CURVE_ID: &str = "USD-OIS";
 fn flat_discount_curve(as_of: finstack_quant_core::dates::Date, rate: f64) -> DiscountCurve {
     let knots: Vec<(f64, f64)> = [0.0_f64, 1.0, 2.0, 5.0, 10.0, 20.0, 30.0]
         .iter()
-        .map(|&t| (t, (-rate * t).exp()))
+        .map(|&t| {
+            (
+                t,
+                finstack_quant_core::cashflow::flat_discount_factor(rate, t)
+                    .expect("valid continuous zero quote"),
+            )
+        })
         .collect();
     DiscountCurve::builder(CURVE_ID)
         .base_date(as_of)
@@ -87,10 +93,18 @@ fn run_attribution(method: AttributionMethod) -> PnlAttribution {
         },
     };
 
-    attribute_pnl_envelope(&AttributionEnvelope::new(spec))
+    let result = attribute_pnl_envelope(&AttributionEnvelope::new(spec))
         .expect("attribution should succeed")
         .result
-        .attribution
+        .attribution;
+    // US Settlement semiannual 5% cash ladder, linear ACT/365F discount
+    // factors at 4.00% and 4.01%. Dollar calendar allowance.
+    assert!(
+        (result.total_pnl.amount() + 344.70806).abs() < 1.0,
+        "{}",
+        result.total_pnl
+    );
+    result
 }
 
 #[test]

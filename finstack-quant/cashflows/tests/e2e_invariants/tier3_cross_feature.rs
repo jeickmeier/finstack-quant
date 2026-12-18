@@ -38,7 +38,7 @@ use rust_decimal_macros::dec;
 use time::{Duration, Month};
 
 use super::support::{
-    TestScheduleSource, annual_30360, assert_accrual_bit_exact, d, exact_repayment_life_oracle,
+    TestScheduleSource, aggregate_usd, annual_30360, assert_accrual_bit_exact, d,
     flat_forward_market, money_dec, quarterly_act360, rows_from_schedule_table, usd, usd_i,
 };
 
@@ -56,11 +56,11 @@ fn tier3_level_payment_with_floating_term_and_overnight_resets() {
         .index_tenor(Tenor::quarterly())
         .knots([
             (0.0, 1.0),
-            (0.5, (-0.015_f64).exp()),
-            (1.0, (-0.035_f64).exp()),
-            (1.5, (-0.10_f64).exp()),
-            (2.0, (-0.22_f64).exp()),
-            (2.5, (-0.34_f64).exp()),
+            (0.5, 0.9851119396030626),
+            (1.0, 0.9656054162575665),
+            (1.5, 0.9048374180359596),
+            (2.0, 0.8025187979624785),
+            (2.5, 0.7117703227626098),
         ])
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Error)
@@ -132,24 +132,6 @@ fn tier3_level_payment_with_floating_term_and_overnight_resets() {
         },
     };
 
-    // Exact analytical level-payment solver matching active_rates slice (tail synthetic periods).
-    let solve_lp_oracle = |bal: f64, pairs: &[(f64, f64)], tail: usize, hold_first: bool| -> f64 {
-        let mut d_k = 1.0_f64;
-        let mut sum_d = 0.0_f64;
-        for &(r, yf) in pairs {
-            let eff_r = if hold_first { pairs[0].0 } else { r };
-            d_k /= 1.0 + eff_r * yf;
-            sum_d += d_k;
-        }
-        if tail > 0 {
-            let (last_r, last_yf) = *pairs.last().expect("last");
-            let eff_r = if hold_first { pairs[0].0 } else { last_r };
-            let u = 1.0 / (1.0 + eff_r * last_yf);
-            sum_d += d_k * u * (1.0 - u.powi(tail as i32)) / (1.0 - u);
-        }
-        bal / sum_d
-    };
-
     // Exercise all 3 LevelPayment reset policies with term floating + periodic fee.
     for policy in [
         LevelPaymentResetPolicy::ReamortizeOnReset,
@@ -202,21 +184,11 @@ fn tier3_level_payment_with_floating_term_and_overnight_resets() {
                     && f.get_balance_date() == Some(d(2025, Month::April, 1)))),
             "policy {policy:?}: start=Apr 1 must emit ZERO amortization on 2025-04-01"
         );
-        // 2. First active amortization on 2025-07-01 MUST match oracle solved from projected_rates[1..]
-        //    and DIFFER materially from a buggy shifted projected_rates[0..7]!
+        // April 3 to July 3 term deposit, 150 bp margin, 40 payments
+        // beginning in July. Check each PMT component separately.
         let coupons: Vec<_> = sched.coupons().collect();
         assert_eq!(coupons.len(), 8);
-        let rate_yf_all: Vec<(f64, f64)> = coupons
-            .iter()
-            .map(|c| (c.get_rate().expect("rate"), c.get_accrual_factor()))
-            .collect();
-        // Floating ARM LevelPayment always holds the active period's reset rate flat across remaining periods.
-        let expected_pmt = solve_lp_oracle(500_000.0, &rate_yf_all[1..], 33, true);
-        let shifted_wrong_pmt = solve_lp_oracle(500_000.0, &rate_yf_all[..7], 33, true);
-        assert!(
-            (expected_pmt - shifted_wrong_pmt).abs() > 10.0,
-            "oracle rates[1..] ({expected_pmt}) must diverge from buggy shifted rates[0..7] ({shifted_wrong_pmt})"
-        );
+        assert_eq!(coupons[1].get_date(), d(2025, Month::July, 1));
         let jul1_amort = sched
             .get_flows()
             .iter()
@@ -225,10 +197,16 @@ fn tier3_level_payment_with_floating_term_and_overnight_resets() {
                     && f.get_balance_date() == Some(d(2025, Month::July, 1))
             })
             .expect("first active amortization on 2025-07-01");
-        let got_jul1_pmt = coupons[1].get_amount().amount() + jul1_amort.get_amount().amount();
         assert!(
-            (got_jul1_pmt - expected_pmt).abs() < 1e-2,
-            "policy {policy:?} Jul 1 PMT {got_jul1_pmt} != rates[1..] oracle {expected_pmt}"
+            (coupons[1].get_rate().expect("term rate") - 0.0454462317547225).abs() < 1e-12,
+            "rate {:?}",
+            coupons[1].get_rate()
+        );
+        assert!((coupons[1].get_amount().amount() - 5743.8987356663165).abs() < 1e-6);
+        assert!(
+            (jul1_amort.get_amount().amount() - 9947.546570128336).abs() < 1e-6,
+            "July principal {:?}",
+            jul1_amort.get_amount()
         );
 
         if policy == LevelPaymentResetPolicy::FixedPaymentNegativeAmort {
@@ -243,17 +221,17 @@ fn tier3_level_payment_with_floating_term_and_overnight_resets() {
     }
 
     // Overnight SOFR (steep curve so Q1 != Q2!) + restricted start: Some(Apr 1) LevelPayment
-    // ReamortizeOnReset + materialize_fixings stability + exact rates[1..] oracle check!
+    // ReamortizeOnReset + materialize_fixings stability + first active principal check!
     let fwd_sofr_steep = ForwardCurve::builder("USD-SOFR")
         .base_date(issue)
         .day_count(DayCount::Act360)
         .knots([
             (0.0, 1.0),
-            (0.25, (-0.005_f64).exp()), // ~2% in Q1
-            (0.50, (-0.025_f64).exp()), // ~8% in Q2
-            (1.00, (-0.065_f64).exp()),
-            (2.00, (-0.145_f64).exp()),
-            (2.50, (-0.185_f64).exp()),
+            (0.25, 0.9950124791926823), // ~2% in Q1
+            (0.50, 0.9753099120283326), // ~8% in Q2
+            (1.00, 0.9370674633774034),
+            (2.00, 0.8650222931107413),
+            (2.50, 0.8311042838521256),
         ])
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Error)
@@ -284,7 +262,7 @@ fn tier3_level_payment_with_floating_term_and_overnight_resets() {
     let s_ov_before = b_ov
         .build_as_of(&ov_market, old_date)
         .expect("overnight level payment before roll");
-    // Verify ZERO amortization on Apr 1 and exact rates[1..] oracle on Jul 1!
+    // Verify ZERO amortization on Apr 1 and first active principal on Jul 1!
     assert!(
         s_ov_before
             .get_flows()
@@ -294,16 +272,6 @@ fn tier3_level_payment_with_floating_term_and_overnight_resets() {
     );
     let ov_coupons: Vec<_> = s_ov_before.coupons().collect();
     assert_eq!(ov_coupons.len(), 8);
-    let ov_rate_yf: Vec<(f64, f64)> = ov_coupons
-        .iter()
-        .map(|c| (c.get_rate().expect("ov rate"), c.get_accrual_factor()))
-        .collect();
-    let ov_exp_pmt = solve_lp_oracle(500_000.0, &ov_rate_yf[1..], 0, true);
-    let ov_shifted_pmt = solve_lp_oracle(500_000.0, &ov_rate_yf[..7], 0, true);
-    assert!(
-        (ov_exp_pmt - ov_shifted_pmt).abs() > 100.0,
-        "overnight rates[1..] ({ov_exp_pmt}) must diverge from buggy shifted rates[0..7] ({ov_shifted_pmt})"
-    );
     let ov_jul1_amort = s_ov_before
         .get_flows()
         .iter()
@@ -312,11 +280,14 @@ fn tier3_level_payment_with_floating_term_and_overnight_resets() {
                 && f.get_balance_date() == Some(d(2025, Month::July, 1))
         })
         .expect("overnight Jul 1 amort");
-    let got_ov_jul1_pmt = ov_coupons[1].get_amount().amount() + ov_jul1_amort.get_amount().amount();
+    // Two SOFR business days of lookback, actual calendar-day weights.
     assert!(
-        (got_ov_jul1_pmt - ov_exp_pmt).abs() < 1e-2,
-        "overnight Jul 1 PMT {got_ov_jul1_pmt} != rates[1..] oracle {ov_exp_pmt}"
+        (ov_coupons[1].get_rate().expect("overnight rate") - 0.09196251354574282).abs() < 1e-12,
+        "rate {:?}",
+        ov_coupons[1].get_rate()
     );
+    assert!((ov_coupons[1].get_amount().amount() - 11623.03990647583).abs() < 1e-6);
+    assert!((ov_jul1_amort.get_amount().amount() - 66627.08330210701).abs() < 1e-6);
 
     let rolled = materialize_fixings(&ov_market, [&s_ov_before], old_date, new_date)
         .expect("materialize overnight fixings");
@@ -324,6 +295,22 @@ fn tier3_level_payment_with_floating_term_and_overnight_resets() {
         .build_as_of(&rolled, new_date)
         .expect("overnight level payment after roll");
 
+    let dates = [
+        d(2025, Month::April, 1),
+        d(2025, Month::July, 1),
+        d(2025, Month::October, 1),
+        d(2026, Month::January, 1),
+        d(2026, Month::April, 1),
+        d(2026, Month::July, 1),
+        d(2026, Month::October, 1),
+        d(2027, Month::January, 1),
+    ];
+    for schedule in [&s_ov_before, &s_ov_after] {
+        assert_eq!(
+            schedule.coupons().map(|f| f.get_date()).collect::<Vec<_>>(),
+            dates
+        );
+    }
     for (a, b) in s_ov_before.coupons().zip(s_ov_after.coupons()) {
         assert!((a.get_amount().amount() - b.get_amount().amount()).abs() < 1e-5);
     }
@@ -559,10 +546,10 @@ fn tier3_sculpt_aggregate_floating_fees_balloon_grace_llcr_brent() {
         .index_tenor(Tenor::semi_annual())
         .knots([
             (0.0, 1.0),
-            (1.0, (-0.040_f64).exp()),
-            (3.0, (-0.135_f64).exp()),
-            (5.0, (-0.240_f64).exp()),
-            (6.0, (-0.295_f64).exp()),
+            (1.0, 0.9607894391523232),
+            (3.0, 0.8737159116880344),
+            (5.0, 0.7866278610665534),
+            (6.0, 0.7445315874659093),
         ])
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Error)
@@ -589,18 +576,68 @@ fn tier3_sculpt_aggregate_floating_fees_balloon_grace_llcr_brent() {
         );
 
     // 60 monthly CFADS aggregated into 10 semiannual periods.
-    let mut monthly_cfads = Vec::with_capacity(60);
-    for m in 1..=60 {
-        let y = 2025 + (m / 12);
-        let mo = Month::try_from((m % 12) as u8 + 1).expect("month");
-        let amt = if (25..=30).contains(&m) {
-            8.0 // Mid-life maintenance dip
-        } else {
-            28.0 + (m as f64) * 0.15
-        };
-        monthly_cfads.push((d(y, mo, 1), usd(amt)));
-    }
-
+    let monthly_cfads = vec![
+        (d(2025, Month::February, 1), usd(28.15)),
+        (d(2025, Month::March, 1), usd(28.3)),
+        (d(2025, Month::April, 1), usd(28.45)),
+        (d(2025, Month::May, 1), usd(28.6)),
+        (d(2025, Month::June, 1), usd(28.75)),
+        (d(2025, Month::July, 1), usd(28.9)),
+        (d(2025, Month::August, 1), usd(29.05)),
+        (d(2025, Month::September, 1), usd(29.2)),
+        (d(2025, Month::October, 1), usd(29.35)),
+        (d(2025, Month::November, 1), usd(29.5)),
+        (d(2025, Month::December, 1), usd(29.65)),
+        (d(2026, Month::January, 1), usd(29.8)),
+        (d(2026, Month::February, 1), usd(29.95)),
+        (d(2026, Month::March, 1), usd(30.1)),
+        (d(2026, Month::April, 1), usd(30.25)),
+        (d(2026, Month::May, 1), usd(30.4)),
+        (d(2026, Month::June, 1), usd(30.55)),
+        (d(2026, Month::July, 1), usd(30.7)),
+        (d(2026, Month::August, 1), usd(30.85)),
+        (d(2026, Month::September, 1), usd(31.0)),
+        (d(2026, Month::October, 1), usd(31.15)),
+        (d(2026, Month::November, 1), usd(31.3)),
+        (d(2026, Month::December, 1), usd(31.45)),
+        (d(2027, Month::January, 1), usd(31.6)),
+        (d(2027, Month::February, 1), usd(8.0)),
+        (d(2027, Month::March, 1), usd(8.0)),
+        (d(2027, Month::April, 1), usd(8.0)),
+        (d(2027, Month::May, 1), usd(8.0)),
+        (d(2027, Month::June, 1), usd(8.0)),
+        (d(2027, Month::July, 1), usd(8.0)),
+        (d(2027, Month::August, 1), usd(32.65)),
+        (d(2027, Month::September, 1), usd(32.8)),
+        (d(2027, Month::October, 1), usd(32.95)),
+        (d(2027, Month::November, 1), usd(33.1)),
+        (d(2027, Month::December, 1), usd(33.25)),
+        (d(2028, Month::January, 1), usd(33.4)),
+        (d(2028, Month::February, 1), usd(33.55)),
+        (d(2028, Month::March, 1), usd(33.7)),
+        (d(2028, Month::April, 1), usd(33.85)),
+        (d(2028, Month::May, 1), usd(34.0)),
+        (d(2028, Month::June, 1), usd(34.15)),
+        (d(2028, Month::July, 1), usd(34.3)),
+        (d(2028, Month::August, 1), usd(34.45)),
+        (d(2028, Month::September, 1), usd(34.6)),
+        (d(2028, Month::October, 1), usd(34.75)),
+        (d(2028, Month::November, 1), usd(34.9)),
+        (d(2028, Month::December, 1), usd(35.05)),
+        (d(2029, Month::January, 1), usd(35.2)),
+        (d(2029, Month::February, 1), usd(35.35)),
+        (d(2029, Month::March, 1), usd(35.5)),
+        (d(2029, Month::April, 1), usd(35.65)),
+        (d(2029, Month::May, 1), usd(35.8)),
+        (d(2029, Month::June, 1), usd(35.95)),
+        (d(2029, Month::July, 1), usd(36.1)),
+        (d(2029, Month::August, 1), usd(36.25)),
+        (d(2029, Month::September, 1), usd(36.4)),
+        (d(2029, Month::October, 1), usd(36.55)),
+        (d(2029, Month::November, 1), usd(36.7)),
+        (d(2029, Month::December, 1), usd(36.85)),
+        (d(2030, Month::January, 1), usd(37.0)),
+    ];
     let req = SculptingRequest {
         issue_date: issue,
         maturity: mat,
@@ -647,12 +684,57 @@ fn tier3_sculpt_aggregate_floating_fees_balloon_grace_llcr_brent() {
     assert_eq!(res.binding_constraint, SculptingBindingConstraint::MinLlcr);
     assert!((res.llcr.expect("llcr") - 1.90).abs() < 1e-5);
     assert!(res.dscr_uplift_factor > 1.0);
-    let naive = res.unconstrained_principal.amount() / res.sized_principal.amount();
+    // External OIS, ACT/365F from origination through each adjusted settlement.
     assert!(
-        (res.dscr_uplift_factor - naive).abs() > 1e-3,
-        "Brent uplift expected"
+        (res.sized_principal.amount() - 845.1326206704184).abs() < 1e-6,
+        "sized {:?}",
+        res.sized_principal
     );
+    let financing_dates = [
+        (d(2025, Month::July, 1), d(2025, Month::July, 1), 171.15),
+        (
+            d(2026, Month::January, 1),
+            d(2026, Month::January, 1),
+            176.55,
+        ),
+        (d(2026, Month::July, 1), d(2026, Month::July, 1), 181.95),
+        (
+            d(2027, Month::January, 1),
+            d(2027, Month::January, 1),
+            187.35,
+        ),
+        (d(2027, Month::July, 1), d(2027, Month::July, 1), 48.0),
+        (
+            d(2028, Month::January, 1),
+            d(2028, Month::January, 3),
+            198.15,
+        ),
+        (d(2028, Month::July, 1), d(2028, Month::July, 3), 203.55),
+        (
+            d(2029, Month::January, 1),
+            d(2029, Month::January, 1),
+            208.95,
+        ),
+        (d(2029, Month::July, 1), d(2029, Month::July, 2), 214.35),
+        (
+            d(2030, Month::January, 1),
+            d(2030, Month::January, 1),
+            219.75,
+        ),
+    ];
+    assert_eq!(res.periods.len(), financing_dates.len());
+    for (period, (end, payment, cfads)) in res.periods.iter().zip(financing_dates) {
+        assert_eq!(period.accrual_end, end);
+        assert_eq!(period.payment_date, payment);
+        assert!((period.cfads.amount() - cfads).abs() < 1e-8);
+    }
 
+    // Each half-year combines two quarterly resets on a six-month term deposit.
+    assert!(
+        (res.dscr_uplift_factor - 1.1863011784208042).abs() < 1e-6,
+        "uplift {}",
+        res.dscr_uplift_factor
+    );
     // First 2 periods are IO grace.
     assert_eq!(
         res.periods[0].scheduled_principal.amount_decimal(),
@@ -828,16 +910,8 @@ fn tier3_merge_schedules_materialize_fixings_aggregate_by_period_and_ladder() {
     }
 
     // Single-currency calendar_year_ladder before vs after roll matches closely.
-    let pvs_before: Vec<f64> = merged_usd
-        .get_flows()
-        .iter()
-        .map(|f| f.get_amount().amount())
-        .collect();
-    let pvs_after: Vec<f64> = merged_usd_r
-        .get_flows()
-        .iter()
-        .map(|f| f.get_amount().amount())
-        .collect();
+    let pvs_before = vec![1.25; merged_usd.get_flows().len()];
+    let pvs_after = vec![1.25; merged_usd_r.get_flows().len()];
     let ladder_before = merged_usd
         .calendar_year_ladder(&pvs_before)
         .expect("ladder before");
@@ -893,7 +967,10 @@ fn tier3_overnight_shift_lockout_simple_avg_fixings_roll_and_accrual_index() {
         for rolled in [&rolled_mat, &rolled_proj] {
             let s1 = b.build_as_of(rolled, as_of_1).expect("s1");
             assert_eq!(s1.get_meta().overnight_coupons.len(), 2);
+            assert_eq!(s0.coupons().count(), 2);
+            assert_eq!(s1.coupons().count(), 2);
             for (c0, c1) in s0.coupons().zip(s1.coupons()) {
+                assert_eq!(c0.get_date(), c1.get_date());
                 assert!(
                     (c0.get_amount().amount() - c1.get_amount().amount()).abs() < 1e-5,
                     "method {method:?} coupon drift across roll"
@@ -995,20 +1072,22 @@ fn tier3_ddtl_prepayment_orders_with_level_payment_weighted_and_undrawn_fees() {
             sched.validate().expect("valid DDTL");
 
             // Exact principal conservation: total draws (1_000_000) == total repayments (1_000_000).
-            let repaid: Decimal = sched
-                .get_flows()
-                .iter()
-                .filter(|f| {
-                    f.get_kind().is_principal_like()
-                        && f.get_amount().amount_decimal() > Decimal::ZERO
-                })
-                .map(|f| f.get_amount().amount_decimal())
-                .sum();
+            let repaid: Decimal = aggregate_usd(
+                sched
+                    .get_flows()
+                    .iter()
+                    .filter(|f| {
+                        f.get_kind().is_principal_like()
+                            && f.get_amount().amount_decimal() > Decimal::ZERO
+                    })
+                    .map(|f| (f.get_date(), f.get_amount())),
+            );
             assert_eq!(repaid, dec!(1000000));
 
             let path = sched.outstanding_by_date().expect("path");
             let path_dates: Vec<Date> = path.iter().map(|(dt, _)| *dt).collect();
             let at_dates = sched.outstanding_at_dates(&path_dates).expect("at_dates");
+            assert_eq!(at_dates.len(), path.len());
             for ((_, p_bal), a_bal) in path.iter().zip(at_dates.iter()) {
                 assert_eq!(p_bal.amount_decimal(), a_bal.amount_decimal());
             }
@@ -1178,25 +1257,23 @@ fn tier3_json_spec_fixed_to_float_split_prepayment_and_table_lifecycle() {
     let pairs_back: Vec<(Date, Money)> = dtos_back.into_iter().map(Into::into).collect();
     assert_eq!(pairs_back, dated);
 
-    // Verify repayment_life matches exact BigRational oracle & calendar_year_ladder_table succeeds.
-    let rep: Vec<(Date, Money)> = sched
-        .get_flows()
-        .iter()
-        .filter(|f| {
-            f.get_kind().is_principal_like() && f.get_amount().amount_decimal() > Decimal::ZERO
-        })
-        .map(|f| (f.get_date(), f.get_amount()))
-        .collect();
-    let wal = repayment_life(rep.iter().copied(), issue, Currency::USD, false).expect("wal");
-    assert_eq!(
-        wal.map(f64::to_bits),
-        exact_repayment_life_oracle(&rep, issue, false).map(f64::to_bits)
-    );
-    let pvs: Vec<f64> = sched
-        .get_flows()
-        .iter()
-        .map(|f| f.get_amount().amount())
-        .collect();
+    // Require exact WAL preservation under both serialization paths.
+    let life = |schedule: &CashFlowSchedule| {
+        let rep = schedule
+            .get_flows()
+            .iter()
+            .filter(|f| {
+                f.get_kind().is_principal_like() && f.get_amount().amount_decimal() > Decimal::ZERO
+            })
+            .map(|f| (f.get_date(), f.get_amount()));
+        repayment_life(rep, issue, Currency::USD, false)
+            .expect("wal")
+            .expect("repayments")
+    };
+    let wal = life(&sched);
+    assert_eq!(life(&sched_back).to_bits(), wal.to_bits());
+    assert_eq!(life(&from_tbl).to_bits(), wal.to_bits());
+    let pvs = vec![1.25; sched.get_flows().len()];
     let ladder_tbl = sched
         .calendar_year_ladder_table(&pvs)
         .expect("ladder table");

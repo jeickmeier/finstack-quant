@@ -30,7 +30,14 @@ fn usd(amount: f64) -> Money {
 
 fn market(as_of: Date) -> MarketContext {
     let knots: Vec<(f64, f64)> = (0..=12)
-        .map(|i| (f64::from(i), (-0.05 * f64::from(i)).exp()))
+        .map(|i| {
+            (
+                f64::from(i),
+                finstack_quant_core::math::Compounding::Continuous
+                    .df_from_rate(0.05, f64::from(i))
+                    .expect("continuous zero rate"),
+            )
+        })
         .collect();
     let curve = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
@@ -119,10 +126,15 @@ fn seasoned_tranche_price_is_per_current_face() {
     let new_quote = new_issue.clean_price_pct.expect("positive original face");
     // Same coupon, curve and schedule: the note at factor 0.5 has half the PV
     // of the unamortized note and the SAME clean price per current face.
+    // Same offline quarterly bullet schedule as the deal-level check.
     assert!(
-        (metrics.pv / new_issue.pv - 0.5).abs() < 1e-9,
-        "PV scales with the balance: seasoned {} vs new issue {}",
-        metrics.pv,
+        (metrics.pv - 40_584_502.315_461_71).abs() < 1e-6,
+        "{}",
+        metrics.pv
+    );
+    assert!(
+        (new_issue.pv - 81_169_004.630_923_42).abs() < 1e-6,
+        "{}",
         new_issue.pv
     );
     assert!(
@@ -274,8 +286,10 @@ fn deal_level_price_uses_current_balances() {
         .expect("deal pricing");
     assert!((result.measures["dirty_price"] - result.value.amount()).abs() < 1e-6);
     let dirty = result.measures["dirty_price_pct"];
-    // Deal NPV over the sum of CURRENT tranche balances (40M + 20M).
-    let expected = result.value.amount() / 60_000_000.0 * 100.0;
+    // Offline quarterly 5% Act/360 bullet on USD 60M current face,
+    // including the 2023-Q4 coupon paid January 2. NYSE following dates
+    // and 5% continuous Act/365F discounts. Quote per USD 100.
+    let expected = 101.461_255_788_654_27;
     assert!(
         (dirty - expected).abs() < 1e-6,
         "deal-level dirty price {dirty} must be per current balances (expected {expected})"

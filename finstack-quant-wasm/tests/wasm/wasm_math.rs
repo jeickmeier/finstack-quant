@@ -8,7 +8,9 @@ use finstack_quant_wasm::api::core::math::*;
 use wasm_bindgen::JsValue;
 use wasm_bindgen_test::*;
 
-const TOL: f64 = 1e-4;
+// Python NormalDist, math.erf and Decimal log(24) for log Gamma(5), evaluated
+// offline. Absolute tolerance covers binary64 library differences.
+const TOL: f64 = 1e-12;
 
 // ---- Linear algebra ----
 
@@ -17,7 +19,11 @@ fn cholesky_decomposition_returns_row_major_factor() {
     let matrix = [4.0, 2.0, 2.0, 3.0];
     let result = cholesky_decomposition(JsValue::from(matrix.to_vec()), JsValue::from(2)).unwrap();
     assert_eq!(result.len(), 4);
+    // The off-diagonal factor is 1, with a remaining pivot of 2.
     assert!((result[0] - 2.0).abs() < 1e-10);
+    assert_eq!(result[1], 0.0);
+    assert!((result[2] - 1.0).abs() < 1e-10);
+    assert!((result[3] - std::f64::consts::SQRT_2).abs() < 1e-10);
 }
 
 #[wasm_bindgen_test]
@@ -33,11 +39,7 @@ fn cholesky_decomposition_identity() {
 
 #[wasm_bindgen_test]
 fn cholesky_solve_solves_system() {
-    let chol = cholesky_decomposition(
-        JsValue::from([4.0, 2.0, 2.0, 3.0].to_vec()),
-        JsValue::from(2),
-    )
-    .unwrap();
+    let chol = [2.0, 0.0, 1.0, std::f64::consts::SQRT_2];
     let x = cholesky_solve(
         JsValue::from(chol.to_vec()),
         JsValue::from([2.0, 1.0].to_vec()),
@@ -45,6 +47,7 @@ fn cholesky_solve_solves_system() {
     .unwrap();
     assert_eq!(x.len(), 2);
     assert!((x[0] - 0.5).abs() < 1e-10);
+    assert!(x[1].abs() < 1e-10);
 }
 
 #[wasm_bindgen_test]
@@ -64,12 +67,15 @@ fn cholesky_solve_rejects_wrong_rhs_length() {
 fn statistics_of_known_values() {
     let data = [1.0, 2.0, 3.0, 4.0, 5.0];
     assert!((mean(JsValue::from(data.to_vec())).unwrap().unwrap() - 3.0).abs() < 1e-10);
-    assert!(variance(JsValue::from(data.to_vec())).unwrap().unwrap() > 0.0);
+    // Five consecutive integers with centered sum of squares 10.
+    assert!((variance(JsValue::from(data.to_vec())).unwrap().unwrap() - 2.5).abs() < 1e-10);
     assert!(
-        population_variance(JsValue::from(data.to_vec()))
+        (population_variance(JsValue::from(data.to_vec()))
             .unwrap()
             .unwrap()
-            > 0.0
+            - 2.0)
+            .abs()
+            < 1e-10
     );
     assert!(
         (quantile(JsValue::from(data.to_vec()), JsValue::from(0.5))
@@ -91,13 +97,15 @@ fn statistics_of_known_values() {
             < 1e-10
     );
     assert!(
-        covariance(
+        (covariance(
             JsValue::from(data.to_vec()),
             JsValue::from([1.0, 2.0, 3.0, 4.0, 5.0].to_vec())
         )
         .unwrap()
         .unwrap()
-            > 0.0
+            - 2.5)
+            .abs()
+            < 1e-10
     );
 }
 
@@ -122,30 +130,33 @@ fn compensated_summation() {
 #[wasm_bindgen_test]
 fn norm_cdf_reference_values() {
     assert!((norm_cdf(JsValue::from(0.0)).unwrap() - 0.5).abs() < TOL);
-    assert!((norm_cdf(JsValue::from(3.0)).unwrap() - 0.9987).abs() < 1e-3);
+    assert!((norm_cdf(JsValue::from(3.0)).unwrap() - 0.998_650_101_968_369_9).abs() < TOL);
 }
 
 #[wasm_bindgen_test]
 fn norm_pdf_at_zero() {
-    assert!((norm_pdf(JsValue::from(0.0)).unwrap() - 0.3989).abs() < TOL);
+    assert!((norm_pdf(JsValue::from(0.0)).unwrap() - 0.398_942_280_401_432_7).abs() < TOL);
 }
 
 #[wasm_bindgen_test]
 fn standard_normal_inv_cdf_reference_values() {
     assert!(standard_normal_inv_cdf(JsValue::from(0.5)).unwrap().abs() < TOL);
-    assert!((standard_normal_inv_cdf(JsValue::from(0.975)).unwrap() - 1.96).abs() < 1e-2);
+    assert!(
+        (standard_normal_inv_cdf(JsValue::from(0.975)).unwrap() - 1.959_963_984_540_053_4).abs()
+            < TOL
+    );
 }
 
 #[wasm_bindgen_test]
 fn erf_reference_values() {
     assert_eq!(erf(JsValue::from(0.0)).unwrap(), 0.0);
-    assert!((erf(JsValue::from(1.0)).unwrap() - 0.8427).abs() < TOL);
+    assert!((erf(JsValue::from(1.0)).unwrap() - 0.842_700_792_949_714_8).abs() < TOL);
 }
 
 #[wasm_bindgen_test]
 fn ln_gamma_reference_values() {
     assert!(ln_gamma(JsValue::from(1.0)).unwrap().abs() < TOL);
-    assert!((ln_gamma(JsValue::from(5.0)).unwrap() - 24f64.ln()).abs() < TOL);
+    assert!((ln_gamma(JsValue::from(5.0)).unwrap() - 3.178_053_830_347_945_8).abs() < TOL);
 }
 
 #[wasm_bindgen_test]
@@ -158,13 +169,16 @@ fn norm_cdf_extremes() {
 fn erf_negative_symmetry() {
     let pos = erf(JsValue::from(1.0)).unwrap();
     let neg = erf(JsValue::from(-1.0)).unwrap();
-    assert!((pos + neg).abs() < 1e-12, "erf is odd");
+    assert!((pos - 0.842_700_792_949_714_8).abs() < TOL);
+    assert!((neg - -0.842_700_792_949_714_8).abs() < TOL);
 }
 
 // ---- Bindings added for Python parity (P1) ----
 
 #[wasm_bindgen_test]
 fn ledoit_wolf_shrinkage_matches_the_rust_doc_example() {
+    // Exact Ledoit-Wolf reference from the centered outer products:
+    // shrinkage 17/18 and off-diagonal covariance -1/12.
     let observations = [1.0, 1.0, -1.0, -1.0, 2.0, -2.0, -2.0, 2.0];
     let result = ledoit_wolf_shrinkage(
         JsValue::from(observations.to_vec()),
@@ -173,9 +187,9 @@ fn ledoit_wolf_shrinkage_matches_the_rust_doc_example() {
     )
     .unwrap();
     let shrinkage = result.get(1).as_f64().unwrap();
-    assert!((shrinkage - 17.0 / 18.0).abs() < 1e-14);
+    assert!((shrinkage - 0.944_444_444_444_444_4).abs() < 1e-14);
     let covariance = js_sys::Float64Array::from(result.get(0)).to_vec();
-    assert!((covariance[1] + 1.0 / 12.0).abs() < 1e-13);
+    assert!((covariance[1] + 0.083_333_333_333_333_33).abs() < 1e-13);
 }
 
 #[wasm_bindgen_test]
@@ -185,9 +199,12 @@ fn symmetric_eigen_returns_values_and_flat_vectors() {
         JsValue::from(2),
     )
     .unwrap();
-    let mut values = js_sys::Float64Array::from(result.get(0)).to_vec();
-    values.sort_by(f64::total_cmp);
-    assert!((values[0] - 2.0).abs() < 1e-12 && (values[1] - 5.0).abs() < 1e-12);
+    let values = js_sys::Float64Array::from(result.get(0)).to_vec();
+    // Eigenvalue order is unspecified. Both diagonal entries must occur.
+    assert_eq!(values.len(), 2);
+    for expected in [2.0, 5.0] {
+        assert!(values.iter().any(|value| (value - expected).abs() < 1e-12));
+    }
     assert_eq!(js_sys::Float64Array::from(result.get(1)).length(), 4);
 }
 

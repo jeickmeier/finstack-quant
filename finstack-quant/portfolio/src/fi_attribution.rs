@@ -954,73 +954,56 @@ mod tests {
     /// with coupon income scaled into a 73-day window.
     fn golden_portfolio() -> Vec<FiPositionSnapshot> {
         vec![
-            snap("CORE", 0.30, 0.0155, 0.040, 5.0, 0.0, 0.0, -0.0010, 0.0),
-            snap("CORE", 0.20, 0.0190, 0.045, 8.0, 0.0, 0.0, -0.0010, 0.0),
+            snap("CORE", 0.30, 0.0155, 4.0, 5.0, None),
+            snap("CORE", 0.20, 0.0190, 4.5, 8.0, None),
             snap(
                 "PORTFOLIO",
                 0.30,
                 0.0120,
-                0.060,
+                6.0,
                 4.0,
-                3.8,
-                0.0150,
-                -0.0010,
-                0.0020,
+                Some((3.8, 0.015, 0.017)),
             ),
             snap(
                 "PORTFOLIO",
                 0.20,
                 0.0118,
-                0.070,
+                7.0,
                 6.0,
-                5.5,
-                0.0250,
-                -0.0010,
-                0.0020,
+                Some((5.5, 0.025, 0.027)),
             ),
         ]
     }
-
     fn golden_benchmark() -> Vec<FiPositionSnapshot> {
         vec![
-            snap("CORE", 0.45, 0.0155, 0.038, 6.0, 0.0, 0.0, -0.0010, 0.0),
-            snap("CORE", 0.15, 0.0195, 0.042, 9.0, 0.0, 0.0, -0.0010, 0.0),
+            snap("CORE", 0.45, 0.0155, 3.8, 6.0, None),
+            snap("CORE", 0.15, 0.0195, 4.2, 9.0, None),
             snap(
                 "PORTFOLIO",
                 0.25,
-                0.0090,
-                0.055,
+                0.009,
+                5.5,
                 5.0,
-                4.8,
-                0.0120,
-                -0.0010,
-                0.0020,
+                Some((4.8, 0.012, 0.014)),
             ),
             snap(
                 "PORTFOLIO",
                 0.15,
                 0.0100,
-                0.065,
-                7.0,
                 6.5,
-                0.0200,
-                -0.0010,
-                0.0020,
+                7.0,
+                Some((6.5, 0.02, 0.022)),
             ),
         ]
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn snap(
         sector: &str,
         weight: f64,
         ret: f64,
-        carry_equivalent: f64,
+        coupon_usd: f64,
         treasury_duration: f64,
-        spread_duration: f64,
-        spread: f64,
-        treasury_move: f64,
-        spread_move: f64,
+        spread: Option<(f64, f64, f64)>,
     ) -> FiPositionSnapshot {
         let to_decimal = |n: f64| {
             n.to_string()
@@ -1034,23 +1017,10 @@ mod tests {
             ret,
         );
         result.opening_market_value = Money::from((80_i64, Currency::USD));
-        // 80 × 1.25 × yield reproduces the independently calculated quarter-equivalent coupon carry in 73 days.
-        result.annual_coupon =
-            Money::from_decimal(dec!(100) * to_decimal(carry_equivalent), Currency::USD);
-        result.treasury = Some(quote_leg(
-            "USD-TREASURY",
-            treasury_duration,
-            0.04,
-            0.04 + treasury_move,
-        ));
-        if spread_duration != 0.0 {
-            result.spread = Some(quote_leg(
-                "QUALIFIED-Z",
-                spread_duration,
-                spread,
-                spread + spread_move,
-            ));
-        }
+        result.annual_coupon = Money::from_decimal(to_decimal(coupon_usd), Currency::USD);
+        result.treasury = Some(quote_leg("USD-TREASURY", treasury_duration, 0.04, 0.039));
+        result.spread =
+            spread.map(|(duration, start, end)| quote_leg("QUALIFIED-Z", duration, start, end));
         result
     }
 
@@ -1132,8 +1102,8 @@ mod tests {
             end: date!(2025 - 05 - 27),
             ..first_config.clone()
         };
-        let low = -1.0 + 2.0_f64.powi(-53);
-        let higher = -1.0 + 2.0_f64.powi(-52);
+        let low = -0.9999999999999999;
+        let higher = -0.9999999999999998;
         let first = campisi_attribution(
             &[position("P", "Core", dec!(1), low)],
             &[position("B", "Core", dec!(1), low)],
@@ -1149,8 +1119,9 @@ mod tests {
         let linked = campisi_carino_link(&[first, second]).expect("positive compounded growth");
         assert_eq!(linked.portfolio_return_compounded, -1.0);
         assert_eq!(linked.benchmark_return_compounded, -1.0);
-        assert_eq!(linked.active_return_compounded, -2.0_f64.powi(-106));
-        assert!((linked.linked_residual / linked.active_return_compounded - 1.0).abs() < 1e-14);
+        // The remaining wealths differ by one unit of 2^-106.
+        assert_eq!(linked.active_return_compounded, -1.232595164407831e-32);
+        assert!((linked.linked_residual + 1.232595164407831e-32).abs() < 1.232595164407831e-46);
         let saved = serde_json::to_string(&linked).expect("save report");
         let restored: FiCarinoLinkedResult =
             serde_json::from_str(&saved).expect("restore and verify");

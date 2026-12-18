@@ -541,9 +541,14 @@ mod tests {
     #[test]
     fn high_frequencies_preserve_the_atm_limit_in_both_series() {
         let config = CosConfig::new(4096, 512.0, 1e-8).unwrap();
-        let scale = 2.0_f64.powi(520);
-        let sigma = scale.recip();
-        let expected = (2.0 * PI).sqrt().recip();
+        // 2^520 spot and 2^-520 annual volatility. Integrating the
+        // centered Gaussian at this scale gives the displayed binary64
+        // premium. For active jumps condition on Poisson(1) counts (0–49),
+        // using the same deviation for each independent jump.
+        let scale = 3.432398830065305e+156;
+        let sigma = 2.913414348125081e-157;
+        let expected = 0.398_942_280_401_432_7;
+        let active = 0.5476410899257097;
         for option_type in [OptionType::Call, OptionType::Put] {
             let contract = OptionContractParams {
                 spot: scale,
@@ -551,20 +556,22 @@ mod tests {
                 ..market(scale, 1.0)
             };
             let inputs = contract.with_volatility(sigma).unwrap();
-            // Zero public jump intensity selects the Gaussian fast path. An
-            // equivalent degenerate jump distribution probes the general path.
-            let general = Law::Merton {
-                variance: sigma * sigma,
-                intensity: 1.0,
-                mean: 0.0,
-                jump_var: 0.0,
-            };
-            for actual in [
-                bs_cos_price(&inputs, &config).unwrap(),
-                merton_jump_cos_price(&contract, sigma, 0.1, 0.2, 0.0, &config).unwrap(),
-                price(&contract, &config, &general).unwrap(),
+            for (actual, reference) in [
+                (bs_cos_price(&inputs, &config).unwrap(), expected),
+                (
+                    merton_jump_cos_price(&contract, sigma, 0.1, 0.2, 0.0, &config).unwrap(),
+                    expected,
+                ),
+                (
+                    merton_jump_cos_price(&contract, sigma, 0.0, 0.0, 1.0, &config).unwrap(),
+                    expected,
+                ),
+                (
+                    merton_jump_cos_price(&contract, sigma, 0.0, sigma, 1.0, &config).unwrap(),
+                    active,
+                ),
             ] {
-                assert!((actual - expected).abs() < 1e-8, "{actual} vs {expected}");
+                assert!((actual - reference).abs() < 1e-8, "{actual} vs {reference}");
             }
         }
     }
@@ -573,10 +580,10 @@ mod tests {
     fn reject_unresolved_subnormal_half_variance() {
         // Five subnormal units round to two when halved. Using that value
         // in the Gaussian exponent would silently shrink σ by sqrt(4/5).
-        let sigma = f64::from_bits(5).sqrt();
+        let sigma = 4.970239661431059e-162;
         let contract = OptionContractParams {
-            spot: sigma.recip(),
-            ..market(sigma.recip(), 1.0)
+            spot: 2.0119754139020219e+161,
+            ..market(2.0119754139020219e+161, 1.0)
         };
         let cfg = CosConfig::new(4096, 512.0, 1e-8).unwrap();
         assert!(bs_cos_price(&contract.with_volatility(sigma).unwrap(), &cfg).is_err());
@@ -650,12 +657,20 @@ mod tests {
     #[test]
     fn gaussian_and_inactive_jumps_match_closed_form_across_maturities() {
         let cfg = CosConfig::new(32, 10.0, 1e-8).unwrap();
-        for side in [OptionType::Call, OptionType::Put] {
-            for (strike, t, vol) in [
-                (80.0, 1.0, 0.2),
-                (100.0, 1.0 / 365.0, 0.01),
-                (120.0, 30.0, 0.2),
-            ] {
+        // Independent 100-digit Gaussian integration per unit of spot.
+        // The configured COS absolute error budget is 1e-8 per premium.
+        for (strike, t, vol, call, put) in [
+            (80.0, 1.0, 0.2, 22.76412545378315, 0.8426120831647403),
+            (
+                100.0,
+                0.0027397260273972603,
+                0.01,
+                0.025245677815426512,
+                0.017027287833499133,
+            ),
+            (120.0, 30.0, 0.2, 34.06342849531986, 5.957884103728797),
+        ] {
+            for (side, expected) in [(OptionType::Call, call), (OptionType::Put, put)] {
                 let contract = OptionContractParams {
                     rate: 0.05,
                     dividend_yield: 0.02,
@@ -663,13 +678,12 @@ mod tests {
                     ..market(strike, t)
                 };
                 let inputs = contract.with_volatility(vol).unwrap();
-                let expected = crate::closed_form::bs_price(&inputs).unwrap();
                 let actual = bs_cos_price(&inputs, &cfg).unwrap();
                 assert!((actual - expected).abs() < 1e-8, "{actual} vs {expected}");
-                assert_eq!(
-                    merton_jump_cos_price(&contract, vol, 1000.0, 1000.0, 0.0, &cfg).unwrap(),
-                    actual
-                );
+                let jump =
+                    merton_jump_cos_price(&contract, vol, 1000.0, 1000.0, 0.0, &cfg).unwrap();
+                assert!((jump - expected).abs() < 1e-8, "{jump} vs {expected}");
+                assert_eq!(jump, actual);
             }
         }
     }
@@ -694,9 +708,15 @@ mod tests {
     }
 
     #[test]
-    fn long_dated_compensated_jump_law_preserves_parity() {
+    fn long_dated_compensated_jump_law_matches_conditional_black_mixture() {
         let cfg = CosConfig::new(32, 10.0, 1e-8).unwrap();
-        for t in [10.0, 20.0, 30.0] {
+        // Poisson mixture of conditional QuantLib Black premiums through
+        // count 199 at ten years and 299 for the longer maturities. Jump drift compensated under the pricing measure.
+        for (t, expected_call, expected_put) in [
+            (10.0, 67.46817140126578, 28.121237372529084),
+            (20.0, 85.01210419297868, 21.8000483101229),
+            (30.0, 92.73707049635892, 15.050086511202664),
+        ] {
             let c = OptionContractParams {
                 rate: 0.05,
                 ..market(100.0, t)
@@ -714,7 +734,8 @@ mod tests {
                 &cfg,
             )
             .unwrap();
-            assert!((call - put - 100.0 * (1.0 - (-0.05 * t).exp())).abs() < 2e-8);
+            assert!((call - expected_call).abs() < 1e-8);
+            assert!((put - expected_put).abs() < 1e-8);
         }
     }
 
@@ -722,8 +743,14 @@ mod tests {
     fn short_dated_merton_refuses_unresolved_window() {
         let config = CosConfig::new(128, 10.0, 1e-8).unwrap();
         for k in [101.0, 102.0] {
-            let price =
-                merton_jump_cos_price(&market(k, 1.0 / 365.0), 0.1, -0.2, 0.2, 1.0, &config);
+            let price = merton_jump_cos_price(
+                &market(k, 0.002_739_726_027_397_260_3),
+                0.1,
+                -0.2,
+                0.2,
+                1.0,
+                &config,
+            );
             assert!(matches!(
                 price,
                 Err(finstack_quant_core::Error::Input(
@@ -738,7 +765,13 @@ mod tests {
         // The one-day near-atomic law has a conditional-gamma reference near
         // 0.06920741. Even 65,536 terms cannot qualify the requested tolerance.
         let config = CosConfig::new(128, 10.0, 1e-8).unwrap();
-        let value = vg_cos_price(&market(100.0, 1.0 / 365.0), 0.12, -0.14, 0.2, &config);
+        let value = vg_cos_price(
+            &market(100.0, 0.002_739_726_027_397_260_3),
+            0.12,
+            -0.14,
+            0.2,
+            &config,
+        );
         assert!(
             matches!(value,Err(finstack_quant_core::Error::Input(InputError::SolverConvergenceFailed{iterations:MAX_TERMS,reason,..})) if reason.contains("series"))
         );
@@ -747,6 +780,10 @@ mod tests {
     #[test]
     fn direct_prices_agree_with_independent_merton_and_vg_references() {
         let config = CosConfig::new(32, 10.0, 1e-8).unwrap();
+        // Discounted units for S=100, K=110 and T=1. Condition on
+        // Poisson(0.4) counts and price each shifted lognormal with
+        // QuantLib blackFormula. The first 200 terms exhaust the mass
+        // to binary64 precision. Use the configured 1e-8 COS budget.
         for (side, expected) in [
             (OptionType::Call, 6.612743286008),
             (OptionType::Put, 14.356768601427),
@@ -767,7 +804,11 @@ mod tests {
                 ..market(1.0, 4.0)
             };
             let price = vg_cos_price(&contract, 0.5, -0.125, 4.0, &config).unwrap();
-            assert!((price - 1.0 / 3.0).abs() < 1e-8);
+            // With T=nu=4 the gamma clock has shape one. The log spot
+            // is asymmetric Laplace with exponential rates 2 on the
+            // positive side and 1 on the negative side. Integrating either
+            // unit-strike payoff gives one third in spot units.
+            assert!((price - 0.333_333_333_333_333_3).abs() < 1e-8);
         }
     }
 }

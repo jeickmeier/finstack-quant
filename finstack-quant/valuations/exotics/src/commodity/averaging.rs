@@ -170,11 +170,6 @@ mod tests {
         Date::from_calendar_date(year, month, day).expect("valid date")
     }
 
-    fn weekdays_only(date: Date) -> Result<bool> {
-        let wd = date.weekday();
-        Ok(wd != time::Weekday::Saturday && wd != time::Weekday::Sunday)
-    }
-
     /// Adjacent half-open windows must partition the observation dates: the
     /// shared boundary date is observed exactly once (by the later window's
     /// start, not the earlier window's end).
@@ -189,31 +184,15 @@ mod tests {
         // count of boundary observations across both windows must be 1.
         let price = |date: Date| -> Result<f64> { Ok(if date == boundary { 1.0 } else { 0.0 }) };
 
-        let count_obs = |s: Date, e: Date, inc: bool| -> (f64, u64) {
-            let mut n = 0u64;
-            let mut cur = s;
-            while cur < e {
-                if weekdays_only(cur).expect("weekday filter") {
-                    n += 1;
-                }
-                cur += time::Duration::days(1);
-            }
-            if inc && weekdays_only(e).expect("weekday filter") {
-                n += 1;
-            }
-            let avg = business_day_average_price(price, weekdays_only, s, e, inc).expect("avg");
-            (avg, n)
-        };
-
-        let (avg1, n1) = count_obs(start, boundary, false);
-        let (avg2, n2) = count_obs(boundary, end, true);
-
-        let boundary_hits = avg1 * n1 as f64 + avg2 * n2 as f64;
-        assert!(
-            (boundary_hits - 1.0).abs() < 1e-12,
-            "boundary date must be observed exactly once across adjacent \
-             windows, got {boundary_hits}"
-        );
+        // July 16–31 contains twelve weekdays. The first window excludes
+        // July 16 and the final window includes it and July 31.
+        let filter = business_day_filter(None).expect("weekdays");
+        let left = business_day_average_price(price, &filter, start, boundary, false)
+            .expect("left average");
+        let right =
+            business_day_average_price(price, &filter, boundary, end, true).expect("right average");
+        assert_eq!(left, 0.0);
+        assert!((right - 0.08333333333333333).abs() < 1e-12);
     }
 
     /// The final period includes the maturity date exactly once.
@@ -224,9 +203,10 @@ mod tests {
 
         let price = |date: Date| -> Result<f64> { Ok(if date == end { 1.0 } else { 0.0 }) };
 
-        let without = business_day_average_price(price, weekdays_only, start, end, false)
-            .expect("avg without end");
-        let with = business_day_average_price(price, weekdays_only, start, end, true).expect("avg");
+        let filter = business_day_filter(None).expect("weekdays");
+        let without =
+            business_day_average_price(price, &filter, start, end, false).expect("avg without end");
+        let with = business_day_average_price(price, &filter, start, end, true).expect("avg");
 
         assert!(without.abs() < 1e-12, "half-open window must exclude end");
         // With include_end: Mon, Tue, Wed, Thu = 4 observations, one hit.
@@ -244,6 +224,16 @@ mod tests {
         let price = |_d: Date| -> Result<f64> {
             Err(finstack_quant_core::Error::Validation("no coverage".into()))
         };
-        assert!(business_day_average_price(price, weekdays_only, start, end, false).is_err());
+        let error = business_day_average_price(
+            price,
+            business_day_filter(None).expect("weekdays"),
+            start,
+            end,
+            false,
+        )
+        .expect_err("missing prices");
+        assert!(
+            matches!(error, finstack_quant_core::Error::Validation(message) if message == "no coverage")
+        );
     }
 }

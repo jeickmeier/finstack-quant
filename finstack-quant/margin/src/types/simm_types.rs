@@ -1155,11 +1155,16 @@ mod tests {
 
         assert!(!sens.is_empty());
         assert_eq!(sens.total_ir_delta(), 150_000.0);
+        assert_eq!(sens.credit_qualifying_delta.len(), 1);
         assert_eq!(
-            sens.credit_qualifying_delta.values().sum::<f64>()
-                + sens.credit_non_qualifying_delta.values().sum::<f64>(),
+            sens.credit_qualifying_delta[&(
+                SimmCreditSector::BasicMaterials,
+                "ACME_CORP".into(),
+                "5Y".into()
+            )],
             25_000.0
         );
+        assert!(sens.credit_non_qualifying_delta.is_empty());
         assert_eq!(sens.fx_vega[&(Currency::EUR, Currency::USD)], 1_000.0);
         assert_eq!(sens.commodity_delta["energy"], 2_000.0);
         assert_eq!(sens.curvature[0].volatility_weighted_vega, 3_000.0);
@@ -1412,15 +1417,17 @@ mod tests {
         assert_eq!(right.commodity_vega["Crude"], 40.0);
 
         // A short position flips every new bucket so it nets an equal long.
+        let short = left.scaled(-1.0);
+        let ust = (SimmCreditSector::Sovereign, "UST".into(), "10Y".into());
+        let rmbs = ("RMBS_A".into(), "5Y".into());
+        assert_eq!(short.credit_qualifying_vega[&ust], -100.0);
+        assert_eq!(short.credit_non_qualifying_vega[&rmbs], -40.0);
+        assert_eq!(short.commodity_vega["Crude"], -20.0);
         let mut net = left.clone();
-        net.merge(&left.scaled(-1.0)).expect("same base currency");
-        assert!(net.credit_qualifying_vega.values().all(|v| v.abs() < 1e-12));
-        assert!(
-            net.credit_non_qualifying_vega
-                .values()
-                .all(|v| v.abs() < 1e-12)
-        );
-        assert!(net.commodity_vega.values().all(|v| v.abs() < 1e-12));
+        net.merge(&short).expect("same base currency");
+        assert_eq!(net.credit_qualifying_vega[&ust], 0.0);
+        assert_eq!(net.credit_non_qualifying_vega[&rmbs], 0.0);
+        assert_eq!(net.commodity_vega["Crude"], 0.0);
     }
 
     #[test]

@@ -131,26 +131,13 @@ pub type CalendarPeriod = (Option<Date>, Option<Date>);
 /// # Examples
 ///
 /// ```rust
-/// use finstack_quant_core::dates::{DateExt, HolidayCalendar};
-/// use time::Date;
+/// use finstack_quant_core::dates::calendar_by_id_strict;
+/// use time::macros::date;
 ///
-/// struct CustomCalendar;
-///
-/// impl HolidayCalendar for CustomCalendar {
-///     fn is_holiday(&self, date: Date) -> finstack_quant_core::Result<bool> {
-///         // Example: Only New Year's Day
-///         Ok(date.month() == time::Month::January && date.day() == 1)
-///     }
-///
-///     fn is_business_day(&self, date: Date) -> finstack_quant_core::Result<bool> {
-///         Ok(!date.is_weekend() && !self.is_holiday(date)?)
-///     }
-/// }
-///
-/// let cal = CustomCalendar;
-/// let new_year = Date::from_calendar_date(2025, time::Month::January, 1).expect("Valid date");
-/// assert!(cal.is_holiday(new_year)?);
-/// assert!(!cal.is_business_day(new_year)?); // Holiday = not business day
+/// let cal = calendar_by_id_strict("target2")?;
+/// assert!(cal.is_holiday(date!(2025-01-01))?);
+/// assert!(!cal.is_business_day(date!(2025-01-01))?);
+/// assert!(cal.is_business_day(date!(2025-01-02))?);
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 pub trait HolidayCalendar: Send + Sync {

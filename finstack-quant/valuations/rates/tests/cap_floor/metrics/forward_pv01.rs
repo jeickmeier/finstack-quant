@@ -21,19 +21,16 @@ fn build_flat_forward_curve(rate: f64, base_date: Date, curve_id: &str) -> Forwa
 }
 
 fn build_flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::from_zero_rates(
+        curve_id,
+        base_date,
+        &[(1.0, rate), (5.0, rate), (10.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap()
 }
 
 fn build_flat_vol_surface(vol: f64, _base_date: Date, vol_surface_id: &str) -> VolSurface {
@@ -252,15 +249,11 @@ fn test_forward_pv01_keeps_the_forward_curve_interpolation() {
         (10.0, 0.048),
     ];
 
-    // Under factor-based LogLinear curves, shifting every continuous zero-rate
-    // knot by `shift` is algebraically identical to ForwardCurve's continuous
-    // zero-rate bump (`P_b(t) = P(t) * exp(-shift * t)`).
-    let make_curve = |style: InterpStyle, shift: f64| {
-        let shifted = knots.map(|(t, rate)| (t, rate + shift));
+    let make_curve = |style: InterpStyle| {
         ForwardCurve::from_zero_rates(
             "USD_LIBOR_3M",
             as_of,
-            &shifted,
+            &knots,
             finstack_quant_core::math::Compounding::Continuous,
             DayCount::Act360,
             style,
@@ -268,17 +261,17 @@ fn test_forward_pv01_keeps_the_forward_curve_interpolation() {
         )
         .unwrap()
     };
-    let make_market = |style: InterpStyle, shift: f64| {
+    let make_market = |style: InterpStyle| {
         MarketContext::new()
             .insert(build_flat_discount_curve(0.04, as_of, "USD_OIS"))
             .expect("insert market curve")
-            .insert(make_curve(style, shift))
+            .insert(make_curve(style))
             .expect("insert market curve")
             .insert_surface(build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL"))
     };
     let fpv01 = |style: InterpStyle| {
         *cap.price_with_metrics(
-            &make_market(style, 0.0),
+            &make_market(style),
             as_of,
             &[MetricId::ForwardPv01],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
@@ -289,21 +282,22 @@ fn test_forward_pv01_keeps_the_forward_curve_interpolation() {
         .unwrap()
     };
 
+    // QuantLib 1.43 Black caplets on the quarterly ACT/360 periods with
+    // ACT/365F fixing times. Offline USD per bp for a central 1 bp shift
+    // of the continuous forward zero curve after factor interpolation.
     let fpv01_log_linear = fpv01(InterpStyle::LogLinear);
-    let pv = |shift: f64| {
-        cap.value(&make_market(InterpStyle::LogLinear, shift), as_of)
-            .unwrap()
-            .amount()
-    };
-    let expected = (pv(1e-4) - pv(-1e-4)) / 2.0;
-    assert!(
-        (fpv01_log_linear - expected).abs() < 1e-6 * expected.abs().max(1.0),
-        "LogLinear: forward PV01 {fpv01_log_linear} should equal the same-interpolation \
-         revaluation {expected}"
-    );
+    let fpv01_linear = fpv01(InterpStyle::Linear);
+    for (actual, expected) in [
+        (fpv01_log_linear, 276.834_702_174_590_35_f64),
+        (fpv01_linear, 274.442_169_692_218_16),
+    ] {
+        assert!(
+            (actual - expected).abs() < 1e-6 * expected.abs(),
+            "forward PV01 {actual} should equal {expected}"
+        );
+    }
 
     // Distinct interpolation styles on the same factor pillars remain preserved by ForwardPv01.
-    let fpv01_linear = fpv01(InterpStyle::Linear);
     assert!(
         (fpv01_linear - fpv01_log_linear).abs() > 1e-2,
         "Linear forward PV01 ({fpv01_linear}) should differ from LogLinear ({fpv01_log_linear})"

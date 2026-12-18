@@ -1,19 +1,12 @@
 //! Payer vs Receiver swaption tests
 
 use crate::swaption::common::*;
-use finstack_quant_cashflows::builder::FloatingLegCompounding;
-use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::surfaces::{
     VolGridOpts, VolInterpolationMode, VolSurface, VolSurfaceAxis,
 };
-use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_core::instruments::PayReceive;
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_rates::VolatilityModel;
-use finstack_quant_valuations_rates::irs::InterestRateSwap;
-use finstack_quant_valuations_rates::{FixedLegSpec, FloatLegSpec};
-use rust_decimal::Decimal;
 use time::macros::date;
 
 #[test]
@@ -29,58 +22,15 @@ fn test_forward_swap_rate_includes_first_multicurve_float_period() {
     let swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.04);
     let actual = swaption.forward_swap_rate(&market, as_of).unwrap();
 
-    let fixed = |rate| FixedLegSpec {
-        discount_curve_id: "USD_OIS".into(),
-        rate: Decimal::try_from(rate).unwrap(),
-        frequency: Tenor::semi_annual(),
-        day_count: DayCount::Thirty360,
-        business_day_convention: BusinessDayConvention::ModifiedFollowing,
-        calendar_id: None,
-        stub: StubKind::None,
-        start: swap_start,
-        end: swap_end,
-
-        payment_lag_days: 0,
-        end_of_month: false,
-    };
-    let float = FloatLegSpec {
-        discount_curve_id: "USD_OIS".into(),
-        index_id: "USD_LIBOR_3M".into(),
-        forward_curve_id: "USD_LIBOR_3M".into(),
-        spread_bp: Decimal::ZERO,
-        frequency: Tenor::quarterly(),
-        day_count: DayCount::Act360,
-        business_day_convention: BusinessDayConvention::ModifiedFollowing,
-        calendar_id: None,
-        stub: StubKind::None,
-        reset_lag_days: 0,
-        fixing_calendar_id: None,
-        start: swap_start,
-        end: swap_end,
-        compounding: FloatingLegCompounding::Simple,
-        payment_lag_days: 0,
-        end_of_month: false,
-    };
-    let value_at_fixed_rate = |rate| {
-        InterestRateSwap::builder()
-            .id(format!("IRS-{rate:.0}").into())
-            .notional(
-                Money::new(1_000_000.0, finstack_quant_core::currency::Currency::USD)
-                    .expect("valid money fixture"),
-            )
-            .side(PayReceive::Receive)
-            .fixed_leg(fixed(rate))
-            .float_leg(float.clone())
-            .build()
-            .unwrap()
-            .value(&market, as_of)
-            .unwrap()
-            .amount()
-    };
-
-    let value_zero = value_at_fixed_rate(0.0);
-    let value_unit = value_at_fixed_rate(1.0);
-    let expected = -value_zero / (value_unit - value_zero);
+    // QuantLib 1.43 VanillaSwap::fairRate, 2026-12-16. 2% discount
+    // and 6% projection, semiannual 30/360 vs quarterly ACT/360.
+    let expected = 0.061_452_315_590_674_64;
+    assert_approx_eq(
+        equivalent_vanilla_irs_par_rate(&swaption, &market, as_of),
+        expected,
+        1e-10,
+        "IRS par rate",
+    );
 
     assert_approx_eq(
         actual,

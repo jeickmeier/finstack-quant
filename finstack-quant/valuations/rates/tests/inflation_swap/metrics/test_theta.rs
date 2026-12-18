@@ -11,7 +11,7 @@ use rust_decimal::Decimal;
 use time::Month;
 
 #[test]
-fn test_theta_finite_difference_validation() {
+fn test_theta_lagged_cpi_reference() {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let maturity = Date::from_calendar_date(2030, Month::January, 1).unwrap();
 
@@ -33,7 +33,7 @@ fn test_theta_finite_difference_validation() {
         .build()
         .unwrap();
 
-    // Get analytic theta
+    // Request theta
     let result = swap
         .price_with_metrics(
             &ctx,
@@ -44,22 +44,12 @@ fn test_theta_finite_difference_validation() {
         .unwrap();
     let theta_analytic = *result.measures.get("theta").unwrap();
 
-    // Compute finite difference theta
-    let pv0 = swap.value(&ctx, as_of).unwrap().amount();
-    let pv1 = swap
-        .value(&ctx, as_of + time::Duration::days(1))
-        .unwrap()
-        .amount();
-
-    let theta_fd = pv1 - pv0; // 1-day theta
-
-    // Check sign consistency
-    assert_eq!(
-        theta_analytic.signum(),
-        theta_fd.signum(),
-        "Theta sign should match FD: analytic={}, FD={}",
-        theta_analytic,
-        theta_fd
+    // Offline USD/day for one calendar day of discount carry, holding the CPI snapshot fixed.
+    // October 2024 fixing, October 2029 projection, January 2030 payment.
+    // Sub-cent tolerance distinguishes day-count and scaling errors.
+    assert!(
+        (theta_analytic - (-2.353_905_161_915_463_4)).abs() < 1e-6,
+        "reported {theta_analytic} USD/day"
     );
 }
 
@@ -97,12 +87,10 @@ fn test_theta_reasonable_magnitude() {
 
     let theta = *result.measures.get("theta").unwrap();
 
-    // Theta should be finite and reasonably small per day
-    assert!(theta.is_finite(), "Theta should be finite");
+    // One day of ACT/365F discount carry at 4% on the 2% fixed swap.
     assert!(
-        theta.abs() < standard_notional().amount() * 0.001,
-        "Theta magnitude should be reasonable: {}",
-        theta
+        (theta - 0.099_375_802_480_334_13).abs() < 1e-6,
+        "Theta {theta} USD/day"
     );
 }
 

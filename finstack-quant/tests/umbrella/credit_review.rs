@@ -13,7 +13,6 @@ use finstack_quant::{
     },
 };
 use serde_json::Value;
-use std::collections::BTreeMap;
 
 const STUDY: &str = include_str!("../fixtures/credit_review.json");
 
@@ -47,7 +46,18 @@ fn reconcile_borrower_to_ticket() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(mandate.horizon_months, 12);
     assert_eq!(sample.rows.len(), 4);
     assert_eq!(filings.quarters.len(), sample.rows.len());
-    for (quarter, row) in filings.quarters.iter().zip(&sample.rows) {
+    // Juniper management accounts, p.4, as filed by 2026-02-15. The March
+    // amendment is not available at this review date. All amounts in USD.
+    let accounts = [
+        (20209, [90_000_000., 20_000_000., 12_000_000.]),
+        (20307, [105_000_000., 24_000_000., 14_000_000.]),
+        (20395, [115_000_000., 26_000_000., 14_000_000.]),
+        (20494, [132_000_000., 30_000_000., 4_000_000.]),
+    ];
+    for ((quarter, row), (day, amounts)) in filings.quarters.iter().zip(&sample.rows).zip(accounts)
+    {
+        assert_eq!(row.available, day);
+        assert_eq!(days_since_epoch(quarter.observation.available), day);
         assert_eq!(quarter.observation.source, row.id);
         assert_eq!(filings.issuer, row.entity);
         assert_eq!(quarter.balance_gap, Some(0.));
@@ -61,23 +71,26 @@ fn reconcile_borrower_to_ticket() -> Result<(), Box<dyn std::error::Error>> {
             "{:?}",
             quarter.flags
         );
+        assert_eq!(row.values, amounts.map(Some));
         assert_eq!(
-            row.values,
             [
                 quarter.observation.revenue,
                 quarter.reported_ebitda,
                 quarter.observation.free_cash_flow
-            ]
+            ],
+            amounts.map(Some)
         );
     }
     let latest = &filings.quarters[3];
     let budget = latest.budget.as_ref().ok_or("budget missing")?;
     let bridge = budget.sales_bridge.as_ref().ok_or("bridge missing")?;
     close(bridge.change, 32_000_000.);
-    close(
-        bridge.price + bridge.volume + bridge.mix + bridge.interaction + bridge.unexplained,
-        bridge.change,
-    );
+    // 10m cartons at USD 10 budgeted, 11m at USD 12 filed.
+    close(bridge.price, 20_000_000.);
+    close(bridge.volume, 10_000_000.);
+    close(bridge.mix, 0.);
+    close(bridge.interaction, 2_000_000.);
+    close(bridge.unexplained, 0.);
     let miss = budget.free_cash_flow_change.ok_or("missing actual cash")?;
     close(miss, -6_000_000.);
     let report = econ::evaluate_forecasts(&forecasts)?;
@@ -98,7 +111,7 @@ fn reconcile_borrower_to_ticket() -> Result<(), Box<dyn std::error::Error>> {
             .get("management")
             .ok_or("management missing")?
             .bias,
-        -miss,
+        6_000_000.,
     );
     close(
         summary
@@ -120,9 +133,13 @@ fn reconcile_borrower_to_ticket() -> Result<(), Box<dyn std::error::Error>> {
             .observation
             .ebitda
             .ok_or("missing EBITDA")?,
+        100_000_000.,
+    );
+    close(
         trailing
             .contractual_ebitda
             .ok_or("contractual EBITDA missing")?,
+        100_000_000.,
     );
     assert_eq!(paths.downside.periods[0].breach, Some(false));
     assert_eq!(
@@ -132,29 +149,39 @@ fn reconcile_borrower_to_ticket() -> Result<(), Box<dyn std::error::Error>> {
     let loan = &mandate.positions[0];
     assert_eq!(loan.parent, stress.obligor_id);
     assert_eq!(loan.id, stress.facilities[0].facility_id);
-    close(loan.funded, paths.funded);
+    // Fully drawn USD 8m loan, 2.5% base default probability at
+    // 40% loss severity, USD 7.2m senior distribution in the severe case.
+    close(loan.funded, 8_000_000.);
+    close(loan.expected_loss, 0.01);
+    close(loan.stress_loss, 0.10);
+    close(paths.funded, 8_000_000.);
+    close(paths.ead, 8_000_000.);
     close(
-        loan.expected_loss * loan.funded,
         paths.base.expected_loss.ok_or("missing expected loss")?,
+        80_000.,
     );
     let recovery = paths.severe.recovery.as_ref().ok_or("missing recovery")?;
-    close(
-        loan.stress_loss * loan.funded,
-        paths.ead - recovery.total_distributed,
-    );
+    close(recovery.total_distributed, 7_200_000.);
 
     let choice = credit_allocation(&mandate)?;
     assert_eq!(choice.action, CreditAction::Buy);
     assert_eq!(choice.position_id, "B");
     close(choice.amount, 1_500_000.);
     close(choice.incremental_return, 73_500.);
-    close(choice.after.stress_loss, mandate.limits.stress_limit);
-    close(choice.after.cash + choice.after.funded, mandate.capital);
+    close(choice.before.expected_loss, 80_000.);
+    close(choice.before.stress_loss, 800_000.);
+    close(choice.after.stress_loss, 950_000.);
+    close(choice.after.cash, 90_500_000.);
+    close(choice.after.funded, 9_500_000.);
     assert_eq!(choice.binding_limits, ["stress_limit"]);
     mandate.positions[1].minimum_ticket = 2_000_000.;
     let alternate = credit_allocation(&mandate)?;
     assert_eq!(alternate.position_id, "C");
-    assert!(alternate.incremental_return < choice.incremental_return);
+    // C earns 240 bp above cash after credit and execution costs.
+    close(alternate.amount, 1_500_000.);
+    close(alternate.incremental_return, 36_000.);
+    close(alternate.after.cash, 90_500_000.);
+    close(alternate.after.funded, 9_500_000.);
     Ok(())
 }
 
@@ -278,7 +305,9 @@ fn quarterly_forecast_matches_the_credit_review_inputs() -> Result<(), Box<dyn s
         .ok_or("missing September decision")?;
     assert_eq!(decision.cutoff, september.cutoff);
     assert_eq!(decision.slot, september.slot);
-    let q4 = decision.origin + 1;
+    assert_eq!(decision.origin, 8102);
+    assert_eq!(decision.cutoff, 20360);
+    let q4 = 8103;
     // The linked cases use different ordinal origins. Join on fiscal end and
     // publication day so both the original filing and its revision reconcile.
     for observation in &review.observations {
@@ -317,54 +346,67 @@ fn quarterly_forecast_matches_the_credit_review_inputs() -> Result<(), Box<dyn s
             plan.free_cash_flow.ok_or("missing planned FCF")?,
         );
     }
-    for point in &spec.forecasts {
-        let expected = if point.model == "seasonal" {
-            borrower
-                .releases
-                .iter()
-                .find(|r| {
-                    r.entity == september.issuer
-                        && r.name == september.target
-                        && r.period == q4 - 4
-                        && r.available <= september.cutoff
-                })
-                .ok_or("missing seasonal input")?
-                .value
-        } else {
-            let model = if point.model == "challenger" {
-                "supplied"
-            } else {
-                "management"
-            };
-            let entry = borrower
-                .guidance
-                .iter()
-                .filter(|g| {
-                    g.entity == september.issuer
-                        && g.name == september.target
-                        && g.period == q4
-                        && g.model == model
-                        && g.available <= september.cutoff
-                })
-                .max_by_key(|g| g.available)
-                .ok_or("missing September guidance")?;
-            assert_eq!(point.issued, entry.available);
-            entry.value
-        };
-        close(point.value.ok_or("missing point forecast")?, expected);
-    }
-    // Keep the decision and forecasts fixed. Only change the scoring policy.
-    spec.as_of = spec.actuals[1].available;
-    for (policy, errors) in [
-        (ReleasePolicy::First, [6., 8., 2.]),
-        (ReleasePolicy::Latest, [7., 9., 3.]),
+    // Signed September schedule, USD. The October plan is a separate
+    // later disclosure. Verify each source explicitly, without a model fallback.
+    let seasonal = borrower
+        .releases
+        .iter()
+        .find(|r| r.id == "r0.59.00")
+        .ok_or("seasonal filing")?;
+    assert_eq!(seasonal.period, 8099);
+    assert_eq!(seasonal.available, 20124);
+    close(seasonal.value, 12_000_000.);
+    for (model, day, amount) in [
+        ("management", 20098, 10_000_000.),
+        ("supplied", 20357, 6_000_000.),
     ] {
-        spec.policy = policy;
-        let report = econ::evaluate_forecasts(&spec)?;
-        for (name, error) in ["management", "seasonal", "challenger"].iter().zip(errors) {
-            close(report.summaries[0].scores[*name].bias, error * 1_000_000.);
+        let entry = borrower
+            .guidance
+            .iter()
+            .find(|g| {
+                g.entity == review.issuer
+                    && g.name == "fcf"
+                    && g.period == q4
+                    && g.model == model
+                    && g.available == day
+            })
+            .ok_or("missing guidance")?;
+        close(entry.value, amount);
+    }
+    assert_eq!(spec.forecasts.len(), 3);
+    for (point, (model, day, amount)) in spec.forecasts.iter().zip([
+        ("management", 20098, 10_000_000.),
+        ("seasonal", 20360, 12_000_000.),
+        ("challenger", 20357, 6_000_000.),
+    ]) {
+        assert_eq!(point.model, model);
+        assert_eq!(point.issued, day);
+        close(point.value.ok_or("missing forecast")?, amount);
+    }
+    spec.as_of = 20518;
+    spec.policy = ReleasePolicy::First;
+    let first = econ::evaluate_forecasts(&spec)?;
+    spec.policy = ReleasePolicy::Latest;
+    let revised = econ::evaluate_forecasts(&spec)?;
+    for (report, day, index, errors) in [
+        (&first, 20494, 0, [2_000_000., 6_000_000., 8_000_000.]),
+        (&revised, 20518, 1, [3_000_000., 7_000_000., 9_000_000.]),
+    ] {
+        assert_eq!(report.matched, 1);
+        assert_eq!(report.models, ["challenger", "management", "seasonal"]);
+        assert_eq!(
+            report.rows[0].issued,
+            [Some(20357), Some(20098), Some(20360)]
+        );
+        assert_eq!(report.rows[0].actual_available, Some(day));
+        assert_eq!(report.rows[0].actual_row, Some(index));
+        assert_eq!(report.rows[0].errors, errors.map(Some));
+        for (name, error) in report.models.iter().zip(errors) {
+            close(report.summaries[0].scores[name].bias, error);
         }
     }
+    let first_q4 = &spec.actuals[first.rows[0].actual_row.ok_or("first release")?];
+    let latest_q4 = &spec.actuals[revised.rows[0].actual_row.ok_or("latest release")?];
 
     // Compose nowcast -> conditional_var -> ardl -> predict_ardl -> explain_forecast at September cutoff.
     let targets = vec!["output".into(), "cost".into(), "rate".into()];
@@ -385,23 +427,42 @@ fn quarterly_forecast_matches_the_credit_review_inputs() -> Result<(), Box<dyn s
         min_history: borrower.nowcast.min_history,
         min_errors: borrower.nowcast.min_errors,
     })?;
-    let mut macro_map: BTreeMap<i32, [Option<f64>; 3]> = BTreeMap::new();
-    let mut macro_actual_q4 = [None; 3];
-    for r in &borrower.releases {
-        if r.entity == "macro"
-            && let Some(idx) = targets.iter().position(|t| t == &r.name)
-        {
-            if r.period < decision.origin && r.available <= decision.cutoff {
-                macro_map.entry(r.period).or_default()[idx] = Some(r.value);
-            } else if r.period == q4 {
-                macro_actual_q4[idx] = Some(r.value);
-            }
-        }
+    // The vintage file records complete observations as published. Its
+    // row IDs identify the four archive sources, in column order. Let the
+    // production sampler apply each date cutoff and retain eligible revisions.
+    let mut vintage: SampleSpec =
+        serde_json::from_str(include_str!("../fixtures/credit_review_vintages.json"))?;
+    assert_eq!(vintage.as_of, decision.cutoff);
+    let history = econ::sample(&vintage)?;
+    assert_eq!(history.rows.len(), 62);
+    assert_eq!(history.rows[0].period, 8040);
+    assert_eq!(history.rows[61].period, 8101);
+    assert_eq!(history.rows[61].id, "q61.0/q61.1/q61.2/r0.61.00");
+    let drivers = |r: &econ::SampleRow| {
+        r.values[..3]
+            .iter()
+            .copied()
+            .collect::<Option<Vec<_>>>()
+            .ok_or("missing driver")
+    };
+    let mut macro_history = Vec::new();
+    let mut fcf_history = Vec::new();
+    for row in &history.rows {
+        macro_history.push((row.period, drivers(row)?));
+        fcf_history.push((row.period, row.values[3].ok_or("missing FCF")?));
     }
-    let macro_history: Vec<(i32, Vec<f64>)> = macro_map
-        .into_iter()
-        .filter_map(|(p, row)| Some((p, vec![row[0]?, row[1]?, row[2]?])))
-        .collect();
+    // Independent NumPy OLS. First two months visible, a single
+    // quarterly lag and weighted input-price growth (1:2).
+    assert_eq!(bridge.rows.len(), 3);
+    for (row, (source, value)) in bridge.rows.iter().zip([
+        ("q61.0", 0.021727210313001993),
+        ("q61.1", -0.007422584447867744),
+        ("q61.2", 0.05070870678428575),
+    ]) {
+        assert_eq!(row.equations[0].source_ids[0], source);
+        assert_eq!(row.equations[0].mask, [true, true, false]);
+        assert!((row.value.ok_or("missing nowcast")? - value).abs() < 1e-12);
+    }
     let var_fit = econ::conditional_var(&ConditionalVarSpec {
         names: targets.clone(),
         history: macro_history.clone(),
@@ -419,27 +480,27 @@ fn quarterly_forecast_matches_the_credit_review_inputs() -> Result<(), Box<dyn s
         scenarios: borrower.scenarios,
     })?;
     let base_path = &var_fit.paths[0];
-    let mut fcf_map = BTreeMap::new();
-    let mut q4_releases = Vec::new();
-    for r in &borrower.releases {
-        if r.entity == review.issuer && r.name == september.target {
-            if r.period < decision.origin && r.available <= decision.cutoff {
-                fcf_map.insert(r.period, r.value);
-            } else if r.period == q4 {
-                q4_releases.push(r);
-            }
-        }
+    // Common-window Schwarz BIC selects one lag among the two candidates.
+    assert_eq!(base_path.name, "base");
+    assert_eq!(base_path.lags, 1);
+    assert_eq!(base_path.first, 8102);
+    assert_eq!(base_path.mean.len(), 6);
+    for (&value, target) in base_path.mean.iter().zip([
+        0.021727210313001993,
+        -0.007422584447867744,
+        0.05070870678428575,
+        -3.558009695034734e-05,
+        0.006076997038647903,
+        0.049106479549653796,
+    ]) {
+        assert!((value - target).abs() < 1e-12);
     }
-    q4_releases.sort_by_key(|r| r.available);
-    let first_q4 = q4_releases.first().ok_or("missing Q4 FCF release")?;
-    let latest_q4 = q4_releases.last().ok_or("missing Q4 FCF revision")?;
-
     let periods: Vec<i32> = macro_history.iter().map(|(p, _)| *p).collect();
     let x_flat: Vec<f64> = macro_history
         .iter()
         .flat_map(|(_, v)| v.iter().copied())
         .collect();
-    let y: Vec<Option<f64>> = periods.iter().map(|p| fcf_map.get(p).copied()).collect();
+    let y: Vec<_> = history.rows.iter().map(|r| r.values[3]).collect();
     let fit = econ::ardl(
         &x_flat,
         &y,
@@ -451,14 +512,10 @@ fn quarterly_forecast_matches_the_credit_review_inputs() -> Result<(), Box<dyn s
             start: None,
         },
     )?;
-    let fcf_history: Vec<(i32, f64)> = fcf_map.into_iter().collect();
+    assert_eq!(fit.order, ArdlOrder { p: 1, q: 0 });
     let mut pred_drivers = macro_history;
-    for step in 0..=1 {
-        pred_drivers.push((
-            base_path.first + step as i32,
-            base_path.mean[step * 3..(step + 1) * 3].to_vec(),
-        ));
-    }
+    pred_drivers.push((8102, base_path.mean[..3].to_vec()));
+    pred_drivers.push((8103, base_path.mean[3..].to_vec()));
     let pred = econ::predict_ardl(
         &fit,
         &ArdlPredictionSpec {
@@ -467,31 +524,18 @@ fn quarterly_forecast_matches_the_credit_review_inputs() -> Result<(), Box<dyn s
             end: q4,
         },
     )?;
-    let dyn_q4 = *pred.mean.last().ok_or("missing dynamic Q4 prediction")?;
-    let macro_actual_origin = borrower
-        .releases
-        .iter()
-        .filter(|r| {
-            r.entity == "macro" && r.period == decision.origin && r.available <= first_q4.available
-        })
-        .fold([None; 3], |mut acc, r| {
-            if let Some(i) = ["output", "cost", "rate"].iter().position(|n| *n == r.name) {
-                acc[i] = Some(r.value);
-            }
-            acc
-        });
-    let realized_drivers = vec![
-        vec![
-            macro_actual_origin[0].ok_or("missing origin output")?,
-            macro_actual_origin[1].ok_or("missing origin cost")?,
-            macro_actual_origin[2].ok_or("missing origin rate")?,
-        ],
-        vec![
-            macro_actual_q4[0].ok_or("missing q4 output")?,
-            macro_actual_q4[1].ok_or("missing q4 cost")?,
-            macro_actual_q4[2].ok_or("missing q4 rate")?,
-        ],
-    ];
+    // NumPy least squares on USD millions with quarterly dummies, lagged FCF and
+    // current macro regressors. Dollar controls allow floating-point solver error.
+    assert_eq!(pred.periods, [8102, 8103]);
+    assert_eq!(pred.mean.len(), 2);
+    close(pred.mean[0], 11_924_861.101634648);
+    close(pred.mean[1], 6_164_987.478903589);
+    vintage.as_of = first_q4.available;
+    let realized = econ::sample(&vintage)?;
+    assert_eq!(realized.rows.len(), 64);
+    assert_eq!(realized.rows[62].id, "q62.0/q62.1/q62.2/r0.62.00");
+    assert_eq!(realized.rows[63].id, "q63.0/q63.1/q63.2/r0.63.00");
+    let realized_drivers = vec![drivers(&realized.rows[62])?, drivers(&realized.rows[63])?];
     let explanation = econ::explain_forecast(&ExplanationSpec {
         target: format!("{}:{}:USD", review.issuer, september.target),
         period: q4,
@@ -499,12 +543,12 @@ fn quarterly_forecast_matches_the_credit_review_inputs() -> Result<(), Box<dyn s
         components: vec![ForecastComponent {
             model: "dynamic".into(),
             weight: 1.0,
-            forecast: dyn_q4,
+            forecast: pred.mean[1],
             realized: None,
             projection: Some(FrozenProjection {
                 fit,
                 initial: ProjectionPath {
-                    last_period: decision.origin - 1,
+                    last_period: 8101,
                     history: fcf_history.into_iter().map(|(_, v)| v).collect(),
                     drivers: pred_drivers.into_iter().map(|(_, row)| row).collect(),
                 },
@@ -519,16 +563,30 @@ fn quarterly_forecast_matches_the_credit_review_inputs() -> Result<(), Box<dyn s
             latest_day: Some(latest_q4.available),
         }),
     })?;
+    // Replaying the frozen equation on realized drivers yields USD
+    // 4,209,723.392891854. The filing is revised from USD 4m to USD 3m.
+    close(explanation.forecast, 6_164_987.478903589);
+    close(
+        explanation.contributions[0]
+            .realized
+            .ok_or("missing replay")?,
+        4_209_723.392891854,
+    );
     let err = explanation.error.ok_or("missing error breakdown")?;
     close(
-        err.driver_error.ok_or("missing driver error")?
-            + err.residual_error.ok_or("missing residual error")?
-            + err.unattributed,
-        err.first_error,
+        err.driver_error.ok_or("missing driver error")?,
+        1_955_264.086011735,
     );
     close(
-        err.first_error + err.revision.ok_or("missing revision")?,
+        err.residual_error.ok_or("missing residual error")?,
+        209_723.392891854,
+    );
+    close(err.unattributed, 0.);
+    close(err.first_error, 2_164_987.478903589);
+    close(err.revision.ok_or("missing revision")?, 1_000_000.);
+    close(
         err.latest_error.ok_or("missing latest error")?,
+        3_164_987.478903589,
     );
     Ok(())
 }
@@ -539,6 +597,7 @@ fn new_disclosures_preserve_prior_decisions_and_missing_quarters_stay_missing()
     let mut data: Value = serde_json::from_str(STUDY)?;
     let mut spec: FinancialReviewSpec = serde_json::from_value(data["financial_review"].take())?;
     let original = financial_review(&spec)?;
+    assert_eq!(original.quarters[3].reported_ebitda, Some(30_000_000.));
     let revision = spec.observations.last_mut().ok_or("no revision")?;
     revision.ebitda = Some(23_000_000.);
     let later = revision.available;

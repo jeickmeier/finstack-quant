@@ -2,8 +2,8 @@
 
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::types::CurveId;
-use finstack_quant_valuations::instruments::PricingOptions;
 use finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan;
+use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations::metrics::MetricId;
 use finstack_quant_valuations::pricer::ModelKey;
 use finstack_quant_valuations::pricer::STANDARD;
@@ -96,45 +96,39 @@ fn quoted_z_spread_cs01_matches_settlement_price_bumps() {
         )
         .expect("quoted spread metrics");
 
-    // CS01 is a settlement-date quote sensitivity, so compare against actual
-    // bumped prices at that same date without a second settlement lag.
-    let settlement = loan.settlement_date(as_of).expect("settlement date");
-    let mut settlement_loan = loan;
-    settlement_loan.settlement_days = 0;
-    let mut bumped_values = Vec::with_capacity(2);
-    for bumped_spread in [spread - 0.0001, spread + 0.0001] {
-        settlement_loan
-            .instrument_pricing_overrides
-            .market_quotes
-            .quoted_z_spread = Some(bumped_spread);
-        let price = registry
-            .price_with_metrics(
-                &settlement_loan,
-                ModelKey::Discounting,
-                &market,
-                settlement,
-                &[],
-                PricingOptions::default(),
-            )
-            .expect("bumped settlement price");
-        bumped_values.push(price.value.amount());
-    }
-    let expected = (bumped_values[1] - bumped_values[0]) / 2.0;
-    let cs01 = *result.measures.get("cs01").expect("CS01");
-    assert!(expected < 0.0);
-    assert!(
-        (cs01 - expected).abs() < 1e-5,
-        "CS01 must differentiate the quoted spread: reported={cs01}, price bumps={expected}"
-    );
-    let bucketed = *result.measures.get("bucketed_cs01").expect("bucketed CS01");
-    let bucket_sum: f64 = result
-        .measures
-        .iter()
-        .filter(|(key, _)| key.as_str().starts_with("bucketed_cs01::"))
-        .map(|(_, value)| *value)
-        .sum();
+    // Offline ACT/360 schedule, 6% quarterly cash coupons, 2.5% remaining
+    // principal amortization and modified-following payments. From 2024-01-17,
+    // discount at 4% continuous plus 499/501 bp on a quarterly basis.
+    // USD per bp, retaining the previous USD 1e-5 numerical tolerance.
+    let expected = -3_022.453_475_169_153_5;
+    let cs01 = result.measures[&MetricId::Cs01];
+    let bucketed = result.measures[&MetricId::BucketedCs01];
+    assert!((cs01 - expected).abs() < 1e-5, "{cs01} vs {expected}");
+    assert!((bucketed - expected).abs() < 1e-5);
     assert!((bucketed - cs01).abs() < 1e-5);
-    assert!((bucket_sum - cs01).abs() < 1e-5);
+
+    // Each flow is assigned by time from settlement. The last payment
+    // exceeds five ACT/360 years and belongs in the seven-year bucket.
+    for (tenor, amount) in [
+        ("3m", -8.032_845_444),
+        ("6m", -16.948_396_698),
+        ("1y", -57.799_195_05),
+        ("2y", -188.715_705_485),
+        ("3y", -255.192_972_534),
+        ("5y", -524.469_762_527),
+        ("7y", -1_971.294_597_432),
+        ("10y", 0.0),
+        ("15y", 0.0),
+        ("20y", 0.0),
+        ("30y", 0.0),
+    ] {
+        let key = MetricId::composite(&MetricId::BucketedCs01, &[loan.id(), tenor]);
+        let actual = result.measures[&key];
+        assert!(
+            (actual - amount).abs() < 1e-5,
+            "{key}: {actual} vs {amount}"
+        );
+    }
 }
 
 #[test]

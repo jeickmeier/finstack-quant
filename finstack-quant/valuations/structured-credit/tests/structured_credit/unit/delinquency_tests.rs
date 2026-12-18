@@ -6,7 +6,7 @@ use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_cashflows::builder::{DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec};
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DateExt, DayCount, DayCountContext};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
@@ -35,17 +35,7 @@ fn maturity() -> Date {
 }
 
 fn market() -> MarketContext {
-    let knots: Vec<(f64, f64)> = (0..=10)
-        .map(|i| (f64::from(i), (-0.05 * f64::from(i)).exp()))
-        .collect();
-    let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(close())
-        .knots(knots)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("curve");
+    let curve = DiscountCurve::flat("USD-OIS", close(), 0.05, DayCount::Act365F).expect("curve");
     MarketContext::new()
         .insert(curve)
         .expect("insert market curve")
@@ -55,15 +45,22 @@ fn market() -> MarketContext {
 /// 1% of the performing balance a month, A 900k at 6% / E 100k, no fees, no
 /// prepayments, zero recovery paid immediately.
 fn abs(model: DelinquencyModel) -> StructuredCredit {
+    // Twelve months of 99% survival expressed as annual CDR.
+    abs_with_defaults(
+        model,
+        DefaultModelSpec::constant_cdr(0.113_615_128_283_870_72),
+    )
+}
+
+fn abs_with_defaults(model: DelinquencyModel, defaults: DefaultModelSpec) -> StructuredCredit {
     let mut pool = AssetPool::new("P", DealType::Abs, Currency::USD);
-    let mut loan = PoolAsset::fixed_rate_bond(
+    let loan = PoolAsset::fixed_rate_bond(
         "L1",
         usd(1_000_000.0),
         0.06,
         maturity(),
         DayCount::Thirty360,
     );
-    loan.mdr_override = Some(0.01);
     pool.assets.push(loan);
     let tranches = TrancheStructure::new(vec![
         Tranche::new(
@@ -103,7 +100,7 @@ fn abs(model: DelinquencyModel) -> StructuredCredit {
     .expect("valid structured-credit dates")
     .with_calendar_id("nyse");
     deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
+    deal.credit_model.default_spec = defaults;
     deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0);
     deal.credit_model.delinquency = Some(model);
     deal
@@ -115,24 +112,17 @@ fn simulate(deal: &StructuredCredit) -> FxHashMap<String, TrancheCashflows> {
         .expect("simulation")
 }
 
-/// Pool interest collections per payment date: everything the interest
-/// waterfall distributes (the deal has no fees), in payment order.
-fn collections(results: &FxHashMap<String, TrancheCashflows>) -> Vec<(Date, f64)> {
-    let mut by_date: std::collections::BTreeMap<Date, f64> = std::collections::BTreeMap::new();
-    for id in ["A", "E"] {
-        for (date, amount) in &results[id].interest_flows {
-            *by_date.entry(*date).or_default() += amount.amount();
-        }
+/// Check the first twelve production collection records in USD. The two
+/// cents allow for rounding of both notes in the waterfall.
+fn check_collections(periods: &[PeriodDiagnostics], expected: [f64; 12]) {
+    for (period, amount) in periods[..12].iter().zip(expected) {
+        let actual = period.interest_collections.amount();
+        assert!(
+            (actual - amount).abs() < 0.02,
+            "{}: {actual} vs {amount}",
+            period.payment_date
+        );
     }
-    by_date.into_iter().collect()
-}
-
-/// 30/360 accrual between contractual monthly boundaries; payment rolls
-/// do not change the interest earned.
-fn accrual(from: Date, to: Date) -> f64 {
-    DayCount::Thirty360
-        .year_fraction(from, to, DayCountContext::default())
-        .expect("accrual")
 }
 
 fn first_deferral(results: &FxHashMap<String, TrancheCashflows>) -> Option<Date> {
@@ -150,24 +140,27 @@ fn roll_rates_reproduce_the_hand_computed_schedule() {
         vec![1.0, 1.0, 1.0],
         vec![0.0, 0.0, 0.0],
     ));
-    let results = simulate(&deal);
-
-    let collected = collections(&results);
-    let mut performing = 1_000_000.0_f64;
-    let mut prev = close();
-    for (month, (_, actual)) in collected.iter().take(12).enumerate() {
-        let end = close().add_months(month as i32 + 1).expect("contract end");
-        let expected = performing * 0.06 * accrual(prev, end) * (1.0 - 0.5 * 0.01);
-        assert!(
-            (actual - expected).abs() < 0.02,
-            "month {}: collected {actual} vs hand {expected}",
-            month + 1
-        );
-        performing *= 0.99;
-        prev = end;
-    }
-
-    let survivor = 1_000_000.0 * 0.99_f64.powi(60);
+    let run = deal.run_simulation(&market(), close()).expect("simulation");
+    // Offline 30/360 schedule. New delinquencies accrue half a month.
+    check_collections(
+        &run.diagnostics.periods,
+        [
+            4975.0,
+            4925.25,
+            4875.9975,
+            4827.237525,
+            4778.96515,
+            4731.175498,
+            4683.863743,
+            4637.025106,
+            4590.654855,
+            4544.748306,
+            4499.300823,
+            4454.307815,
+        ],
+    );
+    let results = run.tranches;
+    let survivor = 547_156.642_391;
     let principal = results["A"].total_principal.amount();
     let writedown = results["A"].total_writedown.amount();
     assert!(
@@ -175,7 +168,7 @@ fn roll_rates_reproduce_the_hand_computed_schedule() {
         "the surviving balance is the senior balloon: {principal} vs {survivor}"
     );
     assert!(
-        (writedown - (900_000.0 - survivor)).abs() < 1.0,
+        (writedown - 352_843.357_609).abs() < 1.0,
         "charge-offs are the senior shortfall at legal final: {writedown}"
     );
     assert_eq!(results["E"].total_principal.amount(), 0.0);
@@ -191,54 +184,30 @@ fn cures_return_balance_to_current_in_the_period_they_happen() {
         vec![0.5, 0.5, 0.5],
         vec![0.5, 0.5, 0.5],
     ));
-    let results = simulate(&deal);
-
-    let collected = collections(&results);
-    let mut performing = 1_000_000.0_f64;
-    let mut buckets = [0.0_f64; 3];
-    let mut arrears = 0.0_f64;
-    let mut prev = close();
-    for (month, (_, actual)) in collected.iter().take(12).enumerate() {
-        let end = close().add_months(month as i32 + 1).expect("contract end");
-        let accrual = accrual(prev, end);
-        let entry = performing * 0.01;
-        let delinquent_bop: f64 = buckets.iter().sum();
-        let before = delinquent_bop + entry;
-        // Half of every bucket rolls and half cures; the last bucket's roll
-        // charges off (and takes its arrears with it).
-        let cured = 0.5 * delinquent_bop;
-        let charged = 0.5 * buckets[2];
-        let charged_share = if before > 0.0 { charged / before } else { 0.0 };
-        arrears *= 1.0 - charged_share;
-        arrears += delinquent_bop * 0.06 * accrual;
-        let cured_share = if before > 0.0 {
-            cured / before / (1.0 - charged_share)
-        } else {
-            0.0
-        };
-        let repaid = arrears * cured_share;
-        arrears -= repaid;
-        let expected = (performing - 0.5 * entry) * 0.06 * accrual + repaid;
-        prev = end;
-        assert!(
-            (actual - expected).abs() < 0.02,
-            "month {}: collected {actual} vs hand {expected}",
-            month + 1
-        );
-        performing -= entry;
-        let mut inflow = entry;
-        let mut next = [0.0_f64; 3];
-        for (bucket, opening) in buckets.iter().enumerate() {
-            next[bucket] = inflow;
-            inflow = opening * 0.5;
-        }
-        performing += cured;
-        buckets = next;
-    }
-    assert!(
-        results["A"].total_writedown.amount() < 900_000.0 - 1_000_000.0 * 0.99_f64.powi(60),
-        "cures must leave more collateral than the roll-everything schedule"
+    let run = deal.run_simulation(&market(), close()).expect("simulation");
+    // Offline monthly ledger with equal roll/cure shares, arrears paid on
+    // cure and the last bucket's rolled share charged off.
+    check_collections(
+        &run.diagnostics.periods,
+        [
+            4975.0,
+            4937.812814,
+            4934.565362,
+            4942.794773,
+            4945.997231,
+            4945.764504,
+            4943.393205,
+            4939.67162,
+            4935.090655,
+            4929.965822,
+            4924.497813,
+            4918.814262,
+        ],
     );
+    // The same bucket ledger has USD 916,006.62 performing at maturity,
+    // enough to retire the entire senior note.
+    assert!((run.tranches["A"].total_principal.amount() - 900_000.0).abs() < 1e-6);
+    assert_eq!(run.tranches["A"].total_writedown.amount(), 0.0);
 }
 
 /// Advancing the P&I delinquent balances miss keeps the senior coupon
@@ -269,20 +238,38 @@ fn servicer_advancing_keeps_senior_interest_current() {
     let with = simulate(&advancing);
     let capped = simulate(&capped_out);
 
-    let deferral_without = first_deferral(&without).expect("collections fall below the coupon");
-    let deferral_with = first_deferral(&with).expect("advances run out eventually");
-    assert!(
-        deferral_with > deferral_without,
-        "advancing must defer the first shortfall: {deferral_with} vs {deferral_without}"
-    );
-    assert!(
-        with["A"]
-            .deferred_flows
-            .iter()
-            .all(|(date, _)| *date > d(2025, 1, 1)),
-        "no senior shortfall in the first year with advancing"
-    );
-    assert!(with["A"].total_interest.amount() > without["A"].total_interest.amount());
+    // Offline 60-month ledger. The senior note accrues ACT/360. The
+    // servicer covers missed 30/360 interest on the prior three cohorts
+    // until legal final. The zero cap leaves collections unchanged.
+    for (run, first_date, shortfall, total_interest) in [
+        (
+            &without,
+            d(2024, 9, 3),
+            12.974_894_162_725,
+            223_364.401_033_707_55,
+        ),
+        (
+            &capped,
+            d(2024, 9, 3),
+            12.974_894_162_725,
+            223_364.401_033_707_55,
+        ),
+        (
+            &with,
+            d(2025, 1, 2),
+            58.659_984_216_868,
+            228_577.970_350_644_75,
+        ),
+    ] {
+        assert_eq!(first_deferral(run), Some(first_date));
+        let senior = &run["A"];
+        assert!((senior.deferred_flows[0].1.amount() - shortfall).abs() < 1e-6);
+        assert!(
+            (senior.total_interest.amount() - total_interest).abs() < 1e-6,
+            "{}",
+            senior.total_interest
+        );
+    }
     assert_eq!(capped["A"].interest_flows, without["A"].interest_flows);
 }
 
@@ -376,34 +363,34 @@ fn max_delinquency_step_down_trigger_fires_and_reverts() {
         }
         deal
     }
-    fn sub_principal_before(deal: &StructuredCredit, cutoff: Date) -> f64 {
-        simulate(deal)["SUB"]
-            .principal_flows
-            .iter()
-            .filter(|(date, _)| *date < cutoff)
-            .map(|(_, amount)| amount.amount())
-            .sum()
+    // Monthly bucket roll-forward at 30% roll and 50% cure: delinquency
+    // falls from 9.92% in month 12 to 4.77% in month 13. First pro-rata
+    // payments are in USD cents on the contractual USD 200k subordinate.
+    for (trigger, date, principal) in [
+        (None, d(2029, 1, 2), 200_000.0),
+        (
+            Some(StepDownTrigger::MaxDelinquency(1.0)),
+            d(2024, 7, 1),
+            3_961.75,
+        ),
+        (
+            Some(StepDownTrigger::MaxDelinquency(0.05)),
+            d(2025, 2, 3),
+            4_190.56,
+        ),
+    ] {
+        let results = simulate(&deal(trigger));
+        let (first, paid) = results["SUB"].principal_flows.first().expect("sub payment");
+        assert_eq!(*first, date);
+        assert!((paid.amount() - principal).abs() < 1e-6);
     }
-
-    let cutoff = d(2026, 1, 1);
-    let sequential = sub_principal_before(&deal(None), cutoff);
-    let always = sub_principal_before(&deal(Some(StepDownTrigger::MaxDelinquency(1.0))), cutoff);
-    let gated = sub_principal_before(&deal(Some(StepDownTrigger::MaxDelinquency(0.05))), cutoff);
-
-    assert!(
-        sequential < gated && gated < always,
-        "trigger must fire while delinquency > 5% and revert afterwards: sequential {sequential}, gated {gated}, always {always}"
-    );
 }
 
 /// The `abs` deal with a one-off default in month 1 (12% CDR, then none)
-/// instead of the constant per-asset MDR, so the delinquency pipeline
+/// instead of constant monthly entry, so the delinquency pipeline
 /// empties and advances can return to zero.
 fn abs_one_off(model: DelinquencyModel) -> StructuredCredit {
-    let mut deal = abs(model);
-    deal.pool.assets[0].mdr_override = None;
-    deal.credit_model.default_spec = DefaultModelSpec::vector(vec![0.12, 0.0]);
-    deal
+    abs_with_defaults(model, DefaultModelSpec::vector(vec![0.12, 0.0]))
 }
 
 fn periods(deal: &StructuredCredit) -> Vec<PeriodDiagnostics> {
@@ -434,11 +421,11 @@ fn cures_repay_arrears_and_reimburse_the_servicer_first() {
     let periods = periods(&deal);
     let entry = periods[0].delinquent_balance.amount();
     assert!(
-        entry > 9_000.0 && entry < 11_000.0,
+        (entry - 10_596.241_035_319_002).abs() < 1e-6,
         "month-1 entry: {entry}"
     );
     let advanced = periods[1].servicer_advances_outstanding.amount();
-    let missed = entry * 0.06 * accrual(periods[0].payment_date, periods[1].payment_date);
+    let missed = 52.981_205;
     assert!(
         (advanced - missed).abs() < 0.01,
         "month 2 advances the missed interest: {advanced} vs {missed}"
@@ -453,21 +440,17 @@ fn cures_repay_arrears_and_reimburse_the_servicer_first() {
     // half a month, as any entering balance does): advanced in month 2,
     // repaid by the borrower in month 3 (that month's missed interest goes
     // to the trust; the arrears of month 2 reimburse the servicer).
-    let mut prev = close();
-    for (index, period) in periods.iter().take(4).enumerate() {
-        let base = if index == 0 {
-            1_000_000.0 - 0.5 * entry
-        } else {
-            1_000_000.0
-        };
-        let expected = base * 0.06 * accrual(prev, period.payment_date);
+    // One month of 12% annual defaults puts USD 10,596.24 in arrears.
+    for (period, expected) in periods[..4]
+        .iter()
+        .zip([4_973.509_397, 5000.0, 5000.0, 5000.0])
+    {
         let actual = period.interest_collections.amount();
         assert!(
             (actual - expected).abs() < 0.02,
             "{}: {actual} vs {expected}",
             period.payment_date
         );
-        prev = period.payment_date;
     }
 }
 
@@ -487,25 +470,20 @@ fn non_recoverable_advances_come_off_the_top_of_collections_when_configured() {
     });
     let absorbed = periods(&absorbed);
     let reimbursed = periods(&reimbursed);
-    let entry = absorbed[0].delinquent_balance.amount();
-    let advanced = absorbed[1].servicer_advances_outstanding.amount();
-    assert!(advanced > 0.0);
-    assert!(
-        (absorbed[2].defaults.amount() - entry).abs() < 1e-6,
-        "the delinquent balance charges off in month 3"
-    );
-    for run in [&absorbed, &reimbursed] {
+    // Offline 30/360 ledger in USD. One month at 12% CDR removes
+    // USD 10,596.24 from the performing balance. The servicer advances
+    // its missed February coupon. March receives the performing coupon
+    // in full when the servicer absorbs the advance, or net of the
+    // February reimbursement when collections cover it.
+    for (run, march) in [
+        (&absorbed, 4_947.018_794_823_405),
+        (&reimbursed, 4_894.037_589_646_81),
+    ] {
+        assert!((run[0].delinquent_balance.amount() - 10_596.241_035_319_002).abs() < 1e-6);
+        assert!((run[1].servicer_advances_outstanding.amount() - 52.981_205_176_595).abs() < 1e-6);
+        assert!((run[1].interest_collections.amount() - 5_000.0).abs() < 1e-9);
+        assert!((run[2].defaults.amount() - 10_596.241_035_319_002).abs() < 1e-6);
         assert_eq!(run[2].servicer_advances_outstanding.amount(), 0.0);
+        assert!((run[2].interest_collections.amount() - march).abs() < 0.01);
     }
-    let difference =
-        absorbed[2].interest_collections.amount() - reimbursed[2].interest_collections.amount();
-    assert!(
-        (difference - advanced).abs() < 0.01,
-        "the trust repays the non-recoverable advance from collections: {difference} vs {advanced}"
-    );
-    assert!(
-        (absorbed[1].interest_collections.amount() - reimbursed[1].interest_collections.amount())
-            .abs()
-            < 1e-9
-    );
 }

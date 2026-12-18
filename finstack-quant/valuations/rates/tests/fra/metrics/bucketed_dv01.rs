@@ -8,16 +8,10 @@ use crate::fra::common::*;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::MetricId;
-use finstack_quant_valuations_test_support::assertions::assert_finite;
-
-fn sum_bucketed_dv01(result: &finstack_quant_valuations_core::results::ValuationResult) -> f64 {
-    result
-        .measures
-        .iter()
-        .filter(|(id, _)| id.as_str().starts_with("bucketed_dv01::"))
-        .map(|(_, v)| *v)
-        .sum()
-}
+// USD per bp for a receive-fixed, at-par 91-day ACT/360 deposit
+// settled in advance on day 91. A 5% continuous discount curve prices
+// the payment. Analytic sensitivity is within 1e-6 of central bumps.
+const DV01_1M: f64 = -24.960_305_229_336_43;
 
 #[test]
 fn test_bucketed_dv01_standard_fra() {
@@ -33,20 +27,14 @@ fn test_bucketed_dv01_standard_fra() {
         )
         .unwrap();
 
-    // Check that bucketed_dv01 metric exists
-    assert!(result.measures.contains_key("bucketed_dv01"));
-
-    let bucket_total = *result.measures.get("bucketed_dv01").unwrap();
-    let bucket_sum = sum_bucketed_dv01(&result);
-    let diff = (bucket_sum - bucket_total).abs();
-    let tol = 1e-6_f64.max(1e-6 * bucket_total.abs());
-    assert!(
-        diff < tol,
-        "Sum of bucketed DV01 should match bucketed total: bucket_sum={}, total={}, diff={}",
-        bucket_sum,
-        bucket_total,
-        diff
-    );
+    assert!((result.measures["bucketed_dv01"] - DV01_1M).abs() < 1e-6);
+    assert!((result.measures["dv01"] - DV01_1M).abs() < 1e-6);
+    for label in finstack_quant_valuations_core::metrics::STANDARD_BUCKET_LABELS {
+        for curve in ["USD_OIS", "USD_LIBOR_3M"] {
+            let key = format!("bucketed_dv01::{curve}::{label}");
+            assert!(result.measures[key.as_str()].is_finite(), "{key}");
+        }
+    }
 }
 
 #[test]
@@ -80,6 +68,6 @@ fn test_bucketed_dv01_scales_with_notional() {
         .unwrap();
     let bdv01_10m = *result_10m.measures.get("bucketed_dv01").unwrap();
 
-    assert_finite(bdv01_1m, "1M bucketed DV01 should be finite");
-    assert_finite(bdv01_10m, "10M bucketed DV01 should be finite");
+    assert!((bdv01_1m - DV01_1M).abs() < 1e-6);
+    assert!((bdv01_10m - (-249.603_052_293_364_3)).abs() < 1e-5);
 }

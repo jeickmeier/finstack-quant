@@ -39,9 +39,16 @@ fn base_date() -> Date {
     Date::from_calendar_date(2025, Month::January, 1).expect("valid bench date")
 }
 
-fn flat_curve(rate: f64) -> DiscountCurve {
-    DiscountCurve::flat("BENCH-FLAT", base_date(), rate, DayCount::Act365F)
-        .expect("valid bench curve")
+fn flat_curve() -> DiscountCurve {
+    // A 5% effective annual quote converted offline with 92-digit Decimal.
+    const CONTINUOUS_RATE: f64 = 0.048_790_164_169_432;
+    DiscountCurve::flat(
+        "BENCH-FLAT",
+        base_date(),
+        CONTINUOUS_RATE,
+        DayCount::Act365F,
+    )
+    .expect("valid bench curve")
 }
 
 fn shaped_curve() -> DiscountCurve {
@@ -107,50 +114,10 @@ fn to_money_flows(flows: &[(Date, f64)]) -> Vec<(Date, Money)> {
         .collect()
 }
 
-fn reference_npv_scalar(
-    curve: &DiscountCurve,
-    as_of: Date,
-    flows: &[(Date, f64)],
-    continuous_rate: Option<f64>,
-) -> f64 {
-    let base = curve.base_date();
-    assert_eq!(curve.day_count(), DayCount::Act365F);
-    assert_eq!(curve.df(0.0).expect("df(0)"), 1.0);
-    let df_at = |date: Date| {
-        let years = (date - base).whole_days() as f64 / 365.0;
-        let df = continuous_rate.map_or_else(
-            || curve.df(years).expect("df(years)"),
-            |rate| (-rate * years).exp(),
-        );
-        assert!(df.is_finite() && df > 0.0);
-        df
-    };
-    let df_as_of = if as_of == base { 1.0 } else { df_at(as_of) };
-    let mut expected = 0.0;
-    for &(date, amount) in flows {
-        if date <= as_of {
-            continue;
-        }
-        expected += amount * (df_at(date) / df_as_of);
-    }
-    expected
-}
-
-fn checked_npv(
-    curve: &DiscountCurve,
-    as_of: Date,
-    flows: &[(Date, Money)],
-    continuous_rate: Option<f64>,
-) {
+// Offline uniform coupon streams discounted by flat 5% effective or split Simpson integration of Hagan-West forwards.
+fn checked_npv(curve: &DiscountCurve, as_of: Date, flows: &[(Date, Money)], expected: f64) {
     assert!(!flows.is_empty());
-    let scalar_flows: Vec<(Date, f64)> = flows
-        .iter()
-        .map(|&(date, m)| {
-            assert_eq!(m.currency(), Currency::USD);
-            (date, m.amount())
-        })
-        .collect();
-    let expected = reference_npv_scalar(curve, as_of, &scalar_flows, continuous_rate);
+    assert!(flows.iter().all(|(_, m)| m.currency() == Currency::USD));
     let actual = npv(curve, as_of, flows, false).expect("valid benchmark cashflows");
     assert_eq!(actual.currency(), Currency::USD);
     assert!(actual.amount().is_finite() && expected.is_finite());
@@ -161,14 +128,9 @@ fn checked_npv(
     );
 }
 
-fn checked_npv_amounts(
-    curve: &DiscountCurve,
-    as_of: Date,
-    flows: &[(Date, f64)],
-    continuous_rate: Option<f64>,
-) {
+fn checked_npv_amounts(curve: &DiscountCurve, as_of: Date, flows: &[(Date, f64)], expected: f64) {
     assert!(!flows.is_empty());
-    let expected = reference_npv_scalar(curve, as_of, flows, continuous_rate);
+
     let actual = npv_amounts(curve, as_of, flows, false).expect("valid benchmark amounts");
     assert!(actual.is_finite() && expected.is_finite());
     assert!(
@@ -190,10 +152,19 @@ fn bench_npv_flat_curve(c: &mut Criterion) {
 
     for size in [10usize, 60, 360] {
         group.bench_with_input(BenchmarkId::new("money", size), &size, |b, &size| {
-            let rate = 0.05_f64.ln_1p();
-            let curve = flat_curve(rate);
+            let curve = flat_curve();
             let flows = money_flows(size);
-            checked_npv(&curve, base_date(), &flows, Some(rate));
+            checked_npv(
+                &curve,
+                base_date(),
+                &flows,
+                match size {
+                    10 => 9358.571853852056,
+                    60 => 42327.19671073997,
+                    360 => 80685.596589233,
+                    _ => unreachable!(),
+                },
+            );
             b.iter(|| {
                 let pv = npv(black_box(&curve), base_date(), black_box(&flows), false)
                     .expect("valid benchmark cashflows");
@@ -202,10 +173,19 @@ fn bench_npv_flat_curve(c: &mut Criterion) {
         });
 
         group.bench_with_input(BenchmarkId::new("amounts", size), &size, |b, &size| {
-            let rate = 0.05_f64.ln_1p();
-            let curve = flat_curve(rate);
+            let curve = flat_curve();
             let flows = amount_flows(size);
-            checked_npv_amounts(&curve, base_date(), &flows, Some(rate));
+            checked_npv_amounts(
+                &curve,
+                base_date(),
+                &flows,
+                match size {
+                    10 => 9358.571853852056,
+                    60 => 42327.19671073997,
+                    360 => 80685.596589233,
+                    _ => unreachable!(),
+                },
+            );
             b.iter(|| {
                 let pv = npv_amounts(black_box(&curve), base_date(), black_box(&flows), false)
                     .expect("valid benchmark amounts");
@@ -225,7 +205,17 @@ fn bench_npv_shaped_curve(c: &mut Criterion) {
             let curve = shaped_curve();
             let flows = money_flows(size);
             check_shaped_knots(&curve);
-            checked_npv(&curve, base_date(), &flows, None);
+            checked_npv(
+                &curve,
+                base_date(),
+                &flows,
+                match size {
+                    10 => 9387.115523675497,
+                    60 => 42029.63996456743,
+                    360 => 78859.01419264727,
+                    _ => unreachable!(),
+                },
+            );
             b.iter(|| {
                 let pv = npv(black_box(&curve), base_date(), black_box(&flows), false)
                     .expect("valid benchmark cashflows");
@@ -237,7 +227,17 @@ fn bench_npv_shaped_curve(c: &mut Criterion) {
             let curve = shaped_curve();
             let flows = amount_flows(size);
             check_shaped_knots(&curve);
-            checked_npv_amounts(&curve, base_date(), &flows, None);
+            checked_npv_amounts(
+                &curve,
+                base_date(),
+                &flows,
+                match size {
+                    10 => 9387.115523675497,
+                    60 => 42029.63996456743,
+                    360 => 78859.01419264727,
+                    _ => unreachable!(),
+                },
+            );
             b.iter(|| {
                 let pv = npv_amounts(black_box(&curve), base_date(), black_box(&flows), false)
                     .expect("valid benchmark amounts");
@@ -261,7 +261,7 @@ fn bench_npv_edge_paths(c: &mut Criterion) {
             let flows = to_money_flows(&shifted_as_of_flows(as_of, size));
             check_shaped_knots(&curve);
             assert!(as_of > curve.base_date());
-            checked_npv(&curve, as_of, &flows, None);
+            checked_npv(&curve, as_of, &flows, 40141.65772699642);
             b.iter(|| {
                 let pv = npv(
                     black_box(&curve),
@@ -284,7 +284,7 @@ fn bench_npv_edge_paths(c: &mut Criterion) {
             let flows = shifted_as_of_flows(as_of, size);
             check_shaped_knots(&curve);
             assert!(as_of > curve.base_date());
-            checked_npv_amounts(&curve, as_of, &flows, None);
+            checked_npv_amounts(&curve, as_of, &flows, 40141.65772699642);
             b.iter(|| {
                 let pv = npv_amounts(
                     black_box(&curve),
@@ -306,7 +306,7 @@ fn bench_npv_edge_paths(c: &mut Criterion) {
             let flows = to_money_flows(&duplicate_date_flows(30, 6));
             assert_eq!(flows.len(), 180);
             check_shaped_knots(&curve);
-            checked_npv(&curve, base_date(), &flows, None);
+            checked_npv(&curve, base_date(), &flows, 56063.29480600108);
             b.iter(|| {
                 let pv = npv(black_box(&curve), base_date(), black_box(&flows), false)
                     .expect("dup-date npv");
@@ -323,7 +323,7 @@ fn bench_npv_edge_paths(c: &mut Criterion) {
             let flows = duplicate_date_flows(30, 6);
             assert_eq!(flows.len(), 180);
             check_shaped_knots(&curve);
-            checked_npv_amounts(&curve, base_date(), &flows, None);
+            checked_npv_amounts(&curve, base_date(), &flows, 56063.29480600108);
             b.iter(|| {
                 let pv = npv_amounts(black_box(&curve), base_date(), black_box(&flows), false)
                     .expect("dup-date npv_amounts");

@@ -17,7 +17,12 @@ fn expected_loss_conditions_on_survival_even_below_the_old_floor() {
     cds.premium_leg.end = end;
     cds.notional = Money::new(10_000_000.0, Currency::USD).expect("notional");
     cds.protection_leg.recovery_rate = 0.4;
-    for tail_hazard in [0.0, 0.02, 10.0] {
+    // One year conditional exponential loss on USD 6m LGD, rounded only to binary64.
+    for (tail_hazard, expected) in [
+        (0.0, 0.0),
+        (0.02, 118_807.960_159_468_19),
+        (10.0, 5_999_727.600_421_425),
+    ] {
         let hazard = HazardCurve::builder(cds.protection_leg.credit_curve_id.clone())
             .base_date(base)
             .knots([(100.0, 7.0), (101.0, tail_hazard)])
@@ -38,7 +43,6 @@ fn expected_loss_conditions_on_survival_even_below_the_old_floor() {
             Money::new(0.0, Currency::USD).expect("mark"),
             MetricContext::default_config(),
         );
-        let expected = 6_000_000.0 * -(-tail_hazard).exp_m1();
         let actual = ExpectedLossCalculator.calculate(&mut context).expect("EL");
         assert!((actual - expected).abs() < 1e-8);
         let mut matured = MetricContext::new(

@@ -46,25 +46,235 @@ def _daily_dates(n: int, start: date = date(2024, 1, 1)) -> list[date]:
 
 
 def _prices_panel() -> pd.DataFrame:
-    """Two-ticker daily price panel: ACME oscillates, BENCH drifts up."""
-    n = 60
-    dates = _daily_dates(n)
-    acme = [100.0]
-    bench = [100.0]
-    for i in range(1, n):
-        acme.append(acme[-1] * (1.0 + (0.01 if i % 2 == 0 else -0.005)))
-        bench.append(bench[-1] * (1.0 + 0.002))
-    return pd.DataFrame({"ACME": acme, "BENCH": bench}, index=pd.to_datetime(dates))
+    """Fixed closing prices. ACME alternates -50 and +100 bp. BENCH earns 20 bp."""
+    return pd.DataFrame(
+        {
+            "ACME": [
+                100.0,
+                99.5,
+                100.495,
+                99.992525,
+                100.99245025,
+                100.48748799875,
+                101.4923628787375,
+                100.9849010643438,
+                101.99475007498724,
+                101.4847763246123,
+                102.49962408785842,
+                101.98712596741913,
+                103.00699722709332,
+                102.49196224095786,
+                103.51688186336744,
+                102.9992974540506,
+                104.02929042859111,
+                103.50914397644816,
+                104.54423541621264,
+                104.02151423913158,
+                105.0617293815229,
+                104.53642073461528,
+                105.58178494196143,
+                105.05387601725162,
+                106.10441477742414,
+                105.57389270353701,
+                106.62963163057239,
+                106.09648347241952,
+                107.15744830714372,
+                106.62166106560801,
+                107.6878776762641,
+                107.14943828788277,
+                108.2209326707616,
+                107.67982800740779,
+                108.75662628748186,
+                108.21284315604446,
+                109.2949715876049,
+                108.74849672966688,
+                109.83598169696356,
+                109.28680178847874,
+                110.37966980636352,
+                109.8277714573317,
+                110.92604917190502,
+                110.3714189260455,
+                111.47513311530595,
+                110.91775744972942,
+                112.02693502422672,
+                111.46680034910558,
+                112.58146835259664,
+                112.01856101083366,
+                113.138746620942,
+                112.57305288783729,
+                113.69878341671567,
+                113.1302894996321,
+                114.26159239462842,
+                113.69028443265528,
+                114.82718727698183,
+                114.25305134059693,
+                115.3955818540029,
+                114.81860394473289,
+            ],
+            "BENCH": [
+                100.0,
+                100.2,
+                100.4004,
+                100.6012008,
+                100.8024032016,
+                101.0040080080032,
+                101.2060160240192,
+                101.40842805606725,
+                101.61124491217939,
+                101.81446740200374,
+                102.01809633680774,
+                102.22213252948136,
+                102.42657679454032,
+                102.63142994812941,
+                102.83669280802567,
+                103.04236619364173,
+                103.24845092602901,
+                103.45494782788107,
+                103.66185772353683,
+                103.8691814389839,
+                104.07691980186186,
+                104.28507364146559,
+                104.49364378874851,
+                104.70263107632601,
+                104.91203633847867,
+                105.12186041115562,
+                105.33210413197793,
+                105.54276834024188,
+                105.75385387692236,
+                105.9653615846762,
+                106.17729230784556,
+                106.38964689246126,
+                106.60242618624618,
+                106.81563103861868,
+                107.02926230069592,
+                107.24332082529732,
+                107.45780746694791,
+                107.67272308188181,
+                107.88806852804558,
+                108.10384466510168,
+                108.32005235443188,
+                108.53669245914074,
+                108.75376584405902,
+                108.97127337574713,
+                109.18921592249862,
+                109.40759435434362,
+                109.6264095430523,
+                109.84566236213841,
+                110.0653536868627,
+                110.28548439423642,
+                110.5060553630249,
+                110.72706747375095,
+                110.94852160869846,
+                111.17041865191585,
+                111.39275948921969,
+                111.61554500819813,
+                111.83877609821452,
+                112.06245365041096,
+                112.28657855771178,
+                112.51115171482721,
+            ],
+        },
+        index=pd.to_datetime(_daily_dates(60)),
+    )
 
 
-def _returns_panel(prices: pd.DataFrame) -> pd.DataFrame:
-    """Simple returns aligned with the price index (leading row = 0)."""
-    return prices.pct_change().fillna(0.0)
+def _returns_panel() -> pd.DataFrame:
+    """The 59 daily decimal returns, starting the day after opening."""
+    return pd.DataFrame(
+        {"ACME": [-0.005, 0.01] * 29 + [-0.005], "BENCH": [0.002] * 59},
+        index=pd.to_datetime(_daily_dates(59, date(2024, 1, 2))),
+    )
 
 
 def test_beta_confidence_interval_uses_actual_degrees_of_freedom() -> None:
-    benchmark = [-0.02 + i * 0.001 for i in range(42)]
-    fund = [1.4 * value + (0.002 if i % 2 == 0 else -0.0015) for i, value in enumerate(benchmark)]
+    benchmark = [
+        -0.02,
+        -0.019,
+        -0.018,
+        -0.017,
+        -0.016,
+        -0.015,
+        -0.014,
+        -0.013,
+        -0.012,
+        -0.011,
+        -0.01,
+        -0.009,
+        -0.008,
+        -0.007,
+        -0.006,
+        -0.005,
+        -0.004,
+        -0.003,
+        -0.002,
+        -0.001,
+        0.0,
+        0.001,
+        0.002,
+        0.003,
+        0.004,
+        0.005,
+        0.006,
+        0.007,
+        0.008,
+        0.009,
+        0.01,
+        0.011,
+        0.012,
+        0.013,
+        0.014,
+        0.015,
+        0.016,
+        0.017,
+        0.018,
+        0.019,
+        0.02,
+        0.021,
+    ]
+    fund = [
+        -0.026,
+        -0.0281,
+        -0.0232,
+        -0.0253,
+        -0.0204,
+        -0.0225,
+        -0.0176,
+        -0.0197,
+        -0.0148,
+        -0.0169,
+        -0.012,
+        -0.0141,
+        -0.0092,
+        -0.0113,
+        -0.0064,
+        -0.0085,
+        -0.0036,
+        -0.0057,
+        -0.0008,
+        -0.0029,
+        0.002,
+        -0.0001,
+        0.0048,
+        0.0027,
+        0.0076,
+        0.0055,
+        0.0104,
+        0.0083,
+        0.0132,
+        0.0111,
+        0.016,
+        0.0139,
+        0.0188,
+        0.0167,
+        0.0216,
+        0.0195,
+        0.0244,
+        0.0223,
+        0.0272,
+        0.0251,
+        0.03,
+        0.0279,
+    ]
     grid = _daily_dates(42)
     perf = Performance.from_returns(
         pd.DataFrame({"FUND": fund, "BENCH": benchmark}, index=grid),
@@ -73,7 +283,12 @@ def test_beta_confidence_interval_uses_actual_degrees_of_freedom() -> None:
         frequency="daily",
     )
     result = perf.beta()[0]
-    assert (result.ci_upper - result.beta) / result.std_err == pytest.approx(2.0210753903062733, abs=1e-9)
+    # SciPy linregress with Student t(40) at 95%. Pin each endpoint
+    # directly to within 1e-11 (t quantile error times slope SE).
+    assert result.beta == pytest.approx(1.394044242768009, abs=1e-12)
+    assert result.std_err == pytest.approx(0.02280881368449622, abs=1e-12)
+    assert result.ci_lower == pytest.approx(1.3479459107481926, abs=1e-11)
+    assert result.ci_upper == pytest.approx(1.4401425747878251, abs=1e-11)
 
 
 def test_native_frames_preserve_infinite_period_statistics() -> None:
@@ -156,10 +371,10 @@ def perf_prices() -> Performance:
 @pytest.fixture
 def perf_returns() -> Performance:
     return Performance.from_returns(
-        _returns_panel(_prices_panel()),
+        _returns_panel(),
         benchmark_ticker="BENCH",
         frequency="daily",
-        initial_date=(_returns_panel(_prices_panel())).index[0].date() - timedelta(days=1),
+        initial_date=date(2024, 1, 1),
     )
 
 
@@ -187,7 +402,7 @@ class TestConstruction:
     def test_from_returns_dataframe(self, perf_returns: Performance) -> None:
         assert perf_returns.get_ticker_names() == ["ACME", "BENCH"]
         assert perf_returns.get_benchmark_idx() == 1
-        assert len(perf_returns.get_dates()) == 60
+        assert len(perf_returns.get_dates()) == 59
 
     def test_ragged_price_dataframe_trims_active_spans(self) -> None:
         dates = pd.to_datetime(_daily_dates(6))
@@ -247,23 +462,23 @@ class TestConstruction:
         to the same active window.
         """
         prices = _prices_panel()
-        returns = _returns_panel(prices)
-        # Drop the leading synthetic zero so the active windows match exactly.
-        returns_no_lead = returns.iloc[1:]
+        returns = _returns_panel()
 
         perf_p = Performance(prices, benchmark_ticker="BENCH", frequency="daily")
-        perf_p.reset_date_range(returns_no_lead.index[0].date(), prices.index[-1].date())
+        perf_p.reset_date_range(date(2024, 1, 2), date(2024, 2, 29))
 
         perf_r = Performance.from_returns(
-            returns_no_lead,
+            returns,
             benchmark_ticker="BENCH",
-            initial_date=(returns_no_lead).index[0].date() - timedelta(days=1),
+            initial_date=date(2024, 1, 1),
         )
 
         vol_p = perf_p.volatility(annualize=False)
         vol_r = perf_r.volatility(annualize=False)
-        for ticker in perf_p.get_ticker_names():
-            assert vol_p[ticker] == pytest.approx(vol_r[ticker], rel=1e-12, abs=1e-12)
+        # Sample SD of 30 losses and 29 gains. BENCH is constant to
+        # within floating-point precision of the stored closing prices.
+        for result in (vol_p, vol_r):
+            assert result.to_list() == pytest.approx([0.007563292261344171, 0], rel=1e-12, abs=1e-12)
 
 
 # Return / risk metrics
@@ -283,13 +498,16 @@ class TestReturnRiskMetrics:
             perf_prices.cagr(day_count="bus_252")
         values = perf_prices.cagr(day_count="bus_252", ctx=DayCountContext(calendar_id="nyse"))
         assert list(values.index) == ["ACME", "BENCH"]
-        assert not math.isnan(values["ACME"])
+        # NYSE, 40 business days in [Jan 1, Feb 29), annual basis 252.
+        assert values.to_list() == pytest.approx([1.3882360575708437, 1.1015130592922922], rel=1e-12)
 
     def test_parametric_var_horizon_changes_result(self, perf_prices: Performance) -> None:
         one = perf_prices.parametric_var(0.95)
         ten = perf_prices.parametric_var(0.95, horizon_periods=10)
         assert list(one.index) == ["ACME", "BENCH"]
-        assert one["ACME"] != pytest.approx(ten["ACME"])
+        # Gaussian lower 5% quantiles, additive means and sample variance.
+        assert one.to_list() == pytest.approx([-0.010067627351833757, 0.002], abs=1e-12)
+        assert ten.to_list() == pytest.approx([-0.015611529208376423, 0.02], abs=1e-12)
 
     def test_excess_returns_rejects_length_mismatch(self, perf_prices: Performance) -> None:
         with pytest.raises(AnalyticsError):
@@ -298,8 +516,7 @@ class TestReturnRiskMetrics:
     def test_excess_returns_zero_rf_matches_returns(self, perf_prices: Performance) -> None:
         rf = [0.0] * len(perf_prices.get_active_dates())
         excess = perf_prices.excess_returns(rf)
-        raw = perf_prices.get_returns()
-        assert excess[0] == pytest.approx(raw[0])
+        assert excess[0] == pytest.approx(_returns_panel()["ACME"].to_list())
 
     def test_correlation_matrix_is_square_psd_identity_diag(self) -> None:
         dates = _daily_dates(6)
@@ -321,30 +538,38 @@ class TestReturnRiskMetrics:
         assert result.tickers == ["A", "B"]
         assert len(corr) == 2
         assert len(corr[0]) == 2
-        assert corr[0][0] == pytest.approx(1.0)
-        assert corr[1][1] == pytest.approx(1.0)
+        assert corr[0] == pytest.approx([1, 0.707219189864022])
+        assert corr[1] == pytest.approx([0.707219189864022, 1])
 
-    def test_sharpe_sortino_finite(self, perf_prices: Performance) -> None:
-        for values in [perf_prices.sharpe(0.0), perf_prices.sortino(0.0)]:
-            assert list(values.index) == ["ACME", "BENCH"]
-            assert not math.isnan(values["ACME"])
-            assert not math.isnan(values["BENCH"])
+    def test_sharpe_sortino(self, perf_prices: Performance) -> None:
+        # Annualized at 252 with zero cash and MAR. BENCH's nearly
+        # constant returns have sample SD 4.028473510484699e-17 (70-digit
+        # Decimal centering on binary64 simple returns) and no downside.
+        ratios = perf_prices.sharpe(0.0)
+        downside = perf_prices.sortino(0.0)
+        assert list(ratios.index) == list(downside.index) == ["ACME", "BENCH"]
+        assert ratios.to_list() == pytest.approx([4.98041361475243, 788115291068531.9], rel=1e-12)
+        assert downside.to_list() == pytest.approx([10.56505272031575, math.inf], rel=1e-12)
 
-    def test_max_drawdown_non_positive(self, perf_prices: Performance) -> None:
-        for ticker, dd in perf_prices.max_drawdown().items():
-            assert dd <= 0.0, ticker
+    def test_max_drawdown(self, perf_prices: Performance) -> None:
+        assert perf_prices.max_drawdown().to_list() == pytest.approx([-0.005, 0], abs=1e-12)
 
-    def test_tail_metrics_finite(self, perf_prices: Performance) -> None:
+    def test_tail_metrics(self, perf_prices: Performance) -> None:
         for getter in (perf_prices.value_at_risk, perf_prices.expected_shortfall):
             values = getter(0.95)
             assert list(values.index) == ["ACME", "BENCH"]
-            assert all(math.isfinite(v) for v in values.to_list())
+            assert values.to_list() == pytest.approx([-0.005, 0.002], abs=1e-12)
 
-    def test_higher_moments_finite(self, perf_prices: Performance) -> None:
-        for getter in (perf_prices.skewness, perf_prices.kurtosis):
+    def test_higher_moments(self, perf_prices: Performance) -> None:
+        # Fisher-adjusted moments from SciPy on independently centered
+        # returns. Compare to 1e-12 for binary64 summation.
+        for getter, expected in (
+            (perf_prices.skewness, [0.034794093054136895, -0.31330460577359137]),
+            (perf_prices.kurtosis, [-2.070175438596491, -1.0996041003896337]),
+        ):
             values = getter()
             assert list(values.index) == ["ACME", "BENCH"]
-            assert all(math.isfinite(v) for v in values.to_list())
+            assert values.to_list() == pytest.approx(expected, abs=1e-12)
 
     def test_to_pandas_and_polars_have_one_row_per_ticker(self, perf_prices: Performance) -> None:
         summary = perf_prices.to_pandas(risk_free_rate=0.0, mar=0.0, omega_threshold=0.0, confidence=0.95)
@@ -353,7 +578,7 @@ class TestReturnRiskMetrics:
         assert "sharpe" in summary.columns
         assert "max_drawdown" in summary.columns
         custom = perf_prices.to_pandas(risk_free_rate=0.02, confidence=0.99, mar=0.0, omega_threshold=0.0)
-        assert custom.loc["ACME", "sharpe"] != pytest.approx(summary.loc["ACME", "sharpe"])
+        assert custom.loc["ACME", "sharpe"] == pytest.approx(4.815472576298598, abs=1e-12)
         summary_pl = perf_prices.to_polars(risk_free_rate=0.0, mar=0.0, omega_threshold=0.0, confidence=0.95)
         assert summary_pl["ticker"].to_list() == ["ACME", "BENCH"]
         assert pl.from_arrow(perf_prices.to_pyarrow(0.0, 0.0, 0.0, 0.95)).equals(
@@ -497,7 +722,7 @@ class TestBenchmark:
     def test_greeks_risk_free_rate_changes_jensen_alpha(self) -> None:
         dates = _daily_dates(6)
         benchmark = [-0.02, -0.01, 0.0, 0.01, 0.02, 0.03]
-        target = [2.0 * value for value in benchmark]
+        target = [-0.04, -0.02, 0.0, 0.02, 0.04, 0.06]
         perf = Performance.from_returns(
             pd.DataFrame({"TARGET": target, "BENCH": benchmark}, index=dates),
             initial_date=opening_date(dates),
@@ -509,7 +734,7 @@ class TestBenchmark:
         nonzero_rf = perf.greeks(risk_free_rate=0.12)[0]
 
         assert zero_rf.alpha == pytest.approx(0.0, abs=1e-12)
-        assert nonzero_rf.alpha > zero_rf.alpha
+        assert nonzero_rf.alpha == pytest.approx(0.11386551521499569, abs=1e-12)
 
     def test_rolling_greeks(self, perf_prices: Performance) -> None:
         rg = perf_prices.rolling_greeks(0, window=10, risk_free_rate=0.0)
@@ -520,7 +745,7 @@ class TestBenchmark:
     def test_rolling_greeks_risk_free_rate_changes_jensen_alpha(self) -> None:
         dates = _daily_dates(8)
         benchmark = [-0.03, -0.02, -0.01, 0.0, 0.01, 0.02, 0.03, 0.04]
-        target = [1.5 * value for value in benchmark]
+        target = [-0.045, -0.03, -0.015, 0.0, 0.015, 0.03, 0.045, 0.06]
         perf = Performance.from_returns(
             pd.DataFrame({"TARGET": target, "BENCH": benchmark}, index=dates),
             initial_date=opening_date(dates),
@@ -531,8 +756,9 @@ class TestBenchmark:
         zero_rf = perf.rolling_greeks(0, window=5, risk_free_rate=0.0)
         nonzero_rf = perf.rolling_greeks(0, window=5, risk_free_rate=0.12)
 
-        assert list(zero_rf.alphas) == pytest.approx([0.0] * len(zero_rf.alphas), abs=1e-12)
-        assert all(actual > base for actual, base in zip(nonzero_rf.alphas, zero_rf.alphas, strict=True))
+        # Four consecutive five-month fits with beta 1.5, 12% annual cash.
+        assert list(zero_rf.alphas) == pytest.approx([0.0] * 4, abs=1e-12)
+        assert list(nonzero_rf.alphas) == pytest.approx([0.056932757607497845] * 4, abs=1e-12)
 
     def test_rolling_window_metrics(self, perf_prices: Performance) -> None:
         rs = perf_prices.rolling_sharpe(0, window=10, risk_free_rate=0.0)
@@ -548,7 +774,9 @@ class TestBenchmark:
         ir = perf_prices.information_ratio()
         assert list(te.index) == ["ACME", "BENCH"]
         assert list(ir.index) == ["ACME", "BENCH"]
-        assert not math.isnan(te["ACME"])
+        assert te.to_list() == pytest.approx([0.12006354249849613, 0.0], abs=1e-12)
+        assert ir["ACME"] == pytest.approx(0.7826364251753792, abs=1e-12)
+        assert math.isnan(ir["BENCH"])
 
     def test_reset_bench_ticker_changes_index(self, perf_prices: Performance) -> None:
         perf_prices.reset_bench_ticker("ACME")
@@ -560,32 +788,35 @@ class TestBenchmark:
 
 class TestMultiFactor:
     def test_multi_factor_returns_structured_result(self, perf_prices: Performance) -> None:
-        n = len(perf_prices.get_dates())
-        factor1 = [0.001 * (i % 5) for i in range(n)]
-        factor2 = [0.002 if i % 3 == 0 else -0.001 for i in range(n)]
+        factor1 = [0.0, 0.001, 0.002, 0.003, 0.004] * 11 + [0.0, 0.001, 0.002, 0.003]
+        factor2 = [0.002, -0.001, -0.001] * 19 + [0.002, -0.001]
         result = perf_prices.multi_factor_greeks(0, [factor1, factor2], risk_free_rate=0.0)
         assert isinstance(result, MultiFactorResult)
-        assert len(result.betas) == 2
-        assert 0.0 <= result.r_squared <= 1.0
+        # NumPy OLS on 59 alternating returns, daily intercept annualized at 252.
+        assert result.betas == pytest.approx([-0.132743362831858, 0.0663716814159292])
+        assert result.alpha == pytest.approx(0.6634513274333799)
+        assert result.r_squared == pytest.approx(0.0007628928898381071)
 
     def test_multi_factor_dataframe_matches_active_ticker_dates(self) -> None:
         panel_dates = _daily_dates(8)
         prices = pd.DataFrame(
             {
                 "ACME": [math.nan, 100.0, 102.0, 101.0, 105.0, 107.0, 106.0, math.nan],
-                "BENCH": [100.0 + i for i in range(8)],
+                "BENCH": [100.0, 101.0, 102.0, 103.0, 104.0, 105.0, 106.0, 107.0],
             },
             index=panel_dates,
         )
         perf_prices = Performance(prices, benchmark_ticker="BENCH", frequency="daily")
         dates = perf_prices.get_active_dates_for_ticker("ACME")
         assert dates == panel_dates[2:7]
-        factor = [0.001 * (i % 5) for i in range(len(dates))]
+        factor = [0.0, 0.001, 0.002, 0.003, 0.004]
         frame = pd.DataFrame({"factor": [*factor, "outside active sample"]}, index=[*dates, panel_dates[1]]).iloc[::-1]
-        expected = perf_prices.multi_factor_greeks("ACME", [factor], 0.0)
+        vector = perf_prices.multi_factor_greeks("ACME", [factor], 0.0)
         fit = perf_prices.multi_factor_greeks("ACME", frame, 0.0)
-        assert fit.betas == pytest.approx(expected.betas)
-        assert fit.alpha == pytest.approx(expected.alpha)
+        # NumPy OLS on the five adjacent simple returns from 100 through 106.
+        for result in (vector, fit):
+            assert result.betas == pytest.approx([-2.984004816880021])
+            assert result.alpha == pytest.approx(4.502832347225924)
         with pytest.raises(KeyError, match=str(dates[0])):
             perf_prices.multi_factor_greeks("ACME", frame.drop(dates[0]), 0.0)
         duplicate = pd.concat([frame, frame.iloc[[0]]])
@@ -607,12 +838,13 @@ class TestMultiFactor:
             perf_prices.multi_factor_greeks(0, [bad], risk_free_rate=0.0)
 
     def test_multi_factor_total_zero_matches_excess(self, perf_prices: Performance) -> None:
-        n = len(perf_prices.get_dates())
-        factor = [0.001 * (i % 5) for i in range(n)]
+        factor = [0.0, 0.001, 0.002, 0.003, 0.004] * 11 + [0.0, 0.001, 0.002, 0.003]
         excess = multi_factor_greeks(perf_prices.get_returns_for_ticker(0), [factor], 252.0, "excess")
         total = perf_prices.multi_factor_greeks(0, [factor], risk_free_rate=0.0)
-        assert excess.alpha == pytest.approx(total.alpha)
-        assert float(excess.betas[0]) == pytest.approx(float(total.betas[0]))
+        # NumPy OLS at zero cash, annualized intercept and single factor loading.
+        for result in (excess, total):
+            assert result.alpha == pytest.approx(0.6631578947368422)
+            assert result.betas == pytest.approx([-0.13157894736842085])
 
     def test_multi_factor_rejects_unknown_kind(self, perf_prices: Performance) -> None:
         n = len(perf_prices.get_dates())
@@ -820,13 +1052,13 @@ class TestPolarsAndDateCol:
         prices = pl.DataFrame({
             "obs": panel_dates,
             "ACME": [math.nan, 100.0, 102.0, 101.0, 105.0, 107.0, 106.0, math.nan],
-            "BENCH": [100.0 + i for i in range(8)],
+            "BENCH": [100.0, 101.0, 102.0, 103.0, 104.0, 105.0, 106.0, 107.0],
         })
         perf = Performance(prices, benchmark_ticker="BENCH", frequency="daily")
         active = perf.get_active_dates_for_ticker("ACME")
         assert active == panel_dates[2:7]
-        factor = [0.001 * (i % 5) for i in range(len(active))]
-        expected = perf.multi_factor_greeks("ACME", [factor], 0.0)
+        factor = [0.0, 0.001, 0.002, 0.003, 0.004]
+        vector = perf.multi_factor_greeks("ACME", [factor], 0.0)
 
         # Unsorted rows + extra out-of-sample rows containing null/inf are ignored.
         factor_pl = pl.DataFrame({
@@ -834,8 +1066,10 @@ class TestPolarsAndDateCol:
             "factor": [*factor, None, math.inf],
         }).reverse()
         fit = perf.multi_factor_greeks("ACME", factor_pl, 0.0)
-        assert fit.betas == pytest.approx(expected.betas)
-        assert fit.alpha == pytest.approx(expected.alpha)
+        # NumPy OLS on the five adjacent simple returns from 100 through 106.
+        for result in (vector, fit):
+            assert result.betas == pytest.approx([-2.984004816880021])
+            assert result.alpha == pytest.approx(4.502832347225924)
 
         fit_explicit = perf.multi_factor_greeks(
             "ACME",
@@ -843,7 +1077,7 @@ class TestPolarsAndDateCol:
             0.0,
             date_col="f_date",
         )
-        assert fit_explicit.betas == pytest.approx(expected.betas)
+        assert fit_explicit.betas == pytest.approx([-2.984004816880021])
 
         with pytest.raises(KeyError, match=str(active[0])):
             perf.multi_factor_greeks("ACME", factor_pl.filter(pl.col("obs") != active[0]), 0.0)

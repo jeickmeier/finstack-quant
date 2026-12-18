@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import json
-import math
 
 import pytest
 
@@ -114,7 +113,6 @@ def _structured_credit_json() -> dict:
         "frequency": {"count": 1, "unit": "months"},
         "calendar_id": "nyse",
         "discount_curve_id": "USD-OIS",
-        "instrument_pricing_overrides": {"model_config": {"mc_paths": 2}},
         "attributes": {},
         "prepayment_spec": {"cpr": 0.0, "curve": "constant"},
         "default_spec": {"cdr": 0.0, "curve": "constant"},
@@ -176,7 +174,7 @@ def _tarn_market() -> MarketContext:
                 "base": "2025-01-01",
                 "day_count": "act_365f",
                 "index_tenor": {"count": 6, "unit": "months"},
-                "knot_points": [[0.0, 1.0], [6.0, math.exp(-0.03 * 6.0)]],
+                "knot_points": [[0.0, 1.0], [6.0, 0.835270211411272]],
                 "interp_style": "log_linear",
                 "extrapolation": "extend",
             },
@@ -229,9 +227,9 @@ def _cms_spread_market() -> MarketContext:
                 # Piecewise-flat forwards of 2.75%, 3.75% and 5% between the knots.
                 "knot_points": [
                     [0.0, 1.0],
-                    [2.0, math.exp(-0.055)],
-                    [10.0, math.exp(-0.355)],
-                    [30.0, math.exp(-1.355)],
+                    [2.0, 0.9464851479534838],
+                    [10.0, 0.7011734432085724],
+                    [30.0, 0.2579472944518257],
                 ],
                 "interp_style": "log_linear",
                 "extrapolation": "extend",
@@ -274,9 +272,7 @@ def _tarn_json() -> dict:
             "discount_curve_id": "USD-OIS",
             "day_count": "act_365f",
             "instrument_pricing_overrides": {
-                "market_quotes": {"implied_volatility": 1e-12},
                 "model_config": {
-                    "mc_paths": 32,
                     "hw1f_mean_reversion": 0.05,
                     "hw1f_sigma": 0.01,
                 },
@@ -309,9 +305,7 @@ def _snowball_json() -> dict:
             "discount_curve_id": "USD-OIS",
             "day_count": "act_365f",
             "instrument_pricing_overrides": {
-                "market_quotes": {"implied_volatility": 1e-12},
                 "model_config": {
-                    "mc_paths": 32,
                     "hw1f_mean_reversion": 0.05,
                     "hw1f_sigma": 0.01,
                 },
@@ -384,9 +378,7 @@ def _callable_range_accrual_json() -> dict:
                 "price_pct_of_par": 100.0,
             },
             "instrument_pricing_overrides": {
-                "market_quotes": {"implied_volatility": 1e-12},
                 "model_config": {
-                    "mc_paths": 8,
                     "hw1f_mean_reversion": 0.05,
                     "hw1f_sigma": 0.01,
                 },
@@ -516,8 +508,8 @@ def test_tarn_json_prices_with_hull_white_mc() -> None:
     )
 
     assert result.price > 0
-    assert result.get_metric("mc_num_paths") == 32  # mc_paths estimators
-    assert result.get_metric("mc_num_simulated_paths") == 64  # x 2 antithetic mirrors
+    assert result.get_metric("mc_num_paths") == 10_000
+    assert result.get_metric("mc_num_simulated_paths") == 20_000
 
 
 def test_snowball_json_prices_with_hull_white_mc() -> None:
@@ -529,8 +521,8 @@ def test_snowball_json_prices_with_hull_white_mc() -> None:
     )
 
     assert result.price > 0
-    assert result.get_metric("mc_num_paths") == 32  # mc_paths estimators
-    assert result.get_metric("mc_num_simulated_paths") == 64  # x 2 antithetic mirrors
+    assert result.get_metric("mc_num_paths") == 10_000
+    assert result.get_metric("mc_num_simulated_paths") == 20_000
 
 
 def test_inverse_floater_json_prices_with_discounting() -> None:
@@ -541,7 +533,10 @@ def test_inverse_floater_json_prices_with_discounting() -> None:
         "discounting",
     )
 
-    assert result.price > 0
+    # Offline ACT/365F inverse coupons for 181/184/181 days. The 3%
+    # continuous forwards are converted to simple rates for each payment,
+    # with USD 500k principal returned in the last period and linear OIS DFs.
+    assert result.price == pytest.approx(511_341.57949518587, abs=1e-8)
 
 
 def test_callable_range_accrual_json_prices_with_hull_white_mc() -> None:
@@ -553,8 +548,8 @@ def test_callable_range_accrual_json_prices_with_hull_white_mc() -> None:
     )
 
     assert result.price > 0
-    assert result.get_metric("mc_num_paths") == 8  # mc_paths estimators
-    assert result.get_metric("mc_num_simulated_paths") == 16  # eight pricing pairs, excluding training
+    assert result.get_metric("mc_num_paths") == 10_000
+    assert result.get_metric("mc_num_simulated_paths") == 20_000
 
 
 def test_cms_spread_option_json_prices_with_static_replication() -> None:
@@ -588,8 +583,9 @@ def test_structured_credit_stochastic_json_details_include_all_tranches() -> Non
 @pytest.mark.parametrize("antithetic", [False, True])
 def test_structured_credit_stochastic_rejects_one_independent_estimator(antithetic: bool) -> None:
     instrument = _structured_credit_json()
-    config = instrument["instrument"]["spec"]["instrument_pricing_overrides"]["model_config"]
-    config.update(mc_paths=1, mc_antithetic=antithetic)
+    instrument["instrument"]["spec"]["instrument_pricing_overrides"] = {
+        "model_config": {"mc_paths": 1, "mc_antithetic": antithetic}
+    }
     market = _market()
     with pytest.raises(ValueError, match="at least two independent estimators"):
         price_instrument(
@@ -727,7 +723,6 @@ def test_commodity_spot_cash_claim_survives_json_replay() -> None:
     )
     market = json.loads((root / "finstack-quant/valuations/tests/instruments/pricing-market.json").read_text())
     curve = next(c for c in market["curves"] if c["id"] == "USD-OIS")
-    curve.update(base="2024-01-15", knot_points=[[0.0, 1.0], [1.0, 1.0]])
     # A resolved cash claim needs only its discount curve, not an optionality market.
     market["curves"] = [curve]
     market["surfaces"] = []
@@ -735,7 +730,9 @@ def test_commodity_spot_cash_claim_survives_json_replay() -> None:
     encoded = json.loads(validate_instrument_json(json.dumps(envelope)))
     loaded = MarketContext.from_json(json.dumps(market))
     value = price_instrument(encoded, loaded, "2024-01-15", model="black76")
-    assert float(value.price) == pytest.approx(10_000.0, abs=1e-8)
+    # USD 10k on 20 Jan discounted five ACT/365F days on the catalogue
+    # USD-OIS curve (1Y DF 0.97, log-linear).
+    assert value.price == pytest.approx(9995.828376188338, abs=1e-8)
     paid = price_instrument(encoded, loaded, "2024-01-21", model="black76")
     assert float(paid.price) == 0.0
 

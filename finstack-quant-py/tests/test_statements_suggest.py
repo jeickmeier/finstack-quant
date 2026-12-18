@@ -8,7 +8,6 @@ Both read the fixtures the Rust tests use, under
 from __future__ import annotations
 
 import json
-import math
 from pathlib import Path
 
 import pytest
@@ -46,9 +45,10 @@ def test_real_world_labels_get_the_recorded_suggestions() -> None:
         assert row["status"] == expected["status"], expected
         assert row.get("to") == expected.get("to"), expected
         if "candidates" in expected:
-            # Half up, as the Rust and JS tests round.
-            ranked = [[c["item"], math.floor(c["score"] * 100 + 0.5) / 100] for c in row["candidates"]]
-            assert ranked == expected["candidates"], expected
+            # Exact token-set overlaps, with tolerance only for binary rounding.
+            for candidate, (item, score) in zip(row["candidates"], expected["candidates"], strict=True):
+                assert candidate["item"] == item, expected
+                assert candidate["score"] == pytest.approx(score, abs=1e-15), expected
 
 
 def test_a_parsed_document_is_suggested_row_by_row() -> None:

@@ -173,8 +173,8 @@ fn reinvestment(deal: &mut StructuredCredit) -> &mut ReinvestmentPeriod {
 }
 
 /// Every tranche flow (interest, principal, PIK, deferred, write-down) by
-/// class and date, rounded to the cent.
-fn fingerprint(deal: &StructuredCredit, market: &MarketContext) -> Vec<(String, Date, i64)> {
+/// class and date, preserving the full production amount and currency.
+fn fingerprint(deal: &StructuredCredit, market: &MarketContext) -> Vec<(String, Date, Money)> {
     let results = deal
         .run_simulation(market, close())
         .map(|run| run.tranches)
@@ -193,11 +193,7 @@ fn fingerprint(deal: &StructuredCredit, market: &MarketContext) -> Vec<(String, 
         ];
         for (kind, flows) in groups {
             for (date, amount) in flows {
-                out.push((
-                    format!("{id}:{kind}"),
-                    *date,
-                    (amount.amount() * 100.0).round() as i64,
-                ));
+                out.push((format!("{id}:{kind}"), *date, *amount));
             }
         }
     }

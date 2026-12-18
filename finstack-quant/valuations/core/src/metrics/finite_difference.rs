@@ -620,15 +620,14 @@ mod tests {
 
     #[test]
     fn central_mixed_computes_known_cross_derivative() {
-        let h = 0.01;
-        let k = 0.01;
+        // Tabulated x*y at the four corners around (1, 1), each axis ±0.01.
         let result = central_mixed(
-            || Ok((1.0 + h) * (1.0 + k)),
-            || Ok((1.0 + h) * (1.0 - k)),
-            || Ok((1.0 - h) * (1.0 + k)),
-            || Ok((1.0 - h) * (1.0 - k)),
-            h,
-            k,
+            || Ok(1.0201),
+            || Ok(0.9999),
+            || Ok(0.9999),
+            || Ok(0.9801),
+            0.01,
+            0.01,
         )
         .expect("central mixed derivative should succeed");
 

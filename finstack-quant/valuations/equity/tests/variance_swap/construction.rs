@@ -62,16 +62,9 @@ fn test_builder_creates_receive_and_pay_sides_correctly() {
 
 #[test]
 fn test_strike_variance_stores_variance_not_volatility() {
-    // Arrange
-    let vol = 0.20;
-    let var = vol * vol;
-
-    // Act
+    // The 20% quote is expressed as variance on the contract.
     let swap = sample_swap(PayReceive::Receive);
-
-    // Assert
-    assert!((swap.strike_variance - var).abs() < EPSILON);
-    assert!((swap.strike_variance.sqrt() - vol).abs() < EPSILON);
+    assert_eq!(swap.strike_variance, 0.04);
 }
 
 #[test]

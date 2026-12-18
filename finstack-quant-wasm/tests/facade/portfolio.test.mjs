@@ -146,7 +146,9 @@ test('creditAllocation prices one ticket against cash and exposes the binding li
   assert.ok(Math.abs(result.before.stress_loss - 800_000) < 1e-6);
   assert.ok(Math.abs(result.after.stress_loss - 950_000) < 1e-6);
   assert.ok(Math.abs(result.after.cash - 90_500_000) < 1e-6);
-  assert.ok(Math.abs(result.after.net_return - result.before.net_return - 73_500) < 1e-6);
+  // Twelve-month carry on cash and funded facilities, including trade costs.
+  assert.ok(Math.abs(result.before.net_return - 2_400_000) < 1e-6);
+  assert.ok(Math.abs(result.after.net_return - 2_473_500) < 1e-6);
 
   spec.limits.stress_limit = 2_000_000;
   const parentLimited = portfolio.creditAllocation(spec);
@@ -192,12 +194,8 @@ test('models.factor.risk.decomposeFactors consumes the canonical Python monetary
     result.position_factor_contributions.map((row) => row.position_id),
     ['A', 'B']
   );
-  assert.ok(
-    Math.abs(
-      result.position_factor_contributions.reduce((sum, row) => sum + row.risk_contribution, 0) -
-        result.total_risk
-    ) < 1e-12
-  );
+  assert.ok(Math.abs(result.position_factor_contributions[0].risk_contribution - 0.4) < 1e-12);
+  assert.ok(Math.abs(result.position_factor_contributions[1].risk_contribution - 0.6) < 1e-12);
   assert.equal(result.measure, 'variance');
   for (const measure of [
     'volatility',
@@ -304,7 +302,7 @@ const campisiConfig = (start = '2025-01-01', end = '2025-03-15', sectors = ['GOV
   },
 });
 
-const brinsonPeriod = (wpA, wbA, rpA, rbA, rpB, rbB) => [
+const brinsonPeriod = (wpA, wbA, rpA, rbA, wpB, wbB, rpB, rbB) => [
   {
     sector: 'A',
     portfolio_weight: wpA,
@@ -314,8 +312,8 @@ const brinsonPeriod = (wpA, wbA, rpA, rbA, rpB, rbB) => [
   },
   {
     sector: 'B',
-    portfolio_weight: 1 - wpA,
-    benchmark_weight: 1 - wbA,
+    portfolio_weight: wpB,
+    benchmark_weight: wbB,
     portfolio_return: rpB,
     benchmark_return: rbB,
   },
@@ -324,13 +322,16 @@ const brinsonPeriod = (wpA, wbA, rpA, rbA, rpB, rbB) => [
 test('portfolio.brinsonLinked links raw sector periods to the compounded active return', () => {
   assert.equal(portfolio.brinsonLinked.length, 1);
   const periods = [
-    brinsonPeriod(0.7, 0.5, 0.1, 0.06, 0.04, 0.05),
-    brinsonPeriod(0.6, 0.5, 0.02, 0.03, -0.01, 0.0),
+    brinsonPeriod(0.7, 0.5, 0.1, 0.06, 0.3, 0.5, 0.04, 0.05),
+    brinsonPeriod(0.6, 0.5, 0.02, 0.03, 0.4, 0.5, -0.01, 0.0),
   ];
   const report = assertStructured(portfolio.brinsonLinked(periods), 'brinsonLinked result');
-  const active = report.portfolio_return_compounded - report.benchmark_return_compounded;
-  const linked = report.linked_allocation + report.linked_selection + report.linked_interaction;
-  assert.ok(Math.abs(linked - active) < 1e-12, `${linked} vs ${active}`);
+  // Independently linked Brinson-Fachler effects with Cariño logarithmic weights.
+  assert.ok(Math.abs(report.portfolio_return_compounded - 0.090656) < 1e-12);
+  assert.ok(Math.abs(report.benchmark_return_compounded - 0.070825) < 1e-12);
+  assert.ok(Math.abs(report.linked_allocation - 0.005228245158636376) < 1e-12);
+  assert.ok(Math.abs(report.linked_selection - 0.004487942619210505) < 1e-12);
+  assert.ok(Math.abs(report.linked_interaction - 0.01011481222215312) < 1e-12);
   assert.equal(report.periods.length, 2);
   assert.deepEqual(
     report.linked_sectors.map((row) => row.sector),
@@ -348,7 +349,7 @@ test('portfolio.brinsonLinked links raw sector periods to the compounded active 
     JSON.parse(JSON.stringify(report))
   );
 
-  const bad = brinsonPeriod(0.6, 0.5, 0.02, 0.03, -0.01, 0.0);
+  const bad = brinsonPeriod(0.6, 0.5, 0.02, 0.03, 0.4, 0.5, -0.01, 0.0);
   bad[0].portfolio_weight = 0.9;
   assert.throws(
     () => portfolio.brinsonLinked([periods[0], bad]),
@@ -370,13 +371,12 @@ test('portfolio.campisiAttribution reconciles the five checked effects', () => {
   assert.ok(Math.abs(result.portfolio_components.carry - 0.012) < 1e-12);
   assert.ok(Math.abs(result.portfolio_components.treasury + 0.0046) < 1e-12);
   assert.ok(Math.abs(result.active_return - 0.0014) < 1e-12);
-  const reconstructed =
-    result.total_allocation +
-    result.total_active_carry +
-    result.total_active_treasury +
-    result.total_active_spread +
-    result.total_residual;
-  assert.ok(Math.abs(reconstructed - result.active_return) < 1e-12);
+  // Hand-worked sector effects for 73 ACT/365F days of carry and a 10 bp Treasury move.
+  assert.ok(Math.abs(result.total_allocation - 0.0004) < 1e-12);
+  assert.ok(Math.abs(result.total_active_carry - 0.0005) < 1e-12);
+  assert.ok(Math.abs(result.total_active_treasury - 0.0002) < 1e-12);
+  assert.equal(result.total_active_spread, 0);
+  assert.ok(Math.abs(result.total_residual - 0.0003) < 1e-12);
   assert.deepEqual(result.source.config.sectors, ['GOVT', 'CORP']);
 
   const report = assertStructured(
@@ -425,14 +425,14 @@ test('portfolio.campisiCarinoLink links exact periods of unequal length', () => 
     portfolio.campisiCarinoLink([jan, feb]),
     'campisiCarinoLink result'
   );
-  const geometric = linked.portfolio_return_compounded - linked.benchmark_return_compounded;
-  const reconstructed =
-    linked.linked_allocation +
-    linked.linked_active_carry +
-    linked.linked_active_treasury +
-    linked.linked_active_spread +
-    linked.linked_residual;
-  assert.ok(Math.abs(reconstructed - geometric) < 1e-10);
+  // Same sector returns in January and February, with 31 and 28 days of coupon income.
+  assert.ok(Math.abs(linked.portfolio_return_compounded - 0.02900736) < 1e-10);
+  assert.ok(Math.abs(linked.benchmark_return_compounded - 0.026169) < 1e-10);
+  assert.ok(Math.abs(linked.linked_allocation - 0.00081096) < 1e-10);
+  assert.ok(Math.abs(linked.linked_active_carry - 0.000409645890410959) < 1e-10);
+  assert.ok(Math.abs(linked.linked_active_treasury - 0.00040548) < 1e-10);
+  assert.equal(linked.linked_active_spread, 0);
+  assert.ok(Math.abs(linked.linked_residual - 0.001212274109589041) < 1e-10);
   assert.equal(linked.periods.length, 2);
   assert.throws(() => portfolio.campisiCarinoLink([jan, jan]), /contiguous/);
   assert.throws(() => portfolio.campisiCarinoLink([feb, jan]), /contiguous/);
@@ -445,10 +445,10 @@ test('portfolio.campisiCarinoLink rejects a tampered result independently of tol
     CAMPISI_BENCHMARK,
     campisiConfig()
   );
-  const badActive = { ...result, active_return: result.active_return + 0.001 };
+  const badActive = { ...result, active_return: 0.0024 };
   const badSector = structuredClone(result);
-  badSector.sectors[0].residual += 0.001;
-  badSector.sectors[0].total_active += 0.001;
+  badSector.sectors[0].residual = 0.0016;
+  badSector.sectors[0].total_active = 0.0018;
   for (const value of [badActive, badSector]) {
     assert.throws(() => portfolio.campisiCarinoLink([value]), /source observations/);
     assert.throws(
@@ -537,12 +537,8 @@ test('portfolio.cellReturnsFromReference + excessReturns reproduce the Lehman Fi
   );
   assert.ok(Math.abs(result.portfolio_excess_return - 0.00648) < 1e-9);
   assert.equal(result.positions[0].cell, '5.0-5.5');
-  assert.ok(
-    Math.abs(
-      result.portfolio_excess_return -
-        (result.portfolio_total_return - result.portfolio_base_return)
-    ) < 1e-9
-  );
+  assert.ok(Math.abs(result.portfolio_total_return - 0.01732) < 1e-9);
+  assert.ok(Math.abs(result.portfolio_base_return - 0.01084) < 1e-9);
 });
 
 test('portfolio.excessReturns fails closed on a duration outside the table range, naming the position', () => {
@@ -713,7 +709,6 @@ test('portfolio.gridAttribution matches the hand-derived golden and reconciles',
   close(result.total_curve, 0.0021);
   close(result.total_sector, 0.0004);
   close(result.total_selection, 0.0023);
-  close(result.total_curve + result.total_sector + result.total_selection, result.active_return);
 });
 
 // Argument-order mutation gate: `portfolio`/`benchmark` are same-typed JSON
@@ -749,15 +744,14 @@ test('portfolio.gridAttribution fails closed on a zero-net-weight bucket, naming
 // through the WASM facade: `eps = 1e-8` (ratio ~1e-8, far below the 1e-6
 // relative bound) must be rejected, naming the cell and the side.
 test('portfolio.gridAttribution fails closed on a near-zero (not just exact-zero) net weight', () => {
-  const eps = 1e-8;
   const portfolioPositions = JSON.stringify([
     gridPos('X', 'GOVT', 0.5, 0.018),
     gridPos('Y', 'GOVT', 0.5, 0.02),
   ]);
   const benchmarkPositions = JSON.stringify([
     gridPos('X', 'GOVT', 0.5, 0.02),
-    gridPos('X', 'CORP', -(0.5 - eps), 0.01),
-    gridPos('Y', 'GOVT', 1.0 - eps, 0.015),
+    gridPos('X', 'CORP', -0.49999999, 0.01),
+    gridPos('Y', 'GOVT', 0.99999999, 0.015),
   ]);
   assert.throws(
     () => portfolio.gridAttribution(portfolioPositions, benchmarkPositions),
@@ -774,8 +768,10 @@ test('portfolio.gridCarinoLink reconstructs the geometrically compounded active 
   const close = (a, b, tol) => assert.ok(Math.abs(a - b) < tol, `${a} vs ${b}`);
   close(linked.portfolio_return_compounded, 0.05945849, 1e-8);
   close(linked.benchmark_return_compounded, 0.04960025, 1e-8);
-  const sum = linked.linked_curve + linked.linked_sector + linked.linked_selection;
-  close(sum, linked.portfolio_return_compounded - linked.benchmark_return_compounded, 1e-12);
+  // Both periods have the same Cariño linkage coefficient.
+  close(linked.linked_curve, 0.00431298, 1e-12);
+  close(linked.linked_sector, 0.00082152, 1e-12);
+  close(linked.linked_selection, 0.00472374, 1e-12);
   assert.equal(linked.periods.length, 2);
 });
 
@@ -786,10 +782,10 @@ test('portfolio.gridCarinoLink rejects an empty period array', () => {
 test('portfolio.gridCarinoLink rejects inconsistent result contracts', () => {
   const period = portfolio.gridAttribution(GRID_PORTFOLIO, GRID_BENCHMARK);
 
-  const badActive = { ...period, active_return: period.active_return + 0.001 };
+  const badActive = { ...period, active_return: 0.0058 };
   assert.throws(() => portfolio.gridCarinoLink(JSON.stringify([badActive])), /active_return/);
 
-  const badTotal = { ...period, total_selection: period.total_selection + 0.001 };
+  const badTotal = { ...period, total_selection: 0.0033 };
   assert.throws(() => portfolio.gridCarinoLink(JSON.stringify([badTotal])), /does not reconcile/);
 });
 
@@ -803,7 +799,7 @@ const FACTOR_BRINSON_INPUT = JSON.stringify({
   portfolio_weights: [1.25, -0.3, 0.05],
   benchmark_weights: [0.6, 0.3, 0.1],
 });
-const FACTOR_BRINSON_F_B = [0.02, 0.31 / 7.0];
+const FACTOR_BRINSON_F_B = [0.02, 0.04428571428571429];
 
 test('portfolio.factorBrinsonAttribution matches the binary Jeet-Partani golden', () => {
   const result = assertStructured(
@@ -814,7 +810,6 @@ test('portfolio.factorBrinsonAttribution matches the binary Jeet-Partani golden'
   close(result.active_return, 0.02);
   close(result.allocation, 0.0145714285714286);
   close(result.selection, 0.0054285714285714);
-  close(result.allocation + result.selection, result.active_return);
 });
 
 test('portfolio.factorBrinsonAttribution fails closed when factor_returns do not explain the benchmark', () => {
@@ -860,7 +855,7 @@ test('analytics.constrainedLeastSquares rejects fractional nFactors before conve
 
 test('analytics.constrainedLeastSquares rejects truncating nFactors before conversion', () => {
   assert.throws(
-    () => analytics.constrainedLeastSquares([1.0, -1.0], 2 ** 32 + 1, [0.02, -0.02], [0.5, 0.5]),
+    () => analytics.constrainedLeastSquares([1.0, -1.0], 4294967297, [0.02, -0.02], [0.5, 0.5]),
     /^TypeError: nFactors: 4294967297 is out of range$/
   );
 });
@@ -898,7 +893,7 @@ test('constrainedLeastSquares output satisfies factorBrinsonAttribution complete
   const result = portfolio.factorBrinsonAttribution(input, fB);
   assert.ok(Math.abs(result.allocation - 0.00977) < 1e-4);
   assert.ok(Math.abs(result.selection - 0.010231) < 1e-4);
-  assert.ok(Math.abs(result.allocation + result.selection - result.active_return) < 1e-12);
+  assert.ok(Math.abs(result.active_return - 0.02) < 1e-12);
 });
 
 // Structured-return contract for the remaining portfolio computation results.
@@ -1024,8 +1019,11 @@ test('portfolio.brinsonFachler and carinoLink return structured attributions', (
     },
   ]);
   const single = assertStructured(portfolio.brinsonFachler(sectors), 'brinsonFachler result');
-  const reconstructed = single.total_allocation + single.total_selection + single.total_interaction;
-  assert.ok(Math.abs(reconstructed - single.total_excess_return) < 1e-12);
+  // Two-sector Brinson-Fachler effects with the benchmark as comparator.
+  assert.ok(Math.abs(single.total_excess_return - 0.01) < 1e-12);
+  assert.ok(Math.abs(single.total_allocation - 0.006) < 1e-12);
+  assert.ok(Math.abs(single.total_selection - -0.004) < 1e-12);
+  assert.ok(Math.abs(single.total_interaction - 0.008) < 1e-12);
 
   // carinoLink binds Rust `carino_link`: it links precomputed period results
   // (the brinsonFachler output), like campisiCarinoLink and gridCarinoLink.
@@ -1033,9 +1031,11 @@ test('portfolio.brinsonFachler and carinoLink return structured attributions', (
     portfolio.carinoLink(JSON.stringify([single, single])),
     'carinoLink result'
   );
-  const geometric = linked.portfolio_return_compounded - linked.benchmark_return_compounded;
-  const sum = linked.linked_allocation + linked.linked_selection + linked.linked_interaction;
-  assert.ok(Math.abs(sum - geometric) < 1e-10);
+  assert.ok(Math.abs(linked.portfolio_return_compounded - 0.106704) < 1e-10);
+  assert.ok(Math.abs(linked.benchmark_return_compounded - 0.085764) < 1e-10);
+  assert.ok(Math.abs(linked.linked_allocation - 0.012564) < 1e-10);
+  assert.ok(Math.abs(linked.linked_selection - -0.008376) < 1e-10);
+  assert.ok(Math.abs(linked.linked_interaction - 0.016752) < 1e-10);
   assert.throws(
     () => portfolio.carinoLink(JSON.stringify([JSON.parse(sectors), JSON.parse(sectors)])),
     (error) => error instanceof Error && error.kind === 'validation'
@@ -1133,7 +1133,9 @@ test('models.factor.risk.positionRiskReport returns the canonical parametric Pos
   assert.equal(decomposition.var_contributions[0].position_id, 'A');
   assert.equal(decomposition.var_contributions[0].incremental_var, null);
   const shares = decomposition.var_contributions.map((row) => row.relative_var);
-  assert.ok(Math.abs(shares[0] + shares[1] - 1) < 1e-12);
+  // Both holdings have equal weighted volatility in the stated covariance matrix.
+  assert.ok(Math.abs(shares[0] - 0.5) < 1e-12);
+  assert.ok(Math.abs(shares[1] - 0.5) < 1e-12);
 
   const explicit = parametric(
     { confidence: 0.99, budget: { targets: [0.5, 0.5], utilization_threshold: 1.2 } },
@@ -1150,11 +1152,12 @@ test('models.factor.risk.positionRiskReport decodes non-finite budget utilizatio
 });
 
 test('historical risk preserves offsetting positions and equally weighted ties', () => {
-  const a = [1e16, -1e16 + 2, ...Array(38).fill(0)];
+  const a = [1e16, -9_999_999_999_999_998, ...Array(38).fill(0)];
+  const b = [-1e16, 9_999_999_999_999_998, ...Array(38).fill(0)];
   const { decomposition } = models.factor.risk.positionRiskReport({
     position_ids: ['a', 'fee', 'b'],
     confidence: 0.95,
-    source: { kind: 'historical', pnls: [a, Array(40).fill(-1), a.map((v) => -v)] },
+    source: { kind: 'historical', pnls: [a, Array(40).fill(-1), b] },
   });
   assert.equal(decomposition.portfolio_var, -1);
   assert.equal(decomposition.portfolio_es, -1);
@@ -1166,10 +1169,9 @@ test('historical risk preserves offsetting positions and equally weighted ties',
 
 test('models.factor.risk.positionRiskReport returns historical ES rows and stress and takes position-major P&L only', () => {
   // Two observations of mass at 90% confidence require at least 20 rows.
-  const scenarios = 20;
   const pnls = [
-    Array.from({ length: scenarios }, (_, i) => i - scenarios / 2),
-    Array.from({ length: scenarios }, (_, i) => (i - scenarios / 2) / 2),
+    [-10, -9, -8, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+    [-5, -4.5, -4, -3.5, -3, -2.5, -2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5],
   ];
   const historical = (rows, confidence) =>
     models.factor.risk.positionRiskReport({
@@ -1186,8 +1188,14 @@ test('models.factor.risk.positionRiskReport returns historical ES rows and stres
   assert.deepEqual(report.stress, models.factor.risk.buildStressAttribution(VAR_IDS, pnls, 0.9));
   // Two observations of tail mass require at least 40 scenarios at 95%.
   const longer = [
-    Array.from({ length: 40 }, (_, i) => i - 20),
-    Array.from({ length: 40 }, (_, i) => (i - 20) / 2),
+    [
+      -20, -19, -18, -17, -16, -15, -14, -13, -12, -11, -10, -9, -8, -7, -6, -5, -4, -3, -2, -1, 0,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+    ],
+    [
+      -10, -9.5, -9, -8.5, -8, -7.5, -7, -6.5, -6, -5.5, -5, -4.5, -4, -3.5, -3, -2.5, -2, -1.5, -1,
+      -0.5, 0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5,
+    ],
   ];
   assert.throws(() => historical(longer));
   assert.equal(historical(longer, 0.95).decomposition.confidence, 0.95);
@@ -1484,21 +1492,29 @@ test('typed listed option terms preserve contract economics and validate strike 
   }
 });
 
+const RATE_TENORS = {
+  '0.25Y': [3, 'months'],
+  '0.5Y': [6, 'months'],
+  '1Y': [1, 'years'],
+  '2Y': [2, 'years'],
+  '3Y': [3, 'years'],
+  '5Y': [5, 'years'],
+  '10Y': [10, 'years'],
+  '15Y': [15, 'years'],
+  '20Y': [20, 'years'],
+  '30Y': [30, 'years'],
+};
+
 test('ordinary GIRR uses exact tenors and preserves the signed quote change under WASM', () => {
   const date = '2025-01-02';
   const id = 'GBP-SONIA';
-  const vertices = ['0.25Y', '0.5Y', '1Y', '2Y', '3Y', '5Y', '10Y', '15Y', '20Y', '30Y'];
-  const quotes = vertices.map((vertex, index) => ({
+  const vertices = Object.keys(RATE_TENORS);
+  const quotes = Object.entries(RATE_TENORS).map(([vertex, [count, unit]]) => ({
     kind: 'rate_quote',
     type: 'deposit',
     id: vertex,
     index: 'GBP-SONIA-OIS',
-    pillar: {
-      tenor: {
-        count: index < 2 ? 3 * (index + 1) : Number.parseInt(vertex, 10),
-        unit: index < 2 ? 'months' : 'years',
-      },
-    },
+    pillar: { tenor: { count, unit } },
     rate: 0.057,
   }));
   const calibration = facade.calibration.calibrate({
@@ -1551,14 +1567,18 @@ test('ordinary GIRR uses exact tenors and preserves the signed quote change unde
     }));
     const result = portfolio.girrQuoteDelta(book, market, pricing, targets);
     const year = result.quote_risk.find((row) => row.target.vertex === '1Y');
-    const expected = -200_000 * (1 / 1.0571 - 1 / 1.057);
+    // GBP per percentage point from independent one-year simple discounting at 5.70% and 5.71%.
     assert.equal(result.as_of, date);
     assert.equal(result.quote_risk.length, vertices.length);
     assert.equal(year.positions[0].position_scale, -2);
-    assert.ok(Math.abs(year.positions[0].pnl_base_per_pp - 100 * expected) < 2);
+    assert.ok(Math.abs(year.positions[0].pnl_base_per_pp - 1789.9419047505685) < 2);
     const risk = facade.margin.FrtbSensitivities.fromJson(result.sensitivities);
     try {
-      assert.ok(new facade.margin.FrtbSbaEngine().calculate(risk).total > 0);
+      // Only the annual deposit moves the bullet. MAR21.42 applies the
+      // unrelieved 1Y weight of 1.6. Carry the GBP 2 calibration allowance
+      // through that weight to the capital charge.
+      const charge = new facade.margin.FrtbSbaEngine().calculate(risk);
+      assert.ok(Math.abs(charge.total - 2863.90704760091) < 3.2);
     } finally {
       risk.free();
     }
@@ -1576,20 +1596,9 @@ test('ordinary CSR uses the executed CDS quote and signed book position', () => 
   const asOf = '2024-03-20';
   const discountId = 'USD-OIS';
   const creditId = 'CORP-HAZARD';
-  const vertices = ['0.5Y', '1Y', '3Y', '5Y', '10Y'];
-  const rateTenors = {
-    '0.25Y': [3, 'months'],
-    '0.5Y': [6, 'months'],
-    '1Y': [1, 'years'],
-    '2Y': [2, 'years'],
-    '3Y': [3, 'years'],
-    '5Y': [5, 'years'],
-    '10Y': [10, 'years'],
-    '15Y': [15, 'years'],
-    '20Y': [20, 'years'],
-    '30Y': [30, 'years'],
-  };
-  const rateQuotes = Object.entries(rateTenors).map(([vertex, [count, unit]]) => ({
+  const spreads = { '0.5Y': 80, '1Y': 85, '3Y': 95, '5Y': 105, '10Y': 115 };
+  const vertices = Object.keys(spreads);
+  const rateQuotes = Object.entries(RATE_TENORS).map(([vertex, [count, unit]]) => ({
     kind: 'rate_quote',
     type: 'deposit',
     id: `usd-${vertex}`,
@@ -1598,63 +1607,57 @@ test('ordinary CSR uses the executed CDS quote and signed book position', () => 
     rate: 0.04,
   }));
 
-  const fit = (bump5y) => {
-    const quotes = vertices.map((vertex, index) => ({
+  const quotes = vertices.map((vertex) => {
+    const [count, unit] = RATE_TENORS[vertex];
+    return {
       kind: 'cds_quote',
       type: 'cds_par_spread',
       id: vertex,
       entity: 'CORP',
       convention: { currency: 'USD', doc_clause: 'isda_na' },
-      pillar: {
-        tenor: {
-          count: index === 0 ? 6 : Number.parseInt(vertex, 10),
-          unit: index === 0 ? 'months' : 'years',
-        },
-      },
-      spread_bp: [80, 85, 95, 105 + bump5y, 115][index],
+      pillar: { tenor: { count, unit } },
+      spread_bp: spreads[vertex],
       recovery_rate: 0.4,
-    }));
-    const calibration = facade.calibration.calibrate({
-      schema: 'finstack_quant.calibration/1',
-      plan: {
-        id: 'usd-credit',
-        quote_sets: { rates: rateQuotes.map(({ id }) => id), credit: vertices },
-        steps: [
-          {
-            id: discountId,
-            quote_set: 'rates',
-            kind: 'discount',
-            curve_id: discountId,
-            currency: 'USD',
-            base_date: asOf,
-            method: 'bootstrap',
-            interpolation: 'log_linear',
-            extrapolation: 'extend',
-            conventions: { curve_day_count: 'act_365f' },
-          },
-          {
-            id: creditId,
-            quote_set: 'credit',
-            kind: 'hazard',
-            curve_id: creditId,
-            currency: 'USD',
-            base_date: asOf,
-            discount_curve_id: discountId,
-            entity: 'CORP',
-            seniority: 'senior',
-            recovery_rate: 0.4,
-            notional: 1,
-            method: 'bootstrap',
-          },
-        ],
-        settings: {},
-      },
-      market_data: [...rateQuotes, ...quotes],
-    });
-    return core.MarketContext.fromJson(calibration.result.final_market);
-  };
-  const market = fit(0);
-  const shocked = fit(1);
+    };
+  });
+  const calibration = facade.calibration.calibrate({
+    schema: 'finstack_quant.calibration/1',
+    plan: {
+      id: 'usd-credit',
+      quote_sets: { rates: rateQuotes.map(({ id }) => id), credit: vertices },
+      steps: [
+        {
+          id: discountId,
+          quote_set: 'rates',
+          kind: 'discount',
+          curve_id: discountId,
+          currency: 'USD',
+          base_date: asOf,
+          method: 'bootstrap',
+          interpolation: 'log_linear',
+          extrapolation: 'extend',
+          conventions: { curve_day_count: 'act_365f' },
+        },
+        {
+          id: creditId,
+          quote_set: 'credit',
+          kind: 'hazard',
+          curve_id: creditId,
+          currency: 'USD',
+          base_date: asOf,
+          discount_curve_id: discountId,
+          entity: 'CORP',
+          seniority: 'senior',
+          recovery_rate: 0.4,
+          notional: 1,
+          method: 'bootstrap',
+        },
+      ],
+      settings: {},
+    },
+    market_data: [...rateQuotes, ...quotes],
+  });
+  const market = core.MarketContext.fromJson(calibration.result.final_market);
   const curve = market.getHazard(creditId);
   const cds = facade.valuations.instruments.CreditDefaultSwap.example();
   const position = new portfolio.Position('short-cds', cds.toJson(), -2);
@@ -1685,12 +1688,13 @@ test('ordinary CSR uses the executed CDS quote and signed book position', () => 
     );
     const row = result.quote_risk[3].positions[0];
     assert.equal(row.position_scale, -2);
-    const expected =
-      -2 *
-      (Number(cds.price(shocked.toJson(), asOf).value.amount) -
-        Number(cds.price(market.toJson(), asOf).value.amount));
-    assert.ok(Math.abs(expected) > 1);
-    assert.ok(Math.abs(row.pnl_base_per_pp - 100 * expected) < 2);
+    // Independent clean CDS controls for the short USD 20m position at 105 and 106 bp.
+    // QuantLib US settlement dates, log-linear deposit discounts, piecewise constant
+    // intensities and four-point daily Gauss-Legendre integration of default cashflows
+    // including ACT/360 half-day accrual. The quoted five-year pillar is June 2029.
+    assert.ok(Math.abs(Number(row.center_native.amount) - -37_013.10655122414) < 0.01);
+    assert.ok(Math.abs(Number(row.shocked_native.amount) - -45_130.32038827636) < 0.01);
+    assert.ok(Math.abs(row.pnl_base_per_pp - -811_721.38370522) < 2);
     const rateCurve = market.getDiscount(discountId);
     const girrTargets = rateCurve.rateCalibration.execution.bindings.map(
       ({ quote_id, pillar_date }) => ({
@@ -1724,7 +1728,7 @@ test('ordinary CSR uses the executed CDS quote and signed book position', () => 
       /exact 3Y issuer vertex/
     );
   } finally {
-    for (const handle of [pricing, book, position, cds, curve, shocked, market]) handle.free();
+    for (const handle of [pricing, book, position, cds, curve, market]) handle.free();
   }
 });
 
@@ -1734,7 +1738,7 @@ test('dated exposure reprices the signed book and a standalone equity on the sam
   market.insertPrice('AAPL-SPOT', 100, 'USD');
   const asOf = '2025-01-02';
   const dates = [asOf, '2025-02-01', '2025-04-02'];
-  const times = [0, 30 / 365, 90 / 365];
+  const times = [0, 0.0821917808219178, 0.2465753424657534]; // ACT/365F at 0, 30 and 90 days.
   const position = new portfolio.Position('short', instrument.toJson(), -2);
   const book = portfolio.Portfolio.builder('short-equity', 'USD', asOf).position(position).build();
   const pricing = new core.FinstackConfig();
@@ -1772,8 +1776,15 @@ test('dated exposure reprices the signed book and a standalone equity on the sam
         position_ids: ['EQUITY-AAPL'],
       }
     );
-    assert.ok(Math.abs(standalone.epe[2] - 10_000 * Math.exp(0.04 * times[2])) < 1e-8);
-    assert.ok(Math.abs(short.ene[2] - 2 * standalone.epe[2]) < 1e-8);
+    // Independent zero-volatility GBM forward marks for one long and two short lots.
+    for (const [index, epe, ene] of [
+      [0, 10_000, 20_000],
+      [1, 10032.93081551436, 20065.86163102872],
+      [2, 10099.118135240687, 20198.236270481375],
+    ]) {
+      assert.ok(Math.abs(standalone.epe[index] - epe) < 1e-8);
+      assert.ok(Math.abs(short.ene[index] - ene) < 1e-8);
+    }
     assert.equal(market.toJson(), before);
     assert.throws(
       () =>
@@ -1788,56 +1799,17 @@ test('dated exposure reprices the signed book and a standalone equity on the sam
   }
 });
 
-// Same deposit fixture and pinned totals as
-// finstack-quant-py/tests/test_portfolio_book_rollup_and_selective.py.
-const ROLLUP_AS_OF = '2025-01-15';
-const rollupDeposit = (index, bookId, curveId) => ({
-  position_id: `POS-${index}`,
-  entity_id: 'FUND',
-  instrument_id: `DEP-${index}`,
-  book_id: bookId,
-  instrument_spec: {
-    type: 'deposit',
-    spec: {
-      id: `DEP-${index}`,
-      notional: { amount: String(1_000_000 * (index + 1)), currency: 'USD' },
-      start_date: ROLLUP_AS_OF,
-      maturity: '2025-07-15',
-      day_count: 'act_360',
-      fixed_rate: '0.04',
-      discount_curve_id: curveId,
-      attributes: {},
-    },
-  },
-  quantity: 1.0,
-  unit: 'units',
-});
-const rollupSpec = () => ({
-  id: 'BOOKS',
-  as_of: ROLLUP_AS_OF,
-  base_currency: 'USD',
-  entities: { FUND: { id: 'FUND' } },
-  positions: [rollupDeposit(0, 'ROOT', 'USD-OIS'), rollupDeposit(1, 'CHILD', 'USD-SOFR')],
-  books: {
-    ROOT: { id: 'ROOT', child_book_ids: ['CHILD'], position_ids: ['POS-0'] },
-    CHILD: { id: 'CHILD', parent_id: 'ROOT', child_book_ids: [], position_ids: ['POS-1'] },
-  },
-});
-const rollupCurve = (id, rate) =>
-  new core.DiscountCurve({
-    id,
-    baseDate: ROLLUP_AS_OF,
-    knots: [0.0, 0.5, 1.0, 2.0].flatMap((t) => [t, Math.exp(-rate * t)]),
-    interp: 'log_linear',
-    extrapolation: 'extend',
-    dayCount: 'act_365f',
-  });
-
 test('portfolio.aggregateByBook rolls child books into their parents', () => {
-  const book = portfolio.Portfolio.fromSpec(rollupSpec());
+  const { portfolio: spec, opening } = JSON.parse(
+    readFileSync(
+      new URL('../../../finstack-quant/portfolio/tests/fixtures/book_rollup.json', import.meta.url),
+      'utf8'
+    )
+  );
+  const book = portfolio.Portfolio.fromSpec(spec);
   const market = new core.MarketContext();
-  const ois = rollupCurve('USD-OIS', 0.04);
-  const sofr = rollupCurve('USD-SOFR', 0.05);
+  const ois = core.DiscountCurve.flat('USD-OIS', spec.as_of, opening.ois, 'act_365f');
+  const sofr = core.DiscountCurve.flat('USD-SOFR', spec.as_of, opening.sofr, 'act_365f');
   try {
     market.insert(ois);
     market.insert(sofr);
@@ -1845,8 +1817,8 @@ test('portfolio.aggregateByBook rolls child books into their parents', () => {
     const totals = assertStructured(portfolio.aggregateByBook(valuation, book), 'aggregateByBook');
     assert.deepEqual(Object.keys(totals), ['ROOT', 'CHILD']);
     assert.equal(totals.ROOT.currency, 'USD');
-    assert.ok(Math.abs(Number(totals.ROOT.amount) - 2_990_333.81142766) < 1e-6);
-    assert.ok(Math.abs(Number(totals.CHILD.amount) - 1_990_257.8711573558) < 1e-6);
+    assert.ok(Math.abs(Number(totals.ROOT.amount) - opening.books.ROOT) < 1e-6);
+    assert.ok(Math.abs(Number(totals.CHILD.amount) - opening.books.CHILD) < 1e-6);
     assert.deepEqual(portfolio.aggregateByBook(JSON.stringify(valuation), book), totals);
 
     const empty = portfolio.Portfolio.fromSpec(JSON.parse(EMPTY_SPEC));

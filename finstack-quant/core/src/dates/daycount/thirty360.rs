@@ -96,3 +96,65 @@ pub(super) fn thirty_e_360_isda_days(start: Date, end: Date, end_is_termination_
     };
     synthetic_days_ymd(y1, m1, d1_adj, y2, m2, d2_adj)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::macros::date;
+
+    // Exact dayCount outputs from the 18 30/360 cases in daycount_quantlib.json.
+    // Keep the integer checks here, where the production kernels are visible.
+    #[test]
+    fn quantlib_synthetic_days() {
+        use Thirty360Variant::{European, IsdaBondBasis, Italian, UsEom};
+        for (start, end, variant, expected) in [
+            (date!(2025 - 02 - 28), date!(2025 - 03 - 31), UsEom, 30),
+            (date!(2024 - 02 - 29), date!(2024 - 03 - 31), UsEom, 30),
+            (date!(2025 - 02 - 27), date!(2025 - 03 - 31), UsEom, 34),
+            (date!(2024 - 02 - 28), date!(2025 - 02 - 28), UsEom, 360),
+            (date!(2024 - 02 - 29), date!(2025 - 02 - 28), UsEom, 360),
+            (date!(2025 - 01 - 31), date!(2025 - 02 - 28), UsEom, 28),
+            (date!(2025 - 01 - 15), date!(2025 - 03 - 31), UsEom, 76),
+            (
+                date!(2025 - 02 - 28),
+                date!(2025 - 03 - 31),
+                IsdaBondBasis,
+                33,
+            ),
+            (
+                date!(2025 - 01 - 31),
+                date!(2025 - 03 - 31),
+                IsdaBondBasis,
+                60,
+            ),
+            (
+                date!(2024 - 02 - 29),
+                date!(2025 - 02 - 28),
+                IsdaBondBasis,
+                359,
+            ),
+            (date!(2025 - 02 - 28), date!(2025 - 03 - 31), European, 32),
+            (date!(2025 - 01 - 15), date!(2025 - 03 - 31), European, 75),
+            (date!(2025 - 01 - 31), date!(2025 - 02 - 28), Italian, 30),
+            (date!(2024 - 02 - 29), date!(2024 - 03 - 31), Italian, 30),
+        ] {
+            assert_eq!(
+                thirty_360_days(start, end, variant),
+                expected,
+                "{start} to {end} under {variant:?}"
+            );
+        }
+        for (start, end, termination, expected) in [
+            (date!(2011 - 08 - 31), date!(2012 - 02 - 29), false, 180),
+            (date!(2011 - 08 - 31), date!(2012 - 02 - 29), true, 179),
+            (date!(2011 - 01 - 28), date!(2011 - 02 - 28), true, 30),
+            (date!(2025 - 01 - 15), date!(2025 - 03 - 31), true, 75),
+        ] {
+            assert_eq!(
+                thirty_e_360_isda_days(start, end, termination),
+                expected,
+                "{start} to {end}, termination={termination}"
+            );
+        }
+    }
+}

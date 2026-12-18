@@ -762,20 +762,20 @@ mod tests {
     #[test]
     fn independent_extreme_scale_reference_values() {
         let tiny = volatility(&[1e-200, -1e-200], 1.0).unwrap();
-        assert!((tiny / 1e-200 - 2.0_f64.sqrt()).abs() < 1e-14);
-        assert!((sharpe(&[0.0, 1e308], 0.0, 12.0).unwrap() - 6.0_f64.sqrt()).abs() < 1e-14);
+        assert!((tiny - 1.414213562373095e-200).abs() < 1e-214);
+        assert!((sharpe(&[0.0, 1e308], 0.0, 12.0).unwrap() - 2.449489742783178).abs() < 1e-14);
         assert!(volatility(&[0.0, 1e308], 12.0).is_err());
         assert!(mean_return(&[0.0, 1e308], true, 12.0).is_err());
         assert_eq!(mean_return(&[1e308, 1e308], false, 1.0).unwrap(), 1e308);
         let smallest = f64::from_bits(1);
         let scaled_mean = mean_return(&[smallest, 0.0], true, 1e308).unwrap();
-        assert!((scaled_mean / (smallest * 1e308) - 0.5).abs() < 1e-14);
+        assert!((scaled_mean - 2.4703282292062327e-16).abs() < 4.9e-30);
     }
 
     #[test]
     fn signed_cancellation_preserves_a_resolved_nonzero_reward() {
         let returns = [1.0, 1e-20, -1.0];
-        let expected_mean = 1e-20 / 3.0;
+        let expected_mean = 3.3333333333333333e-21;
         assert!((mean_return(&returns, false, 1.0).unwrap() / expected_mean - 1.0).abs() < 1e-14);
         assert!((sharpe(&returns, 0.0, 1.0).unwrap() / expected_mean - 1.0).abs() < 1e-14);
         assert!((gain_to_pain(&returns).unwrap() / 1e-20 - 1.0).abs() < 1e-14);
@@ -786,14 +786,14 @@ mod tests {
         let smallest = f64::from_bits(1);
         let returns = [1.0, smallest, -1.0];
         assert!(mean_return(&returns, false, 1.0).is_err());
-        let expected_mean = smallest * (1e308 / 3.0);
+        let expected_mean = 1.6468854861374884e-16;
         let actual_mean = mean_return(&returns, true, 1e308).unwrap();
         assert!((actual_mean / expected_mean - 1.0).abs() < 1e-14);
         assert!(sharpe(&returns, 0.0, 1.0).is_err());
-        let expected_sharpe = smallest * (1e154 / 3.0);
+        let expected_sharpe = 1.6468854861374885e-170;
         let actual_sharpe = sharpe(&returns, 0.0, 1e308).unwrap();
         assert!((actual_sharpe / expected_sharpe - 1.0).abs() < 1e-14);
-        let expected_sortino = smallest * (1e154 / 3.0_f64.sqrt());
+        let expected_sortino = 2.8524893362379e-170;
         let actual_sortino = sortino(&returns, 0.0, 1e308).unwrap();
         assert!((actual_sortino / expected_sortino - 1.0).abs() < 1e-14);
     }

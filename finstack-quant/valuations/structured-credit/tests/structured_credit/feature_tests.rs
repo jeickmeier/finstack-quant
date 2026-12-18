@@ -46,7 +46,7 @@ fn flat_market() -> MarketContext {
         .base_date(as_of())
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .index_tenor(finstack_quant_core::dates::Tenor::quarterly())
-        .knots([(0.0, 1.0), (1.0, (-0.05_f64).exp())])
+        .knots([(0.0, 1.0), (1.0, 0.951_229_424_500_714)])
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -102,32 +102,25 @@ fn build_pool(n_assets: usize, balance_each: f64) -> AssetPool {
 }
 
 fn build_tranches(senior: f64, mezz: f64, equity: f64) -> TrancheStructure {
-    let total = senior + mezz + equity;
-    TrancheStructure::new(vec![
-        Tranche::new(
+    TrancheStructure::from_balances(vec![
+        Tranche::from_balance(
             "SR",
-            0.0,
-            senior / total * 100.0,
             TrancheSeniority::Senior,
             Money::new(senior, Currency::USD).expect("valid money fixture"),
             RateSpec::Fixed { rate: 0.05 },
             maturity_5y(),
         )
         .unwrap(),
-        Tranche::new(
+        Tranche::from_balance(
             "MZ",
-            senior / total * 100.0,
-            (senior + mezz) / total * 100.0,
             TrancheSeniority::Mezzanine,
             Money::new(mezz, Currency::USD).expect("valid money fixture"),
             RateSpec::Fixed { rate: 0.07 },
             maturity_5y(),
         )
         .unwrap(),
-        Tranche::new(
+        Tranche::from_balance(
             "EQ",
-            (senior + mezz) / total * 100.0,
-            100.0,
             TrancheSeniority::Equity,
             Money::new(equity, Currency::USD).expect("valid money fixture"),
             RateSpec::Fixed { rate: 0.0 },
@@ -174,28 +167,13 @@ fn writedown_recorded_under_severe_stress() {
         .map(|run| run.tranches)
         .unwrap();
 
-    // Equity tranche should be written down (first loss)
-    let eq = results.get("EQ").unwrap();
-    assert!(
-        eq.total_writedown.amount() > 0.0,
-        "Equity should have write-downs under 25% CDR: got {}",
-        eq.total_writedown.amount(),
-    );
-
-    // Write-down flows should be recorded
-    assert!(
-        !eq.writedown_flows.is_empty(),
-        "Equity should have write-down flow entries",
-    );
-
-    // Write-down flow sum should match total
-    let wd_sum: f64 = eq.writedown_flows.iter().map(|(_, m)| m.amount()).sum();
-    assert!(
-        (wd_sum - eq.total_writedown.amount()).abs() < 1.0,
-        "Write-down sum ({}) should match total ({})",
-        wd_sum,
-        eq.total_writedown.amount(),
-    );
+    // The full USD 10m equity balance is lost in the terminal sweep
+    // after the six-month recovery tail.
+    let eq = &results["EQ"];
+    let terminal = Date::from_calendar_date(2030, Month::July, 2).unwrap();
+    let par = Money::from((10_000_000_i64, Currency::USD));
+    assert_eq!(eq.writedown_flows, [(terminal, par)]);
+    assert_eq!(eq.total_writedown, par);
 }
 
 #[test]
@@ -214,23 +192,12 @@ fn writedown_respects_subordination_order() {
     let mz = results.get("MZ").unwrap();
     let eq = results.get("EQ").unwrap();
 
-    // Equity write-down percentage >= Mezz percentage >= Senior percentage
-    let eq_wd_pct = eq.total_writedown.amount() / 10_000_000.0;
-    let mz_wd_pct = mz.total_writedown.amount() / 20_000_000.0;
-    let sr_wd_pct = sr.total_writedown.amount() / 70_000_000.0;
-
-    assert!(
-        eq_wd_pct >= mz_wd_pct - 0.001,
-        "Equity write-down pct ({:.1}%) should be >= mezz ({:.1}%)",
-        eq_wd_pct * 100.0,
-        mz_wd_pct * 100.0,
-    );
-    assert!(
-        mz_wd_pct >= sr_wd_pct - 0.001,
-        "Mezz write-down pct ({:.1}%) should be >= senior ({:.1}%)",
-        mz_wd_pct * 100.0,
-        sr_wd_pct * 100.0,
-    );
+    // The first two loss layers are exhausted before senior bears loss.
+    assert_eq!(eq.total_writedown.amount(), 10_000_000.0);
+    assert_eq!(mz.total_writedown.amount(), 20_000_000.0);
+    // Quarterly projection with 25% CDR, 5% CPR, 10% recovery six months
+    // later and principal covering senior coupon shortfalls.
+    assert!((sr.total_writedown.amount() - 33_943_703.493_349_634).abs() < 1e-6);
 }
 
 #[test]
@@ -268,7 +235,7 @@ fn unfunded_equity_principal_is_recognized_below_one_cent() {
     let mut clo = build_clo(0.10, 0.0, 0.40, 6);
     let gap = Money::from_decimal_str("0.001", Currency::USD).unwrap();
     let loan = &mut clo.pool.assets[0];
-    loan.balance = loan.balance.checked_sum_exact([gap.checked_neg()]).unwrap();
+    loan.balance = Money::from_decimal_str("9999999.999", Currency::USD).unwrap();
 
     let results = clo
         .run_simulation(&flat_market(), as_of())
@@ -561,32 +528,18 @@ mod afc_tests {
             .tranche_cashflows("SR", &mkt, closing())
             .unwrap();
 
-        assert!(
-            capped.total_interest.amount() > 0.0,
-            "capped senior should still receive interest"
-        );
-        // The 6% coupon is capped at the 5% pool WAC, so capped interest must be
-        // strictly below uncapped, and meaningfully so (not a rounding artefact).
-        assert!(
-            capped.total_interest.amount() < 0.95 * uncapped.total_interest.amount(),
-            "AFC must reduce senior interest (capped={}, uncapped={})",
-            capped.total_interest.amount(),
-            uncapped.total_interest.amount()
-        );
+        // ACT/360 over 1,096 days on USD 800k at 6% and at the 5% cap.
+        assert!((uncapped.total_interest.amount() - 146_133.333_333_333).abs() < 1e-6);
+        assert!((capped.total_interest.amount() - 121_777.777_777_778).abs() < 1e-6);
     }
 
     #[test]
-    fn no_rules_is_identity() {
-        // A deal with no waterfall_rules must price exactly as before the seam.
-        let mkt = market();
-        let a = (deal(false))
-            .tranche_cashflows("SR", &mkt, closing())
-            .unwrap();
-        let b = (deal(false))
-            .tranche_cashflows("SR", &mkt, closing())
-            .unwrap();
-        assert_eq!(a.total_interest.amount(), b.total_interest.amount());
-        assert_eq!(a.total_principal.amount(), b.total_principal.amount());
+    fn no_rules_pays_full_coupon_and_principal() {
+        let senior = deal(false)
+            .tranche_cashflows("SR", &market(), closing())
+            .expect("senior cashflows");
+        assert!((senior.total_interest.amount() - 146_133.333_333_333).abs() < 1e-6);
+        assert_eq!(senior.total_principal.amount(), 800_000.0);
     }
 
     /// Pool WAC 6%, senior coupon 5.8%: the gross-WAC cap (6%) does not bind, but
@@ -663,13 +616,9 @@ mod afc_tests {
         let net = (net_wac_deal(Some(50.0)))
             .tranche_cashflows("SR", &mkt, closing())
             .unwrap();
-        assert!(
-            net.total_interest.amount() < 0.99 * gross.total_interest.amount(),
-            "a net-WAC fee must lower the cap and reduce senior interest \
-             (net={}, gross={})",
-            net.total_interest.amount(),
-            gross.total_interest.amount()
-        );
+        // ACT/360 over the same term at 5.8% and at the 5.5% net cap.
+        assert!((gross.total_interest.amount() - 141_262.222_222_222).abs() < 1e-6);
+        assert!((net.total_interest.amount() - 133_955.555_555_556).abs() < 1e-6);
     }
 }
 
@@ -781,13 +730,13 @@ mod excess_spread_tests {
         sc
     }
 
-    fn equity_cash(sc: &StructuredCredit) -> f64 {
-        let results = sc
-            .run_simulation(&market(), closing())
-            .map(|run| run.tranches)
-            .unwrap();
-        let eq = results.get("EQ").expect("equity results");
-        eq.total_interest.amount() + eq.total_principal.amount()
+    // Independently projected monthly 30/360 collateral interest and
+    // ACT/360 note coupons at 2% CDR, with 40% same-period recovery.
+    fn assert_equity_totals(
+        equity: &finstack_quant_valuations_structured_credit::structured_credit::TrancheCashflows,
+    ) {
+        assert!((equity.total_interest.amount() - 112_853.830_883_688).abs() < 1e-6);
+        assert!((equity.total_principal.amount() - 164_715.20).abs() < 1e-6);
     }
 
     #[test]
@@ -803,31 +752,32 @@ mod excess_spread_tests {
         .run_simulation(&market(), closing())
         .map(|run| run.tranches)
         .unwrap();
-        let first = base["EQ"].interest_flows[0].0;
-        let paid_at = |result: &finstack_quant_valuations_structured_credit::structured_credit::TrancheCashflows| result.interest_flows.iter()
-            .filter(|(date, _)| *date == first).map(|(_, cash)| cash.amount()).sum::<f64>();
-        assert!(paid_at(&trapped["EQ"]) < paid_at(&base["EQ"]));
-        // The senior retires in full. All retained interest ultimately belongs
-        // to equity, including cash held while the loss trigger remains breached.
+        let first = Date::from_calendar_date(2024, Month::February, 1).unwrap();
+        assert_eq!(base["EQ"].interest_flows[0].0, first);
+        assert!((base["EQ"].interest_flows[0].1.amount() - 3_216.615_080_38).abs() < 1e-6);
+        for (_, cash) in trapped["EQ"]
+            .interest_flows
+            .iter()
+            .filter(|(date, _)| *date == first)
+        {
+            assert!(cash.amount().abs() < 1e-6);
+        }
         assert!((trapped["SR"].total_principal.amount() - 800_000.0).abs() < 1e-6);
-        let total = |result: &finstack_quant_valuations_structured_credit::structured_credit::TrancheCashflows| result.total_interest.amount() + result.total_principal.amount();
-        assert!((total(&trapped["EQ"]) - total(&base["EQ"])).abs() < 1e-6);
+        assert_equity_totals(&base["EQ"]);
+        assert_equity_totals(&trapped["EQ"]);
     }
 
     #[test]
     fn terminal_trap_releases_surplus_after_senior_is_repaid() {
-        let trapped = equity_cash(&deal(Some(ExcessSpreadSpec {
-            target_balance: Money::new(20_000.0, Currency::USD).unwrap(),
-            trap_loss_decimal: Some(0.01),
-        })));
-        let released = equity_cash(&deal(Some(ExcessSpreadSpec {
-            target_balance: Money::new(20_000.0, Currency::USD).unwrap(),
-            trap_loss_decimal: None,
-        })));
-        assert!(
-            (released - trapped).abs() < 1e-6,
-            "a fully retired senior cannot extinguish residual capital or interest"
-        );
+        for trap_loss_decimal in [Some(0.01), None] {
+            let equity = deal(Some(ExcessSpreadSpec {
+                target_balance: Money::new(20_000.0, Currency::USD).unwrap(),
+                trap_loss_decimal,
+            }))
+            .tranche_cashflows("EQ", &market(), closing())
+            .expect("equity cashflows");
+            assert_equity_totals(&equity);
+        }
     }
 
     /// Rising-rate market: a SOFR-3M forward climbing from 2% to 10% over the
@@ -1007,30 +957,22 @@ mod excess_spread_tests {
         let sr_base = base.get("SR").expect("SR results");
         let sr_with = with_acct.get("SR").expect("SR results");
 
-        // Sanity: without the account the senior runs an interest shortfall.
-        //
-        // SR is not `pik_enabled`, so its shortfall is DEFERRED, not
-        // capitalized — it is reported in `total_deferred`. This test read
-        // `total_pik`, which is now correctly zero for a non-PIK tranche.
-        assert!(
-            sr_base.total_deferred.amount() > 1.0,
-            "test setup must produce a senior interest shortfall (got deferred={})",
-            sr_base.total_deferred.amount()
+        // Offline monthly ACT/360 schedule using the supplied SOFR-3M
+        // factors and 100 bp spread. The first shortfall is on June 2,
+        // 2025. With reserves, the first deferral is on December 1, 2026
+        // and all USD 180,000 of collateral interest reaches the senior.
+        assert_eq!(
+            sr_base.deferred_flows[0].0,
+            Date::from_calendar_date(2025, Month::June, 2).unwrap()
         );
-        // The account draws to cover part of that shortfall: more senior interest
-        // is paid, and less is deferred, than without the account.
-        assert!(
-            sr_with.total_interest.amount() > sr_base.total_interest.amount() + 1.0,
-            "spread account must cover senior interest shortfalls (with={}, base={})",
-            sr_with.total_interest.amount(),
-            sr_base.total_interest.amount()
+        assert_eq!(
+            sr_with.deferred_flows[0].0,
+            Date::from_calendar_date(2026, Month::December, 1).unwrap()
         );
-        assert!(
-            sr_with.total_deferred.amount() < sr_base.total_deferred.amount() - 1.0,
-            "covered shortfall must reduce deferred interest (with={}, base={})",
-            sr_with.total_deferred.amount(),
-            sr_base.total_deferred.amount()
-        );
+        assert!((sr_base.total_interest.amount() - 156_138.185_903_151).abs() < 1e-6);
+        assert!((sr_base.total_deferred.amount() - 96_171.834_375_365).abs() < 1e-6);
+        assert!((sr_with.total_interest.amount() - 180_000.0).abs() < 1e-6);
+        assert!((sr_with.total_deferred.amount() - 3_575.295_990_712).abs() < 1e-6);
     }
 }
 
@@ -1058,10 +1000,6 @@ mod step_down_tests {
 
     fn step_date() -> Date {
         Date::from_calendar_date(2025, Month::January, 1).unwrap() // closing + 1y
-    }
-
-    fn cutoff() -> Date {
-        Date::from_calendar_date(2026, Month::July, 1).unwrap() // mid-deal
     }
 
     fn maturity() -> Date {
@@ -1159,17 +1097,22 @@ mod step_down_tests {
     }
 
     /// Principal paid to the subordinate tranche before `cutoff`.
-    fn sub_principal_before(sc: &StructuredCredit, cutoff: Date) -> f64 {
-        let results = sc
-            .run_simulation(&market(), closing())
-            .map(|run| run.tranches)
-            .unwrap();
-        let sub = results.get("SUB").expect("SUB results");
-        sub.principal_flows
-            .iter()
-            .filter(|(d, _)| *d < cutoff)
-            .map(|(_, m)| m.amount())
-            .sum()
+    // First pro-rata payment from a monthly 20% CPR schedule after eleven
+    // sequential payments. The waterfall allocates in USD cents.
+    fn assert_first_sub_payment(sc: &StructuredCredit, date: Date, amount: f64) {
+        let sub = sc
+            .tranche_cashflows("SUB", &market(), closing())
+            .expect("sub cashflows");
+        assert_eq!(sub.principal_flows[0].0, date);
+        assert!((sub.principal_flows[0].1.amount() - amount).abs() < 1e-6);
+    }
+
+    fn first_step_payment() -> Date {
+        Date::from_calendar_date(2025, Month::January, 2).unwrap()
+    }
+
+    fn final_payment() -> Date {
+        Date::from_calendar_date(2029, Month::January, 2).unwrap()
     }
 
     #[test]
@@ -1185,13 +1128,8 @@ mod step_down_tests {
             0.0,
         );
         let sequential = deal(None, 0.0);
-        let sub_with = sub_principal_before(&with_sd, cutoff());
-        let sub_seq = sub_principal_before(&sequential, cutoff());
-        assert!(
-            sub_with > sub_seq + 1.0,
-            "step-down (pro-rata) must pay the sub principal earlier than sequential \
-             (with={sub_with}, sequential={sub_seq})"
-        );
+        assert_first_sub_payment(&with_sd, first_step_payment(), 4_200.02);
+        assert_first_sub_payment(&sequential, final_payment(), 200_000.0);
     }
 
     #[test]
@@ -1213,13 +1151,8 @@ mod step_down_tests {
             }),
             0.02,
         );
-        let sub_pass = sub_principal_before(&passing, cutoff());
-        let sub_breach = sub_principal_before(&breached, cutoff());
-        assert!(
-            sub_pass > sub_breach + 1.0,
-            "a breached step-down trigger must keep principal sequential, paying the \
-             sub less early (passing={sub_pass}, breached={sub_breach})"
-        );
+        assert_first_sub_payment(&passing, first_step_payment(), 4_296.06);
+        assert_first_sub_payment(&breached, final_payment(), 200_000.0);
     }
 
     #[test]
@@ -1242,13 +1175,8 @@ mod step_down_tests {
             }),
             0.0,
         );
-        let sub_pass = sub_principal_before(&passing, cutoff());
-        let sub_block = sub_principal_before(&blocked, cutoff());
-        assert!(
-            sub_pass > sub_block + 1.0,
-            "a passing OC-ratio trigger must step down (pro-rata, sub paid earlier) \
-             while an unreachable one stays sequential (passing={sub_pass}, blocked={sub_block})"
-        );
+        assert_first_sub_payment(&passing, first_step_payment(), 4_200.02);
+        assert_first_sub_payment(&blocked, final_payment(), 200_000.0);
     }
 
     #[test]
@@ -1270,13 +1198,8 @@ mod step_down_tests {
             }),
             0.0,
         );
-        let sub_pass = sub_principal_before(&passing, cutoff());
-        let sub_block = sub_principal_before(&blocked, cutoff());
-        assert!(
-            sub_pass > sub_block + 1.0,
-            "a passing credit-enhancement trigger must step down while an unreachable \
-             one stays sequential (passing={sub_pass}, blocked={sub_block})"
-        );
+        assert_first_sub_payment(&passing, first_step_payment(), 4_200.02);
+        assert_first_sub_payment(&blocked, final_payment(), 200_000.0);
     }
 
     #[test]
@@ -1295,13 +1218,8 @@ mod step_down_tests {
             0.0,
         );
         let sequential = deal(None, 0.0);
-        let sub_gated = sub_principal_before(&one_unreachable, cutoff());
-        let sub_seq = sub_principal_before(&sequential, cutoff());
-        assert!(
-            (sub_gated - sub_seq).abs() < 1.0,
-            "one failing trigger must block the step-down entirely \
-             (gated={sub_gated}, sequential={sub_seq})"
-        );
+        assert_first_sub_payment(&one_unreachable, final_payment(), 200_000.0);
+        assert_first_sub_payment(&sequential, final_payment(), 200_000.0);
     }
 }
 
@@ -1326,10 +1244,6 @@ mod shifting_interest_tests {
 
     fn closing() -> Date {
         Date::from_calendar_date(2024, Month::January, 1).unwrap()
-    }
-
-    fn release_date() -> Date {
-        Date::from_calendar_date(2026, Month::January, 1).unwrap() // closing + 24 months
     }
 
     fn maturity() -> Date {
@@ -1424,19 +1338,6 @@ mod shifting_interest_tests {
         sc
     }
 
-    fn sub_principal(sc: &StructuredCredit, before: bool, cutoff: Date) -> f64 {
-        let results = sc
-            .run_simulation(&market(), closing())
-            .map(|run| run.tranches)
-            .unwrap();
-        let sub = results.get("SUB").expect("SUB results");
-        sub.principal_flows
-            .iter()
-            .filter(|(d, _)| if before { *d < cutoff } else { *d >= cutoff })
-            .map(|(_, m)| m.amount())
-            .sum()
-    }
-
     #[test]
     fn shifting_interest_locks_out_sub_then_releases() {
         // 100% senior share for the first 24 months (full lockout), then 50%.
@@ -1453,16 +1354,16 @@ mod shifting_interest_tests {
                 },
             ],
         )));
-        let before = sub_principal(&sc, true, release_date());
-        let after = sub_principal(&sc, false, release_date());
-        assert!(
-            before < 1.0,
-            "sub must be locked out of principal before the shift date (before={before})"
+        let sub = sc
+            .tranche_cashflows("SUB", &market(), closing())
+            .expect("sub cashflows");
+        // The January 2026 payment is NYSE-adjusted. USD 2,176.10 is the
+        // subordinate pro-rata share of the released prepayments.
+        assert_eq!(
+            sub.principal_flows[0].0,
+            Date::from_calendar_date(2026, Month::January, 2).unwrap()
         );
-        assert!(
-            after > 1.0,
-            "sub must receive principal once the senior share steps down (after={after})"
-        );
+        assert!((sub.principal_flows[0].1.amount() - 2_176.10).abs() < 1e-6);
     }
 
     /// Deal backed by an *amortizing* (level-pay) mortgage, so the pool throws
@@ -1563,19 +1464,6 @@ mod shifting_interest_tests {
         sc
     }
 
-    fn sub_principal_amortizing(sc: &StructuredCredit, before: Date) -> f64 {
-        let results = sc
-            .run_simulation(&market(), closing())
-            .map(|run| run.tranches)
-            .unwrap();
-        let sub = results.get("SUB").expect("SUB results");
-        sub.principal_flows
-            .iter()
-            .filter(|(d, _)| *d < before)
-            .map(|(_, m)| m.amount())
-            .sum()
-    }
-
     #[test]
     fn scheduled_principal_paid_pro_rata_during_lockout() {
         // Full senior lockout (100% senior share) over the whole window. The
@@ -1589,12 +1477,16 @@ mod shifting_interest_tests {
                 senior_decimal: 1.0,
             }],
         )));
-        let sub_scheduled = sub_principal_amortizing(&locked, release_date());
-        assert!(
-            sub_scheduled > 5_000.0,
-            "the sub must receive its pro-rata share of scheduled principal even \
-             under a full senior lockout (got {sub_scheduled})"
+        let sub = locked
+            .tranche_cashflows("SUB", &market(), closing())
+            .expect("sub cashflows");
+        // USD 200k of the USD 900k rated stack on a 60-month 6% mortgage.
+        assert_eq!(
+            sub.principal_flows[0].0,
+            Date::from_calendar_date(2024, Month::February, 1).unwrap()
         );
+        assert!((sub.principal_flows[0].1.amount() - 3_185.07).abs() < 1e-6);
+        assert!((sub.principal_flows[1].1.amount() - 3_207.79).abs() < 1e-6);
     }
 
     /// Senior + two subordinate tranches (200k and 100k) under shifting interest.
@@ -1682,33 +1574,20 @@ mod shifting_interest_tests {
 
     #[test]
     fn subordinate_split_is_pro_rata_by_balance() {
-        // The non-senior principal share (1 − 0.4 = 0.6) must be split pro-rata
-        // by current balance: the 200k SUBA should receive meaningfully more than
-        // the 100k SUBB (≈2:1), not an equal split.
-        let sc = two_sub_deal();
-        let results = sc
+        // First monthly prepayment at 20% CPR, 60% released pro rata
+        // across the rated notes. Each subordinate receives its own share.
+        let run = two_sub_deal()
             .run_simulation(&market(), closing())
-            .map(|run| run.tranches)
-            .unwrap();
-        let suba: f64 = results
-            .get("SUBA")
-            .expect("SUBA")
-            .principal_flows
-            .iter()
-            .map(|(_, m)| m.amount())
-            .sum();
-        let subb: f64 = results
-            .get("SUBB")
-            .expect("SUBB")
-            .principal_flows
-            .iter()
-            .map(|(_, m)| m.amount())
-            .sum();
-        assert!(
-            suba > 1.5 * subb,
-            "the larger subordinate must receive principal pro-rata to its balance \
-             (SUBA={suba}, SUBB={subb})"
-        );
+            .expect("simulation");
+        let first = Date::from_calendar_date(2024, Month::February, 1).unwrap();
+        for (id, first_amount, principal) in
+            [("SUBA", 2_456.46, 200_000.0), ("SUBB", 1_228.23, 100_000.0)]
+        {
+            let sub = &run.tranches[id];
+            assert_eq!(sub.principal_flows[0].0, first);
+            assert!((sub.principal_flows[0].1.amount() - first_amount).abs() < 1e-6);
+            assert!((sub.total_principal.amount() - principal).abs() < 1e-6);
+        }
     }
 }
 
@@ -1737,10 +1616,6 @@ mod early_amortization_tests {
 
     fn revolving_end() -> Date {
         Date::from_calendar_date(2028, Month::January, 1).unwrap() // 4y revolving
-    }
-
-    fn cutoff() -> Date {
-        Date::from_calendar_date(2026, Month::January, 1).unwrap() // year 2, well inside revolving
     }
 
     fn maturity() -> Date {
@@ -1837,19 +1712,6 @@ mod early_amortization_tests {
         sc
     }
 
-    fn senior_principal_before(sc: &StructuredCredit, cutoff: Date) -> f64 {
-        let results = sc
-            .run_simulation(&market(), closing())
-            .map(|run| run.tranches)
-            .unwrap();
-        let sr = results.get("SR").expect("SR results");
-        sr.principal_flows
-            .iter()
-            .filter(|(d, _)| *d < cutoff)
-            .map(|(_, m)| m.amount())
-            .sum()
-    }
-
     #[test]
     fn early_amortization_starts_paydown_before_revolving_end() {
         // Same CDR; only the early-am threshold differs. The low threshold is
@@ -1858,13 +1720,26 @@ mod early_amortization_tests {
         // revolving (senior held flat) until the scheduled revolving end.
         let breaching = deal(Some(0.02), 0.10);
         let revolving = deal(Some(0.50), 0.10);
-        let sr_breaching = senior_principal_before(&breaching, cutoff());
-        let sr_revolving = senior_principal_before(&revolving, cutoff());
-        assert!(
-            sr_breaching > sr_revolving + 1.0,
-            "early amortization must pay senior principal before the revolving end \
-             (breaching={sr_breaching}, revolving={sr_revolving})"
-        );
+        // Monthly roll-forward at 10% CDR and 20% CPR. Reinvestment
+        // uses the preceding month's recovery plus current prepayments.
+        for (sc, date, amount) in [
+            (
+                breaching,
+                Date::from_calendar_date(2024, Month::May, 1).unwrap(),
+                24_792.252_282_583,
+            ),
+            (
+                revolving,
+                Date::from_calendar_date(2028, Month::January, 3).unwrap(),
+                19_686.988_341_619,
+            ),
+        ] {
+            let senior = sc
+                .tranche_cashflows("SR", &market(), closing())
+                .expect("senior cashflows");
+            assert_eq!(senior.principal_flows[0].0, date);
+            assert!((senior.principal_flows[0].1.amount() - amount).abs() < 1e-6);
+        }
     }
 }
 
@@ -1982,15 +1857,6 @@ mod controlled_accumulation_tests {
             .principal_flows
     }
 
-    /// Senior principal paid in the half-open window `[lo, hi)`.
-    fn senior_principal_between(flows: &[(Date, Money)], lo: Date, hi: Date) -> f64 {
-        flows
-            .iter()
-            .filter(|(d, _)| *d >= lo && *d < hi)
-            .map(|(_, m)| m.amount())
-            .sum()
-    }
-
     #[test]
     fn accumulation_holds_senior_flat_until_bullet() {
         // CDR 0. During accumulation the senior receives no principal (it is held
@@ -2002,20 +1868,18 @@ mod controlled_accumulation_tests {
         }));
         let controlled_flows = senior_principal_flows(&accum);
         let plain_flows = senior_principal_flows(&deal(None));
-        let sp_accum = senior_principal_between(&controlled_flows, closing(), bullet());
-        let sp_plain = senior_principal_between(&plain_flows, closing(), bullet());
-        assert!(
-            sp_accum < 1.0 && sp_accum < sp_plain - 1.0,
-            "accumulation must hold the senior flat until the bullet \
-             (accum={sp_accum}, plain={sp_plain})"
+        // At 20% CPR on USD 1m the first month returns USD 18,423.47.
+        // Three years of accumulated principal total USD 488,000.
+        assert_eq!(
+            plain_flows[0].0,
+            Date::from_calendar_date(2024, Month::February, 1).unwrap()
         );
-
-        let sp_bullet = senior_principal_between(&controlled_flows, bullet(), maturity());
-        assert!(
-            sp_bullet > 300_000.0,
-            "the bullet must release the accumulated principal to the senior \
-             (got {sp_bullet})"
+        assert!((plain_flows[0].1.amount() - 18_423.470_126_248).abs() < 1e-6);
+        assert_eq!(
+            controlled_flows[0].0,
+            Date::from_calendar_date(2027, Month::January, 4).unwrap()
         );
+        assert!((controlled_flows[0].1.amount() - 488_000.0).abs() < 1e-6);
     }
 
     /// N2 — accumulated principal must count toward the OC numerator.
@@ -2045,15 +1909,12 @@ mod controlled_accumulation_tests {
             1.02,
         )];
 
-        let senior_paid =
-            senior_principal_between(&senior_principal_flows(&accum), closing(), bullet());
-        assert!(
-            senior_paid < 1.0,
-            "with accumulated principal counted, OC stays above a 1.02 trigger \
-             and the lockout holds the senior flat; the senior received \
-             {senior_paid:.2}, which means a spurious breach diverted cash and \
-             broke the lockout (N2)"
+        let flows = senior_principal_flows(&accum);
+        assert_eq!(
+            flows[0].0,
+            Date::from_calendar_date(2027, Month::January, 4).unwrap()
         );
+        assert!((flows[0].1.amount() - 488_000.0).abs() < 1e-6);
     }
 
     /// N3 — early amortization must RELEASE the already-accumulated balance,
@@ -2079,12 +1940,14 @@ mod controlled_accumulation_tests {
                 start: closing(),
                 bullet_date: bullet(),
             }));
-            if let Some(rules) = sc.waterfall_rules.as_mut() {
-                rules.early_amortization = Some(EarlyAmortizationSpec {
-                    max_cumulative_loss: Some(max_loss),
-                    min_excess_spread_3m: None,
-                });
-            }
+            let rules = sc
+                .waterfall_rules
+                .as_mut()
+                .expect("controlled accumulation");
+            rules.early_amortization = Some(EarlyAmortizationSpec {
+                max_cumulative_loss: Some(max_loss),
+                min_excess_spread_3m: None,
+            });
             sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.03);
             sc
         };
@@ -2098,26 +1961,22 @@ mod controlled_accumulation_tests {
         // Principal-weighted average time to the senior. Stranding the
         // accumulated balance until the terminal sweep pushes this OUT; early
         // amortization is supposed to pull it IN.
-        let senior_principal_wal = |sc: &StructuredCredit| -> f64 {
-            let (mut weighted, mut total) = (0.0_f64, 0.0_f64);
-            for (date, amount) in senior_principal_flows(sc) {
-                let years = (date - closing()).whole_days() as f64 / 365.0;
-                weighted += years * amount.amount();
-                total += amount.amount();
-            }
-            if total > 0.0 { weighted / total } else { 0.0 }
+        let senior_principal_wal = |sc: &StructuredCredit| {
+            let senior = sc
+                .tranche_cashflows("SR", &market(), closing())
+                .expect("senior cashflows");
+            finstack_quant_valuations_structured_credit::structured_credit::calculate_tranche_wal(
+                &senior,
+                closing(),
+            )
+            .expect("senior WAL")
         };
 
-        let wal_breaching = senior_principal_wal(&breaching);
-        let wal_control = senior_principal_wal(&never_breaching);
-
-        assert!(
-            wal_breaching < wal_control,
-            "early amortization must return senior principal EARLIER than a \
-             deal that keeps accumulating: WAL {wal_breaching:.4}y breaching vs \
-             {wal_control:.4}y control. A breaching deal that is no faster means \
-             the accumulated balance is stranded until the terminal sweep (N3)."
-        );
+        // ACT/365F from 2024-01-01. The independently projected schedule
+        // releases USD 252,861.02 in May 2025 on breach, or USD 468,617.09
+        // in January 2027 in the control. Both retire USD 800k by final.
+        assert!((senior_principal_wal(&breaching) - 2.954_959_585_249_368).abs() < 1e-12);
+        assert!((senior_principal_wal(&never_breaching) - 3.776_028_680_737_539_5).abs() < 1e-12);
     }
 
     #[test]
@@ -2131,12 +1990,11 @@ mod controlled_accumulation_tests {
             start: closing(),
             bullet_date: late_bullet,
         }));
-        let sr_principal =
-            senior_principal_between(&senior_principal_flows(&accum), closing(), late_bullet);
-        assert!(
-            sr_principal > 300_000.0,
-            "accumulated principal must be released to the senior by deal end, \
-             not stranded in the funding account (got {sr_principal})"
+        let flows = senior_principal_flows(&accum);
+        let terminal = Date::from_calendar_date(2030, Month::January, 2).unwrap();
+        assert_eq!(
+            flows,
+            [(terminal, Money::from((800_000_i64, Currency::USD)))]
         );
     }
 }

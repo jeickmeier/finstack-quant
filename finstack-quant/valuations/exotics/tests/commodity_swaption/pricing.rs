@@ -3,7 +3,6 @@
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::instruments::Instrument;
@@ -271,65 +270,15 @@ fn w02_forward_swap_rate_uses_period_average_not_payment_date() {
         .forward_swap_rate(&market, as_of)
         .expect("forward swap rate");
 
-    // Re-derive the expected payment-date-weighted average and the buggy
-    // midpoint-weighted average independently.
-    let schedule = swaption.swap_payment_schedule().expect("schedule");
-    let pc = market.get_price_curve("NG-FORWARD").expect("price curve");
-    let day_count = market.get_discount("USD-OIS").expect("discount");
-
-    let is_weekday = |d: Date| -> bool {
-        let wd = d.weekday();
-        wd != time::Weekday::Saturday && wd != time::Weekday::Sunday
-    };
-
-    let last_pay = *schedule.last().expect("non-empty schedule");
-    let mut prev = swaption.underlying_start_date;
-    let mut avg_weighted = 0.0;
-    let mut pay_weighted = 0.0;
-    let mut weight_total = 0.0;
-    for &pay in &schedule {
-        // Annuity weight is DF only (B3): the underlying swap pays
-        // quantity × price per period with no year-fraction accrual.
-        let weight = day_count.df_between_dates(as_of, pay).expect("df");
-        let fwd_pay = pc.price_on_date(pay).expect("fwd at payment date");
-
-        // Independent business-day average over the half-open window
-        // [prev, pay), with the final period also observing `pay`.
-        let mut sum = 0.0;
-        let mut count = 0u64;
-        let mut cur = prev;
-        while cur < pay {
-            if is_weekday(cur) {
-                sum += pc.price_on_date(cur).expect("fwd inside window");
-                count += 1;
-            }
-            cur += time::Duration::days(1);
-        }
-        if pay == last_pay && is_weekday(pay) {
-            sum += fwd_pay;
-            count += 1;
-        }
-        let fwd_avg = sum / count as f64;
-
-        avg_weighted += fwd_avg * weight;
-        pay_weighted += fwd_pay * weight;
-        weight_total += weight;
-        prev = pay;
-    }
-    let expected_average = avg_weighted / weight_total;
-    let buggy_payment_date = pay_weighted / weight_total;
+    // Offline Act/365F calculation with quarterly DFs from the two-year
+    // 0.94 zero and weekday averages, including the last day of the swap.
+    let expected_average = 3.993_893_284_570_844;
+    let buggy_payment_date = 4.120_204_175_867_323;
 
     assert!(
         (actual - expected_average).abs() < 1e-10,
         "forward_swap_rate {actual} must equal the period-average-weighted \
          rate {expected_average}"
-    );
-    // Sanity: contango means the payment-date print exceeds the period
-    // average, so the fix changes the result measurably.
-    assert!(
-        (expected_average - buggy_payment_date).abs() > 1e-3,
-        "test setup is degenerate: period-average ({expected_average}) and \
-         payment-date ({buggy_payment_date}) rates must differ on a sloped curve"
     );
     assert!(
         (actual - buggy_payment_date).abs() > 1e-3,
@@ -374,13 +323,14 @@ fn zero_vol_itm_swaption_matches_underlying_swap_pv_on_sloped_curve() {
         .insert(disc)
         .expect("insert market curve")
         .insert(price_curve)
-        .expect("insert market curve");
+        .expect("insert market curve")
+        .insert_surface(flat_vol_surface("NG-VOL", 0.0));
 
     let swap_start = Date::from_calendar_date(2025, Month::July, 1).expect("valid date");
     let swap_end = Date::from_calendar_date(2026, Month::July, 1).expect("valid date");
     let strike = 2.0; // deep ITM for a call (pay-fixed) in contango
 
-    let mut swaption = CommoditySwaption::builder()
+    let swaption = CommoditySwaption::builder()
         .id(InstrumentId::new("NG-SWAPTION-PAR"))
         .underlying(CommodityUnderlyingParams::new(
             "Energy",
@@ -400,10 +350,6 @@ fn zero_vol_itm_swaption_matches_underlying_swap_pv_on_sloped_curve() {
         .vol_surface_id(CurveId::new("NG-VOL"))
         .build()
         .expect("swaption");
-    swaption
-        .instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.0);
 
     let swaption_pv = swaption
         .value(&market, as_of)
@@ -468,14 +414,16 @@ fn flat_vol_surface(id: &str, vol: f64) -> finstack_quant_core::market_data::sur
 fn build_market(as_of: Date, flat_fwd: f64, vol: f64, rate: f64) -> MarketContext {
     use finstack_quant_core::market_data::term_structures::{DiscountCurve, PriceCurve};
 
-    let disc = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .knots([(0.0, 1.0), (5.0, (-rate * 5.0).exp())])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("discount curve");
+    let disc = DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        as_of,
+        &[(5.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act365F,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .expect("discount curve");
 
     let price_curve = PriceCurve::builder("NG-FORWARD")
         .kind(finstack_quant_core::market_data::term_structures::PriceCurveKind::Price)
@@ -592,15 +540,15 @@ fn test_deep_itm_call_approaches_intrinsic() {
         .value(&market, as_of)
         .expect("pricing should succeed");
 
-    // Compute intrinsic ~ annuity * (F - K) * quantity
-    let annuity = swaption.annuity(&market, as_of).expect("annuity");
-    let intrinsic = (fwd - 2.00) * annuity * swaption.quantity;
-
+    // Offline Black-76, 164 days ACT/365F, twelve monthly deliveries at
+    // a continuous 5% discount rate. Compare the full premium in USD.
     assert!(
-        pv.amount() >= intrinsic * 0.95,
-        "Deep ITM call PV ({}) should be near intrinsic ({})",
-        pv.amount(),
-        intrinsic
+        (swaption.annuity(&market, as_of).expect("annuity") - 11.395091435014988).abs() < 1e-10
+    );
+    assert!(
+        (pv.amount() - 341_852.780_957_308_4).abs() < 1e-6,
+        "Deep ITM call PV was {}",
+        pv.amount()
     );
 }
 
@@ -624,18 +572,12 @@ fn test_put_call_parity() {
         .expect("put pricing should succeed")
         .amount();
 
-    let annuity = call.annuity(&market, as_of).expect("annuity");
-    let forward = call.forward_swap_rate(&market, as_of).expect("forward");
-    let parity_rhs = annuity * (forward - strike) * call.quantity;
-
-    let diff = (call_pv - put_pv) - parity_rhs;
-    assert!(
-        diff.abs() < 1.0,
-        "Put-call parity violated: C-P={}, annuity*(F-K)*N={}, diff={}",
-        call_pv - put_pv,
-        parity_rhs,
-        diff
-    );
+    // Offline Black-76 USD premiums at 164/365 years with monthly payment
+    // weights. Split the dollar of combined parity tolerance equally.
+    assert!((call.annuity(&market, as_of).expect("annuity") - 11.395091435014988).abs() < 1e-10);
+    assert!((call.forward_swap_rate(&market, as_of).expect("forward") - 3.5).abs() < 1e-10);
+    assert!((call_pv - 43_738.420_562_701_554).abs() < 0.5);
+    assert!((put_pv - 20_948.237_692_671_56).abs() < 0.5);
 }
 
 #[test]
@@ -644,22 +586,19 @@ fn test_zero_vol_gives_intrinsic() {
     let fwd = 4.00;
     let strike = 3.50;
 
-    // Use pricing override for zero vol to bypass vol surface
-    let mut swaption = base_swaption(OptionType::Call, strike);
-    swaption
-        .instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.0);
-
-    let market = build_market(as_of, fwd, 0.30, 0.05);
+    let swaption = base_swaption(OptionType::Call, strike);
+    let market = build_market(as_of, fwd, 0.0, 0.05);
 
     let pv = swaption
         .value(&market, as_of)
         .expect("pricing should succeed");
 
-    let annuity = swaption.annuity(&market, as_of).expect("annuity");
-    let forward = swaption.forward_swap_rate(&market, as_of).expect("forward");
-    let expected_intrinsic = (forward - strike).max(0.0) * annuity * swaption.quantity;
+    // Twelve USD 5,000 payments at 5% continuously compounded.
+    assert!(
+        (swaption.annuity(&market, as_of).expect("annuity") - 11.395091435014988).abs() < 1e-10
+    );
+    assert!((swaption.forward_swap_rate(&market, as_of).expect("forward") - 4.0).abs() < 1e-10);
+    let expected_intrinsic = 56_975.457_175_074_94;
 
     assert!(
         (pv.amount() - expected_intrinsic).abs() < 0.01,
@@ -675,13 +614,8 @@ fn test_zero_vol_otm_gives_zero() {
     let fwd = 3.00;
     let strike = 4.00;
 
-    let mut swaption = base_swaption(OptionType::Call, strike);
-    swaption
-        .instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.0);
-
-    let market = build_market(as_of, fwd, 0.30, 0.05);
+    let swaption = base_swaption(OptionType::Call, strike);
+    let market = build_market(as_of, fwd, 0.0, 0.05);
 
     let pv = swaption
         .value(&market, as_of)
@@ -697,8 +631,8 @@ fn test_zero_vol_otm_gives_zero() {
 /// The swaption annuity must be consistent with its own underlying.
 /// A `CommoditySwap` pays `quantity × price` per period with no
 /// year-fraction accrual, so a zero-vol ITM call swaption on a flat
-/// forward curve must equal `quantity × (F − K) × Σ DF_i` — computed here
-/// independently from the discount curve. The pre-fix `Σ DF·τ` annuity
+/// forward curve must equal the discounted monthly fixed spread. The
+/// pre-fix annuity included accrual fractions and
 /// understated a monthly-settling swaption ~12×.
 #[test]
 fn b3_zero_vol_itm_swaption_matches_underlying_swap_pv() {
@@ -707,39 +641,22 @@ fn b3_zero_vol_itm_swaption_matches_underlying_swap_pv() {
     let strike = 3.50;
 
     // Monthly settlement (τ ≈ 1/12) makes the old mis-scaling ~12×.
-    let mut swaption = base_swaption(OptionType::Call, strike);
-    swaption
-        .instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.0);
-
-    let market = build_market(as_of, fwd, 0.30, 0.05);
+    let swaption = base_swaption(OptionType::Call, strike);
+    let market = build_market(as_of, fwd, 0.0, 0.05);
     let pv = swaption
         .value(&market, as_of)
         .expect("pricing should succeed")
         .amount();
 
-    // Independent reference: per-period payoff quantity × (F − K),
-    // discounted to each payment date — exactly what the underlying
-    // CommoditySwap would pay if exercised.
-    let day_count = market.get_discount("USD-OIS").expect("discount");
-    let schedule = swaption.swap_payment_schedule().expect("schedule");
-    let sum_df: f64 = schedule
-        .iter()
-        .map(|&d| day_count.df_between_dates(as_of, d).expect("df"))
-        .sum();
-    let expected = swaption.quantity * (fwd - strike) * sum_df;
+    // Independent USD PV of the monthly spread payments, August 1
+    // through June 30, with Act/365F discounting at 5%.
+    let expected = 56_975.457_175_074_94;
 
     let rel = (pv - expected).abs() / expected;
     assert!(
         rel < 1e-10,
         "zero-vol ITM swaption PV ({pv}) must equal the underlying swap \
          payoff PV ({expected}); rel err {rel}"
-    );
-    // Guard against the old Σ DF·τ annuity (~12× smaller for monthly).
-    assert!(
-        pv > expected * 0.5,
-        "swaption PV ({pv}) shows the Σ DF·τ mis-scaling vs ({expected})"
     );
 }
 

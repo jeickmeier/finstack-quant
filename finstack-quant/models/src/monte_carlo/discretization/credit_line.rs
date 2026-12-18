@@ -451,13 +451,8 @@ mod tests {
         // Path time 0.1 maps to curve time 0.3; the half-year step crosses 0.4 and 0.7.
         disc.step(&process, 0.1, 0.5, &mut x, &[0.0; 3], &mut work)
             .expect("valid simulation step");
-        let weighted_segment = |level: f64, start: f64, end: f64| {
-            level * ((-kappa * (0.8 - end)).exp() - (-kappa * (0.8 - start)).exp())
-        };
-        let expected = 0.015 * (-kappa * 0.5).exp()
-            + weighted_segment(0.02, 0.3, 0.4)
-            + weighted_segment(0.04, 0.4, 0.7)
-            + weighted_segment(0.03, 0.7, 0.8);
+        // Piecewise OU transition from 0.3 to 0.8, Decimal 60-digit precision.
+        let expected = 0.020684822921351407;
         assert!(
             (x[1] - expected).abs() < 1e-14,
             "actual={} expected={expected}",
@@ -508,7 +503,6 @@ mod tests {
         let process = CreditLineProcess::new(params);
         let disc = CreditLineDiscretization::from_process(&process).unwrap();
         let mut state = [0.6, 0.05, 0.015];
-        let mut expected = state;
         disc.step(
             &process,
             0.0,
@@ -518,13 +512,13 @@ mod tests {
             &mut [0.0; 3],
         )
         .unwrap();
-        // The first two independent shocks generate all three factor moves.
-        let second = -0.15 - 0.2 * 3.0_f64.sqrt();
-        let shocks = [0.3, second, -0.3 - second];
-        CreditLineDiscretization::new(None)
-            .unwrap()
-            .step(&process, 0.0, 0.1, &mut expected, &shocks, &mut [])
-            .unwrap();
+        // Rank-two Gaussian loading at rho=-.5. Exact OU transitions
+        // (Decimal) and Andersen's quadratic CIR branch (Python math).
+        let expected = [
+            0.6092545299052754,
+            0.04843802956379041,
+            0.015464886320940235,
+        ];
         for (actual, expected) in state.into_iter().zip(expected) {
             assert!((actual - expected).abs() < 1e-14);
         }
@@ -552,13 +546,13 @@ mod tests {
             .expect("valid simulation step");
 
         // Utilization should drift toward mean
-        assert!(x[0] > 0.5 && x[0] < 0.6);
+        assert!((x[0] - 0.5004987520807318).abs() < 1e-14);
 
         // Fixed rate should stay constant
         assert_eq!(x[1], 0.05);
 
         // Credit spread should drift toward mean
-        assert!(x[2] > 0.015 && x[2] < 0.02);
+        assert!((x[2] - 0.015008748045993633).abs() < 1e-14);
     }
 
     /// The CIR spread leg's QE Case B (ψ > 1.5, here ψ ≈ 60) must map larger
@@ -585,9 +579,14 @@ mod tests {
         };
         // Below the atom probability p ≈ 0.97 the draw is exactly zero.
         assert_eq!(step(0.5), 0.0);
-        let spreads: Vec<f64> = [2.0, 2.5, 3.0, 3.5].into_iter().map(&mut step).collect();
-        for pair in spreads.windows(2) {
-            assert!(pair[1] > pair[0], "spread must increase in z: {spreads:?}");
+        // Andersen (2008) exponential mixture sampled with Python erfc tails.
+        for (z, expected) in [
+            (2., 0.011752892780175184),
+            (2.5, 0.05008247271919813),
+            (3., 0.09513102939654636),
+            (3.5, 0.1470357425932941),
+        ] {
+            assert!((step(z) - expected).abs() < 1e-13);
         }
     }
 
@@ -612,8 +611,6 @@ mod tests {
         // A large step so the exact transition and the Euler scheme diverge
         // visibly, but with z = 0 so only the (deterministic) mean is tested.
         let dt = 0.25_f64;
-        let kappa = 2.0_f64;
-        let theta = 0.5_f64;
         let u0 = 0.2_f64;
 
         let mut x = [u0, 0.05, 0.015];
@@ -622,22 +619,8 @@ mod tests {
         disc.step(&process, 0.0, dt, &mut x, &z, &mut work)
             .expect("valid simulation step");
 
-        // Exact OU conditional mean.
-        let exact_mean = theta + (u0 - theta) * (-kappa * dt).exp();
-        // The (incorrect) Euler-Maruyama mean, for contrast.
-        let euler_mean = u0 + kappa * (theta - u0) * dt;
-
-        assert!(
-            (x[0] - exact_mean).abs() < 1e-12,
-            "utilization step {} should equal exact OU mean {exact_mean}, not Euler {euler_mean}",
-            x[0]
-        );
-        // Confirm the test actually discriminates: exact vs Euler differ.
-        assert!(
-            (exact_mean - euler_mean).abs() > 1e-3,
-            "exact OU mean {exact_mean} and Euler mean {euler_mean} should differ \
-             enough to make this test meaningful"
-        );
+        // Exact OU conditional mean, Decimal 60-digit evaluation.
+        assert!((x[0] - 0.31804080208621).abs() < 1e-12);
     }
 
     /// Item 7: the exact OU transition must also carry the correct conditional
@@ -645,7 +628,7 @@ mod tests {
     /// utilization over many independent shocks (with θ interior and modest σ
     /// so the clamp essentially never fires) must recover the exact mean.
     #[test]
-    fn utilization_step_unbiased_mean_across_shocks() {
+    fn utilization_step_matches_conditional_mean_and_variance() {
         use crate::monte_carlo::rng::philox::PhiloxRng;
         use crate::monte_carlo::traits::RandomStream;
 
@@ -656,9 +639,7 @@ mod tests {
         let process = CreditLineProcess::new(params);
         let disc = CreditLineDiscretization::from_process(&process).expect("ok");
 
-        let dt = 1.0 / 12.0;
-        let kappa = 1.0_f64;
-        let theta = 0.5_f64;
+        let dt = 0.08333333333333333;
         let u0 = 0.5_f64; // start at the mean → simulated mean must stay at θ
 
         let n = 20_000usize;
@@ -666,29 +647,23 @@ mod tests {
         let mut normals = vec![0.0f64; n];
         rng.fill_std_normals(&mut normals).expect("normal draws");
 
-        let mut sum = 0.0;
+        let mut stats = finstack_quant_core::math::stats::OnlineStats::new();
         let mut work = vec![0.0; disc.work_size(&process)];
         for &z0 in &normals {
             let mut x = [u0, 0.05, 0.015];
             let z = [z0, 0.0, 0.0];
             disc.step(&process, 0.0, dt, &mut x, &z, &mut work)
                 .expect("valid simulation step");
-            sum += x[0];
+            stats.update(x[0]).unwrap();
         }
-        let mean = sum / n as f64;
-
-        // Starting at the mean, the exact OU conditional mean is exactly θ.
-        let exact_mean = theta + (u0 - theta) * (-kappa * dt).exp();
+        // Analytic OU moments at 1/12Y, kappa 1 and sigma .05.
+        // Four Gaussian sample standard errors for 20,000 independent shocks.
+        let mean = stats.get_mean().unwrap().unwrap();
+        let variance = stats.get_variance().unwrap().unwrap();
+        assert!((mean - 0.5).abs() < 0.000392, "mean {mean}");
         assert!(
-            (exact_mean - theta).abs() < 1e-12,
-            "sanity: starting at the mean, exact OU mean equals theta"
-        );
-        // Monte-Carlo mean must match θ within sampling error — the clamp is
-        // not biasing it (θ=0.5 interior, σ small).
-        assert!(
-            (mean - theta).abs() < 5e-3,
-            "simulated utilization mean {mean} should equal exact OU mean {theta} \
-             within MC error (clamp must not be load-bearing)"
+            (variance - 0.00019189784388673237).abs() < 0.000007676,
+            "variance {variance}"
         );
     }
 
@@ -715,7 +690,7 @@ mod tests {
             .expect("valid simulation step");
 
         // A constant theta has the exact OU mean, without step-size bias.
-        let expected = 0.03 + (0.04 - 0.03) * (-0.1_f64 * 0.01).exp();
+        let expected = 0.03999000499833375;
         assert!((x[1] - expected).abs() < 1e-14);
     }
 

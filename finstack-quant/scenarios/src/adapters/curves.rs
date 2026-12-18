@@ -1110,10 +1110,9 @@ mod direct_joint_node_tests {
     use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
     use time::macros::date;
 
-    /// Apply Interpolate node shocks to a 30/360 log-linear discount curve
-    /// with pillars 1Y/3Y/5Y and return the realized zero-rate move (bp) at
-    /// each node tenor.
-    fn delivered_bp(nodes: &[(&str, f64, f64)]) -> Vec<f64> {
+    /// Inspect the adapter's complete effect list, then execute the
+    /// request through the engine. Targets are native continuous zeros.
+    fn check_nodes(nodes: &[(&str, f64)], effects_expected: &[(f64, f64)], rates: &[(f64, f64)]) {
         let as_of = date!(2025 - 01 - 01);
         let curve = DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
@@ -1124,7 +1123,7 @@ mod direct_joint_node_tests {
             .build()
             .expect("discount curve should build");
         let mut market = MarketContext::new().insert(curve).expect("insert curve");
-        let ctx = ExecutionContext {
+        let mut ctx = ExecutionContext {
             market: &mut market,
             model: None,
             instruments: None,
@@ -1136,7 +1135,7 @@ mod direct_joint_node_tests {
             provider: &provider,
             source_markets: None,
         };
-        let spec: Vec<(String, f64)> = nodes.iter().map(|(t, bp, _)| ((*t).into(), *bp)).collect();
+        let spec: Vec<(String, f64)> = nodes.iter().map(|(t, bp)| ((*t).into(), *bp)).collect();
         let effects = curve_node_effects(
             CurveKind::Discount,
             &CurveId::from("USD-OIS"),
@@ -1146,46 +1145,70 @@ mod direct_joint_node_tests {
             &CurveApplyCtx::new(&ctx, &env),
         )
         .expect("interpolated discount node bumps should apply");
-        let mut bumped = market.clone();
-        for effect in effects {
-            if let ScenarioEffect::MarketBump(bump) = effect {
-                bumped = bumped.bump([bump]).expect("apply bump");
-            }
+        assert_eq!(effects.len(), effects_expected.len());
+        for (effect, &(time, bp)) in effects.iter().zip(effects_expected) {
+            let ScenarioEffect::MarketBump(bump) = effect else {
+                panic!("unexpected effect {effect:?}");
+            };
+            let (target, bump) = bump.target_and_spec().expect("curve bump");
+            assert_eq!(target, MarketDataTarget::DiscountCurve("USD-OIS".into()));
+            assert!(
+                matches!(bump.bump_type,BumpType::TriangularKeyRate{target_bucket,..} if target_bucket==time)
+            );
+            assert!((bump.value - bp).abs() < 1e-9);
         }
-        let base = market.get_discount("USD-OIS").expect("base curve");
-        let after = bumped.get_discount("USD-OIS").expect("bumped curve");
-        nodes
-            .iter()
-            .map(|(_, _, t)| {
-                (after.zero_rate(*t, Compounding::Continuous).expect("zero")
-                    - base.zero_rate(*t, Compounding::Continuous).expect("zero"))
-                    * 1e4
-            })
-            .collect()
+        let scenario = crate::ScenarioSpec {
+            id: "discount-nodes".into(),
+            operations: vec![OperationSpec::CurveNodeBp {
+                curve_kind: CurveKind::Discount,
+                curve_id: "USD-OIS".into(),
+                discount_curve_id: None,
+                nodes: spec,
+                match_mode: TenorMatchMode::Interpolate,
+            }],
+            ..Default::default()
+        };
+        crate::ScenarioEngine::default()
+            .apply(&scenario, &mut ctx)
+            .expect("apply discount shocks");
+        let curve = market.get_discount("USD-OIS").expect("discount");
+        for &(time, expected) in rates {
+            let actual = curve
+                .zero_rate(time, Compounding::Continuous)
+                .expect("zero");
+            assert!(
+                (actual - expected).abs() < 1e-12,
+                "{time}: {actual} vs {expected}"
+            );
+        }
     }
 
-    /// Two nodes sharing the 3Y pillar are both delivered on the native interpolant.
+    // 30/360, log-linear discount interpolation. Two equal midpoint
+    // requests imply the minimum-norm pillar vector (20/3,40/3,20/3).
     #[test]
     fn direct_nodes_sharing_a_pillar_both_deliver() {
-        let seen = delivered_bp(&[("2Y", 10.0, 2.0), ("4Y", 10.0, 4.0)]);
-        for bp in seen {
-            assert!((bp - 10.0).abs() < 1e-8, "{bp}");
-        }
+        check_nodes(
+            &[("2Y", 10.), ("4Y", 10.)],
+            &[
+                (1., 6.666666666666667),
+                (3., 13.333333333333334),
+                (5., 6.666666666666667),
+            ],
+            &[(2., 0.01887400042626751), (4., 0.020581726255672107)],
+        );
     }
 
-    /// 2Y = 10, 30M = 5 between 1Y and 3Y: the linear min-norm guess is
-    /// (20, 0), but the log-linear interpolant still needs the 3Y pillar free.
     #[test]
     fn direct_nodes_keep_zero_guess_pillars_free_for_calibration() {
-        let seen = delivered_bp(&[("2Y", 10.0, 2.0), ("30M", 5.0, 2.5)]);
-        assert!((seen[0] - 10.0).abs() < 1e-8, "{seen:?}");
-        assert!((seen[1] - 5.0).abs() < 1e-8, "{seen:?}");
+        check_nodes(
+            &[("2Y", 10.), ("30M", 5.)],
+            &[(1., 20.)],
+            &[(2., 0.01887400042626751), (2.5, 0.017908259048017124)],
+        );
     }
 
-    /// An all-zero interpolated request is a no-op, not a calibration failure.
     #[test]
     fn direct_zero_node_request_is_a_no_op() {
-        let seen = delivered_bp(&[("2Y", 0.0, 2.0)]);
-        assert!(seen[0].abs() < 1e-12, "{seen:?}");
+        check_nodes(&[("2Y", 0.)], &[], &[(2., 0.01787400042626751)]);
     }
 }

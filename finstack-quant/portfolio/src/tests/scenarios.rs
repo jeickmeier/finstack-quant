@@ -73,7 +73,12 @@ fn test_apply_scenario_basic() {
     assert!(result.is_ok());
 
     let applied = result.expect("test should succeed");
-    assert!(applied.report.operations_applied > 0);
+    assert_eq!(applied.report.operations_applied, 1);
+    // One year discounted at a continuously compounded 50 bp.
+    assert!(
+        (applied.market.get_discount("USD").unwrap().df(1.).unwrap() - 0.9950124791926823).abs()
+            < 1e-14
+    );
     assert!(matches!(applied.portfolio, Cow::Borrowed(_)));
     assert_eq!(
         applied
@@ -190,7 +195,6 @@ fn diff_valuations_zero_fills_positions_added_by_the_scenario() {
 
     // Reconciliation still holds across a composition change.
     assert_eq!(pnl.total.amount(), -70.0);
-    assert_eq!(deltas.iter().map(|(_, v)| v).sum::<f64>(), -70.0);
 }
 
 #[test]

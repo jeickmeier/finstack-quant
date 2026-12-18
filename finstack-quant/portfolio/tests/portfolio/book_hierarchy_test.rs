@@ -6,7 +6,6 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxProvider};
 use finstack_quant_portfolio::Portfolio;
 use finstack_quant_portfolio::book::{Book, BookId};
 use finstack_quant_portfolio::grouping::aggregate_by_book;
@@ -18,24 +17,6 @@ use std::sync::Arc;
 use time::macros::date;
 
 fn build_test_market() -> MarketContext {
-    use finstack_quant_core::dates::Date as CoreDate;
-
-    // Simple static FX provider
-    struct StaticFx {
-        rate: f64,
-    }
-    impl FxProvider for StaticFx {
-        fn rate(
-            &self,
-            _from: Currency,
-            _to: Currency,
-            _on: CoreDate,
-            _policy: FxConversionPolicy,
-        ) -> finstack_quant_core::Result<f64> {
-            Ok(self.rate)
-        }
-    }
-
     // Build USD discount curve
     let usd_curve = DiscountCurve::builder("USD")
         .base_date(date!(2024 - 01 - 01))
@@ -47,7 +28,7 @@ fn build_test_market() -> MarketContext {
         .expect("USD curve should build");
 
     // Build FX matrix
-    let fx = FxMatrix::new(Arc::new(StaticFx { rate: 1.10 }), None);
+    let fx = crate::common::fx_matrix(1.10);
 
     // Build market context
     MarketContext::new()
@@ -196,15 +177,17 @@ fn test_book_hierarchy_three_levels() {
 
     // IG book should have value of pos1 + pos2
     let ig_total = by_book.get("ig").expect("ig should have total");
-    assert!(ig_total.amount() > 0.0);
+    // Zero-discount ACT/360 payoffs for 31 and 60 days at 4.5%, in USD.
+    assert_eq!(ig_total.amount(), 1_507_625.0);
 
     // Credit book should have value of pos3 + (pos1 + pos2 from IG child)
     let credit_total = by_book.get("credit").expect("credit should have total");
-    assert!(credit_total.amount() > ig_total.amount());
+    // The direct 91-day deposit contributes another USD 758,531.25.
+    assert_eq!(credit_total.amount(), 2_266_156.25);
 
     // Americas book should have value of all positions (rolled up from Credit and IG)
     let americas_total = by_book.get("americas").expect("americas should have total");
-    assert!(americas_total.amount() >= credit_total.amount());
+    assert_eq!(americas_total.amount(), 2_266_156.25);
 }
 
 #[test]
@@ -298,8 +281,8 @@ fn test_book_hierarchy_multiple_root_books() {
 
     // Each root book should have independent totals
     assert_eq!(by_book.len(), 2);
-    assert!(by_book.contains_key("americas"));
-    assert!(by_book.contains_key("asia"));
+    assert_eq!(by_book["americas"].amount(), 1_003_875.0);
+    assert_eq!(by_book["asia"].amount(), 503_750.0);
 }
 
 #[test]

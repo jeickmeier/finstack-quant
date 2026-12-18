@@ -675,7 +675,9 @@ mod tests {
     #[test]
     fn capture_claim_preserves_threshold_and_recovery_separately() {
         let mut node = TreeNode::default();
-        for (hold, decision, amount) in [(101.0, "hold", 101.0), (102.0, "call", 100.0)] {
+        // The threshold tie holds. Above it the issuer calls at par.
+        // Both quoted raw node values include the unconditional coupon.
+        for (hold, decision, raw) in [(101.0, "hold", 103.0), (102.0, "call", 102.0)] {
             let claim = NodeClaim {
                 hold,
                 recovery: Some(0.75),
@@ -691,8 +693,8 @@ mod tests {
             assert_eq!(node.call_value, Some(100.0));
             assert_eq!(node.call_friction, Some(1.0));
             assert_eq!(node.recovery, Some(0.75));
-            assert_eq!(node.raw_value, Some(amount + 2.0));
-            assert_eq!(node.raw_value, Some(claim.value()));
+            assert_eq!(node.raw_value, Some(raw));
+            assert_eq!(claim.value(), raw);
         }
     }
 

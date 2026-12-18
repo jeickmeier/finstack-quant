@@ -461,8 +461,12 @@ class SabrParameters:
         Examples
         --------
         >>> from finstack_quant.models.volatility import SabrParameters
-        >>> round(SabrParameters.rates_default().implied_vol(0.02, 0.02, 1.0, "black_lognormal"), 6)
-        0.142511
+        >>> assert (
+        ...     abs(
+        ...         SabrParameters.rates_default().implied_vol(0.02, 0.02, 1.0, "black_lognormal") - 0.14251147919163878
+        ...     )
+        ...     < 1e-12
+        ... )
         """
         ...
 
@@ -553,8 +557,8 @@ class SabrSmile:
     --------
     >>> from finstack_quant.models.volatility import SabrParameters, SabrSmile
     >>> smile = SabrSmile(SabrParameters.equity_default(), 100.0, 1.0, "black_lognormal")
-    >>> (round(smile.atm_vol(), 6), len(smile.generate_smile([90.0, 100.0, 110.0])))
-    (0.20081, 3)
+    >>> assert abs(smile.atm_vol() - 0.20081000000000004) < 1e-12
+    >>> assert len(smile.generate_smile([90.0, 100.0, 110.0])) == 3
 
     """
 
@@ -709,8 +713,8 @@ class SabrSmile:
         --------
         >>> from finstack_quant.models.volatility import SabrParameters, SabrSmile
         >>> smile = SabrSmile(SabrParameters.equity_default(), 100.0, 1.0, "black_lognormal")
-        >>> smile.strike_from_atm_delta(0.25, True, 1e-10) > 100.0
-        True
+        >>> # Inverse Black forward delta at 20.081% ATM, allowing for the delta solver.
+        >>> assert abs(smile.strike_from_atm_delta(0.25, True, 1e-10) - 116.83664945720558) < 2e-9
         """
         ...
 
@@ -894,13 +898,17 @@ class SabrCalibrationOutcome(_FactoryOnly):
 
     Examples
     --------
-    >>> from finstack_quant.models.volatility import SabrCalibrator, SabrParameters
-    >>> params = SabrParameters(0.02, 0.5, 0.4, -0.3)
+    >>> from finstack_quant.models.volatility import SabrCalibrator
     >>> strikes = [0.02, 0.03, 0.04]
-    >>> quotes = [params.implied_vol(0.03, k, 2.0, "black_lognormal") for k in strikes]
+    >>> # QuantLib 1.43 SABR quotes with alpha 0.02, beta 0.5, nu 0.4 and rho -0.3.
+    >>> quotes = [0.17141227430837952, 0.1177656380947416, 0.11185805002773835]
     >>> fit = SabrCalibrator().calibrate(0.03, strikes, quotes, 2.0, 0.5, "black_lognormal")
-    >>> isinstance(fit, SabrCalibrationOutcome) and fit.max_relative_quote_error <= 1e-4
-    True
+    >>> assert isinstance(fit, SabrCalibrationOutcome)
+    >>> assert fit.max_relative_quote_error <= 1e-4
+    >>> # Check each fitted quote against the default relative error budget.
+    >>> import numpy as np
+    >>> fitted = [fit.parameters.implied_vol(0.03, k, 2.0, "black_lognormal") for k in strikes]
+    >>> np.testing.assert_allclose(fitted, quotes, rtol=1e-4, atol=0)
     """
 
     @staticmethod
@@ -1474,10 +1482,9 @@ def get_cube_vol(cube: VolCube, expiry: float, tenor: float, strike: float, conv
     >>> from finstack_quant.core.market_data import VolCube
     >>> from finstack_quant.models.volatility import get_cube_vol
     >>> c = VolCube("C", [1.0], [5.0], [{"alpha": 0.03, "beta": 0.5, "rho": -0.2, "nu": 0.4}], [0.03])
-    >>> get_cube_vol(c, 1.0, 5.0, 0.03, "lognormal") > 0
-    True
-    >>> get_cube_vol(c, 1.0, 5.0, 0.03, "normal") > 0
-    True
+    >>> # QuantLib 1.43 SABR ATM expansions in Black and Bachelier units.
+    >>> assert abs(get_cube_vol(c, 1.0, 5.0, 0.03, "lognormal") - 0.17513004435677726) < 1e-12
+    >>> assert abs(get_cube_vol(c, 1.0, 5.0, 0.03, "normal") - 0.005247406140174934) < 1e-14
     """
     ...
 
@@ -1519,8 +1526,8 @@ def get_cube_vol_clamped(
     >>> from finstack_quant.core.market_data import VolCube
     >>> from finstack_quant.models.volatility import get_cube_vol_clamped
     >>> c = VolCube("C", [1.0], [5.0], [{"alpha": 0.03, "beta": 0.5, "rho": -0.2, "nu": 0.4}], [0.03])
-    >>> get_cube_vol_clamped(c, 2.0, 10.0, 0.03, "lognormal") > 0
-    True
+    >>> # The boundary quote is the QuantLib 1.43 one-year ATM Black expansion.
+    >>> assert abs(get_cube_vol_clamped(c, 2.0, 10.0, 0.03, "lognormal") - 0.17513004435677726) < 1e-12
     """
     ...
 
@@ -1715,21 +1722,10 @@ def get_fx_delta_pillar_vols(
     --------
     >>> from finstack_quant.core.market_data import FxDeltaVolSurface
     >>> from finstack_quant.models.volatility import get_fx_delta_pillar_vols
-    >>> tuple(
-    ...     round(value, 6)
-    ...     for value in get_fx_delta_pillar_vols(
-    ...         FxDeltaVolSurface(
-    ...             "FX",
-    ...             "EUR/USD",
-    ...             [1.0],
-    ...             [0.12],
-    ...             [0.01],
-    ...             [0.002],
-    ...         ),
-    ...         0,
-    ...     )
-    ... )
-    (0.12, 0.117, 0.127)
+    >>> import numpy as np
+    >>> s = FxDeltaVolSurface("FX", "EUR/USD", [1.0], [0.12], [0.01], [0.002])
+    >>> # ATM, put and call pillars for the quoted 1% risk reversal and 0.2% butterfly.
+    >>> np.testing.assert_allclose(get_fx_delta_pillar_vols(s, 0), [0.12, 0.117, 0.127], rtol=0, atol=1e-15)
     """
     ...
 
@@ -1769,8 +1765,8 @@ def get_fx_delta_vol(surface: FxDeltaVolSurface, expiry: float, strike: float, f
     ...     [0.01],
     ...     [0.002],
     ... )
-    >>> get_fx_delta_vol(s, 1.0, 1.1, 1.1) > 0
-    True
+    >>> # Linear strike interpolation between the 25-delta put and the delta-neutral straddle.
+    >>> assert abs(get_fx_delta_vol(s, 1.0, 1.1, 1.1) - 0.1197175915318224) < 1e-12
     """
     ...
 
@@ -1856,8 +1852,7 @@ def delta_to_strike(
     Examples
     --------
     >>> from finstack_quant.models.volatility import delta_to_strike
-    >>> round(delta_to_strike(True, 0.25, 1.1, 0.12, 1.0), 6)
-    1.201354
+    >>> assert abs(delta_to_strike(True, 0.25, 1.1, 0.12, 1.0) - 1.2013536345363793) < 1e-10
     """
     ...
 
@@ -1897,8 +1892,7 @@ def strike_to_delta(
     Examples
     --------
     >>> from finstack_quant.models.volatility import strike_to_delta
-    >>> round(strike_to_delta(True, 1.1, 1.1, 0.12, 1.0), 6)
-    0.523922
+    >>> assert abs(strike_to_delta(True, 1.1, 1.1, 0.12, 1.0) - 0.5239221826541068) < 1e-10
     """
     ...
 
@@ -1962,8 +1956,11 @@ def convert_atm_volatility(
     --------
     >>> from finstack_quant.models.volatility import convert_atm_volatility
     >>> ln = convert_atm_volatility(0.01, "normal", "lognormal", 0.05, 1.0, 1e-12, 1e-9)
-    >>> round(convert_atm_volatility(ln, "lognormal", "normal", 0.05, 1.0, 1e-12, 1e-9), 10)
-    0.01
+    >>> assert abs(ln - 0.20033450506388506) < 1e-10
+    >>> assert (
+    ...     abs(convert_atm_volatility(0.20033450506388506, "lognormal", "normal", 0.05, 1.0, 1e-12, 1e-9) - 0.01)
+    ...     < 1e-12
+    ... )
     """
     ...
 
@@ -1995,8 +1992,7 @@ class LocalVolSurface:
     >>> local = LocalVolSurface.from_implied_vol(implied, [100.0, 100.0], "flat")
     >>> local.grid_shape
     (2, 3)
-    >>> round(local.value(0.75, 95.0), 10)
-    0.2
+    >>> assert abs(local.value(0.75, 95.0) - 0.2) < 1e-10
 
     Sources
     -------
@@ -2161,8 +2157,8 @@ class LocalVolSurface:
         ...     interpolation_mode="vol",
         ... )
         >>> local = LocalVolSurface.from_implied_vol(implied, [100.0, 101.0], "flat")
-        >>> [round(vol, 10) for vol in local.local_vols]
-        [0.2, 0.2, 0.2, 0.2, 0.2, 0.2]
+        >>> import numpy as np
+        >>> np.testing.assert_allclose(local.local_vols, [0.2, 0.2, 0.2, 0.2, 0.2, 0.2], rtol=0, atol=1e-12)
         """
         ...
 
@@ -2220,8 +2216,7 @@ class LocalVolSurface:
         ...     interpolation_mode="vol",
         ... )
         >>> local = LocalVolSurface.from_implied_vol_smoothed(implied, [100.0, 101.0], 5.0, "flat")
-        >>> round(local.value(1.0, 100.0), 10)
-        0.2
+        >>> assert abs(local.value(1.0, 100.0) - 0.2) < 1e-10
         """
         ...
 
@@ -2302,8 +2297,7 @@ class LocalVolSurface:
         --------
         >>> from finstack_quant.models.volatility import LocalVolSurface
         >>> local = LocalVolSurface([1.0, 2.0], [100.0, 200.0], [0.1, 0.2, 0.3, 0.4])
-        >>> round(local.value(1.5, 150.0), 10)
-        0.25
+        >>> assert abs(local.value(1.5, 150.0) - 0.25) < 1e-12
         >>> local.value(9.0, 50.0)
         0.3
         """
@@ -2484,8 +2478,7 @@ class SviParams:
     --------
     >>> from finstack_quant.models.volatility import SviParams
     >>> p = SviParams(0.04, 0.1, -0.3, 0.0, 0.2)
-    >>> round(p.implied_vol(0.0, 1.0), 6)
-    0.244949
+    >>> assert abs(p.implied_vol(0.0, 1.0) - 0.2449489742783178) < 1e-10
 
     Sources
     -------
@@ -2760,8 +2753,29 @@ def calibrate_svi(
     >>> strikes = [80.0, 90.0, 95.0, 100.0, 105.0, 110.0, 120.0]
     >>> vols = [0.30, 0.25, 0.22, 0.20, 0.21, 0.23, 0.28]
     >>> p = calibrate_svi(strikes, vols, 100.0, 1.0, 0.02)
-    >>> abs(p.implied_vol(0.0, 1.0) - 0.20) < 0.02
-    True
+    >>> # Independent least-squares fit of total variance by variable projection.
+    >>> # Allow 1e-6 in annual volatility for differences in solver convergence.
+    >>> import numpy as np
+    >>> log_strikes = [
+    ...     -0.2231435513142097,
+    ...     -0.10536051565782628,
+    ...     -0.05129329438755058,
+    ...     0.0,
+    ...     0.04879016416943205,
+    ...     0.09531017980432493,
+    ...     0.1823215567939546,
+    ... ]
+    >>> expected = [
+    ...     0.300575891853403,
+    ...     0.24781126838980036,
+    ...     0.22142506592265984,
+    ...     0.20102200345083263,
+    ...     0.207593815513816,
+    ...     0.2321314303675767,
+    ...     0.2795077988200816,
+    ... ]
+    >>> fitted = [p.implied_vol(k, 1.0) for k in log_strikes]
+    >>> np.testing.assert_allclose(fitted, expected, rtol=0, atol=1e-6)
 
     Sources
     -------

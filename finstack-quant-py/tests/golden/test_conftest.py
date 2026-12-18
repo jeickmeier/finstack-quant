@@ -402,6 +402,15 @@ def test_multiple_unresolved_warnings_are_sorted_by_metric(
     assert ["::dv01:" in messages[0], "::npv:" in messages[1]] == [True, True]
 
 
+def test_metric_the_runner_did_not_produce_is_fatal(monkeypatch: pytest.MonkeyPatch) -> None:
+    relative, _fixture, actuals = _deposit_actuals()
+    del actuals["npv"]
+    _patch_golden_run(monkeypatch, relative, actuals, {})
+
+    with pytest.raises(AssertionError, match="runner did not produce metric 'npv'"):
+        golden_conftest.run_golden(relative)
+
+
 def _deposit_fixture() -> tuple[Path, GoldenFixture]:
     path = DATA_ROOTS["pricing"] / "pricing/quantlib/deposit/usd_deposit_3m.json"
     fixture = GoldenFixture.from_path(path)
@@ -463,3 +472,10 @@ def _patch_golden_run(
         "_load_runner",
         lambda _domain: SimpleNamespace(run=lambda _fixture: actuals),
     )
+
+
+@pytest.mark.parametrize("actual", [1.01, 0.99, float("nan"), float("inf"), float("-inf")])
+def test_comparison_rejects_out_of_tolerance_and_nonfinite_results(actual: float) -> None:
+    result = compare("npv", actual, 1.0, ToleranceEntry(abs=0.001, rel=0.001))
+    assert not result.passed
+    assert "metric: npv" in result.failure_message("fixture.json")

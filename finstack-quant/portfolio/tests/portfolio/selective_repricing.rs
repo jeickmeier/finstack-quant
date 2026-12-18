@@ -1,6 +1,7 @@
 //! Integration tests for the dependency index and selective repricing API.
 
 use crate::common::*;
+use crate::evaluation_plan::{Probe as DependencyProbe, watch};
 use crate::linked;
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
@@ -9,10 +10,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::money::fx::{
-    FxConversionPolicy, FxMatrix, FxProvider, FxQuery, SimpleFxProvider,
-};
-use finstack_quant_core::types::Attributes;
+use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, SimpleFxProvider};
 use finstack_quant_portfolio::Portfolio;
 use finstack_quant_portfolio::dependencies::MarketFactorKey;
 use finstack_quant_portfolio::position::{Position, PositionUnit};
@@ -20,16 +18,13 @@ use finstack_quant_portfolio::types::Entity;
 use finstack_quant_portfolio::valuation::{
     PortfolioValuationOptions, revalue_affected, value_portfolio,
 };
+use finstack_quant_valuations::instruments::equity::spot::Equity;
 use finstack_quant_valuations::instruments::rates::deposit::Deposit;
-use finstack_quant_valuations::instruments::{
-    Instrument, MarketDependencies, PricingOptions, RatesCurveKind,
-};
+use finstack_quant_valuations::instruments::{Instrument, RatesCurveKind};
 use finstack_quant_valuations::metrics::MetricId;
-use finstack_quant_valuations::pricer::InstrumentType;
-use finstack_quant_valuations::results::ValuationResult;
-use std::any::Any;
+
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 
 const EUR_KNOTS: [(f64, f64); 3] = [(0.0, 1.0), (1.0, 0.97), (5.0, 0.85)];
 const USD_KNOTS: [(f64, f64); 3] = [(0.0, 1.0), (1.0, 0.98), (5.0, 0.90)];
@@ -81,26 +76,6 @@ fn make_deposit_currency(id: &str, curve_id: &str, notional: f64, currency: Curr
         .fixed_rate_opt(Some(rust_decimal::Decimal::try_from(0.045).unwrap()))
         .build()
         .unwrap()
-}
-
-struct StaticFx {
-    rate: f64,
-}
-
-impl FxProvider for StaticFx {
-    fn rate(
-        &self,
-        _from: Currency,
-        _to: Currency,
-        _on: Date,
-        _policy: FxConversionPolicy,
-    ) -> finstack_quant_core::Result<f64> {
-        Ok(self.rate)
-    }
-}
-
-fn fx_matrix(rate: f64) -> FxMatrix {
-    FxMatrix::new(Arc::new(StaticFx { rate }), None)
 }
 
 fn triangulated_fx_matrix(eur_usd: f64) -> FxMatrix {
@@ -449,80 +424,6 @@ fn selective_reprice_fx_change_reprices_native_non_base_positions() {
 
 // Unresolved Position Tests
 
-/// Stub instrument whose `market_dependencies()` always fails.
-#[derive(Clone)]
-struct UnresolvableInstrument {
-    attributes: finstack_quant_core::types::Attributes,
-    fail_dependencies: bool,
-}
-
-finstack_quant_valuations::impl_empty_cashflow_provider!(
-    UnresolvableInstrument,
-    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-);
-
-impl UnresolvableInstrument {
-    fn new() -> Self {
-        Self {
-            attributes: finstack_quant_core::types::Attributes::default(),
-            fail_dependencies: true,
-        }
-    }
-
-    fn with_empty_dependencies() -> Self {
-        Self {
-            attributes: finstack_quant_core::types::Attributes::default(),
-            fail_dependencies: false,
-        }
-    }
-}
-
-impl Instrument for UnresolvableInstrument {
-    fn includes_valuation_date_cashflows(&self) -> bool {
-        true
-    }
-    fn id(&self) -> &str {
-        "UNRESOLVABLE"
-    }
-    fn key(&self) -> finstack_quant_valuations::pricer::InstrumentType {
-        finstack_quant_valuations::pricer::InstrumentType::Deposit
-    }
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
-        self
-    }
-    fn attributes(&self) -> &finstack_quant_core::types::Attributes {
-        &self.attributes
-    }
-    fn attributes_mut(&mut self) -> &mut finstack_quant_core::types::Attributes {
-        &mut self.attributes
-    }
-    fn clone_box(&self) -> Box<dyn Instrument> {
-        Box::new(self.clone())
-    }
-    fn base_value(
-        &self,
-        _market: &finstack_quant_core::market_data::context::MarketContext,
-        _as_of: finstack_quant_core::dates::Date,
-    ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
-        Ok(Money::new(0.0, Currency::USD).expect("valid money fixture"))
-    }
-    fn market_dependencies(
-        &self,
-    ) -> finstack_quant_core::Result<finstack_quant_valuations::instruments::MarketDependencies>
-    {
-        if self.fail_dependencies {
-            Err(finstack_quant_core::Error::Validation(
-                "stub: unresolvable deps".into(),
-            ))
-        } else {
-            Ok(finstack_quant_valuations::instruments::MarketDependencies::new())
-        }
-    }
-}
-
 #[test]
 fn unresolved_positions_always_included_in_affected() {
     let dep = make_deposit("DEP_USD", "USD", 1_000_000.0);
@@ -536,11 +437,22 @@ fn unresolved_positions_always_included_in_affected() {
     )
     .unwrap();
 
+    // The CMS option validates its schedule when resolving market dependencies.
+    // An unmatched fixing must leave the position in the conservative reprice set.
+    let mut option =
+        finstack_quant_valuations::instruments::rates::cms_option::CmsOption::example().unwrap();
+    option.payment_dates.clear();
+    let error = option.market_dependencies().unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("CMS option vectors must have equal length")
+    );
     let pos_unresolvable = Position::new(
         "POS_UNRESOLVABLE",
         "ENTITY_A",
-        "UNRESOLVABLE",
-        Arc::new(UnresolvableInstrument::new()),
+        option.id().to_owned(),
+        Arc::new(option),
         1.0,
         PositionUnit::Units,
     )
@@ -571,11 +483,15 @@ fn unresolved_positions_always_included_in_affected() {
 /// unfilled default. Such a position is resolved and is repriced for no factor.
 #[test]
 fn empty_dependencies_are_resolved_and_never_affected() {
+    // A DCF with contractual free cash flows and WACC reads no market data.
+    let dcf =
+        finstack_quant_valuations::instruments::equity::dcf_equity::DiscountedCashFlow::example()
+            .unwrap();
     let position = Position::new(
         "POS_DEFAULT_DEPS",
         "ENTITY_A",
-        "DEFAULT_DEPS",
-        Arc::new(UnresolvableInstrument::with_empty_dependencies()),
+        dcf.id().to_owned(),
+        Arc::new(dcf),
         1.0,
         PositionUnit::Units,
     )
@@ -606,163 +522,20 @@ fn empty_dependencies_are_resolved_and_never_affected() {
 
 // Exact-profile and workload-shape acceptance tests
 
-#[derive(Clone)]
-struct DependencyProbeInstrument {
-    id: String,
-    value: Money,
-    discount_curve_id: Option<String>,
-    fx_pair: Option<(Currency, Currency)>,
-    value_fx_pair: Option<(Currency, Currency)>,
-    base_calls: Arc<AtomicUsize>,
-    pv_only_calls: Arc<AtomicUsize>,
-    metric_calls: Arc<AtomicUsize>,
-    attributes: Attributes,
+fn watched<I: Instrument + Clone + 'static>(inner: I) -> (Arc<dyn Instrument>, DependencyProbe) {
+    let probe = DependencyProbe::default();
+    (watch(inner, &probe), probe)
 }
 
-finstack_quant_valuations::impl_empty_cashflow_provider!(
-    DependencyProbeInstrument,
-    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-);
-
-impl Instrument for DependencyProbeInstrument {
-    fn includes_valuation_date_cashflows(&self) -> bool {
-        true
-    }
-    fn id(&self) -> &str {
-        &self.id
-    }
-
-    fn key(&self) -> InstrumentType {
-        InstrumentType::Bond
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
-
-    fn attributes(&self) -> &Attributes {
-        &self.attributes
-    }
-
-    fn attributes_mut(&mut self) -> &mut Attributes {
-        &mut self.attributes
-    }
-
-    fn clone_box(&self) -> Box<dyn Instrument> {
-        Box::new(self.clone())
-    }
-
-    fn base_value(
-        &self,
-        market: &MarketContext,
-        as_of: Date,
-    ) -> finstack_quant_core::Result<Money> {
-        self.base_calls.fetch_add(1, Ordering::SeqCst);
-        self.resolved_value(market, as_of)
-    }
-
-    fn price_with_metrics(
-        &self,
-        market: &MarketContext,
-        as_of: Date,
-        metrics: &[MetricId],
-        options: PricingOptions,
-    ) -> std::result::Result<ValuationResult, finstack_quant_valuations::pricer::PricingError> {
-        if metrics.is_empty() {
-            self.pv_only_calls.fetch_add(1, Ordering::SeqCst);
-        } else {
-            self.metric_calls.fetch_add(1, Ordering::SeqCst);
-        }
-        let config = options.config.as_deref().ok_or_else(|| {
-            finstack_quant_core::Error::Validation(
-                "selective test expected the executor request config".to_string(),
-            )
-        })?;
-        Ok(ValuationResult::stamped_with_meta(
-            self.id(),
-            as_of,
-            self.resolved_value(market, as_of)?,
-            finstack_quant_core::config::results_meta(config),
-        ))
-    }
-
-    fn market_dependencies(&self) -> finstack_quant_core::Result<MarketDependencies> {
-        let mut dependencies = MarketDependencies::new();
-        if let Some(curve_id) = &self.discount_curve_id {
-            dependencies.add_discount_curve(curve_id.clone());
-        }
-        if let Some((base, quote)) = self.fx_pair {
-            dependencies.add_fx_pair(base, quote);
-        }
-        Ok(dependencies)
-    }
-}
-
-impl DependencyProbeInstrument {
-    fn resolved_value(
-        &self,
-        market: &MarketContext,
-        as_of: Date,
-    ) -> finstack_quant_core::Result<Money> {
-        let Some((base, quote)) = self.value_fx_pair else {
-            return Ok(self.value);
-        };
-        let rate = market
-            .fx_required()?
-            .rate(FxQuery::new(
-                base,
-                quote,
-                as_of,
-                FxConversionPolicy::CashflowDate,
-            ))?
-            .rate;
-        Ok(
-            Money::new(self.value.amount() * rate, self.value.currency())
-                .expect("valid money fixture"),
-        )
-    }
-}
-
-#[derive(Clone)]
-struct DependencyProbe {
-    base_calls: Arc<AtomicUsize>,
-    pv_only_calls: Arc<AtomicUsize>,
-    metric_calls: Arc<AtomicUsize>,
-}
-
-fn dependency_probe_instrument(
-    id: impl Into<String>,
-    value: Money,
-    discount_curve_id: Option<String>,
-    fx_pair: Option<(Currency, Currency)>,
-    value_fx_pair: Option<(Currency, Currency)>,
+fn watched_share(
+    id: &str,
+    price: f64,
+    ccy: Currency,
+    curve: &str,
 ) -> (Arc<dyn Instrument>, DependencyProbe) {
-    let base_calls = Arc::new(AtomicUsize::new(0));
-    let pv_only_calls = Arc::new(AtomicUsize::new(0));
-    let metric_calls = Arc::new(AtomicUsize::new(0));
-    let instrument = DependencyProbeInstrument {
-        id: id.into(),
-        value,
-        discount_curve_id,
-        fx_pair,
-        value_fx_pair,
-        base_calls: Arc::clone(&base_calls),
-        pv_only_calls: Arc::clone(&pv_only_calls),
-        metric_calls: Arc::clone(&metric_calls),
-        attributes: Attributes::new(),
-    };
-    (
-        Arc::new(instrument),
-        DependencyProbe {
-            base_calls,
-            pv_only_calls,
-            metric_calls,
-        },
-    )
+    let mut equity = Equity::new(id, id, ccy).with_quoted_spot(price);
+    equity.discount_curve_id = curve.into();
+    watched(equity)
 }
 
 fn build_dependency_probe_portfolio(position_count: usize) -> (Portfolio, Vec<DependencyProbe>) {
@@ -774,12 +547,11 @@ fn build_dependency_probe_portfolio(position_count: usize) -> (Portfolio, Vec<De
 
     for index in 0..position_count {
         let instrument_id = format!("PROBE_{index:04}");
-        let (instrument, probe) = dependency_probe_instrument(
-            instrument_id.clone(),
-            Money::new((index + 1) as f64, Currency::USD).expect("valid money fixture"),
-            Some(format!("CURVE_{index:04}")),
-            None,
-            None,
+        let (instrument, probe) = watched_share(
+            &instrument_id,
+            (index + 1) as f64,
+            Currency::USD,
+            &format!("CURVE_{index:04}"),
         );
         builder = builder.position(
             Position::new(
@@ -885,21 +657,9 @@ fn assert_same_valuation(
 
 #[test]
 fn shared_lots_price_once_per_market_and_keep_their_own_scale_and_entity() {
-    let (shared, calls) = dependency_probe_instrument(
-        "SAME_ID",
-        Money::from((100_i64, Currency::EUR)),
-        Some("USD".into()),
-        None,
-        None,
-    );
+    let (shared, calls) = watched_share("SAME_ID", 100., Currency::EUR, "USD");
     // A matching instrument name is not evidence of shared terms.
-    let (other, other_calls) = dependency_probe_instrument(
-        "SAME_ID",
-        Money::from((70_i64, Currency::EUR)),
-        Some("EUR".into()),
-        None,
-        None,
-    );
+    let (other, other_calls) = watched_share("SAME_ID", 70., Currency::EUR, "EUR");
     let portfolio = Portfolio::builder("LOTS")
         .base_currency(Currency::USD)
         .as_of(base_date())
@@ -1083,7 +843,10 @@ fn selective_63_and_64_affected_positions_preserve_results_and_call_counts() {
 #[test]
 fn selective_profile_change_forces_a_full_metric_reprice() {
     let (portfolio, probes) = build_dependency_probe_portfolio(4);
-    let market = MarketContext::new();
+    let mut market = MarketContext::new();
+    for curve in ["CURVE_0000", "CURVE_0001", "CURVE_0002", "CURVE_0003"] {
+        market = market.insert(make_curve(curve, &USD_KNOTS)).unwrap();
+    }
     let config = FinstackConfig::default();
     let prior = value_portfolio(&portfolio, &market, &config, &selective_pv_options())
         .expect("PV-only prior");
@@ -1111,12 +874,18 @@ fn selective_profile_change_forces_a_full_metric_reprice() {
         portfolio.positions().len(),
         "a PV-only prior cannot satisfy an exact metric profile"
     );
-    assert!(
-        result
-            .position_values
-            .values()
-            .all(|value| value.risk_metrics_complete)
-    );
+    for value in result.position_values.values() {
+        assert!(value.risk_metrics_complete);
+        // A quoted share has no interest-rate exposure.
+        assert_eq!(
+            value
+                .valuation_result
+                .as_ref()
+                .unwrap()
+                .metric(MetricId::Dv01),
+            Some(0.0)
+        );
+    }
 }
 
 #[test]
@@ -1124,13 +893,7 @@ fn selective_instrument_replacement_with_same_position_id_forces_reprice() {
     let config = FinstackConfig::default();
     let market = MarketContext::new();
     let options = selective_pv_options();
-    let (base_instrument, _) = dependency_probe_instrument(
-        "BASE_INSTRUMENT",
-        Money::new(100.0, Currency::USD).expect("valid money fixture"),
-        Some("CURVE_A".to_string()),
-        None,
-        None,
-    );
+    let (base_instrument, _) = watched_share("BASE_INSTRUMENT", 100., Currency::USD, "CURVE_A");
     let base_portfolio = Portfolio::builder("BASE")
         .base_currency(Currency::USD)
         .as_of(base_date())
@@ -1151,13 +914,8 @@ fn selective_instrument_replacement_with_same_position_id_forces_reprice() {
     let prior =
         value_portfolio(&base_portfolio, &market, &config, &options).expect("base valuation");
 
-    let (replacement, replacement_probe) = dependency_probe_instrument(
-        "BASE_INSTRUMENT",
-        Money::new(250.0, Currency::USD).expect("valid money fixture"),
-        Some("CURVE_B".to_string()),
-        None,
-        None,
-    );
+    let (replacement, replacement_probe) =
+        watched_share("BASE_INSTRUMENT", 250., Currency::USD, "CURVE_B");
     let replacement_portfolio = Portfolio::builder("REPLACEMENT")
         .base_currency(Currency::USD)
         .as_of(base_date())
@@ -1235,27 +993,15 @@ fn selective_portfolio_shape_change_forces_full_reprice() {
 
 #[test]
 fn selective_fx_change_reprices_only_fx_dependent_instrument_and_refreshes_all_conversions() {
-    let (fx_dependent, fx_probe) = dependency_probe_instrument(
-        "FX_DEPENDENT",
-        Money::new(100.0, Currency::EUR).expect("valid money fixture"),
-        None,
-        Some((Currency::EUR, Currency::USD)),
-        None,
-    );
-    let (conversion_only, conversion_probe) = dependency_probe_instrument(
+    let (fx_dependent, fx_probe) = watched(eur_forward("FX_DEPENDENT", Currency::USD, 100, 1.0));
+    let (conversion_only, conversion_probe) = watched_share(
         "CONVERSION_ONLY",
-        Money::new(200.0, Currency::EUR).expect("valid money fixture"),
-        Some("UNRELATED_STATIC_INPUT".to_string()),
-        None,
-        None,
+        200.,
+        Currency::EUR,
+        "UNRELATED_STATIC_INPUT",
     );
-    let (triangulated_cross, triangulated_probe) = dependency_probe_instrument(
-        "TRIANGULATED_CROSS",
-        Money::new(50.0, Currency::USD).expect("valid money fixture"),
-        None,
-        Some((Currency::EUR, Currency::JPY)),
-        Some((Currency::EUR, Currency::JPY)),
-    );
+    let (triangulated_cross, triangulated_probe) =
+        watched(eur_forward("TRIANGULATED_CROSS", Currency::JPY, 50, 150.0));
     let portfolio = Portfolio::builder("FX_SELECTIVE")
         .base_currency(Currency::USD)
         .as_of(base_date())
@@ -1297,8 +1043,10 @@ fn selective_fx_change_reprices_only_fx_dependent_instrument_and_refreshes_all_c
         .expect("FX selective portfolio");
     let config = FinstackConfig::default();
     let options = selective_pv_options();
-    let base_market = MarketContext::new().insert_fx(triangulated_fx_matrix(1.10));
-    let stressed_market = MarketContext::new().insert_fx(triangulated_fx_matrix(1.20));
+    let base_market =
+        fx_curves(MarketContext::new().insert_fx(triangulated_fx_matrix(1.10))).unwrap();
+    let stressed_market =
+        fx_curves(MarketContext::new().insert_fx(triangulated_fx_matrix(1.20))).unwrap();
     let prior =
         value_portfolio(&portfolio, &base_market, &config, &options).expect("base FX valuation");
     fx_probe.pv_only_calls.store(0, Ordering::SeqCst);
@@ -1329,6 +1077,33 @@ fn selective_fx_change_reprices_only_fx_dependent_instrument_and_refreshes_all_c
     let full = value_portfolio(&portfolio, &stressed_market, &config, &options)
         .expect("full FX comparison");
     assert_same_valuation(&full, &selective);
+    // No discounting: receive EUR, pay USD at 1.00 or JPY at 150.
+    for (value, usd, jpy, converted) in [(&prior, 10., 750., 5.), (&selective, 20., 1500., 10.)] {
+        assert!(
+            (value.position_values["FX_DEPENDENT_POSITION"]
+                .value_native
+                .amount()
+                - usd)
+                .abs()
+                < 1e-9
+        );
+        assert!(
+            (value.position_values["TRIANGULATED_CROSS_POSITION"]
+                .value_native
+                .amount()
+                - jpy)
+                .abs()
+                < 1e-9
+        );
+        assert!(
+            (value.position_values["TRIANGULATED_CROSS_POSITION"]
+                .value_base
+                .amount()
+                - converted)
+                .abs()
+                < 1e-9
+        );
+    }
 
     // Make a direct quote eligible on the same matrix. The prior EUR/JPY
     // observation used the USD pivot, and the caller has no change list.
@@ -1349,9 +1124,21 @@ fn selective_fx_change_reprices_only_fx_dependent_instrument_and_refreshes_all_c
     let fresh = value_portfolio(&portfolio, &stressed_market, &config, &options)
         .expect("fresh direct cross");
     assert_same_valuation(&fresh, &rerouted);
-    assert_ne!(
-        rerouted.position_values["TRIANGULATED_CROSS_POSITION"].value_native,
-        selective.position_values["TRIANGULATED_CROSS_POSITION"].value_native,
+    assert!(
+        (rerouted.position_values["TRIANGULATED_CROSS_POSITION"]
+            .value_native
+            .amount()
+            - 1550.0)
+            .abs()
+            < 1e-9
+    );
+    assert!(
+        (rerouted.position_values["TRIANGULATED_CROSS_POSITION"]
+            .value_base
+            .amount()
+            - 10.33333333333333)
+            .abs()
+            < 1e-9
     );
 }
 
@@ -1469,7 +1256,6 @@ fn provider_mutation_reprices_internal_composite_fx_but_only_retranslates_cash()
     use finstack_quant_valuations::instruments::composite::{
         CompositeLegSpec, CompositeSpec, RebalanceRule, WeightingMethod,
     };
-    use finstack_quant_valuations::instruments::equity::spot::Equity;
     use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
     let as_of = base_date();
     let leg = |id: &str, currency| {
@@ -1493,13 +1279,7 @@ fn provider_mutation_reprices_internal_composite_fx_but_only_retranslates_cash()
     );
 
     let instrument = spec.initialize_fixed(as_of).expect("composite").instrument;
-    let (cash, calls) = dependency_probe_instrument(
-        "EUR-CASH",
-        Money::from((100_i64, Currency::EUR)),
-        None,
-        None,
-        None,
-    );
+    let (cash, calls) = watched_share("EUR-CASH", 100., Currency::EUR, "EUR");
     let portfolio = Portfolio::builder("FX")
         .base_currency(Currency::USD)
         .as_of(as_of)

@@ -14,7 +14,6 @@ use finstack_quant_valuations::instruments::PayReceive;
 use finstack_quant_valuations::instruments::credit_derivatives::cds_index::CdsIndex;
 use finstack_quant_valuations::instruments::credit_derivatives::constants::isda::STANDARD_RECOVERY_SENIOR;
 use finstack_quant_valuations::metrics::MetricId;
-use finstack_quant_valuations_core::metrics::STANDARD_BUCKET_LABELS;
 use finstack_quant_valuations_test_support::assertions::assert_positive;
 use time::macros::date;
 
@@ -91,8 +90,9 @@ fn test_jump_to_default_scales_with_notional() {
     let jtd_10mm = *result_10mm.measures.get("jump_to_default").unwrap();
     let jtd_20mm = *result_20mm.measures.get("jump_to_default").unwrap();
 
-    // JTD = (1 - Recovery) × Notional / Count is purely linear; expect exact scaling
-    assert_linear_scaling(jtd_10mm, 10_000_000.0, jtd_20mm, 20_000_000.0, "JTD", 1e-10);
+    // CDX NA IG original 125-name pool, 40% recovery, gross USD per name.
+    assert!((jtd_10mm - 48_000.0).abs() < 1e-6);
+    assert!((jtd_20mm - 96_000.0).abs() < 1e-6);
 }
 
 #[test]
@@ -126,15 +126,10 @@ fn test_expected_loss_scales_with_notional() {
     let el_10mm = *result_10mm.measures.get("expected_loss").unwrap();
     let el_20mm = *result_20mm.measures.get("expected_loss").unwrap();
 
-    // Expected loss scales linearly with notional; expect exact scaling
-    assert_linear_scaling(
-        el_10mm,
-        10_000_000.0,
-        el_20mm,
-        20_000_000.0,
-        "Expected loss",
-        1e-10,
-    );
+    // Undiscounted USD from exponential survival over 1,826 ACT/365F
+    // days at 1.5% intensity, 40% recovery, evaluated offline.
+    assert!((el_10mm - 433_767.835_996_088).abs() < 1e-6);
+    assert!((el_20mm - 867_535.671_992_177).abs() < 1e-6);
 }
 
 #[test]
@@ -197,20 +192,13 @@ fn test_theta_calculation() {
     let theta = result.get_metric("theta").expect("CDX theta");
     assert_eq!(result.metric(MetricId::ThetaPeriodDays), Some(1.0));
 
-    // No coupon, upfront or protection settlement falls in this one-day window.
-    // Reprice directly under the opening curves conditioned on the next date.
-    let tomorrow = date!(2025 - 01 - 02);
-    let rolled_market = ctx.condition(tomorrow).expect("roll market one day");
-    let rolled = idx.value(&rolled_market, tomorrow).expect("rolled CDX PV");
-    let opening = idx.value(&ctx, as_of).expect("opening CDX PV");
-    let expected = rolled.amount() - opening.amount();
+    // Independent 44-digit Decimal integration over adjusted quarterly
+    // coupons, using QuantLib 1.43 US settlement dates and half-day accrual
+    // on default. One-day USD carry from Jan 1 to Jan 2 at continuous 3%
+    // ACT/360 and 1.5% ACT/365F hazard. USD 1e-8 covers daily roundoff.
     assert!(
-        expected.abs() > 1e-6,
-        "fixture must have nonzero time decay"
-    );
-    assert!(
-        (theta - expected).abs() < 1e-8,
-        "one-day theta {theta}, repriced change {expected}"
+        (theta - 24.933_110_624_198_726).abs() < 1e-8,
+        "one-day CDX theta {theta}"
     );
 }
 
@@ -228,7 +216,7 @@ fn test_bucketed_dv01_calculation() {
         .price_with_metrics(
             &ctx,
             as_of,
-            &[MetricId::BucketedDv01],
+            &[MetricId::BucketedDv01, MetricId::Dv01],
             finstack_quant_valuations::instruments::PricingOptions::default(),
         )
         .unwrap();
@@ -236,34 +224,43 @@ fn test_bucketed_dv01_calculation() {
     let total = result
         .get_metric("bucketed_dv01")
         .expect("CDX bucketed DV01");
+    // Independent 12-point Gauss-Legendre integrals split at the
+    // ACT/360 key-rate pillars for triangular +/-1 bp zero-rate shifts.
+    // USD/bp. The piecewise ISDA default interpolation differs from
+    // continuous quadrature within each pillar by less than USD 0.00002.
+    let targets = [
+        ("3m", -0.042_437_278),
+        ("6m", 0.220_694_459),
+        ("1y", 0.951_846_197),
+        ("2y", 2.121_841_254),
+        ("3y", 4.938_047_093),
+        ("5y", 9.416_561_900),
+        ("7y", 0.205_836_674),
+        ("10y", 0.0),
+        ("15y", 0.0),
+        ("20y", 0.0),
+        ("30y", 0.0),
+    ];
     assert_eq!(
         result.metric_series(&MetricId::BucketedDv01).len(),
-        STANDARD_BUCKET_LABELS.len(),
-        "only the USD-OIS key-rate grid should be published"
+        targets.len()
     );
-    let mut sum = 0.0;
-    for tenor in STANDARD_BUCKET_LABELS {
+    for (tenor, expected) in targets {
         let key = format!("bucketed_dv01::USD-OIS::{tenor}");
-        let sensitivity = result.measures[key.as_str()];
-        assert!(sensitivity.is_finite(), "{key} must be finite");
-        sum += sensitivity;
+        assert!(
+            (result.measures[key.as_str()] - expected).abs() < 2e-5,
+            "{key}"
+        );
     }
-    assert!(
-        (sum - total).abs() < 1e-8,
-        "bucket sum {sum}, reported total {total}"
-    );
+    assert!((total - 17.812_390_298).abs() < 1e-8);
 
-    // This market has no hazard calibration to replay. Rebuild the 3% flat
-    // discount curve at ±1 bp with the original hazard curve held fixed.
-    let pv = |rate| {
-        let market = ctx
-            .clone()
-            .insert(flat_discount_curve("USD-OIS", as_of, rate))
-            .expect("replace discount curve");
-        idx.value(&market, as_of).expect("bumped CDX PV").amount()
-    };
-    let parallel = (pv(0.0301) - pv(0.0299)) / 2.0;
-    assert!(parallel.abs() > 1e-6, "fixture must carry rate sensitivity");
+    let parallel = result.metric(MetricId::Dv01).expect("parallel CDX DV01");
+    // Same offline coupon integrals at 2.99% and 3.01%, holding the
+    // hazard fixed. Allow USD 1e-6 per bp for numerical differencing.
+    assert!(
+        (parallel - 17.812_390_430_012).abs() < 1e-6,
+        "CDX DV01 {parallel}"
+    );
     relative_eq(total, parallel, 1e-3, "bucketed vs parallel CDX DV01");
 }
 
@@ -461,7 +458,7 @@ fn test_jtd_per_name_basis() {
 
     // Exact formula: (1/125) × Notional × (1 - Recovery)
     // = (1/125) × $10MM × 0.60 = $48,000
-    let per_name_estimate = 10_000_000.0 * 0.6 / 125.0;
+    let per_name_estimate = 48_000.0;
 
     // JTD should match the analytical formula exactly (within machine epsilon)
     // Both use identical calculations: JTD = (1/125) × Notional × LGD
@@ -495,11 +492,11 @@ fn test_jtd_uses_explicit_constituent_count_over_name_inference() {
     let jtd = *result.measures.get("jump_to_default").unwrap();
 
     // Expected with the supplied count of 97.
-    let expected_97 = 10_000_000.0 * (1.0 - STANDARD_RECOVERY_SENIOR) / 97.0;
+    let expected_97 = 61_855.670_103_092_79;
     relative_eq(jtd, expected_97, 1e-10, "JTD uses explicit count of 97");
 
     // And it must NOT equal the count the name (or preset default) would imply.
-    let with_default_125 = 10_000_000.0 * (1.0 - STANDARD_RECOVERY_SENIOR) / 125.0;
+    let with_default_125 = 48_000.0;
     assert!(
         (jtd - with_default_125).abs() > 1.0,
         "JTD must not fall back to the preset/inferred pool size: jtd={jtd}, \
@@ -543,7 +540,7 @@ fn test_jtd_per_name_independent_of_index_factor() {
     };
 
     // Analytical value: LGD × Notional / N_orig = 0.60 × $10MM / 125 = $48,000.
-    let expected = 10_000_000.0 * (1.0 - STANDARD_RECOVERY_SENIOR) / 125.0;
+    let expected = 48_000.0;
 
     let jtd_seasoned = jtd_at_factor(0.92);
     relative_eq(

@@ -472,8 +472,7 @@ class VolatilityClock:
     ... )
     >>> clock.reference_date
     datetime.date(2025, 1, 15)
-    >>> round(clock.expiry_time(datetime.date(2026, 1, 15)), 6)
-    1.0
+    >>> assert abs(clock.expiry_time(datetime.date(2026, 1, 15)) - 1.0) < 1e-12
     """
 
     def __init__(

@@ -117,7 +117,7 @@ fn aggregate_full_cashflows_returns_a_structured_object_for_an_empty_portfolio()
 }
 
 #[wasm_bindgen_test]
-fn brinson_fachler_reconstructs_active_return() {
+fn brinson_fachler_matches_two_sector_effects() {
     let sectors = serde_json::json!([
         {
             "sector": "A",
@@ -135,15 +135,24 @@ fn brinson_fachler_reconstructs_active_return() {
         }
     ]);
     let result = brinson_fachler(JsValue::from(&sectors.to_string())).unwrap();
-    let reconstructed = get_f64(&result, "total_allocation")
-        + get_f64(&result, "total_selection")
-        + get_f64(&result, "total_interaction");
-    assert!((reconstructed - get_f64(&result, "total_excess_return")).abs() < 1e-12);
+    // Brinson-Fachler worksheet, benchmark 4.2%, weights +20/-20 pp.
+    // The split in basis points is 60 allocation, -40 selection and 80
+    // interaction. Only allow binary64 arithmetic noise in decimal units.
+    for (field, value) in [
+        ("total_allocation", 0.006),
+        ("total_selection", -0.004),
+        ("total_interaction", 0.008),
+        ("total_excess_return", 0.01),
+        ("portfolio_return", 0.052),
+        ("benchmark_return", 0.042),
+    ] {
+        assert!((get_f64(&result, field) - value).abs() < 1e-12, "{field}");
+    }
     assert!(as_json(&result).is_object());
 }
 
 #[wasm_bindgen_test]
-fn carino_link_reconstructs_compounded_active_return() {
+fn carino_link_matches_two_period_effects() {
     let periods = serde_json::json!([
         [
             {
@@ -189,13 +198,18 @@ fn carino_link_reconstructs_compounded_active_return() {
         &serde_json::Value::from(period_results).to_string(),
     ))
     .unwrap();
-    let geometric_active = get_f64(&result, "portfolio_return_compounded")
-        - get_f64(&result, "benchmark_return_compounded");
-    let reconstructed = get_f64(&result, "linked_allocation")
-        + get_f64(&result, "linked_selection")
-        + get_f64(&result, "linked_interaction");
-
-    assert!((reconstructed - geometric_active).abs() < 1e-10);
+    // Cariño log-return worksheet. First period effects in bp are
+    // 20/150/100 and second period 30/-100/0. Smoothing multipliers are
+    // 1.01148122221531 and 1.06842757140189. Allow log rounding error.
+    for (field, value) in [
+        ("portfolio_return_compounded", 0.090656),
+        ("benchmark_return_compounded", 0.070825),
+        ("linked_allocation", 0.005228245158636379),
+        ("linked_selection", 0.004487942619210508),
+        ("linked_interaction", 0.010114812222153127),
+    ] {
+        assert!((get_f64(&result, field) - value).abs() < 1e-12, "{field}");
+    }
     // Raw sector periods are not `BrinsonPeriodResult`s.
     assert!(carino_link(JsValue::from(&periods.to_string())).is_err());
 }
@@ -475,7 +489,8 @@ fn twrr_modified_dietz_matches_gips_example() {
     });
 
     let result = twrr_modified_dietz(JsValue::from(&period.to_string())).expect("modified dietz");
-    let expected = -500_000.0 / 10_600_000.0;
+    // GIPS Modified Dietz example. Loss 500k on weighted capital 10.6m.
+    let expected = -0.04716981132075472;
     assert!((result - expected).abs() < 1e-12);
 }
 

@@ -73,8 +73,8 @@ fn forward_curve_parallel_bump_bp_is_additive_in_continuous_zero_space() {
         .day_count(finstack_quant_core::dates::DayCount::Act360)
         .knots([
             (0.0, 1.0),
-            (1.0, (-0.04_f64).exp()),
-            (2.0, (-0.08_f64).exp()),
+            (1.0, 0.9607894391523232),
+            (2.0, 0.9231163463866358),
         ])
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -82,14 +82,18 @@ fn forward_curve_parallel_bump_bp_is_additive_in_continuous_zero_space() {
         .unwrap();
 
     let bumped = curve.apply_bump(BumpSpec::parallel_bp(10.0)).unwrap();
-    // 10bp = 0.001 continuous zero shift: P_b(t) = P(t) * exp(-0.001 * t)
-    for (&t, (&orig, &b)) in curve
-        .knots()
-        .iter()
-        .zip(curve.factors().iter().zip(bumped.factors().iter()))
+    // Decimal continuous discount controls for a flat 4.1% curve.
+    assert_eq!(bumped.factors().len(), 3);
+    for ((t, expected), &factor) in [
+        (0.0, 1.0),
+        (1.0, 0.9598291299477989),
+        (2.0, 0.9212719586963487),
+    ]
+    .into_iter()
+    .zip(bumped.factors())
     {
-        let expected = orig * (-0.001 * t).exp();
-        assert!((b - expected).abs() < 1e-12);
+        assert!((factor - expected).abs() < 1e-12);
+        assert!((bumped.df(t).unwrap() - expected).abs() < 1e-12);
     }
 }
 
@@ -100,9 +104,9 @@ fn forward_curve_triangular_key_rate_weights_match_market_standard() {
         .day_count(finstack_quant_core::dates::DayCount::Act360)
         .knots([
             (0.0, 1.0),
-            (0.5, (-0.015_f64).exp()),
-            (1.0, (-0.032_f64).exp()),
-            (2.0, (-0.070_f64).exp()),
+            (0.5, 0.9851119396030626),
+            (1.0, 0.9685065820791976),
+            (2.0, 0.9323938199059483),
         ])
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -120,17 +124,13 @@ fn forward_curve_triangular_key_rate_weights_match_market_standard() {
         ))
         .unwrap();
 
-    let bump_rate = bp / 10_000.0;
-    let expected = [(0.5, 0.5), (1.0, 1.0), (2.0, 0.0)];
-
-    for (t, w) in expected {
-        let base_zero = -curve.df(t).unwrap().ln() / t;
-        let bumped_zero = -bumped.df(t).unwrap().ln() / t;
-        assert!(
-            (bumped_zero - (base_zero + bump_rate * w)).abs() < 1e-12,
-            "t={t}: expected {}, got {bumped_zero} (w={w})",
-            base_zero + bump_rate * w
-        );
+    // Decimal factors for 3.1%, 3.4% and 3.5% continuously compounded yields.
+    for (t, expected) in [
+        (0.5, 0.9846195067517329),
+        (1.0, 0.9665715046375066),
+        (2.0, 0.9323938199059483),
+    ] {
+        assert!((bumped.df(t).unwrap() - expected).abs() < 1e-12, "time {t}");
     }
 }
 
@@ -182,15 +182,14 @@ fn inflation_curve_parallel_shift_is_tenor_consistent_in_zero_rate_space() {
         .apply_bump(BumpSpec::inflation_shift_pct(1.0))
         .expect("inflation shift should succeed");
 
-    let one_year_shift =
-        bumped.inflation_rate(0.0, 1.0).unwrap() - curve.inflation_rate(0.0, 1.0).unwrap();
-    let two_year_shift =
-        bumped.inflation_rate(0.0, 2.0).unwrap() - curve.inflation_rate(0.0, 2.0).unwrap();
-
-    assert!(
-        (one_year_shift - two_year_shift).abs() < 1e-10,
-        "parallel inflation shifts should move zero rates consistently across tenors"
-    );
+    // Annualized 100/102/104 CPI worksheet, before and after +1 percentage point.
+    for (t, original, shifted) in [
+        (1.0, 0.02, 0.03),
+        (2.0, 0.019803902718556966, 0.029803902718556968),
+    ] {
+        assert!((curve.inflation_rate(0., t).unwrap() - original).abs() < 1e-10);
+        assert!((bumped.inflation_rate(0., t).unwrap() - shifted).abs() < 1e-10);
+    }
 }
 
 #[test]
@@ -205,7 +204,7 @@ fn base_correlation_curve_accepts_only_native_shocks() {
         })
         .expect("one correlation point");
     assert_eq!(bumped.id(), curve.id());
-    assert_eq!(bumped.correlations()[0], curve.correlations()[0] + 0.01);
+    assert_eq!(bumped.correlations()[0], 0.26);
     assert!(curve.apply_bump(BumpSpec::parallel_bp(1.0)).is_err());
     assert!(
         curve
@@ -315,7 +314,7 @@ fn hazard_curve_apply_bump_preserves_metadata_and_shifts_intensity() {
     // Parallel bump shifts the raw hazard intensity directly by +10bp (0.0010),
     // without fabricating CDS par spreads or dividing by (1 - R).
     let bumped_lambda = bumped.hazard_rate(3.0).unwrap();
-    let expected = 0.01 + 0.0010;
+    let expected = 0.011;
     assert!(
         (bumped_lambda - expected).abs() < 1e-12,
         "bumped hazard rate must equal {expected}, got {bumped_lambda}"

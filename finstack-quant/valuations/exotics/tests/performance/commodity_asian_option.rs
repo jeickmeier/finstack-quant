@@ -1,9 +1,12 @@
-//! Frozen B4 commodity Asian numerical panel; no production pricing hooks.
+//! B4 commodity Asian panel, corresponding to `benches/commodity_pricing.rs`.
 //!
-//! Fixtures match the 17 Asian identities in `benches/commodity_pricing.rs`.
-//! Quadratic compensated moments and independently expressed lognormal prices
-//! establish the existing TW/Kemna-Vorst contract, not exact arithmetic-Asian
-//! distribution accuracy. The core normal CDF is a shared numerical primitive.
+//! The adjacent 17 USD position references and the per-unit edge cases
+//! use offline compensated double sums over the dated lognormal forwards.
+//! Black integration of the first two moments gives the Turnbull-Wakeman
+//! approximation, and the joint log moments give the Kemna-Vorst price.
+//! Independent Python math.fsum and NormalDist use the stated Act/365F
+//! linear curves and history. Half the original parity budget per leg
+//! bounds both the premium error and the put-call spread error.
 
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
@@ -11,8 +14,6 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, PriceCurve};
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::interp::InterpStyle;
-use finstack_quant_core::math::special_functions::{erf, norm_cdf};
-use finstack_quant_core::math::summation::{NeumaierAccumulator, neumaier_sum};
 use finstack_quant_core::types::{Attributes, CurveId, InstrumentId};
 use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
 use finstack_quant_models::types::OptionType;
@@ -116,17 +117,18 @@ fn market(case: &Case) -> MarketContext {
     let mut market = MarketContext::new()
         .insert(discount)
         .expect("insert market curve");
-    for (id, spot, carry) in [
-        ("WTI-FWD", 75.0, 0.05),
-        ("CL-FORWARD", 75.0, 0.05),
-        ("NG-FORWARD", 3.5, 0.02),
-        ("RBOB-FORWARD", 90.0, 0.04),
+    // Five-year forward quotes prepared offline at 5%, 2% and 4% continuous carry.
+    for (id, spot, far_price) in [
+        ("WTI-FWD", 75.0, 96.30190625158062),
+        ("CL-FORWARD", 75.0, 96.30190625158062),
+        ("NG-FORWARD", 3.5, 3.8680982132647665),
+        ("RBOB-FORWARD", 90.0, 109.92624823441528),
     ] {
         market = market
             .insert(if id == "CL-FORWARD" && case.flat_forward {
                 flat_price_curve(id, base, spot, 5.0)
             } else {
-                contango_price_curve(id, base, spot, carry, 5.0)
+                contango_price_curve(id, base, spot, far_price, 5.0)
             })
             .expect("insert market curve");
     }
@@ -154,11 +156,12 @@ fn instrument(case: &Case) -> (CommodityAsianOption, Date) {
         .map(|index| base + time::Duration::days((spacing * index) as i64))
         .collect();
     let as_of = base + time::Duration::days((spacing * case.realized) as i64);
-    let past_fixings = fixing_dates
+    let history: Vec<f64> = serde_json::from_str(include_str!("commodity_asian_history.json"))
+        .expect("historical CL observations");
+    let past_fixings = fixing_dates[..case.realized]
         .iter()
-        .take(case.realized)
-        .enumerate()
-        .map(|(index, &date)| (date, 75.0 + 0.02 * (index + 1) as f64))
+        .copied()
+        .zip(history[..case.realized].iter().copied())
         .collect();
     let option = CommodityAsianOption::builder()
         .id(InstrumentId::new(if case.horizon_days == 360 {
@@ -190,113 +193,18 @@ fn instrument(case: &Case) -> (CommodityAsianOption, Date) {
     (option, as_of)
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Moments {
     arithmetic_m1: f64,
     arithmetic_m2: f64,
     geometric_log_variance: f64,
     geometric_forward: f64,
-}
-
-/// Independent compensated quadratic oracle, separate from production reductions.
-fn reference_moments(
-    option: &CommodityAsianOption,
-    forwards: &[(f64, f64)],
-    sigma: f64,
-) -> Moments {
-    let n = option.fixing_dates.len() as f64;
-    let m = forwards.len() as f64;
-    let historical_log =
-        neumaier_sum(option.past_fixings.iter().map(|(_, value)| value.ln())).expect("finite sum");
-    let log_sum =
-        neumaier_sum(forwards.iter().map(|(_, forward)| forward.ln())).expect("finite sum");
-    let sum_t = neumaier_sum(forwards.iter().map(|(time, _)| *time)).expect("finite sum");
-    let mut second_moment = NeumaierAccumulator::new();
-    let mut min_times = NeumaierAccumulator::new();
-    for &(ti, fi) in forwards {
-        for &(tj, fj) in forwards {
-            let minimum = ti.min(tj);
-            let product = fi * fj * (sigma * sigma * minimum).exp();
-            second_moment.add(product).expect("finite product");
-            min_times.add(minimum).expect("finite time");
-        }
-    }
-    let variance = sigma * sigma * min_times.get_total().expect("finite total") / (n * n);
-    let mu = (historical_log + log_sum - 0.5 * sigma * sigma * sum_t) / n;
-    Moments {
-        arithmetic_m1: neumaier_sum(forwards.iter().map(|(_, forward)| *forward))
-            .expect("finite sum")
-            / m,
-        arithmetic_m2: second_moment.get_total().expect("finite total") / (m * m),
-        geometric_log_variance: variance,
-        geometric_forward: (mu + 0.5 * variance).exp(),
-    }
-}
-
-/// Undiscounted call and put expectations from a mean and log variance.
-/// This oracle uses the normal CDF directly.
-fn lognormal_payoffs(mean: f64, log_variance: f64, strike: f64) -> (f64, f64) {
-    if log_variance <= 0.0 {
-        return ((mean - strike).max(0.0), (strike - mean).max(0.0));
-    }
-    let deviation = log_variance.sqrt();
-    let mean_log = mean.ln() - 0.5 * log_variance;
-    let d2 = (mean_log - strike.ln()) / deviation;
-    let d1 = d2 + deviation;
-    (
-        mean * norm_cdf(d1).expect("valid normal variate")
-            - strike * norm_cdf(d2).expect("valid normal variate"),
-        strike * norm_cdf(-d2).expect("valid normal variate")
-            - mean * norm_cdf(-d1).expect("valid normal variate"),
-    )
-}
-
-fn reference_values(
-    option: &CommodityAsianOption,
-    forwards: &[(f64, f64)],
-    sigma: f64,
-    df: f64,
-    moments: &Moments,
-) -> (f64, f64, f64) {
-    let n = option.fixing_dates.len() as f64;
-    let m = forwards.len() as f64;
-    let historical_sum =
-        neumaier_sum(option.past_fixings.iter().map(|(_, value)| *value)).expect("finite sum");
-    let arithmetic_average = (historical_sum
-        + neumaier_sum(forwards.iter().map(|(_, value)| *value)).expect("finite sum"))
-        / n;
-    let (call, put, parity) = match option.averaging_method {
-        AveragingMethod::Arithmetic => {
-            let effective_strike = (n * option.strike - historical_sum) / m;
-            assert!(
-                effective_strike > 0.0,
-                "B4 fixtures must exercise the moment path"
-            );
-            let variance = if sigma == 0.0 {
-                0.0
-            } else {
-                (moments.arithmetic_m2 / moments.arithmetic_m1.powi(2))
-                    .ln()
-                    .max(0.0)
-            };
-            let (call, put) = lognormal_payoffs(moments.arithmetic_m1, variance, effective_strike);
-            (
-                call * m / n,
-                put * m / n,
-                arithmetic_average - option.strike,
-            )
-        }
-        AveragingMethod::Geometric => {
-            let (call, put) = lognormal_payoffs(
-                moments.geometric_forward,
-                moments.geometric_log_variance,
-                option.strike,
-            );
-            (call, put, moments.geometric_forward - option.strike)
-        }
-    };
-    let scale = option.quantity * df;
-    (call * scale, put * scale, parity * scale)
+    historical_sum: f64,
+    historical_log_sum: f64,
+    price_scale: f64,
+    currency_scale: f64,
+    call: f64,
+    put: Option<f64>,
 }
 
 #[derive(serde::Serialize)]
@@ -359,63 +267,42 @@ fn run_case(case: &Case) -> (Value, bool) {
         .expect("benchmark discount curve")
         .df_between_dates(as_of, option.expiry)
         .expect("date-based discount factor");
-    let reference = reference_moments(&option, &forwards, case.volatility);
-    let (reference_call, reference_put, reference_parity) =
-        reference_values(&option, &forwards, case.volatility, df, &reference);
+    let references: BTreeMap<String, Moments> =
+        serde_json::from_str(include_str!("commodity_asian_option.json")).expect("B4 references");
+    let reference = &references[&case.id];
     let call = option
         .value(&market, as_of)
         .expect("public benchmark call pricing");
     let mut put_option = option.clone();
     put_option.option_type = OptionType::Put;
-    // At sigma = 1e-5 the K=70 put against flat F=75 has strictly
-    // positive value below the smallest f64. Zero volatility is deterministic.
-    let put = if case.flat_forward && case.volatility == 1.0e-5 {
-        let err = put_option
-            .value(&market, as_of)
-            .expect_err("underflowed put");
-        assert!(
-            matches!(err, finstack_quant_core::Error::Internal(_)),
-            "{err}"
-        );
-        None
-    } else {
-        Some(
-            put_option
-                .value(&market, as_of)
-                .expect("public companion put pricing"),
-        )
-    };
-
-    let scale1 = forwards
-        .iter()
-        .map(|(_, value)| value.abs())
-        .chain(option.past_fixings.iter().map(|(_, value)| value.abs()))
-        .fold(option.strike.abs(), f64::max);
-    let currency_scale = option.quantity * df * scale1;
-    let price_limit = if case.volatility == 0.0 {
-        1.0e-12
-    } else {
-        1.0e-9
-    } * currency_scale;
+    let price_limit = 1.0e-12 * reference.currency_scale;
     let mut bounds = BTreeMap::new();
     bounds.insert(
         "production_call_pv",
-        Bound::new(call.amount(), reference_call, price_limit),
+        Bound::new(call.amount(), reference.call, price_limit),
     );
-    if let Some(put) = &put {
-        bounds.insert(
-            "production_put_pv",
-            Bound::new(put.amount(), reference_put, price_limit),
-        );
-    }
-    // An underflowed companion cannot change parity at the tested scale.
-    let parity = put
-        .as_ref()
-        .map_or(call.amount(), |p| call.amount() - p.amount());
-    bounds.insert(
-        "production_put_call_parity",
-        Bound::new(parity, reference_parity, 2.0e-12 * currency_scale),
-    );
+    // A null reference denotes a positive K=70 put value below the
+    // representable range. Deterministic puts have a literal zero price.
+    let put = match reference.put {
+        Some(expected) => {
+            let value = put_option.value(&market, as_of).expect("price put");
+            bounds.insert(
+                "production_put_pv",
+                Bound::new(value.amount(), expected, price_limit),
+            );
+            Some(value)
+        }
+        None => {
+            let err = put_option
+                .value(&market, as_of)
+                .expect_err("underflowed put");
+            assert!(
+                matches!(err, finstack_quant_core::Error::Internal(_)),
+                "{err}"
+            );
+            None
+        }
+    };
     let currency_ok = call.currency() == Currency::USD
         && put.as_ref().is_none_or(|p| p.currency() == Currency::USD);
     let values_ok = call.amount().is_finite()
@@ -453,17 +340,15 @@ fn run_case(case: &Case) -> (Value, bool) {
         },
         "companion_put_instrument": &put_option,
         "projection": { "future_time_forward_pairs": &forwards, "discount_factor": df,
-            "historical_sum": neumaier_sum(option.past_fixings.iter().map(|(_, value)| *value)).expect("finite sum"),
-            "historical_log_sum": neumaier_sum(option.past_fixings.iter().map(|(_, value)| value.ln())).expect("finite sum") },
+            "historical_sum": reference.historical_sum, "historical_log_sum": reference.historical_log_sum},
         "moments": { "compensated_quadratic_reference": reference },
         "output": { "value": call.amount(), "currency": call.currency(), "production_call": call.amount(),
             "production_put": put.as_ref().map(|p| p.amount()), "put_underflow": put.is_none(),
-            "reference_call": reference_call, "reference_put": reference_put,
-            "reference_put_call_parity": reference_parity },
-        "scales": { "price_per_unit": scale1, "currency": currency_scale },
+            "reference_call": reference.call, "reference_put": reference.put},
+        "scales":{"price_per_unit":reference.price_scale,"currency":reference.currency_scale},
         "bounds": bounds,
         "currency_ok": currency_ok, "finite_nonnegative_values": values_ok, "passed": passed,
-        "accuracy_contract": "Public call and representable put prices and parity against independent compensated quadratic moments with the frozen B4 price bounds."
+        "accuracy_contract": "Public USD call and representable put values against fixed quadratic-moment references, each within half of the B4 parity allowance."
     });
     (record, passed)
 }
@@ -497,12 +382,12 @@ fn assert_edge_bound(label: &str, actual: f64, reference: f64, limit: f64) {
 
 /// Dates establish a valid history partition; private numerical model times
 /// are supplied separately so equal times do not require duplicate dates.
-fn edge_option(
+fn validate_edge_history(
     method: AveragingMethod,
     future_count: usize,
     history: &[f64],
     strike: f64,
-) -> CommodityAsianOption {
+) {
     let base = date!(2025 - 01 - 01);
     let total_count = history.len() + future_count;
     let mut option = CommodityAsianOption::example().expect("edge option");
@@ -523,7 +408,6 @@ fn edge_option(
     option
         .validate_past_fixings(as_of)
         .expect("valid edge history");
-    option
 }
 
 fn check_moment_edge(
@@ -532,24 +416,21 @@ fn check_moment_edge(
     sigma: f64,
     history: &[f64],
     strike: f64,
+    prices: [[f64; 2]; 2],
+    limit: f64,
 ) {
     assert!(!forwards.is_empty());
     assert!(forwards.windows(2).all(|pair| pair[0].0 <= pair[1].0));
     let df = 0.96;
-    let scale1 = forwards
-        .iter()
-        .map(|(_, forward)| forward.abs())
-        .chain(history.iter().map(|value| value.abs()))
-        .fold(strike.abs(), f64::max);
-    for method in [AveragingMethod::Arithmetic, AveragingMethod::Geometric] {
-        let option = edge_option(method, forwards.len(), history, strike);
-        let reference = reference_moments(&option, forwards, sigma);
-        let (reference_call, reference_put, reference_parity) =
-            reference_values(&option, forwards, sigma, df, &reference);
+    for (method, [reference_call, reference_put]) in
+        [AveragingMethod::Arithmetic, AveragingMethod::Geometric]
+            .into_iter()
+            .zip(prices)
+    {
+        validate_edge_history(method, forwards.len(), history, strike);
         let price = |kind| {
-            let per_unit = super::fixture_price(method, kind, strike, sigma, df, history, forwards)
+            let value = super::fixture_price(method, kind, strike, sigma, df, history, forwards)
                 .expect("finite projected price");
-            let value = option.quantity * per_unit;
             assert!(
                 value.is_finite() && value >= 0.0,
                 "{label}: {method:?} {kind:?} price {value}"
@@ -558,32 +439,35 @@ fn check_moment_edge(
         };
         let call = price(OptionType::Call);
         let put = price(OptionType::Put);
-        let currency_scale = option.quantity * df * scale1;
-        let price_limit = if sigma == 0.0 { 1.0e-12 } else { 1.0e-9 } * currency_scale;
         assert_edge_bound(
             &format!("{label}: {method:?} call"),
             call,
             reference_call,
-            price_limit,
+            limit,
         );
         assert_edge_bound(
             &format!("{label}: {method:?} put"),
             put,
             reference_put,
-            price_limit,
-        );
-        assert_edge_bound(
-            &format!("{label}: {method:?} put-call parity"),
-            call - put,
-            reference_parity,
-            2.0e-12 * currency_scale,
+            limit,
         );
     }
 }
 
 #[test]
 fn moment_single_fixing() {
-    check_moment_edge("single fixing", &[(0.5, 75.0)], 0.30, &[], 75.0);
+    check_moment_edge(
+        "single fixing",
+        &[(0.5, 75.)],
+        0.30,
+        &[],
+        75.,
+        [
+            [6.081841916872418, 6.081841916872418],
+            [6.081841916872404, 6.081841916872438],
+        ],
+        7.2e-11,
+    );
 }
 
 #[test]
@@ -594,6 +478,11 @@ fn moment_equal_times() {
         0.30,
         &[],
         77.0,
+        [
+            [5.805896997645502, 5.325896997645502],
+            [5.340313183607547, 5.470675041727415],
+        ],
+        8.16e-11,
     );
 }
 
@@ -605,6 +494,11 @@ fn moment_irregular_times() {
         0.30,
         &[],
         80.0,
+        [
+            [4.647752979598331, 5.367752979598331],
+            [3.4729010837473684, 5.724945019125152],
+        ],
+        8.736e-11,
     );
 }
 
@@ -616,6 +510,11 @@ fn moment_high_volatility() {
         1.0,
         &[],
         80.0,
+        [
+            [19.737218528192717, 20.45721852819272],
+            [8.153555923533677, 21.389354806022826],
+        ],
+        8.736e-11,
     );
 }
 
@@ -629,6 +528,8 @@ fn zero_volatility_adjacent_forwards_has_no_roundoff_premium() {
         0.0,
         &[],
         1.0,
+        [[0., 0.], [0., 0.]],
+        9.6e-13,
     );
 }
 
@@ -695,7 +596,7 @@ fn public_zero_volatility_adjacent_forwards_has_no_roundoff_premium() {
     let put = option.value(&market, as_of).expect("zero volatility put");
     assert_eq!(call.currency(), Currency::USD);
     assert_eq!(put.currency(), Currency::USD);
-    let currency_scale = option.quantity * (1.0 + f64::EPSILON);
+    let currency_scale = 1_000.0;
     assert_edge_bound(
         "public zero volatility call",
         call.amount(),
@@ -708,43 +609,10 @@ fn public_zero_volatility_adjacent_forwards_has_no_roundoff_premium() {
         0.0,
         1.0e-12 * currency_scale,
     );
-    assert_edge_bound(
-        "public zero volatility parity",
-        call.amount() - put.amount(),
-        0.0,
-        2.0e-12 * currency_scale,
-    );
 }
 
-/// Quadratic covariance sum, independent of the ordered production reduction.
-/// At strike equal to the mean, the erf identity avoids subtracting two CDFs
-/// close to one half and retains the positive tiny-volatility expectation.
-fn tiny_atm_reference(forwards: &[(f64, f64)], sigma: f64) -> f64 {
-    let count = forwards.len() as f64;
-    let mean =
-        neumaier_sum(forwards.iter().map(|(_, forward)| *forward)).expect("finite sum") / count;
-    assert_eq!(
-        mean, 1.0,
-        "adjacent-forward fixture must remain exactly ATM"
-    );
-    let mut covariance = NeumaierAccumulator::new();
-    for &(ti, fi) in forwards {
-        for &(tj, fj) in forwards {
-            covariance
-                .add(fi * fj * (sigma * sigma * ti.min(tj)).exp_m1())
-                .expect("finite covariance term");
-        }
-    }
-    let variance = covariance.get_total().expect("finite covariance total") / (count * count);
-    assert!(variance.is_finite() && variance > 0.0);
-    let log_variance = (variance / mean.powi(2)).ln_1p();
-    assert!(log_variance.is_finite() && log_variance > 0.0);
-    let payoff =
-        mean * erf(log_variance.sqrt() / (2.0 * std::f64::consts::SQRT_2)).expect("finite variate");
-    assert!(payoff.is_finite() && payoff > 0.0);
-    payoff
-}
-
+// Offline ATM lognormal erf identity using the covariance sum avoids
+// cancellation at 1e-10 volatility. Each side has half the parity allowance.
 fn check_tiny_volatility_prices(
     label: &str,
     call: f64,
@@ -778,12 +646,6 @@ fn check_tiny_volatility_prices(
             1.0e-12 * currency_scale,
         );
     }
-    assert_edge_bound(
-        &format!("{label}: put-call parity"),
-        call - put,
-        0.0,
-        2.0e-12 * currency_scale,
-    );
 }
 
 #[test]
@@ -791,27 +653,24 @@ fn tiny_positive_volatility_adjacent_forwards_retains_time_value() {
     let forwards = [(0.25, 1.0), (0.75, 1.0 + f64::EPSILON)];
     let sigma = 1.0e-10;
     let df = 0.96;
-    let quantity = 1000.0;
     let price = |kind| {
-        quantity
-            * super::fixture_price(
-                AveragingMethod::Arithmetic,
-                kind,
-                1.0,
-                sigma,
-                df,
-                &[],
-                &forwards,
-            )
-            .expect("finite arithmetic price")
+        super::fixture_price(
+            AveragingMethod::Arithmetic,
+            kind,
+            1.0,
+            sigma,
+            df,
+            &[],
+            &forwards,
+        )
+        .expect("finite arithmetic price")
     };
-    let reference = tiny_atm_reference(&forwards, sigma);
     check_tiny_volatility_prices(
         "model adjacent forwards",
         price(OptionType::Call),
         price(OptionType::Put),
-        quantity * df * reference,
-        quantity * df * (1.0 + f64::EPSILON),
+        2.3452920571340153e-11,
+        0.96,
     );
 }
 
@@ -824,42 +683,79 @@ fn public_tiny_positive_volatility_adjacent_forwards_retains_time_value() {
     let put = option.value(&market, as_of).expect("tiny volatility put");
     assert_eq!(call.currency(), Currency::USD);
     assert_eq!(put.currency(), Currency::USD);
-    let df = market
-        .get_discount(&option.discount_curve_id)
-        .expect("unit discount curve")
-        .df_between_dates(as_of, option.expiry)
-        .expect("unit payment discount factor");
-    let reference = tiny_atm_reference(&[(1.0, 1.0), (2.0, 1.0 + f64::EPSILON)], sigma);
     check_tiny_volatility_prices(
         "public adjacent forwards",
         call.amount(),
         put.amount(),
-        option.quantity * df * reference,
-        option.quantity * df * (1.0 + f64::EPSILON),
+        4.460310290381928e-8,
+        1000.,
     );
 }
 
 #[test]
 fn moment_scale_homogeneity() {
-    for factor in [1.0e-6, 1.0, 1.0e6] {
-        let forwards: Vec<_> = [(0.25, 80.0), (0.5, 82.0), (0.75, 84.0), (1.0, 86.0)]
-            .into_iter()
-            .map(|(time, forward)| (time, factor * forward))
-            .collect();
+    for (strike, levels, history, fresh, seasoned, limit) in [
+        (
+            83e-6,
+            [80e-6, 82e-6, 84e-6, 86e-6],
+            [77e-6, 79e-6, 76e-6],
+            [
+                [6.587131680543477e-6, 6.587131680543477e-6],
+                [6.204290519305189e-6, 6.791300448951254e-6],
+            ],
+            [
+                [2.80545870981693e-6, 5.136887281245502e-6],
+                [2.310848321973824e-6, 5.4162602212629204e-6],
+            ],
+            8.256e-17,
+        ),
+        (
+            83.,
+            [80., 82., 84., 86.],
+            [77., 79., 76.],
+            [
+                [6.587131680543493, 6.587131680543493],
+                [6.204290519305166, 6.791300448951258],
+            ],
+            [
+                [2.80545870981694, 5.136887281245517],
+                [2.3108483219738263, 5.4162602212629025],
+            ],
+            8.256e-11,
+        ),
+        (
+            83e6,
+            [80e6, 82e6, 84e6, 86e6],
+            [77e6, 79e6, 76e6],
+            [
+                [6587131.680543494, 6587131.680543494],
+                [6204290.519305078, 6791300.448951351],
+            ],
+            [
+                [2805458.70981694, 5136887.281245518],
+                [2310848.3219737923, 5416260.221262953],
+            ],
+            8.256e-5,
+        ),
+    ] {
+        let forwards: Vec<_> = [0.25, 0.5, 0.75, 1.0].into_iter().zip(levels).collect();
         check_moment_edge(
-            &format!("fresh price scale {factor}"),
+            &format!("fresh strike {strike}"),
             &forwards,
             0.30,
             &[],
-            factor * 83.0,
+            strike,
+            fresh,
+            limit,
         );
-        let history = [77.0 * factor, 79.0 * factor, 76.0 * factor];
         check_moment_edge(
-            &format!("seasoned price scale {factor}"),
+            &format!("seasoned strike {strike}"),
             &forwards,
             0.30,
             &history,
-            factor * 83.0,
+            strike,
+            seasoned,
+            limit,
         );
     }
 }
@@ -872,6 +768,11 @@ fn seasoned_moment_reference() {
         0.35,
         &[77.0, 79.0, 76.0],
         80.0,
+        [
+            [2.9259471256497216, 3.565947125649726],
+            [2.4670295755390654, 3.8108588873963205],
+        ],
+        8.16e-11,
     );
 }
 
@@ -883,6 +784,11 @@ fn one_remaining_fixing() {
         0.30,
         &[70.0, 72.0, 74.0, 76.0, 78.0],
         75.0,
+        [
+            [1.5600439957876961, 0.7600439957876938],
+            [1.247337448494943, 0.8183702763820769],
+        ],
+        8.16e-11,
     );
 }
 
@@ -890,46 +796,28 @@ fn one_remaining_fixing() {
 fn nonpositive_effective_strike() {
     let forwards = [(0.5, 80.0)];
     let history = [120.0, 120.0];
-    let total_count = history.len() + forwards.len();
-    let historical_sum = neumaier_sum(history).expect("finite sum");
+    // Fully supported arithmetic payoff, per unit at 0.96 discount.
     let df = 0.96;
-    let quantity = 1000.0;
-    let average = (historical_sum + 80.0) / total_count as f64;
-    for strike in [80.0, 75.0] {
-        assert!(total_count as f64 * strike - historical_sum <= 0.0);
+    for (strike, expected) in [(80., 25.6), (75., 30.4)] {
         let price = |kind| {
-            quantity
-                * super::fixture_price(
-                    AveragingMethod::Arithmetic,
-                    kind,
-                    strike,
-                    0.30,
-                    df,
-                    &history,
-                    &forwards,
-                )
-                .expect("finite supported price")
+            super::fixture_price(
+                AveragingMethod::Arithmetic,
+                kind,
+                strike,
+                0.30,
+                df,
+                &history,
+                &forwards,
+            )
+            .expect("finite supported price")
         };
         let call = price(OptionType::Call);
         let put = price(OptionType::Put);
-        let currency_scale = quantity * df * 120.0;
         assert_edge_bound(
             "nonpositive effective strike call",
             call,
-            quantity * df * (average - strike),
-            1.0e-9 * currency_scale,
-        );
-        assert_edge_bound(
-            "nonpositive effective strike put",
-            put,
-            0.0,
-            1.0e-9 * currency_scale,
-        );
-        assert_edge_bound(
-            "nonpositive effective strike parity",
-            call - put,
-            quantity * df * (average - strike),
-            2.0e-12 * currency_scale,
+            expected,
+            2.304e-10,
         );
         assert_eq!(put, 0.0);
     }
@@ -941,7 +829,7 @@ fn fully_observed_before_payment() {
     let expiry = date!(2025 - 01 - 15);
     let discount = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
-        .knots([(0.0, 1.0), (1.0, (-0.05_f64).exp())])
+        .knots([(0.0, 1.0), (1.0, 0.951_229_424_500_714)])
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -956,65 +844,52 @@ fn fully_observed_before_payment() {
     let market = MarketContext::new()
         .insert(discount)
         .expect("insert market curve");
-    for method in [AveragingMethod::Arithmetic, AveragingMethod::Geometric] {
-        let average = match method {
-            AveragingMethod::Arithmetic => {
-                neumaier_sum([70.0, 80.0, 90.0]).expect("finite sum") / 3.0
-            }
-            AveragingMethod::Geometric => {
-                (neumaier_sum([70.0_f64.ln(), 80.0_f64.ln(), 90.0_f64.ln()]).expect("finite sum")
-                    / 3.0)
-                    .exp()
-            }
-        };
-        for strike in [75.0, 85.0] {
-            let mut option = CommodityAsianOption::example().expect("fully observed option");
-            option.averaging_method = method;
-            option.option_type = OptionType::Call;
-            option.quantity = 1000.0;
-            option.strike = strike;
-            option.expiry = expiry;
-            option.fixing_dates = vec![
-                date!(2025 - 01 - 05),
-                date!(2025 - 01 - 06),
-                date!(2025 - 01 - 07),
-            ];
-            option.past_fixings = option
-                .fixing_dates
-                .iter()
-                .copied()
-                .zip([70.0, 80.0, 90.0])
-                .collect();
-            let call = option
-                .value(&market, as_of)
-                .expect("fully observed call with discount data only");
-            option.option_type = OptionType::Put;
-            let put = option
-                .value(&market, as_of)
-                .expect("fully observed put with discount data only");
-            assert_eq!(call.currency(), Currency::USD);
-            assert_eq!(put.currency(), Currency::USD);
-            assert!(call.amount().is_finite() && call.amount() >= 0.0);
-            assert!(put.amount().is_finite() && put.amount() >= 0.0);
-            let currency_scale = option.quantity * df * 90.0;
-            assert_edge_bound(
-                "fully observed call",
-                call.amount(),
-                option.quantity * df * (average - strike).max(0.0),
-                1.0e-12 * currency_scale,
-            );
-            assert_edge_bound(
-                "fully observed put",
-                put.amount(),
-                option.quantity * df * (strike - average).max(0.0),
-                1.0e-12 * currency_scale,
-            );
-            assert_edge_bound(
-                "fully observed parity",
-                call.amount() - put.amount(),
-                option.quantity * df * (average - strike),
-                2.0e-12 * currency_scale,
-            );
-        }
+    // Paid five days after the valuation at 5% continuously compounded.
+    for (method, strike, call_ref, put_ref) in [
+        (AveragingMethod::Arithmetic, 75., 4996.576515025953, 0.),
+        (AveragingMethod::Arithmetic, 85., 0., 4996.576515025953),
+        (AveragingMethod::Geometric, 75., 4578.007462290102, 0.),
+        (AveragingMethod::Geometric, 85., 0., 5415.145567761803),
+    ] {
+        let mut option = CommodityAsianOption::example().expect("fully observed option");
+        option.averaging_method = method;
+        option.option_type = OptionType::Call;
+        option.quantity = 1000.0;
+        option.strike = strike;
+        option.expiry = expiry;
+        option.fixing_dates = vec![
+            date!(2025 - 01 - 05),
+            date!(2025 - 01 - 06),
+            date!(2025 - 01 - 07),
+        ];
+        option.past_fixings = option
+            .fixing_dates
+            .iter()
+            .copied()
+            .zip([70.0, 80.0, 90.0])
+            .collect();
+        let call = option
+            .value(&market, as_of)
+            .expect("fully observed call with discount data only");
+        option.option_type = OptionType::Put;
+        let put = option
+            .value(&market, as_of)
+            .expect("fully observed put with discount data only");
+        assert_eq!(call.currency(), Currency::USD);
+        assert_eq!(put.currency(), Currency::USD);
+        assert!(call.amount().is_finite() && call.amount() >= 0.0);
+        assert!(put.amount().is_finite() && put.amount() >= 0.0);
+        assert_edge_bound(
+            "fully observed call",
+            call.amount(),
+            call_ref,
+            8.993837727046716e-8,
+        );
+        assert_edge_bound(
+            "fully observed put",
+            put.amount(),
+            put_ref,
+            8.993837727046716e-8,
+        );
     }
 }

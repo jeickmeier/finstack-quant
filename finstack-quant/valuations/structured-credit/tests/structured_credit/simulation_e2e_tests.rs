@@ -18,7 +18,8 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CreditRating, InstrumentId};
 use finstack_quant_valuations_core::results::structured_credit::TrancheSeniority;
 use finstack_quant_valuations_structured_credit::structured_credit::{
-    AssetPool, AssetType, DealType, PoolAsset, StructuredCredit, Tranche, TrancheStructure,
+    AssetPool, AssetType, DealType, PoolAsset, StructuredCredit, Tranche, TrancheCashflows,
+    TrancheStructure,
 };
 use time::Month;
 
@@ -54,7 +55,7 @@ fn flat_market() -> MarketContext {
         .base_date(as_of())
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .index_tenor(finstack_quant_core::dates::Tenor::quarterly())
-        .knots([(0.0, 1.0), (1.0, (-0.05_f64).exp())])
+        .knots([(0.0, 1.0), (1.0, 0.951_229_424_500_714)])
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -109,34 +110,34 @@ fn single_asset_pool(balance: f64, rate: f64, maturity: Date) -> AssetPool {
 }
 
 /// Create a simple 3-tranche structure.
-fn simple_tranches(senior: f64, mezz: f64, equity: f64, maturity: Date) -> TrancheStructure {
+fn simple_tranches(maturity: Date) -> TrancheStructure {
     TrancheStructure::new(vec![
         Tranche::new(
             "SR",
             0.0,
-            senior / (senior + mezz + equity) * 100.0,
+            70.0,
             TrancheSeniority::Senior,
-            Money::new(senior, Currency::USD).expect("valid money fixture"),
+            Money::new(70_000_000.0, Currency::USD).expect("valid money fixture"),
             RateSpec::Fixed { rate: 0.05 },
             maturity,
         )
         .unwrap(),
         Tranche::new(
             "MZ",
-            senior / (senior + mezz + equity) * 100.0,
-            (senior + mezz) / (senior + mezz + equity) * 100.0,
+            70.0,
+            90.0,
             TrancheSeniority::Mezzanine,
-            Money::new(mezz, Currency::USD).expect("valid money fixture"),
+            Money::new(20_000_000.0, Currency::USD).expect("valid money fixture"),
             RateSpec::Fixed { rate: 0.07 },
             maturity,
         )
         .unwrap(),
         Tranche::new(
             "EQ",
-            (senior + mezz) / (senior + mezz + equity) * 100.0,
+            90.0,
             100.0,
             TrancheSeniority::Equity,
-            Money::new(equity, Currency::USD).expect("valid money fixture"),
+            Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
             RateSpec::Fixed { rate: 0.0 },
             maturity,
         )
@@ -145,14 +146,9 @@ fn simple_tranches(senior: f64, mezz: f64, equity: f64, maturity: Date) -> Tranc
     .unwrap()
 }
 
-#[allow(clippy::too_many_arguments)]
 fn build_simple_clo(
-    pool_balance: f64,
     pool_rate: f64,
     pool_maturity: Date,
-    senior: f64,
-    mezz: f64,
-    equity: f64,
     cpr: f64,
     cdr: f64,
     recovery: f64,
@@ -162,8 +158,8 @@ fn build_simple_clo(
         finstack_quant_valuations_structured_credit::structured_credit::DealType::Clo,
         finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
             id: "E2E_CLO".into(),
-            pool: single_asset_pool(pool_balance, pool_rate, pool_maturity),
-            tranches: simple_tranches(senior, mezz, equity, pool_maturity),
+            pool: single_asset_pool(100_000_000.0, pool_rate, pool_maturity),
+            tranches: simple_tranches(pool_maturity),
             closing_date: closing(),
             maturity: pool_maturity,
             discount_curve_id: "USD_OIS".into(),
@@ -179,30 +175,26 @@ fn build_simple_clo(
     clo
 }
 
-// E2E: Bullet AssetPool, No Defaults, No Prepayments
+// Compare USD components to the cent to prevent offsetting allocation errors.
+fn assert_distributions(tranche: &TrancheCashflows, principal: f64, interest: f64) {
+    assert!(
+        (tranche.total_principal.amount() - principal).abs() < 0.01,
+        "principal {} vs {principal}",
+        tranche.total_principal.amount()
+    );
+    assert!(
+        (tranche.total_interest.amount() - interest).abs() < 0.01,
+        "interest {} vs {interest}",
+        tranche.total_interest.amount()
+    );
+}
 
 #[test]
 fn e2e_bullet_no_defaults_all_principal_returns() {
-    // Setup:
-    //   AssetPool: $100M at 8%, bullet maturity in 2 years
-    //   Tranches: Senior $70M @5%, Mezz $20M @7%, Equity $10M @0%
-    //   CDR=0%, CPR=0%, Recovery irrelevant
-    //
-    // Expected:
-    //   - All $100M pool principal returns at maturity
-    //   - Senior gets $70M principal, Mezz gets $20M, Equity gets $10M residual
-    //   - Total interest ≈ $100M * 8% * 2 years = $16M (approximate, depends on day count)
-    //   - Senior interest ≈ $70M * 5% * 2 = $7M
-    //   - Mezz interest ≈ $20M * 7% * 2 = $2.8M
-    //   - Equity gets residual interest ≈ $16M - $7M - $2.8M = $6.2M
     let market = flat_market();
     let clo = build_simple_clo(
-        100_000_000.0,
         0.08,
         maturity_2y(),
-        70_000_000.0,
-        20_000_000.0,
-        10_000_000.0,
         0.0, // CPR
         0.0, // CDR
         0.0, // Recovery (irrelevant)
@@ -218,56 +210,12 @@ fn e2e_bullet_no_defaults_all_principal_returns() {
     let mz = results.get("MZ").unwrap();
     let eq = results.get("EQ").unwrap();
 
-    // Total distribution check: all pool cash flows to tranches.
-    // AssetPool: ~$100M at 8% for ~2yr → ~$16M interest + $100M principal = ~$116M
-    // Total tranche distributions should ≈ $116M (small variance from day count)
-    let sr_total = sr.total_interest.amount() + sr.total_principal.amount();
-    let mz_total = mz.total_interest.amount() + mz.total_principal.amount();
-    let eq_total = eq.total_interest.amount() + eq.total_principal.amount();
-    let grand_total = sr_total + mz_total + eq_total;
-
-    let expected_total = 100_000_000.0 + (100_000_000.0 * 0.08 * 2.0); // ~$116M
-    assert!(
-        (grand_total - expected_total).abs() / expected_total < 0.15,
-        "Total distributions ({}) should be ≈${:.0}M: sr={}, mz={}, eq={}",
-        grand_total,
-        expected_total / 1_000_000.0,
-        sr_total,
-        mz_total,
-        eq_total,
-    );
-
-    // Principal: total distributed should equal pool face ($100M)
-    // Note: with 0% equity coupon, all equity cash is classified as "principal"
-    // so total_principal includes equity residual distributions.
-    let total_principal =
-        sr.total_principal.amount() + mz.total_principal.amount() + eq.total_principal.amount();
-    assert!(
-        total_principal > 90_000_000.0,
-        "Total principal distributed should be near $100M: got {}",
-        total_principal,
-    );
-
-    // Senior gets at least its face in total (interest + principal)
-    assert!(
-        sr_total >= 70_000_000.0,
-        "Senior total should be >= face ($70M): got {}",
-        sr_total,
-    );
-
-    // Mezz gets at least its face in total
-    assert!(
-        mz_total >= 20_000_000.0,
-        "Mezz total should be >= face ($20M): got {}",
-        mz_total,
-    );
-
-    // Equity receives residual (should be positive in a no-loss scenario)
-    assert!(
-        eq_total > 0.0,
-        "Equity should receive positive residual: got {}",
-        eq_total,
-    );
+    // The 8% pool accrues for 730 Act/360 days. The senior and mezzanine
+    // pay 5% and 7% on opening par. Equity receives the residual interest.
+    assert_eq!(results.len(), 3);
+    assert_distributions(sr, 70_000_000.0, 7_097_222.222_222);
+    assert_distributions(mz, 20_000_000.0, 2_838_888.888_889);
+    assert_distributions(eq, 10_000_000.0, 6_286_111.111_111);
 
     // Final balances should be zero (all principal returned)
     assert!(
@@ -296,127 +244,123 @@ fn e2e_bullet_no_defaults_all_principal_returns() {
 
 // E2E: Cash Conservation Invariant
 
-#[test]
-fn e2e_cash_conservation_total_distributed_equals_pool_cash() {
-    // Fundamental invariant: total cash distributed to all tranches
-    // should equal total pool cash generated minus losses.
-    //
-    // pool_interest + pool_principal + recoveries - losses
-    //   = sum(tranche_interest) + sum(tranche_principal)
-    //
-    // We test this across multiple scenarios.
-    let market = flat_market();
-
-    let scenarios: Vec<(&str, f64, f64, f64, u32)> = vec![
-        ("no_stress", 0.10, 0.0, 0.40, 6),
-        ("mild_stress", 0.10, 0.03, 0.40, 6),
-        ("mod_stress", 0.10, 0.08, 0.30, 12),
-        ("severe_stress", 0.05, 0.15, 0.20, 18),
-        ("zero_recovery", 0.10, 0.05, 0.0, 0),
-        ("high_cpr", 0.30, 0.02, 0.40, 6),
-    ];
-
-    for (name, cpr, cdr, recovery, lag) in scenarios {
-        let clo = build_simple_clo(
-            100_000_000.0,
-            0.08,
-            maturity_5y(),
-            70_000_000.0,
-            20_000_000.0,
-            10_000_000.0,
-            cpr,
-            cdr,
-            recovery,
-            lag,
-        );
-
-        let results = clo
-            .run_simulation(&market, as_of())
-            .map(|run| run.tranches)
-            .unwrap();
-
-        // Sum all tranche distributions
-        let mut total_interest = 0.0_f64;
-        let mut total_principal = 0.0_f64;
-        let mut total_pik = 0.0_f64;
-
-        for (tranche_id, tc) in &results {
-            total_interest += tc.total_interest.amount();
-            total_principal += tc.total_principal.amount();
-            total_pik += tc.total_pik.amount();
-
-            // Flow-level consistency: sum of flows should match totals
-            let int_sum: f64 = tc.interest_flows.iter().map(|(_, m)| m.amount()).sum();
-            let prin_sum: f64 = tc.principal_flows.iter().map(|(_, m)| m.amount()).sum();
-            let cf_sum: f64 = tc.cashflows.iter().map(|(_, m)| m.amount()).sum();
-
+// Independent Decimal quarterly ledger at 8% ACT/360 on USD 100m.
+// Apply CDR to the opening balance and CPR to survivors, receive lagged
+// recoveries on NYSE dates, cover senior interest and retire notes in
+// sequence. Rows are USD principal, interest, all receipts and write-downs
+// for SR, MZ and EQ. The cent tolerance covers allocation rounding.
+fn assert_quarterly_distributions(
+    market: &MarketContext,
+    (cpr, cdr, recovery, lag): (f64, f64, f64, u32),
+    expected: [(f64, f64, f64, f64); 3],
+) {
+    let clo = build_simple_clo(0.08, maturity_5y(), cpr, cdr, recovery, lag);
+    let run = clo.run_simulation(market, as_of()).expect("simulation");
+    assert_eq!(run.tranches.len(), 3);
+    for (id, (principal, interest, receipts, writedown)) in
+        ["SR", "MZ", "EQ"].into_iter().zip(expected)
+    {
+        let tranche = &run.tranches[id];
+        assert_distributions(tranche, principal, interest);
+        assert!((tranche.total_writedown.amount() - writedown).abs() < 0.01);
+        assert_eq!(tranche.total_pik.amount(), 0.0);
+        for (flows, amount) in [
+            (&tranche.principal_flows, principal),
+            (&tranche.interest_flows, interest),
+            (&tranche.cashflows, receipts),
+        ] {
+            let paid = finstack_quant_cashflows::aggregation::aggregate_cashflows_checked(
+                flows,
+                Currency::USD,
+            )
+            .expect("USD flows");
             assert!(
-                (int_sum - tc.total_interest.amount()).abs() < 0.01,
-                "[{}] {}: interest flow sum ({}) != total_interest ({})",
-                name,
-                tranche_id,
-                int_sum,
-                tc.total_interest.amount(),
-            );
-
-            assert!(
-                (prin_sum - tc.total_principal.amount()).abs() < 0.01,
-                "[{}] {}: principal flow sum ({}) != total_principal ({})",
-                name,
-                tranche_id,
-                prin_sum,
-                tc.total_principal.amount(),
-            );
-
-            assert!(
-                (cf_sum - (int_sum + prin_sum)).abs() < 1.0,
-                "[{}] {}: cashflow sum ({}) != interest + principal ({})",
-                name,
-                tranche_id,
-                cf_sum,
-                int_sum + prin_sum,
+                (paid.amount() - amount).abs() < 0.01,
+                "CPR {cpr}, CDR {cdr}, {id}: {paid:?} vs {amount}"
             );
         }
+    }
+}
 
-        // All amounts must be non-negative
-        assert!(
-            total_interest >= 0.0,
-            "[{}] total interest should be non-negative: {}",
-            name,
-            total_interest,
-        );
-        assert!(
-            total_principal >= 0.0,
-            "[{}] total principal should be non-negative: {}",
-            name,
-            total_principal,
-        );
-        assert!(
-            total_pik >= 0.0,
-            "[{}] total PIK should be non-negative: {}",
-            name,
-            total_pik,
-        );
-
-        // Total distributions should be positive
-        let total_distributed = total_interest + total_principal;
-        assert!(
-            total_distributed > 0.0,
-            "[{}] total distributions should be positive: {}",
-            name,
-            total_distributed,
-        );
-
-        // Total principal distributed should not exceed original pool balance
-        // (principal can come from pool principal + recoveries)
-        let original_pool = 100_000_000.0;
-        assert!(
-            total_principal <= original_pool * 1.5, // generous bound (interest can be allocated as "principal" in some waterfall tiers)
-            "[{}] total principal ({}) exceeds reasonable bound ({})",
-            name,
-            total_principal,
-            original_pool * 1.5,
-        );
+#[test]
+fn e2e_cash_conservation_total_distributed_equals_pool_cash() {
+    let market = flat_market();
+    for (scenario, amounts) in [
+        (
+            (0.1, 0.0, 0.4, 6),
+            [
+                (70_000_000.0, 12_361_032.892_031, 82_361_032.892_031, 0.0),
+                (20_000_000.0, 7_101_111.111_111, 27_101_111.111_111, 0.0),
+                (10_000_000.0, 12_488_841.957_441, 22_488_841.957_441, 0.0),
+            ],
+        ),
+        (
+            (0.1, 0.03, 0.4, 6),
+            [
+                (70_000_000.0, 12_134_706.843_861, 82_134_706.843_861, 0.0),
+                (20_000_000.0, 7_101_111.111_111, 27_101_111.111_111, 0.0),
+                (
+                    3_279_698.842_509,
+                    10_595_590.321_78,
+                    13_875_289.164_288,
+                    6_720_301.157_491,
+                ),
+            ],
+        ),
+        (
+            (0.1, 0.08, 0.3, 12),
+            [
+                (70_000_000.0, 12_277_153.537_311, 82_277_153.537_311, 0.0),
+                (
+                    10_861_881.670_28,
+                    7_101_111.111_111,
+                    17_962_992.781_391,
+                    9_138_118.329_72,
+                ),
+                (0.0, 7_218_766.711_647, 7_218_766.711_647, 10_000_000.0),
+            ],
+        ),
+        (
+            (0.05, 0.15, 0.2, 18),
+            [
+                (
+                    59_814_365.250_945,
+                    14_823_022.937_786,
+                    74_637_388.188_731,
+                    10_185_634.749_055,
+                ),
+                (0.0, 6_084_936.974_679, 6_084_936.974_679, 20_000_000.0),
+                (0.0, 4_164_185.627_918, 4_164_185.627_918, 10_000_000.0),
+            ],
+        ),
+        (
+            (0.1, 0.05, 0.0, 0),
+            [
+                (70_000_000.0, 12_782_377.006_662, 82_782_377.006_662, 0.0),
+                (
+                    11_982_836.473_017,
+                    7_101_111.111_111,
+                    19_083_947.584_128,
+                    8_017_163.526_983,
+                ),
+                (0.0, 8_610_849.341_689, 8_610_849.341_689, 10_000_000.0),
+            ],
+        ),
+        (
+            (0.3, 0.02, 0.4, 6),
+            [
+                (70_000_000.0, 5_286_465.457_584, 75_286_465.457_584, 0.0),
+                (20_000_000.0, 6_478_852.667_102, 26_478_852.667_102, 0.0),
+                (
+                    7_148_989.414_383,
+                    7_301_820.279_206,
+                    14_450_809.693_589,
+                    2_851_010.585_617,
+                ),
+            ],
+        ),
+    ] {
+        assert_quarterly_distributions(&market, scenario, amounts);
     }
 }
 
@@ -428,12 +372,8 @@ fn e2e_defaults_erode_pool_reducing_interest_over_time() {
     // This means pool interest should decline period over period.
     let market = flat_market();
     let clo = build_simple_clo(
-        100_000_000.0,
         0.08,
         maturity_5y(),
-        70_000_000.0,
-        20_000_000.0,
-        10_000_000.0,
         0.0,  // no prepayment
         0.10, // 10% CDR
         0.40, // 40% recovery
@@ -453,23 +393,9 @@ fn e2e_defaults_erode_pool_reducing_interest_over_time() {
         sr.interest_flows.len(),
     );
 
-    // Compare first period vs last period interest
-    if let (Some(first), Some(last)) = (sr.interest_flows.first(), sr.interest_flows.last()) {
-        let first_amt = first.1.amount();
-        let last_amt = last.1.amount();
-
-        // With CDR=10% and no CPR, pool erodes. By the end, there should be
-        // less pool balance → less interest collected → less available for senior.
-        // However, senior interest is bounded by coupon * balance, and if senior
-        // balance is still full (no losses passed through), interest stays constant.
-        // The key check: senior still receives interest payments.
-        assert!(
-            first_amt > 0.0 && last_amt >= 0.0,
-            "Interest flows should be non-negative: first={}, last={}",
-            first_amt,
-            last_amt,
-        );
-    }
+    let first = sr.interest_flows.first().expect("first coupon");
+    let last = sr.interest_flows.last().expect("last coupon");
+    assert!(first.1.amount() > 0.0 && last.1.amount() >= 0.0);
 }
 
 // E2E: PIK Mechanics Under Cash Stress
@@ -484,23 +410,25 @@ fn e2e_pik_accretes_when_cash_insufficient() {
     // Senior $70M at 5% = $3.5M/year, Mezz $20M at 7% = $1.4M/year
     // Total due: $4.9M > $4M available → shortfall → PIK on mezz
     let market = flat_market();
-    let clo = build_simple_clo(
-        100_000_000.0,
+    let mut clo = build_simple_clo(
         0.04, // Low pool rate → insufficient cash
         maturity_5y(),
-        70_000_000.0,
-        20_000_000.0,
-        10_000_000.0,
         0.0,
         0.0,
         0.0,
         0,
     );
 
+    clo.tranches
+        .tranches
+        .iter_mut()
+        .find(|tranche| tranche.id.as_str() == "MZ")
+        .expect("mezzanine tranche")
+        .pik_enabled = true;
     let results = clo
         .run_simulation(&market, as_of())
-        .map(|run| run.tranches)
-        .unwrap();
+        .expect("PIK simulation")
+        .tranches;
 
     // Senior should be fully paid (first in waterfall)
     let sr = results.get("SR").unwrap();
@@ -512,53 +440,39 @@ fn e2e_pik_accretes_when_cash_insufficient() {
 
     // Mezzanine should have PIK (cash insufficient after senior interest)
     let mz = results.get("MZ").unwrap();
-    // Under cash stress, mezz may or may not get PIK depending on exact timing
-    // The key invariant: PIK + paid interest = total interest due
-    // If pool cash covers all, there's no PIK
-
-    // At minimum, verify PIK accounting is consistent
-    assert!(
-        mz.total_pik.amount() >= 0.0,
-        "Mezz PIK should be non-negative: {}",
-        mz.total_pik.amount(),
+    // The 90-day first quarter leaves USD 125k after the senior coupon
+    // against USD 350k due to mezzanine. Its shortfall compounds in Q2.
+    let first = mz
+        .pik_flows
+        .first()
+        .expect("first mezzanine capitalization");
+    assert_eq!(
+        first.0,
+        Date::from_calendar_date(2025, Month::April, 1).unwrap()
     );
-
-    // Equity should receive minimal or no cash (residual after interest)
-    let eq = results.get("EQ").unwrap();
-    // With insufficient pool interest, equity gets very little
-    let _eq_total = eq.total_interest.amount() + eq.total_principal.amount();
-
-    // If there IS PIK on mezz, equity should get less interest than in a well-funded deal
-    if mz.total_pik.amount() > 1000.0 {
-        // AssetPool generates ~$4M/yr, senior needs ~$3.5M, mezz needs ~$1.4M
-        // Equity should get at most the residual after senior interest
-        assert!(
-            eq.total_interest.amount() < 3_000_000.0,
-            "Under cash stress, equity interest should be limited: got {}",
-            eq.total_interest.amount(),
-        );
-    }
-
-    // PIK should increase mezz balance over time
-    if !mz.pik_flows.is_empty() {
-        let pik_sum: f64 = mz.pik_flows.iter().map(|(_, m)| m.amount()).sum();
-        assert!(
-            (pik_sum - mz.total_pik.amount()).abs() < 1.0,
-            "PIK flow sum ({}) should match total PIK ({})",
-            pik_sum,
-            mz.total_pik.amount(),
-        );
-
-        // Final balance should reflect PIK accretion
-        // final_balance = original_balance - principal_paid + PIK_accretion
-        let expected_min = 20_000_000.0 - mz.total_principal.amount();
-        assert!(
-            mz.final_balance.amount() >= expected_min - 1.0,
-            "Mezz final balance ({}) should be >= {} (original - principal + PIK)",
-            mz.final_balance.amount(),
-            expected_min,
-        );
-    }
+    assert!((first.1.amount() - 225_000.0).abs() < 1.0);
+    assert!((mz.pik_flows[1].1.amount() - 231_481.25).abs() < 1e-6);
+    assert_eq!(mz.total_deferred.amount(), 0.0);
+    assert_eq!(results["EQ"].total_interest.amount(), 0.0);
+    let total = finstack_quant_cashflows::aggregation::aggregate_cashflows_checked(
+        &mz.pik_flows,
+        Currency::USD,
+    )
+    .expect("capitalizations");
+    // Quarterly 7% ACT/360 on the accreting mezzanine balance, with
+    // USD 500k annual cash after the 5% senior coupon.
+    assert!((total.amount() - 5_423_451.017_903_855).abs() < 1e-6);
+    assert!((mz.total_pik.amount() - 5_423_451.017_903_855).abs() < 1e-6);
+    // The principal tier settles opening par. The first 19 quarterly
+    // capitalizations are included in that claim. The last 92-day
+    // shortfall capitalizes after distribution and is written off at
+    // legal final. Equity receives the residual of the USD 100m bullet.
+    assert_eq!(mz.pik_flows.len(), 20);
+    assert!((mz.pik_flows[19].1.amount() - 321_272.308_032_149_4).abs() < 1e-6);
+    assert!((mz.total_principal.amount() - 25_102_178.709_871_706).abs() < 1e-6);
+    assert!((mz.total_writedown.amount() - 321_272.308_032_149_4).abs() < 1e-6);
+    assert_eq!(mz.final_balance.amount(), 0.0);
+    assert!((results["EQ"].total_principal.amount() - 4_897_821.290_128_295).abs() < 1e-6);
 }
 
 // E2E: Recovery Cash Flows Through Waterfall Correctly
@@ -570,12 +484,8 @@ fn e2e_recovery_cash_reaches_tranches() {
     let market = flat_market();
 
     let clo_no_rec = build_simple_clo(
-        100_000_000.0,
         0.08,
         maturity_5y(),
-        70_000_000.0,
-        20_000_000.0,
-        10_000_000.0,
         0.05,
         0.05,
         0.0, // no recovery
@@ -583,12 +493,8 @@ fn e2e_recovery_cash_reaches_tranches() {
     );
 
     let clo_with_rec = build_simple_clo(
-        100_000_000.0,
         0.08,
         maturity_5y(),
-        70_000_000.0,
-        20_000_000.0,
-        10_000_000.0,
         0.05,
         0.05,
         0.60, // 60% recovery
@@ -604,29 +510,17 @@ fn e2e_recovery_cash_reaches_tranches() {
         .map(|run| run.tranches)
         .unwrap();
 
-    let total_no: f64 = res_no
-        .values()
-        .map(|tc| tc.total_interest.amount() + tc.total_principal.amount())
-        .sum();
-    let total_yes: f64 = res_yes
-        .values()
-        .map(|tc| tc.total_interest.amount() + tc.total_principal.amount())
-        .sum();
-
-    assert!(
-        total_yes > total_no,
-        "60% recovery should produce more total cash than 0%: with={}, without={}",
-        total_yes,
-        total_no,
-    );
-
-    // The difference should be meaningful (recovery adds ~60% of defaults)
-    let pct_diff = (total_yes - total_no) / total_no;
-    assert!(
-        pct_diff > 0.01,
-        "Recovery should add >1% total cash: diff={}%",
-        pct_diff * 100.0,
-    );
+    // Independent 20-quarter ledger with QuantLib NYSE dates and Act/360
+    // accruals. At 5% CPR and 5% CDR, USD 20,191,789.43 defaults. Immediate
+    // recoveries repay senior principal earlier and restore mezzanine par.
+    assert_eq!(res_no.len(), 3);
+    assert_eq!(res_yes.len(), 3);
+    assert_distributions(&res_no["SR"], 70_000_000.0, 15_133_885.856_865);
+    assert_distributions(&res_no["MZ"], 9_808_210.572_745, 7_101_111.111_111);
+    assert_distributions(&res_no["EQ"], 0.0, 9_703_472.175_882);
+    assert_distributions(&res_yes["SR"], 70_000_000.0, 13_542_271.217_861);
+    assert_distributions(&res_yes["MZ"], 20_000_000.0, 7_101_111.111_111);
+    assert_distributions(&res_yes["EQ"], 1_923_284.229_098, 11_295_086.814_887);
 }
 
 // E2E: TrancheSeniority Protection Under Stress
@@ -638,12 +532,8 @@ fn e2e_seniority_protects_senior_under_moderate_stress() {
     let market = flat_market();
 
     let clo = build_simple_clo(
-        100_000_000.0,
         0.08,
         maturity_5y(),
-        70_000_000.0,
-        20_000_000.0,
-        10_000_000.0,
         0.10,
         0.05, // moderate CDR
         0.40,
@@ -655,42 +545,20 @@ fn e2e_seniority_protects_senior_under_moderate_stress() {
         .map(|run| run.tranches)
         .unwrap();
     let sr = results.get("SR").unwrap();
-    let _mz = results.get("MZ").unwrap();
     let eq = results.get("EQ").unwrap();
 
-    // Senior should get full (or nearly full) principal back
-    let sr_principal_pct = sr.total_principal.amount() / 70_000_000.0;
-    assert!(
-        sr_principal_pct > 0.90,
-        "Senior should recover >90% principal under moderate stress: got {}%",
-        sr_principal_pct * 100.0,
-    );
-
-    // Senior should have minimal or no PIK
-    assert!(
-        sr.total_pik.amount() / 70_000_000.0 < 0.01,
-        "Senior PIK should be <1% of face under moderate stress: got {}",
-        sr.total_pik.amount(),
-    );
-
-    // Equity should absorb losses first
-    let sr_total_cash = sr.total_interest.amount() + sr.total_principal.amount();
-    let eq_total_cash = eq.total_interest.amount() + eq.total_principal.amount();
-
-    // Senior cash per unit of face should be higher than equity
-    let sr_per_face = sr_total_cash / 70_000_000.0;
-    let eq_per_face = if 10_000_000.0 > 0.0 {
-        eq_total_cash / 10_000_000.0
-    } else {
-        0.0
-    };
-
-    assert!(
-        sr_per_face >= eq_per_face,
-        "Senior recovery rate should exceed equity: sr={}x, eq={}x",
-        sr_per_face,
-        eq_per_face,
-    );
+    // Independent 20-quarter cash ledger. Defaults precede prepayments
+    // and earn half-period interest. Recoveries enter the first NYSE
+    // payment at least six months after default. The 5% senior coupon
+    // accrues on opening principal on Act/360. USD tolerance is one dollar.
+    assert!((sr.total_principal.amount() - 70_000_000.0).abs() < 1.0);
+    assert!((sr.total_interest.amount() - 11_991_042.091_36).abs() < 1.0);
+    assert_eq!(sr.total_pik.amount(), 0.0);
+    assert_eq!(sr.total_writedown.amount(), 0.0);
+    assert!((results["MZ"].total_writedown.amount() - 810_298.116_19).abs() < 1.0);
+    assert!((eq.total_writedown.amount() - 10_000_000.0).abs() < 1.0);
+    assert_eq!(eq.total_principal.amount(), 0.0);
+    assert!((eq.total_interest.amount() - 9_402_184.256_991).abs() < 1.0);
 }
 
 // E2E: Chronological Ordering of Cashflows
@@ -699,18 +567,7 @@ fn e2e_seniority_protects_senior_under_moderate_stress() {
 fn e2e_cashflows_are_chronologically_ordered() {
     // All cashflow dates should be strictly non-decreasing.
     let market = flat_market();
-    let clo = build_simple_clo(
-        100_000_000.0,
-        0.08,
-        maturity_5y(),
-        70_000_000.0,
-        20_000_000.0,
-        10_000_000.0,
-        0.10,
-        0.03,
-        0.40,
-        6,
-    );
+    let clo = build_simple_clo(0.08, maturity_5y(), 0.10, 0.03, 0.40, 6);
 
     let results = clo
         .run_simulation(&market, as_of())
@@ -752,12 +609,8 @@ fn e2e_waterfall_pays_senior_before_mezz() {
 
     // Use low pool rate to create stress
     let clo = build_simple_clo(
-        100_000_000.0,
         0.04, // low rate → limited cash
         maturity_5y(),
-        70_000_000.0,
-        20_000_000.0,
-        10_000_000.0,
         0.0,
         0.0,
         0.0,
@@ -771,16 +624,14 @@ fn e2e_waterfall_pays_senior_before_mezz() {
     let sr = results.get("SR").unwrap();
     let mz = results.get("MZ").unwrap();
 
-    // If mezz has any PIK, senior should have zero PIK
-    // (waterfall pays senior first)
-    if mz.total_pik.amount() > 100.0 {
-        assert!(
-            sr.total_pik.amount() < 1.0,
-            "If mezz has PIK ({}), senior should have none ({})",
-            mz.total_pik.amount(),
-            sr.total_pik.amount(),
-        );
-    }
+    // PIK is off. The USD 225k first-quarter shortfall must be deferred
+    // by the mezzanine note while the senior receives its full USD 875k.
+    assert!((sr.interest_flows[0].1.amount() - 875_000.0).abs() < 1.0);
+    assert!((mz.interest_flows[0].1.amount() - 125_000.0).abs() < 1.0);
+    assert!((mz.deferred_flows[0].1.amount() - 225_000.0).abs() < 1.0);
+    assert_eq!(sr.total_deferred.amount(), 0.0);
+    assert_eq!(sr.total_pik.amount(), 0.0);
+    assert_eq!(mz.total_pik.amount(), 0.0);
 }
 
 // E2E: Loss Allocation Through Capital Structure
@@ -796,12 +647,8 @@ fn e2e_loss_allocation_equity_first_then_mezz() {
 
     // Severe stress: CDR=20%, low recovery → significant pool losses
     let clo_severe = build_simple_clo(
-        100_000_000.0,
         0.08,
         maturity_5y(),
-        70_000_000.0,
-        20_000_000.0,
-        10_000_000.0,
         0.05,
         0.20, // 20% CDR (severe)
         0.20, // 20% recovery (low)
@@ -817,107 +664,67 @@ fn e2e_loss_allocation_equity_first_then_mezz() {
     let mz = results.get("MZ").unwrap();
     let eq = results.get("EQ").unwrap();
 
-    // Write-down severity per tranche (as fraction of face value).
-    // Subordination means equity absorbs losses first:
-    // equity write-down% >= mezz write-down% >= senior write-down%
-    let sr_wd_pct = sr.total_writedown.amount() / 70_000_000.0;
-    let mz_wd_pct = mz.total_writedown.amount() / 20_000_000.0;
-    let eq_wd_pct = eq.total_writedown.amount() / 10_000_000.0;
-
-    assert!(
-        eq_wd_pct >= mz_wd_pct - 0.01,
-        "Equity write-down ({:.1}%) should be >= mezz ({:.1}%)",
-        eq_wd_pct * 100.0,
-        mz_wd_pct * 100.0,
-    );
-    assert!(
-        mz_wd_pct >= sr_wd_pct - 0.01,
-        "Mezz write-down ({:.1}%) should be >= senior ({:.1}%)",
-        mz_wd_pct * 100.0,
-        sr_wd_pct * 100.0,
-    );
-
-    // Cash recovery: senior should recover more than subordinated tranches
-    let sr_cash = sr.total_interest.amount() + sr.total_principal.amount();
-    let mz_cash = mz.total_interest.amount() + mz.total_principal.amount();
-    let _eq_cash = eq.total_interest.amount() + eq.total_principal.amount();
-
-    assert!(
-        sr_cash / 70_000_000.0 >= mz_cash / 20_000_000.0 - 0.01,
-        "Senior cash recovery ({:.1}%) should be >= mezz ({:.1}%)",
-        sr_cash / 70_000_000.0 * 100.0,
-        mz_cash / 20_000_000.0 * 100.0,
-    );
-
-    // Senior should still recover a significant portion of cash
-    assert!(
-        sr_cash > 50_000_000.0,
-        "Senior should recover >$50M cash under 20% CDR/20% recovery: got {:.0}",
-        sr_cash,
-    );
+    // Offline quarterly ledger using the same Act/360 and six-month
+    // recovery conventions. Of USD 61,079,694.10 in defaults, 20% is
+    // recovered. USD 57,911.57 of principal covers senior interest.
+    // All junior par is lost and the remaining loss reaches the senior.
+    assert!((eq.total_writedown.amount() - 10_000_000.0).abs() < 1.0);
+    assert!((mz.total_writedown.amount() - 20_000_000.0).abs() < 1.0);
+    assert!((sr.total_writedown.amount() - 18_921_666.856_04).abs() < 1.0);
+    assert_eq!(eq.total_principal.amount(), 0.0);
+    assert_eq!(mz.total_principal.amount(), 0.0);
+    assert!((sr.total_principal.amount() - 51_078_333.143_96).abs() < 1.0);
+    assert!((sr.total_interest.amount() - 14_254_713.159_97).abs() < 1.0);
+    assert!((mz.total_interest.amount() - 4_757_776.386_577).abs() < 1.0);
+    assert!((eq.total_interest.amount() - 3_247_976.149_641).abs() < 1.0);
 }
 
 #[test]
 fn e2e_loss_severity_spectrum() {
-    // Test loss allocation across a spectrum of stress levels.
-    // As CDR increases, losses should progressively eat through:
-    //   1. Equity (first loss)
-    //   2. Mezzanine
-    //   3. Senior (only under extreme stress)
+    // First losses reach equity at 2% CDR, mezzanine at 10% and senior at 25%.
     let market = flat_market();
-
-    let cdrs = [0.02, 0.10, 0.25];
-    let mut prev_sr_recovery = f64::MAX;
-    let mut prev_eq_recovery = f64::MAX;
-
-    for cdr in cdrs {
-        let clo = build_simple_clo(
-            100_000_000.0,
-            0.08,
-            maturity_5y(),
-            70_000_000.0,
-            20_000_000.0,
-            10_000_000.0,
-            0.05,
-            cdr,
-            0.30, // 30% recovery
-            6,
-        );
-
-        let results = clo
-            .run_simulation(&market, as_of())
-            .map(|run| run.tranches)
-            .unwrap();
-
-        let sr = results.get("SR").unwrap();
-        let eq = results.get("EQ").unwrap();
-
-        // Net recovery = (cash - write-downs) / face
-        let sr_recovery = (sr.total_interest.amount() + sr.total_principal.amount()
-            - sr.total_writedown.amount())
-            / 70_000_000.0;
-        let eq_recovery = (eq.total_interest.amount() + eq.total_principal.amount()
-            - eq.total_writedown.amount())
-            / 10_000_000.0;
-
-        // Recovery should decrease or stay same as stress increases
-        assert!(
-            sr_recovery <= prev_sr_recovery + 0.01,
-            "CDR={}: Senior recovery ({:.1}%) should decrease (prev={:.1}%)",
-            cdr,
-            sr_recovery * 100.0,
-            prev_sr_recovery * 100.0,
-        );
-        assert!(
-            eq_recovery <= prev_eq_recovery + 0.01,
-            "CDR={}: Equity recovery ({:.1}%) should decrease (prev={:.1}%)",
-            cdr,
-            eq_recovery * 100.0,
-            prev_eq_recovery * 100.0,
-        );
-
-        prev_sr_recovery = sr_recovery;
-        prev_eq_recovery = eq_recovery;
+    for (scenario, amounts) in [
+        (
+            (0.05, 0.02, 0.3, 6),
+            [
+                (70_000_000.0, 14_737_366.652_206, 84_737_366.652_206, 0.0),
+                (20_000_000.0, 7_101_111.111_111, 27_101_111.111_111, 0.0),
+                (
+                    4_016_696.074_697,
+                    12_490_940.652_757,
+                    16_507_636.727_454,
+                    5_983_303.925_303,
+                ),
+            ],
+        ),
+        (
+            (0.05, 0.1, 0.3, 6),
+            [
+                (70_000_000.0, 14_138_445.212_972, 84_138_445.212_972, 0.0),
+                (
+                    4_267_842.747_573,
+                    7_101_111.111_111,
+                    11_368_953.858_684,
+                    15_732_157.252_427,
+                ),
+                (0.0, 7_064_727.001_907, 7_064_727.001_907, 10_000_000.0),
+            ],
+        ),
+        (
+            (0.05, 0.25, 0.3, 6),
+            [
+                (
+                    50_928_687.108_303,
+                    13_250_795.321_65,
+                    64_179_482.429_953,
+                    19_071_312.891_697,
+                ),
+                (0.0, 4_061_518.101_509, 4_061_518.101_509, 20_000_000.0),
+                (0.0, 2_610_636.702_654, 2_610_636.702_654, 10_000_000.0),
+            ],
+        ),
+    ] {
+        assert_quarterly_distributions(&market, scenario, amounts);
     }
 }
 
@@ -927,12 +734,8 @@ fn e2e_no_loss_full_recovery_all_tranches() {
     let market = flat_market();
 
     let clo = build_simple_clo(
-        100_000_000.0,
         0.08,
         maturity_5y(),
-        70_000_000.0,
-        20_000_000.0,
-        10_000_000.0,
         0.0,  // no prepay
         0.0,  // no defaults
         0.40, // irrelevant
@@ -944,13 +747,12 @@ fn e2e_no_loss_full_recovery_all_tranches() {
         .map(|run| run.tranches)
         .unwrap();
 
-    // All tranches should get at least their face value (principal)
-    let total_principal: f64 = results.values().map(|tc| tc.total_principal.amount()).sum();
-    assert!(
-        total_principal > 99_000_000.0,
-        "Total principal should be ≈$100M with no losses: got {}",
-        total_principal,
-    );
+    // USD 100m at 8% over 1,826 Act/360 days. The senior and mezzanine
+    // earn 5% and 7% of par annually. Residual interest belongs to equity.
+    assert_eq!(results.len(), 3);
+    assert_distributions(&results["SR"], 70_000_000.0, 17_752_777.777_778);
+    assert_distributions(&results["MZ"], 20_000_000.0, 7_101_111.111_111);
+    assert_distributions(&results["EQ"], 10_000_000.0, 15_723_888.888_889);
 
     // No tranche should have PIK
     for (tranche_id, tc) in &results {
@@ -1012,7 +814,7 @@ fn e2e_multi_asset_pool_aggregates_correctly() {
         });
     }
 
-    let tranches = simple_tranches(70_000_000.0, 20_000_000.0, 10_000_000.0, maturity_5y());
+    let tranches = simple_tranches(maturity_5y());
     let mut clo = StructuredCredit::new_standard(
         finstack_quant_valuations_structured_credit::structured_credit::DealType::Clo,
         finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
@@ -1037,33 +839,10 @@ fn e2e_multi_asset_pool_aggregates_correctly() {
         .map(|run| run.tranches)
         .unwrap();
 
-    // Weighted average rate: (6+7+8+9+10)/5 = 8%
-    // Total pool cash ≈ $100M * 8% * ~5yr (interest) + $100M (principal) ≈ $140M
-    //
-    // Note: In the waterfall, excess pool interest after tranche coupon payments
-    // flows to the principal tier, so it's classified as tranche "principal"
-    // rather than "interest". We check total distributions instead of just interest.
-    let total_distributed: f64 = results
-        .values()
-        .map(|tc| tc.total_interest.amount() + tc.total_principal.amount())
-        .sum();
-
-    let expected_interest = 100_000_000.0 * 0.08 * 5.0; // ~$40M
-    let expected_total = 100_000_000.0 + expected_interest; // ~$140M
-
-    assert!(
-        total_distributed > expected_total * 0.85 && total_distributed < expected_total * 1.15,
-        "Total distributions ({}) should be ≈${:.0}M (±15%)",
-        total_distributed,
-        expected_total / 1_000_000.0,
-    );
-
-    // Total "principal" (in tranche terms) should be >= pool face ($100M)
-    // because excess interest gets allocated to the principal tier
-    let total_principal: f64 = results.values().map(|tc| tc.total_principal.amount()).sum();
-    assert!(
-        total_principal >= 100_000_000.0 - 1.0,
-        "Total tranche principal should be >= pool face ($100M), got {}",
-        total_principal,
-    );
+    // USD 100m at 8% over 1,826 Act/360 days. The senior and mezzanine
+    // earn 5% and 7% of par annually. Residual interest belongs to equity.
+    assert_eq!(results.len(), 3);
+    assert_distributions(&results["SR"], 70_000_000.0, 17_752_777.777_778);
+    assert_distributions(&results["MZ"], 20_000_000.0, 7_101_111.111_111);
+    assert_distributions(&results["EQ"], 10_000_000.0, 15_723_888.888_889);
 }

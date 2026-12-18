@@ -464,19 +464,28 @@ mod tests {
     /// A repricing failure surfaces as that error, not as a solver failure.
     #[test]
     fn discount_margin_solve_propagates_the_pricing_error() {
+        let market = finstack_quant_core::market_data::context::MarketContext::new();
         let err = solve_discount_margin(
-            |_| {
-                Err(finstack_quant_core::Error::Validation(
-                    "discount curve 'USD-OIS' not found".to_string(),
-                ))
+            |dm| {
+                let curve = market.get_discount("USD-OIS")?;
+                pv_with_discount_margin(
+                    &[(date!(2026 - 01 - 15), 105.0)],
+                    date!(2025 - 01 - 15),
+                    curve.as_ref(),
+                    finstack_quant_core::math::Compounding::SEMI_ANNUAL,
+                    dm,
+                )
             },
             100.0,
             0.02,
         )
-        .expect_err("pricing always fails");
+        .expect_err("missing discount curve");
         assert!(
-            err.to_string()
-                .contains("discount curve 'USD-OIS' not found"),
+            matches!(
+                err,
+                finstack_quant_core::Error::Input(finstack_quant_core::InputError::MissingCurve {ref requested, ..})
+                if requested == "USD-OIS"
+            ),
             "{err}"
         );
     }
@@ -484,26 +493,16 @@ mod tests {
     #[test]
     fn zero_margin_reproduces_curve_discounting_and_solve_recovers_it() {
         let settlement = date!(2025 - 01 - 15);
-        let disc = DiscountCurve::builder("USD-OIS")
-            .base_date(settlement)
-            .day_count(DayCount::Act365F)
-            .knots([
-                (0.0, 1.0),
-                (1.0, (-0.04_f64).exp()),
-                (5.0, (-0.20_f64).exp()),
-            ])
-            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .expect("curve");
+        let disc =
+            DiscountCurve::flat("USD-OIS", settlement, 0.04, DayCount::Act365F).expect("curve");
         let flows = vec![
             (date!(2025 - 07 - 15), 30.0),
             (date!(2026 - 01 - 15), 1_030.0),
         ];
-        let plain: f64 = flows
-            .iter()
-            .map(|(d, a)| a * disc.df_between_dates(settlement, *d).expect("df"))
-            .sum();
+        // Offline DCF for ACT/365F days 181 and 365. Shift the
+        // semiannual-equivalent zeros by zero and 125 bp respectively.
+        let plain = 1_019.023_916_779_891_8;
+        let target = 1_006.831_605_113_848_9;
         let pv0 = pv_with_discount_margin(
             &flows,
             settlement,
@@ -513,7 +512,7 @@ mod tests {
         )
         .expect("pv");
         assert!((pv0 - plain).abs() < 1e-9);
-        let target = pv_with_discount_margin(
+        let shifted = pv_with_discount_margin(
             &flows,
             settlement,
             &disc,
@@ -521,6 +520,7 @@ mod tests {
             0.0125,
         )
         .expect("pv");
+        assert!((shifted - target).abs() < 1e-9);
         let dm = solve_discount_margin(
             |dm| {
                 pv_with_discount_margin(

@@ -5,7 +5,6 @@ from __future__ import annotations
 import datetime
 import doctest
 import json
-import math
 
 import pytest
 
@@ -142,7 +141,7 @@ def _floating_market_json() -> str:
         "base": "2025-01-15",
         "day_count": "act_360",
         "index_tenor": {"count": 3, "unit": "months"},
-        "knot_points": [[0.0, 1.0], [1.0, math.exp(-0.035)], [5.0, math.exp(-0.215)]],
+        "knot_points": [[0.0, 1.0], [1.0, 0.9656054162575665], [5.0, 0.8065414401773269]],
         "interp_style": "log_linear",
         "extrapolation": "extend",
     })
@@ -157,7 +156,8 @@ def test_cashflows_namespace_build_validate_accrual_and_price_bond() -> None:
     assert json.loads(CashFlowSchedule.from_json(schedule_json).to_json()) == schedule
     flows = CashFlowSchedule.from_json(schedule_json).dated_flows()
     assert len(flows) == len(schedule["flows"])
-    assert accrued_interest(schedule_json, "2025-02-28") > 0.0
+    # QuantLib US 30/360, contractual issue on August 31, 178 days to February 28.
+    assert accrued_interest(schedule_json, "2025-02-28") == pytest.approx(29666.666666666668, abs=1e-8)
 
     bond = Bond.from_cashflows("CUSTOM-CF", CashFlowSchedule.from_json(schedule_json), "quarterly", "USD-OIS", 99.0)
     instrument = json.loads(bond.to_json())
@@ -166,7 +166,14 @@ def test_cashflows_namespace_build_validate_accrual_and_price_bond() -> None:
     market = MarketContext.from_json(_market_json())
     result = price_instrument(bond, market, "2024-09-03", "discounting")
     wire_result = price_instrument(instrument, market, "2024-09-03", "discounting")
-    assert result.value.amount == wire_result.value.amount
+    # 99 clean plus three contractual 30/360 days of accrued interest.
+    assert result.value.amount == pytest.approx(990_500.0, abs=1e-7)
+    assert wire_result.value.amount == pytest.approx(990_500.0, abs=1e-7)
+    # Also exercise discounting without a market quote. The full 6% coupon
+    # accrues from Aug 31 to Aug 31 and pays Sep 1. ACT/365F linear factors.
+    unquoted = Bond.from_cashflows("UNQUOTED", CashFlowSchedule.from_json(schedule_json), "quarterly", "USD-OIS")
+    discounted = price_instrument(unquoted, market, "2024-09-03", "discounting")
+    assert discounted.value.amount == pytest.approx(1014618.6560816558, abs=1e-7)
     assert result.instrument_id == "CUSTOM-CF"
     assert result.currency == "USD"
 
@@ -177,7 +184,13 @@ def test_cashflows_builds_floating_schedule_with_market_json() -> None:
 
     float_flows = [flow for flow in schedule["flows"] if flow["kind"] == "floating"]
     assert float_flows
-    assert all(flow["rate"] > 0.015 for flow in float_flows)
+    # QuantLib US Settlement T+2 and modified-following benchmark maturities.
+    assert [row["rate"] for row in float_flows] == pytest.approx(
+        [0.050153572593264924, 0.05015528399506617, 0.050156995507876945, 0.05122467711898353], abs=1e-13
+    )
+    assert [float(row["amount"]["amount"]) for row in float_flows] == pytest.approx(
+        [12538.39314831623, 12678.141232086173, 12817.898852012997, 13090.75081929579], abs=1e-8
+    )
 
 
 def test_cashflows_builds_step_up_with_payment_program() -> None:
@@ -371,7 +384,7 @@ def test_cashflows_build_is_deterministic_and_accrual_is_finite() -> None:
 
     accrued = accrued_interest(first, "2025-02-28")
     assert isinstance(accrued, float)
-    assert math.isfinite(accrued)
+    assert accrued == pytest.approx(29666.666666666668, abs=1e-8)
 
 
 def test_cashflows_reject_amortization_over_notional() -> None:
@@ -395,7 +408,7 @@ def test_cashflows_reject_amortization_over_notional() -> None:
     ("issue_date", "maturity", "day_count", "as_of", "expected"),
     [
         ("2025-01-15", "2025-10-15", "act_act_isma", "2025-07-15", 50_000.0),
-        ("2024-08-31", "2025-02-28", "30e_360_isda", "2025-01-31", 100_000 * 150 / 360),
+        ("2024-08-31", "2025-02-28", "30e_360_isda", "2025-01-31", 41_666.666666666664),
     ],
 )
 def test_accrual_retains_contractual_day_count_context(
@@ -449,8 +462,8 @@ def test_typed_accrual_reference_metadata_roundtrips() -> None:
         DayCountContext(frequency="6M", end_is_termination_date=True),
         nominal_dates=[start, july, next_january],
     )
-    factor = 0.5 + 0.5 * (end - july).days / (next_january - july).days
-    flow = CashFlow(end, Money(75_000, "USD"), CFKind.STUB, factor).with_accrual(metadata)
+    # Authored ICMA long stub with one full and one half semiannual period.
+    flow = CashFlow(end, Money(75_000, "USD"), CFKind.STUB, 0.75).with_accrual(metadata)
     restored = CashFlow.from_json(flow.to_json())
     assert restored.accrual_factor == pytest.approx(0.75)
     assert restored.accrual is not None

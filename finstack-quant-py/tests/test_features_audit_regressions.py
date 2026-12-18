@@ -90,12 +90,11 @@ def test_scaled_statistics_and_exact_fit_neutralization() -> None:
         None,
         1.0,
     ]
-    for scale in (1e-7, 1.0, 1e7):
-        assert f.neutralize([1.0, 0.0, 0.0], ["d"] * 3, [[scale, 2 * scale, 3 * scale]]) == pytest.approx([
-            1 / 6,
-            -1 / 3,
-            1 / 6,
-        ])
+    # Intercept OLS fitted values (5/6, 1/3, -1/6) for all three units of x.
+    for exposure in ([1e-7, 2e-7, 3e-7], [1.0, 2.0, 3.0], [1e7, 2e7, 3e7]):
+        assert f.neutralize([1.0, 0.0, 0.0], ["d"] * 3, [exposure]) == pytest.approx(
+            [0.16666666666666666, -0.3333333333333333, 0.16666666666666666], rel=1e-12
+        )
     assert f.neutralize_and_zscore([3.0, 5.0, 7.0], ["d"] * 3, [[1.0, 2.0, 3.0]]) == [0.0] * 3
     with pytest.raises(TypeError):
         f.neutralize_and_zscore([1.0, 0.0, 0.0], ["d"] * 3, [[1.0, 2.0, 3.0]], params={"fit_intercept": False})
@@ -106,9 +105,8 @@ def test_risk_weights_and_caps_enforce_their_economic_constraints() -> None:
     with pytest.raises(ValueError, match="negative"):
         f.risk_scaled_weights([1.0, 2.0], ["d"] * 2, [1.0, -1.0])
     capped = f.transform_cross_sectional([-10.0, -1.0, 1.0, 10.0], ["d"] * 4, "cap_weights", {"max_abs": 0.3})
-    assert capped == pytest.approx([-0.3, -0.2, 0.2, 0.3])
-    assert sum(capped) == pytest.approx(0)
-    assert sum(abs(w) for w in capped) == pytest.approx(1)
+    # Each side has half the gross exposure, leaving 0.2 once the largest name reaches its cap.
+    assert capped == pytest.approx([-0.3, -0.2, 0.2, 0.3], abs=1e-14)
     with pytest.raises(ValueError, match="infeasible"):
         f.transform_cross_sectional([-1.0, 1.0], ["d"] * 2, "cap_weights", {"max_abs": 0.3})
 

@@ -18,3 +18,30 @@ The former `simm_schedule_parity.rs` attributed self-captured numbers to this PD
 | Curvature | B, paragraph 11, pp7-8 | SF=min(1,14 days/expiry)/2 before factor netting; squared correlations; class theta/lambda; separate residual aggregation; IR HVR adjustment |
 
 `production_simm_csa_audit.rs` supplies dimensional and hand-formula vectors. The implementation remains historical and indicative: product classes, subcurve delta/vega and selected factor/classification dimensions remain outside the supported input shape. Equity and non-qualifying credit use residual classification. This is not certification against an ISDA licensed implementation.
+
+## Multi-class detail worksheet
+
+`simm_v26_detail.json` holds the independently calculated USD reference for
+`detail_fixture` at 15 January 2025 with a 20-business-day MPOR. It uses the
+historical tables above and the indicative residual classification described
+here. Amounts through the class level are for 10 days. The final breakdown and
+total use the square root of two scale. The test allows 1e-9 relative error
+for floating-point aggregation and conversion to decimal money.
+
+The worksheet uses signed quadratic forms with the published correlations.
+
+- The USD 2Y and 10Y DV01s net to 1,500 million. The concentration multiplier
+  is √(1500/330). The 66 bp and 60 bp weights use 80% tenor correlation. EUR
+  and JPY 5Y weights are 60 and 23 bp. Currency correlation is 32%, scaled by
+  the ratio of the smaller to the larger concentration factor.
+- Financial credit uses 90 bp and 46% issuer correlation, with 38% across
+  financial and sovereign. The residual 343 bp bucket is added separately.
+  Nonqualifying credit uses 1300 bp and 50% correlation.
+- Residual equities use 50% with no cross-name offset. FX delta uses 7.4 and
+  14.7 with 25% correlation. Commodity buckets 2 and 12 use 29 and 21 with
+  28% correlation. The two regular FX vega pairs use 50% correlation.
+- The two-week curvature factors are 500 and 250. The 99.5% normal quantile
+  is 2.5758293035489004. Apply the 47% IR historical volatility adjustment
+  per paragraph 11 and the six-class matrix on page 29.
+
+No calculator output or live parameter lookup supplies a reference amount.

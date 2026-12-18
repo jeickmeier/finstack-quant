@@ -19,8 +19,6 @@ use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations::instruments::{Instrument, MarketDependencies};
 use finstack_quant_valuations::market::conventions::ids::CdsConventionKey;
-use finstack_quant_valuations::metrics::MetricId;
-use finstack_quant_valuations::results::ValuationResult;
 use smallvec::SmallVec;
 use std::sync::OnceLock;
 
@@ -48,6 +46,26 @@ pub fn calibrated_hazard_curve(
             convention: convention.clone(),
         })
         .collect::<Vec<_>>();
+    calibrate_quotes(
+        discount_curve,
+        base_date,
+        curve_id,
+        entity,
+        recovery_rate,
+        convention,
+        quotes,
+    )
+}
+
+pub fn calibrate_quotes(
+    discount_curve: &DiscountCurve,
+    base_date: Date,
+    curve_id: CurveId,
+    entity: &str,
+    recovery_rate: f64,
+    convention: CdsConventionKey,
+    quotes: Vec<CdsQuote>,
+) -> Result<HazardCurve> {
     let quote_ids = quotes.iter().map(|quote| quote.id().clone()).collect();
     let mut quote_sets = FxHashMap::default();
     quote_sets.insert("credit".to_string(), quote_ids);
@@ -170,26 +188,8 @@ impl Instrument for TestInstrument {
         Ok(deps)
     }
 
-    fn base_value(&self, market: &MarketContext, _as_of: Date) -> Result<Money> {
-        let mut amt = self.value.amount();
-        for id in &self.forward_curves {
-            let fwd = market.get_forward(id.as_str())?;
-            // Deterministic exposure to parallel forward moves (test-only stub):
-            // the 1y continuously compounded projection zero rate.
-            amt += -fwd.df(1.0)?.ln() * 1_000_000.0;
-        }
-        Ok(Money::new(amt, self.value.currency()).expect("valid money fixture"))
-    }
-
-    fn price_with_metrics(
-        &self,
-        market: &MarketContext,
-        as_of: Date,
-        _metrics: &[MetricId],
-        _options: finstack_quant_valuations::instruments::PricingOptions,
-    ) -> std::result::Result<ValuationResult, finstack_quant_valuations::pricer::PricingError> {
-        let value = self.value(market, as_of)?;
-        Ok(ValuationResult::stamped(self.id(), as_of, value))
+    fn base_value(&self, _market: &MarketContext, _as_of: Date) -> Result<Money> {
+        Ok(self.value)
     }
 }
 
@@ -197,3 +197,46 @@ finstack_quant_valuations::impl_empty_cashflow_provider!(
     TestInstrument,
     finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
 );
+
+/// EUR 1m received against USD 1.1m. Zero rates isolate the quoted spot move.
+pub fn eur_forward() -> std::sync::Arc<dyn Instrument> {
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_valuations::instruments::fx::{FxSpotBasis, fx_forward::FxForward};
+    std::sync::Arc::new(
+        FxForward::builder()
+            .spot_basis(FxSpotBasis::Cash)
+            .id(finstack_quant_core::types::InstrumentId::new("EUR-USD-FWD"))
+            .base_currency(Currency::EUR)
+            .quote_currency(Currency::USD)
+            .maturity(time::macros::date!(2026 - 01 - 15))
+            .notional(Money::from((1_000_000_i64, Currency::EUR)))
+            .domestic_discount_curve_id(CurveId::new("USD-OIS"))
+            .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
+            .contract_rate_opt(Some(1.10))
+            .attributes(Attributes::new())
+            .build()
+            .unwrap(),
+    )
+}
+
+pub fn eur_usd(rate: f64) -> finstack_quant_core::money::fx::FxMatrix {
+    use finstack_quant_core::{
+        currency::Currency,
+        money::fx::{FxMatrix, SimpleFxProvider},
+    };
+    let provider = SimpleFxProvider::new();
+    provider
+        .set_quotes(&[(Currency::EUR, Currency::USD, rate)])
+        .unwrap();
+    FxMatrix::new(std::sync::Arc::new(provider), None)
+}
+
+pub fn forward_market(date: Date, spot: f64) -> MarketContext {
+    use finstack_quant_core::dates::DayCount;
+    MarketContext::new()
+        .insert(DiscountCurve::flat("USD-OIS", date, 0.0, DayCount::Act365F).unwrap())
+        .unwrap()
+        .insert(DiscountCurve::flat("EUR-OIS", date, 0.0, DayCount::Act365F).unwrap())
+        .unwrap()
+        .insert_fx(eur_usd(spot))
+}

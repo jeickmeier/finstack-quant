@@ -138,6 +138,14 @@ The same endpoints move analytic normal vega only from 1,444.82 to
 1,444.86 USD per bp. SWPM shows 1,445.08. The fixture stores 144,508
 in the native unit of USD per 0.01 normal volatility.
 
+A separate offline Bachelier calculation using the displayed forward,
+underlying NPV and option NPV implies 103.97331 bp. At that volatility the
+analytic sensitivity is USD 1,444.851 per bp. A one-sided 0.1% relative
+volatility increase, normalized to one bp, gives USD 1,445.083 per bp.
+This is a candidate explanation only. The screen does not establish the
+shock size, direction or normalization. The test retains the observed quote
+and requests the standard analytic vega.
+
 To distinguish input rounding from the risk method, use one frozen market
 for the 1Y×5Y 5% payer and keep the contractual strike unchanged.
 
@@ -149,8 +157,8 @@ for the 1Y×5Y 5% payer and keep the contractual strike unchanged.
    ticket, including the shift direction and size if shown.
 
 The [discrepancy ledger](../../../../known_non_executable.json) retains
-only the 5% payer's vega for swaptions. Strict mode reports that comparison
-as a failure.
+only the 5% payer's vega for swaptions. Set `GOLDEN_IGNORE_NON_EXECUTABLE=1`
+on either runner to report that comparison as a failure.
 The [companion tests](../../../../../../../../scripts/tests/test_bloomberg_swaption.py)
 call calibration, swaption forward, IRS valuation and cashflow methods
 directly. Neither golden runner computes a price, rebuilds a Greek or
@@ -160,5 +168,3 @@ changes the result for these trades.
 GOLDEN_FIXTURE_FILTER=bloomberg/swaption mise run rust-test-filter -- finstack-quant-valuations golden_pricing_fixtures_from_existing_json_files --integration valuations --slow
 uv run --no-sync pytest -q scripts/tests/test_bloomberg_swaption.py finstack-quant-py/tests/golden/test_pricing.py -k swaption
 ```
-
-Set `GOLDEN_IGNORE_NON_EXECUTABLE=1` on either command for strict comparison.

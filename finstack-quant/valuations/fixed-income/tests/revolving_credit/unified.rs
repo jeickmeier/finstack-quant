@@ -27,7 +27,6 @@ fn test_unified_pricer_key() {
 #[test]
 fn b3_forward_start_recovery_and_upfront_fee_condition_on_issue_date() {
     use finstack_quant_core::market_data::term_structures::HazardCurve;
-    use finstack_quant_core::market_data::traits::Discounting;
     use finstack_quant_valuations_core::instruments::Instrument;
     use finstack_quant_valuations_fixed_income::loan_terms::UpfrontFee;
 
@@ -40,8 +39,8 @@ fn b3_forward_start_recovery_and_upfront_fee_condition_on_issue_date() {
         .day_count(DayCount::Act365F)
         .knots([
             (0.0, 1.0),
-            (1.0, (-0.03f64).exp()),
-            (4.0, (-0.03f64 * 4.0).exp()),
+            (1.0, 0.970_445_533_548_508_2),
+            (4.0, 0.886_920_436_717_157_5),
         ])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -57,9 +56,9 @@ fn b3_forward_start_recovery_and_upfront_fee_condition_on_issue_date() {
         .expect("hazard");
 
     let market = MarketContext::new()
-        .insert(disc_curve.clone())
+        .insert(disc_curve)
         .expect("disc")
-        .insert(hazard.clone())
+        .insert(hazard)
         .expect("hazard");
 
     let make_det = |upfront: Option<UpfrontFee>| {
@@ -93,23 +92,17 @@ fn b3_forward_start_recovery_and_upfront_fee_condition_on_issue_date() {
         .value(&market, as_of)
         .expect("pv with fee");
 
-    let df_issue = disc_curve
-        .df_between_dates(as_of, issue)
-        .expect("df to issue");
-    let t_issue = hazard
-        .day_count()
-        .year_fraction(
-            hazard.base_date(),
-            issue,
-            finstack_quant_core::dates::DayCountContext::default(),
-        )
-        .expect("t_issue");
-    let s_issue = hazard.sp(t_issue).expect("sp issue");
-    let expected_fee_pv = fee_amount.amount() * df_issue * s_issue;
-    let actual_fee_pv = pv_with_fee.amount() - pv_no_fee.amount();
+    // Offline monthly recovery grid and eight quarterly Act/360 coupons
+    // on $5m. The initial $5m draw and any $100k fee settle one year
+    // forward at 3% discount and 5% hazard. Split the original microdollar
+    // tolerance between the two PVs.
     assert!(
-        (actual_fee_pv - expected_fee_pv).abs() < 1e-6,
-        "expected survival-weighted upfront fee PV {expected_fee_pv}, got {actual_fee_pv}"
+        (pv_no_fee.amount() - (-85_436.767_515_653_79)).abs() < 5e-7,
+        "{pv_no_fee}"
+    );
+    assert!(
+        (pv_with_fee.amount() - 6_874.867_123_009_782_5).abs() < 5e-7,
+        "{pv_with_fee}"
     );
 
     // Stochastic forward-start must price cleanly without grid/range errors.
@@ -127,13 +120,12 @@ fn b3_forward_start_recovery_and_upfront_fee_condition_on_issue_date() {
         .fees(RevolvingCreditFees::default())
         .draw_repay_spec(DrawRepaySpec::Stochastic(Box::new(
             StochasticUtilizationSpec {
-                utilization_process:
-                    UtilizationProcess::MeanReverting {
-                        theta: 0.5,
-                        kappa: 1.0,
-                        sigma: 0.1,
-                        spread_sensitivity: 0.0,
-                    },
+                utilization_process: UtilizationProcess::MeanReverting {
+                    theta: 0.5,
+                    kappa: 1.0,
+                    sigma: 0.1,
+                    spread_sensitivity: 0.0,
+                },
                 mc_config: Some(McConfig {
                     credit_spread_process: CreditSpreadProcessSpec::Constant(0.02),
                     interest_rate_process: None,
@@ -142,10 +134,6 @@ fn b3_forward_start_recovery_and_upfront_fee_condition_on_issue_date() {
                 }),
             },
         )))
-        .instrument_pricing_overrides(
-            finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
-                .with_mc_paths(64),
-        )
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
         .build()
@@ -165,7 +153,7 @@ fn h24_constant_spread_has_zero_diffusion_and_expected_loss_handles_mc_credit() 
     let disc_curve = DiscountCurve::builder("USD-OIS")
         .base_date(start)
         .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (2.0, (-0.03f64 * 2.0).exp())])
+        .knots([(0.0, 1.0), (2.0, 0.941_764_533_584_248_7)])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -503,8 +491,8 @@ fn parallel_mc_is_deterministic_across_runs() {
         .day_count(DayCount::Act365F)
         .knots([
             (0.0, 1.0),
-            (1.0, (-0.03f64).exp()),
-            (5.0, (-0.03f64 * 5.0).exp()),
+            (1.0, 0.970_445_533_548_508_2),
+            (5.0, 0.860_707_976_425_057_8),
         ])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)

@@ -53,8 +53,7 @@ def abs_to_smm(speed: float, month: int) -> float:
     Examples
     --------
     >>> from finstack_quant.cashflows.builder import abs_to_smm
-    >>> round(abs_to_smm(0.015, 11), 6)
-    0.017647
+    >>> assert abs(abs_to_smm(0.015, 11) - 0.01764705882352941) < 1e-12
     """
     ...
 
@@ -84,8 +83,7 @@ def annual_to_monthly(annual: float) -> float:
     Examples
     --------
     >>> from finstack_quant.cashflows.builder import annual_to_monthly
-    >>> round(annual_to_monthly(annual=0.06), 6)
-    0.005143
+    >>> assert abs(annual_to_monthly(annual=0.06) - 0.005143012831822946) < 1e-12
     """
     ...
 
@@ -113,7 +111,6 @@ def monthly_to_annual(monthly: float) -> float:
     Examples
     --------
     >>> from finstack_quant.cashflows.builder import annual_to_monthly, monthly_to_annual
-    >>> round(monthly_to_annual(monthly=annual_to_monthly(0.06)), 10)
-    0.06
+    >>> assert abs(monthly_to_annual(monthly=0.005143012831822946) - 0.06) < 1e-12
     """
     ...

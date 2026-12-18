@@ -1,5 +1,4 @@
 use super::*;
-use crate::closed_form::{bachelier_call, bachelier_put, black_call, black_put, black_vega};
 
 fn invert_black(price: f64, forward: f64, strike: f64, expiry: f64, is_call: bool) -> Result<f64> {
     implied_vol(
@@ -26,270 +25,367 @@ fn invert_normal(price: f64, forward: f64, strike: f64, expiry: f64, is_call: bo
     )
 }
 
-/// Base round-trip tolerance on implied volatility (σ_implied vs σ_true).
-const VOL_TOL: f64 = 1e-12;
-
-/// Compute a dynamic tolerance that accounts for the fundamental
-/// floating-point precision limit of the OTM conversion.
-///
-/// For deep ITM options, `otm_price = price - intrinsic` loses
-/// significant digits. The resulting vol error is bounded by
-/// `ε × intrinsic / vega`, which exceeds 1e-12 for extreme cases.
-fn rt_tolerance_black(forward: f64, strike: f64, sigma: f64, t: f64, is_call: bool) -> f64 {
-    let intrinsic = if is_call {
-        (forward - strike).max(0.0)
-    } else {
-        (strike - forward).max(0.0)
-    };
-    let vega = black_vega(forward, strike, sigma, t);
-    let precision_limit = if vega > f64::MIN_POSITIVE {
-        f64::EPSILON * intrinsic / vega
-    } else {
-        0.0
-    };
-    // Use base tolerance or the cancellation-limited precision (with 4× safety factor)
-    VOL_TOL.max(precision_limit * 4.0)
-}
-
-/// Compute price from vol, then recover vol, assert round-trip accuracy.
-fn assert_rt_black(forward: f64, strike: f64, sigma: f64, t: f64, is_call: bool) {
-    let price = if is_call {
-        black_call(forward, strike, sigma, t)
-    } else {
-        black_put(forward, strike, sigma, t)
-    };
-
-    let implied = invert_black(price, forward, strike, t, is_call).unwrap_or_else(|_| {
-        panic!(
-            "invert_black failed: F={forward}, K={strike}, σ={sigma}, T={t}, \
-             call={is_call}, price={price:.6e}"
-        )
-    });
-
-    let err = (implied - sigma).abs();
-    let tol = rt_tolerance_black(forward, strike, sigma, t, is_call);
-    assert!(
-        err < tol,
-        "Black round-trip |{implied:.15e} - {sigma:.15e}| = {err:.2e} > {tol:.2e} \
-         (F={forward}, K={strike}, T={t}, call={is_call})"
-    );
-}
-
-fn assert_rt_bach(forward: f64, strike: f64, sigma: f64, t: f64, is_call: bool) {
-    let price = if is_call {
-        bachelier_call(forward, strike, sigma, t)
-    } else {
-        bachelier_put(forward, strike, sigma, t)
-    };
-
-    let implied = invert_normal(price, forward, strike, t, is_call).unwrap_or_else(|_| {
-        panic!(
-            "invert_normal failed: F={forward}, K={strike}, σ_n={sigma}, T={t}, \
-                 call={is_call}, price={price:.6e}"
-        )
-    });
-
-    let err = (implied - sigma).abs();
-    assert!(
-        err < VOL_TOL,
-        "Bachelier round-trip |{implied:.15e} - {sigma:.15e}| = {err:.2e} > {VOL_TOL:.2e} \
-         (F={forward}, K={strike}, T={t}, call={is_call})"
-    );
-}
-
+// Independent 100-digit Decimal Gaussian power series at the exact binary64
+// inputs. Round each unit quote to binary64, then invert that rounded quote
+// offline before tabulating the reference volatility. This matters for short
+// ITM quotes. A fixed 1e-13 covers numerical inversion and reference rounding.
 #[test]
-fn black_rt_atm_various_expiries() {
-    let f = 0.05;
-    let k = 0.05;
-    let sigma = 0.20;
-    for &t in &[0.25, 0.5, 1.0, 2.0, 5.0, 10.0] {
-        assert_rt_black(f, k, sigma, t, true);
-        assert_rt_black(f, k, sigma, t, false);
+fn black_implied_volatility_from_independent_call_and_put_quotes() {
+    for (forward, strike, expiry, call, call_iv, put, put_iv) in [
+        (
+            0.05,
+            0.05,
+            0.25,
+            0.0019938805838372463,
+            0.2,
+            0.0019938805838372463,
+            0.2,
+        ),
+        (
+            0.05,
+            0.05,
+            0.5,
+            0.0028185988898508313,
+            0.2,
+            0.0028185988898508313,
+            0.2,
+        ),
+        (
+            0.05,
+            0.05,
+            1.0,
+            0.003982783727702899,
+            0.2,
+            0.003982783727702899,
+            0.2,
+        ),
+        (
+            0.05,
+            0.05,
+            2.0,
+            0.005623145800914245,
+            0.2,
+            0.005623145800914245,
+            0.2,
+        ),
+        (
+            0.05,
+            0.05,
+            5.0,
+            0.008846836312093927,
+            0.2,
+            0.008846836312093927,
+            0.2,
+        ),
+        (
+            0.05,
+            0.05,
+            10.0,
+            0.012408518297707538,
+            0.2,
+            0.012408518297707538,
+            0.2,
+        ),
+        (
+            0.05,
+            0.05,
+            30.0,
+            0.020805878961481745,
+            0.2,
+            0.020805878961481745,
+            0.2,
+        ),
+        (
+            0.05,
+            0.05,
+            1.0,
+            1.9947113188941917e-05,
+            0.001,
+            1.9947113188941917e-05,
+            0.001,
+        ),
+        (
+            0.05,
+            0.05,
+            1.0,
+            0.00019947030907408226,
+            0.01,
+            0.00019947030907408226,
+            0.01,
+        ),
+        (
+            0.05,
+            0.05,
+            1.0,
+            0.0009972518195238043,
+            0.05,
+            0.0009972518195238043,
+            0.05,
+        ),
+        (
+            0.05,
+            0.05,
+            1.0,
+            0.0019938805838372463,
+            0.1,
+            0.0019938805838372463,
+            0.1,
+        ),
+        (
+            0.05,
+            0.05,
+            1.0,
+            0.009870632568292372,
+            0.5,
+            0.009870632568292372,
+            0.5,
+        ),
+        (
+            0.05,
+            0.05,
+            1.0,
+            0.01914624612740131,
+            1.0,
+            0.01914624612740131,
+            1.0,
+        ),
+        (
+            0.05,
+            0.05,
+            1.0,
+            0.034134474606854294,
+            2.0,
+            0.034134474606854294,
+            2.0,
+        ),
+        (
+            0.05,
+            0.05,
+            1.0,
+            0.043319279873114194,
+            3.0,
+            0.043319279873114194,
+            3.0,
+        ),
+        (
+            0.05,
+            0.055,
+            1.0,
+            0.002146005470704945,
+            0.2,
+            0.0071460054707049424,
+            0.2,
+        ),
+        (
+            0.05,
+            0.06,
+            1.0,
+            0.0010736494052890743,
+            0.2,
+            0.01107364940528907,
+            0.2,
+        ),
+        (
+            0.05,
+            0.07,
+            1.0,
+            0.00022501622595405473,
+            0.2,
+            0.02022501622595406,
+            0.2,
+        ),
+        (
+            0.05,
+            0.08,
+            1.0,
+            3.979877398277807e-05,
+            0.2,
+            0.030039798773982777,
+            0.2,
+        ),
+        (
+            0.05,
+            0.1,
+            1.0,
+            9.431090880750194e-07,
+            0.2,
+            0.05000094310908808,
+            0.2,
+        ),
+        (
+            0.05,
+            0.045,
+            1.0,
+            0.0067945540580274045,
+            0.2,
+            0.0017945540580273998,
+            0.2,
+        ),
+        (
+            0.05,
+            0.04,
+            1.0,
+            0.010592964756605214,
+            0.2,
+            0.0005929647566052127,
+            0.2,
+        ),
+        (
+            0.05,
+            0.03,
+            1.0,
+            0.020013055905953623,
+            0.2,
+            1.3055905953620292e-05,
+            0.2,
+        ),
+        (
+            0.05,
+            0.02,
+            1.0,
+            0.030000002924383738,
+            0.20000000000226845,
+            2.9243837343818624e-09,
+            0.2,
+        ),
+        (
+            0.05,
+            0.025,
+            1.0,
+            0.02500047155454404,
+            0.2,
+            4.715545440375097e-07,
+            0.2,
+        ),
+        (
+            0.05,
+            0.05,
+            0.01,
+            0.0003989356314631604,
+            0.2,
+            0.0003989356314631604,
+            0.2,
+        ),
+        (
+            0.05,
+            0.055,
+            0.01,
+            1.9211000065242126e-10,
+            0.2,
+            0.005000000192109998,
+            0.19999999999992168,
+        ),
+        (
+            0.05,
+            0.045,
+            0.01,
+            0.005000000011650067,
+            0.20000000001146306,
+            1.1650062838442106e-11,
+            0.2,
+        ),
+        (
+            100.0,
+            80.0,
+            0.5,
+            21.42543555527689,
+            0.3,
+            1.4254355552768916,
+            0.3,
+        ),
+        (
+            100.0,
+            90.0,
+            0.5,
+            13.98983329721205,
+            0.3,
+            3.9898332972120496,
+            0.3,
+        ),
+        (
+            100.0,
+            100.0,
+            0.5,
+            8.447002662322806,
+            0.3,
+            8.447002662322806,
+            0.3,
+        ),
+        (
+            100.0,
+            110.0,
+            0.5,
+            4.745683813458088,
+            0.3,
+            14.745683813458088,
+            0.3,
+        ),
+        (
+            100.0,
+            120.0,
+            0.5,
+            2.5037752087322374,
+            0.3,
+            22.503775208732236,
+            0.3,
+        ),
+        (
+            0.05,
+            0.06,
+            1.0,
+            0.0018529415429469362,
+            0.25,
+            0.011852941542946931,
+            0.25,
+        ),
+        (
+            0.05,
+            0.04,
+            1.0,
+            0.011132795065265915,
+            0.25,
+            0.0011327950652659138,
+            0.25,
+        ),
+        (
+            100.0,
+            100.0,
+            1.0,
+            7.965567455405797,
+            0.2,
+            7.965567455405797,
+            0.2,
+        ),
+        (
+            100.0,
+            110.0,
+            0.5,
+            3.4412147063992466,
+            0.25,
+            13.441214706399247,
+            0.25,
+        ),
+    ] {
+        for (quote, is_call, expected) in [(call, true, call_iv), (put, false, put_iv)] {
+            let actual = invert_black(quote, forward, strike, expiry, is_call).unwrap();
+            assert!(
+                (actual - expected).abs() < 1e-13,
+                "F={forward} K={strike} t={expiry} call={is_call}: {actual} vs {expected}"
+            );
+        }
     }
-}
-
-#[test]
-fn black_rt_various_vols() {
-    let f = 0.05;
-    let k = 0.05;
-    let t = 1.0;
-    for &sigma in &[0.01, 0.05, 0.10, 0.20, 0.50, 1.0, 2.0] {
-        assert_rt_black(f, k, sigma, t, true);
-        assert_rt_black(f, k, sigma, t, false);
-    }
-}
-
-#[test]
-fn black_rt_otm_calls() {
-    let f = 0.05;
-    let sigma = 0.20;
-    let t = 1.0;
-    for &k in &[0.055, 0.06, 0.07, 0.08, 0.10] {
-        assert_rt_black(f, k, sigma, t, true);
-    }
-}
-
-#[test]
-fn black_rt_otm_puts() {
-    let f = 0.05;
-    let sigma = 0.20;
-    let t = 1.0;
-    for &k in &[0.045, 0.04, 0.03, 0.02] {
-        assert_rt_black(f, k, sigma, t, false);
-    }
-}
-
-#[test]
-fn black_rt_itm_calls() {
-    let f = 0.05;
-    let sigma = 0.20;
-    let t = 1.0;
-    for &k in &[0.045, 0.04, 0.03, 0.02] {
-        assert_rt_black(f, k, sigma, t, true);
-    }
-}
-
-#[test]
-fn black_rt_itm_puts() {
-    let f = 0.05;
-    let sigma = 0.20;
-    let t = 1.0;
-    for &k in &[0.055, 0.06, 0.07, 0.08] {
-        assert_rt_black(f, k, sigma, t, false);
-    }
-}
-
-#[test]
-fn black_rt_deep_otm() {
-    let f = 0.05;
-    let sigma = 0.20;
-    let t = 1.0;
-    // Call K = 2F, Put K = F/2
-    assert_rt_black(f, 0.10, sigma, t, true);
-    assert_rt_black(f, 0.025, sigma, t, false);
-}
-
-#[test]
-fn black_rt_near_zero_vol() {
-    let f = 0.05;
-    let k = 0.05;
-    let t = 1.0;
-    assert_rt_black(f, k, 0.001, t, true);
-    assert_rt_black(f, k, 0.001, t, false);
-}
-
-#[test]
-fn black_rt_high_vol() {
-    let f = 0.05;
-    let k = 0.05;
-    let t = 1.0;
-    assert_rt_black(f, k, 3.0, t, true);
-    assert_rt_black(f, k, 3.0, t, false);
-}
-
-#[test]
-fn black_rt_short_expiry() {
-    let f = 0.05;
-    let sigma = 0.20;
-    for &k in &[0.05, 0.055, 0.045] {
-        assert_rt_black(f, k, sigma, 0.01, true);
-        assert_rt_black(f, k, sigma, 0.01, false);
-    }
-}
-
-#[test]
-fn black_rt_long_expiry() {
-    let f = 0.05;
-    let k = 0.05;
-    let sigma = 0.20;
-    assert_rt_black(f, k, sigma, 30.0, true);
-    assert_rt_black(f, k, sigma, 30.0, false);
-}
-
-#[test]
-fn black_rt_equity_like() {
-    // Typical equity parameters: S=100, K=100, σ=30%, T=0.5
-    let f = 100.0;
-    let sigma = 0.30;
-    let t = 0.5;
-    for &k in &[80.0, 90.0, 100.0, 110.0, 120.0] {
-        assert_rt_black(f, k, sigma, t, true);
-        assert_rt_black(f, k, sigma, t, false);
-    }
-}
-
-#[test]
-fn black_put_call_parity_consistency() {
-    let f = 0.05;
-    let k = 0.06;
-    let sigma = 0.25;
-    let t = 1.0;
-
-    let call_price = black_call(f, k, sigma, t);
-    let put_price = black_put(f, k, sigma, t);
-
-    let vol_from_call = invert_black(call_price, f, k, t, true).expect("call should succeed");
-    let vol_from_put = invert_black(put_price, f, k, t, false).expect("put should succeed");
-
-    assert!(
-        (vol_from_call - vol_from_put).abs() < VOL_TOL,
-        "Put-call parity: vol_call={vol_from_call:.15e} != vol_put={vol_from_put:.15e}"
-    );
-}
-
-#[test]
-fn black_put_call_parity_itm() {
-    let f = 0.05;
-    let k = 0.04; // call is ITM
-    let sigma = 0.25;
-    let t = 1.0;
-
-    let call_price = black_call(f, k, sigma, t);
-    let put_price = black_put(f, k, sigma, t);
-
-    let vol_from_call = invert_black(call_price, f, k, t, true).expect("ITM call should succeed");
-    let vol_from_put = invert_black(put_price, f, k, t, false).expect("OTM put should succeed");
-
-    assert!(
-        (vol_from_call - vol_from_put).abs() < VOL_TOL,
-        "ITM put-call: vol_call={vol_from_call:.15e} != vol_put={vol_from_put:.15e}"
-    );
-}
-
-#[test]
-fn black_known_atm_100() {
-    // F = K = 100, σ = 20%, T = 1 → well-known ATM price
-    let f = 100.0;
-    let k = 100.0;
-    let t = 1.0;
-    let price = black_call(f, k, 0.20, t);
-    let implied = invert_black(price, f, k, t, true).expect("known ATM should succeed");
-    assert!(
-        (implied - 0.20).abs() < 1e-13,
-        "Known ATM: expected 0.20, got {implied}"
-    );
-}
-
-#[test]
-fn black_known_otm_100() {
-    let f = 100.0;
-    let k = 110.0;
-    let sigma = 0.25;
-    let t = 0.5;
-    let price = black_call(f, k, sigma, t);
-    let implied = invert_black(price, f, k, t, true).expect("known OTM should succeed");
-    assert!(
-        (implied - sigma).abs() < 1e-13,
-        "Known OTM: expected {sigma}, got {implied}"
-    );
 }
 
 #[test]
 fn black_near_cap_iv_is_invariant_under_exact_rescaling() {
     // Q/scale = erf(sigma / sqrt(8)). The same target gap 2^-53
     // must survive even when ln(price) rounds to ln(scale).
-    for level in [1.0, 2.0_f64.powi(100), 2.0_f64.powi(500)] {
-        let vol = invert_black(level.next_down(), level, level, 1.0, true).unwrap();
+    for (level, quote) in [
+        (1.0, 0.999_999_999_999_999_9),
+        (1.267_650_600_228_229_4e30, 1.267_650_600_228_229_3e30),
+        (3.273_390_607_896_142e150, 3.273_390_607_896_141_5e150),
+    ] {
+        let vol = invert_black(quote, level, level, 1.0, true).unwrap();
         assert!(
             (vol - 16.584_722_151_627_19).abs() < 1e-10,
             "{level}: {vol}"
@@ -302,7 +398,7 @@ fn black_intrinsic_only() {
     let f = 0.05;
     let k = 0.04;
     let t = 1.0;
-    let intrinsic = f - k;
+    let intrinsic = 0.010_000_000_000_000_002;
     let vol = invert_black(intrinsic, f, k, t, true).expect("intrinsic should succeed");
     assert_eq!(vol, 0.0, "Intrinsic price should give vol = 0");
 }
@@ -347,8 +443,7 @@ fn black_err_non_positive_time() {
 fn black_err_arbitrage_below_intrinsic() {
     let f = 0.05;
     let k = 0.04;
-    let intrinsic = f - k;
-    assert!(invert_black(intrinsic - 0.001, f, k, 1.0, true).is_err());
+    assert!(invert_black(0.009_000_000_000_000_001, f, k, 1.0, true).is_err());
 }
 
 #[test]
@@ -367,111 +462,213 @@ fn black_err_infinite_inputs() {
 }
 
 #[test]
-fn bach_rt_atm_various_expiries() {
-    let f = 0.03;
-    let k = 0.03;
-    let sigma = 0.005;
-    for &t in &[0.25, 0.5, 1.0, 2.0, 5.0, 10.0] {
-        assert_rt_bach(f, k, sigma, t, true);
-        assert_rt_bach(f, k, sigma, t, false);
+fn normal_implied_volatility_from_independent_call_and_put_quotes() {
+    for (forward, strike, expiry, call, call_iv, put, put_iv) in [
+        (
+            0.03,
+            0.03,
+            0.25,
+            0.0009973557010035817,
+            0.005,
+            0.0009973557010035817,
+            0.005,
+        ),
+        (
+            0.03,
+            0.03,
+            0.5,
+            0.0014104739588693908,
+            0.005,
+            0.0014104739588693908,
+            0.005,
+        ),
+        (
+            0.03,
+            0.03,
+            1.0,
+            0.0019947114020071634,
+            0.005,
+            0.0019947114020071634,
+            0.005,
+        ),
+        (
+            0.03,
+            0.03,
+            2.0,
+            0.0028209479177387815,
+            0.005,
+            0.0028209479177387815,
+            0.005,
+        ),
+        (
+            0.03,
+            0.03,
+            5.0,
+            0.004460310290381928,
+            0.005,
+            0.004460310290381928,
+            0.005,
+        ),
+        (
+            0.03,
+            0.03,
+            10.0,
+            0.006307831305050401,
+            0.005,
+            0.006307831305050401,
+            0.005,
+        ),
+        (
+            0.03,
+            0.03,
+            1.0,
+            0.0003989422804014327,
+            0.001,
+            0.0003989422804014327,
+            0.001,
+        ),
+        (
+            0.03,
+            0.03,
+            1.0,
+            0.0007978845608028654,
+            0.002,
+            0.0007978845608028654,
+            0.002,
+        ),
+        (
+            0.03,
+            0.03,
+            1.0,
+            0.003989422804014327,
+            0.01,
+            0.003989422804014327,
+            0.01,
+        ),
+        (
+            0.03,
+            0.03,
+            1.0,
+            0.007978845608028654,
+            0.02,
+            0.007978845608028654,
+            0.02,
+        ),
+        (
+            0.03,
+            0.035,
+            1.0,
+            0.0004165773529384308,
+            0.005,
+            0.005416577352938435,
+            0.005,
+        ),
+        (
+            0.03,
+            0.04,
+            1.0,
+            4.245351308414815e-05,
+            0.005,
+            0.01004245351308415,
+            0.005,
+        ),
+        (
+            0.03,
+            0.05,
+            1.0,
+            3.572629216202822e-08,
+            0.005,
+            0.020000035726292165,
+            0.005,
+        ),
+        (
+            0.03,
+            0.025,
+            1.0,
+            0.005416577352938429,
+            0.005,
+            0.0004165773529384319,
+            0.005,
+        ),
+        (
+            0.03,
+            0.02,
+            1.0,
+            0.010042453513084146,
+            0.005,
+            4.245351308414823e-05,
+            0.005,
+        ),
+        (
+            0.03,
+            0.01,
+            1.0,
+            0.02000003572629216,
+            0.005,
+            3.572629216202839e-08,
+            0.005,
+        ),
+        (
+            100.0,
+            90.0,
+            0.5,
+            10.984211791698833,
+            15.0,
+            0.9842117916988335,
+            15.0,
+        ),
+        (
+            100.0,
+            110.0,
+            0.5,
+            0.9842117916988335,
+            15.0,
+            10.984211791698833,
+            15.0,
+        ),
+        (
+            100.0,
+            100.0,
+            1.0,
+            7.978845608028654,
+            20.0,
+            7.978845608028654,
+            20.0,
+        ),
+        (
+            -0.005,
+            0.0,
+            1.0,
+            0.0006798293476436002,
+            0.006,
+            0.0056798293476436005,
+            0.006,
+        ),
+        (
+            -0.02,
+            -0.01,
+            2.0,
+            0.0011702025539845095,
+            0.008,
+            0.01117020255398451,
+            0.008,
+        ),
+    ] {
+        for (quote, is_call, expected) in [(call, true, call_iv), (put, false, put_iv)] {
+            let actual = invert_normal(quote, forward, strike, expiry, is_call).unwrap();
+            assert!(
+                (actual - expected).abs() < 1e-13,
+                "F={forward} K={strike} t={expiry} call={is_call}: {actual} vs {expected}"
+            );
+        }
     }
-}
-
-#[test]
-fn bach_rt_various_vols() {
-    let f = 0.03;
-    let k = 0.03;
-    let t = 1.0;
-    for &sigma in &[0.001, 0.002, 0.005, 0.010, 0.020] {
-        assert_rt_bach(f, k, sigma, t, true);
-        assert_rt_bach(f, k, sigma, t, false);
-    }
-}
-
-#[test]
-fn bach_rt_otm() {
-    let f = 0.03;
-    let sigma = 0.005;
-    let t = 1.0;
-    for &k in &[0.035, 0.04, 0.05] {
-        assert_rt_bach(f, k, sigma, t, true);
-    }
-    for &k in &[0.025, 0.02, 0.01] {
-        assert_rt_bach(f, k, sigma, t, false);
-    }
-}
-
-#[test]
-fn bach_rt_itm() {
-    let f = 0.03;
-    let sigma = 0.005;
-    let t = 1.0;
-    for &k in &[0.025, 0.02] {
-        assert_rt_bach(f, k, sigma, t, true);
-    }
-    for &k in &[0.035, 0.04] {
-        assert_rt_bach(f, k, sigma, t, false);
-    }
-}
-
-#[test]
-fn bach_rt_price_quoted_underlying() {
-    // Normal vol in price units: F = K = 100 with σ_n = 20 (20% of spot).
-    // The pre-fix absolute ceiling VOL_CEIL_BACH = 10.0 made this fail.
-    assert_rt_bach(100.0, 100.0, 20.0, 1.0, true);
-    assert_rt_bach(100.0, 100.0, 20.0, 1.0, false);
-    // OTM/ITM variants at price scale
-    assert_rt_bach(100.0, 110.0, 15.0, 0.5, true);
-    assert_rt_bach(100.0, 90.0, 15.0, 0.5, false);
-}
-
-#[test]
-fn bach_rt_negative_rates() {
-    // Bachelier is designed for negative rate environments
-    let f = -0.005; // −50bp
-    let k = 0.0;
-    let sigma = 0.006; // 60bp normal vol
-    let t = 1.0;
-    // Call is OTM (F < K)
-    assert_rt_bach(f, k, sigma, t, true);
-    // Put is ITM → converted to OTM call internally
-    assert_rt_bach(f, k, sigma, t, false);
-}
-
-#[test]
-fn bach_rt_deep_negative_rates() {
-    let f = -0.02;
-    let k = -0.01;
-    let sigma = 0.008;
-    let t = 2.0;
-    assert_rt_bach(f, k, sigma, t, true);
-    assert_rt_bach(f, k, sigma, t, false);
-}
-
-#[test]
-fn bach_put_call_parity() {
-    let f = 0.03;
-    let k = 0.04;
-    let sigma = 0.005;
-    let t = 1.0;
-
-    let call_price = bachelier_call(f, k, sigma, t);
-    let put_price = bachelier_put(f, k, sigma, t);
-
-    let vol_call = invert_normal(call_price, f, k, t, true).expect("call should succeed");
-    let vol_put = invert_normal(put_price, f, k, t, false).expect("put should succeed");
-
-    assert!(
-        (vol_call - vol_put).abs() < VOL_TOL,
-        "Bachelier parity: vol_call={vol_call:.15e} != vol_put={vol_put:.15e}"
-    );
 }
 
 #[test]
 fn bach_intrinsic_only() {
     let f = 0.03;
     let k = 0.02;
-    let intrinsic = f - k;
+    let intrinsic = 0.009_999_999_999_999_998;
     let vol = invert_normal(intrinsic, f, k, 1.0, true).expect("intrinsic should succeed");
     assert_eq!(vol, 0.0);
 }
@@ -511,27 +708,14 @@ fn bach_err_infinite_inputs() {
 fn bach_err_arbitrage_below_intrinsic() {
     let f = 0.03;
     let k = 0.02;
-    let intrinsic = f - k;
-    assert!(invert_normal(intrinsic - 0.001, f, k, 1.0, true).is_err());
+    assert!(invert_normal(0.008_999_999_999_999_998, f, k, 1.0, true).is_err());
 }
 
 #[test]
-fn black_vs_bachelier_atm_approx() {
-    // For ATM options: σ_normal ≈ σ_lognormal × F (first-order)
-    let f = 0.05;
-    let k = 0.05;
-    let sigma_ln = 0.20;
-    let t = 1.0;
-
-    let price = black_call(f, k, sigma_ln, t);
-    let sigma_n = invert_normal(price, f, k, t, true).expect("bachelier should succeed");
-
-    // First-order ATM relationship: σ_n ≈ σ_ln × F
-    let expected_sigma_n = sigma_ln * f;
-    let rel_err = (sigma_n - expected_sigma_n).abs() / expected_sigma_n;
-    assert!(
-        rel_err < 0.05,
-        "ATM normal ≈ lognormal × F: got σ_n={sigma_n:.6}, expected ≈{expected_sigma_n:.6}, \
-         rel_err={rel_err:.4}"
-    );
+fn black_and_normal_vols_for_one_independent_atm_quote() {
+    let quote = 0.003_982_783_727_702_899;
+    let black = invert_black(quote, 0.05, 0.05, 1.0, true).unwrap();
+    let normal = invert_normal(quote, 0.05, 0.05, 1.0, true).unwrap();
+    assert!((black - 0.20).abs() < 1e-13);
+    assert!((normal - 0.00998335830360034).abs() < 1e-13);
 }

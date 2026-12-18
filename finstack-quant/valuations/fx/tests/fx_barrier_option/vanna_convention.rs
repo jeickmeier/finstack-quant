@@ -1,14 +1,10 @@
 //! Pins the FX barrier option vanna unit convention.
 //!
 //! Vanna is reported per **vol point** (0.01 absolute vol) on the σ axis,
-//! consistent with Vega, not per unit (decimal) vol. The reference replicates
-//! the calculator's own stencil (±1 vol-point parallel surface bump, ±1% spot
-//! bump) and normalizes the vol axis in vol points.
+//! consistent with Vega. Offline QuantLib 1.43 AnalyticBarrierEngine
+//! references use ±1 vol point and ±1% spot. Allow for CDF roundoff.
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::market_data::bumps::{
-    BumpMode, BumpSpec, BumpType, BumpUnits, MarketBump,
-};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::money::Money;
@@ -23,22 +19,6 @@ use finstack_quant_valuations_fx::fx_barrier_option::FxBarrierOption;
 use finstack_quant_valuations_test_support::date::date;
 use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount_with_tenor;
 use finstack_quant_valuations_test_support::volatility::flat_vol_surface;
-
-fn bump_surface_vol_absolute(
-    context: &MarketContext,
-    vol_surface_id: &str,
-    bump_abs: f64,
-) -> finstack_quant_core::Result<MarketContext> {
-    context.bump([MarketBump::VolSurface {
-        id: CurveId::from(vol_surface_id),
-        spec: BumpSpec {
-            mode: BumpMode::Additive,
-            units: BumpUnits::Fraction,
-            value: bump_abs,
-            bump_type: BumpType::Parallel,
-        },
-    }])
-}
 
 #[test]
 fn vanna_is_reported_per_vol_point() -> finstack_quant_core::Result<()> {
@@ -102,45 +82,9 @@ fn vanna_is_reported_per_vol_point() -> finstack_quant_core::Result<()> {
         .copied()
         .expect("Volga in measures");
 
-    let spot_bump_decimal = 0.01;
-    let vol_bump_abs = 0.01;
-
-    let delta_at = |vol_bump: f64| -> finstack_quant_core::Result<f64> {
-        let vol_market = bump_surface_vol_absolute(&market, "EURUSD-VOL", vol_bump)?;
-        let up = vol_market.clone().insert_price(
-            "EURUSD-SPOT",
-            MarketScalar::unitless(spot * (1.0 + spot_bump_decimal)).expect("valid scalar"),
-        );
-        let dn = vol_market.insert_price(
-            "EURUSD-SPOT",
-            MarketScalar::unitless(spot * (1.0 - spot_bump_decimal)).expect("valid scalar"),
-        );
-        let pv_up = option.value(&up, as_of)?.amount();
-        let pv_dn = option.value(&dn, as_of)?.amount();
-        Ok((pv_up - pv_dn) / (2.0 * spot * spot_bump_decimal))
-    };
-
-    let delta_up = delta_at(vol_bump_abs)?;
-    let delta_dn = delta_at(-vol_bump_abs)?;
-    // Vol-axis width expressed in vol points: 2 × 0.01 × 100 = 2.
-    let vanna_ref = (delta_up - delta_dn) / (2.0 * vol_bump_abs * 100.0);
-    let pv_base = option.value(&market, as_of)?.amount();
-    let pv_up = option
-        .value(
-            &bump_surface_vol_absolute(&market, "EURUSD-VOL", vol_bump_abs)?,
-            as_of,
-        )?
-        .amount();
-    let pv_down = option
-        .value(
-            &bump_surface_vol_absolute(&market, "EURUSD-VOL", -vol_bump_abs)?,
-            as_of,
-        )?
-        .amount();
-    let vol_width_points = vol_bump_abs * 100.0;
-    let vega_ref = (pv_up - pv_down) / (2.0 * vol_width_points);
-    let volga_ref = (pv_up - 2.0 * pv_base + pv_down) / (vol_width_points * vol_width_points);
-
+    let vega_ref: f64 = 1_211.767_729_804_021_7;
+    let volga_ref: f64 = -725.631_537_015_287_9;
+    let vanna_ref: f64 = -38_310.236_277_172_84;
     assert!(
         (vanna - vanna_ref).abs() <= 1e-9 * vanna_ref.abs().max(1.0),
         "FX barrier vanna must be per vol point: expected {vanna_ref}, got {vanna}"

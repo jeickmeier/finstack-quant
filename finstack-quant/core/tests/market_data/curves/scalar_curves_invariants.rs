@@ -95,15 +95,10 @@ mod scalar_curve_invariants {
         let bumped_pc = pc.apply_bump(par(bump)).unwrap();
         let bumped_vc = vc.apply_bump(par(bump)).unwrap();
 
-        assert!((bumped_pc.price(0.0).unwrap() - (pc.price(0.0).unwrap() + bump)).abs() < TOL);
-        assert!((bumped_vc.price(0.0).unwrap() - (vc.price(0.0).unwrap() + bump)).abs() < TOL);
-
-        for (orig, bumped) in pc.prices().iter().zip(bumped_pc.prices().iter()) {
-            assert!((bumped - orig - bump).abs() < TOL);
-        }
-        for (orig, bumped) in vc.prices().iter().zip(bumped_vc.prices().iter()) {
-            assert!((bumped - orig - bump).abs() < TOL);
-        }
+        assert!((bumped_pc.price(0.).unwrap() - 82.5).abs() < TOL);
+        assert!((bumped_vc.price(0.).unwrap() - 22.5).abs() < TOL);
+        assert_eq!(bumped_pc.prices(), &[82.5, 83.5, 84.5, 85.5, 86.5]);
+        assert_eq!(bumped_vc.prices(), &[22.5, 23.5, 24.5, 25.5, 26.5]);
     }
 
     #[test]
@@ -174,8 +169,8 @@ mod scalar_curve_invariants {
             .position(|&t| (t - 0.5).abs() < 1e-9)
             .unwrap();
 
-        assert!((bumped_pc.prices()[idx_pc] - pc.prices()[idx_pc] - 3.0).abs() < TOL);
-        assert!((bumped_vc.prices()[idx_vc] - vc.prices()[idx_vc] - 3.0).abs() < TOL);
+        assert!((bumped_pc.prices()[idx_pc] - 85.0).abs() < TOL);
+        assert!((bumped_vc.prices()[idx_vc] - 25.0).abs() < TOL);
     }
 
     #[test]

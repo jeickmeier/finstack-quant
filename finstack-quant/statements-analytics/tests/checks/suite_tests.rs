@@ -284,9 +284,8 @@ fn every_credit_check_is_listed_and_skips_name_their_items() {
 fn lbo_suite_merges_both() {
     let model = model(CORE);
     let suite = lbo_model_checks(&model, policy(), CreditPolicy::default()).expect("valid suite");
-    assert_eq!(
-        suite.len(),
-        THREE_STATEMENT_IDS.len() + CREDIT_IDS.len(),
-        "LBO suite should merge both suites"
-    );
+    let ids = suite.check_ids();
+    assert_eq!(ids.len(), 19);
+    assert_eq!(ids[..12], THREE_STATEMENT_IDS);
+    assert_eq!(ids[12..], CREDIT_IDS);
 }

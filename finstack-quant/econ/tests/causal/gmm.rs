@@ -37,7 +37,7 @@ fn exactly_identified_mean_is_invariant_to_weight_and_has_no_j_test() {
         assert_eq!(fit.instruments, ["intercept"]);
         assert_eq!((fit.n_obs, fit.rank, fit.df), (3, 1, 0));
         close(fit.coefficients[0], 3.);
-        close(fit.covariance[0][0], 14. / 9.);
+        close(fit.covariance[0][0], 1.5555555555555556);
         close(fit.objective, 0.);
         assert_eq!((fit.hansen_j, fit.p_value), (None, None));
         assert!(fit.unavailable.is_some());
@@ -79,9 +79,9 @@ fn overidentified_weights_and_hansen_j_match_independent_r_calculation() {
     close(fit.coefficients[1], 2.6979899876283264);
     close(fit.covariance[0][0], 0.6063877217004565);
     close(fit.covariance[0][1], -0.11217657313301854);
-    close(fit.covariance[1][0], fit.covariance[0][1]);
+    close(fit.covariance[1][0], -0.11217657313301854);
     close(fit.covariance[1][1], 0.02531595922040057);
-    close(fit.std_errors[1].powi(2), fit.covariance[1][1]);
+    close(fit.std_errors[1], 0.15910989667648134);
     close(fit.objective, 0.3991717280710599);
     close(fit.hansen_j.unwrap(), 3.193373824568479);
     close(fit.p_value.unwrap(), 0.07393727039149414);
@@ -92,8 +92,8 @@ fn overidentified_weights_and_hansen_j_match_independent_r_calculation() {
         .flat_map(|r| [1e-5 * r[0], -1e4 * r[1]])
         .collect();
     let same = gmm(&X, &Y, &rescaled, &overidentified(GmmWeighting::TwoStep)).unwrap();
-    close(same.coefficients[1], fit.coefficients[1]);
-    close(same.hansen_j.unwrap(), fit.hansen_j.unwrap());
+    close(same.coefficients[1], 2.6979899876283264);
+    close(same.hansen_j.unwrap(), 3.193373824568479);
 }
 
 #[test]
@@ -142,32 +142,101 @@ fn small_but_resolved_weighted_column_retains_its_own_uncertainty() {
     let y = [1., 3., 1e-8, 3e-8];
     let fit = gmm(&x, &y, &x, &design).unwrap();
     close(fit.coefficients[0], 2.);
-    close(fit.coefficients[1] * 1e8, 2.);
-    close(fit.std_errors[1] * 1e8, 1. / 2.0_f64.sqrt());
+    assert!((fit.coefficients[1] - 2e-8).abs() <= 3e-18);
+    assert!((fit.std_errors[1] - 7.071067811865476e-9).abs() <= 1.7e-18);
     assert_eq!((fit.hansen_j, fit.p_value), (None, None));
 }
 
 #[test]
 fn response_translation_only_changes_the_intercept() {
-    for weighting in [
-        GmmWeighting::TwoStep,
-        GmmWeighting::TwoStage,
-        GmmWeighting::Identity,
+    // NumPy linear solves for the moment matrices defined above, with
+    // the translated intercepts expressed at their reported precision.
+    for (weighting, intercepts, slope, objective, residuals) in [
+        (
+            GmmWeighting::TwoStep,
+            [
+                0.25306319160920315,
+                1000.2530631916092,
+                10000.253063191609,
+                1000000000000.253,
+            ],
+            2.6979899876283273,
+            0.39917172807106116,
+            [
+                -0.6490431668658578,
+                0.6529668455058157,
+                3.256986870249161,
+                -0.13899310500749706,
+                -0.8570832163525486,
+                3.0489468207624695,
+                -0.04502314212251157,
+                -1.3470331544941843,
+            ],
+        ),
+        (
+            GmmWeighting::TwoStage,
+            [
+                0.38129902751257094,
+                1000.3812990275126,
+                10000.381299027513,
+                1000000000000.3813,
+            ],
+            2.8238959904304104,
+            1.4038362544359753,
+            [
+                -1.029091008373392,
+                0.1470130011961981,
+                2.499221020335378,
+                -1.1485709605254435,
+                -0.7335070466517504,
+                2.794804982057019,
+                -0.6768829892342119,
+                -1.852986998803802,
+            ],
+        ),
+        (
+            GmmWeighting::Identity,
+            [
+                -1.1145420891827924,
+                998.8854579108172,
+                9998.885457910817,
+                999999999998.8855,
+            ],
+            3.0217278122296083,
+            1.14319799230346,
+            [
+                0.07108646472357627,
+                1.049358652493968,
+                3.0059030280347514,
+                -1.0375525964244687,
+                1.1579977136420094,
+                4.092814276953185,
+                0.02763084026435969,
+                -0.950641347506032,
+            ],
+        ),
     ] {
         let design = overidentified(weighting);
-        let base = gmm(&X, &Y, &Z, &design).unwrap();
-        for shift in [1_000., 10_000., 1e12] {
+        for ((shift, budget), intercept) in [
+            (0., 1e-12),
+            (1000., 4.44e-13),
+            (10000., 4.44e-12),
+            (1e12, 4.44e-4),
+        ]
+        .into_iter()
+        .zip(intercepts)
+        {
             let translated = gmm(&X, &Y.map(|v| v + shift), &Z, &design).unwrap();
-            let intercept_error = translated.coefficients[0] - (base.coefficients[0] + shift);
-            assert!(intercept_error.abs() <= 2. * f64::EPSILON * shift);
-            close(translated.coefficients[1], base.coefficients[1]);
-            close(translated.objective, base.objective);
-            for (a, b) in translated.residuals.iter().zip(&base.residuals) {
-                close(*a, *b);
+            assert!((translated.coefficients[0] - intercept).abs() <= budget);
+            close(translated.coefficients[1], slope);
+            close(translated.objective, objective);
+            assert_eq!(translated.residuals.len(), 8);
+            for (&actual, expected) in translated.residuals.iter().zip(residuals) {
+                close(actual, expected);
             }
-            if let Some(j) = base.hansen_j {
-                close(translated.hansen_j.unwrap(), j);
-                close(translated.p_value.unwrap(), base.p_value.unwrap());
+            if weighting == GmmWeighting::TwoStep {
+                close(translated.hansen_j.unwrap(), 3.193373824568479);
+                close(translated.p_value.unwrap(), 0.07393727039149414);
             } else {
                 assert!(translated.hansen_j.is_none());
             }
@@ -176,7 +245,7 @@ fn response_translation_only_changes_the_intercept() {
 }
 
 #[test]
-fn two_stage_equals_iv_after_removing_the_hc1_multiplier() {
+fn two_stage_and_iv_match_their_native_covariance_controls() {
     let model = overidentified(GmmWeighting::TwoStage);
     let fit = gmm(&X, &Y, &Z, &model).unwrap();
     close(fit.objective, 1.4038362544359746);
@@ -199,17 +268,53 @@ fn two_stage_equals_iv_after_removing_the_hc1_multiplier() {
     )
     .unwrap()
     .fit;
-    for j in 0..2 {
-        close(fit.coefficients[j], comparison.coefficients[j]);
-        for k in 0..2 {
-            close(
-                fit.covariance[j][k],
-                comparison.covariance[j][k] * 6.0 / 8.0,
-            );
+    // NumPy QR projection onto [1,z1,z2], with raw and HC1
+    // structural-error sandwich covariances evaluated separately.
+    for (coefficients, residuals, covariance, expected) in [
+        (
+            &fit.coefficients,
+            &fit.residuals,
+            &fit.covariance,
+            [
+                [0.5505192950841166, -0.08800345013986544],
+                [-0.08800345013986544, 0.034099613848847396],
+            ],
+        ),
+        (
+            &comparison.coefficients,
+            &comparison.residuals,
+            &comparison.covariance,
+            [
+                [0.734025726778822, -0.11733793351982058],
+                [-0.11733793351982058, 0.045466151798463195],
+            ],
+        ),
+    ] {
+        assert_eq!(coefficients.len(), 2);
+        assert_eq!(residuals.len(), 8);
+        assert_eq!(covariance.len(), 2);
+        for (j, coefficient) in [0.38129902751258316, 2.8238959904304046]
+            .into_iter()
+            .enumerate()
+        {
+            close(coefficients[j], coefficient);
+            assert_eq!(covariance[j].len(), 2);
+            for (&actual, want) in covariance[j].iter().zip(expected[j]) {
+                close(actual, want);
+            }
         }
-    }
-    for (actual, expected) in fit.residuals.iter().zip(comparison.residuals) {
-        close(*actual, expected);
+        for (&actual, target) in residuals.iter().zip([
+            -1.029091008373392,
+            0.14701300119620342,
+            2.499221020335394,
+            -1.148570960525415,
+            -0.7335070466517735,
+            2.794804982057012,
+            -0.6768829892342012,
+            -1.8529869988037966,
+        ]) {
+            close(actual, target);
+        }
     }
 }
 

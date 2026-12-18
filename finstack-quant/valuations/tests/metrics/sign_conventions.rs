@@ -33,21 +33,7 @@ use std::sync::Arc;
 use time::macros::date;
 
 fn calibrated_cds_market(as_of: Date) -> MarketContext {
-    let disc_curve = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .day_count(DayCount::Act365F)
-        .knots([
-            (0.0f64, 1.0f64),
-            (1.0f64, (-0.05f64).exp()),
-            (2.0f64, (-0.10f64).exp()),
-            (3.0f64, (-0.15f64).exp()),
-            (4.0f64, (-0.20f64).exp()),
-            (5.0f64, (-0.25f64).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
+    let disc_curve = DiscountCurve::flat("USD-OIS", as_of, 0.05, DayCount::Act365F).unwrap();
     let source = MarketContext::new()
         .insert(disc_curve)
         .expect("insert market curve");
@@ -69,18 +55,7 @@ fn create_option_market(
     rate: f64,
     div_yield: f64,
 ) -> MarketContext {
-    let disc_curve = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .day_count(DayCount::Act365F)
-        .knots([
-            (0.0f64, 1.0f64),
-            (1.0f64, (-rate).exp()),
-            (2.0f64, (-rate * 2.0f64).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
+    let disc_curve = DiscountCurve::flat("USD-OIS", as_of, rate, DayCount::Act365F).unwrap();
 
     let vol_surface = VolSurface::builder("AAPL_VOL")
         .expiry_clock(act365f_clock(as_of))
@@ -267,7 +242,7 @@ fn test_theta_negative_for_long_positions() {
 
 #[test]
 fn test_bond_dv01_negative() {
-    // Bond DV01 should be negative under the convention: DV01 = PV(bumped +1bp) - PV(base)
+    // Signed parallel DV01 reports the change per positive basis point.
     // When rates rise by 1bp, bond prices fall, so dv01 < 0 for a long position
     let as_of = date!(2025 - 01 - 01);
     let bond = Bond::fixed(
@@ -281,14 +256,7 @@ fn test_bond_dv01_negative() {
     )
     .unwrap();
 
-    let disc_curve = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .day_count(DayCount::Act365F)
-        .knots([(0.0f64, 1.0f64), (5.0f64, (-0.05f64 * 5.0f64).exp())])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
+    let disc_curve = DiscountCurve::flat("USD-OIS", as_of, 0.05, DayCount::Act365F).unwrap();
 
     let market = MarketContext::new()
         .insert(disc_curve)
@@ -649,7 +617,7 @@ fn test_cds_cs01_opposite_signs() {
 
     // Buy and sell should have opposite signs
     assert!(
-        cs01_buy * cs01_sell < 0.0,
+        cs01_buy > 0.0 && cs01_sell < 0.0,
         "Buy CS01 ({}) and sell CS01 ({}) should have opposite signs",
         cs01_buy,
         cs01_sell
@@ -667,11 +635,10 @@ fn test_cds_cs01_opposite_signs() {
 }
 
 #[test]
-fn test_put_call_parity() {
+fn put_call_parity_pair_matches_independent_prices() {
     // Put-Call Parity: C - P = S·exp(-q·T) - K·exp(-r·T)
     // This fundamental arbitrage relationship validates consistency of option pricing.
     // For ATM options, C - P ≈ (forward - strike) * DF when forward ≈ spot * exp((r-q)*T)
-    use finstack_quant_core::dates::DayCountContext;
 
     let as_of = date!(2024 - 01 - 01);
     let expiry = date!(2025 - 01 - 01);
@@ -737,40 +704,19 @@ fn test_put_call_parity() {
     let call_pv = call.value(&market, as_of).unwrap();
     let put_pv = put.value(&market, as_of).unwrap();
 
-    // Calculate time to expiry in years (Act365F is simple: T = days / 365)
-    let t = DayCount::Act365F
-        .year_fraction(as_of, expiry, DayCountContext::default())
-        .unwrap();
-
-    // Put-call parity: C - P = S·exp(-q·T) - K·exp(-r·T)
-    // Forward price: F = S·exp((r-q)·T) = S·exp(-q·T)·exp(r·T)
-    // Discounted forward: S·exp(-q·T)
-    // Discounted strike: K·exp(-r·T)
-    let forward_value = spot * (-div_yield * t).exp();
-    let strike_pv = strike * (-rate * t).exp();
-    let parity_rhs = forward_value - strike_pv;
-    let parity_lhs = call_pv.amount() - put_pv.amount();
-
-    // Put-call parity should hold within 0.5% relative tolerance
-    // Small differences can occur due to Money rounding in PV calculation
-    let parity_error = (parity_lhs - parity_rhs).abs();
-    let relative_error = parity_error / parity_rhs.abs().max(1e-10);
-    assert!(
-        relative_error < 0.005,
-        "Put-call parity violated: C-P = {:.6}, expected = {:.6}, rel_error = {:.4}%",
-        parity_lhs,
-        parity_rhs,
-        relative_error * 100.0
-    );
+    // Independent Black–Scholes prices, USD per share, 366 ACT/365F days
+    // with 5% continuous discounting and 2% dividends. Each side must
+    // agree to half a cent so the price difference stays within 0.5%.
+    assert!((call_pv.amount() - 11.140_031_392_782_15).abs() < 0.005);
+    assert!((put_pv.amount() - 8.235_447_669_066_254).abs() < 0.005);
 }
 
 #[test]
-fn test_put_call_parity_delta_relationship() {
+fn put_call_parity_pair_matches_independent_deltas() {
     // Derivative of put-call parity with respect to spot:
     // ∂/∂S (C - P) = ∂/∂S (S·exp(-q·T) - K·exp(-r·T))
     // Delta_C - Delta_P = exp(-q·T)
     // For small div yield: Delta_C - Delta_P ≈ 1 (normalized per share)
-    use finstack_quant_core::dates::DayCountContext;
 
     let as_of = date!(2024 - 01 - 01);
     let expiry = date!(2025 - 01 - 01);
@@ -858,20 +804,8 @@ fn test_put_call_parity_delta_relationship() {
         .unwrap();
     let put_delta = *put_results.get(&MetricId::Delta).unwrap();
 
-    // Delta_C - Delta_P = exp(-q·T)
-    let t = DayCount::Act365F
-        .year_fraction(as_of, expiry, DayCountContext::default())
-        .unwrap();
-    let expected_diff = (-div_yield * t).exp();
-    let actual_diff = call_delta - put_delta;
-
-    // Allow 1% tolerance for numerical differences
-    let error = (actual_diff - expected_diff).abs() / expected_diff;
-    assert!(
-        error < 0.01,
-        "Delta parity violated: Delta_C - Delta_P = {:.6}, exp(-q·T) = {:.6}, error = {:.2}%",
-        actual_diff,
-        expected_diff,
-        error * 100.0
-    );
+    // Independent Black–Scholes deltas for the same parity pair. An
+    // absolute bound of 0.004 per leg keeps the gap within 1% of carry.
+    assert!((call_delta - 0.585_050_120_519_372_6).abs() < 0.004);
+    assert!((put_delta - (-0.395_094_844_742_503_84)).abs() < 0.004);
 }

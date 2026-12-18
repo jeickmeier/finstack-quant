@@ -128,7 +128,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/exposure_simulation_config.schema.json",
-      "bytes": 96262,
+      "bytes": 96272,
       "kind": "input",
       "path": "schemas/portfolio/1/exposure_simulation_config.schema.json",
       "summary": "Dated simulated market states, factor mappings, legal scope and optional cash collateral.",
@@ -398,7 +398,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/replay_result.schema.json",
-      "bytes": 100008,
+      "bytes": 99918,
       "kind": "output",
       "path": "schemas/portfolio/1/replay_result.schema.json",
       "summary": "Full output of a replay run.",
@@ -407,7 +407,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_attribution_view.schema.json",
-      "bytes": 151370,
+      "bytes": 151280,
       "kind": "output",
       "path": "schemas/portfolio/1/scenario_attribution_view.schema.json",
       "summary": "Ordered portfolio scenario attribution and stressed revaluation.",

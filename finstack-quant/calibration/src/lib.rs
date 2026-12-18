@@ -9,14 +9,17 @@
 //! use finstack_quant_calibration::api::{engine, schema::CalibrationEnvelope};
 //! use finstack_quant_core::market_data::context::MarketContext;
 //!
-//! # let envelope_json = r#"{"schema":"finstack_quant.calibration/1","plan":{"id":"empty","description":null,"quote_sets":{},"steps":[],"settings":{}}}"#;
+//! # let envelope_json = include_str!("../examples/market_bootstrap/01_usd_discount.json");
 //! let envelope: CalibrationEnvelope =
 //!     serde_json::from_str(envelope_json).expect("parse envelope");
 //! let result = engine::calibrate(&envelope).expect("calibration succeeded");
 //! let market = MarketContext::try_from(result.result.final_market)
 //!     .expect("rehydrate market");
-//! // `market` is now ready for valuations, attribution, scenarios, portfolio analysis.
-//! # let _ = market;
+//! let discount = market.get_discount("USD-OIS").expect("discount curve");
+//! // May 12 spot to June 12, ACT/360 at 5.25%. Log-linear interpolation
+//! // back to May 8 gives a 35-day discount. Allow bootstrap residual noise.
+//! let df = discount.df_on_date(time::macros::date!(2026-06-12)).expect("June discount");
+//! assert!((df - 0.9949202818482888).abs() < 1e-8);
 //! ```
 //!
 //! Python's `finstack_quant.calibration.calibrate(json)` returns a

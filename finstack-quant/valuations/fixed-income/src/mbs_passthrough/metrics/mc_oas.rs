@@ -523,7 +523,6 @@ mod tests;
 #[cfg(test)]
 mod production_mortgage_audit {
     use super::*;
-    use crate::mbs_passthrough::pricer::generate_cashflows;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use time::macros::date;
 
@@ -546,13 +545,9 @@ mod production_mortgage_audit {
                     .expect("curve"),
             )
             .expect("insert market curve");
-        let dirty = generate_cashflows(&mbs, as_of, None)
-            .expect("flows")
-            .iter()
-            .map(|cf| cf.total)
-            .sum::<f64>();
-        let accrued = mbs.current_face.amount() * mbs.coupon * 14.0 / 360.0;
-        let clean = (dirty - accrued) / mbs.current_face.amount() * 100.0;
+        // Offline 12-month annuity-ratio projection at 100 PSA, flat
+        // zero rates and 14 days of 30/360 accrued, in clean price points.
+        let clean = 102.022_306_513_781_73;
         let config = McOasConfig {
             num_paths: 2,
             hw1f_sigma: 1e-10,
@@ -580,7 +575,6 @@ mod production_mortgage_audit {
         mbs.issue_date = date!(2023 - 01 - 01);
         mbs.maturity = date!(2053 - 01 - 01);
         mbs.wam_months = 347;
-        let flat = 0.04_f64;
         let quote = 99.5;
         let config = McOasConfig {
             num_paths: 2,
@@ -592,7 +586,7 @@ mod production_mortgage_audit {
                 .insert(
                     DiscountCurve::builder("USD-OIS")
                         .base_date(as_of)
-                        .knots([(0.0, 1.0), (40.0, (-flat * 40.0).exp())])
+                        .knots([(0.0, 1.0), (40.0, 0.201_896_517_994_655_38)])
                         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
                         .day_count(finstack_quant_core::dates::DayCount::Act365F)
                         .extrapolation(

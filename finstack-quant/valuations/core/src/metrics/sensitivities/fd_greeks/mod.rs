@@ -27,4 +27,4 @@ pub use first_order::{GenericFdDelta, GenericFdVega};
 pub use second_order::{GenericFdGamma, GenericFdVanna, GenericFdVolga};
 
 #[cfg(test)]
-use bump::{CRN_SEED_SCENARIO, clone_with_crn_seed, effective_spot_bump, validate_spot};
+use bump::{effective_spot_bump, validate_spot};

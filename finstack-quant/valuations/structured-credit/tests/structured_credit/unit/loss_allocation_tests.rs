@@ -27,17 +27,7 @@ fn usd(amount: f64) -> Money {
 }
 
 fn market(as_of: Date) -> MarketContext {
-    let knots: Vec<(f64, f64)> = (0..=12)
-        .map(|i| (f64::from(i), (-0.05 * f64::from(i)).exp()))
-        .collect();
-    let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .knots(knots)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("curve");
+    let curve = DiscountCurve::flat("USD-OIS", as_of, 0.05, DayCount::Act365F).expect("curve");
     MarketContext::new()
         .insert(curve)
         .expect("insert market curve")
@@ -195,18 +185,10 @@ fn clo_notes_keep_par_and_their_coupon_until_legal_final() {
             coupon.amount()
         );
     }
-    // Principal received plus the terminal shortfall reconciles to par.
-    let reconciled = d_note.total_principal.amount() + d_note.total_writedown.amount();
-    assert!(
-        (reconciled - 5_000_000.0).abs() < 1.0,
-        "principal {} + terminal write-down {} must equal D's par",
-        d_note.total_principal.amount(),
-        d_note.total_writedown.amount()
-    );
-    assert!(
-        d_note.total_writedown.amount() > 0.0,
-        "at 5% CDR / 40% recovery the D note does not get all of its par back"
-    );
+    // Eight years of 5% annual defaults and 40% recovery leave
+    // USD 79.81m, below the USD 85m ranking ahead of D.
+    assert_eq!(d_note.total_principal.amount(), 0.0);
+    assert_eq!(d_note.total_writedown.amount(), 5_000_000.0);
     assert!(
         d_note.final_balance.amount().abs() < 1.0,
         "nothing is outstanding after legal final"
@@ -231,7 +213,9 @@ fn residual_is_paid_only_after_the_junior_note_coupon() {
             .interest_flows
             .iter()
             .find(|(cd, _)| cd == date)
-            .map_or(0.0, |(_, m)| m.amount());
+            .expect("D coupon on equity payment date")
+            .1
+            .amount();
         assert!(
             d_coupon > 140_000.0,
             "equity received {} on {date} while D's coupon was {d_coupon}",
@@ -249,26 +233,18 @@ fn write_down_policy_allocates_losses_at_default() {
         .map(|run| run.tranches)
         .expect("simulation");
     let d_note = &results["D"];
-    let first = d_note
-        .writedown_flows
-        .first()
-        .map(|(date, _)| *date)
-        .expect("D is written down under WriteDown");
-    assert!(
-        first < d(2030, 1, 1),
-        "realized-loss allocation writes D down before legal final, first on {first}"
-    );
+    // The 15th quarterly default exhausts USD 10m of first-loss capital.
+    assert_eq!(d_note.writedown_flows[0].0, d(2027, 10, 1));
+    assert!((d_note.writedown_flows[0].1.amount() - 498_909.072_618_729).abs() < 1e-6);
     let (par_preserving, _) = clo(None);
     let pp = par_preserving
         .run_simulation(&market, as_of)
         .map(|run| run.tranches)
         .expect("simulation");
-    assert!(
-        pp["D"].total_interest.amount() > d_note.total_interest.amount() + 500_000.0,
-        "the policy must change D's coupon stream: par-preserving {} vs write-down {}",
-        pp["D"].total_interest.amount(),
-        d_note.total_interest.amount()
-    );
+    // Independent ACT/360 coupons on USD 5m at par over 2,922 days
+    // and on D's declining balance at 5% annual CDR with 60% severity.
+    assert!((pp["D"].total_interest.amount() - 4_870_000.0).abs() < 1e-6);
+    assert!((d_note.total_interest.amount() - 2_702_008.697_629_28).abs() < 1e-6);
 }
 
 /// Two-class RMBS on a 100M bullet pool at 6%: A 90M / M 10M, CDR 3%,
@@ -365,54 +341,23 @@ fn at_liquidation_books_the_loss_when_the_claim_settles() {
         .map(|run| run.tranches)
         .expect("simulation");
 
-    let liquidation_first = at_liquidation["M"]
-        .writedown_flows
-        .first()
-        .map(|(date, _)| *date)
-        .expect("M is written down once claims settle");
-    let default_first = at_default["M"]
-        .writedown_flows
-        .first()
-        .map(|(date, _)| *date)
-        .expect("M is written down at default");
-    assert!(
-        default_first <= d(2024, 3, 1),
-        "at-default recognition writes M down from the first default: {default_first}"
-    );
-    assert!(
-        liquidation_first >= d(2026, 1, 1) && liquidation_first <= d(2026, 3, 1),
-        "at-liquidation recognition writes M down when the first claim settles after 24 months: {liquidation_first}"
-    );
+    // The first monthly loss on the USD 100m pool at 3% annual CDR
+    // and 60% severity settles 24 months after the first default.
+    for (notes, date) in [
+        (&at_default, d(2024, 2, 1)),
+        (&at_liquidation, d(2026, 2, 2)),
+    ] {
+        assert_eq!(notes["M"].writedown_flows[0].0, date);
+        assert!((notes["M"].writedown_flows[0].1.amount() - 152_102.916_830_203).abs() < 1e-6);
+    }
 
     // Full coupon on the undiminished 10M balance until the first settlement:
     // 10M × 7% × 29/360 for the February 2024 accrual (Act/360 notes).
-    let coupons = &at_liquidation["M"].interest_flows;
-    assert!(
-        (coupons[1].1.amount() - 10_000_000.0 * 0.07 * 29.0 / 360.0).abs() < 1.0,
-        "month-2 coupon on par: {}",
-        coupons[1].1.amount()
-    );
-    assert!(
-        at_default["M"].interest_flows[1].1.amount() < coupons[1].1.amount() - 1.0,
-        "at-default recognition has already reduced the coupon base"
-    );
+    // At-default recognition has already reduced M by USD 303,820.25.
+    assert!((at_liquidation["M"].interest_flows[1].1.amount() - 56_388.888_888_889).abs() < 1e-6);
+    assert!((at_default["M"].interest_flows[1].1.amount() - 54_675.680_283_042).abs() < 1e-6);
 
-    // Step-down at month 37: only the losses settled by then count.
-    let first_principal = |flows: &Vec<(Date, Money)>| {
-        flows
-            .iter()
-            .find(|(_, amount)| amount.amount() > 0.0)
-            .map(|(date, _)| *date)
-    };
-    let step_down = first_principal(&at_liquidation["M"].principal_flows)
-        .expect("M receives pro-rata principal once the step-down passes");
-    assert!(
-        step_down >= d(2027, 2, 1) && step_down <= d(2027, 4, 1),
-        "the step-down passes on the settled-loss basis: {step_down}"
-    );
-    let locked_out = first_principal(&at_default["M"].principal_flows);
-    assert!(
-        locked_out.is_none_or(|date| date > d(2030, 1, 1)),
-        "at-default recognition fails the 3% trigger at month 37: {locked_out:?}"
-    );
+    // With the settled-loss trigger M shares the March 2027 recovery.
+    assert_eq!(at_liquidation["M"].principal_flows[0].0, d(2027, 3, 1));
+    assert!(at_default["M"].principal_flows.is_empty());
 }

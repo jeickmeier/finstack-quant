@@ -156,9 +156,6 @@ mod tests {
         let x0: f64 = 100.0;
         let z_val: f64 = 0.5;
 
-        // Exact GBM
-        let exact = x0 * ((0.05 - 0.02 - 0.5 * 0.3 * 0.3) * dt + 0.3 * dt.sqrt() * z_val).exp();
-
         let mut x_milstein = vec![x0];
         let mut work = vec![0.0; 2];
         Milstein::new()
@@ -170,22 +167,10 @@ mod tests {
             .step(&process, t, dt, &mut x_euler, &[z_val], &mut work)
             .expect("valid simulation step");
 
-        let milstein_error = (x_milstein[0] - exact).abs();
-        let euler_error = (x_euler[0] - exact).abs();
-
-        println!(
-            "Exact: {:.6}, Milstein: {:.6}, Euler: {:.6}",
-            exact, x_milstein[0], x_euler[0]
-        );
-        println!(
-            "Milstein error: {:.6}, Euler error: {:.6}",
-            milstein_error, euler_error
-        );
-
-        // Milstein should generally be closer (though not guaranteed for single path)
-        // At least verify both are reasonable approximations
-        assert!(milstein_error / x0 < 0.1); // Within 10%
-        assert!(euler_error / x0 < 0.1);
+        // Independently evaluated Ito-Taylor expansions at the half-sigma
+        // shock (Python math). The exact GBM transition is 103.33345700682295.
+        assert!((x_milstein[0] - 103.33535196624969).abs() < 1e-12);
+        assert!((x_euler[0] - 103.50410196624969).abs() < 1e-12);
     }
 
     // Compile-time safety: Milstein only accepts ProportionalDiffusion processes.

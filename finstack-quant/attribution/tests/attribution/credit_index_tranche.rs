@@ -1,18 +1,27 @@
-//! CDS tranche credit attribution (audit 2026-12-06, B1).
+//! CDS tranche attribution through a credit index dependency.
 //!
-//! A tranche declares its credit through `credit_index_ids`, not
-//! `curves.credit_curves`. Before the fix every method left the index-spread
-//! move in the residual. The fixture moves ONLY the index hazard curve (rates
-//! and base correlation are flat across the window, 60bp → 62bp), so the hand
-//! credit P&L is the reprice `V(T1 market) − V(T1 market with the T0 index
-//! hazard conditioned to T1)`, both at T1.
+//! Independent USD controls use QuantLib 1.43 US settlement dates and SciPy
+//! Brent solves on 1Y, 3Y, 5Y and 7Y par CDS. Integrate accrued premium and
+//! default density with 12-point Gauss-Legendre per coupon and hazard span.
+//! Use clean ACT/360 with a half-day default bias and T+3 accrued rebate.
+//! The 125-name Gaussian tranche uses a binomial sum conditional on the
+//! systematic factor, integrated at 192 and 256 nodes on [-10,10]. Discount
+//! quarterly running premium at payment and protection at the conditional
+//! mean default date. Both quadratures agree within USD 0.000001.
+//!
+//! Opening 60 bp quotes roll to [60.0035500793, 60.0011966476,
+//! 60.0007476740, 60.0005584096] bp at January 9. The rolled tranche
+//! is worth -1055031.254666 at 30% detachment correlation and
+//! -999505.535633 at 31%. The pricing tests allow ten cents on PV for
+//! two capped-loss integrals with absolute error budget 1e-10 on the pool.
+//! Full credit moves retain the original one-part-per-million bound.
+//! Allow USD 0.50 across the four two-sided 1 bp key-rate differences.
 
 use crate::attribution_support::calibrated_hazard_curve;
 use finstack_quant_attribution::{
     AttributionMethod, AttributionRequest, PnlAttribution, TaylorAttributionConfig, attribute_pnl,
     default_waterfall_order,
 };
-use finstack_quant_cashflows::builder::ScheduleParams;
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
@@ -22,7 +31,6 @@ use finstack_quant_core::market_data::term_structures::{
 };
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
-use finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime;
 use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::{
     CdsTranche, CdsTrancheParams,
 };
@@ -41,9 +49,21 @@ fn discount(base: Date) -> DiscountCurve {
         .day_count(DayCount::Act365F)
         .knots([
             (0.0_f64, 1.0_f64),
-            (1.0, (-RATE).exp()),
-            (5.0, (-RATE * 5.0).exp()),
-            (10.0, (-RATE * 10.0).exp()),
+            (
+                1.0,
+                finstack_quant_core::cashflow::flat_discount_factor(RATE, 1.0)
+                    .expect("valid continuous zero quote"),
+            ),
+            (
+                5.0,
+                finstack_quant_core::cashflow::flat_discount_factor(RATE, 5.0)
+                    .expect("valid continuous zero quote"),
+            ),
+            (
+                10.0,
+                finstack_quant_core::cashflow::flat_discount_factor(RATE, 10.0)
+                    .expect("valid continuous zero quote"),
+            ),
         ])
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Extend)
@@ -72,11 +92,11 @@ fn index_hazard(base: Date, spread_bp: f64) -> HazardCurve {
     .expect("index hazard calibration")
 }
 
-fn market(base: Date, hazard: HazardCurve) -> MarketContext {
+fn market(base: Date, hazard: HazardCurve, detachment_correlation: f64) -> MarketContext {
     let base_correlation = BaseCorrelationCurve::builder("CDX.NA.IG.42_5Y")
         .knots(vec![
             (3.0, 0.25),
-            (7.0, 0.30),
+            (7.0, detachment_correlation),
             (10.0, 0.35),
             (15.0, 0.40),
             (30.0, 0.50),
@@ -109,136 +129,118 @@ fn tranche() -> CdsTranche {
         100.0,
     )
     .expect("tranche params");
-    let mut tranche = CdsTranche::new(
+    CdsTranche::standard(
         "CDXIG42-3X7",
         &params,
-        &ScheduleParams::quarterly_act360(),
-        CdsDateRegime::Bespoke,
         "USD-OIS",
         INDEX_ID,
         PayReceive::Receive,
     )
-    .expect("tranche");
-    tranche.date_regime = CdsDateRegime::Standard;
-    tranche.stub = finstack_quant_core::dates::StubKind::ShortBack;
-    tranche
+    .expect("standard quarterly tranche")
 }
 
-struct Fixture {
-    instrument: Arc<dyn Instrument>,
-    market_t0: MarketContext,
-    market_t1: MarketContext,
-    as_of_t0: Date,
-    as_of_t1: Date,
-    /// `V(T1 market) − V(T1 market with the T0 index hazard)` at T1.
-    hand_credit: f64,
-}
+const OPEN: Date = date!(2025 - 01 - 02);
+const CLOSE: Date = date!(2025 - 01 - 09);
+const PV_OPEN: f64 = -1_062_394.616_515;
+const PV_CLOSE: f64 = -1_120_057.987_438;
+const CREDIT: f64 = -65_026.732_773;
 
-fn fixture() -> Fixture {
-    let as_of_t0 = date!(2025 - 01 - 02);
-    let as_of_t1 = date!(2025 - 01 - 09);
-    let hazard_t0 = index_hazard(as_of_t0, 60.0);
-    let hazard_t1 = index_hazard(as_of_t1, 62.0);
-    let market_t0 = market(as_of_t0, hazard_t0);
-    let market_t1 = market(as_of_t1, hazard_t1);
-    // Only the index hazard differs: the T1 market with the T0 index curve,
-    // conditioned to T1 (a tranche prices only on curves based at the
-    // valuation date), re-bound into the credit index.
-    let hazard_t0_at_t1 = market_t0
-        .condition(as_of_t1)
-        .and_then(|m| m.get_hazard(INDEX_HAZARD_ID))
-        .expect("conditioned T0 hazard")
-        .as_ref()
-        .clone();
-    let market_t1_old_credit = market(as_of_t1, hazard_t0_at_t1);
+fn run(method: AttributionMethod, date: Date, spread_bp: f64, correlation: f64) -> PnlAttribution {
     let instrument: Arc<dyn Instrument> = Arc::new(tranche());
-    let v_t1 = instrument
-        .value(&market_t1, as_of_t1)
-        .expect("V(T1)")
-        .amount();
-    let v_t1_old_credit = instrument
-        .value(&market_t1_old_credit, as_of_t1)
-        .expect("V(T1, T0 credit)")
-        .amount();
-    let hand_credit = v_t1 - v_t1_old_credit;
-    // Selling protection loses when spreads widen; even 2bp on a 3-7% tranche
-    // is a material move.
-    assert!(
-        hand_credit < -10_000.0,
-        "fixture must move the tranche materially, got {hand_credit}"
-    );
-    Fixture {
-        instrument,
-        market_t0,
-        market_t1,
-        as_of_t0,
-        as_of_t1,
-        hand_credit,
-    }
-}
-
-fn run(fixture: &Fixture, method: &AttributionMethod) -> PnlAttribution {
+    let opening = market(OPEN, index_hazard(OPEN, 60.0), 0.30);
+    let closing = market(date, index_hazard(date, spread_bp), correlation);
     let config = FinstackConfig::default();
-    let request = AttributionRequest::new(
-        &fixture.instrument,
-        &fixture.market_t0,
-        &fixture.market_t1,
-        fixture.as_of_t0,
-        fixture.as_of_t1,
-        &config,
-    );
-    attribute_pnl(method, &request).unwrap_or_else(|e| panic!("{method:?}: {e}"))
-}
-
-fn assert_credit(method: AttributionMethod, rel_tol: f64) {
-    let fixture = fixture();
-    let pnl = run(&fixture, &method);
-    let credit = pnl.credit_curves_pnl.amount();
-    assert!(
-        (credit - fixture.hand_credit).abs() <= rel_tol * fixture.hand_credit.abs(),
-        "{method:?}: credit {credit} vs hand {}; invalid {}; notes {:?}",
-        fixture.hand_credit,
-        pnl.result_invalid,
-        pnl.meta.notes
-    );
+    let request = AttributionRequest::new(&instrument, &opening, &closing, OPEN, date, &config);
+    let pnl = attribute_pnl(&method, &request).unwrap_or_else(|e| panic!("{method:?}: {e}"));
     assert!(!pnl.result_invalid, "{method:?}: {:?}", pnl.meta.notes);
-    if matches!(method, AttributionMethod::Waterfall(_)) {
-        let residual = pnl.residual.amount();
-        assert!(
-            residual.abs() <= 1e-6 * fixture.hand_credit.abs(),
-            "waterfall residual {residual} must be ~0 when every factor is covered"
-        );
-    }
+    pnl
 }
 
-// Parallel credit IS the hand reprice; Waterfall restores credit after the
-// flat rates step, so it matches to repricing precision too.
+fn check_usd(actual: Money, expected: f64, tolerance: f64) {
+    assert_eq!(actual.currency(), Currency::USD);
+    assert!(
+        (actual.amount() - expected).abs() <= tolerance,
+        "expected {expected} USD, got {}",
+        actual.amount()
+    );
+}
+
+fn check_endpoints(pnl: &PnlAttribution, closing: f64, total: f64) {
+    check_usd(pnl.pv_t0.expect("opening PV"), PV_OPEN, 0.10);
+    check_usd(pnl.pv_t1.expect("closing PV"), closing, 0.10);
+    check_usd(pnl.total_pnl, total, 0.10);
+}
+
+fn assert_credit(method: AttributionMethod, expected: f64, tolerance: f64) {
+    let pnl = run(method, CLOSE, 62.0, 0.30);
+    check_endpoints(&pnl, PV_CLOSE, -57_663.370_924);
+    check_usd(pnl.credit_curves_pnl, expected, tolerance);
+    check_usd(pnl.correlations_pnl, 0.0, 1e-6);
+}
+
 #[test]
 fn parallel_attributes_tranche_index_spread_move_to_credit() {
-    assert_credit(AttributionMethod::Parallel, 1e-6);
+    assert_credit(AttributionMethod::Parallel, CREDIT, 0.065);
 }
 
 #[test]
 fn waterfall_attributes_tranche_index_spread_move_to_credit() {
-    assert_credit(
+    let pnl = run(
         AttributionMethod::Waterfall(default_waterfall_order()),
-        1e-6,
+        CLOSE,
+        62.0,
+        0.30,
     );
+    check_endpoints(&pnl, PV_CLOSE, -57_663.370_924);
+    check_usd(pnl.credit_curves_pnl, CREDIT, 0.065);
+    check_usd(pnl.residual, 0.0, 0.065);
 }
 
-// First-order CS01 × 2bp against the full reprice of a 2bp move: the
-// second-order term is below 2% of the first.
 #[test]
 fn taylor_attributes_tranche_index_spread_move_to_credit() {
+    // January 9 key rates in USD/bp: 185.622275, 203.308879, -32910.281763, 0.
     assert_credit(
         AttributionMethod::Taylor(TaylorAttributionConfig::default()),
-        0.02,
+        -65_018.997_321,
+        0.50,
     );
 }
 
 #[test]
 fn metrics_based_attributes_tranche_index_spread_move_to_credit() {
-    assert_credit(AttributionMethod::MetricsBased, 0.02);
+    // January 2 key rates in USD/bp: 188.873817, 201.100559, -33028.539582, 0.
+    assert_credit(AttributionMethod::MetricsBased, -65_253.346_995, 0.50);
+}
+
+#[test]
+fn parallel_default_cross_pairs_include_credit_correlations() {
+    // January 9 at 62 bp and 31% detachment. Isolated closing-market
+    // effects overlap by the interaction recorded in the four-price ledger.
+    let pnl = run(AttributionMethod::Parallel, CLOSE, 62.0, 0.31);
+    check_endpoints(&pnl, -1_062_673.272_177, -278.655_662);
+    check_usd(pnl.credit_curves_pnl, -63_167.736_544, 0.06);
+    check_usd(pnl.correlations_pnl, 57_384.715_262, 0.06);
+    check_usd(pnl.cross_factor_pnl, -1_858.996_228, 0.10);
+    let detail = pnl
+        .cross_factor_detail
+        .expect("credit and correlation interaction");
+    check_usd(detail.by_pair["Credit×Correlations"], -1_858.996_228, 0.10);
+    check_usd(pnl.residual, 0.0, 1e-6);
+}
+
+#[test]
+fn taylor_buckets_correlation_move_into_correlations_pnl() {
+    // A same-day 30% to 31% change isolates the 7% detachment quote.
+    let pnl = run(
+        AttributionMethod::Taylor(TaylorAttributionConfig::default()),
+        OPEN,
+        60.0,
+        0.31,
+    );
+    check_endpoints(&pnl, -1_006_668.975_509, 55_725.641_006);
+    check_usd(pnl.correlations_pnl, 55_725.641_006, 0.06);
+    check_usd(pnl.credit_curves_pnl, 0.0, 1e-6);
+    check_usd(pnl.residual, 0.0, 1e-6);
 }
 
 /// A credit index first quoted at T₁ references a hazard curve the opening
@@ -254,6 +256,7 @@ fn hazard_restore_keeps_a_member_a_closing_credit_index_references() {
     let closing = market(
         date!(2026 - 02 - 13),
         index_hazard(date!(2026 - 02 - 13), 62.0),
+        0.30,
     );
     let snapshot = MarketSnapshot::extract(&opening, MarketRestoreFlags::HAZARD);
     let restored = MarketSnapshot::restore_market(&closing, &snapshot, MarketRestoreFlags::HAZARD)

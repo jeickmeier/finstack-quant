@@ -171,17 +171,11 @@ fn test_cds_all_metrics_determinism() {
         );
     }
 
-    // Correctness: Protection and premium legs should have reasonable ratio
-    // Note: Legs won't exactly balance since CDS is not at par spread
-    // But their ratio should be reasonable
-    let protection_pv = first.measures[MetricId::ProtectionLegPv.as_str()];
-    let premium_pv = first.measures[MetricId::PremiumLegPv.as_str()];
-    let pv_ratio = protection_pv / premium_pv.abs();
-    assert!(
-        pv_ratio > 0.1 && pv_ratio < 10.0,
-        "Protection/Premium ratio {} outside reasonable range [0.1, 10]",
-        pv_ratio
-    );
+    // Independent secant fit to 100 bp CDS quotes and 12-point quadrature
+    // over quarterly ACT/360 accruals, linear discount factors, USD amounts.
+    // A one-cent tolerance covers differences in within-period interpolation.
+    assert!((first.measures["protection_leg_pv"] - 459_074.335).abs() < 0.01);
+    assert!((first.measures["premium_leg_pv"] - 459_375.577).abs() < 0.01);
 }
 
 #[test]

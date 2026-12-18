@@ -89,9 +89,7 @@
             "expiry_extrapolation": "flat_total_variance"
           }
         ],
-        "settings": {
-          "fail_on_bad_fit": false
-        }
+        "settings": {}
       },
       "market_data": [
         {

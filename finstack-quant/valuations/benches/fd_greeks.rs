@@ -287,13 +287,7 @@ fn bench_context_bump_vanna(c: &mut Criterion) {
                         .implied_volatility
                         .is_none()
                 );
-                let reference = ((context_bump_fixture::reference_price(101.0, 0.21)
-                    - context_bump_fixture::reference_price(99.0, 0.21))
-                    / 2.0
-                    - (context_bump_fixture::reference_price(101.0, 0.19)
-                        - context_bump_fixture::reference_price(99.0, 0.19))
-                        / 2.0)
-                    / 2.0; // Report per one vol point, not per decimal volatility.
+                let (_, reference) = context_bump_fixture::REFERENCE_GREEKS;
                 let metrics = [MetricId::Vanna];
                 support::bench(
                     b,

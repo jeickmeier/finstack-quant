@@ -1,229 +1,23 @@
 use crate::common::{sensitivity_spot_market, test_fx_market, with_other_curve};
+use crate::repricing_engine::CountedDeposit;
+use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::bumps::BumpUnits;
-use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::money::Money;
-use finstack_quant_core::money::fx::FxQuery;
-use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::CurveId;
-use finstack_quant_core::{Error, Result};
 use finstack_quant_factor::{BumpSizeConfig, FactorDefinition, MarketMapping};
 use finstack_quant_portfolio::sensitivity::DeltaBasedEngine;
 use finstack_quant_valuations::instruments::Instrument;
-use finstack_quant_valuations::instruments::MarketDependencies;
-use finstack_quant_valuations::pricer::InstrumentType;
-use std::any::Any;
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
 };
 use time::macros::date;
 
-#[derive(Clone)]
-enum MockKind {
-    CurveZero { curve_id: CurveId, tenor_years: f64 },
-    Spot { spot_id: String },
-    FxCross { base: Currency, quote: Currency },
-    NonFiniteRaw,
-}
-
-#[derive(Clone)]
-struct MockInstrument {
-    id: String,
-    attributes: Attributes,
-    kind: MockKind,
-    scale: f64,
-    raw_value_calls: Option<Arc<AtomicUsize>>,
-    dependencies_fail: bool,
-}
-
-finstack_quant_valuations::impl_empty_cashflow_provider!(
-    MockInstrument,
-    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-);
-
-impl MockInstrument {
-    fn curve_zero(id: &str, curve_id: &str, tenor_years: f64, scale: f64) -> Self {
-        Self {
-            id: id.to_string(),
-            attributes: Attributes::new(),
-            kind: MockKind::CurveZero {
-                curve_id: CurveId::new(curve_id),
-                tenor_years,
-            },
-            scale,
-            raw_value_calls: None,
-            dependencies_fail: false,
-        }
-    }
-
-    fn spot(id: &str, spot_id: &str, scale: f64) -> Self {
-        Self {
-            id: id.to_string(),
-            attributes: Attributes::new(),
-            kind: MockKind::Spot {
-                spot_id: spot_id.to_string(),
-            },
-            scale,
-            raw_value_calls: None,
-            dependencies_fail: false,
-        }
-    }
-
-    fn non_finite_raw(id: &str) -> Self {
-        Self {
-            id: id.to_string(),
-            attributes: Attributes::new(),
-            kind: MockKind::NonFiniteRaw,
-            scale: 1.0,
-            raw_value_calls: None,
-            dependencies_fail: false,
-        }
-    }
-
-    fn fx_cross(id: &str, base: Currency, quote: Currency, scale: f64) -> Self {
-        Self {
-            id: id.to_string(),
-            attributes: Attributes::new(),
-            kind: MockKind::FxCross { base, quote },
-            scale,
-            raw_value_calls: None,
-            dependencies_fail: false,
-        }
-    }
-
-    fn with_raw_value_calls(mut self, calls: Arc<AtomicUsize>) -> Self {
-        self.raw_value_calls = Some(calls);
-        self
-    }
-
-    fn with_dependency_failure(mut self) -> Self {
-        self.dependencies_fail = true;
-        self
-    }
-
-    fn raw_value(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
-        match &self.kind {
-            MockKind::CurveZero {
-                curve_id,
-                tenor_years,
-            } => Ok(market.get_discount(curve_id.as_str())?.zero_rate(
-                *tenor_years,
-                finstack_quant_core::math::Compounding::Continuous,
-            )? * self.scale),
-            MockKind::Spot { spot_id } => {
-                let price = market.get_price(spot_id)?;
-                let value = price
-                    .get_unitless()
-                    .or_else(|| price.get_price().map(|money| money.amount()))
-                    .ok_or_else(|| {
-                        finstack_quant_core::Error::Validation(format!(
-                            "unsupported scalar for '{spot_id}'"
-                        ))
-                    })?;
-                Ok(value * self.scale)
-            }
-            MockKind::FxCross { base, quote } => Ok(market
-                .fx_required()?
-                .rate(FxQuery::new(
-                    *base,
-                    *quote,
-                    as_of,
-                    finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
-                ))?
-                .rate
-                * self.scale),
-            MockKind::NonFiniteRaw => Ok(f64::NAN),
-        }
-    }
-}
-
-impl Instrument for MockInstrument {
-    fn includes_valuation_date_cashflows(&self) -> bool {
-        true
-    }
-    fn id(&self) -> &str {
-        &self.id
-    }
-
-    fn key(&self) -> InstrumentType {
-        InstrumentType::Bond
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
-
-    fn attributes(&self) -> &Attributes {
-        &self.attributes
-    }
-
-    fn attributes_mut(&mut self) -> &mut Attributes {
-        &mut self.attributes
-    }
-
-    fn clone_box(&self) -> Box<dyn Instrument> {
-        Box::new(self.clone())
-    }
-
-    fn base_value(&self, market: &MarketContext, as_of: Date) -> Result<Money> {
-        let amount = if matches!(self.kind, MockKind::NonFiniteRaw) {
-            1.0
-        } else {
-            self.raw_value(market, as_of)?
-        };
-        Ok(Money::new(amount, Currency::USD).expect("valid money fixture"))
-    }
-
-    fn base_value_raw(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
-        if let Some(calls) = &self.raw_value_calls {
-            calls.fetch_add(1, Ordering::Relaxed);
-        }
-        self.raw_value(market, as_of)
-    }
-
-    fn base_value_raw_with_currency(
-        &self,
-        market: &MarketContext,
-        as_of: Date,
-    ) -> Result<(f64, Currency)> {
-        Ok((self.base_value_raw(market, as_of)?, Currency::USD))
-    }
-
-    fn market_dependencies(&self) -> Result<MarketDependencies> {
-        if self.dependencies_fail {
-            return Err(Error::Validation(
-                "mock dependency introspection failed".to_string(),
-            ));
-        }
-        let mut dependencies = MarketDependencies::new();
-        match &self.kind {
-            MockKind::CurveZero { curve_id, .. } => {
-                dependencies.curves.discount_curves.push(curve_id.clone());
-            }
-            MockKind::Spot { spot_id } => dependencies.market_scalar_ids.push(spot_id.clone()),
-            MockKind::FxCross { base, quote } => {
-                dependencies.add_fx_pair(*base, *quote);
-            }
-            MockKind::NonFiniteRaw => dependencies
-                .curves
-                .discount_curves
-                .push(CurveId::new("USD-OIS")),
-        }
-        Ok(dependencies)
-    }
-}
-
 #[test]
 fn test_delta_based_engine_curve_parallel_sensitivity() -> Result<()> {
     let as_of = date!(2025 - 01 - 01);
     let market = sensitivity_spot_market(as_of)?;
-    let instrument = MockInstrument::curve_zero("curve-inst", "USD-OIS", 5.0, 10_000.0);
+    let instrument = CountedDeposit::new("curve-inst", "USD-OIS");
     let positions = vec![("curve-pos".to_string(), &instrument as &dyn Instrument, 1.0)];
     let factors = vec![FactorDefinition {
         id: finstack_quant_factor::FactorId::new("rates"),
@@ -245,7 +39,7 @@ fn test_delta_based_engine_curve_parallel_sensitivity() -> Result<()> {
 
     assert_eq!(matrix.n_positions(), 1);
     assert_eq!(matrix.n_factors(), 1);
-    assert!((matrix.delta(0, 0).expect("in range") - 1.0).abs() < 1e-3);
+    assert!((matrix.delta(0, 0).unwrap() + 9.700000016166667).abs() < 1e-10);
     Ok(())
 }
 
@@ -253,7 +47,7 @@ fn test_delta_based_engine_curve_parallel_sensitivity() -> Result<()> {
 fn minor15_delta_engine_rejects_non_finite_bumped_pv() -> Result<()> {
     let as_of = date!(2025 - 01 - 01);
     let market = sensitivity_spot_market(as_of)?;
-    let instrument = MockInstrument::non_finite_raw("bad-inst");
+    let instrument = CountedDeposit::non_finite_raw("bad-inst");
     let positions = vec![("bad-pos".to_string(), &instrument as &dyn Instrument, 1.0)];
     let factors = vec![FactorDefinition {
         id: finstack_quant_factor::FactorId::new("rates"),
@@ -279,7 +73,7 @@ fn minor15_delta_engine_rejects_non_finite_bumped_pv() -> Result<()> {
 fn delta_engine_reports_factor_errors_in_input_order() -> Result<()> {
     let as_of = date!(2025 - 01 - 01);
     let market = sensitivity_spot_market(as_of)?;
-    let instrument = MockInstrument::curve_zero("curve-inst", "USD-OIS", 5.0, 10_000.0);
+    let instrument = CountedDeposit::new("curve-inst", "USD-OIS");
     let positions = vec![("curve-pos".to_string(), &instrument as &dyn Instrument, 1.0)];
     let factors = vec![
         FactorDefinition {
@@ -321,7 +115,12 @@ fn delta_engine_reports_factor_errors_in_input_order() -> Result<()> {
 fn test_delta_based_engine_equity_spot_sensitivity() -> Result<()> {
     let as_of = date!(2025 - 01 - 01);
     let market = sensitivity_spot_market(as_of)?;
-    let instrument = MockInstrument::spot("spot-inst", "SPOT", 1.0);
+    let instrument = finstack_quant_valuations::instruments::equity::spot::Equity::new(
+        "spot-inst",
+        "SPOT",
+        Currency::USD,
+    )
+    .with_spot_id("SPOT");
     let positions = vec![("spot-pos".to_string(), &instrument as &dyn Instrument, 1.0)];
     let factors = vec![FactorDefinition {
         id: finstack_quant_factor::FactorId::new("equity"),
@@ -348,7 +147,7 @@ fn test_delta_based_engine_equity_spot_sensitivity() -> Result<()> {
 fn delta_engine_reprices_triangulated_fx_cross_for_any_leg_change() -> Result<()> {
     let as_of = date!(2025 - 01 - 01);
     let market = test_fx_market()?;
-    let instrument = MockInstrument::fx_cross("eur-jpy", Currency::EUR, Currency::JPY, 1.0);
+    let instrument = crate::common::eur_forward("eur-jpy", Currency::JPY, 100, 165.);
     let positions = vec![("eur-jpy".to_string(), &instrument as &dyn Instrument, 1.0)];
     let factors = vec![FactorDefinition {
         id: finstack_quant_factor::FactorId::new("usd-eur"),
@@ -368,8 +167,8 @@ fn delta_engine_reprices_triangulated_fx_cross_for_any_leg_change() -> Result<()
     )?;
 
     assert!(
-        matrix.delta(0, 0).expect("in range").abs() > 1e-12,
-        "a USD/EUR leg bump must move the triangulated EUR/JPY cross"
+        (matrix.delta(0, 0).unwrap() + 1.1001100110011).abs() < 1e-10,
+        "{matrix:?}"
     );
     Ok(())
 }
@@ -380,9 +179,9 @@ fn delta_engine_skips_proven_unaffected_positions_with_parity() -> Result<()> {
     let market = with_other_curve(sensitivity_spot_market(as_of)?, as_of)?;
     let affected_calls = Arc::new(AtomicUsize::new(0));
     let unaffected_calls = Arc::new(AtomicUsize::new(0));
-    let affected = MockInstrument::curve_zero("affected", "USD-OIS", 5.0, 10_000.0)
+    let affected = CountedDeposit::new("affected", "USD-OIS")
         .with_raw_value_calls(Arc::clone(&affected_calls));
-    let unaffected = MockInstrument::curve_zero("unaffected", "USD-OTHER", 5.0, 10_000.0)
+    let unaffected = CountedDeposit::new("unaffected", "USD-OTHER")
         .with_raw_value_calls(Arc::clone(&unaffected_calls));
     let positions = vec![
         ("affected".to_string(), &affected as &dyn Instrument, 1.0),
@@ -409,21 +208,7 @@ fn delta_engine_skips_proven_unaffected_positions_with_parity() -> Result<()> {
         as_of,
         Currency::USD,
     )?;
-    let reference = MockInstrument::curve_zero("reference", "USD-OIS", 5.0, 10_000.0);
-    let reference_positions = vec![("reference".to_string(), &reference as &dyn Instrument, 1.0)];
-    let reference_matrix = DeltaBasedEngine::new(BumpSizeConfig::default()).compute_sensitivities(
-        &reference_positions,
-        &factors,
-        &market,
-        as_of,
-        Currency::USD,
-    )?;
-
-    assert!(
-        (matrix.delta(0, 0).expect("in range") - reference_matrix.delta(0, 0).expect("in range"))
-            .abs()
-            < 1e-12
-    );
+    assert!((matrix.delta(0, 0).unwrap() + 9.700000016166667).abs() < 1e-10);
     assert_eq!(matrix.delta(1, 0).expect("in range"), 0.0);
     assert_eq!(affected_calls.load(Ordering::Relaxed), 2);
     assert_eq!(
@@ -439,7 +224,7 @@ fn delta_engine_reprices_dependency_failures_conservatively() -> Result<()> {
     let as_of = date!(2025 - 01 - 01);
     let market = with_other_curve(sensitivity_spot_market(as_of)?, as_of)?;
     let calls = Arc::new(AtomicUsize::new(0));
-    let unresolved = MockInstrument::curve_zero("unresolved", "USD-OTHER", 5.0, 10_000.0)
+    let unresolved = CountedDeposit::new("unresolved", "USD-OTHER")
         .with_dependency_failure()
         .with_raw_value_calls(Arc::clone(&calls));
     let positions = vec![(
@@ -479,8 +264,8 @@ fn delta_engine_routes_curve_mapping_by_actual_market_storage() -> Result<()> {
     let as_of = date!(2025 - 01 - 01);
     let market = with_other_curve(sensitivity_spot_market(as_of)?, as_of)?;
     let calls = Arc::new(AtomicUsize::new(0));
-    let instrument = MockInstrument::curve_zero("custom", "USD-OTHER", 5.0, 10_000.0)
-        .with_raw_value_calls(Arc::clone(&calls));
+    let instrument =
+        CountedDeposit::new("custom", "USD-OTHER").with_raw_value_calls(Arc::clone(&calls));
     let positions = vec![("custom".to_string(), &instrument as &dyn Instrument, 1.0)];
     let factors = vec![FactorDefinition {
         id: finstack_quant_factor::FactorId::new("custom"),

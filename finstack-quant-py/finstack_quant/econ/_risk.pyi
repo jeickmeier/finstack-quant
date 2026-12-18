@@ -98,8 +98,11 @@ def distribution_fit(y: SeriesInput, spec: DistributionSpec) -> DistributionFit:
     >>> from finstack_quant import econ
     >>> y = [-1, 0, 1, 0, -1, 1, 10, -11, 8, -9, 10, -6, 1, -1, 0, 1, -1, 0, 8, -11, 11, -9, 8, -9]
     >>> fit = econ.distribution_fit(y, {"family": "normal", "seed": 42, "replications": 19})
-    >>> fit["n_obs"], fit["scale"] > 0
-    (24, True)
+    >>> fit["n_obs"]
+    24
+    >>> # Population standard deviation of the 24 observations.
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(fit["scale"], 6.589132466923599, atol=1e-10, rtol=0)
     """
     ...
 
@@ -138,8 +141,12 @@ def markov_switching(y: SeriesInput) -> MarkovFit:
     >>> from finstack_quant import econ
     >>> y = [-1, 0, 1, 0, -1, 1, 10, -11, 8, -9, 10, -6, 1, -1, 0, 1, -1, 0, 8, -11, 11, -9, 8, -9]
     >>> fit = econ.markov_switching(y)
-    >>> len(fit["filtered"]), fit["variances"][0] <= fit["variances"][1]
-    (24, True)
+    >>> len(fit["filtered"])
+    24
+    >>> # Independent R nlminb fit. Compare variance scales at relative BFGS precision.
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(fit["variances"], [0.6572853757508179, 81.72875058161345], atol=0, rtol=1e-5)
+    >>> np.testing.assert_allclose(fit["log_likelihood"], -67.3758373814237, atol=1e-9, rtol=0)
     """
     ...
 
@@ -186,8 +193,11 @@ def garch(y: SeriesInput, spec: GarchSpec) -> GarchFit:
     >>> y += [0.4, -0.3, 0.3, -0.2, 0.3, -0.2, 1.6, -1.3, 1.9, -1.6, 1.3, -1.0]
     >>> y += [0.3, -0.5, 0.2, -0.2, 0.3, -0.2, 0.2, -0.3]
     >>> fit = econ.garch(y, {})
-    >>> len(fit["variance"]), fit["next_variance"] > 0
-    (32, True)
+    >>> len(fit["variance"])
+    32
+    >>> # Boundary likelihood optimum at beta zero, allowing for iterative optimization.
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(fit["next_variance"], 0.439415032889543, atol=1e-6, rtol=0)
     """
     ...
 

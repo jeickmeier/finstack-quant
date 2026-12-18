@@ -192,7 +192,12 @@ fn test_export_complete_pl_model() {
     // Verify some calculated values
     let gross_margin = float_column(&table_wide, "gross_margin");
     // All quarters should have ~0.4 gross margin (40%)
-    for margin in gross_margin.iter().take(4) {
+    assert_eq!(
+        string_column(&table_wide, "period_id"),
+        ["2025Q1", "2025Q2", "2025Q3", "2025Q4"]
+    );
+    assert_eq!(gross_margin.len(), 4);
+    for margin in gross_margin {
         assert!((margin - 0.4).abs() < 0.001);
     }
 }

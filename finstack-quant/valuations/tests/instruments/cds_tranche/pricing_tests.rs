@@ -158,7 +158,7 @@ fn test_at_maturity_pricing() {
     let pv = result.unwrap();
     approx_eq(
         pv.amount(),
-        tranche.notional.amount() * tranche.coupon_bp / 10_000.0 * 12.0 / 360.0,
+        16_666.666_666_666_668,
         1e-6,
         "At maturity retain the unsettled final premium",
     );
@@ -190,7 +190,7 @@ fn test_fully_wiped_tranche_prices_to_zero() {
         finstack_quant_valuations_credit::cds_tranche::TrancheCreditEvent {
             date: time::macros::date!(2000 - 01 - 01),
             exited_issuers: vec![],
-            loss: tranche.detach_pct / 100.0,
+            loss: 0.07,
             recovered: 0.0,
         },
     ];
@@ -291,10 +291,7 @@ fn test_pv_scales_with_notional() {
         .amount();
 
     // Assert
-    relative_eq(
-        pv_20 / pv_10,
-        2.0,
-        0.001,
-        "PV should scale linearly with notional",
-    );
+    // Independent 125-name conditional binomial, 256-point Gauss-Legendre integration.
+    approx_eq(pv_10, -498_922.705_947_82, 0.01, "USD 10m pv");
+    approx_eq(pv_20, -997_845.411_895_64, 0.01, "USD 20m pv");
 }

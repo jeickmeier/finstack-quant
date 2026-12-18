@@ -249,21 +249,17 @@ fn frtb_tables_export_totals_components_and_scenarios() {
         ["total", "drc", "rrao", "binding_scenario"]
     );
     assert_eq!(summary.row_count, 1);
-    assert_eq!(*data(&summary, "total"), nf64(&[result.total]));
+    // Single factors, MAR21 5Y weighted delta 27,500 plus equity curvature 70.
+    // Preserve the exact binary64 wire values. The nearest binary64 to 1.1
+    // is slightly above 1.1, so its product with 25,000 rounds one ulp up.
+    assert_eq!(*data(&summary, "total"), nf64(&[27570.000000000004]));
     assert_eq!(*data(&summary, "drc"), nf64(&[0.0]));
-    assert_eq!(*data(&summary, "rrao"), nf64(&[result.rrao]));
-    let binding = serde_json::to_value(result.binding_scenario).expect("label");
-    assert_eq!(
-        *data(&summary, "binding_scenario"),
-        nstr(&[binding.as_str().expect("string label")])
-    );
+    assert_eq!(*data(&summary, "rrao"), nf64(&[0.0]));
+    assert_eq!(*data(&summary, "binding_scenario"), nstr(&["low"]));
 
     let breakdown = result.to_breakdown_table().expect("breakdown");
     assert_eq!(names(&breakdown), ["component", "risk_class", "charge"]);
-    let expected_rows = result.delta_by_risk_class.len()
-        + result.vega_by_risk_class.len()
-        + result.curvature_by_risk_class.len();
-    assert_eq!(breakdown.row_count, expected_rows);
+    assert_eq!(breakdown.row_count, 2);
     let TableColumnData::NullableString(components) = data(&breakdown, "component") else {
         panic!("component column type");
     };
@@ -280,19 +276,8 @@ fn frtb_tables_export_totals_components_and_scenarios() {
             })
             .and_then(|i| charges[i])
     };
-    let girr = result
-        .delta_by_risk_class
-        .get(&finstack_quant_margin::regulatory::frtb::FrtbRiskClass::Girr)
-        .copied()
-        .expect("GIRR delta charge");
-    assert!(girr > 0.0);
-    assert_eq!(row("delta", "girr"), Some(girr));
-    let equity_curv = result
-        .curvature_by_risk_class
-        .get(&finstack_quant_margin::regulatory::frtb::FrtbRiskClass::Equity)
-        .copied()
-        .expect("equity curvature charge");
-    assert_eq!(row("curvature", "equity"), Some(equity_curv));
+    assert_eq!(row("delta", "girr"), Some(27500.000000000004));
+    assert_eq!(row("curvature", "equity"), Some(70.0));
     // Components appear grouped in delta, vega, curvature order.
     let rank = |c: &Option<String>| match c.as_deref() {
         Some("delta") => 0,
@@ -309,27 +294,12 @@ fn frtb_tables_export_totals_components_and_scenarios() {
         *data(&scenarios, "scenario"),
         nstr(&["low", "medium", "high"])
     );
-    assert_eq!(
-        *data(&scenarios, "charge"),
-        TableColumnData::NullableFloat64(
-            result
-                .scenario_charges
-                .values()
-                .copied()
-                .map(Some)
-                .collect()
-        )
-    );
+    assert_eq!(*data(&scenarios, "charge"), nf64(&[27570.000000000004; 3]));
     let TableColumnData::NullableBoolean(flags) = data(&scenarios, "binding") else {
         panic!("binding column type");
     };
-    assert_eq!(flags.iter().filter(|f| **f == Some(true)).count(), 1);
-    let max_charge = result
-        .scenario_charges
-        .values()
-        .copied()
-        .fold(f64::NEG_INFINITY, f64::max);
-    assert_eq!(result.total, max_charge + result.drc + result.rrao);
+    assert_eq!(flags, &[Some(true), Some(false), Some(false)]);
+    assert_eq!(result.total, 27570.000000000004);
 }
 
 fn power_trade(as_of: Date) -> SaCcrTrade {
@@ -882,7 +852,10 @@ fn im_profile_table_derives_act365_times_from_dates() {
     let table = profile.to_table().expect("table");
     assert_eq!(names(&table), ["times", "date", "im"]);
     assert_eq!(table.row_count, 3);
-    assert_eq!(*data(&table, "times"), f64s(&[0.0, 182.0 / 365.0, 1.0]));
+    assert_eq!(
+        *data(&table, "times"),
+        f64s(&[0.0, 0.4986301369863014, 1.0])
+    );
     assert_eq!(
         *data(&table, "date"),
         TableColumnData::Date(vec![as_of, mid, end])

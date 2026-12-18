@@ -43,7 +43,7 @@ fn create_test_market(as_of: Date) -> MarketContext {
         finstack_quant_core::market_data::term_structures::DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
             .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (10.0, (-0.05 * 10.0_f64).exp())])
+            .knots([(0.0, 1.0), (10.0, 0.606_530_659_712_633_4)])
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()

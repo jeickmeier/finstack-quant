@@ -1,70 +1,27 @@
 //! Tests for IRR (Internal Rate of Return) and XIRR calculations.
 //!
-//! These tests verify:
-//! - Golden values against published financial references
-//! - Edge cases and boundary conditions
-//! - Numerical stability near singularities
-//! - Input validation
-//!
-//! # References
-//!
-//! - Brealey, Myers, Allen - *Principles of Corporate Finance* (13th ed), Chapters 5-6
-//! - CFA Institute - *Global Investment Performance Standards (GIPS)*, Appendix D
-//! - Hull - *Options, Futures, and Other Derivatives* (10th ed), Chapter 4
-//! - Microsoft Excel XIRR function specification
+//! Dated roots were computed independently with 60-digit Decimal bisection
+//! on the ACT/365F equation, using the calendar dates in each example.
+//! Periodic examples use equally spaced cashflows. Comparisons allow
+//! binary64 log/exponential conversion and solver error in decimal rates.
 
-use finstack_quant_core::Error;
 use finstack_quant_core::cashflow::{irr, xirr};
-use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+use finstack_quant_core::dates::Date;
+use finstack_quant_core::{Error, InputError};
 use time::Month;
 
-// Constants and Helpers
-
-/// Tolerance for XIRR comparisons (matches Excel precision)
-const XIRR_TOLERANCE: f64 = 1e-6;
+const XIRR_TOLERANCE: f64 = 1e-10;
 
 /// Helper to create dates
 fn d(year: i32, month: u8, day: u8) -> Date {
     Date::from_calendar_date(year, Month::try_from(month).unwrap(), day).unwrap()
 }
 
-/// Compute NPV at a given rate for dated cashflows (Act/365F)
-fn compute_dated_npv(flows: &[(Date, f64)], rate: f64) -> f64 {
-    if flows.is_empty() {
-        return 0.0;
-    }
-    let first_date = flows[0].0;
-    let day_count = DayCount::Act365F;
-    let ctx = DayCountContext::default();
-
-    flows
-        .iter()
-        .map(|&(date, amount)| {
-            let years = day_count
-                .year_fraction(first_date, date, ctx)
-                .unwrap_or(0.0);
-            amount / (1.0 + rate).powf(years)
-        })
-        .sum()
-}
-
-/// Compute NPV at a given rate for periodic cashflows
-fn compute_periodic_npv(amounts: &[f64], rate: f64) -> f64 {
-    amounts
-        .iter()
-        .enumerate()
-        .map(|(i, &a)| a / (1.0 + rate).powi(i as i32))
-        .sum()
-}
-
-// Golden Value Tests - Textbook References
-
 /// Reference: Brealey, Myers, Allen - Principles of Corporate Finance (13th ed)
 /// Chapter 5, Example 5.3 (simplified for annual IRR)
 ///
 /// Investment pattern: -$1000 upfront, receive $400 annually for 3 years
 /// IRR solves: -1000 + 400/(1+r) + 400/(1+r)^2 + 400/(1+r)^3 = 0
-/// Solution: r ≈ 9.70% (from textbook)
 #[test]
 fn xirr_brealey_myers_three_year_annuity() {
     let flows = vec![
@@ -73,24 +30,10 @@ fn xirr_brealey_myers_three_year_annuity() {
         (d(2026, 1, 1), 400.0),
         (d(2027, 1, 1), 400.0),
     ];
-
-    let result = xirr(&flows).expect("XIRR calculation should succeed");
-
-    // Verify NPV at computed rate is approximately zero
-    let npv_at_irr = compute_dated_npv(&flows, result);
+    let rate = xirr(&flows).expect("unique annual return");
     assert!(
-        npv_at_irr.abs() < 0.01,
-        "NPV at IRR should be ~0, got {}",
-        npv_at_irr
-    );
-
-    // The textbook IRR of 9.70% is for exact annual periods
-    // With Act/365F day count and 2024 leap year, expect slight variation
-    // Verify result is in reasonable range
-    assert!(
-        result > 0.09 && result < 0.11,
-        "IRR should be ~9.7%, got {:.4}%",
-        result * 100.0
+        (rate - 0.096_866_910_416_509_6).abs() < XIRR_TOLERANCE,
+        "rate={rate}"
     );
 }
 
@@ -102,29 +45,11 @@ fn xirr_brealey_myers_three_year_annuity() {
 #[test]
 fn xirr_hull_simple_annual_return() {
     let flows = vec![(d(2025, 1, 1), -1000.0), (d(2026, 1, 1), 1100.0)];
-
-    let result = xirr(&flows).expect("XIRR calculation should succeed");
-
-    // 2025 is not a leap year, so year fraction = 365/365 = 1.0
-    // Expected: (1100/1000)^(1/1) - 1 = 0.10
-    let expected = 0.10;
-    assert!(
-        (result - expected).abs() < XIRR_TOLERANCE,
-        "XIRR should be {:.6}, got {:.6}",
-        expected,
-        result
-    );
-
-    // Verify NPV at IRR is zero
-    let npv_at_irr = compute_dated_npv(&flows, result);
-    assert!(
-        npv_at_irr.abs() < 0.01,
-        "NPV at IRR should be ~0, got {}",
-        npv_at_irr
-    );
+    let rate = xirr(&flows).expect("unique annual return");
+    assert!((rate - 0.1).abs() < XIRR_TOLERANCE, "rate={rate}");
 }
 
-// Golden Value Tests - Private Equity / GIPS Style
+// Private Equity / GIPS Style
 
 /// Reference: CFA Institute GIPS Standards - PE/VC performance measurement
 ///
@@ -141,23 +66,10 @@ fn xirr_gips_pe_j_curve() {
         (d(2023, 1, 1), 400_000.0),  // Second distribution
         (d(2024, 1, 1), 800_000.0),  // Exit distribution
     ];
-
-    let result = xirr(&flows).expect("XIRR calculation should succeed");
-
-    // Verify NPV at computed rate is approximately zero
-    let npv_at_irr = compute_dated_npv(&flows, result);
+    let rate = xirr(&flows).expect("unique annual return");
     assert!(
-        npv_at_irr.abs() < 1.0,
-        "NPV at IRR should be ~0, got {}",
-        npv_at_irr
-    );
-
-    // Total invested: 1M, total returned: 1.4M over ~4 years
-    // Expected IRR: ~10-15% annually (typical PE)
-    assert!(
-        result > 0.05 && result < 0.25,
-        "PE J-curve IRR should be ~10-15%, got {:.2}%",
-        result * 100.0
+        (rate - 0.120_391_867_470_424_37).abs() < XIRR_TOLERANCE,
+        "rate={rate}"
     );
 }
 
@@ -171,33 +83,19 @@ fn xirr_gips_vc_high_return() {
         (d(2022, 1, 1), -100_000.0),
         (d(2023, 7, 1), 500_000.0), // 1.5 years later
     ];
-
-    let result = xirr(&flows).expect("XIRR calculation should succeed");
-
-    // Verify NPV at computed rate is approximately zero
-    let npv_at_irr = compute_dated_npv(&flows, result);
+    let rate = xirr(&flows).expect("unique annual return");
     assert!(
-        npv_at_irr.abs() < 1.0,
-        "NPV at IRR should be ~0, got {}",
-        npv_at_irr
-    );
-
-    // 5x return over 1.5 years → IRR should be roughly 200-250%
-    // (5)^(1/1.5) - 1 ≈ 2.08 = 208%
-    assert!(
-        result > 1.5 && result < 3.0,
-        "VC high-return IRR should be ~200%, got {:.1}%",
-        result * 100.0
+        (rate - 1.932_649_547_319_817_8).abs() < XIRR_TOLERANCE,
+        "rate={rate}"
     );
 }
 
-// Golden Value Tests - Excel XIRR Parity
+// Irregular ACT/365F scenarios
 
 /// Reference: Microsoft Excel XIRR function
 ///
 /// Test case matching Excel XIRR calculation:
 /// Total invested: $10,000, total received: $11,000 over 1 year
-/// With quarterly compounding of ~3.9% per quarter, annualized IRR is ~16.6%
 #[test]
 fn xirr_excel_quarterly_returns() {
     let flows = vec![
@@ -207,23 +105,10 @@ fn xirr_excel_quarterly_returns() {
         (d(2024, 10, 15), 2_750.0),
         (d(2025, 1, 15), 2_750.0),
     ];
-
-    let result = xirr(&flows).expect("XIRR calculation should succeed");
-
-    // Verify NPV at computed rate is approximately zero
-    let npv_at_irr = compute_dated_npv(&flows, result);
+    let rate = xirr(&flows).expect("unique annual return");
     assert!(
-        npv_at_irr.abs() < 0.01,
-        "NPV at IRR should be ~0, got {}",
-        npv_at_irr
-    );
-
-    // The annualized IRR for these quarterly flows is approximately 16.6%
-    // This is higher than simple 10% because of time value of early returns
-    assert!(
-        result > 0.15 && result < 0.18,
-        "IRR should be ~16.6%, got {:.2}%",
-        result * 100.0
+        (rate - 0.166_381_957_619_854_64).abs() < XIRR_TOLERANCE,
+        "rate={rate}"
     );
 }
 
@@ -240,23 +125,10 @@ fn xirr_excel_irregular_dates() {
         (d(2025, 2, 28), 30_000.0),
         (d(2025, 6, 15), 25_000.0),
     ];
-
-    let result = xirr(&flows).expect("XIRR calculation should succeed");
-
-    // Verify NPV at computed rate is approximately zero
-    let npv_at_irr = compute_dated_npv(&flows, result);
+    let rate = xirr(&flows).expect("unique annual return");
     assert!(
-        npv_at_irr.abs() < 1.0,
-        "NPV at IRR should be ~0, got {}",
-        npv_at_irr
-    );
-
-    // Total invested: 75K, total returned: 85K over ~15 months
-    // Positive return expected
-    assert!(
-        result > 0.0,
-        "IRR should be positive, got {:.2}%",
-        result * 100.0
+        (rate - 0.154_666_683_203_476_6).abs() < XIRR_TOLERANCE,
+        "rate={rate}"
     );
 }
 
@@ -270,9 +142,11 @@ fn xirr_uses_the_fixed_act365f_clock() {
         (d(2024, 1, 1), -100_000.0),
         (d(2024, 7, 1), 102_500.0), // 182 days
     ];
-    let rate = xirr(&flows).expect("XIRR should succeed");
-    let expected = 1.025_f64.powf(365.0 / 182.0) - 1.0;
-    assert!((rate - expected).abs() < 1e-10, "{rate} vs {expected}");
+    let rate = xirr(&flows).expect("unique annual return");
+    assert!(
+        (rate - 0.050_767_551_846_438_025).abs() < XIRR_TOLERANCE,
+        "rate={rate}"
+    );
 }
 
 // Edge Cases - Break-Even and Boundaries
@@ -281,18 +155,8 @@ fn xirr_uses_the_fixed_act365f_clock() {
 #[test]
 fn xirr_breakeven_zero_return() {
     let flows = [(d(2024, 1, 1), -100_000.0), (d(2025, 1, 1), 100_000.0)];
-
-    let result = xirr(&flows).expect("XIRR calculation should succeed");
-
-    // Should be exactly 0% return
-    // 2024 is leap year: 366 days, so year fraction = 366/365
-    // Solve: -100000 + 100000/(1+r)^(366/365) = 0
-    // r = 0 is the solution
-    assert!(
-        result.abs() < 1e-6,
-        "Break-even XIRR should be ~0%, got {:.6}%",
-        result * 100.0
-    );
+    let rate = xirr(&flows).expect("unique annual return");
+    assert!(rate.abs() < XIRR_TOLERANCE, "rate={rate}");
 }
 
 /// Test XIRR with same-day cashflows (instant return)
@@ -302,26 +166,10 @@ fn xirr_same_day_instant_return() {
     // This should return a typed error (no panic).
     let flows = [(d(2024, 6, 15), -100_000.0), (d(2024, 6, 15), 110_000.0)];
 
-    let result = xirr(&flows);
-    assert!(
-        result.is_err(),
-        "Same-day cashflows have constant NPV and should not yield a defined IRR"
-    );
-
-    // After date-aggregation the two flows collapse into a single net
-    // cashflow, so TooFewPoints is the expected error path.  Accept
-    // either that or a convergence validation message.
-    match result.unwrap_err() {
-        Error::Input(_) => {} // e.g. TooFewPoints after aggregation
-        Error::Validation(msg) => {
-            assert!(
-                msg.contains("no convergence") || msg.contains("failed"),
-                "Expected a convergence/validation message, got: {}",
-                msg
-            );
-        }
-        other => panic!("Expected input or validation error, got: {other:?}"),
-    }
+    assert!(matches!(
+        xirr(&flows),
+        Err(Error::Input(InputError::TooFewPoints))
+    ));
 }
 
 /// Test XIRR with very long duration (30 years)
@@ -331,29 +179,10 @@ fn xirr_long_duration_30_years() {
         (d(2024, 1, 1), -100_000.0),
         (d(2054, 1, 1), 500_000.0), // 30 years later
     ];
-
-    let result = xirr(&flows).expect("XIRR calculation should succeed");
-
-    // Verify NPV at computed rate is approximately zero
-    let npv_at_irr = compute_dated_npv(&flows, result);
+    let rate = xirr(&flows).expect("unique annual return");
     assert!(
-        npv_at_irr.abs() < 1.0,
-        "NPV at IRR should be ~0, got {}",
-        npv_at_irr
-    );
-
-    // 5x return over 30 years → IRR = 5^(1/t) - 1 where t is the Act/365F year fraction.
-    // Using the actual year fraction avoids the ~1e-4 error from leap-year accumulation.
-    let ctx = finstack_quant_core::dates::DayCountContext::default();
-    let t_30y = DayCount::Act365F
-        .year_fraction(d(2024, 1, 1), d(2054, 1, 1), ctx)
-        .unwrap();
-    let expected = (5.0_f64).powf(1.0 / t_30y) - 1.0;
-    assert!(
-        (result - expected).abs() < XIRR_TOLERANCE,
-        "30-year IRR should be ~{:.4}%, got {:.4}%",
-        expected * 100.0,
-        result * 100.0
+        (rate - 0.055_071_739_554_674_94).abs() < XIRR_TOLERANCE,
+        "rate={rate}"
     );
 }
 
@@ -361,13 +190,9 @@ fn xirr_long_duration_30_years() {
 
 #[test]
 fn irr_handles_near_minus_one_singularity() {
-    // These closed-form returns cover both the former Brent gap below -99%
-    // and the obsolete -99.9% economic loss floor.
-    for payoff in [0.5, 0.2, 0.01] {
-        let amounts = [-100.0, payoff];
-        let rate = irr(&amounts).expect("distressed unique return must converge");
-        assert!((rate - (payoff / 100.0 - 1.0)).abs() < 1e-12);
-        assert!(compute_periodic_npv(&amounts, rate).abs() < 1e-6);
+    for (payoff, expected) in [(0.5, -0.995), (0.2, -0.998), (0.01, -0.9999)] {
+        let rate = irr(&[-100.0, payoff]).expect("distressed unique return must converge");
+        assert!((rate - expected).abs() < 1e-12);
     }
 }
 
@@ -388,18 +213,8 @@ fn irr_handles_total_loss() {
 
 #[test]
 fn irr_handles_99_percent_loss() {
-    // Severe loss: invest 100, get 1 back
-    let amounts = vec![-100.0, 1.0];
-    // The full log bracket needs no hint near -99%.
-    let irr = irr(&amounts).expect("unique distressed return converges");
-    assert!(irr < -0.9, "IRR should be < -90%: got {}", irr);
-    assert!(irr > -1.0, "IRR should be > -100%: got {}", irr);
-    let npv_at_irr = compute_periodic_npv(&amounts, irr);
-    assert!(
-        npv_at_irr.abs() < 1e-6,
-        "NPV at IRR should be ~0, got {}",
-        npv_at_irr
-    );
+    let rate = irr(&[-100.0, 1.0]).expect("unique periodic return");
+    assert!((rate - (-0.99)).abs() < 1e-12, "rate={rate}");
 }
 
 // Edge Cases - Multiple Roots (Non-Conventional Cashflows)
@@ -427,93 +242,26 @@ fn irr_two_sign_changes_pattern_is_rejected_as_potentially_ambiguous() {
 
 #[test]
 fn irr_handles_very_high_return() {
-    // VC-style return: 10x in one period (900% IRR)
-    let amounts = vec![-100.0, 1000.0];
-    let result = irr(&amounts);
-
-    let irr = result.expect("High return IRR should converge");
-    assert!(
-        (irr - 9.0).abs() < 1e-6,
-        "10x return should be 900% IRR, got {:.2}%",
-        irr * 100.0
-    );
-
-    // Flows are normalized by max |amount| inside the solver (scale-free
-    // acceptance tolerance), so the residual
-    // bound is relative to the largest flow (1000), not absolute.
-    let npv_at_irr = compute_periodic_npv(&amounts, irr);
-    assert!(
-        npv_at_irr.abs() / 1000.0 < 1e-6,
-        "NPV at IRR should be ~0, got {}",
-        npv_at_irr
-    );
+    let rate = irr(&[-100.0, 1000.0]).expect("unique periodic return");
+    assert!((rate - (9.0)).abs() < 1e-12, "rate={rate}");
 }
 
 #[test]
 fn irr_handles_100x_return() {
-    // Unicorn VC return: 100x (9900% IRR)
-    let amounts = vec![-100.0, 10000.0];
-    let result = irr(&amounts); // Provide high initial guess
-
-    let irr = result.expect("100x return IRR should converge");
-    // Rate tolerance is relative for extreme rates: the solver normalizes
-    // flows by max |amount| , so convergence
-    // is scale-free and the absolute rate error scales with (1 + r).
-    assert!(
-        ((irr - 99.0) / 99.0).abs() < 1e-6,
-        "100x return should be 9900% IRR, got {:.4}%",
-        irr * 100.0
-    );
-
-    // Residual bound relative to the largest flow (10000), see above.
-    let npv_at_irr = compute_periodic_npv(&amounts, irr);
-    assert!(
-        npv_at_irr.abs() / 10_000.0 < 1e-6,
-        "NPV at IRR should be ~0, got {}",
-        npv_at_irr
-    );
+    let rate = irr(&[-100.0, 10000.0]).expect("unique periodic return");
+    assert!((rate - (99.0)).abs() < 1e-12, "rate={rate}");
 }
 
 #[test]
 fn irr_handles_small_positive_return() {
-    // Near-zero positive return: 0.1%
-    let amounts = vec![-100.0, 100.1];
-    let result = irr(&amounts);
-
-    let irr = result.expect("Small positive return IRR should converge");
-    assert!(
-        (irr - 0.001).abs() < 1e-6,
-        "0.1% return expected, got {:.4}%",
-        irr * 100.0
-    );
-
-    let npv_at_irr = compute_periodic_npv(&amounts, irr);
-    assert!(
-        npv_at_irr.abs() < 1e-6,
-        "NPV at IRR should be ~0, got {}",
-        npv_at_irr
-    );
+    let rate = irr(&[-100.0, 100.1]).expect("unique periodic return");
+    assert!((rate - (0.001)).abs() < 1e-12, "rate={rate}");
 }
 
 #[test]
 fn irr_handles_small_negative_return() {
-    // Near-zero negative return: -0.1%
-    let amounts = vec![-100.0, 99.9];
-    let result = irr(&amounts);
-
-    let irr = result.expect("Small negative return IRR should converge");
-    assert!(
-        (irr + 0.001).abs() < 1e-6,
-        "-0.1% return expected, got {:.4}%",
-        irr * 100.0
-    );
-
-    let npv_at_irr = compute_periodic_npv(&amounts, irr);
-    assert!(
-        npv_at_irr.abs() < 1e-6,
-        "NPV at IRR should be ~0, got {}",
-        npv_at_irr
-    );
+    let rate = irr(&[-100.0, 99.9]).expect("unique periodic return");
+    assert!((rate - (-0.001)).abs() < 1e-12, "rate={rate}");
 }
 
 // XIRR Duration and Pattern Edge Cases
@@ -525,23 +273,10 @@ fn xirr_handles_very_short_duration() {
         (d(2025, 1, 1), -100_000.0),
         (d(2025, 1, 8), 101_000.0), // 1% return in 1 week
     ];
-
-    let result = xirr(&flows);
-    let irr = result.expect("Short duration XIRR should converge");
-
-    // 1% return in 1 week ≈ 67% annualized (approximately (1.01)^52 - 1)
-    // Actual depends on day count
+    let rate = xirr(&flows).expect("unique annual return");
     assert!(
-        irr > 0.5,
-        "Annualized return should be > 50%, got {:.2}%",
-        irr * 100.0
-    );
-
-    let npv_at_irr = compute_dated_npv(&flows, irr);
-    assert!(
-        npv_at_irr.abs() < 1.0,
-        "NPV at IRR should be ~0, got {}",
-        npv_at_irr
+        (rate - 0.680_075_411_492_519_6).abs() < XIRR_TOLERANCE,
+        "rate={rate}"
     );
 }
 
@@ -553,24 +288,8 @@ fn xirr_handles_same_day_multiple_flows() {
         (d(2025, 1, 1), -50_000.0), // Second investment same day
         (d(2026, 1, 1), 110_000.0),
     ];
-
-    let result = xirr(&flows);
-    let irr = result.expect("Same-day flows XIRR should converge");
-
-    // Total: -100K, +110K over 1 year = 10% return
-    // Similar to single investment of -100K
-    assert!(
-        irr > 0.05 && irr < 0.15,
-        "IRR should be ~10%, got {:.2}%",
-        irr * 100.0
-    );
-
-    let npv_at_irr = compute_dated_npv(&flows, irr);
-    assert!(
-        npv_at_irr.abs() < 1.0,
-        "NPV at IRR should be ~0, got {}",
-        npv_at_irr
-    );
+    let rate = xirr(&flows).expect("unique annual return");
+    assert!((rate - 0.1).abs() < XIRR_TOLERANCE, "rate={rate}");
 }
 
 #[test]
@@ -580,29 +299,10 @@ fn xirr_handles_distant_horizon() {
         (d(2025, 1, 1), -100_000.0),
         (d(2075, 1, 1), 1_000_000.0), // 10x over 50 years
     ];
-
-    let result = xirr(&flows);
-    let irr = result.expect("Long horizon XIRR should converge");
-
-    // 10x over 50 years: IRR = 10^(1/t) - 1 where t is the Act/365F year fraction.
-    // Using the actual year fraction avoids the ~1e-4 error from leap-year accumulation.
-    let ctx = finstack_quant_core::dates::DayCountContext::default();
-    let t_50y = DayCount::Act365F
-        .year_fraction(d(2025, 1, 1), d(2075, 1, 1), ctx)
-        .unwrap();
-    let expected = (10.0_f64).powf(1.0 / t_50y) - 1.0;
+    let rate = xirr(&flows).expect("unique annual return");
     assert!(
-        (irr - expected).abs() < XIRR_TOLERANCE,
-        "50-year 10x IRR should be ~{:.4}%, got {:.4}%",
-        expected * 100.0,
-        irr * 100.0
-    );
-
-    let npv_at_irr = compute_dated_npv(&flows, irr);
-    assert!(
-        npv_at_irr.abs() < 1.0,
-        "NPV at IRR should be ~0, got {}",
-        npv_at_irr
+        (rate - 0.047_096_861_715_057_71).abs() < XIRR_TOLERANCE,
+        "rate={rate}"
     );
 }
 
@@ -671,12 +371,6 @@ fn xirr_ignores_zero_flows_when_detecting_sign_changes() {
         (d(2025, 6, 1), 0.0),
         (d(2026, 1, 1), 120.0),
     ];
-
-    let result = xirr(&flows).expect("zero-valued intermediate flows should not create ambiguity");
-    let npv_at_irr = compute_dated_npv(&flows, result);
-    assert!(
-        npv_at_irr.abs() < 0.01,
-        "NPV at IRR should be ~0, got {}",
-        npv_at_irr
-    );
+    let rate = xirr(&flows).expect("unique annual return");
+    assert!((rate - 0.2).abs() < XIRR_TOLERANCE, "rate={rate}");
 }

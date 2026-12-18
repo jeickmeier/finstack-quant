@@ -26,22 +26,21 @@
 //! use finstack_quant_valuations_core::market::conventions::{CdsConvention, ConventionRegistry};
 //!
 //! let registry = ConventionRegistry::try_global().expect("CDS registry");
-//! let detect = |ccy| registry.primary_cds_family(ccy).unwrap_or(CdsConvention::IsdaNa);
 //!
 //! // Detect from currency (recommended for cross-regional portfolios).
 //! assert_eq!(
-//!     detect(Currency::EUR),
-//!     CdsConvention::IsdaEu
+//!     registry.primary_cds_family(Currency::EUR),
+//!     Some(CdsConvention::IsdaEu)
 //! );
 //! assert_eq!(
-//!     detect(Currency::JPY),
-//!     CdsConvention::IsdaAs
+//!     registry.primary_cds_family(Currency::JPY),
+//!     Some(CdsConvention::IsdaAs)
 //! );
 //!
-//! // Anything else falls back to the most liquid market, North America.
+//! // USD has an explicit North American registration.
 //! assert_eq!(
-//!     detect(Currency::USD),
-//!     CdsConvention::IsdaNa
+//!     registry.primary_cds_family(Currency::USD),
+//!     Some(CdsConvention::IsdaNa)
 //! );
 //! ```
 

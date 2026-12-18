@@ -62,33 +62,22 @@ fn grid_attribution_matches_hand_derived_golden() {
     c(r.total_selection, 0.0023);
     c(r.curve_effects[0].curve_effect, 0.00105);
     c(r.curve_effects[1].curve_effect, 0.00105);
-    c(
-        r.total_curve + r.total_sector + r.total_selection,
-        r.active_return,
-    );
-
-    // Reconciliation-by-subtraction guard: a `total_*` field back-solved
-    // from `active_return` and the *other* totals would still satisfy
-    // every assertion above (the identity holds by construction), while
-    // silently decoupling from the effects vector it is supposed to
-    // summarize. Tie each total directly to an independent sum over its
-    // own emitted `Vec`, not to the cross-total identity.
-    let sum_curve: f64 = r.curve_effects.iter().map(|e| e.curve_effect).sum();
-    let sum_sector: f64 = r.sector_effects.iter().map(|e| e.allocation_effect).sum();
-    let sum_selection: f64 = r.sector_effects.iter().map(|e| e.selection_effect).sum();
-    assert_eq!(
-        r.total_curve, sum_curve,
-        "total_curve must equal the sum of curve_effects, not a value back-solved from \
-         active_return and the other totals"
-    );
-    assert_eq!(
-        r.total_sector, sum_sector,
-        "total_sector must equal the sum of sector_effects"
-    );
-    assert_eq!(
-        r.total_selection, sum_selection,
-        "total_selection must equal the sum of sector selection effects"
-    );
+    // Independent Brinson effects within each maturity cell.
+    assert_eq!(r.sector_effects.len(), 4);
+    for (cell, sector, allocation, selection) in [
+        ("0.0-3.0", "CORP", 0.00024, 0.001),
+        ("0.0-3.0", "GOVT", 0.00016, 0.0004),
+        ("3.0-6.0", "CORP", 0., 0.0015),
+        ("3.0-6.0", "GOVT", 0., -0.0006),
+    ] {
+        let row = r
+            .sector_effects
+            .iter()
+            .find(|row| row.cell == cell && row.sector == sector)
+            .unwrap();
+        c(row.allocation_effect, allocation);
+        c(row.selection_effect, selection);
+    }
 }
 
 /// A cell the portfolio holds but the benchmark entirely lacks falls
@@ -117,8 +106,10 @@ fn out_of_benchmark_cell_flows_to_curve_with_zero_selection() {
 
     let r = grid_attribution(&portfolio, &benchmark).expect("valid inputs");
 
-    let reconstructed = r.total_curve + r.total_sector + r.total_selection;
-    close(reconstructed, r.active_return, 1e-12, "reconciliation");
+    close(r.active_return, 0.015, 1e-15, "active_return");
+    close(r.total_curve, 0.01, 1e-15, "total_curve");
+    close(r.total_sector, 0.0, 1e-15, "total_sector");
+    close(r.total_selection, 0.005, 1e-15, "total_selection");
 
     let cell_b = r
         .curve_effects
@@ -223,8 +214,10 @@ fn portfolio_only_sector_in_benchmark_present_cell_pins_allocation_and_selection
         "hand-derived allocation effect for A/HY",
     );
 
-    let reconstructed = r.total_curve + r.total_sector + r.total_selection;
-    close(reconstructed, r.active_return, 1e-12, "reconciliation");
+    close(r.active_return, 0.014, 1e-15, "active_return");
+    close(r.total_curve, 0.0, 1e-15, "total_curve");
+    close(r.total_sector, 0.0152, 1e-15, "total_sector");
+    close(r.total_selection, -0.0012, 1e-15, "total_selection");
 }
 
 /// Cell/sector labels must appear in first-appearance order: portfolio
@@ -448,8 +441,10 @@ fn net_short_bucket_is_attributed_not_zeroed() {
         "SHORT selection effect",
     );
 
-    let reconstructed = r.total_curve + r.total_sector + r.total_selection;
-    close(reconstructed, r.active_return, 1e-12, "reconciliation");
+    close(r.active_return, -0.0035, 1e-15, "active_return");
+    close(r.total_curve, 0.0, 1e-15, "total_curve");
+    close(r.total_sector, -0.0075, 1e-15, "total_sector");
+    close(r.total_selection, 0.004, 1e-15, "total_selection");
 }
 
 /// Three cells x three sectors, irregular weights, a negative return,
@@ -475,12 +470,12 @@ fn adversarial_three_cell_fixture_reconciles_algebraically() {
     ];
 
     let r = grid_attribution(&portfolio, &benchmark).expect("valid adversarial inputs");
-    let reconstructed = r.total_curve + r.total_sector + r.total_selection;
-    assert!(
-        (reconstructed - r.active_return).abs() < 1e-15,
-        "reconstructed {reconstructed} vs active {}",
-        r.active_return
-    );
+    // Independent spreadsheet cell benchmark rates 0.125%, 1.6%, 5%.
+    // Portfolio and benchmark returns 2.55% and 2.37%.
+    close(r.active_return, 0.0018, 1e-15, "active_return");
+    close(r.total_curve, 0.0056125, 1e-15, "total_curve");
+    close(r.total_sector, -0.0057125, 1e-15, "total_sector");
+    close(r.total_selection, 0.0019, 1e-15, "total_selection");
 }
 
 /// Pins `WEIGHT_TOLERANCE` itself, in both directions: `1 + 5e-7` must
@@ -622,22 +617,11 @@ fn linked_effects_reconstruct_compounded_active_return() {
     close(linked.portfolio_return_compounded, 0.05945849, 1e-8);
     close(linked.benchmark_return_compounded, 0.04960025, 1e-8);
     // The defining property: linked effects sum to geometric active exactly.
-    let sum = linked.linked_curve + linked.linked_sector + linked.linked_selection;
-    close(
-        sum,
-        linked.portfolio_return_compounded - linked.benchmark_return_compounded,
-        1e-12,
-    );
-    // Each effect equals 2 · scale · per-period effect; assert per-effect values via the
-    // scale recomputed in-test from the Carino formula (identity-based, no fragile hand
-    // logs). This also pins the effect->accumulator mapping: swapping linked_sector and
-    // linked_selection would fail these assertions since 0.0004 != 0.0023.
-    let k = ((1.0293f64).ln() - (1.0245f64).ln()) / 0.0048;
-    let kk = ((1.05945849f64).ln() - (1.04960025f64).ln()) / (0.05945849 - 0.04960025);
-    let scale = k / kk;
-    close(linked.linked_curve, 2.0 * scale * 0.0021, 1e-10);
-    close(linked.linked_sector, 2.0 * scale * 0.0004, 1e-10);
-    close(linked.linked_selection, 2.0 * scale * 0.0023, 1e-10);
+    // Independent Carino log-link worksheet using two identical periods.
+    // Combined multiplier 2.0538 against the single-period effects.
+    close(linked.linked_curve, 0.00431298, 1e-10);
+    close(linked.linked_sector, 0.00082152, 1e-10);
+    close(linked.linked_selection, 0.00472374, 1e-10);
     assert_eq!(
         linked.periods.len(),
         2,
@@ -754,20 +738,20 @@ fn grid_link_rejects_non_finite_reconciliation_residual_explicitly() {
 
 #[test]
 fn grid_link_accepts_generated_near_cancelling_output() {
-    let eps = 1.1e-6;
     let portfolio = vec![pos("X", "GOVT", 0.5, 0.8), pos("Y", "GOVT", 0.5, -0.2)];
     let benchmark = vec![
         pos("X", "GOVT", 0.5, 1.0),
-        pos("X", "CORP", -(0.5 - eps), -0.2),
-        pos("Y", "GOVT", 1.0 - eps, 0.1),
+        pos("X", "CORP", -0.4999989, -0.2),
+        pos("Y", "GOVT", 0.9999989, 0.1),
     ];
     let period = grid_attribution(&portfolio, &benchmark)
         .expect("the bucket remains just outside the near-zero rejection boundary");
-    let gross = period.total_curve.abs() + period.total_sector.abs() + period.total_selection.abs();
-    assert!(
-        gross > 1_000.0,
-        "fixture must exercise cancellation between large effects (gross {gross})"
-    );
+    // Python binary64 worksheet at net weight 0.0000011. Offsetting
+    // sector rows are +123966396700.19728 and -123966669426.87.
+    // Tolerance is under one input row ulp. Selection is well conditioned.
+    close(period.total_curve, 272726.5227335234, 1e-5, "curve");
+    close(period.total_sector, -272726.6727142334, 1e-5, "sector");
+    close(period.total_selection, -0.25, 1e-12, "selection");
 
     grid_carino_link(&[period])
         .expect("scale-aware validation must accept generated near-cancelling output");
@@ -861,13 +845,13 @@ fn link_rejects_empty_and_sub_minus_100_percent_returns() {
 
     let mut sub_100 = golden_period();
     sub_100.portfolio_return = -1.5; // 1 + r = -0.5 <= 0, outside ln(1+r)'s domain.
-    sub_100.active_return = sub_100.portfolio_return - sub_100.benchmark_return;
-    sub_100.total_curve = sub_100.active_return;
+    sub_100.active_return = -1.5245;
+    sub_100.total_curve = -1.5245;
     sub_100.total_sector = 0.0;
     sub_100.total_selection = 0.0;
     // Rows consistent with those totals, so only the return domain fails.
     sub_100.curve_effects.truncate(1);
-    sub_100.curve_effects[0].curve_effect = sub_100.active_return;
+    sub_100.curve_effects[0].curve_effect = -1.5245;
     sub_100.sector_effects.clear();
     let err = grid_carino_link(&[sub_100]).expect_err("return <= -100% must be rejected");
     let message = err.to_string();
@@ -899,7 +883,10 @@ fn mixed_length_periods_link_and_reconcile() {
     close(small.total_selection, 0.01, 1e-12);
 
     let linked = grid_carino_link(&[golden, small]).expect("mixed-length periods link");
-    let sum = linked.linked_curve + linked.linked_sector + linked.linked_selection;
-    let active = linked.portfolio_return_compounded - linked.benchmark_return_compounded;
-    close(sum, active, 1e-12);
+    // Independent Carino log-link worksheet for 2.93/2.45% and 3/2%.
+    close(linked.portfolio_return_compounded, 0.060179, 1e-12);
+    close(linked.benchmark_return_compounded, 0.04499, 1e-12);
+    close(linked.linked_curve, 0.0021524911066851857, 1e-12);
+    close(linked.linked_sector, 0.0004099983060352735, 1e-12);
+    close(linked.linked_selection, 0.012626510587279541, 1e-12);
 }

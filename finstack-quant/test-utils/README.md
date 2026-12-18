@@ -129,12 +129,13 @@ instead of silently weakening a test:
 rate-like quantities held as decimals: 0.05004 against 0.05000 is 0.4 bp. It is
 not a relative measure, so it is the wrong unit for price-scale quantities.
 
-For `rel` and `pct`, an expected value below `1e-15` in magnitude falls back to
-comparing `abs(actual)` against the tolerance directly, avoiding a
-divide-by-zero.
+Both `rel` and `pct` require a nonzero reference and retain their declared
+units at every scale. Use an explicit absolute tolerance for differences
+around zero. A tolerance must be finite and nonnegative.
 
-Omitting `tolerance` on an `Exact` expectation means scale-aware exact
-comparison: `abs(actual - expected) <= max(abs(expected) * f64::EPSILON * 8, 1e-15)`.
+Omitting `tolerance` on an `Exact` expectation requires numerical equality.
+Ranges need at least one finite bound. When both bounds are present, the
+minimum must be at most the maximum. All observations must be finite.
 
 ### Provenance
 

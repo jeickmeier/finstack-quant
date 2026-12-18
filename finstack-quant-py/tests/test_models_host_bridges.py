@@ -8,6 +8,7 @@ reports the same thing. The WASM twins are in
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -29,12 +30,17 @@ def _generator() -> migration.GeneratorMatrix:
 def test_default_probabilities_match_the_scalar_method() -> None:
     model = MertonModel(100.0, 0.25, 80.0, 0.05)
     grid = model.default_probabilities([1.0, 5.0])
-    assert grid.to_list() == [model.default_probability(1.0), model.default_probability(5.0)]
+    # NormalDist terminal lognormal probabilities, no payout.
+    assert grid.to_list() == pytest.approx([0.16662853244597006, 0.28539907351272154], abs=1e-13)
+    assert model.default_probability(1.0) == pytest.approx(0.16662853244597006, abs=1e-13)
+    assert model.default_probability(5.0) == pytest.approx(0.28539907351272154, abs=1e-13)
 
 
 def test_transition_probability_by_index_rejects_an_index_outside_the_scale() -> None:
     matrix = migration.project(_generator(), 1.0)
-    assert matrix.probability_by_index(0, 2) == matrix.probability("A", "D")
+    # NumPy eigendecomposition of the annual generator.
+    assert matrix.probability_by_index(0, 2) == pytest.approx(0.02268140061092048, abs=1e-12)
+    assert matrix.probability("A", "D") == pytest.approx(0.02268140061092048, abs=1e-12)
     with pytest.raises(ValueError, match="out of range"):
         matrix.probability_by_index(0, 3)
 
@@ -74,7 +80,8 @@ def test_credit_factor_model_policy_names_the_variant() -> None:
 def test_credit_forecast_requires_explicit_years() -> None:
     model = factor_credit.CreditFactorModel.from_json(CANONICAL_MODEL.read_text())
     forecast = factor_credit.FactorCovarianceForecast(model)
-    assert forecast.covariance_at(0.25).data == pytest.approx([v * 0.25 for v in model.covariance.data])
+    reference = json.loads((Path(__file__).parent / "data" / "credit_factor_references.json").read_text())
+    assert forecast.covariance_at(0.25).data == pytest.approx(reference["canonical_quarter"], abs=1e-12)
     with pytest.raises(ValueError, match="finite and non-negative"):
         forecast.covariance_at(-1.0)
 

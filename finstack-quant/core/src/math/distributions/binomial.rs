@@ -152,6 +152,7 @@ fn outward_binomial_weight(weight: f64, numerator: f64, denominator: f64) -> cra
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::math::summation::neumaier_sum;
 
     /// Freshly allocated PMF for `n` trials with success probability `p`.
     fn dense_pmf(n: usize, p: f64) -> crate::Result<Vec<f64>> {
@@ -166,20 +167,24 @@ mod tests {
         let dist = dense_pmf(10, 0.5).unwrap();
         assert_eq!(dist.len(), 11);
 
-        // Test P(X=5) for fair coin
-        assert!(
-            (dist[5] - 0.24609375).abs() < 1e-6,
-            "P(X=5) = {}, expected 0.24609375",
-            dist[5]
-        );
-
-        // Test normalization
-        let sum: f64 = dist.iter().sum();
-        assert!(
-            (sum - 1.0).abs() < 1e-10,
-            "Distribution sum = {}, expected 1.0",
-            sum
-        );
+        // Exact dyadic probabilities for all 1,024 fair-coin outcomes.
+        let expected = [
+            0.000_976_562_5,
+            0.009_765_625,
+            0.043_945_312_5,
+            0.117_187_5,
+            0.205_078_125,
+            0.246_093_75,
+            0.205_078_125,
+            0.117_187_5,
+            0.043_945_312_5,
+            0.009_765_625,
+            0.000_976_562_5,
+        ];
+        for (actual, target) in dist.iter().zip(expected) {
+            assert!((actual - target).abs() < 1e-14);
+        }
+        assert!((neumaier_sum(dist.iter().copied()).unwrap() - 1.0).abs() < 1e-10);
 
         // Test symmetry for p=0.5
         for k in 0..=5 {
@@ -214,92 +219,36 @@ mod tests {
     }
 
     #[test]
-    fn test_binomial_distribution_credit_portfolio() {
-        // Typical credit portfolio: 100 names with 5% PD
-        let dist = dense_pmf(100, 0.05).unwrap();
-        assert_eq!(dist.len(), 101);
-
-        // Expected number of defaults = n * p = 5
-        // Most probability mass should be around 5
-        let expected_mean: f64 = (0..=100).map(|k| k as f64 * dist[k]).sum();
-        assert!(
-            (expected_mean - 5.0).abs() < 0.01,
-            "Mean = {}, expected ~5.0",
-            expected_mean
-        );
-
-        // Variance = n * p * (1-p) = 4.75
-        let expected_var: f64 = (0..=100)
-            .map(|k| (k as f64 - expected_mean).powi(2) * dist[k])
-            .sum();
-        assert!(
-            (expected_var - 4.75).abs() < 0.01,
-            "Variance = {}, expected ~4.75",
-            expected_var
-        );
-    }
-
-    #[test]
-    fn binomial_pmf_all_matches_log_factorial_reference() {
-        let log_pmf_ref = |n: usize, k: usize, p: f64| -> f64 {
-            let log_choose = libm::lgamma((n + 1) as f64)
-                - libm::lgamma((k + 1) as f64)
-                - libm::lgamma((n - k + 1) as f64);
-            let log_prob = log_choose + (k as f64) * p.ln() + ((n - k) as f64) * (-p).ln_1p();
-            log_prob.exp()
-        };
-
-        for &(n, p) in &[(10usize, 0.3f64), (50, 0.05), (126, 0.5), (20, 0.9)] {
-            let pmf = dense_pmf(n, p).expect("valid probability should produce a PMF");
-            assert_eq!(pmf.len(), n + 1);
-            for (k, &prob) in pmf.iter().enumerate() {
-                let expected = log_pmf_ref(n, k, p);
+    fn binomial_pmf_all_matches_independent_probability_tables() {
+        // Integer binomial coefficients and 65-digit Decimal powers for the
+        // exact binary inputs. Includes 100 names at 5% PD and all 2,001
+        // cells at each extreme probability. Keep the original absolute
+        // roundoff allowance for the recurrence and total mass separately.
+        let cases: Vec<(usize, f64, Vec<f64>)> = serde_json::from_str(include_str!(
+            "../../../tests/math/fixtures/binomial_pmf.json"
+        ))
+        .expect("independent binomial tables");
+        assert_eq!(cases.len(), 8);
+        for (n, p, reference) in cases {
+            let actual = dense_pmf(n, p).expect("valid binomial input");
+            assert_eq!(actual.len(), reference.len());
+            assert_eq!(actual.len(), n + 1);
+            for (k, (probability, expected)) in actual.iter().zip(reference).enumerate() {
                 assert!(
-                    (prob - expected).abs() < 1e-10,
-                    "n={n}, k={k}, p={p}: recurrence {prob} vs log-factorial {expected}"
+                    (probability - expected).abs() < 1e-10,
+                    "n={n}, p={p}, k={k}"
                 );
             }
-            let total: f64 = pmf.iter().sum();
-            assert!((total - 1.0).abs() < 1e-9, "n={n}, p={p}: pmf sum={total}");
+            assert!((neumaier_sum(actual).unwrap() - 1.0).abs() < 1e-10);
         }
     }
 
     #[test]
     fn binomial_pmf_all_large_n_keeps_probability_mass() {
         let pmf = dense_pmf(2_000, 0.5).expect("valid probability should produce a PMF");
-        let sum: f64 = pmf.iter().sum();
-        let mode = pmf[1_000];
-
-        assert!(
-            (sum - 1.0).abs() < 1e-10,
-            "large-n PMF must sum to 1, got {sum}"
-        );
-        assert!(
-            mode > 0.0,
-            "mode probability should be positive for n=2000, p=0.5"
-        );
-    }
-
-    #[test]
-    fn binomial_pmf_matches_independent_distribution_at_extreme_probabilities() {
-        for (n, p) in [(2_000usize, 0.001_f64), (2_000, 0.5), (2_000, 0.999)] {
-            let values = dense_pmf(n, p).expect("valid probability");
-            assert!((values.iter().sum::<f64>() - 1.0).abs() < 1e-10);
-            let log_p = p.ln();
-            let log_1mp = (-p).ln_1p();
-            let log_n_fact = libm::lgamma((n + 1) as f64);
-            for (k, actual) in values.into_iter().enumerate() {
-                let log_pmf =
-                    log_n_fact - libm::lgamma((k + 1) as f64) - libm::lgamma((n - k + 1) as f64)
-                        + (k as f64) * log_p
-                        + ((n - k) as f64) * log_1mp;
-                let expected = log_pmf.exp();
-                assert!(
-                    (actual - expected).abs() < 1e-10,
-                    "n={n}, p={p}, k={k}: actual={actual}, expected={expected}"
-                );
-            }
-        }
+        // Integer central binomial coefficient at p=1/2.
+        assert!((pmf[1_000] - 0.017_839_011_145_854_32).abs() < 1e-14);
+        assert!((neumaier_sum(pmf).unwrap() - 1.0).abs() < 1e-10);
     }
 
     #[test]
@@ -314,17 +263,15 @@ mod tests {
         assert_eq!(scratch, vec![0.25, 0.75]);
     }
 
-    // Chi-Squared Distribution Tests
-
     #[test]
     fn binomial_recurrence_preserves_modes_and_representable_tails() {
-        assert_eq!(binomial_mode(2, 1.0 / 3.0), 0);
+        assert_eq!(binomial_mode(2, 0.333_333_333_333_333_3), 0);
         assert_eq!(binomial_mode(9, 0.3), 2);
         assert_eq!(binomial_mode(3, 0.5), 2);
         for (n, p, cell, bits) in [
             (1, f64::from_bits(1), 1, 1),
             (2, f64::from_bits(1), 1, 2),
-            (1_000, 2.0_f64.powi(-276), 4, 39),
+            (1_000, 8.236092143148846e-84, 4, 39),
         ] {
             assert_eq!(dense_pmf(n, p).unwrap()[cell].to_bits(), bits);
         }
@@ -346,7 +293,8 @@ mod tests {
         }
         binomial_pmf_all_into(&mut scratch, 1_000_000, 0.5).unwrap();
         assert_eq!(scratch.len(), 1_000_001);
-        assert!(scratch[500_000] > 0.0);
+        // 60-digit log-factorial expansion for the central cell.
+        assert!((scratch[500_000] - 0.000_797_884_361_331_750_1).abs() < 1e-14);
         assert!(
             (crate::math::summation::neumaier_sum(scratch).unwrap() - 1.0).abs()
                 <= 8.0 * f64::EPSILON

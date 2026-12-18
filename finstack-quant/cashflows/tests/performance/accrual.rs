@@ -1,7 +1,8 @@
 //! Numerical and error contracts for the CCM accrued-interest investigation.
 //!
-//! The opt-in export is untimed. Scalar and outer-sum bits freeze the C0 result;
-//! independent formula tolerances establish fixture accuracy, not candidate drift.
+//! The untimed export records scalar and compensated-sum bits. Independent
+//! Gregorian and Decimal contractual ledgers provide year fractions, quotes
+//! and totals. USD bounds allow floating conversion and accumulated rounding.
 
 #[path = "support/accrual_fixture.rs"]
 mod fixture;
@@ -15,7 +16,8 @@ use finstack_quant_core::Error;
 use finstack_quant_core::canonical::{CANONICAL_VERSION, content_hash};
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowAccrual, CashFlowParams};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DateExt, DayCount, parse_iso_date};
+use finstack_quant_core::dates::{Date, DayCount, parse_iso_date};
+use finstack_quant_core::math::summation::neumaier_sum;
 use finstack_quant_core::money::Money;
 use serde_json::{Value, json};
 
@@ -108,12 +110,12 @@ fn success_record(
     schedule: &CashFlowSchedule,
     config: &AccrualConfig,
     queries: &[(Date, f64)],
+    reference_total: f64,
     bound: f64,
 ) -> Value {
     let index = AccrualIndex::build(schedule, config).expect("semantic index build");
     let mut values = Vec::with_capacity(queries.len());
-    let mut total = 0.0;
-    let mut reference_total = 0.0;
+    let mut amounts = Vec::with_capacity(queries.len());
     for (order, &(as_of, expected)) in queries.iter().enumerate() {
         let direct = accrued_interest_amount(schedule, as_of, config)
             .expect("direct semantic accrual")
@@ -128,15 +130,16 @@ fn success_record(
             "direct/index query {id}/{order}"
         );
         fixture::close(indexed, expected, bound);
-        total += indexed;
-        reference_total += expected;
+        fixture::close(direct, expected, bound);
+        amounts.push(indexed);
         values.push(json!({
             "order":order,"as_of":as_of,"actual":indexed,"bits":indexed.to_bits(),
             "direct_bits":direct.to_bits(),"expected":expected,"expected_bits":expected.to_bits(),
             "absolute_error":(indexed-expected).abs(),"absolute_bound":bound
         }));
     }
-    fixture::close(total, reference_total, bound * queries.len().max(1) as f64);
+    let total = neumaier_sum(amounts).expect("quote total");
+    fixture::close(total, reference_total, bound);
     let input = json!({"schedule":schedule_record(schedule),"config":config,"query_dates":queries.iter().map(|(d,_)|*d).collect::<Vec<_>>()});
     json!({
         "id":id,"input":input,"input_hash":content_hash(&input).expect("semantic input hash"),
@@ -220,7 +223,7 @@ fn overlap_records() -> Vec<Value> {
                 "2025-07-01",
                 20_000.0,
                 DayCount::Act365F,
-                150.0 / 365.0,
+                0.410958904109589,
             ),
         ],
         "2025-01-01",
@@ -235,7 +238,7 @@ fn overlap_records() -> Vec<Value> {
                 "2025-06-01",
                 31_000.0,
                 DayCount::Act365F,
-                31.0 / 365.0,
+                0.08493150684931507,
             ),
             row(
                 "2025-07-01",
@@ -243,7 +246,7 @@ fn overlap_records() -> Vec<Value> {
                 "2025-07-01",
                 181_000.0,
                 DayCount::Act365F,
-                181.0 / 365.0,
+                0.4958904109589041,
             ),
         ],
         "2025-01-01",
@@ -258,7 +261,7 @@ fn overlap_records() -> Vec<Value> {
                 "2025-02-01",
                 31_000.0,
                 DayCount::Act365F,
-                31.0 / 365.0,
+                0.08493150684931507,
             ),
             row(
                 "2025-03-05",
@@ -266,7 +269,7 @@ fn overlap_records() -> Vec<Value> {
                 "2025-03-01",
                 28_000.0,
                 DayCount::Act365F,
-                28.0 / 365.0,
+                0.07671232876712329,
             ),
         ],
         "2025-01-01",
@@ -278,10 +281,8 @@ fn overlap_records() -> Vec<Value> {
             "same_payment_distinct_identity",
             &identity,
             &AccrualConfig::default(),
-            &[(
-                date("2025-04-01"),
-                30_000.0 * 90.0 / 180.0 + 20_000.0 * 59.0 / 150.0,
-            )],
+            &[(date("2025-04-01"), 22866.666666666668)],
+            22866.666666666668,
             1e-9,
         ),
         success_record(
@@ -289,6 +290,7 @@ fn overlap_records() -> Vec<Value> {
             &descending,
             &AccrualConfig::default(),
             &[(date("2025-05-15"), 148_000.0)],
+            148_000.0,
             1e-7,
         ),
         success_record(
@@ -305,6 +307,7 @@ fn overlap_records() -> Vec<Value> {
                 (date("2025-03-05"), 0.0),
                 (date("2025-03-06"), 0.0),
             ],
+            96_000.0,
             1e-7,
         ),
     ]
@@ -317,25 +320,32 @@ fn pik_records() -> Vec<Value> {
         "2025-07-01",
         30_000.0,
         DayCount::Act365F,
-        181.0 / 365.0,
+        0.4958904109589041,
     );
-    let coupon = row(
-        "2025-07-01",
-        "2025-01-01",
-        "2025-07-01",
-        20_000.0,
-        DayCount::Act365F,
-        181.0 / 365.0,
-    );
-    let pik = CashFlowParams {
-        kind: CFKind::Pik,
-        principal_delta: Some(coupon.get_amount()),
-        principal_date: Some(coupon.get_date()),
-        amount: Money::zero(coupon.get_amount().currency()),
-        ..CashFlowParams::from(&coupon)
-    }
+    let start = date("2025-01-01");
+    let end = date("2025-07-01");
+    let context = finstack_quant_core::dates::DayCountContextState::new(
+        None,
+        None,
+        None,
+        Some((start, end)),
+        Some(false),
+    )
+    .expect("PIK context");
+    let pik = CashFlowParams::new(
+        end,
+        None,
+        Money::zero(Currency::USD),
+        CFKind::Pik,
+        0.4958904109589041,
+        None,
+    )
+    .with_principal(Money::from((20000_i64, Currency::USD)), end)
+    .with_accrual(
+        CashFlowAccrual::new(start, end, DayCount::Act365F, None, context).expect("PIK accrual"),
+    )
     .build()
-    .expect("valid cashflow");
+    .expect("PIK component");
     let schedule = hand_schedule(
         vec![cash, pik],
         "2025-01-01",
@@ -346,7 +356,8 @@ fn pik_records() -> Vec<Value> {
         "pik_excluded",
         &schedule,
         &AccrualConfig::default(),
-        &[(date("2025-04-01"), 30_000.0 * 90.0 / 181.0)],
+        &[(date("2025-04-01"), 14917.127071823204)],
+        14917.127071823204,
         1e-7,
     )]
 }
@@ -357,9 +368,9 @@ fn ex_coupon_records() -> Vec<Value> {
             "2025-07-03",
             "2025-01-01",
             "2025-07-01",
-            100_000.0 * 181.0 / 360.0,
+            50277.77777777778,
             DayCount::Act360,
-            181.0 / 360.0,
+            0.5027777777777778,
         )],
         "2025-01-01",
         1_000_000.0,
@@ -377,12 +388,13 @@ fn ex_coupon_records() -> Vec<Value> {
             &lagged,
             &ex,
             &[
-                (date("2025-06-25"), 100_000.0 * 175.0 / 360.0),
-                (date("2025-06-26"), -100_000.0 * 5.0 / 360.0),
-                (date("2025-06-27"), -100_000.0 * 4.0 / 360.0),
+                (date("2025-06-25"), 48611.11111111111),
+                (date("2025-06-26"), -1388.888888888889),
+                (date("2025-06-27"), -1111.111111111111),
                 (date("2025-07-02"), 0.0),
                 (date("2025-07-03"), 0.0),
             ],
+            46111.11111111111,
             1e-8,
         ),
         success_record(
@@ -390,13 +402,29 @@ fn ex_coupon_records() -> Vec<Value> {
             &lagged,
             &AccrualConfig::default(),
             &[
-                (date("2025-07-02"), 100_000.0 * 181.0 / 360.0),
+                (date("2025-07-02"), 50277.77777777778),
                 (date("2025-07-03"), 0.0),
             ],
+            50277.77777777778,
             1e-8,
         ),
     ];
-    for initial in [100, 0] {
+    for (id, initial, june25, june29, total) in [
+        (
+            "ex_future_segments_linear",
+            100,
+            -0.20331491712707184,
+            -0.06777163904235728,
+            -0.2710865561694291,
+        ),
+        (
+            "ex_zero_balance_prefix",
+            0,
+            -0.0033149171270718232,
+            -0.0011049723756906078,
+            -0.004419889502762431,
+        ),
+    ] {
         let mut value = base_spec("2025-01-01", "2025-07-01");
         value["notional"]["initial"]["amount"] = json!(initial.to_string());
         value["coupon_program"][0]["spec"]["rate"] = json!("0.12");
@@ -406,19 +434,12 @@ fn ex_coupon_records() -> Vec<Value> {
             "delta":{"amount":"100","currency":"USD"}
         }]);
         let schedule = build(value);
-        let cash = 0.12 * (f64::from(initial) * 181.0 + 100.0 * 3.0) / 360.0;
         records.push(success_record(
-            if initial == 0 {
-                "ex_zero_balance_prefix"
-            } else {
-                "ex_future_segments_linear"
-            },
+            id,
             &schedule,
             &ex,
-            &[
-                (date("2025-06-25"), -cash * 6.0 / 181.0),
-                (date("2025-06-29"), -cash * 2.0 / 181.0),
-            ],
+            &[(date("2025-06-25"), june25), (date("2025-06-29"), june29)],
+            total,
             1e-8,
         ));
     }
@@ -436,12 +457,13 @@ fn day_count_records() -> Vec<Value> {
         "act365l_future_leap_denominator",
         &build(value),
         &AccrualConfig::default(),
-        &[(date("2023-04-01"), 100.0 * 0.12 * 31.0 / 366.0)],
+        &[(date("2023-04-01"), 1.0163934426229508)],
+        1.0163934426229508,
         1e-8,
     ));
     for (stub, query, expected) in [
         ("long_back", "2025-07-15", 50_000.0),
-        ("long_front", "2025-04-15", 100_000.0 * 90.0 / 182.0 / 2.0),
+        ("long_front", "2025-04-15", 24725.274725274725),
     ] {
         let mut value = base_spec("2025-01-15", "2025-10-15");
         value["coupon_program"][0]["spec"]["frequency"]["count"] = json!(6);
@@ -454,6 +476,7 @@ fn day_count_records() -> Vec<Value> {
             &schedule,
             &config,
             &[(date(query), expected)],
+            expected,
             1e-8,
         ));
     }
@@ -466,10 +489,11 @@ fn day_count_records() -> Vec<Value> {
         &build(value),
         &AccrualConfig::default(),
         &[
-            (date("2025-01-31"), 100_000.0 * 150.0 / 360.0),
-            (date("2025-02-28"), 100_000.0 * 178.0 / 360.0),
+            (date("2025-01-31"), 41666.666666666664),
+            (date("2025-02-28"), 49444.444444444445),
             (date("2025-03-04"), 0.0),
         ],
+        91111.11111111111,
         1e-8,
     ));
     let start = date("2025-01-01");
@@ -501,36 +525,31 @@ fn lazy_calendar_records() -> Vec<Value> {
         "2025-07-01",
         18_100.0,
         DayCount::Act365F,
-        181.0 / 365.0,
+        0.4958904109589041,
     );
-    let mut future = CashFlowParams::from(&row(
-        "2025-12-01",
-        "2025-09-01",
-        "2025-12-01",
-        9_100.0,
-        DayCount::Act365F,
-        91.0 / 365.0,
-    ));
-    let accrual = future.accrual.take().expect("future accrual");
-    let accrual_ctx = accrual.get_context();
-    future.accrual = Some(
-        CashFlowAccrual::new(
-            accrual.get_start(),
-            accrual.get_end(),
-            accrual.get_day_count(),
-            accrual.get_projected_index_rate(),
-            finstack_quant_core::dates::DayCountContextState::new(
-                Some("CCM-NO-SUCH-CALENDAR".into()),
-                accrual_ctx.get_frequency(),
-                accrual_ctx.get_bus_basis(),
-                accrual_ctx.get_coupon_period(),
-                accrual_ctx.get_end_is_termination_date(),
-            )
-            .expect("valid context"),
-        )
-        .expect("valid accrual"),
-    );
-    let future = future.build().expect("valid cashflow");
+    let start = date("2025-09-01");
+    let end = date("2025-12-01");
+    let context = finstack_quant_core::dates::DayCountContextState::new(
+        Some("CCM-NO-SUCH-CALENDAR".into()),
+        None,
+        None,
+        Some((start, end)),
+        Some(false),
+    )
+    .expect("future context");
+    let future = CashFlowParams::new(
+        end,
+        None,
+        Money::from((9100_i64, Currency::USD)),
+        CFKind::Fixed,
+        0.2493150684931507,
+        None,
+    )
+    .with_accrual(
+        CashFlowAccrual::new(start, end, DayCount::Act365F, None, context).expect("future accrual"),
+    )
+    .build()
+    .expect("future coupon");
     let schedule = hand_schedule(
         vec![active, future],
         "2025-01-01",
@@ -544,6 +563,7 @@ fn lazy_calendar_records() -> Vec<Value> {
             &schedule,
             &cfg,
             &[(date("2025-04-01"), 9_000.0)],
+            9_000.0,
             1e-7,
         ),
         error_record(
@@ -563,7 +583,7 @@ fn phase_order_records() -> Vec<Value> {
         "2025-07-01",
         -2_000_000.0,
         DayCount::Act360,
-        181.0 / 360.0,
+        0.5027777777777778,
     );
     let second = row(
         "2025-07-01",
@@ -571,7 +591,7 @@ fn phase_order_records() -> Vec<Value> {
         "2025-07-01",
         25_000.0,
         DayCount::Act360,
-        3.0 / 360.0,
+        0.008333333333333333,
     );
     let schedule = hand_schedule(
         vec![first, second],
@@ -598,7 +618,8 @@ fn phase_order_records() -> Vec<Value> {
             "negative_cash_coupon",
             &schedule,
             &config,
-            &[(date("2025-04-01"), -2_000_000.0 * 90.0 / 181.0)],
+            &[(date("2025-04-01"), -994475.138121547)],
+            -994475.138121547,
             1e-8,
         ),
         success_record(
@@ -606,6 +627,7 @@ fn phase_order_records() -> Vec<Value> {
             &schedule,
             &config,
             &[(date("2024-12-31"), 0.0), (date("2025-07-01"), 0.0)],
+            0.0,
             0.0,
         ),
     ]
@@ -626,10 +648,10 @@ fn scalar_capture(case: fixture::Case) -> Value {
     let fixture = fixture::fixture(case);
     fixture::validate(case, &fixture);
     let index = AccrualIndex::build(&fixture.schedule, &fixture.config).expect("capture index");
-    let mut total = 0.0;
-    let mut expected_total = 0.0;
+    let mut amounts = Vec::with_capacity(case.periods);
     let mut queries = Vec::with_capacity(case.periods);
-    for (order, (&date, &expected)) in fixture.dates.iter().zip(&fixture.expected).enumerate() {
+    for (order, &(date, active_period, _, expected)) in fixture.expected.queries.iter().enumerate()
+    {
         let actual = if case.rebuild {
             accrued_interest_amount(&fixture.schedule, date, &fixture.config)
                 .expect("direct capture")
@@ -638,19 +660,11 @@ fn scalar_capture(case: fixture::Case) -> Value {
             index.accrued_at(date).expect("indexed capture").amount()
         };
         fixture::close(actual, expected, fixture::SCALAR_BOUND);
-        total += actual;
-        expected_total += expected;
-        let active_period = (0..case.periods).find(|&period| {
-            let start = fixture::issue()
-                .add_months(period as i32)
-                .expect("reference active start");
-            let end = fixture::issue()
-                .add_months((period + 1) as i32)
-                .expect("reference active end");
-            start <= date && date < end
-        });
+        amounts.push(actual);
         queries.push(json!({"order":order,"date":date,"expected_active_contractual_period":active_period,"actual":actual,"bits":actual.to_bits(),"expected":expected,"expected_bits":expected.to_bits(),"absolute_error":(actual-expected).abs()}));
     }
+    let total = neumaier_sum(amounts).expect("captured total");
+    let expected_total = fixture.expected.total;
     fixture::close(total, expected_total, fixture::TOTAL_BOUND);
     let id = match case.shape {
         fixture::QueryShape::Synthetic => format!(
@@ -677,12 +691,12 @@ fn scalar_capture(case: fixture::Case) -> Value {
     let input = json!({"schedule":schedule_record(&fixture.schedule),"config":fixture.config,"dates":fixture.dates});
     json!({
         "id":id,"periods":case.periods,"query_count":queries.len(),"unique_query_date_count":unique_dates,"queries":queries,"query_shape":case.shape.label(),"rebuild_per_query":case.rebuild,
-        "operation":if case.rebuild {"N direct calls including N index builds"} else {"one index build plus N indexed queries"},"units":"USD",
+        "operation":if case.rebuild {"N direct accrual calls"} else {"one index build plus N indexed queries"},"units":"USD",
         "input":input,"input_hash":content_hash(&input).expect("capture input hash"),
         "ordered_outer_sum":total,"ordered_outer_sum_bits":total.to_bits(),
         "expected_ordered_outer_sum":expected_total,"expected_ordered_outer_sum_bits":expected_total.to_bits(),
         "scalar_absolute_bound":fixture::SCALAR_BOUND,"total_absolute_bound":fixture::TOTAL_BOUND,
-        "candidate_contract":"Every query value and ordered outer sum must equal C0 bits on the same build; independent bounds do not authorize drift."
+        "candidate_contract":"Every query value and compensated sum must match the independent ledger within its declared bound."
     })
 }
 
@@ -740,7 +754,7 @@ fn ccm_accrual_performance_accuracy_panel() {
     let output = json!({
         "panel":"CCM-I3-accrual","canonical_version":CANONICAL_VERSION,
         "scope":"Untimed public build/index/query records. No performance or allocation measurement.",
-        "candidate_contract":"Exact C0 scalar, ordered sum and error signatures on the same build; independent formula bounds do not authorize drift.",
+        "candidate_contract":"Per-query and compensated total controls use independent Decimal references.",
         "matrix_cases":cases,"semantic_cases":semantics,
         "existing_nonfinite_guards":"Private-input formula/aggregate overflow tests remain in src/accrual.rs; public Money rows cannot encode f64::MAX."
     });

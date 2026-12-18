@@ -25,19 +25,16 @@ fn build_flat_forward_curve(rate: f64, base_date: Date, curve_id: &str) -> Forwa
 }
 
 fn build_flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::from_zero_rates(
+        curve_id,
+        base_date,
+        &[(0.0, rate), (1.0, rate), (5.0, rate), (10.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap()
 }
 
 fn build_flat_vol_surface(vol: f64, _base_date: Date, vol_surface_id: &str) -> VolSurface {
@@ -464,7 +461,7 @@ fn test_caplet_delta() {
 }
 
 #[test]
-fn compounded_sofr_delta_matches_parallel_forward_finite_difference() {
+fn compounded_sofr_delta_matches_daily_rate_reference() {
     let as_of = date!(2024 - 12 - 02);
     let mut caplet = CapFloor::new(finstack_quant_valuations_rates::cap_floor::CapFloorParams {
         id: "SOFR-DELTA".into(),
@@ -495,51 +492,29 @@ fn compounded_sofr_delta_matches_parallel_forward_finite_difference() {
         finstack_quant_core::market_data::surfaces::VolQuoteType::Normal,
     )
     .expect("valid quote convention");
-    let forward = |shift: f64| {
-        ForwardCurve::from_zero_rates(
-            "USD-SOFR-OIS",
-            as_of,
-            &[
-                (0.0, 0.03 + shift),
-                (0.2, 0.04 + shift),
-                (0.5, 0.055 + shift),
-                (1.0, 0.06 + shift),
-            ],
-            finstack_quant_core::math::Compounding::Continuous,
-            DayCount::Act360,
-            finstack_quant_core::math::interp::InterpStyle::LogLinear,
-            finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
-        )
-        .expect("forward")
-    };
-    let market = |shift: f64| {
-        MarketContext::new()
-            .insert(discount.clone())
-            .expect("insert market curve")
-            .insert(forward(shift))
-            .expect("insert market curve")
-            .insert_surface(surface.clone())
-    };
-    let base_market = market(0.0);
-    let analytic = caplet
-        .price_with_metrics(
-            &base_market,
-            as_of,
-            &[MetricId::Delta],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
+    let forward = ForwardCurve::from_zero_rates(
+        "USD-SOFR-OIS",
+        as_of,
+        &[(0.0, 0.03), (0.2, 0.04), (0.5, 0.055), (1.0, 0.06)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::LogLinear,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .expect("forward");
+    let market = MarketContext::new()
+        .insert(discount)
+        .unwrap()
+        .insert(forward)
+        .unwrap()
+        .insert_surface(surface);
+    let delta = caplet
+        .price_with_metrics(&market, as_of, &[MetricId::Delta], Default::default())
         .expect("delta")
         .measures["delta"];
-    let h = 1.0e-5;
-    let up = caplet.value(&market(h), as_of).expect("up price").amount();
-    let down = caplet
-        .value(&market(-h), as_of)
-        .expect("down price")
-        .amount();
-    let finite_difference = (up - down) / (2.0 * h);
 
-    assert!(
-        (analytic - finite_difference).abs() <= 1.0e-3 * finite_difference.abs().max(1.0),
-        "compounded delta {analytic} should match pricing finite difference {finite_difference}"
-    );
+    // Offline QuantLib 1.43 Bachelier on the daily compounded coupon with
+    // March 31 cutoff and April 4 payment. Parallel daily rate moves of
+    // 0.1 and 0.01 bp agree within USD 0.01 per unit decimal rate.
+    assert!((delta - 249_859.681_254_565_63).abs() < 0.01, "{delta}");
 }

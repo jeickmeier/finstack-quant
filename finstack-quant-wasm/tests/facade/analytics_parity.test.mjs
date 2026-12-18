@@ -3,11 +3,9 @@
  * that mirror Python `from_arrays`, `from_returns_arrays`, `to_json` and
  * `from_json` (parity slice P3).
  *
- * Expected values come from
- * `finstack-quant-py/tests/data/analytics_wasm_parity.json`, which holds the
- * Python outputs for the same inputs and is asserted by
- * `finstack-quant-py/tests/test_analytics_wasm_parity.py`, so each case is a
- * cross-host golden: both hosts call the same Rust entry point.
+ * The shared file verifies cross-host representation. Independent NumPy
+ * controls use sample standard deviations of decimal returns, 252 trading
+ * periods, zero cash and arithmetic means. Relative 1e-12 permits rounding.
  *
  * Requires the wasm-pack web build: npm run build (mise run wasm-build).
  */
@@ -48,6 +46,9 @@ const pricePanel = () =>
 test('Performance constructor matches the shared Python price golden', () => {
   const panel = pricePanel();
   const sharpe = Array.from(panel.sharpe(0));
+  assert.equal(sharpe.length, 2);
+  close(sharpe[0], 13.747646837007904, 1e-12, 'A Sharpe');
+  close(sharpe[1], 12.540601335427256, 1e-12, 'B Sharpe');
   sharpe.forEach((value, index) => close(value, PRICES.sharpe[index], 1e-12, `sharpe[${index}]`));
   assert.equal('fromArrays' in Performance, false);
   assert.throws(
@@ -74,6 +75,9 @@ test('a return panel matches the shared Python return golden', () => {
     frequency: 'daily',
   });
   const volatility = Array.from(panel.volatility(true));
+  assert.equal(volatility.length, 2);
+  close(volatility[0], 0.1652271164185831, 1e-12, 'A volatility');
+  close(volatility[1], 0.168, 1e-12, 'B volatility');
   volatility.forEach((value, index) =>
     close(value, returns.volatility[index], 1e-12, `volatility[${index}]`)
   );

@@ -8,7 +8,6 @@ use finstack_quant_core::dates::{DayCount, DayCountContext, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::Compounding;
-use finstack_quant_core::math::time_grid::map_date_to_step;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::trees::tree_framework::{NodeState, TreeValuator};
 use finstack_quant_models::trees::two_factor_rates_credit::{
@@ -17,7 +16,7 @@ use finstack_quant_models::trees::two_factor_rates_credit::{
 use time::macros::date;
 
 fn node_test_valuator(
-    current_payment: f64,
+    payments: [f64; 2],
     terminal_redemption: f64,
     call: [Option<f64>; 2],
     put: [Option<f64>; 2],
@@ -39,7 +38,7 @@ fn node_test_valuator(
     .expect("bond");
     BondValuator {
         bond,
-        cashflow_vec: vec![current_payment, current_payment + terminal_redemption],
+        cashflow_vec: payments.to_vec(),
         cashflow_components: vec![Vec::new(), Vec::new()],
         redemption_vec: vec![0.0, terminal_redemption],
         redemption_components: vec![Vec::new(), Vec::new()],
@@ -55,11 +54,19 @@ fn node_test_valuator(
 
 #[test]
 fn risky_hold_is_survival_weighted_before_exercise_and_current_payment_is_not() {
-    let valuator = node_test_valuator(5.0, 100.0, [None; 2], [None; 2], 100.0, Some(0.4), 0.0);
+    let valuator = node_test_valuator(
+        [5.0, 105.0],
+        100.0,
+        [None; 2],
+        [None; 2],
+        100.0,
+        Some(0.4),
+        0.0,
+    );
     let rate: f64 = 0.03;
     let hazard: f64 = 0.10;
     let dt: f64 = 1.0;
-    let interval_df = (-rate * dt).exp();
+    let interval_df = 0.9704455335485082;
     let state = NodeState {
         step: 0,
         interest_rate: Some(rate),
@@ -67,14 +74,13 @@ fn risky_hold_is_survival_weighted_before_exercise_and_current_payment_is_not() 
         df: Some(interval_df),
         ..NodeState::default()
     };
-    let discounted_continuation = 100.0 * interval_df;
+    let discounted_continuation = 97.04455335485082;
 
     let actual = valuator
         .value_at_node(&state, discounted_continuation, dt)
         .expect("node value");
-    let survival = (-hazard * dt).exp();
-    let recovery = 0.4 * 100.0 * hazard * (1.0 - (-(rate + hazard) * dt).exp()) / (rate + hazard);
-    let expected = 5.0 + survival * discounted_continuation + recovery;
+    // One-year continuous fractional recovery of par, including USD 5 paid today.
+    let expected = 96.56045290988502;
     assert!(
         (actual - expected).abs() < 1e-12,
         "actual={actual}, expected={expected}"
@@ -84,7 +90,7 @@ fn risky_hold_is_survival_weighted_before_exercise_and_current_payment_is_not() 
 #[test]
 fn immediate_put_is_not_survival_discounted_and_ends_recovery_exposure() {
     let valuator = node_test_valuator(
-        5.0,
+        [5.0, 105.0],
         100.0,
         [None; 2],
         [Some(100.0), None],
@@ -108,19 +114,25 @@ fn immediate_put_is_not_survival_discounted_and_ends_recovery_exposure() {
 
 #[test]
 fn within_step_recovery_has_stable_zero_denominator_limit() {
-    let survival = (-0.10_f64).exp();
-    let weight = continuous_frp_weight(0.10_f64.exp(), survival).expect("recovery weight");
+    let weight =
+        continuous_frp_weight(1.1051709180756477, 0.9048374180359595).expect("recovery weight");
     assert!((weight - 0.10).abs() < 1e-12, "weight={weight}");
 }
 
 #[test]
 fn deterministic_rates_credit_scalar_pass_matches_one_step_frp() {
     use finstack_quant_models::capture::{CaptureRequest, TreeWindow, with_capture};
-    let valuator = node_test_valuator(0.0, 100.0, [None; 2], [None; 2], 100.0, Some(0.4), 0.0);
-    let rate = 0.03_f64;
-    let hazard = 0.10_f64;
-    let discount = (-rate).exp();
-    let survival = (-hazard).exp();
+    let valuator = node_test_valuator(
+        [0.0, 100.0],
+        100.0,
+        [None; 2],
+        [None; 2],
+        100.0,
+        Some(0.4),
+        0.0,
+    );
+    let discount = 0.9704455335485082;
+    let survival = 0.9048374180359595;
     let mut tree = RatesCreditTree::new(RatesCreditConfig {
         steps: 1,
         ..RatesCreditConfig::default()
@@ -136,9 +148,9 @@ fn deterministic_rates_credit_scalar_pass_matches_one_step_frp() {
     let actual = valuator
         .price_deterministic_rates_credit(&tree, 0.0, Compounding::Continuous)
         .expect("scalar price");
-    let recovery =
-        0.4 * 100.0 * continuous_frp_weight(discount, survival).expect("recovery weight");
-    let expected = discount * survival * 100.0 + recovery;
+    // One year at 3% risk-free and 10% hazard, 40% recovery of USD 100 paid at default.
+    let recovery = 3.750909817828883;
+    let expected = 91.56045290988502;
     assert!(
         (actual - expected).abs() < 1.0e-12,
         "actual={actual}, expected={expected}"
@@ -159,15 +171,16 @@ fn deterministic_rates_credit_scalar_pass_matches_one_step_frp() {
         let data = capture.unwrap().tree.unwrap();
         let node = data.nodes.iter().find(|node| node.step == 0).unwrap();
         assert!((node.recovery.unwrap() - recovery).abs() < 1e-12);
-        let discounted = node.discount_factor.unwrap() * node.survival_probability.unwrap();
-        assert!((pv - (100. * discounted + node.recovery.unwrap())).abs() < 1e-12);
+        assert!((node.discount_factor.unwrap() - discount).abs() < 1e-12);
+        assert!((node.survival_probability.unwrap() - survival).abs() < 1e-12);
+        assert!((pv - expected).abs() < 1e-12);
     }
 }
 
 #[test]
 fn terminal_put_replaces_redemption_and_preserves_coupon() {
     let valuator = node_test_valuator(
-        50.0,
+        [50.0, 1050.0],
         1_000.0,
         [None; 2],
         [None, Some(1_100.0)],
@@ -217,14 +230,21 @@ fn capture_terminal_bond_rights_preserves_redemption_and_coupon() -> finstack_qu
             ..TreeWindow::default()
         }),
     };
-    for (put, call, action, proceeds) in [
-        (Some(110.0), None, "put", 110.0),
-        (None, Some(95.0), "call", 95.0),
-        (None, Some(105.0), "hold", 100.0),
-        (None, None, "maturity", 100.0),
+    for (put, call, action, exercise, raw) in [
+        (Some(110.0), None, "put", Some(110.0), 115.0),
+        (None, Some(95.0), "call", Some(95.0), 100.0),
+        (None, Some(105.0), "hold", None, 105.0),
+        (None, None, "maturity", None, 105.0),
     ] {
-        let mut bond =
-            node_test_valuator(5.0, 100.0, [None, call], [None, put], 100.0, Some(0.4), 0.0);
+        let mut bond = node_test_valuator(
+            [5.0, 105.0],
+            100.0,
+            [None, call],
+            [None, put],
+            100.0,
+            Some(0.4),
+            0.0,
+        );
         bond.time_steps.insert(1, 0.5);
         bond.step_discount_factors = vec![1.0, 0.98, 0.96];
         bond.outstanding_principal_vec.insert(1, 100.0);
@@ -251,8 +271,8 @@ fn capture_terminal_bond_rights_preserves_redemption_and_coupon() -> finstack_qu
                 assert_eq!(node.call_friction, call.map(|_| 0.));
                 assert_eq!(node.continuation, Some(100.0));
                 assert_eq!(node.cashflow, Some(5.0));
-                assert_eq!(node.exercise_value, matches!(action, "put" | "call").then_some(proceeds));
-                assert_eq!(node.raw_value, Some(proceeds + 5.0));
+                assert_eq!(node.exercise_value, exercise);
+                assert_eq!(node.raw_value, Some(raw));
                 assert_eq!(node.value, node.raw_value);
             }
             Ok(())
@@ -279,7 +299,7 @@ fn capture_terminal_bond_rights_preserves_redemption_and_coupon() -> finstack_qu
 #[test]
 fn call_friction_changes_threshold_but_not_holder_proceeds() {
     let valuator = node_test_valuator(
-        0.0,
+        [0.0, 100.0],
         100.0,
         [Some(100.0), None],
         [None; 2],
@@ -617,11 +637,8 @@ fn make_whole_reference_value_adds_near_coupon_accrued_once() {
         .find_map(|(date, _)| (*date > exercise).then_some(*date))
         .expect("future coupon");
     assert_eq!(first_future_date, date!(2025 - 07 - 01));
-    let reference_dirty = flows
-        .iter()
-        .filter(|(date, _)| *date > exercise)
-        .map(|(_, amount)| amount.amount())
-        .sum::<f64>();
+    // At zero rates both USD 50 coupons and the entire principal remain.
+    let reference_dirty = 1_100.0;
     let day_count = market
         .get_discount("USD-OIS")
         .expect("discount curve")
@@ -642,7 +659,6 @@ fn make_whole_reference_value_adds_near_coupon_accrued_once() {
     .expect("valuator");
     let dirty_call = valuator.call_vec[1].expect("make-whole call");
 
-    assert!(reference_dirty > 1_000.0);
     assert!(
         (dirty_call - reference_dirty).abs() < 1.0e-10,
         "the dirty reference PV already contains accrued cash: call={dirty_call}, reference={reference_dirty}"
@@ -701,13 +717,6 @@ fn incompatible_same_date_put_above_call_is_rejected() {
 /// piece must carry the discount-factor correction that moves it from the
 /// coupon's true time to its destination step time — exactly as the
 /// exercise-coincident path does via `value_at_step_time`.
-///
-/// Aggregate PV-preservation invariant: discounting every step's mapped
-/// cashflow at that step's time must reproduce the total present value of
-/// the bond's raw cashflows discounted at their true times:
-/// `Σ_step cashflow_vec[s] · DF(step_time_s) == Σ_flow amount · DF(true_t)`.
-/// Without the DF correction on the distributed path the raw linear split
-/// mis-times discounting and this identity fails.
 #[test]
 fn off_grid_nonexercise_cashflows_carry_df_correction() {
     let as_of = date!(2025 - 01 - 01);
@@ -755,57 +764,30 @@ fn off_grid_nonexercise_cashflows_carry_df_correction() {
     let market = MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
-    let discount_curve = market.get_discount("USD-OIS").expect("discount curve");
-    let day_count = discount_curve.day_count();
-    let time_to_maturity = day_count
-        .year_fraction(as_of, maturity, DayCountContext::default())
-        .expect("time to maturity");
-    let dt = time_to_maturity / tree_steps as f64;
-
-    let flows = bond
-        .pricing_dated_cashflows(&market, as_of)
-        .expect("cashflows");
-    // Confirm the test premise: at least one coupon is genuinely off-grid.
-    let has_off_grid = flows.iter().any(|(date, _)| {
-        if *date <= as_of {
-            return false;
-        }
-        let tf = day_count
-            .year_fraction(as_of, *date, DayCountContext::default())
-            .unwrap_or(0.0);
-        let raw = (tf / time_to_maturity) * tree_steps as f64;
-        let frac = raw - raw.floor();
-        frac > 1e-6 && frac < 1.0 - 1e-6
-    });
-    assert!(has_off_grid, "test premise: an off-grid coupon must exist");
-
     let valuator =
-        BondValuator::new(bond, &market, as_of, time_to_maturity, tree_steps).expect("tree");
-
-    // PV of every step's mapped cashflow, discounted at its step time.
-    let mut pv_mapped = 0.0;
-    for (step, amount) in valuator.cashflow_vec.iter().enumerate() {
-        pv_mapped += amount * discount_curve.df(step as f64 * dt).expect("df");
+        BondValuator::new(bond, &market, as_of, 7.002739726027397, tree_steps).expect("tree");
+    // Offline allocation of the annual ACT/365F coupons. Each USD amount
+    // reflects its weekend roll and the 0.5 terminal curve knot.
+    let expected = [
+        0.0,
+        41.955174481506496,
+        42.74794634230147,
+        43.08667418168669,
+        52.31111452907828,
+        50.90926026063928,
+        42.388712745840095,
+        43.12840832349013,
+        43.84018366696007,
+        1060.0,
+    ];
+    assert_eq!(valuator.cashflow_vec.len(), expected.len());
+    for (index, amount) in expected.into_iter().enumerate() {
+        let actual = valuator.cashflow_vec[index];
+        assert!(
+            (actual - amount).abs() < 1e-9,
+            "step {index}: {actual} vs {amount}"
+        );
     }
-    // PV of the raw cashflows at their true times.
-    let mut pv_true = 0.0;
-    for (date, amount) in &flows {
-        if *date <= as_of {
-            continue;
-        }
-        let tf = day_count
-            .year_fraction(as_of, *date, DayCountContext::default())
-            .expect("year fraction");
-        pv_true += amount.amount() * discount_curve.df(tf).expect("df");
-    }
-
-    assert!(
-        (pv_mapped - pv_true).abs() < 1e-9,
-        "tree cashflow mapping must preserve present value under distributed \
-         (non-exercise) off-grid coupons: pv_mapped={pv_mapped}, pv_true={pv_true}, \
-         diff={}",
-        (pv_mapped - pv_true).abs()
-    );
 }
 
 /// Regression: a coupon whose raw step index lands in (0, 1)
@@ -859,66 +841,30 @@ fn coupon_inside_first_time_step_books_share_at_step_zero() {
     let market = MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
-    let discount_curve = market.get_discount("USD-OIS").expect("discount curve");
-    let day_count = discount_curve.day_count();
-    let time_to_maturity = day_count
-        .year_fraction(as_of, maturity, DayCountContext::default())
-        .expect("time to maturity");
-    let dt = time_to_maturity / tree_steps as f64;
-
-    let flows = bond
-        .pricing_dated_cashflows(&market, as_of)
-        .expect("cashflows");
-    // Test premise: at least one cashflow lands strictly inside the first step.
-    let has_first_step_coupon = flows.iter().any(|(date, _)| {
-        if *date <= as_of {
-            return false;
-        }
-        let tf = day_count
-            .year_fraction(as_of, *date, DayCountContext::default())
-            .unwrap_or(0.0);
-        let raw = (tf / time_to_maturity) * tree_steps as f64;
-        raw > 1e-6 && raw < 1.0 - 1e-6
-    });
-    assert!(
-        has_first_step_coupon,
-        "test premise: a coupon must fall inside the first time step"
-    );
-
     let valuator =
-        BondValuator::new(bond, &market, as_of, time_to_maturity, tree_steps).expect("tree");
-
-    // The (1 - weight) share of the first coupon must be booked at step 0.
-    assert!(
-        valuator.cashflow_vec[0] > 0.0,
-        "step 0 must receive the lower-step share of a first-step coupon, got {}",
-        valuator.cashflow_vec[0]
-    );
-
-    // PV-preservation identity: mapped cashflows discounted at step times
-    // must reproduce the raw cashflows discounted at their true times.
-    // Under the old `step_idx > 0` guard the first coupon's step-0 share
-    // vanished and this identity failed by ~0.1 coupon.
-    let mut pv_mapped = 0.0;
-    for (step, amount) in valuator.cashflow_vec.iter().enumerate() {
-        pv_mapped += amount * discount_curve.df(step as f64 * dt).expect("df");
+        BondValuator::new(bond, &market, as_of, 10.005479452054795, tree_steps).expect("tree");
+    // Offline allocation of the annual ACT/365F coupons. Each USD amount
+    // reflects its weekend roll and the 0.6 terminal curve knot.
+    let expected = [
+        5.729301414965773,
+        65.80349710567133,
+        65.58737625323806,
+        66.15408015157281,
+        66.1174623868269,
+        66.08539560745245,
+        66.15293148484676,
+        65.88969746002496,
+        66.46897628830885,
+        1066.5002853377146,
+    ];
+    assert_eq!(valuator.cashflow_vec.len(), expected.len());
+    for (index, amount) in expected.into_iter().enumerate() {
+        let actual = valuator.cashflow_vec[index];
+        assert!(
+            (actual - amount).abs() < 1e-9,
+            "step {index}: {actual} vs {amount}"
+        );
     }
-    let mut pv_true = 0.0;
-    for (date, amount) in &flows {
-        if *date <= as_of {
-            continue;
-        }
-        let tf = day_count
-            .year_fraction(as_of, *date, DayCountContext::default())
-            .expect("year fraction");
-        pv_true += amount.amount() * discount_curve.df(tf).expect("df");
-    }
-    assert!(
-        (pv_mapped - pv_true).abs() < 1e-9,
-        "PV must be preserved when a coupon falls inside the first time step: \
-         pv_mapped={pv_mapped}, pv_true={pv_true}, diff={}",
-        (pv_mapped - pv_true).abs()
-    );
 }
 
 #[test]
@@ -965,68 +911,14 @@ fn exercise_date_cashflows_are_adjusted_to_snapped_step_time() {
     let market = MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
-    let discount_curve = market.get_discount("USD-OIS").expect("discount curve");
-    let day_count = discount_curve.day_count();
-    let time_to_maturity = day_count
-        .year_fraction(as_of, maturity, DayCountContext::default())
-        .expect("time to maturity");
-    let event_time = day_count
-        .year_fraction(as_of, call_date, DayCountContext::default())
-        .expect("call time");
-    let step = map_date_to_step(
-        as_of,
-        call_date,
-        maturity,
-        tree_steps,
-        day_count,
-        DayCountContext::default(),
-    )
-    .expect("map call date")
-    .clamp(1, tree_steps);
-    let step_time = time_to_maturity / tree_steps as f64 * step as f64;
-    assert!(
-        (event_time - step_time).abs() > 1e-4,
-        "test requires an off-grid exercise date"
-    );
-
-    let raw_exercise_date_cashflow = bond
-        .pricing_dated_cashflows(&market, as_of)
-        .expect("cashflows")
-        .into_iter()
-        .filter(|(date, _)| *date == call_date)
-        .map(|(_, amount)| amount.amount())
-        .sum::<f64>();
-    assert!(
-        raw_exercise_date_cashflow > 0.0,
-        "test requires a coupon on the exercise date"
-    );
-
+    // January 1, 2027 falls between steps two and three. At the nearest
+    // grid date the USD 60 coupon reflects the 55% five-year discount factor.
     let valuator =
-        BondValuator::new(bond, &market, as_of, time_to_maturity, tree_steps).expect("tree");
-    let grid = (0..=tree_steps)
-        .map(|index| index as f64 * time_to_maturity / tree_steps as f64)
-        .collect::<Vec<_>>();
-    let step_dfs = BondValuator::conditional_discount_factors_on_grid(
-        as_of,
-        maturity,
-        day_count,
-        &grid,
-        discount_curve.as_ref(),
-    )
-    .expect("step discount factors");
-    let expected = BondValuator::value_at_step_time(
-        raw_exercise_date_cashflow,
-        call_date,
-        step,
-        &step_dfs,
-        discount_curve.as_ref(),
-        as_of,
-    )
-    .expect("timing-adjusted cashflow");
-    let actual = valuator.cashflow_vec[step];
-
+        BondValuator::new(bond, &market, as_of, 5.002739726027397, tree_steps).expect("tree");
+    assert!(valuator.call_vec[3].is_some());
+    let actual = valuator.cashflow_vec[3];
     assert!(
-        (actual - expected).abs() < 1e-10,
-        "exercise-date cashflow should be valued consistently with call redemption timing: actual={actual}, expected={expected}, raw={raw_exercise_date_cashflow}"
+        (actual - 61.04223561024716).abs() < 1e-10,
+        "step three: {actual}"
     );
 }

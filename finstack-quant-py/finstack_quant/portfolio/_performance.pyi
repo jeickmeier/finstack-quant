@@ -25,8 +25,8 @@ class LinkedReturn(_FactoryOnly):
     --------
     >>> from finstack_quant.portfolio import twrr_linked
     >>> result = twrr_linked([0.05, 0.03], horizon_years=1.0)
-    >>> (round(result.cumulative, 4), result.num_periods)
-    (0.0815, 2)
+    >>> abs(result.cumulative - 0.0815) < 1e-15, result.num_periods
+    (True, 2)
     """
 
     @property
@@ -254,11 +254,12 @@ def twrr_modified_dietz(period: TwrrPeriod) -> float:
     >>> from finstack_quant.portfolio import twrr_modified_dietz
     >>> twrr_modified_dietz({"beginning_market_value": 100.0, "ending_market_value": 110.0})
     0.1
-    >>> twrr_modified_dietz({
+    >>> value = twrr_modified_dietz({
     ...     "beginning_market_value": 100.0,
     ...     "ending_market_value": 110.0,
     ...     "cashflows": [{"amount": 5.0, "fraction_of_period_remaining": 0.5}],
-    ... }) == 5.0 / 102.5
+    ... })
+    >>> abs(value - 0.04878048780487805) < 1e-15
     True
     """
     ...
@@ -298,8 +299,8 @@ def twrr_linked(
     --------
     >>> from finstack_quant.portfolio import twrr_linked
     >>> result = twrr_linked([0.05, 0.03], horizon_years=1.0)
-    >>> round(result.cumulative, 4)
-    0.0815
+    >>> abs(result.cumulative - 0.0815) < 1e-12
+    True
     """
     ...
 
@@ -351,9 +352,10 @@ def mwr_xirr(
     --------
     >>> import datetime as dt
     >>> from finstack_quant.portfolio import mwr_xirr
-    >>> round(mwr_xirr([(dt.date(2025, 1, 1), -100.0), (dt.date(2026, 1, 1), 110.0)]), 6)
-    0.1
-    >>> round(mwr_xirr([{"date": "2025-01-01", "amount": -100.0}, {"date": "2026-01-01", "amount": 110.0}]), 6)
-    0.1
+    >>> abs(mwr_xirr([(dt.date(2025, 1, 1), -100.0), (dt.date(2026, 1, 1), 110.0)]) - 0.1) < 1e-10
+    True
+    >>> value = mwr_xirr([{"date": "2025-01-01", "amount": -100.0}, {"date": "2026-01-01", "amount": 110.0}])
+    >>> abs(value - 0.1) < 1e-10
+    True
     """
     ...

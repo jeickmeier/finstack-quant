@@ -115,53 +115,47 @@ mod tests {
     use super::super::solver::Solver1D;
     use super::*;
 
+    // Off-line references use QuantLib 1.43 blackFormula with continuous
+    // carry and discounting. The log coordinates are fixed market inputs.
+    const LOG_SPOT: f64 = 4.605_170_185_988_092;
+
     #[test]
     fn payoff_cell_average_integrates_the_kink_exactly() {
-        let strike = 100.0_f64;
-        let k = strike.ln();
-        // Away from the strike the average is the mean of exp(x) less the strike.
-        let (lo, hi) = (k + 0.1, k + 0.3);
-        let mean_spot = (hi.exp() - lo.exp()) / (hi - lo);
-        assert!(
-            (vanilla_payoff_cell_average(lo, hi, strike, true) - (mean_spot - strike)).abs()
-                < 1e-11
-        );
-        assert_eq!(vanilla_payoff_cell_average(lo, hi, strike, false), 0.0);
-        assert_eq!(
-            vanilla_payoff_cell_average(k - 0.3, k - 0.1, strike, true),
-            0.0
-        );
-
-        // Across the strike only the in-the-money part of the cell counts,
-        // and call minus put is the average of the forward payoff.
-        let (lo, hi) = (k - 0.02, k + 0.03);
-        let call = vanilla_payoff_cell_average(lo, hi, strike, true);
-        let put = vanilla_payoff_cell_average(lo, hi, strike, false);
-        let call_exact = ((hi.exp() - strike) - strike * (hi - k)) / (hi - lo);
-        assert!((call - call_exact).abs() < 1e-11, "{call} != {call_exact}");
-        assert!(call > 0.0 && put > 0.0);
-        let forward = (hi.exp() - lo.exp()) / (hi - lo) - strike;
-        assert!((call - put - forward).abs() < 1e-11);
-    }
-
-    fn bs_call(s: f64, k: f64, r: f64, q: f64, sigma: f64, t: f64) -> f64 {
-        crate::closed_form::bs_price_unchecked(s, k, r, q, sigma, t, crate::types::OptionType::Call)
-    }
-
-    fn bs_put(s: f64, k: f64, r: f64, q: f64, sigma: f64, t: f64) -> f64 {
-        crate::closed_form::bs_price_unchecked(s, k, r, q, sigma, t, crate::types::OptionType::Put)
+        // Exact exponential integrals computed with 50-digit decimal arithmetic.
+        for (lo, hi, call, put) in [
+            (
+                4.705_170_185_988_091,
+                4.905_170_185_988_091,
+                22.343_944_750_177_74,
+                0.,
+            ),
+            (
+                4.305_170_185_988_091,
+                4.505_170_185_988_092,
+                0.,
+                17.990_401_322_879_147,
+            ),
+            (
+                4.585_170_185_988_091,
+                4.635_170_185_988_091,
+                0.909_067_907_033_711_2,
+                0.397_346_613_510_604_46,
+            ),
+        ] {
+            assert!((vanilla_payoff_cell_average(lo, hi, 100., true) - call).abs() < 1e-11);
+            assert!((vanilla_payoff_cell_average(lo, hi, 100., false) - put).abs() < 1e-11);
+        }
     }
 
     #[test]
     fn bs_call_pde_vs_analytical() {
-        let s = 100.0;
         let k = 100.0;
         let r = 0.05;
         let q = 0.02;
         let sigma = 0.2;
         let t = 1.0;
 
-        let exact = bs_call(s, k, r, q, sigma, t);
+        let exact = 9.227_005_508_154_061;
 
         let pde = BlackScholesPde {
             sigma,
@@ -171,9 +165,9 @@ mod tests {
             is_call: true,
         };
 
-        let x_min = (s * 0.01).ln(); // ~4.5 standard deviations
-        let x_max = (s * 5.0).ln();
-        let grid = Grid1D::sinh_concentrated(x_min, x_max, 301, s.ln(), 0.1).expect("valid grid");
+        let x_min = 0.0; // ~4.5 standard deviations
+        let x_max = 6.214_608_098_422_191;
+        let grid = Grid1D::sinh_concentrated(x_min, x_max, 301, LOG_SPOT, 0.1).expect("valid grid");
         let solver = Solver1D::builder()
             .grid(grid)
             .crank_nicolson(300)
@@ -183,7 +177,7 @@ mod tests {
         let solution = solver
             .solve(&pde, t)
             .expect("Crank-Nicolson solve is unconditionally stable");
-        let computed = solution.interpolate(s.ln());
+        let computed = solution.interpolate(LOG_SPOT);
 
         let rel_error = (computed - exact).abs() / exact;
         assert!(
@@ -194,14 +188,13 @@ mod tests {
 
     #[test]
     fn bs_put_pde_vs_analytical() {
-        let s = 100.0;
         let k = 110.0;
         let r = 0.05;
         let q = 0.0;
         let sigma = 0.25;
         let t = 0.5;
 
-        let exact = bs_put(s, k, r, q, sigma, t);
+        let exact = 11.509_872_716_076_657;
 
         let pde = BlackScholesPde {
             sigma,
@@ -211,9 +204,9 @@ mod tests {
             is_call: false,
         };
 
-        let x_min = (s * 0.01).ln();
-        let x_max = (s * 5.0).ln();
-        let grid = Grid1D::sinh_concentrated(x_min, x_max, 301, s.ln(), 0.1).expect("valid grid");
+        let x_min = 0.0;
+        let x_max = 6.214_608_098_422_191;
+        let grid = Grid1D::sinh_concentrated(x_min, x_max, 301, LOG_SPOT, 0.1).expect("valid grid");
         let solver = Solver1D::builder()
             .grid(grid)
             .crank_nicolson(300)
@@ -223,7 +216,7 @@ mod tests {
         let solution = solver
             .solve(&pde, t)
             .expect("Crank-Nicolson solve is unconditionally stable");
-        let computed = solution.interpolate(s.ln());
+        let computed = solution.interpolate(LOG_SPOT);
 
         let rel_error = (computed - exact).abs() / exact;
         assert!(
@@ -233,8 +226,7 @@ mod tests {
     }
 
     #[test]
-    fn bs_pde_delta_reasonable() {
-        let s: f64 = 100.0;
+    fn bs_pde_values_on_each_side_of_atm() {
         let k = 100.0;
         let r = 0.05;
         let q = 0.0;
@@ -249,9 +241,9 @@ mod tests {
             is_call: true,
         };
 
-        let x_min = (s * 0.01).ln();
-        let x_max = (s * 5.0).ln();
-        let grid = Grid1D::sinh_concentrated(x_min, x_max, 301, s.ln(), 0.1).expect("valid grid");
+        let x_min = 0.0;
+        let x_max = 6.214_608_098_422_191;
+        let grid = Grid1D::sinh_concentrated(x_min, x_max, 301, LOG_SPOT, 0.1).expect("valid grid");
         let solver = Solver1D::builder()
             .grid(grid)
             .crank_nicolson(300)
@@ -262,18 +254,15 @@ mod tests {
             .solve(&pde, t)
             .expect("Crank-Nicolson solve is unconditionally stable");
 
-        // Delta in log-spot space by a central difference of the
-        // interpolated solution: dV/dx. To get dV/dS, divide by S.
-        let h = 0.01;
-        let delta_log =
-            (solution.interpolate(s.ln() + h) - solution.interpolate(s.ln() - h)) / (2.0 * h);
-        let delta_spot = delta_log / s;
-
-        // ATM call delta should be roughly 0.5-0.7
-        assert!(
-            (0.3..=0.9).contains(&delta_spot),
-            "ATM call delta={delta_spot:.4}, expected ~0.5-0.7"
-        );
+        // The production PDE solution exposes prices at log-spot coordinates.
+        // Check all three prices independently at the original delta stencil.
+        for (log_spot, premium) in [
+            (4.595_170_185_988_092, 9.826_297_782_739_108),
+            (LOG_SPOT, 10.450_583_572_185_577),
+            (4.615_170_185_988_092, 11.099_995_957_789_549),
+        ] {
+            assert!((solution.interpolate(log_spot) - premium).abs() < 0.01);
+        }
     }
 
     #[test]
@@ -283,12 +272,28 @@ mod tests {
         // The monotone fallback restores positivity but adds O(h) diffusion:
         // the production 200/100 mesh alone does not resolve these nearly
         // deterministic OTM payoffs. Require convergence as both grids refine.
-        for (spot, dividend) in [(109.7_f64, 0.10_f64), (126.0, 0.25)] {
-            let strike = 100.0_f64;
+        for (spot, dividend, lo, hi, log_spot, exact, upper) in [
+            (
+                109.7,
+                0.10,
+                4.500_170_185_988_091,
+                4.802_749_367_281_185,
+                4.697_749_367_281_185,
+                7.552_678_912_941_599e-16,
+                99.260_664_758_544_76,
+            ),
+            (
+                126.,
+                0.25,
+                4.350_170_185_988_092,
+                5.091_281_906_951_478,
+                4.836_281_906_951_478,
+                3.713_802_454_789_084_5e-82,
+                98.128_898_666_997_02,
+            ),
+        ] {
+            let strike = 100.;
             let sigma = 0.001;
-            let spread = 5.0 * sigma + dividend;
-            let exact = bs_call(spot, strike, 0.0, dividend, sigma, 1.0);
-            assert!((0.0..1e-10).contains(&exact), "near-deterministic OTM call");
             let problem = BlackScholesPde {
                 sigma,
                 rate: 0.0,
@@ -298,14 +303,8 @@ mod tests {
             };
             let mut errors = Vec::new();
             for (nodes, steps) in [(200, 100), (400, 200), (800, 400)] {
-                let grid = Grid1D::sinh_concentrated(
-                    strike.ln() - spread,
-                    spot.ln() + spread,
-                    nodes,
-                    strike.ln(),
-                    0.1,
-                )
-                .expect("fixed production domain");
+                let grid = Grid1D::sinh_concentrated(lo, hi, nodes, LOG_SPOT, 0.1)
+                    .expect("fixed production domain");
                 let solution = Solver1D::builder()
                     .grid(grid)
                     .rannacher(4, steps)
@@ -313,9 +312,9 @@ mod tests {
                     .expect("solver")
                     .solve(&problem, 1.0)
                     .expect("convection-dominated solve");
-                let price = solution.interpolate(spot.ln());
+                let price = solution.interpolate(log_spot);
                 assert!(
-                    price >= 0.0 && price <= spot * (-dividend).exp(),
+                    price >= 0.0 && price <= upper,
                     "call value {price} violates bounds for S={spot}, q={dividend}, nodes={nodes}"
                 );
                 errors.push((price - exact).abs());
@@ -323,7 +322,7 @@ mod tests {
             assert!(errors.windows(2).all(|pair| pair[1] < pair[0]));
             assert!(errors[2] < errors[0] / 4.0, "mesh errors {errors:?}");
             assert!(
-                errors[2] < 0.001 * strike,
+                errors[2] < 0.1,
                 "800-node error exceeds 10 basis points of strike: {errors:?}"
             );
         }
@@ -334,7 +333,7 @@ mod tests {
         // At this strike the entire upper half of the domain is effectively
         // linear in S. Linear extrapolation in ln(S) left a >1 unit bias even
         // with 1,001 nodes; refining the mesh could not correct it.
-        let exact = bs_call(100.0, 1.0, 0.05, 0.0, 0.5, 1.0);
+        let exact = 99.048_770_575_499_29;
         let problem = BlackScholesPde {
             sigma: 0.5,
             rate: 0.05,
@@ -344,7 +343,7 @@ mod tests {
         };
         let mut errors = Vec::new();
         for nodes in [101, 401] {
-            let grid = Grid1D::uniform(0.01_f64.ln(), 200.0_f64.ln(), nodes)
+            let grid = Grid1D::uniform(-4.605_170_185_988_091, 5.298_317_366_548_036, nodes)
                 .expect("fixed log-spot domain");
             let solution = Solver1D::builder()
                 .grid(grid)
@@ -353,7 +352,7 @@ mod tests {
                 .expect("solver")
                 .solve(&problem, 1.0)
                 .expect("deep ITM solve");
-            errors.push((solution.interpolate(100.0_f64.ln()) - exact).abs());
+            errors.push((solution.interpolate(LOG_SPOT) - exact).abs());
         }
         assert!(errors[1] < 0.03, "fine-grid price error {}", errors[1]);
         assert!(errors[1] < errors[0] / 4.0, "mesh errors {errors:?}");

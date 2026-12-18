@@ -95,7 +95,6 @@ mod production_mortgage_audit {
         roll.front_settlement_date = Some(date!(2026 - 03 - 11));
         roll.back_settlement_date = Some(date!(2026 - 04 - 11));
         roll.repo_curve_id = Some("REPO".into());
-        let carry = crate::dollar_roll::carry::implied_financing_rate(&roll).expect("carry");
         let market = MarketContext::new()
             .insert(
                 DiscountCurve::builder("USD-OIS")
@@ -112,7 +111,7 @@ mod production_mortgage_audit {
                 DiscountCurve::builder("REPO")
                     .base_date(as_of)
                     .day_count(finstack_quant_core::dates::DayCount::Act360)
-                    .knots([(0.0, 1.0), (5.0, (-0.0375_f64 * 5.0).exp())])
+                    .knots([(0.0, 1.0), (5.0, 0.829_029_118_180_400_4)])
                     .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
                     .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
                     .build()
@@ -129,9 +128,9 @@ mod production_mortgage_audit {
         let actual = RollSpecialnessCalculator
             .calculate(&mut context)
             .expect("specialness");
-        let tau = 31.0 / 360.0;
-        let repo_rate = ((0.0375_f64 * tau).exp() - 1.0) / tau;
-        let expected = (repo_rate - carry.implied_rate) * 10000.0;
+        // 31-day financing rate -1.92974563294932% from the hand
+        // calculation in carry.rs and 3.75% continuous repo, in bp.
+        let expected = 568.580_684_291_235;
         assert!(
             (actual - expected).abs() < 1e-9,
             "{actual} versus {expected}"
@@ -153,12 +152,8 @@ mod production_mortgage_audit {
 #[cfg(test)]
 mod rate_risk_rebuild_tests {
     use crate::dollar_roll::DollarRoll;
-    use crate::dollar_roll::pricer::price_dollar_roll;
     use crate::tba::AgencyTba;
-    use crate::tba::pricer::{create_assumed_pool, price_tba};
-    use finstack_quant_cashflows::builder::PrepaymentModelSpec;
     use finstack_quant_core::dates::Date;
-    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_core::math::interp::InterpStyle;
@@ -173,7 +168,7 @@ mod rate_risk_rebuild_tests {
             .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(AS_OF)
-                    .knots([(0.0, 1.0), (40.0, (-0.04_f64 * 40.0).exp())])
+                    .knots([(0.0, 1.0), (40.0, 0.201_896_517_994_655_38)])
                     .interp(InterpStyle::LogLinear)
                     .day_count(finstack_quant_core::dates::DayCount::Act365F)
                     .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -181,22 +176,6 @@ mod rate_risk_rebuild_tests {
                     .expect("curve"),
             )
             .expect("insert market curve")
-    }
-
-    fn bumped(bp: f64) -> MarketContext {
-        market()
-            .bump([MarketBump::DiscountCurve {
-                id: "USD-OIS".into(),
-                spec: BumpSpec::parallel_bp(bp),
-            }])
-            .expect("bump")
-    }
-
-    fn psa(model: &PrepaymentModelSpec) -> f64 {
-        match model {
-            PrepaymentModelSpec::Psa { speed_multiplier } => *speed_multiplier,
-            _ => panic!("generic pools use a PSA model"),
-        }
     }
 
     fn dv01(instrument: &dyn Instrument) -> f64 {
@@ -226,47 +205,15 @@ mod rate_risk_rebuild_tests {
     fn tba_dv01_shifts_the_generic_pool_speed() {
         let mut tba = AgencyTba::example().expect("tba");
         tba.metric_pricing_overrides.bump_config.rate_bump_bp = Some(1.0);
-        let base_psa = psa(&create_assumed_pool(&tba).expect("pool").prepayment_spec);
-        let at = |bp: f64| {
-            let mut shifted = tba.clone();
-            shifted.prepayment_spec =
-                Some(PrepaymentModelSpec::psa(base_psa * 2f64.powf(-0.01 * bp)));
-            price_tba(&shifted, &bumped(bp), AS_OF)
-                .expect("price")
-                .amount()
-        };
-        let expected = (at(1.0) - at(-1.0)) / 2.0;
-        let static_dv01 = (price_tba(&tba, &bumped(1.0), AS_OF).expect("up").amount()
-            - price_tba(&tba, &bumped(-1.0), AS_OF)
-                .expect("down")
-                .amount())
-            / 2.0;
-        assert_prepayment_aware(dv01(&tba), expected, static_dv01);
+        // Offline annuity-ratio projection, SIFMA 11 Mar 2027, USD per bp.
+        assert_prepayment_aware(dv01(&tba), -7_867.849_580_597_132, -7_850.077_614_459_209);
     }
 
     #[test]
     fn dollar_roll_dv01_shifts_both_legs_pool_speed() {
         let mut roll = DollarRoll::example().expect("roll");
         roll.metric_pricing_overrides.bump_config.rate_bump_bp = Some(1.0);
-        let base_psa = psa(&create_assumed_pool(&roll.front_leg().expect("leg"))
-            .expect("pool")
-            .prepayment_spec);
-        let at = |bp: f64| {
-            let mut shifted = roll.clone();
-            shifted.prepayment_spec =
-                Some(PrepaymentModelSpec::psa(base_psa * 2f64.powf(-0.01 * bp)));
-            price_dollar_roll(&shifted, &bumped(bp), AS_OF)
-                .expect("price")
-                .amount()
-        };
-        let expected = (at(1.0) - at(-1.0)) / 2.0;
-        let static_dv01 = (price_dollar_roll(&roll, &bumped(1.0), AS_OF)
-            .expect("up")
-            .amount()
-            - price_dollar_roll(&roll, &bumped(-1.0), AS_OF)
-                .expect("down")
-                .amount())
-            / 2.0;
-        assert_prepayment_aware(dv01(&roll), expected, static_dv01);
+        // Same projection on SIFMA 12 Mar and 13 Apr 2026 settlement legs.
+        assert_prepayment_aware(dv01(&roll), 18.987_192_509_695_888, 18.883_881_416_171_79);
     }
 }

@@ -199,7 +199,7 @@ def test_icma_backward_only_month_roll_requires_reference_period(start: date, en
     with pytest.raises(ValueError, match="coupon_period"):
         DayCount.ACT_ACT_ISMA.year_fraction(start, end, ctx)
     reference = DayCountContext(frequency=Tenor.monthly(), coupon_period=(start, end))
-    assert DayCount.ACT_ACT_ISMA.year_fraction(start, end, reference) == pytest.approx(1 / 12, abs=1e-12)
+    assert DayCount.ACT_ACT_ISMA.year_fraction(start, end, reference) == pytest.approx(0.08333333333333333, abs=1e-12)
 
 
 def test_icma_reference_period_preserves_february_coupon_tenor() -> None:
@@ -379,7 +379,7 @@ class TestCoreTypesParity:
         assert hash(pos_zero) == hash(neg_zero)
 
     def test_rate_unit_views_and_admission(self) -> None:
-        assert Rate.from_bp(62.5).as_decimal == 62.5 / 10_000
+        assert Rate.from_bp(62.5).as_decimal == 0.00625
         assert Rate("62.5bp").as_bp == 62.5
         assert Rate("5").as_decimal == 5.0
         assert Rate("1e310bp").as_decimal == 1e306
@@ -408,7 +408,8 @@ class TestCoreTypesParity:
             sf.norm_pdf_with_params(0.0, 0.0, 5e-324)
         with pytest.raises(ValueError, match="finite positive"):
             sf.ln_gamma(-1.0)
-        assert sf.student_t_cdf(-1e200, 1.0) * 1e200 * math.pi == pytest.approx(1.0, rel=1e-12)
+        # Cauchy tail from the reciprocal arctangent, with no absolute floor.
+        assert sf.student_t_cdf(-1e200, 1.0) == pytest.approx(3.183098861837907e-201, rel=1e-12, abs=0)
 
     def test_student_t_invalid_degrees_of_freedom_raises(self) -> None:
         from finstack_quant.core.math import linalg, special_functions
@@ -444,22 +445,24 @@ class TestDayCountParity:
         """ACT/360: 182 calendar days / 360."""
         start, end = date(2024, 1, 1), date(2024, 7, 1)
         yf = DayCount.ACT_360.year_fraction(start, end)
-        assert yf == pytest.approx(182.0 / 360.0, abs=1e-10)
+        assert yf == pytest.approx(0.5055555555555555, abs=1e-10)
 
     def test_act365f_year_fraction(self) -> None:
         """ACT/365F: 182 calendar days / 365."""
         start, end = date(2024, 1, 1), date(2024, 7, 1)
         yf = DayCount.ACT_365F.year_fraction(start, end)
-        assert yf == pytest.approx(182.0 / 365.0, abs=1e-10)
+        assert yf == pytest.approx(0.4986301369863014, abs=1e-10)
 
     def test_act365l_partial_coupon_uses_next_coupon_year(self) -> None:
         start, query, end = date(2023, 10, 15), date(2023, 12, 15), date(2024, 4, 15)
         ctx = DayCountContext(frequency="6M", coupon_period=(start, end))
         accrued = DayCount.ACT_365L.year_fraction(start, query, ctx)
         remaining = DayCount.ACT_365L.year_fraction(query, end, ctx)
-        assert accrued == pytest.approx(61 / 366, abs=1e-14)
-        assert accrued + remaining == pytest.approx(0.5, abs=1e-14)
-        assert DayCount.ACT_365L.signed_year_fraction(query, start, ctx) == pytest.approx(-accrued, abs=1e-14)
+        assert accrued == pytest.approx(0.16666666666666666, abs=1e-14)
+        assert remaining == pytest.approx(0.3333333333333333, abs=1e-14)
+        assert DayCount.ACT_365L.signed_year_fraction(query, start, ctx) == pytest.approx(
+            -0.16666666666666666, abs=1e-14
+        )
         with pytest.raises(ValueError, match="coupon_period"):
             DayCount.ACT_365L.year_fraction(start, end)
         with pytest.raises(ValueError, match="coupon_period"):
@@ -474,13 +477,14 @@ class TestDayCountParity:
             DayCount.ACT_ACT_ISMA.year_fraction(start, end, first_ctx)
         first = DayCount.ACT_ACT_ISMA.year_fraction(start, feb, first_ctx)
         second = DayCount.ACT_ACT_ISMA.year_fraction(feb, end, second_ctx)
-        assert first + second == pytest.approx(0.125, abs=1e-14)
+        assert first == pytest.approx(0.08333333333333333, abs=1e-14)
+        assert second == pytest.approx(0.041666666666666664, abs=1e-14)
 
     def test_thirty360_year_fraction(self) -> None:
         """30/360: exactly 6 months = 0.5."""
         start, end = date(2024, 1, 15), date(2024, 7, 15)
         yf = DayCount.THIRTY_360.year_fraction(start, end)
-        assert yf == pytest.approx(180.0 / 360.0, abs=1e-10)
+        assert yf == pytest.approx(0.5, abs=1e-10)
 
     def test_thirty_e_360_isda_termination_context(self) -> None:
         start, end = date(2025, 1, 31), date(2025, 2, 28)
@@ -488,8 +492,8 @@ class TestDayCountParity:
         with pytest.raises(ValueError, match="end_is_termination_date"):
             DayCount.THIRTY_E_360_ISDA.year_fraction(start, end)
         terminal = DayCount.THIRTY_E_360_ISDA.year_fraction(start, end, DayCountContext(end_is_termination_date=True))
-        assert regular == pytest.approx(30.0 / 360.0)
-        assert terminal == pytest.approx(28.0 / 360.0)
+        assert regular == pytest.approx(0.08333333333333333)
+        assert terminal == pytest.approx(0.07777777777777778)
 
     def test_same_date_zero_fraction(self) -> None:
         """Year fraction is zero when start == end."""
@@ -506,8 +510,8 @@ class TestDayCountParity:
         assert DayCount.from_name("30_360_it") == DayCount.THIRTY_360_IT
         afb = DayCount.ACT_ACT_AFB.year_fraction(date(2024, 2, 1), date(2024, 3, 1))
         italian = DayCount.THIRTY_360_IT.year_fraction(date(2025, 1, 31), date(2025, 2, 28))
-        assert afb == pytest.approx(29.0 / 366.0, abs=1e-14)
-        assert italian == pytest.approx(30.0 / 360.0, abs=1e-14)
+        assert afb == pytest.approx(0.07923497267759563, abs=1e-14)
+        assert italian == pytest.approx(0.08333333333333333, abs=1e-14)
 
     def test_available_calendars_includes_new_exchange_ids(self) -> None:
         ids = available_calendars()
@@ -541,7 +545,7 @@ class TestFxConventionParity:
             FxPairConvention("USD", "USD", 0.0001)
         with pytest.raises(ValueError, match="pip size"):
             FxPairConvention("EUR", "USD", 0.0)
-        assert invert_fx_rate(1.10) == pytest.approx(1.0 / 1.10)
+        assert invert_fx_rate(1.10) == pytest.approx(0.9090909090909091)
 
 
 class TestPeriodParity:
@@ -645,11 +649,12 @@ class TestDiscountCurveParity:
         assert 0.89 < df < 0.96
 
     def test_zero_rate_consistency(self, curve: DiscountCurve) -> None:
-        """exp(-z * t) recovers the discount factor."""
+        """The 95% one-year knot implies a continuous 5.12932944% zero."""
         t = 1.0
         df = curve.df(t)
         z = curve.zero_rate(t, "continuous")
-        assert df == pytest.approx(math.exp(-z * t), abs=1e-8)
+        assert df == pytest.approx(0.95, abs=1e-10)
+        assert z == pytest.approx(0.05129329438755058, abs=1e-12)
 
     def test_df_at_time_zero(self, curve: DiscountCurve) -> None:
         """DF at t=0 is 1.0."""
@@ -690,8 +695,14 @@ class TestDiscountCurveParity:
     def test_flat_uses_continuous_compounding(self) -> None:
         curve = DiscountCurve.flat("USD-OIS", date(2024, 1, 1), 0.04, "act_365f")
 
-        for t in [0.0, 0.25, 1.0, 5.0, 30.0]:
-            assert curve.df(t) == pytest.approx(math.exp(-0.04 * t), abs=1e-12)
+        for t, expected in [
+            (0.0, 1.0),
+            (0.25, 0.9900498337491681),
+            (1.0, 0.9607894391523232),
+            (5.0, 0.8187307530779818),
+            (30.0, 0.30119421191220214),
+        ]:
+            assert curve.df(t) == pytest.approx(expected, abs=1e-12)
         assert curve.forward(2.0, 9.0) == pytest.approx(0.04, abs=1e-12)
 
     def test_negative_rate_curve_accepts_increasing_discount_factors(self) -> None:
@@ -733,7 +744,7 @@ class TestForwardCurveParity:
         options: dict[str, object] = {
             "id": "USD-SOFR",
             "base_date": date(2024, 1, 1),
-            "knots": [(1.0, math.exp(-0.045)), (5.0, math.exp(-0.25))],
+            "knots": [(1.0, 0.9559974818331), (5.0, 0.7788007830714049)],
             "interp": "log_linear",
             "extrapolation": "extend",
             "day_count": "act_360",
@@ -749,11 +760,11 @@ class TestForwardCurveParity:
         assert curve.base_date == date(2024, 1, 1)
         assert str(curve.index_tenor) == "3M"
         assert curve.knots == pytest.approx([0.0, 1.0, 5.0])
-        assert curve.factors == pytest.approx([1.0, math.exp(-0.045), math.exp(-0.25)])
+        assert curve.factors == pytest.approx([1.0, 0.9559974818331, 0.7788007830714049])
 
     def test_df_at_knot(self) -> None:
         """The projection factor at an exact knot matches input."""
-        assert self._curve().df(1.0) == pytest.approx(math.exp(-0.045), abs=1e-15)
+        assert self._curve().df(1.0) == pytest.approx(0.9559974818331, abs=1e-15)
 
     def test_constructor_rejects_incomplete_or_unknown_options(self) -> None:
         with pytest.raises(TypeError, match="base_date"):
@@ -769,10 +780,9 @@ class TestForwardCurveParity:
 
     def test_rate_between_uses_contractual_accrual(self) -> None:
         """Factors built from simple period rates reproduce those rates."""
-        t_3m = 91.0 / 360.0
-        t_6m = 183.0 / 360.0
-        p_3m = 1.0 / (1.0 + 0.04 * t_3m)
-        p_6m = p_3m / (1.0 + 0.045 * (t_6m - t_3m))
+        # ACT/360 simple deposits, 91 days at 4% then 92 days at 4.5%.
+        t_3m, t_6m = 0.25277777777777777, 0.5083333333333333
+        p_3m, p_6m = 0.9899901000989989, 0.9787346516055352
         curve = ForwardCurve(
             id="USD-SOFR",
             base_date=date(2024, 1, 1),
@@ -782,7 +792,7 @@ class TestForwardCurveParity:
             day_count="act_360",
         )
         assert curve.rate_between(0.0, t_3m, t_3m) == pytest.approx(0.04, abs=1e-14)
-        assert curve.rate_between(t_3m, t_6m, t_6m - t_3m) == pytest.approx(0.045, abs=1e-14)
+        assert curve.rate_between(t_3m, t_6m, 0.25555555555555554) == pytest.approx(0.045, abs=1e-14)
 
     def test_constructor_runtime_signature_matches_stub(self) -> None:
         assert str(signature(ForwardCurve)) == (
@@ -794,7 +804,7 @@ class TestForwardCurveParity:
         assert curve.calendar_id == "usny"
         # January 1 is a holiday, leaving Jan 2–5 as the four
         # business days before Monday, January 8.
-        assert curve.df("2024-01-08") == pytest.approx(curve.df(4.0 / 252.0), rel=1e-14)
+        assert curve.df("2024-01-08") == pytest.approx(0.9992859693270274, rel=1e-14)
         assert ForwardCurve.from_json(curve.to_json()).calendar_id == "usny"
         with pytest.raises(ValueError, match="requires a holiday calendar"):
             self._curve(day_count="bus_252")
@@ -806,8 +816,9 @@ class TestForwardCurveParity:
         curve = ForwardCurve.from_discount_curve("USD-SOFR-3M", discount, "3M")
         assert str(curve.index_tenor) == "3M"
         assert curve.day_count == discount.day_count
-        for t in (0.5, 2.0, 7.5):
-            assert curve.df(t) == discount.df(t)
+        for t, expected in [(0.5, 0.9801986733067553), (2.0, 0.9231163463866358), (7.5, 0.7408182206817179)]:
+            assert curve.df(t) == pytest.approx(expected, abs=1e-14)
+            assert discount.df(t) == pytest.approx(expected, abs=1e-14)
 
     def test_instantaneous_forward_of_flat_curve(self) -> None:
         curve = ForwardCurve.flat("USD-SOFR", date(2024, 1, 1), 0.04, "act_360")
@@ -834,13 +845,13 @@ class TestFxMatrixParity:
         eur, usd = Currency("EUR"), Currency("USD")
         fx.set_quotes([(eur, usd, 1.10)])
         result = fx.rate(usd, eur, date(2024, 1, 1), FxConversionPolicy.CASHFLOW_DATE)
-        assert result.rate == pytest.approx(1.0 / 1.10, abs=1e-8)
+        assert result.rate == pytest.approx(0.9090909090909091, abs=1e-8)
 
     def test_direct_matrix_does_not_infer_a_pivot(self) -> None:
         matrix = FxMatrix(None)
         matrix.set_quotes([("EUR", "USD", 1.1), ("GBP", "USD", 1.25)])
         as_of = date(2024, 1, 1)
-        assert matrix.rate("USD", "EUR", as_of, "cashflow_date").rate == pytest.approx(1 / 1.1)
+        assert matrix.rate("USD", "EUR", as_of, "cashflow_date").rate == pytest.approx(0.9090909090909091)
         with pytest.raises(KeyError):
             matrix.rate("EUR", "GBP", as_of, "cashflow_date")
 
@@ -858,7 +869,7 @@ class TestFxMatrixParity:
         fx.set_quotes([(eur, usd, 1.10)])
         fx.set_quotes([(gbp, usd, 1.25)])
         result = fx.rate(eur, gbp, date(2024, 1, 1), FxConversionPolicy.CASHFLOW_DATE)
-        assert result.rate == pytest.approx(1.10 / 1.25, abs=1e-10)
+        assert result.rate == pytest.approx(0.88, abs=1e-10)
         assert result.triangulated is True
 
     def test_zero_rate_raises(self) -> None:
@@ -885,7 +896,7 @@ class TestFxMatrixParity:
         result = fx.rate("EUR", "GBP", fixing_date, "cashflow_date")
         assert result.rate == pytest.approx(0.96)
         assert result.triangulated
-        assert fx.rate("GBP", "EUR", fixing_date, "cashflow_date").rate == pytest.approx(1 / 0.96)
+        assert fx.rate("GBP", "EUR", fixing_date, "cashflow_date").rate == pytest.approx(1.0416666666666667)
         assert fx.rate("GBP", "USD", fixing_date, "cashflow_date").rate == pytest.approx(1.25)
 
     def test_date_scoped_quote_does_not_shadow_other_dates(self) -> None:
@@ -1238,7 +1249,7 @@ class TestLinalgParity:
         lower = cholesky_decomposition([[4.0, 2.0], [2.0, 3.0]])
         assert lower[0][0] == pytest.approx(2.0)
         assert lower[1][0] == pytest.approx(1.0)
-        assert lower[1][1] == pytest.approx(math.sqrt(2.0))
+        assert lower[1][1] == pytest.approx(1.4142135623730951)
         assert lower[0][1] == pytest.approx(0.0)
 
     def test_cholesky_accepts_numpy_and_nested_list_identically(self) -> None:
@@ -1253,19 +1264,23 @@ class TestLinalgParity:
         from_array = linalg.cholesky_decomposition(array)
         assert np.allclose(from_list, from_array, atol=0.0, rtol=0.0)
 
-        b = [1.0, 2.0, 3.0]
-        assert linalg.cholesky_solve(from_list, b) == pytest.approx(linalg.cholesky_solve(from_array, b))
-        z = [1.0, -1.0, 0.5]
-        assert linalg.apply_lower_triangular(from_list, z) == pytest.approx(
-            linalg.apply_lower_triangular(from_array, z)
-        )
+        # Hand factorization has final row (0, 4/3, sqrt(65)/3).
+        # The exact solution for b = (1, 2, 3) is (31, 3, 42) / 130.
+        expected = [[2.0, 0.0, 0.0], [1.0, 3.0, 0.0], [0.0, 1.3333333333333333, 2.68741924943285]]
+        for lower in (from_list, from_array):
+            np.testing.assert_allclose(lower, expected, rtol=0.0, atol=1e-14)
+            assert linalg.cholesky_solve(lower, [1.0, 2.0, 3.0]) == pytest.approx(
+                [0.23846153846153847, 0.023076923076923078, 0.3230769230769231], abs=1e-14
+            )
+            assert linalg.apply_lower_triangular(lower, [1.0, -1.0, 0.5]) == pytest.approx(
+                [2.0, -2.0, 0.010376291383091609], abs=1e-14
+            )
 
-        # Non-float64 arrays fall back to element conversion like lists do.
+        # Non-float64 arrays take the element conversion path.
         int_array = np.asarray([[4, 2], [2, 3]], dtype=np.int64)
-        expected_2x2 = linalg.cholesky_decomposition([[4.0, 2.0], [2.0, 3.0]])
-        actual = linalg.cholesky_decomposition(int_array)
-        for row_actual, row_expected in zip(actual, expected_2x2, strict=False):
-            assert row_actual == pytest.approx(row_expected)
+        np.testing.assert_allclose(
+            linalg.cholesky_decomposition(int_array), [[2.0, 0.0], [1.0, 1.4142135623730951]], rtol=0.0, atol=1e-14
+        )
 
         with pytest.raises(ValueError, match="square"):
             linalg.cholesky_decomposition(np.zeros((2, 3)))
@@ -1299,8 +1314,11 @@ class TestScheduleParity:
         assert StubKind.SHORT_BACK is not None
 
 
-@pytest.mark.parametrize("rate", [0.0, 1e-18, 0.02, 10.0])
-def test_hazard_conditional_default_prob_survives_low_unconditional_survival(rate: float) -> None:
+# One-year flat intensity, conditional default probabilities in decimal units.
+@pytest.mark.parametrize(
+    ("rate", "expected"), [(0.0, 0.0), (1e-18, 1e-18), (0.02, 0.0198013266932447), (10.0, 0.9999546000702375)]
+)
+def test_hazard_conditional_default_prob_survives_low_unconditional_survival(rate: float, expected: float) -> None:
     curve = HazardCurve(
         "CONDITIONAL", "1900-01-01", [(100.0, 7.0), (101.0, rate)], recovery_rate=0.4, day_count="act_365f"
     )
@@ -1308,7 +1326,7 @@ def test_hazard_conditional_default_prob_survives_low_unconditional_survival(rat
     assert curve.sp(start) < 1e-12
     if rate == 10.0:
         assert curve.sp(start) == 0.0
-    assert curve.conditional_default_prob(start, "2026-01-01") == pytest.approx(-math.expm1(-rate), rel=1e-12, abs=0.0)
+    assert curve.conditional_default_prob(start, "2026-01-01") == pytest.approx(expected, rel=1e-12, abs=0.0)
     assert curve.conditional_default_prob(start, start) == 0.0
     with pytest.raises(ValueError, match="precedes HazardCurve base_date"):
         curve.conditional_default_prob("1899-01-01", "1900-01-01")
@@ -1584,7 +1602,7 @@ def test_dated_price_curve_preserves_signed_levels_on_leap_year_clock() -> None:
     )
     assert curve.price("2024-01-01") == -25.0
     assert curve.price("2025-01-01") == 10.0
-    assert curve.price(366.0 / 365.0) == 10.0
+    assert curve.price(1.0027397260273974) == 10.0
     with pytest.raises(ValueError, match="precedes base date"):
         PriceCurve.from_dates(
             "WTI",
@@ -1603,7 +1621,7 @@ def test_dated_hazard_and_inflation_use_the_native_act365f_clock() -> None:
     hazard = HazardCurve.from_dates(
         "ABC", "2024-01-01", [("2025-01-01", 0.02)], day_count="act_365f", recovery_rate=0.4
     )
-    assert hazard.knots == [366.0 / 365.0]
+    assert hazard.knots == [1.0027397260273974]
     assert hazard.hazard_rates == [0.02]
     with pytest.raises(ValueError, match="strictly positive"):
         HazardCurve.from_dates("ABC", "2024-01-01", [("2024-01-01", 0.02)], day_count="act_365f", recovery_rate=0.4)
@@ -1615,7 +1633,7 @@ def test_dated_hazard_and_inflation_use_the_native_act365f_clock() -> None:
         interp="log_linear",
         extrapolation="flat",
     )
-    assert inflation.cpi(366.0 / 365.0) == pytest.approx(306.0)
+    assert inflation.cpi(1.0027397260273974) == pytest.approx(306.0)
     assert inflation.cpi("2025-01-01") == pytest.approx(306.0)
 
 

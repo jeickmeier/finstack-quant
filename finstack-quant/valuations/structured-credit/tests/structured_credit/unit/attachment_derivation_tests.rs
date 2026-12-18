@@ -239,11 +239,10 @@ fn deal(tranches: TrancheStructure) -> StructuredCredit {
             closing_date: d(2024, 1, 1),
             maturity: maturity(),
             discount_curve_id: "USD-OIS".into(),
-            calendar_id: None,
+            calendar_id: Some("nyse".into()),
         },
     )
-    .expect("valid structured-credit dates")
-    .with_calendar_id("nyse");
+    .expect("valid structured-credit dates");
     deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.10);
     deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.03);
     deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 12);
@@ -251,14 +250,8 @@ fn deal(tranches: TrancheStructure) -> StructuredCredit {
 }
 
 fn market() -> MarketContext {
-    let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(d(2024, 1, 1))
-        .knots((0..=12).map(|i| (f64::from(i), (-0.05 * f64::from(i)).exp())))
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("curve");
+    let curve =
+        DiscountCurve::flat("USD-OIS", d(2024, 1, 1), 0.05, DayCount::Act365F).expect("curve");
     MarketContext::new()
         .insert(curve)
         .expect("insert market curve")
@@ -290,12 +283,19 @@ fn derived_structure_prices_like_the_declared_one() {
     ])
     .expect("declared");
     let derived_structure = TrancheStructure::new(vec![
-        note("E", TrancheSeniority::Equity, 10_000_000.0, 0.0),
-        note("B", TrancheSeniority::Mezzanine, 30_000_000.0, 0.07),
         note("A", TrancheSeniority::Senior, 60_000_000.0, 0.05),
+        note("B", TrancheSeniority::Mezzanine, 30_000_000.0, 0.07),
+        note("E", TrancheSeniority::Equity, 10_000_000.0, 0.0),
     ])
     .expect("derived");
-    assert_eq!(points(&declared_structure), points(&derived_structure));
+    assert_eq!(
+        points(&derived_structure),
+        [
+            ("A".to_string(), 40.0, 100.0),
+            ("B".to_string(), 10.0, 40.0),
+            ("E".to_string(), 0.0, 10.0),
+        ]
+    );
 
     let as_of = d(2024, 1, 1);
     let market = market();
@@ -332,15 +332,113 @@ fn derived_structure_prices_like_the_declared_one() {
     let derived_result = derived_deal
         .price_stochastic_with_mode(&market, as_of, mode, None)
         .expect("price");
-    for (left, right) in declared_result
-        .tranche_results
-        .iter()
-        .zip(&derived_result.tranche_results)
-    {
-        assert_eq!(left.tranche_id, right.tranche_id);
+    for (result, ids) in [
+        (&declared_result, ["E", "B", "A"]),
+        (&derived_result, ["A", "B", "E"]),
+    ] {
+        assert_eq!(
+            result
+                .tranche_results
+                .iter()
+                .map(|t| t.tranche_id.as_str())
+                .collect::<Vec<_>>(),
+            ids
+        );
+    }
+    for left in &declared_result.tranche_results {
+        let right = derived_result
+            .tranche_results
+            .iter()
+            .find(|t| t.tranche_id == left.tranche_id)
+            .expect("matching tranche");
         assert_eq!(left.attach_pct, right.attach_pct);
         assert_eq!(left.detach_pct, right.detach_pct);
         assert_eq!(left.npv, right.npv);
     }
     assert_eq!(declared_result.npv, derived_result.npv);
+}
+
+/// The continuity rule works to 1e-9 percentage points. A senior note that
+/// attaches 1e-7 points above the equity detachment (inside the retired 1e-6
+/// tolerance, outside the current 1e-9) leaves a gap and is rejected; the same
+/// note attaching at exactly 40 is accepted. Balances of 40m and 60m match the
+/// declared thicknesses, so only the continuity rule separates the two cases.
+#[test]
+fn continuity_rule_rejects_a_gap_of_one_ten_millionth_of_a_point() {
+    let error = TrancheStructure::new(vec![
+        declared(
+            "A",
+            40.000_000_1,
+            100.0,
+            TrancheSeniority::Senior,
+            60_000_000.0,
+            0.05,
+        ),
+        declared("E", 0.0, 40.0, TrancheSeniority::Equity, 40_000_000.0, 0.0),
+    ])
+    .expect_err("a 1e-7 point gap is discontinuous");
+    assert!(
+        matches!(error, finstack_quant_core::Error::Validation(_)),
+        "{error:?}"
+    );
+    assert!(error.to_string().contains("does not continue"), "{error}");
+
+    let structure = TrancheStructure::new(vec![
+        declared(
+            "A",
+            40.0,
+            100.0,
+            TrancheSeniority::Senior,
+            60_000_000.0,
+            0.05,
+        ),
+        declared("E", 0.0, 40.0, TrancheSeniority::Equity, 40_000_000.0, 0.0),
+    ])
+    .expect("exactly contiguous structure");
+    assert_eq!(
+        points(&structure),
+        vec![("A".to_string(), 40.0, 100.0), ("E".to_string(), 0.0, 40.0)]
+    );
+}
+
+#[test]
+fn senior_first_validation_rejects_gaps_and_overlaps_at_construction_and_pricing() {
+    for attachment in [39.9, 40.1] {
+        let error = TrancheStructure::new(vec![
+            declared(
+                "A",
+                attachment,
+                100.0,
+                TrancheSeniority::Senior,
+                60_000_000.0,
+                0.05,
+            ),
+            declared("E", 0.0, 40.0, TrancheSeniority::Equity, 40_000_000.0, 0.0),
+        ])
+        .expect_err("discontinuous structure");
+        assert!(error.to_string().contains("does not continue"), "{error}");
+
+        let structure = TrancheStructure::new(vec![
+            note("A", TrancheSeniority::Senior, 60_000_000.0, 0.05),
+            note("E", TrancheSeniority::Equity, 40_000_000.0, 0.0),
+        ])
+        .expect("valid structure");
+        let mut changed = deal(structure);
+        changed
+            .enable_stochastic(finstack_quant_models::credit::pool::PoolGranularity::PerName)
+            .expect("stochastic");
+        changed.tranches.tranches[0].attach_pct = Some(attachment);
+        let error = changed
+            .price_stochastic_with_mode(
+                &market(),
+                d(2024, 1, 1),
+                StructuredCreditPricingMode::MonteCarlo {
+                    num_paths: 8,
+                    antithetic: true,
+                },
+                None,
+            )
+            .expect_err("recheck edited structure");
+        assert!(error.to_string().contains("does not continue"), "{error}");
+    }
 }

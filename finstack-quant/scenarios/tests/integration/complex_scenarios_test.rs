@@ -114,7 +114,9 @@ fn test_fx_equity_curve_combo() {
     );
 
     let curve = market.get_discount("USD_SOFR").unwrap();
-    assert!(curve.df(1.0).unwrap() < 0.98, "Curve should be shocked");
+    // Continuous 75 bp increase at each pillar.
+    assert!((curve.df(1.0).unwrap() - 0.9726774937227556).abs() < 1e-12);
+    assert!((curve.df(5.0).unwrap() - 0.8668749759487396).abs() < 1e-12);
 }
 
 #[test]
@@ -225,7 +227,7 @@ fn test_statements_rate_bindings_curve() {
     let first_rate = rate.values.as_ref().unwrap().values().next().unwrap();
     match first_rate {
         AmountOrScalar::Scalar(s) => {
-            let expected = -(0.98_f64.ln()) + 0.01;
+            let expected = 0.030202707317519466;
             assert!(
                 (s - expected).abs() < 1e-12,
                 "Rate should be updated from shocked curve: expected {expected}, got {s}",
@@ -285,7 +287,7 @@ fn test_time_roll_with_market_shocks() {
 
     // Date rolled. 2025-01-01 + 1M is Saturday 2025-02-01, so the BusinessDays
     // mode carries the target to Monday 2025-02-03 (33 days).
-    let expected_date = base_date + time::Duration::days(33);
+    let expected_date = time::macros::date!(2025 - 02 - 03);
     assert_eq!(ctx.as_of, expected_date);
 
     // Price shocked
@@ -358,7 +360,7 @@ fn test_conflicting_operations_last_wins() {
     // Original DF(1Y) = 0.98. Parallel bumps shift continuously-compounded
     // zeros by exactly the requested size and compose additively, so two
     // sequential shocks of +25bp and +50bp are exactly a +75bp shift.
-    let expected_df = 0.98 * (-0.0075_f64 * 1.0).exp();
+    let expected_df = 0.9726774937227556;
     assert!(
         (df - expected_df).abs() < 1e-12,
         "Expected DF ≈ {:.6} after sequential +25bp and +50bp shocks, got {:.6}",

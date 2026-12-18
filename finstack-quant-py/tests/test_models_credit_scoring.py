@@ -65,7 +65,11 @@ def test_scoring_result_round_trips_and_exports() -> None:
 def test_master_scale_maps_scoring_results_with_implied_pd() -> None:
     scale = pd.MasterScale.default_calibration()
     probit = scoring.zmijewski_score(scoring.ZmijewskiInput(**ZMIJEWSKI))
-    assert scale.map_score(probit).grade == scale.map_pd(probit.implied_pd).grade
+    # Zmijewski three-factor probit and NormalDist CDF, in the 2-7% PD band.
+    assert probit.score == pytest.approx(-1.71615, abs=1e-12)
+    assert probit.implied_pd == pytest.approx(0.04306729592152075, abs=1e-12)
+    assert scale.map_score(probit).grade == "B"
+    assert scale.map_pd(0.04306729592152075).grade == "B"
     with pytest.raises(ValueError, match="implied PD"):
         scale.map_score(scoring.altman_z_score(scoring.AltmanZScoreInput(**ALTMAN_Z)))
 
@@ -74,7 +78,10 @@ def test_credit_score_report_grades_on_the_default_master_scale() -> None:
     report = scoring.credit_score_report({"model": "zmijewski_score", "input": ZMIJEWSKI})
     direct = scoring.zmijewski_score(scoring.ZmijewskiInput(**ZMIJEWSKI))
     assert report.result == direct
-    assert report.grade == pd.MasterScale.default_calibration().map_score(direct)
+    assert report.result.score == pytest.approx(-1.71615, abs=1e-12)
+    assert report.result.implied_pd == pytest.approx(0.04306729592152075, abs=1e-12)
+    assert report.grade.grade == "B"
+    assert report.grade.central_pd == 0.04
     assert scoring.CreditScoreReport.from_json(report.to_json()) == report
 
     altman = scoring.credit_score_report({"model": "altman_z_score", "input": ALTMAN_Z})

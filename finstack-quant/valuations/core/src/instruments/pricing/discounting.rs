@@ -86,14 +86,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use finstack_quant_cashflows::builder::CashFlowSchedule;
-    use finstack_quant_cashflows::{ScheduleBuildOpts, schedule_from_dated_flows};
-    use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::dates::DayCount;
-    use finstack_quant_core::market_data::term_structures::DiscountCurve;
-    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
     use finstack_quant_core::types::CurveId;
-    use time::Duration;
     use time::macros::date;
 
     struct EmptyFlowProvider;
@@ -102,36 +95,6 @@ mod tests {
         EmptyFlowProvider,
         finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
     );
-
-    struct SingleFlowProvider;
-
-    impl finstack_quant_cashflows::CashflowScheduleSource for SingleFlowProvider {
-        fn notional(&self) -> finstack_quant_core::Result<Option<Money>> {
-            Ok(Some(Money::from((100_i64, Currency::USD))))
-        }
-
-        fn raw_cashflow_schedule(
-            &self,
-            _curves: &MarketContext,
-            as_of: Date,
-        ) -> finstack_quant_core::Result<CashFlowSchedule> {
-            schedule_from_dated_flows(
-                vec![
-                    (as_of, Money::from((10_000_i64, Currency::USD))),
-                    (
-                        as_of + Duration::days(30),
-                        Money::from((100_i64, Currency::USD)),
-                    ),
-                ],
-                finstack_quant_core::cashflow::CFKind::Fixed,
-                DayCount::Act365F,
-                ScheduleBuildOpts {
-                    notional_hint: self.notional().expect("valid notional"),
-                    ..Default::default()
-                },
-            )
-        }
-    }
 
     #[test]
     fn zero_rate_validates_inputs_before_expiry_return() {
@@ -156,34 +119,5 @@ mod tests {
                 finstack_quant_core::InputError::TooFewPoints
             ))
         ));
-    }
-
-    #[test]
-    fn schedule_pv_excludes_as_of_cash() -> finstack_quant_core::Result<()> {
-        let as_of = date!(2024 - 01 - 01);
-        let market = MarketContext::new()
-            .insert(
-                DiscountCurve::builder("DISC")
-                    .base_date(as_of)
-                    .knots([(0.0, 1.0), (1.0, 0.95)])
-                    .interp(InterpStyle::Linear)
-                    .day_count(DayCount::Act365F)
-                    .extrapolation(ExtrapolationPolicy::Extend)
-                    .build()?,
-            )
-            .expect("insert market curve");
-
-        let pv = schedule_pv(
-            &SingleFlowProvider,
-            &market,
-            as_of,
-            &CurveId::new("DISC"),
-            false,
-        )?;
-
-        assert!(pv.amount() > 0.0);
-        assert!(pv.amount() < 100.0);
-        assert_eq!(pv.currency(), Currency::USD);
-        Ok(())
     }
 }

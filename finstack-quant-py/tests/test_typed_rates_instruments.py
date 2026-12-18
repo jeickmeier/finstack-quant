@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import datetime
 import json
-import math
 
 import pytest
 
@@ -68,7 +67,19 @@ def _market_json() -> str:
                 "day_count": "act_360",
                 "index_tenor": {"count": 3, "unit": "months"},
                 # Forward rate rising linearly from 4% to 4.5% over 10y.
-                "knot_points": [[float(t), math.exp(-(0.04 * t + 0.00025 * t * t))] for t in range(11)],
+                "knot_points": [
+                    [0.0, 1.0],
+                    [1.0, 0.9605492718147032],
+                    [2.0, 0.922193691444608],
+                    [3.0, 0.884927109069083],
+                    [4.0, 0.8487420218802068],
+                    [5.0, 0.8136296434440143],
+                    [6.0, 0.7795799733847004],
+                    [7.0, 0.7465818671739359],
+                    [8.0, 0.7146231058160573],
+                    [9.0, 0.6836904652289411],
+                    [10.0, 0.6537697851298473],
+                ],
                 "interp_style": "log_linear",
                 "extrapolation": "extend",
             },

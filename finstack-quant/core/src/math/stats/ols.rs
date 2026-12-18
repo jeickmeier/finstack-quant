@@ -530,9 +530,11 @@ mod tests {
 
     #[test]
     fn unrepresentable_perfect_fit_is_a_computation_error() {
-        for exponent in [600, -600] {
-            let x = 2.0_f64.powi(exponent);
-            let y = 2.0_f64.powi(-exponent);
+        // Exact powers of two, with exponents 600 and -600.
+        for (x, y) in [
+            (4.149515568880993e180, 2.409919865102884e-181),
+            (2.409919865102884e-181, 4.149515568880993e180),
+        ] {
             let error = ols(&[x, -x], 2, 1, &[y, -y], false).unwrap_err();
             assert_eq!(error.kind(), crate::ErrorKind::Computation);
         }
@@ -540,17 +542,27 @@ mod tests {
 
     #[test]
     fn scaled_reconstruction_distinguishes_subnormal_slopes_and_roundoff() {
-        let x = 2.0_f64.powi(600);
-        let y = 2.0_f64.powi(-474);
+        // 2^600 and 2^-474 give the smallest positive binary64 slope.
+        let x = 4.149515568880993e180;
+        let y = 2.0501330894674953e-143;
         let fit = ols(&[x, -x], 2, 1, &[y, -y], false).unwrap();
         assert_eq!(fit.coefficients[0].to_bits(), 1);
         // A nonzero rounded slope is just as misleading when it loses a third
         // of the signal. A genuinely orthogonal outcome is admissible.
-        assert!(ols(&[x, -x], 2, 1, &[1.5 * y, -1.5 * y], false).is_err());
+        assert!(
+            ols(
+                &[x, -x],
+                2,
+                1,
+                &[3.075199634201243e-143, -3.075199634201243e-143],
+                false
+            )
+            .is_err()
+        );
         let zero = ols(&[x, -x], 2, 1, &[y, y], false).unwrap();
         assert_eq!(zero.coefficients, [0.0]);
         for residual in zero.residuals {
-            assert!((residual / y - 1.0).abs() <= 4.0 * f64::EPSILON);
+            assert!((residual - y).abs() <= 1.8208839675781755e-158);
         }
         let tiny = f64::from_bits(1);
         assert!(LeastSquares::fit(&[], 0, &[0.0, tiny], true, None).is_err());
@@ -588,16 +600,49 @@ mod tests {
     fn analytic_weights_cover_the_intercept_residuals_and_derivatives() {
         let x = [0.0, 1.0, 2.0, 3.0];
         let y = [1.0, 2.0, 3.0, 7.0];
-        for scale in [1e-300, 1.0, 1e300] {
-            let w = [scale, 2.0 * scale, 2.0 * scale, scale];
+        // Exact weighted normal equations give numerators [3, 20] over 11
+        // for the fit and [19, 14, 14, 19] over 33 for the leverages.
+        for w in [
+            [1e-300, 2e-300, 2e-300, 1e-300],
+            [1., 2., 2., 1.],
+            [1e300, 2e300, 2e300, 1e300],
+        ] {
             let fit = LeastSquares::fit(&x, 1, &y, true, Some(&w)).unwrap();
             assert!(fit.cutoff() > 0.0);
-            close(fit.coefficients(), &[3.0 / 11.0, 20.0 / 11.0]);
-            close(fit.residuals(), &[8.0, -1.0, -10.0, 14.0].map(|v| v / 11.0));
-            close(&fit.leverage(), &[19.0, 14.0, 14.0, 19.0].map(|v| v / 33.0));
+            close(
+                fit.coefficients(),
+                &[0.2727272727272727, 1.8181818181818181],
+            );
+            close(
+                fit.residuals(),
+                &[
+                    0.7272727272727273,
+                    -0.09090909090909091,
+                    -0.9090909090909091,
+                    1.2727272727272727,
+                ],
+            );
+            close(
+                &fit.leverage(),
+                &[
+                    0.5757575757575758,
+                    0.42424242424242425,
+                    0.42424242424242425,
+                    0.5757575757575758,
+                ],
+            );
             close(
                 &fit.coefficient_weights().unwrap(),
-                &[19.0, 20.0, 2.0, -8.0, -9.0, -6.0, 6.0, 9.0].map(|v| v / 33.0),
+                &[
+                    0.5757575757575758,
+                    0.6060606060606061,
+                    0.06060606060606061,
+                    -0.24242424242424243,
+                    -0.2727272727272727,
+                    -0.18181818181818182,
+                    0.18181818181818182,
+                    0.2727272727272727,
+                ],
             );
         }
     }
@@ -605,63 +650,61 @@ mod tests {
     #[test]
     fn two_column_sensitivities_recover_each_unit_response_fit() {
         let x = [7.0, -6.0, 8.0, -5.0, 10.0, -7.0, 9.0, -3.0, 8.0, -2.0];
-        let weights = [1.0, 4.0, 3.0, 7.0, 2.0];
-        for intercept in [true, false] {
-            for w in [None, Some(weights.as_slice())] {
-                let model = LeastSquares::fit(&x, 2, &[1.0; 5], intercept, w).unwrap();
-                let map = model.coefficient_weights().unwrap();
-                let leverage = model.leverage();
-                for i in 0..5 {
-                    let mut unit = [0.0; 5];
-                    unit[i] = 1.0;
-                    let fit = LeastSquares::fit(&x, 2, &unit, intercept, w).unwrap();
-                    let column: Vec<_> = map.chunks_exact(5).map(|row| row[i]).collect();
-                    close(&column, fit.coefficients());
-                    close(&[leverage[i]], &[1.0 - fit.residuals()[i]]);
-                }
+        // NumPy 2.5.1 solve on the weighted normal equations, with one unit
+        // response per column. The two diagonal controls are H and I - H.
+        #[derive(serde::Deserialize)]
+        struct Case {
+            intercept: bool,
+            weights: Option<[f64; 5]>,
+            sensitivity: Vec<f64>,
+            leverage: [f64; 5],
+            residual: [f64; 5],
+        }
+        let cases: [Case; 4] =
+            serde_json::from_str(include_str!("../../../tests/data/ols_unit_responses.json"))
+                .unwrap();
+        for case in cases {
+            let w = case.weights.as_ref().map(|weights| weights.as_slice());
+            let model = LeastSquares::fit(&x, 2, &[1.0; 5], case.intercept, w).unwrap();
+            close(&model.coefficient_weights().unwrap(), &case.sensitivity);
+            close(&model.leverage(), &case.leverage);
+            for i in 0..5 {
+                let mut unit = [0.0; 5];
+                unit[i] = 1.0;
+                let fit = LeastSquares::fit(&x, 2, &unit, case.intercept, w).unwrap();
+                let column: Vec<_> = case.sensitivity.chunks_exact(5).map(|row| row[i]).collect();
+                close(fit.coefficients(), &column);
+                close(&[fit.residuals()[i]], &[case.residual[i]]);
             }
         }
     }
 
     #[test]
     fn rescaled_predictor_matches_six_r_lm_fits() {
-        // Base R 4.6.1 lm.fit on this panel, with and without a constant.
-        // The first slope below is quoted for scale 1.
-        let y: Vec<_> = (1..=37)
-            .map(|j| f64::from(2 * j + (13 * j) % 7 - 3 * ((7 * j) % 11) + (j * j) % 17))
-            .collect();
-        for scale in [1e-4, 1.0, 1e4] {
-            let x: Vec<_> = (1..=37)
-                .flat_map(|j| {
-                    [
-                        scale * f64::from(j - 20),
-                        f64::from((j * j) % 17 - 8),
-                        f64::from((7 * j) % 11 - 5),
-                    ]
-                })
-                .collect();
-            for (constant, slopes) in [
-                (
-                    Some(36.1189506784645),
-                    [1.9844430375613182, 0.9635675208378439, -3.0568512508398915],
-                ),
-                (
-                    None,
-                    [1.6497419818337697, 0.5953341865750199, -2.5622733251598877],
-                ),
-            ] {
-                let fit = ols(&x, y.len(), 3, &y, constant.is_some()).unwrap();
-                let mut actual = fit.coefficients;
-                actual[0] *= scale;
-                close(&actual, &slopes);
-                close(fit.intercept.as_slice(), constant.as_slice());
-                for ((row, response), error) in x.chunks_exact(3).zip(&y).zip(fit.residuals) {
-                    let predicted = constant.unwrap_or_default()
-                        + row[0] / scale * slopes[0]
-                        + row[1] * slopes[1]
-                        + row[2] * slopes[2];
-                    assert!((response - predicted - error).abs() < 2e-12);
-                }
+        // Base R 4.6.1 lm.fit estimates quoted in each design's original
+        // units. The first slope and its 1e-13 tolerance are tabulated for
+        // predictor scales 1e-4, 1 and 1e4. NumPy 2.5.1 lstsq on the
+        // unscaled panel gives the common residuals for each intercept choice.
+        #[derive(serde::Deserialize)]
+        struct Case {
+            x: Vec<f64>,
+            y: Vec<f64>,
+            intercept: Option<f64>,
+            slopes: [f64; 3],
+            first_slope_tolerance: f64,
+            residuals: Vec<f64>,
+        }
+        let cases: [Case; 6] =
+            serde_json::from_str(include_str!("../../../tests/data/ols_rescaled.json")).unwrap();
+        for case in cases {
+            let fit = ols(&case.x, 37, 3, &case.y, case.intercept.is_some()).unwrap();
+            assert!((fit.coefficients[0] - case.slopes[0]).abs() < case.first_slope_tolerance);
+            close(&fit.coefficients[1..], &case.slopes[1..]);
+            close(fit.intercept.as_slice(), case.intercept.as_slice());
+            assert_eq!(fit.residuals.len(), 37);
+            assert_eq!(case.residuals.len(), 37);
+            for (error, expected) in fit.residuals.iter().zip(case.residuals) {
+                assert!((error - expected).abs() < 2e-12);
             }
         }
     }
@@ -683,12 +726,27 @@ mod tests {
 
     #[test]
     fn centered_fit_preserves_small_differences_at_large_levels() {
-        let x = [1e16, 1e16 + 2.0, 1e16 + 4.0, 1e16 + 6.0];
-        for response_origin in [0.0, -4e15] {
-            let y = [0.0, 1.0, 2.0, 3.0].map(|y| response_origin + y);
+        let x = [
+            1e16,
+            10_000_000_000_000_002.,
+            10_000_000_000_000_004.,
+            10_000_000_000_000_006.,
+        ];
+        for (y, intercept) in [
+            ([0., 1., 2., 3.], -5e15),
+            (
+                [
+                    -4e15,
+                    -3_999_999_999_999_999.,
+                    -3_999_999_999_999_998.,
+                    -3_999_999_999_999_997.,
+                ],
+                -9e15,
+            ),
+        ] {
             let fit = ols(&x, 4, 1, &y, true).unwrap();
             assert!((fit.coefficients[0] - 0.5).abs() <= f64::EPSILON);
-            assert!((fit.intercept.unwrap() - (response_origin - 5e15)).abs() <= 3.0);
+            assert!((fit.intercept.unwrap() - intercept).abs() <= 3.0);
             assert!((fit.r_squared - 1.0).abs() <= f64::EPSILON);
             assert!(fit.residuals.iter().all(|e| e.abs() < 1e-14));
         }
@@ -697,13 +755,13 @@ mod tests {
     #[test]
     fn power_of_two_scaling_handles_full_range_and_through_origin_fits() {
         let x = [-f64::MAX, 0.0, f64::MAX];
-        let y = x.map(|x| x * 0.25);
+        let y = [-4.4942328371557893e307, 0., 4.4942328371557893e307];
         for center in [false, true] {
             let fit = ols(&x, 3, 1, &y, center).unwrap();
             assert!((fit.coefficients[0] - 0.25).abs() < 1e-15);
             assert_eq!(fit.intercept, center.then_some(0.0));
         }
         let fit = ols(&[2.0, 3.0, 4.0], 3, 1, &[1.0, 2.0, 3.0], false).unwrap();
-        assert!((fit.coefficients[0] - 20.0 / 29.0).abs() < 1e-15);
+        assert!((fit.coefficients[0] - 0.6896551724137931).abs() < 1e-15);
     }
 }

@@ -350,7 +350,6 @@ mod tests {
     use finstack_quant_core::market_data::term_structures::{
         BaseCorrelationCurve, CreditIndexData, DiscountCurve, HazardCurve,
     };
-    use finstack_quant_core::market_data::traits::Discounting;
     use finstack_quant_valuations_core::market::conventions::ids::{
         CdsConventionKey, CdsDocClause,
     };
@@ -445,24 +444,13 @@ mod tests {
             .expect("tranche pricer")
     }
 
-    fn settled_quote(market: &MarketContext, base_date: Date, df: f64) -> CdsTrancheQuote {
-        // The quote is cash due at settlement. Convert today's no-upfront NPV
-        // to that dated cash amount independently of the calibration residual.
-        let mut quote = fixture_quote(1.0);
-        let mut tranche = quoted_tranche(&quote, base_date);
-        let (settlement, _) = tranche.upfront.take().expect("upfront settlement");
-        let settlement_df = market
-            .get_discount("USD-OIS")
-            .expect("discount curve")
-            .df_between_dates(base_date, settlement)
-            .expect("settlement discount factor");
-        let model_pv = pricer(df)
-            .price_tranche(&tranche, market, base_date)
-            .expect("no-upfront price")
-            .amount();
-        quote.upfront_fraction = model_pv / (tranche.notional.amount() * settlement_df);
-        quote
-    }
+    // Four equally weighted names, one default exhausts the 3–7% slice.
+    // Independent normal/chi-square quadrature (160 points per dimension)
+    // at nu 32, rho 30%, 50% flat hazard gives 0.332579003639544 for
+    // at least one default over 91 days. Discount day-45 protection and
+    // day-91 coupon, including accrual on default. Cash settles on day 5.
+    const THREE_PERCENT_UPFRONT: f64 = 0.3209298699650971;
+    const FIFTEEN_PERCENT_UPFRONT: f64 = 0.3168934448733631;
 
     fn student_t_envelope(
         params: StudentTParams,
@@ -498,7 +486,7 @@ mod tests {
     fn student_t_out_of_bounds_initial_guess_fails_public_preflight() {
         let base_date = Date::from_calendar_date(2025, Month::March, 21).expect("base date");
         let market = fixture_market(base_date, 0.03);
-        let quote = settled_quote(&market, base_date, 32.0);
+        let quote = fixture_quote(THREE_PERCENT_UPFRONT);
         let mut params = params();
         params.df_bounds = (20.0, 30.0);
         let envelope = student_t_envelope(params, &market, quote);
@@ -588,9 +576,8 @@ mod tests {
                 let initial_residual = pricer(initial)
                     .price_tranche(&trade, &market, base_date)
                     .expect("initial full-trade price")
-                    .amount()
-                    / trade.notional.amount();
-                assert!(initial_residual.abs() > 1e-3, "the scan must run");
+                    .amount();
+                assert!(initial_residual.abs() > 40., "the scan must run");
                 let envelope = student_t_envelope(params, &market, quote.clone());
                 let error = crate::api::engine::calibrate(&envelope)
                     .expect_err("an unreachable quote must return a checked calibration error");
@@ -625,19 +612,21 @@ mod tests {
     fn student_t_reprices_upfront_at_cash_settlement() {
         let base_date = Date::from_calendar_date(2025, Month::March, 21).expect("base date");
         let market = fixture_market(base_date, 0.15);
-        let quote = settled_quote(&market, base_date, 32.0);
-        let mut no_upfront = quoted_tranche(&quote, base_date);
-        no_upfront.upfront = None;
+        let quote = fixture_quote(FIFTEEN_PERCENT_UPFRONT);
+        let no_upfront = quoted_tranche(&fixture_quote(0.0), base_date);
         let no_upfront_pv = pricer(32.0)
             .price_tranche(&no_upfront, &market, base_date)
             .expect("no-upfront price")
             .amount();
-        assert!(
-            (no_upfront_pv / no_upfront.notional.amount() - quote.upfront_fraction).abs() > 1e-5,
-            "the fixture must distinguish today's PV from cash due at settlement"
-        );
+        // USD 40,000 tranche notional. A missing settlement discount
+        // would change today's answer by over USD 26.
+        assert!((no_upfront_pv - 12649.718499677098).abs() < 1e-7);
+        let settings = StudentTParams {
+            initial_df: 24.,
+            ..params()
+        };
         let (fit, report) = StudentTTarget::solve(
-            &params(),
+            &settings,
             &[MarketQuote::CdsTranche(quote.clone())],
             &market,
             &CalibrationConfig::default(),
@@ -652,9 +641,8 @@ mod tests {
             .price_tranche(&quoted_tranche(&quote, base_date), &market, base_date)
             .expect("full quote-built trade price")
             .amount();
-        assert!(full_trade_pv.abs() / no_upfront.notional.amount() < 1e-12);
+        assert!(full_trade_pv.abs() < 4e-8);
         // The ordinary instrument price must consume exactly the fitted law and flat basis.
-        let settings = params();
         let mut fitted_market = market.clone();
         fitted_market
             .insert_student_t_fit_mut(fit.clone())
@@ -676,7 +664,7 @@ mod tests {
             base_date,
         )
         .expect("ordinary fitted PV");
-        assert!(published_pv.amount().abs() / trade.notional.amount() < 1e-10);
+        assert!(published_pv.amount().abs() < 4e-6);
         let mut different = trade.clone();
         different.detach_pct = trade.detach_pct.next_up();
         let mismatch = finstack_quant_valuations_core::instruments::Instrument::value(
@@ -717,7 +705,7 @@ mod tests {
         let gaussian = CdsTranchePricer::new()
             .price_tranche(&trade, &market, base_date)
             .expect("Gaussian comparison");
-        assert!((gaussian.amount() - published_pv.amount()).abs() / trade.notional.amount() > 1e-4);
+        assert!((gaussian.amount() - published_pv.amount()).abs() > 4.);
         trade.index_version += 1;
         assert!(
             finstack_quant_valuations_core::instruments::Instrument::value(
@@ -733,7 +721,7 @@ mod tests {
     fn student_t_solve_from_different_guess_checks_the_returned_fit() {
         let base_date = Date::from_calendar_date(2025, Month::March, 21).expect("base date");
         let market = fixture_market(base_date, 0.03);
-        let quote = settled_quote(&market, base_date, 32.0);
+        let quote = fixture_quote(THREE_PERCENT_UPFRONT);
         let mut params = params();
         params.initial_df = 16.0;
         let (fit, report) = StudentTTarget::solve(
@@ -753,10 +741,11 @@ mod tests {
         let residual = pricer(df)
             .price_tranche(&trade, &market, base_date)
             .expect("returned-parameter repricing")
-            .amount()
-            / trade.notional.amount();
-        assert!(residual.abs() <= 1e-3);
-        assert!((report.max_residual - residual.abs()).abs() < 1e-12);
+            .amount();
+        assert!(report.success);
+        assert!((df - 32.).abs() < 1e-6);
+        assert!(residual.abs() < 4e-8);
+        assert!(report.max_residual < 1e-12);
     }
 
     #[test]

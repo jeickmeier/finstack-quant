@@ -28,7 +28,7 @@ use finstack_quant_core::market_data::term_structures::{
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::math::stats::RealizedVarMethod;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxProvider};
+use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxQuery, SimpleFxProvider};
 use finstack_quant_core::types::Attributes;
 use finstack_quant_models::types::{ExerciseStyle, OptionType};
 use finstack_quant_portfolio::Portfolio;
@@ -78,6 +78,18 @@ mod rates_support {
     ));
 }
 
+/// USD NAV of the 250-position trace. Independently assembled from the
+/// 17 class subtotals documented in support/trace.rs. The tranche quadrature
+/// and spread solves allow one cent on the aggregate.
+pub const TRACE_NAV_USD: f64 = 222_610_107.323_885_86;
+
+/// USD NAV of the 3,000-position book. The same derivative and exotic
+/// subtotals as the trace, with 150 lots per common class and 2,074 fillers.
+/// Independent large-book subtotals are USD 12,754,282,383.88889 deposits,
+/// 12,182,299,958.21918 bonds, -10,352,736.85003 swaps, 169,875,000 equities,
+/// 26,455,731.00777 options and matching long/short CDS pairs.
+pub const LARGE_NAV_USD: f64 = 25_158_007_907.995_342;
+
 // Date helpers
 
 /// Returns the shared valuation base date used by portfolio benchmarks.
@@ -100,41 +112,6 @@ pub fn maturity_5y() -> Date {
     Date::from_calendar_date(2030, Month::January, 1).unwrap()
 }
 
-// FX provider
-
-struct SimpleFxProvider {
-    eur_usd: f64,
-    gbp_usd: f64,
-    jpy_usd: f64,
-}
-
-impl FxProvider for SimpleFxProvider {
-    fn rate(
-        &self,
-        from: Currency,
-        to: Currency,
-        _on: Date,
-        _policy: FxConversionPolicy,
-    ) -> finstack_quant_core::Result<f64> {
-        if from == to {
-            return Ok(1.0);
-        }
-        let from_to_usd = match from {
-            Currency::EUR => self.eur_usd,
-            Currency::GBP => self.gbp_usd,
-            Currency::JPY => self.jpy_usd,
-            _ => 1.0,
-        };
-        let to_from_usd = match to {
-            Currency::EUR => 1.0 / self.eur_usd,
-            Currency::GBP => 1.0 / self.gbp_usd,
-            Currency::JPY => 1.0 / self.jpy_usd,
-            _ => 1.0,
-        };
-        Ok(from_to_usd * to_from_usd)
-    }
-}
-
 // Market context builders
 
 /// T0 market context (valuation date = 2025-01-01).
@@ -148,10 +125,17 @@ pub fn create_market_context() -> MarketContext {
 pub fn create_t1_market_context() -> MarketContext {
     // Keep curve base dates at T0 so floating coupons observed on the
     // attribution start date can be resolved when valuing at T1.
-    build_market_context(base_date(), 0.001)
+    build_market_context(t1_date(), 0.001)
 }
 
-fn build_market_context(base: Date, rate_shift: f64) -> MarketContext {
+/// Construct a dated benchmark snapshot with Jan 1 discount and forward anchors.
+///
+/// # Arguments
+///
+/// * `as_of` - Observation date of option volatility and FX quotes.
+/// * `rate_shift` - Decimal forward shift, either zero or 0.001.
+pub fn build_market_context(as_of: Date, rate_shift: f64) -> MarketContext {
+    let base = base_date();
     // Key-rate bumps check the full triangle through the last standard
     // breakpoint, even when the instrument matures before that tenor.
     let usd_disc = DiscountCurve::builder("USD-OIS")
@@ -322,15 +306,17 @@ fn build_market_context(base: Date, rate_shift: f64) -> MarketContext {
 
     let equity_vol = VolSurface::from_grid(
         "EQUITY-VOL",
-        &[0.25, 0.5, 1.0, 2.0],
-        &[100.0, 120.0, 140.0, 160.0, 180.0],
-        &[0.25; 20],
+        &[0.25, 0.5, 1., 2., 2.05],
+        &[
+            50., 75., 100., 120., 140., 160., 180., 200., 240., 300., 400.,
+        ],
+        &[0.25; 55],
         vol_opts.clone(),
         None,
     )
     .unwrap()
     .with_expiry_clock(
-        VolatilityClock::new(base, DayCount::Act365F, Default::default())
+        VolatilityClock::new(as_of, DayCount::Act365F, Default::default())
             .expect("valid equity volatility clock"),
     );
 
@@ -377,16 +363,37 @@ fn build_market_context(base: Date, rate_shift: f64) -> MarketContext {
     )
     .unwrap();
 
-    // FX rates shift slightly between T0 and T1
-    let fx_shift = rate_shift * 10.0; // small EUR/USD move
-    let fx = FxMatrix::new(
-        Arc::new(SimpleFxProvider {
-            eur_usd: 1.10 + fx_shift,
-            gbp_usd: 1.25 + fx_shift,
-            jpy_usd: 0.0067,
-        }),
-        None,
+    let fx = FxMatrix::new(Arc::new(SimpleFxProvider::new()), Some(Currency::USD));
+    let (eur, gbp) = if rate_shift == 0. {
+        (1.10, 1.25)
+    } else {
+        (1.11, 1.26)
+    };
+    let quotes = [
+        (Currency::EUR, Currency::USD, eur),
+        (Currency::GBP, Currency::USD, gbp),
+        (Currency::JPY, Currency::USD, 0.0067),
+    ];
+    // The snapshot quotes apply to all contractual payment dates. Pin both
+    // observation dates explicitly for the closing-rate and cashflow policies.
+    fx.set_quotes(&quotes).expect("FX quotes");
+    for (source, destination, rate) in quotes {
+        for on in [base, as_of] {
+            for policy in [
+                FxConversionPolicy::CashflowDate,
+                FxConversionPolicy::PeriodEnd,
+            ] {
+                fx.set_quote_on(source, destination, on, policy, rate)
+                    .expect("dated FX");
+            }
+        }
+    }
+    let query = |from, to| FxQuery::new(from, to, base, FxConversionPolicy::CashflowDate);
+    assert_eq!(
+        fx.rate(query(Currency::EUR, Currency::USD)).unwrap().rate,
+        eur
     );
+    assert!(fx.rate(query(Currency::CAD, Currency::USD)).is_err());
     let aapl_history = ScalarTimeSeries::new(
         "AAPL",
         (-2_i64..=260)
@@ -404,68 +411,22 @@ fn build_market_context(base: Date, rate_shift: f64) -> MarketContext {
     .unwrap();
     let sofr_fixings = ScalarTimeSeries::new(
         "FIXING:USD-SOFR-3M",
-        vec![(base, 0.04 + rate_shift)],
+        // Daily observations are fixed once published. No future fixings.
+        (0..=(as_of - base).whole_days())
+            .map(|day| (base + time::Duration::days(day), 0.04))
+            .collect(),
         None,
         finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
         finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
     )
     .unwrap();
 
-    let usd_alias = DiscountCurve::builder("USD")
-        .base_date(base)
-        .knots([
-            (0.0, 1.0),
-            (1.0, 0.96 - rate_shift),
-            (5.0, 0.78 - rate_shift),
-            (10.0, 0.60 - rate_shift),
-        ])
-        .interp(InterpStyle::Linear)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
-
-    let eur_alias = DiscountCurve::builder("EUR")
-        .base_date(base)
-        .knots([
-            (0.0, 1.0),
-            (1.0, 0.97 - rate_shift),
-            (5.0, 0.82 - rate_shift),
-            (10.0, 0.65 - rate_shift),
-        ])
-        .interp(InterpStyle::Linear)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
-
-    let gbp_alias = DiscountCurve::builder("GBP")
-        .base_date(base)
-        .knots([
-            (0.0, 1.0),
-            (1.0, 0.95 - rate_shift),
-            (5.0, 0.77 - rate_shift),
-            (10.0, 0.59 - rate_shift),
-        ])
-        .interp(InterpStyle::Linear)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
-
-    let jpy_alias = DiscountCurve::builder("JPY")
-        .base_date(base)
-        .knots([
-            (0.0, 1.0),
-            (1.0, 0.99 - rate_shift),
-            (5.0, 0.95 - rate_shift),
-            (10.0, 0.90 - rate_shift),
-        ])
-        .interp(InterpStyle::Linear)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
+    // Currency aliases use the same thirty-year knot set, including the
+    // last key-rate pillar required by default attribution risk.
+    let usd_alias = usd_disc.to_builder_with_id("USD").build().expect("USD");
+    let eur_alias = eur_disc.to_builder_with_id("EUR").build().expect("EUR");
+    let gbp_alias = gbp_disc.to_builder_with_id("GBP").build().expect("GBP");
+    let jpy_alias = jpy_disc.to_builder_with_id("JPY").build().expect("JPY");
 
     MarketContext::new()
         .insert(usd_disc)
@@ -1034,10 +995,6 @@ pub fn create_institutional_portfolio(num_positions: usize) -> Portfolio {
             .side(finstack_quant_valuations::instruments::PayReceive::Receive)
             .discount_curve_id("USD-OIS".into())
             .day_count(DayCount::Act365F)
-            .instrument_pricing_overrides(
-                finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides::default()
-                    .with_implied_volatility(0.25),
-            )
             .attributes(Attributes::default())
             .build()
             .unwrap();
@@ -1072,25 +1029,22 @@ pub fn create_institutional_portfolio(num_positions: usize) -> Portfolio {
             day_count: DayCount::Act360,
             business_day_convention: BusinessDayConvention::Following,
             calendar_id: "weekends_only".into(),
-            stub: StubKind::None,
+            stub: StubKind::ShortBack,
             end_of_month: false,
             payment_lag_days: 0,
             adjust_accrual_dates: false,
             roll_rule: finstack_quant_cashflows::builder::RollRule::None,
         };
-        let mut tranche = CdsTranche::new(
+        let tranche = CdsTranche::new(
             tranche_id.clone(),
             &tranche_params,
             &schedule_params,
-            finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime::Bespoke,
+            finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime::Standard,
             "USD-OIS",
             "CORP-HAZARD",
             PayReceive::Pay,
         )
         .expect("Valid tranche parameters");
-        tranche.date_regime =
-            finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime::Standard;
-        tranche.stub = finstack_quant_core::dates::StubKind::ShortBack;
         let entity_id = format!("FUND_{}", (i % 5) + 1);
         builder = builder.position(
             Position::new(

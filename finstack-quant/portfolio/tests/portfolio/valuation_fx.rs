@@ -61,22 +61,13 @@ fn cross_currency_conversion_uses_fx_matrix() {
     )
     .unwrap();
 
-    // With zero-rate curve, PV ~= notional; FX applied to convert to USD
+    // Holder view excludes inception principal. Thirty days at 4.5% ACT/360, no discounting.
     let pos_val = valuation.get_position_value("POS_EUR").unwrap();
     assert_eq!(pos_val.value_native.currency(), Currency::EUR);
     assert_eq!(pos_val.value_base.currency(), Currency::USD);
 
-    // Verify FX conversion is applied correctly
-    // With flat curve, deposit PV ≈ notional (1M EUR)
-    // At 1.10 EUR/USD, base value should be ~1.1M USD
-    let expected_base = pos_val.value_native.amount() * 1.10;
-    assert!(
-        (pos_val.value_base.amount() - expected_base).abs() < 1.0,
-        "Base value should be native ({}) × FX rate (1.10) = {}, got: {}",
-        pos_val.value_native.amount(),
-        expected_base,
-        pos_val.value_base.amount()
-    );
+    assert_eq!(pos_val.value_native.amount(), 1_003_750.0);
+    assert_eq!(pos_val.value_base.amount(), 1_104_125.0);
     let precise = market_with_eur_and_fx(1.123_456_789_012_345_7);
     let foreign = finstack_quant_portfolio::valuation::value_portfolio(
         &portfolio,
@@ -206,12 +197,13 @@ fn quantity_scaling_and_entity_totals() {
 
     let pv = valuation.get_position_value("POS_SHORT").unwrap();
     // With a negative quantity and positive instrument PV, the position value should be negative
-    assert!(
-        pv.value_native.amount().is_sign_negative(),
-        "Expected negative position value, got: {}",
-        pv.value_native.amount()
+    // Two short 90-day deposits at 5% ACT/360, no discounting.
+    assert_eq!(pv.value_native.amount(), -2_025_000.0);
+    assert_eq!(pv.value_base.amount(), -2_025_000.0);
+    assert_eq!(
+        valuation.get_entity_value("E1").unwrap().amount(),
+        -2_025_000.0
     );
-    assert!(valuation.get_entity_value("E1").is_some());
 }
 
 /// S1 (audit F1-04): a full-precision model value below ~1e-12 must survive the
@@ -261,13 +253,8 @@ fn tiny_cross_currency_value_converts_to_base() {
 
     let pos = valuation.get_position_value("POS_TINY").unwrap();
     let native = pos.value_native.amount();
-    assert!(native != 0.0 && native.abs() < 1e-12, "native {native}");
-    // Hand value: base = native × 1.10, rounded to Decimal's 28 places.
-    let expected = native * 1.10;
-    assert!(
-        (pos.value_base.amount() - expected).abs() <= 1e-27,
-        "base {} vs native × 1.10 = {expected}",
-        pos.value_base.amount()
-    );
-    assert!((valuation.total_base_currency.amount() - expected).abs() <= 1e-27);
+    // 1.00375 EUR per unit at USD 1.10 per EUR. Decimal rounding at 28 places.
+    assert!((native - 3.153373625950625e-13).abs() <= 1e-27);
+    assert!((pos.value_base.amount() - 3.4687109885456875e-13).abs() <= 1e-27);
+    assert!((valuation.total_base_currency.amount() - 3.4687109885456875e-13).abs() <= 1e-27);
 }

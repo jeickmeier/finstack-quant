@@ -275,29 +275,18 @@ mod tests {
         let mut smoothed = [[0.; 2]; 5];
         let ll = model.filter(&data, Some(&mut filtered));
         model.smooth(&filtered, &mut smoothed);
-        let mut mass = 0.;
-        let mut posterior = [0.; 5];
-        for path in 0..32_usize {
-            let state = |t: usize| (path >> t) & 1;
-            let mut prob = [0.8, 0.2][state(0)];
-            for (t, x) in data.iter().enumerate() {
-                let i = state(t);
-                if t > 0 {
-                    prob *= model.transition()[state(t - 1)][i];
-                }
-                let v = model.variances[i];
-                prob *= (-0.5 * (x - model.means[i]).powi(2) / v).exp() / (TAU * v).sqrt();
-            }
-            mass += prob;
-            for (t, p) in posterior.iter_mut().enumerate() {
-                if state(t) == 0 {
-                    *p += prob;
-                }
-            }
-        }
-        assert!((mass.ln() - ll).abs() < 1e-12);
-        for (p, s) in posterior.into_iter().zip(smoothed) {
-            assert!((p / mass - s[0]).abs() < 1e-12);
+        // Independent enumeration of the 32 paths, initial probabilities
+        // [0.8,0.2], Gaussian emissions and switches 0.1 / 0.4.
+        assert!((ll - (-9.966606275364235)).abs() < 1e-12);
+        for (got, expected) in smoothed.iter().zip([
+            [0.9474347039357048, 0.052565296064295094],
+            [0.8354457024453316, 0.16455429755466827],
+            [0.7147961862636735, 0.2852038137363264],
+            [0.12704056278861375, 0.8729594372113865],
+            [1.9225454497011816e-08, 0.9999999807745454],
+        ]) {
+            assert!((got[0] - expected[0]).abs() < 1e-12);
+            assert!((got[1] - expected[1]).abs() < 1e-12);
         }
     }
 }

@@ -19,6 +19,7 @@ from finstack_quant.calibration import CalibrationDiagnostics, CalibrationReport
 from finstack_quant.core.market_data import DiscountCurve, ForwardCurve, HazardCurve, MarketContext
 from finstack_quant.valuations.instruments import price_instrument
 
+REFERENCE = json.loads((Path(__file__).parent / "data/calibration_risk_references.json").read_text())
 GOLDEN: dict[str, Any] = json.loads((Path(__file__).parent / "data" / "calibration_wasm_parity.json").read_text())
 
 SOLVER_METHODS = {
@@ -71,16 +72,9 @@ def test_diagnostics_jacobian_follows_the_solver_method() -> None:
     diagnostics = report.diagnostics
     assert diagnostics is not None
     assert len(diagnostics.per_quote) == len(report.residuals)
-    if report.solver_method == "sequential_bootstrap":
-        # A sequential bootstrap solves one knot per quote and builds no Jacobian.
-        assert diagnostics.jacobian is None
-    else:
-        assert report.solver_method == "global_fit_lm_weighted_lsq"
-        jacobian = diagnostics.jacobian
-        assert jacobian is not None
-        assert len(jacobian) == len(diagnostics.per_quote)
-        for row, quote in zip(jacobian, diagnostics.per_quote, strict=True):
-            assert quote.sensitivity == max(abs(value) for value in row)
+    # This two-quote curve uses one sequential solve per pillar.
+    assert report.solver_method == "sequential_bootstrap"
+    assert diagnostics.jacobian is None
 
 
 def test_diagnostics_jacobian_round_trips_and_reproduces_the_sensitivities() -> None:
@@ -98,8 +92,7 @@ def test_diagnostics_jacobian_round_trips_and_reproduces_the_sensitivities() -> 
         })
     )
     assert diagnostics.jacobian == [[5.0, -0.5], [1.0, -8.0]]
-    for row, quote in zip(diagnostics.jacobian, diagnostics.per_quote, strict=True):
-        assert quote.sensitivity == max(abs(value) for value in row)
+    assert [quote.sensitivity for quote in diagnostics.per_quote] == [5.0, 8.0]
     assert json.loads(diagnostics.to_json())["jacobian"] == diagnostics.jacobian
 
 
@@ -138,16 +131,9 @@ def test_cds_dv01_replays_the_restored_discount_curve() -> None:
         result = price_instrument(case["instrument"], restored, as_of, model=case["model"], metrics=["dv01"])
         return result.metrics["dv01"]
 
-    def repriced(shift: float) -> float:
-        shocked = copy.deepcopy(envelope)
-        for quote in shocked["market_data"]:
-            quote["rate"] += shift
-        market = calibrate(shocked).market
-        return price_instrument(case["instrument"], market, as_of, model=case["model"]).price
-
-    assert dv01() == pytest.approx((repriced(0.0001) - repriced(-0.0001)) / 2.0, abs=1e-6)
+    assert dv01() == pytest.approx(REFERENCE["discount_quote_replay"]["dv01"], abs=1e-6, rel=0)
     discount = next(curve for curve in state["curves"] if curve["id"] == "USD-FLAT-2PCT")
-    discount["knot_points"][-1][1] *= 0.95
+    discount["knot_points"][-1][1] = 0.8
     with pytest.raises((ValueError, RuntimeError), match="source factor"):
         dv01()
 

@@ -23,22 +23,16 @@ fn test_simple_swaption_normal_pricer_uses_bachelier_formula() {
     let (as_of, expiry, swap_start, swap_end) = standard_dates();
     let mut swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
     swaption.vol_model = finstack_quant_valuations_rates::VolatilityModel::Normal;
-    swaption.instrument_pricing_overrides = swaption
-        .instrument_pricing_overrides
-        .clone()
-        .with_implied_volatility(0.25);
-
-    let market = create_flat_market(as_of, 0.03, 0.2);
-    let expected_normal = swaption.price_normal(&market, 0.25, as_of).unwrap();
+    let market = create_normal_market(as_of, 0.03, 0.25);
+    let normal = swaption.price_normal(&market, 0.25, as_of).unwrap();
     let pricer = SimpleSwaptionNormalPricer;
     let result = pricer.price_dyn(&swaption, &market, as_of).unwrap().value;
 
-    assert_approx_eq(
-        result.amount(),
-        expected_normal.amount(),
-        1e-10,
-        "pricer should honor instrument volatility model",
-    );
+    // QuantLib 1.43 Bachelier, USD 1m, 3% ACT/360 curves, 366/365 years,
+    // flat 0.25 normal vol, 5% strike, 30/360 semiannual vs ACT/360 quarterly.
+    let expected_usd = 404_077.268_514_708_85;
+    assert_approx_eq(normal.amount(), expected_usd, 1e-10, "normal PV");
+    assert_approx_eq(result.amount(), expected_usd, 1e-10, "normal pricer");
 }
 
 #[test]
@@ -46,11 +40,6 @@ fn test_simple_swaption_pricers_reject_volatility_model_mismatch() {
     let (as_of, expiry, swap_start, swap_end) = standard_dates();
     let mut swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
     swaption.vol_model = finstack_quant_valuations_rates::VolatilityModel::Normal;
-    swaption.instrument_pricing_overrides = swaption
-        .instrument_pricing_overrides
-        .clone()
-        .with_implied_volatility(0.35);
-
     let market = create_flat_market(as_of, 0.03, 0.2);
     let black_error = SimpleSwaptionBlackPricer
         .price_dyn(&swaption, &market, as_of)
@@ -78,33 +67,31 @@ fn test_simple_swaption_black_pricer_uses_sabr_dispatch_when_present() {
     swaption.sabr_params = Some(sabr_params);
     let market = create_flat_market(as_of, 0.05, 0.30);
 
-    let expected = swaption.base_value(&market, as_of).unwrap();
+    let direct = swaption.base_value(&market, as_of).unwrap();
     let pricer = SimpleSwaptionBlackPricer;
     let result = pricer.price_dyn(&swaption, &market, as_of).unwrap().value;
 
-    assert_approx_eq(
-        result.amount(),
-        expected.amount(),
-        1e-10,
-        "sabr dispatch result",
-    );
+    // QuantLib 1.43 Hagan SABR volatility 0.8957914830145406 and Black
+    // premium for 5% continuous ACT/360 curves and 366/365 years to expiry.
+    let expected_usd = 75_585.610_870_080_84;
+    assert_approx_eq(direct.amount(), expected_usd, 1e-10, "SABR PV");
+    assert_approx_eq(result.amount(), expected_usd, 1e-10, "SABR pricer");
 }
 
 #[test]
-fn test_simple_swaption_black_pricer_prices_out_of_grid_strike_via_vol_provider() {
-    // The pricer uses VolSource::get_vol_clamped, which handles all strikes
-    // (SABR cubes natively, surfaces via clamped extrapolation). The old
-    // Error-extrapolation path is no longer relevant at the pricer level.
+fn test_simple_swaption_black_pricer_rejects_out_of_grid_strike() {
     let (as_of, expiry, swap_start, swap_end) = standard_dates();
     let swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.15);
-
-    let market = create_flat_market(as_of, 0.03, 0.20);
+    let market = create_flat_market(as_of, 0.03, 0.20)
+        .insert_surface(build_smile_vol_surface(as_of, "USD_SWAPTION_VOL"));
     let pricer = SimpleSwaptionBlackPricer;
-    let result = pricer
+    let error = pricer
         .price_dyn(&swaption, &market, as_of)
-        .expect("vol_clamped should handle any strike");
-
-    assert!(result.value.amount().is_finite());
+        .expect_err("15% is outside the smile surface");
+    assert!(
+        error.to_string().to_lowercase().contains("strike") || error.to_string().contains("0.15"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -154,7 +141,7 @@ fn test_bermudan_pricer_cached_model_sets_measure() {
     let ttm = swaption.time_to_maturity(as_of).unwrap();
     let model = PreparedHullWhiteModel::prepare(
         HullWhiteCalibrationParams::default(),
-        50,
+        BermudanSwaptionPricerConfig::DEFAULT_TREE_STEPS,
         disc.as_ref(),
         as_of,
         ttm,

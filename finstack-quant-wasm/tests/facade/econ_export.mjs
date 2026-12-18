@@ -44,27 +44,17 @@ runQuarterlyBorrower(spec, full, recorded);
 // a distant horizon restriction and monthly outage / covariance suppression.
 const sep = spec.decisions.find((d) => d.id === '2025-09-30');
 const macroNames = ['output', 'cost', 'rate'];
-const latestMacro = new Map();
-for (const r of spec.releases) {
-  if (r.entity !== 'macro' || r.period > sep.origin - 1 || r.available > sep.cutoff) continue;
-  const col = macroNames.indexOf(r.name);
-  if (col < 0) continue;
-  const key = `${r.period}:${col}`;
-  const prev = latestMacro.get(key);
-  if (!prev || r.available > prev.available || (r.available === prev.available && r.id > prev.id)) {
-    latestMacro.set(key, r);
-  }
-}
-const macroByPeriod = new Map();
-for (const r of latestMacro.values()) {
-  const row = macroByPeriod.get(r.period) ?? [null, null, null];
-  row[macroNames.indexOf(r.name)] = r.value;
-  macroByPeriod.set(r.period, row);
-}
-const macroHistory = [...macroByPeriod.entries()]
-  .sort((a, b) => a[0] - b[0])
-  .filter(([, row]) => row.every((v) => v !== null));
+const controls = JSON.parse(
+  readFileSync(
+    new URL(
+      '../../../finstack-quant/econ/tests/data/quarterly_borrower_inputs.json',
+      import.meta.url
+    ),
+    'utf8'
+  )
+);
 
+const { history: macroHistory, fcf: fcfHistory } = controls;
 const bridge = recorded.nowcast({
   entity: 'macro',
   targets: macroNames,
@@ -108,31 +98,19 @@ const farVar = recorded.conditionalVar({
   ],
 });
 
-const latestFcf = new Map();
-for (const r of spec.releases) {
-  if (
-    r.entity !== 'Juniper Packaging' ||
-    r.name !== 'fcf' ||
-    r.period > macroHistory.at(-1)[0] ||
-    r.available > sep.cutoff
-  ) {
-    continue;
-  }
-  const prev = latestFcf.get(r.period);
-  if (!prev || r.available > prev.available || (r.available === prev.available && r.id > prev.id)) {
-    latestFcf.set(r.period, r);
-  }
-}
 const periods = macroHistory.map(([p]) => p);
 const x = macroHistory.map(([, row]) => row);
-const y = periods.map((p) => latestFcf.get(p)?.value ?? null);
+assert.deepEqual(
+  fcfHistory.map(([p]) => p),
+  periods
+);
+const y = fcfHistory.map(([, value]) => value);
 const fit = recorded.ardl(x, y, periods, spec.targets.find((t) => t.name === 'fcf').dynamics);
-const fcfHistory = periods.filter((p) => latestFcf.has(p)).map((p) => [p, latestFcf.get(p).value]);
-const preDrivers = macroHistory.filter(([p]) => p < baseVar.paths[0].first);
+assert.equal(baseVar.paths[0].first, 8102);
 const simSpec = {
   fit,
   history: fcfHistory,
-  drivers: preDrivers,
+  drivers: macroHistory,
   path: baseVar.paths[0],
   end: 8103,
   macro_innovations: null,
@@ -170,7 +148,7 @@ const short = recorded.nowcast({
   period_end: sep.period_end,
   cutoff: sep.cutoff,
   min_history: spec.nowcast.min_history,
-  min_errors: sparse.errors + 1,
+  min_errors: 50,
 });
 assert.deepEqual(short.means, sparse.means);
 assert.equal(short.covariance, null);

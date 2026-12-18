@@ -47,17 +47,11 @@ fn swap_position(id: &str, csa: CsaSpec) -> Position {
 }
 
 #[test]
-fn bilateral_irs_portfolio_margin_reports_finite_im_and_positive_zero_vm() {
+fn bilateral_irs_portfolio_margin_reports_simm_and_positive_zero_vm() {
     let as_of = date!(2023 - 12 - 28);
     let market = MarketContext::new()
         .insert(
-            DiscountCurve::builder("USD-OIS")
-                .base_date(as_of)
-                .knots([(0.0, 1.0), (10.0, (-0.04_f64 * 10.0).exp())])
-                .day_count(finstack_quant_core::dates::DayCount::Act365F)
-                .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-                .build()
+            DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F)
                 .expect("USD-OIS curve builds"),
         )
         .expect("insert market curve")
@@ -84,16 +78,25 @@ fn bilateral_irs_portfolio_margin_reports_finite_im_and_positive_zero_vm() {
 
     assert_eq!(result.by_netting_set.len(), 2, "one netting set per CSA");
     assert_eq!(result.positions_without_margin, 0);
-    assert!(result.total_initial_margin.amount().is_finite());
+    // Independent QuantLib 1.43 Federal Reserve/SOFR schedules, quarterly
+    // simple forwards and semiannual $200k coupons. Central 1 bp triangular
+    // zero shifts on each curve, with 7Y split 60:40 between 5Y and 10Y, give
+    // USD DV01 by SIMM tenor (3M, 6M, 1Y, 2Y, 3Y, 5Y, 10Y) of
+    // [-13.921679, 9.595361, 32.496100, 82.296368, 148.272164, 4297.360408,
+    // 74.926696]. ISDA SIMM v2.6 D.2 regular USD weights and correlations,
+    // no cross-CSA offsets. Require agreement to half a cent.
+    assert_eq!(result.total_initial_margin.currency(), Currency::USD);
     assert!(
-        result.total_initial_margin.amount() > 0.0,
-        "SIMM IM on a 10mm 5y swap"
+        (result.total_initial_margin.amount() - 555_760.386_370).abs() < 0.005,
+        "total IM {}",
+        result.total_initial_margin
     );
     for margin in result.by_netting_set.values() {
         let im = margin.initial_margin.amount();
         let vm = margin.variation_margin.amount();
+        assert_eq!(margin.initial_margin.currency(), Currency::USD);
         assert!(
-            im.is_finite() && im > 0.0,
+            (im - 277_880.193_185).abs() < 0.005,
             "{}: IM {im}",
             margin.netting_set_id
         );

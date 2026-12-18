@@ -36,8 +36,10 @@ use finstack_quant_valuations_structured_credit::structured_credit::{
 };
 use time::Month;
 
-const POOL_NOTIONAL: f64 = 100_000_000.0;
-const POOL_NOTIONAL_ROUNDOFF: f64 = 1e-10 * POOL_NOTIONAL;
+// Equal-weight loan tapes with USD 100m aggregate face.
+const CONCENTRATED: (usize, f64) = (40, 2_500_000.0);
+const GRANULAR: (usize, f64) = (600, 166_666.666_666_666_66);
+const POOL_NOTIONAL_ROUNDOFF: f64 = 0.01;
 
 fn close() -> Date {
     Date::from_calendar_date(2024, Month::January, 1).expect("valid date")
@@ -66,9 +68,12 @@ fn market() -> MarketContext {
 /// tranched senior (0-80%) / mezzanine (80-92%) / equity (92-100%), with a
 /// Gaussian-copula default model. Total notional, base CDR and correlation
 /// are held fixed across `n_assets` so the only variable is granularity.
-fn clo_deal(n_assets: usize, base_cdr: f64, correlation: f64) -> StructuredCredit {
-    let total = POOL_NOTIONAL;
-    let per_asset = total / n_assets as f64;
+fn clo_deal(
+    (n_assets, per_asset): (usize, f64),
+    base_cdr: f64,
+    correlation: f64,
+    granularity: PoolGranularity,
+) -> StructuredCredit {
     let mut pool = AssetPool::new("CLO-POOL", DealType::Abs, Currency::USD);
     for i in 0..n_assets {
         pool.assets.push(PoolAsset::fixed_rate_bond(
@@ -85,7 +90,7 @@ fn clo_deal(n_assets: usize, base_cdr: f64, correlation: f64) -> StructuredCredi
             0.0,
             80.0,
             TrancheSeniority::Senior,
-            Money::new(total * 0.80, Currency::USD).expect("valid money fixture"),
+            Money::new(80_000_000.0, Currency::USD).expect("valid money fixture"),
             RateSpec::Fixed { rate: 0.05 },
             maturity(),
         )
@@ -95,7 +100,7 @@ fn clo_deal(n_assets: usize, base_cdr: f64, correlation: f64) -> StructuredCredi
             80.0,
             92.0,
             TrancheSeniority::Mezzanine,
-            Money::new(total * 0.12, Currency::USD).expect("valid money fixture"),
+            Money::new(12_000_000.0, Currency::USD).expect("valid money fixture"),
             RateSpec::Fixed { rate: 0.08 },
             maturity(),
         )
@@ -105,7 +110,7 @@ fn clo_deal(n_assets: usize, base_cdr: f64, correlation: f64) -> StructuredCredi
             92.0,
             100.0,
             TrancheSeniority::Equity,
-            Money::new(total * 0.08, Currency::USD).expect("valid money fixture"),
+            Money::new(8_000_000.0, Currency::USD).expect("valid money fixture"),
             RateSpec::Fixed { rate: 0.0 },
             maturity(),
         )
@@ -130,10 +135,7 @@ fn clo_deal(n_assets: usize, base_cdr: f64, correlation: f64) -> StructuredCredi
     sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
     let deterministic_prepay =
         StochasticPrepaySpec::Deterministic(sc.credit_model.prepayment_spec.clone());
-    sc.instrument_pricing_overrides
-        .model_config
-        .structured_credit_pool_granularity =
-        Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
+    sc.enable_stochastic(granularity).expect("stochastic deal");
     sc.credit_model.stochastic_default_spec = Some(StochasticDefaultSpec::gaussian_copula(
         base_cdr,
         correlation,
@@ -146,15 +148,15 @@ fn clo_deal(n_assets: usize, base_cdr: f64, correlation: f64) -> StructuredCredi
 
 #[test]
 fn restored_deal_checks_copula_probabilities_even_with_a_correlation_override() {
-    let deal = clo_deal(2, 0.02, 0.25);
+    let deal = clo_deal((2, 50_000_000.0), 0.02, 0.25, PoolGranularity::PerName);
     let wire = serde_json::to_value(deal).expect("deal");
     for field in ["base_cdr", "correlation"] {
-        for value in [-0.1, 0.0, 1.0, 1.1] {
+        for (value, valid) in [(-0.1, false), (0.0, true), (1.0, true), (1.1, false)] {
             let mut candidate = wire.clone();
             candidate["stochastic_default_spec"][field] = value.into();
             assert_eq!(
                 serde_json::from_value::<StructuredCredit>(candidate).is_ok(),
-                (0.0..=1.0).contains(&value),
+                valid,
                 "{field} = {value}"
             );
         }
@@ -183,18 +185,6 @@ fn price(sc: &StructuredCredit, num_paths: usize) -> StochasticPricingResult {
     .expect("stochastic pricing")
 }
 
-fn price_with_granularity(
-    sc: &StructuredCredit,
-    num_paths: usize,
-    granularity: PoolGranularity,
-) -> StochasticPricingResult {
-    let mut sc = sc.clone();
-    sc.instrument_pricing_overrides
-        .model_config
-        .structured_credit_pool_granularity = Some(granularity);
-    price(&sc, num_paths)
-}
-
 /// **Concentration sensitivity — the parent-failure anchor.**
 ///
 /// A concentrated pool (40 names) and a granular pool (600 names) with the
@@ -209,8 +199,14 @@ fn price_with_granularity(
 #[test]
 #[ignore = "slow: covered by mise run rust-test --slow"]
 fn concentration_changes_loss_dispersion() {
-    let concentrated = price(&clo_deal(40, 0.05, 0.25), 6_000);
-    let granular = price(&clo_deal(600, 0.05, 0.25), 6_000);
+    let concentrated = price(
+        &clo_deal(CONCENTRATED, 0.05, 0.25, PoolGranularity::PerName),
+        6_000,
+    );
+    let granular = price(
+        &clo_deal(GRANULAR, 0.05, 0.25, PoolGranularity::PerName),
+        6_000,
+    );
 
     // Per-name simulation: fewer names ⇒ each default is a larger share of
     // the pool ⇒ fatter loss tail ⇒ higher unexpected loss. The
@@ -233,14 +229,14 @@ fn concentration_changes_loss_dispersion() {
 /// A concentrated pool priced per-name must not collapse to the same
 /// mezzanine/equity tranche values as the LHP fast-path on the *same* pool.
 /// This isolates the per-name vs LHP routing difference via the explicit
-/// [`PoolGranularity`] override; economic significance is not inferred from a
+/// [`PoolGranularity`] setting; economic significance is not inferred from a
 /// single deterministic Monte Carlo sample.
 #[test]
 #[ignore = "slow: covered by mise run rust-test --slow"]
 fn concentrated_pool_per_name_tranche_pv_differs_from_lhp() {
-    let deal = clo_deal(40, 0.05, 0.25);
-    let per_name = price_with_granularity(&deal, 8_000, PoolGranularity::PerName);
-    let lhp = price_with_granularity(&deal, 8_000, PoolGranularity::ConditionalFraction);
+    let deal = |granularity| clo_deal(CONCENTRATED, 0.05, 0.25, granularity);
+    let per_name = price(&deal(PoolGranularity::PerName), 8_000);
+    let lhp = price(&deal(PoolGranularity::ConditionalFraction), 8_000);
 
     let mezz_gap = (tranche_pv(&per_name, "MEZZ") - tranche_pv(&lhp, "MEZZ")).abs();
     let eq_gap = (tranche_pv(&per_name, "EQ") - tranche_pv(&lhp, "EQ")).abs();
@@ -261,9 +257,9 @@ fn concentrated_pool_per_name_tranche_pv_differs_from_lhp() {
 #[test]
 #[ignore = "slow: covered by mise run rust-test --slow"]
 fn large_granular_pool_per_name_matches_lhp() {
-    let deal = clo_deal(600, 0.03, 0.20);
-    let per_name = price_with_granularity(&deal, 2_000, PoolGranularity::PerName);
-    let lhp = price_with_granularity(&deal, 2_000, PoolGranularity::ConditionalFraction);
+    let deal = |granularity| clo_deal(GRANULAR, 0.03, 0.20, granularity);
+    let per_name = price(&deal(PoolGranularity::PerName), 2_000);
+    let lhp = price(&deal(PoolGranularity::ConditionalFraction), 2_000);
 
     for id in ["SR", "MEZZ", "EQ"] {
         let pn = tranche_pv(&per_name, id);
@@ -291,15 +287,18 @@ fn large_granular_pool_per_name_matches_lhp() {
 #[test]
 #[ignore = "slow: covered by mise run rust-test --slow"]
 fn lhp_dispersion_is_independent_of_name_count() {
-    let concentrated = price_with_granularity(
-        &clo_deal(40, 0.05, 0.25),
+    let concentrated = price(
+        &clo_deal(
+            CONCENTRATED,
+            0.05,
+            0.25,
+            PoolGranularity::ConditionalFraction,
+        ),
         6_000,
-        PoolGranularity::ConditionalFraction,
     );
-    let granular = price_with_granularity(
-        &clo_deal(600, 0.05, 0.25),
+    let granular = price(
+        &clo_deal(GRANULAR, 0.05, 0.25, PoolGranularity::ConditionalFraction),
         6_000,
-        PoolGranularity::ConditionalFraction,
     );
     assert!(
         (concentrated.unexpected_loss.amount() - granular.unexpected_loss.amount()).abs() < 1.0,
@@ -314,7 +313,7 @@ fn lhp_dispersion_is_independent_of_name_count() {
 /// order-stable per-name draws).
 #[test]
 fn per_name_pricing_is_deterministic() {
-    let deal = clo_deal(80, 0.04, 0.25);
+    let deal = clo_deal((80, 1_250_000.0), 0.04, 0.25, PoolGranularity::PerName);
     let first = price(&deal, 400);
     let second = price(&deal, 400);
 
@@ -339,7 +338,12 @@ fn per_name_pricing_is_deterministic() {
 /// count.
 #[test]
 fn per_name_pricing_is_serial_parallel_bit_identical() {
-    let deal = clo_deal(70, 0.05, 0.25);
+    let deal = clo_deal(
+        (70, 1_428_571.428_571_428_6),
+        0.05,
+        0.25,
+        PoolGranularity::PerName,
+    );
 
     // Single-threaded rayon pool ⇒ paths run strictly serially.
     let serial_pool = rayon::ThreadPoolBuilder::new()

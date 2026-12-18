@@ -442,11 +442,16 @@ mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used)]
 
     use super::*;
+
+    // Offline 100-digit Decimal Gaussian integration, with unit discount.
+    // Greeks use one full unit of forward or volatility. Absolute bounds
+    // cover binary64 rounding in the Gaussian tails and finite products.
     #[test]
-    fn black76_unit_premiums_obey_forward_parity() {
+    fn black76_unit_premiums_match_independent_quotes() {
         let call = black76_price(100.0, 95.0, 0.25, 1.5, OptionType::Call).unwrap();
         let put = black76_price(100.0, 95.0, 0.25, 1.5, OptionType::Put).unwrap();
-        assert!((call - put - 5.0).abs() < 1e-12);
+        assert!((call - 14.528_066_659_354_701).abs() < 1e-12);
+        assert!((put - 9.528_066_659_354_701).abs() < 1e-12);
     }
 
     #[test]
@@ -461,12 +466,12 @@ mod tests {
     }
 
     #[test]
-    fn zero_vol_atm_bump_is_cash_exposure_while_bundle_is_unavailable() {
+    fn zero_vol_atm_unit_premiums_and_unavailable_greeks() {
         let forward = 0.03;
         let bumped = bachelier_price(forward, forward, 0.0001, 1.0, OptionType::Call).unwrap();
         let base = bachelier_price(forward, forward, 0.0, 1.0, OptionType::Call).unwrap();
         assert_eq!(base, 0.0);
-        assert!(((bumped - base) * 100_000_000.0 * 5.0 - 19_947.114_020).abs() < 0.01);
+        assert!((bumped - 0.000_039_894_228_040_143_27).abs() < 1e-18);
         assert!(
             bachelier_greeks(forward, forward, 0.0, 1.0, OptionType::Call)
                 .unwrap()
@@ -480,10 +485,27 @@ mod tests {
     }
 
     #[test]
-    fn forward_greeks_match_leaf_formulas() {
+    fn forward_greeks_match_gaussian_reference() {
         let g = black76_greeks(100.0, 100.0, 0.2, 1.0, OptionType::Put)
             .unwrap()
             .unwrap();
+        for (actual, expected) in [
+            (g.delta, -0.460_172_162_722_971),
+            (g.gamma, 0.019_847_627_373_850_59),
+            (g.vega, 39.695_254_747_701_18),
+            (
+                black_delta_put(100.0, 100.0, 0.2, 1.0),
+                -0.460_172_162_722_971,
+            ),
+            (
+                black_gamma(100.0, 100.0, 0.2, 1.0),
+                0.019_847_627_373_850_59,
+            ),
+            (black_vega(100.0, 100.0, 0.2, 1.0), 39.695_254_747_701_18),
+        ] {
+            assert!((actual - expected).abs() < 1e-13, "{actual} vs {expected}");
+        }
+        // The bundle returns exactly what the leaf formulas return.
         assert_eq!(g.delta, black_delta_put(100.0, 100.0, 0.2, 1.0));
         assert_eq!(g.gamma, black_gamma(100.0, 100.0, 0.2, 1.0));
         assert_eq!(g.vega, black_vega(100.0, 100.0, 0.2, 1.0));
@@ -491,6 +513,11 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(n.delta, bachelier_delta_call(-0.001, 0.002, 0.0075, 2.0));
+        assert!((n.delta - 0.388_648_705_394_760_76).abs() < 1e-14);
+        assert!((n.gamma - 36.137_826_236_828_77).abs() < 1e-13);
+        assert!((n.vega - 0.542_067_393_552_431_6).abs() < 1e-14);
+        let delta = bachelier_delta_call(-0.001, 0.002, 0.0075, 2.0);
+        assert!((delta - 0.388_648_705_394_760_76).abs() < 1e-14);
         let json = serde_json::to_string(&n).unwrap();
         assert_eq!(serde_json::from_str::<ForwardGreeks>(&json).unwrap(), n);
     }
@@ -498,8 +525,9 @@ mod tests {
     #[test]
     fn bachelier_price_checks_domain_and_atm_unit_premium() {
         let unit = bachelier_price(0.03, 0.03, 0.005, 2.0, OptionType::Put).unwrap();
-        assert!((unit - 0.005 / std::f64::consts::PI.sqrt()).abs() < 1e-15);
-        assert!(bachelier_price(-0.01, -0.02, 0.005, 1.0, OptionType::Call).is_ok());
+        assert!((unit - 0.002_820_947_917_738_781_5).abs() < 1e-15);
+        let negative = bachelier_price(-0.01, -0.02, 0.005, 1.0, OptionType::Call).unwrap();
+        assert!((negative - 0.010_042_453_513_084_148).abs() < 1e-15);
         assert!(bachelier_price(0.03, 0.03, -0.005, 1.0, OptionType::Call).is_err());
         assert!(bachelier_greeks(0.03, 0.03, 0.005, f64::NAN, OptionType::Call).is_err());
     }
@@ -507,16 +535,16 @@ mod tests {
     #[test]
     fn shifted_black_requires_positive_shifted_coordinates() {
         let price = black_shifted_price(-0.005, -0.005, 0.25, 1.0, 0.03, OptionType::Call).unwrap();
+        assert!((price - 0.002_486_911_241_505_645).abs() < 1e-15);
+        assert!((black_call(0.025, 0.025, 0.25, 1.0) - 0.002_486_911_241_505_645).abs() < 1e-15);
+        // The shifted price is exactly the leaf price at shifted coordinates.
         assert_eq!(price, black_call(0.025, 0.025, 0.25, 1.0));
         assert!(black_shifted_price(-0.005, 0.01, 0.25, 1.0, 0.004, OptionType::Put).is_err());
         assert!(black_shifted_greeks(0.01, -0.02, 0.25, 1.0, 0.01, OptionType::Call).is_err());
-        assert!(
-            black_shifted_greeks(-0.005, -0.005, 0.25, 1.0, 0.03, OptionType::Call)
-                .unwrap()
-                .unwrap()
-                .get_vega()
-                > 0.0
-        );
+        let greeks = black_shifted_greeks(-0.005, -0.005, 0.25, 1.0, 0.03, OptionType::Call)
+            .unwrap()
+            .unwrap();
+        assert!((greeks.get_vega() - 0.009_895_942_173_618_737).abs() < 1e-15);
     }
 
     #[test]
@@ -564,11 +592,11 @@ mod tests {
         );
         let call = bachelier_price(-0.02, -0.03, 0.01, 2.0, OptionType::Call).unwrap();
         let put = bachelier_price(-0.02, -0.03, 0.01, 2.0, OptionType::Put).unwrap();
-        assert!((call - put - 0.01).abs() < 1e-14);
+        assert!((call - 0.011_996_412_283_742_456).abs() < 1e-14);
+        assert!((put - 0.001_996_412_283_742_457).abs() < 1e-14);
         let greeks = black76_greeks(110.0, 100.0, 0.2, 0.0, OptionType::Call).unwrap();
         assert!(greeks.is_none());
-        assert!(
-            black_shifted_price(-0.01, -0.005, 0.2, 1.0, 0.03, OptionType::Call).unwrap() > 0.0
-        );
+        let shifted = black_shifted_price(-0.01, -0.005, 0.2, 1.0, 0.03, OptionType::Call).unwrap();
+        assert!((shifted - 0.000_296_482_378_302_606_35).abs() < 1e-15);
     }
 }

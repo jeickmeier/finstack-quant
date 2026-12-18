@@ -232,30 +232,61 @@ fn rate_ordering() {
     assert_eq!(r1, r3);
 }
 
+#[test]
+fn checked_rate_division_matches_binary64_quotients() {
+    // Decimal division of exact binary64 operands, rounded once. Zero
+    // quotients use the canonical positive sign, including negative divisors.
+    let rows: [(f64, f64, f64); 8] = [
+        (0.0, -1.0, 0.0),
+        (-0.0, -3.0, 0.0),
+        (-999.99, 1e-09, -999990000000.0),
+        (999.99, -1e-09, -999990000000.0),
+        (12.34, 56.78, 0.217_330_045_790_771_4),
+        (-12.34, -56.78, 0.217_330_045_790_771_4),
+        (1.0, 3.0, 0.333_333_333_333_333_3),
+        (-1.0, 999.9, -0.001_000_100_010_001),
+    ];
+    for (decimal, divisor, expected) in rows {
+        let divided = Rate::from_decimal(decimal)
+            .unwrap()
+            .checked_div(divisor)
+            .unwrap();
+        assert_eq!(divided.as_decimal().to_bits(), expected.to_bits());
+    }
+}
+
+#[test]
+fn bp_division_requires_a_whole_quote() {
+    for (bp, divisor, expected) in [(0, -3, 0), (-60, 3, -20), (-60, -3, 20), (60, -3, -20)] {
+        assert_eq!(Bps::new(bp).checked_div(divisor).unwrap().as_bp(), expected);
+    }
+    for (bp, divisor) in [(3, 2), (-3, 2), (-3, -2), (3, -2)] {
+        assert!(matches!(
+            Bps::new(bp).checked_div(divisor),
+            Err(finstack_quant_core::Error::Validation(_))
+        ));
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(128))]
 
     #[test]
-    fn checked_rate_division_matches_finite_scalar_division(
+    fn checked_rate_division_is_sign_symmetric(
         decimal in -1_000.0_f64..1_000.0,
         divisor in prop_oneof![-1_000.0_f64..-1.0e-9, 1.0e-9_f64..1_000.0],
     ) {
         let rate = Rate::from_decimal(decimal).unwrap();
-        let divided = rate.checked_div(divisor).unwrap();
-        prop_assert_eq!(divided.as_decimal(), if decimal / divisor == 0.0 { 0.0 } else { decimal / divisor });
+        prop_assert_eq!(rate.checked_div(divisor),(-rate).checked_div(-divisor));
     }
 
     #[test]
     fn bp_exact_division_inverts_multiplication(
         bp in -1_000_000_i32..1_000_000,
-        multiplier in -1_000_i32..1_000,
-        divisor in prop_oneof![-1_000_i32..-1, 1_i32..1_000],
+        multiplier in prop_oneof![-1_000_i32..-1, 1_i32..1_000],
     ) {
-        let scaled = Bps::new(bp).checked_mul(multiplier).unwrap();
-        let divided = scaled.checked_div(divisor);
-        prop_assert_eq!(divided.is_ok(), scaled.as_bp() % divisor == 0);
-        if let Ok(quotient) = divided {
-            prop_assert_eq!(quotient.as_bp() * divisor, scaled.as_bp());
-        }
+        let original = Bps::new(bp);
+        let scaled = original.checked_mul(multiplier).unwrap();
+        prop_assert_eq!(scaled.checked_div(multiplier).unwrap(), original);
     }
 }

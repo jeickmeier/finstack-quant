@@ -57,73 +57,38 @@ fn overnight_hw_convexity_retains_future_observations_during_accrual() {
             )
             .expect("fixings"),
         );
-    // Independent numerical integration of OU impulse responses. These
-    // variances use neither HW model primitives nor the pricing projector.
-    let variance_integral = |horizon: f64| {
-        let n = 1000;
-        let h = horizon / n as f64;
-        let mut sum = 0.0;
-        for i in 0..=n {
-            let u = i as f64 * h;
-            let response = (1.0 - (-0.1 * (horizon - u)).exp()) / 0.1;
-            let w = if i == 0 || i == n {
-                1.0
-            } else if i % 2 == 0 {
-                2.0
-            } else {
-                4.0
-            };
-            sum += w * 0.02_f64.powi(2) * response * response;
-        }
-        sum * h / 3.0
-    };
-    let tau = 3.0 / 360.0;
-    for method in [
-        FloatingLegCompounding::SimpleAverage,
-        FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
+    // Offline Simpson quadrature (1,000 panels) of the OU impulse
+    // response, including cross-day covariance for the compounded quote.
+    // ACT/365F model clock, ACT/360 accruals. Retain 1e-9 quote points.
+    for (method, quotes) in [
+        (
+            FloatingLegCompounding::SimpleAverage,
+            [
+                95.999_774_121_790_78,
+                95.999_777_226_951_65,
+                95.333_185_031_690_46,
+                94.0,
+            ],
+        ),
+        (
+            FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
+            [
+                95.999_328_624_794_34,
+                95.999_332_617_874_87,
+                95.332_592_373_209_48,
+                93.998_999_944_444_96,
+            ],
+        ),
     ] {
         future.compounding = method;
-        for as_of in [base, start, start + time::Duration::days(1), end] {
-            let mut means = Vec::new();
-            let mut expected_product = 1.0;
-            let mut expected_sum = 0.0;
-            let mut total_shift = 0.0;
-            for day in 0..3 {
-                let observation = start + time::Duration::days(day);
-                if observation < as_of {
-                    expected_product *= 1.0 + 0.06 / 360.0;
-                    expected_sum += 0.06 / 360.0;
-                    continue;
-                }
-                let t = (observation - as_of).whole_days() as f64 / 365.0;
-                let u = t + 1.0 / 365.0;
-                let b = (1.0 - (-0.1_f64 / 365.0).exp()) / 0.1;
-                let variance = 0.02_f64.powi(2) * (1.0 - (-0.2 * t).exp()) / 0.2;
-                let shift =
-                    0.5 * (variance_integral(u) - variance_integral(t) - variance_integral(u - t));
-                let factor = (0.04_f64 / 360.0).exp();
-                expected_sum += factor * (shift + 0.5 * b * b * variance).exp() - 1.0;
-                expected_product *= factor;
-                total_shift += shift;
-                means.push((t, b));
-            }
-            let mut covariance_sum = 0.0;
-            for &(t, b) in &means {
-                for &(u, c) in &means {
-                    let variance = 0.02_f64.powi(2) * (1.0 - (-0.2 * t.min(u)).exp()) / 0.2;
-                    covariance_sum += b * c * variance * (-0.1 * (t - u).abs()).exp();
-                }
-            }
-            let expected_rate = if matches!(method, FloatingLegCompounding::SimpleAverage) {
-                expected_sum / tau
-            } else {
-                (expected_product * (total_shift + 0.5 * covariance_sum).exp() - 1.0) / tau
-            };
+        for (as_of, expected) in [base, start, date!(2025 - 01 - 07), end]
+            .into_iter()
+            .zip(quotes)
+        {
             let quote = future.model_price(&market, as_of).expect("HW quote");
             assert!(
-                (quote - 100.0 * (1.0 - expected_rate)).abs() < 1e-9,
-                "{method:?} {as_of}: {quote} vs {}",
-                100.0 * (1.0 - expected_rate)
+                (quote - expected).abs() < 1e-9,
+                "{method:?} {as_of}: {quote} vs {expected}"
             );
             let adjustment = future
                 .convexity_adjustment(&market, as_of)
@@ -200,11 +165,15 @@ fn convexity_requires_normal_quote_metadata_even_below_sanity_bound() {
                 .is_err()
         );
     }
-    let normal = finstack_quant_valuations_test_support::volatility::relabel_quote_type(
-        &base,
-        VolQuoteType::Normal,
-    )
-    .unwrap();
+    let normal = VolSurface::builder("VOL")
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::Normal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .expiries(&[1.0])
+        .secondary_values(&[0.04])
+        .row(&[0.01])
+        .build()
+        .unwrap();
     let adjusted = future
         .calculate_convexity_adjusted_rate(
             &MarketContext::new().insert_surface(normal),
@@ -213,7 +182,7 @@ fn convexity_requires_normal_quote_metadata_even_below_sanity_bound() {
             1.25,
         )
         .unwrap();
-    assert!((adjusted - (0.04 + 0.5 * 0.01 * 0.01 * 1.25)).abs() < 1e-14);
+    assert!((adjusted - 0.040_062_5).abs() < 1e-14);
 }
 
 /// One CME SR3-style contract ($2,500 per point) whose last trading day is
@@ -303,7 +272,10 @@ fn fixed_convexity_metric_matches_partially_fixed_mark_adjustment() {
     let mark = future.mark_price(&market, as_of).expect("model mark");
 
     assert!((effective_adjustment - 0.0008).abs() < 1.0e-12);
-    assert!((mark - 100.0 * (1.0 - projected_rate - effective_adjustment)).abs() < 1.0e-12);
+    // Offline arithmetic blend of the 4% fixing and 5% continuous
+    // ACT/360 forwards (three days and one day), plus 8bp in the mark.
+    assert!((projected_rate - 0.048_006_945_344_741_75).abs() < 1.0e-12);
+    assert!((mark - 95.119_305_465_525_83).abs() < 1.0e-12);
 }
 
 #[test]
@@ -322,7 +294,7 @@ fn convexity_adjustment_rolls_with_valuation_date_not_curve_base() {
         .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(curve_base)
-                .knots(vec![(0.0, 1.0), (2.0, (-0.03_f64 * 2.0).exp())])
+                .knots(vec![(0.0, 1.0), (2.0, 0.941_764_533_584_248_7)])
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
                 .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -358,26 +330,10 @@ fn convexity_adjustment_rolls_with_valuation_date_not_curve_base() {
         .expect("rolled adjustment");
 
     assert!(later_adjustment < base_adjustment);
-    let (_, period_start, period_end) = future.resolve_dates().expect("dates");
-    let t1 = future
-        .day_count
-        .year_fraction(
-            later_as_of,
-            period_start,
-            finstack_quant_core::dates::DayCountContext::default(),
-        )
-        .expect("t1")
-        .max(0.0);
-    let t2 = future
-        .day_count
-        .year_fraction(
-            later_as_of,
-            period_end,
-            finstack_quant_core::dates::DayCountContext::default(),
-        )
-        .expect("t2")
-        .max(t1);
-    assert!((later_adjustment - 0.5 * normal_vol * normal_vol * t1 * t2).abs() < 1e-12);
+    // Offline normal-volatility convexity with ACT/360 horizons to
+    // 19 March and 18 June. The adjustment is in decimal rate units.
+    assert!((base_adjustment - 4.896_604_938_271_605e-6).abs() < 1e-12);
+    assert!((later_adjustment - 2.291_666_666_666_667e-6).abs() < 1e-12);
 }
 
 #[test]

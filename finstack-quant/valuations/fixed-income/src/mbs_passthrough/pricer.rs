@@ -222,10 +222,12 @@ pub fn pool_month_step(
     let monthly_rate = wac / 12.0;
     let scheduled_principal = if remaining_months <= 1 {
         balance
-    } else if monthly_rate > 1e-12 {
-        let factor = (1.0 + monthly_rate).powi(remaining_months as i32);
-        let payment = balance * monthly_rate * factor / (factor - 1.0);
-        (payment - balance * monthly_rate).max(0.0).min(balance)
+    } else if monthly_rate > 0.0 {
+        // The principal part of a level payment is B r / ((1+r)^n - 1).
+        // Evaluate the denominator accurately near zero and avoid subtracting
+        // two nearly equal cash amounts on high-coupon, long-dated loans.
+        let growth = (f64::from(remaining_months) * monthly_rate.ln_1p()).exp_m1();
+        balance * (monthly_rate / growth)
     } else {
         balance / remaining_months as f64
     };
@@ -482,26 +484,6 @@ pub(crate) fn price_mbs(
     Money::from_model_value(pv, mbs.current_face.currency())
 }
 
-/// Price an agency MBS with a spread adjustment.
-///
-/// Adds a spread (in decimal) to the discount rate when computing present value.
-#[cfg(test)]
-pub(crate) fn price_with_spread(
-    mbs: &AgencyMbsPassthrough,
-    market: &MarketContext,
-    as_of: Date,
-    spread: f64,
-) -> Result<f64> {
-    let schedule = build_projected_schedule(mbs, as_of, Some(mbs.wam_months + 12))?;
-
-    if schedule.get_flows().is_empty() {
-        return Ok(0.0);
-    }
-
-    let discount_curve = market.get_discount(&mbs.discount_curve_id)?;
-    discount_schedule(&schedule, &discount_curve, as_of, spread)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -555,6 +537,30 @@ mod tests {
         MarketContext::new()
             .insert(disc)
             .expect("insert market curve")
+    }
+
+    #[test]
+    fn monthly_principal_matches_independent_annuity_balances() {
+        // USD 100m. First principal from the difference of the opening
+        // and next contractual annuity balances, evaluated offline with
+        // 85-digit decimal arithmetic. Allow binary64 roundoff in USD.
+        for (months, wac, expected) in [
+            (1, 0.04, 100_000_000.0),
+            (2, 0.12, 49_751_243.781_094_53),
+            (12, 0.04, 8_181_657.086_222_459),
+            (360, 0.045, 131_685.309_825_880_7),
+            (360, 0.0, 277_777.777_777_777_75),
+            (360, 1.2e-10, 277_777.777_279_166_7),
+            (360, 1.2e-14, 277_777.777_777_727_9),
+            (600, 0.25, 8.827_851_340_982_525),
+        ] {
+            let month = pool_month_step(100_000_000.0, months, wac, 0.0, 0.0, 0.0);
+            assert!(
+                (month.scheduled_principal - expected).abs() < 1e-8,
+                "{months} months at {wac}: {}",
+                month.scheduled_principal
+            );
+        }
     }
 
     #[test]
@@ -632,27 +638,9 @@ mod tests {
         let cashflows = generate_cashflows(&mbs, as_of, Some(1)).expect("should generate");
         let first = cashflows.first().expect("at least one cashflow");
 
-        let balance = first.beginning_balance;
-        // The accrual month spans [period_start, first-of-next-month) = 31 days.
-        let accrual_end = Date::from_calendar_date(2024, Month::February, 1).expect("valid");
-        let expected_yf = DayCount::Act360
-            .year_fraction(first.period_start, accrual_end, DayCountContext::default())
-            .expect("yf");
-        let expected_interest = balance * mbs.coupon * expected_yf;
-        let flat_twelfth = balance * mbs.coupon / 12.0;
-
-        assert!(
-            (first.interest - expected_interest).abs() < 1e-6,
-            "interest {} should equal day-counted accrual {expected_interest} (31/360)",
-            first.interest
-        );
-        // The day-counted value must differ from the flat 1/12 — otherwise the
-        // test is not actually exercising the day-count path.
-        assert!(
-            (expected_interest - flat_twelfth).abs() > 1.0,
-            "Act/360 31-day month accrual should differ from flat rate/12, \
-             got day-counted {expected_interest} vs flat {flat_twelfth}"
-        );
+        // Act/360 on $1m at 4% for 31 January days, in USD.
+        assert!((first.accrual_fraction - 0.086_111_111_111_111_11).abs() < 1e-15);
+        assert!((first.interest - 3_444.444_444_444_444_3).abs() < 1e-6);
     }
 
     /// Finding 15 regression: `wam_months` is the *remaining* WAM at the valuation
@@ -693,7 +681,7 @@ mod tests {
             "fixture must be seasoned"
         );
 
-        let cashflows = generate_cashflows(&mbs, as_of, Some(wam + 12)).expect("should generate");
+        let cashflows = generate_cashflows(&mbs, as_of, Some(252)).expect("should generate");
 
         assert_eq!(
             cashflows.len(),
@@ -717,18 +705,21 @@ mod tests {
         for speed in [0.0, 1.0, 5.0] {
             pool.prepayment_spec = PrepaymentModelSpec::psa(speed);
             let schedule = build_projected_schedule(&pool, as_of, None).unwrap();
-            let paid = Money::zero(Currency::USD)
-                .checked_sum_exact(
-                    schedule
-                        .get_flows()
-                        .iter()
-                        .filter(|flow| {
-                            matches!(flow.get_kind(), CFKind::Amortization | CFKind::PrePayment)
-                        })
-                        .map(|flow| flow.get_amount()),
-                )
-                .unwrap();
-            assert_eq!(paid, pool.current_face);
+            assert_eq!(schedule.get_notional().initial, pool.current_face);
+            let balances = schedule.outstanding_by_date().expect("principal ledger");
+            assert_eq!(
+                balances.last().expect("terminal balance").1,
+                Money::zero(Currency::USD)
+            );
+            // Each investor receipt must exactly offset the signed ledger entry.
+            for flow in schedule
+                .get_flows()
+                .iter()
+                .filter(|flow| matches!(flow.get_kind(), CFKind::Amortization | CFKind::PrePayment))
+            {
+                let delta = flow.get_principal_delta().expect("principal movement");
+                assert_eq!(flow.get_amount(), delta.checked_neg());
+            }
         }
     }
 
@@ -797,12 +788,20 @@ mod tests {
 
         let cashflows = generate_cashflows(&mbs, as_of, Some(3)).expect("should generate");
 
-        for cf in &cashflows {
-            let expected_payment = mbs
-                .payment_date_for_accrual_period(cf.period_start)
-                .expect("payment date should resolve");
-            assert_eq!(cf.payment_date, expected_payment);
-        }
+        // FNMA pays on the 25th of the following month, rolled forward.
+        assert_eq!(cashflows.len(), 3);
+        assert_eq!(
+            cashflows[0].payment_date,
+            time::macros::date!(2024 - 02 - 26)
+        );
+        assert_eq!(
+            cashflows[1].payment_date,
+            time::macros::date!(2024 - 03 - 25)
+        );
+        assert_eq!(
+            cashflows[2].payment_date,
+            time::macros::date!(2024 - 04 - 25)
+        );
     }
 
     #[test]
@@ -824,9 +823,10 @@ mod tests {
         let as_of = Date::from_calendar_date(2024, Month::January, 15).expect("valid");
         let market = create_test_market(as_of);
 
-        let pv_base = price_with_spread(&mbs, &market, as_of, 0.0).expect("should price");
-        let pv_spread = price_with_spread(&mbs, &market, as_of, 0.01).expect("should price");
-
+        let curve = market.get_discount("USD-OIS").expect("discount curve");
+        let schedule = build_projected_schedule(&mbs, as_of, None).expect("schedule");
+        let pv_base = discount_schedule(&schedule, &curve, as_of, 0.0).expect("base");
+        let pv_spread = discount_schedule(&schedule, &curve, as_of, 0.01).expect("spread");
         assert!(pv_spread < pv_base);
     }
 

@@ -2,164 +2,132 @@ use super::VolatilityConvention;
 use super::*;
 use crate::closed_form::{bachelier_call, black_call};
 
-fn atm_price(convention: VolatilityConvention, forward: f64, vol: f64, t: f64) -> f64 {
-    match convention {
-        VolatilityConvention::Normal => bachelier_call(forward, forward, vol, t),
-        VolatilityConvention::Lognormal => black_call(forward, forward, vol, t),
-        VolatilityConvention::ShiftedLognormal { shift } => {
-            black_call(forward + shift, forward + shift, vol, t)
-        }
+// Offline references use Python NormalDist.inv_cdf on the analytic ATM
+// premium. The effective Black levels are explicit market inputs. A 1e-12
+// absolute premium budget matches the conversion request, with 1e-10 in vol
+// for the small rate levels in this grid.
+#[test]
+fn normal_and_black_quotes_match_independent_atm_references() {
+    use VolatilityConvention::{Lognormal, Normal, ShiftedLognormal};
+    for (forward, expiry, normal, target, level, expected, premium) in [
+        (
+            0.05,
+            1.0,
+            0.01,
+            Lognormal,
+            0.05,
+            0.20033450506388506,
+            0.003989422804014327,
+        ),
+        (
+            0.045,
+            1.0,
+            0.012,
+            Lognormal,
+            0.045,
+            0.2674617445257928,
+            0.004787307364817192,
+        ),
+        (
+            0.03,
+            1.0,
+            0.008,
+            ShiftedLognormal { shift: 0.02 },
+            0.05,
+            0.16017105002014018,
+            0.0031915382432114617,
+        ),
+        (
+            -0.01,
+            1.0,
+            0.01,
+            ShiftedLognormal { shift: 0.02 },
+            0.01,
+            1.0457601256503286,
+            0.003989422804014327,
+        ),
+        (
+            0.01,
+            1.0,
+            0.005,
+            Lognormal,
+            0.01,
+            0.505325436469279,
+            0.0019947114020071634,
+        ),
+        (
+            0.04,
+            1.0,
+            0.012,
+            Lognormal,
+            0.04,
+            0.3011339464190871,
+            0.004787307364817192,
+        ),
+        (
+            0.03,
+            1.0,
+            0.008,
+            Lognormal,
+            0.03,
+            0.2674617445257928,
+            0.0031915382432114617,
+        ),
+        (
+            0.03,
+            5.0,
+            0.008,
+            Lognormal,
+            0.03,
+            0.27074512133163403,
+            0.007136496464611085,
+        ),
+    ] {
+        let black =
+            convert_atm_volatility(normal, Normal, target, forward, expiry, 1e-12, 1e-9).unwrap();
+        let converted =
+            convert_atm_volatility(expected, target, Normal, forward, expiry, 1e-12, 1e-9).unwrap();
+        assert!((black - expected).abs() < 1e-10);
+        assert!((converted - normal).abs() < 1e-10);
+        assert!((black_call(level, level, black, expiry) - premium).abs() <= 1e-12);
+        assert!((bachelier_call(forward, forward, converted, expiry) - premium).abs() <= 1e-12);
     }
 }
 
-fn assert_price_matched(
-    from_conv: VolatilityConvention,
-    to_conv: VolatilityConvention,
-    forward: f64,
-    t: f64,
-    from_vol: f64,
-    to_vol: f64,
-) {
-    let p_from = atm_price(from_conv, forward, from_vol, t);
-    let p_to = atm_price(to_conv, forward, to_vol, t);
-    let err = (p_to - p_from).abs();
-    assert!(
-        err <= 1e-12,
-        "ATM price mismatch: from={p_from}, to={p_to}, err={err}, forward={forward}, t={t}, from_vol={from_vol}, to_vol={to_vol}"
-    );
-}
-
 #[test]
-fn test_normal_vs_lognormal_atm_conversion() {
-    let round_trip = |forward, normal_vol| {
-        let lognormal_vol = convert_atm_volatility(
-            normal_vol,
-            VolatilityConvention::Normal,
-            VolatilityConvention::Lognormal,
-            forward,
-            1.0,
-            1e-12,
-            1e-9,
-        )
-        .expect("conversion should succeed");
-        assert_price_matched(
-            VolatilityConvention::Normal,
-            VolatilityConvention::Lognormal,
-            forward,
-            1.0,
-            normal_vol,
-            lognormal_vol,
-        );
-
-        let recovered_normal = convert_atm_volatility(
-            lognormal_vol,
-            VolatilityConvention::Lognormal,
-            VolatilityConvention::Normal,
-            forward,
-            1.0,
-            1e-12,
-            1e-9,
-        )
-        .expect("conversion should succeed");
-        assert!(
-            (recovered_normal - normal_vol).abs() < 1e-10,
-            "Round-trip at forward {forward} gave {recovered_normal}, expected {normal_vol}"
-        );
-        lognormal_vol
-    };
-
-    let lognormal = round_trip(0.05, 0.01);
-    assert!(
-        lognormal > 0.15 && lognormal < 0.25,
-        "lognormal vol {lognormal} out of range"
-    );
-    round_trip(0.045, 0.012);
-}
-
-#[test]
-fn test_round_trip_normal_to_shifted_lognormal() {
-    let forward = 0.03;
-    let normal_vol = 0.008;
-    let shift = 0.02;
-
-    let shifted_ln = convert_atm_volatility(
-        normal_vol,
-        VolatilityConvention::Normal,
-        VolatilityConvention::ShiftedLognormal { shift },
-        forward,
-        1.0,
-        1e-12,
-        1e-9,
-    )
-    .expect("conversion should succeed");
-
-    assert_price_matched(
-        VolatilityConvention::Normal,
-        VolatilityConvention::ShiftedLognormal { shift },
-        forward,
-        1.0,
-        normal_vol,
-        shifted_ln,
-    );
-
-    let recovered = convert_atm_volatility(
-        shifted_ln,
-        VolatilityConvention::ShiftedLognormal { shift },
-        VolatilityConvention::Normal,
-        forward,
-        1.0,
-        1e-12,
-        1e-9,
-    )
-    .expect("conversion should succeed");
-
-    assert!(
-        (recovered - normal_vol).abs() < 1e-8,
-        "Round trip failed: got {recovered}, expected {normal_vol}"
-    );
-}
-
-#[test]
-fn test_round_trip_lognormal_to_shifted_lognormal() {
-    let forward = 0.04;
-    let ln_vol = 0.25;
-    let shift = 0.01;
-
-    let shifted_ln = convert_atm_volatility(
-        ln_vol,
-        VolatilityConvention::Lognormal,
-        VolatilityConvention::ShiftedLognormal { shift },
-        forward,
-        1.0,
-        1e-12,
-        1e-9,
-    )
-    .expect("conversion should succeed");
-
-    assert_price_matched(
-        VolatilityConvention::Lognormal,
-        VolatilityConvention::ShiftedLognormal { shift },
-        forward,
-        1.0,
-        ln_vol,
-        shifted_ln,
-    );
-
-    let recovered = convert_atm_volatility(
-        shifted_ln,
-        VolatilityConvention::ShiftedLognormal { shift },
-        VolatilityConvention::Lognormal,
-        forward,
-        1.0,
-        1e-12,
-        1e-9,
-    )
-    .expect("conversion should succeed");
-
-    assert!(
-        (recovered - ln_vol).abs() < 1e-8,
-        "Round trip failed: got {recovered}, expected {ln_vol}"
-    );
+fn black_displacements_match_independent_atm_references() {
+    use VolatilityConvention::{Lognormal, ShiftedLognormal};
+    for (forward, source, from_level, from_vol, target, to_level, expected, premium) in [
+        (
+            0.04,
+            Lognormal,
+            0.04,
+            0.25,
+            ShiftedLognormal { shift: 0.01 },
+            0.05,
+            0.19981228366773385,
+            0.003979057986409031,
+        ),
+        (
+            0.03,
+            ShiftedLognormal { shift: 0.01 },
+            0.04,
+            0.2,
+            ShiftedLognormal { shift: 0.03 },
+            0.06,
+            0.13320986986607838,
+            0.003186226982162318,
+        ),
+    ] {
+        let to =
+            convert_atm_volatility(from_vol, source, target, forward, 1.0, 1e-12, 1e-9).unwrap();
+        let from =
+            convert_atm_volatility(expected, target, source, forward, 1.0, 1e-12, 1e-9).unwrap();
+        assert!((to - expected).abs() < 1e-10);
+        assert!((from - from_vol).abs() < 1e-10);
+        assert!((black_call(from_level, from_level, from, 1.0) - premium).abs() <= 1e-12);
+        assert!((black_call(to_level, to_level, to, 1.0) - premium).abs() <= 1e-12);
+    }
 }
 
 #[test]
@@ -181,27 +149,6 @@ fn test_negative_forward_lognormal_errors() {
             "Expected a positive-forward error for {forward}, got {err}"
         );
     }
-}
-
-#[test]
-fn test_negative_forward_with_shifted_lognormal() {
-    let forward = -0.01; // -1% forward rate
-    let normal_vol = 0.01;
-    let shift = 0.02; // Shift makes (F + shift) = 1% > 0
-
-    // This should succeed because shifted forward is positive
-    let shifted_ln = convert_atm_volatility(
-        normal_vol,
-        VolatilityConvention::Normal,
-        VolatilityConvention::ShiftedLognormal { shift },
-        forward,
-        1.0,
-        1e-12,
-        1e-9,
-    )
-    .expect("conversion should succeed with sufficient shift");
-
-    assert!(shifted_ln > 0.0);
 }
 
 #[test]
@@ -345,51 +292,6 @@ fn test_same_convention_returns_unchanged() {
 }
 
 #[test]
-fn test_different_shifts_conversion() {
-    let forward = 0.03;
-    let vol = 0.20;
-    let shift1 = 0.01;
-    let shift2 = 0.03;
-
-    let converted = convert_atm_volatility(
-        vol,
-        VolatilityConvention::ShiftedLognormal { shift: shift1 },
-        VolatilityConvention::ShiftedLognormal { shift: shift2 },
-        forward,
-        1.0,
-        1e-12,
-        1e-9,
-    )
-    .expect("conversion should succeed");
-
-    assert_price_matched(
-        VolatilityConvention::ShiftedLognormal { shift: shift1 },
-        VolatilityConvention::ShiftedLognormal { shift: shift2 },
-        forward,
-        1.0,
-        vol,
-        converted,
-    );
-
-    // Round trip
-    let recovered = convert_atm_volatility(
-        converted,
-        VolatilityConvention::ShiftedLognormal { shift: shift2 },
-        VolatilityConvention::ShiftedLognormal { shift: shift1 },
-        forward,
-        1.0,
-        1e-12,
-        1e-9,
-    )
-    .expect("conversion should succeed");
-
-    assert!(
-        (recovered - vol).abs() < 1e-8,
-        "Round trip failed: got {recovered}, expected {vol}"
-    );
-}
-
-#[test]
 fn test_zero_time_to_expiry() {
     assert!(
         convert_atm_volatility(
@@ -402,102 +304,5 @@ fn test_zero_time_to_expiry() {
             1e-9,
         )
         .is_err()
-    );
-}
-
-#[test]
-fn test_representative_atm_cases() {
-    // Test cases representing typical market scenarios
-
-    // Case 1: Low rate environment
-    let normal_vol = 0.005; // 50bp normal vol
-    let forward = 0.01; // 1% forward
-    let t = 1.0;
-
-    let result = convert_atm_volatility(
-        normal_vol,
-        VolatilityConvention::Normal,
-        VolatilityConvention::Lognormal,
-        forward,
-        t,
-        1e-12,
-        1e-9,
-    )
-    .expect("should succeed");
-
-    assert_price_matched(
-        VolatilityConvention::Normal,
-        VolatilityConvention::Lognormal,
-        forward,
-        t,
-        normal_vol,
-        result,
-    );
-
-    // Case 2: Higher rate environment
-    let normal_vol = 0.012; // 120bp normal vol
-    let forward = 0.04; // 4% forward
-    let t = 1.0;
-    let result = convert_atm_volatility(
-        normal_vol,
-        VolatilityConvention::Normal,
-        VolatilityConvention::Lognormal,
-        forward,
-        t,
-        1e-12,
-        1e-9,
-    )
-    .expect("should succeed");
-    assert_price_matched(
-        VolatilityConvention::Normal,
-        VolatilityConvention::Lognormal,
-        forward,
-        t,
-        normal_vol,
-        result,
-    );
-
-    // Case 3: Longer expiry
-    let normal_vol = 0.008;
-    let forward = 0.03;
-
-    let ln_1y = convert_atm_volatility(
-        normal_vol,
-        VolatilityConvention::Normal,
-        VolatilityConvention::Lognormal,
-        forward,
-        1.0,
-        1e-12,
-        1e-9,
-    )
-    .expect("should succeed");
-
-    let ln_5y = convert_atm_volatility(
-        normal_vol,
-        VolatilityConvention::Normal,
-        VolatilityConvention::Lognormal,
-        forward,
-        5.0,
-        1e-12,
-        1e-9,
-    )
-    .expect("should succeed");
-
-    // Both should price-match for their respective expiries.
-    assert_price_matched(
-        VolatilityConvention::Normal,
-        VolatilityConvention::Lognormal,
-        forward,
-        1.0,
-        normal_vol,
-        ln_1y,
-    );
-    assert_price_matched(
-        VolatilityConvention::Normal,
-        VolatilityConvention::Lognormal,
-        forward,
-        5.0,
-        normal_vol,
-        ln_5y,
     );
 }

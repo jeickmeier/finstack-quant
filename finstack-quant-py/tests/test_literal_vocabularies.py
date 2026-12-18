@@ -14,8 +14,8 @@ A listed label may still fail for a reason of its own (``pricing="constituents"`
 the unknown-label refusal counts against it. Where the refusal offers no list (``Unknown position: x``), a
 label missing from the stub cannot be seen from here; a wrong label still is.
 
-A parameter that no documented example calls gets a call of its own in ``CALLS``, or is listed in
-``UNREACHED`` with its reason. An entry of either that is not needed is an error, so neither can go stale.
+A parameter with no documented example requires an explicit call in ``CALLS``.
+Every listed vocabulary must exercise its runtime entry point.
 """
 
 from __future__ import annotations
@@ -59,9 +59,6 @@ CALLS: dict[tuple[str, str, str], Callable[[Any], object]] = {
         SabrCalibrator().calibrate(0.03, [0.02, 0.03, 0.04], [0.22, 0.20, 0.21], 1.0, 0.5, label)
     ),
 }
-
-# Parameters with a ``Literal`` that are not called here at all, with the reason.
-UNREACHED: dict[tuple[str, str, str], str] = {}
 
 _EXAMPLES = doctest.DocTestParser()
 _POSITION = re.compile(r" at line \d+ column \d+")
@@ -280,11 +277,7 @@ def test_a_literal_vocabulary_is_the_runtimes(
 ) -> None:
     """The listed labels pass, an unknown one is refused by name, and no offered label is missing from the list."""
     call = _caller(stub, owner, parameter)
-    key = (stub, owner, parameter)
-    if call is None:
-        assert key in UNREACHED, f"{owner}({parameter}) has a Literal and no documented call; list it in UNREACHED"
-        pytest.skip(UNREACHED[key])
-    assert key not in UNREACHED, f"{owner}({parameter}) is reached; remove it from UNREACHED"
+    assert call is not None, f"Supply a runtime call for {owner}({parameter}) in CALLS"
 
     def wrap(label: str) -> object:
         return [label] if sequence else label
@@ -301,6 +294,6 @@ def test_a_literal_vocabulary_is_the_runtimes(
 
 
 def test_listed_entries_name_real_parameters() -> None:
-    """A ``CALLS`` or ``UNREACHED`` entry that names no ``Literal`` parameter is stale."""
+    """A ``CALLS`` entry that names no ``Literal`` parameter is stale."""
     known = {(stub, owner, parameter) for stub, owner, parameter, _, _ in PARAMETERS}
-    assert sorted((set(UNREACHED) | set(CALLS)) - known) == []
+    assert sorted(set(CALLS) - known) == []

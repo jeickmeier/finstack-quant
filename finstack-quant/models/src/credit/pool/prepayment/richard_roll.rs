@@ -182,14 +182,16 @@ mod tests {
     #[test]
     fn expected_smm_integrates_the_monthly_rate_used_for_burnout() {
         let model = RichardRollPrepay::new(0.20, 0.0, 0.05, 0.10, 1.0, 1.0);
-        let step = 0.0001;
-        let integrated: f64 = (0..200_000)
-            .map(|i| {
-                let z = -10.0 + (f64::from(i) + 0.5) * step;
-                let density = (-0.5 * z * z).exp() / (2.0 * std::f64::consts::PI).sqrt();
-                model.conditional_smm(30, &[z], 0.05, 1.0).unwrap() * density * step
-            })
-            .sum();
+        // Offline 128-point Gauss-Legendre integral after removing the
+        // annual-cap cusp by z = log(5) - u^12, plus the Gaussian upper tail.
+        for (z, expected) in [
+            (-2.0, 0.002284063929605535),
+            (0.0, 0.018423470126248325),
+            (2.0, 1.0),
+        ] {
+            assert!((model.conditional_smm(30, &[z], 0.05, 1.0).unwrap() - expected).abs() < 1e-14);
+        }
+        let integrated = 0.08176149769301932;
         assert!((model.expected_smm(30).unwrap() - integrated).abs() < 2e-6);
         assert!(model.has_burnout());
     }
@@ -204,21 +206,21 @@ mod tests {
         // No incentive: coupon exactly at market.
         let at_market = model.refi_multiplier(pool_coupon);
         // In the money: market rates 200bp BELOW the pool coupon.
-        let in_the_money = model.refi_multiplier(pool_coupon - 0.02);
+        let in_the_money = model.refi_multiplier(0.04);
         // Out of the money: market rates 200bp ABOVE the pool coupon.
-        let out_of_the_money = model.refi_multiplier(pool_coupon + 0.02);
+        let out_of_the_money = model.refi_multiplier(0.08);
 
         assert!(
             (at_market - 1.0).abs() < 1e-12,
             "at market the refi multiplier must be exactly 1, got {at_market}"
         );
         assert!(
-            in_the_money > at_market * 1.05,
+            (in_the_money - 1.4844757663633736).abs() < 1e-12,
             "a pool 200bp in the money must prepay faster: \
              multiplier {in_the_money} vs {at_market} at market"
         );
         assert!(
-            out_of_the_money < at_market * 0.95,
+            (out_of_the_money - 0.5155242336366264).abs() < 1e-12,
             "a pool 200bp OUT OF THE MONEY must prepay materially slower: \
              multiplier {out_of_the_money} vs {at_market} at market"
         );
@@ -250,11 +252,12 @@ mod tests {
         let smm_high_rate = model.conditional_smm(36, &[0.0], 0.06, 1.0).unwrap();
 
         assert!(
-            smm_low_rate > smm_at_coupon,
+            (smm_low_rate - 0.007128414719799095).abs() < 1e-14
+                && (smm_at_coupon - 0.005143012831822945).abs() < 1e-14,
             "Low rate should increase prepay"
         );
         assert!(
-            smm_high_rate < smm_at_coupon,
+            (smm_high_rate - 0.0032002610176731063).abs() < 1e-14,
             "High rate should decrease prepay"
         );
     }
@@ -266,9 +269,8 @@ mod tests {
         let smm_early = model.conditional_smm(6, &[0.0], 0.045, 1.0).unwrap();
         let smm_late = model.conditional_smm(36, &[0.0], 0.045, 1.0).unwrap();
 
-        // Early seasoning should be ~20% of late (6/30)
-        let ratio = smm_early / smm_late;
-        assert!((ratio - 0.2).abs() < 0.05);
+        assert!((smm_early - 0.001005542539127662).abs() < 1e-14);
+        assert!((smm_late - 0.005143012831822945).abs() < 1e-14);
     }
 
     #[test]

@@ -322,6 +322,17 @@ fn enable_stochastic_populates_specs_for_each_deal_family() {
     }
 }
 
+// Offline CPython projection of the USD 1m ABS with QuantLib NYSE
+// Following dates. Monthly 1.5% ABS speed, 2% annual CDR, 45% recovery
+// at a 12-month lag. The 5% ACT/360 note receives at most the 6% 30/360
+// asset interest after the mid-period default haircut. Discount at a
+// constant continuous ACT/365F rate implied by the 5y factor 0.95.
+// Deterministic credit inputs give identical paths. Discount the same
+// schedule at the base mark and apply the declared -10% scenario offline.
+// USD 1e-8 covers accrual and summation rounding across the loans and recovery tail.
+const ABS_MARK: f64 = 1_082_860.615_269_827;
+const ABS_DOWN_TEN: f64 = 974_574.553_742_844_3;
+
 #[test]
 fn price_with_metrics_returns_base_value_when_no_metrics_or_hedges() {
     let sc = build_sc("ABS-STANDALONE", 1_000_000.0).with_calendar_id("nyse");
@@ -336,7 +347,7 @@ fn price_with_metrics_returns_base_value_when_no_metrics_or_hedges() {
     let expected_value = sc.value(&market, closing_date()).expect("base value");
 
     assert_eq!(result.instrument_id, "ABS-STANDALONE");
-    assert!(result.value.amount().is_finite());
+    assert!((result.value.amount() - ABS_MARK).abs() < 1e-8);
     assert_eq!(result.value.currency(), Currency::USD);
     assert!(result.measures.is_empty());
     assert_eq!(result.value, expected_value);
@@ -363,7 +374,8 @@ fn standalone_pricing_applies_scenario_price_shock_once() {
         .value
         .amount();
 
-    assert!((shocked - baseline * 0.9).abs() < 1e-6);
+    assert!((baseline - ABS_MARK).abs() < 1e-8);
+    assert!((shocked - ABS_DOWN_TEN).abs() < 1e-8);
 }
 
 #[test]
@@ -407,17 +419,18 @@ fn tranche_and_stochastic_pricing_apply_scenario_price_shock_once() {
         )
         .expect("shocked stochastic value");
 
-    assert!((shocked_tranche - baseline_tranche * 0.90).abs() < 1e-8);
-    assert!(
-        (shocked_stochastic.npv.amount() - baseline_stochastic.npv.amount() * 0.90).abs() < 1e-8
-    );
-    assert!((shocked_stochastic.clean_price - baseline_stochastic.clean_price * 0.90).abs() < 1e-8);
-    for (baseline_tranche, shocked_tranche) in baseline_stochastic
-        .tranche_results
-        .iter()
-        .zip(&shocked_stochastic.tranche_results)
-    {
-        assert!((shocked_tranche.npv.amount() - baseline_tranche.npv.amount() * 0.90).abs() < 1e-8);
+    assert!((baseline_tranche - ABS_MARK).abs() < 1e-8);
+    assert!((shocked_tranche - ABS_DOWN_TEN).abs() < 1e-8);
+    for (result, expected, clean) in [
+        (&baseline_stochastic, ABS_MARK, 108.286_061_526_982_69),
+        (&shocked_stochastic, ABS_DOWN_TEN, 97.457_455_374_284_42),
+    ] {
+        assert!((result.npv.amount() - expected).abs() < 1e-8);
+        assert!((result.clean_price - clean).abs() < 1e-8);
+        assert_eq!(result.tranche_results.len(), 1);
+        let tranche = &result.tranche_results[0];
+        assert_eq!(tranche.tranche_id, "SENIOR");
+        assert!((tranche.npv.amount() - expected).abs() < 1e-8);
     }
 }
 
@@ -1008,111 +1021,141 @@ fn stochastic_waterfall_matches_independent_cashflow_vectors() {
                 .unwrap(),
         )
         .expect("insert market curve");
-    for periods in [1_usize, 4] {
-        let end = if periods == 1 {
-            date!(2024 - 04 - 02)
-        } else {
-            date!(2025 - 01 - 02)
-        };
-        for (cpr, cdr) in [(0.36_f64, 0.0_f64), (0.0, 0.36)] {
-            let mut pool = AssetPool::new("REFERENCE", DealType::Abs, Currency::USD);
-            pool.assets.push(PoolAsset::fixed_rate_bond(
-                "LOAN",
-                Money::new(100_000_000.0, Currency::USD).unwrap(),
-                0.07,
+    // Offline USD waterfall ledgers on Act/360 quarters of 91, 91, 92,
+    // 92 days. 36% CPR or CDR, mid-period defaults, 40% prompt recovery.
+    // The first 20M of losses exhausts equity. Zero rates make PV equal
+    // to receipts. A microdollar permits floating-point summation noise.
+    // (maturity, CPR, CDR, senior PV, equity PV, deal PV, senior loss, deal loss)
+    for (end, cpr, cdr, senior_value, equity_value, deal_value, senior_loss, loss) in [
+        (
+            date!(2024 - 04 - 02),
+            0.36,
+            0.0,
+            81_769_444.444_444_45,
+            20_000_000.0,
+            101_769_444.444_444_45,
+            0.0,
+            0.0,
+        ),
+        (
+            date!(2024 - 04 - 02),
+            0.0,
+            0.36,
+            81_676_041.834_259_64,
+            13_665_631.459_994_951,
+            95_341_673.294_254_6,
+            0.0,
+            6_334_368.540_005_049,
+        ),
+        (
+            date!(2025 - 01 - 02),
+            0.36,
+            0.0,
+            86_063_219.470_750_29,
+            20_000_000.0,
+            106_063_219.470_750_29,
+            0.0,
+            0.0,
+        ),
+        (
+            date!(2025 - 01 - 02),
+            0.0,
+            0.36,
+            84_143_163.915_194_73,
+            0.0,
+            84_143_163.915_194_73,
+            1_600_000.0,
+            21_600_000.0,
+        ),
+    ] {
+        let mut pool = AssetPool::new("REFERENCE", DealType::Abs, Currency::USD);
+        pool.assets.push(PoolAsset::fixed_rate_bond(
+            "LOAN",
+            Money::new(100_000_000.0, Currency::USD).unwrap(),
+            0.07,
+            end,
+            DayCount::Act360,
+        ));
+        let tranches = TrancheStructure::new(vec![
+            Tranche::new(
+                "SR",
+                0.0,
+                80.0,
+                TrancheSeniority::Senior,
+                Money::new(80_000_000.0, Currency::USD).unwrap(),
+                RateSpec::Fixed { rate: 0.20 },
                 end,
-                DayCount::Act360,
-            ));
-            let tranches = TrancheStructure::new(vec![
-                Tranche::new(
-                    "SR",
-                    0.0,
-                    80.0,
-                    TrancheSeniority::Senior,
-                    Money::new(80_000_000.0, Currency::USD).unwrap(),
-                    RateSpec::Fixed { rate: 0.20 },
-                    end,
-                )
-                .unwrap(),
-                Tranche::new(
-                    "EQ",
-                    80.0,
-                    100.0,
-                    TrancheSeniority::Equity,
-                    Money::new(20_000_000.0, Currency::USD).unwrap(),
-                    RateSpec::Fixed { rate: 0.0 },
-                    end,
-                )
-                .unwrap(),
-            ])
-            .unwrap();
-            let mut sc =
-                StructuredCredit::new_standard(finstack_quant_valuations_structured_credit::structured_credit::DealType::Abs, finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams { id: "REFERENCE".into(), pool, tranches, closing_date: start, maturity: end, discount_curve_id: "USD-OIS".into(), calendar_id: None })
-                    .expect("valid structured-credit dates")
-                    .with_calendar_id("nyse");
-            sc.frequency = Tenor::quarterly();
-            sc.first_payment_date = date!(2024 - 04 - 02);
-            sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(cpr);
-            sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr);
-            sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 0);
-            let survival = ((1.0 - cpr) * (1.0 - cdr)).powf(0.25);
-            let default_probability = 1.0 - (1.0 - cdr).powf(0.25);
-            let interest = 100_000_000.0
-                * 0.07
-                * (1.0 - default_probability / 2.0)
-                * [91.0, 91.0, 92.0, 92.0]
-                    .into_iter()
-                    .take(periods)
-                    .enumerate()
-                    .map(|(i, days)| survival.powi(i as i32) * days / 360.0)
-                    .sum::<f64>();
-            let loss = 100_000_000.0 * (1.0 - (1.0 - cdr).powf(periods as f64 / 4.0)) * 0.6;
-            let senior_loss = (loss - 20_000_000.0).max(0.0);
-            let senior_value = 80_000_000.0 - senior_loss + interest;
-            let equity_value = (20_000_000.0 - loss).max(0.0);
-            let modes = [
-                StructuredCreditPricingMode::MonteCarlo {
-                    num_paths: 4,
-                    antithetic: true,
-                },
-                StructuredCreditPricingMode::MonteCarlo {
-                    num_paths: 8,
-                    antithetic: false,
-                },
-            ];
-            for mode in modes {
-                let result = sc
-                    .price_stochastic_with_mode(&market, start, mode.clone(), None)
-                    .unwrap();
-                let senior = result
-                    .tranche_results
-                    .iter()
-                    .find(|t| t.tranche_id == "SR")
-                    .unwrap();
-                let equity = result
-                    .tranche_results
-                    .iter()
-                    .find(|t| t.tranche_id == "EQ")
-                    .unwrap();
-                for (label, actual, expected) in [
-                    ("senior PV", senior.npv.amount(), senior_value),
-                    ("equity PV", equity.npv.amount(), equity_value),
-                    (
-                        "deal PV",
-                        result.npv.amount(),
-                        100_000_000.0 - loss + interest,
-                    ),
-                    ("senior loss", senior.expected_loss.amount(), senior_loss),
-                    ("deal loss", result.expected_loss.amount(), loss),
-                ] {
-                    assert!(
-                        (actual - expected).abs() < 1e-6,
-                        "{mode:?} CPR={cpr} CDR={cdr} {label}: {actual}, required {expected}"
-                    );
-                }
-                assert!(result.pv_std_error < 1e-6);
-                assert!(result.unexpected_loss.amount().abs() < 1e-6);
+            )
+            .unwrap(),
+            Tranche::new(
+                "EQ",
+                80.0,
+                100.0,
+                TrancheSeniority::Equity,
+                Money::new(20_000_000.0, Currency::USD).unwrap(),
+                RateSpec::Fixed { rate: 0.0 },
+                end,
+            )
+            .unwrap(),
+        ])
+        .unwrap();
+        let mut sc = StructuredCredit::new_standard(
+            finstack_quant_valuations_structured_credit::structured_credit::DealType::Abs,
+            finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
+                id: "REFERENCE".into(),
+                pool,
+                tranches,
+                closing_date: start,
+                maturity: end,
+                discount_curve_id: "USD-OIS".into(),
+                calendar_id: None,
+            },
+        )
+        .expect("valid structured-credit dates")
+        .with_calendar_id("nyse");
+        sc.frequency = Tenor::quarterly();
+        sc.first_payment_date = date!(2024 - 04 - 02);
+        sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(cpr);
+        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr);
+        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 0);
+        let modes = [
+            StructuredCreditPricingMode::MonteCarlo {
+                num_paths: 4,
+                antithetic: true,
+            },
+            StructuredCreditPricingMode::MonteCarlo {
+                num_paths: 8,
+                antithetic: false,
+            },
+        ];
+        for mode in modes {
+            let result = sc
+                .price_stochastic_with_mode(&market, start, mode.clone(), None)
+                .unwrap();
+            let senior = result
+                .tranche_results
+                .iter()
+                .find(|t| t.tranche_id == "SR")
+                .unwrap();
+            let equity = result
+                .tranche_results
+                .iter()
+                .find(|t| t.tranche_id == "EQ")
+                .unwrap();
+            for (label, actual, expected) in [
+                ("senior PV", senior.npv.amount(), senior_value),
+                ("equity PV", equity.npv.amount(), equity_value),
+                ("deal PV", result.npv.amount(), deal_value),
+                ("senior loss", senior.expected_loss.amount(), senior_loss),
+                ("deal loss", result.expected_loss.amount(), loss),
+            ] {
+                assert!(
+                    (actual - expected).abs() < 1e-6,
+                    "{mode:?} CPR={cpr} CDR={cdr} {label}: {actual}, required {expected}"
+                );
             }
+            assert!(result.pv_std_error < 1e-6);
+            assert!(result.unexpected_loss.amount().abs() < 1e-6);
         }
     }
 }

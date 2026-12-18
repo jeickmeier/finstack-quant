@@ -264,7 +264,6 @@ fn test_financing_annuity_bounded_by_notional_times_tenor() {
     let market = create_market_context();
     let as_of = as_of_date();
     let notional = 10_000_000.0;
-    let tenor_years = 1.0;
 
     let trs = TestEquityTrsBuilder::new()
         .notional(Money::new(notional, USD).expect("valid money fixture"))
@@ -283,13 +282,8 @@ fn test_financing_annuity_bounded_by_notional_times_tenor() {
 
     // Assert
     let annuity = *result.measures.get("financing_annuity").unwrap();
-    // Annuity should be less than notional * tenor (with some margin for discounting)
-    assert!(
-        annuity > 0.0 && annuity <= notional * tenor_years * 1.05,
-        "Financing annuity {} out of expected range [0, {}]",
-        annuity,
-        notional * tenor_years
-    );
+    // One-year USD 10m annuity, allowing 5% for the accrual convention.
+    assert!(annuity > 0.0 && annuity <= 10_500_000.0, "{annuity}");
 }
 
 #[test]
@@ -366,12 +360,10 @@ fn test_financing_annuity_scales_with_notional() {
     let annuity_1m = *result_1m.measures.get("financing_annuity").unwrap();
     let annuity_10m = *result_10m.measures.get("financing_annuity").unwrap();
 
-    approx_eq(
-        annuity_10m / annuity_1m,
-        10.0,
-        0.01, // 1% tolerance
-        "Annuity should scale linearly with notional",
-    );
+    // ACT/360 accruals discounted at 90, 181, 273 and 365 days on the
+    // log-linear USD curve. USD annuities checked to the cent.
+    approx_eq(annuity_1m, 995_683.574_475_514_4, 0.01, "USD 1m annuity");
+    approx_eq(annuity_10m, 9_956_835.744_755_143, 0.01, "USD 10m annuity");
 }
 
 // IR01 Tests
@@ -462,12 +454,10 @@ fn test_ir01_scales_with_notional() {
     let dv01_5m = *result_5m.measures.get("dv01").unwrap();
     let dv01_25m = *result_25m.measures.get("dv01").unwrap();
 
-    approx_eq(
-        dv01_25m / dv01_5m,
-        5.0,
-        0.05, // absolute tolerance on ratio (central differencing may shift ratio slightly)
-        "IR01 should scale linearly with notional",
-    );
+    // Offline quarterly discounted TR and SOFR cashflows under paired
+    // OIS and projection curve shifts of ±1 bp. Allow for FD roundoff.
+    approx_eq(dv01_5m, 1.146_204_553, 1e-6, "USD 5m combined DV01");
+    approx_eq(dv01_25m, 5.731_022_766, 1e-6, "USD 25m combined DV01");
 }
 
 // Index Delta Tests (Equity TRS)
@@ -542,29 +532,18 @@ fn test_equity_trs_delta_magnitude_check() {
 
     let delta = *result.measures.get("delta").unwrap();
 
-    // Spot bump test
-    let spot_base = 5000.0;
-    let spot_bump = 50.0; // $50 = 1% bump
-
-    let market_bumped = market.clone().insert_price(
+    // Before the first reset the return is proportional, so changing
+    // the index level leaves both the USD value and delta unchanged.
+    assert_eq!(delta, 0.0);
+    let other = market.insert_price(
         "SPX-SPOT",
-        MarketScalar::unitless(spot_base + spot_bump).expect("valid scalar"),
+        MarketScalar::unitless(5050.0).expect("valid scalar"),
     );
-
-    let npv_base = trs.value(&market, as_of).unwrap();
-    let npv_bumped = trs.value(&market_bumped, as_of).unwrap();
-
-    let dpv_fd = npv_bumped.amount() - npv_base.amount();
-    let dpv_delta = delta * spot_bump;
-
-    // Assert - Delta should approximate finite difference
-    let tolerance = notional * 0.02; // 2% of notional
-    approx_eq(
-        dpv_delta,
-        dpv_fd,
-        tolerance,
-        "Delta approximation vs finite difference",
-    );
+    let second = trs
+        .price_with_metrics(&other, as_of, &[MetricId::Delta], Default::default())
+        .unwrap();
+    assert_eq!(second.measures[&MetricId::Delta], 0.0);
+    assert_eq!(result.value, second.value);
 }
 
 #[test]
@@ -805,28 +784,21 @@ fn test_par_spread_annuity_relationship() {
         )
         .unwrap();
 
-    // Assert - Par spread solves NPV_receiver = 0:
-    //   s_par = (PV(TR) - PV(float_only)) / Annuity * 10000
-    let par_spread = *result.measures.get("par_spread").unwrap();
-    let annuity = *result.measures.get("financing_annuity").unwrap();
-
-    let tr_pv = trs.pv_total_return_leg(&market, as_of).unwrap();
-    let float_pv = finstack_quant_valuations::instruments::TrsEngine::pv_financing_leg(
-        &trs.financing_leg,
-        &trs.schedule,
-        trs.notional,
-        &market,
-        as_of,
-    )
-    .unwrap()
-    .amount();
-
-    let expected_par = (tr_pv.amount() - float_pv) / annuity * 10000.0;
+    // Offline quarterly ACT/360 schedule (88, 91, 92, 92 days).
+    // Log-linear discount and term curves. The initial stub references
+    // Jan 6–Apr 7 SOFR. USD 198,901.4210444151 in total return and
+    // USD 214,309.9377950867 in floating coupons imply the spread in bp.
     approx_eq(
-        par_spread,
-        expected_par,
+        result.measures[&MetricId::ParSpread],
+        -15.475_314_794_45,
         0.01,
-        "Par spread should match formula: (TR_PV - float_PV) / annuity * 10000",
+        "par spread (bp)",
+    );
+    approx_eq(
+        result.measures[&MetricId::FinancingAnnuity],
+        9_956_835.744_755_143,
+        0.01,
+        "USD annuity",
     );
 }
 

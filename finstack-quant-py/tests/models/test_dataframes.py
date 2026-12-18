@@ -139,11 +139,11 @@ _PORTFOLIO_NOTIONAL = 2_000.0
 def _portfolio_loss_result() -> PortfolioLossResult:
     """Twenty names over 5,000 paths, so the loss distribution has interior mass.
 
-    The previous two-name / 200-path fixture put the whole distribution above
-    every tranche's detachment, which collapsed the tranche export: ``VaR ==
-    ES == tranche_notional`` and ``prob_full_writedown ==
-    prob_attachment_breached == expected_loss_fraction``. Eight of the eleven
-    columns then shared four values and a shuffled schema went unnoticed.
+    Independent NumPy replay of Philox4x32-10 with FNV-1a streams keyed
+    by owner and role (FF delimiter), path index as block, Box-Muller and
+    a Gaussian 5% threshold. Counts of 0 through 11 defaults are 2377,
+    1324, 678, 343, 143, 87, 24, 11, 8, 3, 1, 1. USD 60 loss per name.
+    Expected shortfalls use the worst 50 scenarios.
     """
     exposures = [CreditExposure(f"N{index}", 100.0, 0.05, 0.6, [0.4]) for index in range(20)]
     config = PortfolioLossConfig(5_000, 42, 0.99, CopulaSpec.gaussian())
@@ -172,9 +172,9 @@ def test_portfolio_loss_summary_dataframe_is_one_row() -> None:
         "num_paths",
     ]
     row = df.iloc[0]
-    assert row["expected_loss"] == pytest.approx(result.expected_loss)
-    assert row["var"] == pytest.approx(result.var)
-    assert row["expected_shortfall"] == pytest.approx(result.expected_shortfall)
+    assert row["expected_loss"] == pytest.approx(60.588)
+    assert row["var"] == pytest.approx(300.0)
+    assert row["expected_shortfall"] == pytest.approx(411.6)
     assert row["confidence"] == pytest.approx(0.99)
     assert row["num_paths"] == len(result.losses) == 5_000
     # The three loss statistics are ordered, and therefore distinct: a frame
@@ -218,27 +218,27 @@ def test_tranche_loss_statistics_to_dataframe_is_one_row() -> None:
         shortfall = float(row[f"expected_shortfall_{scale}"])
         assert shortfall >= value_at_risk >= expected_loss > 0.0, scale
 
-    # Fractions and amounts describe the same quantity at two scales.
-    notional = float(row["tranche_notional"])
-    for statistic in ("expected_loss", "var", "expected_shortfall"):
-        assert row[f"{statistic}_amount"] == pytest.approx(row[f"{statistic}_fraction"] * notional)
-
-    breached = float(row["prob_attachment_breached"])
-    written_down = float(row["prob_full_writedown"])
-    assert 0.0 <= written_down <= breached <= 1.0
-    assert written_down < breached, "a straddled tranche must breach more often than it wipes out"
+    assert row["expected_loss_fraction"] == pytest.approx(0.06124)
+    assert row["expected_loss_amount"] == pytest.approx(18.372)
+    assert row["var_fraction"] == pytest.approx(0.6666666666666666)
+    assert row["var_amount"] == pytest.approx(200.0)
+    assert row["expected_shortfall_fraction"] == pytest.approx(0.9226666666666667)
+    assert row["expected_shortfall_amount"] == pytest.approx(276.8)
+    assert row["prob_attachment_breached"] == pytest.approx(0.2598)
+    assert row["prob_full_writedown"] == pytest.approx(0.0048)
 
 
 def test_tranche_loss_statistics_concat_into_a_capital_structure() -> None:
     result = _portfolio_loss_result()
-    tranches = [(0.0, 0.03), (0.03, 0.07), (0.07, 1.0)]
+    tranches = [(0.0, 3.0), (3.0, 7.0), (7.0, 100.0)]
     table = pd.concat(
-        [result.tranche_loss_statistics(100 * a, 100 * d, _PORTFOLIO_NOTIONAL).to_pandas() for a, d in tranches],
+        [result.tranche_loss_statistics(a, d, _PORTFOLIO_NOTIONAL).to_pandas() for a, d in tranches],
         ignore_index=True,
     )
     assert len(table) == len(tranches)
-    assert list(table["attachment"]) == pytest.approx([a for a, _ in tranches])
-    assert list(table["detachment"]) == pytest.approx([d for _, d in tranches])
+    assert list(table["attachment"]) == pytest.approx([0.0, 0.03, 0.07])
+    assert list(table["detachment"]) == pytest.approx([0.03, 0.07, 1.0])
     # Subordination: junior tranches lose a strictly larger fraction.
-    assert list(table["expected_loss_fraction"]) == sorted(table["expected_loss_fraction"], reverse=True)
-    assert table["expected_loss_amount"].sum() == pytest.approx(result.expected_loss)
+    assert list(table["expected_loss_fraction"]) == pytest.approx([0.5246, 0.2259, 0.005935483870967742])
+    assert list(table["expected_loss_amount"]) == pytest.approx([31.476, 18.072, 11.04])
+    assert result.expected_loss == pytest.approx(60.588)

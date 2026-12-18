@@ -52,8 +52,10 @@ fn allocate_weights_supports_equal_fixed_and_inverse_volatility() {
     let high_weight = result["allocations"][1]["weight"]
         .as_f64()
         .expect("high weight");
-    assert!(low_weight > high_weight);
-    assert!((low_weight + high_weight - 1.0).abs() < 1e-12);
+    // Sample volatility ratio 1:10, normalized inverse weights to binary64 precision.
+    assert!((low_weight - 0.9090909090909091).abs() < 1e-12);
+    assert!((high_weight - 0.09090909090909091).abs() < 1e-12);
+    assert!((result["diagnostics"]["weights_sum"].as_f64().unwrap() - 1.0).abs() < 1e-12);
 }
 
 #[test]
@@ -77,9 +79,9 @@ fn allocate_weights_solves_diagonal_risk_budget() {
     let second = result["allocations"][1]["weight"]
         .as_f64()
         .expect("second weight");
-    let expected_first = 2.5 / (2.5 + 0.75_f64.sqrt() / 0.1);
-    assert!((first - expected_first).abs() < 1e-8);
-    assert!((second - (1.0 - expected_first)).abs() < 1e-8);
+    // Diagonal budgets imply weight ratio 1 : sqrt(12), solver accuracy 1e-8.
+    assert!((first - 0.2240092377397959).abs() < 1e-8);
+    assert!((second - 0.7759907622602041).abs() < 1e-8);
     assert!((result["diagnostics"]["weights_sum"].as_f64().expect("sum") - 1.0).abs() < 1e-12);
 }
 
@@ -197,7 +199,11 @@ fn single_strategy_risk_budget_still_validates_budget() {
 
 #[test]
 fn capital_rounding_preserves_sign_and_budget_with_deterministic_ties() {
-    for total_capital in [0.02_f64, -0.02, 0.0] {
+    for (total_capital, expected) in [
+        (0.02_f64, [0.01, 0.01, 0.0, 0.0]),
+        (-0.02, [-0.01, -0.01, 0.0, 0.0]),
+        (0.0, [0.0; 4]),
+    ] {
         let spec = json!({
             "scheme": "equal",
             "total_capital": total_capital,
@@ -211,17 +217,7 @@ fn capital_rounding_preserves_sign_and_budget_with_deterministic_ties() {
             .iter()
             .map(|row| row["capital"].as_f64().unwrap())
             .collect();
-        assert!(capitals.iter().all(|capital| capital.is_finite()));
-        assert!(
-            capitals
-                .iter()
-                .all(|capital| capital * total_capital >= 0.0)
-        );
-        assert!((capitals.iter().sum::<f64>() - total_capital).abs() < 1e-12);
-        assert_eq!(
-            capitals,
-            vec![total_capital / 2.0, total_capital / 2.0, 0.0, 0.0]
-        );
+        assert_eq!(capitals, expected);
     }
 }
 

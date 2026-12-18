@@ -1,7 +1,7 @@
 //! Economic factor isolation and coupon-window carry regressions.
 use finstack_quant_attribution::{
-    AttributionFactor, AttributionMethod, AttributionRequest, attribute_pnl,
-    attribute_pnl_metrics_based, default_waterfall_order,
+    AttributionMethod, AttributionRequest, attribute_pnl, attribute_pnl_metrics_based,
+    default_waterfall_order,
 };
 use finstack_quant_core::{
     config::FinstackConfig,
@@ -10,19 +10,15 @@ use finstack_quant_core::{
     market_data::{
         context::MarketContext,
         scalars::{InflationIndex, MarketScalar},
-        term_structures::DiscountCurve,
+        term_structures::{DiscountCurve, InflationCurve},
     },
     money::Money,
     types::Rate,
 };
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
 use finstack_quant_valuations::{
-    instruments::Instrument,
-    instruments::PricingOptions,
-    instruments::fixed_income::{
-        convertible::ConvertibleBond, inflation_linked_bond::InflationLinkedBond,
-    },
-    metrics::MetricId,
+    instruments::Instrument, instruments::PricingOptions,
+    instruments::fixed_income::inflation_linked_bond::InflationLinkedBond, metrics::MetricId,
 };
 use std::sync::Arc;
 use time::macros::date;
@@ -31,14 +27,20 @@ fn discount(as_of: finstack_quant_core::dates::Date) -> DiscountCurve {
     DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
         .day_count(DayCount::Act365F)
-        .knots([0.0_f64, 0.5, 1.0, 2.0, 5.0, 10.0].map(|t| (t, (-0.04 * t).exp())))
+        .knots([0.0_f64, 0.5, 1.0, 2.0, 5.0, 10.0].map(|t| {
+            (
+                t,
+                finstack_quant_core::cashflow::flat_discount_factor(0.04, t)
+                    .expect("valid continuous zero quote"),
+            )
+        }))
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .unwrap()
 }
 
-fn cpi_index(latest: f64) -> InflationIndex {
+pub(super) fn cpi_index(latest: f64) -> InflationIndex {
     let mut observations = Vec::new();
     for year in 2023..=2025 {
         for month in 1..=12 {
@@ -92,21 +94,101 @@ fn published_cpi_move_must_be_inflation_pnl() {
     let m0 = market(100.0);
     let m1 = market(101.0);
     let config = FinstackConfig::default();
-    for (method, full_cross) in repricing_methods() {
+    for (method, full_cross) in repricing_methods()
+        .into_iter()
+        .chain([(AttributionMethod::Taylor(Default::default()), false)])
+    {
         let request = AttributionRequest {
             full_cross_attribution: full_cross,
             ..AttributionRequest::new(&instrument, &m0, &m1, as_of, as_of, &config)
         };
         let a = attribute_pnl(&method, &request).unwrap();
-        assert!(a.total_pnl.amount() > 10_000.0);
+        // One percent on USD 1,012,500 discounted one day at 4%.
+        assert!((a.total_pnl.amount() - 10_123.890471756).abs() < 1e-6);
         assert!(
-            (a.inflation_curves_pnl.amount() - a.total_pnl.amount()).abs() < 0.01,
+            (a.inflation_curves_pnl.amount() - 10_123.890471756).abs() < 0.01,
             "{method:?}: pure CPI P&L must be inflation P&L"
         );
         assert!(a.market_scalars_pnl.amount().abs() < 0.01);
         assert!(a.residual.amount().abs() < 0.01);
         assert!(!a.result_invalid);
     }
+}
+
+#[test]
+fn taylor_buckets_projected_inflation_curve_move_into_inflation_pnl() {
+    use finstack_quant_core::market_data::scalars::InflationExpectedRelease;
+    use finstack_quant_core::market_data::surfaces::{
+        VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
+    };
+    let as_of = date!(2025 - 07 - 14);
+    let index = cpi_index(100.0)
+        .with_expected_releases(vec![
+            InflationExpectedRelease {
+                reference_month: date!(2025 - 10 - 01),
+                expected_release: date!(2025 - 11 - 14),
+                known_on: as_of,
+            },
+            InflationExpectedRelease {
+                reference_month: date!(2025 - 11 - 01),
+                expected_release: date!(2025 - 12 - 15),
+                known_on: as_of,
+            },
+        ])
+        .unwrap();
+    let floor_vol = VolSurface::builder("US-CPI-FLOOR")
+        .expiries(&[0.25, 1.0])
+        .secondary_values(&[0.9, 1.1])
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .row(&[0.02, 0.02])
+        .row(&[0.02, 0.02])
+        .build()
+        .unwrap();
+    let market = |level| {
+        let forecast = InflationCurve::builder("US-CPI")
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+            .knots([(0.0, 100.0), (0.125, level), (1.0, level)])
+            .build()
+            .unwrap();
+        MarketContext::new()
+            .insert(discount(as_of))
+            .unwrap()
+            .insert_inflation_index(index.clone())
+            .insert_surface(floor_vol.clone())
+            .insert(forecast)
+            .unwrap()
+    };
+    let mut tips = InflationLinkedBond::example().unwrap();
+    tips.maturity = date!(2026 - 01 - 15);
+    tips.floor_vol_surface_id = Some("US-CPI-FLOOR".into());
+    let instrument: Arc<dyn Instrument> = Arc::new(tips);
+    let result = attribute_pnl(
+        &AttributionMethod::Taylor(Default::default()),
+        &AttributionRequest::new(
+            &instrument,
+            &market(100.0),
+            &market(101.0),
+            as_of,
+            as_of,
+            &FinstackConfig::default(),
+        ),
+    )
+    .unwrap();
+    // July coupon is already fixed. Both October and November CPI
+    // forecasts move by 1%, adding USD 10,125 before the principal
+    // floor. QuantLib 1.43 Black puts at strike 1, 2% vol and 154 days
+    // to the final Dec 15 release are 0.0051826387244 and 0.0016658129845.
+    // Discount the Jan 15 protected payments at 4% for 185 ACT/365F days.
+    assert!((result.total_pnl.amount() - 6_475.54927658).abs() < 1e-6);
+    assert!((result.inflation_curves_pnl.amount() - 6_475.54927658).abs() < 1e-6);
+    assert!(result.market_scalars_pnl.amount().abs() < 1e-6);
+    assert!(result.residual.amount().abs() < 1e-6);
+    assert!(!result.result_invalid);
 }
 
 #[test]
@@ -154,31 +236,24 @@ fn carry_horizon_scaling_must_not_scale_ex_coupon_price_drop() {
         .price_with_metrics(&market, t0, &metrics, PricingOptions::default())
         .unwrap();
     let a = attribute_pnl_metrics_based(&instrument, &market, &market, &v0, &v1, t0, t1).unwrap();
-    assert!(a.total_pnl.amount() > 400.0);
-    assert!((a.carry.amount() - a.total_pnl.amount()).abs() < 0.01);
+    // US settlement dates, USD 25k coupon every January and July.
+    // Flat 4% ACT/365F gives opening USD 1,063,739.735175 and closing
+    // USD 1,039,197.913733 plus the July 15 coupon.
+    assert!((a.total_pnl.amount() - 458.17855787).abs() < 0.01);
+    assert!((a.carry.amount() - 458.17855787).abs() < 0.01);
     assert!(a.residual.amount().abs() < 0.01);
     assert!(!a.result_invalid);
 }
 
 #[test]
 fn scalar_convertible_vol_must_be_volatility_pnl() {
-    let as_of = date!(2025 - 07 - 14);
-    let mut bond = ConvertibleBond::example().unwrap();
-    bond.notional = Money::from((1000_i64, Currency::USD));
-    bond.conversion.ratio = Some(10.0);
-    bond.discount_curve_id = "USD-OIS".into();
-    bond.credit_curve_id = None;
-    let instrument: Arc<dyn Instrument> = Arc::new(bond);
-    let market = |spot, vol| {
-        MarketContext::new()
-            .insert(discount(as_of))
-            .expect("insert market curve")
-            .insert_price("TECH", MarketScalar::unitless(spot).unwrap())
-            .insert_price("TECH-VOL", MarketScalar::unitless(vol).unwrap())
-            .insert_price("TECH-DIVYIELD", MarketScalar::unitless(0.0).unwrap())
-    };
-    let m0 = market(80.0, 0.25);
-    let m1 = market(80.0, 0.26);
+    // Same independent CRR ledger as convertible_attribution. Here the
+    // first two marks differ only by the 25% to 26% scalar vol change.
+    use super::convertible_attribution::{convertible_with_credit, market, t0};
+    let instrument = convertible_with_credit();
+    let as_of = t0();
+    let m0 = market(150.0);
+    let m1 = market(150.0).insert_price("AAPL-VOL", MarketScalar::unitless(0.26).unwrap());
     let config = FinstackConfig::default();
     for (method, full_cross) in repricing_methods().into_iter().chain([(
         AttributionMethod::Taylor(finstack_quant_attribution::TaylorAttributionConfig::default()),
@@ -189,49 +264,38 @@ fn scalar_convertible_vol_must_be_volatility_pnl() {
             ..AttributionRequest::new(&instrument, &m0, &m1, as_of, as_of, &config)
         };
         let a = attribute_pnl(&method, &request).unwrap();
-        assert!(a.total_pnl.amount() > 1.0);
+        assert!((a.total_pnl.amount() - 3.14327407892).abs() < 1e-8);
         assert!(
-            (a.vol_pnl.amount() - a.total_pnl.amount()).abs() < 0.01,
-            "{method:?}: pure scalar-vol P&L must be volatility P&L"
+            (a.vol_pnl.amount() - 3.14327407892).abs() < 0.01,
+            "{method:?} {:?}",
+            a.vol_pnl
         );
         assert!(a.market_scalars_pnl.amount().abs() < 0.01);
         assert!(a.residual.amount().abs() < 0.01);
         assert!(!a.result_invalid);
     }
 
-    let spot_only = market(81.0, 0.25);
-    let both = market(81.0, 0.26);
-    let v00 = instrument.value(&m0, as_of).unwrap().amount();
-    let v01 = instrument.value(&m1, as_of).unwrap().amount();
-    let v10 = instrument.value(&spot_only, as_of).unwrap().amount();
-    let v11 = instrument.value(&both, as_of).unwrap().amount();
-    for (method, full_cross) in repricing_methods() {
+    let both = m1.insert_price("AAPL", MarketScalar::unitless(51.0).unwrap());
+    // 50/51 USD spot × 25/26% volatility. CRR marks are 1045.69684256,
+    // 1048.84011664, 1047.83967813 and 1051.13047885 respectively.
+    let [parallel, full, vol_first, spot_first] = repricing_methods();
+    for ((method, full_cross), expected_vol, expected_spot, interaction) in [
+        (parallel, 3.29080072045, 2.29036221181, -0.14752664154),
+        (full, 3.29080072045, 2.29036221181, -0.14752664154),
+        (vol_first, 3.14327407892, 2.29036221181, 0.0),
+        (spot_first, 3.29080072045, 2.14283557027, 0.0),
+    ] {
         let request = AttributionRequest {
             full_cross_attribution: full_cross,
             ..AttributionRequest::new(&instrument, &m0, &both, as_of, as_of, &config)
         };
         let a = attribute_pnl(&method, &request).unwrap();
-        let (expected_vol, expected_spot) = match &method {
-            AttributionMethod::Parallel => (v11 - v10, v11 - v01),
-            AttributionMethod::Waterfall(order) => {
-                if order
-                    .iter()
-                    .position(|f| *f == AttributionFactor::Volatility)
-                    .unwrap()
-                    < order
-                        .iter()
-                        .position(|f| *f == AttributionFactor::MarketScalars)
-                        .unwrap()
-                {
-                    (v01 - v00, v11 - v01)
-                } else {
-                    (v11 - v10, v10 - v00)
-                }
-            }
-            AttributionMethod::MetricsBased | AttributionMethod::Taylor(_) => {
-                unreachable!("only full-revaluation methods are tested")
-            }
-        };
+        assert!((a.total_pnl.amount() - 5.43363629072).abs() < 1e-8);
+        assert!(
+            (a.cross_factor_pnl.amount() - interaction).abs() < 1e-8,
+            "{method:?} {:?}",
+            a.cross_factor_pnl
+        );
         assert!((a.vol_pnl.amount() - expected_vol).abs() < 0.01);
         assert!((a.market_scalars_pnl.amount() - expected_spot).abs() < 0.01);
         assert!(a.residual.amount().abs() < 0.01);

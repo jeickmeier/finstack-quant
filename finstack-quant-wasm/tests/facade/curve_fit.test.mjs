@@ -504,7 +504,7 @@ test('pins too close to hold together are an error naming the second', () => {
   const spec = referenceSpec();
   // One apart in value, at a point a ten-millionth away: the second repeats
   // the first to within one part in 100,000 and asks for another value.
-  spec.constraints = [pinAt('pin', 5, 10), pinAt('other_pin', 5 + 1e-7, 11)];
+  spec.constraints = [pinAt('pin', 5, 10), pinAt('other_pin', 5.0000001, 11)];
   assert.throws(
     () => curve_fit.fit(spec, referenceTable()),
     validation(
@@ -534,9 +534,13 @@ test('an equality on a grid denser than the spline is held and measured at its p
   try {
     const [summary] = model.getDiagnostics().constraints;
     assert.deepEqual(summary.outcome, { status: 'enforced' });
-    assert.ok(summary.rows.length > 100);
+    // Both endpoints, 189 interior steps and the four fixed spline knots.
+    assert.equal(summary.rows.length, 195);
+    for (const row of summary.rows) assert.ok(Math.abs(row.slack) <= 1e-9);
+    assert.ok(Math.abs(summary.max_violation) <= 1e-12);
+    // The reported worst violation is the largest slack among the rows it
+    // was measured at, not a separately derived figure.
     const worst = Math.max(...summary.rows.map((row) => Math.abs(row.slack)));
-    assert.ok(worst <= 1e-9);
     assert.ok(Math.abs(summary.max_violation - worst) <= 1e-12);
   } finally {
     model.free();
@@ -548,8 +552,29 @@ test('an equality on a grid denser than the spline is held and measured at its p
   const pinned = curve_fit.fit(spec, referenceTable());
   try {
     assert.ok(pinned.getDiagnostics().constraints[0].max_violation <= 1e-9);
-    const away = pinned.predict(referenceTable()).map((value) => Math.abs(value - 10));
-    assert.ok(Math.max(...away) > 1);
+    // Independent SciPy natural cubic basis and two-point Gauss integration
+    // of curvature. The weighted ridge KKT system fixes the spline at x=5.
+    // Allow 1e-8 bp for the different linear solvers.
+    const expected = [
+      13.117341986478241, 75.32417483448748, 30.528760293585677, 40.87514330117734,
+      102.30787148708066, 3.721583643506438, 67.19782529403876, 47.012505802749814,
+      20.813597787771705, 137.1068860312831, 19.906327558890098, 43.591366379360544,
+      82.75930786249822, 3.7350781628571728, 76.576995619021, 40.748633582807685,
+      31.476124119467894, 107.85936414808617, 12.884852796688206, 54.21946026360768,
+      64.39470843069995, 17.69686347585819, 85.64867723676834, 19.20943782899584,
+      43.323614138751026, 87.86435782747972, 10.034910840176124, 72.9425521688657,
+      47.78464802488183, 17.759852535123002, 127.25725760841193, 9.895101424171013,
+      54.650781953679214, 77.67721707615091, 11.92698542997096, 73.18590380530188,
+      33.49970147823956, 29.085249471840555, 107.03335169824724, 13.376199201528784,
+      64.90027159279678, 50.93890867763539, 18.663110580271834, 132.91782333069293,
+      22.110443623972067, 49.89174744319434, 87.28853778746179, 3.2936979446071044,
+      74.40377142303284, 35.14961551479144, 28.78601576478743, 121.61532249952042,
+      14.187449295272994, 51.803180009055225, 68.59299362253515, 7.113599213751808,
+      83.5161512042151, 30.879912420811603, 40.514394140700304, 92.53077562245674,
+    ];
+    const predicted = pinned.predict(referenceTable());
+    assert.equal(predicted.length, expected.length);
+    predicted.forEach((value, i) => assert.ok(Math.abs(value - expected[i]) <= 1e-8, `row ${i}`));
   } finally {
     pinned.free();
   }
@@ -779,42 +804,92 @@ const JOINT = JSON.parse(
 test('support knots are chosen for each cohort from its own rows', () => {
   // `A` holds eight rows around each of 1, 2, 3 and 5; `BBB` around each of
   // 3, 5, 7 and 10; `BB` holds two rows around each of 3, 5 and 7.
-  const centers = { A: [1, 2, 3, 5], BBB: [3, 5, 7, 10], BB: [3, 5, 7] };
   const rows = [
-    ['A', 8],
-    ['BBB', 8],
-    ['BB', 2],
-  ].flatMap(([rating, count]) =>
-    centers[rating].flatMap((center) =>
-      Array.from({ length: count }, (_, index) => [
-        rating,
-        center + 0.05 * (index - (count - 1) / 2),
-      ])
-    )
-  );
+    [0.825, 111.5450070599395],
+    [0.875, 112.41464675743934],
+    [0.925, 113.28915997386198],
+    [0.975, 114.12705958909366],
+    [1.025, 114.88960666806466],
+    [1.075, 115.54559492097978],
+    [1.125, 116.07521516980405],
+    [1.175, 116.47253189616839],
+    [1.825, 120.9772864932138],
+    [1.875, 121.65107792431091],
+    [1.925, 122.25455140331827],
+    [1.975, 122.75655107033714],
+    [2.025, 123.13750624484516],
+    [2.075, 123.39182875878888],
+    [2.125, 123.52861362979044],
+    [2.175, 123.57055819478346],
+    [2.825, 127.63005729179345],
+    [2.875, 128.04761292644213],
+    [2.925, 128.34583420787126],
+    [2.975, 128.51973609471997],
+    [3.025, 128.57901110719828],
+    [3.075, 128.54686406051084],
+    [3.125, 128.45720799672944],
+    [3.175, 128.3505613396691],
+    [4.825, 135.94824810063764],
+    [4.875, 135.83328053477678],
+    [4.925, 135.66603931053507],
+    [4.975, 135.48737928498582],
+    [5.025, 135.33936658259603],
+    [5.075, 135.260180783815],
+    [5.125, 135.27948830270947],
+    [5.175, 135.41484795515115],
+    [2.825, 127.63005729179345],
+    [2.875, 128.04761292644213],
+    [2.925, 128.34583420787126],
+    [2.975, 128.51973609471997],
+    [3.025, 128.57901110719828],
+    [3.075, 128.54686406051084],
+    [3.125, 128.45720799672944],
+    [3.175, 128.3505613396691],
+    [4.825, 135.94824810063764],
+    [4.875, 135.83328053477678],
+    [4.925, 135.66603931053507],
+    [4.975, 135.48737928498582],
+    [5.025, 135.33936658259603],
+    [5.075, 135.260180783815],
+    [5.125, 135.27948830270947],
+    [5.175, 135.41484795515115],
+    [6.825, 140.540404886756],
+    [6.875, 140.43179338657916],
+    [6.925, 140.42448049841545],
+    [6.975, 140.5347118167292],
+    [7.025, 140.76438343956409],
+    [7.075, 141.10081326938754],
+    [7.125, 141.5182799642033],
+    [7.175, 141.9811429346303],
+    [9.825, 147.3036422039177],
+    [9.875, 147.73929299576525],
+    [9.925, 148.17331313388752],
+    [9.975, 148.56420384461435],
+    [10.025, 148.87564514595107],
+    [10.075, 149.08090027427141],
+    [10.125, 149.16605809565675],
+    [10.175, 149.13172034478836],
+    [2.975, 128.51973609471997],
+    [3.025, 128.57901110719828],
+    [4.975, 135.48737928498582],
+    [5.025, 135.33936658259603],
+    [6.975, 140.5347118167292],
+    [7.025, 140.76438343956409],
+  ];
   const table = {
     row_count: rows.length,
     columns: [
-      strings(
-        'rating',
-        rows.map(([rating]) => rating)
-      ),
+      strings('rating', [...Array(32).fill('A'), ...Array(32).fill('BBB'), ...Array(6).fill('BB')]),
       floats(
         'x',
-        rows.map(([, x]) => x)
+        rows.map(([x]) => x)
       ),
       floats(
         'y',
-        rows.map(([, x]) => 100 + 20 * Math.log1p(x) + Math.sin(7 * x))
+        rows.map(([, y]) => y)
       ),
-      floats(
-        'w',
-        rows.map(() => 1)
-      ),
-      strings(
-        'level',
-        rows.map((_, index) => ['USD', 'EUR'][index % 2])
-      ),
+      floats('w', Array(70).fill(1)),
+      strings('level', Array(35).fill(['USD', 'EUR']).flat()),
     ],
   };
   const spec = referenceSpec();
@@ -875,9 +950,7 @@ test('a joint fit equals the reference and counts its shared term once', () => {
   const size = Math.max(...expected.fitted.map(Math.abs));
   const model = curve_fit.fit(spec, table(inputs.y));
   try {
-    model.predict(table(inputs.y)).forEach((value, index) => {
-      assert.ok(Math.abs(value - expected.fitted[index]) <= relative * size, `row ${index}`);
-    });
+    withinRelative(model.predict(table(inputs.y)), expected.fitted, relative, 'joint predictions');
 
     // The degrees of freedom are split: each cohort's own, and the shared
     // term's once, beside them.
@@ -954,11 +1027,103 @@ test('value equals predict past the range on both sides, for an object and for t
   const curve = model.publish(AS_OF);
   try {
     assert.ok(curve instanceof curve_fit.PublishedCurve);
-    const low = Math.min(...REFERENCE.inputs.x);
-    const high = Math.max(...REFERENCE.inputs.x);
-    const grid = Array.from({ length: 81 }, (_, step) => low - 2 + ((high - low + 4) * step) / 80);
-    grid.push(low, high);
-    for (const level of [...SERVING.expected.levels, 'JPY']) {
+    // SciPy CubicSpline with natural boundaries on the independently fitted
+    // R nodes from serving_curve.json. Hold the end nodes flat beyond support.
+    // Columns are x, EUR, GBP, USD and the base curve for unobserved JPY.
+    const reference = [
+      [-1.07239051025, 64.247115667657, 76.987144772975, 69.123392509649, 68.85356373527],
+      [-0.903721466395, 64.247115667657, 76.987144772975, 69.123392509649, 68.85356373527],
+      [-0.735052422541, 64.247115667657, 76.987144772975, 69.123392509649, 68.85356373527],
+      [-0.566383378686, 64.247115667657, 76.987144772975, 69.123392509649, 68.85356373527],
+      [-0.397714334831, 64.247115667657, 76.987144772975, 69.123392509649, 68.85356373527],
+      [-0.229045290977, 64.247115667657, 76.987144772975, 69.123392509649, 68.85356373527],
+      [-0.060376247122, 64.247115667657, 76.987144772975, 69.123392509649, 68.85356373527],
+      [0.108292796733, 64.247115667657, 76.987144772975, 69.123392509649, 68.85356373527],
+      [0.276961840588, 64.247115667657, 76.987144772975, 69.123392509649, 68.85356373527],
+      [0.445630884442, 64.247115667657, 76.987144772975, 69.123392509649, 68.85356373527],
+      [0.614299928297, 64.247115667657, 76.987144772975, 69.123392509649, 68.85356373527],
+      [0.782968972152, 64.247115667657, 76.987144772975, 69.123392509649, 68.85356373527],
+      [0.951638016006, 64.32973536699, 77.069764472307, 69.206012208982, 68.936183434602],
+      [1.120307059861, 64.909535824934, 77.649564930252, 69.785812666926, 69.515983892546],
+      [1.288976103716, 65.487542284318, 78.227571389636, 70.36381912631, 70.09399035193],
+      [1.45764514757, 66.061263185981, 78.801292291299, 70.937540027974, 70.667711253594],
+      [1.626314191425, 66.628197143429, 79.368226248747, 71.504473985422, 71.234645211042],
+      [1.79498323528, 67.185842770167, 79.925871875485, 72.06211961216, 71.79229083778],
+      [1.963652279134, 67.731698679701, 80.471727785018, 72.607975521693, 72.338146747313],
+      [2.132321322989, 68.263263485534, 81.003292590852, 73.139540327527, 72.869711553147],
+      [2.300990366844, 68.778035801174, 81.518064906492, 73.654312643166, 73.384483868786],
+      [2.469659410698, 69.273514240125, 82.013543345442, 74.149791082117, 73.879962307737],
+      [2.638328454553, 69.747197415892, 82.48722652121, 74.623474257884, 74.353645483504],
+      [2.806997498408, 70.196583941981, 82.936613047298, 75.072860783973, 74.803032009593],
+      [2.975666542263, 70.619172431897, 83.359201537214, 75.495449273889, 75.225620499509],
+      [3.144335586117, 71.012986563622, 83.75301566894, 75.889263405615, 75.619434631235],
+      [3.313004629972, 71.379304574585, 84.119333679903, 76.255581416578, 75.985752642198],
+      [3.481673673827, 71.720650035674, 84.460679140991, 76.596926877666, 76.327098103286],
+      [3.650342717681, 72.039549033737, 84.779578139055, 76.915825875729, 76.645997101349],
+      [3.819011761536, 72.338527655624, 85.078556760942, 77.214804497617, 76.944975723237],
+      [3.987680805391, 72.620111988185, 85.360141093502, 77.496388830177, 77.226560055797],
+      [4.156349849245, 72.886828118267, 85.626857223585, 77.76310496026, 77.49327618588],
+      [4.3250188931, 73.141202132721, 85.881231238039, 78.017478974713, 77.747650200333],
+      [4.493687936955, 73.385760118395, 86.125789223713, 78.262036960388, 77.992208186008],
+      [4.662356980809, 73.623028162139, 86.363057267457, 78.499305004132, 78.229476229752],
+      [4.831026024664, 73.855532350802, 86.59556145612, 78.731809192794, 78.461980418414],
+      [4.999695068519, 74.085798771232, 86.82582787655, 78.962075613225, 78.692246838845],
+      [5.168364112373, 74.315933137321, 87.055962242638, 79.192209979313, 78.922381204933],
+      [5.337033156228, 74.546350526577, 87.286379631894, 79.422627368569, 79.152798594189],
+      [5.505702200083, 74.777041058862, 87.517070164179, 79.653317900854, 79.383489126474],
+      [5.674371243938, 75.007994854034, 87.748023959351, 79.884271696026, 79.614442921646],
+      [5.843040287792, 75.239202031951, 87.979231137268, 80.115478873943, 79.845650099563],
+      [6.011709331647, 75.470652712471, 88.210681817789, 80.346929554464, 80.077100780084],
+      [6.180378375502, 75.702337015453, 88.442366120771, 80.578613857446, 80.308785083066],
+      [6.349047419356, 75.934245060755, 88.674274166073, 80.810521902748, 80.540693128368],
+      [6.517716463211, 76.166366968235, 88.906396073553, 81.042643810228, 80.772815035848],
+      [6.686385507066, 76.398692857752, 89.13872196307, 81.274969699744, 81.005140925364],
+      [6.85505455092, 76.631212849163, 89.371241954481, 81.507489691155, 81.237660916775],
+      [7.023723594775, 76.863917062327, 89.603946167644, 81.740193904319, 81.470365129939],
+      [7.19239263863, 77.096795617102, 89.836824722419, 81.973072459094, 81.703243684714],
+      [7.361061682484, 77.329838633346, 90.069867738663, 82.206115475338, 81.936286700958],
+      [7.529730726339, 77.563036230917, 90.303065336235, 82.439313072909, 82.16948429853],
+      [7.698399770194, 77.796378529674, 90.536407634992, 82.672655371667, 82.402826597287],
+      [7.867068814048, 78.029855649475, 90.769884754793, 82.906132491468, 82.636303717088],
+      [8.035737857903, 78.263457710179, 91.003486815496, 83.139734552171, 82.869905777791],
+      [8.204406901758, 78.497174831642, 91.23720393696, 83.373451673635, 83.103622899255],
+      [8.373075945613, 78.730997133725, 91.471026239042, 83.607273975717, 83.337445201337],
+      [8.541744989467, 78.964914736284, 91.704943841602, 83.841191578276, 83.571362803896],
+      [8.710414033322, 79.198917759178, 91.938946864496, 84.075194601171, 83.805365826791],
+      [8.879083077177, 79.432996322266, 92.173025427583, 84.309273164258, 84.039444389878],
+      [9.047752121031, 79.667140545405, 92.407169650722, 84.543417387397, 84.273588613017],
+      [9.216421164886, 79.901340548454, 92.641369653771, 84.777617390446, 84.507788616066],
+      [9.385090208741, 80.13558645127, 92.875615556588, 85.011863293263, 84.742034518883],
+      [9.553759252595, 80.369868373714, 93.109897479031, 85.246145215706, 84.976316441326],
+      [9.72242829645, 80.604176435641, 93.344205540959, 85.480453277633, 85.210624503253],
+      [9.891097340305, 80.838500756911, 93.578529862229, 85.714777598904, 85.444948824524],
+      [10.059766384159, 81.072831530644, 93.812860635962, 85.949108372636, 85.679279598256],
+      [10.228435428014, 81.307162747599, 94.047191852916, 86.183439589591, 85.913610815211],
+      [10.397104471869, 81.541493964553, 94.281523069871, 86.417770806546, 86.147942032166],
+      [10.565773515723, 81.5748766984, 94.314905803718, 86.451153540393, 86.181324766013],
+      [10.734442559578, 81.5748766984, 94.314905803718, 86.451153540393, 86.181324766013],
+      [10.903111603433, 81.5748766984, 94.314905803718, 86.451153540393, 86.181324766013],
+      [11.071780647288, 81.5748766984, 94.314905803718, 86.451153540393, 86.181324766013],
+      [11.240449691142, 81.5748766984, 94.314905803718, 86.451153540393, 86.181324766013],
+      [11.409118734997, 81.5748766984, 94.314905803718, 86.451153540393, 86.181324766013],
+      [11.577787778852, 81.5748766984, 94.314905803718, 86.451153540393, 86.181324766013],
+      [11.746456822706, 81.5748766984, 94.314905803718, 86.451153540393, 86.181324766013],
+      [11.915125866561, 81.5748766984, 94.314905803718, 86.451153540393, 86.181324766013],
+      [12.083794910416, 81.5748766984, 94.314905803718, 86.451153540393, 86.181324766013],
+      [12.25246395427, 81.5748766984, 94.314905803718, 86.451153540393, 86.181324766013],
+      [12.421132998125, 81.5748766984, 94.314905803718, 86.451153540393, 86.181324766013],
+      [0.927609489750007, 64.247115667657, 76.987144772975, 69.123392509649, 68.85356373527],
+      [10.421132998125051, 81.5748766984, 94.314905803718, 86.451153540393, 86.181324766013],
+    ];
+    const grid = reference.map(([x]) => x);
+    const tolerance = SERVING.tolerance.fit_relative;
+    for (const [level, column] of [
+      ['EUR', 1],
+      ['GBP', 2],
+      ['USD', 3],
+      ['JPY', 4],
+    ]) {
+      const expected = reference.map((row) => row[column]);
       const predicted = model.predict({
         row_count: grid.length,
         columns: [
@@ -970,15 +1135,32 @@ test('value equals predict past the range on both sides, for an object and for t
         ],
       });
       const served = grid.map((x) => curve.value(query('ALL', x, level)));
+      withinRelative(predicted, expected, tolerance, level);
+      withinRelative(served, expected, tolerance, level);
+      // Published interpolation and the evaluator must also agree more
+      // tightly than the external fit tolerance permits.
       withinRelative(served, Array.from(predicted), 1e-13, level);
       assert.deepEqual(
         grid.map((x) => curve.value(JSON.stringify(query('ALL', x, level)))),
         served
       );
     }
-    // Flat outside the range.
-    assert.equal(curve.value(query('ALL', low - 50)), curve.value(query('ALL', low)));
-    assert.equal(curve.value(query('ALL', high + 50)), curve.value(query('ALL', high)));
+    // The first and last R nodes anchor the tails even far beyond support.
+    withinRelative(
+      [curve.value(query('ALL', -49.07239051024999)), curve.value(query('ALL', 60.42113299812505))],
+      [68.8535637352695, 86.18132476601281],
+      tolerance,
+      'flat tails'
+    );
+    // Flat extrapolation holds the endpoint exactly.
+    assert.equal(
+      curve.value(query('ALL', -49.07239051024999)),
+      curve.value(query('ALL', SERVING.expected.x_min))
+    );
+    assert.equal(
+      curve.value(query('ALL', 60.42113299812505)),
+      curve.value(query('ALL', SERVING.expected.x_max))
+    );
   } finally {
     curve.free();
     model.free();
@@ -1074,6 +1256,13 @@ test('a published curve lists every declared cohort and loads back to equal text
       try {
         assert.equal(loaded.toJson(), text);
         assert.equal(loaded.value(query('A', 5, 'EUR')), curve.value(query('A', 5, 'EUR')));
+        // The five-year R node with the EUR effect, in basis points.
+        withinRelative(
+          [loaded.value(query('A', 5, 'EUR'))],
+          [74.08621456263722],
+          SERVING.tolerance.fit_relative,
+          'reloaded EUR'
+        );
       } finally {
         loaded.free();
       }
@@ -1177,13 +1366,25 @@ test('value names what the curve does not hold', () => {
     }
     // An unseen level reads the base curve under `zero` and is an error
     // under `error`.
+    withinRelative(
+      [curve.value(query('A', 5, 'JPY')), curve.value(query('A', 5))],
+      [78.69266263024969, 78.69266263024969],
+      SERVING.tolerance.fit_relative,
+      'unseen JPY'
+    );
     assert.equal(curve.value(query('A', 5, 'JPY')), curve.value(query('A', 5)));
     assert.throws(
       () => strict.value(query('A', 5, 'JPY')),
       notFound(/level 'JPY' of term 'ccy' in cohort 'A'/)
     );
-    assert.equal(strict.value(query('A', 5, 'EUR')), curve.value(query('A', 5, 'EUR')));
+    withinRelative(
+      [strict.value(query('A', 5, 'EUR')), curve.value(query('A', 5, 'EUR'))],
+      [74.08621456263722, 74.08621456263722],
+      SERVING.tolerance.fit_relative,
+      'EUR'
+    );
 
+    assert.equal(strict.value(query('A', 5, 'EUR')), curve.value(query('A', 5, 'EUR')));
     assert.throws(() => curve.value({ cohort: 'A', x: 5 }), validation(/error: query: /));
     for (const unknown of [
       { cohort: 'A', x: 5, levels: {}, extra: 1 },
@@ -1199,12 +1400,12 @@ test('value names what the curve does not hold', () => {
   }
 });
 
-test('the table views agree with the cohorts', () => {
+test('the table views match the independent nodes and currency effects', () => {
   const curve = publishByRating();
   try {
-    const [{ curve: stored }] = curve.cohorts;
+    const { expected, tolerance } = SERVING;
     const rows = curve.getCurveRows();
-    assert.equal(rows.row_count, stored.nodes.length);
+    assert.equal(rows.row_count, expected.node_x.length);
     assert.deepEqual(
       rows.columns.map((column) => [column.name, column.data.type]),
       [
@@ -1215,34 +1416,42 @@ test('the table views agree with the cohorts', () => {
     );
     assert.deepEqual(
       rows.columns[0].data.values,
-      stored.nodes.map(() => 'A')
+      expected.node_x.map(() => 'A')
     );
-    assert.deepEqual(
-      rows.columns[1].data.values,
-      stored.nodes.map((node) => node.x)
-    );
-    assert.deepEqual(
+    assert.deepEqual(rows.columns[1].data.values, expected.node_x);
+    withinRelative(
       rows.columns[2].data.values,
-      stored.nodes.map((node) => node.value)
+      expected.node_values,
+      tolerance.fit_relative,
+      'nodes'
     );
 
     const effects = curve.getEffectRows();
-    assert.equal(effects.row_count, stored.effects.length);
+    assert.equal(effects.row_count, expected.levels.length);
     assert.deepEqual(
       effects.columns.map((column) => column.name),
       ['cohort', 'term', 'level', 'value', 'unit']
     );
+    assert.deepEqual(effects.columns[0].data.values, ['A', 'A', 'A']);
+    assert.deepEqual(effects.columns[1].data.values, ['ccy', 'ccy', 'ccy']);
+    assert.deepEqual(effects.columns[2].data.values, expected.levels);
+    withinRelative(
+      effects.columns[3].data.values,
+      expected.effects,
+      tolerance.fit_relative,
+      'effects'
+    );
+    assert.deepEqual(effects.columns[4].data.values, ['bp', 'bp', 'bp']);
+
+    // Export preserves each fitted value exactly across the two views.
+    const [{ curve: stored }] = curve.cohorts;
     assert.deepEqual(
-      effects.columns[2].data.values,
-      stored.effects.map((effect) => effect.level)
+      rows.columns[2].data.values,
+      stored.nodes.map((node) => node.value)
     );
     assert.deepEqual(
       effects.columns[3].data.values,
       stored.effects.map((effect) => effect.value)
-    );
-    assert.deepEqual(
-      effects.columns[4].data.values,
-      stored.effects.map(() => 'bp')
     );
   } finally {
     curve.free();

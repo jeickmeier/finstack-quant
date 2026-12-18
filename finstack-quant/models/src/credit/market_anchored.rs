@@ -83,8 +83,8 @@ use finstack_quant_core::{Error, Result};
 /// use finstack_quant_models::credit::market_anchored::conditional_average_hazard;
 ///
 /// // 3% flat hazard over five years.
-/// let sp_start = (-0.03_f64 * 1.0).exp();
-/// let sp_end = (-0.03_f64 * 6.0).exp();
+/// let sp_start = 0.970_445_533_548_508_2;
+/// let sp_end = 0.835_270_211_411_272;
 /// let lambda = conditional_average_hazard(sp_start, sp_end, 5.0)?;
 /// assert!((lambda - 0.03).abs() < 1e-12);
 /// # Ok::<(), finstack_quant_core::Error>(())
@@ -163,8 +163,8 @@ mod tests {
     #[test]
     fn conditional_average_hazard_recovers_a_flat_hazard() {
         let lambda = 0.037_f64;
-        let sp_start = (-lambda * 2.0).exp();
-        let sp_end = (-lambda * 7.0).exp();
+        let sp_start = 0.928_671_693_841_287_2;
+        let sp_end = 0.771_823_023_043_703_4;
         let recovered = conditional_average_hazard(sp_start, sp_end, 5.0).expect("hazard");
         assert!((recovered - lambda).abs() < 1e-12, "got {recovered}");
     }
@@ -172,9 +172,9 @@ mod tests {
     #[test]
     fn cir_diffusion_matches_local_lognormal_vol_at_anchor() {
         let fractional = 0.35_f64;
-        let ref_spread = 0.6 * 0.03;
+        let ref_spread = 0.018;
         let cir = cir_diffusion_coefficient(fractional, ref_spread).expect("cir");
-        assert!((cir * ref_spread.sqrt() - fractional * ref_spread).abs() < 1e-15);
+        assert!((cir - 0.046_957_427_527_495_585).abs() < 1e-15);
     }
 
     #[test]

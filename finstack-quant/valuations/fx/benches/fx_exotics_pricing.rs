@@ -138,11 +138,11 @@ fn create_market(as_of: Date) -> MarketContext {
     // Flat JPYUSD vol surface — strikes as dimensionless FX rates quoted
     // quote-per-base (USD per JPY), the direction the quanto pricer requires.
     let jpyusd_strikes = vec![
-        1.0 / 170.0,
-        1.0 / 160.0,
-        1.0 / 150.0,
-        1.0 / 140.0,
-        1.0 / 130.0,
+        0.0058823529411764705,
+        0.00625,
+        0.006666666666666667,
+        0.007142857142857143,
+        0.007692307692307693,
     ];
     let jpyusd_tenors = vec![0.25, 0.5, 1.0, 2.0, 5.0];
     let flat_jpyusd_row = vec![0.08_f64; jpyusd_strikes.len()];
@@ -162,7 +162,7 @@ fn create_market(as_of: Date) -> MarketContext {
         .set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
         .unwrap();
     fx_provider
-        .set_quotes(&[(Currency::JPY, Currency::USD, 1.0 / 150.0)])
+        .set_quotes(&[(Currency::JPY, Currency::USD, 0.006666666666666667)])
         .unwrap();
     fx_provider
         .set_quotes(&[(Currency::USD, Currency::USD, 1.0)])
@@ -198,7 +198,7 @@ fn create_market(as_of: Date) -> MarketContext {
         )
         .insert_price(
             "JPYUSD-SPOT",
-            MarketScalar::unitless(1.0 / 150.0).expect("valid scalar"),
+            MarketScalar::unitless(0.006666666666666667).expect("valid scalar"),
         )
 }
 
@@ -317,7 +317,7 @@ fn make_quanto(as_of: Date, tenor_years: i32) -> QuantoOption {
         .expiry(expiry)
         .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
         .quantity_opt(Some(4_000.0))
-        .payoff_fx_rate_opt(Some(1.0 / 140.0))
+        .payoff_fx_rate_opt(Some(0.007142857142857143))
         .base_currency(Currency::JPY)
         .quote_currency(Currency::USD)
         .correlation(-0.2)

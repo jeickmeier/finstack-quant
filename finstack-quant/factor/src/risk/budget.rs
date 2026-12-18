@@ -445,7 +445,7 @@ mod tests {
             a_entry.target_component_var
         );
         assert!(
-            (a_entry.utilization - 40.0 / 33.0).abs() < 1e-10,
+            (a_entry.utilization - 1.2121212121212122).abs() < 1e-10,
             "utilization = {}",
             a_entry.utilization
         );
@@ -527,7 +527,7 @@ mod tests {
 
         // B is a hedge: its component VaR carries the opposite sign of the
         // portfolio VaR.
-        let portfolio_sign = decomp.portfolio_var.signum();
+        assert!(decomp.portfolio_var < 0.);
         let b_component = decomp
             .var_contributions
             .iter()
@@ -536,10 +536,7 @@ mod tests {
             .ok_or_else(|| {
                 finstack_quant_core::Error::Validation("Position B not found".to_string())
             })?;
-        assert!(
-            b_component * portfolio_sign < 0.0,
-            "B must be a diversifier"
-        );
+        assert!(b_component > 0.0, "B must be a diversifier");
 
         let targets = [("A", 0.9), ("B", 0.1)];
         let result = evaluate(&targets, 1.2, &decomp)?;
@@ -559,10 +556,10 @@ mod tests {
                 finstack_quant_core::Error::Validation("Position B not found".to_string())
             })?;
 
-        // A consumes cv_A / (0.9 * sigma^2) = 0.034 / (0.9 * 0.0316) of its
+        // A consumes cv_A / (0.9 * sigma^2) = 1.1954992967651195 of its
         // budget (the z-score cancels).
         assert!(
-            (a_entry.utilization - 0.034 / (0.9 * 0.0316)).abs() < 1e-9,
+            (a_entry.utilization - 1.1954992967651195).abs() < 1e-9,
             "A utilization = {}",
             a_entry.utilization
         );
@@ -730,32 +727,42 @@ mod tests {
 
         assert_eq!(result.positions.len(), 3);
 
-        // Verify utilization is computed correctly for each position:
-        // consuming-side component (signed component times the sign of the
-        // portfolio VaR) over the positive target level.
-        let portfolio_sign = if decomp.portfolio_var < 0.0 {
-            -1.0
-        } else {
-            1.0
-        };
-        for entry in &result.positions {
-            if entry.target_component_var.abs() > 1e-15 {
-                let expected_util =
-                    entry.actual_component_var * portfolio_sign / entry.target_component_var;
-                assert!(
-                    (entry.utilization - expected_util).abs() < 1e-10,
-                    "utilization mismatch for {}: got {}, expected {}",
-                    entry.position_id,
-                    entry.utilization,
-                    expected_util
-                );
-                assert!(
-                    entry.utilization > 0.0,
-                    "all-long portfolio: every position consumes risk"
-                );
-            }
+        // SciPy 95% normal quantile with covariance Euler weights, targets
+        // are portfolio loss magnitudes in the requested proportions.
+        assert!(result.has_breach);
+        for (id, target, actual, util, breach) in [
+            (
+                "A",
+                0.09184623352149801,
+                -0.08068358643180287,
+                0.8784637468330985,
+                false,
+            ),
+            (
+                "B",
+                0.09462945271911917,
+                -0.13779395634588018,
+                1.4561423783658842,
+                true,
+            ),
+            (
+                "C",
+                0.09184623352149801,
+                -0.059844376984432096,
+                0.651571378486899,
+                false,
+            ),
+        ] {
+            let entry = result
+                .positions
+                .iter()
+                .find(|e| e.position_id == id)
+                .expect("position budget");
+            assert!((entry.target_component_var - target).abs() < 1e-12);
+            assert!((entry.actual_component_var - actual).abs() < 1e-12);
+            assert!((entry.utilization - util).abs() < 1e-10);
+            assert_eq!(entry.breach, breach);
         }
-
         Ok(())
     }
 }

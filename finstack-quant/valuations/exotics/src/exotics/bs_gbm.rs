@@ -206,10 +206,8 @@ mod tests {
             t: 1.0,
         };
         let r_eff = inputs.r_eff().expect("valid inputs");
-        let expected_r = -0.95_f64.ln() / 1.0;
-        assert!((r_eff - expected_r).abs() < 1e-10);
-        let reconstructed_df = (-r_eff * inputs.t).exp();
-        assert!((reconstructed_df - inputs.df).abs() < 1e-10);
+        // One-year continuously compounded rate for a 0.95 zero price.
+        assert!((r_eff - 0.051_293_294_387_550_58).abs() < 1e-10);
     }
 
     #[test]

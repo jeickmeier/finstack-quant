@@ -23,20 +23,10 @@ fn test_cashflow_redemption_amount() {
     // Execute
     let flows = dep.dated_cashflows(&ctx, base).unwrap();
 
-    // Calculate expected redemption
-    let yf = dep
-        .day_count
-        .year_fraction(
-            dep.start_date,
-            dep.maturity,
-            finstack_quant_core::dates::DayCountContext::default(),
-        )
-        .unwrap();
-    let expected_redemption = notional * (1.0 + rate * yf);
-
-    // Validate
-    let redemption = flows[1].1.checked_add(flows[2].1).unwrap();
-    assert!((redemption.amount() - expected_redemption).abs() < 1.0);
+    // USD simple interest for 181 ACT/360 days at 4% (sub-cent precision).
+    assert_eq!(flows.len(), 3);
+    assert!((flows[1].1.amount() - 20_111.111_111_111_11).abs() < 1e-6);
+    assert_eq!(flows[2].1, dep.notional);
 }
 
 #[test]
@@ -80,26 +70,12 @@ fn test_cashflow_conservation_of_value() {
 
     let npv = dep.npv_raw(&ctx, base).unwrap();
 
-    // Manually discount flows
-    let disc = ctx.get_discount("USD-OIS").unwrap();
-    let mut manual_pv: f64 = 0.0;
-    for (date, amount) in flows {
-        let df = disc
-            .df_on_date(date)
-            .expect("try_df_on_date should succeed");
-        manual_pv += amount.amount() * df;
-    }
-
-    // Validate - manual calculation should match npv_raw() within machine epsilon
-    // Both calculations discount the same cashflows using the same curve,
-    // so residual should be at floating-point precision, not basis points.
-    assert!(
-        (manual_pv - npv).abs() < 1e-6,
-        "Cashflow conservation violated: manual_pv={}, npv={}, diff={}",
-        manual_pv,
-        npv,
-        (manual_pv - npv).abs()
-    );
+    // Independently integrated the first Hagan-West segment of the standard
+    // ACT/365F curve at day 181 (DF 0.9900702447286517). Include the initial
+    // exchange. USD 1e-6 allows only numerical rounding on a USD 1m trade.
+    assert_eq!(flows[0].1.amount(), -1_000_000.0);
+    assert!((flows[1].1.amount() - 15_083.333_333_333_334).abs() < 1e-6);
+    assert!((npv - 5_003.804_253_308_917).abs() < 1e-6);
 }
 
 #[test]
@@ -163,10 +139,15 @@ fn test_cashflow_notional_scales() {
     let flows_1m = dep_1m.dated_cashflows(&ctx, base).unwrap();
     let flows_2m = dep_2m.dated_cashflows(&ctx, base).unwrap();
 
-    // Validate - cashflows should scale linearly
-    assert!((flows_2m[0].1.amount() / flows_1m[0].1.amount() - 2.0).abs() < 1e-10);
-    assert!((flows_2m[1].1.amount() / flows_1m[1].1.amount() - 2.0).abs() < 1e-6);
-    assert!((flows_2m[2].1.amount() / flows_1m[2].1.amount() - 2.0).abs() < 1e-6);
+    // USD principal and 3% simple interest for 181 ACT/360 days.
+    for (flows, funding, interest, principal) in [
+        (flows_1m, -1_000_000.0, 15_083.333_333_333_334, 1_000_000.0),
+        (flows_2m, -2_000_000.0, 30_166.666_666_666_668, 2_000_000.0),
+    ] {
+        assert_eq!(flows[0].1.amount(), funding);
+        assert!((flows[1].1.amount() - interest).abs() < 1e-6);
+        assert_eq!(flows[2].1.amount(), principal);
+    }
 }
 
 #[test]

@@ -3,6 +3,30 @@ use finstack_quant_cashflows::builder::{AmortizationSpec, Notional};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
+use time::macros::date;
+
+// Decimal annuity references are tabulated by contractual date. Allow
+// USD 1e-8 for rate and payment conversion to f64, below a micro-dollar.
+fn assert_cash(
+    schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
+    kind: finstack_quant_core::cashflow::CFKind,
+    expected: &[(Date, f64)],
+) {
+    let rows: Vec<_> = schedule
+        .get_flows()
+        .iter()
+        .filter(|row| row.get_kind() == kind)
+        .collect();
+    assert_eq!(rows.len(), expected.len(), "{kind:?}");
+    for (row, (day, cash)) in rows.iter().zip(expected) {
+        assert_eq!(row.get_date(), *day);
+        let actual = row.get_amount().amount();
+        assert!(
+            (actual - cash).abs() < 1e-8,
+            "{kind:?} on {day} gave {actual}, expected {cash}"
+        );
+    }
+}
 
 #[test]
 fn test_notional_par() {
@@ -434,10 +458,19 @@ mod computation {
         let first = Date::from_calendar_date(2025, Month::April, 15).unwrap();
         let end = Date::from_calendar_date(2025, Month::July, 15).unwrap();
         let usd = |n: i64| Money::from((n, Currency::USD));
-        for order in [
-            PrepaymentApplicationOrder::InverseOrder,
-            PrepaymentApplicationOrder::ForwardOrder,
-            PrepaymentApplicationOrder::ProRata,
+        for (order, expected) in [
+            (
+                PrepaymentApplicationOrder::InverseOrder,
+                vec![(first, 70.0)],
+            ),
+            (
+                PrepaymentApplicationOrder::ForwardOrder,
+                vec![(first, 50.0), (end, 20.0)],
+            ),
+            (
+                PrepaymentApplicationOrder::ProRata,
+                vec![(first, 56.0), (end, 14.0)],
+            ),
         ] {
             let build = |last| {
                 CashFlowSchedule::builder()
@@ -456,13 +489,7 @@ mod computation {
                     .build(None)
             };
             let schedule = build(20).unwrap();
-            let paid: f64 = schedule
-                .get_flows()
-                .iter()
-                .filter(|flow| flow.get_kind() == CFKind::Amortization)
-                .map(|flow| flow.get_amount().amount())
-                .sum();
-            assert_eq!(paid, 70.0);
+            assert_cash(&schedule, CFKind::Amortization, &expected);
             assert!(build(21).is_err());
         }
     }
@@ -560,52 +587,17 @@ mod computation {
         let schedule = builder.build(None).unwrap();
 
         // Get amortization flows
-        let amort_flows: Vec<_> = schedule
-            .get_flows()
-            .iter()
-            .filter(|cf| cf.get_kind() == CFKind::Amortization)
-            .collect();
-
-        // Should have 4 quarterly amortization payments
-        assert_eq!(
-            amort_flows.len(),
-            4,
-            "Should have 4 quarterly amortization flows"
+        assert_cash(
+            &schedule,
+            CFKind::Amortization,
+            &[
+                (date!(2025 - 04 - 15), 250000.0),
+                (date!(2025 - 07 - 15), 250000.0),
+                (date!(2025 - 10 - 15), 250000.0),
+                (date!(2026 - 01 - 15), 250000.0),
+            ],
         );
-
-        // Each payment should be approximately $250K (1M / 4 quarters)
-        let expected_payment = 250_000.0;
-        for (i, flow) in amort_flows.iter().enumerate() {
-            assert!(
-                (flow.get_amount().amount() - expected_payment).abs() < 1000.0, // $1K tolerance
-                "Amortization payment {} should be ~${:.0}, got ${:.2}",
-                i + 1,
-                expected_payment,
-                flow.get_amount().amount()
-            );
-        }
-
-        // Verify sum of amortization equals initial notional
-        let total_amort: f64 = amort_flows.iter().map(|cf| cf.get_amount().amount()).sum();
-        assert!(
-            (total_amort - init.amount()).abs() < 1.0,
-            "Sum of amortization should equal initial notional: ${:.2} vs ${:.2}",
-            total_amort,
-            init.amount()
-        );
-
-        let redemption_sum: f64 = schedule
-            .get_flows()
-            .iter()
-            .filter(|cf| cf.get_kind() == CFKind::Notional && cf.get_amount().amount() > 0.0)
-            .map(|cf| cf.get_amount().amount())
-            .sum();
-        let total_principal = total_amort + redemption_sum;
-        assert!(
-            (total_principal - init.amount()).abs() < 100.0,
-            "Expected total principal of {}, got {total_principal} including {redemption_sum} redemption",
-            init.amount()
-        );
+        assert_cash(&schedule, CFKind::Notional, &[(issue, -1000000.0)]);
     }
 
     #[test]
@@ -645,7 +637,7 @@ mod computation {
             .iter()
             .find(|cf| cf.get_kind() == CFKind::Fixed)
             .expect("coupon");
-        let expected_coupon = 900_000.0 * 0.05 * 90.0 / 365.0;
+        let expected_coupon = 11095.890410958904;
         assert!(
             (coupon.get_amount().amount() - expected_coupon).abs() < 1e-6,
             "coupon should accrue on 900k after issue amortization, got {}",
@@ -686,7 +678,7 @@ mod computation {
             .get_amount()
             .amount();
         assert!(
-            (first_payment - 250_000.0).abs() < 100.0,
+            (first_payment - 250_000.0).abs() < 1e-8,
             "Expected a first payment of $250,000, got {first_payment}"
         );
         for pair in outstanding.windows(2) {
@@ -707,7 +699,7 @@ mod computation {
                 .map(|(_, m)| m.amount())
                 .unwrap();
             assert!(
-                (actual - expected).abs() < 1.0,
+                (actual - expected).abs() < 1e-8,
                 "Outstanding at {:?} should be ${:.2}, got ${:.2}",
                 date,
                 expected,
@@ -845,43 +837,15 @@ mod computation {
         let schedule = builder.build(None).unwrap();
 
         // At maturity: scheduled step-down 800K -> 200K = 600K Amortization.
-        let maturity_amort: f64 = schedule
-            .get_flows()
-            .iter()
-            .filter(|cf| cf.get_date() == maturity && cf.get_kind() == CFKind::Amortization)
-            .map(|cf| cf.get_amount().amount())
-            .sum();
-        assert!(
-            (maturity_amort - 600_000.0).abs() < 1e-6,
-            "maturity amortization should be the scheduled step-down (600K), got {maturity_amort}"
+        assert_cash(
+            &schedule,
+            CFKind::Amortization,
+            &[(q2, 200000.0), (maturity, 600000.0)],
         );
-
-        // Residual 200K (the final target) is redeemed as Notional.
-        let maturity_notional: f64 = schedule
-            .get_flows()
-            .iter()
-            .filter(|cf| {
-                cf.get_date() == maturity
-                    && cf.get_kind() == CFKind::Notional
-                    && cf.get_amount().amount() > 0.0
-            })
-            .map(|cf| cf.get_amount().amount())
-            .sum();
-        assert!(
-            (maturity_notional - 200_000.0).abs() < 1e-6,
-            "residual balance should be redeemed as Notional (200K), got {maturity_notional}"
-        );
-
-        // Economic invariant: total principal returned equals initial.
-        let total_amort: f64 = schedule
-            .get_flows()
-            .iter()
-            .filter(|cf| cf.get_kind() == CFKind::Amortization)
-            .map(|cf| cf.get_amount().amount())
-            .sum();
-        assert!(
-            (total_amort + maturity_notional - init.amount()).abs() < 1e-6,
-            "total principal cash must equal initial notional"
+        assert_cash(
+            &schedule,
+            CFKind::Notional,
+            &[(issue, -1000000.0), (maturity, 200000.0)],
         );
     }
 
@@ -910,41 +874,20 @@ mod computation {
 
         let schedule = builder.build(None).unwrap();
 
-        let maturity_amort: f64 = schedule
-            .get_flows()
-            .iter()
-            .filter(|cf| cf.get_date() == maturity && cf.get_kind() == CFKind::Amortization)
-            .map(|cf| cf.get_amount().amount())
-            .sum();
-        assert!(
-            (maturity_amort - 100_000.0).abs() < 1e-6,
-            "maturity amortization should be the configured 10% (100K), got {maturity_amort}"
+        assert_cash(
+            &schedule,
+            CFKind::Amortization,
+            &[
+                (date!(2025 - 04 - 15), 100000.0),
+                (date!(2025 - 07 - 15), 100000.0),
+                (date!(2025 - 10 - 15), 100000.0),
+                (date!(2026 - 01 - 15), 100000.0),
+            ],
         );
-
-        let maturity_notional: f64 = schedule
-            .get_flows()
-            .iter()
-            .filter(|cf| {
-                cf.get_date() == maturity
-                    && cf.get_kind() == CFKind::Notional
-                    && cf.get_amount().amount() > 0.0
-            })
-            .map(|cf| cf.get_amount().amount())
-            .sum();
-        assert!(
-            (maturity_notional - 600_000.0).abs() < 1e-6,
-            "residual balance should be redeemed as Notional (600K), got {maturity_notional}"
-        );
-
-        let total_amort: f64 = schedule
-            .get_flows()
-            .iter()
-            .filter(|cf| cf.get_kind() == CFKind::Amortization)
-            .map(|cf| cf.get_amount().amount())
-            .sum();
-        assert!(
-            (total_amort + maturity_notional - init.amount()).abs() < 1e-6,
-            "total principal cash must equal initial notional"
+        assert_cash(
+            &schedule,
+            CFKind::Notional,
+            &[(issue, -1000000.0), (maturity, 600000.0)],
         );
     }
 
@@ -1009,7 +952,7 @@ mod computation {
             );
 
             assert!(
-                (actual.unwrap() - expected_balance).abs() < 100.0,
+                (actual.unwrap() - expected_balance).abs() < 1e-8,
                 "Outstanding at {:?} should be ${:.0}, got ${:.2}",
                 expected_date,
                 expected_balance,
@@ -1058,20 +1001,7 @@ mod computation {
                 .all(|cf| !(cf.get_kind() == CFKind::Amortization && cf.get_date() == maturity)),
             "no LinearTo installment may settle on the raw weekend maturity"
         );
-        let residual_on_raw: f64 = schedule
-            .get_flows()
-            .iter()
-            .filter(|cf| {
-                cf.get_date() == maturity
-                    && cf.get_kind() == CFKind::Notional
-                    && cf.get_amount().amount() > 0.0
-            })
-            .map(|cf| cf.get_amount().amount())
-            .sum();
-        assert!(
-            residual_on_raw.abs() < 1e-9,
-            "balloon must not redeem on raw maturity, got {residual_on_raw}"
-        );
+        assert_cash(&schedule, CFKind::Notional, &[(issue, -1000000.0)]);
     }
 }
 
@@ -1215,13 +1145,15 @@ mod declining_and_dated_linear {
         let flows = amortization_flows(AmortizationSpec::PercentOfRemainingPerPeriod {
             fraction: Decimal::new(1, 1),
         });
-        let amounts: Vec<f64> = flows.iter().map(|(_, amount)| *amount).collect();
-        for (actual, expected) in amounts
-            .iter()
-            .zip([100_000.0, 90_000.0, 81_000.0, 72_900.0])
-        {
-            assert!((actual - expected).abs() < 1e-6, "{amounts:?}");
-        }
+        assert_eq!(
+            flows.as_slice(),
+            &[
+                (date!(2025 - 04 - 15), 100000.0),
+                (date!(2025 - 07 - 15), 90000.0),
+                (date!(2025 - 10 - 15), 81000.0),
+                (date!(2026 - 01 - 15), 72900.0)
+            ]
+        );
     }
 
     #[test]
@@ -1229,13 +1161,12 @@ mod declining_and_dated_linear {
         let start = Date::from_calendar_date(2025, Month::April, 15).unwrap();
         let end = Date::from_calendar_date(2026, Month::January, 15).unwrap();
         let flows = amortization_flows(AmortizationSpec::LinearBetween { start, end });
-        assert_eq!(flows.len(), 3, "{flows:?}");
-        assert!(flows.iter().all(|(date, _)| *date > start && *date <= end));
-        for (_, amount) in &flows {
-            assert!((amount - 1_000_000.0 / 3.0).abs() < 1e-6, "{flows:?}");
+        let expected = [date!(2025 - 07 - 15), date!(2025 - 10 - 15), end];
+        assert_eq!(flows.len(), expected.len());
+        for ((day, amount), expected_date) in flows.iter().zip(expected) {
+            assert_eq!(*day, expected_date);
+            assert!((amount - 333333.3333333333).abs() < 1e-8);
         }
-        let total: f64 = flows.iter().map(|(_, amount)| amount).sum();
-        assert!((total - 1_000_000.0).abs() < 1e-6);
     }
 
     #[test]
@@ -1254,7 +1185,6 @@ mod declining_and_dated_linear {
         let issue = Date::from_calendar_date(2025, Month::January, 1).unwrap();
         let maturity = Date::from_calendar_date(2030, Month::January, 1).unwrap();
         let principal = 1_000_000.0;
-        let rate = 0.08;
         let spec = FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: rust_decimal::Decimal::new(8, 2),
@@ -1287,39 +1217,31 @@ mod declining_and_dated_linear {
             .fixed_cf(spec);
         let sched = builder.build(None).expect("level payment schedule");
 
-        let expected_pmt = principal * rate / (1.0 - (1.0 + rate).powi(-5));
-        let mut by_date = std::collections::BTreeMap::<Date, f64>::new();
-        let mut total_amort = 0.0;
-        let mut total_interest = 0.0;
-        for cf in sched.get_flows() {
-            match cf.get_kind() {
-                CFKind::Fixed => {
-                    *by_date.entry(cf.get_date()).or_default() += cf.get_amount().amount();
-                    total_interest += cf.get_amount().amount();
-                }
-                CFKind::Amortization => {
-                    *by_date.entry(cf.get_date()).or_default() += cf.get_amount().amount();
-                    total_amort += cf.get_amount().amount();
-                }
-                CFKind::Notional if cf.get_date() == maturity => {
-                    panic!(
-                        "fully amortizing level_payment should leave zero maturity balloon, got {}",
-                        cf.get_amount().amount()
-                    );
-                }
-                _ => {}
-            }
-        }
-        assert_eq!(by_date.len(), 5);
-        for (date, debt_service) in by_date {
-            assert!(
-                (debt_service - expected_pmt).abs() < 1e-6,
-                "on {date}: expected {expected_pmt:.8}, got {debt_service:.8}"
-            );
-        }
-        assert!((total_amort - principal).abs() < 1e-6);
-        // Matches canonical 5Y 8% $100m example scaled ($25.228m total interest)
-        assert!((total_interest - (5.0 * expected_pmt - principal)).abs() < 1e-5);
+        // Offline 8% annual annuity of USD 250456.4545668366. Check each
+        // principal and interest entry separately, including the last payment.
+        assert_cash(
+            &sched,
+            CFKind::Fixed,
+            &[
+                (date!(2026 - 01 - 01), 80000.0),
+                (date!(2027 - 01 - 01), 66363.48363465306),
+                (date!(2028 - 01 - 01), 51636.04596007839),
+                (date!(2029 - 01 - 01), 35730.413271537735),
+                (date!(2030 - 01 - 01), 18552.32996791382),
+            ],
+        );
+        assert_cash(
+            &sched,
+            CFKind::Amortization,
+            &[
+                (date!(2026 - 01 - 01), 170456.4545668366),
+                (date!(2027 - 01 - 01), 184092.97093218353),
+                (date!(2028 - 01 - 01), 198820.40860675822),
+                (date!(2029 - 01 - 01), 214726.04129529887),
+                (date!(2030 - 01 - 01), 231904.1245989228),
+            ],
+        );
+        assert_cash(&sched, CFKind::Notional, &[(issue, -1000000.0)]);
     }
 
     #[test]
@@ -1344,18 +1266,34 @@ mod declining_and_dated_linear {
             })
             .fixed_cf(quarterly_spec());
         let sched = builder.build(None).expect("act360 balloon level_payment");
-        let maturity_notional: f64 = sched
-            .get_flows()
-            .iter()
-            .filter(|cf| cf.get_kind() == CFKind::Notional && cf.get_date() == maturity)
-            .map(|cf| cf.get_amount().amount())
-            .sum();
-        assert!(
-            (maturity_notional - 400_000.0).abs() < 1e-6,
-            "{maturity_notional}"
+        // ACT/360 service of USD 159832.6312476865 over 4 periods.
+        // The synthetic tail, when present, uses the final 92-day quarter.
+        assert_cash(
+            &sched,
+            CFKind::Fixed,
+            &[
+                (date!(2025 - 04 - 15), 12500.0),
+                (date!(2025 - 07 - 15), 10776.76813284174),
+                (date!(2025 - 10 - 15), 8990.591460923211),
+                (date!(2026 - 01 - 15), 7063.165396981234),
+            ],
+        );
+        assert_cash(
+            &sched,
+            CFKind::Amortization,
+            &[
+                (date!(2025 - 04 - 15), 147332.63124768654),
+                (date!(2025 - 07 - 15), 149055.8631148448),
+                (date!(2025 - 10 - 15), 150842.03978676334),
+                (date!(2026 - 01 - 15), 152769.4658507053),
+            ],
+        );
+        assert_cash(
+            &sched,
+            CFKind::Notional,
+            &[(issue, -1000000.0), (maturity, 400000.0)],
         );
 
-        // 1Y quarterly loan amortized over 20 quarters (5Y amort term) leaves natural balloon
         let mut builder2 = CashFlowSchedule::builder();
         let _ = builder2
             .principal(
@@ -1372,23 +1310,33 @@ mod declining_and_dated_linear {
             })
             .fixed_cf(quarterly_spec());
         let sched2 = builder2.build(None).expect("amortization_periods balloon");
-        let balloon: f64 = sched2
-            .get_flows()
-            .iter()
-            .filter(|cf| cf.get_kind() == CFKind::Notional && cf.get_date() == maturity)
-            .map(|cf| cf.get_amount().amount())
-            .sum();
-        assert!(balloon > 750_000.0 && balloon < 900_000.0, "{balloon}");
-        let total_principal_repaid: f64 = sched2
-            .get_flows()
-            .iter()
-            .filter(|cf| {
-                matches!(cf.get_kind(), CFKind::Amortization | CFKind::Notional)
-                    && cf.get_date() > issue
-            })
-            .map(|cf| cf.get_amount().amount())
-            .sum();
-        assert!((total_principal_repaid - 1_000_000.0).abs() < 1e-6);
+        // ACT/360 service of USD 56954.7630103382 over 20 periods.
+        // The synthetic tail, when present, uses the final 92-day quarter.
+        assert_cash(
+            &sched2,
+            CFKind::Fixed,
+            &[
+                (date!(2025 - 04 - 15), 12500.0),
+                (date!(2025 - 07 - 15), 12077.030078619337),
+                (date!(2025 - 10 - 15), 11636.306996295938),
+                (date!(2026 - 01 - 15), 11057.237836116508),
+            ],
+        );
+        assert_cash(
+            &sched2,
+            CFKind::Amortization,
+            &[
+                (date!(2025 - 04 - 15), 44454.76301033818),
+                (date!(2025 - 07 - 15), 44877.73293171885),
+                (date!(2025 - 10 - 15), 45318.45601404225),
+                (date!(2026 - 01 - 15), 45897.52517422168),
+            ],
+        );
+        assert_cash(
+            &sched2,
+            CFKind::Notional,
+            &[(issue, -1000000.0), (maturity, 819451.522869679)],
+        );
     }
 
     #[test]
@@ -1404,20 +1352,17 @@ mod declining_and_dated_linear {
         let issue = Date::from_calendar_date(2025, Month::January, 1).unwrap();
         let maturity = Date::from_calendar_date(2027, Month::January, 1).unwrap();
         // Steep upward forward curve: ~2% in Y1, jumping sharply to ~35% in Y2 so Y2 interest > Y1 PMT!
-        let p_half = (-0.01_f64).exp();
-        let p_1 = (-0.02_f64).exp();
-        let p_1_5 = p_1 * (-0.175_f64).exp();
-        let p_2 = p_1 * (-0.35_f64).exp();
+        // Six-month factors from 2% continuous in year one and 35% in year two.
         let fwd = ForwardCurve::builder("USD-FLOAT")
             .base_date(issue)
             .day_count(DayCount::Thirty360)
             .index_tenor(Tenor::semi_annual())
             .knots([
                 (0.0, 1.0),
-                (0.5, p_half),
-                (1.0, p_1),
-                (1.5, p_1_5),
-                (2.0, p_2),
+                (0.5, 0.9900498337491681),
+                (1.0, 0.9801986733067553),
+                (1.5, 0.8228346580560184),
+                (2.0, 0.6907343306373547),
             ])
             .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Error)
@@ -1465,71 +1410,74 @@ mod declining_and_dated_linear {
 
         // 1. ReamortizeOnReset recasts higher payment in Y2 and still pays positive principal
         let recast = build(LevelPaymentResetPolicy::ReamortizeOnReset);
-        let y2_amort: f64 = recast
-            .get_flows()
-            .iter()
-            .filter(|cf| {
-                cf.get_kind() == CFKind::Amortization
-                    && cf.get_date() > Date::from_calendar_date(2026, Month::January, 1).unwrap()
-            })
-            .map(|cf| cf.get_amount().amount())
-            .sum();
-        assert!(
-            y2_amort > 0.0,
-            "recast should still amortize when rate rises"
+        // The 20-payment low-rate annuity pays 5.544331018538 semiannually.
+        // Recasting the remaining 18 payments raises service to 18.157741301180.
+        assert_cash(
+            &recast,
+            CFKind::Amortization,
+            &[
+                (date!(2025 - 07 - 01), 4.539314310121397),
+                (date!(2026 - 01 - 01), 4.584935177385672),
+                (date!(2026 - 07 - 01), 0.778097833857056),
+                (date!(2027 - 01 - 01), 0.9269061007364893),
+            ],
+        );
+        assert_cash(
+            &recast,
+            CFKind::Notional,
+            &[(issue, -100.0), (maturity, 89.17074657789938)],
         );
 
-        // 2. FixedPaymentCapZero pays full cash interest, 0 principal in high-rate periods, no PIK
         let cap_zero = build(LevelPaymentResetPolicy::FixedPaymentCapZero);
-        assert!(
-            cap_zero
-                .get_flows()
-                .iter()
-                .all(|cf| cf.get_kind() != CFKind::Pik)
+        assert_cash(&cap_zero, CFKind::Pik, &[]);
+        assert_cash(
+            &cap_zero,
+            CFKind::Amortization,
+            &[
+                (date!(2025 - 07 - 01), 4.539314310121397),
+                (date!(2026 - 01 - 01), 4.584935177385672),
+            ],
         );
-        let y2_cap_amort: f64 = cap_zero
-            .get_flows()
-            .iter()
-            .filter(|cf| {
-                cf.get_kind() == CFKind::Amortization
-                    && cf.get_date() > Date::from_calendar_date(2026, Month::January, 1).unwrap()
-            })
-            .map(|cf| cf.get_amount().amount())
-            .sum();
-        assert!(
-            y2_cap_amort.abs() < 1e-9,
-            "cap_zero should pay 0 principal when interest > PMT"
+        assert_cash(
+            &cap_zero,
+            CFKind::Notional,
+            &[(issue, -100.0), (maturity, 90.87575051249293)],
         );
 
-        // 3. FixedPaymentNegativeAmort caps cash interest at PMT and capitalizes shortfall as PIK
         let neg_amort = build(LevelPaymentResetPolicy::FixedPaymentNegativeAmort);
-        let pik_total: f64 = neg_amort
+        assert_cash(
+            &neg_amort,
+            CFKind::Amortization,
+            &[
+                (date!(2025 - 07 - 01), 4.539314310121397),
+                (date!(2026 - 01 - 01), 4.584935177385672),
+            ],
+        );
+        assert_cash(
+            &neg_amort,
+            CFKind::Notional,
+            &[(issue, -100.0), (maturity, 116.80983413831741)],
+        );
+
+        // Unpaid interest is capitalized at each high-rate boundary.
+        let expected = &[
+            (date!(2026 - 07 - 01), 11.835312448784636),
+            (date!(2027 - 01 - 01), 14.09877117703984),
+        ];
+        let pik: Vec<_> = neg_amort
             .get_flows()
             .iter()
             .filter(|cf| cf.get_kind() == CFKind::Pik)
-            .filter_map(|cf| cf.get_principal_delta())
-            .map(|d| d.amount())
-            .sum();
-        assert!(
-            pik_total > 0.0,
-            "negative amort should emit positive PIK capitalization"
-        );
-        let neg_balloon: f64 = neg_amort
-            .get_flows()
-            .iter()
-            .filter(|cf| cf.get_kind() == CFKind::Notional && cf.get_date() == maturity)
-            .map(|cf| cf.get_amount().amount())
-            .sum();
-        let cap_balloon: f64 = cap_zero
-            .get_flows()
-            .iter()
-            .filter(|cf| cf.get_kind() == CFKind::Notional && cf.get_date() == maturity)
-            .map(|cf| cf.get_amount().amount())
-            .sum();
-        assert!(
-            neg_balloon > cap_balloon + 1.0,
-            "negative amort balloon ({neg_balloon}) must exceed cap_zero balloon ({cap_balloon})"
-        );
+            .collect();
+        assert_eq!(pik.len(), expected.len());
+        for (row, (day, delta)) in pik.iter().zip(expected) {
+            assert_eq!(row.get_date(), *day);
+            assert_eq!(row.get_balance_date(), Some(*day));
+            assert_eq!(row.get_amount(), Money::zero(Currency::USD));
+            assert!(
+                (row.get_principal_delta().expect("PIK posting").amount() - delta).abs() < 1e-10
+            );
+        }
     }
 
     #[test]
@@ -1547,12 +1495,15 @@ mod declining_and_dated_linear {
 
         // Base seasonal schedule without prepayment: 600k amortized in 1:2:2:1 = 100k, 200k, 200k, 100k + 400k balloon
         let base_flows = amortization_flows(weighted.clone());
-        let expected = [100_000.0, 200_000.0, 200_000.0, 100_000.0];
-        for ((_, actual), exp) in base_flows.iter().zip(expected) {
-            assert!((actual - exp).abs() < 1e-6, "got {base_flows:?}");
-        }
-
-        // Compare InverseOrder, ProRata, and ForwardOrder after a $250k unscheduled prepayment
+        assert_eq!(
+            base_flows.as_slice(),
+            &[
+                (date!(2025 - 04 - 15), 100000.0),
+                (date!(2025 - 07 - 15), 200000.0),
+                (date!(2025 - 10 - 15), 200000.0),
+                (date!(2026 - 01 - 15), 100000.0)
+            ]
+        );
         let run_order = |order: PrepaymentApplicationOrder| {
             let mut b = CashFlowSchedule::builder();
             let _ = b
@@ -1570,43 +1521,54 @@ mod declining_and_dated_linear {
                     CFKind::PrePayment,
                 ))
                 .fixed_cf(quarterly_spec());
-            let sched = b.build(None).expect("prepaid weighted schedule");
-            let amorts: Vec<f64> = sched
-                .get_flows()
-                .iter()
-                .filter(|cf| cf.get_kind() == CFKind::Amortization)
-                .map(|cf| cf.get_amount().amount())
-                .collect();
-            let balloon: f64 = sched
-                .get_flows()
-                .iter()
-                .filter(|cf| cf.get_kind() == CFKind::Notional && cf.get_date() == maturity)
-                .map(|cf| cf.get_amount().amount())
-                .sum();
-            (amorts, balloon)
+            b.build(None).expect("prepaid weighted schedule")
         };
-
-        // InverseOrder: scheduled 100k, 200k, 200k, 100k unchanged; balloon falls 400k -> 150k
-        let (inv_a, inv_b) = run_order(PrepaymentApplicationOrder::InverseOrder);
-        assert_eq!(inv_a.len(), 4);
-        assert!((inv_a[0] - 100_000.0).abs() < 1e-6);
-        assert!(
-            (inv_b - 150_000.0).abs() < 1e-6,
-            "{inv_a:?} balloon={inv_b}"
+        let inverse = run_order(PrepaymentApplicationOrder::InverseOrder);
+        assert_cash(
+            &inverse,
+            CFKind::Amortization,
+            &[
+                (date!(2025 - 04 - 15), 100000.0),
+                (date!(2025 - 07 - 15), 200000.0),
+                (date!(2025 - 10 - 15), 200000.0),
+                (date!(2026 - 01 - 15), 100000.0),
+            ],
         );
-
-        // ProRata: scale = 0.75 -> 75k, 150k, 150k, 75k; balloon = 300k
-        let (pr_a, pr_b) = run_order(PrepaymentApplicationOrder::ProRata);
-        assert!((pr_a[0] - 75_000.0).abs() < 1e-6, "{pr_a:?}");
-        assert!((pr_a[1] - 150_000.0).abs() < 1e-6, "{pr_a:?}");
-        assert!((pr_b - 300_000.0).abs() < 1e-6, "{pr_a:?} balloon={pr_b}");
-
-        // ForwardOrder: 250k credits Q1 (100k -> 0) and Q2 (200k -> 50k); Q3=200k, Q4=100k; balloon stays 400k
-        let (fw_a, fw_b) = run_order(PrepaymentApplicationOrder::ForwardOrder);
-        assert_eq!(fw_a.len(), 3, "Q1 fully credited: {fw_a:?}");
-        assert!((fw_a[0] - 50_000.0).abs() < 1e-6, "{fw_a:?}");
-        assert!((fw_a[1] - 200_000.0).abs() < 1e-6, "{fw_a:?}");
-        assert!((fw_a[2] - 100_000.0).abs() < 1e-6, "{fw_a:?}");
-        assert!((fw_b - 400_000.0).abs() < 1e-6, "balloon={fw_b}");
+        assert_cash(
+            &inverse,
+            CFKind::Notional,
+            &[(issue, -1000000.0), (maturity, 150000.0)],
+        );
+        let prorata = run_order(PrepaymentApplicationOrder::ProRata);
+        assert_cash(
+            &prorata,
+            CFKind::Amortization,
+            &[
+                (date!(2025 - 04 - 15), 75000.0),
+                (date!(2025 - 07 - 15), 150000.0),
+                (date!(2025 - 10 - 15), 150000.0),
+                (date!(2026 - 01 - 15), 75000.0),
+            ],
+        );
+        assert_cash(
+            &prorata,
+            CFKind::Notional,
+            &[(issue, -1000000.0), (maturity, 300000.0)],
+        );
+        let forward = run_order(PrepaymentApplicationOrder::ForwardOrder);
+        assert_cash(
+            &forward,
+            CFKind::Amortization,
+            &[
+                (date!(2025 - 07 - 15), 50000.0),
+                (date!(2025 - 10 - 15), 200000.0),
+                (date!(2026 - 01 - 15), 100000.0),
+            ],
+        );
+        assert_cash(
+            &forward,
+            CFKind::Notional,
+            &[(issue, -1000000.0), (maturity, 400000.0)],
+        );
     }
 }

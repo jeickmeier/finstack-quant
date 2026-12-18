@@ -265,7 +265,15 @@ mod tests {
             .unwrap(),
             Some(0.5)
         );
-        assert!(repayment_life([(today, usd.checked_neg())], today, Currency::USD, false).is_err());
+        assert!(
+            repayment_life(
+                [(today, Money::from((-100_i64, Currency::USD)))],
+                today,
+                Currency::USD,
+                false
+            )
+            .is_err()
+        );
         assert!(repayment_life([(today, usd)], today, Currency::EUR, false).is_err());
     }
 }

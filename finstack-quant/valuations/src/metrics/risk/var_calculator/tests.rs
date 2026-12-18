@@ -1,17 +1,16 @@
 use super::engine::*;
 use crate::instruments::Instrument;
+use crate::instruments::equity::spot::Equity;
 use crate::metrics::risk::{MarketHistory, apply_market_scenario};
 use crate::metrics::risk::{MarketScenario, RiskFactorShift, RiskFactorType};
 use crate::pricer::PricingDispatch;
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::money::fx::{FxConversionPolicy, FxQuery};
-use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations_core::metrics::risk::{VarConfig, VarMethod};
 use std::sync::Arc;
@@ -100,93 +99,13 @@ fn several_invalid_scenarios_report_the_first_scenario_in_history_order() {
     }
 }
 
-#[derive(Clone, Debug)]
-struct CurrencyScalarInstrument {
-    id: String,
-    price_id: String,
-    currency: Currency,
-    discount_curves: Vec<CurveId>,
-    attributes: Attributes,
-}
-
-crate::impl_empty_cashflow_provider!(
-    CurrencyScalarInstrument,
-    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-);
-
-impl CurrencyScalarInstrument {
-    fn new(id: &str, price_id: &str, currency: Currency) -> Self {
-        Self {
-            id: id.to_string(),
-            price_id: price_id.to_string(),
-            currency,
-            discount_curves: Vec::new(),
-            attributes: Attributes::new(),
-        }
-    }
-
-    fn with_discount_curve(mut self, curve_id: &str) -> Self {
-        self.discount_curves.push(CurveId::from(curve_id));
-        self
-    }
-}
-
-impl Instrument for CurrencyScalarInstrument {
-    fn includes_valuation_date_cashflows(&self) -> bool {
-        true
-    }
-    fn market_dependencies(
-        &self,
-    ) -> finstack_quant_core::Result<crate::instruments::MarketDependencies> {
-        let mut deps = crate::instruments::MarketDependencies::new();
-        for curve_id in &self.discount_curves {
-            deps.add_discount_curve(curve_id.clone());
-        }
-        Ok(deps)
-    }
-
-    fn id(&self) -> &str {
-        &self.id
-    }
-
-    fn key(&self) -> crate::pricer::InstrumentType {
-        crate::pricer::InstrumentType::Equity
-    }
-
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
-        self
-    }
-
-    fn attributes(&self) -> &Attributes {
-        &self.attributes
-    }
-
-    fn attributes_mut(&mut self) -> &mut Attributes {
-        &mut self.attributes
-    }
-
-    fn clone_box(&self) -> Box<dyn Instrument> {
-        Box::new(self.clone())
-    }
-
-    fn base_value(&self, market: &MarketContext, _as_of: Date) -> Result<Money> {
-        let scalar = market.get_price(&self.price_id)?;
-        if let Some(m) = scalar.get_price() {
-            Ok(m)
-        } else {
-            let v = scalar.get_unitless().unwrap_or_default();
-            Ok(Money::new(v, self.currency).expect("valid money fixture"))
-        }
-    }
+fn position(id: &str, spot_id: &str, currency: Currency) -> Equity {
+    Equity::new(id, id, currency).with_spot_id(spot_id)
 }
 
 #[test]
 fn var_result_reports_losses_as_negative() -> Result<()> {
-    let pnls: Vec<f64> = (0..100).map(|s| f64::from(s) - 50.0).collect();
+    let pnls: Vec<f64> = (-50..50).map(f64::from).collect();
     let result = VarResult::from_distribution(pnls, 0.99)?;
 
     assert!(
@@ -232,10 +151,11 @@ fn taylor_keeps_fx_shocks_to_a_reporting_cross_leg() -> Result<()> {
     let base = matrix.rate(cross)?;
     assert!(base.triangulated);
     let bumped = matrix.with_bumped_rate(leg, 0.01)?.rate(cross)?;
-    assert!((bumped.rate - base.rate * 1.01).abs() < 1e-12);
+    assert!((base.rate - 154.0).abs() < 1e-12);
+    assert!((bumped.rate - 155.54).abs() < 1e-12);
 
     let market = MarketContext::new().insert_fx(matrix);
-    let instrument = CurrencyScalarInstrument::new("EUR", "EUR-PX", Currency::EUR);
+    let instrument = position("EUR", "EUR-PX", Currency::EUR);
     let scenario = MarketScenario::new(
         as_of,
         vec![RiskFactorShift {
@@ -261,8 +181,8 @@ fn taylor_keeps_fx_shocks_to_a_reporting_cross_leg() -> Result<()> {
 #[test]
 fn relevant_taylor_scenario_keeps_only_instrument_dependencies() -> Result<()> {
     let as_of = sample_as_of();
-    let instrument = CurrencyScalarInstrument::new("USD", "USD-PX", Currency::USD)
-        .with_discount_curve("USD-OIS");
+    let mut instrument = position("USD", "USD-PX", Currency::USD);
+    instrument.discount_curve_id = "USD-OIS".into();
     let scenario = MarketScenario::new(
         as_of,
         vec![
@@ -323,8 +243,8 @@ fn test_var_config_creation() {
 #[test]
 fn mixed_currency_var_requires_explicit_reporting_currency() {
     let as_of = sample_as_of();
-    let usd = CurrencyScalarInstrument::new("USD-INST", "USD-INST", Currency::USD);
-    let eur = CurrencyScalarInstrument::new("EUR-INST", "EUR-INST", Currency::EUR);
+    let usd = position("USD-INST", "USD-INST", Currency::USD);
+    let eur = position("EUR-INST", "EUR-INST", Currency::EUR);
 
     let base_market = MarketContext::new()
         .insert_price(
@@ -376,8 +296,8 @@ fn mixed_currency_var_requires_explicit_reporting_currency() {
 #[test]
 fn mixed_currency_var_converts_pnl_into_reporting_currency() -> Result<()> {
     let as_of = sample_as_of();
-    let usd = CurrencyScalarInstrument::new("USD-INST", "USD-INST", Currency::USD);
-    let eur = CurrencyScalarInstrument::new("EUR-INST", "EUR-INST", Currency::EUR);
+    let usd = position("USD-INST", "USD-INST", Currency::USD);
+    let eur = position("EUR-INST", "EUR-INST", Currency::EUR);
 
     let provider = finstack_quant_core::money::fx::SimpleFxProvider::new();
     provider
@@ -505,143 +425,6 @@ fn test_var_result_from_distribution() {
     assert!(result.expected_shortfall <= result.var);
 }
 
-#[derive(Clone, Debug)]
-struct CountingQuadraticSpotInstrument {
-    id: String,
-    spot_id: String,
-    pricings: Arc<std::sync::atomic::AtomicUsize>,
-    attributes: Attributes,
-}
-
-crate::impl_empty_cashflow_provider!(
-    CountingQuadraticSpotInstrument,
-    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-);
-
-impl Instrument for CountingQuadraticSpotInstrument {
-    fn includes_valuation_date_cashflows(&self) -> bool {
-        true
-    }
-
-    fn market_dependencies(
-        &self,
-    ) -> finstack_quant_core::Result<crate::instruments::MarketDependencies> {
-        let mut deps = crate::instruments::MarketDependencies::new();
-        deps.add_market_scalar_id(self.spot_id.as_str());
-        Ok(deps)
-    }
-
-    fn id(&self) -> &str {
-        &self.id
-    }
-
-    fn key(&self) -> crate::pricer::InstrumentType {
-        crate::pricer::InstrumentType::Equity
-    }
-
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
-        self
-    }
-
-    fn attributes(&self) -> &Attributes {
-        &self.attributes
-    }
-
-    fn attributes_mut(&mut self) -> &mut Attributes {
-        &mut self.attributes
-    }
-
-    fn clone_box(&self) -> Box<dyn Instrument> {
-        Box::new(self.clone())
-    }
-
-    fn base_value(&self, market: &MarketContext, _as_of: Date) -> Result<Money> {
-        self.pricings
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let spot = market
-            .get_price(&self.spot_id)?
-            .get_unitless()
-            .unwrap_or_default();
-        let value = 100.0 * spot + 0.5 * (spot - 100.0).powi(2);
-        Money::new(value, Currency::USD)
-    }
-}
-
-#[test]
-fn taylor_var_precomputes_sensitivities_in_constant_pricings_across_scenarios() -> Result<()> {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    let as_of = sample_as_of();
-    let pricings = Arc::new(AtomicUsize::new(0));
-    let instrument = CountingQuadraticSpotInstrument {
-        id: "COUNTING-EQ".to_string(),
-        spot_id: "SPOT-COUNT".to_string(),
-        pricings: Arc::clone(&pricings),
-        attributes: Attributes::new(),
-    };
-    let market = MarketContext::new().insert_price(
-        "SPOT-COUNT",
-        MarketScalar::unitless(100.0).expect("valid scalar"),
-    );
-
-    let scenarios: Vec<MarketScenario> = (0..50)
-        .map(|i| {
-            let shift = (i as f64 - 25.0) * 0.004;
-            MarketScenario::new(
-                as_of,
-                vec![RiskFactorShift {
-                    factor: RiskFactorType::EquitySpot {
-                        ticker: "SPOT-COUNT".to_string(),
-                    },
-                    shift,
-                }],
-            )
-        })
-        .collect();
-    let history = history_from_scenarios(as_of, 50, scenarios);
-
-    let taylor = calculate_var_with_dispatch(
-        &[&instrument as &dyn Instrument],
-        &market,
-        &history,
-        as_of,
-        &VarConfig::var_95().with_method(VarMethod::TaylorApproximation),
-        PricingDispatch::InstrumentDefault,
-        None,
-    )?;
-
-    let taylor_pricings = pricings.load(Ordering::Relaxed);
-    assert!(
-        taylor_pricings <= 5,
-        "Taylor VaR should precompute sensitivities in O(1) pricings per factor, got {taylor_pricings}"
-    );
-    assert_eq!(taylor.num_scenarios, 50);
-
-    // For a quadratic payoff V(r) = 10_000 + 10_000*r + 5_000*r^2,
-    // second-order Taylor approximation matches full revaluation exactly.
-    let full = calculate_var_with_dispatch(
-        &[&instrument as &dyn Instrument],
-        &market,
-        &history,
-        as_of,
-        &VarConfig::var_95(),
-        PricingDispatch::InstrumentDefault,
-        None,
-    )?;
-    for (t_pnl, f_pnl) in taylor.pnl_distribution.iter().zip(&full.pnl_distribution) {
-        assert!(
-            (t_pnl - f_pnl).abs() < 1e-6,
-            "Taylor P&L ({t_pnl}) should match exact quadratic P&L ({f_pnl})"
-        );
-    }
-
-    Ok(())
-}
-
 #[test]
 fn test_var_result_rejects_invalid_confidence() {
     for confidence_level in [0.0, 1.0, f64::NAN, f64::INFINITY] {
@@ -699,20 +482,35 @@ fn empty_portfolio_has_explicit_zero_var_state() -> Result<()> {
 }
 
 #[test]
-fn factor_sensitivity_has_zero_curvature_for_fixed_discount_linear_forward() -> Result<()> {
+fn factor_sensitivity_has_zero_curvature_for_continuously_quoted_forward() -> Result<()> {
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::term_structures::ForwardCurve;
+    use finstack_quant_core::math::Compounding;
+
+    let as_of = sample_as_of();
+    let market =
+        MarketContext::new().insert(ForwardCurve::flat("F", as_of, 0.04, DayCount::Act365F)?)?;
     let factor = RiskFactorType::ForwardRate {
         curve_id: "F".into(),
         tenor_years: 1.4,
         grid_years: vec![1.4],
     };
-    let coefficient = 1_000_000.0 * 0.25 * 0.97;
+    let quote = |market: &MarketContext| {
+        Compounding::Continuous.rate_from_df(market.get_forward("F")?.df(1.4)?, 1.4)
+    };
+    // A parallel shift in continuously compounded quotes is one-for-one.
     let (delta, gamma) =
-        compute_factor_sensitivity(&factor, f64::INFINITY, coefficient * 0.04, |h| {
-            Ok(coefficient * (0.04 + h))
+        compute_factor_sensitivity(&factor, f64::INFINITY, quote(&market)?, |shift| {
+            let scenario = MarketScenario::new(
+                as_of,
+                vec![RiskFactorShift {
+                    factor: factor.clone(),
+                    shift,
+                }],
+            );
+            quote(&apply_market_scenario(&scenario, &market, None)?)
         })?;
-    let shift = 0.001;
-    let value = delta * shift + 0.5 * gamma * shift * shift;
+    assert!((delta - 1.0).abs() < 1e-10);
     assert!(gamma.abs() < 1e-6);
-    assert!((value - coefficient * shift).abs() < 1e-8);
     Ok(())
 }

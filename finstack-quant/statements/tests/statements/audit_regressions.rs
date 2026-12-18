@@ -7,7 +7,7 @@ use finstack_quant_statements::adjustments::{Adjustment, NormalizationConfig, no
 use finstack_quant_statements::builder::ModelBuilder;
 use finstack_quant_statements::evaluator::Evaluator;
 use finstack_quant_statements::evaluator::{EvalWarning, StatementResult};
-use finstack_quant_statements::types::FinancialModelSpec;
+use finstack_quant_statements::types::CapitalFxPolicy;
 use finstack_quant_statements::types::NodeValueType;
 use indexmap::indexmap;
 use serde_json::json;
@@ -129,8 +129,8 @@ fn ewm_normalizes_after_each_observation() {
         model_builder.build().unwrap()
     };
     let result = Evaluator::new().evaluate(&model).unwrap();
-    assert!((result.get("mean", &q(2025, 4)).unwrap() - 19.0 / 6.0).abs() < 1e-12);
-    assert!((result.get("var", &q(2025, 4)).unwrap() - 41.0 / 22.0).abs() < 1e-12);
+    assert!((result.get("mean", &q(2025, 4)).unwrap() - 3.1666666666666665).abs() < 1e-12);
+    assert!((result.get("var", &q(2025, 4)).unwrap() - 1.8636363636363635).abs() < 1e-12);
 }
 
 #[test]
@@ -248,26 +248,45 @@ fn valueless_result_cells_and_warnings_round_trip_and_validate_schema() {
     assert!(jsonschema::validator_for(&schema).unwrap().is_valid(&json));
 }
 
-fn amortizing_loan_model(periods: &str, currency: Currency) -> FinancialModelSpec {
+fn amortizing_loan(periods: &str, currency: Currency) -> ModelBuilder {
+    use finstack_quant_cashflows::builder::{AmortizationSpec, CouponType, RateSpec};
+    use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
     use finstack_quant_statements::types::FinancialStatementInstrument;
     use finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan;
-    let mut spec = serde_json::to_value(TermLoan::example().unwrap()).unwrap();
-    for (key,value) in json!({"id":"LOAN","currency":currency.to_string(),"notional_limit":{"amount":"1000000","currency":currency.to_string()},"issue_date":"2025-01-15","maturity":"2026-01-15","frequency":{"count":1,"unit":"months"},"rate":{"fixed":{"rate":0.12}},"business_day_convention":"unadjusted","amortization":{"percent_of_remaining_per_period":{"fraction":"0.1"}}}).as_object().unwrap() {
-        spec[key]=value.clone();
-    }
-    let loan = serde_json::from_value(spec).unwrap();
-    {
-        let mut model_builder = ModelBuilder::new("loan");
-        model_builder.periods(periods, None).unwrap();
-        model_builder.add_debt("LOAN", FinancialStatementInstrument::TermLoan(loan));
-        model_builder
-            .compute("interest", "cs.interest_expense_cash.total")
-            .unwrap();
-        model_builder
-            .compute("debt", "cs.debt_balance.total")
-            .unwrap();
-        model_builder.build().unwrap()
-    }
+    let loan = TermLoan::builder()
+        .id("LOAN".into())
+        .currency(currency)
+        .notional_limit(Money::from((1_000_000_i64, currency)))
+        .issue_date(date!(2025 - 01 - 15))
+        .maturity(date!(2026 - 01 - 15))
+        .rate(RateSpec::Fixed { rate: 0.12 })
+        .frequency(Tenor::monthly())
+        .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
+        .day_count(DayCount::Act360)
+        .yield_basis(finstack_quant_valuations::metrics::returns::YieldBasis::Act360)
+        .business_day_convention(BusinessDayConvention::Unadjusted)
+        .calendar_id_opt(None)
+        .stub(StubKind::None)
+        .discount_curve_id("USD-OIS".into())
+        .amortization(AmortizationSpec::PercentOfRemainingPerPeriod {
+            fraction: rust_decimal::Decimal::new(1, 1),
+        })
+        .coupon_type(CouponType::Cash)
+        .upfront_fee_opt(None)
+        .ddtl_opt(None)
+        .covenants_opt(None)
+        .instrument_pricing_overrides(Default::default())
+        .attributes(Default::default())
+        .build()
+        .unwrap();
+    let mut builder = ModelBuilder::new("loan");
+    builder.periods(periods, None).unwrap();
+    builder.add_debt("LOAN", FinancialStatementInstrument::TermLoan(loan));
+    builder
+        .compute("interest", "cs.interest_expense_cash.total")
+        .unwrap();
+    builder.compute("debt", "cs.debt_balance.total").unwrap();
+    builder
 }
 
 #[test]
@@ -275,7 +294,9 @@ fn reporting_grid_does_not_reprice_contractual_amortizing_interest() {
     let market = MarketContext::new();
     let quarterly = Evaluator::new()
         .evaluate_with_market(
-            &amortizing_loan_model("2025Q1..Q3", Currency::USD),
+            &amortizing_loan("2025Q1..Q3", Currency::USD)
+                .build()
+                .unwrap(),
             &market,
             date!(2025 - 01 - 15),
             finstack_quant_statements::evaluator::ObservationCutoff::FullSnapshot,
@@ -283,84 +304,101 @@ fn reporting_grid_does_not_reprice_contractual_amortizing_interest() {
         .unwrap();
     let monthly = Evaluator::new()
         .evaluate_with_market(
-            &amortizing_loan_model("2025M1..M9", Currency::USD),
+            &amortizing_loan("2025M1..M9", Currency::USD)
+                .build()
+                .unwrap(),
             &market,
             date!(2025 - 01 - 15),
             finstack_quant_statements::evaluator::ObservationCutoff::FullSnapshot,
         )
         .unwrap();
-    for quarter in 1..=3 {
-        let total: f64 = ((quarter - 1) * 3 + 1..=quarter * 3)
-            .map(|m| {
-                monthly
-                    .get("interest", &PeriodId::month(2025, m).unwrap())
-                    .unwrap()
-            })
-            .sum();
-        assert!((quarterly.get("interest", &q(2025, quarter)).unwrap() - total).abs() < 1e-8);
+    // ACT/360 coupon ledger on 1m principal. Payment days from February
+    // through September are 31,28,31,30,31,30,31,31 with 10% principal
+    // amortization after each payment. Allow only sub-cent rounding.
+    for (month, expected) in [
+        (1, 0.0),
+        (2, 10333.333333333334),
+        (3, 8400.0),
+        (4, 8370.0),
+        (5, 7290.0),
+        (6, 6779.7),
+        (7, 5904.9),
+        (8, 5491.557),
+        (9, 4942.4013),
+    ] {
+        let actual = monthly
+            .get("interest", &PeriodId::month(2025, month).unwrap())
+            .unwrap();
+        assert!((actual - expected).abs() < 1e-8, "month {month}: {actual}");
     }
-    assert!((quarterly.get("interest", &q(2025, 2)).unwrap() - 22_439.7).abs() < 1e-8);
+    for (quarter, expected) in [(1, 18733.333333333332), (2, 22439.7), (3, 16338.8583)] {
+        let actual = quarterly.get("interest", &q(2025, quarter)).unwrap();
+        assert!(
+            (actual - expected).abs() < 1e-8,
+            "quarter {quarter}: {actual}"
+        );
+    }
 }
 
 #[test]
 fn reporting_currency_requires_fx_even_with_one_native_currency() {
-    let mut model = amortizing_loan_model("2025Q1..Q1", Currency::EUR);
-    model.capital_structure.as_mut().unwrap().reporting_currency = Some(Currency::USD);
-    // Changing the reporting currency also changes the declared total-node units.
-    for node in model.nodes.values_mut() {
-        node.value_type = Some(finstack_quant_statements::types::NodeValueType::Monetary {
-            currency: Currency::USD,
-        });
+    let mut builder = amortizing_loan("2025Q1..Q1", Currency::EUR);
+    builder.reporting_currency(Currency::USD);
+    let error = builder.build().unwrap_err();
+    assert!(error.to_string().contains("fx_policy"), "{error}");
+}
+
+#[test]
+fn missing_fx_quote_preserves_native_loan_data_and_marks_both_totals_unavailable() {
+    use finstack_quant_statements::evaluator::{ObservationCutoff, UnavailableReason};
+    let mut builder = amortizing_loan("2025Q1..Q1", Currency::EUR);
+    builder
+        .reporting_currency(Currency::USD)
+        .fx_policy(CapitalFxPolicy::PeriodEnd);
+    let model = builder.build().unwrap();
+    let results = Evaluator::new()
+        .evaluate_with_market(
+            &model,
+            &MarketContext::new(),
+            date!(2025 - 01 - 15),
+            ObservationCutoff::FullSnapshot,
+        )
+        .unwrap();
+    let close = q(2025, 1);
+    for metric in ["interest", "debt"] {
+        assert_eq!(results.get(metric, &close), None);
+        assert_eq!(
+            results.get_cell(metric, &close).unwrap().reason,
+            Some(UnavailableReason::MissingFxQuote)
+        );
     }
-    assert!(
-        Evaluator::new()
-            .evaluate_with_market(
-                &model,
-                &MarketContext::new(),
-                date!(2025 - 01 - 15),
-                finstack_quant_statements::evaluator::ObservationCutoff::FullSnapshot
-            )
-            .is_err()
+    let flows = results.cs_cashflows.as_ref().unwrap();
+    assert!(flows.totals.is_empty());
+    assert!(flows.consolidation_unavailable[&close].contains("no FX matrix"));
+    assert_eq!(
+        flows.by_instrument["LOAN"][&close].debt_balance,
+        Money::from((810_000_i64, Currency::EUR))
     );
 }
 
 #[test]
 fn single_currency_totals_are_converted_at_the_reporting_snapshot() {
-    use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxProvider};
-    struct SnapshotFx;
-    impl FxProvider for SnapshotFx {
-        fn rate(
-            &self,
-            from: Currency,
-            to: Currency,
-            on: finstack_quant_core::dates::Date,
-            policy: FxConversionPolicy,
-        ) -> finstack_quant_core::Result<f64> {
-            assert_eq!(
-                (from, to, on, policy),
-                (
-                    Currency::EUR,
-                    Currency::USD,
-                    date!(2025 - 03 - 31),
-                    FxConversionPolicy::PeriodEnd
-                )
-            );
-            Ok(1.2)
-        }
-    }
-    let mut model = amortizing_loan_model("2025Q1..Q1", Currency::EUR);
-    model.capital_structure.as_mut().unwrap().reporting_currency = Some(Currency::USD);
-    model.capital_structure.as_mut().unwrap().fx_policy =
-        Some(finstack_quant_statements::types::CapitalFxPolicy::PeriodEnd);
-    // Changing the reporting currency also changes the declared total-node units.
-    for node in model.nodes.values_mut() {
-        node.value_type = Some(finstack_quant_statements::types::NodeValueType::Monetary {
-            currency: Currency::USD,
-        });
-    }
-    model.validate_semantics().unwrap();
-    let market =
-        MarketContext::new().insert_fx(FxMatrix::new(std::sync::Arc::new(SnapshotFx), None));
+    use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, SimpleFxProvider};
+    let mut builder = amortizing_loan("2025Q1..Q1", Currency::EUR);
+    builder
+        .reporting_currency(Currency::USD)
+        .fx_policy(CapitalFxPolicy::PeriodEnd);
+    let model = builder.build().unwrap();
+    let fx = FxMatrix::new(std::sync::Arc::new(SimpleFxProvider::new()), None);
+    fx.set_quote_on(
+        Currency::EUR,
+        Currency::USD,
+        date!(2025 - 03 - 31),
+        FxConversionPolicy::PeriodEnd,
+        1.2,
+    )
+    .unwrap();
+    let market = MarketContext::new().insert_fx(fx);
     let result = Evaluator::new()
         .evaluate_with_market(
             &model,
@@ -372,13 +410,15 @@ fn single_currency_totals_are_converted_at_the_reporting_snapshot() {
     let flows = result.cs_cashflows.as_ref().unwrap();
     assert_eq!(flows.reporting_currency, Some(Currency::USD));
     assert_eq!(
-        flows.by_instrument["LOAN"][&q(2025, 1)]
-            .debt_balance
-            .currency(),
-        Currency::EUR
+        flows.by_instrument["LOAN"][&q(2025, 1)].debt_balance,
+        Money::from((810_000_i64, Currency::EUR))
     );
     assert!((result.get_money("debt", &q(2025, 1)).unwrap().amount() - 972_000.0).abs() < 1e-8);
-    assert!((result.get("interest", &q(2025, 1)).unwrap() - 18_733.33333333333 * 1.2).abs() < 1e-8);
+    // EUR Feb/Mar coupons translated at the 1.20 USD/EUR snapshot.
+    let interest = flows.by_instrument["LOAN"][&q(2025, 1)].interest_expense_cash;
+    assert_eq!(interest.currency(), Currency::EUR);
+    assert!((interest.amount() - 18_733.333333333332).abs() < 1e-8);
+    assert!((result.get("interest", &q(2025, 1)).unwrap() - 22_480.0).abs() < 1e-8);
 }
 
 #[test]
@@ -398,21 +438,17 @@ fn small_ewm_weights_do_not_disappear_through_subtraction() {
 
 #[test]
 fn fx_pivot_does_not_choose_reporting_currency() {
-    use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxProvider};
-    struct UnusedFx;
-    impl FxProvider for UnusedFx {
-        fn rate(
-            &self,
-            _: Currency,
-            _: Currency,
-            _: finstack_quant_core::dates::Date,
-            _: FxConversionPolicy,
-        ) -> finstack_quant_core::Result<f64> {
-            Ok(1.2)
-        }
-    }
-    let model = amortizing_loan_model("2025Q1..Q1", Currency::EUR);
-    let market = MarketContext::new().insert_fx(FxMatrix::new(std::sync::Arc::new(UnusedFx), None));
+    use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
+    let model = amortizing_loan("2025Q1..Q1", Currency::EUR)
+        .build()
+        .unwrap();
+    let fx = FxMatrix::new(
+        std::sync::Arc::new(SimpleFxProvider::new()),
+        Some(Currency::USD),
+    );
+    fx.set_quotes(&[(Currency::EUR, Currency::USD, 1.2)])
+        .unwrap();
+    let market = MarketContext::new().insert_fx(fx);
     let actual = Evaluator::new()
         .evaluate_with_market(
             &model,
@@ -429,14 +465,12 @@ fn fx_pivot_does_not_choose_reporting_currency() {
             finstack_quant_statements::evaluator::ObservationCutoff::FullSnapshot,
         )
         .unwrap();
-    assert_eq!(
-        actual.get_money("debt", &q(2025, 1)),
-        native.get_money("debt", &q(2025, 1))
-    );
-    assert_eq!(
-        actual.get_money("debt", &q(2025, 1)).unwrap().currency(),
-        Currency::EUR
-    );
+    for result in [&actual, &native] {
+        assert_eq!(
+            result.get_money("debt", &q(2025, 1)),
+            Some(Money::from((810_000_i64, Currency::EUR)))
+        );
+    }
 }
 
 #[test]

@@ -133,25 +133,12 @@ class TestValuationAndResult:
         assert valuation.as_of == AS_OF
         assert valuation.degraded_positions == []
         metrics = aggregate_metrics(valuation)
-        # Hand DV01: the 5% semiannual bond pays 25,000 on each Jan/Jul 15 from
-        # 2025-07-15 (modified following on usny) plus 1M at maturity, discounted
-        # on the flat 4% continuous act/365F curve. A +1bp parallel move changes
-        # PV by -sum(CF * t * exp(-0.04 t)) * 1e-4 = -796.1138 USD.
-        paid = [dt.date(2025 + (k + 1) // 2, 7 if k % 2 == 0 else 1, 15) for k in range(18)]
-        rolled = {
-            dt.date(2028, 1, 15): dt.date(2028, 1, 18),  # Saturday, then MLK Day
-            dt.date(2028, 7, 15): dt.date(2028, 7, 17),
-            dt.date(2029, 1, 15): dt.date(2029, 1, 16),  # MLK Day
-            dt.date(2029, 7, 15): dt.date(2029, 7, 16),
-            dt.date(2033, 1, 15): dt.date(2033, 1, 18),
-            dt.date(2034, 1, 15): dt.date(2034, 1, 17),
-        }
-        hand = 0.0
-        for k, day in enumerate(paid):
-            t = (rolled.get(day, day) - AS_OF).days / 365.0
-            hand -= (25_000.0 + (1_000_000.0 if k == 17 else 0.0)) * t * math.exp(-0.04 * t) * 1e-4
-        assert hand == pytest.approx(-796.1138, abs=1e-4)
-        assert metrics.get_total("dv01") == pytest.approx(hand, rel=1e-6)
+        # Offline Decimal valuation at 2025-01-15, USD 25,000 semiannual coupons
+        # and USD 1m redemption on the USNY modified-following Jan/Jul 15 dates.
+        # Flat continuous ACT/365F at 4%, with central 3.99% and 4.01% repricing.
+        # The absolute bounds allow for discount interpolation and cancellation.
+        assert valuation.total_value == pytest.approx(1_071_479.758325571, abs=1e-6, rel=0)
+        assert metrics.get_total("dv01") == pytest.approx(-796.1139061841716, abs=1e-6, rel=0)
         assert metrics.get_total("theta") is None
         assert metrics.get_metric("dv01")["metric_id"] == "dv01"
         assert metrics.get_position_metrics("P1")["currency"] == "USD"
@@ -175,11 +162,12 @@ class TestValuationAndResult:
         valuation = value_portfolio(_portfolio(), _market())
         metrics = aggregate_metrics(valuation)
         result = PortfolioResult(valuation)
-        assert result.valuation.total_value == pytest.approx(valuation.total_value)
+        assert result.valuation.total_value == pytest.approx(1_071_479.758325571, abs=1e-6)
         assert isinstance(result.valuation, PortfolioValuation)
         assert isinstance(result.metrics, PortfolioMetrics)
         assert "rounding" in result.meta
-        assert result.metrics.require_total("dv01") == pytest.approx(metrics.get_total("dv01"))
+        assert metrics.get_total("dv01") == pytest.approx(-796.1139061841716, abs=1e-6)
+        assert result.metrics.require_total("dv01") == pytest.approx(-796.1139061841716, abs=1e-6)
 
 
 class TestScenarioInputs:
@@ -202,7 +190,10 @@ class TestScenarioInputs:
         snapshot = market.to_json()
         result = apply_scenario_and_revalue(pf, spec, market, options={"metrics": {"mode": "only", "metrics": []}})
         assert result.report.operations_applied == 1
-        assert result.valuation.total_value < value_portfolio(pf, market).total_value
+        # USD 1m face, 18 semiannual 2.5% coupons on USNY adjusted
+        # dates and redemption. Flat continuous 4% and 4.37%, ACT/365F.
+        assert value_portfolio(pf, market).total_value == pytest.approx(1_071_479.75832557, abs=1e-8)
+        assert result.valuation.total_value == pytest.approx(1_042_474.92063663, abs=1e-8)
         assert all(
             pos.valuation_result is None or not pos.valuation_result.metrics
             for pos in result.valuation.position_values.values()
@@ -237,8 +228,37 @@ class TestCashflows:
         frame = cfs.collapse_to_base_by_date_kind(_market(), "USD", AS_OF).to_pandas()
         assert list(frame.columns) == ["date", "kind", "amount", "currency"]
         assert str(frame["amount"].dtype) == "float64"
-        by_iso_date = {d.isoformat(): amt for d, amt in frame.groupby("date", sort=False)["amount"].sum().items()}
-        assert by_iso_date == pytest.approx(dict(net))
+        # QuantLib US settlement calendar, modified following Jan/Jul 15.
+        # Full cashflows include the as-of payment. Redemption and final
+        # interest share one date but remain distinct rows in the kind view.
+        coupons = [
+            ("2025-01-15", 25_000.0),
+            ("2025-07-15", 25_000.0),
+            ("2026-01-15", 25_000.0),
+            ("2026-07-15", 25_000.0),
+            ("2027-01-15", 25_000.0),
+            ("2027-07-15", 25_000.0),
+            ("2028-01-18", 25_000.0),
+            ("2028-07-17", 25_000.0),
+            ("2029-01-16", 25_000.0),
+            ("2029-07-16", 25_000.0),
+            ("2030-01-15", 25_000.0),
+            ("2030-07-15", 25_000.0),
+            ("2031-01-15", 25_000.0),
+            ("2031-07-15", 25_000.0),
+            ("2032-01-15", 25_000.0),
+            ("2032-07-15", 25_000.0),
+            ("2033-01-18", 25_000.0),
+            ("2033-07-15", 25_000.0),
+        ]
+        assert net == [*coupons, ("2034-01-17", 1_025_000.0)]
+        assert list(zip(frame["date"].astype(str), frame["amount"], strict=True)) == [
+            *coupons,
+            ("2034-01-17", 25_000.0),
+            ("2034-01-17", 1_000_000.0),
+        ]
+        assert frame["kind"].tolist() == ["fixed"] * 19 + ["notional"]
+        assert frame["currency"].tolist() == ["USD"] * 20
 
     @pytest.mark.parametrize("payment_date", ["wrong-date", "2025-02-30"])
     def test_cashflow_wire_loader_rejects_invalid_payment_dates(self, payment_date: str) -> None:
@@ -365,7 +385,6 @@ class TestOptimizationAndResultsAudit:
     def test_infeasible_optimization_result_round_trips_and_pickles(self) -> None:
         # PORT-011: NaN objective_value/turnover were written as null and then
         # rejected by from_json, so pickle failed for every infeasible result.
-        import math
 
         from finstack_quant.portfolio import (
             PortfolioOptimizationResult,

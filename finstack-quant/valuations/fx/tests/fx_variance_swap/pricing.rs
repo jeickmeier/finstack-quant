@@ -1,7 +1,7 @@
 //! Pricing tests for FX variance swaps.
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{DayCount, DayCountContext, Tenor};
+use finstack_quant_core::dates::{DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::stats::RealizedVarMethod;
 use finstack_quant_core::money::Money;
@@ -69,19 +69,10 @@ fn test_forward_variance_flat_surface() {
 
     let fwd_var = swap.remaining_forward_variance(&ctx, as_of).unwrap();
     let dates = swap.observation_dates().expect("observation schedule");
-    // Under deterministic rates and volatility each log return has variance
-    // sigma² dt and mean (r_dom-r_for-sigma²/2) dt. Normalize their squared
-    // moments by the contractual count, not by one calendar year.
-    let expected_sum: f64 = dates
-        .windows(2)
-        .map(|window| {
-            let dt = DayCount::Act365F
-                .year_fraction(window[0], window[1], DayCountContext::default())
-                .expect("return interval");
-            vol * vol * dt + ((0.02 - 0.01 - 0.5 * vol * vol) * dt).powi(2)
-        })
-        .sum();
-    let expected = swap.annualization_factor() * expected_sum / (dates.len() - 1) as f64;
+    // Offline lognormal second moments on 246 joint TARGET/Fed returns,
+    // annualized at 252. The 1e-5 allowance covers grid quadrature.
+    assert_eq!(dates.len(), 247);
+    let expected = 0.040_976_187_213_086_25;
     assert!(
         (fwd_var - expected).abs() < 1e-5,
         "forward variance {fwd_var} vs discrete lognormal expectation {expected}"
@@ -93,7 +84,8 @@ fn test_forward_variance_flat_surface() {
         .quote_currency(Currency::USD)
         .spot_id("EURUSD".into())
         .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
-        .strike_variance(fwd_var)
+        // Independent QuantLib 1.43 Black strip on the quoted 0.005 grid.
+        .strike_variance(0.040_978_887_583_326_84)
         .start_date(as_of)
         .maturity(maturity)
         .observation_frequency(Tenor::daily())

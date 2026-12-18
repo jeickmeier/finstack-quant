@@ -213,9 +213,10 @@ mod tests {
         for (actual, expected) in one.as_slice().iter().zip([0.04, 0.02, 0.02, 0.04]) {
             assert!((actual - expected).abs() < 1e-12);
         }
-        assert!(one.as_slice()[0] * one.as_slice()[3] - one.as_slice()[1].powi(2) >= 0.0);
-        for (one_value, four_value) in one.as_slice().iter().zip(four.as_slice()) {
-            assert!((four_value - 4.0 * one_value).abs() < 1e-12);
+        assert_eq!(one.as_slice().len(), 4);
+        assert_eq!(four.as_slice().len(), 4);
+        for (actual, expected) in four.as_slice().iter().zip([0.16, 0.08, 0.08, 0.16]) {
+            assert!((actual - expected).abs() < 1e-12);
         }
     }
 
@@ -236,11 +237,15 @@ mod tests {
         ];
         let issuer = IssuerId::new("A");
         for (strategy, values, expected) in [
-            (CovarianceStrategy::Ridge { alpha: 4.0 }, vec![0.01; 4], 4.0),
+            (
+                CovarianceStrategy::Ridge { alpha: 4.0 },
+                vec![0.01; 4],
+                [0., 1., 4., 8.],
+            ),
             (
                 CovarianceStrategy::LedoitWolf,
                 vec![0.01, 0.011, 0.013, 0.013],
-                800.0,
+                [0., 200., 800., 1600.],
             ),
         ] {
             let model = CreditCalibrator::new(CreditCalibrationConfig {
@@ -272,12 +277,9 @@ mod tests {
                 spread_durations: BTreeMap::new(),
             })?;
             let forecast = FactorCovarianceForecast::new(&model);
-            assert!((model.config.covariance.variance_at(0) - expected).abs() < 1e-10);
-            for years in [0.0, 0.25, 1.0, 2.0] {
-                assert!(
-                    (forecast.covariance_at(years)?.variance_at(0) - years * expected).abs()
-                        < 1e-10
-                );
+            assert!((model.config.covariance.variance_at(0) - expected[2]).abs() < 1e-10);
+            for (years, reference) in [0.0, 0.25, 1.0, 2.0].into_iter().zip(expected) {
+                assert!((forecast.covariance_at(years)?.variance_at(0) - reference).abs() < 1e-10);
             }
         }
         Ok(())
@@ -300,7 +302,7 @@ mod tests {
         }
     }
 
-    fn issuer_fixture(vol: f64) -> (CreditFactorModel, IssuerId) {
+    fn issuer_fixture(vol: f64, variance: f64) -> (CreditFactorModel, IssuerId) {
         let mut model: CreditFactorModel = serde_json::from_str(include_str!(
             "../../tests/data/canonical/credit_factor_model.json"
         ))
@@ -311,18 +313,16 @@ mod tests {
         let issuer = model.issuer_betas[0].issuer_id.clone();
         model.issuer_betas[0].adder_vol_annualized = vol;
         credit.issuer_betas[0].adder_vol_annualized = vol;
-        model.vol_state.idiosyncratic.insert(
-            issuer.clone(),
-            VolModel::Sample {
-                variance: vol.powi(2),
-            },
-        );
+        model
+            .vol_state
+            .idiosyncratic
+            .insert(issuer.clone(), VolModel::Sample { variance });
         (model, issuer)
     }
 
     #[test]
     fn idiosyncratic_forecast_uses_issuer_state() {
-        let (model, issuer) = issuer_fixture(0.3);
+        let (model, issuer) = issuer_fixture(0.3, 0.09);
         let forecast = FactorCovarianceForecast::new(&model);
 
         let vol = forecast
@@ -340,7 +340,7 @@ mod tests {
     /// is an error, so hosts need no output check of their own.
     #[test]
     fn idiosyncratic_forecast_rejects_overflowing_horizon() {
-        let (model, issuer) = issuer_fixture(1e154);
+        let (model, issuer) = issuer_fixture(1e154, 1e308);
         let forecast = FactorCovarianceForecast::new(&model);
         let error = forecast
             .idiosyncratic_vol(&issuer, 10.0)
@@ -431,24 +431,26 @@ mod tests {
 
     #[test]
     fn factor_model_at_preserves_annual_issuer_data_and_carries_horizon() -> Result<()> {
-        let (mut model, issuer) = issuer_fixture(10.0);
+        let (mut model, issuer) = issuer_fixture(10.0, 100.0);
         model
             .vol_state
             .idiosyncratic
             .insert(issuer.clone(), VolModel::Ewma { variance: 100.0 });
         let forecast = FactorCovarianceForecast::new(&model);
-        for years in [0.0, 10.0 / 252.0, 0.25, 1.0] {
+        // Independent time scaling of the canonical generic variance and
+        // 10 bp annual issuer volatility. ACT/252 for the ten-day point.
+        for (years, generic_variance, issuer_vol) in [
+            (0.0, 0.0, 0.0),
+            (0.03968253968253968, 0.05837790731439129, 1.9920476822239894),
+            (0.25, 0.36778081608066515, 5.0),
+            (1.0, 1.4711232643226606, 10.0),
+        ] {
             let config = forecast.factor_model_at(years, RiskMeasure::Variance)?;
             let matching = config.matching.credit_configs()[0];
             assert_eq!(matching.horizon_years, years);
             assert_eq!(matching.issuer_betas[0].adder_vol_annualized, 10.0);
-            assert_eq!(
-                config.covariance.variance_at(0),
-                model.config.covariance.variance_at(0) * years
-            );
-            assert!(
-                (forecast.idiosyncratic_vol(&issuer, years)?.powi(2) - 100.0 * years).abs() < 1e-12
-            );
+            assert_eq!(config.covariance.variance_at(0), generic_variance);
+            assert!((forecast.idiosyncratic_vol(&issuer, years)? - issuer_vol).abs() < 1e-12);
         }
         assert!(
             forecast

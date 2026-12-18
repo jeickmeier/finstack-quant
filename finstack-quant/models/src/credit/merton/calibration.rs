@@ -681,7 +681,9 @@ mod tests {
     #[test]
     fn from_cds_spread_roundtrips() {
         let m = MertonModel::new(100.0, 0.25, 80.0, 0.04, None, None, None).expect("valid");
-        let spread_bp = m.cds_par_spread(5.0, 0.40).expect("spread") * 10_000.0;
+        // Offline normal CDF survival grid, quarterly ACT/360 premium and midpoint default legs.
+        assert!((m.cds_par_spread(5.0, 0.40).expect("spread") - 0.05141992454779549).abs() < 1e-12);
+        let spread_bp = 514.1992454779548;
         let m2 = MertonModel::from_cds_spread(spread_bp, 0.40, 80.0, 0.04, 5.0, 100.0, 0.0)
             .expect("cds cal");
         assert!(
@@ -708,7 +710,11 @@ mod tests {
             Some(AssetDynamics::GeometricBrownian),
         )
         .expect("valid");
-        let spread_bp = m_known.cds_par_spread(5.0, 0.40).expect("spread") * 10_000.0;
+        assert!(
+            (m_known.cds_par_spread(5.0, 0.40).expect("spread") - 0.08130850466362545).abs()
+                < 1e-12
+        );
+        let spread_bp = 813.0850466362544;
 
         let m_cal = MertonModel::from_cds_spread(spread_bp, 0.40, 80.0, 0.04, 5.0, 100.0, q)
             .expect("cds cal");
@@ -727,25 +733,13 @@ mod tests {
 
     #[test]
     fn from_cds_spread_scans_past_volatilities_with_no_survival_curve() {
-        // At the bottom of the search range a firm at 1% asset vol and a 5%
-        // drift has a default probability that shrinks with horizon, so the
-        // hazard bootstrap refuses it. Those points carry no credit risk and
-        // must be skipped, not treated as a calibration failure.
-        let unusable = (0..=MertonModel::CDS_CALIBRATION_SCAN_POINTS).any(|i| {
-            let step = (MertonModel::CDS_CALIBRATION_MAX_VOL
-                - MertonModel::CDS_CALIBRATION_MIN_VOL)
-                / MertonModel::CDS_CALIBRATION_SCAN_POINTS as f64;
-            let sigma = MertonModel::CDS_CALIBRATION_MIN_VOL + i as f64 * step;
-            MertonModel::new(100.0, sigma, 80.0, 0.05, None, None, None)
-                .expect("valid")
-                .cds_par_spread(5.0, 0.40)
-                .is_err()
-        });
-        assert!(
-            unusable,
-            "the low-vol end of the scan should contain volatilities with no usable \
-                 survival curve, otherwise this test no longer exercises the skip path"
-        );
+        // Third scan point. Independent Gaussian PD decreases from
+        // 1.72297238e-7 at 4.5y to 1.67009289e-7 at 5y.
+        let unusable =
+            MertonModel::new(100.0, 0.04109375, 80.0, 0.05, None, None, None).expect("valid");
+        unusable
+            .cds_par_spread(5.0, 0.40)
+            .expect_err("nonmonotone survival");
 
         let calibrated = MertonModel::from_cds_spread(200.0, 0.40, 80.0, 0.05, 5.0, 100.0, 0.0)
             .expect("cds cal");
@@ -910,7 +904,7 @@ mod tests {
     #[test]
     fn from_target_pd_realistic_credit_grades() {
         // BB: annual PD ~20bp → 5Y cumulative ~1.0%
-        let bb_pd = 1.0 - (-0.0020_f64 * 5.0).exp();
+        let bb_pd = 0.009950166250831947;
         let m_bb = MertonModel::from_target_pd(200.0, 0.20, 0.045, 0.0, bb_pd, 5.0).expect("BB");
         assert!(
             (m_bb.default_probability(5.0).expect("valid model horizon") - bb_pd).abs() < 1e-6,
@@ -918,7 +912,7 @@ mod tests {
         );
 
         // B: annual PD ~200bp → 5Y cumulative ~9.5%
-        let b_pd = 1.0 - (-0.0200_f64 * 5.0).exp();
+        let b_pd = 0.09516258196404043;
         let m_b = MertonModel::from_target_pd(140.0, 0.30, 0.045, 0.0, b_pd, 5.0).expect("B");
         assert!(
             (m_b.default_probability(5.0).expect("valid model horizon") - b_pd).abs() < 1e-6,
@@ -926,7 +920,7 @@ mod tests {
         );
 
         // CCC: annual PD ~400bp → 5Y cumulative ~18.1%
-        let ccc_pd = 1.0 - (-0.0400_f64 * 5.0).exp();
+        let ccc_pd = 0.18126924692201815;
         let m_ccc = MertonModel::from_target_pd(115.0, 0.40, 0.045, 0.0, ccc_pd, 5.0).expect("CCC");
         assert!(
             (m_ccc.default_probability(5.0).expect("valid model horizon") - ccc_pd).abs() < 1e-6,
@@ -958,7 +952,7 @@ mod tests {
         let d = 80.0;
         let r_mean = 0.40;
         let m = MertonModel::credit_grades(e, 0.50, d, 0.04, 0.30, r_mean).expect("cg");
-        let expected_v = e + d * r_mean;
+        let expected_v = 57.0;
         assert!(
             (m.asset_value() - expected_v).abs() < 1e-10,
             "V = E + D*R_mean = {expected_v}, got {}",
@@ -972,7 +966,7 @@ mod tests {
         let d = 80.0;
         let r_mean = 0.40;
         let m = MertonModel::credit_grades(25.0, 0.50, d, 0.04, 0.30, r_mean).expect("cg");
-        let expected_barrier = d * r_mean;
+        let expected_barrier = 32.0;
         assert!(
             (m.debt_barrier() - expected_barrier).abs() < 1e-10,
             "Barrier = D*R_mean = {expected_barrier}, got {}",
@@ -988,8 +982,7 @@ mod tests {
         let d = 80.0;
         let r_mean = 0.40;
         let m = MertonModel::credit_grades(e, sigma_e, d, 0.04, 0.30, r_mean).expect("cg");
-        let v0 = e + d * r_mean;
-        let expected_sigma_v = sigma_e * e / v0;
+        let expected_sigma_v = 0.21929824561403508;
         assert!(
             (m.asset_vol() - expected_sigma_v).abs() < 1e-10,
             "sigma_V = sigma_E * E / V_0 = {expected_sigma_v}, got {}",

@@ -16,8 +16,8 @@ fn flat_forward_curve_projects_exact_continuous_factors() {
     let curve =
         ForwardCurve::flat("USD-SOFR-3M", test_date(), 0.04, DayCount::Act360).expect("flat");
     assert!((curve.df(0.0).expect("df0") - 1.0).abs() < 1e-14);
-    assert!((curve.df(1.0).expect("df1") - (-0.04_f64).exp()).abs() < 1e-12);
-    assert!((curve.df(10.0).expect("df10") - (-0.40_f64).exp()).abs() < 1e-12);
+    assert!((curve.df(1.0).expect("df1") - 0.9607894391523232).abs() < 1e-12);
+    assert!((curve.df(10.0).expect("df10") - 0.6703200460356393).abs() < 1e-12);
     assert!(ForwardCurve::flat("BAD", test_date(), f64::NAN, DayCount::Act360).is_err());
     assert!(ForwardCurve::flat("BAD", test_date(), 0.04, DayCount::ActActIsma).is_err());
 }
@@ -121,12 +121,13 @@ fn rate_between_dates_uses_explicit_accrual_and_admits_endpoints() {
 
     let start = test_date() + time::Duration::days(90);
     let end = start + time::Duration::days(90);
-    let alpha_act360 = 90.0 / 360.0;
+    let alpha_act360 = 0.25;
     let r = curve
         .rate_between_dates(start, end, alpha_act360)
         .expect("explicit accrual rate");
-    let growth = (curve.df_on_date(start).expect("p1") / curve.df_on_date(end).expect("p2")) - 1.0;
-    assert!((r - growth / alpha_act360).abs() < 1e-13);
+    // Decimal worksheet. Funding compounds continuously on ACT/365F
+    // over 90 days, with a quarter-year simple ACT/360 quote.
+    assert!((r - 0.04463071248553894).abs() < 1e-13);
 
     // Pre-origin factor queries respect Error tails.
     let err_curve = ForwardCurve::builder("ERR")

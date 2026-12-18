@@ -234,8 +234,8 @@ def transform_cross_sectional_grouped(
     ...     ["tech", "tech", "finance", "finance"],
     ...     "zscore",
     ... )
-    >>> [round(value, 3) for value in scores]
-    [-1.0, 1.0, -1.0, 1.0]
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(scores, [-1.0, 1.0, -1.0, 1.0], atol=1e-10, rtol=0)
     """
     ...
 
@@ -286,8 +286,8 @@ def neutralize(
     --------
     >>> from finstack_quant.features import neutralize
     >>> residuals = neutralize([1.0, 2.0, 2.0, 4.0], ["2026-01-01"] * 4, [[0.0, 1.0, 0.0, 1.0]])
-    >>> [round(value, 3) for value in residuals]
-    [-0.5, -1.0, 0.5, 1.0]
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(residuals, [-0.5, -1.0, 0.5, 1.0], atol=1e-10, rtol=0)
     """
     ...
 
@@ -361,8 +361,10 @@ def transform_timeseries_pairwise(
     ...     "rolling_beta",
     ...     {"window": 3, "min_periods": 3},
     ... )
-    >>> [None if value is None else round(value, 3) for value in beta]
-    [None, None, 0.643]
+    >>> beta[:2]
+    [None, None]
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(beta[2:], [0.6428571428571429], atol=1e-10, rtol=0)
     """
     ...
 
@@ -428,8 +430,10 @@ def rolling_regression_residual(
     ...     ["1", "2", "3"],
     ...     {"window": 3, "min_periods": 3},
     ... )
-    >>> [None if value is None else round(value, 3) for value in residual]
-    [None, None, 0.333]
+    >>> residual[:2]
+    [None, None]
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(residual[2:], [0.3333333333333333], atol=1e-10, rtol=0)
     """
     ...
 
@@ -563,7 +567,12 @@ def neutralize_and_zscore(
     --------
     >>> from finstack_quant.features import neutralize_and_zscore
     >>> scores = neutralize_and_zscore([1.0, 2.0, 2.0, 4.0], ["2026-01-01"] * 4, [[0.0, 1.0, 0.0, 1.0]])
-    >>> [round(value, 3) for value in scores]
-    [-0.632, -1.265, 0.632, 1.265]
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(
+    ...     scores,
+    ...     [-0.6324555320336759, -1.2649110640673518, 0.6324555320336759, 1.2649110640673518],
+    ...     atol=1e-10,
+    ...     rtol=0,
+    ... )
     """
     ...

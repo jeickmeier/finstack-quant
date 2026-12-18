@@ -5,7 +5,6 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations_core::instruments::Instrument;
@@ -854,12 +853,8 @@ fn test_basis_swap_cashflow_provider_emits_signed_leg_flows() {
 }
 
 #[test]
-fn overnight_rfr_leg_matches_shared_compounding_engine() {
+fn overnight_rfr_leg_matches_quarterly_coupon() {
     use finstack_quant_cashflows::builder::FloatingLegCompounding;
-    use finstack_quant_core::dates::calendar_by_id_strict;
-    use finstack_quant_valuations_core::instruments::pricing::overnight::{
-        OvernightCouponProjectionInput, OvernightProjectionCurve, project_overnight_coupon,
-    };
 
     let start = date(2025, 1, 2);
     let end = date(2026, 1, 2);
@@ -888,7 +883,7 @@ fn overnight_rfr_leg_matches_shared_compounding_engine() {
     let market = MarketContext::new()
         .insert(disc)
         .expect("insert market curve")
-        .insert(ois.clone())
+        .insert(ois)
         .expect("insert market curve")
         .insert(term)
         .expect("insert market curve");
@@ -933,55 +928,12 @@ fn overnight_rfr_leg_matches_shared_compounding_engine() {
         .iter()
         .find(|cf| cf.get_kind() == finstack_quant_core::cashflow::CFKind::Floating)
         .expect("overnight coupon");
-    let calendar = calendar_by_id_strict("usny").expect("usny");
-    let periods = finstack_quant_cashflows::builder::build_periods(
-        finstack_quant_cashflows::builder::BuildPeriodsParams {
-            start,
-            end,
-            frequency: Tenor::quarterly(),
-            stub: StubKind::ShortFront,
-            business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: "usny",
-            end_of_month: false,
-            day_count: DayCount::Act360,
-            payment_lag_days: 0,
-            reset_lag_days: Some(0),
-            adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        },
-    )
-    .expect("periods");
-    let first_period = periods.first().expect("first period");
-    let (accrual_start, accrual_end) =
-        finstack_quant_valuations_core::instruments::pricing::overnight::adjust_overnight_accrual_boundaries(
-            first_period.accrual_start,
-            first_period.accrual_end,
-            BusinessDayConvention::ModifiedFollowing,
-            calendar,
-        )
-        .expect("accrual window");
-    let expected = project_overnight_coupon(OvernightCouponProjectionInput {
-        published_today: false,
-        curve: OvernightProjectionCurve::Forward(&ois),
-        fixings: None,
-        fixing_id: "USD-SOFR-OIS",
-        as_of: start,
-        accrual_start,
-        accrual_end,
-        end_is_termination_date: None,
-        day_count: DayCount::Act360,
-        coupon_frequency: Some(Tenor::quarterly()),
-        coupon_period: (accrual_start, accrual_end),
-        compounding: &FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
-        fixing_calendar: calendar,
-        compounded_spread: 0.0,
-        need_observation_exposures: false,
-    })
-    .expect("shared engine");
-    let expected_amount = 10_000_000.0 * (expected.compound_factor - 1.0);
+    // USD on 10 million for the 90 days Jan 2 to Apr 2 under a
+    // continuously compounded 4% ACT/360 zero rate.
+    let expected_amount = 100501.67084168058;
     assert!(
         (first.get_amount().amount() - expected_amount).abs() < 1e-6,
-        "basis overnight coupon {} != shared engine {expected_amount}",
+        "basis overnight coupon {} != {expected_amount}",
         first.get_amount().amount()
     );
 }
@@ -989,13 +941,10 @@ fn overnight_rfr_leg_matches_shared_compounding_engine() {
 #[test]
 fn overnight_rfr_honors_distinct_fixing_calendar() {
     use finstack_quant_cashflows::builder::FloatingLegCompounding;
-    use finstack_quant_core::dates::calendar_by_id_strict;
-    use finstack_quant_valuations_core::instruments::pricing::overnight::{
-        OvernightCouponProjectionInput, OvernightProjectionCurve, project_overnight_coupon,
-    };
 
-    let start = date(2025, 1, 2);
-    let end = date(2026, 1, 2);
+    // MLK Day is a fixing day on weekends_only and a holiday on USNY.
+    let start = date(2025, 1, 20);
+    let end = date(2026, 1, 20);
     let disc = DiscountCurve::builder("USD-OIS")
         .base_date(start)
         .knots(vec![(0.0, 1.0), (1.0, 0.96)])
@@ -1024,7 +973,7 @@ fn overnight_rfr_honors_distinct_fixing_calendar() {
     let market = MarketContext::new()
         .insert(disc)
         .expect("insert market curve")
-        .insert(ois.clone())
+        .insert(ois)
         .expect("insert market curve")
         .insert(term)
         .expect("insert market curve");
@@ -1069,55 +1018,13 @@ fn overnight_rfr_honors_distinct_fixing_calendar() {
         .iter()
         .find(|cf| cf.get_kind() == finstack_quant_core::cashflow::CFKind::Floating)
         .expect("overnight coupon");
-    let calendar = calendar_by_id_strict("weekends_only").expect("fixing calendar");
-    let periods = finstack_quant_cashflows::builder::build_periods(
-        finstack_quant_cashflows::builder::BuildPeriodsParams {
-            start,
-            end,
-            frequency: Tenor::quarterly(),
-            stub: StubKind::ShortFront,
-            business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: "usny",
-            end_of_month: false,
-            day_count: DayCount::Act360,
-            payment_lag_days: 0,
-            reset_lag_days: Some(0),
-            adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        },
-    )
-    .expect("periods");
-    let first_period = periods.first().expect("first period");
-    let (accrual_start, accrual_end) =
-        finstack_quant_valuations_core::instruments::pricing::overnight::adjust_overnight_accrual_boundaries(
-            first_period.accrual_start,
-            first_period.accrual_end,
-            BusinessDayConvention::ModifiedFollowing,
-            calendar,
-        )
-        .expect("accrual window");
-    let expected = project_overnight_coupon(OvernightCouponProjectionInput {
-        published_today: false,
-        curve: OvernightProjectionCurve::Forward(&ois),
-        fixings: None,
-        fixing_id: "USD-SOFR-OIS",
-        as_of: start,
-        accrual_start,
-        accrual_end,
-        end_is_termination_date: None,
-        day_count: DayCount::Act360,
-        coupon_frequency: Some(Tenor::quarterly()),
-        coupon_period: (accrual_start, accrual_end),
-        compounding: &FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
-        fixing_calendar: calendar,
-        compounded_spread: 0.0,
-        need_observation_exposures: false,
-    })
-    .expect("shared engine");
-    let expected_amount = 10_000_000.0 * (expected.compound_factor - 1.0);
+    // Jan 20 to Apr 21 gives 91 days on weekends_only. Log-linear
+    // interpolation from unit DF to the 8% continuous one-year zero
+    // gives the following independently calculated ACT/360 coupon in USD.
+    let expected_amount = 204280.7662767323;
     assert!(
         (first.get_amount().amount() - expected_amount).abs() < 1e-6,
-        "basis overnight coupon {} != shared engine {expected_amount}",
+        "basis overnight coupon {} != {expected_amount}",
         first.get_amount().amount()
     );
 }
@@ -1125,7 +1032,6 @@ fn overnight_rfr_honors_distinct_fixing_calendar() {
 #[test]
 fn overnight_annuity_uses_projector_year_fraction() {
     use finstack_quant_cashflows::builder::FloatingLegCompounding;
-    use finstack_quant_core::dates::calendar_by_id_strict;
 
     let start = date(2025, 7, 4);
     let end = date(2025, 10, 6);
@@ -1192,69 +1098,11 @@ fn overnight_annuity_uses_projector_year_fraction() {
     let annuity = swap
         .annuity_for_leg(&swap.primary_leg, &market, start)
         .expect("overnight annuity");
-    let periods = finstack_quant_cashflows::builder::build_periods(
-        finstack_quant_cashflows::builder::BuildPeriodsParams {
-            start,
-            end,
-            frequency: Tenor::annual(),
-            stub: StubKind::ShortFront,
-            business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: "usny",
-            end_of_month: false,
-            day_count: DayCount::Act360,
-            payment_lag_days: 0,
-            reset_lag_days: Some(0),
-            adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        },
-    )
-    .expect("periods");
-    let calendar = calendar_by_id_strict("usny").expect("usny");
-    let disc = market.get_discount("USD-OIS").expect("discount");
-    let fwd = market.get_forward("USD-SOFR-OIS").expect("forward");
-    let mut expected = 0.0;
-    let mut schedule_yf = 0.0;
-    for period in &periods {
-        if period.payment_date <= start {
-            continue;
-        }
-        let df = disc
-            .as_ref()
-            .df_between_dates(start, period.payment_date)
-            .expect("df");
-        schedule_yf += period.accrual_year_fraction * df;
-        let (accrual_start, accrual_end) =
-            finstack_quant_valuations_core::instruments::pricing::overnight::adjust_overnight_accrual_boundaries(
-                period.accrual_start,
-                period.accrual_end,
-                BusinessDayConvention::ModifiedFollowing,
-                calendar,
-            )
-            .expect("adjust");
-        let projection = finstack_quant_valuations_core::instruments::pricing::overnight::project_overnight_coupon(
-            finstack_quant_valuations_core::instruments::pricing::overnight::OvernightCouponProjectionInput {
-                published_today: false,
-                curve: finstack_quant_valuations_core::instruments::pricing::overnight::OvernightProjectionCurve::Forward(
-                    fwd.as_ref(),
-                ),
-                fixings: None,
-                fixing_id: "USD-SOFR-OIS",
-                as_of: start,
-                accrual_start,
-                accrual_end,
-                end_is_termination_date: None,
-                day_count: DayCount::Act360,
-                coupon_frequency: Some(Tenor::quarterly()),
-                coupon_period: (accrual_start, accrual_end),
-                compounding: &FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
-                fixing_calendar: calendar,
-                compounded_spread: 0.0,
-                need_observation_exposures: false,
-            },
-        )
-        .expect("projection");
-        expected += projection.accrual_year_fraction * df;
-    }
+    // ACT/360 accruals for Jul 7 to Oct 6 (91 days) versus unadjusted
+    // Jul 4 to Oct 6 (94 days), both discounted offline on the 4% DF drop
+    // over one ACT/365F year.
+    let expected = 0.2501342296683413;
+    let schedule_yf = 0.25838041306400095;
     assert!(
         (annuity - expected).abs() < 1e-12,
         "overnight annuity {annuity} != projector yf annuity {expected}"
@@ -1314,7 +1162,7 @@ fn basis_swap_single_curve_ois_discount_projection_works() {
     let end = date(2026, 1, 2);
     let ois_disc = DiscountCurve::builder("USD-OIS")
         .base_date(start)
-        .knots([(0.0, 1.0), (2.0, (-0.04_f64 * 2.0).exp())])
+        .knots([(0.0, 1.0), (2.0, 0.9231163463866358)])
         .day_count(DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)

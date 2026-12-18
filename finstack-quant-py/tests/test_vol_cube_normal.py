@@ -28,12 +28,13 @@ def _example_cube() -> VolCube:
     return VolCube("SWPT-CUBE", expiries, tenors, params, forwards)
 
 
-def test_vol_normal_atm_approximates_lognormal_times_forward() -> None:
+def test_normal_and_lognormal_sabr_atm_quotes() -> None:
     cube = _example_cube()
     vol_ln = get_cube_vol(cube, 1.0, 2.0, FORWARD, "lognormal")
     vol_n = get_cube_vol(cube, 1.0, 2.0, FORWARD, "normal")
-    # At ATM the normal vol is approximately lognormal vol x forward.
-    assert vol_n == pytest.approx(vol_ln * FORWARD, rel=0.01)
+    # QuantLib 1.43 sabrVolatility with normal and shifted-lognormal quotes.
+    assert vol_ln == pytest.approx(0.20170666666666667, abs=1e-12)
+    assert vol_n == pytest.approx(0.0060412, abs=1e-12)
 
 
 def test_cube_queries_reject_shifted_lognormal_output() -> None:
@@ -60,11 +61,11 @@ def test_vol_normal_clamped_finite_and_positive() -> None:
     # Inside the grid.
     v = get_cube_vol_clamped(cube, 1.0, 2.0, FORWARD, "normal")
     assert math.isfinite(v)
-    assert v > 0.0
+    assert v == pytest.approx(0.0060412, abs=1e-12)
     # Clamped extrapolation beyond the grid edges never raises.
     v_extrap = get_cube_vol_clamped(cube, 20.0, 50.0, FORWARD, "normal")
     assert math.isfinite(v_extrap)
-    assert v_extrap > 0.0
+    assert v_extrap == pytest.approx(0.006206, abs=1e-12)
 
 
 def test_materialize_normal_slices_preserve_their_axes() -> None:
@@ -80,14 +81,10 @@ def test_materialize_normal_slices_preserve_their_axes() -> None:
     assert expiry_slice.quote_type == "normal"
     assert expiry_slice.expiry == 1.0
     assert expiry_slice.tenors == [2.0, 10.0]
-    assert get_cube_expiry_slice_vol(expiry_slice, 2.0, FORWARD) == pytest.approx(
-        get_cube_vol(cube, 1.0, 2.0, FORWARD, "normal")
-    )
+    assert get_cube_expiry_slice_vol(expiry_slice, 2.0, FORWARD) == pytest.approx(0.0060412, abs=1e-12)
 
     # ATM node of the materialized slice matches the point query.
-    assert get_surface_vol_clamped(tenor_slice, 1.0, FORWARD) == pytest.approx(
-        get_cube_vol_clamped(cube, 1.0, 2.0, FORWARD, "normal"), rel=1e-9
-    )
+    assert get_surface_vol_clamped(tenor_slice, 1.0, FORWARD) == pytest.approx(0.0060412, abs=1e-12)
 
 
 def test_interpolation_mode_is_exposed_and_changes_expiry_interpolation() -> None:
@@ -105,9 +102,9 @@ def test_interpolation_mode_is_exposed_and_changes_expiry_interpolation() -> Non
 
     assert vol_cube.interpolation_mode == "vol"
     assert variance_cube.interpolation_mode == "total_variance"
-    assert get_cube_vol(vol_cube, 3.0, 2.0, FORWARD, "lognormal") != pytest.approx(
-        get_cube_vol(variance_cube, 3.0, 2.0, FORWARD, "lognormal")
-    )
+    # QuantLib at midpoint alpha for vol mode, midpoint 1Y/5Y total variance otherwise.
+    assert get_cube_vol(vol_cube, 3.0, 2.0, FORWARD, "lognormal") == pytest.approx(0.25565, abs=1e-12)
+    assert get_cube_vol(variance_cube, 3.0, 2.0, FORWARD, "lognormal") == pytest.approx(0.334113639921332, abs=1e-12)
 
 
 def test_materialized_expiry_slice_uses_direct_vol_tenor_interpolation() -> None:
@@ -124,9 +121,11 @@ def test_materialized_expiry_slice_uses_direct_vol_tenor_interpolation() -> None
     low = get_cube_vol(cube, 1.0, 1.0, FORWARD, "lognormal")
     high = get_cube_vol(cube, 1.0, 4.0, FORWARD, "lognormal")
 
-    assert get_cube_expiry_slice_vol(expiry_slice, 1.0, FORWARD) == pytest.approx(low)
-    assert get_cube_expiry_slice_vol(expiry_slice, 4.0, FORWARD) == pytest.approx(high)
-    assert get_cube_expiry_slice_vol(expiry_slice, 2.5, FORWARD) == pytest.approx((low + high) / 2.0)
+    assert low == pytest.approx(0.1619247407777998, abs=1e-12)
+    assert high == pytest.approx(0.19771947158215947, abs=1e-12)
+    assert get_cube_expiry_slice_vol(expiry_slice, 1.0, FORWARD) == pytest.approx(0.1619247407777998, abs=1e-12)
+    assert get_cube_expiry_slice_vol(expiry_slice, 4.0, FORWARD) == pytest.approx(0.19771947158215947, abs=1e-12)
+    assert get_cube_expiry_slice_vol(expiry_slice, 2.5, FORWARD) == pytest.approx(0.17982210617997963, abs=1e-12)
 
 
 def test_non_finite_sabr_shift_is_rejected() -> None:

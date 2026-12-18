@@ -588,7 +588,7 @@ mod tests {
 
         let usd = DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
-            .knots([(0.0, 1.0), (1.0, (-0.04_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 0.960_789_439_152_323_2)])
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -596,7 +596,7 @@ mod tests {
             .expect("usd curve");
         let eur = DiscountCurve::builder("EUR-OIS")
             .base_date(as_of)
-            .knots([(0.0, 1.0), (1.0, (-0.02_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 0.980_198_673_306_755_3)])
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -693,24 +693,9 @@ mod tests {
             "base PV must be stable after FD Greeks ran: pv1={pv1} pv2={pv2}"
         );
 
-        let vol_bump = 0.01;
-        let up = finstack_quant_valuations_core::metrics::bump_surface_vol_absolute(
-            &market,
-            touch.vol_surface_id.as_str(),
-            vol_bump,
-        )
-        .expect("up vol bump");
-        let down = finstack_quant_valuations_core::metrics::bump_surface_vol_absolute(
-            &market,
-            touch.vol_surface_id.as_str(),
-            -vol_bump,
-        )
-        .expect("down vol bump");
-        let expected_vega = (touch.value(&up, as_of).expect("up pv").amount()
-            - touch.value(&down, as_of).expect("down pv").amount())
-            / (2.0
-                * vol_bump
-                * finstack_quant_valuations_core::metrics::VOL_POINTS_PER_ABSOLUTE_VOL);
+        // Offline first-passage probability for a down touch discounted at
+        // 4%. USD per vol point from the 10% and 12% volatility scenarios.
+        let expected_vega: f64 = 34_822.166_880_050_09;
         let vega = OptionGreeksProvider::option_greeks(
             &touch,
             &market,

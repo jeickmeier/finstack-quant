@@ -672,10 +672,8 @@ mod tests {
     fn exposure_reprices_each_date_and_keeps_the_signed_position_basis() {
         let as_of = date!(2025 - 01 - 02);
         let dates = vec![as_of, date!(2025 - 04 - 02), date!(2025 - 07 - 02)];
-        let times: Vec<_> = dates
-            .iter()
-            .map(|d| (*d - as_of).whole_days() as f64 / 365.0)
-            .collect();
+        // ACT/365F at days 0, 90 and 181.
+        let times = vec![0., 0.2465753424657534, 0.4958904109589041];
         let equity = Equity::new("equity", "STOCK", Currency::USD).with_spot_id("STOCK-SPOT");
         let position = Position::new(
             "short-stock",
@@ -713,9 +711,7 @@ mod tests {
                 ),
                 scheme: SchemeSpec::Default,
                 initial_state: vec![100.0],
-                time_grid: TimeGridSpec::Times {
-                    times: times.clone(),
-                },
+                time_grid: TimeGridSpec::Times { times },
                 num_paths: 4,
                 seed: 12,
                 antithetic: true,
@@ -728,8 +724,15 @@ mod tests {
             portfolio_exposure_profile(&book, &market, &pricing, &spec).expect("dated path prices");
         assert_eq!(profile.epe, vec![0.0; 3]);
         assert_eq!(profile.mtm_values[0], -200.0);
-        let expected = 200.0 * (0.05 * times[2]).exp();
-        assert!((profile.ene[2] - expected).abs() < 1.0e-9);
+        // Deterministic 5% continuous drift, two shares short.
+        for (i, mtm, ene) in [
+            (0, -200., 200.),
+            (1, -202.48101593267728, 202.48101593267728),
+            (2, -205.020892195825, 205.020892195825),
+        ] {
+            assert!((profile.mtm_values[i] - mtm).abs() < 1e-9);
+            assert!((profile.ene[i] - ene).abs() < 1e-9);
+        }
         assert_eq!(content_hash(&market).expect("immutable market"), before);
         spec.simulation.initial_state[0] = 90.0;
         assert!(portfolio_exposure_profile(&book, &market, &pricing, &spec).is_err());
@@ -737,7 +740,14 @@ mod tests {
         spec.position_ids = vec!["equity".into()];
         let single = instrument_exposure_profile(&equity, Currency::USD, &market, &pricing, &spec)
             .expect("standalone route uses the same factor paths");
-        assert!((single.epe[2] - 0.5 * expected).abs() < 1.0e-9);
+        assert_eq!(single.ene, vec![0.; 3]);
+        for (i, amount) in [100., 101.24050796633864, 102.5104460979125]
+            .into_iter()
+            .enumerate()
+        {
+            assert!((single.epe[i] - amount).abs() < 1e-9);
+            assert!((single.mtm_values[i] - amount).abs() < 1e-9);
+        }
     }
 
     #[test]
@@ -798,8 +808,12 @@ mod tests {
             &spec,
         )
         .expect("dated FX should match the simulated level at every mark");
-        assert!((profile.epe[0] - 120.0).abs() < 1.0e-9);
-        assert!((profile.epe[1] - 120.0 * 0.1_f64.exp()).abs() < 1.0e-9);
+        // EUR 100 at USD 1.20, one year of 10% continuous FX drift.
+        assert_eq!(profile.ene, vec![0.; 2]);
+        for (i, amount) in [120., 132.62051016907773].into_iter().enumerate() {
+            assert!((profile.epe[i] - amount).abs() < 1e-9);
+            assert!((profile.mtm_values[i] - amount).abs() < 1e-9);
+        }
     }
 
     #[test]
@@ -841,7 +855,7 @@ mod tests {
             }],
             simulation: PathSimulationSpec {
                 process: ProcessSpec::Gbm(
-                    GbmParams::new(1.25_f64.ln(), 0.0, 0.0)
+                    GbmParams::new(0.22314355131420976, 0., 0.)
                         .expect("deterministic annual increase from 4% to 5%"),
                 ),
                 scheme: SchemeSpec::Default,
@@ -863,11 +877,15 @@ mod tests {
             &spec,
         )
         .expect("zero coupon reprices after the roll and 100 bp move");
-        let expected = |date: Date, rate: f64| {
-            1_000.0 * (-rate * (maturity - date).whole_days() as f64 / 365.0_f64).exp()
-        };
-        assert!((profile.epe[0] - expected(as_of, 0.04)).abs() < 1.0e-8);
-        assert!((profile.epe[1] - expected(final_date, 0.05)).abs() < 1.0e-8);
+        // USD 1,000 due in 732 and 367 ACT/365F days at continuous 4% and 5%.
+        assert_eq!(profile.ene, vec![0.; 2]);
+        for (i, amount) in [922.9140416873828, 950.9688493963306]
+            .into_iter()
+            .enumerate()
+        {
+            assert!((profile.epe[i] - amount).abs() < 1e-8);
+            assert!((profile.mtm_values[i] - amount).abs() < 1e-8);
+        }
     }
 
     #[test]

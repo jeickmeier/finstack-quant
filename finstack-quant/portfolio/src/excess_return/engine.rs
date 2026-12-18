@@ -246,7 +246,10 @@ fn validate_reference(r: &ReferenceReturn, index: usize) -> Result<()> {
 ///     ReferenceReturn { duration: 2.25, total_return: 0.05 },
 /// ];
 /// let table = cell_returns_from_reference(&reference, "UST", &CellConfig { width: 0.5 })?;
-/// assert_eq!(table.cells.len(), 5);
+/// assert_eq!(table.cells.len(),5);
+/// assert_eq!(table.cells[0].base_return,0.01);
+/// assert!((table.cells[2].base_return-0.03).abs()<1e-14);
+/// assert_eq!(table.cells[4].base_return,0.05);
 /// # Ok::<(), finstack_quant_portfolio::Error>(())
 /// ```
 pub fn cell_returns_from_reference(
@@ -426,6 +429,9 @@ pub fn cell_returns_from_reference(
 /// )?;
 /// assert_eq!(table.cells.len(), 2);
 /// assert!(table.cells.iter().all(|c| c.observed));
+/// // Quarter-year holding returns at the two quoted midpoint maturities.
+/// assert!((table.cells[0].base_return-0.01005016666672276).abs()<1e-14);
+/// assert!((table.cells[1].base_return-0.010050166149281337).abs()<1e-14);
 /// # Ok::<(), finstack_quant_portfolio::Error>(())
 /// ```
 ///

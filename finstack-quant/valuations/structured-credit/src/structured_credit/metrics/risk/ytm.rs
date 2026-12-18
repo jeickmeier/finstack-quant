@@ -247,15 +247,8 @@ mod tests {
     #[test]
     fn ytm_config_deserializes_compounding() {
         let raw = serde_json::json!({ "compounding": "quarterly" });
-        let parsed: std::result::Result<StructuredCreditYtmConfigV1, _> =
-            serde_json::from_value(raw);
-        assert!(
-            parsed.is_ok(),
-            "config should deserialize, got {:?}",
-            parsed.err()
-        );
-        if let Ok(cfg) = parsed {
-            assert_eq!(cfg.compounding, Some(YtmCompounding::Quarterly));
-        }
+        let cfg: StructuredCreditYtmConfigV1 =
+            serde_json::from_value(raw).expect("quarterly YTM configuration");
+        assert_eq!(cfg.compounding, Some(YtmCompounding::Quarterly));
     }
 }

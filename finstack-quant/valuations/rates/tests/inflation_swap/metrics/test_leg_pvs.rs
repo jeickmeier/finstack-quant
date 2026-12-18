@@ -45,11 +45,8 @@ fn test_fixed_leg_pv_metric() {
     let pv_fixed = *result.measures.get("pv_fixed").unwrap();
 
     // Fixed leg PV should be positive and reasonable
-    assert!(pv_fixed > 0.0, "Fixed leg PV should be positive");
-    assert!(
-        pv_fixed < standard_notional().amount() * 0.5,
-        "Fixed leg PV should be reasonable"
-    );
+    // 2% compounded fixed coupon for 1826 ACT/365F days, discounted at 4%.
+    assert!((pv_fixed - 85_253.854_737_329_75).abs() < 1e-6);
 }
 
 #[test]
@@ -87,15 +84,12 @@ fn test_inflation_leg_pv_metric() {
     let pv_inflation = *result.measures.get("pv_inflation").unwrap();
 
     // Inflation leg PV should be positive and reasonable
-    assert!(pv_inflation > 0.0, "Inflation leg PV should be positive");
-    assert!(
-        pv_inflation < standard_notional().amount() * 0.5,
-        "Inflation leg PV should be reasonable"
-    );
+    // October 2024 to October 2029 CPI, January 2030 payment.
+    assert!((pv_inflation - 86_160.609_247_968_95).abs() < 1e-6);
 }
 
 #[test]
-fn test_leg_pvs_sum_to_npv() {
+fn test_fixed_and_inflation_pvs_and_net_value_usd() {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let maturity = Date::from_calendar_date(2030, Month::January, 1).unwrap();
 
@@ -133,15 +127,12 @@ fn test_leg_pvs_sum_to_npv() {
     let pv_inflation = *result.measures.get("pv_inflation").unwrap();
     let npv = result.value.amount();
 
-    // Pay: NPV = inflation_leg - fixed_leg
-    let expected_npv = pv_inflation - pv_fixed;
-
-    assert!(
-        (npv - expected_npv).abs() < 1e-6,
-        "Leg PVs should sum to NPV: {} vs {}",
-        npv,
-        expected_npv
-    );
+    // Independent USD amounts for the Jan 2030 payment. Five-year
+    // ACT/365F term at 1.5% fixed, Oct 2024 to Oct 2029 lagged CPI
+    // with 2% annual projections and 4% continuous discounting.
+    assert!((pv_fixed - 63_303.831_289_043_21).abs() < 1e-6);
+    assert!((pv_inflation - 86_160.609_247_968_95).abs() < 1e-6);
+    assert!((npv - 22_856.777_958_925_74).abs() < 1e-6);
 }
 
 #[test]
@@ -212,17 +203,9 @@ fn test_leg_pvs_scale_with_notional() {
     let infl1 = *result1.measures.get("pv_inflation").unwrap();
     let infl2 = *result2.measures.get("pv_inflation").unwrap();
 
-    let expected_ratio = large_notional().amount() / standard_notional().amount();
-
-    let fixed_ratio = fixed2 / fixed1;
-    let infl_ratio = infl2 / infl1;
-
-    assert!(
-        (fixed_ratio - expected_ratio).abs() / expected_ratio < 0.01,
-        "Fixed leg should scale with notional"
-    );
-    assert!(
-        (infl_ratio - expected_ratio).abs() / expected_ratio < 0.01,
-        "Inflation leg should scale with notional"
-    );
+    // As above, with a 2% fixed coupon and USD 1m and 100m notionals.
+    assert!((fixed1 - 85_253.854_737_329_75).abs() < 1e-6);
+    assert!((fixed2 - 8_525_385.473_732_974).abs() < 1e-4);
+    assert!((infl1 - 86_160.609_247_968_95).abs() < 1e-6);
+    assert!((infl2 - 8_616_060.924_796_894).abs() < 1e-4);
 }

@@ -1,3 +1,5 @@
+// Offline 60-digit Decimal fractions use exact day counts from the
+// stated conventions. Tolerances cover binary64 fraction rounding.
 use super::convention::*;
 use super::*;
 use crate::dates::Tenor;
@@ -90,27 +92,32 @@ mod unit_tests {
 
     #[test]
     fn bus252_rejects_a_count_beyond_elapsed_days() {
-        struct OverCounting;
-        impl crate::dates::HolidayCalendar for OverCounting {
-            fn is_holiday(&self, _date: Date) -> crate::Result<bool> {
-                Ok(false)
+        // Malformed count from an external source. A native calendar
+        // cannot supply an overcount, which Bus/252 must reject.
+        struct ReportedCount(i32);
+        impl crate::dates::HolidayCalendar for ReportedCount {
+            fn is_holiday(&self, _: Date) -> crate::Result<bool> {
+                Err(crate::Error::Internal("unexpected holiday lookup".into()))
             }
 
-            fn is_business_day(&self, _date: Date) -> crate::Result<bool> {
-                Ok(true)
+            fn is_business_day(&self, _: Date) -> crate::Result<bool> {
+                Err(crate::Error::Internal(
+                    "unexpected business-day lookup".into(),
+                ))
             }
 
-            fn count_business_days(&self, _start: Date, _end: Date) -> crate::Result<i32> {
-                Ok(10)
+            fn count_business_days(&self, _: Date, _: Date) -> crate::Result<i32> {
+                Ok(self.0)
             }
         }
         let start = Date::from_calendar_date(2025, time::Month::March, 3).expect("valid date");
         let end = Date::from_calendar_date(2025, time::Month::March, 5).expect("valid date");
         let ctx = DayCountContext {
-            calendar: Some(&OverCounting),
+            calendar: Some(&ReportedCount(10)),
             ..DayCountContext::default()
         };
-        assert!(DayCount::Bus252.year_fraction(start, end, ctx).is_err());
+        assert!(matches!(DayCount::Bus252.year_fraction(start, end, ctx),
+            Err(crate::Error::Internal(message)) if message.contains("10 business days in 2 calendar days")));
     }
 
     #[test]
@@ -121,7 +128,7 @@ mod unit_tests {
             .year_fraction(start, end, DayCountContext::default())
             .expect("whole range");
         // 19998 complete years plus 364 of 365 days in 9999.
-        assert_eq!(yf, 19_998.0 + 364.0 / 365.0);
+        assert_eq!(yf, 19_998.997_260_273_973);
     }
 
     #[test]
@@ -179,11 +186,9 @@ mod unit_tests {
             .year_fraction(date!(2025 - 02 - 28), date!(2025 - 05 - 15), aug_ctx)
             .expect("contained back stub");
 
-        let expected_front = (date!(2025 - 02 - 28) - date!(2024 - 10 - 15)).whole_days() as f64
-            / (2.0 * (feb_period.1 - feb_period.0).whole_days() as f64);
-        let expected_back = (date!(2025 - 05 - 15) - date!(2025 - 02 - 28)).whole_days() as f64
-            / (2.0 * (aug_period.1 - aug_period.0).whole_days() as f64);
-
+        // 136 of 181 days, then 76 of 184 days, paid semiannually.
+        let expected_front = 0.375_690_607_734_806_6;
+        let expected_back = 0.206_521_739_130_434_78;
         assert!((front_stub - expected_front).abs() < 1e-14);
         assert!((back_stub - expected_back).abs() < 1e-14);
     }
@@ -293,14 +298,14 @@ mod unit_tests {
             bond_basis
                 .year_fraction(start, end, DayCountContext::default())
                 .expect("bond basis needs no termination status"),
-            33.0 / 360.0
+            0.091_666_666_666_666_66
         );
         let european_isda: DayCount = "30e_360_isda".parse().expect("canonical");
         assert_eq!(
             european_isda
                 .year_fraction(start, end, ordinary)
                 .expect("fraction"),
-            30.0 / 360.0
+            0.083_333_333_333_333_33
         );
     }
 
@@ -326,23 +331,32 @@ mod unit_tests {
     fn act365l_whole_annual_periods_use_the_end_year() {
         // 2023 has no Feb 29 but the period ends in leap year 2024.
         let (s, e) = (date!(2023 - 01 - 01), date!(2024 - 01 - 01));
-        assert_eq!(act365l(s, e, (s, e)).expect("annual"), 365.0 / 366.0);
+        assert_eq!(
+            act365l(s, e, (s, e)).expect("annual"),
+            0.997_267_759_562_841_5
+        );
         // 2024 contains Feb 29 but the period ends in 2025.
         let (s, e) = (date!(2024 - 01 - 01), date!(2025 - 01 - 01));
-        assert_eq!(act365l(s, e, (s, e)).expect("annual"), 366.0 / 365.0);
+        assert_eq!(
+            act365l(s, e, (s, e)).expect("annual"),
+            1.002_739_726_027_397_4
+        );
     }
 
     #[test]
     fn act365l_partial_slice_keeps_the_period_denominator() {
         let period = (date!(2023 - 07 - 01), date!(2024 - 07 - 01));
         let yf = act365l(date!(2023 - 07 - 01), date!(2023 - 12 - 01), period).expect("partial");
-        assert_eq!(yf, 153.0 / 366.0);
+        assert_eq!(yf, 0.418_032_786_885_245_9);
     }
 
     #[test]
     fn act365l_needs_no_frequency_and_rejects_slices_outside_the_period() {
         let (s, e) = (date!(2024 - 02 - 29), date!(2024 - 03 - 15));
-        assert_eq!(act365l(s, e, (s, e)).expect("no frequency"), 15.0 / 366.0);
+        assert_eq!(
+            act365l(s, e, (s, e)).expect("no frequency"),
+            0.040_983_606_557_377_046
+        );
         let outside = date!(2024 - 04 - 01);
         assert!(act365l(e, outside, (s, e)).is_err());
         // Containment is checked before the equal-date zero.
@@ -395,11 +409,11 @@ mod unit_tests {
         let yf = DayCount::ThirtyE360Isda
             .year_fraction(start, end, status(false))
             .expect("should succeed");
-        assert_eq!(yf, 180.0 / 360.0);
+        assert_eq!(yf, 0.5);
         let terminal_yf = DayCount::ThirtyE360Isda
             .year_fraction(start, end, status(true))
             .expect("termination-period day count should succeed");
-        assert_eq!(terminal_yf, 179.0 / 360.0);
+        assert_eq!(terminal_yf, 0.497_222_222_222_222_23);
         for (a, b) in [(start, end), (end, end)] {
             assert!(
                 DayCount::ThirtyE360Isda
@@ -412,7 +426,7 @@ mod unit_tests {
             DayCount::ThirtyE360Isda
                 .signed_year_fraction(end, start, status(true))
                 .expect("signed"),
-            -179.0 / 360.0
+            -0.497_222_222_222_222_23
         );
     }
 
@@ -468,7 +482,7 @@ mod unit_tests {
         );
         assert_eq!(
             year_fraction(date!(2024 - 02 - 29), date!(2024 - 03 - 01)),
-            1.0 / 365.0
+            0.002_739_726_027_397_260_3
         );
         // Adjacent subperiods must sum to the unsplit accrual.
         assert_eq!(
@@ -496,7 +510,7 @@ mod unit_tests {
         let yf = DayCount::Nl365
             .year_fraction(start, end, DayCountContext::default())
             .expect("should succeed");
-        assert_eq!(yf, 1.0 / 365.0);
+        assert_eq!(yf, 0.002_739_726_027_397_260_3);
 
         // Non-leap year: identical to Act/365F.
         let start = date!(2025 - 01 - 01);
@@ -604,9 +618,7 @@ mod unit_tests {
         );
 
         // With reference period: 122 days / 181 days × 0.5 ≈ 0.33702
-        let expected_days = (coupon_end - settlement).whole_days() as f64;
-        let ref_days = (coupon_end - coupon_start).whole_days() as f64;
-        let expected = (expected_days / ref_days) * 0.5;
+        let expected = 0.337_016_574_585_635_4;
         assert!(
             (yf_with - expected).abs() < 1e-10,
             "coupon_period path: {yf_with} vs expected {expected}"

@@ -186,30 +186,12 @@ fn cure_date_overflow_leaves_history_unchanged() {
     assert!(engine.breach_history.is_empty());
 }
 
-struct Series;
-impl ModelTimeSeries for Series {
-    fn get_scalar(&self, name: &str, _: &PeriodId) -> Option<f64> {
-        match name {
-            "leverage" => Some(5.0),
-            "net_debt_to_ebitda" => Some(-1.0),
-            "ebitda" => Some(50.0),
-            _ => None,
-        }
-    }
-    fn period_end_date(&self, period: &PeriodId) -> finstack_quant_core::Result<Date> {
-        Ok(Date::from_ordinal_date(period.year(), period.index()).unwrap())
-    }
-    fn period_start_date(&self, period: &PeriodId) -> finstack_quant_core::Result<Date> {
-        self.period_end_date(period)
-    }
-}
 fn periods() -> Vec<PeriodId> {
     vec![
         PeriodId::day(2026, 90).unwrap(),
         PeriodId::day(2026, 181).unwrap(),
     ]
 }
-/// The `Series` observations as dated rows on the same two test dates.
 fn dated_series() -> DatedMetricSeries {
     let row = |date| DatedMetrics {
         date,
@@ -232,12 +214,18 @@ fn net_cash_passes_but_non_positive_denominator_does_not() {
         "net_debt_to_ebitda",
     );
     let engine = engine(spec.clone());
-    for earnings in [50.0, -50.0, 0.0] {
+    // A net cash position of one turn leaves 5.5 turns against the
+    // 4.5x cap. Zero and negative earnings have no defined headroom.
+    for (earnings, passes, headroom) in [
+        (50.0, true, Some(1.2222222222222223)),
+        (-50.0, false, None),
+        (0.0, false, None),
+    ] {
         let metrics =
             HashMapMetricSource::from_pairs([("net_debt_to_ebitda", -1.0), ("ebitda", earnings)]);
         let report = &engine.evaluate(&metrics, date!(2026 - 03 - 31)).unwrap()["net"];
-        assert_eq!(report.passed, earnings > 0.0);
-        assert_eq!(report.headroom.is_some(), earnings > 0.0);
+        assert_eq!(report.passed, passes);
+        assert_eq!(report.headroom, headroom);
     }
     assert!(
         engine
@@ -250,7 +238,7 @@ fn net_cash_passes_but_non_positive_denominator_does_not() {
     let forecast =
         forecast_covenant(&spec, &dated_series(), CovenantForecastConfig::default()).unwrap();
     assert_eq!(forecast.breach_probability, vec![0.0, 0.0]);
-    assert!(forecast.headroom.iter().all(Option::is_some));
+    assert_eq!(forecast.headroom, [Some(1.2222222222222223); 2]);
 }
 
 #[test]
@@ -264,7 +252,7 @@ fn forecasts_respect_windows_waivers_and_inactivity() {
     assert_eq!(
         forecast_breaches_generic(
             &engine,
-            &Series,
+            &dated_series(),
             &periods(),
             CovenantForecastConfig::default()
         )
@@ -281,7 +269,7 @@ fn forecasts_respect_windows_waivers_and_inactivity() {
     });
     let breaches = forecast_breaches_generic(
         &engine,
-        &Series,
+        &dated_series(),
         &periods(),
         CovenantForecastConfig::default(),
     )
@@ -311,9 +299,14 @@ fn stochastic_cutoff_never_hides_base_case_breaches() {
         ..Default::default()
     };
     let breaches =
-        forecast_breaches_generic(&engine(leverage()), &Series, &periods(), config).unwrap();
+        forecast_breaches_generic(&engine(leverage()), &dated_series(), &periods(), config)
+            .unwrap();
     assert_eq!(breaches.len(), 2);
-    assert!(breaches.iter().all(|b| b.breach_probability < 0.99));
+    // Unconditional upper lognormal tails, 50% volatility, Act/365.25.
+    assert_eq!(breaches[0].breach_date, date!(2026 - 03 - 31));
+    assert_eq!(breaches[1].breach_date, date!(2026 - 06 - 30));
+    assert!((breaches[0].breach_probability - 0.48439686190753717).abs() < 1e-12);
+    assert!((breaches[1].breach_probability - 0.4638474352778487).abs() < 1e-12);
 }
 
 #[test]
@@ -325,7 +318,7 @@ fn forecast_rejects_reversed_dates_future_reference_and_one_independent_sample()
     assert!(
         forecast_breaches_generic(
             &engine(leverage()),
-            &Series,
+            &dated_series(),
             &dates,
             CovenantForecastConfig::default()
         )

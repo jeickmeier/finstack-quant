@@ -235,12 +235,18 @@ test('RevolvingCredit.price retains complete stochastic economics through shared
   inconsistent.capture.paths = null;
   inconsistent.capture.streamed_paths = 1;
   assert.throws(() => valuations.valuationResultToJson(inconsistent));
-  // Frozen from the path-retaining WASM price before the shared recorder.
-  assert.ok(Math.abs(Number(pv.mean.amount) - 10697023.628424851) < 1e-7);
-  assert.ok(Math.abs(pv.stderr - 19126.108335841778) < 1e-8);
+  // Offline Random123 Philox4x32-10 (seed 15116833557685656328), Box-Muller,
+  // bounded OU utilization on 160 steps. Independent 48-digit Decimal ledger:
+  // fund changes at midperiod, accrue on average balances ACT/360, discount at
+  // 3% to USNY payment dates, and apply 250 bp hazard to contractual maturity.
+  // The first coupon uses the decimal forms of the binary64 accrual and balance.
+  assert.equal(paths.run.seed, '15116833557685656328');
+  assert.equal(paths.run.num_steps, 160);
+  assert.ok(Math.abs(Number(pv.mean.amount) - 10697023.62842485) < 1e-7);
+  assert.ok(Math.abs(pv.stderr - 19126.10833584104) < 1e-8);
   const referencePvs = [
-    10730374.141223092, 10732914.537359271, 10702070.086743046, 10759894.246513393,
-    10658253.473353803, 10607081.073762367, 10740119.863447748, 10645481.604996089,
+    10730374.141223077, 10732914.537359275, 10702070.086743042, 10759894.24651339,
+    10658253.473353807, 10607081.073762368, 10740119.863447748, 10645481.604996089,
   ];
   for (const [id, path] of paths.paths.entries()) {
     assert.equal(path.path_id, id);
@@ -248,7 +254,7 @@ test('RevolvingCredit.price retains complete stochastic economics through shared
   }
   const first = paths.paths[0];
   assert.deepEqual(first.dates.slice(0, 3), ['2024-01-01', '2024-04-01', '2024-07-01']);
-  assert.deepEqual(first.times.slice(0, 3), [0, 91 / 365, 182 / 365]);
+  assert.deepEqual(first.times.slice(0, 3), [0, 0.2493150684931507, 0.4986301369863014]);
   assert.deepEqual(first.states.slice(0, 3), [0.2, 0.06, 0.025]);
   const simulation = paths.simulationTable();
   assert.deepEqual(models.capture.pathSimulationTable(JSON.stringify(paths)), simulation);
@@ -256,7 +262,7 @@ test('RevolvingCredit.price retains complete stochastic economics through shared
   assert.equal(simulation.metadata.as_of, paths.as_of);
   assert.equal(paths.pointsTable().metadata.as_of, paths.as_of);
   assert.deepEqual(paths.simulation_factors, paths.factors);
-  assert.equal(first.simulation_times.length, paths.run.num_steps + 1);
+  assert.equal(first.simulation_times.length, 161);
   assert.equal(first.simulation_times[0], 0);
   assert.ok(first.simulation_times.length > first.times.length);
   assert.deepEqual(
@@ -431,8 +437,12 @@ function flatBond(id, amount) {
 const RATE_HISTORY = {
   base_date: '2024-01-15',
   window_days: 3,
-  scenarios: [0.001, -0.0005, 0.002].map((shift, index) => ({
-    date: `2024-01-1${2 - index}`,
+  scenarios: [
+    ['2024-01-12', 0.001],
+    ['2024-01-11', -0.0005],
+    ['2024-01-10', 0.002],
+  ].map(([date, shift]) => ({
+    date,
     shifts: [
       {
         factor: {
@@ -457,21 +467,20 @@ test('prepared pricing admits override and market history texts directly', () =>
     const history = JSON.stringify(RATE_HISTORY);
     const asOf = '2024-01-15';
     const metrics = ['hvar', 'theta'];
-    const expected = valuations.instruments.priceInstrument(
-      json,
-      FLAT_MARKET,
-      asOf,
-      null,
-      metrics,
-      {
-        market_history: RATE_HISTORY,
-        metric_pricing_overrides: patch,
-      }
-    );
-    assert.deepEqual(prepared.price(market, asOf, null, metrics, history), expected);
+    const direct = valuations.instruments.priceInstrument(json, FLAT_MARKET, asOf, null, metrics, {
+      market_history: RATE_HISTORY,
+      metric_pricing_overrides: patch,
+    });
+    // QuantLib US settlement dates, flat 3% ACT/365F, 7 days' carry and the
+    // 95% lower-tail result for the three 5Y key-rate shocks below.
+    const result = prepared.price(market, asOf, null, metrics, history);
+    assert.ok(Math.abs(Number(result.value.amount) - 1090893.3325905418) < 1e-8);
+    assert.ok(Math.abs(result.measures.theta - 627.8178476625718) < 1e-9);
+    assert.ok(Math.abs(result.measures.hvar - -8580.998052693772) < 1e-9);
+    assert.deepEqual(result, direct);
     assert.deepEqual(
       prepared.metricValues(market, asOf, metrics, null, history),
-      metrics.map((metric) => ({ metric, value: { ok: true, value: expected.measures[metric] } }))
+      metrics.map((metric) => ({ metric, value: { ok: true, value: direct.measures[metric] } }))
     );
     assert.deepEqual(
       withoutOverrides.price(market, asOf, null, [], 'null'),
@@ -504,8 +513,10 @@ test('calculateVar matches the hvar metric and aggregates positions', () => {
   );
   assert.equal(result.num_scenarios, 3);
   assert.equal(result.confidence_level, 0.95);
-  assert.ok(result.var < 0);
-  assert.ok(Math.abs(result.var - metric.measures.hvar) < 1e-9);
+  // QuantLib government-bond dates, flat 3% ACT/365F and triangular
+  // 3Y/5Y/7Y shocks. Lower-tail quantiles are linearly interpolated.
+  assert.ok(Math.abs(result.var - -8580.998052693772) < 1e-9);
+  assert.ok(Math.abs(metric.measures.hvar - -8580.998052693772) < 1e-9);
 
   const doubled = valuations.calculateVar(
     [long, JSON.parse(flatBond('LONG-2', 1_000_000))],
@@ -524,7 +535,8 @@ test('calculateVar matches the hvar metric and aggregates positions', () => {
     'discounting'
   );
   assert.equal(doubled.confidence_level, 0.99);
-  assert.ok(Math.abs(doubled.var - 2 * single99.var) < 1e-6);
+  assert.ok(Math.abs(single99.var - -8941.368869015263) < 1e-6);
+  assert.ok(Math.abs(doubled.var - -17882.737738030526) < 1e-6);
   assert.throws(
     () =>
       valuations.calculateVar([long], FLAT_MARKET, RATE_HISTORY, '2024-01-15', {
@@ -759,8 +771,16 @@ test('bond breakeven ladder retains horizon order and its signed spread units', 
       ladder.rows.map(({ horizon }) => horizon.count),
       [6, 3]
     );
-    for (const row of ladder.rows) {
-      assert.ok(Math.abs(row.breakeven_bp + row.carry / row.sensitivity) < 1e-10);
+    // QuantLib US Government Bond dates, 4.25% semiannual coupons, T+1,
+    // log-linear 10Y DF 0.70. Spread sensitivity uses a +1bp semiannual spread.
+    for (const [index, carry, breakeven] of [
+      [0, 18911.069633757375, 21.985859928507665],
+      [1, 9413.49368789796, 10.944053280337622],
+    ]) {
+      const row = ladder.rows[index];
+      assert.ok(Math.abs(row.carry - carry) < 1e-8);
+      assert.ok(Math.abs(row.sensitivity - -860.1469169389457) < 1e-8);
+      assert.ok(Math.abs(row.breakeven_bp - breakeven) < 1e-10);
     }
     const table = instruments.bondBreakevenLadderTable(ladder);
     assert.equal(table.row_count, 2);
@@ -923,6 +943,9 @@ test('quarterly term-loan resets settle together on the semiannual date', () => 
   );
   const coupons = result.flows.filter((row) => row.kind === 'floating');
   assert.ok(coupons.every((row) => row.date === '2025-07-02'));
-  assert.ok(Math.abs(coupons.reduce((sum, row) => sum + row.amount, 0) - 2_000_000) < 0.01);
+  // Separate 30/360 quarters on USD 100m at 2% and 6%.
+  assert.equal(coupons.length, 2);
+  assert.ok(Math.abs(coupons[0].amount - 500_000) < 0.01);
+  assert.ok(Math.abs(coupons[1].amount - 1_500_000) < 0.01);
   loan.free();
 });

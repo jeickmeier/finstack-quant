@@ -1,15 +1,5 @@
-//! Property-based tests for forward parity relationships.
-//!
-//! Key Properties:
-//! - Discount factor monotonicity: DF(t2) < DF(t1) for t2 > t1 and r > 0
-//! - Zero rate from DF: z = -ln(DF)/t
-//! - Interest rate forward: (1 + f·τ) = DF(t1) / DF(t2)
-//!
-//! ## Historical Note
-//!
-//! Equity forward parity test `F = S·exp((r-q)·T)` was removed due to
-//! rate=0 edge case issues. The underlying discount factor properties
-//! are thoroughly tested by the proptest tests below.
+//! Continuous zero and interval forward rates equal the quoted flat rate,
+//! including during extrapolation. Absolute tolerances cover log/exp roundoff.
 
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
@@ -19,24 +9,31 @@ use proptest::test_runner::FileFailurePersistence::WithSource;
 use time::Month;
 
 fn create_discount_curve_for_parity(base_date: Date, rate: f64, curve_id: &str) -> DiscountCurve {
-    let mut builder = DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .knots([
-            (0.0, 1.0),
-            (0.5, (-rate * 0.5).exp()),
-            (1.0, (-rate).exp()),
-            (2.0, (-rate * 2.0).exp()),
-        ])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend);
+    DiscountCurve::from_zero_rates(
+        curve_id,
+        base_date,
+        &[(0.5, rate), (1.0, rate), (2.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        finstack_quant_core::dates::DayCount::Act365F,
+        InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .expect("flat continuously compounded curve")
+}
 
-    // Allow non-monotonic for zero/negative rates
-    if rate.abs() < 1e-10 || rate < 0.0 {
-        builder = builder.interp(InterpStyle::Linear);
+#[test]
+fn continuous_discount_controls() {
+    // Independently tabulated exp(-r * 3), three-year horizon beyond the last input pillar.
+    let base_date = Date::from_calendar_date(2025, Month::January, 15).unwrap();
+    for (rate, expected) in [
+        (-0.02, 1.0618365465453596),
+        (0., 1.),
+        (0.05, 0.8607079764250578),
+    ] {
+        let curve = create_discount_curve_for_parity(base_date, rate, "FLAT");
+        assert!((curve.df(3.0).expect("DF") - expected).abs() < 1e-13);
+        assert!((curve.forward(0.25, 3.0).expect("forward") - rate).abs() < 1e-13);
     }
-
-    builder.build().unwrap()
 }
 
 proptest! {
@@ -81,19 +78,8 @@ proptest! {
 
         let curve = create_discount_curve_for_parity(base_date, rate, "ZERO-CURVE");
 
-        let df = curve.df(time).expect("valid");
         let zero = curve.zero_rate(time, finstack_quant_core::math::Compounding::Continuous).expect("valid");
-
-        // Property: DF = exp(-z·t), so z = -ln(DF)/t
-        let zero_from_df = -df.ln() / time;
-
-        let zero_diff = (zero - zero_from_df).abs();
-
-        prop_assert!(
-            zero_diff < 1e-12,
-            "Zero rate inconsistency at t={}: zero() = {:.6}, from DF = {:.6}",
-            time, zero, zero_from_df
-        );
+        prop_assert!((zero-rate).abs()<1e-12);
     }
 
     /// Interest rate forward parity: continuous compounding relationship.
@@ -111,25 +97,8 @@ proptest! {
         let base_date = Date::from_calendar_date(2025, Month::January, 15).unwrap();
         let curve = create_discount_curve_for_parity(base_date, rate, "FWD-PARITY");
 
-        let z1 = curve.zero_rate(t1, finstack_quant_core::math::Compounding::Continuous).expect("valid");
-        let z2 = curve.zero_rate(t2, finstack_quant_core::math::Compounding::Continuous).expect("valid");
-        let tau = t2 - t1;
-
-        // Continuous compounding: f = (z2·t2 - z1·t1) / τ
-        let fwd_from_zero = (z2 * t2 - z1 * t1) / tau;
-        let fwd_from_curve = curve.forward(t1, t2).expect("forward should succeed");
-
-        let rel_error = if fwd_from_zero.abs() > 1e-10 {
-            (fwd_from_zero - fwd_from_curve).abs() / fwd_from_zero.abs()
-        } else {
-            (fwd_from_zero - fwd_from_curve).abs()
-        };
-
-        prop_assert!(
-            rel_error < 1e-10,
-            "Forward rate parity: from_zero={:.8}, from_curve={:.8}, rel_err={:.2e}",
-            fwd_from_zero, fwd_from_curve, rel_error
-        );
+        let fwd = curve.forward(t1,t2).expect("interval forward");
+        prop_assert!((fwd-rate).abs()<1e-12);
     }
 
     #[test]
@@ -141,30 +110,8 @@ proptest! {
         let base_date = Date::from_calendar_date(2025, Month::January, 15).unwrap();
         let curve = create_discount_curve_for_parity(base_date, rate, "FWD-PARITY-ZERO");
 
-        let df = curve.df(t2).expect("valid");
-        let zero = curve.zero_rate(t2, finstack_quant_core::math::Compounding::Continuous).expect("valid");
-        let zero_from_df = -df.ln() / t2;
-        let zero_diff = (zero - zero_from_df).abs();
-        prop_assert!(
-            zero_diff < 1e-12,
-            "Zero rate inconsistency at t={}: zero() = {:.6}, from DF = {:.6}",
-            t2, zero, zero_from_df
-        );
-
-        let z1 = curve.zero_rate(t1, finstack_quant_core::math::Compounding::Continuous).expect("valid");
-        let z2 = curve.zero_rate(t2, finstack_quant_core::math::Compounding::Continuous).expect("valid");
-        let tau = t2 - t1;
-        let fwd_from_zero = (z2 * t2 - z1 * t1) / tau;
-        let fwd_from_curve = curve.forward(t1, t2).expect("forward should succeed");
-        // `forward` uses -ln(DF2/DF1)/τ; the zero-rate form round-trips each
-        // endpoint through an extra /t and *t. Near |f| ≲ 1e-8 that ulp noise
-        // makes relative error meaningless, so use a hybrid absolute floor.
-        let abs_error = (fwd_from_zero - fwd_from_curve).abs();
-        let tol = 1e-12_f64.max(1e-10 * fwd_from_zero.abs());
-        prop_assert!(
-            abs_error <= tol,
-            "Forward parity near zero/neg: from_zero={:.8}, from_curve={:.8}, abs_err={:.2e}, tol={:.2e}",
-            fwd_from_zero, fwd_from_curve, abs_error, tol
-        );
+        let zero = curve.zero_rate(t2, finstack_quant_core::math::Compounding::Continuous).expect("zero rate");
+        prop_assert!((zero-rate).abs()<1e-12);
+        prop_assert!((curve.forward(t1,t2).expect("forward")-rate).abs()<1e-12);
     }
 }

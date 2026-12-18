@@ -377,7 +377,7 @@ mod xccy_quote_calibration_tests {
         let usd_disc = DiscountCurve::builder(CurveId::new("USD-OIS"))
             .base_date(base)
             .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (10.0, (-0.02_f64 * 10.0).exp())])
+            .knots([(0.0, 1.0), (10.0, 0.8187307530779818)])
             .interp(InterpStyle::Linear)
             .extrapolation(ExtrapolationPolicy::Flat)
             .build()
@@ -385,7 +385,7 @@ mod xccy_quote_calibration_tests {
         let eur_disc_seed = DiscountCurve::builder(CurveId::new("EUR-OIS"))
             .base_date(base)
             .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (10.0, (-0.01_f64 * 10.0).exp())])
+            .knots([(0.0, 1.0), (10.0, 0.9048374180359595)])
             .interp(InterpStyle::Linear)
             .extrapolation(ExtrapolationPolicy::Flat)
             .build()
@@ -461,12 +461,12 @@ mod xccy_quote_calibration_tests {
             "calibration should succeed: max_residual={}",
             report.max_residual
         );
-        assert!(report.residuals["EURUSD-XCCY-5Y"].is_finite());
-
-        assert!(
-            calibrated.df(5.0).expect("valid") > 0.0 && calibrated.df(5.0).expect("valid") < 1.0,
-            "calibrated 5Y DF must be in (0,1); got {}",
-            calibrated.df(5.0).expect("valid")
-        );
+        assert!(report.residuals["EURUSD-XCCY-5Y"].abs() < 1e-8);
+        // 5Y first-order par relation: EUR projection 1% less 10bp,
+        // plus the USD 5Y funding differential (linear DF 0.90936538
+        // versus 2% projection). 25bp of DF covers quarterly resets,
+        // linear EUR interpolation, payment lags and day-count effects.
+        let df = calibrated.df(5.0).expect("5Y");
+        assert!((df - 0.960875).abs() < 0.0025, "{df}");
     }
 }

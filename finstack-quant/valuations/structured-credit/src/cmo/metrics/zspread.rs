@@ -94,7 +94,6 @@ pub(crate) fn calculate_tranche_zspread(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cmo::pricer::generate_tranche_cashflows;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_core::math::interp::InterpStyle;
     use time::Month;
@@ -147,26 +146,13 @@ mod tests {
         let as_of = Date::from_calendar_date(2024, Month::January, 15).expect("valid");
         let market = create_test_market(as_of);
 
-        // Get model price at zero spread to use as market price
-        let tranche_cfs = generate_tranche_cashflows(&cmo, as_of, None).expect("cfs");
-        let disc = market.get_discount(&cmo.discount_curve_id).expect("curve");
-        let day_count = DayCount::Thirty360;
-
-        let mut model_price = 0.0;
-        for cf in &tranche_cfs {
-            let years = day_count
-                .year_fraction(as_of, cf.payment_date, DayCountContext::default())
-                .expect("yf");
-            model_price += cf.total * disc.df(years).expect("df");
-        }
-
-        let tranche = cmo.reference_tranche().expect("tranche");
-        let price_pct = model_price / tranche.current_face.amount() * 100.0;
-
-        // Z-spread should be near zero at the model price.
-        let zspread = calculate_tranche_zspread(&cmo, price_pct, &market, as_of).expect("zspread");
-
-        assert!(zspread.abs() < 0.01);
+        // Offline sequential waterfall on 100 PSA, 4.5% WAC and a 3.5%
+        // class A coupon. QuantLib Federal Reserve following dates, dated
+        // Act/365F linear discounts, 14/360 accrued removed from the quote.
+        // Zero spread in decimal units, within the solver's tolerance.
+        let clean_pct = 96.452_393_634_432_18;
+        let spread = calculate_tranche_zspread(&cmo, clean_pct, &market, as_of).expect("zspread");
+        assert!(spread.abs() < 1e-8, "spread {spread}");
     }
 }
 
@@ -193,10 +179,15 @@ mod production_mortgage_audit {
                     .expect("curve"),
             )
             .expect("insert market curve");
-        let tranche = cmo.reference_tranche().expect("tranche");
+        // Same independent monthly waterfall at zero rates. USD dirty PV
+        // and clean percentage per USD 100 current face exclude different
+        // amounts of accrued interest. Check each convention separately.
         let dirty = price_cmo(&cmo, &market, as_of).expect("price").amount();
-        let accrued = tranche.current_face.amount() * tranche.coupon * 14.0 / 360.0;
-        let clean = (dirty - accrued) / tranche.current_face.amount() * 100.0;
+        assert!(
+            (dirty - 45_442_750.309_593_93).abs() < 1e-6,
+            "dirty {dirty}"
+        );
+        let clean = 113.470_764_662_873_7;
         let spread = calculate_tranche_zspread(&cmo, clean, &market, as_of).expect("spread");
         assert!(spread.abs() < 1e-9, "spread {spread}");
     }
@@ -214,14 +205,14 @@ mod production_mortgage_audit {
     fn cmo_zspread_is_stable_across_the_in_flight_payment_date() {
         let mut cmo = AgencyCmo::example().expect("cmo");
         cmo.issue_date = date!(2023 - 01 - 01);
-        let flat = 0.035_f64 * 365.0 / 360.0;
         let quote = 99.6;
         let spread_at = |as_of: Date| {
             let market = MarketContext::new()
                 .insert(
                     DiscountCurve::builder("USD-OIS")
                         .base_date(as_of)
-                        .knots([(0.0, 1.0), (40.0, (-flat * 40.0).exp())])
+                        // Continuous zero of 3.54861111% on Act/365F.
+                        .knots([(0.0, 1.0), (40.0, 0.241_848_339_770_433_68)])
                         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
                         .day_count(finstack_quant_core::dates::DayCount::Act365F)
                         .extrapolation(
@@ -239,9 +230,13 @@ mod production_mortgage_audit {
             (before - after).abs() < 1e-5,
             "Z-spread must not jump across the payment date: before={before} after={after}"
         );
+        // Offline bisection on the buyer's February accrual onward at
+        // 100 PSA. US bank following dates, 30/360 spreads, 99.60 clean.
+        // The decimal spread tolerance is the Brent stopping error.
         assert!(
-            before < after + 5e-4,
-            "Feb 10 Z-spread must no longer include the seller's in-flight collateral flow"
+            (before + 0.000_004_078_524_851_184).abs() < 1e-8,
+            "{before}"
         );
+        assert!((after + 0.000_005_393_229_546_884).abs() < 1e-8, "{after}");
     }
 }

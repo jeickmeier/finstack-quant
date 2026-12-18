@@ -116,12 +116,9 @@ fn test_fixed_leg_pv_scales_with_notional() {
     let pv_fixed1 = swap1.pv_fixed_leg(&ctx, as_of).unwrap().amount();
     let pv_fixed2 = swap2.pv_fixed_leg(&ctx, as_of).unwrap().amount();
 
-    let ratio = pv_fixed2 / pv_fixed1;
-    assert!(
-        (ratio - 10.0).abs() < 1e-6,
-        "Fixed leg PV should scale linearly with notional, ratio: {}",
-        ratio
-    );
+    // ACT/365F at 2% annual fixed, 4% continuous discount.
+    assert!((pv_fixed1 - 85_253.854_737_329_75).abs() < 1e-6);
+    assert!((pv_fixed2 - 852_538.547_373_297_5).abs() < 1e-5);
 }
 
 #[test]
@@ -166,12 +163,9 @@ fn test_inflation_leg_pv_scales_with_notional() {
     let pv_infl1 = swap1.pv_inflation_leg(&ctx, as_of).unwrap().amount();
     let pv_infl2 = swap2.pv_inflation_leg(&ctx, as_of).unwrap().amount();
 
-    let ratio = pv_infl2 / pv_infl1;
-    assert!(
-        (ratio - 5.0).abs() < 1e-6,
-        "Inflation leg PV should scale linearly with notional, ratio: {}",
-        ratio
-    );
+    // Oct 2024 to Oct 2029 CPI, paid Jan 2030 at 4% continuous.
+    assert!((pv_infl1 - 86_160.609_247_968_95).abs() < 1e-6);
+    assert!((pv_infl2 - 430_803.046_239_844_8).abs() < 1e-5);
 }
 
 #[test]
@@ -380,7 +374,7 @@ fn test_par_rate_formula_consistency() {
 }
 
 #[test]
-fn test_npv_equals_leg_difference() {
+fn test_fixed_and_inflation_pvs_and_net_value_usd() {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let maturity = Date::from_calendar_date(2030, Month::January, 1).unwrap();
 
@@ -406,14 +400,12 @@ fn test_npv_equals_leg_difference() {
     let pv_fixed = swap.pv_fixed_leg(&ctx, as_of).unwrap().amount();
     let pv_infl = swap.pv_inflation_leg(&ctx, as_of).unwrap().amount();
 
-    // Pay: NPV = PV(infl) - PV(fixed)
-    let expected_npv = pv_infl - pv_fixed;
-    assert!(
-        (npv - expected_npv).abs() < 1e-6,
-        "NPV should equal leg difference: {} vs {}",
-        npv,
-        expected_npv
-    );
+    // Independent USD amounts for the Jan 2030 payment. Five-year
+    // ACT/365F term at 1.5% fixed, Oct 2024 to Oct 2029 lagged CPI
+    // with 2% annual projections and 4% continuous discounting.
+    assert!((pv_fixed - 63_303.831_289_043_21).abs() < 1e-6);
+    assert!((pv_infl - 86_160.609_247_968_95).abs() < 1e-6);
+    assert!((npv - 22_856.777_958_925_74).abs() < 1e-6);
 }
 
 #[test]

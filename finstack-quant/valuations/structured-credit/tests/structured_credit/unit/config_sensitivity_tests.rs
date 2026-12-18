@@ -210,10 +210,6 @@ fn deterministic(deal: &StructuredCredit, market: &MarketContext) -> SimulationR
         .expect("deterministic run")
 }
 
-fn total(flows: &[(Date, Money)]) -> f64 {
-    flows.iter().map(|(_, amount)| amount.amount()).sum()
-}
-
 fn tranche_mut<'a>(deal: &'a mut StructuredCredit, id: &str) -> &'a mut Tranche {
     deal.tranches
         .tranches
@@ -238,21 +234,21 @@ fn seasoned_note_prices_per_current_face() {
         tranche_metrics(&new_issue, "SR", &market, as_of(), None, &[]).expect("new-issue metrics");
     let aged =
         tranche_metrics(&seasoned, "SR", &market, as_of(), None, &[]).expect("seasoned metrics");
-    assert!(
-        (aged.pv / fresh.pv - 0.5).abs() < 1e-9,
-        "PV scales with the current balance: {} vs {}",
-        aged.pv,
-        fresh.pv
-    );
-    let aged_quote = aged.clean_price_pct.expect("positive current face");
-    let fresh_quote = fresh.clean_price_pct.expect("positive original face");
-    assert!(
-        (aged_quote - fresh_quote).abs() < 1e-6,
-        "price per current face is unchanged by seasoning: {} vs {}",
-        aged_quote,
-        fresh_quote
-    );
-    assert!(aged_quote > 95.0 && aged_quote < 110.0);
+    // Independent 24-month ACT/360 bullet ledger at 5%. QuantLib NYSE
+    // following dates and a flat forward implied by the five-year 0.90
+    // discount factor, ACT/365F. Prices are per USD 100 of current face.
+    for (note, factor, pv) in [
+        (fresh, 1.0, 846_356.056_198_355_7),
+        (aged, 0.5, 423_178.028_099_177_9),
+    ] {
+        assert_eq!(note.factor, factor);
+        assert!((note.pv - pv).abs() < 1e-6, "PV {}", note.pv);
+        let quote = note.clean_price_pct.expect("positive current face");
+        assert!(
+            (quote - 105.794_507_024_794_47).abs() < 1e-6,
+            "price {quote}"
+        );
+    }
 }
 
 /// Audit probe 2 — the loss-allocation policy reaches the notes: under
@@ -273,42 +269,29 @@ fn loss_allocation_policy_changes_the_senior_note_flows() {
 
     let wd = deterministic(&written_down, &market);
     let pp = deterministic(&par_preserving, &market);
-    let wd_writedowns = &wd.tranches["SR"].writedown_flows;
-    let pp_writedowns = &pp.tranches["SR"].writedown_flows;
-    assert!(
-        total(wd_writedowns) > 0.0,
-        "a 30% CDR exhausts the 20% equity, so the senior note takes a loss"
-    );
-    assert!(
-        (total(wd_writedowns) - total(pp_writedowns)).abs() < 1e-6,
-        "the same economic loss is realized either way: {} vs {}",
-        total(wd_writedowns),
-        total(pp_writedowns)
-    );
-    let legal_final = pp.tranches["SR"]
-        .principal_flows
-        .iter()
-        .map(|(date, _)| *date)
-        .max()
-        .expect("principal flows");
-    assert!(
-        pp_writedowns.iter().all(|(date, _)| *date >= legal_final),
-        "par-preserving notes realize the shortfall only at legal final"
-    );
-    assert!(
-        wd_writedowns.iter().any(|(date, _)| *date < legal_final),
-        "written-down notes take the loss when the default happens"
-    );
-    let wd_principal = total(&wd.tranches["SR"].principal_flows);
-    let pp_principal = total(&pp.tranches["SR"].principal_flows);
-    assert!(
-        (wd_principal + total(wd_writedowns) - 800_000.0).abs() < 1e-6,
-        "cash principal plus write-downs is the original balance"
-    );
-    assert!(
-        (pp_principal - wd_principal).abs() < 1e-6,
-        "the same cash reaches the note either way; only the timing of the write-down differs"
-    );
+    // Two years of 70% annual survival leave USD 490k performing and
+    // USD 204k recovered. Equity absorbs the first USD 200k of loss.
+    let legal_final = time::macros::date!(2026 - 01 - 02);
+    for result in [&wd, &pp] {
+        let senior = &result.tranches["SR"];
+        assert!((senior.total_writedown.amount() - 106_000.0).abs() < 1e-6);
+        assert!((senior.total_principal.amount() - 694_000.0).abs() < 1e-6);
+        assert_eq!(
+            senior.principal_flows.last().expect("principal").0,
+            legal_final
+        );
+    }
+    let at_final = &pp.tranches["SR"].writedown_flows;
+    assert_eq!(at_final.len(), 1);
+    assert_eq!(at_final[0].0, legal_final);
+    assert!((at_final[0].1.amount() - 106_000.0).abs() < 1e-6);
+    // The fourteenth monthly default first exhausts junior protection.
+    let first = wd.tranches["SR"]
+        .writedown_flows
+        .first()
+        .expect("senior loss");
+    assert_eq!(first.0, time::macros::date!(2025 - 03 - 03));
+    assert!((first.1.amount() - 4_239.635_754_924_646).abs() < 1e-6);
 }
 
 /// Audit probe 3 — an OC test on the senior class sits AFTER that class's
@@ -328,55 +311,33 @@ fn failing_coverage_test_does_not_trap_the_coupon_it_protects() {
     let with = deterministic(&tested, &market);
     let senior_with = &with.tranches["SR"];
     let senior_without = &without.tranches["SR"];
-    // Same opening balance on the first date, so the same coupon is paid
-    // whether or not the test fails there.
+    // First period: ACT/360 on USD 800k at 5% over 31 days. The pool
+    // delivers USD 5k on 30/360. All excess goes to a single recipient.
+    let first_date = time::macros::date!(2024 - 02 - 01);
+    for note in [senior_with, senior_without] {
+        let (date, coupon) = note.interest_flows[0];
+        assert_eq!(date, first_date);
+        assert!((coupon.amount() - 3_444.444_444_444_444_3).abs() < 1e-6);
+        assert_eq!(note.total_deferred.amount(), 0.0);
+        assert_eq!(note.total_pik.amount(), 0.0);
+        assert!((note.total_principal.amount() - 800_000.0).abs() < 1e-6);
+    }
+    let equity = without.tranches["EQ"].cashflows.first().expect("residual");
+    assert_eq!(equity.0, first_date);
+    assert!((equity.1.amount() - 1_555.555_555_555_555_7).abs() < 1e-6);
     assert!(
-        (senior_with.interest_flows[0].1.amount() - senior_without.interest_flows[0].1.amount())
-            .abs()
-            < 1e-6,
-        "the failing OC test leaves the first senior coupon whole: {} vs {}",
-        senior_with.interest_flows[0].1.amount(),
-        senior_without.interest_flows[0].1.amount()
-    );
-    assert_eq!(
-        total(&senior_with.deferred_flows),
-        0.0,
-        "nothing owed to the senior class is deferred"
-    );
-    assert_eq!(total(&senior_with.pik_flows), 0.0);
-    // On the first date the residual is diverted into senior principal (over
-    // the whole life the faster senior paydown leaves MORE residual, so only
-    // the diversion date is a clean comparison).
-    let first_date = senior_without.interest_flows[0].0;
-    let equity_on_first_date = |run: &SimulationRun| {
-        run.tranches["EQ"]
+        with.tranches["EQ"]
             .cashflows
             .iter()
-            .filter(|(date, _)| *date == first_date)
-            .map(|(_, amount)| amount.amount())
-            .sum::<f64>()
-    };
-    let equity_with = equity_on_first_date(&with);
-    let equity_without = equity_on_first_date(&without);
-    assert!(
-        equity_with < equity_without - 1.0,
-        "the diverted residual repays senior principal: equity {equity_with} vs {equity_without}"
+            .all(|(date, _)| *date != first_date)
     );
-    let senior_principal_on_first_date = |run: &SimulationRun| {
-        run.tranches["SR"]
-            .principal_flows
-            .iter()
-            .filter(|(date, _)| *date == first_date)
-            .map(|(_, amount)| amount.amount())
-            .sum::<f64>()
-    };
-    assert!(
-        senior_principal_on_first_date(&with) > senior_principal_on_first_date(&without) + 1.0,
-        "senior principal is repaid earlier under the failing test"
-    );
-    assert!(
-        (total(&senior_with.principal_flows) - 800_000.0).abs() < 1e-6,
-        "the senior note is still repaid in full"
+    let diverted = senior_with.principal_flows.first().expect("diversion");
+    assert_eq!(diverted.0, first_date);
+    assert!((diverted.1.amount() - 1_555.555_555_555_555_7).abs() < 1e-6);
+    assert_eq!(senior_without.principal_flows.len(), 1);
+    assert_eq!(
+        senior_without.principal_flows[0].0,
+        time::macros::date!(2026 - 01 - 02)
     );
 }
 
@@ -406,32 +367,45 @@ fn reinvestment_window_moves_the_senior_paydown() {
         .expect("window")
         .amortizing_tranches = vec!["SR".to_string()];
 
-    let inside = |result: &SimulationRun| {
-        result.tranches["SR"]
-            .principal_flows
-            .iter()
-            .filter(|(date, _)| *date <= window_end)
-            .map(|(_, amount)| amount.amount())
-            .sum::<f64>()
-    };
     let no_window = deterministic(&base, &market);
     let with_window = deterministic(&retained, &market);
     let with_amortizing = deterministic(&amortizing, &market);
-    assert!(
-        inside(&no_window) > 1_000.0,
-        "prepayments pay the note down without a window"
-    );
+
+    // Independent 20% annual prepayment survival schedule on USD 1m.
+    // Eleven payments fall inside the window. The twelfth rolls past
+    // January 1, 2025. Compare each receipt in USD to within roundoff.
+    let expected = [
+        18_423.470_126_248_343,
+        18_084.045_874_755_54,
+        17_750.874_995_820_286,
+        17_423.842_280_619_996,
+        17_102.834_642_878_65,
+        16_787.741_079_761_33,
+        16_478.452_633_491_124,
+        16_174.862_353_671_16,
+        15_876.865_260_302_187,
+        15_584.358_307_480_617,
+        15_297.240_347_765_917,
+    ];
+    for run in [&no_window, &with_amortizing] {
+        let flows = &run.tranches["SR"].principal_flows;
+        let inside: Vec<_> = flows
+            .iter()
+            .filter(|(date, _)| *date <= window_end)
+            .collect();
+        assert_eq!(inside.len(), expected.len());
+        for ((_, amount), reference) in inside.into_iter().zip(expected) {
+            assert!((amount.amount() - reference).abs() < 1e-6);
+        }
+    }
+    let retained_note = &with_window.tranches["SR"];
     assert_eq!(
-        inside(&with_window),
-        0.0,
-        "the window retains principal in the funding account"
+        retained_note
+            .principal_flows
+            .first()
+            .expect("first paydown")
+            .0,
+        time::macros::date!(2025 - 01 - 02)
     );
-    assert!(
-        inside(&with_amortizing) > 1_000.0,
-        "an amortizing note is paid down inside the window"
-    );
-    assert!(
-        (total(&with_window.tranches["SR"].principal_flows) - 800_000.0).abs() < 1e-6,
-        "retained principal reaches the note after the window"
-    );
+    assert!((retained_note.total_principal.amount() - 800_000.0).abs() < 1e-6);
 }

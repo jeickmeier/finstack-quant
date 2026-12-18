@@ -117,6 +117,10 @@ pub struct QuantoOption {
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for scenario selection and grouping
     pub attributes: Attributes,
+    /// Opening equity and FX volatilities on the model clock for a held-market roll.
+    #[serde(skip)]
+    #[builder(skip)]
+    pub(super) theta_volatilities: Option<(f64, f64)>,
 }
 
 finstack_quant_valuations_core::validate_on_deserialize!(QuantoOption);
@@ -417,6 +421,33 @@ impl finstack_quant_valuations_core::instruments::Instrument for QuantoOption {
         finstack_quant_valuations_core::pricer::ModelKey::QuantoBS
     }
 
+    /// Hold the admitted equity and ATM-forward FX quotes over the theta horizon.
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - Opening market used to sample both volatility surfaces.
+    /// * `as_of` - Valuation date of the source quotes and FX forward.
+    /// * `rolled_date` - Closing valuation date. Expiry requires only spot.
+    /// * `model` - Pricing model selected for the closing valuation.
+    fn theta_observed_state(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+        rolled_date: Date,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
+    ) -> finstack_quant_core::Result<
+        Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
+    > {
+        if rolled_date >= self.expiry || model != self.default_model() {
+            return Ok(None);
+        }
+        let (_, _, _, _, equity, fx, _) =
+            super::pricer::collect_quanto_inputs(self, market, as_of)?;
+        let mut held = self.clone();
+        held.theta_volatilities = Some((equity, fx));
+        Ok(Some(Box::new(held)))
+    }
+
     fn market_dependencies(
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::MarketDependencies>
@@ -587,7 +618,7 @@ mod tests {
         let usd = DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
             .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (2.0, (-0.03_f64 * 2.0).exp())])
+            .knots([(0.0, 1.0), (2.0, 0.941_764_533_584_248_7)])
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
@@ -595,7 +626,7 @@ mod tests {
         let jpy = DiscountCurve::builder("JPY-OIS")
             .base_date(as_of)
             .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (2.0, (-0.005_f64 * 2.0).exp())])
+            .knots([(0.0, 1.0), (2.0, 0.990_049_833_749_168_1)])
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()

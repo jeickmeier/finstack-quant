@@ -60,6 +60,11 @@ pub mod types;
 pub(crate) use types::invalid_input;
 pub mod volatility;
 
+/// Caller-side `Discounting` input fixture shared by the negative tests.
+#[cfg(test)]
+#[path = "../tests/support/invalid_discount.rs"]
+mod test_discounting;
+
 /// Compiles the crate `README.md` Rust samples as doctests.
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]

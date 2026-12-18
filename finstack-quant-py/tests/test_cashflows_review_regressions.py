@@ -129,7 +129,7 @@ def test_nonfinite_coupon_rates_never_construct(invalid: float, field: str) -> N
     # construction, so a non-finite rate never reaches serialization or a schedule.
     if field == "rate":
         with pytest.raises(ValueError, match="finite"):
-            CashFlow(dt.date(2025, 7, 1), Money(25, "USD"), "fixed", accrual_factor=181 / 360, rate=invalid)
+            CashFlow(dt.date(2025, 7, 1), Money(25, "USD"), "fixed", accrual_factor=0.5027777777777778, rate=invalid)
     else:
         with pytest.raises(ValueError, match="finite"):
             CashFlowAccrual(
@@ -142,16 +142,23 @@ def test_nonfinite_coupon_rates_never_construct(invalid: float, field: str) -> N
 
 
 @pytest.mark.parametrize("wire_format", ["json", "pickle"])
-@pytest.mark.parametrize(("rate", "projected_rate"), [(None, None), (-0.05, -0.055), (0.05, 0.045)])
+# ACT/360 with 90 of 181 days accrued. Signed coupon amounts are contractual.
+@pytest.mark.parametrize(
+    ("rate", "projected_rate", "amount", "expected"),
+    [
+        (None, None, 25, 12.430939226519337),
+        (-0.05, -0.055, -25, -12.430939226519337),
+        (0.05, 0.045, 25, 12.430939226519337),
+    ],
+)
 def test_coupon_rate_round_trip_preserves_metadata_and_accrual(
-    wire_format: str, rate: float | None, projected_rate: float | None
+    wire_format: str, rate: float | None, projected_rate: float | None, amount: int, expected: float
 ) -> None:
-    amount = -25 if rate is not None and rate < 0 else 25
     flow = CashFlow(
         dt.date(2025, 7, 1),
         Money(amount, "USD"),
         "fixed",
-        accrual_factor=181 / 360,
+        accrual_factor=0.5027777777777778,
         rate=rate,
     ).with_accrual(
         CashFlowAccrual(
@@ -183,4 +190,4 @@ def test_coupon_rate_round_trip_preserves_metadata_and_accrual(
     for value in (schedule, restored_schedule):
         accrued = accrued_interest_amount(value, dt.date(2025, 4, 1), AccrualConfig())
         assert str(accrued.currency) == "USD"
-        assert accrued.amount == pytest.approx(amount * 90 / 181)
+        assert accrued.amount == pytest.approx(expected, abs=1e-12)

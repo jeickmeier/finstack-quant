@@ -329,11 +329,11 @@ fn nested_function_calls() {
 
     // abs(x - 3) = [2, 1, 0, 1, 2]
     assert_eq!(result.len(), 5);
-    assert_eq!(result[0], 2f64.sqrt());
+    assert_eq!(result[0], std::f64::consts::SQRT_2);
     assert_eq!(result[1], 1.0);
     assert_eq!(result[2], 0.0);
     assert_eq!(result[3], 1.0);
-    assert_eq!(result[4], 2f64.sqrt());
+    assert_eq!(result[4], std::f64::consts::SQRT_2);
 }
 
 #[test]

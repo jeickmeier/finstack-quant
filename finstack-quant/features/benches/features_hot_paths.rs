@@ -302,6 +302,11 @@ fn bench_multi(c: &mut Criterion) {
             )
         });
     });
+    fixtures::check_residuals(
+        &panel,
+        &w63,
+        [(6200, -0.008362696740622198), (6300, 0.0137951633374099)],
+    );
     c.bench_function("rolling_regression_residual 100x252 w=63 k=3", |b| {
         b.iter(|| {
             black_box(

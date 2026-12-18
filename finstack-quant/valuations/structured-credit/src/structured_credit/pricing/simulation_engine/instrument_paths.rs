@@ -459,23 +459,13 @@ mod tests {
 
     /// Flat 3% OIS discounting, a flat 4% term index and its past fixings.
     fn market() -> MarketContext {
-        let discount = DiscountCurve::builder("USD-OIS")
-            .base_date(AS_OF)
-            .knots([
-                (0.0, 1.0),
-                (1.0, (-0.03_f64).exp()),
-                (10.0, (-0.30_f64).exp()),
-            ])
-            .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .expect("discount curve");
+        let discount =
+            DiscountCurve::flat("USD-OIS", AS_OF, 0.03, DayCount::Act365F).expect("discount curve");
         let forward = ForwardCurve::builder("USD-SOFR-3M")
             .base_date(AS_OF)
             .day_count(DayCount::Act360)
             .index_tenor(Tenor::quarterly())
-            .knots([(0.0, 1.0), (10.0, (-0.4_f64).exp())])
+            .knots([(0.0, 1.0), (10.0, 0.670_320_046_035_639_3)])
             .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
@@ -605,15 +595,6 @@ mod tests {
         simulate_prepared(&resolved, market, &prepared, &mut source, None).expect("path run")
     }
 
-    /// Cash paid to the notes above the collateral par.
-    fn carry(run: &SimulationRun) -> f64 {
-        run.tranches
-            .values()
-            .map(|t| t.total_interest.amount() + t.total_principal.amount())
-            .sum::<f64>()
-            - 1_000_000.0
-    }
-
     fn first_principal_date(run: &SimulationRun, id: &str) -> Date {
         run.tranches[id]
             .principal_flows
@@ -628,9 +609,10 @@ mod tests {
     #[test]
     fn falling_rate_path_earns_the_floor_on_floating_collateral() {
         let mut bond = Bond::example_floating().expect("floating bond");
-        if let CashflowSpec::Floating(spec) = &mut bond.cashflow_spec {
-            spec.rate_spec.all_in_floor_bp = Some(Decimal::from(300));
-        }
+        let CashflowSpec::Floating(spec) = &mut bond.cashflow_spec else {
+            panic!("expected a floating bond");
+        };
+        spec.rate_spec.all_in_floor_bp = Some(Decimal::from(300));
         let deal = pool_deal(
             vec![bond],
             CallExercisePolicy::Contractual,
@@ -638,20 +620,36 @@ mod tests {
         );
         let market = market();
 
-        let flat = carry(&run_with_shift(&deal, &market, 0.0));
-        let low = carry(&run_with_shift(&deal, &market, -0.03));
-        let high = carry(&run_with_shift(&deal, &market, 0.01));
-
-        // Twenty quarterly coupons: the first is already fixed at 5.5% on
-        // every path; the other nineteen pay 5.5% on the flat path and the
-        // 3.0% floor on the falling path (index 1% + 150bp = 2.5% < floor).
-        let expected_ratio = (5.5 + 19.0 * 3.0) / (20.0 * 5.5);
+        // Gross USD cash paid to both notes, including the USD 1m bullet.
+        let paid = |shift| {
+            let run = run_with_shift(&deal, &market, shift);
+            let flows: Vec<_> = run
+                .tranches
+                .values()
+                .flat_map(|t| t.cashflows.iter().copied())
+                .collect();
+            finstack_quant_cashflows::aggregation::aggregate_cashflows_checked(
+                &flows,
+                Currency::USD,
+            )
+            .expect("total distributions")
+            .amount()
+        };
+        let flat = paid(0.0);
+        let low = paid(-0.03);
+        let high = paid(0.01);
+        // Independent Act/360 estimates for 1,827 days. The first 91 days
+        // pay 5.5% on every path, then 5.5%, 3% or 6.5% respectively.
+        // Allow USD 2k for the continuous-to-simple quarterly quote basis.
+        assert!((flat - 1_279_125.0).abs() < 2_000.0, "flat path {flat}");
         assert!(
-            (low / flat - expected_ratio).abs() < 0.02,
-            "floored carry ratio {} vs expected {expected_ratio}",
-            low / flat
+            (low - 1_158_569.444_444).abs() < 2_000.0,
+            "floor path {low}"
         );
-        assert!(high > flat, "a rising path must raise the floating carry");
+        assert!(
+            (high - 1_327_347.222_222).abs() < 2_000.0,
+            "rising path {high}"
+        );
     }
 
     /// Under the refinancing-incentive rule an 8% callable bond is called at

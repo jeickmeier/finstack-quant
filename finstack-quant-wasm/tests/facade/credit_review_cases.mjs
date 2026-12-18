@@ -36,8 +36,11 @@ export function checkCreditReview({ econ, statements_analytics: financials, port
   equal('quarters', review.quarters.length, 4);
   equal('sample rows', sample.rows.length, 4);
   equal('March restatement', sample.exclusions[4], 'not_released');
+  // Page 4 management accounts available by February 15, before restatement.
+  const quarters = ['2025Q1', '2025Q2', '2025Q3', '2025Q4'];
+  const ebitda = [20_000_000, 24_000_000, 26_000_000, 30_000_000];
   for (const [i, quarter] of review.quarters.entries()) {
-    equal('quarter', quarter.period, `2025Q${i + 1}`);
+    equal('quarter', quarter.period, quarters[i]);
     equal('filing source', quarter.observation.source, sample.rows[i].id);
     equal('balance sheet', quarter.balance_gap, 0);
     equal('cash movement', quarter.cash_gap, 0);
@@ -47,7 +50,8 @@ export function checkCreditReview({ econ, statements_analytics: financials, port
       quarter.flags.some((flag) => flag.startsWith('check:cash_reconciliation:')),
       false
     );
-    close('quarterly EBITDA', quarter.reported_ebitda, sample.rows[i].values[1]);
+    close('quarterly EBITDA', quarter.reported_ebitda, ebitda[i]);
+    close('sample EBITDA', sample.rows[i].values[1], ebitda[i]);
   }
   const q4 = review.quarters[3];
   close('trailing EBITDA', q4.ttm.contractual_ebitda, 100_000_000);
@@ -70,30 +74,33 @@ export function checkCreditReview({ econ, statements_analytics: financials, port
   equal('Juniper selected', events.decisions[0].model, true);
 
   const risk = financials.creditDownside(data.credit_downside);
-  equal('obligor', risk.obligor_id, review.issuer);
-  equal('exposure date', risk.as_of, review.as_of);
-  close('base EBITDA', risk.base.periods[0].observation.ebitda, q4.ttm.contractual_ebitda);
+  equal('obligor', risk.obligor_id, 'Juniper Packaging');
+  equal('exposure date', risk.as_of, '2026-02-15');
+  close('base EBITDA', risk.base.periods[0].observation.ebitda, 100_000_000);
   close('base leverage', risk.base.periods[0].leverage, 4);
   close('downside leverage', risk.downside.periods[0].leverage, 5);
   equal('inclusive limit', risk.downside.periods[0].breach, false);
   equal('downside breach date', risk.downside.first_breach, null);
   equal('severe breach date', risk.severe.first_breach, '2026-03-31');
   close('exposure', risk.ead, 8_000_000);
-  close('base loss rate', risk.base.expected_loss / risk.ead, 0.01);
-  const stressedLoss = risk.ead - risk.severe.recovery.total_distributed;
-  close('severe loss rate', stressedLoss / risk.ead, 0.1);
+  // USD 8m exposure, 1% base expected loss and 90% severe recovery.
+  close('base expected loss', risk.base.expected_loss, 80_000);
+  close('severe distributions', risk.severe.recovery.total_distributed, 7_200_000);
 
   const book = data.credit_allocation;
   const trade = portfolio.creditAllocation(book);
-  equal('allocation date', trade.as_of, review.as_of);
-  close('opening expected loss', trade.before.expected_loss, risk.base.expected_loss);
-  close('opening stress loss', trade.before.stress_loss, stressedLoss);
+  equal('allocation date', trade.as_of, '2026-02-15');
+  close('opening expected loss', trade.before.expected_loss, 80_000);
+  close('opening stress loss', trade.before.stress_loss, 800_000);
   equal('selected facility', trade.position_id, 'B');
   equal('action', trade.action, 'buy');
   close('purchase', trade.amount, 1_500_000);
   close('net uplift', trade.incremental_return, 73_500);
-  close('reconciled uplift', trade.after.net_return - trade.before.net_return, 73_500);
-  close('stress limit', trade.after.stress_loss, book.limits.stress_limit);
+  // Opening cash earns USD 1.84m, facility A earns USD 560k net.
+  // Buying B adds USD 75k before the USD 1,500 transaction cost.
+  close('opening return', trade.before.net_return, 2_400_000);
+  close('closing return', trade.after.net_return, 2_473_500);
+  close('stress limit', trade.after.stress_loss, 950_000);
   const largerTicket = structuredClone(book);
   largerTicket.positions[1].minimum_ticket = 2_000_000;
   equal('alternative facility', portfolio.creditAllocation(largerTicket).position_id, 'C');

@@ -2,18 +2,15 @@ use super::*;
 use crate::api::schema::{
     CapFloorHullWhiteStepParams, HullWhiteStepParams, StudentTParams, SviSurfaceParams,
 };
-use crate::hull_white::{scheduled_cap_floor_implied_normal_vol, scheduled_cap_floor_price};
 use crate::quotes::CdsTrancheQuote;
 use crate::quotes::QuoteId;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::term_structures::{
     BaseCorrelationCurve, CreditIndexData, DiscountCurve, HazardCurve,
 };
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::types::{CurveId, UnderlyingId};
 use finstack_quant_models::correlation::CopulaSpec;
-use finstack_quant_models::rates::hull_white::HullWhiteParams;
 use finstack_quant_valuations_core::market::conventions::ids::{
     CdsConventionKey, CdsDocClause, SwaptionConventionId,
 };
@@ -26,19 +23,7 @@ fn build_flat_discount_curve(
     base_date: finstack_quant_core::dates::Date,
     curve_id: &str,
 ) -> DiscountCurve {
-    DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(DayCount::Act365F)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("flat discount curve should build")
+    DiscountCurve::flat(curve_id, base_date, rate, DayCount::Act365F).expect("flat discount curve")
 }
 
 fn build_student_t_market(
@@ -108,20 +93,6 @@ fn build_student_t_quote(upfront_fraction: f64) -> CdsTrancheQuote {
     }
 }
 
-fn cap_quote_vol(params: &StepParams, maturity: Date, strike: f64, sigma: f64) -> f64 {
-    let StepParams::CapFloorHullWhite(params) = params else {
-        unreachable!("cap quote helper requires cap calibration parameters");
-    };
-    let schedule = prepare_hw_cap_schedule(params, maturity).expect("contractual term schedule");
-    let model = HullWhiteParams::constant(params.fixed_kappa.expect("fixed kappa"), sigma)
-        .expect("fixture model");
-    let df = |time: f64| (-0.03 * time).exp();
-    let price = scheduled_cap_floor_price(&model, &df, &df, &schedule, strike, true)
-        .expect("contractual cap price");
-    scheduled_cap_floor_implied_normal_vol(price, &df, &df, &schedule, strike, true)
-        .expect("contractual normal cap quote")
-}
-
 #[test]
 fn student_t_step_calibrates_and_returns_scalar_output() {
     let base_date = Date::from_calendar_date(2025, Month::March, 20).expect("valid date");
@@ -132,7 +103,7 @@ fn student_t_step_calibrates_and_returns_scalar_output() {
         fit_id: "TRANCHE-1_STUDENT_T_DF".into(),
         tranche_instrument_id: "TRANCHE-1".to_string(),
         discount_curve_id: "USD-OIS".into(),
-        initial_df: 32.0,
+        initial_df: 20.0,
         df_bounds: (16.0, 48.0),
         correlation: 0.3,
     });
@@ -163,7 +134,7 @@ fn student_t_fixture_upfront_matches_default_pricer() {
     let mut curve_ids = finstack_quant_core::FxHashMap::default();
     curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
     curve_ids.insert("credit".to_string(), "CDX.NA.IG".to_string());
-    let build_context = crate::build::BuildCtx::new(base_date, 1.0 / (0.07 - 0.03), curve_ids);
+    let build_context = crate::build::BuildCtx::new(base_date, 25.0, curve_ids);
     let instrument = crate::build::cds_tranche::build_cds_tranche_instrument(
         &quote,
         &build_context,
@@ -178,30 +149,27 @@ fn student_t_fixture_upfront_matches_default_pricer() {
         settlement,
         Date::from_calendar_date(2025, Month::March, 25).expect("cash settlement date")
     );
-    let settlement_df = market
-        .get_discount("USD-OIS")
-        .expect("discount curve")
-        .df_between_dates(base_date, settlement)
-        .expect("cash settlement discount factor");
-    let mut without_upfront = tranche.clone();
-    without_upfront.upfront = None;
+    // Separate production build for the zero-upfront trade.
+    let without_upfront = crate::build::cds_tranche::build_cds_tranche_instrument(
+        &build_student_t_quote(0.),
+        &build_context,
+        &crate::build::cds_tranche::CdsTrancheBuildOverrides::for_regime(
+            finstack_quant_valuations_credit::CdsDateRegime::Standard,
+        ),
+    )
+    .expect("running coupon only");
     let pricer =
         CdsTranchePricer::with_copula(CopulaSpec::student_t(32.0).expect("valid fixture df"))
             .expect("valid pricer");
     let live = pricer
         .price_tranche(&without_upfront, &market, base_date)
         .expect("premium/protection leg PV")
-        .amount()
-        / (tranche.notional.amount() * settlement_df);
-    assert!(
-        (live - STUDENT_T_FIXTURE_UPFRONT_FRACTION).abs() < 1e-10,
-        "update STUDENT_T_FIXTURE_UPFRONT_FRACTION to {live:.12}"
-    );
+        .amount();
+    assert!((live - 0.195485263849777).abs() < 1e-10);
     let full_trade_residual = pricer
         .price_tranche(&tranche, &market, base_date)
         .expect("complete settled quote")
-        .amount()
-        / tranche.notional.amount();
+        .amount();
     assert!(full_trade_residual.abs() < 1e-10);
 }
 
@@ -406,8 +374,10 @@ fn cap_floor_hull_white_step_publishes_one_scalar_model() {
         volatility_mode: HullWhiteVolatilityMode::Scalar,
     });
 
-    let maturity = Date::from_calendar_date(2030, Month::January, 1).expect("expiry");
-    let vol = cap_quote_vol(&params, maturity, 0.0365, 0.0095);
+    // Independent USD SOFR quarterly strip. QuantLib SOFR/Federal Reserve
+    // dates, ACT/360 index, 3% continuous flat DF, Gaussian bond options
+    // at kappa 0.0342 and sigma 0.0095, inverted to a flat normal quote.
+    let vol = 0.008944867141281006;
     let quotes = vec![MarketQuote::Vol(VolQuote::CapFloorVol {
         id: QuoteId::new("USD-CAP-VOL-20300101-0.0365"),
         expiry: Date::from_calendar_date(2030, Month::January, 1).expect("expiry"),
@@ -434,7 +404,7 @@ fn cap_floor_hull_white_step_publishes_one_scalar_model() {
     let CapFloorHullWhiteVolatility::Scalar(sigma) = model.volatility else {
         unreachable!("expected constant sigma");
     };
-    assert!((sigma - 0.0095).abs() < 1e-9);
+    assert!((sigma - 0.0095).abs() < 1e-9, "{sigma}");
 }
 
 #[test]
@@ -468,7 +438,7 @@ fn cap_floor_hull_white_preserves_modified_following_month_end_payment() {
         id: QuoteId::new("USD-CAP-EARLY-PAYMENT"),
         expiry: maturity,
         strike: 0.03,
-        vol: cap_quote_vol(&params, maturity, 0.03, 0.0095),
+        vol: 0.00931268918454457,
         quote_type: VolQuoteType::Normal,
         is_cap: true,
     })];
@@ -545,8 +515,10 @@ fn piecewise_cap_floor_hull_white_step_persists_sigma_schedule() {
         index_id: "USD-SOFR-3M".into(),
         volatility_mode: HullWhiteVolatilityMode::Piecewise,
     });
-    let maturity = Date::from_calendar_date(2030, Month::January, 1).expect("expiry");
-    let vol = cap_quote_vol(&params, maturity, 0.0365, 0.0095);
+    // Independent USD SOFR quarterly strip. QuantLib SOFR/Federal Reserve
+    // dates, ACT/360 index, 3% continuous flat DF, Gaussian bond options
+    // at kappa 0.0342 and sigma 0.0095, inverted to a flat normal quote.
+    let vol = 0.008944867141281006;
     let quotes = vec![MarketQuote::Vol(VolQuote::CapFloorVol {
         id: QuoteId::new("USD-CAP-VOL-20300101-0.0365"),
         expiry: Date::from_calendar_date(2030, Month::January, 1).expect("expiry"),
@@ -569,6 +541,10 @@ fn piecewise_cap_floor_hull_white_step_persists_sigma_schedule() {
         unreachable!("expected piecewise sigma");
     };
     assert_eq!(schedule.get_times(), &[0.0]);
+    assert!(
+        (schedule.get_values()[0] - 0.0095).abs() < 1e-9,
+        "{schedule:?}"
+    );
 }
 
 #[test]
@@ -576,13 +552,9 @@ fn svi_surface_step_builds_surface_from_option_vol_quotes() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
     let expiry_1 = Date::from_calendar_date(2025, Month::July, 1).expect("valid date");
     let expiry_2 = Date::from_calendar_date(2026, Month::January, 1).expect("valid date");
-    let time_day_count = DayCount::Act365F;
-    let t1 = time_day_count
-        .year_fraction(base_date, expiry_1, DayCountContext::default())
-        .expect("valid year fraction");
-    let t2 = time_day_count
-        .year_fraction(base_date, expiry_2, DayCountContext::default())
-        .expect("valid year fraction");
+    // ACT/365F, 181 and 365 calendar days from Jan 1.
+    let t1 = 0.4958904109589041;
+    let t2 = 1.0;
 
     let params = StepParams::SviSurface(SviSurfaceParams {
         expiry_extrapolation: crate::api::schema::FittedExpiryExtrapolation::Error,
@@ -594,8 +566,8 @@ fn svi_surface_step_builds_surface_from_option_vol_quotes() {
         discount_curve_id: Some("USD-OIS".into()),
         target_expiries: vec![t1, t2],
         target_strikes: vec![80.0, 90.0, 100.0, 110.0, 120.0],
-        spot_override: Some(100.0),
-        dividend_yield_override: Some(0.0),
+        spot_override: None,
+        dividend_yield_override: None,
     });
 
     let quotes = vec![
@@ -671,7 +643,7 @@ fn svi_surface_step_builds_surface_from_option_vol_quotes() {
         }),
     ];
 
-    let context = MarketContext::new()
+    let context = crate::test_support::spx_market()
         .insert(build_flat_discount_curve(0.03, base_date, "USD-OIS"))
         .expect("insert market curve");
 
@@ -685,7 +657,8 @@ fn svi_surface_step_builds_surface_from_option_vol_quotes() {
     assert_eq!(surface.grid_shape(), (2, 5));
     let atm_vol = finstack_quant_models::volatility::get_surface_vol(&surface, t1, 100.0)
         .expect("ATM point should exist");
-    assert!(atm_vol.is_finite(), "ATM SVI vol should be finite");
+    assert!(outcome.report.success);
+    assert!((atm_vol - 0.20).abs() <= 0.005);
     assert!(
         atm_vol > 0.0 && atm_vol < 1.0,
         "ATM SVI vol should be in a realistic range, got {atm_vol}"

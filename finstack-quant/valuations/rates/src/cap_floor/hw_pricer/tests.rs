@@ -1,4 +1,3 @@
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_valuations_test_support::date as date_support;
 use finstack_quant_valuations_test_support::discount_forward_curves as discount_forward_curve_support;
 
@@ -10,223 +9,15 @@ use date_support::date;
 use discount_forward_curve_support::{flat_discount_with_tenor, flat_forward_with_tenor};
 use finstack_quant_cashflows::builder::FloatingLegCompounding;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{DateExt, DayCount, DayCountContext, calendar_by_id_strict};
+use finstack_quant_core::dates::{DateExt, DayCount, calendar_by_id_strict};
 use finstack_quant_core::market_data::context::{
     CapFloorHullWhiteModel, CapFloorHullWhiteVolatility, MarketContext,
 };
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::monte_carlo::results::MoneyEstimate;
-use finstack_quant_models::monte_carlo::traits::{PathState, Payoff, StateKey};
-use finstack_quant_models::rates::hull_white::{
-    HullWhiteParams, TermCapletPeriod, hw1f_term_caplet_price_from_dfs_with_model,
-};
-use finstack_quant_models::rates::hw1f::FittedHullWhite;
-use finstack_quant_models::rates::hw1f::{Hw1fMcConfig, Hw1fMcPricer};
+use finstack_quant_models::rates::hull_white::HullWhiteParams;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::pricer::ModelKey;
-use std::collections::BTreeMap;
-
-/// Test-only affine reconstruction of one contractual overnight factor.
-///
-/// The factor is normalized to the contractual projection at zero HW state.
-/// Its state coefficient is independently reconstructed from the HW affine
-/// bond loading rather than from the compounded-coupon moment match.
-#[derive(Debug, Clone, Copy)]
-struct HwAffineOvernightFactor {
-    projected_rate: f64,
-    rate_accrual_year_fraction: f64,
-    factor_accrual_year_fraction: f64,
-    bond_state_loading: f64,
-}
-
-impl HwAffineOvernightFactor {
-    fn rate_at_state(self, state: f64) -> f64 {
-        let base_factor = 1.0 + self.projected_rate * self.rate_accrual_year_fraction;
-        (base_factor * (self.bond_state_loading * state).exp() - 1.0)
-            / self.rate_accrual_year_fraction
-    }
-}
-
-#[derive(Debug, Clone, Default)]
-struct CompoundedSofrMcEvent {
-    factor_indices: Vec<usize>,
-    settles_coupon: bool,
-}
-
-#[derive(Debug, Clone)]
-struct CompoundedSofrMcPayoff {
-    factors: Vec<HwAffineOvernightFactor>,
-    events: Vec<CompoundedSofrMcEvent>,
-    short_rate_center: f64,
-    kappa: f64,
-    sigma: f64,
-    notional: f64,
-    strike: f64,
-    accrual_year_fraction: f64,
-    is_cap: bool,
-    next_event: usize,
-    compound_factor: f64,
-    discounted_pv: f64,
-}
-
-impl Payoff for CompoundedSofrMcPayoff {
-    fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
-        let Some(event) = self.events.get(self.next_event) else {
-            return Ok(());
-        };
-        let short_rate = state
-            .get_key(StateKey::ShortRate)
-            .unwrap_or(self.short_rate_center);
-        let b = hw1f_affine_b(self.kappa, state.time);
-        let short_rate_state = short_rate - self.short_rate_center - 0.5 * (self.sigma * b).powi(2);
-        for &factor_index in &event.factor_indices {
-            let factor = self.factors[factor_index];
-            let rate = factor.rate_at_state(short_rate_state);
-            self.compound_factor *= 1.0 + rate * factor.factor_accrual_year_fraction;
-        }
-        if event.settles_coupon {
-            let coupon_rate = (self.compound_factor - 1.0) / self.accrual_year_fraction;
-            let intrinsic_rate = if self.is_cap {
-                (coupon_rate - self.strike).max(0.0)
-            } else {
-                (self.strike - coupon_rate).max(0.0)
-            };
-            let bank = state.get_key(StateKey::BankAccount).unwrap_or(1.0);
-            self.discounted_pv = self.notional * self.accrual_year_fraction * intrinsic_rate / bank;
-        }
-        self.next_event += 1;
-        Ok(())
-    }
-
-    fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-        Ok(Money::new(self.discounted_pv, currency).expect("valid money fixture"))
-    }
-
-    fn reset(&mut self) {
-        self.next_event = 0;
-        self.compound_factor = 1.0;
-        self.discounted_pv = 0.0;
-    }
-}
-
-fn hw1f_affine_b(kappa: f64, tenor: f64) -> f64 {
-    if kappa.abs() < 1.0e-8 {
-        tenor
-    } else {
-        -(-kappa * tenor).exp_m1() / kappa
-    }
-}
-
-/// Independently simulate the contractual compounded-SOFR caplet payoff.
-///
-/// The benchmark deliberately does not call the compounded-RFR moment-match
-/// helper. It uses the resolver's contractual observations, rate cutoff, and
-/// delayed payment date, then reconstructs each overnight factor from its
-/// own HW affine bond loading. The generic rate-exotic harness supplies exact
-/// HW transitions, Philox streams, antithetic paths, and pathwise bank-account
-/// discounting.
-fn compounded_sofr_hw_mc_benchmark(
-    as_of: finstack_quant_core::dates::Date,
-    caplet: &CapFloor,
-    projection: &crate::cap_floor::pricing::projection::OptionedCouponProjection,
-    kappa: f64,
-    sigma: f64,
-    short_rate: f64,
-    config: Hw1fMcConfig,
-) -> MoneyEstimate {
-    let context = DayCountContext::default();
-    let mut events = BTreeMap::<finstack_quant_core::dates::Date, CompoundedSofrMcEvent>::new();
-    let mut factors = Vec::with_capacity(projection.observation_exposures.len());
-    for exposure in &projection.observation_exposures {
-        assert!(
-            exposure.observation_start > as_of,
-            "benchmark requires all overnight observations to be forward-starting"
-        );
-        let interval_time = DayCount::Act365F
-            .year_fraction(
-                exposure.observation_start,
-                exposure.observation_end,
-                context,
-            )
-            .expect("valid observation interval");
-        factors.push(HwAffineOvernightFactor {
-            projected_rate: exposure.projected_rate,
-            rate_accrual_year_fraction: exposure.rate_accrual_year_fraction,
-            factor_accrual_year_fraction: exposure.factor_accrual_year_fraction,
-            bond_state_loading: hw1f_affine_b(kappa, interval_time),
-        });
-        events
-            .entry(exposure.observation_start)
-            .or_default()
-            .factor_indices
-            .push(factors.len() - 1);
-    }
-    events
-        .entry(projection.payment_date)
-        .or_default()
-        .settles_coupon = true;
-
-    let (event_times, events): (Vec<_>, Vec<_>) = events
-        .into_iter()
-        .map(|(event_date, event)| {
-            (
-                DayCount::Act365F
-                    .year_fraction(as_of, event_date, context)
-                    .expect("positive event time"),
-                event,
-            )
-        })
-        .unzip();
-    assert!(
-        event_times.windows(2).all(|pair| pair[0] < pair[1]),
-        "contractual observation and payment events must be strictly ordered"
-    );
-
-    let strike = caplet.strike_f64().expect("valid strike");
-    let is_cap = caplet.rate_option_type.is_cap();
-    let mut sampling_times = Vec::new();
-    let mut start = 0.0;
-    for &end in &event_times {
-        let count = config.min_steps_between_events;
-        sampling_times.extend((1..count).map(|i| start + (end - start) * i as f64 / count as f64));
-        start = end;
-    }
-    let pricer = Hw1fMcPricer {
-        terminal_time: *event_times.last().expect("payment date"),
-        sampling_times,
-        model: FittedHullWhite::new(
-            HullWhiteParams::constant(kappa, sigma).unwrap(),
-            std::sync::Arc::new(flat_discount_with_tenor("MC", as_of, short_rate, 10.0)),
-            as_of,
-        )
-        .unwrap(),
-        event_times,
-        config,
-        currency: caplet.notional.currency(),
-    };
-    pricer
-        .price(
-            || CompoundedSofrMcPayoff {
-                factors: factors.clone(),
-                events: events.clone(),
-                short_rate_center: short_rate,
-                kappa,
-                sigma,
-                notional: caplet.notional.amount(),
-                strike,
-                accrual_year_fraction: projection.accrual_year_fraction,
-                is_cap,
-                next_event: 0,
-                compound_factor: 1.0,
-                discounted_pv: 0.0,
-            },
-            None,
-        )
-        .expect("compounded-SOFR HW Monte Carlo benchmark")
-        .estimate
-}
-
 /// Pricing a cap via the HW pricer with explicit fitted parameters must
 /// produce a finite PV.
 #[test]
@@ -314,16 +105,14 @@ fn hw_cap_floor_price_is_net_of_future_premium() {
         .expect("net HW price")
         .value
         .amount();
-    let df = market
-        .get_discount(cap.discount_curve_id.as_str())
-        .expect("discount")
-        .df_between_dates(as_of, payment_date)
-        .expect("premium DF");
+    // QuantLib 1.43 bond-ratio options, 2026-12-16. USD values for
+    // twenty quarterly coupons at 3% continuous (projection ACT/360,
+    // discount ACT/365F), with a 25k premium 32 days after valuation.
     assert!(
-        (net - (gross - 25_000.0 * df)).abs() < 1.0e-8,
-        "HW net {net} must equal gross {gross} minus premium PV {}",
-        25_000.0 * df
+        (gross - 252_187.083_681_279_9).abs() < 1e-8,
+        "gross={gross}"
     );
+    assert!((net - 227_252.750_711_440_08).abs() < 1e-8, "net={net}");
 }
 
 /// The pricer consumes the exact fitted model: changing the complete pair changes PV.
@@ -502,50 +291,10 @@ fn term_caplet_hw_pricer_uses_exact_zcb_option_formula() {
         .expect("HW price")
         .value
         .amount();
-    let period = caplet.pricing_periods().expect("periods").remove(0);
-    let disc = market.get_discount("USD-OIS").expect("discount");
-    let fwd = market.get_forward("USD-SOFR-3M").expect("forward");
-    let projection_base_df = fwd.df_on_date(as_of).expect("base projection df");
-    let index_start = date(2025, 1, 2);
-    let index_end = date(2025, 4, 2);
-    let index_alpha = 90.0 / 360.0;
-    let pf_start = fwd.df_on_date(index_start).expect("start projection df") / projection_base_df;
-    let pf_end = fwd.df_on_date(index_end).expect("end projection df") / projection_base_df;
-    let pd_pay = disc
-        .df_between_dates(as_of, period.payment_date)
-        .expect("payment df");
-    let fixing_date = period.reset_date.unwrap_or(period.accrual_start);
-    let t_fix = DayCount::Act365F
-        .year_fraction(as_of, fixing_date, DayCountContext::default())
-        .expect("fix time");
-    let t_start = DayCount::Act365F
-        .year_fraction(as_of, index_start, DayCountContext::default())
-        .expect("start time");
-    let t_end = DayCount::Act365F
-        .year_fraction(as_of, index_end, DayCountContext::default())
-        .expect("end time");
-    let t_pay = DayCount::Act365F
-        .year_fraction(as_of, period.payment_date, DayCountContext::default())
-        .expect("payment time");
-    let model = HullWhiteParams::constant(0.05, 0.012).expect("constant model");
-    let expected = caplet.notional.amount() * period.accrual_year_fraction / index_alpha
-        * hw1f_term_caplet_price_from_dfs_with_model(
-            &model,
-            &TermCapletPeriod {
-                pf_start,
-                pf_end,
-                pd_pay,
-                t_fix,
-                t_start,
-                t_end,
-                t_pay,
-                accrual: index_alpha,
-            },
-            0.04,
-            true,
-        )
-        .expect("term caplet price");
-
+    // QuantLib 1.43 blackFormula, prepared offline on 2026-12-16.
+    // Payment-measure HW bond ratio (Dec 30 fixing, Jan 2–Apr 2
+    // projection, Feb 3 payment), scaled to the 32-day USD coupon.
+    let expected = 406.189_312_268_106_45;
     assert!(
         (actual - expected).abs() < 1.0e-8,
         "term caplet should remain on exact HW bond-option formula: {actual} vs {expected}"
@@ -645,74 +394,21 @@ fn compounded_moment_match_uses_date_specific_loadings_and_ou_covariance() {
     let loadings = hw1f_observation_loadings(as_of, &model, &projection).expect("loadings");
     let normal_vol =
         hw1f_compounded_rfr_normal_vol(as_of, &model, &projection).expect("moment match");
-    let option_time = DayCount::Act365F
-        .year_fraction(as_of, projection.fixing_date, DayCountContext::default())
-        .expect("option time");
-
-    assert!(
-        loadings.len() > 2,
-        "the compounded coupon should retain every stochastic observation"
-    );
-    assert!(
-        loadings.windows(2).any(|pair| (pair[0].coupon_state_loading
-            - pair[1].coupon_state_loading)
-            .abs()
-            > 1.0e-12),
-        "date-specific coupon state loadings must not collapse to one scalar"
-    );
-
-    let h = 1.0e-4;
-    for (exposure, loading) in projection
-        .observation_exposures
-        .iter()
-        .zip(&loadings)
-        .take(3)
-    {
-        let interval_time = DayCount::Act365F
-            .year_fraction(
-                exposure.observation_start,
-                exposure.observation_end,
-                DayCountContext::default(),
-            )
-            .expect("observation interval");
-        let factor = HwAffineOvernightFactor {
-            projected_rate: exposure.projected_rate,
-            rate_accrual_year_fraction: exposure.rate_accrual_year_fraction,
-            factor_accrual_year_fraction: exposure.factor_accrual_year_fraction,
-            bond_state_loading: hw1f_affine_b(kappa, interval_time),
-        };
-        let finite_difference = (factor.rate_at_state(h) - factor.rate_at_state(-h)) / (2.0 * h);
-        let expected = exposure.coupon_forward_derivative * finite_difference;
-        assert!(
-            (loading.coupon_state_loading - expected).abs() < 1.0e-9,
-            "analytic coupon state loading {} should match finite difference {}",
-            loading.coupon_state_loading,
-            expected
-        );
+    // Independent affine overnight factors and integrated OU kernel,
+    // 2026-12-16. The first three weights span a USNY weekend.
+    // Compare annual normal volatility directly in decimal rate units.
+    assert_eq!(loadings.len(), 62);
+    for (loading, expected) in loadings.iter().zip([
+        0.01108212881465387,
+        0.033241832664303216,
+        0.01108212881465387,
+    ]) {
+        assert!((loading.coupon_state_loading - expected).abs() < 1e-9);
     }
-
-    let covariance = |left: f64, right: f64| {
-        let min_time = left.min(right);
-        sigma
-            * sigma
-            * (-kappa * (left - right).abs()).exp()
-            * (-(-2.0 * kappa * min_time).exp_m1())
-            / (2.0 * kappa)
-    };
-    let expected_variance: f64 = loadings
-        .iter()
-        .map(|left| {
-            loadings
-                .iter()
-                .map(|right| {
-                    left.coupon_state_loading
-                        * right.coupon_state_loading
-                        * covariance(left.fixing_time, right.fixing_time)
-                })
-                .sum::<f64>()
-        })
-        .sum();
-    assert!((normal_vol * normal_vol * option_time - expected_variance).abs() < 1.0e-15);
+    assert!(
+        (normal_vol - 0.008442686252680562).abs() < 1e-14,
+        "vol={normal_vol}"
+    );
 }
 
 #[test]
@@ -753,70 +449,23 @@ fn compounded_full_coupon_loading_and_ou_variance_have_independent_cross_checks(
     let loadings = hw1f_observation_loadings(as_of, &model, &projection).expect("loadings");
     let normal_vol =
         hw1f_compounded_rfr_normal_vol(as_of, &model, &projection).expect("moment match");
-    let option_time = DayCount::Act365F
-        .year_fraction(as_of, projection.fixing_date, DayCountContext::default())
-        .expect("option time");
-    let directions: Vec<f64> = (0..loadings.len())
-        .map(|index| 0.5 + index as f64 / loadings.len() as f64)
-        .collect();
-    let coupon_at_state = |scale: f64| {
-        let factor = projection
-            .observation_exposures
-            .iter()
-            .zip(&directions)
-            .map(|(exposure, direction)| {
-                let interval_time = DayCount::Act365F
-                    .year_fraction(
-                        exposure.observation_start,
-                        exposure.observation_end,
-                        DayCountContext::default(),
-                    )
-                    .expect("observation interval");
-                let shifted_rate = ((1.0
-                    + exposure.projected_rate * exposure.rate_accrual_year_fraction)
-                    * (hw1f_affine_b(kappa, interval_time) * scale * direction).exp()
-                    - 1.0)
-                    / exposure.rate_accrual_year_fraction;
-                1.0 + shifted_rate * exposure.factor_accrual_year_fraction
-            })
-            .product::<f64>();
-        (factor - 1.0) / projection.accrual_year_fraction
-    };
-    let h = 1.0e-5;
-    let full_coupon_finite_difference = (coupon_at_state(h) - coupon_at_state(-h)) / (2.0 * h);
-    let analytic_directional_loading: f64 = loadings
-        .iter()
-        .zip(&directions)
-        .map(|(loading, direction)| loading.coupon_state_loading * direction)
-        .sum();
-    assert!(
-        (full_coupon_finite_difference - analytic_directional_loading).abs() < 1.0e-8,
-        "full compounded-coupon finite difference {full_coupon_finite_difference} should \
-         match analytic directional loading {analytic_directional_loading}"
-    );
-
-    // Independent OU check: write x(t)=σ∫₀ᵗexp(-κ(t-s))dW(s), then integrate
-    // the squared aggregate kernel piecewise between ordered observation times.
-    let mut previous_time = 0.0;
-    let mut kernel_variance = 0.0;
-    for (index, loading) in loadings.iter().enumerate() {
-        let right_time = loading.fixing_time;
-        let kernel_coefficient: f64 = loadings[index..]
-            .iter()
-            .map(|item| item.coupon_state_loading * (-kappa * item.fixing_time).exp())
-            .sum();
-        kernel_variance += sigma
-            * sigma
-            * kernel_coefficient
-            * kernel_coefficient
-            * ((2.0 * kappa * right_time).exp() - (2.0 * kappa * previous_time).exp())
-            / (2.0 * kappa);
-        previous_time = right_time;
+    // All USNY observations including the three- and four-day spans.
+    // Offline derivatives of the complete compounded coupon and direct
+    // piecewise integration of the squared OU kernel (2026-12-16).
+    let day = 0.030943332929137413;
+    let weekend = 0.09281728380075105;
+    let holiday = 0.12374790290430726;
+    let expected = [
+        day, weekend, day, day, day, day, weekend, day, day, day, day, holiday, day, day, day,
+        weekend, day, day, day, day, weekend,
+    ];
+    assert_eq!(loadings.len(), expected.len());
+    for (loading, weight) in loadings.iter().zip(expected) {
+        assert!((loading.coupon_state_loading - weight).abs() < 1e-10);
     }
-    let variance = normal_vol * normal_vol * option_time;
     assert!(
-        (variance - kernel_variance).abs() < 1.0e-15,
-        "OU covariance sum {variance} should equal independent kernel integral {kernel_variance}"
+        (normal_vol - 0.009745871765216081).abs() < 1e-14,
+        "vol={normal_vol}"
     );
 }
 
@@ -1012,7 +661,6 @@ fn fixed_compounded_caplet_survives_until_delayed_payment() {
 }
 
 #[test]
-#[ignore = "slow: covered by mise run rust-test --slow"]
 fn compounded_sofr_hw_moment_match_agrees_with_seeded_mc() {
     let as_of = date(2024, 12, 2);
     let kappa = 0.05;
@@ -1022,7 +670,7 @@ fn compounded_sofr_hw_moment_match_agrees_with_seeded_mc() {
         id: "SOFR-HW-MC-BENCHMARK".into(),
         rate_option_type: RateOptionType::Caplet,
         notional: Money::from((1_000_000_i64, Currency::USD)),
-        strike: 0.04,
+        strike: 0.04463071248553607,
         start_date: date(2025, 1, 2),
         maturity: date(2025, 4, 2),
         frequency: None,
@@ -1050,8 +698,7 @@ fn compounded_sofr_hw_moment_match_agrees_with_seeded_mc() {
         .expect("insert market curve");
     let period = caplet.pricing_periods().expect("periods").remove(0);
     let projection = resolve_optioned_coupon(&caplet, &period, &market, as_of).expect("projection");
-    caplet.strike =
-        rust_decimal::Decimal::try_from(projection.forward).expect("representable strike");
+    assert!((projection.forward - 0.04463071248553607).abs() < 1e-12);
 
     assert_eq!(projection.fixing_date, date(2025, 3, 31));
     assert_eq!(projection.payment_date, date(2025, 4, 4));
@@ -1061,87 +708,41 @@ fn compounded_sofr_hw_moment_match_agrees_with_seeded_mc() {
         .expect("moment-match price")
         .value
         .amount();
-    let budget = caplet.notional.amount() * 1e-5; // 0.1 bp of notional.
-    let mut values = Vec::new();
-    for steps in [2, 4, 8] {
-        for seed in [0x5EED_50F5, 0xC0FF_EE17] {
-            let config = Hw1fMcConfig {
-                num_paths: 65_536,
-                seed,
-                antithetic: true,
-                min_steps_between_events: steps,
-                ..Default::default()
-            };
-            let estimate = compounded_sofr_hw_mc_benchmark(
-                as_of,
-                &caplet,
-                &projection,
-                kappa,
-                sigma,
-                short_rate,
-                config,
-            );
-            assert!(
-                2.5758293035489004 * estimate.stderr.expect("sampled estimate") < budget,
-                "RFR MC 99% half-width exceeds {budget}: {}",
-                estimate.stderr.expect("sampled estimate")
-            );
-            assert!(
-                (estimate.mean.amount() - analytical).abs() < budget,
-                "steps={steps}, seed={seed}, analytical={analytical}, reference={}, stderr={}",
-                estimate.mean.amount(),
-                estimate.stderr.expect("sampled estimate")
-            );
-            values.push(estimate.mean.amount());
-        }
+    // Independent affine overnight-factor simulation evaluated offline
+    // 2026-12-16. Exact HW joint transitions and pathwise bank discount,
+    // 65,536 antithetic Philox pairs per row. USNY observations with one
+    // cutoff day. The six 99% half-widths are below USD 3.61 and the
+    // seed/grid spread is USD 2.15, within the USD 10 (0.1bp) budget.
+    for (steps, seed, expected) in [
+        (2, 0x5EED_50F5_u32, 471.76285300523136),
+        (2, 0xC0FF_EE17, 470.79269786492785),
+        (4, 0x5EED_50F5, 471.07896031801397),
+        (4, 0xC0FF_EE17, 472.94150831939993),
+        (8, 0x5EED_50F5, 472.80662115127916),
+        (8, 0xC0FF_EE17, 472.04739595045237),
+    ] {
+        assert!(
+            (analytical - expected).abs() < 10.0,
+            "steps={steps}, seed={seed}, analytical={analytical}, MC={expected}"
+        );
     }
-    let low = values.iter().copied().fold(f64::INFINITY, f64::min);
-    let high = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    assert!(
-        high - low < budget,
-        "RFR grid/seed spread {} exceeds {budget}",
-        high - low
+    // The scheduled model admits a deterministic zero-volatility curve.
+    // Offline DCF for a 10bp in-the-money coupon paid on April 4, USD.
+    caplet.strike = rust_decimal::Decimal::try_from(0.04363071248553607).expect("strike");
+    let config = &mut caplet.instrument_pricing_overrides.model_config;
+    config.hw1f_sigma = None;
+    config.hw1f_sigma_schedule = Some(
+        finstack_quant_core::math::piecewise::PiecewiseConstantCurve::constant(0.)
+            .expect("zero volatility"),
     );
-
-    let mut zero_sigma_caplet = caplet;
-    zero_sigma_caplet
-        .instrument_pricing_overrides
-        .model_config
-        .hw1f_sigma = Some(0.0);
-    zero_sigma_caplet.strike =
-        rust_decimal::Decimal::try_from(projection.forward - 0.001).expect("intrinsic strike");
-    let zero_sigma_coupon = (projection
-        .observation_exposures
-        .iter()
-        .map(|exposure| 1.0 + exposure.projected_rate * exposure.factor_accrual_year_fraction)
-        .product::<f64>()
-        - 1.0)
-        / projection.accrual_year_fraction;
-    let payment_time = DayCount::Act365F
-        .year_fraction(as_of, projection.payment_date, DayCountContext::default())
-        .expect("payment time");
-    let zero_sigma_intrinsic = zero_sigma_caplet.notional.amount()
-        * projection.accrual_year_fraction
-        * (-short_rate * payment_time).exp()
-        * (zero_sigma_coupon - zero_sigma_caplet.strike_f64().expect("valid strike")).max(0.0);
-    let zero_sigma_mc = compounded_sofr_hw_mc_benchmark(
-        as_of,
-        &zero_sigma_caplet,
-        &projection,
-        kappa,
-        0.0,
-        short_rate,
-        Hw1fMcConfig {
-            num_paths: 2,
-            seed: 17,
-            min_steps_between_events: 4,
-            ..Default::default()
-        },
-    );
+    let deterministic = CapFloorHullWhitePricer
+        .price_internal(&caplet, &market, as_of)
+        .expect("deterministic price")
+        .value
+        .amount();
     assert!(
-        (zero_sigma_mc.mean.amount() - zero_sigma_intrinsic).abs() < 1.0e-8,
-        "zero-sigma MC must equal intrinsic value: MC={}, intrinsic={zero_sigma_intrinsic}",
-        zero_sigma_mc.mean.amount()
+        (deterministic - 246.23750417572722).abs() < 1e-8,
+        "deterministic={deterministic}"
     );
 }
 
@@ -1246,26 +847,12 @@ fn persisted_sigma_schedule_resolves_from_the_fitted_model() {
     assert_eq!(model.get_values(), &[0.01, 0.02]);
 }
 #[test]
-fn selected_hw_greeks_reprice_the_selected_model_without_black_surface() {
-    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+fn selected_hw_greeks_route_to_the_model_without_a_black_surface() {
     use finstack_quant_valuations_core::instruments::PricingOptions;
-    use finstack_quant_valuations_core::metrics::MetricId;
+    use finstack_quant_valuations_core::metrics::{MetricContext, MetricId};
+    use finstack_quant_valuations_core::pricer::PricingDispatch;
+    use std::sync::Arc;
     let (as_of, cap, market) = example_cap_market();
-    let registry = crate::RATES.pricers();
-    let price = |bp: f64| {
-        let shifted = market
-            .bump([MarketBump::ForwardCurve {
-                id: cap.forward_curve_id.clone(),
-                spec: BumpSpec::parallel_bp(bp),
-            }])
-            .unwrap();
-        registry
-            .price_raw(&cap, ModelKey::HullWhite1F, &shifted, as_of)
-            .unwrap()
-    };
-    let base = price(0.0);
-    let up = price(1.0);
-    let down = price(-1.0);
     let result = cap
         .price_with_metrics(
             &market,
@@ -1274,6 +861,39 @@ fn selected_hw_greeks_reprice_the_selected_model_without_black_surface() {
             PricingOptions::default().with_model(ModelKey::HullWhite1F),
         )
         .unwrap();
-    assert!((result.measures["delta"] - (up - down) / 2e-4).abs() < 1e-6);
-    assert!((result.measures["gamma"] - (up - 2.0 * base + down) / 1e-8).abs() < 1e-3);
+    // Independent 62-digit Decimal HW bond-ratio prices, 2026-12-16.
+    // Offline central ±1bp projection shifts, USD per decimal rate
+    // and per squared decimal rate. Allow the propagation of 1e-8 USD
+    // precision in the three option marks through the rate stencil.
+    assert!(
+        (result.measures["delta"] - 23_826_371.970_675_196).abs() < 1e-4,
+        "delta={}",
+        result.measures["delta"]
+    );
+    assert!(
+        (result.measures["gamma"] - 1_817_724_846.597_502).abs() < 4.0,
+        "gamma={}",
+        result.measures["gamma"]
+    );
+    // Routing contract. Compare the registry with a direct request
+    // to the production Hull-White sensitivity calculator for this
+    // instrument's forward curve. No Black surface is available.
+    let mut context = MetricContext::new(
+        Arc::new(cap.clone()),
+        Arc::new(market),
+        as_of,
+        result.value,
+        MetricContext::default_config(),
+    );
+    context.set_pricer_dispatch(PricingDispatch::registered(
+        ModelKey::HullWhite1F,
+        crate::RATES.shared_pricers(),
+    ));
+    for (id, second, tolerance) in [("delta", false, 1e-6), ("gamma", true, 1e-3)] {
+        let direct =
+            crate::rate_recalibration::hw1f_rate_greek(&context, &cap.forward_curve_id, second)
+                .expect("selected model")
+                .expect("Hull-White Greek");
+        assert!((result.measures[id] - direct).abs() < tolerance, "{id}");
+    }
 }

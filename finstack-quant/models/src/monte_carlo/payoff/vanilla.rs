@@ -480,8 +480,8 @@ mod tests {
     use super::*;
     use crate::monte_carlo::traits::state_keys;
 
-    fn create_terminal_state(step: usize, spot: f64) -> PathState {
-        let mut state = PathState::new(step, step as f64 * 0.1);
+    fn create_terminal_state(step: usize, time: f64, spot: f64) -> PathState {
+        let mut state = PathState::new(step, time);
         state.set(state_keys::SPOT, spot);
         state
     }
@@ -491,7 +491,7 @@ mod tests {
         let mut call = European::new(OptionType::Call, 100.0, 1.0, 10);
 
         // Simulate path with terminal spot = 110
-        let mut state = create_terminal_state(10, 110.0);
+        let mut state = create_terminal_state(10, 1.0, 110.0);
         call.on_event(&mut state).expect("valid payoff event");
         assert_eq!(call.terminal_spot, Some(110.0));
 
@@ -508,7 +508,7 @@ mod tests {
         let mut call = European::new(OptionType::Call, 100.0, 1.0, 10);
 
         // Out of the money
-        let mut state = create_terminal_state(10, 90.0);
+        let mut state = create_terminal_state(10, 1.0, 90.0);
         call.on_event(&mut state).expect("valid payoff event");
 
         let value = call.value(Currency::USD).expect("valid payoff");
@@ -520,7 +520,7 @@ mod tests {
         let mut put = European::new(OptionType::Put, 100.0, 1.0, 10);
 
         // In the money
-        let mut state = create_terminal_state(10, 90.0);
+        let mut state = create_terminal_state(10, 1.0, 90.0);
         put.on_event(&mut state).expect("valid payoff event");
 
         let value = put.value(Currency::USD).expect("valid payoff");
@@ -532,7 +532,7 @@ mod tests {
         let mut digital = Digital::call(100.0, 50.0, 10);
 
         // Above strike
-        let mut state = create_terminal_state(10, 110.0);
+        let mut state = create_terminal_state(10, 1.0, 110.0);
         digital.on_event(&mut state).expect("valid payoff event");
 
         let value = digital.value(Currency::USD).expect("valid payoff");
@@ -540,7 +540,7 @@ mod tests {
 
         // Reset and test below strike
         digital.reset();
-        let mut state2 = create_terminal_state(10, 90.0);
+        let mut state2 = create_terminal_state(10, 1.0, 90.0);
         digital.on_event(&mut state2).expect("valid payoff event");
 
         let value2 = digital.value(Currency::USD).expect("valid payoff");
@@ -552,7 +552,7 @@ mod tests {
         let mut digital = Digital::put(100.0, 50.0, 10);
 
         // Below strike
-        let mut state = create_terminal_state(10, 90.0);
+        let mut state = create_terminal_state(10, 1.0, 90.0);
         digital.on_event(&mut state).expect("valid payoff event");
 
         let value = digital.value(Currency::USD).expect("valid payoff");
@@ -564,7 +564,7 @@ mod tests {
         let mut forward = Forward::long(100.0, 1.0, 10);
 
         // Spot above forward price
-        let mut state = create_terminal_state(10, 110.0);
+        let mut state = create_terminal_state(10, 1.0, 110.0);
         forward.on_event(&mut state).expect("valid payoff event");
 
         let value = forward.value(Currency::USD).expect("valid payoff");
@@ -576,7 +576,7 @@ mod tests {
         let mut forward = Forward::short(100.0, 1.0, 10);
 
         // Spot above forward price (loss for short)
-        let mut state = create_terminal_state(10, 110.0);
+        let mut state = create_terminal_state(10, 1.0, 110.0);
         forward.on_event(&mut state).expect("valid payoff event");
 
         let value = forward.value(Currency::USD).expect("valid payoff");
@@ -589,7 +589,9 @@ mod tests {
             assert!(payoff.value(Currency::USD).is_err());
             assert!(payoff.value_amount(Currency::USD).is_err());
             assert_eq!(payoff.snapshot(Currency::USD).unwrap(), None);
-            payoff.on_event(&mut create_terminal_state(1, 0.0)).unwrap();
+            payoff
+                .on_event(&mut create_terminal_state(1, 0.1, 0.0))
+                .unwrap();
             assert_eq!(payoff.snapshot(Currency::USD).unwrap(), Some(100.0));
             assert_eq!(payoff.value(Currency::USD).unwrap().amount(), 100.0);
             payoff.reset();
@@ -604,10 +606,12 @@ mod tests {
     fn test_notional_scaling() {
         let mut call = European::new(OptionType::Call, 100.0, 10.0, 10);
 
-        let mut state = create_terminal_state(10, 110.0);
+        let mut state = create_terminal_state(10, 1.0, 110.0);
         call.on_event(&mut state).expect("valid payoff event");
 
         let value = call.value(Currency::USD).expect("valid payoff");
-        assert_eq!(value.amount(), 100.0); // (110 - 100) * 10
+        assert_eq!(value.amount(), 100.0);
+        assert_eq!(call.value_amount(Currency::USD).unwrap(), 100.);
+        assert_eq!(call.snapshot(Currency::USD).unwrap(), Some(100.));
     }
 }

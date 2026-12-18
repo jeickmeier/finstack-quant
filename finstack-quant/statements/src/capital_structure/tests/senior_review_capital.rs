@@ -1,7 +1,7 @@
 //! Regression coverage for capital-structure review findings.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
-use crate::capital_structure::waterfall::execute_waterfall_same_period;
+use crate::capital_structure::waterfall::run_waterfall;
 use finstack_quant_cashflows::CashflowScheduleSource;
 use finstack_quant_cashflows::builder::CouponType;
 use finstack_quant_cashflows::builder::{AmortizationSpec, RateSpec};
@@ -61,12 +61,76 @@ fn declared_swap_kind_nets_negative_rates_and_zero_fixed_legs() {
         .expect("annual period")
         .into_periods()
         .remove(0);
-    for (side, fixed_rate, forward_rate) in [
-        (PayReceive::Receive, 0.01, -0.01),
-        (PayReceive::Pay, 0.01, -0.01),
-        (PayReceive::Receive, 0.0, -0.01),
-        (PayReceive::Pay, 0.0, -0.01),
-        (PayReceive::Pay, -0.02, 0.01),
+    // Independent Decimal worksheet, USD. A 100,000 swap has one
+    // semiannual 30/360 fixed payment and three Act/360 payments in 2025.
+    // The flat curve quotes a continuous rate r. The term fixings settle
+    // Jan 6, Apr 3 and Jul 3. Index tenors d are 91, 91, 92 days, versus
+    // coupon spans a of 90, 91, 92. Each floating payment before applying
+    // the holder sign is 100,000 × (exp(r d/360) - 1) × a/d.
+    // Allow 1e-9 USD for binary64 projection and aggregation noise.
+    let pay_negative = [249.68429384547045, 252.45856377708677, 255.2292903344904];
+    let receive_negative = [-249.68429384547045, -252.45856377708677, -255.2292903344904];
+    let receive_positive = [250.31623862640748, 253.09753016670092, 255.88237710967846];
+    for (
+        side,
+        fixed_rate,
+        forward_rate,
+        fixed,
+        floating,
+        expected_expense,
+        expected_income,
+        equity,
+    ) in [
+        (
+            PayReceive::Receive,
+            0.01,
+            -0.01,
+            500.,
+            pay_negative,
+            0.,
+            1257.3721479570477,
+            10000.,
+        ),
+        (
+            PayReceive::Pay,
+            0.01,
+            -0.01,
+            -500.,
+            receive_negative,
+            1257.3721479570477,
+            0.,
+            8742.627852042953,
+        ),
+        (
+            PayReceive::Receive,
+            0.,
+            -0.01,
+            0.,
+            pay_negative,
+            0.,
+            757.3721479570477,
+            10000.,
+        ),
+        (
+            PayReceive::Pay,
+            0.,
+            -0.01,
+            0.,
+            receive_negative,
+            757.3721479570477,
+            0.,
+            9242.627852042953,
+        ),
+        (
+            PayReceive::Pay,
+            -0.02,
+            0.01,
+            1000.,
+            receive_positive,
+            0.,
+            1759.296145902787,
+            10000.,
+        ),
     ] {
         let swap = crate::rates_support::usd_irs_swap(
             "IRS".into(),
@@ -81,39 +145,31 @@ fn declared_swap_kind_nets_negative_rates_and_zero_fixed_legs() {
         let raw = swap
             .raw_cashflow_schedule(&market, as_of)
             .expect("raw IRS schedule");
-        let net: f64 = raw
-            .get_flows()
-            .iter()
-            .filter(|flow| flow.get_date() >= period.start && flow.get_date() < period.end)
-            .filter(|flow| {
-                matches!(
-                    flow.get_kind(),
-                    CFKind::Fixed | CFKind::Stub | CFKind::Floating
-                )
-            })
-            .map(|flow| flow.get_amount().amount())
-            .sum();
-        assert!(net != 0.0, "fixture must produce a net payment or receipt");
-        if fixed_rate == 0.0 {
-            assert!(raw.get_flows().iter().any(|flow| matches!(
-                flow.get_kind(),
-                CFKind::Fixed | CFKind::Stub
-            ) && flow.get_amount().amount() == 0.0));
-        } else {
-            // These canonical schedules carry one sign throughout their life,
-            // so opposite-sign inference cannot recognize the instrument.
-            let positive = raw
+        for (kind, date, expected) in [
+            (CFKind::Floating, date!(2025 - 04 - 01), floating[0]),
+            (CFKind::Fixed, date!(2025 - 07 - 01), fixed),
+            (CFKind::Floating, date!(2025 - 07 - 01), floating[1]),
+            (CFKind::Floating, date!(2025 - 10 - 01), floating[2]),
+        ] {
+            let row = raw
                 .get_flows()
                 .iter()
-                .any(|flow| flow.get_amount().amount() > 0.0);
-            let negative = raw
-                .get_flows()
-                .iter()
-                .any(|flow| flow.get_amount().amount() < 0.0);
-            assert_ne!(positive, negative);
+                .find(|flow| flow.get_date() == date && flow.get_kind() == kind)
+                .expect("dated swap coupon");
+            let amount = row.get_amount().amount();
+            assert!(
+                (amount - expected).abs() < 1e-9,
+                "{date} {kind:?}: {amount} vs {expected}"
+            );
         }
-        let expected_expense = (-net).max(0.0);
-        let expected_income = net.max(0.0);
+        // The two legs have the same sign throughout this contract, so
+        // opposite-sign inference alone could not recognize the hedge.
+        if fixed_rate != 0.0 {
+            for row in raw.get_flows() {
+                assert_eq!(row.get_amount().amount().signum(), fixed.signum());
+            }
+        }
+
         let (flows, closing, funding) =
             calculate_period_flows(&swap, &period, swap.notional, &market, as_of, None)
                 .expect("declared IRS period flows");
@@ -204,12 +260,7 @@ fn declared_swap_kind_nets_negative_rates_and_zero_fixed_legs() {
             );
             if waterfall {
                 let cashflows = result.cs_cashflows.expect("capital structure");
-                assert!(
-                    (cashflows.equity_distribution[&period.id].amount()
-                        - (10_000.0 - expected_expense))
-                        .abs()
-                        < 1e-9
-                );
+                assert!((cashflows.equity_distribution[&period.id].amount() - equity).abs() < 1e-9);
             }
         }
     }
@@ -236,22 +287,28 @@ fn canonical_negative_debt_coupons_are_income() {
     let raw = instrument
         .raw_cashflow_schedule(&market, as_of)
         .expect("negative coupon schedule");
-    let net: f64 = raw
-        .get_flows()
-        .iter()
-        .filter(|flow| flow.get_date() >= period.start && flow.get_date() < period.end)
-        .filter(|flow| {
-            matches!(
-                flow.get_kind(),
-                CFKind::Fixed | CFKind::Stub | CFKind::Floating
-            )
-        })
-        .map(|flow| flow.get_amount().amount())
-        .sum();
-    assert!(
-        net < 0.0,
-        "negative debt coupon must survive canonical emission"
-    );
+    // Decimal worksheet on $100, with continuous -1% projected to
+    // 91, 91, 92 day term fixings and 90, 91, 92 day Act/360 accruals
+    // as in the signed swap. Negative borrower coupons are income.
+    for (date, coupon) in [
+        (date!(2025 - 04 - 01), -0.24968429384547045),
+        (date!(2025 - 07 - 01), -0.25245856377708675),
+        (date!(2025 - 10 - 01), -0.2552292903344904),
+    ] {
+        let row = raw
+            .get_flows()
+            .iter()
+            .find(|flow| {
+                flow.get_date() == date
+                    && matches!(flow.get_kind(), CFKind::Floating | CFKind::Stub)
+            })
+            .expect("dated coupon");
+        assert!(
+            (row.get_amount().amount() - coupon).abs() < 1e-9,
+            "{date}: {}",
+            row.get_amount().amount()
+        );
+    }
     let model = {
         let mut model_builder = ModelBuilder::new("negative-debt");
         model_builder.add_debt("DEBT", spec);
@@ -275,7 +332,7 @@ fn canonical_negative_debt_coupons_are_income() {
         )
         .expect("negative-rate debt evaluation");
     assert_eq!(result.get("expense", &period.id), Some(0.0));
-    assert!((result.get("income", &period.id).expect("income") + net).abs() < 1e-9);
+    assert!((result.get("income", &period.id).expect("income") - 0.7573721479570477).abs() < 1e-9);
 }
 
 #[test]
@@ -432,30 +489,11 @@ fn oid_loan(issue: Date, oid_bp: u32) -> TermLoan {
     loan
 }
 
-use crate::support::ScheduleInstrument;
-
 fn no_funding_schedule(
     initial: f64,
     issue: Date,
-) -> finstack_quant_core::Result<ScheduleInstrument> {
-    let flows = if initial > 0.0 {
-        vec![{
-            let cash = Money::new(initial, Currency::USD).expect("valid redemption principal");
-            CashFlowParams::new(
-                date!(2027 - 01 - 01),
-                None,
-                cash,
-                CFKind::Notional,
-                0.0,
-                None,
-            )
-            .with_principal(cash.checked_neg(), date!(2027 - 01 - 01))
-            .build()
-            .expect("valid cashflow")
-        }]
-    } else {
-        vec![]
-    };
+    flows: Vec<finstack_quant_core::cashflow::CashFlow>,
+) -> finstack_quant_core::Result<CashFlowSchedule> {
     CashFlowSchedule::from_flows(
         flows,
         Notional::par(initial, Currency::USD)?,
@@ -465,7 +503,6 @@ fn no_funding_schedule(
             ..Default::default()
         },
     )
-    .map(ScheduleInstrument::new)
 }
 
 fn empty_debt_context() -> (
@@ -477,11 +514,7 @@ fn empty_debt_context() -> (
     let period = PeriodId::quarter(2025, 1).expect("valid quarter");
     let mut context = EvaluationContext::new(
         period,
-        &finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            Vec::new(),
-        )
-        .expect("empty plan"),
+        &finstack_quant_core::dates::build_periods("2025Q1..2025Q4", None).expect("2025 quarters"),
         Arc::new([(NodeId::new("cash"), 0)].into_iter().collect()),
         Arc::new(IndexMap::new()),
     );
@@ -490,9 +523,16 @@ fn empty_debt_context() -> (
     state
         .opening_balances
         .insert("TL".into(), Money::from((100_i64, Currency::USD)));
-    let flows = [("TL".into(), CashflowBreakdown::with_currency(Currency::USD))]
-        .into_iter()
-        .collect();
+    state
+        .set_period_principal_flows(
+            "TL",
+            &crate::capital_structure::waterfall::q1_2025(),
+            Vec::new(),
+        )
+        .expect("no principal due");
+    let mut flow = CashflowBreakdown::with_currency(Currency::USD);
+    flow.debt_balance = Money::from((100_i64, Currency::USD));
+    let flows = IndexMap::from([("TL".to_string(), flow)]);
     (period, context, state, flows)
 }
 
@@ -610,15 +650,6 @@ fn plain_evaluate_generates_fixed_rate_capital_structure_cashflows() {
         serde_json::to_value(empty_market.cs_cashflows.as_ref().expect("cashflows"))
             .expect("serialize"),
     );
-    for period in [q1, q2] {
-        let interest = plain.get("interest", &period).expect("interest");
-        assert!(interest > 1.9 && interest < 2.1, "{period}: {interest}");
-        assert_eq!(
-            plain.get("interest", &period),
-            empty_market.get("interest", &period)
-        );
-    }
-
     // Prepared evaluation (sensitivity, goal seek) sees the same capital
     // structure as plain evaluation.
     let mut evaluator = Evaluator::new();
@@ -626,6 +657,13 @@ fn plain_evaluate_generates_fixed_rate_capital_structure_cashflows() {
     let prepared = evaluator
         .evaluate_prepared(&model, &plan)
         .expect("prepared evaluation");
+    // $100 at 8% on Act/360. Jan 1 and Apr 1 settle 92 and 90 days.
+    for route in [&plain, &empty_market, &prepared] {
+        for (period, target) in [(q1, 2.0444444444444443), (q2, 2.0)] {
+            let paid = route.get("interest", &period).expect("coupon");
+            assert!((paid - target).abs() < 1e-9, "{period}: {paid}");
+        }
+    }
     assert_eq!(
         serde_json::to_value(prepared.cs_cashflows.as_ref().expect("prepared cashflows"))
             .expect("serialize"),
@@ -773,13 +811,16 @@ fn oid_funding_preserves_loan_face_and_cash_at_boundaries() {
         .expect("valid periods")
         .into_periods();
     let market = MarketContext::new();
-    let zero = Money::from((0_i64, Currency::USD));
-    for issue in [
-        date!(2024 - 12 - 31),
-        date!(2025 - 01 - 01),
-        date!(2025 - 01 - 15),
+    // An explicit 100 draw enters at the issue date. Withholding
+    // 200bp leaves 98 cash, and full withholding leaves zero.
+    for (issue, opening_face, funding_face, proceeds) in [
+        (date!(2024 - 12 - 31), 100, 0, 0.),
+        (date!(2025 - 01 - 01), 0, 100, 98.),
+        (date!(2025 - 01 - 15), 0, 100, 98.),
     ] {
-        for oid_bp in [200, 10_000] {
+        for (oid_bp, expected_cash, expected_proceeds) in
+            [(200, -98.0, proceeds), (10_000, 0.0, 0.)]
+        {
             let loan = oid_loan(issue, oid_bp);
             let raw = loan
                 .raw_cashflow_schedule(&market, periods[0].start)
@@ -792,18 +833,14 @@ fn oid_funding_preserves_loan_face_and_cash_at_boundaries() {
                         .is_some_and(|delta| delta.amount() > 0.0)
                 })
                 .expect("DDTL draw preserves principal separately from cash");
-            let expected_cash = if oid_bp == 200 { -98.0 } else { 0.0 };
+
             assert_eq!(draw.get_amount().amount(), expected_cash);
             assert_eq!(
                 draw.get_principal_delta().expect("draw face").amount(),
                 100.0
             );
-            let opening = if issue < periods[0].start {
-                Money::from((100_i64, Currency::USD))
-            } else {
-                zero
-            };
-            let (_, closing, funding) = calculate_period_flows(
+            let opening = Money::from((i64::from(opening_face), Currency::USD));
+            let (flows, closing, funding) = calculate_period_flows(
                 &loan,
                 &periods[0],
                 opening,
@@ -813,9 +850,14 @@ fn oid_funding_preserves_loan_face_and_cash_at_boundaries() {
             )
             .expect("OID does not reduce principal funding");
             assert_eq!(closing.amount(), 100.0, "issue={issue}, oid_bp={oid_bp}");
+            assert_eq!(funding.amount(), f64::from(funding_face));
             assert_eq!(
-                funding.amount(),
-                if issue < periods[0].start { 0.0 } else { 100.0 }
+                flows.funding_principal.expect("principal").amount(),
+                f64::from(funding_face)
+            );
+            assert_eq!(
+                flows.funding_proceeds.expect("proceeds").amount(),
+                expected_proceeds
             );
             for waterfall in [false, true] {
                 let mut builder = {
@@ -874,117 +916,181 @@ fn oid_funding_preserves_custom_bond_face_with_separate_cash_dates() {
     let periods = build_periods("2025Q1..2025Q2", None)
         .expect("valid periods")
         .into_periods();
-    for issue in [
-        date!(2024 - 12 - 31),
-        date!(2025 - 01 - 01),
-        date!(2025 - 01 - 15),
+    // The same discounted proceeds settle in Q1 in all six cases.
+    // Opening face differs on Jan 1 for explicit versus implicit funding.
+    for (issue, settlement, initial_face, delta, opening, principal) in [
+        (
+            date!(2024 - 12 - 31),
+            date!(2025 - 01 - 01),
+            0.,
+            100.,
+            100,
+            0.,
+        ),
+        (
+            date!(2024 - 12 - 31),
+            date!(2025 - 01 - 01),
+            100.,
+            0.,
+            100,
+            0.,
+        ),
+        (
+            date!(2025 - 01 - 01),
+            date!(2025 - 01 - 02),
+            0.,
+            100.,
+            0,
+            100.,
+        ),
+        (
+            date!(2025 - 01 - 01),
+            date!(2025 - 01 - 02),
+            100.,
+            0.,
+            100,
+            0.,
+        ),
+        (
+            date!(2025 - 01 - 15),
+            date!(2025 - 01 - 16),
+            0.,
+            100.,
+            0,
+            100.,
+        ),
+        (
+            date!(2025 - 01 - 15),
+            date!(2025 - 01 - 16),
+            100.,
+            0.,
+            0,
+            100.,
+        ),
     ] {
-        for initial_face in [0.0, 100.0] {
-            let funding = CashFlowParams::new(
-                issue.next_day().expect("cash settlement date"),
-                None,
-                Money::from((-98_i64, Currency::USD)),
-                CFKind::Notional,
-                0.0,
-                None,
-            )
-            .with_principal(
-                Money::new(100.0 - initial_face, Currency::USD).expect("funded face"),
-                issue,
-            )
-            .build()
-            .expect("valid cashflow");
-            let schedule = CashFlowSchedule::from_flows(
-                vec![funding, {
-                    let cash = Money::from((100_i64, Currency::USD));
-                    CashFlowParams::new(
-                        date!(2027 - 01 - 01),
-                        None,
-                        cash,
-                        CFKind::Notional,
-                        0.0,
-                        None,
-                    )
-                    .with_principal(cash.checked_neg(), date!(2027 - 01 - 01))
-                    .build()
-                    .expect("valid cashflow")
-                }],
-                Notional::par(initial_face, Currency::USD).expect("initial face"),
-                DayCount::Act365F,
-                CashFlowMeta {
-                    issue_date: Some(issue),
+        let funding = CashFlowParams::new(
+            settlement,
+            None,
+            Money::from((-98_i64, Currency::USD)),
+            CFKind::Notional,
+            0.0,
+            None,
+        )
+        .with_principal(
+            Money::new(delta, Currency::USD).expect("funded face"),
+            issue,
+        )
+        .build()
+        .expect("valid cashflow");
+        let schedule = CashFlowSchedule::from_flows(
+            vec![funding, {
+                let cash = Money::from((100_i64, Currency::USD));
+                CashFlowParams::new(
+                    date!(2027 - 01 - 01),
+                    None,
+                    cash,
+                    CFKind::Notional,
+                    0.0,
+                    None,
+                )
+                .with_principal(
+                    Money::from((-100_i64, Currency::USD)),
+                    date!(2027 - 01 - 01),
+                )
+                .build()
+                .expect("valid cashflow")
+            }],
+            Notional::par(initial_face, Currency::USD).expect("initial face"),
+            DayCount::Act365F,
+            CashFlowMeta {
+                issue_date: Some(issue),
+                ..Default::default()
+            },
+        )
+        .expect("valid schedule fixture");
+        let bond = Bond::fixed(
+            InstrumentId::new("BOND"),
+            Money::from((100_i64, Currency::USD)),
+            Rate::from_decimal(0.0).expect("zero coupon"),
+            issue,
+            date!(2027 - 01 - 01),
+            StubKind::ShortFront,
+            CurveId::new("USD-OIS"),
+        )
+        .expect("valid bond")
+        .with_custom_cashflows(schedule);
+        let raw = bond
+            .raw_cashflow_schedule(&market, periods[0].start)
+            .expect("custom discounted issuance");
+        assert_eq!(raw.get_flows()[0].get_amount().amount(), -98.0);
+        assert_eq!(raw.get_flows()[0].get_date(), settlement);
+        let (flows, closing, funding) = calculate_period_flows(
+            &bond,
+            &periods[0],
+            Money::from((i64::from(opening), Currency::USD)),
+            &market,
+            periods[0].start,
+            None,
+        )
+        .expect("bond issuance");
+        assert_eq!(closing.amount(), 100.0);
+        assert_eq!(funding.amount(), principal);
+        assert_eq!(
+            flows.funding_principal.expect("principal").amount(),
+            principal
+        );
+        assert_eq!(flows.funding_proceeds.expect("proceeds").amount(), 98.0);
+        for waterfall in [false, true] {
+            let mut builder = {
+                let mut model_builder = ModelBuilder::new("custom OID bond");
+                model_builder.add_debt("BOND", FinancialStatementInstrument::Bond(bond.clone()));
+                model_builder
+            };
+            if waterfall {
+                builder.waterfall(WaterfallSpec {
+                    priority_of_payments: vec![
+                        PaymentPriority::Fees,
+                        PaymentPriority::Interest,
+                        PaymentPriority::Amortization,
+                        PaymentPriority::Equity,
+                    ],
                     ..Default::default()
-                },
-            )
-            .expect("valid schedule fixture");
-            let bond = Bond::fixed(
-                InstrumentId::new("BOND"),
-                Money::from((100_i64, Currency::USD)),
-                Rate::from_decimal(0.0).expect("zero coupon"),
-                issue,
-                date!(2027 - 01 - 01),
-                StubKind::ShortFront,
-                CurveId::new("USD-OIS"),
-            )
-            .expect("valid bond")
-            .with_custom_cashflows(schedule);
-            let raw = bond
-                .raw_cashflow_schedule(&market, periods[0].start)
-                .expect("custom discounted issuance");
-            assert_eq!(raw.get_flows()[0].get_amount().amount(), -98.0);
-            for waterfall in [false, true] {
-                let mut builder = {
-                    let mut model_builder = ModelBuilder::new("custom OID bond");
-                    model_builder
-                        .add_debt("BOND", FinancialStatementInstrument::Bond(bond.clone()));
-                    model_builder
-                };
+                });
+            }
+            let model = {
+                let mut model_builder_1 = builder;
+                model_builder_1
+                    .periods("2025Q1..2025Q2", None)
+                    .expect("valid periods");
+                model_builder_1.value(
+                    "cash",
+                    &[
+                        (periods[0].id, AmountOrScalar::scalar(10.0)),
+                        (periods[1].id, AmountOrScalar::scalar(10.0)),
+                    ],
+                );
+                model_builder_1
+                    .compute("balance", "cs.debt_balance.BOND")
+                    .expect("balance formula");
+                model_builder_1.build().expect("valid custom bond model")
+            };
+            let result = Evaluator::new()
+                .evaluate_with_market(
+                    &model,
+                    &market,
+                    periods[0].start,
+                    crate::evaluator::ObservationCutoff::FullSnapshot,
+                )
+                .expect("custom bond evaluation");
+            for period in &periods {
+                assert_eq!(
+                    result.get("balance", &period.id),
+                    Some(100.0),
+                    "issue={issue}, initial_face={initial_face}, waterfall={waterfall}"
+                );
                 if waterfall {
-                    builder.waterfall(WaterfallSpec {
-                        priority_of_payments: vec![
-                            PaymentPriority::Fees,
-                            PaymentPriority::Interest,
-                            PaymentPriority::Amortization,
-                            PaymentPriority::Equity,
-                        ],
-                        ..Default::default()
-                    });
-                }
-                let model = {
-                    let mut model_builder_1 = builder;
-                    model_builder_1
-                        .periods("2025Q1..2025Q2", None)
-                        .expect("valid periods");
-                    model_builder_1.value(
-                        "cash",
-                        &[
-                            (periods[0].id, AmountOrScalar::scalar(10.0)),
-                            (periods[1].id, AmountOrScalar::scalar(10.0)),
-                        ],
-                    );
-                    model_builder_1
-                        .compute("balance", "cs.debt_balance.BOND")
-                        .expect("balance formula");
-                    model_builder_1.build().expect("valid custom bond model")
-                };
-                let result = Evaluator::new()
-                    .evaluate_with_market(
-                        &model,
-                        &market,
-                        periods[0].start,
-                        crate::evaluator::ObservationCutoff::FullSnapshot,
-                    )
-                    .expect("custom bond evaluation");
-                for period in &periods {
-                    assert_eq!(
-                        result.get("balance", &period.id),
-                        Some(100.0),
-                        "issue={issue}, initial_face={initial_face}, waterfall={waterfall}"
-                    );
-                    if waterfall {
-                        let cashflows = result.cs_cashflows.as_ref().expect("debt cashflows");
-                        assert_eq!(cashflows.equity_distribution[&period.id].amount(), 10.0);
-                    }
+                    let cashflows = result.cs_cashflows.as_ref().expect("debt cashflows");
+                    assert_eq!(cashflows.equity_distribution[&period.id].amount(), 10.0);
                 }
             }
         }
@@ -998,18 +1104,56 @@ fn schedule_without_funding_books_issuance_once_and_does_not_resurrect_paid_debt
         .into_periods();
     let market = MarketContext::new();
     let zero = Money::from((0_i64, Currency::USD));
-    for issue in [
-        date!(2024 - 01 - 01),
-        date!(2025 - 01 - 01),
-        date!(2025 - 01 - 15),
+    for (issue, opening_face, funding_face) in [
+        (date!(2024 - 01 - 01), 100, 0.),
+        (date!(2025 - 01 - 01), 100, 0.),
+        (date!(2025 - 01 - 15), 0, 100.),
     ] {
-        let instrument = no_funding_schedule(100.0, issue).expect("valid principal schedule");
+        let redemption = CashFlowParams::new(
+            date!(2027 - 01 - 01),
+            None,
+            Money::from((100_i64, Currency::USD)),
+            CFKind::Notional,
+            0.,
+            None,
+        )
+        .with_principal(
+            Money::from((-100_i64, Currency::USD)),
+            date!(2027 - 01 - 01),
+        )
+        .build()
+        .expect("redemption");
+        let schedule =
+            no_funding_schedule(100.0, issue, vec![redemption]).expect("valid principal schedule");
+        let instrument = Bond::fixed(
+            InstrumentId::new("TL"),
+            Money::from((100_i64, Currency::USD)),
+            Rate::from_decimal(0.).expect("zero coupon"),
+            issue,
+            date!(2027 - 01 - 01),
+            StubKind::ShortFront,
+            CurveId::new("USD-OIS"),
+        )
+        .expect("bond")
+        .with_custom_cashflows(schedule);
+        let capital = crate::support::bond_flows(
+            [("TL", instrument.clone())],
+            "2025Q1..2025Q2",
+            periods[0].start,
+        );
+        let first = &capital.by_instrument["TL"][&periods[0].id];
+        assert_eq!(first.debt_balance.amount(), 100.0);
+        assert_eq!(
+            first.funding_principal.expect("funding").amount(),
+            funding_face
+        );
+        assert_eq!(first.funding_proceeds, Some(zero));
+        assert_eq!(
+            capital.by_instrument["TL"][&periods[1].id].funding_principal,
+            Some(zero)
+        );
         for waterfall in [false, true] {
-            let opening = if issue <= periods[0].start {
-                Money::from((100_i64, Currency::USD))
-            } else {
-                zero
-            };
+            let opening = Money::from((i64::from(opening_face), Currency::USD));
             let (flows, closing, funding) = calculate_period_flows(
                 &instrument,
                 &periods[0],
@@ -1020,13 +1164,13 @@ fn schedule_without_funding_books_issuance_once_and_does_not_resurrect_paid_debt
             )
             .expect("issuance flows");
             assert_eq!(closing.amount(), 100.0);
-            assert_eq!(
-                funding.amount(),
-                if issue > periods[0].start { 100.0 } else { 0.0 }
-            );
+            assert_eq!(funding.amount(), funding_face);
             // The breakdown reports the principal funding established, apart
             // from its cash: this schedule has no funding leg, so no proceeds.
-            assert_eq!(flows.funding_principal, Some(funding));
+            assert_eq!(
+                flows.funding_principal.expect("principal").amount(),
+                funding_face
+            );
             assert_eq!(flows.funding_proceeds, Some(zero));
             if waterfall {
                 let (_, context, mut state, _) = empty_debt_context();
@@ -1035,7 +1179,7 @@ fn schedule_without_funding_books_issuance_once_and_does_not_resurrect_paid_debt
                 state
                     .set_period_principal_flows("TL", &periods[0], Vec::new())
                     .expect("no principal due");
-                let result = execute_waterfall_same_period(
+                let result = run_waterfall(
                     &context,
                     &WaterfallSpec::default(),
                     &mut state,
@@ -1073,21 +1217,43 @@ fn implicit_issuance_rejects_negative_principal_and_keeps_zero_at_zero() {
     let market = MarketContext::new();
     let zero = Money::from((0_i64, Currency::USD));
     assert!(
-        no_funding_schedule(-100.0, date!(2025 - 01 - 15)).is_err_and(|error| error
+        no_funding_schedule(-100.0, date!(2025 - 01 - 15), vec![]).is_err_and(|error| error
             .to_string()
             .contains("initial notional must be non-negative"))
     );
+    let instrument =
+        no_funding_schedule(0.0, date!(2025 - 01 - 15), vec![]).expect("zero principal");
     let (_, closing, funding) = calculate_period_flows(
-        &no_funding_schedule(0.0, date!(2025 - 01 - 15)).expect("valid zero principal"),
+        &Bond::example().expect("valid bond"),
         &period,
         zero,
         &market,
         period.start,
-        None,
+        Some(crate::capital_structure::SuppliedSchedule::holder(
+            &instrument,
+        )),
     )
     .expect("zero principal");
     assert_eq!(closing.amount(), 0.0);
     assert_eq!(funding.amount(), 0.0);
+}
+
+// USD 100 at 8% Act/360. Each of 90, 91 and 92 days accrues
+// on the prior capitalized face. Use a sub-cent binary64 tolerance.
+fn check_pik_schedule(schedule: &CashFlowSchedule) {
+    for (date, amount) in [
+        (date!(2025 - 04 - 01), 2.0),
+        (date!(2025 - 07 - 01), 2.062666666666667),
+        (date!(2025 - 10 - 01), 2.1275034074074077),
+    ] {
+        let pik = schedule
+            .get_flows()
+            .iter()
+            .find(|row| row.get_kind() == CFKind::Pik && row.get_date() == date)
+            .expect("capitalization");
+        let delta = pik.get_principal_delta().expect("PIK delta");
+        assert!((delta.amount() - amount).abs() < 1e-9, "{date}: {delta}");
+    }
 }
 
 #[test]
@@ -1101,15 +1267,8 @@ fn newly_funded_loan_preserves_contractual_pik_in_its_first_period() {
     let schedule = loan
         .raw_cashflow_schedule(&market, issue)
         .expect("valid PIK schedule");
-    let expected = schedule
-        .outstanding_by_date()
-        .expect("valid outstanding path")
-        .into_iter()
-        .rfind(|(date, _)| *date <= date!(2025 - 12 - 31))
-        .expect("funded loan has an outstanding snapshot")
-        .1
-        .amount();
-    assert!(expected > 100.0, "in-period PIK must capitalize");
+    check_pik_schedule(&schedule);
+    let expected = 106.19017007407408;
     for waterfall in [false, true] {
         let mut builder = {
             let mut model_builder = ModelBuilder::new("PIK issuance");
@@ -1161,19 +1320,9 @@ fn contractual_pik_is_redeemed_at_maturity_and_capitalized_once() {
     let schedule = loan
         .raw_cashflow_schedule(&market, issue)
         .expect("PIK maturity schedule");
-    let expected_pik: f64 = schedule
-        .get_flows()
-        .iter()
-        .filter(|flow| flow.get_kind() == CFKind::Pik)
-        .map(|flow| {
-            flow.get_principal_delta()
-                .expect("PIK delta")
-                .amount()
-                .abs()
-        })
-        .sum();
-    let expected_principal = 100.0 + expected_pik;
-    assert!(expected_pik > 0.0);
+    check_pik_schedule(&schedule);
+    let expected_pik = 6.190170074074074;
+    let expected_principal = 106.19017007407408;
     for waterfall in [false, true] {
         let mut builder = {
             let mut model_builder = ModelBuilder::new("PIK maturity");
@@ -1326,7 +1475,7 @@ fn named_prepayment_without_its_priority_is_rejected_before_state_changes() {
                 .to_string()
                 .contains(node_name)
         );
-        let error = execute_waterfall_same_period(&context, &spec, &mut state, &flows)
+        let error = run_waterfall(&context, &spec, &mut state, &flows)
             .expect_err("invalid waterfall must not allocate principal");
         assert!(error.to_string().contains(node_name));
         assert_eq!(state.opening_balances["TL"].amount(), 100.0);
@@ -1356,14 +1505,14 @@ fn named_prepayment_priorities_consume_the_shared_cash_pool() {
         }),
         ..Default::default()
     };
-    let result = execute_waterfall_same_period(&context, &spec, &mut state, &flows)
+    let result = run_waterfall(&context, &spec, &mut state, &flows)
         .expect("configured priorities cap their payments");
     let debt = &result.flows["TL"];
     let equity = result.equity_distribution.expect("waterfall residual");
     assert_eq!(debt.principal_payment.amount(), 10.0);
     assert_eq!(debt.debt_balance.amount(), 90.0);
     assert_eq!(equity.amount(), 0.0);
-    assert_eq!(debt.principal_payment.amount() + equity.amount(), 10.0);
+    assert_eq!(result.available_cash.expect("available").amount(), 10.0);
 }
 
 #[test]
@@ -1418,14 +1567,14 @@ fn ecf_sweep_priority_pays_the_sized_sweep_and_preserves_cash() {
         ecf_sweep: Some(ecf_sweep()),
         ..Default::default()
     };
-    let result = execute_waterfall_same_period(&context, &spec, &mut state, &flows)
+    let result = run_waterfall(&context, &spec, &mut state, &flows)
         .expect("positive ECF has its Sweep priority");
     let debt = &result.flows["TL"];
     let equity = result.equity_distribution.expect("waterfall residual");
     assert_eq!(debt.principal_payment.amount(), 5.0);
     assert_eq!(debt.debt_balance.amount(), 95.0);
     assert_eq!(equity.amount(), 5.0);
-    assert_eq!(debt.principal_payment.amount() + equity.amount(), 10.0);
+    assert_eq!(result.available_cash.expect("available").amount(), 10.0);
 }
 
 /// PIK that capitalizes inside the quarter but settles after it raises a
@@ -1463,27 +1612,39 @@ fn newly_funded_balance_capitalizes_pik_on_its_effective_date() {
                 0.0,
                 None,
             )
-            .with_principal(cash.checked_neg(), date!(2027 - 01 - 01))
+            .with_principal(
+                Money::from((-105_i64, Currency::USD)),
+                date!(2027 - 01 - 01),
+            )
             .build()
             .expect("valid cashflow")
         },
     ];
-    let instrument = ScheduleInstrument::new(
-        CashFlowSchedule::from_flows(
-            flows,
-            Notional::par(100.0, Currency::USD).expect("valid decimal principal"),
-            DayCount::Act365F,
-            CashFlowMeta {
-                issue_date: Some(issue),
-                ..Default::default()
-            },
-        )
-        .expect("valid schedule fixture"),
-    );
+    let instrument = CashFlowSchedule::from_flows(
+        flows,
+        Notional::par(100.0, Currency::USD).expect("valid decimal principal"),
+        DayCount::Act365F,
+        CashFlowMeta {
+            issue_date: Some(issue),
+            ..Default::default()
+        },
+    )
+    .expect("valid schedule fixture");
     let market = MarketContext::new();
+    let bond = Bond::fixed(
+        InstrumentId::new("PIK"),
+        Money::from((100_i64, Currency::USD)),
+        Rate::from_decimal(0.05).expect("coupon"),
+        issue,
+        date!(2027 - 01 - 01),
+        StubKind::ShortFront,
+        CurveId::new("USD-OIS"),
+    )
+    .expect("bond")
+    .with_custom_cashflows(instrument);
     let close = |opening: i64| {
         calculate_period_flows(
-            &instrument,
+            &bond,
             &periods[0],
             Money::from((opening, Currency::USD)),
             &market,

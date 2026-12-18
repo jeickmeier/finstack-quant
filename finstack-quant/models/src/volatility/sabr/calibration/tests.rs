@@ -1,9 +1,10 @@
+//! Calibration quotes are independent 65-digit Decimal Hagan expansions
+//! (geometric-mean z with the additive B.70a limit for normal beta zero).
+//! Fit checks compare directly with quoted annual volatilities.
 use super::super::parameters::SabrParameters;
 use super::calibrator::{SabrCalibrationOutcome, SabrCalibrator};
-use super::fit::initial_alpha_guess;
 use super::multi_start::{
-    compute_sabr_jacobian, deterministic_sabr_starts, run_deterministic_sabr_starts,
-    sabr_termination_is_acceptable, unconstrained_to_bounded,
+    compute_sabr_jacobian, sabr_termination_is_acceptable, select_sabr_start,
 };
 use finstack_quant_core::Error;
 use finstack_quant_core::market_data::surfaces::VolQuoteType;
@@ -30,37 +31,16 @@ fn sabr_requires_distinct_optimizer_coordinates_after_displacement() {
 
 #[test]
 fn test_sabr_atm_pinning_interpolates_when_grid_lacks_forward() {
-    let true_params = SabrParameters::new(0.20, 0.5, 0.30, -0.25).expect("valid params");
-
-    let forward = 100.0_f64;
-    let expiry = 1.0_f64;
-
-    // Strike grid deliberately OMITS the forward (100). The inner strikes 98
-    // and 102 bracket F tightly; the nearest quote (98 or 102) is still
-    // off-ATM, which is what the old nearest-strike pin would have used.
-    let strikes = vec![90.0, 98.0, 102.0, 110.0];
-    let market_vols: Vec<f64> = strikes
-        .iter()
-        .map(|&k| {
-            true_params
-                .implied_vol(forward, k, expiry, VolQuoteType::BlackLognormal)
-                .expect("synthetic vol should compute")
-        })
-        .collect();
-
-    let true_atm = true_params
-        .implied_vol(forward, forward, expiry, VolQuoteType::BlackLognormal)
-        .expect("true ATM vol should compute");
-
-    // The nearest-strike quote (K=98) — what the OLD `find_atm_vol` would pin
-    // to. Assert it is measurably off the true ATM so the test is meaningful.
-    let nearest_vol = market_vols[1]; // K = 98
-    let nearest_err = (nearest_vol - true_atm).abs();
-    assert!(
-        nearest_err > 5e-4,
-        "test setup: nearest-strike quote {nearest_vol} must be off true ATM {true_atm}"
-    );
-
+    let forward = 100.0;
+    let expiry = 1.0;
+    let strikes = [90.0, 98.0, 102.0, 110.0];
+    // alpha 0.20, beta 0.5, nu 0.30, rho -0.25, excluding ATM.
+    let market_vols = [
+        0.02845289945831763,
+        0.021244699521740868,
+        0.01957488455885052,
+        0.022045394565382903,
+    ];
     // Interpolation supplies an approximate ATM target, so pinning it perturbs
     // the original exact smile. Require explicit acceptance of that quote error.
     assert!(
@@ -79,16 +59,8 @@ fn test_sabr_atm_pinning_interpolates_when_grid_lacks_forward() {
     let calibrated_atm = SabrCalibrator::new()
         .find_atm_vol(forward, &strikes, &market_vols)
         .expect("interpolated ATM quote");
-    let interp_err = (calibrated_atm - true_atm).abs();
-
-    // The interpolated pin must be substantially closer to the true ATM than
-    // the nearest-strike quote — the concrete improvement from the fix.
-    assert!(
-        interp_err < nearest_err * 0.5,
-        "interpolated ATM pin must beat the nearest-strike quote: \
-         calibrated_atm={calibrated_atm} (err {interp_err:.6}), \
-         nearest quote={nearest_vol} (err {nearest_err:.6}), true_atm={true_atm}"
-    );
+    // Independently interpolated total variance between strikes 98 and 102.
+    assert!((calibrated_atm - 0.020426861766573212).abs() < 1e-14);
 }
 
 use finstack_quant_core::math::solver_multi::{LmStats, LmTerminationReason};
@@ -130,48 +102,46 @@ fn sabr_acceptance_requires_finite_residual_within_tolerance() {
 
 #[test]
 fn deterministic_runner_filters_before_selection_and_retains_rejections() {
-    let starts = vec![[0.02, 0.15, -0.6], [0.02, 0.4, 0.0]];
-    let result = run_deterministic_sabr_starts(
-        starts.clone(),
-        1.0e-4,
-        "test SABR",
+    // Input records exercise selection only. End-to-end tests below use
+    // the production optimizer and all nine deterministic starts.
+    let rejected = LmSolution {
+        params: vec![0.02, 0.15, -0.6],
+        stats: LmStats {
+            iterations: 2,
+            accepted_steps: 2,
+            residual_evals: 3,
+            jacobian_evals: 2,
+            termination_reason: LmTerminationReason::MaxIterations,
+            final_residual_norm: 1e-2,
+            last_step_norm: Some(0.0),
+            last_lambda: Some(1.0),
+        },
+    };
+    let accepted = LmSolution {
+        params: vec![0.02, 0.4, 0.0],
+        stats: LmStats {
+            iterations: 3,
+            accepted_steps: 3,
+            residual_evals: 4,
+            jacobian_evals: 3,
+            termination_reason: LmTerminationReason::ConvergedResidualNorm,
+            final_residual_norm: 1e-5,
+            last_step_norm: Some(0.0),
+            last_lambda: Some(1.0),
+        },
+    };
+    let result = select_sabr_start(
+        [
+            ([0.02, 0.15, -0.6], (Ok(rejected), 3)),
+            ([0.02, 0.4, 0.0], (Ok(accepted), 4)),
+        ],
+        1e-4,
+        "SABR",
         0.5,
-        |start| {
-            let (score, reason, iterations) = if start == starts[0] {
-                (1.0e-2, LmTerminationReason::MaxIterations, 2)
-            } else {
-                (1.0e-5, LmTerminationReason::ConvergedResidualNorm, 3)
-            };
-            (
-                Ok(LmSolution {
-                    params: vec![0.02, start[1], start[2]],
-                    stats: LmStats {
-                        iterations,
-                        accepted_steps: iterations,
-                        residual_evals: iterations + 1,
-                        jacobian_evals: iterations,
-                        termination_reason: reason,
-                        final_residual_norm: score,
-                        last_step_norm: Some(0.0),
-                        last_lambda: Some(1.0),
-                    },
-                }),
-                iterations + 1,
-            )
-        },
-        |solution| {
-            Some(
-                solution
-                    .params
-                    .as_slice()
-                    .try_into()
-                    .expect("three parameters"),
-            )
-        },
+        |s| s.params.as_slice().try_into().ok(),
     )
-    .expect("converged candidate within tolerance should win");
-
-    assert_eq!(result.outcome.winning_start, starts[1]);
+    .unwrap();
+    assert_eq!(result.outcome.winning_start, [0.02, 0.4, 0.0]);
     assert_eq!(result.outcome.residual_evaluations, 7);
     assert_eq!(result.outcome.parameters.alpha, 0.02);
     assert_eq!(result.outcome.parameters.nu, 0.4);
@@ -187,243 +157,159 @@ fn deterministic_runner_filters_before_selection_and_retains_rejections() {
 
 #[test]
 fn sabr_jacobian_matches_transformed_residuals() {
-    for beta in [0.0, 0.5, 1.0] {
-        let template = SabrParameters::new(0.3, beta, 0.5, 0.0).expect("parameters");
-        let strikes: Vec<_> = [0.005, 0.009999999, 0.01, 0.010000001, 0.02]
-            .into_iter()
-            .map(|k| {
-                super::super::expansion::PreparedSabrStrike::new(
-                    &template,
-                    0.01,
-                    k,
-                    2.0,
-                    if beta == 0.0 {
-                        VolQuoteType::Normal
-                    } else {
-                        VolQuoteType::BlackLognormal
-                    },
-                )
-                .expect("strike")
-            })
-            .collect();
-        let weights = [0.25, 0.5, 1.0, 0.5, 0.25];
-        for coordinates in [
-            [-2.0, -2.0, -2.0],
-            [-2.0, 2.0, 2.0],
-            [-2.0, -20.0, 20.0],
-            [-2.0, 20.0, -20.0],
-        ] {
-            let mut jacobian = vec![0.0; strikes.len() * 3];
-            if compute_sabr_jacobian(&strikes, &weights, beta, &coordinates, &mut jacobian).is_err()
-            {
-                let parameters = SabrParameters::new(
-                    coordinates[0].exp(),
-                    beta,
-                    unconstrained_to_bounded(coordinates[1], 0.001, 2.0),
-                    unconstrained_to_bounded(coordinates[2], -0.99, 0.99),
-                )
-                .expect("parameters");
-                assert!(
-                    strikes
-                        .iter()
-                        .any(|strike| strike.evaluate(&parameters).is_err()),
-                    "valid trial unexpectedly lacks derivatives"
-                );
-                continue;
-            }
-            let residual = |x: &[f64; 3], i: usize| {
-                let parameters = SabrParameters::new(
-                    x[0].exp(),
-                    beta,
-                    unconstrained_to_bounded(x[1], 0.001, 2.0),
-                    unconstrained_to_bounded(x[2], -0.99, 0.99),
-                )
-                .expect("transformed parameters");
-                weights[i] * strikes[i].evaluate(&parameters).expect("vol")
-            };
-            for i in 0..strikes.len() {
-                for j in 0..3 {
-                    let analytic = jacobian[i * 3 + j];
-                    let mut matches = 0;
-                    for h in [1e-3, 3e-4, 1e-4, 3e-5] {
-                        let mut up = coordinates;
-                        let mut down = coordinates;
-                        up[j] += h;
-                        down[j] -= h;
-                        let finite = (residual(&up, i) - residual(&down, i)) / (2.0 * h);
-                        if (finite - analytic).abs()
-                            < 2e-6 * finite.abs().max(analytic.abs()) + 2e-8
-                        {
-                            matches += 1;
-                        }
-                    }
+    // Decimal central partials at h=1e-20 of the weighted transformed
+    // objective. The single rejected row has a negative time correction.
+    type Row = (f64, [f64; 3], Option<[f64; 15]>);
+    let rows: Vec<Row> =
+        serde_json::from_str(include_str!("../../tests/sabr_jacobians.json")).unwrap();
+    assert_eq!(rows.len(), 12);
+    for (beta, coordinates, expected) in rows {
+        let template = SabrParameters::new(0.3, beta, 0.5, 0.0).unwrap();
+        let convention = if beta == 0.0 {
+            VolQuoteType::Normal
+        } else {
+            VolQuoteType::BlackLognormal
+        };
+        let strikes = [0.005, 0.009999999, 0.01, 0.010000001, 0.02].map(|k| {
+            super::super::expansion::PreparedSabrStrike::new(&template, 0.01, k, 2.0, convention)
+                .unwrap()
+        });
+        let mut jacobian = [0.0; 15];
+        let result = compute_sabr_jacobian(
+            &strikes,
+            &[0.25, 0.5, 1.0, 0.5, 0.25],
+            beta,
+            &coordinates,
+            &mut jacobian,
+        );
+        match expected {
+            Some(row) => {
+                result.unwrap();
+                for (actual, target) in jacobian.into_iter().zip(row) {
                     assert!(
-                        matches >= 2,
-                        "beta={beta} x={coordinates:?} i={i} j={j} analytic={analytic}"
+                        (actual - target).abs() < 2e-8 + 2e-6 * target.abs(),
+                        "beta={beta} x={coordinates:?} actual={actual} target={target}"
                     );
                 }
+            }
+            None => {
+                let err = result.expect_err("nonpositive Hagan expansion");
+                assert!(
+                    matches!(err,Error::Validation(ref message) if message.contains("invalid volatility")),
+                    "{err}"
+                );
             }
         }
     }
 }
 
 #[test]
-fn sabr_preparation_fit_snapshot() {
-    let mut outcomes = Vec::new();
-    for (beta, alpha, unshifted_quote, shifted_quote) in [
-        (0.0, 0.01, VolQuoteType::Normal, VolQuoteType::Normal),
-        (
-            0.5,
-            0.05,
-            VolQuoteType::BlackLognormal,
-            VolQuoteType::ShiftedBlackLognormal,
-        ),
-        (
-            1.0,
-            0.3,
-            VolQuoteType::BlackLognormal,
-            VolQuoteType::ShiftedBlackLognormal,
-        ),
-    ] {
-        for (shifted, quote_type) in [(false, unshifted_quote), (true, shifted_quote)] {
-            for pinned in [false, true] {
-                let forward = if shifted { -0.01 } else { 0.02 };
-                let strikes: Vec<_> = (0..9).map(|i| forward + (i as f64 - 4.0) * 0.001).collect();
-                let source = if shifted {
-                    SabrParameters::new_with_shift(alpha, beta, 0.5, -0.3, 0.03)
-                } else {
-                    SabrParameters::new(alpha, beta, 0.5, -0.3)
-                }
-                .expect("source");
-                let vols: Vec<_> = strikes
-                    .iter()
-                    .map(|&strike| {
-                        source
-                            .implied_vol(forward, strike, 2.0, quote_type)
-                            .expect("source volatility")
-                    })
-                    .collect();
-                let calibrator = SabrCalibrator::new()
-                    .with_atm_pinning(pinned)
-                    .with_shift(shifted.then_some(0.03))
+fn prepared_sabr_fits_match_independent_quotes_and_report_work() {
+    type Panel = (f64, f64, Option<f64>, f64, Vec<(f64, f64)>, Vec<(f64, f64)>);
+    let panels: Vec<Panel> =
+        serde_json::from_str(include_str!("../../tests/sabr_fits.json")).unwrap();
+    assert_eq!(panels.len(), 6);
+    for (beta, alpha, shift, forward, observations, off_grid) in panels {
+        let quote_type = if beta == 0.0 {
+            VolQuoteType::Normal
+        } else if shift.is_some() {
+            VolQuoteType::ShiftedBlackLognormal
+        } else {
+            VolQuoteType::BlackLognormal
+        };
+        let (strikes, quotes): (Vec<_>, Vec<_>) = observations.into_iter().unzip();
+        assert_eq!(strikes.len(), 9);
+        assert_eq!(off_grid.len(), 41);
+        for pinned in [false, true] {
+            let calibrator = SabrCalibrator::new()
+                .with_atm_pinning(pinned)
+                .with_shift(shift)
+                .unwrap();
+            let calibrate = || {
+                calibrator
+                    .calibrate(forward, &strikes, &quotes, 2.0, beta, quote_type)
+                    .unwrap()
+            };
+            let fit = calibrate();
+            let repeat = calibrate();
+            assert_eq!(
+                serde_json::to_string(&fit).unwrap(),
+                serde_json::to_string(&repeat).unwrap()
+            );
+            assert!(fit.winning_iterations > 0 && fit.winning_iterations <= 2000);
+            assert!(
+                fit.total_iterations >= fit.winning_iterations && fit.total_iterations <= 18000
+            );
+            assert!(fit.residual_evaluations >= 9);
+            assert_eq!(fit.parameters.shift(), shift);
+            assert_eq!(fit.parameters.beta, beta);
+            assert!(fit.parameters_at_bounds.is_empty());
+            assert!((fit.parameters.alpha - alpha).abs() < 1e-6);
+            assert!((fit.parameters.nu - 0.5).abs() < 1e-6);
+            assert!((fit.parameters.rho + 0.3).abs() < 1e-6);
+            assert_eq!(fit.quote_errors.len(), 9);
+            assert!(fit.max_relative_quote_error <= 1e-8);
+            let mut max_relative_error = 0.0_f64;
+            for ((&strike, &quote), &error) in strikes.iter().zip(&quotes).zip(&fit.quote_errors) {
+                let actual = fit
+                    .parameters
+                    .implied_vol(forward, strike, 2.0, quote_type)
                     .unwrap();
-                let fit = calibrator
-                    .calibrate(forward, &strikes, &vols, 2.0, beta, quote_type)
-                    .expect("fit");
-                let repeat = calibrator
-                    .calibrate(forward, &strikes, &vols, 2.0, beta, quote_type)
-                    .expect("repeat");
-                assert_eq!(
-                    serde_json::to_string(&fit).expect("serialize"),
-                    serde_json::to_string(&repeat).expect("serialize"),
-                    "deterministic fit"
-                );
-                assert_eq!(fit.parameters.shift(), source.shift());
-                for ((&strike, &quote), &error) in strikes.iter().zip(&vols).zip(&fit.quote_errors)
-                {
-                    let repriced = fit
-                        .parameters
-                        .implied_vol(forward, strike, 2.0, quote_type)
-                        .expect("reprice original observation");
-                    assert_eq!(error, repriced - quote);
-                }
-                for (actual, expected) in [
-                    (fit.parameters.alpha, source.alpha),
-                    (fit.parameters.nu, source.nu),
-                    (fit.parameters.rho, source.rho),
-                ] {
-                    assert!(
-                        (actual - expected).abs() < 1e-6,
-                        "identified synthetic parameter {actual} vs {expected}"
-                    );
-                }
-                for i in 0..41 {
-                    let strike = forward + (i as f64 - 20.0) * 0.0003;
-                    let actual = fit
-                        .parameters
-                        .implied_vol(forward, strike, 2.0, quote_type)
-                        .expect("fit off grid");
-                    let expected = source
-                        .implied_vol(forward, strike, 2.0, quote_type)
-                        .expect("source off grid");
-                    assert!(
-                        (actual - expected).abs() < 1e-8 * expected.abs().max(0.01),
-                        "off-grid smile {actual} vs {expected}"
-                    );
-                }
-                assert!(fit.parameters_at_bounds.is_empty());
-                let mut outcome = serde_json::to_value(fit).expect("outcome");
-                outcome
-                    .as_object_mut()
-                    .expect("object")
-                    .remove("residual_evaluations");
-                outcomes.push(outcome);
+                assert!((actual - quote).abs() <= 1e-8 * quote);
+                assert!(error.abs() <= 1e-8 * quote);
+                // The reported signed error is exactly the fitted smile's
+                // own volatility less the observed quote.
+                assert_eq!(error, actual - quote, "signed error at K={strike}");
+                max_relative_error = max_relative_error.max(error.abs() / quote);
+            }
+            // The reported maximum is the largest reported relative error.
+            assert_eq!(fit.max_relative_quote_error, max_relative_error);
+            for &(strike, expected) in &off_grid {
+                let actual = fit
+                    .parameters
+                    .implied_vol(forward, strike, 2.0, quote_type)
+                    .unwrap();
+                assert!((actual - expected).abs() < 1e-8 * expected.abs().max(0.01));
             }
         }
-    }
-    if let Ok(path) = std::env::var("FQ_SABR_FIT_SNAPSHOT") {
-        std::fs::write(
-            path,
-            serde_json::to_vec_pretty(&outcomes).expect("snapshot"),
-        )
-        .expect("write snapshot");
-    }
-    if let Ok(path) = std::env::var("FQ_SABR_FIT_REFERENCE") {
-        let expected = std::fs::read_to_string(path).expect("read reference");
-        assert_eq!(
-            serde_json::to_string_pretty(&outcomes).expect("serialize"),
-            expected.trim_end(),
-            "same-build fit parameters, work, selected start and quote residuals"
-        );
     }
 }
 
 #[test]
 fn deterministic_runner_counts_failed_rejected_and_tied_attempts() {
-    let starts = vec![
-        [0.02, 0.15, -0.6],
-        [0.02, 0.4, 0.0],
-        [0.02, 0.9, 0.6],
-        [0.02, 0.4, 0.6],
+    // The 999 internal residuals distinguish solver statistics from
+    // actual objective invocations. The incomplete parameter vector
+    // cannot be reconstructed and the accepted scores tie.
+    let converged = |params: Vec<f64>| LmSolution {
+        params,
+        stats: LmStats {
+            iterations: 2,
+            accepted_steps: 2,
+            residual_evals: 999,
+            jacobian_evals: 1,
+            termination_reason: LmTerminationReason::ConvergedResidualNorm,
+            final_residual_norm: 1e-5,
+            last_step_norm: Some(0.0),
+            last_lambda: Some(1.0),
+        },
+    };
+    let attempts = [
+        (
+            [0.02, 0.15, -0.6],
+            (Err(Error::Validation("solver failure".into())), 5),
+        ),
+        ([0.02, 0.4, 0.0], (Ok(converged(vec![0.02, 0.4, 0.0])), 6)),
+        ([0.02, 0.9, 0.6], (Ok(converged(vec![0.02, 0.9])), 9)),
+        ([0.02, 0.4, 0.6], (Ok(converged(vec![0.02, 0.4, 0.6])), 12)),
     ];
-    let mut attempt = 0;
-    let result = run_deterministic_sabr_starts(
-        starts.clone(),
-        1e-4,
-        "count test",
-        0.5,
-        |start| {
-            attempt += 1;
-            if attempt == 1 {
-                return (Err(Error::Validation("forced failed solve".into())), 5);
-            }
-            (
-                Ok(LmSolution {
-                    params: start.to_vec(),
-                    stats: LmStats {
-                        iterations: 2,
-                        accepted_steps: 2,
-                        residual_evals: 999,
-                        jacobian_evals: 1,
-                        termination_reason: LmTerminationReason::ConvergedResidualNorm,
-                        final_residual_norm: 1e-5,
-                        last_step_norm: Some(0.0),
-                        last_lambda: Some(1.0),
-                    },
-                }),
-                attempt * 3,
-            )
-        },
-        |solution| {
-            (solution.params[1] != 0.9)
-                .then(|| solution.params.as_slice().try_into().expect("parameters"))
-        },
-    )
-    .expect("accepted starts");
-    assert_eq!(attempt, 4);
-    assert_eq!(result.outcome.residual_evaluations, 5 + 6 + 9 + 12);
+    let result = select_sabr_start(attempts, 1e-4, "SABR", 0.5, |s| {
+        s.params.as_slice().try_into().ok()
+    })
+    .unwrap();
+    assert_eq!(result.outcome.residual_evaluations, 32);
     assert_eq!(
-        result.outcome.winning_start, starts[1],
+        result.outcome.winning_start,
+        [0.02, 0.4, 0.0],
         "strict score ties retain first"
     );
     assert_eq!(result.outcome.total_iterations, 6);
@@ -438,24 +324,15 @@ fn free_and_atm_pinned_multi_start_outputs_are_repeatable_and_fit() {
     let strikes = [0.02, 0.025, 0.03, 0.035, 0.04];
     let time_to_expiry = 2.0;
     let beta = 0.5;
-    let source_parameters = SabrParameters::new(0.02, beta, 0.4, -0.3).expect("source parameters");
-    let market_vols: Vec<f64> = strikes
-        .iter()
-        .map(|&strike| {
-            source_parameters
-                .implied_vol(
-                    forward,
-                    strike,
-                    time_to_expiry,
-                    VolQuoteType::BlackLognormal,
-                )
-                .expect("source volatility")
-        })
-        .collect();
-    let calibrator = SabrCalibrator::new()
-        .with_tolerance(1.0e-8)
-        .with_max_iterations(2_000);
-
+    // Independent slice from alpha 0.02, nu 0.4 and rho -0.3.
+    let market_vols = [
+        0.17141227430837952,
+        0.1392394669610007,
+        0.11776563809474161,
+        0.10959571672948648,
+        0.11185805002773834,
+    ];
+    let calibrator = SabrCalibrator::new().with_tolerance(1.0e-8);
     let calibrate_free = || {
         calibrator
             .calibrate(
@@ -509,7 +386,7 @@ fn free_and_atm_pinned_multi_start_outputs_are_repeatable_and_fit() {
         for ((&strike, &quote), &reported) in
             strikes.iter().zip(&market_vols).zip(&outcome.quote_errors)
         {
-            let model = outcome
+            let actual = outcome
                 .parameters
                 .implied_vol(
                     forward,
@@ -517,35 +394,32 @@ fn free_and_atm_pinned_multi_start_outputs_are_repeatable_and_fit() {
                     time_to_expiry,
                     VolQuoteType::BlackLognormal,
                 )
-                .expect("fitted volatility");
-            let error = model - quote;
-            assert_eq!(reported, error, "signed error at K={strike}");
-            let relative = error.abs() / quote;
-            assert!(
-                relative <= calibrator.tolerance(),
-                "relative error {relative} at K={strike}"
-            );
-            max_relative_error = max_relative_error.max(relative);
+                .unwrap();
+            assert!((actual - quote).abs() <= 1e-8 * quote);
+            assert!(reported.abs() <= 1e-8 * quote);
+            // The reported signed error is exactly the fitted smile's own
+            // volatility less the observed quote.
+            assert_eq!(reported, actual - quote, "signed error at K={strike}");
+            max_relative_error = max_relative_error.max(reported.abs() / quote);
         }
+        assert!(outcome.max_relative_quote_error <= 1e-8);
+        // The reported maximum is the largest reported relative error.
         assert_eq!(outcome.max_relative_quote_error, max_relative_error);
-    }
-
-    let atm_vol = calibrator
-        .find_atm_vol(forward, &strikes, &market_vols)
-        .expect("ATM volatility");
-    let expected_alpha_start =
-        initial_alpha_guess(atm_vol, forward, beta, VolQuoteType::BlackLognormal);
-    for outcome in [&free_first, &pinned_first] {
-        assert!((outcome.winning_start[0] - expected_alpha_start).abs() <= 1.0e-15);
-        assert!(deterministic_sabr_starts(expected_alpha_start).contains(&outcome.winning_start));
+        // Leading ATM alpha, with nu and rho on the nine-start lattice.
+        assert!((outcome.winning_start[0] - 0.020397606856586134).abs() <= 1e-15);
+        assert!([0.15, 0.4, 0.9].contains(&outcome.winning_start[1]));
+        assert!([-0.6, 0.0, 0.6].contains(&outcome.winning_start[2]));
         assert_eq!(outcome.parameters.beta, beta);
         assert_eq!(outcome.parameters.shift, None);
         assert!(outcome.parameters_at_bounds.is_empty());
-        assert!((outcome.parameters.alpha - source_parameters.alpha).abs() <= 2.0e-6);
-        assert!((outcome.parameters.nu - source_parameters.nu).abs() <= 5.0e-4);
-        assert!((outcome.parameters.rho - source_parameters.rho).abs() <= 2.0e-4);
+        assert!((outcome.parameters.alpha - 0.02).abs() <= 2e-6);
+        assert!((outcome.parameters.nu - 0.4).abs() <= 5e-4);
+        assert!((outcome.parameters.rho + 0.3).abs() <= 2e-4);
     }
-
+    let atm_vol = calibrator
+        .find_atm_vol(forward, &strikes, &market_vols)
+        .unwrap();
+    assert!((atm_vol - market_vols[2]).abs() < 1e-14);
     let pinned_atm = pinned_first
         .parameters
         .implied_vol(
@@ -555,7 +429,7 @@ fn free_and_atm_pinned_multi_start_outputs_are_repeatable_and_fit() {
             VolQuoteType::BlackLognormal,
         )
         .expect("pinned ATM volatility");
-    assert!((pinned_atm - atm_vol).abs() <= calibrator.tolerance());
+    assert!((pinned_atm - market_vols[2]).abs() <= 1e-8);
 }
 
 #[test]

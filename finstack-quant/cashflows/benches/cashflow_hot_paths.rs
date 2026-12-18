@@ -33,7 +33,6 @@ use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -87,9 +86,8 @@ fn bench_build_fixed_schedule(c: &mut Criterion) {
         checks::fixed_bullet(
             &fixtures::make_fixed_schedule(base, 5, Tenor::quarterly()),
             base,
-            5,
             20,
-            true,
+            "quarterly",
         );
         b.iter(|| {
             black_box(fixtures::make_fixed_schedule(
@@ -108,31 +106,26 @@ fn bench_aggregate_by_period(c: &mut Criterion) {
     group.bench_function("120inputs_20periods_20included", |b| {
         let base = fixtures::base_date();
         let flows = fixtures::make_dated_flows(120, base);
-        let periods = fixtures::make_quarterly_periods(base, 20);
+        let periods = fixtures::make_quarterly_periods(20);
         assert_eq!(flows.len(), 120);
         assert_eq!(periods.len(), 20);
         let preflight = aggregate_by_period(&flows, &periods).expect("valid nominal aggregation");
-        let mut included = 0;
-        let mut occupied = 0;
-        for period in &periods {
-            let count = flows
-                .iter()
-                .filter(|(date, _)| period.start <= *date && *date < period.end)
-                .count();
-            included += count;
-            if count == 0 {
+        let expected = [
+            0., 10000., 10000., 10000., 10000., 10000., 10000., 10000., 10000., 10000., 10000.,
+            20000., 10000., 10000., 10000., 10000., 10000., 10000., 10000., 10000.,
+        ];
+        assert_eq!(preflight.len(), 19);
+        for (period, total) in periods.iter().zip(expected) {
+            if total == 0.0 {
                 assert!(!preflight.contains_key(&period.id));
             } else {
-                occupied += 1;
                 let by_currency = preflight.get(&period.id).expect("occupied nominal bucket");
                 assert_eq!(by_currency.len(), 1);
                 let amount = by_currency.get(&Currency::USD).expect("USD aggregation");
                 assert_eq!(amount.currency(), Currency::USD);
-                checks::close(amount.amount(), count as f64 * 10_000.0, 0.0);
+                checks::close(amount.amount(), total, 0.0);
             }
         }
-        assert_eq!(included, 20);
-        assert_eq!(preflight.len(), occupied);
         for (index, (date, amount)) in flows.iter().enumerate() {
             assert_eq!(*date, base + time::Duration::days((index as i64 + 1) * 90));
             assert_eq!(amount.currency(), Currency::USD);
@@ -156,8 +149,7 @@ fn bench_aggregate_by_period(c: &mut Criterion) {
             BenchmarkId::from_parameter(label),
             &is_presorted,
             |b, &is_presorted| {
-                let base = fixtures::base_date();
-                let periods = fixtures::make_quarterly_periods(base, 40);
+                let periods = fixtures::make_quarterly_periods(40);
                 let presorted = fixtures::make_dense_multicurrency_flows(&periods, 25);
                 let flows: Vec<(Date, Money)> = if is_presorted {
                     presorted
@@ -171,30 +163,22 @@ fn bench_aggregate_by_period(c: &mut Criterion) {
                     .expect("valid dense multi-currency aggregation");
                 assert_eq!(preflight.len(), 40);
                 assert_eq!(preflight.rows().len(), 160);
-                let mut included = 0usize;
-                for period in &periods {
-                    let mut expected_by_ccy: BTreeMap<Currency, Decimal> = BTreeMap::new();
-                    for &(date, amount) in &flows {
-                        if period.start <= date && date < period.end {
-                            included += 1;
-                            let entry = expected_by_ccy
-                                .entry(amount.currency())
-                                .or_insert(Decimal::ZERO);
-                            *entry = entry
-                                .checked_add(amount.amount_decimal())
-                                .expect("exact decimal sum");
-                        }
-                    }
-                    assert_eq!(expected_by_ccy.len(), 4);
+                let buckets: Vec<[Decimal; 4]> =
+                    serde_json::from_str(include_str!("data/buckets.json")).unwrap();
+                assert_eq!(buckets.len(), periods.len());
+                for (period, totals) in periods.iter().zip(buckets) {
                     let actual_by_ccy = preflight.get(&period.id).expect("occupied period");
                     assert_eq!(actual_by_ccy.len(), 4);
-                    for (ccy, expected_dec) in expected_by_ccy {
+                    for (ccy, expected) in
+                        [Currency::USD, Currency::EUR, Currency::GBP, Currency::JPY]
+                            .into_iter()
+                            .zip(totals)
+                    {
                         let actual = actual_by_ccy.get(&ccy).expect("currency present in period");
                         assert_eq!(actual.currency(), ccy);
-                        assert_eq!(actual.amount_decimal(), expected_dec);
+                        assert_eq!(actual.amount_decimal(), expected);
                     }
                 }
-                assert_eq!(included, 1_000);
                 drop(preflight);
                 b.iter(|| {
                     black_box(
@@ -234,19 +218,14 @@ fn bench_npv(c: &mut Criterion) {
         let market = fixtures::make_discount_market(base);
         let disc = market.get_discount("USD-OIS").unwrap();
         let schedule = fixtures::make_fixed_schedule(base, 5, Tenor::semi_annual());
-        checks::fixed_bullet(&schedule, base, 5, 10, true);
+        checks::fixed_bullet(&schedule, base, 10, "semiannual");
         let flows = schedule.dated_flows().unwrap();
         assert_eq!(flows.len(), 12);
         for (row, flow) in flows.iter().zip(schedule.get_flows()) {
             assert_eq!(*row, (flow.get_date(), flow.get_amount()));
         }
-        let expected: f64 = flows
-            .iter()
-            .filter(|(date, _)| *date > base)
-            .map(|(date, amount)| {
-                amount.amount() * disc.df_between_dates(base, *date).expect("fixture DF")
-            })
-            .sum();
+        // ACT/365F and log-linear interpolation on the independent semiannual rows.
+        let expected = 1_053_510.811_369_351;
         let preflight =
             finstack_quant_core::cashflow::npv(disc.as_ref(), base, &flows, false).unwrap();
         assert_eq!(preflight.currency(), Currency::USD);
@@ -279,7 +258,7 @@ fn bench_merge_schedules(c: &mut Criterion) {
             .map(|_| fixtures::make_fixed_schedule(base, 5, Tenor::semi_annual()))
             .collect();
         for schedule in &schedules {
-            checks::fixed_bullet(schedule, base, 5, 10, true);
+            checks::fixed_bullet(schedule, base, 10, "semiannual");
         }
         let preflight = merge_cashflow_schedules(
             schedules.clone(),
@@ -329,23 +308,31 @@ fn bench_merge_schedules(c: &mut Criterion) {
 
 fn bench_merge_schedules_heterogeneous(c: &mut Criterion) {
     let mut group = c.benchmark_group("cashflow_merge_schedules_heterogeneous");
-    for count in [20usize, 100] {
-        let expected_rows = fixtures::heterogeneous_schedule_row_count(count);
+    // Offline row inventory by USD, EUR, GBP and JPY, including principal and fees.
+    for (count, expected_rows, [usd, eur, gbp, jpy]) in [
+        (20usize, 529usize, [176, 94, 169, 90]),
+        (100usize, 2663usize, [866, 457, 890, 450]),
+    ] {
         group.throughput(Throughput::Elements(expected_rows as u64));
         group.bench_with_input(BenchmarkId::from_parameter(count), &count, |b, &count| {
             let base = fixtures::base_date();
             let schedules = fixtures::make_heterogeneous_multicurrency_schedules(base, count);
-            let total_rows: usize = schedules.iter().map(|s| s.get_flows().len()).sum();
-            assert_eq!(total_rows, expected_rows);
-            let mut expected_by_ccy: BTreeMap<Currency, usize> = BTreeMap::new();
-            for schedule in &schedules {
-                for flow in schedule.get_flows() {
-                    *expected_by_ccy
-                        .entry(flow.get_amount().currency())
-                        .or_insert(0) += 1;
-                }
+            let expected_by_ccy = BTreeMap::from([
+                (Currency::USD, usd),
+                (Currency::EUR, eur),
+                (Currency::GBP, gbp),
+                (Currency::JPY, jpy),
+            ]);
+            for (currency, expected) in &expected_by_ccy {
+                assert_eq!(
+                    schedules
+                        .iter()
+                        .flat_map(|schedule| schedule.get_flows())
+                        .filter(|flow| flow.get_amount().currency() == *currency)
+                        .count(),
+                    *expected
+                );
             }
-            assert_eq!(expected_by_ccy.len(), 4);
             let preflight = merge_cashflow_schedules(
                 schedules.clone(),
                 Notional::par(0.0, Currency::USD).expect("valid representative notional"),
@@ -353,7 +340,7 @@ fn bench_merge_schedules_heterogeneous(c: &mut Criterion) {
             )
             .expect("valid heterogeneous merge");
             preflight.validate().expect("valid merged schedule");
-            assert_eq!(preflight.get_flows().len(), total_rows);
+            assert_eq!(preflight.get_flows().len(), expected_rows);
             assert!(
                 preflight
                     .get_flows()
@@ -371,13 +358,16 @@ fn bench_merge_schedules_heterogeneous(c: &mut Criterion) {
             );
             assert_eq!(preflight.get_meta().issue_date, None);
             assert_eq!(preflight.get_meta().maturity, None);
-            let mut actual_by_ccy: BTreeMap<Currency, usize> = BTreeMap::new();
-            for flow in preflight.get_flows() {
-                *actual_by_ccy
-                    .entry(flow.get_amount().currency())
-                    .or_insert(0) += 1;
+            for (currency, expected) in expected_by_ccy {
+                assert_eq!(
+                    preflight
+                        .get_flows()
+                        .iter()
+                        .filter(|row| row.get_amount().currency() == currency)
+                        .count(),
+                    expected
+                );
             }
-            assert_eq!(actual_by_ccy, expected_by_ccy);
             drop(preflight);
 
             b.iter_batched(
@@ -406,7 +396,7 @@ fn bench_outstanding_by_date(c: &mut Criterion) {
     group.bench_function("40", |b| {
         let base = fixtures::base_date();
         let schedule = fixtures::make_amortizing_schedule(base, 40);
-        checks::amortization_path(&schedule, 40, base);
+        checks::amortization_path(&schedule, 40);
         b.iter(|| {
             black_box(
                 black_box(&schedule)
@@ -424,12 +414,12 @@ fn bench_repayment_life(c: &mut Criterion) {
     group.bench_function("40", |b| {
         let base = fixtures::base_date();
         let schedule = fixtures::make_amortizing_schedule(base, 40);
-        checks::amortization_path(&schedule, 40, base);
+        checks::amortization_path(&schedule, 40);
         let repayments = schedule.dated_flows().expect("amortization cash");
         let life = repayment_life(repayments.iter().copied(), base, Currency::USD, false)
             .expect("valid repayments")
             .expect("eligible repayments");
-        checks::close(life, 90.0 / 365.0 * 41.0 / 2.0, 1e-12);
+        checks::close(life, 5.054_794_520_547_945, 1e-12);
         b.iter(|| {
             black_box(
                 repayment_life(
@@ -458,14 +448,14 @@ fn bench_repayment_life(c: &mut Criterion) {
             let life = repayment_life(repayments.iter().copied(), base, Currency::USD, false)
                 .expect("valid fractional repayments")
                 .expect("non-empty fractional repayments");
-            let (weighted_days, total) =
-                repayments
-                    .iter()
-                    .fold((0.0_f64, 0.0_f64), |(wd, tot), (date, amount)| {
-                        let amt = amount.amount();
-                        (wd + amt * (*date - base).whole_days() as f64, tot + amt)
-                    });
-            checks::close(life, weighted_days / (365.0 * total), 1e-11);
+            // Principal-weighted ACT/365F from the unrounded decimal inputs.
+            let reference = match n {
+                40 => 1.753_854_799_013_145,
+                120 => 5.407_659_925_643_516,
+                360 => 17.335_890_512_891_552,
+                _ => unreachable!(),
+            };
+            checks::close(life, reference, 1e-11);
             b.iter(|| {
                 black_box(
                     repayment_life(
@@ -547,14 +537,15 @@ fn bench_schedule_lifecycle(c: &mut Criterion) {
         assert_eq!(schedule.get_flows().len(), 158);
         let dated = schedule.dated_flows().expect("valid dated flows");
         assert_eq!(dated.len(), 98);
-        let expected: Vec<(Date, Money)> = schedule
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_kind().is_cash_settlement())
-            .map(|f| (f.get_date(), f.get_amount()))
-            .collect();
-        assert_eq!(dated, expected);
-        drop((dated, expected));
+        let expected: Vec<(Date, f64)> =
+            serde_json::from_str(include_str!("data/pik_monthly.json")).unwrap();
+        assert_eq!(dated.len(), expected.len());
+        for ((date, amount), (expected_date, cash)) in dated.iter().zip(expected) {
+            assert_eq!(*date, expected_date);
+            assert_eq!(amount.currency(), Currency::USD);
+            checks::close(amount.amount(), cash, 1e-7);
+        }
+        drop(dated);
         b.iter(|| {
             black_box(
                 black_box(&schedule)
@@ -585,7 +576,7 @@ fn bench_schedule_lifecycle(c: &mut Criterion) {
         assert_eq!(balances.len(), 360);
         checks::close(balances[0].amount(), 1_000_000.0, 1e-6);
         assert!(balances.windows(2).all(|w| w[0].amount() >= w[1].amount()));
-        checks::close(balances[359].amount(), 1_000_000.0 / 360.0, 1e-4);
+        checks::close(balances[359].amount(), 2_777.777_777_777_778, 1e-4);
         drop(balances);
         b.iter(|| {
             black_box(
@@ -971,9 +962,8 @@ fn bench_build_floating(c: &mut Criterion) {
         checks::floating_bullet(
             &fixtures::build_floating_term(base, 5, &market),
             base,
-            5,
             20,
-            false,
+            None,
         );
         b.iter(|| {
             black_box(fixtures::build_floating_term(
@@ -995,23 +985,7 @@ fn bench_build_floating(c: &mut Criterion) {
                 let market = fixtures::make_forward_market(base);
                 let method = FloatingLegCompounding::CompoundedInArrears { lookback_days };
                 let preflight = fixtures::build_overnight(base, 5, method, &market);
-                checks::floating_bullet(&preflight, base, 5, 20, true);
-                let mut first_observation = base;
-                for _ in 0..lookback_days {
-                    first_observation -= time::Duration::days(1);
-                    while DateExt::is_weekend(first_observation) {
-                        first_observation -= time::Duration::days(1);
-                    }
-                }
-                assert_eq!(
-                    preflight
-                        .get_meta()
-                        .projected_fixings
-                        .first()
-                        .expect("first raw fixing")
-                        .date,
-                    first_observation
-                );
+                checks::floating_bullet(&preflight, base, 20, Some(lookback_days));
                 drop(preflight);
                 b.iter(|| {
                     black_box(fixtures::build_overnight(
@@ -1035,7 +1009,7 @@ fn bench_build_structured(c: &mut Criterion) {
         let base = fixtures::base_date();
         let preflight = fixtures::build_amortizing_linear(base, 5);
         checks::rows(&preflight, 41);
-        checks::fixed_amounts(&preflight);
+        checks::fixed_amounts(&preflight, "linear");
         assert_eq!(preflight.coupons().count(), 20);
         let principal: Vec<_> = preflight
             .get_flows()
@@ -1071,7 +1045,7 @@ fn bench_build_structured(c: &mut Criterion) {
         let base = fixtures::base_date();
         let preflight = fixtures::build_fixed_with_periodic_fee(base, 5);
         checks::rows(&preflight, 42);
-        checks::fixed_amounts(&preflight);
+        checks::fixed_amounts(&preflight, "quarterly");
         assert_eq!(preflight.coupons().count(), 20);
         let fees: Vec<_> = preflight
             .get_flows()
@@ -1079,17 +1053,11 @@ fn bench_build_structured(c: &mut Criterion) {
             .filter(|f| f.get_kind() == CFKind::Fee)
             .collect();
         assert_eq!(fees.len(), 20);
-        for fee in fees {
+        let fee_amounts: [f64; 20] = serde_json::from_str(include_str!("data/fees.json")).unwrap();
+        for (fee, amount) in fees.into_iter().zip(fee_amounts) {
             let accrual = fee.get_accrual().as_ref().expect("fee accrual metadata");
             assert_eq!(accrual.get_day_count(), DayCount::Act360);
-            checks::close(
-                fee.get_amount().amount(),
-                1_000_000.0
-                    * 0.0025
-                    * (accrual.get_end() - accrual.get_start()).whole_days() as f64
-                    / 360.0,
-                1e-7,
-            );
+            checks::close(fee.get_amount().amount(), amount, 1e-7);
         }
         drop(preflight);
         b.iter(|| {
@@ -1129,11 +1097,15 @@ fn bench_build_structured(c: &mut Criterion) {
         let preflight = build(&spec);
         checks::rows(&preflight, 42);
         assert_eq!(preflight.coupons().count(), 40);
-        let expected_rates = [0.04, 0.05, 0.06, 0.07, 0.08];
-        for (i, coupon) in preflight.coupons().enumerate() {
+        let expected_rates = [
+            0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05,
+            0.05, 0.05, 0.06, 0.06, 0.06, 0.06, 0.06, 0.06, 0.06, 0.06, 0.07, 0.07, 0.07, 0.07,
+            0.07, 0.07, 0.07, 0.07, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08,
+        ];
+        for (coupon, expected) in preflight.coupons().zip(expected_rates) {
             checks::close(
                 coupon.get_rate().expect("step-up coupon rate"),
-                expected_rates[i / 8],
+                expected,
                 1e-14,
             );
         }
@@ -1211,14 +1183,16 @@ fn bench_build_structured(c: &mut Criterion) {
         let maturity = fixtures::maturity_of(base, 10);
         let market = fixtures::make_forward_market(base);
         let base_spec = fixtures::term_float_spec(Tenor::quarterly());
-        let steps: Vec<(Date, Decimal)> = (1..=8_i32)
-            .map(|y| {
-                (
-                    base.add_months(y * 12).expect("valid margin step date"),
-                    Decimal::from(200 + i64::from(y) * 25),
-                )
-            })
-            .collect();
+        let steps = [
+            (time::macros::date!(2026 - 01 - 15), dec!(225)),
+            (time::macros::date!(2027 - 01 - 15), dec!(250)),
+            (time::macros::date!(2028 - 01 - 15), dec!(275)),
+            (time::macros::date!(2029 - 01 - 15), dec!(300)),
+            (time::macros::date!(2030 - 01 - 15), dec!(325)),
+            (time::macros::date!(2031 - 01 - 15), dec!(350)),
+            (time::macros::date!(2032 - 01 - 15), dec!(375)),
+            (time::macros::date!(2033 - 01 - 15), dec!(400)),
+        ];
         let build = |steps: &[(Date, Decimal)],
                      base_spec: &finstack_quant_cashflows::builder::FloatingCouponSpec,
                      market: &MarketContext| {
@@ -1248,8 +1222,8 @@ fn bench_build_structured(c: &mut Criterion) {
             .expect("last coupon")
             .get_rate()
             .expect("last coupon rate");
-        checks::close(first_rate, 0.065, 1e-3);
-        checks::close(last_rate, 0.085, 1e-3);
+        checks::close(first_rate, 0.06525407689444579, 1e-10);
+        checks::close(last_rate, 0.08525974473321199, 1e-10);
         drop(preflight);
         b.iter(|| {
             black_box(build(
@@ -1306,13 +1280,16 @@ fn bench_build_structured(c: &mut Criterion) {
             .count();
         assert_eq!(pik_flows.len(), 20);
         assert_eq!(fixed_flows, 32);
-        for pik in pik_flows {
+        let deltas: [f64; 20] =
+            serde_json::from_str(include_str!("data/pik_quarterly.json")).unwrap();
+        for (pik, expected) in pik_flows.into_iter().zip(deltas) {
             checks::close(pik.get_amount().amount(), 0.0, 0.0);
-            assert!(
+            checks::close(
                 pik.get_principal_delta()
                     .expect("PIK principal delta")
-                    .amount()
-                    > 0.0
+                    .amount(),
+                expected,
+                1e-7,
             );
         }
         let redemption = preflight
@@ -1321,7 +1298,7 @@ fn bench_build_structured(c: &mut Criterion) {
             .rev()
             .find(|f| f.get_kind() == CFKind::Notional)
             .expect("maturity redemption");
-        assert!(redemption.get_amount().amount() > 1_000_000.0);
+        checks::close(redemption.get_amount().amount(), 1366664.1590287932, 1e-7);
         checks::close(
             preflight
                 .outstanding_by_date()
@@ -1462,11 +1439,9 @@ fn bench_build_structured(c: &mut Criterion) {
             .count();
         assert_eq!(notional_flows, 4);
         assert_eq!(prepay_flows.len(), 3);
-        checks::close(
-            prepay_flows.iter().map(|f| f.get_amount().amount()).sum(),
-            1_500_000.0,
-            1e-6,
-        );
+        for row in prepay_flows {
+            checks::close(row.get_amount().amount(), 500_000., 1e-6);
+        }
         assert!(coupon_flows > 20);
         assert!(fee_flows > 20);
         assert!(amort_flows > 0 && amort_flows < 20);
@@ -1522,13 +1497,24 @@ fn bench_build_structured(c: &mut Criterion) {
         };
         let preflight = build(&amort, &fixed_spec);
         checks::rows(&preflight, 82);
-        let amort_sum: f64 = preflight
+        let repayments: Vec<_> = preflight
             .get_flows()
             .iter()
             .filter(|f| f.get_kind() == CFKind::Amortization)
-            .map(|f| f.get_amount().amount())
-            .sum();
-        checks::close(amort_sum, 800_000.0, 1e-6);
+            .collect();
+        assert_eq!(repayments.len(), 40);
+        for (row, amount) in repayments.into_iter().zip(
+            [
+                13_333.333_333_333_334,
+                26_666.666_666_666_668,
+                26_666.666_666_666_668,
+                13_333.333_333_333_334,
+            ]
+            .into_iter()
+            .cycle(),
+        ) {
+            checks::close(row.get_amount().amount(), amount, 1e-6);
+        }
         let balloon = preflight
             .get_flows()
             .iter()
@@ -1588,11 +1574,6 @@ fn bench_build_structured(c: &mut Criterion) {
             checks::close(flow.get_amount().amount(), 31_250.0, 1e-6);
         }
         checks::close(
-            amort_flows.iter().map(|f| f.get_amount().amount()).sum(),
-            1_000_000.0,
-            1e-6,
-        );
-        checks::close(
             preflight
                 .outstanding_by_date()
                 .expect("valid linear-between balances")
@@ -1639,13 +1620,15 @@ fn bench_build_structured(c: &mut Criterion) {
         };
         let preflight = build(&amort, &fixed_spec);
         checks::rows(&preflight, 62);
-        let amort_sum: f64 = preflight
+        let repayments: Vec<_> = preflight
             .get_flows()
             .iter()
             .filter(|f| f.get_kind() == CFKind::Amortization)
-            .map(|f| f.get_amount().amount())
-            .sum();
-        checks::close(amort_sum, 800_000.0, 1e-6);
+            .collect();
+        assert_eq!(repayments.len(), 20);
+        for (row, amount) in repayments.into_iter().zip([40_000.].into_iter().cycle()) {
+            checks::close(row.get_amount().amount(), amount, 1e-6);
+        }
         let balloon = preflight
             .get_flows()
             .iter()
@@ -1680,12 +1663,12 @@ fn bench_json_bridge(c: &mut Criterion) {
             .expect("valid JSON spec")
             .build(None, None)
             .expect("valid JSON schedule build");
-        checks::fixed_bullet(&preflight_schedule, fixtures::base_date(), 5, 20, true);
+        checks::fixed_bullet(&preflight_schedule, fixtures::base_date(), 20, "quarterly");
         let preflight_json =
             serde_json::to_string(&preflight_schedule).expect("serialize built schedule");
         let roundtrip: CashFlowSchedule =
             serde_json::from_str(&preflight_json).expect("round-trip built schedule JSON");
-        checks::fixed_bullet(&roundtrip, fixtures::base_date(), 5, 20, true);
+        checks::fixed_bullet(&roundtrip, fixtures::base_date(), 20, "quarterly");
         drop((roundtrip, preflight_json, preflight_schedule));
         b.iter(|| {
             let spec: CashflowScheduleBuildSpec =
@@ -1703,7 +1686,7 @@ fn bench_json_bridge(c: &mut Criterion) {
         let schedule_json = serde_json::to_string(&schedule).expect("serialize fixture schedule");
         let parsed: CashFlowSchedule =
             serde_json::from_str(&schedule_json).expect("deserialize and validate JSON schedule");
-        checks::fixed_bullet(&parsed, fixtures::base_date(), 5, 20, true);
+        checks::fixed_bullet(&parsed, fixtures::base_date(), 20, "quarterly");
         let reserialized = serde_json::to_string(&parsed).expect("reserialize validated schedule");
         assert_eq!(reserialized, schedule_json);
         drop((reserialized, parsed, schedule));
@@ -1721,7 +1704,7 @@ fn bench_json_bridge(c: &mut Criterion) {
                 .expect("valid JSON spec")
                 .build(None, None)
                 .expect("valid JSON schedule build");
-        checks::fixed_bullet(&schedule, fixtures::base_date(), 5, 20, true);
+        checks::fixed_bullet(&schedule, fixtures::base_date(), 20, "quarterly");
         let preflight_rows: Vec<DatedFlowJson> = schedule
             .dated_flows()
             .expect("valid dated flows")
@@ -1760,7 +1743,7 @@ fn bench_calendar_year_ladder(c: &mut Criterion) {
     group.bench_function("10y_q_42rows", |b| {
         let base = fixtures::base_date();
         let schedule = fixtures::make_fixed_schedule(base, 10, Tenor::quarterly());
-        checks::fixed_bullet(&schedule, base, 10, 40, true);
+        checks::fixed_bullet(&schedule, base, 40, "quarterly");
         let dates: Vec<Date> = schedule
             .get_flows()
             .iter()
@@ -1780,38 +1763,11 @@ fn bench_calendar_year_ladder(c: &mut Criterion) {
             .iter()
             .map(|cf| cf.get_amount().amount())
             .collect();
-        let pvs: Vec<f64> = amounts.iter().map(|amount| amount * 0.85).collect();
-        let preflight = calendar_year_ladder(&dates, &kinds, &amounts, &pvs)
+        let ladder = checks::Ladder::load(42);
+        let pvs = &ladder.pvs;
+        let preflight = calendar_year_ladder(&dates, &kinds, &amounts, pvs)
             .expect("canonical ladder kind labels");
-        assert_eq!(preflight.len(), 11);
-        for (index, row) in preflight.iter().enumerate() {
-            assert_eq!(row.year, 2025 + index as i32);
-            let principal = schedule
-                .get_flows()
-                .iter()
-                .filter(|flow| {
-                    flow.get_date().year() == row.year && flow.get_kind() == CFKind::Notional
-                })
-                .map(|flow| flow.get_amount().amount())
-                .sum::<f64>();
-            let coupon = schedule
-                .coupons()
-                .filter(|flow| flow.get_date().year() == row.year)
-                .map(|flow| flow.get_amount().amount())
-                .sum::<f64>();
-            checks::close(row.principal, principal, 1e-7);
-            checks::close(row.non_principal, coupon, 1e-7);
-            checks::close(row.pv, (principal + coupon) * 0.85, 1e-7);
-        }
-        checks::close(preflight.iter().map(|row| row.principal).sum(), 0.0, 0.0);
-        let expected_coupons =
-            1_000_000.0 * 0.06 * (fixtures::maturity_of(base, 10) - base).whole_days() as f64
-                / 365.0;
-        checks::close(
-            preflight.iter().map(|row| row.non_principal).sum(),
-            expected_coupons,
-            1e-6,
-        );
+        ladder.check(&preflight);
         drop(preflight);
         b.iter(|| {
             black_box(
@@ -1819,7 +1775,7 @@ fn bench_calendar_year_ladder(c: &mut Criterion) {
                     black_box(&dates),
                     black_box(&kinds),
                     black_box(&amounts),
-                    black_box(&pvs),
+                    black_box(pvs),
                 )
                 .expect("valid calendar-year ladder"),
             )
@@ -1838,7 +1794,7 @@ fn bench_accrued_variants(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::from_parameter(label), &active, |b, &active| {
             let base = fixtures::base_date();
             let schedule = fixtures::make_fixed_schedule(base, 5, Tenor::quarterly());
-            checks::fixed_bullet(&schedule, base, 5, 20, true);
+            checks::fixed_bullet(&schedule, base, 20, "quarterly");
             let payment = Date::from_calendar_date(2026, Month::April, 15).unwrap();
             let as_of = if active {
                 payment - time::Duration::days(1)
@@ -1851,9 +1807,9 @@ fn bench_accrued_variants(c: &mut Criterion) {
             };
             assert_eq!(rule.is_ex_coupon(payment, as_of).unwrap(), active);
             let expected = if active {
-                -1_000_000.0 * 0.06 / 365.0
+                -164.383_561_643_835_6
             } else {
-                checks::linear_accrued(&schedule, as_of)
+                5_753.424_657_534_247
             };
             let cfg = AccrualConfig {
                 ex_coupon: Some(rule),

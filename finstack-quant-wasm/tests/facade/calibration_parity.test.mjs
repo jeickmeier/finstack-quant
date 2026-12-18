@@ -2,7 +2,7 @@
  * Facade tests for the free-function twins of the Python calibration classes
  * and the direct Hull-White calibrators (parity slice P3).
  *
- * Expected values come from
+ * Wire documents come from
  * `finstack-quant-py/tests/data/calibration_wasm_parity.json`, which holds the
  * Python outputs for the same inputs and is asserted by
  * `finstack-quant-py/tests/test_calibration_wasm_parity.py`, so each case is a
@@ -26,7 +26,22 @@ const GOLDEN = JSON.parse(
     'utf8'
   )
 );
+const REFERENCE = JSON.parse(
+  readFileSync(
+    new URL(
+      '../../../finstack-quant-py/tests/data/calibration_risk_references.json',
+      import.meta.url
+    ),
+    'utf8'
+  )
+);
 const HW = GOLDEN.hull_white;
+// Independent flat 3% worksheet. Discount semiannual caplets after the first
+// reset, then bisect HW sigma at kappa 0.03 against Bachelier premiums per
+// unit of 0.00101401294787925, 0.00434660470992977 and 0.0201685076723774.
+// Price each gross forward ratio as a lognormal option under its end measure.
+// Relative tolerances cover solver termination and native/WASM precision.
+const strip = [0.007000194715323116, 0.008215619739868077, 0.009015288576903608];
 
 function studentTFixture(name) {
   return JSON.parse(
@@ -378,8 +393,8 @@ test('explicit calibration plans share named quote sets and support quote shocks
   const envelope = { schema, plan: { ...plan, steps: [step, next] }, market_data: quotes };
   assert.equal(calibration.calibrate(envelope).result.report.success, true);
   const shifted = calibration.calibrationEnvelopeBumpQuotesBp(envelope, 'USD-OIS', 2.5);
-  assert.ok(Math.abs(shifted.market_data[0].rate - quotes[0].rate - 0.00025) < 1e-12);
-  assert.equal(envelope.market_data[0].rate, quotes[0].rate);
+  assert.ok(Math.abs(shifted.market_data[0].rate - 0.05225) < 1e-12);
+  assert.equal(envelope.market_data[0].rate, 0.052);
   const removed = calibration.calibrationEnvelopeWithoutQuote(envelope, quotes[0].id);
   assert.ok(!removed.market_data.some((quote) => quote.id === quotes[0].id));
   assert.ok(!removed.plan.quote_sets['USD-OIS'].includes(quotes[0].id));
@@ -465,21 +480,8 @@ test('CDS DV01 rejects a restored discount curve that fails its unshocked replay
       restored.free();
     }
   };
-  const repriced = (shift) => {
-    const shocked = structuredClone(envelope);
-    for (const quote of shocked.market_data) quote.rate += shift;
-    const market = calibration.calibrate(shocked).result.final_market;
-    return Number(
-      valuations.instruments.priceInstrument(
-        JSON.stringify(deal.instrument),
-        JSON.stringify(market),
-        asOf,
-        deal.model
-      ).value.amount
-    );
-  };
-  assert.ok(Math.abs(dv01() - (repriced(0.0001) - repriced(-0.0001)) / 2) < 1e-6);
-  state.curves.find((curve) => curve.id === 'USD-FLAT-2PCT').knot_points.at(-1)[1] *= 0.95;
+  assert.ok(Math.abs(dv01() - REFERENCE.discount_quote_replay.dv01) < 1e-6);
+  state.curves.find((curve) => curve.id === 'USD-FLAT-2PCT').knot_points.at(-1)[1] = 0.8;
   assert.throws(dv01, /source factor/);
 });
 
@@ -565,11 +567,16 @@ test('bootstrapHullWhiteSigmaScheduleToCapFloors matches the Python bootstrap', 
   assert.equal(report.success, expected.success);
   assert.equal(params.kappa, expected.params.kappa);
   assert.deepEqual(Array.from(params.getTimes()), expected.params.volatility.times);
-  params
-    .getValues()
-    .forEach((value, index) =>
-      close(value, expected.params.volatility.values[index], 1e-8, `sigma[${index}]`)
-    );
+  assert.deepEqual(Array.from(params.getTimes()), [0, 0.5, 1.5]);
+  assert.equal(params.kappa, 0.03);
+  const values = params.getValues();
+  assert.equal(values.length, strip.length);
+  strip.forEach((sigma, index) => {
+    close(values[index], sigma, 1e-8, 'caplet strip');
+    close(values[index], expected.params.volatility.values[index], 1e-8, 'host parity');
+  });
+  close(params.getSigma(1.5), strip[2], 1e-8, 'last segment');
+  close(params.getSigma(0.5), strip[1], 1e-8, 'middle segment');
   close(params.getSigma(1.5), expected.sigma_at_1_5, 1e-8, 'sigma(1.5)');
   close(params.getSigma(0.5), expected.sigma_at_0_5, 1e-8, 'sigma(0.5)');
   const exact = models.rates.hullWhite.HullWhiteParams.fromJson(expected.params);
@@ -601,6 +608,8 @@ test('calibrateHullWhiteToCapFloors matches the Python fixed-kappa fit', () => {
   );
   assert.equal(report.success, HW.scalar.success);
   assert.equal(params.kappa, HW.scalar.params.kappa);
+  assert.equal(params.kappa, 0.03);
+  close(params.sigma, 0.007565416987476882, 1e-8, 'two-year cap fit');
   close(params.sigma, HW.scalar.params.sigma, 1e-8, 'sigma');
   const [explicit] = calibration.calibrateHullWhiteToCapFloors(
     curve,
@@ -635,6 +644,10 @@ test('calibrateHullWhiteToSwaptions matches the Python swaption fit', () => {
     HW.swaption_fit_tolerance
   );
   assert.equal(report.success, HW.swaptions.success);
+  // Direct Gaussian integration of the semiannual coupon bond beyond
+  // the exercise boundary. Gauss-Newton fit to six ATM normal vol errors.
+  close(params.kappa, 0.06338794231178829, 1e-6, 'swaption mean reversion');
+  close(params.sigma, 0.00846802544993166, 1e-6, 'swaption volatility');
   close(params.kappa, HW.swaptions.params.kappa, 1e-6, 'kappa');
   close(params.sigma, HW.swaptions.params.sigma, 1e-6, 'sigma');
   const [explicit] = calibration.calibrateHullWhiteToSwaptions(
@@ -897,7 +910,10 @@ test('scalar cap refit replaces the prior schedule before restored pricing', () 
     try {
       const { cap_floor_hw1f_models } = JSON.parse(market.toJson());
       assert.equal(cap_floor_hw1f_models.length, 1);
-      assert.ok(cap_floor_hw1f_models[0].volatility.scalar > 0);
+      // Spot 6 Jan 2025. The 1% normal USD-SOFR-3M quote has a Bachelier
+      // premium of 0.014270845228674446 on the ACT/360 strip excluding spot.
+      // Solve the payment-measure gross-rate options including the two-day reset.
+      close(cap_floor_hw1f_models[0].volatility.scalar, 0.01061628919006621, 1e-10, 'strip sigma');
       return Number(
         valuations.instruments.priceInstrument(
           JSON.stringify(cap),
@@ -912,7 +928,12 @@ test('scalar cap refit replaces the prior schedule before restored pricing', () 
   };
   const cold = price(false);
   close(cold, GOLDEN.restored_cap_fit.expected_pv, 1e-10, 'restored cap PV');
-  assert.ok(Math.abs(price(true) - cold) < 1e-7);
+  // The 10m trade starts April 2, distinct from the quote's April 6 start.
+  // Apply the fitted volatility to those 19 periods. Allow root-solver precision.
+  const warm = price(true);
+  close(cold, 142795.33678656412, 1e-10, 'cold cap PV');
+  close(warm, 142795.33678656412, 1e-10, 'warm cap PV');
+  assert.ok(Math.abs(warm - cold) < 1e-7);
 });
 
 test('LMM calibration preserves total Black variance across restored surface clocks', () => {
@@ -950,12 +971,15 @@ test('LMM calibration preserves total Black variance across restored surface clo
     }
   };
   try {
+    // Independent 2027–37 variance match. At 20% Black vol the
+    // swap exposure beta is 0.21374247724, relative loading 0.81479245129.
+    // Both clocks preserve total variance. Allow only solver roundoff.
+    const reference = 0.24546128242156118;
     const modelSigma = evaluate(core.DayCount.act365f(), 0.2, 15);
-    assert.ok(modelSigma > 0);
-    assert.ok(
-      Math.abs(evaluate(core.DayCount.act360(), 0.2 * Math.sqrt(360 / 365), 15) - modelSigma) <
-        1e-12
-    );
+    const alternate = evaluate(core.DayCount.act360(), 0.1986254132645683, 15);
+    assert.ok(Math.abs(modelSigma - reference) < 1e-12);
+    assert.ok(Math.abs(alternate - reference) < 1e-12);
+    assert.ok(Math.abs(alternate - modelSigma) < 1e-12);
     assert.throws(
       () => evaluate(core.DayCount.act365f(), 0.2, 3),
       (error) => error.kind === 'validation'
@@ -997,7 +1021,10 @@ test('restored tranche pricing selects the quoted index version and maturity', (
           .value.amount
       );
     const quote = envelope.market_data.find((q) => q.kind === 'cds_tranche_quote');
-    assert.ok(Math.abs(price()) <= Number(spec.notional.amount) * quote.fit_tolerance);
+    // USD 10m, maximum PV error 0.1% of notional under the contract.
+    assert.equal(spec.notional.amount, '10000000');
+    assert.equal(quote.fit_tolerance, 0.001);
+    assert.ok(Math.abs(price()) <= 10_000);
     spec.index_version = 2;
     assert.throws(price, /correlation/i);
   } finally {
@@ -1032,7 +1059,9 @@ test('restored Student-t fit reprices the actual cash settlement', () => {
     const spec = wire.instrument.spec;
     const [settlement, cash] = spec.upfront;
     assert.equal(settlement, quote.settlement_date);
-    assert.equal(Number(cash.amount), quote.upfront_fraction * Number(spec.notional.amount));
+    const expected = REFERENCE.student_t;
+    assert.equal(quote.upfront_fraction, expected.upfront_fraction);
+    assert.equal(Number(cash.amount), expected.upfront_usd);
     const price = () =>
       Number(
         valuations.instruments.priceInstrument(
@@ -1041,14 +1070,10 @@ test('restored Student-t fit reprices the actual cash settlement', () => {
           step.base_date
         ).value.amount
       );
-    const netPv = price();
-    assert.ok(Math.abs(netPv) < 1e-10);
+    assert.ok(Math.abs(price()) < 1e-10);
     spec.upfront = null;
-    // The protection buyer pays this upfront in five days at the fixture's flat 3% rate.
-    assert.ok(
-      Math.abs(price() - netPv - Number(cash.amount) * Math.exp((-0.03 * 5) / 365)) < 1e-10
-    );
-    spec.index_version += 1;
+    assert.ok(Math.abs(price() - expected.running_pv_usd) < 1e-10);
+    spec.index_version = 2;
     assert.throws(price, /Student-t fit.*different index/);
   } finally {
     market.free();

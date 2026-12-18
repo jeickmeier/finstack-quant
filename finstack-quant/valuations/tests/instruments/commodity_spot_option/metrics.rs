@@ -1,12 +1,8 @@
 //! Metrics tests for commodity options.
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::market_data::bumps::{
-    BumpMode, BumpSpec, BumpType, BumpUnits, MarketBump,
-};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_models::types::{ExerciseStyle, OptionType};
@@ -99,8 +95,8 @@ fn commodity_spot_option_volga_is_per_vol_point_squared() -> finstack_quant_core
     let (option, market, as_of) = atm_commodity_spot_option(OptionType::Call);
     let pv = option.value(&market, as_of)?;
     let mut ctx = MetricContext::new(
-        Arc::new(option.clone()),
-        Arc::new(market.clone()),
+        Arc::new(option),
+        Arc::new(market),
         as_of,
         pv,
         MetricContext::default_config(),
@@ -111,24 +107,9 @@ fn commodity_spot_option_volga_is_per_vol_point_squared() -> finstack_quant_core
         .get(&MetricId::Volga)
         .expect("volga");
 
-    let bump = 0.01;
-    let vol_surface_id = CurveId::new("CL-VOL");
-    let make_bump = |value| MarketBump::VolSurface {
-        id: vol_surface_id.clone(),
-        spec: BumpSpec {
-            bump_type: BumpType::Parallel,
-            mode: BumpMode::Additive,
-            units: BumpUnits::Fraction,
-            value,
-        },
-    };
-    let pv_up = option
-        .value(&market.bump([make_bump(bump)])?, as_of)?
-        .amount();
-    let pv_dn = option
-        .value(&market.bump([make_bump(-bump)])?, as_of)?
-        .amount();
-    let expected = pv_up - 2.0 * pv.amount() + pv_dn;
+    // QuantLib 1.43 blackFormula. One-year USD call on a 100 forward,
+    // strike 100, 3% continuous discount, centered 19/20/21% volga in USD.
+    let expected = -0.000_192_609_213_577_554_78;
 
     assert!(
         (actual - expected).abs() < 1e-8,
@@ -191,8 +172,8 @@ fn test_forward_based_greeks_with_both_spot_and_price_curve() -> finstack_quant_
     // Compute Greeks via registry
     let pv = option.value(&market, as_of)?;
     let mut ctx = MetricContext::new(
-        Arc::new(option.clone()),
-        Arc::new(market.clone()),
+        Arc::new(option),
+        Arc::new(market),
         as_of,
         pv,
         MetricContext::default_config(),
@@ -211,81 +192,11 @@ fn test_forward_based_greeks_with_both_spot_and_price_curve() -> finstack_quant_
         "gamma should be non-negative for vanilla option"
     );
 
-    // Now compute reference gamma/vanna by explicitly bumping the PriceCurve
-    // This validates that the Greeks implementation bumps PriceCurve, not spot
-    let bump_fraction = 0.01; // Default spot_bump_decimal
-    let vol_bump = 0.01; // Default vol_bump_decimal
-    let forward_price = option.forward_price(&market, as_of)?;
-    let bump_size = forward_price * bump_fraction;
-
-    // Reference gamma: bump PriceCurve up/down and use central FD
-    let forward_curve_id = CurveId::new("CL-FWD");
-    let bump_up = MarketBump::PriceCurve {
-        id: forward_curve_id.clone(),
-        spec: BumpSpec {
-            bump_type: BumpType::Parallel,
-            mode: BumpMode::Multiplicative,
-            units: BumpUnits::Percent,
-            value: bump_fraction * 100.0,
-        },
-    };
-    let bump_down = MarketBump::PriceCurve {
-        id: forward_curve_id,
-        spec: BumpSpec {
-            bump_type: BumpType::Parallel,
-            mode: BumpMode::Multiplicative,
-            units: BumpUnits::Percent,
-            value: -bump_fraction * 100.0,
-        },
-    };
-
-    let market_up = market.bump([bump_up])?;
-    let market_down = market.bump([bump_down])?;
-
-    let pv_base = option.value(&market, as_of)?.amount();
-    let pv_up = option.value(&market_up, as_of)?.amount();
-    let pv_down = option.value(&market_down, as_of)?.amount();
-
-    let ref_gamma = (pv_up - 2.0 * pv_base + pv_down) / (bump_size * bump_size);
-
-    // Reference vanna: mixed FD bumping PriceCurve and vol
-    // Use direct bump API for vol surface (additive absolute bump)
-    let vol_surface_id = CurveId::new("CL-VOL");
-    let vol_bump_up = MarketBump::VolSurface {
-        id: vol_surface_id.clone(),
-        spec: BumpSpec {
-            bump_type: BumpType::Parallel,
-            mode: BumpMode::Additive,
-            units: BumpUnits::Fraction, // Absolute vol points
-            value: vol_bump,
-        },
-    };
-    let vol_bump_down = MarketBump::VolSurface {
-        id: vol_surface_id,
-        spec: BumpSpec {
-            bump_type: BumpType::Parallel,
-            mode: BumpMode::Additive,
-            units: BumpUnits::Fraction,
-            value: -vol_bump,
-        },
-    };
-
-    let market_up_vol_up = market_up.bump([vol_bump_up.clone()])?;
-    let market_up_vol_down = market_up.bump([vol_bump_down.clone()])?;
-    let market_down_vol_up = market_down.bump([vol_bump_up])?;
-    let market_down_vol_down = market_down.bump([vol_bump_down])?;
-
-    let pv_up_up = option.value(&market_up_vol_up, as_of)?.amount();
-    let pv_up_down = option.value(&market_up_vol_down, as_of)?.amount();
-    let pv_down_up = option.value(&market_down_vol_up, as_of)?.amount();
-    let pv_down_down = option.value(&market_down_vol_down, as_of)?.amount();
-
-    // Vanna is reported per **vol point** on the σ axis (consistent with
-    // Vega), so the vol-axis width is the bump expressed in vol points.
-    let ref_vanna =
-        (pv_up_up - pv_up_down - pv_down_up + pv_down_down) / (4.0 * bump_size * vol_bump * 100.0);
-
-    // Validate that computed analytical Greeks match central FD within O(bump^2) tolerance
+    // QuantLib 1.43 blackFormula, evaluated offline on the 99/100/101
+    // forward and 19/20/21% vol grid. Gamma is USD per forward unit squared,
+    // vanna is forward delta per vol point. Both targets exclude the 95 spot.
+    let ref_gamma = 0.019_257_630_873_116_938;
+    let ref_vanna = 0.001_928_529_501_267_650_7;
     let gamma_tol = 1e-5;
     let vanna_tol = 1e-5;
 
@@ -449,94 +360,68 @@ fn test_commodity_spot_option_dv01_and_bucketed_dv01() -> finstack_quant_core::R
 fn commodity_spot_option_zero_vol_payoff_and_smooth_delta_limit() -> finstack_quant_core::Result<()>
 {
     use finstack_quant_valuations::instruments::{GreekBumps, OptionGreeksProvider};
-    for kind in [OptionType::Call, OptionType::Put] {
-        for f in [80.0, 100.0, 120.0] {
-            for explicit_quote in [false, true] {
-                let (mut option, base_market, as_of) = atm_commodity_spot_option(kind);
-                option.quantity = 1000.0;
-                option.multiplier = 2.0;
+    // Discounted USD intrinsic amounts and limiting forward deltas,
+    // prepared offline for a 2,000-unit claim, ACT/365F, one year at 3%.
+    // The delta has no smooth limit at the strike.
+    for (kind, f, expected_pv, expected_delta) in [
+        (OptionType::Call, 80.0, 0.0, Some(0.0)),
+        (OptionType::Call, 100.0, 0.0, None),
+        (
+            OptionType::Call,
+            120.0,
+            38_817.821_341_940_326,
+            Some(1_940.891_067_097_016_3),
+        ),
+        (
+            OptionType::Put,
+            80.0,
+            38_817.821_341_940_326,
+            Some(-1_940.891_067_097_016_3),
+        ),
+        (OptionType::Put, 100.0, 0.0, None),
+        (OptionType::Put, 120.0, 0.0, Some(0.0)),
+    ] {
+        for explicit_quote in [false, true] {
+            let (mut option, base_market, as_of) = atm_commodity_spot_option(kind);
+            option.quantity = 1000.0;
+            option.multiplier = 2.0;
+            option
+                .instrument_pricing_overrides
+                .market_quotes
+                .implied_volatility = Some(0.0);
+            option.quoted_forward = explicit_quote.then_some(f);
+            let market = base_market
+                .insert(flat_price_curve("CL-FWD", as_of, f, 2.0))
+                .expect("insert market curve");
+            let request = finstack_quant_valuations::instruments::OptionGreeksRequest {
+                greek: finstack_quant_valuations::instruments::OptionGreekKind::Delta,
+                base_pv: None,
+                bumps: GreekBumps::default(),
+            };
+            let greeks = option.option_greeks(&market, as_of, &request)?;
+            assert!(greeks.delta.is_none() && greeks.gamma.is_none() && greeks.vega.is_none());
+            assert!((option.value(&market, as_of)?.amount() - expected_pv).abs() < 1e-8);
+            if let Some(expected_delta) = expected_delta {
                 option
                     .instrument_pricing_overrides
                     .market_quotes
-                    .implied_volatility = Some(0.0);
-                option.quoted_forward = explicit_quote.then_some(f);
-                let market = base_market
-                    .clone()
-                    .insert(flat_price_curve("CL-FWD", as_of, f, 2.0))
-                    .expect("insert market curve");
-                let request = finstack_quant_valuations::instruments::OptionGreeksRequest {
-                    greek: finstack_quant_valuations::instruments::OptionGreekKind::Delta,
-                    base_pv: None,
-                    bumps: GreekBumps::default(),
-                };
-                let greeks = option.option_greeks(&market, as_of, &request)?;
-                assert!(greeks.delta.is_none() && greeks.gamma.is_none() && greeks.vega.is_none());
-                let df = market
-                    .get_discount("USD-OIS")?
-                    .df_between_dates(as_of, option.expiry)?;
-                let intrinsic_delta = match kind {
-                    OptionType::Call => f64::from(f > option.strike),
-                    OptionType::Put => -f64::from(f < option.strike),
-                };
-                let intrinsic = match kind {
-                    OptionType::Call => (f - option.strike).max(0.0),
-                    OptionType::Put => (option.strike - f).max(0.0),
-                };
-                let scale = df * option.quantity * option.multiplier;
-                assert!((option.value(&market, as_of)?.amount() - intrinsic * scale).abs() < 1e-8);
-                if f != option.strike {
-                    let mut up = option.clone();
-                    let mut down = option.clone();
-                    let (up_market, down_market) = if explicit_quote {
-                        up.quoted_forward = Some(f + 0.001);
-                        down.quoted_forward = Some(f - 0.001);
-                        (market.clone(), market.clone())
-                    } else {
-                        (
-                            base_market
-                                .clone()
-                                .insert(flat_price_curve("CL-FWD", as_of, f + 0.001, 2.0))
-                                .expect("insert market curve"),
-                            base_market
-                                .clone()
-                                .insert(flat_price_curve("CL-FWD", as_of, f - 0.001, 2.0))
-                                .expect("insert market curve"),
-                        )
-                    };
-                    let fd = (up.value(&up_market, as_of)?.amount()
-                        - down.value(&down_market, as_of)?.amount())
-                        / 0.002;
-                    assert!((intrinsic_delta * scale - fd).abs() < 1e-5);
-                    option
-                        .instrument_pricing_overrides
-                        .market_quotes
-                        .implied_volatility = Some(1e-10);
-                    // Unit gamma and vega underflow at this volatility. Check
-                    // the limiting delta independently from live price changes.
-                    assert!(option.option_greeks(&market, as_of, &request).is_err());
-                    for bumped in [&mut up, &mut down] {
-                        bumped
-                            .instrument_pricing_overrides
-                            .market_quotes
-                            .implied_volatility = Some(1e-10);
-                    }
-                    let slope = (up.value(&up_market, as_of)?.amount()
-                        - down.value(&down_market, as_of)?.amount())
-                        / 0.002;
-                    assert!((slope - fd).abs() < 1e-5);
+                    .implied_volatility = Some(1e-10);
+                // The price is well defined even when the regular Greek
+                // bundle underflows in the far wings.
+                assert!(option.option_greeks(&market, as_of, &request).is_err());
+                assert!((option.value(&market, as_of)?.amount() - expected_pv).abs() < 1e-8);
 
-                    // Both wings are over nine standard deviations from ATM at
-                    // 2% volatility and the regular Greek bundle is representable.
-                    option
-                        .instrument_pricing_overrides
-                        .market_quotes
-                        .implied_volatility = Some(0.02);
-                    let limit = option
-                        .option_greeks(&market, as_of, &request)?
-                        .delta
-                        .expect("limit");
-                    assert!((limit - fd).abs() < 1e-5);
-                }
+                // Both wings are over nine standard deviations from ATM at
+                // 2% volatility and the regular Greek bundle is representable.
+                option
+                    .instrument_pricing_overrides
+                    .market_quotes
+                    .implied_volatility = Some(0.02);
+                let limit = option
+                    .option_greeks(&market, as_of, &request)?
+                    .delta
+                    .expect("limit");
+                assert!((limit - expected_delta).abs() < 1e-5);
             }
         }
     }
@@ -557,19 +442,13 @@ fn resolved_delivery_greeks_are_independent_of_selected_optional_model() {
         settlement_date: delivery,
         exercised: true,
     });
-    for settlement in [SettlementType::Cash, SettlementType::Physical] {
+    // Cash settlement locks the amount. Physical settlement retains one
+    // discounted unit for ten ACT/365F days at 3%.
+    for (settlement, expected_delta) in [
+        (SettlementType::Cash, 0.0),
+        (SettlementType::Physical, 0.999_178_419_873_700_6),
+    ] {
         option.settlement = settlement;
-        let expected_delta = if settlement == SettlementType::Physical {
-            market
-                .get_discount("USD-OIS")
-                .unwrap()
-                .df_between_dates(as_of, delivery)
-                .unwrap()
-                * option.quantity
-                * option.multiplier
-        } else {
-            0.0
-        };
         for model in [ModelKey::Black76, ModelKey::MonteCarloSchwartzSmith] {
             let result = finstack_quant_valuations::pricer::STANDARD
                 .pricers()
@@ -614,13 +493,11 @@ fn composite_resolved_claims_preserve_value_and_risk_through_snapshot_replay() {
     let market = market
         .insert(flat_price_curve("CL-FWD", as_of, 90.0, 2.0))
         .expect("insert market curve");
-    let df = market
-        .get_discount("USD-OIS")
-        .unwrap()
-        .df_between_dates(as_of, delivery)
-        .unwrap();
-    let expected_pv = 25.0 * cash.quantity * cash.multiplier * df;
-    let expected_delta = -0.5 * cash.quantity * cash.multiplier * df;
+    // The signed cash and physical claims settle USD 25.00 and USD 24.50
+    // at forwards 90 and 91 respectively. Offline PVs use 10 ACT/365F days
+    // at 3% and retain the original USD precision for the two scenarios.
+    let expected_pv = 24.979_460_496_842_513;
+    let expected_at_91 = 24.479_871_286_905_663;
     let composite = CompositeSpec::new(
         "SETTLEMENT-CLAIMS",
         Currency::USD,
@@ -657,9 +534,7 @@ fn composite_resolved_claims_preserve_value_and_risk_through_snapshot_replay() {
             .insert(flat_price_curve("CL-FWD", as_of, 91.0, 2.0))
             .expect("insert market curve");
         let bumped_value = instrument.value(&bumped, as_of).unwrap().amount();
-        assert!(
-            (bumped_value - value - expected_delta).abs() < 1e-10 * expected_delta.abs().max(1.0)
-        );
+        assert!((bumped_value - expected_at_91).abs() < 1e-10);
         assert_eq!(
             instrument
                 .value(market, delivery + time::Duration::days(1))

@@ -3,14 +3,11 @@
 The WASM twin is ``finstack-quant-wasm/tests/facade/merton_report_parity.test.mjs``:
 both hosts read the same inputs and compare to the same pinned reports, so the KMV
 default point and the default master scale cannot differ between them.
-
-Regenerate with ``UPDATE_MERTON_PARITY=1 uv run --no-sync pytest <this file>``.
 """
 
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 import pytest
@@ -30,8 +27,6 @@ def _request(name: str) -> dict[str, object]:
 
 def test_pins_reports_every_host_must_match() -> None:
     actual = {name: json.loads(merton_report(_request(name)).to_json()) for name in INPUTS["sources"]}
-    if os.environ.get("UPDATE_MERTON_PARITY"):
-        EXPECTED_PATH.write_text(json.dumps(actual, indent=2, sort_keys=True) + "\n")
     assert_matches(actual, json.loads(EXPECTED_PATH.read_text()), "merton_report")
 
 
@@ -39,8 +34,9 @@ def test_equity_source_defaults_to_the_kmv_default_point() -> None:
     report = merton_report(_request("equity"))
     source = INPUTS["sources"]["equity"]
     point = MertonModel.kmv_default_point(source["short_term_debt"], source["long_term_debt"])
-    assert report.default_point == point
-    assert report.model.debt_barrier == point
+    assert point == 50.0
+    assert report.default_point == 50.0
+    assert report.model.debt_barrier == 50.0
     wire = report.to_json()
     assert MertonReport.from_json(wire).to_json() == wire
 
@@ -48,7 +44,11 @@ def test_equity_source_defaults_to_the_kmv_default_point() -> None:
 def test_grades_come_from_the_default_master_scale() -> None:
     report = merton_report(_request("model"))
     scale = MasterScale.default_calibration()
-    assert [row.grade for row in report.grades] == [scale.map_pd(pd).grade for pd in report.default_probabilities]
+    # NormalDist terminal lognormal CDF at 0.5, 1, 2 and 5 years with 60% leverage.
+    probabilities = [0.0019500516121412296, 0.0207598452593136, 0.07525079984505774, 0.18336584395798725]
+    assert report.default_probabilities == pytest.approx(probabilities, abs=1e-12)
+    assert [row.grade for row in report.grades] == ["BBB", "B", "CCC", "CCC"]
+    assert [scale.map_pd(pd).grade for pd in probabilities] == ["BBB", "B", "CCC", "CCC"]
 
 
 def test_rejected_measure_keeps_its_message_beside_the_rest() -> None:

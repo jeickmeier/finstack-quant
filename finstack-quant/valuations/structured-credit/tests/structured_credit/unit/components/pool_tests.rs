@@ -477,7 +477,7 @@ fn test_pool_weighted_avg_maturity_counts_every_row() {
     // 2025-01-01 -> 2028-01-01 is 1095 days; -> 2032-01-01 is 2556 days.
     assert_eq!((first - test_date()).whole_days(), 1095);
     assert_eq!((second - test_date()).whole_days(), 2556);
-    let expected = (1095.0 / 365.0 + 2556.0 / 365.0) / 2.0;
+    let expected = 5.001_369_863_013_698;
     let wam = pool
         .weighted_avg_maturity(test_date())
         .expect("wam")
@@ -584,12 +584,53 @@ fn test_pool_diversity_score_is_independent_of_asset_order() {
     // The score sums per-obligor balances in obligor-id order, so the same
     // pool in any asset order gives the same bits (and the same bits on
     // native and wasm32, whose hash iteration orders differ).
-    let asset = |i: usize| PoolAsset {
+    let balances = [
+        1_000_000.00,
+        1_012_345.67,
+        1_049_382.68,
+        1_111_111.03,
+        1_197_530.72,
+        1_308_641.75,
+        1_444_444.12,
+        1_604_937.83,
+        1_790_122.88,
+        1_999_999.27,
+        2_234_567.00,
+        2_493_826.07,
+        2_777_776.48,
+        3_086_418.23,
+        3_419_751.32,
+        3_777_775.75,
+        4_160_491.52,
+        4_567_898.63,
+        4_999_997.08,
+        5_456_786.87,
+        5_938_268.00,
+        6_444_440.47,
+        6_975_304.28,
+        7_530_859.43,
+        8_111_105.92,
+        8_716_043.75,
+        9_345_672.92,
+        9_999_993.43,
+        10_679_005.28,
+        11_382_708.47,
+        12_111_103.00,
+        12_864_188.87,
+        13_641_966.08,
+        14_444_434.63,
+        15_271_594.52,
+        16_123_445.75,
+        16_999_988.32,
+        17_901_222.23,
+        18_827_147.48,
+        19_777_764.07,
+    ];
+    let asset = |(i, balance): (usize, f64)| PoolAsset {
         obligor_id: Some(format!("OB{i:02}").as_str().into()),
         ..PoolAsset::floating_rate_loan(
             format!("L{i}").as_str(),
-            Money::new(1_000_000.0 + 12_345.67 * (i * i) as f64, Currency::USD)
-                .expect("valid money fixture"),
+            Money::new(balance, Currency::USD).expect("valid money fixture"),
             "SOFR-3M",
             400.0,
             maturity_date(),
@@ -599,15 +640,18 @@ fn test_pool_diversity_score_is_independent_of_asset_order() {
     };
     let mut forward = AssetPool::new("POOL", DealType::Clo, Currency::USD);
     let mut reverse = AssetPool::new("POOL", DealType::Clo, Currency::USD);
-    for i in 0..40 {
-        forward.assets.push(asset(i));
-        reverse.assets.push(asset(39 - i));
-    }
+    forward
+        .assets
+        .extend(balances.into_iter().enumerate().map(asset));
+    reverse
+        .assets
+        .extend(balances.into_iter().enumerate().rev().map(asset));
     let score = forward
         .diversity_score()
         .expect("summable pool")
         .expect("named obligors");
-    assert!(score > 1.0 && score < 40.0);
+    // Decimal reciprocal Herfindahl index for the 40 named obligors.
+    assert!((score - 24.789_890_654_587_904).abs() < 1e-12);
     assert_eq!(
         score.to_bits(),
         reverse
@@ -666,10 +710,8 @@ fn test_pool_assets_by_industry() {
 
     // Assert
     assert_eq!(tech_assets.len(), 2);
-    assert_eq!(
-        tech_assets[0].balance.amount() + tech_assets[1].balance.amount(),
-        30_000_000.0
-    );
+    assert_eq!(tech_assets[0].balance.amount(), 10_000_000.0);
+    assert_eq!(tech_assets[1].balance.amount(), 20_000_000.0);
 }
 
 #[test]
@@ -926,7 +968,7 @@ fn test_pool_wac_excludes_floating_and_defaulted_collateral() {
     assert_eq!(stats.wac, Some(wac));
     assert_eq!(stats.weighted_avg_spread_bp, Some(400.0));
     // 5M of 65M carried as defaulted, in percent points.
-    assert!((stats.defaulted_balance_pct - 5.0 / 65.0 * 100.0).abs() < 1e-12);
+    assert!((stats.defaulted_balance_pct - 7.692_307_692_307_692).abs() < 1e-12);
 }
 
 #[test]
@@ -1042,10 +1084,8 @@ mod pool_report_tests {
         assert_eq!(report.by_obligor[0].balance.amount(), 400.0);
         assert_eq!(report.by_obligor[0].balance.currency(), Currency::USD);
 
-        for table in [&report.by_obligor, &report.by_industry, &report.by_rating] {
-            let total: f64 = shares(table).iter().sum();
-            assert!((total - 100.0).abs() < 1e-9, "shares sum to {total}");
-        }
+        assert_eq!(shares(&report.by_industry), [60.0, 30.0, 10.0]);
+        assert_eq!(shares(&report.by_rating), [40.0, 30.0, 20.0, 10.0]);
     }
 
     #[test]
@@ -1092,7 +1132,7 @@ mod pool_report_tests {
         let report = pool_report(&small_pool(), test_date()).expect("report");
         // BB 400 @ 1350, B 300 @ 2720, unrated 100 @ NR 3650; the defaulted row
         // at 200 is out, over a performing balance of 800.
-        let expected = (400.0 * 1350.0 + 300.0 * 2720.0 + 100.0 * 3650.0) / 800.0;
+        let expected = 2_151.25;
         let warf = report.warf.expect("performing balance");
         assert!((warf - expected).abs() < 1e-9, "{warf}");
     }

@@ -31,6 +31,7 @@ fn actual_callable_loan_record() -> Value {
     )
     .expect("production date mapping of the stored actual grid");
     assert_eq!(dates.len(), 101);
+    assert_eq!(dates.len(), valuator.call_vec.len());
     let claims = super::super::call::ExerciseClaims::new(&loan, &valuator.schedule)
         .expect("actual exercise claims");
     let query_dates: Vec<_> = dates
@@ -42,29 +43,36 @@ fn actual_callable_loan_record() -> Value {
         query_dates.len() > 20,
         "effective-dated call must query subsequent steps"
     );
-    let queries = support::queries(&valuator.schedule, &loan.accrual_config(), &query_dates);
-    let actual_calls: Vec<_> = valuator.call_vec.iter().enumerate().filter_map(|(step, call)| {
-        let stored = (*call)?;
+    let references = support::references();
+    assert_eq!(query_dates.len(), references.loan_calls.len());
+    let queries = support::queries(
+        &valuator.schedule,
+        &loan.accrual_config(),
+        &query_dates,
+        &references.loan_calls,
+    );
+    let actual_calls: Vec<_> = references.loan_calls.iter().map(|reference| {
+        let step = reference.step.expect("call step");
+        let stored = valuator.call_vec[step].expect("call on the reference step");
         let date = dates[step];
         assert!(date < loan.maturity);
         let (outstanding, accrued) = claims.at(date).expect("actual ExerciseClaims::at");
-        let expected_ai = support::expected_linear(&valuator.schedule, date);
+        assert_eq!(date.to_string(), reference.date, "loan step {step}");
+        let expected_ai = reference.cash_usd;
         support::close(accrued, expected_ai, support::AI_BOUND_USD);
         support::close(outstanding, 10_000_000.0, support::AI_BOUND_USD);
         assert_eq!(outstanding.to_bits(), valuator.call_outstanding_vec[step].expect("stored call outstanding").to_bits());
         let event_time = discount.day_count().year_fraction(valuator.origin, date, DayCountContext::default()).expect("event time");
-        let dirty = 1.01 * outstanding + accrued;
-        let expected_stored = dirty
-            * discount.df(event_time).expect("df")
-            / discount.df(valuator.time_steps[step]).expect("df");
+        let dirty = reference.dirty_usd.expect("loan dirty call");
+        let expected_stored = reference.timed_usd.expect("loan call at step time");
         support::close(stored, expected_stored, support::AI_BOUND_USD);
-        Some(json!({
+        json!({
             "step": step, "query_date": date.to_string(), "actual_step_time": support::scalar(valuator.time_steps[step]),
             "event_time": support::scalar(event_time), "stored_time_offset": valuator.call_time_offset_vec[step].map(support::scalar),
             "actual_claim_principal": support::scalar(outstanding), "actual_cash_ai": support::scalar(accrued),
-            "independent_cash_ai": support::scalar(expected_ai), "dirty_call_before_grid_timing": support::scalar(dirty),
+            "independent_cash_ai": support::scalar(expected_ai), "independent_dirty_call": support::scalar(dirty),
             "actual_stored_call": support::scalar(stored), "independent_timed_call": support::scalar(expected_stored),
-        }))
+        })
     }).collect();
     let stored_vectors: Vec<_> = valuator
         .time_steps
@@ -104,7 +112,7 @@ fn actual_callable_loan_record() -> Value {
 fn actual_pik_claims_record() -> Value {
     let market = finstack_quant_core::market_data::context::MarketContext::new();
     let mut records = Vec::new();
-    for amortizing in [false, true] {
+    for (amortizing, anniversary_principal) in [(false, 110.0), (true, 55.0)] {
         let loan = support::pik_loan(amortizing);
         let schedule = loan
             .raw_cashflow_schedule(&market, loan.issue_date)
@@ -114,7 +122,7 @@ fn actual_pik_claims_record() -> Value {
         let mut queries = Vec::new();
         for (date, expected_principal) in [
             (date!(2025 - 07 - 01), 105.0),
-            (date!(2026 - 01 - 01), if amortizing { 55.0 } else { 110.0 }),
+            (date!(2026 - 01 - 01), anniversary_principal),
         ] {
             let (principal, cash) = claims.at(date).expect("actual PIK claim");
             support::close(principal, expected_principal, support::AI_BOUND_USD);

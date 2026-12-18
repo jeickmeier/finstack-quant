@@ -260,7 +260,7 @@ mod tests {
     fn s_b_preserves_raw_sum() {
         let pairs = vec![(10.0, 0.0), (10.0, 0.0)];
         let (k, s) = bucket_k_and_s(&pairs, 0.5);
-        let k_expected = 300_f64.sqrt();
+        let k_expected = 17.320508075688775;
         assert!((k - k_expected).abs() < 1e-10);
         assert_eq!(s, 20.0);
     }
@@ -286,7 +286,7 @@ mod tests {
         // sum (14), not the down-side sum (-3). This is what the
         // inter-bucket psi-blocking relies on.
         let (k, s) = bucket_k_and_s(&[(8.0, -1.0), (6.0, -2.0)], 0.5);
-        let k_plus_expected = (8.0f64.powi(2) + 6.0_f64.powi(2) + 2.0 * 0.5 * 8.0 * 6.0).sqrt();
+        let k_plus_expected = 12.165525060596439;
         assert!(
             (k - k_plus_expected).abs() < 1e-10,
             "K_b should equal K+ = {k_plus_expected}, got {k}"
@@ -302,7 +302,7 @@ mod tests {
         let buckets = vec![(5.0, -3.0), (5.0, -4.0)];
         let total = curvature_inter_bucket(&buckets, 0.5);
         // Expected: sqrt(K1^2 + K2^2) because the off-diagonal vanishes.
-        let expected = (25.0 + 25.0_f64).sqrt();
+        let expected = 7.0710678118654755;
         assert!(
             (total - expected).abs() < 1e-10,
             "inter-bucket total = {total}, expected {expected}"

@@ -45,7 +45,11 @@ fn quantlib_parity_fra_settlement_adjustment() {
     let market = MarketContext::new()
         .insert(build_flat_discount_curve(0.10, BASE_DATE, "USD_OIS"))
         .unwrap()
-        .insert(build_flat_forward_curve(0.10, BASE_DATE, "USD_LIBOR_3M"))
+        .insert(build_flat_forward_curve(
+            TEN_PERCENT,
+            BASE_DATE,
+            "USD_LIBOR_3M",
+        ))
         .unwrap();
     let fra = TestFraBuilder::new().fixed_rate(0.11).build();
     let pv = fra.npv_raw(&market, BASE_DATE).unwrap();

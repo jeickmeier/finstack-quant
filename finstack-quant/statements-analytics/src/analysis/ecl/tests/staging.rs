@@ -1,34 +1,5 @@
 use super::*;
-use crate::analysis::ecl::types::QualitativeFlags;
-
-fn make_pd_curve() -> Curves {
-    // A simple BBB curve: cumulative PD increases over time
-    curves([(
-        "BBB",
-        vec![(0.0, 0.0), (1.0, 0.02), (5.0, 0.10), (10.0, 0.20)],
-    )])
-}
-
-fn make_multi_rating_curves() -> Curves {
-    curves([
-        (
-            "A",
-            vec![(0.0, 0.0), (1.0, 0.005), (5.0, 0.03), (10.0, 0.06)],
-        ),
-        (
-            "BBB",
-            vec![(0.0, 0.0), (1.0, 0.02), (5.0, 0.10), (10.0, 0.20)],
-        ),
-        (
-            "BB",
-            vec![(0.0, 0.0), (1.0, 0.05), (5.0, 0.20), (10.0, 0.40)],
-        ),
-        (
-            "B",
-            vec![(0.0, 0.0), (1.0, 0.08), (5.0, 0.30), (10.0, 0.55)],
-        ),
-    ])
-}
+use crate::analysis::{PdTermStructure, QualitativeFlags, RawPdCurve, classify_stage};
 
 fn base_exposure() -> Exposure {
     Exposure {
@@ -50,14 +21,10 @@ fn base_exposure() -> Exposure {
     }
 }
 
-/// Config that disables PD-delta triggers so only the rating-downgrade
-/// trigger can fire.
-fn downgrade_only_config(notches: u32) -> StagingConfig {
+fn downgrade_config(notches: u32) -> StagingConfig {
     StagingConfig {
-        pd_delta_absolute: 10.0,       // unreachable (cum PDs are <= 1)
-        pd_delta_relative: Some(1e12), // unreachable
         rating_downgrade_notches: notches,
-        ..StagingConfig::default()
+        ..Default::default()
     }
 }
 
@@ -69,14 +36,7 @@ fn rating_downgrade_at_threshold_triggers_stage2() {
     exposure.origination_rating = Some("A".to_string());
     exposure.current_rating = Some("B".to_string());
 
-    let result = classify_from_curves(
-        &exposure,
-        &make_multi_rating_curves(),
-        &make_multi_rating_curves(),
-        0.0,
-        &downgrade_only_config(3),
-    )
-    .unwrap();
+    let result = classify_stage(&exposure, 0.1, 0.1, &downgrade_config(3)).unwrap();
 
     assert_eq!(result.stage, Stage::Stage2);
     assert!(result.triggers.iter().any(|t| matches!(
@@ -95,35 +55,21 @@ fn rating_downgrade_below_threshold_does_not_trigger() {
     exposure.origination_rating = Some("BBB".to_string());
     exposure.current_rating = Some("B".to_string());
 
-    let result = classify_from_curves(
-        &exposure,
-        &make_multi_rating_curves(),
-        &make_multi_rating_curves(),
-        0.0,
-        &downgrade_only_config(3),
-    )
-    .unwrap();
+    let result = classify_stage(&exposure, 0.1, 0.1, &downgrade_config(3)).unwrap();
     assert_eq!(result.stage, Stage::Stage1);
 
     // Upgrades never trigger.
     let mut upgraded = base_exposure();
     upgraded.origination_rating = Some("BB".to_string());
     upgraded.current_rating = Some("A".to_string());
-    let result = classify_from_curves(
-        &upgraded,
-        &make_multi_rating_curves(),
-        &make_multi_rating_curves(),
-        0.0,
-        &downgrade_only_config(1),
-    )
-    .unwrap();
+    let result = classify_stage(&upgraded, 0.1, 0.1, &downgrade_config(1)).unwrap();
     assert_eq!(result.stage, Stage::Stage1);
 }
 
 #[test]
 fn rating_downgrade_custom_scale() {
     // Custom internal scale, 2-notch threshold: Strong (0) -> Weak (2) = 2.
-    let mut config = downgrade_only_config(2);
+    let mut config = downgrade_config(2);
     config.rating_scale_labels = Some(vec![
         "Strong".to_string(),
         "Medium".to_string(),
@@ -134,13 +80,7 @@ fn rating_downgrade_custom_scale() {
     exposure.origination_rating = Some("Strong".to_string());
     exposure.current_rating = Some("Weak".to_string());
 
-    // PD-delta comparison needs curves for the custom labels: reuse the "A"
-    // and "BB" knots under the custom names.
-    let pd = curves([
-        ("Strong", vec![(0.0, 0.0), (1.0, 0.005), (10.0, 0.06)]),
-        ("Weak", vec![(0.0, 0.0), (1.0, 0.05), (10.0, 0.40)]),
-    ]);
-    let result = classify_from_curves(&exposure, &pd, &pd, 0.0, &config).unwrap();
+    let result = classify_stage(&exposure, 0.10, 0.10, &config).unwrap();
     assert_eq!(result.stage, Stage::Stage2);
     assert!(result.triggers.iter().any(|t| matches!(
         t,
@@ -158,15 +98,14 @@ fn rating_downgrade_skips_unknown_labels_and_zero_threshold() {
     let mut exposure = base_exposure();
     exposure.origination_rating = Some("BBB".to_string());
     exposure.current_rating = Some("BBB".to_string());
-    let pd = make_multi_rating_curves();
-    let mut config = downgrade_only_config(0); // threshold 0 must never fire
-    let result = classify_from_curves(&exposure, &pd, &pd, 0.0, &config).unwrap();
+    let mut config = downgrade_config(0); // threshold 0 must never fire
+    let result = classify_stage(&exposure, 0.10, 0.10, &config).unwrap();
     assert_eq!(result.stage, Stage::Stage1);
 
-    config = downgrade_only_config(3);
+    config = downgrade_config(3);
     config.rating_scale_labels = Some(vec!["AAA".to_string(), "D".to_string()]);
     // Ratings absent from the configured scale: skipped.
-    let result = classify_from_curves(&exposure, &pd, &pd, 0.0, &config).unwrap();
+    let result = classify_stage(&exposure, 0.10, 0.10, &config).unwrap();
     assert_eq!(result.stage, Stage::Stage1);
 }
 
@@ -246,23 +185,21 @@ fn staging_config_serde_is_additive() {
 
 #[test]
 fn test_stage1_default() {
-    let curve = make_pd_curve();
     let config = StagingConfig::default();
     let exposure = base_exposure();
 
-    let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+    let result = classify_stage(&exposure, 0.10, 0.10, &config).unwrap();
     assert_eq!(result.stage, Stage::Stage1);
     assert!(!result.cured);
 }
 
 #[test]
 fn test_stage3_dpd_backstop() {
-    let curve = make_pd_curve();
     let config = StagingConfig::default();
     let mut exposure = base_exposure();
     exposure.days_past_due = 90;
 
-    let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+    let result = classify_stage(&exposure, 0.10, 0.10, &config).unwrap();
     assert_eq!(result.stage, Stage::Stage3);
     assert!(matches!(
         result.triggers[0],
@@ -275,12 +212,11 @@ fn test_stage3_dpd_backstop() {
 
 #[test]
 fn test_stage2_dpd_backstop() {
-    let curve = make_pd_curve();
     let config = StagingConfig::default();
     let mut exposure = base_exposure();
     exposure.days_past_due = 30;
 
-    let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+    let result = classify_stage(&exposure, 0.10, 0.10, &config).unwrap();
     assert_eq!(result.stage, Stage::Stage2);
     assert!(result.triggers.iter().any(|t| matches!(
         t,
@@ -293,14 +229,13 @@ fn test_stage2_dpd_backstop() {
 
 #[test]
 fn test_stage2_pd_delta() {
-    let curves = make_multi_rating_curves();
     let config = StagingConfig::default();
     let mut exposure = base_exposure();
-    // Origination was A, now BBB -> PD increased significantly
+    // Origination was A, now BB -> PD increased significantly
     exposure.origination_rating = Some("A".to_string());
     exposure.current_rating = Some("BB".to_string());
 
-    let result = classify_from_curves(&exposure, &curves, &curves, 0.0, &config).unwrap();
+    let result = classify_stage(&exposure, 0.20, 0.03, &config).unwrap();
     assert_eq!(result.stage, Stage::Stage2);
     assert!(
         result
@@ -312,12 +247,11 @@ fn test_stage2_pd_delta() {
 
 #[test]
 fn test_stage2_qualitative_watchlist() {
-    let curve = make_pd_curve();
     let config = StagingConfig::default();
     let mut exposure = base_exposure();
     exposure.qualitative_flags.watchlist = true;
 
-    let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+    let result = classify_stage(&exposure, 0.10, 0.10, &config).unwrap();
     assert_eq!(result.stage, Stage::Stage2);
     assert!(
         result
@@ -329,7 +263,6 @@ fn test_stage2_qualitative_watchlist() {
 
 #[test]
 fn test_stage2_qualitative_disabled() {
-    let curve = make_pd_curve();
     let config = StagingConfig {
         qualitative_triggers_enabled: false,
         ..Default::default()
@@ -337,40 +270,37 @@ fn test_stage2_qualitative_disabled() {
     let mut exposure = base_exposure();
     exposure.qualitative_flags.watchlist = true;
 
-    let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+    let result = classify_stage(&exposure, 0.10, 0.10, &config).unwrap();
     // With qualitative triggers disabled, watchlist alone doesn't trigger Stage 2
     assert_eq!(result.stage, Stage::Stage1);
 }
 
 #[test]
 fn test_curing_stage2_to_stage1() {
-    let curve = make_pd_curve();
     let config = StagingConfig::default();
     let mut exposure = base_exposure();
     exposure.previous_stage = Some(Stage::Stage2);
     exposure.consecutive_performing_periods = 3;
 
-    let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+    let result = classify_stage(&exposure, 0.10, 0.10, &config).unwrap();
     assert_eq!(result.stage, Stage::Stage1);
     assert!(result.cured);
 }
 
 #[test]
 fn test_curing_stage2_insufficient_periods() {
-    let curve = make_pd_curve();
     let config = StagingConfig::default();
     let mut exposure = base_exposure();
     exposure.previous_stage = Some(Stage::Stage2);
     exposure.consecutive_performing_periods = 2; // Need 3
 
-    let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+    let result = classify_stage(&exposure, 0.10, 0.10, &config).unwrap();
     assert_eq!(result.stage, Stage::Stage2);
     assert!(!result.cured);
 }
 
 #[test]
 fn test_curing_stage3_to_stage2() {
-    let curve = make_pd_curve();
     let config = StagingConfig::default();
     let mut exposure = base_exposure();
     exposure.previous_stage = Some(Stage::Stage3);
@@ -379,21 +309,20 @@ fn test_curing_stage3_to_stage2() {
     // enough for Stage 3 → Stage 2 but not yet Stage 2 → Stage 1.
     exposure.consecutive_performing_periods = 12;
 
-    let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+    let result = classify_stage(&exposure, 0.10, 0.10, &config).unwrap();
     assert_eq!(result.stage, Stage::Stage2);
     assert!(result.cured);
 }
 
 #[test]
 fn test_curing_stage3_to_stage1() {
-    let curve = make_pd_curve();
     let config = StagingConfig::default();
     let mut exposure = base_exposure();
     exposure.previous_stage = Some(Stage::Stage3);
     // 12 + 3 = fully cured from Stage 3 all the way to Stage 1.
     exposure.consecutive_performing_periods = 15;
 
-    let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+    let result = classify_stage(&exposure, 0.10, 0.10, &config).unwrap();
     assert_eq!(result.stage, Stage::Stage1);
     assert!(result.cured);
 }
@@ -407,14 +336,13 @@ fn test_curing_stage3_to_stage1() {
 /// this.
 #[test]
 fn test_stage3_probation_blocks_downgrade_to_stage2_via_triggers() {
-    let curve = make_pd_curve();
     let config = StagingConfig::default();
     let mut exposure = base_exposure();
     exposure.previous_stage = Some(Stage::Stage3);
     exposure.consecutive_performing_periods = 3; // < 12 = cure_periods_stage3_to_2
     exposure.qualitative_flags.watchlist = true; // fires a Stage-2 trigger
 
-    let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+    let result = classify_stage(&exposure, 0.10, 0.10, &config).unwrap();
     assert_eq!(
         result.stage,
         Stage::Stage3,
@@ -427,14 +355,13 @@ fn test_stage3_probation_blocks_downgrade_to_stage2_via_triggers() {
 /// correctly move the exposure to Stage 2.
 #[test]
 fn test_stage3_probation_complete_allows_stage2_via_triggers() {
-    let curve = make_pd_curve();
     let config = StagingConfig::default();
     let mut exposure = base_exposure();
     exposure.previous_stage = Some(Stage::Stage3);
     exposure.consecutive_performing_periods = 12; // == cure_periods_stage3_to_2
     exposure.qualitative_flags.watchlist = true;
 
-    let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+    let result = classify_stage(&exposure, 0.10, 0.10, &config).unwrap();
     assert_eq!(result.stage, Stage::Stage2);
 }
 
@@ -442,12 +369,11 @@ fn test_stage3_probation_complete_allows_stage2_via_triggers() {
 /// independently of DPD.
 #[test]
 fn test_stage3_bankruptcy_flag() {
-    let curve = make_pd_curve();
     let config = StagingConfig::default();
     let mut exposure = base_exposure();
     exposure.qualitative_flags.bankruptcy = true;
 
-    let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+    let result = classify_stage(&exposure, 0.10, 0.10, &config).unwrap();
     assert_eq!(result.stage, Stage::Stage3);
     assert!(
         result
@@ -461,19 +387,18 @@ fn test_stage3_bankruptcy_flag() {
 /// (no NPV loss) remains a Stage 2 SICR trigger.
 #[test]
 fn test_distressed_modification_stage3_vs_forbearance_stage2() {
-    let curve = make_pd_curve();
     let config = StagingConfig::default();
 
     let mut exposure_distressed = base_exposure();
     exposure_distressed
         .qualitative_flags
         .distressed_modification = true;
-    let r = classify_from_curves(&exposure_distressed, &curve, &curve, 0.0, &config).unwrap();
+    let r = classify_stage(&exposure_distressed, 0.10, 0.10, &config).unwrap();
     assert_eq!(r.stage, Stage::Stage3);
 
     let mut exposure_forbearance = base_exposure();
     exposure_forbearance.qualitative_flags.forbearance = true;
-    let r = classify_from_curves(&exposure_forbearance, &curve, &curve, 0.0, &config).unwrap();
+    let r = classify_stage(&exposure_forbearance, 0.10, 0.10, &config).unwrap();
     assert_eq!(r.stage, Stage::Stage2);
 }
 
@@ -481,7 +406,6 @@ fn test_distressed_modification_stage3_vs_forbearance_stage2() {
 /// upstream engine already maps default evidence into DPD.
 #[test]
 fn test_stage3_qualitative_can_be_disabled() {
-    let curve = make_pd_curve();
     let config = StagingConfig {
         stage3_qualitative_triggers_enabled: false,
         ..StagingConfig::default()
@@ -489,7 +413,7 @@ fn test_stage3_qualitative_can_be_disabled() {
     let mut exposure = base_exposure();
     exposure.qualitative_flags.bankruptcy = true;
 
-    let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+    let result = classify_stage(&exposure, 0.10, 0.10, &config).unwrap();
     // Without DPD and with Stage-3 qualitatives disabled, the
     // obligor falls back through the Stage-2 waterfall. Bankruptcy
     // is not one of the SICR flags, so we end up at Stage 1.
@@ -498,48 +422,50 @@ fn test_stage3_qualitative_can_be_disabled() {
 
 #[test]
 fn supplied_ratings_missing_from_snapshot_are_errors() {
-    let curve = make_pd_curve();
-    let config = StagingConfig::default();
-    let mut exposure = base_exposure();
-    exposure.origination_rating = Some("A".to_string());
-    assert!(classify_from_curves(&exposure, &curve, &curve, 0.0, &config).is_err());
-    exposure.origination_rating = Some("BBB".to_string());
-    exposure.current_rating = Some("A".to_string());
-    assert!(classify_from_curves(&exposure, &curve, &curve, 0.0, &config).is_err());
+    let curve = RawPdCurve::new("BBB", vec![(0.0, 0.0), (5.0, 0.10)]).unwrap();
+    assert!(curve.cumulative_pd("A", 5.0).is_err());
+    assert!(
+        PdTermStructure::Curve(curve)
+            .marginal_pd("A", 0.0, 5.0)
+            .is_err()
+    );
 }
 
 #[test]
-fn absent_exposure_rating_explicitly_uses_non_pd_triggers() {
-    let curve = make_pd_curve();
+fn missing_rating_still_permits_quantitative_and_delinquency_triggers() {
     let config = StagingConfig::default();
     let mut exposure = base_exposure();
     exposure.origination_rating = None;
-    let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+    let higher_pd = classify_stage(&exposure, 0.15, 0.10, &config).unwrap();
+    assert_eq!(higher_pd.stage, Stage::Stage2);
+    let result = classify_stage(&exposure, 0.10, 0.10, &config).unwrap();
     assert_eq!(result.stage, Stage::Stage1);
     exposure.days_past_due = 30;
-    let result = classify_from_curves(&exposure, &curve, &curve, 0.0, &config).unwrap();
+    let result = classify_stage(&exposure, 0.10, 0.10, &config).unwrap();
     assert_eq!(result.stage, Stage::Stage2);
 }
 
 #[test]
-fn staging_rejects_invalid_age_or_no_origination_survival() {
-    let curve = make_pd_curve();
+fn invalid_pd_inputs_and_absorbing_origination_curve() {
     let exposure = base_exposure();
     let config = StagingConfig::default();
-    for age in [-0.1, f64::NAN, f64::INFINITY] {
-        assert!(classify_from_curves(&exposure, &curve, &curve, age, &config).is_err());
+    for invalid in [-0.1, f64::NAN, f64::INFINITY, 1.1] {
+        assert!(classify_stage(&exposure, invalid, 0.1, &config).is_err());
+        assert!(classify_stage(&exposure, 0.1, invalid, &config).is_err());
     }
-    let exhausted = curves([("BBB", vec![(0.0, 0.0), (1.0, 1.0)])]);
-    assert!(classify_from_curves(&exposure, &curve, &exhausted, 1.0, &config).is_err());
+    let exhausted =
+        PdTermStructure::Curve(RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 1.0)]).unwrap());
+    assert_eq!(exhausted.marginal_pd("BBB", 1.0, 5.0).unwrap(), 0.0);
+    assert!(exhausted.marginal_pd("BBB", f64::NAN, 5.0).is_err());
 }
 
 #[test]
 fn staging_rejects_unrepresentable_relative_pd_ratio() {
     let exposure = base_exposure();
     let mut config = StagingConfig::default();
-    assert!(classify_stage_with_pds(&exposure, &config, || Ok(Some((1e-320, 1.0)))).is_err());
+    assert!(classify_stage(&exposure, 1.0, 1e-320, &config).is_err());
     config.pd_delta_relative = None;
-    let result = classify_stage_with_pds(&exposure, &config, || Ok(Some((1e-320, 1.0)))).unwrap();
+    let result = classify_stage(&exposure, 1.0, 1e-320, &config).unwrap();
     assert_eq!(result.stage, Stage::Stage2);
     assert!(serde_json::to_string(&result).is_ok());
 }
@@ -549,8 +475,8 @@ fn zero_origination_pd_requires_a_defined_or_disabled_relative_test() {
     let exposure = base_exposure();
     let mut config = StagingConfig::default();
     // The 0.1 pp absolute increase is below the default absolute trigger.
-    assert!(classify_stage_with_pds(&exposure, &config, || Ok(Some((0.0, 0.001)))).is_err());
-    let unchanged = classify_stage_with_pds(&exposure, &config, || Ok(Some((0.0, 0.0)))).unwrap();
+    assert!(classify_stage(&exposure, 0.001, 0.0, &config).is_err());
+    let unchanged = classify_stage(&exposure, 0.0, 0.0, &config).unwrap();
     assert_eq!(unchanged.stage, Stage::Stage1);
     assert!(
         unchanged
@@ -559,8 +485,7 @@ fn zero_origination_pd_requires_a_defined_or_disabled_relative_test() {
             .all(|trigger| !matches!(trigger, StagingTrigger::PdDeltaRelative { .. }))
     );
     config.pd_delta_relative = None;
-    let absolute_only =
-        classify_stage_with_pds(&exposure, &config, || Ok(Some((0.0, 0.001)))).unwrap();
+    let absolute_only = classify_stage(&exposure, 0.001, 0.0, &config).unwrap();
     assert_eq!(absolute_only.stage, Stage::Stage1);
 }
 
@@ -577,32 +502,26 @@ fn disabled_relative_threshold_round_trips_and_infinite_threshold_fails() {
         pd_delta_relative: Some(f64::INFINITY),
         ..StagingConfig::default()
     };
-    assert!(classify_stage_with_pds(&base_exposure(), &invalid, || Ok(None)).is_err());
+    assert!(classify_stage(&base_exposure(), 0.10, 0.10, &invalid).is_err());
 }
 
 #[test]
-fn rating_pd_map_fires_pd_delta_across_ratings() {
-    let map = curves([
-        (
-            "A",
-            vec![(0.0, 0.0), (1.0, 0.005), (5.0, 0.03), (10.0, 0.06)],
-        ),
-        (
-            "BB",
-            vec![(0.0, 0.0), (1.0, 0.05), (5.0, 0.20), (10.0, 0.40)],
-        ),
-    ]);
+fn pd_delta_across_ratings_uses_five_year_snapshot_values() {
     let config = StagingConfig::default();
     let mut exposure = base_exposure();
     exposure.origination_rating = Some("A".to_string());
     exposure.current_rating = Some("BB".to_string());
 
-    let result = classify_from_curves(&exposure, &map, &map, 0.0, &config).unwrap();
+    let result = classify_stage(&exposure, 0.20, 0.03, &config).unwrap();
     assert_eq!(result.stage, Stage::Stage2);
-    assert!(
-        result
-            .triggers
-            .iter()
-            .any(|t| matches!(t, StagingTrigger::PdDeltaAbsolute { .. }))
-    );
+    // Five-year change from 3% to 20% is 17 percentage points and
+    // 6 2/3 times origination. Allow binary64 division roundoff.
+    assert!(result.triggers.iter().any(|trigger| matches!(
+        trigger, StagingTrigger::PdDeltaAbsolute { delta, threshold: 0.01 }
+        if (delta - 0.17).abs() < 1e-15
+    )));
+    assert!(result.triggers.iter().any(|trigger| matches!(
+        trigger, StagingTrigger::PdDeltaRelative { ratio, threshold: 2.0 }
+        if (ratio - 6.666666666666667).abs() < 1e-14
+    )));
 }

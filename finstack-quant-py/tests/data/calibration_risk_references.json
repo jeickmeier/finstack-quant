@@ -1,0 +1,12 @@
+{
+  "discount_quote_replay": {
+    "source": "Offline QuantLib 1.43 WeekendsOnly CDS dates, USD 10m 100 bp buyer at 2026-01-05. Solved the 90-day ACT/360 deposit at T+2 and two annual SOFR coupons paid two business days in arrears by bisection on log-linear factors. Shifted both quotes by plus and minus 1 bp. Integrated 1% hazard and 40% recovery on the 25/year settlement grid with four-point Gauss-Legendre quadrature, inclusive ACT/360 and half-day bias. USD per bp, absolute 1e-6 for bootstrap and differencing error.",
+    "dv01": 46.40213769313414
+  },
+  "student_t": {
+    "source": "TR1 USD 1 notional at 2025-03-20. Quote states the cash fraction due 2025-03-25. Independent 46-digit Decimal discounting at 3% continuous ACT/365F gives the running-only mark. USD per contract, absolute 1e-10 for the solver residual.",
+    "upfront_fraction": 0.19556561676932266,
+    "upfront_usd": 0.19556561676932266,
+    "running_pv_usd": 0.19548526384977838
+  }
+}

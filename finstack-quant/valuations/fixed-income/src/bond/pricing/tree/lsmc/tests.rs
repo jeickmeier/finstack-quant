@@ -8,7 +8,7 @@ use finstack_quant_cashflows::builder::FloatingCouponReplayState;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_models::monte_carlo::pricer::polynomial::PolynomialDegree;
 use finstack_quant_models::trees::two_factor_rates_credit::{
     RatesCreditPathCheckpoint, RatesCreditTree,
@@ -73,7 +73,9 @@ fn bond_lsmc_requires_two_independent_pricing_estimators() {
     }
 }
 
-fn synthetic_daily_template(days: usize, with_daily_make_whole: bool) -> ReplayTemplate {
+fn daily_replay_inputs(days: usize, horizon: f64, with_daily_make_whole: bool) -> ReplayTemplate {
+    let grid =
+        finstack_quant_core::math::time_grid::TimeGrid::uniform(horizon, days).expect("daily grid");
     let states = days + 1;
     let make_whole_claims = if with_daily_make_whole {
         (0..days)
@@ -94,7 +96,7 @@ fn synthetic_daily_template(days: usize, with_daily_make_whole: bool) -> ReplayT
         Vec::new()
     };
     ReplayTemplate {
-        times: (0..=days).map(|day| day as f64 / 365.0).collect(),
+        times: grid.times().to_vec(),
         step_dates: vec![None; states],
         static_cash: vec![Vec::new(); states],
         balance_events: vec![Vec::new(); states],
@@ -143,8 +145,8 @@ fn stochastic_test_market(as_of: Date) -> MarketContext {
         .base_date(as_of)
         .knots([
             (0.0, 1.0),
-            (1.0, (-0.03_f64).exp()),
-            (2.0, (-0.06_f64).exp()),
+            (1.0, 0.9704455335485082),
+            (2.0, 0.9417645335842487),
         ])
         .interp(InterpStyle::LogLinear)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -155,7 +157,7 @@ fn stochastic_test_market(as_of: Date) -> MarketContext {
         .base_date(as_of)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .index_tenor(Tenor::quarterly())
-        .knots([(0.0, 1.0), (1.0, (-0.04_f64).exp())])
+        .knots([(0.0, 1.0), (1.0, 0.9607894391523232)])
         .interp(InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -274,8 +276,8 @@ fn overnight_replay_preserves_index_rates_across_curve_clocks() {
     let tree = stochastic_test_tree(31);
     let bond = overnight_pik_test_bond(as_of, maturity);
     for (day_count, curve_rate) in [
-        (DayCount::Act360, 360.0 * (1.0_f64 + 0.04 / 360.0).ln()),
-        (DayCount::Act365F, 365.0 * (1.0_f64 + 0.04 / 360.0).ln()),
+        (DayCount::Act360, 0.039997777942395354),
+        (DayCount::Act365F, 0.040553302636039734),
     ] {
         let forward = ForwardCurve::flat("USD-SOFR", as_of, curve_rate, day_count)
             .expect("equivalent forward curve");
@@ -287,24 +289,27 @@ fn overnight_replay_preserves_index_rates_across_curve_clocks() {
         let FloatingRateModel::Overnight(model) = &template.floating[0].rate_model else {
             unreachable!("overnight coupon");
         };
-        let mut projected = 0;
-        for (&observation, source) in &model.sources {
-            if let ObservedRateSource::Conditional(source) = source {
-                projected += 1;
-                let days = if observation.weekday() == time::Weekday::Friday {
-                    3
-                } else {
-                    1
+        // All 21 March weekdays on the weekends-only fixing calendar.
+        // Friday observations cover three calendar days at 4% ACT/360.
+        assert_eq!(model.sources.len(), 21);
+        for (dates, expected) in [
+            (&[1, 8, 15, 22, 29][..], 0.04000444460907637),
+            (
+                &[4, 5, 6, 7, 11, 12, 13, 14, 18, 19, 20, 21, 25, 26, 27, 28][..],
+                0.04,
+            ),
+        ] {
+            for &day in dates {
+                let date = Date::from_calendar_date(2024, time::Month::March, day).unwrap();
+                let ObservedRateSource::Conditional(source) = &model.sources[&date] else {
+                    panic!("expected projection on {date}");
                 };
-                let expected =
-                    ((1.0_f64 + 0.04 / 360.0).powi(days) - 1.0) * 360.0 / f64::from(days);
                 assert!(
                     (source.base_index_rate - expected).abs() < 1e-12,
-                    "{day_count:?} must preserve the ACT/360 index rate"
+                    "{day_count:?} on {date}"
                 );
             }
         }
-        assert!(projected > 0, "regression requires projected observations");
     }
 }
 
@@ -350,8 +355,7 @@ fn overnight_replay_uses_the_selected_sofr_release_on_monday() {
         };
         rate
     };
-    let alpha = 3.0 / 360.0;
-    assert!((rate(&pending) - (0.06_f64 * alpha).exp_m1() / alpha).abs() < 1e-12);
+    assert!((rate(&pending) - 0.06001500250031254).abs() < 1e-12);
     let released = pending
         .with_published_fixings(monday, vec!["USD-SOFR".into()])
         .unwrap();
@@ -390,25 +394,9 @@ fn early_overnight_payment_finishes_published_lookback_carry() {
     let mut path = Vec::new();
     tree.sample_path_into(41, 0, false, &mut path)
         .expect("path");
-    let FloatingRateModel::Overnight(model) = &coupon.rate_model else {
-        unreachable!("overnight model");
-    };
-    let mut full = FloatingCouponReplayState::default();
-    coupon
-        .compiled
-        .capture_notional(&mut full, 100.0)
-        .expect("accrual-start notional");
-    coupon
-        .compiled
-        .advance_overnight(&mut full, maturity, |slice| {
-            model.sources[&slice.observation_date].rate(&path)
-        })
-        .expect("full known observations");
-    let expected = coupon
-        .compiled
-        .settle(&full)
-        .expect("full coupon")
-        .cash_amount;
+    // Each daily index is capped at 3% before compounding the 16 single
+    // days, four weekends and final two-day slice. Add 200 bp simple spread.
+    let expected = 0.41695993668413206;
     let config = BondLsmcConfig {
         paths: 2,
         antithetic: false,
@@ -417,17 +405,15 @@ fn early_overnight_payment_finishes_published_lookback_carry() {
         target_ci_half_width: None,
     };
     let mut cursor = ReplayCursor::new(&template).expect("cursor");
-    let mut payment = StepReplay::default();
+    cursor.floating_cash = Some(Vec::new());
     for step in 0..=coupon.payment_step {
-        payment = cursor
+        cursor
             .advance_step(&template, &bond, &path, &config, step)
             .expect("coupon replay");
     }
-    let static_cash: f64 = template.static_cash[coupon.payment_step]
-        .iter()
-        .map(|event| event.amount_at_step)
-        .sum();
-    assert!((payment.current_cash - static_cash - expected).abs() < 1e-10);
+    let payments = cursor.floating_cash.expect("floating payments");
+    assert_eq!(payments.len(), 1);
+    assert!((payments[0] - expected).abs() < 1e-10, "{payments:?}");
 }
 
 #[test]
@@ -590,13 +576,9 @@ fn past_overnight_payment_retains_only_fully_determined_pending_pik() {
             .advance_step(&template, &bond, &sampled, &config, step)
             .expect("replay through capitalization");
     }
-    let pik = cursor.outstanding - 100.0;
     // Sixteen one-day weekday weights, four full Friday weekends, and the
     // last Friday's two-day carry, daily capped at 3%, plus a 2% spread.
-    let growth = (1.0_f64 + 0.03 / 360.0).powi(16)
-        * (1.0_f64 + 0.03 * 3.0 / 360.0).powi(4)
-        * (1.0 + 0.03 * 2.0 / 360.0);
-    assert!((pik - 100.0 * (growth - 1.0 + 0.02 * 30.0 / 360.0)).abs() < 1e-10);
+    assert!((cursor.outstanding - 100.41695993668417).abs() < 1e-10);
 }
 
 #[test]
@@ -626,7 +608,7 @@ fn term_icma_long_stub_replays_its_original_nominal_grid() {
     let accrued = compiled
         .accrued_amount(&state, time::macros::date!(2025 - 02 - 22))
         .expect("partial second period");
-    assert!((accrued - 6.0 * (1.0 + 7.0 / 28.0) / 12.0).abs() < 1e-12);
+    assert!((accrued - 0.625).abs() < 1e-12);
 }
 
 #[test]
@@ -662,32 +644,19 @@ fn term_act365l_balance_segments_replay_the_full_coupon_leap_denominator() {
     let template = replay_template(&tree, &bond, &market, as_of)
         .expect("term segments retain the original ACT/365L denominator");
     assert_eq!(template.floating.len(), 2);
-    assert!((template.floating[0].compiled.period().accrual_factor - 14.0 / 366.0).abs() < 1e-12);
-    assert!((template.floating[1].compiled.period().accrual_factor - 77.0 / 366.0).abs() < 1e-12);
+    assert!(
+        (template.floating[0].compiled.period().accrual_factor - 0.03825136612021858).abs() < 1e-12
+    );
+    assert!(
+        (template.floating[1].compiled.period().accrual_factor - 0.2103825136612022).abs() < 1e-12
+    );
     let mut path = Vec::new();
     tree.sample_path_into(41, 0, false, &mut path)
         .expect("path");
-    let mut expected = 0.0;
-    for (coupon, notional) in template.floating.iter().zip([100.0, 50.0]) {
-        let FloatingRateModel::Term(source) = &coupon.rate_model else {
-            unreachable!("term observation");
-        };
-        let index_rate = source.rate(&path).expect("term fixing");
-        let mut state = FloatingCouponReplayState::default();
-        coupon
-            .compiled
-            .capture_notional(&mut state, notional)
-            .expect("segment notional");
-        coupon
-            .compiled
-            .observe_term(&mut state, index_rate)
-            .expect("segment fixing");
-        expected += coupon
-            .compiled
-            .settle(&state)
-            .expect("segment coupon")
-            .cash_amount;
-    }
+    // 91-day SOFR term reset from the 4% continuous forward curve,
+    // plus 200 bp, on USD 100 for 14 days then USD 50 for 77 days.
+    // Both ACT/365L segments use the full period's 366-day denominator.
+    let expected = [0.22816721934143133, 0.6274598531889363];
     let config = BondLsmcConfig {
         paths: 2,
         antithetic: false,
@@ -697,17 +666,17 @@ fn term_act365l_balance_segments_replay_the_full_coupon_leap_denominator() {
     };
     let payment_step = template.floating[0].payment_step;
     let mut cursor = ReplayCursor::new(&template).expect("cursor");
-    let mut payment = StepReplay::default();
+    cursor.floating_cash = Some(Vec::new());
     for step in 0..=payment_step {
-        payment = cursor
+        cursor
             .advance_step(&template, &bond, &path, &config, step)
             .expect("replay");
     }
-    let static_cash: f64 = template.static_cash[payment_step]
-        .iter()
-        .map(|event| event.amount_at_step)
-        .sum();
-    assert!((payment.current_cash - static_cash - expected).abs() < 1e-10);
+    let payments = cursor.floating_cash.expect("floating payments");
+    assert_eq!(payments.len(), 2);
+    for (actual, reference) in payments.iter().zip(expected) {
+        assert!((actual - reference).abs() < 1e-10, "{actual}, {reference}");
+    }
 }
 
 #[test]
@@ -1062,35 +1031,37 @@ fn fixed_accrued_act365l_retains_the_full_coupon_leap_year_denominator() {
     let partial = DayCount::Act365L
         .year_fraction(start, query, context)
         .expect("partial coupon");
-    assert!((full - 91.0 / 366.0).abs() < 1e-14);
-    assert!((partial - 14.0 / 366.0).abs() < 1e-14);
-    let mut template = synthetic_daily_template(1, false);
+    assert!((full - 0.24863387978142076).abs() < 1e-14);
+    assert!((partial - 0.03825136612021858).abs() < 1e-14);
+    let mut template = daily_replay_inputs(1, 0.0027397260273972603, false);
     template.static_accruals.push(AccrualClaim {
         start,
         end,
         payment: end,
         day_count: DayCount::Act365L,
         day_count_context: context,
-        amount: 100.0 * 0.1 * full,
+        amount: 2.4863387978142075,
         pik: false,
     });
     let accrued = template
         .accrued_state(query, &[])
         .expect("fixed accrued claim");
-    assert!((accrued.0 - 100.0 * 0.1 * 14.0 / 366.0).abs() < 1e-14);
+    assert!((accrued.0 - 0.3825136612021858).abs() < 1e-14);
     assert_eq!(accrued.1, 0.0);
 }
 
 fn stochastic_test_tree(days: usize) -> RatesCreditTree {
-    let times = (0..=days).map(|day| day as f64 / 365.0).collect::<Vec<_>>();
-    let discount_factors = times
-        .iter()
-        .map(|time| (-0.03 * time).exp())
-        .collect::<Vec<_>>();
-    let survival_probabilities = times
-        .iter()
-        .map(|time| (-0.02 * time).exp())
-        .collect::<Vec<_>>();
+    let origin = time::macros::date!(2025 - 01 - 01);
+    let discount = DiscountCurve::flat("USD-OIS", origin, 0.03, DayCount::Act365F).unwrap();
+    let hazard = HazardCurve::flat("ACME-HZD", origin, 0.02, 0.4, DayCount::Act365F).unwrap();
+    let targets = crate::rates_credit::build_daily_bond_rates_credit_targets(
+        &discount,
+        &hazard,
+        origin,
+        origin + Duration::days(days as i64),
+        days,
+    )
+    .unwrap();
     let mut tree = RatesCreditTree::new(RatesCreditConfig {
         steps: days,
         rate_vol: 0.02,
@@ -1099,80 +1070,56 @@ fn stochastic_test_tree(days: usize) -> RatesCreditTree {
         rate_mean_reversion: 0.05,
         hazard_mean_reversion: 0.03,
     });
-    tree.calibrate(&RatesCreditCalibrationTargets {
-        times,
-        discount_factors,
-        survival_probabilities,
-        recovery_rate: 0.4,
-    })
-    .expect("rates-credit calibration");
+    tree.calibrate(&targets).expect("rates-credit calibration");
     tree
+}
+
+// Fixed polynomial observations prepared separately from the regression.
+fn regression_samples(name: &str) -> (Vec<[f64; FEATURE_COUNT]>, Vec<f64>) {
+    let samples: std::collections::BTreeMap<String, Vec<[f64; 3]>> =
+        serde_json::from_str(include_str!("regression_samples.json")).unwrap();
+    samples[name]
+        .iter()
+        .map(|&[x, y, value]| {
+            let mut row = [0.0; FEATURE_COUNT];
+            row[0] = x;
+            row[1] = y;
+            (row, value)
+        })
+        .unzip()
 }
 
 #[test]
 fn quadratic_interaction_policy_recovers_surface() {
-    let mut features = Vec::new();
-    let mut responses = Vec::new();
-    for left in -3..=3 {
-        for right in -3..=3 {
-            let x = left as f64 / 2.0;
-            let y = right as f64 / 3.0;
-            let mut row = [0.0; FEATURE_COUNT];
-            row[0] = x;
-            row[1] = y;
-            features.push(row);
-            responses.push(4.0 + 2.0 * x - 3.0 * y + 0.5 * x * x + 1.25 * x * y);
-        }
-    }
+    let (features, responses) = regression_samples("quadratic");
     let policy = fit_policy(&features, &responses).expect("quadratic policy");
     let mut probe = [0.0; FEATURE_COUNT];
     probe[0] = 0.7;
     probe[1] = -0.4;
-    let expected = 4.0 + 2.0 * 0.7 - 3.0 * -0.4 + 0.5 * 0.7_f64.powi(2) + 1.25 * 0.7 * -0.4;
+    let expected = 6.495;
     let actual = policy.predict(&probe).expect("finite prediction");
     assert!((actual - expected).abs() < 1.0e-10);
 }
 
 #[test]
 fn bond_policy_cubic_refinement_recovers_nonquadratic_continuation() {
-    let mut features = Vec::new();
-    let mut responses = Vec::new();
-    for left in -3..=3 {
-        for right in -3..=3 {
-            let x = left as f64 / 2.0;
-            let y = right as f64 / 2.5;
-            let mut row = [0.0; FEATURE_COUNT];
-            row[0] = x;
-            row[1] = y;
-            features.push(row);
-            responses.push(10.0 + 0.7 * x.powi(3) - 0.4 * x * y.powi(2) + 0.2 * y);
-        }
-    }
+    let (features, responses) = regression_samples("cubic");
     let quadratic = RegressionPolicy::fit(&features, &responses, PolynomialDegree::Quadratic)
         .expect("quadratic bond policy");
     let cubic = RegressionPolicy::fit(&features, &responses, PolynomialDegree::Cubic)
         .expect("cubic bond policy refinement");
-    let mut quadratic_error = 0.0;
-    let mut cubic_error = 0.0;
-    for (x, y) in [
-        (0.35_f64, -0.55_f64),
-        (0.9, 0.45),
-        (-1.1, 0.2),
-        (0.15, 1.05),
+    for (x, y, expected) in [
+        (0.35, -0.55, 9.8776625),
+        (0.9, 0.45, 10.5274),
+        (-1.1, 0.2, 9.1259),
+        (0.15, 1.05, 10.1462125),
     ] {
         let mut row = [0.0; FEATURE_COUNT];
         row[0] = x;
         row[1] = y;
-        let expected = 10.0 + 0.7 * x.powi(3) - 0.4 * x * y.powi(2) + 0.2 * y;
-        quadratic_error +=
-            (quadratic.predict(&row).expect("quadratic prediction") - expected).powi(2);
-        cubic_error += (cubic.predict(&row).expect("cubic prediction") - expected).powi(2);
+        assert!((cubic.predict(&row).unwrap() - expected).abs() < 1e-10);
+        assert!((quadratic.predict(&row).unwrap() - expected).abs() > 1e-4);
     }
-    assert!(cubic_error < 1.0e-20, "cubic error={cubic_error}");
-    assert!(
-        cubic_error < quadratic_error * 1.0e-8,
-        "cubic refinement must improve the same bond continuation sample: cubic={cubic_error}, quadratic={quadratic_error}"
-    );
 }
 
 #[test]
@@ -1210,13 +1157,13 @@ fn antithetic_budget_counts_independent_estimators() {
 
 #[test]
 fn default_daily_training_budget_is_time_blocked_without_path_truncation() {
-    let template = synthetic_daily_template(3_650, true);
+    let template = daily_replay_inputs(3_650, 10.0, true);
     let physical_paths = simulated_path_count(DEFAULT_BOND_LSMC_PATHS, true).expect("count");
     // ⌈√3650⌉ = 61 decisions per block.
     let block_len = training_block_len(3_650);
     let boundaries = training_boundaries(&template, physical_paths).expect("boundaries");
     assert_eq!(block_len, 61);
-    assert_eq!(boundaries.len(), 3_650_usize.div_ceil(61) + 1);
+    assert_eq!(boundaries.len(), 61);
     assert_eq!(boundaries.first(), Some(&0));
     assert_eq!(boundaries.last(), Some(&3_650));
     assert_eq!(physical_paths, 40_000);
@@ -1288,13 +1235,45 @@ fn stochastic_option_ordering_is_reproducible_with_exact_stage_counts() {
 #[test]
 fn captured_bond_redemption_distinguishes_proceeds_from_exercise_rights() {
     use finstack_quant_models::capture::CapturedPath;
-    for (call, put, kind, proceeds, alternative) in [
-        (None, None, "redemption", 100.0, None),
-        (Some(110.), None, "redemption", 100.0, Some(110.)),
-        (None, Some(95.), "redemption", 100.0, Some(95.)),
-        (Some(110.), Some(95.), "redemption", 100.0, None),
-        (Some(110.), Some(111.), "put", 111.0, Some(111.)),
-        (Some(110.), Some(112.), "call", 110.0, Some(110.)),
+    for (call, put, kind, net, alternative, threshold, continuation) in [
+        (None, None, "redemption", 105., None, None, None),
+        (
+            Some(110.),
+            None,
+            "redemption",
+            105.,
+            Some(110.),
+            Some(111.),
+            Some(100.),
+        ),
+        (None, Some(95.), "redemption", 105., Some(95.), None, None),
+        (
+            Some(110.),
+            Some(95.),
+            "redemption",
+            105.,
+            None,
+            Some(111.),
+            Some(100.),
+        ),
+        (
+            Some(110.),
+            Some(111.),
+            "put",
+            116.,
+            Some(111.),
+            Some(111.),
+            Some(111.),
+        ),
+        (
+            Some(110.),
+            Some(112.),
+            "call",
+            115.,
+            Some(110.),
+            Some(111.),
+            Some(112.),
+        ),
     ] {
         let record = PathRecord {
             snapshots: vec![DecisionSnapshot {
@@ -1311,7 +1290,7 @@ fn captured_bond_redemption_distinguishes_proceeds_from_exercise_rights() {
         };
         let mut decisions = Vec::new();
         let value = value_with_policy(&record, &[None], Some(&mut decisions)).unwrap();
-        assert_eq!(value, proceeds + 5.);
+        assert_eq!(value, net);
         assert_eq!(value, value_with_policy(&record, &[None], None).unwrap());
         let mut path = CapturedPath::new(0);
         decisions[0].record_events(&mut path, 1., value);
@@ -1324,29 +1303,57 @@ fn captured_bond_redemption_distinguishes_proceeds_from_exercise_rights() {
         assert_eq!(right("put_alternative").and_then(|e| e.exercise), put);
         let issuer = right("call_threshold");
         assert_eq!(issuer.and_then(|e| e.exercise), call);
-        assert_eq!(issuer.and_then(|e| e.value), call.map(|price| price + 1.));
-        assert_eq!(
-            issuer.and_then(|e| e.continuation),
-            call.map(|_| put.map_or(100., |price| price.max(100.)))
-        );
+        assert_eq!(issuer.and_then(|e| e.value), threshold);
+        assert_eq!(issuer.and_then(|e| e.continuation), continuation);
     }
 }
 
-fn assert_captured_bond_pv(path: &finstack_quant_models::capture::CapturedPath) {
-    let mut total = 0.;
-    let mut recovery = 0.;
+// Independent offline references condition on the seeded rate and hazard
+// observations only. Daily piecewise constant intensities give the integrated
+// recovery leg. Contractual payments are discounted with survival and OAS.
+#[derive(serde::Deserialize)]
+struct PathReference(f64, f64, usize, Vec<(usize, f64, f64)>);
+
+fn assert_captured_bond_pv(path: &finstack_quant_models::capture::CapturedPath, kind: &str) {
+    use std::collections::BTreeMap;
+    let rows: BTreeMap<String, BTreeMap<String, PathReference>> =
+        serde_json::from_str(include_str!("cashflow_references.json")).unwrap();
+    let PathReference(pv, recovery_pv, count, payments) = &rows[kind][&path.path_id.to_string()];
+    assert!(
+        (path.pv - pv).abs() < 1e-9,
+        "{kind} {} PV {}, expected {pv}",
+        path.path_id,
+        path.pv
+    );
+    assert!(
+        (path.outcomes["recovery_pv"] - recovery_pv).abs() < 1e-10,
+        "{kind} {} recovery {:?}",
+        path.path_id,
+        path.outcomes
+    );
+    let mut expected = payments.iter();
+    let mut recoveries = 0;
     for flow in &path.cashflows {
-        let pv = flow.amount.amount() * flow.discount_factor.expect("applied discount");
-        total += pv;
+        let df = flow.discount_factor.expect("discount factor");
         if flow.component == "expected_recovery" {
+            recoveries += 1;
             assert_eq!(flow.payment_date, None);
             assert_eq!(flow.payment_time, None);
-            recovery += pv;
+            assert_eq!(flow.amount.amount(), 40.0);
+            assert!(df.is_finite() && df > 0.0);
+        } else {
+            let &(step, cash, factor) = expected.next().expect("unexpected payment");
+            assert_eq!(flow.step, step);
+            assert!(
+                (flow.amount.amount() - cash).abs() < 1e-10,
+                "{kind} {step} {:?}",
+                flow.amount
+            );
+            assert!((df - factor).abs() < 1e-10, "{kind} {step} {df}");
         }
     }
-    assert!(recovery > 0.);
-    assert!((path.outcomes["recovery_pv"] - recovery).abs() < 1e-10);
-    assert!((total - path.pv).abs() < 1e-10, "{total} != {}", path.pv);
+    assert_eq!(recoveries, *count);
+    assert!(expected.next().is_none());
 }
 
 #[test]
@@ -1395,11 +1402,12 @@ fn captured_bond_pricing_legs_follow_the_frozen_policy_only() {
             .all(|n| n.value.is_none() && n.decision.is_none())
     );
     let data = capture.paths.expect("held-out paths");
+    data.validate().expect("valid captured path data");
     assert_eq!(data.parameters["recovery_rate"], 0.4);
     assert_eq!(data.num_paths_total, actual.pricing_simulated_paths);
     assert_eq!(data.paths.len(), 5);
     for path in &data.paths {
-        assert_captured_bond_pv(path);
+        assert_captured_bond_pv(path, "call");
         assert_eq!(path.partner, Some(path.path_id ^ 1));
         let event = path.events.last().expect("exercise");
         assert_eq!(event.kind, "call");
@@ -1458,9 +1466,10 @@ fn captured_bond_coupon_and_redemption_stay_separate_on_the_same_date() {
             .expect("capture requested")
             .paths
             .expect("full exports");
+        paths.validate().expect("valid captured path data");
         assert!(paths.is_complete());
         for path in paths.paths {
-            assert_captured_bond_pv(&path);
+            assert_captured_bond_pv(&path, kind);
             assert_eq!(path.events.last().unwrap().exercise, None);
             assert!(path.states.is_empty());
             let due: Vec<_> = path
@@ -1516,9 +1525,9 @@ fn term_reset_base_forward_uses_discount_curve_date_axis() {
         .day_count(DayCount::Act360)
         .knots([
             (0.0, 1.0),
-            (1.0, (-0.02_f64).exp()),
-            (2.0, (-0.08_f64).exp()),
-            (3.0, (-0.17_f64).exp()),
+            (1.0, 0.9801986733067553),
+            (2.0, 0.9231163463866358),
+            (3.0, 0.8436648165963837),
         ])
         .interp(InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -1528,14 +1537,14 @@ fn term_reset_base_forward_uses_discount_curve_date_axis() {
         .base_date(as_of)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .index_tenor(Tenor::quarterly())
-        .knots([(0.0, 1.0), (1.0, (-0.04_f64).exp())])
+        .knots([(0.0, 1.0), (1.0, 0.9607894391523232)])
         .interp(InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .expect("term forward curve");
     let market = MarketContext::new()
         .insert_series(term_reset_history(as_of))
-        .insert(discount.clone())
+        .insert(discount)
         .expect("insert market curve")
         .insert(term_forward)
         .expect("insert market curve");
@@ -1551,28 +1560,9 @@ fn term_reset_base_forward_uses_discount_curve_date_axis() {
         panic!("future reset should carry a conditional rate");
     };
     // The June 27 fixing settles July 1 and quotes the three months to October 1.
-    let effective = time::macros::date!(2025 - 07 - 01);
-    let maturity = time::macros::date!(2025 - 10 - 01);
-    let observation_end_step = exact_grid_step(&template.times, as_of, maturity).unwrap();
-    let expected_df = discount.df_between_dates(effective, maturity).unwrap();
-    let expected_alpha = (maturity - effective).whole_days() as f64 / 360.0;
-    assert!((rate.accrual - expected_alpha).abs() < 1e-14);
-    let expected_forward = (1.0 / expected_df - 1.0) / rate.accrual;
-    assert!(
-        (rate.base_discount_forward - expected_forward).abs() < 1.0e-14,
-        "base forward must use discount-curve dates: actual={}, expected={expected_forward}",
-        rate.base_discount_forward
-    );
-
-    let old_time_axis_df = discount
-        .df(template.times[observation_end_step])
-        .expect("df")
-        / discount.df(template.times[coupon.reset_step]).expect("df");
-    let old_time_axis_forward = (1.0 / old_time_axis_df - 1.0) / rate.accrual;
-    assert!(
-        (rate.base_discount_forward - old_time_axis_forward).abs() > 0.02,
-        "fixture must distinguish curve-relative time from the valuation grid"
-    );
+    // 92 days on ACT/360 in the six percent forward segment.
+    assert!((rate.accrual - 0.25555555555555554).abs() < 1e-14);
+    assert!((rate.base_discount_forward - 0.060462360151413104).abs() < 1e-14);
 }
 
 #[test]
@@ -1601,33 +1591,20 @@ fn lagged_term_reset_uses_curve_tenor_and_captures_post_pik_start_balance() {
     let FloatingRateModel::Term(ObservedRateSource::Conditional(rate)) = &coupon.rate_model else {
         panic!("future reset should carry a conditional rate");
     };
-    assert!((rate.accrual - (end - start).whole_days() as f64 / 360.0).abs() < 1e-14);
-    let starts = tree
-        .conditional_discount_factors(coupon.reset_step, observation_start)
-        .unwrap();
-    let ends = tree
-        .conditional_discount_factors(coupon.reset_step, observation_end)
-        .unwrap();
-    let expected: Vec<_> = ends
-        .iter()
-        .zip(starts)
-        .map(|(end, start)| end / start)
-        .collect();
-    assert_eq!(rate.conditional_discount_factors, expected);
-
-    let schedule = bullet
-        .full_cashflow_schedule(&market, as_of)
-        .expect("deterministic schedule");
-    let first_pik = schedule
-        .get_flows()
-        .iter()
-        .filter(|flow| flow.get_kind() == CFKind::Pik)
-        .min_by_key(|flow| flow.get_date())
-        .expect("first PIK coupon")
-        .get_principal_delta()
-        .expect("PIK delta")
-        .amount();
-    let expected_start_balance = 100.0 + first_pik;
+    assert!((rate.accrual - 0.25555555555555554).abs() < 1e-14);
+    assert_eq!(
+        (coupon.reset_step, observation_start, observation_end),
+        (177, 181, 273)
+    );
+    // Independent additive binomial rollback on a daily grid, 3% flat curve,
+    // 2% rate volatility and 5% mean reversion. The table is in node order.
+    let factors: Vec<f64> = serde_json::from_str(include_str!("term_factors.json")).unwrap();
+    assert_eq!(rate.conditional_discount_factors.len(), factors.len());
+    for (actual, expected) in rate.conditional_discount_factors.iter().zip(factors) {
+        assert!((actual - expected).abs() < 1e-12, "{actual} vs {expected}");
+    }
+    // First floating PIK period is 181 days at the 4% fixing plus 200 bp.
+    let expected_start_balance = 103.01666666666667;
     let mut sampled = Vec::new();
     tree.sample_path_into(23, 0, false, &mut sampled)
         .expect("factor path");
@@ -1954,7 +1931,7 @@ fn two_time_blocks_match_full_replay_at_cash_amortization_exercise_boundary() {
     let maturity = time::macros::date!(2025 - 01 - 05);
     let bond = stochastic_test_bond(as_of, maturity);
     let tree = stochastic_test_tree(4);
-    let mut template = synthetic_daily_template(4, false);
+    let mut template = daily_replay_inputs(4, 0.010958904109589041, false);
     template.step_dates = (0_i64..=4)
         .map(|offset| as_of.checked_add(Duration::days(offset)))
         .collect();
@@ -2074,20 +2051,15 @@ fn two_time_blocks_match_full_replay_at_cash_amortization_exercise_boundary() {
     .expect("boundary policy");
     let full_value = value_with_policy(&full, &[None, Some(policy.clone()), None], None)
         .expect("full replay value");
-    let mut blocked_value = terminal.current_cash
-        + terminal.exercise_value(terminal.hold_redemption, terminal.hold_redemption);
-    let boundary_continuation =
-        boundary_snapshot.a_to_next * blocked_value + boundary_snapshot.b_to_next;
-    blocked_value = boundary_snapshot.current_cash
-        + boundary_snapshot.exercise_value(
-            policy
-                .predict(&boundary_snapshot.features)
-                .expect("policy prediction"),
-            boundary_continuation,
-        );
-    let low_continuation = low_snapshot.a_to_next * blocked_value + low_snapshot.b_to_next;
-    blocked_value =
-        low_snapshot.current_cash + low_snapshot.exercise_value(low_continuation, low_continuation);
+    let blocked = PathRecord {
+        snapshots: vec![
+            low_snapshot.clone(),
+            boundary_snapshot.clone(),
+            terminal.clone(),
+        ],
+    };
+    let blocked_value = value_with_policy(&blocked, &[None, Some(policy), None], None)
+        .expect("blocked replay value");
     assert!(
         (blocked_value - full_value).abs() < 1.0e-12,
         "blocked={blocked_value}, full={full_value}"
@@ -2106,7 +2078,10 @@ fn return_floor_subtracts_partial_accrual_before_adding_it_once() {
         .redemption(time::macros::date!(2025 - 07 - 01), 100.0, 50.0, 0.0, 10.0)
         .expect("floor redemption");
     assert_eq!(clean, 140.0);
-    assert_eq!(clean + 10.0, 150.0);
+    let without_accrual = floor
+        .redemption(time::macros::date!(2025 - 07 - 01), 100.0, 50.0, 0.0, 0.0)
+        .unwrap();
+    assert_eq!(without_accrual, 150.0);
 }
 
 #[test]
@@ -2213,7 +2188,7 @@ fn make_whole_reference_target_uses_rates_but_not_hazard_or_oas() {
 fn same_day_terminal_claim_has_no_next_day_credit_or_rate_exposure() {
     let origin = time::macros::date!(2025 - 01 - 15);
     assert_eq!(
-        exact_grid_step(&[0.0, 1.0 / 365.0], origin, origin).expect("same-day grid step"),
+        exact_grid_step(&[0.0, 0.0027397260273972603], origin, origin).expect("same-day grid step"),
         0
     );
     let path = PathRecord {
@@ -2260,7 +2235,7 @@ fn same_day_terminal_claim_has_no_next_day_credit_or_rate_exposure() {
 
 #[test]
 fn few_exercise_dates_train_in_one_block_without_a_checkpoint_pass() {
-    let mut template = synthetic_daily_template(1_000, false);
+    let mut template = daily_replay_inputs(1_000, 2.73972602739726, false);
     template.decision_steps = vec![0, 400, 700, 1_000];
     let physical_paths = simulated_path_count(DEFAULT_BOND_LSMC_PATHS, true).expect("count");
     assert_eq!(
@@ -2269,16 +2244,18 @@ fn few_exercise_dates_train_in_one_block_without_a_checkpoint_pass() {
     );
 }
 
-/// The tables are an optimization: replaying through them must give the same
-/// bits as the path-dependent arithmetic they stand in for, on every node a path
-/// reaches, in or out of the tabulated band.
+/// Fixed two-day risk and recovery factors for all reachable rate and
+/// hazard branches. Offline additive binomial calibration to the 3% and
+/// 2% curves, 125 bp OAS and 40% recovery on USD 100 then USD 90.
 #[test]
-fn replay_terms_tables_preserve_replay_bits() {
+fn replay_terms_match_calibrated_interval_references() {
+    let intervals: Vec<([usize; 5], f64, f64)> =
+        serde_json::from_str(include_str!("replay_intervals.json")).unwrap();
     let as_of = time::macros::date!(2025 - 01 - 01);
     let maturity = time::macros::date!(2025 - 01 - 05);
     let bond = stochastic_test_bond(as_of, maturity);
     let tree = stochastic_test_tree(4);
-    let mut template = synthetic_daily_template(4, false);
+    let mut template = daily_replay_inputs(4, 0.010958904109589041, false);
     template.step_dates = (0_i64..=4)
         .map(|offset| as_of.checked_add(Duration::days(offset)))
         .collect();
@@ -2297,33 +2274,65 @@ fn replay_terms_tables_preserve_replay_bits() {
         target_ci_half_width: None,
     };
     let tabled = ReplayTerms::new(&template, &tree, &bond, &config).expect("terms");
-    let direct = ReplayTerms::new(&template, &tree, &bond, &config)
-        .expect("terms")
-        .without_tables();
     let mut path = Vec::new();
     for path_index in 0..64 {
         tree.sample_path_into(9, path_index, false, &mut path)
             .expect("factor path");
-        let replay = |terms: &ReplayTerms| {
-            template
-                .replay(
-                    &bond,
-                    &path,
-                    &config,
-                    None,
-                    terms,
-                    &mut ReplayBuffers::default(),
-                )
-                .expect("replay")
-        };
-        let (tabled, direct) = (replay(&tabled), replay(&direct));
-        for (tabled, direct) in tabled.snapshots.iter().zip(&direct.snapshots) {
-            assert_eq!(tabled.a_to_next.to_bits(), direct.a_to_next.to_bits());
-            assert_eq!(tabled.b_to_next.to_bits(), direct.b_to_next.to_bits());
-            assert_eq!(tabled.current_cash.to_bits(), direct.current_cash.to_bits());
+        let result = template
+            .replay(
+                &bond,
+                &path,
+                &config,
+                None,
+                &tabled,
+                &mut ReplayBuffers::default(),
+            )
+            .expect("replay");
+        assert_eq!(result.snapshots.len(), 3);
+        for (snapshot, step, cash, balance) in [
+            (&result.snapshots[0], 0, 0.0, 100.0),
+            (&result.snapshots[1], 2, 15.0, 90.0),
+            (&result.snapshots[2], 4, 0.0, 90.0),
+        ] {
+            assert_eq!(snapshot.step, step);
+            assert_eq!(snapshot.current_cash, cash);
             assert_eq!(
-                tabled.features.map(f64::to_bits),
-                direct.features.map(f64::to_bits)
+                snapshot.features,
+                [
+                    path[step].short_rate,
+                    path[step].hazard_rate,
+                    balance,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                ]
+            );
+        }
+        assert_eq!(result.snapshots[2].a_to_next, 0.0);
+        assert_eq!(result.snapshots[2].b_to_next, 0.0);
+        for (step, next, snapshot) in [(0, 1, &result.snapshots[0]), (2, 3, &result.snapshots[1])] {
+            let key = [
+                step,
+                path[step].rate_node,
+                path[step].hazard_node,
+                path[next].rate_node,
+                path[next].hazard_node,
+            ];
+            let &(_, factor, recovery) = intervals
+                .iter()
+                .find(|r| r.0 == key)
+                .expect("two-day branch");
+            assert!(
+                (snapshot.a_to_next - factor).abs() < 1e-12,
+                "{key:?} {}",
+                snapshot.a_to_next
+            );
+            assert!(
+                (snapshot.b_to_next - recovery).abs() < 1e-12,
+                "{key:?} {}",
+                snapshot.b_to_next
             );
         }
     }

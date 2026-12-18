@@ -155,7 +155,7 @@ impl TryFrom<DayCount> for YieldBasis {
 /// ];
 /// let act360 = xirr_on_basis(&flows, YieldBasis::Act360)?;
 /// // Same growth over 365 days: (1 + q)^(365/360) = 1.1.
-/// assert!(((1.0 + act360).powf(365.0 / 360.0) - 1.1).abs() < 1e-12);
+/// assert!((act360 - 0.098_564_756_352_926_16).abs() < 1e-12);
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 pub fn xirr_on_basis(flows: &[(Date, f64)], basis: YieldBasis) -> Result<f64> {
@@ -174,10 +174,14 @@ mod tests {
         let end = create_date(2024, Month::July, 1).expect("date");
         let flows = [(start, -100_000.0), (end, 102_500.0)];
         let q = xirr_on_basis(&flows, YieldBasis::Act360).expect("ACT/360 quote");
-        let growth = (1.0 + q).powf(YieldBasis::Act360.year_fraction(start, end));
-        assert!((growth - 1.025).abs() < 1e-12);
+        // Offline annualization of 2.5% growth in 182 days. Decimal
+        // returns on the two clocks, allowing for the XIRR solve tolerance.
+        assert!((q - 0.050_054_985_980_251_71).abs() < 1e-12);
+        assert!(
+            (YieldBasis::Act360.year_fraction(start, end) - 0.505_555_555_555_555_5).abs() < 1e-15
+        );
         let canonical = xirr_on_basis(&flows, YieldBasis::Act365F).expect("ACT/365F");
-        assert_eq!(canonical, xirr(&flows).expect("core"));
+        assert!((canonical - 0.050_767_551_846_437_886).abs() < 1e-12);
         assert!(q < canonical);
     }
 

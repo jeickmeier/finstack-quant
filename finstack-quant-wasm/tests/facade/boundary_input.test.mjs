@@ -269,7 +269,7 @@ test('Rust types reject unknown keys and non-finite numbers in object inputs', (
   const options = {
     id: 'F',
     baseDate: '2025-01-01',
-    knots: [0, 1, 1, Math.exp(-0.035)],
+    knots: [0, 1, 1, 0.9656054162575665],
     dayCount: 'act_360',
     interp: 'log_linear',
     extrapolation: 'extend',

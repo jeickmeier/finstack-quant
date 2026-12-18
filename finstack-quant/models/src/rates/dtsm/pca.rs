@@ -460,8 +460,11 @@ impl YieldPca {
                 contrasts[(i - 1, j)] = centered[(i, j)] - shift;
             }
         }
+        // Require machine-precision convergence before deciding which axes
+        // are resolved. Early bidiagonal deflation can corrupt reconstruction
+        // when several singular values sit near roundoff in a low-rank panel.
         let svd = contrasts
-            .try_svd(true, true, 5.0 * f64::EPSILON, 1000)
+            .try_svd(true, true, f64::EPSILON, 1000)
             .ok_or_else(|| Error::Internal("PCA SVD did not converge".into()))?;
         let (Some(u), Some(v_t)) = (svd.u, svd.v_t) else {
             return Err(Error::Internal(
@@ -800,64 +803,16 @@ mod tests {
     use super::*;
     use nalgebra::DMatrix;
 
-    /// Generate synthetic yield changes from known orthogonal factors.
-    ///
-    /// Creates a T x N yield level matrix whose first differences are
-    /// driven by `num_factors` orthogonal loadings with specified variances.
-    fn make_synthetic_panel(
-        num_dates: usize,
-        tenors: &[f64],
-        factor_variances: &[f64],
-    ) -> YieldPanel {
-        let n = tenors.len();
-        let k = factor_variances.len();
-        let m = num_dates - 1; // number of yield changes
+    use super::super::{fixture_rows, panel_inputs};
 
-        // Deterministic "random" scores using sin/cos patterns
-        let mut scores = DMatrix::zeros(m, k);
-        for t in 0..m {
-            for f in 0..k {
-                scores[(t, f)] =
-                    ((t as f64 + 1.0) * (f as f64 + 1.0) * 0.7).sin() * factor_variances[f].sqrt();
-            }
-        }
-
-        // Construct orthogonal loadings via a simple scheme
-        let mut loadings = DMatrix::zeros(n, k);
-        for f in 0..k {
-            for i in 0..n {
-                loadings[(i, f)] = match f {
-                    0 => 1.0 / (n as f64).sqrt(), // level: flat
-                    1 => {
-                        // slope: linearly decreasing
-                        let x = 2.0 * (i as f64) / (n as f64 - 1.0) - 1.0;
-                        -x / (n as f64).sqrt()
-                    }
-                    2 => {
-                        // curvature: quadratic
-                        let x = 2.0 * (i as f64) / (n as f64 - 1.0) - 1.0;
-                        (1.0 - 3.0 * x * x) / (n as f64).sqrt()
-                    }
-                    _ => 0.0,
-                };
-            }
-        }
-
-        // yield changes = scores * loadings'
-        let changes = &scores * loadings.transpose();
-
-        // Integrate to levels (cumsum + base)
-        let mut yields = DMatrix::zeros(num_dates, n);
-        for j in 0..n {
-            yields[(0, j)] = 0.03 + 0.001 * (j as f64); // base curve
-        }
-        for i in 0..m {
-            for j in 0..n {
-                yields[(i + 1, j)] = yields[(i, j)] + changes[(i, j)];
-            }
-        }
-
-        YieldPanel::new(yields, tenors.to_vec(), None).unwrap()
+    // A fixed ten-tenor panel with level, slope and curvature shocks.
+    // Controls use NumPy SVD of centered first differences with sample
+    // variance. Orient each axis by its largest absolute loading.
+    fn three_factor_panel(count: usize) -> YieldPanel {
+        let mut rows = panel_inputs(include_str!("fixtures/three_factor.csv"));
+        assert_eq!(rows.len(), 100);
+        rows.truncate(count);
+        YieldPanel::from_rows(standard_tenors(), rows, None).unwrap()
     }
 
     fn standard_tenors() -> Vec<f64> {
@@ -867,7 +822,7 @@ mod tests {
     #[test]
     fn pca_fit_basic() {
         let tenors = standard_tenors();
-        let panel = make_synthetic_panel(52, &tenors, &[0.01, 0.005, 0.002]);
+        let panel = three_factor_panel(52);
         let pca = YieldPca::fit(&panel).unwrap();
 
         assert_eq!(pca.num_components(), tenors.len());
@@ -881,8 +836,37 @@ mod tests {
             );
         }
 
-        let total: f64 = pca.variance_explained().iter().sum();
-        assert!((total - 1.0).abs() < 1e-10);
+        let eigenvalues = [
+            0.005_189_901_999_247_883,
+            0.001_179_505_541_297_491_2,
+            0.001_043_411_999_111_857_4,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        ];
+        let shares = [
+            0.700_125_231_901_688,
+            0.159_116_991_178_235_47,
+            0.140_757_776_920_076_6,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        ];
+        for (actual, expected) in pca.eigenvalues().iter().zip(eigenvalues) {
+            assert!((actual - expected).abs() < 1e-14);
+        }
+        for (actual, expected) in pca.variance_explained().iter().zip(shares) {
+            assert!((actual - expected).abs() < 1e-12);
+        }
+        assert!((pca.cumulative_variance()[9] - 1.0).abs() < 1e-12);
 
         for i in 1..pca.cumulative_variance().len() {
             assert!(pca.cumulative_variance()[i] >= pca.cumulative_variance()[i - 1] - 1e-15);
@@ -900,15 +884,9 @@ mod tests {
     }
 
     fn pinned_changes() -> Vec<Vec<f64>> {
-        (0..9)
-            .map(|t| {
-                (0..4)
-                    .map(|j| {
-                        let x = (t as f64 + 1.0) * (j as f64 + 1.0);
-                        0.001 * (x * 0.7).sin() + 0.0004 * (x * 0.31).cos() - 0.0001 * j as f64
-                    })
-                    .collect()
-            })
+        fixture_rows::<4>(include_str!("fixtures/pca_changes.csv"))
+            .into_iter()
+            .map(Vec::from)
             .collect()
     }
 
@@ -920,118 +898,111 @@ mod tests {
         );
     }
 
-    /// Pins captured when `fit_yield_changes` still integrated the changes
-    /// into a level panel and differenced them again. Fitting the changes
-    /// directly removes that round trip, so results agree to floating-point
-    /// noise (1e-12 relative) rather than bit for bit.
+    /// Compare all four axes with an independent NumPy decomposition.
+    /// Relative tolerance covers the different binary64 SVD algorithms.
     #[test]
-    fn fit_yield_changes_reproduces_the_level_round_trip_results() {
+    fn fit_yield_changes_matches_independent_decomposition() {
         let pca = YieldPca::fit_yield_changes(pinned_changes()).unwrap();
-
         let eigenvalues = [
-            1.055981924606919e-6,
-            8.442745805936783e-7,
-            6.267413491204975e-7,
-            4.68981098875056e-7,
+            1.0559819246069184e-06,
+            8.442745805936776e-07,
+            6.267413491204976e-07,
+            4.689810988750561e-07,
         ];
         let variance_explained = [
-            0.352466402836503,
-            0.2818025739776959,
-            0.20919417623140554,
-            0.15653684695439554,
+            0.352_466_402_836_502_93,
+            0.281_802_573_977_695_8,
+            0.209_194_176_231_405_65,
+            0.156_536_846_954_395_63,
         ];
         let mean_change = [
-            6.849969446589403e-6,
-            -0.00014822655957679386,
-            -0.00019181831635650952,
-            -0.00034553700826074206,
+            6.849969446589403e-06,
+            -0.000_148_226_559_576_793_86,
+            -0.000_191_818_316_356_509_52,
+            -0.000_345_537_008_260_742_06,
         ];
-        // The original pins used the first tenor for orientation. PCs 2–4
-        // now have both their scores and loadings negated to orient the
-        // largest-magnitude tenor positively, leaving reconstruction intact.
         let loadings = [
             vec![
-                0.9206130839661846,
-                -0.017510200302497638,
-                -0.18063150760068367,
-                -0.3457415233632509,
+                0.920_613_083_966_184_1,
+                -0.017_510_200_302_497_197,
+                -0.180_631_507_600_684_25,
+                -0.345_741_523_363_251,
             ],
             vec![
-                0.2724105331443984,
-                0.6229759605048468,
-                -0.0692772385215657,
-                0.729995971418935,
+                0.272_410_533_144_398_2,
+                0.622_975_960_504_847_3,
+                -0.069_277_238_521_564_23,
+                0.729_995_971_418_934_8,
             ],
             vec![
-                -0.2796537009744855,
-                0.5639348207188076,
-                -0.6419365983665702,
-                -0.4378227143372939,
+                -0.279_653_700_974_485_7,
+                0.563_934_820_718_808_6,
+                -0.641_936_598_366_570_2,
+                -0.437_822_714_337_293_1,
             ],
             vec![
-                0.007606483650721816,
-                0.5418227233138866,
-                0.7419503530306366,
-                -0.39481635166860607,
+                0.007_606_483_650_721_672,
+                0.541_822_723_313_885_4,
+                0.741_950_353_030_637_2,
+                -0.394_816_351_668_607_07,
             ],
         ];
         let scores = [
             vec![
-                0.001005625724220893,
-                0.001722541131161227,
-                -0.0006017591155451812,
-                -4.0418432536739056e-5,
+                0.001_005_625_724_220_891_8,
+                0.001_722_541_131_161_228_5,
+                -0.000_601_759_115_545_179_4,
+                -4.041843253673914e-05,
             ],
             vec![
-                0.0016114746058386953,
-                -0.000751987435289683,
-                -0.00030188762686492724,
-                0.0007146706845834998,
+                0.001_611_474_605_838_695,
+                -0.000_751_987_435_289_682_2,
+                -0.000_301_887_626_864_927_73,
+                0.000_714_670_684_583_499_7,
             ],
             vec![
-                0.0008600643497129949,
-                -0.0005038425950250538,
-                0.0005219388114502738,
-                -0.0011255885684793325,
+                0.000_860_064_349_712_994_9,
+                -0.000_503_842_595_025_054_6,
+                0.000_521_938_811_450_272_1,
+                -0.001_125_588_568_479_333_1,
             ],
             vec![
-                2.7498094595144394e-5,
-                -0.0007321621109878491,
-                -0.0009688013647787895,
-                -0.0007084056035010233,
+                2.749809459514426e-05,
+                -0.000_732_162_110_987_847_8,
+                -0.000_968_801_364_778_791_5,
+                -0.000_708_405_603_501_021_8,
             ],
             vec![
-                2.7839410415840665e-5,
-                0.00045908956879923474,
-                0.0016924211767795421,
-                0.00017701447004363766,
+                2.783941041584072e-05,
+                0.000_459_089_568_799_232,
+                0.001_692_421_176_779_543_6,
+                0.000_177_014_470_043_635_39,
             ],
             vec![
-                -0.0008566322148343199,
-                0.00018852371264143117,
-                -0.0005776232139149116,
-                0.0008819027620784428,
+                -0.000_856_632_214_834_319_5,
+                0.000_188_523_712_641_432_26,
+                -0.000_577_623_213_914_910_5,
+                0.000_881_902_762_078_443_7,
             ],
             vec![
-                -0.0015847187344957066,
-                0.0006593009428068896,
-                -0.0002147179248450164,
-                -0.0006269882288659027,
+                -0.001_584_718_734_495_706_2,
+                0.000_659_300_942_806_889_5,
+                -0.000_214_717_924_845_016_17,
+                -0.000_626_988_228_865_901_8,
             ],
             vec![
-                -0.0009047568411239273,
-                -0.001298015309211864,
-                0.00017939241234225605,
-                0.00032138490497099243,
+                -0.000_904_756_841_123_926_4,
+                -0.001_298_015_309_211_864_7,
+                0.000_179_392_412_342_255_13,
+                0.000_321_384_904_970_992_7,
             ],
             vec![
-                -0.00018639439432961447,
-                0.00025655209510566727,
-                0.00027103684537675406,
-                0.00040642801170642486,
+                -0.000_186_394_394_329_614_36,
+                0.000_256_552_095_105_666_8,
+                0.000_271_036_845_376_754_87,
+                0.000_406_428_011_706_424_6,
             ],
         ];
-
         assert_eq!(pca.tenors(), [1.0, 2.0, 3.0, 4.0]);
         for (actual, expected) in pca.eigenvalues().iter().zip(eigenvalues) {
             assert_close(*actual, expected);
@@ -1073,19 +1044,40 @@ mod tests {
 
     #[test]
     fn pca_three_factor_explains_most_variance() {
-        let tenors = standard_tenors();
-        let panel = make_synthetic_panel(100, &tenors, &[0.01, 0.005, 0.002]);
-        let pca = YieldPca::fit(&panel).unwrap();
-
-        assert!(
-            pca.cumulative_variance()[2] > 0.90,
-            "First 3 PCs explain only {:.1}% of variance",
-            pca.cumulative_variance()[2] * 100.0
-        );
-
-        let k = pca.components_for_threshold(0.99).unwrap();
-        assert!(k <= pca.num_components());
-        assert!(k >= 1);
+        // Scalar and vectorized accumulation of the same ten-tenor panel.
+        // Their inputs differ by up to 1.6e-16. NumPy SVD of the 99 centered
+        // first differences gives the same three non-null components within
+        // roundoff. Check raw changes at the start, middle and end too.
+        let vectorized = panel_inputs(include_str!("fixtures/three_factor_vectorized.csv"));
+        assert_eq!(vectorized.len(), 100);
+        for panel in [
+            three_factor_panel(100),
+            YieldPanel::from_rows(standard_tenors(), vectorized, None).unwrap(),
+        ] {
+            let pca = YieldPca::fit(&panel).unwrap();
+            let eigenvalues = [
+                0.0051036557718580405,
+                0.0011630084282525945,
+                0.0010293984239600137,
+            ];
+            let shares = [0.6995082189975212, 0.15940219926507762, 0.14108958173740122];
+            for (actual, expected) in pca.eigenvalues().iter().zip(eigenvalues) {
+                assert!((actual - expected).abs() < 1e-14);
+            }
+            for (actual, expected) in pca.variance_explained().iter().zip(shares) {
+                assert!((actual - expected).abs() < 1e-12);
+            }
+            assert!((pca.cumulative_variance()[2] - 1.0).abs() < 1e-12);
+            assert_eq!(pca.components_for_threshold(0.99).unwrap(), 3);
+            let reconstructed = pca.reconstruct(3).unwrap();
+            for (row, column, expected) in [
+                (0, 0, 0.01799202998335446),
+                (49, 4, -0.02483466996363283),
+                (98, 9, -0.01717009883192005),
+            ] {
+                assert!((reconstructed[(row, column)] - expected).abs() < 1e-12);
+            }
+        }
     }
 
     #[test]
@@ -1108,19 +1100,21 @@ mod tests {
 
     #[test]
     fn pca_reconstruction_fidelity() {
-        let tenors = standard_tenors();
-        let panel = make_synthetic_panel(50, &tenors, &[0.01, 0.005, 0.002]);
+        let panel = three_factor_panel(50);
         let pca = YieldPca::fit(&panel).unwrap();
 
         let changes = panel.yield_changes();
+        let expected = fixture_rows::<10>(include_str!("fixtures/three_factor_changes.csv"));
+        assert_eq!(expected.len(), 49);
         let reconstructed = pca.reconstruct(pca.num_components()).unwrap();
 
         let m = changes.nrows();
         let n = changes.ncols();
         for i in 0..m {
             for j in 0..n {
+                assert!((changes[(i, j)] - expected[i][j]).abs() < 1e-14);
                 assert!(
-                    (changes[(i, j)] - reconstructed[(i, j)]).abs() < 1e-8,
+                    (expected[i][j] - reconstructed[(i, j)]).abs() < 1e-12,
                     "Reconstruction error at ({i}, {j}): original={}, reconstructed={}",
                     changes[(i, j)],
                     reconstructed[(i, j)]
@@ -1132,26 +1126,66 @@ mod tests {
     #[test]
     fn pca_scenario_round_trip() {
         let tenors = standard_tenors();
-        let panel = make_synthetic_panel(50, &tenors, &[0.01, 0.005, 0.002]);
+        let panel = three_factor_panel(50);
         let pca = YieldPca::fit(&panel).unwrap();
 
-        for component in 0..pca.num_components() {
-            let mut shocks = vec![0.0; pca.num_components()];
+        // Exactly three resolved directions. Compare the full tenor vectors
+        // so an incorrect sign or rotation cannot hide in a norm.
+        let expected = [
+            [
+                0.025_087_531_863_661_253,
+                0.023_506_253_015_576_965,
+                0.022_319_618_561_632_67,
+                0.021_527_628_501_828_405,
+                0.021_130_282_836_164_166,
+                0.021_127_581_564_639_94,
+                0.021_519_524_687_255_73,
+                0.022_306_112_204_011_533,
+                0.023_487_344_114_907_358,
+                0.025_063_220_419_943_21,
+            ],
+            [
+                0.016_837_707_956_980_8,
+                0.005_018_627_408_589_994,
+                -0.003_828_255_295_160_275,
+                -0.009_702_940_154_270_007,
+                -0.012_605_427_168_739_226,
+                -0.012_535_716_338_567_909,
+                -0.009_493_807_663_756_073,
+                -0.003_479_701_144_303_705_7,
+                0.005_506_603_219_789_191,
+                0.017_465_105_428_522_63,
+            ],
+            [
+                0.016_319_665_338_553_67,
+                0.012_551_170_541_042_293,
+                0.008_834_605_207_414_055,
+                0.005_169_969_337_668_945,
+                0.001_557_262_931_806_981_2,
+                -0.002_003_514_010_171_849_5,
+                -0.005_512_361_488_267_54,
+                -0.008_969_279_502_480_087,
+                -0.012_374_268_052_809_504,
+                -0.015_727_327_139_255_794,
+            ],
+        ];
+        assert_eq!(pca.num_components(), 10);
+        for (component, values) in expected.into_iter().enumerate() {
+            let mut shocks = vec![0.0; 10];
             shocks[component] = 1.0;
-            if component >= pca.spectrum.resolved {
-                assert!(pca.scenario(&shocks).is_err());
-                continue;
-            }
             let delta = pca.scenario(&shocks).unwrap();
-            assert_eq!(delta.len(), tenors.len());
-
-            let magnitude = delta.iter().map(|value| value * value).sum::<f64>().sqrt();
-            let expected = pca.eigenvalues()[component].sqrt();
-            let tolerance = 1e-12 + 1e-10 * expected.abs();
-            assert!(
-                (magnitude - expected).abs() <= tolerance,
-                "component {component} scenario norm {magnitude} differs from sqrt(eigenvalue) {expected}"
-            );
+            assert_eq!(delta.len(), values.len());
+            for (actual, target) in delta.iter().zip(values) {
+                assert!(
+                    (actual - target).abs() < 1e-12,
+                    "component {component}, {actual} vs {target}"
+                );
+            }
+        }
+        for component in 3..10 {
+            let mut shocks = vec![0.0; 10];
+            shocks[component] = 1.0;
+            assert!(pca.scenario(&shocks).is_err());
         }
 
         assert!(pca.loading(tenors.len()).is_err());
@@ -1172,20 +1206,29 @@ mod tests {
 
     #[test]
     fn pca_apply_scenario() {
-        let tenors = standard_tenors();
-        let panel = make_synthetic_panel(50, &tenors, &[0.01, 0.005, 0.002]);
+        let panel = three_factor_panel(50);
         let pca = YieldPca::fit(&panel).unwrap();
 
-        let base: Vec<f64> = tenors.iter().map(|&t| 0.03 + 0.002 * t).collect();
+        let base = [
+            0.030_5, 0.031, 0.032, 0.034, 0.036, 0.04, 0.044, 0.05, 0.07, 0.09,
+        ];
         let shocked = pca.apply_scenario(&base, &[2.0, -1.0]).unwrap();
-
-        assert_eq!(shocked.len(), tenors.len());
-        let max_diff: f64 = base
-            .iter()
-            .zip(shocked.iter())
-            .map(|(b, s)| (b - s).abs())
-            .fold(0.0_f64, f64::max);
-        assert!(max_diff > 0.0, "Scenario had no effect");
+        let expected = [
+            0.063_837_355_770_341_7,
+            0.072_993_878_622_563_93,
+            0.080_467_492_418_425_62,
+            0.086_758_197_157_926_82,
+            0.090_865_992_841_067_56,
+            0.094_790_879_467_847_78,
+            0.096_532_857_038_267_53,
+            0.098_091_925_552_326_76,
+            0.111_468_085_010_025_53,
+            0.122_661_335_411_363_79,
+        ];
+        assert_eq!(shocked.len(), expected.len());
+        for (value, target) in shocked.iter().zip(expected) {
+            assert!((value - target).abs() < 1e-12);
+        }
     }
 
     #[test]
@@ -1205,12 +1248,59 @@ mod tests {
     #[test]
     fn pca_scenario_too_many_shocks() {
         let tenors = vec![1.0, 2.0, 5.0];
-        let data = DMatrix::from_fn(10, 3, |i, j| {
-            0.03 + 0.001 * ((i as f64) * (j as f64 + 1.0) * 0.7).sin()
-                + 0.002 * (j as f64)
-                + 0.001 * (i as f64)
-        });
-        let panel = YieldPanel::new(data, tenors, None).unwrap();
+        let panel = YieldPanel::from_rows(
+            tenors,
+            vec![
+                vec![0.03, 0.032, 0.034],
+                vec![
+                    0.031_644_217_687_237_686,
+                    0.033_985_449_729_988_46,
+                    0.035_863_209_366_648_87,
+                ],
+                vec![
+                    0.032_985_449_729_988_46,
+                    0.034_334_988_150_155_905,
+                    0.035_128_424_227_586_41,
+                ],
+                vec![
+                    0.033_863_209_366_648_876,
+                    0.034_128_424_227_586_41,
+                    0.037_016_813_900_484_35,
+                ],
+                vec![
+                    0.034_334_988_150_155_905,
+                    0.035_368_733_362_127_674,
+                    0.038_854_598_908_088_29,
+                ],
+                vec![
+                    0.034_649_216_772_310_38,
+                    0.037_656_986_598_718_786,
+                    0.038_120_304_240_028_33,
+                ],
+                vec![
+                    0.035_128_424_227_586_41,
+                    0.038_854_598_908_088_28,
+                    0.040_033_623_047_221_134,
+                ],
+                vec![
+                    0.036_017_547_387_375_67,
+                    0.038_633_520_870_748_07,
+                    0.041_845_746_831_142_93,
+                ],
+                vec![
+                    0.037_368_733_362_127_676,
+                    0.039_020_822_270_848_68,
+                    0.041_112_432_966_418_5,
+                ],
+                vec![
+                    0.039_016_813_900_484_35,
+                    0.041_033_623_047_221_135,
+                    0.043_050_422_687_806_81,
+                ],
+            ],
+            None,
+        )
+        .unwrap();
         let pca = YieldPca::fit(&panel).unwrap();
 
         // More shocks than components should error

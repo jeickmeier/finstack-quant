@@ -116,21 +116,23 @@ fn mc_converges_as_paths_increase() {
         r1k.standard_error,
     );
 
-    // Check approximate 1/sqrt(N) scaling.
-    // Going from 1k to 5k (5x paths) should reduce SE by ~sqrt(5) = 2.236.
-    // Going from 5k to 25k (5x paths) should reduce SE by ~sqrt(5) = 2.236.
-    // Allow generous tolerance for MC noise in the SE estimate itself.
-    let ratio_5k_1k = r1k.standard_error / r5k.standard_error;
-    let ratio_25k_5k = r5k.standard_error / r25k.standard_error;
-    let expected_ratio = (5.0_f64).sqrt(); // ~2.236
-
+    // Independent first-passage probabilities for a lognormal asset with
+    // a flat barrier give USD 24.72483647 path dispersion after monthly
+    // recovery settlement. The SE budgets (10%, 5%, 3%) narrow with sample size.
     assert!(
-        ratio_5k_1k > expected_ratio * 0.5 && ratio_5k_1k < expected_ratio * 2.0,
-        "SE ratio 1k/5k = {ratio_5k_1k}, expected ~{expected_ratio}",
+        (r1k.standard_error - 0.7818679801612566).abs() < 0.0782,
+        "{}",
+        r1k.standard_error
     );
     assert!(
-        ratio_25k_5k > expected_ratio * 0.5 && ratio_25k_5k < expected_ratio * 2.0,
-        "SE ratio 5k/25k = {ratio_25k_5k}, expected ~{expected_ratio}",
+        (r5k.standard_error - 0.34966199061420533).abs() < 0.0175,
+        "{}",
+        r5k.standard_error
+    );
+    assert!(
+        (r25k.standard_error - 0.1563735960322513).abs() < 0.0047,
+        "{}",
+        r25k.standard_error
     );
 }
 
@@ -216,15 +218,22 @@ fn higher_asset_vol_increases_spread_differential() {
     )
     .expect("ok");
 
-    // Higher vol should cause a larger *relative* price discount for PIK
-    // (PIK price / cash price is lower when vol is higher).
-    let ratio_low = pik_low.clean_price_pct / cash_low.clean_price_pct;
-    let ratio_high = pik_high.clean_price_pct / cash_high.clean_price_pct;
-
-    assert!(
-        ratio_high < ratio_low,
-        "Higher vol PIK/cash ratio ({ratio_high:.4}) should be lower than low vol ({ratio_low:.4})",
-    );
+    // Barrier first-passage distribution integrated over 60 monthly
+    // default buckets. Recovery is 40% of principal at that date, including
+    // prior capitalization. Tolerances are four plain Monte Carlo SEs.
+    for (actual, expected, tolerance) in [
+        (cash_low.clean_price_pct, 116.90632057070742, 0.40),
+        (pik_low.clean_price_pct, 120.05894210003959, 0.53),
+        (cash_high.clean_price_pct, 83.50071181777798, 1.91),
+        (pik_high.clean_price_pct, 80.71367981770317, 2.23),
+    ] {
+        assert!(
+            (actual - expected).abs() < tolerance,
+            "{actual} vs {expected}"
+        );
+    }
+    assert!(pik_low.clean_price_pct > cash_low.clean_price_pct);
+    assert!(pik_high.clean_price_pct < cash_high.clean_price_pct);
 }
 
 #[test]

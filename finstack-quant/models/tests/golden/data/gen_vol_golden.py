@@ -281,10 +281,7 @@ def heston_price(spot, strike, r, q, t, v0, kappa, theta, sigma, rho, is_call):
 HESTON_R, HESTON_Q = 0.025, 0.0
 HESTON_V0, HESTON_THETA, HESTON_KAPPA = 0.04, 0.04, 1.5
 
-# Four T=1 (short maturity) cases once exceeded the 1e-6 relative tolerance
-# against QuantLib's adaptive Gauss-Lobatto (relTol 1e-12) and were skipped.
-# They pass since the Kahl-Jaeckel truncation fix and are pinned with
-# `skip: false`; the comment records the residual error for each.
+# Retain original notes for the four short-maturity regression cases.
 HESTON_NOTES = {
     "heston_vov0.3_rho-0.5_k80_t1": "passes after Kahl-Jaeckel truncation fix (put rel err ~2.2e-8)",
     "heston_vov0.5_rho-0.9_k80_t1": "passes after Kahl-Jaeckel truncation fix (put rel err ~1.6e-8)",
@@ -322,13 +319,11 @@ for vol_of_vol, rho in ((0.3, -0.5), (0.5, -0.9)):
                 False,
             )
             cid = f"vov{vol_of_vol:g}_rho{rho:g}_k{strike:g}_t{t:g}"
-            skip_extra = (
-                {"skip": False, "comment": HESTON_NOTES[f"heston_{cid}"]} if f"heston_{cid}" in HESTON_NOTES else {}
-            )
+            notes = {"comment": HESTON_NOTES[f"heston_{cid}"]} if f"heston_{cid}" in HESTON_NOTES else {}
             case(
                 "heston",
                 cid,
-                **skip_extra,
+                **notes,
                 spot=100.0,
                 strike=strike,
                 rate=HESTON_R,

@@ -27,30 +27,16 @@ fn fixture() -> AnalyticsFixture {
     serde_json::from_str(API_INVARIANTS_FIXTURE).unwrap()
 }
 
-/// A return `PerformancePanel` as JSON text; a non-finite value is a `null` gap.
-fn return_panel(
+/// Inputs include the opening valuation and explicit nulls for gaps.
+fn return_panel<T: serde::Serialize>(
     dates: &[String],
-    series: &[Vec<f64>],
+    series: &[Vec<T>],
     names: &[String],
     benchmark: &str,
     frequency: &str,
 ) -> JsValue {
-    let series: Vec<Vec<Option<f64>>> = series
-        .iter()
-        .map(|row| row.iter().map(|&v| v.is_finite().then_some(v)).collect())
-        .collect();
-    // Fixtures state return-ending dates; explicitly supply their actual
-    // chosen preceding opening valuation rather than relying on runtime inference.
-    let first = time::Date::parse(
-        &dates[0],
-        &time::format_description::well_known::Iso8601::DATE,
-    )
-    .unwrap();
-    let opening = (first - time::Duration::days(1)).to_string();
-    let mut valuations = vec![opening];
-    valuations.extend_from_slice(dates);
     let panel = serde_json::json!({
-        "dates": valuations,
+        "dates": dates,
         "series": series,
         "kind": "returns",
         "ticker_names": names,
@@ -93,14 +79,16 @@ fn obj_typed_vec(obj: &JsValue, key: &str) -> Vec<f64> {
 }
 
 /// Build a two-ticker Performance ("TARGET", "BENCH") from the fixture's
-/// return + benchmark series, with TARGET as the benchmark for greeks etc.
+/// return + benchmark series, with BENCH as the benchmark for greeks etc.
 fn build_perf() -> JsPerformance {
     let fx = fixture();
     // returns matrix is column-major in the binding: returns[i] is the column
     // for ticker i. Two columns => target series, benchmark series.
     let returns = vec![fx.returns.clone(), fx.benchmark.clone()];
     let names = vec!["TARGET".to_string(), "BENCH".to_string()];
-    JsPerformance::new(return_panel(&fx.dates, &returns, &names, "BENCH", "daily")).unwrap()
+    let mut dates = vec!["2024-12-31".to_string()];
+    dates.extend(fx.dates);
+    JsPerformance::new(return_panel(&dates, &returns, &names, "BENCH", "daily")).unwrap()
 }
 
 // ---- Construction ----
@@ -108,14 +96,15 @@ fn build_perf() -> JsPerformance {
 #[wasm_bindgen_test]
 fn from_returns_exposes_ticker_specific_active_dates() {
     let dates = vec![
+        "2024-12-31".to_string(),
         "2025-01-01".to_string(),
         "2025-01-02".to_string(),
         "2025-01-03".to_string(),
         "2025-01-04".to_string(),
     ];
     let returns = vec![
-        vec![0.01, 0.02, 0.03, 0.04],
-        vec![f64::NAN, 0.04, 0.06, f64::NAN],
+        vec![Some(0.01), Some(0.02), Some(0.03), Some(0.04)],
+        vec![None, Some(0.04), Some(0.06), None],
     ];
     let names = vec!["BENCH".to_string(), "PORT".to_string()];
     let perf =
@@ -141,7 +130,18 @@ fn ticker_names_round_trip() {
     assert_eq!(perf.get_benchmark_idx(), Some(0));
 }
 
-// ---- Scalar metrics ----
+// NumPy least squares and sample statistics on two twelve-day vectors.
+// 60-digit Decimal gross products for compounded returns and Calmar.
+// ACT/365F for
+// growth and 252 sessions for arithmetic means, sample volatility and
+// full-sample downside RMS. R-7 quantiles, fractional tail mass, Gaussian
+// one-period 5% quantile. Allow 1e-12 for binary rounding and inverse CDF.
+fn check_values(actual: &[f64], expected: &[f64]) {
+    assert_eq!(actual.len(), expected.len());
+    for (value, control) in actual.iter().zip(expected) {
+        assert!((value - control).abs() < 1e-12, "{value} != {control}");
+    }
+}
 
 #[wasm_bindgen_test]
 fn cagr_returns_per_ticker_vec() {
@@ -155,53 +155,59 @@ fn cagr_returns_per_ticker_vec() {
         )
         .unwrap(),
     );
-    assert_eq!(values.len(), 2);
-    assert!(values.iter().all(|v| v.is_finite()));
+    check_values(&values, &[2.293051845668717, 1.686098368917156]);
 }
 
 #[wasm_bindgen_test]
-fn sharpe_sortino_volatility_finite() {
+fn sharpe_sortino_volatility_and_mean() {
     let perf = build_perf();
-    for raw in [
-        perf.sharpe(JsValue::from(0.0)).unwrap(),
-        perf.sortino(JsValue::from(0.0)).unwrap(),
-        perf.volatility(JsValue::from(true)).unwrap(),
-        perf.mean_return(JsValue::from(true)).unwrap(),
-    ] {
-        let v = typed_vec(raw);
-        assert_eq!(v.len(), 2);
-        assert!(v.iter().all(|x| x.is_finite()));
-    }
+    check_values(
+        &typed_vec(perf.sharpe(JsValue::from(0.0)).unwrap()),
+        &[4.515346001644071, 4.711788740744926],
+    );
+    check_values(
+        &typed_vec(perf.sortino(JsValue::from(0.0)).unwrap()),
+        &[8.808981350016712, 9.32493284820723],
+    );
+    check_values(
+        &typed_vec(perf.volatility(JsValue::from(true)).unwrap()),
+        &[0.18603225526773579, 0.14707790143631058],
+    );
+    check_values(
+        &typed_vec(perf.mean_return(JsValue::from(true)).unwrap()),
+        &[0.84, 0.693],
+    );
 }
 
 #[wasm_bindgen_test]
-fn tail_metrics_finite() {
+fn tail_metrics() {
     let perf = build_perf();
-    for raw in [
-        perf.value_at_risk(JsValue::from(0.95))
-            .expect("valid confidence"),
-        perf.expected_shortfall(JsValue::from(0.95))
-            .expect("valid confidence"),
-        perf.parametric_var(JsValue::from(0.95), None)
-            .expect("valid confidence"),
-        perf.tail_ratio(JsValue::from(0.95))
-            .expect("valid confidence"),
-    ] {
-        let v = typed_vec(raw);
-        assert_eq!(v.len(), 2);
-        assert!(v.iter().all(|x| x.is_finite()));
-    }
+    check_values(
+        &typed_vec(perf.value_at_risk(JsValue::from(0.95)).unwrap()),
+        &[-0.01235, -0.0099],
+    );
+    check_values(
+        &typed_vec(perf.expected_shortfall(JsValue::from(0.95)).unwrap()),
+        &[-0.014, -0.011],
+    );
+    check_values(
+        &typed_vec(perf.parametric_var(JsValue::from(0.95), None).unwrap()),
+        &[-0.015942592092676785, -0.012489629578323369],
+    );
+    check_values(
+        &typed_vec(perf.tail_ratio(JsValue::from(0.95)).unwrap()),
+        &[1.5668016194331984, 1.606060606060606],
+    );
 }
 
 #[wasm_bindgen_test]
 fn drawdown_scalars_match_panel_width() {
     let perf = build_perf();
-    let max_dd = typed_vec(perf.max_drawdown().unwrap());
-    assert_eq!(max_dd.len(), 2);
-    assert!(max_dd.iter().all(|v| v <= &0.0));
-
-    let calmar = typed_vec(perf.calmar().unwrap());
-    assert_eq!(calmar.len(), 2);
+    check_values(&typed_vec(perf.max_drawdown().unwrap()), &[-0.014, -0.011]);
+    check_values(
+        &typed_vec(perf.calmar().unwrap()),
+        &[163.7894175477655, 153.28166990155964],
+    );
 }
 
 #[wasm_bindgen_test]
@@ -222,16 +228,61 @@ fn cumulative_and_drawdown_series_are_per_ticker_panels() {
     let perf = build_perf();
     let cum = typed_matrix(perf.cumulative_returns().unwrap());
     assert_eq!(cum.len(), 2);
-    assert_eq!(cum[0].len(), fixture().dates.len());
+    check_values(
+        &cum[0],
+        &[
+            0.012,
+            0.005928,
+            0.024034704,
+            0.012770322256,
+            0.021885255156304,
+            0.025972796176929217,
+            0.011609177030452207,
+            0.0328529697480917,
+            0.03905008756658025,
+            0.030737686866047612,
+            0.044137276795306234,
+            0.039960727688125,
+        ],
+    );
+    check_values(
+        &cum[1],
+        &[
+            0.009,
+            0.004964,
+            0.02003846,
+            0.01085811386,
+            0.01692326254316,
+            0.0220078788558758,
+            0.010765792188461167,
+            0.027948810655665006,
+            0.032060605898287665,
+            0.02586824226289794,
+            0.03612692468552692,
+            0.03301854391147034,
+        ],
+    );
 
     let dd = typed_matrix(perf.get_drawdown_series());
     assert_eq!(dd.len(), 2);
-    assert!(dd[0].iter().all(|v| v <= &0.0));
+    check_values(
+        &dd[0],
+        &[
+            0., -0.006, 0., -0.011, -0.002099, 0., -0.014, 0., 0., -0.008, 0., -0.004,
+        ],
+    );
+    check_values(
+        &dd[1],
+        &[
+            0., -0.004, 0., -0.009, -0.003054, 0., -0.011, 0., 0., -0.006, 0., -0.003,
+        ],
+    );
 }
 
 #[wasm_bindgen_test]
 fn periodic_returns_are_ticker_major_points_and_reconcile() {
     let dates = vec![
+        "2025-01-29".to_string(),
         "2025-01-30".to_string(),
         "2025-01-31".to_string(),
         "2025-02-03".to_string(),
@@ -249,6 +300,11 @@ fn periodic_returns_are_ticker_major_points_and_reconcile() {
     assert_eq!(outer.length(), 2);
 
     let cumulative = typed_matrix(perf.cumulative_returns().unwrap());
+    assert_eq!(cumulative.len(), 2);
+    // Gross product worksheet, monthly and cumulative decimal returns.
+    let monthly = [[0.0302, -0.01], [0.00299, 0.015]];
+    check_values(&cumulative[0], &[0.01, 0.0302, 0.019898]);
+    check_values(&cumulative[1], &[0.005, 0.00299, 0.01803485]);
     for ticker_idx in 0..outer.length() {
         let points = outer
             .get(ticker_idx)
@@ -266,15 +322,13 @@ fn periodic_returns_are_ticker_major_points_and_reconcile() {
             .collect();
         assert_eq!(point_dates, vec!["2025-01-31", "2025-02-03"]);
 
-        let chained = (0..points.length()).fold(1.0, |wealth, point_idx| {
+        for point_idx in 0..points.length() {
             let value = Reflect::get(&points.get(point_idx), &JsValue::from_str("value"))
                 .unwrap()
                 .as_f64()
                 .unwrap();
-            wealth * (1.0 + value)
-        }) - 1.0;
-        let final_cumulative = cumulative[ticker_idx as usize].last().unwrap();
-        assert!((chained - final_cumulative).abs() < 1e-12);
+            assert!((value - monthly[ticker_idx as usize][point_idx as usize]).abs() < 1e-12);
+        }
     }
 }
 
@@ -303,8 +357,8 @@ fn correlation_matrix_is_square() {
         serde_wasm_bindgen::from_value(Reflect::get(&result, &JsValue::from("matrix")).unwrap())
             .unwrap();
     assert_eq!(mat.len(), 2);
-    assert_eq!(mat[0].len(), 2);
-    assert!((mat[0][0] - 1.0).abs() < 1e-12);
+    check_values(&mat[0], &[1.0, 0.99636655556182]);
+    check_values(&mat[1], &[0.99636655556182, 1.0]);
 }
 
 // ---- Benchmark / greeks ----
@@ -318,11 +372,19 @@ fn beta_and_greeks_return_per_ticker_structs() {
     let greeks: serde_json::Value =
         serde_wasm_bindgen::from_value(perf.greeks(JsValue::from(0.0)).unwrap()).unwrap();
     assert_eq!(greeks.as_array().unwrap().len(), 2);
+    for (i, (alpha, beta)) in [(-0.03335980937251819, 1.2602594651840087), (0.0, 1.0)]
+        .into_iter()
+        .enumerate()
+    {
+        assert!((betas[i]["beta"].as_f64().unwrap() - beta).abs() < 1e-12);
+        assert!((greeks[i]["beta"].as_f64().unwrap() - beta).abs() < 1e-12);
+        assert!((greeks[i]["alpha"].as_f64().unwrap() - alpha).abs() < 1e-12);
+    }
 }
 
 #[wasm_bindgen_test]
 fn degenerate_beta_and_greeks_preserve_javascript_nan() {
-    let dates = vec!["2025-01-01".to_string()];
+    let dates = vec!["2024-12-31".to_string(), "2025-01-01".to_string()];
     let returns = vec![vec![0.01], vec![0.01]];
     let names = vec!["TARGET".to_string(), "BENCH".to_string()];
     let perf =
@@ -366,6 +428,7 @@ fn degenerate_beta_and_greeks_preserve_javascript_nan() {
 #[wasm_bindgen_test]
 fn greeks_optional_risk_free_rate_changes_alpha() {
     let dates = vec![
+        "2024-12-31".to_string(),
         "2025-01-01".to_string(),
         "2025-01-02".to_string(),
         "2025-01-03".to_string(),
@@ -373,7 +436,7 @@ fn greeks_optional_risk_free_rate_changes_alpha() {
         "2025-01-05".to_string(),
     ];
     let benchmark = vec![-0.02, -0.01, 0.0, 0.01, 0.02];
-    let target: Vec<f64> = benchmark.iter().map(|&b| 2.0 * b).collect();
+    let target = vec![-0.04, -0.02, 0., 0.02, 0.04];
     let names = vec!["TARGET".to_string(), "BENCH".to_string()];
     let perf = JsPerformance::new(return_panel(
         &dates,
@@ -392,7 +455,8 @@ fn greeks_optional_risk_free_rate_changes_alpha() {
     let nonzero_alpha = nonzero[0]["alpha"].as_f64().unwrap();
 
     assert!(zero_alpha.abs() < 1e-12);
-    assert!(nonzero_alpha > zero_alpha);
+    // Beta two, zero raw intercept. Jensen alpha is twelve monthly cash rates.
+    assert!((nonzero_alpha - 0.11386551521499655).abs() < 1e-12);
 }
 
 #[wasm_bindgen_test]
@@ -409,7 +473,33 @@ fn rolling_greeks_emit_dates_alphas_betas() {
     let betas = obj_typed_vec(&raw, "betas");
     assert_eq!(date_array.length() as usize, alphas.len());
     assert_eq!(alphas.len(), betas.len());
-    assert!(!alphas.is_empty());
+    // Five-observation OLS windows. Intercepts annualized at 252 sessions.
+    check_values(
+        &alphas,
+        &[
+            0.029483735571878427,
+            -0.10232989690721642,
+            -0.06855574043261262,
+            -0.04710979228486693,
+            -0.01605015045135448,
+            -0.11176210705182688,
+            0.012918133129303011,
+            0.005422423556058847,
+        ],
+    );
+    check_values(
+        &betas,
+        &[
+            1.2597061909758656,
+            1.2331042382588777,
+            1.226705490848586,
+            1.241839762611276,
+            1.2532597793380145,
+            1.2463891248937977,
+            1.2674062739097174,
+            1.2678369195922992,
+        ],
+    );
 }
 
 #[wasm_bindgen_test]
@@ -424,7 +514,21 @@ fn rolling_returns_match_dated_series_shape() {
         .unwrap();
     let values = obj_typed_vec(&raw, "values");
     assert_eq!(values.len(), date_array.length() as usize);
-    assert!(!values.is_empty());
+    check_values(
+        &values,
+        &[
+            0.024034704,
+            0.000761188,
+            0.015863218,
+            0.001892604,
+            -0.001146504,
+            0.010732824,
+            0.012746236,
+            0.018908992,
+            0.010925376,
+            0.000876416,
+        ],
+    );
     let label = Reflect::get(&raw, &JsValue::from_str("value_column"))
         .unwrap()
         .as_string();
@@ -443,9 +547,9 @@ fn multi_factor_greeks_resolves_to_struct() {
         )
         .unwrap();
     let value: serde_json::Value = serde_wasm_bindgen::from_value(raw).unwrap();
-    assert!(value["alpha"].is_number());
-    let betas = value["betas"].as_array().unwrap();
-    assert_eq!(betas.len(), fx.factors.len());
+    assert!((value["alpha"].as_f64().unwrap() + 0.14011631052190632).abs() < 1e-12);
+    let betas: Vec<f64> = serde_json::from_value(value["betas"].clone()).unwrap();
+    check_values(&betas, &[1.5515475868464779, 0.00838517717067892]);
 }
 
 // ---- Lookback & aggregation ----
@@ -457,10 +561,10 @@ fn lookback_returns_emit_mtd_qtd_ytd_fytd_arrays() {
         .lookback_returns(Some(JsValue::from("2025-01-12")), None)
         .unwrap();
     let value: serde_json::Value = serde_wasm_bindgen::from_value(raw).unwrap();
-    assert_eq!(value["mtd"].as_array().unwrap().len(), 2);
-    assert_eq!(value["qtd"].as_array().unwrap().len(), 2);
-    assert_eq!(value["ytd"].as_array().unwrap().len(), 2);
-    assert_eq!(value["fytd"].as_array().unwrap().len(), 2);
+    for period in ["mtd", "qtd", "ytd", "fytd"] {
+        let returns: Vec<f64> = serde_json::from_value(value[period].clone()).unwrap();
+        check_values(&returns, &[0.039960727688125, 0.03301854391147034]);
+    }
 }
 
 #[wasm_bindgen_test]
@@ -474,7 +578,11 @@ fn period_stats_emit_win_rate() {
         )
         .unwrap();
     let value: serde_json::Value = serde_wasm_bindgen::from_value(raw).unwrap();
-    assert!(value["win_rate"].as_f64().is_some());
+    // Weeks ending January 5 and 12 are both positive.
+    assert_eq!(value["win_rate"].as_f64(), Some(1.0));
+    assert_eq!(value["wins"], 2);
+    assert!((value["best"].as_f64().unwrap() - 0.021885255156304).abs() < 1e-12);
+    assert!((value["worst"].as_f64().unwrap() - 0.017688358297190857).abs() < 1e-12);
 }
 
 // ---- Mutators ----

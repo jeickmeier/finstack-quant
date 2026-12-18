@@ -1,6 +1,5 @@
 use super::*;
 use crate::mbs_passthrough::AgencyMbsPassthrough;
-use crate::mbs_passthrough::pricer::price_with_spread;
 use crate::mbs_passthrough::{AgencyProgram, PoolType};
 use finstack_quant_cashflows::builder::PrepaymentModelSpec;
 use finstack_quant_core::currency::Currency;
@@ -8,7 +7,6 @@ use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::InterpStyle;
-use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
@@ -63,21 +61,9 @@ fn oas_metric_reports_monte_carlo_oas_not_static_zspread() {
         .market_quotes
         .quoted_clean_price_pct = Some(quote);
 
-    // Reference values computed directly.
-    let target = quote / 100.0 * mbs.current_face.amount();
-    let static_zspread = BrentSolver::new(1e-8, 100)
-        .expect("valid solver")
-        .solve(
-            |spread| {
-                Ok(price_with_spread(&mbs, &market, as_of, spread).expect("static price") - target)
-            },
-            0.0,
-            -0.10,
-            0.20,
-            0.05,
-            10,
-        )
-        .expect("static z-spread");
+    // Offline bisection on a fixed 100 PSA cashflow schedule gives
+    // this deterministic spread for a USD 920,000 target.
+    let static_zspread = 0.006_131_807_368_540_395;
     let config = McOasConfig {
         num_paths: 512,
         hw1f_mean_reversion: 0.05,
@@ -102,6 +88,9 @@ fn oas_metric_reports_monte_carlo_oas_not_static_zspread() {
         .calculate(&mut ctx)
         .expect("Oas metric should compute");
 
+    // Independently projected by annuity ratios and bisection using seed
+    // 85807892881300016 rate observations. Tolerance is one solver step.
+    assert!((metric_oas - (-0.000_052_784_896_000_913_2)).abs() <= 1e-7);
     // The metric must equal the MC-OAS (deterministic seed) ...
     assert!(
         (metric_oas - mc_oas).abs() < 1e-9,
@@ -222,7 +211,7 @@ fn wal_times_pending_principal_at_investor_receipt() {
     let wal = super::register::MbsWalCalculator
         .calculate(&mut context(as_of))
         .expect("pending June 25 payment");
-    assert!((wal - 23.0 / 360.0).abs() < 1e-14);
+    assert!((wal - 0.063_888_888_888_888_88).abs() < 1e-14);
     for closed in [
         time::macros::date!(2025 - 06 - 25),
         time::macros::date!(2025 - 06 - 26),

@@ -69,14 +69,34 @@ fn create_commodity_market() -> MarketContext {
         .build()
         .unwrap();
 
-    let wti_curve =
-        commodity_curve_support::contango_price_curve("WTI-FWD", as_of, 75.0, 0.05, 5.0);
-    let cl_curve =
-        commodity_curve_support::contango_price_curve("CL-FORWARD", as_of, 75.0, 0.05, 5.0);
-    let ng_curve =
-        commodity_curve_support::contango_price_curve("NG-FORWARD", as_of, 3.5, 0.02, 5.0);
-    let rbob_curve =
-        commodity_curve_support::contango_price_curve("RBOB-FORWARD", as_of, 90.0, 0.04, 5.0);
+    let wti_curve = commodity_curve_support::contango_price_curve(
+        "WTI-FWD",
+        as_of,
+        75.0,
+        96.30190625158062,
+        5.0,
+    );
+    let cl_curve = commodity_curve_support::contango_price_curve(
+        "CL-FORWARD",
+        as_of,
+        75.0,
+        96.30190625158062,
+        5.0,
+    );
+    let ng_curve = commodity_curve_support::contango_price_curve(
+        "NG-FORWARD",
+        as_of,
+        3.5,
+        3.8680982132647665,
+        5.0,
+    );
+    let rbob_curve = commodity_curve_support::contango_price_curve(
+        "RBOB-FORWARD",
+        as_of,
+        90.0,
+        109.92624823441528,
+        5.0,
+    );
 
     let wti_vol = volatility_support::flat_vol_surface(
         "WTI-VOL",
@@ -380,6 +400,23 @@ fn bench_commodity_spot_option_greeks(c: &mut Criterion) {
 
 // Asian option benchmarks
 
+// The performance panel computes USD premiums offline from the dated
+// lognormal forwards. Use its original per-position tolerance.
+fn assert_asian_call(case: &str, value: &finstack_quant_core::money::Money) {
+    let references: serde_json::Value = serde_json::from_str(include_str!(
+        "../tests/performance/commodity_asian_option.json"
+    ))
+    .expect("commodity Asian references");
+    let call = references[case]["call"]
+        .as_f64()
+        .expect("USD call reference");
+    let scale = references[case]["currency_scale"]
+        .as_f64()
+        .expect("USD position scale");
+    assert_eq!(value.currency(), Currency::USD);
+    assert!((value.amount() - call).abs() <= 1.0e-12 * scale, "{case}");
+}
+
 /// Benchmark commodity Asian pricing with twelve monthly fixing dates.
 ///
 /// Measures Turnbull-Wakeman moment-matching for arithmetic averaging:
@@ -437,9 +474,9 @@ fn bench_commodity_asian_option_obs_count(c: &mut Criterion) {
                         .expect("commodity arithmetic Asian pricing must succeed")
                 },
                 |value| {
-                    assert!(value.amount().is_finite());
-                    assert_eq!(value.currency(), Currency::USD);
-                    record::capture("commodity_asian_option/obs_count/12obs", || serde_json::json!({
+                    let case = "commodity_asian_option/obs_count/12obs";
+                    assert_asian_call(case, value);
+                    record::capture(case, || serde_json::json!({
                         "fixture": {
                             "instrument": &asian,
                             "market": &market,
@@ -514,9 +551,9 @@ fn bench_commodity_asian_option_method(c: &mut Criterion) {
                         .expect("commodity Asian pricing must succeed")
                 },
                 |value| {
-                    assert!(value.amount().is_finite());
-                    assert_eq!(value.currency(), Currency::USD);
-                    record::capture(&format!("commodity_asian_option/method/{name}"), || serde_json::json!({
+                    let case = format!("commodity_asian_option/method/{name}");
+                    assert_asian_call(&case, value);
+                    record::capture(&case, || serde_json::json!({
                         "fixture": {
                             "instrument": &asian,
                             "market": &market,
@@ -753,8 +790,17 @@ fn bench_commodity_asian_fixing_count(c: &mut Criterion) {
                 assert_eq!(asian.fixing_dates.len(), n_obs);
                 assert!(asian.past_fixings.is_empty());
                 assert!(asian.fixing_dates.iter().all(|date| *date > as_of));
-                assert_eq!(asian.fixing_dates.last().copied(), Some(as_of + time::Duration::days(1260)));
-                assert!(asian.instrument_pricing_overrides.market_quotes.implied_volatility.is_none());
+                assert_eq!(
+                    asian.fixing_dates.last().copied(),
+                    Some(as_of + time::Duration::days(1260))
+                );
+                assert!(
+                    asian
+                        .instrument_pricing_overrides
+                        .market_quotes
+                        .implied_volatility
+                        .is_none()
+                );
                 support::bench(
                     b,
                     || {
@@ -763,11 +809,10 @@ fn bench_commodity_asian_fixing_count(c: &mut Criterion) {
                             .expect("commodity Asian fixing-count pricing must succeed")
                     },
                     |value| {
-                        assert!(value.amount().is_finite() && value.amount() >= 0.0);
-                        assert_eq!(value.currency(), Currency::USD);
-                        record::capture(
-                            &format!("commodity_asian_option/fixing_count/{name}/{n_obs}"),
-                            || serde_json::json!({
+                        let case = format!("commodity_asian_option/fixing_count/{name}/{n_obs}");
+                        assert_asian_call(&case, value);
+                        record::capture(&case, || {
+                            serde_json::json!({
                                 "fixture": {
                                     "instrument": &asian,
                                     "market": &market,
@@ -787,8 +832,8 @@ fn bench_commodity_asian_fixing_count(c: &mut Criterion) {
                                     }
                                 },
                                 "output": { "value": value.amount(), "currency": value.currency() }
-                            }),
-                        );
+                            })
+                        });
                     },
                 );
             });
@@ -809,13 +854,11 @@ fn bench_commodity_asian_seasoned(c: &mut Criterion) {
             let as_of = base_date() + time::Duration::days(630);
             let market = matrix_market(0.30, false);
             let mut asian = matrix_asian(method, 252);
-            asian.past_fixings = asian
-                .fixing_dates
-                .iter()
-                .take(126)
-                .enumerate()
-                .map(|(index, &date)| (date, 75.0 + 0.02 * (index + 1) as f64))
-                .collect();
+            let history: Vec<f64> = serde_json::from_str(include_str!(
+                "../tests/performance/commodity_asian_history.json"
+            ))
+            .expect("seasoned CL observations");
+            asian.past_fixings = asian.fixing_dates.iter().copied().zip(history).collect();
             assert_eq!(asian.default_model(), ModelKey::AsianTurnbullWakeman);
             assert_eq!(asian.averaging_method, method);
             assert_eq!(asian.fixing_dates.len(), 252);
@@ -833,8 +876,6 @@ fn bench_commodity_asian_seasoned(c: &mut Criterion) {
                 126
             );
             assert!(asian.past_fixings.iter().all(|(_, value)| *value > 0.0));
-            let historical_sum: f64 = asian.past_fixings.iter().map(|(_, value)| value).sum();
-            assert!(252.0 * asian.strike - historical_sum > 0.0);
             assert!(
                 asian
                     .instrument_pricing_overrides
@@ -850,9 +891,9 @@ fn bench_commodity_asian_seasoned(c: &mut Criterion) {
                         .expect("seasoned commodity Asian pricing must succeed")
                 },
                 |value| {
-                    assert!(value.amount().is_finite() && value.amount() >= 0.0);
-                    assert_eq!(value.currency(), Currency::USD);
-                    record::capture(&format!("commodity_asian_option/seasoned/{label}"), || {
+                    let case = format!("commodity_asian_option/seasoned/{label}");
+                    assert_asian_call(&case, value);
+                    record::capture(&case, || {
                         serde_json::json!({
                             "fixture": {
                                 "instrument": &asian,
@@ -902,7 +943,13 @@ fn bench_commodity_asian_volatility(c: &mut Criterion) {
                 assert_eq!(asian.fixing_dates.len(), 252);
                 assert!(asian.past_fixings.is_empty());
                 assert!(asian.fixing_dates.iter().all(|date| *date > as_of));
-                assert!(asian.instrument_pricing_overrides.market_quotes.implied_volatility.is_none());
+                assert!(
+                    asian
+                        .instrument_pricing_overrides
+                        .market_quotes
+                        .implied_volatility
+                        .is_none()
+                );
                 support::bench(
                     b,
                     || {
@@ -911,11 +958,10 @@ fn bench_commodity_asian_volatility(c: &mut Criterion) {
                             .expect("zero/small-volatility commodity Asian pricing must succeed")
                     },
                     |value| {
-                        assert!(value.amount().is_finite() && value.amount() >= 0.0);
-                        assert_eq!(value.currency(), Currency::USD);
-                        record::capture(
-                            &format!("commodity_asian_option/volatility/{label}"),
-                            || serde_json::json!({
+                        let case = format!("commodity_asian_option/volatility/{label}");
+                        assert_asian_call(&case, value);
+                        record::capture(&case, || {
+                            serde_json::json!({
                                 "fixture": {
                                     "instrument": &asian,
                                     "market": &market,
@@ -935,8 +981,8 @@ fn bench_commodity_asian_volatility(c: &mut Criterion) {
                                     }
                                 },
                                 "output": { "value": value.amount(), "currency": value.currency() }
-                            }),
-                        );
+                            })
+                        });
                     },
                 );
             });

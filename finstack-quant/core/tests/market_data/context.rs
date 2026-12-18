@@ -26,17 +26,11 @@ use std::sync::Arc;
 use time::Month;
 
 fn surface_node(surface: &VolSurface, expiry: f64, strike: f64) -> f64 {
-    let row = surface
-        .expiries()
-        .iter()
-        .position(|value| value.to_bits() == expiry.to_bits())
-        .expect("expiry node");
-    let column = surface
-        .secondary_values()
-        .iter()
-        .position(|value| value.to_bits() == strike.to_bits())
-        .expect("strike node");
-    surface.vols()[row * surface.secondary_values().len() + column]
+    surface
+        .grid_points()
+        .find(|(t, k, _)| t.to_bits() == expiry.to_bits() && k.to_bits() == strike.to_bits())
+        .expect("volatility node")
+        .2
 }
 
 #[test]
@@ -402,7 +396,9 @@ fn market_context_bumps_surfaces_and_scalars() {
 
     let bumped_surface = bumped.get_surface("EQ-VOL").unwrap();
     let bumped_vol = surface_node(&bumped_surface, 0.5, 1.0);
-    assert!(bumped_vol > original_vol);
+    // Direct native-unit controls for 10% volatility, 5% spot and +0.10 series.
+    assert_eq!(original_vol, 0.21);
+    assert!((bumped_vol - 0.231).abs() < 1e-14);
 
     let bumped_price = bumped
         .get_price("EQ-SPOT")
@@ -410,14 +406,16 @@ fn market_context_bumps_surfaces_and_scalars() {
         .get_price()
         .expect("unexpected scalar variant")
         .amount();
-    assert!((bumped_price - original_price * 1.05).abs() < 1e-9);
+    assert_eq!(original_price, 100.0);
+    assert!((bumped_price - 105.0).abs() < 1e-9);
 
     let bumped_series_value = bumped
         .get_series("TS")
         .unwrap()
         .get_value(sample_base_date())
         .unwrap();
-    assert!((bumped_series_value - (original_series + 0.10)).abs() < 1e-9);
+    assert_eq!(original_series, 10.0);
+    assert!((bumped_series_value - 10.1).abs() < 1e-9);
 }
 
 #[test]
@@ -579,7 +577,9 @@ fn credit_index_insert_uses_canonical_dependencies_before_roundtrip_or_other_ins
         .expect("insert market curve");
     for market in [&context, &restored, &unrelated] {
         let index = market.get_credit_index("INDEX").expect("index");
-        assert!((index.index_credit_curve().sp(5.0).expect("sp") - (-0.1_f64).exp()).abs() < 1e-14);
+        assert!(
+            (index.index_credit_curve().sp(5.0).expect("sp") - 0.9048374180359596).abs() < 1e-14
+        );
         assert!(Arc::ptr_eq(
             index.index_credit_curve(),
             &market.get_hazard("INDEX-HAZ").expect("canonical hazard"),
@@ -1339,7 +1339,8 @@ fn market_context_bump_fx_spot_error_and_success_paths() {
         .unwrap()
         .rate;
 
-    assert!((after - before * 1.10).abs() < 1e-12);
+    assert_eq!(before, 0.9);
+    assert!((after - 0.99).abs() < 1e-12);
 }
 
 #[test]
@@ -1360,11 +1361,11 @@ fn market_context_bumps_inflation_triangular_key_rate_branch() {
     let bumped_inf = bumped.get_inflation_curve("USD-CPI").unwrap();
     let bumped_levels = bumped_inf.cpi_levels();
 
-    // A 1bp annualized zero-rate shift at one year adds base CPI * 1bp.
-    assert!((bumped_levels[1] - (orig_levels[1] + orig.base_cpi() * 0.0001)).abs() < 1e-9);
-    // Other points unchanged
-    assert!((bumped_levels[0] - orig_levels[0]).abs() < 1e-12);
-    assert!((bumped_levels[2] - orig_levels[2]).abs() < 1e-12);
+    // Independent CPI index levels for a one-year 1 bp shock.
+    assert_eq!(orig_levels, [100.0, 102.0, 104.0]);
+    assert!((bumped_levels[1] - 102.01).abs() < 1e-9);
+    assert!((bumped_levels[0] - 100.0).abs() < 1e-12);
+    assert!((bumped_levels[2] - 104.0).abs() < 1e-12);
 }
 
 #[test]
@@ -1429,7 +1430,8 @@ fn market_context_apply_bumps_exercises_all_variants() {
 
     // Curve bumped
     let df_after = bumped.get_discount("USD-OIS").unwrap().df(2.0);
-    assert_ne!(df_after, df_before);
+    assert_eq!(df_before.unwrap(), 0.96);
+    assert!((df_after.unwrap() - 0.955211980024975).abs() < 1e-14);
 
     // FX bumped
     let fx_after = bumped
@@ -1443,22 +1445,26 @@ fn market_context_apply_bumps_exercises_all_variants() {
         ))
         .unwrap()
         .rate;
-    assert!((fx_after - fx_before * 1.10).abs() < 1e-12);
+    assert_eq!(fx_before, 0.9);
+    assert!((fx_after - 0.99).abs() < 1e-12);
 
     // Vol bucket bumped at (0.5, 1.0); non-bucket cells should remain unchanged.
     let surface_after = bumped.get_surface("EQ-VOL").unwrap();
     let vol_after = surface_node(&surface_after, 0.5, 1.0);
-    assert!((vol_after - vol_before * 1.10).abs() < 1e-12);
+    assert_eq!(vol_before, 0.21);
+    assert!((vol_after - 0.231).abs() < 1e-12);
     let vol_other_before = surface_node(&surface_before, 0.25, 0.9);
     let vol_other_after = surface_node(&surface_after, 0.25, 0.9);
-    assert!((vol_other_after - vol_other_before).abs() < 1e-12);
+    assert_eq!(vol_other_before, 0.25);
+    assert_eq!(vol_other_after, 0.25);
 
     // Base correlation bumped (first point matches 3.0 detachment in test helper curve)
     let bc_after = bumped
         .get_base_correlation("CDX-BC")
         .unwrap()
         .correlations()[0];
-    assert!((bc_after - (bc_before + 0.02)).abs() < 1e-12);
+    assert_eq!(bc_before, 0.25);
+    assert!((bc_after - 0.27).abs() < 1e-12);
 
     // Stats display covered
     let _ = format!("{}", bumped.stats());
@@ -1747,11 +1753,11 @@ fn market_bump_filters_reject_typos_and_allow_intentional_omission() {
     input["expiries"] = json!([1.0]);
     let one_row = from_value::<MarketBump>(input).unwrap();
     let ctx = MarketContext::new().insert_surface(sample_vol_surface());
-    for (bump, first_multiplier) in [(all, 1.1), (one_row, 1.0)] {
+    for (bump, first_node) in [(all, 0.231), (one_row, 0.21)] {
         let bumped = ctx.bump([bump]).unwrap();
         let surface = bumped.get_surface("EQ-VOL").unwrap();
-        assert!((surface_node(&surface, 0.5, 1.0) - 0.21 * first_multiplier).abs() < 1e-14);
-        assert!((surface_node(&surface, 1.0, 1.0) - 0.19 * 1.1).abs() < 1e-14);
+        assert!((surface_node(&surface, 0.5, 1.0) - first_node).abs() < 1e-14);
+        assert!((surface_node(&surface, 1.0, 1.0) - 0.209).abs() < 1e-14);
     }
 
     let malformed = json!({
@@ -1814,7 +1820,8 @@ fn market_context_apply_bumps_additional_branches_and_errors() {
     // Canonical VolBucketPct semantics are MULTIPLICATIVE (vol × (1 + pct/100)),
     // matching the filtered path and the scenarios adapter preview
     // .
-    assert!((bumped_vol - base_vol * 1.10).abs() < 1e-12);
+    assert_eq!(base_vol, 0.21);
+    assert!((bumped_vol - 0.231).abs() < 1e-12);
 
     // VolBucketPct missing surface error branch
     let ctx = MarketContext::new();
@@ -1844,7 +1851,8 @@ fn market_context_apply_bumps_additional_branches_and_errors() {
         .get_base_correlation("CDX-BC")
         .unwrap()
         .correlations()[0];
-    assert!((after - (before + 0.01)).abs() < 1e-12);
+    assert_eq!(before, 0.25);
+    assert!((after - 0.26).abs() < 1e-12);
 
     // BaseCorrBucketPts missing curve error branch
     let ctx = MarketContext::new();
@@ -2151,7 +2159,8 @@ fn overnight_replacement_respects_explicit_and_conditioned_roles() {
                 let projected = conditioned.get_forward(alias).unwrap();
                 assert_eq!(projected.base_date(), date);
                 assert_eq!(projected.rate_calibration(), source.rate_calibration());
-                let expected = (source.df(0.5).unwrap() / source.df(1.0).unwrap() - 1.0) / 0.5;
+                // Decimal simple half-year forward from the 0.8 five-year log-linear pillar.
+                let expected = 0.045130365127145855;
                 assert!((projected.rate_between(0.5, 1.0, 0.5).unwrap() - expected).abs() < 1e-14);
             }
         }
@@ -2167,7 +2176,7 @@ fn overnight_replacement_respects_explicit_and_conditioned_roles() {
     let moved = DiscountCurve::flat("OIS", sample_base_date(), 0.08, DayCount::Act365F).unwrap();
     market.insert_mut(moved).unwrap();
     assert!(
-        (market.get_forward("PROJ").unwrap().df(1.).unwrap() - (-0.08_f64).exp()).abs() < 1e-14
+        (market.get_forward("PROJ").unwrap().df(1.).unwrap() - 0.9231163463866358).abs() < 1e-14
     );
     market.insert_mut(linked("RENAMED", "ESTR")).unwrap();
     assert!(!market.contains("PROJ"));

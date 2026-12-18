@@ -116,7 +116,10 @@ fn test_dv01_scales_with_notional() {
         .copied()
         .unwrap();
 
-    assert_approx_eq(dv01_10, dv01_1 * 10.0, 1e-4, "DV01 scaling with notional");
+    // QuantLib BlackCalculator, separate discount and projection
+    // curve sensitivities, combined USD per bp at 30% volatility.
+    assert_approx_eq(dv01_1, 246.076_990_671_303_07, 1e-4, "USD 1m payer DV01");
+    assert_approx_eq(dv01_10, 2_460.769_906_713_030_7, 1e-4, "USD 10m payer DV01");
 }
 
 #[test]

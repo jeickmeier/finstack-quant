@@ -2,7 +2,7 @@
 
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{
-    BusinessDayConvention, Date, DayCount, DayCountContext, StubKind, Tenor, TenorUnit,
+    BusinessDayConvention, Date, DayCount, StubKind, Tenor, TenorUnit,
 };
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::{
@@ -18,7 +18,9 @@ use finstack_quant_valuations_rates::cap_floor::RateOptionType;
 use finstack_quant_valuations_rates::inflation_cap_floor::InflationCapFloor;
 use finstack_quant_valuations_test_support::inflation::{flat_inflation_curve, simple_index};
 use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve_with_day_count;
-use finstack_quant_valuations_test_support::volatility::flat_vol_surface;
+use finstack_quant_valuations_test_support::volatility::{
+    flat_vol_surface, flat_vol_surface_with_quote_type,
+};
 use rust_decimal::Decimal;
 use time::{Duration, Month};
 
@@ -29,7 +31,180 @@ fn cap_floor_parity_matches_same_forward_swap_across_quote_volatilities() {
     use time::macros::date;
 
     let as_of = date!(2025 - 01 - 02);
-    for start in [as_of, date!(2026 - 01 - 02)] {
+    // Offline Black-76 and Bachelier premiums with linear monthly CPI
+    // interpolation (1/31 February weight) and continuous 3% ACT/365F
+    // discounting. Each USD triple is (cap, floor, pay-fixed swap), in
+    // increasing strike order. Budget 1e-7 USD across the three legs.
+    for (start, model, quote_type, sigma, cases) in [
+        (
+            date!(2025 - 01 - 02),
+            ModelKey::Black76,
+            VolQuoteType::BlackLognormal,
+            0.0,
+            [
+                (9_652.488_502_976_3, 0.0, 9_652.488_502_976_3),
+                (0.0, 51.966_832_508_8, -51.966_832_508_8),
+                (0.0, 9_756.422_167_993_9, -9_756.422_167_993_9),
+            ],
+        ),
+        (
+            date!(2025 - 01 - 02),
+            ModelKey::Black76,
+            VolQuoteType::BlackLognormal,
+            0.2,
+            [
+                (9_652.681_222_657_7, 0.192_719_681_5, 9_652.488_502_976_3),
+                (1_518.114_991_875_5, 1_570.081_824_384_3, -51.966_832_508_8),
+                (35.977_337_312_0, 9_792.399_505_305_9, -9_756.422_167_993_9),
+            ],
+        ),
+        (
+            date!(2025 - 01 - 02),
+            ModelKey::Black76,
+            VolQuoteType::BlackLognormal,
+            0.4,
+            [
+                (9_745.121_625_188_8, 92.633_122_212_5, 9_652.488_502_976_3),
+                (3_046.655_051_265_5, 3_098.621_883_774_4, -51.966_832_508_8),
+                (
+                    751.271_502_057_0,
+                    10_507.693_670_050_9,
+                    -9_756.422_167_993_9,
+                ),
+            ],
+        ),
+        (
+            date!(2025 - 01 - 02),
+            ModelKey::Normal,
+            VolQuoteType::Normal,
+            0.0,
+            [
+                (9_652.488_502_976_3, 0.0, 9_652.488_502_976_3),
+                (0.0, 51.966_832_508_8, -51.966_832_508_8),
+                (0.0, 9_756.422_167_993_9, -9_756.422_167_993_9),
+            ],
+        ),
+        (
+            date!(2025 - 01 - 02),
+            ModelKey::Normal,
+            VolQuoteType::Normal,
+            0.01,
+            [
+                (10_469.298_304_908_1, 816.809_801_931_9, 9_652.488_502_976_3),
+                (3_845.589_633_948_8, 3_897.556_466_457_6, -51.966_832_508_8),
+                (
+                    800.320_059_724_1,
+                    10_556.742_227_718_0,
+                    -9_756.422_167_993_9,
+                ),
+            ],
+        ),
+        (
+            date!(2025 - 01 - 02),
+            ModelKey::Normal,
+            VolQuoteType::Normal,
+            0.02,
+            [
+                (
+                    13_507.562_439_267_4,
+                    3_855.073_936_291_1,
+                    9_652.488_502_976_3,
+                ),
+                (7_717.079_421_285_3, 7_769.046_253_794_2, -51.966_832_508_8),
+                (
+                    3_823.006_477_235_9,
+                    13_579.428_645_229_8,
+                    -9_756.422_167_993_9,
+                ),
+            ],
+        ),
+        (
+            date!(2026 - 01 - 02),
+            ModelKey::Black76,
+            VolQuoteType::BlackLognormal,
+            0.0,
+            [
+                (9_417.645_335_842_5, 0.0, 9_417.645_335_842_5),
+                (0.0, 0.0, 0.0),
+                (0.0, 9_417.645_335_842_5, -9_417.645_335_842_5),
+            ],
+        ),
+        (
+            date!(2026 - 01 - 02),
+            ModelKey::Black76,
+            VolQuoteType::BlackLognormal,
+            0.2,
+            [
+                (9_426.360_897_975_2, 8.715_562_132_7, 9_417.645_335_842_5),
+                (2_118.271_712_989_7, 2_118.271_712_989_7, 0.0),
+                (220.542_543_499_9, 9_638.187_879_342_3, -9_417.645_335_842_5),
+            ],
+        ),
+        (
+            date!(2026 - 01 - 02),
+            ModelKey::Black76,
+            VolQuoteType::BlackLognormal,
+            0.4,
+            [
+                (9_808.112_957_348_8, 390.467_621_506_3, 9_417.645_335_842_5),
+                (4_194.668_001_116_2, 4_194.668_001_116_2, 0.0),
+                (
+                    1_771.405_318_890_4,
+                    11_189.050_654_732_8,
+                    -9_417.645_335_842_5,
+                ),
+            ],
+        ),
+        (
+            date!(2026 - 01 - 02),
+            ModelKey::Normal,
+            VolQuoteType::Normal,
+            0.0,
+            [
+                (9_417.645_335_842_5, 0.0, 9_417.645_335_842_5),
+                (0.0, 0.0, 0.0),
+                (0.0, 9_417.645_335_842_5, -9_417.645_335_842_5),
+            ],
+        ),
+        (
+            date!(2026 - 01 - 02),
+            ModelKey::Normal,
+            VolQuoteType::Normal,
+            0.01,
+            [
+                (
+                    11_297.795_619_083_1,
+                    1_880.150_283_240_6,
+                    9_417.645_335_842_5,
+                ),
+                (5_313.337_400_029_5, 5_313.337_400_029_4, 0.0),
+                (
+                    1_880.150_283_240_6,
+                    11_297.795_619_083_1,
+                    -9_417.645_335_842_5,
+                ),
+            ],
+        ),
+        (
+            date!(2026 - 01 - 02),
+            ModelKey::Normal,
+            VolQuoteType::Normal,
+            0.02,
+            [
+                (
+                    15_992.831_759_136_4,
+                    6_575.186_423_293_9,
+                    9_417.645_335_842_5,
+                ),
+                (10_626.674_800_058_9, 10_626.674_800_058_9, 0.0),
+                (
+                    6_575.186_423_293_9,
+                    15_992.831_759_136_4,
+                    -9_417.645_335_842_5,
+                ),
+            ],
+        ),
+    ] {
         let end = start.replace_year(start.year() + 1).unwrap();
         let mut cap = InflationCapFloor::example().unwrap();
         cap.start_date = start;
@@ -42,48 +217,48 @@ fn cap_floor_parity_matches_same_forward_swap_across_quote_volatilities() {
         swap.maturity = end;
         swap.lag = Some(InflationLag::None);
         swap.business_day_convention = BusinessDayConvention::Unadjusted;
-        for (model, quote_type, sigma) in [
-            (ModelKey::Black76, VolQuoteType::BlackLognormal, 0.0),
-            (ModelKey::Black76, VolQuoteType::BlackLognormal, 0.2),
-            (ModelKey::Black76, VolQuoteType::BlackLognormal, 0.4),
-            (ModelKey::Normal, VolQuoteType::Normal, 0.0),
-            (ModelKey::Normal, VolQuoteType::Normal, 0.01),
-            (ModelKey::Normal, VolQuoteType::Normal, 0.02),
-        ] {
-            let market = MarketContext::new()
-                .insert(flat_discount_curve_with_day_count(
-                    0.03,
-                    as_of,
-                    "USD-OIS",
-                    DayCount::Act365F,
-                ))
-                .expect("insert market curve")
-                .insert(flat_inflation_curve("US-CPI", as_of, 300.0, 0.02).unwrap())
-                .expect("insert market curve")
-                .insert_inflation_index(simple_index("US-CPI", as_of, 300.0, Currency::USD))
-                .insert_surface(
-                    finstack_quant_valuations_test_support::volatility::relabel_quote_type(
-                        &flat_vol_surface("USD-INFL-VOL", &[1.0, 2.0], &[0.01, 0.02, 0.03], sigma),
-                        quote_type,
-                    )
-                    .expect("valid quote convention"),
-                );
-            for strike in [0.01, 0.02, 0.03] {
-                cap.strike = Decimal::try_from(strike).unwrap();
-                swap.fixed_rate = cap.strike;
-                let mut floor = cap.clone();
-                floor.rate_option_type = RateOptionType::Floorlet;
-                let parity = cap.npv_raw_with_model(&market, as_of, model).unwrap()
-                    - floor.npv_raw_with_model(&market, as_of, model).unwrap();
-                let swap_pv = swap.npv_raw(&market, as_of).unwrap();
+        let market = MarketContext::new()
+            .insert(flat_discount_curve_with_day_count(
+                0.03,
+                as_of,
+                "USD-OIS",
+                DayCount::Act365F,
+            ))
+            .expect("insert market curve")
+            .insert(flat_inflation_curve("US-CPI", as_of, 300.0, 0.02).unwrap())
+            .expect("insert market curve")
+            .insert_inflation_index(simple_index("US-CPI", as_of, 300.0, Currency::USD))
+            .insert_surface(flat_vol_surface_with_quote_type(
+                "USD-INFL-VOL",
+                &[1.0, 2.0],
+                &[0.01, 0.02, 0.03],
+                sigma,
+                quote_type,
+            ));
+        for (strike, (cap_ref, floor_ref, swap_ref)) in [0.01, 0.02, 0.03].into_iter().zip(cases) {
+            cap.strike = Decimal::try_from(strike).unwrap();
+            swap.fixed_rate = cap.strike;
+            let mut floor = cap.clone();
+            floor.rate_option_type = RateOptionType::Floorlet;
+            for (name, actual, expected) in [
+                (
+                    "cap",
+                    cap.npv_raw_with_model(&market, as_of, model).unwrap(),
+                    cap_ref,
+                ),
+                (
+                    "floor",
+                    floor.npv_raw_with_model(&market, as_of, model).unwrap(),
+                    floor_ref,
+                ),
+                ("swap", swap.npv_raw(&market, as_of).unwrap(), swap_ref),
+            ] {
                 assert!(
-                    (parity - swap_pv).abs() < 1e-7,
-                    "{model:?}, sigma {sigma}, strike {strike}, start {start}: {parity} vs {swap_pv}"
+                    (actual - expected).abs() < 3e-8,
+                    "{name}, {model:?}, sigma {sigma}, strike {strike}, start {start}: {actual} vs {expected}"
                 );
             }
         }
-        // A future denominator deliberately uses the same documented
-        // forward-ratio approximation as the swap; it is not a joint model.
     }
 }
 
@@ -133,15 +308,13 @@ fn zero_and_day_lag_caplets_do_not_consume_unpublished_denominators() {
                 ])
                 .unwrap(),
         )
-        .insert_surface(
-            finstack_quant_valuations_test_support::volatility::flat_vol_surface_with_quote_type(
-                "USD-INFL-VOL",
-                &[0.01, 1.0],
-                &[0.0],
-                0.01,
-                VolQuoteType::Normal,
-            ),
-        );
+        .insert_surface(flat_vol_surface_with_quote_type(
+            "USD-INFL-VOL",
+            &[0.01, 1.0],
+            &[0.0],
+            0.01,
+            VolQuoteType::Normal,
+        ));
     for (lag, start, end) in [
         (
             InflationLag::None,
@@ -162,12 +335,10 @@ fn zero_and_day_lag_caplets_do_not_consume_unpublished_denominators() {
         cap.rate_option_type = RateOptionType::Caplet;
         cap.volatility_expiry = InflationVolatilityExpiry::PublicationDate;
         cap.strike = Decimal::ZERO;
-        let t = (last_release - as_of).whole_days() as f64 / 365.0;
-        let accrual = (end - start).whole_days() as f64 / 365.0;
-        // Both unpublished CPI anchors project to 310. The forward is zero,
-        // irrespective of the future historical values already in the store.
-        let expected =
-            1_000_000.0 * accrual * 0.01 * t.sqrt() / (2.0 * std::f64::consts::PI).sqrt();
+        // ATM Bachelier USD premium at 1% normal volatility. Both
+        // anchors project to 310. There are 52 days to publication
+        // and 31 ACT/365F days of accrual.
+        let expected = 127.889_277_772_474_9;
         let actual = cap
             .npv_raw_with_model(&market, as_of, ModelKey::Normal)
             .unwrap();
@@ -235,13 +406,13 @@ fn monthly_publication_controls_availability_and_explicit_quote_clock() {
         )
         .expect("insert market curve")
         .insert_inflation_index(index.clone())
-        .insert_surface(
-            finstack_quant_valuations_test_support::volatility::relabel_quote_type(
-                &flat_vol_surface("USD-INFL-VOL", &[0.01, 1.0], &[0.02], 0.01),
-                VolQuoteType::Normal,
-            )
-            .expect("valid quote convention"),
-        );
+        .insert_surface(flat_vol_surface_with_quote_type(
+            "USD-INFL-VOL",
+            &[0.01, 1.0],
+            &[0.02],
+            0.01,
+            VolQuoteType::Normal,
+        ));
     let mut cap = InflationCapFloor::example().unwrap();
     cap.start_date = date!(2025 - 04 - 01);
     cap.maturity = date!(2026 - 04 - 01);
@@ -258,8 +429,8 @@ fn monthly_publication_controls_availability_and_explicit_quote_clock() {
     let pv = cap
         .npv_raw_with_model(&market, as_of, ModelKey::Normal)
         .unwrap();
-    let t = (release - as_of).whole_days() as f64 / 365.0;
-    let expected = 1_000_000.0 * 0.01 * t.sqrt() / (2.0 * std::f64::consts::PI).sqrt();
+    // ATM Bachelier USD premium with 24 days to publication at 1% normal volatility.
+    let expected = 1_022.984_973_470_631_8;
     assert!((pv - expected).abs() < 1e-7, "{pv} vs {expected}");
 
     let mut zc = InflationSwap::example().unwrap();
@@ -351,32 +522,18 @@ fn test_caplet_intrinsic_after_fixing() {
         .build()
         .unwrap();
 
-    let idx = ctx.get_inflation_index("US-CPI-U").unwrap();
-    let reference = |date| {
-        finstack_quant_valuations_core::instruments::pricing::inflation::resolve_reference_inflation(
-        &ctx, "US-CPI-U", date, idx.knowledge_date(), InflationLag::months(3), SeriesInterpolation::Linear,
-    ).unwrap().value
-    };
-    let cpi_start = reference(start);
-    let cpi_end = reference(end);
-    let accrual = DayCount::Act365F
-        .year_fraction(start, end, DayCountContext::default())
-        .unwrap();
-    let forward_rate = (cpi_end / cpi_start - 1.0) / accrual;
-    let payoff_rate = (forward_rate - 0.02).max(0.0);
-
-    let disc_curve = ctx.get_discount("USD-OIS").unwrap();
-    let t_pay = disc_curve
-        .day_count()
-        .year_fraction(as_of, end, DayCountContext::default())
-        .unwrap();
-    let df = disc_curve.df(t_pay).expect("df");
-    let expected = payoff_rate * accrual * notional.amount() * df;
+    // Offline USD intrinsic value using the monthly CPI history at 0.2%
+    // growth, 3-month lag, February/May daily weights, 90 days ACT/365F
+    // accrual and 30 days of 2% continuous discounting.
+    let expected = 1_053.293_939_256_188_9;
 
     let pv = caplet
         .npv_with_model(&ctx, as_of, ModelKey::Normal)
         .unwrap();
-    assert!((pv.amount() - expected).abs() < 1e-6 * notional.amount());
+    assert!(
+        (pv.amount() - expected).abs() < 1e-6,
+        "{pv:?} vs {expected}"
+    );
 }
 
 #[test]
@@ -389,14 +546,13 @@ fn test_floor_value_with_negative_forward_normal_model() {
     let disc = flat_discount_curve_with_day_count(0.01, as_of, "USD-OIS", DayCount::Act365F);
     let infl_curve = flat_inflation_curve("US-CPI-U", as_of, 300.0, -0.01).unwrap();
     let index = simple_index("US-CPI-U", as_of, 300.0, Currency::USD);
-    let vol_surface =
-        finstack_quant_valuations_test_support::volatility::flat_vol_surface_with_quote_type(
-            "US-CPI-VOL",
-            &[1.0],
-            &[0.0],
-            0.01,
-            finstack_quant_core::market_data::surfaces::VolQuoteType::Normal,
-        );
+    let vol_surface = flat_vol_surface_with_quote_type(
+        "US-CPI-VOL",
+        &[1.0],
+        &[0.0],
+        0.01,
+        finstack_quant_core::market_data::surfaces::VolQuoteType::Normal,
+    );
 
     let ctx = MarketContext::new()
         .insert(disc)

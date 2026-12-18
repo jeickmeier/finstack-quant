@@ -1,36 +1,18 @@
 //! Spot rate metric tests.
 
 use super::super::common::*;
-use finstack_quant_core::{
-    currency::Currency, dates::Date, market_data::context::MarketContext, money::Money,
-};
-use finstack_quant_valuations_core::{
-    instruments::Instrument,
-    metrics::{MetricContext, MetricId},
-};
+use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::{currency::Currency, money::Money};
+use finstack_quant_valuations_core::instruments::Instrument;
+use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_fx::fx_spot::FxSpot;
-use std::sync::Arc;
-
-fn create_context(fx: FxSpot, as_of: Date) -> MetricContext {
-    let market = MarketContext::new();
-    let base_value = fx.value(&market, as_of).unwrap();
-    let instrument: Arc<dyn Instrument> = Arc::new(fx);
-    MetricContext::new(
-        instrument,
-        Arc::new(market),
-        as_of,
-        base_value,
-        MetricContext::default_config(),
-    )
-}
 
 #[test]
 fn test_spot_rate_derived_from_pv() {
     // spot_rate = quote_amount / base_amount = PV / notional
     let fx = eurusd_with_notional(2_000_000.0, 1.22);
-    let mut ctx = create_context(fx, test_date());
 
-    let rate = calculate_metric(&mut ctx, MetricId::SpotRate).unwrap();
+    let rate = calculate_metric(&fx, test_date(), MetricId::SpotRate).unwrap();
 
     // PV = 2M * 1.22 = 2.44M, so rate = 2.44M / 2M = 1.22
     approx_eq(rate, 1.22, EPSILON, "Derived spot rate");
@@ -42,9 +24,8 @@ fn test_spot_rate_default_notional() {
         quoted_spot: Some(1.18),
         ..sample_eurusd()
     };
-    let mut ctx = create_context(fx, test_date());
 
-    let rate = calculate_metric(&mut ctx, MetricId::SpotRate).unwrap();
+    let rate = calculate_metric(&fx, test_date(), MetricId::SpotRate).unwrap();
     approx_eq(rate, 1.18, EPSILON, "Default notional spot rate");
 }
 
@@ -55,9 +36,8 @@ fn test_spot_rate_zero_notional_errors() {
         quoted_spot: Some(1.20),
         ..sample_eurusd()
     };
-    let mut ctx = create_context(fx, test_date());
 
-    let err = calculate_metric(&mut ctx, MetricId::SpotRate)
+    let err = calculate_metric(&fx, test_date(), MetricId::SpotRate)
         .expect_err("spot rate is undefined for zero notional");
     assert!(
         err.to_string().contains("undefined"),
@@ -72,9 +52,8 @@ fn test_spot_rate_various_rates() {
 
     for expected_rate in rates {
         let fx = eurusd_with_notional(1_000_000.0, expected_rate);
-        let mut ctx = create_context(fx, test_date());
 
-        let calculated_rate = calculate_metric(&mut ctx, MetricId::SpotRate).unwrap();
+        let calculated_rate = calculate_metric(&fx, test_date(), MetricId::SpotRate).unwrap();
         approx_eq(
             calculated_rate,
             expected_rate,
@@ -92,9 +71,8 @@ fn test_spot_rate_various_currencies() {
         quoted_spot: Some(1.40),
         ..sample_gbpusd()
     };
-    let mut gbp_ctx = create_context(gbp_fx, test_date());
     approx_eq(
-        calculate_metric(&mut gbp_ctx, MetricId::SpotRate).unwrap(),
+        calculate_metric(&gbp_fx, test_date(), MetricId::SpotRate).unwrap(),
         1.40,
         EPSILON,
         "GBP/USD rate",
@@ -106,9 +84,8 @@ fn test_spot_rate_various_currencies() {
         quoted_spot: Some(110.0),
         ..sample_usdjpy()
     };
-    let mut jpy_ctx = create_context(jpy_fx, test_date());
     approx_eq(
-        calculate_metric(&mut jpy_ctx, MetricId::SpotRate).unwrap(),
+        calculate_metric(&jpy_fx, test_date(), MetricId::SpotRate).unwrap(),
         110.0,
         EPSILON,
         "USD/JPY rate",
@@ -123,9 +100,8 @@ fn test_spot_rate_independent_of_notional_size() {
 
     for notional in notionals {
         let fx = eurusd_with_notional(notional, rate);
-        let mut ctx = create_context(fx, test_date());
 
-        let calculated_rate = calculate_metric(&mut ctx, MetricId::SpotRate).unwrap();
+        let calculated_rate = calculate_metric(&fx, test_date(), MetricId::SpotRate).unwrap();
         approx_eq(
             calculated_rate,
             rate,
@@ -142,8 +118,7 @@ fn test_spot_rate_independent_of_date() {
     let dates = vec![d(2025, 1, 15), d(2025, 6, 15), d(2026, 1, 15)];
 
     for date in dates {
-        let mut ctx = create_context(fx.clone(), date);
-        let rate = calculate_metric(&mut ctx, MetricId::SpotRate).unwrap();
+        let rate = calculate_metric(&fx, date, MetricId::SpotRate).unwrap();
 
         approx_eq(rate, 1.20, EPSILON, &format!("Rate on {:?}", date));
     }
@@ -152,9 +127,8 @@ fn test_spot_rate_independent_of_date() {
 #[test]
 fn test_spot_rate_fractional_values() {
     let fx = eurusd_with_notional(1_234_567.89, 1.23456789);
-    let mut ctx = create_context(fx, test_date());
 
-    let rate = calculate_metric(&mut ctx, MetricId::SpotRate).unwrap();
+    let rate = calculate_metric(&fx, test_date(), MetricId::SpotRate).unwrap();
     approx_eq(rate, 1.23456789, LARGE_EPSILON, "Fractional rate"); // Relaxed for f64 precision
 }
 
@@ -162,21 +136,25 @@ fn test_spot_rate_fractional_values() {
 fn test_spot_rate_relationship_with_amounts() {
     // Verify: spot_rate = quote_amount / base_amount
     let fx = eurusd_with_notional(1_500_000.0, 1.25);
-    let mut ctx = create_context(fx.clone(), test_date());
-    let market = MarketContext::new();
     let result = fx
         .price_with_metrics(
-            &market,
+            &MarketContext::new(),
             test_date(),
-            &[],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
+            &[MetricId::BaseAmount, MetricId::SpotRate],
+            Default::default(),
         )
-        .unwrap();
-
-    let base_amt = calculate_metric(&mut ctx, MetricId::BaseAmount).unwrap();
-    let quote_amt = result.value.amount(); // Quote amount is in result.value
-    let spot_rate = calculate_metric(&mut ctx, MetricId::SpotRate).unwrap();
-
-    let derived_rate = quote_amt / base_amt;
-    approx_eq(spot_rate, derived_rate, EPSILON, "Rate relationship");
+        .expect("EUR/USD quote");
+    approx_eq(
+        result.metric(MetricId::BaseAmount).expect("base"),
+        1_500_000.0,
+        EPSILON,
+        "EUR",
+    );
+    approx_eq(result.value.amount(), 1_875_000.0, EPSILON, "USD");
+    approx_eq(
+        result.metric(MetricId::SpotRate).expect("spot"),
+        1.25,
+        EPSILON,
+        "USD per EUR",
+    );
 }

@@ -379,27 +379,41 @@ mod tests {
 
     #[test]
     fn brownian_covariance_is_exact_overlap_at_any_origin() {
-        let origin = (1_u64 << 53) as f64;
+        let origin = 9_007_199_254_740_992.0;
         assert_eq!(
-            covariance(origin, origin + 2.0, origin, origin + 2.0, 0.5).unwrap(),
+            covariance(
+                origin,
+                9_007_199_254_740_994.0,
+                origin,
+                9_007_199_254_740_994.0,
+                0.5
+            )
+            .unwrap(),
             2.0
         );
         assert_eq!(covariance(0.0, 2.0, 1.0, 3.0, 0.5).unwrap(), 1.0);
         assert_eq!(covariance(0.0, 2.0, 2.0, 3.0, 0.5).unwrap(), 0.0);
         assert_eq!(
-            covariance(origin, origin + 2.0, origin, origin + 2.0, 0.25).unwrap(),
-            2.0_f64.sqrt()
+            covariance(
+                origin,
+                9_007_199_254_740_994.0,
+                origin,
+                9_007_199_254_740_994.0,
+                0.25
+            )
+            .unwrap(),
+            std::f64::consts::SQRT_2
         );
     }
 
     #[test]
     fn touching_and_overlapping_intervals_have_resolved_signed_covariances() {
         for (a, b, c, d, h, expected) in [
-            (0.0, 1.0, 1.0, 2.0, 0.25, 0.5 * 2.0_f64.sqrt() - 1.0),
-            (0.0, 1.0, 1.0, 2.0, 0.75, 2.0_f64.sqrt() - 1.0),
+            (0.0, 1.0, 1.0, 2.0, 0.25, -0.2928932188134525),
+            (0.0, 1.0, 1.0, 2.0, 0.75, 0.41421356237309503),
             (0.0, 1.0, 1.0, 2.0, 0.5_f64.next_up(), 1.539095918623324e-16),
-            (0.0, 2.0, 1.0, 3.0, 0.25, 0.5 * (3.0_f64.sqrt() - 1.0)),
-            (0.0, 1.0, 1.0, 5.0, 0.25, 0.5 * (5.0_f64.sqrt() - 3.0)),
+            (0.0, 2.0, 1.0, 3.0, 0.25, 0.36602540378443865),
+            (0.0, 1.0, 1.0, 5.0, 0.25, -0.38196601125010515),
             // The length ratio underflows, yet the covariance tends to -sqrt(1e-300)/2.
             (0.0, 1e-300, 1e-300, 1e300, 0.25, -5e-151),
         ] {
@@ -471,8 +485,39 @@ mod tests {
         let h = HurstExponent::new(0.3).unwrap();
         let cov = fbm_increment_covariance_matrix(&times, h).unwrap();
         assert_eq!(cov.shape(), (4, 4));
-        for i in 0..cov.nrows() {
-            assert_eq!(cov[(i, i)], (times[i + 1] - times[i]).powf(0.6));
+        // Independent 50-digit fractional Brownian increment covariance
+        // at the represented H. Preserve scalar and symmetry parity too.
+        let reference = [
+            [
+                0.43527528164806206,
+                -0.10539830395483851,
+                -0.03297251641151734,
+                -0.030098791320355863,
+            ],
+            [
+                -0.10539830395483851,
+                0.43527528164806206,
+                -0.1267814389749298,
+                -0.03986426246447219,
+            ],
+            [
+                -0.03297251641151734,
+                -0.1267814389749298,
+                0.6597539553864471,
+                -0.22130420700448963,
+            ],
+            [
+                -0.030098791320355863,
+                -0.03986426246447219,
+                -0.22130420700448963,
+                1.515716566510398,
+            ],
+        ];
+        for (i, row) in reference.iter().enumerate() {
+            assert_eq!(cov[(i, i)], row[i]);
+            for (j, &expected) in row.iter().enumerate() {
+                assert!((cov[(i, j)] - expected).abs() < 1e-14);
+            }
             for j in 0..i {
                 assert_eq!(cov[(i, j)].to_bits(), cov[(j, i)].to_bits());
                 assert_eq!(

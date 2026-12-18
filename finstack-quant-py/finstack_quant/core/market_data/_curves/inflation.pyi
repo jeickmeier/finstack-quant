@@ -28,8 +28,7 @@ class InflationCurve:
     ...     interp="log_linear",
     ...     extrapolation="extend",
     ... )
-    >>> round(curve.inflation_rate(0.0, 1.0), 4)
-    0.02
+    >>> assert abs(curve.inflation_rate(0.0, 1.0) - 0.02) < 1e-12
     >>> curve.cpi_levels
     [300.0, 306.0, 312.0]
 

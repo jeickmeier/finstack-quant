@@ -59,20 +59,16 @@ fn gaussian_likelihood_and_omnibus_statistics_match_scipy() {
     close(fit.log_likelihood, -79.30464550049655, 1e-12);
     close(fit.ks, 0.18968612550742792, 1e-14);
     close(fit.ad, 0.9201989313503134, 1e-13);
-    close(fit.aic, 4. - 2. * fit.log_likelihood, 1e-12);
-    close(fit.bic, 2. * 24_f64.ln() - 2. * fit.log_likelihood, 1e-12);
+    close(fit.aic, 162.6092910009931, 1e-12);
+    close(fit.bic, 164.965398661689, 1e-12);
     let scaled = distribution_fit(&RESIDUALS.map(|x| 10.0 + 2.0 * x), &spec).unwrap();
-    close(
-        scaled.log_likelihood,
-        fit.log_likelihood - 24. * 2_f64.ln(),
-        1e-12,
-    );
+    close(scaled.log_likelihood, -95.94017783393524, 1e-12);
     assert_eq!(fit.ad_p_value, scaled.ad_p_value);
     assert_eq!(fit.ks_p_value, scaled.ks_p_value);
     // Independent PCG + Box–Muller sequence replayed through NumPy, refitting
     // the center and population SD on each of the 39 Gaussian samples.
-    assert_eq!(fit.ks_p_value, 1.0 / 40.0);
-    assert_eq!(fit.ad_p_value, 1.0 / 40.0);
+    assert_eq!(fit.ks_p_value, 0.025);
+    assert_eq!(fit.ad_p_value, 0.025);
 }
 
 #[test]
@@ -129,10 +125,19 @@ fn gaussian_regimes_match_stationary_markov_regression() {
         .chain(&fit.smoothed)
         .chain(&fit.transition)
     {
-        close(row[0] + row[1], 1.0, 1e-13);
+        close(
+            finstack_quant_core::math::summation::neumaier_sum(*row).unwrap(),
+            1.0,
+            1e-13,
+        );
     }
     assert_eq!(fit.filtered.last(), fit.smoothed.last());
-    close(fit.durations[0] * fit.transition[0][1], 1.0, 1e-14);
+    // statsmodels expected_durations, in observation periods. A 2e-6
+    // optimizer difference in switching probability allows up to 1.3e-4
+    // periods on the two reciprocal transition times.
+    close(fit.transition[0][1], 0.141656061343661, 2e-6);
+    close(fit.durations[0], 7.059352000292989, 1.3e-4);
+    close(fit.durations[1], 7.814041792156478, 1.3e-4);
 }
 
 #[test]

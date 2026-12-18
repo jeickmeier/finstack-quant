@@ -30,10 +30,7 @@ fn record(unrelated: usize, quote_override: bool) -> Value {
             PricingOptions::default(),
         )
         .expect("native Vanna consumer");
-    let expected = ((fixture::reference_price(101.0, 0.21) - fixture::reference_price(99.0, 0.21))
-        / 2.0
-        - (fixture::reference_price(101.0, 0.19) - fixture::reference_price(99.0, 0.19)) / 2.0)
-        / 2.0;
+    let (_, expected) = fixture::REFERENCE_GREEKS;
     let vanna = *result.measures.get(&MetricId::Vanna).expect("Vanna output");
     assert!(vanna.is_finite());
     assert!((vanna - expected).abs() <= 1e-9 * expected.abs().max(1.0));
@@ -75,7 +72,7 @@ fn record(unrelated: usize, quote_override: bool) -> Value {
 }
 
 #[test]
-fn context_bump_vanna_consumer_matches_direct_stencil() {
+fn context_bump_vanna_consumer_matches_fixed_stencil_reference() {
     let _ = record(8, false);
     let _ = record(8, true);
 }

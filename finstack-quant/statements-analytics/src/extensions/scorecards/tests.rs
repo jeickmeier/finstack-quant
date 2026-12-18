@@ -88,7 +88,7 @@ fn calculate_weighted_score_treats_sub_epsilon_weights_as_zero() {
         metric_name: "leverage".to_string(),
         value: 2.5,
         score: 80.0,
-        weight: f64::EPSILON / 4.0,
+        weight: 5.551115123125783e-17, // 2^-54, one quarter of binary64 epsilon
     }];
 
     assert_eq!(extension.calculate_weighted_score(&scores), None);

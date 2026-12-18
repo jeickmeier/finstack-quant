@@ -704,7 +704,7 @@ mod tests {
         DiscountCurve::builder("USD-OIS")
             .base_date(date!(2025 - 01 - 01))
             .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (2.0, (-0.06_f64).exp())])
+            .knots([(0.0, 1.0), (2.0, 0.9417645335842487)])
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
@@ -733,7 +733,6 @@ mod tests {
     fn equity_forward_is_invariant_to_curve_clock_and_base() {
         let base = date!(2025 - 01 - 01);
         let surface_base = date!(2025 - 04 - 01);
-        let expiry = date!(2026 - 04 - 01);
         let ex_date = date!(2025 - 07 - 01);
         let schedule = DividendSchedule::new(
             "SPX-DIVS",
@@ -752,56 +751,66 @@ mod tests {
         )
         .expect("dividends");
         let context = MarketContext::new().insert_dividends(schedule);
-        let expected = (100.0
-            - 5.0 * (-0.05 * (ex_date - surface_base).whole_days() as f64 / 365.0).exp())
-            * (0.05_f64).exp();
-        for (day_count, denominator) in [(DayCount::Act365F, 365.0), (DayCount::Act360, 360.0)] {
-            for curve_base in [base, surface_base] {
-                let days = (expiry - curve_base).whole_days() as f64;
-                let curve = DiscountCurve::builder("USD")
-                    .base_date(curve_base)
-                    .day_count(day_count)
-                    .knots([
-                        (0.0, 1.0),
-                        (days / denominator, (-0.05 * days / 365.0).exp()),
-                    ])
-                    .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-                    .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-                    .build()
-                    .expect("curve");
-                let inputs = resolve_equity_forward_inputs(
-                    "SPX",
-                    surface_base,
-                    EquitySpot {
-                        amount: 100.0,
-                        currency: Some(Currency::USD),
-                    },
-                    None,
-                    &curve,
-                    &context,
-                )
-                .expect("carry");
-                assert!(!inputs.has_proportional_carry());
-                assert!((inputs.forward(&curve, 1.0).expect("forward") - expected).abs() < 1e-10);
-                let continuous = resolve_equity_forward_inputs(
-                    "SPX",
-                    surface_base,
-                    EquitySpot {
-                        amount: 100.0,
-                        currency: Some(Currency::USD),
-                    },
-                    Some(0.02),
-                    &curve,
-                    &context,
-                )
-                .expect("yield");
-                assert!(continuous.has_proportional_carry());
-                assert!(
-                    (continuous.forward(&curve, 1.0).expect("forward") - 100.0 * (0.03_f64).exp())
-                        .abs()
-                        < 1e-10
-                );
-            }
+        // Forward on Apr 1 2026, net of USD 5 paid 91 days into the
+        // one-year contract. Both clocks represent continuous 5% ACT/365F.
+        let expected = 99.93587187312225;
+        for (day_count, curve_base, knot) in [
+            (
+                DayCount::Act365F,
+                base,
+                (1.2465753424657535, 0.9395739349875519),
+            ),
+            (DayCount::Act365F, surface_base, (1., 0.951229424500714)),
+            (
+                DayCount::Act360,
+                base,
+                (1.2638888888888888, 0.9395739349875519),
+            ),
+            (
+                DayCount::Act360,
+                surface_base,
+                (1.0138888888888888, 0.951229424500714),
+            ),
+        ] {
+            let curve = DiscountCurve::builder("USD")
+                .base_date(curve_base)
+                .day_count(day_count)
+                .knots([(0.0, 1.0), knot])
+                .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+                .build()
+                .expect("curve");
+            let inputs = resolve_equity_forward_inputs(
+                "SPX",
+                surface_base,
+                EquitySpot {
+                    amount: 100.0,
+                    currency: Some(Currency::USD),
+                },
+                None,
+                &curve,
+                &context,
+            )
+            .expect("carry");
+            assert!(!inputs.has_proportional_carry());
+            assert!((inputs.forward(&curve, 1.0).expect("forward") - expected).abs() < 1e-10);
+            let continuous = resolve_equity_forward_inputs(
+                "SPX",
+                surface_base,
+                EquitySpot {
+                    amount: 100.0,
+                    currency: Some(Currency::USD),
+                },
+                Some(0.02),
+                &curve,
+                &context,
+            )
+            .expect("yield");
+            assert!(continuous.has_proportional_carry());
+            assert!(
+                (continuous.forward(&curve, 1.0).expect("forward") - 103.0454533953517).abs()
+                    < 1e-10
+            );
         }
     }
 
@@ -810,15 +819,18 @@ mod tests {
         let base = date!(2025 - 01 - 01);
         let ex_date = date!(2025 - 04 - 01);
         let pay_date = date!(2025 - 07 - 01);
-        let expiry = date!(2025 - 05 - 01);
-        let years = |day: Date| (day - base).whole_days() as f64 / 365.0;
+        let expiry = 0.3287671232876712; // May 1
         let curve = DiscountCurve::builder("USD")
             .base_date(base)
             .day_count(DayCount::Act365F)
             .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Error)
             .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (years(ex_date), 0.99), (years(pay_date), 0.98)])
+            .knots([
+                (0.0, 1.0),
+                (0.2465753424657534, 0.99),
+                (0.4958904109589041, 0.98),
+            ])
             .build()
             .unwrap();
         let spot = EquitySpot {
@@ -846,9 +858,9 @@ mod tests {
         );
         let usd = context(Currency::USD, 10.0);
         let inputs = resolve_equity_forward_inputs("EQ", base, spot, None, &curve, &usd).unwrap();
-        let prepaid = inputs.forward(&curve, years(expiry)).unwrap()
-            * curve.df_between_dates(base, expiry).unwrap();
-        assert!((prepaid - 90.20).abs() < 1e-10);
+        // USD 90.20 prepaid, May 1 factor log-interpolated on Apr/Jul knots.
+        assert!((inputs.forward(&curve, expiry).expect("forward") - 91.416565018916).abs() < 1e-10);
+
         let flat = DiscountCurve::builder("FLAT")
             .base_date(base)
             .day_count(DayCount::Act365F)
@@ -860,7 +872,7 @@ mod tests {
         let converted = context(Currency::USD, 0.10);
         let inputs =
             resolve_equity_forward_inputs("EQ", base, spot, None, &flat, &converted).unwrap();
-        assert!((inputs.forward(&flat, years(expiry)).unwrap() - 99.90).abs() < 1e-10);
+        assert!((inputs.forward(&flat, expiry).unwrap() - 99.90).abs() < 1e-10);
     }
 
     #[test]
@@ -897,11 +909,8 @@ mod tests {
         )
         .expect("schedule carry");
 
-        let event_time = DayCount::Act365F
-            .year_fraction(date!(2025 - 01 - 01), ex_date, DayCountContext::default())
-            .expect("event time");
-        let expected = (100.0 - 5.0 * discount.df(event_time).expect("valid"))
-            / discount.df(1.0).expect("valid");
+        // Flat continuous 3%, USD 5 paid July 1 (181 days).
+        let expected = 97.96926227906873;
         let actual = inputs.forward(&discount, 1.0).expect("forward");
         assert!((actual - expected).abs() < 1e-12);
     }

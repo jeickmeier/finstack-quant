@@ -2,20 +2,19 @@
 
 #![allow(clippy::unwrap_used)]
 
+#[path = "../../benches/support/inflation.rs"]
+mod inflation;
 #[path = "../../benches/support/mod.rs"]
 mod support;
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, DayCount, StubKind, Tenor};
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::scalars::{
-    InflationIndex, InflationLag, InflationObservation,
-};
+use finstack_quant_core::market_data::scalars::InflationLag;
 use finstack_quant_core::market_data::surfaces::{
     VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
 };
-use finstack_quant_core::market_data::term_structures::InflationCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{Attributes, CurveId, InstrumentId};
 use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
@@ -26,6 +25,7 @@ use finstack_quant_valuations_fixed_income::inflation_linked_bond::{
     DeflationProtection, IndexationMethod, InflationLinkedBond,
 };
 use finstack_quant_valuations_test_support::discount_forward_curves as discount_forward_curve_support;
+use finstack_quant_valuations_test_support::inflation::flat_inflation_curve;
 use rust_decimal::Decimal;
 use std::hint::black_box;
 use time::Month;
@@ -34,64 +34,11 @@ fn base_date() -> Date {
     Date::from_calendar_date(2025, Month::January, 1).unwrap()
 }
 
-fn bench_flat_inflation_curve(
-    id: &str,
-    base: Date,
-    base_cpi: f64,
-    annual_inflation_rate: f64,
-) -> InflationCurve {
-    let knots = vec![
-        (0.0, base_cpi),
-        (1.0, base_cpi * (1.0 + annual_inflation_rate)),
-        (5.0, base_cpi * (1.0 + annual_inflation_rate).powf(5.0)),
-        (10.0, base_cpi * (1.0 + annual_inflation_rate).powf(10.0)),
-        (30.0, base_cpi * (1.0 + annual_inflation_rate).powf(30.0)),
-    ];
-    InflationCurve::builder(id)
-        .base_date(base)
-        .day_count(DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
-        .knots(knots)
-        .build()
-        .expect("inflation curve")
-}
-
-fn bench_inflation_index() -> InflationIndex {
-    let start = Date::from_calendar_date(2019, Month::October, 1).unwrap();
-    let start_value = 250.0_f64;
-    let monthly_rate = 0.002_f64;
-    let observations = (0..64)
-        .map(|i| {
-            let date = start.add_months(i).expect("valid date shift");
-            let value = start_value * (1.0 + monthly_rate).powi(i);
-            InflationObservation {
-                reference_month: date,
-                value,
-                available_on: base_date(),
-            }
-        })
-        .collect();
-    InflationIndex::new("US-CPI-U", observations, Currency::USD, base_date())
-        .expect("inflation index")
-        .with_expected_releases(
-            finstack_quant_valuations_test_support::inflation::simple_index(
-                "US-CPI-U",
-                base_date(),
-                300.0,
-                Currency::USD,
-            )
-            .get_expected_releases()
-            .to_vec(),
-        )
-        .expect("explicit releases")
-}
-
 fn create_inflation_linked_bond_market() -> MarketContext {
     let as_of = base_date();
     let disc_ois = discount_forward_curve_support::flat_discount("USD-OIS", as_of, 0.04);
-    let infl_curve = bench_flat_inflation_curve("US-CPI-U", as_of, 300.0, 0.02);
-    let index = bench_inflation_index();
+    let infl_curve = flat_inflation_curve("US-CPI-U", as_of, 300.0, 0.02).expect("CPI quotes");
+    let index = inflation::index(as_of);
     let floor_vol = VolSurface::builder("US-CPI-RATIO-FLOOR-VOL")
         .expiries(&[0.01, 1.0, 5.0, 10.0])
         .secondary_values(&[0.5, 1.0, 1.5, 2.0])

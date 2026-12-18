@@ -144,7 +144,8 @@ fn merton_keeps_the_actual_discount_factor_on_an_off_coupon_default() {
         TableColumnData::Int64(vec![4])
     );
     let paths = result.capture.as_ref().unwrap().paths.as_ref().unwrap();
-    let df = MertonMcEngine::df_at_time(config.cashflow_dfs.as_deref(), 0.25, 0.01);
+    // Flat first zero rate through the supplied six-month 0.95 knot.
+    let df = 0.9746794344808963;
     for path in &paths.paths {
         assert_eq!(path.termination_step, Some(1));
         assert_eq!(path.cashflows.len(), 1);
@@ -152,7 +153,8 @@ fn merton_keeps_the_actual_discount_factor_on_an_off_coupon_default() {
         assert_eq!(paid.payment_time, Some(0.25));
         assert_eq!(paid.payment_date, None);
         assert_eq!(paid.discount_factor, Some(df));
-        assert_eq!(path.pv, paid.amount.amount() * df);
+        assert_eq!(paid.amount.amount(), 40.0);
+        assert!((path.pv - 38.98717737923585).abs() < 1e-12);
     }
     assert_eq!(
         paths
@@ -206,7 +208,7 @@ fn tail_uses_exact_fractional_leg_mass_and_signed_loss_on_face() {
     sample[19] = 60.0;
     sample[20] = 20.0;
     let tail = MertonMcEngine::tail_loss_95(&mut sample, 100.0, 100.0).expect("tail");
-    assert_eq!(tail, 82.0 / 105.0);
+    assert_eq!(tail, 0.780952380952381);
     for count in [2, 19, 20, 21, 40, 41] {
         let mut tied = vec![110.0; count];
         assert_eq!(
@@ -279,8 +281,14 @@ fn toggle_requires_explicit_no_default_elections_for_loss_diagnostics() {
         result.path_pv_dispersion_fraction,
         with_reference.path_pv_dispersion_fraction
     );
-    let expected = 1.0 - result.dirty_price_pct / 121.0;
-    assert!((with_reference.expected_loss.expect("loss") - expected).abs() < 1e-14);
+    // Offline PCG64 simulation of the 21 seed-42 paths gives no
+    // defaults and two cash coupons on every path, 120 per 100 face
+    // against the all-PIK benchmark of 121.
+    assert_eq!(with_reference.path_statistics.default_rate, 0.0);
+    assert!((with_reference.dirty_price_pct - 120.0).abs() < 1e-12);
+    assert!(
+        (with_reference.expected_loss.expect("loss") - 0.008_264_462_809_917_356).abs() < 1e-14
+    );
     assert!(with_reference.expected_shortfall_95.is_some());
     assert!(
         config
@@ -325,7 +333,7 @@ fn physical_leg_tail_and_dispersion_stay_separate_from_antithetic_group_error() 
     assert_eq!(result.path_statistics.default_rate, 0.5);
     assert!((result.expected_loss.expect("loss") - 0.30).abs() < 1e-14);
     assert!((result.expected_shortfall_95.expect("tail") - 0.57).abs() < 1e-14);
-    assert!((result.path_pv_dispersion_fraction - 0.285 * (42.0_f64 / 41.0).sqrt()).abs() < 1e-14);
+    assert!((result.path_pv_dispersion_fraction - 0.2884546715880601).abs() < 1e-14);
     assert!(result.standard_error < 1e-14);
 }
 
@@ -477,8 +485,9 @@ fn coupon_schedule_handles_stub_and_aligned_maturities() {
     // Aligned 5.0y semi-annual: 10 full coupons at 0.5, 1.0, …, 5.0.
     let aligned = MertonMcEngine::coupon_schedule(5.0, 2).unwrap();
     assert_eq!(aligned.len(), 10);
-    for (i, (t, accrual)) in aligned.enumerate() {
-        assert!((t - 0.5 * (i + 1) as f64).abs() < 1e-9);
+    for ((t, accrual), expected) in aligned.zip([0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0])
+    {
+        assert!((t - expected).abs() < 1e-9);
         assert!((accrual - 0.5).abs() < 1e-12);
     }
 }
@@ -957,7 +966,7 @@ fn toggle_uses_the_same_distinct_rates_for_election_payment_and_benchmark() {
     let result = price_solvent_toggle(&config, 2);
     assert_eq!(result.average_pik_fraction, 1.0);
     assert!((result.dirty_price_pct - 103.0).abs() < 1e-10);
-    assert!((result.expected_loss.expect("loss") - (1.0 - 103.0 / 108.0)).abs() < 1e-12);
+    assert!((result.expected_loss.expect("loss") - 0.046296296296296294).abs() < 1e-12);
 }
 
 #[test]
@@ -1069,14 +1078,19 @@ fn terminal_barrier_only_defaults_at_maturity() {
 
     let result =
         MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config, &config_run, 0.04).expect("ok");
-    if result.path_statistics.default_rate > 0.0 {
-        let expected_default_time = 5.0;
-        assert!(
-            (result.path_statistics.avg_default_time - expected_default_time).abs() < 0.5,
-            "Terminal barrier defaults should only occur near maturity, got avg_default_time={}",
-            result.path_statistics.avg_default_time
-        );
-    }
+    // Terminal lognormal default probability is 9.3718%. A 3 percentage
+    // point band exceeds four standard errors for 2,500 independent pairs.
+    let stats = result.path_statistics;
+    assert!(
+        (stats.default_rate - 0.093_718_059_844_81).abs() < 0.03,
+        "terminal default rate {}",
+        stats.default_rate
+    );
+    assert!(
+        (stats.avg_default_time - 5.0).abs() < 1e-12,
+        "terminal default time {}",
+        stats.avg_default_time
+    );
 }
 
 // Validation tests
@@ -1210,9 +1224,9 @@ fn single_path_rejected() {
     assert!(result.standard_error.is_finite());
 }
 
-/// Antithetic SE must be computed over pair averages, not individual
-/// legs: pairs are negatively correlated, so the pair-based SE differs
-/// from the naive 2N-independent-legs SE (and is typically smaller).
+/// Pair averages must reduce the error for this negatively correlated fixture.
+/// The matched barrier test above separately pins zero error despite positive
+/// physical leg dispersion.
 #[test]
 fn antithetic_se_uses_pair_averages() {
     let config = MertonMcConfig::new(test_merton(), 0.40).expect("0.40 recovery should be valid");
@@ -1225,13 +1239,31 @@ fn antithetic_se_uses_pair_averages() {
     let result =
         MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config, &config_run, 0.04).expect("ok");
 
-    // Naive SE treating all legs as i.i.d.
-    let naive_se = result.path_pv_dispersion_fraction * 100.0 / (result.num_paths as f64).sqrt();
-    assert!(
-        result.standard_error > 0.0 && (result.standard_error - naive_se).abs() > 1e-12,
-        "pair-aware SE ({}) should differ from naive per-leg SE ({naive_se})",
-        result.standard_error
-    );
+    // Independent PCG64 / Box-Muller replay with reflected normals
+    // and GBM bridge defaults. The price and its sampling error are
+    // percentage points of par for 5,000 independent pair averages.
+    assert_eq!(result.num_paths, 5_000);
+    assert_eq!(result.num_simulated_paths, 10_000);
+    assert!((result.path_statistics.default_rate - 0.1867).abs() < 1e-14);
+    assert!((result.dirty_price_pct - 106.166_438_096_529_32).abs() < 1e-10);
+    assert!((result.standard_error - 0.214_288_555_478_949_1).abs() < 1e-12);
+}
+
+// Semiannual discount factors for continuously compounded zero rates
+// declining from 4.9% to 4.0% over the ten coupon dates.
+fn steep_cashflow_dfs() -> Vec<(f64, f64)> {
+    vec![
+        (0.5, 0.9757976889184073),
+        (1.0, 0.9531337870775047),
+        (1.5, 0.9319277395258003),
+        (2.0, 0.9121051495450904),
+        (2.5, 0.8935973471085157),
+        (3.0, 0.8763409950793732),
+        (3.5, 0.8602777300074131),
+        (4.0, 0.8453538346846587),
+        (4.5, 0.8315199398994041),
+        (5.0, 0.8187307530779818),
+    ]
 }
 
 /// The effective spread must be solved on the same discount basis as the
@@ -1251,13 +1283,7 @@ fn effective_spread_zero_for_default_free_bond_on_term_structure_basis() {
         Some(AssetDynamics::GeometricBrownian),
     )
     .expect("valid merton");
-    let steep_dfs: Vec<(f64, f64)> = (1..=60)
-        .map(|i| {
-            let t = i as f64 / 12.0;
-            let r = 0.05 - 0.002 * t;
-            (t, (-r * t).exp())
-        })
-        .collect();
+    let steep_dfs = steep_cashflow_dfs();
     let config = MertonMcConfig::new(merton, 0.40)
         .expect("0.40 recovery should be valid")
         .cashflow_dfs(steep_dfs);
@@ -1314,13 +1340,7 @@ fn cashflow_dfs_overrides_flat_rate() {
         .expect("ok");
 
     // Build steeper curve DFs (higher short rates, lower long rates)
-    let steep_dfs: Vec<(f64, f64)> = (1..=60)
-        .map(|i| {
-            let t = i as f64 / 12.0;
-            let r = 0.05 - 0.002 * t; // inverted for visible difference
-            (t, (-r * t).exp())
-        })
-        .collect();
+    let steep_dfs = steep_cashflow_dfs();
     let ts_config = MertonMcConfig::new(test_merton(), 0.40)
         .expect("0.40 recovery should be valid")
         .cashflow_dfs(steep_dfs);
@@ -1360,7 +1380,7 @@ fn antithetic_bridge_uses_complementary_uniform() {
     // log(V/B), counts the first default month, then discounts each month's
     // recovery and surviving coupons. Using 1-u on the mirror leg gives
     // 1,925 defaults. Reusing u gives 1,914 and a price of 105.86241187685.
-    let expected_default_rate = 1_925.0 / 10_000.0;
+    let expected_default_rate = 0.1925;
     let expected_price = 105.798_557_343_964_09;
     assert_eq!(result.path_statistics.default_rate, expected_default_rate);
     assert!(

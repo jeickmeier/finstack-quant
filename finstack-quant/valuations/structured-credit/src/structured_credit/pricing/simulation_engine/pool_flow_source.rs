@@ -823,13 +823,117 @@ mod recovery_tests {
     use super::*;
     use finstack_quant_models::correlation::{CopulaSpec, RecoverySpec};
 
+    /// Offline Random123 Philox4x32-10 vectors for names 0..999, key 1921.
+    /// QuantLib 1.43 Student and chi-square quantiles and a logit-normal
+    /// recovery schedule give the USD amounts before workout lag.
     #[test]
-    fn finite_gaussian_and_student_t_losses_converge_to_canonical_conditional_loss() {
+    fn finite_gaussian_and_student_t_pool_defaults_and_recoveries() {
+        use crate::structured_credit::PoolAsset;
+        use finstack_quant_core::{currency::Currency, dates::DayCount, money::Money};
+        use time::macros::date;
+
+        let mut deal = StructuredCredit::example().expect("CLO");
+        deal.pool.assets = (0..1_000)
+            .map(|id| {
+                PoolAsset::fixed_rate_bond(
+                    id.to_string(),
+                    Money::from((100_000_i64, Currency::USD)),
+                    0.07,
+                    deal.maturity,
+                    DayCount::Act360,
+                )
+            })
+            .collect();
+        let recovery = RecoverySpec::market_correlated(0.4, 0.25, 0.4)
+            .expect("spec")
+            .build()
+            .expect("model");
+        for (spec, cases) in [
+            (
+                CopulaSpec::Gaussian,
+                [
+                    (-1.0, 34_900_000.0, 11_901_992.935_530_026),
+                    (0.0, 16_100_000.0, 6_799_361.008_189_268),
+                    (1.0, 5_800_000.0, 2_744_408.644_508_515),
+                ],
+            ),
+            (
+                CopulaSpec::student_t(6.0).expect("student"),
+                [
+                    (-1.0, 37_900_000.0, 12_841_303.815_445_557),
+                    (0.0, 18_100_000.0, 7_612_756.154_155_615),
+                    (1.0, 7_000_000.0, 3_491_908.765_747_834_5),
+                ],
+            ),
+        ] {
+            let simulator = Arc::new(PerNameCopulaDefault::new(&spec, 0.3).expect("copula"));
+            for (z, default, recovered) in cases {
+                let engine = PerNameDefaultEngine::new(
+                    Arc::clone(&simulator),
+                    PoolGranularity::PerName,
+                    1921,
+                    false,
+                    recovery,
+                );
+                let shock = PeriodPoolShock {
+                    smm: 0.0,
+                    mdr: 0.071_682_233_277_444_22,
+                    recovery_rate: recovery
+                        .conditional_recovery(z)
+                        .expect("conditional recovery"),
+                    recovery_factor: z,
+                    systematic_z: z,
+                    per_name: Some(PerNamePeriodInput {
+                        systematic_z: z,
+                        marginal_pd: 0.2,
+                    }),
+                };
+                let mut source = StochasticPathFlowSource::with_per_name(vec![shock], engine);
+                let mut state = SimulationState::new(
+                    &deal.pool,
+                    &deal.tranches,
+                    deal.closing_date,
+                    deal.closing_date,
+                    0,
+                )
+                .expect("opening state");
+                let result = source
+                    .calculate_pool_flows(PoolFlowRequest {
+                        state: &mut state,
+                        instrument: &deal,
+                        pay_date: date!(2024 - 04 - 01),
+                        accrual_end: date!(2024 - 04 - 01),
+                        prev_date: date!(2024 - 01 - 01),
+                        seasoning_months: 0,
+                        months_per_period: 3.0,
+                        context: &MarketContext::new(),
+                    })
+                    .expect("pool cashflows");
+                assert_eq!(result.default.amount(), default, "{spec:?} / {z}");
+                assert!(
+                    (result.recovery.amount() - recovered).abs() < 1e-6,
+                    "{spec:?} / {z}: {:?}",
+                    result.recovery
+                );
+            }
+        }
+    }
+
+    /// Law of large numbers for one period at a fixed common factor: the
+    /// realized default frequency and the mean sampled recovery of 200,000
+    /// names converge to the production conditional default probability and
+    /// conditional recovery. Path key 1921, period 0.
+    ///
+    /// Both statistics average values in [0, 1], so each has a standard error
+    /// of at most 0.5 / sqrt(200,000) = 0.001118. The bound is four standard
+    /// errors, 0.0045.
+    #[test]
+    fn finite_gaussian_and_student_t_frequencies_converge_to_conditional_expectations() {
+        const NAMES: usize = 200_000;
+        const FOUR_STANDARD_ERRORS: f64 = 0.0045;
         for spec in [
             CopulaSpec::Gaussian,
-            CopulaSpec::StudentT {
-                degrees_of_freedom: 6.0,
-            },
+            CopulaSpec::student_t(6.0).expect("student"),
         ] {
             let simulator = Arc::new(PerNameCopulaDefault::new(&spec, 0.3).expect("copula"));
             let recovery = RecoverySpec::market_correlated(0.4, 0.25, 0.4)
@@ -844,30 +948,33 @@ mod recovery_tests {
                     false,
                     recovery,
                 );
-                let mut reference_rng = engine.stream(0, "", "mixing");
+                let mut mixing = engine.stream(0, "", "mixing");
                 let probability = simulator
-                    .conditional_default_prob(z, 0.2, &mut reference_rng)
+                    .conditional_default_prob(z, 0.2, &mut mixing)
                     .expect("probability");
-                let expected = probability
-                    * (1.0 - recovery.conditional_recovery(z).expect("conditional mean"));
-                let n = 200_000;
-                let names: Vec<_> = (0..n).map(|i| i.to_string()).collect();
+                let conditional_recovery =
+                    recovery.conditional_recovery(z).expect("conditional mean");
+                let names: Vec<_> = (0..NAMES).map(|i| i.to_string()).collect();
                 let ids: Vec<_> = names.iter().map(String::as_str).collect();
                 let mut defaults = Vec::new();
                 engine
-                    .realize(0, z, &vec![0.2; n], &ids, &mut defaults)
+                    .realize(0, z, &vec![0.2; NAMES], &ids, &mut defaults)
                     .expect("defaults");
-                let mut loss = 0.0;
-                for (defaulted, id) in defaults.into_iter().zip(ids) {
-                    let rate = engine.sample_recovery(0, id, z).expect("sample");
-                    if defaulted {
-                        loss += 1.0 - rate;
-                    }
+                assert_eq!(defaults.len(), NAMES);
+                let defaulted = defaults.iter().filter(|defaulted| **defaulted).count();
+                let mut recovery_sum = 0.0;
+                for id in ids {
+                    recovery_sum += engine.sample_recovery(0, id, z).expect("sample");
                 }
-                let realized = loss / n as f64;
+                let frequency = defaulted as f64 / NAMES as f64;
+                let mean_recovery = recovery_sum / NAMES as f64;
                 assert!(
-                    (realized - expected).abs() < 0.002,
-                    "{spec:?}/{z}: {realized} vs {expected}"
+                    (frequency - probability).abs() < FOUR_STANDARD_ERRORS,
+                    "{spec:?}/{z}: default frequency {frequency} vs {probability}"
+                );
+                assert!(
+                    (mean_recovery - conditional_recovery).abs() < FOUR_STANDARD_ERRORS,
+                    "{spec:?}/{z}: mean recovery {mean_recovery} vs {conditional_recovery}"
                 );
             }
         }
@@ -875,9 +982,27 @@ mod recovery_tests {
 
     #[test]
     fn conditional_fractions_use_the_period_mixing_coordinate() {
-        for spec in [
-            CopulaSpec::student_t(5.0).unwrap(),
-            CopulaSpec::random_factor_loading(0.25).unwrap(),
+        // Common-factor Z = -1.2. Offline inversions of the closed-form t5 and chi-square(5) CDFs
+        // and clipped-normal second moments for Philox keys 37 through 40.
+        for (spec, cases) in [
+            (
+                CopulaSpec::student_t(5.0).unwrap(),
+                [
+                    [0.074_084_085_426_287_96, 0.255_048_258_070_010_86],
+                    [0.000_490_077_891_369_698_7, 0.029_869_687_876_992_134],
+                    [0.009_443_825_358_190_347, 0.104_694_412_851_069_24],
+                    [0.010_190_461_619_371_264, 0.108_153_969_394_203_23],
+                ],
+            ),
+            (
+                CopulaSpec::random_factor_loading(0.25).unwrap(),
+                [
+                    [0.118_284_345_930_807_72, 0.266_079_587_878_698],
+                    [0.0, 1.0],
+                    [0.124_901_364_088_648_26, 0.366_955_170_169_840_36],
+                    [0.126_039_353_505_808_67, 0.363_128_328_544_167_93],
+                ],
+            ),
         ] {
             let copula = spec.build().unwrap();
             let simulator = Arc::new(PerNameCopulaDefault::new(&spec, 0.35).unwrap());
@@ -891,25 +1016,31 @@ mod recovery_tests {
             );
             let mut conditional = Vec::new();
             let mut defaults = Vec::new();
-            let pds = [0.0, 0.05, 0.12, 1.0];
-            let ids = ["A", "B", "C", "D"];
-            let z = -1.2;
-            for period in 0..4 {
+            for (period, [b, c]) in cases.into_iter().enumerate() {
+                // Control: the period's mixing draw is not the degenerate
+                // value at which the copula reduces to the Gaussian case, so
+                // the references below depend on the mixing stream.
                 let mixing = copula
                     .sample_mixing(engine.stream(period, "", "mixing").next_u01())
                     .unwrap();
                 assert_ne!(mixing, if spec.is_student_t() { 1.0 } else { 0.0 });
                 let outcome = engine
-                    .resolve(period, z, &pds, &ids, &mut defaults, &mut conditional)
-                    .unwrap();
+                    .resolve(
+                        period,
+                        -1.2,
+                        &[0.0, 0.05, 0.12, 1.0],
+                        &["A", "B", "C", "D"],
+                        &mut defaults,
+                        &mut conditional,
+                    )
+                    .expect("conditional outcomes");
                 assert_eq!(outcome, PerNameResolution::Conditional);
                 assert!(defaults.is_empty());
-                for (pd, probability) in pds.into_iter().zip(&conditional) {
-                    assert_eq!(
-                        *probability,
-                        copula
-                            .conditional_default_prob(pd, &[z, mixing], 0.35)
-                            .unwrap()
+                assert_eq!(conditional.len(), 4);
+                for (actual, expected) in conditional.iter().zip([0.0, b, c, 1.0]) {
+                    assert!(
+                        (actual - expected).abs() < 1e-10,
+                        "{spec:?}, {period}: {actual}, expected {expected}"
                     );
                 }
             }
@@ -929,10 +1060,13 @@ mod recovery_tests {
                 .unwrap();
             let engine =
                 PerNameDefaultEngine::new(simulator, PoolGranularity::PerName, 1921, false, model);
-            let anti = PerNameDefaultEngine {
-                antithetic: true,
-                ..engine.clone()
-            };
+            let anti = PerNameDefaultEngine::new(
+                Arc::clone(&engine.simulator),
+                PoolGranularity::PerName,
+                1921,
+                true,
+                model,
+            );
             for period in 0..20 {
                 let mut full = Vec::new();
                 let mut compact = Vec::new();
@@ -943,20 +1077,46 @@ mod recovery_tests {
                     .realize(period, 0.3, &[0.7, 0.4], &["C", "B"], &mut compact)
                     .unwrap();
                 assert_eq!(compact, [full[2], full[1]]);
-                let recovery = engine.normal(period, "C", "recovery").unwrap();
-                assert_ne!(recovery, engine.normal(period, "C", "default").unwrap());
-                assert_eq!(
-                    engine.sample_recovery(period, "C", 0.7).unwrap(),
-                    model.sample_recovery(0.7, recovery).unwrap()
+                // Control: one name's recovery and default draws come from
+                // separate streams, in both members of an antithetic pair.
+                assert_ne!(
+                    engine.normal(period, "C", "recovery").unwrap(),
+                    engine.normal(period, "C", "default").unwrap()
                 );
-                assert_eq!(
-                    anti.sample_recovery(period, "C", -0.7).unwrap(),
-                    model.sample_recovery(-0.7, -recovery).unwrap()
+                assert_ne!(
+                    anti.normal(period, "C", "recovery").unwrap(),
+                    anti.normal(period, "C", "default").unwrap()
                 );
-                assert_eq!(
-                    engine.stream(period, "", "mixing").next_u01(),
-                    anti.stream(period, "", "mixing").next_u01()
+            }
+            // Independent Box–Muller recovery and mixing vectors for C.
+            for (period, (recovery, antithetic, mixing)) in [
+                (
+                    0.243_670_581_951_638_18,
+                    0.579_745_702_237_995,
+                    0.375_118_684_275_743_6,
+                ),
+                (
+                    0.160_653_382_222_899_35,
+                    0.698_979_784_641_905_7,
+                    0.225_713_449_659_060_37,
+                ),
+                (
+                    0.706_793_837_878_913_4,
+                    0.155_671_548_290_283_8,
+                    0.909_252_631_969_453_9,
+                ),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                assert!(
+                    (engine.sample_recovery(period, "C", 0.7).unwrap() - recovery).abs() < 1e-12
                 );
+                assert!(
+                    (anti.sample_recovery(period, "C", -0.7).unwrap() - antithetic).abs() < 1e-12
+                );
+                assert_eq!(engine.stream(period, "", "mixing").next_u01(), mixing);
+                assert_eq!(anti.stream(period, "", "mixing").next_u01(), mixing);
             }
         }
     }

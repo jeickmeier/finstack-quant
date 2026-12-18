@@ -311,6 +311,11 @@ impl Instrument for PrivateMarketsFund {
 
         let future_pv = if let Some(ref discount_curve_id) = self.discount_curve_id {
             let disc = curves.get_discount(discount_curve_id.as_str())?;
+            // npv requires a cashflow to infer currency. With no future
+            // LP payments the holder has only the residual NAV.
+            if future_flows.is_empty() {
+                return Ok(nav);
+            }
             // Discount and cashflow cutoff share the caller's valuation date.
             finstack_quant_core::cashflow::npv(disc.as_ref(), as_of, &future_flows, false)?
         } else {
@@ -413,6 +418,29 @@ mod pricing_tests {
             pv.amount().abs() < 1e-9,
             "fully realized fund should price to ~0, got {}",
             pv.amount()
+        );
+    }
+
+    #[test]
+    fn exhausted_discounted_schedule_leaves_only_the_nav() {
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_core::market_data::term_structures::DiscountCurve;
+        let as_of = date!(2025 - 01 - 01);
+        let market = MarketContext::new()
+            .insert(
+                DiscountCurve::flat("USD-OIS", as_of, 0.03, DayCount::Act365F)
+                    .expect("discount curve"),
+            )
+            .expect("market");
+        let fund = fully_realized_fund().with_discount_curve_id("USD-OIS");
+        assert_eq!(
+            fund.value(&market, as_of).expect("fully realized"),
+            Money::from((0_i64, Currency::USD))
+        );
+        let marked = fund.with_unrealized_nav(Money::from((250_000_i64, Currency::USD)));
+        assert_eq!(
+            marked.value(&market, as_of).expect("marked fund"),
+            Money::from((250_000_i64, Currency::USD))
         );
     }
 

@@ -928,14 +928,14 @@ mod funding_tests {
         assert_eq!(shortage.funding.funding_gap, Some(usd(20)));
         assert_eq!(shortage.exit.sized_moic, Some(2.125));
         assert_eq!(shortage.exit.funded_moic, None);
-        assert!(shortage.exit.sized_irr.is_some());
+        // Independent ACT/365F root, 320 at close and 680 on day 1096.
+        // Allow 1e-10 for the production solver's annual rate precision.
+        let expected_irr = 0.2853460968170903;
+        assert!((shortage.exit.sized_irr.unwrap() - expected_irr).abs() < 1e-10);
         assert_eq!(shortage.exit.funded_irr, None);
         request.funding.sponsor_commitment = Some(usd(320));
         let funded = evaluate_lbo(&model, &request, None).unwrap();
         assert_eq!(funded.exit.funded_moic, Some(2.125));
-        let expected_irr =
-            finstack_quant_core::cashflow::xirr(&[(close, -320.0), (date!(2028 - 12 - 31), 680.0)])
-                .unwrap();
         assert!((funded.exit.funded_irr.unwrap() - expected_irr).abs() < 1e-10);
         assert!((funded.exit.sized_irr.unwrap() - expected_irr).abs() < 1e-10);
         request.exit = earnings(exit, 2);
@@ -1213,14 +1213,11 @@ mod funding_tests {
 
         let result = evaluate_lbo(&model, &request, None).unwrap();
         // Total distributions = 40 + 60 + 680 = 780 on 320 invested -> 2.4375x MOIC.
-        assert!((result.exit.funded_moic.unwrap() - 780.0 / 320.0).abs() < 1e-12);
-        let expected_irr = finstack_quant_core::cashflow::xirr(&[
-            (close, -320.0),
-            (date!(2026 - 12 - 31), 40.0),
-            (date!(2027 - 12 - 31), 60.0),
-            (date!(2028 - 12 - 31), 680.0),
-        ])
-        .unwrap();
+        assert_eq!(result.exit.funded_moic, Some(2.4375));
+        assert_eq!(result.exit.sized_moic, Some(2.4375));
+        // Independent ACT/365F bisection for 320 invested, receipts 40,
+        // 60 and 680 on days 365, 730 and 1096, respectively.
+        let expected_irr = 0.37842692809233186;
         assert!((result.exit.funded_irr.unwrap() - expected_irr).abs() < 1e-10);
         assert!((result.exit.sized_irr.unwrap() - expected_irr).abs() < 1e-10);
 
@@ -1239,14 +1236,11 @@ mod funding_tests {
         request.cut.as_of = entry;
         request.funding.date = entry;
         let later = evaluate_lbo(&model, &request, None).unwrap();
-        assert!((later.exit.funded_moic.unwrap() - 780.0 / 320.0).abs() < 1e-12);
-        let expected_irr = finstack_quant_core::cashflow::xirr(&[
-            (entry, -320.0),
-            (date!(2026 - 12 - 31), 40.0),
-            (date!(2027 - 12 - 31), 60.0),
-            (date!(2028 - 12 - 31), 680.0),
-        ])
-        .unwrap();
+        assert_eq!(later.exit.funded_moic, Some(2.4375));
+        assert_eq!(later.exit.sized_moic, Some(2.4375));
+        // Same receipts 260, 625 and 991 days after the April entry.
+        let expected_irr = 0.4318723981288236;
+        assert!((later.exit.sized_irr.unwrap() - expected_irr).abs() < 1e-10);
         assert!((later.exit.funded_irr.unwrap() - expected_irr).abs() < 1e-10);
 
         // A waterfall distribution is a whole period's cash, so that source

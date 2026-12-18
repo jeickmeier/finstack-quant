@@ -57,7 +57,7 @@ fn limit_exceeded(error: &ContractError) -> (&'static str, usize, usize) {
 
 #[test]
 fn encoded_input_is_admitted_at_64_mib_and_rejected_one_byte_above() {
-    assert_eq!(DEFAULT_MAX_BYTES, 64 * 1024 * 1024);
+    assert_eq!(DEFAULT_MAX_BYTES, 67_108_864);
     let mut text = document().to_string();
     text.push_str(&" ".repeat(DEFAULT_MAX_BYTES - text.len()));
     assert_eq!(text.len(), DEFAULT_MAX_BYTES);
@@ -65,10 +65,7 @@ fn encoded_input_is_admitted_at_64_mib_and_rejected_one_byte_above() {
 
     text.push(' ');
     let error = FinancialModelSpec::from_json(&text).expect_err("64 MiB + 1 byte is refused");
-    assert_eq!(
-        limit_exceeded(&error),
-        ("bytes", DEFAULT_MAX_BYTES + 1, DEFAULT_MAX_BYTES)
-    );
+    assert_eq!(limit_exceeded(&error), ("bytes", 67_108_865, 67_108_864));
 }
 
 #[test]
@@ -302,103 +299,59 @@ fn the_published_model_example_is_runnable_with_a_value_and_a_formula_node() {
     );
 }
 
-/// One host-independent view of a load: the content identity, or the error's
-/// kind, code and JSON pointer.
-fn outcome(document: &str) -> Value {
-    match FinancialModelSpec::from_json(document) {
-        Ok(model) => json!({"content_hash": model.content_hash().expect("identity")}),
-        Err(error) => {
-            let (kind, code, pointer) = match &error {
-                ContractError::Report(report) => (
-                    "validation",
-                    report.diagnostics.first().map(|d| d.code.clone()),
-                    report.diagnostics.first().and_then(|d| d.pointer.clone()),
-                ),
-                ContractError::LimitExceeded { .. } => {
-                    ("validation", Some("limit_exceeded".to_string()), None)
-                }
-                other => panic!("unexpected load failure {other:?}"),
-            };
-            json!({"kind": kind, "code": code, "pointer": pointer})
-        }
-    }
-}
-
-/// The shared document set: Python and WASM load the same file and compare
-/// the same outcomes. Regenerate with `UPDATE_WIRE_ADMISSION=1`.
+/// Rust, Python and WASM consume the same fixed documents. Each rejection
+/// pins the admission contract and the accepted document pins its SHA-256.
 #[test]
 fn every_host_document_loads_to_its_recorded_outcome() {
-    let text = document().to_string();
-    let edited = |edit: &dyn Fn(&mut Value)| {
-        let mut document = document();
-        edit(&mut document);
-        document.to_string()
-    };
-    let documents: Vec<(&str, String)> = vec![
-        ("valid", text.clone()),
-        (
-            "duplicate_key",
-            text.replacen("{\"id\":", "{\"id\":\"shadow\",\"id\":", 1),
-        ),
-        ("unknown_field", edited(&|d| d["surprise"] = json!(1))),
-        (
-            "version_as_string",
-            edited(&|d| d["schema_version"] = json!("1")),
-        ),
-        (
-            "version_as_float",
-            edited(&|d| d["schema_version"] = json!(1.0)),
-        ),
-        (
-            "missing_version",
-            edited(&|d| {
-                d.as_object_mut().expect("object").remove("schema_version");
-            }),
-        ),
-        ("depth_97", document_of_depth(97)),
-        (
-            "numeric_money_amount",
-            edited(&|d| d["nodes"]["revenue"]["values"]["2025Q1"]["amount"] = json!(100.0)),
-        ),
-        (
-            "number_out_of_range",
-            edited(&|d| d["meta"] = json!({"big": "@"})).replace("\"@\"", "1e999"),
-        ),
-        ("malformed_json", "{\"id\": ".to_string()),
-        (
-            "unknown_node_reference",
-            edited(&|d| d["nodes"]["profit"]["formula_text"] = json!("missing * 2")),
-        ),
-        (
-            "dependency_cycle",
-            edited(&|d| d["nodes"]["profit"]["formula_text"] = json!("profit + revenue")),
-        ),
-        (
-            "empty_timeline",
-            edited(&|d| d["periods"]["periods"] = json!([])),
-        ),
+    let recorded: Value =
+        serde_json::from_str(include_str!("../data/wire_admission.json")).expect("shared cases");
+    let cases = recorded["cases"].as_array().expect("cases");
+    let names = [
+        "valid",
+        "duplicate_key",
+        "unknown_field",
+        "version_as_string",
+        "version_as_float",
+        "missing_version",
+        "depth_97",
+        "numeric_money_amount",
+        "number_out_of_range",
+        "malformed_json",
+        "unknown_node_reference",
+        "dependency_cycle",
+        "empty_timeline",
     ];
-    let cases: Vec<Value> = documents
-        .iter()
-        .map(|(name, document)| {
-            json!({"name": name, "document": document, "expect": outcome(document)})
-        })
-        .collect();
-    let rendered = format!(
-        "{}\n",
-        serde_json::to_string_pretty(&json!({"cases": cases})).expect("cases serialize")
-    );
-
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/data/wire_admission.json"
-    );
-    if std::env::var_os("UPDATE_WIRE_ADMISSION").is_some() {
-        std::fs::write(path, &rendered).expect("write the shared cases");
+    assert_eq!(cases.len(), names.len());
+    for (case, name) in cases.iter().zip(names) {
+        assert_eq!(case["name"], name);
+        let input = case["document"].as_str().expect("document");
+        let expected = &case["expect"];
+        let actual = FinancialModelSpec::from_json(input);
+        if name == "valid" {
+            let model = actual.expect("admitted model");
+            assert_eq!(
+                model.content_hash().expect("identity"),
+                expected["content_hash"].as_str().expect("admission digest")
+            );
+            continue;
+        }
+        assert_eq!(expected["kind"], "validation");
+        let error = actual.expect_err("rejected document");
+        if name == "depth_97" {
+            assert_eq!(expected["code"], "limit_exceeded");
+            assert!(expected["pointer"].is_null());
+            assert_eq!(limit_exceeded(&error), ("JSON depth", 97, 96));
+            continue;
+        }
+        let ContractError::Report(report) = error else {
+            panic!("unexpected rejection for {name}: {error:?}")
+        };
+        let diagnostic = report.diagnostics.first().expect("validation diagnostic");
+        assert_eq!(
+            diagnostic.code,
+            expected["code"].as_str().expect("rejection code"),
+            "{name}"
+        );
+        assert_eq!(json!(diagnostic.pointer), expected["pointer"], "{name}");
     }
-    let recorded = std::fs::read_to_string(path).expect("shared cases exist");
-    assert_eq!(
-        recorded, rendered,
-        "the shared load cases drifted; rerun with UPDATE_WIRE_ADMISSION=1"
-    );
 }

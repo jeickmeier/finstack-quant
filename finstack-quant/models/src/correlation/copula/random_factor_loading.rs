@@ -194,7 +194,6 @@ impl Copula for RandomFactorLoadingCopula {
 mod tests {
     use super::super::GaussianCopula;
     use super::*;
-    use finstack_quant_core::math::special_functions::{norm_cdf, norm_pdf};
 
     #[test]
     fn test_rfl_creation() {
@@ -258,25 +257,21 @@ mod tests {
     }
 
     #[test]
-    fn test_integration_recovers_unconditional() {
-        let copula = RandomFactorLoadingCopula::new(0.15).expect("valid loading vol");
-        let pd = 0.05;
-        let correlation = 0.30;
-
-        // E[P(default|Z,η)] should equal P(default)
-        let integrated_prob = super::super::oracle::normals(2, 20, &|factors| {
-            Ok(copula
-                .conditional_default_prob(0.05, factors, correlation)
-                .unwrap())
-        })
-        .unwrap();
-
-        assert!(
-            (integrated_prob - pd).abs() < 0.01,
-            "Integrated probability {} should be close to unconditional {}",
-            integrated_prob,
-            pd
-        );
+    fn conditional_pds_match_clipped_loading_reference() {
+        let copula = RandomFactorLoadingCopula::new(0.15).unwrap();
+        // Independent normal CDF and bisection on the clipped second moment.
+        for (z, eta, expected) in [
+            (-2.0, -2.0, 0.1106569213198799),
+            (0.0, -2.0, 0.04562097166327127),
+            (0.0, 0.0, 0.02648200832941736),
+            (0.0, 2.0, 0.0017246487526660084),
+            (2.0, 2.0, 2.2474628450581497e-9),
+        ] {
+            let actual = copula
+                .conditional_default_prob(0.05, &[z, eta], 0.3)
+                .unwrap();
+            assert!((actual - expected).abs() < 1e-12);
+        }
     }
 
     #[test]
@@ -285,17 +280,10 @@ mod tests {
         assert_eq!(copula.tail_dependence(0.0).unwrap(), 0.0);
         assert_eq!(copula.tail_dependence(1.0).unwrap(), 1.0);
         let rho = 0.9;
-        let location = copula.loading_location(rho).unwrap();
-        let eta_at_perfect_loading = (1.0 - location) / copula.loading_volatility;
-        assert_eq!(loading(&copula, eta_at_perfect_loading + 1e-8, rho), 1.0);
-        assert!(loading(&copula, eta_at_perfect_loading - 1e-8, rho) < 1.0);
-        assert!(
-            (copula.tail_dependence(rho).unwrap()
-                - norm_cdf(-eta_at_perfect_loading).expect("valid Gaussian variate"))
-            .abs()
-                < 1e-14
-        );
-
+        assert!((copula.loading_location(rho).unwrap() - 1.3726245060640534).abs() < 1e-13);
+        assert_eq!(loading(&copula, -0.7452490021281068, rho), 1.0);
+        assert!(loading(&copula, -0.7452490221281068, rho) < 1.0);
+        assert!((copula.tail_dependence(rho).unwrap() - 0.7719394007367266).abs() < 1e-14);
         let zero_vol = RandomFactorLoadingCopula::new(0.0).expect("valid loading vol");
         assert_eq!(zero_vol.tail_dependence(0.5).unwrap(), 0.0);
         assert_eq!(zero_vol.tail_dependence(1.0).unwrap(), 1.0);
@@ -304,40 +292,112 @@ mod tests {
     #[test]
     fn loading_calibration_preserves_correlations_below_the_loading_variance() {
         let copula = RandomFactorLoadingCopula::new(0.5).expect("valid loading vol");
-        for rho in [1e-10, 1e-6, 0.001, 0.01, 0.04] {
-            let second_moment = copula
-                .log_moment(copula.loading_location(rho).unwrap(), false)
-                .unwrap()
-                .exp();
-            assert!((second_moment - rho).abs() < 1e-12);
+        // Offline Gauss-Legendre on the interior loading, plus the
+        // perfect-loading atom. Check the raw location and log moment.
+        for (rho, expected, log_target) in [
+            (1e-10, -2.832412410412986, -23.025850929940457),
+            (1e-06, -1.9719215845034515, -13.815510557964274),
+            (0.001, -1.0604455269775852, -6.907755278982137),
+            (0.01, -0.6339064831909851, -4.605170185988091),
+            (0.04, -0.3101955441452334, -3.2188758248682006),
+        ] {
+            let actual = copula.loading_location(rho).unwrap();
+            assert!((actual - expected).abs() < 1e-10);
+            assert!((copula.log_moment(actual, false).unwrap() - log_target).abs() < 1e-10);
         }
-        assert!(copula.loading_location(0.01).unwrap() < 0.0);
     }
     #[test]
-    fn test_realized_correlation_matches_input() {
-        use finstack_quant_core::math::integration::adaptive_simpson;
-
-        // Integrate the loading that the production latent-variable kernel
-        // actually uses, independently of its analytic calibration objective.
-        for sigma in [0.0, 0.15, 0.5] {
-            let copula = RandomFactorLoadingCopula::new(sigma).expect("valid loading vol");
-            for rho in [0.0, 0.01, 0.04, 0.30, 0.90, 0.999, 1.0] {
-                let realized = adaptive_simpson(
-                    |eta| {
-                        Ok(loading(&copula, eta, rho).powi(2)
-                            * norm_pdf(eta).expect("valid Gaussian variate"))
-                    },
-                    -10.0,
-                    10.0,
-                    1e-11,
-                    24,
-                    1_000_000,
-                )
-                .expect("bounded loading moment integral");
-                assert!(
-                    (realized - rho).abs() < 1e-9,
-                    "σ_β={sigma}, ρ={rho}: actual E[β²]={realized}"
-                );
+    fn clipped_loadings_match_the_calibrated_second_moment_law() {
+        // Bisection with a 96-point Gauss-Legendre integral of the squared
+        // loading on (0,1) and the Gaussian probability mass above 1.
+        for (sigma, rho, expected) in [
+            (0.0, 0.0, [0.0, 0.0, 0.0, 0.0, 0.0]),
+            (0.0, 0.01, [0.1, 0.1, 0.1, 0.1, 0.1]),
+            (0.0, 0.04, [0.2, 0.2, 0.2, 0.2, 0.2]),
+            (
+                0.0,
+                0.3,
+                [
+                    0.5477225575051661,
+                    0.5477225575051661,
+                    0.5477225575051661,
+                    0.5477225575051661,
+                    0.5477225575051661,
+                ],
+            ),
+            (
+                0.0,
+                0.9,
+                [
+                    0.9486832980505138,
+                    0.9486832980505138,
+                    0.9486832980505138,
+                    0.9486832980505138,
+                    0.9486832980505138,
+                ],
+            ),
+            (
+                0.0,
+                0.999,
+                [
+                    0.999499874937461,
+                    0.999499874937461,
+                    0.999499874937461,
+                    0.999499874937461,
+                    0.999499874937461,
+                ],
+            ),
+            (0.0, 1.0, [1.0, 1.0, 1.0, 1.0, 1.0]),
+            (0.15, 0.0, [0.0, 0.0, 0.0, 0.0, 0.0]),
+            (
+                0.15,
+                0.01,
+                [0.0, 0.0, 0.0, 0.13906593446991694, 0.43906593446991693],
+            ),
+            (
+                0.15,
+                0.04,
+                [
+                    0.0,
+                    0.0,
+                    0.13955028194737268,
+                    0.28955028194737265,
+                    0.5895502819473726,
+                ],
+            ),
+            (
+                0.15,
+                0.3,
+                [
+                    0.07684808305826207,
+                    0.376848083058262,
+                    0.526848083058262,
+                    0.676848083058262,
+                    0.976848083058262,
+                ],
+            ),
+            (
+                0.15,
+                0.9,
+                [0.559816386181309, 0.859816386181309, 1.0, 1.0, 1.0],
+            ),
+            (0.15, 0.999, [0.8973407879082622, 1.0, 1.0, 1.0, 1.0]),
+            (0.15, 1.0, [1.0, 1.0, 1.0, 1.0, 1.0]),
+            (0.5, 0.0, [0.0, 0.0, 0.0, 0.0, 0.0]),
+            (0.5, 0.01, [0.0, 0.0, 0.0, 0.0, 0.8660935168090149]),
+            (0.5, 0.04, [0.0, 0.0, 0.0, 0.18980445585476657, 1.0]),
+            (
+                0.5,
+                0.3,
+                [0.0, 0.0, 0.37923644184142347, 0.8792364418414235, 1.0],
+            ),
+            (0.5, 0.9, [0.0, 0.8726245060640534, 1.0, 1.0, 1.0]),
+            (0.5, 0.999, [0.8351689857402036, 1.0, 1.0, 1.0, 1.0]),
+            (0.5, 1.0, [1.0, 1.0, 1.0, 1.0, 1.0]),
+        ] {
+            let copula = RandomFactorLoadingCopula::new(sigma).unwrap();
+            for (eta, target) in [-3.0, -1.0, 0.0, 1.0, 3.0].into_iter().zip(expected) {
+                assert!((loading(&copula, eta, rho) - target).abs() < 1e-12);
             }
         }
     }
@@ -347,15 +407,44 @@ mod tests {
         let copula = RandomFactorLoadingCopula::new(0.5).expect("valid loading vol");
         let threshold = -0.5;
         let z = -0.25;
-        for rho in [0.0, 0.01, 0.3, 0.9, 1.0] {
-            for eta in [-10.0, -1.0, 0.0, 1.0, 10.0] {
-                let beta = loading(&copula, eta, rho);
-                let expected = if beta == 1.0 {
-                    f64::from(z <= threshold)
-                } else {
-                    norm_cdf((threshold - beta * z) / (1.0 - beta * beta).sqrt())
-                        .expect("valid Gaussian variate")
-                };
+        for (rho, pds) in [
+            (
+                0.0,
+                [
+                    0.30853753872598694,
+                    0.30853753872598694,
+                    0.30853753872598694,
+                    0.30853753872598694,
+                    0.30853753872598694,
+                ],
+            ),
+            (
+                0.01,
+                [
+                    0.30853753872598694,
+                    0.30853753872598694,
+                    0.30853753872598694,
+                    0.30853753872598694,
+                    0.0,
+                ],
+            ),
+            (
+                0.3,
+                [
+                    0.30853753872598694,
+                    0.30853753872598694,
+                    0.3307285625020612,
+                    0.2782125145201053,
+                    0.0,
+                ],
+            ),
+            (
+                0.9,
+                [0.30853753872598694, 0.28194078451044674, 0.0, 0.0, 0.0],
+            ),
+            (1.0, [0.0, 0.0, 0.0, 0.0, 0.0]),
+        ] {
+            for (eta, expected) in [-10.0, -1.0, 0.0, 1.0, 10.0].into_iter().zip(pds) {
                 let actual = copula
                     .spec()
                     .prepare(rho)

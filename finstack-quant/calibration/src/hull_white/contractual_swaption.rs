@@ -169,11 +169,20 @@ mod tests {
             kappa: 0.07,
             sigma: 0.025,
         };
-        let df = |time: f64| (-0.03 * time).exp();
+        let curve = finstack_quant_core::market_data::term_structures::DiscountCurve::flat(
+            "USD",
+            time::macros::date!(2025 - 01 - 02),
+            0.03,
+            finstack_quant_core::dates::DayCount::Act365F,
+        )
+        .expect("curve");
+        let df = |time: f64| curve.df(time).expect("DF");
         let (expiry, fixing, start, end, payment) = (1.0, 1.98, 2.0, 3.0, 3.2);
-        let accrual = 365.0 / 360.0;
+        let accrual = 1.0138888888888888;
         let strike = 0.03;
-        for compounded in [false, true] {
+        // Independent log-ratio call with whole-life Brownian covariance
+        // by midpoint integration (200,000 panels), flat 3% continuous.
+        for (compounded, expected) in [(false, 0.008047887086870709), (true, 0.00801969904212363)] {
             let schedule = SwaptionSchedule {
                 swap_start_time: start,
                 maturity_time: end,
@@ -188,34 +197,6 @@ mod tests {
                 }],
                 floating_is_compounded: compounded,
             };
-            // The whole-life payment covariance is computed from Brownian
-            // loadings, independently of the conditional coupon adjustment.
-            let last = if compounded { end } else { fixing };
-            let n = 30_000;
-            let du = last / f64::from(n);
-            let covariance: f64 = (0..n)
-                .map(|i| {
-                    let u = (f64::from(i) + 0.5) * du;
-                    let observed_start = if compounded { start.max(u) } else { start };
-                    let coupon_loading = params.sigma
-                        * ((-params.kappa * (observed_start - u)).exp()
-                            - (-params.kappa * (end - u)).exp())
-                        / params.kappa;
-                    let payment_loading = params.sigma
-                        * ((-params.kappa * (end - u)).exp()
-                            - (-params.kappa * (payment - u)).exp())
-                        / params.kappa;
-                    coupon_loading * payment_loading * du
-                })
-                .sum();
-            let positive_mean = df(start) * df(payment) / df(end) * (-covariance).exp();
-            let negative_mean = (1.0 + strike * accrual) * df(payment);
-            let state_std = params.sigma * hw_b(2.0 * params.kappa, 0.0, expiry).sqrt();
-            let ratio_vol =
-                (hw_b(params.kappa, expiry, end) - hw_b(params.kappa, expiry, start)) * state_std;
-            let d1 = (positive_mean / negative_mean).ln() / ratio_vol + 0.5 * ratio_vol;
-            let expected = positive_mean * norm_cdf(d1).expect("valid normal variate")
-                - negative_mean * norm_cdf(d1 - ratio_vol).expect("valid normal variate");
             let actual = price(params, &df, expiry, strike, &schedule).expect("contractual price");
             assert!(
                 (actual - expected).abs() < 2e-12,
@@ -230,7 +211,14 @@ mod tests {
             kappa: 0.05,
             sigma: 0.0,
         };
-        let df = |time: f64| (-0.03 * time).exp();
+        let curve = finstack_quant_core::market_data::term_structures::DiscountCurve::flat(
+            "USD",
+            time::macros::date!(2025 - 01 - 02),
+            0.03,
+            finstack_quant_core::dates::DayCount::Act365F,
+        )
+        .expect("curve");
+        let df = |time: f64| curve.df(time).expect("DF");
         let schedule = SwaptionSchedule {
             swap_start_time: 1.02,
             maturity_time: 2.02,
@@ -241,12 +229,12 @@ mod tests {
                 start_time: 1.02,
                 end_time: 2.02,
                 payment_time: 2.06,
-                accrual: 365.0 / 360.0,
+                accrual: 1.0138888888888888,
             }],
             floating_is_compounded: false,
         };
-        for strike in [0.02, 0.04] {
-            let expected = ((df(1.02) / df(2.02) - 1.0) * df(2.06) - strike * df(2.04)).max(0.0);
+        // PV of deterministic coupon exchange, positive part.
+        for (strike, expected) in [(0.02, 0.009816718720813054), (0.04, 0.)] {
             let actual = price(params, &df, 1.0, strike, &schedule).expect("intrinsic value");
             assert!((actual - expected).abs() < 1e-15);
         }

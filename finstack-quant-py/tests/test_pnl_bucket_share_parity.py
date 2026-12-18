@@ -4,14 +4,16 @@ The WASM twin is
 ``finstack-quant-wasm/tests/facade/pnl_bucket_share_parity.test.mjs``: both
 hosts read the same pinned attribution and compare to the same pinned records.
 
-Regenerate with ``UPDATE_PNL_BUCKET_SHARE_PARITY=1 uv run --no-sync pytest <this file>``.
+The two nonzero amounts are 25,111.870112110 and -2,377.990258833 USD
+against 22,733.879853277 USD total. Percentages are in points.
 """
 
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
+
+import pytest
 
 from finstack_quant.attribution import PnlAttribution
 
@@ -25,6 +27,8 @@ def test_buckets_match_the_records_pinned_for_both_hosts() -> None:
     assert fields[0] == "carry"
     assert fields[-1] == "residual"
     assert len(fields) == len(set(fields)) == 12
-    if os.environ.get("UPDATE_PNL_BUCKET_SHARE_PARITY"):
-        FIXTURE.write_text(json.dumps(actual, indent=2) + "\n")
+    # Independent decimal division. Allow only floating point roundoff in percent.
+    assert [bucket["pct_of_total"] for bucket in actual] == pytest.approx(
+        [110.4601162414, -10.4601162414, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], abs=1e-12
+    )
     assert actual == json.loads(FIXTURE.read_text())

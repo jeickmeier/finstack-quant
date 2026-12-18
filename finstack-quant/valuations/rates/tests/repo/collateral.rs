@@ -9,18 +9,21 @@ use finstack_quant_core::types::Attributes;
 use finstack_quant_valuations_rates::repo::{CollateralSpec, CollateralType, Repo};
 use rust_decimal::Decimal;
 
-/// Collateral market value minus the haircut-implied required value.
-///
-/// The subtraction is currency-checked, so mixed-currency collateral errors.
-fn collateral_cushion(repo: &Repo, market: &MarketContext) -> finstack_quant_core::Result<f64> {
-    let value = repo.collateral.market_value(market)?;
-    Ok(value
-        .checked_sub(repo.required_collateral_value()?)?
-        .amount())
-}
+use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+use finstack_quant_valuations_core::metrics::MetricId;
 
-#[allow(unused_imports)]
-use finstack_quant_valuations_rates::repo as _;
+fn coverage(
+    repo: &Repo,
+    market: &MarketContext,
+) -> Result<f64, finstack_quant_valuations_core::pricer::PricingError> {
+    let result = repo.price_with_metrics(
+        market,
+        base_date(),
+        &[MetricId::CollateralCoverage],
+        PricingOptions::default(),
+    )?;
+    Ok(result.measures[MetricId::CollateralCoverage.as_str()])
+}
 
 #[test]
 fn test_general_collateral_creation() {
@@ -219,11 +222,13 @@ fn test_adequately_collateralized() {
     )
     .expect("Repo construction should succeed");
 
-    // Collateral value: 1,020,000
-    // Required: 1,020,000
-    // Should be adequate
-    let is_adequate = collateral_cushion(&repo, &context).unwrap() >= 0.0;
-    assert!(is_adequate);
+    // Coverage ratio for the quoted collateral at the contractual 2% haircut.
+    approx_eq(
+        coverage(&repo, &context).unwrap(),
+        1.000_099_8,
+        1e-12,
+        "collateral coverage",
+    );
 }
 
 #[test]
@@ -242,11 +247,13 @@ fn test_undercollateralized() {
     )
     .expect("Repo construction should succeed");
 
-    // Collateral value: 850,000
-    // Required: 1,020,000
-    // Should be inadequate
-    let is_adequate = collateral_cushion(&repo, &context).unwrap() >= 0.0;
-    assert!(!is_adequate);
+    // Coverage ratio for the quoted collateral at the contractual 2% haircut.
+    approx_eq(
+        coverage(&repo, &context).unwrap(),
+        0.833,
+        1e-12,
+        "collateral coverage",
+    );
 }
 
 #[test]
@@ -267,11 +274,13 @@ fn test_overcollateralized() {
     )
     .expect("Repo construction should succeed");
 
-    // Collateral value: 1,050,000
-    // Required: 1,020,000
-    // Should be adequate with cushion
-    let is_adequate = collateral_cushion(&repo, &context).unwrap() >= 0.0;
-    assert!(is_adequate);
+    // Coverage ratio for the quoted collateral at the contractual 2% haircut.
+    approx_eq(
+        coverage(&repo, &context).unwrap(),
+        1.029,
+        1e-12,
+        "collateral coverage",
+    );
 }
 
 #[test]
@@ -360,7 +369,20 @@ fn test_collateral_currency_safety() {
     )
     .expect("Repo construction should succeed");
 
-    // Should error due to currency mismatch
-    let result = collateral_cushion(&repo, &context);
-    assert!(result.is_err());
+    let err = coverage(&repo, &context).expect_err("EUR collateral needs an FX matrix");
+    assert!(err.to_string().contains("FxMatrix is required"), "{err}");
+    let provider = finstack_quant_core::money::fx::SimpleFxProvider::new();
+    provider
+        .set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
+        .unwrap();
+    let context = context.insert_fx(finstack_quant_core::money::fx::FxMatrix::new(
+        std::sync::Arc::new(provider),
+        None,
+    ));
+    approx_eq(
+        coverage(&repo, &context).unwrap(),
+        1.078,
+        1e-12,
+        "EUR collateral, USD cash",
+    );
 }

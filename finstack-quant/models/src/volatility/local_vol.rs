@@ -132,7 +132,7 @@ pub enum LocalVolGridKind {
 /// let surface = builder.build()?;
 ///
 /// // One forward per expiry: F(T) = S·exp((r − q)·T) with S = 100, r − q = 2%.
-/// let forwards: Vec<f64> = expiries.iter().map(|t| 100.0 * (0.02 * t).exp()).collect();
+/// let forwards = [100.5012520859401, 101.00501670841679, 102.02013400267558, 104.08107741923882];
 /// let local_vol = LocalVolSurface::from_implied_vol(&surface, &forwards, finstack_quant_models::volatility::local_vol::ImpliedWingPolicy::Flat)?;
 ///
 /// assert_eq!(local_vol.grid_shape(), (4, 5));
@@ -603,112 +603,6 @@ impl LocalVolSurface {
     /// Grid shape as (n_expiries, n_strikes).
     pub fn grid_shape(&self) -> (usize, usize) {
         (self.expiries.len(), self.strikes.len())
-    }
-}
-
-/// An arbitrage-free implied surface with a term structure of skew, shared by
-/// the local-volatility tests of the extractor, the Monte Carlo process and
-/// the PDE.
-#[cfg(test)]
-pub(crate) mod test_support {
-    use finstack_quant_core::market_data::surfaces::VolSurface;
-
-    /// SSVI surface `w(k, θ) = θ/2·(1 + ρφk + √((φk + ρ)² + 1 − ρ²))` with
-    /// `θ = σ₀²·T` and `φ = η/√θ` (Gatheral & Jacquier 2014, free of static
-    /// arbitrage for `η(1 + |ρ|) ≤ 2`).
-    #[derive(Debug, Clone, Copy)]
-    pub(crate) struct Ssvi {
-        /// At-the-money volatility level.
-        pub(crate) sigma0: f64,
-        /// Spot-volatility correlation; negative gives an equity skew.
-        pub(crate) rho: f64,
-        /// Curvature scale.
-        pub(crate) eta: f64,
-    }
-
-    /// The surface every local-volatility repricing test uses: 20% ATM
-    /// volatility with an at-the-money skew of about `-0.15/√T` per unit of
-    /// log-moneyness.
-    pub(crate) const SKEWED: Ssvi = Ssvi {
-        sigma0: 0.2,
-        rho: -0.5,
-        eta: 0.6,
-    };
-
-    impl Ssvi {
-        /// Total variance and its exact derivatives
-        /// `(w, ∂w/∂T, ∂w/∂k, ∂²w/∂k²)` at log-moneyness `k` and expiry `t`.
-        pub(crate) fn total_variance(&self, k: f64, t: f64) -> (f64, f64, f64, f64) {
-            let theta = self.sigma0 * self.sigma0 * t;
-            let phi = self.eta / theta.sqrt();
-            let root = ((phi * k + self.rho).powi(2) + 1.0 - self.rho * self.rho).sqrt();
-            let w = 0.5 * theta * (1.0 + self.rho * phi * k + root);
-            let dw_dk = 0.5 * theta * phi * (self.rho + (phi * k + self.rho) / root);
-            let d2w_dk2 = 0.5 * theta * phi * phi * (1.0 - self.rho * self.rho) / root.powi(3);
-            // φ'(θ) = −φ/(2θ).
-            let dw_dtheta = 0.5 * (1.0 + self.rho * phi * k + root)
-                - 0.25 * phi * k * (self.rho + (phi * k + self.rho) / root);
-            (w, self.sigma0 * self.sigma0 * dw_dtheta, dw_dk, d2w_dk2)
-        }
-
-        /// Black implied volatility at log-moneyness `k` and expiry `t`.
-        pub(crate) fn implied_vol(&self, k: f64, t: f64) -> f64 {
-            (self.total_variance(k, t).0 / t).sqrt()
-        }
-
-        /// Exact Dupire local volatility at log-moneyness `k` and expiry `t`.
-        pub(crate) fn local_vol(&self, k: f64, t: f64) -> f64 {
-            let (w, dw_dt, dw_dk, d2w_dk2) = self.total_variance(k, t);
-            let density = 1.0 - k / w * dw_dk
-                + 0.25 * (-0.25 - 1.0 / w + k * k / (w * w)) * dw_dk * dw_dk
-                + 0.5 * d2w_dk2;
-            (dw_dt / density).sqrt()
-        }
-
-        /// Implied surface sampled on `expiries` x `strikes`, with
-        /// `forwards[i]` the forward of `expiries[i]`.
-        pub(crate) fn surface(
-            &self,
-            expiries: &[f64],
-            strikes: &[f64],
-            forwards: &[f64],
-        ) -> VolSurface {
-            use finstack_quant_core::market_data::surfaces::{
-                VolGridOpts, VolQuoteType, VolSurfaceAxis,
-            };
-            let mut vols = Vec::with_capacity(expiries.len() * strikes.len());
-            for (&t, &forward) in expiries.iter().zip(forwards) {
-                for &strike in strikes {
-                    vols.push(self.implied_vol((strike / forward).ln(), t));
-                }
-            }
-            VolSurface::from_grid(
-                "SSVI",
-                expiries,
-                strikes,
-                &vols,
-                VolGridOpts {
-                    secondary_axis: VolSurfaceAxis::Strike,
-                    quote_type: VolQuoteType::BlackLognormal,
-                    interpolation_mode:
-                        finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol,
-                },
-                None,
-            )
-            .expect("SSVI surface builds")
-        }
-    }
-
-    /// `count` equally spaced values from `start` to `end` inclusive.
-    pub(crate) fn linspace(start: f64, end: f64, count: usize) -> Vec<f64> {
-        (0..count)
-            .map(|i| start + (end - start) * i as f64 / (count - 1) as f64)
-            .collect()
-    }
-
-    /// Forwards `spot·exp(carry·T)` for each expiry.
-    pub(crate) fn forwards(spot: f64, carry: f64, expiries: &[f64]) -> Vec<f64> {
-        expiries.iter().map(|t| spot * (carry * t).exp()).collect()
     }
 }
 

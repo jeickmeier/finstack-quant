@@ -29,13 +29,13 @@ test('forward interval validates endpoints, accrual and arithmetic through Rust'
         (error) => error.kind === 'validation' && /accrual_year_fraction/.test(error.message)
       );
     }
-    for (const [start, end] of [
-      [0, 1],
-      [-1, -0.5],
-      [2, 2.25],
+    // Simple rates equivalent to 4% continuous over 1, 1/2 and 1/4 years.
+    // Offline Decimal (60 digits), with binary64 discount-ratio roundoff.
+    for (const [start, end, tau, expected] of [
+      [0, 1, 1, 0.040810774192388224],
+      [-1, -0.5, 0.5, 0.04040268005351162],
+      [2, 2.25, 0.25, 0.04020066833667223],
     ]) {
-      const tau = end - start;
-      const expected = Math.expm1(0.04 * tau) / tau;
       assert.ok(Math.abs(curve.rateBetween(start, end, tau) - expected) < 1e-14);
     }
   } finally {

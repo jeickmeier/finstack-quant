@@ -1,5 +1,8 @@
 """Smoke tests for reusable analytical and correlation model bindings.
 
+Black, Heston, SABR and continuous barrier references were calculated
+offline with QuantLib 1.43 using the explicit model inputs below.
+
 Covers:
 - B1: `bs_price`, `bs_greeks`, `implied_vol`.
 - B2: `finstack_quant.models.correlation.nearest_correlation`.
@@ -186,7 +189,7 @@ def test_new_closed_form_bindings_run() -> None:
         },
         {"v0": 0.04, "kappa": 2.0, "theta": 0.04, "vol_of_vol": 0.3, "rho": -0.7},
     )
-    assert 5.0 < p < 15.0
+    assert p == pytest.approx(9.059506894704409, abs=1e-8)
 
 
 def test_spot_iv_round_trip() -> None:
@@ -200,6 +203,7 @@ def test_spot_iv_round_trip() -> None:
         "time_to_expiry": 0.75,
         "option_type": "call",
     })
+    assert price == pytest.approx(5.36747098355434, abs=1e-12)
     iv = implied_vol(
         {
             "kind": "black_scholes",
@@ -210,7 +214,7 @@ def test_spot_iv_round_trip() -> None:
             "expiry": 0.75,
             "is_call": True,
         },
-        price,
+        5.36747098355434,
         IV_CONTROLS,
     )
     assert abs(iv - sigma) < 1e-6
@@ -223,8 +227,7 @@ def test_nearest_correlation_passes_through_valid_matrix() -> None:
     m = [1.0, 0.5, 0.3, 0.5, 1.0, 0.4, 0.3, 0.4, 1.0]
     out = nearest_correlation(m, 3)
     assert len(out) == 9
-    for i in range(3):
-        assert abs(out[i * 3 + i] - 1.0) < 1e-9
+    assert out == pytest.approx(m, abs=1e-9)
 
 
 def test_nearest_correlation_rejects_bad_diagonal() -> None:
@@ -240,7 +243,8 @@ def test_sabr_equity_default_and_model_implied_vol() -> None:
     p = SabrParameters.equity_default()
     assert p.alpha == pytest.approx(0.20)
     vol = p.implied_vol(100.0, 100.0, 1.0, "black_lognormal")
-    assert vol > 0.0
+    # QuantLib 1.43 sabrVolatility with equity parameters.
+    assert vol == pytest.approx(0.20081000000000004, abs=1e-13)
 
 
 def test_sabr_calibrator_round_trip() -> None:
@@ -251,10 +255,11 @@ def test_sabr_calibrator_round_trip() -> None:
     params = SabrParameters(0.2, 1.0, 0.3, -0.2)
     smile = SabrSmile(params, 100.0, 1.0, "black_lognormal")
     strikes = [80.0, 90.0, 100.0, 110.0, 120.0]
-    vols = smile.generate_smile(strikes)
+    vols = [0.2106940447596492, 0.20473418876763372, 0.20081000000000004, 0.19860222774842679, 0.1977886039692624]
+    assert smile.generate_smile(strikes) == pytest.approx(vols, abs=1e-13)
     fitted = SabrCalibrator().calibrate(100.0, strikes, vols, 1.0, 1.0, "black_lognormal").parameters
-    assert abs(fitted.alpha - params.alpha) < 1e-2
-    assert abs(fitted.nu - params.nu) < 1e-1
+    assert abs(fitted.alpha - 0.2) < 1e-2
+    assert abs(fitted.nu - 0.3) < 1e-1
     # Refit smile shape must match input smile. Tolerance reflects rho's
     # weak identifiability on symmetric strikes: the L-M solver settles on a
     # flat-rho equivalent minimum, which leaves residuals of order 1 vol pt
@@ -276,7 +281,8 @@ def test_sabr_unshifted_positive_rates_fit() -> None:
     params = SabrParameters(0.05, 0.5, 0.4, -0.1)
     smile = SabrSmile(params, 0.03, 1.0, "black_lognormal")
     strikes = [0.01, 0.02, 0.03, 0.04, 0.05]
-    vols = smile.generate_smile(strikes)
+    vols = [0.4600305752816058, 0.34322583410514607, 0.2923003207501606, 0.27416115607363284, 0.2717124961833538]
+    assert smile.generate_smile(strikes) == pytest.approx(vols, abs=1e-13)
     fitted = SabrCalibrator().calibrate(0.03, strikes, vols, 1.0, 0.5, "black_lognormal").parameters
     assert fitted.shift is None
     assert fitted.alpha > 0.0
@@ -287,7 +293,8 @@ def test_sabr_negative_rates_preserve_quote_shift() -> None:
     forward = -0.005
     strikes = [-0.015, -0.01, -0.005, 0.0, 0.005]
     smile = SabrSmile(params, forward, 1.0, "shifted_black_lognormal")
-    vols = smile.generate_smile(strikes)
+    vols = [0.6064799816638742, 0.47404520251815163, 0.41348538240512156, 0.38446331290832125, 0.3714855009047479]
+    assert smile.generate_smile(strikes) == pytest.approx(vols, abs=1e-13)
     fitted = (
         SabrCalibrator()
         .with_shift(0.02)
@@ -297,7 +304,7 @@ def test_sabr_negative_rates_preserve_quote_shift() -> None:
     assert fitted.shift is not None
     assert fitted.shift == 0.02
     repriced = SabrSmile(fitted, forward, 1.0, "shifted_black_lognormal").generate_smile(strikes)
-    assert all(abs(actual - quote) / quote <= 1e-4 for actual, quote in zip(repriced, vols, strict=True))
+    assert repriced == pytest.approx(vols, rel=1e-4, abs=0)
     assert fitted.is_shifted()
 
 
@@ -305,25 +312,29 @@ def test_sabr_fixed_shift_and_atm_pinning() -> None:
     params = SabrParameters(0.05, 0.5, 0.4, -0.1, shift=0.03)
     forward = -0.005
     strikes = [-0.015, -0.01, -0.005, 0.0, 0.005]
-    vols = SabrSmile(params, forward, 1.0, "shifted_black_lognormal").generate_smile(strikes)
+    vols = [0.3898846160343886, 0.34669299569341155, 0.3202102946001266, 0.3051053209337498, 0.29754007377254765]
+    authored = SabrSmile(params, forward, 1.0, "shifted_black_lognormal")
+    assert authored.generate_smile(strikes) == pytest.approx(vols, abs=1e-13)
     calibrator = SabrCalibrator().with_shift(0.03).with_atm_pinning(True)
     assert "shift=0.03" in repr(calibrator)
     assert "atm_pinning=True" in repr(calibrator)
     fitted = calibrator.calibrate(forward, strikes, vols, 1.0, 0.5, "shifted_black_lognormal").parameters
     assert fitted.shift == 0.03
     repriced = SabrSmile(fitted, forward, 1.0, "shifted_black_lognormal").generate_smile(strikes)
-    for actual, quote in zip(repriced, vols, strict=True):
-        assert abs(actual - quote) / quote <= calibrator.tolerance
+    assert calibrator.tolerance == 0.0001
+    assert repriced == pytest.approx(vols, rel=1e-4, abs=0)
     with pytest.raises(ValueError, match="displacement"):
         SabrCalibrator().calibrate(forward, strikes, vols, 1.0, 0.5, "shifted_black_lognormal")
 
 
 def test_smile_table_uses_the_selected_quote_type() -> None:
     params = SabrParameters(0.02, 0.5, 0.4, -0.1)
-    for convention in ("normal", "black_lognormal"):
+    # QuantLib 1.43 sabrVolatility, both ATM quote conventions.
+    for convention, expected in [("normal", 0.003506153440676923), ("black_lognormal", 0.11693593138580739)]:
         smile = SabrSmile(params, 0.03, 1.0, convention)
         assert f"quote_type='{convention}'" in repr(smile)
-        assert smile.to_pandas([0.03])["vol"].iloc[0] == params.implied_vol(0.03, 0.03, 1.0, convention)
+        assert smile.to_pandas([0.03])["vol"].iloc[0] == pytest.approx(expected, abs=1e-14)
+        assert params.implied_vol(0.03, 0.03, 1.0, convention) == pytest.approx(expected, abs=1e-14)
 
 
 # B5 — Closed-form exotics
@@ -339,7 +350,7 @@ def test_small_premiums_and_deterministic_boundaries() -> None:
         "time_to_expiry": 1.0,
         "option_type": "call",
     }
-    expected = 1e-16 / math.sqrt(2.0 * math.pi)
+    expected = 3.989422804014327e-17
     for price in (
         bs_price(market),
         bs_price_many(market, [100.0])[0],
@@ -360,25 +371,25 @@ def test_small_premiums_and_deterministic_boundaries() -> None:
     tail = {**market, "spot": 1e200, "strike": 1e200, "volatility": 4.0, "rate": -152.0}
     for price in (
         bs_price(tail),
-        black76_price(1e200, 1e200 * math.exp(152), 4.0, 1.0, True),
+        black76_price(1e200, 1.0298198277160991e266, 4.0, 1.0, True),
         quanto_option_price(tail, -152.0, 0.1, 0.0),
     ):
         assert price == pytest.approx(4.177124093437676e-85, rel=1e-12, abs=0.0)
     deterministic = {**market, "rate": 0.05, "volatility": 0.0}
     price = barrier_option_price(deterministic, 105.12710963760242, "up", "out")
-    assert price == pytest.approx(-100.0 * math.expm1(-0.05), abs=1e-13, rel=0)
+    assert price == pytest.approx(4.877057549928599, abs=1e-13, rel=0)
     forward = math.nextafter(0.01, math.inf)
-    assert black_shifted_price(forward, 0.01, 0.0, 1.0, 0.03, True) == forward - 0.01
+    assert black_shifted_price(forward, 0.01, 0.0, 1.0, 0.03, True) == 1.734723475976807e-18
 
     sigma = 2.0**-24
     lookback = {**market, "volatility": sigma, "dividend_yield": -sigma, "option_type": "put"}
     assert lookback_option_price(lookback, 100.0, "floating") == pytest.approx(2.5311723006561654e-6, rel=1e-8, abs=0)
     cos = {**market, "volatility": 2.0**-520, "spot": 2.0**520, "strike": 2.0**520}
     controls = {"initial_terms": 4096, "initial_l": 512.0, "price_abs_tol": 1e-8}
-    assert bs_cos_price(cos, controls) == pytest.approx(1.0 / math.sqrt(2 * math.pi), rel=0, abs=1e-8)
+    assert bs_cos_price(cos, controls) == pytest.approx(0.3989422804014327, rel=0, abs=1e-8)
 
 
-def test_barrier_knock_in_plus_knock_out_equals_vanilla() -> None:
+def test_up_barriers_and_vanilla_match_analytic_prices() -> None:
     spot, strike, barrier, r, q, sigma, t = 100.0, 100.0, 110.0, 0.05, 0.02, 0.2, 1.0
     up_in = barrier_option_price(
         {
@@ -417,7 +428,9 @@ def test_barrier_knock_in_plus_knock_out_equals_vanilla() -> None:
         "time_to_expiry": t,
         "option_type": "call",
     })
-    assert abs(up_in + up_out - vanilla) < 1e-6
+    assert up_in == pytest.approx(9.110075878317856, abs=1e-12)
+    assert up_out == pytest.approx(0.11692962983619681, abs=1e-12)
+    assert vanilla == pytest.approx(9.227005508154061, abs=1e-12)
 
 
 def test_asian_seasoned_tied_forwards_share_one_shock() -> None:
@@ -433,7 +446,7 @@ def test_asian_seasoned_tied_forwards_share_one_shock() -> None:
         "observed_fixings": [100.0],
         "projected_fixings": [{"time": 1.0, "forward": 70.0}, {"time": 1.0, "forward": 100.0}],
     }
-    expected = 0.95 * (170 / 3) * math.erf(0.2 / math.sqrt(8))
+    expected = 4.288130480160119
     assert asian_option_price(params) == pytest.approx(expected, abs=2e-14)
     assert asian_option_price({**params, "option_type": "put"}) == pytest.approx(expected, abs=2e-14)
 
@@ -537,7 +550,10 @@ def test_sabr_calibration_returns_diagnostics_with_parameters() -> None:
     params = SabrParameters(0.02, 0.5, 0.4, -0.3)
     forward, expiry = 0.03, 2.0
     strikes = [0.02, 0.025, 0.03, 0.035, 0.04]
-    quotes = SabrSmile(params, forward, expiry, "black_lognormal").generate_smile(strikes)
+    quotes = [0.17141227430837952, 0.1392394669610007, 0.1177656380947416, 0.1095957167294865, 0.11185805002773835]
+    assert SabrSmile(params, forward, expiry, "black_lognormal").generate_smile(strikes) == pytest.approx(
+        quotes, abs=1e-13
+    )
     fit = SabrCalibrator().calibrate(forward, strikes, quotes, expiry, 0.5, "black_lognormal")
     assert isinstance(fit, SabrCalibrationOutcome)
     assert SabrCalibrationOutcome.from_json(fit.to_json()).to_json() == fit.to_json()
@@ -547,4 +563,8 @@ def test_sabr_calibration_returns_diagnostics_with_parameters() -> None:
     assert len(fit.quote_errors) == len(quotes)
     assert fit.max_relative_quote_error <= 1e-4
     repriced = SabrSmile(fit.parameters, forward, expiry, "black_lognormal").generate_smile(strikes)
+    assert repriced == pytest.approx(quotes, rel=1e-4)
+    assert fit.quote_errors == pytest.approx([0.0] * 5, abs=1e-5)
+    # The reported errors are the fitted smile minus the quotes it was given,
+    # quote by quote, not a figure that only has to be small.
     assert fit.quote_errors == pytest.approx([actual - quote for actual, quote in zip(repriced, quotes, strict=True)])

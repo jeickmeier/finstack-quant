@@ -713,19 +713,23 @@ mod tests {
         };
 
         let result = allocate_weights(&spec).expect("large capital must allocate");
-        for (allocation, weight) in result.allocations.iter().zip(weights) {
+        // Decimal allocations of the ten-million budget, rounded to ten places.
+        let expected = [
+            1_933_063.3454364168,
+            1_553_896.589873182,
+            859_417.7409210618,
+            1_996_966.265689855,
+            3_656_656.058079483,
+        ];
+        assert_eq!(result.allocations.len(), expected.len());
+        for (allocation, capital) in result.allocations.iter().zip(expected) {
             assert!(
-                (allocation.capital - 10_000_000.0 * weight).abs() <= 1e-8,
-                "{}: capital {} for weight {weight}",
-                allocation.id,
-                allocation.capital
+                (allocation.capital - capital).abs() <= 1e-8,
+                "{}",
+                allocation.id
             );
         }
-        let total = neumaier_sum(result.allocations.iter().map(|a| a.capital)).unwrap();
-        assert!(
-            (total - 10_000_000.0).abs() <= 1e-8,
-            "capitals sum to {total}"
-        );
+        assert!((result.diagnostics.weights_sum - 1.0).abs() < 1e-15);
     }
 
     #[test]

@@ -22,7 +22,7 @@ fn base_date() -> Date {
 fn flat_hazard_curve_has_constant_intensity() {
     let curve = HazardCurve::flat("FLAT", base_date(), 0.02, 0.4, DayCount::Act365F)
         .expect("valid flat curve");
-    assert!((curve.sp(3.0).unwrap() - (-0.06_f64).exp()).abs() < 1e-12);
+    assert!((curve.sp(3.0).unwrap() - 0.9417645335842487).abs() < 1e-12);
     assert!((curve.hazard_rate(0.5).unwrap() - 0.02).abs() < 1e-12);
     assert!((curve.hazard_rate(7.0).unwrap() - 0.02).abs() < 1e-12);
     assert!((curve.recovery_rate() - 0.4).abs() < 1e-12);
@@ -205,8 +205,13 @@ fn sp_analytical_verification_constant_hazard() {
         .unwrap();
 
     // S(t) = exp(-λ*t) for constant λ
-    for t in [1.0, 2.5, 5.0, 7.5, 10.0] {
-        let expected = (-0.02_f64 * t).exp();
+    for (t, expected) in [
+        (1.0, 0.9801986733067553),
+        (2.5, 0.951229424500714),
+        (5.0, 0.9048374180359596),
+        (7.5, 0.8607079764250578),
+        (10.0, 0.8187307530779818),
+    ] {
         let actual = curve.sp(t).unwrap();
         assert!(
             (actual - expected).abs() < 1e-12,
@@ -231,7 +236,7 @@ fn sp_piecewise_verification() {
         .unwrap();
 
     // S(1) = exp(-0.01*1) - first lambda applies through the first pillar
-    let expected_1 = (-0.01_f64 * 1.0).exp();
+    let expected_1 = 0.9900498337491681;
     assert!(
         (curve.sp(1.0).unwrap() - expected_1).abs() < 1e-12,
         "SP at t=1: got {}, expected {}",
@@ -240,7 +245,7 @@ fn sp_piecewise_verification() {
     );
 
     // S(3) = exp(-(0.01*1 + 0.015*1 + 0.02*1))
-    let expected_3 = (-(0.01_f64 * 1.0 + 0.015 * 1.0 + 0.02 * 1.0)).exp();
+    let expected_3 = 0.9559974818331;
     assert!(
         (curve.sp(3.0).unwrap() - expected_3).abs() < 1e-12,
         "SP at t=3: got {}, expected {}",
@@ -249,7 +254,7 @@ fn sp_piecewise_verification() {
     );
 
     // Default prob P(1,3) = S(1) - S(3)
-    let expected_dp = expected_1 - expected_3;
+    let expected_dp = 0.034052351916068146;
     assert!(
         (curve.default_prob(1.0, 3.0).unwrap() - expected_dp).abs() < 1e-12,
         "Default prob 1-3: got {}, expected {}",
@@ -294,7 +299,8 @@ fn test_hazard_curve_sp() {
     let surv_1 = curve.sp(1.0).unwrap();
     let surv_5 = curve.sp(5.0).unwrap();
 
-    assert!(surv_1 < 1.0 && surv_1 > 0.0);
+    assert!((surv_1 - 0.9900498337491681).abs() < 1e-14);
+    assert!((surv_5 - 0.9351952013367766).abs() < 1e-14);
     assert!(surv_5 < surv_1);
 }
 
@@ -308,29 +314,39 @@ fn test_hazard_curve_default_probability() {
         .build()
         .unwrap();
 
-    // Default probability = 1 - survival
-    let surv = curve.sp(1.0).unwrap();
-    let default_prob = 1.0 - surv;
-
-    assert!(default_prob > 0.0 && default_prob < 1.0);
+    // One-year default at 1% constant intensity. Roundoff in survival
+    // must remain well below one part in a trillion in probability units.
+    assert!((curve.default_prob(0., 1.).unwrap() - 0.009950166250831947).abs() < 1e-14);
 }
 
 #[test]
-fn test_hazard_curve_cds_spread_bootstrap() {
-    // Test bootstrapping from CDS spreads
-    let spreads = vec![(1.0, 0.0100), (3.0, 0.0150), (5.0, 0.0200)];
-
-    let curve = HazardCurve::builder("CDS-BOOT")
+fn intensity_and_survival_pillars_match_independent_credit_controls() {
+    // The core curve takes intensities, not par spreads. CDS quote
+    // calibration is covered by calibration's hazard_curve_cds_repricing.
+    // Interval ends 1, 3 and 5 give cumulative hazards 0.01, 0.04, 0.08.
+    let curve = HazardCurve::builder("INTENSITIES")
         .base_date(test_date())
         .day_count(DayCount::Act365F)
-        .knots(spreads)
+        .knots([(1., 0.01), (3., 0.015), (5., 0.02)])
         .recovery_rate(0.4)
         .build()
         .unwrap();
-
-    // Hazard rates should be consistent with spreads
-    let surv = curve.sp(1.0).unwrap();
-    assert!(surv > 0.95 && surv < 1.0);
+    let inputs = [
+        (1., 0.9900498337491681),
+        (3., 0.9607894391523232),
+        (5., 0.9231163463866358),
+    ];
+    let implied =
+        HazardCurve::from_survival_probs("SURVIVAL", test_date(), &inputs, 0.4, DayCount::Act365F)
+            .unwrap();
+    for (t, intensity, survival) in [
+        (1., 0.01, 0.9900498337491681),
+        (3., 0.015, 0.9607894391523232),
+        (5., 0.02, 0.9231163463866358),
+    ] {
+        assert!((curve.sp(t).unwrap() - survival).abs() < 1e-14);
+        assert!((implied.hazard_rate(t).unwrap() - intensity).abs() < 1e-14);
+    }
 }
 
 #[test]
@@ -344,8 +360,8 @@ fn test_hazard_curve_recovery_rate_zero() {
         .build()
         .unwrap();
 
-    let surv = curve.sp(1.0).unwrap();
-    assert!(surv < 1.0);
+    assert_eq!(curve.recovery_rate(), 0.0);
+    assert!((curve.sp(1.).unwrap() - 0.9801986733067553).abs() < 1e-14);
 }
 
 #[test]
@@ -359,13 +375,13 @@ fn test_hazard_curve_recovery_rate_full() {
         .build()
         .unwrap();
 
-    // Even with defaults, full recovery means no expected loss
-    let surv = curve.sp(1.0).unwrap();
-    assert!(surv > 0.0);
+    // Recovery changes the loss severity, not the survival probability.
+    assert_eq!(curve.recovery_rate(), 1.0);
+    assert!((curve.sp(1.).unwrap() - 0.9801986733067553).abs() < 1e-14);
 }
 
 #[test]
-fn test_hazard_curve_edge_case_zero_spreads() {
+fn test_hazard_curve_edge_case_zero_intensity() {
     // Zero hazard rates (no default risk)
     let curve = HazardCurve::builder("RISK-FREE")
         .base_date(test_date())
@@ -392,7 +408,7 @@ fn test_hazard_curve_very_long_tenor() {
         .unwrap();
 
     let surv_30y = curve.sp(30.0).unwrap();
-    assert!(surv_30y > 0.0 && surv_30y < 1.0);
+    assert!((surv_30y - 0.554327284734507).abs() < 1e-14);
 }
 
 #[test]
@@ -405,11 +421,13 @@ fn test_hazard_curve_interpolation() {
         .build()
         .unwrap();
 
-    // Interpolated hazard rate at t=3
+    // Piecewise constant intensities, with 1% through year one and 2% thereafter.
+    assert_eq!(curve.hazard_rate(3.).unwrap(), 0.02);
     let surv_3 = curve.sp(3.0).unwrap();
     let surv_1 = curve.sp(1.0).unwrap();
     let surv_5 = curve.sp(5.0).unwrap();
 
+    assert!((surv_3 - 0.951229424500714).abs() < 1e-14);
     // Should be between the pillars
     assert!(surv_3 < surv_1 && surv_3 > surv_5);
 }

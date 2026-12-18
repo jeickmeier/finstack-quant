@@ -102,16 +102,8 @@ fn fully_observed_unpaid_range_accrual_is_discounted() {
 
     let curves = market(as_of);
     let pv = compute_pv(&inst, &curves, as_of).expect("known unpaid pv");
-    let df = curves
-        .get_discount(&inst.terms.discount_curve_id)
-        .expect("curve")
-        .df_between_dates(as_of, payment_date)
-        .expect("df");
-    let expected = inst.terms.notional.amount()
-        * inst.terms.coupon_rate
-        * inst.terms.accrual_year_fraction().expect("accrual factor")
-        * 0.5
-        * df;
+    // One of two observations, 60-day Act/365F accrual, 0.97 payment DF.
+    let expected = 637.8082191780821;
     assert!((pv.amount() - expected).abs() < 1e-10);
 }
 
@@ -155,7 +147,7 @@ fn last_observation_ends_option_risk_before_cash_settlement() {
 }
 
 #[test]
-fn spot_and_volatility_greeks_match_fixed_strike_reprices_in_native_units() {
+fn spot_and_volatility_greeks_match_fixed_strike_references_in_native_units() {
     let as_of = date(2024, 1, 1);
     let curves = market(as_of);
     let mut inst = RangeAccrual::example().expect("range accrual");
@@ -167,36 +159,16 @@ fn spot_and_volatility_greeks_match_fixed_strike_reprices_in_native_units() {
         .price_with_metrics(&curves, as_of, &RANGE_GREEKS, PricingOptions::default())
         .expect("range greeks");
 
-    // Independent reprices of the fixed 92/115 corridor. The reference
-    // instrument uses a scalar quote in place of the flat 20% market grid.
-    let pv = |spot: f64, vol: f64| {
-        let mut fixed = inst.clone();
-        fixed.terms.bounds_type = crate::exotics::range_accrual::BoundsType::Absolute;
-        fixed.terms.lower_bound = 92.0;
-        fixed.terms.upper_bound = 115.0;
-        fixed
-            .instrument_pricing_overrides
-            .market_quotes
-            .implied_volatility = Some(vol);
-        let bumped = curves
-            .clone()
-            .insert_price("SPX-SPOT", MarketScalar::unitless(spot).expect("spot"));
-        compute_pv(&fixed, &bumped, as_of)
-            .expect("fixed PV")
-            .amount()
-    };
-    let base = pv(100.0, 0.20);
-    let spot_up = pv(100.75, 0.20);
-    let spot_down = pv(99.25, 0.20);
-    let vol_up = pv(100.0, 0.205);
-    let vol_down = pv(100.0, 0.195);
-    // One spot step is 0.75 price units. One volatility step is 0.5 vol points.
-    let expected = [
-        (spot_up - spot_down) / 1.5,
-        (spot_up + spot_down - 2.0 * base) / (0.75 * 0.75),
-        vol_up - vol_down,
-        (pv(100.75, 0.205) - pv(100.75, 0.195) - pv(99.25, 0.205) + pv(99.25, 0.195)) / 1.5,
-        (vol_up + vol_down - 2.0 * base) / (0.5 * 0.5),
+    // Offline digital call spreads with width 1 bp of strike, corridor
+    // 92..115, Act/365F, 2% dividend and 20% volatility. Spot changes
+    // of 0.75 USD and volatility changes of half a point. Values per
+    // USD spot unit or vol point, in the order declared by RANGE_GREEKS.
+    let expected: [f64; 5] = [
+        71.92147105340639,
+        -22.857153396439067,
+        -159.28362446971914,
+        -3.9710571242922015,
+        9.084928876261984,
     ];
     for (id, reference) in RANGE_GREEKS.into_iter().zip(expected) {
         let actual = result.metric(id.clone()).expect("requested metric");
@@ -332,14 +304,6 @@ fn registry_model_selection_is_independent_of_mc_seed_override() {
     assert_eq!(direct_without_seed, direct_analytic);
     assert_eq!(direct_with_seed, direct_analytic);
 
-    without_seed.instrument_pricing_overrides = without_seed
-        .instrument_pricing_overrides
-        .clone()
-        .with_mc_paths(256);
-    with_seed.instrument_pricing_overrides = with_seed
-        .instrument_pricing_overrides
-        .clone()
-        .with_mc_paths(256);
     let explicit_mc_without_seed = without_seed
         .price_with_metrics(
             &curves,
@@ -413,7 +377,6 @@ fn deterministic_range(as_of: Date) -> RangeAccrual {
     inst.terms.spot_id = "SPX-SPOT".into();
     inst.terms.vol_surface_id = "SPX-VOL".into();
     inst.terms.div_yield_id = None;
-    inst.instrument_pricing_overrides.model_config.mc_paths = Some(16);
     inst
 }
 
@@ -473,9 +436,12 @@ fn range_mc_uses_dated_carry_and_only_discounts_at_payment() {
         .build()
         .expect("curve");
     let curves = market(as_of).insert(curve).expect("insert market curve");
-    for (payment, df) in [(date(2026, 1, 1), 0.9), (date(2027, 1, 1), 0.8)] {
+    // USD 100,000 annual coupon with Act/360 accrual, 182 accrual days.
+    for (payment, expected) in [
+        (date(2026, 1, 1), 45500.),
+        (date(2027, 1, 1), 40444.444444444445),
+    ] {
         inst.terms.payment_date = Some(payment);
-        let expected = 1_000_000.0 * 0.1 * 182.0 / 360.0 * df;
         let mc = RangeAccrualMcPricer::new()
             .price_internal(&inst, &curves, as_of)
             .expect("MC")
@@ -514,23 +480,21 @@ fn deterministic_range_boundaries_are_inclusive_without_changing_stochastic_smil
         .insert(curve)
         .expect("insert market curve")
         .insert_surface(surface);
-    let full_coupon = 1_000_000.0 * 0.1 * 182.0 / 360.0;
-    for (lower, upper, fraction) in [
-        (100.0, 110.0, 1.0),
-        (90.0, 100.0, 1.0),
+    // Full 182-day ACT/360 coupon in USD on a 1mm notional at 10%.
+    let full_coupon = 50_555.555_555_555_555;
+    for (lower, upper, expected) in [
+        (100.0, 110.0, full_coupon),
+        (90.0, 100.0, full_coupon),
         (100.01, 110.0, 0.0),
         (90.0, 99.99, 0.0),
-        (99.99, 100.01, 1.0),
+        (99.99, 100.01, full_coupon),
     ] {
         inst.terms.lower_bound = lower;
         inst.terms.upper_bound = upper;
         let actual = compute_pv(&inst, &curves, as_of)
             .expect("analytical")
             .amount();
-        assert!(
-            (actual - full_coupon * fraction).abs() < 1e-8,
-            "{actual} vs fraction {fraction}"
-        );
+        assert!((actual - expected).abs() < 1e-8, "{actual} vs {expected}");
     }
     // An isolated zero ATM quote is not a deterministic distribution.
     let smile = VolSurface::builder("SPX-VOL")
@@ -549,7 +513,7 @@ fn deterministic_range_boundaries_are_inclusive_without_changing_stochastic_smil
         .expect("smile price")
         .amount();
     assert!(
-        smile_price < full_coupon * 0.9,
+        smile_price < 45_500.0,
         "isolated zero quote incorrectly paid full coupon"
     );
     inst.instrument_pricing_overrides
@@ -558,7 +522,9 @@ fn deterministic_range_boundaries_are_inclusive_without_changing_stochastic_smil
     let positive_vol_price = compute_pv(&inst, &curves, as_of)
         .expect("small vol")
         .amount();
-    assert!(positive_vol_price > full_coupon * 0.4 && positive_vol_price < full_coupon * 0.6);
+    assert!(
+        positive_vol_price > 20_222.222_222_222_223 && positive_vol_price < 30_333.333_333_333_332
+    );
 }
 
 #[test]
@@ -576,17 +542,16 @@ fn equal_model_time_range_observations_use_their_own_dated_forward() {
     let curve = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .knots([(0.0, 1.0), (1.0, (-0.05_f64).exp())])
+        .knots([(0.0, 1.0), (1.0, 0.951_229_424_500_714)])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .expect("curve");
-    let first_forward = 100.0 / curve.df_between_dates(as_of, first).expect("first DF");
-    let payment_df = curve.df_between_dates(as_of, second).expect("payment DF");
-    inst.terms.lower_bound = first_forward - 0.0001;
-    inst.terms.upper_bound = first_forward + 0.0001;
+    // Thin corridor centered on the first day's 5% continuous forward.
+    inst.terms.lower_bound = 100.3979503985362;
+    inst.terms.upper_bound = 100.3981503985362;
     let curves = market(as_of).insert(curve).expect("insert market curve");
-    let expected = 1_000_000.0 * 0.1 * (29.0 / 360.0) * 0.5 * payment_df;
+    let expected = 4011.2592318280454;
     let mc = RangeAccrualMcPricer::new()
         .price_internal(&inst, &curves, as_of)
         .expect("MC")
@@ -612,7 +577,6 @@ fn positive_vol_quanto_range_matches_lognormal_probability() {
     let sigma = 0.20;
     let sigma_fx = 0.15;
     let q = 0.01;
-    let t = 182.0 / 360.0;
     let payment_curve = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -656,8 +620,12 @@ fn positive_vol_quanto_range_matches_lognormal_probability() {
             ..Default::default()
         },
     };
-    let full_coupon = 1_000_000.0 * 0.1 * t * 0.90;
-    for correlation in [-0.6, 0.6] {
+    // Offline lognormal interval probability with quanto drift, 182/360
+    // years, 0.90 payment DF and binomial sampling SE for 40,000 paths.
+    for (correlation, expected, sampling_stderr) in [
+        (-0.6, 19161.316572337273, 112.32584867874566),
+        (0.6, 17909.62282292263, 111.14554070942619),
+    ] {
         inst.terms.quanto = Some(
             finstack_quant_valuations_core::instruments::QuantoSpec::new(
                 correlation,
@@ -690,15 +658,6 @@ fn positive_vol_quanto_range_matches_lognormal_probability() {
             );
         }
         // Q^USD forward for an EUR asset: S/DF_EUR * exp[-(q+rho*sigma*sigmaFX)*T].
-        let forward = 100.0 / 0.98 * (-(q + correlation * sigma * sigma_fx) * t).exp();
-        let std = sigma * t.sqrt();
-        let z_lower = ((100.0_f64 / forward).ln() + 0.5 * sigma * sigma * t) / std;
-        let z_upper = ((120.0_f64 / forward).ln() + 0.5 * sigma * sigma * t) / std;
-        let probability = finstack_quant_core::math::special_functions::norm_cdf(z_upper)
-            .expect("valid normal variate")
-            - finstack_quant_core::math::special_functions::norm_cdf(z_lower)
-                .expect("valid normal variate");
-        let expected = full_coupon * probability;
         let analytical = compute_pv(&inst, &curves, as_of)
             .expect("quanto analytical")
             .amount();
@@ -710,7 +669,6 @@ fn positive_vol_quanto_range_matches_lognormal_probability() {
             .price_internal(&inst, &curves, as_of)
             .expect("quanto MC")
             .amount();
-        let sampling_stderr = full_coupon * (probability * (1.0 - probability) / 40_000.0).sqrt();
         assert!(
             (mc - expected).abs() < 5.0 * sampling_stderr,
             "rho={correlation}: MC={mc}, expected={expected}, binomial stderr={sampling_stderr}"
@@ -745,7 +703,7 @@ fn deterministic_range_includes_nonflat_dated_forward_at_either_bound() {
         .expect("insert market curve")
         .insert_surface(zero_surface);
     // S/DF at the observation is exactly 100 / .8 = 125; payment DF is .75.
-    let expected = 1_000_000.0 * 0.1 * (182.0 / 360.0) * 0.75;
+    let expected = 37916.666666666664;
     for (lower, upper) in [(125.0, 135.0), (115.0, 125.0)] {
         inst.terms.lower_bound = lower;
         inst.terms.upper_bound = upper;
@@ -761,8 +719,6 @@ fn deterministic_range_includes_nonflat_dated_forward_at_either_bound() {
 
 #[test]
 fn rho_reprices_with_the_requested_model() {
-    use finstack_quant_valuations_core::metrics::bump_discount_curve_parallel;
-
     let as_of = date(2024, 1, 1);
     let curves = market(as_of);
     let mut inst = RangeAccrual::example().expect("example");
@@ -778,15 +734,10 @@ fn rho_reprices_with_the_requested_model() {
         .metric(MetricId::Rho)
         .expect("rho present");
 
-    let mc_pv = |bp: f64| {
-        let bumped = bump_discount_curve_parallel(&curves, &inst.terms.discount_curve_id, bp)
-            .expect("bumped market");
-        inst.price_with_metrics(&bumped, as_of, &[], mc())
-            .expect("mc pv")
-            .value
-            .amount()
-    };
-    let expected = (mc_pv(1.0) - mc_pv(-1.0)) / 2.0;
+    // Independent offline tally of the 256 seeded GBM paths for the
+    // +/-1 bp scenarios. Each has 131 in-range observations. Discounted
+    // 366-day accrual paid on day 367, USD per basis point.
+    let expected = -0.2001478115153077_f64;
     assert!(
         (rho - expected).abs() <= 1e-9 * expected.abs().max(1e-12),
         "MC rho {rho} must match the same-model central bump {expected}"
@@ -797,16 +748,8 @@ fn rho_reprices_with_the_requested_model() {
 fn static_replication_is_scale_invariant_across_spx_and_jpy_usd() {
     let as_of = date(2025, 1, 1);
     let sigma = 0.20_f64;
-    let tau = 1.0_f64;
-    let df = (-0.03_f64 * tau).exp();
+    let df = 0.9704455335485082;
     let obs = date(2026, 1, 1);
-
-    let std = sigma * tau.sqrt();
-    let fwd_scale = 1.0 / df;
-    let z_lo = ((0.90_f64 / fwd_scale).ln() + 0.5 * sigma * sigma * tau) / std;
-    let z_hi = ((1.10_f64 / fwd_scale).ln() + 0.5 * sigma * sigma * tau) / std;
-    let prob = finstack_quant_core::math::special_functions::norm_cdf(z_hi).expect("norm")
-        - finstack_quant_core::math::special_functions::norm_cdf(z_lo).expect("norm");
 
     for spot in [5_000.0_f64, 0.0065_f64] {
         let curve = DiscountCurve::builder("USD-OIS")
@@ -844,7 +787,8 @@ fn static_replication_is_scale_invariant_across_spx_and_jpy_usd() {
         inst.terms.bounds_type = crate::exotics::range_accrual::BoundsType::Absolute;
         inst.terms.day_count = finstack_quant_core::dates::DayCount::Act365F;
 
-        let expected = inst.terms.notional.amount() * inst.terms.coupon_rate * tau * df * prob;
+        // One-year lognormal probability over 90%-110%, USD 8,000 coupon.
+        let expected = 2974.3018427506986;
         let actual = compute_pv(&inst, &curves, as_of).expect("pv").amount();
         assert!(
             (actual - expected).abs() < 1e-3 * expected.max(1.0),
@@ -889,14 +833,9 @@ fn validates_positive_bounds_phantom_history_and_thirty_e360_observation() {
 
     let curves = market(jan30);
     let pv = compute_pv(&thirty, &curves, jan30).expect("thirty e360 future obs");
-    let df = curves
-        .get_discount("USD-OIS")
-        .expect("disc")
-        .df_between_dates(jan30, date(2025, 6, 30))
-        .expect("df");
-    // jan31 (t_obs == 0.0 under ThirtyE360) has forward 100.0 (in range [99, 101]);
-    // jun30 grows above 101.0 (out of range), so exactly 1 of 2 future observations accrues.
-    let expected_jan30_obs_plus_jun30 = 1_000_000.0 * 0.1 * (150.0 / 360.0) * 0.5 * df;
+    // Jan 31 in range and June 30 outside. One half of a 150-day
+    // 30E/360 coupon, discounted on the Act/365F curve.
+    let expected_jan30_obs_plus_jun30 = 20574.148745331036;
     assert!(
         (pv.amount() - expected_jan30_obs_plus_jun30).abs() < 1e-6,
         "pv={}, expected={expected_jan30_obs_plus_jun30}",

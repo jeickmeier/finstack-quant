@@ -5,7 +5,7 @@
 use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_cashflows::builder::{DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
@@ -113,15 +113,6 @@ fn simulate(deal: &StructuredCredit) -> SimulationRun {
     deal.run_simulation(&market(), close()).expect("simulation")
 }
 
-fn interest_on(run: &SimulationRun, id: &str, date: Date) -> f64 {
-    run.tranches[id]
-        .interest_flows
-        .iter()
-        .filter(|(flow_date, _)| *flow_date == date)
-        .map(|(_, amount)| amount.amount())
-        .sum()
-}
-
 /// The 1% the cap withholds in period one (on the note's own accrual)
 /// is repaid in period two from the excess interest ahead of equity, so the
 /// senior receives its capped coupon plus the prior carryover and equity the
@@ -131,65 +122,31 @@ fn interest_on(run: &SimulationRun, id: &str, date: Date) -> f64 {
 fn withheld_interest_accrues_as_a_carryover_and_is_repaid_from_excess_before_equity() {
     let with = simulate(&deal(true));
     let without = simulate(&deal(false));
-    let dates: Vec<Date> = with
-        .diagnostics
-        .periods
-        .iter()
-        .take(3)
-        .map(|period| period.payment_date)
-        .collect();
-    let accrual = |from: Date, to: Date| {
-        DayCount::Act360
-            .year_fraction(from, to, DayCountContext::default())
-            .expect("accrual")
-    };
-    let capped_1 = 800_000.0 * 0.05 * accrual(close(), dates[0]);
-    let withheld_1 = 800_000.0 * 0.01 * accrual(close(), dates[0]);
-    let capped_2 = 800_000.0 * 0.05 * accrual(dates[0], dates[1]);
-    let withheld_2 = 800_000.0 * 0.01 * accrual(dates[0], dates[1]);
-    let pool_interest = 1_000_000.0 * 0.05 / 12.0;
-
-    assert!(
-        (interest_on(&with, "SR", dates[0]) - capped_1).abs() < 0.01,
-        "period one pays the capped coupon only: {}",
-        interest_on(&with, "SR", dates[0])
-    );
-    assert!(
-        (interest_on(&with, "EQ", dates[0]) - (pool_interest - capped_1)).abs() < 0.01,
-        "period one excess reaches equity: {}",
-        interest_on(&with, "EQ", dates[0])
-    );
-    assert!(
-        (interest_on(&with, "SR", dates[1]) - (capped_2 + withheld_1)).abs() < 0.01,
-        "period two repays the period-one carryover: {} vs {}",
-        interest_on(&with, "SR", dates[1]),
-        capped_2 + withheld_1
-    );
-    assert!(
-        (interest_on(&with, "EQ", dates[1]) - (pool_interest - capped_2 - withheld_1)).abs() < 0.01,
-        "equity is behind the carryover: {}",
-        interest_on(&with, "EQ", dates[1])
-    );
-    assert!(
-        (interest_on(&with, "SR", dates[2])
-            - (800_000.0 * 0.05 * accrual(dates[1], dates[2]) + withheld_2))
-            .abs()
-            < 0.01,
-        "each period repays the previous period's carryover"
-    );
-    assert!(
-        (interest_on(&without, "SR", dates[1]) - capped_2).abs() < 0.01,
-        "without the carryover the capped-off coupon is never owed: {}",
-        interest_on(&without, "SR", dates[1])
-    );
-    assert!(
-        with.tranches["SR"].total_interest.amount()
-            > without.tranches["SR"].total_interest.amount() + 30_000.0,
-        "over the deal the carryover repays about 1% a year on 800k"
-    );
-    assert_eq!(
-        with.tranches["SR"].total_deferred.amount(),
-        0.0,
-        "the carryover is not a deferred coupon"
-    );
+    // Independent ACT/360 schedule for Jan–Mar 2024 (31, 29 and 31 days).
+    // A 5% cap leaves 1% to repay from the next 30/360 pool coupon.
+    // The USD cent bound allows fractional-cent accruals.
+    let rows = [
+        (d(2024, 2, 1), 3_444.444_444, 722.222_222, 3_444.444_444),
+        (d(2024, 3, 1), 3_911.111_111, 255.555_556, 3_222.222_222),
+        (d(2024, 4, 1), 4_088.888_889, 77.777_778, 3_444.444_444),
+    ];
+    for (i, (payment, sr, eq, capped)) in rows.into_iter().enumerate() {
+        for (run, id, expected) in [
+            (&with, "SR", sr),
+            (&with, "EQ", eq),
+            (&without, "SR", capped),
+        ] {
+            let (date, amount) = run.tranches[id].interest_flows[i];
+            assert_eq!(date, payment);
+            assert!(
+                (amount.amount() - expected).abs() < 0.01,
+                "{id} at {date}: {amount:?}"
+            );
+        }
+    }
+    // Five years span 1,827 days. December 2028's withheld coupon has
+    // no later period in which to be repaid.
+    assert!((with.tranches["SR"].total_interest.amount() - 242_911.111_111).abs() < 0.01);
+    assert!((without.tranches["SR"].total_interest.amount() - 203_000.0).abs() < 0.01);
+    assert_eq!(with.tranches["SR"].total_deferred.amount(), 0.0);
 }

@@ -253,19 +253,31 @@ fn replace_portfolio_instruments(
 ///
 /// # Examples
 ///
-/// ```no_run
-/// use finstack_quant_core::config::FinstackConfig;
-/// use finstack_quant_core::market_data::context::MarketContext;
+/// ```rust
+/// # use finstack_quant_core::{currency::Currency, config::FinstackConfig};
+/// # use finstack_quant_core::market_data::{context::MarketContext, scalars::MarketScalar};
+/// # use finstack_quant_valuations::instruments::equity::spot::Equity;
+/// # use finstack_quant_portfolio::{Portfolio, position::{Position,PositionUnit},types::Entity};
+/// # use time::macros::date;
+/// # use std::sync::Arc;
+/// # fn main() -> Result<(),Box<dyn std::error::Error>> {
+/// let as_of = date!(2025-11-20);
+/// let equity = Equity::new("ABC","ABC",Currency::USD).with_spot_id("ABC");
+/// let lot = Position::new("lot","fund","ABC",Arc::new(equity),2.,PositionUnit::Units)?;
+/// let portfolio = Portfolio::builder("desk").as_of(as_of)
+///     .base_currency(Currency::USD).entity(Entity::new("fund"))
+///     .position(lot).build()?;
+/// # let usd = finstack_quant_core::market_data::term_structures::DiscountCurve::flat(
+/// #     "USD", as_of, 0.03, finstack_quant_core::dates::DayCount::Act365F)?;
+/// let market = MarketContext::new().insert(usd)?.insert_price("ABC",MarketScalar::unitless(100.)?);
+/// use finstack_quant_scenarios::{OperationSpec,ScenarioSpec};
+/// let scenario = ScenarioSpec {
+///     id:"down".into(), name:None, description:None, priority:0, resolution_mode:Default::default(),
+///     operations:vec![OperationSpec::EquityPricePct {ids:vec!["ABC".into()], pct:-10.}],
+/// };
 /// use finstack_quant_portfolio::scenarios::apply_scenario_and_revalue;
-/// use finstack_quant_scenarios::ScenarioSpec;
-///
-/// # fn main() -> finstack_quant_portfolio::Result<()> {
-/// # let portfolio: finstack_quant_portfolio::Portfolio = unimplemented!("Provide a portfolio");
-/// # let market: MarketContext = unimplemented!("Provide market data");
-/// # let scenario: ScenarioSpec = unimplemented!("Provide a scenario");
-/// let config = FinstackConfig::default();
-/// let finstack_quant_portfolio::scenarios::ScenarioRevalueView { valuation, report: _report } = apply_scenario_and_revalue(&portfolio, &scenario, &market, &config, None)?;
-/// println!("Stressed total: {}", valuation.total_base_currency);
+/// let result = apply_scenario_and_revalue(&portfolio,&scenario,&market,&FinstackConfig::default(),None)?;
+/// assert_eq!(result.valuation.total_base_currency.amount(),180.);
 /// # Ok(())
 /// # }
 /// ```
@@ -552,19 +564,32 @@ pub fn attribute_scenario_pnl(
 ///
 /// # Examples
 ///
-/// ```no_run
-/// use finstack_quant_core::config::FinstackConfig;
-/// use finstack_quant_core::market_data::context::MarketContext;
+/// ```rust
+/// # use finstack_quant_core::{currency::Currency, config::FinstackConfig};
+/// # use finstack_quant_core::market_data::{context::MarketContext, scalars::MarketScalar};
+/// # use finstack_quant_valuations::instruments::equity::spot::Equity;
+/// # use finstack_quant_portfolio::{Portfolio, position::{Position,PositionUnit},types::Entity};
+/// # use time::macros::date;
+/// # use std::sync::Arc;
+/// # fn main() -> Result<(),Box<dyn std::error::Error>> {
+/// let as_of = date!(2025-11-20);
+/// let equity = Equity::new("ABC","ABC",Currency::USD).with_spot_id("ABC");
+/// let lot = Position::new("lot","fund","ABC",Arc::new(equity),2.,PositionUnit::Units)?;
+/// let portfolio = Portfolio::builder("desk").as_of(as_of)
+///     .base_currency(Currency::USD).entity(Entity::new("fund"))
+///     .position(lot).build()?;
+/// # let usd = finstack_quant_core::market_data::term_structures::DiscountCurve::flat(
+/// #     "USD", as_of, 0.03, finstack_quant_core::dates::DayCount::Act365F)?;
+/// let market = MarketContext::new().insert(usd)?.insert_price("ABC",MarketScalar::unitless(100.)?);
+/// use finstack_quant_scenarios::{OperationSpec,ScenarioSpec};
+/// let scenario = ScenarioSpec {
+///     id:"down".into(), name:None, description:None, priority:0, resolution_mode:Default::default(),
+///     operations:vec![OperationSpec::EquityPricePct {ids:vec!["ABC".into()], pct:-10.}],
+/// };
 /// use finstack_quant_portfolio::scenarios::scenario_pnl;
-/// use finstack_quant_scenarios::ScenarioSpec;
-///
-/// # fn main() -> finstack_quant_portfolio::Result<()> {
-/// # let portfolio: finstack_quant_portfolio::Portfolio = unimplemented!("Provide a portfolio");
-/// # let market: MarketContext = unimplemented!("Provide market data");
-/// # let scenarios: Vec<ScenarioSpec> = unimplemented!("Provide one or more scenarios");
-/// for item in scenario_pnl(&portfolio, &scenarios, &market, &FinstackConfig::default())? {
-///     println!("{}: {} over {} operations", item.scenario_id, item.pnl.total, item.report.operations_applied);
-/// }
+/// let batch = scenario_pnl(&portfolio,&[scenario],&market,&FinstackConfig::default())?;
+/// assert_eq!(batch[0].pnl.total.amount(),-20.);
+/// assert_eq!(batch[0].pnl.by_position["lot"].amount(),-20.);
 /// # Ok(())
 /// # }
 /// ```

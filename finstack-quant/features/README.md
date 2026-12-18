@@ -163,7 +163,7 @@ panel values normalize NaN and infinities to missing, just like direct calls.
 use finstack_quant_features::{transform_timeseries, TimeSeriesOp};
 use serde_json::json;
 
-fn example() -> finstack_quant_core::Result<()> {
+fn main() -> finstack_quant_core::Result<()> {
 let values = vec![Some(12.0), Some(10.0), Some(21.0), Some(20.0)];
 let entity = vec!["A".into(), "A".into(), "B".into(), "B".into()];
 let order = vec![
@@ -187,8 +187,17 @@ let rolling_std = transform_timeseries(
     TimeSeriesOp::RollingStd,
     Some(&json!({"window": 2, "min_periods": 2})),
 )?;
-assert_eq!(returns.len(), values.len());
-assert_eq!(rolling_std.len(), values.len());
+// One-period returns and sample deviations in input order.
+assert_eq!(returns.len(), 4);
+assert_eq!(rolling_std.len(), 4);
+for (row, ret, sigma) in [(0, 0.2, std::f64::consts::SQRT_2), (2, 0.05, std::f64::consts::FRAC_1_SQRT_2)] {
+    assert!((returns[row].unwrap() - ret).abs() < 1e-12);
+    assert!((rolling_std[row].unwrap() - sigma).abs() < 1e-12);
+}
+for row in [1, 3] {
+    assert_eq!(returns[row], None);
+    assert_eq!(rolling_std[row], None);
+}
 Ok(())
 }
 ```
@@ -199,7 +208,7 @@ Ok(())
 use finstack_quant_features::{transform_cross_sectional, CrossSectionalOp};
 use serde_json::json;
 
-fn example() -> finstack_quant_core::Result<()> {
+fn main() -> finstack_quant_core::Result<()> {
 let values = vec![Some(1.0), Some(2.0), Some(100.0), Some(5.0)];
 let time_key = vec![
     "2026-01-01".into(),
@@ -208,13 +217,15 @@ let time_key = vec![
     "2026-01-02".into(),
 ];
 
-let _ranks = transform_cross_sectional(&values, &time_key, CrossSectionalOp::Rank, None)?;
-let _winsorized = transform_cross_sectional(
+let ranks = transform_cross_sectional(&values, &time_key, CrossSectionalOp::Rank, None)?;
+let winsorized = transform_cross_sectional(
     &values,
     &time_key,
     CrossSectionalOp::Winsorize,
     Some(&json!({"lower": 0.0, "upper": 0.5})),
 )?;
+assert_eq!(ranks, [0.0, 0.5, 1.0, 0.0].map(Some));
+assert_eq!(winsorized, [1.0, 2.0, 2.0, 5.0].map(Some));
 Ok(())
 }
 ```
@@ -236,7 +247,7 @@ non-empty, and must not be the reserved name `values`.
 use finstack_quant_features::transform_panel_json;
 use serde_json::json;
 
-fn example() -> finstack_quant_core::Result<()> {
+fn main() -> finstack_quant_core::Result<()> {
 let spec = json!({
     "values": [10.0, 12.0, 20.0, 21.0],
     "entity": ["A", "A", "B", "B"],
@@ -249,8 +260,16 @@ let spec = json!({
 });
 
 let result_json = transform_panel_json(&spec.to_string())?;
-// result_json => {"columns": [{"name": "ret1", "values": [...]}, ...]}
-let _ = result_json;
+let result: serde_json::Value = serde_json::from_str(&result_json).unwrap();
+let columns = result["columns"].as_array().unwrap();
+assert_eq!(columns.len(), 2);
+assert_eq!(columns[0]["name"], "ret1");
+let returns = columns[0]["values"].as_array().unwrap();
+assert_eq!(returns.len(), 4);
+assert!(returns[0].is_null() && returns[2].is_null());
+assert!((returns[1].as_f64().unwrap() - 0.2).abs() < 1e-12);
+assert!((returns[3].as_f64().unwrap() - 0.05).abs() < 1e-12);
+assert_eq!(columns[1], json!({"name":"rank", "values":[0.0,0.0,1.0,1.0]}));
 Ok(())
 }
 ```

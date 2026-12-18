@@ -425,9 +425,12 @@ mod tests {
 
     #[test]
     fn final_only_growth_does_not_require_finite_prefix_wealth() {
-        let r = [1e200, 1e200, -0.9999999999999999];
+        // Wealth reaches 1e310, then halves twice. The last three 90%
+        // losses bring it back into binary64 range. Allow log-exp rounding.
+        let r = [1e155, 1e155, -0.5, -0.5, -0.9, -0.9, -0.9];
         assert!(comp_sum(&r).is_err());
-        assert!(comp_total(&[1e200, -0.5]).unwrap().is_finite());
+        assert!((comp_total(&r).unwrap() - 2.5e306).abs() < 2.5e294);
+        assert!((comp_total(&[1e200, -0.5]).unwrap() - 5e199).abs() < 5e187);
         assert!(comp_total(&[]).unwrap().is_nan());
     }
 

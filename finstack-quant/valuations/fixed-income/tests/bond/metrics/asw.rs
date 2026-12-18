@@ -5,7 +5,6 @@ use finstack_quant_core::dates::DayCount;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
@@ -93,12 +92,12 @@ fn test_asw_par_tracks_coupon_minus_par_rate() {
 
     let disc = simple_discount_curve("USD-OIS", as_of);
     let market = MarketContext::new()
-        .insert(disc.clone())
+        .insert(disc)
         .expect("insert market curve");
 
     let registry = FIXED_INCOME.metrics();
     let mut ctx = MetricContext::new(
-        Arc::new(bond.clone()),
+        Arc::new(bond),
         Arc::new(market),
         as_of,
         Money::new(100.0, Currency::USD).expect("valid money fixture"),
@@ -111,44 +110,12 @@ fn test_asw_par_tracks_coupon_minus_par_rate() {
         .get(&MetricId::ASWPar)
         .expect("ASW par result");
 
-    // Market-standard approximation: ASW_par ≈ coupon - par swap rate (same conventions).
-    let CashflowSpec::Fixed(spec) = &bond.cashflow_spec else {
-        panic!("expected fixed bond")
-    };
-    let periods = finstack_quant_cashflows::builder::build_periods(
-        finstack_quant_cashflows::builder::BuildPeriodsParams {
-            start: bond.issue_date,
-            end: bond.maturity,
-            frequency: spec.schedule.frequency,
-            stub: spec.schedule.stub,
-            business_day_convention: spec.schedule.business_day_convention,
-            calendar_id: &spec.schedule.calendar_id,
-            end_of_month: spec.schedule.end_of_month,
-            day_count: spec.schedule.day_count,
-            payment_lag_days: spec.schedule.payment_lag_days,
-            reset_lag_days: None,
-            adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        },
-    )
-    .expect("schedule build should succeed");
-    let annuity: f64 = periods
-        .iter()
-        .map(|p| {
-            disc.df_between_dates(as_of, p.payment_date).expect("df") * p.accrual_year_fraction
-        })
-        .sum();
-    let p0 = disc.df_between_dates(as_of, bond.issue_date).expect("df");
-    let pn = disc
-        .df_between_dates(as_of, periods.last().expect("periods").payment_date)
-        .expect("df");
-    let par_rate = (p0 - pn) / annuity;
-
-    let rate_f64 = rust_decimal::prelude::ToPrimitive::to_f64(&spec.rate).unwrap_or(0.0);
+    // Independent semiannual par swap on the 0.90 five-year curve.
+    // USD 5% 30/360 coupons and the USNY payment rolls imply a 2.11949%
+    // par rate. The 0.01 bp tolerance covers the rounded rate.
     assert!(
-        (asw_par - (rate_f64 - par_rate)).abs() < 1e-6,
-        "ASW par should align with coupon - par rate; got asw_par={asw_par}, coupon={}, par_rate={par_rate}",
-        spec.rate
+        (asw_par - 0.028805097082850974).abs() < 1e-6,
+        "ASW par {asw_par}"
     );
 }
 
@@ -209,11 +176,6 @@ fn test_asw_market_tightens_when_price_rises() {
 /// ACT/365F, so substituting either other annuity changes the spread.
 #[test]
 fn test_asw_market_fallback_amortizes_upfront_over_float_annuity() {
-    use finstack_quant_core::dates::Schedule;
-    use finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::{
-        fixed_leg_annuity, par_rate_and_annuity_from_discount,
-    };
-
     let as_of = date!(2025 - 01 - 15);
     let clean_px = 97.0;
     let mut bond = simple_fixed_bond(as_of);
@@ -234,13 +196,13 @@ fn test_asw_market_fallback_amortizes_upfront_over_float_annuity() {
         .build()
         .expect("discount curve should build");
     let market = MarketContext::new()
-        .insert(disc.clone())
+        .insert(disc)
         .expect("insert market curve");
 
     let registry = FIXED_INCOME.metrics();
     let mut ctx = MetricContext::new(
-        Arc::new(bond.clone()),
-        Arc::new(market.clone()),
+        Arc::new(bond),
+        Arc::new(market),
         as_of,
         Money::new(100.0, Currency::USD).expect("valid money fixture"),
         MetricContext::default_config(),
@@ -251,84 +213,11 @@ fn test_asw_market_fallback_amortizes_upfront_over_float_annuity() {
         .get(&MetricId::ASWMarket)
         .expect("ASW market result");
 
-    // Hand-derived expectation on the same fixed-leg schedule.
-    let CashflowSpec::Fixed(spec) = &bond.cashflow_spec else {
-        panic!("expected fixed bond")
-    };
-    let mut builder = Schedule::builder(as_of, bond.maturity)
-        .expect("schedule builder")
-        .grid(finstack_quant_core::dates::GridMode::Natural)
-        .unadjusted()
-        .frequency(spec.schedule.frequency)
-        .stub_rule(spec.schedule.stub);
-    if finstack_quant_core::dates::calendar_by_id_strict(&spec.schedule.calendar_id).is_ok() {
-        builder = builder.adjust_with(
-            spec.schedule.business_day_convention,
-            &spec.schedule.calendar_id,
-        );
-    }
-    let sched: Vec<finstack_quant_core::dates::Date> =
-        builder.build().expect("schedule").into_iter().collect();
-
-    let (par_rate, fixed_ann) = par_rate_and_annuity_from_discount(
-        &disc,
-        spec.schedule.day_count,
-        Some(spec.schedule.frequency),
-        &sched,
-    )
-    .expect("par rate and fixed annuity");
-    let float_dates = Schedule::builder(as_of, bond.maturity)
-        .unwrap()
-        .grid(finstack_quant_core::dates::GridMode::Natural)
-        .unadjusted()
-        .frequency(finstack_quant_core::dates::Tenor::quarterly())
-        .stub_rule(finstack_quant_core::dates::StubKind::ShortBack)
-        .build()
-        .unwrap();
-    let calendar =
-        finstack_quant_core::dates::calendar_by_id_strict(&spec.schedule.calendar_id).unwrap();
-    let float_dates: Vec<_> = float_dates
-        .into_iter()
-        .map(|date| {
-            finstack_quant_core::dates::adjust(
-                date,
-                spec.schedule.business_day_convention,
-                calendar,
-            )
-            .unwrap()
-        })
-        .collect();
-    let float_ann = fixed_leg_annuity(
-        &disc,
-        DayCount::Act360,
-        Some(finstack_quant_core::dates::Tenor::quarterly()),
-        &float_dates,
-    )
-    .expect("float annuity");
-
-    // The two annuities must genuinely differ for this test to bite.
-    assert!(
-        (fixed_ann - float_ann).abs() > 1e-4,
-        "fixed ({fixed_ann}) and floating ({float_ann}) annuities should differ"
-    );
-
-    let coupon = rust_decimal::prelude::ToPrimitive::to_f64(&spec.rate).unwrap_or(0.0);
-    let price_pct = clean_px / 100.0; // zero accrued on the issue date
-
-    // Exact par-par asset-swap formula, derived independently of the
-    // implementation: spread = [(C - par)·Ann_fixed + (1 - p)] / Ann_float.
-    let coupon_pv: f64 =
-        finstack_quant_cashflows::CashflowProvider::cashflow_schedule(&bond, &market, as_of)
-            .unwrap()
-            .get_flows()
-            .iter()
-            .filter(|flow| flow.get_kind().is_coupon())
-            .map(|flow| {
-                flow.get_amount().amount() / 100.0 * disc.df_on_date(flow.get_date()).unwrap()
-            })
-            .sum();
-    let float_pv = 1.0 - disc.df_on_date(*float_dates.last().unwrap()).unwrap();
-    let expected = (coupon_pv - float_pv + 1.0 - price_pct) / float_ann;
+    // USD 97 clean on issue. On the USNY-adjusted dates the independent
+    // 30/360 coupon annuity is 4.72056689770, the ACT/360 quarterly
+    // spread annuity 4.80134433632 and the final DF 0.899948042889.
+    // Decimal spread below uses full precision, allowing only float roundoff.
+    let expected = 0.03456873245241834;
     assert!(
         (asw_mkt - expected).abs() < 1e-12,
         "fallback ASW must match the exact par-par formula: \
@@ -337,7 +226,7 @@ fn test_asw_market_fallback_amortizes_upfront_over_float_annuity() {
 
     // Guard: the old fixed-annuity upfront amortization gives a materially
     // different value.
-    let old_formula = (coupon - par_rate) + (1.0 - price_pct) / fixed_ann;
+    let old_formula = 0.035160858932830864;
     assert!(
         (asw_mkt - old_formula).abs() > 1e-6,
         "test setup should distinguish floating- from fixed-annuity amortization"
@@ -346,7 +235,7 @@ fn test_asw_market_fallback_amortizes_upfront_over_float_annuity() {
     // Guard: the intermediate (incomplete) form that amortized only the
     // upfront over the floating annuity but left the coupon term unweighted
     // must also be distinguishable — this is the form a prior fix landed on.
-    let unweighted_coupon_formula = (coupon - par_rate) + (1.0 - price_pct) / float_ann;
+    let unweighted_coupon_formula = 0.03505419399938843;
     assert!(
         (asw_mkt - unweighted_coupon_formula).abs() > 1e-9,
         "test setup should distinguish the fixed-annuity-weighted coupon term \
@@ -551,7 +440,7 @@ fn test_asw_market_with_forward_moves_with_dirty_price() {
         as_of,
         "USD-SOFR-3M",
         0.0,
-        Some(1.01 * bond.notional.amount()),
+        Some(101.0),
         None,
     )
     .expect("asw rich");

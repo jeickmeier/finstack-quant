@@ -29,17 +29,7 @@ fn usd(amount: f64) -> Money {
 }
 
 fn market(as_of: Date) -> MarketContext {
-    let knots: Vec<(f64, f64)> = (0..=12)
-        .map(|i| (f64::from(i), (-0.05 * f64::from(i)).exp()))
-        .collect();
-    let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .knots(knots)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("curve");
+    let curve = DiscountCurve::flat("USD-OIS", as_of, 0.05, DayCount::Act365F).expect("curve");
     MarketContext::new()
         .insert(curve)
         .expect("insert market curve")
@@ -163,13 +153,14 @@ fn simulate(
         .expect("simulation")
 }
 
-fn principal_through(results: &FxHashMap<String, TrancheCashflows>, id: &str, date: Date) -> f64 {
-    results[id]
-        .principal_flows
-        .iter()
-        .filter(|(flow_date, _)| *flow_date <= date)
-        .map(|(_, amount)| amount.amount())
-        .sum()
+fn assert_held_flat(note: &TrancheCashflows) {
+    assert!(
+        note.principal_flows
+            .iter()
+            .all(|(date, _)| *date > window_end()),
+        "{} must receive no principal while the deal reinvests",
+        note.tranche_id
+    );
 }
 
 fn window_end() -> Date {
@@ -180,56 +171,57 @@ fn window_end() -> Date {
 fn every_note_is_held_flat_inside_the_window_by_default() {
     let results = simulate(Some(window(&[], None)), 0.0, Vec::new());
     for note in ["A", "B", "C", "D"] {
-        assert!(
-            principal_through(&results, note, window_end()) < 1.0,
-            "{note} must receive no principal while the deal reinvests, got {}",
-            principal_through(&results, note, window_end())
-        );
+        assert_held_flat(&results[note]);
         assert!(
             results[note].deferred_flows.is_empty(),
             "{note} keeps its coupon on the recycled pool"
         );
     }
-    let after_window =
-        results["A"].total_principal.amount() - principal_through(&results, "A", window_end());
-    assert!(
-        after_window > 1_000_000.0,
-        "A amortizes from the 20% CPR once the window closes, got {after_window}"
-    );
-    assert!(
-        results["A"].final_balance.amount() < 1.0,
-        "A is repaid in full by legal final"
-    );
-    // The control deal without a window pays A from the first period.
+    // Offline quarterly prepayment at 20% annual CPR on USD 100m at par.
+    let first = results["A"].principal_flows[0];
+    assert_eq!(first.0, d(2027, 1, 4));
+    assert!((first.1.amount() - 5_425_839.099_682_417).abs() < 1e-6);
+    assert!((results["A"].total_principal.amount() - 60_000_000.0).abs() < 1e-6);
+    assert!(results["A"].final_balance.amount() < 1.0);
+
     let control = simulate(None, 0.0, Vec::new());
-    assert!(
-        principal_through(&control, "A", d(2024, 7, 1)) > 1_000_000.0,
-        "without a window the prepayments reach A immediately"
-    );
+    let first = control["A"].principal_flows[0];
+    assert_eq!(first.0, d(2024, 4, 1));
+    assert!((first.1.amount() - 5_425_839.099_682_417).abs() < 1e-6);
 }
 
 #[test]
 fn amortizing_tranches_are_paid_down_inside_the_window() {
     let results = simulate(Some(window(&["A"], None)), 0.0, Vec::new());
-    let a_in_window = principal_through(&results, "A", window_end());
-    assert!(
-        a_in_window > 10_000_000.0,
-        "A is listed as amortizing and takes the prepayments, got {a_in_window}"
-    );
+    // Offline quarterly reductions of the USD 100m bullet at 20% annual
+    // CPR. The twelfth payment rolls past January 1 under NYSE Following.
+    let expected = [
+        5_425_839.099_682_417,
+        5_131_441.800_325_992,
+        4_853_018.024_746_457,
+        4_589_701.075_245_128,
+        4_340_671.279_745_934,
+        4_105_153.440_260_793_5,
+        3_882_414.419_797_165_3,
+        3_671_760.860_196_102,
+        3_472_537.023_796_747,
+        3_284_122.752_208_634_7,
+        3_105_931.535_837_732_3,
+    ];
+    let principal = &results["A"].principal_flows;
+    for (index, payment) in expected.iter().enumerate() {
+        assert!(principal[index].0 <= window_end());
+        assert!((principal[index].1.amount() - payment).abs() < 1e-6);
+    }
+    assert!(principal[expected.len()].0 > window_end());
     for junior in ["B", "C", "D"] {
-        assert!(
-            principal_through(&results, junior, window_end()) < 1.0,
-            "{junior} is held flat while A amortizes"
-        );
+        assert_held_flat(&results[junior]);
     }
     let held_flat = simulate(Some(window(&[], None)), 0.0, Vec::new());
-    assert!(
-        results["E"].total_interest.amount() < held_flat["E"].total_interest.amount(),
-        "paying A down instead of recycling shrinks the pool and the residual: \
-         amortizing {} vs held flat {}",
-        results["E"].total_interest.amount(),
-        held_flat["E"].total_interest.amount()
-    );
+    // Independent 32-quarter ACT/360 projection with sequential debt
+    // principal, 20% annual CPR and NYSE Following settlement.
+    assert!((results["E"].total_interest.amount() - 8_334_477.355_568_07).abs() < 1e-6);
+    assert!((held_flat["E"].total_interest.amount() - 13_669_449.597_168_019).abs() < 1e-6);
 }
 
 #[test]
@@ -252,20 +244,22 @@ fn reinvestment_assumptions_change_the_replacement_collateral() {
         0.0,
         Vec::new(),
     );
-    let residual_delta =
-        pro_rata["E"].total_interest.amount() - assumed["E"].total_interest.amount();
-    assert!(
-        residual_delta > 1_000_000.0,
-        "a 3.50% replacement coupon must cut the residual well below the 8% clone, \
-         got pro-rata {} vs assumed {}",
-        pro_rata["E"].total_interest.amount(),
-        assumed["E"].total_interest.amount()
-    );
+    // Offline April-July ACT/360 projection at 91 days with USD
+    // 5,425,839.099682 recycled and USD 5.55m annual debt coupons.
+    for (book, expected) in [
+        (&pro_rata, 619_305.555_555_555_5),
+        (&assumed, 558_071.520_688_151_9),
+    ] {
+        let second = book["E"].interest_flows[1];
+        assert_eq!(second.0, d(2024, 7, 1));
+        assert!((second.1.amount() - expected).abs() < 1e-6);
+    }
+    // Lifetime ACT/360 ledger with 11 purchases. The six-year replacement
+    // bullets and extra par bought at 99 repay the notes by legal final.
+    assert!((pro_rata["E"].total_interest.amount() - 13_669_449.597_168_019).abs() < 1e-6);
+    assert!((assumed["E"].total_interest.amount() - 4_548_717.305_042_665).abs() < 1e-6);
     for note in ["A", "B", "C", "D"] {
-        assert!(
-            principal_through(&assumed, note, window_end()) < 1.0,
-            "{note} is still held flat during the window"
-        );
+        assert_held_flat(&assumed[note]);
         assert!(
             assumed[note].final_balance.amount() < 1.0,
             "{note} is repaid in full: the par build at 99 and the bullets maturing \
@@ -295,18 +289,21 @@ fn reinvestment_all_in_floor_is_quoted_in_basis_points() {
     let floored = simulate(assumptions(350.0, Some(600.0)), 0.0, Vec::new());
     let coupon = simulate(assumptions(600.0, None), 0.0, Vec::new());
     let unfloored = simulate(assumptions(350.0, None), 0.0, Vec::new());
-    let floored_e = floored["E"].total_interest.amount();
-    let coupon_e = coupon["E"].total_interest.amount();
-    // Both books replacement collateral paying 6% on the same par, so the
-    // residual matches to rounding of the per-period accrual arithmetic.
-    assert!(
-        (floored_e - coupon_e).abs() <= 1e-6 * coupon_e.abs().max(1.0),
-        "a 600bp all-in floor must pay the same as a 600bp coupon: {floored_e} vs {coupon_e}"
-    );
-    assert!(
-        floored_e > unfloored["E"].total_interest.amount() + 100_000.0,
-        "the floor binds above the 350bp coupon"
-    );
+    // The same 91-day projection with par purchases at 6% and 3.5%.
+    for (book, expected) in [
+        (&floored, 591_874.924_551_605_6),
+        (&coupon, 591_874.924_551_605_6),
+        (&unfloored, 557_586.635_796_668_1),
+    ] {
+        let second = book["E"].interest_flows[1];
+        assert_eq!(second.0, d(2024, 7, 1));
+        assert!((second.1.amount() - expected).abs() < 1e-6);
+    }
+    // In the 350 bp par case only the first 21 quarters distribute to
+    // equity. Later excess spread goes toward deferred debt interest.
+    assert!((floored["E"].total_interest.amount() - 9_461_729.496_039_33).abs() < 1e-6);
+    assert!((coupon["E"].total_interest.amount() - 9_461_729.496_039_33).abs() < 1e-6);
+    assert!((unfloored["E"].total_interest.amount() - 4_402_182.385_229_685).abs() < 1e-6);
 }
 
 #[test]
@@ -326,7 +323,7 @@ fn synthetic_purchases_mature_no_later_than_legal_final() {
         0.0,
         Vec::new(),
     );
-    let legal_final = d(MATURITY.0, MATURITY.1, MATURITY.2);
+    let legal_final = d(2032, 1, 2); // NYSE Following
     for note in ["A", "B", "C", "D", "E"] {
         assert!(
             results[note].final_balance.amount() < 1.0,
@@ -341,12 +338,11 @@ fn synthetic_purchases_mature_no_later_than_legal_final() {
                 .all(|(_, amount)| amount.amount() < 1.0),
             "{note} suffers no write-down: the replacement collateral matures with the deal"
         );
-        let grace = legal_final + time::Duration::days(7);
         assert!(
             results[note]
                 .principal_flows
                 .iter()
-                .all(|(date, _)| *date <= grace),
+                .all(|(date, _)| *date <= legal_final),
             "{note} receives no principal after legal final"
         );
     }
@@ -370,47 +366,25 @@ fn reinvest_action_routes_the_cure_into_the_window_budget() {
             ..CoverageTestSpec::oc("D", 1.10)
         }],
     );
-    assert!(
-        principal_through(&pay_down, "A", window_end()) > 0.0,
-        "PayDownSenior redeems A inside the window from the trapped residual"
-    );
-    assert!(
-        principal_through(&reinvest, "A", window_end()) < 1.0,
-        "Reinvest keeps the trapped residual in the reinvestment budget, got {}",
-        principal_through(&reinvest, "A", window_end())
-    );
-    // Both actions trap the same cure out of the residual on the breach
-    // date; the recycled cure rebuilds par, so the test can cure and the
-    // residual resume later.
-    let breach = pay_down["A"]
-        .principal_flows
-        .iter()
-        .find(|(_, amount)| amount.amount() > 0.0)
-        .map(|(date, _)| *date)
-        .expect("PayDownSenior redeems A on the breach date");
-    assert!(
-        breach <= window_end(),
-        "the breach happens inside the window"
-    );
-    let residual_on = |run: &FxHashMap<String, TrancheCashflows>| -> f64 {
-        run["E"]
-            .interest_flows
-            .iter()
-            .filter(|(date, _)| *date == breach)
-            .map(|(_, amount)| amount.amount())
-            .sum()
-    };
+    assert_held_flat(&reinvest["A"]);
+    // Offline quarterly projection at 5% CDR, 20% CPR and 40% immediate
+    // recovery. First-quarter recoveries stay in cash, so the second
+    // quarter opens on USD 98,725,854.49 of earning assets. OC collateral
+    // including cash is USD 98,480,766.07. PayDownSenior sweeps principal
+    // plus the USD 472,030.85 cure, Reinvest retains both.
+    let first = pay_down["A"].principal_flows[0];
+    assert_eq!(first.0, d(2024, 7, 1));
+    assert!((first.1.amount() - 6_773_307.252_523_503).abs() < 1e-6);
     let control = simulate(Some(window(&[], None)), 0.05, vec![]);
-    assert!(
-        residual_on(&pay_down) < residual_on(&control) - 1.0,
-        "the cure is trapped out of the residual on {breach}: {} vs untested {}",
-        residual_on(&pay_down),
-        residual_on(&control)
-    );
-    assert!(
-        (residual_on(&reinvest) - residual_on(&pay_down)).abs() < 1.0,
-        "the action changes where the cure goes, not how much is trapped on {breach}"
-    );
+    for (book, expected) in [
+        (&control, 580_820.623_597_689_8),
+        (&pay_down, 108_789.777_101_122_66),
+        (&reinvest, 108_789.777_101_122_66),
+    ] {
+        let second = book["E"].interest_flows[1];
+        assert_eq!(second.0, d(2024, 7, 1));
+        assert!((second.1.amount() - expected).abs() < 1e-6);
+    }
     assert!(
         reinvest["A"].total_interest.amount() > pay_down["A"].total_interest.amount(),
         "the recycled cure keeps A outstanding longer and earning its coupon"

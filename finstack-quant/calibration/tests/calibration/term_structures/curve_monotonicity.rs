@@ -10,31 +10,20 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use proptest::prelude::*;
 use time::Month;
 
-/// Generate valid (monotonically decreasing) discount factors with wider range.
-///
-/// The decay range 0.80..0.999 covers:
-/// - High rates (EM-style): 0.80 decay = ~22% annualized
-/// - Normal rates: 0.95 decay = ~5% annualized
-/// - Low rates: 0.999 decay = ~0.1% annualized
+/// Generate ordered positive input factors without a test discounting model.
 fn valid_discount_factors() -> impl Strategy<Value = Vec<(f64, f64)>> {
-    // Generate 3-7 knot points with decreasing DFs
-    (3usize..=7).prop_flat_map(|n| {
-        // Generate times: 0.0, then increasing
-        let times: Vec<f64> = (0..n).map(|i| i as f64 + (i as f64) * 0.5).collect();
-
-        // Generate strictly decreasing DFs starting from 1.0
-        // Widen range to cover more market scenarios: 0.80..0.999
-        let dfs_strategy = prop::collection::vec(0.80..0.999, n - 1).prop_map(move |rates| {
-            let mut dfs = vec![1.0]; // Start at DF=1.0
-            for rate in rates {
-                let prev = *dfs.last().unwrap();
-                dfs.push(prev * rate);
-            }
-            dfs
-        });
-
-        (Just(times), dfs_strategy).prop_map(|(t, df)| t.into_iter().zip(df).collect())
-    })
+    prop::collection::btree_set(0.5_f64.to_bits()..0.999999_f64.to_bits(), 2..=6).prop_map(
+        |points| {
+            let times = [1.5, 3., 4.5, 6., 7.5, 9.];
+            std::iter::once((0., 1.))
+                .chain(
+                    times
+                        .into_iter()
+                        .zip(points.into_iter().rev().map(f64::from_bits)),
+                )
+                .collect()
+        },
+    )
 }
 
 proptest! {
@@ -82,13 +71,10 @@ proptest! {
     ) {
         let base_date = Date::from_calendar_date(2025, Month::January, 15).unwrap();
 
-        // Create invalid curve by making one DF increase
+        // Positive factors above par are valid under negative rates. Zero is invalid.
         let mut invalid_knots = valid_knots;
-        let len = invalid_knots.len();
-        let idx = 1 + (bad_index % (len - 1));
-        // Make DF at idx larger than the previous DF.
-        let (_, df_prev) = invalid_knots[idx - 1];
-        invalid_knots[idx].1 = df_prev * 1.01;
+        let idx = 1 + (bad_index % (invalid_knots.len() - 1));
+        invalid_knots[idx].1 = 0.0;
 
         // Build curve - should fail validation
         let result = DiscountCurve::builder("INVALID-PROP")
@@ -98,7 +84,7 @@ proptest! {
 
         prop_assert!(
             result.is_err(),
-            "Non-monotonic curve should be rejected"
+            "A zero discount factor must be rejected"
         );
     }
 
@@ -122,13 +108,7 @@ proptest! {
             if *t > 0.0 {
                 let zero = curve.zero_rate(*t, finstack_quant_core::math::Compounding::Continuous).expect("valid");
 
-                // Zero rates should be in reasonable range for normal curves
-                // Widened to accommodate wider DF ranges: -25% to +50%
-                prop_assert!(
-                    zero > -0.25 && zero < 0.50,
-                    "Zero rate {:.4} at t={} outside reasonable range",
-                    zero, t
-                );
+                prop_assert!(zero > 0.0 && zero < 0.50);
             }
         }
     }
@@ -136,49 +116,24 @@ proptest! {
 
 // Edge Case Tests for Rate Environments
 
-/// Test EUR-style negative rate environment where DF > 1.0 at short end.
-///
-/// Note: The current DiscountCurve implementation may not fully support
-/// negative rate environments. This test documents the expected behavior
-/// and current limitations.
+/// Negative one-year zero, factor tabulated as exp(0.005) to machine precision.
 #[test]
 fn test_negative_rate_curve_via_zero_rates() {
-    let base_date = Date::from_calendar_date(2025, Month::January, 15).unwrap();
-
-    // Build curve with small but positive DFs that imply very low positive rates
-    // This is the closest we can get to negative rates with current implementation
-    let knots = vec![
-        (0.0, 1.0),
-        (1.0, 0.9999), // ~0.01% rate
-        (2.0, 0.9998), // ~0.01% rate
-        (5.0, 0.9990), // ~0.02% rate
-    ];
-
-    let curve = DiscountCurve::builder("NEAR-ZERO")
-        .base_date(base_date)
-        .knots(knots)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build();
-
-    assert!(
-        curve.is_ok(),
-        "Near-zero rate curve should build: {:?}",
-        curve.err()
-    );
-
-    let curve = curve.unwrap();
-
-    // Verify zero rates are very small
-    let z1 = curve
-        .zero_rate(1.0, finstack_quant_core::math::Compounding::Continuous)
-        .expect("valid");
-    assert!(
-        z1.abs() < 0.01,
-        "Zero rate should be < 1% for near-zero curve: {:.4}",
-        z1
-    );
+    let curve = DiscountCurve::from_zero_rates(
+        "NEG",
+        time::macros::date!(2025 - 01 - 15),
+        &[(1., -0.005), (2., -0.004), (5., 0.001)],
+        finstack_quant_core::math::Compounding::Continuous,
+        finstack_quant_core::dates::DayCount::Act365F,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .expect("negative yields");
+    let zero = curve
+        .zero_rate(1., finstack_quant_core::math::Compounding::Continuous)
+        .expect("1y");
+    assert!((zero + 0.005).abs() < 1e-14);
+    assert!((curve.df(1.).expect("DF") - 1.005012520859401).abs() < 1e-14);
 }
 
 /// Test near-zero rate flat curve.
@@ -210,10 +165,8 @@ fn test_flat_near_zero_rate_curve() {
     let z5 = curve
         .zero_rate(5.0, finstack_quant_core::math::Compounding::Continuous)
         .expect("valid");
-    assert!(
-        z5.abs() < 0.001,
-        "Zero rate should be < 10bp for near-zero curve"
-    );
+    // Continuous spot yields tabulated as -ln(quoted DF) / tenor.
+    assert!((z5 - 0.00010002500833645).abs() < 1e-14);
 }
 
 /// Test steep high rate (EM-style) curve.
@@ -259,7 +212,7 @@ fn test_steep_high_rate_curve() {
     let z10 = curve
         .zero_rate(10.0, finstack_quant_core::math::Compounding::Continuous)
         .expect("valid");
-    assert!(z10 > 0.10, "Zero rate should be > 10% for high rate curve");
+    assert!((z10 - 0.13862943611198905).abs() < 1e-14);
 }
 
 /// Test inverted curve shape (short rates > long rates).
@@ -296,8 +249,7 @@ fn test_inverted_curve_shape() {
     let z10 = curve
         .zero_rate(10.0, finstack_quant_core::math::Compounding::Continuous)
         .expect("valid");
-    // Note: With these DFs, z1 ≈ 8% and z10 ≈ 7%
-    // The relationship depends on interpolation
-    assert!(z1 > 0.07, "Short-end zero rate should be high");
-    assert!(z10 > 0.06, "Long-end zero rate should still be positive");
+    assert!(z1 > z10);
+    assert!((z1 - 0.08338160893905101).abs() < 1e-14);
+    assert!((z10 - 0.06931471805599453).abs() < 1e-14);
 }

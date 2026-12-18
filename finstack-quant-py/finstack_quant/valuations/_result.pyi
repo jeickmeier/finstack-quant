@@ -54,8 +54,12 @@ class ValuationResult(_FactoryOnly):
     ... )
     >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.04, "act_365f"))
     >>> result = price_instrument(bond, market, "2024-01-15", metrics=["ytm", "dv01"])
-    >>> (result.instrument_id, round(result.price, 2), result.currency)
-    ('B', 1018.16, 'USD')
+    >>> from math import isclose
+    >>> # Four discounted semiannual payments, allowing for floating-point error.
+    >>> isclose(result.price, 1018.1593851007, rel_tol=0, abs_tol=1e-9)
+    True
+    >>> result.instrument_id, result.currency
+    ('B', 'USD')
     >>> sorted(result.metrics) == ["dv01", "ytm"] and "ytm" in result
     True
     >>> result.metric_units()["ytm"]
@@ -102,8 +106,12 @@ class ValuationResult(_FactoryOnly):
         ... )
         >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.04, "act_365f"))
         >>> result = ValuationResult.from_json(price_instrument(bond, market, "2024-01-15").to_json())
-        >>> (result.instrument_id, round(result.price, 2), result.currency)
-        ('B', 1018.16, 'USD')
+        >>> from math import isclose
+        >>> # Four discounted semiannual payments, allowing for floating-point error.
+        >>> isclose(result.price, 1018.1593851007, rel_tol=0, abs_tol=1e-9)
+        True
+        >>> result.instrument_id, result.currency
+        ('B', 'USD')
 
         Raises
         ------

@@ -5,16 +5,13 @@ inputs and the expected outputs. This module asserts the Python results; the
 WASM facade test ``tests/facade/portfolio_parity.test.mjs`` asserts the same
 file, so both hosts are pinned to the same numbers.
 
-Regenerate the fixture (inputs and expected outputs) from the Python host with
-``UPDATE_HOST_PARITY=1 uv run --no-sync pytest finstack-quant-py/tests/test_portfolio_host_parity.py``.
+Fixtures are read-only. Keep reference calculations separate from the hosts.
 """
 
 from __future__ import annotations
 
 from datetime import date
 import json
-import math
-import os
 from pathlib import Path
 import re
 from typing import Any
@@ -49,178 +46,7 @@ from finstack_quant.valuations.instruments import Bond
 
 FIXTURE = Path(__file__).parents[2] / "finstack-quant/portfolio/tests/fixtures/host_parity.json"
 AS_OF_T0 = "2025-01-15"
-AS_OF_T1 = "2025-01-16"
 _DECIMAL = re.compile(r"-?\d+(\.\d+)?")
-
-
-def _position(index: int) -> dict[str, Any]:
-    instrument_id = f"DEP-{index}"
-    return {
-        "position_id": f"POS-{index}",
-        "entity_id": "FUND",
-        "instrument_id": instrument_id,
-        "instrument_spec": {
-            "type": "deposit",
-            "spec": {
-                "id": instrument_id,
-                "notional": {"amount": str(1_000_000 * (index + 1)), "currency": "USD"},
-                "start_date": AS_OF_T0,
-                "maturity": "2025-07-15",
-                "day_count": "act_360",
-                "fixed_rate": "0.04",
-                "discount_curve_id": "USD-OIS",
-                "attributes": {},
-            },
-        },
-        "quantity": 1.0,
-        "unit": "units",
-    }
-
-
-def _market_json(as_of: str, rate: float) -> dict[str, Any]:
-    knots = [(year, math.exp(-rate * year)) for year in (0.0, 0.5, 1.0, 2.0)]
-    market = MarketContext().insert(
-        DiscountCurve(
-            "USD-OIS",
-            date.fromisoformat(as_of),
-            knots,
-            interp="monotone_convex",
-            extrapolation="extend",
-            day_count="act_365f",
-        )
-    )
-    return json.loads(market.to_json())
-
-
-def _inputs() -> dict[str, Any]:
-    return {
-        "as_of_t0": AS_OF_T0,
-        "as_of_t1": AS_OF_T1,
-        "portfolio_spec": {
-            "id": "HOST-PARITY",
-            "as_of": AS_OF_T0,
-            "base_currency": "USD",
-            "entities": {"FUND": {"id": "FUND"}},
-            "positions": [_position(0), _position(1)],
-        },
-        "market_t0": _market_json(AS_OF_T0, 0.04),
-        "market_t1": _market_json(AS_OF_T1, 0.041),
-        "attribution_method": "parallel",
-        "reconciliation_tolerance": 1.0e-6,
-        "factor_model_config": {
-            "factors": [
-                {
-                    "id": "usd_rates",
-                    "factor_type": "rates",
-                    "market_mapping": {"curve_parallel": {"curve_ids": ["USD-OIS"], "units": "rate_bp"}},
-                    "description": "Parallel USD rates shift",
-                }
-            ],
-            "covariance": {"factor_ids": ["usd_rates"], "n": 1, "data": [0.0001]},
-            "matching": {
-                "mapping_table": [{"dependency_filter": {}, "attribute_filter": {}, "factor_id": "usd_rates"}]
-            },
-            "risk_measure": "variance",
-        },
-        "stresses": [["usd_rates", 1.0]],
-        "changes": [{"kind": "remove", "position_id": "POS-1"}],
-        "scenarios": [
-            {
-                "id": scenario_id,
-                "operations": [
-                    {
-                        "kind": "curve_parallel_bp",
-                        "curve_kind": "discount",
-                        "curve_id": "USD-OIS",
-                        "discount_curve_id": None,
-                        "bp": bp,
-                    }
-                ],
-            }
-            for scenario_id, bp in (("up_10bp", 10.0), ("down_15bp", -15.0))
-        ],
-        "allocation_spec": {
-            "scheme": "inverse_volatility",
-            "total_capital": 1_000_000.0,
-            "strategies": [
-                {"id": "S1", "fixed_weight": None, "returns": [0.01, -0.02, 0.015, 0.005], "risk_budget": None},
-                {"id": "S2", "fixed_weight": None, "returns": [0.002, -0.001, 0.003, 0.001], "risk_budget": None},
-            ],
-            "covariance": None,
-        },
-        "credit_model": {
-            "schema": "finstack_quant.credit_factor_model/1",
-            "as_of": "2024-03-29",
-            "calibration_window": {"start": "2022-03-29", "end": "2024-03-29"},
-            "policy": "globally_off",
-            "generic_factor": {"name": "CDX IG", "series_id": "cdx.ig.5y"},
-            "hierarchy": {"levels": ["rating", "region"]},
-            "panel_frequency": "monthly",
-            "use_returns_or_levels": "returns",
-            "bucket_weighting": "equal",
-            "config": {
-                "factors": [],
-                "covariance": {"n": 0, "factor_ids": [], "data": []},
-                "matching": {"mapping_table": []},
-            },
-            "issuer_betas": [],
-            "anchor_state": {"pc": 0.0, "by_level": []},
-            "static_correlation": {"factor_ids": [], "data": []},
-            "vol_state": {"factors": {}, "idiosyncratic": {}},
-            "factor_histories": None,
-            "diagnostics": {
-                "mode_counts": {},
-                "bucket_sizes_per_level": [],
-                "fold_ups": [],
-                "r_squared_histogram": None,
-                "tag_taxonomy": {},
-            },
-        },
-        "brinson_periods": [
-            [
-                {
-                    "sector": sector,
-                    "portfolio_weight": wp,
-                    "benchmark_weight": wb,
-                    "portfolio_return": rp,
-                    "benchmark_return": rb,
-                }
-                for sector, wp, wb, rp, rb in rows
-            ]
-            for rows in (
-                (("Tech", 0.7, 0.5, 0.10, 0.06), ("Energy", 0.3, 0.4, 0.04, 0.05), ("Cash", 0.0, 0.1, 0.0, 0.01)),
-                (("Tech", 0.6, 0.5, 0.02, 0.03), ("Energy", 0.4, 0.4, -0.01, 0.00), ("Cash", 0.0, 0.1, 0.0, 0.01)),
-                (("Tech", 0.4, 0.5, -0.03, -0.02), ("Energy", 0.5, 0.4, 0.05, 0.01), ("Cash", 0.1, 0.1, 0.01, 0.01)),
-            )
-        ],
-        "credit_decomposition": {
-            "total_risk": 1.0,
-            "measure": "variance",
-            "factor_contributions": [
-                {"factor_id": "credit::generic", "absolute_risk": 0.10, "relative_risk": 0.10, "marginal_risk": 0.0},
-                {
-                    "factor_id": "credit::level0::rating::IG",
-                    "absolute_risk": 0.20,
-                    "relative_risk": 0.20,
-                    "marginal_risk": 0.0,
-                },
-                {
-                    "factor_id": "credit::level1::rating.region::IG.EU",
-                    "absolute_risk": 0.30,
-                    "relative_risk": 0.30,
-                    "marginal_risk": 0.0,
-                },
-            ],
-            "residual_risk": 0.40,
-            "position_factor_contributions": [
-                {"position_id": "POS1", "factor_id": "credit::generic", "risk_contribution": 0.10},
-                {"position_id": "POS1", "factor_id": "credit::level0::rating::IG", "risk_contribution": 0.20},
-            ],
-            "position_residual_contributions": [],
-        },
-        "twrr_returns": [0.05, 0.03, -0.02],
-        "twrr_horizons": [2.0, 0.5],
-    }
 
 
 def _compute(inputs: dict[str, Any]) -> dict[str, Any]:
@@ -314,10 +140,6 @@ def _assert_close(actual: Any, expected: Any, path: str = "$") -> None:
 
 
 def test_python_matches_the_shared_host_parity_fixture() -> None:
-    if os.environ.get("UPDATE_HOST_PARITY"):
-        inputs = _inputs()
-        FIXTURE.parent.mkdir(parents=True, exist_ok=True)
-        FIXTURE.write_text(json.dumps({"inputs": inputs, "expected": _compute(inputs)}, indent=2) + "\n")
     fixture = json.loads(FIXTURE.read_text())
     _assert_close(_compute(fixture["inputs"]), fixture["expected"])
 
@@ -335,12 +157,13 @@ def test_scenario_preserves_direct_risk_and_fixed_coupon_eligibility() -> None:
     ).valuation
     assert base.total_value == pytest.approx(1_071_479.7583255707, abs=0.01)
     assert stressed.total_value == pytest.approx(1_063_551.8488836857, abs=0.01)
-    for valuation in (base, stressed):
+    # US settlement dates from QuantLib and independent continuous discounting at ±1 bp.
+    for valuation, dv01 in ((base, -796.1139061841716), (stressed, -789.4777729699996)):
         metrics = aggregate_metrics(valuation)
         assert not metrics.degraded_positions
         assert metrics.inapplicable_positions == {"discount_margin": ["holding"]}
         assert metrics.aggregated["dv01"]["basis"]["shock"] == "direct_rate"
-        assert metrics.require_total("dv01") < 0
+        assert metrics.require_total("dv01") == pytest.approx(dv01, abs=1e-7)
         with pytest.raises(ValueError, match="unavailable"):
             metrics.require_total("discount_margin")
 
@@ -349,8 +172,11 @@ def test_monetary_risk_uses_the_frozen_conversion_even_at_zero_pv() -> None:
     inputs = json.loads(FIXTURE.read_text())["inputs"]
     spec = inputs["portfolio_spec"]
     spec["positions"] = spec["positions"][:1]
-    spec["positions"][0]["instrument_spec"]["spec"]["notional"]["currency"] = "EUR"
-    market = MarketContext.from_json(json.dumps(inputs["market_t0"]))
+    # A future exchange of equal EUR principal amounts has zero PV on a zero curve.
+    deposit = spec["positions"][0]["instrument_spec"]["spec"]
+    deposit["notional"]["currency"] = "EUR"
+    deposit.update(start_date="2025-01-16", maturity="2026-01-16", fixed_rate="0", discount_curve_id="EUR-OIS")
+    market = MarketContext().insert(DiscountCurve.flat("EUR-OIS", date.fromisoformat(AS_OF_T0), 0.0, "act_365f"))
     fx = FxMatrix(None)
     fx.set_quotes([("EUR", "USD", 1.25)])
     market.insert_fx(fx)
@@ -358,23 +184,15 @@ def test_monetary_risk_uses_the_frozen_conversion_even_at_zero_pv() -> None:
     valuation = value_portfolio(book, market, metrics=["dv01"])
     fx.set_quotes([("EUR", "USD", 1.10)])
     assert value_portfolio(book, market).position_values["POS-0"].fx_rate == pytest.approx(1.10)
-    wire = json.loads(valuation.to_json())
-    row = wire["position_values"]["POS-0"]
-    assert row["fx_rate"] == 1.25
-    # Isolate the conversion contract from the particular deposit price.
-    for amount in (
-        row["value_native"],
-        row["value_base"],
-        row["valuation_result"]["value"],
-        wire["total_base_currency"],
-        wire["by_entity"]["FUND"],
-    ):
-        amount["amount"] = "0"
-    row["valuation_result"]["measures"]["dv01"] = 10.0
-    result = aggregate_metrics(PortfolioValuation.from_json(json.dumps(wire)))
-    assert result.require_total("dv01") == 12.50
+    assert valuation.total_value == 0.0
+    assert valuation.position_values["POS-0"].value_native == Money(0.0, "EUR")
+    assert valuation.position_values["POS-0"].fx_rate == 1.25
+    result = aggregate_metrics(PortfolioValuation.from_json(valuation.to_json()))
+    # Direct ±1 bp discounting of EUR 1m on days 1 and 366, converted at the locked 1.25.
+    assert result.require_total("dv01") == pytest.approx(-125.00000021005036, abs=1e-8)
     assert result.aggregated["dv01"]["currency"] == "USD"
-    del row["fx_rate"]
+    wire = json.loads(valuation.to_json())
+    del wire["position_values"]["POS-0"]["fx_rate"]
     with pytest.raises(KeyError, match="FX conversion"):
         aggregate_metrics(PortfolioValuation.from_json(json.dumps(wire)))
 
@@ -466,13 +284,15 @@ def test_factor_stress_inputs_share_numeric_validation() -> None:
     pd = pytest.importorskip("pandas")
     pl = pytest.importorskip("polars")
     pa = pytest.importorskip("pyarrow")
-    inputs = json.loads(FIXTURE.read_text())["inputs"]
+    fixture = json.loads(FIXTURE.read_text())
+    inputs = fixture["inputs"]
     portfolio = Portfolio.from_json(json.dumps(inputs["portfolio_spec"]))
     market = MarketContext.from_json(json.dumps(inputs["market_t0"]))
     model = FactorModel.from_config(FactorModelConfig.from_json(json.dumps(inputs["factor_model_config"])))
     [[factor_id, shift]] = inputs["stresses"]
     as_of = inputs["as_of_t0"]
-    expected = model.factor_stress_pnl(portfolio, market, as_of, [(factor_id, shift)]).to_json()
+    stress = fixture["expected"]["factor_stress"]
+    expected = {"total_pnl": stress["total_pnl"], "position_pnl": stress["position_pnl"]}
     representations = (
         lambda value: [(factor_id, value)],
         lambda value: {factor_id: value},
@@ -483,7 +303,7 @@ def test_factor_stress_inputs_share_numeric_validation() -> None:
     )
     for make_stresses in representations:
         actual = model.factor_stress_pnl(portfolio, market, as_of, make_stresses(shift))
-        assert actual.to_json() == expected
+        _assert_close(json.loads(actual.to_json()), expected)
         with pytest.raises(TypeError, match="numeric"):
             model.factor_stress_pnl(portfolio, market, as_of, make_stresses(True))
         with pytest.raises(PortfolioError, match="must be finite"):

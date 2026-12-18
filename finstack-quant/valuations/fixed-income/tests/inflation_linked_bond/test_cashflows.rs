@@ -171,17 +171,17 @@ fn test_principal_repayment_inflation_adjusted() {
     let as_of = d(2025, 1, 2);
 
     // Act
-    let flows = ilb.dated_cashflows(&ctx, as_of).unwrap();
-
-    // Assert
-    let principal_payment = flows
+    let schedule = ilb.cashflow_schedule(&ctx, as_of).unwrap();
+    let principal = schedule
+        .get_flows()
         .iter()
-        .map(|(_, amount)| amount.amount())
-        .fold(f64::NEG_INFINITY, f64::max);
-
-    // With ~2% p.a. inflation over 1 year, principal should be modestly above par
-    assert!(principal_payment >= 1_000_000.0);
-    assert!(principal_payment < 1_200_000.0);
+        .find(|row| row.get_kind() == finstack_quant_core::cashflow::CFKind::Notional)
+        .expect("indexed principal");
+    // Log-linear CPI at 1 October and 1 November blended at 1/31 for
+    // the three-month lag on 2 January 2026. Base CPI 300.
+    assert_eq!(principal.get_date(), d(2026, 1, 2));
+    let amount = principal.get_amount().amount();
+    assert!((amount - 1_014_946.634_154_674).abs() < 1e-7, "{amount}");
 }
 
 #[test]

@@ -67,17 +67,21 @@ use wasm_bindgen::prelude::*;
 ///       { name: "currency", data: { type: "string", values: currency } },
 ///       {
 ///         name: "spread",
-///         data: { type: "float64", values: duration.map((x, i) => 50 + 2 * x + (currency[i] === "EUR" ? 4 : -4)) },
+///         data: { type: "float64", values: [48, 58, 52, 64, 62, 74] },
 ///       },
-///       { name: "weight", data: { type: "float64", values: duration.map(() => 1) } },
+///       { name: "weight", data: { type: "float64", values: [1, 1, 1, 1, 1, 1] } },
 ///     ],
 ///   },
 /// );
 /// const curve = model.publish("2026-06-30");
 /// model.free();
-/// console.log(curve.value({ cohort: "ALL", x: 4, levels: {} }).toFixed(6)); // "58.000000"
-/// console.log(curve.value({ cohort: "ALL", x: 4, levels: { currency: "EUR" } }).toFixed(6)); // "62.000000"
-/// console.log(curve.value({ cohort: "ALL", x: 25, levels: {} }).toFixed(6)); // "70.000000"
+/// // The exact line fit has centered currency effects of +4 and -4 bp and flat tails.
+/// if (!(Math.abs(curve.value({ cohort: "ALL", x: 4, levels: {} }) - 58) < 1e-9 &&
+///       Math.abs(curve.value({ cohort: "ALL", x: 4, levels: { currency: "EUR" } }) - 62) < 1e-9 &&
+///       Math.abs(curve.value({ cohort: "ALL", x: 4, levels: { currency: "USD" } }) - 54) < 1e-9 &&
+///       Math.abs(curve.value({ cohort: "ALL", x: 25, levels: {} }) - 70) < 1e-9)) {
+///   throw new Error("Unexpected published levels in bp");
+/// }
 /// console.log(curve.getCurveRows().row_count); // 3
 /// console.log(curve.getEffectRows().row_count); // 2
 /// console.log(curve.asOf, curve.cohorts[0].summary.outcome.status); // "2026-06-30" "converged"

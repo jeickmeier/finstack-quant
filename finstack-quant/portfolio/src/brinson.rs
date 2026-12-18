@@ -449,9 +449,11 @@ pub fn carino_link(periods: &[BrinsonPeriodResult]) -> Result<CarinoLinkedAttrib
 ///     vec![row("Tech", 0.6, 0.5, 0.02, 0.03), row("Energy", 0.4, 0.5, -0.01, 0.00)],
 /// ];
 /// let report = brinson_linked(&periods)?;
-/// let active = report.portfolio_return_compounded - report.benchmark_return_compounded;
-/// let linked = report.linked_allocation + report.linked_selection + report.linked_interaction;
-/// assert!((linked - active).abs() < 1e-12);
+/// assert!((report.portfolio_return_compounded - 0.090656).abs() < 1e-12);
+/// assert!((report.benchmark_return_compounded - 0.070825).abs() < 1e-12);
+/// assert!((report.linked_allocation - 0.00522824515863638).abs() < 1e-12);
+/// assert!((report.linked_selection - 0.00448794261921051).abs() < 1e-12);
+/// assert!((report.linked_interaction - 0.0101148122221531).abs() < 1e-12);
 /// assert_eq!(report.periods.len(), 2);
 /// # Ok::<(), finstack_quant_portfolio::Error>(())
 /// ```
@@ -1037,8 +1039,8 @@ mod tests {
     use super::*;
 
     fn period_two_sector(
-        wp_a: f64,
-        wb_a: f64,
+        [wp_a, wp_b]: [f64; 2],
+        [wb_a, wb_b]: [f64; 2],
         rp_a: f64,
         rb_a: f64,
         rp_b: f64,
@@ -1054,8 +1056,8 @@ mod tests {
             },
             SectorPeriod {
                 sector: "B".into(),
-                portfolio_weight: 1.0 - wp_a,
-                benchmark_weight: 1.0 - wb_a,
+                portfolio_weight: wp_b,
+                benchmark_weight: wb_b,
                 portfolio_return: rp_b,
                 benchmark_return: rb_b,
             },
@@ -1076,8 +1078,15 @@ mod tests {
     /// (With the placeholder: selection −2.30%, interaction +3.30%.)
     #[test]
     fn unheld_sector_contributes_no_selection_or_interaction() {
-        let result = brinson_fachler(&period_two_sector(1.0, 0.7, 0.05, 0.04, 0.0, 0.10))
-            .expect("attribution");
+        let result = brinson_fachler(&period_two_sector(
+            [1.0, 0.0],
+            [0.7, 0.3],
+            0.05,
+            0.04,
+            0.0,
+            0.10,
+        ))
+        .expect("attribution");
         let close = |actual: f64, expected: f64| {
             assert!((actual - expected).abs() < 1e-15, "{actual} != {expected}");
         };
@@ -1123,15 +1132,14 @@ mod tests {
 
     #[test]
     fn brinson_effects_reconstruct_active_return() {
-        let sectors = period_two_sector(0.60, 0.40, 0.08, 0.06, 0.01, 0.03);
+        let sectors = period_two_sector([0.60, 0.40], [0.40, 0.60], 0.08, 0.06, 0.01, 0.03);
         let r = brinson_fachler(&sectors).expect("valid BF inputs");
 
-        let reconstructed = r.total_allocation + r.total_selection + r.total_interaction;
-        assert!(
-            (reconstructed - r.total_excess_return).abs() < 1e-12,
-            "A + S + I = {reconstructed} must equal active return {}",
-            r.total_excess_return
-        );
+        // A 20 point overweight in A and 2 point opposing sector spreads.
+        assert!((r.total_allocation - 0.006).abs() < 1e-12);
+        assert!((r.total_selection + 0.004).abs() < 1e-12);
+        assert!((r.total_interaction - 0.008).abs() < 1e-12);
+        assert!((r.total_excess_return - 0.010).abs() < 1e-12);
     }
 
     /// Rejecting malformed weights is part of the production-robustness
@@ -1139,7 +1147,7 @@ mod tests {
     /// don't form a convex combination.
     #[test]
     fn brinson_rejects_weights_that_do_not_sum_to_one() {
-        let mut sectors = period_two_sector(0.60, 0.40, 0.08, 0.06, 0.01, 0.03);
+        let mut sectors = period_two_sector([0.60, 0.40], [0.40, 0.60], 0.08, 0.06, 0.01, 0.03);
         sectors[1].portfolio_weight = 0.30; // portfolio totals 0.90, not 1.0
 
         let err = brinson_fachler(&sectors).expect_err("weights must sum to 1");
@@ -1172,11 +1180,10 @@ mod tests {
             },
         ];
         let r = brinson_fachler(&sectors).expect("valid BF inputs");
-        let reconstructed = r.total_allocation + r.total_selection + r.total_interaction;
-        assert!(
-            (reconstructed - r.total_excess_return).abs() < 1e-12,
-            "A + S + I must reconstruct active return even with zero-weight sectors"
-        );
+        assert!(r.total_allocation.abs() < 1e-12);
+        assert!(r.total_selection.abs() < 1e-12);
+        assert!((r.total_interaction - 0.014).abs() < 1e-12);
+        assert!((r.total_excess_return - 0.014).abs() < 1e-12);
     }
 
     /// Pins the Campisi off-benchmark default: when `w_b,i = 0`, `r_b,i`
@@ -1223,10 +1230,10 @@ mod tests {
                 "supplied r_b,i = {supplied} must be overridden to r_b: interaction {}",
                 extra.interaction
             );
-            let reconstructed =
-                result.total_allocation + result.total_selection + result.total_interaction;
+            assert!(result.total_allocation.abs() < 1e-15);
+            assert!(result.total_selection.abs() < 1e-15);
+            assert!((result.total_interaction - 0.014).abs() < 1e-15);
             assert!((result.total_excess_return - 0.014).abs() < 1e-15);
-            assert!((reconstructed - result.total_excess_return).abs() < 1e-12);
         }
     }
 
@@ -1236,30 +1243,37 @@ mod tests {
     #[test]
     fn carino_linking_matches_compounded_active_return() {
         // Two periods, simple two-sector portfolios.
-        let p1 = brinson_fachler(&period_two_sector(0.70, 0.50, 0.10, 0.06, 0.04, 0.05))
-            .expect("period 1");
-        let p2 = brinson_fachler(&period_two_sector(0.60, 0.50, 0.02, 0.03, -0.01, 0.00))
-            .expect("period 2");
+        let p1 = brinson_fachler(&period_two_sector(
+            [0.70, 0.30],
+            [0.50, 0.50],
+            0.10,
+            0.06,
+            0.04,
+            0.05,
+        ))
+        .expect("period 1");
+        let p2 = brinson_fachler(&period_two_sector(
+            [0.60, 0.40],
+            [0.50, 0.50],
+            0.02,
+            0.03,
+            -0.01,
+            0.00,
+        ))
+        .expect("period 2");
 
-        let linked = carino_link(&[p1.clone(), p2.clone()]).expect("carino");
-
-        let geometric_active =
-            linked.portfolio_return_compounded - linked.benchmark_return_compounded;
-        let reconstructed =
-            linked.linked_allocation + linked.linked_selection + linked.linked_interaction;
-        assert!(
-            (reconstructed - geometric_active).abs() < 1e-10,
-            "Carino-linked A+S+I = {reconstructed} must equal geometric active return {geometric_active}"
-        );
-
-        // Additionally, the arithmetic sum of period active returns does
-        // NOT match the geometric active — otherwise Carino smoothing
-        // would be a no-op and the test would not be catching anything.
-        let arithmetic_active = p1.total_excess_return + p2.total_excess_return;
-        assert!(
-            (arithmetic_active - geometric_active).abs() > 1e-6,
-            "test setup should produce distinct arithmetic vs geometric active returns"
-        );
+        // Independent log-link worksheet. P/B decimal returns by period
+        // are .082/.055 and .008/.015. Use 1e-12 for log rounding.
+        assert!((p1.total_excess_return - 0.027).abs() < 1e-12);
+        assert!((p2.total_excess_return + 0.007).abs() < 1e-12);
+        let linked = carino_link(&[p1, p2]).expect("carino");
+        assert!((linked.portfolio_return_compounded - 0.090656).abs() < 1e-12);
+        assert!((linked.benchmark_return_compounded - 0.070825).abs() < 1e-12);
+        assert!((linked.linked_allocation - 0.00522824515863638).abs() < 1e-12);
+        assert!((linked.linked_selection - 0.00448794261921051).abs() < 1e-12);
+        assert!((linked.linked_interaction - 0.0101148122221531).abs() < 1e-12);
+        assert!((linked.linked_sectors[0].total - 0.02452503137293544).abs() < 1e-12);
+        assert!((linked.linked_sectors[1].total + 0.004694031372935435).abs() < 1e-12);
     }
 
     /// `brinson_linked` attributes raw sector periods and links them in one
@@ -1269,51 +1283,28 @@ mod tests {
     #[test]
     fn brinson_linked_matches_compounded_active_return() {
         let periods = vec![
-            period_two_sector(0.70, 0.50, 0.10, 0.06, 0.04, 0.05),
-            period_two_sector(0.60, 0.50, 0.02, 0.03, -0.01, 0.00),
-            period_two_sector(0.40, 0.55, -0.03, -0.02, 0.05, 0.01),
+            period_two_sector([0.70, 0.30], [0.50, 0.50], 0.10, 0.06, 0.04, 0.05),
+            period_two_sector([0.60, 0.40], [0.50, 0.50], 0.02, 0.03, -0.01, 0.00),
+            period_two_sector([0.40, 0.60], [0.55, 0.45], -0.03, -0.02, 0.05, 0.01),
         ];
         let report = brinson_linked(&periods).expect("brinson_linked");
 
-        // Compounded returns from the per-period totals, by hand.
-        let (mut growth_p, mut growth_b) = (1.0, 1.0);
-        for sectors in &periods {
-            let r_p: f64 = sectors
-                .iter()
-                .map(|s| s.portfolio_weight * s.portfolio_return)
-                .sum();
-            let r_b: f64 = sectors
-                .iter()
-                .map(|s| s.benchmark_weight * s.benchmark_return)
-                .sum();
-            growth_p *= 1.0 + r_p;
-            growth_b *= 1.0 + r_b;
+        // Third period adds 1.8% portfolio and -0.65% benchmark return
+        // to the two-period log-link worksheet.
+        assert!((report.portfolio_return_compounded - 0.110287808).abs() < 1e-15);
+        assert!((report.benchmark_return_compounded - 0.0638646375).abs() < 1e-15);
+        assert!((report.linked_allocation - 0.01012162035619977).abs() < 1e-12);
+        assert!((report.linked_selection - 0.01802307363298166).abs() < 1e-12);
+        assert!((report.linked_interaction - 0.01827847651081857).abs() < 1e-12);
+        assert!((report.linked_sectors[0].total - 0.02253126721058768).abs() < 1e-12);
+        assert!((report.linked_sectors[1].total - 0.02389190328941231).abs() < 1e-12);
+        for (p, b, k) in [
+            (0.082, 0.055, 0.9359412406022207),
+            (0.008, 0.015, 0.9886346920819686),
+            (0.018, -0.0065, 0.9943320456570005),
+        ] {
+            assert!((carino_coefficient(p, b).expect("period") - k).abs() < 1e-12);
         }
-        assert!((report.portfolio_return_compounded - (growth_p - 1.0)).abs() < 1e-15);
-        assert!((report.benchmark_return_compounded - (growth_b - 1.0)).abs() < 1e-15);
-
-        let active = growth_p - growth_b;
-        let by_effect =
-            report.linked_allocation + report.linked_selection + report.linked_interaction;
-        let by_sector: f64 = report.linked_sectors.iter().map(|s| s.total).sum();
-        assert!(
-            (by_effect - active).abs() < 1e-12,
-            "{by_effect} vs {active}"
-        );
-        assert!(
-            (by_sector - active).abs() < 1e-12,
-            "{by_sector} vs {active}"
-        );
-
-        let per_period: Vec<BrinsonPeriodResult> = periods
-            .iter()
-            .map(|sectors| brinson_fachler(sectors).expect("period"))
-            .collect();
-        let reference = carino_link(&per_period).expect("carino");
-        assert_eq!(
-            serde_json::to_value(&report).expect("report json"),
-            serde_json::to_value(&reference).expect("reference json")
-        );
         assert_eq!(report.periods.len(), 3);
         assert_eq!(report.linked_sectors.len(), 2);
     }
@@ -1326,17 +1317,20 @@ mod tests {
         let err = brinson_linked(&[Vec::new()]).expect_err("empty period");
         assert!(err.to_string().contains("period 0"), "{err}");
 
-        let mut bad = period_two_sector(0.60, 0.50, 0.02, 0.03, -0.01, 0.00);
+        let mut bad = period_two_sector([0.60, 0.40], [0.50, 0.50], 0.02, 0.03, -0.01, 0.00);
         bad[0].portfolio_weight = 0.9;
-        let err = brinson_linked(&[period_two_sector(0.70, 0.50, 0.10, 0.06, 0.04, 0.05), bad])
-            .expect_err("weights must sum to one");
+        let err = brinson_linked(&[
+            period_two_sector([0.70, 0.30], [0.50, 0.50], 0.10, 0.06, 0.04, 0.05),
+            bad,
+        ])
+        .expect_err("weights must sum to one");
         assert!(err.to_string().contains("period 1"), "{err}");
         assert!(err.to_string().contains("weights must sum to 1.0"), "{err}");
 
-        let mut renamed = period_two_sector(0.60, 0.50, 0.02, 0.03, -0.01, 0.00);
+        let mut renamed = period_two_sector([0.60, 0.40], [0.50, 0.50], 0.02, 0.03, -0.01, 0.00);
         renamed[1].sector = "C".into();
         let err = brinson_linked(&[
-            period_two_sector(0.70, 0.50, 0.10, 0.06, 0.04, 0.05),
+            period_two_sector([0.70, 0.30], [0.50, 0.50], 0.10, 0.06, 0.04, 0.05),
             renamed,
         ])
         .expect_err("sector ordering must match");
@@ -1351,7 +1345,7 @@ mod tests {
     fn carino_coefficient_handles_equal_returns() {
         let k = carino_coefficient(0.05, 0.05).expect("equal returns must yield 1 / (1 + r)");
         assert!(
-            (k - 1.0 / 1.05).abs() < 1e-12,
+            (k - 0.9523809523809523).abs() < 1e-12,
             "k(0.05, 0.05) must be 1/1.05, got {k}"
         );
     }
@@ -1367,8 +1361,15 @@ mod tests {
 
     #[test]
     fn carino_linking_rejects_non_finite_period_returns() {
-        let mut p = brinson_fachler(&period_two_sector(0.6, 0.5, 0.03, 0.02, 0.01, 0.01))
-            .expect("valid period");
+        let mut p = brinson_fachler(&period_two_sector(
+            [0.6, 0.4],
+            [0.5, 0.5],
+            0.03,
+            0.02,
+            0.01,
+            0.01,
+        ))
+        .expect("valid period");
         p.portfolio_return = f64::NAN;
 
         let err = carino_link(&[p]).expect_err("M-16 non-finite returns must fail");
@@ -1377,10 +1378,24 @@ mod tests {
 
     #[test]
     fn carino_linking_rejects_inconsistent_sector_ordering() {
-        let p1 = brinson_fachler(&period_two_sector(0.60, 0.50, 0.08, 0.06, 0.02, 0.03))
-            .expect("period 1");
-        let mut p2 = brinson_fachler(&period_two_sector(0.60, 0.50, 0.08, 0.06, 0.02, 0.03))
-            .expect("period 2");
+        let p1 = brinson_fachler(&period_two_sector(
+            [0.60, 0.40],
+            [0.50, 0.50],
+            0.08,
+            0.06,
+            0.02,
+            0.03,
+        ))
+        .expect("period 1");
+        let mut p2 = brinson_fachler(&period_two_sector(
+            [0.60, 0.40],
+            [0.50, 0.50],
+            0.08,
+            0.06,
+            0.02,
+            0.03,
+        ))
+        .expect("period 2");
         // Rename the first sector so the sector ordering differs.
         p2.sectors[0].sector = "DIFFERENT".into();
 

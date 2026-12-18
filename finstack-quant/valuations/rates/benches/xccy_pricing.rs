@@ -204,7 +204,7 @@ fn create_market() -> MarketContext {
 
 fn make_xccy(base: Date, maturity: Date, exchange: NotionalExchange) -> XccySwap {
     let usd_notional = 10_000_000.0_f64;
-    let eur_notional = usd_notional / 1.08;
+    let eur_notional = 9_259_259.259_259_26; // EUR agreed at 1.08 USD/EUR
 
     let leg_usd = XccySwapLeg {
         notional: Money::new(usd_notional, Currency::USD).expect("valid money fixture"),
@@ -221,7 +221,7 @@ fn make_xccy(base: Date, maturity: Date, exchange: NotionalExchange) -> XccySwap
             stub: StubKind::ShortFront,
             spread_bp: Decimal::ZERO,
             payment_lag_days: 0,
-            calendar_id: None,
+            calendar_id: Some("usny".into()),
             reset_lag_days: 0,
             compounding: Default::default(),
             fixing_calendar_id: None,
@@ -244,7 +244,7 @@ fn make_xccy(base: Date, maturity: Date, exchange: NotionalExchange) -> XccySwap
             stub: StubKind::ShortFront,
             spread_bp: Decimal::ZERO,
             payment_lag_days: 0,
-            calendar_id: None,
+            calendar_id: Some("target2".into()),
             reset_lag_days: 0,
             compounding: Default::default(),
             fixing_calendar_id: None,
@@ -252,10 +252,7 @@ fn make_xccy(base: Date, maturity: Date, exchange: NotionalExchange) -> XccySwap
         },
     };
 
-    let mut swap = XccySwap::new("XCCY-BENCH", leg_usd, leg_eur, Currency::USD)
-        .with_notional_exchange(exchange);
-    swap.allow_calendar_fallback = true;
-    swap
+    XccySwap::new("XCCY-BENCH", leg_usd, leg_eur, Currency::USD).with_notional_exchange(exchange)
 }
 
 // Benchmark: tenor scaling (InitialAndFinal exchange)
@@ -264,7 +261,7 @@ fn bench_xccy_tenor(c: &mut Criterion) {
     let mut group = c.benchmark_group("xccy_tenor");
     let label = "5Y";
     let years = 5;
-    let n_periods = years as u64 * 4 * 2; // 4 Q/yr × 2 legs
+    let n_periods = 40; // 4 Q/yr × 2 legs
 
     group.throughput(Throughput::Elements(n_periods));
     group.bench_with_input(BenchmarkId::from_parameter(label), label, |b, _| {

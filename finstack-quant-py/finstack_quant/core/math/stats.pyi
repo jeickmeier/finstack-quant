@@ -272,8 +272,10 @@ def log_returns(prices: SeriesInput) -> list[float]:
     Examples
     --------
     >>> from finstack_quant.core.math import stats
-    >>> [round(r, 6) for r in stats.log_returns([100.0, 110.0, 99.0])]
-    [0.09531, -0.105361]
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(
+    ...     stats.log_returns([100.0, 110.0, 99.0]), [0.09531017980432493, -0.10536051565782628], rtol=0, atol=1e-12
+    ... )
 
     """
     ...
@@ -318,8 +320,7 @@ def realized_variance(
     >>> from finstack_quant.core.math import stats
     >>> v = stats.realized_variance([100.0, 101.0, 100.0], annualization_factor=1.0)
     >>> assert v is not None
-    >>> round(v, 8)
-    9.901e-05
+    >>> assert abs(v - 9.900908408750867e-05) < 1e-12
 
     """
     ...
@@ -388,8 +389,9 @@ def realized_variance_ohlc(
     ...     method="parkinson",
     ...     annualization_factor=1.0,
     ... )
-    >>> v > 0.0
-    True
+    >>> assert v is not None
+    >>> # Two-bar Parkinson reference evaluated at 48 decimal digits.
+    >>> assert abs(v - 0.0003182805629652121) < 1e-15
 
     """
     ...
@@ -458,8 +460,9 @@ def variance(data: SeriesInput) -> float | None:
     Examples
     --------
     >>> from finstack_quant.core.math import stats
-    >>> round(stats.variance([1.0, 2.0, 3.0]) or 0.0, 10)
-    1.0
+    >>> value = stats.variance([1.0, 2.0, 3.0])
+    >>> assert value is not None
+    >>> assert abs(value - 1.0) < 1e-12
     """
     ...
 
@@ -493,8 +496,9 @@ def population_variance(data: SeriesInput) -> float | None:
     Examples
     --------
     >>> from finstack_quant.core.math import stats
-    >>> round(stats.population_variance([1.0, 2.0, 3.0]) or 0.0, 10)
-    0.6666666667
+    >>> value = stats.population_variance([1.0, 2.0, 3.0])
+    >>> assert value is not None
+    >>> assert abs(value - 0.6666666666666666) < 1e-12
     """
     ...
 
@@ -531,8 +535,9 @@ def correlation(x: SeriesInput, y: SeriesInput) -> float | None:
     Examples
     --------
     >>> from finstack_quant.core.math import stats
-    >>> round(stats.correlation([1.0, 2.0, 3.0], [2.0, 4.0, 6.0]) or 0.0, 10)
-    1.0
+    >>> value = stats.correlation([1.0, 2.0, 3.0], [2.0, 4.0, 6.0])
+    >>> assert value is not None
+    >>> assert abs(value - 1.0) < 1e-12
     """
     ...
 
@@ -568,8 +573,9 @@ def covariance(x: SeriesInput, y: SeriesInput) -> float | None:
     Examples
     --------
     >>> from finstack_quant.core.math import stats
-    >>> round(stats.covariance([1.0, 2.0, 3.0], [2.0, 4.0, 6.0]) or 0.0, 10)
-    2.0
+    >>> value = stats.covariance([1.0, 2.0, 3.0], [2.0, 4.0, 6.0])
+    >>> assert value is not None
+    >>> assert abs(value - 2.0) < 1e-12
     """
     ...
 
@@ -603,8 +609,7 @@ def expected_shortfall(data: SeriesInput, confidence: float) -> float:
     Examples
     --------
     >>> from finstack_quant.core.math.stats import expected_shortfall
-    >>> round(expected_shortfall([1.0, -4.0, -1.0, 2.0], 0.625), 3)
-    -3.0
+    >>> assert abs(expected_shortfall([1.0, -4.0, -1.0, 2.0], 0.625) + 3.0) < 1e-12
     """
     ...
 
@@ -654,8 +659,10 @@ class OlsResult(_FactoryOnly):
     --------
     >>> from finstack_quant.core.math.stats import ols
     >>> fit = ols([[0], [1], [2]], [1, 3, 5])
-    >>> round(fit.coefficients[0], 10), round(fit.intercept or 0, 10)
-    (2.0, 1.0)
+    >>> assert abs(fit.coefficients[0] - 2.0) < 1e-12
+    >>> value = fit.intercept
+    >>> assert value is not None
+    >>> assert abs(value - 1.0) < 1e-12
     """
 
     @staticmethod
@@ -950,7 +957,6 @@ def ols(
     Examples
     --------
     >>> from finstack_quant.core.math.stats import ols
-    >>> round(ols([[1], [2], [3]], [2, 4, 6], add_intercept=False).r_squared, 10)
-    1.0
+    >>> assert abs(ols([[1], [2], [3]], [2, 4, 6], add_intercept=False).r_squared - 1.0) < 1e-12
     """
     ...

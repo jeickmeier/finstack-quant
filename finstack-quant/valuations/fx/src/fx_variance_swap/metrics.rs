@@ -147,7 +147,7 @@ mod expected_variance_tests {
     use finstack_quant_core::types::{CurveId, InstrumentId};
     use finstack_quant_valuations_core::instruments::Instrument;
     use finstack_quant_valuations_core::instruments::PayReceive;
-    use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
+    use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
     use std::sync::Arc;
     use time::macros::date;
 
@@ -161,7 +161,7 @@ mod expected_variance_tests {
 
         let usd = DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
-            .knots([(0.0, 1.0), (1.0, (-0.03_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 0.970_445_533_548_508_2)])
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -169,7 +169,7 @@ mod expected_variance_tests {
             .expect("usd curve");
         let eur = DiscountCurve::builder("EUR-OIS")
             .base_date(as_of)
-            .knots([(0.0, 1.0), (1.0, (-0.01_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 0.990_049_833_749_168_1)])
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -215,7 +215,7 @@ mod expected_variance_tests {
         let obs: Vec<_> = past
             .iter()
             .enumerate()
-            .map(|(i, &d)| (d, 1.10 * (1.0 + 0.002 * (i as f64 % 3.0 - 1.0))))
+            .map(|(i, &d)| (d, [1.0978, 1.10, 1.1022][i % 3]))
             .collect();
         let series = ScalarTimeSeries::new(
             "EURUSD",
@@ -249,17 +249,11 @@ mod expected_variance_tests {
         let forward = swap
             .remaining_forward_variance(&market, as_of)
             .expect("forward");
-        let expected_count = realized * count_w + forward * (1.0 - count_w);
-
-        // The same expected contractual variance drives metric and PV.
-        let expected_shared =
-            crate::fx_variance_swap::pricer::expected_variance(&swap, &market, as_of)
-                .expect("seasoned blend");
-        let dom = market.get_discount("USD-OIS").expect("curve");
-        let df = dom
-            .df_between_dates(as_of, swap.maturity)
-            .expect("date-based df");
-
+        // Offline 117 realized log returns and a QuantLib 1.43 Black strip
+        // for the final weekend. Contract uses 252 samples per year.
+        assert!((count_w - 0.991_525_423_728_813_6).abs() < 1e-12);
+        assert!((realized - 0.002_016_006_048_019_134_5).abs() < 1e-12);
+        assert!((forward - 0.332_077_555_082_976_1).abs() < 1e-9);
         let instrument: Arc<dyn Instrument> = Arc::new(swap.clone());
         let base_value = swap.value(&market, as_of).expect("base value");
         let mut ctx = MetricContext::new(
@@ -273,23 +267,11 @@ mod expected_variance_tests {
             .calculate(&mut ctx)
             .expect("expected variance");
 
+        // Squared decimal variance and USD cash, allowing numerical roundoff.
         assert!(
-            (metric - expected_shared).abs() < 1e-9,
-            "expected variance must use the shared sample-normalized value: metric={metric} \
-             sample-normalized={expected_shared}"
+            (metric - 0.004_813_137_819_501_821).abs() < 1e-9,
+            "expected variance {metric}"
         );
-        let pv_from_metric = swap.payoff(metric).expect("valid payoff").amount() * df;
-        assert!(
-            (base_value.amount() - pv_from_metric).abs()
-                < 1e-6 * base_value.amount().abs().max(1.0),
-            "payoff(metric) discounted must reproduce the booked PV: pv={} from_metric={}",
-            base_value.amount(),
-            pv_from_metric
-        );
-        assert!(
-            (metric - expected_count).abs() < 1e-9,
-            "expected variance must preserve the return sample denominator"
-        );
-        let _ = MetricId::ExpectedVariance;
+        assert!((base_value.amount() + 35_178.187_037_487_86).abs() < 1e-6);
     }
 }

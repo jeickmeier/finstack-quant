@@ -586,11 +586,11 @@ mod tests {
         use time::Month;
 
         let base = Date::from_calendar_date(2025, Month::January, 2).expect("date");
-        // Flat 2% USD discount, flat 1% EUR discount, Act/365F.
+        // Five-year ACT/365F factors at continuous USD 2% and EUR 1%.
         let disc_c = DiscountCurve::builder(CurveId::new("USD-OIS"))
             .base_date(base)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .knots([(0.0, 1.0), (5.0, (-0.02_f64 * 5.0).exp())])
+            .knots([(0.0, 1.0), (5.0, 0.9048374180359595)])
             .interp(InterpStyle::Linear)
             .extrapolation(ExtrapolationPolicy::Flat)
             .build()
@@ -598,7 +598,7 @@ mod tests {
         let disc_r = DiscountCurve::builder(CurveId::new("EUR-OIS"))
             .base_date(base)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .knots([(0.0, 1.0), (5.0, (-0.01_f64 * 5.0).exp())])
+            .knots([(0.0, 1.0), (5.0, 0.951229424500714)])
             .interp(InterpStyle::Linear)
             .extrapolation(ExtrapolationPolicy::Flat)
             .build()
@@ -606,16 +606,12 @@ mod tests {
 
         let spot = 1.10_f64; // USD per EUR
         let n_c = 10_000_000.0;
-        // Use a date 2.5 years from base (approximately, using Act/365F).
-        // 2.5 * 365.25 ≈ 913 days — round to 912 for even arithmetic.
         let date = Date::from_calendar_date(2027, Month::July, 2).expect("date");
         let swap_id = InstrumentId::new("TEST-XCCY-SWAP");
 
-        // Reference values computed via df_on_date (each curve uses its own axis).
-        // When `as_of == curve.base_date`, the relative DF equals df_on_date.
-        let p_c = disc_c.df_on_date(date).expect("p_c");
-        let p_r = disc_r.df_on_date(date).expect("p_r");
-        let expected = n_c / (spot * p_r / p_c);
+        // Independently interpolated linear DFs at 911 ACT/365F days
+        // and converted USD 10 million at the resulting CIP forward.
+        let expected = 8_875_129.783498239;
 
         let actual = compute_resetting_notional(n_c, spot, base, date, &disc_c, &disc_r, &swap_id)
             .expect("formula ok");
@@ -632,7 +628,7 @@ mod tests {
     ///
     /// EUR@1% (resetting), USD@2% (constant), S = 1.10 USD per EUR:
     /// F(1y) = 1.10 · e^{-0.01} / e^{-0.02} = 1.10 · e^{0.01} ≈ 1.111055,
-    /// so N_R(1y) = N_C / F(1y) ≈ 9,000,455 EUR for N_C = 10mm USD.
+    /// so N_R(1y) = N_C / F(1y) ≈ 9,000,453 EUR for N_C = 10mm USD.
     #[test]
     fn resetting_notional_matches_hand_computed_cip_forward() {
         use finstack_quant_core::market_data::term_structures::DiscountCurve;
@@ -648,8 +644,8 @@ mod tests {
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .knots([
                 (0.0, 1.0),
-                (1.0, (-0.02_f64).exp()),
-                (5.0, (-0.02_f64 * 5.0).exp()),
+                (1.0, 0.9801986733067553),
+                (5.0, 0.9048374180359595),
             ])
             .interp(InterpStyle::Linear)
             .extrapolation(ExtrapolationPolicy::Flat)
@@ -660,8 +656,8 @@ mod tests {
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .knots([
                 (0.0, 1.0),
-                (1.0, (-0.01_f64).exp()),
-                (5.0, (-0.01_f64 * 5.0).exp()),
+                (1.0, 0.9900498337491681),
+                (5.0, 0.951229424500714),
             ])
             .interp(InterpStyle::Linear)
             .extrapolation(ExtrapolationPolicy::Flat)
@@ -674,15 +670,14 @@ mod tests {
         let date = Date::from_calendar_date(2026, Month::January, 2).expect("date");
         let swap_id = InstrumentId::new("TEST-XCCY-SWAP");
 
-        let forward = spot * (0.01_f64).exp(); // S · e^{(r_C − r_R)·1y}
-        assert!(
-            forward > spot,
-            "low-yield EUR must be at a forward premium vs USD"
-        );
-        let expected = n_c / forward;
+        let expected = 9_000_453.034083346;
 
         let actual = compute_resetting_notional(n_c, spot, base, date, &disc_c, &disc_r, &swap_id)
             .expect("formula ok");
+        assert!(
+            actual < 9_090_909.09090909,
+            "EUR notional must fall at a forward premium"
+        );
         assert!(
             (actual - expected).abs() < 1e-6,
             "got {actual}, expected hand-computed {expected}"

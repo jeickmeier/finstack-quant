@@ -466,28 +466,31 @@ mod tests {
         let y = [4., 8., 12., 24.];
         let z = [1.; 4];
         let columns: [&[f64]; 3] = [&x, &y, &z];
-        for kernel in [HacKernel::Bartlett, HacKernel::Parzen] {
+        // Centered calendar HAC matrices from X' K X / 4, bandwidth two.
+        for (kernel, expected) in [
+            (
+                HacKernel::Bartlett,
+                [
+                    [3.666666666666666, -15.333333333333332, 0.0],
+                    [-15.333333333333332, 66.66666666666666, 0.0],
+                    [0.0, 0.0, 0.0],
+                ],
+            ),
+            (
+                HacKernel::Parzen,
+                [
+                    [3.574074074074074, -14.814814814814813, 0.0],
+                    [-14.814814814814813, 64.88888888888889, 0.0],
+                    [0.0, 0.0, 0.0],
+                ],
+            ),
+        ] {
             let covariance = long_run(&dates, &columns, 2, kernel, true)?;
-            for (a, left) in columns.iter().enumerate() {
-                for (b, right) in columns.iter().enumerate() {
-                    let mut expected = 0.;
-                    for (i, &t) in dates.iter().enumerate() {
-                        for (j, &s) in dates.iter().enumerate() {
-                            let w = match (kernel, (t - s).abs()) {
-                                (_, 0) => 1.,
-                                (HacKernel::Bartlett, 1) => 2. / 3.,
-                                (HacKernel::Bartlett, 2) => 1. / 3.,
-                                (HacKernel::Parzen, 1) => 5. / 9.,
-                                (HacKernel::Parzen, 2) => 2. / 27.,
-                                _ => 0.,
-                            };
-                            expected += w
-                                * (left[i] - left.iter().sum::<f64>() / 4.)
-                                * (right[j] - right.iter().sum::<f64>() / 4.)
-                                / 4.;
-                        }
-                    }
-                    assert!((covariance[a][b] - expected).abs() < 1e-12);
+            assert_eq!(covariance.len(), 3);
+            for (row, reference) in covariance.iter().zip(expected) {
+                assert_eq!(row.len(), 3);
+                for (&actual, target) in row.iter().zip(reference) {
+                    assert!((actual - target).abs() < 1e-12);
                 }
             }
         }

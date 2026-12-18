@@ -34,12 +34,42 @@ pub fn build_discount_curve_with_day_count(
         .day_count(day_count)
         .knots([
             (0.0, 1.0),
-            (0.25, (-rate * 0.25).exp()),
-            (0.5, (-rate * 0.5).exp()),
-            (1.0, (-rate).exp()),
-            (2.0, (-rate * 2.0).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
+            (
+                0.25,
+                finstack_quant_core::math::Compounding::Continuous
+                    .df_from_rate(rate, 0.25)
+                    .expect("continuous zero rate"),
+            ),
+            (
+                0.5,
+                finstack_quant_core::math::Compounding::Continuous
+                    .df_from_rate(rate, 0.5)
+                    .expect("continuous zero rate"),
+            ),
+            (
+                1.0,
+                finstack_quant_core::math::Compounding::Continuous
+                    .df_from_rate(rate, 1.0)
+                    .expect("continuous zero rate"),
+            ),
+            (
+                2.0,
+                finstack_quant_core::math::Compounding::Continuous
+                    .df_from_rate(rate, 2.0)
+                    .expect("continuous zero rate"),
+            ),
+            (
+                5.0,
+                finstack_quant_core::math::Compounding::Continuous
+                    .df_from_rate(rate, 5.0)
+                    .expect("continuous zero rate"),
+            ),
+            (
+                10.0,
+                finstack_quant_core::math::Compounding::Continuous
+                    .df_from_rate(rate, 10.0)
+                    .expect("continuous zero rate"),
+            ),
         ])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend);

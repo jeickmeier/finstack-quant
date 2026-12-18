@@ -127,8 +127,8 @@ mod tests {
             .extrapolation(ExtrapolationPolicy::Flat)
             .knots([
                 (0.0, 1.0),
-                (1.0, (-0.05_f64).exp()),
-                (5.0, (-0.25_f64).exp()),
+                (1.0, 0.951_229_424_500_714),
+                (5.0, 0.778_800_783_071_404_9),
             ])
             .build()
             .expect("discount curve");
@@ -166,7 +166,7 @@ mod tests {
         let (equity, market, as_of) = test_equity_and_market();
         let market = market.insert_price("AAPL-FWD_T", MarketScalar::unitless(1.0).expect("1y"));
         let fwd = eval_forward_price(&equity, market, as_of).expect("unitless FWD_T");
-        let expected = 100.0 * 0.05_f64.exp();
+        let expected = 105.127_109_637_602_42; // One year at continuous 5%.
         assert!((fwd - expected).abs() < 1e-9);
     }
 

@@ -35,8 +35,7 @@ class VolSurface:
     >>> surface.grid_shape
     (2, 3)
     >>> from finstack_quant.models.volatility import get_surface_vol
-    >>> round(get_surface_vol(surface, 1.5, 100.0), 4)
-    0.205
+    >>> assert abs(get_surface_vol(surface, 1.5, 100.0) - 0.205) < 1e-12
     >>> surface.vols[0]
     [0.22, 0.2, 0.21]
 

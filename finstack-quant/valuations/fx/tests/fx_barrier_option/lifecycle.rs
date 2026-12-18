@@ -51,13 +51,16 @@ fn fx_barrier_generic_theta_horizon_caps_at_expiry() -> finstack_quant_core::Res
     )?;
     assert_eq!(result.metric(MetricId::ThetaPeriodDays), Some(2.0));
     assert_eq!(result.metric(MetricId::ThetaCarry), Some(0.0));
-    // With spot at strike and an unbreached remote barrier, terminal intrinsic
-    // value is zero, independently fixing theta to the lost time value.
-    assert!((result.metric(MetricId::Theta).expect("theta") + base_pv).abs() < 1e-8);
+    // Offline QuantLib 1.43 AnalyticBarrierEngine, continuous up-and-out
+    // call, two ACT/365F days. Spot at strike gives zero terminal intrinsic.
+    assert!((base_pv - 4_932.566_047_045_074).abs() < 1e-8);
+    assert!(
+        (result.metric(MetricId::Theta).expect("theta") - (-4_932.566_047_045_074)).abs() < 1e-8
+    );
 
     let expired = option.price_with_metrics(
         &market,
-        expiry + time::Duration::days(1),
+        date(2025, 1, 2),
         &[MetricId::Theta, MetricId::ThetaPeriodDays],
         PricingOptions::default(),
     )?;

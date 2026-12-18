@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from datetime import date
 import json
-import math
 import pickle
 from typing import Any
 
@@ -31,7 +30,7 @@ from finstack_quant.portfolio import (
     portfolio_frtb_sensitivities,
     portfolio_margin,
 )
-from finstack_quant.valuations.instruments import InterestRateSwap, price_instrument
+from finstack_quant.valuations.instruments import InterestRateSwap
 
 AS_OF = "2025-01-15"
 
@@ -228,17 +227,17 @@ def test_result_getters_reconcile_with_netting_set_rows() -> None:
     assert bilateral.is_approximate is False
     assert (bilateral.position_count, cleared.position_count) == (2, 3)
 
-    # total_margin = IM + max(VM, 0) per netting set.
-    for margin in (bilateral, cleared):
-        expected = margin.initial_margin.amount + max(margin.variation_margin.amount, 0.0)
-        assert margin.total_margin.amount == pytest.approx(expected)
-
-    # Portfolio totals are the netting-set sums.
-    margins = list(by_netting_set.values())
-    assert result.total_initial_margin.amount == pytest.approx(sum(m.initial_margin.amount for m in margins))
-    assert result.total_variation_margin.amount == pytest.approx(sum(m.variation_margin.amount for m in margins))
-    assert result.total_margin.amount == pytest.approx(sum(m.total_margin.amount for m in margins))
-    assert result.total_positions == sum(m.position_count for m in margins)
+    # Compare the typed getters to the two authored rows and stated portfolio totals.
+    assert bilateral.initial_margin == Money(100, "USD")
+    assert bilateral.variation_margin == Money(25, "USD")
+    assert bilateral.total_margin == Money(125, "USD")
+    assert cleared.initial_margin == Money(40, "USD")
+    assert cleared.variation_margin == Money(-10, "USD")
+    assert cleared.total_margin == Money(40, "USD")
+    assert result.total_initial_margin == Money(140, "USD")
+    assert result.total_variation_margin == Money(15, "USD")
+    assert result.total_margin == Money(165, "USD")
+    assert result.total_positions == 5
     assert result.positions_without_margin == 1
     assert result.degraded_positions == [("POS-X", "no sensitivities")]
 
@@ -248,10 +247,10 @@ def test_result_getters_reconcile_with_netting_set_rows() -> None:
     assert list(frame["is_cleared"]) == [False, True]
     assert list(frame["im_methodology"]) == ["schedule", "clearing_house"]
     assert list(frame["currency"]) == ["USD", "USD"]
-    assert frame["initial_margin"].sum() == pytest.approx(result.total_initial_margin.amount)
-    assert frame["variation_margin"].sum() == pytest.approx(result.total_variation_margin.amount)
-    assert frame["total_margin"].sum() == pytest.approx(result.total_margin.amount)
-    assert int(frame["position_count"].sum()) == result.total_positions
+    assert list(frame["initial_margin"]) == [100, 40]
+    assert list(frame["variation_margin"]) == [25, -10]
+    assert list(frame["total_margin"]) == [125, 40]
+    assert list(frame["position_count"]) == [2, 3]
 
     breakdown = bilateral.to_pandas()
     assert list(breakdown.columns) == ["netting_set_id", "risk_class", "initial_margin", "currency"]
@@ -367,33 +366,22 @@ def _eur_book(quantity: float) -> Portfolio:
     )
 
 
-@pytest.mark.parametrize("quantity", [1.0, 2.0])
-def test_margined_position_scales_by_quantity_and_converts_to_base(quantity: float) -> None:
-    """Variation margin on a held swap, against a hand calculation.
+@pytest.mark.parametrize(("quantity", "expected_vm_eur"), [(1.0, -776_000.0), (2.0, -1_552_000.0)])
+def test_margined_position_scales_by_quantity_and_converts_to_base(quantity: float, expected_vm_eur: float) -> None:
+    """Check the EUR calls against an independent schedule and CSA calculation.
 
-    The swap alone prices to MTM (USD, positive: we pay 4% against a 6%
-    forward). The netting set's exposure is ``quantity * MTM``; the CSA (zero
-    threshold, 500k USD MTA) calls it rounded up to its 10k USD rounding, and
-    the call is collateral received, so VM is negative. EUR/USD is 1.25, so
-    VM in EUR is that USD amount over 1.25. At MTM 968,835.32:
-    one unit calls 970,000 USD -> -776,000 EUR; two units call 1,940,000 USD
-    -> -1,552,000 EUR.
+    A QuantLib US settlement schedule places one swap inside the USD 960k to
+    970k call band and two swaps inside USD 1.93m to 1.94m. Both exceed the
+    USD 500k minimum transfer. Calls round up to USD 10k, collateral received
+    is negative, and EUR/USD is 1.25.
     """
-    market = _swap_market()
-    swap = InterestRateSwap.from_json(json.dumps(_margined_swap_envelope()))
-    mtm = price_instrument(swap, market, SWAP_AS_OF).value.amount
-    exposure = quantity * mtm
-    called_usd = math.ceil(exposure / 10_000.0) * 10_000.0
-    expected_vm_eur = -called_usd / 1.25
-
-    result = portfolio_margin(_eur_book(quantity), market, SWAP_AS_OF)
+    result = portfolio_margin(_eur_book(quantity), _swap_market(), SWAP_AS_OF)
 
     assert result.degraded_positions == []
     assert result.positions_without_margin == 0
     assert result.total_positions == 1
     assert str(result.total_variation_margin.currency) == "EUR"
     assert result.total_variation_margin.amount == pytest.approx(expected_vm_eur, abs=1e-6)
-    assert expected_vm_eur == {1.0: -776_000.0, 2.0: -1_552_000.0}[quantity]
     assert result.total_initial_margin.amount == 0.0
 
 

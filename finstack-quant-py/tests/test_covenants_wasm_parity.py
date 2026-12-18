@@ -318,4 +318,4 @@ def test_headroom_raw_retains_metric_units() -> None:
     engine = CovenantEngine([leverage_spec()])
     report = engine.evaluate({"debt_to_ebitda": 5.0}, "2026-03-31")["max_leverage"]
     assert report.headroom_raw == -0.5
-    assert report.headroom == pytest.approx(-0.5 / 4.5)
+    assert report.headroom == pytest.approx(-0.1111111111111111, abs=1e-15)

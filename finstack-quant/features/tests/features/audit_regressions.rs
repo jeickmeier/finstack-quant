@@ -31,22 +31,43 @@ fn close(actual: f64, expected: f64) {
 
 #[test]
 fn dimensionless_features_do_not_depend_on_measurement_units() {
-    let data = [0.0, 1.0, 1.0, 4.0];
-    let (entity, order) = keys(data.len());
-    for scale in [1e-150, 1e-7, 1.0, 1e7, 1e150] {
-        let values: Vec<_> = data.iter().map(|x| Some(x * scale)).collect();
-        let base: Vec<_> = data.iter().copied().map(Some).collect();
-        for op in ["rolling_skew", "rolling_kurtosis", "rolling_zscore"] {
+    let (entity, order) = keys(4);
+    // Offline Fisher G1 and G2, sample rolling deviation, population cross-section.
+    // Median 1, MAD 0.5, centered gross 5 in the unscaled coordinates.
+    for (data, sigma) in [
+        ([0., 1e-150, 1e-150, 4e-150], 1.653594569415369e-150_f64),
+        ([0., 1e-7, 1e-7, 4e-7], 1.653594569415369e-7),
+        ([0., 1., 1., 4.], 1.653594569415369),
+        ([0., 1e7, 1e7, 4e7], 1.653594569415369e7),
+        ([0., 1e150, 1e150, 4e150], 1.653594569415369e150),
+    ] {
+        let values = data.map(Some);
+        for (op, target) in [
+            ("rolling_skew", 1.5396007178390025),
+            ("rolling_kurtosis", 2.888888888888889),
+            ("rolling_zscore", 1.4433756729740643),
+        ] {
             close(
                 ts(&values, op, json!({"window":4})).unwrap()[3].unwrap(),
-                ts(&base, op, json!({"window":4})).unwrap()[3].unwrap(),
+                target,
             );
         }
-        for op in [
-            "zscore",
-            "robust_zscore",
-            "minmax_scale",
-            "long_short_weights",
+        for (op, expected) in [
+            (
+                "zscore",
+                [
+                    -1.,
+                    -0.3333333333333333,
+                    -0.3333333333333333,
+                    1.6666666666666667,
+                ],
+            ),
+            (
+                "robust_zscore",
+                [-1.3489795003921634, 0., 0., 4.04693850117649],
+            ),
+            ("minmax_scale", [0., 0.25, 0.25, 1.]),
+            ("long_short_weights", [-0.3, -0.1, -0.1, 0.5]),
         ] {
             let actual = transform_cross_sectional(
                 &values,
@@ -55,15 +76,9 @@ fn dimensionless_features_do_not_depend_on_measurement_units() {
                 None,
             )
             .unwrap();
-            let expected = transform_cross_sectional(
-                &base,
-                &entity,
-                op.parse().expect("valid operation"),
-                None,
-            )
-            .unwrap();
+            assert_eq!(actual.len(), expected.len());
             for (a, b) in actual.iter().zip(expected) {
-                close(a.unwrap(), b.unwrap());
+                close(a.unwrap(), b);
             }
         }
         let corr = transform_timeseries_pairwise(
@@ -87,8 +102,9 @@ fn dimensionless_features_do_not_depend_on_measurement_units() {
         .unwrap();
         close(beta[3].unwrap(), 1.0);
         let vol = ts(&values, "ewma_vol", json!({"span":3})).unwrap();
-        let base_vol = ts(&base, "ewma_vol", json!({"span":3})).unwrap();
-        close(vol[3].unwrap() / scale, base_vol[3].unwrap());
+        // Span 3 gives final observation weights (1/8, 1/8, 1/4, 1/2).
+        // Use relative roundoff even for the very small measurement units.
+        assert!((vol[3].unwrap() - sigma).abs() <= 1e-11 * sigma);
     }
     close(
         ts(
@@ -98,7 +114,7 @@ fn dimensionless_features_do_not_depend_on_measurement_units() {
         )
         .unwrap()[2]
             .unwrap(),
-        3.0_f64.sqrt(),
+        1.7320508075688772,
     );
 }
 
@@ -169,14 +185,14 @@ fn ewma_distinguishes_initialization_from_zero_volatility() {
 
 #[test]
 fn hampel_replaces_a_spike_in_a_flat_history_at_any_scale() {
-    for scale in [1e-150, 1.0, 1e150] {
+    for (scale, spike) in [(1e-150, 1e-148), (1.0, 100.), (1e150, 1e152)] {
         let result = ts(
-            &[Some(scale), Some(scale), Some(100. * scale)],
+            &[Some(scale), Some(scale), Some(spike)],
             "hampel_filter",
             json!({"window":3}),
         )
         .unwrap();
-        close(result[2].unwrap() / scale, 1.0);
+        assert_eq!(result[2], Some(scale));
     }
 }
 
@@ -260,15 +276,27 @@ fn signed_zero_never_creates_a_rank_signal() {
 fn ols_residuals_are_invariant_to_exposure_units() {
     let (time, order) = keys(3);
     let y = [Some(1.), Some(0.), Some(0.)];
-    for scale in [1e-150, 1e-7, 1., 1e7, 1e150] {
-        let x = vec![vec![Some(scale), Some(2. * scale), Some(3. * scale)]];
+    // Intercept and slope 4/3 and -1/2 in the unscaled design.
+    for series in [
+        [1e-150, 2e-150, 3e-150],
+        [1e-7, 2e-7, 3e-7],
+        [1., 2., 3.],
+        [1e7, 2e7, 3e7],
+        [1e150, 2e150, 3e150],
+    ] {
+        let x = vec![series.map(Some).to_vec()];
         let result = neutralize(&y, &time, &x, None).unwrap();
-        for (actual, expected) in result.iter().zip([1. / 6., -1. / 3., 1. / 6.]) {
+        assert_eq!(result.len(), 3);
+        for (actual, expected) in result.iter().zip([
+            0.16666666666666666,
+            -0.3333333333333333,
+            0.16666666666666666,
+        ]) {
             close(actual.unwrap(), expected);
         }
         let residual =
             rolling_regression_residual(&y, &x, &time, &order, Some(&json!({"window":3}))).unwrap();
-        close(residual[2].unwrap(), 1. / 6.);
+        close(residual[2].unwrap(), 0.16666666666666666);
         assert!(neutralize(&y, &time, &[x[0].clone(), x[0].clone()], None).is_err());
     }
 }
@@ -279,15 +307,15 @@ fn standardized_residuals_preserve_neutrality_and_do_not_amplify_roundoff() {
     let x = vec![vec![Some(1.), Some(2.), Some(3.)]];
 
     let residual = neutralize_and_zscore(&[Some(1.), Some(0.), Some(0.)], &time, &x).unwrap();
-    close(residual.iter().map(|v| v.unwrap()).sum(), 0.);
-    close(
-        residual
-            .iter()
-            .zip([1., 2., 3.])
-            .map(|(v, x)| v.unwrap() * x)
-            .sum(),
-        0.,
-    );
+    // Population z-scores for the OLS residual vector (1/6, -1/3, 1/6).
+    assert_eq!(residual.len(), 3);
+    for (actual, expected) in residual.iter().zip([
+        std::f64::consts::FRAC_1_SQRT_2,
+        -std::f64::consts::SQRT_2,
+        std::f64::consts::FRAC_1_SQRT_2,
+    ]) {
+        close(actual.unwrap(), expected);
+    }
     assert_eq!(
         neutralize_and_zscore(&[Some(3.), Some(5.), Some(7.)], &time, &x).unwrap(),
         vec![Some(0.); 3]
@@ -305,11 +333,10 @@ fn final_weight_caps_preserve_neutrality_and_reject_infeasible_allocations() {
         Some(&params),
     )
     .unwrap();
+    assert_eq!(result.len(), 4);
     for (actual, expected) in result.iter().zip([-0.3, -0.2, 0.2, 0.3]) {
         close(actual.unwrap(), expected);
     }
-    close(result.iter().map(|v| v.unwrap()).sum(), 0.);
-    close(result.iter().map(|v| v.unwrap().abs()).sum(), 1.);
     assert!(result.iter().all(|v| v.unwrap().abs() <= 0.3));
     assert!(
         transform_cross_sectional(
@@ -376,6 +403,18 @@ fn ewma_vol_is_bit_identical_across_build_targets() {
         Some(0.015761900266148116),
         Some(0.011301963325015705),
     ];
+    // Independent weighted second central moments with alpha 0.5 seeded
+    // at the first observation. Keep the separate bitwise host contract.
+    assert_eq!(vol.len(), 5);
+    assert_eq!(vol[0], None);
+    for (actual, target) in vol[1..].iter().zip([
+        0.015,
+        0.020463381929681126,
+        0.015761900266148116,
+        0.011301963325015702,
+    ]) {
+        assert!((actual.unwrap() - target).abs() < 1e-16);
+    }
     let bits = |v: &[Option<f64>]| v.iter().map(|x| x.map(f64::to_bits)).collect::<Vec<_>>();
     assert_eq!(bits(&vol), bits(&expected), "{vol:?}");
 }
@@ -400,23 +439,31 @@ fn rolling_regression_requires_the_configured_complete_row_count() {
 
 #[test]
 fn large_offset_series_avoid_catastrophic_cancellation() {
-    let offset = 1e12_f64;
-    let base = [0.0, 1.0, 2.0, 5.0];
-    let shifted: Vec<_> = base.iter().map(|x| Some(offset + x)).collect();
-    let plain: Vec<_> = base.iter().copied().map(Some).collect();
-    for op in [
-        "rolling_std",
-        "rolling_skew",
-        "rolling_kurtosis",
-        "rolling_zscore",
-        "rolling_slope",
+    let plain = [0., 1., 2., 5.].map(Some);
+    let shifted = [
+        1e12,
+        1_000_000_000_001.,
+        1_000_000_000_002.,
+        1_000_000_000_005.,
+    ]
+    .map(Some);
+    // Centered observations (-2,-1,0,3) for both panels. Sample deviation,
+    // adjusted Fisher moments and least-squares slope per row.
+    for (op, target) in [
+        ("rolling_std", 2.160246899469287),
+        ("rolling_skew", 1.1903401282789947),
+        ("rolling_kurtosis", 1.5),
+        ("rolling_zscore", 1.3887301496588271),
+        ("rolling_slope", 1.6),
     ] {
-        close(
-            ts(&shifted, op, json!({"window": 4})).unwrap()[3].unwrap(),
-            ts(&plain, op, json!({"window": 4})).unwrap()[3].unwrap(),
-        );
+        for values in [&plain, &shifted] {
+            close(
+                ts(values, op, json!({"window": 4})).unwrap()[3].unwrap(),
+                target,
+            );
+        }
     }
-    let (entity, order) = keys(base.len());
+    let (entity, order) = keys(4);
     let corr = transform_timeseries_pairwise(
         &shifted,
         &plain,

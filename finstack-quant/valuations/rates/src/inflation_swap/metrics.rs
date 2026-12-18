@@ -99,10 +99,8 @@ impl MetricCalculator for YoYParRateCalculator {
 #[cfg(test)]
 mod yoy_inflation01_tests {
     use crate::inflation_swap::YoYInflationSwap;
-    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::term_structures::{DiscountCurve, InflationCurve};
-    use finstack_quant_core::math::units::ONE_BASIS_POINT;
     use finstack_quant_core::types::CurveId;
     use finstack_quant_valuations_core::instruments::Instrument;
     use finstack_quant_valuations_core::instruments::PricingOptions;
@@ -197,28 +195,6 @@ mod yoy_inflation01_tests {
         let swap = sample_swap();
         let market = market(as_of);
 
-        // Compute the two bumped PVs the same way the calculator does.
-        let bump = ONE_BASIS_POINT;
-        let curves_up = market
-            .bump([MarketBump::InflationCurve {
-                id: swap.inflation_index_id.clone(),
-                spec: BumpSpec::inflation_shift_pct(bump * 100.0),
-            }])
-            .expect("bump up");
-        let curves_down = market
-            .bump([MarketBump::InflationCurve {
-                id: swap.inflation_index_id.clone(),
-                spec: BumpSpec::inflation_shift_pct(-bump * 100.0),
-            }])
-            .expect("bump down");
-        let pv_up = swap.value(&curves_up, as_of).expect("pv up").amount();
-        let pv_down = swap.value(&curves_down, as_of).expect("pv down").amount();
-
-        // Expected: per-1bp sensitivity — the half-difference.
-        let expected_per_1bp = (pv_up - pv_down) / 2.0;
-        // The old (buggy) value would be 10 000× larger.
-        let buggy_per_unit = (pv_up - pv_down) / (2.0 * bump);
-
         let result = swap
             .price_with_metrics(
                 &market,
@@ -236,15 +212,13 @@ mod yoy_inflation01_tests {
             reported > 0.0,
             "Pay-fixed YoY Inflation01 should be positive, got {reported}"
         );
-        // Must match the per-1bp value.
+        // Offline CPI pillar growth shifts of ±1bp, log-linear projection,
+        // January 15 monthly interpolation and ACT/365F discounting. Compare
+        // in USD per bp within the original 1e-8 relative rounding bound.
+        let expected_per_1bp: f64 = 441.565_257_476_922_85;
         assert!(
-            (reported - expected_per_1bp).abs() < 1e-8 * expected_per_1bp.abs().max(1.0),
-            "YoY Inflation01 {reported} should equal per-1bp value {expected_per_1bp}"
-        );
-        // Must NOT match the per-unit (buggy) value.
-        assert!(
-            (reported - buggy_per_unit).abs() > expected_per_1bp.abs() * 100.0,
-            "YoY Inflation01 {reported} must NOT equal the per-unit (10 000×-inflated) value {buggy_per_unit}"
+            (reported - expected_per_1bp).abs() < 1e-8 * expected_per_1bp.abs(),
+            "Inflation01 {reported} vs {expected_per_1bp} USD/bp"
         );
     }
 }

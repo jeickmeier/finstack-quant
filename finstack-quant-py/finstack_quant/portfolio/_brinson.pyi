@@ -293,8 +293,8 @@ class CarinoLinkedAttribution(_FactoryOnly):
     ...     }
     ... ]
     >>> result = carino_link([brinson_fachler(p) for p in [period, period]])
-    >>> round(result.linked_selection, 4)
-    0.0203
+    >>> abs(result.linked_selection - 0.0203) < 1e-12
+    True
     """
 
     @property
@@ -643,8 +643,8 @@ def carino_link(
     ... ]
     >>> result = json.loads(brinson_fachler(period).to_json())
     >>> linked = carino_link([result, result])
-    >>> round(linked.linked_selection, 4)
-    0.0203
+    >>> abs(linked.linked_selection - 0.0203) < 1e-12
+    True
     """
     ...
 
@@ -717,9 +717,15 @@ def brinson_linked(
     ...     [row("Tech", 0.6, 0.5, 0.02, 0.03), row("Energy", 0.4, 0.5, -0.01, 0.00)],
     ... ]
     >>> report = brinson_linked(periods)
-    >>> active = report.portfolio_return_compounded - report.benchmark_return_compounded
-    >>> linked = report.linked_allocation + report.linked_selection + report.linked_interaction
-    >>> abs(linked - active) < 1e-12
+    >>> abs(report.portfolio_return_compounded - 0.090656) < 1e-15
+    True
+    >>> abs(report.benchmark_return_compounded - 0.070825) < 1e-15
+    True
+    >>> abs(report.linked_allocation - 0.005228245158636377) < 1e-12
+    True
+    >>> abs(report.linked_selection - 0.004487942619210513) < 1e-12
+    True
+    >>> abs(report.linked_interaction - 0.010114812222153127) < 1e-12
     True
     >>> [s["sector"] for s in report.linked_sectors]
     ['Tech', 'Energy']

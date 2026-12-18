@@ -11,6 +11,8 @@ import pytest
 def _period(
     wp_a: float,
     wb_a: float,
+    wp_b: float,
+    wb_b: float,
     rp_a: float,
     rb_a: float,
     rp_b: float,
@@ -26,8 +28,8 @@ def _period(
         },
         {
             "sector": "B",
-            "portfolio_weight": 1.0 - wp_a,
-            "benchmark_weight": 1.0 - wb_a,
+            "portfolio_weight": wp_b,
+            "benchmark_weight": wb_b,
             "portfolio_return": rp_b,
             "benchmark_return": rb_b,
         },
@@ -38,10 +40,22 @@ def test_brinson_fachler_binding_reconstructs_active_return() -> None:
     """The Python binding exposes Brinson-Fachler attribution as JSON."""
     from finstack_quant.portfolio import brinson_fachler
 
-    result = json.loads(brinson_fachler(_period(0.60, 0.40, 0.08, 0.06, 0.01, 0.03)).to_json())
+    result = json.loads(brinson_fachler(_period(0.60, 0.40, 0.40, 0.60, 0.08, 0.06, 0.01, 0.03)).to_json())
 
-    reconstructed = result["total_allocation"] + result["total_selection"] + result["total_interaction"]
-    assert reconstructed == pytest.approx(result["total_excess_return"], abs=1e-12)
+    # Brinson-Fachler worksheet. Effects below are decimal returns,
+    # ordered allocation, selection, interaction and total by sector.
+    assert result["portfolio_return"] == pytest.approx(0.052, abs=1e-12)
+    assert result["benchmark_return"] == pytest.approx(0.042, abs=1e-12)
+    assert result["total_excess_return"] == pytest.approx(0.010, abs=1e-12)
+    assert [result["total_allocation"], result["total_selection"], result["total_interaction"]] == pytest.approx(
+        [0.006, -0.004, 0.008], abs=1e-12
+    )
+    for sector, expected in zip(
+        result["sectors"], [(0.0036, 0.008, 0.004, 0.0156), (0.0024, -0.012, 0.004, -0.0056)], strict=True
+    ):
+        assert [sector[k] for k in ("allocation", "selection", "interaction", "total")] == pytest.approx(
+            expected, abs=1e-12
+        )
     assert [sector["sector"] for sector in result["sectors"]] == ["A", "B"]
 
 
@@ -50,8 +64,8 @@ def test_carino_link_links_precomputed_results_not_raw_sectors() -> None:
     from finstack_quant.portfolio import brinson_fachler, carino_link
 
     periods = [
-        _period(0.70, 0.50, 0.10, 0.06, 0.04, 0.05),
-        _period(0.60, 0.50, 0.02, 0.03, -0.01, 0.00),
+        _period(0.70, 0.50, 0.30, 0.50, 0.10, 0.06, 0.04, 0.05),
+        _period(0.60, 0.50, 0.40, 0.50, 0.02, 0.03, -0.01, 0.00),
     ]
     typed_periods = [brinson_fachler(sectors) for sectors in periods]
     results = [json.loads(period.to_json()) for period in typed_periods]
@@ -60,9 +74,24 @@ def test_carino_link_links_precomputed_results_not_raw_sectors() -> None:
     assert linked.to_json() == typed_json
 
     result = json.loads(typed_json)
-    geometric_active = result["portfolio_return_compounded"] - result["benchmark_return_compounded"]
-    reconstructed = result["linked_allocation"] + result["linked_selection"] + result["linked_interaction"]
-    assert reconstructed == pytest.approx(geometric_active, abs=1e-10)
+    # Log-linked sector worksheet on period returns 8.2% vs 5.5%,
+    # then 0.8% vs 1.5%. Tolerance accommodates the Carino log ratios.
+    assert result["portfolio_return_compounded"] == pytest.approx(0.090656, abs=1e-15)
+    assert result["benchmark_return_compounded"] == pytest.approx(0.070825, abs=1e-15)
+    assert [result[k] for k in ("linked_allocation", "linked_selection", "linked_interaction")] == pytest.approx(
+        [0.005228245158636377, 0.004487942619210513, 0.010114812222153127], abs=1e-12
+    )
+    for sector, expected in zip(
+        result["linked_sectors"],
+        [
+            (0.0026141225793181884, 0.014887486587296666, 0.0070234222063205835, 0.02452503137293544),
+            (0.0026141225793181884, -0.010399543968086154, 0.0030913900158325435, -0.004694031372935422),
+        ],
+        strict=True,
+    ):
+        assert [sector[k] for k in ("allocation", "selection", "interaction", "total")] == pytest.approx(
+            expected, abs=1e-12
+        )
     assert [sector["sector"] for sector in result["linked_sectors"]] == ["A", "B"]
 
     with pytest.raises(TypeError, match="periods must be a list, a dict or a DataFrame, not a string"):
@@ -82,22 +111,49 @@ def test_brinson_linked_reconstructs_compounded_active_return() -> None:
     )
 
     periods = [
-        _period(0.70, 0.50, 0.10, 0.06, 0.04, 0.05),
-        _period(0.60, 0.50, 0.02, 0.03, -0.01, 0.00),
-        _period(0.40, 0.55, -0.03, -0.02, 0.05, 0.01),
+        _period(0.70, 0.50, 0.30, 0.50, 0.10, 0.06, 0.04, 0.05),
+        _period(0.60, 0.50, 0.40, 0.50, 0.02, 0.03, -0.01, 0.00),
+        _period(0.40, 0.55, 0.60, 0.45, -0.03, -0.02, 0.05, 0.01),
     ]
     report = brinson_linked(periods)
     assert isinstance(report, CarinoLinkedAttribution)
 
-    growth_p = growth_b = 1.0
-    for sectors in periods:
-        growth_p *= 1.0 + sum(s["portfolio_weight"] * s["portfolio_return"] for s in sectors)
-        growth_b *= 1.0 + sum(s["benchmark_weight"] * s["benchmark_return"] for s in sectors)
-    active = growth_p - growth_b
-    assert report.portfolio_return_compounded - report.benchmark_return_compounded == pytest.approx(active, abs=1e-15)
-    linked = report.linked_allocation + report.linked_selection + report.linked_interaction
-    assert linked == pytest.approx(active, abs=1e-12)
-    assert sum(s["total"] for s in report.linked_sectors) == pytest.approx(active, abs=1e-12)
+    # Extend the two-period worksheet with 1.8% vs -0.65%.
+    assert report.portfolio_return_compounded == pytest.approx(0.110287808, abs=1e-15)
+    assert report.benchmark_return_compounded == pytest.approx(0.0638646375, abs=1e-15)
+    assert [report.linked_allocation, report.linked_selection, report.linked_interaction] == pytest.approx(
+        [0.010121620356199769, 0.01802307363298167, 0.018278476510818566], abs=1e-12
+    )
+    for sector, expected in zip(
+        report.linked_sectors,
+        [
+            (0.004817641330495738, 0.009028779541069164, 0.008684846339022775, 0.022531267210587676),
+            (0.00530397902570403, 0.008994294091912507, 0.009593630171795792, 0.02389190328941233),
+        ],
+        strict=True,
+    ):
+        assert [sector[k] for k in ("allocation", "selection", "interaction", "total")] == pytest.approx(
+            expected, abs=1e-12
+        )
+    for period, expected in zip(
+        report.periods,
+        [
+            (0.082, 0.055, 0.002, 0.015, 0.010),
+            (0.008, 0.015, 0.003, -0.010, 0.0),
+            (0.018, -0.0065, 0.0045, 0.0125, 0.0075),
+        ],
+        strict=True,
+    ):
+        assert [
+            period[k]
+            for k in (
+                "portfolio_return",
+                "benchmark_return",
+                "total_allocation",
+                "total_selection",
+                "total_interaction",
+            )
+        ] == pytest.approx(expected, abs=1e-12)
     assert len(report.periods) == 3
 
     reference = carino_link([brinson_fachler(p) for p in periods])
@@ -114,7 +170,7 @@ def test_brinson_linked_reconstructs_compounded_active_return() -> None:
     with pytest.raises(TypeError, match="periods must be a list, a dict or a DataFrame, not a string"):
         brinson_linked(json.dumps(periods))
 
-    bad = _period(0.60, 0.50, 0.02, 0.03, -0.01, 0.00)
+    bad = _period(0.60, 0.50, 0.40, 0.50, 0.02, 0.03, -0.01, 0.00)
     bad[0]["portfolio_weight"] = 0.9
     with pytest.raises(PortfolioError, match="period 1"):
         brinson_linked([periods[0], bad])

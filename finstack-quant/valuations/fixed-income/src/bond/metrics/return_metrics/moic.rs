@@ -19,10 +19,10 @@
 //! target. When the bond's natural maturity return is below the target, the
 //! maturity path is the worst case and the metric reflects that. The floor's
 //! guarantee (every early-call path meets the target) is verified separately by
-//! the property and mutation tests in `bond/pricing/return_floor.rs`
+//! the dated redemption tests in `bond/pricing/tests/return_floor.rs`
 //! (`moic_floor_holds_on_every_early_call_path_across_rate_scenarios`,
 //! `xirr_floor_holds_on_every_early_call_path`,
-//! `moic_check_has_teeth_redemption_below_floor_breaks_target`).
+//! `moic_first_call_includes_one_day_of_accrual`).
 
 use crate::bond::Bond;
 use crate::bond::IssuePrice;
@@ -202,10 +202,10 @@ impl MetricCalculator for MoicCalculator {
 /// target — when the bond's natural maturity return is below the target, the
 /// maturity path is the worst case and this metric reflects that. The floor's
 /// guarantee (every EARLY-CALL path meets the target) is verified separately by
-/// the property and mutation tests in `bond/pricing/return_floor.rs`
+/// the dated redemption tests in `bond/pricing/tests/return_floor.rs`
 /// (`moic_floor_holds_on_every_early_call_path_across_rate_scenarios`,
 /// `xirr_floor_holds_on_every_early_call_path`,
-/// `moic_check_has_teeth_redemption_below_floor_breaks_target`).
+/// `moic_first_call_includes_one_day_of_accrual`).
 ///
 /// # Errors
 ///
@@ -351,31 +351,10 @@ mod tests {
         });
         bond.validate().expect("valid callable bond");
 
-        let schedule = bond
-            .full_cashflow_schedule(&curves, bond.issue_date)
-            .expect("cashflow schedule");
-        let amortized: f64 = schedule
-            .get_flows()
-            .iter()
-            .filter(|flow| {
-                flow.get_date() <= call_date
-                    && matches!(flow.get_kind(), CFKind::Amortization | CFKind::Notional)
-                    && flow.get_amount().amount() > 0.0
-            })
-            .map(|flow| flow.get_amount().amount())
-            .sum();
-        let outstanding = bond.notional.amount() - amortized;
-        assert!(outstanding < bond.notional.amount());
-
-        let distributions: f64 = lifetime_dated_cashflows(&bond, &curves, bond.issue_date)
-            .expect("lifetime flows")
-            .into_iter()
-            .filter(|(date, _)| *date > bond.issue_date && *date <= call_date)
-            .map(|(_, amount)| amount.amount().max(0.0))
-            .sum();
-        let expected = (distributions + 0.90 * outstanding) / bond.notional.amount();
-        let initial_notional_result =
-            (distributions + 0.90 * bond.notional.amount()) / bond.notional.amount();
+        // First semiannual date pays USD 20k coupon and 80k principal.
+        // The 90% call pays USD 828k on the USD 920k still outstanding.
+        let expected = 0.928;
+        let initial_notional_result = 1.0;
 
         let mut ctx = MetricContext::new(
             Arc::new(bond.clone()),

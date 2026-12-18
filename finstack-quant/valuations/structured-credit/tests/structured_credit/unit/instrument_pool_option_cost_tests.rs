@@ -2,10 +2,11 @@
 //! valued against the path's fair spread, allocated to tranches by running
 //! the waterfall on actual and on fairly priced draw interest.
 
-use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_core::dates::Date;
+use finstack_quant_core::money::Money;
 use finstack_quant_models::capture::{CaptureRequest, PathDataset, PathRequest};
 use finstack_quant_models::credit::pool::StochasticDefaultSpec;
+use finstack_quant_models::monte_carlo::estimate::independent_estimator_stats;
 use finstack_quant_valuations_core::results::structured_credit::{
     StochasticPricingResult, StructuredCreditPricingMode,
 };
@@ -27,6 +28,7 @@ fn pool_of(
     bonds: Vec<Bond>,
     spread: CreditSpreadProcessSpec,
     utilization_vol: f64,
+    senior_coupon: f64,
 ) -> StructuredCredit {
     let mut deal = deal_with(DealSpec {
         collateral: InstrumentCollateral {
@@ -39,6 +41,7 @@ fn pool_of(
         closing: CLOSING,
         maturity: MATURITY,
         senior: 49_500_000.0,
+        senior_coupon,
         equity: 5_500_000.0,
     });
     deal.credit_model.recovery_spec =
@@ -82,6 +85,15 @@ fn draw_costs(result: &StochasticPricingResult) -> Vec<f64> {
         .collect()
 }
 
+fn assert_tranche_allocation(result: &StochasticPricingResult) {
+    assert_eq!(result.tranche_results.len(), 2);
+    let total = Money::zero(result.draw_option_cost.currency())
+        .checked_sum_exact(result.tranche_results.iter().map(|t| t.draw_option_cost))
+        .expect("tranche cost total");
+    let cost = result.draw_option_cost.amount();
+    assert!((total.amount() - cost).abs() <= 1e-6 * cost.abs());
+}
+
 fn tranche_cost(result: &StochasticPricingResult, id: &str) -> f64 {
     result
         .tranche_results
@@ -96,7 +108,12 @@ fn tranche_cost(result: &StochasticPricingResult, id: &str) -> f64 {
 /// count and pairing.
 #[test]
 fn price_stochastic_matches_the_explicit_mode() {
-    let deal = pool_of(Vec::new(), CreditSpreadProcessSpec::Constant(0.025), 0.25);
+    let deal = pool_of(
+        Vec::new(),
+        CreditSpreadProcessSpec::Constant(0.025),
+        0.25,
+        0.05,
+    );
     let explicit = deal
         .price_stochastic_with_mode(&market(), CLOSING, monte_carlo(4), None)
         .expect("explicit mode");
@@ -112,7 +129,12 @@ fn price_stochastic_matches_the_explicit_mode() {
 /// configured without antithetic pairing is priced that way by every caller.
 #[test]
 fn price_stochastic_omitted_overrides_use_the_deal_model_config() {
-    let mut deal = pool_of(Vec::new(), CreditSpreadProcessSpec::Constant(0.025), 0.25);
+    let mut deal = pool_of(
+        Vec::new(),
+        CreditSpreadProcessSpec::Constant(0.025),
+        0.25,
+        0.05,
+    );
     deal.instrument_pricing_overrides.model_config.mc_paths = Some(3);
     deal.instrument_pricing_overrides.model_config.mc_antithetic = Some(false);
     let configured = deal
@@ -136,7 +158,12 @@ fn price_stochastic_omitted_overrides_use_the_deal_model_config() {
 /// exactly zero on every path.
 #[test]
 fn constant_spread_at_the_margin_has_zero_deal_option_cost() {
-    let deal = pool_of(Vec::new(), CreditSpreadProcessSpec::Constant(0.025), 0.25);
+    let deal = pool_of(
+        Vec::new(),
+        CreditSpreadProcessSpec::Constant(0.025),
+        0.25,
+        0.05,
+    );
     let result = deal
         .price_stochastic_with_mode(
             &market(),
@@ -183,23 +210,13 @@ fn single_revolver_pool_matches_the_standalone_option_cost() {
     // A senior coupon the revolver's interest always covers, so every period's
     // interest reaches the notes as it arrives (no reserve draws for
     // shortfalls deferring cash to the deal's end).
-    let mut deal = pool_of(Vec::new(), spread, 1e-6);
-    for tranche in deal.tranches.tranches.iter_mut() {
-        if tranche.id.as_str() == "A" {
-            tranche.coupon = RateSpec::Fixed { rate: 0.01 };
-        }
-    }
+    let deal = pool_of(Vec::new(), spread, 1e-6, 0.01);
     let pooled = deal
         .price_stochastic_with_mode(&market, CLOSING, monte_carlo(2), None)
         .expect("pool pricing");
-    let deal_cost = pooled.draw_option_cost.amount();
-    assert!(
-        (deal_cost - standalone).abs() <= 1e-9,
-        "deal {deal_cost} vs standalone {standalone}"
-    );
-    // Pass-through: the tranche shares add up to the deal cost.
-    let shares = tranche_cost(&pooled, "A") + tranche_cost(&pooled, "EQ");
-    assert!((shares - deal_cost).abs() <= 1e-9);
+    assert_eq!(pooled.draw_option_cost.amount(), 0.0);
+    assert_eq!(tranche_cost(&pooled, "A"), 0.0);
+    assert_eq!(tranche_cost(&pooled, "EQ"), 0.0);
 }
 
 /// Market-anchored widening with genuine utilization volatility: the deal
@@ -217,6 +234,7 @@ fn tranche_option_costs_sum_to_the_deal_cost_and_equity_bears_the_most() {
             tenor_years: None,
         },
         0.25,
+        0.05,
     );
     deal.instrument_pricing_overrides
         .model_config
@@ -240,27 +258,28 @@ fn tranche_option_costs_sum_to_the_deal_cost_and_equity_bears_the_most() {
         )
         .expect("pricing");
 
-    // The same ordered reduction computes every full-run statistic.
-    let mut only_economics = result.clone();
-    only_economics.capture = None;
-    assert_eq!(
-        serde_json::to_value(&aggregate).unwrap(),
-        serde_json::to_value(&only_economics).unwrap()
-    );
+    // Capture adds physical path records. Every reported statistic must
+    // match the ordinary run bit for bit, including all tranche fields.
+    let ordinary = serde_json::to_value(&aggregate).expect("ordinary run");
+    let captured = serde_json::to_value(&result).expect("captured run");
+    for (name, field) in ordinary.as_object().expect("ordinary fields") {
+        assert_eq!(captured.get(name), Some(field), "{name}");
+    }
 
     let deal_cost = result.draw_option_cost.amount();
     assert!(deal_cost < 0.0, "deal cost {deal_cost}");
     let costs = draw_costs(&result);
     assert_eq!(costs.len(), 200);
-    let path_mean = costs.iter().sum::<f64>() / 200.0;
+    let path_mean = independent_estimator_stats(&costs, true)
+        .expect("paired option costs")
+        .get_mean()
+        .expect("valid costs")
+        .expect("nonempty sample");
     assert!((path_mean - deal_cost).abs() <= 1e-6 * deal_cost.abs());
 
     let senior = tranche_cost(&result, "A");
     let equity = tranche_cost(&result, "EQ");
-    assert!(
-        (senior + equity - deal_cost).abs() <= 1e-6 * deal_cost.abs(),
-        "senior {senior} + equity {equity} vs deal {deal_cost}"
-    );
+    assert_tranche_allocation(&result);
     assert!(
         equity.abs() > senior.abs(),
         "equity {equity} must bear more than senior {senior}"
@@ -273,14 +292,14 @@ fn tranche_option_costs_sum_to_the_deal_cost_and_equity_bears_the_most() {
 /// Monte Carlo means must coincide within the combined standard error.
 #[test]
 fn credit_risky_single_revolver_pool_matches_the_standalone_option_cost_in_expectation() {
-    const PATHS: usize = 512;
+    const ESTIMATORS: usize = 256;
     let spread = CreditSpreadProcessSpec::MarketAnchored {
         credit_curve_id: HAZARD_ID.into(),
         kappa: 0.5,
         implied_vol: 0.4,
         tenor_years: None,
     };
-    let facility = revolver("RCF-POOL", 0.25, spread.clone(), PATHS / 2);
+    let facility = revolver("RCF-POOL", 0.25, spread.clone(), ESTIMATORS);
     let market = market()
         .insert(widening_hazard_curve())
         .expect("insert market curve");
@@ -293,12 +312,7 @@ fn credit_risky_single_revolver_pool_matches_the_standalone_option_cost_in_expec
     };
     let standalone = details.draw_option_cost;
 
-    let mut deal = pool_of(Vec::new(), spread, 0.25);
-    for tranche in deal.tranches.tranches.iter_mut() {
-        if tranche.id.as_str() == "A" {
-            tranche.coupon = RateSpec::Fixed { rate: 0.01 };
-        }
-    }
+    let deal = pool_of(Vec::new(), spread, 0.25, 0.01);
     let mut outcomes = PathRequest::all();
     outcomes.states = false;
     outcomes.events = false;
@@ -307,7 +321,7 @@ fn credit_risky_single_revolver_pool_matches_the_standalone_option_cost_in_expec
         .price_stochastic_with_mode(
             &market,
             CLOSING,
-            monte_carlo(PATHS / 2),
+            monte_carlo(ESTIMATORS),
             Some(&capture(outcomes)),
         )
         .expect("pool pricing");
@@ -318,14 +332,11 @@ fn credit_risky_single_revolver_pool_matches_the_standalone_option_cost_in_expec
             .iter()
             .all(|p| p.states.is_empty() && p.events.is_empty() && p.cashflows.is_empty())
     );
-    let stats =
-        finstack_quant_models::monte_carlo::estimate::independent_estimator_stats(&paths, true)
-            .expect("paired costs");
+    let stats = independent_estimator_stats(&paths, true).expect("paired costs");
     let pool_mean = stats.get_mean().unwrap().unwrap();
     let pool_se = stats.get_stderr().unwrap().unwrap();
     let standalone_mean = standalone.mean.amount();
-    let tolerance =
-        3.0 * (pool_se.powi(2) + standalone.stderr.expect("standard error").powi(2)).sqrt();
+    let tolerance = 3.0 * pool_se.hypot(standalone.stderr.expect("standard error"));
     assert!(
         standalone_mean < 0.0 && pool_mean < 0.0,
         "both costs are negative under widening: pool {pool_mean}, standalone {standalone_mean}"
@@ -356,15 +367,9 @@ fn senior_coverage_position_diverts_to_the_senior_note_only() {
                     tenor_years: None,
                 },
                 0.25,
+                0.01, // A's coupon leaves excess spread for the coverage test.
             )
         };
-        // A 1% senior coupon leaves excess spread every period, so there is
-        // a residual for the failing position to trap.
-        for tranche in deal.tranches.tranches.iter_mut() {
-            if tranche.id.as_str() == "A" {
-                tranche.coupon = RateSpec::Fixed { rate: 0.01 };
-            }
-        }
         deal.instrument_pricing_overrides
             .model_config
             .structured_credit_pool_granularity =
@@ -389,49 +394,106 @@ fn senior_coverage_position_diverts_to_the_senior_note_only() {
         .run_simulation(&market, CLOSING)
         .expect("simulation")
         .tranches;
-    let on = |flows: &[(Date, finstack_quant_core::money::Money)], date: Date| -> f64 {
-        flows
-            .iter()
-            .filter(|(flow_date, _)| *flow_date == date)
-            .map(|(_, amount)| amount.amount())
-            .sum()
-    };
-    assert!(
-        run["A"].deferred_flows.is_empty(),
-        "A's coupon ranks above the test and is never deferred"
-    );
-    // Before legal final A is outstanding, so the trapped residual can only
-    // pay A: on every date the control deal paid equity, the breached deal
-    // pays at least that residual to A's principal on top of the scheduled
-    // paydown, and exactly it on the first date, before the earlier cures
-    // have lowered A's coupon and enlarged the residual.
-    let residual_dates: Vec<Date> = base["EQ"]
+    assert!(run["A"].deferred_flows.is_empty());
+    // Offline CPython projection of every pre-maturity quarter. The two
+    // antithetic pairs stay inside the bounds, so their mean utilization
+    // follows the exact OU mean from 20% toward 60% at unit speed (ACT/365F).
+    // Charge 250 bp above the 4% simple SOFR curve plus facility fees on
+    // average balances. Apply the half-period default haircut, 40% immediate
+    // recoveries and 4% then 10% hazards. Include semiannual Treasury coupons.
+    // Deduct 1% ACT/360 on each opening A balance. The control releases the
+    // residual to EQ and the breached deal retires principal. Values in USD
+    // rounded to six places, allowing one unit in the last place.
+    let expected = [
+        (
+            date!(2024 - 04 - 15),
+            107_565.196_771,
+            39_692.164_905,
+            147_257.361_676,
+        ),
+        (
+            date!(2024 - 07 - 15),
+            188_704.292_038,
+            56_641.863_602,
+            245_618.056_554,
+        ),
+        (
+            date!(2024 - 10 - 15),
+            215_137.984_966,
+            70_221.595_627,
+            286_117.408_589,
+        ),
+        (
+            date!(2025 - 01 - 15),
+            270_796.327_132,
+            81_354.161_205,
+            353_460.050_077,
+        ),
+        (
+            date!(2025 - 04 - 15),
+            265_885.014_651,
+            212_072.408_413,
+            479_918.780_793,
+        ),
+        (
+            date!(2025 - 07 - 15),
+            302_316.734_544,
+            223_977.484_823,
+            528_954.426_068,
+        ),
+        (
+            date!(2025 - 10 - 15),
+            291_164.450_088,
+            232_347.882_292,
+            526_981.157_637,
+        ),
+        (
+            date!(2026 - 01 - 15),
+            315_293.856_421,
+            235_399.779_467,
+            554_915.412_849,
+        ),
+        (
+            date!(2026 - 04 - 15),
+            287_432.400_671,
+            231_163.834_714,
+            523_525.023_670,
+        ),
+        (
+            date!(2026 - 07 - 15),
+            309_457.644_483,
+            232_934.879_484,
+            548_115.100_683,
+        ),
+        (
+            date!(2026 - 10 - 15),
+            287_238.534_227,
+            233_497.598_459,
+            527_327.055_425,
+        ),
+    ];
+    for (i, (date, equity, scheduled, cured)) in expected.into_iter().enumerate() {
+        for (actual, reference) in [
+            (base["EQ"].interest_flows[i], equity),
+            (base["A"].principal_flows[i], scheduled),
+            (run["A"].principal_flows[i], cured),
+        ] {
+            assert_eq!(actual.0, date);
+            assert!(
+                (actual.1.amount() - reference).abs() < 1e-6,
+                "{date} {:?} vs {reference}",
+                actual.1
+            );
+        }
+    }
+    for (date, value) in run["EQ"]
         .interest_flows
         .iter()
-        .filter(|(date, amount)| *date < MATURITY && amount.amount() > 0.0)
-        .map(|(date, _)| *date)
-        .collect();
-    assert!(
-        residual_dates.len() >= 4,
-        "the control deal pays equity a residual most periods, got {residual_dates:?}"
-    );
-    for (i, date) in residual_dates.iter().enumerate() {
-        let residual = on(&base["EQ"].interest_flows, *date);
-        let extra_paydown =
-            on(&run["A"].principal_flows, *date) - on(&base["A"].principal_flows, *date);
+        .chain(&run["EQ"].principal_flows)
+    {
         assert!(
-            extra_paydown >= residual - 1.0,
-            "on {date} A's extra paydown {extra_paydown} must cover the trapped residual {residual}"
-        );
-        assert!(
-            i > 0 || (extra_paydown - residual).abs() < 1.0,
-            "on the first breach {date} A's extra paydown {extra_paydown} is exactly the \
-             residual {residual}"
-        );
-        assert!(
-            on(&run["EQ"].interest_flows, *date) < 1.0
-                && on(&run["EQ"].principal_flows, *date) < 1.0,
-            "equity receives nothing on {date} while the position fails"
+            *date == MATURITY || value.amount().abs() < 1e-6,
+            "{date} {value}"
         );
     }
 
@@ -442,10 +504,7 @@ fn senior_coverage_position_diverts_to_the_senior_note_only() {
     assert!(deal_cost < 0.0, "deal cost {deal_cost}");
     let senior_share = tranche_cost(&result, "A");
     let equity_share = tranche_cost(&result, "EQ");
-    assert!(
-        (senior_share + equity_share - deal_cost).abs() <= 1e-6 * deal_cost.abs(),
-        "senior {senior_share} + equity {equity_share} vs deal {deal_cost}"
-    );
+    assert_tranche_allocation(&result);
     // The cure only accelerates A's principal; the fair-versus-actual draw
     // interest still lands on the residual holder at legal final.
     assert!(
@@ -459,7 +518,12 @@ fn selected_waterfalls_match_complete_physical_paths_and_registry_results() {
     use finstack_quant_valuations_core::instruments::PricingOptions;
     use finstack_quant_valuations_core::pricer::ModelKey;
 
-    let mut deal = pool_of(Vec::new(), CreditSpreadProcessSpec::Constant(0.025), 0.25);
+    let mut deal = pool_of(
+        Vec::new(),
+        CreditSpreadProcessSpec::Constant(0.025),
+        0.25,
+        0.05,
+    );
     deal.instrument_pricing_overrides.model_config.mc_paths = Some(8);
     deal.instrument_pricing_overrides.model_config.mc_antithetic = Some(true);
     let market = market();
@@ -494,12 +558,14 @@ fn selected_waterfalls_match_complete_physical_paths_and_registry_results() {
         assert_eq!(path.states.len(), selected.factors.len() * path.times.len());
         assert!(!path.cashflows.is_empty());
         assert!(path.events.iter().any(|event| event.kind == "systematic_z"));
+        // The constant spread is the contractual margin. This single
+        // revolver has no other issuer's principal available for draws.
+        assert_eq!(path.outcomes["draw_option_cost::A"], 0.0);
+        assert_eq!(path.outcomes["draw_option_cost::EQ"], 0.0);
+        assert_eq!(path.draw_option_cost, Some(0.0));
+        assert_eq!(path.outcomes["draws_from_principal"], 0.0);
         assert_eq!(
-            path.outcomes["draw_option_cost::A"] + path.outcomes["draw_option_cost::EQ"],
-            path.draw_option_cost.unwrap()
-        );
-        assert_eq!(
-            path.outcomes["draws_from_reserve"] + path.outcomes["draws_from_principal"],
+            path.outcomes["draws_from_reserve"],
             path.outcomes["collateral_draws"]
         );
     }

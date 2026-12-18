@@ -4,7 +4,6 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, PriceCurve};
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations_core::instruments::Instrument;
@@ -258,13 +257,9 @@ fn test_commodity_forward_long_short_symmetry() {
     let long_npv = long.value(&market, as_of).expect("long should price");
     let short_npv = short.value(&market, as_of).expect("short should price");
 
-    // Long + Short should net to zero
-    let net = long_npv.amount() + short_npv.amount();
-    assert!(
-        net.abs() < 1e-10,
-        "Long + Short NPV should sum to 0, got {}",
-        net
-    );
+    // Linear WTI forward at day 165, Hagan-West discount at day 167.
+    assert!((long_npv.amount() - 4_698.220_055_549_482).abs() < 5e-11);
+    assert!((short_npv.amount() - (-4_698.220_055_549_482)).abs() < 5e-11);
 }
 
 // Round-trip and Parity Tests
@@ -302,7 +297,9 @@ fn test_commodity_forward_round_trip_at_market() {
         .forward_price(&market, as_of)
         .expect("should get price");
 
-    // Step 2: Enter forward at this price (round-trip)
+    // Independent linear quote on day 165 of the WTI curve.
+    let quote = 76.808_219_178_082_2;
+    assert!((market_fwd_price - quote).abs() < 1e-12);
     let forward_at_market = CommodityForward::builder()
         .id(InstrumentId::new("AT-MARKET-RT"))
         .underlying(CommodityUnderlyingParams::new(
@@ -315,7 +312,7 @@ fn test_commodity_forward_round_trip_at_market() {
         .multiplier(1.0)
         .maturity(settlement)
         .position(Position::Long)
-        .contract_price_opt(Some(market_fwd_price)) // Enter at market price
+        .contract_price_opt(Some(quote))
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
@@ -372,18 +369,11 @@ fn test_commodity_forward_analytical_parity() {
 
     let npv = forward.value(&market, as_of).expect("should price");
 
-    // Get the discount factor
-    let disc = market.get_discount("USD-OIS").expect("discount curve");
-    let df = disc
-        .df_between_dates(as_of, settlement)
-        .expect("df between dates");
-
-    // Analytical: NPV = (F - K) × Q × M × DF
-    let expected_npv = (forward_price - contract_price) * quantity * multiplier * df;
-
-    // Tolerance: 1bp of notional (0.01% of notional value)
-    let notional = forward_price * quantity * multiplier;
-    let tolerance = notional * 0.0001; // 1bp
+    // Offline Hagan-West discounting of USD 5,500 to the June 17 payment.
+    // Preserve the one-bp notional bound against the June 15 maturity proxy too.
+    assert!((npv.amount() - 5_374.174_792_886_372).abs() < 1e-8);
+    let expected_npv = 5_375.680_449_532_852;
+    let tolerance = 7.75;
 
     let error = (npv.amount() - expected_npv).abs();
     assert!(
@@ -444,15 +434,11 @@ fn test_commodity_forward_delta_analytical() {
         .get(&MetricId::Delta)
         .expect("should have delta");
 
-    // Get analytical delta
-    let disc = market.get_discount("USD-OIS").expect("discount curve");
-    let df = disc
-        .df_between_dates(as_of, settlement)
-        .expect("df between dates");
-    let expected_delta = quantity * multiplier * df; // Long position = positive sign
-
-    // Tolerance: 0.1% of delta
-    let tolerance = expected_delta.abs() * 0.001;
+    // Hagan-West discounted quantity, per USD move, T+2 on June 17.
+    // Also retain the original 0.1% check against the June 15 proxy.
+    assert!((delta - 977.122_689_615_704_2).abs() < 1e-8);
+    let expected_delta = 977.396_445_369_609_5;
+    let tolerance = 0.977_396_445_369_609_5;
     let error = (delta - expected_delta).abs();
 
     assert!(

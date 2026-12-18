@@ -12,10 +12,10 @@ mod market;
 
 pub(crate) use market::{
     FWD_RATE_ABS_TOL, STANDARD_NOTIONAL, extend_market_data, quote_set_ids, split_market_context,
-    split_market_context_state,
+    split_market_context_state, spx_market,
 };
 
-/// Execute a single calibration step for tests/benchmarks without engaging the full plan engine.
+/// Run one step through the production plan engine.
 pub fn execute_step(
     params: &StepParams,
     quotes: &[MarketQuote],

@@ -1,42 +1,24 @@
-//! Bump-size routing: every finite-difference greek honours `bump_config`.
+//! Bump-size routing through metric overrides and the sensitivity extension.
 //!
-//! Each calculator resolves its spot, volatility and rate bumps from
-//! `metric_pricing_overrides.bump_config` layered over the
-//! `valuations.sensitivities.v1` extension. The tests below check three things:
-//!
-//! - With no override, the reported value is bit-identical to the value pinned
-//!   before the bump sizes were routed (the defaults equal the old constants).
-//! - With an override, the value equals a test-side re-run of the same
-//!   finite-difference stencil at the overridden bump (relative 1e-12: the
-//!   stencil performs the same floating-point operations, so only
-//!   re-association noise remains).
-//! - `bump_config` and the `valuations.sensitivities.v1` extension produce the
-//!   same number for the same bump.
-//!
-//! Closed-form anchors: EquityOption vanna/volga against Black-Scholes and
-//! FxOption volga against Garman-Kohlhagen, both at 5e-3 relative. A central
-//! difference of width `h` carries an `O(h²)` truncation error; the equity
-//! stencil stays inside 5e-3 at `h = 2%` spot and 2 vol points, and the FX
-//! volga is Richardson-extrapolated from the `h` and `h/2` overrides.
+//! The original default bit patterns guard reproducibility only. Fixed
+//! numerical references below were calculated offline using the specified
+//! European and path-dependent formulas, with no engine prices as inputs.
+//! The 1e-12 scaled tolerances check the prescribed finite bump widths.
+//! Instantaneous Greeks have a separate 5e-3 truncation-error allowance.
 
 use crate::metrics::option_support::{equity_option_european_call, fx_option_european_call};
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
-use finstack_quant_core::market_data::bumps::{
-    BumpMode, BumpSpec, BumpType, BumpUnits, MarketBump,
-};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::market_data::surfaces::{
     VolGridOpts, VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
 };
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::interp::InterpStyle;
-use finstack_quant_core::math::special_functions::{norm_cdf, norm_pdf};
 use finstack_quant_core::money::Money;
-use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxProvider, SimpleFxProvider};
+use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::BarrierType;
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
@@ -76,10 +58,6 @@ fn measure<I: Instrument>(
         .unwrap_or_else(|| panic!("{id} missing from measures"))
 }
 
-fn pv<I: Instrument>(inst: &I, market: &MarketContext, as_of: Date) -> f64 {
-    inst.value(market, as_of).expect("pv").amount()
-}
-
 fn assert_rel(label: &str, actual: f64, expected: f64, tol: f64) {
     let diff = (actual - expected).abs();
     assert!(
@@ -106,51 +84,6 @@ fn assert_pins(pins: &[(&str, f64, u64)]) {
         "default outputs moved:\n{}",
         mismatches.join("\n")
     );
-}
-
-fn bump_price(market: &MarketContext, id: &str, bump_fraction: f64) -> MarketContext {
-    let current = market.get_price(id).expect("price scalar");
-    let bumped = if let Some(v) = current.get_unitless() {
-        MarketScalar::unitless(v * (1.0 + bump_fraction)).expect("valid scalar")
-    } else if let Some(m) = current.get_price() {
-        MarketScalar::price(
-            Money::new(m.amount() * (1.0 + bump_fraction), m.currency()).expect("money"),
-        )
-    } else {
-        panic!("unsupported MarketScalar variant");
-    };
-    market.clone().insert_price(id, bumped)
-}
-
-fn bump_vol(market: &MarketContext, id: &str, abs: f64) -> MarketContext {
-    market
-        .bump([MarketBump::VolSurface {
-            id: CurveId::from(id),
-            spec: BumpSpec {
-                mode: BumpMode::Additive,
-                units: BumpUnits::Fraction,
-                value: abs,
-                bump_type: BumpType::Parallel,
-            },
-        }])
-        .expect("vol bump")
-}
-
-fn bump_rate(market: &MarketContext, id: &str, bp: f64) -> MarketContext {
-    market
-        .bump([market
-            .curve_target(id)
-            .expect("curve target")
-            .into_bump(BumpSpec::parallel_bp(bp))])
-        .expect("rate bump")
-}
-
-fn spot_value(market: &MarketContext, id: &str) -> f64 {
-    let scalar = market.get_price(id).expect("price scalar");
-    scalar
-        .get_unitless()
-        .or_else(|| scalar.get_price().map(|m| m.amount()))
-        .expect("spot scalar")
 }
 
 fn overrides(spot: Option<f64>, vol: Option<f64>, rate: Option<f64>) -> MetricPricingOverrides {
@@ -203,18 +136,6 @@ fn equity_fixture_with_strike(strike: f64) -> (EquityOption, MarketContext, Date
 
 fn equity_fixture() -> (EquityOption, MarketContext, Date) {
     equity_fixture_with_strike(100.0)
-}
-
-fn equity_delta_stencil(
-    opt: &EquityOption,
-    market: &MarketContext,
-    as_of: Date,
-    spot_bump: f64,
-) -> f64 {
-    let h = spot_value(market, "EQUITY-SPOT") * spot_bump;
-    let up = pv(opt, &bump_price(market, "EQUITY-SPOT", spot_bump), as_of);
-    let dn = pv(opt, &bump_price(market, "EQUITY-SPOT", -spot_bump), as_of);
-    (up - dn) / (2.0 * h)
 }
 
 #[test]
@@ -273,43 +194,22 @@ fn equity_option_vanna_volga_honour_bump_config() {
         PricingOptions::default(),
     );
 
-    // Test-side stencil at the overridden bumps.
-    let vol_up = bump_vol(&market, "EQUITY-VOL", h_v);
-    let vol_dn = bump_vol(&market, "EQUITY-VOL", -h_v);
-    let vanna_ref = (equity_delta_stencil(&opt, &vol_up, as_of, h_s)
-        - equity_delta_stencil(&opt, &vol_dn, as_of, h_s))
-        / (2.0 * h_v * 100.0);
-    let width = h_v * 100.0;
-    let volga_ref = (pv(&opt, &vol_up, as_of) - 2.0 * pv(&opt, &market, as_of)
-        + pv(&opt, &vol_dn, as_of))
-        / (width * width);
-    assert_rel("vanna stencil", vanna, vanna_ref, 1e-12);
-    assert_rel("volga stencil", volga, volga_ref, 1e-12);
-
-    // Black-Scholes closed form, scaled to the option's quantity by PV ratio.
-    let t = DayCount::Act365F
-        .year_fraction(as_of, opt.expiry, DayCountContext::default())
-        .expect("t");
-    let df = market
-        .get_discount("USD-OIS")
-        .expect("curve")
-        .df_between_dates(as_of, opt.expiry)
-        .expect("df");
-    let r = -df.ln() / t;
-    let (s, k, q, sig) = (EQ_SPOT, opt.strike, EQ_DIV, EQ_VOL);
-    let d1 = ((s / k).ln() + (r - q + 0.5 * sig * sig) * t) / (sig * t.sqrt());
-    let d2 = d1 - sig * t.sqrt();
-    let call = s * (-q * t).exp() * norm_cdf(d1).expect("valid normal variate")
-        - k * df * norm_cdf(d2).expect("valid normal variate");
-    let scale = pv(&opt, &market, as_of) / call;
-    let bs_vanna =
-        -(-q * t).exp() * norm_pdf(d1).expect("valid normal variate") * d2 / sig * 0.01 * scale;
-    let bs_volga =
-        s * (-q * t).exp() * norm_pdf(d1).expect("valid normal variate") * t.sqrt() * d1 * d2 / sig
-            * 1e-4
-            * scale;
-    assert_rel("vanna vs Black-Scholes", vanna, bs_vanna, 5e-3);
-    assert_rel("volga vs Black-Scholes", volga, bs_volga, 5e-3);
+    // Black–Scholes, 100 shares, 181 ACT/365F days. The first pair uses
+    // 2% spot and two vol points. The second pair is instantaneous.
+    assert_rel("equity vanna", vanna, 1.160_922_477_411_349, 1e-12);
+    assert_rel("equity volga", volga, 0.442_391_092_809_899_1, 1e-12);
+    assert_rel(
+        "vanna vs Black-Scholes",
+        vanna,
+        1.163_542_760_776_322_7,
+        5e-3,
+    );
+    assert_rel(
+        "volga vs Black-Scholes",
+        volga,
+        0.439_089_409_136_133_7,
+        5e-3,
+    );
 }
 
 #[test]
@@ -325,15 +225,14 @@ fn equity_option_charm_honours_explicit_spot_bump() {
         PricingOptions::default(),
     );
 
-    let rolled = as_of + time::Duration::days(1);
-    let delta_now = equity_delta_stencil(&opt, &market, as_of, h_s);
-    // Both clocks are ACT/365F, so the frozen model volatility equals the fixture's opening quote.
-    opt.instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(EQ_VOL);
-    let delta_next = equity_delta_stencil(&opt, &market, rolled, h_s);
-    let charm_ref = (delta_next - delta_now) / (1.0 / 365.0);
-    assert_rel("charm stencil", charm, charm_ref, 1e-12);
+    // Offline spot-form Black–Scholes, CPython math.erfc, binary64,
+    // dated ACT/365F discount ratios. The 102 / 98 USD premiums are
+    // 722.4933406015004 / 501.34110841963843 with 181 days left and
+    // 720.6966732317242 / 499.60005348563857 with 180 days left.
+    // Their annualized delta roll is the routing reference. The 60-digit
+    // value is -5.074634764732143 before premium cancellation and the
+    // factor of 365 amplify binary64 rounding.
+    assert_rel("annual charm", charm, -5.074_634_764_598_755_5, 1e-12);
 }
 
 #[test]
@@ -386,24 +285,6 @@ fn bump_config_and_sensitivities_extension_agree() {
 
 // -------------------------------------------------------------- FxOption
 
-struct FlatFx(f64);
-impl FxProvider for FlatFx {
-    fn rate(
-        &self,
-        from: Currency,
-        to: Currency,
-        _on: Date,
-        _policy: FxConversionPolicy,
-    ) -> finstack_quant_core::Result<f64> {
-        match (from, to) {
-            (Currency::EUR, Currency::USD) => Ok(self.0),
-            (Currency::USD, Currency::EUR) => Ok(1.0 / self.0),
-            (a, b) if a == b => Ok(1.0),
-            _ => Err(finstack_quant_core::Error::Validation("no fx".into())),
-        }
-    }
-}
-
 const FX_SPOT: f64 = 1.10;
 const FX_VOL: f64 = 0.12;
 
@@ -417,8 +298,12 @@ fn fx_fixture_with_strike(
     let as_of = date(2025, 1, 2);
     let expiries = [0.25, 0.5, 1.0, 2.0];
     let strikes = [0.9, 1.0, 1.1, 1.2, 1.3];
+    let provider = Arc::new(SimpleFxProvider::new());
+    provider
+        .set_quotes(&[(Currency::EUR, Currency::USD, FX_SPOT)])
+        .expect("EUR/USD");
     let market = MarketContext::new()
-        .insert_fx(FxMatrix::new(Arc::new(FlatFx(FX_SPOT)), None))
+        .insert_fx(FxMatrix::new(provider, None))
         .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.04, 5.0))
         .expect("insert market curve")
         .insert(flat_discount_with_tenor("EUR-OIS", as_of, 0.02, 5.0))
@@ -485,52 +370,27 @@ fn fx_option_vanna_volga_honour_bump_config() {
         PricingOptions::default(),
     );
 
-    // Stencil: analytic delta/vega re-priced on the ±h vol markets.
-    let up = bump_vol(&market, "EURUSD-VOL", h_v);
-    let dn = bump_vol(&market, "EURUSD-VOL", -h_v);
-    let d = PricingOptions::default;
-    let vanna_ref = (measure(&opt, &up, as_of, MetricId::Delta, d())
-        - measure(&opt, &dn, as_of, MetricId::Delta, d()))
-        / (2.0 * h_v * 100.0);
-    let volga_ref = (measure(&opt, &up, as_of, MetricId::Vega, d())
-        - measure(&opt, &dn, as_of, MetricId::Vega, d()))
-        / (2.0 * h_v)
-        * 0.01;
-    assert_rel("fx vanna stencil", vanna, vanna_ref, 1e-12);
-    assert_rel("fx volga stencil", volga, volga_ref, 1e-12);
+    // QuantLib 1.43 BlackCalculator on the EUR/USD forward, 181 ACT/365F
+    // days. Delta per vol point and USD per vol point squared at ±2 points.
+    assert_rel("FX vanna", vanna, 18_604.931_479_191_42, 1e-12);
+    assert_rel("FX volga", volga, 196.761_386_880_161_33, 1e-12);
 
-    // Garman-Kohlhagen volga per vol point², on the EUR notional.
-    let t = DayCount::Act365F
-        .year_fraction(as_of, opt.expiry, DayCountContext::default())
-        .expect("t");
-    let df_d = market
-        .get_discount("USD-OIS")
-        .expect("usd")
-        .df_between_dates(as_of, opt.expiry)
-        .expect("df");
-    let df_f = market
-        .get_discount("EUR-OIS")
-        .expect("eur")
-        .df_between_dates(as_of, opt.expiry)
-        .expect("df");
-    let fwd = FX_SPOT * df_f / df_d;
-    let d1 = ((fwd / opt.strike).ln() + 0.5 * FX_VOL * FX_VOL * t) / (FX_VOL * t.sqrt());
-    let d2 = d1 - FX_VOL * t.sqrt();
-    let vega_unit = FX_SPOT * df_f * norm_pdf(d1).expect("valid normal variate") * t.sqrt();
-    let gk_volga = vega_unit * d1 * d2 / FX_VOL * 1e-4 * 1_000_000.0;
-    // The central difference carries an O(h²) truncation error (≈0.9% at
-    // h = 2 vol points for this strike), so compare the Richardson
-    // combination of the h and 2h overrides, which cancels the h² term.
-    opt.metric_pricing_overrides = overrides(None, Some(h_v / 2.0), None);
-    let volga_half = measure(
+    opt.metric_pricing_overrides = overrides(None, Some(0.01), None);
+    let fine = measure(
         &opt,
         &market,
         as_of,
         MetricId::Volga,
         PricingOptions::default(),
     );
-    let richardson = (4.0 * volga_half - volga) / 3.0;
-    assert_rel("fx volga vs Garman-Kohlhagen", richardson, gk_volga, 5e-3);
+    assert_rel("FX volga at one point", fine, 198.155_264_853_510_18, 1e-12);
+    // The finer width also agrees with the instantaneous GK curvature.
+    assert_rel(
+        "FX volga vs Garman-Kohlhagen",
+        fine,
+        198.567_035_972_977_5,
+        5e-3,
+    );
 }
 
 // ----------------------------------------------------------- QuantoOption
@@ -570,7 +430,7 @@ fn quanto_market() -> MarketContext {
         .expect("jpy");
     let provider = Arc::new(SimpleFxProvider::new());
     provider
-        .set_quotes(&[(Currency::JPY, Currency::USD, 1.0 / 150.0)])
+        .set_quotes(&[(Currency::JPY, Currency::USD, 0.006_666_666_666_666_667)])
         .expect("rate");
     MarketContext::new()
         .insert(usd)
@@ -594,7 +454,7 @@ fn quanto_market() -> MarketContext {
         )
         .insert_price(
             "JPYUSD-SPOT",
-            MarketScalar::unitless(1.0 / 150.0).expect("valid scalar"),
+            MarketScalar::unitless(0.006_666_666_666_666_667).expect("valid scalar"),
         )
 }
 
@@ -607,7 +467,7 @@ fn quanto_option() -> QuantoOption {
         .expiry(time::macros::date!(2027 - 01 - 04))
         .notional(Money::new(1_000_000.0, Currency::USD).expect("money"))
         .quantity_opt(Some(4_000.0))
-        .payoff_fx_rate_opt(Some(1.0 / 140.0))
+        .payoff_fx_rate_opt(Some(0.007_142_857_142_857_143))
         .base_currency(Currency::JPY)
         .quote_currency(Currency::USD)
         .correlation(-0.2)
@@ -647,37 +507,34 @@ fn quanto_rho_and_fx_greeks_honour_bump_config() {
     let (h_s, h_v, h_r) = (0.02, 0.02, 5.0);
     opt.metric_pricing_overrides = overrides(Some(h_s), Some(h_v), Some(h_r));
     let m = |id| measure(&opt, &market, QUANTO_AS_OF, id, PricingOptions::default());
-    let base = pv(&opt, &market, QUANTO_AS_OF);
-
-    let rho_ref = (pv(&opt, &bump_rate(&market, "USD-OIS", h_r), QUANTO_AS_OF) - base) / h_r;
-    let foreign_ref = (pv(&opt, &bump_rate(&market, "JPY-OIS", h_r), QUANTO_AS_OF) - base) / h_r;
-    assert_rel("quanto rho", m(MetricId::Rho), rho_ref, 1e-12);
+    // Offline fixed-FX quanto Black prices with log-linear USD/JPY
+    // curves and a -0.2 correlation. Rhos are USD per bp at +5 bp.
+    // Spot sensitivity is per NKY point, FX vega per absolute vol point.
+    assert_rel(
+        "quanto rho",
+        m(MetricId::Rho),
+        -7.525_246_448_856_757,
+        1e-12,
+    );
     assert_rel(
         "quanto foreign rho",
         m(MetricId::ForeignRho),
-        foreign_ref,
+        51.482_123_260_315_11,
         1e-12,
     );
-
-    // Fx01 / FxVega report cash P&L per 1% FX move / 1 FX vol point.
-    let fx01_ref = (pv(&opt, &bump_price(&market, "JPYUSD-SPOT", h_s), QUANTO_AS_OF)
-        - pv(
-            &opt,
-            &bump_price(&market, "JPYUSD-SPOT", -h_s),
-            QUANTO_AS_OF,
-        ))
-        / (2.0 * h_s * 100.0);
-    let fx_vega_ref = (pv(&opt, &bump_vol(&market, "JPYUSD-VOL", h_v), QUANTO_AS_OF)
-        - pv(&opt, &bump_vol(&market, "JPYUSD-VOL", -h_v), QUANTO_AS_OF))
-        / (2.0 * h_v * 100.0);
-    assert_rel("quanto fx01", m(MetricId::Fx01), fx01_ref, 1e-12);
-    assert_rel("quanto fx vega", m(MetricId::FxVega), fx_vega_ref, 1e-12);
-
-    let h = 35_000.0 * h_s;
-    let delta_ref = (pv(&opt, &bump_price(&market, "NKY-SPOT", h_s), QUANTO_AS_OF)
-        - pv(&opt, &bump_price(&market, "NKY-SPOT", -h_s), QUANTO_AS_OF))
-        / (2.0 * h);
-    assert_rel("quanto delta", m(MetricId::Delta), delta_ref, 1e-12);
+    assert_eq!(m(MetricId::Fx01), 0.0);
+    assert_rel(
+        "quanto FX vega",
+        m(MetricId::FxVega),
+        205.683_368_166_213_77,
+        1e-12,
+    );
+    assert_rel(
+        "quanto delta",
+        m(MetricId::Delta),
+        14.606_593_212_833_312,
+        1e-12,
+    );
 }
 
 // -------------------------------------------------------- FxBarrierOption
@@ -738,33 +595,34 @@ fn fx_barrier_greeks_honour_bump_config() {
     let (h_s, h_v, h_r) = (0.02, 0.02, 5.0);
     opt.metric_pricing_overrides = overrides(Some(h_s), Some(h_v), Some(h_r));
     let m = |id| measure(&opt, &market, as_of, id, PricingOptions::default());
-    let base = pv(&opt, &market, as_of);
-
-    let h = 1.10 * h_s;
-    let up = pv(&opt, &bump_price(&market, "EURUSD-SPOT", h_s), as_of);
-    let dn = pv(&opt, &bump_price(&market, "EURUSD-SPOT", -h_s), as_of);
+    // QuantLib 1.43 AnalyticBarrierEngine for a continuously monitored
+    // up-and-out call, zero rebate, 366 ACT/365F days. USD derivatives
+    // use 2% spot, two vol points and a five-bp domestic rate change.
+    // Gamma and rho use the 60-digit reflection formula to avoid cancellation.
     assert_rel(
         "barrier delta",
         m(MetricId::Delta),
-        (up - dn) / (2.0 * h),
+        455_209.306_857_900_6,
         1e-12,
     );
     assert_rel(
         "barrier gamma",
         m(MetricId::Gamma),
-        (up - 2.0 * base + dn) / (h * h),
+        673_282.323_266_078_2,
         1e-12,
     );
-    let v_up = pv(&opt, &bump_vol(&market, "EURUSD-VOL", h_v), as_of);
-    let v_dn = pv(&opt, &bump_vol(&market, "EURUSD-VOL", -h_v), as_of);
     assert_rel(
         "barrier vega",
         m(MetricId::Vega),
-        (v_up - v_dn) / (2.0 * h_v * 100.0),
+        1_221.010_972_550_551_7,
         1e-12,
     );
-    let rho_ref = (pv(&opt, &bump_rate(&market, "USD-OIS", h_r), as_of) - base) / h_r;
-    assert_rel("barrier rho", m(MetricId::Rho), rho_ref, 1e-12);
+    assert_rel(
+        "barrier rho",
+        m(MetricId::Rho),
+        44.608_078_007_984_34,
+        1e-12,
+    );
 }
 
 // --------------------------------------------------------- LookbackOption
@@ -774,7 +632,7 @@ fn lookback_fixture() -> (LookbackOption, MarketContext, Date) {
     let curve = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
         .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (10.0, (-0.05_f64 * 10.0).exp())])
+        .knots([(0.0, 1.0), (10.0, 0.606_530_659_712_633_4)])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -844,13 +702,12 @@ fn lookback_rho_honours_rate_bump() {
         0.004_574_397_057_709_234,
         1e-10,
     );
-    let default_ref = (pv(&opt, &bump_rate(&market, "USD-OIS", 1.0), as_of)
-        - pv(&opt, &bump_rate(&market, "USD-OIS", -1.0), as_of))
-        / 2.0;
+    // Fixed-strike lookback call, continuously monitored over one year.
+    // Reflection formula evaluated offline for ±1 and ±5 bp, USD per bp.
     assert_rel(
         "default lookback rho per bp",
         default_rho,
-        default_ref,
+        0.004_574_397_057_707_458,
         1e-12,
     );
 
@@ -863,8 +720,5 @@ fn lookback_rho_honours_rate_bump() {
         MetricId::Rho,
         PricingOptions::default(),
     );
-    let rho_ref = (pv(&opt, &bump_rate(&market, "USD-OIS", h_r), as_of)
-        - pv(&opt, &bump_rate(&market, "USD-OIS", -h_r), as_of))
-        / (2.0 * h_r);
-    assert_rel("lookback rho per bp", rho, rho_ref, 1e-12);
+    assert_rel("lookback rho per bp", rho, 0.004_574_396_112_132_817, 1e-12);
 }

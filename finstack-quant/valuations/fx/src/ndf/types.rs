@@ -967,7 +967,7 @@ mod tests {
         ndf.contract_rate = Some(7.25);
         ndf.observed_fixing = Some(7.30);
         // Long 10m CNY loses USD value on the five-cent depreciation.
-        let expected = -500_000.0 / 52.925;
+        let expected = -9_447.331_128_956_07;
         let settlement = ndf
             .settlement_amount(&MarketContext::new(), ndf.fixing_date)
             .expect("settlement");
@@ -1246,7 +1246,7 @@ mod tests {
         assert!(schedule.get_meta().untracked_principal);
         assert!(schedule.outstanding_at_dates(&[maturity]).is_err());
         // CNY weakens: the long-CNY settlement loses 10m * (1/7.30 - 1/7.25) USD.
-        assert!((flows[0].1.amount() + 500_000.0 / 52.925).abs() < 1e-8);
+        assert!((flows[0].1.amount() + 9_447.331_128_956_07).abs() < 1e-8);
     }
 
     fn create_test_market(as_of: Date) -> MarketContext {

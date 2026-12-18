@@ -31,16 +31,15 @@ pub(super) fn register(c: &mut Criterion) {
                 b.iter(|| {
                     let index = AccrualIndex::build(black_box(&schedule), black_box(&config))
                         .expect("timed accrual index");
-                    let mut sum = 0.0;
+
                     for &date in &dates {
-                        sum += black_box(
+                        black_box(
                             index
                                 .accrued_at(black_box(date))
                                 .expect("timed query")
                                 .amount(),
                         );
                     }
-                    black_box(sum)
                 });
             },
         );

@@ -38,7 +38,13 @@ def test_cox_pool_prices_annual_intensities_above_one() -> None:
     spec["pool"]["assets"][0].update(maturity=maturity, rate=0)
     note = spec["tranches"]["tranches"][0]
     note.update(maturity=maturity, coupon={"fixed": {"rate": 0}})
-    for hazard in (1.0, 2.0, 12.0):
+    # Offline exponential survival at 1/12 year on USD 100m face.
+    # USD 0.0001 is one trillionth of face, the original fractional tolerance.
+    for hazard, expected_loss in [
+        (1.0, 7_995_558.537067675),
+        (2.0, 15_351_827.510938592),
+        (12.0, 63_212_055.882855766),
+    ]:
         spec["stochastic_default_spec"] = {
             "model": "intensity_process",
             "base_hazard": hazard,
@@ -49,7 +55,7 @@ def test_cox_pool_prices_annual_intensities_above_one() -> None:
         }
         deal = StructuredCredit.from_json(json.dumps(f["instrument"]))
         result = deal.price_stochastic(market, f["as_of"], num_paths=8, antithetic=True)
-        assert result.expected_loss.amount / 100_000_000 == pytest.approx(-math.expm1(-hazard / 12), abs=1e-12)
+        assert result.expected_loss.amount == pytest.approx(expected_loss, abs=1e-4, rel=0)
 
 
 @pytest.mark.parametrize("cdr", [0.0, 0.9])
@@ -123,17 +129,20 @@ def test_clean_dirty_settlement_target_and_typed_date() -> None:
         "discounting",
         ["accrued", "clean_price", "dirty_price", "clean_price_pct", "dirty_price_pct"],
     )
-    accrued = 100_000_000 * 0.06 * 44 / 360
-    assert base.get_metric("accrued") == pytest.approx(accrued, abs=1e-6)
-    clean = base.get_metric("clean_price_pct")
-    dirty = base.get_metric("dirty_price")
-    assert base.get_metric("clean_price") == pytest.approx(clean * 1_000_000, abs=1e-6)
-    assert base.get_metric("dirty_price_pct") == pytest.approx(dirty / 1_000_000, abs=1e-10)
-    assert clean * 1_000_000 + accrued == pytest.approx(dirty, abs=1e-6)
+    # Offline ACT/360 quarterly coupons on USD 100m, 44 days accrued.
+    # QuantLib 1.43 NYSE Following payment dates. Discount from 15 May
+    # on the flat 3% ACT/365F curve. CS01 is a +1bp cash spread move.
+    clean, dirty = 125.60037000793791, 126_333_703.34127124
+    assert base.get_metric("accrued") == pytest.approx(733_333.3333333333, abs=1e-6)
+    assert base.get_metric("clean_price") == pytest.approx(125_600_370.00793791, abs=1e-6)
+    assert base.get_metric("dirty_price") == pytest.approx(dirty, abs=1e-6)
+    assert base.get_metric("clean_price_pct") == pytest.approx(clean, abs=1e-12)
+    assert base.get_metric("dirty_price_pct") == pytest.approx(126.33370334127125, abs=1e-10)
     tranche_id = spec["tranches"]["tranches"][0]["id"]
     metrics = tranche_metrics(deal, tranche_id, market, as_of, clean)
     assert abs(metrics.z_spread_bp) < 1e-6
-    assert metrics.spread_duration == pytest.approx(-metrics.cs01 / (dirty * 1e-4), abs=1e-10)
+    assert metrics.cs01 == pytest.approx(-96_085.49944742024, abs=1e-6)
+    assert metrics.spread_duration == pytest.approx(7.605690081597949, abs=1e-10)
     config = {
         "num_paths": 1,
         "stochastic_rates": False,
@@ -158,9 +167,8 @@ def test_clean_dirty_settlement_target_and_typed_date() -> None:
             ["z_spread", "cs01", "spread_duration"],
         )
         assert abs(priced.get_metric("z_spread")) < 1e-8
-        assert priced.get_metric("spread_duration") == pytest.approx(
-            -priced.get_metric("cs01") / (dirty * 1e-4), abs=1e-10
-        )
+        assert priced.get_metric("cs01") == pytest.approx(-96_085.49944742024, abs=1e-6)
+        assert priced.get_metric("spread_duration") == pytest.approx(7.605690081597949, abs=1e-10)
 
 
 def test_paid_down_note_keeps_cash_and_null_quotes() -> None:

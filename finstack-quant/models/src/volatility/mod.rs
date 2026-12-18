@@ -39,18 +39,22 @@
 //! # Quick Example
 //!
 //! ```
-//! use finstack_quant_core::math::special_functions::norm_cdf;
-//! use finstack_quant_models::closed_form::d1_d2;
+//! use finstack_quant_models::closed_form::{bs_greeks, d1_d2};
+//! use finstack_quant_models::types::{OptionMarketParams, OptionType};
 //!
-//! let spot = 100.0;
-//! let strike = 105.0;
-//! let rate = 0.05;
-//! let vol = 0.20;
-//! let time = 0.5;
-//! let div = 0.02;
+//! let market = OptionMarketParams {
+//!     spot: 100.0, strike: 105.0, rate: 0.05, volatility: 0.20,
+//!     time_to_expiry: 0.5, dividend_yield: 0.02, option_type: OptionType::Call,
+//! };
+//! let (d1, d2) = d1_d2(market.spot, market.strike, market.rate,
+//!     market.volatility, market.time_to_expiry, market.dividend_yield)?;
+//! let greeks = bs_greeks(&market, 365.0)?.expect("regular spot option");
 //!
-//! let (d1, d2) = d1_d2(spot, strike, rate, vol, time, div).expect("regular spot option");
-//! let call_delta = (-div * time).exp() * norm_cdf(d1).expect("finite standardized moneyness");
+//! // Python math standardized moneyness and QuantLib BlackCalculator spot delta.
+//! assert!((d1 + 0.16822186409746634).abs() < 1e-12);
+//! assert!((d2 + 0.30964322033477587).abs() < 1e-12);
+//! assert!((greeks.get_delta() - 0.42889391498526186).abs() < 1e-12);
+//! # Ok::<(), finstack_quant_core::Error>(())
 //! ```
 //!
 //! # Academic References

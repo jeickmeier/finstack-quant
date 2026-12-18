@@ -6,7 +6,8 @@ from matplotlib.figure import Figure
 import numpy as np
 import pytest
 
-from finstack_quant.core.market_data import DiscountCurve, MarketContext
+from finstack_quant.core.dates import DayCount, VolatilityClock
+from finstack_quant.core.market_data import DiscountCurve, MarketContext, VolSurface
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.reporting import plots
 from finstack_quant.scenarios import OperationSpec, ScenarioSpec, apply_scenario
@@ -21,20 +22,78 @@ _SHOCKS = [-25.0, -5.0, 0.0, 5.0, 10.0, 25.0]
 def option_ladder() -> ArrowTable:
     option = EquityOption.example()
     market = MarketContext().insert(DiscountCurve.flat(option.discount_curve_id, _DAY, 0.04, "act_365f"))
+    market.insert(
+        VolSurface(
+            option.vol_surface_id,
+            [0.25, 0.5],
+            [4000, 4500, 5000],
+            [[0.2, 0.2, 0.2], [0.2, 0.2, 0.2]],
+            secondary_axis="strike",
+            quote_type="black_lognormal",
+            interpolation_mode="vol",
+            expiry_clock=VolatilityClock(_DAY, DayCount.ACT_365F),
+        )
+    )
     assert option.div_yield_id is not None
     market.insert_price(option.spot_id, 4500.0, "USD").insert_price(option.div_yield_id, 0.015)
 
     def reprice(shock: float) -> ValuationResult:
         op = OperationSpec.equity_price_pct([option.spot_id], shock)
         shifted = apply_scenario(ScenarioSpec("SPX", [op]), market, _DAY)
-        return price_instrument(
-            option,
-            shifted.market,
-            _DAY,
-            extras={"instrument_pricing_overrides": {"market_quotes": {"implied_volatility": 0.2}}},
-        )
+        return price_instrument(option, shifted.market, _DAY)
 
     return risk_ladder(reprice, spot=4500.0, shocks=_SHOCKS)
+
+
+def test_equity_ladder_against_black_scholes(option_ladder: ArrowTable) -> None:
+    # Independent Black-Scholes worksheet. 141 ACT/365 days, 100 calls, 1.5% dividend yield.
+    # Neighbours are USD 4.50 apart from each mark. Allow cancellation in second differences.
+    rows = option_ladder.to_dict()
+    np.testing.assert_allclose(
+        rows["pv"],
+        [
+            210.6255434332418,
+            13670.653222239274,
+            24282.669249201215,
+            38406.88133214812,
+            55480.34955133962,
+            116882.78739217267,
+        ],
+        rtol=0,
+        atol=1e-8,
+    )
+    np.testing.assert_allclose(
+        rows["pnl"],
+        [-24072.043705767974, -10612.016026961941, 0.0, 14124.212082946906, 31197.680302138404, 92600.11814297145],
+        rtol=0,
+        atol=1e-8,
+    )
+    np.testing.assert_allclose(
+        rows["delta"],
+        [
+            1.4751220616095868,
+            39.02395142609849,
+            55.239731076118105,
+            69.86935915802476,
+            81.29590164973908,
+            96.78765711528831,
+        ],
+        rtol=0,
+        atol=1e-9,
+    )
+    np.testing.assert_allclose(
+        rows["gamma"],
+        [
+            0.008890188565393696,
+            0.0719122084257923,
+            0.07021649720730766,
+            0.05860843903523077,
+            0.042739022238593966,
+            0.008725144643118077,
+        ],
+        rtol=0,
+        atol=1e-10,
+    )
 
 
 @pytest.fixture(scope="module")

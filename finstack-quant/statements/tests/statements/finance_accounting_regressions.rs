@@ -8,7 +8,6 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId, Rate};
 use finstack_quant_statements::adjustments::{Adjustment, NormalizationConfig};
 use finstack_quant_statements::builder::ModelBuilder;
-use finstack_quant_statements::capital_structure::{CapitalStructureCashflows, CashflowBreakdown};
 use finstack_quant_statements::checks::builtins::BalanceSheetArticulation;
 use finstack_quant_statements::checks::{
     Check, CheckCategory, CheckContext, CheckSuite, FormulaCheckSpec, Severity,
@@ -119,16 +118,38 @@ fn formula_checks_recover_missing_type_metadata_from_the_model() {
     }
 }
 
+/// USD 2,000 at 10% pays a USD 100 semiannual coupon on January 1.
+fn usd_coupon_model(include_eur: bool) -> (FinancialModelSpec, StatementResult) {
+    let mut builder = ModelBuilder::new("coupon units");
+    builder.periods("2025Q1..Q1", None).unwrap();
+    builder.value_money("usd", &[(q1(), Money::from((100_i64, Currency::USD)))]);
+    if include_eur {
+        builder.value_money("eur", &[(q1(), Money::from((100_i64, Currency::EUR)))]);
+    }
+    let bond = Bond::fixed(
+        "notes",
+        Money::from((2_000_i64, Currency::USD)),
+        Rate::from_decimal(0.1).unwrap(),
+        date!(2024 - 01 - 01),
+        date!(2027 - 01 - 01),
+        StubKind::ShortFront,
+        "USD-OIS",
+    )
+    .unwrap();
+    builder.add_debt("notes", FinancialStatementInstrument::Bond(bond));
+    let model = builder.build().unwrap();
+    let results = Evaluator::new().evaluate(&model).unwrap();
+    (model, results)
+}
+
 #[test]
 fn formula_checks_validate_capital_structure_reporting_units() {
-    let model = currency_model();
-    let mut results = Evaluator::new().evaluate(&model).unwrap();
-    let mut breakdown = CashflowBreakdown::with_currency(Currency::USD);
-    breakdown.interest_expense_cash = Money::new(100.0, Currency::USD).unwrap();
-    let mut cashflows = CapitalStructureCashflows::new();
-    cashflows.reporting_currency = Some(Currency::USD);
-    cashflows.totals.insert(q1(), breakdown);
-    results.cs_cashflows = Some(cashflows);
+    let (model, results) = usd_coupon_model(true);
+    let flows = results.cs_cashflows.as_ref().unwrap();
+    assert_eq!(
+        flows.totals[&q1()].interest_expense_cash,
+        Money::from((100_i64, Currency::USD))
+    );
 
     assert!(
         formula_check("cs.interest_expense.total == usd", None)
@@ -141,11 +162,11 @@ fn formula_checks_validate_capital_structure_reporting_units() {
             .execute(&CheckContext::new(&model, &results))
             .is_err()
     );
+}
 
-    let mut usd_model = model;
-    usd_model.nodes.shift_remove(&NodeId::new("eur"));
-    results.cells.shift_remove("eur");
-    results.node_value_types.shift_remove("eur");
+#[test]
+fn formula_checks_reject_incorrect_reporting_currency_metadata() {
+    let (usd_model, mut results) = usd_coupon_model(false);
     results.cs_cashflows.as_mut().unwrap().reporting_currency = Some(Currency::EUR);
     let error = formula_check("cs.interest_expense.total == usd", None)
         .execute(&CheckContext::new(&usd_model, &results))
@@ -155,8 +176,10 @@ fn formula_checks_validate_capital_structure_reporting_units() {
 
 #[test]
 fn formula_checks_keep_native_instrument_units_distinct_from_reporting_totals() {
-    let mut model = currency_model();
-    let mut results = Evaluator::new().evaluate(&model).unwrap();
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
+    use finstack_quant_statements::evaluator::ObservationCutoff;
+    use std::sync::Arc;
     let bond = Bond::fixed(
         InstrumentId::new("EUR_BOND"),
         Money::from((1_000_i64, Currency::EUR)),
@@ -167,29 +190,44 @@ fn formula_checks_keep_native_instrument_units_distinct_from_reporting_totals() 
         CurveId::new("EUR-OIS"),
     )
     .unwrap();
-    model.capital_structure = {
-        let mut model_builder = ModelBuilder::new("native currency declaration");
-        model_builder.periods("2025Q1..Q1", None).unwrap();
-        model_builder.add_debt("EUR_BOND", FinancialStatementInstrument::Bond(bond));
-        model_builder.build().unwrap()
-    }
-    .capital_structure;
-    model.capital_structure.as_mut().unwrap().reporting_currency = Some(Currency::USD);
+    // First January coupon on EUR 1000 at 10% semiannual is EUR 50.
+    // At the March close 1.20 USD/EUR gives USD 60.
+    let observations = || {
+        let mut builder = ModelBuilder::new("native currency declaration");
+        builder.periods("2025Q1..Q1", None).unwrap();
+        builder.value_money("usd", &[(q1(), Money::from((60_i64, Currency::USD)))]);
+        builder.value_money("eur", &[(q1(), Money::from((50_i64, Currency::EUR)))]);
+        builder
+    };
+    let mut builder = observations();
+    builder.add_debt("EUR_BOND", FinancialStatementInstrument::Bond(bond));
+    builder.reporting_currency(Currency::USD);
+    builder.fx_policy(finstack_quant_statements::types::CapitalFxPolicy::PeriodEnd);
+    let model = builder.build().unwrap();
+    let provider = SimpleFxProvider::new();
+    provider
+        .set_quotes(&[(Currency::EUR, Currency::USD, 1.2)])
+        .unwrap();
+    let market = MarketContext::new().insert_fx(Arc::new(FxMatrix::new(Arc::new(provider), None)));
+    let mut results = Evaluator::new()
+        .evaluate_with_market(
+            &model,
+            &market,
+            date!(2025 - 01 - 01),
+            ObservationCutoff::FullSnapshot,
+        )
+        .unwrap();
+    let flows = results.cs_cashflows.as_ref().unwrap();
+    assert_eq!(
+        flows.by_instrument["EUR_BOND"][&q1()].interest_expense_cash,
+        Money::from((50_i64, Currency::EUR))
+    );
+    assert_eq!(
+        flows.totals[&q1()].interest_expense_cash,
+        Money::from((60_i64, Currency::USD))
+    );
 
-    let mut native = CashflowBreakdown::with_currency(Currency::EUR);
-    native.interest_expense_cash = Money::from((100_i64, Currency::EUR));
-    let mut total = CashflowBreakdown::with_currency(Currency::USD);
-    total.interest_expense_cash = Money::from((100_i64, Currency::USD));
-    let mut cashflows = CapitalStructureCashflows::new();
-    cashflows.reporting_currency = Some(Currency::USD);
-    cashflows.totals.insert(q1(), total.clone());
-    cashflows
-        .by_instrument
-        .insert("EUR_BOND".into(), [(q1(), native)].into_iter().collect());
-    results.cs_cashflows = Some(cashflows);
-
-    let mut result_only_model = model.clone();
-    result_only_model.capital_structure = None;
+    let result_only_model = observations().build().unwrap();
     for check_model in [&model, &result_only_model] {
         for formula in [
             "cs.interest_expense.EUR_BOND == eur",
@@ -211,6 +249,8 @@ fn formula_checks_keep_native_instrument_units_distinct_from_reporting_totals() 
         assert!(error.to_string().contains("Dimensional mismatch"));
     }
 
+    // Malformed external results must be rejected even with matching amounts.
+    let total = flows.totals[&q1()].clone();
     results
         .cs_cashflows
         .as_mut()

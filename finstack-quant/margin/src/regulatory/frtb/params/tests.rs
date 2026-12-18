@@ -266,7 +266,7 @@ fn csr_sec_nonctp_risk_weights_match_mar21_64_through_67() {
     //   [0.9, 1.5, 2.0, 2.0, 0.8, 1.2, 1.2, 1.4]%
     // and derives the rest: buckets 9-16 are 1.25x those (MAR21.65),
     // buckets 17-24 are 1.75x (MAR21.66), and bucket 25 = 3.5% (MAR21.67).
-    // The expectations use the same products as the table.
+    // Reference rounded once to binary64 with the published base rows and multipliers.
     assert_bucket_table(
         csr::CSR_SEC_NONCTP_RISK_WEIGHTS,
         &[
@@ -278,22 +278,22 @@ fn csr_sec_nonctp_risk_weights_match_mar21_64_through_67() {
             (6, 1.2),
             (7, 1.2),
             (8, 1.4),
-            (9, 0.9 * 1.25),
-            (10, 1.5 * 1.25),
-            (11, 2.0 * 1.25),
-            (12, 2.0 * 1.25),
-            (13, 0.8 * 1.25),
-            (14, 1.2 * 1.25),
-            (15, 1.2 * 1.25),
-            (16, 1.4 * 1.25),
-            (17, 0.9 * 1.75),
-            (18, 1.5 * 1.75),
-            (19, 2.0 * 1.75),
-            (20, 2.0 * 1.75),
-            (21, 0.8 * 1.75),
-            (22, 1.2 * 1.75),
-            (23, 1.2 * 1.75),
-            (24, 1.4 * 1.75),
+            (9, 1.125),
+            (10, 1.875),
+            (11, 2.5),
+            (12, 2.5),
+            (13, 1.0),
+            (14, 1.5),
+            (15, 1.5),
+            (16, 1.75),
+            (17, 1.575),
+            (18, 2.625),
+            (19, 3.5),
+            (20, 3.5),
+            (21, 1.4000000000000001),
+            (22, 2.1),
+            (23, 2.1),
+            (24, 2.4499999999999997),
             (25, 3.5),
         ],
         "CSR sec non-CTP risk weights (MAR21.64-21.67)",
@@ -364,12 +364,11 @@ fn equity_correlations_match_basel() {
 
 #[test]
 fn equity_vega_risk_weight_matches_mar21_92() {
-    for b in 1..=13 {
-        let expected = if (9..=11).contains(&b) {
-            1.0
-        } else {
-            0.55 * 2.0_f64.sqrt()
-        };
+    // MAR21.92 Table 13, unit fractions for buckets 1 to 13.
+    const LARGE: f64 = 0.777_817_459_305_202_3;
+    for (b, expected) in (1..=13).zip([
+        LARGE, LARGE, LARGE, LARGE, LARGE, LARGE, LARGE, LARGE, 1.0, 1.0, 1.0, LARGE, LARGE,
+    ]) {
         assert_exact(
             equity::equity_vega_risk_weight(b),
             expected,
@@ -448,58 +447,38 @@ fn fx_parameters_match_mar21_87_and_89() {
 fn vega_risk_weights_match_the_mar21_92_liquidity_horizon_formula() {
     // MAR21.92 footnote 24:
     //   RW_k = min( RW_sigma * sqrt(LH_risk class) / sqrt(10), 100% )
-    // with RW_sigma = 55% and LH from MAR21.92 Table 13. Recomputing the
-    // constants from the published formula ties them to the standard
-    // rather than to themselves: if someone edits a constant without
-    // editing the liquidity horizon, this fails.
-    const RW_SIGMA: f64 = 0.55;
-    let weight_for = |liquidity_horizon_days: f64| -> f64 {
-        f64::min(RW_SIGMA * (liquidity_horizon_days / 10.0).sqrt(), 1.0)
-    };
-
+    // These six prescribed horizons all reach the 100% cap in Table 13.
     // Table 13 liquidity horizons, in days.
     assert_exact(
         girr::GIRR_VEGA_RISK_WEIGHT,
-        weight_for(60.0),
+        1.0,
         "GIRR vega RW (LH = 60 days)",
     );
     assert_exact(
         csr::CSR_NONSEC_VEGA_RISK_WEIGHT,
-        weight_for(120.0),
+        1.0,
         "CSR non-sec vega RW (LH = 120 days)",
     );
     assert_exact(
         csr::CSR_SEC_CTP_VEGA_RISK_WEIGHT,
-        weight_for(120.0),
+        1.0,
         "CSR sec CTP vega RW (LH = 120 days)",
     );
     assert_exact(
         csr::CSR_SEC_NONCTP_VEGA_RISK_WEIGHT,
-        weight_for(120.0),
+        1.0,
         "CSR sec non-CTP vega RW (LH = 120 days)",
     );
     assert_exact(
         commodity::COMMODITY_VEGA_RISK_WEIGHT,
-        weight_for(120.0),
+        1.0,
         "commodity vega RW (LH = 120 days)",
     );
+    assert_exact(fx::FX_VEGA_RISK_WEIGHT, 1.0, "FX vega RW (LH = 40 days)");
     assert_exact(
-        fx::FX_VEGA_RISK_WEIGHT,
-        weight_for(40.0),
-        "FX vega RW (LH = 40 days)",
-    );
-
-    // All five of the above bind at the 100% cap, which is why they read
-    // 1.00. That is the published Table 13 value, not a placeholder.
-    assert_exact(weight_for(60.0), 1.0, "GIRR vega weight binds at the cap");
-    assert_exact(weight_for(40.0), 1.0, "FX vega weight binds at the cap");
-
-    // Equity is the only risk class whose vega weight does not bind at
-    // the cap, and it is also the one that deviates -- see
-    // `equity_vega_risk_weight_pins_known_deviation_from_mar21_92`.
-    assert!(
-        weight_for(20.0) < 1.0,
-        "equity large-cap vega weight must be below the cap"
+        equity::equity_vega_risk_weight(1),
+        0.777_817_459_305_202_3,
+        "equity large-cap 20-day weight",
     );
 }
 

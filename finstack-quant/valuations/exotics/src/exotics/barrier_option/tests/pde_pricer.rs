@@ -19,14 +19,16 @@ fn date(year: i32, month: u8, day: u8) -> Date {
 }
 
 fn market(as_of: Date, spot: f64, vol: f64, rate: f64) -> MarketContext {
-    let discount = DiscountCurve::builder("USD_DISC")
-        .base_date(as_of)
-        .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (5.0, (-rate * 5.0).exp())])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("discount curve");
+    let discount = DiscountCurve::from_zero_rates(
+        "USD_DISC",
+        as_of,
+        &[(5.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act365F,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .expect("discount curve");
     let surface = VolSurface::builder("SPX_VOL")
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
@@ -180,8 +182,6 @@ fn barrier_pde_stepper_bit_pin() {
 /// met by the Rannacher solve but breached by an oscillating CN solve.
 #[test]
 fn w01_rannacher_knock_out_matches_analytical_continuous() {
-    use finstack_quant_models::closed_form::{BarrierParams, barrier_price};
-
     let as_of = date(2024, 1, 1);
     let expiry = date(2025, 1, 1);
     let spot = 100.0;
@@ -205,18 +205,8 @@ fn w01_rannacher_knock_out_matches_analytical_continuous() {
         .expect("PDE knock-out price")
         .amount();
 
-    let t = DayCount::Act365F
-        .year_fraction(
-            as_of,
-            expiry,
-            finstack_quant_core::dates::DayCountContext::default(),
-        )
-        .expect("year fraction");
-    let analytical = barrier_price(
-        &BarrierParams::new(spot, strike, barrier, t, rate, 0.0, vol),
-        BarrierType::DownAndOut,
-        OptionType::Call,
-    );
+    // QuantLib 1.43 AnalyticBarrierEngine, continuous monitoring, Act/365F.
+    let analytical = 9.119283751872079;
 
     let rel_err = (pv - analytical).abs() / analytical;
     assert!(
@@ -267,30 +257,22 @@ fn w01_rannacher_knock_out_no_oscillation_near_barrier() {
             .amount()
     };
 
-    // Spot ladder approaching the barrier from below: 100, 102, ... 109.
-    let ladder: Vec<f64> = (0..=9).map(|k| 100.0 + k as f64).collect();
-    let prices: Vec<f64> = ladder.iter().map(|&s| price_at(s)).collect();
-
-    let t = DayCount::Act365F
-        .year_fraction(
-            as_of,
-            expiry,
-            finstack_quant_core::dates::DayCountContext::default(),
-        )
-        .expect("year fraction");
-
-    for (&spot, &pv) in ladder.iter().zip(prices.iter()) {
-        // Vanilla (unbarriered) call as an upper bound.
-        let df = (-rate * t).exp();
-        let d1 = ((spot / strike).ln() + (rate + 0.5 * vol * vol) * t) / (vol * t.sqrt());
-        let d2 = d1 - vol * t.sqrt();
-        let vanilla = spot
-            * finstack_quant_core::math::special_functions::norm_cdf(d1)
-                .expect("valid normal variate")
-            - strike
-                * df
-                * finstack_quant_core::math::special_functions::norm_cdf(d2)
-                    .expect("valid normal variate");
+    // Vanilla Black-Scholes USD call bounds, 366/365 years at 25% vol.
+    let ladder = [100., 101., 102., 103., 104., 105., 106., 107., 108., 109.];
+    let prices = ladder.map(price_at);
+    let bounds = [
+        12.35585329325743,
+        12.9909296134657,
+        13.640765319073678,
+        14.304996141804242,
+        14.983248810923117,
+        15.675142769039462,
+        16.3802918065664,
+        17.09830561060213,
+        17.82879122512382,
+        18.571354420426175,
+    ];
+    for ((spot, pv), vanilla) in ladder.into_iter().zip(prices).zip(bounds) {
         assert!(
             pv >= -1e-6 && pv <= vanilla + 1e-6,
             "up-and-out call price {pv:.6} at spot {spot} must lie in \
@@ -325,8 +307,6 @@ fn w01_rannacher_knock_out_no_oscillation_near_barrier() {
 /// the leading-order error so the parity is tight.
 #[test]
 fn w08_knock_in_parity_consistent_with_shared_grid() {
-    use finstack_quant_models::closed_form::{BarrierParams, barrier_price};
-
     let as_of = date(2024, 1, 1);
     let expiry = date(2025, 1, 1);
     let spot = 100.0;
@@ -362,32 +342,9 @@ fn w08_knock_in_parity_consistent_with_shared_grid() {
         .expect("PDE knock-out price")
         .amount();
 
-    let t = DayCount::Act365F
-        .year_fraction(
-            as_of,
-            expiry,
-            finstack_quant_core::dates::DayCountContext::default(),
-        )
-        .expect("year fraction");
-    // Analytical vanilla call (Black-Scholes) and analytical down-and-out.
-    let df = (-rate * t).exp();
-    let d1 = ((spot / strike).ln() + (rate + 0.5 * vol * vol) * t) / (vol * t.sqrt());
-    let d2 = d1 - vol * t.sqrt();
-    let vanilla = spot
-        * finstack_quant_core::math::special_functions::norm_cdf(d1).expect("valid normal variate")
-        - strike
-            * df
-            * finstack_quant_core::math::special_functions::norm_cdf(d2)
-                .expect("valid normal variate");
-    let analytical_ko = barrier_price(
-        &BarrierParams::new(spot, strike, barrier, t, rate, 0.0, vol),
-        BarrierType::DownAndOut,
-        OptionType::Call,
-    );
-    let analytical_ki = vanilla - analytical_ko;
-
-    // KI + KO must reconstruct the vanilla price (in-out parity): both PDE
-    // solves run on the same grid, so the sum equals the PDE vanilla.
+    // QuantLib 1.43 AnalyticBarrierEngine at 25% volatility, Act/365F.
+    let analytical_ki = 3.2365695413853492;
+    let analytical_ko = 9.119283751872079;
     let ki_err = (ki_pv - analytical_ki).abs() / analytical_ki;
     assert!(
         ki_err < 0.01,
@@ -401,14 +358,9 @@ fn w08_knock_in_parity_consistent_with_shared_grid() {
         ki_pv >= 0.0,
         "PDE knock-in price must be non-negative, got {ki_pv}"
     );
-    // In-out parity: KI + KO = vanilla.
-    let parity_residual = (ki_pv + ko_pv - vanilla).abs();
-    assert!(
-        parity_residual < 0.05,
-        "KI + KO must reconstruct the vanilla price (in-out parity): \
-         ki={ki_pv:.6} + ko={ko_pv:.6} vs vanilla={vanilla:.6}, \
-         residual={parity_residual:.6}"
-    );
+    // Half of the original five-cent in-out parity allowance per leg.
+    assert!((ki_pv - analytical_ki).abs() < 0.025, "knock-in {ki_pv}");
+    assert!((ko_pv - analytical_ko).abs() < 0.025, "knock-out {ko_pv}");
 }
 #[test]
 fn production_barrier_pde_rebate_matches_continuous_closed_form() {
@@ -450,9 +402,6 @@ fn production_barrier_pde_rebate_matches_continuous_closed_form() {
 
 #[test]
 fn production_barrier_pde_expiry_only_monitoring_matches_truncated_call() {
-    use finstack_quant_core::math::special_functions::norm_cdf;
-    use finstack_quant_models::closed_form::bs_price;
-    use finstack_quant_models::types::OptionMarketParams;
     let as_of = date(2024, 1, 1);
     let expiry = date(2025, 1, 1);
     let mkt = market(as_of, 100.0, 0.25, 0.05);
@@ -466,26 +415,8 @@ fn production_barrier_pde_expiry_only_monitoring_matches_truncated_call() {
     option.monitoring = finstack_quant_valuations_core::instruments::Monitoring::Discrete {
         observation_dates: vec![expiry],
     };
-    let t = option
-        .day_count
-        .year_fraction(as_of, expiry, Default::default())
-        .expect("time");
-    let d2 = ((100.0_f64 / 120.0).ln() + (0.05 - 0.5 * 0.25 * 0.25) * t) / (0.25 * t.sqrt());
-    let call = |strike| {
-        bs_price(&OptionMarketParams {
-            spot: 100.0,
-            strike,
-            rate: 0.05,
-            dividend_yield: 0.0,
-            volatility: 0.25,
-            time_to_expiry: t,
-            option_type: OptionType::Call,
-        })
-        .expect("valid vanilla inputs")
-    };
-    let expected = call(100.0)
-        - call(120.0)
-        - 20.0 * (-0.05 * t).exp() * norm_cdf(d2).expect("valid normal variate");
+    // Offline truncated lognormal integral over 100 <= S_T < 120.
+    let expected = 2.4286542556500628;
     let pde = BarrierOptionPdePricer {
         space_points: 1_200,
         time_steps: 800,

@@ -207,15 +207,63 @@ fn skipped(summary: &ConstraintSummary, reason: SkipReason) -> bool {
         && summary.max_violation.is_none()
 }
 
-/// The number of rows that bind over every constraint of a model.
-fn binding(model: &FittedModel) -> usize {
-    model
-        .get_diagnostics()
-        .constraints
-        .iter()
-        .flat_map(|summary| &summary.rows)
-        .filter(|row| row.binding)
-        .count()
+// Each row in orders.json is (x, high contribution, low contribution,
+// slack after the specified gap, binding). A constant side is folded into
+// the gap. Values come from independent NumPy active-set solutions of the
+// weighted normal equations on a SciPy natural spline basis. The Huber
+// reference uses the unconstrained weighted MAD after four reweightings.
+// Ties in the weighted median use binary64 sums in observation order.
+#[derive(serde::Deserialize)]
+struct ExpectedRow(f64, f64, f64, f64, bool);
+fn reference(name: &str) -> Vec<Vec<ExpectedRow>> {
+    let mut checks: BTreeMap<String, Vec<Vec<ExpectedRow>>> =
+        serde_json::from_str(include_str!("../data/checks/orders.json")).unwrap();
+    checks.remove(name).expect("an independent order fixture")
+}
+
+fn close(value: f64, expected: f64, tolerance: f64) {
+    assert!(
+        (value - expected).abs() <= tolerance,
+        "{value} vs {expected} with tolerance {tolerance}"
+    );
+}
+fn check_counts(model: &FittedModel, counts: [usize; 3]) {
+    let cohorts = &model.get_diagnostics().cohorts;
+    assert_eq!(cohorts.len(), 3);
+    for (cohort, count) in cohorts.iter().zip(counts) {
+        assert_eq!(cohort.outcome, Outcome::Converged {});
+        assert_eq!(cohort.binding_rows, Some(count));
+    }
+}
+
+fn check_rows(summary: &ConstraintSummary, reference: &[ExpectedRow], tolerance: f64) {
+    assert!(enforced(summary));
+    assert_eq!(summary.rows.len(), reference.len());
+    for (row, ExpectedRow(x, _, _, slack, binding)) in summary.rows.iter().zip(reference) {
+        close(row.high_x, *x, 1e-12);
+        close(row.low_x, *x, 1e-12);
+        close(row.slack, *slack, tolerance);
+        assert_eq!(row.binding, *binding, "x={x}, slack={}", row.slack);
+        assert!(row.multiplier >= 0.0);
+        if !binding {
+            assert_eq!(row.multiplier, 0.0);
+        }
+    }
+}
+
+fn check_order(
+    curve: &PublishedCurve,
+    summary: &ConstraintSummary,
+    reference: &[ExpectedRow],
+    high: (&str, Option<&str>),
+    low: (&str, Option<&str>),
+    tolerance: f64,
+) {
+    check_rows(summary, reference, tolerance);
+    for ExpectedRow(x, h, l, _, _) in reference {
+        close(served(curve, high.0, *x, high.1), *h, tolerance);
+        close(served(curve, low.0, *x, low.1), *l, tolerance);
+    }
 }
 
 fn predictions(model: &FittedModel, rows: &[Row]) -> Vec<u64> {
@@ -235,73 +283,41 @@ fn an_order_across_cohorts_holds_at_every_grid_point_of_the_served_curves() {
     let held = fitted(rated("joint", squared(), order.clone()), &rows);
     let (free_curve, curve) = (published(&free), published(&held));
 
-    // Without the order the base curve of BBB starts below that of A.
-    assert!(served(&free_curve, "BBB", 0.5, None) < served(&free_curve, "A", 0.5, None) - 1.0);
-
+    // Endpoint values of the free model, plus every constrained grid
+    // level and slack in the independent reference.
+    for (rating, short, long) in [
+        ("A", 122.5439034019094, 147.02857486697346),
+        ("BBB", 117.85635634410406, 146.69845512351662),
+    ] {
+        close(served(&free_curve, rating, 0.5, None), short, 1e-10);
+        close(served(&free_curve, rating, 12.0, None), long, 1e-10);
+    }
     let diagnostics = held.get_diagnostics();
     assert_eq!(diagnostics.constraints.len(), 2);
-    // Each pair with the union of its two ranges and the end of the shorter
-    // one, where that cohort's served curve turns flat.
-    let pairs = [
-        ("BBB", "A", (0.5, 12.0), 9.0),
-        ("BB", "BBB", (0.5, 9.0), 6.0),
-    ];
-    for (summary, (high, low, span, inner)) in diagnostics.constraints.iter().zip(pairs) {
-        assert!(enforced(summary));
+    let rows_by_pair = reference("order");
+    for (j, (high, low)) in [("BBB", "A"), ("BB", "BBB")].into_iter().enumerate() {
+        let summary = &diagnostics.constraints[j];
         assert_eq!(summary.comparison.name, "rating_order");
-        // The grid runs over the union of the two ranges, past the end of
-        // the shorter one, where that cohort is served flat.
-        let first = summary.rows.first().expect("rows");
-        let last = summary.rows.last().expect("rows");
-        assert_eq!((first.high_x, last.high_x), span);
-        for row in &summary.rows {
-            assert_eq!(row.high_x, row.low_x);
-            let direct =
-                served(&curve, high, row.high_x, None) - served(&curve, low, row.low_x, None);
-            assert!(
-                direct >= -FEASIBILITY,
-                "{high} over {low} at {}",
-                row.high_x
-            );
-            assert!(
-                (row.slack - direct).abs() < 1e-9,
-                "{} against {direct}",
-                row.slack
-            );
-            assert_eq!(row.binding, row.slack.abs() <= FEASIBILITY);
-            assert!(row.binding || row.multiplier == 0.0);
-            assert!(row.multiplier >= 0.0);
-        }
-        // Every knot inside the span is a grid point, though no step of
-        // 0.7 from 0.5 lands on one, and so is the end of the shorter range.
-        for point in KNOTS.iter().filter(|knot| **knot < span.1).chain([&inner]) {
-            assert!(summary.rows.iter().any(|row| row.high_x == *point));
-        }
+        check_order(
+            &curve,
+            summary,
+            &rows_by_pair[j],
+            (high, None),
+            (low, None),
+            FEASIBILITY,
+        );
     }
-
-    // BBB is held up to A at the short end, is clear of it in the middle,
-    // and is held up to it again past the end of its own range, where it
-    // is served flat and A goes on rising. BB never touches BBB.
-    let (lower, upper) = (&diagnostics.constraints[0], &diagnostics.constraints[1]);
-    assert!(lower.rows.first().expect("rows").binding);
-    assert!(lower.rows.iter().any(|row| !row.binding && row.slack > 0.5));
-    assert!(lower.rows.last().expect("rows").binding);
-    assert!(served(&free_curve, "BBB", 12.0, None) < served(&free_curve, "A", 12.0, None));
-    assert!(upper.rows.iter().all(|row| !row.binding));
-
-    // The count of binding rows is the problem's, on every cohort, and the
-    // degrees of freedom are the unconstrained formula's.
-    let count = binding(&held);
-    assert!(count > 0);
-    for (with, without) in diagnostics
-        .cohorts
-        .iter()
-        .zip(&free.get_diagnostics().cohorts)
-    {
-        assert_eq!(with.outcome, Outcome::Converged {});
-        assert_eq!(with.binding_rows, Some(count));
-        assert_eq!(without.binding_rows, Some(0));
-        assert_eq!(with.degrees_of_freedom, without.degrees_of_freedom);
+    check_counts(&held, [7; 3]);
+    check_counts(&free, [0; 3]);
+    for fit in [&held, &free] {
+        // Smoother traces use the unconstrained Hessian in both cases.
+        for (c, df) in fit.get_diagnostics().cohorts.iter().zip([
+            4.91940728196833,
+            4.911600367970399,
+            4.227930669299786,
+        ]) {
+            close(c.degrees_of_freedom.unwrap(), df, 1e-11);
+        }
     }
     assert!(free.get_diagnostics().constraints.is_empty());
 
@@ -312,7 +328,7 @@ fn an_order_across_cohorts_holds_at_every_grid_point_of_the_served_curves() {
 }
 
 #[test]
-fn the_reported_fine_grid_violation_matches_a_direct_evaluation() {
+fn the_reported_fine_grid_violation_matches_the_constrained_reference() {
     let rows = rows();
     // Two points: the order is held at each of them and fails before the
     // first, where no point of the grid looks.
@@ -329,22 +345,21 @@ fn the_reported_fine_grid_violation_matches_a_direct_evaluation() {
     assert!(enforced(summary));
     assert_eq!(summary.rows.len(), 2);
 
-    // The finer grid: the two points and the ends of the union of the two
-    // ranges, every interval in eight equal steps.
-    let nodes = [0.5, 3.0, 9.0, 12.0];
-    let mut direct = 0.0_f64;
-    for pair in nodes.windows(2) {
-        for step in 0..=8 {
-            let x = pair[0] + (pair[1] - pair[0]) * f64::from(step) / 8.0;
-            let difference = served(&curve, "BBB", x, None) - served(&curve, "A", x, None);
-            direct = direct.max(-difference);
-        }
-    }
-    let reported = summary.max_violation.expect("an enforced comparison");
-    assert!(direct > 1.0, "{direct}");
-    assert!(
-        (reported - direct).abs() < 1e-9,
-        "{reported} against {direct}"
+    // Independent evaluation at the two grid points, the union ends,
+    // and eight equal subdivisions of each intervening interval.
+    check_order(
+        &curve,
+        summary,
+        &reference("coarse")[0],
+        ("BBB", None),
+        ("A", None),
+        FEASIBILITY,
+    );
+    check_counts(&model, [1; 3]);
+    close(
+        summary.max_violation.unwrap(),
+        5.445032202473527,
+        FEASIBILITY,
     );
 
     // On a grid dense enough to hold the order everywhere it is zero to the
@@ -356,10 +371,17 @@ fn the_reported_fine_grid_violation_matches_a_direct_evaluation() {
         union(0.125)
     )]);
     let model = fitted(rated("joint", squared(), dense), &rows);
-    let reported = model.get_diagnostics().constraints[0]
-        .max_violation
-        .expect("an enforced comparison");
-    assert!(reported < 1e-3, "{reported}");
+    let summary = &model.get_diagnostics().constraints[0];
+    check_order(
+        &published(&model),
+        summary,
+        &reference("dense")[0],
+        ("BBB", None),
+        ("A", None),
+        FEASIBILITY,
+    );
+    check_counts(&model, [22; 3]);
+    close(summary.max_violation.unwrap(), 0.0, FEASIBILITY);
 }
 
 #[test]
@@ -386,28 +408,57 @@ fn an_average_template_and_a_like_for_like_template_differ_when_the_mixes_differ
     // Level for level the two ratings are in order already, so those
     // ladders change nothing; at each rating's own mix they are not, and
     // that ladder moves both curves.
-    assert_eq!(binding(&by_level), 0);
-    assert_eq!(binding(&by_mix), 0);
-    assert!(binding(&by_average) > 0);
+    check_counts(&by_level, [0; 3]);
+    check_counts(&by_mix, [0; 3]);
+    check_counts(&by_average, [7; 3]);
+    check_order(
+        &published(&by_average),
+        &by_average.get_diagnostics().constraints[0],
+        &reference("average")[0],
+        ("BBB", None),
+        ("A", None),
+        FEASIBILITY,
+    );
+    check_order(
+        &published(&by_level),
+        &by_level.get_diagnostics().constraints[0],
+        &reference("usd")[0],
+        ("BBB", Some("USD")),
+        ("A", Some("USD")),
+        FEASIBILITY,
+    );
+    check_rows(
+        &by_mix.get_diagnostics().constraints[0],
+        &reference("mixed")[0],
+        FEASIBILITY,
+    );
     assert_eq!(predictions(&by_level, &rows), predictions(&free, &rows));
     assert_eq!(predictions(&by_mix, &rows), predictions(&free, &rows));
     assert_ne!(predictions(&by_average, &rows), predictions(&free, &rows));
 
     let (moved, unmoved) = (published(&by_average), published(&by_level));
-    for cohort in across {
-        let shift = served(&moved, cohort, 0.75, None) - served(&unmoved, cohort, 0.75, None);
-        assert!(shift.abs() > 0.5, "{cohort} moved by {shift}");
+    for (rating, held, base, eur, usd) in [
+        (
+            "A",
+            121.4792553597109,
+            123.76230197527862,
+            126.3269440375719,
+            106.26536490905863,
+        ),
+        (
+            "BBB",
+            121.4792553597109,
+            119.26562330424362,
+            133.49727876220638,
+            113.64107228816161,
+        ),
+    ] {
+        close(served(&moved, rating, 0.75, None), held, FEASIBILITY);
+        close(served(&unmoved, rating, 0.75, None), base, FEASIBILITY);
+        let curve = published(&by_mix);
+        close(served(&curve, rating, 0.5, Some("EUR")), eur, FEASIBILITY);
+        close(served(&curve, rating, 0.5, Some("USD")), usd, FEASIBILITY);
     }
-
-    // The mix is read as declared: the slack of its first row is the
-    // difference of the two bases, each with half of both effects.
-    let summary = &by_mix.get_diagnostics().constraints[0];
-    let x = summary.rows[0].high_x;
-    let curve = published(&by_mix);
-    let mixed = |cohort: &str| {
-        0.5 * served(&curve, cohort, x, Some("EUR")) + 0.5 * served(&curve, cohort, x, Some("USD"))
-    };
-    assert!((summary.rows[0].slack - (mixed("BBB") - mixed("A"))).abs() < 1e-9);
 }
 
 #[test]
@@ -430,7 +481,9 @@ fn a_ladder_orders_the_levels_inside_each_cohort_and_the_cohorts_end_to_end() {
     ];
     let constraints = &model.get_diagnostics().constraints;
     assert_eq!(constraints.len(), expected.len());
-    for (summary, (high, low)) in constraints.iter().zip(expected) {
+    check_counts(&model, [4; 3]);
+    let references = reference("notches");
+    for (j, (summary, (high, low))) in constraints.iter().zip(expected).enumerate() {
         assert!(enforced(summary));
         let comparison = serde_json::to_value(&summary.comparison).expect("JSON");
         assert_eq!(comparison["name"], "notches");
@@ -438,12 +491,14 @@ fn a_ladder_orders_the_levels_inside_each_cohort_and_the_cohorts_end_to_end() {
         assert_eq!(comparison["gap"], 2.0);
         assert_eq!(comparison["high"], row(high.0, level(high.1)));
         assert_eq!(comparison["low"], row(low.0, level(low.1)));
-        for row in &summary.rows {
-            let direct = served(&curve, high.0, row.high_x, Some(high.1))
-                - served(&curve, low.0, row.low_x, Some(low.1));
-            assert!(direct >= 2.0 - FEASIBILITY, "{high:?} over {low:?}");
-            assert!((row.slack - (direct - 2.0)).abs() < 1e-9);
-        }
+        check_order(
+            &curve,
+            summary,
+            &references[j],
+            (high.0, Some(high.1)),
+            (low.0, Some(low.1)),
+            FEASIBILITY,
+        );
     }
     // The tightest level of the wider rating is held above the widest level
     // of the tighter one; inside a rating the levels are far apart already.
@@ -474,7 +529,17 @@ fn a_shared_term_cancels_when_both_sides_state_it_alike_and_binds_every_cohort_w
 
     // The same level of a shared term adds one number to both sides, so the
     // two ladders ask for the same thing and give the same fit to the bit.
-    assert!(binding(&by_average) > 0);
+    for model in [&by_average, &by_level] {
+        check_counts(model, [6; 3]);
+        check_order(
+            &published(model),
+            &model.get_diagnostics().constraints[0],
+            &reference("shared")[0],
+            ("BBB", None),
+            ("A", None),
+            FEASIBILITY,
+        );
+    }
     assert_ne!(predictions(&by_average, &rows), predictions(&free, &rows));
     assert_eq!(
         predictions(&by_level, &rows),
@@ -488,20 +553,49 @@ fn a_shared_term_cancels_when_both_sides_state_it_alike_and_binds_every_cohort_w
     // Two levels of the shared term compared inside one rating: the row
     // holds coefficients every rating reads, so the gap it forces shows in
     // all of them.
-    let spread = |curve: &PublishedCurve, cohort: &str| {
-        served(curve, cohort, 4.0, Some("EUR")) - served(curve, cohort, 4.0, Some("USD"))
-    };
     let wider = shared(json!([{
         "kind": "compare", "name": "eur_over_usd",
         "high": row("A", level("EUR")), "low": row("A", level("USD")),
         "grid": fixed(&[4.0]), "relation": "ge", "gap": 25.0
     }]));
     let (before, after) = (published(&free), published(&wider));
-    for cohort in RATINGS {
-        assert!((spread(&before, cohort) - 20.0).abs() < 1.0);
-        assert!((spread(&after, cohort) - 25.0).abs() < 1e-8, "{cohort}");
+    check_counts(&wider, [1; 3]);
+    check_order(
+        &after,
+        &wider.get_diagnostics().constraints[0],
+        &reference("wider")[0],
+        ("A", Some("EUR")),
+        ("A", Some("USD")),
+        FEASIBILITY,
+    );
+    for (cohort, uneur, unusd, eur, usd) in [
+        (
+            "A",
+            140.16822907339656,
+            120.18949868419291,
+            142.0972854616067,
+            117.09728546160672,
+        ),
+        (
+            "BBB",
+            150.53205567985904,
+            130.55332529065538,
+            154.10909036869742,
+            129.1090903686974,
+        ),
+        (
+            "BB",
+            232.64387529725045,
+            212.66514490804678,
+            235.02554436305786,
+            210.02554436305786,
+        ),
+    ] {
+        close(served(&before, cohort, 4., Some("EUR")), uneur, FEASIBILITY);
+        close(served(&before, cohort, 4., Some("USD")), unusd, FEASIBILITY);
+        close(served(&after, cohort, 4., Some("EUR")), eur, FEASIBILITY);
+        close(served(&after, cohort, 4., Some("USD")), usd, FEASIBILITY);
     }
-    assert!(wider.get_diagnostics().constraints[0].rows[0].binding);
 }
 
 /// Sixty rows on `[0.5, 10]` that start below zero, rise, dip below zero
@@ -562,65 +656,75 @@ fn a_curve_is_held_monotone_not_negative_and_pinned() {
 
     // Unheld, the curve is negative at the short end, falls into the dip
     // and ends well short of the pin.
-    assert!(at(&free, 0.5) < -1.0);
-    assert!(at(&free, 6.0) < at(&free, 4.5) - 1.0);
-    assert!(at(&free, 10.0) < 65.0);
+    for (x, expected) in [
+        (0.5, -9.560127110387405),
+        (4.5, 7.8394218000359945),
+        (6.0, 5.263744258769469),
+        (10.0, 61.17548802411697),
+    ] {
+        close(at(&free, x), expected, FEASIBILITY);
+    }
 
     let [rising, positive, pinned] = held.get_diagnostics().constraints.as_slice() else {
         panic!("three constraints")
     };
     assert!(enforced(rising) && enforced(positive) && enforced(pinned));
-    for row in &rising.rows {
-        assert!(row.low_x < row.high_x);
-        let direct = at(&held, row.high_x) - at(&held, row.low_x);
-        assert!(
-            direct >= -FEASIBILITY,
-            "falls from {} to {}",
-            row.low_x,
-            row.high_x
-        );
-        assert!((row.slack - direct).abs() < 1e-9);
+    // Independent weighted KKT solutions on the natural spline basis.
+    // Each point gives x, pinned monotone value, floor-only value and
+    // floor-only binding flag. Each pair gives both ends, slack and flag.
+    #[derive(serde::Deserialize)]
+    struct Ref {
+        points: Vec<(f64, f64, f64, bool)>,
+        pairs: Vec<(f64, f64, f64, bool)>,
     }
-    for row in &positive.rows {
-        let direct = at(&held, row.high_x);
-        assert!(direct >= -FEASIBILITY, "{direct} at {}", row.high_x);
-        assert!((row.slack - direct).abs() < 1e-9);
+    let reference: Ref =
+        serde_json::from_str(include_str!("../data/checks/monotone.json")).unwrap();
+    assert_eq!(rising.rows.len(), 38);
+    assert_eq!(positive.rows.len(), 39);
+    assert_eq!(rising.rows.len(), reference.pairs.len());
+    assert_eq!(positive.rows.len(), reference.points.len());
+    for (row, (low, high, slack, binding)) in rising.rows.iter().zip(reference.pairs) {
+        assert_eq!((row.low_x, row.high_x), (low, high));
+        close(row.slack, slack, FEASIBILITY);
+        assert_eq!(row.binding, binding);
+    }
+    for (row, &(x, level, _, _)) in positive.rows.iter().zip(&reference.points) {
+        assert_eq!(row.high_x, x);
+        close(at(&held, x), level, FEASIBILITY);
+        close(row.slack, level, FEASIBILITY);
+        assert!(!row.binding);
     }
     assert_eq!(pinned.rows.len(), 1);
-    assert!((at(&held, 10.0) - 70.0).abs() <= FEASIBILITY);
     assert!(pinned.rows[0].binding);
-    assert!(pinned.rows[0].multiplier != 0.0);
-    assert!(rising.rows.iter().any(|row| row.binding));
-    // Rising to the pin, the curve clears zero without being held to it.
-    assert!(positive.rows.iter().all(|row| !row.binding));
-
-    // A curve that does not fall on the grid falls nowhere on the finer
-    // one by more than a hair. The pin is an equality and is measured at
-    // its own point, where it is met, however far the curve is from 70
-    // elsewhere.
-    assert!(rising.max_violation.expect("enforced") < 1e-2);
-    assert!(positive.max_violation.expect("enforced") < 1e-2);
-    assert!(70.0 - at(&held, 0.5) > 50.0);
-    assert!(pinned.max_violation.expect("enforced") <= FEASIBILITY);
-
+    assert!(pinned.rows[0].multiplier != 0.);
+    close(pinned.rows[0].slack, 0., FEASIBILITY);
+    // Eight subdivisions per quarter-year interval. The minimum is at
+    // the first point, and the largest fall is on the interior grid.
+    close(
+        rising.max_violation.unwrap(),
+        0.0004060437711341791,
+        FEASIBILITY,
+    );
+    close(positive.max_violation.unwrap(), 0., FEASIBILITY);
+    close(pinned.max_violation.unwrap(), 0., FEASIBILITY);
     let summary = &held.get_diagnostics().cohorts[0];
-    assert_eq!(summary.binding_rows, Some(binding(&held)));
-    assert!(summary.min_curve_value.expect("converged") >= -FEASIBILITY);
+    assert_eq!(summary.binding_rows, Some(3));
+    close(
+        summary.min_curve_value.unwrap(),
+        1.346978908117916,
+        FEASIBILITY,
+    );
 
-    // Held to zero alone, the curve rests on it at the short end and
-    // clears it further out.
     let floor = json!([compare("not_negative", all, constant(0.0), union(0.25))]);
     let held = fit(&spec(pooled_under(squared(), floor)), &data).expect("fit");
     let positive = &held.get_diagnostics().constraints[0];
-    assert!(positive.rows[0].binding);
-    assert!(
-        positive
-            .rows
-            .iter()
-            .any(|row| !row.binding && row.slack > 5.0)
-    );
-    for row in &positive.rows {
-        assert!(at(&held, row.high_x) >= -FEASIBILITY);
+    assert_eq!(held.get_diagnostics().cohorts[0].binding_rows, Some(1));
+    assert_eq!(positive.rows.len(), reference.points.len());
+    for (row, (x, _, level, binding)) in positive.rows.iter().zip(reference.points) {
+        assert_eq!(row.high_x, x);
+        close(at(&held, x), level, FEASIBILITY);
+        close(row.slack, level, FEASIBILITY);
+        assert_eq!(row.binding, binding);
     }
 }
 
@@ -663,41 +767,38 @@ fn a_robust_fit_under_binding_constraints_converges_inside_the_budget() {
     let held = fitted(rated("joint", huber(), order), &rows);
     let curve = published(&held);
 
-    assert!(binding(&held) > 0);
-    for (with, without) in held
-        .get_diagnostics()
-        .cohorts
-        .iter()
-        .zip(&free.get_diagnostics().cohorts)
-    {
-        assert_eq!(with.outcome, Outcome::Converged {});
-        assert_eq!(without.outcome, Outcome::Converged {});
-        // The scale and the threshold are the ones the fit without the
-        // constraints froze, and its solves are counted with the rest.
-        assert_eq!(
-            (with.scale, with.threshold),
-            (without.scale, without.threshold)
-        );
-        assert!(with.scale.is_some());
+    check_counts(&held, [7; 3]);
+    check_counts(&free, [0; 3]);
+    let expected = [
+        (0.18749226156958348, 0.5),
+        (2.2140194303717036, 2.9778561338499414),
+        (0.2701130544445977, 0.5),
+    ];
+    for (i, with) in held.get_diagnostics().cohorts.iter().enumerate() {
+        let without = &free.get_diagnostics().cohorts[i];
+        for c in [with, without] {
+            close(c.scale.unwrap(), expected[i].0, 1e-10);
+            close(c.threshold.unwrap(), expected[i].1, 1e-10);
+        }
         assert!(with.iterations > without.iterations);
         assert!(with.iterations < 200);
-        assert_eq!(with.binding_rows, Some(binding(&held)));
     }
-    for summary in &held.get_diagnostics().constraints {
-        assert!(enforced(summary));
-        let comparison = serde_json::to_value(&summary.comparison).expect("JSON");
-        let (high, low) = (
-            comparison["high"]["cohort"].as_str().expect("a cohort"),
-            comparison["low"]["cohort"].as_str().expect("a cohort"),
+    // Huber convergence is relative to coefficients near 250 bp.
+    // Allow four final IRLS steps, keeping feasibility at 1e-9 bp.
+    let checks = reference("robust");
+    let summaries = &held.get_diagnostics().constraints;
+    assert_eq!(summaries.len(), 2);
+    for (i, (high, low)) in [("BBB", "A"), ("BB", "BBB")].into_iter().enumerate() {
+        check_order(
+            &curve,
+            &summaries[i],
+            &checks[i],
+            (high, None),
+            (low, None),
+            1e-6,
         );
-        for row in &summary.rows {
-            let direct =
-                served(&curve, high, row.high_x, None) - served(&curve, low, row.low_x, None);
-            assert!(
-                direct >= -FEASIBILITY,
-                "{high} over {low} at {}",
-                row.high_x
-            );
+        for row in &summaries[i].rows {
+            assert!(row.slack >= -FEASIBILITY);
         }
     }
 }
@@ -725,21 +826,22 @@ fn independent_cohorts_are_each_held_to_their_own_constraints() {
         panic!("two constraints")
     };
     assert!(enforced(capped) && enforced(positive));
-    let bound: usize = capped.rows.iter().filter(|row| row.binding).count();
-    assert!(bound > 0);
-    for row in &capped.rows {
-        assert!(served(&curve, "A", row.low_x, None) <= 130.0 + FEASIBILITY);
+    let cap = reference("cap");
+    let floor = reference("positive");
+    check_rows(capped, &cap[0], FEASIBILITY);
+    check_rows(positive, &floor[0], FEASIBILITY);
+    for ExpectedRow(x, _, value, _, _) in &cap[0] {
+        close(served(&curve, "A", *x, None), *value, FEASIBILITY);
     }
-    assert!(served(&published(&free), "A", 12.0, None) > 135.0);
-
-    // Each cohort counts the rows of its own problem, and a cohort no
-    // binding row belongs to is the fit it was.
-    let counts: Vec<Option<usize>> = diagnostics
-        .cohorts
-        .iter()
-        .map(|cohort| cohort.binding_rows)
-        .collect();
-    assert_eq!(counts, [Some(bound), Some(0), Some(0)]);
+    for ExpectedRow(x, value, _, _, _) in &floor[0] {
+        close(served(&curve, "BB", *x, None), *value, FEASIBILITY);
+    }
+    close(
+        served(&published(&free), "A", 12., None),
+        147.02857486697346,
+        FEASIBILITY,
+    );
+    check_counts(&held, [3, 0, 0]);
     let cohort = |rows: &[Row], rating: &str| -> Vec<Row> {
         rows.iter().filter(|row| row.0 == rating).copied().collect()
     };
@@ -1007,11 +1109,12 @@ fn an_equality_on_a_grid_denser_than_the_spline_is_held_when_a_curve_meets_it() 
     // grid point back. A constant curve meets either, and a grid with more
     // points than the spline has coefficients repeats it many times over.
     let cases = [
-        ("same", constant(10.0)),
-        ("consecutive", row("ALL", json!([]))),
+        ("same", constant(10.0), 10.0),
+        // With unit weights the least-squares constant is the sample mean.
+        ("consecutive", row("ALL", json!([])), 19.909943829964018),
     ];
     for step in [2.0, 0.5, 0.05, 0.01] {
-        for (pairing, low) in &cases {
+        for (pairing, low, level) in &cases {
             let held = json!({
                 "kind": "compare", "name": "held",
                 "high": row("ALL", json!([])), "low": low,
@@ -1034,7 +1137,7 @@ fn an_equality_on_a_grid_denser_than_the_spline_is_held_when_a_curve_meets_it() 
                 "{pairing} at step {step}"
             );
             let values = model.predict(&queries).expect("predictions");
-            let level = if *pairing == "same" { 10.0 } else { values[0] };
+            assert_eq!(values.len(), 7);
             for value in &values {
                 assert!(
                     (value - level).abs() <= 1e-7,
@@ -1156,21 +1259,18 @@ fn an_equality_is_measured_at_its_own_points() {
     .expect("a fit");
     let summary = &model.get_diagnostics().constraints[0];
     assert!(enforced(summary));
-    let worst = summary
-        .rows
-        .iter()
-        .fold(0.0_f64, |held, row| held.max(row.slack.abs()));
-    let reported = summary.max_violation.expect("a violation");
-    assert!(reported <= FEASIBILITY, "{reported}");
-    assert!(
-        (reported - worst).abs() <= 1e-12,
-        "{reported} against {worst}"
-    );
+    assert_eq!(summary.rows.len(), 2);
+    for (row, x) in summary.rows.iter().zip([2., 8.]) {
+        assert_eq!(row.high_x, x);
+        assert!(row.binding);
+        close(row.slack, 0., FEASIBILITY);
+    }
+    close(summary.max_violation.unwrap(), 0., FEASIBILITY);
     let at = model
         .predict(&table(vec![floats("x", &[2.0, 5.0, 8.0])]))
         .expect("predictions");
     assert!((at[0] - 12.0).abs() <= FEASIBILITY && (at[2] - 12.0).abs() <= FEASIBILITY);
-    assert!((at[1] - 12.0).abs() > 1.0, "{}", at[1]);
+    close(at[1], 8.947308304205665, FEASIBILITY);
 }
 
 #[test]
@@ -1224,12 +1324,12 @@ fn a_constrained_fit_publishes_and_reloads() {
     let held = fitted(rated("joint", squared(), order), &rows);
     let curve = published(&held);
     curve.validate().expect("a valid curve");
-    let count = binding(&held);
+    check_counts(&held, [7; 3]);
     assert!(
         curve
             .cohorts
             .iter()
-            .all(|cohort| cohort.summary.binding_rows == Some(count))
+            .all(|cohort| cohort.summary.binding_rows == Some(7))
     );
     // The spec the curve carries states the constraints it was fitted
     // under.

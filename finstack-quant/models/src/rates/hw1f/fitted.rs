@@ -251,7 +251,7 @@ impl FittedHullWhiteStep {
 }
 
 #[cfg(test)]
-pub(super) fn test_model(kappa: f64, sigma: f64, rate: f64) -> FittedHullWhite {
+pub(super) fn test_model(kappa: f64, sigma: f64, df_10y: f64) -> FittedHullWhite {
     use finstack_quant_core::dates::DayCount;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
@@ -261,7 +261,7 @@ pub(super) fn test_model(kappa: f64, sigma: f64, rate: f64) -> FittedHullWhite {
         .day_count(DayCount::Act365F)
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Extend)
-        .knots([(0.0, 1.0), (10.0, (-10.0 * rate).exp())])
+        .knots([(0.0, 1.0), (10.0, df_10y)])
         .build()
         .expect("flat curve");
     FittedHullWhite::new(
@@ -278,15 +278,18 @@ mod tests {
 
     #[test]
     fn ho_lee_five_year_bank_and_state_have_the_exact_joint_law() {
-        let model = test_model(0.0, 0.02, 0.03);
+        let model = test_model(0.0, 0.02, 0.7408182206817179);
         let step = model
             .prepare_grid(&TimeGrid::uniform(5.0, 1).unwrap())
             .unwrap()[0];
-        let q = step.root.integral_state.powi(2) + step.root.integral_independent.powi(2);
-        assert!((q - 0.02_f64.powi(2) * 125.0 / 3.0).abs() < 1e-14);
-        assert!((step.root.state * step.root.integral_state - 0.005).abs() < 1e-14);
-        assert!(((-step.integral_shift + q / 2.0).exp() - 0.8607079764250578).abs() < 1e-13);
-        assert!(step.root.integral_independent > 0.0);
+        // Offline Cholesky of the endpoint and integral covariance,
+        // integrating the Ho-Lee kernels over five years. Check the raw
+        // loadings and log bank shift to binary64 precision.
+        assert!((step.root.state - 0.0447213595499958).abs() < 1e-14);
+        assert!((step.root.integral_state - 0.11180339887498945).abs() < 1e-14);
+        assert!((step.root.integral_independent - 0.0645497224367905).abs() < 1e-14);
+        assert!((step.integral_shift - 0.15833333333333333).abs() < 1e-14);
+        assert!((step.endpoint_shift - 0.035).abs() < 1e-14);
     }
 
     #[test]
@@ -307,7 +310,10 @@ mod tests {
             .unwrap()
             .condition(time::macros::date!(2025 - 01 - 13))
             .unwrap();
-        let expected = curve.df_between_dates(origin, end).unwrap();
+        // Eleven Brazilian business days between these dates, independently
+        // discounted on the 90% one-year log-linear curve.
+        let df = curve.df_between_dates(origin, end).unwrap();
+        assert!((df - 0.9954114894008931).abs() < 1e-14);
         let fitted = FittedHullWhite::new(
             HullWhiteParams::constant(0.03, 0.0).unwrap(),
             Arc::new(curve),
@@ -316,7 +322,9 @@ mod tests {
         .unwrap();
         let grid = TimeGrid::uniform(crate::rates::clock::model_time(origin, end), 1).unwrap();
         let step = fitted.prepare_grid(&grid).unwrap()[0];
-        assert!(((-step.advance(0.0, 1.0, 1.0).unwrap().1).exp() - expected).abs() < 1e-14);
+        let (state, log_bank) = step.advance(0.0, 1.0, 1.0).unwrap();
+        assert_eq!(state, 0.0);
+        assert!((log_bank - 0.004599070127920988).abs() < 1e-14);
     }
 
     #[test]
@@ -331,9 +339,9 @@ mod tests {
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .knots([
                 (0.0, 1.0),
-                (0.25, (-0.0075_f64).exp()),
-                (0.75, (-0.0325_f64).exp()),
-                (1.0, (-0.04_f64).exp()),
+                (0.25, 0.9925280548191384),
+                (0.75, 0.968022449831306),
+                (1.0, 0.9607894391523232),
             ])
             .build()
             .unwrap();
@@ -346,12 +354,18 @@ mod tests {
         let split = model
             .prepare_grid(&TimeGrid::from_times(vec![0.0, 0.3, 0.8, 1.0]).unwrap())
             .unwrap();
-        let q = whole.root.integral_state.powi(2) + whole.root.integral_independent.powi(2);
-        assert!(((-whole.integral_shift + 0.5 * q).exp() - 0.9607894391523232).abs() < 1e-13);
-        assert!(
-            (whole.integral_shift - split.iter().map(|s| s.integral_shift).sum::<f64>()).abs()
-                < 1e-13
-        );
-        assert!((whole.endpoint_shift - split[2].endpoint_shift).abs() < 1e-13);
+        // Integrate the Gaussian state and area kernels separately on
+        // each volatility segment, using 32-point Gauss-Legendre quadrature.
+        // The endpoint is an annual decimal rate and the integral is in
+        // log-bank units. Allow 1e-13 for curve interpolation and rounding.
+        for (step, area, endpoint) in [
+            (whole, 0.04003025789410373, 0.03010158667616809),
+            (split[0], 0.010000435126379048, 0.050004302714677845),
+            (split[1], 0.02401328185487679, 0.030063222219857987),
+            (split[2], 0.006016540912847893, 0.03010158667616809),
+        ] {
+            assert!((step.integral_shift - area).abs() < 1e-13);
+            assert!((step.endpoint_shift - endpoint).abs() < 1e-13);
+        }
     }
 }

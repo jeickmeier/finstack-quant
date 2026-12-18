@@ -683,12 +683,12 @@ mod tests {
     use crate::solver::traits::BootstrapTarget;
 
     #[derive(Debug, Clone)]
-    struct DummyTarget;
+    struct IdentityTarget;
 
     #[derive(Debug, Clone, PartialEq)]
     struct DummyCurve(Vec<(f64, f64)>);
 
-    impl BootstrapTarget for DummyTarget {
+    impl BootstrapTarget for IdentityTarget {
         type Quote = (f64, f64);
         type Curve = DummyCurve;
 
@@ -710,22 +710,22 @@ mod tests {
                 .iter()
                 .find(|(t, _)| (*t - quote.0).abs() < 1e-12)
                 .map(|(_, v)| *v)
-                .unwrap_or(0.0);
+                .ok_or(finstack_quant_core::InputError::TooFewPoints)?;
             Ok(current - quote.1)
         }
 
         fn initial_guess(
             &self,
-            quote: &Self::Quote,
+            _quote: &Self::Quote,
             _previous_knots: &[(f64, f64)],
         ) -> Result<f64> {
-            Ok(quote.1)
+            Ok(0.05)
         }
     }
 
     #[test]
     fn bootstrap_is_order_invariant() -> Result<()> {
-        let target = DummyTarget;
+        let target = IdentityTarget;
         let quotes = vec![(0.5, 0.01), (1.0, 0.015), (2.0, 0.02)];
         let mut shuffled = quotes.clone();
         shuffled.reverse();
@@ -746,6 +746,13 @@ mod tests {
             config.solver.tolerance(),
         )?;
 
+        // The identity objective has each quote itself as its unique root.
+        // Start away from those roots and check both magnitude and ordering.
+        assert_eq!(curve_a.0.len(), quotes.len());
+        for (&(time, value), &(t, expected)) in curve_a.0.iter().zip(&quotes) {
+            assert_eq!(time, t);
+            assert!((value - expected).abs() <= config.solver.tolerance());
+        }
         assert_eq!(curve_a, curve_b);
         Ok(())
     }

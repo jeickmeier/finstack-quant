@@ -377,12 +377,7 @@ fn test_tranche_structure_validates_reaches_100() {
 
 #[test]
 fn test_tranche_structure_senior_to() {
-    // Arrange
-    let equity = create_tranche("EQUITY", 0.0, 10.0, TrancheSeniority::Equity);
-    let mezz = create_tranche("MEZZ", 10.0, 15.0, TrancheSeniority::Mezzanine);
-    let senior = create_tranche("SENIOR", 15.0, 100.0, TrancheSeniority::Senior);
-
-    let structure = TrancheStructure::new(vec![equity, mezz, senior]).unwrap();
+    let structure = three_tranche_structure();
 
     // Act
     let senior_to_mezz = structure.senior_to("MEZZ");
@@ -394,19 +389,7 @@ fn test_tranche_structure_senior_to() {
 
 #[test]
 fn test_tranche_structure_senior_balance() {
-    // Arrange
-    let equity = create_tranche("EQUITY", 0.0, 10.0, TrancheSeniority::Equity);
-    let mezz =
-        create_tranche_with_balance("MEZZ", 10.0, 15.0, TrancheSeniority::Mezzanine, 5_000_000.0);
-    let senior = create_tranche_with_balance(
-        "SENIOR",
-        15.0,
-        100.0,
-        TrancheSeniority::Senior,
-        85_000_000.0,
-    );
-
-    let structure = TrancheStructure::new(vec![equity, mezz, senior]).unwrap();
+    let structure = three_tranche_structure();
 
     // Act
     let senior_bal = structure.senior_balance("MEZZ");
@@ -443,19 +426,19 @@ fn test_coverage_trigger_is_cured() {
     assert!(trigger.is_cured(1.30)); // Above cure level
 }
 
-fn create_tranche(id: &str, attach: f64, detach: f64, seniority: TrancheSeniority) -> Tranche {
-    // Balance proportional to declared thickness (1% = $1M) so structures
-    // built from these tranches satisfy the thickness/balance reconciliation.
-    Tranche::new(
-        id,
-        attach,
-        detach,
-        seniority,
-        Money::new((detach - attach) * 1_000_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.05 },
-        maturity_date(),
-    )
-    .unwrap()
+fn three_tranche_structure() -> TrancheStructure {
+    TrancheStructure::new(vec![
+        create_tranche_with_balance("EQUITY", 0.0, 10.0, TrancheSeniority::Equity, 10_000_000.0),
+        create_tranche_with_balance("MEZZ", 10.0, 15.0, TrancheSeniority::Mezzanine, 5_000_000.0),
+        create_tranche_with_balance(
+            "SENIOR",
+            15.0,
+            100.0,
+            TrancheSeniority::Senior,
+            85_000_000.0,
+        ),
+    ])
+    .expect("USD 100m capital structure")
 }
 
 fn create_tranche_with_balance(

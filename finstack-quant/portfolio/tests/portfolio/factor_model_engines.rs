@@ -6,7 +6,6 @@ use finstack_quant_core::dates::{DayCount, VolatilityClock};
 use finstack_quant_core::market_data::bumps::BumpUnits;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
 use finstack_quant_core::types::CurveId;
@@ -53,19 +52,7 @@ fn create_test_bond() -> Result<Bond> {
 }
 
 fn create_test_market(base_date: Date) -> Result<MarketContext> {
-    let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(base_date)
-        .interp(InterpStyle::MonotoneConvex)
-        .knots([
-            (0.0, 1.0),
-            (1.0, 0.98),
-            (2.0, 0.96),
-            (5.0, 0.88),
-            (10.0, 0.70),
-        ])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()?;
+    let curve = DiscountCurve::flat("USD-OIS", base_date, 0.04, DayCount::Act365F)?;
 
     Ok(MarketContext::new()
         .insert(curve)
@@ -84,8 +71,19 @@ fn rates_factor() -> FactorDefinition {
     }
 }
 
-fn dv01_tolerance(expected: f64) -> f64 {
-    expected.abs().max(1.0) * 1e-4
+// Independent QuantLib USNY adjusted semiannual cashflows discounted
+// continuously ACT/365F at 4% USD and 3% EUR. USD per 1bp and USD per
+// 1% relative EUR/USD move at spot 1.10. Allow cancellation at 1e-8.
+fn check_grid(
+    profile: &finstack_quant_portfolio::sensitivity::FactorPnlProfile,
+    expected: [f64; 5],
+) {
+    assert_eq!(profile.shifts, [-2., -1., 0., 1., 2.]);
+    assert_eq!(profile.position_pnls.len(), 5);
+    for (row, target) in profile.position_pnls.iter().zip(expected) {
+        assert_eq!(row.len(), 1);
+        assert!((row[0] - target).abs() < 1e-8, "{row:?} vs {target}");
+    }
 }
 
 #[test]
@@ -100,7 +98,11 @@ fn delta_based_engine_matches_bond_dv01_metric() -> Result<()> {
         &[MetricId::Dv01],
         finstack_quant_valuations::instruments::PricingOptions::default(),
     )?;
-    let expected_dv01 = metric_result.measures[MetricId::Dv01.as_str()];
+    assert!(
+        (metric_result.measures[MetricId::Dv01.as_str()] + 469.39863573917).abs() < 1e-8,
+        "{:?}",
+        metric_result.measures
+    );
 
     let positions = vec![("bond-pos".to_string(), &bond as &dyn Instrument, 1.0)];
     let factors = vec![rates_factor()];
@@ -114,10 +116,8 @@ fn delta_based_engine_matches_bond_dv01_metric() -> Result<()> {
 
     let actual_dv01 = matrix.delta(0, 0).expect("in range");
     assert!(
-        (actual_dv01 - expected_dv01).abs() < dv01_tolerance(expected_dv01),
-        "delta engine DV01 {} should match bond metric {}",
-        actual_dv01,
-        expected_dv01
+        (actual_dv01 + 469.39863573917).abs() < 1e-8,
+        "{actual_dv01}"
     );
     Ok(())
 }
@@ -134,7 +134,7 @@ fn full_repricing_engine_matches_bond_dv01_metric() -> Result<()> {
         &[MetricId::Dv01],
         finstack_quant_valuations::instruments::PricingOptions::default(),
     )?;
-    let expected_dv01 = metric_result.measures[MetricId::Dv01.as_str()];
+    assert!((metric_result.measures[MetricId::Dv01.as_str()] + 469.39863573917).abs() < 1e-8);
 
     let positions = vec![("bond-pos".to_string(), &bond as &dyn Instrument, 1.0)];
     let factors = vec![rates_factor()];
@@ -146,12 +146,15 @@ fn full_repricing_engine_matches_bond_dv01_metric() -> Result<()> {
         Currency::USD,
     )?;
 
-    let actual_dv01 = (profiles[0].position_pnls[3][0] - profiles[0].position_pnls[1][0]) / 2.0;
-    assert!(
-        (actual_dv01 - expected_dv01).abs() < dv01_tolerance(expected_dv01),
-        "full repricing DV01 {} should match bond metric {}",
-        actual_dv01,
-        expected_dv01
+    check_grid(
+        &profiles[0],
+        [
+            939.24835960381,
+            469.511380134965,
+            0.0,
+            -469.285891343374,
+            -938.34640438261,
+        ],
     );
     Ok(())
 }
@@ -170,22 +173,8 @@ fn create_eur_bond() -> Result<Bond> {
         "EUR-OIS",
     )
 }
-
 fn create_two_currency_market(base_date: Date) -> Result<MarketContext> {
-    let eur_curve = DiscountCurve::builder("EUR-OIS")
-        .base_date(base_date)
-        .interp(InterpStyle::MonotoneConvex)
-        .knots([
-            (0.0, 1.0),
-            (1.0, 0.99),
-            (2.0, 0.97),
-            (5.0, 0.90),
-            (10.0, 0.75),
-        ])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()?;
-
+    let eur_curve = DiscountCurve::flat("EUR-OIS", base_date, 0.03, DayCount::Act365F)?;
     create_test_market(base_date)?.insert(eur_curve)
 }
 
@@ -230,15 +219,10 @@ fn delta_based_engine_eur_in_usd_book_has_nonzero_fx_factor() -> Result<()> {
     )?;
 
     assert!(
-        matrix.delta(0, 0).expect("in range").abs() > 1e-8,
-        "EUR translation through bumped USD spot must be a non-zero FX factor"
+        (matrix.delta(0, 0).unwrap() - 22989.2475067966).abs() < 1e-8,
+        "{matrix:?}"
     );
-    assert!(
-        (matrix.delta(0, 0).expect("in range") - 2.0 * one_lot.delta(0, 0).expect("in range"))
-            .abs()
-            < 1e-8,
-        "engine weight must scale the FX-factor column"
-    );
+    assert!((one_lot.delta(0, 0).unwrap() - 11494.6237533983).abs() < 1e-8);
     Ok(())
 }
 
@@ -258,9 +242,15 @@ fn full_repricing_engine_eur_in_usd_book_has_nonzero_fx_factor() -> Result<()> {
         Currency::USD,
     )?;
 
-    assert!(
-        ((profiles[0].position_pnls[3][0] - profiles[0].position_pnls[1][0]) / 2.0).abs() > 1e-8,
-        "full reprice must convert grid PVs through bumped spot FX"
+    check_grid(
+        &profiles[0],
+        [
+            -22989.2475067966,
+            -11494.6237533983,
+            0.,
+            11494.6237533983,
+            22989.2475067966,
+        ],
     );
     Ok(())
 }
@@ -330,15 +320,8 @@ fn portfolio_wrap_uses_scale_factor_weight_for_eur_fx_factor() -> Result<()> {
 
     let two = model.compute_sensitivities(&two_lot_book, &market, as_of)?;
     let one = model.compute_sensitivities(&one_lot_book, &market, as_of)?;
-    assert!(
-        two.delta(0, 0).expect("in range").abs() > 1e-8,
-        "EUR instrument in a USD book must have a non-zero FX-factor column"
-    );
-    assert!(
-        (two.delta(0, 0).expect("in range") - 2.0 * one.delta(0, 0).expect("in range")).abs()
-            < 1e-8,
-        "Portfolio wrap weight must be scale_factor()"
-    );
+    assert!((two.delta(0, 0).unwrap() - 22989.2475067966).abs() < 1e-8);
+    assert!((one.delta(0, 0).unwrap() - 11494.6237533983).abs() < 1e-8);
 
     let stressed = model.factor_stress(
         &two_lot_book,
@@ -346,10 +329,7 @@ fn portfolio_wrap_uses_scale_factor_weight_for_eur_fx_factor() -> Result<()> {
         as_of,
         &[(FactorId::new("eur-usd"), 1.0)],
     )?;
-    assert!(
-        stressed.pnl.total_pnl.abs() > 1e-8,
-        "FX factor stress must convert through the bumped spot matrix"
-    );
+    assert!((stressed.pnl.total_pnl - 22989.2475067966).abs() < 1e-8);
     Ok(())
 }
 
@@ -362,19 +342,13 @@ const VOL_LEVEL: f64 = 0.20;
 const VOL_RATE: f64 = 0.03;
 const VOL_DIV: f64 = 0.01;
 
-fn equity_vol_market(as_of: Date) -> Result<MarketContext> {
+pub(super) fn equity_vol_market(as_of: Date) -> Result<MarketContext> {
     use finstack_quant_core::market_data::scalars::MarketScalar;
     use finstack_quant_core::market_data::surfaces::{
         VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
     };
 
-    let discount = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .knots([(0.0, 1.0), (5.0, (-VOL_RATE * 5.0).exp())])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()?;
+    let discount = DiscountCurve::flat("USD-OIS", as_of, VOL_RATE, DayCount::Act365F)?;
     let strikes = [80.0, 90.0, 100.0, 110.0, 120.0];
     let expiries = [0.25, 0.5, 1.0, 2.0];
     let mut surface = VolSurface::builder("EQUITY-VOL")
@@ -429,7 +403,6 @@ fn equity_vol_factor() -> FactorDefinition {
 #[test]
 fn vol_factor_delta_matches_equity_option_vega() -> Result<()> {
     use finstack_quant_core::dates::DayCount;
-    use finstack_quant_core::math::special_functions::norm_pdf;
     use finstack_quant_models::types::{ExerciseStyle, OptionType};
     use finstack_quant_valuations::instruments::SettlementType;
     use finstack_quant_valuations::instruments::equity::equity_option::EquityOption;
@@ -463,15 +436,9 @@ fn vol_factor_delta_matches_equity_option_vega() -> Result<()> {
     )?;
     let vega = metric.measures[MetricId::Vega.as_str()];
 
-    let t = (expiry - as_of).whole_days() as f64 / 365.0;
-    let d1 = ((VOL_SPOT / 100.0).ln() + (VOL_RATE - VOL_DIV + 0.5 * VOL_LEVEL * VOL_LEVEL) * t)
-        / (VOL_LEVEL * t.sqrt());
-    let bs_vega_per_point = 100.0
-        * VOL_SPOT
-        * (-VOL_DIV * t).exp()
-        * norm_pdf(d1).expect("valid normal variate")
-        * t.sqrt()
-        * 0.01;
+    // Black-Scholes, 181/365 years, S=K=100, r=3%, q=1%, sigma=20%.
+    // Independent normal CDF worksheet for 100 options, USD per vol point.
+    assert!((vega - 27.67846791755).abs() < 1e-6, "{vega}");
 
     let positions = vec![("opt-pos".to_string(), &option as &dyn Instrument, 1.0)];
     let factors = vec![equity_vol_factor()];
@@ -485,22 +452,17 @@ fn vol_factor_delta_matches_equity_option_vega() -> Result<()> {
     let repricing_profiles = FullRepricingEngine::new(BumpSizeConfig::default(), 5)?
         .compute_pnl_profiles(&positions, &factors, &market, as_of, Currency::USD)?;
 
-    for (label, actual) in [
-        ("delta engine", delta_matrix.delta(0, 0).expect("in range")),
-        (
-            "full repricing",
-            (repricing_profiles[0].position_pnls[3][0] - repricing_profiles[0].position_pnls[1][0])
-                / 2.0,
-        ),
-    ] {
-        for (reference_label, reference) in [("Vega metric", vega), ("BS vega", bs_vega_per_point)]
-        {
-            assert!(
-                (actual - reference).abs() <= 1e-3 * reference.abs(),
-                "{label} vol-factor delta {actual} should match {reference_label} {reference}"
-            );
-        }
-    }
+    assert!((delta_matrix.delta(0, 0).unwrap() - 27.67823872778).abs() < 1e-8);
+    check_grid(
+        &repricing_profiles[0],
+        [
+            -55.35495332314,
+            -27.67823012799,
+            0.,
+            27.67824732757,
+            55.35523058717,
+        ],
+    );
     Ok(())
 }
 
@@ -509,11 +471,11 @@ fn vol_factor_delta_matches_equity_option_vega() -> Result<()> {
 /// equity option declares it `native_money`; an undeclared factor-qualified
 /// Greek would be left out of totals.
 ///
-/// Hand value: positions of 3 and −1 options net to 2 options, so each bucket
-/// total is 2 × the option's own per-unit bucket × USD→EUR 0.92.
+/// An independent Black-Scholes worksheet applies ±1 vol point to each
+/// source node. Strike 100 lies on a grid point. Linear volatility at 181/365
+/// uses both the 0.25y and 0.5y rows. Net two options, USD/EUR 0.92.
 #[test]
 fn bucketed_vega_totals_are_fx_converted_money() -> Result<()> {
-    use crate::common::StaticFx;
     use finstack_quant_models::types::{ExerciseStyle, OptionType};
     use finstack_quant_portfolio::valuation::{PortfolioValuationOptions, RequestedMetrics};
     use finstack_quant_valuations::instruments::SettlementType;
@@ -537,8 +499,9 @@ fn bucketed_vega_totals_are_fx_converted_money() -> Result<()> {
         .div_yield_id_opt(Some("EQUITY-DIVYIELD".into()))
         .attributes(Default::default())
         .build()?;
-    let market =
-        equity_vol_market(as_of)?.insert_fx(FxMatrix::new(Arc::new(StaticFx { rate: 0.92 }), None));
+    let provider = Arc::new(SimpleFxProvider::new());
+    provider.set_quotes(&[(Currency::USD, Currency::EUR, 0.92)])?;
+    let market = equity_vol_market(as_of)?.insert_fx(FxMatrix::new(provider, None));
     let per_unit = option
         .price_with_metrics(
             &market,
@@ -552,7 +515,7 @@ fn bucketed_vega_totals_are_fx_converted_money() -> Result<()> {
         .filter(|(key, _)| key.decode_components(&MetricId::BucketedVega).is_some())
         .map(|(key, value)| (key.clone(), *value))
         .collect();
-    assert!(buckets.iter().any(|(_, value)| value.abs() > 1e-6));
+    assert_eq!(buckets.len(), 20);
 
     let option: Arc<dyn Instrument> = Arc::new(option);
     let portfolio = Portfolio::builder("VEGA-BOOK")
@@ -585,15 +548,28 @@ fn bucketed_vega_totals_are_fx_converted_money() -> Result<()> {
         },
     )?;
     let metrics = finstack_quant_portfolio::metrics::aggregate_metrics(&valuation)?;
-    for (key, unit) in buckets {
-        let expected = 2.0 * unit * 0.92;
-        let total = metrics
-            .get_total(key.as_str())
-            .unwrap_or_else(|| panic!("{key} has no portfolio total"));
-        assert!(
-            (total - expected).abs() <= 1e-9 * expected.abs().max(1.0),
-            "{key}: total {total}, expected {expected}"
-        );
+    // Every other node has zero interpolation weight.
+    for (expiry, usd, eur) in [
+        ("0.25y", 0.0045498851264156315, 0.008371788632604762),
+        ("0.5y", 0.2722326134501145, 0.5009080087482107),
+        ("1y", 0., 0.),
+        ("2y", 0., 0.),
+    ] {
+        for (strike, unit, total) in [
+            ("80", 0., 0.),
+            ("90", 0., 0.),
+            ("100", usd, eur),
+            ("110", 0., 0.),
+            ("120", 0., 0.),
+        ] {
+            let key = MetricId::composite(&MetricId::BucketedVega, &["EQUITY-VOL", expiry, strike]);
+            assert!(
+                (per_unit[&key] - unit).abs() < 1e-9,
+                "{key} {}",
+                per_unit[&key]
+            );
+            assert!((metrics.require_total(key.as_str()).unwrap() - total).abs() < 1e-9);
+        }
     }
     Ok(())
 }

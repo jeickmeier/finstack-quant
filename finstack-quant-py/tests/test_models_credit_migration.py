@@ -1,7 +1,5 @@
 """Runtime coverage for ``finstack_quant.models.credit.migration`` bindings."""
 
-import math
-
 import pytest
 
 from finstack_quant.models.credit import migration
@@ -14,7 +12,7 @@ def test_project_two_state_generator() -> None:
     projected = migration.project(gen, 5.0)
 
     assert projected.horizon == pytest.approx(5.0)
-    assert projected.probability("AAA", "D") == pytest.approx(1.0 - math.exp(-0.05), rel=1e-4)
+    assert projected.probability("AAA", "D") == pytest.approx(0.04877057549928599, rel=1e-4)
     assert projected.probability("D", "D") == pytest.approx(1.0)
     assert projected.default_probabilities() is not None
 

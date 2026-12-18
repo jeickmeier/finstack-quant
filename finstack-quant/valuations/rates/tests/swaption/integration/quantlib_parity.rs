@@ -134,14 +134,11 @@ fn test_quantlib_parity_vega() {
     // QuantLib Swaption.vega() converted offline to USD per vol point.
     assert_approx_eq(vega, VEGA, PARITY_TOL, "Vega in USD per vol point");
 
-    // Retain both independent volatility override cases from the bump test.
+    // Independent QuantLib premiums at the two adjacent flat market quotes.
     for (vol, expected_usd) in [(0.19, 18_907.206_203_210), (0.21, 20_561.947_732_817)] {
-        let mut option = swaption.clone();
-        option.instrument_pricing_overrides = option
-            .instrument_pricing_overrides
-            .with_implied_volatility(vol);
-        let pv = option.value(&market, as_of).unwrap().amount();
-        assert_approx_eq(pv, expected_usd, PARITY_TOL, "Override PV in USD");
+        let market = create_flat_market(as_of, 0.05, vol);
+        let pv = swaption.value(&market, as_of).unwrap().amount();
+        assert_approx_eq(pv, expected_usd, PARITY_TOL, "Flat market PV in USD");
     }
 }
 

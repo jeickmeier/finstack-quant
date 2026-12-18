@@ -388,23 +388,26 @@ impl Default for PortfolioValuationOptions {
 ///
 /// # Examples
 ///
-/// ```no_run
-/// use finstack_quant_core::config::FinstackConfig;
-/// use finstack_quant_core::market_data::context::MarketContext;
-/// use finstack_quant_portfolio::valuation::{value_portfolio, PortfolioValuationOptions};
-///
-/// # fn main() -> finstack_quant_portfolio::Result<()> {
-/// # let portfolio: finstack_quant_portfolio::Portfolio = unimplemented!("Provide a portfolio");
-/// # let market: MarketContext = unimplemented!("Provide market data");
-/// let config = FinstackConfig::default();
-/// let valuation = value_portfolio(
-///     &portfolio,
-///     &market,
-///     &config,
-///     &PortfolioValuationOptions::default(),
-/// )?;
-///
-/// println!("Total base PV: {}", valuation.total_base_currency);
+/// ```rust
+/// # use finstack_quant_core::{currency::Currency, config::FinstackConfig};
+/// # use finstack_quant_core::market_data::{context::MarketContext, scalars::MarketScalar};
+/// # use finstack_quant_valuations::instruments::equity::spot::Equity;
+/// # use finstack_quant_portfolio::{Portfolio, position::{Position,PositionUnit},types::Entity};
+/// # use time::macros::date;
+/// # use std::sync::Arc;
+/// # fn main() -> Result<(),Box<dyn std::error::Error>> {
+/// let as_of = date!(2025-11-20);
+/// let equity = Equity::new("ABC","ABC",Currency::USD).with_spot_id("ABC");
+/// let lot = Position::new("lot","fund","ABC",Arc::new(equity),2.,PositionUnit::Units)?;
+/// let portfolio = Portfolio::builder("desk").as_of(as_of)
+///     .base_currency(Currency::USD).entity(Entity::new("fund"))
+///     .position(lot).build()?;
+/// # let usd = finstack_quant_core::market_data::term_structures::DiscountCurve::flat(
+/// #     "USD", as_of, 0.03, finstack_quant_core::dates::DayCount::Act365F)?;
+/// let market = MarketContext::new().insert(usd)?.insert_price("ABC",MarketScalar::unitless(100.)?);
+/// use finstack_quant_portfolio::valuation::value_portfolio;
+/// let valuation = value_portfolio(&portfolio,&market,&FinstackConfig::default(),&Default::default())?;
+/// assert_eq!(valuation.total_base_currency.amount(),200.);
 /// # Ok(())
 /// # }
 /// ```
@@ -734,7 +737,12 @@ mod tests {
             .values()
             .next()
             .expect("one position");
-        assert_eq!(valuation.total_base_currency, only.value_base);
+        // USD 1m, 31 Act/360 days at 4.5%, unit discount factor.
+        let mark = Money::from((1_003_875_i64, Currency::USD));
+        assert_eq!(valuation.total_base_currency, mark);
+        assert_eq!(only.value_native, mark);
+        assert_eq!(only.value_base, mark);
+        assert_eq!(valuation.get_entity_value(DUMMY_ENTITY_ID), Some(&mark));
         assert_eq!(valuation.by_entity.len(), 1);
     }
 
@@ -806,8 +814,15 @@ mod tests {
 
         assert_eq!(valuation.position_values.len(), 2);
         assert_eq!(valuation.by_entity.len(), 2);
-        assert!(valuation.get_entity_value("ENTITY_A").is_some());
-        assert!(valuation.get_entity_value("ENTITY_B").is_some());
+        // The second deposit pays USD 500k plus 60 days of Act/360 interest.
+        for (pos, entity, amount) in [
+            ("POS_001", "ENTITY_A", 1_003_875.),
+            ("POS_002", "ENTITY_B", 503_750.),
+        ] {
+            assert_eq!(valuation.get_entity_value(entity).unwrap().amount(), amount);
+            assert_eq!(valuation.position_values[pos].value_base.amount(), amount);
+        }
+        assert_eq!(valuation.total_base_currency.amount(), 1_507_625.);
     }
 
     /// One USD deposit position in a portfolio reporting in `base`.
@@ -864,7 +879,8 @@ mod tests {
         let same = &same.position_values["POS_USD"];
         assert_eq!(same.fx_rate, None);
         assert_eq!(same.fx_triangulated, None);
-        assert_eq!(same.value_native, same.value_base);
+        assert_eq!(same.value_native.amount(), 1_003_875.);
+        assert_eq!(same.value_base.amount(), 1_003_875.);
         let json = serde_json::to_value(same).expect("serializes");
         assert!(json.get("fx_rate").is_none() && json.get("fx_triangulated").is_none());
 
@@ -886,10 +902,8 @@ mod tests {
         assert!((rate - 0.92).abs() < 1e-15, "{rate}");
         assert_eq!(direct.fx_triangulated, Some(false));
         assert_eq!(direct.value_native.currency(), Currency::USD);
-        assert_eq!(
-            Money::new(direct.value_native.amount() * rate, Currency::EUR).expect("valid money"),
-            direct.value_base
-        );
+        assert_eq!(direct.value_native.amount(), 1_003_875.);
+        assert_eq!(direct.value_base, Money::from((923_565_i64, Currency::EUR)));
 
         // The fields survive the wire round-trip.
         let reparsed: PositionValue =
@@ -918,12 +932,14 @@ mod tests {
         .expect("triangulated valuation");
         let value = &valuation.position_values["POS_USD"];
         let rate = value.fx_rate.expect("rate recorded");
-        assert!((rate - 0.92 * 0.85).abs() < 1e-12, "{rate}");
+        assert!((rate - 0.782).abs() < 1e-12);
         assert_eq!(value.fx_triangulated, Some(true));
         assert_eq!(
-            Money::new(value.value_native.amount() * rate, Currency::GBP).expect("valid money"),
-            value.value_base
+            value.value_native,
+            Money::from((1_003_875_i64, Currency::USD))
         );
+        assert_eq!(value.value_base.currency(), Currency::GBP);
+        assert!((value.value_base.amount() - 785_030.25).abs() < 1e-9);
     }
 
     /// Selective revaluation after an FX move refreshes the recorded rate

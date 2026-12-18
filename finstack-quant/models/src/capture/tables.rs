@@ -709,27 +709,33 @@ mod tests {
                 component: component.into(),
             });
         }
-        p.pv = -200. * 0.993 + 100. * 0.99 + 500. * 0.97 + 10. * 0.98;
-        p.settlement = Some(p.pv / 0.91);
+        // Decimal worksheet discounted amounts in USD are -198.60, 99,
+        // 485 and 9.80. The settlement uses the separate 0.91 factor.
+        p.pv = 395.2;
+        p.settlement = Some(434.2857142857143);
         recorder.push(p);
-        let paths = recorder.finish().paths.unwrap();
+        let capture = recorder.finish();
+        capture.validate()?;
+        let paths = capture.paths.expect("recorded payment path");
         let table = paths.cashflows_table()?;
-        let Data::NullableFloat64(discounts) = data(&table, "discount_factor") else {
-            panic!("discount factor type")
-        };
-        let Data::Float64(amounts) = data(&table, "amount") else {
-            panic!("amount type")
-        };
         assert_eq!(
-            discounts,
-            &[Some(0.993), Some(0.99), Some(0.97), Some(0.98)]
+            data(&table, "discount_factor"),
+            &Data::NullableFloat64(vec![Some(0.993), Some(0.99), Some(0.97), Some(0.98)])
         );
-        let pv = amounts
-            .iter()
-            .zip(discounts)
-            .map(|(amount, df)| amount * df.unwrap())
-            .sum::<f64>();
-        assert_eq!(pv, paths.paths[0].pv);
+        assert_eq!(
+            data(&table, "amount"),
+            &Data::Float64(vec![-200., 100., 500., 10.])
+        );
+        assert_eq!(
+            data(&table, "payment_time"),
+            &Data::NullableFloat64(vec![Some(0.33), Some(0.37), Some(1.), Some(1.)])
+        );
+        let outcomes = paths.outcomes_table()?;
+        assert_eq!(data(&outcomes, "pv"), &Data::Float64(vec![395.2]));
+        assert_eq!(
+            data(&outcomes, "settlement"),
+            &Data::NullableFloat64(vec![Some(434.2857142857143)])
+        );
         Ok(())
     }
 

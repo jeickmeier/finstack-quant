@@ -52,11 +52,41 @@ fn ordered_two_step_hedge_matches_statsmodels() {
             close(fit.critical_5pct, -4.7449551239669425);
             close(fit.critical_10pct, -4.185932464312547);
         }
-        for (i, &r) in fit.residuals.iter().enumerate() {
-            close(
-                r + fit.intercept + fit.hedge_ratio * X[i] + fit.trend * (i + 1) as f64,
-                Y[i],
-            );
+        // Independent NumPy OLS residuals, with a one-based time index.
+        let expected = if regression == Constant {
+            [
+                -2.219819819819818,
+                0.8450450450450471,
+                -2.2846846846846827,
+                -0.15495495495495293,
+                1.780180180180182,
+                0.5855855855855872,
+                -1.479279279279278,
+                0.5207207207207221,
+                -0.41441441441441285,
+                0.7153153153153173,
+                1.6504504504504522,
+                0.455855855855857,
+            ]
+        } else {
+            [
+                -1.0451247165532882,
+                1.2270597127739977,
+                -1.3773998488284196,
+                -0.47966742252456607,
+                1.5414210128495842,
+                1.3114134542705989,
+                -0.6674981103552504,
+                0.9791383219954675,
+                -0.7486772486772466,
+                -0.8509448223733926,
+                0.1701436130007572,
+                -0.05986394557822905,
+            ]
+        };
+        assert_eq!(fit.residuals.len(), expected.len());
+        for (residual, target) in fit.residuals.iter().zip(expected) {
+            close(*residual, target);
         }
     }
 }
@@ -122,11 +152,30 @@ fn arbitrary_units_and_column_permutation_preserve_the_system() {
         .flat_map(|(y, x)| [(x + 1e14) * 4., y / 16.])
         .collect();
     let transformed = johansen(&swapped, &spec(Constant, 2)).unwrap();
-    for i in 0..2 {
-        close(original.eigenvalues[i], transformed.eigenvalues[i]);
-        let a = &original.vectors[i];
-        let b = &transformed.vectors[i];
-        close(a[0] / a[1], b[1] / b[0] / 64.);
+    // Generalized eigenvectors normalized on their largest absolute
+    // entry, independently calculated in each system's units.
+    for (fit, vectors) in [
+        (
+            &original,
+            [
+                [-0.7353623661615349, 1.],
+                [0.9999999999999999, -0.27708230594361527],
+            ],
+        ),
+        (
+            &transformed,
+            [[-0.021248027800987175, 1.], [-0.0043294110303689895, 1.]],
+        ),
+    ] {
+        for (i, (value, vector)) in [0.5495771546514379, 0.0684363498443089]
+            .into_iter()
+            .zip(vectors)
+            .enumerate()
+        {
+            close(fit.eigenvalues[i], value);
+            close(fit.vectors[i][0], vector[0]);
+            close(fit.vectors[i][1], vector[1]);
+        }
     }
 }
 
@@ -184,12 +233,16 @@ fn uniform_and_separated_feasible_column_scales_succeed() {
     let base = johansen(&pair(), &spec(Constant, 2)).unwrap();
     let tiny: Vec<_> = pair().into_iter().map(|v| v * 1e-200).collect();
     let fit_tiny = johansen(&tiny, &spec(Constant, 2)).unwrap();
-    for i in 0..2 {
-        close(fit_tiny.eigenvalues[i], base.eigenvalues[i]);
-        close(
-            fit_tiny.vectors[i][0] / fit_tiny.vectors[i][1],
-            base.vectors[i][0] / base.vectors[i][1],
-        );
+    // Uniform scaling preserves the statsmodels largest-loading normalization.
+    for fit in [base, fit_tiny] {
+        assert_eq!(fit.eigenvalues.len(), 2);
+        close(fit.eigenvalues[0], 0.5495771546514379);
+        close(fit.eigenvalues[1], 0.0684363498443089);
+        assert_eq!(fit.vectors.len(), 2);
+        close(fit.vectors[0][0], -0.7353623661615354);
+        close(fit.vectors[0][1], 1.);
+        close(fit.vectors[1][0], 1.);
+        close(fit.vectors[1][1], -0.2770823059436189);
     }
     let split: Vec<_> = Y
         .into_iter()
@@ -197,7 +250,6 @@ fn uniform_and_separated_feasible_column_scales_succeed() {
         .flat_map(|(y, x)| [y * 1e-100, x * 1e100])
         .collect();
     let fit_split = johansen(&split, &spec(Constant, 2)).unwrap();
-    for i in 0..2 {
-        close(fit_split.eigenvalues[i], base.eigenvalues[i]);
-    }
+    close(fit_split.eigenvalues[0], 0.5495771546514379);
+    close(fit_split.eigenvalues[1], 0.0684363498443089);
 }

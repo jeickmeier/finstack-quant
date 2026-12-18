@@ -337,9 +337,9 @@ impl MarketContext {
     ///
     /// let ctx = MarketContext::new()
     ///     .insert_price("AAPL", MarketScalar::price(Money::from((180_i64, Currency::USD))));
-    /// if let Some(price) = ctx.get_price("AAPL").expect("Price should exist").get_price() {
-    ///     assert_eq!(price.currency(), Currency::USD);
-    /// }
+    /// let price = ctx.get_price("AAPL").expect("Price should exist").get_price().expect("currency price");
+    /// assert_eq!(price.currency(), Currency::USD);
+    /// assert_eq!(price.amount(), 180.0);
     /// ```
     pub fn get_price(&self, id: impl AsRef<str>) -> Result<&MarketScalar> {
         self.get_ref(self.prices.as_ref(), id.as_ref())

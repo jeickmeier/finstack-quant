@@ -13,7 +13,7 @@ import { schema } from './analytics/schema.js';
  *   [0.01, 0.02],
  *   [0.5, 0.5]
  * );
- * console.log(factorReturns[0]);
+ * if (!(Math.abs(factorReturns[0] - (0.01)) < 1e-12)) throw new Error("unexpected estimate");
  * ```
  */
 export const analytics = {

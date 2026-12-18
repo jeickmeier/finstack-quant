@@ -96,19 +96,26 @@ fn create_simple_tranches() -> TrancheStructure {
 }
 
 fn flat_discount_curve(rate: f64, base: Date) -> DiscountCurve {
-    DiscountCurve::builder("USD-OIS")
-        .base_date(base)
-        .knots(vec![
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-        ])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        base,
+        &[(0.0, rate), (1.0, rate), (5.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        finstack_quant_core::dates::DayCount::Act365F,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .expect("discount curve")
 }
+
+// Offline CPython projection with QuantLib 1.43 NYSE Following dates,
+// 3.5% ACT/360 on opening note par and 4% ACT/365F continuous discounting.
+// ABS assumes monthly 1.5% ABS speed from month 12, 2% CDR and 45%
+// recovery after 12 months. At 2025-01-01 the first full December
+// coupon accrues to the holder. The USD 1e-6 bound covers float aggregation.
+const ABS_PV: f64 = 7_783_791.214_595_392;
+const ABS_CLEAN: f64 = 7_759_680.103_484_281;
+const ABS_ACCRUED: f64 = 24_111.111_111_111_11;
 
 // Basic Pricing Tests
 
@@ -124,11 +131,10 @@ fn test_structured_credit_value_computation() {
             closing_date: Date::from_calendar_date(2024, Month::January, 1).unwrap(),
             maturity: maturity_date(),
             discount_curve_id: "USD-OIS".into(),
-            calendar_id: None,
+            calendar_id: Some("nyse".into()),
         },
     )
-    .expect("valid structured-credit dates")
-    .with_calendar_id("nyse");
+    .expect("valid structured-credit dates");
 
     let market = MarketContext::new()
         .insert(flat_discount_curve(0.04, test_date()))
@@ -140,7 +146,7 @@ fn test_structured_credit_value_computation() {
     // Assert
     assert!(result.is_ok());
     let value = result.unwrap();
-    assert!(value.amount() > 0.0);
+    assert!((value.amount() - ABS_PV).abs() < 1e-6);
 }
 
 #[test]
@@ -155,11 +161,10 @@ fn test_structured_credit_dirty_price() {
             closing_date: Date::from_calendar_date(2024, Month::January, 1).unwrap(),
             maturity: maturity_date(),
             discount_curve_id: "USD-OIS".into(),
-            calendar_id: None,
+            calendar_id: Some("nyse".into()),
         },
     )
-    .expect("valid structured-credit dates")
-    .with_calendar_id("nyse");
+    .expect("valid structured-credit dates");
 
     let market = MarketContext::new()
         .insert(flat_discount_curve(0.04, test_date()))
@@ -175,15 +180,8 @@ fn test_structured_credit_dirty_price() {
 
     // Assert
     let result = result.expect("Structured credit clean/dirty pricing should succeed");
-    assert!(result.measures.contains_key("dirty_price"));
-
-    assert!((result.measures["dirty_price"] - result.value.amount()).abs() < 1e-6);
-    let price = result.measures["dirty_price_pct"];
-    assert!(
-        price > 0.0 && price < 200.0,
-        "Price should be reasonable: {}",
-        price
-    );
+    assert!((result.measures["dirty_price"] - ABS_PV).abs() < 1e-6);
+    assert!((result.measures["dirty_price_pct"] - 97.297_390_182_442_4).abs() < 1e-10);
 }
 
 #[test]
@@ -198,11 +196,10 @@ fn test_structured_credit_clean_price() {
             closing_date: Date::from_calendar_date(2024, Month::January, 1).unwrap(),
             maturity: maturity_date(),
             discount_curve_id: "USD-OIS".into(),
-            calendar_id: None,
+            calendar_id: Some("nyse".into()),
         },
     )
-    .expect("valid structured-credit dates")
-    .with_calendar_id("nyse");
+    .expect("valid structured-credit dates");
 
     let market = MarketContext::new()
         .insert(flat_discount_curve(0.04, test_date()))
@@ -227,8 +224,9 @@ fn test_structured_credit_clean_price() {
     let clean = result.measures["clean_price"];
     let accrued = result.measures["accrued"];
 
-    assert!((clean + accrued - dirty).abs() < 1e-6);
-    assert!(accrued >= 0.0);
+    assert!((clean - ABS_CLEAN).abs() < 1e-6);
+    assert!((accrued - ABS_ACCRUED).abs() < 1e-6);
+    assert!((dirty - ABS_PV).abs() < 1e-6);
 }
 
 // Tranche Cashflow Tests
@@ -244,11 +242,10 @@ fn test_structured_credit_tranche_cashflows_generated() {
             closing_date: Date::from_calendar_date(2024, Month::January, 1).unwrap(),
             maturity: maturity_date(),
             discount_curve_id: "USD-OIS".into(),
-            calendar_id: None,
+            calendar_id: Some("nyse".into()),
         },
     )
-    .expect("valid structured-credit dates")
-    .with_calendar_id("nyse");
+    .expect("valid structured-credit dates");
 
     let market = MarketContext::new()
         .insert(flat_discount_curve(0.04, test_date()))
@@ -258,7 +255,8 @@ fn test_structured_credit_tranche_cashflows_generated() {
         .tranche_cashflows("SENIOR", &market, test_date())
         .expect("tranche cashflows should be generated");
 
-    assert!(!cashflows.cashflows.is_empty());
+    assert!((cashflows.total_principal.amount() - 7_807_042.449_254_346).abs() < 1e-6);
+    assert!((cashflows.total_writedown.amount() - 192_957.550_745_654_1).abs() < 1e-6);
 }
 
 #[test]
@@ -272,11 +270,10 @@ fn test_structured_credit_tranche_value_computation() {
             closing_date: Date::from_calendar_date(2024, Month::January, 1).unwrap(),
             maturity: maturity_date(),
             discount_curve_id: "USD-OIS".into(),
-            calendar_id: None,
+            calendar_id: Some("nyse".into()),
         },
     )
-    .expect("valid structured-credit dates")
-    .with_calendar_id("nyse");
+    .expect("valid structured-credit dates");
 
     let market = MarketContext::new()
         .insert(flat_discount_curve(0.04, test_date()))
@@ -286,7 +283,7 @@ fn test_structured_credit_tranche_value_computation() {
         .value_tranche("SENIOR", &market, test_date())
         .expect("tranche PV should be computed");
 
-    assert!(pv.amount() > 0.0);
+    assert!((pv.amount() - ABS_PV).abs() < 1e-6);
 }
 
 // Metrics Suite Tests
@@ -306,29 +303,19 @@ fn test_structured_credit_full_metric_suite() {
             closing_date: Date::from_calendar_date(2024, Month::January, 1).unwrap(),
             maturity: maturity_date(),
             discount_curve_id: "USD-OIS".into(),
-            calendar_id: None,
+            calendar_id: Some("nyse".into()),
         },
     )
-    .expect("valid structured-credit dates")
-    .with_calendar_id("nyse");
+    .expect("valid structured-credit dates");
 
     let market = MarketContext::new()
         .insert(flat_discount_curve(0.04, test_date()))
         .expect("insert market curve");
-    let model_price = *sc
-        .price_with_metrics(
-            &market,
-            test_date(),
-            &[MetricId::CleanPricePct],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .expect("model clean quote should compute")
-        .measures
-        .get("clean_price_pct")
-        .expect("clean quote should be returned");
+    // The quoted spread and yield require a market price. Use a clean par
+    // quotation independent of the present value of the projected pool.
     sc.instrument_pricing_overrides
         .market_quotes
-        .quoted_clean_price_pct = Some(model_price);
+        .quoted_clean_price_pct = Some(100.0);
 
     // Act: Request comprehensive metrics
     let result = sc.price_with_metrics(
@@ -365,14 +352,32 @@ fn test_structured_credit_full_metric_suite() {
         14,
         "13 metrics plus the deal's CS01 component"
     );
-    assert_eq!(
-        result.measures["cs01::TEST_CLO"],
-        result.measures[&MetricId::Cs01]
-    );
-
-    // Verify all metrics are finite
-    for (key, value) in &result.measures {
-        assert!(value.is_finite(), "Metric {} should be finite", key);
+    // Same offline projection on quarterly dates with 20% CPR, 2% CDR
+    // and 60% recovery after 12 months. Bisection at the dirty par target
+    // gives the annual yield and continuous spread. WAL weights principal
+    // only. Allow 0.01 bp for the yield solver, USD 1e-6 for values and
+    // 1e-10 for remaining rates, durations and life in years.
+    for (key, expected, tolerance) in [
+        ("accrued", 71_555.555_555_555_55, 1e-6),
+        ("dirty_price", 7_844_055.047_250_233, 1e-6),
+        ("clean_price", 7_772_499.491_694_677, 1e-6),
+        ("wal", 2.375_577_641_785_521_4, 1e-10),
+        ("duration_mac", 2.228_855_237_628_971, 1e-10),
+        ("duration_mod", 2.228_513_575_581_769_3, 1e-10),
+        ("z_spread", -0.012_759_253_192_963_171, 1e-10),
+        ("cs01", -1_817.945_456_777_699_3, 1e-6),
+        ("cs01::TEST_CLO", -1_817.945_456_777_699_3, 1e-6),
+        ("spread_duration", 2.252_286_370_656_804_6, 1e-10),
+        ("ytm", 0.027_615_168_056_664_644, 1e-6),
+        ("wam", 3.626_712_328_767_123_2, 1e-10),
+        ("cpr", 0.20, 1e-10),
+        ("cdr", 0.02, 1e-10),
+    ] {
+        let actual = result.measures[key];
+        assert!(
+            (actual - expected).abs() < tolerance,
+            "{key}: {actual} vs {expected}"
+        );
     }
 }
 
@@ -392,11 +397,10 @@ fn test_prepayment01_default01_nonzero_for_curve_specs() {
             closing_date: Date::from_calendar_date(2024, Month::January, 1).unwrap(),
             maturity: maturity_date(),
             discount_curve_id: "USD-OIS".into(),
-            calendar_id: None,
+            calendar_id: Some("nyse".into()),
         },
     )
-    .expect("valid structured-credit dates")
-    .with_calendar_id("nyse");
+    .expect("valid structured-credit dates");
     sc.credit_model.prepayment_spec = PrepaymentModelSpec::psa(1.5);
     sc.credit_model.default_spec = DefaultModelSpec::sda(1.0);
 
@@ -413,16 +417,12 @@ fn test_prepayment01_default01_nonzero_for_curve_specs() {
         )
         .expect("curve-spec sensitivity metrics should compute");
 
-    let prepayment01 = *result.measures.get("prepayment01").unwrap();
-    let default01 = *result.measures.get("default01").unwrap();
-    assert!(
-        prepayment01.is_finite() && prepayment01.abs() > 1e-6,
-        "Prepayment01 must be non-zero for PSA spec, got {prepayment01}"
-    );
-    assert!(
-        default01.is_finite() && default01.abs() > 1e-6,
-        "Default01 must be non-zero for SDA spec, got {default01}"
-    );
+    // Independent monthly Decimal schedule starting in seasoning month
+    // 12, with 9% CPR and 0.6% CDR plateaus from month 30. The one-bp
+    // shifts apply to the plateau rates, with cancellation at USD 7.85m.
+    assert!((result.value.amount() - 7_852_235.443_165_211).abs() < 1e-8);
+    assert!((result.measures["prepayment01"] - 26.023_947_363_557).abs() < 1e-8);
+    assert!((result.measures["default01"] - (-1_035.174_985_664_969)).abs() < 1e-8);
 }
 
 #[test]
@@ -439,11 +439,10 @@ fn test_scenario_price_shock_scales_structured_credit_pv_and_dollar_risk_once() 
             closing_date: Date::from_calendar_date(2024, Month::January, 1).unwrap(),
             maturity: maturity_date(),
             discount_curve_id: "USD-OIS".into(),
-            calendar_id: None,
+            calendar_id: Some("nyse".into()),
         },
     )
-    .expect("valid structured-credit dates")
-    .with_calendar_id("nyse");
+    .expect("valid structured-credit dates");
     baseline.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.06);
     baseline.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.02);
     baseline.credit_model.recovery_spec.rate = 0.40;
@@ -478,21 +477,45 @@ fn test_scenario_price_shock_scales_structured_credit_pv_and_dollar_risk_once() 
         )
         .expect("shocked structured-credit metrics");
 
-    assert!((shocked_result.value.amount() - baseline_result.value.amount() * 0.90).abs() < 1e-8);
-    for metric in metrics {
-        let baseline_measure = baseline_result.measures[metric.as_str()];
-        let shocked_measure = shocked_result.measures[metric.as_str()];
-        assert!(
-            baseline_measure.abs() > 1e-8,
-            "{} baseline should be materially non-zero",
-            metric.as_str()
-        );
-        assert!(
-            (shocked_measure - baseline_measure * 0.90).abs()
-                <= 1e-10 * baseline_measure.abs().max(1.0),
-            "{} should scale with the scenario-adjusted PV lifecycle: baseline={baseline_measure}, shocked={shocked_measure}",
-            metric.as_str()
-        );
+    // Independent 42-digit Decimal projection of both monthly bullets.
+    // Contractual ACT/360 note accrual starts on 2024-12-01. Apply 2% CDR
+    // before 6% CPR, level 40% recovery after 12 months and continuous
+    // 4% discounting on NYSE payment dates through 2030-01-02.
+    // USD tolerances cover cancellation in central differences of USD 7m
+    // PVs. The sensitivity checks retain the 1e-10 relative bound.
+    assert!((baseline_result.value.amount() - 7_648_159.908_057_906).abs() < 1e-8);
+    assert!((shocked_result.value.amount() - 6_883_343.917_252_115).abs() < 1e-8);
+    let checks = [
+        (
+            MetricId::Prepayment01,
+            69.578_707_308_768,
+            62.620_836_577_891,
+        ),
+        (
+            MetricId::Default01,
+            -1_288.243_314_890_839,
+            -1_159.418_983_401_755,
+        ),
+        (
+            MetricId::Recovery01,
+            4_418.132_744_331_064,
+            3_976.319_469_897_957,
+        ),
+        (
+            MetricId::Severity01,
+            -4_418.132_744_331_064,
+            -3_976.319_469_897_957,
+        ),
+    ];
+    for (metric, base, stressed) in checks {
+        for (result, expected) in [(&baseline_result, base), (&shocked_result, stressed)] {
+            let actual = result.measures[metric.as_str()];
+            assert!(
+                (actual - expected).abs() <= 1e-10 * f64::abs(base),
+                "{}: got {actual}, expected {expected}",
+                metric.as_str()
+            );
+        }
     }
 }
 
@@ -507,11 +530,10 @@ fn test_structured_credit_registry_exposes_clo_warf() {
             closing_date: Date::from_calendar_date(2024, Month::January, 1).unwrap(),
             maturity: maturity_date(),
             discount_curve_id: "USD-OIS".into(),
-            calendar_id: None,
+            calendar_id: Some("nyse".into()),
         },
     )
-    .expect("valid structured-credit dates")
-    .with_calendar_id("nyse");
+    .expect("valid structured-credit dates");
 
     let market = MarketContext::new()
         .insert(flat_discount_curve(0.04, test_date()))
@@ -543,11 +565,10 @@ fn test_structured_credit_registry_exposes_cmbs_dscr() {
             closing_date: Date::from_calendar_date(2024, Month::January, 1).unwrap(),
             maturity: maturity_date(),
             discount_curve_id: "USD-OIS".into(),
-            calendar_id: None,
+            calendar_id: Some("nyse".into()),
         },
     )
-    .expect("valid structured-credit dates")
-    .with_calendar_id("nyse");
+    .expect("valid structured-credit dates");
     sc.pool.assets[0].noi =
         Some(Money::new(625_000.0, Currency::USD).expect("valid money fixture"));
 
@@ -580,11 +601,10 @@ fn test_structured_credit_registry_wal_matches_cashflow_wal() {
             closing_date: Date::from_calendar_date(2024, Month::January, 1).unwrap(),
             maturity: maturity_date(),
             discount_curve_id: "USD-OIS".into(),
-            calendar_id: None,
+            calendar_id: Some("nyse".into()),
         },
     )
-    .expect("valid structured-credit dates")
-    .with_calendar_id("nyse");
+    .expect("valid structured-credit dates");
 
     let market = MarketContext::new()
         .insert(flat_discount_curve(0.04, test_date()))
@@ -597,24 +617,12 @@ fn test_structured_credit_registry_wal_matches_cashflow_wal() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("WAL metric request should succeed");
-    // Independent WAL definition applied to the projected principal ledger:
-    // sum(principal * actual days / 365) / sum(principal). This replaces the
-    // former self-captured number, whose implicit 2025 first-payment date was
-    // unrelated to this fixture's 2024 closing and changed the cashflow timing.
-    let mut weighted = 0.0;
-    let mut principal = 0.0;
-    for tranche in &sc.tranches.tranches {
-        let flows = (sc)
-            .tranche_cashflows(tranche.id.as_str(), &market, test_date())
-            .expect("principal ledger");
-        for (date, amount) in flows.principal_flows {
-            if date > test_date() && amount.amount() > 0.0 {
-                weighted += amount.amount() * (date - test_date()).whole_days() as f64 / 365.0;
-                principal += amount.amount();
-            }
-        }
-    }
-    let expected = weighted / principal;
+    // Independent monthly principal ledger for the two bullets, including
+    // the January 2025 rolled receipt. 1.5% ABS, 2% CDR, 45% recovery
+    // after 12 months, NYSE following dates. Once the pool pays off in
+    // January 2029, pending recoveries settle at their own release dates.
+    // Act/365F years, allowing only floating-point summation noise.
+    let expected = 2.128_623_491_147_644;
     let actual = valuation.measures["wal"];
 
     assert!(
@@ -640,11 +648,10 @@ fn test_structured_credit_empty_metrics_request() {
             closing_date: Date::from_calendar_date(2024, Month::January, 1).unwrap(),
             maturity: maturity_date(),
             discount_curve_id: "USD-OIS".into(),
-            calendar_id: None,
+            calendar_id: Some("nyse".into()),
         },
     )
-    .expect("valid structured-credit dates")
-    .with_calendar_id("nyse");
+    .expect("valid structured-credit dates");
 
     let market = MarketContext::new()
         .insert(flat_discount_curve(0.04, test_date()))
@@ -676,11 +683,10 @@ fn test_structured_credit_metric_dependency_resolution() {
             closing_date: Date::from_calendar_date(2024, Month::January, 1).unwrap(),
             maturity: maturity_date(),
             discount_curve_id: "USD-OIS".into(),
-            calendar_id: None,
+            calendar_id: Some("nyse".into()),
         },
     )
-    .expect("valid structured-credit dates")
-    .with_calendar_id("nyse");
+    .expect("valid structured-credit dates");
 
     let market = MarketContext::new()
         .insert(flat_discount_curve(0.04, test_date()))
@@ -724,11 +730,10 @@ fn test_structured_credit_pool_balance_cleanup() {
             closing_date: Date::from_calendar_date(2024, Month::January, 1).unwrap(),
             maturity: maturity_date(),
             discount_curve_id: "USD-OIS".into(),
-            calendar_id: None,
+            calendar_id: Some("nyse".into()),
         },
     )
-    .expect("valid structured-credit dates")
-    .with_calendar_id("nyse");
+    .expect("valid structured-credit dates");
 
     let market = MarketContext::new()
         .insert(flat_discount_curve(0.04, test_date()))
@@ -742,12 +747,10 @@ fn test_structured_credit_pool_balance_cleanup() {
 }
 
 #[test]
-fn test_sensitivity01_units_reconcile_with_reprice() {
-    // Quant review Note: pin the producer unit conventions —
-    // `Prepayment01` is $ per 1bp of CPR, `Recovery01` is $ per 1% of
-    // recovery — by reconciling `metric × shift` against a true reprice with
-    // the shifted parameter. A producer/consumer unit drift (the old per-unit
-    // figures were 10⁴× / 10²× larger) therefore fails loudly here.
+fn test_sensitivity01_in_native_units() {
+    // Same offline reference as the scenario test above, here exercising
+    // default CDR and the standalone CPR and recovery quotes. Independent
+    // scenario marks also cover the 20 bp and five percentage point moves.
     use finstack_quant_cashflows::builder::PrepaymentModelSpec;
 
     let mut sc = StructuredCredit::new_standard(
@@ -759,11 +762,10 @@ fn test_sensitivity01_units_reconcile_with_reprice() {
             closing_date: Date::from_calendar_date(2024, Month::January, 1).unwrap(),
             maturity: maturity_date(),
             discount_curve_id: "USD-OIS".into(),
-            calendar_id: None,
+            calendar_id: Some("nyse".into()),
         },
     )
-    .expect("valid structured-credit dates")
-    .with_calendar_id("nyse");
+    .expect("valid structured-credit dates");
     sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.06);
     sc.credit_model.recovery_spec.rate = 0.40;
 
@@ -779,42 +781,17 @@ fn test_sensitivity01_units_reconcile_with_reprice() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("sensitivity metrics should compute");
-    let base_pv = result.value.amount();
-    let prepayment01 = *result
-        .measures
-        .get(MetricId::Prepayment01.as_str())
-        .unwrap();
-    let recovery01 = *result.measures.get(MetricId::Recovery01.as_str()).unwrap();
+    // USD per bp of CPR and USD per percentage point of recovery.
+    assert!((result.value.amount() - 7_648_159.908_057_906).abs() < 1e-8);
+    assert!((result.measures[MetricId::Prepayment01.as_str()] - 69.578_707_308_768).abs() < 1e-8);
+    assert!((result.measures[MetricId::Recovery01.as_str()] - 4_418.132_744_331_064).abs() < 1e-8);
 
-    // Reprice with CPR shifted by +20bp; first-order prediction must hold.
-    let shift_bp = 20.0;
-    let mut sc_up = sc.clone();
-    sc_up.credit_model.prepayment_spec =
-        PrepaymentModelSpec::constant_cpr(0.06 + shift_bp / 10_000.0);
-    let pv_up = sc_up
-        .value(&market, test_date())
-        .expect("shifted reprice")
-        .amount();
-    let predicted = prepayment01 * shift_bp;
-    let actual = pv_up - base_pv;
-    assert!(
-        (predicted - actual).abs() <= 0.10 * actual.abs().max(1.0),
-        "Prepayment01 × Δbp must first-order match a reprice: predicted {predicted}, actual {actual}"
-    );
+    let mut higher_cpr = sc.clone();
+    higher_cpr.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.062);
+    let pv = higher_cpr.value(&market, test_date()).expect("6.2% CPR");
+    assert!((pv.amount() - 7_649_549.345_016_298).abs() < 1e-8);
 
-    // Reprice with recovery shifted by +5 percentage points. (`sc` is no
-    // longer needed: move it.)
-    let shift_pct = 5.0;
-    let mut sc_rec = sc;
-    sc_rec.credit_model.recovery_spec.rate = 0.40 + shift_pct / 100.0;
-    let pv_rec = sc_rec
-        .value(&market, test_date())
-        .expect("recovery reprice")
-        .amount();
-    let predicted = recovery01 * shift_pct;
-    let actual = pv_rec - base_pv;
-    assert!(
-        (predicted - actual).abs() <= 0.10 * actual.abs().max(1.0),
-        "Recovery01 × Δpct must first-order match a reprice: predicted {predicted}, actual {actual}"
-    );
+    sc.credit_model.recovery_spec.rate = 0.45;
+    let pv = sc.value(&market, test_date()).expect("45% recovery");
+    assert!((pv.amount() - 7_670_250.571_779_561).abs() < 1e-8);
 }

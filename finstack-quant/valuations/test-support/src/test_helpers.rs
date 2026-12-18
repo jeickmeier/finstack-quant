@@ -19,15 +19,16 @@
 //! let curve = flat_discount_curve_with_day_count(0.05, as_of, "USD-OIS", DayCount::Act365F);
 //!
 //! // ACT/365F includes the leap days in 2024 and 2028.
-//! let expected = (-0.05_f64 * (5.0 + 2.0 / 365.0)).exp();
+//! let expected = 0.778_587_442_219_959_7;
 //! approx_eq(curve.df_on_date(maturity)?, expected, tolerances::TIGHT, "five-year discount");
 //! # Ok::<(), finstack_quant_core::Error>(())
 //! ```
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount};
+use finstack_quant_core::dates::{Date, DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve, HazardCurve};
+use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
 pub use finstack_quant_test_utils::assert::approx_eq;
@@ -159,20 +160,22 @@ pub fn flat_discount_curve_with_day_count(
     curve_id: &str,
     day_count: DayCount,
 ) -> DiscountCurve {
-    DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(day_count)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-            (30.0, (-rate * 30.0).exp()),
-        ])
-        .interp(InterpStyle::LogLinear)
-        .extrapolation(ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::from_zero_rates(
+        curve_id,
+        base_date,
+        &[
+            (0.0, rate),
+            (1.0, rate),
+            (5.0, rate),
+            (10.0, rate),
+            (30.0, rate),
+        ],
+        Compounding::Continuous,
+        day_count,
+        InterpStyle::LogLinear,
+        ExtrapolationPolicy::Extend,
+    )
+    .expect("valid flat discount curve")
 }
 
 // Curve Builders - Forward Curves
@@ -197,7 +200,13 @@ pub fn flat_discount_curve_with_day_count(
 /// assert_eq!(fwd_curve.index_tenor(), Some(Tenor::quarterly()));
 /// ```
 pub fn flat_forward_curve(rate: f64, base_date: Date, curve_id: &str) -> ForwardCurve {
-    flat_forward_curve_with_tenor(rate, base_date, curve_id, 0.25, DayCount::Act360)
+    flat_forward_curve_with_tenor(
+        rate,
+        base_date,
+        curve_id,
+        Tenor::quarterly(),
+        DayCount::Act360,
+    )
 }
 
 /// Create a flat forward curve with custom tenor and day count.
@@ -207,17 +216,17 @@ pub fn flat_forward_curve(rate: f64, base_date: Date, curve_id: &str) -> Forward
 /// * `rate` - Simple forward rate, as a decimal, written at every knot.
 /// * `base_date` - Curve base date; knot times are measured from it.
 /// * `curve_id` - Identifier the market context is keyed by.
-/// * `tenor` - Index tenor of the forward rate in years (e.g., 0.25 for 3M)
+/// * `tenor` - Index tenor used to convert the simple rate to a continuous quote.
 /// * `day_count` - Day count convention the curve converts dates to year fractions with.
 ///
 /// # Examples
 ///
 /// ```rust
-/// use finstack_quant_core::dates::DayCount;
+/// use finstack_quant_core::dates::{DayCount, Tenor};
 /// use finstack_quant_valuations_test_support::test_helpers::{approx_eq, dates, flat_forward_curve_with_tenor};
 /// use finstack_quant_valuations_test_support::tolerances;
 ///
-/// let euribor = flat_forward_curve_with_tenor(0.03, dates::TODAY, "EUR-EURIBOR-6M", 0.5, DayCount::Act360);
+/// let euribor = flat_forward_curve_with_tenor(0.03, dates::TODAY, "EUR-EURIBOR-6M", Tenor::semi_annual(), DayCount::Act360);
 /// approx_eq(euribor.rate_between(1.0, 1.5, 0.5)?, 0.03, tolerances::TIGHT, "six-month rate");
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
@@ -225,32 +234,20 @@ pub fn flat_forward_curve_with_tenor(
     rate: f64,
     base_date: Date,
     curve_id: &str,
-    tenor: f64,
+    tenor: Tenor,
     day_count: DayCount,
 ) -> ForwardCurve {
-    use finstack_quant_core::dates::Tenor;
-    let index_tenor = if (tenor - 0.25).abs() < 1e-6 {
-        Some(Tenor::quarterly())
-    } else if (tenor - 0.5).abs() < 1e-6 {
-        Some(Tenor::semi_annual())
-    } else if (tenor - 1.0).abs() < 1e-6 {
-        Some(Tenor::annual())
-    } else if (tenor - 1.0 / 12.0).abs() < 1e-6 {
-        Some(Tenor::monthly())
-    } else {
-        None
-    };
-    let cont_rate = if tenor > 0.0 && rate * tenor > -1.0 {
-        (rate * tenor).ln_1p() / tenor
-    } else {
-        rate
-    };
+    let cont_rate = Compounding::Simple
+        .convert_rate(rate, tenor.to_years_approx(), &Compounding::Continuous)
+        .expect("valid tenor quote");
     let far = 30.0_f64;
-    let df_far = (-cont_rate * far).exp();
+    let df_far = Compounding::Continuous
+        .df_from_rate(cont_rate, far)
+        .expect("valid forward factor");
     ForwardCurve::builder(curve_id)
         .base_date(base_date)
         .day_count(day_count)
-        .index_tenor_opt(index_tenor)
+        .index_tenor(tenor)
         .knots([(0.0, 1.0), (far, df_far)])
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Extend)
@@ -276,7 +273,7 @@ pub fn flat_forward_curve_with_tenor(
 /// use finstack_quant_valuations_test_support::tolerances;
 ///
 /// let hazard = flat_hazard_curve(0.01, 0.40, dates::TODAY, "CREDIT");
-/// approx_eq(hazard.sp(5.0)?, (-0.05_f64).exp(), tolerances::TIGHT, "five-year survival");
+/// approx_eq(hazard.sp(5.0)?, 0.951_229_424_500_714, tolerances::TIGHT, "five-year survival");
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 pub fn flat_hazard_curve(
@@ -421,7 +418,7 @@ pub fn year_fraction(start: Date, end: Date) -> f64 {
     use finstack_quant_core::dates::DayCountContext;
     standard_day_count()
         .year_fraction(start, end, DayCountContext::default())
-        .unwrap_or(0.0)
+        .expect("valid ACT/365F test interval")
 }
 
 #[cfg(test)]
@@ -475,7 +472,7 @@ mod tests {
         assert!((curve.df(0.0).unwrap() - 1.0).abs() < 1e-10);
 
         // DF at t=1 should be approximately exp(-0.05)
-        let expected_df_1y = (-0.05_f64).exp();
+        let expected_df_1y = 0.951_229_424_500_714;
         assert!((curve.df(1.0).unwrap() - expected_df_1y).abs() < 1e-6);
     }
 
@@ -530,7 +527,7 @@ mod tests {
 
         // Discount curve rate ≈ 5%
         let df_1y = disc.df(1.0).unwrap();
-        assert!(((-df_1y.ln()) - 0.05).abs() < 1e-4);
+        assert!((df_1y - 0.951_229_424_500_714).abs() < 1e-12);
 
         // Forward curve simple 3M rate = 6%
         assert!((fwd.rate_between(0.75, 1.0, 0.25).unwrap() - 0.06).abs() < 1e-6);

@@ -152,7 +152,6 @@ mod tests {
         VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
     };
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
-    use finstack_quant_core::market_data::traits::Discounting;
     use finstack_quant_core::money::Money;
     use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
     use finstack_quant_core::types::Attributes;
@@ -165,7 +164,7 @@ mod tests {
         let usd_curve = DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
             .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (1.0, (-0.03_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 0.970_445_533_548_508_2)])
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
@@ -173,7 +172,7 @@ mod tests {
         let eur_curve = DiscountCurve::builder("EUR-OIS")
             .base_date(as_of)
             .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (1.0, (-0.01_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 0.990_049_833_749_168_1)])
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
@@ -298,18 +297,13 @@ mod tests {
                 DiscountCurve::builder("EUR-OIS")
                     .base_date(as_of)
                     .day_count(DayCount::Act365F)
-                    .knots([(0.0, 1.0), (1.0, (-0.03_f64).exp())])
+                    .knots([(0.0, 1.0), (1.0, 0.970_445_533_548_508_2)])
                     .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
                     .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
                     .build()
                     .expect("flat curve"),
             )
             .expect("insert market curve");
-        let df = market
-            .get_discount("USD-OIS")
-            .expect("discount curve")
-            .df_between_dates(as_of, expiry)
-            .expect("payment DF");
         let mut option = build_option(expiry);
         option
             .instrument_pricing_overrides
@@ -320,7 +314,7 @@ mod tests {
             option.barrier = barrier;
             option.touch_type = TouchType::NoTouch;
             let no_touch = option.value(&market, as_of).expect("no touch").amount();
-            assert!((no_touch - 100_000.0 * df).abs() < 1e-8);
+            assert!((no_touch - 97_036.577_417_974_23).abs() < 1e-8);
             option.touch_type = TouchType::OneTouch;
             assert_eq!(
                 option.value(&market, as_of).expect("one touch").amount(),
@@ -333,9 +327,27 @@ mod tests {
     fn zero_vol_touch_uses_drift_and_contractual_payment_time() {
         let as_of = date!(2024 - 01 - 01);
         let expiry = date!(2025 - 01 - 01);
-        for (direction, domestic, foreign) in [
-            (BarrierDirection::Up, 0.03_f64, 0.01_f64),
-            (BarrierDirection::Down, 0.01_f64, 0.03_f64),
+        // Deterministic drift reaches the first barrier at six months and
+        // the other at two years. USD 100k discounted to hit or 366-day expiry.
+        for (direction, domestic, foreign, trigger, distant, hit_pv, expiry_pv) in [
+            (
+                BarrierDirection::Up,
+                0.03_f64,
+                0.01_f64,
+                1.212_060_200_501_001_5,
+                1.248_972_929_030_865_8,
+                98_511.193_960_306_26,
+                97_036.577_417_974_23,
+            ),
+            (
+                BarrierDirection::Down,
+                0.01,
+                0.03,
+                1.188_059_800_499_001_7,
+                1.152_947_326_982_787_7,
+                99_501.247_919_268_24,
+                99_002.270_946_775_58,
+            ),
         ] {
             let mut market = build_market(as_of);
             for (id, rate) in [("USD-OIS", domestic), ("EUR-OIS", foreign)] {
@@ -344,7 +356,15 @@ mod tests {
                         DiscountCurve::builder(id)
                             .base_date(as_of)
                             .day_count(DayCount::Act365F)
-                            .knots([(0.0, 1.0), (1.0, (-rate).exp())])
+                            .knots([
+                                (0.0, 1.0),
+                                (
+                                    1.0,
+                                    finstack_quant_core::math::Compounding::Continuous
+                                        .df_from_rate(rate, 1.0)
+                                        .expect("continuous zero rate"),
+                                ),
+                            ])
                             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
                             .extrapolation(
                                 finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
@@ -356,25 +376,20 @@ mod tests {
             }
             let mut option = build_option(expiry);
             option.barrier_direction = direction;
-            option.barrier = 1.20 * ((domestic - foreign) * 0.5).exp();
+            option.barrier = trigger;
             option
                 .instrument_pricing_overrides
                 .market_quotes
                 .implied_volatility = Some(0.0);
             option.payout_timing = PayoutTiming::AtHit;
             let at_hit = option.value(&market, as_of).expect("hit payment").amount();
-            assert!((at_hit - 100_000.0 * (-domestic * 0.5).exp()).abs() < 1e-7);
+            assert!((at_hit - hit_pv).abs() < 1e-7);
             option.payout_timing = PayoutTiming::AtExpiry;
-            let df = market
-                .get_discount("USD-OIS")
-                .expect("curve")
-                .df_between_dates(as_of, expiry)
-                .expect("DF");
             let at_expiry = option
                 .value(&market, as_of)
                 .expect("expiry payment")
                 .amount();
-            assert!((at_expiry - 100_000.0 * df).abs() < 1e-8);
+            assert!((at_expiry - expiry_pv).abs() < 1e-8);
             assert!(at_hit > at_expiry);
             option.touch_type = TouchType::NoTouch;
             assert_eq!(
@@ -384,10 +399,9 @@ mod tests {
 
             // Move the trigger beyond the expiry horizon: the payout flips
             // back to the no-touch while the two expiry payouts still sum to DF*Q.
-            option.barrier = 1.20 * ((domestic - foreign) * 2.0).exp();
+            option.barrier = distant;
             assert!(
-                (option.value(&market, as_of).expect("survival").amount() - 100_000.0 * df).abs()
-                    < 1e-8
+                (option.value(&market, as_of).expect("survival").amount() - expiry_pv).abs() < 1e-8
             );
             option.touch_type = TouchType::OneTouch;
             assert_eq!(option.value(&market, as_of).expect("miss").amount(), 0.0);

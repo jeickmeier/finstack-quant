@@ -10,7 +10,6 @@ use finstack_quant_core::market_data::surfaces::{
     VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
 };
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_rates::cap_floor::{CapFloor, CapFloorVolType, RateOptionType};
@@ -22,19 +21,7 @@ fn build_flat_forward_curve(rate: f64, base_date: Date, curve_id: &str) -> Forwa
 }
 
 fn build_flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::flat(curve_id, base_date, rate, DayCount::Act360).unwrap()
 }
 
 fn build_flat_vol_surface(vol: f64, _base_date: Date, vol_surface_id: &str) -> VolSurface {
@@ -416,11 +403,11 @@ fn test_fixing_vs_payment_date_timing() {
 
     let pv = caplet.value(&market, as_of).unwrap();
 
-    // Forward-starting caplet should have positive value
+    // QuantLib 1.43 blackFormula, 2026-12-16, USD. Unadjusted
+    // ACT/360 accrual through June 1 with payment on June 3.
     assert!(
-        pv.amount() > 0.0,
-        "Forward-starting caplet should have positive value: {}",
-        pv.amount()
+        (pv.amount() - 649.450_175_752_932_9).abs() < 1e-8,
+        "pv={pv:?}"
     );
 
     // Price the same caplet ON the fixing date. Valuation is at start of day,
@@ -439,15 +426,8 @@ fn test_fixing_vs_payment_date_timing() {
         .insert_surface(vol_surface2);
 
     let pv_at_fixing = caplet.value(&market2, as_of_fixing).unwrap();
-    let mut zero_vol_caplet = caplet;
-    zero_vol_caplet
-        .instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.0);
-    let expected = zero_vol_caplet
-        .value(&market2, as_of_fixing)
-        .unwrap()
-        .amount();
+    // Same reference with 12% continuous projection and zero option time.
+    let expected = 18_125.761_529_051_72;
     assert!(
         (pv_at_fixing.amount() - expected).abs() < 1.0e-8,
         "same-day caplet should equal its zero-vol intrinsic {expected}, got {}",
@@ -511,15 +491,9 @@ fn test_seasoned_caplet_uses_historical_fixing_after_reset() {
 
     let pv = caplet.value(&market, as_of).unwrap().amount();
 
-    let tau = DayCount::Act360
-        .year_fraction(accrual_start, payment_date, Default::default())
-        .unwrap();
-    let df = market
-        .get_discount("USD_OIS")
-        .unwrap()
-        .df_between_dates(as_of, payment_date)
-        .unwrap();
-    let expected = 1_000_000.0 * tau * df * (0.07_f64 - 0.05_f64);
+    // Fixed USD coupon, 91 days ACT/360, 7% fixing, 5% strike.
+    // Offline DCF as of Feb 15, 46 days to payment at 3% ACT/360.
+    let expected = 5_036.213_022_799_351;
 
     assert!(
         (pv - expected).abs() < 0.01,

@@ -55,5 +55,7 @@ def test_periodic_monthly_reconciles_with_cumulative() -> None:
     perf = _two_month_perf()
     monthly = perf.periodic_returns("monthly")[0]
     total = perf.cumulative_returns()[0][-1]
-    chained = (1.0 + monthly[0][1]) * (1.0 + monthly[1][1]) - 1.0
-    assert abs(chained - total) < 1e-9
+    # 21 January and 20 February weekday returns of 10 bp,
+    # compounded independently in decimal arithmetic.
+    assert [value for _, value in monthly] == pytest.approx([0.02121133600540338, 0.020191144860542836], abs=1e-12)
+    assert total == pytest.approx(0.041830762023916966, abs=1e-12)

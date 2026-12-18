@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import math
 import sys
 
 import numpy as np
@@ -133,7 +132,6 @@ def test_scenario_pnl_empty_dataframe_has_float64_schema() -> None:
 
 
 def test_twrr_linked_accepts_series_dataframe_polars_and_arrow() -> None:
-    expected = twrr_linked([0.05, 0.03], horizon_years=1.0).cumulative
     pa_tbl = pa.table({"r": [0.05, 0.03]})
     pl_df = pl.DataFrame({"r": [0.05, 0.03]})
     pd_df = pd.DataFrame({"r": [0.05, 0.03]})
@@ -142,7 +140,7 @@ def test_twrr_linked_accepts_series_dataframe_polars_and_arrow() -> None:
     arr = np.array([0.05, 0.03], dtype=np.float64)
 
     for candidate in ([0.05, 0.03], arr, pd_ser, pl_ser, pd_df, pl_df, pa_tbl):
-        assert twrr_linked(candidate, horizon_years=1.0).cumulative == pytest.approx(expected)
+        assert twrr_linked(candidate, horizon_years=1.0).cumulative == pytest.approx(0.0815, abs=1e-12)
 
 
 def test_mwr_xirr_accepts_pandas_series_dataframe_polars_and_arrow() -> None:
@@ -192,7 +190,15 @@ def test_brinson_linked_tidy_frame_list_of_frames_and_carino_link_typed() -> Non
             "benchmark_return": 0.00,
         },
     ]
+    # Independent Carino link of period effects (0.002, 0.015, 0.010)
+    # and (0.003, -0.010, 0), using cumulative returns 9.0656% and 7.0825%.
+    allocation = 0.005228245158636379
+    selection = 0.0044879426192105075
+    interaction = 0.010114812222153127
     baseline = brinson_linked([p1, p2])
+    assert baseline.linked_allocation == pytest.approx(allocation, abs=1e-12)
+    assert baseline.linked_selection == pytest.approx(selection, abs=1e-12)
+    assert baseline.linked_interaction == pytest.approx(interaction, abs=1e-12)
 
     # carino_link fast-path with typed BrinsonPeriodResult objects
     typed_linked = carino_link([brinson_fachler(p1), brinson_fachler(p2)])
@@ -203,12 +209,12 @@ def test_brinson_linked_tidy_frame_list_of_frames_and_carino_link_typed() -> Non
     pl_list = [pl.DataFrame(p1), pl.DataFrame(p2)]
     pa_list = [pa.Table.from_pylist(p1), pa.Table.from_pylist(p2)]
     for candidate in (pd_list, pl_list, pa_list):
-        assert brinson_linked(candidate).linked_allocation == pytest.approx(baseline.linked_allocation)
+        assert brinson_linked(candidate).linked_allocation == pytest.approx(allocation, abs=1e-12)
 
     # Single tidy DataFrame with "period" column
     tidy_rows = [dict(row, period="2025Q1") for row in p1] + [dict(row, period="2025Q2") for row in p2]
     for tidy in (pd.DataFrame(tidy_rows), pl.DataFrame(tidy_rows), pa.Table.from_pylist(tidy_rows)):
-        assert brinson_linked(tidy).linked_selection == pytest.approx(baseline.linked_selection)
+        assert brinson_linked(tidy).linked_selection == pytest.approx(selection, abs=1e-12)
 
 
 def test_native_brinson_rows_do_not_require_pyarrow(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -233,12 +239,22 @@ def test_native_brinson_rows_do_not_require_pyarrow(monkeypatch: pytest.MonkeyPa
     with pa.ipc.new_stream(sink, table.schema) as writer:
         writer.write_table(table)
     native_table = ArrowTable.from_ipc(sink.getvalue().to_pybytes())
-    direct = brinson_fachler(rows).to_json()
-    linked = brinson_linked([rows]).to_json()
+    direct = brinson_fachler(rows)
+    linked = brinson_linked([rows])
 
     monkeypatch.setitem(sys.modules, "pyarrow", None)
-    assert brinson_fachler(native_table).to_json() == direct
-    assert brinson_linked([native_table]).to_json() == linked
+    native = brinson_fachler(native_table)
+    native_linked = brinson_linked([native_table])
+    assert native.to_json() == direct.to_json()
+    assert native_linked.to_json() == linked.to_json()
+    for period in (direct, native):
+        assert period.total_allocation == pytest.approx(0.002, abs=1e-12)
+        assert period.total_selection == pytest.approx(0.015, abs=1e-12)
+        assert period.total_interaction == pytest.approx(0.01, abs=1e-12)
+    for attribution in (linked, native_linked):
+        assert attribution.linked_allocation == pytest.approx(0.002, abs=1e-12)
+        assert attribution.linked_selection == pytest.approx(0.015, abs=1e-12)
+        assert attribution.linked_interaction == pytest.approx(0.01, abs=1e-12)
 
 
 def test_sa_ccr_trade_from_dataframe_handles_nat_nan_polars_and_arrow() -> None:
@@ -302,9 +318,9 @@ def test_core_math_linalg_stats_summation_accept_series_dataframes_arrow_and_int
     chol_pd = pd.DataFrame([[4.0, 2.0], [2.0, 3.0]])
     chol_pl = pl.DataFrame({"a": [4.0, 2.0], "b": [2.0, 3.0]})
     chol_pa = pa.table({"a": [4.0, 2.0], "b": [2.0, 3.0]})
-    expected_chol = linalg.cholesky_decomposition([[4.0, 2.0], [2.0, 3.0]])
+    expected_chol = [[2.0, 0.0], [1.0, 1.4142135623730951]]
 
-    for mat in (chol_pd, chol_pl, chol_pa):
+    for mat in ([[4.0, 2.0], [2.0, 3.0]], chol_pd, chol_pl, chol_pa):
         np.testing.assert_allclose(linalg.cholesky_decomposition(mat), expected_chol)
 
     x_pd = pd.DataFrame({"x1": [1.0, 2.0, 3.0]})
@@ -330,14 +346,11 @@ def test_vol_surface_orientation_not_transposed_for_pandas_polars_or_arrow() -> 
     strikes = [90.0, 100.0, 110.0]  # 3 columns
     grid = [[0.22, 0.20, 0.21], [0.25, 0.23, 0.24]]
 
-    ref = VolSurface(
-        "REF", expiries, strikes, grid, secondary_axis="strike", quote_type="black_lognormal", interpolation_mode="vol"
-    )
     pd_grid = pd.DataFrame(grid, columns=["90", "100", "110"])
     pl_grid = pl.DataFrame({"90": [0.22, 0.25], "100": [0.20, 0.23], "110": [0.21, 0.24]})
     pa_grid = pl_grid.to_arrow()
 
-    for label, vols in (("pd", pd_grid), ("pl", pl_grid), ("pa", pa_grid)):
+    for label, vols in (("list", grid), ("pd", pd_grid), ("pl", pl_grid), ("pa", pa_grid)):
         surf = VolSurface(
             label,
             expiries,
@@ -348,8 +361,8 @@ def test_vol_surface_orientation_not_transposed_for_pandas_polars_or_arrow() -> 
             interpolation_mode="vol",
         )
         assert surf.grid_shape == (2, 3)
-        assert get_surface_vol(surf, 1.0, 90.0) == pytest.approx(get_surface_vol(ref, 1.0, 90.0))
-        assert get_surface_vol(surf, 2.0, 110.0) == pytest.approx(get_surface_vol(ref, 2.0, 110.0))
+        assert get_surface_vol(surf, 1.0, 90.0) == pytest.approx(0.22)
+        assert get_surface_vol(surf, 2.0, 110.0) == pytest.approx(0.24)
 
 
 # ---------------------------------------------------------------------------
@@ -389,14 +402,30 @@ def test_compiled_features_match_for_pandas_and_polars_columns() -> None:
             "neutralized_zscore": features.neutralize_and_zscore(values, dates, factor),
         }
 
-    assert transform(polars_frame) == transform(pandas_frame)
+    ranks = [0.0, 1.0, 0.0, 1.0]
+    weights = [-0.5, 0.5, -0.5, 0.5]
+    polars_result = transform(polars_frame)
+    pandas_result = transform(pandas_frame)
+    assert polars_result == pandas_result
+    for output in (polars_result, pandas_result):
+        assert output["rank"] == ranks
+        assert output["diff"] == [None, None, 1.0, 2.0]
+        assert output["grouped"] == [-1.0, 1.0, -1.0, 1.0]
+        # The dummy spans each cross-section but is constant within each asset.
+        assert output["neutralize"] == [0.0, 0.0, 0.0, 0.0]
+        assert output["neutralized_zscore"] == [0.0, 0.0, 0.0, 0.0]
+        assert output["rolling_residual"] == [None, None, None, None]
+        assert output["rolling_beta"] == [None, None, 1.0, 1.0]
+        assert output["risk_weights"] == pytest.approx(weights)
+        assert output["rank_weights"] == pytest.approx(weights)
     spec = features.PanelTransformSpec(
         polars_frame["signal"],
         [{"name": "rank", "family": "cross_sectional", "op": "rank"}],
         time_key=polars_frame["date"],
     )
     result = features.transform_panel(spec)
-    assert result.to_polars()["rank"].to_list() == result.to_pandas()["rank"].tolist()
+    assert result.to_polars()["rank"].to_list() == ranks
+    assert result.to_pandas()["rank"].tolist() == ranks
 
 
 def test_compiled_features_accept_series_dataframes_arrow_and_datetime64() -> None:
@@ -405,7 +434,9 @@ def test_compiled_features_accept_series_dataframes_arrow_and_datetime64() -> No
     exp_pl = pl.DataFrame({"f": [0.0, 1.0, 0.0, 1.0]})
     exp_pa = exp_pl.to_arrow()
 
-    expected = neutralize([1.0, 2.0, 2.0, 4.0], ["2026-01-01"] * 4, [[0.0, 1.0, 0.0, 1.0]])
+    # Intercept and binary exposure fit the two group means of 1.5 and 3.0.
+    expected = [-0.5, -1.0, 0.5, 1.0]
+    assert neutralize([1.0, 2.0, 2.0, 4.0], ["2026-01-01"] * 4, [[0.0, 1.0, 0.0, 1.0]]) == pytest.approx(expected)
     assert neutralize(vals_pl, keys, exp_pl) == pytest.approx(expected)
     assert neutralize(pd.Series([1.0, 2.0, 2.0, 4.0]), keys, exp_pa) == pytest.approx(expected)
     assert transform_cross_sectional(
@@ -452,11 +483,14 @@ def test_analytics_accepts_pyarrow_and_finstack_arrow_table() -> None:
 
     returns_pa = pa.table({
         "date": [dt.date(2024, 1, 2), dt.date(2024, 1, 3)],
-        "FUND": [0.02, 105.0 / 102.0 - 1.0],
-        "BENCH": [0.01, 102.5 / 101.0 - 1.0],
+        "FUND": [0.02, 0.029411764705882353],
+        "BENCH": [0.01, 0.01485148514851485],
     })
     perf_ret = Performance.from_returns(returns_pa, initial_date="2024-01-01")
-    assert perf_ret.cumulative_returns()[0][-1] == pytest.approx(0.05)
+    for performance in (perf_from_pa, perf_ret):
+        cumulative = performance.cumulative_returns()
+        assert cumulative[0][-1] == pytest.approx(0.05)
+        assert cumulative[1][-1] == pytest.approx(0.025)
 
     # multi_factor_greeks with Arrow factor table + frequency declared
     returns_long = pa.table({
@@ -469,7 +503,8 @@ def test_analytics_accepts_pyarrow_and_finstack_arrow_table() -> None:
     })
     perf_mfg = Performance.from_returns(returns_long, initial_date="2024-01-01", frequency="daily")
     greeks = perf_mfg.multi_factor_greeks("FUND", factors_pa, risk_free_rate=0.0, date_col="dt")
-    assert len(greeks.betas) == 1
+    # Intercept OLS of the four FUND returns on MKT.
+    assert greeks.betas == pytest.approx([1.306483300589391], abs=1e-12)
 
 
 def test_portfolio_polars_arrow_and_series_paths() -> None:
@@ -477,24 +512,22 @@ def test_portfolio_polars_arrow_and_series_paths() -> None:
     s1 = StrategyAllocationInput("A", risk_budget=0.5)
     s2 = StrategyAllocationInput("B", risk_budget=0.5)
     cov_list = [[0.04, 0.01], [0.01, 0.09]]
-    base_alloc = allocate_weights(WeightAllocationSpec("risk_budget", 1000.0, [s1, s2], covariance=cov_list)).to_json()
+    # Equal contributions with 20% and 30% volatility imply 60:40 weights.
     for cov in (
+        cov_list,
         pd.DataFrame(cov_list),
         pl.DataFrame({"a": [0.04, 0.01], "b": [0.01, 0.09]}),
         pa.table({"a": [0.04, 0.01], "b": [0.01, 0.09]}),
     ):
-        assert (
-            allocate_weights(WeightAllocationSpec("risk_budget", 1000.0, [s1, s2], covariance=cov)).to_json()
-            == base_alloc
-        )
+        result = allocate_weights(WeightAllocationSpec("risk_budget", 1000.0, [s1, s2], covariance=cov))
+        assert [row["weight"] for row in result.allocations] == pytest.approx([0.6, 0.4])
 
     # excess_returns with typed DurationCellTable & Polars/Arrow positions
     ref = [{"duration": 1.0, "total_return": 0.02}]
     tbl = cell_returns_from_reference(ref, "UST", {"width": 2.0})
     pos = [{"id": "B1", "weight": 1.0, "duration": 1.0, "total_return": 0.03}]
-    er_base = excess_returns(pos, tbl).portfolio_excess_return
-    assert excess_returns(pl.DataFrame(pos), tbl).portfolio_excess_return == pytest.approx(er_base)
-    assert excess_returns(pa.Table.from_pylist(pos), tbl).portfolio_excess_return == pytest.approx(er_base)
+    for positions in (pos, pl.DataFrame(pos), pa.Table.from_pylist(pos)):
+        assert excess_returns(positions, tbl).portfolio_excess_return == pytest.approx(0.01)
 
     # factor_brinson_attribution with pl.Series factor_returns
     fb_in = {
@@ -511,7 +544,7 @@ def test_portfolio_polars_arrow_and_series_paths() -> None:
     port = pl.DataFrame([{"cell": "0-3", "sector": "GOVT", "weight": 1.0, "total_return": 0.02}])
     bench = pa.Table.from_pylist([{"cell": "0-3", "sector": "GOVT", "weight": 1.0, "total_return": 0.01}])
     g1 = grid_attribution(port, bench)
-    assert grid_carino_link([g1, g1]).linked_selection == pytest.approx(0.0203, abs=1e-4)
+    assert grid_carino_link([g1, g1]).linked_selection == pytest.approx(0.0203, abs=1e-12)
 
     # FactorModel factor_stress & factor_stress_pnl with dict, Series, Polars, Arrow
     cfg = json.dumps({
@@ -557,29 +590,27 @@ def test_portfolio_polars_arrow_and_series_paths() -> None:
             ],
         })
     )
-    curve = DiscountCurve(
-        "USD-OIS",
-        "2025-01-15",
-        [(t, math.exp(-0.04 * t)) for t in (0.0, 0.5, 1.0, 2.0)],
-        interp="monotone_convex",
-        extrapolation="extend",
-        day_count="act_365f",
-    )
+    curve = DiscountCurve.flat("USD-OIS", dt.date(2025, 1, 15), 0.04, "act_365f")
     market = MarketContext().insert(curve)
     fm = FactorModel.from_config(FactorModelConfig.from_json(cfg))
-    base_pnl = fm.factor_stress_pnl(book, market, "2025-01-15", [("usd_rates", 1.0)]).total_pnl
-    assert abs(base_pnl) > 0.0
+    # Independent 181-day ACT/360 deposit cashflows discounted ACT/365F
+    # at 4% and 4.01%. Variance uses the stressed central 1 bp sensitivity.
+    pnl = -49.591577291530735
+    variance = 0.24592025872518898
     arrow_stresses = pa.table({"factor_id": ["usd_rates"], "shift": [1.0]})
     for stresses in (
+        [("usd_rates", 1.0)],
         {"usd_rates": 1.0},
         pd.Series({"usd_rates": 1.0}),
         pl.DataFrame({"factor_id": ["usd_rates"], "shift": [1.0]}),
         arrow_stresses,
     ):
-        assert fm.factor_stress_pnl(book, market, "2025-01-15", stresses).total_pnl == pytest.approx(base_pnl)
-        assert fm.factor_stress(book, market, "2025-01-15", stresses).stressed_decomposition.total_risk >= 0.0
+        assert fm.factor_stress_pnl(book, market, "2025-01-15", stresses).total_pnl == pytest.approx(pnl, abs=1e-8)
+        assert fm.factor_stress(
+            book, market, "2025-01-15", stresses
+        ).stressed_decomposition.total_risk == pytest.approx(variance, rel=1e-9)
     assert fm.factor_stress_pnl(book, market, "2025-01-15", arrow_stresses.to_reader()).total_pnl == pytest.approx(
-        base_pnl
+        pnl, abs=1e-8
     )
 
 
@@ -621,20 +652,27 @@ def test_margin_polars_and_arrow_inputs() -> None:
 
     frtb = FrtbSensitivities("USD")
     frtb.add_girr_delta("USD", "USD-OIS", "5Y", 100_000.0)
-    frtb_pl = frtb.to_polars()
-    assert FrtbSensitivities.from_dataframe(frtb_pl, "USD").to_json() == frtb.to_json()
-    assert FrtbSensitivities.from_dataframe(frtb.to_pyarrow(), "USD").to_json() == frtb.to_json()
+    for frame in (frtb.to_polars(), frtb.to_pyarrow()):
+        restored = FrtbSensitivities.from_dataframe(frame, "USD")
+        assert restored.to_json() == frtb.to_json()
+        assert restored.to_polars()["amount"].to_list() == [100_000.0]
 
     # VmCalculator.generate_margin_calls & MarginFundingSpread.dated with 2-col frames
     calc = VmCalculator(CsaSpec.usd_regulatory())
     calls_pl = pl.DataFrame({"date": ["2024-06-17", "2024-06-18"], "exposure": [1e6, 4e5]})
-    expected_calls = calc.generate_margin_calls(calls_pl, 0.0).to_dict()
-    assert expected_calls["call_type"] == [
-        "variation_margin_collect",
-        "variation_margin_post",
-    ]
+    # Zero threshold, 500k MTA, T+1 settlement skipping Juneteenth.
+    expected_calls = {
+        "call_date": ["2024-06-17", "2024-06-18"],
+        "settlement_date": ["2024-06-18", "2024-06-20"],
+        "call_type": ["variation_margin_collect", "variation_margin_post"],
+        "amount": [1e6, 600_000.0],
+        "mtm_trigger": [1e6, 4e5],
+        "threshold": [0.0, 0.0],
+        "mta_applied": [500_000.0, 500_000.0],
+        "currency": ["USD", "USD"],
+    }
     arrow_calls = calls_pl.to_arrow()
-    for tbl in (calls_pl.to_pandas(), arrow_calls, arrow_calls.to_reader()):
+    for tbl in (calls_pl, calls_pl.to_pandas(), arrow_calls, arrow_calls.to_reader()):
         assert calc.generate_margin_calls(tbl, 0.0).to_dict() == expected_calls
 
     spread = pa.table({"date": ["2024-06-17", "2025-06-17"], "spread_bp": [40.0, 50.0]})
@@ -716,7 +754,7 @@ def test_models_polars_and_arrow_inputs() -> None:
         model_pd = CreditCalibrator.from_dataframe(
             spreads_pd, tags, [0.010, 0.0101], {"name": "G", "series_id": "G"}, config=cfg
         )
-        assert model_pd.n_issuers == model_pl.n_issuers
+        assert model_pd.n_issuers == 1
 
     model_pa = CreditCalibrator.from_dataframe(
         spreads_pl.to_arrow(),
@@ -779,12 +817,18 @@ def test_models_polars_and_arrow_inputs() -> None:
     ])
     loss_res = simulate_portfolio_loss(exp_pa, PortfolioLossConfig(200, 42, 0.99, CopulaSpec.gaussian()))
     assert len(loss_res.losses) == 200
+    # A single name either survives or loses 60% of the 100 notional.
+    assert all(loss in (0.0, 60.0) for loss in loss_res.losses)
 
     # build_stress_attribution
-    pnls_pl = pl.DataFrame({"A": [-8.0, -2.0] + [0.5] * 38, "B": [-2.0, -4.0] + [0.5] * 38})
-    assert build_stress_attribution(None, pnls_pl, 0.95).var_threshold == pytest.approx(-6.0)
-    assert build_stress_attribution(None, pnls_pl.to_arrow(), 0.95).var_threshold == pytest.approx(-6.0)
-    assert build_stress_attribution(None, pnls_pl.to_arrow().to_reader(), 0.95).var_threshold == pytest.approx(-6.0)
+    quiet = [0.5] * 38
+    pnls_pl = pl.DataFrame({"A": [-8.0, -2.0, *quiet], "B": [-2.0, -4.0, *quiet]})
+    pnls_pa = pnls_pl.to_arrow()
+    for table in (pnls_pl, pnls_pa, pnls_pa.to_reader()):
+        stress = build_stress_attribution(None, table, 0.95)
+        assert stress.var_threshold == pytest.approx(-6.0)
+        assert [row.avg_tail_pnl for row in stress.position_contributions] == [-5.0, -3.0]
+        assert [row.tail_loss_share for row in stress.position_contributions] == pytest.approx([0.625, 0.375])
 
 
 def test_labeled_square_matrices_follow_row_labels() -> None:
@@ -823,9 +867,11 @@ def test_statements_attribution_and_cashflows_polars_and_arrow_inputs() -> None:
     assert spec_reader.to_json() == spec_pl.to_json()
 
     overrides = pa.table({"period": ["2025Q1", "2025Q2"], "value": [1.0, 2.0]})
-    expected_overrides = ForecastSpec.overrides({"2025Q1": 1.0, "2025Q2": 2.0}).to_json()
-    assert ForecastSpec.overrides(overrides).to_json() == expected_overrides
-    assert ForecastSpec.overrides(overrides.to_reader()).to_json() == expected_overrides
+    for series in ({"2025Q1": 1.0, "2025Q2": 2.0}, overrides, overrides.to_reader()):
+        assert json.loads(ForecastSpec.overrides(series).to_json()) == {
+            "method": "override",
+            "params": {"overrides": {"2025Q1": 1.0, "2025Q2": 2.0}},
+        }
 
     # PeerSet.from_dataframe
     peer_pl = pl.DataFrame({"company": ["SUBJ", "PEER"], "leverage": [3.0, 2.0]})
@@ -913,7 +959,7 @@ def test_curve_fit_reads_named_columns_from_pandas_polars_and_arrow() -> None:
     data = {
         "rating": ["A"] * 6 + ["BBB"] * 4,
         "duration": duration,
-        "spread": [50.0 + 2.0 * x + (3.0 if index % 2 else -3.0) for index, x in enumerate(duration)],
+        "spread": [49.0, 57.0, 53.0, 63.0, 63.0, 73.0, 49.0, 61.0, 59.0, 71.0],
         "weight": [1.0, 2.0] * 5,
         "currency": ["USD", "EUR"] * 5,
         "unused": [None] * 10,
@@ -929,8 +975,22 @@ def test_curve_fit_reads_named_columns_from_pandas_polars_and_arrow() -> None:
         ArrowTable.from_ipc(sink.getvalue().to_pybytes()),
     ]
     predictions = [fit(spec, frame).predict(frame) for frame in frames]
-    assert len(predictions[0]) == 10
-    assert all(math.isfinite(value) for value in predictions[0])
+    # Separate weighted normal equations for each cohort with the three-knot
+    # natural spline, curvature penalty 3 and USD/EUR contrast (-2, 1) penalty 2.5.
+    expected_spreads = [
+        49.36915887285012,
+        56.64746449942908,
+        53.472314529031216,
+        62.77918974912919,
+        63.61001947948685,
+        72.84759931075769,
+        49.28204461019559,
+        60.468735872739124,
+        60.01876146368129,
+        70.88086109032241,
+    ]
+    for values in predictions:
+        assert values == pytest.approx(expected_spreads, abs=1e-8)
     assert all(other == predictions[0] for other in predictions[1:])
 
     # A missing cell is never dropped: a number arrives as NaN and a level as

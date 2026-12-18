@@ -25,19 +25,16 @@ fn build_flat_forward_curve(rate: f64, base_date: Date, curve_id: &str) -> Forwa
 }
 
 fn build_flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::from_zero_rates(
+        curve_id,
+        base_date,
+        &[(0.0, rate), (1.0, rate), (5.0, rate), (10.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap()
 }
 
 fn build_flat_vol_surface(vol: f64, _base_date: Date, vol_surface_id: &str) -> VolSurface {
@@ -278,7 +275,6 @@ fn same_day_unpublished_fixing_caps_theta_without_historical_series() {
 #[test]
 fn multi_period_cap_theta_respects_the_opening_publication_cutoff() {
     let as_of = date!(2024 - 01 - 02);
-    let rolled = date!(2024 - 01 - 03);
     let mut cap = create_standard_cap(as_of, date!(2024 - 07 - 02), 0.05);
     cap.start_date = as_of;
     cap.forward_curve_id = "TEST-TERM-3M".into();
@@ -307,29 +303,20 @@ fn multi_period_cap_theta_respects_the_opening_publication_cutoff() {
             .unwrap()
             .measures["theta"]
     };
-    let pv = |market: &MarketContext, date| cap.value(market, date).unwrap().amount();
-
-    // Jan 2 to Apr 2 is 91 actual days. The index sets at its annualized simple
-    // forward; the 75 bp coupon spread is applied separately by the pricer.
-    let tau = 91.0 / 360.0;
-    let opening_index_rate = (0.05_f64 * tau).exp_m1() / tau;
-    let projected = with_fixing(opening_index_rate);
+    // Offline QuantLib 1.43 Black pricing on Jan 2 and Jan 3 for
+    // two ACT/360 coupons, effective strike 4.25%. One-day USD carry.
+    // A preloaded but unpublished quote cannot affect the opening fixing.
     let preloaded = with_fixing(0.75);
-    let expected = pv(&projected, rolled) - pv(&market, as_of);
     for opening in [&market, &preloaded] {
         let actual = theta(opening);
         assert!(
-            (actual - expected).abs() < 1e-8,
-            "before release, theta {actual} must use the opening projection: {expected}"
+            (actual - (-1.660_958_000_724_349_4)).abs() < 1e-8,
+            "{actual}"
         );
     }
-
     let published = preloaded
-        .clone()
         .with_published_fixings(as_of, vec!["TEST-TERM-3M".into()])
         .unwrap();
-    let expected_published = pv(&preloaded, rolled) - pv(&published, as_of);
     let actual = theta(&published);
-    assert!((actual - expected_published).abs() < 1e-8);
-    assert!((expected - expected_published).abs() > 1.0);
+    assert!((actual - 12.966_992_180_590_75).abs() < 1e-8, "{actual}");
 }

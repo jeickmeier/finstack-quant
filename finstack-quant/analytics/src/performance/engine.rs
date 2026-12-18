@@ -97,12 +97,28 @@ pub(crate) fn returns_panel(
 /// assert_eq!(sharpe.len(), 2);
 /// assert_eq!(beta.len(), 2);
 /// assert_eq!(rolling.values.len(), 3);
+/// // Sample standard deviations with 252 sessions and 2% effective annual cash.
+/// assert!((sharpe[0] - 4.619441752373726).abs() < 1e-12);
+/// assert!((sharpe[1] - 5.713838088407975).abs() < 1e-12);
+/// assert!((beta[0].beta - 1.0).abs() < 1e-12);
+/// assert!((beta[1].beta - 1.5664803793925377).abs() < 1e-12);
+/// let controls = [5.755882819755159, -1.216309374623234, 9.30636549926426];
+/// for (actual, expected) in rolling.values.iter().zip(controls) {
+///     assert!((actual - expected).abs() < 1e-12);
+/// }
 ///
 /// perf.reset_date_range(
 ///     Date::from_calendar_date(2025, Month::January, 3).unwrap(),
 ///     Date::from_calendar_date(2025, Month::January, 6).unwrap(),
 /// )?;
-/// assert_eq!(perf.cagr(finstack_quant_analytics::CagrDayCount::default(), finstack_quant_core::dates::DayCountContext::default())?.len(), 2);
+/// // The first included return ends Jan 3, so the holding starts at Jan 2.
+/// let cagr = perf.cagr(
+///     finstack_quant_analytics::CagrDayCount::default(),
+///     finstack_quant_core::dates::DayCountContext::default(),
+/// )?;
+/// assert_eq!(cagr.len(), 2);
+/// assert!((cagr[0] - 4.985099801780839).abs() < 1e-12);
+/// assert!((cagr[1] - 12.732937737791444).abs() < 1e-12);
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 #[derive(Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]

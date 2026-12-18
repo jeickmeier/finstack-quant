@@ -22,6 +22,13 @@ fn calculate_vm_usd_regulatory() {
         serde_wasm_bindgen::from_value(result).unwrap();
     assert_eq!(vm.gross_exposure.amount(), 1_000_000.0);
     assert_eq!(vm.gross_exposure.currency().to_string(), "USD");
+    // Saturday rolls to Monday with one business day to settlement.
+    assert_eq!(vm.date.to_string(), "2024-06-17");
+    assert_eq!(vm.settlement_date.to_string(), "2024-06-18");
+    // Transfer at the regulatory 500k minimum, zero threshold and independent amount.
+    assert_eq!(vm.unrounded_call.amount(), 500_000.);
+    assert_eq!(vm.collect_amount.amount(), 500_000.);
+    assert_eq!(vm.post_amount.amount(), 0.);
     assert!(vm.requires_call());
 }
 
@@ -39,6 +46,13 @@ fn calculate_vm_eur_regulatory() {
     let vm: finstack_quant_margin::calculators::VmResult =
         serde_wasm_bindgen::from_value(result).unwrap();
     assert_eq!(vm.gross_exposure.currency().to_string(), "EUR");
+    assert_eq!(vm.date.to_string(), "2024-03-01");
+    assert_eq!(vm.settlement_date.to_string(), "2024-03-04");
+    // EUR 100k excess collateral is below the 500k transfer minimum.
+    assert_eq!(vm.unrounded_call.amount(), -100_000.);
+    assert_eq!(vm.collect_amount.amount(), 0.);
+    assert_eq!(vm.post_amount.amount(), 0.);
+    assert!(!vm.requires_call());
 }
 
 #[wasm_bindgen_test]

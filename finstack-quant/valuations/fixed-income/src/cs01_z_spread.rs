@@ -451,7 +451,7 @@ mod tests {
     #[test]
     fn price_at_spread_zero_matches_base_pv() {
         let cached = vec![(0.5, 0.98, 100.0), (2.0, 0.92, 100.0), (5.0, 0.80, 1000.0)];
-        let base: f64 = cached.iter().map(|(_, df, amt)| df * amt).sum();
+        let base = 990.0; // Cash amounts at the three specified factors, in USD.
         let pv = price_at_spread(
             &cached,
             0.0,
@@ -480,13 +480,14 @@ mod tests {
         assert!(hi < lo, "widening spread must reduce PV: lo={lo} hi={hi}");
     }
 
-    /// The anchor solve recovers the spread that produced a target price.
+    /// Independent annual-compounded DCF at a 123 bp spread.
     #[test]
-    fn solve_anchor_spread_roundtrips() {
+    fn solve_anchor_spread_matches_fixed_quote() {
         let cached = vec![(1.0, 0.97, 50.0), (2.0, 0.94, 50.0), (3.0, 0.90, 1050.0)];
         let m = finstack_quant_core::math::Compounding::Periodic(std::num::NonZeroU32::MIN);
         let z_true = 0.0123;
-        let target = price_at_spread(&cached, z_true, m).unwrap();
+        let target = 1_005.943_910_947_496_5;
+        assert!((price_at_spread(&cached, z_true, m).unwrap() - target).abs() < 1e-9);
         let z = solve_anchor_spread(&cached, m, target).unwrap();
         assert!((z - z_true).abs() < 1e-8, "z={z} z_true={z_true}");
     }
@@ -522,37 +523,48 @@ mod tests {
         assert_eq!(groups[2], vec![1]); // 1.0 -> 1.0
         assert_eq!(groups[3], vec![2]); // 4.0 -> 5.0
         assert_eq!(groups[4], vec![3]); // 40.0 -> last
-        let total: usize = groups.iter().map(Vec::len).sum();
-        assert_eq!(total, cached.len());
+        assert!(groups[1].is_empty());
+        assert_eq!(groups.len(), 5);
     }
 
-    /// Per-bucket spread bumps sum exactly to the parallel bump (PV is additive
-    /// over flows, each flow's contribution depends only on its own spread).
+    /// Offline DCF on a monthly USD 100 annuity plus USD 1,000 final
+    /// principal, 4% continuous base and a quarterly 500 bp spread.
+    /// The references are unscaled differences in USD for +/- 1 bp.
     #[test]
-    fn bucketed_bumps_reconcile_to_parallel() {
-        let cached: Vec<_> = (1..=360)
-            .map(|i| {
-                let t = f64::from(i) / 12.0;
-                (t, (-0.04 * t).exp(), if i == 360 { 1100.0 } else { 100.0 })
-            })
+    fn bucketed_bumps_match_monthly_annuity_reference() {
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_core::market_data::term_structures::DiscountCurve;
+        use time::macros::date;
+
+        let curve =
+            DiscountCurve::flat("USD", date!(2025 - 01 - 01), 0.04, DayCount::Act365F).unwrap();
+        let monthly = finstack_quant_core::math::time_grid::TimeGrid::uniform(30.0, 360)
+            .expect("monthly grid");
+        let mut cached: Vec<_> = monthly.times()[1..360]
+            .iter()
+            .map(|&time| (time, curve.df(time).expect("monthly factor"), 100.0))
             .collect();
-        let buckets = vec![0.01, 1.0, 3.0, 10.0, 30.0];
-        let groups = assign_buckets(&cached, &buckets);
+        cached.push((30.0, curve.df(30.0).expect("maturity factor"), 1100.0));
+        let groups = assign_buckets(&cached, &[0.01, 1.0, 3.0, 10.0, 30.0]);
         let m = finstack_quant_core::math::Compounding::QUARTERLY;
-        let dz = 1e-4;
-
-        let base_z = 0.05;
-        let parallel = price_at_spread(&cached, base_z + dz, m).unwrap()
-            - price_at_spread(&cached, base_z - dz, m).unwrap();
-
-        let mut bucket_sum = 0.0;
-        for group in &groups {
-            bucket_sum += bucket_pv_difference(&cached, base_z, group, dz, m).unwrap();
+        for (spread, expected) in [
+            (0.0501, 12_538.111_757_208_873),
+            (0.0499, 12_560.569_984_989_783),
+        ] {
+            let actual = price_at_spread(&cached, spread, m).unwrap();
+            assert!((actual - expected).abs() < 1e-9, "{spread} {actual}");
         }
-
-        assert!(
-            (parallel - bucket_sum).abs() < 1e-9,
-            "parallel={parallel} bucket_sum={bucket_sum}"
-        );
+        let expected = [
+            0.0,
+            -0.119_525_361_692,
+            -0.788_258_201_410,
+            -5.757_292_653_055,
+            -15.793_151_564_752,
+        ];
+        assert_eq!(groups.len(), expected.len());
+        for (group, reference) in groups.iter().zip(expected) {
+            let actual = bucket_pv_difference(&cached, 0.05, group, 1e-4, m).unwrap();
+            assert!((actual - reference).abs() < 1e-9, "{actual} != {reference}");
+        }
     }
 }

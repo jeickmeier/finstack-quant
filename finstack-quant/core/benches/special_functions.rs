@@ -12,7 +12,7 @@ use finstack_quant_core::math::special_functions::{
     erf, ln_gamma, log_norm_cdf, norm_cdf, norm_cdf_unchecked, norm_pdf, standard_normal_inv_cdf,
     student_t_cdf, student_t_inv_cdf,
 };
-use std::f64::consts::{PI, SQRT_2};
+
 use std::hint::black_box;
 
 fn assert_close(actual: f64, expected: f64, tol: f64, label: &str) {
@@ -29,7 +29,7 @@ fn bench_normal_scalar(c: &mut Criterion) {
     group.bench_function("norm_cdf", |b| {
         let x = 0.75;
         let actual = norm_cdf(x).expect("norm_cdf");
-        let expected = 0.5 * (1.0 + erf(x / SQRT_2).expect("erf"));
+        let expected = 0.7733726476231317;
         assert_close(actual, expected, 1e-14, "norm_cdf");
         b.iter(|| black_box(norm_cdf(black_box(x)).expect("norm_cdf")));
     });
@@ -39,13 +39,14 @@ fn bench_normal_scalar(c: &mut Criterion) {
         let actual = norm_cdf_unchecked(x);
         let checked = norm_cdf(x).expect("norm_cdf");
         assert_eq!(actual.to_bits(), checked.to_bits());
+        assert_close(actual, 0.7733726476231317, 1e-14, "unchecked CDF");
         b.iter(|| black_box(norm_cdf_unchecked(black_box(x))));
     });
 
     group.bench_function("norm_pdf", |b| {
         let x = 0.75;
         let actual = norm_pdf(x).expect("norm_pdf");
-        let expected = (-0.5 * x * x).exp() / (2.0 * PI).sqrt();
+        let expected = 0.30113743215480443;
         assert_close(actual, expected, 1e-14, "norm_pdf");
         b.iter(|| black_box(norm_pdf(black_box(x)).expect("norm_pdf")));
     });
@@ -53,35 +54,25 @@ fn bench_normal_scalar(c: &mut Criterion) {
     group.bench_function("log_norm_cdf_central", |b| {
         let x = -1.25;
         let actual = log_norm_cdf(x).expect("log_norm_cdf");
-        assert_close(
-            actual.exp(),
-            norm_cdf(x).expect("norm_cdf"),
-            1e-14,
-            "log_norm_cdf central",
-        );
+        assert_close(actual, -2.247625677214318, 1e-14, "log_norm_cdf central");
         b.iter(|| black_box(log_norm_cdf(black_box(x)).expect("log_norm_cdf")));
     });
 
     group.bench_function("log_norm_cdf_pos", |b| {
         let x = 1.25;
         let actual = log_norm_cdf(x).expect("log_norm_cdf");
-        assert_close(
-            actual.exp(),
-            norm_cdf(x).expect("norm_cdf"),
-            1e-14,
-            "log_norm_cdf pos",
-        );
+        assert_close(actual, -0.11165782847292514, 1e-14, "log_norm_cdf pos");
         b.iter(|| black_box(log_norm_cdf(black_box(x)).expect("log_norm_cdf")));
     });
 
     group.bench_function("log_norm_cdf_deep_tail", |b| {
         let x = -15.0;
         let actual = log_norm_cdf(x).expect("log_norm_cdf deep tail");
-        let base = -0.5 * x * x - (-x).ln() - 0.5 * (2.0 * PI).ln();
-        let lower = base + (1.0 - 1.0 / (x * x)).ln();
-        assert!(
-            actual.is_finite() && actual > lower && actual < base,
-            "deep tail {actual} outside Mills bounds ({lower}, {base})"
+        assert_close(
+            actual,
+            -116.13138484571166,
+            1e-12,
+            "deep tail log probability",
         );
         b.iter(|| black_box(log_norm_cdf(black_box(x)).expect("log_norm_cdf deep tail")));
     });
@@ -121,6 +112,9 @@ fn bench_normal_scalar(c: &mut Criterion) {
 fn bench_normal_batch_1024(c: &mut Criterion) {
     let mut group = c.benchmark_group("normal_batch_1024");
     const N: usize = 1024;
+    let reference: Vec<[f64; 3]> =
+        serde_json::from_str(include_str!("data/normal.json")).expect("NormalDist references");
+    assert_eq!(reference.len(), N);
 
     group.bench_function("norm_cdf", |b| {
         let xs: Vec<f64> = (0..N)
@@ -135,7 +129,7 @@ fn bench_normal_batch_1024(c: &mut Criterion) {
             if i > 0 {
                 assert!(out[i] > out[i - 1]);
             }
-            assert_close(out[i] + out[N - 1 - i], 1.0, 1e-12, "cdf symmetry");
+            assert_close(out[i], reference[i][0], 1e-13, "batch CDF");
         }
         b.iter(|| {
             for (dst, &x) in out.iter_mut().zip(black_box(xs.as_slice())) {
@@ -155,6 +149,7 @@ fn bench_normal_batch_1024(c: &mut Criterion) {
         }
         for (i, &v) in out.iter().enumerate() {
             assert_eq!(v.to_bits(), norm_cdf(xs[i]).expect("ref").to_bits());
+            assert_close(v, reference[i][0], 1e-13, "unchecked batch CDF");
         }
         b.iter(|| {
             for (dst, &x) in out.iter_mut().zip(black_box(xs.as_slice())) {
@@ -175,6 +170,7 @@ fn bench_normal_batch_1024(c: &mut Criterion) {
         for i in 0..N {
             assert!(out[i].is_finite() && out[i] > 0.0);
             assert_close(out[i], out[N - 1 - i], 1e-14, "pdf symmetry");
+            assert_close(out[i], reference[i][1], 1e-14, "batch PDF");
         }
         b.iter(|| {
             for (dst, &x) in out.iter_mut().zip(black_box(xs.as_slice())) {
@@ -197,7 +193,7 @@ fn bench_normal_batch_1024(c: &mut Criterion) {
             if i > 0 {
                 assert!(out[i] > out[i - 1]);
             }
-            assert_close(out[i] + out[N - 1 - i], 0.0, 1e-10, "inv_cdf symmetry");
+            assert_close(out[i], reference[i][2], 1e-11, "batch quantile");
         }
         b.iter(|| {
             for (dst, &p) in out.iter_mut().zip(black_box(ps.as_slice())) {
@@ -218,19 +214,31 @@ fn bench_erf_and_gamma(c: &mut Criterion) {
         let pos = erf(x).expect("erf");
         let neg = erf(-x).expect("erf neg");
         assert!(pos > 0.92 && pos < 0.93);
-        assert_close(pos + neg, 0.0, 1e-14, "erf oddness");
+        assert_close(pos, 0.9229001282564582, 1e-14, "erf");
+        assert_close(neg, -0.9229001282564582, 1e-14, "erf");
         b.iter(|| black_box(erf(black_box(x)).expect("erf")));
     });
 
-    for (name, x) in [
-        ("ln_gamma_small", 0.25),
-        ("ln_gamma_mid", 5.5),
-        ("ln_gamma_large", 100.5),
+    for (name, x, expected, successor) in [
+        (
+            "ln_gamma_small",
+            0.25,
+            1.2880225246980772,
+            -0.09827183642181264,
+        ),
+        ("ln_gamma_mid", 5.5, 3.9578139676187165, 5.662562059857141),
+        (
+            "ln_gamma_large",
+            100.5,
+            361.4355404677776,
+            366.04569819527677,
+        ),
     ] {
         group.bench_function(name, |b| {
             let val = ln_gamma(x).expect("ln_gamma");
             let next = ln_gamma(x + 1.0).expect("ln_gamma(x+1)");
-            assert_close(next - val, x.ln(), 1e-11, name);
+            assert_close(next, successor, 1e-11, name);
+            assert_close(val, expected, 1e-11, name);
             b.iter(|| black_box(ln_gamma(black_box(x)).expect("ln_gamma")));
         });
     }
@@ -241,14 +249,19 @@ fn bench_erf_and_gamma(c: &mut Criterion) {
 fn bench_student_t(c: &mut Criterion) {
     let mut group = c.benchmark_group("student_t");
 
-    for df in [3.0_f64, 10.0, 100.0] {
+    for (df, left, right) in [
+        (3.0_f64, 0.07242610428242674, 0.9275738957175732),
+        (10.0_f64, 0.039218120123849454, 0.9607818798761505),
+        (100.0_f64, 0.026389450683113935, 0.9736105493168861),
+    ] {
         let label = format!("df_{}", df as u32);
         group.bench_with_input(BenchmarkId::new("cdf", &label), &df, |b, &df| {
             let x = -1.96;
             let lo = student_t_cdf(x, df).expect("student_t_cdf");
             let hi = student_t_cdf(-x, df).expect("student_t_cdf sym");
-            assert_close(lo + hi, 1.0, 1e-14, "student_t symmetry");
-            let normal_tail = norm_cdf(x).expect("norm_cdf");
+            assert_close(lo, left, 1e-13, "Student lower CDF");
+            assert_close(hi, right, 1e-13, "Student upper CDF");
+            let normal_tail = 0.02499789514822043;
             assert!(lo > normal_tail && lo < 0.5);
             b.iter(|| {
                 black_box(student_t_cdf(black_box(x), black_box(df)).expect("student_t_cdf"))
@@ -288,7 +301,7 @@ fn bench_chi_squared_quantile(c: &mut Criterion) {
                 "{name}: quantile {q} outside ({lo}, {hi})"
             );
             if (df - 2.0).abs() < 1e-12 {
-                let exact = -2.0 * (-p).ln_1p();
+                let exact = 5.991_464_547_107_982;
                 assert_close(q, exact, 1e-10 * exact, "chi2 df=2 exact");
             }
             b.iter(|| {
@@ -359,8 +372,7 @@ fn bench_piecewise_integrate(c: &mut Criterion) {
         let actual = curve
             .integrate(kappa, anchor, start, end)
             .expect("1_seg integrate");
-        let expected =
-            0.015_f64 * 0.015 * (1.0 - (-2.0 * kappa * (end - start)).exp()) / (2.0 * kappa);
+        let expected = 0.0014222712573642546;
         assert_close(actual, expected, 1e-14, "piecewise 1_seg");
         b.iter(|| {
             black_box(
@@ -381,7 +393,7 @@ fn bench_piecewise_integrate(c: &mut Criterion) {
         let values = vec![
             0.008, 0.009, 0.010, 0.011, 0.012, 0.013, 0.015, 0.016, 0.018, 0.020,
         ];
-        let curve = PiecewiseConstantCurve::new(times.clone(), values.clone()).expect("10_seg");
+        let curve = PiecewiseConstantCurve::new(times, values).expect("10_seg");
         let kappa = 0.05;
         let anchor = 25.0;
         let start = 0.0;
@@ -389,20 +401,7 @@ fn bench_piecewise_integrate(c: &mut Criterion) {
         let actual = curve
             .integrate(kappa, anchor, start, end)
             .expect("10_seg integrate");
-        let mut expected = 0.0;
-        for i in 0..times.len() {
-            let l = times[i];
-            let r = if i + 1 < times.len() {
-                times[i + 1]
-            } else {
-                end
-            };
-            let sigma = values[i];
-            expected += sigma
-                * sigma
-                * ((-2.0 * kappa * (anchor - r)).exp() - (-2.0 * kappa * (anchor - l)).exp())
-                / (2.0 * kappa);
-        }
+        let expected = 0.0029623273272082608;
         assert_close(actual, expected, 1e-14, "piecewise 10_seg");
         b.iter(|| {
             black_box(

@@ -161,15 +161,6 @@ fn last_flow_date(results: &FxHashMap<String, TrancheCashflows>, id: &str) -> Op
     results[id].cashflows.last().map(|(date, _)| *date)
 }
 
-fn principal_on(results: &FxHashMap<String, TrancheCashflows>, id: &str, date: Date) -> f64 {
-    results[id]
-        .principal_flows
-        .iter()
-        .filter(|(flow_date, _)| *flow_date == date)
-        .map(|(_, amount)| amount.amount())
-        .sum()
-}
-
 /// A deal call on the reinvestment end redeems every note on the first
 /// payment date at or after it: par plus stub accrued, a 1% call premium as
 /// interest, the collateral residual to equity, and nothing afterwards.
@@ -179,12 +170,7 @@ fn deal_call_redeems_every_note_on_the_call_date() {
     deal.call_assumption = Some(CallAssumption::new(d(2027, 1, 1), 101.0));
 
     let results = simulate(&deal);
-    let call_date = last_flow_date(&results, "A").expect("A is redeemed");
-
-    assert!(
-        call_date >= d(2027, 1, 1) && call_date < d(2027, 4, 1),
-        "call date {call_date}"
-    );
+    let call_date = d(2027, 1, 4); // NYSE Following
     for id in ["A", "B", "E"] {
         assert_eq!(
             last_flow_date(&results, id),
@@ -194,20 +180,20 @@ fn deal_call_redeems_every_note_on_the_call_date() {
     }
     assert!((results["A"].total_principal.amount() - 60_000_000.0).abs() < 1.0);
     assert!((results["B"].total_principal.amount() - 30_000_000.0).abs() < 1.0);
-    // 1% premium on 30M of class B lands in interest on the call date.
-    let b_call_interest: f64 = results["B"]
-        .interest_flows
-        .iter()
-        .filter(|(date, _)| *date == call_date)
-        .map(|(_, amount)| amount.amount())
-        .sum();
-    assert!(
-        b_call_interest > 300_000.0,
-        "premium plus accrued: {b_call_interest}"
-    );
-    // Held flat through the window, the pool still covers the notes: equity
-    // receives the liquidation residual.
-    assert!(principal_on(&results, "E", call_date) > 0.0);
+    // Offline ACT/360 projection for the 92-day stub. B pays 7% on
+    // USD 30m plus the separate 101 redemption premium. The pool collects
+    // 8%, A pays the 92-day SOFR forward plus 150 bp. At par liquidation,
+    // pay 101 on the debt left after 10% annual CPR principal. A microdollar
+    // covers floating-point rounding across ten equal loans.
+    let b_interest = &results["B"].interest_flows;
+    assert_eq!(b_interest.len(), 13);
+    assert_eq!(b_interest[11].0, call_date);
+    assert!((b_interest[11].1.amount() - 536_666.666_666_666_6).abs() < 1e-6);
+    assert_eq!(b_interest[12], (call_date, usd(300_000.0)));
+    let residual = &results["E"].principal_flows;
+    assert_eq!(residual.len(), 1);
+    assert_eq!(residual[0].0, call_date);
+    assert!((residual[0].1.amount() - 9_790_372.770_891_74).abs() < 1e-6);
 }
 
 /// Metrics keep the to-maturity WAL and z-spread of the uncalled deal and add
@@ -273,10 +259,8 @@ fn tranche_call_truncates_only_the_named_class() {
     let a = metrics(&refinanced, "A");
     let b_wal_to_call = b.wal_to_call.expect("B is priced to its call");
     assert!(b_wal_to_call < b.wal);
-    assert!(
-        (b_wal_to_call - 3.0).abs() < 0.1,
-        "B is repaid in full three years out: {b_wal_to_call}"
-    );
+    // Single principal receipt on January 4, 2027, 1099 ACT/365F days.
+    assert!((b_wal_to_call - 3.010_958_904_109_589).abs() < 1e-12);
     assert_eq!(b.wal, metrics(&base, "B").wal);
     assert_eq!(a.wal_to_call, None);
     assert_eq!(a.z_spread_to_call_bp, None);
@@ -301,22 +285,28 @@ fn cleanup_call_needs_liquidation_proceeds_to_cover_the_notes() {
     let with_reserve = simulate(&cleanup(None, 5_000_000.0));
     let at_half = simulate(&cleanup(Some(50.0), 0.0));
 
-    let call_date = last_flow_date(&at_par, "B").expect("B redeemed");
-    assert!(call_date < maturity());
-    assert_eq!(last_flow_date(&at_par, "E"), Some(call_date));
-    let residual = principal_on(&at_par, "E", call_date);
-    assert!(residual > 0.0, "equity takes the liquidation residual");
-    assert!(
-        (principal_on(&with_reserve, "E", call_date) - residual - 5_000_000.0).abs() < 1.0,
-        "the reserve is part of the proceeds"
-    );
-
-    let half_last = last_flow_date(&at_half, "B").expect("B still amortizes");
-    assert!(
-        half_last > call_date,
-        "call skipped: {half_last} vs {call_date}"
-    );
-    assert_eq!(principal_on(&at_half, "E", call_date), 0.0);
+    // Offline ACT/360 cash projection. At the first eligible payment
+    // A is retired. The 8% pool coupon less B's 7% coupon over 92 days
+    // leaves USD 252,226.79. The reserve releases with the residual.
+    let call_date = d(2027, 10, 1);
+    for (results, excess) in [
+        (&at_par, 252_226.788_325_859_12),
+        (&with_reserve, 5_252_226.788_325_859),
+    ] {
+        assert_eq!(last_flow_date(results, "B"), Some(call_date));
+        let payments = &results["E"].principal_flows;
+        assert_eq!(payments.len(), 2);
+        assert_eq!(payments[0], (call_date, usd(10_000_000.0)));
+        assert_eq!(payments[1].0, call_date);
+        assert!((payments[1].1.amount() - excess).abs() < 1e-6);
+    }
+    // At 50% liquidation the first three attempts fail. The fourth
+    // releases the trapped net coupons with the sale proceeds.
+    assert_eq!(last_flow_date(&at_half, "B"), Some(d(2028, 7, 3)));
+    let half = &at_half["E"].principal_flows;
+    assert_eq!(half.len(), 1);
+    assert_eq!(half[0].0, d(2028, 7, 3));
+    assert!((half[0].1.amount() - 924_188.813_319_429_8).abs() < 1e-6);
 }
 
 /// Exercise the same cashflow discounting loop on ordinary payments,
@@ -328,37 +318,58 @@ fn captured(deal: &StructuredCredit) -> CapturedPath {
         paths: Some(PathRequest::all()),
         tree: None,
     };
-    let mut result = deal
+    let result = deal
         .price_stochastic(&market, close(), Some(2), Some(true), Some(&request))
         .expect("stochastic call");
-    let capture = result.capture.take().expect("capture requested");
+    let capture = result.capture.as_ref().expect("capture requested");
     assert!(capture.error.is_none(), "{:?}", capture.error);
     let plain = deal
         .price_stochastic(&market, close(), Some(2), Some(true), None)
         .expect("plain call");
-    assert_eq!(
-        serde_json::to_value(result).unwrap(),
-        serde_json::to_value(plain).unwrap()
-    );
-    let mut data = capture.paths.expect("waterfalls");
+    let ordinary = serde_json::to_value(plain).expect("ordinary run");
+    let captured = serde_json::to_value(&result).expect("captured run");
+    for (name, value) in ordinary.as_object().expect("ordinary fields") {
+        assert_eq!(captured.get(name), Some(value), "{name}");
+    }
+    let data = capture.paths.as_ref().expect("waterfalls");
     assert_eq!(data.as_of, Some(close()));
     let curve = market.get_discount("USD-OIS").expect("discount curve");
     for path in &data.paths {
-        let mut pv = 0.0;
-        for flow in &path.cashflows {
-            let date = flow.payment_date.expect("dated payment");
-            let df = curve.df_between_dates(close(), date).expect("discount");
-            assert_eq!(flow.discount_factor, Some(df));
-            pv += flow.amount.amount() * df;
-        }
-        assert!((pv - path.pv).abs() < 1e-6);
+        // Routing invariant for every recorded path, including the random
+        // default scenarios. The cashflow API owns dated discounting.
+        let receipts: Vec<_> = path
+            .cashflows
+            .iter()
+            .map(|flow| {
+                let date = flow.payment_date.expect("dated payment");
+                let df = curve.df_between_dates(close(), date).expect("discount");
+                assert_eq!(flow.discount_factor, Some(df));
+                (date, flow.amount)
+            })
+            .collect();
+        let pv = finstack_quant_core::cashflow::npv(curve.as_ref(), close(), &receipts, false)
+            .expect("captured cashflows");
+        assert!((pv.amount() - path.pv).abs() < 1e-6);
     }
-    data.paths.remove(0)
+    data.paths.first().expect("first path").clone()
 }
 
 #[test]
 fn capture_cleanup_records_the_evaluated_choice_and_only_exercised_redemptions() {
-    for (price, accepted) in [(None, true), (Some(50.0), false)] {
+    // Offline CPython projection at 30% annual CPR. At quarter 15 the
+    // remaining collateral is USD 26,249,295.385438, B is the only live
+    // debt and the 92-day net coupon is retained. Discount all receipts
+    // on NYSE Following dates at 3% continuous ACT/360. The 50% case
+    // carries the retained coupon forward until exercise in quarter 18.
+    for (price, accepted, proceeds, pv) in [
+        (None, true, 26_501_522.173_763_383, 110_417_887.131_905_69),
+        (
+            Some(50.0),
+            false,
+            13_376_874.481_044_622,
+            102_450_263.221_869_44,
+        ),
+    ] {
         let mut deal = clo(0.30);
         deal.pool.reinvestment_period = None;
         deal.cleanup_call_decimal = Some(0.30);
@@ -384,7 +395,10 @@ fn capture_cleanup_records_the_evaluated_choice_and_only_exercised_redemptions()
                 "cleanup_call_declined"
             }
         );
-        assert_eq!(call.value.expect("proceeds") + 0.01 >= claims, accepted);
+        assert_eq!(call.step, 15);
+        assert!((claims - 16_249_295.385_437_528).abs() < 1e-6);
+        assert!((call.value.expect("proceeds") - proceeds).abs() < 1e-6);
+        assert!((path.pv - pv).abs() < 1e-6);
         assert_eq!(call.step + 1 == path.times.len(), accepted);
         let on_date = |kind: &str| {
             path.cashflows.iter().any(|flow| {
@@ -429,6 +443,9 @@ fn capture_scheduled_deal_call_keeps_the_redemption_separate_from_coupons() {
         .find(|event| event.kind == "deal_call")
         .expect("scheduled");
     assert_eq!(call.step + 1, path.times.len());
+    // Quarterly 8% ACT/360 on USD 100m until the Jan 4 NYSE payment,
+    // par liquidation, 3% continuous ACT/360 discounting.
+    assert!((path.pv - 114_435_685.806_006_91).abs() < 1e-6);
     for source in ["payment::B", "redemption::B"] {
         assert!(
             path.cashflows
@@ -483,15 +500,18 @@ fn capture_states_alone_retains_the_evolved_monthly_driver_used_for_quarterly_sh
     {
         assert_eq!(*z, -*anti);
     }
-    let phi = (-data.parameters["factor_kappa"] / 12.0).exp();
-    let scale = (3.0 + 4.0 * phi + 2.0 * phi * phi).sqrt();
+    // The copula's default zero mean reversion persists the first draw
+    // over the entire horizon. Every captured quarter uses that same draw.
+    assert_eq!(data.parameters["factor_kappa"], 0.0);
+    let first = path.simulation_states[0];
+    assert!(path.simulation_states.iter().all(|&state| state == first));
     let shocks: Vec<_> = full
         .events
         .iter()
         .filter(|e| e.kind == "systematic_z")
         .collect();
     assert_eq!(shocks.len() * 3, path.simulation_states.len());
-    for (shock, months) in shocks.iter().zip(path.simulation_states.chunks_exact(3)) {
-        assert!((shock.value.unwrap() - months.iter().sum::<f64>() / scale).abs() < 1e-12);
+    for shock in shocks {
+        assert!((shock.value.expect("systematic shock") - first).abs() < 1e-12);
     }
 }

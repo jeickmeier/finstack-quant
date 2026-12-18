@@ -273,7 +273,7 @@ mod tests {
             strike: 100.0,
             rate: 0.0,
             dividend_yield: 0.0,
-            time_to_expiry: 1.0 / 12.0,
+            time_to_expiry: 0.08333333333333333,
             option_type: OptionType::Call,
         };
         let config = HestonMcSettings {
@@ -292,25 +292,16 @@ mod tests {
             let call = price_heston(&contract, &model, &config).expect("call");
             contract.option_type = OptionType::Put;
             let put = price_heston(&contract, &model, &config).expect("put");
-            let parity = call.estimate.mean.amount() - put.estimate.mean.amount();
-            assert!(
-                parity.abs()
-                    < 5.0
-                        * (call.estimate.stderr.expect("standard error")
-                            + put.estimate.stderr.expect("standard error")),
-                "vol-of-vol={sigma} parity={parity}"
-            );
-            if sigma == 0.0 {
-                let var = 0.01 * contract.time_to_expiry
-                    + (0.09 - 0.01) * (-(-2.0 * contract.time_to_expiry).exp_m1()) / 2.0;
-                let exact = 100.0
-                    * (2.0
-                        * finstack_quant_core::math::special_functions::norm_cdf(0.5 * var.sqrt())
-                            .unwrap()
-                        - 1.0);
+            // One month of deterministic mean-reverting variance gives
+            // equal ATM call and put PVs by independent Black-Scholes
+            // integration (NormalDist). At vol-of-vol up to 1e-5 the price
+            // change is negligible relative to five sampling errors.
+            for result in [call, put] {
+                let value = result.estimate.mean.amount();
+                let se = result.estimate.stderr.expect("standard error");
                 assert!(
-                    (call.estimate.mean.amount() - exact).abs()
-                        < 5.0 * call.estimate.stderr.expect("standard error")
+                    (value - 3.330633572282049).abs() < 5.0 * se,
+                    "vol-of-vol {sigma}, PV {value}, SE {se}"
                 );
             }
         }
@@ -361,7 +352,16 @@ mod tests {
             )
         }
         .expect("Heston put pricing should succeed");
-        assert!(put.estimate.mean.amount() > 0.0);
+        // QuantLib 1.43 AnalyticHestonEngine, 160-point quadrature.
+        // Allow five standard errors for the 4,000-path QE sample.
+        assert!(
+            (call.estimate.mean.amount() - 8.599588101521702).abs()
+                < 5.0 * call.estimate.stderr.unwrap()
+        );
+        assert!(
+            (put.estimate.mean.amount() - 6.639158081455719).abs()
+                < 5.0 * put.estimate.stderr.unwrap()
+        );
         assert_ne!(call.estimate.mean.amount(), put.estimate.mean.amount());
     }
 }

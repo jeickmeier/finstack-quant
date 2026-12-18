@@ -197,7 +197,7 @@ fn credit_reports_reject_contradictory_numeric_and_monetary_values() {
     );
     assert_eq!(
         credit_assessment(&results, period).unwrap().leverage_ratio,
-        Some(500.0 / precise.amount())
+        Some(4.993835110556018)
     );
 }
 
@@ -445,5 +445,5 @@ fn growth_terminal_flow_uses_complete_year_across_half_year_periods() {
         Some(200.0)
     );
     let terminal_value = dcf.calculate_terminal_value().unwrap();
-    assert!((terminal_value - 200.0 * 1.02 / (0.10 - 0.02)).abs() < 1e-10);
+    assert!((terminal_value - 2550.0).abs() < 1e-10);
 }

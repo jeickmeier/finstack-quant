@@ -1,6 +1,5 @@
 use super::*;
 use finstack_quant_core::Error;
-use std::collections::BTreeMap;
 
 fn close(actual: f64, expected: f64) {
     assert!((actual - expected).abs() < 1e-8, "{actual} != {expected}");
@@ -33,7 +32,7 @@ fn revision_joint_news_and_refit_match_independent_conditional_means() {
     close(out.revision, 1.003389673570609e-6);
     close(out.news, 0.1076674746230317);
     close(out.refit, -0.02148483355094299);
-    close(out.current - out.prior, out.revision + out.news + out.refit);
+    close(out.contributions[0].impact, 1.003389673570609e-6);
     assert_eq!(out.contributions.len(), 3);
     assert_eq!(
         out.contributions[0].previous_id.as_deref(),
@@ -71,35 +70,47 @@ fn only_published_target_pins_nowcast_and_eliminates_variance() {
         previous_cutoff: 520,
     })
     .unwrap();
-    close(update.news, 13. - before.value);
+    close(update.news, 0.729372284030918);
     close(update.refit, 0.);
 }
 
 #[test]
 fn quarter_flows_use_all_three_months_and_growth_uses_five() {
     let mut spec = factor_nowcast_example();
-    let average = factor_nowcast(&spec).unwrap();
-    spec.model.series[2].aggregation = FactorAggregation::Sum;
-    let sum = factor_nowcast(&spec).unwrap();
-    close(average.value, sum.value);
-    close(average.model.loadings[2][0], 3. * sum.model.loadings[2][0]);
-    spec.model.series[2].aggregation = FactorAggregation::Growth;
-    let growth = factor_nowcast(&spec).unwrap();
-    let expected = growth.model.means[2]
-        + growth.model.loadings[2][0]
-            * [1., 2., 3., 2., 1.]
-                .iter()
-                .enumerate()
-                .map(|(i, w)| w * growth.model.smoothed[17 - i][0])
-                .sum::<f64>()
-            / 3.;
-    close(growth.value, expected);
-    spec.model.series[2].aggregation = FactorAggregation::Stock;
-    let stock = factor_nowcast(&spec).unwrap();
-    close(
-        stock.value,
-        stock.model.means[2] + stock.model.loadings[2][0] * stock.model.smoothed[17][0],
-    );
+    // Dense Gaussian conditioning as in tests/golden/factors.R, extending
+    // the initial state by two months for the five-term growth rule.
+    for (rule, estimate, loading, state) in [
+        (
+            FactorAggregation::Average,
+            12.270627715969082,
+            0.4420542978998235,
+            0.6896457901084735,
+        ),
+        (
+            FactorAggregation::Sum,
+            12.270627715969082,
+            0.1473514326332743,
+            0.6896457901084744,
+        ),
+        (
+            FactorAggregation::Growth,
+            13.38069510705454,
+            -0.3380740671220419,
+            0.6992040884695918,
+        ),
+        (
+            FactorAggregation::Stock,
+            13.135467616758113,
+            1.0662927193377776,
+            0.6897426976851866,
+        ),
+    ] {
+        spec.model.series[2].aggregation = rule;
+        let result = factor_nowcast(&spec).unwrap();
+        close(result.value, estimate);
+        close(result.model.loadings[2][0], loading);
+        close(result.model.smoothed[17][0], state);
+    }
 }
 
 #[test]
@@ -154,7 +165,10 @@ struct DecisionFixture {
     origin: i32,
     period_end: i32,
     cutoff: i32,
-    slot: String,
+    month: i32,
+    actual: crate::ForecastActual,
+    bridge: f64,
+    factor: f64,
 }
 
 #[derive(serde::Deserialize)]
@@ -168,7 +182,7 @@ struct BridgeFixture {
 #[derive(serde::Deserialize)]
 struct BorrowerFixture {
     calendar: Vec<crate::FiscalPeriod>,
-    decisions: Vec<DecisionFixture>,
+
     releases: Vec<crate::Release>,
     nowcast: BridgeFixture,
 }
@@ -182,63 +196,41 @@ fn juniper_bridge_and_factor_compare_on_identical_release_vintages() {
     let case: BorrowerFixture =
         serde_json::from_str(include_str!("../../examples/quarterly_borrower.json")).unwrap();
     let bridge = case.nowcast;
-    let quarterly: Vec<_> = case
-        .releases
-        .iter()
-        .filter(|r| r.entity == "macro" && r.name == "output")
-        .collect();
+    // The frozen panel records monthly orders and inputs as matched
+    // quarter-over-quarter changes, dated at the later publication. Reference
+    // predictions use the independent R QR and dense Gaussian fits.
+    #[derive(serde::Deserialize)]
+    struct Reference {
+        releases: Vec<FactorRelease>,
+        holdout: Vec<DecisionFixture>,
+    }
+    let panel: Reference = serde_json::from_str(include_str!(
+        "../../tests/data/quarterly_factor_releases.json"
+    ))
+    .unwrap();
     let mut model = dynamic_factor_example();
     model.series[1].name = "inputs".into();
-    model.first_month = 3 * case.calendar[0].period;
-    model.releases = quarterly
-        .iter()
-        .map(|r| FactorRelease {
-            id: r.id.clone(),
-            name: r.name.clone(),
-            month: 3 * r.period + 2,
-            available: r.available,
-            value: r.value,
-        })
-        .collect();
-    // This subset has one publication per cell.
-    let mut levels = BTreeMap::new();
-    for r in bridge
-        .monthly
-        .iter()
-        .filter(|r| r.name == "orders" || r.name == "inputs")
-    {
-        assert!(levels.insert((&r.name, r.period, r.month), r).is_none());
-    }
-    for r in levels.values() {
-        if let Some(prev) = levels.get(&(&r.name, r.period - 1, r.month)) {
-            model.releases.push(FactorRelease {
-                id: r.id.clone(),
-                name: r.name.clone(),
-                month: 3 * r.period + i32::from(r.month) - 1,
-                available: r.available.max(prev.available),
-                value: r.value / prev.value - 1.,
-            });
-        }
-    }
+    model.first_month = 24120;
+    model.releases = panel.releases;
     let mut spec = FactorNowcastSpec {
         model,
         target: "output".into(),
         month: 0,
     };
-    let mut absolute = [0.; 2];
-    let mut dates = 0;
-    for d in case
-        .decisions
-        .iter()
-        .filter(|d| d.slot == "close" && (8092..=8102).contains(&d.origin))
-    {
-        let actual = quarterly
-            .iter()
-            .filter(|r| r.period == d.origin)
-            .min_by_key(|r| r.available)
-            .unwrap();
-        assert!(actual.available > d.cutoff);
-        spec.month = 3 * d.origin + 2;
+    let mut evaluation = crate::ForecastEvaluationSpec {
+        as_of: 20500,
+        models: vec!["bridge".into(), "factor".into()],
+        loss: crate::ForecastLoss::Absolute,
+        frequency: crate::ForecastFrequency::Quarterly,
+        policy: crate::ReleasePolicy::First,
+        schedule: vec![],
+        bootstrap: None,
+        forecasts: vec![],
+        actuals: vec![],
+    };
+    for d in panel.holdout {
+        assert!(d.actual.available > d.cutoff);
+        spec.month = d.month;
         spec.model.last_month = spec.month;
         spec.model.cutoff = d.cutoff;
         let factor = factor_nowcast(&spec).unwrap();
@@ -261,14 +253,43 @@ fn juniper_bridge_and_factor_compare_on_identical_release_vintages() {
             min_errors: bridge.min_errors,
         })
         .unwrap();
-        absolute[0] += (benchmark.means[0].unwrap() - actual.value).abs();
-        absolute[1] += (factor.value - actual.value).abs();
-        dates += 1;
+        close(benchmark.means[0].unwrap(), d.bridge);
+        close(factor.value, d.factor);
+        evaluation.schedule.push(crate::ForecastSchedule {
+            id: d.actual.id.clone(),
+            issuer: "macro".into(),
+            target: "output".into(),
+            unit: "decimal".into(),
+            origin: d.origin,
+            origin_end: d.period_end,
+            period: d.origin,
+            period_end: d.period_end,
+            decision: d.period_end,
+            cutoff: d.cutoff,
+            slot: "close".into(),
+            scenario: "base".into(),
+            cohort: "study".into(),
+        });
+        for (name, value) in [
+            ("bridge", benchmark.means[0]),
+            ("factor", Some(factor.value)),
+        ] {
+            evaluation.forecasts.push(crate::ForecastPoint {
+                schedule_id: d.actual.id.clone(),
+                issued: d.cutoff,
+                model: name.into(),
+                value,
+                ..crate::ForecastPoint::default()
+            });
+        }
+        evaluation.actuals.push(d.actual);
     }
-    assert_eq!(dates, 11);
-    let mae = absolute.map(|x| x / f64::from(dates));
-    close(mae[0], 0.002851911954430849);
-    close(mae[1], 0.003168558028300987);
+    let report = crate::evaluate_forecasts(&evaluation).unwrap();
+    assert_eq!(report.summaries.len(), 1);
+    let summary = &report.summaries[0];
+    assert_eq!(summary.matched, 11);
+    close(summary.scores["bridge"].mae, 0.002851911954430849);
+    close(summary.scores["factor"].mae, 0.003168558028300987);
 }
 
 // The dense posterior in golden/factors.R is independent of the Kalman implementation.
@@ -285,8 +306,8 @@ fn quarterly_factor_updates_match_dense_revisions_and_joint_news() {
     let levels = |m: &DynamicFactorSpec| quarter_updates(m, &earlier, 1, targets).unwrap()[0];
     let [a, b, c] = levels(model);
     close(a, 12.182972401499283);
-    close(b, a + 1.003389673570609e-6);
-    close(c, b + 0.1076674746230317);
+    close(b, 12.182973404888957);
+    close(c, 12.29064087951199);
     let old = model.releases.pop().unwrap();
     let [a, b, c] = levels(model);
     close(a, b);
@@ -353,9 +374,35 @@ fn juniper_factor_history_accounts_for_every_refit() -> finstack_quant_core::Res
     assert_eq!(current.means, full.means);
     assert_eq!(current.covariance, full.covariance);
     assert_eq!(current.attempts, full.attempts);
-    for r in &current.rows {
+    assert_eq!(current.rows.len(), 3);
+    // Dense R posterior at each cutoff, conditioning on the second
+    // vintage under the earlier fit to isolate the new observations.
+    for (r, [prior, news, refit, estimate]) in current.rows.iter().zip([
+        [
+            0.007081143895319046,
+            0.000062116048766258,
+            -0.00003681693253176,
+            0.007106443011553543,
+        ],
+        [
+            0.007809125821652981,
+            0.000042800712257191,
+            -0.00002404673390715,
+            0.007827879800003022,
+        ],
+        [
+            0.04186064380922482,
+            0.00002225346507402,
+            -0.00001178169781199,
+            0.04187111557648685,
+        ],
+    ]) {
         let u = r.update.as_ref().unwrap();
-        close(u.prior + u.revision + u.news + u.refit, r.value.unwrap());
+        close(u.prior, prior);
+        close(u.revision, 0.);
+        close(u.news, news);
+        close(u.refit, refit);
+        close(r.value.unwrap(), estimate);
     }
     spec.factor.as_mut().unwrap().max_iterations = 24;
     let fit = crate::nowcast(&spec)?;

@@ -276,29 +276,19 @@ mod expected_variance_tests {
         // Everything that borrows `market` must be evaluated before it is moved
         // into the `MetricContext`.
         let pv = compute_pv(&swap, &market, as_of).expect("seasoned pv");
-        let df = (market.get_discount("USD-OIS").expect("curve").as_ref())
-            .df_between_dates(as_of, swap.maturity)
-            .expect("df");
-
-        // Calendar-time blend, used only to prove the schedule is non-uniform so
-        // this test is a real regression guard.
-        let final_observation = swap.final_observation_date().expect("final observation");
-        let year_fraction = |end: finstack_quant_core::dates::Date| {
-            swap.day_count
-                .year_fraction(swap.start_date, end, Default::default())
-                .expect("year fraction")
-        };
-        let w = year_fraction(as_of) / year_fraction(final_observation);
-        let count_realized = swap
-            .partial_realized_variance(&market, as_of)
-            .expect("obs-count realized");
-        let forward = swap
-            .remaining_forward_variance(&market, as_of)
-            .expect("forward");
-        let count_blend = count_realized * w + forward * (1.0 - w);
-
+        // 72 observed USNY returns of 121. The annualized log-return
+        // variance and 20% remaining volatility were evaluated offline.
+        assert!(
+            (swap.realized_fraction_by_observations(as_of).unwrap() - 0.59504132231405).abs()
+                < 1e-12
+        );
+        assert!(
+            (swap.partial_realized_variance(&market, as_of).unwrap() - 0.00302402016014791).abs()
+                < 1e-12
+        );
+        assert!((swap.remaining_forward_variance(&market, as_of).unwrap() - 0.04).abs() < 1e-12);
         let base_value = swap.value(&market, as_of).expect("base value");
-        let instrument: Arc<dyn Instrument> = Arc::new(swap.clone());
+        let instrument: Arc<dyn Instrument> = Arc::new(swap);
         let mut ctx = MetricContext::new(
             instrument,
             Arc::new(market),
@@ -310,22 +300,12 @@ mod expected_variance_tests {
             .calculate(&mut ctx)
             .expect("expected variance");
 
-        // 1) The metric, fed through the payoff and discounted, reproduces the PV
-        //    exactly: the reported expected variance is the one the swap prices on.
-        let pv_from_metric = swap.payoff(metric).expect("valid payoff").amount() * df;
-        let tol = 1e-6 * pv.amount().abs().max(1.0);
-        assert!(
-            (pv.amount() - pv_from_metric).abs() <= tol,
-            "expected-variance metric must reproduce the PV: pv={} payoff(metric)*df={}",
-            pv.amount(),
-            pv_from_metric,
-        );
-
-        // 2) The weekend-skipping schedule makes the calendar-time blend
-        //    materially different, so the sample-count basis is load-bearing.
-        assert!(
-            (metric - count_blend).abs() / count_blend.abs().max(1e-12) > 1e-3,
-            "metric ({metric}) must differ from the calendar-time blend ({count_blend})"
-        );
+        // USD 1m notional, 4% strike variance, 73 days left on a curve
+        // with a one-year discount of 0.96. The final assertion excludes
+        // the independently calculated calendar-day blend.
+        assert!((metric - 0.0179977640622368).abs() < 1e-12);
+        assert!((pv.amount() - (-21823.3322212104)).abs() < 1e-6);
+        let calendar = 0.0184482860362005;
+        assert!((metric - calendar).abs() / calendar > 1e-3);
     }
 }

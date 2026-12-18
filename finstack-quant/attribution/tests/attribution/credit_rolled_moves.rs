@@ -30,8 +30,8 @@ fn discount(base: Date) -> DiscountCurve {
         .day_count(DayCount::Act365F)
         .knots([
             (0.0_f64, 1.0_f64),
-            (1.0, (-0.04_f64).exp()),
-            (10.0, (-0.4_f64).exp()),
+            (1.0, 0.9607894391523232),
+            (10.0, 0.6703200460356393),
         ])
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Extend)
@@ -70,7 +70,7 @@ fn linear_methods() -> [AttributionMethod; 2] {
 /// Flat quotes widen 2bp across the 20 March roll. Before the fix
 /// metrics-based failed: the opening 1Y pillar had no closing quote.
 #[test]
-fn linear_credit_across_the_march_imm_roll_matches_parallel() {
+fn linear_credit_across_the_march_imm_roll_tracks_the_cds_quotes() {
     let as_of_t0 = date!(2026 - 03 - 10);
     let as_of_t1 = date!(2026 - 03 - 30);
     let instrument: Arc<dyn Instrument> = Arc::new(CreditDefaultSwap::example().unwrap());
@@ -86,22 +86,25 @@ fn linear_credit_across_the_march_imm_roll_matches_parallel() {
         as_of_t1,
         &config,
     );
-    let reference = attribute_pnl(&AttributionMethod::Parallel, &request)
-        .unwrap()
-        .credit_curves_pnl
-        .amount();
-    assert!(
-        reference.abs() > 1_000.0,
-        "fixture must move credit: {reference}"
-    );
-    for method in linear_methods() {
-        let pnl = attribute_pnl(&method, &request)
-            .unwrap_or_else(|e| panic!("{method:?} across the IMM roll: {e}"));
+    // Independent clean-CDS integration with US settlement T+3,
+    // quarterly ACT/360 and accrued on default. USD 10m protection
+    // through Mar 20 2029. Metrics uses the opening key-rate tangent
+    // plus gamma and Taylor uses the horizon tangent. One cent covers
+    // numerical spread solves and differences.
+    for (method, reference) in [
+        (AttributionMethod::Parallel, 5_512.50019610),
+        (AttributionMethod::MetricsBased, 5_605.50609304),
+        (
+            AttributionMethod::Taylor(Default::default()),
+            5_515.04991559,
+        ),
+    ] {
+        let pnl = attribute_pnl(&method, &request).unwrap();
+        assert!(!pnl.result_invalid, "{:?}", pnl.meta.notes);
         assert!(
-            (pnl.credit_curves_pnl.amount() - reference).abs() <= 0.05 * reference.abs(),
-            "{method:?}: credit {} vs Parallel {reference}; notes {:?}",
-            pnl.credit_curves_pnl.amount(),
-            pnl.meta.notes
+            (pnl.credit_curves_pnl.amount() - reference).abs() < 0.01,
+            "{method:?} credit {}",
+            pnl.credit_curves_pnl
         );
     }
 }
@@ -134,38 +137,27 @@ fn linear_credit_on_a_sloped_curve_across_the_roll_is_measured() {
         as_of_t1,
         &config,
     );
-    let reference = attribute_pnl(&AttributionMethod::Parallel, &request)
-        .unwrap()
-        .credit_curves_pnl
-        .amount();
-    assert!(
-        reference.abs() > 1_000.0,
-        "fixture must move credit: {reference}"
-    );
-    let credit: Vec<f64> = linear_methods()
-        .into_iter()
-        .map(|method| {
-            let pnl = attribute_pnl(&method, &request).unwrap();
-            assert!(!pnl.result_invalid, "{method:?}: {:?}", pnl.meta.notes);
-            pnl.credit_curves_pnl.amount()
-        })
-        .collect();
-    for amount in &credit {
+    // Same independent CDS ledger. The original contracts move by
+    // approximately 0, -3.99 and -5.85 bp. A tangent on those three
+    // contracts misses the extra six months of the new curve.
+    for (method, reference) in [
+        (AttributionMethod::Parallel, -22_636.48277934),
+        (AttributionMethod::MetricsBased, -12_300.37142805),
+        (
+            AttributionMethod::Taylor(Default::default()),
+            -12_090.18509849,
+        ),
+    ] {
+        let pnl = attribute_pnl(&method, &request).unwrap();
+        assert!(!pnl.result_invalid, "{:?}", pnl.meta.notes);
         assert!(
-            amount.signum() == reference.signum() && amount.abs() > 0.4 * reference.abs(),
-            "credit {amount} vs Parallel {reference}"
+            (pnl.credit_curves_pnl.amount() - reference).abs() < 0.01,
+            "{method:?} credit {}",
+            pnl.credit_curves_pnl
         );
     }
-    assert!(
-        (credit[0] - credit[1]).abs() <= 0.05 * credit[0].abs(),
-        "metrics-based {} and Taylor {} measure the same moves",
-        credit[0],
-        credit[1]
-    );
 }
 
-/// A closing market equal to the opening one rolled to T1 has no credit
-/// move: the whole P&L is carry.
 #[test]
 fn linear_credit_is_zero_when_the_curve_only_rolls() {
     let as_of_t0 = date!(2026 - 01 - 15);
@@ -198,7 +190,7 @@ fn linear_credit_is_zero_when_the_curve_only_rolls() {
 /// horizon on the requoted curve, explains a sloped-curve widening as
 /// Parallel's reprice does.
 #[test]
-fn taylor_credit_over_three_months_matches_parallel() {
+fn taylor_credit_over_three_months_tracks_the_cds_quotes() {
     let as_of_t0 = date!(2026 - 04 - 01);
     let as_of_t1 = date!(2026 - 07 - 01);
     let instrument: Arc<dyn Instrument> = Arc::new(CreditDefaultSwap::example().unwrap());
@@ -213,19 +205,21 @@ fn taylor_credit_over_three_months_matches_parallel() {
         as_of_t1,
         &config,
     );
-    let reference = attribute_pnl(&AttributionMethod::Parallel, &request)
-        .unwrap()
-        .credit_curves_pnl
-        .amount();
-    let pnl = attribute_pnl(
-        &AttributionMethod::Taylor(TaylorAttributionConfig::default()),
-        &request,
-    )
-    .unwrap();
-    assert!(
-        (pnl.credit_curves_pnl.amount() - reference).abs() <= 0.02 * reference.abs(),
-        "Taylor credit {} vs Parallel {reference}; notes {:?}",
-        pnl.credit_curves_pnl.amount(),
-        pnl.meta.notes
-    );
+    // Original-dated contracts on the same independent clean CDS ledger.
+    // The Fed calendar is open Fri July 3 ahead of Sat July 4, 2026,
+    // putting July 1's T+3 accrued rebate on Monday July 6.
+    for (method, reference) in [
+        (AttributionMethod::Parallel, 18_863.52618833),
+        (
+            AttributionMethod::Taylor(Default::default()),
+            18_898.39511681,
+        ),
+    ] {
+        let pnl = attribute_pnl(&method, &request).unwrap();
+        assert!(
+            (pnl.credit_curves_pnl.amount() - reference).abs() < 0.01,
+            "{method:?}: credit {}",
+            pnl.credit_curves_pnl
+        );
+    }
 }

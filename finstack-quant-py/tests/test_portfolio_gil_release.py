@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import date
 import json
-import math
 import sys
 import threading
 import time
@@ -73,21 +72,33 @@ def _portfolio_spec_json(position_count: int) -> str:
 
 
 def _market(as_of: date = AS_OF, rate: float = 0.04) -> MarketContext:
-    knots = [(year, math.exp(-rate * year)) for year in (0.0, 0.5, 1.0, 2.0)]
-    return MarketContext().insert(
-        DiscountCurve("USD-OIS", as_of, knots, interp="monotone_convex", extrapolation="extend", day_count="act_365f")
-    )
+    return MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, rate, "act_365f"))
 
 
-def _replay_snapshots(snapshot_count: int) -> list[dict[str, object]]:
-    snapshots = []
-    for index in range(snapshot_count):
-        snapshot_date = AS_OF + timedelta(days=index)
-        snapshots.append({
-            "date": snapshot_date.isoformat(),
-            "market": json.loads(_market(snapshot_date, 0.04 + index * 0.0001).to_json()),
-        })
-    return snapshots
+def _replay_snapshots() -> list[dict[str, object]]:
+    observations = [
+        (date(2025, 1, 15), 0.0400),
+        (date(2025, 1, 16), 0.0401),
+        (date(2025, 1, 17), 0.0402),
+        (date(2025, 1, 18), 0.0403),
+        (date(2025, 1, 19), 0.0404),
+        (date(2025, 1, 20), 0.0405),
+        (date(2025, 1, 21), 0.0406),
+        (date(2025, 1, 22), 0.0407),
+        (date(2025, 1, 23), 0.0408),
+        (date(2025, 1, 24), 0.0409),
+        (date(2025, 1, 25), 0.0410),
+        (date(2025, 1, 26), 0.0411),
+        (date(2025, 1, 27), 0.0412),
+        (date(2025, 1, 28), 0.0413),
+        (date(2025, 1, 29), 0.0414),
+        (date(2025, 1, 30), 0.0415),
+        (date(2025, 1, 31), 0.0416),
+        (date(2025, 2, 1), 0.0417),
+        (date(2025, 2, 2), 0.0418),
+        (date(2025, 2, 3), 0.0419),
+    ]
+    return [{"date": day.isoformat(), "market": json.loads(_market(day, rate).to_json())} for day, rate in observations]
 
 
 def _factor_model_config_json() -> str:
@@ -207,6 +218,10 @@ def test_value_portfolio_loaded_from_json_releases_gil_and_preserves_result() ->
     with pytest.raises(TypeError, match="'Portfolio'"):
         value_portfolio(portfolio_json, market, metrics=[])
 
+    # Decimal worksheet for this and the replay/attribution cases uses
+    # 181 ACT/360 days of coupon, discounted to the quoted snapshot on
+    # ACT/365F. The allowance covers binary64 PV accumulation in USD.
+    assert valuation.total_value == pytest.approx(3_004_726_662.428217, abs=1e-5)
     assert len(result["position_values"]) == 3_000
     assert result["as_of"] == AS_OF.isoformat()
 
@@ -225,7 +240,7 @@ def test_raw_valuation_metric_aggregation_releases_gil() -> None:
 
 def test_attribution_nested_serialization_releases_gil() -> None:
     portfolio = Portfolio.from_json(_portfolio_spec_json(256))
-    next_date = AS_OF + timedelta(days=1)
+    next_date = date(2025, 1, 16)
     result = attribute_portfolio_pnl(
         portfolio,
         _market(AS_OF, 0.04),
@@ -237,18 +252,22 @@ def test_attribution_nested_serialization_releases_gil() -> None:
 
     result_json = _assert_releases_gil(result.to_json)
 
+    assert result.total_pnl.amount == pytest.approx(-98_192.9252113354, abs=1e-5)
     assert len(json.loads(result_json)["by_position"]) == 256
 
 
 def test_replay_parse_and_compute_release_gil() -> None:
     portfolio = Portfolio.from_json(_portfolio_spec_json(500))
-    snapshots = _replay_snapshots(20)
+    snapshots = _replay_snapshots()
 
     typed = _assert_releases_gil(lambda: replay_portfolio(portfolio, snapshots, {"mode": "pv_only"}))
     result = json.loads(typed.to_json())
 
     assert len(result["steps"]) == 20
     assert result["summary"]["num_steps"] == 20
+    assert typed.summary.start_value.amount == pytest.approx(500_162_729.6087006, abs=1e-5)
+    assert typed.summary.end_value.amount == pytest.approx(500_782_767.2741749, abs=1e-5)
+    assert typed.summary.total_mtm_pnl.amount == pytest.approx(620_037.6654742953, abs=1e-5)
 
 
 def test_replay_detached_parse_preserves_value_error_mapping() -> None:
@@ -270,12 +289,15 @@ def test_factor_stress_releases_gil_and_returns_position_results() -> None:
     )
 
     assert len(result.position_pnl) == 2_000
-    assert math.isfinite(result.total_pnl)
-    assert result.stressed_decomposition.total_risk >= 0.0
+    # Dated ACT/360 deposits with 2,001,999,000 aggregate notional,
+    # continuous 4% plus one bp on ACT/365F. Variance uses the central
+    # one-bp move and 0.0001 factor variance. Allow for PV subtraction.
+    assert result.total_pnl == pytest.approx(-99_282.28814606725, abs=1e-5)
+    assert result.stressed_decomposition.total_risk == pytest.approx(985_648.395987123, rel=1e-9)
 
     result_json = _assert_releases_gil(result.to_json)
     round_tripped = _assert_releases_gil(lambda: type(result).from_json(result_json))
-    assert round_tripped.total_pnl == pytest.approx(result.total_pnl)
+    assert round_tripped.total_pnl == pytest.approx(-99_282.28814606725, abs=1e-5)
 
 
 def test_factor_stress_rejects_invalid_config_after_detached_parse() -> None:
@@ -295,7 +317,8 @@ def test_position_what_if_uses_combined_baseline_analysis() -> None:
         portfolio, _market(), AS_OF.isoformat(), [{"kind": "remove", "position_id": "POS-1"}]
     )
 
-    assert result.before.total_risk > result.after.total_risk
+    assert result.before.total_risk == pytest.approx(0.9837795831161784, rel=1e-9)
+    assert result.after.total_risk == pytest.approx(0.24594464983433323, rel=1e-9)
     assert len(result.delta) == 1
 
 
@@ -315,7 +338,12 @@ def test_large_twrr_parse_link_and_serialize_release_gil() -> None:
     result = json.loads(result_json)
 
     assert result["num_periods"] == 200_000
-    assert result["cumulative"] > 0.0
+    # Independent 60-digit decimal powers of 1.000001 over 200,000
+    # and 100,000 periods, respectively. PORTFOLIO-ATTRIBUTION-004
+    # requires stable compounding even for very small period returns.
+    assert result["cumulative"] == pytest.approx(0.22140263601998156, abs=1e-11)
+    assert result["is_annualised"] is True
+    assert result["annualised"] == pytest.approx(0.10517086281713994, abs=1e-11)
 
 
 def test_large_carino_parse_compute_and_serialize_release_gil() -> None:
@@ -341,7 +369,10 @@ def test_large_carino_parse_compute_and_serialize_release_gil() -> None:
     result_json = _assert_releases_gil(lambda: carino_link(periods).to_json())
     result = json.loads(result_json)
 
+    # Decimal compounding over 10,000 periods at 0.8 and 0.4 ppm.
     assert len(result["periods"]) == 10_000
+    assert result["portfolio_return_compounded"] == pytest.approx(0.008032082278572482, abs=1e-11)
+    assert result["benchmark_return_compounded"] == pytest.approx(0.004008009874135678, abs=1e-11)
     assert [entry["sector"] for entry in result["linked_sectors"]] == ["A", "B"]
 
 
@@ -364,7 +395,7 @@ def test_sensitivity_result_conversion_and_decomposition_release_gil() -> None:
     assert matrix.n_positions == 2_000
     assert matrix.n_factors == 1
     assert len(matrix.position_ids) == 2_000
-    assert math.isfinite(decomposition.total_risk)
+    assert decomposition.total_risk == pytest.approx(985_746.155552475, rel=1e-9)
 
 
 def test_vector_liquidity_estimators_release_gil() -> None:
@@ -377,8 +408,8 @@ def test_vector_liquidity_estimators_release_gil() -> None:
     kyle = _assert_releases_gil(lambda: kyle_volume_proxy(returns, share_volumes, 100.0))
 
     assert roll is not None
-    assert roll > 0.0
+    assert roll == pytest.approx(0.002, abs=1e-14)
     assert amihud is not None
-    assert amihud > 0.0
+    assert amihud == pytest.approx(1e-9, abs=1e-19)
     assert kyle is not None
-    assert kyle > 0.0
+    assert kyle == pytest.approx(1e-5, abs=1e-15)

@@ -4,7 +4,18 @@ use super::super::{AssetDynamics, MertonBarrierType, MertonModel};
 fn large_poisson_mean_preserves_probability_mass_for_tiny_active_jumps() {
     let diffusion =
         MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None).expect("valid diffusion");
-    for intensity in [700.0, 746.0, 1000.0] {
+    // Independent standard normal and QuantLib put references at one year.
+    // With 1e-20 log jumps, even 1,000 jumps shift the log asset by only
+    // 1e-17 before compensation, below binary64 resolution here.
+    let pd = 0.102_807_074_402_666_75;
+    let spread = 0.009_071_299_585_963_966;
+    assert!((diffusion.default_probability(1.0).unwrap() - pd).abs() < 2e-12);
+    assert!((diffusion.debt_spread(1.0).unwrap() - spread).abs() < 2e-12);
+    for (intensity, weights) in [
+        (700.0, include_str!("poisson_700.csv")),
+        (746.0, include_str!("poisson_746.csv")),
+        (1000.0, include_str!("poisson_1000.csv")),
+    ] {
         let jump_model = MertonModel::new(
             100.0,
             0.20,
@@ -19,32 +30,23 @@ fn large_poisson_mean_preserves_probability_mass_for_tiny_active_jumps() {
             }),
         )
         .expect("valid jump model");
-        let mass: f64 = jump_model
+        // All weights through the ten-standard-deviation cutoff, evaluated
+        // offline with 60-digit Decimal powers and exact integer factorials.
+        // Retain the 2e-12 mass accuracy on every component, allowing one
+        // subnormal step when the small-count tail underflows.
+        let components = jump_model
             .terminal_log_components(jump_model.log_drift(0.05).unwrap(), 1.0)
-            .unwrap()
-            .iter()
-            .map(|(weight, _, _)| weight)
-            .sum();
-        assert!(
-            (mass - 1.0).abs() < 2e-12,
-            "intensity {intensity}: mass {mass}"
-        );
-        assert!(
-            (jump_model
-                .default_probability(1.0)
-                .expect("valid model horizon")
-                - diffusion
-                    .default_probability(1.0)
-                    .expect("valid model horizon"))
-            .abs()
-                < 2e-12
-        );
-        assert!(
-            (jump_model.debt_spread(1.0).expect("jump debt spread")
-                - diffusion.debt_spread(1.0).expect("diffusion debt spread"))
-            .abs()
-                < 2e-12
-        );
+            .unwrap();
+        assert_eq!(components.len(), weights.lines().count());
+        for (n, ((weight, _, _), field)) in components.iter().zip(weights.lines()).enumerate() {
+            let expected = field.parse::<f64>().expect("Poisson probability");
+            assert!(
+                (weight - expected).abs() <= 2e-12 * expected + f64::from_bits(1),
+                "intensity {intensity}, {n} jumps: {weight} vs {expected}"
+            );
+        }
+        assert!((jump_model.default_probability(1.0).unwrap() - pd).abs() < 2e-12);
+        assert!((jump_model.debt_spread(1.0).unwrap() - spread).abs() < 2e-12);
     }
 }
 
@@ -73,15 +75,22 @@ fn jump_diffusion_pd_matches_monte_carlo() {
     let analytic = m.default_probability(2.0).expect("valid model horizon");
 
     let paths = m.simulate_paths(200_000, 200, 2.0, 7, true).expect("paths");
-    let defaults = paths
-        .iter_paths()
-        .filter(|p| *p.last().expect("non-empty") < m.debt_barrier())
-        .count();
-    let empirical = defaults as f64 / paths.num_paths as f64;
-
+    // Offline Poisson(1) Gaussian mixture through 39 jumps. Check the
+    // quantiles at the same +/- 0.005 sampling limits around the target.
+    assert!((analytic - 0.2709902454179288).abs() < 1e-12);
+    let mut values = paths.terminal_values();
+    use finstack_quant_core::math::stats::quantile;
     assert!(
-        (analytic - empirical).abs() < 0.005,
-        "Merton-1976 mixture PD {analytic} should match simulated terminal PD {empirical}"
+        quantile(&mut values, 0.2659902454179288)
+            .unwrap()
+            .expect("nonempty")
+            < 80.0
+    );
+    assert!(
+        quantile(&mut values, 0.2759902454179288)
+            .unwrap()
+            .expect("nonempty")
+            > 80.0
     );
 }
 
@@ -91,13 +100,8 @@ fn jump_diffusion_pd_exceeds_diffusion_only_pd() {
     // sigma cannot produce.
     let jd = jump_diffusion_model(-0.30);
     let gbm = MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None).expect("valid");
-    assert!(
-        jd.default_probability(2.0).expect("valid model horizon")
-            > gbm.default_probability(2.0).expect("valid model horizon") * 1.5,
-        "jump PD {} should materially exceed GBM PD {}",
-        jd.default_probability(2.0).expect("valid model horizon"),
-        gbm.default_probability(2.0).expect("valid model horizon")
-    );
+    assert!((jd.default_probability(2.0).unwrap() - 0.2709902454179288).abs() < 1e-12);
+    assert!((gbm.default_probability(2.0).unwrap() - 0.15839802446828508).abs() < 1e-12);
 }
 
 #[test]
@@ -117,10 +121,8 @@ fn jump_diffusion_pd_collapses_to_gbm_without_jumps() {
     )
     .expect("valid");
     let gbm = MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None).expect("valid");
-    assert!(
-        (jd.default_probability(3.0).expect("valid model horizon")
-            - gbm.default_probability(3.0).expect("valid model horizon"))
-        .abs()
-            < 1e-12
-    );
+    // Three-year terminal lognormal probability from the standard normal CDF.
+    for model in [&jd, &gbm] {
+        assert!((model.default_probability(3.0).unwrap() - 0.183_006_299_356_421_38).abs() < 1e-12);
+    }
 }

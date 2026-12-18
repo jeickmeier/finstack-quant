@@ -9,7 +9,14 @@ use finstack_quant_valuations_structured_credit::asset_backed_facility::{
 
 fn market(base: finstack_quant_core::dates::Date) -> MarketContext {
     let knots: Vec<(f64, f64)> = (0..=15)
-        .map(|i| (f64::from(i), (-0.05 * f64::from(i)).exp()))
+        .map(|i| {
+            (
+                f64::from(i),
+                finstack_quant_core::math::Compounding::Continuous
+                    .df_from_rate(0.05, f64::from(i))
+                    .expect("continuous zero rate"),
+            )
+        })
         .collect();
     let curve = DiscountCurve::builder("USD-OIS")
         .base_date(base)
@@ -64,9 +71,7 @@ fn p4_facility_amortization_event_units() {
         .get("max_cumulative_loss")
         .and_then(serde_json::Value::as_f64)
         .expect("max_cumulative_loss fraction");
-    // Identity with the retired percent input: 0.5 / 100.0 is the correctly
-    // rounded 0.005, the literal the engine now receives directly.
-    assert_eq!(fraction.to_bits(), (0.5_f64 / 100.0).to_bits());
+    assert_eq!(fraction.to_bits(), 0.005_f64.to_bits());
 }
 
 #[test]

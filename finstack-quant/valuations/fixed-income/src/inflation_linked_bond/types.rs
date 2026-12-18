@@ -569,7 +569,7 @@ impl InflationLinkedBond {
     ///
     /// Returns an error if:
     /// - The clean price is non-positive or non-finite
-    /// - There are no cashflows remaining
+    /// - No remaining real cashflow has positive yield time
     /// - The YTM solver fails to converge
     /// - ACT/365L settlement is after the contractual end of an unpaid coupon
     pub fn real_yield(&self, clean_price: f64, as_of: Date) -> Result<f64> {
@@ -585,7 +585,9 @@ impl InflationLinkedBond {
         // 1. Build real cashflows (unadjusted for inflation)
         let schedule = self.real_cashflow_schedule()?;
         let flows = self.real_flow_times(&schedule, as_of)?;
-        if flows.is_empty() {
+        // A settlement-date payment alone has no yield sensitivity.
+        // Reject it before trying to bracket a root on a constant PV.
+        if !flows.iter().any(|(_, time, _)| *time > 0.0) {
             return Err(finstack_quant_core::InputError::TooFewPoints.into());
         }
 

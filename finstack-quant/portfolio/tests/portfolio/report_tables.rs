@@ -12,7 +12,6 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, StubKind};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::table::{TableColumnData, TableEnvelope};
 use finstack_quant_core::types::{CurveId, Rate};
@@ -149,11 +148,14 @@ fn some_all<T: Copy>(values: impl IntoIterator<Item = T>) -> Vec<Option<T>> {
     values.into_iter().map(Some).collect()
 }
 
-/// Finite values become cells; non-finite values become nulls.
+/// All ordinary values must be finite. Dedicated null cases have literal null controls.
 fn finite(values: impl IntoIterator<Item = f64>) -> Vec<Option<f64>> {
     values
         .into_iter()
-        .map(|v| v.is_finite().then_some(v))
+        .map(|v| {
+            assert!(v.is_finite(), "unexpected non-finite report input {v}");
+            Some(v)
+        })
         .collect()
 }
 
@@ -198,21 +200,8 @@ fn deposit_portfolio() -> Portfolio {
         .expect("portfolio")
 }
 
-fn usd_market_at_rate(as_of: Date, rate_bp: f64) -> MarketContext {
-    let rate = rate_bp / 10_000.0;
-    let curve = DiscountCurve::builder("USD")
-        .base_date(as_of)
-        .knots(vec![
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (30.0, (-rate * 30.0).exp()),
-        ])
-        .interp(InterpStyle::Linear)
-        .day_count(DayCount::Act365F)
-        .extrapolation(ExtrapolationPolicy::Extend)
-        .build()
-        .expect("curve");
+fn usd_market_at_rate(as_of: Date, rate: f64) -> MarketContext {
+    let curve = DiscountCurve::flat("USD", as_of, rate, DayCount::Act365F).expect("curve");
     MarketContext::new().insert(curve).expect("market")
 }
 
@@ -367,16 +356,25 @@ fn cashflow_tables_export_events_issues_and_base_collapse() {
     let collapsed = cashflows
         .collapse_to_base_by_date_kind_table(&market, Currency::USD, base_date(), None)
         .expect("collapsed table");
-    let keyed = cashflows
-        .collapse_to_base_by_date_kind(&market, Currency::USD, base_date(), None)
-        .expect("collapsed");
-    let rows: usize = keyed.values().map(IndexMap::len).sum();
-    assert_shape(&collapsed, &["date", "kind", "amount", "currency"], rows);
-    assert!(rows > 0);
+    // 30- and 60-day ACT/360 deposits pay 3,750 and 15,000 interest.
+    // The two opening outflows collapse to a single notional payment.
+    assert_shape(&collapsed, &["date", "kind", "amount", "currency"], 5);
     assert!(text(&collapsed, "currency").iter().all(|c| c == "USD"));
-    let collapsed_total: f64 = float(&collapsed, "amount").iter().sum();
-    let event_total: f64 = events.iter().map(|e| e.amount.amount()).sum();
-    assert!((collapsed_total - event_total).abs() < 1e-6);
+    let amounts = float(&collapsed, "amount");
+    for amount in [-3000000., 3750., 1000000., 15000., 2000000.] {
+        assert!(
+            amounts.iter().any(|v| (v - amount).abs() < 1e-8),
+            "{amounts:?}"
+        );
+    }
+    assert_eq!(events.len(), 6);
+    for amount in [-1000000., -2000000., 3750., 1000000., 15000., 2000000.] {
+        assert!(
+            events
+                .iter()
+                .any(|e| (e.amount.amount() - amount).abs() < 1e-8)
+        );
+    }
 
     assert!(
         cashflows
@@ -506,15 +504,15 @@ fn scenario_pnl_tables_carry_per_position_pnl() {
     assert_eq!(opt_float(&batch, "pnl"), expected_pnl);
 }
 
-fn replay_timeline(rates_bp: &[f64]) -> ReplayTimeline {
+fn replay_timeline(continuous_rates: &[f64]) -> ReplayTimeline {
     let start = base_date();
     ReplayTimeline::new(
-        rates_bp
+        continuous_rates
             .iter()
             .enumerate()
-            .map(|(day, &bp)| {
+            .map(|(day, &rate)| {
                 let date = start + Duration::days(i64::try_from(day).expect("day"));
-                (date, usd_market_at_rate(date, bp))
+                (date, usd_market_at_rate(date, rate))
             })
             .collect(),
     )
@@ -532,7 +530,7 @@ fn replay_table_reports_values_and_mtm_pnl_by_date() {
     };
     let result = replay_portfolio(
         &portfolio,
-        &replay_timeline(&[0.0, 50.0, 100.0]),
+        &replay_timeline(&[0.0, 0.005, 0.01]),
         &config,
         &FinstackConfig::default(),
     )
@@ -583,7 +581,7 @@ fn attribution_tables_export_factor_totals_positions_and_reconciliation() {
     };
     let result = replay_portfolio(
         &portfolio,
-        &replay_timeline(&[450.0, 460.0]),
+        &replay_timeline(&[0.045, 0.046]),
         &config,
         &FinstackConfig::default(),
     )
@@ -744,15 +742,14 @@ fn optimization_tables_export_trades_and_joined_weights() {
     );
     assert_eq!(text(&weights, "position_id"), ["POS_1", "POS_2", "POS_NEW"]);
     let optimal = opt_float(&weights, "optimal_weight");
-    assert_eq!(optimal[0], result.optimal_weights.get("POS_1").copied());
+    assert_eq!(optimal, [Some(0.), Some(1.), Some(0.)]);
     assert_eq!(optimal[2], Some(0.0));
     assert_eq!(opt_float(&weights, "current_weight")[2], None);
     assert_eq!(opt_float(&weights, "weight_delta")[2], None);
-    let current_sum: f64 = opt_float(&weights, "current_weight")[..2]
-        .iter()
-        .map(|w| w.expect("current weight"))
-        .sum();
-    assert!((current_sum - 1.0).abs() < 1e-9);
+    // ACT/360 terminal cash values 1,003,750 and 2,015,000.
+    let current = opt_float(&weights, "current_weight");
+    assert!((current[0].unwrap() - 0.3325051759834369).abs() < 1e-9);
+    assert!((current[1].unwrap() - 0.6674948240165631).abs() < 1e-9);
 
     result.trades.clear();
     assert_shape(
@@ -767,20 +764,7 @@ fn optimization_tables_export_trades_and_joined_weights() {
 // ---------------------------------------------------------------------------
 
 fn ois_curve(id: &str, as_of: Date) -> DiscountCurve {
-    DiscountCurve::builder(id)
-        .base_date(as_of)
-        .interp(InterpStyle::MonotoneConvex)
-        .knots([
-            (0.0, 1.0),
-            (1.0, 0.98),
-            (2.0, 0.96),
-            (5.0, 0.88),
-            (10.0, 0.70),
-        ])
-        .day_count(DayCount::Act365F)
-        .extrapolation(ExtrapolationPolicy::Extend)
-        .build()
-        .expect("curve")
+    DiscountCurve::flat(id, as_of, 0.04, DayCount::Act365F).expect("4% flat OIS")
 }
 
 fn bond(id: &str, currency: Currency, curve: &str) -> Bond {
@@ -916,8 +900,10 @@ fn factor_what_if_and_stress_tables_follow_report_order() {
             .map(|(_, p)| *p)
             .collect::<Vec<_>>()
     );
-    assert!(pnl[0] < 0.0, "rates up loses on a long bond");
-    assert!((pnl[1] - 2.0 * pnl[0]).abs() < 1e-6 * pnl[0].abs());
+    // QuantLib settlement-calendar dates, 30/360 semiannual coupons.
+    // Independent ACT/365F PV shifts from 4% to 4.10%.
+    assert!((pnl[0] + 4682.73013023508).abs() < 1e-6, "{pnl:?}");
+    assert!((pnl[1] + 9365.46026047016).abs() < 1e-6);
 }
 
 #[test]
@@ -1007,8 +993,25 @@ fn factor_pnl_profile_table_has_one_column_per_position() {
             .map(|row| row[0])
             .collect::<Vec<_>>()
     );
-    for (pa, pb) in a.iter().zip(b) {
-        assert!((pb - 3.0 * pa).abs() <= 1e-6 * pa.abs().max(1.0));
+    // Same fixed cashflows at 4% shifted by -2,-1,0,+1,+2bp.
+    assert_eq!(float(&table, "shift"), [-2., -1., 0., 1., 2.]);
+    for (actual, expected) in a.iter().zip([
+        939.2483596038073,
+        469.5113801349653,
+        0.,
+        -469.2858913433738,
+        -938.3464043826098,
+    ]) {
+        assert!((actual - expected).abs() < 1e-6);
+    }
+    for (actual, expected) in b.iter().zip([
+        2817.745078811422,
+        1408.5341404048959,
+        0.,
+        -1407.8576740301214,
+        -2815.0392131478293,
+    ]) {
+        assert!((actual - expected).abs() < 1e-6);
     }
 
     let invalid = FactorPnlProfile {
@@ -1077,13 +1080,13 @@ fn credit_vol_tables_export_levels_and_optional_positions() {
 
 const BRINSON_COLUMNS: [&str; 5] = ["sector", "allocation", "selection", "interaction", "total"];
 
-fn brinson_period(tilt: f64) -> Vec<SectorPeriod> {
+fn brinson_period(govt: f64, corp: f64) -> Vec<SectorPeriod> {
     vec![
         SectorPeriod {
             sector: "GOVT".to_owned(),
             portfolio_weight: 0.4,
             benchmark_weight: 0.5,
-            portfolio_return: 0.010 + tilt,
+            portfolio_return: govt,
             benchmark_return: 0.008,
         },
         SectorPeriod {
@@ -1091,7 +1094,7 @@ fn brinson_period(tilt: f64) -> Vec<SectorPeriod> {
             portfolio_weight: 0.6,
             benchmark_weight: 0.5,
             portfolio_return: 0.020,
-            benchmark_return: 0.015 + tilt,
+            benchmark_return: corp,
         },
     ]
 }
@@ -1122,16 +1125,16 @@ fn assert_sector_table(table: &TableEnvelope, rows: &[SectorEffect]) {
 
 #[test]
 fn brinson_tables_export_period_and_linked_sector_effects() {
-    let first = brinson_fachler(&brinson_period(0.0)).expect("period 1");
-    let second = brinson_fachler(&brinson_period(0.002)).expect("period 2");
+    let first = brinson_fachler(&brinson_period(0.01, 0.015)).expect("period 1");
+    let second = brinson_fachler(&brinson_period(0.012, 0.017)).expect("period 2");
     let table = first.to_table().expect("period table");
     assert_sector_table(&table, &first.sectors);
     assert_eq!(text(&table, "sector"), ["GOVT", "CORP"]);
-    let allocation_sum: f64 = opt_float(&table, "allocation")
-        .iter()
-        .map(|v| v.expect("allocation"))
-        .sum();
-    assert!((allocation_sum - first.total_allocation).abs() < 1e-12);
+    // Equal benchmark weights produce 1.15% at the benchmark level.
+    for value in opt_float(&table, "allocation") {
+        assert!((value.unwrap() - 0.00035).abs() < 1e-12);
+    }
+    assert!((first.total_allocation - 0.0007).abs() < 1e-12);
 
     let linked = carino_link(&[first, second]).expect("linked");
     assert_sector_table(
@@ -1206,7 +1209,7 @@ fn factor_brinson_tables_export_factor_and_asset_contributions() {
     );
 }
 
-fn campisi_side(weights: [&str; 2], tilt: f64) -> Vec<FiPositionSnapshot> {
+fn campisi_side(weights: [&str; 2], returns: [f64; 2]) -> Vec<FiPositionSnapshot> {
     let leg = |basis: &str, duration, opening, closing| FiQuoteLeg {
         sensitivity_basis: basis.to_owned(),
         duration,
@@ -1226,7 +1229,7 @@ fn campisi_side(weights: [&str; 2], tilt: f64) -> Vec<FiPositionSnapshot> {
             id: format!("P{index}"),
             sector: format!("S{index}"),
             weight: serde_json::from_value::<DecimalWire>(json!(weight)).expect("weight"),
-            total_return: 0.012 + tilt * (index as f64 + 1.0),
+            total_return: returns[index],
             opening_market_value: Money::new(100.0, Currency::USD).expect("money"),
             annual_coupon: Money::new(4.0, Currency::USD).expect("money"),
             treasury: Some(leg("UST 5Y par", 5.0, 0.03, 0.029)),
@@ -1256,8 +1259,8 @@ fn campisi_config(start: Date, end: Date) -> FiAttributionConfig {
 fn campisi_tables_export_period_and_linked_sector_effects() {
     let campisi = |start, end| {
         campisi_attribution(
-            &campisi_side(["0.6", "0.4"], 0.001),
-            &campisi_side(["0.5", "0.5"], 0.0),
+            &campisi_side(["0.6", "0.4"], [0.013, 0.014]),
+            &campisi_side(["0.5", "0.5"], [0.012, 0.012]),
             &campisi_config(start, end),
         )
         .expect("campisi")
@@ -1397,11 +1400,11 @@ fn grid_tables_export_cells_sectors_and_linked_totals() {
     let bw = opt_float(&cells, "benchmark_weight");
     assert!((bw[0].expect("weight") - 0.4).abs() < 1e-12);
     assert!((bw[1].expect("weight") - 0.6).abs() < 1e-12);
-    let curve_sum: f64 = opt_float(&cells, "curve_effect")
-        .iter()
-        .map(|v| v.expect("curve effect"))
-        .sum();
-    assert!((curve_sum - result.total_curve).abs() < 1e-12);
+    // Benchmark 1.51%, cell rates 1.00% and 1.85%.
+    let curve = opt_float(&cells, "curve_effect");
+    assert!((curve[0].unwrap() + 0.00051).abs() < 1e-12);
+    assert!((curve[1].unwrap() + 0.00034).abs() < 1e-12);
+    assert!((result.total_curve + 0.00085).abs() < 1e-12);
 
     let sectors = result.to_sector_effects_table().expect("sector table");
     assert_shape(
@@ -1528,9 +1531,9 @@ fn linked_return_table_reports_one_summary_row() {
         &["cumulative", "annualised", "is_annualised", "num_periods"],
         1,
     );
-    let expected = 1.01 * 1.02 * 0.995 - 1.0;
+    let expected = 0.025049; // Geometric return over the two-year horizon.
     assert!((opt_float(&table, "cumulative")[0].expect("cumulative") - expected).abs() < 1e-12);
-    assert_eq!(opt_float(&table, "annualised"), [Some(linked.annualised)]);
+    assert!((opt_float(&table, "annualised")[0].unwrap() - 0.0124470356517421).abs() < 1e-12);
     assert_eq!(opt_bool(&table, "is_annualised"), [Some(true)]);
     assert_eq!(opt_int(&table, "num_periods"), [Some(3)]);
 
@@ -1567,28 +1570,18 @@ fn weight_allocation_table_exports_strategy_rows() {
     let weights = opt_float(&table, "weight");
     let low = weights[0].expect("weight");
     let high = weights[1].expect("weight");
-    assert!(low > high);
-    assert!((low + high - 1.0).abs() < 1e-12);
-    let capital: f64 = opt_float(&table, "capital")
-        .iter()
-        .map(|c| c.expect("capital"))
-        .sum();
-    assert!((capital - 1000.0).abs() < 0.011);
-    let allocations = &result.allocations;
-    assert_eq!(
-        opt_float(&table, "volatility"),
-        allocations
-            .iter()
-            .map(|a| a.volatility.filter(|v| v.is_finite()))
-            .collect::<Vec<_>>()
+    // Sample standard deviations on four observations give a 10:1
+    // inverse volatility split. USD capital is rounded to cents.
+    assert!((low - 0.9090909090909091).abs() < 1e-12);
+    assert!((high - 0.09090909090909091).abs() < 1e-12);
+    assert_eq!(opt_float(&table, "capital"), [Some(909.09), Some(90.91)]);
+    let vol = opt_float(&table, "volatility");
+    assert!(
+        (vol[0].unwrap() - 0.005773502691896258).abs() < 1e-12,
+        "{vol:?}"
     );
-    assert_eq!(
-        opt_float(&table, "risk_contribution"),
-        allocations
-            .iter()
-            .map(|a| a.risk_contribution.filter(|v| v.is_finite()))
-            .collect::<Vec<_>>()
-    );
+    assert!((vol[1].unwrap() - 0.05773502691896258).abs() < 1e-12);
+    assert_eq!(opt_float(&table, "risk_contribution"), [None, None]);
 }
 
 // ---------------------------------------------------------------------------
@@ -1688,7 +1681,7 @@ fn bucketed_metric_table_decodes_components_and_entity_totals() {
 fn netting_set(
     id: NettingSetId,
     csa_id: Option<&str>,
-    initial: f64,
+    (initial, variation, total): (f64, f64, f64),
     methodology: ImMethodology,
     breakdown: &[(&str, f64)],
 ) -> NettingSetMargin {
@@ -1698,8 +1691,8 @@ fn netting_set(
         csa_id: csa_id.map(str::to_owned),
         as_of: base_date(),
         initial_margin: usd(initial),
-        variation_margin: usd(initial / 10.0),
-        total_margin: usd(initial * 1.1),
+        variation_margin: usd(variation),
+        total_margin: usd(total),
         position_count: 3,
         im_methodology: methodology,
         is_approximate: false,
@@ -1720,7 +1713,7 @@ fn margin_tables_sort_risk_classes_and_netting_sets() {
     let bilateral = netting_set(
         NettingSetId::bilateral("CP_B", "CSA_1"),
         Some("CSA_1"),
-        1_000.0,
+        (1000., 100., 1100.),
         ImMethodology::Simm,
         &[("rates", 700.0), ("credit", 200.0), ("fx", 100.0)],
     );
@@ -1742,7 +1735,7 @@ fn margin_tables_sort_risk_classes_and_netting_sets() {
     let cleared = netting_set(
         NettingSetId::cleared("LCH"),
         None,
-        500.0,
+        (500., 50., 550.),
         ImMethodology::ClearingHouse,
         &[],
     );

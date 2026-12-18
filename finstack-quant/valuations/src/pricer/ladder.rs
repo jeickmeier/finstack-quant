@@ -140,49 +140,128 @@ pub fn risk_ladder<E: From<Error>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::instruments::equity::{equity_option::EquityOption, spot::Equity};
+    use crate::instruments::fixed_income::bond::Bond;
+    use crate::instruments::{Instrument, PricingOptions};
     use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::{DayCount, DayCountContextState, VolatilityClock};
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::scalars::MarketScalar;
+    use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurface, VolSurfaceAxis};
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_core::money::Money;
     use finstack_quant_core::table::TableColumnData;
+    use finstack_quant_core::types::Rate;
+    use finstack_quant_valuations_core::metrics::{
+        bump_discount_curve_parallel, bump_scalar_price,
+    };
     use time::macros::date;
 
-    fn mark(pv: f64) -> Result<ValuationResult, Error> {
-        Ok(ValuationResult::stamped(
-            "X",
-            date!(2025 - 02 - 03),
-            Money::new(pv, Currency::USD)?,
-        ))
-    }
-
-    fn numbers(table: &TableEnvelope, name: &str, expected: &[Option<f64>]) {
-        assert_eq!(
-            table.column(name).expect("numeric column").data,
-            TableColumnData::NullableFloat64(expected.to_vec())
-        );
+    fn numbers(table: &TableEnvelope, name: &str, expected: &[f64]) {
+        let TableColumnData::NullableFloat64(values) =
+            &table.column(name).expect("numeric column").data
+        else {
+            panic!("expected nullable float column: {name}");
+        };
+        assert_eq!(values.len(), expected.len(), "{name}");
+        // Allow cancellation when differencing million-dollar marks.
+        for (actual, &target) in values.iter().zip(expected) {
+            assert!(
+                (actual.expect("numeric value") - target).abs() < 1e-8,
+                "{name}: {actual:?} vs {target}"
+            );
+        }
     }
 
     #[test]
     fn risk_ladder_spot_is_in_units_of_the_underlying() -> Result<(), Error> {
+        let option = EquityOption::example()?;
+        let day = date!(2023 - 06 - 22);
+        let clock = VolatilityClock::new(day, DayCount::Act365F, DayCountContextState::default())?;
+        let market = MarketContext::new()
+            .insert(DiscountCurve::flat("USD-OIS", day, 0.0, DayCount::Act365F)?)?
+            .insert_price(
+                "EQUITY-SPOT",
+                MarketScalar::price(Money::from((4_500_i64, Currency::USD))),
+            )
+            .insert_price("EQUITY-DIVYIELD", MarketScalar::unitless(0.0)?)
+            .insert_surface(
+                VolSurface::flat(
+                    "EQUITY-VOL",
+                    0.2,
+                    VolSurfaceAxis::Strike,
+                    VolQuoteType::BlackLognormal,
+                )?
+                .with_expiry_clock(clock),
+            );
         let table = risk_ladder(
-            |x| mark((200. + 2. * x).powi(2)),
-            Some(200.),
-            Some(&[25., -50.]),
+            |pct| {
+                let shifted = bump_scalar_price(
+                    &market,
+                    "EQUITY-SPOT",
+                    Rate::from_percent(pct)?.as_decimal(),
+                )?;
+                option.price_with_metrics(&shifted, day, &[], PricingOptions::default())
+            },
+            Some(4500.),
+            Some(&[25., -50., 0.]),
             Some(0.5),
         )?;
-        numbers(&table, "shock", &[Some(-50.), Some(25.)]);
-        numbers(&table, "spot", &[Some(100.), Some(250.)]);
-        numbers(&table, "pnl", &[Some(-30000.), Some(22500.)]);
-        numbers(&table, "delta", &[Some(200.), Some(500.)]);
-        numbers(&table, "gamma", &[Some(2.), Some(2.)]);
+        // Offline QuantLib 1.43 BlackCalculator. 365 days to expiry, USD
+        // 4500 strike, 100 calls. Spot slopes and curvature use $22.50 steps.
+        numbers(&table, "shock", &[-50., 0., 25.]);
+        numbers(&table, "spot", &[2250., 4500., 5625.]);
+        numbers(
+            &table,
+            "pv",
+            &[
+                4.243_990_896_325_711,
+                35_845.053_549_326_08,
+                119_170.853_511_808_63,
+            ],
+        );
+        numbers(
+            &table,
+            "pnl",
+            &[-35_840.809_558_429_755, 0., 83_325.799_962_482_55],
+        );
+        numbers(
+            &table,
+            "delta",
+            &[
+                0.038_352_514_633_865_915,
+                53.981_543_431_234_28,
+                88.793_578_851_284_44,
+            ],
+        );
+        numbers(
+            &table,
+            "gamma",
+            &[
+                0.000_308_016_091_580_145_15,
+                0.044_103_886_055_771_584,
+                0.016_937_103_605_093_32,
+            ],
+        );
         Ok(())
     }
 
     #[test]
     fn risk_ladder_per_bp_reuses_overlapping_marks() -> Result<(), Error> {
+        let bond = Bond::example()?;
+        let day = date!(2025 - 01 - 02);
+        let market = MarketContext::new().insert(DiscountCurve::flat(
+            "USD-TREASURY",
+            day,
+            0.04,
+            DayCount::Act365F,
+        )?)?;
         let mut calls = vec![];
         let table = risk_ladder(
-            |x| {
-                calls.push(x);
-                mark(5. - 10. * x + x * x)
+            |bp| {
+                calls.push(bp);
+                let shifted = bump_discount_curve_parallel(&market, &bond.discount_curve_id, bp)?;
+                bond.price_with_metrics(&shifted, day, &[], PricingOptions::default())
             },
             None,
             Some(&[1., -0., -1.]),
@@ -190,10 +269,44 @@ mod tests {
         )?;
         calls.sort_by(f64::total_cmp);
         assert_eq!(calls, [-2., -1., 0., 1., 2.]);
-        numbers(&table, "spot", &[None; 3]);
-        numbers(&table, "delta", &[Some(-12.), Some(-10.), Some(-8.)]);
-        numbers(&table, "gamma", &[Some(2.); 3]);
-        numbers(&table, "pnl", &[Some(11.), Some(0.), Some(-9.)]);
+        assert_eq!(
+            table.column("spot").expect("spot").data,
+            TableColumnData::NullableFloat64(vec![None; 3])
+        );
+        // Offline 48-digit Decimal DCF of $21,250 semiannual coupons and
+        // $1m principal on QuantLib US settlement dates, ACT/365F, ±1 bp.
+        numbers(
+            &table,
+            "pv",
+            &[
+                1_035_911.485_089_273_5,
+                1_035_137.611_353_798,
+                1_034_364.393_647_512_4,
+            ],
+        );
+        numbers(
+            &table,
+            "delta",
+            &[
+                -774.202_037_401_238_5,
+                -773.545_720_880_554_8,
+                -772.889_978_766_530_7,
+            ],
+        );
+        numbers(
+            &table,
+            "gamma",
+            &[
+                0.656_603_851_403_388_2,
+                0.656_029_189_963_918_1,
+                0.655_455_038_084_276_5,
+            ],
+        );
+        numbers(
+            &table,
+            "pnl",
+            &[773.873_735_475_536_8, 0., -773.217_706_285_572_8],
+        );
         Ok(())
     }
 
@@ -211,9 +324,9 @@ mod tests {
         ] {
             let mut called = false;
             let result = risk_ladder(
-                |x| {
+                |_| {
                     called = true;
-                    mark(x)
+                    Err(Error::Validation("unexpected reprice".into()))
                 },
                 spot,
                 Some(&grid),
@@ -225,24 +338,38 @@ mod tests {
 
     #[test]
     fn risk_ladder_rejects_inconsistent_marks() {
-        for field in ["instrument", "currency", "date"] {
+        let day = date!(2025 - 02 - 03);
+        let price = |id: &str, currency, as_of| {
+            let instrument = Equity::new(id, "AAPL", currency).with_spot_id("AAPL-SPOT");
+            let market = MarketContext::new().insert_price(
+                "AAPL-SPOT",
+                MarketScalar::price(Money::from((200_i64, currency))),
+            );
+            instrument
+                .price_with_metrics(&market, as_of, &[], PricingOptions::default())
+                .expect("equity mark")
+        };
+        let base = price("X", Currency::USD, day);
+        for other in [
+            price("Y", Currency::USD, day),
+            price("X", Currency::EUR, day),
+            price("X", Currency::USD, date!(2025 - 02 - 04)),
+        ] {
             let result = risk_ladder::<Error>(
                 |x| {
-                    let mut m = mark(x)?;
-                    if x != 0. {
-                        match field {
-                            "instrument" => m.instrument_id = "Y".to_owned(),
-                            "currency" => m.value = Money::new(x, Currency::EUR)?,
-                            _ => m.as_of = date!(2025 - 02 - 04),
-                        }
-                    }
-                    Ok(m)
+                    Ok(if x == 0.0 {
+                        base.clone()
+                    } else {
+                        other.clone()
+                    })
                 },
                 None,
                 None,
                 None,
             );
-            assert!(matches!(result, Err(Error::Validation(_))));
+            assert!(
+                matches!(result, Err(Error::Validation(message)) if message.contains("reprice must preserve"))
+            );
         }
     }
 }

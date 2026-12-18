@@ -33,12 +33,12 @@ impl PoolPayoff {
 }
 
 pub(super) struct PreparedPool {
-    kind: PoolKind,
+    pub(super) kind: PoolKind,
     // Issuer pools historically integrate loss/recovery separately, including
     // uniform pools. Preserve that accumulation contract for Student-t.
     separate_pair: bool,
 }
-enum PoolKind {
+pub(super) enum PoolKind {
     Homogeneous(HomogeneousPool),
     Heterogeneous(PreparedHeterogeneousPool),
 }
@@ -238,9 +238,9 @@ impl PreparedPool {
 }
 
 pub(super) struct HomogeneousPool {
-    count: usize,
+    pub(super) count: usize,
     recovery: f64,
-    marginal: finstack_quant_models::correlation::PreparedMarginal,
+    pub(super) marginal: finstack_quant_models::correlation::PreparedMarginal,
 }
 impl HomogeneousPool {
     pub(super) fn new(
@@ -263,6 +263,12 @@ impl HomogeneousPool {
         let law = pricer.copula_spec.prepare(correlation)?;
         Ok(move |factors: &[f64]| pricer.conditional_pd(&law.condition(factors)?, self.marginal))
     }
+    pub(super) fn amount(&self, exposure: PoolExposure) -> f64 {
+        match exposure {
+            PoolExposure::Loss => 1.0 - self.recovery,
+            PoolExposure::Recovery => self.recovery,
+        }
+    }
     pub(super) fn expectation(
         &self,
         pricer: &CdsTranchePricer,
@@ -270,10 +276,7 @@ impl HomogeneousPool {
         correlation: f64,
         exposure: PoolExposure,
     ) -> Result<f64> {
-        let exposure = match exposure {
-            PoolExposure::Loss => 1.0 - self.recovery,
-            PoolExposure::Recovery => self.recovery,
-        };
+        let exposure = self.amount(exposure);
         match payoff {
             PoolPayoff::Cap(cap) => {
                 if let Some(expected) = pricer.marginal_cap_identity(

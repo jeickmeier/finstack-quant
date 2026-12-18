@@ -185,8 +185,8 @@ mod tests {
             .base_date(as_of)
             .knots([
                 (0.0, 1.0),
-                (1.0, (-0.05_f64).exp()),
-                (2.0, (-0.10_f64).exp()),
+                (1.0, 0.951_229_424_500_714),
+                (2.0, 0.904_837_418_035_959_6),
             ])
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
@@ -197,18 +197,17 @@ mod tests {
             .base_date(as_of)
             .knots([
                 (0.0, 1.0),
-                (1.0, (-0.02_f64).exp()),
-                (2.0, (-0.04_f64).exp()),
+                (1.0, 0.980_198_673_306_755_3),
+                (2.0, 0.960_789_439_152_323_2),
             ])
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
             .expect("EUR curve");
-        let near_forward = 1.1 * eur.df_between_dates(as_of, near).expect("near EUR DF")
-            / usd.df_between_dates(as_of, near).expect("near USD DF");
-        let far_forward = 1.1 * eur.df_between_dates(as_of, far).expect("far EUR DF")
-            / usd.df_between_dates(as_of, far).expect("far USD DF");
+        // Cash EUR/USD 1.10 with 3% continuous carry for one and two years.
+        let near_forward = 1.133_499_987_348_868_7;
+        let far_forward = 1.168_020_201_199_895_7;
         let provider = SimpleFxProvider::new();
         provider
             .set_quotes(&[(Currency::EUR, Currency::USD, 1.1)])
@@ -367,30 +366,9 @@ mod tests {
         let ctx = FxSwapPricingContext::build(&swap, &market, as_of).expect("ctx");
         let total_pv = ctx.total_pv();
 
-        // Explicit four-cashflow, per-currency discounting.
-        let n = swap.notional.amount();
-        let domestic = market.get_discount("USD-OIS").expect("usd");
-        let foreign = market.get_discount("EUR-OIS").expect("eur");
-        let df_dom_near = domestic
-            .df_between_dates(as_of, near_date)
-            .expect("df dom near");
-        let df_dom_far = domestic
-            .df_between_dates(as_of, far_date)
-            .expect("df dom far");
-        let df_for_near = foreign
-            .df_between_dates(as_of, near_date)
-            .expect("df for near");
-        let df_for_far = foreign
-            .df_between_dates(as_of, far_date)
-            .expect("df for far");
-
-        // Base-currency leg, present-valued on the foreign curve.
-        let pv_base_leg = n * df_for_near - n * df_for_far;
-        // Quote-currency leg, present-valued on the domestic curve.
-        let pv_quote_leg = -n * 1.0850 * df_dom_near + n * 1.1300 * df_dom_far;
-        // Convert the present-valued base leg to quote at today's spot.
-        let expected = pv_base_leg * 1.10 + pv_quote_leg;
-
+        // Four contractual cashflows discounted independently on Hagan-West
+        // curves at 2 and 183 ACT/365F days, converted at USD 1.10 per EUR.
+        let expected = 289_973.937_530_723_1;
         assert!(
             (total_pv - expected).abs() < 1e-6,
             "total_pv must equal four-cashflow per-currency discounting: \
@@ -421,7 +399,7 @@ mod tests {
         let as_of = date!(2025 - 07 - 01); // Post-settlement
         let usd = DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
-            .knots([(0.0, 1.0), (1.0, (-0.04_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 0.960_789_439_152_323_2)])
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -429,7 +407,7 @@ mod tests {
             .expect("usd");
         let eur = DiscountCurve::builder("EUR-OIS")
             .base_date(as_of)
-            .knots([(0.0, 1.0), (1.0, (-0.02_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 0.980_198_673_306_755_3)])
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)

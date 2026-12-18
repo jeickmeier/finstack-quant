@@ -82,10 +82,10 @@ def test_a_foreign_table_in_thousands_gives_standard_items_and_margins() -> None
     assert result.get("src.income.headcount", "2025Q1") == 0.9
     assert result.get("cogs", "2025Q1") == 700_000.0
     assert result.get("gross_profit", "2025Q1") == 500_000.0
-    assert result.get("fin.gross_margin", "2025Q1") == pytest.approx(500 / 1200)
+    assert result.get("fin.gross_margin", "2025Q1") == pytest.approx(0.4166666666666667)
     # The reported EBITDA (310) is used, not the derived 300.
     assert result.get("ebitda", "2025Q1") == 310_000.0
-    assert result.get("fin.ebitda_margin", "2025Q1") == pytest.approx(310 / 1200)
+    assert result.get("fin.ebitda_margin", "2025Q1") == pytest.approx(0.25833333333333336)
 
 
 def test_a_reported_subtotal_wins_in_actuals_and_the_derivation_fills_forecasts() -> None:

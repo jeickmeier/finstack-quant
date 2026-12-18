@@ -24,6 +24,7 @@ use finstack_quant_valuations::instruments::pricing_overrides::ScenarioPricingOv
 use finstack_quant_valuations::pricer::ModelKey;
 use std::sync::Arc;
 use time::Month;
+use time::macros::date;
 
 /// Parse a canonical instrument envelope and export its cashflows as JSON.
 fn instrument_cashflows_json(
@@ -150,7 +151,7 @@ fn malformed_instrument_precedes_model_and_date_errors() {
 fn mixed_currency_fx_swap_rows_use_native_curves_and_reporting_currency_pv() {
     let as_of = Date::from_calendar_date(2024, Month::January, 1).expect("date");
     let mut swap = FxSwap::example().expect("example");
-    swap.far_date = time::macros::date!(2024 - 12 - 31);
+    swap.far_date = date!(2024 - 12 - 31);
     swap.far_rate = Some(1.0);
     swap.scenario_pricing_overrides =
         ScenarioPricingOverrides::default().with_scenario_price_shock_decimal(-0.10);
@@ -204,8 +205,8 @@ fn mixed_currency_fx_swap_rows_use_native_curves_and_reporting_currency_pv() {
     }));
     let far_period = finstack_quant_core::dates::Period {
         id: finstack_quant_core::dates::PeriodId::quarter(2024, 4).expect("quarter"),
-        start: time::macros::date!(2024 - 10 - 01),
-        end: time::macros::date!(2025 - 01 - 01),
+        start: date!(2024 - 10 - 01),
+        end: date!(2025 - 01 - 01),
         is_actual: false,
     };
     let totals = envelope
@@ -216,15 +217,30 @@ fn mixed_currency_fx_swap_rows_use_native_curves_and_reporting_currency_pv() {
     assert!((usd.amount() - 95_000_000.0).abs() < 1e-7);
     assert!((eur.amount() + 98_000_000.0).abs() < 1e-7);
     assert_eq!(envelope.scenario_price_shock_decimal, Some(-0.10));
-    for row in &envelope.flows {
-        let fx = if row.currency == Currency::EUR {
-            assert_eq!(row.fx_rate, Some(1.10));
-            1.10
-        } else {
-            assert!(row.fx_rate.is_none());
-            1.0
-        };
-        assert!((row.native_pv.map_or(0.0, |pv| pv.amount()) * fx * 0.90 - row.pv).abs() < 1e-7);
+    // Offline native and USD PVs from 4/365 and 365/365 discount
+    // factors, EUR/USD 1.10 and a single -10% reporting shock.
+    let references = [
+        (
+            Currency::EUR,
+            Some(1.10),
+            99_977_862.497_482_09,
+            98_978_083.872_507_29,
+        ),
+        (
+            Currency::USD,
+            None,
+            -109_938_184.363_065_51,
+            -98_944_365.926_758_96,
+        ),
+        (Currency::EUR, Some(1.10), -98_000_000.0, -97_020_000.0),
+        (Currency::USD, None, 95_000_000.0, 85_500_000.0),
+    ];
+    assert_eq!(envelope.flows.len(), references.len());
+    for (row, (currency, fx, native, reported)) in envelope.flows.iter().zip(references) {
+        assert_eq!(row.currency, currency);
+        assert_eq!(row.fx_rate, fx);
+        assert!((row.native_pv.expect("native leg").amount() - native).abs() < 1e-7);
+        assert!((row.pv - reported).abs() < 1e-7);
     }
 }
 
@@ -300,7 +316,7 @@ fn discounting_reconciles_with_schedule_pv_for_fixed_bond() {
         assert!(row.discount_factor > 0.0);
         assert!(row.fx_rate.is_none());
         if row.date > as_of_date {
-            assert!((row.pv - row.native_pv.map_or(0.0, |pv| pv.amount())).abs() < 1e-9);
+            assert!((row.pv - row.native_pv.expect("contractual PV").amount()).abs() < 1e-9);
         }
     }
     assert!(envelope.scenario_price_shock_decimal.is_none());
@@ -311,7 +327,7 @@ fn discounting_reconciles_with_schedule_pv_for_fixed_bond() {
         .iter()
         .filter(|row| row.kind == CFKind::Fixed)
         .collect();
-    assert!(!coupons.is_empty());
+    assert_eq!(coupons.len(), 10);
     for row in coupons {
         let start = row.accrual_start.expect("accrual start");
         let end = row.accrual_end.expect("accrual end");
@@ -320,9 +336,74 @@ fn discounting_reconciles_with_schedule_pv_for_fixed_bond() {
         let notional = row.accrual_notional.expect("accrual notional");
         let rate = row.rate.expect("coupon rate");
         assert!((notional - 1_000_000.0).abs() < 1e-9);
-        assert!((notional * rate * row.accrual_factor - row.amount).abs() < 1e-6);
+        // Semiannual 30/360 fixed coupons on USD 1M.
+        assert_eq!(rate, 0.05);
+        assert_eq!(row.accrual_factor, 0.5);
+        assert!((row.amount - 25_000.0).abs() < 1e-6);
     }
 }
+
+// Independent Hagan-West valuation on July 1, 2025. Each row gives the
+// Federal Reserve payment date, base USD PV and USD PV after a -10% shock.
+// The last coupon and principal are separate payments on January 15, 2030.
+const BOND_PVS: [(Date, f64, f64); 11] = [
+    (
+        date!(2025 - 07 - 15),
+        24_961.031_063_190_5,
+        22_464.927_956_871_452,
+    ),
+    (
+        date!(2026 - 01 - 15),
+        24_448.262_585_180_957,
+        22_003.436_326_662_86,
+    ),
+    (
+        date!(2026 - 07 - 15),
+        23_938.964_818_330_056,
+        21_545.068_336_497_05,
+    ),
+    (
+        date!(2027 - 01 - 15),
+        23_417.343_463_706_97,
+        21_075.609_117_336_273,
+    ),
+    (
+        date!(2027 - 07 - 15),
+        22_903.143_539_962_84,
+        20_612.829_185_966_555,
+    ),
+    (
+        date!(2028 - 01 - 18),
+        22_373.446_227_383_138,
+        20_136.101_604_644_824,
+    ),
+    (
+        date!(2028 - 07 - 17),
+        21_864.621_631_088_503,
+        19_678.159_467_979_654,
+    ),
+    (
+        date!(2029 - 01 - 16),
+        21_356.243_740_618_62,
+        19_220.619_366_556_76,
+    ),
+    (
+        date!(2029 - 07 - 16),
+        20_861.381_526_902_096,
+        18_775.243_374_211_89,
+    ),
+    (
+        date!(2030 - 01 - 15),
+        20_370.901_881_239_12,
+        18_333.811_693_115_207,
+    ),
+    (
+        date!(2030 - 01 - 15),
+        814_836.075_249_564_8,
+        733_352.467_724_608_4,
+    ),
+];
+const SHOCKED_BOND_PV: f64 = 937_198.274_154_450_9;
 
 #[test]
 fn explained_price_carries_reconciling_trace_and_provenance() {
@@ -381,6 +462,8 @@ fn explained_price_carries_reconciling_trace_and_provenance() {
             PricingOptions::default().with_explain(ExplainOpts::enabled()),
         )
         .expect("explained price");
+    assert!((plain.value.amount() - SHOCKED_BOND_PV).abs() < 1e-8);
+    assert!((explained.value.amount() - SHOCKED_BOND_PV).abs() < 1e-8);
     assert_eq!(explained.value, plain.value);
     let bumps = explained
         .provenance
@@ -392,9 +475,10 @@ fn explained_price_carries_reconciling_trace_and_provenance() {
 
     let trace = explained.explanation.expect("trace");
     assert_eq!(trace.trace_type, "pricing");
-    let mut total = 0.0;
-    for entry in &trace.entries {
+    assert_eq!(trace.entries.len(), BOND_PVS.len());
+    for (entry, (expected_date, _, expected_pv)) in trace.entries.iter().zip(BOND_PVS) {
         let TraceEntry::CashflowPV {
+            date,
             pv_amount,
             curve_id,
             survival_probability,
@@ -405,10 +489,12 @@ fn explained_price_carries_reconciling_trace_and_provenance() {
         };
         assert_eq!(curve_id, "USD-OIS");
         assert!(survival_probability.is_none());
-        total += pv_amount;
+        assert_eq!(*date, expected_date);
+        assert!(
+            (*pv_amount - expected_pv).abs() < 1e-8,
+            "{date}: {pv_amount}"
+        );
     }
-    assert!(!trace.entries.is_empty());
-    assert!((total - explained.value.amount()).abs() < 1e-2);
 }
 
 #[test]
@@ -510,10 +596,18 @@ fn scenario_price_shock_scales_cashflow_rows_and_total_once() {
 
     assert_eq!(shocked.as_of, as_of);
     assert_eq!(shocked.scenario_price_shock_decimal, Some(-0.10));
-    assert!((shocked.total_pv - baseline.total_pv * 0.90).abs() < 1e-8);
+    assert!((baseline.total_pv - 1_041_331.415_727_167_6).abs() < 1e-8);
+    assert!((shocked.total_pv - SHOCKED_BOND_PV).abs() < 1e-8);
     assert!(shocked.reconciles_with_base_value);
-    for (baseline_row, shocked_row) in baseline.flows.iter().zip(&shocked.flows) {
-        assert!((shocked_row.pv - baseline_row.pv * 0.90).abs() < 1e-8);
+    assert_eq!(baseline.flows.len(), BOND_PVS.len());
+    assert_eq!(shocked.flows.len(), BOND_PVS.len());
+    for ((baseline_row, shocked_row), (date, base, shocked_pv)) in
+        baseline.flows.iter().zip(&shocked.flows).zip(BOND_PVS)
+    {
+        assert_eq!(baseline_row.date, date);
+        assert_eq!(shocked_row.date, date);
+        assert!((baseline_row.pv - base).abs() < 1e-8);
+        assert!((shocked_row.pv - shocked_pv).abs() < 1e-8);
         assert_eq!(shocked_row.native_pv, baseline_row.native_pv);
     }
 }
@@ -633,7 +727,6 @@ fn bond_recovery_is_funded_and_attributed_to_default_intervals() {
     use finstack_quant_core::math::Compounding;
     use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
     use finstack_quant_valuations::instruments::PricingOptions;
-    use time::macros::date;
 
     let as_of = date!(2024 - 04 - 02);
     let issue = date!(2025 - 04 - 02);
@@ -664,20 +757,41 @@ fn bond_recovery_is_funded_and_attributed_to_default_intervals() {
             HazardCurve::builder("ISSUER")
                 .base_date(as_of)
                 .day_count(DayCount::Act365F)
-                .knots([(3.0, -0.8_f64.ln())])
+                .knots([(3.0, 0.223_143_551_314_209_7)]) // annual survival 80%
                 .recovery_rate(0.4)
                 .build()
                 .expect("issuer"),
         )
         .expect("hazard");
-    for (origin, survival_to_funding) in [(as_of, 0.8), (issue, 1.0)] {
+    // USD 100 at zero discount, 80% annual survival and 40% recovery
+    // starting at issue. Offline annual splits cover 273 and 92 days,
+    // with redemption in the second bucket. The first valuation also
+    // requires survival through the unfunded year.
+    for (origin, total, redemption, first, last, annual_pvs) in [
+        (
+            as_of,
+            70.4,
+            64.0,
+            0.019_557_291_446_542_28,
+            0.015_655_401_196_106_31,
+            [4.918_881_426_218_92, 65.481_118_573_781_09],
+        ),
+        (
+            issue,
+            88.0,
+            80.0,
+            0.024_446_614_308_177_85,
+            0.019_569_251_495_132_89,
+            [6.148_601_782_773_65, 81.851_398_217_226_35],
+        ),
+    ] {
         let envelope = instrument_cashflows(&bond, &market, &origin.to_string(), "hazard_rate")
             .expect("bond decomposition");
         assert!(envelope.recovery.iter().all(|r| r.date > issue));
-        let expected_recovery = survival_to_funding * 0.2 * 40.0;
-        let actual_recovery: f64 = envelope.recovery.iter().map(|r| r.native_pv.amount()).sum();
-        assert!((actual_recovery - expected_recovery).abs() < 1e-7);
-        assert!((envelope.total_pv - 88.0 * survival_to_funding).abs() < 1e-7);
+        assert_eq!(envelope.recovery.len(), 365);
+        assert!((envelope.recovery[0].native_pv.amount() - first).abs() < 1e-7);
+        assert!((envelope.recovery[364].native_pv.amount() - last).abs() < 1e-7);
+        assert!((envelope.total_pv - total).abs() < 1e-7);
         let priced = bond
             .price_with_metrics(
                 &market,
@@ -690,11 +804,14 @@ fn bond_recovery_is_funded_and_attributed_to_default_intervals() {
             .expect("explained hazard price");
         let trace = priced.explanation.expect("trace");
         assert!(!trace.is_truncated());
-        let (mut cash_pv, mut recovery_pv) = (0.0, 0.0);
+        let mut intervals = envelope.recovery.iter();
+        let mut saw_coupon = false;
+        let mut saw_redemption = false;
         for entry in &trace.entries {
             match entry {
                 TraceEntry::CashflowPV {
                     date,
+                    cashflow_amount,
                     pv_amount,
                     survival_probability,
                     ..
@@ -702,43 +819,46 @@ fn bond_recovery_is_funded_and_attributed_to_default_intervals() {
                     if *date == issue {
                         assert_eq!(*pv_amount, 0.0);
                         assert!(survival_probability.is_none());
+                    } else if *cashflow_amount == 0.0 {
+                        // The annual fixed leg records its zero coupon separately
+                        // from the USD 100 principal due on the same date.
+                        assert_eq!(*date, maturity);
+                        assert_eq!(*pv_amount, 0.0);
+                        assert!(!saw_coupon);
+                        saw_coupon = true;
+                    } else {
+                        assert_eq!(*date, maturity);
+                        assert_eq!(*cashflow_amount, 100.0);
+                        assert!((*pv_amount - redemption).abs() < 1e-7, "{entry:?}");
+                        assert!(!saw_redemption);
+                        saw_redemption = true;
                     }
-                    cash_pv += pv_amount;
                 }
                 TraceEntry::ComputationStep {
                     name,
                     metadata: Some(metadata),
                     ..
                 } if name == "default_recovery_pv" => {
-                    recovery_pv += metadata["pv_amount"].as_f64().expect("reporting PV");
+                    let recovery = intervals.next().expect("default interval");
+                    let reported = metadata["pv_amount"].as_f64().expect("reporting PV");
+                    assert!((reported - recovery.pv).abs() < 1e-7);
+                    assert!((reported - recovery.native_pv.amount()).abs() < 1e-7);
                 }
                 other @ TraceEntry::ComputationStep { .. } => {
                     panic!("unexpected hazard trace entry {other:?}")
                 }
             }
         }
-        assert!((recovery_pv - expected_recovery).abs() < 1e-7);
-        assert!((cash_pv + recovery_pv - priced.value.amount()).abs() < 1e-7);
+        assert!(saw_coupon && saw_redemption);
+        assert!(intervals.next().is_none());
+        assert!((priced.value.amount() - total).abs() < 1e-7);
         let annual = envelope.calendar_year_ladder_by_currency().expect("ladder");
-        assert!(
-            (annual[0].rows.iter().map(|r| r.pv).sum::<f64>() - envelope.total_pv).abs() < 1e-7
-        );
+        assert_eq!(annual.len(), 1);
+        assert_eq!(annual[0].rows.len(), annual_pvs.len());
+        for (row, expected) in annual[0].rows.iter().zip(annual_pvs) {
+            assert!((row.pv - expected).abs() < 1e-7);
+        }
         assert!(envelope.flows.iter().all(|r| r.kind != CFKind::Recovery));
-    }
-}
-
-/// Outstanding principal a row moves, read only from exported fields.
-fn principal_effect(row: &CashflowRow) -> f64 {
-    if let Some(delta) = row.principal_delta {
-        return delta;
-    }
-    match row.kind {
-        CFKind::Pik => row.amount,
-        CFKind::Amortization
-        | CFKind::PrePayment
-        | CFKind::DefaultedNotional
-        | CFKind::Notional => -row.amount,
-        _ => 0.0,
     }
 }
 
@@ -752,22 +872,21 @@ fn assert_balances_roll(envelope: &InstrumentCashflowEnvelope, opening: f64, clo
             assert!(row.ending_balance.is_none());
             assert!(row.principal_date.is_none() && row.accrual_end.is_none());
             assert!(envelope.flows.iter().any(|other| {
-                other.principal_date == Some(row.date) && principal_effect(other) != 0.0
+                other.principal_date == Some(row.date)
+                    && other.principal_delta.is_some_and(|delta| delta != 0.0)
             }));
             continue;
         }
         let begin = row.beginning_balance.expect("beginning balance");
         let end = row.ending_balance.expect("ending balance");
-        assert!(
-            (begin + principal_effect(row) - end).abs() < 1e-6,
-            "{} {:?}: {begin} + {} != {end}",
-            row.date,
-            row.kind,
-            principal_effect(row)
-        );
-        if principal_effect(row) == 0.0 {
+        // Principal changes are explicit on every principal-bearing row.
+        // Never infer a delta from the kind or sign of the cash payment.
+        if row.principal_delta.is_none_or(|delta| delta == 0.0) {
+            assert!((begin - end).abs() < 1e-6);
             continue;
         }
+        let delta = row.principal_delta.expect("explicit principal movement");
+        assert!(((end - begin) - delta).abs() < 1e-6, "{}", row.date);
         if let Some(previous) = previous {
             assert!(
                 (previous - begin).abs() < 1e-6,
@@ -866,10 +985,7 @@ fn amortizing_term_loan_balances_match_the_schedule_path() {
     let envelope = export(instrument.as_instrument(), as_of);
     let opening = envelope.flows[0].beginning_balance.expect("begin");
     // 2.5% of remaining a quarter from 10m, four quarters paid before as_of.
-    assert!(
-        (opening - 10_000_000.0 * 0.975_f64.powi(4)).abs() < 1e-3,
-        "{opening}"
-    );
+    assert!((opening - 9_036_878.906_25).abs() < 1e-3, "{opening}");
     assert_balances_roll(&envelope, opening, 0.0);
     // A coupon shows the principal it accrued on, even when it pays on a
     // business-day-adjusted date after the amortization of its accrual end.

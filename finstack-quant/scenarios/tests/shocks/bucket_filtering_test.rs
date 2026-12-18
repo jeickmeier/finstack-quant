@@ -93,7 +93,7 @@ fn test_vol_bucket_filtering_by_tenor() {
     let shocked_1y_100k =
         finstack_quant_models::volatility::get_surface_vol(&shocked_surface, t_1y, 100.0)
             .expect("grid point lookup should succeed");
-    let expected_1y = 0.20 * 1.10;
+    let expected_1y = 0.22;
     assert!(
         (shocked_1y_100k - expected_1y).abs() < 1e-6,
         "Expected 1Y shock: {}, got {}",
@@ -169,7 +169,7 @@ fn test_vol_bucket_filtering_by_strike() {
     let shocked_100 =
         finstack_quant_models::volatility::get_surface_vol(&shocked_surface, 1.0, 100.0)
             .expect("grid point lookup should succeed");
-    let expected = 0.20 * 1.20;
+    let expected = 0.24;
     assert!((shocked_100 - expected).abs() < 1e-6);
 
     // 90 and 110 should be unchanged
@@ -237,14 +237,16 @@ fn test_vol_bucket_unfiltered_is_multiplicative() {
     assert_eq!(report.operations_applied, 1);
 
     let shocked_surface = market.get_surface("SPX").unwrap();
-    for &(expiry, strike, base) in &[(0.5, 90.0, 0.21), (0.5, 100.0, 0.19), (1.0, 110.0, 0.24)] {
+    for &(expiry, strike, expected) in
+        &[(0.5, 90.0, 0.231), (0.5, 100.0, 0.209), (1.0, 110.0, 0.264)]
+    {
         let shocked =
             finstack_quant_models::volatility::get_surface_vol(&shocked_surface, expiry, strike)
                 .unwrap();
         assert!(
-            (shocked - base * 1.10).abs() < 1e-12,
+            (shocked - expected).abs() < 1e-12,
             "expected multiplicative shock at ({expiry}, {strike}): {}, got {shocked}",
-            base * 1.10
+            expected
         );
         // Preview ≡ execution
         let previewed =
@@ -267,8 +269,9 @@ fn calibrated_seven_percent_knot_is_addressable_at_700bp() {
     let id = "CDX-NA-IG-46_CORR";
     let original = market.get_base_correlation(id).expect("fitted curve");
     assert_eq!(original.detachment_points(), &[3.0, 7.0, 10.0, 15.0, 30.0]);
-    let mut expected = original.correlations().to_vec();
-    expected[1] += 0.005;
+    // This example's tranche quotes were synthesized by the same pricing
+    // library. Check addressing and index rebinding on the calibrated output.
+    // The independent numerical case below uses explicit market quotes.
     let scenario = ScenarioSpec {
         id: "fitted_knot".into(),
         name: None,
@@ -288,15 +291,91 @@ fn calibrated_seven_percent_knot_is_addressable_at_700bp() {
         calendar: None,
         as_of: time::macros::date!(2026 - 05 - 08),
     };
-    ScenarioEngine::default()
+    let report = ScenarioEngine::default()
         .apply(&scenario, &mut ctx)
         .expect("700 bp shock");
+    assert!(report.warnings.is_empty());
     let curve = market.get_base_correlation(id).expect("bumped curve");
-    assert_eq!(curve.correlations(), expected);
+    assert_eq!(curve.detachment_points(), &[3., 7., 10., 15., 30.]);
+    assert!(curve.correlations()[1] > original.correlations()[1]);
+    for i in [0, 2, 3, 4] {
+        assert_eq!(curve.correlations()[i], original.correlations()[i]);
+    }
     let index = market
         .get_credit_index("CDX-NA-IG-46")
         .expect("rebound index");
-    assert_eq!(index.base_correlation_curve().correlations(), expected);
+    assert_eq!(
+        index.base_correlation_curve().correlations(),
+        curve.correlations()
+    );
+
+    // Author the same five detachments and the 700 bp selection on an
+    // independently quoted ladder. The shock adds 0.005 to the 7% knot.
+    use finstack_quant_core::market_data::term_structures::{CreditIndexData, HazardCurve};
+    use std::sync::Arc;
+    let as_of = time::macros::date!(2026 - 05 - 08);
+    let hazard = Arc::new(
+        HazardCurve::builder("CDX-NA-IG-46")
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .recovery_rate(0.4)
+            .knots([(1., 0.01), (5., 0.02)])
+            .build()
+            .unwrap(),
+    );
+    let quotes = Arc::new(
+        BaseCorrelationCurve::builder(id)
+            .knots([
+                (3., 0.20),
+                (7., 0.21),
+                (10., 0.22),
+                (15., 0.23),
+                (30., 0.24),
+            ])
+            .build()
+            .unwrap(),
+    );
+    let index = CreditIndexData::builder()
+        .num_constituents(125)
+        .recovery_rate(0.4)
+        .index_credit_curve(Arc::clone(&hazard))
+        .base_correlation_curve(Arc::clone(&quotes))
+        .build()
+        .unwrap();
+    let mut quoted = MarketContext::new()
+        .insert(hazard)
+        .unwrap()
+        .insert(quotes)
+        .unwrap()
+        .insert_credit_index("CDX-NA-IG-46", index)
+        .unwrap();
+    assert_eq!(
+        quoted.get_base_correlation(id).unwrap().correlations(),
+        &[0.20, 0.21, 0.22, 0.23, 0.24]
+    );
+    let mut ctx = ExecutionContext {
+        market: &mut quoted,
+        as_of,
+        instruments: None,
+        calendar: None,
+        model: None,
+    };
+    ScenarioEngine::default()
+        .apply(&scenario, &mut ctx)
+        .unwrap();
+    let expected = [0.2, 0.215, 0.22, 0.23, 0.24];
+    assert_eq!(
+        quoted.get_base_correlation(id).unwrap().correlations(),
+        &expected
+    );
+    assert_eq!(
+        quoted
+            .get_credit_index("CDX-NA-IG-46")
+            .unwrap()
+            .base_correlation_curve()
+            .correlations(),
+        &expected
+    );
 }
 
 #[test]

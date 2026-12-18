@@ -32,7 +32,7 @@ use time::macros::date;
 
 const AS_OF: Date = date!(2025 - 01 - 01);
 
-fn market() -> MarketContext {
+pub(super) fn market() -> MarketContext {
     let curve = DiscountCurve::builder("USD-OIS")
         .base_date(AS_OF)
         .knots([(0.0, 1.0), (1.0, 0.96), (5.0, 0.78), (10.0, 0.6)])
@@ -44,7 +44,7 @@ fn market() -> MarketContext {
     MarketContext::new().insert(curve).expect("market")
 }
 
-fn deposit() -> CompositeLegSpec {
+pub(super) fn deposit() -> CompositeLegSpec {
     let deposit = Deposit::builder()
         .id("CASH".into())
         .notional(Money::from((1_000_000_i64, Currency::USD)))
@@ -123,7 +123,7 @@ fn nesting_does_not_hide_qualified_equity_delta() {
             )
             .expect("direct delta");
         // Two shares plus the 730-day simple deposit discounted at DF(2) = 0.915.
-        let pv = 300.0 + 1_000_000.0 * (1.0 + 0.04 * 730.0 / 360.0) * 0.915;
+        let pv = 989_516.666_666_666_9;
         assert!((direct.value.amount() - pv).abs() < 1e-8);
         assert_eq!(direct.measures.get(&delta), Some(&2.0));
         let saved = serde_json::to_vec(&direct).expect("save standalone composite");
@@ -165,7 +165,7 @@ fn nesting_does_not_hide_qualified_equity_delta() {
     }
 }
 
-fn deposit_and_bullet(quoted: bool) -> CompositeInstrument {
+pub(super) fn deposit_and_bullet(quoted: bool) -> CompositeInstrument {
     let mut bond = Bond::fixed(
         "BULLET",
         Money::from((1_000_000_i64, Currency::USD)),
@@ -194,23 +194,28 @@ fn deposit_and_bullet(quoted: bool) -> CompositeInstrument {
 fn direct_curve_risk_combines_a_deposit_and_fixed_bullet() {
     let market = market();
     let mixed = deposit_and_bullet(false);
-    let signed_legs = mixed
+    // Independent ACT/365F discount-factor shifts on a linear DF
+    // curve. USNY modified following on 30/360 coupons. USD per bp.
+    for (leg, reference) in mixed
         .spec
         .legs
         .iter()
-        .map(|leg| {
-            let instrument = leg
-                .instrument
-                .as_ref()
-                .clone()
-                .into_boxed()
-                .expect("primitive");
-            let result = instrument
-                .price_with_metrics(&market, AS_OF, &[MetricId::Dv01], PricingOptions::default())
-                .expect("leg DV01");
-            result.measures[&MetricId::Dv01] * leg.score
-        })
-        .sum::<f64>();
+        .zip([-197.843334652289, -448.623822355585])
+    {
+        let result = leg
+            .instrument
+            .as_ref()
+            .clone()
+            .into_boxed()
+            .unwrap()
+            .price_with_metrics(&market, AS_OF, &[MetricId::Dv01], PricingOptions::default())
+            .unwrap();
+        assert!(
+            (result.measures[&MetricId::Dv01] - reference).abs() < 1e-7,
+            "{:?}",
+            result.measures
+        );
+    }
     let shifted = |bp| {
         let shocked = market
             .bump([MarketBump::DiscountCurve {
@@ -220,12 +225,9 @@ fn direct_curve_risk_combines_a_deposit_and_fixed_bullet() {
             .expect("discount shift");
         mixed.value(&shocked, AS_OF).expect("full PV").amount()
     };
-    let dv01 = (shifted(1.0) - shifted(-1.0)) * 0.5;
-    assert!(dv01.abs() > 1.0);
-    assert!(
-        (dv01 - signed_legs).abs() < 1e-7,
-        "repriced {dv01}, legs {signed_legs}"
-    );
+    let dv01 = 250.780487703276;
+    assert!((shifted(1.0) + 10562.983196625).abs() < 1e-7);
+    assert!((shifted(-1.0) + 11064.544172031).abs() < 1e-7);
     let portfolio = book(mixed);
     for strict_risk in [true, false] {
         let options = PortfolioValuationOptions {

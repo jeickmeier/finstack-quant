@@ -443,6 +443,113 @@ mod tests {
     }
 
     #[test]
+    fn host_skew_replays_independent_normalized_premiums() {
+        // Same market as monte_carlo_references.json. The separate SciPy
+        // cash-strike Dupire PDE has 6,000 intervals and 480 steps per
+        // tenor. Ten vol bp covers its mesh difference from the log grid.
+        let strikes = [90.0, 100.0, 110.0];
+        let market = VolSurface::from_grid(
+            "HOST",
+            &[0.5, 1.0],
+            &strikes,
+            &[0.22, 0.20, 0.19, 0.23, 0.21, 0.20],
+            VolGridOpts {
+                secondary_axis: VolSurfaceAxis::Strike,
+                quote_type: VolQuoteType::BlackLognormal,
+                interpolation_mode: VolInterpolationMode::Vol,
+            },
+            None,
+        )
+        .unwrap();
+        let local = LocalVolSurface::calibrate(
+            &market,
+            100.0,
+            &[101.51130646157189, 103.0454533953517],
+            &[0.9801986733067553, 0.9607894391523232],
+            0.02,
+        )
+        .unwrap();
+        assert_eq!(local.grid_shape(), (2, 3));
+        for (actual, expected) in local.local_vols().iter().zip([
+            0.2585961968572928,
+            0.1880257518561554,
+            0.18254480050415794,
+            0.29754837419724656,
+            0.19053441022262174,
+            0.1968542547871708,
+        ]) {
+            assert!(
+                (actual - expected).abs() < 0.001,
+                "node {actual} expected {expected}"
+            );
+        }
+        // Replay on a separate production PDE grid at 160 time steps per
+        // tenor. The targets are independent Black calls per unit forward.
+        // Each normalized budget is two discounted cents for its tenor.
+        let mut mesh = Mesh::new(2.0, 4).unwrap();
+        let reference = [
+            (
+                4.605170185988092,
+                4.6201701859880915,
+                [
+                    -0.1203605156578262,
+                    -0.014999999999999902,
+                    0.08031017980432496,
+                ],
+                [
+                    0.1318051311897523,
+                    0.06371027942167456,
+                    0.023646759708591054,
+                ],
+                0.00020100250417188025,
+            ),
+            (
+                4.6201701859880915,
+                4.635170185988091,
+                [
+                    -0.1353605156578265,
+                    -0.030000000000000138,
+                    0.06531017980432466,
+                ],
+                [0.16340576205881172, 0.0980018038605578, 0.05293398058044908],
+                0.0002020100334168336,
+            ),
+        ];
+        for ((log_start_forward, log_end_forward, x, targets, tol), vols) in reference
+            .into_iter()
+            .zip(local.local_vols().chunks_exact(3))
+        {
+            let (time_levels_coarse, forwards_coarse, inv_step_dt_coarse) =
+                build_time_forwards(0.5, log_start_forward, log_end_forward, mesh.n_steps);
+            let (time_levels_fine, forwards_fine, inv_step_dt_fine) =
+                build_time_forwards(0.5, log_start_forward, log_end_forward, 320);
+            let slice = Slice {
+                strikes: &strikes,
+                inv_dk: vec![0.1, 0.1],
+                targets: targets.to_vec(),
+                target_x: x.to_vec(),
+                dt: 0.5,
+                log_start_forward,
+                log_end_forward,
+                time_levels_coarse,
+                forwards_coarse,
+                inv_step_dt_coarse,
+                time_levels_fine,
+                forwards_fine,
+                inv_step_dt_fine,
+            };
+            mesh.calls = mesh.advance(&slice, vols, false).unwrap();
+            for (coord, expected) in x.into_iter().zip(targets) {
+                let actual = mesh.grid.interpolate(&mesh.calls, coord);
+                assert!(
+                    (actual - expected).abs() < tol,
+                    "premium {actual} expected {expected}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn two_tenor_calibration_replays_variance_from_inception() {
         let strikes = [90.0, 100.0, 110.0];
         let market = VolSurface::from_grid(
@@ -461,27 +568,24 @@ mod tests {
         let local =
             LocalVolSurface::calibrate(&market, 100.0, &[100.0, 100.0], &[0.98, 0.95], 1e-10)
                 .expect("calibrated");
-        for t in [1.0, 2.0] {
-            let vol = ((local.value(0.0, 100.0).powi(2)
-                + (t - 1.0) * local.value(1.0, 100.0).powi(2))
-                / t)
-                .sqrt();
-            let target = if t == 1.0 { 0.2 } else { 0.15 };
-            for k in strikes {
-                assert!(
-                    (black_call(100.0, k, vol, t) - black_call(100.0, k, target, t)).abs() < 1e-11
-                );
-            }
+        // Independent two-bucket forward variances are 0.04 and 0.005.
+        // calibrate_vols replays each premium internally. Assert the actual
+        // calibrated and interpolated nodes at both tenors to roundoff.
+        for k in strikes {
+            assert!((local.value(0.0, k) - 0.2).abs() < 1e-14);
+            assert!((local.value(0.5, k) - 0.2).abs() < 1e-14);
+            assert!((local.value(1.0, k) - 0.07071067811865475).abs() < 1e-14);
+            assert!((local.value(1.5, k) - 0.07071067811865475).abs() < 1e-14);
         }
         let restored: LocalVolSurface =
             serde_json::from_value(serde_json::to_value(&local).expect("encode")).expect("decode");
-        assert!((restored.value(1.5, 100.0) - 0.005_f64.sqrt()).abs() < 1e-14);
+        assert!((restored.value(1.5, 100.0) - 0.07071067811865475).abs() < 1e-14);
         let diagnostic = LocalVolSurface::from_implied_vol(
             &market,
             &[100.0, 100.0],
             crate::volatility::local_vol::ImpliedWingPolicy::Flat,
         )
         .expect("diagnostic");
-        assert!((diagnostic.value(1.0, 100.0) - 0.005_f64.sqrt()).abs() < 1e-12);
+        assert!((diagnostic.value(1.0, 100.0) - 0.07071067811865475).abs() < 1e-12);
     }
 }

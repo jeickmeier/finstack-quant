@@ -912,17 +912,17 @@ mod tests {
         let exp_minus_40 = InflationCurve::builder("DEFL")
             .base_date(base)
             .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (1.0, (-40.0_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 4.248354255291589e-18)])
             .interp(InterpStyle::Linear)
             .extrapolation(ExtrapolationPolicy::Flat)
             .build()
             .unwrap();
-        assert_eq!(exp_minus_40.cpi(1.0).unwrap(), (-40.0_f64).exp());
+        assert_eq!(exp_minus_40.cpi(1.0).unwrap(), 4.248354255291589e-18);
         assert!(exp_minus_40.inflation_rate(0.0, 1.0).is_err());
 
         // Neighboring huge levels preserve nonzero annual rate via checked_log_cross_ratio.
         let big = 1e300_f64;
-        let next_big = f64::from_bits(big.to_bits() + 1);
+        let next_big = 1.0000000000000002e300;
         let huge_curve = InflationCurve::builder("HUGE")
             .base_date(base)
             .day_count(DayCount::Act365F)
@@ -941,7 +941,7 @@ mod tests {
         let curve = InflationCurve::builder("CPI-MULT")
             .base_date(base)
             .day_count(DayCount::Act365F)
-            .knots([(0.0, 300.0), (1.0, 306.0), (5.0, 300.0 * 1.02_f64.powi(5))])
+            .knots([(0.0, 300.0), (1.0, 306.0), (5.0, 331.22424096)])
             .interp(InterpStyle::LogLinear)
             .extrapolation(ExtrapolationPolicy::Extend)
             .build()
@@ -950,10 +950,13 @@ mod tests {
         // Additive +100bp gives 309 at 1y (annual gross 1.02 + 0.01 = 1.03)
         let add = curve.apply_bump(BumpSpec::parallel_bp(100.0)).unwrap();
         assert_eq!(add.id().as_str(), "CPI-MULT");
+        // Five annual compounding periods, calculated offline with decimal growth factors.
+        assert!((add.cpi(5.0).unwrap() - 347.78222229).abs() < 1e-11);
         assert!((add.cpi(1.0).unwrap() - 309.0).abs() < 1e-12);
 
         // Multiplicative factor 1.10 scales gross growth 1.02 -> 1.122 (12.2% annual rate)
         let mult = curve.apply_bump(BumpSpec::multiplier(1.10)).unwrap();
+        assert!((mult.cpi(5.0).unwrap() - 533.4399523084896).abs() < 1e-11);
         assert!((mult.cpi(1.0).unwrap() - 336.6).abs() < 1e-11);
         assert!((mult.inflation_rate(0.0, 1.0).unwrap() - 0.122).abs() < 1e-12);
         assert!((mult.inflation_rate(0.0, 5.0).unwrap() - 0.122).abs() < 1e-12);
@@ -962,7 +965,7 @@ mod tests {
         let defl = InflationCurve::builder("DEFL-ID")
             .base_date(base)
             .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (1.0, (-40.0_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 4.248354255291589e-18)])
             .interp(InterpStyle::Linear)
             .extrapolation(ExtrapolationPolicy::Flat)
             .build()

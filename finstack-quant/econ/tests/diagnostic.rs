@@ -122,10 +122,8 @@ fn future_observations_cannot_change_training_or_previous_scores() {
     assert_eq!(revised.engle_granger, study.engle_granger);
     assert_eq!(revised.training_spread, study.training_spread);
     assert_eq!(revised.holdout_z_scores[..31], study.holdout_z_scores[..31]);
-    close(
-        revised.holdout_z_scores[31] - study.holdout_z_scores[31],
-        10. / study.training_std,
-    );
+    // Same training sample and NumPy standardization, final y ten units higher.
+    close(revised.holdout_z_scores[31], 3.2932630023227434);
 }
 
 #[test]

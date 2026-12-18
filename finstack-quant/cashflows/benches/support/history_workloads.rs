@@ -1,4 +1,4 @@
-//! Fixed-economic history/piece fixtures and independent arithmetic for CCM-I2.
+//! Fixed-economic history/piece fixtures and independent reference tables for CCM-I2.
 
 use finstack_quant_cashflows::builder::{
     CashFlowBuilder, CashFlowSchedule, CouponType, FloatingCouponSpec, FloatingLegCompounding,
@@ -13,7 +13,7 @@ use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
 use rust_decimal_macros::dec;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use time::Month;
 
 pub(super) const COUPONS: usize = 64;
@@ -85,63 +85,6 @@ pub(super) fn mixed_cutoff() -> Date {
     Date::from_calendar_date(2025, Month::July, 16).unwrap()
 }
 
-pub(super) fn historical_rate(date: Date) -> f64 {
-    0.020 + f64::from(date.to_julian_day().rem_euclid(17)) * 0.0001
-}
-
-fn back_business_days(mut date: Date, count: usize) -> Date {
-    for _ in 0..count {
-        date -= time::Duration::days(1);
-        while date.is_weekend() {
-            date -= time::Duration::days(1);
-        }
-    }
-    date
-}
-
-fn payment(mut date: Date) -> Date {
-    // Every contractual anchor is the fifteenth, so following cannot cross month end.
-    while date.is_weekend() {
-        date += time::Duration::days(1);
-    }
-    date
-}
-
-/// Independent weekday carry slices, including a leading partial weekend.
-fn slices(start: Date, end: Date) -> Vec<(Date, i64)> {
-    let mut result = Vec::new();
-    let mut cursor = start;
-    while cursor < end {
-        let mut observation = cursor;
-        while observation.is_weekend() {
-            observation -= time::Duration::days(1);
-        }
-        let mut next = cursor + time::Duration::days(1);
-        while next.is_weekend() {
-            next += time::Duration::days(1);
-        }
-        next = next.min(end);
-        result.push((observation, (next - cursor).whole_days()));
-        cursor = next;
-    }
-    result
-}
-
-fn observation_dates(leg: Leg) -> Vec<Date> {
-    let mut dates = BTreeSet::new();
-    for quarter in 0..COUPONS {
-        let start = issue().add_months(quarter as i32 * 3).unwrap();
-        let end = issue().add_months((quarter as i32 + 1) * 3).unwrap();
-        match leg {
-            Leg::Term => {
-                dates.insert(back_business_days(start, 2));
-            }
-            Leg::Overnight => dates.extend(slices(start, end).into_iter().map(|(date, _)| date)),
-        }
-    }
-    dates.into_iter().collect()
-}
-
 pub(super) struct Fixture {
     pub(super) case: Case,
     pub(super) as_of: Date,
@@ -153,19 +96,24 @@ pub(super) struct Fixture {
 
 pub(super) fn fixture(case: Case, as_of: Date) -> Fixture {
     assert!([1, 16, 64].contains(&case.pieces));
-    let all_dates = observation_dates(case.leg);
-    let required_history: Vec<_> = all_dates
-        .iter()
-        .copied()
-        .filter(|&date| date < as_of)
-        .map(|date| (date, historical_rate(date)))
-        .collect();
-    let earliest = all_dates[0];
-    let mut date = earliest;
+    // The full dated input series is kept separate from the price references.
+    let inputs = match case.leg {
+        Leg::Term => include_str!("../data/fixings_term.json"),
+        Leg::Overnight => include_str!("../data/fixings_overnight.json"),
+    };
+    let mut required_history: Vec<(Date, f64)> = serde_json::from_str(inputs).unwrap();
+    let mut date = required_history[0].0;
+    required_history.retain(|(date, _)| *date < as_of);
     let mut history = Vec::with_capacity(required_history.len() + case.extra_history);
-    for _ in 0..case.extra_history {
-        date = back_business_days(date, 1);
-        history.push((date, historical_rate(date)));
+    let calendar = finstack_quant_core::dates::calendar_by_id_strict("weekends_only").unwrap();
+    // Extra observations stress history size only and precede every reset.
+    const STALE_RATES: [f64; 17] = [
+        0.0200, 0.0201, 0.0202, 0.0203, 0.0204, 0.0205, 0.0206, 0.0207, 0.0208, 0.0209, 0.0210,
+        0.0211, 0.0212, 0.0213, 0.0214, 0.0215, 0.0216,
+    ];
+    for rate in STALE_RATES.into_iter().cycle().take(case.extra_history) {
+        date = date.add_business_days(-1, calendar).unwrap();
+        history.push((date, rate));
     }
     history.reverse();
     history.extend(required_history.iter().copied());
@@ -259,40 +207,7 @@ pub(super) fn fixture(case: Case, as_of: Date) -> Fixture {
     }
 }
 
-fn expected_period_raw(
-    fixture: &Fixture,
-    start: Date,
-    end: Date,
-    accrual_factor: f64,
-    reset: Date,
-) -> f64 {
-    if reset < fixture.as_of {
-        historical_rate(reset)
-    } else {
-        fixture
-            .market
-            .get_forward(fixture.case.leg.index())
-            .expect("forward curve")
-            .rate_between_dates(start, end, accrual_factor)
-            .expect("projected term rate")
-    }
-}
-
-fn expected_overnight_raw(fixture: &Fixture, date: Date) -> f64 {
-    if date < fixture.as_of {
-        historical_rate(date)
-    } else {
-        let obs_end = payment(date + time::Duration::days(1));
-        fixture
-            .market
-            .get_forward(fixture.case.leg.index())
-            .expect("forward curve")
-            .rate_between_dates(date, obs_end, (obs_end - date).whole_days() as f64 / 360.0)
-            .expect("projected overnight rate")
-    }
-}
-
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct CouponReference {
     pub(super) start: Date,
     pub(super) end: Date,
@@ -304,7 +219,7 @@ pub(super) struct CouponReference {
     pub(super) amount: f64,
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct Reference {
     pub(super) coupons: Vec<CouponReference>,
     pub(super) raw_fixings: BTreeMap<Date, f64>,
@@ -325,47 +240,41 @@ pub(super) fn check(fixture: &Fixture, schedule: &CashFlowSchedule) -> Reference
     assert_eq!(schedule.get_meta().issue_date, Some(issue()));
     assert_eq!(
         schedule.get_meta().maturity,
-        Some(issue().add_months(192).unwrap())
+        Some(time::macros::date!(2041 - 01 - 15))
     );
     assert_eq!(
         fixture.history.len(),
         fixture.required_history.len() + fixture.case.extra_history
     );
-    let mut reference = Reference {
-        coupons: Vec::with_capacity(COUPONS),
-        raw_fixings: BTreeMap::new(),
+    // Offline Decimal references. ACT/360 log-linear factors imply 5% continuous.
+    // Each cutoff has its own dated fixings and signed coupon amounts. The tighter
+    // term bounds reflect a single deposit versus a quarter of compounded observations.
+    let source = match (fixture.case.leg, fixture.as_of) {
+        (Leg::Term, d) if d == curve_base() => include_str!("../data/term_fresh.json"),
+        (Leg::Term, d) if d == mixed_cutoff() => include_str!("../data/term_mixed.json"),
+        (Leg::Term, d) if d == time::macros::date!(2041 - 01 - 16) => {
+            include_str!("../data/term_historical.json")
+        }
+        (Leg::Overnight, d) if d == curve_base() => include_str!("../data/overnight_fresh.json"),
+        (Leg::Overnight, d) if d == mixed_cutoff() => include_str!("../data/overnight_mixed.json"),
+        (Leg::Overnight, d) if d == time::macros::date!(2041 - 01 - 16) => {
+            include_str!("../data/overnight_historical.json")
+        }
+        _ => panic!("no independent reference for cutoff {}", fixture.as_of),
     };
-    for (quarter, flow) in schedule.coupons().enumerate() {
+    let reference: Reference = serde_json::from_str(source).unwrap();
+    assert_eq!(reference.coupons.len(), COUPONS);
+    for (quarter, (flow, expected)) in schedule.coupons().zip(&reference.coupons).enumerate() {
         assert_eq!(flow.get_kind(), CFKind::Floating);
         assert_eq!(flow.get_amount().currency(), Currency::USD);
-        let start = issue().add_months(quarter as i32 * 3).unwrap();
-        let end = issue().add_months((quarter as i32 + 1) * 3).unwrap();
-        let accrual_factor = (end - start).whole_days() as f64 / 360.0;
-        let reset = if fixture.case.leg == Leg::Term {
-            back_business_days(start, 2)
-        } else {
-            start
-        };
-        let index_rate = if fixture.case.leg == Leg::Term {
-            let raw = expected_period_raw(fixture, start, end, accrual_factor, reset);
-            reference.raw_fixings.insert(reset, raw);
-            raw
-        } else {
-            let mut product = 1.0;
-            for (date, weight) in slices(start, end) {
-                let raw = expected_overnight_raw(fixture, date);
-                reference.raw_fixings.insert(date, raw);
-                product *= 1.0 + raw * weight as f64 / 360.0;
-            }
-            (product - 1.0) / accrual_factor
-        };
-        let all_in_rate = index_rate + 0.02;
-        let amount = 1_000_000.0 * all_in_rate * accrual_factor;
         let accrual = flow
             .get_accrual()
             .as_ref()
             .expect("explicit floating accrual");
-        assert_eq!((accrual.get_start(), accrual.get_end()), (start, end));
+        assert_eq!(
+            (accrual.get_start(), accrual.get_end()),
+            (expected.start, expected.end)
+        );
         assert_eq!(accrual.get_day_count(), DayCount::Act360);
         assert_eq!(
             accrual.get_context().get_calendar_id(),
@@ -375,9 +284,9 @@ pub(super) fn check(fixture: &Fixture, schedule: &CashFlowSchedule) -> Reference
             accrual.get_context().get_end_is_termination_date(),
             Some(quarter + 1 == COUPONS)
         );
-        assert_eq!(flow.get_date(), payment(end));
-        assert_eq!(flow.get_reset_date(), Some(reset));
-        close(flow.get_accrual_factor(), accrual_factor, 1e-12);
+        assert_eq!(flow.get_date(), expected.payment);
+        assert_eq!(flow.get_reset_date(), Some(expected.reset));
+        close(flow.get_accrual_factor(), expected.accrual_factor, 1e-12);
         let rate_bound = if fixture.case.leg == Leg::Term {
             TERM_RATE_BOUND
         } else {
@@ -385,26 +294,16 @@ pub(super) fn check(fixture: &Fixture, schedule: &CashFlowSchedule) -> Reference
         };
         close(
             accrual.get_projected_index_rate().unwrap(),
-            index_rate,
+            expected.index_rate,
             rate_bound,
         );
-        close(flow.get_rate().unwrap(), all_in_rate, rate_bound);
+        close(flow.get_rate().unwrap(), expected.all_in_rate, rate_bound);
         let amount_bound = if fixture.case.leg == Leg::Term {
             TERM_AMOUNT_BOUND
         } else {
             OVERNIGHT_AMOUNT_BOUND
         };
-        close(flow.get_amount().amount(), amount, amount_bound);
-        reference.coupons.push(CouponReference {
-            start,
-            end,
-            payment: payment(end),
-            reset,
-            accrual_factor,
-            index_rate,
-            all_in_rate,
-            amount,
-        });
+        close(flow.get_amount().amount(), expected.amount, amount_bound);
     }
     let principal: Vec<_> = schedule
         .get_flows()
@@ -414,10 +313,7 @@ pub(super) fn check(fixture: &Fixture, schedule: &CashFlowSchedule) -> Reference
     assert_eq!(principal.len(), 2);
     assert_eq!(principal[0].get_date(), issue());
     close(principal[0].get_amount().amount(), -1_000_000.0, 0.0);
-    assert_eq!(
-        principal[1].get_date(),
-        payment(issue().add_months(192).unwrap())
-    );
+    assert_eq!(principal[1].get_date(), time::macros::date!(2041 - 01 - 15));
     close(principal[1].get_amount().amount(), 1_000_000.0, 0.0);
     assert_eq!(
         schedule.get_meta().projected_fixings.len(),

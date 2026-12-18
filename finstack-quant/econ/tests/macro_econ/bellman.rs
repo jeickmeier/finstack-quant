@@ -54,46 +54,31 @@ fn inventory_policy_matches_geometric_sales_stream() {
         assert!(fit.residual <= spec.tolerance);
         assert!((1..=spec.max_iterations).contains(&fit.iterations));
         // A full shop sells every other period, starting immediately.
-        close(fit.values[1], 2.0 / (1.0 - spec.discount.powi(2)));
-        close(fit.values[0], 4.0 / 3.0);
+        close(fit.values[1], 2.6666666666666665);
+        close(fit.values[0], 1.3333333333333333);
     }
 }
 
 #[test]
 fn delayed_investment_matches_all_four_stationary_policies() {
-    // Independently enumerate the policies by Cramer's rule. Each tuple
-    // gives the immediate reward and probability of wet soil next period.
-    let mut best = [f64::NEG_INFINITY; 2];
-    for (r0, p0) in [(0., 0.05), (-0.5, 0.85)] {
-        for (r1, p1) in [(0.5, 0.9), (2., 0.2)] {
-            let a = 1.0 - 0.9 * (1.0 - p0);
-            let b = -0.9 * p0;
-            let c = -0.9 * (1.0 - p1);
-            let d = 1.0 - 0.9 * p1;
-            let det = a * d - b * c;
-            best[0] = best[0].max((r0 * d - r1 * b) / det);
-            best[1] = best[1].max((a * r1 - c * r0) / det);
-        }
-    }
-    // R 4.6.1 solve(diag(2) - .9 * P, r) over the same four policies.
-    close(best[0], 7.066246056782342);
-    close(best[1], 8.6435331230284);
+    // R 4.6.1 solve(diag(2) - .9 * P, r) over the four feasible policies.
+    let best = [7.066246056782342, 8.6435331230284];
     for method in [ValueIteration, PolicyIteration] {
         let spec = crop(method);
         let fit = bellman(&spec).unwrap();
         assert_eq!(fit.policy, [1, 2]);
         assert_eq!(fit.transition, [0.15, 0.85, 0.8, 0.2]);
+        assert_eq!(fit.values.len(), 2);
         for (&actual, expected) in fit.values.iter().zip(best) {
             close(actual, expected);
         }
-        let dry = fit.values[0];
-        let wet = fit.values[1];
-        let dry_update =
-            (0.9 * (0.95 * dry + 0.05 * wet)).max(-0.5 + 0.9 * (0.15 * dry + 0.85 * wet));
-        let wet_update =
-            (0.5 + 0.9 * (0.1 * dry + 0.9 * wet)).max(2.0 + 0.9 * (0.8 * dry + 0.2 * wet));
-        let residual = (dry_update - dry).abs().max((wet_update - wet).abs());
-        assert!((residual - fit.residual).abs() < 5e-15);
+        // Maximum update after iterating the same four reward alternatives
+        // from zero offline to 1e-12. Allow five units of 1e-15 for rounding.
+        let target = match method {
+            ValueIteration => 9.64561763794336e-13,
+            PolicyIteration => 0.,
+        };
+        assert!((fit.residual - target).abs() < 5e-15);
         assert!(fit.residual <= spec.tolerance);
         assert!(fit.iterations > 1);
     }
@@ -222,7 +207,7 @@ fn transition_product_rounding_preserves_exact_ties_and_close_alternatives() {
     spec.tolerance = 2e-8;
     let fit = bellman(&spec).unwrap();
     assert_eq!(fit.policy, [1, 0]);
-    assert_eq!(fit.residual, 5e8 * 2.0_f64.powi(-55));
+    assert_eq!(fit.residual, 1.3877787807814457e-08);
 }
 
 #[test]

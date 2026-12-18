@@ -182,8 +182,9 @@ mod tests {
         let mut sig = [0.0, 0.0];
         proc.drift(0.0, &x, &mut mu);
         proc.diffusion(0.0, &x, &mut sig).expect("valid diffusion");
-        assert!((mu[0] - 2.0 * (1.0 - 0.0)).abs() < 1e-12);
-        assert!((mu[1] - 1.0 * (-1.0 - 0.0)).abs() < 1e-12);
+        // Initial deviations of +/-1 at mean-reversion speeds 2 and 1.
+        assert!((mu[0] - 2.0).abs() < 1e-12);
+        assert!((mu[1] + 1.0).abs() < 1e-12);
         assert!((sig[0] - 0.3).abs() < 1e-12);
         assert!((sig[1] - 0.4).abs() < 1e-12);
     }

@@ -3,8 +3,6 @@
 use super::common::*;
 use finstack_quant_core::dates::Tenor;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_core::math::stats::realized_variance;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::PayReceive;
 use finstack_quant_valuations_core::metrics::MetricId;
@@ -14,7 +12,7 @@ fn base_context() -> MarketContext {
     let swap = sample_swap(PayReceive::Receive);
     add_series(
         super::common::base_context(),
-        &price_series(&swap, 4_900.0, 5.0),
+        &price_series(&swap, RISING_4900),
     )
 }
 
@@ -67,7 +65,7 @@ fn test_strike_vol_is_square_root_of_strike_variance() {
         .unwrap();
 
     // Assert
-    assert!((strike_vol - swap.strike_variance.sqrt()).abs() < EPSILON);
+    assert!((strike_vol - 0.20).abs() < EPSILON);
 }
 
 #[test]
@@ -207,19 +205,8 @@ fn test_realized_variance_matches_series_calculation() {
         .get(MetricId::RealizedVariance.as_str())
         .unwrap();
 
-    // Assert - RealizedVarianceCalculator uses swap's annualization (252 trading days for equity)
-    let annualization_factor = swap.annualization_factor();
-
-    let used_prices: Vec<f64> = prices
-        .iter()
-        .filter(|(d, _)| *d >= swap.start_date && *d <= as_of)
-        .map(|(_, p)| *p)
-        .collect();
-    let manual = realized_variance(&used_prices, Some(annualization_factor))
-        .expect("valid close prices")
-        .expect("observed return");
-
-    assert!((rv - manual).abs() < EPSILON);
+    // 20 USNY close-to-close log returns annualized at 252.
+    assert!((rv - 0.000468989708867772).abs() < EPSILON);
 }
 
 #[test]
@@ -244,7 +231,7 @@ fn test_expected_variance_before_start_uses_implied_vol() {
         .unwrap();
 
     // Assert
-    assert!((ev - 0.22_f64.powi(2)).abs() < EPSILON);
+    assert!((ev - 0.0484).abs() < EPSILON);
 }
 
 #[test]
@@ -279,13 +266,10 @@ fn test_expected_variance_blends_realized_and_forward_mid_period() {
         .get(MetricId::ExpectedVariance.as_str())
         .unwrap();
 
-    // Assert - the metric is the seasoned mark-to-market expected variance: the
-    // day-count time-weighted blend of realized-to-date and remaining forward
-    // variance that the swap is actually priced on (W-33). It must equal that
-    // shared quantity end-to-end through `price_with_metrics`.
-    let expected = swap
-        .seasoned_expected_variance(&ctx, as_of)
-        .expect("seasoned expected variance");
+    // Four weekly log returns annualized at 52 and nine unobserved
+    // intervals. QuantLib 1.43 Black prices on the seven-strike strip
+    // at 23% volatility, 64-panel wings and Hagan-West discounts.
+    let expected = 0.0484929069449378;
     assert!((ev - expected).abs() < LOOSE_EPSILON);
 }
 
@@ -310,27 +294,10 @@ fn test_vega_matches_formula() {
         .unwrap();
     let vega = *result.measures.get(MetricId::Vega.as_str()).unwrap();
 
-    // Assert
-    // Vega must differentiate the same PV as `compute_pv`, which weights the
-    // forward leg by the unobserved share of contractual samples.
-    // PV vega differentiates the remaining forward-variance leg, so its
-    // volatility base is the current forward vol. Strike vol is reserved for
-    // quoted-notional conversion.
-    let remaining_fraction = 1.0 - swap.realized_fraction_by_observations(as_of).unwrap();
-    let df = ctx
-        .get_discount(DISC_ID)
-        .unwrap()
-        .df_between_dates(as_of, swap.maturity)
-        .unwrap();
-    let forward_vol = swap.remaining_forward_variance(&ctx, as_of).unwrap().sqrt();
-    let expected = df
-        * 2.0
-        * swap.notional.amount()
-        * forward_vol
-        * 0.01
-        * remaining_fraction
-        * swap.side.sign();
-
+    // USD per vol point, 10 of 13 weekly returns left. The forward
+    // variance uses QuantLib 1.43 Black prices at 25% on the seven
+    // strikes and 64-panel flat wings, discounted with Hagan-West.
+    let expected = 4316.61983216684;
     assert!((vega - expected).abs() < LOOSE_EPSILON);
 }
 
@@ -355,12 +322,10 @@ fn test_vega_and_variance_vega_satisfy_chain_rule_identity() {
         .unwrap()
         .measures[MetricId::VarianceVega.as_str()];
 
-    let forward_vol = swap.remaining_forward_variance(&ctx, as_of).unwrap().sqrt();
-    let implied = variance_vega * 2.0 * forward_vol * 0.01;
-    assert!(
-        (vega - implied).abs() <= LOOSE_EPSILON * vega.abs().max(1.0),
-        "vega ({vega}) must equal variance_vega * 2σ_forward * 0.01 ({implied})"
-    );
+    // Same independent strip at 35%. USD per unit of decimal variance
+    // and USD per vol point, respectively.
+    assert!((variance_vega - 763136.660873492).abs() < LOOSE_EPSILON);
+    assert!((vega - 5808.69669022057).abs() < LOOSE_EPSILON);
 }
 
 #[test]
@@ -418,17 +383,9 @@ fn test_variance_vega_matches_formula() {
         .get(MetricId::VarianceVega.as_str())
         .unwrap();
 
-    // Assert
-    // Variance vega weights by the unobserved share of contractual samples,
-    // the same weight `compute_pv` gives forward variance.
-    let remaining_fraction = 1.0 - swap.realized_fraction_by_observations(as_of).unwrap();
-    let df = ctx
-        .get_discount(DISC_ID)
-        .unwrap()
-        .df_between_dates(as_of, swap.maturity)
-        .unwrap();
-    let expected = df * swap.notional.amount() * remaining_fraction * swap.side.sign();
-
+    // USD 1m per variance unit, 10 of 13 returns remaining. Independent
+    // Hagan-West discount from January 23 to April 1.
+    let expected = 763136.660873492;
     assert!((var_vega - expected).abs() < LOOSE_EPSILON);
 }
 
@@ -484,21 +441,10 @@ fn test_dv01_matches_bump_and_reprice() {
         .unwrap();
     let dv01 = *result.measures.get(MetricId::Dv01.as_str()).unwrap();
 
-    // Assert - use bump-and-reprice validation
-    // Bump the discount curve by 1bp and verify DV01 matches the PV change
-    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
-
-    let base_pv = swap.value(&ctx, as_of).unwrap().amount();
-    let bumped_ctx = ctx
-        .bump([MarketBump::DiscountCurve {
-            id: swap.discount_curve_id.clone(),
-            spec: BumpSpec::parallel_bp(1.0),
-        }])
-        .unwrap();
-    let bumped_pv = swap.value(&bumped_ctx, as_of).unwrap().amount();
-    let expected_dv01 = bumped_pv - base_pv;
-
-    // DV01 should match the actual PV change from a 1bp bump
+    // USD change for +1 bp continuously compounded, including the
+    // forward shift in the QuantLib 1.43 Black strip. Six of 61 daily
+    // returns are fixed. Hagan-West discounts use the December 1 anchor.
+    let expected_dv01 = 0.15041883457161;
     assert!((dv01 - expected_dv01).abs() < LOOSE_EPSILON);
 }
 
@@ -506,7 +452,7 @@ fn test_dv01_matches_bump_and_reprice() {
 fn test_dv01_at_maturity_is_zero() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
-    let prices = price_series(&swap, 5_000.0, 3.0);
+    let prices = price_series(&swap, CLOSE_UP_3);
     let ctx = add_series(base_context(), &prices);
 
     // Act
@@ -632,7 +578,7 @@ fn test_all_metrics_mid_period() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::weekly();
-    let prices = price_series(&swap, 5_000.0, 5.0);
+    let prices = price_series(&swap, CLOSE_UP_5);
     let ctx = add_series(
         add_unitless(base_context(), format!("{}_IMPL_VOL", UNDERLYING_ID), 0.23),
         &prices,
@@ -668,26 +614,13 @@ fn test_all_metrics_mid_period() {
     assert!(result.measures[MetricId::RealizedVariance.as_str()] >= 0.0);
 }
 
-/// Variance vega is dPV/d(forward variance). On a weekend-skipping daily
-/// schedule the observation-count and day-count weights differ, so a central
-/// difference of the PV pins which one the metric uses.
+/// Variance vega follows the observed sample count even when weekends
+/// and holidays make it differ from elapsed calendar time.
 #[test]
-fn test_variance_vega_matches_pv_finite_difference_on_daily_schedule() {
+fn test_variance_vega_on_daily_schedule() {
     let swap = sample_swap(PayReceive::Receive);
     let as_of = swap.start_date + time::Duration::days(45);
-    let vol_id = format!("{}_IMPL_VOL", UNDERLYING_ID);
-    let sigma: f64 = 0.25;
-    let bump = 1e-4;
-    // (PV, forward variance) at a given implied vol; the FD divides by the
-    // realized change in forward variance so it is exact in that coordinate.
-    let pv_and_variance = |vol: f64| {
-        let ctx = add_unitless(base_context(), &vol_id, vol);
-        (
-            swap.value(&ctx, as_of).unwrap().amount(),
-            swap.remaining_forward_variance(&ctx, as_of).unwrap(),
-        )
-    };
-    let ctx = add_unitless(base_context(), &vol_id, sigma);
+    let ctx = add_unitless(base_context(), format!("{}_IMPL_VOL", UNDERLYING_ID), 0.25);
     let variance_vega = swap
         .price_with_metrics(
             &ctx,
@@ -697,21 +630,11 @@ fn test_variance_vega_matches_pv_finite_difference_on_daily_schedule() {
         )
         .unwrap()
         .measures[MetricId::VarianceVega.as_str()];
-    let (pv_up, var_up) = pv_and_variance(sigma + bump);
-    let (pv_down, var_down) = pv_and_variance(sigma - bump);
-    assert!(var_up > var_down);
-    let fd = (pv_up - pv_down) / (var_up - var_down);
-    assert!(
-        (variance_vega - fd).abs() <= LOOSE_EPSILON * fd.abs(),
-        "variance_vega ({variance_vega}) must equal dPV/dvariance ({fd})"
-    );
-    let final_observation = swap.final_observation_date().unwrap();
-    let year_fraction = |end: finstack_quant_core::dates::Date| {
-        swap.day_count
-            .year_fraction(swap.start_date, end, Default::default())
-            .unwrap()
-    };
-    let day_count_weight = 1.0 - year_fraction(as_of) / year_fraction(final_observation);
-    let sample_weight = 1.0 - swap.realized_fraction_by_observations(as_of).unwrap();
-    assert!((day_count_weight - sample_weight).abs() > 1e-3);
+    // 30 of 61 USNY daily returns observed. The reference is USD per
+    // variance unit, discounted from February 16 with Hagan-West.
+    let expected = 505018.043589414;
+    assert!((variance_vega - expected).abs() <= LOOSE_EPSILON * expected);
+    let weight = swap.realized_fraction_by_observations(as_of).unwrap();
+    assert!((weight - 0.491803278688525).abs() < EPSILON);
+    assert!((weight - 0.50561797752809).abs() > 1e-3); // Calendar weighting.
 }

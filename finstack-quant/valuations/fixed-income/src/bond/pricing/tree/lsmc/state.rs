@@ -394,14 +394,6 @@ impl ReplayTerms {
         })
     }
 
-    /// The same terms with every table off, as a reference for tests.
-    #[cfg(test)]
-    pub(super) fn without_tables(mut self) -> Self {
-        self.static_steps = None;
-        self.intervals = None;
-        self
-    }
-
     /// Product state at `step`, advancing `cursor` when it depends on the path.
     #[inline]
     pub(super) fn advance(

@@ -68,7 +68,6 @@ use crate::metrics::{MetricContext, MetricId};
 use crate::recalibration::{DealCdsQuoteOverride, QuoteBump};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::HazardCurve;
-use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::types::CurveId;
 #[cfg(not(target_arch = "wasm32"))]
 use std::collections::VecDeque;
@@ -953,10 +952,9 @@ where
         )
     };
 
-    let (series, total) = context.with_market_scratch(|context, scratch| {
+    let series = context.with_market_scratch(|context, scratch| {
         let mut series: Vec<(std::borrow::Cow<'static, str>, f64)> =
             Vec::with_capacity(buckets.len());
-        let mut total_acc = NeumaierAccumulator::new();
 
         #[cfg(not(target_arch = "wasm32"))]
         let mut prebuilt_iter = prebuilt.into_iter();
@@ -1037,12 +1035,12 @@ where
 
             let cs01 = sensitivity_central_diff(pv_bumped_up, pv_bumped_down, bump_bp)?;
             series.push((label, cs01));
-            total_acc.add(cs01)?;
         }
 
-        Ok((series, total_acc.get_total()?))
+        Ok(series)
     })?;
 
+    let total = super::bucket_total(&series)?;
     context.store_bucketed_series(series_id, series);
     Ok(total)
 }
@@ -1235,7 +1233,6 @@ pub fn cs01_reval(
 
 #[cfg(test)]
 mod tests {
-    use finstack_quant_core::math::summation::NeumaierAccumulator;
 
     #[test]
     fn rejected_hazard_swap_returns_before_repricing() -> finstack_quant_core::Result<()> {
@@ -1265,51 +1262,10 @@ mod tests {
     }
 
     #[test]
-    fn test_central_vs_forward_difference() {
-        // Central difference: (f(x+h) - f(x-h)) / (2h) = f'(x) + O(h^2)
-        // Forward difference: (f(x+h) - f(x)) / h = f'(x) + O(h)
-        // For f(x) = x^2, f'(x) = 2x at x=1, h=0.1:
-        // Central: (1.21 - 0.81) / 0.2 = 2.0 (exact)
-        // Forward: (1.21 - 1.0) / 0.1 = 2.1 (has error)
-        let f = |x: f64| x * x;
-        let x = 1.0;
-        let h = 0.1;
-        let central = (f(x + h) - f(x - h)) / (2.0 * h);
-        let forward = (f(x + h) - f(x)) / h;
-        assert!(
-            (central - 2.0).abs() < 1e-14,
-            "Central difference should be exact for quadratics"
-        );
-        assert!(
-            (forward - 2.0).abs() > 0.09,
-            "Forward difference should have O(h) error"
-        );
-    }
-
-    #[test]
-    fn cs01_bucket_total_uses_compensated_summation() {
-        let n = 1_000_000usize;
-        let mut values = vec![1.0e16];
-        values.extend(std::iter::repeat_n(1.0, n));
-        values.push(-1.0e16);
-
-        let naive: f64 = values.iter().fold(0.0_f64, |acc, v| acc + v);
-
-        let mut acc = NeumaierAccumulator::new();
-        for v in &values {
-            acc.add(*v).expect("finite test term");
-        }
-        let compensated = acc.get_total().expect("finite compensated total");
-
-        assert!(
-            (compensated - n as f64).abs() < 1e-6,
-            "compensated summation must recover the exact total {n}, got {compensated}"
-        );
-        assert!(
-            (naive - n as f64).abs() > 1.0,
-            "naive summation is expected to lose precision here (got {naive}, \
-             exact {n}); the CS01 bucket totals must therefore use \
-             NeumaierAccumulator"
-        );
+    fn cs01_reports_per_bp_for_a_fractional_quote_shock() {
+        // PV samples from a quadratic at 1.1 and 0.9 bp. Its midpoint
+        // slope is exactly 2 currency units per bp. Allow binary64 roundoff.
+        let risk = super::sensitivity_central_diff(1.21, 0.81, 0.1).expect("finite samples");
+        assert!((risk - 2.0).abs() < 1e-14);
     }
 }

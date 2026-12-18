@@ -333,8 +333,8 @@ class ImpairedEclResult(_FactoryOnly):
     ...     recovery_day_count="act_365f",
     ... )
     >>> recovery = RecoveryEvidence(source_id="workout", amount=Money(88, "USD"), date="2026-01-01")
-    >>> round(compute_impaired_ecl(exposure, recovery).allowance.amount, 2)
-    20.0
+    >>> abs(compute_impaired_ecl(exposure, recovery).allowance.amount - 20.0) < 1e-12
+    True
     """
 
     @property
@@ -589,8 +589,8 @@ def compute_impaired_ecl(exposure: ImpairedExposure, recovery: RecoveryEvidence)
     ...     recovery_day_count="act_365f",
     ... )
     >>> recovery = RecoveryEvidence(source_id="workout", amount=Money(88, "USD"), date="2026-01-01")
-    >>> round(compute_impaired_ecl(exposure, recovery).allowance.amount, 2)
-    20.0
+    >>> abs(compute_impaired_ecl(exposure, recovery).allowance.amount - 20.0) < 1e-12
+    True
     """
     ...
 

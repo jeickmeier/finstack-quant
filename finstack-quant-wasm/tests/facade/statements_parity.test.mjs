@@ -259,6 +259,25 @@ test('statements matches the cross-host golden', () => {
     },
   };
   registry.free();
+  // Annual schedule from the four quarterly entries. Cash closes at 40
+  // unless explicitly summed. Score is the sum of quarterly cash ratios.
+  for (const rollup of [actual['rollup.annual'], actual['rollup.empty_spec']]) {
+    for (const [node, expected] of Object.entries({
+      revenue: 460,
+      cash: 40,
+      debt_draws: 10,
+      ebitda: 115,
+      margin: 0.25,
+      score: 0.8395104895104895,
+    })) {
+      assertMatches(rollup[node]['2025'].value, expected, node);
+    }
+  }
+  assert.equal(actual['rollup.spec_overrides']['2025'].value, 100);
+  // Q2 revenue 120 and cost 50.
+  assert.equal(actual['result.get'], 70);
+  assert.equal(actual['result.get_or'], 70);
+  assert.equal(actual['result.get_cell'].value, 70);
   assertMatches(plain(actual), EXPECTED.statements, 'statements');
 });
 
@@ -470,8 +489,8 @@ test('MixedNodeBuilder.values accepts Money and feeds the mixed node forecast', 
   mixed.forecast({ method: 'growth_pct', params: { rate: 0.1 } });
   const result = evaluate(mixed.build().build());
   const cash = statements.statementResultGetMoney(result, 'cash', Q2);
-  // The growth forecast is evaluated in binary64: 100 * (1 + 0.1).
-  assert.equal(Number(cash.amount), 100 * (1 + 0.1));
+  // USD 100 grown 10%, allowing binary64 representation error.
+  assert.ok(Math.abs(Number(cash.amount) - 110) < 1e-12);
   assert.equal(cash.currency, 'USD');
   assert.throws(
     () => mixed.name('again'),

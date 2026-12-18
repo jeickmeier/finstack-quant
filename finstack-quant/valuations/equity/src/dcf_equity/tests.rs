@@ -10,6 +10,10 @@ use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::{MetricContext, MetricId};
 use time::Month;
 
+// Offline USD reference for the one-flow Gordon case. Discount USD 100 of
+// FCFF and a USD 1,275 terminal value at 10% for 365 ACT/365.25 days.
+const GORDON_PV: f64 = 1250.08154798829;
+
 fn build_simple_dcf_gordon() -> DiscountedCashFlow {
     let valuation_date =
         Date::from_calendar_date(2025, Month::January, 1).expect("valid test valuation date");
@@ -213,7 +217,7 @@ fn normalized_annual_fcff_drives_growth_perpetuity_tv() {
     dcf.normalized_annual_fcff = Some(Money::from((400_i64, Currency::USD)));
 
     let tv = dcf.calculate_terminal_value().expect("terminal value");
-    let expected = 400.0 * 1.02 / (0.10 - 0.02);
+    let expected = 5_100.0; // USD 400 normalized FCFF growing at 2%, 10% WACC.
     assert!(
         (tv - expected).abs() < 1e-9,
         "TV should capitalize the override, expected {expected}, got {tv}"
@@ -248,19 +252,21 @@ fn asymmetric_forecast_periods_use_exact_midpoints_and_independent_terminal_date
     dcf.wacc = 0.08;
     assert_eq!(
         dcf.explicit_flow_discount_years(first_end).unwrap(),
-        45.0 / 365.25
+        0.12320328542094455
     );
     assert_eq!(
         dcf.explicit_flow_discount_years(final_end).unwrap(),
-        227.5 / 365.25
+        0.6228610540725531
     );
-    assert_eq!(dcf.terminal_discount_years().unwrap(), 365.0 / 365.25);
+    assert_eq!(dcf.terminal_discount_years().unwrap(), 0.999315537303217);
     assert!((dcf.calculate_pv_explicit_flows().unwrap() - 95.879998631628).abs() < 1e-10);
     let value = crate::dcf_equity::pricer::pv_with_rf_bump(&dcf, 0.0).unwrap();
     assert!((value - 1984.868391069042).abs() < 1e-9);
     let up = crate::dcf_equity::pricer::pv_with_rf_bump(&dcf, 0.0001).unwrap();
     let down = crate::dcf_equity::pricer::pv_with_rf_bump(&dcf, -0.0001).unwrap();
-    assert!(((up - down) / 2.0 + 3.327952064358).abs() < 1e-9);
+    // Independent midpoint DCF and terminal values at 8.01% and 7.99%.
+    assert!((up - 1981.54599405941).abs() < 1e-9);
+    assert!((down - 1988.20189818813).abs() < 1e-9);
 }
 
 #[test]
@@ -268,7 +274,7 @@ fn terminal_date_may_follow_the_explicit_forecast_but_cannot_precede_it() {
     let mut dcf = build_simple_dcf_gordon();
     let receipt = dcf.flows[0].0;
     dcf.terminal_date = receipt + time::Duration::days(2);
-    assert_eq!(dcf.terminal_discount_years().unwrap(), 367.0 / 365.25);
+    assert_eq!(dcf.terminal_discount_years().unwrap(), 1.0047912388774811);
     dcf.terminal_date = receipt - time::Duration::days(1);
     assert!(dcf.validate().is_err());
 }
@@ -282,7 +288,7 @@ fn gordon_growth_terminal_value_matches_formula() {
         .expect("terminal value should succeed");
 
     // TV = FCF_terminal × (1 + g) / (WACC - g)
-    let expected_tv = 100.0 * (1.0 + 0.02) / (0.10 - 0.02);
+    let expected_tv = 1_275.0;
     let diff = (tv - expected_tv).abs();
     assert!(
         diff < 1e-9,
@@ -326,7 +332,7 @@ fn exit_multiple_terminal_value_matches_product() {
     let tv = dcf
         .calculate_terminal_value()
         .expect("terminal value should succeed");
-    let expected_tv = 150.0 * 8.0;
+    let expected_tv = 1_200.0; // Eight times USD 150.
     assert!(
         (tv - expected_tv).abs() < 1e-9,
         "exit multiple TV mismatch: got {}, expected {}",
@@ -344,14 +350,7 @@ fn npv_gordon_growth_matches_manual_calculation() {
     let money = dcf.value(&market, as_of).expect("value should succeed");
     let npv = money.amount();
 
-    // Manual NPV:
-    // PV_explicit = 100 / (1.10)^1
-    // TV = 100 * (1.02) / (0.10 - 0.02)
-    // PV_TV = TV / (1.10)^1
-    let pv_explicit = 100.0 / 1.10_f64.powf(1.0);
-    let tv = 100.0 * (1.0 + 0.02) / (0.10 - 0.02);
-    let pv_tv = tv / 1.10_f64.powf(1.0);
-    let expected_npv = pv_explicit + pv_tv;
+    let expected_npv = GORDON_PV;
 
     let diff = (npv - expected_npv).abs();
     // Allow for minor rounding differences introduced by Money's fixed-point representation.
@@ -422,17 +421,13 @@ fn dcf_declares_no_discount_curve_dependency() {
 }
 
 fn build_flat_discount_curve(id: &CurveId, as_of: Date, rate: f64) -> DiscountCurve {
-    // Simple flat discount curve with a few knots approximating exp(-r t)
-    let knots = [(0.0, 1.0), (1.0, (-rate).exp()), (5.0, (-rate * 5.0).exp())];
-
-    DiscountCurve::builder(id.clone())
-        .base_date(as_of)
-        .knots(knots)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("failed to build flat discount curve")
+    DiscountCurve::flat(
+        id.as_str(),
+        as_of,
+        rate,
+        finstack_quant_core::dates::DayCount::Act365F,
+    )
+    .expect("flat discount curve")
 }
 
 fn build_market_with_flat_curve(as_of: Date, curve_id: &CurveId, rate: f64) -> MarketContext {
@@ -463,11 +458,7 @@ fn pv_identical_with_and_without_curve_loaded() {
         pv_no_curve.amount()
     );
 
-    // And the WACC discounting must reconstruct exactly.
-    let tv = dcf.calculate_terminal_value().expect("terminal value");
-    let expected = dcf.calculate_pv_explicit_flows().unwrap()
-        + dcf.discount_terminal_value(tv).expect("terminal pv");
-    assert!((pv_no_curve.amount() - expected).abs() < 1e-6);
+    assert!((pv_no_curve.amount() - GORDON_PV).abs() < 1e-6);
 }
 
 fn build_metric_context(
@@ -532,17 +523,7 @@ fn dcf_wacc01_metric_computes_and_is_reasonable() {
 
     // WACC01 equals the analytic dPV/dWACC per 1bp.
     // one-flow Gordon DCF: PV(w) = F/(1+w)^t + F(1+g)/((w-g)(1+w)^t).
-    let f = 100.0;
-    let g = 0.02;
-    let w = 0.10;
-    let t = {
-        let mut d = build_simple_dcf_gordon();
-        d.valuation_date = as_of;
-        d.explicit_flow_discount_years(d.flows[0].0).unwrap()
-    };
-    let pv = |w: f64| (f + f * (1.0 + g) / (w - g)) / (1.0 + w).powf(t);
-    let h = 1e-7;
-    let analytic_per_bp = (pv(w + h) - pv(w - h)) / (2.0 * h) / 10_000.0;
+    let analytic_per_bp = -1.56252415005922;
     assert!(
         (wacc01 - analytic_per_bp).abs() < 1e-4 * analytic_per_bp.abs(),
         "WACC01 ({wacc01}) should equal analytic dPV/dWACC per bp ({analytic_per_bp})"
@@ -596,7 +577,7 @@ fn midpoint_timing_changes_only_the_explicit_forecast_pv() {
     dcf.forecast_timing = ForecastTiming::Midpoints {
         period_starts: vec![dcf.valuation_date],
     };
-    let expected_pv = 100.0 / 1.1_f64.powf(182.5 / 365.25);
+    let expected_pv = 95.3493689920786; // Midpoint, 182.5 ACT/365.25 days.
     assert!((dcf.calculate_pv_explicit_flows().unwrap() - expected_pv).abs() < 1e-10);
     assert!(expected_pv > pv_end);
     assert_eq!(
@@ -653,7 +634,7 @@ fn equity_bridge_with_preferred_and_minority() {
 
     let bridge = &dcf.equity_bridge;
     // net_adjustment = 100 - 20 + 30 + 10 - 5 - (-15) = 130
-    let expected = 100.0 - 20.0 + 30.0 + 10.0 - 5.0 + 15.0;
+    let expected = 130.0;
     assert!(
         (bridge.net_adjustment() - expected).abs() < 1e-9,
         "bridge net_adjustment ({}) should be {}",
@@ -681,10 +662,7 @@ fn h_model_terminal_value_matches_damodaran_formula() {
     // stable_tv = 100 * (1.03) / (0.10 - 0.03) = 1471.43
     // growth_premium = 100 * 5.0 * (0.15 - 0.03) / (0.10 - 0.03) = 857.14
     // total = 2328.57
-    let last_fcf = 100.0;
-    let expected_stable = last_fcf * (1.0 + 0.03) / (0.10 - 0.03);
-    let expected_premium = last_fcf * 5.0 * (0.15 - 0.03) / (0.10 - 0.03);
-    let expected_tv = expected_stable + expected_premium;
+    let expected_tv = 2328.57142857143; // H-model USD terminal value including the five-year premium.
 
     let diff = (tv - expected_tv).abs();
     assert!(
@@ -732,8 +710,8 @@ fn valuation_discounts_reduce_equity_value() {
         .value(&market, dcf_disc.valuation_date)
         .expect("discounted value");
 
-    // Expected: val_disc = val_base * (1 - 0.15) * (1 - 0.25)
-    let expected = val_base.amount() * (1.0 - 0.15) * (1.0 - 0.25);
+    assert!((val_base.amount() - GORDON_PV).abs() < 1e-6);
+    let expected = 796.926986842534; // Sequential 15% and 25% discounts.
     let diff = (val_disc.amount() - expected).abs();
     assert!(
         diff < 0.1,
@@ -758,8 +736,7 @@ fn diluted_shares_treasury_stock_method() {
         .value(&market, dcf.valuation_date)
         .expect("value")
         .amount();
-    let pps = equity / 100.0;
-    assert!(pps > 10.0, "sanity: price per share should be > $10");
+    assert!((equity - GORDON_PV).abs() < 1e-6);
 
     dcf.dilution_securities = vec![
         DilutionSecurity {
@@ -780,7 +757,7 @@ fn diluted_shares_treasury_stock_method() {
     // self-consistent diluted price p = E/d, so the fixed point solves
     //   d = basic + q - q * X * d / E
     // => d = (basic + q) / (1 + q * X / E)
-    let expected_diluted = (100.0 + 20.0) / (1.0 + 20.0 * 5.0 / equity);
+    let expected_diluted = 111.111648020165;
 
     let diff = (diluted - expected_diluted).abs();
     assert!(
@@ -791,23 +768,13 @@ fn diluted_shares_treasury_stock_method() {
         diff
     );
 
-    // Self-consistency: dilution evaluated at the converged diluted
-    // price must reproduce the converged share count.
-    let converged_price = equity / diluted;
+    // The same treasury-stock solution gives the diluted share price.
+    let converged_price = 11.2506795665691;
     let reproduced = dcf.diluted_shares_at_price(100.0, converged_price);
-    assert!(
-        (reproduced - diluted).abs() < 1e-6,
-        "fixed point not self-consistent: {reproduced} vs {diluted}"
-    );
-
-    // Per-share value should be less than undiluted price
+    assert!((reproduced - expected_diluted).abs() < 1e-6);
     let eps = dcf.equity_value_per_share(equity).expect("eps");
-    assert!(
-        eps < pps,
-        "diluted EPS ({:.4}) should be less than basic PPS ({:.4})",
-        eps,
-        pps
-    );
+    assert!((eps - converged_price).abs() < 1e-6);
+    assert!(eps < 12.500_815_479_882_9);
 }
 
 #[test]
@@ -820,8 +787,7 @@ fn large_warrant_issue_solves_piecewise_equity_equation() {
         exercise_price: 5.0,
     }];
     let shares = dcf.diluted_shares(1000.0).expect("diluted shares");
-    assert!((shares - 183.33333333333333).abs() < 1e-10);
-    assert!((1000.0 / shares - 6000.0 / 1100.0).abs() < 1e-12);
+    assert!((shares - 183.33333333333333).abs() < 3e-11);
     assert_eq!(dcf.diluted_shares(500.0), Some(100.0));
     dcf.dilution_securities.push(DilutionSecurity {
         name: "RSUs".into(),
@@ -834,8 +800,8 @@ fn large_warrant_issue_solves_piecewise_equity_equation() {
         exercise_price: 100.0,
     });
     let shares = dcf.diluted_shares(1000.0).expect("multiple classes");
-    let price = 1000.0 / shares;
-    assert!((120.0 * price + 1000.0 * (price - 5.0).max(0.0) - 1000.0).abs() < 1e-9);
+    // 120 fully vested shares and 1,000 in-the-money warrants at USD 5.
+    assert!((shares - 186.66666666666666).abs() < 3e-11);
 }
 
 #[test]
@@ -1012,8 +978,8 @@ fn ev_metric_consistent_with_value_when_curve_present() {
 
     // Get equity from value()
     let equity = dcf.value(&market, as_of).expect("value").amount();
-    let bridge = dcf.effective_net_debt();
-    let expected_ev = equity + bridge;
+    assert!((equity - GORDON_PV).abs() < 1e-6);
+    let expected_ev = GORDON_PV; // No net debt.
 
     // Get EV from metric
     let mut mctx = build_metric_context(dcf, market, as_of);
@@ -1048,10 +1014,7 @@ fn terminal_value_pv_metric_uses_wacc_even_with_curve_present() {
     dcf.valuation_date = as_of;
 
     let market = build_market_with_flat_curve(as_of, &CurveId::new("USD-OIS"), 0.05);
-    let terminal_value = dcf.calculate_terminal_value().expect("terminal value");
-    let expected_pv_terminal = dcf
-        .discount_terminal_value(terminal_value)
-        .expect("wacc-discounted terminal value");
+    let expected_pv_terminal = 1159.16652631641; // USD 1,275 discounted at WACC.
 
     let mut mctx = build_metric_context(dcf, market, as_of);
     let registry = crate::EQUITY.metrics();

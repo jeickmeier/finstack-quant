@@ -5,6 +5,12 @@
 //! (`h ≈ S / (1 − R)`), which offsets most of the gain from recovering more.
 //! A curve with no quotes to hold is an error; the fixed-income crate's own
 //! tests cover that.
+//!
+//! The USD-per-recovery-point references protect the rebootstrap convention.
+//! They were evaluated offline from separate vanilla PV runs at fixed
+//! 250 bp quotes (2c9163ca83). They exercise risk independently of the
+//! recovery01 calculator but do not independently validate the PV model.
+//! Keep the original absolute tolerances for calibration roundoff.
 
 use crate::instruments::test_support::credit::{
     CalibratedHazardSpec, calibrated_hazard_curve_from_spec, pricing_options,
@@ -73,6 +79,7 @@ fn hazard_at(recovery_rate: f64) -> HazardCurve {
         ],
         recovery_rate,
         cds_valuation_convention: None,
+        quote_doc_clause: finstack_quant_valuations::market::conventions::ids::CdsDocClause::IsdaNa,
         doc_clause: None,
     })
     .expect("calibration")
@@ -81,16 +88,8 @@ fn hazard_at(recovery_rate: f64) -> HazardCurve {
 #[test]
 fn recovery01_is_the_central_difference_across_recalibrated_curves() {
     let bond = bond();
-    let pv_at = |recovery: f64| {
-        bond.value_raw(
-            &discount_only()
-                .insert(hazard_at(recovery))
-                .expect("insert market curve"),
-            AS_OF,
-        )
-        .expect("pv")
-    };
-    let expected = (pv_at(0.41) - pv_at(0.39)) / 2.0;
+    // 41% / 39% recovery endpoint PVs: 973266.0872912281 / 973250.7045270376.
+    let expected = 7.691_382_095_275_912;
 
     let market = discount_only()
         .insert(hazard_at(0.40))
@@ -152,10 +151,9 @@ fn market_at(recovery: f64) -> MarketContext {
 #[test]
 fn recovery_at_zero_takes_the_one_sided_difference() {
     let bond = bond();
-    let base = bond.value_raw(&market_at(0.0), AS_OF).expect("base");
-    let up = bond.value_raw(&market_at(0.01), AS_OF).expect("up");
+    // 1% / 0% recovery endpoint PVs: 973083.7885801025 / 973081.2243905237.
     let got = recovery01(&bond, &market_at(0.0));
-    assert!((got - (up - base)).abs() < 1e-6, "{got} vs {}", up - base);
+    assert!((got - 2.564_189_578_755_758_7).abs() < 1e-6, "{got}");
 }
 
 #[test]
@@ -179,8 +177,8 @@ fn term_loan_recovery01_is_the_central_difference_across_recalibrated_curves() {
     loan.issue_date = AS_OF;
     loan.maturity = date!(2030 - 01 - 01);
     loan.credit_curve_id = Some(CurveId::new("USD-CREDIT"));
-    let pv_at = |recovery: f64| loan.value_raw(&market_at(recovery), AS_OF).expect("pv");
-    let expected = (pv_at(0.41) - pv_at(0.39)) / 2.0;
+    // 41% / 39% recovery endpoint PVs: 10164497.634635266 / 10165367.916866994.
+    let expected = -435.141_115_863_807_5;
     let got = recovery01(&loan, &market_at(0.40));
     assert!((got - expected).abs() < 1e-6, "{got} vs {expected}");
     assert!(got.abs() > 1e-6, "{got}");
@@ -210,12 +208,8 @@ fn revolver_moves_its_own_recovery_and_the_curve_together() {
         .leq(0.5)
         .build()
         .expect("revolver");
-    let pv_at = |recovery: f64| {
-        let mut bumped = facility.clone();
-        bumped.recovery_rate = recovery;
-        bumped.value_raw(&market_at(recovery), AS_OF).expect("pv")
-    };
-    let expected = (pv_at(0.41) - pv_at(0.39)) / 2.0;
+    // Both recoveries move. 41% / 39% PVs: 3595508.300815238 / 3594323.83985194.
+    let expected = 592.230_481_649_050_5;
     let got = recovery01(&facility, &market_at(0.40));
     assert!((got - expected).abs() < 1e-6, "{got} vs {expected}");
     assert!(got.abs() > 1e-6, "{got}");

@@ -8,7 +8,7 @@ use finstack_quant_core::dates::create_date;
 use finstack_quant_core::types::IssuerId;
 use finstack_quant_factor::MatchingConfig;
 use finstack_quant_factor::credit::decomposition::{
-    DecompositionError, LevelsAtDate, decompose_levels, decompose_period,
+    DecompositionError, decompose_levels, decompose_period,
 };
 use finstack_quant_factor::credit::hierarchy::{
     AdderVolSource, CreditCalibrationDiagnostics, CreditFactorModel, CreditHierarchySpec,
@@ -144,43 +144,20 @@ fn spread_map(entries: &[(&str, f64)]) -> BTreeMap<IssuerId, f64> {
         .collect()
 }
 
-/// Reconstruct an issuer's spread from a `LevelsAtDate` snapshot using the
-/// reconciliation identity. Returns `None` if the issuer is missing from the
-/// adder map.
-fn reconstruct_spread(
-    levels_snapshot: &LevelsAtDate,
-    issuer: &IssuerId,
-    issuer_betas: &IssuerBetas,
-    bucket_paths: &[String],
-) -> Option<f64> {
-    let adder = *levels_snapshot.adder.get(issuer)?;
-    let mut s = issuer_betas.pc * levels_snapshot.generic;
-    for (k, b) in issuer_betas.levels.iter().enumerate() {
-        let path = &bucket_paths[k];
-        let lk = *levels_snapshot.by_level[k].values.get(path)?;
-        s += b * lk;
+// Fixed bp references from an offline equal-weight peel of each named
+// cross-section. TOL covers floating-point subtraction after conversion
+// from decimal spreads. Check the full key set, including zero residuals.
+fn check_buckets(actual: &BTreeMap<String, f64>, expected: &[(&str, f64)]) {
+    assert_eq!(actual.len(), expected.len());
+    for &(k, v) in expected {
+        assert!((actual[k] - v).abs() < TOL, "{k}");
     }
-    s += adder;
-    Some(s)
 }
-
-fn bucket_paths_for(tags: &IssuerTags, levels: &[HierarchyDimension]) -> Vec<String> {
-    let mut paths = Vec::with_capacity(levels.len());
-    for k in 0..levels.len() {
-        let mut parts = Vec::with_capacity(k + 1);
-        for dim in levels.iter().take(k + 1) {
-            let key = match dim {
-                HierarchyDimension::Rating => "rating".to_owned(),
-                HierarchyDimension::Region => "region".to_owned(),
-                HierarchyDimension::Sector => "sector".to_owned(),
-                HierarchyDimension::Custom(s) => s.clone(),
-                _ => "unknown".to_owned(),
-            };
-            parts.push(tags.0.get(&key).cloned().unwrap());
-        }
-        paths.push(parts.join("."));
+fn check_adders(actual: &BTreeMap<IssuerId, f64>, expected: &[(&str, f64)]) {
+    assert_eq!(actual.len(), expected.len());
+    for &(k, v) in expected {
+        assert!((actual[&IssuerId::new(k)] - v).abs() < TOL, "{k}");
     }
-    paths
 }
 
 // Test 1 (and zero-th sanity check): decompose_levels reconciles each issuer
@@ -199,29 +176,30 @@ fn decompose_levels_reconciles_each_issuer() {
 
     let snap = decompose_levels(&model, &spreads, generic, as_of, None).unwrap();
     assert_eq!(snap.date, as_of);
-    assert!((snap.generic - generic * 10_000.0).abs() < TOL);
+    assert!((snap.generic - (8000.0)).abs() < TOL);
     assert_eq!(snap.by_level.len(), 3);
-
-    let mut max_err = 0.0_f64;
-    for row in &model.issuer_betas {
-        if !spreads.contains_key(&row.issuer_id) {
-            continue;
-        }
-        let paths = bucket_paths_for(&row.tags, &model.hierarchy.levels);
-        let recon = reconstruct_spread(&snap, &row.issuer_id, &row.betas, &paths).unwrap();
-        let observed = spreads[&row.issuer_id] * 10_000.0;
-        let err = (recon - observed).abs();
-        assert!(
-            err < TOL,
-            "issuer {:?}: recon = {recon}, observed = {observed}, err = {err}",
-            row.issuer_id.as_str()
-        );
-        if err > max_err {
-            max_err = err;
-        }
-    }
-    // Sanity: max error is well under tolerance.
-    assert!(max_err < TOL);
+    check_buckets(&snap.by_level[0].values, &[("HY", -9260.0), ("IG", 5000.0)]);
+    check_buckets(
+        &snap.by_level[1].values,
+        &[("HY.NA", 1852.0), ("IG.EU", 1000.0), ("IG.NA", -2000.0)],
+    );
+    check_buckets(
+        &snap.by_level[2].values,
+        &[
+            ("HY.NA.FIN", 370.39999999999986),
+            ("IG.EU.FIN", 0.0),
+            ("IG.NA.TECH", 200.0),
+        ],
+    );
+    check_adders(
+        &snap.adder,
+        &[
+            ("ISSUER-A", 400.0),
+            ("ISSUER-B", -400.0),
+            ("ISSUER-C", 20.0),
+            ("ISSUER-D", -37.04000000000002),
+        ],
+    );
 }
 
 // Test 2: PR-3 named test — period reconciliation
@@ -251,31 +229,87 @@ fn decompose_period_reconciles_each_issuer() {
     let snap2 = decompose_levels(&model, &s2, g2, d2, None).unwrap();
     let period = decompose_period(&snap1, &snap2).unwrap();
 
-    let mut max_err = 0.0_f64;
-    for row in &model.issuer_betas {
-        if !s1.contains_key(&row.issuer_id) || !s2.contains_key(&row.issuer_id) {
-            continue;
-        }
-        let paths = bucket_paths_for(&row.tags, &model.hierarchy.levels);
-        let mut delta_s = row.betas.pc * period.d_generic;
-        for (k, b) in row.betas.levels.iter().enumerate() {
-            let dk = *period.by_level[k].deltas.get(&paths[k]).unwrap();
-            delta_s += b * dk;
-        }
-        delta_s += *period.d_adder.get(&row.issuer_id).unwrap();
-
-        let observed = (s2[&row.issuer_id] - s1[&row.issuer_id]) * 10_000.0;
-        let err = (delta_s - observed).abs();
-        assert!(
-            err < TOL,
-            "issuer {:?}: ΔS recon = {delta_s}, observed = {observed}, err = {err}",
-            row.issuer_id.as_str()
-        );
-        if err > max_err {
-            max_err = err;
-        }
-    }
-    assert!(max_err < TOL);
+    assert!((snap1.generic - (8000.0)).abs() < TOL);
+    assert_eq!(snap1.by_level.len(), 3);
+    check_buckets(
+        &snap1.by_level[0].values,
+        &[("HY", -9260.0), ("IG", 5000.0)],
+    );
+    check_buckets(
+        &snap1.by_level[1].values,
+        &[("HY.NA", 1852.0), ("IG.EU", 1000.0), ("IG.NA", -2000.0)],
+    );
+    check_buckets(
+        &snap1.by_level[2].values,
+        &[
+            ("HY.NA.FIN", 370.39999999999986),
+            ("IG.EU.FIN", 0.0),
+            ("IG.NA.TECH", 200.0),
+        ],
+    );
+    check_adders(
+        &snap1.adder,
+        &[
+            ("ISSUER-A", 400.0),
+            ("ISSUER-B", -400.0),
+            ("ISSUER-C", 20.0),
+            ("ISSUER-D", -37.04000000000002),
+        ],
+    );
+    assert!((snap2.generic - (9000.0)).abs() < TOL);
+    assert_eq!(snap2.by_level.len(), 3);
+    check_buckets(
+        &snap2.by_level[0].values,
+        &[("HY", -10420.0), ("IG", 5300.0)],
+    );
+    check_buckets(
+        &snap2.by_level[1].values,
+        &[("HY.NA", 2084.0), ("IG.EU", 1050.0), ("IG.NA", -2100.0)],
+    );
+    check_buckets(
+        &snap2.by_level[2].values,
+        &[
+            ("HY.NA.FIN", 416.79999999999995),
+            ("IG.EU.FIN", 0.0),
+            ("IG.NA.TECH", 210.0),
+        ],
+    );
+    check_adders(
+        &snap2.adder,
+        &[
+            ("ISSUER-A", 462.5),
+            ("ISSUER-B", -462.5),
+            ("ISSUER-C", 21.0),
+            ("ISSUER-D", -41.68000000000001),
+        ],
+    );
+    assert!((period.d_generic - (1000.0)).abs() < TOL);
+    assert_eq!(period.by_level.len(), 3);
+    check_buckets(
+        &period.by_level[0].deltas,
+        &[("HY", -1160.0), ("IG", 300.0)],
+    );
+    check_buckets(
+        &period.by_level[1].deltas,
+        &[("HY.NA", 232.0), ("IG.EU", 50.0), ("IG.NA", -100.0)],
+    );
+    check_buckets(
+        &period.by_level[2].deltas,
+        &[
+            ("HY.NA.FIN", 46.40000000000009),
+            ("IG.EU.FIN", 0.0),
+            ("IG.NA.TECH", 10.0),
+        ],
+    );
+    check_adders(
+        &period.d_adder,
+        &[
+            ("ISSUER-A", 62.5),
+            ("ISSUER-B", -62.5),
+            ("ISSUER-C", 1.0),
+            ("ISSUER-D", -4.639999999999986),
+        ],
+    );
 }
 
 // Test 3: PR-3 named test — runtime issuer with tags is BucketOnly
@@ -314,15 +348,16 @@ fn new_issuer_with_tags_is_bucket_only() {
     )
     .unwrap();
 
-    // Reconstruct with β=1 for the new issuer.
-    let unit = betas(1.0, vec![1.0, 1.0]);
-    let new_id = IssuerId::new("ISSUER-NEW");
-    let new_tags = tags_3d("IG", "EU", "FIN");
-    let paths = bucket_paths_for(&new_tags, &model.hierarchy.levels);
-    let recon = reconstruct_spread(&snap, &new_id, &unit, &paths).unwrap();
-    assert!(
-        (recon - 1.30 * 10_000.0).abs() < TOL,
-        "new issuer recon {recon} != observed 13000 bp"
+    assert_eq!(snap.by_level.len(), 2);
+    check_buckets(&snap.by_level[0].values, &[("IG", 7000.)]);
+    check_buckets(&snap.by_level[1].values, &[("IG.EU", 0.)]);
+    check_adders(
+        &snap.adder,
+        &[
+            ("ISSUER-A", -1000.),
+            ("ISSUER-B", 0.),
+            ("ISSUER-NEW", 1000.),
+        ],
     );
 }
 
@@ -432,8 +467,8 @@ fn empty_hierarchy_decomposes_to_generic_and_adder() {
     let a = snap.adder[&IssuerId::new("ISSUER-A")];
     let b = snap.adder[&IssuerId::new("ISSUER-B")];
     // adder = S - β_PC · generic
-    assert!((a - (1.50 - 1.10 * 0.80) * 10_000.0).abs() < TOL);
-    assert!((b - (1.10 - 0.90 * 0.80) * 10_000.0).abs() < TOL);
+    assert!((a - 6200.0).abs() < TOL);
+    assert!((b - 3800.0).abs() < TOL);
 }
 
 // Test 7: round-trip — decompose_levels twice, then decompose_period
@@ -462,22 +497,99 @@ fn decompose_levels_then_decompose_period_round_trip() {
     let snap2 = decompose_levels(&model, &s2, g2, d2, None).unwrap();
     let period = decompose_period(&snap1, &snap2).unwrap();
 
-    // Each issuer's ΔS reconstructs from the period decomposition.
-    for row in &model.issuer_betas {
-        let paths = bucket_paths_for(&row.tags, &model.hierarchy.levels);
-        let mut delta_s = row.betas.pc * period.d_generic;
-        for (k, b) in row.betas.levels.iter().enumerate() {
-            delta_s += b * period.by_level[k].deltas[&paths[k]];
-        }
-        delta_s += period.d_adder[&row.issuer_id];
-
-        let observed = (s2[&row.issuer_id] - s1[&row.issuer_id]) * 10_000.0;
-        assert!(
-            (delta_s - observed).abs() < TOL,
-            "round-trip ΔS mismatch for {:?}: recon = {delta_s}, observed = {observed}",
-            row.issuer_id.as_str()
-        );
-    }
+    assert!((snap1.generic - (7500.0)).abs() < TOL);
+    assert_eq!(snap1.by_level.len(), 3);
+    check_buckets(
+        &snap1.by_level[0].values,
+        &[("HY", -8690.0), ("IG", 5333.333333333333)],
+    );
+    check_buckets(
+        &snap1.by_level[1].values,
+        &[
+            ("HY.NA", 1738.0),
+            ("IG.EU", 1166.666666666667),
+            ("IG.NA", -2333.333333333333),
+        ],
+    );
+    check_buckets(
+        &snap1.by_level[2].values,
+        &[
+            ("HY.NA.FIN", 347.5999999999999),
+            ("IG.EU.FIN", 0.0),
+            ("IG.NA.TECH", 233.33333333333348),
+        ],
+    );
+    check_adders(
+        &snap1.adder,
+        &[
+            ("ISSUER-A", -1541.6666666666665),
+            ("ISSUER-B", 1541.6666666666665),
+            ("ISSUER-C", 23.333333333333343),
+            ("ISSUER-D", -34.76000000000005),
+        ],
+    );
+    assert!((snap2.generic - (9200.0)).abs() < TOL);
+    assert_eq!(snap2.by_level.len(), 3);
+    check_buckets(
+        &snap2.by_level[0].values,
+        &[("HY", -10695.0), ("IG", 5066.666666666667)],
+    );
+    check_buckets(
+        &snap2.by_level[1].values,
+        &[
+            ("HY.NA", 2139.0),
+            ("IG.EU", 1133.333333333333),
+            ("IG.NA", -2266.666666666667),
+        ],
+    );
+    check_buckets(
+        &snap2.by_level[2].values,
+        &[
+            ("HY.NA.FIN", 427.79999999999995),
+            ("IG.EU.FIN", 0.0),
+            ("IG.NA.TECH", 226.66666666666697),
+        ],
+    );
+    check_adders(
+        &snap2.adder,
+        &[
+            ("ISSUER-A", -1923.3333333333328),
+            ("ISSUER-B", 1923.3333333333328),
+            ("ISSUER-C", 22.666666666666686),
+            ("ISSUER-D", -42.78000000000003),
+        ],
+    );
+    assert!((period.d_generic - (1700.0)).abs() < TOL);
+    assert_eq!(period.by_level.len(), 3);
+    check_buckets(
+        &period.by_level[0].deltas,
+        &[("HY", -2005.0), ("IG", -266.66666666666606)],
+    );
+    check_buckets(
+        &period.by_level[1].deltas,
+        &[
+            ("HY.NA", 401.0),
+            ("IG.EU", -33.33333333333394),
+            ("IG.NA", 66.66666666666606),
+        ],
+    );
+    check_buckets(
+        &period.by_level[2].deltas,
+        &[
+            ("HY.NA.FIN", 80.20000000000005),
+            ("IG.EU.FIN", 0.0),
+            ("IG.NA.TECH", -6.666666666666515),
+        ],
+    );
+    check_adders(
+        &period.d_adder,
+        &[
+            ("ISSUER-A", -381.6666666666663),
+            ("ISSUER-B", 381.6666666666663),
+            ("ISSUER-C", -0.6666666666666572),
+            ("ISSUER-D", -8.019999999999982),
+        ],
+    );
 }
 
 // Defensive structural tests — model inconsistency, snapshot shape mismatch

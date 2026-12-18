@@ -55,11 +55,11 @@ def test_credit_downside_distinguishes_limit_equality_and_missing_assumptions() 
     assert result["downside"]["first_breach"] is None
     recovery = result["downside"]["recovery"]
     assert recovery is not None
-    assert recovery["allocations"][0]["recovery_rate"] == pytest.approx(60 / 90, rel=1e-14)
+    assert recovery["allocations"][0]["recovery_rate"] == pytest.approx(0.6666666666666666, rel=1e-14)
     severe = result["severe"]
     assert severe["first_breach"] == severe["first_cash_shortfall"] == severe["first_maturity_gap"] == "2026-03-31"
     assert severe["periods"][0]["cash_shortfall"] == 30
-    assert severe["periods"][0]["leverage"] == pytest.approx(400 / 79, rel=1e-14)
+    assert severe["periods"][0]["leverage"] == pytest.approx(5.063291139240507, rel=1e-14)
     assert severe["recovery"] is not None
     assert len(severe["recovery"]["allocations"]) == 1
 

@@ -54,7 +54,7 @@ def test_forecast_spec_uses_canonical_log_normal_name() -> None:
 
 
 def test_formula_round_preserves_large_integers_and_extreme_places() -> None:
-    value = float(7 * 2**50 + 1)
+    value = 7_881_299_347_898_369.0
     builder = s.ModelBuilder("decimal-round").periods("2025Q1..Q1", None)
     builder.value_scalar("balance", {"2025Q1": value})
     builder.compute("tenths", "round(balance, 1)")
@@ -94,9 +94,16 @@ def test_precomputed_checks_cannot_relabel_explicit_money_as_scalar() -> None:
         run_checks(model, suite, s.StatementResult.from_json(json.dumps(result_payload)))
 
 
-@pytest.mark.parametrize(("side", "fixed_rate", "forward_rate"), [("receive", 0.01, -0.01), ("pay", -0.02, 0.01)])
+# USD-SOFR-3M, modified following. In 2025 fixed receives 181/360 of
+# the annual coupon and floating receives three 91-day ACT/360 coupons.
+# The 3M projections run 91, 91 and 92 days (July 7 to October 7)
+# on continuous zeros. Allow a nanodollar for cash rounding.
+@pytest.mark.parametrize(
+    ("side", "fixed_rate", "forward_rate", "income"),
+    [("receive", 0.01, -0.01, 1.2601499642497624), ("pay", -0.02, 0.01, 1.7648516628126611)],
+)
 def test_swap_with_two_receiving_legs_reports_interest_income(
-    side: str, fixed_rate: float, forward_rate: float
+    side: str, fixed_rate: float, forward_rate: float, income: float
 ) -> None:
     builder = s.ModelBuilder("negative-rate-receiver")
     # The swap starts after the valuation date so its first reset is not a past fixing.
@@ -105,7 +112,7 @@ def test_swap_with_two_receiving_legs_reports_interest_income(
         InterestRateSwap.from_conventions({
             "id": "IRS",
             "notional": Money(100.0, Currency("USD")),
-            "side": "pay",
+            "side": side,
             "fixed_rate": fixed_rate,
             "start_date": "2025-01-06",
             "maturity": "2026-01-06",
@@ -116,9 +123,7 @@ def test_swap_with_two_receiving_legs_reports_interest_income(
     )
     builder.periods("2025..2025", None).value_scalar("cash", {"2025": 10.0})
     builder.compute("income", "cs.interest_income.IRS")
-    model_payload = json.loads(builder.build().to_json())
-    model_payload["capital_structure"]["debt_instruments"][0]["spec"]["spec"]["side"] = side
-    model = s.FinancialModelSpec.from_json(json.dumps(model_payload))
+    model = builder.reporting_currency("USD").build()
     market = (
         MarketContext()
         .insert(DiscountCurve.flat("USD-OIS", "2025-01-01", 0.02, "act_365f"))
@@ -129,8 +134,7 @@ def test_swap_with_two_receiving_legs_reports_interest_income(
     cashflows = json.loads(results.cs_cashflows.to_json())
     flow = cashflows["by_instrument"]["IRS"]["2025"]
     assert float(flow["interest_expense_cash"]["amount"]) == 0.0
-    income = float(flow["interest_income_cash"]["amount"])
-    assert income > 0.0
+    assert float(flow["interest_income_cash"]["amount"]) == pytest.approx(income, abs=1e-9)
     assert results.cs_cashflows.get_component("interest_expense_cash", "IRS", "2025") == 0.0
     assert results.cs_cashflows.get_component("debt_balance", "IRS", "2025") == 0.0
     assert results.cs_cashflows.get_component("accrued_interest", "IRS", "2025") == 0.0
@@ -142,11 +146,11 @@ def test_swap_with_two_receiving_legs_reports_interest_income(
     usd_totals = cs.totals_by_currency["USD"]["2025"]
     assert usd_totals["interest_income_cash"].amount == pytest.approx(income)
     assert usd_totals["interest_expense_cash"].amount == 0.0
-    if cs.reporting_currency is not None:
-        assert cs.get_component("interest_income", "total", "2025") == pytest.approx(income)
-        assert cs.get_component("interest_expense_cash", "total", "2025") == 0.0
-        assert cs.get_component("interest_expense_pik", "total", "2025") == 0.0
-        assert cs.get_component("accrued_interest", "total", "2025") == 0.0
+    assert str(cs.reporting_currency) == "USD"
+    assert cs.get_component("interest_income", "total", "2025") == pytest.approx(income, abs=1e-9)
+    assert cs.get_component("interest_expense_cash", "total", "2025") == 0.0
+    assert cs.get_component("interest_expense_pik", "total", "2025") == 0.0
+    assert cs.get_component("accrued_interest", "total", "2025") == 0.0
 
 
 def test_merge_into_results_writes_normalized_node() -> None:

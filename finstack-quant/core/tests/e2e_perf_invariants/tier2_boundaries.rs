@@ -277,65 +277,27 @@ macro_rules! err_in {
         }
     };
 }
-struct WindowClosedCal {
-    start: Date,
-    end: Date,
-}
-impl HolidayCalendar for WindowClosedCal {
-    fn is_holiday(&self, d: Date) -> finstack_quant_core::Result<bool> {
-        Ok(d >= self.start && d <= self.end)
-    }
-    fn is_business_day(&self, d: Date) -> finstack_quant_core::Result<bool> {
-        Ok(!d.is_weekend() && !self.is_holiday(d)?)
-    }
-}
-struct AllClosedCal;
-impl HolidayCalendar for AllClosedCal {
-    fn is_holiday(&self, _d: Date) -> finstack_quant_core::Result<bool> {
-        Ok(true)
-    }
-    fn is_business_day(&self, _d: Date) -> finstack_quant_core::Result<bool> {
-        Ok(false)
-    }
-}
-struct UnrevisionedFx;
+// A provider with no revision contract. All quote lookup, reciprocal and
+// invalid-rate handling stays in the production provider.
+struct UnrevisionedFx(SimpleFxProvider);
 impl FxProvider for UnrevisionedFx {
     fn rate(
         &self,
         from: Currency,
         to: Currency,
-        _on: Date,
-        _p: FxConversionPolicy,
+        on: Date,
+        policy: FxConversionPolicy,
     ) -> finstack_quant_core::Result<f64> {
-        match (from, to) {
-            (Currency::EUR, Currency::GBP) => Err(InputError::InvalidFxRate {
-                from,
-                to,
-                rate: -1.0,
-            }
-            .into()),
-            (Currency::EUR, Currency::USD) => Ok(1.10),
-            (Currency::USD, Currency::JPY) => Ok(150.0),
-            _ => Err(InputError::NotFound {
-                id: format!("{from}->{to}"),
-            }
-            .into()),
-        }
+        self.0.rate(from, to, on, policy)
     }
 }
+
+// Invalid external records cannot be built with DiscountCurve. Use only
+// these raw inputs so the normal df_between_dates validation runs.
 struct BadDfCurve {
     id: CurveId,
     base: Date,
-    bad_df: f64,
-}
-impl BadDfCurve {
-    fn new(base: Date, bad_df: f64) -> Self {
-        Self {
-            id: CurveId::new("BAD"),
-            base,
-            bad_df,
-        }
-    }
+    records: [(f64, f64); 2],
 }
 impl Discounting for BadDfCurve {
     fn id(&self) -> &CurveId {
@@ -345,13 +307,14 @@ impl Discounting for BadDfCurve {
         self.base
     }
     fn df(&self, t: f64) -> finstack_quant_core::Result<f64> {
-        Ok(if t == 0.0 { 1.0 } else { self.bad_df })
-    }
-    fn df_between_dates(&self, _f: Date, _t: Date) -> finstack_quant_core::Result<f64> {
-        Ok(self.bad_df)
+        self.records
+            .iter()
+            .find(|(time, _)| t.to_bits() == time.to_bits())
+            .map(|(_, df)| *df)
+            .ok_or_else(|| Error::Internal(format!("unlisted discount factor at {t}")))
     }
     fn instantaneous_forward(&self, _t: f64) -> finstack_quant_core::Result<f64> {
-        Ok(0.0)
+        Err(Error::Internal("unexpected forward query".into()))
     }
 }
 
@@ -361,7 +324,7 @@ impl Discounting for BadDfCurve {
 
 #[test]
 fn fa1_t2_calendar_coverage_long_closure_and_exhaustion() -> Res {
-    use InputError::{AdjustmentFailed, CalendarNotFound, InvalidDate};
+    use InputError::{CalendarNotFound, InvalidDate};
     let jp = calendar_by_id_strict("jpto")?;
     let hk = calendar_by_id_strict("hkhk")?;
     let jt = calendar_by_id_strict("nyse+jpto")?;
@@ -390,21 +353,29 @@ fn fa1_t2_calendar_coverage_long_closure_and_exhaustion() -> Res {
     }
     is_val(t2.count_business_days(dt(2025, 1, 10), dt(2025, 1, 5)));
 
-    let cl = WindowClosedCal {
-        start: dt(2025, 1, 1),
-        end: dt(2025, 5, 10),
-    };
-    let fol = BusinessDayConvention::Following;
-    assert!(adjust(dt(2025, 1, 1), fol, &cl)? == dt(2025, 5, 12));
-    assert!(dt(2025, 1, 1).add_business_days(1, &cl)? == dt(2025, 5, 12));
+    // TARGET2 closes for Good Friday, the weekend and Easter Monday.
+    // Full-range exhaustion and the 130-day closure are exercised with
+    // Calendar::new in the calendar unit suite.
+    let good_friday = dt(2025, 4, 18);
+    let tuesday = dt(2025, 4, 22);
+    assert_eq!(
+        adjust(good_friday, BusinessDayConvention::Following, t2)?,
+        tuesday
+    );
+    assert_eq!(good_friday.add_business_days(1, t2)?, tuesday);
+    assert_eq!(good_friday.add_business_days(0, t2)?, good_friday);
+    is_val(dt(2025, 1, 2).add_business_days(i32::MIN, t2));
+    // `HolidayCalendar` is an open trait: a caller's calendar with no
+    // business day must exhaust the search instead of looping or panicking.
+    use InputError::AdjustmentFailed;
+    let closed = crate::support::AllClosedCalendar;
     let md = dt(9999, 12, 1);
-    err_in!(adjust(md, fol, &AllClosedCal), AdjustmentFailed { .. });
     err_in!(
-        md.add_business_days(1, &AllClosedCal),
+        adjust(md, BusinessDayConvention::Following, &closed),
         AdjustmentFailed { .. }
     );
-    assert!(md.add_business_days(0, &AllClosedCal)? == md);
-    is_val(dt(2025, 1, 2).add_business_days(i32::MIN, &cl));
+    err_in!(md.add_business_days(1, &closed), AdjustmentFailed { .. });
+    assert!(md.add_business_days(0, &closed)? == md);
     let feb = create_date(2025, Month::February, 29);
     err_in!(
         feb,
@@ -891,7 +862,9 @@ fn fa3_t2_fx_matrix_triangulation_unrevisioned_lru_and_bumps() -> Res {
         })
     ));
 
-    let unrev = FxMatrix::new(Arc::new(UnrevisionedFx), Some(USD));
+    let quotes = SimpleFxProvider::new();
+    quotes.set_quotes(&[(EUR, USD, 1.10), (USD, JPY, 150.0), (GBP, EUR, 1e-320)])?;
+    let unrev = FxMatrix::new(Arc::new(UnrevisionedFx(quotes)), Some(USD));
     assert!(unrev.rate(fxq(EUR, USD, d))?.rate == 1.10);
     is_val(unrev.rate(fxq(EUR, JPY, d)));
     is_val(unrev.get_serializable_state());
@@ -955,11 +928,22 @@ fn fa4_t2_npv_empty_mismatch_nonfinite_and_signed_zero() -> Res {
 fn fa4_t2_npv_invalid_curve_df_underflow_and_flat_df_bounds() -> Res {
     let (base, fut) = (dt(2025, 1, 1), dt(2026, 1, 1));
     for bad_df in [0.0, -0.5, f64::NAN] {
-        let c = BadDfCurve::new(base, bad_df);
+        let c = BadDfCurve {
+            id: CurveId::new("BAD"),
+            base,
+            records: [(0.0, 1.0), (1.0, bad_df)],
+        };
         is_val(npv(&c, base, &[(fut, usd(100))], false));
         is_val(npv_amounts(&c, base, &[(fut, 100.0)], false));
     }
-    let half = BadDfCurve::new(base, 0.5);
+    let half = mk_dc(
+        "HALF",
+        base,
+        &[(0.0, 1.0), (1.0, 0.5)],
+        InterpStyle::LogLinear,
+        ExtrapolationPolicy::Error,
+    )?;
+    assert_eq!(half.df_between_dates(base, fut)?, 0.5);
     is_val(npv_amounts(&half, base, &[(fut, f64::from_bits(1))], false));
     let bad_f = [
         (f64::NAN, 1.0),
@@ -1013,9 +997,11 @@ fn fa4_t2_xirr_single_surviving_date_cancellation_and_overflow() {
 fn fa4_t2_irr_xirr_distressed_and_extreme_rates() -> Res {
     let (d0, d1) = (dt(2025, 1, 1), dt(2026, 1, 1));
     assert!((irr(&[-100.0, 1.0])? + 0.99).abs() < 1e-9);
-    assert!(((1.0 + irr(&[-100.0, 0.0001])?) / 1e-6 - 1.0).abs() < 1e-8);
+    // One-period cashflow ratios give the quoted simple rates below.
+    // Absolute tolerances preserve the 1e-8 relative gross-return budget.
+    assert!((irr(&[-100.0, 0.0001])? - (-0.999_999)).abs() < 1e-14);
     assert!((irr(&[-100.0, 600.0])? - 5.0).abs() < 1e-9);
-    assert!(((1.0 + xirr(&[(d0, -100.0), (d1, 1e100)])?) / 1e98 - 1.0).abs() < 1e-8);
+    assert!((xirr(&[(d0, -100.0), (d1, 1e100)])? - 1e98).abs() < 1e90);
     is_val(irr(&[-1.0, 1e-100]));
     is_val(irr(&[-1e-100, 1e300]));
     Ok(())
@@ -1074,11 +1060,13 @@ fn fa5_t2_moments_empty_singleton_constant_cancellation_and_scales() -> Res {
             && finite_max(&[f64::INFINITY]).is_none()
             && finite_count(&[f64::NAN]) == 0
     );
+    // Offline Decimal correlation and sample standard deviation, rounded to
+    // binary64. Check relative error even at the subnormal correlation.
     let rho = some(correlation(&[1e308, 0.0, 1.0], &[0.0, 1.0, -1.0])?);
-    let exp = -(3.0_f64.sqrt() / 2.0) / 1e308;
-    assert!(((rho - exp) / exp).abs() < 1e-14);
+    let expected_rho = -8.660_254_037_844_386e-309;
+    assert!(((rho - expected_rho) / expected_rho).abs() < 1e-14);
     let sd = some(std_dev(&[1e200, 3e200])?);
-    assert!(((sd - 2.0_f64.sqrt() * 1e200) / sd).abs() < 1e-14);
+    assert!(((sd - 1.414_213_562_373_095e200) / sd).abs() < 1e-14);
     is_err!(variance(&[1e200, 3e200]), Error::Internal(_));
     Ok(())
 }

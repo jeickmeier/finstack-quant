@@ -1,15 +1,13 @@
 //! Futures options read their flat volatility from
 //! `instrument_pricing_overrides.market_quotes.implied_volatility`.
 //!
-//! Every wrapper is priced against Black-76 and Bachelier closed forms coded
-//! here. Both sides evaluate the same closed form in f64, so they agree to
-//! rounding; 1e-10 relative leaves only floating-point residue.
+//! Reference amounts were prepared offline with QuantLib 1.43 blackFormula
+//! and bachelierBlackFormula for ATM calls, Act/365F expiry and a 3% continuous
+//! discount rate. A relative tolerance of 1e-10 covers floating-point residue.
 
-use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_core::math::special_functions::{norm_cdf, norm_pdf};
 use finstack_quant_models::types::ExerciseStyle;
 use finstack_quant_valuations::instruments::commodity::commodity_future_option::CommodityFutureOption;
 use finstack_quant_valuations::instruments::equity::equity_future_option::EquityFutureOption;
@@ -23,7 +21,6 @@ use finstack_quant_valuations::instruments::{
 };
 use time::macros::date;
 
-const RATE: f64 = 0.03;
 const TOLERANCE: f64 = 1e-10;
 
 fn as_of() -> Date {
@@ -36,7 +33,7 @@ fn market(curve_id: &str) -> MarketContext {
             DiscountCurve::builder(curve_id)
                 .base_date(as_of())
                 .day_count(DayCount::Act365F)
-                .knots([(0.0, 1.0), (2.0, (-2.0 * RATE).exp())])
+                .knots([(0.0, 1.0), (2.0, 0.9417645335842487)])
                 .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
                 .build()
@@ -59,49 +56,27 @@ fn european_terms(terms: &FutureOptionTerms, model: FutureOptionModel) -> Future
     }
 }
 
-/// Closed-form PV coded independently of the pricer.
-fn closed_form(terms: &FutureOptionTerms, market: &MarketContext, sigma: f64) -> f64 {
-    let t = terms
-        .day_count
-        .year_fraction(as_of(), terms.expiry, DayCountContext::default())
-        .expect("year fraction");
-    let df = market
-        .get_discount(&terms.discount_curve_id)
-        .expect("curve")
-        .df_between_dates(as_of(), terms.expiry)
-        .expect("df");
-    let (f, k) = (terms.futures_price, terms.strike);
-    let call = match terms.model {
-        FutureOptionModel::Black76 => {
-            let std_dev = sigma * t.sqrt();
-            let d1 = ((f / k).ln() + 0.5 * std_dev * std_dev) / std_dev;
-            f * norm_cdf(d1).expect("valid normal variate")
-                - k * norm_cdf(d1 - std_dev).expect("valid normal variate")
-        }
-        FutureOptionModel::Normal => {
-            let std_dev = sigma * t.sqrt();
-            let d = (f - k) / std_dev;
-            (f - k) * norm_cdf(d).expect("valid normal variate")
-                + std_dev * norm_pdf(d).expect("valid normal variate")
-        }
-    };
-    df * call * terms.contracts * terms.multiplier
-}
+// USD examples have F=K=100, multiplier 1 and 14 December expiry.
+// The EUR volatility index has F=K=20, multiplier 100 and 16 December expiry.
+const USD_PV: [f64; 2] = [9.41499353456622, 2.2651778811981256];
+const EUR_PV: [f64; 2] = [188.8095767202449, 227.13418027483735];
 
 macro_rules! check_wrapper {
-    ($ty:ty) => {{
+    ($ty:ty, $pv:expr) => {{
         let example = <$ty>::example().expect("example");
         let market = market(example.terms.discount_curve_id.as_str());
-        for (model, sigma) in [
+        for ((model, sigma), expected) in [
             (FutureOptionModel::Black76, 0.25),
             (FutureOptionModel::Normal, 6.0),
-        ] {
+        ]
+        .into_iter()
+        .zip($pv)
+        {
             let mut option = example.clone();
             option.terms = european_terms(&example.terms, model);
             option.instrument_pricing_overrides =
                 InstrumentPricingOverrides::default().with_implied_volatility(sigma);
             let pv = option.value(&market, as_of()).expect("pv").amount();
-            let expected = closed_form(&option.terms, &market, sigma);
             assert!(
                 (pv - expected).abs() <= TOLERANCE * expected.abs().max(1.0),
                 "{} {:?}: pv {pv} vs closed form {expected}",
@@ -126,11 +101,11 @@ macro_rules! check_wrapper {
 
 #[test]
 fn every_future_option_prices_from_market_quote_implied_volatility() {
-    check_wrapper!(InterestRateFutureOption);
-    check_wrapper!(EquityFutureOption);
-    check_wrapper!(FxFutureOption);
-    check_wrapper!(CommodityFutureOption);
-    check_wrapper!(VolatilityIndexFutureOption);
+    check_wrapper!(InterestRateFutureOption, USD_PV);
+    check_wrapper!(EquityFutureOption, USD_PV);
+    check_wrapper!(FxFutureOption, USD_PV);
+    check_wrapper!(CommodityFutureOption, USD_PV);
+    check_wrapper!(VolatilityIndexFutureOption, EUR_PV);
 }
 
 macro_rules! check_sizing {

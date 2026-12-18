@@ -133,6 +133,7 @@ pub fn psa_cpr(speed_multiplier: f64, seasoning_months: u32) -> finstack_quant_c
 /// ```
 /// use finstack_quant_cashflows::builder::{annual_to_monthly, monthly_to_annual};
 /// let monthly = annual_to_monthly(0.06)?;
+/// assert!((monthly - 0.005143012831822946).abs() < 1e-15);
 /// assert!((monthly_to_annual(monthly)? - 0.06).abs() < 1e-14);
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
@@ -189,7 +190,7 @@ fn check_unit_interval(name: &str, value: f64) -> finstack_quant_core::Result<()
 ///
 /// assert!((abs_to_smm(0.015, 1)? - 0.015).abs() < 1e-15);
 /// // Month 36: 0.015 / (1 − 0.015 × 35) = 3.158%
-/// assert!((abs_to_smm(0.015, 36)? - 0.015 / 0.475).abs() < 1e-15);
+/// assert!((abs_to_smm(0.015, 36)? - 0.031578947368421054).abs() < 1e-15);
 /// assert!(abs_to_smm(0.015, 0).is_err());
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
@@ -227,11 +228,40 @@ mod tests {
         assert!(psa_cpr(1.0, 0).is_err());
         assert!(psa_cpr(-0.1, 1).is_err());
         assert!(psa_cpr(f64::NAN, 1).is_err());
-        for month in 1..=30_u32 {
-            assert!(
-                (psa_cpr(1.0, month).expect("valid month") - 0.002 * f64::from(month)).abs()
-                    < 1e-15
-            );
+        // Monthly 100 PSA table, in decimal CPR. Allow binary rounding at each step.
+        for (month, expected) in [
+            (1, 0.002),
+            (2, 0.004),
+            (3, 0.006),
+            (4, 0.008),
+            (5, 0.010),
+            (6, 0.012),
+            (7, 0.014),
+            (8, 0.016),
+            (9, 0.018),
+            (10, 0.020),
+            (11, 0.022),
+            (12, 0.024),
+            (13, 0.026),
+            (14, 0.028),
+            (15, 0.030),
+            (16, 0.032),
+            (17, 0.034),
+            (18, 0.036),
+            (19, 0.038),
+            (20, 0.040),
+            (21, 0.042),
+            (22, 0.044),
+            (23, 0.046),
+            (24, 0.048),
+            (25, 0.050),
+            (26, 0.052),
+            (27, 0.054),
+            (28, 0.056),
+            (29, 0.058),
+            (30, 0.060),
+        ] {
+            assert!((psa_cpr(1.0, month).expect("valid month") - expected).abs() < 1e-15);
         }
         assert_eq!(psa_cpr(1.0, 31).expect("valid"), 0.06);
         assert_eq!(psa_cpr(1.0, 360).expect("valid"), 0.06);
@@ -258,9 +288,16 @@ mod tests {
 
     #[test]
     fn annual_to_monthly_uses_stable_kernel() {
-        for annual in [5e-11, 1e-15, 1e-20, 1e-300] {
+        // Independent 400-digit Decimal twelfth roots of annual survival.
+        // Keep four epsilons of relative headroom for log/exp rounding.
+        for (annual, expected_monthly) in [
+            (5e-11, 4.166666666762153e-12),
+            (1e-15, 8.333333333333338e-17),
+            (1e-20, 8.333333333333333e-22),
+            (1e-300, 8.333333333333334e-302),
+        ] {
             let monthly = annual_to_monthly(annual).unwrap();
-            assert!(monthly > 0.0);
+            assert!((monthly / expected_monthly - 1.0).abs() < 4.0 * f64::EPSILON);
             let restored = monthly_to_annual(monthly).unwrap();
             assert!((restored / annual - 1.0).abs() < 4.0 * f64::EPSILON);
         }

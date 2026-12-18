@@ -68,19 +68,24 @@ fn calibrated_anchor_matches_decompose_levels_for_single_level_case() {
     let decomposed =
         decompose_levels(&model, &as_of_spreads, 0.0012, as_of, None).expect("decompose succeeds");
 
-    assert!((decomposed.generic - model.anchor_state.pc).abs() < 1e-10);
-    assert_eq!(decomposed.by_level.len(), model.anchor_state.by_level.len());
-    for (decomposed_level, anchor_level) in
-        decomposed.by_level.iter().zip(&model.anchor_state.by_level)
-    {
-        assert_eq!(decomposed_level.level_index, anchor_level.level_index);
-        assert_eq!(decomposed_level.dimension, anchor_level.dimension);
-        for (bucket, anchor_value) in &anchor_level.values {
-            let decomposed_value = decomposed_level
-                .values
-                .get(bucket)
-                .expect("bucket value exists");
-            assert!((decomposed_value - anchor_value).abs() < 1e-10);
-        }
+    // Generic 12 bp. One 120 bp issuer leaves 108 bp in IG.
+    for generic in [decomposed.generic, model.anchor_state.pc] {
+        assert!((generic - 12.).abs() < 1e-10);
     }
+    assert_eq!(decomposed.by_level.len(), 1);
+    assert_eq!(model.anchor_state.by_level.len(), 1);
+    for levels in [
+        &decomposed.by_level[0].values,
+        &model.anchor_state.by_level[0].values,
+    ] {
+        assert_eq!(levels.len(), 1);
+        assert!((levels["IG"] - 108.).abs() < 1e-10);
+    }
+    assert_eq!(decomposed.by_level[0].dimension, HierarchyDimension::Rating);
+    assert_eq!(decomposed.by_level[0].level_index, 0);
+    assert_eq!(
+        model.anchor_state.by_level[0].dimension,
+        HierarchyDimension::Rating
+    );
+    assert_eq!(model.anchor_state.by_level[0].level_index, 0);
 }

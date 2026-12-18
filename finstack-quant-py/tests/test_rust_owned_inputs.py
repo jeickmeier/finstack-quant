@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from decimal import Decimal
 import json
-import math
 import pickle
 
 import pytest
@@ -21,7 +20,9 @@ from finstack_quant.portfolio import Portfolio
 from finstack_quant.statements_analytics import (
     CorporateDcfRequest,
     DcfInputs,
+    DcfOptions,
     DcfProjection,
+    EquityBridge,
     StatementValuationCut,
     TerminalValueSpec,
     evaluate_dcf,
@@ -81,12 +82,14 @@ def test_exit_multiple_requires_a_literal_metric_or_statement_metric_node() -> N
     def price(terminal: TerminalValueSpec) -> float:
         request = CorporateDcfRequest(
             cut=cut,
-            inputs=DcfInputs(wacc=0.10, terminal_value=terminal, net_debt_override=0.0),
+            inputs=DcfInputs(wacc=0.10, terminal_value=terminal),
+            options=DcfOptions(equity_bridge=EquityBridge(total_debt=0.0, cash=0.0)),
             projection=projection,
         )
         return evaluate_dcf(_dcf_model(), request).terminal_value_pv.amount
 
-    assert price(TerminalValueSpec.exit_multiple(9.0, 120.0)) > 0.0
+    # 1,080 terminal proceeds, discounted 729 ACT/365.25 days at 10%.
+    assert price(TerminalValueSpec.exit_multiple(9.0, 120.0)) == pytest.approx(892.9114163018659, abs=1e-8)
     for terminal in (TerminalValueSpec.exit_multiple(9.0), TerminalValueSpec.exit_multiple(9.0, 0.0)):
         with pytest.raises(ValueError, match="terminal_metric"):
             price(terminal)
@@ -139,7 +142,7 @@ def test_calendar_check_uses_only_its_explicit_total_variance_tolerance() -> Non
     expiries = [0.5, 1.0]
     # Total variance at K=100 falls by 5e-8 between the two expiries: a minor
     # calendar-spread arbitrage that a 1e-6 tolerance would hide.
-    rows = [[0.30, 0.25, 0.20, 0.25, 0.30], [0.29, 0.245, math.sqrt(0.02 - 5e-8), 0.245, 0.29]]
+    rows = [[0.30, 0.25, 0.20, 0.25, 0.30], [0.29, 0.245, 0.14142117946050373, 0.245, 0.29]]
     surface = VolSurface(
         "CALENDAR",
         expiries,

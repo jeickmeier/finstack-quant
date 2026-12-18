@@ -86,12 +86,24 @@ fn test_equity_el_monotone_decreasing_in_correlation() {
             window[0],
         );
     }
-    // The move across the full correlation range must be economically
-    // material, not a flat line of numerical noise.
-    assert!(
-        els.first().unwrap() > &(els.last().unwrap() * 1.05),
-        "equity EL should drop materially from rho~0 to rho~1: {els:?}"
-    );
+    // Independent 125-name binomial, composite Gauss-Legendre on [-10, 10].
+    // The Gaussian base-correlation convention applies the C1 boundary
+    // twice, at strike lookup and at pool evaluation. For raw quotes
+    // 0.001 and 0.999 the effective correlations are 0.011954721982841
+    // and 0.988045278017159. The four interior quotes pass through.
+    // Offline 48- and 96-node panels agree to the cent on USD 10m.
+    let expected = [
+        9_581_144.991_071,
+        9_073_059.773_411,
+        6_556_062.388_451,
+        4_274_880.562_493,
+        1_601_473.327_285,
+        1_130_527.296_878,
+    ];
+    assert_eq!(els.len(), expected.len());
+    for (actual, reference) in els.into_iter().zip(expected) {
+        approx_eq(actual, reference, 0.01, "equity expected loss");
+    }
 }
 
 /// Expected loss of a tranche extending beyond the maximum pool loss is
@@ -119,10 +131,19 @@ fn test_super_senior_el_monotone_increasing_in_correlation() {
             window[0],
         );
     }
-    assert!(
-        els.last().unwrap() > &(els.first().unwrap() * 1.05),
-        "senior EL should grow materially from rho~0 to rho~1: {els:?}"
-    );
+    // Same independent finite-pool integration, USD losses above 30%.
+    let expected = [
+        0.0,
+        0.000_733,
+        3_601.521_706,
+        48_305.893_57,
+        221_065.682_475,
+        276_254.756_173,
+    ];
+    assert_eq!(els.len(), expected.len());
+    for (actual, reference) in els.into_iter().zip(expected) {
+        approx_eq(actual, reference, 0.01, "super-senior expected loss");
+    }
 }
 
 /// Marginal preservation: the 0-100% tranche is the whole pool, so its EL
@@ -131,18 +152,9 @@ fn test_super_senior_el_monotone_increasing_in_correlation() {
 /// every tranchelet decomposition to the bootstrapped index curve.
 #[test]
 fn test_full_capital_structure_el_reproduces_pool_el() {
-    let curve = standard_hazard_curve();
-    let t_maturity = curve
-        .day_count()
-        .year_fraction(
-            base_date(),
-            maturity_5y(),
-            finstack_quant_core::dates::DayCountContext::default(),
-        )
-        .unwrap();
-    let pool_pd = 1.0 - curve.sp(t_maturity).expect("sp");
-    let analytic_pool_el = 10_000_000.0 * pool_pd * (1.0 - 0.40);
-
+    // USD 10m pool at 40% recovery. One year at 1%, two years each at
+    // 1.5% and 2%, then one ACT/365F day at 2.5%, exponential survival.
+    let analytic_pool_el = 461_681.271_570_679_1;
     for rho in [0.10, 0.50, 0.90] {
         let el = el_at_flat_corr(0.0, 100.0, 100.0, rho);
         relative_eq(
@@ -190,12 +202,11 @@ fn test_extreme_low_correlation_pricing() {
     let as_of = base_date();
 
     // Act
-    let result = pricer.price_tranche(&tranche, &market, as_of);
-
-    // Assert
-    assert!(result.is_ok(), "Should handle very low correlation");
-    let pv = result.unwrap();
-    assert!(pv.amount().is_finite(), "PV should be finite");
+    let pv = pricer
+        .price_tranche(&tranche, &market, as_of)
+        .expect("valid low correlation tranche price");
+    // Quarterly legs with the 0.1% quote and the same Gaussian boundary as above.
+    approx_eq(pv.amount(), -1_396_018.654_669, 0.01, "low correlation PV");
 }
 
 #[test]
@@ -232,12 +243,11 @@ fn test_extreme_high_correlation_pricing() {
     let as_of = base_date();
 
     // Act
-    let result = pricer.price_tranche(&tranche, &market, as_of);
-
-    // Assert
-    assert!(result.is_ok(), "Should handle very high correlation");
-    let pv = result.unwrap();
-    assert!(pv.amount().is_finite(), "PV should be finite");
+    let pv = pricer
+        .price_tranche(&tranche, &market, as_of)
+        .expect("valid high correlation tranche price");
+    // Same independent quarterly legs and Gaussian boundary for the 99.9% quote.
+    approx_eq(pv.amount(), 1_284_771.208_094, 0.01, "high correlation PV");
 }
 
 // ==================== Extreme Market Scenarios Tests ====================

@@ -630,7 +630,7 @@ mod tests {
         assert_eq!(fit.disjoint_windows, 48);
         let result = summary(&x, &fit, 0)?;
         assert_eq!(result.reference_df, Some(47.));
-        let independent_se = (60.0_f64 / (47. * 48.)).sqrt();
+        let independent_se = 0.16308201826336052;
         assert!((result.std_error.unwrap() - independent_se).abs() < 1e-13);
         Ok(())
     }
@@ -640,35 +640,63 @@ mod tests {
     fn signal_spread_null_size_and_power() -> Result<()> {
         // Keep this independent of the Python audit seed. The full 64-cell
         // calibration family is in tests/golden/signal_evaluation.R --slow.
-        let dates: Vec<i64> = (0..240).collect();
+        use crate::{ForwardSpec, ReturnRelease, SignalRelease, forward_returns};
+        let mut request = ForwardSpec {
+            names: vec!["score".into()],
+            horizon: 1,
+            delays: vec![0],
+            as_of: 251,
+            signals: (0..240)
+                .flat_map(|period| {
+                    (0..4).map(move |i| SignalRelease {
+                        entity: i.to_string(),
+                        period,
+                        available: period,
+                        member: true,
+                        values: vec![Some(f64::from(i))],
+                    })
+                })
+                .collect(),
+            returns: (1..=251)
+                .flat_map(|period| {
+                    (0..4).map(move |i| ReturnRelease {
+                        entity: i.to_string(),
+                        period,
+                        available: period,
+                        value: None,
+                    })
+                })
+                .collect(),
+        };
         let mut rejections = [0; 4];
         let mut power = [0; 4];
         for stream in 0..2000 {
             let mut rng = Pcg64Rng::new(75006, stream);
-            let mut gross = vec![[1.; 4]; 251];
-            for r in gross.iter_mut().flatten() {
-                *r += rng.normal(0., 0.01)?;
+            for row in &mut request.returns {
+                row.value = Some(rng.normal(0., 0.01)?);
             }
-            for (j, h) in [1, 3, 6, 12].into_iter().enumerate() {
-                let spreads: Vec<_> = gross
-                    .windows(h)
-                    .take(240)
-                    .map(|window| {
-                        let total = |a: usize| window.iter().map(|row| row[a]).product::<f64>();
-                        (total(3) + total(2) - total(1) - total(0)) * 0.5
-                    })
-                    .collect();
-                let fit = inference(
-                    &dates,
-                    &[&spreads],
-                    h,
-                    HacKernel::Parzen,
-                    (4 * h).max(14) - 1,
-                    0.95,
-                )?;
-                let stat = summary(&spreads, &fit, 0)?;
+            for (j, (h, bandwidth, threshold)) in [
+                (1, 13, -0.003),
+                (3, 13, -0.009),
+                (6, 23, -0.018),
+                (12, 47, -0.036),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                request.horizon = h;
+                let panel = forward_returns(&request)?;
+                let spec = SignalSpec {
+                    signal: "score".into(),
+                    quantiles: 2,
+                    bandwidth,
+                    level: 0.95,
+                };
+                let fit = summarize_signal(&panel, &spec, &groups(&panel, 2)?, HacKernel::Parzen)?;
+                let stat = &fit.delays[0].spread;
+                assert_eq!(stat.n_dates, 240);
                 rejections[j] += usize::from(stat.p_value.unwrap() < 0.05);
-                power[j] += usize::from(stat.lower.unwrap() + 0.003 * h as f64 > 0.);
+                power[j] += usize::from(stat.lower.unwrap() > threshold);
             }
         }
         eprintln!("Signal null rejections {rejections:?}, shifted rejections {power:?}");

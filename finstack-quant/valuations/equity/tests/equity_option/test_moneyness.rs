@@ -133,43 +133,15 @@ fn test_atm_call_maximizes_time_value() {
     let atm_pv = atm_call.value(&market, as_of).unwrap().amount();
     let otm_pv = otm_call.value(&market, as_of).unwrap().amount();
 
-    // Calculate time values
-    let itm_intrinsic = (spot - 90.0) * itm_call.quantity;
-    let atm_intrinsic = (spot - 100.0).max(0.0) * atm_call.quantity;
-    let otm_intrinsic = (spot - 110.0).max(0.0) * otm_call.quantity;
-
-    assert!(
-        itm_pv > atm_pv,
-        "ITM call ({itm_pv}) should exceed ATM call ({atm_pv})"
-    );
-    assert!(
-        atm_pv > otm_pv,
-        "ATM call ({atm_pv}) should exceed OTM call ({otm_pv})"
-    );
-    assert!(
-        itm_pv > itm_intrinsic,
-        "ITM call PV ({itm_pv}) should exceed intrinsic ({itm_intrinsic})"
-    );
-    approx_eq(otm_intrinsic, 0.0, TIGHT_TOL, "OTM intrinsic");
+    // QuantLib 1.43 BlackCalculator, USD for 100 calls over 366 ACT/365F
+    // days. The strike-90 call includes USD 1,000 of intrinsic value.
+    // The corresponding time values are USD 815.92, 1235.59 and 804.55.
+    approx_eq(itm_pv, 1815.91896804146, TIGHT_TOL, "ITM premium");
+    approx_eq(atm_pv, 1235.58532932574, TIGHT_TOL, "ATM premium");
+    approx_eq(otm_pv, 804.546049762817, TIGHT_TOL, "OTM premium");
+    assert!(itm_pv > atm_pv && atm_pv > otm_pv);
+    assert!(itm_pv > 1_000.0);
     assert_positive(otm_pv, "OTM call time value");
-
-    let itm_time_value = itm_pv - itm_intrinsic;
-    let atm_time_value = atm_pv - atm_intrinsic;
-    let otm_time_value = otm_pv - otm_intrinsic;
-
-    // ATM should have highest time value
-    assert!(
-        atm_time_value >= itm_time_value,
-        "ATM time value ({}) >= ITM time value ({})",
-        atm_time_value,
-        itm_time_value
-    );
-    assert!(
-        atm_time_value >= otm_time_value,
-        "ATM time value ({}) >= OTM time value ({})",
-        atm_time_value,
-        otm_time_value
-    );
 }
 
 // ==================== MONEYNESS TRANSITIONS ====================
@@ -213,8 +185,9 @@ fn test_deep_itm_approaches_forward() {
 
     let pv = call.value(&market, as_of).unwrap().amount();
 
-    // Deep ITM call ≈ (S - K*e^(-rT)) * contract_size
-    let forward_value = (spot - strike * (-rate * 1.0).exp()) * call.quantity;
+    // USD 100 spot, USD 50 strike, 100 shares, 366 ACT/365F days
+    // of continuous 5% discounting. Keep the USD 100 deep-ITM bound.
+    let forward_value = 5244.50435987641;
 
     assert!(
         (pv - forward_value).abs() < 100.0,

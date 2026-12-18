@@ -3,9 +3,12 @@
 //! vectors by month of default.
 
 use finstack_quant_cashflows::builder::{
-    DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec, abs_to_smm, annual_to_monthly,
+    DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec, abs_to_smm,
 };
 
+// Offline Decimal references use twelfth roots of annual survival and
+// principal fractions of the opening pool. Allow 1e-12 for binary rounding
+// of unit fractions and small differences in cumulative loss.
 const TOL: f64 = 1e-12;
 
 #[test]
@@ -15,8 +18,8 @@ fn abs_speed_follows_the_fabozzi_convention() {
     assert!((spec.smm(1).unwrap() - 0.015).abs() < TOL);
     assert!(spec.smm(0).is_err());
     // Month 36: 1.5% / (1 − 1.5% × 35) = 3.158%.
-    assert!((spec.smm(36).unwrap() - 0.015 / 0.475).abs() < TOL);
-    assert!((abs_to_smm(0.015, 36).unwrap() - 0.015 / 0.475).abs() < TOL);
+    assert!((spec.smm(36).unwrap() - 0.031578947368421054).abs() < TOL);
+    assert!((abs_to_smm(0.015, 36).unwrap() - 0.031578947368421054).abs() < TOL);
 
     let mut previous = 0.0;
     for month in 1..=66 {
@@ -42,13 +45,64 @@ fn abs_speed_prepays_the_original_balance_evenly() {
     // original balance every month until the pool is exhausted.
     let speed = 0.02;
     let spec = PrepaymentModelSpec::abs(speed);
-    let mut balance = 1.0_f64;
-    for month in 1..=49 {
-        let prepaid = balance * spec.smm(month).unwrap();
-        assert!((prepaid - speed).abs() < 1e-9, "month {month}: {prepaid}");
-        balance -= prepaid;
+    // Independent schedule in 50 equal original-principal units, one
+    // unit retired per month. Compare each conditional speed directly.
+    for (month, expected) in [
+        (1, 0.02),
+        (2, 0.02040816326530612),
+        (3, 0.020833333333333332),
+        (4, 0.02127659574468085),
+        (5, 0.021739130434782608),
+        (6, 0.022222222222222223),
+        (7, 0.022727272727272728),
+        (8, 0.023255813953488372),
+        (9, 0.023809523809523808),
+        (10, 0.024390243902439025),
+        (11, 0.025),
+        (12, 0.02564102564102564),
+        (13, 0.02631578947368421),
+        (14, 0.02702702702702703),
+        (15, 0.027777777777777776),
+        (16, 0.02857142857142857),
+        (17, 0.029411764705882353),
+        (18, 0.030303030303030304),
+        (19, 0.03125),
+        (20, 0.03225806451612903),
+        (21, 0.03333333333333333),
+        (22, 0.034482758620689655),
+        (23, 0.03571428571428571),
+        (24, 0.037037037037037035),
+        (25, 0.038461538461538464),
+        (26, 0.04),
+        (27, 0.041666666666666664),
+        (28, 0.043478260869565216),
+        (29, 0.045454545454545456),
+        (30, 0.047619047619047616),
+        (31, 0.05),
+        (32, 0.05263157894736842),
+        (33, 0.05555555555555555),
+        (34, 0.058823529411764705),
+        (35, 0.0625),
+        (36, 0.06666666666666667),
+        (37, 0.07142857142857142),
+        (38, 0.07692307692307693),
+        (39, 0.08333333333333333),
+        (40, 0.09090909090909091),
+        (41, 0.1),
+        (42, 0.1111111111111111),
+        (43, 0.125),
+        (44, 0.14285714285714285),
+        (45, 0.16666666666666666),
+        (46, 0.2),
+        (47, 0.25),
+        (48, 0.3333333333333333),
+        (49, 0.5),
+    ] {
+        assert!(
+            (spec.smm(month).unwrap() - expected).abs() < TOL,
+            "month {month}"
+        );
     }
-    assert!((balance - 0.02).abs() < 1e-9);
     assert_eq!(spec.smm(50).unwrap(), 1.0);
 }
 
@@ -56,12 +110,13 @@ fn abs_speed_prepays_the_original_balance_evenly() {
 fn vector_curves_hold_the_last_value() {
     let prepay = PrepaymentModelSpec::vector(vec![0.02, 0.04]);
     assert!(prepay.smm(0).is_err());
-    assert_eq!(prepay.smm(1).unwrap(), annual_to_monthly(0.02).unwrap());
-    assert_eq!(prepay.smm(2).unwrap(), annual_to_monthly(0.04).unwrap());
-    assert_eq!(prepay.smm(120).unwrap(), annual_to_monthly(0.04).unwrap());
+    assert!((prepay.smm(1).unwrap() - 0.0016821425527395345).abs() < TOL);
+    assert!((prepay.smm(2).unwrap() - 0.0033960531989175873).abs() < TOL);
+    assert!((prepay.smm(120).unwrap() - 0.0033960531989175873).abs() < TOL);
 
     let default = DefaultModelSpec::vector(vec![0.01, 0.03]);
-    assert_eq!(default.mdr(1).unwrap(), annual_to_monthly(0.01).unwrap());
+    assert!((default.mdr(1).unwrap() - 0.0008371773591205595).abs() < TOL);
+    assert!((default.mdr(2).unwrap() - 0.002535048613836719).abs() < TOL);
     assert_eq!(default.mdr(2).unwrap(), default.mdr(240).unwrap());
 
     assert!(PrepaymentModelSpec::vector(Vec::new()).smm(1).is_err());
@@ -84,19 +139,27 @@ fn cumulative_loss_curve_reproduces_its_defaults_without_amortization() {
     let spec = DefaultModelSpec::cumulative_loss(vec![0.5, 1.0, 1.5, 2.0], 0.5);
     spec.validate().unwrap();
 
-    let mut balance = 1.0_f64;
-    let mut defaulted = 0.0_f64;
-    for month in 1..=6 {
-        let defaults = balance * spec.mdr(month).unwrap();
-        balance -= defaults;
-        defaulted += defaults;
-        let expected = spec.cumulative_default_fraction(month).unwrap().unwrap();
+    for (month, expected_rate, expected_cumulative) in [
+        (1, 0.01, 0.01),
+        (2, 0.010101010101010102, 0.02),
+        (3, 0.01020408163265306, 0.03),
+        (4, 0.010309278350515464, 0.04),
+        (5, 0.0, 0.04),
+        (6, 0.0, 0.04),
+    ] {
         assert!(
-            (defaulted - expected).abs() < TOL,
-            "month {month}: simulated {defaulted} vs curve {expected}"
+            (spec.mdr(month).unwrap() - expected_rate).abs() < TOL,
+            "month {month}"
+        );
+        let cumulative = spec
+            .cumulative_default_fraction(month)
+            .unwrap()
+            .expect("cumulative default");
+        assert!(
+            (cumulative - expected_cumulative).abs() < TOL,
+            "month {month}"
         );
     }
-    assert!((defaulted - 0.04).abs() < TOL);
     assert_eq!(spec.mdr(5).unwrap(), 0.0);
     assert_eq!(spec.cumulative_default_fraction(0).unwrap(), Some(0.0));
     assert_eq!(
@@ -116,7 +179,7 @@ fn cumulative_loss_mdr_scales_with_the_surviving_balance() {
     assert!((spec.mdr_with_survival(2, 1.0).unwrap() - 0.02).abs() < TOL);
     assert!((spec.mdr_with_survival(2, 0.5).unwrap() - 0.04).abs() < TOL);
     // The rate-only form divides by the curve's own survival (1 − 2%).
-    assert!((spec.mdr(2).unwrap() - 0.02 / 0.98).abs() < TOL);
+    assert!((spec.mdr(2).unwrap() - 0.02040816326530612).abs() < TOL);
     assert!(spec.mdr_with_survival(2, 0.0).is_err());
     assert!(spec.mdr_with_survival(2, 0.01).is_err());
     assert_eq!(spec.mdr_with_survival(3, 0.0).unwrap(), 0.0);
@@ -124,6 +187,7 @@ fn cumulative_loss_mdr_scales_with_the_surviving_balance() {
     assert!(spec.mdr_with_survival(2, f64::NAN).is_err());
     // Rate-based curves ignore the survival fraction.
     let constant = DefaultModelSpec::constant_cdr(0.02);
+    assert!((constant.mdr(7).unwrap() - 0.0016821425527395345).abs() < TOL);
     assert_eq!(
         constant.mdr_with_survival(7, 0.3).unwrap(),
         constant.mdr(7).unwrap()
@@ -134,24 +198,97 @@ fn cumulative_loss_mdr_scales_with_the_surviving_balance() {
 fn timing_curve_sums_to_the_cumulative_default_rate() {
     let spec = DefaultModelSpec::timing(0.06, vec![15.0, 30.0, 30.0, 15.0, 10.0]);
     spec.validate().unwrap();
-    let fraction = |month| spec.cumulative_default_fraction(month).unwrap().unwrap();
-
-    assert_eq!(fraction(0), 0.0);
-    assert!((fraction(6) - 0.06 * 0.15 * 0.5).abs() < TOL);
-    assert!((fraction(12) - 0.06 * 0.15).abs() < TOL);
-    assert!((fraction(24) - 0.06 * 0.45).abs() < TOL);
-    assert!((fraction(60) - 0.06).abs() < TOL);
-    assert!((fraction(120) - 0.06).abs() < TOL);
-
-    let mut balance = 1.0_f64;
-    let mut defaulted = 0.0_f64;
-    for month in 1..=72 {
-        let defaults = balance * spec.mdr(month).unwrap();
-        balance -= defaults;
-        defaulted += defaults;
+    assert_eq!(spec.cumulative_default_fraction(0).unwrap(), Some(0.0));
+    assert!((spec.cumulative_default_fraction(120).unwrap().unwrap() - 0.06).abs() < TOL);
+    // Annual default amounts in percent of original par are 0.9, 1.8,
+    // 1.8, 0.9 and 0.6. Each year is split into twelve equal installments.
+    for (month, expected_rate, expected_cumulative) in [
+        (1, 0.00075, 0.00075),
+        (2, 0.0007505629221916438, 0.0015),
+        (3, 0.0007511266900350526, 0.00225),
+        (4, 0.0007516913054372337, 0.003),
+        (5, 0.0007522567703109327, 0.00375),
+        (6, 0.000752823086574655, 0.0045),
+        (7, 0.0007533902561526871, 0.00525),
+        (8, 0.0007539582809751194, 0.006),
+        (9, 0.0007545271629778672, 0.00675),
+        (10, 0.0007550969041026932, 0.0075),
+        (11, 0.0007556675062972292, 0.00825),
+        (12, 0.0007562389715149988, 0.009),
+        (13, 0.0015136226034308778, 0.0105),
+        (14, 0.0015159171298635675, 0.012),
+        (15, 0.0015182186234817814, 0.0135),
+        (16, 0.0015205271160669033, 0.015),
+        (17, 0.0015228426395939086, 0.0165),
+        (18, 0.001525165226232842, 0.018),
+        (19, 0.0015274949083503055, 0.0195),
+        (20, 0.0015298317185109638, 0.021),
+        (21, 0.0015321756894790602, 0.0225),
+        (22, 0.001534526854219949, 0.024),
+        (23, 0.0015368852459016393, 0.0255),
+        (24, 0.0015392508978963571, 0.027),
+        (25, 0.001541623843782117, 0.0285),
+        (26, 0.001544004117344313, 0.03),
+        (27, 0.0015463917525773195, 0.0315),
+        (28, 0.0015487867836861124, 0.033),
+        (29, 0.0015511892450879006, 0.0345),
+        (30, 0.0015535991714137752, 0.036),
+        (31, 0.0015560165975103733, 0.0375),
+        (32, 0.0015584415584415584, 0.039),
+        (33, 0.0015608740894901144, 0.0405),
+        (34, 0.001563314226159458, 0.042),
+        (35, 0.0015657620041753654, 0.0435),
+        (36, 0.0015682174594877157, 0.045),
+        (37, 0.0007853403141361257, 0.04575),
+        (38, 0.0007859575582918522, 0.0465),
+        (39, 0.0007865757734661773, 0.04725),
+        (40, 0.0007871949619522435, 0.048),
+        (41, 0.0007878151260504202, 0.04875),
+        (42, 0.0007884362680683311, 0.0495),
+        (43, 0.0007890583903208837, 0.05025),
+        (44, 0.0007896814951302974, 0.051),
+        (45, 0.0007903055848261328, 0.05175),
+        (46, 0.0007909306617453203, 0.0525),
+        (47, 0.0007915567282321899, 0.05325),
+        (48, 0.0007921837866385001, 0.054),
+        (49, 0.0005285412262156448, 0.0545),
+        (50, 0.0005288207297726071, 0.055),
+        (51, 0.0005291005291005291, 0.0555),
+        (52, 0.0005293806246691371, 0.056),
+        (53, 0.0005296610169491525, 0.0565),
+        (54, 0.0005299417064122947, 0.057),
+        (55, 0.0005302226935312832, 0.0575),
+        (56, 0.0005305039787798408, 0.058),
+        (57, 0.0005307855626326964, 0.0585),
+        (58, 0.0005310674455655868, 0.059),
+        (59, 0.0005313496280552603, 0.0595),
+        (60, 0.000531632110579479, 0.06),
+        (61, 0.0, 0.06),
+        (62, 0.0, 0.06),
+        (63, 0.0, 0.06),
+        (64, 0.0, 0.06),
+        (65, 0.0, 0.06),
+        (66, 0.0, 0.06),
+        (67, 0.0, 0.06),
+        (68, 0.0, 0.06),
+        (69, 0.0, 0.06),
+        (70, 0.0, 0.06),
+        (71, 0.0, 0.06),
+        (72, 0.0, 0.06),
+    ] {
+        assert!(
+            (spec.mdr(month).unwrap() - expected_rate).abs() < TOL,
+            "month {month}"
+        );
+        let cumulative = spec
+            .cumulative_default_fraction(month)
+            .unwrap()
+            .expect("cumulative default");
+        assert!(
+            (cumulative - expected_cumulative).abs() < TOL,
+            "month {month}"
+        );
     }
-    assert!((defaulted - 0.06).abs() < TOL);
-
     assert!(
         DefaultModelSpec::timing(0.06, vec![0.0, 0.0])
             .validate()
@@ -183,7 +320,10 @@ fn timing_weights_normalize_before_any_month_is_evaluated() {
     let smallest = f64::from_bits(1);
     let tiny = DefaultModelSpec::timing(smallest, vec![1.0]);
     assert!(tiny.cumulative_default_fraction(1).is_err());
-    assert_eq!(tiny.mdr_with_survival(1, smallest).unwrap(), 1.0 / 12.0);
+    assert_eq!(
+        tiny.mdr_with_survival(1, smallest).unwrap(),
+        0.08333333333333333
+    );
     let bad = DefaultModelSpec::vector(vec![0.1, -0.1]);
     assert!(bad.mdr(1).is_err());
     assert!(bad.mdr_with_survival(1, 1.0).is_err());

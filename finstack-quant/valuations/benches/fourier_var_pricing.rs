@@ -51,7 +51,7 @@ fn make_var_bond(base: Date) -> Bond {
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
         finstack_quant_core::types::Rate::from_decimal(0.045).expect("valid rate fixture"),
         base,
-        base + time::Duration::days(365 * 10),
+        time::macros::date!(2034 - 12 - 30),
         finstack_quant_core::dates::StubKind::ShortFront,
         "USD-OIS",
     )
@@ -59,6 +59,8 @@ fn make_var_bond(base: Date) -> Bond {
 }
 
 fn make_history(as_of: Date, n: usize) -> MarketHistory {
+    // Synthetic shock inputs only. Production Taylor VaR owns all repricing
+    // and the distribution and tail statistics for these scenarios.
     let scenarios = (0..n)
         .map(|index| {
             let bump = ((index as f64) - (n as f64) / 2.0) * 0.0002;
@@ -134,7 +136,9 @@ fn bench_taylor_var(c: &mut Criterion) {
                 .value(&market, base)
                 .expect("Taylor VaR base bond price");
             assert_eq!(base_value.currency(), Currency::USD);
-            assert!(base_value.amount().is_finite() && base_value.amount() > 0.0);
+            // Independent QuantLib US settlement schedule, modified following
+            // payments, 30/360 coupons and ACT/365F log-linear discounts.
+            assert!((base_value.amount() - 11_124_749.997674854).abs() < 1e-7);
             support::bench(
                 b,
                 || {
@@ -155,7 +159,8 @@ fn bench_taylor_var(c: &mut Criterion) {
                     assert_eq!(result.confidence_level, 0.99);
                     assert!(result.var.is_finite() && result.var <= 0.0);
                     if multi_tenor {
-                        assert!(result.var < 0.0 && result.pnl_distribution[n - 1] > 0.0);
+                        assert!(result.var < 0.0);
+                        assert!(result.pnl_distribution.last().is_some_and(|pnl| *pnl > 0.0));
                     }
                     assert!(
                         result.expected_shortfall.is_finite()

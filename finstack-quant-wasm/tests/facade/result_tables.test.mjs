@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import init, { core, valuations } from '../../index.js';
+import init, { core, scenarios, valuations } from '../../index.js';
 
 await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
@@ -29,9 +29,15 @@ test('riskLadder accepts percentage shifts and reports derivatives per spot unit
   const market = new core.MarketContext();
   try {
     const spot = 200;
-    const reprice = (shock) => {
-      market.insertPrice('AAPL-SPOT', spot * (1 + shock / 100), 'USD');
-      return equity.price(market.toJson(), '2025-01-02');
+    market.insertPrice('AAPL-SPOT', spot, 'USD');
+    const reprice = (pct) => {
+      const operation = { kind: 'equity_price_pct', ids: ['AAPL-SPOT'], pct };
+      const shifted = scenarios.applyScenario(
+        JSON.stringify({ id: 'equity', operations: [operation] }),
+        market.toJson(),
+        '2025-01-02'
+      );
+      return equity.price(JSON.stringify(shifted.market), '2025-01-02');
     };
     const cells = columns(instruments.riskLadder(reprice, spot, new Float64Array([5, -5, 0])));
     assert.deepEqual(cells.instrument_id, Array(3).fill(equity.id));
@@ -45,10 +51,18 @@ test('riskLadder accepts percentage shifts and reports derivatives per spot unit
     assert.deepEqual(cells.pnl, [-1000, 0, 1000]);
     assert.ok(cells.delta.every((d) => Math.abs(d - 100) < 1e-8));
     assert.ok(cells.gamma.every((g) => Math.abs(g) < 1e-8));
-    assert.throws(
-      () => instruments.riskLadder((s) => ({ ...reprice(s), instrument_id: String(s) }), spot),
-      { kind: 'validation' }
-    );
+    const envelope = JSON.parse(equity.toJson());
+    envelope.instrument.spec.id = 'OTHER';
+    const other = instruments.Equity.fromJson(JSON.stringify(envelope));
+    try {
+      const alternate = other.price(market.toJson(), '2025-01-02');
+      assert.throws(
+        () => instruments.riskLadder((pct) => (pct === 0 ? reprice(0) : alternate), spot),
+        { kind: 'validation' }
+      );
+    } finally {
+      other.free();
+    }
   } finally {
     market.free();
     equity.free();
@@ -59,16 +73,33 @@ test('riskLadder defaults to bp and permits a local step independent of the grid
   const bond = instruments.Bond.example();
   const market = new core.MarketContext();
   try {
+    const curve = core.DiscountCurve.flat(bond.discountCurveId, '2025-01-02', 0.04, 'act_365f');
+    market.insert(curve);
+    curve.free();
     const reprice = (bp) => {
-      const curve = core.DiscountCurve.flat(
-        bond.discountCurveId,
-        '2025-01-02',
-        0.04 + bp / 10000,
-        'act_365f'
+      const operation = {
+        kind: 'curve_parallel_bp',
+        curve_kind: 'discount',
+        curve_id: bond.discountCurveId,
+        bp,
+      };
+      const shifted = scenarios.applyScenario(
+        JSON.stringify({ id: 'rates', operations: [operation] }),
+        market.toJson(),
+        '2025-01-02'
       );
-      market.insert(curve);
-      curve.free();
-      return bond.price(market.toJson(), '2025-01-02');
+      return bond.price(JSON.stringify(shifted.market), '2025-01-02');
+    };
+    // Offline 48-digit Decimal ACT/365F DCF of $21,250 coupons and $1m
+    // principal on QuantLib US settlement dates. Allow cancellation in USD.
+    const check = (actual, expected) => {
+      for (const [column, values] of Object.entries(expected)) {
+        assert.equal(actual[column].length, values.length);
+        values.forEach((target, index) => {
+          const value = actual[column][index];
+          assert.ok(Number.isFinite(value) && Math.abs(value - target) < 1e-8, column);
+        });
+      }
     };
     const grid = columns(instruments.riskLadder(reprice));
     assert.deepEqual(grid.shock, [-50, -25, -10, -5, 0, 5, 10, 25, 50]);
@@ -77,11 +108,33 @@ test('riskLadder defaults to bp and permits a local step independent of the grid
     assert.deepEqual(grid.spot, Array(9).fill(null));
     const cells = columns(instruments.riskLadder(reprice, null, [-5, 0, 5], 5));
     assert.deepEqual(cells.step, [5, 5, 5]);
-    const [down, base, up] = cells.pv;
-    assert.equal(up, Number(reprice(5).value.amount));
-    assert.ok(up < base && base < down);
-    assert.ok(Math.abs(cells.delta[1] - (up - down) / 10) < 1e-8);
-    assert.ok(Math.abs(cells.gamma[1] - (up - 2 * base + down) / 25) < 1e-8);
+    check(grid, {
+      pv: [
+        1074647.0297402258, 1054682.765272209, 1042905.9650097549, 1039013.551823957,
+        1035137.611353798, 1031278.071638866, 1027434.8610372253, 1016002.4922400833,
+        997268.5312495326,
+      ],
+      pnl: [
+        39509.41838642788, 19545.15391841099, 7768.353655956915, 3875.9404701590724, 0.0,
+        -3859.539714931969, -7702.7503165725875, -19135.119113714736, -37869.08010426537,
+      ],
+      delta: [
+        -807.0759261734464, -790.1272881784461, -780.1348186524789, -776.8330577531513,
+        -773.5457208805548, -770.2727441971982, -767.0140641499783, -757.3231725332621,
+        -741.4517691468868,
+      ],
+      gamma: [
+        0.6853960556335602, 0.6705497836068136, 0.6617988097976226, 0.6589076018701441,
+        0.6560291899639181, 0.653163517073795, 0.6503105264495318, 0.6418270844691164,
+        0.6279364362163208,
+      ],
+    });
+    check(cells, {
+      pv: [1039013.551823957, 1035137.611353798, 1031278.071638866],
+      pnl: [3875.9404701590724, 0.0, -3859.539714931969],
+      delta: [-776.8353655956914, -773.5480185091042, -770.2750316572588],
+      gamma: [0.658908625550779, 0.656030209084146, 0.6531645316540082],
+    });
   } finally {
     market.free();
     bond.free();

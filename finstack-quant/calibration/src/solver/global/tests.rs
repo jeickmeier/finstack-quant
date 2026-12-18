@@ -10,13 +10,16 @@ use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 
 #[test]
 fn condition_number_detects_correlated_parameter_directions() {
-    for rho in [0.9999_f64, 1.0 - 1e-8, -0.9999] {
+    for (rho, orthogonal, expected) in [
+        (0.9999, 0.01414178206592083, 19999.),
+        (0.99999999, 0.0001414213558837561, 199999999.),
+        (-0.9999, 0.01414178206592083, 19999.),
+    ] {
         // J^T J = [[1, rho], [rho, 1]], with exact eigenvalues 1 +/- rho.
         // An all-ones iteration seed lies in just one of these eigenspaces.
-        let jacobian = vec![vec![1.0, rho], vec![0.0, (1.0 - rho * rho).sqrt()]];
+        let jacobian = vec![vec![1.0, rho], vec![0.0, orthogonal]];
         let condition = compute_condition_number(&jacobian, 2, &[1.0, 1.0])
             .expect("correlated but full-rank Jacobian");
-        let expected = (1.0 + rho.abs()) / (1.0 - rho.abs());
         assert!(
             (condition / expected - 1.0).abs() < 1e-7,
             "normal-equations condition {condition} should equal {expected} for rho={rho}"
@@ -35,13 +38,13 @@ fn condition_number_uses_residual_weights_and_normal_equations() {
 
 #[test]
 fn condition_number_is_invariant_to_common_extreme_scales() {
-    for (sensitivity_scale, weight_scale) in
-        [(1e-200, 1.0), (1e200, 1.0), (1.0, 1e-200), (1.0, 1e200)]
-    {
-        let jacobian = vec![
-            vec![sensitivity_scale, 0.0],
-            vec![0.0, 2.0 * sensitivity_scale],
-        ];
+    for (first, second, weight_scale) in [
+        (1e-200, 2e-200, 1.0),
+        (1e200, 2e200, 1.0),
+        (1.0, 2.0, 1e-200),
+        (1.0, 2.0, 1e200),
+    ] {
+        let jacobian = vec![vec![first, 0.0], vec![0.0, second]];
         let condition = compute_condition_number(&jacobian, 2, &[weight_scale, weight_scale])
             .expect("a common finite scale must preserve rank");
         assert!((condition - 4.0).abs() < 1e-12);
@@ -166,9 +169,7 @@ impl GlobalSolveTarget for TestTarget {
         _quotes: &[Self::Quote],
         residuals: &mut [f64],
     ) -> Result<()> {
-        for (i, r) in residuals.iter_mut().enumerate() {
-            *r = *self.residuals.get(i).unwrap_or(&0.0);
-        }
+        residuals.copy_from_slice(&self.residuals);
         Ok(())
     }
 
@@ -315,50 +316,60 @@ fn success_gate_rejects_old_weighted_sqrt_n_success_case() {
 /// a bump of parameter `j` strictly changes residual `j` (mod n_params).
 #[test]
 fn fill_penalty_yields_nonzero_jacobian_column_for_each_parameter() {
-    let n_params = 3usize;
-    let n_residuals = 6usize;
-    // Lower bounds 0.0; all parameters start *below* the bound (infeasible) and stay
-    // infeasible under a small bump — the exact regime that froze parameters before.
-    let lb = vec![0.0_f64; n_params];
-    let ub = vec![10.0_f64; n_params];
-
-    let base_params = vec![-1.0_f64, -2.0, -0.5];
-    let h = 1e-7_f64;
-
-    for j in 0..n_params {
-        let mut resid_base = vec![0.0_f64; n_residuals];
-        fill_penalty(
-            &mut resid_base,
-            n_residuals,
-            &base_params,
-            Some(&lb),
-            Some(&ub),
-        );
-
-        let mut bumped = base_params.clone();
-        bumped[j] += h; // still < 0.0 -> still infeasible
-        let mut resid_bumped = vec![0.0_f64; n_residuals];
-        fill_penalty(
-            &mut resid_bumped,
-            n_residuals,
-            &bumped,
-            Some(&lb),
-            Some(&ub),
-        );
-
-        // The FD column for parameter j: at least one residual must change.
-        let column_norm: f64 = resid_base
-            .iter()
-            .zip(resid_bumped.iter())
-            .map(|(a, b)| (b - a).abs())
-            .fold(0.0_f64, f64::max);
-
-        assert!(
-            column_norm > 0.0,
-            "fill_penalty produced a ZERO Jacobian column for parameter {j}: \
-             LM would have no descent direction and freeze that parameter. \
-             base={resid_base:?} bumped={resid_bumped:?}"
-        );
+    // Signed violations 1, 2, .5 and one 1e-7 perturbation per column.
+    // Each tabulated row includes the 500000 floor and the bounded
+    // million-unit penalty, repeated across two residual blocks.
+    for (inputs, expected) in [
+        (
+            [-1.0, -2.0, -0.5],
+            [
+                1000000.0,
+                1166666.6666666665,
+                833333.3333333333,
+                1000000.0,
+                1166666.6666666665,
+                833333.3333333333,
+            ],
+        ),
+        (
+            [-0.9999999, -2.0, -0.5],
+            [
+                999999.9749999987,
+                1166666.6666666665,
+                833333.3333333333,
+                999999.9749999987,
+                1166666.6666666665,
+                833333.3333333333,
+            ],
+        ),
+        (
+            [-1.0, -1.9999999, -0.5],
+            [
+                1000000.0,
+                1166666.6555555551,
+                833333.3333333333,
+                1000000.0,
+                1166666.6555555551,
+                833333.3333333333,
+            ],
+        ),
+        (
+            [-1.0, -2.0, -0.4999999],
+            [
+                1000000.0,
+                1166666.6666666665,
+                833333.2888888859,
+                1000000.0,
+                1166666.6666666665,
+                833333.2888888859,
+            ],
+        ),
+    ] {
+        let mut actual = [0.; 6];
+        fill_penalty(&mut actual, 6, &inputs, Some(&[0.; 3]), Some(&[10.; 3]));
+        for (residual, control) in actual.into_iter().zip(expected) {
+            assert!((residual - control).abs() < 1e-9);
+        }
     }
 }
 
@@ -532,42 +543,42 @@ fn uses_custom_residual_keys_and_weights() {
         .metadata
         .get("final_weighted_resid_l2_norm")
         .expect("metadata should include final_weighted_resid_l2_norm");
-    let expected = ((0.01_f64 * 2.0).powi(2) + (0.02_f64 * 1.0).powi(2)).sqrt();
+    // Two weighted residuals of magnitude 0.02.
     assert_eq!(
-        weighted_l2,
-        &format!("{:.2e}", expected),
+        weighted_l2, "2.83e-2",
         "weighted_l2_norm should reflect weights"
     );
 }
 
 #[test]
 fn supports_overdetermined_least_squares() {
-    let target = TestTarget::new(vec![1.0, 2.0], vec![0.0, 0.0], vec![0.01, -0.02, 0.03]);
-    let quotes = vec![10usize, 11usize, 12usize];
-    let config = CalibrationConfig {
-        solver: crate::SolverConfig::default().with_tolerance(1e12),
-        ..Default::default()
+    // Two independent coordinates and a redundant observation of the first.
+    let target = EfficientTarget {
+        times: vec![1., 2.],
+        targets: vec![0.01, 0.02, 0.01],
     };
-
-    let (_curve, report) = optimize(
+    let config = CalibrationConfig::default();
+    let (curve, report) = optimize(
         &target,
-        &quotes,
+        &[0, 1, 2],
         &config,
         config.discount_curve.validation_tolerance,
         true,
     )
-    .expect("should succeed");
-
+    .expect("overdetermined");
+    assert!(report.success, "{}", report.convergence_reason);
+    assert!((curve.0[0] - 0.01).abs() < 1e-8);
+    assert!((curve.0[1] - 0.02).abs() < 1e-8);
     assert_eq!(report.residuals.len(), 3);
-    assert_eq!(report.residuals.get("GLOBAL-000010"), Some(&0.01));
-    assert_eq!(report.residuals.get("GLOBAL-000011"), Some(&-0.02));
-    assert_eq!(report.residuals.get("GLOBAL-000012"), Some(&0.03));
+    for key in ["GLOBAL-000000", "GLOBAL-000001", "GLOBAL-000002"] {
+        assert!(report.residuals[key].abs() < 1e-8);
+    }
 }
 
 #[test]
 fn intermediate_eval_errors_are_reported_but_not_fatal_if_final_evaluation_succeeds() {
     struct FlakyResidualTarget {
-        inner: TestTarget,
+        inner: EfficientTarget,
         fail_once: AtomicBool,
     }
 
@@ -611,15 +622,14 @@ fn intermediate_eval_errors_are_reported_but_not_fatal_if_final_evaluation_succe
     }
 
     let target = FlakyResidualTarget {
-        inner: TestTarget::from_len(2, vec![0.01, 0.02]),
+        inner: EfficientTarget {
+            times: vec![1., 2.],
+            targets: vec![0.01, 0.02],
+        },
         fail_once: AtomicBool::new(false),
     };
     let quotes = vec![0usize, 1usize];
-    let config = CalibrationConfig {
-        solver: crate::SolverConfig::default().with_tolerance(1e12),
-        ..Default::default()
-    };
-
+    let config = CalibrationConfig::default();
     let (_curve, report) = optimize(
         &target,
         &quotes,
@@ -635,6 +645,9 @@ fn intermediate_eval_errors_are_reported_but_not_fatal_if_final_evaluation_succe
         .expect("should include invalid_eval_count")
         .parse()
         .expect("invalid_eval_count should parse");
+    assert!(report.success, "{}", report.convergence_reason);
+    assert_eq!(report.residuals.len(), 2);
+    assert!(report.residuals.values().all(|v| v.abs() < 1e-8));
     assert!(invalid_count >= 1);
     assert!(
         report.metadata.contains_key("first_invalid_eval"),
@@ -642,91 +655,85 @@ fn intermediate_eval_errors_are_reported_but_not_fatal_if_final_evaluation_succe
     );
 }
 
+// A nonfinancial linear system with alternating independent observations.
+struct EfficientTarget {
+    times: Vec<f64>,
+    targets: Vec<f64>,
+}
+
+impl GlobalSolveTarget for EfficientTarget {
+    type Quote = usize;
+    type Curve = DummyCurve;
+
+    fn build_time_grid_and_guesses(
+        &self,
+        quotes: &[Self::Quote],
+    ) -> Result<TimeGridAndGuesses<Self::Quote>> {
+        Ok(TimeGridAndGuesses {
+            times: self.times.clone(),
+            initials: vec![0.0, 0.0],
+            quotes: quotes.to_vec(),
+        })
+    }
+
+    fn build_curve_from_params(&self, _times: &[f64], params: &[f64]) -> Result<Self::Curve> {
+        Ok(DummyCurve(params.to_vec()))
+    }
+
+    fn residual_units(&self) -> crate::report::ResidualUnits {
+        crate::report::ResidualUnits::PvPerUnitNotional
+    }
+
+    fn calculate_residuals(
+        &self,
+        curve: &Self::Curve,
+        quotes: &[Self::Quote],
+        residuals: &mut [f64],
+    ) -> Result<()> {
+        for (i, quote) in quotes.iter().enumerate() {
+            residuals[i] = curve.0[*quote % 2] - self.targets[*quote];
+        }
+        Ok(())
+    }
+
+    fn jacobian(
+        &self,
+        _params: &[f64],
+        _times: &[f64],
+        quotes: &[Self::Quote],
+        jacobian: &mut [Vec<f64>],
+    ) -> Result<()> {
+        if jacobian.len() != quotes.len() {
+            return Err(finstack_quant_core::Error::Calibration {
+                message: format!(
+                    "jacobian row count mismatch: {} vs {}",
+                    jacobian.len(),
+                    quotes.len()
+                ),
+                category: "efficient_jacobian".to_string(),
+            });
+        }
+        for (row, quote) in jacobian.iter_mut().zip(quotes) {
+            row.fill(0.);
+            row[quote % 2] = 1.;
+        }
+        Ok(())
+    }
+
+    fn supports_efficient_jacobian(&self) -> bool {
+        true
+    }
+}
+
 #[test]
 fn analytical_jacobian_path_handles_more_quotes_than_probe_buffer() {
-    struct EfficientTarget {
-        times: Vec<f64>,
-        targets: Vec<f64>,
-    }
-
-    impl GlobalSolveTarget for EfficientTarget {
-        type Quote = usize;
-        type Curve = DummyCurve;
-
-        fn build_time_grid_and_guesses(
-            &self,
-            quotes: &[Self::Quote],
-        ) -> Result<TimeGridAndGuesses<Self::Quote>> {
-            Ok(TimeGridAndGuesses {
-                times: self.times.clone(),
-                initials: vec![0.0, 0.0],
-                quotes: quotes.to_vec(),
-            })
-        }
-
-        fn build_curve_from_params(&self, _times: &[f64], params: &[f64]) -> Result<Self::Curve> {
-            Ok(DummyCurve(params.to_vec()))
-        }
-
-        fn residual_units(&self) -> crate::report::ResidualUnits {
-            crate::report::ResidualUnits::PvPerUnitNotional
-        }
-
-        fn calculate_residuals(
-            &self,
-            curve: &Self::Curve,
-            quotes: &[Self::Quote],
-            residuals: &mut [f64],
-        ) -> Result<()> {
-            let level = curve.0[0] + curve.0[1];
-            for (i, quote) in quotes.iter().enumerate() {
-                residuals[i] = level - self.targets[*quote];
-            }
-            Ok(())
-        }
-
-        fn jacobian(
-            &self,
-            _params: &[f64],
-            _times: &[f64],
-            quotes: &[Self::Quote],
-            jacobian: &mut [Vec<f64>],
-        ) -> Result<()> {
-            if jacobian.len() != quotes.len() {
-                return Err(finstack_quant_core::Error::Calibration {
-                    message: format!(
-                        "jacobian row count mismatch: {} vs {}",
-                        jacobian.len(),
-                        quotes.len()
-                    ),
-                    category: "efficient_jacobian".to_string(),
-                });
-            }
-            for row in jacobian.iter_mut() {
-                row[0] = 1.0;
-                row[1] = 1.0;
-            }
-            Ok(())
-        }
-
-        fn supports_efficient_jacobian(&self) -> bool {
-            true
-        }
-    }
-
     let target = EfficientTarget {
         times: vec![1.0, 2.0],
         targets: vec![0.5; 10],
     };
     let quotes: Vec<usize> = (0..10).collect();
-    let config = CalibrationConfig {
-        solver: crate::SolverConfig::default()
-            .with_tolerance(1e-12)
-            .with_max_iterations(50),
-        ..Default::default()
-    };
-
-    let (_curve, report) = optimize(
+    let config = CalibrationConfig::default();
+    let (curve, report) = optimize(
         &target,
         &quotes,
         &config,
@@ -735,7 +742,10 @@ fn analytical_jacobian_path_handles_more_quotes_than_probe_buffer() {
     )
     .expect("should succeed");
 
+    assert!(report.success, "{}", report.convergence_reason);
     assert_eq!(report.residuals.len(), quotes.len());
+    assert!(report.residuals.values().all(|v| v.abs() < 1e-8));
+    assert!(curve.0.iter().all(|x| (*x - 0.5).abs() < 1e-8));
 }
 
 #[test]

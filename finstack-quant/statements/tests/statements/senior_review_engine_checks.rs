@@ -419,9 +419,16 @@ fn shared_formula_check_history_preserves_temporal_results_and_visibility() {
                 (q(4), 40.0.into()),
             ],
         );
-        model_builder
-            .compute("expected", "coalesce(lag(x, 1), 0) + rolling_mean(x, 2, 1)")
-            .unwrap();
+        // Prior quarter plus the trailing two-slot mean, including the partial first window.
+        model_builder.value(
+            "expected",
+            &[
+                (q(1), 10.0.into()),
+                (q(2), 25.0.into()),
+                (q(3), 45.0.into()),
+                (q(4), 65.0.into()),
+            ],
+        );
         model_builder.build().unwrap()
     };
     let results = Evaluator::new().evaluate(&model).unwrap();
@@ -439,6 +446,10 @@ fn shared_formula_check_history_preserves_temporal_results_and_visibility() {
     };
     let result = check.execute(&CheckContext::new(&model, &results)).unwrap();
     assert!(result.passed(), "{:?}", result.findings);
-    assert_eq!(results.get("expected", &q(1)), Some(10.0));
-    assert_eq!(results.get("expected", &q(4)), Some(65.0));
+    assert_eq!(result.evaluated, 4);
+    assert_eq!(result.comparisons.len(), 4);
+    for (entry, period) in result.comparisons.iter().zip([q(1), q(2), q(3), q(4)]) {
+        assert_eq!(entry.period, Some(period));
+        assert_eq!(entry.difference.value(), 0.0);
+    }
 }

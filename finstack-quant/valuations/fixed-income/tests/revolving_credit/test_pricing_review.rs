@@ -1,5 +1,4 @@
-//! Tests for the surrounding crate component and its documented behavior.
-//!
+//! Revolver recovery, rate dependencies, parallel DV01 and fee entitlement.
 use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, Tenor};
@@ -17,35 +16,15 @@ use time::Month;
 
 #[test]
 fn test_pricing_recovery_consistency() {
-    // This test verifies that the revolving credit pricer correctly implements
-    // the Recovery Leg for credit risk pricing.
-    //
-    // Expected behavior: When a loan pays risk-free + spread, and the spread
-    // correctly compensates for credit risk (including recovery), the loan
-    // should price close to Par (100%).
-    //
-    // Implementation: The pricer now includes both:
-    // 1. Survival PV: Cashflows discounted with survival probability
-    // 2. Recovery PV: Expected recovery value from defaults
-    // This ensures proper market-standard pricing.
-
-    // Scenario: 1-year fully drawn facility (bullet loan behavior).
-    // Risk-free rate (r) = 5%.
-    // Market Spread (s) = 2% (200 bp).
-    // Recovery Rate (R) = 40%.
-    // Coupon = r + s = 7%.
-
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let maturity = Date::from_calendar_date(2026, Month::January, 1).unwrap();
 
-    // 1. Create Facility
     let commitment = Money::new(10_000_000.0, Currency::USD).expect("valid money fixture");
-    let drawn = commitment; // Fully drawn
 
     let facility = RevolvingCredit::builder()
         .id("TEST-RCF".into())
         .commitment(commitment)
-        .drawn(drawn)
+        .drawn(commitment)
         .issue_date(as_of)
         .maturity(maturity)
         .rate(RateSpec::Fixed { rate: 0.07 }) // 7% Coupon
@@ -64,24 +43,20 @@ fn test_pricing_recovery_consistency() {
         .build()
         .unwrap();
 
-    // 2. Create Market Data
-    // Discount Curve: Flat 5% (Continuous)
-    let r: f64 = 0.05;
+    // Flat 5% continuously compounded USD zero curve.
     let discount_curve = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
         .day_count(DayCount::Act365F)
-        .knots(vec![(0.0, 1.0), (10.0, (-r * 10.0).exp())])
+        .knots([(0.0, 1.0), (10.0, 0.606_530_659_712_633_4)])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .unwrap();
 
-    // Hazard Curve: h = s / (1-R) = 0.02 / 0.6 = 0.033333
-    let hazard_rate = 0.02 / 0.60;
     let hazard_curve = HazardCurve::builder("BORROWER-HAZARD")
         .base_date(as_of)
         .day_count(DayCount::Act365F)
-        .knots(vec![(10.0, hazard_rate)])
+        .knots([(10.0, 0.033_333_333_333_333_33)])
         .recovery_rate(0.40)
         .build()
         .unwrap();
@@ -90,30 +65,13 @@ fn test_pricing_recovery_consistency() {
     market = market.insert(discount_curve).expect("insert market curve");
     market = market.insert(hazard_curve).expect("insert market curve");
 
-    // 3. Price
+    // Offline 48-digit Decimal valuation of the 7% bullet. The USD reference
+    // includes the surviving principal and coupon plus 40% recovery on each
+    // monthly default increment at its average endpoint discount factor.
+    // A microdollar allows for floating-point discounting and accumulation.
     let pv = facility.value(&market, as_of).unwrap();
-    let price_pct = pv.amount() / commitment.amount();
-
-    // Theoretical Market Par with continuous discounting: 1.07 * exp(-(0.05+0.02)) = 0.997661
-    // Actual implementation uses numerical integration for recovery leg (trapezoidal),
-    // yielding ~0.997237 (within 4.3bps of theoretical continuous par).
-    // We accept this difference as numerical approximation error.
-    let expected_market = 0.997237;
-
-    // Assert current behavior matches the FIX (recovery leg implemented)
-    assert!(
-        (price_pct - expected_market).abs() < 1e-5,
-        "Price should match Market Par (approx). Got {:.6}, Expected {:.6}.",
-        price_pct,
-        expected_market
-    );
-
-    // Also verify it's reasonably close to par
-    assert!(
-        price_pct > 0.99 && price_pct < 1.01,
-        "A properly priced loan paying r+s should be near par. Got {:.6}",
-        price_pct
-    );
+    assert_eq!(pv.currency(), Currency::USD);
+    assert!((pv.amount() - 9_972_404.234_947_67).abs() < 1e-6, "{pv:?}");
 }
 
 #[test]
@@ -242,8 +200,8 @@ fn test_floating_rcf_dv01_bumps_forward_curve() {
         .day_count(DayCount::Act360)
         .knots([
             (0.0, 1.0),
-            (1.0, (-0.04_f64).exp()),
-            (5.0, (-0.04_f64 * 5.0).exp()),
+            (1.0, 0.960_789_439_152_323_2),
+            (5.0, 0.818_730_753_077_981_8),
         ])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -320,12 +278,11 @@ fn test_floating_rcf_dv01_bumps_forward_curve() {
         )
         .unwrap();
 
-    let dv01 = *result.measures.get("dv01").unwrap();
-    assert!(
-        dv01.is_finite() && dv01.abs() > 1.0,
-        "DV01 for floating RCF should be non-trivial (got {}); forward curve must be bumped",
-        dv01
-    );
+    // Independent Decimal central difference in USD per bp over the eight
+    // ACT/360 coupons. Parallel zero shifts apply to both curves. The first
+    // fixing stays at 4%. Allow a microdollar for differencing two USD 5m PVs.
+    let dv01 = result.measures["dv01"];
+    assert!((dv01 - (-154.120_813_012_509_63)).abs() < 1e-6, "{dv01}");
 }
 
 #[test]
@@ -371,9 +328,5 @@ fn test_upfront_fee_excluded_after_commitment() {
         .expect("insert market curve");
 
     let pv = facility.value(&market, after_commitment).unwrap();
-    assert!(
-        pv.amount().abs() < 1.0,
-        "PV should be ~0 when upfront fee is in the past and no draws; got {}",
-        pv.amount()
-    );
+    assert_eq!(pv, Money::zero(Currency::USD));
 }

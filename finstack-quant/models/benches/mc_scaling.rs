@@ -16,10 +16,9 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::fractional::HurstExponent;
 use finstack_quant_core::math::stats::OnlineStats;
 use finstack_quant_core::math::time_grid::TimeGrid;
-use finstack_quant_models::closed_form::{bs_price, heston_price};
+use finstack_quant_models::closed_form::bs_price;
 use finstack_quant_models::monte_carlo::discretization::rough_heston::RoughHestonHybrid;
 use finstack_quant_models::monte_carlo::engine::McPricingInputs;
-use finstack_quant_models::monte_carlo::estimate::Estimate;
 use finstack_quant_models::monte_carlo::pricer::european::EuropeanPricer;
 use finstack_quant_models::monte_carlo::pricer::lsmc::{LsmcPricer, LsmcSettings};
 use finstack_quant_models::monte_carlo::pricer::lsq::solve_least_squares;
@@ -27,7 +26,6 @@ use finstack_quant_models::monte_carlo::process::lmm::{LmmParams, LmmProcess};
 use finstack_quant_models::monte_carlo::process::rough_heston::{
     RoughHestonParams, RoughHestonProcess,
 };
-use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 use finstack_quant_models::monte_carlo::rng::fbm::FractionalNoiseGenerator;
 use finstack_quant_models::monte_carlo::rng::volterra::RiemannLiouvilleVolterra;
 use finstack_quant_models::monte_carlo::simulate::TimeGridSpec;
@@ -35,26 +33,31 @@ use finstack_quant_models::monte_carlo::traits::{Discretization, RandomStream, S
 use finstack_quant_models::types::OptionType;
 use finstack_quant_models::volatility::heston::HestonParams;
 use fixtures::{
-    DIV, RATE, SEED, SPOT, STRIKE, VOL, discount, european_call, exact_gbm, gbm, heston,
-    lmm_process, lmm_scheme, multi_gbm, philox, qe_heston, serial_engine,
+    SEED, SPOT, discount, european_call, exact_gbm, gbm, heston, lmm_process, lmm_scheme,
+    multi_gbm, philox, qe_heston, serial_engine,
 };
 use std::hint::black_box;
 use validity::{
-    check_against_reference, check_estimate, check_lsq, check_repeat, check_rough_first_step,
-    monthly_bermudan_put_reference,
+    check_bermudan, check_estimate, check_gbm, check_heston, check_lsq, check_repeat,
+    check_rough_first_step,
 };
 
-fn call_reference() -> f64 {
-    bs_price(&finstack_quant_models::types::OptionMarketParams {
-        spot: SPOT,
-        strike: STRIKE,
-        rate: RATE,
-        dividend_yield: DIV,
-        volatility: VOL,
-        time_to_expiry: 1.0,
-        option_type: OptionType::Call,
-    })
-    .expect("Black-Scholes fixture reference")
+// Independent two-factor terminal-measure lognormal paths and initial
+// covariance drifts. Volterra uses NumPy PCG64 seed 42, exact integrated
+// weights and direct convolution. All sampled differences are checked.
+#[derive(serde::Deserialize)]
+struct PathControls {
+    drift: std::collections::BTreeMap<String, Vec<f64>>,
+    terminal: std::collections::BTreeMap<String, f64>,
+    volterra: std::collections::BTreeMap<String, Volterra>,
+}
+#[derive(serde::Deserialize)]
+struct Volterra {
+    normals: Vec<f64>,
+    deltas: Vec<f64>,
+}
+fn controls() -> PathControls {
+    serde_json::from_str(include_str!("support/paths.json")).expect("independent paths")
 }
 
 fn scaling_european_paths(c: &mut Criterion) {
@@ -85,7 +88,7 @@ fn scaling_european_paths(c: &mut Criterion) {
             };
             let first = price();
             check_estimate(&first, n, n);
-            check_against_reference(&first, call_reference(), 1e-8);
+            check_gbm(&first);
             check_repeat(&first, &price());
             b.iter(price);
         });
@@ -121,7 +124,7 @@ fn scaling_european_steps(c: &mut Criterion) {
             };
             let first = price();
             check_estimate(&first, 2_000, 2_000);
-            check_against_reference(&first, call_reference(), 1e-8);
+            check_gbm(&first);
             check_repeat(&first, &price());
             b.iter(price);
         });
@@ -146,30 +149,13 @@ fn scaling_heston_paths(c: &mut Criterion) {
                 initial_state: &[SPOT, 0.04],
                 payoff: &payoff,
                 currency: Currency::USD,
-                discount_factor: (-0.03_f64).exp(),
+                discount_factor: 0.970_445_533_548_508_2,
             };
             let result = engine.price(inputs).expect("Heston QE pricing");
             assert!(result.capture.is_none());
             let first = result.estimate;
             check_estimate(&first, n, n);
-            let reference = {
-                let dynamics = process.params();
-                heston_price(
-                    &finstack_quant_models::types::OptionContractParams {
-                        spot: SPOT,
-                        strike: STRIKE,
-                        rate: dynamics.r,
-                        dividend_yield: dynamics.q,
-                        time_to_expiry: 1.0,
-                        option_type: finstack_quant_models::types::OptionType::Call,
-                    },
-                    &dynamics.model,
-                )
-            }
-            .expect("converged Heston Fourier reference");
-            // A 52-step QE discretization is approximate; this smoke envelope
-            // retains sampling noise plus a fixed five-cent discretization allowance.
-            check_against_reference(&first, reference, 0.05);
+            check_heston(&first);
             check_repeat(
                 &first,
                 &engine.price(inputs).expect("repeat Heston price").estimate,
@@ -222,7 +208,7 @@ fn scaling_lsmc_paths(c: &mut Criterion) {
             check_estimate(&checked, n, 2 * n);
             check_repeat(&checked, &price());
             // Allow for policy approximation and tree convergence in this smoke test.
-            check_against_reference(&checked, monthly_bermudan_put_reference(), 0.05);
+            check_bermudan(&checked);
             b.iter(price);
         });
     }
@@ -283,7 +269,7 @@ fn scaling_rough_heston_steps(c: &mut Criterion) {
                 scheme
                     .step(&process, 0.0, dt, &mut first_step, &z, &mut work)
                     .expect("valid simulation step");
-                check_rough_first_step(&first_step, dt, &z);
+                check_rough_first_step(&first_step, n);
                 let path = |work: &mut [f64]| {
                     let mut x = [SPOT, 0.04];
                     work.fill(0.0);
@@ -314,38 +300,18 @@ fn check_lmm_fixture(process: &LmmProcess, terminal: &[f64], steps: usize) {
     let n = params.num_forwards;
     assert_eq!(terminal.len(), n);
     assert!(terminal.iter().all(|value| value.is_finite()));
-    assert!(
-        terminal
-            .iter()
-            .zip(&params.displacements)
-            .all(|(f, d)| f + d > 0.0)
-    );
+    assert!(terminal.iter().all(|value| *value > -0.005));
     assert_eq!(terminal[0].to_bits(), 0.03_f64.to_bits());
     assert_ne!(terminal[1].to_bits(), 0.03_f64.to_bits());
-    // Analytic terminal-forward path: under terminal measure its drift is zero.
-    let loading = params.vol_values[0][n - 1];
-    let norm_sq = loading[0] * loading[0] + loading[1] * loading[1];
-    let shock = loading[0] * 0.4 + loading[1] * -0.2;
-    let dt = 2.0 / steps as f64;
-    let expected = 0.035 * (steps as f64 * (-0.5 * norm_sq * dt + shock * dt.sqrt())).exp() - 0.005;
+    let reference = controls();
+    let expected = reference.terminal[&format!("{n}/{steps}")];
     assert!((terminal[n - 1] - expected).abs() < 1e-12);
-    // At the homogeneous initial state, the nonterminal drift also has an
-    // independent finite sum over the flat factor-loading coefficients.
     let mut drift = vec![0.0; n];
     process.drift(0.0, &vec![0.03; n], &mut drift);
-    assert_eq!(drift[0], 0.0);
-    assert_eq!(drift[n - 1], 0.0);
-    for i in 1..n - 1 {
-        let lam = params.vol_values[0][i];
-        let later_loading: [f64; 2] = std::array::from_fn(|factor| {
-            params.vol_values[0][i + 1..]
-                .iter()
-                .map(|row| row[factor])
-                .sum()
-        });
-        let expected =
-            -0.035 * 0.035 / 1.03 * (lam[0] * later_loading[0] + lam[1] * later_loading[1]);
-        assert!((drift[i] - expected).abs() < 1e-15);
+    let targets = &reference.drift[&n.to_string()];
+    assert_eq!(drift.len(), targets.len());
+    for (actual, target) in drift.iter().zip(targets) {
+        assert!((actual - target).abs() < 1e-15);
     }
     assert!(drift[1] < 0.0);
 }
@@ -467,21 +433,8 @@ fn scaling_lmm_controls(c: &mut Criterion) {
             assert_eq!(checked.len(), forwards);
             assert_eq!(checked[0].to_bits(), 0.03_f64.to_bits());
             assert_ne!(checked[1].to_bits(), 0.03_f64.to_bits());
-            assert!(checked.iter().all(|forward| forward + 0.005 > 0.0));
-            // The terminal forward remains driftless even with three factors
-            // or loading changes. Integrate its exact deterministic log path.
-            let mut log_growth = 0.0;
-            for step in 0..grid.num_steps() {
-                let period = process
-                    .params()
-                    .vol_times
-                    .partition_point(|&t| t <= grid.time(step));
-                let loading = process.params().vol_values[period][forwards - 1];
-                let variance: f64 = loading[..factors].iter().map(|value| value * value).sum();
-                let shock: f64 = loading[..factors].iter().zip(&z).map(|(a, b)| a * b).sum();
-                log_growth += -0.5 * variance * grid.dt(step) + shock * grid.dt(step).sqrt();
-            }
-            let expected = 0.035 * log_growth.exp() - 0.005;
+            assert!(checked.iter().all(|forward| *forward > -0.005));
+            let expected = controls().terminal[id];
             assert!((checked[forwards - 1] - expected).abs() < 1e-12);
             let repeated = path(&mut work);
             assert!(
@@ -496,7 +449,7 @@ fn scaling_lmm_controls(c: &mut Criterion) {
     group.finish();
 }
 
-fn price_lmm_caplet(params: &LmmParams, grid: &TimeGrid) -> MoneyEstimate {
+fn run_lmm_paths(params: &LmmParams, grid: &TimeGrid) -> OnlineStats {
     params.validate().expect("valid LMM caplet model");
     let process = LmmProcess::new(params.clone());
     process
@@ -507,12 +460,6 @@ fn price_lmm_caplet(params: &LmmParams, grid: &TimeGrid) -> MoneyEstimate {
     let mut state = params.initial_forwards.clone();
     let mut work = vec![0.0; scheme.work_size(&process)];
     let mut z = vec![0.0; params.num_factors];
-    let discount_terminal: f64 = params
-        .initial_forwards
-        .iter()
-        .zip(&params.accrual_factors)
-        .map(|(forward, accrual)| (1.0 + accrual * forward).recip())
-        .product();
     let mut stats = OnlineStats::new();
     for path_id in 0..2_048 {
         let mut rng = root_rng.substream(path_id);
@@ -531,65 +478,49 @@ fn price_lmm_caplet(params: &LmmParams, grid: &TimeGrid) -> MoneyEstimate {
                 )
                 .expect("valid simulation step");
         }
-        // Fix F2 at T2=2 and pay the annual caplet at T3=3. D3 is
-        // P(T2,T3)/P(T2,T40), so this is a terminal-measure estimand.
-        let bond_ratio: f64 = state[3..]
-            .iter()
-            .zip(&params.accrual_factors[3..])
-            .map(|(forward, accrual)| 1.0 + accrual * forward)
-            .product();
-        let value = discount_terminal
-            * 1_000_000.0
-            * params.accrual_factors[2]
-            * (state[2] - 0.03).max(0.0)
-            * bond_ratio;
-        assert!(value.is_finite() && value >= 0.0);
-        stats.update(value).expect("finite path value");
+        stats.update(state[39]).expect("terminal forward");
     }
-    let estimate = Estimate::from_stats(&stats).expect("finite stats estimate");
-    MoneyEstimate::from_estimate(estimate, Currency::USD).expect("finite caplet estimate")
+    stats
 }
 
 fn bench_lmm_caplet(c: &mut Criterion) {
-    let mut group = c.benchmark_group("lmm_caplet_terminal_measure");
-    group.throughput(Throughput::Elements(2_048));
+    // Bench the simulated terminal-measure state and the displaced option
+    // engine separately. Product settlement belongs to valuations/rates.
+    let mut group = c.benchmark_group("lmm_terminal_measure");
+    group.throughput(Throughput::Elements(2048));
     group.bench_function("forwards40_estimators2048_steps8", |b| {
         let params = lmm_process(40).params().clone();
-        let grid = TimeGrid::uniform(2.0, 8).expect("two-year caplet grid");
-        assert_eq!(params.tenors[2], grid.t_max());
-        assert_eq!(params.tenors[3], 3.0);
-        let checked = price_lmm_caplet(&params, &grid);
-        check_estimate(&checked, 2_048, 2_048);
-        let loading = params.vol_values[0][2];
-        let volatility = loading
-            .iter()
-            .take(params.num_factors)
-            .map(|value| value * value)
-            .sum::<f64>()
-            .sqrt();
-        let discount_payment: f64 = params.initial_forwards[..3]
-            .iter()
-            .zip(&params.accrual_factors[..3])
-            .map(|(forward, accrual)| (1.0 + accrual * forward).recip())
-            .product();
-        let reference = 1_000_000.0
-            * params.accrual_factors[2]
-            * discount_payment
-            * bs_price(&finstack_quant_models::types::OptionMarketParams {
-                spot: 0.035,
-                strike: 0.035,
-                rate: 0.0,
-                dividend_yield: 0.0,
-                volatility,
-                time_to_expiry: 2.0,
-                option_type: OptionType::Call,
-            })
-            .expect("displaced-Black caplet reference");
-        // The nonterminal predictor/corrector discretization is approximate.
-        // This smoke check is distinct from the tighter original-drift panel.
-        check_against_reference(&checked, reference, 5.0);
-        drop(checked);
-        b.iter(|| price_lmm_caplet(black_box(&params), black_box(&grid)));
+        let grid = TimeGrid::uniform(2.0, 8).expect("two-year LMM grid");
+        let checked = run_lmm_paths(&params, &grid);
+        // Driftless terminal forward, five analytic sampling errors.
+        assert!(
+            (checked
+                .get_mean()
+                .expect("valid mean")
+                .expect("terminal forward draws")
+                - 0.03)
+                .abs()
+                < 0.000_48
+        );
+        b.iter(|| run_lmm_paths(black_box(&params), black_box(&grid)));
+    });
+    group.throughput(Throughput::Elements(1));
+    group.bench_function("displaced_black_unit_call", |b| {
+        let market = finstack_quant_models::types::OptionMarketParams {
+            spot: 0.035,
+            strike: 0.035,
+            rate: 0.0,
+            dividend_yield: 0.0,
+            volatility: 0.154_324_333_790_883_4,
+            time_to_expiry: 2.0,
+            option_type: OptionType::Call,
+        };
+        // QuantLib blackFormula, unit notional, no discounting.
+        assert!(
+            (bs_price(&market).expect("displaced Black call") - 0.003_041_349_098_047_757).abs()
+                < 1e-14
+        );
+        b.iter(|| bs_price(black_box(&market)).expect("displaced Black call"));
     });
     group.finish();
 }
@@ -618,7 +549,7 @@ fn scaling_multi_gbm_assets(c: &mut Criterion) {
             check_estimate(&first, 2_000, 2_000);
             // European reads the first marginal, not a basket. Correlating other
             // assets must not change that marginal's Black-Scholes value.
-            check_against_reference(&first, call_reference(), 1e-8);
+            check_gbm(&first);
             check_repeat(
                 &first,
                 &engine
@@ -632,29 +563,6 @@ fn scaling_multi_gbm_assets(c: &mut Criterion) {
     group.finish();
 }
 
-fn check_volterra_reference(normals: &[f64], out: &[f64]) {
-    let n = out.len();
-    let h = 0.1_f64;
-    let dt = 1.0 / n as f64;
-    let alpha = h + 0.5;
-    let covariance = dt.powf(alpha) / alpha;
-    let l10 = covariance / dt.sqrt();
-    let l11 = (dt.powf(2.0 * h) / (2.0 * h) - l10 * l10).sqrt();
-    let mut previous = 0.0;
-    for k in 1..=n {
-        let near = l10 * normals[2 * (k - 1)] + l11 * normals[2 * (k - 1) + 1];
-        let mut far = 0.0;
-        for j in 0..k - 1 {
-            let lag = (k - j) as f64;
-            let weight = ((lag * dt).powf(alpha) - ((lag - 1.0) * dt).powf(alpha)) / (alpha * dt);
-            far += weight * dt.sqrt() * normals[2 * j];
-        }
-        let level = (2.0 * h).sqrt() * (near + far);
-        assert!((out[k - 1] - (level - previous)).abs() < 1e-11);
-        previous = level;
-    }
-}
-
 fn scaling_volterra_steps(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_volterra_steps");
     for &n in &[64_usize, 128, 256] {
@@ -663,25 +571,25 @@ fn scaling_volterra_steps(c: &mut Criterion) {
             let generator = RiemannLiouvilleVolterra::new(1.0, n, 0.1).expect("valid Volterra");
             assert_eq!(generator.num_steps(), n);
             assert_eq!(generator.normals_per_step(), 2);
-            // Each selected size owns a fresh seed, independent of registration
-            // order/filtering. RNG generation remains outside the measured call.
-            let mut rng = philox();
-            let mut normals = vec![0.0; 2 * n];
-            rng.fill_std_normals(&mut normals).expect("normal draws");
+            let original = controls();
+            let Volterra { normals, deltas } = &original.volterra[&n.to_string()];
             let mut out = vec![0.0; n];
-            generator.generate(&normals, &mut out);
+            generator.generate(normals, &mut out);
             assert!(out.iter().all(|value| value.is_finite()));
             assert!(out.iter().skip(1).any(|value| *value != 0.0));
-            check_volterra_reference(&normals, &out);
+            assert_eq!(deltas.len(), n);
+            for (actual, target) in out.iter().zip(deltas) {
+                assert!((actual - target).abs() < 1e-11);
+            }
             let mut repeated = vec![f64::NAN; n];
-            generator.generate(&normals, &mut repeated);
+            generator.generate(normals, &mut repeated);
             assert!(
                 out.iter()
                     .zip(&repeated)
                     .all(|(a, b)| a.to_bits() == b.to_bits())
             );
             b.iter(|| {
-                generator.generate(black_box(&normals), &mut out);
+                generator.generate(black_box(normals), &mut out);
                 assert!(out[n - 1].is_finite());
                 black_box(&out);
             });
@@ -711,8 +619,14 @@ fn scaling_exact_gbm_steps(c: &mut Criterion) {
                 assert!(x[0].is_finite());
                 x
             };
-            let expected =
-                SPOT * (RATE - DIV - 0.5 * VOL * VOL + VOL * dt.sqrt() * z[0] * n as f64).exp();
+            // Lognormal solution under the declared constant shock.
+            let expected = match n {
+                52 => 207.738_575_590_124_87,
+                126 => 310.339_668_359_971_4,
+                252 => 494.042_216_790_629_65,
+                504 => 953.524_021_839_515_1,
+                _ => unreachable!("GBM grid"),
+            };
             let first = path();
             assert!((first[0] - expected).abs() < 1e-11 * expected);
             assert_eq!(first.map(f64::to_bits), path().map(f64::to_bits));

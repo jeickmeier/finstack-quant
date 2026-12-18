@@ -44,15 +44,9 @@ fn test_pv_with_contract_rates_fair() {
     let dates = TestDates::standard();
     let market = setup_standard_market(dates.as_of);
 
-    // Calculate model-implied forward from approximate curve values
-    // Note: These are approximations - the actual curve may differ slightly
-    // For a 1-year swap, USD ~1% gives DF≈0.99, EUR ~0.5% gives DF≈0.995
-    // CIP formula: F = S × (DF_for/DF_dom) when r_dom > r_for means F > S
+    // Contract fixed from the one-year 0.995 EUR and 0.99 USD pillars.
     let spot = 1.1;
-    let df_dom_far = 0.99; // Approximate from curve
-    let df_for_far = 0.995; // Approximate from curve
-    let model_fwd = spot * df_for_far / df_dom_far;
-
+    let model_fwd = 1.105_555_555_555_555_6;
     let swap = create_fx_swap_with_rates(
         "FAIR_CONTRACT",
         dates.near_date,
@@ -165,13 +159,10 @@ fn test_pv_with_different_notionals() {
     let pv_1m = swap_1m.value(&market, dates.as_of).unwrap();
     let pv_2m = swap_2m.value(&market, dates.as_of).unwrap();
 
-    // 2M notional should produce roughly 2x the PV
-    assert_within_pct(
-        pv_2m.amount(),
-        pv_1m.amount() * 2.0,
-        1.0,
-        "PV should scale linearly with notional",
-    );
+    // Four discounted cashflows in USD at 1.10 spot. Linear discounts
+    // at 2 and 368 ACT/365F days, with the same fixed contract rates.
+    approx_eq(pv_1m.amount(), 93_476.712_328_766_98, 1e-7, "EUR 1m");
+    approx_eq(pv_2m.amount(), 186_953.424_657_533_96, 1e-7, "EUR 2m");
 }
 
 #[test]

@@ -8,9 +8,9 @@ use finstack_quant_calibration::api::schema::{DiscountCurveParams, StepParams};
 use finstack_quant_calibration::quotes::MarketQuote;
 use finstack_quant_calibration::quotes::RateQuote;
 use finstack_quant_calibration::quotes::{Pillar, QuoteId};
-use finstack_quant_calibration::{CalibrationConfig, CalibrationMethod, ResidualWeightingScheme};
+use finstack_quant_calibration::{CalibrationConfig, CalibrationMethod};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::types::IndexId;
@@ -188,166 +188,221 @@ fn test_bloomberg_usd_ois_calibration_accuracy() {
 
     // Bloomberg zero rates (in decimal) and discount factors at each maturity
     // Source: Bloomberg USSOC Curncy as of 2025-12-10
-    let bloomberg_data: Vec<(Date, f64, f64)> = vec![
+    let bloomberg_data: Vec<(Date, f64, f64, f64, f64)> = vec![
         // (maturity_date, zero_rate_decimal, discount_factor)
         (
             Date::from_calendar_date(2025, Month::December, 19).expect("Valid date"),
             0.0369398,
             0.999090,
+            tolerances::BBG_DF_SHORT,
+            tolerances::BBG_ZERO_STANDARD,
         ),
         (
             Date::from_calendar_date(2025, Month::December, 26).expect("Valid date"),
             0.0369282,
             0.998383,
+            tolerances::BBG_DF_SHORT,
+            tolerances::BBG_ZERO_STANDARD,
         ),
         (
             Date::from_calendar_date(2026, Month::January, 2).expect("Valid date"),
             0.0369935,
             0.997672,
+            tolerances::BBG_DF_SHORT,
+            tolerances::BBG_ZERO_STANDARD,
         ),
         (
             Date::from_calendar_date(2026, Month::January, 12).expect("Valid date"),
             0.0369440,
             0.996665,
+            tolerances::BBG_DF_SHORT,
+            tolerances::BBG_ZERO_STANDARD,
         ),
         (
             Date::from_calendar_date(2026, Month::February, 12).expect("Valid date"),
             0.0368001,
             0.993568,
+            tolerances::BBG_DF_SHORT,
+            tolerances::BBG_ZERO_STANDARD,
         ),
         (
             Date::from_calendar_date(2026, Month::March, 12).expect("Valid date"),
             0.0366918,
             0.990794,
+            tolerances::BBG_DF_SHORT,
+            tolerances::BBG_ZERO_STANDARD,
         ),
         (
             Date::from_calendar_date(2026, Month::April, 13).expect("Valid date"),
             0.0364279,
             0.987701,
+            tolerances::BBG_DF_SHORT,
+            tolerances::BBG_ZERO_STANDARD,
         ),
         (
             Date::from_calendar_date(2026, Month::May, 12).expect("Valid date"),
             0.0361916,
             0.984944,
+            tolerances::BBG_DF_SHORT,
+            tolerances::BBG_ZERO_STANDARD,
         ),
         (
             Date::from_calendar_date(2026, Month::June, 12).expect("Valid date"),
             0.0359832,
             0.982024,
+            tolerances::BBG_DF_SHORT,
+            tolerances::BBG_ZERO_STANDARD,
         ),
         (
             Date::from_calendar_date(2026, Month::July, 13).expect("Valid date"),
             0.0356631,
             0.979212,
+            tolerances::BBG_DF_SHORT,
+            tolerances::BBG_ZERO_STANDARD,
         ),
         (
             Date::from_calendar_date(2026, Month::August, 12).expect("Valid date"),
             0.0353343,
             0.976562,
+            tolerances::BBG_DF_SHORT,
+            tolerances::BBG_ZERO_STANDARD,
         ),
         (
             Date::from_calendar_date(2026, Month::September, 14).expect("Valid date"),
             0.0350543,
             0.973654,
+            tolerances::BBG_DF_SHORT,
+            tolerances::BBG_ZERO_STANDARD,
         ),
         (
             Date::from_calendar_date(2026, Month::October, 13).expect("Valid date"),
             0.0347621,
             0.971185,
+            tolerances::BBG_DF_SHORT,
+            tolerances::BBG_ZERO_STANDARD,
         ),
         (
             Date::from_calendar_date(2026, Month::November, 12).expect("Valid date"),
             0.0344791,
             0.968667,
+            tolerances::BBG_DF_SHORT,
+            tolerances::BBG_ZERO_STANDARD,
         ),
         (
             Date::from_calendar_date(2026, Month::December, 14).expect("Valid date"),
             0.0342406,
             0.965976,
+            tolerances::BBG_DF_SHORT,
+            tolerances::BBG_ZERO_STANDARD,
         ),
         (
             Date::from_calendar_date(2027, Month::June, 14).expect("Valid date"),
             0.0332790,
             0.951019,
+            tolerances::BBG_DF_SHORT,
+            tolerances::BBG_ZERO_STANDARD,
         ),
         (
             Date::from_calendar_date(2027, Month::December, 13).expect("Valid date"),
             0.0328850,
             0.936093,
+            tolerances::BBG_DF_MID,
+            tolerances::BBG_ZERO_STANDARD,
         ),
         (
             Date::from_calendar_date(2028, Month::December, 12).expect("Valid date"),
             0.0329221,
             0.905709,
+            tolerances::BBG_DF_MID,
+            tolerances::BBG_ZERO_STANDARD,
         ), // 3Y
         (
             Date::from_calendar_date(2029, Month::December, 12).expect("Valid date"),
             0.0332985,
             0.875056,
+            tolerances::BBG_DF_MID,
+            tolerances::BBG_ZERO_STANDARD,
         ), // 4Y
         (
             Date::from_calendar_date(2030, Month::December, 12).expect("Valid date"),
             0.0338188,
             0.844195,
+            tolerances::BBG_DF_MID,
+            tolerances::BBG_ZERO_STANDARD,
         ), // 5Y
         (
             Date::from_calendar_date(2031, Month::December, 12).expect("Valid date"),
             0.0344337,
             0.813113,
+            tolerances::BBG_DF_MID,
+            tolerances::BBG_ZERO_STANDARD,
         ), // 6Y
         (
             Date::from_calendar_date(2032, Month::December, 13).expect("Valid date"),
             0.0350778,
             0.781903,
+            tolerances::BBG_DF_MID,
+            tolerances::BBG_ZERO_STANDARD,
         ), // 7Y
         (
             Date::from_calendar_date(2033, Month::December, 12).expect("Valid date"),
             0.0357278,
             0.751102,
+            tolerances::BBG_DF_MID,
+            tolerances::BBG_ZERO_STANDARD,
         ), // 8Y
         (
             Date::from_calendar_date(2034, Month::December, 12).expect("Valid date"),
             0.0363749,
             0.720527,
+            tolerances::BBG_DF_MID,
+            tolerances::BBG_ZERO_STANDARD,
         ), // 9Y
         (
             Date::from_calendar_date(2035, Month::December, 12).expect("Valid date"),
             0.0370206,
             0.690312,
+            tolerances::BBG_DF_LONG,
+            tolerances::BBG_ZERO_STANDARD,
         ), // 10Y
         (
             Date::from_calendar_date(2037, Month::December, 14).expect("Valid date"),
             0.0382585,
             0.631387,
+            tolerances::BBG_DF_LONG,
+            tolerances::BBG_ZERO_STANDARD,
         ), // 12Y
         (
             Date::from_calendar_date(2040, Month::December, 12).expect("Valid date"),
             0.0397745,
             0.550311,
+            tolerances::BBG_DF_LONG,
+            tolerances::BBG_ZERO_STANDARD,
         ), // 15Y
         (
             Date::from_calendar_date(2045, Month::December, 12).expect("Valid date"),
             0.0410343,
             0.439783,
+            tolerances::BBG_DF_LONG,
+            tolerances::BBG_ZERO_STANDARD,
         ), // 20Y
         (
             Date::from_calendar_date(2050, Month::December, 12).expect("Valid date"),
             0.0410412,
             0.358105,
+            tolerances::BBG_DF_ULTRA_LONG,
+            tolerances::BBG_ZERO_ULTRA_LONG,
         ), // 25Y (peak)
         (
             Date::from_calendar_date(2055, Month::December, 13).expect("Valid date"),
             0.0403819,
             0.297434,
+            tolerances::BBG_DF_ULTRA_LONG,
+            tolerances::BBG_ZERO_ULTRA_LONG,
         ), // 30Y
     ];
 
-    let mut settings = CalibrationConfig::default();
-    settings.solver = settings
-        .solver
-        .with_tolerance(1e-12)
-        .with_max_iterations(200);
-    settings.discount_curve.weighting_scheme = ResidualWeightingScheme::Equal;
+    let settings = CalibrationConfig::default();
 
     let params = DiscountCurveParams {
         curve_id: "USD-OIS".into(),
@@ -399,50 +454,23 @@ fn test_bloomberg_usd_ois_calibration_accuracy() {
     );
 
     // Bloomberg DF matching: calibrated curve vs reference discount factors
-    let mut mismatches = Vec::new();
-    for (maturity, _zero_rate, expected_df) in bloomberg_data {
+    // ACT/365F from Dec 10, 2025. Each row names its own error budget.
+    // Spot-start maturities put the 2Y and 10Y quotes just past the
+    // corresponding curve anniversaries.
+    for (maturity, expected_zero, expected_df, df_tol, zero_tol) in bloomberg_data {
         let calibrated_df = curve.df_on_date(maturity).expect("DF on maturity date");
-        let t = DayCount::Act365F
-            .year_fraction(base_date, maturity, DayCountContext::default())
-            .expect("year fraction");
-        let calibrated_zero = -calibrated_df.ln() / t;
-        let diff = (calibrated_df - expected_df).abs();
-        let zero_diff_bp = (calibrated_zero - _zero_rate).abs() * 1e4;
-        let df_tol_bp = if t <= 2.0 {
-            tolerances::BBG_DF_TOL_BP_SHORT
-        } else if t <= 10.0 {
-            tolerances::BBG_DF_TOL_BP_MID
-        } else if t < 25.0 {
-            tolerances::BBG_DF_TOL_BP_LONG
-        } else {
-            tolerances::BBG_DF_TOL_BP_ULTRA_LONG
-        };
-        let df_tol = df_tol_bp / 10_000.0;
-        let zero_tol_bp = if t < 25.0 {
-            tolerances::BBG_ZERO_TOL_BP
-        } else {
-            tolerances::BBG_ZERO_TOL_BP_ULTRA_LONG
-        };
-        if diff >= df_tol || zero_diff_bp >= zero_tol_bp {
-            mismatches.push(format!(
-                "maturity={:?}: calibrated_df={:.6}, bloomberg_df={:.6}, diff_df={:.6} (tol={:.6}), calibrated_zero={:.6}%, bb_zero={:.6}%, diff_zero={:.4} bp (tol={:.2} bp)",
-                maturity,
-                calibrated_df,
-                expected_df,
-                diff,
-                df_tol,
-                calibrated_zero * 100.0,
-                _zero_rate * 100.0,
-                zero_diff_bp,
-                zero_tol_bp
-            ));
-        }
+        let calibrated_zero = curve
+            .zero_rate_on_date(maturity, finstack_quant_core::math::Compounding::Continuous)
+            .expect("dated continuous zero");
+        assert!(
+            (calibrated_df - expected_df).abs() < df_tol,
+            "{maturity} DF {calibrated_df} vs {expected_df}, limit {df_tol}"
+        );
+        assert!(
+            (calibrated_zero - expected_zero).abs() < zero_tol,
+            "{maturity} continuous rate {calibrated_zero} vs {expected_zero}, limit {zero_tol}"
+        );
     }
-    assert!(
-        mismatches.is_empty(),
-        "Bloomberg curve mismatches beyond tolerance:\n{}",
-        mismatches.join("\n")
-    );
 }
 
 #[test]

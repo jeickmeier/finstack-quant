@@ -174,30 +174,46 @@ fn dv01_per_curve_breakdown() {
         .copied()
         .expect("reference-forward bucketed DV01 must be present");
 
-    let computed_total = dv01_discount + dv01_primary_fwd + dv01_reference_fwd;
+    // QuantLib US settlement and SOFR index dates. Two-year USD 10m
+    // exchange of quarterly ACT/360 coupons, log-linear projection
+    // factors with 3M and 1M tenor and ±1 bp continuous rate shocks.
+    // Total DV01 combines the three separate curve sensitivities.
     assert!(
-        (dv01_total - computed_total).abs() < 1e-6,
-        "Total DV01 should equal sum of curve sensitivities: {} vs {}",
-        dv01_total,
-        computed_total
+        (dv01_discount - (-2.484_562_722_180_271_5)).abs() < 1e-6,
+        "{dv01_discount}"
     );
-
-    assert!(dv01_discount.is_finite());
-    assert!(dv01_primary_fwd.is_finite());
-    assert!(dv01_reference_fwd.is_finite());
+    assert!(
+        (dv01_primary_fwd - 1_965.654_256_723_239).abs() < 1e-6,
+        "{dv01_primary_fwd}"
+    );
+    assert!(
+        (dv01_reference_fwd - (-1_958.350_588_472_472_7)).abs() < 1e-6,
+        "{dv01_reference_fwd}"
+    );
+    assert!(
+        (dv01_total - 4.819_105_528_586_078).abs() < 1e-6,
+        "{dv01_total}"
+    );
+    // Conservation on the production outputs themselves.
+    let curve_sum = dv01_discount + dv01_primary_fwd + dv01_reference_fwd;
+    assert!(
+        (dv01_total - curve_sum).abs() < 1e-6,
+        "Total DV01 should equal sum of curve sensitivities: {dv01_total} vs {curve_sum}"
+    );
 }
 
 #[test]
 fn dv01_scales_with_notional() {
     let ctx = market();
     let as_of = d(2025, 1, 2);
-    let notionals = vec![1_000_000.0, 5_000_000.0, 10_000_000.0];
-    let mut dv01s = Vec::new();
-
-    for notional in &notionals {
+    for (notional, expected_usd) in [
+        (1_000_000.0, 99.275_391_435_920_03),
+        (5_000_000.0, 496.376_957_179_600_15),
+        (10_000_000.0, 992.753_914_359_200_3),
+    ] {
         let swap = BasisSwap::new(
             format!("DV01-SCALE-{}", notional),
-            Money::new(*notional, USD).expect("valid money fixture"),
+            Money::new(notional, USD).expect("valid money fixture"),
             make_leg("USD-SOFR-3M", d(2025, 1, 2), d(2026, 1, 2), Decimal::ZERO),
             make_leg("USD-SOFR-1M", d(2025, 1, 2), d(2026, 1, 2), Decimal::ZERO),
         )
@@ -217,27 +233,12 @@ fn dv01_scales_with_notional() {
             .get("bucketed_dv01::USD-SOFR-3M")
             .copied()
             .expect("primary-forward bucketed DV01 must be present");
-        dv01s.push(dv01);
+        assert!((dv01 - expected_usd).abs() < 1e-6, "{notional}: {dv01}");
     }
-
-    let ratio_1_to_5 = dv01s[1] / dv01s[0];
-    let ratio_1_to_10 = dv01s[2] / dv01s[0];
-
-    // DV01 = annuity × notional × 1bp — exact linear scaling with notional
-    assert!(
-        (ratio_1_to_5 - 5.0).abs() < 1e-6,
-        "DV01 must scale exactly 5x with notional, got {}x",
-        ratio_1_to_5
-    );
-    assert!(
-        (ratio_1_to_10 - 10.0).abs() < 1e-6,
-        "DV01 must scale exactly 10x with notional, got {}x",
-        ratio_1_to_10
-    );
 }
 
 #[test]
-fn dv01_vs_numerical_bump() {
+fn primary_dv01_one_year() {
     let as_of = d(2025, 1, 2);
     let ctx_base = market();
 
@@ -264,7 +265,7 @@ fn dv01_vs_numerical_bump() {
         .expect("primary-forward bucketed DV01 must be present");
 
     assert!(
-        dv01_metric > 0.0 && dv01_metric.is_finite(),
+        (dv01_metric - 992.753_914_359_200_3).abs() < 1e-6,
         "DV01 should be positive and finite: got {}",
         dv01_metric
     );
@@ -307,7 +308,7 @@ fn annuity_positive_and_increasing() {
 }
 
 #[test]
-fn bucketed_dv01_sums_to_total() {
+fn bucketed_and_parallel_dv01_usd_per_bp() {
     let ctx = market();
     let as_of = d(2025, 1, 2);
     let swap = BasisSwap::new(
@@ -328,7 +329,17 @@ fn bucketed_dv01_sums_to_total() {
         .unwrap();
 
     let dv01_total = res.measures[MetricId::Dv01.as_str()];
-    assert!(dv01_total.is_finite(), "Total DV01 should be finite");
+    // QuantLib SOFR calendar, 2-day settlement, 3M and 1M quoted
+    // tenors on quarterly coupons. Central 1 bp continuous shifts.
+    assert!(
+        (dv01_total - 4.819_105_528_586_078).abs() < 1e-5,
+        "{dv01_total}"
+    );
+    let bucketed = res.measures["bucketed_dv01"];
+    assert!(
+        (bucketed - 4.819_105_528_586_078).abs() < 1e-4,
+        "{bucketed}"
+    );
 }
 
 #[test]
@@ -369,31 +380,15 @@ fn dv01_leg_components_reasonable() {
         .copied()
         .expect("reference-forward bucketed DV01 must be present");
 
+    // Same conventions, one-year trade. Independently bump each
+    // forward curve in isolation and leave the discount factors fixed.
     assert!(
-        dv01_primary > 0.0,
-        "Primary forward DV01 should be positive (receive floating)"
+        (dv01_primary - 992.753_914_359_200_3).abs() < 1e-5,
+        "{dv01_primary}"
     );
     assert!(
-        dv01_reference < 0.0,
-        "Reference forward DV01 should be negative (pay floating)"
-    );
-    assert!(dv01_primary.is_finite(), "Primary DV01 should be finite");
-    assert!(
-        dv01_reference.is_finite(),
-        "Reference DV01 should be finite"
-    );
-
-    let dv01_ratio_primary = dv01_primary / notional;
-    let dv01_ratio_reference = dv01_reference.abs() / notional;
-    assert!(
-        dv01_ratio_primary > 1e-6 && dv01_ratio_primary < 0.01,
-        "Primary DV01 ratio to notional should be reasonable: {}",
-        dv01_ratio_primary
-    );
-    assert!(
-        dv01_ratio_reference > 1e-6 && dv01_ratio_reference < 0.01,
-        "Reference DV01 ratio to notional should be reasonable: {}",
-        dv01_ratio_reference
+        (dv01_reference - (-989.161_843_450_929_2)).abs() < 1e-5,
+        "{dv01_reference}"
     );
 }
 
@@ -401,44 +396,24 @@ fn dv01_leg_components_reasonable() {
 fn sensitivity_to_spread() {
     let ctx = market();
     let as_of = d(2025, 1, 2);
-    let spreads = vec![Decimal::ZERO, Decimal::from(10), Decimal::from(20)];
-    let mut npvs = Vec::new();
-
-    for spread in &spreads {
+    // Independent USD PVs on the same one-year schedule, changing
+    // only the spread on the received three-month SOFR coupons.
+    for (spread, expected_usd) in [
+        (Decimal::ZERO, 11_683.823_470_615_083),
+        (Decimal::from(10), 21_695.909_290_354_582),
+        (Decimal::from(20), 31_707.995_110_094_053),
+    ] {
         let swap = BasisSwap::new(
             format!("SPREAD-SENS-{}", spread),
             Money::new(10_000_000.0, USD).expect("valid money fixture"),
-            make_leg("USD-SOFR-3M", d(2025, 1, 2), d(2026, 1, 2), *spread),
+            make_leg("USD-SOFR-3M", d(2025, 1, 2), d(2026, 1, 2), spread),
             make_leg("USD-SOFR-1M", d(2025, 1, 2), d(2026, 1, 2), Decimal::ZERO),
         )
         .expect("valid basis swap");
 
         let npv = swap.value(&ctx, as_of).unwrap().amount();
-        npvs.push(npv);
+        assert!((npv - expected_usd).abs() < 1e-5, "{spread} bp: {npv}");
     }
-
-    assert!(
-        npvs[1] > npvs[0],
-        "NPV should increase with 10bp spread: {} vs {}",
-        npvs[1],
-        npvs[0]
-    );
-    assert!(
-        npvs[2] > npvs[1],
-        "NPV should increase with 20bp spread: {} vs {}",
-        npvs[2],
-        npvs[1]
-    );
-
-    let delta1 = npvs[1] - npvs[0];
-    let delta2 = npvs[2] - npvs[1];
-    let ratio = delta2 / delta1;
-    // NPV is linear in spread: consecutive deltas must be exactly equal
-    assert!(
-        (ratio - 1.0).abs() < 1e-6,
-        "Spread sensitivity must be exactly linear, got ratio {}",
-        ratio
-    );
 }
 
 /// Invariant test: Annuity with payment lag should differ from annuity without lag.
@@ -559,23 +534,17 @@ fn annuity_with_payment_lag_differs_from_no_lag() {
     let annuity_no_lag = res_no_lag.measures[MetricId::AnnuityPrimary.as_str()];
     let annuity_with_lag = res_with_lag.measures[MetricId::AnnuityPrimary.as_str()];
 
+    // Eight ACT/360 coupons discounted on the log-linear curve.
+    // QuantLib FederalReserve for USNY payment dates. July 3, 2026 is
+    // open for Fedwire, so the ten-day lag from July 2 ends on July 16.
     assert!(
-        annuity_with_lag < annuity_no_lag,
-        "Annuity with payment lag ({}) should be lower than without lag ({}) \
-         because later payments have lower discount factors",
-        annuity_with_lag,
-        annuity_no_lag
+        (annuity_no_lag - 1.693_485_596_434_121_6).abs() < 1e-12,
+        "{annuity_no_lag}"
     );
-
-    let diff_pct = (annuity_no_lag - annuity_with_lag) / annuity_no_lag * 100.0;
     assert!(
-        diff_pct > 0.1,
-        "Annuity difference should be meaningful (> 0.1%), got {:.4}%",
-        diff_pct
+        (annuity_with_lag - 1.682_317_186_038_537_3).abs() < 1e-12,
+        "{annuity_with_lag}"
     );
-
-    assert!(annuity_no_lag > 0.0, "Annuity should be positive");
-    assert!(annuity_with_lag > 0.0, "Annuity should be positive");
 }
 
 #[test]
@@ -600,63 +569,31 @@ fn test_bucketed_dv01_per_curve() {
         )
         .unwrap();
 
-    assert!(
-        res.measures.contains_key("bucketed_dv01"),
-        "Standard BucketedDv01 scalar should be present for BC"
-    );
-
-    let mut disc_buckets = 0;
-    let mut fwd_3m_buckets = 0;
-    let mut fwd_1m_buckets = 0;
-
-    for key in res.measures.keys() {
-        if key.as_str().starts_with("bucketed_dv01::USD-OIS::") {
-            disc_buckets += 1;
-        }
-        if key.as_str().starts_with("bucketed_dv01::USD-SOFR-3M::") {
-            fwd_3m_buckets += 1;
-        }
-        if key.as_str().starts_with("bucketed_dv01::USD-SOFR-1M::") {
-            fwd_1m_buckets += 1;
+    for curve in ["USD-OIS", "USD-SOFR-3M", "USD-SOFR-1M"] {
+        for bucket in finstack_quant_valuations_core::metrics::STANDARD_BUCKET_LABELS {
+            let key = format!("bucketed_dv01::{curve}::{bucket}");
+            assert!(res.measures[key.as_str()].is_finite(), "{key}");
         }
     }
+    // Same two-year USD 10m trade as the parallel and bucketed check.
+    let total = res.measures["bucketed_dv01"];
+    assert!((total - 4.819_105_528_586_078).abs() < 1e-4, "{total}");
 
-    assert!(
-        disc_buckets > 0,
-        "Should have discount curve bucketed DV01s under bucketed_dv01::USD-OIS::*"
-    );
-    assert!(
-        fwd_3m_buckets > 0,
-        "Should have 3M forward curve bucketed DV01s under bucketed_dv01::USD-SOFR-3M::*"
-    );
-    assert!(
-        fwd_1m_buckets > 0,
-        "Should have 1M forward curve bucketed DV01s under bucketed_dv01::USD-SOFR-1M::*"
-    );
-
-    let total_dv01 = *res.measures.get("bucketed_dv01").unwrap();
-
-    let mut sum_disc = 0.0;
-    let mut sum_fwd_3m = 0.0;
-    let mut sum_fwd_1m = 0.0;
-
-    for (key, val) in &res.measures {
-        if key.as_str().starts_with("bucketed_dv01::USD-OIS::") {
-            sum_disc += val;
+    // Conservation: the scalar is the sum of every per-curve bucket.
+    let mut sum_all = 0.0;
+    for curve in ["USD-OIS", "USD-SOFR-3M", "USD-SOFR-1M"] {
+        let prefix = format!("bucketed_dv01::{curve}::");
+        let mut buckets = 0;
+        for (key, value) in &res.measures {
+            if key.as_str().starts_with(&prefix) {
+                buckets += 1;
+                sum_all += value;
+            }
         }
-        if key.as_str().starts_with("bucketed_dv01::USD-SOFR-3M::") {
-            sum_fwd_3m += val;
-        }
-        if key.as_str().starts_with("bucketed_dv01::USD-SOFR-1M::") {
-            sum_fwd_1m += val;
-        }
+        assert!(buckets > 0, "no buckets under {prefix}*");
     }
-
-    let sum_all = sum_disc + sum_fwd_3m + sum_fwd_1m;
     assert!(
-        (total_dv01 - sum_all).abs() < 1.0,
-        "Total DV01 ({}) should equal sum of per-curve DV01s ({})",
-        total_dv01,
-        sum_all
+        (total - sum_all).abs() < 1.0,
+        "Total DV01 ({total}) should equal sum of per-curve DV01s ({sum_all})"
     );
 }

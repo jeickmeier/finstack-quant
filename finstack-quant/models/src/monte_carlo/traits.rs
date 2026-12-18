@@ -22,49 +22,22 @@
 //!
 //! ```rust
 //! use finstack_quant_core::currency::Currency;
-//! use finstack_quant_core::money::Money;
-//! use finstack_quant_models::monte_carlo::traits::{
-//!     state_keys, PathState, Payoff, StochasticProcess,
-//! };
+//! use finstack_quant_models::monte_carlo::payoff::vanilla::European;
+//! use finstack_quant_models::monte_carlo::process::gbm::{GbmParams, GbmProcess};
+//! use finstack_quant_models::monte_carlo::traits::{PathState, Payoff, StochasticProcess};
+//! use finstack_quant_models::types::OptionType;
 //!
-//! struct SpotOnlyProcess;
+//! let process = GbmProcess::new(GbmParams::new(0.03, 0.01, 0.2)?);
+//! let mut node = PathState::new(1, 1.0);
+//! process.populate_path_state(&[110.0], &mut node);
+//! assert_eq!(node.spot(), Some(110.0));
 //!
-//! impl StochasticProcess for SpotOnlyProcess {
-//!     fn dim(&self) -> usize { 1 }
-//!
-//!     fn drift(&self, _t: f64, _x: &[f64], out: &mut [f64]) {
-//!         out[0] = 0.0;
-//!     }
-//!
-//!     fn diffusion(&self, _t: f64, _x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
-//!         out[0] = 0.0;
-//!         Ok(())
-//!     }
-//!
-//!     fn populate_path_state(&self, x: &[f64], state: &mut PathState) {
-//!         state.set(state_keys::SPOT, x[0]);
-//!     }
-//! }
-//!
-//! #[derive(Clone, Default)]
-//! struct IntrinsicValuePayoff {
-//!     terminal_spot: f64,
-//! }
-//!
-//! impl Payoff for IntrinsicValuePayoff {
-//!     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
-//!         self.terminal_spot = state.spot().unwrap_or(0.0);
-//!         Ok(())
-//!     }
-//!
-//!     fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-//!         Money::new((self.terminal_spot - 100.0).max(0.0), currency)
-//!     }
-//!
-//!     fn reset(&mut self) {
-//!         self.terminal_spot = 0.0;
-//!     }
-//! }
+//! let mut call = European::new(OptionType::Call, 100.0, 1.0, 1);
+//! call.on_event(&mut node)?;
+//! assert_eq!(call.value(Currency::USD)?.amount(), 10.0);
+//! call.reset();
+//! assert!(call.value(Currency::USD).is_err());
+//! # Ok::<(), finstack_quant_core::Error>(())
 //! ```
 
 use super::paths::ProcessParams;
@@ -816,49 +789,20 @@ pub trait Discretization<P: StochasticProcess + ?Sized>: Send + Sync {
 ///
 /// ```rust
 /// use finstack_quant_core::currency::Currency;
-/// use finstack_quant_core::money::Money;
+/// use finstack_quant_models::monte_carlo::payoff::vanilla::European;
 /// use finstack_quant_models::monte_carlo::traits::{state_keys, PathState, Payoff};
+/// use finstack_quant_models::types::OptionType;
 ///
-/// #[derive(Clone)]
-/// struct TerminalCall {
-///     strike: f64,
-///     terminal_spot: f64,
-/// }
-///
-/// impl TerminalCall {
-///     fn new(strike: f64) -> Self {
-///         Self {
-///             strike,
-///             terminal_spot: 0.0,
-///         }
-///     }
-/// }
-///
-/// impl Payoff for TerminalCall {
-///     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
-///         if let Some(spot) = state.get(state_keys::SPOT) {
-///             self.terminal_spot = spot;
-///         }
-///         Ok(())
-///     }
-///
-///     fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-///         Money::new((self.terminal_spot - self.strike).max(0.0), currency)
-///     }
-///
-///     fn reset(&mut self) {
-///         self.terminal_spot = 0.0;
-///     }
-/// }
-///
-/// let mut payoff = TerminalCall::new(100.0);
+/// let mut payoff = European::new(OptionType::Call, 100.0, 1.0, 1);
 /// let mut state = PathState::new(1, 1.0);
 /// state.set(state_keys::SPOT, 112.0);
+/// payoff.on_event(&mut state).expect("valid payoff state");
+/// assert_eq!(payoff.value(Currency::USD).expect("valid payoff").amount(), 12.0);
 ///
 /// payoff.reset();
-/// payoff.on_event(&mut state).expect("valid payoff state");
-///
-/// assert_eq!(payoff.value(Currency::USD).expect("valid payoff").amount(), 12.0);
+/// let mut missing = PathState::new(1, 1.0);
+/// assert!(payoff.on_event(&mut missing).is_err());
+/// assert!(payoff.value(Currency::USD).is_err());
 /// ```
 pub trait Payoff: Send + Sync + Clone {
     /// Whether GBM likelihood-ratio delta and vega need no explicit payoff derivative.

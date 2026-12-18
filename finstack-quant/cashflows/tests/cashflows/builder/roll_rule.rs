@@ -101,15 +101,6 @@ fn fixed_schedule(
     builder.build(None).expect("coupon schedule")
 }
 
-fn coupon_total(schedule: &CashFlowSchedule) -> f64 {
-    schedule
-        .get_flows()
-        .iter()
-        .filter(|flow| matches!(flow.get_kind(), CFKind::Fixed | CFKind::Stub))
-        .map(|flow| flow.get_amount().amount())
-        .sum()
-}
-
 #[test]
 fn imm_coupons_accrue_through_off_grid_maturity() {
     // A back-stub IMM leg starts on the IMM lattice; its maturity may be
@@ -118,19 +109,38 @@ fn imm_coupons_accrue_through_off_grid_maturity() {
     params.roll_rule = RollRule::Imm;
     params.stub = StubKind::ShortBack;
     params.business_day_convention = BusinessDayConvention::Unadjusted;
-    for (start, end) in [
-        (d(2025, 3, 19), d(2025, 12, 31)),
-        // A coupon horizon need not contain another futures roll at all.
-        (d(2025, 9, 17), d(2025, 11, 1)),
+    // IMM dates bound three 91-day ACT/360 quarters and a 14-day stub.
+    // A second horizon contains only the 45-day stub. Both are USD 1m at
+    // 5%, with 1e-8 USD for year fraction rounding.
+    for (start, end, expected) in [
+        (
+            d(2025, 3, 19),
+            d(2025, 12, 31),
+            vec![
+                (d(2025, 6, 18), CFKind::Fixed, 12638.888888888889),
+                (d(2025, 9, 17), CFKind::Fixed, 12638.888888888889),
+                (d(2025, 12, 17), CFKind::Fixed, 12638.888888888889),
+                (d(2025, 12, 31), CFKind::Stub, 1944.4444444444443),
+            ],
+        ),
+        (
+            d(2025, 9, 17),
+            d(2025, 11, 1),
+            vec![(d(2025, 11, 1), CFKind::Stub, 6250.0)],
+        ),
     ] {
         let schedule = fixed_schedule(start, end, params.clone(), None);
-        let expected = 1_000_000.0 * 0.05 * (end - start).whole_days() as f64 / 360.0;
-        assert!((coupon_total(&schedule) - expected).abs() < 1e-8);
         let coupons: Vec<_> = schedule
             .get_flows()
             .iter()
             .filter(|flow| matches!(flow.get_kind(), CFKind::Fixed | CFKind::Stub))
             .collect();
+        assert_eq!(coupons.len(), expected.len());
+        for (coupon, (payment, kind, cash)) in coupons.iter().zip(expected) {
+            assert_eq!(coupon.get_date(), payment);
+            assert_eq!(coupon.get_kind(), kind);
+            assert!((coupon.get_amount().amount() - cash).abs() < 1e-8);
+        }
         assert_eq!(
             coupons
                 .last()
@@ -141,13 +151,6 @@ fn imm_coupons_accrue_through_off_grid_maturity() {
                 .get_end(),
             end
         );
-        if coupons.len() > 2 {
-            assert!(
-                coupons[1..coupons.len() - 1]
-                    .iter()
-                    .all(|flow| flow.get_kind() == CFKind::Fixed)
-            );
-        }
     }
 }
 

@@ -1,0 +1,200 @@
+{
+  "12 rows, 3 knots, lambda 1": {
+    "eigenvalue": 0.6562825207816523,
+    "low": 0.874265117405927,
+    "high": 0.8958862275713582,
+    "converged": true
+  },
+  "40 rows, 4 knots, no penalty": {
+    "eigenvalue": 0.7676138297390803,
+    "low": 0.942330427274345,
+    "high": 0.9531278673175682,
+    "converged": true
+  },
+  "40 rows, 4 knots, lambda 0.5": {
+    "eigenvalue": 0.7801634416935442,
+    "low": 0.9462932650924262,
+    "high": 0.954596808266091,
+    "converged": true
+  },
+  "40 rows of weight 1e6, 4 knots, lambda 5e5": {
+    "eigenvalue": 0.7801634416935443,
+    "low": 0.9462932650924261,
+    "high": 0.9545968082660908,
+    "converged": true
+  },
+  "40 rows, weights over six decades, 4 knots, lambda 0.5": {
+    "eigenvalue": 0.010646755902853912,
+    "low": 0.01803166823598582,
+    "high": 0.0227171096941536,
+    "converged": true
+  },
+  "200 rows, 8 knots, no penalty": {
+    "eigenvalue": 0.7537583954305168,
+    "low": 0.9292320093961134,
+    "high": 0.9326620433420356,
+    "converged": true
+  },
+  "200 rows, 8 knots, lambda 1": {
+    "eigenvalue": 0.3052028125437283,
+    "low": 0.48304813438253624,
+    "high": 0.5277979646924429,
+    "converged": true
+  },
+  "400 rows, 24 knots, no penalty": {
+    "eigenvalue": 0.10612527919868164,
+    "low": 0.19014335300492127,
+    "high": 0.20116886408670445,
+    "converged": true
+  },
+  "400 rows, 24 knots, lambda 1": {
+    "eigenvalue": 0.01683485478445295,
+    "low": 0.06486000397063832,
+    "high": 0.06703201820611163,
+    "converged": true
+  },
+  "6 rows, 8 knots, lambda 0.1": {
+    "eigenvalue": 0.02941511673069055,
+    "low": 0.057493004567718,
+    "high": 0.059693015828004646,
+    "converged": true
+  },
+  "10 rows, 24 knots, lambda 0.1": {
+    "eigenvalue": 0.00396361298125496,
+    "low": 0.011650938537071222,
+    "high": 0.01638641276487502,
+    "converged": true
+  },
+  "3 levels, ridge 0.5": {
+    "eigenvalue": 0.44905013121058956,
+    "low": 0.7048313557195182,
+    "high": 0.7147315018218575,
+    "converged": true
+  },
+  "3 levels, no ridge": {
+    "eigenvalue": 0.4467097968310367,
+    "low": 0.7025728487380082,
+    "high": 0.7129645090536916,
+    "converged": true
+  },
+  "12 levels, no ridge": {
+    "eigenvalue": 0.4646726418543484,
+    "low": 0.5392222307677087,
+    "high": 0.5412621159012996,
+    "converged": true
+  },
+  "12 levels in two terms, ridge 0.5": {
+    "eigenvalue": 0.023809523809523482,
+    "low": 0.05069759465728115,
+    "high": 0.05069759465734228,
+    "converged": true
+  },
+  "40 rows, 4 knots, lambda 1e4": {
+    "eigenvalue": 0.002372903437069141,
+    "low": 0.0038464926612238335,
+    "high": 0.007139715342865878,
+    "converged": true
+  },
+  "40 rows, 4 knots, lambda 1e6": {
+    "eigenvalue": 2.3788390526912766e-05,
+    "low": 3.8577829805372826e-05,
+    "high": 7.207023768519278e-05,
+    "converged": true
+  },
+  "40 rows, 4 knots, lambda 1e8": {
+    "eigenvalue": 2.3788985729025662e-07,
+    "low": 3.8578959210153343e-07,
+    "high": 7.207705801860196e-07,
+    "converged": true
+  },
+  "40 rows, 4 knots, lambda 1e10": {
+    "eigenvalue": 2.3788986502824434e-09,
+    "low": 3.857867255088526e-09,
+    "high": 7.207742243399571e-09,
+    "converged": true
+  },
+  "40 rows, 4 knots, lambda 1e12": {
+    "eigenvalue": 2.3788961221942915e-11,
+    "low": 3.8548660969408193e-11,
+    "high": 7.210673282112517e-11,
+    "converged": false
+  },
+  "40 rows, 4 knots, lambda 1e14": {
+    "eigenvalue": 2.3777141288136754e-13,
+    "low": 3.557610746996031e-13,
+    "high": 7.508554573652947e-13,
+    "converged": false
+  },
+  "two x values 1e-3 apart, lambda 1": {
+    "eigenvalue": 1.7499207550021946e-06,
+    "low": 3.4988232556243586e-06,
+    "high": 3.5008666346721885e-06,
+    "converged": true
+  },
+  "two x values 1e-5 apart, lambda 1": {
+    "eigenvalue": 1.7499960653784683e-10,
+    "low": 3.4996900244986524e-10,
+    "high": 3.500310441330592e-10,
+    "converged": true
+  },
+  "two x values 1e-7 apart, lambda 1": {
+    "eigenvalue": 1.6876134273122595e-14,
+    "low": 4.833026885287515e-15,
+    "high": 6.486100297322991e-14,
+    "converged": false
+  },
+  "two x values 1e-9 apart, lambda 1": {
+    "eigenvalue": -1.325491274653958e-16,
+    "low": -3.000350000051581e-14,
+    "high": 3e-14,
+    "converged": false
+  },
+  "rows left of knot 2 of 4, lambda 1e-6": {
+    "eigenvalue": 6.757603192391986e-06,
+    "low": 1.3514398591489177e-05,
+    "high": 1.3515578336470063e-05,
+    "converged": true
+  },
+  "rows left of knot 2 of 4, lambda 1e-9": {
+    "eigenvalue": 6.758029688434406e-09,
+    "low": 1.3516028522400343e-08,
+    "high": 1.3516089739627085e-08,
+    "converged": true
+  },
+  "rows left of knot 2 of 4, lambda 1e-12": {
+    "eigenvalue": 6.7580079713395374e-12,
+    "low": 1.348582734621104e-11,
+    "high": 1.3545855101786656e-11,
+    "converged": false
+  },
+  "20 distinct x, 24 knots, lambda 1e-5": {
+    "eigenvalue": 0.007446958896238435,
+    "low": 0.01822273323177427,
+    "high": 0.022198273667367138,
+    "converged": true
+  },
+  "20 distinct x, 24 knots, lambda 1e-8": {
+    "eigenvalue": 7.480093929507764e-06,
+    "low": 1.8442234395863153e-05,
+    "high": 2.263930625954587e-05,
+    "converged": true
+  },
+  "20 distinct x, 24 knots, lambda 1e-11": {
+    "eigenvalue": 7.480127641949753e-09,
+    "low": 1.8442426288510133e-08,
+    "high": 2.263978649666886e-08,
+    "converged": true
+  },
+  "20 distinct x, 24 knots, lambda 1e-13": {
+    "eigenvalue": 7.480143595121606e-11,
+    "low": 1.8439510286605542e-10,
+    "high": 2.2642872584796779e-10,
+    "converged": true
+  },
+  "20 distinct x, 24 knots, lambda 1e-15": {
+    "eigenvalue": 7.482422072208561e-13,
+    "low": 1.8146363543882072e-12,
+    "high": 2.2949106919990587e-12,
+    "converged": false
+  }
+}

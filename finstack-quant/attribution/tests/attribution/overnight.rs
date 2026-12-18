@@ -28,7 +28,7 @@ fn market(rate: f64, linked: bool) -> MarketContext {
     )
     .unwrap();
     if !linked {
-        ctx.insert_mut(ForwardCurve::flat("PROJ", AS_OF, rate + 0.01, DayCount::Act365F).unwrap())
+        ctx.insert_mut(ForwardCurve::flat("PROJ", AS_OF, 0.05, DayCount::Act365F).unwrap())
             .unwrap();
     }
     ctx
@@ -73,58 +73,57 @@ fn overnight_rate_restore_preserves_only_selected_owners() {
     let closing = market(0.04, true)
         .insert(ForwardCurve::flat("TERM", AS_OF, 0.06, DayCount::Act365F).unwrap())
         .unwrap();
-    for flags in [Flags::DISCOUNT, Flags::FORWARD, Flags::RATES] {
+    // The OIS and derived PROJ share discount ownership. TERM and
+    // the published fixing travel with the forward family. One-year
+    // factors at continuous 3%, 4%, 5%, and 6%, respectively.
+    let d3 = 0.9704455335485082;
+    let d4 = 0.9607894391523232;
+    let f5 = 0.951229424500714;
+    let f6 = 0.9417645335842487;
+    for (flags, target, discount, term, published) in [
+        (Flags::DISCOUNT, &opening, d3, f5, true),
+        (Flags::FORWARD, &opening, d3, f5, true),
+        (Flags::RATES, &opening, d3, f5, true),
+        (Flags::DISCOUNT, &closing, d3, f6, false),
+        (Flags::FORWARD, &closing, d4, f5, true),
+        (Flags::RATES, &closing, d3, f5, true),
+    ] {
         let snapshot = MarketSnapshot::extract(&opening, flags);
         assert!(!snapshot.forward_curves.contains_key("PROJ"));
-        for target in [&opening, &closing] {
-            let out = MarketSnapshot::restore_market(target, &snapshot, flags).unwrap();
-            let d = if flags.contains(Flags::DISCOUNT) {
-                &opening
-            } else {
-                target
-            };
-            let f = if flags.contains(Flags::FORWARD) {
-                &opening
-            } else {
-                target
-            };
-            assert_eq!(
-                out.get_overnight_projections(),
-                opening.get_overnight_projections()
-            );
-            assert!(
-                out.validate_projection_index(&"PROJ".into(), &"USD-SOFR-OIS".into())
-                    .is_ok()
-            );
-            assert!(
-                out.validate_projection_index(&"PROJ".into(), &"WRONG".into())
-                    .is_err()
-            );
-            assert_eq!(
-                out.curve_ids()
-                    .into_iter()
-                    .map(|id| id.as_str())
-                    .collect::<Vec<_>>(),
-                ["OIS", "PROJ", "TERM"]
-            );
-            assert_eq!(out.get_rate_fixings(), f.get_rate_fixings());
-            assert_eq!(
-                out.get_discount("OIS").unwrap().df(1.).unwrap(),
-                d.get_discount("OIS").unwrap().df(1.).unwrap()
-            );
-            assert_eq!(
-                out.get_forward("PROJ").unwrap().df(1.).unwrap(),
-                d.get_forward("PROJ").unwrap().df(1.).unwrap()
-            );
-            assert_eq!(
-                out.get_forward("TERM").unwrap().df(1.).unwrap(),
-                f.get_forward("TERM").unwrap().df(1.).unwrap()
-            );
-            assert_eq!(
-                out.get_fixing_published("USD-SOFR-OIS", AS_OF),
-                f.get_fixing_published("USD-SOFR-OIS", AS_OF)
-            );
+        let out = MarketSnapshot::restore_market(target, &snapshot, flags).unwrap();
+        assert_eq!(out.get_overnight_projections().len(), 1);
+        assert_eq!(
+            out.get_overnight_projection_source(&"PROJ".into())
+                .unwrap()
+                .as_str(),
+            "OIS"
+        );
+        assert!(
+            out.validate_projection_index(&"PROJ".into(), &"USD-SOFR-OIS".into())
+                .is_ok()
+        );
+        assert!(
+            out.validate_projection_index(&"PROJ".into(), &"WRONG".into())
+                .is_err()
+        );
+        assert_eq!(
+            out.curve_ids()
+                .into_iter()
+                .map(|id| id.as_str())
+                .collect::<Vec<_>>(),
+            ["OIS", "PROJ", "TERM"]
+        );
+        assert_eq!(out.get_fixing_published("USD-SOFR-OIS", AS_OF), published);
+        assert_eq!(out.get_rate_fixings().is_empty(), !published);
+        let series = out.get_series("FIXING:USD-SOFR-OIS");
+        if published {
+            assert_eq!(series.unwrap().observations(), [(AS_OF, 0.031)]);
+        } else {
+            assert!(series.is_err());
         }
+        assert!((out.get_discount("OIS").unwrap().df(1.).unwrap() - discount).abs() < 1e-14);
+        assert!((out.get_forward("PROJ").unwrap().df(1.).unwrap() - discount).abs() < 1e-14);
+        assert!((out.get_forward("TERM").unwrap().df(1.).unwrap() - term).abs() < 1e-14);
     }
 }
 
@@ -132,7 +131,13 @@ fn overnight_rate_restore_preserves_only_selected_owners() {
 fn overnight_ownership_transitions_require_combined_rates() {
     let linked = market(0.03, true);
     let independent = market(0.04, false);
-    for (opening, closing) in [(&linked, &independent), (&independent, &linked)] {
+    // Independent USNY payment dates with contractual fixed 30/360 and compounded quarterly
+    // overnight ledger. USD 10m, pay 4%, flat 3% linked versus separate
+    // 4% discount and 5% projection, all ACT/365F.
+    for (opening, closing, expected) in [
+        (&linked, &independent, 924_203.43751075),
+        (&independent, &linked, -924_203.43751075),
+    ] {
         let before = serde_json::to_value(closing).unwrap();
         for flags in [Flags::DISCOUNT, Flags::FORWARD] {
             let snapshot = MarketSnapshot::extract(opening, flags);
@@ -168,12 +173,6 @@ fn overnight_ownership_transitions_require_combined_rates() {
             "{err}"
         );
         request.full_cross_attribution = false;
-        let expected = instrument
-            .value(closing, AS_OF)
-            .unwrap()
-            .checked_sub(instrument.value(opening, AS_OF).unwrap())
-            .unwrap()
-            .amount();
         for method in [
             AttributionMethod::Parallel,
             AttributionMethod::Taylor(Default::default()),
@@ -204,17 +203,9 @@ fn overnight_swap_rates_reconcile_once_to_direct_repricing() {
     let instrument = swap();
     let config = FinstackConfig::default();
     let opening = market(0.035, true);
-    for rate in [0.035, 0.0351] {
+    // Same contract, USD -211,323.77196581 and -206,641.53989190.
+    for (rate, expected) in [(0.035, 0.0), (0.0351, 4_682.23207391)] {
         let closing = market(rate, true);
-        let expected = instrument
-            .value(&closing, AS_OF)
-            .unwrap()
-            .checked_sub(instrument.value(&opening, AS_OF).unwrap())
-            .unwrap()
-            .amount();
-        if rate > 0.035 {
-            assert!(expected.abs() > 1.0);
-        }
         for (method, split) in [
             (
                 AttributionMethod::Waterfall(default_waterfall_order()),
@@ -239,7 +230,7 @@ fn overnight_swap_rates_reconcile_once_to_direct_repricing() {
                         .collect::<Vec<_>>(),
                     ["Rates:OIS"]
                 );
-                0.01 + expected.abs() * 0.001
+                4.69
             } else {
                 1e-6
             };

@@ -1,31 +1,18 @@
 //! Calibration of `control.min_pivot`.
 //!
-//! Synthetic cohorts are solved at the threshold the examples use, and each
-//! is measured without reference to the pivot the fit reports:
-//!
-//! - a cohort is **singular** by construction when some direction has
-//!   neither data nor penalty, so the penalized matrix is singular in exact
-//!   arithmetic;
-//! - every other cohort is measured by the smallest eigenvalue of its
-//!   penalized matrix, scaled to a unit diagonal. The test builds that
-//!   matrix itself, from its own basis, and takes the eigenvalues with a
-//!   general-purpose routine.
-//!
-//! The identifiability record under `docs/decisions/financial/curve-fit/`
-//! lists every case; these tests hold what that record states.
+//! Independent NumPy eigenvalues and pivot envelopes from the normalized
+//! penalized matrix, with SciPy natural splines and exact Gauss integration.
+//! Every scaled diagonal is initially one. The envelope includes every first
+//! pivot tie break plus a binary64 rounding allowance, respecting decision 05.
+//! Singular designs are known by construction and have a zero target.
 
-use finstack_quant_curve_fit::{Outcome, fit};
-use nalgebra::DMatrix;
+use finstack_quant_curve_fit::{IdentifiabilityCheck, Outcome, fit};
 use serde_json::json;
 
 use crate::common::{floats, pooled, spec, spread, strings, table};
 
 /// The threshold of the examples, in units of the scaled matrix.
 const THRESHOLD: f64 = 1e-10;
-/// The reported pivot is at least the smallest eigenvalue, and exceeds it by
-/// less than this factor.
-const PIVOT_TO_EIGENVALUE: f64 = 100.0;
-
 /// One synthetic cohort: a spline over `x`, with `terms` categorical terms
 /// that all read one label column of `levels` levels.
 struct Cohort {
@@ -43,13 +30,10 @@ struct Cohort {
 
 /// What the fit reports of one [`Cohort`], beside the independent measure.
 struct Measured {
-    /// Smallest eigenvalue of the scaled penalized matrix, from the test's
-    /// own construction.
-    eigenvalue: f64,
     /// The pivot the fit reports, negative when the factorization met a
     /// negative diagonal.
     pivot: f64,
-    converged: bool,
+    outcome: Outcome,
 }
 
 impl Cohort {
@@ -85,8 +69,12 @@ impl Cohort {
     /// column with no ridge leave their difference free.
     fn categorical(mut self, levels: usize, terms: usize, ridge: f64) -> Self {
         (self.levels, self.terms, self.ridge) = (levels, terms, ridge);
-        self.singular = terms > 1 && ridge <= 0.0;
         self
+    }
+
+    fn duplicate_terms(mut self, levels: usize) -> Self {
+        self.singular = true;
+        self.categorical(levels, 2, 0.)
     }
 
     fn level(&self, row: usize) -> usize {
@@ -126,176 +114,12 @@ impl Cohort {
         let model = fit(&spec(value), &data).expect("a fit never fails for a thin cohort");
         let cohort = &model.get_diagnostics().cohorts[0];
         Measured {
-            eigenvalue: self
-                .scaled_matrix()
-                .symmetric_eigenvalues()
-                .iter()
-                .copied()
-                .fold(f64::INFINITY, f64::min),
             pivot: cohort.min_pivot.expect("every case reaches a solve"),
-            converged: cohort.outcome == Outcome::Converged {},
+            outcome: cohort.outcome,
         }
-    }
-
-    fn width(&self) -> usize {
-        self.knots.len() + self.terms * self.levels.saturating_sub(1)
-    }
-
-    /// The penalized matrix `H'WH + lambda K + ridge Z'Z`, scaled to a unit
-    /// diagonal, built without the crate.
-    fn scaled_matrix(&self) -> DMatrix<f64> {
-        let knots = self.knots.len();
-        let free = self.levels.saturating_sub(1);
-        let width = self.width();
-        let basis = Basis::new(&self.knots);
-        let coding = self.coding();
-        let mut design = DMatrix::zeros(self.x.len(), width);
-        for (row, x) in self.x.iter().enumerate() {
-            for (column, entry) in basis.row(*x).into_iter().enumerate() {
-                design[(row, column)] = entry;
-            }
-            for term in 0..self.terms {
-                for column in 0..free {
-                    design[(row, knots + term * free + column)] = coding[(self.level(row), column)];
-                }
-            }
-        }
-        let weights = DMatrix::from_diagonal(&nalgebra::DVector::from_column_slice(&self.weights));
-        let mut matrix = design.transpose() * weights * &design;
-        let curvature = basis.penalty();
-        let ridge = coding.transpose() * &coding;
-        for row in 0..knots {
-            for column in 0..knots {
-                matrix[(row, column)] += self.lambda * curvature[(row, column)];
-            }
-        }
-        for term in 0..self.terms {
-            let offset = knots + term * free;
-            for row in 0..free {
-                for column in 0..free {
-                    matrix[(offset + row, offset + column)] += self.ridge * ridge[(row, column)];
-                }
-            }
-        }
-        // A coefficient with neither data nor penalty has a zero diagonal:
-        // its row stays zero, and so does an eigenvalue.
-        let scale: Vec<f64> = (0..width)
-            .map(|index| {
-                let diagonal: f64 = matrix[(index, index)];
-                if diagonal > 0.0 {
-                    1.0 / diagonal.sqrt()
-                } else {
-                    1.0
-                }
-            })
-            .collect();
-        DMatrix::from_fn(width, width, |row, column| {
-            scale[row] * scale[column] * matrix[(row, column)]
-        })
-    }
-
-    /// Sum-to-zero coding with level zero dependent: effects are `Z beta`,
-    /// and the weighted shares times the effects sum to zero.
-    fn coding(&self) -> DMatrix<f64> {
-        let free = self.levels.saturating_sub(1);
-        let mut share = vec![0.0; self.levels];
-        for (row, weight) in self.weights.iter().enumerate() {
-            if self.levels > 0 {
-                share[self.level(row)] += weight;
-            }
-        }
-        let mut coding = DMatrix::zeros(self.levels, free);
-        for column in 0..free {
-            coding[(column + 1, column)] = 1.0;
-            coding[(0, column)] = -share[column + 1] / share[0];
-        }
-        coding
     }
 }
 
-/// The cardinal natural-cubic basis and its curvature penalty, from the
-/// knot-value form `K = Q R^-1 Q'` of Green and Silverman (1994).
-struct Basis {
-    knots: Vec<f64>,
-    q: DMatrix<f64>,
-    /// `R^-1 Q'`: column `j` holds the interior second derivatives of the
-    /// basis function of knot `j`.
-    second: DMatrix<f64>,
-}
-
-impl Basis {
-    fn new(knots: &[f64]) -> Self {
-        let count = knots.len();
-        let gap: Vec<f64> = knots.windows(2).map(|pair| pair[1] - pair[0]).collect();
-        let mut q = DMatrix::zeros(count, count - 2);
-        let mut r = DMatrix::zeros(count - 2, count - 2);
-        for column in 0..count - 2 {
-            q[(column, column)] = 1.0 / gap[column];
-            q[(column + 1, column)] = -1.0 / gap[column] - 1.0 / gap[column + 1];
-            q[(column + 2, column)] = 1.0 / gap[column + 1];
-            r[(column, column)] = (gap[column] + gap[column + 1]) / 3.0;
-            if column + 3 < count {
-                r[(column, column + 1)] = gap[column + 1] / 6.0;
-                r[(column + 1, column)] = gap[column + 1] / 6.0;
-            }
-        }
-        let second = r
-            .cholesky()
-            .expect("R is positive definite")
-            .solve(&q.transpose());
-        Self {
-            knots: knots.to_vec(),
-            q,
-            second,
-        }
-    }
-
-    /// The curvature penalty `Q R^-1 Q'`.
-    fn penalty(&self) -> DMatrix<f64> {
-        &self.q * &self.second
-    }
-
-    /// The value of every basis function at `x`, linear beyond the end knots.
-    fn row(&self, x: f64) -> Vec<f64> {
-        let knots = &self.knots;
-        let last = knots.len() - 1;
-        (0..=last)
-            .map(|function| {
-                let value = |knot: usize| if knot == function { 1.0 } else { 0.0 };
-                let second = |knot: usize| {
-                    if knot == 0 || knot == last {
-                        0.0
-                    } else {
-                        self.second[(knot - 1, function)]
-                    }
-                };
-                if x <= knots[0] {
-                    let gap = knots[1] - knots[0];
-                    let slope = (value(1) - value(0)) / gap - gap * second(1) / 6.0;
-                    value(0) + slope * (x - knots[0])
-                } else if x >= knots[last] {
-                    let gap = knots[last] - knots[last - 1];
-                    let slope =
-                        (value(last) - value(last - 1)) / gap + gap * second(last - 1) / 6.0;
-                    value(last) + slope * (x - knots[last])
-                } else {
-                    let left = (0..last)
-                        .rev()
-                        .find(|knot| knots[*knot] <= x)
-                        .expect("x is inside");
-                    let gap = knots[left + 1] - knots[left];
-                    let (above, below) = (x - knots[left], knots[left + 1] - x);
-                    (above * value(left + 1) + below * value(left)) / gap
-                        - above * below / 6.0
-                            * ((1.0 + above / gap) * second(left + 1)
-                                + (1.0 + below / gap) * second(left))
-                }
-            })
-            .collect()
-    }
-}
-
-/// Weights spread over six decades, from `1e-3` to `1e3`.
 fn decades(count: usize) -> Vec<f64> {
     spread(count, -3.0, 3.0)
         .into_iter()
@@ -470,53 +294,62 @@ fn cohorts() -> Vec<Cohort> {
             0.5,
             spread(30, 0.5, 11.0),
         )
-        .categorical(3, 2, 0.0),
+        .duplicate_terms(3),
         Cohort::definite(
             "12 levels in two terms, no ridge",
             &four,
             0.5,
             spread(120, 0.5, 11.0),
         )
-        .categorical(12, 2, 0.0),
+        .duplicate_terms(12),
         Cohort::definite(
             "12 levels in two terms, no ridge, weights over six decades",
             &four,
             0.5,
             spread(120, 0.5, 11.0),
         )
-        .categorical(12, 2, 0.0)
+        .duplicate_terms(12)
         .weights(decades(120)),
     ]);
     cases
 }
 
 /// What the threshold must do with one measured cohort.
+#[derive(serde::Deserialize)]
+struct Reference {
+    eigenvalue: f64,
+    low: f64,
+    high: f64,
+    converged: bool,
+}
 fn check(cohort: &Cohort, measured: &Measured) {
     let label = &cohort.label;
-    let (pivot, eigenvalue) = (measured.pivot, measured.eigenvalue);
-    // The outcome is what the threshold says of the pivot.
-    assert_eq!(measured.converged, pivot >= THRESHOLD, "{label}");
+    let pivot = measured.pivot;
+    let rejected = Outcome::Unidentified {
+        check: IdentifiabilityCheck::Pivot,
+    };
     if cohort.singular {
-        // Two decades below the threshold, on either side of zero.
-        assert!(pivot.abs() <= THRESHOLD / 100.0, "{label}: pivot {pivot:e}");
-        assert!(
-            eigenvalue.abs() <= THRESHOLD / 100.0,
-            "{label}: eigenvalue {eigenvalue:e}"
-        );
-    } else if eigenvalue >= THRESHOLD / 100.0 {
-        // The pivot follows the eigenvalue, so the threshold admits every
-        // cohort whose eigenvalue is two decades above it and rejects every
-        // one whose eigenvalue is two decades below.
-        let ratio = pivot / eigenvalue;
-        assert!(
-            (1.0..PIVOT_TO_EIGENVALUE).contains(&ratio),
-            "{label}: {pivot:e} / {eigenvalue:e}"
-        );
-    } else {
-        assert!(!measured.converged, "{label}: eigenvalue {eigenvalue:e}");
+        assert_eq!(measured.outcome, rejected, "{label}");
+        assert!(pivot.abs() <= 1e-12, "{label}: {pivot}");
+        return;
     }
+    let refs: std::collections::BTreeMap<String, Reference> =
+        serde_json::from_str(include_str!("../data/checks/pivots.json")).unwrap();
+    let r = &refs[label];
+    let expected = if r.converged {
+        Outcome::Converged {}
+    } else {
+        rejected
+    };
+    assert_eq!(measured.outcome, expected, "{label}");
+    assert!(
+        (r.low..=r.high).contains(&pivot),
+        "{label}: pivot {pivot}, range {}..={}, minimum eigenvalue {}",
+        r.low,
+        r.high,
+        r.eigenvalue
+    );
 }
-
 #[test]
 fn the_reported_pivot_follows_the_smallest_eigenvalue() {
     for cohort in cohorts() {

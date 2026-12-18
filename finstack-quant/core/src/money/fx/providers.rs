@@ -33,7 +33,7 @@ use crate::dates::Date;
 ///
 /// // Reciprocal works automatically
 /// let rate_inv = provider.rate(Currency::USD, Currency::EUR, date, FxConversionPolicy::CashflowDate).expect("FX rate lookup should succeed");
-/// assert!((rate_inv - 1.0/1.1).abs() < 1e-12);
+/// assert!((rate_inv - 0.9090909090909091).abs() < 1e-12);
 /// ```
 #[derive(Default)]
 pub struct SimpleFxProvider {
@@ -151,7 +151,7 @@ impl FxProvider for SimpleFxProvider {
     ///
     /// // Reciprocal works automatically
     /// let rate_inv = provider.rate(Currency::USD, Currency::EUR, date, FxConversionPolicy::CashflowDate).expect("FX rate lookup should succeed");
-    /// assert!((rate_inv - 1.0/1.1).abs() < 1e-12);
+    /// assert!((rate_inv - 0.9090909090909091).abs() < 1e-12);
     /// ```
     fn rate(
         &self,

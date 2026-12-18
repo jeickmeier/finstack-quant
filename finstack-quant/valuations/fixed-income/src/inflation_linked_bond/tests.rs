@@ -105,7 +105,8 @@ fn protected_unknown_cpi_includes_option_time_value() {
             .is_err()
     );
     bond.floor_vol_surface_id = Some("CPI-RATIO-VOL".into());
-    for sigma in [0.0, 0.2] {
+    // Unit strike, one year, lognormal ATM ratio (QuantLib 1.43, blackFormula).
+    for (sigma, expected) in [(0.0, 1.0), (0.2, 1.079_655_674_554_058)] {
         let surface = VolSurface::builder("CPI-RATIO-VOL")
             .expiries(&[0.1, 2.0])
             .secondary_values(&[0.5, 1.5])
@@ -120,10 +121,6 @@ fn protected_unknown_cpi_includes_option_time_value() {
         let ratio = bond
             .payment_index_ratio(payment, &market, as_of, true)
             .expect("floor");
-        // ATM lognormal ratio: E[max(X,1)] = 2 Phi(sigma/2).
-        let expected = 2.0
-            * finstack_quant_core::math::special_functions::norm_cdf(sigma / 2.0)
-                .expect("valid normal variate");
         assert!((ratio - expected).abs() < 1e-12, "{ratio} vs {expected}");
     }
 }
@@ -199,20 +196,8 @@ fn breakeven_inflation_uses_consistent_annual_compounding_c8() {
     // Analytically correct breakeven using annual Fisher identity:
     //   real_annual  = (1 + 0.04/2)^2 − 1 = 1.02^2 − 1
     //   breakeven    = (1 + nominal_annual) / (1 + real_annual) − 1
-    let real_semi_annual = 0.04_f64;
-    let real_annual = (1.0 + real_semi_annual / 2.0).powi(2) - 1.0; // 4.04 %
-    let expected_breakeven = (1.0 + nominal_annual) / (1.0 + real_annual) - 1.0;
-
-    // The convention-mismatched (wrong) result for comparison.
-    let wrong_breakeven = (1.0 + nominal_annual) / (1.0 + real_semi_annual) - 1.0;
-
-    // The difference between the correct and wrong answer must be at least 3 bp —
-    // confirming this is a genuine discriminator, not a trivial check.
-    let discrimination = (wrong_breakeven - expected_breakeven).abs();
-    assert!(
-        discrimination > 3e-4,
-        "test is not discriminating: wrong={wrong_breakeven:.6}, correct={expected_breakeven:.6}, diff={discrimination:.6}"
-    );
+    let expected_breakeven = 0.038_062_283_737_024_36;
+    let wrong_breakeven = 0.038_461_538_461_538_55;
 
     let result = bond
         .breakeven_inflation(nominal_annual, as_of)
@@ -222,10 +207,7 @@ fn breakeven_inflation_uses_consistent_annual_compounding_c8() {
     let tol = 5e-5; // 0.5 bp
     assert!(
         (result - expected_breakeven).abs() < tol,
-        "breakeven mismatch: got {result:.6} ({:.4}%), expected {expected_breakeven:.6} ({:.4}%), diff = {:.2} bp",
-        result * 100.0,
-        expected_breakeven * 100.0,
-        (result - expected_breakeven).abs() * 10_000.0,
+        "breakeven mismatch: got {result:.6}, expected {expected_breakeven:.6}",
     );
 
     // Must NOT be within 0.5 bp of the convention-mismatched value.
@@ -304,8 +286,6 @@ fn icma_real_schedule_retains_long_stub_denominators() -> Result<()> {
 
 #[test]
 fn real_duration_uses_dirty_model_price_denominator() {
-    use crate::bond::pricing::quote_conversions::{YieldCompounding, price_from_ytm_timed};
-
     let issue = d(2024, Month::January, 15);
     let as_of = d(2024, Month::April, 15);
     let maturity = d(2034, Month::January, 15);
@@ -336,27 +316,12 @@ fn real_duration_uses_dirty_model_price_denominator() {
         attributes: Attributes::new(),
     };
     let duration = bond.real_duration(as_of, 1.0).expect("real duration");
-    let y0 = bond.real_yield(100.0, as_of).expect("real yield");
-    let schedule = bond.real_cashflow_schedule().expect("real schedule");
-    let flows = bond
-        .real_flow_times(&schedule, as_of)
-        .expect("real yield times");
-    let price_from_yield = |y: f64| -> Result<f64> {
-        let price = price_from_ytm_timed(&flows, bond.frequency, y, YieldCompounding::Street)?;
-        Ok(price / bond.notional.amount() * 100.0)
-    };
-    let bp = 1e-4;
-    let p_up = price_from_yield(y0 + bp).expect("price up");
-    let p_dn = price_from_yield(y0 - bp).expect("price down");
-    let p_dirty = price_from_yield(y0).expect("dirty model price");
-    let dp_dy = (p_up - p_dn) / (2.0 * bp);
-    let expected_dirty_duration = -(dp_dy / p_dirty);
-    let clean_denominator_duration = -(dp_dy / 100.0);
-
-    assert!(
-        (p_dirty - 100.0).abs() > 0.05,
-        "test must be mid-period with non-trivial accrued dirty/clean gap, dirty={p_dirty}"
-    );
+    // Independent 40-digit decimal solve at 101 dirty, using the 20
+    // semiannual 30/360 payments adjusted following, then ±1 bp Street
+    // yield differences. The 1e-10 year budget covers binary rounding.
+    assert!((real_accrued(&bond, as_of).unwrap() - 10_000.0).abs() < 1e-8);
+    let expected_dirty_duration = 7.932_909_154_240_51;
+    let clean_denominator_duration = 8.012_238_245_782_914;
     assert!(
         (duration - expected_dirty_duration).abs() < 1e-10,
         "real duration must use dirty model price denominator: got {duration}, expected {expected_dirty_duration}"
@@ -371,7 +336,10 @@ fn real_duration_uses_dirty_model_price_denominator() {
 fn act365l_real_yield_and_duration_retain_coupon_periods() {
     use crate::bond::pricing::quote_conversions::{YieldCompounding, price_from_ytm_timed};
 
-    let notional = 1_000_000.0;
+    // Independent ACT/365L tables for 1M at 2%, 3.1% Street yield.
+    // Each case gives clean percent, dirty USD and analytical modified
+    // duration in years. Only the last semiannual period uses 365 days.
+    // The 1e-7 year budget covers the 1 bp duration stencil.
     let yield_rate: f64 = 0.031;
     let fixtures = [
         (
@@ -379,14 +347,13 @@ fn act365l_real_yield_and_duration_retain_coupon_periods() {
             d(2023, Month::March, 1),
             d(2023, Month::June, 1),
             d(2025, Month::March, 1),
-            92.0 / 366.0,
+            98.149_659_127_989_28,
+            986_523.913_684_264_4,
+            1.676_836_827_893_956_7,
             vec![
-                (d(2024, Month::March, 1), 274.0 / 366.0, 20_000.0),
-                (
-                    d(2025, Month::March, 3),
-                    274.0 / 366.0 + 1.0,
-                    notional + 20_000.0,
-                ),
+                (d(2024, Month::March, 1), 0.748_633_879_781_420_8, 20_000.0),
+                (d(2025, Month::March, 3), 1.748_633_879_781_421, 20_000.0),
+                (d(2025, Month::March, 3), 1.748_633_879_781_421, 1_000_000.0),
             ],
         ),
         (
@@ -394,36 +361,45 @@ fn act365l_real_yield_and_duration_retain_coupon_periods() {
             d(2023, Month::October, 15),
             d(2023, Month::December, 15),
             d(2025, Month::April, 15),
-            61.0 / 366.0,
+            98.573_775_739_209_81,
+            989_071.090_725_431_5,
+            1.296_953_247_288_464_8,
             vec![
-                (d(2024, Month::April, 15), 122.0 / 366.0, 10_000.0),
-                (d(2024, Month::October, 15), 305.0 / 366.0, 10_000.0),
+                (d(2024, Month::April, 15), 0.333_333_333_333_333_3, 10_000.0),
+                (
+                    d(2024, Month::October, 15),
+                    0.833_333_333_333_333_4,
+                    10_000.0,
+                ),
                 (
                     d(2025, Month::April, 15),
-                    305.0 / 366.0 + 182.0 / 365.0,
-                    notional + notional * 0.02 * 182.0 / 365.0,
+                    1.331_963_470_319_634_8,
+                    9_972.602_739_726_027,
+                ),
+                (
+                    d(2025, Month::April, 15),
+                    1.331_963_470_319_634_8,
+                    1_000_000.0,
                 ),
             ],
         ),
     ];
-    for (frequency, issue, as_of, maturity, accrued_fraction, expected) in fixtures {
+    for (
+        frequency,
+        issue,
+        as_of,
+        maturity,
+        clean_price,
+        dirty_price,
+        expected_duration,
+        expected,
+    ) in fixtures
+    {
         let mut bond = sample_bond(DeflationProtection::None);
         bond.day_count = DayCount::Act365L;
         bond.frequency = frequency;
         bond.issue_date = issue;
         bond.maturity = maturity;
-        let m = if frequency == Tenor::annual() {
-            1.0
-        } else {
-            2.0
-        };
-        let base = 1.0 + yield_rate / m;
-        let dirty_price: f64 = expected
-            .iter()
-            .map(|&(_, t, amount)| amount * base.powf(-m * t))
-            .sum();
-        let accrued = notional * 0.02 * accrued_fraction;
-        let clean_price = (dirty_price - accrued) / notional * 100.0;
         bond.instrument_pricing_overrides =
             finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
                 .with_quoted_clean_price_pct(clean_price);
@@ -434,21 +410,17 @@ fn act365l_real_yield_and_duration_retain_coupon_periods() {
         let timed = bond
             .real_flow_times(&schedule, as_of)
             .expect("real yield times");
-        // Principal and final coupon share the adjusted payment date but
-        // remain on the contractual maturity clock; combine for comparison.
-        for &(payment, t, amount) in &expected {
-            let matching: Vec<_> = timed
-                .iter()
-                .filter(|&&(date, _, _)| date == payment)
-                .collect();
-            assert!(!matching.is_empty());
+        // Check each distinct payment, including the co-dated principal and coupon.
+        assert_eq!(timed.len(), expected.len());
+        for (payment, t, amount) in expected {
             assert!(
-                matching
-                    .iter()
-                    .all(|&&(_, actual_t, _)| (actual_t - t).abs() < 1e-12)
+                timed.iter().any(|&(date, actual_t, cash)| {
+                    date == payment
+                        && (actual_t - t).abs() < 1e-12
+                        && (cash.amount() - amount).abs() < 1e-7
+                }),
+                "missing {amount} on {payment} at {t} years"
             );
-            let actual_amount: f64 = matching.iter().map(|&&(_, _, cash)| cash.amount()).sum();
-            assert!((actual_amount - amount).abs() < 1e-7);
         }
         let solved = bond.real_yield(clean_price, as_of).expect("real yield");
         assert!((solved - yield_rate).abs() < 1e-11);
@@ -456,11 +428,6 @@ fn act365l_real_yield_and_duration_retain_coupon_periods() {
             .expect("real yield price");
         assert!((repriced - dirty_price).abs() < 1e-6);
         let duration = bond.real_duration(as_of, 1.0).expect("real duration");
-        let expected_duration: f64 = expected
-            .iter()
-            .map(|&(_, t, amount)| amount * t * base.powf(-m * t - 1.0))
-            .sum::<f64>()
-            / dirty_price;
         assert!((duration - expected_duration).abs() < 1e-7);
     }
 }
@@ -559,7 +526,7 @@ fn accrued_real_interest_matches_hand_calculation() {
     icma.day_count = DayCount::ActActIsma;
     icma.maturity = d(2029, Month::January, 15);
     let accrued = real_accrued(&icma, d(2024, Month::March, 1)).expect("accrued");
-    let expected = 10_000.0 * 46.0 / 182.0;
+    let expected = 2_527.472_527_472_527_4;
     assert!(
         (accrued - expected).abs() < 1e-6,
         "ICMA accrued {accrued} vs {expected}"
@@ -609,7 +576,7 @@ fn hybrid_ref_cpi_resolves_published_and_projected_anchors_independently() {
         .day_count(DayCount::Act365F)
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Flat)
-        .knots([(0.0, 110.0), (31.0 / 365.0, 120.0)])
+        .knots([(0.0, 110.0), (0.084_931_506_849_315_07, 120.0)]) // Apr 1 on ACT/365F
         .build()
         .expect("projected CPI");
     let market = MarketContext::new()
@@ -620,7 +587,8 @@ fn hybrid_ref_cpi_resolves_published_and_projected_anchors_independently() {
     let ratio = bond
         .index_ratio_from_market(d(2025, Month::June, 15), &market)
         .expect("hybrid RefCPI");
-    let expected = (110.0 + (14.0 / 30.0) * (120.0 - 110.0)) / bond.base_cpi;
+    // Base CPI 100, 14/30 weight on April's projected 120, March fixed at 110.
+    let expected = 1.146_666_666_666_666_7;
     assert!((ratio - expected).abs() < 1e-12);
 }
 
@@ -744,7 +712,7 @@ fn uk_step_lag_reads_first_of_month_from_curve_and_hybrid() {
         .day_count(DayCount::Act365F)
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Flat)
-        .knots([(0.0, 100.0), (31.0 / 365.0, 110.0)])
+        .knots([(0.0, 100.0), (0.084_931_506_849_315_07, 110.0)]) // Nov 1 on ACT/365F
         .build()
         .expect("curve");
     let date = d(2025, Month::June, 15);
@@ -860,7 +828,7 @@ fn uk_gilt_standard_lags_pass_validation() {
         .expect("3-month UK gilt lag is valid");
 }
 #[test]
-fn protected_cpi_ratio_matches_independent_stochastic_density_grid() {
+fn protected_cpi_ratio_matches_independent_lognormal_grid() {
     use finstack_quant_core::market_data::surfaces::VolSurface;
     use time::macros::date;
     let as_of = date!(2025 - 01 - 01);
@@ -870,75 +838,56 @@ fn protected_cpi_ratio_matches_independent_stochastic_density_grid() {
     bond.lag = InflationLag::None;
     bond.floor_vol_surface_id = Some("RATIO-VOL".into());
     let budget = 1e-5; // 0.1 bp of principal for the expected ratio.
-    for forward in [0.8_f64, 1.0, 1.2] {
-        for sigma in [0.05_f64, 0.2, 0.5] {
-            let market = MarketContext::new()
-                .insert(
-                    InflationCurve::builder("US-CPI")
-                        .base_date(as_of)
-                        .day_count(DayCount::Act365F)
-                        .interp(InterpStyle::LogLinear)
-                        .extrapolation(ExtrapolationPolicy::Flat)
-                        .knots([(0.0, 100.0 * forward), (2.0, 100.0 * forward)])
-                        .build()
-                        .unwrap(),
-                ).expect("insert market curve")
-                .insert_inflation_index(simple_index("US-CPI", as_of, 100.0, Currency::USD))
-                .insert_surface(
-                    VolSurface::builder("RATIO-VOL")
-                        .expiries(&[1.0])
-                        .secondary_values(&[1.0])
-                        .secondary_axis(
-                            finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike,
-                        )
-                        .quote_type(
-                            finstack_quant_core::market_data::surfaces::VolQuoteType::BlackLognormal,
-                        )
-                        .interpolation_mode(
-                            finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol,
-                        )
-                        .row(&[sigma])
-                        .build()
-                        .unwrap(),
-                );
-            let actual = bond
-                .payment_index_ratio(payment, &market, as_of, true)
-                .unwrap();
-            let split = (-forward.ln() + 0.5 * sigma * sigma) / sigma;
-            let mut references = Vec::new();
-            for steps in [256, 512, 1024] {
-                let mut expected = 0.0;
-                for (left, right) in [
-                    (-10.0, split.clamp(-10.0, 10.0)),
-                    (split.clamp(-10.0, 10.0), 10.0),
-                ] {
-                    let h = (right - left) / steps as f64;
-                    for i in 0..=steps {
-                        let z = left + i as f64 * h;
-                        let ratio = forward * (sigma * z - 0.5 * sigma * sigma).exp();
-                        let weight = if i == 0 || i == steps {
-                            1.0
-                        } else if i % 2 == 0 {
-                            2.0
-                        } else {
-                            4.0
-                        };
-                        expected += h / 3.0 * weight * ratio.max(1.0) * (-0.5 * z * z).exp()
-                            / std::f64::consts::TAU.sqrt();
-                    }
-                }
-                assert!(
-                    (actual - expected).abs() < budget,
-                    "F={forward}, sigma={sigma}, grid={steps}, ratio={actual}, density={expected}"
-                );
-                references.push(expected);
-            }
-            assert!(
-                references
-                    .windows(2)
-                    .all(|pair| (pair[0] - pair[1]).abs() < budget)
+    // QuantLib 1.43 blackFormula, unit strike, one-year ratio option
+    // plus the unit principal floor. Input CPI levels are per 100 base CPI.
+    for (cpi, sigma, expected) in [
+        (80.0, 0.05, 1.000_000_037_198_331_7),
+        (100.0, 0.05, 1.019_945_036_390_476),
+        (120.0, 0.05, 1.200_001_771_255_864_6),
+        (80.0, 0.20, 1.011_859_295_132_104_2),
+        (100.0, 0.20, 1.079_655_674_554_058),
+        (120.0, 0.20, 1.221_472_988_105_781_3),
+        (80.0, 0.50, 1.094_629_657_976_505_8),
+        (100.0, 0.50, 1.197_412_651_365_847_4),
+        (120.0, 0.50, 1.331_089_741_385_575_8),
+    ] {
+        let market = MarketContext::new()
+            .insert(
+                InflationCurve::builder("US-CPI")
+                    .base_date(as_of)
+                    .day_count(DayCount::Act365F)
+                    .interp(InterpStyle::LogLinear)
+                    .extrapolation(ExtrapolationPolicy::Flat)
+                    .knots([(0.0, cpi), (2.0, cpi)])
+                    .build()
+                    .unwrap(),
+            )
+            .expect("insert market curve")
+            .insert_inflation_index(simple_index("US-CPI", as_of, 100.0, Currency::USD))
+            .insert_surface(
+                VolSurface::builder("RATIO-VOL")
+                    .expiries(&[1.0])
+                    .secondary_values(&[1.0])
+                    .secondary_axis(
+                        finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike,
+                    )
+                    .quote_type(
+                        finstack_quant_core::market_data::surfaces::VolQuoteType::BlackLognormal,
+                    )
+                    .interpolation_mode(
+                        finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol,
+                    )
+                    .row(&[sigma])
+                    .build()
+                    .unwrap(),
             );
-        }
+        let actual = bond
+            .payment_index_ratio(payment, &market, as_of, true)
+            .unwrap();
+        assert!(
+            (actual - expected).abs() < budget,
+            "CPI={cpi}, sigma={sigma}, ratio={actual}, expected={expected}"
+        );
     }
 }
 

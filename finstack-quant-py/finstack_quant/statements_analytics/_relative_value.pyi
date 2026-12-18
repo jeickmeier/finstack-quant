@@ -809,7 +809,7 @@ class RelativeValueReport(_FactoryOnly):
     ('SUBJ', 'ltm', 4, 0)
     >>> [row.id for row in report.companies][:2], report.multiples[0].multiple, report.dimensions[0].label
     (['SUBJ', 'P1'], 'spread_per_turn', 'Spread vs Leverage')
-    >>> report.composite.composite_score > 0, report.composite_excluded_reason
+    >>> abs(report.composite.composite_score - 4.860555523805895) < 1e-12, report.composite_excluded_reason
     (True, None)
     """
 
@@ -1179,9 +1179,9 @@ def relative_value_report(
     [120.0]
     >>> report.dimensions[0].y, report.dimensions[0].x
     ({'named': 'oas_bp'}, {'named': 'leverage'})
-    >>> round(report.dimensions[0].points[1].fitted_y, 6)
-    105.0
-    >>> report.composite.composite_score > 0
+    >>> abs(report.dimensions[0].points[1].fitted_y - 105.0) < 1e-12
+    True
+    >>> abs(report.composite.composite_score - 4.860555523805895) < 1e-12
     True
     """
     ...

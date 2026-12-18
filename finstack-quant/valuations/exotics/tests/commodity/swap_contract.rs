@@ -11,6 +11,7 @@ use finstack_quant_valuations_core::instruments::{Instrument, PayReceive};
 use finstack_quant_valuations_exotics::commodity::CommodityUnderlyingParams;
 use finstack_quant_valuations_exotics::commodity::commodity_swap::CommoditySwap;
 use time::Month;
+use time::macros::date;
 
 fn test_market(as_of: Date) -> MarketContext {
     // Create discount curve
@@ -50,7 +51,6 @@ fn test_market(as_of: Date) -> MarketContext {
 #[test]
 fn payment_adjustment_keeps_contractual_commodity_observations() {
     use finstack_quant_valuations_exotics::commodity::commodity_swaption::CommoditySwaption;
-    use time::macros::date;
     let as_of = date!(2025 - 01 - 31);
     let maturity = date!(2025 - 05 - 31);
     let payment = date!(2025 - 06 - 02);
@@ -75,8 +75,8 @@ fn payment_adjustment_keeps_contractual_commodity_observations() {
                 .base_date(as_of)
                 .knots([
                     (0.0, 0.0),
-                    (121.0 / 365.0, 0.0),
-                    (122.0 / 365.0, 1000.0),
+                    (0.331_506_849_315_068_5, 0.0),
+                    (0.334_246_575_342_465_77, 1000.0),
                     (1.0, 1000.0),
                 ])
                 .build()
@@ -201,7 +201,7 @@ fn test_commodity_swap_example() {
 
 #[test]
 fn test_commodity_swap_npv_at_market() {
-    // When fixed price equals expected floating average, NPV should be ~0
+    // The fixed price equals spot, with rising forward prices.
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
     let market = test_market(as_of);
 
@@ -229,13 +229,9 @@ fn test_commodity_swap_npv_at_market() {
 
     let npv = swap.value(&market, as_of).expect("should price");
 
-    // In contango (forward > spot), pay-fixed should receive more on floating leg
-    // So NPV should be slightly positive
-    assert!(
-        npv.amount() > 0.0,
-        "Pay-fixed swap in contango should have positive NPV, got {}",
-        npv.amount()
-    );
+    // Offline weekday means on the ACT/365F forward line and
+    // Hagan-West payment discounts, USD for 10,000 MMBtu per month.
+    assert!((npv.amount() - 2902.7545160588693).abs() < 1e-9, "{npv:?}");
 }
 
 #[test]
@@ -290,12 +286,15 @@ fn test_commodity_swap_pay_receive_symmetry() {
     let pay_npv = pay_fixed.value(&market, as_of).expect("should price");
     let recv_npv = receive_fixed.value(&market, as_of).expect("should price");
 
-    // Offsetting swaps should net to zero
-    let net = pay_npv.amount() + recv_npv.amount();
+    // Six monthly settlements, including the June 30 observation.
+    // Independently discounted at Hagan-West USD-OIS, fixed at 3.55.
     assert!(
-        net.abs() < 1e-10,
-        "Pay + Receive NPV should sum to 0, got {}",
-        net
+        (pay_npv.amount() - (-53.990213004690915)).abs() < 1e-10,
+        "{pay_npv:?}"
+    );
+    assert!(
+        (recv_npv.amount() - 53.990213004690915).abs() < 1e-10,
+        "{recv_npv:?}"
     );
 }
 
@@ -332,66 +331,34 @@ fn test_commodity_swap_cashflows() {
     let schedule = swap
         .cashflow_schedule(&market, as_of)
         .expect("classified schedule");
-    assert_eq!(
-        schedule
-            .get_flows()
-            .iter()
-            .filter(|flow| flow.get_kind() == CFKind::Fixed)
-            .count(),
-        3
-    );
-    assert_eq!(
-        schedule
-            .get_flows()
-            .iter()
-            .filter(|flow| flow.get_kind() == CFKind::Floating)
-            .count(),
-        3
-    );
-    assert!(
-        schedule
-            .get_flows()
-            .iter()
-            .all(|flow| flow.get_accrual().is_some())
-    );
-
-    // The canonical contractual schedule emits both fixed and floating legs.
-    assert_eq!(
-        flows.len(),
-        6,
-        "Expected fixed and floating rows for 3 payments"
-    );
-
-    assert_eq!(
-        flows
-            .iter()
-            .filter(|(_, amount)| amount.amount() < 0.0)
-            .count(),
-        3,
-        "Expected three fixed payments"
-    );
-    assert_eq!(
-        flows
-            .iter()
-            .filter(|(_, amount)| amount.amount() > 0.0)
-            .count(),
-        3,
-        "Expected three floating receipts"
-    );
-
-    let mut net_by_date = std::collections::BTreeMap::new();
-    for (date, cf) in &flows {
-        *net_by_date.entry(*date).or_insert(0.0) += cf.amount();
-    }
-    assert_eq!(net_by_date.len(), 3, "Expected 3 monthly payment dates");
-
-    // Net cashflows should still be positive in contango (floating > fixed).
-    for (date, net) in net_by_date {
+    // Independent USD leg amounts for 10,000 MMBtu. The linear ACT/365F
+    // forward curve is observed on 23, 20 and 21 weekdays respectively.
+    // The March window includes the final contractual observation.
+    let expected = [
+        (date!(2025 - 02 - 01), CFKind::Fixed, -35000.0),
+        (date!(2025 - 02 - 01), CFKind::Floating, 35084.0976771888),
+        (date!(2025 - 03 - 01), CFKind::Fixed, -35000.0),
+        (date!(2025 - 03 - 01), CFKind::Floating, 35249.31506849315),
+        (date!(2025 - 03 - 31), CFKind::Fixed, -35000.0),
+        (date!(2025 - 03 - 31), CFKind::Floating, 35406.784083496415),
+    ];
+    assert_eq!(flows.len(), expected.len());
+    assert_eq!(schedule.get_flows().len(), expected.len());
+    for (((payment, amount), flow), (date, kind, usd)) in
+        flows.iter().zip(schedule.get_flows()).zip(expected)
+    {
+        assert_eq!(*payment, date);
+        assert_eq!(flow.get_date(), date);
+        assert_eq!(flow.get_kind(), kind);
+        assert_eq!(
+            flow.get_accrual().as_ref().expect("accrual").get_end(),
+            date
+        );
+        assert_eq!(amount.currency(), Currency::USD);
+        assert_eq!(flow.get_amount(), *amount);
         assert!(
-            net > 0.0,
-            "Net cashflow on {} should be positive in contango, got {}",
-            date,
-            net
+            (amount.amount() - usd).abs() < 1e-9,
+            "{date} {kind:?} {amount:?}"
         );
     }
 }
@@ -564,18 +531,43 @@ fn w11_floating_leg_average_is_accurate_on_flat_curve() {
     );
 }
 
-/// Helper: every business day (weekend-filtered) in `[start, end]`.
-fn business_days(start: Date, end: Date) -> Vec<Date> {
-    let mut days = Vec::new();
-    let mut current = start;
-    while current <= end {
-        let wd = current.weekday();
-        if wd != time::Weekday::Saturday && wd != time::Weekday::Sunday {
-            days.push(current);
-        }
-        current += time::Duration::days(1);
-    }
-    days
+// Supplied NG fixing history through the February 14 valuation date.
+fn seasoned_fixings() -> Vec<(Date, f64)> {
+    vec![
+        (date!(2025 - 01 - 01), 3.50),
+        (date!(2025 - 01 - 02), 3.50),
+        (date!(2025 - 01 - 03), 3.50),
+        (date!(2025 - 01 - 06), 3.50),
+        (date!(2025 - 01 - 07), 3.50),
+        (date!(2025 - 01 - 08), 3.50),
+        (date!(2025 - 01 - 09), 3.50),
+        (date!(2025 - 01 - 10), 3.50),
+        (date!(2025 - 01 - 13), 3.50),
+        (date!(2025 - 01 - 14), 3.50),
+        (date!(2025 - 01 - 15), 3.50),
+        (date!(2025 - 01 - 16), 3.50),
+        (date!(2025 - 01 - 17), 3.50),
+        (date!(2025 - 01 - 20), 3.50),
+        (date!(2025 - 01 - 21), 3.50),
+        (date!(2025 - 01 - 22), 3.50),
+        (date!(2025 - 01 - 23), 3.50),
+        (date!(2025 - 01 - 24), 3.50),
+        (date!(2025 - 01 - 27), 3.50),
+        (date!(2025 - 01 - 28), 3.50),
+        (date!(2025 - 01 - 29), 3.50),
+        (date!(2025 - 01 - 30), 3.50),
+        (date!(2025 - 01 - 31), 3.50),
+        (date!(2025 - 02 - 03), 3.50),
+        (date!(2025 - 02 - 04), 3.50),
+        (date!(2025 - 02 - 05), 3.50),
+        (date!(2025 - 02 - 06), 3.50),
+        (date!(2025 - 02 - 07), 3.50),
+        (date!(2025 - 02 - 10), 3.50),
+        (date!(2025 - 02 - 11), 3.50),
+        (date!(2025 - 02 - 12), 3.50),
+        (date!(2025 - 02 - 13), 3.50),
+        (date!(2025 - 02 - 14), 3.50),
+    ]
 }
 
 fn seasoned_swap(past_fixings: Vec<(Date, f64)>) -> finstack_quant_core::Result<CommoditySwap> {
@@ -610,13 +602,7 @@ fn m15_seasoned_swap_uses_realized_fixings() {
     // Mid-February valuation: the Jan 31 payment has settled; the live
     // Feb period straddles as_of and needs realized fixings.
     let as_of = Date::from_calendar_date(2025, Month::February, 14).expect("date");
-    let start = Date::from_calendar_date(2025, Month::January, 1).expect("date");
-
-    let fixings: Vec<(Date, f64)> = business_days(start, as_of)
-        .into_iter()
-        .map(|d| (d, 3.50))
-        .collect();
-    let swap = seasoned_swap(fixings).expect("valid seasoned swap");
+    let swap = seasoned_swap(seasoned_fixings()).expect("valid seasoned swap");
 
     let price_curve = PriceCurve::builder("NG-SPOT-AVG")
         .kind(finstack_quant_core::market_data::term_structures::PriceCurveKind::Price)
@@ -653,15 +639,8 @@ fn m15_seasoned_swap_uses_realized_fixings() {
 #[test]
 fn m15_missing_past_fixing_errors() {
     let as_of = Date::from_calendar_date(2025, Month::February, 14).expect("date");
-    let start = Date::from_calendar_date(2025, Month::January, 1).expect("date");
-
-    // Drop one mid-window business day from the fixings.
-    let missing = Date::from_calendar_date(2025, Month::February, 5).expect("date");
-    let fixings: Vec<(Date, f64)> = business_days(start, as_of)
-        .into_iter()
-        .filter(|d| *d != missing)
-        .map(|d| (d, 3.50))
-        .collect();
+    let mut fixings = seasoned_fixings();
+    fixings.retain(|(date, _)| *date != date!(2025 - 02 - 05));
     let swap = seasoned_swap(fixings).expect("valid seasoned swap");
 
     let price_curve = PriceCurve::builder("NG-SPOT-AVG")
@@ -699,17 +678,8 @@ fn m15_missing_past_fixing_errors() {
 /// duplicate past fixing dates are rejected.
 #[test]
 fn m15_duplicate_fixing_errors() {
-    let as_of = Date::from_calendar_date(2025, Month::February, 14).expect("date");
-    let start = Date::from_calendar_date(2025, Month::January, 1).expect("date");
-
-    let mut fixings: Vec<(Date, f64)> = business_days(start, as_of)
-        .into_iter()
-        .map(|d| (d, 3.50))
-        .collect();
-    fixings.push((
-        Date::from_calendar_date(2025, Month::February, 5).expect("date"),
-        3.60,
-    ));
+    let mut fixings = seasoned_fixings();
+    fixings.push((date!(2025 - 02 - 05), 3.60));
     let err = seasoned_swap(fixings).expect_err("duplicate fixing must fail construction");
     assert!(
         err.to_string().contains("duplicate past fixing"),

@@ -10,8 +10,6 @@ use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::metrics::MetricId;
 use finstack_quant_valuations::pricer::ModelKey;
 
-const TREE_STEPS: usize = 100;
-
 fn options(model: ModelKey) -> finstack_quant_valuations::instruments::PricingOptions {
     crate::instruments::test_support::credit::pricing_options().with_model(model)
 }
@@ -31,7 +29,7 @@ fn calibrated_credit_market() -> finstack_quant_core::market_data::context::Mark
 
 fn recovering_bond()
 -> finstack_quant_valuations::instruments::fixed_income::convertible::ConvertibleBond {
-    let mut bond = with_tree_steps(&create_convertible_with_credit(), TREE_STEPS);
+    let mut bond = create_convertible_with_credit();
     bond.recovery_rate = Some(0.4);
     bond
 }

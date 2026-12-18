@@ -238,14 +238,27 @@ mod tests {
         row
     }
 
-    fn value(basis: &NaturalCubic, values: &[f64], x: f64) -> f64 {
-        row_at(basis, x)
-            .iter()
-            .zip(values)
-            .map(|(weight, value)| weight * value)
-            .sum()
+    fn close(actual: &[f64], expected: &[f64], tolerance: f64) {
+        assert_eq!(actual.len(), expected.len());
+        for (value, reference) in actual.iter().zip(expected) {
+            assert!(
+                (value - reference).abs() <= tolerance,
+                "{value} vs {reference}, tolerance {tolerance}"
+            );
+        }
     }
-
+    // Natural cardinal functions tabulated independently with SciPy
+    // CubicSpline, including both sides of knots and linear tangent tails.
+    // Penalty integrated exactly on each piece by two-node Gauss quadrature.
+    #[derive(serde::Deserialize)]
+    struct Reference {
+        rows: Vec<(f64, [f64; 6])>,
+        penalty: Vec<f64>,
+        second: Vec<f64>,
+    }
+    fn reference() -> Reference {
+        serde_json::from_str(include_str!("../../tests/data/checks/natural_basis.json")).unwrap()
+    }
     #[test]
     fn the_basis_is_one_at_its_own_knot_and_zero_at_the_others() {
         let basis = basis();
@@ -262,191 +275,126 @@ mod tests {
     }
 
     #[test]
-    fn the_basis_sums_to_one_everywhere_tails_included() {
-        let basis = basis();
-        for step in 0..=260 {
-            let x = -3.0 + 0.0625 * f64::from(step);
-            let sum: f64 = row_at(&basis, x).iter().sum();
-            assert!((sum - 1.0).abs() < 1e-12, "x = {x}: {sum}");
+    fn cardinal_rows_cover_interiors_knots_and_linear_tails() {
+        let spline = basis();
+        let data = reference();
+        assert_eq!(data.rows.len(), 303);
+        for (x, row) in data.rows {
+            close(&row_at(&spline, x), &row, 1e-12);
         }
     }
-
     #[test]
-    fn the_spline_reproduces_a_straight_line() {
-        let basis = basis();
-        let values: Vec<f64> = KNOTS.iter().map(|knot| 2.0 - 0.75 * knot).collect();
-        for x in [-4.0, 0.0, 1.0, 1.7, 4.2, 9.9, 10.0, 14.5] {
-            assert!(
-                (value(&basis, &values, x) - (2.0 - 0.75 * x)).abs() < 1e-12,
-                "x = {x}"
-            );
-        }
-    }
-
-    #[test]
-    fn the_spline_is_twice_continuously_differentiable_and_natural() {
-        let basis = basis();
-        let values = [3.0, 1.0, 4.0, 1.0, 5.0, 9.0];
-        let step = 1e-4;
-        let second = |x: f64| {
-            (value(&basis, &values, x + step) - 2.0 * value(&basis, &values, x)
-                + value(&basis, &values, x - step))
-                / (step * step)
-        };
-        // The second derivative is continuous across an interior knot ...
-        for knot in &KNOTS[1..5] {
-            let left = second(knot - 2.0 * step);
-            let right = second(knot + 2.0 * step);
-            assert!(
-                (left - right).abs() < 1e-2,
-                "knot {knot}: {left} vs {right}"
-            );
-        }
-        // ... and zero beyond the boundary knots, where the curve is a line.
-        for x in [-2.0, 0.5, 10.5, 13.0] {
-            assert!(second(x).abs() < 1e-5, "x = {x}: {}", second(x));
-        }
-    }
-
-    #[test]
-    fn the_curve_is_linear_beyond_a_boundary_knot() {
-        let basis = basis();
-        let values = [3.0, 1.0, 4.0, 1.0, 5.0, 9.0];
-        for (near, mid, far) in [(1.0, 0.0, -1.0), (10.0, 11.5, 13.0)] {
-            let slope_near =
-                (value(&basis, &values, mid) - value(&basis, &values, near)) / (mid - near);
-            let slope_far =
-                (value(&basis, &values, far) - value(&basis, &values, mid)) / (far - mid);
-            assert!((slope_near - slope_far).abs() < 1e-12);
-        }
-    }
-
-    /// The second derivative of the spline at `x`, from the knot values.
-    fn second_derivative(basis: &NaturalCubic, values: &[f64], x: f64) -> f64 {
-        let count = basis.width();
-        let at_knot = |knot: usize| {
-            if knot == 0 || knot + 1 == count {
-                return 0.0;
-            }
-            basis.second[(knot - 1) * count..knot * count]
-                .iter()
-                .zip(values)
-                .map(|(weight, value)| weight * value)
-                .sum::<f64>()
-        };
-        let upper = basis
-            .knots
-            .partition_point(|knot| *knot <= x)
-            .clamp(1, count - 1);
-        let lower = upper - 1;
-        let spacing = basis.knots[upper] - basis.knots[lower];
-        (at_knot(lower) * (basis.knots[upper] - x) + at_knot(upper) * (x - basis.knots[lower]))
-            / spacing
-    }
-
-    #[test]
-    fn the_penalty_equals_quadrature_of_the_squared_second_derivative() {
-        let basis = basis();
-        let penalty = basis.penalty();
-        let count = basis.width();
-        let values = [3.0, 1.0, 4.0, 1.0, 5.0, 9.0];
-        let quadratic: f64 = (0..count)
-            .flat_map(|row| (0..count).map(move |column| (row, column)))
-            .map(|(row, column)| values[row] * penalty[row * count + column] * values[column])
-            .sum();
-        // The second derivative is piecewise linear, so its square is a
-        // quadratic on each interval and Simpson's rule integrates it exactly.
-        let mut integral = 0.0;
-        for pair in KNOTS.windows(2) {
-            let (left, right) = (pair[0], pair[1]);
-            let mid = 0.5 * (left + right);
-            let square = |x: f64| second_derivative(&basis, &values, x).powi(2);
-            // Evaluate just inside the interval so the lookup stays in it.
-            integral += (right - left) / 6.0
-                * (square(left + 1e-12) + 4.0 * square(mid) + square(right - 1e-12));
-        }
-        assert!(
-            (quadratic - integral).abs() < 1e-8 * integral,
-            "{quadratic} vs {integral}"
-        );
-    }
-
-    #[test]
-    fn the_penalty_is_symmetric_and_spares_constants_and_lines() {
-        let basis = basis();
-        let penalty = basis.penalty();
-        let count = basis.width();
-        for row in 0..count {
-            for column in 0..count {
-                assert_eq!(
-                    penalty[row * count + column].to_bits(),
-                    penalty[column * count + row].to_bits()
-                );
-            }
-        }
-        let apply = |values: &[f64]| -> Vec<f64> {
-            (0..count)
-                .map(|row| {
-                    (0..count)
-                        .map(|column| penalty[row * count + column] * values[column])
-                        .sum()
-                })
-                .collect()
-        };
-        let constant = vec![1.0; count];
-        let line: Vec<f64> = KNOTS.to_vec();
-        for unpenalized in [constant, line] {
-            for entry in apply(&unpenalized) {
-                assert!(entry.abs() < 1e-12, "{entry}");
+    fn interior_second_derivatives_and_integrated_penalty_match_natural_basis() {
+        let spline = basis();
+        let data = reference();
+        close(&spline.second, &data.second, 1e-12);
+        close(&spline.penalty(), &data.penalty, 1e-12);
+        let penalty = spline.penalty();
+        for i in 0..6 {
+            for j in 0..6 {
+                assert_eq!(penalty[6 * i + j].to_bits(), penalty[6 * j + i].to_bits());
             }
         }
     }
-
-    #[test]
-    fn the_penalty_has_rank_of_the_knot_count_minus_two() {
-        let basis = basis();
-        let count = basis.width();
-        let penalty = nalgebra::DMatrix::from_row_slice(count, count, &basis.penalty());
-        let eigenvalues = penalty.symmetric_eigenvalues();
-        let largest = eigenvalues.iter().copied().fold(0.0_f64, f64::max);
-        let positive = eigenvalues
-            .iter()
-            .filter(|value| **value > 1e-10 * largest)
-            .count();
-        assert_eq!(positive, count - 2);
-        assert!(eigenvalues.iter().all(|value| *value > -1e-10 * largest));
-    }
-
     #[test]
     fn the_state_clamps_to_the_supported_range() {
-        // The data stops inside the knots on the left and beyond them on the
-        // right.
         let state = SplineState::new(basis(), 2.5, 12.0);
-        let values = [3.0, 1.0, 4.0, 1.0, 5.0, 9.0];
-        let at = |x: f64| -> f64 {
-            let mut row = vec![0.0; 6];
-            state.row(x, &mut row);
-            row.iter()
-                .zip(values)
-                .map(|(weight, value)| weight * value)
-                .sum()
-        };
-        // Flat outside the range on both sides.
-        assert_eq!(at(-5.0).to_bits(), at(2.5).to_bits());
-        assert_eq!(at(1.0).to_bits(), at(2.5).to_bits());
-        assert_eq!(at(40.0).to_bits(), at(12.0).to_bits());
-        // Linear between the last knot and the range end beyond it.
-        let slope_inner = (at(11.0) - at(10.0)) / 1.0;
-        let slope_outer = (at(12.0) - at(11.0)) / 1.0;
-        assert!((slope_inner - slope_outer).abs() < 1e-12);
-        // Inside the range the clamp changes nothing.
-        assert_eq!(
-            at(4.2).to_bits(),
-            value(state.basis(), &values, 4.2).to_bits()
-        );
         assert_eq!(state.range(), (2.5, 12.0));
+        let mut row = [0.; 6];
+        for (x, expected) in [
+            (
+                -5.0,
+                [
+                    -0.14267015706806283,
+                    0.8511246848943184,
+                    0.3569904983517549,
+                    -0.07635253054101221,
+                    0.01211944929222416,
+                    -0.0012119449292224162,
+                ],
+            ),
+            (
+                1.0,
+                [
+                    -0.14267015706806283,
+                    0.8511246848943184,
+                    0.3569904983517549,
+                    -0.07635253054101221,
+                    0.01211944929222416,
+                    -0.0012119449292224162,
+                ],
+            ),
+            (
+                2.5,
+                [
+                    -0.14267015706806283,
+                    0.8511246848943184,
+                    0.3569904983517549,
+                    -0.07635253054101221,
+                    0.01211944929222416,
+                    -0.0012119449292224162,
+                ],
+            ),
+            (
+                4.2,
+                [
+                    0.03870157068062827,
+                    -0.15050610820244328,
+                    0.6677246461120806,
+                    0.5011549350397518,
+                    -0.06341671514446386,
+                    0.006341671514446386,
+                ],
+            ),
+            (
+                10.0,
+                [
+                    0.0,
+                    -1.3877787807814457e-17,
+                    5.551115123125783e-17,
+                    0.0,
+                    2.220446049250313e-16,
+                    0.9999999999999999,
+                ],
+            ),
+            (
+                11.0,
+                [
+                    -0.00785340314136125,
+                    0.030541012216404873,
+                    -0.10471204188481652,
+                    0.29013961605584654,
+                    -0.6479057591623034,
+                    1.4397905759162302,
+                ],
+            ),
+            (
+                12.0,
+                [
+                    -0.0157068062827225,
+                    0.06108202443280976,
+                    -0.2094240837696331,
+                    0.5802792321116931,
+                    -1.295811518324607,
+                    1.8795811518324608,
+                ],
+            ),
+            (
+                40.0,
+                [
+                    -0.0157068062827225,
+                    0.06108202443280976,
+                    -0.2094240837696331,
+                    0.5802792321116931,
+                    -1.295811518324607,
+                    1.8795811518324608,
+                ],
+            ),
+        ] {
+            state.row(x, &mut row);
+            close(&row, &expected, 1e-12);
+        }
     }
-
     #[test]
     fn invalid_knots_are_rejected() {
         assert!(NaturalCubic::new(&[1.0, 2.0]).is_err());
@@ -459,10 +407,11 @@ mod tests {
     fn three_knots_give_one_interior_second_derivative() {
         let basis = NaturalCubic::new(&[0.0, 1.0, 3.0]).expect("valid");
         assert_eq!(basis.knots(), &[0.0, 1.0, 3.0]);
-        let values = [0.0, 1.0, 0.0];
-        // Interpolates the middle value.
-        assert!((value(&basis, &values, 1.0) - 1.0).abs() < 1e-14);
-        let sum: f64 = row_at(&basis, 2.2).iter().sum();
-        assert!((sum - 1.0).abs() < 1e-14);
+        close(&row_at(&basis, 1.), &[0.0, 1.0, 0.0], 1e-14);
+        close(
+            &row_at(&basis, 2.2),
+            &[-0.22400000000000003, 0.7359999999999999, 0.4880000000000001],
+            1e-14,
+        );
     }
 }

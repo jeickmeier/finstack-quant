@@ -6,9 +6,8 @@
 //! - CS01 price sensitivity
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_structured_credit::structured_credit::{
     calculate_tranche_convexity, calculate_tranche_cs01, calculate_tranche_duration,
@@ -27,9 +26,24 @@ fn flat_discount_curve(rate: f64) -> DiscountCurve {
         .day_count(DayCount::Act365F)
         .knots([
             (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (2.0, (-rate * 2.0).exp()),
-            (5.0, (-rate * 5.0).exp()),
+            (
+                1.0,
+                finstack_quant_core::math::Compounding::Continuous
+                    .df_from_rate(rate, 1.0)
+                    .expect("continuous zero rate"),
+            ),
+            (
+                2.0,
+                finstack_quant_core::math::Compounding::Continuous
+                    .df_from_rate(rate, 2.0)
+                    .expect("continuous zero rate"),
+            ),
+            (
+                5.0,
+                finstack_quant_core::math::Compounding::Continuous
+                    .df_from_rate(rate, 5.0)
+                    .expect("continuous zero rate"),
+            ),
         ])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -56,28 +70,10 @@ fn test_tranche_duration_is_true_modified_duration() {
     let curve = flat_discount_curve(0.05);
     let flows = sample_cashflows();
 
-    let day_count = DayCount::Act365F;
-    let shift = 1e-4; // 1bp, matching the calculator
-    let mut pv = 0.0;
-    let mut shifted_pv = 0.0;
-    let mut weighted_pv = 0.0;
-
-    for (date, amount) in &flows {
-        let t = day_count
-            .year_fraction(as_of, *date, DayCountContext::default())
-            .unwrap();
-        let df = curve.df_between_dates(as_of, *date).unwrap();
-        let flow_pv = amount.amount() * df;
-        pv += flow_pv;
-        shifted_pv += flow_pv * (-shift * t).exp();
-        weighted_pv += flow_pv * t;
-    }
-
-    // True modified duration: -(dP/dy)/P from a 1bp continuous-compounding
-    // bump. For continuous compounding this is the Macaulay measure only to
-    // first order; the calculator must reproduce the bump value exactly.
-    let expected_duration = -(shifted_pv - pv) / (pv * shift);
-    let macaulay = weighted_pv / pv;
+    // Offline reference for USD 60k at 1y and 40k at 2y, discounted
+    // continuously at 5%, with a one-sided 1 bp shift. Both are in years.
+    let expected_duration = 1.387_953_972_930_011_7;
+    let macaulay = 1.388_062_176_062_719_2;
     let duration = calculate_tranche_duration(&flows, &curve, as_of, 1.0).unwrap();
 
     assert!(
@@ -98,11 +94,8 @@ fn test_z_spread_zero_for_curve_pv() {
     let curve = flat_discount_curve(0.05);
     let flows = sample_cashflows();
 
-    let mut pv = 0.0;
-    for (date, amount) in &flows {
-        let df = curve.df_between_dates(as_of, *date).unwrap();
-        pv += amount.amount() * df;
-    }
+    // Same two dated receipts, present value in USD at 5% continuous.
+    let pv = 93_267.262_191_481_22;
 
     let z_spread_bp = calculate_tranche_z_spread(
         &flows,
@@ -138,21 +131,9 @@ fn test_tranche_convexity_matches_analytic() {
     let curve = flat_discount_curve(0.05);
     let flows = sample_cashflows();
 
-    // Independent oracle: continuous-compounding convexity Σ(PV_i · t_i²) / PV.
-    let day_count = DayCount::Act365F;
-    let mut pv = 0.0;
-    let mut weighted_t2 = 0.0;
-    for (date, amount) in &flows {
-        let t = day_count
-            .year_fraction(as_of, *date, DayCountContext::default())
-            .unwrap();
-        let df = curve.df_between_dates(as_of, *date).unwrap();
-        let flow_pv = amount.amount() * df;
-        pv += flow_pv;
-        weighted_t2 += flow_pv * t * t;
-    }
-    let expected = weighted_t2 / pv;
-
+    // Analytical PV-weighted second moment in years squared, evaluated
+    // offline. The tolerance allows for the 10 bp finite difference.
+    let expected = 2.164_186_528_188_157_6;
     let convexity = calculate_tranche_convexity(&flows, &curve, as_of, 10.0).unwrap();
     assert!(
         convexity > 0.0,
@@ -204,7 +185,7 @@ mod discount_margin_tests {
             .base_date(closing())
             .day_count(DayCount::Act365F)
             .index_tenor(finstack_quant_core::dates::Tenor::quarterly())
-            .knots([(0.0, 1.0), (1.0, (-0.04_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 0.960_789_439_152_323_2)])
             .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
@@ -304,26 +285,21 @@ mod discount_margin_tests {
         .with_calendar_id("nyse")
     }
 
-    /// Clean price (% of current face) of a dirty amount on the closing date.
-    /// Nothing has accrued at closing, so clean = dirty / current balance.
-    fn clean_pct(sc: &StructuredCredit, dirty: f64) -> f64 {
-        let senior = sc
-            .tranches
-            .tranches
-            .iter()
-            .find(|t| t.id.as_str() == "SR")
-            .unwrap();
-        dirty / senior.current_balance.amount() * 100.0
-    }
+    // Independent ledger per USD 100 current face at closing. USD 800k senior
+    // with 1.5% ABS, 2% CDR and 45% recovery after a year. Monthly Act/360
+    // coupons use the 4% first fixing, then three-month SOFR projected from
+    // the flat 4% continuous curve, plus 150 bp throughout. QuantLib SOFR
+    // calendar, two business days each for reset lag and spot settlement,
+    // modified-following tenor end. Discount NYSE-following receipts on the
+    // 90% five-year DF curve with zero accrued interest at closing.
+    const MODEL_QUOTE: f64 = 105.285_999_677_931_63;
 
     /// At the model PV (no extra spread), canonical discount margin is zero.
     #[test]
     fn discount_margin_is_zero_at_the_model_pv() {
         let sc = deal(true);
         let mkt = market();
-        let pv = sc.value_tranche("SR", &mkt, closing()).unwrap();
-        let dm = tranche_discount_margin(&sc, "SR", &mkt, closing(), clean_pct(&sc, pv.amount()))
-            .unwrap();
+        let dm = tranche_discount_margin(&sc, "SR", &mkt, closing(), MODEL_QUOTE).unwrap();
         assert!(
             dm.abs() < 1e-6,
             "at the model PV the discount margin must be zero (no spread over \
@@ -337,9 +313,8 @@ mod discount_margin_tests {
     fn discount_margin_falls_as_price_rises() {
         let sc = deal(true);
         let mkt = market();
-        let pv = sc.value_tranche("SR", &mkt, closing()).unwrap();
-        let richer = clean_pct(&sc, pv.amount() * 1.002);
-        let cheaper = clean_pct(&sc, pv.amount() * 0.998);
+        let richer = 110.0;
+        let cheaper = 100.0;
         let dm_rich = tranche_discount_margin(&sc, "SR", &mkt, closing(), richer).unwrap();
         let dm_cheap = tranche_discount_margin(&sc, "SR", &mkt, closing(), cheaper).unwrap();
 
@@ -364,24 +339,19 @@ mod discount_margin_tests {
     fn discount_margin_agrees_with_z_spread_on_the_same_target() {
         let sc = deal(true);
         let mkt = market();
-        let pv = sc.value_tranche("SR", &mkt, closing()).unwrap();
-        let target = Money::new(pv.amount() * 0.99, pv.currency()).expect("valid money fixture");
+        // Quote of 99 on 800k current face at closing.
+        let target = Money::from((792_000_i64, Currency::USD));
+        let dm = tranche_discount_margin(&sc, "SR", &mkt, closing(), 99.0).unwrap();
 
-        let dm =
-            tranche_discount_margin(&sc, "SR", &mkt, closing(), clean_pct(&sc, target.amount()))
-                .unwrap();
-
-        let flows = (sc).tranche_cashflows("SR", &mkt, closing()).unwrap();
+        let flows = sc.tranche_cashflows("SR", &mkt, closing()).unwrap();
         let curve = mkt.get_discount("USD-OIS").unwrap();
         let z_bp = calculate_tranche_z_spread(&flows.cashflows, curve.as_ref(), target, closing())
             .unwrap();
 
-        assert!(
-            (dm - z_bp * 1e-4).abs() < 1e-9,
-            "for a floater on its index curve the discount margin must equal \
-             the z-spread: dm={dm}, z={}",
-            z_bp * 1e-4
-        );
+        // Independent continuous spread solve on the ledger above. Assert
+        // each public API in its native units, to solver precision.
+        assert!((dm - 0.040_849_584_773_962_11).abs() < 1e-9, "dm {dm}");
+        assert!((z_bp - 408.495_847_739_621_1).abs() < 1e-5, "Z {z_bp}");
     }
 
     /// The tranche summary's discount margin is the standalone DM solve at the
@@ -390,8 +360,7 @@ mod discount_margin_tests {
     fn summary_discount_margin_matches_standalone_solve() {
         let sc = deal(true);
         let mkt = market();
-        let pv = sc.value_tranche("SR", &mkt, closing()).unwrap();
-        let price = clean_pct(&sc, pv.amount() * 0.97);
+        let price = 98.0;
 
         let dm = tranche_discount_margin(&sc, "SR", &mkt, closing(), price).unwrap();
         let summary = tranche_metrics(&sc, "SR", &mkt, closing(), Some(price), &[]).unwrap();
@@ -399,14 +368,11 @@ mod discount_margin_tests {
             .dm_bp
             .expect("floating tranche has a discount margin");
 
+        // Same independent spread solve at a clean quote of 98.
+        assert!((dm - 0.047_630_735_691_019_94).abs() < 1e-9, "dm {dm}");
         assert!(
-            dm > 0.0,
-            "a cheaper price needs a positive margin, got {dm}"
-        );
-        assert!(
-            (summary_dm_bp - dm * 1e4).abs() < 1e-9,
-            "summary dm {summary_dm_bp} bp must equal the standalone solve {} bp",
-            dm * 1e4
+            (summary_dm_bp - 476.307_356_910_199_4).abs() < 1e-5,
+            "bp {summary_dm_bp}"
         );
         assert_eq!(Some(summary.z_spread_bp), summary.dm_bp);
     }
@@ -415,9 +381,7 @@ mod discount_margin_tests {
     fn discount_margin_errors_on_fixed_tranche() {
         let sc = deal(false);
         let mkt = market();
-        let pv = sc.value_tranche("SR", &mkt, closing()).unwrap();
-        let result =
-            tranche_discount_margin(&sc, "SR", &mkt, closing(), clean_pct(&sc, pv.amount()));
+        let result = tranche_discount_margin(&sc, "SR", &mkt, closing(), 100.0);
         assert!(result.is_err(), "DM on a fixed-rate tranche must error");
     }
 
@@ -565,7 +529,7 @@ mod breakeven_cdr_tests {
     fn senior_writedown(sc: &StructuredCredit, mkt: &MarketContext, cdr: f64) -> f64 {
         let mut d = sc.clone();
         d.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr);
-        (d).tranche_cashflows("SR", mkt, closing())
+        d.tranche_cashflows("SR", mkt, closing())
             .unwrap()
             .total_writedown
             .amount()
@@ -573,20 +537,26 @@ mod breakeven_cdr_tests {
 
     #[test]
     fn breakeven_cdr_brackets_first_senior_writedown() {
+        // Two years of constant defaults on the bullet pool at 60% loss
+        // severity give USD 186,660 and USD 216,000 of collateral losses.
+        // These straddle the USD 200,000 equity cushion and the USD 80
+        // senior loss threshold used by the break-even solver.
+        const BELOW: f64 = 0.17;
+        const ABOVE: f64 = 0.20;
+
         let sc = deal();
         let mkt = market();
         let be = tranche_breakeven_cdr(&sc, "SR", &mkt, closing()).unwrap();
         assert!(
-            be > 0.0 && be < 1.0,
-            "break-even CDR should be interior, got {be}"
+            be > BELOW && be < ABOVE,
+            "break-even CDR should lie between 17% and 20%, got {be}"
         );
-        // Just above the break-even there is a writedown; just below there is not.
         assert!(
-            senior_writedown(&sc, &mkt, be + 0.02) > 1.0,
+            senior_writedown(&sc, &mkt, ABOVE) > 80.0,
             "above break-even the senior must take a writedown"
         );
         assert!(
-            senior_writedown(&sc, &mkt, (be - 0.02).max(0.0)) <= 1.0,
+            senior_writedown(&sc, &mkt, BELOW) <= 1.0,
             "below break-even the senior must be loss-remote"
         );
     }
@@ -757,10 +727,11 @@ mod oas_tests {
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_core::money::Money;
+    use finstack_quant_valuations_core::metrics::MetricId;
     use finstack_quant_valuations_core::results::structured_credit::TrancheSeniority;
     use finstack_quant_valuations_structured_credit::structured_credit::{
         AssetPool, DealType, OasConfig, PoolAsset, StructuredCredit, Tranche, TrancheStructure,
-        calculate_tranche_z_spread, tranche_oas,
+        tranche_metrics, tranche_oas,
     };
     use time::Month;
 
@@ -869,17 +840,19 @@ mod oas_tests {
         let sc = deal();
         let mkt = market();
         let as_of = closing();
-        let pv = sc.value_tranche("SR", &mkt, as_of).unwrap();
-        let original = 800_000.0;
-        // Quote 2% below the model's own price so the spread is non-trivial.
-        let market_price = 0.98 * pv.amount() / original * 100.0;
-        let target_pv = Money::new(market_price / 100.0 * original, Currency::USD)
-            .expect("valid money fixture");
-
-        let cf = (sc).tranche_cashflows("SR", &mkt, as_of).unwrap();
-        let disc = mkt.get_discount(&sc.discount_curve_id).unwrap();
-        let z_bp =
-            calculate_tranche_z_spread(&cf.cashflows, disc.as_ref(), target_pv, as_of).unwrap();
+        // Compare the two public spread routes on the same explicit clean
+        // quote. The registry returns the Z-spread in decimal units.
+        let market_price = 98.0;
+        let z = tranche_metrics(
+            &sc,
+            "SR",
+            &mkt,
+            as_of,
+            Some(market_price),
+            &[MetricId::ZSpread],
+        )
+        .expect("quoted tranche")
+        .metrics[&MetricId::ZSpread];
 
         let config = OasConfig {
             stochastic_rates: false,
@@ -889,10 +862,10 @@ mod oas_tests {
         let oas = tranche_oas(&sc, "SR", &mkt, as_of, market_price, &config).unwrap();
 
         assert!(
-            (oas.oas - z_bp / 10_000.0).abs() < 1e-4,
+            (oas.oas - z).abs() < 1e-4,
             "deterministic OAS {} should equal z-spread {} (decimal)",
             oas.oas,
-            z_bp / 10_000.0
+            z
         );
     }
 
@@ -906,16 +879,19 @@ mod oas_tests {
         let sc = deal();
         let mkt = steep_market();
         let as_of = closing();
-        let pv = sc.value_tranche("SR", &mkt, as_of).unwrap();
-        let original = 800_000.0;
-        let market_price = 0.98 * pv.amount() / original * 100.0;
-        let target_pv = Money::new(market_price / 100.0 * original, Currency::USD)
-            .expect("valid money fixture");
-
-        let cf = (sc).tranche_cashflows("SR", &mkt, as_of).unwrap();
-        let disc = mkt.get_discount(&sc.discount_curve_id).unwrap();
-        let z_bp =
-            calculate_tranche_z_spread(&cf.cashflows, disc.as_ref(), target_pv, as_of).unwrap();
+        // Compare the two public spread routes on the same explicit clean
+        // quote. The registry returns the Z-spread in decimal units.
+        let market_price = 98.0;
+        let z = tranche_metrics(
+            &sc,
+            "SR",
+            &mkt,
+            as_of,
+            Some(market_price),
+            &[MetricId::ZSpread],
+        )
+        .expect("quoted tranche")
+        .metrics[&MetricId::ZSpread];
 
         let config = OasConfig {
             num_paths: 4,
@@ -927,11 +903,11 @@ mod oas_tests {
         };
         let oas = tranche_oas(&sc, "SR", &mkt, as_of, market_price, &config).unwrap();
         assert!(
-            (oas.oas - z_bp / 10_000.0).abs() < 1e-4,
+            (oas.oas - z).abs() < 1e-4,
             "zero-vol stochastic-rate OAS {} should equal the z-spread {} (decimal) \
              when discounting is curve-consistent",
             oas.oas,
-            z_bp / 10_000.0
+            z
         );
     }
 
@@ -966,16 +942,19 @@ mod oas_tests {
         ));
         let mkt = market();
         let as_of = closing();
-        let pv = sc.value_tranche("SR", &mkt, as_of).unwrap();
-        let original = 800_000.0;
-        let market_price = 0.98 * pv.amount() / original * 100.0;
-        let target_pv = Money::new(market_price / 100.0 * original, Currency::USD)
-            .expect("valid money fixture");
-
-        let cf = (sc).tranche_cashflows("SR", &mkt, as_of).unwrap();
-        let disc = mkt.get_discount(&sc.discount_curve_id).unwrap();
-        let z = calculate_tranche_z_spread(&cf.cashflows, disc.as_ref(), target_pv, as_of).unwrap()
-            / 10_000.0;
+        // Compare the two public spread routes on the same explicit clean
+        // quote. The registry returns the Z-spread in decimal units.
+        let market_price = 98.0;
+        let z = tranche_metrics(
+            &sc,
+            "SR",
+            &mkt,
+            as_of,
+            Some(market_price),
+            &[MetricId::ZSpread],
+        )
+        .expect("quoted tranche")
+        .metrics[&MetricId::ZSpread];
 
         let config = OasConfig {
             stochastic_rates: false,

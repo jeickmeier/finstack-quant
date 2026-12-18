@@ -43,22 +43,23 @@ fn skewed_leptokurtic_series(seed: u64, stream: u64, n: usize) -> Vec<f64> {
         .collect()
 }
 
-fn naive_mean_var(xs: &[f64]) -> (f64, f64) {
-    let n = xs.len() as f64;
-    let m = xs.iter().sum::<f64>() / n;
-    let ss: f64 = xs.iter().map(|&x| (x - m) * (x - m)).sum();
-    (m, ss / (n - 1.0))
-}
-
+// NumPy PCG64 streams with O'Neill initseq and Box-Muller inputs.
+// References use NumPy covariance, R7 quantiles, weighted tails and SVD,
+// pandas Fisher G1/G2 and math.fsum. See data/README.md.
 fn bench_summation(c: &mut Criterion) {
     let mut group = c.benchmark_group("summation");
 
-    for n in [64usize, 1024, 16384] {
+    for (n, reference) in [
+        (64usize, -0.2056293722857894),
+        (1024, -0.11605987314912578),
+        (16384, 0.42717891626178317),
+    ] {
         group.bench_with_input(BenchmarkId::new("neumaier_sum", n), &n, |b, &n| {
             let data = normal_series(42, n as u64, n, 0.0, 0.02);
             let s_neu = neumaier_sum(data.iter().copied()).expect("neumaier_sum");
             let s_kah = kahan_sum(data.iter().copied()).expect("kahan_sum");
             assert_close(s_neu, s_kah, 1e-12, "neumaier vs kahan");
+            assert_close(s_neu, reference, 1e-12, "sum");
             b.iter(|| {
                 black_box(
                     neumaier_sum(black_box(data.as_slice()).iter().copied()).expect("neumaier_sum"),
@@ -75,6 +76,7 @@ fn bench_summation(c: &mut Criterion) {
             let total = acc.get_total().expect("acc total");
             let ref_sum = neumaier_sum(data.iter().copied()).expect("ref");
             assert_eq!(total.to_bits(), ref_sum.to_bits());
+            assert_close(total, reference, 1e-12, "sum");
             b.iter(|| {
                 let mut acc = NeumaierAccumulator::new();
                 for &x in black_box(data.as_slice()) {
@@ -89,6 +91,7 @@ fn bench_summation(c: &mut Criterion) {
             let s_kah = kahan_sum(data.iter().copied()).expect("kahan_sum");
             let s_neu = neumaier_sum(data.iter().copied()).expect("neumaier_sum");
             assert_close(s_kah, s_neu, 1e-12, "kahan vs neumaier");
+            assert_close(s_kah, reference, 1e-12, "sum");
             b.iter(|| {
                 black_box(kahan_sum(black_box(data.as_slice()).iter().copied()).expect("kahan_sum"))
             });
@@ -101,11 +104,32 @@ fn bench_summation(c: &mut Criterion) {
 fn bench_batch_moments(c: &mut Criterion) {
     let mut group = c.benchmark_group("batch_moments");
 
-    for n in [252usize, 4096] {
+    for (n, [ref_mean, ref_var, ref_cov, ref_skew, ref_kurt]) in [
+        (
+            252usize,
+            [
+                0.004155202998284781,
+                0.0004554209944878869,
+                0.0002588932734212836,
+                2.3620908724782566,
+                11.518507934699107,
+            ],
+        ),
+        (
+            4096,
+            [
+                0.003650737085535551,
+                0.00041046311332042966,
+                0.0002687458645759639,
+                1.6245825633428548,
+                6.15418763434283,
+            ],
+        ),
+    ] {
         group.bench_with_input(BenchmarkId::new("mean", n), &n, |b, &n| {
             let x = skewed_leptokurtic_series(101, n as u64, n);
             let actual = mean(&x).expect("mean").expect("non-empty");
-            let (ref_mean, _) = naive_mean_var(&x);
+
             assert_close(actual, ref_mean, 1e-13, "mean");
             b.iter(|| black_box(mean(black_box(x.as_slice())).expect("mean")));
         });
@@ -113,7 +137,7 @@ fn bench_batch_moments(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("variance", n), &n, |b, &n| {
             let x = skewed_leptokurtic_series(101, n as u64, n);
             let actual = variance(&x).expect("variance").expect("non-empty");
-            let (_, ref_var) = naive_mean_var(&x);
+
             assert!(actual > 0.0);
             assert_close(actual, ref_var, 1e-12, "variance");
             b.iter(|| black_box(variance(black_box(x.as_slice())).expect("variance")));
@@ -124,6 +148,8 @@ fn bench_batch_moments(c: &mut Criterion) {
             let (m, v) = mean_var(&x).expect("mean_var");
             let m = m.expect("mean");
             let v = v.expect("var");
+            assert_close(m, ref_mean, 1e-13, "mean");
+            assert_close(v, ref_var, 1e-12, "variance");
             assert_eq!(m.to_bits(), mean(&x).expect("m").expect("m").to_bits());
             assert_eq!(v.to_bits(), variance(&x).expect("v").expect("v").to_bits());
             b.iter(|| black_box(mean_var(black_box(x.as_slice())).expect("mean_var")));
@@ -138,14 +164,6 @@ fn bench_batch_moments(c: &mut Criterion) {
                 .map(|(&xi, &zi)| 0.65 * xi + 0.76 * zi)
                 .collect();
             let cov = covariance(&x, &y).expect("covariance").expect("some");
-            let (mx, _) = naive_mean_var(&x);
-            let (my, _) = naive_mean_var(&y);
-            let ref_cov = x
-                .iter()
-                .zip(&y)
-                .map(|(&xi, &yi)| (xi - mx) * (yi - my))
-                .sum::<f64>()
-                / (n as f64 - 1.0);
             assert!(cov > 0.0);
             assert_close(cov, ref_cov, 1e-12, "covariance");
             b.iter(|| {
@@ -159,6 +177,7 @@ fn bench_batch_moments(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("skewness", n), &n, |b, &n| {
             let x = skewed_leptokurtic_series(101, n as u64, n);
             let sk = skewness(&x).expect("skewness").expect("some");
+            assert_close(sk, ref_skew, 1e-11, "skewness");
             assert!(
                 sk.is_finite() && sk.abs() > 0.3,
                 "skewness {sk} should be strongly nonzero"
@@ -169,6 +188,7 @@ fn bench_batch_moments(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("excess_kurtosis", n), &n, |b, &n| {
             let x = skewed_leptokurtic_series(101, n as u64, n);
             let ek = excess_kurtosis(&x).expect("excess_kurtosis").expect("some");
+            assert_close(ek, ref_kurt, 1e-10, "kurtosis");
             assert!(
                 ek.is_finite() && ek > 0.5,
                 "excess_kurtosis {ek} should be clearly leptokurtic"
@@ -185,7 +205,7 @@ fn bench_batch_moments(c: &mut Criterion) {
 fn bench_correlation(c: &mut Criterion) {
     let mut group = c.benchmark_group("correlation");
 
-    for n in [252usize, 4096] {
+    for (n, expected) in [(252usize, 0.6398909429754353), (4096, 0.6625563722921737)] {
         group.bench_with_input(BenchmarkId::new("ordinary", n), &n, |b, &n| {
             let x = normal_series(303, n as u64, n, 0.0003, 0.015);
             let z = normal_series(404, n as u64, n, 0.0, 0.015);
@@ -195,6 +215,7 @@ fn bench_correlation(c: &mut Criterion) {
                 .map(|(&xi, &zi)| 0.65 * xi + 0.76 * zi)
                 .collect();
             let r = correlation(&x, &y).expect("correlation").expect("some");
+            assert_close(r, expected, 1e-12, "correlation");
             assert!(r > 0.5 && r < 0.8, "ordinary corr={r}");
             b.iter(|| {
                 black_box(
@@ -253,8 +274,8 @@ fn bench_online_stats(c: &mut Criterion) {
             stats.update(x).expect("online update");
         }
         assert_eq!(stats.get_count(), 10_000);
-        let ref_m = mean(&data).expect("m").expect("m");
-        let ref_v = variance(&data).expect("v").expect("v");
+        let ref_m: f64 = 0.00031995499632820473;
+        let ref_v: f64 = 0.0002224563915238183;
         assert_close(
             stats.get_mean().expect("m").expect("m"),
             ref_m,
@@ -293,6 +314,18 @@ fn bench_online_stats(c: &mut Criterion) {
         merged.merge(&right).expect("merge");
         assert_eq!(merged.get_count(), 10_000);
         assert_close(
+            merged.get_mean().expect("stat").expect("nonempty"),
+            0.00045734526998459816,
+            1e-12,
+            "merge mean",
+        );
+        assert_close(
+            merged.get_variance().expect("stat").expect("nonempty"),
+            0.00022220931461001028,
+            1e-12,
+            "merge variance",
+        );
+        assert_close(
             merged.get_mean().expect("m").expect("m"),
             full.get_mean().expect("fm").expect("fm"),
             1e-12,
@@ -317,7 +350,24 @@ fn bench_online_stats(c: &mut Criterion) {
 fn bench_quantiles_and_tail(c: &mut Criterion) {
     let mut group = c.benchmark_group("quantiles_and_tail");
 
-    for n in [252usize, 2000] {
+    for (n, [median_ref, q05, tail_mean]) in [
+        (
+            252usize,
+            [
+                -0.0001189041092630993,
+                -0.02494650138575245,
+                -0.032668406459432725,
+            ],
+        ),
+        (
+            2000,
+            [
+                -6.199255144864415e-05,
+                -0.024006662209759506,
+                -0.030169679605180758,
+            ],
+        ),
+    ] {
         group.bench_with_input(BenchmarkId::new("quantile", n), &n, |b, &n| {
             let unsorted = normal_series(707, n as u64, n, 0.0003, 0.015);
             let mut sorted = unsorted.clone();
@@ -330,7 +380,8 @@ fn bench_quantiles_and_tail(c: &mut Criterion) {
                 .expect("quantile_sorted")
                 .expect("some");
             assert_eq!(q.to_bits(), q_sorted.to_bits());
-            assert!(q < 0.0);
+            assert_close(q, q05, 1e-14, "5% quantile");
+            assert!(q < 0.);
             b.iter_batched_ref(
                 || unsorted.clone(),
                 |buf| {
@@ -346,6 +397,7 @@ fn bench_quantiles_and_tail(c: &mut Criterion) {
             let q = quantile_sorted(&sorted, 0.05)
                 .expect("quantile_sorted")
                 .expect("some");
+            assert_close(q, q05, 1e-14, "5% sorted quantile");
             assert!(q.is_finite() && q < 0.0 && q >= sorted[0] && q <= sorted[n - 1]);
             b.iter(|| {
                 black_box(
@@ -357,10 +409,8 @@ fn bench_quantiles_and_tail(c: &mut Criterion) {
 
         group.bench_with_input(BenchmarkId::new("median", n), &n, |b, &n| {
             let unsorted = normal_series(707, n as u64, n, 0.0003, 0.015);
-            let mut sorted = unsorted.clone();
-            sorted.sort_unstable_by(f64::total_cmp);
             let med = median(&unsorted).expect("median").expect("some");
-            let expected = 0.5 * (sorted[n / 2 - 1] + sorted[n / 2]);
+            let expected = median_ref;
             assert_close(med, expected, 1e-14, "median");
             b.iter(|| black_box(median(black_box(unsorted.as_slice())).expect("median")));
         });
@@ -370,8 +420,7 @@ fn bench_quantiles_and_tail(c: &mut Criterion) {
             let mut sorted = data.clone();
             sorted.sort_unstable_by(f64::total_cmp);
             let es = expected_shortfall(&data, 0.95).expect("expected_shortfall");
-            let ref_es = empirical_tail_mean(&sorted, 1.0 - 0.95).expect("ref tail mean");
-            assert_eq!(es.to_bits(), ref_es.to_bits());
+            assert_close(es, tail_mean, 1e-12, "expected shortfall");
             let q = quantile_sorted(&sorted, 0.05).expect("q").expect("some");
             assert!(es < q && q < 0.0);
             b.iter(|| {
@@ -386,16 +435,7 @@ fn bench_quantiles_and_tail(c: &mut Criterion) {
             let mut sorted = normal_series(707, n as u64, n, 0.0003, 0.015);
             sorted.sort_unstable_by(f64::total_cmp);
             let tm = empirical_tail_mean(&sorted, 0.05).expect("empirical_tail_mean");
-            // Independent scalar lower-tail average for exact-mass 0.05 * n.
-            let mass = 0.05 * n as f64;
-            let whole = mass.floor() as usize;
-            let frac = mass - whole as f64;
-            let mut total: f64 = sorted[..whole].iter().sum();
-            if frac > 0.0 {
-                total += frac * sorted[whole];
-            }
-            let naive = total / mass;
-            assert_close(tm, naive, 1e-12, "empirical_tail_mean");
+            assert_close(tm, tail_mean, 1e-12, "empirical tail mean");
             assert!(tm < quantile_sorted(&sorted, 0.05).expect("q").expect("some"));
             b.iter(|| {
                 black_box(
@@ -409,6 +449,7 @@ fn bench_quantiles_and_tail(c: &mut Criterion) {
     group.finish();
 }
 
+#[derive(serde::Deserialize)]
 struct OhlcSeries {
     open: Vec<f64>,
     high: Vec<f64>,
@@ -417,75 +458,64 @@ struct OhlcSeries {
     prev_close: f64,
 }
 
-fn generate_ohlc(n: usize) -> OhlcSeries {
-    let mut rng = Pcg64Rng::new(808, n as u64);
-    let prev_close = 100.0;
-    let mut open = Vec::with_capacity(n);
-    let mut high = Vec::with_capacity(n);
-    let mut low = Vec::with_capacity(n);
-    let mut close = Vec::with_capacity(n);
-    let mut last_close = prev_close;
-    for _ in 0..n {
-        let gap = rng.normal(0.0, 0.004).expect("gap").clamp(-0.05, 0.05);
-        let o = last_close * gap.exp();
-        let ret = rng.normal(0.0002, 0.012).expect("ret").clamp(-0.08, 0.08);
-        let c = o * ret.exp();
-        let up = rng.uniform() * 0.008 + 0.001;
-        let dn = rng.uniform() * 0.008 + 0.001;
-        let h = o.max(c) * up.exp();
-        let l = o.min(c) * (-dn).exp();
-        open.push(o);
-        high.push(h);
-        low.push(l);
-        close.push(c);
-        last_close = c;
-    }
-    OhlcSeries {
-        open,
-        high,
-        low,
-        close,
-        prev_close,
-    }
-}
-
 fn bench_realized_vol(c: &mut Criterion) {
     let mut group = c.benchmark_group("realized_vol");
 
     for n in [252usize, 2000] {
         group.bench_with_input(BenchmarkId::new("log_returns", n), &n, |b, &n| {
-            let mut rng = Pcg64Rng::new(909, n as u64);
-            let mut prices = Vec::with_capacity(n);
-            let mut p = 100.0;
-            prices.push(p);
-            for _ in 1..n {
-                let r = rng.normal(0.0002, 0.015).expect("ret").clamp(-0.1, 0.1);
-                p *= r.exp();
-                prices.push(p);
-            }
+            let mut inputs: std::collections::BTreeMap<usize, Vec<f64>> =
+                serde_json::from_str(include_str!("data/close_inputs.json")).expect("price inputs");
+            let prices = inputs.remove(&n).expect("price series");
+            assert_eq!(prices.len(), n);
             let rets = log_returns(&prices).expect("log_returns");
             assert_eq!(rets.len(), n - 1);
-            for (i, &r) in rets.iter().enumerate() {
-                assert_close(r, (prices[i + 1] / prices[i]).ln(), 1e-14, "log_returns");
+            let rows: std::collections::BTreeMap<usize, Vec<f64>> =
+                serde_json::from_str(include_str!("data/returns.json")).expect("log returns");
+            assert_eq!(rets.len(), rows[&n].len());
+            for (&r, &expected) in rets.iter().zip(&rows[&n]) {
+                assert_close(r, expected, 1e-14, "log returns");
             }
             drop(rets);
             b.iter(|| black_box(log_returns(black_box(prices.as_slice())).expect("log_returns")));
         });
     }
 
-    for (name, method, needs_prev_close) in [
-        ("ohlc_close_to_close", RealizedVarMethod::CloseToClose, true),
-        ("ohlc_parkinson", RealizedVarMethod::Parkinson, false),
-        ("ohlc_garman_klass", RealizedVarMethod::GarmanKlass, false),
+    for (name, method, needs_prev_close, expected) in [
+        (
+            "ohlc_close_to_close",
+            RealizedVarMethod::CloseToClose,
+            true,
+            0.0447086378991526,
+        ),
+        (
+            "ohlc_parkinson",
+            RealizedVarMethod::Parkinson,
+            false,
+            0.04436815267765755,
+        ),
+        (
+            "ohlc_garman_klass",
+            RealizedVarMethod::GarmanKlass,
+            false,
+            0.044571764378250375,
+        ),
         (
             "ohlc_rogers_satchell",
             RealizedVarMethod::RogersSatchell,
             false,
+            0.0407937877474502,
         ),
-        ("ohlc_yang_zhang", RealizedVarMethod::YangZhang, true),
+        (
+            "ohlc_yang_zhang",
+            RealizedVarMethod::YangZhang,
+            true,
+            0.04469318441919985,
+        ),
     ] {
         group.bench_with_input(BenchmarkId::new(name, 252usize), &252usize, |b, &n| {
-            let ohlc = generate_ohlc(n);
+            let ohlc: OhlcSeries =
+                serde_json::from_str(include_str!("data/ohlc_inputs.json")).expect("OHLC prices");
+            assert_eq!(ohlc.close.len(), n);
             let prev = needs_prev_close.then_some(ohlc.prev_close);
             let rv = realized_variance_ohlc(
                 &ohlc.open,
@@ -498,6 +528,7 @@ fn bench_realized_vol(c: &mut Criterion) {
             )
             .expect("realized_variance_ohlc")
             .expect("some");
+            assert_close(rv, expected, 1e-12, name);
             assert!(
                 rv.is_finite() && rv > 0.005 && rv < 0.5,
                 "{name}: annualized realized variance {rv} out of range"
@@ -522,39 +553,45 @@ fn bench_realized_vol(c: &mut Criterion) {
     group.finish();
 }
 
+#[derive(serde::Deserialize)]
+struct Fit {
+    intercept: f64,
+    coefficients: Vec<f64>,
+    residuals: Vec<f64>,
+    r_squared: f64,
+}
 fn bench_ols(c: &mut Criterion) {
     let mut group = c.benchmark_group("ols");
 
     for (label, n_obs, n_features) in [("252x10", 252usize, 10usize), ("1000x10", 1000, 10)] {
         group.bench_function(label, |b| {
-            let mut rng = Pcg64Rng::new(1111, n_obs as u64);
-            let mut x = Vec::with_capacity(n_obs * n_features);
-            let mut y = Vec::with_capacity(n_obs);
-            let true_intercept = 0.25;
-            let true_beta: Vec<f64> = (0..n_features).map(|j| 0.5 + 0.15 * j as f64).collect();
-            for _ in 0..n_obs {
-                let mut yi = true_intercept;
-                for &beta in &true_beta {
-                    let xij = rng.normal(0.0, 1.0).expect("x");
-                    x.push(xij);
-                    yi += beta * xij;
-                }
-                yi += rng.normal(0.0, 0.01).expect("noise");
-                y.push(yi);
-            }
+            let mut inputs: std::collections::BTreeMap<usize, (Vec<f64>, Vec<f64>)> =
+                serde_json::from_str(include_str!("data/ols_inputs.json")).expect("OLS inputs");
+            let (x, y) = inputs.remove(&n_obs).expect("design matrix and response");
+            assert_eq!(x.len(), n_obs * n_features);
+            assert_eq!(y.len(), n_obs);
             let fit = ols(&x, n_obs, n_features, &y, true).expect("ols preflight");
             assert_eq!(fit.coefficients.len(), n_features);
             assert!(fit.intercept.is_some());
             assert_eq!(fit.residuals.len(), n_obs);
             assert!(fit.r_squared > 0.99, "r_squared={}", fit.r_squared);
-            // Normal equations: sum(r) == 0 and X^T r == 0.
-            let r_sum: f64 = fit.residuals.iter().sum();
-            assert!(r_sum.abs() < 1e-9, "sum(r)={r_sum}");
-            for j in 0..n_features {
-                let xtr: f64 = (0..n_obs)
-                    .map(|i| x[i * n_features + j] * fit.residuals[i])
-                    .sum();
-                assert!(xtr.abs() < 1e-9, "X^T r [{j}]={xtr}");
+            let rows: std::collections::BTreeMap<usize, Fit> =
+                serde_json::from_str(include_str!("data/ols.json")).expect("OLS cases");
+            let expected = &rows[&n_obs];
+            assert_close(
+                fit.intercept.expect("intercept"),
+                expected.intercept,
+                1e-11,
+                "intercept",
+            );
+            assert_close(fit.r_squared, expected.r_squared, 1e-12, "R squared");
+            assert_eq!(expected.coefficients.len(), n_features);
+            assert_eq!(expected.residuals.len(), n_obs);
+            for (&actual, &value) in fit.coefficients.iter().zip(&expected.coefficients) {
+                assert_close(actual, value, 1e-11, "coefficient");
+            }
+            for (&actual, &value) in fit.residuals.iter().zip(&expected.residuals) {
+                assert_close(actual, value, 1e-11, "residual");
             }
             drop(fit);
             b.iter(|| {

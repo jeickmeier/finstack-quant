@@ -61,6 +61,7 @@ GOLDEN = (
 
 
 INSTRUMENTS = Path(__file__).resolve().parents[2] / "finstack-quant" / "valuations" / "tests" / "instruments"
+CLO_REFERENCE = json.loads((INSTRUMENTS.parent / "fixtures/host_valuation_references.json").read_text())["clo"]
 
 
 def usd(amount: float) -> Money:
@@ -457,11 +458,13 @@ def test_diagnostics_carry_the_period_record_and_coverage_tests() -> None:
     frame = diagnostics.to_pandas()
     assert len(frame) == len(periods)
     assert frame["pool_factor"].iloc[0] == pytest.approx(periods[0]["pool_factor"])
-    assert (frame["pool_factor"].diff().dropna() <= 1e-12).all()
+    assert frame["pool_factor"].tolist() == pytest.approx(CLO_REFERENCE["pool_factor"], rel=0, abs=1e-14)
     tests = diagnostics.coverage_tests_table().to_pandas()
     assert list(tests.columns) == ["date", "test_id", "ratio", "trigger_level", "cushion", "passing"]
     assert len(tests) == len(periods)
-    assert (tests["cushion"] == tests["ratio"] - tests["trigger_level"]).all()
+    for column in ("ratio", "trigger_level", "cushion", "passing"):
+        assert tests[column].tolist() == [period["coverage_tests"][0][column] for period in periods]
+    assert tests["cushion"].tolist() == pytest.approx(CLO_REFERENCE["oc_cushion"], abs=1e-14)
     # The deal call redeems everything in 2028.
     assert frame["date"].iloc[-1] <= "2028-04-01"
 
@@ -473,9 +476,10 @@ def test_tranche_cashflows_and_equity_metrics_are_typed_results() -> None:
     flows = tranches["A"]
     assert isinstance(flows, TrancheCashflows)
     frame = flows.to_pandas()
-    assert frame["interest"].sum() == pytest.approx(flows.total_interest.amount)
-    assert frame["principal"].sum() == pytest.approx(flows.total_principal.amount)
-    assert flows.total_principal.amount == pytest.approx(60_000_000.0)
+    assert frame["interest"].tolist() == pytest.approx(CLO_REFERENCE["senior_interest_by_period"], rel=0, abs=1e-6)
+    assert frame["principal"].tolist() == pytest.approx(CLO_REFERENCE["senior_principal_by_period"], rel=0, abs=1e-6)
+    assert flows.total_interest.amount == pytest.approx(CLO_REFERENCE["senior_interest"], rel=0, abs=1e-6)
+    assert flows.total_principal.amount == pytest.approx(60_000_000.0, rel=0, abs=1e-6)
     assert len(flows.accrual_periods) == len(flows.interest_flows)
     assert TrancheCashflows.from_json(flows.to_json()).to_json() == flows.to_json()
     with pytest.raises(KeyError, match="Z"):
@@ -488,7 +492,8 @@ def test_tranche_cashflows_and_equity_metrics_are_typed_results() -> None:
     assert equity.invested == 10_000_000.0
     assert equity.irr is not None
     assert math.isfinite(equity.irr)
-    assert equity.moic == pytest.approx(sum(value for _, value in equity.cash_on_cash))
+    assert equity.moic == pytest.approx(CLO_REFERENCE["equity_moic"], abs=1e-14)
+    assert [value for _, value in equity.cash_on_cash] == pytest.approx(CLO_REFERENCE["equity_cash_on_cash"], abs=1e-14)
     assert len(equity.to_pandas()) == len(equity.cash_on_cash)
     assert equity.to_arrow().num_rows == len(equity.cash_on_cash)
     assert equity.to_polars().height == len(equity.cash_on_cash)
@@ -596,9 +601,12 @@ def test_typed_constructors_accept_the_payment_calendar() -> None:
     )
     assert deal.calendar_id == "nyse"
     flows = deal.run_simulation(_market(), CLOSE).tranches["A"]
-    # Registry defaults carry defaults and recoveries, so the note is not made whole.
-    assert 0.0 < flows.total_principal.amount < 100_000_000.0
-    assert flows.to_pandas()["principal"].sum() == pytest.approx(flows.total_principal.amount)
+    # Offline Decimal principal projection, 32 quarters with 2% CDR, then
+    # 20% CPR on survivors. Recover 60% after four quarters, including the tail.
+    assert flows.total_principal.amount == pytest.approx(97_073_102.227_770_75, rel=0, abs=1e-6)
+    assert len(flows.principal_flows) == 36
+    assert flows.principal_flows[-1][0] == datetime.date(2033, 1, 3)
+    assert flows.to_pandas()["principal"].tolist() == [m.amount for _, m in flows.principal_flows]
 
 
 def test_attachment_points_are_derived_from_balances() -> None:
@@ -981,8 +989,36 @@ def test_structured_credit_has_the_typed_instrument_surface() -> None:
 
     typed = price_instrument(deal, market, CLOSE, metrics=["wal"])
     wire = price_instrument(json.loads(deal.to_json()), market, CLOSE, metrics=["wal"])
-    assert typed.value.amount == pytest.approx(wire.value.amount)
-    assert typed.get_metric("wal") == pytest.approx(wire.get_metric("wal"))
+    for result in (typed, wire):
+        assert result.value.amount == pytest.approx(CLO_REFERENCE["npv"], rel=0, abs=1e-6)
+        assert result.get_metric("wal") == pytest.approx(CLO_REFERENCE["wal"], rel=0, abs=1e-13)
+
+
+def test_stochastic_capture_keeps_the_enabled_deal_order_and_every_path_pv() -> None:
+    deal = _clo().enable_stochastic("per_name")
+    result = deal.price_stochastic(
+        _market(),
+        CLOSE,
+        num_paths=8,
+        capture={"paths": {"mode": "all", "states": False, "events": False, "cashflows": False}},
+    )
+    expected = CLO_REFERENCE["per_name"]
+    assert [t["tranche_id"] for t in result.tranche_results] == ["A", "B", "E"]
+    assert result.num_paths == 16
+    assert result.npv.amount == pytest.approx(expected["npv"], rel=0, abs=1e-5)
+    assert result.capture is not None
+    assert result.capture.error is None
+    paths = result.capture.paths
+    assert paths is not None
+    assert paths.is_complete()
+    outcomes = paths.outcomes_table().to_pandas()
+    assert outcomes["path_id"].tolist() == list(range(16))
+    assert outcomes["pv"].tolist() == pytest.approx(expected["path_pvs"], rel=0, abs=1e-5)
+    distribution = paths.distribution
+    assert distribution is not None
+    assert distribution["count"] == 16
+    assert distribution["min"] == pytest.approx(expected["minimum"], rel=0, abs=1e-5)
+    assert distribution["max"] == pytest.approx(expected["maximum"], rel=0, abs=1e-5)
 
 
 def test_structured_credit_reports_the_effective_policies() -> None:
@@ -1036,40 +1072,33 @@ def test_recovery_only_configuration_is_reported_and_fully_disabled(recovery: di
 
 
 def test_period_detail_reconciles_with_tranche_flows_on_a_called_deal() -> None:
-    """The 2028 call redeems outside the waterfall; the period record still adds up."""
+    """The 2028 redemption is a separate principal entry outside the waterfall."""
     run = json.loads(_clo().run_simulation(_market(), CLOSE).to_json())
     periods = run["diagnostics"]["periods"]
-    assert run["diagnostics"]["periods"][-1]["non_waterfall_payments"]
-    assert {p["source"] for p in periods[-1]["non_waterfall_payments"]} == {"redemption"}
+    assert all(not period["non_waterfall_payments"] for period in periods[:-1])
+    redemptions = periods[-1]["non_waterfall_payments"]
+    assert [p["tranche_id"] for p in redemptions] == ["A", "B", "E"]
+    assert {p["source"] for p in redemptions} == {"redemption"}
     recipients = {"A": {"tranche": "A"}, "B": {"tranche": "B"}, "E": "equity"}
-    for tranche_id, recipient in recipients.items():
+    for payment in redemptions:
+        tranche_id = payment["tranche_id"]
         flows = run["tranches"][tranche_id]
-        booked: dict[str, float] = {}
-        for date, amount in flows["interest_flows"] + flows["principal_flows"]:
-            booked[date] = booked.get(date, 0.0) + float(amount["amount"])
-        reported: dict[str, float] = {}
-        for period in periods:
-            date = period["payment_date"]
-            for record in period["waterfall"]["payment_records"]:
-                if record["recipient"] == recipient:
-                    reported[date] = reported.get(date, 0.0) + float(record["paid_amount"]["amount"])
-            for payment in period["non_waterfall_payments"]:
-                if payment["tranche_id"] == tranche_id:
-                    cash = float(payment["interest"]["amount"]) + float(payment["principal"]["amount"])
-                    reported[payment["payment_date"]] = reported.get(payment["payment_date"], 0.0) + cash
-        for date in booked.keys() | reported.keys():
-            assert reported.get(date, 0.0) == pytest.approx(booked.get(date, 0.0), abs=1e-6), (tranche_id, date)
+        assert payment["interest"] == {"amount": "0", "currency": "USD"}
+        assert flows["principal_flows"][-1] == [payment["payment_date"], payment["principal"]]
+        for principal, booked in ((True, flows["principal_flows"][:-1]), (False, flows["interest_flows"])):
+            assert booked == [
+                [period["payment_date"], record["paid_amount"]]
+                for period in periods
+                for record in period["waterfall"]["payment_records"]
+                if record["recipient"] == recipients[tranche_id] and record["is_principal"] == principal
+            ]
 
 
 def test_first_breaches_and_credit_enhancement_come_from_run_simulation() -> None:
     diagnostics = _clo().run_simulation(_market(), CLOSE).diagnostics
     assert [entry["test_id"] for entry in diagnostics.first_breaches] == ["OC_A"]
-    failing = [
-        period["payment_date"]
-        for period in diagnostics.periods
-        if any(not test["passing"] for test in period["coverage_tests"])
-    ]
-    assert diagnostics.first_breaches[0]["first_breach"] == (failing[0] if failing else None)
+    assert diagnostics.first_breaches[0]["first_breach"] is None
+    assert all(period["coverage_tests"][0]["passing"] for period in diagnostics.periods)
     first = diagnostics.periods[0]["credit_enhancement"]
     assert [entry["tranche_id"] for entry in first] == ["A", "B", "E"]
     assert first[0]["credit_enhancement"] > first[1]["credit_enhancement"] > first[2]["credit_enhancement"]
@@ -1113,7 +1142,8 @@ def test_pool_report_is_one_native_call_over_the_pool_analytics() -> None:
     assert report.total_balance.amount == 1000.0
     assert isinstance(report.stats, PoolStats)
     assert report.stats.to_json() == calculate_pool_stats(pool, CLOSE).to_json()
-    assert report.warf == pytest.approx((400 * 1350 + 300 * 2720 + 100 * 3650) / 800)
+    # BB, B and unrated performing balances of 400, 300 and 100 carry factors 1350, 2720 and 3650.
+    assert report.warf == pytest.approx(2151.25)
 
     assert all(isinstance(row, PoolConcentrationEntry) for row in report.by_obligor)
     assert [row.key for row in report.by_obligor] == ["X", "Y", "Z", None]
@@ -1124,7 +1154,19 @@ def test_pool_report_is_one_native_call_over_the_pool_analytics() -> None:
 
     frame = report.to_pandas()
     assert list(frame.columns) == ["dimension", "key", "balance", "currency", "balance_pct", "asset_count"]
-    assert frame.groupby("dimension")["balance_pct"].sum().tolist() == pytest.approx([100.0, 100.0, 100.0])
+    assert frame["balance_pct"].tolist() == [
+        40.0,
+        30.0,
+        20.0,
+        10.0,  # obligor
+        60.0,
+        30.0,
+        10.0,  # industry
+        40.0,
+        30.0,
+        20.0,
+        10.0,  # rating
+    ]
     assert report.to_arrow().num_rows == len(frame)
     assert report.to_polars().height == len(frame)
 
@@ -1143,19 +1185,19 @@ def test_standalone_tranche_prices_the_same_cashflows_inside_a_portfolio() -> No
     assert note.tranche_id == "B"
     price = price_instrument(note, market, CLOSE, metrics=["wal", "dv01"])
     standalone = tranche_metrics(deal, "B", market, CLOSE, metrics=["wal", "dv01"])
+    # Independently discounted 16 ACT/360 coupons at 7% on USD 30m and
+    # par redemption at the call. Unadjusted quarter accruals, NYSE following
+    # payments through Jan 3, 2028, continuous 4% ACT/365F from Jan 1, 2024.
+    # Both monetary checks allow a cent for summation and currency rounding.
     flows = deal.run_simulation(market, CLOSE).tranches["B"].cashflows
-    curve = market.get_discount("USD-OIS")
-    expected = math.fsum(
-        money.amount * curve.df_between_dates(CLOSE, payment_date)
-        for payment_date, money in flows
-        if payment_date > CLOSE
-    )
-    assert price.value.amount == pytest.approx(expected, abs=0.01)
+    assert len(flows) == 17
+    assert flows[-1] == (datetime.date(2028, 1, 3), usd(30_000_000))
+    assert price.value.amount == pytest.approx(33_391_437.904924095, abs=0.01)
     assert price.value.amount < standalone.pv  # The active call shortens the selected note.
     assert price.metrics["wal"] == pytest.approx(standalone.metrics["wal"])
     assert price_instrument(json.loads(note.to_json()), market, CLOSE).value == price.value
     book = Portfolio.builder("NOTE", USD, CLOSE).build().with_position(Position("B", note, -2.0))
     priced = value_portfolio(book, market, metrics=[])
-    assert priced.total_value == pytest.approx(-2.0 * expected, abs=0.01)
+    assert priced.total_value == pytest.approx(-66_782_875.80984819, abs=0.01)
     with pytest.raises(KeyError):
         StructuredCreditTranche.from_deal(deal, "unknown")

@@ -347,11 +347,16 @@ mod tests {
         let vol = 0.20;
         let t = 2.0;
         let m = 2.0;
-        let base = convexity_adjustment_with_frequency(vol, t, 10.0, f, m, 0.0);
-        for delay in [-2.0 / 365.0, 0.25, 5.0] {
+        // Hagan's log-weight derivative for a 10Y semiannual annuity,
+        // evaluated offline. Delays are in years and adjustments in rate units.
+        for (delay, expected) in [
+            (0.0, 0.0006176176862562894),
+            (-0.005479452054794521, 0.0006183053037690479),
+            (0.25, 0.0005862451372366815),
+            (5.0, -0.00000983329413586762),
+        ] {
             let adjusted = convexity_adjustment_with_frequency(vol, t, 10.0, f, m, delay);
-            let expected_change = -m * delay / (m + f) * f * f * vol * vol * t;
-            assert!((adjusted - base - expected_change).abs() < 1e-15);
+            assert!((adjusted - expected).abs() < 1e-15);
             assert_eq!(
                 convexity_adjustment_with_frequency(0.0, t, 10.0, f, m, delay),
                 0.0
@@ -362,10 +367,17 @@ mod tests {
     #[test]
     fn first_order_mean_converges_to_normalized_replication_at_variance_order() {
         let f = 0.04;
-        for delay in [0.0, 0.25, 5.0] {
+        // Offline first-order means for each delay. The approximation error
+        // should decay faster than the retained variance term.
+        for (delay, targets) in [
+            (0.0, [0.04001235235372513, 0.04000308808843128]),
+            (0.25, [0.04001172490274473, 0.040002931225686184]),
+            (5.0, [0.03999980333411728, 0.03999995083352932]),
+        ] {
             let errors: Vec<f64> = [0.04, 0.02]
                 .into_iter()
-                .map(|vol| {
+                .zip(targets)
+                .map(|(vol, approximate)| {
                     let surface = VolSurface::builder("CMS-CONVERGENCE")
                         .secondary_axis(VolSurfaceAxis::Strike)
                         .quote_type(VolQuoteType::BlackLognormal)
@@ -387,8 +399,6 @@ mod tests {
                     };
                     let mean = replicated_cms_optionlet(&inputs, 0.0, OptionType::Call)
                         .expect("positive-rate mean");
-                    let approximate =
-                        f + convexity_adjustment_with_frequency(vol, 1.0, 10.0, f, 2.0, delay);
                     (mean - approximate).abs()
                 })
                 .collect();
@@ -402,75 +412,221 @@ mod tests {
     }
     #[test]
     fn replication_matches_independent_lognormal_density_grid_and_tail_limits() {
-        // Integrate the payment-measure density directly. The production
-        // implementation instead integrates Black swaption hedge prices and
-        // derivatives of the annuity mapping.
-        let simpson = |f: &dyn Fn(f64) -> f64, lo: f64, hi: f64, steps: usize| {
-            let h = (hi - lo) / steps as f64;
-            let sum: f64 = (1..steps)
-                .map(|i| (if i % 2 == 0 { 2.0 } else { 4.0 }) * f(lo + i as f64 * h))
-                .sum();
-            h / 3.0 * (f(lo) + f(hi) + sum)
-        };
-        let budget = 1e-5; // 0.1 bp of unit coupon notional times accrual.
-        for (vol, expiry) in [(0.2_f64, 1.0_f64), (0.6, 5.0), (0.8, 10.0)] {
-            for (tenor, delay) in [(2.0_f64, 0.25_f64), (30.0, 5.0)] {
-                let surface = VolSurface::builder("DENSITY-REFERENCE")
-                    .secondary_axis(VolSurfaceAxis::Strike)
-                    .quote_type(VolQuoteType::BlackLognormal)
-                    .interpolation_mode(VolInterpolationMode::Vol)
-                    .expiries(&[expiry])
-                    .secondary_values(&[0.001, 1.0])
-                    .row(&[vol, vol])
-                    .build()
-                    .unwrap();
-                let inputs = CmsOptionletInputs {
-                    forward_rate: 0.04,
-                    time_to_fixing: expiry,
-                    df_pay: 0.91,
-                    vol_surface: &surface,
-                    cms_tenor: tenor,
-                    payments_per_year: 2.0,
-                    payment_delay: delay,
-                };
-                let stddev = vol * expiry.sqrt();
-                for strike in [0.01_f64, 0.04, 0.08] {
-                    let actual =
-                        replicated_cms_optionlet(&inputs, strike, OptionType::Call).unwrap();
-                    let z_strike = ((strike / 0.04).ln() + 0.5 * stddev.powi(2)) / stddev;
-                    let density = |z: f64| {
-                        let rate = 0.04 * (stddev * z - 0.5 * stddev.powi(2)).exp();
-                        let log_base = (rate / 2.0).ln_1p();
-                        let annuity = -(-2.0 * tenor * log_base).exp_m1() / rate;
-                        let h = (-2.0 * delay * log_base).exp() / annuity;
-                        (
-                            rate,
-                            h * (-0.5 * z * z).exp() / std::f64::consts::TAU.sqrt(),
-                        )
-                    };
-                    let mut references = Vec::new();
-                    for (steps, tail) in [(256, 8.0), (512, 10.0), (1024, 12.0)] {
-                        let denominator = simpson(&|z| density(z).1, -tail, tail, steps);
-                        let numerator = simpson(
-                            &|z| {
-                                let (rate, weight) = density(z);
-                                (rate - strike).max(0.0) * weight
-                            },
-                            z_strike.max(-tail),
-                            tail,
-                            steps,
-                        );
-                        let reference = 0.91 * numerator / denominator;
-                        assert!(
-                            (actual - reference).abs() < budget,
-                            "vol={vol}, expiry={expiry}, tenor={tenor}, delay={delay}, strike={strike}, steps={steps}, tail={tail}: actual={actual}, reference={reference}"
-                        );
-                        references.push(reference);
-                    }
+        // Independent Simpson integrals of the normalized payment-measure
+        // lognormal density, split at the strike. For each strike the three
+        // unit PVs use (steps, standard deviations) = (256,8), (512,10),
+        // (1024,12). Budget is 0.1 bp of coupon notional times accrual.
+        let budget = 1e-5;
+        for (vol, expiry, tenor, delay, rows) in [
+            (
+                0.2,
+                1.0,
+                2.0,
+                0.25,
+                [
+                    (
+                        0.01,
+                        [
+                            0.027357557111815846,
+                            0.027357557111815894,
+                            0.027357557111815933,
+                        ],
+                    ),
+                    (
+                        0.04,
+                        [
+                            0.002932830389426164,
+                            0.002932830352638281,
+                            0.002932830346811423,
+                        ],
+                    ),
+                    (
+                        0.08,
+                        [7.187943963886e-7, 7.187945202741997e-7, 7.18794558977669e-7],
+                    ),
+                ],
+            ),
+            (
+                0.2,
+                1.0,
+                30.0,
+                5.0,
+                [
+                    (
+                        0.01,
+                        [
+                            0.027723683446403944,
+                            0.027723683446404034,
+                            0.027723683446403986,
+                        ],
+                    ),
+                    (
+                        0.04,
+                        [
+                            0.003142858517001519,
+                            0.003142858480513566,
+                            0.003142858474734183,
+                        ],
+                    ),
+                    (
+                        0.08,
+                        [
+                            9.012522631003313e-7,
+                            9.012524084442744e-7,
+                            9.012524538449778e-7,
+                        ],
+                    ),
+                ],
+            ),
+            (
+                0.6,
+                5.0,
+                2.0,
+                0.25,
+                [
+                    (
+                        0.01,
+                        [
+                            0.035942433702134825,
+                            0.03594243376237217,
+                            0.03594243376521906,
+                        ],
+                    ),
+                    (
+                        0.04,
+                        [
+                            0.024622624208536215,
+                            0.02462262413631828,
+                            0.024622624117061936,
+                        ],
+                    ),
+                    (
+                        0.08,
+                        [
+                            0.017704510536728148,
+                            0.017704510502175017,
+                            0.017704510488355505,
+                        ],
+                    ),
+                ],
+            ),
+            (
+                0.6,
+                5.0,
+                30.0,
+                5.0,
+                [
+                    (
+                        0.01,
+                        [
+                            0.03805261907159938,
+                            0.03805261911240544,
+                            0.038052619118563294,
+                        ],
+                    ),
+                    (
+                        0.04,
+                        [
+                            0.02471385065283258,
+                            0.02471385059177344,
+                            0.024713850581415325,
+                        ],
+                    ),
+                    (
+                        0.08,
+                        [
+                            0.015564746512379074,
+                            0.015564746362180547,
+                            0.01556474633482917,
+                        ],
+                    ),
+                ],
+            ),
+            (
+                0.8,
+                10.0,
+                2.0,
+                0.25,
+                [
+                    (
+                        0.01,
+                        [
+                            0.20206135770044215,
+                            0.20206421532180202,
+                            0.20206421538082855,
+                        ],
+                    ),
+                    (
+                        0.04,
+                        [0.19726857635107714, 0.197271433952705, 0.19727143400818278],
+                    ),
+                    (
+                        0.08,
+                        [
+                            0.19343562547499918,
+                            0.19343848309865733,
+                            0.19343848315825335,
+                        ],
+                    ),
+                ],
+            ),
+            (
+                0.8,
+                10.0,
+                30.0,
+                5.0,
+                [
+                    (
+                        0.01,
+                        [
+                            0.023586281196292396,
+                            0.023586281241512748,
+                            0.023586281249234342,
+                        ],
+                    ),
+                    (
+                        0.04,
+                        [
+                            0.017811065558153427,
+                            0.017811065721294227,
+                            0.01781106575131446,
+                        ],
+                    ),
+                    (
+                        0.08,
+                        [
+                            0.013234710112673333,
+                            0.013234710130197336,
+                            0.013234710133374645,
+                        ],
+                    ),
+                ],
+            ),
+        ] {
+            let surface = VolSurface::builder("DENSITY-REFERENCE")
+                .secondary_axis(VolSurfaceAxis::Strike)
+                .quote_type(VolQuoteType::BlackLognormal)
+                .interpolation_mode(VolInterpolationMode::Vol)
+                .expiries(&[expiry])
+                .secondary_values(&[0.001, 1.0])
+                .row(&[vol, vol])
+                .build()
+                .unwrap();
+            let inputs = CmsOptionletInputs {
+                forward_rate: 0.04,
+                time_to_fixing: expiry,
+                df_pay: 0.91,
+                vol_surface: &surface,
+                cms_tenor: tenor,
+                payments_per_year: 2.0,
+                payment_delay: delay,
+            };
+            for (strike, references) in rows {
+                let actual = replicated_cms_optionlet(&inputs, strike, OptionType::Call).unwrap();
+                for reference in references {
                     assert!(
-                        references
-                            .windows(2)
-                            .all(|pair| (pair[1] - pair[0]).abs() < budget)
+                        (actual - reference).abs() < budget,
+                        "vol={vol}, expiry={expiry}, tenor={tenor}, delay={delay}, strike={strike}: actual={actual}, reference={reference}"
                     );
                 }
             }

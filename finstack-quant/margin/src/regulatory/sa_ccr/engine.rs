@@ -307,16 +307,83 @@ mod tests {
             .calculate_ead(std::slice::from_ref(&trade), &config_with_nica)
             .expect("with NICA");
 
-        // Adding NICA reduces V - C (more negative), which pushes the
-        // multiplier further below 1 and therefore reduces PFE.
+        // CRE52 and BCBS 279 para 149, ACT/365F 1,827 days, IR 0.5%, 10-day MPOR.
+        // The fixed USD controls allow sub-microdollar roundoff in the exponential.
+        assert_eq!(result_no.add_on_by_asset_class.len(), 1);
         assert!(
-            result_with.multiplier <= result_no.multiplier,
+            (result_no.add_on_by_asset_class[&SaCcrAssetClass::InterestRate] - 664237.6733401209)
+                .abs()
+                < 1e-7,
+            "result_no.add_on_by_asset_class[&SaCcrAssetClass::InterestRate]: {}",
+            result_no.add_on_by_asset_class[&SaCcrAssetClass::InterestRate]
+        );
+        assert!(
+            (result_no.add_on_aggregate - 664237.6733401209).abs() < 1e-7,
+            "result_no.add_on_aggregate: {}",
+            result_no.add_on_aggregate
+        );
+        assert!(
+            (result_no.rc - 500000.0).abs() < 1e-7,
+            "result_no.rc: {}",
+            result_no.rc
+        );
+        assert!(
+            (result_no.multiplier - 0.18104756893073187).abs() < 1e-12,
+            "result_no.multiplier: {}",
+            result_no.multiplier
+        );
+        assert!(
+            (result_no.pfe - 120258.61595043451).abs() < 1e-7,
+            "result_no.pfe: {}",
+            result_no.pfe
+        );
+        assert!(
+            (result_no.ead - 868362.0623306083).abs() < 1e-7,
+            "result_no.ead: {}",
+            result_no.ead
+        );
+        assert_eq!(result_with.add_on_by_asset_class.len(), 1);
+        assert!(
+            (result_with.add_on_by_asset_class[&SaCcrAssetClass::InterestRate] - 664237.6733401209)
+                .abs()
+                < 1e-7,
+            "result_with.add_on_by_asset_class[&SaCcrAssetClass::InterestRate]: {}",
+            result_with.add_on_by_asset_class[&SaCcrAssetClass::InterestRate]
+        );
+        assert!(
+            (result_with.add_on_aggregate - 664237.6733401209).abs() < 1e-7,
+            "result_with.add_on_aggregate: {}",
+            result_with.add_on_aggregate
+        );
+        assert!(
+            (result_with.rc - 0.0).abs() < 1e-7,
+            "result_with.rc: {}",
+            result_with.rc
+        );
+        assert!(
+            (result_with.multiplier - 0.06216397180686073).abs() < 1e-12,
+            "result_with.multiplier: {}",
+            result_with.multiplier
+        );
+        assert!(
+            (result_with.pfe - 41291.65199857004).abs() < 1e-7,
+            "result_with.pfe: {}",
+            result_with.pfe
+        );
+        assert!(
+            (result_with.ead - 57808.312797998056).abs() < 1e-7,
+            "result_with.ead: {}",
+            result_with.ead
+        );
+
+        assert!(
+            result_with.multiplier < result_no.multiplier,
             "NICA should not increase multiplier: no_nica={} with_nica={}",
             result_no.multiplier,
             result_with.multiplier,
         );
         assert!(
-            result_with.pfe <= result_no.pfe,
+            result_with.pfe < result_no.pfe,
             "NICA should not increase PFE: no_nica={} with_nica={}",
             result_no.pfe,
             result_with.pfe,
@@ -330,6 +397,12 @@ mod tests {
         use crate::regulatory::sa_ccr::pfe::multiplier;
         // When V - C is very negative relative to AddOn, multiplier -> floor.
         let mult = multiplier(-1_000_000.0, 100_000.0);
+        assert!(
+            (mult - 0.054919978152067866).abs() < 1e-12,
+            "mult: {}",
+            mult
+        );
+
         assert!(mult > 0.04, "multiplier should be > floor");
         assert!(mult < 1.0, "multiplier should be < 1.0");
     }
@@ -399,20 +472,39 @@ mod tests {
         let config = unmargined_config(0.0);
         let trade = simple_ir_trade("T1", 100_000_000.0, 1.0, 2_500_000.0);
         let result = engine.calculate_ead(&[trade], &config).expect("calculate");
-        // RC = max(V - C, 0) = max(2.5M - 0, 0) = 2.5M.
+        // CRE52 worksheet, 2024-01-15 to 2029-01-15, ACT/365F, 50 bp, no collateral.
+        assert_eq!(result.alpha, 1.4);
+        assert_eq!(result.add_on_by_asset_class.len(), 1);
         assert!(
-            (result.rc - 2_500_000.0).abs() < 1.0,
-            "RC unmargined: expected 2.5M, got {}",
+            (result.add_on_by_asset_class[&SaCcrAssetClass::InterestRate] - 2214125.5778004033)
+                .abs()
+                < 1e-7,
+            "result.add_on_by_asset_class[&SaCcrAssetClass::InterestRate]: {}",
+            result.add_on_by_asset_class[&SaCcrAssetClass::InterestRate]
+        );
+        assert!(
+            (result.add_on_aggregate - 2214125.5778004033).abs() < 1e-7,
+            "result.add_on_aggregate: {}",
+            result.add_on_aggregate
+        );
+        assert!(
+            (result.rc - 2500000.0).abs() < 1e-7,
+            "result.rc: {}",
             result.rc
         );
-        assert!(result.ead > 0.0, "EAD should be positive");
-        assert!(result.pfe > 0.0, "PFE should be positive");
-        assert!((result.alpha - 1.4).abs() < 1e-10);
-        // EAD = 1.4 * (RC + PFE).
-        let expected_ead = 1.4 * (result.rc + result.pfe);
         assert!(
-            (result.ead - expected_ead).abs() < 1.0,
-            "EAD = alpha*(RC+PFE): expected {expected_ead}, got {}",
+            (result.multiplier - 1.0).abs() < 1e-12,
+            "result.multiplier: {}",
+            result.multiplier
+        );
+        assert!(
+            (result.pfe - 2214125.5778004033).abs() < 1e-7,
+            "result.pfe: {}",
+            result.pfe
+        );
+        assert!(
+            (result.ead - 6599775.808920564).abs() < 1e-7,
+            "result.ead: {}",
             result.ead
         );
     }
@@ -437,6 +529,72 @@ mod tests {
         // Margined with matching collateral.
         let margined = margined_config(2_000_000.0, 0.0, 100_000.0, 500_000.0);
         let result_m = engine.calculate_ead(&trades, &margined).expect("margined");
+        assert_eq!(result_u.add_on_by_asset_class.len(), 1);
+        assert!(
+            (result_u.add_on_by_asset_class[&SaCcrAssetClass::InterestRate] - 1107062.7889002017)
+                .abs()
+                < 1e-7,
+            "result_u.add_on_by_asset_class[&SaCcrAssetClass::InterestRate]: {}",
+            result_u.add_on_by_asset_class[&SaCcrAssetClass::InterestRate]
+        );
+        assert!(
+            (result_u.add_on_aggregate - 1107062.7889002017).abs() < 1e-7,
+            "result_u.add_on_aggregate: {}",
+            result_u.add_on_aggregate
+        );
+        assert!(
+            (result_u.rc - 2000000.0).abs() < 1e-7,
+            "result_u.rc: {}",
+            result_u.rc
+        );
+        assert!(
+            (result_u.multiplier - 1.0).abs() < 1e-12,
+            "result_u.multiplier: {}",
+            result_u.multiplier
+        );
+        assert!(
+            (result_u.pfe - 1107062.7889002017).abs() < 1e-7,
+            "result_u.pfe: {}",
+            result_u.pfe
+        );
+        assert!(
+            (result_u.ead - 4349887.904460282).abs() < 1e-7,
+            "result_u.ead: {}",
+            result_u.ead
+        );
+        assert_eq!(result_m.add_on_by_asset_class.len(), 1);
+        assert!(
+            (result_m.add_on_by_asset_class[&SaCcrAssetClass::InterestRate] - 332118.83667006047)
+                .abs()
+                < 1e-7,
+            "result_m.add_on_by_asset_class[&SaCcrAssetClass::InterestRate]: {}",
+            result_m.add_on_by_asset_class[&SaCcrAssetClass::InterestRate]
+        );
+        assert!(
+            (result_m.add_on_aggregate - 332118.83667006047).abs() < 1e-7,
+            "result_m.add_on_aggregate: {}",
+            result_m.add_on_aggregate
+        );
+        assert!(
+            (result_m.rc - 0.0).abs() < 1e-7,
+            "result_m.rc: {}",
+            result_m.rc
+        );
+        assert!(
+            (result_m.multiplier - 0.48013595894949807).abs() < 1e-12,
+            "result_m.multiplier: {}",
+            result_m.multiplier
+        );
+        assert!(
+            (result_m.pfe - 159462.1961297712).abs() < 1e-7,
+            "result_m.pfe: {}",
+            result_m.pfe
+        );
+        assert!(
+            (result_m.ead - 223247.07458167968).abs() < 1e-7,
+            "result_m.ead: {}",
+            result_m.ead
+        );
 
         assert!(
             result_m.ead < result_u.ead,
@@ -500,15 +658,45 @@ mod tests {
             .calculate_ead(&[ir_trade, fx_trade], &config)
             .expect("calculate");
 
+        // CRE52, FX 4% and IR 50 bp. The one-year FX maturity factor is capped at unity.
+        assert_eq!(result.add_on_by_asset_class.len(), 2);
         assert!(
-            result.add_on_by_asset_class.len() >= 2,
-            "should have add-ons for at least 2 asset classes"
+            (result.add_on_by_asset_class[&SaCcrAssetClass::InterestRate] - 2214125.5778004033)
+                .abs()
+                < 1e-7,
+            "result.add_on_by_asset_class[&SaCcrAssetClass::InterestRate]: {}",
+            result.add_on_by_asset_class[&SaCcrAssetClass::InterestRate]
         );
-        // Aggregate add-on = sum of individual add-ons.
-        let sum: f64 = result.add_on_by_asset_class.values().sum();
         assert!(
-            (result.add_on_aggregate - sum).abs() < 1.0,
-            "aggregate add-on = sum of per-class"
+            (result.add_on_by_asset_class[&SaCcrAssetClass::ForeignExchange] - 2000000.0).abs()
+                < 1e-7,
+            "result.add_on_by_asset_class[&SaCcrAssetClass::ForeignExchange]: {}",
+            result.add_on_by_asset_class[&SaCcrAssetClass::ForeignExchange]
+        );
+        assert!(
+            (result.add_on_aggregate - 4214125.577800403).abs() < 1e-7,
+            "result.add_on_aggregate: {}",
+            result.add_on_aggregate
+        );
+        assert!(
+            (result.rc - 1500000.0).abs() < 1e-7,
+            "result.rc: {}",
+            result.rc
+        );
+        assert!(
+            (result.multiplier - 1.0).abs() < 1e-12,
+            "result.multiplier: {}",
+            result.multiplier
+        );
+        assert!(
+            (result.pfe - 4214125.577800403).abs() < 1e-7,
+            "result.pfe: {}",
+            result.pfe
+        );
+        assert!(
+            (result.ead - 7999775.808920564).abs() < 1e-7,
+            "result.ead: {}",
+            result.ead
         );
     }
 
@@ -542,6 +730,35 @@ mod tests {
         let config = unmargined_config(10_000_000.0);
         let trade = simple_ir_trade("T1", 100_000_000.0, -1.0, -5_000_000.0);
         let result = engine.calculate_ead(&[trade], &config).expect("calculate");
+        assert_eq!(result.add_on_by_asset_class.len(), 1);
+        assert!(
+            (result.add_on_by_asset_class[&SaCcrAssetClass::InterestRate] - 2214125.5778004033)
+                .abs()
+                < 1e-7,
+            "result.add_on_by_asset_class[&SaCcrAssetClass::InterestRate]: {}",
+            result.add_on_by_asset_class[&SaCcrAssetClass::InterestRate]
+        );
+        assert!(
+            (result.add_on_aggregate - 2214125.5778004033).abs() < 1e-7,
+            "result.add_on_aggregate: {}",
+            result.add_on_aggregate
+        );
+        assert!((result.rc - 0.0).abs() < 1e-7, "result.rc: {}", result.rc);
+        assert!(
+            (result.multiplier - 0.07686539680323368).abs() < 1e-12,
+            "result.multiplier: {}",
+            result.multiplier
+        );
+        assert!(
+            (result.pfe - 170189.64110981705).abs() < 1e-7,
+            "result.pfe: {}",
+            result.pfe
+        );
+        assert!(
+            (result.ead - 238265.49755374386).abs() < 1e-7,
+            "result.ead: {}",
+            result.ead
+        );
         assert!(
             result.ead >= 0.0,
             "EAD must be non-negative, got {}",
@@ -564,7 +781,72 @@ mod tests {
             .calculate_ead(&trades, &config)
             .expect("alpha override");
         assert_eq!(overridden.alpha, 2.0);
-        assert!((overridden.ead - default.ead * 2.0 / 1.4).abs() <= 1e-6 * default.ead);
+        assert_eq!(default.add_on_by_asset_class.len(), 1);
+        assert!(
+            (default.add_on_by_asset_class[&SaCcrAssetClass::InterestRate] - 221412.55778004034)
+                .abs()
+                < 1e-7,
+            "default.add_on_by_asset_class[&SaCcrAssetClass::InterestRate]: {}",
+            default.add_on_by_asset_class[&SaCcrAssetClass::InterestRate]
+        );
+        assert!(
+            (default.add_on_aggregate - 221412.55778004034).abs() < 1e-7,
+            "default.add_on_aggregate: {}",
+            default.add_on_aggregate
+        );
+        assert!(
+            (default.rc - 50000.0).abs() < 1e-7,
+            "default.rc: {}",
+            default.rc
+        );
+        assert!(
+            (default.multiplier - 1.0).abs() < 1e-12,
+            "default.multiplier: {}",
+            default.multiplier
+        );
+        assert!(
+            (default.pfe - 221412.55778004034).abs() < 1e-7,
+            "default.pfe: {}",
+            default.pfe
+        );
+        assert!(
+            (default.ead - 379977.5808920564).abs() < 1e-7,
+            "default.ead: {}",
+            default.ead
+        );
+        assert_eq!(overridden.add_on_by_asset_class.len(), 1);
+        assert!(
+            (overridden.add_on_by_asset_class[&SaCcrAssetClass::InterestRate] - 221412.55778004034)
+                .abs()
+                < 1e-7,
+            "overridden.add_on_by_asset_class[&SaCcrAssetClass::InterestRate]: {}",
+            overridden.add_on_by_asset_class[&SaCcrAssetClass::InterestRate]
+        );
+        assert!(
+            (overridden.add_on_aggregate - 221412.55778004034).abs() < 1e-7,
+            "overridden.add_on_aggregate: {}",
+            overridden.add_on_aggregate
+        );
+        assert!(
+            (overridden.rc - 50000.0).abs() < 1e-7,
+            "overridden.rc: {}",
+            overridden.rc
+        );
+        assert!(
+            (overridden.multiplier - 1.0).abs() < 1e-12,
+            "overridden.multiplier: {}",
+            overridden.multiplier
+        );
+        assert!(
+            (overridden.pfe - 221412.55778004034).abs() < 1e-7,
+            "overridden.pfe: {}",
+            overridden.pfe
+        );
+        assert!(
+            (overridden.ead - 542825.1155600806).abs() < 1e-7,
+            "overridden.ead: {}",
+            overridden.ead
+        );
 
         assert!(SaCcrEngine::with_alpha(0.5).is_err());
     }

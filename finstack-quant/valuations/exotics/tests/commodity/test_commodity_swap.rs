@@ -5,7 +5,6 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, Tenor, TenorUnit};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, PriceCurve};
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations_core::instruments::Instrument;
@@ -155,38 +154,21 @@ fn test_commodity_swap_receive_fixed() {
     let npv_recv = receive_fixed.value(&market, as_of).expect("should price");
 
     assert_eq!(npv_pay.currency(), Currency::USD);
-    assert!(
-        npv_pay.amount() > 0.0,
-        "Pay-fixed swap in contango should have positive NPV, got {}",
-        npv_pay.amount()
-    );
-
-    // NPVs should be opposite (within floating point tolerance)
-    let diff = (npv_pay.amount() + npv_recv.amount()).abs();
-    assert!(
-        diff < 0.01,
-        "Expected opposite NPVs, got pay={}, recv={}, diff={}",
-        npv_pay.amount(),
-        npv_recv.amount(),
-        diff
-    );
+    // January to June weekday averages discounted on the OIS fixture.
+    assert!((npv_pay.amount() - 2_902.754_516_058_892_5).abs() < 1e-8);
+    assert!((npv_recv.amount() - (-2_902.754_516_058_892_5)).abs() < 1e-8);
 }
 
-// Round-trip and Parity Tests
-
-/// Round-trip test: Swap at par fixed price should have NPV ≈ 0
-///
-/// If we set the fixed price equal to the average expected floating price,
-/// the swap should have near-zero NPV at inception.
+/// USD values from the six monthly weekday averages discounted offline
+/// with Hagan-West interpolation, including the independent par quote.
 #[test]
-fn test_commodity_swap_par_rate_round_trip() {
+fn test_commodity_swap_fixed_price_and_par_quote() {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let market = create_test_market();
     let start_date = as_of;
     let end_date = Date::from_calendar_date(2025, Month::June, 30).unwrap();
 
-    // Step 1: Create a swap with a test fixed price to get the floating leg PV
-    let test_swap = CommoditySwap::builder()
+    let mut swap = CommoditySwap::builder()
         .id(InstrumentId::new("PAR-RATE-TEST"))
         .underlying(CommodityUnderlyingParams::new(
             "Energy",
@@ -195,7 +177,7 @@ fn test_commodity_swap_par_rate_round_trip() {
             Currency::USD,
         ))
         .quantity(10000.0)
-        .fixed_price(1.0) // Placeholder
+        .fixed_price(1.0)
         .forward_curve_id(CurveId::new("NG-SPOT-AVG"))
         .side(PayReceive::Pay)
         .start_date(start_date)
@@ -206,60 +188,18 @@ fn test_commodity_swap_par_rate_round_trip() {
         .build()
         .expect("should build");
 
-    // A pay-fixed NPV is linear in the fixed price: NPV(K) = Floating_PV - K × A,
-    // where A = ∑ Q × DF is the fixed leg PV per unit of fixed price. Two
-    // valuations at K = 1 and K = 2 recover both legs from the live pricer.
-    let npv_at_one = test_swap
-        .value(&market, as_of)
-        .expect("npv at K=1")
-        .amount();
-    let mut bumped_swap = test_swap;
-    bumped_swap.fixed_price = 2.0;
-    let npv_at_two = bumped_swap
-        .value(&market, as_of)
-        .expect("npv at K=2")
-        .amount();
-    let fixed_pv_per_unit = npv_at_one - npv_at_two;
-    let floating_pv = npv_at_one + fixed_pv_per_unit;
-    let par_fixed_price = floating_pv / fixed_pv_per_unit;
-
-    // Step 2: Create swap at par rate
-    let par_swap = CommoditySwap::builder()
-        .id(InstrumentId::new("PAR-SWAP"))
-        .underlying(CommodityUnderlyingParams::new(
-            "Energy",
-            "NG",
-            "MMBTU",
-            Currency::USD,
-        ))
-        .quantity(10000.0)
-        .fixed_price(par_fixed_price)
-        .forward_curve_id(CurveId::new("NG-SPOT-AVG"))
-        .side(PayReceive::Pay)
-        .start_date(start_date)
-        .maturity(end_date)
-        .frequency(Tenor::new(1, TenorUnit::Months).expect("valid tenor fixture"))
-        .discount_curve_id(CurveId::new("USD-OIS"))
-        .attributes(Attributes::new())
-        .build()
-        .expect("should build");
-
-    let npv = par_swap.value(&market, as_of).expect("should price");
-
-    // Round-trip test: NPV should be near zero
-    // Tolerance: 1bp of floating leg PV
-    let tolerance = floating_pv.abs() * 0.0001;
-    assert!(
-        npv.amount().abs() < tolerance.max(1.0),
-        "Par swap round-trip failed: NPV should be ~0, got {} (par_fixed={:.4})",
-        npv.amount(),
-        par_fixed_price
-    );
+    for (fixed, expected) in [
+        (1.0, 150_739.990_969_236_88),
+        (2.0, 91_605.096_387_965_69),
+        (3.549_086_999_082_572_6, 0.0),
+    ] {
+        swap.fixed_price = fixed;
+        let npv = swap.value(&market, as_of).expect("price swap");
+        assert!((npv.amount() - expected).abs() < 1e-8, "K={fixed} {npv:?}");
+    }
 }
 
-/// Test that cashflows sum (discounted) equals NPV
-///
-/// This validates internal consistency of the cashflow generation.
+/// Check each dated cashflow and the discounted swap NPV separately.
 #[test]
 fn test_commodity_swap_cashflow_npv_consistency() {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
@@ -288,31 +228,31 @@ fn test_commodity_swap_cashflow_npv_consistency() {
     // Get NPV
     let npv = swap.value(&market, as_of).expect("should price");
 
-    // Get cashflows and compute discounted sum
-    let cashflows = swap
-        .dated_cashflows(&market, as_of)
-        .expect("should get cashflows");
-    let disc = market.get_discount("USD-OIS").expect("discount curve");
-
-    let mut cf_pv_sum = 0.0;
-    for (date, cf) in &cashflows {
-        let df = disc
-            .df_between_dates(as_of, *date)
-            .expect("df between dates");
-        cf_pv_sum += cf.amount() * df;
+    // Weekday averages from the stated linear NG curve, including the last
+    // observation on June 30. Offline Hagan-West discounting gives the USD PV.
+    let cashflows = swap.dated_cashflows(&market, as_of).expect("cashflows");
+    let expected = [
+        (time::macros::date!(2025 - 02 - 01), 35_084.097_677_188_8),
+        (time::macros::date!(2025 - 03 - 01), 35_249.315_068_493_15),
+        (time::macros::date!(2025 - 04 - 01), 35_406.784_083_496_415),
+        (time::macros::date!(2025 - 05 - 01), 35_571.606_475_716_064),
+        (time::macros::date!(2025 - 06 - 01), 35_739.975_093_399_75),
+        (time::macros::date!(2025 - 06 - 30), 35_905.414_220_482_715),
+    ];
+    assert_eq!(cashflows.len(), 12);
+    for (date, floating) in expected {
+        for amount in [-35_500.0, floating] {
+            assert!(
+                cashflows
+                    .iter()
+                    .any(|(d, cf)| *d == date && (cf.amount() - amount).abs() < 1e-8),
+                "{date} {amount}: {cashflows:?}"
+            );
+        }
     }
-
-    // NPV should equal discounted cashflow sum
-    // Tolerance: 0.1% of NPV
-    let tolerance = npv.amount().abs() * 0.001;
-    let error = (npv.amount() - cf_pv_sum).abs();
-
     assert!(
-        error < tolerance.max(1.0),
-        "Cashflow-NPV consistency failed: NPV={:.6}, CF_PV_sum={:.6}, error={:.6}",
-        npv.amount(),
-        cf_pv_sum,
-        error
+        (npv.amount() - (-53.990_213_004_687_46)).abs() < 1e-8,
+        "{npv:?}"
     );
 }
 
@@ -361,22 +301,9 @@ fn test_commodity_swap_delta_analytical() {
         .get(&MetricId::Delta)
         .expect("should have delta");
 
-    // Analytical delta for pay-fixed swap: ∑ Q × DF(payment_date)
-    let disc = market.get_discount("USD-OIS").expect("discount curve");
-    let schedule = payment_dates(&swap, &market, as_of);
-
-    let mut expected_delta = 0.0;
-    for payment_date in schedule {
-        if payment_date >= as_of {
-            let df = disc
-                .df_between_dates(as_of, payment_date)
-                .expect("df between dates");
-            expected_delta += quantity * df; // pay_fixed = +1 sign
-        }
-    }
-
-    // Tolerance: 1% of delta (delta calculation may have some discretization)
-    let tolerance = expected_delta.abs() * 0.01;
+    // USD per unit move, six Hagan-West discounted monthly quantities.
+    let expected_delta = 59_134.894_581_271_205;
+    let tolerance = 591.348_945_812_712;
     let error = (delta - expected_delta).abs();
 
     assert!(

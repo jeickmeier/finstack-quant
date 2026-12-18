@@ -250,14 +250,7 @@ mod tests {
     }
 
     fn market(as_of: Date) -> MarketContext {
-        let curve = DiscountCurve::builder("USD-OIS")
-            .base_date(as_of)
-            .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (10.0, (-0.03_f64 * 10.0).exp())])
-            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .expect("curve");
+        let curve = DiscountCurve::flat("USD-OIS", as_of, 0.03, DayCount::Act365F).expect("curve");
         let surface = VolSurface::builder("SPX-VOL")
             .expiries(&[0.25, 1.0, 2.0])
             .secondary_values(&[80.0, 100.0, 120.0])
@@ -323,14 +316,12 @@ mod tests {
         let as_of = date(2025, 1, 1);
         let mut inst = option(date(2025, 12, 31));
         inst.discrete_dividends = vec![(date(2024, 6, 15), 2.0)];
-
-        if let Err(e) =
-            EquityOptionRoughHestonMcPricer::default().price_dyn(&inst, &market(as_of), as_of)
-        {
-            assert!(
-                !e.to_string().contains("discrete dividends"),
-                "out-of-window dividend wrongly rejected: {e}"
-            );
-        }
+        let error = EquityOptionRoughHestonMcPricer::default()
+            .price_dyn(&inst, &market(as_of), as_of)
+            .expect_err("the past dividend must allow parameter resolution");
+        assert!(
+            error.to_string().contains("ROUGH_HESTON_V0"),
+            "unexpected error {error}"
+        );
     }
 }

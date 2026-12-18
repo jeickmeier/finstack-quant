@@ -1,0 +1,106 @@
+{
+  "source": "Independent 50-digit Decimal calculation for ACT/360 deposits held from inception. The maturity cashflows are discounted over 181 ACT/365F days at the stated continuous rates. USD totals include child books.",
+  "portfolio": {
+    "id": "BOOKS",
+    "as_of": "2025-01-15",
+    "base_currency": "USD",
+    "entities": {
+      "FUND": {
+        "id": "FUND"
+      }
+    },
+    "positions": [
+      {
+        "position_id": "POS-0",
+        "entity_id": "FUND",
+        "instrument_id": "DEP-0",
+        "book_id": "ROOT",
+        "instrument_spec": {
+          "type": "deposit",
+          "spec": {
+            "id": "DEP-0",
+            "notional": {
+              "amount": "1000000",
+              "currency": "USD"
+            },
+            "start_date": "2025-01-15",
+            "maturity": "2025-07-15",
+            "day_count": "act_360",
+            "fixed_rate": "0.04",
+            "discount_curve_id": "USD-OIS",
+            "attributes": {}
+          }
+        },
+        "quantity": 1,
+        "unit": "units"
+      },
+      {
+        "position_id": "POS-1",
+        "entity_id": "FUND",
+        "instrument_id": "DEP-1",
+        "book_id": "CHILD",
+        "instrument_spec": {
+          "type": "deposit",
+          "spec": {
+            "id": "DEP-1",
+            "notional": {
+              "amount": "2000000",
+              "currency": "USD"
+            },
+            "start_date": "2025-01-15",
+            "maturity": "2025-07-15",
+            "day_count": "act_360",
+            "fixed_rate": "0.04",
+            "discount_curve_id": "USD-SOFR",
+            "attributes": {}
+          }
+        },
+        "quantity": 1,
+        "unit": "units"
+      }
+    ],
+    "books": {
+      "ROOT": {
+        "id": "ROOT",
+        "child_book_ids": [
+          "CHILD"
+        ],
+        "position_ids": [
+          "POS-0"
+        ]
+      },
+      "CHILD": {
+        "id": "CHILD",
+        "parent_id": "ROOT",
+        "child_book_ids": [],
+        "position_ids": [
+          "POS-1"
+        ]
+      }
+    }
+  },
+  "opening": {
+    "ois": 0.04,
+    "sofr": 0.05,
+    "positions": {
+      "POS-0": 1000075.9402703037,
+      "POS-1": 1990257.8711573558
+    },
+    "books": {
+      "ROOT": 2990333.81142766,
+      "CHILD": 1990257.8711573558
+    }
+  },
+  "shifted": {
+    "ois": 0.045,
+    "sofr": 0.05,
+    "positions": {
+      "POS-0": 997599.3714608249,
+      "POS-1": 1990257.8711573558
+    },
+    "books": {
+      "ROOT": 2987857.2426181803,
+      "CHILD": 1990257.8711573558
+    }
+  }
+}

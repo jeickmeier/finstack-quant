@@ -593,7 +593,9 @@ mod tests {
             (result.horizon - 5.0).abs() < 1e-10,
             "CECL horizon should equal remaining maturity"
         );
-        assert!(result.ecl > 0.0);
+        // Quarter-midpoint worksheet, 5% EIR. Forecast default mass
+        // 0.5% per quarter for 2 years, then 98% annual survival.
+        assert!((result.ecl - 38601.22562669659).abs() < 1e-8);
     }
 
     #[test]
@@ -607,17 +609,15 @@ mod tests {
 
         // Year one has 2% default risk. Year two either switches to 3%
         // immediately or uses the midpoint of the two annual hazards.
-        let forecast_survival = 0.98_f64;
-        let historical_survival = 0.97_f64;
-        let midpoint_survival = (forecast_survival * historical_survival).sqrt();
         let linear = ReversionMethod::Linear {
             reversion_years: 1.0,
         };
-        for (reversion_method, years, survival_after_forecast) in [
-            (ReversionMethod::Immediate, 2.0, historical_survival),
-            (linear, 2.0, midpoint_survival),
-            // After the blend ends, year three uses only historical risk.
-            (linear, 3.0, midpoint_survival * historical_survival),
+        // 450,000 loss given default, with the geometric mean of the
+        // annual survivals for the blended year and 97% thereafter.
+        for (reversion_method, years, expected) in [
+            (ReversionMethod::Immediate, 2.0, 22230.0),
+            (linear, 2.0, 20030.65388332626),
+            (linear, 3.0, 32929.73426682649),
         ] {
             let exposure = Exposure {
                 remaining_maturity_years: years,
@@ -633,8 +633,6 @@ mod tests {
             };
             let engine = CeclEngine::new(config, vec![(&scenario, &curve)]).unwrap();
             let loss = engine.compute_cecl(&exposure).unwrap().ecl;
-            let expected =
-                exposure.ead * exposure.lgd * (1.0 - forecast_survival * survival_after_forecast);
             assert!(
                 (loss - expected).abs() < 1e-9,
                 "{reversion_method:?} loss over {years} years {loss}, expected {expected}"
@@ -737,13 +735,10 @@ mod tests {
         )
         .unwrap();
 
-        // Both should be close (same formula, same horizon)
-        assert!(
-            (cecl_result.ecl - ifrs9_result.ecl).abs() / ifrs9_result.ecl < 0.01,
-            "CECL ({}) and IFRS 9 Stage 2 ({}) should be close when R&S covers maturity",
-            cecl_result.ecl,
-            ifrs9_result.ecl
-        );
+        // Twenty quarterly default increments of 0.5%, with midpoint
+        // discounting at 5% annual effective. Allow floating summation error.
+        assert!((cecl_result.ecl - 39931.25371445115).abs() < 1e-8);
+        assert!((ifrs9_result.ecl - 39931.25371445115).abs() < 1e-8);
     }
 
     #[test]

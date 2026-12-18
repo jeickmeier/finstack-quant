@@ -46,7 +46,8 @@ use std::time::Instant;
 ///
 /// let mut evaluator = Evaluator::new();
 /// let results = evaluator.evaluate(&model)?;
-/// assert_eq!(results.get("revenue", &PeriodId::quarter(2025, 1).expect("valid period fixture")), Some(100_000.0));
+/// assert_eq!(results.get("gross_profit", &PeriodId::quarter(2025, 1).expect("quarter")), Some(60000.0));
+/// assert_eq!(results.get("gross_profit", &PeriodId::quarter(2025, 2).expect("quarter")), Some(63000.0));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone)]

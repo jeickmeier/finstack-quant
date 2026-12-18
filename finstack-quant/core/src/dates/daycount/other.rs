@@ -113,46 +113,31 @@ mod tests {
     use super::*;
     use time::Month;
 
-    fn reference_count_feb_29(start: Date, end: Date) -> i64 {
-        let mut leap_days = 0_i64;
-        for year in start.year()..=end.year() {
-            if time::util::is_leap_year(year)
-                && let Ok(feb_29) = Date::from_calendar_date(year, Month::February, 29)
-                && feb_29 > start
-                && feb_29 <= end
-            {
-                leap_days += 1;
-            }
-        }
-        leap_days
-    }
-
     #[test]
-    fn o1_nl365_feb29_count_matches_loop_across_centuries_and_negative_years() {
-        let years = [
-            -405, -404, -400, -100, -4, 0, 4, 5, 1996, 2000, 2024, 2025, 2096, 2100, 2104, 2396,
-            2400, 2404,
-        ];
-        let mut dates = Vec::new();
-        for y in years {
-            for &(m, d) in &[
-                (Month::January, 1),
-                (Month::February, 28),
-                (Month::February, 29),
-                (Month::March, 1),
-                (Month::December, 31),
-            ] {
-                if let Ok(dt) = Date::from_calendar_date(y, m, d) {
-                    dates.push(dt);
-                }
-            }
-        }
-        for (i, &start) in dates.iter().enumerate() {
-            for &end in &dates[i + 1..] {
+    fn nl365_feb29_counts_across_centuries_and_negative_years() {
+        // Offline Python calendar.monthrange and calendar.isleap, proleptic
+        // Gregorian years -405 through 2404. Each row gives one start date
+        // and the exact number of leap days in (start, end] for each later
+        // endpoint in order. Include year zero and non-leap centuries.
+        let cases: Vec<((i32, u8, u8), Vec<i64>)> =
+            serde_json::from_str(include_str!("feb29_intervals.json")).expect("reference counts");
+        assert_eq!(cases.len(), 85);
+        let endpoints: Vec<_> = cases
+            .iter()
+            .map(|&((year, month, day), _)| {
+                Date::from_calendar_date(year, Month::try_from(month).expect("month"), day)
+                    .expect("reference date")
+            })
+            .collect();
+        for (i, (_, counts)) in cases.iter().enumerate() {
+            let start = endpoints[i];
+            let ends = &endpoints[i + 1..];
+            assert_eq!(counts.len(), ends.len());
+            for (&end, &expected) in ends.iter().zip(counts) {
                 assert_eq!(
                     count_feb_29_in_interval(start, end),
-                    reference_count_feb_29(start, end),
-                    "NL/365 Feb 29 count mismatch for ({start}, {end}]"
+                    expected,
+                    "NL/365 ({start}, {end}]"
                 );
             }
         }

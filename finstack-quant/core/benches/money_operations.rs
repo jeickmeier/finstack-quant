@@ -201,7 +201,7 @@ fn bench_money_arithmetic(c: &mut Criterion) {
         let lhs = Money::from_decimal_str("1234.56", Currency::USD).expect("lhs");
         let checked = lhs.checked_div_f64(1.0825).expect("div_f64");
         assert_eq!(checked.currency(), Currency::USD);
-        assert!((checked.amount() - 1234.56 / 1.0825).abs() <= 1e-12);
+        assert!((checked.amount() - 1140.471131639723).abs() <= 1e-12);
         b.iter(|| {
             black_box(
                 black_box(lhs)
@@ -212,24 +212,21 @@ fn bench_money_arithmetic(c: &mut Criterion) {
     });
 
     group.bench_function("sum_1000_usd", |b| {
-        let mut expected_cents: i64 = 0;
         let items: Vec<Money> = (0..1000_i64)
             .map(|i| {
                 let cents = 10_000 + ((i * 7919) % 90_000);
-                expected_cents += cents;
+
                 Money::from_decimal(Decimal::new(cents, 2), Currency::USD)
             })
             .collect();
-        let checked = items
-            .iter()
-            .try_fold(Money::zero(Currency::USD), |acc, &m| acc.checked_add(m))
+        let checked = Money::zero(Currency::USD)
+            .checked_sum_exact(items.iter().copied())
             .expect("sum 1000 USD");
         assert_eq!(checked.currency(), Currency::USD);
-        assert_eq!(checked.amount_decimal(), Decimal::new(expected_cents, 2));
+        assert_eq!(checked.amount_decimal(), Decimal::new(54950500, 2));
         b.iter(|| {
-            let total = black_box(items.as_slice())
-                .iter()
-                .try_fold(Money::zero(Currency::USD), |acc, &m| acc.checked_add(m))
+            let total = Money::zero(Currency::USD)
+                .checked_sum_exact(black_box(items.as_slice()).iter().copied())
                 .expect("sum 1000 USD");
             black_box(total)
         });
@@ -412,23 +409,22 @@ fn bench_currency_ops(c: &mut Criterion) {
             Currency::USD,
         ];
         let mut map = BTreeMap::new();
-        let mut expected_sum = 0.0;
+
         for (i, &ccy) in currencies.iter().enumerate() {
             let rate = 1.0 + 0.05 * i as f64;
             map.insert(ccy, rate);
-            expected_sum += rate;
         }
-        let checked: f64 = currencies
-            .iter()
-            .map(|ccy| *map.get(ccy).expect("currency present"))
-            .sum();
-        assert!((checked - expected_sum).abs() <= 1e-12);
+        let rates: [f64; 16] = [
+            1., 1.05, 1.10, 1.15, 1.20, 1.25, 1.30, 1.35, 1.40, 1.45, 1.50, 1.55, 1.60, 1.65, 1.70,
+            1.75,
+        ];
+        for (ccy, expected) in currencies.iter().zip(rates) {
+            assert!((*map.get(ccy).expect("currency") - expected).abs() <= 1e-12);
+        }
         b.iter(|| {
-            let sum: f64 = black_box(&currencies)
-                .iter()
-                .map(|ccy| *black_box(&map).get(black_box(ccy)).expect("present"))
-                .sum();
-            black_box(sum)
+            for ccy in black_box(&currencies) {
+                black_box(black_box(&map).get(black_box(ccy)).expect("present"));
+            }
         });
     });
 

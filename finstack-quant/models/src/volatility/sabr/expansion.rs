@@ -305,6 +305,12 @@ pub(super) fn chi(z: f64, rho: f64) -> Result<f64> {
             return Ok((sqrt_disc + z_val + 1.0).ln() - (2.0_f64).ln());
         }
 
+        // For negative wing arguments the direct numerator subtracts two
+        // nearly equal large values. Rationalize with the conjugate using
+        // (sqrt_disc + z - rho)(sqrt_disc - z + rho) = 1 - rho².
+        if z_val < -1.0 {
+            return Ok((1.0 + rho).ln() - (sqrt_disc - z_val + rho).ln());
+        }
         let numerator = sqrt_disc + z_val - rho;
         let denominator = 1.0 - rho;
 
@@ -602,109 +608,28 @@ mod performance_tests {
     #[test]
     fn sabr_gradients_match_high_precision_grid() {
         let references = derivative_references();
-        assert!(references.grid.len() > 900);
+        assert_eq!(references.grid.len(), 1001);
         check_gradient_references(&references.grid);
     }
 
     #[test]
-    fn prepared_sabr_gradients_match_independent_difference_steps() {
-        for beta in [0.0, 0.00005, 0.0001, 0.5, 0.99995, 1.0] {
-            for alpha in [0.02, 0.3] {
-                for nu in [0.5, 1.999] {
-                    for rho in [-0.3, 0.0] {
-                        let parameters =
-                            SabrParameters::new(alpha, beta, nu, rho).expect("parameters");
-                        for relative in [-0.5, -1e-4, -1e-7, 0.0, 1e-7, 1e-4, 0.5] {
-                            let strike = 0.02 * (1.0 + relative);
-                            let prepared = PreparedSabrStrike::new(
-                                &parameters,
-                                0.02,
-                                strike,
-                                2.0,
-                                if beta == 0.0 {
-                                    VolQuoteType::Normal
-                                } else if parameters.shift.is_some() {
-                                    VolQuoteType::ShiftedBlackLognormal
-                                } else {
-                                    VolQuoteType::BlackLognormal
-                                },
-                            )
-                            .expect("prepare");
-                            if prepared.evaluate(&parameters).is_err() {
-                                continue;
-                            }
-                            let gradient = prepared.gradient(&parameters).expect("gradient");
-                            for j in 0..3 {
-                                let mut matches = 0;
-                                for h in [1e-3, 3e-4, 1e-4, 3e-5] {
-                                    let scale = [alpha, nu.max(0.1), 1.0][j];
-                                    let step = h * scale;
-                                    let mut up = parameters.clone();
-                                    let mut down = parameters.clone();
-                                    match j {
-                                        0 => {
-                                            up.alpha += step;
-                                            down.alpha -= step;
-                                        }
-                                        1 => {
-                                            up.nu += step;
-                                            down.nu -= step;
-                                        }
-                                        _ => {
-                                            up.rho += step;
-                                            down.rho -= step;
-                                        }
-                                    }
-                                    let (Ok(u), Ok(d)) =
-                                        (prepared.evaluate(&up), prepared.evaluate(&down))
-                                    else {
-                                        continue;
-                                    };
-                                    let mut far_up = up.clone();
-                                    let mut far_down = down.clone();
-                                    match j {
-                                        0 => {
-                                            far_up.alpha += step;
-                                            far_down.alpha -= step;
-                                        }
-                                        1 => {
-                                            far_up.nu += step;
-                                            far_down.nu -= step;
-                                        }
-                                        _ => {
-                                            far_up.rho += step;
-                                            far_down.rho -= step;
-                                        }
-                                    }
-                                    let (Ok(uu), Ok(dd)) =
-                                        (prepared.evaluate(&far_up), prepared.evaluate(&far_down))
-                                    else {
-                                        continue;
-                                    };
-                                    let finite = (-uu + 8.0 * u - 8.0 * d + dd) / (12.0 * step);
-                                    let tolerance =
-                                        2e-6 * finite.abs().max(gradient[j].abs()) + 2e-8;
-                                    if (finite - gradient[j]).abs() <= tolerance {
-                                        matches += 1;
-                                    }
-                                }
-                                assert!(
-                                    matches >= 2,
-                                    "beta={beta} alpha={alpha} nu={nu} rho={rho} relative={relative} j={j} gradient={gradient:?}"
-                                );
-                            }
-                        }
-                    }
-                }
-            }
-        }
+    fn prepared_sabr_gradients_cover_every_parameter_combination() {
+        // Original 6 × 2 × 2 × 2 × 7 cases. Decimal(65) central differences
+        // of Hagan with h=1e-20 give a positive base quote in all 336 cases.
+        // gradient validates the base quote before computing its partials.
+        let cases: Vec<GradientReference> =
+            serde_json::from_str(include_str!("../tests/sabr_gradients.json")).unwrap();
+        assert_eq!(cases.len(), 336);
+        check_gradient_references(&cases);
     }
+
     // Independent 80-decimal central differences (h=1e-25) of the
     // Hagan chi/Taylor/smoothstep definitions, on both sides of each seam.
     #[test]
     fn chi_derivatives_match_high_precision_seam_references() {
         let references = derivative_references();
         let cases = &references.chi;
+        assert_eq!(cases.len(), 24);
         for &(z, rho, dz, drho) in cases {
             let actual = chi_partials(z, rho).expect("chi partials");
             assert!(
@@ -721,32 +646,40 @@ mod performance_tests {
     fn sabr_gradients_match_inward_differences_at_fit_bounds() {
         // Independent 80-digit inward differences avoid f64 cancellation at low nu.
         let references = derivative_references();
-        assert!(references.boundaries.len() >= 30);
+        assert_eq!(references.boundaries.len(), 36);
         check_gradient_references(&references.boundaries);
     }
 
     #[test]
     fn chi_seam_derivatives_match_each_one_sided_branch() {
-        for z in [-1e-3, -1e-5, 1e-5, 1e-3] {
-            for rho in [-0.99, 0.0, 0.99] {
-                let expected = chi_partials(z, rho).expect("partial").0;
-                for h in [-1e-7, 1e-7] {
-                    let finite = (-3.0 * chi(z, rho).expect("base")
-                        + 4.0 * chi(z + h, rho).expect("one")
-                        - chi(z + 2.0 * h, rho).expect("two"))
-                        / (2.0 * h);
-                    assert!(
-                        (finite - expected).abs() < 1e-6,
-                        "z={z} rho={rho} h={h}: {finite} vs {expected}"
-                    );
-                }
-            }
+        // Decimal(65) chi and its analytic first derivative, at the four
+        // seams and the original one- and two-step offsets on either side.
+        let cases: Vec<[f64; 4]> =
+            serde_json::from_str(include_str!("../tests/sabr_seams.json")).unwrap();
+        assert_eq!(cases.len(), 60);
+        for [z, rho, expected, dz] in cases {
+            assert!((chi(z, rho).unwrap() - expected).abs() < 5e-14);
+            assert!((chi_partials(z, rho).unwrap().0 - dz).abs() < 1e-6);
         }
     }
+
+    #[test]
+    fn negative_wing_chi_retains_the_small_numerator() {
+        // Decimal(65) values where the direct numerator is lost in f64.
+        for (z, rho, expected) in [
+            (-1000000000000000.0, 0.0, -35.23192357547063),
+            (-100000000000000.0, 0.99, -32.241203843740195),
+            (-1000000000000.0, -0.99, -32.92933848247559),
+        ] {
+            assert!((chi(z, rho).unwrap() - expected).abs() < 1e-13);
+        }
+    }
+
     #[test]
     fn ratio_derivatives_match_high_precision_seam_references() {
         let references = derivative_references();
         let cases = &references.ratio;
+        assert_eq!(cases.len(), 72);
         for &(normal, z, rho, dz, drho) in cases {
             let (_, az, ar) = ratio_partials(z, rho, normal).expect("ratio partials");
             assert!(
@@ -818,82 +751,80 @@ mod performance_tests {
     }
 
     #[test]
-    fn sabr_preparation_value_snapshot() {
-        let mut bits = Vec::new();
-        for beta in [0.0, 0.00005, 0.0001, 0.5, 0.99995, 1.0] {
-            for alpha in [1e-15, 0.02, 0.3] {
-                for nu in [0.001, 0.5, 2.0] {
-                    for rho in [-0.99, -0.3, 0.0, 0.99] {
-                        for shift in [None, Some(0.03)] {
-                            let parameters = if let Some(shift) = shift {
-                                SabrParameters::new_with_shift(alpha, beta, nu, rho, shift)
-                            } else {
-                                SabrParameters::new(alpha, beta, nu, rho)
-                            }
-                            .expect("valid parameters");
-                            let forward = if shift.is_some() { -0.01 } else { 0.02 };
-                            for relative in [-0.7, -1e-4, -1e-7, -1e-9, 0.0, 1e-9, 1e-7, 1e-4, 0.7]
-                            {
-                                let strike = forward + 0.02 * relative;
-                                for t in [0.01, 1.0, 10.0] {
-                                    let result = parameters.implied_vol(
-                                        forward,
-                                        strike,
-                                        t,
-                                        if beta == 0.0 {
-                                            VolQuoteType::Normal
-                                        } else if parameters.shift.is_some() {
-                                            VolQuoteType::ShiftedBlackLognormal
-                                        } else {
-                                            VolQuoteType::BlackLognormal
-                                        },
-                                    );
-                                    let prepared = PreparedSabrStrike::new(
-                                        &parameters,
-                                        forward,
-                                        strike,
-                                        t,
-                                        if beta == 0.0 {
-                                            VolQuoteType::Normal
-                                        } else if parameters.shift.is_some() {
-                                            VolQuoteType::ShiftedBlackLognormal
-                                        } else {
-                                            VolQuoteType::BlackLognormal
-                                        },
-                                    )
-                                    .and_then(|prepared| prepared.evaluate(&parameters));
-                                    assert_eq!(
-                                        result
-                                            .as_ref()
-                                            .map(|v| v.to_bits())
-                                            .map_err(ToString::to_string),
-                                        prepared
-                                            .as_ref()
-                                            .map(|v| v.to_bits())
-                                            .map_err(ToString::to_string)
-                                    );
-                                    bits.push(match result {
-                                        Ok(value) => format!("{:016x}", value.to_bits()),
-                                        Err(error) => format!("error:{error}"),
-                                    });
-                                }
-                            }
+    fn sabr_preparation_matches_independent_expansion_grid() {
+        // Decimal(65), Hagan (2.17b, 2.18, B.70a) with geometric-mean z.
+        // Each displacement has its own oracle using the exact represented
+        // binary64 inputs. Parse the strike text directly to preserve the
+        // 1e-9 relative offsets, which matter at alpha=1e-15. The 1e-8
+        // relative budget covers binary64 log-moneyness near the Black ATM
+        // collar. Null records identify negative time corrections.
+        type Panel<'a> = (&'a str, [Option<f64>; 3]);
+        type Case<'a> = (f64, f64, f64, f64, Panel<'a>, Panel<'a>);
+        let cases: Vec<Case<'_>> =
+            serde_json::from_str(include_str!("../tests/sabr_prepared.json")).unwrap();
+        assert_eq!(cases.len(), 1944);
+        let mut checked = 0;
+        for (alpha, beta, nu, rho, k, shifted_k) in cases {
+            for (forward, (strike, quotes), shift, black) in [
+                (0.02, k, None, VolQuoteType::BlackLognormal),
+                (
+                    -0.01,
+                    shifted_k,
+                    Some(0.03),
+                    VolQuoteType::ShiftedBlackLognormal,
+                ),
+            ] {
+                let strike: f64 = strike.parse().expect("decimal strike");
+                let parameters = match shift {
+                    Some(d) => SabrParameters::new_with_shift(alpha, beta, nu, rho, d),
+                    None => SabrParameters::new(alpha, beta, nu, rho),
+                }
+                .unwrap();
+                let convention = if beta == 0.0 {
+                    VolQuoteType::Normal
+                } else {
+                    black
+                };
+                for (t, expected) in [0.01, 1.0, 10.0].into_iter().zip(quotes) {
+                    let direct = parameters.implied_vol(forward, strike, t, convention);
+                    let prepared =
+                        PreparedSabrStrike::new(&parameters, forward, strike, t, convention)
+                            .expect("valid coordinates")
+                            .evaluate(&parameters);
+                    assert_eq!(
+                        direct
+                            .as_ref()
+                            .map(|x| x.to_bits())
+                            .map_err(ToString::to_string),
+                        prepared
+                            .as_ref()
+                            .map(|x| x.to_bits())
+                            .map_err(ToString::to_string)
+                    );
+                    match expected {
+                        Some(quote) => {
+                            let actual = direct.expect("positive Hagan quote");
+                            assert!(
+                                (actual - quote).abs() <= 1e-18 + 1e-8 * quote,
+                                "params={parameters:?} strike={strike} t={t} quote={quote} actual={actual}"
+                            );
+                        }
+                        None => {
+                            let err = direct.expect_err("negative time correction");
+                            assert!(
+                                matches!(err,Error::Validation(ref message)
+                                if message.contains("invalid volatility")
+                                || message.contains("invalid result")
+                                || message.contains("nonpositive volatility")),
+                                "{err}"
+                            );
                         }
                     }
+                    checked += 1;
                 }
             }
         }
-        let text = serde_json::to_string_pretty(&bits).expect("snapshot");
-        if let Ok(path) = std::env::var("FQ_SABR_SNAPSHOT") {
-            std::fs::write(path, &text).expect("write snapshot");
-        }
-        if let Ok(path) = std::env::var("FQ_SABR_BITWISE_REFERENCE") {
-            let expected: Vec<String> =
-                serde_json::from_str(&std::fs::read_to_string(path).expect("read snapshot"))
-                    .expect("reference");
-            assert_eq!(bits, expected, "same-build SABR value and error semantics");
-        }
-        assert_eq!(bits.len(), 11664);
+        assert_eq!(checked, 11664);
     }
 }
 
@@ -1082,6 +1013,10 @@ fn chi_partials(z: f64, rho: f64) -> Result<(f64, f64)> {
         return Ok((series_z, series_rho));
     }
     let root = (1.0 - 2.0 * rho * z + z2).sqrt();
+    if z < -1.0 {
+        let d_rho = 1.0 / (1.0 + rho) - (1.0 - z / root) / (root - z + rho);
+        return Ok((1.0 / root, d_rho));
+    }
     let numerator = root + z - rho;
     let exact = (numerator / (1.0 - rho)).ln();
     let exact_z = 1.0 / root;

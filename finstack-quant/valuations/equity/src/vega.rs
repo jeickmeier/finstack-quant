@@ -209,268 +209,172 @@ fn source_grid(
 #[cfg(test)]
 mod tests {
     use super::KeyRateVega;
+    use crate::{equity_future::EquityFuture, equity_option::EquityOption};
     use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::dates::Date;
-    use finstack_quant_core::market_data::context::MarketContext;
-    use finstack_quant_core::market_data::surfaces::{
-        VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::{
+        context::MarketContext,
+        scalars::MarketScalar,
+        surfaces::{VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis},
+        term_structures::DiscountCurve,
     };
-    use finstack_quant_core::money::Money;
-    use finstack_quant_core::types::Attributes;
-    use finstack_quant_core::types::CurveId;
+    use finstack_quant_models::types::OptionType;
     use finstack_quant_valuations_core::instruments::Instrument;
-    use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
-    use finstack_quant_valuations_core::instruments::{MarketDependencies, VolatilityDependency};
     use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
-    use finstack_quant_valuations_core::pricer::InstrumentType;
     use std::sync::Arc;
     use time::macros::date;
 
-    #[derive(Clone)]
-    struct MultiSurfaceVegaInstrument {
-        attributes: Attributes,
-        pricing_overrides: InstrumentPricingOverrides,
-        surface_terms: Vec<(CurveId, f64)>,
-    }
-
-    finstack_quant_valuations_core::impl_empty_cashflow_provider!(
-        MultiSurfaceVegaInstrument,
-        finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-    );
-
-    impl MultiSurfaceVegaInstrument {
-        fn raw_value(&self, market: &MarketContext) -> finstack_quant_core::Result<f64> {
-            self.surface_terms
-                .iter()
-                .try_fold(0.0, |total, (vol_surface_id, coefficient)| {
-                    let surface = market.get_surface(vol_surface_id.as_str())?;
-                    let vol =
-                        finstack_quant_models::volatility::get_surface_vol(&surface, 1.0, 100.0)?;
-                    Ok(total + coefficient * vol)
-                })
-        }
-    }
-
-    impl Instrument for MultiSurfaceVegaInstrument {
-        fn includes_valuation_date_cashflows(&self) -> bool {
-            true
-        }
-        fn market_dependencies(&self) -> finstack_quant_core::Result<MarketDependencies> {
-            let mut dependencies = MarketDependencies::new();
-            for (vol_surface_id, _) in &self.surface_terms {
-                dependencies.add_volatility_dependency(VolatilityDependency::new(
-                    vol_surface_id.clone(),
-                    None,
-                    None,
-                ));
-            }
-            Ok(dependencies)
-        }
-
-        fn id(&self) -> &str {
-            "MULTI-SURFACE-KEY-RATE-VEGA"
-        }
-
-        fn key(&self) -> InstrumentType {
-            InstrumentType::Equity
-        }
-
-        fn as_any(&self) -> &dyn std::any::Any {
-            self
-        }
-
-        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
-            self
-        }
-
-        fn clone_box(&self) -> Box<dyn Instrument> {
-            Box::new(self.clone())
-        }
-
-        fn attributes(&self) -> &Attributes {
-            &self.attributes
-        }
-
-        fn attributes_mut(&mut self) -> &mut Attributes {
-            &mut self.attributes
-        }
-
-        fn get_instrument_pricing_overrides(&self) -> Option<&InstrumentPricingOverrides> {
-            Some(&self.pricing_overrides)
-        }
-
-        fn get_instrument_pricing_overrides_mut(
-            &mut self,
-        ) -> Option<&mut InstrumentPricingOverrides> {
-            Some(&mut self.pricing_overrides)
-        }
-
-        fn base_value(
-            &self,
-            market: &MarketContext,
-            _as_of: Date,
-        ) -> finstack_quant_core::Result<Money> {
-            Money::from_model_value(self.raw_value(market)?, Currency::USD)
-        }
-
-        fn base_value_raw(
-            &self,
-            market: &MarketContext,
-            _as_of: Date,
-        ) -> finstack_quant_core::Result<f64> {
-            self.raw_value(market)
-        }
-    }
-
-    fn flat_surface(id: &str, vol: f64) -> VolSurface {
-        VolSurface::builder(id)
+    fn one_node_surface() -> VolSurface {
+        VolSurface::builder("EQ-VOL")
+            .expiry_clock(
+                finstack_quant_valuations_test_support::volatility::act365f_clock(date!(
+                    2025 - 01 - 01
+                )),
+            )
             .expiries(&[1.0])
             .secondary_values(&[100.0])
             .secondary_axis(VolSurfaceAxis::Strike)
             .quote_type(VolQuoteType::BlackLognormal)
             .interpolation_mode(VolInterpolationMode::Vol)
-            .row(&[vol])
+            .row(&[0.20])
             .build()
             .expect("surface")
     }
 
-    #[test]
-    fn production_risk_default_vega_uses_unique_nodes() {
-        let instrument = MultiSurfaceVegaInstrument {
-            attributes: Attributes::new(),
-            pricing_overrides: InstrumentPricingOverrides::default(),
-            surface_terms: vec![(CurveId::new("VOL"), 1_000.0)],
-        };
-        let market = MarketContext::new().insert_surface(flat_surface("VOL", 0.2));
+    fn call_context(surface: VolSurface) -> MetricContext {
         let as_of = date!(2025 - 01 - 01);
-        let base = instrument.value(&market, as_of).expect("base");
-        let mut context = MetricContext::new(
-            Arc::new(instrument),
+        let option = EquityOption::european(
+            "VEGA",
+            "EQ",
+            100.0,
+            date!(2026 - 01 - 01),
+            1.0,
+            Currency::USD,
+            OptionType::Call,
+        )
+        .expect("call");
+        let market = MarketContext::new()
+            .insert(DiscountCurve::flat("USD-OIS", as_of, 0.0, DayCount::Act365F).expect("curve"))
+            .expect("discount market")
+            .insert_surface(surface)
+            .insert_price("EQ-SPOT", MarketScalar::unitless(100.0).expect("spot"));
+        let base = option.value(&market, as_of).expect("call value");
+        MetricContext::new(
+            Arc::new(option),
             Arc::new(market),
             as_of,
             base,
             MetricContext::default_config(),
-        );
-        let vega = KeyRateVega::default()
-            .calculate(&mut context)
-            .expect("actual nodes need no spot mapping");
-        assert!((vega - 10.0).abs() < 1e-9, "{vega}");
-        assert_eq!(
-            context
-                .computed
-                .keys()
-                .filter(|key| key.decode_components(&MetricId::BucketedVega).is_some())
-                .count(),
-            1
-        );
+        )
     }
 
     #[test]
-    fn flat_surface_vega_is_one_bucket_holding_the_whole_vega() {
-        // The instrument reads the surface at (1.0, 100.0), off the one node a
-        // flat surface stores; the bucket bump at that node moves the level.
-        let instrument = MultiSurfaceVegaInstrument {
-            attributes: Attributes::new(),
-            pricing_overrides: InstrumentPricingOverrides::default(),
-            surface_terms: vec![(CurveId::new("VOL"), 1_000.0)],
-        };
+    fn grid_and_flat_surfaces_each_have_one_bucket_holding_the_whole_vega() {
         let flat = VolSurface::flat(
-            "VOL",
-            0.2,
+            "EQ-VOL",
+            0.20,
             VolSurfaceAxis::Strike,
             VolQuoteType::BlackLognormal,
         )
-        .expect("flat surface");
-        let market = MarketContext::new().insert_surface(flat);
-        let as_of = date!(2025 - 01 - 01);
-        let base = instrument.value(&market, as_of).expect("base");
-        let mut context = MetricContext::new(
-            Arc::new(instrument),
-            Arc::new(market),
-            as_of,
-            base,
-            MetricContext::default_config(),
+        .expect("flat surface")
+        .with_expiry_clock(
+            finstack_quant_valuations_test_support::volatility::act365f_clock(date!(
+                2025 - 01 - 01
+            )),
         );
-        let vega = KeyRateVega::default()
-            .calculate(&mut context)
-            .expect("the surface's own node is a valid bucket");
-        assert!((vega - 10.0).abs() < 1e-9, "{vega}");
-        let bucket = MetricId::composite(&MetricId::BucketedVega, &["VOL", "1y", "1"]);
-        assert!((context.computed[&bucket] - 10.0).abs() < 1e-9);
-        assert_eq!(
-            context
-                .computed
-                .keys()
-                .filter(|key| key.decode_components(&MetricId::BucketedVega).is_some())
-                .count(),
-            1
-        );
-        assert!(context.computed[&MetricId::BucketedVegaResidual].abs() < 1e-9);
+        for (surface, strike) in [(one_node_surface(), "100"), (flat, "1")] {
+            let mut context = call_context(surface);
+            let total = KeyRateVega::default()
+                .calculate(&mut context)
+                .expect("key-rate vega");
+            let bucket = MetricId::composite(&MetricId::BucketedVega, &["EQ-VOL", "1y", strike]);
+            // QuantLib 1.43 BlackCalculator, USD per vol point over [19%,21%].
+            // The 1e-9 tolerance covers rounding of the differenced premiums.
+            assert!((total - 0.39695091005383576).abs() < 1e-9, "total {total}");
+            assert!((context.computed[&bucket] - 0.39695091005383576).abs() < 1e-9);
+            assert_eq!(
+                context
+                    .computed
+                    .keys()
+                    .filter(|k| k.decode_components(&MetricId::BucketedVega).is_some())
+                    .count(),
+                1
+            );
+            assert!(context.computed[&MetricId::BucketedVegaResidual].abs() < 1e-9);
+        }
     }
 
     #[test]
     fn production_risk_custom_vega_rejects_duplicate_source_nodes() {
-        let instrument = MultiSurfaceVegaInstrument {
-            attributes: Attributes::new(),
-            pricing_overrides: InstrumentPricingOverrides::default(),
-            surface_terms: vec![(CurveId::new("VOL"), 1_000.0)],
-        };
-        let market = MarketContext::new().insert_surface(flat_surface("VOL", 0.2));
-        let as_of = date!(2025 - 01 - 01);
-        let base = instrument.value(&market, as_of).expect("base");
-        let mut context = MetricContext::new(
-            Arc::new(instrument),
-            Arc::new(market),
-            as_of,
-            base,
-            MetricContext::default_config(),
-        );
+        let mut context = call_context(one_node_surface());
+        let error = KeyRateVega::new(vec![1.0, 1.0], vec![100.0])
+            .calculate(&mut context)
+            .expect_err("duplicate expiry");
         assert!(
-            KeyRateVega::new(vec![1.0, 1.0], vec![100.0])
-                .calculate(&mut context)
-                .is_err()
+            error
+                .to_string()
+                .contains("unique increasing actual surface nodes")
         );
     }
 
     #[test]
     fn key_rate_vega_includes_every_present_unique_surface() {
-        let first_coefficient = 1_000.0;
-        let second_coefficient = 2_500.0;
-        let instrument = MultiSurfaceVegaInstrument {
-            attributes: Attributes::new(),
-            pricing_overrides: InstrumentPricingOverrides::default(),
-            surface_terms: vec![
-                (CurveId::new("VOL-A"), first_coefficient),
-                (CurveId::new("VOL-B"), second_coefficient),
-            ],
-        };
+        let future = EquityFuture::example().expect("quanto future");
+        let as_of = date!(2025 - 12 - 21);
         let market = MarketContext::new()
-            .insert_surface(flat_surface("VOL-A", 0.20))
-            .insert_surface(flat_surface("VOL-B", 0.30));
-        let as_of = date!(2025 - 01 - 01);
-        let base_value = instrument.value(&market, as_of).expect("base value");
+            .insert(
+                DiscountCurve::flat("USD-OIS", as_of, 0.0, DayCount::Act365F).expect("USD curve"),
+            )
+            .expect("USD market")
+            .insert(
+                DiscountCurve::flat("EUR-OIS", as_of, 0.0, DayCount::Act365F).expect("EUR curve"),
+            )
+            .expect("EUR market")
+            .insert_price("SX5E-SPOT", MarketScalar::unitless(5200.0).expect("index"))
+            .insert_price("SX5E-DIV", MarketScalar::unitless(0.0).expect("yield"))
+            .insert_price("EURUSD-SPOT", MarketScalar::unitless(1.1).expect("FX"))
+            .insert_surface(
+                VolSurface::flat(
+                    "SX5E-VOL",
+                    0.20,
+                    VolSurfaceAxis::Strike,
+                    VolQuoteType::BlackLognormal,
+                )
+                .expect("equity vol"),
+            )
+            .insert_surface(
+                VolSurface::flat(
+                    "EURUSD-VOL",
+                    0.30,
+                    VolSurfaceAxis::Strike,
+                    VolQuoteType::BlackLognormal,
+                )
+                .expect("FX vol"),
+            );
+        let base = future.value(&market, as_of).expect("future");
         let mut context = MetricContext::new(
-            Arc::new(instrument),
+            Arc::new(future),
             Arc::new(market),
             as_of,
-            base_value,
+            base,
             MetricContext::default_config(),
         );
-
-        let vega = KeyRateVega::new(vec![1.0], vec![100.0])
+        let total = KeyRateVega::default()
             .calculate(&mut context)
             .expect("key-rate vega");
-
+        // Offline quanto forward S exp(-rho*sigma_eq*sigma_fx*T), rho=-0.25,
+        // one year, USD 50 per point. Key rates bump each surface separately
+        // by one vol point. Parallel vega moves the primary equity surface
+        // alone, so its residual excludes the FX sensitivity.
+        let eq = MetricId::composite(&MetricId::BucketedVega, &["SX5E-VOL", "1y", "1"]);
+        let fx = MetricId::composite(&MetricId::BucketedVega, &["EURUSD-VOL", "1y", "1"]);
+        assert!((context.computed[&eq] - 197.94706615757605).abs() < 1e-9);
+        assert!((context.computed[&fx] - 131.9647038985977).abs() < 1e-9);
+        assert!((total - 329.91177005617374).abs() < 1e-9);
+        let residual = context.computed[&MetricId::BucketedVegaResidual];
         assert!(
-            (vega - (first_coefficient + second_coefficient) * 0.01).abs() < 1e-9,
-            "raw total={vega}, expected={}",
-            (first_coefficient + second_coefficient) * 0.01
+            (residual - (-131.96470389857264)).abs() < 1e-9,
+            "residual {residual}"
         );
-        let first = MetricId::composite(&MetricId::BucketedVega, &["VOL-A", "1y", "100"]);
-        let second = MetricId::composite(&MetricId::BucketedVega, &["VOL-B", "1y", "100"]);
-        assert_eq!(first.as_str(), "bucketed_vega::VOL-A::1y::100");
-        assert!((context.computed[&first] - first_coefficient * 0.01).abs() < 1e-9);
-        assert!((context.computed[&second] - second_coefficient * 0.01).abs() < 1e-9);
-        assert!(context.computed[&MetricId::BucketedVegaResidual].abs() < 1e-9);
     }
 }

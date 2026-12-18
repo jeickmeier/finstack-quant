@@ -14,7 +14,7 @@ fn mean_and_variance_basic() {
     let (m2, v2) = mean_var(&xs).unwrap();
     assert!((m - 2.5).abs() < 1e-12);
     // Sample variance of [1,2,3,4]: SS=5, n-1=3, var=5/3
-    assert!((v - 5.0 / 3.0).abs() < 1e-12);
+    assert!((v - 1.6666666666666667).abs() < 1e-12);
     assert!((m - m2.unwrap()).abs() < 1e-12);
     assert!((v - v2.unwrap()).abs() < 1e-12);
 }
@@ -28,26 +28,32 @@ fn covariance_and_correlation() {
     // Perfect linear relationship ⇒ correlation 1
     assert!((corr - 1.0).abs() < 1e-12);
     // Covariance should be positive and consistent with scaling
-    assert!(cov > 0.0);
+    assert!((cov - 3.3333333333333335).abs() < 1e-12);
 }
 
 #[test]
 fn log_returns_and_realized_variance_close_to_close() {
     let prices = [100.0, 102.0, 101.0, 105.0];
     let returns = log_returns(&prices).unwrap();
-    assert_eq!(returns.len(), prices.len() - 1);
+    // NumPy differences of log prices and the 252-day second moment.
+    assert_eq!(returns.len(), 3);
+    for (actual, expected) in returns.iter().zip([
+        0.019802627296178876,
+        -0.009852296443011,
+        0.038839833316263395,
+    ]) {
+        assert!((actual - expected).abs() < 1e-14);
+    }
 
     let rv = realized_variance(&prices, Some(252.0))
         .expect("valid prices")
         .expect("observed return");
     assert!(rv.is_finite() && rv >= 0.0);
-    let expected = returns.iter().map(|r| r * r).sum::<f64>() / returns.len() as f64 * 252.0;
+    let expected = 0.16781053338566665;
     assert!(
         (rv - expected).abs() < 1e-12,
         "close-to-close RV should use squared log returns"
     );
-
-    // OHLC-only methods must be rejected on the close-only API
 }
 
 #[test]
@@ -76,12 +82,21 @@ fn realized_variance_ohlc_estimators_behave() {
     let low = [99.0, 100.0, 101.0];
     let close = [101.0, 102.0, 103.0];
 
-    for method in [
-        RealizedVarMethod::CloseToClose,
-        RealizedVarMethod::Parkinson,
-        RealizedVarMethod::GarmanKlass,
-        RealizedVarMethod::RogersSatchell,
-        RealizedVarMethod::YangZhang,
+    // Independent NumPy estimates, including the first overnight interval.
+    for (method, anchor, expected) in [
+        (
+            RealizedVarMethod::CloseToClose,
+            Some(100.0),
+            0.02446582142365562,
+        ),
+        (RealizedVarMethod::Parkinson, None, 0.0794279030459377),
+        (RealizedVarMethod::GarmanKlass, None, 0.10065944525203621),
+        (RealizedVarMethod::RogersSatchell, None, 0.0978822962328893),
+        (
+            RealizedVarMethod::YangZhang,
+            Some(100.0),
+            0.08791847191143085,
+        ),
     ] {
         let value = realized_variance_ohlc(
             &open,
@@ -90,15 +105,11 @@ fn realized_variance_ohlc_estimators_behave() {
             &close,
             Some(method),
             Some(252.0),
-            matches!(
-                method,
-                RealizedVarMethod::YangZhang | RealizedVarMethod::CloseToClose
-            )
-            .then_some(100.0),
+            anchor,
         )
         .expect("realized_variance_ohlc should succeed for valid OHLC input")
         .expect("sufficient target bars");
-        assert!(value.is_finite() && value >= 0.0);
+        assert!((value - expected).abs() < 1e-12);
     }
 }
 

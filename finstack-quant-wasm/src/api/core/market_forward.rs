@@ -564,7 +564,7 @@ mod tests {
         ForwardCurveOptions {
             id: "USD-3M".into(),
             base_date: "2024-01-15".into(),
-            knots: vec![0.5, (-0.02_f64).exp(), 1.0, (-0.045_f64).exp()],
+            knots: vec![0.5, 0.980_198_673_306_755_3, 1.0, 0.955_997_481_833_1],
             interp: "log_linear".into(),
             extrapolation: "extend".into(),
             day_count: "act_360".into(),
@@ -579,7 +579,7 @@ mod tests {
         assert_eq!(curve.id(), "USD-3M");
         assert_eq!(curve.base_date(), "2024-01-15");
         assert_eq!(curve.index_tenor().as_deref(), Some("3M"));
-        assert!((curve.inner.df(1.0).expect("df") - (-0.045_f64).exp()).abs() < 1e-15);
+        assert!((curve.inner.df(1.0).expect("df") - 0.955_997_481_833_1).abs() < 1e-15);
     }
 
     #[test]

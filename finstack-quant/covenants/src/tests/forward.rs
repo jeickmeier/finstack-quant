@@ -1,50 +1,23 @@
 use super::*;
+use crate::{DatedMetricSeries, DatedMetrics};
 use finstack_quant_core::dates::{Date, PeriodId};
 use time::Month;
 
-struct MockTs {
-    map: finstack_quant_core::FxHashMap<(String, String), f64>,
+fn march() -> Date {
+    Date::from_calendar_date(2025, Month::March, 30).unwrap()
+}
+fn june() -> Date {
+    Date::from_calendar_date(2025, Month::June, 30).unwrap()
 }
 
-impl MockTs {
-    fn new() -> Self {
-        Self {
-            map: finstack_quant_core::FxHashMap::default(),
-        }
-    }
-    fn with(mut self, node: &str, period: PeriodId, v: f64) -> Self {
-        self.map.insert((node.to_string(), period.to_string()), v);
-        self
+fn row(date: Date, metrics: &[(&str, f64)]) -> DatedMetrics {
+    DatedMetrics {
+        date,
+        metrics: metrics.iter().map(|&(k, v)| (k.to_owned(), v)).collect(),
     }
 }
-
-impl ModelTimeSeries for MockTs {
-    fn get_scalar(&self, node_id: &str, period: &PeriodId) -> Option<f64> {
-        self.map
-            .get(&(node_id.to_string(), period.to_string()))
-            .copied()
-    }
-    fn period_end_date(&self, period: &PeriodId) -> Result<Date> {
-        let m = [3u8, 6, 9, 12][(period.index() as usize - 1).min(3)];
-        Ok(Date::from_calendar_date(
-            period.year(),
-            Month::try_from(m).expect("Valid month (1-12)"),
-            30,
-        )
-        .expect("Valid test date"))
-    }
-    fn period_start_date(&self, period: &PeriodId) -> Result<Date> {
-        Ok(Date::from_calendar_date(
-            period.year(),
-            Month::try_from(1 + 3 * (period.index() as u8 - 1)).unwrap(),
-            1,
-        )
-        .unwrap())
-    }
-}
-
-fn q(year: i32, q: u8) -> PeriodId {
-    PeriodId::quarter(year, q).expect("valid period fixture")
+fn leverage(value: f64) -> DatedMetricSeries {
+    DatedMetricSeries::new(vec![row(march(), &[("debt_to_ebitda", value)])]).unwrap()
 }
 
 #[test]
@@ -54,8 +27,8 @@ fn explicit_missing_metric_never_falls_back_to_type_default() {
             .with_test_frequency(finstack_quant_core::dates::Tenor::quarterly()),
         "adjusted_leverage",
     );
-    let period = q(2025, 1);
-    let model = MockTs::new().with("debt_to_ebitda", period, 4.0);
+    let model = leverage(4.0);
+    let period = model.periods()[0];
     let error =
         forecast_covenant_generic(&spec, &model, &[period], CovenantForecastConfig::default())
             .expect_err("explicit missing metric");
@@ -65,11 +38,7 @@ fn explicit_missing_metric_never_falls_back_to_type_default() {
     let metrics = crate::HashMapMetricSource::from_pairs([("debt_to_ebitda", 4.0)]);
     assert!(
         engine
-            .evaluate_and_track(
-                &metrics,
-                model.period_end_date(&period).unwrap(),
-                crate::CovenantScope::Maintenance
-            )
+            .evaluate_and_track(&metrics, march(), crate::CovenantScope::Maintenance)
             .is_err()
     );
 }
@@ -86,63 +55,48 @@ fn deterministic_headroom_positive_zero_breach_prob() {
         "debt_to_ebitda",
     );
 
-    let periods = vec![q(2025, 1), q(2025, 2)];
-    let mts = MockTs::new().with("debt_to_ebitda", periods[0], 4.0).with(
-        "debt_to_ebitda",
-        periods[1],
-        4.2,
-    );
+    let mts = DatedMetricSeries::new(vec![
+        row(march(), &[("debt_to_ebitda", 4.0)]),
+        row(june(), &[("debt_to_ebitda", 4.2)]),
+    ])
+    .unwrap();
 
     let cfg = CovenantForecastConfig::default();
-    let fc = forecast_covenant_generic(&spec, &mts, &periods, cfg)
+    let fc = forecast_covenant_generic(&spec, &mts, mts.periods(), cfg)
         .expect("Forecast covenant should succeed in test");
 
-    assert!(fc.headroom.iter().all(|h| h.is_some_and(|h| h > 0.0)));
-    assert!(
-        fc.breach_probability
-            .iter()
-            .all(|&p| (p - 0.0).abs() < 1e-12)
-    );
+    assert_eq!(fc.test_dates, [march(), june()]);
+    assert_eq!(fc.headroom.len(), 2);
+    assert!((fc.headroom[0].unwrap() - 0.20).abs() < 1e-14);
+    assert!((fc.headroom[1].unwrap() - 0.16).abs() < 1e-14);
+    assert_eq!(fc.breach_probability, [0., 0.]);
     assert!(fc.first_breach_date.is_none());
 }
 
 #[test]
 fn upper_bound_breach_keeps_the_ten_sigma_normal_tail() {
-    let probability = lognormal_breach_probability(BoundKind::AtMost, 1.0, 9.5_f64.exp(), 1.0, 1.0)
-        .expect("valid stochastic forecast");
+    let probability =
+        lognormal_breach_probability(BoundKind::AtMost, 1.0, 13359.726829661873, 1.0, 1.0)
+            .expect("valid stochastic forecast");
     let reference = 7.619_853_024_160_526e-24;
     assert!((probability / reference - 1.0).abs() < 1e-10);
 }
 
 #[test]
 fn stochastic_breach_probability_moves_with_vol() {
-    // Debt/EBITDA <= 1.0, base ~ 1.0; with high vol, breach prob should be material
-    let spec = CovenantSpec::with_metric(
-        crate::engine::Covenant::new(
-            CovenantType::MaxDebtToEbitda { threshold: 1.0 },
-            "max_debt_ebitda",
-        )
-        .with_test_frequency(finstack_quant_core::dates::Tenor::quarterly()),
-        "debt_to_ebitda",
-    );
-
-    let periods = vec![q(2025, 1)];
-    let mts = MockTs::new().with("debt_to_ebitda", periods[0], 1.0);
-
-    let cfg = CovenantForecastConfig {
-        scope: crate::CovenantScope::Maintenance,
-        stochastic: true,
-        num_paths: 10_000,
-        volatility: Some(0.25),
-        random_seed: Some(42),
-        antithetic: true,
-        reference_date: None,
-        breach_probability_threshold: default_breach_probability_threshold(),
-    };
-    let fc = forecast_covenant_generic(&spec, &mts, &periods, cfg)
-        .expect("Forecast covenant should succeed in test");
-    let p = fc.breach_probability[0];
-    assert!(p > 0.2 && p < 0.8, "unexpected breach probability: {p}");
+    // Upper tail of the mean-preserving lognormal at its unshocked
+    // level, 90 days on Act/365.25. Absolute tolerance covers five
+    // standard errors of the 5000 independent antithetic pairs.
+    let (spec, mts, periods) = atm_spec_and_model();
+    for (sigma, probability) in [(0.25, 0.47526182752855145), (0.75, 0.42616451261751676)] {
+        let config = CovenantForecastConfig {
+            volatility: Some(sigma),
+            ..mc_config(10_000, true, 42)
+        };
+        let fc = forecast_covenant_generic(&spec, &mts, &periods, config).unwrap();
+        assert_eq!(fc.test_dates, [march()]);
+        assert!((fc.breach_probability[0] - probability).abs() < 0.013);
+    }
 }
 #[test]
 fn nan_metric_is_rejected_deterministic() {
@@ -155,16 +109,15 @@ fn nan_metric_is_rejected_deterministic() {
         "debt_to_ebitda",
     );
 
-    let periods = vec![q(2025, 1), q(2025, 2)];
-    let mts = MockTs::new().with("debt_to_ebitda", periods[0], 3.0).with(
-        "debt_to_ebitda",
-        periods[1],
-        f64::NAN,
-    );
+    let mts = DatedMetricSeries::new(vec![
+        row(march(), &[("debt_to_ebitda", 3.)]),
+        row(june(), &[("debt_to_ebitda", f64::NAN)]),
+    ])
+    .unwrap();
+    let periods = mts.periods();
 
     assert!(
-        forecast_covenant_generic(&spec, &mts, &periods, CovenantForecastConfig::default())
-            .is_err()
+        forecast_covenant_generic(&spec, &mts, periods, CovenantForecastConfig::default()).is_err()
     );
 }
 
@@ -179,8 +132,8 @@ fn nan_metric_is_rejected_stochastic() {
         "debt_to_ebitda",
     );
 
-    let periods = vec![q(2025, 1)];
-    let mts = MockTs::new().with("debt_to_ebitda", periods[0], f64::NAN);
+    let mts = leverage(f64::NAN);
+    let periods = mts.periods();
 
     let cfg = CovenantForecastConfig {
         scope: crate::CovenantScope::Maintenance,
@@ -192,7 +145,7 @@ fn nan_metric_is_rejected_stochastic() {
         reference_date: None,
         breach_probability_threshold: default_breach_probability_threshold(),
     };
-    assert!(forecast_covenant_generic(&spec, &mts, &periods, cfg).is_err());
+    assert!(forecast_covenant_generic(&spec, &mts, periods, cfg).is_err());
 }
 
 #[test]
@@ -206,11 +159,11 @@ fn negative_ebitda_leverage_breaches_in_forecast_paths() {
         "debt_to_ebitda",
     );
 
-    let periods = vec![q(2025, 1)];
-    let mts = MockTs::new().with("debt_to_ebitda", periods[0], -10.0);
+    let mts = leverage(-10.);
+    let periods = mts.periods();
 
     let deterministic =
-        forecast_covenant_generic(&spec, &mts, &periods, CovenantForecastConfig::default())
+        forecast_covenant_generic(&spec, &mts, periods, CovenantForecastConfig::default())
             .expect("forecast should succeed");
     assert_eq!(deterministic.projected_values[0], None);
     assert_eq!(
@@ -218,15 +171,12 @@ fn negative_ebitda_leverage_breaches_in_forecast_paths() {
         "NM leverage headroom must not report positive cushion"
     );
     assert_eq!(deterministic.breach_probability[0], 1.0);
-    assert_eq!(
-        deterministic.first_breach_date,
-        Some(mts.period_end_date(&periods[0]).unwrap())
-    );
+    assert_eq!(deterministic.first_breach_date, Some(march()));
 
     let stochastic = forecast_covenant_generic(
         &spec,
         &mts,
-        &periods,
+        periods,
         CovenantForecastConfig {
             scope: crate::CovenantScope::Maintenance,
             stochastic: true,
@@ -253,15 +203,20 @@ fn forecast_breaches_generic_rejects_nan_periods() {
         "debt_to_ebitda",
     ));
 
-    let p1 = q(2025, 1);
-    let p2 = q(2025, 2);
-    let mts = MockTs::new()
-        .with("debt_to_ebitda", p1, 3.0)
-        .with("debt_to_ebitda", p2, f64::NAN);
+    let mts = DatedMetricSeries::new(vec![
+        row(march(), &[("debt_to_ebitda", 3.)]),
+        row(june(), &[("debt_to_ebitda", f64::NAN)]),
+    ])
+    .unwrap();
 
     assert!(
-        forecast_breaches_generic(&engine, &mts, &[p1, p2], CovenantForecastConfig::default())
-            .is_err()
+        forecast_breaches_generic(
+            &engine,
+            &mts,
+            mts.periods(),
+            CovenantForecastConfig::default()
+        )
+        .is_err()
     );
 }
 
@@ -287,18 +242,23 @@ fn forecast_breaches_generic_rejects_uncovered_periods() {
         "interest_coverage",
     ));
 
-    let p1 = q(2025, 1);
-    let p2 = q(2025, 2);
-    // interest_coverage only covers p1 (and breaches there);
-    // debt_to_ebitda covers both and breaches in p2.
-    let mts = MockTs::new()
-        .with("debt_to_ebitda", p1, 3.0)
-        .with("debt_to_ebitda", p2, 5.0)
-        .with("interest_coverage", p1, 1.5);
+    let mts = DatedMetricSeries::new(vec![
+        row(
+            march(),
+            &[("debt_to_ebitda", 3.), ("interest_coverage", 1.5)],
+        ),
+        row(june(), &[("debt_to_ebitda", 5.)]),
+    ])
+    .unwrap();
 
     assert!(
-        forecast_breaches_generic(&engine, &mts, &[p1, p2], CovenantForecastConfig::default())
-            .is_err()
+        forecast_breaches_generic(
+            &engine,
+            &mts,
+            mts.periods(),
+            CovenantForecastConfig::default()
+        )
+        .is_err()
     );
 }
 
@@ -317,15 +277,16 @@ fn forecast_breaches_generic_skips_non_numeric_covenants() {
         engine.add_spec(spec);
     }
 
-    let p1 = q(2025, 1);
-    let mts = MockTs::new()
-        .with("total_leverage", p1, 6.5)
-        .with("senior_leverage", p1, 3.0);
+    let mts = DatedMetricSeries::new(vec![row(
+        march(),
+        &[("total_leverage", 6.5), ("senior_leverage", 3.0)],
+    )])
+    .unwrap();
 
     let breaches = forecast_breaches_generic(
         &engine,
         &mts,
-        &[p1],
+        mts.periods(),
         CovenantForecastConfig::default().with_scope(CovenantScope::Incurrence),
     )
     .expect("non-numeric covenants must be skipped, not batch-fail");
@@ -352,17 +313,15 @@ fn test_forecast_breaches_generic() {
     };
     engine.add_spec(spec);
 
-    let p1 = q(2025, 1);
-    let p2 = q(2025, 2);
-
-    let mut adapter = MockTs::new();
-    adapter = adapter.with("NetDebtEbitda", p1, 2.5); // Pass
-    adapter = adapter.with("NetDebtEbitda", p2, 3.5); // Fail
-
-    let periods = vec![p1, p2];
+    let adapter = DatedMetricSeries::new(vec![
+        row(march(), &[("NetDebtEbitda", 2.5)]),
+        row(june(), &[("NetDebtEbitda", 3.5)]),
+    ])
+    .unwrap();
+    let periods = adapter.periods();
     let config = CovenantForecastConfig::default();
 
-    let breaches = forecast_breaches_generic(&engine, &adapter, &periods, config)
+    let breaches = forecast_breaches_generic(&engine, &adapter, periods, config)
         .expect("Forecast should succeed");
 
     assert_eq!(breaches.len(), 1);
@@ -371,7 +330,7 @@ fn test_forecast_breaches_generic() {
     assert_eq!(breaches[0].projected_value, Some(3.5));
 }
 
-fn atm_spec_and_model() -> (CovenantSpec, MockTs, Vec<PeriodId>) {
+fn atm_spec_and_model() -> (CovenantSpec, DatedMetricSeries, Vec<PeriodId>) {
     // MaxDebtToEbitda <= 1.0 (AtMost bound), base exactly 1.0.
     let spec = CovenantSpec::with_metric(
         crate::engine::Covenant::new(
@@ -381,8 +340,8 @@ fn atm_spec_and_model() -> (CovenantSpec, MockTs, Vec<PeriodId>) {
         .with_test_frequency(finstack_quant_core::dates::Tenor::quarterly()),
         "debt_to_ebitda",
     );
-    let periods = vec![q(2025, 1)];
-    let mts = MockTs::new().with("debt_to_ebitda", periods[0], 1.0);
+    let mts = leverage(1.);
+    let periods = mts.periods().to_vec();
     (spec, mts, periods)
 }
 
@@ -409,13 +368,8 @@ fn mc_converges_to_analytic_lognormal_probability() {
 
     let analytic = forecast_covenant_generic(&spec, &mts, &periods, mc_config(0, false, 42))
         .expect("analytic");
-    // At the threshold, z = 0.5 × 0.25 × sqrt(90 / 365.25) ≈ 0.06205.
-    // The lognormal upper tail 1 - Φ(z) is approximately 0.47526.
-    let p_analytic = analytic.breach_probability[0];
-    assert!(
-        (p_analytic - 0.47526).abs() < 1e-3,
-        "analytic p = {p_analytic}"
-    );
+    // Independent normal survival function at half the horizon volatility.
+    assert!((analytic.breach_probability[0] - 0.47526182752855145).abs() < 1e-12);
     assert_eq!(analytic.breach_probability_stderr[0], 0.0);
 
     let mc =
@@ -424,11 +378,10 @@ fn mc_converges_to_analytic_lognormal_probability() {
     let p_mc = mc.breach_probability[0];
     let se = mc.breach_probability_stderr[0];
 
-    assert!(se > 0.0, "MC mode must report a standard error");
-    assert!(
-        (p_mc - p_analytic).abs() < 5e-3,
-        "MC {p_mc} vs analytic {p_analytic} (se {se})"
-    );
+    // Each independent pair contributes 0 or 1/2 with hit probability 2p.
+    // Allow five sampling standard errors in p and the delta-method SE.
+    assert!((se - 0.00034288641061577726).abs() < 1.3e-5);
+    assert!((p_mc - 0.47526182752855145).abs() < 0.0018);
 }
 
 #[test]
@@ -459,12 +412,13 @@ fn antithetic_reduces_standard_error_here() {
         .expect("plain");
     let anti = forecast_covenant_generic(&spec, &mts, &periods, mc_config(20_000, true, 42))
         .expect("antithetic");
-    assert!(
-        anti.breach_probability_stderr[0] <= plain.breach_probability_stderr[0],
-        "antithetic se {} > plain se {}",
-        anti.breach_probability_stderr[0],
-        plain.breach_probability_stderr[0]
-    );
+    // Independent 90-day upper tail. Plain samples are Bernoulli,
+    // paired samples are half-Bernoulli. Five-sigma sampling bounds
+    // cover each probability and the propagated uncertainty in its SE.
+    assert!((plain.breach_probability[0] - 0.47526182752855145).abs() < 0.018);
+    assert!((plain.breach_probability_stderr[0] - 0.003531203922338477).abs() < 1e-5);
+    assert!((anti.breach_probability[0] - 0.47526182752855145).abs() < 0.0055);
+    assert!((anti.breach_probability_stderr[0] - 0.0010843020362655941).abs() < 0.00013);
 }
 
 #[test]
@@ -489,9 +443,8 @@ fn mc_keeps_deterministic_conventions_for_degenerate_bases() {
         .with_test_frequency(finstack_quant_core::dates::Tenor::quarterly()),
         "debt_to_ebitda",
     );
-    let periods = vec![q(2025, 1)];
-    let mts = MockTs::new().with("debt_to_ebitda", periods[0], -10.0);
-    let fc = forecast_covenant_generic(&spec, &mts, &periods, mc_config(1_000, false, 42))
+    let mts = leverage(-10.);
+    let fc = forecast_covenant_generic(&spec, &mts, mts.periods(), mc_config(1_000, false, 42))
         .expect("forecast");
     assert_eq!(fc.breach_probability[0], 1.0);
     assert_eq!(fc.breach_probability_stderr[0], 0.0);

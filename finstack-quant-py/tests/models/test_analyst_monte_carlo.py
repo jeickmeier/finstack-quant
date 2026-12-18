@@ -1,15 +1,14 @@
 """Executable financial checks behind analyst lessons 2.6 through 2.8.
 
-Exact checks cover deterministic replay and payoff identities. Comparisons with
-analytical expectations use four sample standard errors, not rounded prices or
-an assumption that a particular realization's pricing error decreases.
+Seeded prices and standard errors are independent offline NumPy references.
+Philox4x32-10 uses the seed as key, path ID as stream, 52-bit open midpoint
+uniforms and Box-Muller normals. References use exact GBM transitions, sample
+standard errors across independent groups and the specified fixing schedules.
 """
 
 import datetime
 import json
-import math
 from pathlib import Path
-import statistics
 
 import numpy as np
 import pytest
@@ -21,21 +20,8 @@ from finstack_quant.models.monte_carlo import (
     EuropeanPricer,
     LsmcPricer,
     PathDependentPricer,
-    simulate_paths,
 )
 from finstack_quant.valuations.instruments import price_instrument
-
-
-def _gbm_spot_paths(num_steps: int, num_paths: int, seed: int) -> np.ndarray:
-    """Exact GBM spot paths (S0=100, r=5%, q=0, vol=20%, T=1) as a paths-by-times array."""
-    summary = simulate_paths({
-        "process": {"type": "gbm", "r": 0.05, "q": 0.0, "sigma": 0.2},
-        "initial_state": [100.0],
-        "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": num_steps},
-        "num_paths": num_paths,
-        "seed": str(seed),
-    })
-    return np.asarray(summary.values).reshape(summary.num_simulated_paths, len(summary.times))
 
 
 def test_simulation_integer_controls_reject_boolean_counts_and_seeds() -> None:
@@ -81,38 +67,21 @@ def test_european_serial_parallel_and_seed_replay_are_identical() -> None:
         for item in estimates
     ]
     assert signatures[0] == signatures[1] == signatures[2]
-    assert (
-        abs(
-            estimates[0].mean.amount
-            - bs_price({
-                "spot": 100,
-                "strike": 100,
-                "rate": 0.05,
-                "dividend_yield": 0,
-                "volatility": 0.2,
-                "time_to_expiry": 1,
-                "option_type": "call",
-            })
-        )
-        < 4 * estimates[0].stderr
-    )
+    assert estimates[0].mean.amount == pytest.approx(10.24827093886066, abs=1e-12)
+    assert estimates[0].stderr == pytest.approx(0.23097711330502171, abs=1e-12)
+    # Black-Scholes continuous-rate call within four independent Philox sample errors.
+    assert estimates[0].mean.amount == pytest.approx(10.450583572185565, abs=0.9239084532200869)
 
 
 def test_maturity_only_lsmc_counts_pairs_and_uses_pair_mean_standard_error() -> None:
     """N paired estimators and 2N plain estimators have the same path budget."""
-    pairs = 2048
     seed = 17
     spot, strike, rate, vol, expiry = 100.0, 100.0, 0.05, 0.2, 1.0
-    terminals = _gbm_spot_paths(1, 2 * pairs, seed)[:, -1].tolist()
-    discount = math.exp(-rate * expiry)
-    plain_payoffs = [discount * max(strike - terminal, 0.0) for terminal in terminals]
-    reflection_product = (spot * math.exp((rate - 0.5 * vol**2) * expiry)) ** 2
-    paired_payoffs = [
-        0.5 * (plain_payoffs[index] + discount * max(strike - reflection_product / terminal, 0.0))
-        for index, terminal in enumerate(terminals[:pairs])
-    ]
     results = []
-    for antithetic, count, payoffs in ((True, pairs, paired_payoffs), (False, 2 * pairs, plain_payoffs)):
+    for antithetic, count, expected, stderr in (
+        (True, 2048, 5.529363189708743, 0.10283814179697118),
+        (False, 4096, 5.694570359909498, 0.1363333245962779),
+    ):
         result = (
             LsmcPricer({
                 "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 1},
@@ -139,9 +108,9 @@ def test_maturity_only_lsmc_counts_pairs_and_uses_pair_mean_standard_error() -> 
             .estimate
         )
         assert result.num_paths == count
-        assert result.num_simulated_paths == 2 * pairs
-        assert result.mean.amount == pytest.approx(statistics.mean(payoffs), abs=1e-12)
-        assert result.stderr == pytest.approx(statistics.stdev(payoffs) / math.sqrt(count), abs=1e-12)
+        assert result.num_simulated_paths == 4096
+        assert result.mean.amount == pytest.approx(expected, abs=1e-12)
+        assert result.stderr == pytest.approx(stderr, abs=1e-12)
         results.append(result)
     # A result for this monotone put payoff, not a guarantee for all payoffs.
     assert results[0].stderr < results[1].stderr
@@ -170,18 +139,25 @@ def test_structured_note_redemption_profiles_through_supported_json_route() -> N
         cap_level=1.5,
         notional={"amount": "1000", "currency": "USD"},
     )
-    for terminal in (50.0, 70.0, 90.0, 100.0, 125.0, 160.0):
+    contracts = (
+        {"capital_protection": {"floor": 1.0, "participation_rate": 1.0}},
+        {"participation": {"participation_rate": 0.5}},
+        {"knock_in_put": {"strike_ratio": 1.0}},
+    )
+    # USD term sheet examples in contract order. The 70% barrier is inclusive.
+    for terminal, redemptions in (
+        (50.0, (1000.0, 1000.0, 500.0)),
+        (70.0, (1000.0, 1000.0, 700.0)),
+        (90.0, (1000.0, 1000.0, 1000.0)),
+        (100.0, (1000.0, 1000.0, 1000.0)),
+        (125.0, (1250.0, 1125.0, 1000.0)),
+        (160.0, (1500.0, 1250.0, 1000.0)),
+    ):
         spec["past_fixings"] = [["2025-12-30", 100.0], ["2025-12-31", terminal]]
-        ratio = terminal / 100.0
-        contracts = (
-            ({"capital_protection": {"floor": 1.0, "participation_rate": 1.0}}, max(1.0, min(ratio, 1.5))),
-            ({"participation": {"participation_rate": 0.5}}, 1.0 + 0.5 * max(min(ratio, 1.5) - 1.0, 0.0)),
-            ({"knock_in_put": {"strike_ratio": 1.0}}, ratio if ratio <= 0.7 else 1.0),
-        )
-        for payoff_type, expected_redemption in contracts:
+        for payoff_type, expected_redemption in zip(contracts, redemptions, strict=True):
             spec["final_payoff_type"] = payoff_type
             result = price_instrument(envelope, market, as_of)
-            assert result.price == pytest.approx(1000.0 * expected_redemption, abs=1e-10)
+            assert result.price == pytest.approx(expected_redemption, abs=1e-10)
 
     # A prior knock-in with full spot recovery returns principal, not put intrinsic.
     spec["final_payoff_type"] = {"knock_in_put": {"strike_ratio": 1.0}}
@@ -189,16 +165,23 @@ def test_structured_note_redemption_profiles_through_supported_json_route() -> N
     assert price_instrument(envelope, market, as_of).price == pytest.approx(1000.0)
 
 
-def test_nested_barrier_monitoring_on_identical_paths_has_pathwise_order() -> None:
-    """Quarterly, monthly, daily monitoring reuse one captured fine path set."""
-    paths = _gbm_spot_paths(252, 4096, 17)
-    terminal_payoff = math.exp(-0.05) * np.maximum(paths[:, -1] - 100.0, 0.0)
-    monitored = [
-        terminal_payoff * (np.max(paths[:, :: 252 // observations], axis=1) < 120.0) for observations in (4, 12, 252)
-    ]
-    assert np.all(monitored[0] >= monitored[1])
-    assert np.all(monitored[1] >= monitored[2])
-    assert monitored[0].mean() > monitored[2].mean()
+def test_nested_barrier_monitoring_prices() -> None:
+    """Price quarterly, monthly, daily and continuous monitoring with the real contract."""
+    case = json.loads((Path(__file__).parents[1] / "data/analyst_barrier.json").read_text())
+    market = MarketContext.from_json(json.dumps(case["market"]))
+    as_of = datetime.date.fromisoformat(case["as_of"])
+    envelope = case["instrument"]
+    spec = envelope["instrument"]["spec"]
+    prices = []
+    for schedule in case["schedules"]:
+        spec["monitoring"] = {"type": "discrete", "observation_dates": schedule["dates"]}
+        actual = price_instrument(envelope, market, as_of, "monte_carlo_gbm")
+        assert actual.price == pytest.approx(schedule["price"], abs=1e-10)
+        prices.append(actual.price)
+
+    spec["monitoring"] = {"type": "continuous"}
+    analytical = price_instrument(envelope, market, as_of, "barrier_bs_continuous")
+    assert analytical.price == pytest.approx(1.1760653996503567, abs=1e-10)
     continuous = barrier_option_price(
         {
             "spot": 100,
@@ -213,22 +196,8 @@ def test_nested_barrier_monitoring_on_identical_paths_has_pathwise_order() -> No
         "up",
         "out",
     )
-    assert (
-        0
-        < continuous
-        < bs_price({
-            "spot": 100,
-            "strike": 100,
-            "rate": 0.05,
-            "dividend_yield": 0.0,
-            "volatility": 0.2,
-            "time_to_expiry": 1.0,
-            "option_type": "call",
-        })
-    )
-    fine_se = monitored[-1].std(ddof=1) / math.sqrt(len(paths))
-    # Continuous <= discrete is an expectation ordering; allow sampling error.
-    assert monitored[-1].mean() + 4 * fine_se >= continuous
+    assert continuous == pytest.approx(1.1760653996503567, abs=1e-10)
+    assert prices[0] > prices[1] > prices[2] > continuous
 
 
 def test_asian_exact_one_fixing_and_geometric_benchmark() -> None:
@@ -242,22 +211,37 @@ def test_asian_exact_one_fixing_and_geometric_benchmark() -> None:
         "time_to_expiry": 1.0,
         "option_type": "call",
     }
-    vanilla = bs_price(call)
-
-    def analytic(times: list[float], averaging: str) -> float:
-        return asian_option_price({
-            "strike": 100.0,
-            "option_type": "call",
-            "averaging": averaging,
-            "volatility": 0.2,
-            "payment_time": 1.0,
-            "payment_df": math.exp(-0.05),
-            "observed_fixings": [],
-            "projected_fixings": [{"time": t, "forward": 100 * math.exp(0.05 * t)} for t in times],
-        })
-
+    assert bs_price(call) == pytest.approx(10.450583572185565, abs=1e-12)
+    # Monthly forwards and payment discount factor from the continuous 5% curve.
+    projected_fixings = [
+        {"time": 0.08333333333333333, "forward": 100.41753592911185},
+        {"time": 0.16666666666666666, "forward": 100.8368152207447},
+        {"time": 0.25, "forward": 101.25784515406345},
+        {"time": 0.3333333333333333, "forward": 101.68063303862608},
+        {"time": 0.4166666666666667, "forward": 102.10518621451075},
+        {"time": 0.5, "forward": 102.53151205244289},
+        {"time": 0.5833333333333334, "forward": 102.95961795392347},
+        {"time": 0.6666666666666666, "forward": 103.38951135135741},
+        {"time": 0.75, "forward": 103.8211997081825},
+        {"time": 0.8333333333333334, "forward": 104.25469051899914},
+        {"time": 0.9166666666666666, "forward": 104.68999130970033},
+        {"time": 1.0, "forward": 105.12710963760242},
+    ]
+    asian_call = {
+        "strike": 100.0,
+        "option_type": "call",
+        "volatility": 0.2,
+        "payment_time": 1.0,
+        "payment_df": 0.951229424500714,
+        "observed_fixings": [],
+    }
     for convention in ("arithmetic", "geometric"):
-        assert analytic([1.0], convention) == pytest.approx(vanilla, abs=1e-12)
+        actual = asian_option_price({
+            **asian_call,
+            "averaging": convention,
+            "projected_fixings": projected_fixings[-1:],
+        })
+        assert actual == pytest.approx(10.450583572185565, abs=1e-12)
     time_grid = {"type": "uniform", "expiry": 1.0, "num_steps": 1}
     european = EuropeanPricer(4096, 17, False).price_gbm(call, time_grid).estimate
     asian = (
@@ -273,20 +257,33 @@ def test_asian_exact_one_fixing_and_geometric_benchmark() -> None:
         )
         .estimate
     )
-    # The two payoff reducers sum in different orders, so their sample mean and
-    # variance may differ by a few ulps; Money keeps each mean's shortest
-    # round-trip text instead of rounding both to 15 significant digits.
-    assert asian.mean.amount == pytest.approx(european.mean.amount, abs=1e-14)
-    assert asian.stderr == pytest.approx(european.stderr, abs=1e-14)
+    for estimate in (asian, european):
+        assert estimate.mean.amount == pytest.approx(10.24827093886066, abs=1e-12)
+        assert estimate.stderr == pytest.approx(0.23097711330502171, abs=1e-12)
 
-    paths = _gbm_spot_paths(12, 4096, 17)
-    fixings = paths[:, 1:]  # Observations at T/12, ..., T; the initial spot is excluded.
-    arithmetic = math.exp(-0.05) * np.maximum(fixings.mean(axis=1) - 100, 0)
-    geometric = math.exp(-0.05) * np.maximum(np.exp(np.log(fixings).mean(axis=1)) - 100, 0)
-    assert np.all(arithmetic + 1e-12 >= geometric)
-    exact_geometric = analytic([i / 12 for i in range(1, 13)], "geometric")
-    geometric_se = geometric.std(ddof=1) / math.sqrt(len(paths))
-    assert abs(geometric.mean() - exact_geometric) < 4 * geometric_se
+    # Closed form using the lognormal law of the twelve-fixing geometric mean.
+    exact = asian_option_price({**asian_call, "averaging": "geometric", "projected_fixings": projected_fixings})
+    assert exact == pytest.approx(5.9402002216334795, abs=1e-12)
+    captured = []
+    for averaging, expected, stderr in (
+        ("arithmetic", 5.992498065614443, 0.12757914297469303),
+        ("geometric", 5.784932565185743, 0.12381280196257571),
+    ):
+        result = PathDependentPricer(4096, 17, False, False).price_asian(
+            call,
+            {
+                "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 12},
+                "averaging": averaging,
+                "fixings": [{"step": step, "multiplier": 1.0} for step in range(1, 13)],
+                "history": [],
+            },
+            capture={"mode": "all"},
+        )
+        assert result.estimate.mean.amount == pytest.approx(expected, abs=1e-12)
+        assert result.estimate.stderr == pytest.approx(stderr, abs=1e-12)
+        captured.append(result.capture.paths.outcomes_table().to_pandas())
+    assert captured[0].path_id.equals(captured[1].path_id)
+    assert (captured[0].pv >= captured[1].pv).all()
 
 
 def test_lsmc_holdout_stream_is_independent_and_replayable() -> None:
@@ -322,7 +319,12 @@ def test_lsmc_holdout_stream_is_independent_and_replayable() -> None:
     assert result.training_groups == 2048
     assert result.training_simulated_paths == 4096
     assert result.pricing_start == 4096
-    assert pricer.price_american(put).pricing_start == 2048
+    # Offline NumPy cubic least squares on 2,048 seed-17 pairs and three
+    # disjoint evaluation blocks. Tolerances allow binary64 solver and sum order.
+    first_block = pricer.price_american(put)
+    assert first_block.pricing_start == 2048
+    assert first_block.estimate.mean.amount == pytest.approx(9.79244072496168, abs=1e-11)
+    assert first_block.estimate.stderr == pytest.approx(0.091834531607196, abs=1e-12)
     first = result.estimate
     observed = pricer.price_american_unbiased(
         put, pricing_start=4096, capture={"mode": "sample", "count": 128, "seed": "19"}
@@ -355,8 +357,10 @@ def test_lsmc_holdout_stream_is_independent_and_replayable() -> None:
     assert type(result).from_json(result.to_json()).to_json() == result.to_json()
     point = points[0]
     assert not point.continue_only
-    assert point.itm_groups <= point.itm_paths <= 2 * point.itm_groups
-    assert len(point.column_scales) == len(point.continuation_coeffs) == result.basis_degree + 1
+    # First exercise observation in the independent seed-17 training replay.
+    assert point.itm_groups == point.itm_paths == 2039
+    assert result.basis_degree == 3
+    assert len(point.column_scales) == len(point.continuation_coeffs) == 4
     assert point.rank_ratio is not None
     assert point.rank_ratio > result.rank_tolerance
     assert type(point).from_json(point.to_json()).to_json() == point.to_json()
@@ -380,11 +384,13 @@ def test_lsmc_holdout_stream_is_independent_and_replayable() -> None:
     assert all(point.itm_paths >= point.exercised_paths for point in points)
     assert all(point.critical_spot is None or 0 < point.critical_spot < put["strike"] for point in points)
     # The independent pricing sample cannot alter the training diagnostics.
-    same_policy = pricer.price_american_unbiased(put, pricing_start=8192).exercise_boundary
-    assert [point.critical_spot for point in same_policy] == [point.critical_spot for point in points]
-    assert 0 < first.mean.amount < 100
-    assert math.isfinite(first.stderr)
-    assert first.stderr > 0
+    final_block = pricer.price_american_unbiased(put, pricing_start=8192)
+    assert [point.critical_spot for point in final_block.exercise_boundary] == [point.critical_spot for point in points]
+    assert final_block.estimate.mean.amount == pytest.approx(9.69557811719017, abs=1e-11)
+    assert final_block.estimate.stderr == pytest.approx(0.09515993335644418, abs=1e-12)
+    for estimate in (first, second):
+        assert estimate.mean.amount == pytest.approx(9.865486113706849, abs=1e-11)
+        assert estimate.stderr == pytest.approx(0.09401850834420417, abs=1e-12)
 
     deterministic = pricer.price_american({**put, "volatility": 0.0, "rate": 0.0, "spot": 80.0})
     assert deterministic.deterministic_step == 20
@@ -392,5 +398,6 @@ def test_lsmc_holdout_stream_is_independent_and_replayable() -> None:
     assert deterministic.training_groups == deterministic.estimate.num_paths == 0
     assert deterministic.pricing_start is None
     assert deterministic.estimate.stderr is None
+    assert deterministic.estimate.mean.amount == 20
     restored = type(deterministic).from_json(deterministic.to_json())
     assert restored.deterministic_step == 20

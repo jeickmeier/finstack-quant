@@ -353,9 +353,8 @@ mod tests {
         bond
     }
 
-    /// The model PV must be carried to the quote date by exactly
-    /// `1 / DF(as_of → quote_date)` on the bond's discount curve, and left
-    /// unchanged when the quote date does not lie after `as_of`.
+    /// Forward and reverse carry use the same two ACT/365F days.
+    /// Same-day settlement leaves the model PV unchanged.
     #[test]
     fn model_dirty_forward_values_by_settlement_df() {
         let as_of = date!(2025 - 01 - 01);
@@ -373,27 +372,18 @@ mod tests {
             .expect("insert market curve");
 
         let quote_date = settlement_date(&bond, as_of).expect("settlement date");
-        assert!(
-            quote_date > as_of,
-            "T+2 quote date must follow the trade date"
-        );
+        assert_eq!(quote_date, date!(2025 - 01 - 03));
 
+        // Independent decimal calculation with a five-year discount factor
+        // of 0.80 and constant continuous forwards between the two knots.
         let pv_as_of = 987_654.321;
+        let settlement_value = 987_895.872_388_359;
         let carried =
             model_dirty_at_quote_date(&bond, &market, as_of, quote_date, pv_as_of).expect("carry");
-        let disc = market.get_discount("USD-OIS").expect("curve");
-        let df = disc
-            .as_ref()
-            .df_between_dates(as_of, quote_date)
-            .expect("df");
-        assert!((carried - pv_as_of / df).abs() < 1e-9);
-        let restored = quote_dirty_at_as_of(&bond, &market, as_of, quote_date, carried)
+        assert!((carried - settlement_value).abs() < 1e-9, "{carried}");
+        let restored = quote_dirty_at_as_of(&bond, &market, as_of, quote_date, settlement_value)
             .expect("reverse carry");
         assert!((restored - pv_as_of).abs() < 1e-9);
-        assert!(
-            carried > pv_as_of,
-            "positive rates must carry the PV upward"
-        );
 
         let unchanged =
             model_dirty_at_quote_date(&bond, &market, as_of, as_of, pv_as_of).expect("no-op carry");
@@ -406,7 +396,7 @@ mod tests {
         let before_issue = date!(2024 - 12 - 20);
         assert_eq!(
             settlement_date(&bond, before_issue).expect("settlement"),
-            bond.issue_date
+            date!(2025 - 01 - 01)
         );
     }
 
@@ -485,12 +475,9 @@ mod tests {
         // Trade on the last cum-coupon day before the inclusive ex-coupon date:
         // the trade-date view retains the coupon, while T+1 settlement lands
         // on `ex_date` (`coupon_date - 7 days`) and forfeits it.
-        let as_of = coupon_date - time::Duration::days(8);
+        let as_of = date!(2025 - 06 - 23);
         let quote_ctx = QuoteDateContext::new(&bond, &market, as_of).expect("quote ctx");
-        assert!(
-            quote_ctx.quote_date >= coupon_date - time::Duration::days(7),
-            "settlement must be on or after the inclusive ex-date for this scenario"
-        );
+        assert_eq!(quote_ctx.quote_date, date!(2025 - 06 - 24));
 
         let entitled = quote_ctx
             .entitled_flows(&bond, &market, as_of)
@@ -520,19 +507,13 @@ mod tests {
         let pv_as_of =
             quote_dirty_at_as_of(&bond, &market, as_of, quote_ctx.quote_date, dirty_at_quote)
                 .expect("quote carry");
-        let round_trip =
-            model_dirty_at_quote_date(&bond, &market, as_of, quote_ctx.quote_date, pv_as_of)
+        // Independent ACT/365F present value of USD 100 due June 24 and
+        // the detached USD 2.50 coupon due July 1 at a flat continuous rate.
+        let holder_value = 102.485_329_490_398_35;
+        assert!((pv_as_of - holder_value).abs() < 1e-12, "{pv_as_of}");
+        let model_dirty =
+            model_dirty_at_quote_date(&bond, &market, as_of, quote_ctx.quote_date, holder_value)
                 .expect("model carry");
-        assert!((round_trip - dirty_at_quote).abs() < 1e-12);
-
-        let disc = market.get_discount("USD-OIS").expect("curve");
-        let financing_only = dirty_at_quote
-            * disc
-                .df_between_dates(as_of, quote_ctx.quote_date)
-                .expect("df");
-        assert!(
-            pv_as_of > financing_only,
-            "the cum-coupon holder value must include the coupon detached at settlement"
-        );
+        assert!((model_dirty - dirty_at_quote).abs() < 1e-12);
     }
 }

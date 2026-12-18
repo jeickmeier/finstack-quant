@@ -496,8 +496,7 @@ def test_risk_decomposition_to_factor_dataframe() -> None:
     ]
     assert len(df) == 2
     assert list(df["factor_id"]) == ["credit::generic", "rates::USD"]
-    assert df["absolute_risk"].sum() == pytest.approx(1.25)
-    assert df["relative_risk"].sum() == pytest.approx(1.0)
+    assert _risk_decomposition().total_risk == 1.25
     # The three numeric columns hold three different value pairs, so a frame
     # that broadcast one column across the others fails here.
     assert list(df["absolute_risk"]) == pytest.approx([0.75, 0.5])
@@ -752,10 +751,10 @@ def test_what_if_result_to_dataframe_covers_delta_only() -> None:
 # Stress
 
 
-@pytest.mark.parametrize("position_pnl", [[], [("P2", -2.0), ("P1", -10.0)]])
-def test_stress_results_share_position_table(position_pnl: list[tuple[str, float]]) -> None:
+@pytest.mark.parametrize(("position_pnl", "total"), [([], 0.0), ([("P2", -2.0), ("P1", -10.0)], -12.0)])
+def test_stress_results_share_position_table(position_pnl: list[tuple[str, float]], total: float) -> None:
     """Both result forms preserve portfolio row order and the empty P&L dtype."""
-    payload = {"total_pnl": sum(value for _, value in position_pnl), "position_pnl": position_pnl}
+    payload = {"total_pnl": total, "position_pnl": position_pnl}
     pnl_only = StressPnl.from_json(json.dumps(payload))
     full = StressResult.from_json(json.dumps({**payload, "stressed_decomposition": _risk_decomposition_payload()}))
 
@@ -832,7 +831,6 @@ def test_stress_attribution_to_dataframe() -> None:
     assert list(df["worst_scenario_pnl"]) == pytest.approx([-8.0, -4.0])
     # tail_loss_share is a fraction, not a percentage.
     assert list(df["tail_loss_share"]) == pytest.approx([0.625, 0.375])
-    assert df["tail_loss_share"].sum() == pytest.approx(1.0)
 
 
 def test_stress_attribution_to_scenario_dataframe_is_a_matrix() -> None:
@@ -920,8 +918,8 @@ def test_factor_assignment_report_to_dataframe_is_long_format() -> None:
 
     assert isinstance(df, pd.DataFrame)
     assert list(df.columns) == ["position_id", "factor_id", "beta", "dependency_json"]
-    expected_rows = sum(a.n_mappings for a in report.assignments)
-    assert len(df) == expected_rows == 3
+    assert [a.n_mappings for a in report.assignments] == [2, 1]
+    assert len(df) == 3
     assert list(df["position_id"]) == ["P1", "P1", "P2"]
     # The MarketDependency variant tree stays a JSON string, as documented.
     dependency, factor_id, beta = report.assignments[0].mappings[0]
@@ -1213,12 +1211,16 @@ def test_position_value_exports_the_fx_rate_applied() -> None:
     position = valuation.get_position_value("EUR-POS")
     assert position.fx_rate == pytest.approx(1.10, abs=1e-12)
     assert position.fx_triangulated is False
-    assert position.value_native.amount * position.fx_rate == pytest.approx(position.value_base.amount, abs=0.01)
+    # ACT/360 redemption of 1,020,111.111111 EUR discounted over 181/365
+    # at constant forward implied by the one-year 0.97 discount factor.
+    assert position.value_native.amount == pytest.approx(1_004_818.697669683, abs=0.01)
+    assert position.value_base.amount == pytest.approx(1_105_300.567436652, abs=0.01)
 
     row = valuation.to_pandas().iloc[0]
     assert row["fx_rate"] == pytest.approx(1.10, abs=1e-12)
     assert bool(row["fx_triangulated"]) is False
-    assert row["value_native"] * row["fx_rate"] == pytest.approx(row["value_base"], abs=0.01)
+    assert row["value_native"] == pytest.approx(1_004_818.697669683, abs=0.01)
+    assert row["value_base"] == pytest.approx(1_105_300.567436652, abs=0.01)
 
     reloaded = type(position).from_json(position.to_json())
     assert reloaded.fx_rate == position.fx_rate
@@ -1243,12 +1245,13 @@ def test_portfolio_cashflows_to_dataframe() -> None:
         "accrual_factor",
         "rate",
     ]
-    assert len(df) == len(cashflows)
-    if len(df) > 0:
-        assert set(df["currency"]) == {"USD"}
-        # Dates are native civil dates (Arrow Date32 -> datetime.date).
-        assert isinstance(df.iloc[0]["date"], date)
-        assert df.iloc[0]["date"] >= date.fromisoformat(AS_OF)
+    # Jan 15 opening principal, July 15 repayment and 181 days ACT/360
+    # at four percent. The schedule includes the opening outflow.
+    assert len(df) == len(cashflows) == 3
+    assert df["currency"].tolist() == ["USD", "USD", "USD"]
+    assert df["date"].tolist() == [date(2025, 1, 15), date(2025, 7, 15), date(2025, 7, 15)]
+    assert df["amount"].tolist() == pytest.approx([-1_000_000, 20_111.111111111, 1_000_000], abs=1e-8)
+    assert cashflows.position_summaries["USD-POS"].event_count == 3
 
 
 def _portfolio_metrics() -> PortfolioMetrics:

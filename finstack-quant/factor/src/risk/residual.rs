@@ -145,10 +145,21 @@ mod tests {
 
     #[test]
     fn repeated_residual_overlay_is_rejected_without_mutation() -> finstack_quant_core::Result<()> {
-        for measure in [
-            RiskMeasure::Variance,
-            RiskMeasure::Volatility,
-            RiskMeasure::VaR { confidence: 0.99 },
+        // Independent allocation of the 100:25 variance split at each scale.
+        for (measure, total, systematic, residual_value) in [
+            (RiskMeasure::Variance, 125., 100., 25.),
+            (
+                RiskMeasure::Volatility,
+                11.180339887498949,
+                8.94427190999916,
+                2.23606797749979,
+            ),
+            (
+                RiskMeasure::VaR { confidence: 0.99 },
+                -26.009359928337194,
+                -20.807487942669756,
+                -5.201871985667439,
+            ),
         ] {
             let mut decomposition = base(measure)?;
             apply_residual_contributions(&mut decomposition, vec![residual(25.0)])?;
@@ -157,13 +168,12 @@ mod tests {
                 apply_residual_contributions(&mut decomposition, vec![residual(25.0)]).is_err()
             );
             assert_eq!(decomposition, first);
-            let contribution_sum: f64 = decomposition
-                .factor_contributions
-                .iter()
-                .map(|row| row.absolute_risk)
-                .sum::<f64>()
-                + decomposition.residual_risk;
-            assert!((contribution_sum - decomposition.total_risk).abs() < 1e-12);
+            assert_eq!(decomposition.factor_contributions.len(), 1);
+            assert!(
+                (decomposition.factor_contributions[0].absolute_risk - systematic).abs() < 1e-12
+            );
+            assert!((decomposition.residual_risk - residual_value).abs() < 1e-12);
+            assert!((decomposition.total_risk - total).abs() < 1e-12);
         }
         Ok(())
     }

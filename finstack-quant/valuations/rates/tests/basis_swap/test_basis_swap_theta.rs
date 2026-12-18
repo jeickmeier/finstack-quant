@@ -226,11 +226,10 @@ fn theta_is_finite() {
 #[test]
 fn theta_matches_pv_change() {
     let as_of = d(2025, 1, 2);
-    // Both markets use the same realized resets when evaluating the one-day roll.
+    // Both index resets are published on the start date.
     let ctx = market()
         .with_published_fixings(as_of, vec!["USD-SOFR-3M".into(), "USD-SOFR-1M".into()])
         .unwrap();
-    let next_day = d(2025, 1, 3);
     let swap = make_swap(
         "THETA-PV-MATCH",
         d(2025, 1, 2),
@@ -249,24 +248,11 @@ fn theta_matches_pv_change() {
         .unwrap();
     let theta = res.measures[MetricId::Theta.as_str()];
 
-    // Get PV at T and T+1
-    let pv_today = swap.value(&ctx, as_of).unwrap().amount();
-    let pv_tomorrow = swap.value(&ctx, next_day).unwrap().amount();
-    let actual_change = pv_tomorrow - pv_today;
-
-    // Theta should approximate the PV change (within 5% tolerance or $10 absolute on $10M notional)
-    let error_pct = if actual_change.abs() > 1.0 {
-        ((theta - actual_change).abs() / actual_change.abs()) * 100.0
-    } else {
-        0.0
-    };
-
+    // 1-day USD change from offline quarterly leg sums with both
+    // Jan 2 fixings and log-linear discounting. No payments cross the roll.
     assert!(
-        error_pct < 5.0 && (theta - actual_change).abs() < 10.0,
-        "Theta {} should approximate PV change {}, error {}%",
-        theta,
-        actual_change,
-        error_pct
+        (theta - 0.620_772_534_919_524_3).abs() < 0.01,
+        "theta={theta}"
     );
 }
 
@@ -292,13 +278,7 @@ fn theta_sign_convention() {
         .unwrap();
     let theta = res.measures[MetricId::Theta.as_str()];
 
-    // For a swap with positive NPV, theta should reflect time decay
-    let npv = swap.value(&ctx, as_of).unwrap().amount();
-    if npv > 1000.0 {
-        // If we have significant positive NPV, as time passes toward cashflows,
-        // we may gain or lose value depending on discounting effects
-        assert!(theta.is_finite());
-    }
+    assert!(theta.is_finite());
 }
 
 #[test]
@@ -459,14 +439,14 @@ fn theta_multi_year() {
 
     // Test theta accuracy at several dates during the swap's life
     // Avoid dates near coupon payments where PV has discontinuities
-    let test_dates = [
-        (d(2025, 1, 15), d(2025, 1, 16)),
-        (d(2025, 5, 15), d(2025, 5, 16)),
-        (d(2026, 1, 15), d(2026, 1, 16)),
-        (d(2027, 1, 15), d(2027, 1, 16)),
-    ];
-
-    for (today, tomorrow) in test_dates {
+    // Independent cashflow sums with 5 bp on the primary leg,
+    // using the published resets and log-linear curve ratios above.
+    for (today, expected) in [
+        (d(2025, 1, 15), 2.610806593358575),
+        (d(2025, 5, 15), 2.3984679890054394),
+        (d(2026, 1, 15), 1.7801257907995023),
+        (d(2027, 1, 15), 0.9110251980619068),
+    ] {
         let res = swap
             .price_with_metrics(
                 &ctx,
@@ -477,26 +457,7 @@ fn theta_multi_year() {
             .unwrap();
         let theta = res.measures[MetricId::Theta.as_str()];
 
-        let pv_today = swap.value(&ctx, today).unwrap().amount();
-        let pv_tomorrow = swap.value(&ctx, tomorrow).unwrap().amount();
-        let actual_change = pv_tomorrow - pv_today;
-
-        // Theta should approximate 1-day PV change within 10% or $10 absolute
-        // (first-order approximation has higher error near coupon dates)
-        let error_pct = if actual_change.abs() > 1.0 {
-            ((theta - actual_change).abs() / actual_change.abs()) * 100.0
-        } else {
-            0.0
-        };
-
-        assert!(
-            error_pct < 10.0 && (theta - actual_change).abs() < 10.0,
-            "Theta at {} should approximate 1-day PV change: theta={:.2}, actual={:.2}, error={:.1}%",
-            today,
-            theta,
-            actual_change,
-            error_pct
-        );
+        assert!((theta - expected).abs() < 0.01, "{today} theta={theta}");
     }
 }
 

@@ -237,8 +237,8 @@ mod tests {
         Date::from_calendar_date(y, m, d).expect("valid date")
     }
 
-    /// Flat-curve discount factor closure for analytical cross-checks.
-    fn flat_curve(as_of: Date, rate: f64) -> DiscountCurve {
+    /// Three percent continuous, ACT/365F, discounts rounded once to binary64.
+    fn flat_curve(as_of: Date) -> DiscountCurve {
         DiscountCurve::builder("FLAT")
             .base_date(as_of)
             .day_count(DayCount::Act365F)
@@ -246,75 +246,128 @@ mod tests {
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .knots([
                 (0.0, 1.0),
-                (1.0, (-rate).exp()),
-                (5.0, (-rate * 5.0).exp()),
-                (10.0, (-rate * 10.0).exp()),
+                (1.0, 0.9704455335485082),
+                (5.0, 0.8607079764250578),
+                (10.0, 0.7408182206817179),
             ])
             .build()
             .expect("flat discount curve")
     }
 
-    struct InvalidAfterAnchor {
-        id: finstack_quant_core::types::CurveId,
-        as_of: Date,
-        valid_until: f64,
-        invalid: f64,
-    }
-
-    impl Discounting for InvalidAfterAnchor {
-        fn id(&self) -> &finstack_quant_core::types::CurveId {
-            &self.id
-        }
-        fn base_date(&self) -> Date {
-            self.as_of
-        }
-        fn df(&self, time: f64) -> finstack_quant_core::Result<f64> {
-            Ok(if time <= self.valid_until {
-                (-0.03 * time).exp()
-            } else {
-                self.invalid
-            })
-        }
-        fn instantaneous_forward(&self, time: f64) -> finstack_quant_core::Result<f64> {
-            Ok(if time <= self.valid_until {
-                0.03
-            } else {
-                self.invalid
-            })
-        }
-    }
-
     #[test]
-    fn initial_rate_and_period_coefficients_propagate_post_anchor_curve_failures() {
+    fn period_coefficients_propagate_post_anchor_curve_failures() {
         let as_of = date(2025, Month::January, 1);
         let hw = HullWhiteCalibrationParams::new(0.1, 0.01).expect("HW parameters");
         for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.0, -1.0] {
-            let curve = InvalidAfterAnchor {
-                id: "BROKEN".into(),
-                as_of,
-                valid_until: 0.0,
-                invalid,
-            };
-            // The anchor is valid; failure must be detected at actual forward queries.
-            assert!(ModelDiscountCurve::new(&curve, as_of).is_ok());
+            assert!(
+                DiscountCurve::builder("INVALID")
+                    .base_date(as_of)
+                    .knots([(0.0, 1.0), (1.0, invalid)])
+                    .build()
+                    .is_err()
+            );
+        }
+        // The first curve ends before fixing and the second before payment.
+        // Both have a valid origin and reject out-of-support queries.
+        for end in [(0.5, 0.9851119396030626), (1.25, 0.9631944177208218)] {
+            let curve = DiscountCurve::builder("LIMITED")
+                .base_date(as_of)
+                .day_count(DayCount::Act365F)
+                .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Error)
+                .knots([(0.0, 1.0), end])
+                .build()
+                .expect("bounded curve");
             let reconstruction = Hw1fTermForward::new(hw, &curve, as_of).expect("valid anchor");
             assert!(reconstruction.period_coeffs(1.0, 0.5).is_err());
             assert!(reconstruction.curve_forward(1.0, 0.5).is_err());
-            let later_failure = InvalidAfterAnchor {
-                valid_until: 1.25,
-                ..curve
-            };
-            let reconstruction =
-                Hw1fTermForward::new(hw, &later_failure, as_of).expect("valid anchor");
-            assert!(reconstruction.period_coeffs(1.0, 0.5).is_err());
-            assert!(reconstruction.curve_forward(1.0, 0.5).is_err());
         }
+    }
+
+    /// `Discounting` is a public trait, so a caller's own curve can return
+    /// values the builder rejects. The anchor stays valid; the failure must
+    /// surface at the forward queries through the model-clock guard.
+    #[test]
+    fn caller_curve_invalid_after_anchor_fails_at_forward_queries() {
+        use crate::test_discounting::InvalidAfter;
+        let as_of = date(2025, Month::January, 1);
+        let flat = flat_curve(as_of);
+        let hw = HullWhiteCalibrationParams::new(0.1, 0.01).expect("HW parameters");
+        let model_clock_guard = |result: &finstack_quant_core::Result<f64>| {
+            matches!(result, Err(Error::Validation(msg))
+                if msg.contains("invalid model discount factor at t="))
+        };
+        for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.0, -1.0] {
+            // Invalid from just after the anchor, then only after the fixing.
+            for valid_until in [0.0, 1.25] {
+                let curve = InvalidAfter {
+                    curve: &flat,
+                    valid_until,
+                    df: Some(invalid),
+                    forward: Some(invalid),
+                };
+                let clock = ModelDiscountCurve::new(&curve, as_of).expect("valid anchor");
+                assert!(model_clock_guard(&clock.get_df(1.5)));
+                let reconstruction = Hw1fTermForward::new(hw, &curve, as_of).expect("valid anchor");
+                let coefficients = reconstruction.period_coeffs(1.0, 0.5).map(|c| c.ln_a);
+                assert!(
+                    model_clock_guard(&coefficients),
+                    "invalid={invalid} valid_until={valid_until}: {coefficients:?}"
+                );
+                let forward = reconstruction.curve_forward(1.0, 0.5);
+                assert!(
+                    model_clock_guard(&forward),
+                    "invalid={invalid} valid_until={valid_until}: {forward:?}"
+                );
+            }
+        }
+    }
+
+    /// Valid discount factors do not excuse the remaining inputs: a
+    /// non-finite instantaneous forward or an unrepresentable discount ratio
+    /// from a caller's curve is reported by the reconstruction's own guards.
+    #[test]
+    fn caller_curve_non_finite_forward_and_ratio_are_reported() {
+        use crate::test_discounting::InvalidAfter;
+        let as_of = date(2025, Month::January, 1);
+        let flat = flat_curve(as_of);
+        let hw = HullWhiteCalibrationParams::new(0.1, 0.01).expect("HW parameters");
+        for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let curve = InvalidAfter {
+                curve: &flat,
+                valid_until: 0.0,
+                df: None,
+                forward: Some(invalid),
+            };
+            let reconstruction = Hw1fTermForward::new(hw, &curve, as_of).expect("valid anchor");
+            let failed = reconstruction.period_coeffs(1.0, 0.5).map(|c| c.ln_a);
+            assert!(
+                matches!(&failed, Err(Error::Internal(msg))
+                    if msg.contains("non-finite fitted Hull–White bond coefficient")),
+                "forward={invalid}: {failed:?}"
+            );
+        }
+        // The smallest positive binary64 is an admissible discount factor
+        // whose reciprocal overflows.
+        let curve = InvalidAfter {
+            curve: &flat,
+            valid_until: 1.25,
+            df: Some(f64::from_bits(1)),
+            forward: None,
+        };
+        let reconstruction = Hw1fTermForward::new(hw, &curve, as_of).expect("valid anchor");
+        let failed = reconstruction.curve_forward(1.0, 0.5);
+        assert!(
+            matches!(&failed, Err(Error::Internal(msg))
+                if msg.contains("Hull-White curve forward is non-finite")),
+            "{failed:?}"
+        );
     }
 
     #[test]
     fn period_coefficients_keep_finite_negative_fixing_and_zero_tenor_policy() {
         let as_of = date(2025, Month::January, 1);
-        let curve = flat_curve(as_of, 0.03);
+        let curve = flat_curve(as_of);
         let hw = HullWhiteCalibrationParams {
             kappa: 0.0,
             sigma: 0.01,
@@ -324,7 +377,9 @@ mod tests {
             .period_coeffs(-1.0, 0.5)
             .expect("clamped fixing");
         let zero = reconstruction.period_coeffs(0.0, 0.5).expect("zero fixing");
-        assert_eq!(negative.simple_forward(0.03), zero.simple_forward(0.03));
+        for coefficients in [negative, zero] {
+            assert!((coefficients.simple_forward(0.03) - 0.030226129231437956).abs() < 1e-14);
+        }
         assert_eq!(
             reconstruction
                 .period_coeffs(1.0, 0.0)
@@ -336,42 +391,31 @@ mod tests {
         assert!(reconstruction.curve_forward(1.0, 0.0).is_err());
     }
 
-    /// On a *flat* curve the HW1F term forward must equal the curve's own
-    /// simple forward (≈ the continuously-compounded flat rate, up to the
-    /// simple-vs-continuous and HW1F-convexity corrections), when evaluated at
-    /// the short rate equal to that flat rate.
     #[test]
-    fn term_forward_on_flat_curve_matches_flat_rate() {
+    fn term_forward_on_flat_curve_includes_state_convexity() {
         let as_of = date(2025, Month::January, 1);
-        let rate = 0.03_f64;
-        let curve = flat_curve(as_of, rate);
+        let curve = flat_curve(as_of);
         let hw = HullWhiteCalibrationParams::new(0.15, 0.01).expect("hw");
         let recon = Hw1fTermForward::new(hw, &curve, as_of).expect("recon");
-
-        // 6-month period fixing at t = 1y. On a flat curve r(t) ≡ rate keeps
-        // the bond at its forward value; the simple forward over [1, 1.5] is
-        // (e^{rate·0.5} − 1)/0.5 ≈ 3.02%.
-        let tau = 0.5_f64;
-        let coeffs = recon
-            .period_coeffs(1.0, tau)
-            .expect("valid curve coefficients");
-        let fwd = coeffs.simple_forward(rate);
-        let expected_simple = ((rate * tau).exp() - 1.0) / tau;
-        assert!(
-            (fwd - expected_simple).abs() < 5e-4,
-            "flat-curve term forward {fwd:.6} should match simple forward {expected_simple:.6}"
-        );
-
-        // B(t,T) > 0 makes the reciprocal bond price increasing in r.
-        let lo = coeffs.simple_forward(0.01);
-        let hi = coeffs.simple_forward(0.06);
-        assert!(hi > lo, "forward must increase with r: lo={lo}, hi={hi}");
+        let coeffs = recon.period_coeffs(1.0, 0.5).expect("six month accrual");
+        // Offline conditional Gaussian integration of the bank account and corresponding
+        // half-year simple rates on a 3% FlatForward. Allow binary64 rounding.
+        let curve_forward = recon.curve_forward(1.0, 0.5).expect("curve forward");
+        assert!((curve_forward - 0.030226129231437956).abs() < 1e-14);
+        for (rate, bond, simple) in [
+            (0.01, 0.9946386020720086, 0.010780594915223762),
+            (0.03, 0.9851020652622833, 0.030246479553872607),
+            (0.06, 0.9709684278015703, 0.05979920946381734),
+        ] {
+            assert!((coeffs.discount_factor(rate) - bond).abs() < 1e-13);
+            assert!((coeffs.simple_forward(rate) - simple).abs() < 1e-13);
+        }
     }
 
     #[test]
     fn term_forward_zero_tau_is_zero() {
         let as_of = date(2025, Month::January, 1);
-        let curve = flat_curve(as_of, 0.03);
+        let curve = flat_curve(as_of);
         let hw = HullWhiteCalibrationParams::new(0.15, 0.01).expect("hw");
         let recon = Hw1fTermForward::new(hw, &curve, as_of).expect("recon");
         let coeffs = recon

@@ -953,10 +953,7 @@ mod production_mortgage_audit {
     fn factor_is_derived_from_the_faces() {
         let mbs = AgencyMbsPassthrough::example().expect("example");
         // Example faces are 950,000 / 1,000,000: one correctly rounded division.
-        assert_eq!(
-            mbs.factor().to_bits(),
-            (950_000.0_f64 / 1_000_000.0).to_bits()
-        );
+        assert_eq!(mbs.factor().to_bits(), 0.95_f64.to_bits());
         let mut empty = mbs;
         empty.original_face = Money::from((0_i64, Currency::USD));
         assert_eq!(empty.factor(), 0.0);

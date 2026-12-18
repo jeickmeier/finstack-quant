@@ -256,12 +256,11 @@ fn computation_error(message: &str) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::f64::consts::PI;
 
     #[test]
     fn cauchy_tail_stays_positive_past_square_overflow() {
         let magnitude = 1e200_f64;
-        let reference = magnitude.recip().atan() / PI;
+        let reference = 3.1830988618379067e-201; // 50-digit Cauchy survival.
         let actual = student_t_cdf(-magnitude, 1.0).expect("representable Cauchy tail");
         assert!((actual / reference - 1.0).abs() < 8e-14);
     }
@@ -274,7 +273,7 @@ mod tests {
     #[test]
     fn inverse_refines_small_beta_coordinates_after_absolute_step_test() {
         let p = 0.499_999_95;
-        let reference = (PI * (p - 0.5)).tan();
+        let reference = -1.5707963259681117e-7; // Cauchy inverse at the binary64 input.
         let actual = student_t_inv_cdf(p, 1.0).expect("Cauchy quantile near the median");
         assert!((actual / reference - 1.0).abs() < 2e-8);
     }
@@ -349,10 +348,11 @@ mod tests {
         // and complement precision is lost.
         let a = 5e17_f64;
         let b = 0.5_f64;
-        let log_odds = 2.0 * 8.0_f64.ln() - (2.0 * a).ln();
-        let log_x = -softplus(log_odds);
-        let log_comp = -softplus(-log_odds);
-        let log_front = -(a.ln() + log_odds).exp() + 0.5 * log_comp - ln_beta_half(a).unwrap();
+        // Decimal beta coordinates at t=8 and df=1e18. The half-beta
+        // normalizer uses the Stirling ratio through the inverse shape term.
+        let log_x = -6.399999999999999e-17;
+        let log_comp = -37.28764859053315;
+        let log_front = -30.839496991524836;
         assert!(log_regularized_beta(a, b, log_x, log_comp, log_front).is_err());
     }
 }

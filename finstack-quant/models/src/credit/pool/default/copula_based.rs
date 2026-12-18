@@ -109,7 +109,7 @@ mod tests {
         ] {
             let model = CopulaBasedDefault::new(0.08, spec.clone(), 0.4).unwrap();
             let scalar = spec.build().unwrap();
-            let pd = annual_to_monthly(0.08).unwrap();
+            let pd = 0.006_924_382_628_299_439;
             for factors in [[-1.0, 0.3], [0.4, 1.2], [-1.0, 0.3]] {
                 assert_eq!(
                     model.conditional_mdr(6, &factors).unwrap(),
@@ -126,10 +126,8 @@ mod tests {
         let model = CopulaBasedDefault::new(0.02, CopulaSpec::Gaussian, 0.20)
             .expect("valid Gaussian copula");
 
-        assert_eq!(
-            model.expected_mdr(12).unwrap(),
-            annual_to_monthly(0.02).unwrap()
-        );
+        // 2% annual constant default on monthly compounding.
+        assert!((model.expected_mdr(12).unwrap() - 0.001_682_142_552_739_534_5).abs() < 1e-15);
         assert!((model.correlation() - 0.20).abs() < 1e-10);
     }
 
@@ -140,15 +138,9 @@ mod tests {
         let mdr = model.conditional_mdr(12, &[0.0]).unwrap();
         let expected = model.expected_mdr(12).unwrap();
 
-        // At Z=0 with correlation, conditional differs from unconditional
-        // The relationship depends on how correlation affects the copula formula
-        assert!(mdr > 0.0 && mdr < 1.0, "MDR {} should be in (0, 1)", mdr);
-        // Both should be small values (around 0.17% monthly for 2% annual)
-        assert!(
-            expected > 0.0 && expected < 0.01,
-            "Expected MDR {} should be small",
-            expected
-        );
+        // Independent normal quantile and CDF at zero factor, rho = 20%.
+        assert!((mdr - 0.000_521_903_205_869_112_9).abs() < 1e-12);
+        assert!((expected - 0.001_682_142_552_739_534_5).abs() < 1e-15);
     }
 
     #[test]

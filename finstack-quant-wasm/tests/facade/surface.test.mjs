@@ -3,75 +3,19 @@
  *
  * 1. The runtime surface (namespaces, functions, classes with their static and
  *    prototype members, getters vs methods) is snapshotted in
- *    `facade-surface.json`; any change must be regenerated deliberately with
- *    `UPDATE_FACADE_SURFACE=1 node --test tests/facade/surface.test.mjs`.
+ *    `facade-surface.json`. Review changes before running `mise run gen-write`.
  * 2. `index.d.ts`, read through the TypeScript checker, must declare exactly
  *    that surface: the same top-level value exports, namespace keys, class
  *    statics and instance members, with getters declared as properties and
  *    methods as methods.
  */
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { SNAPSHOT, facade, runtimeSurface, skipMember } from '../../scripts/facade-snapshots.mjs';
 
-const facade = await import('../../index.js');
-await facade.default({
-  module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
-});
-
-const SNAPSHOT = new URL('../../facade-surface.json', import.meta.url);
 const DTS = new URL('../../index.d.ts', import.meta.url).pathname;
-
-// wasm-bindgen plumbing and ownership members that are not part of the API.
-const skipMember = (name) => name.startsWith('__') || name === 'constructor';
-
-function isClass(value) {
-  return typeof value === 'function' && /^class\b/.test(Function.prototype.toString.call(value));
-}
-
-// wasm-bindgen emits a JavaScript `constructor(...)` only for a Rust
-// `#[wasm_bindgen(constructor)]`; every other class is built by its statics.
-const hasConstructor = (cls) => /^ {4}constructor\(/m.test(Function.prototype.toString.call(cls));
-
-function classSurface(cls) {
-  const statics = Object.getOwnPropertyNames(cls)
-    .filter((name) => !['length', 'name', 'prototype'].includes(name) && !skipMember(name))
-    .sort();
-  const methods = [];
-  const getters = [];
-  for (const name of Object.getOwnPropertyNames(cls.prototype)) {
-    if (skipMember(name)) continue;
-    const descriptor = Object.getOwnPropertyDescriptor(cls.prototype, name);
-    (descriptor.get ? getters : methods).push(name);
-  }
-  return {
-    kind: 'class',
-    constructor: hasConstructor(cls),
-    statics,
-    methods: methods.sort(),
-    getters: getters.sort(),
-  };
-}
-
-function runtimeSurface() {
-  const out = {};
-  const visit = (path, value) => {
-    if (isClass(value)) {
-      out[path] = classSurface(value);
-    } else if (typeof value === 'function') {
-      out[path] = { kind: 'function' };
-    } else if (value && typeof value === 'object') {
-      out[path] = { kind: 'namespace', keys: Object.keys(value).sort() };
-      for (const key of Object.keys(value)) visit(`${path}.${key}`, value[key]);
-    }
-  };
-  for (const key of Object.keys(facade).sort()) {
-    if (key !== 'default') visit(key, facade[key]);
-  }
-  return out;
-}
 
 function declaredSurface() {
   const program = ts.createProgram([DTS], {
@@ -187,29 +131,13 @@ function declaredSurface() {
   return { surface: out, topLevel: topLevel.sort() };
 }
 
-test('the runtime facade matches the checked-in facade-surface.json snapshot', async () => {
+test('the runtime facade matches the checked-in facade-surface.json snapshot', () => {
   const actual = runtimeSurface();
-  if (process.env.UPDATE_FACADE_SURFACE === '1') {
-    const { format, resolveConfig } = await import('prettier');
-    const filepath = fileURLToPath(SNAPSHOT);
-    const formatted = await format(JSON.stringify(actual, null, 2), {
-      ...(await resolveConfig(filepath)),
-      filepath,
-    });
-    let current = null;
-    try {
-      current = readFileSync(SNAPSHOT, 'utf8');
-    } catch {
-      /* missing */
-    }
-    if (current !== formatted) writeFileSync(SNAPSHOT, formatted);
-  }
   const expected = JSON.parse(readFileSync(SNAPSHOT, 'utf8'));
   assert.deepEqual(
     actual,
     expected,
-    'facade surface changed: review the diff and regenerate with ' +
-      'UPDATE_FACADE_SURFACE=1 node --test tests/facade/surface.test.mjs'
+    'Facade surface changed. Review the diff before regenerating with mise run gen-write.'
   );
 });
 

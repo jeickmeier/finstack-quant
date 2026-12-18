@@ -815,7 +815,9 @@ def calibrate_hull_white_to_swaptions(
     ...     [SwaptionQuote(1.0, 5.0, 0.0085, True), SwaptionQuote(5.0, 5.0, 0.0080, True)],
     ...     fit_tolerance=1e-4,
     ... )
-    >>> params.sigma > 0.0
+    >>> # ATM normal premiums integrated as Gaussian bond options,
+    >>> # with an absolute tolerance for the two-parameter nonlinear fit.
+    >>> abs(params.sigma - 0.00916685963820831) < 1e-8
     True
 
     """

@@ -74,7 +74,7 @@ Convention notes that matter when reading a failure:
   year), **not** ACT/ACT AFB.
 
 Each case's `expected` object holds `year_fraction`, a plain `tolerance`, and
-either `days` (30/360 family, checked as `year_fraction * 360`) or
+either `days` (30/360 family, checked directly by `quantlib_synthetic_days` at the integer kernels) or
 `actual_days` (documentation).
 
 ### `calendar_quantlib.json` — 10 cases
@@ -159,22 +159,23 @@ OHLC realized-variance estimators, checked against
 
 This is the one suite here that uses the shared `Expectation` type, so
 `GoldenAssert::expected` reads the tolerance out of the fixture.
-`variance_tests.rs` also asserts on `suite.meta` (suite id, non-empty reference
-source, non-empty `generated.at`/`by`, `status == "certified"`). That checks that
-the provenance block is present and labelled; it does not show that the expected
-values are independent of the implementation.
+The original fixture used engine-generated targets. On 17 December 2026
+the four targets were recomputed independently with decimal logarithms at
+48 significant digits and rounded once to binary64. The first three
+estimators average their two supplied OHLC bars. Apply
+the fixture's annualization factor in each case. For Yang–Zhang use
+previous close 101 followed by the three OHLC bars and sample variances of
+the three overnight and three intraday log returns, each with denominator
+two, the three-row Rogers–Satchell mean and the weight
+`0.34 / (1.34 + 4 / 2)`. The fixed 1e-10 absolute tolerance covers binary64
+logarithm and accumulation error on these annualized values.
 
-Evidence status of the expected values: `meta.generated.by` names the
-`finstack_quant_core::math::stats` implementation, so the pinned values are
-implementation output at 1e-10, and the per-case "Hand-calculated" notes carry
-only three to four significant digits. A separate recomputation from the cited
-formulas (plain Python `math`, the Parkinson, Garman-Klass and Rogers-Satchell
-definitions above; Yang-Zhang with period count `m = n - 1` for the overnight and
-open-close sample variances and the Rogers-Satchell average, and
-`k = 0.34 / (1.34 + (m + 1) / (m - 1))`) reproduced all four expected values to
-within 1e-12. That recomputation is the independent derivation for these cases;
-it is not stored as a generator, and the fixture's `generated` block has not
-been changed to reflect it.
+| Estimator | Independent annualized variance |
+| --- | ---: |
+| Parkinson | 1.92346332993122812350939565097 |
+| Garman–Klass | 2.36343735652753284336262857233 |
+| Rogers–Satchell | 2.30094856692133932981809032805 |
+| Yang–Zhang | 3.22689332155118798605351531032 |
 
 References: Parkinson (1980) *J. Business* 53(1) 61-65; Garman & Klass (1980)
 *J. Business* 53(1) 67-78; Rogers & Satchell (1991) *Ann. Appl. Probab.* 1(4)
@@ -217,4 +218,4 @@ touch this directory.
 
 The day-count and variance suites record their origin in `meta.generated.by`:
 `"Market Standards Audit - finstack"` for the day-count suite and
-`"finstack_quant_core::math::stats implementation"` for the variance suite.
+`"Independent 48-digit Decimal worksheet"` for the variance suite.

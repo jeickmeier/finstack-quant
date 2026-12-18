@@ -348,19 +348,13 @@ mod tests {
 
         assert!((rates.absolute_risk - 550.0).abs() < 1e-10);
         assert!((credit.absolute_risk - 375.0).abs() < 1e-10);
-        assert!((rates.relative_risk - (550.0 / 925.0)).abs() < 1e-10);
-        assert!((credit.relative_risk - (375.0 / 925.0)).abs() < 1e-10);
+        assert!((rates.relative_risk - 0.5945945945945946).abs() < 1e-10);
+        assert!((credit.relative_risk - 0.40540540540540543).abs() < 1e-10);
         assert!((rates.marginal_risk - 11.0).abs() < 1e-10);
         assert!((credit.marginal_risk - 15.0).abs() < 1e-10);
         assert!((result.residual_risk).abs() < 1e-12);
 
-        let sum_relative: f64 = result
-            .factor_contributions
-            .iter()
-            .map(|contribution| contribution.relative_risk)
-            .sum();
-        assert!((sum_relative - 1.0).abs() < 1e-12);
-
+        assert_eq!(result.factor_contributions.len(), 2);
         let expected_rows = vec![
             (String::from("pos-A"), FactorId::new("Rates"), 550.0),
             (String::from("pos-A"), FactorId::new("Credit"), 0.0),
@@ -396,33 +390,33 @@ mod tests {
         let (sensitivities, covariance) = test_setup()?;
         let result = decompose_factors(&sensitivities, &covariance, &RiskMeasure::Volatility)?;
 
-        let sigma = 925.0_f64.sqrt();
-        assert!((result.total_risk - sigma).abs() < 1e-10);
-
-        let Some(rates) = result
-            .factor_contributions
-            .iter()
-            .find(|contribution| contribution.factor_id == FactorId::new("Rates"))
-        else {
-            return Err(finstack_quant_core::Error::Validation(
-                "rates contribution must exist".to_string(),
-            ));
-        };
-        let Some(credit) = result
-            .factor_contributions
-            .iter()
-            .find(|contribution| contribution.factor_id == FactorId::new("Credit"))
-        else {
-            return Err(finstack_quant_core::Error::Validation(
-                "credit contribution must exist".to_string(),
-            ));
-        };
-
-        assert!((rates.absolute_risk - (550.0 / sigma)).abs() < 1e-10);
-        assert!((credit.absolute_risk - (375.0 / sigma)).abs() < 1e-10);
-        assert!((rates.marginal_risk - (5.5 / sigma)).abs() < 1e-10);
-        assert!((credit.marginal_risk - (7.5 / sigma)).abs() < 1e-10);
-
+        // Independent Euler decomposition at variance 925. Gaussian multipliers
+        // use SciPy norm.ppf and the analytic conditional loss at 99%.
+        assert!((result.total_risk - (30.4138126514911)).abs() < 1e-10);
+        assert_eq!(result.factor_contributions.len(), 2);
+        for (id, amount, marginal, share) in [
+            (
+                "Rates",
+                18.0838886035893,
+                0.18083888603589302,
+                0.5945945945945946,
+            ),
+            (
+                "Credit",
+                12.329924047901796,
+                0.24659848095803594,
+                0.40540540540540543,
+            ),
+        ] {
+            let row = result
+                .factor_contributions
+                .iter()
+                .find(|x| x.factor_id == FactorId::new(id))
+                .expect("factor");
+            assert!((row.absolute_risk - amount).abs() < 1e-10);
+            assert!((row.relative_risk - share).abs() < 1e-12);
+            assert!((row.marginal_risk - marginal).abs() < 1e-10);
+        }
         Ok(())
     }
 
@@ -435,28 +429,33 @@ mod tests {
             &RiskMeasure::VaR { confidence: 0.99 },
         )?;
 
-        let sigma = 925.0_f64.sqrt();
-        let z_99 = 2.326_347_874_040_840_8;
-        // VaR is reported as a negative loss.
-        let expected_var = -sigma * z_99;
-        assert!((result.total_risk - expected_var).abs() < 1e-6);
-        assert!(result.total_risk < 0.0, "VaR must be negative");
-
-        let Some(rates) = result
-            .factor_contributions
-            .iter()
-            .find(|contribution| contribution.factor_id == FactorId::new("Rates"))
-        else {
-            return Err(finstack_quant_core::Error::Validation(
-                "rates contribution must exist".to_string(),
-            ));
-        };
-        assert!((rates.absolute_risk - (-(550.0 / sigma) * z_99)).abs() < 1e-6);
-        assert!(rates.absolute_risk < 0.0);
-        // Relative share is preserved as a non-negative fraction because total
-        // and component share the same sign.
-        assert!((rates.relative_risk - (550.0 / 925.0)).abs() < 1e-10);
-
+        // Independent Euler decomposition at variance 925. Gaussian multipliers
+        // use SciPy norm.ppf and the analytic conditional loss at 99%.
+        assert!((result.total_risk - (-70.75310840327275)).abs() < 1e-10);
+        assert_eq!(result.factor_contributions.len(), 2);
+        for (id, amount, marginal, share) in [
+            (
+                "Rates",
+                -42.06941580735136,
+                -0.4206941580735136,
+                0.5945945945945946,
+            ),
+            (
+                "Credit",
+                -28.683692595921382,
+                -0.5736738519184277,
+                0.40540540540540543,
+            ),
+        ] {
+            let row = result
+                .factor_contributions
+                .iter()
+                .find(|x| x.factor_id == FactorId::new(id))
+                .expect("factor");
+            assert!((row.absolute_risk - amount).abs() < 1e-10);
+            assert!((row.relative_risk - share).abs() < 1e-12);
+            assert!((row.marginal_risk - marginal).abs() < 1e-10);
+        }
         Ok(())
     }
 
@@ -469,27 +468,33 @@ mod tests {
             &RiskMeasure::ExpectedShortfall { confidence: 0.99 },
         )?;
 
-        let sigma = 925.0_f64.sqrt();
-        let z_99 = 2.326_347_874_040_840_8;
-        let pdf = (-0.5_f64 * z_99 * z_99).exp() / (2.0_f64 * std::f64::consts::PI).sqrt();
-        let es_multiplier = pdf / 0.01;
-
-        // ES is reported as a negative loss.
-        assert!((result.total_risk - (-sigma * es_multiplier)).abs() < 1e-6);
-        assert!(result.total_risk < 0.0, "ES must be negative");
-
-        let Some(rates) = result
-            .factor_contributions
-            .iter()
-            .find(|contribution| contribution.factor_id == FactorId::new("Rates"))
-        else {
-            return Err(finstack_quant_core::Error::Validation(
-                "rates contribution must exist".to_string(),
-            ));
-        };
-        assert!((rates.absolute_risk - (-(550.0 / sigma) * es_multiplier)).abs() < 1e-6);
-        assert!(rates.absolute_risk < 0.0);
-
+        // Independent Euler decomposition at variance 925. Gaussian multipliers
+        // use SciPy norm.ppf and the analytic conditional loss at 99%.
+        assert!((result.total_risk - (-81.05932597368732)).abs() < 1e-10);
+        assert_eq!(result.factor_contributions.len(), 2);
+        for (id, amount, marginal, share) in [
+            (
+                "Rates",
+                -48.1974370654357,
+                -0.48197437065435705,
+                0.5945945945945946,
+            ),
+            (
+                "Credit",
+                -32.861888908251615,
+                -0.6572377781650324,
+                0.40540540540540543,
+            ),
+        ] {
+            let row = result
+                .factor_contributions
+                .iter()
+                .find(|x| x.factor_id == FactorId::new(id))
+                .expect("factor");
+            assert!((row.absolute_risk - amount).abs() < 1e-10);
+            assert!((row.relative_risk - share).abs() < 1e-12);
+            assert!((row.marginal_risk - marginal).abs() < 1e-10);
+        }
         Ok(())
     }
 

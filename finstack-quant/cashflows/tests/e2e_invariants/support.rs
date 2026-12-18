@@ -1,4 +1,4 @@
-//! Shared opaque-box fixtures, test wrappers, and reference oracles for E2E tests.
+//! Shared opaque-box fixtures and assertions for E2E tests.
 
 use std::cmp::Ordering;
 
@@ -13,13 +13,21 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
-use finstack_quant_core::math::stats::exact::rational_to_f64;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::table::{TableColumnData, TableEnvelope};
 use finstack_quant_core::{Error, InputError, Result};
-use num_rational::BigRational;
 use rust_decimal::Decimal;
 use time::Month;
+
+/// Request a checked USD total for the supplied dated rows.
+pub(super) fn aggregate_usd(rows: impl Iterator<Item = (Date, Money)>) -> Decimal {
+    finstack_quant_cashflows::aggregation::aggregate_cashflows_checked(
+        &rows.collect::<Vec<_>>(),
+        Currency::USD,
+    )
+    .expect("USD cash aggregation")
+    .amount_decimal()
+}
 
 /// Construct a valid civil date.
 pub(super) fn d(year: i32, month: Month, day: u8) -> Date {
@@ -176,31 +184,6 @@ pub(super) fn cmp_via_public_sort(a: &CashFlow, b: &CashFlow) -> Ordering {
         assert_eq!(ba0, kb, "sort [b, a] must be stable on ties");
         Ordering::Equal
     }
-}
-
-/// Independent exact `BigRational` reference oracle for `repayment_life`.
-pub(super) fn exact_repayment_life_oracle(
-    principal: &[(Date, Money)],
-    as_of: Date,
-    include_as_of: bool,
-) -> Option<f64> {
-    let mut total = BigRational::default();
-    let mut weighted_days = BigRational::default();
-    for &(date, amount) in principal {
-        let dec = amount.amount_decimal();
-        if date < as_of || (!include_as_of && date == as_of) || dec.is_zero() {
-            continue;
-        }
-        let weight = BigRational::new(dec.mantissa().into(), 10_i128.pow(dec.scale()).into());
-        let days = BigRational::from_integer((date - as_of).whole_days().into());
-        weighted_days += &weight * days;
-        total += weight;
-    }
-    if total == BigRational::default() {
-        return None;
-    }
-    let ratio = weighted_days / (total * BigRational::from_integer(365.into()));
-    Some(rational_to_f64(&ratio).expect("oracle rational fits f64"))
 }
 
 /// Assert `accrued_interest_amount` and `AccrualIndex::accrued_at` agree bit-for-bit.
@@ -388,58 +371,7 @@ pub(super) fn assert_serde_err_contains<T: std::fmt::Debug>(
     }
 }
 
-/// Independent exact `BigRational` reference oracle for `DefaultModelSpec::Timing` CDF.
-pub(super) fn exact_timing_cdf_oracle(lifetime_rate: f64, weights: &[f64], month: u32) -> f64 {
-    let mut total = BigRational::default();
-    let mut elapsed_weight = BigRational::default();
-    for (year, &weight) in weights.iter().enumerate() {
-        let w = BigRational::from_float(weight).expect("finite weight");
-        let elapsed = month.saturating_sub(12 * year as u32).min(12);
-        if elapsed > 0 {
-            elapsed_weight += &w * BigRational::from_integer(i64::from(elapsed).into());
-        }
-        total += w;
-    }
-    let lr = BigRational::from_float(lifetime_rate).expect("finite lifetime rate");
-    let exact = lr * elapsed_weight / (BigRational::from_integer(12.into()) * total);
-    rational_to_f64(&exact).expect("oracle timing cdf fits f64")
-}
-
-/// Independent exact `BigRational` reference oracle for `DefaultModelSpec::Timing` MDR.
-pub(super) fn exact_timing_mdr_oracle(
-    lifetime_rate: f64,
-    weights: &[f64],
-    month: u32,
-    surviving: Option<f64>,
-) -> f64 {
-    let year = ((month - 1) / 12) as usize;
-    let weight = weights.get(year).copied().unwrap_or(0.0);
-    let mut total = BigRational::default();
-    let mut prev_elapsed = BigRational::default();
-    let prev_month = month - 1;
-    for (y, &w_f) in weights.iter().enumerate() {
-        let w = BigRational::from_float(w_f).expect("finite weight");
-        let elapsed = prev_month.saturating_sub(12 * y as u32).min(12);
-        if elapsed > 0 {
-            prev_elapsed += &w * BigRational::from_integer(i64::from(elapsed).into());
-        }
-        total += w;
-    }
-    let lr = BigRational::from_float(lifetime_rate).expect("finite lifetime rate");
-    let twelve = BigRational::from_integer(12.into());
-    let demand =
-        (&lr * BigRational::from_float(weight).expect("finite weight")) / (&twelve * &total);
-    if demand == BigRational::default() {
-        return 0.0;
-    }
-    let capacity = match surviving {
-        Some(avail) => BigRational::from_float(avail).expect("finite surviving"),
-        None => BigRational::from_integer(1.into()) - (&lr * prev_elapsed / (&twelve * &total)),
-    };
-    rational_to_f64(&(demand / capacity)).expect("oracle timing mdr fits f64")
-}
-
-/// Assert exact `CashFlowSchedule::to_table` column names in exact order `0..10` (or `0..11`).
+/// Assert exact column names and their order.
 pub(super) fn assert_schedule_table_columns_exact(
     table: &TableEnvelope,
     include_outstanding: bool,

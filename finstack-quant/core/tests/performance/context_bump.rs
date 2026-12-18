@@ -1,8 +1,17 @@
 //! Frozen public-API numerical records for the CCM-I1 ownership investigation.
 //!
-//! The exporter compares complete deterministic state, hexadecimal float bits,
-//! and Decimal mantissa/scale/currency with an optional C0 record. It exposes no
-//! production counters and makes no allocation claim from Arc identities.
+//! All 30 cases check fixed numerical, Decimal and error controls in the
+//! ordinary suite. The optional exporter runs the same checks. Set
+//! CCM_CORE_REFERENCE_FILE for an additional exact comparison of complete
+//! records and CCM_CORE_EXPORT_DIR to retain an immutable export.
+
+#[path = "context_bump_controls.rs"]
+mod controls;
+use controls::{BUMPED_SERIES, DISCOUNT_1BP, SURVIVALS, VOL_ABS, VOL_PCT};
+
+#[path = "context_bump_inputs.rs"]
+mod inputs;
+use inputs::{DISCOUNT_KNOTS, SERIES, VOLS};
 
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
@@ -29,7 +38,6 @@ use time::{Duration, Month};
 
 const EXPIRIES: [f64; 3] = [0.25, 1.0, 2.0];
 const STRIKES: [f64; 3] = [80.0, 100.0, 120.0];
-const VOLS: [f64; 9] = [0.18, 0.19, 0.20, 0.20, 0.21, 0.22, 0.22, 0.23, 0.24];
 
 fn base_date() -> Date {
     Date::from_calendar_date(2025, Month::January, 1).expect("fixture date")
@@ -106,10 +114,7 @@ fn snapshot(market: &MarketContext) -> Value {
 fn discount_curve(id: &str) -> DiscountCurve {
     DiscountCurve::builder(id)
         .base_date(base_date())
-        .knots((0..40).map(|i| {
-            let time = f64::from(i) * 0.5;
-            (time, (-0.04 * time).exp())
-        }))
+        .knots(DISCOUNT_KNOTS)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -139,8 +144,10 @@ fn surface(id: &str) -> VolSurface {
 fn series(id: &str) -> ScalarTimeSeries {
     ScalarTimeSeries::new(
         id,
-        (0..256)
-            .map(|i| (base_date() + Duration::days(i), 100.0 + 0.1 * i as f64))
+        SERIES
+            .into_iter()
+            .enumerate()
+            .map(|(i, value)| (base_date() + Duration::days(i as i64), value))
             .collect(),
         Some(Currency::USD),
         SeriesInterpolation::Step,
@@ -360,8 +367,13 @@ fn ordinary_records() -> Vec<Value> {
         records.push(payload);
     }
     let base = fixture(256);
-    for (name, bump, typed) in [
-        ("surface_abs", surface_bump("EQ-VOL", additive(0.01)), false),
+    for (name, bump, expected, role) in [
+        (
+            "surface_abs",
+            surface_bump("EQ-VOL", additive(0.01)),
+            VOL_ABS,
+            "opportunity",
+        ),
         (
             "typed_vol_bucket",
             MarketBump::VolBucketPct {
@@ -370,7 +382,8 @@ fn ordinary_records() -> Vec<Value> {
                 secondary_values: None,
                 pct: 5.0,
             },
-            true,
+            VOL_PCT,
+            "unchanged_typed_route_control",
         ),
     ] {
         let id = format!("context_bump_mixed/{name}/curves_256");
@@ -378,20 +391,12 @@ fn ordinary_records() -> Vec<Value> {
         let after = bumped.get_surface("EQ-VOL").expect("surface");
         assert_eq!(after.expiries(), EXPIRIES);
         assert_eq!(after.secondary_values(), STRIKES);
-        for (&actual, original) in after.vols().iter().zip(VOLS) {
-            let expected = if typed {
-                original * (1.0 + 5.0 / 100.0)
-            } else {
-                original + 0.01
-            };
-            assert_eq!(actual.to_bits(), expected.to_bits());
+        assert_eq!(after.vols().len(), expected.len());
+        for (&actual, value) in after.vols().iter().zip(expected) {
+            assert_eq!(actual.to_bits(), value.to_bits());
         }
         assert_other_content_unchanged(&base, &bumped, "surface", "EQ-VOL");
-        payload["role"] = json!(if typed {
-            "unchanged_typed_route_control"
-        } else {
-            "opportunity"
-        });
+        payload["role"] = json!(role);
         payload["unrelated_curve_count"] = json!(256);
         records.push(payload);
     }
@@ -407,10 +412,7 @@ fn ordinary_records() -> Vec<Value> {
     assert_eq!(after.interpolation(), SeriesInterpolation::Step);
     for (index, (date, actual)) in after.observations().into_iter().enumerate() {
         assert_eq!(date, base_date() + Duration::days(index as i64));
-        assert_eq!(
-            actual.to_bits(),
-            ((100.0 + 0.1 * index as f64) * 1.01).to_bits()
-        );
+        assert_eq!(actual.to_bits(), BUMPED_SERIES[index].to_bits());
     }
     assert_other_content_unchanged(&base, &bumped, "series", "SPX-CLOSE");
     payload["role"] = json!("direct_core_api_opportunity");
@@ -431,7 +433,7 @@ fn ordinary_records() -> Vec<Value> {
         .expect("unitless")
         .get_unitless()
         .expect("wrong variant");
-    assert_eq!(actual.to_bits(), (100.0_f64 * 1.01).to_bits());
+    assert_eq!(actual.to_bits(), 101.0_f64.to_bits());
     assert_other_content_unchanged(&base, &bumped, "price", "UNIT");
     records.push(payload);
     let (bumped, payload) = record(
@@ -440,10 +442,10 @@ fn ordinary_records() -> Vec<Value> {
         vec![discount_bump("CURVE_0", BumpSpec::parallel_bp(1.0))],
         "curve",
     );
-    let original = base.get_discount("CURVE_0").expect("original");
     let after = bumped.get_discount("CURVE_0").expect("after");
-    for (&time, &df) in original.knots().iter().zip(original.dfs()) {
-        assert_float(after.df(time).expect("df"), df * (-0.0001 * time).exp());
+    assert_eq!(after.knots().len(), DISCOUNT_1BP.len());
+    for (time, expected) in DISCOUNT_1BP {
+        assert_float(after.df(time).expect("df"), expected);
     }
     assert_other_content_unchanged(&base, &bumped, "curve", "CURVE_0");
     records.push(payload);
@@ -520,17 +522,17 @@ fn target_resolution_records() -> Vec<Value> {
                     .expect("curve")
                     .df(1.0)
                     .expect("df"),
-                (-0.0401_f64).exp(),
+                0.960693365012195,
             ),
             "surface" => {
-                for (&actual, original) in bumped
+                for (&actual, expected) in bumped
                     .get_surface("SHARED")
                     .expect("surface")
                     .vols()
                     .iter()
-                    .zip(VOLS)
+                    .zip(VOL_ABS)
                 {
-                    assert_eq!(actual.to_bits(), (original + 0.01).to_bits());
+                    assert_eq!(actual.to_bits(), expected.to_bits());
                 }
             }
             "price" => assert_money(&bumped, "SHARED", "101"),
@@ -576,28 +578,20 @@ fn ordered_records() -> Vec<Value> {
         "price_surface_series",
     );
     assert_money(&bumped, "SPX-SPOT", "121");
-    for (&actual, original) in bumped
+    for (&actual, expected) in bumped
         .get_surface("EQ-VOL")
         .expect("surface")
         .vols()
         .iter()
-        .zip(VOLS)
+        .zip(VOL_ABS)
     {
-        assert_eq!(actual.to_bits(), (original + 0.01).to_bits());
+        assert_eq!(actual.to_bits(), expected.to_bits());
     }
-    for ((date, actual), (original_date, original)) in bumped
-        .get_series("SPX-CLOSE")
-        .expect("series")
-        .observations()
-        .into_iter()
-        .zip(
-            base.get_series("SPX-CLOSE")
-                .expect("original")
-                .observations(),
-        )
-    {
-        assert_eq!(date, original_date);
-        assert_eq!(actual.to_bits(), (original * 1.01).to_bits());
+    let after = bumped.get_series("SPX-CLOSE").expect("series");
+    assert_eq!(after.len(), BUMPED_SERIES.len());
+    for (index, (date, actual)) in after.observations().into_iter().enumerate() {
+        assert_eq!(date, base_date() + Duration::days(index as i64));
+        assert_eq!(actual.to_bits(), BUMPED_SERIES[index].to_bits());
     }
     let mut restored = bumped;
     restored.insert_price_mut(
@@ -777,7 +771,7 @@ fn credit_records() -> Vec<Value> {
         &issuer
     ));
     let mut observations = Vec::new();
-    for time in [0.5, 1.0, 3.0, 5.0, 10.0] {
+    for (time, hazard_control, issuer_control) in SURVIVALS {
         // Generic RateBp hazard bumps shift intensity directly (bp / 1e4).
         let hazard_rate = hazard.hazard_rate(time).expect("hazard_rate");
         let issuer_rate = issuer.hazard_rate(time).expect("issuer hazard_rate");
@@ -789,14 +783,21 @@ fn credit_records() -> Vec<Value> {
             .expect("known pool member")
             .sp(time)
             .expect("idx issuer sp");
-        assert_float(hazard_rate, 0.02 + 9.0 * 1e-4);
-        assert_float(issuer_rate, 0.03 + 12.0 * 1e-4);
+        assert_float(hazard_rate, 0.0209);
+        assert_float(issuer_rate, 0.0312);
+        assert_float(hazard_sp, hazard_control);
+        assert_float(issuer_sp, issuer_control);
         assert_eq!(idx_sp.to_bits(), hazard_sp.to_bits());
         assert_eq!(idx_issuer_sp.to_bits(), issuer_sp.to_bits());
         observations.push(json!({"time_bits": bits(time), "hazard_bits": bits(hazard_rate), "issuer_bits": bits(issuer_rate), "survival_bits": bits(hazard_sp), "issuer_survival_bits": bits(issuer_sp), "bundled_survival_bits": bits(idx_sp), "bundled_issuer_survival_bits": bits(idx_issuer_sp)}));
     }
-    for (&actual, original) in correlation.correlations().iter().zip([0.2_f64, 0.4, 0.5]) {
-        assert_eq!(actual.to_bits(), (original + 0.01).to_bits());
+    for (&actual, expected) in
+        correlation
+            .correlations()
+            .iter()
+            .zip([0.21000000000000002_f64, 0.41000000000000003, 0.51])
+    {
+        assert_eq!(actual.to_bits(), expected.to_bits());
     }
     payload["credit_observations"] = json!(observations);
     payload["credit_canonical_arc_identity"] = json!(true);
@@ -807,6 +808,7 @@ fn credit_records() -> Vec<Value> {
         vec![price_bump("SPX-SPOT", BumpSpec::multiplier(1.01))],
         "price",
     );
+    assert_money(&bumped, "SPX-SPOT", "101");
     assert!(Arc::ptr_eq(
         &base.get_credit_index("CDX").expect("base index"),
         &bumped.get_credit_index("CDX").expect("same index")
@@ -835,21 +837,33 @@ fn credit_records() -> Vec<Value> {
     records
 }
 
-#[test]
-#[ignore = "CCM numerical export; run explicitly before matched benchmarks"]
-fn export_context_bump_reference() {
+fn checked_records() -> Vec<Value> {
     let mut records = ordinary_records();
     records.extend(target_resolution_records());
     records.extend(ordered_records());
     records.extend(error_records());
     records.extend(credit_records());
     assert_eq!(records.len(), 30);
+    records
+}
+
+#[test]
+fn context_bump_numerical_controls() {
+    checked_records();
+}
+
+#[test]
+#[ignore = "CCM numerical export; run explicitly before matched benchmarks"]
+fn export_context_bump_reference() {
+    let records = checked_records();
     let payload = json!({
         "schema": "finstack_quant.ccm_context_bump_reference/1",
         "float_encoding": "16-digit hexadecimal f64 to_bits strings",
-        "comparison_policy": {"ownership_changes": "exact complete records including f64 bits and Decimal mantissa/scale/currency", "independent_formula_absolute_tolerance": 1e-12},
+        "comparison_policy": {"ownership_changes": "exact complete records including f64 bits and Decimal mantissa/scale/currency", "independent_reference_absolute_tolerance": 1e-12},
         "diagnostics": {"owning_map_sharing": null, "allocations": null, "copied_bytes": null, "limitation": "Owning maps are private; this public-API panel reports no map-sharing or allocation measurement. Per-object Arc equality only verifies dependency identity."},
         "test_source_sha256": sha256(include_bytes!("context_bump.rs")),
+        "input_source_sha256":sha256(include_bytes!("context_bump_inputs.rs")),
+        "control_source_sha256":sha256(include_bytes!("context_bump_controls.rs")),
         "benchmark_source_sha256": sha256(include_bytes!("../../benches/context_bump.rs")),
         "records": records,
     });
@@ -862,15 +876,18 @@ fn export_context_bump_reference() {
             "ownership candidate differs from frozen C0 numeric/Decimal/error records"
         );
     }
-    if let Some(directory) = std::env::var_os("CCM_CORE_EXPORT_DIR") {
-        let directory = std::path::PathBuf::from(directory);
-        std::fs::create_dir_all(&directory).expect("create export directory");
-        let bytes = serde_json::to_vec_pretty(&payload).expect("reference JSON");
-        let mut output = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(directory.join("context-bump-reference.json"))
-            .expect("create new immutable reference");
-        output.write_all(&bytes).expect("write reference");
-    }
+    // Even without an export location the slow suite exercises the full
+    // exporter in an isolated temporary directory after checking the controls.
+    let temporary = tempfile::tempdir().expect("temporary export");
+    let directory = std::env::var_os("CCM_CORE_EXPORT_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| temporary.path().to_owned());
+    std::fs::create_dir_all(&directory).expect("create export directory");
+    let bytes = serde_json::to_vec_pretty(&payload).expect("reference JSON");
+    let mut output = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(directory.join("context-bump-reference.json"))
+        .expect("create new immutable reference");
+    output.write_all(&bytes).expect("write reference");
 }

@@ -336,20 +336,30 @@ test('composite exposures and history price cs01 like priceInstrument', () => {
   };
   const composite = valuations.composite;
   const instrument = composite.initialize(cdsSpec, hazardMarket, base).instrument;
-  const expected = valuations.instruments.priceInstrument(
-    instrument,
-    hazardMarket,
-    base,
-    'default',
-    ['cs01']
-  ).measures.cs01;
-  assert.notEqual(expected, 0);
-  const report = composite.primitiveExposures(instrument, hazardMarket, base, ['cs01']);
-  const total = report.aggregates.reduce((sum, row) => sum + row.net_measures.cs01, 0);
-  assert.ok(Math.abs(total - expected) <= 1e-9 * Math.abs(expected));
+  const cs01 = valuations.instruments.priceInstrument(instrument, hazardMarket, base, 'default', [
+    'cs01',
+  ]).measures.cs01;
+  // Independent USD/bp worksheet on USD-OIS. Bootstrap the 80/110/130 bp
+  // quotes at +/-1 bp with daily ACT/360 accrual, four-point Gauss-Legendre
+  // integration and the US Fed calendar. Absolute tolerance is USD 1e-9/bp.
+  assert.ok(Math.abs(cs01 - 2035.311799079773) <= 1e-9);
+  const checkExposures = ({ aggregates }) => {
+    assert.deepEqual(
+      aggregates.map((row) => row.instrument_id),
+      ['CDS-CORP-5Y', 'CDS-CORP-5Y-B']
+    );
+    assert.ok(Math.abs(aggregates[0].net_measures.cs01 - 4070.623598159546) <= 1e-9);
+    assert.ok(Math.abs(aggregates[1].net_measures.cs01 + 2035.311799079773) <= 1e-9);
+  };
+  checkExposures(composite.primitiveExposures(instrument, hazardMarket, base, ['cs01']));
   const observations = [{ date: base, state: hazardMarket }];
-  assert.equal(composite.history(instrument, observations, ['cs01']).length, 1);
-  assert.equal(composite.historyFromSpec(cdsSpec, observations, null, ['cs01']).length, 1);
+  for (const rows of [
+    composite.history(instrument, observations, ['cs01']),
+    composite.historyFromSpec(cdsSpec, observations, null, ['cs01']),
+  ]) {
+    assert.equal(rows.length, 1);
+    checkExposures(rows[0].exposures);
+  }
   const weighted = {
     ...cdsSpec,
     weighting_method: {

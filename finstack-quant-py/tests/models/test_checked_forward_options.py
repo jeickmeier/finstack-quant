@@ -39,7 +39,7 @@ def test_invalid_quotes_raise_before_intrinsic(invalid: float, expiry: float) ->
 
 def test_shifted_deterministic_payoff_preserves_original_moneyness() -> None:
     forward = math.nextafter(0.01, 1.0)
-    assert black_shifted_price(forward, 0.01, 0.0, 1.0, 0.03, True) == forward - 0.01
+    assert black_shifted_price(forward, 0.01, 0.0, 1.0, 0.03, True) == 1.734723475976807e-18
     assert black_shifted_greeks(forward, 0.01, 0.0, 1.0, 0.03, True) is None
 
 
@@ -70,4 +70,4 @@ def test_atm_zero_vol_exposes_no_greek_bundle_but_prices_the_bump() -> None:
     assert bachelier_greeks(0.03, 0.03, 0.0, 1.0, True) is None
     assert black76_greeks(100.0, 100.0, 0.2, 0.0, True) is None
     bumped = bachelier_price(0.03, 0.03, 0.0001, 1.0, True)
-    assert 100_000_000 * 5 * bumped == pytest.approx(19_947.114020, abs=0.01)
+    assert bumped == pytest.approx(0.00003989422804014327, abs=1e-16)  # ATM Bachelier, per unit

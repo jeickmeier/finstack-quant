@@ -32,6 +32,8 @@ fn transform_timeseries_and_cross_sectional_return_js_arrays() {
     )
     .expect("returns");
     let returns: Vec<Option<f64>> = serde_wasm_bindgen::from_value(returns).expect("returns vec");
+    assert_eq!(returns.len(), 4);
+    assert_eq!(returns[3], None);
     assert!((returns[0].expect("A return") - 0.2).abs() < 1e-12);
     assert_eq!(returns[1], None);
     assert!((returns[2].expect("B return") - 0.05).abs() < 1e-12);
@@ -140,7 +142,7 @@ fn finance_specific_feature_ops_return_js_arrays() {
     let beta: Vec<Option<f64>> = serde_wasm_bindgen::from_value(beta).expect("beta vec");
     assert_eq!(beta[0], None);
     assert_eq!(beta[1], None);
-    assert!((beta[2].expect("beta") - 9.0 / 14.0).abs() < 1e-12);
+    assert!((beta[2].expect("beta") - 0.6428571428571429).abs() < 1e-12);
 
     let values = crate::js_object(&vec![Some(1.0), Some(2.0)]);
     let time_key = crate::js_object(&vec!["2026-01-01", "2026-01-01"]);

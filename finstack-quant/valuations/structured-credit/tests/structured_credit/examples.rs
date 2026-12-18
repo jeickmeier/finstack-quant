@@ -10,7 +10,7 @@ mod tests {
     use finstack_quant_core::{currency::Currency, dates::Date, money::Money, types::CreditRating};
     use finstack_quant_models::credit::moodys_warf_factor;
     use finstack_quant_valuations_structured_credit::structured_credit::{
-        AssetPool, DealType, PoolAsset,
+        AssetPool, DealType, PoolAsset, pool_report,
     };
     use time::Month;
 
@@ -149,24 +149,10 @@ mod tests {
             .with_rating(CreditRating::B),
         );
 
-        // Calculate WARF using shared rating factors
-        let mut weighted_sum: f64 = 0.0;
-        let mut total_balance: f64 = 0.0;
-
-        for asset in &pool.assets {
-            let balance = asset.balance.amount();
-            let rating_factor = asset
-                .rating
-                .map(moodys_warf_factor)
-                .transpose()
-                .expect("rating factor lookup should succeed")
-                .unwrap_or(3650.0);
-
-            weighted_sum += balance * rating_factor;
-            total_balance += balance;
-        }
-
-        let warf = weighted_sum / total_balance;
+        let warf = pool_report(&pool, time::macros::date!(2025 - 01 - 01))
+            .expect("pool report")
+            .warf
+            .expect("rated performing assets");
 
         // Expected WARF:
         // AAA: 50M × 1 = 50
@@ -295,35 +281,24 @@ mod tests {
         //         = 22,875 / 50 = 457.5 bp
         assert!((was - 457.5).abs() < 0.01);
 
-        // WARF - using shared rating factors
-        let mut warf_sum: f64 = 0.0;
-        let mut total_bal: f64 = 0.0;
-        for asset in &pool.assets {
-            let bal = asset.balance.amount();
-            let factor = asset
-                .rating
-                .map(moodys_warf_factor)
-                .transpose()
-                .expect("rating factor lookup should succeed")
-                .unwrap_or(3650.0);
-            warf_sum += bal * factor;
-            total_bal += bal;
-        }
-        let warf = warf_sum / total_bal;
+        let warf = pool_report(&pool, time::macros::date!(2025 - 01 - 01))
+            .expect("pool report")
+            .warf
+            .expect("rated performing assets");
 
         // Expected: (15M×1350 + 20M×2720 + 15M×2720) / 50M
         //         = (20,250 + 54,400 + 40,800) / 50
         //         = 115,450 / 50 = 2,309
         assert!((warf - 2309.0).abs() < 0.1);
 
-        // WAC - unchanged
-        let _wac = pool.wac();
-        // Would be calculated from all-in rates after index fixing
-
-        // WAM (not WAL)
-        let _wam = pool
-            .weighted_avg_maturity(Date::from_calendar_date(2025, Month::January, 1).unwrap())
-            .expect("wam");
+        // All three loans float, so there is no fixed-rate balance.
+        assert_eq!(pool.wac(), None);
+        // All mature Dec 15, 2031, 2,539 actual days after Jan 1, 2025.
+        let wam = pool
+            .weighted_avg_maturity(time::macros::date!(2025 - 01 - 01))
+            .expect("wam")
+            .expect("performing pool");
+        assert!((wam - 6.956_164_383_561_644).abs() < 1e-12);
     }
 
     #[test]
@@ -373,7 +348,19 @@ mod tests {
 
         assert!((wal - 2.45).abs() < 0.01);
 
-        // WAM would be 5 years (maturity date) - very different!
-        // This shows why WAL is critical for prepaying/amortizing assets
+        let mut pool = AssetPool::new("WAM", DealType::Clo, Currency::USD);
+        pool.assets.push(PoolAsset::fixed_rate_bond(
+            "TERM",
+            Money::from((100_000_000_i64, Currency::USD)),
+            0.05,
+            time::macros::date!(2030 - 01 - 01),
+            finstack_quant_core::dates::DayCount::Act360,
+        ));
+        let wam = pool
+            .weighted_avg_maturity(as_of)
+            .expect("wam")
+            .expect("performing loan");
+        assert!((wam - 5.002_739_726_027_397).abs() < 1e-12);
+        assert!(wal < wam);
     }
 }

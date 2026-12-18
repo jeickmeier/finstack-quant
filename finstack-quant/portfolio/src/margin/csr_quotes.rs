@@ -424,28 +424,15 @@ mod tests {
     use finstack_quant_valuations::market::conventions::ids::{CdsConventionKey, CdsDocClause};
     use time::macros::date;
 
-    fn fit(as_of: Date, bump_five_years: f64) -> MarketContext {
-        fit_with(as_of, bump_five_years, &[])
-    }
-
-    /// Fit the issuer curve on the five CSR vertices plus `extra` quotes.
-    fn fit_with(
-        as_of: Date,
-        bump_five_years: f64,
-        extra: &[(&'static str, u32, TenorUnit, f64)],
-    ) -> MarketContext {
+    fn fit(as_of: Date, extra: &[(&'static str, u32, TenorUnit, f64)]) -> MarketContext {
         let mut terms = vec![
             ("0.5Y", 6, TenorUnit::Months, 80.0),
             ("1Y", 1, TenorUnit::Years, 85.0),
             ("3Y", 3, TenorUnit::Years, 95.0),
-            ("5Y", 5, TenorUnit::Years, 105.0 + bump_five_years),
+            ("5Y", 5, TenorUnit::Years, 105.0),
             ("10Y", 10, TenorUnit::Years, 115.0),
         ];
-        terms.extend_from_slice(extra);
-        terms.sort_by_key(|(_, count, unit, _)| match unit {
-            TenorUnit::Months => *count,
-            _ => count * 12,
-        });
+        terms.splice(3..3, extra.iter().copied());
         let quote_ids: Vec<QuoteId> = terms.iter().map(|(name, ..)| QuoteId::new(*name)).collect();
         let market_data = terms
             .into_iter()
@@ -506,7 +493,7 @@ mod tests {
     #[test]
     fn exact_csr_quote_delta_uses_the_declared_vertex_and_signed_position_weight() {
         let as_of = date!(2024 - 03 - 20);
-        let market = fit(as_of, 0.0);
+        let market = fit(as_of, &[]);
         let provider = CachedRecalibrationProvider::default();
         let hazard = market
             .get_hazard("CORP-HAZARD")
@@ -541,8 +528,8 @@ mod tests {
         let position = Position::new(
             "SHORT",
             "CREDIT",
-            cds.id(),
-            Arc::new(cds.clone()),
+            cds.id().to_owned(),
+            Arc::new(cds),
             -2.0,
             PositionUnit::Units,
         )
@@ -566,21 +553,31 @@ mod tests {
                 .iter()
                 .map(|row| row.vertex.as_str())
                 .collect::<Vec<_>>(),
-            CSR_VERTICES
+            ["0.5Y", "1Y", "3Y", "5Y", "10Y"]
         );
-        let expected = -2.0
-            * (cds
-                .value(&fit(as_of, 1.0), as_of)
-                .expect("direct repriced mark")
-                .amount()
-                - cds
-                    .value(&market, as_of)
-                    .expect("direct base mark")
-                    .amount());
-        let row = &result.quote_risk[3].positions[0];
-        assert!(expected.abs() > 1.0, "material quote sensitivity");
-        assert!((row.pnl_native_per_bp.amount() - expected).abs() < 0.02);
-        assert!((row.pnl_base_per_pp - 100.0 * expected).abs() < 2.0);
+        // Independent clean par bootstrap, 40% recovery, log-linear DFs,
+        // ACT/360 coupons, half-day default accrual and T+3 accrued rebate.
+        // Eight-point Gauss-Legendre quadrature split at hazard/DF knots.
+        // One-sided +1bp at each quote, short two USD 10mm contracts.
+        // Allow two cents/bp for the calibration root solve.
+        for (risk, (native_bp, base_pp)) in result.quote_risk.iter().zip([
+            (0.453822229, 45.382222896),
+            (1.537723331, 153.772333089),
+            (-702.673840090, -70_267.384009046),
+            (-8_040.136851713, -804_013.685171315),
+            (0.0, 0.0),
+        ]) {
+            assert_eq!(risk.positions.len(), 1);
+            let row = &risk.positions[0];
+            assert_eq!(row.pnl_native_per_bp.currency(), Currency::USD);
+            assert!(
+                (row.pnl_native_per_bp.amount() - native_bp).abs() < 0.02,
+                "{} {:?}",
+                risk.vertex,
+                row.pnl_native_per_bp
+            );
+            assert!((row.pnl_base_per_pp - base_pp).abs() < 2.0);
+        }
         assert_eq!(
             finstack_quant_core::canonical::content_hash(&market).unwrap(),
             market_hash
@@ -606,7 +603,7 @@ mod tests {
     #[test]
     fn off_vertex_cds_quote_is_rejected() {
         let as_of = date!(2024 - 03 - 20);
-        let market = fit_with(as_of, 0.0, &[("4Y", 4, TenorUnit::Years, 100.0)]);
+        let market = fit(as_of, &[("4Y", 4, TenorUnit::Years, 100.0)]);
         let hazard = market
             .get_hazard("CORP-HAZARD")
             .expect("issuer hazard curve");
@@ -646,7 +643,7 @@ mod tests {
                 Position::new(
                     "LONG",
                     "CREDIT",
-                    cds.id(),
+                    cds.id().to_owned(),
                     Arc::new(cds.clone()),
                     1.0,
                     PositionUnit::Units,

@@ -24,14 +24,16 @@ fn flat_fwd(rate: f64, base: Date, id: &str) -> ForwardCurve {
 }
 
 fn flat_disc(rate: f64, base: Date, id: &str) -> DiscountCurve {
-    DiscountCurve::builder(id)
-        .base_date(base)
-        .day_count(DayCount::Act360)
-        .knots([(0.0, 1.0), (1.0, (-rate).exp()), (5.0, (-rate * 5.0).exp())])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::from_zero_rates(
+        id,
+        base,
+        &[(1.0, rate), (5.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap()
 }
 
 fn flat_vol_surface(sigma: f64, id: &str) -> VolSurface {

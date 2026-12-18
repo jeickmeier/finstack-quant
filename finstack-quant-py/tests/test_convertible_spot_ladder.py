@@ -34,8 +34,20 @@ def _bond() -> ConvertibleBond:
     return ConvertibleBond.from_json(json.dumps(spec))
 
 
-@pytest.mark.parametrize("spot", [50.0, 100.0, 300.0])
-def test_each_row_is_the_metrics_at_that_share_price(spot: float) -> None:
+# Independent forward convolution of 200 CRR survival-conditioned steps,
+# with a log-grid exercise kink correction at maturity and 1% share moves.
+# No dividends or calls, so the coupon leg has no share price exposure.
+@pytest.mark.parametrize(
+    ("spot", "conversion", "parity", "delta", "hedge"),
+    [
+        (50.0, 500_000.0, 0.5, 3375.951796330208, 0.33759517963302077),
+        (100.0, 1_000_000.0, 1.0, 7676.093498771799, 0.7676093498771799),
+        (300.0, 3_000_000.0, 3.0, 9947.840790447297, 0.9947840790447297),
+    ],
+)
+def test_each_row_is_the_metrics_at_that_share_price(
+    spot: float, conversion: float, parity: float, delta: float, hedge: float
+) -> None:
     bond = _bond()
     row = convertible_spot_ladder(bond, _market(100.0), AS_OF, [spot]).rows[0]
     result = price_instrument(
@@ -50,7 +62,10 @@ def test_each_row_is_the_metrics_at_that_share_price(spot: float) -> None:
     assert row.conversion_value == result.get_metric("conversion_value")
     assert row.conversion_premium == result.get_metric("conversion_premium")
     assert row.bond_floor == result.get_metric("bond_floor")
-    assert row.hedge_ratio == row.delta / 10_000.0
+    assert row.conversion_value == conversion
+    assert row.parity == parity
+    assert row.delta == pytest.approx(delta, abs=1e-7, rel=0)
+    assert row.hedge_ratio == pytest.approx(hedge, abs=1e-11, rel=0)
 
 
 def test_default_grid_runs_through_every_regime_and_marks_the_market() -> None:

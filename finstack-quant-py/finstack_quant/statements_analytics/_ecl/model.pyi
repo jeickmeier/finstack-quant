@@ -1490,7 +1490,7 @@ def compute_ecl(
     ...     remaining_maturity_years=3.0,
     ... )
     >>> stage = classify_stage(exp, 0.02, 0.015).stage
-    >>> compute_ecl(exp, [(1.0, 0.02), (3.0, 0.06)], stage).ecl > 0
+    >>> abs(compute_ecl(exp, [(1.0, 0.02), (3.0, 0.06)], stage).ecl - 8742.73217675127) < 1e-8
     True
     >>> from finstack_quant.statements_analytics import EclConfig
     >>> pinned = EclConfig(lgd_type="through_the_cycle", ttc_lgd=0.9)

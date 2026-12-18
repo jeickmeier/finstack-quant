@@ -6,8 +6,10 @@ Correlation infrastructure: copulas, factor models, recovery models.
 Examples
 --------
 >>> from finstack_quant.models.correlation import correlation_bounds
->>> tuple(round(value, 3) for value in correlation_bounds(0.05, 0.03))
-(-0.04, 0.767)
+>>> import numpy as np
+>>> np.testing.assert_allclose(
+...     correlation_bounds(0.05, 0.03), (-0.040345765480241574, 0.7665695441245898), rtol=0, atol=1e-12
+... )
 
 """
 

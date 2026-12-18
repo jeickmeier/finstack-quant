@@ -394,7 +394,7 @@ mod tests {
         let discount = DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
             .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (30.0, (-0.035_f64 * 30.0).exp())])
+            .knots([(0.0, 1.0), (30.0, 0.349_937_749_111_155_3)])
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()

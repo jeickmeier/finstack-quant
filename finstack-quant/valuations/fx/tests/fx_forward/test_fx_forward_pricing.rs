@@ -4,7 +4,6 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::money::fx::{
     FxMatrix, FxPairConvention, SimpleFxProvider, invert_fx_rate,
@@ -210,16 +209,11 @@ fn booked_spot_date_sets_delivery_forward_on_each_valuation_date() {
         FxSpotBasis::ValueDate { date: spot_date }
     );
     let market = create_test_market(trade_date);
-    let domestic = market.get_discount("USD-OIS").unwrap();
-    let foreign = market.get_discount("EUR-OIS").unwrap();
+    // Offline covered interest parity with Hagan-West discount curves.
+    // Spot and delivery dates are January 8 and April 8, 2025.
+    assert_eq!(forward.maturity, date!(2025 - 04 - 08));
     for valuation in [trade_date, date!(2025 - 01 - 10)] {
-        let expected = 1.10
-            * foreign
-                .df_between_dates(spot_date, forward.maturity)
-                .unwrap()
-            / domestic
-                .df_between_dates(spot_date, forward.maturity)
-                .unwrap();
+        let expected = 1.105_438_206_518_161;
         let actual = forward.market_forward_rate(&market, valuation).unwrap();
         assert!((actual - expected).abs() < 1e-12);
     }
@@ -248,14 +242,8 @@ fn test_fx_forward_market_forward_rate() {
         .market_forward_rate(&market, as_of)
         .expect("should calculate");
 
-    // CIRP: F = S × DF_foreign / DF_domestic
-    let spot = 1.10;
-    let usd_curve = market.get_discount("USD-OIS").unwrap();
-    let eur_curve = market.get_discount("EUR-OIS").unwrap();
-    let df_domestic = usd_curve.df_between_dates(as_of, maturity).unwrap();
-    let df_foreign = eur_curve.df_between_dates(as_of, maturity).unwrap();
-    let expected = spot * df_foreign / df_domestic;
-
+    // Cash spot, 182 ACT/365F days. Hagan-West discounted USD per EUR.
+    let expected = 1.111_022_594_196_052_8;
     assert!(
         (fwd_rate - expected).abs() < 1e-6,
         "Forward rate should match CIP: got={}, expected={}",

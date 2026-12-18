@@ -6,28 +6,109 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
 use time::Month;
 
+use time::macros::date;
+// ACT/360 grids include the opening observation. Each date is explicit.
+const ANNUAL: &[(Date, f64)] = &[
+    (date!(2025 - 01 - 01), 0.0),
+    (date!(2025 - 12 - 27), 1.0),
+    (date!(2026 - 12 - 22), 2.0),
+    (date!(2027 - 12 - 17), 3.0),
+    (date!(2028 - 12 - 11), 4.0),
+    (date!(2029 - 12 - 06), 5.0),
+    (date!(2030 - 12 - 01), 6.0),
+    (date!(2031 - 11 - 26), 7.0),
+    (date!(2032 - 11 - 20), 8.0),
+    (date!(2033 - 11 - 15), 9.0),
+    (date!(2034 - 11 - 10), 10.0),
+];
+const HALF_YEARLY: &[(Date, f64)] = &[
+    (date!(2025 - 01 - 01), 0.0),
+    (date!(2025 - 06 - 30), 0.5),
+    (date!(2025 - 12 - 27), 1.0),
+    (date!(2026 - 06 - 25), 1.5),
+    (date!(2026 - 12 - 22), 2.0),
+    (date!(2027 - 06 - 20), 2.5),
+    (date!(2027 - 12 - 17), 3.0),
+    (date!(2028 - 06 - 14), 3.5),
+    (date!(2028 - 12 - 11), 4.0),
+    (date!(2029 - 06 - 09), 4.5),
+    (date!(2029 - 12 - 06), 5.0),
+    (date!(2030 - 06 - 04), 5.5),
+    (date!(2030 - 12 - 01), 6.0),
+    (date!(2031 - 05 - 30), 6.5),
+    (date!(2031 - 11 - 26), 7.0),
+    (date!(2032 - 05 - 24), 7.5),
+    (date!(2032 - 11 - 20), 8.0),
+    (date!(2033 - 05 - 19), 8.5),
+    (date!(2033 - 11 - 15), 9.0),
+    (date!(2034 - 05 - 14), 9.5),
+    (date!(2034 - 11 - 10), 10.0),
+];
+const QUARTERLY: &[(Date, f64)] = &[
+    (date!(2025 - 01 - 01), 0.0),
+    (date!(2025 - 04 - 01), 0.25),
+    (date!(2025 - 06 - 30), 0.5),
+    (date!(2025 - 09 - 28), 0.75),
+    (date!(2025 - 12 - 27), 1.0),
+    (date!(2026 - 03 - 27), 1.25),
+    (date!(2026 - 06 - 25), 1.5),
+    (date!(2026 - 09 - 23), 1.75),
+    (date!(2026 - 12 - 22), 2.0),
+    (date!(2027 - 03 - 22), 2.25),
+    (date!(2027 - 06 - 20), 2.5),
+    (date!(2027 - 09 - 18), 2.75),
+    (date!(2027 - 12 - 17), 3.0),
+    (date!(2028 - 03 - 16), 3.25),
+    (date!(2028 - 06 - 14), 3.5),
+    (date!(2028 - 09 - 12), 3.75),
+    (date!(2028 - 12 - 11), 4.0),
+    (date!(2029 - 03 - 11), 4.25),
+    (date!(2029 - 06 - 09), 4.5),
+    (date!(2029 - 09 - 07), 4.75),
+    (date!(2029 - 12 - 06), 5.0),
+    (date!(2030 - 03 - 06), 5.25),
+    (date!(2030 - 06 - 04), 5.5),
+    (date!(2030 - 09 - 02), 5.75),
+    (date!(2030 - 12 - 01), 6.0),
+    (date!(2031 - 03 - 01), 6.25),
+    (date!(2031 - 05 - 30), 6.5),
+    (date!(2031 - 08 - 28), 6.75),
+    (date!(2031 - 11 - 26), 7.0),
+    (date!(2032 - 02 - 24), 7.25),
+    (date!(2032 - 05 - 24), 7.5),
+    (date!(2032 - 08 - 22), 7.75),
+    (date!(2032 - 11 - 20), 8.0),
+    (date!(2033 - 02 - 18), 8.25),
+    (date!(2033 - 05 - 19), 8.5),
+    (date!(2033 - 08 - 17), 8.75),
+    (date!(2033 - 11 - 15), 9.0),
+    (date!(2034 - 02 - 13), 9.25),
+    (date!(2034 - 05 - 14), 9.5),
+    (date!(2034 - 08 - 12), 9.75),
+    (date!(2034 - 11 - 10), 10.0),
+];
+const IRREGULAR: &[(Date, f64)] = &[
+    (date!(2025 - 01 - 01), 0.0),
+    (date!(2025 - 06 - 30), 0.5),
+    (date!(2026 - 06 - 25), 1.5),
+];
+const IM_YEARS: &[(Date, f64)] = &[
+    (date!(2025 - 01 - 01), 0.0),
+    (date!(2025 - 12 - 27), 1.0),
+    (date!(2027 - 12 - 17), 3.0),
+];
+
 fn exposure_fixture(
-    times: &[f64],
-    mut mtm_values: Vec<f64>,
-    mut epe: Vec<f64>,
-    mut ene: Vec<f64>,
+    grid: &[(Date, f64)],
+    mtm_values: Vec<f64>,
+    epe: Vec<f64>,
+    ene: Vec<f64>,
 ) -> ExposureProfile {
-    let as_of = time::macros::date!(2025 - 01 - 01);
-    let mut times = times.to_vec();
-    if times.first().is_some_and(|time| *time > 0.0) {
-        times.insert(0, 0.0);
-        for observations in [&mut mtm_values, &mut epe, &mut ene] {
-            if let Some(&first) = observations.first() {
-                observations.insert(0, first);
-            }
-        }
-    }
+    let as_of = date!(2025 - 01 - 01);
+    let (dates, times): (Vec<_>, Vec<_>) = grid.iter().copied().unzip();
     ExposureProfile {
         as_of,
-        dates: times
-            .iter()
-            .map(|&t| as_of + time::Duration::days((360.0 * t).round() as i64))
-            .collect(),
+        dates,
         currency: finstack_quant_core::currency::Currency::USD,
         basis: crate::xva::types::ExposureBasis::External {
             source_id: "test-grid".into(),
@@ -47,7 +128,7 @@ fn exposure_fixture(
 #[test]
 fn dated_curves_normalize_at_the_cut_and_effective_epe_uses_right_endpoints() {
     let mut profile = exposure_fixture(
-        &[0.0, 0.5, 1.5],
+        IRREGULAR,
         vec![20.0, 40.0, 80.0],
         vec![20.0, 40.0, 80.0],
         vec![0.0; 3],
@@ -57,15 +138,25 @@ fn dated_curves_normalize_at_the_cut_and_effective_epe_uses_right_endpoints() {
         .base_date(time::macros::date!(2024 - 01 - 01))
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
-        .knots([(0.0, 1.0), (4.0, (-0.12_f64).exp())])
+        .knots([(0.0, 1.0), (4.0, 0.8869204367171575)])
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Error)
         .build()
         .expect("ACT/365F discount curve");
     let result = compute_cva(&profile, &hazard, &discount, 0.4).expect("aligned dated curves");
     assert_eq!(result.effective_epe, 60.0);
     assert_eq!(result.cva_rows[0].discount_factor, 1.0);
-    assert!((result.cva_rows[1].discount_factor - (-0.03_f64 * 180.0 / 365.0).exp()).abs() < 1e-13);
-    assert!((result.cva_rows[1].survival_probability - (-0.02_f64 * 0.5).exp()).abs() < 1e-13);
+    assert!(
+        (result.cva_rows[1].discount_factor - 0.9853143806626516).abs() < 1e-13,
+        "expected 0.9853143806626516 but got {}",
+        result.cva_rows[1].discount_factor
+    );
+
+    assert!(
+        (result.cva_rows[1].survival_probability - 0.9900498337491681).abs() < 1e-13,
+        "expected 0.9900498337491681 but got {}",
+        result.cva_rows[1].survival_probability
+    );
+
     profile.diagnostics.total_time_points = 2;
     assert!(compute_cva(&profile, &hazard, &discount, 0.4).is_err());
 }
@@ -85,30 +176,30 @@ fn flat_hazard_curve(lambda: f64) -> HazardCurve {
 /// Helper: build a flat discount curve.
 fn flat_discount_curve(rate: f64) -> DiscountCurve {
     let base = Date::from_calendar_date(2025, Month::January, 1).expect("Valid date");
-    // Build knot points with DF = exp(-r * t)
-    let knots: Vec<(f64, f64)> = (0..=60)
-        .map(|i| {
-            let t = i as f64 * 0.5;
-            (t, (-rate * t).exp())
-        })
-        .collect();
-    DiscountCurve::builder("USD-OIS")
-        .base_date(base)
-        .knots(knots)
-        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
-        .day_count(finstack_quant_core::dates::DayCount::Act360)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("DiscountCurve should build")
+    DiscountCurve::flat(
+        "USD-OIS",
+        base,
+        rate,
+        finstack_quant_core::dates::DayCount::Act360,
+    )
+    .expect("discount")
 }
 
-fn uniform_profile(epe_value: f64, times: &[f64]) -> ExposureProfile {
+fn uniform_profile(epe_value: f64, grid: &[(Date, f64)]) -> ExposureProfile {
     exposure_fixture(
-        times,
-        times.iter().map(|_| epe_value).collect(),
-        times.iter().map(|_| epe_value).collect(),
-        times.iter().map(|_| 0.0).collect(),
+        grid,
+        vec![epe_value; grid.len()],
+        vec![epe_value; grid.len()],
+        vec![0.0; grid.len()],
     )
+}
+#[test]
+fn missing_opening_observations_are_rejected() {
+    let missing = &ANNUAL[1..=2];
+    let exposure = uniform_profile(1_000_000.0, missing);
+    assert!(exposure.validate().is_err());
+    let im = external_im_profile(missing, &[2_000_000.0, 2_000_000.0]);
+    assert!(im.validate().is_err());
 }
 
 #[test]
@@ -117,8 +208,8 @@ fn cva_zero_hazard_rate_gives_zero_cva() {
     // → CVA = 0
     let hazard = flat_hazard_curve(0.0);
     let discount = flat_discount_curve(0.05);
-    let times: Vec<f64> = (1..=20).map(|i| i as f64 * 0.5).collect();
-    let profile = uniform_profile(1_000_000.0, &times);
+    let times = HALF_YEARLY;
+    let profile = uniform_profile(1_000_000.0, times);
 
     let result =
         compute_cva(&profile, &hazard, &discount, 0.40).expect("CVA computation should work");
@@ -135,8 +226,8 @@ fn cva_full_recovery_gives_zero_cva() {
     // With R=1.0, LGD = 0 → CVA = 0 regardless of default probability
     let hazard = flat_hazard_curve(0.02);
     let discount = flat_discount_curve(0.05);
-    let times: Vec<f64> = (1..=20).map(|i| i as f64 * 0.5).collect();
-    let profile = uniform_profile(1_000_000.0, &times);
+    let times = HALF_YEARLY;
+    let profile = uniform_profile(1_000_000.0, times);
 
     let result = compute_cva(&profile, &hazard, &discount, 1.0)
         .expect("CVA computation should work with R=1");
@@ -153,8 +244,8 @@ fn cva_zero_exposure_gives_zero_cva() {
     // With EPE = 0, CVA = 0 regardless of credit quality
     let hazard = flat_hazard_curve(0.05);
     let discount = flat_discount_curve(0.05);
-    let times: Vec<f64> = (1..=20).map(|i| i as f64 * 0.5).collect();
-    let profile = uniform_profile(0.0, &times);
+    let times = HALF_YEARLY;
+    let profile = uniform_profile(0.0, times);
 
     let result =
         compute_cva(&profile, &hazard, &discount, 0.40).expect("CVA computation should work");
@@ -171,8 +262,8 @@ fn cva_positive_for_nonzero_exposure_and_default_risk() {
     // Non-trivial case: positive exposure, positive hazard rate
     let hazard = flat_hazard_curve(0.02); // ~2% annual default intensity
     let discount = flat_discount_curve(0.03);
-    let times: Vec<f64> = (1..=20).map(|i| i as f64 * 0.5).collect();
-    let profile = uniform_profile(1_000_000.0, &times);
+    let times = HALF_YEARLY;
+    let profile = uniform_profile(1_000_000.0, times);
 
     let result =
         compute_cva(&profile, &hazard, &discount, 0.40).expect("CVA computation should work");
@@ -185,8 +276,12 @@ fn cva_positive_for_nonzero_exposure_and_default_risk() {
 
     // Sanity check: CVA should be less than (1-R) * EPE * total default probability
     // Upper bound: (1-R) × EPE × (1 - S(T))
-    let total_dp = 1.0 - hazard.sp(10.0).expect("survival"); // last time = 10.0
-    let upper_bound = 0.60 * 1_000_000.0 * total_dp;
+    assert!(
+        (result.cva - 94433.23186240409).abs() < 1e-8,
+        "expected 94433.23186240409 but got {}",
+        result.cva
+    );
+    let upper_bound = 108761.54815321091;
     assert!(
         result.cva < upper_bound,
         "CVA {} should be less than upper bound {} = (1-R) × EPE × total_PD",
@@ -223,27 +318,22 @@ fn cva_with_flat_hazard_analytical_check() {
     let r = 0.03;
     let recovery = 0.40;
     let epe = 1_000_000.0;
-    let t_max = 10.0;
-
-    // Fine grid for accurate numerical integration
-    let dt: f64 = 0.25;
-    let n_steps = (t_max / dt).round() as usize;
-    let times: Vec<f64> = (1..=n_steps).map(|i| i as f64 * dt).collect();
+    let times = QUARTERLY;
 
     let hazard = flat_hazard_curve(lambda);
     let discount = flat_discount_curve(r);
-    let profile = uniform_profile(epe, &times);
+    let profile = uniform_profile(epe, times);
 
     let result =
         compute_cva(&profile, &hazard, &discount, recovery).expect("CVA computation should work");
 
-    // Analytical formula
-    let lgd = 1.0 - recovery;
-    let analytical = lgd * epe * lambda / (lambda + r) * (1.0 - (-(lambda + r) * t_max).exp());
-
-    // Midpoint/trapezoidal integration gives O(Δt²) convergence.
-    // With dt=0.25 and EPE starting from 0 at t=0, the first bucket
-    // averages (0 + EPE)/2, introducing a small bias. Expect < 2% error.
+    assert!(
+        (result.cva - 94432.78921930968).abs() < 1e-8,
+        "expected 94432.78921930968 but got {}",
+        result.cva
+    );
+    // Continuous analytical limit. The discrete grid uses endpoint averages.
+    let analytical = 94432.64166896798;
     let rel_error = (result.cva - analytical).abs() / analytical;
     assert!(
         rel_error < 0.02,
@@ -258,8 +348,8 @@ fn cva_with_flat_hazard_analytical_check() {
 fn cva_profile_lengths_match() {
     let hazard = flat_hazard_curve(0.02);
     let discount = flat_discount_curve(0.03);
-    let times: Vec<f64> = (1..=10).map(|i| i as f64).collect();
-    let profile = uniform_profile(100.0, &times);
+    let times = ANNUAL;
+    let profile = uniform_profile(100.0, times);
 
     let result =
         compute_cva(&profile, &hazard, &discount, 0.40).expect("CVA computation should work");
@@ -273,57 +363,40 @@ fn effective_epe_profile_is_non_decreasing() {
     // Effective EPE profile should be the running maximum of EPE
     let hazard = flat_hazard_curve(0.02);
     let discount = flat_discount_curve(0.03);
-    let times = vec![1.0, 2.0, 3.0, 4.0, 5.0];
     let profile = exposure_fixture(
-        &times,
-        vec![100.0, 200.0, 50.0, 150.0, 80.0],
-        vec![100.0, 200.0, 50.0, 150.0, 80.0],
-        vec![0.0; 5],
+        &ANNUAL[..6],
+        vec![100.0, 100.0, 200.0, 50.0, 150.0, 80.0],
+        vec![100.0, 100.0, 200.0, 50.0, 150.0, 80.0],
+        vec![0.0; 6],
     );
 
     let result =
         compute_cva(&profile, &hazard, &discount, 0.40).expect("CVA computation should work");
 
-    // Profile should be non-decreasing
-    assert_eq!(result.effective_epe_profile.len(), 6);
-    for i in 1..result.effective_epe_profile.len() {
-        assert!(
-            result.effective_epe_profile[i].1 >= result.effective_epe_profile[i - 1].1,
-            "Effective EPE profile must be non-decreasing at index {i}"
-        );
-    }
-
-    // Peak of effective EPE profile should be 200
-    let peak = result
-        .effective_epe_profile
-        .iter()
-        .map(|&(_, v)| v)
-        .fold(0.0_f64, f64::max);
-    assert!(
-        (peak - 200.0).abs() < 1e-12,
-        "Peak effective EPE should be 200.0, got {peak}"
+    // Running maximum over the full grid, scalar over the first year only.
+    assert_eq!(
+        result.effective_epe_profile,
+        [
+            (0.0, 100.0),
+            (1.0, 100.0),
+            (2.0, 200.0),
+            (3.0, 200.0),
+            (4.0, 200.0),
+            (5.0, 200.0)
+        ]
     );
-
-    // Effective EPE scalar is time-weighted average:
-    // integral / min(1, M) where M=5Y
-    // Since we integrate over full 5Y but normalize by 1Y,
-    // the scalar can exceed peak for multi-year portfolios.
-    assert!(
-        result.effective_epe > 0.0,
-        "Time-weighted effective EPE should be positive"
-    );
+    assert_eq!(result.effective_epe, 100.0);
 }
 
 #[test]
 fn max_epe_equals_max_epe_in_deterministic_model() {
     let hazard = flat_hazard_curve(0.02);
     let discount = flat_discount_curve(0.03);
-    let times = vec![1.0, 2.0, 3.0];
     let profile = exposure_fixture(
-        &times,
-        vec![100.0, 300.0, 200.0],
-        vec![100.0, 300.0, 200.0],
-        vec![0.0; 3],
+        &ANNUAL[..4],
+        vec![100.0, 100.0, 300.0, 200.0],
+        vec![100.0, 100.0, 300.0, 200.0],
+        vec![0.0; 4],
     );
 
     let result =
@@ -350,7 +423,7 @@ fn cva_rejects_empty_profile() {
 fn cva_rejects_invalid_recovery_rate() {
     let hazard = flat_hazard_curve(0.02);
     let discount = flat_discount_curve(0.03);
-    let profile = uniform_profile(100.0, &[1.0, 2.0]);
+    let profile = uniform_profile(100.0, &ANNUAL[..3]);
 
     assert!(compute_cva(&profile, &hazard, &discount, -0.1).is_err());
     assert!(compute_cva(&profile, &hazard, &discount, 1.5).is_err());
@@ -359,8 +432,8 @@ fn cva_rejects_invalid_recovery_rate() {
 #[test]
 fn cva_higher_hazard_gives_higher_cva() {
     let discount = flat_discount_curve(0.03);
-    let times: Vec<f64> = (1..=20).map(|i| i as f64 * 0.5).collect();
-    let profile = uniform_profile(1_000_000.0, &times);
+    let times = HALF_YEARLY;
+    let profile = uniform_profile(1_000_000.0, times);
 
     let hazard_low = flat_hazard_curve(0.01);
     let hazard_high = flat_hazard_curve(0.05);
@@ -371,6 +444,16 @@ fn cva_higher_hazard_gives_higher_cva() {
     let cva_high = compute_cva(&profile, &hazard_high, &discount, 0.40)
         .expect("should work")
         .cva;
+    assert!(
+        (cva_low - 49452.61123812879).abs() < 1e-8,
+        "expected 49452.61123812879 but got {}",
+        cva_low
+    );
+    assert!(
+        (cva_high - 206499.057302789).abs() < 1e-8,
+        "expected 206499.057302789 but got {}",
+        cva_high
+    );
 
     assert!(
         cva_high > cva_low,
@@ -382,8 +465,8 @@ fn cva_higher_hazard_gives_higher_cva() {
 fn cva_lower_recovery_gives_higher_cva() {
     let hazard = flat_hazard_curve(0.02);
     let discount = flat_discount_curve(0.03);
-    let times: Vec<f64> = (1..=20).map(|i| i as f64 * 0.5).collect();
-    let profile = uniform_profile(1_000_000.0, &times);
+    let times = HALF_YEARLY;
+    let profile = uniform_profile(1_000_000.0, times);
 
     let cva_high_r = compute_cva(&profile, &hazard, &discount, 0.60)
         .expect("should work")
@@ -391,6 +474,16 @@ fn cva_lower_recovery_gives_higher_cva() {
     let cva_low_r = compute_cva(&profile, &hazard, &discount, 0.20)
         .expect("should work")
         .cva;
+    assert!(
+        (cva_low_r - 125910.97581653879).abs() < 1e-8,
+        "expected 125910.97581653879 but got {}",
+        cva_low_r
+    );
+    assert!(
+        (cva_high_r - 62955.487908269395).abs() < 1e-8,
+        "expected 62955.487908269395 but got {}",
+        cva_high_r
+    );
 
     assert!(
         cva_low_r > cva_high_r,
@@ -403,10 +496,10 @@ fn cva_rejects_mismatched_epe_length() {
     let hazard = flat_hazard_curve(0.02);
     let discount = flat_discount_curve(0.03);
     let profile = exposure_fixture(
-        &[1.0, 2.0, 3.0],
-        vec![100.0, 200.0, 300.0],
-        vec![100.0, 200.0],
-        vec![0.0, 0.0, 0.0],
+        &ANNUAL[..4],
+        vec![100.0, 100.0, 200.0, 300.0],
+        vec![100.0, 100.0, 200.0],
+        vec![0.0; 4],
     );
     assert!(
         compute_cva(&profile, &hazard, &discount, 0.40).is_err(),
@@ -419,10 +512,10 @@ fn cva_rejects_mismatched_ene_length() {
     let hazard = flat_hazard_curve(0.02);
     let discount = flat_discount_curve(0.03);
     let profile = exposure_fixture(
-        &[1.0, 2.0],
-        vec![100.0, 200.0],
-        vec![100.0, 200.0],
-        vec![0.0],
+        &ANNUAL[..3],
+        vec![100.0, 100.0, 200.0],
+        vec![100.0, 100.0, 200.0],
+        vec![0.0; 2],
     );
     assert!(
         compute_cva(&profile, &hazard, &discount, 0.40).is_err(),
@@ -435,8 +528,8 @@ fn effective_epe_short_maturity() {
     // For a portfolio shorter than 1Y, normalization = maturity
     let hazard = flat_hazard_curve(0.02);
     let discount = flat_discount_curve(0.03);
-    let times = vec![0.25, 0.5];
-    let profile = uniform_profile(100.0, &times);
+    let times = &QUARTERLY[..3];
+    let profile = uniform_profile(100.0, times);
 
     let result =
         compute_cva(&profile, &hazard, &discount, 0.40).expect("CVA computation should work");
@@ -452,12 +545,12 @@ fn effective_epe_short_maturity() {
     );
 }
 
-fn uniform_ene_profile(ene_value: f64, times: &[f64]) -> ExposureProfile {
+fn uniform_ene_profile(mtm: f64, ene: f64, grid: &[(Date, f64)]) -> ExposureProfile {
     exposure_fixture(
-        times,
-        times.iter().map(|_| -ene_value).collect(),
-        times.iter().map(|_| 0.0).collect(),
-        times.iter().map(|_| ene_value).collect(),
+        grid,
+        vec![mtm; grid.len()],
+        vec![0.0; grid.len()],
+        vec![ene; grid.len()],
     )
 }
 
@@ -466,8 +559,8 @@ fn dva_zero_ene_gives_zero_dva() {
     // With ENE = 0, DVA = 0 regardless of own credit quality
     let own_hazard = flat_hazard_curve(0.05);
     let discount = flat_discount_curve(0.03);
-    let times: Vec<f64> = (1..=20).map(|i| i as f64 * 0.5).collect();
-    let profile = uniform_profile(1_000_000.0, &times); // EPE only, ENE = 0
+    let times = HALF_YEARLY;
+    let profile = uniform_profile(1_000_000.0, times); // EPE only, ENE = 0
 
     let dva =
         compute_dva(&profile, &own_hazard, &discount, 0.40).expect("DVA computation should work");
@@ -483,8 +576,8 @@ fn dva_full_own_recovery_gives_zero_dva() {
     // With R_own = 1.0, LGD_own = 0 → DVA = 0
     let own_hazard = flat_hazard_curve(0.02);
     let discount = flat_discount_curve(0.03);
-    let times: Vec<f64> = (1..=20).map(|i| i as f64 * 0.5).collect();
-    let profile = uniform_ene_profile(1_000_000.0, &times);
+    let times = HALF_YEARLY;
+    let profile = uniform_ene_profile(-1_000_000.0, 1_000_000.0, times);
 
     let dva = compute_dva(&profile, &own_hazard, &discount, 1.0)
         .expect("DVA computation should work with R_own=1");
@@ -500,11 +593,16 @@ fn dva_positive_for_nonzero_ene_and_own_default_risk() {
     // Non-trivial case: positive ENE, positive own hazard rate
     let own_hazard = flat_hazard_curve(0.02);
     let discount = flat_discount_curve(0.03);
-    let times: Vec<f64> = (1..=20).map(|i| i as f64 * 0.5).collect();
-    let profile = uniform_ene_profile(1_000_000.0, &times);
+    let times = HALF_YEARLY;
+    let profile = uniform_ene_profile(-1_000_000.0, 1_000_000.0, times);
 
     let dva =
         compute_dva(&profile, &own_hazard, &discount, 0.40).expect("DVA computation should work");
+    assert!(
+        (dva - 94433.23186240409).abs() < 1e-8,
+        "expected 94433.23186240409 but got {}",
+        dva
+    );
 
     assert!(
         dva > 0.0,
@@ -520,25 +618,22 @@ fn dva_analytical_check_with_flat_curves() {
     let r = 0.04;
     let recovery_own = 0.30;
     let ene = 500_000.0;
-    let t_max = 10.0;
-
-    let dt: f64 = 0.25;
-    let n_steps = (t_max / dt).round() as usize;
-    let times: Vec<f64> = (1..=n_steps).map(|i| i as f64 * dt).collect();
+    let times = QUARTERLY;
 
     let own_hazard = flat_hazard_curve(lambda_own);
     let discount = flat_discount_curve(r);
-    let profile = uniform_ene_profile(ene, &times);
+    let profile = uniform_ene_profile(-500_000.0, ene, times);
 
     let dva = compute_dva(&profile, &own_hazard, &discount, recovery_own)
         .expect("DVA computation should work");
 
-    // Analytical formula (same structure as CVA but with ENE and own parameters)
-    let lgd_own = 1.0 - recovery_own;
-    let analytical =
-        lgd_own * ene * lambda_own / (lambda_own + r) * (1.0 - (-(lambda_own + r) * t_max).exp());
-
-    // Expect < 2% relative error (midpoint integration with EPE starting from 0)
+    assert!(
+        (dva - 75512.36174698824).abs() < 1e-8,
+        "expected 75512.36174698824 but got {}",
+        dva
+    );
+    // Continuous limit for the same quarterly worksheet.
+    let analytical = 75512.20443128857;
     let rel_error = (dva - analytical).abs() / analytical;
     assert!(
         rel_error < 0.02,
@@ -550,7 +645,7 @@ fn dva_analytical_check_with_flat_curves() {
 fn dva_rejects_invalid_own_recovery_rate() {
     let own_hazard = flat_hazard_curve(0.02);
     let discount = flat_discount_curve(0.03);
-    let profile = uniform_ene_profile(100.0, &[1.0, 2.0]);
+    let profile = uniform_ene_profile(-100.0, 100.0, &ANNUAL[..3]);
 
     assert!(compute_dva(&profile, &own_hazard, &discount, -0.1).is_err());
     assert!(compute_dva(&profile, &own_hazard, &discount, 1.5).is_err());
@@ -559,8 +654,8 @@ fn dva_rejects_invalid_own_recovery_rate() {
 #[test]
 fn fva_zero_funding_spread_gives_zero_fva() {
     let discount = flat_discount_curve(0.03);
-    let times: Vec<f64> = (1..=20).map(|i| i as f64 * 0.5).collect();
-    let profile = uniform_profile(1_000_000.0, &times);
+    let times = HALF_YEARLY;
+    let profile = uniform_profile(1_000_000.0, times);
 
     let fva = compute_fva(&profile, &discount, 0.0, 0.0).expect("FVA computation should work");
 
@@ -574,10 +669,15 @@ fn fva_zero_funding_spread_gives_zero_fva() {
 fn fva_positive_for_positive_exposure_and_spread() {
     // Positive EPE with positive funding spread → positive FVA (cost)
     let discount = flat_discount_curve(0.03);
-    let times: Vec<f64> = (1..=20).map(|i| i as f64 * 0.5).collect();
-    let profile = uniform_profile(1_000_000.0, &times); // EPE only, ENE = 0
+    let times = HALF_YEARLY;
+    let profile = uniform_profile(1_000_000.0, times); // EPE only, ENE = 0
 
     let fva = compute_fva(&profile, &discount, 50.0, 50.0).expect("FVA computation should work");
+    assert!(
+        (fva - 43197.77315973679).abs() < 1e-8,
+        "expected 43197.77315973679 but got {}",
+        fva
+    );
 
     assert!(
         fva > 0.0,
@@ -589,10 +689,15 @@ fn fva_positive_for_positive_exposure_and_spread() {
 fn fva_negative_for_negative_exposure_and_benefit() {
     // Negative exposure (ENE only) with funding benefit → negative FVA (benefit)
     let discount = flat_discount_curve(0.03);
-    let times: Vec<f64> = (1..=20).map(|i| i as f64 * 0.5).collect();
-    let profile = uniform_ene_profile(1_000_000.0, &times); // ENE only, EPE = 0
+    let times = HALF_YEARLY;
+    let profile = uniform_ene_profile(-1_000_000.0, 1_000_000.0, times); // ENE only, EPE = 0
 
     let fva = compute_fva(&profile, &discount, 50.0, 50.0).expect("FVA computation should work");
+    assert!(
+        (fva - -43197.77315973679).abs() < 1e-8,
+        "expected -43197.77315973679 but got {}",
+        fva
+    );
 
     assert!(
         fva < 0.0,
@@ -603,7 +708,7 @@ fn fva_negative_for_negative_exposure_and_benefit() {
 #[test]
 fn standalone_fva_rejects_invalid_funding_spreads() {
     let discount = flat_discount_curve(0.03);
-    let profile = uniform_profile(1_000_000.0, &[1.0, 2.0]);
+    let profile = uniform_profile(1_000_000.0, &ANNUAL[..3]);
     let cases = [
         (-1.0, 0.0, "funding_spread_bp"),
         (f64::NAN, 0.0, "funding_spread_bp"),
@@ -628,23 +733,21 @@ fn fva_analytical_check_with_flat_curves() {
     let r = 0.04;
     let epe = 1_000_000.0;
     let funding_spread_bp = 60.0; // 60 bp
-    let spread = funding_spread_bp / 10_000.0;
-    let t_max = 10.0;
-
-    let dt: f64 = 0.25;
-    let n_steps = (t_max / dt).round() as usize;
-    let times: Vec<f64> = (1..=n_steps).map(|i| i as f64 * dt).collect();
+    let times = QUARTERLY;
 
     let discount = flat_discount_curve(r);
-    let profile = uniform_profile(epe, &times);
+    let profile = uniform_profile(epe, times);
 
     let fva = compute_fva(&profile, &discount, funding_spread_bp, funding_spread_bp)
         .expect("FVA computation should work");
 
     // Analytical: EPE × s × (1 - e^{-rT}) / r
-    let analytical = epe * spread * (1.0 - (-r * t_max).exp()) / r;
-
-    // Allow < 3% error due to midpoint integration with EPE starting from 0
+    assert!(
+        (fva - 49452.405193909726).abs() < 1e-8,
+        "expected 49452.405193909726 but got {}",
+        fva
+    );
+    let analytical = 49451.9930946541;
     let rel_error = (fva - analytical).abs() / analytical;
     assert!(
         rel_error < 0.03,
@@ -657,14 +760,14 @@ fn bilateral_cva_equals_cva_minus_dva() {
     let counterparty_hazard = flat_hazard_curve(0.02);
     let own_hazard = flat_hazard_curve(0.03);
     let discount = flat_discount_curve(0.04);
-    let times: Vec<f64> = (1..=20).map(|i| i as f64 * 0.5).collect();
+    let times = HALF_YEARLY;
 
     // Profile with both EPE and ENE
     let profile = exposure_fixture(
-        &times,
-        times.iter().map(|_| 500_000.0).collect(),
-        times.iter().map(|_| 800_000.0).collect(),
-        times.iter().map(|_| 300_000.0).collect(),
+        times,
+        vec![500_000.0; times.len()],
+        vec![800_000.0; times.len()],
+        vec![300_000.0; times.len()],
     );
 
     let result = compute_bilateral_xva(
@@ -680,12 +783,22 @@ fn bilateral_cva_equals_cva_minus_dva() {
 
     let dva = result.dva.expect("DVA should be computed");
     let total = result.total_xva;
-    let expected_total = result.cva - dva;
     assert!(
-        (total - expected_total).abs() < 1e-10,
-        "total_xva ({total:.6}) should equal cva ({:.6}) - dva ({dva:.6}) = {expected_total:.6}",
+        (result.cva - 63299.10444153108).abs() < 1e-8,
+        "expected 63299.10444153108 but got {}",
         result.cva
     );
+    assert!(
+        (dva - 35605.3753641342).abs() < 1e-8,
+        "expected 35605.3753641342 but got {}",
+        dva
+    );
+    assert!(
+        (total - 27693.729077396893).abs() < 1e-10,
+        "expected 27693.729077396893 but got {}",
+        total
+    );
+    assert!(result.mva.is_none() && result.fva.is_none());
 
     // DVA should be positive (there is ENE and own default risk)
     assert!(dva > 0.0, "DVA should be positive, got {dva}");
@@ -703,13 +816,13 @@ fn bilateral_xva_with_fva() {
     let counterparty_hazard = flat_hazard_curve(0.02);
     let own_hazard = flat_hazard_curve(0.03);
     let discount = flat_discount_curve(0.04);
-    let times: Vec<f64> = (1..=20).map(|i| i as f64 * 0.5).collect();
+    let times = HALF_YEARLY;
 
     let profile = exposure_fixture(
-        &times,
-        times.iter().map(|_| 500_000.0).collect(),
-        times.iter().map(|_| 800_000.0).collect(),
-        times.iter().map(|_| 300_000.0).collect(),
+        times,
+        vec![500_000.0; times.len()],
+        vec![800_000.0; times.len()],
+        vec![300_000.0; times.len()],
     );
 
     let funding = FundingConfig {
@@ -732,10 +845,25 @@ fn bilateral_xva_with_fva() {
     let dva = result.dva.expect("DVA should be computed");
     let fva = result.fva.expect("FVA should be computed");
     let total = result.total_xva;
-    let expected_total = result.cva - dva + fva;
     assert!(
-        (total - expected_total).abs() < 1e-10,
-        "total_xva ({total:.6}) should equal cva - dva + fva = {expected_total:.6}"
+        (result.cva - 63299.10444153108).abs() < 1e-8,
+        "expected 63299.10444153108 but got {}",
+        result.cva
+    );
+    assert!(
+        (dva - 35605.3753641342).abs() < 1e-8,
+        "expected 35605.3753641342 but got {}",
+        dva
+    );
+    assert!(
+        (fva - 20440.506145092266).abs() < 1e-8,
+        "expected 20440.506145092266 but got {}",
+        fva
+    );
+    assert!(
+        (total - 48134.23522248916).abs() < 1e-10,
+        "expected 48134.23522248916 but got {}",
+        total
     );
 
     // No IM profile supplied, so MVA is not computed.
@@ -749,16 +877,28 @@ fn bilateral_xva_with_fva() {
 }
 
 #[test]
-fn xva_rows_sum_and_replay_to_the_reported_legs() {
+fn xva_rows_and_totals_match_independent_act360_worksheet() {
     let counterparty_hazard = flat_hazard_curve(0.02);
     let own_hazard = flat_hazard_curve(0.03);
     let discount = flat_discount_curve(0.04);
-    let times: Vec<f64> = (1..=20).map(|i| i as f64 * 0.5).collect();
+    let times = HALF_YEARLY;
     let profile = exposure_fixture(
-        &times,
-        times.iter().map(|t| 500_000.0 - 20_000.0 * t).collect(),
-        times.iter().map(|t| 800_000.0 - 30_000.0 * t).collect(),
-        times.iter().map(|t| 300_000.0 + 10_000.0 * t).collect(),
+        times,
+        vec![
+            490000.0, 490000.0, 480000.0, 470000.0, 460000.0, 450000.0, 440000.0, 430000.0,
+            420000.0, 410000.0, 400000.0, 390000.0, 380000.0, 370000.0, 360000.0, 350000.0,
+            340000.0, 330000.0, 320000.0, 310000.0, 300000.0,
+        ],
+        vec![
+            785000.0, 785000.0, 770000.0, 755000.0, 740000.0, 725000.0, 710000.0, 695000.0,
+            680000.0, 665000.0, 650000.0, 635000.0, 620000.0, 605000.0, 590000.0, 575000.0,
+            560000.0, 545000.0, 530000.0, 515000.0, 500000.0,
+        ],
+        vec![
+            305000.0, 305000.0, 310000.0, 315000.0, 320000.0, 325000.0, 330000.0, 335000.0,
+            340000.0, 345000.0, 350000.0, 355000.0, 360000.0, 365000.0, 370000.0, 375000.0,
+            380000.0, 385000.0, 390000.0, 395000.0, 400000.0,
+        ],
     );
     let funding = FundingConfig {
         funding_spread_bp: 50.0,
@@ -772,8 +912,6 @@ fn xva_rows_sum_and_replay_to_the_reported_legs() {
     assert_eq!(unilateral.cva_rows.len(), profile.times.len());
     assert!(unilateral.dva_rows.is_none() && unilateral.fva_rows.is_none());
     assert!(unilateral.cva_rows.iter().all(|r| r.survival_weight == 1.0));
-    let sum: f64 = unilateral.cva_rows.iter().map(|r| r.contribution).sum();
-    assert!((sum - unilateral.cva).abs() <= 1.0e-12 * unilateral.cva);
 
     let result = compute_bilateral_xva(
         &profile,
@@ -786,68 +924,88 @@ fn xva_rows_sum_and_replay_to_the_reported_legs() {
     )
     .expect("bilateral XVA should compute");
 
-    let credit_legs = [
-        (&result.cva_rows, result.cva, &counterparty_hazard, 0.60),
-        (
-            result.dva_rows.as_ref().expect("DVA rows"),
-            result.dva.expect("DVA"),
-            &own_hazard,
-            0.65,
-        ),
-    ];
-    for (rows, reported, hazard, lgd) in credit_legs {
-        assert_eq!(rows.len(), profile.times.len());
-        let mut total = 0.0;
-        let mut prev_survival = 1.0;
-        for (row, t) in rows.iter().zip(&profile.times) {
-            assert_eq!(row.time, *t);
-            assert_eq!(
-                row.discount_factor,
-                discount.df(*t).expect("discount factor")
-            );
-            assert_eq!(row.survival_probability, hazard.sp(*t).expect("survival"));
-            assert_eq!(
-                row.marginal_default_probability,
-                (prev_survival - row.survival_probability).max(0.0)
-            );
-            assert!((row.loss_given_default - lgd).abs() < 1e-15);
-            if *t == 0.0 {
-                assert_eq!(row.survival_weight, 1.0);
-                assert_eq!(row.contribution, 0.0);
-            } else {
-                assert!(row.survival_weight < 1.0);
-            }
-            assert_eq!(
-                row.contribution,
-                row.loss_given_default
-                    * row.exposure_mid
-                    * row.marginal_default_probability
-                    * row.discount_factor_mid
-                    * row.survival_weight
-            );
-            total += row.contribution;
-            prev_survival = row.survival_probability;
-        }
-        assert!((total - reported).abs() <= 1.0e-12 * reported.abs());
+    // The 45-digit reference uses continuous survival and discount factors
+    // tabulated on the ACT/360 grid. Endpoint averages weight each credit
+    // probability increment and funding interval. See tests/fixtures/xva.md.
+    use crate::xva::types::{CreditXvaRow, FundingXvaRow};
+    #[derive(serde::Deserialize)]
+    struct Rows {
+        unilateral: Vec<CreditXvaRow>,
+        cva: Vec<CreditXvaRow>,
+        dva: Vec<CreditXvaRow>,
+        fva: Vec<FundingXvaRow>,
     }
-
-    let fva_rows = result.fva_rows.as_ref().expect("FVA rows");
-    assert_eq!(fva_rows.len(), profile.times.len());
-    let mut total = 0.0;
-    for row in fva_rows {
-        assert_eq!(row.funding_spread, 0.005);
-        assert_eq!(row.funding_benefit_spread, 0.003);
-        assert_eq!(
-            row.contribution,
-            (row.epe_mid * row.funding_spread - row.ene_mid * row.funding_benefit_spread)
-                * row.discount_factor_mid
-                * row.dt
-                * row.joint_survival_mid
+    let reference: Rows =
+        serde_json::from_str(include_str!("../../../tests/fixtures/xva_rows.json"))
+            .expect("XVA worksheet");
+    fn near(actual: f64, expected: f64) {
+        assert!(
+            (actual - expected).abs() <= 1e-12 * expected.abs().max(1.0),
+            "{actual} vs {expected}"
         );
-        total += row.contribution;
     }
-    let fva = result.fva.expect("FVA");
-    assert!((total - fva).abs() <= 1.0e-12 * fva.abs());
+    for (rows, targets) in [
+        (&unilateral.cva_rows, &reference.unilateral),
+        (&result.cva_rows, &reference.cva),
+        (result.dva_rows.as_ref().expect("DVA rows"), &reference.dva),
+    ] {
+        assert_eq!(rows.len(), 21);
+        assert_eq!(targets.len(), 21);
+        for (row, expected) in rows.iter().zip(targets) {
+            assert_eq!(row.time, expected.time);
+            near(row.discount_factor, expected.discount_factor);
+            near(row.survival_probability, expected.survival_probability);
+            near(
+                row.marginal_default_probability,
+                expected.marginal_default_probability,
+            );
+            near(row.exposure_mid, expected.exposure_mid);
+            near(row.discount_factor_mid, expected.discount_factor_mid);
+            near(row.survival_weight, expected.survival_weight);
+            near(row.loss_given_default, expected.loss_given_default);
+            near(row.contribution, expected.contribution);
+        }
+    }
+    let rows = result.fva_rows.as_ref().expect("FVA rows");
+    assert_eq!(rows.len(), 21);
+    assert_eq!(reference.fva.len(), 21);
+    for (row, expected) in rows.iter().zip(&reference.fva) {
+        assert_eq!(row.time, expected.time);
+        near(row.dt, expected.dt);
+        near(row.discount_factor, expected.discount_factor);
+        near(row.epe_mid, expected.epe_mid);
+        near(row.ene_mid, expected.ene_mid);
+        near(row.discount_factor_mid, expected.discount_factor_mid);
+        near(row.joint_survival_mid, expected.joint_survival_mid);
+        near(row.funding_spread, expected.funding_spread);
+        near(row.funding_benefit_spread, expected.funding_benefit_spread);
+        near(row.contribution, expected.contribution);
+    }
+    assert!(
+        (unilateral.cva - 59953.283618112175).abs() < 1e-8,
+        "expected 59953.283618112175 but got {}",
+        unilateral.cva
+    );
+    assert!(
+        (result.cva - 53138.77711041981).abs() < 1e-8,
+        "expected 53138.77711041981 but got {}",
+        result.cva
+    );
+    assert!(
+        (result.dva.expect("DVA") - 44075.94328864691).abs() < 1e-8,
+        "expected 44075.94328864691 but got {}",
+        result.dva.expect("DVA")
+    );
+    assert!(
+        (result.fva.expect("FVA") - 15360.30014490997).abs() < 1e-8,
+        "expected 15360.30014490997 but got {}",
+        result.fva.expect("FVA")
+    );
+    assert!(
+        (result.total_xva - 24423.13396668287).abs() < 1e-8,
+        "expected 24423.13396668287 but got {}",
+        result.total_xva
+    );
 
     let json = serde_json::to_string(&result).expect("serialize");
     let back: XvaResult = serde_json::from_str(&json).expect("deserialize");
@@ -862,7 +1020,7 @@ fn xva_rows_sum_and_replay_to_the_reported_legs() {
     );
 }
 
-fn external_im_profile(times: &[f64], values: &[f64]) -> ImProfile {
+fn external_im_profile(grid: &[(Date, f64)], values: &[f64]) -> ImProfile {
     let as_of = time::macros::date!(2025 - 01 - 01);
     ImProfile {
         as_of,
@@ -871,16 +1029,8 @@ fn external_im_profile(times: &[f64], values: &[f64]) -> ImProfile {
             source_id: "synthetic-im-profile".into(),
             netting_set: crate::types::NettingSetId::bilateral("test-dealer", "test-agreement"),
         },
-        dates: std::iter::once(as_of)
-            .chain(
-                times
-                    .iter()
-                    .map(|time| as_of + time::Duration::days((360.0 * time).round() as i64)),
-            )
-            .collect(),
-        im_values: std::iter::once(values[0])
-            .chain(values.iter().copied())
-            .collect(),
+        dates: grid.iter().map(|(d, _)| *d).collect(),
+        im_values: values.to_vec(),
     }
 }
 
@@ -889,10 +1039,10 @@ fn bilateral_xva_includes_mva_in_total() {
     let counterparty_hazard = flat_hazard_curve(0.02);
     let own_hazard = flat_hazard_curve(0.03);
     let discount = flat_discount_curve(0.04);
-    let times: Vec<f64> = (1..=20).map(|i| i as f64 * 0.5).collect();
-    let profile = uniform_profile(1_000_000.0, &times);
+    let times = HALF_YEARLY;
+    let profile = uniform_profile(1_000_000.0, times);
 
-    let im_profile = external_im_profile(&times, &vec![2_000_000.0; times.len()]);
+    let im_profile = external_im_profile(times, &[2_000_000.0; 21]);
     let funding = FundingConfig {
         funding_spread_bp: 50.0,
         funding_benefit_bp: Some(30.0),
@@ -922,10 +1072,26 @@ fn bilateral_xva_includes_mva_in_total() {
         mva > 0.0,
         "MVA should be a positive funding cost, got {mva}"
     );
-    let expected_total = result.cva - dva + fva + mva;
     assert!(
-        (total - expected_total).abs() < 1e-10,
-        "total_xva ({total:.6}) should equal cva - dva + fva + mva = {expected_total:.6}"
+        (result.cva - 79123.88055191386).abs() < 1e-8,
+        "expected 79123.88055191386 but got {}",
+        result.cva
+    );
+    assert!((dva - 0.0).abs() < 1e-8, "expected 0.0 but got {}", dva);
+    assert!(
+        (fva - 32968.55829853591).abs() < 1e-8,
+        "expected 32968.55829853591 but got {}",
+        fva
+    );
+    assert!(
+        (mva - 65037.39094052983).abs() < 1e-8,
+        "expected 65037.39094052983 but got {}",
+        mva
+    );
+    assert!(
+        (total - 177129.8297909796).abs() < 1e-10,
+        "expected 177129.8297909796 but got {}",
+        total
     );
 }
 
@@ -937,10 +1103,10 @@ fn bilateral_xva_mva_uses_joint_survival() {
     let counterparty_hazard = flat_hazard_curve(0.05);
     let own_hazard = flat_hazard_curve(0.03);
     let discount = flat_discount_curve(0.02);
-    let times: Vec<f64> = (1..=10).map(|i| i as f64).collect();
-    let profile = uniform_profile(1_000_000.0, &times);
+    let times = ANNUAL;
+    let profile = uniform_profile(1_000_000.0, times);
 
-    let im_profile = external_im_profile(&times, &vec![5_000_000.0; times.len()]);
+    let im_profile = external_im_profile(times, &[5_000_000.0; 11]);
     let funding = FundingConfig {
         funding_spread_bp: 80.0,
         funding_benefit_bp: None,
@@ -969,6 +1135,16 @@ fn bilateral_xva_mva_uses_joint_survival() {
     )
     .expect("standalone MVA")
     .mva;
+    assert!(
+        (bilateral_mva - 249463.50927129836).abs() < 1e-8,
+        "expected 249463.50927129836 but got {}",
+        bilateral_mva
+    );
+    assert!(
+        (standalone_mva - 310497.1118606155).abs() < 1e-8,
+        "expected 310497.1118606155 but got {}",
+        standalone_mva
+    );
 
     assert!(
         bilateral_mva < standalone_mva,
@@ -983,9 +1159,9 @@ fn bilateral_xva_uses_the_elected_margin_spread() {
     let counterparty_hazard = flat_hazard_curve(0.02);
     let own_hazard = flat_hazard_curve(0.03);
     let discount = flat_discount_curve(0.02);
-    let times: Vec<f64> = (1..=8).map(|i| i as f64 * 0.5).collect();
-    let profile = uniform_profile(500_000.0, &times);
-    let im_profile = external_im_profile(&times, &vec![1_000_000.0; times.len()]);
+    let times = &HALF_YEARLY[..9];
+    let profile = uniform_profile(500_000.0, times);
+    let im_profile = external_im_profile(times, &[1_000_000.0; 9]);
 
     let mva_of = |spread_bp: f64| {
         let funding = FundingConfig {
@@ -1010,8 +1186,16 @@ fn bilateral_xva_uses_the_elected_margin_spread() {
 
     let full = mva_of(40.0);
     let half = mva_of(20.0);
-    assert!(full > 0.0);
-    assert!((half - 0.5 * full).abs() < 1e-9);
+    assert!(
+        (full - 13764.534916832012).abs() < 1e-9,
+        "expected 13764.534916832012 but got {}",
+        full
+    );
+    assert!(
+        (half - 6882.267458416006).abs() < 1e-9,
+        "expected 6882.267458416006 but got {}",
+        half
+    );
 }
 
 #[test]
@@ -1019,13 +1203,16 @@ fn bilateral_xva_rejects_invalid_im_profile() {
     let counterparty_hazard = flat_hazard_curve(0.02);
     let own_hazard = flat_hazard_curve(0.03);
     let discount = flat_discount_curve(0.02);
-    let times: Vec<f64> = (1..=4).map(|i| i as f64).collect();
-    let profile = uniform_profile(500_000.0, &times);
+    let times = &ANNUAL[..5];
+    let profile = uniform_profile(500_000.0, times);
 
     let funding = FundingConfig {
         funding_spread_bp: 40.0,
         funding_benefit_bp: None,
-        im_profile: Some(external_im_profile(&[1.0, 2.0], &[-1.0, 2.0])),
+        im_profile: Some(external_im_profile(
+            &ANNUAL[..5],
+            &[1.0, -1.0, 2.0, 2.0, 2.0],
+        )),
         margin_funding_spread: Some(MarginFundingSpread::Flat { spread_bp: 40.0 }),
     };
 
@@ -1049,7 +1236,7 @@ fn bilateral_xva_rejects_invalid_direct_funding_config() {
     let counterparty_hazard = flat_hazard_curve(0.02);
     let own_hazard = flat_hazard_curve(0.03);
     let discount = flat_discount_curve(0.02);
-    let profile = uniform_profile(500_000.0, &[1.0, 2.0]);
+    let profile = uniform_profile(500_000.0, &ANNUAL[..3]);
     let funding = FundingConfig {
         funding_spread_bp: -1.0,
         ..Default::default()
@@ -1075,10 +1262,10 @@ fn bilateral_xva_rejects_im_horizon_mismatch() {
     let counterparty_hazard = flat_hazard_curve(0.02);
     let own_hazard = flat_hazard_curve(0.03);
     let discount = flat_discount_curve(0.02);
-    let profile = uniform_profile(500_000.0, &[1.0, 2.0]);
+    let profile = uniform_profile(500_000.0, &ANNUAL[..3]);
     let funding = FundingConfig {
         funding_spread_bp: 40.0,
-        im_profile: Some(external_im_profile(&[1.0, 3.0], &[100_000.0, 0.0])),
+        im_profile: Some(external_im_profile(IM_YEARS, &[100_000.0, 100_000.0, 0.0])),
         margin_funding_spread: Some(MarginFundingSpread::Flat { spread_bp: 40.0 }),
         ..Default::default()
     };
@@ -1103,7 +1290,7 @@ fn bilateral_dva_uses_exposed_ene_with_or_without_im_funding() {
     let counterparty_hazard = flat_hazard_curve(0.02);
     let own_hazard = flat_hazard_curve(0.03);
     let discount = flat_discount_curve(0.02);
-    let profile = uniform_ene_profile(1_000_000.0, &[1.0, 2.0, 3.0]);
+    let profile = uniform_ene_profile(-1_000_000.0, 1_000_000.0, &ANNUAL[..4]);
 
     let without_im = compute_bilateral_xva(
         &profile,
@@ -1120,7 +1307,10 @@ fn bilateral_dva_uses_exposed_ene_with_or_without_im_funding() {
 
     let funding = FundingConfig {
         funding_spread_bp: 40.0,
-        im_profile: Some(external_im_profile(&[1.0, 3.0], &[250_000.0, 750_000.0])),
+        im_profile: Some(external_im_profile(
+            IM_YEARS,
+            &[250_000.0, 250_000.0, 750_000.0],
+        )),
         margin_funding_spread: Some(MarginFundingSpread::Flat { spread_bp: 40.0 }),
         ..Default::default()
     };
@@ -1137,7 +1327,17 @@ fn bilateral_dva_uses_exposed_ene_with_or_without_im_funding() {
     .dva
     .expect("DVA");
 
-    assert!(without_im > 0.0);
+    assert!(
+        (without_im - 48703.661471251035).abs() < 1e-8,
+        "expected 48703.661471251035 but got {}",
+        without_im
+    );
+    assert!(
+        (with_im - 48703.661471251035).abs() < 1e-8,
+        "expected 48703.661471251035 but got {}",
+        with_im
+    );
+
     assert_eq!(with_im, without_im);
 }
 
@@ -1146,7 +1346,7 @@ fn bilateral_dva_with_surviving_counterparty_matches_unilateral() {
     let no_counterparty_default = flat_hazard_curve(0.0);
     let own_hazard = flat_hazard_curve(0.03);
     let discount = flat_discount_curve(0.02);
-    let profile = uniform_ene_profile(1_000_000.0, &[1.0, 2.0, 3.0]);
+    let profile = uniform_ene_profile(-1_000_000.0, 1_000_000.0, &ANNUAL[..4]);
 
     let unilateral =
         compute_dva(&profile, &own_hazard, &discount, 0.40).expect("unilateral DVA should compute");
@@ -1165,10 +1365,7 @@ fn bilateral_dva_with_surviving_counterparty_matches_unilateral() {
 
     let funding = FundingConfig {
         funding_spread_bp: 0.0,
-        im_profile: Some(external_im_profile(
-            &[1.0, 3.0],
-            &[1_000_000.0, 1_000_000.0],
-        )),
+        im_profile: Some(external_im_profile(IM_YEARS, &[1_000_000.0; 3])),
         margin_funding_spread: Some(MarginFundingSpread::Flat { spread_bp: 0.0 }),
         ..Default::default()
     };
@@ -1184,6 +1381,11 @@ fn bilateral_dva_with_surviving_counterparty_matches_unilateral() {
     .expect("bilateral XVA with IM")
     .dva
     .expect("DVA");
+    assert!(
+        (unilateral - 50144.29279472939).abs() < 1e-8,
+        "expected 50144.29279472939 but got {}",
+        unilateral
+    );
 
     assert_eq!(no_im_bilateral, unilateral);
     assert_eq!(funded_bilateral, unilateral);
@@ -1232,9 +1434,9 @@ fn bilateral_xva_symmetric_funding() {
     let counterparty_hazard = flat_hazard_curve(0.02);
     let own_hazard = flat_hazard_curve(0.03);
     let discount = flat_discount_curve(0.04);
-    let times: Vec<f64> = (1..=20).map(|i| i as f64 * 0.5).collect();
+    let times = HALF_YEARLY;
 
-    let profile = uniform_profile(1_000_000.0, &times);
+    let profile = uniform_profile(1_000_000.0, times);
 
     let funding_symmetric = FundingConfig {
         funding_spread_bp: 50.0,
@@ -1273,6 +1475,16 @@ fn bilateral_xva_symmetric_funding() {
     let fva_sym = result_sym.fva.expect("FVA should be computed");
     let fva_exp = result_exp.fva.expect("FVA should be computed");
     assert!(
+        (fva_sym - 32968.55829853591).abs() < 1e-8,
+        "expected 32968.55829853591 but got {}",
+        fva_sym
+    );
+    assert!(
+        (fva_exp - 32968.55829853591).abs() < 1e-8,
+        "expected 32968.55829853591 but got {}",
+        fva_exp
+    );
+    assert!(
         (fva_sym - fva_exp).abs() < 1e-12,
         "Symmetric FVA ({fva_sym}) should equal explicit ({fva_exp})"
     );
@@ -1283,13 +1495,13 @@ fn bilateral_xva_applies_first_to_default_weighting() {
     let counterparty_hazard = flat_hazard_curve(0.08);
     let own_hazard = flat_hazard_curve(0.12);
     let discount = flat_discount_curve(0.03);
-    let times: Vec<f64> = (1..=20).map(|i| i as f64 * 0.5).collect();
+    let times = HALF_YEARLY;
 
     let profile = exposure_fixture(
-        &times,
-        times.iter().map(|_| 250_000.0).collect(),
-        times.iter().map(|_| 800_000.0).collect(),
-        times.iter().map(|_| 500_000.0).collect(),
+        times,
+        vec![250_000.0; times.len()],
+        vec![800_000.0; times.len()],
+        vec![500_000.0; times.len()],
     );
 
     let funding = FundingConfig {
@@ -1319,6 +1531,36 @@ fn bilateral_xva_applies_first_to_default_weighting() {
 
     let bilateral_dva = bilateral.dva.expect("DVA should be populated");
     let bilateral_fva = bilateral.fva.expect("FVA should be populated");
+    assert!(
+        (bilateral.cva - 150216.71387050967).abs() < 1e-8,
+        "expected 150216.71387050967 but got {}",
+        bilateral.cva
+    );
+    assert!(
+        (bilateral_dva - 152538.43254467085).abs() < 1e-8,
+        "expected 152538.43254467085 but got {}",
+        bilateral_dva
+    );
+    assert!(
+        (unilateral_cva - 232881.3626878831).abs() < 1e-8,
+        "expected 232881.3626878831 but got {}",
+        unilateral_cva
+    );
+    assert!(
+        (unilateral_dva - 201974.7982162172).abs() < 1e-8,
+        "expected 201974.7982162172 but got {}",
+        unilateral_dva
+    );
+    assert!(
+        (standalone_fva - 24190.752969452602).abs() < 1e-8,
+        "expected 24190.752969452602 but got {}",
+        standalone_fva
+    );
+    assert!(
+        (bilateral_fva - 10954.762454388148).abs() < 1e-8,
+        "expected 10954.762454388148 but got {}",
+        bilateral_fva
+    );
 
     assert!(
         bilateral.cva < unilateral_cva,
@@ -1345,14 +1587,19 @@ fn xva_result_serde_roundtrip_with_optional_fields() {
     // Ensure optional legs and the required total survive round-tripping.
     let hazard = flat_hazard_curve(0.02);
     let discount = flat_discount_curve(0.03);
-    let times: Vec<f64> = (1..=20).map(|i| i as f64 * 0.5).collect();
-    let profile = uniform_profile(1_000_000.0, &times);
+    let times = HALF_YEARLY;
+    let profile = uniform_profile(1_000_000.0, times);
 
     let result =
         compute_cva(&profile, &hazard, &discount, 0.40).expect("CVA computation should work");
 
     let json = serde_json::to_string(&result).expect("Should serialize");
     let deserialized: XvaResult = serde_json::from_str(&json).expect("Should deserialize");
+    assert!(
+        (result.cva - 94433.23186240409).abs() < 1e-8,
+        "expected 94433.23186240409 but got {}",
+        result.cva
+    );
 
     assert!(
         (deserialized.cva - result.cva).abs() < 1e-12,
@@ -1405,18 +1652,16 @@ fn unilateral_legs_match_closed_forms_on_the_host_fixture() {
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .expect("discount curve");
-    let default_prob = 1.0 - (-0.04_f64).exp();
 
     let cva = compute_cva(&profile, &hazard, &discount, 0.40).expect("cva");
-    assert!(
-        (cva.cva - 0.6 * 1e6 * default_prob).abs() < 1e-6,
-        "{}",
-        cva.cva
-    );
     assert!((cva.cva - 23_526.336_508_606).abs() < 1e-6);
 
     let dva = compute_dva(&profile, &hazard, &discount, 0.40).expect("dva");
-    assert!((dva - 0.6 * 5e5 * default_prob).abs() < 1e-6, "{dva}");
+    assert!(
+        (dva - 11763.168254303047).abs() < 1e-6,
+        "expected 11763.168254303047 but got {}",
+        dva
+    );
 
     let fva = compute_fva(&profile, &discount, 50.0, 25.0).expect("fva");
     assert!((fva - 7_500.0).abs() < 1e-6, "{fva}");

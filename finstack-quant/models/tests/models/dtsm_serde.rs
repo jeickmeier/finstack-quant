@@ -6,24 +6,40 @@ use finstack_quant_models::rates::dtsm::{
 };
 use nalgebra::{DMatrix, DVector};
 
+// The original 30 dates of synthetic Diebold–Li quotes were evaluated
+// offline with Decimal(60) at lambda 0.7308 and tenors 1, 5, 10 and 20y.
+fn panel_rows(count: usize) -> YieldPanel {
+    let mut yields: Vec<Vec<f64>> =
+        serde_json::from_str(include_str!("../fixtures/dtsm_serde_yields.json")).unwrap();
+    assert_eq!(yields.len(), 30);
+    yields.truncate(count);
+    YieldPanel::from_rows(vec![1.0, 5.0, 10.0, 20.0], yields, None).unwrap()
+}
+
 fn panel() -> YieldPanel {
-    let tenors = vec![1.0, 5.0, 10.0, 20.0];
-    let yields = (0..30)
-        .map(|t| {
-            let x = t as f64;
-            nelson_siegel_yields(
-                0.7308,
-                [
-                    0.02 + 0.001 * (0.3 * x).sin(),
-                    -0.01 + 0.002 * (0.7 * x).cos(),
-                    0.005 + 0.003 * (1.1 * x).sin(),
-                ],
-                &tenors,
-            )
-            .unwrap()
-        })
-        .collect();
-    YieldPanel::from_rows(tenors, yields, None).unwrap()
+    panel_rows(30)
+}
+
+fn assert_rates(observed: &[f64], expected: &[f64]) {
+    assert_eq!(observed.len(), expected.len());
+    for (&value, &reference) in observed.iter().zip(expected) {
+        assert!((value - reference).abs() < 1e-12, "{value} vs {reference}");
+    }
+}
+
+#[test]
+fn static_curve_matches_first_observation() {
+    let yields =
+        nelson_siegel_yields(0.7308, [0.02, -0.008, 0.005], &[1.0, 5.0, 10.0, 20.0]).unwrap();
+    assert_rates(
+        &yields,
+        &[
+            0.015463989538091952,
+            0.019070799077954878,
+            0.019586415293778255,
+            0.01979474333103684,
+        ],
+    );
 }
 
 fn assert_strict_inbound<T>(value: &T)
@@ -64,6 +80,54 @@ fn validated_dtsm_states_round_trip_without_changing_forecasts_or_scenarios() {
     let forecast = model.forecast(2).unwrap();
     let pca = YieldPca::fit(&panel).unwrap();
     let view = pca.truncated(2).unwrap();
+    // Independent NumPy least squares on the four-tenor observations,
+    // then a two-period VAR forecast with 25 residual degrees of freedom.
+    // The shock uses the leading eigenpair of the sample covariance of
+    // first differences. 1e-12 allows binary64 decomposition roundoff.
+    assert_rates(
+        &forecast.factors,
+        &[
+            0.020695139660070038,
+            -0.009744672319695438,
+            0.0052446265143809585,
+        ],
+    );
+    assert_rates(
+        &forecast.yields,
+        &[
+            0.014977107068614885,
+            0.019359711758085277,
+            0.020076267789235432,
+            0.020387252535619578,
+        ],
+    );
+    assert_rates(
+        &forecast.lower_95,
+        &[
+            0.012942661907931918,
+            0.017975966254918863,
+            0.01917003038415905,
+            0.0197051042149273,
+        ],
+    );
+    assert_rates(
+        &forecast.upper_95,
+        &[
+            0.01701155222929785,
+            0.02074345726125169,
+            0.020982505194311815,
+            0.021069400856311857,
+        ],
+    );
+    assert_rates(
+        &pca.scenario(&[1.0]).unwrap(),
+        &[
+            0.0008536287949742323,
+            0.0006051451709485512,
+            0.0003553204216183747,
+            0.00020327979391005416,
+        ],
+    );
     assert_strict_inbound(&panel);
     assert_strict_inbound(model.factors().unwrap());
     assert_strict_inbound(&model);
@@ -127,8 +191,7 @@ fn diebold_li_deserialization_rejects_incomplete_or_misaligned_fitted_state() {
     invalid["tenors"] = serde_json::json!([1.0]);
     assert!(serde_json::from_value::<DieboldLi>(invalid).is_err());
     for rows in [5, 6] {
-        let mut panel = panel();
-        panel.yields = panel.yields.rows(0, rows).into_owned();
+        let panel = panel_rows(rows);
         let extracted = DieboldLi::new(None)
             .unwrap()
             .extract_factors(&panel)
@@ -175,8 +238,7 @@ fn pca_restore_derives_diagnostics_and_checks_the_decomposition() {
 #[test]
 fn undefined_fit_scores_round_trip_as_explicit_nulls() {
     let row = vec![0.01, 0.02, 0.02, 0.01];
-    let mut changed = row.clone();
-    changed[1] += 1e-16;
+    let changed = vec![0.01, 0.0200000000000001, 0.02, 0.01];
     let yields = YieldPanel::from_rows(vec![1.0, 2.0, 4.0, 8.0], vec![row, changed], None).unwrap();
     let model = DieboldLi::new(Some(std::f64::consts::LN_2))
         .unwrap()
@@ -232,12 +294,12 @@ fn pca_orients_joint_scores_and_loadings_by_the_largest_tenor() {
     }
     // The opposite orientation reconstructs the same data but reverses a shock.
     let mut saved = serde_json::to_value(&fit).unwrap();
-    for (field, count) in [("loadings", 2), ("scores", 3)] {
-        for index in 0..count {
-            let entry = &mut saved[field][0][index];
-            *entry = serde_json::json!(-entry.as_f64().unwrap());
-        }
-    }
+    // Explicit opposite principal axis and scores for the three rows.
+    saved["loadings"][0][0] = serde_json::json!(0.4472135954999579);
+    saved["loadings"][0][1] = serde_json::json!(-0.8944271909999159);
+    saved["scores"][0][0] = serde_json::json!(0.00223606797749979);
+    saved["scores"][0][1] = serde_json::json!(-0.00223606797749979);
+    saved["scores"][0][2] = serde_json::json!(0.0);
     assert!(serde_json::from_value::<YieldPca>(saved).is_err());
 }
 
@@ -247,7 +309,7 @@ fn pca_centered_rank_bounds_omitted_mass_and_score_directions() {
         .unwrap();
     assert_eq!(fit.components_for_threshold(1.0).unwrap(), 1);
     let mut view = fit.truncated(1).unwrap();
-    view.total_variance *= 2.0;
+    view.total_variance = 0.00012325; // double the sample variance of the two rows
     view.explained_variance_ratio[0] = 0.5;
     view.cumulative_variance[0] = 0.5;
     assert!(serde_json::from_value::<YieldPcaView>(serde_json::to_value(view).unwrap()).is_err());

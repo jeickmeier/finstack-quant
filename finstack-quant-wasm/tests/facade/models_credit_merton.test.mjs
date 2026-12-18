@@ -74,7 +74,13 @@ test('the JSON-string Merton surface is gone: MertonModel is a typed handle', ()
 });
 
 test('physical-measure default probability sits below the risk-neutral one', () => {
+  // Independent Gaussian terminal law. One-year log leverage on 100/80,
+  // 25% asset volatility, continuous drift 5% or 12%, zero payout.
   const riskNeutralDd = model.distanceToDefault(1.0);
+  assert.ok(Math.abs(riskNeutralDd - 0.967574205256839) < 1e-12);
+  assert.ok(Math.abs(model.defaultProbability(1.0) - 0.16662853244597006) < 1e-12);
+  assert.ok(Math.abs(model.distanceToDefaultWithDrift(0.12, 1.0) - 1.247574205256839) < 1e-12);
+  assert.ok(Math.abs(model.defaultProbabilityWithDrift(0.12, 1.0) - 0.10609351484881084) < 1e-12);
   assert.ok(Math.abs(model.distanceToDefaultWithDrift(0.05, 1.0) - riskNeutralDd) < 1e-12);
   assert.ok(model.distanceToDefaultWithDrift(0.12, 1.0) > riskNeutralDd);
   assert.ok(model.defaultProbabilityWithDrift(0.12, 1.0) < model.defaultProbability(1.0));
@@ -89,12 +95,17 @@ test('the three spread conventions are ordered as their assumptions imply', () =
   const zeroCoupon = model.impliedSpread(5.0, 0.4);
   const endogenous = model.debtSpread(5.0);
   const parSpread = model.cdsParSpread(5.0, 0.4);
+  // Terminal loss with 40% recovery, QuantLib equity complement and
+  // O'Kane quarterly ACT/360 premiums with midpoint default and half accrual.
+  assert.ok(Math.abs(zeroCoupon - 0.03756480008763062) < 1e-12);
+  assert.ok(Math.abs(endogenous - 0.01593333462937546) < 1e-12);
+  assert.ok(Math.abs(parSpread - 0.04600256428865312) < 1e-12);
   assert.ok(endogenous > 0 && endogenous < zeroCoupon);
   assert.ok(parSpread > zeroCoupon);
 });
 
-test('cds calibration round-trips a par spread quote', () => {
-  const quoteBp = model.cdsParSpread(5.0, 0.4) * 10_000;
+test('CDS calibration recovers asset volatility from an independent par quote', () => {
+  const quoteBp = 460.02564288653116;
   const calibrated = credit.MertonModel.fromCdsSpread(quoteBp, 0.4, 80.0, 0.05, 5.0, 100.0, 0.0);
   assert.ok(Math.abs(calibrated.assetVol - 0.25) < 1e-6);
 });
@@ -107,9 +118,15 @@ test('target-pd calibration honours the payout rate', () => {
 });
 
 test('equity calibration and the CreditGrades and explicit-dynamics factories build models', () => {
-  const [equity, equityVol] = model.impliedEquity(1.0);
+  // QuantLib 1.43 BlackCalculator equity and delta-implied equity volatility.
+  const equity = 25.412511998314315;
+  const equityVol = 0.8738875255852858;
+  const [price, vol] = model.impliedEquity(1.0);
+  assert.ok(Math.abs(price - equity) < 1e-12);
+  assert.ok(Math.abs(vol - equityVol) < 1e-12);
   const calibrated = credit.MertonModel.fromEquity(equity, equityVol, 80.0, 0.05, 0.0, 1.0);
   assert.ok(Math.abs(calibrated.assetValue - 100.0) < 1e-6);
+  assert.ok(Math.abs(calibrated.assetVol - 0.25) < 1e-6);
   const grades = credit.MertonModel.creditGrades(40.0, 0.4, 60.0, 0.03, 0.3, 0.5);
   assert.equal(JSON.parse(grades.dynamics.toJson()).credit_grades.mean_recovery, 0.5);
   const firstPassage = new credit.MertonModel(
@@ -150,7 +167,8 @@ test('hazard-curve export returns a core.HazardCurve with the requested day coun
   assert.ok(curve instanceof core.HazardCurve);
   assert.equal(curve.id, 'ACME-HZD');
   assert.equal(JSON.parse(curve.toJson()).day_count, 'act_360');
-  assert.ok(Math.abs(1 - curve.sp(5.0) - model.defaultProbability(5.0)) < 1e-9);
+  assert.ok(Math.abs(curve.sp(5.0) - 0.7146009264872785) < 1e-9);
+  assert.ok(Math.abs(model.defaultProbability(5.0) - 0.28539907351272154) < 1e-12);
   assert.throws(
     () => model.toHazardCurve('ACME-HZD', '2024-01-15', [1.0], 0.4, 'nope'),
     (e) => e.kind === 'validation'
@@ -220,7 +238,7 @@ const controls = {
 };
 
 test('Merton grids reject indistinguishable knots and nested workspace overflow', () => {
-  assert.throws(() => model.simulatePaths(1, 4, 3 * Number.MIN_VALUE, 1, false), /time grid/);
+  assert.throws(() => model.simulatePaths(1, 4, 1.5e-323, 1, false), /time grid/);
   assert.throws(
     () =>
       credit.ToggleExerciseModel.equityComparison({
@@ -272,10 +290,15 @@ test('toggle rules decide PIK from a credit state (F138: the state has a consume
 test('paired comparison uses actual amounts, includes origin and elects cash on a tie', () => {
   const rule = credit.ToggleExerciseModel.equityComparison(controls);
   assert.equal(rule.kind, 'equity_comparison');
-  for (const assets of [104, 105, 105 + 64 * Number.EPSILON]) {
+  // The last asset level is the first binary64 number above the debt barrier.
+  for (const [assets, breached] of [
+    [104, true],
+    [105, true],
+    [105.00000000000001, false],
+  ]) {
     const result = rule.compareEquity(actions(assets, 5));
-    assert.equal(result.cash_breached, assets <= 105);
-    assert.equal(result.pik_breached, result.cash_breached);
+    assert.equal(result.cash_breached, breached);
+    assert.equal(result.pik_breached, breached);
     assert.equal(result.mean_difference, 0);
     assert.equal(result.should_pik, false);
   }
@@ -343,10 +366,10 @@ test('every endogenous-hazard factory is bound and validates (F149)', () => {
   assert.equal(power.baseHazardRate, 0.1);
   assert.equal(power.baseLeverage, 1.5);
   assert.ok(Math.abs(power.hazardAtLeverage(1.5) - 0.1) < 1e-15);
-  assert.equal(power.hazardAfterPikAccrual(120, 80), power.hazardAtLeverage(1.5));
+  assert.equal(power.hazardAfterPikAccrual(120, 80), 0.1);
   const exponential = H.exponential(0.1, 1.5, 2.0);
   assert.equal(exponential.kind, 'exponential');
-  assert.ok(Math.abs(exponential.hazardAtLeverage(2.0) - 0.1 * Math.exp(1.0)) < 1e-15);
+  assert.ok(Math.abs(exponential.hazardAtLeverage(2.0) - 0.27182818284590454) < 1e-15);
   const tabular = H.tabular([1.0, 2.0], [0.05, 0.15]);
   assert.equal(tabular.kind, 'tabular');
   assert.ok(Math.abs(tabular.hazardAtLeverage(1.5) - 0.1) < 1e-15);

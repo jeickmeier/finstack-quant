@@ -5,7 +5,7 @@
 //! derived from the SAME quantile definition, so the two measures are mutually
 //! consistent.
 //!
-//! Every reference value below is hand-computed from a known P&L sample whose
+//! The first two references are hand-computed from a known P&L sample whose
 //! sorted order statistics form a uniform arithmetic progression. For a uniform
 //! step the R type-7 quantile function is globally linear,
 //!
@@ -17,7 +17,7 @@
 //!   ES (tail mean of Q over [0,p]) = (1/p) * integral_0^p Q du
 //!                                  = pnl[0] + (h / 2) * d
 //!
-//! Both samples use a non-integer `(1 - alpha) * n`, the regime where the old
+//! The first two samples use a non-integer `(1 - alpha) * n`, the regime where the old
 //! ceil-index estimator rounded the tail outward and produced a VaR / ES pair
 //! that disagreed with the true interpolated tail.
 
@@ -134,71 +134,15 @@ fn historical_var_two_segment_interpolation_with_nonextreme_ceil_index() {
     );
 }
 
-/// VaR / ES consistency: the ES tail mass corresponds to the SAME quantile the
-/// VaR uses. Compare a calculated ES against an independent reconstruction of
-/// the tail integral built only from the VaR-defining quantile function.
-///
-/// `n = 150`, `alpha = 0.99` as above. The tail `[0, p]` is integrated as a
-/// fine Riemann/trapezoid sum of the type-7 quantile function evaluated only
-/// via VaR-style quantiles; this must converge to the engine's ES.
+/// Nonuniform losses prevent a single straight line between tail endpoints
+/// from reproducing ES. The signed type-7 quantile passes through -100 and
+/// -40 at probabilities 0 and 0.25 and reaches -30 at 0.375. The two exact
+/// trapezoid areas are -17.5 and -4.375 in P&L-probability units.
 #[test]
 fn historical_var_es_uses_same_quantile_as_var() {
-    let n = 150usize;
-    let alpha = 0.99;
-    let p = 1.0 - alpha;
-
-    let pnls = descending_progression(-1000.0, 10.0, n);
-    let result = VarResult::from_distribution(pnls.clone(), alpha).expect("finite distribution");
-
-    // Reconstruct the type-7 quantile function from the sorted sample exactly
-    // as the VaR path defines it (linear interpolation between order stats).
-    let mut sorted = pnls;
-    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    let n_minus_1 = (n - 1) as f64;
-    let quantile_at = |u: f64| -> f64 {
-        let h = (n_minus_1 * u).clamp(0.0, n_minus_1);
-        let lo = (h.floor() as usize).min(n - 2);
-        let frac = h - lo as f64;
-        sorted[lo] + frac * (sorted[lo + 1] - sorted[lo])
-    };
-
-    // The VaR the engine reports is exactly Q(p) under this quantile
-    // function (losses-negative convention: the signed P&L quantile).
-    let q_p = quantile_at(p);
-    assert!(
-        (result.var - q_p).abs() < 1e-9,
-        "engine VaR ({}) must equal Q(p) of the type-7 quantile ({})",
-        result.var,
-        q_p,
-    );
-
-    // ES = mean of the SAME Q over [0, p]. Approximate the tail integral with
-    // a fine trapezoid sum over Q; it must match the engine's ES, confirming
-    // both measures share one quantile definition.
-    let steps = 200_000usize;
-    let du = p / steps as f64;
-    let mut integral = 0.0;
-    for k in 0..steps {
-        let u0 = k as f64 * du;
-        let u1 = (k + 1) as f64 * du;
-        integral += 0.5 * (quantile_at(u0) + quantile_at(u1)) * du;
-    }
-    let es_reconstructed = integral / p;
-
-    assert!(
-        (result.expected_shortfall - es_reconstructed).abs() < 1e-4,
-        "engine ES ({}) must match the tail mean of the VaR-defining quantile ({})",
-        result.expected_shortfall,
-        es_reconstructed,
-    );
-
-    // And the tail-count consistency check: ES averages strictly more of the
-    // loss distribution than the single VaR point, so as signed P&L it lies
-    // at or beyond VaR in the loss tail.
-    assert!(
-        result.expected_shortfall <= result.var,
-        "ES ({}) >= VaR ({}) under one consistent quantile definition",
-        result.expected_shortfall,
-        result.var,
-    );
+    let result = VarResult::from_distribution(vec![10.0, -40.0, 5.0, -100.0, -20.0], 0.625)
+        .expect("finite distribution");
+    assert!((result.var - (-30.0)).abs() < 1e-9);
+    assert!((result.expected_shortfall - (-58.333_333_333_333_336)).abs() < 1e-9);
+    assert!(result.expected_shortfall <= result.var);
 }

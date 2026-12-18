@@ -213,7 +213,7 @@ def price_heston(
     >>> result = price_heston(contract, heston, {"time_grid": grid, "num_paths": 5000})
     >>> result.estimate.num_paths
     5000
-    >>> result.estimate.mean.amount > 0
-    True
+    >>> # QuantLib analytic put. Allow six sampling standard errors for 5,000 paths.
+    >>> assert abs(result.estimate.mean.amount - 5.517161015221558) < 0.95
     """
     ...

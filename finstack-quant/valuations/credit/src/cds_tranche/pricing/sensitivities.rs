@@ -141,36 +141,6 @@ impl CdsTranchePricer {
         )
     }
 
-    /// Generate payment schedule for the tranche using canonical schedule builder.
-    ///
-    /// Uses the robust date scheduling utilities with proper business day
-    /// conventions and calendar support.
-    #[cfg(test)]
-    pub(super) fn generate_payment_schedule(
-        &self,
-        tranche: &CdsTranche,
-        as_of: Date,
-    ) -> Result<Vec<Date>> {
-        let dates = self.generate_full_payment_schedule(tranche, as_of)?;
-        Ok(dates.into_iter().filter(|&date| date > as_of).collect())
-    }
-
-    /// Generate the complete contractual schedule before valuation-date filtering.
-    #[cfg(test)]
-    pub(super) fn generate_full_payment_schedule(
-        &self,
-        tranche: &CdsTranche,
-        as_of: Date,
-    ) -> Result<Vec<Date>> {
-        let periods = self.generate_coupon_periods(tranche, as_of)?;
-        Ok(periods
-            .first()
-            .map(|period| period.accrual_start)
-            .into_iter()
-            .chain(periods.iter().map(|period| period.payment_date))
-            .collect())
-    }
-
     pub(in crate::cds_tranche) fn generate_coupon_periods(
         &self,
         tranche: &CdsTranche,
@@ -548,28 +518,20 @@ mod tests {
                 125,                   // num_constituents
                 PoolPayoff::Cap(0.03), // 3% equity tranche
                 0.10,                  // conditional default probability
-                1.0 - 0.40,            // exposure = LGD at 40% recovery
+                0.60,                  // exposure = LGD at 40% recovery
             )
             .expect("valid probability should produce an expected loss");
         assert!(
             el.is_finite(),
             "conditional equity tranche loss must be finite, got {el}"
         );
-        // Expected loss of a [0, 3%] tranche is bounded by the detachment.
-        assert!(
-            (0.0..=0.03 + 1e-12).contains(&el),
-            "equity tranche EL {el} must lie in [0, detachment]"
-        );
-
-        // The binomial pmf over 0..=N must form a valid probability mass.
-        let total: f64 = binomial_pmf(125, 0.10)
-            .expect("valid probability should produce a PMF")
-            .iter()
-            .sum();
-        assert!(
-            (total - 1.0).abs() < 1e-9,
-            "binomial pmf over 0..=125 must sum to 1, got {total}"
-        );
+        // Offline exact binomial coefficients for the 125-name pool.
+        assert!((el - 0.029_886_530_480_440_64).abs() < 1e-13);
+        let pmf = binomial_pmf(125, 0.10).expect("valid PMF");
+        assert_eq!(pmf.len(), 126);
+        assert!((pmf[0] - 1.906_837_481_167_966_2e-6).abs() < 1e-17);
+        assert!((pmf[12] - 0.118_933_820_681_558_15).abs() < 1e-13);
+        assert!((pmf[125] - 1e-125).abs() < 1e-136);
     }
 
     /// Index-sized homogeneous pools keep the exact conditional binomial.
@@ -584,12 +546,8 @@ mod tests {
         let binomial = CdsTranchePricer::new()
             .conditional_pool_expectation(125, PoolPayoff::Cap(0.08), 0.20, 0.60)
             .expect("binomial");
-        let lhp = (0.20_f64 * 0.60).min(0.08);
-        assert!(
-            (binomial - lhp).abs() > 1e-6,
-            "125-name pool must use the finite-n binomial, not the LHP limit: \
-             binomial={binomial}, lhp={lhp}"
-        );
+        // Exact rational binomial sum over default counts 0 through 125.
+        assert!((binomial - 0.079_802_458_901_759_06).abs() < 1e-13);
     }
 
     #[test]

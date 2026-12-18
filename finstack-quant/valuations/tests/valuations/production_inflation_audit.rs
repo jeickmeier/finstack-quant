@@ -39,16 +39,19 @@ fn b17_fixed_inflation_leg_compounds_one_per_annual_period() {
         .require_inflation_swap(&InflationSwapConventionId::new("USD-CPI"))
         .expect("USD inflation")
         .day_count;
-    for (maturity, years) in [(date!(2029 - 01 - 15), 5), (date!(2054 - 01 - 15), 30)] {
+    // Annual compounding at 2% on USD 1M with no discounting.
+    for (maturity, expected) in [
+        (date!(2029 - 01 - 15), 104_080.803_2),
+        (date!(2054 - 01 - 15), 811_361.584_103_354_8),
+    ] {
         swap.maturity = maturity;
         let actual = swap
             .pv_fixed_leg(&market, as_of)
             .expect("fixed PV")
             .amount();
-        let expected = 1_000_000.0 * (1.02_f64.powi(years) - 1.0);
         assert!(
             (actual - expected).abs() < 1e-7,
-            "{years}y: {actual} vs {expected}"
+            "{maturity}: {actual} vs {expected}"
         );
     }
 }
@@ -79,22 +82,21 @@ fn fixed_inflation_leg_counts_a_stub_as_a_fraction_of_a_year() {
         "fixture starts on the valuation date"
     );
 
-    // (maturity, whole years, stub days, days in the stub's reference year)
-    for (maturity, years, stub_days, year_days) in [
-        (date!(2029 - 01 - 16), 5, 1.0, 365.0),
-        (date!(2029 - 02 - 15), 5, 31.0, 365.0),
-        (date!(2028 - 12 - 15), 4, 335.0, 366.0),
+    // USD 1M compounded at 2%. Reference exponents include the stub on
+    // its own annual reference period, with the existing sub-cent budget.
+    for (maturity, expected) in [
+        (date!(2029 - 01 - 16), 104_140.705_374_672_57), // 5 + 1/365
+        (date!(2029 - 02 - 15), 105_939.282_661_090_1),  // 5 + 31/365
+        (date!(2028 - 12 - 15), 102_230.511_856_708_17), // 4 + 335/366
     ] {
         swap.maturity = maturity;
         let actual = swap
             .pv_fixed_leg(&market, as_of)
             .expect("fixed PV")
             .amount();
-        let tau = f64::from(years) + stub_days / year_days;
-        let expected = 1_000_000.0 * (1.02_f64.powf(tau) - 1.0);
         assert!(
             (actual - expected).abs() < 1e-6,
-            "{maturity}: {actual} vs {expected} (tau {tau})"
+            "{maturity}: {actual} vs {expected}"
         );
     }
 }
@@ -137,7 +139,7 @@ fn monthly_cpi_has_the_same_reference_month_in_index_and_hybrid_sources() {
                 .expect("projection"),
         )
         .expect("insert market curve");
-    let expected = (300.0 + 3.0 * 15.0 / 31.0) / 300.0;
+    let expected = 1.004_838_709_677_419_4; // 15/31 between CPI 300 and 303, relative to 300.
     for market in [&historical, &hybrid] {
         let actual = bond
             .index_ratio_from_market(date!(2025 - 01 - 16), market)
@@ -332,6 +334,6 @@ fn b17_projected_inflation_uses_contract_month_interpolation_weights() {
         .pv_inflation_leg(&market, as_of)
         .expect("inflation PV")
         .amount();
-    let expected = swap.notional.amount() * ((303.0 + 3.0 * 15.0 / 28.0) / 300.0 - 1.0);
+    let expected = 15_357.142_857_142_857; // USD 1M, CPI 303–306 at 15/28 relative to 300.
     assert!((actual - expected).abs() < 1e-7, "{actual} vs {expected}");
 }

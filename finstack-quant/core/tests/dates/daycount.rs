@@ -15,6 +15,10 @@
 //!
 //! ## Business Day Count
 //! - Bus/252 - calendar-dependent
+//!
+//! Fractions use independent calendar-day counts and 60-digit Decimal
+//! evaluation of the stated convention. BUS/252 controls use QuantLib TARGET.
+//! Tolerances cover binary64 rounding of the returned year fractions.
 
 use super::common::{DAYCOUNT_TOLERANCE, by_id, make_date};
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext, Tenor, TenorUnit};
@@ -62,7 +66,7 @@ fn year_fraction_rejects_inverted_dates_but_signed_accepts_them() {
         .signed_year_fraction(start, end, ctx)
         .expect("signed year fraction should allow inverted dates");
 
-    assert!(signed < 0.0);
+    assert!((signed + 0.495_890_410_958_904_1).abs() < TOL);
     assert_eq!(
         DayCount::Act365F
             .signed_year_fraction(start, start, ctx)
@@ -75,7 +79,7 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(128))]
 
     #[test]
-    fn actual_daycounts_are_non_negative_and_additive(
+    fn actual_daycounts_are_non_negative_and_monotone(
         start_offset in 0_i64..10_000,
         first_span in 0_i64..2_000,
         second_span in 0_i64..2_000,
@@ -92,8 +96,39 @@ proptest! {
 
             prop_assert!(first >= 0.0);
             prop_assert!(second >= 0.0);
+            prop_assert!(first <= total);
+            prop_assert!(second <= total);
+            // Actual-day conventions divide a day count by a constant, so
+            // adjoining intervals add up to the whole span.
             prop_assert!((first + second - total).abs() < TOL);
         }
+    }
+}
+
+#[test]
+fn actual_daycounts_match_both_slices_and_the_full_span() {
+    // End of 2023 through leap day to 31 March 2024, split after 60 days.
+    let start = make_date(2023, 12, 31);
+    let mid = make_date(2024, 2, 29);
+    let end = make_date(2024, 3, 31);
+    let ctx = DayCountContext::default();
+    for (dc, first, second, full) in [
+        (
+            DayCount::Act360,
+            0.166_666_666_666_666_66,
+            0.086_111_111_111_111_11,
+            0.252_777_777_777_777_77,
+        ),
+        (
+            DayCount::Act365F,
+            0.164_383_561_643_835_6,
+            0.084_931_506_849_315_07,
+            0.249_315_068_493_150_7,
+        ),
+    ] {
+        assert!((dc.year_fraction(start, mid, ctx).unwrap() - first).abs() < TOL);
+        assert!((dc.year_fraction(mid, end, ctx).unwrap() - second).abs() < TOL);
+        assert!((dc.year_fraction(start, end, ctx).unwrap() - full).abs() < TOL);
     }
 }
 
@@ -112,7 +147,7 @@ fn thirty360_us_feb28_to_mar31_non_leap() {
         )
         .unwrap();
     assert!(
-        (yf - 30.0 / 360.0).abs() < TOL,
+        (yf - 0.083_333_333_333_333_33).abs() < TOL,
         "Expected 30/360, got {}",
         yf
     );
@@ -131,7 +166,7 @@ fn thirty360_us_feb29_to_mar31_leap() {
         )
         .unwrap();
     assert!(
-        (yf - 30.0 / 360.0).abs() < TOL,
+        (yf - 0.083_333_333_333_333_33).abs() < TOL,
         "Expected 30/360, got {}",
         yf
     );
@@ -150,7 +185,7 @@ fn thirty360_us_feb27_to_mar31() {
         )
         .unwrap();
     assert!(
-        (yf - 34.0 / 360.0).abs() < TOL,
+        (yf - 0.094_444_444_444_444_44).abs() < TOL,
         "Expected 34/360, got {}",
         yf
     );
@@ -201,7 +236,7 @@ fn thirty360_us_jan31_to_feb28() {
         )
         .unwrap();
     assert!(
-        (yf - 28.0 / 360.0).abs() < TOL,
+        (yf - 0.077_777_777_777_777_78).abs() < TOL,
         "Expected 28/360, got {}",
         yf
     );
@@ -220,7 +255,7 @@ fn thirty360_us_feb28_to_mar30() {
         )
         .unwrap();
     assert!(
-        (yf - 30.0 / 360.0).abs() < TOL,
+        (yf - 0.083_333_333_333_333_33).abs() < TOL,
         "Expected 30/360, got {}",
         yf
     );
@@ -239,7 +274,7 @@ fn thirty360_us_feb28_to_apr30() {
         )
         .unwrap();
     assert!(
-        (yf - 60.0 / 360.0).abs() < TOL,
+        (yf - 0.166_666_666_666_666_66).abs() < TOL,
         "Expected 60/360, got {}",
         yf
     );
@@ -260,7 +295,7 @@ fn thirty_e360_d2_always_30_when_31() {
         )
         .unwrap();
     assert!(
-        (yf - 60.0 / 360.0).abs() < TOL,
+        (yf - 0.166_666_666_666_666_66).abs() < TOL,
         "Expected 60/360, got {}",
         yf
     );
@@ -288,19 +323,16 @@ fn thirty_e360_vs_us_difference() {
         .unwrap();
 
     assert!(
-        (us - 76.0 / 360.0).abs() < TOL,
+        (us - 0.211_111_111_111_111_1).abs() < TOL,
         "US expected 76/360, got {}",
         us
     );
     assert!(
-        (euro - 75.0 / 360.0).abs() < TOL,
+        (euro - 0.208_333_333_333_333_34).abs() < TOL,
         "Euro expected 75/360, got {}",
         euro
     );
-    assert!(
-        (us - euro - 1.0 / 360.0).abs() < TOL,
-        "Difference should be 1 day"
-    );
+    assert!(us > euro);
 }
 
 #[test]
@@ -328,7 +360,7 @@ fn thirty_e360_jan31_to_mar31() {
         )
         .unwrap();
     assert!(
-        (yf - 60.0 / 360.0).abs() < TOL,
+        (yf - 0.166_666_666_666_666_66).abs() < TOL,
         "Expected 60/360, got {}",
         yf
     );
@@ -376,7 +408,7 @@ fn thirty_e360_feb28_not_adjusted() {
         )
         .unwrap();
     assert!(
-        (yf - 32.0 / 360.0).abs() < TOL,
+        (yf - 0.088_888_888_888_888_89).abs() < TOL,
         "Expected 32/360, got {}",
         yf
     );
@@ -393,7 +425,7 @@ fn thirty_e360_short_period() {
         )
         .unwrap();
     assert!(
-        (yf - 10.0 / 360.0).abs() < TOL,
+        (yf - 0.027_777_777_777_777_776).abs() < TOL,
         "Expected 10/360, got {}",
         yf
     );
@@ -412,7 +444,7 @@ fn thirty_e360_dec31_to_jan31() {
         )
         .unwrap();
     assert!(
-        (yf - 30.0 / 360.0).abs() < TOL,
+        (yf - 0.083_333_333_333_333_33).abs() < TOL,
         "Expected 30/360, got {}",
         yf
     );
@@ -438,15 +470,15 @@ fn thirty360_italian_jan31_to_feb28_vs_european_and_us_sia() {
     let us_sia = DayCount::Thirty360.year_fraction(start, end, ctx).unwrap();
 
     assert!(
-        (italian - 30.0 / 360.0).abs() < ITALIAN_TOL,
+        (italian - 0.083_333_333_333_333_33).abs() < ITALIAN_TOL,
         "Italian expected 30/360, got {italian}"
     );
     assert!(
-        (european - 28.0 / 360.0).abs() < ITALIAN_TOL,
+        (european - 0.077_777_777_777_777_78).abs() < ITALIAN_TOL,
         "European expected 28/360, got {european}"
     );
     assert!(
-        (us_sia - 28.0 / 360.0).abs() < ITALIAN_TOL,
+        (us_sia - 0.077_777_777_777_777_78).abs() < ITALIAN_TOL,
         "US SIA expected 28/360, got {us_sia}"
     );
 }
@@ -462,7 +494,7 @@ fn thirty360_italian_leap_feb29_to_mar31() {
         )
         .unwrap();
     assert!(
-        (yf - 30.0 / 360.0).abs() < ITALIAN_TOL,
+        (yf - 0.083_333_333_333_333_33).abs() < ITALIAN_TOL,
         "Italian leap expected 30/360, got {yf}"
     );
 }
@@ -480,7 +512,7 @@ fn act365l_period_contains_feb29_uses_366() {
         )
         .unwrap();
     assert!(
-        (yf - 60.0 / 366.0).abs() < TOL,
+        (yf - 0.163_934_426_229_508_18).abs() < TOL,
         "Expected 60/366, got {}",
         yf
     );
@@ -497,7 +529,7 @@ fn act365l_period_no_feb29_uses_365() {
         )
         .unwrap();
     assert!(
-        (yf - 59.0 / 365.0).abs() < TOL,
+        (yf - 0.161_643_835_616_438_36).abs() < TOL,
         "Expected 59/365, got {}",
         yf
     );
@@ -517,7 +549,7 @@ fn act365l_period_ending_on_feb29() {
         )
         .unwrap();
     assert!(
-        (yf - 59.0 / 366.0).abs() < TOL,
+        (yf - 0.161_202_185_792_349_74).abs() < TOL,
         "Expected 59/366, got {}",
         yf
     );
@@ -535,7 +567,7 @@ fn act365l_period_before_feb29_uses_the_leap_end_year() {
         )
         .unwrap();
     assert!(
-        (yf - 58.0 / 366.0).abs() < TOL,
+        (yf - 0.158_469_945_355_191_27).abs() < TOL,
         "Expected 58/366, got {}",
         yf
     );
@@ -552,7 +584,7 @@ fn act365l_full_leap_year_ending_in_a_common_year() {
         )
         .unwrap();
     assert!(
-        (yf - 366.0 / 365.0).abs() < TOL,
+        (yf - 1.002_739_726_027_397_4).abs() < TOL,
         "Expected 366/365, got {}",
         yf
     );
@@ -583,7 +615,7 @@ fn act365l_spanning_leap_year_boundary() {
         )
         .unwrap();
     assert!(
-        (yf - 91.0 / 366.0).abs() < TOL,
+        (yf - 0.248_633_879_781_420_76).abs() < TOL,
         "Expected 91/366, got {}",
         yf
     );
@@ -601,7 +633,7 @@ fn act365l_spanning_non_leap_year_boundary() {
         )
         .unwrap();
     assert!(
-        (yf - 90.0 / 365.0).abs() < TOL,
+        (yf - 0.246_575_342_465_753_4).abs() < TOL,
         "Expected 90/365, got {}",
         yf
     );
@@ -618,7 +650,11 @@ fn act365l_single_day_feb29() {
             annual_coupon(make_date(2024, 2, 28), make_date(2024, 2, 29)),
         )
         .unwrap();
-    assert!((yf - 1.0 / 366.0).abs() < TOL, "Expected 1/366, got {}", yf);
+    assert!(
+        (yf - 0.002_732_240_437_158_47).abs() < TOL,
+        "Expected 1/366, got {}",
+        yf
+    );
 }
 
 #[test]
@@ -631,48 +667,67 @@ fn act365l_single_day_not_feb29_in_a_leap_end_year() {
             annual_coupon(make_date(2024, 3, 1), make_date(2024, 3, 2)),
         )
         .unwrap();
-    assert!((yf - 1.0 / 366.0).abs() < TOL, "Expected 1/366, got {}", yf);
+    assert!(
+        (yf - 0.002_732_240_437_158_47).abs() < TOL,
+        "Expected 1/366, got {}",
+        yf
+    );
 }
 
 // Act/Act ISDA - Gregorian Leap-Year Boundaries
 
 #[test]
 fn act365l_partial_accrual_retains_annual_and_non_annual_coupon_denominators() {
-    for (start, end, query, frequency, denominator) in [
+    for (start, end, query, frequency, earned, left, whole) in [
         (
             make_date(2023, 7, 1),
             make_date(2024, 7, 1),
             make_date(2023, 12, 1),
             Tenor::annual(),
-            366.0,
+            // 153, 213, 366 days on a 366-day basis.
+            0.418_032_786_885_245_9,
+            0.581_967_213_114_754_1,
+            1.0,
         ),
         (
             make_date(2023, 10, 15),
             make_date(2024, 4, 15),
             make_date(2023, 12, 15),
             Tenor::semi_annual(),
-            366.0,
+            // 61, 122, 183 days on a 366-day basis.
+            0.166_666_666_666_666_66,
+            0.333_333_333_333_333_3,
+            0.5,
         ),
         (
             make_date(2024, 10, 15),
             make_date(2025, 4, 15),
             make_date(2024, 12, 15),
             Tenor::semi_annual(),
-            365.0,
+            // 61, 121, 182 days on a 365-day basis.
+            0.167_123_287_671_232_88,
+            0.331_506_849_315_068_5,
+            0.498_630_136_986_301_4,
         ),
         (
             make_date(2024, 1, 1),
             make_date(2024, 4, 1),
             make_date(2024, 2, 1),
             Tenor::quarterly(),
-            366.0,
+            // 31, 60, 91 days on a 366-day basis.
+            0.084_699_453_551_912_57,
+            0.163_934_426_229_508_18,
+            0.248_633_879_781_420_76,
         ),
         (
             make_date(2024, 3, 1),
             make_date(2025, 3, 1),
             make_date(2024, 5, 1),
             Tenor::annual(),
-            365.0,
+            // 61, 304, 365 days on a 365-day basis.
+            0.167_123_287_671_232_88,
+            0.832_876_712_328_767_1,
+            1.0,
         ),
     ] {
         let ctx = DayCountContext {
@@ -683,17 +738,13 @@ fn act365l_partial_accrual_retains_annual_and_non_annual_coupon_denominators() {
         let accrued = DayCount::Act365L.year_fraction(start, query, ctx).unwrap();
         let remaining = DayCount::Act365L.year_fraction(query, end, ctx).unwrap();
         let full = DayCount::Act365L.year_fraction(start, end, ctx).unwrap();
-        assert!((accrued - (query - start).whole_days() as f64 / denominator).abs() < 1e-14);
-        assert!((remaining - (end - query).whole_days() as f64 / denominator).abs() < 1e-14);
-        assert!((accrued + remaining - full).abs() < 1e-14);
-        assert!(
-            (DayCount::Act365L
-                .signed_year_fraction(query, start, ctx)
-                .unwrap()
-                + accrued)
-                .abs()
-                < 1e-14
-        );
+        assert!((accrued - earned).abs() < 1e-14);
+        assert!((remaining - left).abs() < 1e-14);
+        assert!((full - whole).abs() < 1e-14);
+        let reverse = DayCount::Act365L
+            .signed_year_fraction(query, start, ctx)
+            .unwrap();
+        assert!((reverse + earned).abs() < 1e-14);
     }
 }
 
@@ -701,19 +752,18 @@ fn act365l_partial_accrual_retains_annual_and_non_annual_coupon_denominators() {
 fn act365l_requires_enclosing_coupon_context() {
     let start = make_date(2023, 10, 15);
     let end = make_date(2024, 4, 15);
-    // A frequency is not required (and not used).
-    assert!(
-        DayCount::Act365L
-            .year_fraction(
-                start,
-                end,
-                DayCountContext {
-                    coupon_period: Some((start, end)),
-                    ..Default::default()
-                },
-            )
-            .is_ok()
-    );
+    // The 183-day coupon ends in 2024. No frequency is required.
+    let fraction = DayCount::Act365L
+        .year_fraction(
+            start,
+            end,
+            DayCountContext {
+                coupon_period: Some((start, end)),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(fraction, 0.5);
     for ctx in [
         DayCountContext::default(),
         DayCountContext {
@@ -762,8 +812,8 @@ fn actact_isda_applies_gregorian_century_leap_rule() {
         )
         .unwrap();
 
-    assert!((leap_century - 29.0 / 366.0).abs() < TOL);
-    assert!((non_leap_century - 28.0 / 365.0).abs() < TOL);
+    assert!((leap_century - 0.079_234_972_677_595_63).abs() < TOL);
+    assert!((non_leap_century - 0.076_712_328_767_123_29).abs() < TOL);
 }
 
 // ACT/ACT AFB (QuantLib ActualActual::AFB / Actual/Actual Euro)
@@ -780,7 +830,7 @@ fn act_act_afb_short_leap_february() {
         )
         .unwrap();
     assert!(
-        (yf - 29.0 / 366.0).abs() < AFB_TOL,
+        (yf - 0.079_234_972_677_595_63).abs() < AFB_TOL,
         "AFB leap short period expected 29/366, got {yf}"
     );
 }
@@ -795,7 +845,7 @@ fn act_act_afb_short_non_leap_february() {
         )
         .unwrap();
     assert!(
-        (yf - 28.0 / 365.0).abs() < AFB_TOL,
+        (yf - 0.076_712_328_767_123_29).abs() < AFB_TOL,
         "AFB non-leap short period expected 28/365, got {yf}"
     );
 }
@@ -811,7 +861,7 @@ fn act_act_afb_multi_year_whole_year_walk() {
             DayCountContext::default(),
         )
         .unwrap();
-    let expected = 2.0 + 184.0 / 365.0;
+    let expected = 2.504_109_589_041_096;
     assert!(
         (yf - expected).abs() < AFB_TOL,
         "AFB multi-year expected {expected}, got {yf}"
@@ -882,13 +932,13 @@ fn actact_isma_supported_frequencies() {
             make_date(2025, 1, 1),
             make_date(2025, 2, 1),
             Tenor::monthly(),
-            1.0 / 12.0,
+            0.083_333_333_333_333_33,
         ),
         (
             make_date(2025, 1, 1),
             make_date(2025, 3, 1),
             Tenor::new(2, TenorUnit::Months).expect("2M"),
-            1.0 / 6.0,
+            0.166_666_666_666_666_66,
         ),
         (
             make_date(2025, 1, 1),
@@ -900,7 +950,7 @@ fn actact_isma_supported_frequencies() {
             make_date(2025, 1, 1),
             make_date(2025, 5, 1),
             Tenor::new(4, TenorUnit::Months).expect("4M"),
-            1.0 / 3.0,
+            0.333_333_333_333_333_3,
         ),
         (
             make_date(2025, 1, 1),
@@ -952,7 +1002,8 @@ fn actact_isma_rejects_multi_period_span_without_schedule_slicing() {
 
     let first = icma_with_period(start, mid, Tenor::semi_annual(), start, mid).unwrap();
     let second = icma_with_period(mid, end, Tenor::semi_annual(), mid, end).unwrap();
-    assert!((first + second - 1.0).abs() < TOL);
+    assert!((first - 0.5).abs() < TOL);
+    assert!((second - 0.5).abs() < TOL);
 }
 
 #[test]
@@ -962,19 +1013,19 @@ fn actact_isma_backward_only_month_roll_requires_reference_period() {
             make_date(2025, 2, 28),
             make_date(2025, 3, 31),
             Tenor::monthly(),
-            1.0 / 12.0,
+            0.083_333_333_333_333_33,
         ),
         (
             make_date(2024, 2, 29),
             make_date(2024, 3, 31),
             Tenor::monthly(),
-            1.0 / 12.0,
+            0.083_333_333_333_333_33,
         ),
         (
             make_date(2025, 4, 30),
             make_date(2025, 5, 31),
             Tenor::monthly(),
-            1.0 / 12.0,
+            0.083_333_333_333_333_33,
         ),
         (
             make_date(2025, 2, 28),
@@ -1062,24 +1113,30 @@ fn actact_vs_actact_isma_comparison() {
 
 #[test]
 fn actact_isma_reference_period_preserves_short_month_coupon_tenor() {
-    for (start, end, frequency, expected) in [
+    for (start, end, frequency, expected, earned, left) in [
         (
             make_date(2024, 8, 30),
             make_date(2025, 2, 28),
             Tenor::semi_annual(),
             0.5,
+            0.027_472_527_472_527_472,
+            0.472_527_472_527_472_5, // 182-day reference period
         ),
         (
             make_date(2023, 8, 30),
             make_date(2024, 2, 29),
             Tenor::semi_annual(),
             0.5,
+            0.027_322_404_371_584_7,
+            0.472_677_595_628_415_3, // 183-day reference period
         ),
         (
             make_date(2025, 1, 30),
             make_date(2025, 2, 28),
             Tenor::monthly(),
-            1.0 / 12.0,
+            0.083_333_333_333_333_33,
+            0.028_735_632_183_908_046,
+            0.054_597_701_149_425_29, // 29-day reference period
         ),
     ] {
         let context = DayCountContext {
@@ -1098,8 +1155,8 @@ fn actact_isma_reference_period_preserves_short_month_coupon_tenor() {
         let remaining = DayCount::ActActIsma
             .year_fraction(mid, end, context)
             .unwrap();
-        assert!((accrued - expected * 10.0 / (end - start).whole_days() as f64).abs() < TOL);
-        assert!((accrued + remaining - expected).abs() < TOL);
+        assert!((accrued - earned).abs() < TOL);
+        assert!((remaining - left).abs() < TOL);
     }
 }
 
@@ -1119,9 +1176,8 @@ fn actact_isma_reference_period_handles_short_front_stub_with_month_end_anchor()
     )
     .unwrap();
 
-    let expected = ((end - start).whole_days() as f64
-        / (reference_end - reference_start).whole_days() as f64)
-        * 0.5;
+    // 138 days of a 181-day semiannual coupon.
+    let expected = 0.381_215_469_613_259_7;
     assert!(
         (yf - expected).abs() < TOL,
         "Expected {:.12}, got {:.12}",
@@ -1148,7 +1204,7 @@ fn actact_isma_rejects_uncontained_long_stub_without_slicing() {
         .is_err()
     );
 
-    // Explicit caller slicing across the two nominal periods yields the ICMA total.
+    // Each nominal period is valued directly.
     let first = icma_with_period(
         start,
         reference_start,
@@ -1165,11 +1221,9 @@ fn actact_isma_rejects_uncontained_long_stub_without_slicing() {
         reference_end,
     )
     .unwrap();
-    let expected = 0.5
-        + ((end - reference_start).whole_days() as f64
-            / (reference_end - reference_start).whole_days() as f64)
-            * 0.5;
-    assert!((first + second - expected).abs() < TOL);
+    // One full coupon and 76 of the following 184 days.
+    assert!((first - 0.5).abs() < TOL);
+    assert!((second - 0.206_521_739_130_434_78).abs() < TOL);
 }
 
 #[test]
@@ -1193,7 +1247,7 @@ fn actact_isma_accepts_reference_periods_from_a_quarterly_imm_schedule() {
     assert!((full - 0.25).abs() < TOL);
     let settlement = make_date(2025, 5, 19);
     let partial = icma_with_period(settlement, end, spec.frequency, start, end).unwrap();
-    assert!((partial - 30.0 / (4.0 * 91.0)).abs() < TOL);
+    assert!((partial - 0.082_417_582_417_582_42).abs() < TOL);
     let off_grid = make_date(2025, 6, 17);
     assert!(icma_with_period(start, off_grid, spec.frequency, start, off_grid).is_err());
 }
@@ -1221,16 +1275,15 @@ fn actact_isma_rejects_frequency_period_mismatch_and_non_nominal_endpoints() {
         )
         .is_err()
     );
-    assert!(
-        icma_with_period(
-            make_date(2025, 4, 30),
-            make_date(2025, 5, 31),
-            Tenor::monthly(),
-            make_date(2025, 4, 30),
-            make_date(2025, 5, 31),
-        )
-        .is_ok()
-    );
+    let regular = icma_with_period(
+        make_date(2025, 4, 30),
+        make_date(2025, 5, 31),
+        Tenor::monthly(),
+        make_date(2025, 4, 30),
+        make_date(2025, 5, 31),
+    )
+    .unwrap();
+    assert!((regular - 0.083_333_333_333_333_33).abs() < TOL);
 }
 
 #[test]
@@ -1304,7 +1357,8 @@ fn bus252_requires_calendar() {
         end_is_termination_date: None,
     };
     let yf = DayCount::Bus252.year_fraction(start, end, ctx).unwrap();
-    assert!(yf > 0.0);
+    // QuantLib TARGET, six business days.
+    assert!((yf - 0.023_809_523_809_523_808).abs() < 1e-15);
 }
 
 #[test]
@@ -1341,15 +1395,8 @@ fn bus252_counts_only_business_days() {
 
     let yf = DayCount::Bus252.year_fraction(start, end, ctx).unwrap();
 
-    // Should count exactly: Thu, Fri = 2 business days (skip Sat, Sun)
-    // Verify the implied business-day count without rounding.
-    let biz_days = yf * 252.0;
-    assert!(
-        (biz_days - 2.0).abs() < 1e-12,
-        "Bus/252 should count exactly 2 days: yf={}, yf*252={}",
-        yf,
-        biz_days
-    );
+    // QuantLib TARGET reports 2 business days, start included, end excluded.
+    assert!((yf - 0.007_936_507_936_507_936).abs() < 1e-15);
 }
 
 #[test]
@@ -1368,33 +1415,8 @@ fn bus252_full_year_is_deterministic() {
 
     let yf = DayCount::Bus252.year_fraction(start, end, ctx).unwrap();
 
-    // Compute expected business day count by iterating through dates
-    // The calendar is deterministic, so this should yield an exact count
-    let mut expected_biz_days: i32 = 0;
-    let mut current = start;
-    while current < end {
-        if calendar.is_business_day(current).expect("calendar lookup") {
-            expected_biz_days += 1;
-        }
-        current += time::Duration::days(1);
-    }
-
-    // Verify the year fraction matches the expected business day count
-    let computed_biz_days = yf * 252.0;
-    assert!(
-        (computed_biz_days - expected_biz_days as f64).abs() < 1e-10,
-        "Bus/252 mismatch for TARGET2 2025-01-02 to 2026-01-02: expected_days={}, got_yf={}, got_yf*252={}",
-        expected_biz_days,
-        yf,
-        computed_biz_days
-    );
-
-    // Sanity check: should be close to 252 (typical trading year)
-    assert!(
-        (expected_biz_days - 252).abs() <= 5,
-        "Business day count {} is unexpectedly far from 252",
-        expected_biz_days
-    );
+    // QuantLib TARGET reports 255 business days, start included, end excluded.
+    assert!((yf - 1.011_904_761_904_761_9).abs() < 1e-15);
 }
 
 #[test]
@@ -1414,8 +1436,6 @@ fn bus252_excludes_holidays() {
     };
 
     let yf = DayCount::Bus252.year_fraction(start, end, ctx).unwrap();
-    let biz_days = yf * 252.0;
-
-    // Dec 25, 26 are holidays, plus weekend = only a few business days
-    assert!(biz_days < 5.0);
+    // QuantLib TARGET reports 3 business days, start included, end excluded.
+    assert!((yf - 0.011_904_761_904_761_904).abs() < 1e-15);
 }

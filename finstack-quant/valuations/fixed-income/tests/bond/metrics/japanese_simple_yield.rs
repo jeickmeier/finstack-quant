@@ -81,10 +81,9 @@ fn japanese_simple_yield_at_par_equals_coupon() {
 #[test]
 fn japanese_simple_yield_matches_closed_form_discount() {
     let as_of = date!(2025 - 01 - 01);
-    let coupon = 0.02;
-    let n = 2.0;
+    // JSDA two-year 2% coupon discount quote, per JPY 100 at 3%.
     let y = 0.03;
-    let dirty_pct = 100.0 * (1.0 + coupon * n) / (1.0 + y * n);
+    let dirty_pct = 98.11320754716981;
 
     let mut bond = two_year_jgb_style_bond();
     bond.instrument_pricing_overrides =
@@ -101,10 +100,9 @@ fn japanese_simple_yield_matches_closed_form_discount() {
 #[test]
 fn japanese_simple_yield_matches_closed_form_premium() {
     let as_of = date!(2025 - 01 - 01);
-    let coupon = 0.02;
-    let n = 2.0;
+    // JSDA two-year 2% coupon premium quote, per JPY 100 at 1%.
     let y = 0.01;
-    let dirty_pct = 100.0 * (1.0 + coupon * n) / (1.0 + y * n);
+    let dirty_pct = 101.96078431372548;
 
     let mut bond = two_year_jgb_style_bond();
     bond.instrument_pricing_overrides =
@@ -135,7 +133,7 @@ fn quote_engine_seeds_from_japanese_simple_yield_without_street_ytm() {
     )
     .expect("quote engine");
 
-    let expected_dirty_pct = 100.0 * (1.0 + 0.02 * 2.0) / (1.0 + target * 2.0);
+    let expected_dirty_pct = 98.11320754716981;
     assert!(
         (quotes.dirty_price_currency - expected_dirty_pct).abs() < 1e-10,
         "dirty {} should match closed form {expected_dirty_pct}",
@@ -306,9 +304,9 @@ fn quote_engine_japanese_simple_yield_rejects_frn() {
 fn japanese_simple_yield_mid_period_uses_clean_price_and_round_trips() {
     let as_of = date!(2025 - 04 - 01);
     let market = flat_jpy_market(as_of);
-    let n = 640.0 / 365.0;
     let clean = 98.0;
-    let expected = (2.0 + (100.0 - clean) / n) / clean;
+    // JSDA simple yield using 640 ACT/365F days to maturity.
+    let expected = 0.03204719387755102;
 
     let mut quoted = two_year_jgb_style_bond();
     quoted.instrument_pricing_overrides =
@@ -319,8 +317,7 @@ fn japanese_simple_yield_mid_period_uses_clean_price_and_round_trips() {
         "JSDA simple yield on clean {clean}: expected {expected}, got {y}"
     );
     // The old metric divided by the DIRTY price (clean + ~0.49 accrued).
-    let accrued = 100.0 * 0.02 * 90.0 / 365.0;
-    let dirty_denominator = (2.0 + (100.0 - clean) / n) / (clean + accrued);
+    let dirty_denominator = 0.03188673504867872;
     assert!((y - dirty_denominator).abs() > 1e-5);
 
     let target = 0.025;
@@ -333,7 +330,7 @@ fn japanese_simple_yield_mid_period_uses_clean_price_and_round_trips() {
             .with_model(ModelKey::Discounting),
     )
     .expect("quote engine");
-    let expected_clean = 100.0 * (1.0 + 0.02 * n) / (1.0 + target * n);
+    let expected_clean = 99.16010498687662;
     assert!(
         (quotes.clean_price_pct - expected_clean).abs() < 1e-10,
         "clean {} should match JSDA inverse {expected_clean}",

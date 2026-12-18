@@ -7,26 +7,22 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::Instrument;
 use time::macros::date;
 
+// Independent 44-digit Decimal integration of exponential survival
+// and discount over each adjusted quarterly ACT/360 coupon. QuantLib
+// 1.43 US settlement dates, half-day default accrual, inclusive maturity,
+// and the one-day rebate on Jan 4. USD 10m, 100 bp, 2% ACT/365F hazard,
+// 40% recovery and continuous 5% ACT/360 discount. USD 1e-6 covers
+// rounding in the daily integration.
+const BUYER_PV: f64 = 81_180.063_219_555_06;
+const SELLER_PV: f64 = -81_180.063_219_555_06;
+
 /// Build flat discount curve for testing
 fn build_discount_curve(rate: f64, base_date: Date, id: &str) -> DiscountCurve {
-    DiscountCurve::builder(id)
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::flat(id, base_date, rate, DayCount::Act360).expect("flat discount curve")
 }
 
 /// Build flat hazard curve for testing
@@ -78,14 +74,10 @@ fn test_upfront_payment_buyer_payfast() {
 
     let npv_with_upfront = cds.value_raw(&market, as_of).unwrap();
 
-    // As Buyer, I pay the upfront. So my NPV should decrease by exactly the upfront amount (since payment date is as_of).
-    // NPV = Protection_PV - Premium_PV - Upfront
+    assert!((base_npv - BUYER_PV).abs() < 1e-6, "buyer {base_npv}");
     assert!(
-        (npv_with_upfront - (base_npv - upfront_amount)).abs() < 1e-6,
-        "Buyer NPV should decrease by upfront amount. Base: {}, With Upfront: {}, Expected Diff: {}",
-        base_npv,
-        npv_with_upfront,
-        -upfront_amount
+        (npv_with_upfront + 418_819.936_780_444_9).abs() < 1e-6,
+        "buyer with upfront {npv_with_upfront}"
     );
 }
 
@@ -127,14 +119,10 @@ fn test_upfront_payment_seller_receivefast() {
 
     let npv_with_upfront = cds.value_raw(&market, as_of).unwrap();
 
-    // As Seller, I receive the upfront. So my NPV should increase by exactly the upfront amount.
-    // NPV_Seller = Premium_PV - Protection_PV + Upfront
+    assert!((base_npv - SELLER_PV).abs() < 1e-6, "seller {base_npv}");
     assert!(
-        (npv_with_upfront - (base_npv + upfront_amount)).abs() < 1e-6,
-        "Seller NPV should increase by upfront amount. Base: {}, With Upfront: {}, Expected Diff: {}",
-        base_npv,
-        npv_with_upfront,
-        upfront_amount
+        (npv_with_upfront - 418_819.936_780_444_9).abs() < 1e-6,
+        "seller with upfront {npv_with_upfront}"
     );
 }
 
@@ -175,18 +163,11 @@ fn test_upfront_payment_discounted() {
 
     let npv_with_upfront = cds.value_raw(&market, as_of).unwrap();
 
-    // Expected discount factor roughly exp(-0.05 * 1.0)
-    // Actually using ACT/360 in helper, so check exact year fraction or trust the curve calculation.
-    // We can fetch DF from curve for precision.
-    let curve = market.get_discount("USD_OIS").unwrap();
-    let df = curve.df_between_dates(as_of, payment_date).unwrap();
-    let expected_pv_impact = upfront_amount * df;
-
+    // USD 100k settles after 366 days, a present cost of USD 95,043.706351.
+    assert!((base_npv - BUYER_PV).abs() < 1e-6, "base {base_npv}");
     assert!(
-        (npv_with_upfront - (base_npv - expected_pv_impact)).abs() < 1e-6,
-        "NPV should reflect discounted upfront. Diff: {}, Expected PV Impact: {}",
-        base_npv - npv_with_upfront,
-        expected_pv_impact
+        (npv_with_upfront + 13_863.643_131_434_652).abs() < 1e-6,
+        "discounted upfront {npv_with_upfront}"
     );
 }
 
@@ -226,9 +207,9 @@ fn test_upfront_payment_past_is_ignored() {
 
     let npv_with_upfront = cds.value_raw(&market, as_of).unwrap();
 
-    // Past cashflow should be ignored (PV=0 contribution)
+    assert!((base_npv - BUYER_PV).abs() < 1e-6);
     assert!(
-        (npv_with_upfront - base_npv).abs() < 1e-6,
-        "Past upfront payment should affect NPV by 0.0"
+        (npv_with_upfront - BUYER_PV).abs() < 1e-6,
+        "settled upfront {npv_with_upfront}"
     );
 }

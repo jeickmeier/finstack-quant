@@ -1279,8 +1279,11 @@ class SaCcrEngine:
         ...     mtm=0.0,
         ...     is_option=False,
         ... )
-        >>> round(SaCcrEngine().calculate_ead([trade], config).ead, 2)
-        30982.83
+        >>> # CRE52 supervisory duration and unmargined replacement-cost calculation.
+        >>> import numpy as np
+        >>> np.testing.assert_allclose(
+        ...     SaCcrEngine().calculate_ead([trade], config).ead, 30982.825252471583, atol=1e-8, rtol=0
+        ... )
         """
         ...
 

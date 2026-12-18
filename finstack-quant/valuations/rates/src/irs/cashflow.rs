@@ -379,10 +379,18 @@ pub(crate) fn float_leg_schedule_with_curves_as_of(
             | FloatingLegCompounding::CompoundedWithRateCutoff { .. }
     ) && let Some(market) = curves
     {
-        let disc = market.get_discounting(irs.fixed_leg.discount_curve_id.as_ref())?;
-        let proj = if irs.is_single_curve_ois() {
-            // `disc` already resolved under the shared curve ID; unified curve
-            // storage cannot also hold a forward curve under the same key.
+        // A published overnight projection can share its source's key even
+        // when collateral discounting uses a different curve. This schedule
+        // needs the projection source. The pricer discounts the payments.
+        let discount_backed = irs.is_single_curve_ois()
+            || market.get_overnight_projection_source(&float.forward_curve_id)
+                == Some(&float.forward_curve_id);
+        let disc = if discount_backed {
+            market.get_discounting(float.forward_curve_id.as_ref())?
+        } else {
+            market.get_discounting(irs.fixed_leg.discount_curve_id.as_ref())?
+        };
+        let proj = if discount_backed {
             None
         } else {
             Some(market.get_forward(float.forward_curve_id.as_str())?)

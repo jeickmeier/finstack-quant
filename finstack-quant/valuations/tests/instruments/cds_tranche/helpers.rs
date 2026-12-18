@@ -26,11 +26,11 @@ pub fn maturity_5y() -> Date {
     Date::from_calendar_date(2030, Month::January, 1).unwrap()
 }
 
-fn with_imm_dates(mut tranche: CdsTranche) -> CdsTranche {
-    tranche.date_regime =
-        finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime::Standard;
-    tranche.stub = finstack_quant_core::dates::StubKind::ShortBack;
-    tranche
+fn tranche_schedule() -> ScheduleParams {
+    ScheduleParams {
+        stub: finstack_quant_core::dates::StubKind::ShortBack,
+        ..ScheduleParams::quarterly_act360()
+    }
 }
 
 /// Create a standard discount curve for testing (USD-OIS)
@@ -134,6 +134,61 @@ pub fn replayable_market_context() -> MarketContext {
         .expect("replayable credit index dependencies should exist")
 }
 
+// Annual default intensities for each issuer at years 1, 3, 5 and 10.
+// The homogeneous baseline is shifted by 10 bp per issuer.
+const ISSUER_HAZARD_KNOTS: &[[f64; 4]] = &[
+    [0.012, 0.017, 0.022, 0.028],
+    [0.013, 0.018, 0.023, 0.029],
+    [0.014, 0.019, 0.024, 0.030],
+    [0.015, 0.020, 0.025, 0.031],
+    [0.016, 0.021, 0.026, 0.032],
+    [0.017, 0.022, 0.027, 0.033],
+    [0.018, 0.023, 0.028, 0.034],
+    [0.019, 0.024, 0.029, 0.035],
+    [0.020, 0.025, 0.030, 0.036],
+    [0.021, 0.026, 0.031, 0.037],
+    [0.022, 0.027, 0.032, 0.038],
+    [0.023, 0.028, 0.033, 0.039],
+    [0.024, 0.029, 0.034, 0.040],
+    [0.025, 0.030, 0.035, 0.041],
+    [0.026, 0.031, 0.036, 0.042],
+    [0.027, 0.032, 0.037, 0.043],
+    [0.028, 0.033, 0.038, 0.044],
+    [0.029, 0.034, 0.039, 0.045],
+    [0.030, 0.035, 0.040, 0.046],
+    [0.031, 0.036, 0.041, 0.047],
+    [0.032, 0.037, 0.042, 0.048],
+    [0.033, 0.038, 0.043, 0.049],
+    [0.034, 0.039, 0.044, 0.050],
+    [0.035, 0.040, 0.045, 0.051],
+    [0.036, 0.041, 0.046, 0.052],
+    [0.037, 0.042, 0.047, 0.053],
+    [0.038, 0.043, 0.048, 0.054],
+    [0.039, 0.044, 0.049, 0.055],
+    [0.040, 0.045, 0.050, 0.056],
+    [0.041, 0.046, 0.051, 0.057],
+    [0.042, 0.047, 0.052, 0.058],
+    [0.043, 0.048, 0.053, 0.059],
+    [0.044, 0.049, 0.054, 0.060],
+    [0.045, 0.050, 0.055, 0.061],
+    [0.046, 0.051, 0.056, 0.062],
+    [0.047, 0.052, 0.057, 0.063],
+    [0.048, 0.053, 0.058, 0.064],
+    [0.049, 0.054, 0.059, 0.065],
+    [0.050, 0.055, 0.060, 0.066],
+    [0.051, 0.056, 0.061, 0.067],
+    [0.052, 0.057, 0.062, 0.068],
+    [0.053, 0.058, 0.063, 0.069],
+    [0.054, 0.059, 0.064, 0.070],
+    [0.055, 0.060, 0.065, 0.071],
+    [0.056, 0.061, 0.066, 0.072],
+    [0.057, 0.062, 0.067, 0.073],
+    [0.058, 0.063, 0.068, 0.074],
+    [0.059, 0.064, 0.069, 0.075],
+    [0.060, 0.065, 0.070, 0.076],
+    [0.061, 0.066, 0.071, 0.077],
+];
+
 /// Create a market context with heterogeneous issuer curves
 pub fn market_context_with_issuers(n: usize) -> MarketContext {
     let discount_curve = DiscountCurve::builder("USD-OIS")
@@ -170,17 +225,16 @@ pub fn market_context_with_issuers(n: usize) -> MarketContext {
         .expect("insert market curve");
 
     let mut issuer_curves = finstack_quant_core::FxHashMap::default();
-    for i in 0..n {
+    for (i, knots) in ISSUER_HAZARD_KNOTS[..n].iter().enumerate() {
         let id = format!("ISSUER-{:03}", i + 1);
-        let bump = (i as f64) * 0.001;
         let hz = HazardCurve::builder(id.as_str())
             .base_date(base_date())
             .recovery_rate(0.40)
-            .knots(vec![
-                (1.0, (0.012 + bump).min(0.2)),
-                (3.0, (0.017 + bump).min(0.2)),
-                (5.0, (0.022 + bump).min(0.2)),
-                (10.0, (0.028 + bump).min(0.2)),
+            .knots([
+                (1.0, knots[0]),
+                (3.0, knots[1]),
+                (5.0, knots[2]),
+                (10.0, knots[3]),
             ])
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .build()
@@ -213,19 +267,16 @@ pub fn mezzanine_tranche() -> CdsTranche {
         500.0, // 5% running coupon
     )
     .expect("valid tranche parameters");
-    let schedule_params = ScheduleParams::quarterly_act360();
-    with_imm_dates(
-        CdsTranche::new(
-            "CDX_IG42_3_7_5Y",
-            &tranche_params,
-            &schedule_params,
-            finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime::Bespoke,
-            finstack_quant_core::types::CurveId::from("USD-OIS"),
-            finstack_quant_core::types::CurveId::from("CDX.NA.IG.42"),
-            PayReceive::Receive,
-        )
-        .expect("Valid tranche parameters"),
+    CdsTranche::new(
+        "CDX_IG42_3_7_5Y",
+        &tranche_params,
+        &tranche_schedule(),
+        finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime::Standard,
+        finstack_quant_core::types::CurveId::from("USD-OIS"),
+        finstack_quant_core::types::CurveId::from("CDX.NA.IG.42"),
+        PayReceive::Receive,
     )
+    .expect("valid standard tranche")
 }
 
 /// Create equity tranche (0-3%)
@@ -238,19 +289,16 @@ pub fn equity_tranche() -> CdsTranche {
         1000.0, // 10% running coupon (typical for equity)
     )
     .expect("valid tranche parameters");
-    let schedule_params = ScheduleParams::quarterly_act360();
-    with_imm_dates(
-        CdsTranche::new(
-            "CDX_IG42_0_3_5Y",
-            &tranche_params,
-            &schedule_params,
-            finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime::Bespoke,
-            finstack_quant_core::types::CurveId::from("USD-OIS"),
-            finstack_quant_core::types::CurveId::from("CDX.NA.IG.42"),
-            PayReceive::Receive,
-        )
-        .expect("Valid tranche parameters"),
+    CdsTranche::new(
+        "CDX_IG42_0_3_5Y",
+        &tranche_params,
+        &tranche_schedule(),
+        finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime::Standard,
+        finstack_quant_core::types::CurveId::from("USD-OIS"),
+        finstack_quant_core::types::CurveId::from("CDX.NA.IG.42"),
+        PayReceive::Receive,
     )
+    .expect("valid standard tranche")
 }
 
 /// Create senior tranche (7-10%)
@@ -265,19 +313,16 @@ pub fn senior_tranche() -> CdsTranche {
         100.0, // 1% running coupon (typical for senior)
     )
     .expect("valid tranche parameters");
-    let schedule_params = ScheduleParams::quarterly_act360();
-    with_imm_dates(
-        CdsTranche::new(
-            "CDX_IG42_7_10_5Y",
-            &tranche_params,
-            &schedule_params,
-            finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime::Bespoke,
-            finstack_quant_core::types::CurveId::from("USD-OIS"),
-            finstack_quant_core::types::CurveId::from("CDX.NA.IG.42"),
-            PayReceive::Receive,
-        )
-        .expect("Valid tranche parameters"),
+    CdsTranche::new(
+        "CDX_IG42_7_10_5Y",
+        &tranche_params,
+        &tranche_schedule(),
+        finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime::Standard,
+        finstack_quant_core::types::CurveId::from("USD-OIS"),
+        finstack_quant_core::types::CurveId::from("CDX.NA.IG.42"),
+        PayReceive::Receive,
     )
+    .expect("valid standard tranche")
 }
 
 /// Create custom tranche with specified parameters
@@ -297,19 +342,16 @@ pub fn custom_tranche(
         coupon_bp,
     )
     .expect("valid tranche parameters");
-    let schedule_params = ScheduleParams::quarterly_act360();
-    with_imm_dates(
-        CdsTranche::new(
-            "CDX_IG42_CUSTOM",
-            &tranche_params,
-            &schedule_params,
-            finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime::Bespoke,
-            finstack_quant_core::types::CurveId::from("USD-OIS"),
-            finstack_quant_core::types::CurveId::from("CDX.NA.IG.42"),
-            side,
-        )
-        .expect("Valid tranche parameters"),
+    CdsTranche::new(
+        "CDX_IG42_CUSTOM",
+        &tranche_params,
+        &tranche_schedule(),
+        finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime::Standard,
+        finstack_quant_core::types::CurveId::from("USD-OIS"),
+        finstack_quant_core::types::CurveId::from("CDX.NA.IG.42"),
+        side,
     )
+    .expect("valid standard tranche")
 }
 
 /// Assertion helper: check value is finite and non-negative

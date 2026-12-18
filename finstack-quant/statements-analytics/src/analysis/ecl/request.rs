@@ -493,7 +493,9 @@ mod tests {
         let priced =
             compute_ecl_weighted(&revolver, Stage::Stage2, &scenarios, &EclConfig::default())
                 .unwrap();
-        assert!((priced.ecl.unwrap() - 1.5 * drawn_only.ecl.unwrap()).abs() < 1e-9);
+        // Lifetime default risk 20%, 40% LGD on EAD 100 or 150.
+        assert!((drawn_only.ecl.unwrap() - 8.0).abs() < 1e-9);
+        assert!((priced.ecl.unwrap() - 12.0).abs() < 1e-9);
         assert_eq!(priced.scenario_breakdown.len(), 1);
 
         let single = compute_ecl(

@@ -533,11 +533,11 @@ fn test_amortizing_bond_ex_coupon_accrual_negative_in_window() {
         schedule: vec![
             (
                 step1,
-                Money::new(2.0 * 1_000_000.0 / 3.0, Currency::USD).expect("valid money fixture"),
+                Money::new(666_666.666_666_666_6, Currency::USD).expect("valid money fixture"),
             ), // 2/3 remaining
             (
                 step2,
-                Money::new(1_000_000.0 / 3.0, Currency::USD).expect("valid money fixture"),
+                Money::new(333_333.333_333_333_3, Currency::USD).expect("valid money fixture"),
             ), // 1/3 remaining
             (maturity, Money::from((0_i64, Currency::USD))), // 0 remaining
         ],
@@ -886,11 +886,11 @@ fn test_amortizing_bond_pv_greater_than_bullet_for_same_yield() {
         schedule: vec![
             (
                 amort_step1,
-                Money::new(2.0 * 1_000_000.0 / 3.0, Currency::USD).expect("valid money fixture"), // 2/3 remaining
+                Money::new(666_666.666_666_666_6, Currency::USD).expect("valid money fixture"), // 2/3 remaining
             ),
             (
                 amort_step2,
-                Money::new(1_000_000.0 / 3.0, Currency::USD).expect("valid money fixture"),
+                Money::new(333_333.333_333_333_3, Currency::USD).expect("valid money fixture"),
             ), // 1/3 remaining
             (maturity, Money::from((0_i64, Currency::USD))), // 0 remaining
         ],

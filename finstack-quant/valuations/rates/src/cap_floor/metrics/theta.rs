@@ -186,10 +186,30 @@ mod tests {
         option.spread_bp = 50.into();
         option.metric_pricing_overrides.theta_period = Some(Tenor::weekly());
         option.premium = Some((maturity, Money::from((1_000_i64, Currency::USD))));
-        for (kind, fixing, payoff_rate) in [
-            (RateOptionType::Caplet, 0.05, 0.025),
-            (RateOptionType::Floorlet, 0.02, 0.005),
-            (RateOptionType::Caplet, 0.02, 0.0),
+        // USD, offline DCF 2026-12-16. A 91-day ACT/360 coupon and
+        // the premium settle tomorrow, discounted at 5% ACT/365F.
+        for (kind, fixing, cash, roll_down, theta) in [
+            (
+                RateOptionType::Caplet,
+                0.05,
+                62194.44444444445,
+                -62185.925241054654,
+                8.51920338979835,
+            ),
+            (
+                RateOptionType::Floorlet,
+                0.02,
+                11638.88888888889,
+                -11637.294629746271,
+                1.5942591426191939,
+            ),
+            (
+                RateOptionType::Caplet,
+                0.02,
+                -1000.,
+                999.8630230808251,
+                -0.13697691917491284,
+            ),
         ] {
             option.rate_option_type = kind;
             let market = MarketContext::new()
@@ -207,16 +227,11 @@ mod tests {
                     )
                     .expect("term fixing"),
                 );
-            let cash = 10_000_000.0 * (91.0 / 360.0) * payoff_rate - 1_000.0;
-            let roll_down = -option
-                .value(&market, as_of)
-                .expect("opening value")
-                .amount();
             let expected = [
                 (MetricId::ThetaCarry, cash),
                 (MetricId::ThetaRollDown, roll_down),
                 (MetricId::ThetaPeriodDays, 1.0),
-                (MetricId::Theta, cash + roll_down),
+                (MetricId::Theta, theta),
             ];
             let price = |date, ids: &[MetricId]| {
                 option
@@ -316,12 +331,9 @@ mod tests {
             spread_compounding: OvernightSpreadCompounding::Include,
         });
         let curve = ForwardCurve::flat("USD-PROJ", as_of, 0.04, DayCount::Act360).expect("curve");
-        let monday_rate = curve
-            .rate_between_dates(monday, date!(2024 - 01 - 09), 1.0 / 360.0)
-            .expect("Monday fixing");
-        let friday_rate = curve
-            .rate_between_dates(as_of, monday, 3.0 / 360.0)
-            .expect("weekend fixing");
+        // One- and three-day ACT/360 simple rates on the 4% curve.
+        let monday_rate = 0.04000222230452904;
+        let friday_rate = 0.04000666740746914;
         let market = MarketContext::new()
             .insert(curve)
             .expect("projection source")
@@ -389,38 +401,13 @@ mod tests {
         let coupon =
             resolve_optioned_coupon(&option, &period, &rolled, rolled_date).expect("rolled coupon");
         assert_eq!(coupon.fixing_date, rolled_date);
-        // Reprice on the actual bounded horizon with its four independently
-        // specified observations. The January 10 fixing is still live that morning.
-        let tuesday = date!(2024 - 01 - 09);
-        let tuesday_rate = with_history
-            .get_forward("USD-PROJ")
-            .expect("projection curve")
-            .rate_between_dates(tuesday, rolled_date, 1.0 / 360.0)
-            .expect("Tuesday fixing");
-        let manual = with_history.clone().insert_series(
-            ScalarTimeSeries::new(
-                "FIXING:USD-SOFR",
-                vec![
-                    (accrual_start, 0.03),
-                    (as_of, friday_rate),
-                    (monday, monday_rate),
-                    (tuesday, tuesday_rate),
-                ],
-                Some(Currency::USD),
-                SeriesInterpolation::Linear,
-                SeriesExtrapolation::Flat,
-            )
-            .expect("manual horizon fixings"),
+        assert!(
+            (series.get_value_exact(date!(2024 - 01 - 09)).unwrap() - monday_rate).abs() < 1e-12
         );
-        let manual = manual.roll_fixing_publications(as_of, rolled_date);
-        let expected = option
-            .value(&manual, rolled_date)
-            .expect("manual horizon PV")
-            .amount()
-            - option
-                .value(&with_history, as_of)
-                .expect("base PV")
-                .amount();
+        // Offline normal caplet DCF, 2026-12-16. Compound Thursday's
+        // 3% and projected 4% observations with 150bp included, one-day
+        // cutoff, Jan 17 payment (USNY). USD change from Jan 5 to Jan 10.
+        let expected = 0.1466696720230381;
         let result = option
             .price_with_metrics(
                 &with_history,
@@ -429,10 +416,7 @@ mod tests {
                 PricingOptions::default(),
             )
             .expect("monthly caplet theta");
-        assert_eq!(
-            result.metric(MetricId::ThetaPeriodDays),
-            Some((rolled_date - as_of).whole_days() as f64)
-        );
+        assert_eq!(result.metric(MetricId::ThetaPeriodDays), Some(5.0));
         let actual = result.measures["theta"];
         assert!((actual - expected).abs() < 1e-8, "{actual} vs {expected}");
 

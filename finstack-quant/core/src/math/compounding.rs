@@ -417,8 +417,8 @@ impl Compounding {
     ///
     /// // Semiannual: (1 + (z + s)/2) per half year, not (1 + z/2)(1 + s/2).
     /// let shift = Compounding::SEMI_ANNUAL.continuous_spread_shift(base, 0.01).unwrap();
-    /// let z = 2.0 * ((base / 2.0).exp() - 1.0);
-    /// let expected = 2.0 * (1.0 + (z + 0.01) / 2.0).ln() - base;
+    /// // Independent 65-digit Decimal semiannual conversion.
+    /// let expected = 0.009778045190119131;
     /// assert!((shift - expected).abs() < 1e-15);
     /// ```
     #[inline]

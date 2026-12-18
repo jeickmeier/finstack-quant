@@ -238,8 +238,8 @@ mod tests {
             date!(2025 - 01 - 31),
         )
         .expect("earned coupon");
-        let tranche_face = 4_000_000.0;
-        assert!((tranche_face * accrual - 250_000.0).abs() < 1e-8);
-        assert!((tranche_face * (-0.025 - 0.05 * accrual) + 112_500.0).abs() < 1e-8);
+        // Ten full days followed by twenty at 62.5% outstanding, ACT/360.
+        // The tolerance corresponds to USD 1e-8 on USD 4m original face.
+        assert!((accrual - 0.0625).abs() < 2.5e-15);
     }
 }

@@ -1,5 +1,12 @@
-use super::black_karasinski::{compute_probabilities, transition_index, transition_offsets};
+//! Independent node grids use NumPy bisection on each Arrow–Debreu
+//! discount equation. A three-point Vandermonde system matches the OU
+//! drift and variance on the available child offsets, including boundaries.
+//! Captured claims and option premiums are independently discounted over
+//! these grids. Rate tolerances cover drift-solver error magnified by the
+//! inverse step length. Branch probabilities allow only binary64 rounding.
+use super::black_karasinski::compute_probabilities;
 use super::*;
+use crate::test_discounting::InvalidAfter;
 use crate::trees::tree_framework::{NodeState, TreeValuator};
 use crate::volatility::{VolatilityConvention, convert_atm_volatility};
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
@@ -31,21 +38,25 @@ fn remediation_invalid_oas_fails_before_rollback() {
     }
 }
 
-struct InvalidDiscountCurve<'a>(&'a DiscountCurve);
+fn assert_target_guard(result: Result<()>) {
+    assert!(
+        matches!(&result, Err(Error::Validation(msg))
+            if msg.contains("short-rate tree discount factor must be finite and positive")),
+        "expected the calibration target guard: {result:?}"
+    );
+}
 
-impl finstack_quant_core::market_data::traits::Discounting for InvalidDiscountCurve<'_> {
-    fn id(&self) -> &finstack_quant_core::types::CurveId {
-        self.0.id()
-    }
-    fn base_date(&self) -> finstack_quant_core::dates::Date {
-        self.0.base_date()
-    }
-    fn df(&self, _t: f64) -> Result<f64> {
-        Ok(f64::NAN)
-    }
-    fn instantaneous_forward(&self, _t: f64) -> Result<f64> {
-        Ok(f64::NAN)
-    }
+fn limited_curve() -> DiscountCurve {
+    DiscountCurve::builder(TEST_CURVE_ID)
+        .base_date(
+            finstack_quant_core::dates::Date::from_calendar_date(2025, Month::January, 1).unwrap(),
+        )
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .knots([(0.0, 1.0), (0.5, 0.99)])
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Error)
+        .build()
+        .unwrap()
 }
 
 #[test]
@@ -66,7 +77,17 @@ fn failed_recalibration_preserves_rates_times_and_transition_lattice() {
                 &ConstantValuator,
             )
             .expect("price");
-        assert!(tree.calibrate(&InvalidDiscountCurve(&curve), 2.0).is_err());
+        assert!((value_before - 0.951229424500714).abs() < 1e-9);
+        assert!(tree.calibrate(&limited_curve(), 2.0).is_err());
+        // A caller's own `Discounting` returning NaN at every time must be
+        // stopped by the calibration target guard, not by the curve builder.
+        let all_nan = InvalidAfter {
+            curve: &curve,
+            valid_until: f64::NEG_INFINITY,
+            df: Some(f64::NAN),
+            forward: Some(f64::NAN),
+        };
+        assert_target_guard(tree.calibrate(&all_nan, 2.0));
         assert_eq!(tree.time_steps, before.time_steps);
         assert_eq!(tree.rates, before.rates);
         assert_eq!(tree.bk_trinomial.is_some(), before.bk_trinomial.is_some());
@@ -86,31 +107,19 @@ fn failed_recalibration_preserves_rates_times_and_transition_lattice() {
 
 #[test]
 fn invalid_later_discount_targets_fail_without_replacing_calibration() {
-    struct InvalidLaterDiscount<'a> {
-        curve: &'a DiscountCurve,
-        target: f64,
-    }
-    impl finstack_quant_core::market_data::traits::Discounting for InvalidLaterDiscount<'_> {
-        fn id(&self) -> &finstack_quant_core::types::CurveId {
-            self.curve.id()
-        }
-        fn base_date(&self) -> finstack_quant_core::dates::Date {
-            self.curve.base_date()
-        }
-        fn df(&self, time: f64) -> Result<f64> {
-            if time < 0.75 {
-                self.curve.df(time)
-            } else {
-                Ok(self.target)
-            }
-        }
-        fn instantaneous_forward(&self, time: f64) -> Result<f64> {
-            if time < 0.75 {
-                self.curve.instantaneous_forward(time)
-            } else {
-                Ok(self.target)
-            }
-        }
+    // A real curve rejects malformed later pillars at construction. A
+    // shorter curve then exercises atomic failure on the second time step.
+    for target in [0.0, -0.1, f64::NAN, f64::INFINITY] {
+        let invalid = DiscountCurve::builder(TEST_CURVE_ID)
+            .base_date(
+                finstack_quant_core::dates::Date::from_calendar_date(2025, Month::January, 1)
+                    .unwrap(),
+            )
+            .day_count(finstack_quant_core::dates::DayCount::Act365F)
+            .knots([(0.0, 1.0), (0.5, 0.99), (1.0, target)])
+            .interp(InterpStyle::LogLinear)
+            .build();
+        assert!(invalid.is_err(), "target {target}");
     }
     let curve = create_flat_curve(0.02);
     for config in [
@@ -122,18 +131,27 @@ fn invalid_later_discount_targets_fail_without_replacing_calibration() {
         tree.calibrate(&curve, 1.0).expect("valid calibration");
         let previous_rates = tree.rates.clone();
         let previous_error = tree.calibration_result().expect("quality").max_error_bp;
+        assert!(tree.calibrate(&limited_curve(), 1.0).is_err());
+        assert_eq!(tree.rates, previous_rates);
+        assert_eq!(
+            tree.calibration_result().unwrap().max_error_bp,
+            previous_error
+        );
+        // The first step is valid; the caller's curve turns invalid at the
+        // second. The target guard must fire and keep the prior calibration.
         for target in [0.0, -0.1, f64::NAN, f64::INFINITY] {
-            let invalid = InvalidLaterDiscount {
+            let invalid = InvalidAfter {
                 curve: &curve,
-                target,
+                valid_until: 0.75,
+                df: Some(target),
+                forward: Some(target),
             };
-            assert!(tree.calibrate(&invalid, 1.0).is_err(), "target={target}");
-            assert_eq!(tree.rates, previous_rates);
+            assert_target_guard(tree.calibrate(&invalid, 1.0));
+            assert_eq!(tree.rates, previous_rates, "target={target}");
             assert_eq!(
-                tree.calibration_result()
-                    .expect("prior quality")
-                    .max_error_bp,
-                previous_error
+                tree.calibration_result().unwrap().max_error_bp,
+                previous_error,
+                "target={target}"
             );
         }
     }
@@ -154,20 +172,13 @@ fn create_test_curve() -> DiscountCurve {
 }
 
 fn create_flat_curve(rate: f64) -> DiscountCurve {
-    let knots = [0.0, 0.25, 0.5, 1.0, 2.0, 5.0]
-        .into_iter()
-        .map(|t| (t, (-rate * t).exp()));
-    DiscountCurve::builder(TEST_CURVE_ID)
-        .base_date(
-            finstack_quant_core::dates::Date::from_calendar_date(2025, Month::January, 1)
-                .expect("should succeed"),
-        )
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .knots(knots)
-        .interp(InterpStyle::LogLinear)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("should succeed")
+    DiscountCurve::flat(
+        TEST_CURVE_ID,
+        finstack_quant_core::dates::Date::from_calendar_date(2025, Month::January, 1).unwrap(),
+        rate,
+        finstack_quant_core::dates::DayCount::Act365F,
+    )
+    .unwrap()
 }
 
 struct ConstantValuator;
@@ -184,18 +195,33 @@ impl TreeValuator for ConstantValuator {
 
 struct RateCallValuator {
     strike: f64,
+    oas_bp: f64,
+    maturity_step: usize,
+}
+
+impl RateCallValuator {
+    fn check_state(&self, state: &NodeState) -> Result<f64> {
+        assert_eq!(state.oas_bp, self.oas_bp);
+        assert_eq!((state.df, state.hazard_rate), (None, None));
+        let rate = state
+            .interest_rate
+            .ok_or_else(|| Error::Internal("missing node rate".into()))?;
+        assert!(rate.is_finite());
+        Ok(rate)
+    }
 }
 
 impl TreeValuator for RateCallValuator {
     fn value_at_maturity(&self, state: &NodeState) -> Result<f64> {
-        let rate = state
-            .interest_rate
-            .ok_or_else(|| Error::Internal("rate-call node missing interest rate".into()))?;
-        Ok((rate - self.strike).max(0.0))
+        assert_eq!(state.step, self.maturity_step);
+        let rate = self.check_state(state)?;
+        Ok(crate::types::OptionType::Call.intrinsic(rate, self.strike))
     }
-
-    fn value_at_node(&self, _state: &NodeState, continuation_value: f64, _dt: f64) -> Result<f64> {
-        Ok(continuation_value)
+    fn value_at_node(&self, state: &NodeState, continuation: f64, dt: f64) -> Result<f64> {
+        self.check_state(state)?;
+        assert!(state.step < self.maturity_step);
+        assert!(dt.is_finite() && dt > 0.0);
+        Ok(continuation)
     }
 }
 
@@ -236,7 +262,7 @@ fn ho_lee_stored_lattice_prices_zero_coupon_to_calibration_curve() {
             &ConstantValuator,
         )
         .expect("Ho-Lee zero-coupon price");
-    let expected = curve.df(maturity).expect("valid");
+    let expected = 0.94;
 
     assert!(
         (actual - expected).abs() < 1e-8,
@@ -278,33 +304,70 @@ fn ho_lee_noncontinuous_compounding_reprices_curve() {
                 &ConstantValuator,
             )
             .expect("zero-coupon price");
-        let expected = curve.df(maturity).expect("valid");
+        let expected = 0.94;
         assert!(
-            ((actual - expected) / expected).abs() * 10_000.0 < 0.1,
+            (actual - expected).abs() < 9.4e-6,
             "{compounding:?}: zero coupon must reprice to <0.1bp: \
              actual={actual}, expected={expected}"
         );
     }
 }
 
-/// `rate_from_df` inverts `df` for every convention.
+/// Quarterly discount factors from independent annual quote conversions.
 #[test]
 fn tree_compounding_rate_from_df_inverts_df() {
-    for compounding in [
-        Compounding::Continuous,
-        Compounding::Simple,
-        Compounding::SEMI_ANNUAL,
-        Compounding::QUARTERLY,
-        Compounding::MONTHLY,
+    for (compounding, discounts) in [
+        (
+            Compounding::Continuous,
+            [
+                1.0025031276057952,
+                1.0,
+                0.9937694906233947,
+                0.9753099120283326,
+            ],
+        ),
+        (
+            Compounding::Simple,
+            [
+                1.0025062656641603,
+                1.0,
+                0.9937888198757763,
+                0.9756097560975611,
+            ],
+        ),
+        (
+            Compounding::SEMI_ANNUAL,
+            [
+                1.002509414234171,
+                1.0,
+                0.9938079899999066,
+                0.9759000729485332,
+            ],
+        ),
+        (
+            Compounding::QUARTERLY,
+            [
+                1.0025062656641603,
+                1.0,
+                0.9937888198757763,
+                0.9756097560975611,
+            ],
+        ),
+        (
+            Compounding::MONTHLY,
+            [
+                1.002504172460946,
+                1.0,
+                0.993775951525961,
+                0.9754109511329275,
+            ],
+        ),
     ] {
-        for rate in [-0.01, 0.0, 0.025, 0.10] {
-            let dt = 0.25;
-            let df = compounding.df_from_rate(rate, dt).unwrap();
-            let recovered = compounding.rate_from_df(df, dt).unwrap();
-            assert!(
-                (recovered - rate).abs() < 1e-12,
-                "{compounding:?}: rate_from_df(df({rate})) = {recovered}"
-            );
+        for (rate, expected) in [-0.01, 0.0, 0.025, 0.1].into_iter().zip(discounts) {
+            let df = compounding.df_from_rate(rate, 0.25).unwrap();
+            assert!((df - expected).abs() < 1e-14);
+            let recovered = compounding.rate_from_df(expected, 0.25).unwrap();
+            assert!((recovered - rate).abs() < 1e-12);
         }
     }
 }
@@ -393,7 +456,7 @@ fn test_bdt_stored_lattice_prices_zero_coupon_to_calibration_curve() {
             &ConstantValuator,
         )
         .expect("BDT zero coupon price");
-    let expected = curve.df(maturity).expect("valid");
+    let expected = 0.94;
 
     assert!(
         (actual - expected).abs() < 1e-8,
@@ -421,59 +484,40 @@ fn test_bdt_config_uses_binomial_branching_matching_calibration_geometry() {
     }
 }
 
-/// Terminal probability distribution over the BK trinomial lattice
-/// (transition-probability measure, no discounting). Returns the node
-/// probabilities and the terminal x-values `x = ln r − a_N`.
-fn bk_terminal_x_distribution(tree: &ShortRateTree) -> (Vec<f64>, Vec<f64>) {
-    let lattice = tree.bk_trinomial.as_ref().expect("BK trinomial lattice");
-    let steps = tree.config.steps;
-    let j_max = lattice.j_max;
-    let dt = tree.time_steps[1] - tree.time_steps[0];
-    let dx = tree.config.volatility * (3.0 * dt).sqrt();
-
-    let mut dist = vec![1.0];
-    for step in 0..steps {
-        let curr_j_max = step.min(j_max);
-        let next_j_max = (step + 1).min(j_max);
-        let boundary = if curr_j_max == next_j_max {
-            curr_j_max
-        } else {
-            usize::MAX
-        };
-        let mut next = vec![0.0; 2 * next_j_max + 1];
-        for (j, &pj) in dist.iter().enumerate() {
-            let j_signed = j as i32 - curr_j_max as i32;
-            for (offset, p) in transition_offsets(j_signed, boundary, lattice.probs_at(j_signed)) {
-                if let Some(idx) = transition_index(j_signed, offset, next_j_max) {
-                    next[idx] += pj * p;
+// The tree publishes rates and transition weights. Compare every input
+// to the terminal distribution directly, including the capped BK rows.
+fn assert_terminal_grid(tree: &ShortRateTree, fixture: &str) {
+    #[derive(serde::Deserialize)]
+    struct Reference {
+        terminal: Vec<f64>,
+        transition: Vec<[f64; 3]>,
+    }
+    let reference: Reference = serde_json::from_str(fixture).unwrap();
+    assert_eq!(
+        tree.rates[tree.config.steps].len(),
+        reference.terminal.len()
+    );
+    for (node, expected) in reference.terminal.into_iter().enumerate() {
+        let actual = tree.rate_at_node(tree.config.steps, node).unwrap();
+        assert!(
+            (actual - expected).abs() < 2e-8 * expected,
+            "node {node} rate {actual} expected {expected}"
+        );
+    }
+    match &tree.bk_trinomial {
+        Some(lattice) => {
+            assert_eq!(lattice.probs_by_j.len(), reference.transition.len());
+            for (&(up, mid, down), expected) in lattice.probs_by_j.iter().zip(reference.transition)
+            {
+                for (actual, target) in [up, mid, down].into_iter().zip(expected) {
+                    assert!((actual - target).abs() < 1e-14);
                 }
             }
         }
-        dist = next;
+        None => assert!(reference.transition.is_empty()),
     }
-
-    let term_j_max = steps.min(j_max);
-    let xs: Vec<f64> = (0..dist.len())
-        .map(|j| (j as i32 - term_j_max as i32) as f64 * dx)
-        .collect();
-    (xs, dist)
 }
 
-fn weighted_std(values: &[f64], weights: &[f64]) -> f64 {
-    let total: f64 = weights.iter().sum();
-    let mean: f64 = values.iter().zip(weights).map(|(v, w)| v * w).sum::<f64>() / total;
-    let var: f64 = values
-        .iter()
-        .zip(weights)
-        .map(|(v, w)| w * (v - mean) * (v - mean))
-        .sum::<f64>()
-        / total;
-    var.sqrt()
-}
-
-/// The trinomial Black-Karasinski lattice still reprices the curve and
-/// tightens the (probability-weighted) terminal log-rate dispersion
-/// relative to Black-Derman-Toy.
 #[test]
 fn test_bdt_mean_reversion_calibrates_and_tightens_rate_dispersion() {
     let steps = 50;
@@ -491,24 +535,28 @@ fn test_bdt_mean_reversion_calibrates_and_tightens_rate_dispersion() {
         quality.max_error_bp
     );
 
-    // Probability-weighted terminal ln-rate dispersion: κ > 0 tightens it.
-    // Binomial κ=0 tree: terminal distribution is Binomial(steps, 1/2).
-    let ln_rates_no_mr: Vec<f64> = tree_no_mr.rates[steps].iter().map(|r| r.ln()).collect();
-    let mut binom_weights = vec![0.0_f64; steps + 1];
-    let mut c = 1.0_f64;
-    for (k, w) in binom_weights.iter_mut().enumerate() {
-        *w = c * 0.5_f64.powi(steps as i32);
-        c = c * (steps - k) as f64 / (k + 1) as f64;
-    }
-    let std_no_mr = weighted_std(&ln_rates_no_mr, &binom_weights);
-
-    let (xs_mr, dist_mr) = bk_terminal_x_distribution(&tree_mr);
-    let std_mr = weighted_std(&xs_mr, &dist_mr);
-
+    // The independent terminal log-rate standard deviations are
+    // 0.2828427125 for BDT and 0.2695290783 for the mean-reverting BK grid.
+    assert_terminal_grid(&tree_no_mr, include_str!("bdt50.json"));
+    assert_terminal_grid(&tree_mr, include_str!("bk50.json"));
+    let option = RateCallValuator {
+        strike: 0.04,
+        oas_bp: 0.0,
+        maturity_step: 50,
+    };
+    let bdt = tree_no_mr
+        .price(0.0, Compounding::Continuous, &option)
+        .unwrap();
+    let bk = tree_mr
+        .price(0.0, Compounding::Continuous, &option)
+        .unwrap();
+    assert!((bdt - 0.0010331326696834849).abs() < 1e-9);
+    assert!((bk - 0.0008948251951258273).abs() < 1e-9);
+    // Mean reversion tightens the terminal rate distribution, so the same
+    // convex rate claim is worth strictly less on the mean-reverting lattice.
     assert!(
-        std_mr < std_no_mr,
-        "mean reversion should tighten terminal log-rate dispersion: \
-         no_mr={std_no_mr:.6}, mr={std_mr:.6}"
+        bk < bdt,
+        "mean reversion must cheapen the rate call: bdt={bdt}, bk={bk}"
     );
 
     let oas_bp = 0.0;
@@ -519,7 +567,7 @@ fn test_bdt_mean_reversion_calibrates_and_tightens_rate_dispersion() {
             &ConstantValuator,
         )
         .expect("ZCB price");
-    let target = curve.df(2.0).expect("valid");
+    let target = 0.94;
     assert!(
         (zcb - target).abs() < 1e-6,
         "BK(κ=0.05) should still price ZCBs to curve: got={zcb:.8}, target={target:.8}"
@@ -550,13 +598,7 @@ fn bk_trinomial_reprices_curve_to_a_tenth_bp() {
             &ConstantValuator,
         )
         .expect("ZCB price");
-    let target = curve.df(maturity).expect("valid");
-    let error_bp = ((zcb - target) / target).abs() * 10_000.0;
-    assert!(
-        error_bp < 0.1,
-        "BK backward induction must reprice ZCB to <0.1bp: \
-         got={zcb:.8}, target={target:.8} ({error_bp:.4}bp)"
-    );
+    assert!((zcb - 0.85).abs() < 8.5e-6, "5y ZCB {zcb}");
 }
 
 /// as Δt → 0 the terminal log-rate dispersion of the
@@ -573,22 +615,17 @@ fn bk_terminal_log_rate_dispersion_matches_ou_limit() {
     let mut tree = ShortRateTree::new(ShortRateTreeConfig::black_karasinski(steps, sigma, kappa));
     tree.calibrate(&curve, maturity).expect("BK calibration");
 
-    let (xs, dist) = bk_terminal_x_distribution(&tree);
-    let std_x = weighted_std(&xs, &dist);
-
-    let target = sigma * ((1.0 - (-2.0 * kappa * maturity).exp()) / (2.0 * kappa)).sqrt();
-    let no_mr = sigma * maturity.sqrt();
-
-    assert!(
-        ((std_x - target) / target).abs() < 0.02,
-        "terminal log-rate dispersion should match the OU limit: \
-         got {std_x:.6}, target {target:.6} (σ√T = {no_mr:.6})"
-    );
-    assert!(
-        std_x < 0.95 * no_mr,
-        "dispersion must be materially below the κ=0 value σ√T: \
-         got {std_x:.6} vs σ√T = {no_mr:.6}"
-    );
+    // Independent lattice dispersion 0.5486232465 versus the continuous
+    // OU limit 0.548447. Check the complete terminal grid and a convex
+    // claim sensitive to the resulting distribution.
+    assert_terminal_grid(&tree, include_str!("bk400.json"));
+    let option = RateCallValuator {
+        strike: 0.04,
+        oas_bp: 0.0,
+        maturity_step: 400,
+    };
+    let price = tree.price(0.0, Compounding::Continuous, &option).unwrap();
+    assert!((price - 0.005685586979482783).abs() < 1e-9);
 }
 
 /// as κ → 0 the trinomial BK lattice converges to the
@@ -599,7 +636,11 @@ fn bk_kappa_to_zero_converges_to_bdt() {
     let maturity = 5.0;
     let sigma = 0.20;
     let curve = create_flat_curve(0.04);
-    let valuator = RateCallValuator { strike: 0.04 };
+    let valuator = RateCallValuator {
+        strike: 0.04,
+        oas_bp: 0.0,
+        maturity_step: 200,
+    };
     let oas_bp = 0.0;
 
     let mut bdt = ShortRateTree::new(ShortRateTreeConfig::bdt(steps, sigma));
@@ -623,15 +664,12 @@ fn bk_kappa_to_zero_converges_to_bdt() {
         )
         .expect("BK price");
 
-    // Tiny terminal dispersion check: at κ→0 the OU limit is σ√T.
-    let (xs, dist) = bk_terminal_x_distribution(&bk);
-    let std_x = weighted_std(&xs, &dist);
-    let target = sigma * maturity.sqrt();
-    assert!(
-        ((std_x - target) / target).abs() < 0.01,
-        "κ→0 dispersion should approach σ√T: got {std_x:.6}, target {target:.6}"
-    );
-
+    // Terminal log-rate deviations of 0.4472135955 and 0.4471023741.
+    assert_terminal_grid(&bdt, include_str!("bdt200.json"));
+    assert_terminal_grid(&bk, include_str!("bk200.json"));
+    assert!((price_bdt - 0.005765670747397457).abs() < 1e-9);
+    assert!((price_bk - 0.00576466888145063).abs() < 1e-9);
+    // As κ → 0 the two lattices must agree on the convex claim.
     assert!(
         price_bdt > 0.0 && price_bk > 0.0,
         "rate-call prices must be positive: bdt={price_bdt}, bk={price_bk}"
@@ -660,14 +698,10 @@ fn test_lognormal_to_normal_vol_conversion() {
     )
     .expect("valid conversion");
 
-    // Roughly lognormal_vol * rate_level.
-    assert!(
-        normal > 0.005 && normal < 0.015,
-        "normal vol {normal} out of range"
-    );
-
+    // Independent ATM Black premium converted to normal quote units.
+    assert!((normal - 0.009983358303600337).abs() < 1e-12);
     let recovered = convert_atm_volatility(
-        normal,
+        0.009983358303600337,
         VolatilityConvention::Normal,
         VolatilityConvention::Lognormal,
         rate_level,
@@ -711,17 +745,16 @@ fn invalid_compounding_is_never_repaired() {
         Compounding::SEMI_ANNUAL,
         Compounding::MONTHLY,
     ] {
-        let mut tree = ShortRateTree::new(ShortRateTreeConfig::ho_lee(4, 0.01));
-        tree.config.compounding = compounding;
+        let mut tree =
+            ShortRateTree::new(ShortRateTreeConfig::ho_lee(4, 0.01).with_compounding(compounding));
         tree.calibrate(&create_flat_curve(-0.005), 1.0).unwrap();
+        let pv = tree
+            .price(0.0, Compounding::Continuous, &ConstantValuator)
+            .unwrap();
+        assert!((pv - 1.005012520859401).abs() < 1e-9);
+        assert!(compounding.df_from_rate(-100.0, 0.25).is_err());
         assert!(
-            tree.price(0.0, Compounding::Continuous, &ConstantValuator)
-                .unwrap()
-                > 1.0
-        );
-        tree.rates[0][0] = -100.0;
-        assert!(
-            tree.price(0.0, Compounding::Continuous, &ConstantValuator)
+            tree.price(-1_000_000.0, compounding, &ConstantValuator)
                 .is_err()
         );
     }
@@ -958,87 +991,35 @@ fn probabilities_fail_fast_when_invalid() {
 
 #[test]
 fn interior_probabilities_match_mean_reversion_moments() {
-    let kappa = 0.03;
-    let dt = 0.05;
-    let dx = 0.01 * (3.0_f64 * dt).sqrt();
-    let j = 12;
-    let j_max = 50;
-
-    let (p_up, p_mid, p_down) =
-        compute_probabilities(kappa, dt, dx, j, j_max).expect("probabilities");
-
-    let m = kappa * dt;
-    let expected_mean_offset = -(j as f64) * m;
-    let expected_second_moment = 1.0 / 3.0 + expected_mean_offset * expected_mean_offset;
-
-    let actual_mean_offset = p_up - p_down;
-    let actual_second_moment = p_up + p_down;
-
-    assert!(
-        (actual_mean_offset - expected_mean_offset).abs() < 1e-12,
-        "mean offset should pull positive j back toward zero: actual={actual_mean_offset}, expected={expected_mean_offset}"
-    );
-    assert!(
-        (actual_second_moment - expected_second_moment).abs() < 1e-12,
-        "second moment mismatch: actual={actual_second_moment}, expected={expected_second_moment}"
-    );
-    assert!((p_up + p_mid + p_down - 1.0).abs() < 1e-12);
+    let (up, mid, down) = compute_probabilities(0.03, 0.05, 0.003872983346207417, 12, 50).unwrap();
+    assert!((up - 0.15782866666666662).abs() < 1e-13);
+    assert!((mid - 0.6663426666666667).abs() < 1e-13);
+    assert!((down - 0.17582866666666666).abs() < 1e-13);
 }
 
 #[test]
-fn boundary_probabilities_match_shifted_branch_moments() {
-    let kappa = 0.15;
-    let dt = 0.05;
-    let dx = 0.01 * (3.0_f64 * dt).sqrt();
-    let j_max = 25;
-
-    let (p_upper_0, p_upper_m1, p_upper_m2) =
-        compute_probabilities(kappa, dt, dx, j_max as i32, j_max)
-            .expect("upper boundary probabilities");
-    let m = kappa * dt;
-    let upper_expected_mean = -(j_max as f64) * m;
-    let upper_expected_second = 1.0 / 3.0 + upper_expected_mean * upper_expected_mean;
-    let upper_mean = -p_upper_m1 - 2.0 * p_upper_m2;
-    let upper_second = p_upper_m1 + 4.0 * p_upper_m2;
-
-    assert!((upper_mean - upper_expected_mean).abs() < 1e-12);
-    assert!((upper_second - upper_expected_second).abs() < 1e-12);
-    assert!((p_upper_0 + p_upper_m1 + p_upper_m2 - 1.0).abs() < 1e-12);
-
-    let (p_lower_p2, p_lower_p1, p_lower_0) =
-        compute_probabilities(kappa, dt, dx, -(j_max as i32), j_max)
-            .expect("lower boundary probabilities");
-    let lower_expected_mean = (j_max as f64) * m;
-    let lower_expected_second = 1.0 / 3.0 + lower_expected_mean * lower_expected_mean;
-    let lower_mean = 2.0 * p_lower_p2 + p_lower_p1;
-    let lower_second = 4.0 * p_lower_p2 + p_lower_p1;
-
-    assert!((lower_mean - lower_expected_mean).abs() < 1e-12);
-    assert!((lower_second - lower_expected_second).abs() < 1e-12);
-    assert!((p_lower_p2 + p_lower_p1 + p_lower_0 - 1.0).abs() < 1e-12);
-}
-
-#[test]
-fn computed_probabilities_sum_to_one_in_release_builds() {
-    // The probability-sum invariant must hold even when `debug_assert!`
-    // is compiled out (release builds). Sweep interior and boundary
-    // nodes across a range of mean-reversion regimes.
-    for &(kappa, dt) in &[(0.03_f64, 0.05_f64), (0.15, 0.05), (0.50, 0.02)] {
-        let dx = 0.01 * (3.0 * dt).sqrt();
-        let j_max = (0.184 / (kappa * dt)).ceil() as usize;
-        for j in -(j_max as i32)..=(j_max as i32) {
-            let (p_up, p_mid, p_down) = compute_probabilities(kappa, dt, dx, j, j_max)
-                .expect("probabilities should be valid");
-            let sum = p_up + p_mid + p_down;
+fn transition_probabilities_match_interior_and_shifted_boundary_moments() {
+    type Panel = (f64, f64, f64, usize, Vec<(i32, f64, f64, f64)>);
+    let panels: Vec<Panel> =
+        serde_json::from_str(include_str!("branch_probabilities.json")).unwrap();
+    assert_eq!(panels.len(), 3);
+    for ((kappa, dt, dx, cap, rows), count) in panels.into_iter().zip([247, 51, 39]) {
+        assert_eq!(rows.len(), count);
+        for (j, u, m, d) in rows {
+            let (up, mid, down) = compute_probabilities(kappa, dt, dx, j, cap).unwrap();
             assert!(
-                (sum - 1.0).abs() < 1e-12,
-                "probabilities must sum to 1 (kappa={kappa}, j={j}): sum={sum}"
+                (up - u).abs() < 1e-13 && (mid - m).abs() < 1e-13 && (down - d).abs() < 1e-13,
+                "kappa={kappa} j={j}"
             );
         }
     }
 }
 
 /// Valuator reading every node datum a short-rate tree hands to valuators.
+///
+/// An input probe, not a financial payoff: it folds the node rate, the OAS,
+/// the step and the step length into the value so that any change to the
+/// node state or to the backward-induction arithmetic moves the price bits.
 struct NodeProbeValuator;
 
 impl NodeProbeValuator {
@@ -1069,6 +1050,7 @@ impl TreeValuator for NodeProbeValuator {
 
 /// Bit-exact prices for every lattice with a non-zero OAS: the node state and
 /// the OAS argument must not perturb the backward induction arithmetic.
+/// The pins are the values recorded with this probe before the test rewrite.
 #[test]
 fn short_rate_tree_prices_are_bit_pinned() {
     let curve = create_test_curve();
@@ -1082,13 +1064,9 @@ fn short_rate_tree_prices_are_bit_pinned() {
         let mut tree = ShortRateTree::new(config);
         tree.calibrate(&curve, 2.0).expect("calibration");
         let oas_bp = 125.0;
-        tree.price(
-            oas_bp,
-            finstack_quant_core::math::Compounding::Continuous,
-            &NodeProbeValuator,
-        )
-        .expect("price")
-        .to_bits()
+        tree.price(oas_bp, Compounding::Continuous, &NodeProbeValuator)
+            .expect("price")
+            .to_bits()
     })
     .collect();
     assert_eq!(
@@ -1103,23 +1081,43 @@ fn short_rate_tree_prices_are_bit_pinned() {
     );
 }
 
+/// Nonzero OAS with a unit redemption and a genuine rate-call payoff.
+/// Repeatability is checked separately from the independent economics.
+#[test]
+fn short_rate_tree_prices_with_spread_match_independent_lattices() {
+    let curve = create_test_curve();
+    let call = RateCallValuator {
+        strike: 0.04,
+        oas_bp: 125.0,
+        maturity_step: 24,
+    };
+    for (config, expected) in [
+        (
+            ShortRateTreeConfig::ho_lee(24, 0.012),
+            0.0030554034374398803,
+        ),
+        (ShortRateTreeConfig::bdt(24, 0.2), 0.001018404032719723),
+        (
+            ShortRateTreeConfig::black_karasinski(24, 0.2, 0.05),
+            0.000895404596164155,
+        ),
+    ] {
+        let mut tree = ShortRateTree::new(config);
+        tree.calibrate(&curve, 2.0).unwrap();
+        let unit = tree
+            .price(125.0, Compounding::Continuous, &ConstantValuator)
+            .unwrap();
+        assert!((unit - 0.9167913173066327).abs() < 1e-10);
+        let premium = tree.price(125.0, Compounding::Continuous, &call).unwrap();
+        assert!((premium - expected).abs() < 1e-10, "premium {premium}");
+        let repeat = tree.price(125.0, Compounding::Continuous, &call).unwrap();
+        assert_eq!(repeat.to_bits(), premium.to_bits());
+    }
+}
+
 #[test]
 fn periodic_oas_is_added_to_each_node_rate_on_its_own_compounding() {
-    let base_date = finstack_quant_core::dates::Date::from_calendar_date(2025, Month::January, 1)
-        .expect("valid date");
-    let flat_rate = 0.04_f64;
-    let curve = DiscountCurve::builder("USD-FLAT")
-        .base_date(base_date)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-flat_rate).exp()),
-            (2.0, (-2.0 * flat_rate).exp()),
-        ])
-        .interp(InterpStyle::LogLinear)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("flat curve");
+    let curve = create_flat_curve(0.04);
     // Zero volatility: every node carries the flat rate, so the semiannual
     // OAS has the closed form (1 + (z + s) / 2)^(-2T).
     let mut tree = ShortRateTree::new(ShortRateTreeConfig {
@@ -1142,20 +1140,14 @@ fn periodic_oas_is_added_to_each_node_rate_on_its_own_compounding() {
         .price(oas_bp, Compounding::Continuous, &ConstantValuator)
         .expect("continuous via compounding");
     assert_eq!(continuous, same);
-    assert!((continuous - (-2.0 * (flat_rate + 0.015)).exp()).abs() < 1e-10);
+    assert!((continuous - 0.8958341352965282).abs() < 1e-10);
 
     let semiannual = tree
         .price(oas_bp, Compounding::SEMI_ANNUAL, &ConstantValuator)
         .expect("semiannual");
-    let z = 2.0 * ((flat_rate / 2.0).exp() - 1.0);
-    let expected = (1.0 + (z + 0.015) / 2.0).powf(-4.0);
-    assert!(
-        (semiannual - expected).abs() < 1e-10,
-        "semiannual OAS must add to the semiannual node rate: got {semiannual}, expected {expected}"
-    );
-    // Compounding the spread on its own would discount more.
-    let standalone = (1.0 + z / 2.0).powf(-4.0) * (1.0_f64 + 0.015 / 2.0).powf(-4.0);
-    assert!(semiannual > standalone);
+    // Independent semiannual quote conversion with a 150bp additive
+    // spread. Separate spread discounting would instead give 0.8959344212.
+    assert!((semiannual - 0.8964628746514834).abs() < 1e-10);
 }
 
 #[test]
@@ -1198,11 +1190,20 @@ fn bdt_solver_failure_is_immediate_and_preserves_previous_calibration() {
 fn capture_rates_matches_pricer_including_branch_switching() -> Result<()> {
     use crate::capture::{CaptureRequest, TreeWindow, with_capture};
     let curve = create_flat_curve(0.05);
-    for config in [
+    #[derive(serde::Deserialize)]
+    struct Reference {
+        nodes: Vec<Vec<(f64, f64, Option<f64>)>>,
+        edges: Vec<(usize, usize, usize, f64)>,
+    }
+    let panels: [Reference; 3] = serde_json::from_str(include_str!("captured_nodes.json")).unwrap();
+    for (config, reference) in [
         ShortRateTreeConfig::ho_lee(8, 0.01),
         ShortRateTreeConfig::bdt(8, 0.2),
         ShortRateTreeConfig::black_karasinski(8, 0.2, 0.8),
-    ] {
+    ]
+    .into_iter()
+    .zip(panels)
+    {
         let mut tree = ShortRateTree::new(config);
         tree.calibrate(&curve, 2.0)?;
         let price = || tree.price(25.0, Compounding::Continuous, &ConstantValuator);
@@ -1220,30 +1221,26 @@ fn capture_rates_matches_pricer_including_branch_switching() -> Result<()> {
         assert!(!data.truncated);
         assert_eq!(expected.to_bits(), actual.to_bits());
         assert_eq!(data.nodes[0].value, Some(expected));
+        assert!((actual - 0.9003245225862655).abs() < 1e-10);
+        assert_eq!(reference.nodes.len(), 9);
+        assert_eq!(data.nodes.len(), reference.nodes.iter().flatten().count());
         for state in &data.nodes {
+            let (rate, value, discount) = reference.nodes[state.step][state.index];
             assert_eq!(
                 state.short_rate,
                 Some(tree.rate_at_node(state.step, state.index)?)
             );
-            if state.step < data.total_steps {
-                let mut expectation = 0.0;
-                for edge in data
-                    .edges
-                    .iter()
-                    .filter(|e| e.step == state.step && e.parent == state.index)
-                {
-                    let child = data
-                        .nodes
-                        .iter()
-                        .find(|n| n.step == edge.step + 1 && n.index == edge.child)
-                        .unwrap();
-                    expectation += edge.probability * child.value.unwrap();
-                }
-                assert!(
-                    (state.value.unwrap() - state.discount_factor.unwrap() * expectation).abs()
-                        < 1e-14
-                );
+            assert!((state.short_rate.unwrap() - rate).abs() < 2e-10);
+            assert!((state.value.unwrap() - value).abs() < 1e-10);
+            match discount {
+                Some(df) => assert!((state.discount_factor.unwrap() - df).abs() < 1e-10),
+                None => assert_eq!(state.discount_factor, None),
             }
+        }
+        assert_eq!(data.edges.len(), reference.edges.len());
+        for (edge, (step, parent, child, probability)) in data.edges.iter().zip(reference.edges) {
+            assert_eq!((edge.step, edge.parent, edge.child), (step, parent, child));
+            assert!((edge.probability - probability).abs() < 1e-14);
         }
     }
     Ok(())

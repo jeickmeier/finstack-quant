@@ -705,8 +705,8 @@ mod tests {
         let (b_avg, b_pct) = avg("B");
         assert!((a_avg + 5.6).abs() < 1e-12, "A {a_avg}");
         assert!((b_avg + 2.0).abs() < 1e-12, "B {b_avg}");
-        assert!((a_pct - 5.6 / 7.6).abs() < 1e-12, "A pct {a_pct}");
-        assert!((b_pct - 2.0 / 7.6).abs() < 1e-12, "B pct {b_pct}");
+        assert!((a_pct - 0.7368421052631579).abs() < 1e-12, "A pct {a_pct}");
+        assert!((b_pct - 0.2631578947368421).abs() < 1e-12, "B pct {b_pct}");
         Ok(())
     }
 

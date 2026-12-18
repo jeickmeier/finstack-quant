@@ -91,16 +91,32 @@ fn response_outlier_is_clipped_independently_of_units() {
     // The middle two absolute residuals average to 1.5. The five inliers
     // contribute -5 * location to the score and the upper outlier contributes
     // exactly one clipping threshold, irrespective of its magnitude.
-    let scale = 1.5 / 0.674_489_750_196_081_7;
-    let location = spec.tuning * scale / 5.0;
-    for units in [1e-180, 1., 1e180] {
+    // Huber score with tuning 1.345, native response units.
+    for (units, scale, location, tolerance) in [
+        (
+            1e-180,
+            2.223903327758403e-180,
+            5.982299951670103e-181,
+            1e-190,
+        ),
+        (1.0, 2.223903327758403, 0.5982299951670104, 1e-10),
+        (
+            1e+180,
+            2.2239033277584033e+180,
+            5.982299951670104e+179,
+            1e+170,
+        ),
+    ] {
         let y = [-2., -1., 0., 1., 2., 60.].map(|v| v * units);
         let fit = robust(&[], &y, &spec).unwrap();
-        close(fit.scale / units, scale);
-        close(fit.coefficients[0] / units, location);
-        close(predict_robust(&fit, &[], &[]).unwrap()[0] / units, location);
+        assert!((fit.scale - scale).abs() <= tolerance + 1e-8 * scale);
+        assert!((fit.coefficients[0] - location).abs() <= tolerance + 1e-8 * location);
+        assert!(
+            (predict_robust(&fit, &[], &[]).unwrap()[0] - location).abs()
+                <= tolerance + 1e-8 * location
+        );
         compare(&fit.weights[..5], &[1.; 5]);
-        close(fit.weights[5], spec.tuning * scale / (60. - location));
+        close(fit.weights[5], 0.050354559730992676);
     }
 }
 
@@ -112,8 +128,8 @@ fn opposing_outliers_cannot_mask_a_material_location_update() {
     let fit = robust(&[], &y, &spec).unwrap();
     // The extremes' clipped scores cancel. The observation at 5 also clips.
     // The five inliers sum to zero and the median absolute residual is 2.
-    let scale = 2.0 / 0.674_489_750_196_081_7;
-    let location = spec.tuning * scale / 5.0;
+    let scale = 2.965204437011204;
+    let location = 0.7976399935560138;
     assert!(fit.iterations > 1);
     close(fit.scale, scale);
     close(fit.coefficients[0], location);

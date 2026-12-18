@@ -39,12 +39,11 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::types::UnderlyingId;
-use finstack_quant_models::volatility::svi::SviParams;
+
 use time::Month;
 
 use crate::cal_utils;
 
-const SPOT: f64 = 100.0;
 const UNDERLYING: &str = "SPX";
 const DISCOUNT_ID: &str = "USD-OIS";
 
@@ -53,24 +52,18 @@ const DISCOUNT_ID: &str = "USD-OIS";
 /// Deliberately steep and rising so the forward `F(T) = SPOT * exp(r(T)*T)`
 /// is genuinely T-dependent — that non-flatness is what makes the per-slice
 /// forward-moneyness recomputation matter.
-fn zero_rate(t: f64) -> f64 {
-    0.01 + 0.09 * t
-}
-
-/// Forward used internally by SVI calibration: `F(T) = SPOT / DF(T)` with
-/// `DF(T) = exp(-r(T)*T)`, i.e. `F(T) = SPOT * exp(r(T)*T)`.
-fn forward(t: f64) -> f64 {
-    SPOT * (zero_rate(t) * t).exp()
-}
-
-/// Non-flat USD discount curve. Knot DFs are `exp(-r(T)*T)` so the forward
-/// curve seen by the SVI target matches [`forward`].
+// Continuous zero .01+.09t tabulated on ACT/365F discount and quote dates.
 fn nonflat_discount_curve(base_date: Date) -> DiscountCurve {
-    let knot_times = [0.0_f64, 0.5, 0.9, 1.5, 2.2, 3.0, 4.0];
-    let knots: Vec<(f64, f64)> = knot_times
-        .iter()
-        .map(|&t| (t, (-zero_rate(t) * t).exp()))
-        .collect();
+    let knots = [
+        (0.0, 1.0),
+        (0.5013698630136987, 0.9727412568931132),
+        (0.9, 0.9213640904987316),
+        (1.0, 0.9048374180359595),
+        (1.5013698630136987, 0.8042189423401577),
+        (2.2, 0.6328005458083922),
+        (3.0, 0.4317105234290797),
+        (4.0, 0.2276376883838127),
+    ];
     DiscountCurve::builder(DISCOUNT_ID)
         .base_date(base_date)
         .knots(knots)
@@ -81,47 +74,52 @@ fn nonflat_discount_curve(base_date: Date) -> DiscountCurve {
         .expect("non-flat discount curve")
 }
 
-/// One calibrated SVI expiry slice: its expiry (years) and true parameters.
-///
-/// The slices are calendar-monotone and pass the target's butterfly scan.
-fn true_slices() -> [(f64, SviParams); 3] {
-    [
-        (
-            0.5,
-            SviParams::new(0.020, 0.15, 0.3, 0.10, 0.25).expect("valid SVI fixture"),
-        ),
-        (
-            1.5,
-            SviParams::new(0.070, 0.16, 0.3, 0.05, 0.25).expect("valid SVI fixture"),
-        ),
-        (
-            3.0,
-            SviParams::new(0.190, 0.17, 0.3, 0.0, 0.25).expect("valid SVI fixture"),
-        ),
-    ]
-}
-
-/// Build option-vol quotes by evaluating each true SVI slice in *its own*
-/// forward-moneyness, so per-expiry `calibrate_svi` recovers the slice.
-fn svi_option_quotes(base_date: Date) -> Vec<MarketQuote> {
-    // Strike multipliers (relative to each slice's own forward) span a
-    // generous ITM/ATM/OTM range so the per-expiry SVI fit is well-posed.
-    let moneyness = [0.70_f64, 0.82, 0.92, 1.0, 1.10, 1.22, 1.40];
+// Dated SVI sheet. At K/F = .70,.82,.92,1,1.10,1.22,1.40,
+// w = a+b[rho*(log(K/F)-m)+hypot(log(K/F)-m,sigma)], vol=sqrt(w/T).
+// Parameters and held-out controls are checked separately below.
+fn svi_option_quotes() -> Vec<MarketQuote> {
     let mut quotes = Vec::new();
-    for (expiry_years, params) in true_slices() {
-        params
-            .validate()
-            .expect("true SVI slice must be arbitrage-valid");
-        let f = forward(expiry_years);
-        // Calendar date for this expiry, derived from the Act/365F year frac.
-        let expiry_date = base_date + time::Duration::days((expiry_years * 365.0).round() as i64);
-        for &mult in &moneyness {
-            let strike = mult * f;
-            let vol = params
-                .implied_vol((strike / f).ln(), expiry_years)
-                .expect("valid checked inputs");
+    for (expiry_date, row) in [
+        (
+            time::macros::date!(2025 - 07 - 04),
+            [
+                (71.96158228507392, 0.3932727862824986),
+                (84.29785353394374, 0.3599743256905297),
+                (94.57807957466859, 0.34086839750528347),
+                (102.80226040724847, 0.33387433141492534),
+                (113.08248644797332, 0.33805032347362307),
+                (125.41875769684313, 0.35943385744108913),
+                (143.92316457014783, 0.4050546059479437),
+            ],
+        ),
+        (
+            time::macros::date!(2026 - 07 - 04),
+            [
+                (87.04097393715993, 0.2906813332995939),
+                (101.96228375495879, 0.27612010908030277),
+                (114.3967086031245, 0.2693637671198264),
+                (124.34424848165706, 0.26869221320572767),
+                (136.77867332982277, 0.2741333014899349),
+                (151.69998314762162, 0.28703688911630126),
+                (174.08194787431987, 0.31032644691640104),
+            ],
+        ),
+        (
+            time::macros::date!(2028 - 01 - 02),
+            [
+                (162.1456883746764, 0.2862723973366423),
+                (189.94209209604952, 0.27936919439390506),
+                (213.10576186386047, 0.2772177648074103),
+                (231.6366976781092, 0.2783882181415011),
+                (254.80036744592013, 0.2830457240577243),
+                (282.5967711672932, 0.2912307947236109),
+                (324.2913767493528, 0.30464242837199085),
+            ],
+        ),
+    ] {
+        for (strike, vol) in row {
             quotes.push(MarketQuote::Vol(VolQuote::OptionVol {
-                id: QuoteId::new(format!("{UNDERLYING}-VOL-{expiry_years}-{mult}")),
+                id: QuoteId::new(format!("{UNDERLYING}-VOL-{expiry_date}-{strike}")),
                 underlying: UnderlyingId::new(UNDERLYING),
                 expiry: expiry_date,
                 strike,
@@ -138,39 +136,46 @@ fn svi_surface_grid_is_calendar_monotone_under_nonflat_curve() {
 
     // Sanity-check the fixture: the discount curve is genuinely non-flat, so
     // forwards differ materially across the calibrated expiries.
-    let f_short = forward(0.5);
-    let f_long = forward(3.0);
-    assert!(
-        f_long > f_short * 1.5,
-        "test fixture must use a steep non-flat curve: F(0.5)={f_short:.2}, F(3.0)={f_long:.2}"
-    );
-
     let discount = nonflat_discount_curve(base_date);
-    let source_market = MarketContext::new()
+    let source_market = cal_utils::spx_market()
         .insert(discount)
         .expect("insert market curve");
     let (prior, mut market_data) = cal_utils::split_market_context(&source_market);
 
-    let quotes = svi_option_quotes(base_date);
+    let quotes = svi_option_quotes();
     cal_utils::extend_market_data(&mut market_data, &quotes);
 
     // Target expiry grid STRADDLES the calibrated knots (0.5, 1.5, 3.0) so the
     // surface stores genuine cross-expiry interpolation results at 0.9 and 2.2.
-    let mut target_expiries = vec![0.9_f64, 2.2];
-    // Absolute strikes spanning ITM/ATM/OTM relative to the front forward.
-    let mut target_strikes = vec![80.0_f64, 95.0, 103.0, 115.0, 135.0];
-    // The published grid must cover and reprice the original dated quotes.
-    for quote in &quotes {
-        if let MarketQuote::Vol(VolQuote::OptionVol { expiry, strike, .. }) = quote {
-            target_expiries.push((*expiry - base_date).whole_days() as f64 / 365.0);
-            target_strikes.push(*strike);
-        }
-    }
-    target_expiries.sort_by(f64::total_cmp);
-    target_expiries.dedup();
-    target_strikes.sort_by(f64::total_cmp);
-    target_strikes.dedup();
-
+    let target_expiries = vec![0.5013698630136987, 0.9, 1.5013698630136987, 2.2, 3.0];
+    let target_strikes = vec![
+        71.96158228507392,
+        80.0,
+        84.29785353394374,
+        87.04097393715993,
+        94.57807957466859,
+        95.0,
+        101.96228375495879,
+        102.80226040724847,
+        103.0,
+        113.08248644797332,
+        114.3967086031245,
+        115.0,
+        124.34424848165706,
+        125.41875769684313,
+        135.0,
+        136.77867332982277,
+        143.92316457014783,
+        151.69998314762162,
+        162.1456883746764,
+        174.08194787431987,
+        189.94209209604952,
+        213.10576186386047,
+        231.6366976781092,
+        254.80036744592013,
+        282.5967711672932,
+        324.2913767493528,
+    ];
     let mut quote_sets: FxHashMap<String, Vec<QuoteId>> = FxHashMap::default();
     quote_sets.insert("svi_quotes".to_string(), cal_utils::quote_set_ids(&quotes));
 
@@ -178,10 +183,7 @@ fn svi_surface_grid_is_calendar_monotone_under_nonflat_curve() {
         id: "svi_surface_plan".to_string(),
         description: None,
         quote_sets: quote_sets.into_iter().collect(),
-        settings: CalibrationConfig {
-            fail_on_bad_fit: false,
-            ..CalibrationConfig::default()
-        },
+        settings: CalibrationConfig::default(),
         steps: vec![CalibrationStep {
             id: "svi_step".to_string(),
             quote_set: "svi_quotes".to_string(),
@@ -194,8 +196,8 @@ fn svi_surface_grid_is_calendar_monotone_under_nonflat_curve() {
                 discount_curve_id: Some(DISCOUNT_ID.into()),
                 target_expiries: target_expiries.clone(),
                 target_strikes: target_strikes.clone(),
-                spot_override: Some(SPOT),
-                dividend_yield_override: Some(0.0),
+                spot_override: None,
+                dividend_yield_override: None,
             }),
         }],
     };
@@ -219,7 +221,7 @@ fn svi_surface_grid_is_calendar_monotone_under_nonflat_curve() {
         "SVI surface calibration must converge; report: {report:?}"
     );
     assert!(
-        report.iterations > true_slices().len(),
+        report.iterations > 3,
         "iteration count must report solver work rather than expiry slice count"
     );
 
@@ -227,29 +229,50 @@ fn svi_surface_grid_is_calendar_monotone_under_nonflat_curve() {
     // on the report: one slice per quoted expiry, accounting for every solver
     // iteration, each reproducing the smile its quotes were generated from.
     let slices = &report.fitted_slices;
-    assert_eq!(slices.len(), true_slices().len());
+    assert_eq!(slices.len(), 3);
     assert_eq!(
         slices.iter().map(|slice| slice.iterations).sum::<usize>(),
         report.iterations
     );
-    for (slice, (expiry_years, truth)) in slices.iter().zip(true_slices()) {
-        assert!((slice.expiry - expiry_years).abs() < 1.0 / 365.0);
+    for (slice, (expiry, a, b, rho, m, sigma, atm)) in slices.iter().zip([
+        (
+            0.5013698630136987,
+            0.02,
+            0.15,
+            0.3,
+            0.1,
+            0.25,
+            0.33387433141492534,
+        ),
+        (
+            1.5013698630136987,
+            0.07,
+            0.16,
+            0.3,
+            0.05,
+            0.25,
+            0.26869221320572767,
+        ),
+        (3.0, 0.19, 0.17, 0.3, 0.0, 0.25, 0.2783882181415011),
+    ]) {
+        assert!((slice.expiry - expiry).abs() < 1e-12);
         assert!(slice.max_relative_quote_error.is_none());
         let finstack_quant_calibration::FittedSliceParameters::Svi(fitted) = &slice.parameters
         else {
-            panic!("SVI surface slices are SVI fits");
+            panic!("expected SVI")
         };
-        let fitted_vol = fitted
-            .implied_vol(0.0, slice.expiry)
-            .expect("fitted ATM vol");
-        let true_vol = truth.implied_vol(0.0, expiry_years).expect("true ATM vol");
-        assert!(
-            (fitted_vol - true_vol).abs() < 1e-3,
-            "fitted SVI slice at T={expiry_years} must reproduce the quoted smile: \
-             {fitted_vol} vs {true_vol}"
-        );
+        for (value, expected) in [
+            (fitted.a(), a),
+            (fitted.b(), b),
+            (fitted.rho(), rho),
+            (fitted.m(), m),
+            (fitted.sigma(), sigma),
+        ] {
+            assert!((value - expected).abs() < 1e-3, "{value} vs {expected}");
+        }
+        let vol = fitted.implied_vol(0., slice.expiry).expect("ATM");
+        assert!((vol - atm).abs() < 1e-3);
     }
-
     let context =
         MarketContext::try_from(result.result.final_market).expect("restore market context");
     let surface = context
@@ -259,46 +282,30 @@ fn svi_surface_grid_is_calendar_monotone_under_nonflat_curve() {
     // Calendar-spread no-arbitrage: total variance w = vol^2 * T must be
     // non-decreasing in T at every fixed absolute strike. With the pre-fix
     // single-k interpolation this is violated off-ATM (e.g. at strike 135).
-    let mut max_violation = 0.0_f64;
-    let mut violation_detail = String::new();
-    for &strike in &target_strikes {
-        let mut prev_w = f64::NEG_INFINITY;
-        let mut prev_t = 0.0_f64;
-        for &t in &target_expiries {
+    // Per-date rows of annualized vols in ascending strike order, including
+    // both unquoted tenors. The worksheet interpolates total variance.
+    let rows: Vec<Vec<f64>> =
+        serde_json::from_str(include_str!("../fixtures/svi_surface.json")).unwrap();
+    assert_eq!(rows.len(), target_expiries.len());
+    for (row, t) in rows.iter().zip(target_expiries) {
+        let (&expiry, controls) = row.split_first().unwrap();
+        assert_eq!(t, expiry);
+        assert_eq!(controls.len(), target_strikes.len());
+        for (&strike, &expected) in target_strikes.iter().zip(controls) {
             let vol = finstack_quant_models::volatility::get_surface_vol(&surface, t, strike)
-                .unwrap_or_else(|e| panic!("surface lookup at (T={t}, K={strike}) failed: {e}"));
+                .expect("grid vol");
             assert!(
-                vol.is_finite() && vol > 0.0,
-                "surface vol at (T={t}, K={strike}) must be positive and finite: {vol}"
+                (vol - expected).abs() < 1e-6,
+                "{t} {strike}: {vol} vs {expected}"
             );
-            let w = vol * vol * t;
-            if prev_w.is_finite() && w < prev_w {
-                let drop = prev_w - w;
-                if drop > max_violation {
-                    max_violation = drop;
-                    violation_detail = format!(
-                        "strike={strike:.1}: w(T={prev_t:.2})={prev_w:.6} > w(T={t:.2})={w:.6}"
-                    );
-                }
-            }
-            prev_w = w;
-            prev_t = t;
         }
     }
-
-    assert!(
-        max_violation <= 1e-6,
-        "SVI surface has a calendar-spread arbitrage (interpolated total \
-         variance decreases in T at a fixed strike): {violation_detail} \
-         (worst drop {max_violation:.3e}). The cross-expiry interpolation \
-         must recompute log-moneyness per slice."
-    );
 }
 
 #[test]
 fn calibrated_surfaces_preserve_total_variance_between_published_expiries() {
     let base_date = Date::from_calendar_date(2025, Month::January, 3).expect("base date");
-    let expiries = vec![182.0 / 365.0, 1.0];
+    let expiries = vec![0.4986301369863014, 1.0];
     let strikes = vec![80.0, 90.0, 100.0, 110.0, 120.0];
     let discount = DiscountCurve::builder(DISCOUNT_ID)
         .base_date(base_date)
@@ -308,13 +315,19 @@ fn calibrated_surfaces_preserve_total_variance_between_published_expiries() {
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .expect("zero-rate discount curve");
-    let source_market = MarketContext::new()
+    let source_market = cal_utils::spx_market()
         .insert(discount)
         .expect("insert market curve");
     let mut quotes = Vec::new();
-    for (days, total_variance) in [(182, 0.04_f64), (365, 0.0401)] {
-        let expiry = base_date + time::Duration::days(days);
-        let vol = (total_variance / (days as f64 / 365.0)).sqrt();
+    // Flat total variances .04 and .0401, ACT/365F.
+    for (days, expiry, vol) in [
+        (182, time::macros::date!(2025 - 07 - 04), 0.2832309662091704),
+        (
+            365,
+            time::macros::date!(2026 - 01 - 03),
+            0.20024984394500786,
+        ),
+    ] {
         for &strike in &strikes {
             quotes.push(MarketQuote::Vol(VolQuote::OptionVol {
                 id: QuoteId::new(format!("flat-{days}-{strike}")),
@@ -336,8 +349,8 @@ fn calibrated_surfaces_preserve_total_variance_between_published_expiries() {
             beta: 1.0,
             target_expiries: expiries.clone(),
             target_strikes: strikes.clone(),
-            spot_override: Some(SPOT),
-            dividend_yield_override: Some(0.0),
+            spot_override: None,
+            dividend_yield_override: None,
             expiry_extrapolation: FittedExpiryExtrapolation::Error,
         }),
         StepParams::SviSurface(SviSurfaceParams {
@@ -347,15 +360,13 @@ fn calibrated_surfaces_preserve_total_variance_between_published_expiries() {
             base_date,
             underlying_ticker: UNDERLYING.into(),
             discount_curve_id: Some(DISCOUNT_ID.into()),
-            target_expiries: expiries.clone(),
+            target_expiries: expiries,
             target_strikes: strikes.clone(),
-            spot_override: Some(SPOT),
-            dividend_yield_override: Some(0.0),
+            spot_override: None,
+            dividend_yield_override: None,
         }),
     ];
     for params in steps {
-        let mut settings = CalibrationConfig::default();
-        settings.vol_surface.validation_tolerance = 1e-6;
         let envelope = CalibrationEnvelope {
             schema_url: None,
             schema: finstack_quant_calibration::api::schema::CalibrationSchema::CURRENT,
@@ -363,7 +374,7 @@ fn calibrated_surfaces_preserve_total_variance_between_published_expiries() {
                 id: "delivered-total-variance".into(),
                 description: None,
                 quote_sets: [("flat".into(), cal_utils::quote_set_ids(&quotes))].into(),
-                settings,
+                settings: CalibrationConfig::default(),
                 steps: vec![CalibrationStep {
                     id: "surface".into(),
                     quote_set: "flat".into(),
@@ -377,20 +388,19 @@ fn calibrated_surfaces_preserve_total_variance_between_published_expiries() {
         assert!(result.result.report.success, "{:?}", result.result.report);
         let context = MarketContext::try_from(result.result.final_market).expect("restore context");
         let surface = context.get_surface("FLAT-VOL").expect("delivered surface");
-        for &strike in &strikes {
-            let mut previous_variance = 0.0;
-            for n in 0..=40 {
-                let expiry = expiries[0] + (expiries[1] - expiries[0]) * f64::from(n) / 40.0;
+        // Linear total variance between .04 and .0401 on 40 equal intervals.
+        let controls: Vec<[f64; 2]> =
+            serde_json::from_str(include_str!("../fixtures/flat_calendar.json")).unwrap();
+        assert_eq!(controls.len(), 41);
+        for [expiry, expected] in controls {
+            for &strike in &strikes {
                 let vol =
                     finstack_quant_models::volatility::get_surface_vol(&surface, expiry, strike)
-                        .expect("public surface lookup");
-                let variance = vol * vol * expiry;
+                        .expect("surface");
                 assert!(
-                    variance + 1e-12 >= previous_variance,
-                    "delivered surface loses calendar monotonicity at T={expiry}, K={strike}: \
-                     {previous_variance} -> {variance}"
+                    (vol - expected).abs() < 1e-6,
+                    "{expiry} {strike}: {vol} vs {expected}"
                 );
-                previous_variance = variance;
             }
         }
     }
@@ -402,28 +412,56 @@ fn surface_acceptance_policy_preserves_fit_and_execution_controls() {
     use finstack_quant_calibration::validation::ValidationMode;
     let base_date = Date::from_calendar_date(2025, Month::January, 3).expect("base date");
     let strikes = vec![70.0, 80.0, 90.0, 100.0, 110.0, 120.0, 140.0];
-    let discount = nonflat_discount_curve(base_date);
-    let quote_forward = SPOT / discount.df(1.0).expect("valid");
-    let truth = finstack_quant_models::volatility::sabr::SabrParameters::new(0.2, 1.0, 1.0, -0.3)
-        .expect("SABR truth");
-    let source_market = MarketContext::new()
+    let discount = DiscountCurve::flat(
+        DISCOUNT_ID,
+        base_date,
+        0.03,
+        finstack_quant_core::dates::DayCount::Act365F,
+    )
+    .expect("3% discount");
+    let source_market = cal_utils::spx_market()
         .insert(discount)
         .expect("insert market curve");
-    let quotes: Vec<_> = strikes
-        .iter()
-        .map(|&strike| {
-            let vol = truth
-                .implied_vol_lognormal(quote_forward, strike, 1.0)
-                .expect("model quote");
-            MarketQuote::Vol(VolQuote::OptionVol {
-                id: QuoteId::new(format!("matrix-{strike}")),
+    // QuantLib sabrVolatility, 3% continuous forward carry, alpha=.2,
+    // beta=1, nu=1, rho=-.3. Two rows exercise calendar validation.
+    // Sparse publication omits material curvature in both wings.
+    let mut quotes = Vec::new();
+    for (expiry, row) in [
+        (
+            time::macros::date!(2026 - 01 - 03),
+            [
+                0.3200670268250929,
+                0.27840687369457584,
+                0.24305634483903008,
+                0.21681792663303187,
+                0.20464954574092456,
+                0.20742027270303354,
+                0.23424902776146786,
+            ],
+        ),
+        (
+            time::macros::date!(2027 - 01 - 03),
+            [
+                0.3471933344227777,
+                0.30327093186936877,
+                0.26533335244531103,
+                0.23539694372451103,
+                0.21799633169942673,
+                0.21611299422919364,
+                0.2400985692826295,
+            ],
+        ),
+    ] {
+        for (&strike, vol) in strikes.iter().zip(row) {
+            quotes.push(MarketQuote::Vol(VolQuote::OptionVol {
+                id: QuoteId::new(format!("matrix-{expiry}-{strike}")),
                 underlying: UNDERLYING.into(),
-                expiry: base_date + time::Duration::days(365),
+                expiry,
                 strike,
                 vol,
-            })
-        })
-        .collect();
+            }));
+        }
+    }
     let (prior_market, mut market_data) = cal_utils::split_market_context(&source_market);
     cal_utils::extend_market_data(&mut market_data, &quotes);
     let steps = [
@@ -433,10 +471,10 @@ fn surface_acceptance_policy_preserves_fit_and_execution_controls() {
             underlying_ticker: UNDERLYING.into(),
             discount_curve_id: Some(DISCOUNT_ID.into()),
             beta: 1.0,
-            target_expiries: vec![1.0],
+            target_expiries: vec![1.0, 2.0],
             target_strikes: strikes.clone(),
-            spot_override: Some(SPOT),
-            dividend_yield_override: Some(0.0),
+            spot_override: None,
+            dividend_yield_override: None,
             expiry_extrapolation: FittedExpiryExtrapolation::Error,
         }),
         StepParams::SviSurface(SviSurfaceParams {
@@ -446,88 +484,79 @@ fn surface_acceptance_policy_preserves_fit_and_execution_controls() {
             base_date,
             underlying_ticker: UNDERLYING.into(),
             discount_curve_id: Some(DISCOUNT_ID.into()),
-            target_expiries: vec![1.0],
+            target_expiries: vec![1.0, 2.0],
             target_strikes: strikes,
-            spot_override: Some(SPOT),
-            dividend_yield_override: Some(0.0),
+            spot_override: None,
+            dividend_yield_override: None,
         }),
     ];
+    // Each row gives the policy and expected diagnostic outcome for
+    // dense and sparse publication. The 10% cap is a deliberate validation
+    // failure. The ordinary arbitrage and 0.001 quote gates remain active.
+    use ValidationMode::{Error, Warn};
     for params in steps {
-        for fit_success in [true, false] {
-            let mut params = params.clone();
-            if !fit_success {
-                // Model slices still fit; the coarser delivered grid loses quote accuracy.
-                match &mut params {
-                    StepParams::VolSurface(p) => p.target_strikes = vec![70.0, 100.0, 140.0],
-                    StepParams::SviSurface(p) => {
-                        p.target_strikes = vec![70.0, 90.0, 100.0, 120.0, 140.0]
-                    }
-                    _ => unreachable!(),
+        let mut sparse = params.clone();
+        match &mut sparse {
+            StepParams::VolSurface(p) => p.target_strikes = vec![70., 100., 140.],
+            StepParams::SviSurface(p) => p.target_strikes = vec![70., 90., 100., 120., 140.],
+            _ => unreachable!(),
+        }
+        for (panel, mode, limit, strict_rejects, success, valid, warning, fit) in [
+            (&params, Warn, 5., false, true, true, false, true),
+            (&params, Error, 5., false, true, true, false, true),
+            (&params, Warn, 0.1, false, true, true, true, true),
+            (&params, Error, 0.1, true, false, false, false, true),
+            (&sparse, Warn, 5., true, false, true, false, false),
+            (&sparse, Error, 5., true, false, true, false, false),
+            (&sparse, Warn, 0.1, true, false, true, true, false),
+            (&sparse, Error, 0.1, true, false, false, false, false),
+        ] {
+            for (fail_on_bad_fit, rejects) in [(true, strict_rejects), (false, false)] {
+                let mut settings = CalibrationConfig {
+                    validation_mode: mode.clone(),
+                    fail_on_bad_fit,
+                    ..Default::default()
+                };
+                settings.validation.max_volatility = limit;
+                let envelope = CalibrationEnvelope {
+                    schema_url: None,
+                    schema: finstack_quant_calibration::api::schema::CalibrationSchema::CURRENT,
+                    plan: CalibrationPlan {
+                        id: "surface-policy".into(),
+                        description: None,
+                        quote_sets: [("quotes".into(), cal_utils::quote_set_ids(&quotes))].into(),
+                        settings,
+                        steps: vec![CalibrationStep {
+                            id: "surface".into(),
+                            quote_set: "quotes".into(),
+                            params: panel.clone(),
+                        }],
+                    },
+                    market_data: market_data.clone(),
+                    prior_market: prior_market.clone(),
+                };
+                let execution = engine::calibrate(&envelope);
+                if rejects {
+                    assert!(execution.is_err(), "{panel:?} {mode:?} {limit}");
+                    continue;
                 }
-            }
-            for violation in [true, false] {
-                for mode in [ValidationMode::Warn, ValidationMode::Error] {
-                    for fail_on_bad_fit in [true, false] {
-                        let mut settings = CalibrationConfig {
-                            validation_mode: mode.clone(),
-                            fail_on_bad_fit,
-                            ..Default::default()
-                        };
-                        settings.vol_surface.validation_tolerance = 0.001;
-                        settings.validation.check_arbitrage = false;
-                        settings.validation.max_volatility = if violation { 0.1 } else { 5.0 };
-                        let envelope = CalibrationEnvelope {
-                            schema_url: None,
-                            schema:
-                                finstack_quant_calibration::api::schema::CalibrationSchema::CURRENT,
-                            plan: CalibrationPlan {
-                                id: "surface-policy".into(),
-                                description: None,
-                                quote_sets: [("quotes".into(), cal_utils::quote_set_ids(&quotes))]
-                                    .into(),
-                                settings,
-                                steps: vec![CalibrationStep {
-                                    id: "surface".into(),
-                                    quote_set: "quotes".into(),
-                                    params: params.clone(),
-                                }],
-                            },
-                            market_data: market_data.clone(),
-                            prior_market: prior_market.clone(),
-                        };
-                        let expected_success =
-                            fit_success && !(violation && mode == ValidationMode::Error);
-                        let result = engine::calibrate(&envelope);
-                        if fail_on_bad_fit && !expected_success {
-                            assert!(
-                                result.is_err(),
-                                "{params:?}, fit={fit_success}, violation={violation}, mode={mode:?}"
-                            );
-                            continue;
-                        }
-                        let result = result.expect("accepted execution policy");
-                        let report = &result.result.step_reports["surface"];
-                        assert_eq!(
-                            report.success, expected_success,
-                            "{params:?}, fit={fit_success}, violation={violation}, mode={mode:?}: {report:?}"
-                        );
-                        assert_eq!(
-                            report.metadata.contains_key("validation_warning"),
-                            violation && mode == ValidationMode::Warn
-                        );
-                        assert_eq!(
-                            report.validation_passed,
-                            !(violation && mode == ValidationMode::Error)
-                        );
-                        if violation && mode == ValidationMode::Error {
-                            assert!(
-                                report
-                                    .validation_error
-                                    .as_deref()
-                                    .is_some_and(|s| s.contains("volatility"))
-                            );
-                        }
-                    }
+                let result = execution.expect("policy execution");
+                let report = &result.result.step_reports["surface"];
+                assert_eq!(report.success, success, "{report:?}");
+                assert_eq!(report.validation_passed, valid, "{report:?}");
+                assert_eq!(
+                    report.metadata.contains_key("validation_warning"),
+                    warning,
+                    "{report:?}"
+                );
+                assert_eq!(report.max_residual <= 0.001, fit, "{report:?}");
+                if !valid {
+                    assert!(
+                        report
+                            .validation_error
+                            .as_deref()
+                            .is_some_and(|s| s.contains("volatility"))
+                    );
                 }
             }
         }
@@ -538,38 +567,57 @@ fn surface_acceptance_policy_preserves_fit_and_execution_controls() {
 fn svi_density_scan_obeys_global_arbitrage_and_report_policy() {
     use finstack_quant_calibration::validation::ValidationMode;
     let base_date = Date::from_calendar_date(2025, Month::January, 3).expect("base date");
-    let truth = SviParams::new(0.015, 0.5, 0.6, 0.2, 0.1).expect("valid SVI fixture");
-    truth.validate().expect("necessary SVI conditions");
-    assert!(
-        (0..=200).any(|i| truth.durrleman_g(-1.5 + 0.015 * f64::from(i)) < -1e-10),
-        "the truth slice must violate Durrleman's condition"
-    );
-    let strikes: Vec<_> = [-0.5_f64, -0.3, -0.1, 0.0, 0.1, 0.2, 0.3, 0.5]
-        .iter()
-        .map(|k| SPOT * k.exp())
-        .collect();
-    // Lift the second smile by a constant in total variance. The full strike
-    // grid then has calendar coverage without introducing a calendar breach.
-    let later = SviParams::new(
-        truth.a() + 0.01,
-        truth.b(),
-        truth.rho(),
-        truth.m(),
-        truth.sigma(),
-    )
-    .expect("parallel variance shift");
+    // SVI a=.015 (year 1), .025 (year 2), b=.5, rho=.6, m=.2,
+    // sigma=.1. Independent analytic Durrleman g(.5)=-0.45830907
+    // in year one, at the right boundary of the quote panel.
+    let strikes = vec![
+        60.653065971263345,
+        74.08182206817179,
+        90.48374180359595,
+        100.0,
+        110.51709180756477,
+        122.14027581601698,
+        134.9858807576003,
+        164.87212707001282,
+    ];
     let mut quotes = Vec::new();
-    for (years, params) in [(1, truth), (2, later)] {
-        let expiry = base_date + time::Duration::days(365 * i64::from(years));
-        for &strike in &strikes {
+    for (years, expiry, row) in [
+        (
+            1,
+            time::macros::date!(2026 - 01 - 03),
+            [
+                0.39818763239617794,
+                0.3463393937738519,
+                0.28829478491366956,
+                0.2584635349038419,
+                0.23603109566041242,
+                0.25495097567963926,
+                0.34016272299982364,
+                0.5129462769222709,
+            ],
+        ),
+        (
+            2,
+            time::macros::date!(2027 - 01 - 03),
+            [
+                0.2903044872140919,
+                0.2549028988454616,
+                0.21577057608536318,
+                0.19596351557750424,
+                0.18126041779530183,
+                0.19364916731037085,
+                0.25070967085321494,
+                0.3695361166438397,
+            ],
+        ),
+    ] {
+        for (&strike, vol) in strikes.iter().zip(row) {
             quotes.push(MarketQuote::Vol(VolQuote::OptionVol {
                 id: QuoteId::new(format!("density-{years}y-{strike}")),
                 underlying: UNDERLYING.into(),
                 expiry,
                 strike,
-                vol: params
-                    .implied_vol((strike / SPOT).ln(), f64::from(years))
-                    .expect("vol"),
+                vol,
             }));
         }
     }
@@ -582,68 +630,67 @@ fn svi_density_scan_obeys_global_arbitrage_and_report_policy() {
         .build()
         .expect("discount");
     let (prior_market, mut market_data) = cal_utils::split_market_context(
-        &MarketContext::new()
+        &cal_utils::spx_market()
             .insert(discount)
             .expect("insert market curve"),
     );
     cal_utils::extend_market_data(&mut market_data, &quotes);
-    for check_arbitrage in [true, false] {
-        for mode in [ValidationMode::Warn, ValidationMode::Error] {
-            let mut settings = CalibrationConfig {
-                validation_mode: mode.clone(),
-                fail_on_bad_fit: false,
-                ..Default::default()
-            };
-            settings.vol_surface.validation_tolerance = 0.1;
-            settings.validation.check_arbitrage = check_arbitrage;
-            let envelope = CalibrationEnvelope {
-                schema_url: None,
-                schema: finstack_quant_calibration::api::schema::CalibrationSchema::CURRENT,
-                plan: CalibrationPlan {
-                    id: "density-policy".into(),
-                    description: None,
-                    quote_sets: [("quotes".into(), cal_utils::quote_set_ids(&quotes))].into(),
-                    settings,
-                    steps: vec![CalibrationStep {
-                        id: "surface".into(),
-                        quote_set: "quotes".into(),
-                        params: StepParams::SviSurface(SviSurfaceParams {
-                            expiry_extrapolation: FittedExpiryExtrapolation::Error,
-                            slice_vol_tolerance: 0.005,
-                            vol_surface_id: "DENSITY".into(),
-                            base_date,
-                            underlying_ticker: UNDERLYING.into(),
-                            discount_curve_id: Some(DISCOUNT_ID.into()),
-                            target_expiries: vec![1.0, 2.0],
-                            target_strikes: strikes.clone(),
-                            spot_override: Some(SPOT),
-                            dividend_yield_override: Some(0.0),
-                        }),
-                    }],
-                },
-                market_data: market_data.clone(),
-                prior_market: prior_market.clone(),
-            };
-            let result = engine::calibrate(&envelope).expect("return diagnostic report");
-            let report = &result.result.step_reports["surface"];
-            assert_eq!(
-                report.success,
-                !check_arbitrage || mode == ValidationMode::Warn,
+    for (check_arbitrage, mode, success) in [
+        (true, ValidationMode::Warn, true),
+        (true, ValidationMode::Error, false),
+        (false, ValidationMode::Warn, true),
+        (false, ValidationMode::Error, true),
+    ] {
+        let mut settings = CalibrationConfig {
+            validation_mode: mode.clone(),
+            fail_on_bad_fit: false,
+            ..Default::default()
+        };
+        settings.validation.check_arbitrage = check_arbitrage;
+        let envelope = CalibrationEnvelope {
+            schema_url: None,
+            schema: finstack_quant_calibration::api::schema::CalibrationSchema::CURRENT,
+            plan: CalibrationPlan {
+                id: "density-policy".into(),
+                description: None,
+                quote_sets: [("quotes".into(), cal_utils::quote_set_ids(&quotes))].into(),
+                settings,
+                steps: vec![CalibrationStep {
+                    id: "surface".into(),
+                    quote_set: "quotes".into(),
+                    params: StepParams::SviSurface(SviSurfaceParams {
+                        expiry_extrapolation: FittedExpiryExtrapolation::Error,
+                        slice_vol_tolerance: 0.005,
+                        vol_surface_id: "DENSITY".into(),
+                        base_date,
+                        underlying_ticker: UNDERLYING.into(),
+                        discount_curve_id: Some(DISCOUNT_ID.into()),
+                        target_expiries: vec![1.0, 2.0],
+                        target_strikes: strikes.clone(),
+                        spot_override: None,
+                        dividend_yield_override: None,
+                    }),
+                }],
+            },
+            market_data: market_data.clone(),
+            prior_market: prior_market.clone(),
+        };
+        let result = engine::calibrate(&envelope).expect("return diagnostic report");
+        let report = &result.result.step_reports["surface"];
+        assert!(report.max_residual <= 0.001, "{report:?}");
+        assert_eq!(report.success, success, "{report:?}");
+        let detail = if mode == ValidationMode::Warn {
+            report.metadata.get("validation_warning")
+        } else {
+            report.validation_error.as_ref()
+        };
+        if check_arbitrage {
+            assert!(
+                detail.is_some_and(|text| text.contains("Durrleman")),
                 "{report:?}"
             );
-            let detail = if mode == ValidationMode::Warn {
-                report.metadata.get("validation_warning")
-            } else {
-                report.validation_error.as_ref()
-            };
-            if check_arbitrage {
-                assert!(
-                    detail.is_some_and(|text| text.contains("Durrleman")),
-                    "{report:?}"
-                );
-            } else {
-                assert!(detail.is_none(), "{report:?}");
-            }
+        } else {
+            assert!(detail.is_none(), "{report:?}");
         }
     }
 }

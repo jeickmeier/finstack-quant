@@ -14,7 +14,7 @@ use finstack_quant_core::market_data::surfaces::{
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::closed_form::black76_price;
-use finstack_quant_models::rates::hw1f::Hw1fMcConfig;
+
 use finstack_quant_valuations_core::pricer::Pricer;
 use finstack_quant_valuations_rates::swaption::{
     BermudanSchedule, BermudanSwaption, BermudanSwaptionLmmPricer, lmm_bermudan_mc_config,
@@ -47,7 +47,11 @@ fn public_helper_produces_positive_finite_override() {
     let analytic_vol = calibrate_bermudan_lmm_base_vol(&swaption, &analytic_market, as_of)
         .expect("analytic curve LMM fit");
     assert!((base_vol - analytic_vol).abs() < 1e-12);
-    assert!(base_vol.is_finite() && base_vol > 0.0);
+    // Jan 17 ACT/365F annual dates, 3% continuous. Weighting the 4 live
+    // second loadings by adjacent DF drops gives beta=.23076315092670646
+    // and Rebonato norm .8031045771241943. Divide the Black quote by it.
+    assert!((base_vol - 0.27393692710330375).abs() < 1e-12);
+    assert!((analytic_vol - 0.27393692710330375).abs() < 1e-12);
     assert!(
         (base_vol - SURFACE_VOL).abs() > 1.0e-6,
         "the forward-loading scale must not be the raw swaption quote"
@@ -64,9 +68,7 @@ fn public_helper_produces_positive_finite_override() {
 fn lmm_uses_source_clock_and_requires_observed_coordinates() {
     use finstack_quant_core::dates::{DayCount, VolatilityClock};
     let day = time::macros::date!(2025 - 01 - 17);
-    let mut swaption = test_swaption();
-    swaption.instrument_pricing_overrides.model_config.vol_surface_extrapolation =
-        finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
+    let swaption = test_swaption();
     let run = |base, day_count, emax, kmax, dated| {
         let mut builder = VolSurface::builder("USD-SWPNVOL")
             .expiries(&[0.001, emax])
@@ -89,7 +91,9 @@ fn lmm_uses_source_clock_and_requires_observed_coordinates() {
     };
     let ref_vol = run(day, DayCount::Act365F, 10.0, 0.20, true).expect("source");
     let other = run(day, DayCount::Act360, 10.0, 0.20, true).expect("different annualization");
-    assert!((other / ref_vol - (365.0_f64 / 360.0).sqrt()).abs() < 1e-12);
+    // Equal total variance converted from each quote clock.
+    assert!((ref_vol - 0.24903357009391253).abs() < 1e-12);
+    assert!((other - 0.25075700636776094).abs() < 1e-12);
     assert!(run(day, DayCount::Act365F, 10.0, 0.20, false).is_err());
     assert!(
         run(
@@ -126,11 +130,11 @@ fn public_helper_matches_exact_one_forward_displaced_black_premium() {
     swaption.underlying_float_leg.end = end;
     swaption.underlying_float_leg.day_count = DayCount::Act365F;
     swaption.exercise_schedule = BermudanSchedule::new(vec![start]);
-    let rate = 1.005_f64.ln();
+    // 1.005^(-20) for annual simple forwards of 50bp.
     let curve = DiscountCurve::builder("D")
         .base_date(as_of)
         .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (20.0, (-rate * 20.0).exp())])
+        .knots([(0.0, 1.0), (20.0, 0.9050629042666527)])
         .interp(InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -167,25 +171,15 @@ fn public_helper_matches_exact_one_forward_displaced_black_premium() {
     assert!((params.initial_forwards[0] - 0.005).abs() < 1e-14);
     assert!((params.displacements[0] - 0.005).abs() < 1e-14);
     let model_premium = black76_price(
-        params.initial_forwards[0] + params.displacements[0],
-        params.initial_forwards[0] + params.displacements[0],
+        0.010,
+        0.010,
         base_vol,
         params.tenors[0],
         finstack_quant_models::types::OptionType::Call,
     )
     .expect("valid option inputs");
-    let market_premium = black76_price(
-        params.initial_forwards[0],
-        params.initial_forwards[0],
-        0.50,
-        params.tenors[0],
-        finstack_quant_models::types::OptionType::Call,
-    )
-    .expect("valid option inputs");
-    assert!(
-        (model_premium - market_premium).abs() < 1e-14,
-        "conversion must preserve the canonical Black premium: model={model_premium}, market={market_premium}"
-    );
+    // Shifted Black inversion of the analytical ATM premium at 1%.
+    assert!((base_vol - 0.23128161151895077).abs() < 1e-12);
     // Independent analytical ATM Black premium, per unit annuity.
     // Verified to 1e-14 with libm::erfc-backed `norm_cdf`.
     let expected_premium = 0.002_854_023_497_798_254_7;
@@ -294,16 +288,20 @@ fn pricing_consumes_override_without_reading_surface() {
     let pricing_market = MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
-    let pricer = BermudanSwaptionLmmPricer::with_config(Hw1fMcConfig {
-        num_paths: 32,
-        min_steps_between_events: 1,
-        ..lmm_bermudan_mc_config()
-    });
+    let pricer = BermudanSwaptionLmmPricer::with_config(lmm_bermudan_mc_config());
     let result = pricer
         .price_dyn(&swaption, &pricing_market, as_of)
         .expect("pricing with explicit LMM base vol and no surface");
 
-    assert!(result.value.amount().is_finite());
+    // A payer can choose just the first exercise or be bounded by the
+    // sum of four calls. Independent flat 3% Black estimates at the
+    // calibrated loadings are about $163k and $455k respectively.
+    // Allow $30k each side for frozen weights and Monte Carlo error.
+    assert_eq!(result.value.currency(), Currency::USD);
+    assert!(
+        (133_000.0..=485_000.0).contains(&result.value.amount()),
+        "{result:?}"
+    );
 }
 
 #[test]
@@ -312,11 +310,7 @@ fn pricing_rejects_missing_or_invalid_override_before_surface_lookup() {
     let market = MarketContext::new()
         .insert(test_discount_curve(as_of, "D"))
         .expect("insert market curve");
-    let pricer = BermudanSwaptionLmmPricer::with_config(Hw1fMcConfig {
-        num_paths: 8,
-        min_steps_between_events: 1,
-        ..lmm_bermudan_mc_config()
-    });
+    let pricer = BermudanSwaptionLmmPricer::with_config(lmm_bermudan_mc_config());
 
     for invalid in [None, Some(0.0), Some(-0.1), Some(f64::NAN)] {
         let mut swaption = test_swaption();

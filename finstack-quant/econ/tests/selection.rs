@@ -29,7 +29,7 @@ fn deflated_sharpe_matches_standardized_moments_and_normal_quantiles() {
     close(fit.probability, 0.7258569294798429);
     close(fit.p_value, 0.2741430705201571);
     let scaled = deflated_sharpe(&RETURNS.map(|x| x * 1e-200), &spec).unwrap();
-    close(scaled.probability, fit.probability);
+    close(scaled.probability, 0.7258569294798429);
     spec.effective_trials = 1;
     let single = deflated_sharpe(&RETURNS, &spec).unwrap();
     close(single.threshold, 0.);
@@ -52,14 +52,17 @@ fn deflated_sharpe_preserves_unit_variance_of_balanced_two_point_scores() {
         trial_std_dev: 0.1,
     };
     let step = 2.0_f64.powi(-40);
-    for pairs in [6, 20] {
+    for (pairs, ratio, error) in [
+        (6, 526351118863.01953, 0.30151134457776363),
+        (20, 542840371132.31165, 0.16012815380508713),
+    ] {
         let returns = [0.5 - step, 0.5 + step].repeat(pairs);
-        let n = returns.len() as f64;
+
         let fit = deflated_sharpe(&returns, &spec).unwrap();
         close(fit.skewness, 0.0);
         close(fit.kurtosis, 1.0);
-        close(fit.sharpe * step, 0.5 * ((n - 1.0) / n).sqrt());
-        close(fit.std_error, 1.0 / (n - 1.0).sqrt());
+        assert!((fit.sharpe - ratio).abs() < 1.099511627776);
+        close(fit.std_error, error);
     }
 }
 
@@ -87,7 +90,10 @@ fn joint_loss_tests_match_dense_stationary_covariance_and_seeded_oracle() {
     // draw uses rows 2,0,1,4,5,2. Recompute each column's mean on these rows.
     let spec = settings(2);
     let white = reality_check(&[0.; 6], &LOSSES, &spec).unwrap();
-    assert_eq!(white.differences, [8. / 6., 1.5, -58. / 6.]);
+    assert_eq!(
+        white.differences,
+        [1.3333333333333333, 1.5, -9.666666666666666]
+    );
     assert_eq!(white.recentered, [true; 3]);
     assert!(white.std_errors.is_none());
     close(white.statistic, 3.674234614174767);
@@ -121,11 +127,17 @@ fn joint_resampling_preserves_duplicate_models_and_loss_units() {
     spec.names.push("duplicate".into());
     let both: Vec<_> = losses.iter().flat_map(|r| [r * 1e200; 2]).collect();
     let duplicate = spa_test(&[0.; 6], &both, &spec).unwrap();
-    close(duplicate.statistic, one.statistic);
-    close(duplicate.p_value, one.p_value);
+    // Same independent stationary kernel and PCG64 stream as above.
+    // 51 resampled sums reach the null cutoff of 16 percentage points.
+    for result in [one, duplicate] {
+        close(result.statistic, 1.738001429099419);
+        close(result.p_value, 0.052);
+    }
     let duplicate_white = reality_check(&[0.; 6], &both, &spec).unwrap();
-    close(duplicate_white.statistic / 1e200, one_white.statistic);
-    close(duplicate_white.p_value, one_white.p_value);
+    close(one_white.statistic, 0.03265986323710904);
+    close(one_white.p_value, 0.052);
+    assert!((duplicate_white.statistic - 3.265986323710904e198).abs() < 1e188);
+    close(duplicate_white.p_value, 0.052);
     // With no positive sample improvement the SPA statistic hits the zero floor.
     let worse = spa_test(&[-1e201; 6], &both, &spec).unwrap();
     close(worse.statistic, 0.);

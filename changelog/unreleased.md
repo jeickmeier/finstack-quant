@@ -2,6 +2,62 @@
 
 ## Itemized changes
 
+### Pricing and analytics corrections from the December 2026 test review
+
+These production changes came in with the test rewrite and were accepted on
+2026-12-17. Results change only in the cases named.
+
+- **Interest rate swaps.** A compounded overnight leg whose projection curve
+  is a discount curve registered as its own overnight projection now prices
+  when the swap discounts on a different curve. It returned a curve-type
+  error before.
+- **Structured credit tranches.** Stochastic pricing validates attachment
+  bands in attachment order with the construction validator, so a deal
+  listed senior-first, or with several notes of one seniority, now prices.
+  Construction rejects a gap or overlap above 1e-9 percentage points (was
+  1e-6).
+- **Structured credit revolvers.** A draw repaid within the same period is
+  collected in that period. Before, the repayment was capped at the opening
+  balance and the drawn amount stayed outstanding. The funding precheck now
+  rejects a draw that only its own later repayment could fund.
+- **CDS tranches.** A pool of 18 or more names whose exposures fall into a
+  few distinct sizes is priced from the exact joint default-count law
+  instead of the 0.001 loss grid. On a concentrated 50-name pool this moves
+  PV by about USD 16 per USD 10m notional, onto the independent reference.
+  The Gaussian factor integral now runs at a quarter of the integration
+  tolerance (was a half). Gaussian tranche values move within the old
+  integration tolerance, and a price takes about 19% more integrand
+  evaluations.
+- **Convertible bonds.** A coupon paid at a call or put step is no longer
+  also counted as accrued in the exercise amount when the lattice date falls
+  before its payment date. `AccrualIndex::accrued_after_payments` is the new
+  accrual query this uses.
+- **Agency MBS.** Scheduled principal is evaluated without cancellation
+  error; values move below 1e-6 per USD 100m except for rates under 1e-12
+  per month, which no longer fall back to straight-line amortization.
+- **Inflation-linked bonds.** Real yield and real duration on the final
+  payment date return an input error instead of a solver failure.
+- **SABR.** The volatility expansion stays accurate for deep in-the-wing
+  strikes (`z < -1`), where it could return an error or a wrong value.
+- **Implied volatility.** A premium just below the premium at the maximum
+  volatility now inverts instead of reporting no bracket.
+- **Rough volatility paths.** At `H = 0.5` the Volterra driver is exact
+  Brownian motion; a residual of about 1e-9 per step is gone.
+- **Yield-curve PCA.** The decomposition converges to machine precision, so
+  low-rank yield panels no longer fail the reconstruction check.
+- **Quanto options.** Theta holds both opening volatilities and rolls only
+  time and rates, and works on surfaces with an expiry clock.
+- **Time-weighted returns.** `twrr_linked` accumulates log growth with a
+  compensated sum. Results move in the last digits, and by up to 2e-11 for
+  very many small periods.
+- **Attribution.** A price curve declared in an instrument's forward-curve
+  slot (commodity forwards) is attributed to market scalars, not rates.
+- **Portfolio optimization.** A custom metric key such as `ytm` or
+  `bucketed_dv01::USD-OIS::10y` is now computed for the positions. Before,
+  every position was treated as missing that metric.
+- **Private-markets funds.** A fund with a discount curve and no remaining
+  LP cashflows values at its NAV instead of returning an error.
+
 ### Direct instrument metrics
 
 Request time decay and its components independently for caps, floors,

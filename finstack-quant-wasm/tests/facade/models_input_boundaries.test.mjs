@@ -54,8 +54,10 @@ test('forward option APIs validate input domains before intrinsic branches', () 
   }
   assert.equal(models.black76Greeks(100, 100, 0.2, 0, true), null);
   assert.equal(models.bachelierGreeks(0.03, 0.03, 0, 1, true), null);
+  // One-year ATM unit premium at 1 bp normal volatility. The original
+  // cent per USD 500m error bound is 2e-11 in the returned units.
   assert.ok(
-    Math.abs(5e8 * models.bachelierPrice(0.03, 0.03, 0.0001, 1, true) - 19947.11402) < 0.01
+    Math.abs(models.bachelierPrice(0.03, 0.03, 0.0001, 1, true) - 0.00003989422804014327) < 2e-11
   );
   assert.equal(models.black76Price(110, 100, 0, 1, true), 10);
   assert.equal(models.bachelierPrice(-0.01, -0.02, 0, 1, true), 0.01);
@@ -254,7 +256,9 @@ test('RFL tail dependence reports the calibrated unit-loading mass', () => {
     assert.equal(copula.tailDependence(0), 0);
     assert.equal(copula.tailDependence(1), 1);
     const interior = copula.tailDependence(0.3);
-    assert.ok(interior > 0 && interior < 1);
+    // Independent 128-point Gauss-Legendre solve for the clipped normal
+    // loading with second moment 0.3. The result is the probability at one.
+    assert.ok(Math.abs(interior - 0.007235215584842179) < 1e-12);
   } finally {
     copula.free();
     spec.free();
@@ -317,7 +321,7 @@ test('Cheyette consumes decimal rate amplitudes supplied by the caller', () => {
     seed: '7',
   };
   const summary = models.monteCarlo.simulatePaths(spec);
-  assert.equal(summary.values[3], 0.005 ** 2 * 0.5);
+  assert.equal(summary.values[3], 0.0000125);
   const variance = { interpolation: 'linear', times: [0], values: [0.04] };
   assert.throws(() =>
     models.monteCarlo.simulatePaths({ ...spec, process: { ...process, sigma_base: variance } })

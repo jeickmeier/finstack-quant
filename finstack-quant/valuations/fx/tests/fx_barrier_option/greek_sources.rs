@@ -23,7 +23,12 @@ use finstack_quant_valuations_test_support::discount_forward_curves::flat_discou
 use finstack_quant_valuations_test_support::volatility::flat_vol_surface;
 
 const SPOT: f64 = 1.10;
-const BUMP: f64 = 0.01;
+// Offline QuantLib 1.43 AnalyticBarrierEngine, continuous up-and-out call.
+// USD risk with central +/-1% spot and +/-1 vol point. The relative tolerance
+// allows for cancellation in second differences and normal CDF roundoff.
+const VEGA: f64 = 1_211.767_729_804_021_7;
+const VOLGA: f64 = -725.631_537_015_287_9;
+const VANNA: f64 = -38_310.236_277_172_84;
 
 fn as_of() -> finstack_quant_core::dates::Date {
     date(2024, 1, 1)
@@ -95,10 +100,6 @@ fn metric(option: &FxBarrierOption, market: &MarketContext, id: MetricId) -> f64
     result.metric(id).expect("metric present")
 }
 
-fn pv(option: &FxBarrierOption, market: &MarketContext) -> f64 {
-    option.value(market, as_of()).expect("pv").amount()
-}
-
 fn assert_close(actual: f64, expected: f64, what: &str) {
     assert!(
         (actual - expected).abs() <= 1e-9 * expected.abs().max(1.0),
@@ -111,31 +112,17 @@ fn vol_greeks_bump_the_implied_volatility_override() {
     // Surface at 0.25 is present but unused: the 0.15 override drives pricing.
     let market = matrix_market(SPOT, Some(0.25));
     let base = option(Some(0.15));
-    let up = option(Some(0.15 + BUMP));
-    let down = option(Some(0.15 - BUMP));
-
-    let width = BUMP * 100.0;
-    let vega_ref = (pv(&up, &market) - pv(&down, &market)) / (2.0 * width);
-    let volga_ref =
-        (pv(&up, &market) - 2.0 * pv(&base, &market) + pv(&down, &market)) / (width * width);
-    let delta_at = |inst: &FxBarrierOption| {
-        (pv(inst, &matrix_market(SPOT * (1.0 + BUMP), Some(0.25)))
-            - pv(inst, &matrix_market(SPOT * (1.0 - BUMP), Some(0.25))))
-            / (2.0 * SPOT * BUMP)
-    };
-    let vanna_ref = (delta_at(&up) - delta_at(&down)) / (2.0 * width);
-
     let vega = metric(&base, &market, MetricId::Vega);
     assert!(vega.abs() > 1.0, "vega must not be zero, got {vega}");
-    assert_close(vega, vega_ref, "override vega");
+    assert_close(vega, VEGA, "override vega");
     assert_close(
         metric(&base, &market, MetricId::Volga),
-        volga_ref,
+        VOLGA,
         "override volga",
     );
     assert_close(
         metric(&base, &market, MetricId::Vanna),
-        vanna_ref,
+        VANNA,
         "override vanna",
     );
 
@@ -143,7 +130,7 @@ fn vol_greeks_bump_the_implied_volatility_override() {
     let no_surface = matrix_market(SPOT, None);
     assert_close(
         metric(&base, &no_surface, MetricId::Vega),
-        vega_ref,
+        VEGA,
         "override vega without surface",
     );
 }
@@ -154,21 +141,19 @@ fn spot_greeks_bump_the_fx_matrix_without_spot_id() {
     let inst = option(None);
     assert!(inst.fx_spot_id.is_none());
 
-    let pv_up = pv(&inst, &matrix_market(SPOT * (1.0 + BUMP), Some(0.15)));
-    let pv_dn = pv(&inst, &matrix_market(SPOT * (1.0 - BUMP), Some(0.15)));
-    let bump_size = SPOT * BUMP;
-    let delta_ref = (pv_up - pv_dn) / (2.0 * bump_size);
-    let gamma_ref = (pv_up - 2.0 * pv(&inst, &market) + pv_dn) / (bump_size * bump_size);
-
     assert_close(
         metric(&inst, &market, MetricId::Delta),
-        delta_ref,
+        456_548.329_395_441_4,
         "matrix delta",
     );
     assert_close(
         metric(&inst, &market, MetricId::Gamma),
-        gamma_ref,
+        678_069.528_616_391_7,
         "matrix gamma",
     );
-    assert!(metric(&inst, &market, MetricId::Vanna).is_finite());
+    assert_close(
+        metric(&inst, &market, MetricId::Vanna),
+        VANNA,
+        "matrix vanna",
+    );
 }

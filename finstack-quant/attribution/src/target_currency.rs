@@ -236,35 +236,20 @@ pub fn translate_to_target_currency(
 mod tests {
     use super::*;
     use crate::{AttributionMethod, PnlAttribution};
-    use finstack_quant_core::Error;
-    use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxProvider};
+    use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
     use std::sync::Arc;
     use time::macros::date;
 
-    /// Test FX provider with controllable EUR/USD rate.
-    struct FixedEurUsd(f64);
-    impl FxProvider for FixedEurUsd {
-        fn rate(
-            &self,
-            from: Currency,
-            to: Currency,
-            _on: Date,
-            _policy: FxConversionPolicy,
-        ) -> Result<f64> {
-            if from == to {
-                Ok(1.0)
-            } else if from == Currency::EUR && to == Currency::USD {
-                Ok(self.0)
-            } else if from == Currency::USD && to == Currency::EUR {
-                Ok(1.0 / self.0)
-            } else {
-                Err(Error::Validation("FX rate not found".to_string()))
-            }
-        }
+    fn eur_usd(rate: f64) -> FxMatrix {
+        let provider = SimpleFxProvider::new();
+        provider
+            .set_quotes(&[(Currency::EUR, Currency::USD, rate)])
+            .unwrap();
+        FxMatrix::new(Arc::new(provider), None)
     }
 
     fn market(fx_rate: f64) -> MarketContext {
-        MarketContext::new().insert_fx(FxMatrix::new(Arc::new(FixedEurUsd(fx_rate)), None))
+        MarketContext::new().insert_fx(eur_usd(fx_rate))
     }
 
     #[test]
@@ -539,66 +524,53 @@ mod tests {
         attr.validate_currencies()
             .expect("every translated amount uses the reporting currency");
 
-        let assert_usd = |m: Money, native: f64, label: &str| {
+        // The USD ledger translates each EUR line at the closing 1.20.
+        let assert_usd = |m: Money, expected: f64, label: &str| {
             assert_eq!(m.currency(), Currency::USD, "{label} must be USD");
             assert!(
-                (m.amount() - native * 1.20).abs() < 1e-9,
-                "{label}: expected {} USD (native {native} × 1.20), got {}",
-                native * 1.20,
-                m.amount()
+                (m.amount() - expected).abs() < 1e-9,
+                "{label} expected {expected} USD, got {m}"
             );
         };
 
         let d = attr.credit_factor_detail.as_ref().expect("detail");
-        assert_usd(d.generic_pnl, 10.0, "generic_pnl");
-        assert_usd(d.levels[0].total, 5.0, "levels[0].total");
-        assert_usd(d.levels[0].by_bucket["IG"], 5.0, "levels[0].by_bucket");
-        assert_usd(d.adder_pnl_total, 3.0, "adder_pnl_total");
-        assert_usd(d.curve_shape_pnl, 2.0, "curve_shape_pnl");
+        assert_usd(d.generic_pnl, 12.0, "generic_pnl");
+        assert_usd(d.levels[0].total, 6.0, "levels[0].total");
+        assert_usd(d.levels[0].by_bucket["IG"], 6.0, "levels[0].by_bucket");
+        assert_usd(d.adder_pnl_total, 3.6, "adder_pnl_total");
+        assert_usd(d.curve_shape_pnl, 2.4, "curve_shape_pnl");
         assert_usd(
             d.adder_pnl_by_issuer.as_ref().expect("by issuer")[&IssuerId::new("ISS")],
-            3.0,
+            3.6,
             "adder_pnl_by_issuer",
         );
         assert_usd(
             d.adder_magnitude.expect("adder_magnitude"),
-            3.0,
+            3.6,
             "adder_magnitude",
         );
 
-        // The detail invariant must still close in USD against the translated
-        // credit_curves_pnl (types/detail.rs invariant).
-        let detail_sum = d.generic_pnl.amount()
-            + d.levels.iter().map(|l| l.total.amount()).sum::<f64>()
-            + d.adder_pnl_total.amount()
-            + d.curve_shape_pnl.amount();
-        assert!(
-            (detail_sum - attr.credit_curves_pnl.amount()).abs() < 1e-9,
-            "generic + levels + adder + curve_shape ({detail_sum}) must equal \
-             translated credit_curves_pnl ({})",
-            attr.credit_curves_pnl.amount()
-        );
-
+        assert_usd(attr.credit_curves_pnl, 24.0, "credit total");
         let c = attr
             .credit_carry_decomposition
             .as_ref()
             .expect("carry decomposition");
-        assert_usd(c.rates_carry_total, 7.0, "rates_carry_total");
-        assert_usd(c.credit_carry_total, 6.0, "credit_carry_total");
-        assert_usd(c.credit_by_level.generic, 4.0, "credit_by_level.generic");
-        assert_usd(c.credit_by_level.levels[0].total, 1.5, "carry level total");
+        assert_usd(c.rates_carry_total, 8.4, "rates_carry_total");
+        assert_usd(c.credit_carry_total, 7.2, "credit_carry_total");
+        assert_usd(c.credit_by_level.generic, 4.8, "credit_by_level.generic");
+        assert_usd(c.credit_by_level.levels[0].total, 1.8, "carry level total");
         assert_usd(
             c.credit_by_level.levels[0].by_bucket["IG"],
-            1.5,
+            1.8,
             "carry level by_bucket",
         );
-        assert_usd(c.credit_by_level.adder_total, 0.5, "adder_total");
+        assert_usd(c.credit_by_level.adder_total, 0.6, "adder_total");
         assert_usd(
             c.credit_by_level
                 .adder_by_issuer
                 .as_ref()
                 .expect("by issuer")[&IssuerId::new("ISS")],
-            0.5,
+            0.6,
             "carry adder_by_issuer",
         );
     }

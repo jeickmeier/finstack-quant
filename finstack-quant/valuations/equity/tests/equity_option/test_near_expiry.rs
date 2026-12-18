@@ -184,26 +184,15 @@ fn test_near_expiry_delta_stability() {
             .unwrap();
         let delta = *result.measures.get("delta").unwrap();
 
-        // Normalize delta by contract size (100) to get per-share delta
-        // Cash delta = normalized_delta × contract_size
-        let delta_normalized = delta / call.quantity;
-
-        // Normalized delta must be in [0, 1] for calls
+        // The contract represents 100 shares, so the cash delta is
+        // bounded by 100 and an ATM position is close to 50 shares.
         assert!(
-            (0.0..=1.0).contains(&delta_normalized),
-            "Call delta must be in [0,1] at T={}d, got {} (normalized from cash delta {})",
-            days_to_expiry,
-            delta_normalized,
-            delta
+            (0.0..=100.0).contains(&delta),
+            "call delta at {days_to_expiry}d: {delta}"
         );
-
-        // ATM delta should be near 0.5 (slightly above due to drift)
         assert!(
-            delta_normalized > 0.3 && delta_normalized < 0.7,
-            "ATM call delta should be near 0.5 at T={}d, got {} (normalized from cash delta {})",
-            days_to_expiry,
-            delta_normalized,
-            delta
+            delta > 30.0 && delta < 70.0,
+            "ATM delta at {days_to_expiry}d: {delta}"
         );
     }
 }
@@ -266,7 +255,7 @@ fn test_expired_option_price_is_intrinsic() {
     let mut itm_call = create_call(as_of, expiry, 90.0);
     itm_call.exercise = Some(EquityOptionExercise::new(expiry, spot, expiry, true));
     let pv_itm = itm_call.value(&market, as_of).unwrap().amount();
-    let intrinsic_itm = (spot - 90.0).max(0.0) * itm_call.quantity;
+    let intrinsic_itm = 1_000.0; // USD 10 per share on 100 shares.
 
     assert!(
         (pv_itm - intrinsic_itm).abs() < 0.01,

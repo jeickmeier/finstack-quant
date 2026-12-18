@@ -134,11 +134,11 @@ fn a_foreign_table_in_thousands_gives_standard_items_and_margins() {
     close(result.get("cogs", &q1), 700_000.0);
     close(result.get("gross_profit", &q1), 500_000.0);
     close(result.get("operating_income", &q1), 250_000.0);
-    close(result.get("fin.gross_margin", &q1), 500.0 / 1200.0);
-    close(result.get("fin.operating_margin", &q1), 250.0 / 1200.0);
+    close(result.get("fin.gross_margin", &q1), 0.4166666666666667);
+    close(result.get("fin.operating_margin", &q1), 0.20833333333333334);
     // The reported EBITDA (310) is used, not the derived 300.
     close(result.get("ebitda", &q1), 310_000.0);
-    close(result.get("fin.ebitda_margin", &q1), 310.0 / 1200.0);
+    close(result.get("fin.ebitda_margin", &q1), 0.25833333333333336);
 }
 
 /// Slice 2 exit evidence: a reported EBITDA is used in the actuals and the

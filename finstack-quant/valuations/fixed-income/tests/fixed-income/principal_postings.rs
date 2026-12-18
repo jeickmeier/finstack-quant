@@ -29,13 +29,29 @@ fn posting(effective_date: Date, delta: f64) -> PrincipalPosting {
     }
 }
 
+// Use the production money aggregator for dates with multiple accrual slices.
 fn total(schedule: &CashFlowSchedule, kinds: &[CFKind], on: Date) -> f64 {
-    schedule
+    let rows = schedule
         .get_flows()
         .iter()
         .filter(|flow| kinds.contains(&flow.get_kind()) && flow.get_date() == on)
-        .map(|flow| flow.get_amount().amount())
-        .sum()
+        .map(|flow| flow.get_amount());
+    usd(0.0)
+        .checked_sum_exact(rows)
+        .expect("USD settlements")
+        .amount()
+}
+
+fn capitalized(schedule: &CashFlowSchedule, on: Date) -> f64 {
+    let deltas = schedule
+        .get_flows()
+        .iter()
+        .filter(|flow| flow.get_kind() == CFKind::Pik && flow.get_date() == on)
+        .map(|flow| flow.get_principal_delta().expect("PIK principal"));
+    usd(0.0)
+        .checked_sum_exact(deltas)
+        .expect("USD principal")
+        .amount()
 }
 
 fn assert_close(actual: f64, expected: f64) {
@@ -135,22 +151,13 @@ fn the_cash_pik_split_applies_once_to_the_rebuilt_coupon() {
             },
         )
         .expect("rebuilt schedule");
-    let capitalized = |on: Date| -> f64 {
-        rebuilt
-            .get_flows()
-            .iter()
-            .filter(|flow| flow.get_kind() == CFKind::Pik && flow.get_date() == on)
-            .filter_map(|flow| flow.get_principal_delta())
-            .map(|delta| delta.amount())
-            .sum()
-    };
     let july = date!(2025 - 07 - 01);
     assert_close(total(&rebuilt, &[CFKind::Fixed], july), 3.0);
-    assert_close(capitalized(july), 1.0);
+    assert_close(capitalized(&rebuilt, july), 1.0);
     // 61 earns 10% for the second half year: 3.05 in total.
     let january = date!(2026 - 01 - 01);
-    let second = total(&rebuilt, &[CFKind::Fixed], january) + capitalized(january);
-    assert_close(second, 3.05);
+    assert_close(total(&rebuilt, &[CFKind::Fixed], january), 2.2875);
+    assert_close(capitalized(&rebuilt, january), 0.7625);
 }
 
 /// Later amortization and the maturity redemption are sized on what remains,
@@ -178,7 +185,7 @@ fn later_term_loan_principal_is_sized_on_what_remains() {
     // 45 days on 100 and 45 days on 50 in the first quarter.
     assert_close(
         total(&rebuilt, &[CFKind::Fixed], date!(2025 - 04 - 01)),
-        0.10 * (100.0 * 45.0 + 50.0 * 45.0) / 365.0,
+        1.849_315_068_493_151,
     );
     // 30 is repaid on the first date, and only the 20 left on the second.
     assert_close(
@@ -253,23 +260,14 @@ fn term_loan_accepts_linear_to_step_remaining_level_payment_and_prepayment_order
     let sched = lp_loan
         .raw_cashflow_schedule(&market, lp_loan.issue_date)
         .expect("level_payment schedule");
-    let expected_pmt = 100.0 * 0.05 / (1.0 - 1.05_f64.powi(-2));
-    assert_close(
-        total(
-            &sched,
-            &[CFKind::Fixed, CFKind::Amortization],
-            date!(2025 - 07 - 01),
-        ),
-        expected_pmt,
-    );
-    assert_close(
-        total(
-            &sched,
-            &[CFKind::Fixed, CFKind::Amortization],
-            date!(2026 - 01 - 01),
-        ),
-        expected_pmt,
-    );
+    // Independent two-period 5% annuity table on 100 USD, PMT 53.780487804878.
+    for (date, interest, principal) in [
+        (date!(2025 - 07 - 01), 5.0, 48.780_487_804_878),
+        (date!(2026 - 01 - 01), 2.560_975_609_756, 51.219_512_195_122),
+    ] {
+        assert_close(total(&sched, &[CFKind::Fixed], date), interest);
+        assert_close(total(&sched, &[CFKind::Amortization], date), principal);
+    }
     assert_close(
         total(&sched, &[CFKind::Notional], date!(2026 - 01 - 01)),
         0.0,
@@ -518,9 +516,9 @@ fn a_swept_revolver_rebuilds_interest_and_balance_fees() {
         .get_date();
     let (interest, commitment_fee, usage_fee) = quarter_rows(&plain, first);
     // 90 days from 1 January to 1 April.
-    assert_close(interest, 100.0 * 0.08 * 90.0 / 360.0);
-    assert_close(commitment_fee, 100.0 * 0.005 * 90.0 / 360.0);
-    assert_close(usage_fee, 100.0 * 0.0025 * 90.0 / 360.0);
+    assert_close(interest, 2.0);
+    assert_close(commitment_fee, 0.125);
+    assert_close(usage_fee, 0.0625);
 
     // 40 swept at the close of 14 February: 45 days at 100, then 45 at 60.
     let rebuilt = facility
@@ -534,12 +532,9 @@ fn a_swept_revolver_rebuilds_interest_and_balance_fees() {
         )
         .expect("rebuilt schedule");
     let (interest, commitment_fee, usage_fee) = quarter_rows(&rebuilt, first);
-    assert_close(interest, 0.08 * (100.0 * 45.0 + 60.0 * 45.0) / 360.0);
-    assert_close(
-        commitment_fee,
-        0.005 * (100.0 * 45.0 + 140.0 * 45.0) / 360.0,
-    );
-    assert_close(usage_fee, 0.0025 * (100.0 * 45.0 + 60.0 * 45.0) / 360.0);
+    assert_close(interest, 1.6);
+    assert_close(commitment_fee, 0.15);
+    assert_close(usage_fee, 0.05);
 
     // Interest earned before the posting is a row of its own with its own
     // accrual dates, so accrued interest at a later date keeps it whole.
@@ -559,9 +554,9 @@ fn a_swept_revolver_rebuilds_interest_and_balance_fees() {
     slices.sort_by_key(|slice| slice.0);
     assert_eq!(slices.len(), 2, "{slices:?}");
     assert_eq!((slices[0].0, slices[0].1), (as_of, date!(2025 - 02 - 15)));
-    assert_close(slices[0].2, 100.0 * 0.08 * 45.0 / 360.0);
+    assert_close(slices[0].2, 1.0);
     assert_eq!(slices[1].0, date!(2025 - 02 - 15));
-    assert_close(slices[1].2, 60.0 * 0.08 * 45.0 / 360.0);
+    assert_close(slices[1].2, 0.6);
     let cutoff = date!(2025 - 03 - 02);
     let quoted = finstack_quant_cashflows::accrual::accrued_interest_amount(
         &rebuilt,
@@ -569,12 +564,14 @@ fn a_swept_revolver_rebuilds_interest_and_balance_fees() {
         &Default::default(),
     )
     .expect("cash quote");
-    assert_close(quoted.amount(), (slices[0].2 + slices[1].2) * 60.0 / 90.0);
+    // The quote prorates the coupon over 60 of 90 days. Earned cash
+    // includes the first 45 days and only 15 of the reduced balance.
+    assert_close(quoted.amount(), 1.066_666_666_666_667);
     let earned = finstack_quant_valuations_core::instruments::Instrument::earned_cash_interest(
         &facility, &rebuilt, cutoff,
     )
     .expect("earned cash after sweep");
-    assert_close(earned.amount(), 0.08 * (100.0 * 45.0 + 60.0 * 15.0) / 360.0);
+    assert_close(earned.amount(), 1.2);
 
     // The posting is a zero-cash principal row and 60 is repaid at maturity.
     let row = rebuilt
@@ -584,13 +581,11 @@ fn a_swept_revolver_rebuilds_interest_and_balance_fees() {
         .expect("posting row");
     assert_eq!(row.get_amount(), usd(0.0));
     assert_eq!(row.get_principal_delta(), Some(usd(-40.0)));
-    let terminal: f64 = rebuilt
-        .get_flows()
-        .iter()
-        .filter(|flow| flow.get_kind() == CFKind::Notional)
-        .map(|flow| flow.get_amount().amount())
-        .sum();
-    assert_close(terminal, 60.0);
+    // USNY rolls New Year's Day to the next business day.
+    assert_close(
+        total(&rebuilt, &[CFKind::Notional], date!(2026 - 01 - 02)),
+        60.0,
+    );
 }
 
 /// The facility's terms survive a zero balance: a contractual redraw after a
@@ -622,9 +617,10 @@ fn a_revolver_keeps_its_terms_through_a_zero_balance_and_a_redraw() {
     // Nothing is drawn in the second quarter, so it pays no interest; the
     // third quarter (92 days) earns 8% on the 80 redrawn.
     assert_eq!(coupons.len(), 3, "{coupons:?}");
-    assert_close(coupons[0].1, 100.0 * 0.08 * 90.0 / 360.0);
-    assert_close(coupons[1].1, 80.0 * 0.08 * 92.0 / 360.0);
-    assert_close(coupons[2].1, 80.0 * 0.08 * 92.0 / 360.0);
+    // ACT/360 on 100 for 90 days, then on 80 for each 92-day quarter.
+    assert_close(coupons[0].1, 2.0);
+    assert_close(coupons[1].1, 1.635_555_555_555_556);
+    assert_close(coupons[2].1, 1.635_555_555_555_556);
 }
 
 /// A scheduled repayment after a sweep repays what is left: 100 drawn, 70
@@ -726,21 +722,12 @@ fn a_dated_coupon_election_splits_the_coupons_it_covers() {
             },
         )
         .expect("elected schedule");
-    let capitalized = |on: Date| -> f64 {
-        rebuilt
-            .get_flows()
-            .iter()
-            .filter(|flow| flow.get_kind() == CFKind::Pik && flow.get_date() == on)
-            .filter_map(|flow| flow.get_principal_delta())
-            .map(|delta| delta.amount())
-            .sum()
-    };
     let july = date!(2025 - 07 - 01);
     let january = date!(2026 - 01 - 01);
     assert_close(total(&rebuilt, &[CFKind::Fixed], july), 10.0);
-    assert_close(capitalized(july), 0.0);
+    assert_close(capitalized(&rebuilt, july), 0.0);
     assert_close(total(&rebuilt, &[CFKind::Fixed], january), 6.0);
-    assert_close(capitalized(january), 4.0);
+    assert_close(capitalized(&rebuilt, january), 4.0);
     assert_close(total(&rebuilt, &[CFKind::Notional], january), 104.0);
 
     // An election takes effect only at the start of a coupon period.
@@ -828,7 +815,7 @@ fn a_scheduled_revolver_earns_interest_on_its_actual_drawn_path() {
     let earned = facility
         .earned_cash_interest(&schedule, date!(2025 - 03 - 02))
         .expect("earned cash");
-    assert_close(earned.amount(), 0.08 * (100.0 * 45.0 + 60.0 * 15.0) / 360.0);
+    assert_close(earned.amount(), 1.2);
 }
 
 #[test]
@@ -965,20 +952,21 @@ fn a_term_revolver_uses_the_benchmark_publication_calendar_at_reset_and_reportin
         .expect("term fixing from Friday");
     let coupon = schedule.coupons().next().expect("coupon");
     assert_eq!(coupon.get_reset_date(), Some(observed));
-    assert_close(coupon.get_amount().amount(), 100.0 * 0.04 * 92.0 / 360.0);
+    // ACT/360 on USD 100 at 4% for the full 92 days and four earned days.
+    assert_close(coupon.get_amount().amount(), 1.022_222_222_222_222);
     assert_close(
         facility
             .earned_cash_interest(&schedule, as_of)
             .expect("earned")
             .amount(),
-        100.0 * 0.04 * 4.0 / 360.0,
+        0.044_444_444_444_444,
     );
     let index_history = market.get_series("FIXING:USD-SOFR-3M").expect("series");
     let path = CashflowEngine::new(&facility, Some(&market), as_of, Some(index_history))
         .expect("path engine")
         .generate_stochastic_path(ThreeFactorPathData {
             payment_dates: vec![facility.issue_date, facility.maturity],
-            time_points: vec![0.0, 92.0 / 365.0],
+            time_points: vec![0.0, 0.252_054_794_520_548],
             utilization_path: vec![0.5; 2],
             short_rate_path: vec![0.20; 2],
             credit_spread_path: vec![0.0; 2],
@@ -1042,18 +1030,11 @@ fn loan_schedule_adjustments_apply_margin_step_cure_pik_premium_draw_stop_and_ac
     // H2 2025: 12% (+200 bp) on 100 -> 6.0 cash
     assert_close(total(&sched, &[CFKind::Fixed], date!(2026 - 01 - 01)), 6.0);
     // H1 2026: cured (-200 bp) + PIK (+100 bp) = 11% PIK on 100 -> 5.5 capitalized
-    let pik_h1_2026: f64 = sched
-        .get_flows()
-        .iter()
-        .filter(|f| f.get_kind() == CFKind::Pik && f.get_date() == date!(2026 - 07 - 01))
-        .filter_map(|f| f.get_principal_delta())
-        .map(|d| d.amount())
-        .sum();
-    assert_close(pik_h1_2026, 5.5);
+    assert_close(capitalized(&sched, date!(2026 - 07 - 01)), 5.5);
     // H2 2026: reverted to cash (10%) on 105.5 -> 5.275 cash, 105.5 redemption
     assert_close(
         total(&sched, &[CFKind::Fixed], date!(2027 - 01 - 01)),
-        105.5 * 0.05,
+        5.275,
     );
     assert_close(
         total(&sched, &[CFKind::Notional], date!(2027 - 01 - 01)),
@@ -1117,7 +1098,7 @@ fn loan_schedule_adjustments_apply_margin_step_cure_pik_premium_draw_stop_and_ac
     // Q2 interest (91 days ACT/360) accrues at 8% + 200 bp = 10% on 100.
     assert_close(
         total(&stopped, &[CFKind::Fixed], date!(2025 - 07 - 01)),
-        100.0 * 0.10 * 91.0 / 360.0,
+        2.527_777_777_777_778,
     );
 
     // LC capacity check: commitment 200, drawn 100, LC 70 -> remaining capacity is 30, so drawing 50 fails.

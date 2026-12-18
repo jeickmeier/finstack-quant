@@ -171,12 +171,14 @@ impl PreparedInstrumentSchedules {
         period_dates: &[Date],
     ) -> Result<()> {
         let mut reserve = reserve.max(0.0);
+        let mut balances: Vec<_> = self.schedules.iter().map(|s| s.opening_balance).collect();
         for (k, pay_date) in period_dates.iter().enumerate() {
             let mut requested = 0.0;
             let mut collections = 0.0;
+            let mut repaid_draws = 0.0;
             let mut revolver_repayments = 0.0;
             let mut drawing: Vec<&str> = Vec::new();
-            for schedule in &self.schedules {
+            for (schedule, balance) in self.schedules.iter().zip(&mut balances) {
                 let Some(bucket) = schedule.periods.get(k) else {
                     continue;
                 };
@@ -184,7 +186,13 @@ impl PreparedInstrumentSchedules {
                     drawing.push(schedule.id.as_str());
                 }
                 requested += bucket.draw;
-                collections += bucket.repayment;
+                // Only repayments of opening balances are available to
+                // finance draws. Same-period draw returns are available
+                // for replenishment after the draw has actually been funded.
+                let opening_repayment = bucket.repayment.min(*balance);
+                collections += opening_repayment;
+                repaid_draws += (bucket.repayment - opening_repayment).min(bucket.draw);
+                *balance = (*balance + bucket.draw + bucket.pik - bucket.repayment).max(0.0);
                 if schedule.kind == CollateralKind::Revolver {
                     revolver_repayments += bucket.repayment;
                 }
@@ -202,7 +210,7 @@ impl PreparedInstrumentSchedules {
             reserve -= from_reserve;
             let from_principal = requested - from_reserve;
             if let Some(target) = target {
-                let room = (collections - from_principal).max(0.0);
+                let room = (collections + repaid_draws - from_principal).max(0.0);
                 let top_up = revolver_repayments
                     .min(room)
                     .min((target - reserve).max(0.0));

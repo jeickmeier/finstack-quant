@@ -38,7 +38,8 @@ fn test_complete_pricing_workflow() {
         MetricId::Dv01,
         MetricId::ImpliedVol,
     ];
-    let swaption = with_model_premium(swaption, &market, as_of);
+    // Independent QuantLib USD premium at 25% with 30% starting surface.
+    let swaption = with_quoted_premium(swaption, 23_873.236_234_705_15);
     let result_all = swaption
         .price_with_metrics(
             &market,
@@ -50,6 +51,7 @@ fn test_complete_pricing_workflow() {
 
     // 7 requested metrics + the `theta_period_days` horizon stamp the theta
     // producer always emits alongside Theta .
+    assert!((result_all.measures["implied_vol"] - 0.25).abs() < 1e-6);
     assert_eq!(result_all.measures.len(), 8, "Step 3: All metrics computed");
     assert!(result_all.measures.contains_key("theta_period_days"));
 
@@ -65,19 +67,23 @@ fn test_portfolio_of_swaptions() {
     let market = create_flat_market(as_of, 0.05, 0.30);
 
     // Create a portfolio of swaptions
-    let swaptions = vec![
+    let swaptions = [
         create_standard_payer_swaption(expiry, swap_start, swap_end, 0.03),
         create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05),
         create_standard_payer_swaption(expiry, swap_start, swap_end, 0.07),
         create_standard_receiver_swaption(expiry, swap_start, swap_end, 0.05),
     ];
 
-    // Price entire portfolio
-    let mut total_pv: f64 = 0.0;
-    let mut total_delta: f64 = 0.0;
-    let mut total_vega: f64 = 0.0;
-
-    for swaption in &swaptions {
+    // QuantLib 1.43 BlackCalculator by trade. USD PV, USD/unit rate and
+    // USD/vol point at 30% vol. Retain 0.1% cross-engine tolerance.
+    let rows = [
+        (89_259.587_759_526, 4_036_221.011_694_067, 129.473_735_421),
+        (28_009.071_771_002, 2_465_161.598_000_76, 826.363_231_915),
+        (5_826.229_467_123, 784_907.549_898_646, 577.334_982_783),
+        (22_352.803_973_149, -1_679_541.218_723_903, 826.363_231_915),
+    ];
+    assert_eq!(swaptions.len(), rows.len());
+    for (swaption, (pv, delta, vega)) in swaptions.iter().zip(rows) {
         let result = swaption
             .price_with_metrics(
                 &market,
@@ -87,23 +93,10 @@ fn test_portfolio_of_swaptions() {
             )
             .unwrap();
 
-        total_pv += result.value.amount();
-        total_delta += result
-            .measures
-            .get(MetricId::Delta.as_str())
-            .copied()
-            .expect("requested delta metric must be present");
-        total_vega += result
-            .measures
-            .get(MetricId::Vega.as_str())
-            .copied()
-            .expect("requested vega metric must be present");
+        assert_approx_eq(result.value.amount(), pv, 1e-3, "PV");
+        assert_approx_eq(result.measures["delta"], delta, 1e-3, "delta");
+        assert_approx_eq(result.measures["vega"], vega, 1e-3, "vega");
     }
-
-    // Portfolio metrics should be finite
-    assert!(total_pv.is_finite(), "Portfolio PV should be finite");
-    assert!(total_delta.is_finite(), "Portfolio delta should be finite");
-    assert!(total_vega.is_finite(), "Portfolio vega should be finite");
 }
 
 #[test]

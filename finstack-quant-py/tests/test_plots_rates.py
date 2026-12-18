@@ -153,14 +153,35 @@ def test_sabr_grid_coordinates_and_missing_shift(cube: VolCube) -> None:
 def test_swaption_smile_keeps_quote_conventions_and_tenor_order(cube: VolCube) -> None:
     figure = Figure()
     normal, black, shifted = figure.subplots(1, 3)
-    for convention, panel, scale in (("normal", normal, 10_000), ("lognormal", black, 1)):
+    # Independent decimal Hagan expansion at the three forwards, beta 0.5, nu 0.4, rho -0.2.
+    # Normal values are in bp. Black values are decimal vols. Allow only binary64 rounding.
+    for convention, panel, expected in (
+        (
+            "normal",
+            normal,
+            [
+                [42.80848903598252, 49.0472100577127, 60.418575831482435],
+                [46.05117518102396, 49.05025667462693, 59.110962902905534],
+                [48.572661648323454, 49.5071074490824, 58.350999016407265],
+            ],
+        ),
+        (
+            "lognormal",
+            black,
+            [
+                [0.21444019274433004, 0.19917092560366262, 0.20966983711165726],
+                [0.21491175840259283, 0.18644624299927548, 0.19265402000462076],
+                [0.21713372585105473, 0.18076907792281138, 0.1830492256865773],
+            ],
+        ),
+    ):
         grid = materialize_cube_expiry_slice(cube, 1.0, [0.02, 0.03, 0.04], convention)
         assert plots.swaption_smile(grid, ax=panel) is panel
         assert isinstance(panel.xaxis.get_major_formatter(), PercentFormatter)
         assert isinstance(panel.yaxis.get_major_formatter(), PercentFormatter) == (convention == "lognormal")
-        for line, row in zip(panel.lines, np.asarray(grid.vols).reshape(grid.grid_shape), strict=True):
-            np.testing.assert_array_equal(line.get_ydata(), row * scale)
-            np.testing.assert_array_equal(line.get_xdata(), grid.strikes)
+        for line, row in zip(panel.lines, expected, strict=True):
+            np.testing.assert_allclose(line.get_ydata(), row, rtol=1e-13, atol=0)
+            np.testing.assert_array_equal(line.get_xdata(), [0.02, 0.03, 0.04])
     grid = VolCubeExpirySlice(
         "USD",
         1.0,

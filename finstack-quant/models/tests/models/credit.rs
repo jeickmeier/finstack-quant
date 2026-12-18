@@ -48,14 +48,18 @@ fn credit_workflow_maps_migration_and_loss_modules_together() {
         .probability("BBB", "D")
         .unwrap();
     assert!((pd_1y - direct_pd).abs() < 1e-12);
-    assert!(pd_1y > 0.0);
+    // Independent spectral matrix log, negative off-diagonal clipping with
+    // zero row sums, then spectral exponentiation at 0.5 and 1 year.
+    assert!((pd_half - 0.001_266_114_028_679_595_4).abs() < 1e-10);
+    assert!((pd_1y - 0.002_999_998_502_420_716).abs() < 1e-10);
     assert!(pd_1y > pd_half, "one-year PD must exceed the half-year PD");
 
     let mapped = MasterScale::default_calibration()
         .unwrap()
         .map_pd(pd_1y)
         .unwrap();
-    assert!(mapped.central_pd > 0.0);
+    assert_eq!(mapped.grade, "BBB");
+    assert_eq!(mapped.central_pd, 0.002);
 
     let ead = EadCalculator::new(60.0, 40.0, CreditConversionFactor::new(0.75).unwrap())
         .unwrap()
@@ -73,11 +77,11 @@ fn credit_workflow_maps_migration_and_loss_modules_together() {
         .unwrap()
         .adjust(base_lgd)
         .unwrap();
-    let expected_loss = ead * pd_1y * downturn_lgd;
-
-    assert!(base_lgd > 0.0 && base_lgd < 1.0);
-    assert!(downturn_lgd >= base_lgd);
-    assert!(expected_loss > 0.0);
+    // 75% undrawn conversion. Net recovery of 46.20 at two years,
+    // discounted annually at 6%, with an eight-point regulatory add-on.
+    assert_eq!(ead, 90.0);
+    assert!((base_lgd - 0.543_135_160_792_690_2).abs() < 1e-12);
+    assert!((downturn_lgd - 0.623_135_160_792_690_3).abs() < 1e-12);
 }
 
 #[test]

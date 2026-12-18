@@ -34,20 +34,16 @@ use finstack_quant_valuations_fixed_income::bond::{Bond, CashflowSpec};
 use time::macros::date;
 
 fn create_flat_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(DayCount::Act365F)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-            (30.0, (-rate * 30.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::from_zero_rates(
+        curve_id,
+        base_date,
+        &[1.0, 5.0, 10.0, 30.0].map(|t| (t, rate)),
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act365F,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap()
 }
 
 #[test]
@@ -82,11 +78,11 @@ fn test_modified_macaulay_duration_relationship() {
     let mod_dur = *result.measures.get("duration_mod").unwrap();
     let ytm = *result.measures.get("ytm").unwrap();
 
-    // ModDur = MacDur / (1 + ytm/m) for semi-annual
-    let m = 2.0; // Semi-annual
-    let expected_mod_dur = mac_dur / (1.0 + ytm / m);
-
-    assert!((mod_dur - expected_mod_dur).abs() < 0.01);
+    // Ten USD 3 coupons and par, continuously discounted at 6%,
+    // then solved on the semiannual Street clock from T+1 settlement.
+    assert!((ytm - 0.06094).abs() < 0.0002);
+    assert!((mac_dur - 4.38882).abs() < 0.01);
+    assert!((mod_dur - 4.25906).abs() < 0.01);
 }
 
 #[test]
@@ -146,15 +142,9 @@ fn test_yield_dv01_duration_price_relationship() {
         "Yield DV01 should be negative for fixed-rate bond"
     );
 
-    // Approximate relationship: Yield DV01 ≈ −Price × ModDur × 0.0001
-    let approx_dv01 = -(price * mod_dur * 0.0001);
-    let relative_diff = ((yield_dv01 - approx_dv01) / approx_dv01).abs();
-
-    assert!(
-        relative_diff < 0.015,
-        "Yield DV01={:.6} differs from duration estimate {:.6} by {:.2}% (max 1.5%)",
-        yield_dv01,
-        approx_dv01,
-        relative_diff * 100.0,
-    );
+    // USD 100 par quote. Annual 8% coupons on ACT/365F with two
+    // leap years give close to four years' exposure or four cents per bp.
+    assert!((price - 100.0).abs() < 0.01);
+    assert!((mod_dur - 3.99847).abs() < 0.01);
+    assert!((yield_dv01 + 0.03998466).abs() < 0.00059);
 }

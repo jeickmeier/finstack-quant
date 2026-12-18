@@ -225,7 +225,7 @@ mod tests {
             }],
             puts: vec![],
         });
-        bond.settlement_convention = None;
+
         bond.instrument_pricing_overrides
             .market_quotes
             .quoted_clean_price_pct = Some(99.25);
@@ -233,7 +233,7 @@ mod tests {
         let disc = DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .knots([(0.0, 1.0), (4.0, (-0.04_f64 * 4.0).exp())])
+            .knots([(0.0, 1.0), (4.0, 0.8521437889662113)])
             .interp(InterpStyle::MonotoneConvex)
             .extrapolation(ExtrapolationPolicy::Extend)
             .build()
@@ -241,7 +241,7 @@ mod tests {
         let fwd = ForwardCurve::builder("USD-SOFR-3M")
             .base_date(as_of)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .knots([(0.0, 1.0), (4.0, (-0.042_f64 * 4.0).exp())])
+            .knots([(0.0, 1.0), (4.0, 0.8453538346846587)])
             .interp(InterpStyle::LogLinear)
             .extrapolation(ExtrapolationPolicy::Extend)
             .build()
@@ -278,10 +278,7 @@ mod tests {
         let repriced =
             crate::bond::pricing::quote_conversions::price_from_dm(&bond, &market, as_of, dm)
                 .expect("price_from_dm on callable FRN");
-        let clean_repriced = repriced / bond.notional.amount() * 100.0;
-        assert!(
-            (clean_repriced - 99.25).abs() < 1e-4,
-            "price_from_dm ({clean_repriced}) must match quoted clean price 99.25"
-        );
+        // USD 992,500 clean plus a day of 5.7% ACT/360 interest.
+        assert!((repriced - 992658.3333333334).abs() < 1e-5, "{repriced}");
     }
 }

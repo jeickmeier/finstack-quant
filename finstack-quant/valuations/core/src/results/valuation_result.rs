@@ -902,15 +902,10 @@ mod tests {
         let pv = Money::from((10_i64, Currency::EUR));
         let trace = ExplanationTrace::new("unit");
         let original = ValuationResult::stamped("TR", as_of, pv).with_explanation(trace);
-        let json = serde_json::to_string(&original);
-        assert!(json.is_ok(), "valuation result should serialize");
-        if let Ok(json) = json {
-            let back = serde_json::from_str::<ValuationResult>(&json);
-            assert!(back.is_ok(), "valuation result should deserialize");
-            if let Ok(back) = back {
-                assert!(back.explanation.is_some());
-            }
-        }
+        let json = serde_json::to_string(&original).expect("valuation result should serialize");
+        let back = serde_json::from_str::<ValuationResult>(&json)
+            .expect("valuation result should deserialize");
+        assert!(back.explanation.is_some());
     }
 
     #[test]

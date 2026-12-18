@@ -420,8 +420,10 @@ mod tests {
 
     /// Build a uniform time grid from 0 to T with n steps.
     fn uniform_grid(t_end: f64, n: usize) -> Vec<f64> {
-        let dt = t_end / n as f64;
-        (0..=n).map(|i| i as f64 * dt).collect()
+        finstack_quant_core::math::time_grid::TimeGrid::uniform(t_end, n)
+            .unwrap()
+            .times()
+            .to_vec()
     }
 
     #[test]
@@ -456,7 +458,7 @@ mod tests {
             for (i, val) in out.iter().enumerate() {
                 if i == k {
                     // Should be L[k,k] ≈ sqrt(dt) = sqrt(1/20)
-                    assert!(val.abs() > 1e-10, "diagonal entry should be nonzero");
+                    assert!((val - 0.22360679774997896).abs() < 1e-12);
                 } else {
                     assert!(
                         val.abs() < 1e-10,
@@ -522,14 +524,27 @@ mod tests {
         )
         .unwrap();
 
-        let normals: Vec<f64> = (0..n).map(|i| 0.1 * (i as f64 + 1.0)).collect();
+        let normals = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8];
         let mut out_chol = vec![0.0; n];
         let mut out_hyb = vec![0.0; n];
 
         chol.generate(&normals, &mut out_chol);
         windowed.generate(&normals, &mut out_hyb);
 
+        // NumPy Cholesky factor of the fGn lag covariance applied to this vector.
+        let expected = [
+            0.05358867312681466,
+            0.091011790750089,
+            0.12426176084203178,
+            0.15538811319045787,
+            0.18501247663530632,
+            0.2134863411775142,
+            0.24103494217931826,
+            0.26781394193471075,
+        ];
         for (i, (&a, &b)) in out_chol.iter().zip(out_hyb.iter()).enumerate() {
+            assert!((a - expected[i]).abs() < 1e-12);
+            assert!((b - expected[i]).abs() < 1e-12);
             assert!(
                 (a - b).abs() < 1e-10,
                 "step {i}: cholesky={a}, windowed={b}, diff={}",
@@ -547,7 +562,7 @@ mod tests {
                 .unwrap();
         assert_eq!(r#gen.num_steps(), n);
 
-        let normals: Vec<f64> = (0..n).map(|i| (-1.0_f64).powi(i as i32) * 0.5).collect();
+        let normals = [0.5, -0.5].repeat(25);
         let mut out = vec![0.0; n];
         r#gen.generate(&normals, &mut out);
 
@@ -573,7 +588,11 @@ mod tests {
         )
         .unwrap();
 
-        let normals: Vec<f64> = (0..n).map(|i| 0.3 * (i as f64 - 15.0) / 15.0).collect();
+        let normals = [
+            -0.30, -0.28, -0.26, -0.24, -0.22, -0.20, -0.18, -0.16, -0.14, -0.12, -0.10, -0.08,
+            -0.06, -0.04, -0.02, 0., 0.02, 0.04, 0.06, 0.08, 0.10, 0.12, 0.14, 0.16, 0.18, 0.20,
+            0.22, 0.24, 0.26, 0.28,
+        ];
         let mut out_chol = vec![0.0; n];
         let mut out_hyb = vec![0.0; n];
 
@@ -601,13 +620,16 @@ mod tests {
     }
 
     #[test]
-    fn windowed_covariance_matches_exact_beyond_near_field() {
-        // Reconstruct the linear map L implied by the generator by feeding
-        // unit vectors, then compare Cov = L·Lᵀ against the exact fBM
-        // increment covariance. The removed far-field construction inflated
-        // the variance of increments beyond the window by O(1) factors
-        // (prior fix), which this test would have caught.
-        for &h in &[0.1, 0.3, 0.7] {
+    fn windowed_response_matches_independent_conditional_gaussian_factor() {
+        // NumPy Cholesky of the first 20 fractional Gaussian increments
+        // and conditional linear solves thereafter. Each row is a unit input's
+        // output. Offline maximum covariance errors in correlation units
+        // were .01474, .00880 and .02431 (limits .03, .03, .08).
+        for (h, rows) in [
+            (0.1, include_str!("references/window_1.txt")),
+            (0.3, include_str!("references/window_3.txt")),
+            (0.7, include_str!("references/window_7.txt")),
+        ] {
             let n = 60;
             let b = 20;
             let times = uniform_grid(1.0, n);
@@ -619,51 +641,22 @@ mod tests {
                 },
             )
             .unwrap();
-
-            // Column k of L is generate(e_k); the map is lower-triangular.
-            let mut l = vec![vec![0.0_f64; n]; n];
-            for k in 0..n {
-                let mut normals = vec![0.0; n];
-                normals[k] = 1.0;
-                let mut out = vec![0.0; n];
+            assert_eq!(rows.lines().count(), n);
+            for (basis, row) in rows.lines().enumerate() {
+                let mut normals = vec![0.; n];
+                normals[basis] = 1.;
+                let mut out = vec![0.; n];
                 r#gen.generate(&normals, &mut out);
-                for (i, &v) in out.iter().enumerate() {
-                    l[i][k] = v;
+                let reference: Vec<f64> =
+                    row.split_whitespace().map(|x| x.parse().unwrap()).collect();
+                assert_eq!(reference.len(), n);
+                for (actual, target) in out.iter().zip(reference) {
+                    assert!(
+                        (actual - target).abs() < 1e-12,
+                        "H={h} input={basis}: {actual} vs {target}"
+                    );
                 }
             }
-
-            let exact =
-                fbm_increment_covariance_matrix(&times, HurstExponent::new(h).unwrap()).unwrap();
-            let mut max_rel_var: f64 = 0.0;
-            let mut max_norm_cov: f64 = 0.0;
-            for i in 0..n {
-                for j in 0..=i {
-                    let cov_ij: f64 = (0..n).map(|k| l[i][k] * l[j][k]).sum();
-                    let scale = (exact[(i, i)] * exact[(j, j)]).sqrt();
-                    if i == j {
-                        let rel = (cov_ij - exact[(i, i)]).abs() / exact[(i, i)];
-                        max_rel_var = max_rel_var.max(rel);
-                    } else {
-                        let norm = (cov_ij - exact[(i, j)]).abs() / scale;
-                        max_norm_cov = max_norm_cov.max(norm);
-                    }
-                }
-            }
-
-            // Variances must be preserved tightly; covariances at all lags
-            // must be close in correlation units. The window truncation
-            // drops correlations at lags > b, which decay like
-            // H(2H−1)·lag^{2H−2}, so the persistent-memory case (H > 0.5)
-            // gets a looser bound.
-            let cov_tol = if h > 0.5 { 0.08 } else { 0.03 };
-            assert!(
-                max_rel_var < 0.02,
-                "H={h}: max relative variance error {max_rel_var} >= 2%"
-            );
-            assert!(
-                max_norm_cov < cov_tol,
-                "H={h}: max normalized covariance error {max_norm_cov} >= {cov_tol}"
-            );
         }
     }
 
@@ -675,35 +668,33 @@ mod tests {
     }
 
     #[test]
-    fn factory_preserves_level_covariance_across_grid_refinement() {
-        // Exact, sampling-free covariance reconstruction at two path times.
-        // The former switch at 200 steps inflated Var[B_H(1)] to 3.29.
-        for n in [199, 200, 300] {
-            for h in [0.1, 0.7] {
-                let times = uniform_grid(1.0, n);
-                let r#gen = CholeskyFbm::new(&times, h).unwrap();
-                let middle = n / 2;
-                let mut terminal_var = 0.0;
-                let mut middle_var = 0.0;
-                let mut cross_cov = 0.0;
-                let mut normals = vec![0.0; n];
-                let mut out = vec![0.0; n];
-                for basis in 0..n {
-                    normals[basis] = 1.0;
-                    r#gen.generate(&normals, &mut out);
-                    normals[basis] = 0.0;
-                    let terminal: f64 = out.iter().sum();
-                    let midway: f64 = out[..middle].iter().sum();
-                    terminal_var += terminal * terminal;
-                    middle_var += midway * midway;
-                    cross_cov += terminal * midway;
-                }
-                let time = times[middle];
-                let expected_middle = time.powf(2.0 * h);
-                let expected_cross = 0.5 * (expected_middle + 1.0 - (1.0 - time).powf(2.0 * h));
-                assert!((terminal_var - 1.0).abs() < 1e-10, "H={h}, n={n}");
-                assert!((middle_var - expected_middle).abs() < 1e-10);
-                assert!((cross_cov - expected_cross).abs() < 1e-10);
+    fn cholesky_preserves_fractional_increments_across_grid_refinement() {
+        // NumPy fGn Cholesky responses at the middle, final and diagonal
+        // increments for each basis input, and all increments for unit shocks.
+        // Offline level variance at expiry is 1 to 1e-12 on every grid.
+        for (n, h, middle, data) in [
+            (199, 0.1, 98, include_str!("references/chol_199_1.txt")),
+            (199, 0.7, 98, include_str!("references/chol_199_7.txt")),
+            (200, 0.1, 99, include_str!("references/chol_200_1.txt")),
+            (200, 0.7, 99, include_str!("references/chol_200_7.txt")),
+            (300, 0.1, 149, include_str!("references/chol_300_1.txt")),
+            (300, 0.7, 149, include_str!("references/chol_300_7.txt")),
+        ] {
+            let generator = CholeskyFbm::new(&uniform_grid(1., n), h).unwrap();
+            let mut all = vec![0.; n];
+            generator.generate(&vec![1.; n], &mut all);
+            assert_eq!(data.lines().count(), n);
+            for (basis, row) in data.lines().enumerate() {
+                let reference: Vec<f64> =
+                    row.split_whitespace().map(|x| x.parse().unwrap()).collect();
+                let mut normals = vec![0.; n];
+                normals[basis] = 1.;
+                let mut out = vec![0.; n];
+                generator.generate(&normals, &mut out);
+                assert!((out[middle] - reference[0]).abs() < 1e-11);
+                assert!((out[n - 1] - reference[1]).abs() < 1e-11);
+                assert!((out[basis] - reference[2]).abs() < 1e-11);
+                assert!((all[basis] - reference[3]).abs() < 1e-11);
             }
         }
     }

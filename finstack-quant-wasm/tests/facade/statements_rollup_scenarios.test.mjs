@@ -133,7 +133,7 @@ test('statements_analytics scenario forecast overrides replace the forecast spec
   for (const results of [plain, priced]) {
     const curve = QUARTERS.map(([id]) => results.curve.cells.revenue[id].value);
     curve.forEach((value, i) => assert.ok(Math.abs(value - [100, 110, 110, 99][i]) < 1e-9));
-    assert.ok(Math.abs(results.base.cells.revenue['2025Q4'].value - 100 * 1.05 ** 3) < 1e-9);
+    assert.ok(Math.abs(results.base.cells.revenue['2025Q4'].value - 115.7625) < 1e-9);
   }
   assert.throws(
     () => sa.evaluateScenarioSet(model, scenarioSet, EMPTY_MARKET, 'not-a-date', 'full_snapshot'),

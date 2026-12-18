@@ -265,59 +265,35 @@ fn note_skipped_empty_t0_factors(
 ///
 /// # Examples
 ///
-/// ```no_run
-/// use finstack_quant_attribution::{
-///     attribute_pnl, AttributionMethod, AttributionRequest, ExecutionPolicy,
-/// };
-/// use finstack_quant_valuations::instruments::Instrument;
-/// use finstack_quant_valuations::instruments::rates::deposit::Deposit;
-/// use finstack_quant_core::config::FinstackConfig;
-/// use finstack_quant_core::currency::Currency;
-/// use finstack_quant_core::market_data::context::MarketContext;
-/// use finstack_quant_core::money::Money;
+/// ```
+/// use finstack_quant_attribution::{AttributionMethod, AttributionRequest, attribute_pnl};
+/// use finstack_quant_valuations::instruments::{Instrument, fixed_income::bond::Bond};
+/// use finstack_quant_core::{config::FinstackConfig, currency::Currency, dates::DayCount,
+///     market_data::{context::MarketContext, term_structures::DiscountCurve},
+///     math::Compounding, money::Money};
 /// use std::sync::Arc;
 /// use time::macros::date;
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let as_of_t0 = date!(2025-01-15);
-/// let as_of_t1 = date!(2025-01-16);
-/// let market_t0 = MarketContext::new();
-/// let market_t1 = MarketContext::new();
+/// let start = date!(2025-01-15);
+/// let end = date!(2025-01-16);
+/// let instrument: Arc<dyn Instrument> = Arc::new(Bond::zero_coupon(
+///     "USD-ZERO", Money::from((1_000_000_i64, Currency::USD)), date!(2024-01-15),
+///     date!(2026-01-16), Compounding::Continuous, "USD-OIS",
+/// )?);
+/// let opening = MarketContext::new()
+///     .insert(DiscountCurve::flat("USD-OIS", start, 0.0, DayCount::Act365F)?)?;
+/// let closing = MarketContext::new().insert(DiscountCurve::builder("USD-OIS")
+///     .base_date(end).day_count(DayCount::Act365F)
+///     .knots([(0.0, 1.0), (1.0, 0.98)])
+///     .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+///     .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend).build()?)?;
 /// let config = FinstackConfig::default();
-///
-/// let instrument = Arc::new(
-///     Deposit::builder()
-///         .id("DEP-1D".into())
-///         .notional(Money::from((1_000_000_i64, Currency::USD)))
-///         .start_date(as_of_t0)
-///         .maturity(as_of_t1)
-///         .day_count(finstack_quant_core::dates::DayCount::Act360)
-///         .discount_curve_id("USD-OIS".into())
-///         .build()
-///         .expect("deposit builder should succeed"),
-/// ) as Arc<dyn Instrument>;
-///
-/// let request = AttributionRequest {
-///     execution_policy: ExecutionPolicy::Parallel,
-///     ..AttributionRequest::new(
-///         &instrument,
-///         &market_t0,
-///         &market_t1,
-///         as_of_t0,
-///         as_of_t1,
-///         &config,
-///     )
-/// };
-/// let attribution = attribute_pnl(&AttributionMethod::Parallel, &request)?;
-///
-/// println!("Total P&L: {}", attribution.total_pnl);
-/// println!("Carry: {}", attribution.carry);
-/// println!("Rates: {}", attribution.rates_curves_pnl);
-/// // `residual_pct` is `None` when total P&L is effectively zero.
-/// match attribution.meta.residual_pct {
-///     Some(pct) => println!("Residual: {} ({pct:.2}%)", attribution.residual),
-///     None => println!("Residual: {} (share undefined)", attribution.residual),
-/// }
+/// let request = AttributionRequest::new(&instrument, &opening, &closing, start, end, &config);
+/// let pnl = attribute_pnl(&AttributionMethod::Parallel, &request)?;
+/// assert!((pnl.total_pnl.amount() + 20_000.0).abs() < 1e-6);
+/// assert!((pnl.rates_curves_pnl.amount() + 20_000.0).abs() < 1e-6);
+/// assert!(pnl.residual.amount().abs() < 1e-6);
 /// # Ok(())
 /// # }
 /// ```
@@ -387,7 +363,7 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
         AttributionMethod::Parallel,
         execution_policy,
     )?;
-    let factor_use = InstrumentFactorUse::of(instrument.as_ref());
+    let factor_use = InstrumentFactorUse::from_deps(&dependencies, instrument.as_ref(), market_t0);
 
     // Step 2: Carry attribution (time decay + accruals + roll-down)
     //
@@ -755,270 +731,163 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ExecutionPolicy;
-    use crate::test_utils::TestInstrument;
     use finstack_quant_core::config::FinstackConfig;
     use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::dates::Date;
-    use finstack_quant_core::market_data::term_structures::DiscountCurve;
-    use finstack_quant_core::market_data::term_structures::HazardCurve;
-    use finstack_quant_core::math::interp::InterpStyle;
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
     use finstack_quant_core::money::Money;
-    use finstack_quant_valuations::instruments::Instrument;
-    use std::sync::{Arc, OnceLock};
+    use finstack_quant_valuations::instruments::{Instrument, fixed_income::bond::Bond};
+    use std::sync::Arc;
     use time::macros::date;
 
-    #[derive(Clone)]
-    struct RatesCreditInteractionInstrument {
-        id: String,
-    }
-
-    finstack_quant_valuations::impl_empty_cashflow_provider!(
-        RatesCreditInteractionInstrument,
-        finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-    );
-
-    impl RatesCreditInteractionInstrument {
-        fn new(id: &str) -> Self {
-            Self { id: id.to_string() }
-        }
-    }
-
-    impl Instrument for RatesCreditInteractionInstrument {
-        fn includes_valuation_date_cashflows(&self) -> bool {
-            true
-        }
-        fn id(&self) -> &str {
-            &self.id
-        }
-
-        fn key(&self) -> finstack_quant_valuations::pricer::InstrumentType {
-            finstack_quant_valuations::pricer::InstrumentType::Bond
-        }
-
-        fn as_any(&self) -> &dyn std::any::Any {
-            self
-        }
-
-        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
-            self
-        }
-
-        fn attributes(&self) -> &finstack_quant_core::types::Attributes {
-            static ATTRS: OnceLock<finstack_quant_core::types::Attributes> = OnceLock::new();
-            ATTRS.get_or_init(finstack_quant_core::types::Attributes::default)
-        }
-
-        fn attributes_mut(&mut self) -> &mut finstack_quant_core::types::Attributes {
-            unreachable!("RatesCreditInteractionInstrument::attributes_mut should not be called")
-        }
-
-        fn clone_box(&self) -> Box<dyn Instrument> {
-            Box::new(self.clone())
-        }
-
-        fn market_dependencies(
-            &self,
-        ) -> finstack_quant_core::Result<finstack_quant_valuations::instruments::MarketDependencies>
-        {
-            let mut deps = finstack_quant_valuations::instruments::MarketDependencies::new();
-            deps.add_discount_curve("USD-OIS");
-            deps.add_credit_curve("ACME-HAZ");
-            Ok(deps)
-        }
-
-        fn base_value(&self, market: &MarketContext, _as_of: Date) -> Result<Money> {
-            let rate = market
-                .get_discount("USD-OIS")?
-                .zero_rate(1.0, finstack_quant_core::math::Compounding::Continuous)?;
-            let hazard = market.get_hazard("ACME-HAZ")?.hazard_rate(1.0)?;
-            Ok(
-                Money::new(1_000_000.0 * rate * hazard, Currency::USD)
-                    .expect("valid money fixture"),
-            )
-        }
-
-        fn price_with_metrics(
-            &self,
-            market: &MarketContext,
-            as_of: Date,
-            _metrics: &[finstack_quant_valuations::metrics::MetricId],
-            _options: finstack_quant_valuations::instruments::PricingOptions,
-        ) -> std::result::Result<
-            finstack_quant_valuations::results::ValuationResult,
-            finstack_quant_valuations::pricer::PricingError,
-        > {
-            Ok(
-                finstack_quant_valuations::results::ValuationResult::stamped(
-                    self.id(),
-                    as_of,
-                    self.value(market, as_of)?,
-                ),
-            )
-        }
+    fn zero() -> Bond {
+        Bond::zero_coupon(
+            "PAR-ZERO",
+            Money::from((1_000_000_i64, Currency::USD)),
+            date!(2024 - 01 - 15),
+            date!(2026 - 01 - 16),
+            finstack_quant_core::math::Compounding::Continuous,
+            "USD-OIS",
+        )
+        .unwrap()
     }
 
     #[test]
     fn test_parallel_attribution_simple() {
-        let as_of_t0 = date!(2025 - 01 - 15);
-        let as_of_t1 = date!(2025 - 01 - 16);
-
-        // Create test instrument with different values at T0 and T1
-        let _instrument_t0 = Arc::new(TestInstrument::new(
-            "TEST-001",
-            Money::from((1000_i64, Currency::USD)),
-        ));
-
-        // Simulate P&L by creating a different value for T1
-        // In practice, the same instrument would be repriced with different markets
-        let val_t0 = Money::from((1000_i64, Currency::USD));
-        let val_t1 = Money::from((1100_i64, Currency::USD));
-
-        // Create minimal markets
-        let _market_t0 = MarketContext::new();
-        let _market_t1 = MarketContext::new();
-        let _config = FinstackConfig::default();
-
-        // For this test, we'll manually construct the attribution since our test
-        // instrument returns fixed values
-        let total_pnl = val_t1
-            .checked_sub(val_t0)
-            .expect("PNL calculation should succeed in test");
-        let attribution = PnlAttribution::new(
-            total_pnl,
-            "TEST-001",
-            as_of_t0,
-            as_of_t1,
-            AttributionMethod::Parallel,
-        );
-
-        assert_eq!(attribution.total_pnl.amount(), 100.0);
-        assert_eq!(attribution.residual.amount(), 100.0); // Initially all in residual
+        let start = date!(2025 - 01 - 15);
+        let end = date!(2025 - 01 - 16);
+        let opening = MarketContext::new()
+            .insert(DiscountCurve::flat("USD-OIS", start, 0.0, DayCount::Act365F).unwrap())
+            .unwrap();
+        let closing = MarketContext::new()
+            .insert(
+                DiscountCurve::builder("USD-OIS")
+                    .base_date(end)
+                    .day_count(DayCount::Act365F)
+                    .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+                    .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+                    .knots([(0.0, 1.0), (1.0, 0.98)])
+                    .build()
+                    .unwrap(),
+            )
+            .unwrap();
+        let instrument: Arc<dyn Instrument> = Arc::new(zero());
+        let result = crate::attribute_pnl(
+            &AttributionMethod::Parallel,
+            &crate::AttributionRequest::new(
+                &instrument,
+                &opening,
+                &closing,
+                start,
+                end,
+                &FinstackConfig::default(),
+            ),
+        )
+        .unwrap();
+        // The only claim is USD 1m. The one-year redemption reprices at 98 cents.
+        assert_eq!(result.pv_t0.unwrap().amount(), 1_000_000.0);
+        assert!((result.pv_t1.unwrap().amount() - 980_000.0).abs() < 1e-6);
+        assert!((result.total_pnl.amount() + 20_000.0).abs() < 1e-6);
+        assert!((result.rates_curves_pnl.amount() + 20_000.0).abs() < 1e-6);
+        assert_eq!(result.carry.amount(), 0.0);
+        assert_eq!(result.residual.amount(), 0.0);
     }
 
     #[test]
     fn test_parallel_attribution_with_curve_change() {
-        let as_of_t0 = date!(2025 - 01 - 15);
-        let as_of_t1 = date!(2025 - 01 - 16);
-
-        // Create discount curves at T0 and T1
-        let curve_t0 = DiscountCurve::builder("USD-OIS")
-            .base_date(as_of_t0)
-            .knots(vec![(0.0, 1.0), (1.0, 0.98)])
-            .interp(InterpStyle::Linear)
-            .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .expect("DiscountCurve builder should succeed with valid test data");
-
-        let curve_t1 = DiscountCurve::builder("USD-OIS")
-            .base_date(as_of_t1)
-            .knots(vec![(0.0, 1.0), (1.0, 0.97)]) // Rates increased (curve lower)
-            .interp(InterpStyle::Linear)
-            .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .expect("DiscountCurve builder should succeed with valid test data");
-
-        let market_t0 = MarketContext::new()
-            .insert(curve_t0)
-            .expect("insert market curve");
-        let market_t1 = MarketContext::new()
-            .insert(curve_t1)
-            .expect("insert market curve");
-
-        // Extract and verify snapshots work
-        let rates_snapshot = MarketSnapshot::extract(&market_t0, MarketRestoreFlags::RATES);
-        assert_eq!(rates_snapshot.discount_curves.len(), 1);
-
+        let date = date!(2025 - 01 - 16);
+        let market = |df| {
+            MarketContext::new()
+                .insert(
+                    DiscountCurve::builder("USD-OIS")
+                        .base_date(date)
+                        .day_count(DayCount::Act365F)
+                        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+                        .extrapolation(
+                            finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+                        )
+                        .knots([(0.0, 1.0), (1.0, df)])
+                        .build()
+                        .unwrap(),
+                )
+                .unwrap()
+        };
+        let (opening, closing) = (market(0.98), market(0.97));
+        let snapshot = MarketSnapshot::extract(&opening, MarketRestoreFlags::RATES);
         let restored =
-            MarketSnapshot::restore_market(&market_t1, &rates_snapshot, MarketRestoreFlags::RATES)
-                .expect("restore_market should succeed");
-        assert!(restored.get_discount("USD-OIS").is_ok());
+            MarketSnapshot::restore_market(&closing, &snapshot, MarketRestoreFlags::RATES).unwrap();
+        assert_eq!(
+            restored.get_discount("USD-OIS").unwrap().df(1.0).unwrap(),
+            0.98
+        );
+        let instrument: Arc<dyn Instrument> = Arc::new(zero());
+        let result = crate::attribute_pnl(
+            &AttributionMethod::Parallel,
+            &crate::AttributionRequest::new(
+                &instrument,
+                &restored,
+                &closing,
+                date,
+                date,
+                &FinstackConfig::default(),
+            ),
+        )
+        .unwrap();
+        assert!((result.rates_curves_pnl.amount() + 10_000.0).abs() < 1e-6);
     }
 
     #[test]
     fn test_parallel_attribution_extracts_rates_credit_cross_factor() {
-        let as_of_t0 = date!(2025 - 01 - 15);
-        let as_of_t1 = date!(2025 - 01 - 16);
-        let config = FinstackConfig::default();
-        let instrument: Arc<dyn Instrument> =
-            Arc::new(RatesCreditInteractionInstrument::new("TEST-RATES-CREDIT"));
-
-        let market_t0 = MarketContext::new()
-            .insert(
-                DiscountCurve::builder("USD-OIS")
-                    .base_date(as_of_t0)
-                    .knots(vec![(0.0, 1.0), (1.0, 0.99)])
-                    .interp(InterpStyle::Linear)
-                    .day_count(finstack_quant_core::dates::DayCount::Act365F)
-                    .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-                    .build()
-                    .expect("discount curve should build"),
-            )
-            .expect("insert market curve")
-            .insert(
-                HazardCurve::builder("ACME-HAZ")
-                    .base_date(as_of_t0)
-                    .knots(vec![(1.0, 0.01)])
-                    .recovery_rate(0.40)
-                    .day_count(finstack_quant_core::dates::DayCount::Act365F)
-                    .build()
-                    .expect("hazard curve should build"),
-            )
-            .expect("insert market curve");
-
-        let market_t1 = MarketContext::new()
-            .insert(
-                DiscountCurve::builder("USD-OIS")
-                    .base_date(as_of_t1)
-                    .knots(vec![(0.0, 1.0), (1.0, 0.98)])
-                    .interp(InterpStyle::Linear)
-                    .day_count(finstack_quant_core::dates::DayCount::Act365F)
-                    .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-                    .build()
-                    .expect("discount curve should build"),
-            )
-            .expect("insert market curve")
-            .insert(
-                HazardCurve::builder("ACME-HAZ")
-                    .base_date(as_of_t1)
-                    .knots(vec![(1.0, 0.02)])
-                    .recovery_rate(0.40)
-                    .day_count(finstack_quant_core::dates::DayCount::Act365F)
-                    .build()
-                    .expect("hazard curve should build"),
-            )
-            .expect("insert market curve");
-
-        let attribution = crate::attribute_pnl(
-            &AttributionMethod::Parallel,
-            &crate::AttributionRequest {
-                execution_policy: ExecutionPolicy::Parallel,
-                ..crate::AttributionRequest::new(
-                    &instrument,
-                    &market_t0,
-                    &market_t1,
-                    as_of_t0,
-                    as_of_t1,
-                    &config,
+        let date = date!(2025 - 01 - 16);
+        let market = |df, h| {
+            MarketContext::new()
+                .insert(
+                    DiscountCurve::builder("USD-OIS")
+                        .base_date(date)
+                        .day_count(DayCount::Act365F)
+                        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+                        .extrapolation(
+                            finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+                        )
+                        .knots([(0.0, 1.0), (1.0, df)])
+                        .build()
+                        .unwrap(),
                 )
-            },
+                .unwrap()
+                .insert(
+                    HazardCurve::builder("ACME-HAZ")
+                        .base_date(date)
+                        .day_count(DayCount::Act365F)
+                        .knots([(1.0, h)])
+                        .recovery_rate(0.0)
+                        .build()
+                        .unwrap(),
+                )
+                .unwrap()
+        };
+        let mut bond = zero();
+        bond.credit_curve_id = Some("ACME-HAZ".into());
+        let instrument: Arc<dyn Instrument> = Arc::new(bond);
+        let result = crate::attribute_pnl(
+            &AttributionMethod::Parallel,
+            &crate::AttributionRequest::new(
+                &instrument,
+                &market(0.99, 0.01),
+                &market(0.98, 0.02),
+                date,
+                date,
+                &FinstackConfig::default(),
+            ),
         )
-        .expect("parallel attribution should succeed");
-
-        assert!(attribution.cross_factor_pnl.amount().abs() > 0.0);
-        let detail = attribution
-            .cross_factor_detail
-            .expect("cross factor detail should be populated");
+        .unwrap();
+        // A zero-recovery claim pays par only on survival. The additive
+        // cross term is -N times the changes in DF and survival probability.
         assert!(
-            detail
-                .by_pair
-                .get("Rates×Credit")
-                .expect("rates-credit entry")
-                .amount()
-                .abs()
-                > 0.0
+            (result.cross_factor_pnl.amount() + 98.5116044241).abs() < 1e-6,
+            "{}",
+            result.cross_factor_pnl
         );
+        let detail = result.cross_factor_detail.expect("rates and credit");
+        assert!((detail.by_pair["Rates×Credit"].amount() + 98.5116044241).abs() < 1e-6);
     }
 }

@@ -10,7 +10,7 @@
 //! - `monte_carlo_lsmc`: Hull-White Longstaff-Schwartz Monte Carlo
 //! - `lmm_bermudan`: LIBOR market model Bermudan kernel
 //! - `hw_cashflows`: Hull-White exercise cashflow projection
-//! - `swap_rate_utils`: shared Hull-White zero-coupon bond pricing
+//! - `swap_rate_utils`: regression tests for Hull-White affine bonds
 
 pub(crate) mod bermudan;
 pub(crate) mod black;

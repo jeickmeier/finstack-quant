@@ -359,7 +359,7 @@ test('HazardCurve survival interpolation is intrinsic and obsolete options are r
 });
 
 test('tiny annual zero rates avoid subtractive cancellation', () => {
-  const df = 1.0 - 1e-8;
+  const df = 0.99999999;
   const curve = new core.DiscountCurve({
     id: 'TINY',
     baseDate: '2025-01-01',
@@ -368,7 +368,8 @@ test('tiny annual zero rates avoid subtractive cancellation', () => {
     extrapolation: 'extend',
     dayCount: 'act_365f',
   });
-  assert.ok(Math.abs(curve.zeroRate(1, 'periodic(1)') - (1 - df) / df) < 1e-23);
+  // Decimal annual effective rate of the exact binary64 knot.
+  assert.ok(Math.abs(curve.zeroRate(1, 'periodic(1)') - 1.0000000150247594e-8) < 1e-23);
   assert.throws(
     () => curve.zeroRate(1, 'annual'),
     (error) => error.kind === 'validation' && /unknown compounding/.test(error.message)
@@ -437,7 +438,13 @@ test('Currency has one alphabetic string surface', () => {
 });
 
 test('HazardCurve conditionalDefaultProb preserves tiny PD and survival underflow', () => {
-  for (const rate of [0, 1e-18, 0.02, 10]) {
+  // One-year constant-hazard PD, calculated offline in 60-digit Decimal.
+  for (const [rate, expected] of [
+    [0, 0],
+    [1e-18, 1e-18],
+    [0.02, 0.0198013266932447],
+    [10, 0.9999546000702375],
+  ]) {
     const curve = new core.HazardCurve({
       id: 'CONDITIONAL',
       baseDate: '1900-01-01',
@@ -448,7 +455,6 @@ test('HazardCurve conditionalDefaultProb preserves tiny PD and survival underflo
     assert.ok(curve.sp('2025-01-01') < 1e-12);
     if (rate === 10) assert.equal(curve.sp('2025-01-01'), 0);
     const actual = curve.conditionalDefaultProb('2025-01-01', '2026-01-01');
-    const expected = -Math.expm1(-rate);
     assert.ok(Math.abs(actual - expected) <= Math.abs(expected) * 1e-12);
     assert.equal(curve.conditionalDefaultProb('2025-01-01', '2025-01-01'), 0);
     assert.throws(

@@ -289,54 +289,37 @@ mod tests {
 
     #[test]
     fn quadratic_policy_recovers_interactions_and_drops_constant_dimensions() {
-        let mut features = Vec::new();
-        let mut responses = Vec::new();
-        for left in -3..=3 {
-            for right in -3..=3 {
-                let x = left as f64 / 2.0;
-                let y = right as f64 / 3.0;
-                features.push([x, y, 7.0]);
-                responses.push(4.0 + 2.0 * x - 3.0 * y + 0.5 * x * x + 1.25 * x * y);
-            }
-        }
+        // Exact rational evaluation on the 7-by-7 grid, with coefficients
+        // 4 (intercept), 2, -3, 1/2 (first square) and 5/4 (interaction).
+        let samples: Vec<([f64; 3], f64)> =
+            serde_json::from_str(include_str!("references/quadratic.json")).unwrap();
+        assert_eq!(samples.len(), 49);
+        let (features, responses): (Vec<_>, Vec<_>) = samples.into_iter().unzip();
         let policy =
             StandardizedPolynomialPolicy::fit(&features, &responses, PolynomialDegree::Quadratic)
                 .expect("quadratic policy");
         // Two active dimensions: intercept + 2 linear + 2 squares + interaction.
         assert_eq!(policy.num_terms(), 6);
         let actual = policy.predict(&[0.7, -0.4, 7.0]).expect("prediction");
-        let expected = 4.0 + 2.0 * 0.7 - 3.0 * -0.4 + 0.5 * 0.7_f64.powi(2) + 1.25 * 0.7 * -0.4;
+        let expected = 6.495;
         assert!((actual - expected).abs() < 1.0e-10);
     }
 
     #[test]
     fn cubic_policy_recovers_total_degree_three_surface() {
-        let mut features = Vec::new();
-        let mut responses = Vec::new();
-        for first in -2..=2 {
-            for second in -2..=2 {
-                for third in -2..=2 {
-                    let x = first as f64 / 2.0;
-                    let y = second as f64 / 2.5;
-                    let z = third as f64 / 3.0;
-                    features.push([x, y, z]);
-                    responses.push(
-                        2.0 + x - 0.5 * y + 0.25 * z + 0.7 * x * x * y - 0.4 * y * z * z
-                            + 1.1 * x * y * z
-                            + 0.3 * z * z * z,
-                    );
-                }
-            }
-        }
+        // Offline rational data on the 5-by-5-by-5 grid. The cubic terms
+        // x²y, yz², xyz and z³ have coefficients 0.7, -0.4, 1.1 and 0.3.
+        let samples: Vec<([f64; 3], f64)> =
+            serde_json::from_str(include_str!("references/cubic.json")).unwrap();
+        assert_eq!(samples.len(), 125);
+        let (features, responses): (Vec<_>, Vec<_>) = samples.into_iter().unzip();
         let policy =
             StandardizedPolynomialPolicy::fit(&features, &responses, PolynomialDegree::Cubic)
                 .expect("cubic policy");
         // C(3 + 3, 3) total monomials of degree <= 3.
         assert_eq!(policy.num_terms(), 20);
         let [x, y, z] = [0.35, -0.22, 0.41];
-        let expected = 2.0 + x - 0.5 * y + 0.25 * z + 0.7 * x * x * y - 0.4 * y * z * z
-            + 1.1 * x * y * z
-            + 0.3 * z * z * z;
+        let expected = 2.5443771;
         let actual = policy.predict(&[x, y, z]).expect("prediction");
         assert!((actual - expected).abs() < 1.0e-10);
     }

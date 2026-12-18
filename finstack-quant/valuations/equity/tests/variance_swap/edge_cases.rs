@@ -49,13 +49,7 @@ fn test_valuation_with_near_zero_volatility() {
 fn test_valuation_with_extreme_price_moves() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
-    let mut prices = price_series(&swap, 5_000.0, 0.0);
-    // Add extreme jumps
-    for (i, (_, p)) in prices.iter_mut().enumerate() {
-        if i % 10 == 0 {
-            *p *= 1.5; // 50% jump
-        }
-    }
+    let prices = price_series(&swap, JUMPS);
     let ctx = add_series(base_context(), &prices);
     let as_of = date(2025, 2, 1);
 
@@ -245,7 +239,7 @@ fn test_valuation_on_exact_start_date() {
 fn test_valuation_one_day_before_maturity() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
-    let prices = price_series(&swap, 5_000.0, 3.0);
+    let prices = price_series(&swap, CLOSE_UP_3);
     let ctx = add_series(base_context(), &prices);
     let as_of = swap.maturity - time::Duration::days(1);
 
@@ -409,23 +403,16 @@ fn test_metrics_are_stable_under_repeated_calculations() {
 fn test_payoff_is_linear_in_variance_difference() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
-    let var_diffs = [0.01, 0.02, 0.03, 0.04];
-
-    // Act
-    let payoffs: Vec<f64> = var_diffs
-        .iter()
-        .map(|&diff| {
-            swap.payoff(swap.strike_variance + diff)
-                .expect("valid variance payoff")
-                .amount()
-        })
-        .collect();
-
-    // Assert - should be exactly linear
-    for i in 1..payoffs.len() {
-        let ratio = payoffs[i] / payoffs[0];
-        let expected_ratio = var_diffs[i] / var_diffs[0];
-        assert!((ratio - expected_ratio).abs() < EPSILON);
+    // Contractual USD amounts for USD 1m notional and a 4% variance strike.
+    for (variance, expected) in [
+        (0.05, 10_000.),
+        (0.06, 20_000.),
+        (0.07, 30_000.),
+        (0.08, 40_000.),
+    ] {
+        let payoff = swap.payoff(variance).expect("valid variance payoff");
+        assert_eq!(payoff.currency(), Currency::USD);
+        assert!((payoff.amount() - expected).abs() < EPSILON);
     }
 }
 

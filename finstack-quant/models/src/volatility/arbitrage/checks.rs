@@ -302,13 +302,24 @@ mod tests {
         let expiries = [1.0, 2.0];
         let forwards = [100.0, 150.0];
         let strikes: [f64; 7] = [50.0, 75.0, 100.0, 125.0, 150.0, 175.0, 200.0];
-        let mut values = Vec::new();
-        for (&time, &forward) in expiries.iter().zip(&forwards) {
-            for &strike in &strikes {
-                let variance = 0.04 + 0.02 * (strike / forward).ln() + 0.001 * time;
-                values.push((variance / time).sqrt());
-            }
-        }
+        // Independently tabulated w(k,T)=0.04+0.02k+0.001T for log-moneyness k.
+        // At cash strike 100 the slope is -0.0071093, versus +0.001 at fixed k.
+        let values = [
+            0.16473328864804798,
+            0.18774013569549902,
+            0.2024845673131659,
+            0.21322024065806744,
+            0.22160618710262422,
+            0.22845637605177155,
+            0.234228400522223,
+            0.10006936151149813,
+            0.11861082663231273,
+            0.13017430206810543,
+            0.13848026730209778,
+            0.14491376746189438,
+            0.1501382922450918,
+            0.15452126301748187,
+        ];
         let surface = VolSurface::from_grid(
             "CARRY",
             &expiries,
@@ -322,8 +333,6 @@ mod tests {
             None,
         )
         .unwrap();
-        let fixed_strike_slope = 2.0 * values[7 + 2].powi(2) - values[2].powi(2);
-        assert!(fixed_strike_slope < -0.005);
         for ei in 0..2 {
             let derivative = finite_diff_time(
                 &surface,
@@ -342,7 +351,7 @@ mod tests {
                 &expiries,
                 &forwards,
                 0,
-                2.0 * forwards[0],
+                200.0,
                 ImpliedWingPolicy::Strict
             )
             .is_none(),

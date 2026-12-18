@@ -258,38 +258,70 @@ mod tests {
             .model_config
             .hw1f_sigma = Some(0.01);
         let mut prices = Vec::new();
-        for base in [as_of, date(2024, 7, 1)] {
-            for (day_count, days) in [(DayCount::Act365F, 365.0), (DayCount::Act360, 360.0)] {
-                let shift = (as_of - base).whole_days() as f64 / 365.0;
-                let log_df = |t: f64| -0.02 * t - 0.003 * t * t;
-                let mut knots = vec![(0.0, 1.0)];
-                for t in [0.0, 1.0, 3.0, 10.0] {
-                    if t + shift > 0.0 {
-                        knots.push((
-                            (t + shift) * 365.0 / days,
-                            (log_df(t) - log_df(-shift)).exp(),
-                        ));
-                    }
-                }
-                let curve = DiscountCurve::builder(swaption.get_discount_curve_id().clone())
-                    .base_date(base)
-                    .day_count(day_count)
-                    .knots(knots)
-                    .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
-                    .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-                    .build()
-                    .expect("curve");
-                let market = MarketContext::new()
-                    .insert(curve)
-                    .expect("insert market curve");
-                prices.push(
-                    SwaptionHullWhitePricer::default()
-                        .price_internal(&swaption, &market, as_of)
-                        .expect("price")
-                        .value
-                        .amount(),
-                );
-            }
+        // Same dated log-DF curve, log D(t) = -0.02t - 0.003t², tabulated
+        // on two day counts and rebased by 184 days (offline, 2026-12-16).
+        for (base, day_count, knots) in [
+            (
+                as_of,
+                DayCount::Act365F,
+                vec![
+                    (0., 1.),
+                    (1., 0.9772624837732771),
+                    (3., 0.9166770956331523),
+                    (10., 0.6065306597126334),
+                ],
+            ),
+            (
+                as_of,
+                DayCount::Act360,
+                vec![
+                    (0., 1.),
+                    (1.0138888888888888, 0.9772624837732771),
+                    (3.0416666666666665, 0.9166770956331523),
+                    (10.13888888888889, 0.6065306597126334),
+                ],
+            ),
+            (
+                date(2024, 7, 1),
+                DayCount::Act365F,
+                vec![
+                    (0., 1.),
+                    (0.5041095890410959, 0.9907234824992206),
+                    (1.5041095890410958, 0.9681968912396991),
+                    (3.504109589041096, 0.9081735245129476),
+                    (10.504109589041096, 0.6009041674330499),
+                ],
+            ),
+            (
+                date(2024, 7, 1),
+                DayCount::Act360,
+                vec![
+                    (0., 1.),
+                    (0.5111111111111111, 0.9907234824992206),
+                    (1.525, 0.9681968912396991),
+                    (3.5527777777777776, 0.9081735245129476),
+                    (10.65, 0.6009041674330499),
+                ],
+            ),
+        ] {
+            let curve = DiscountCurve::builder(swaption.get_discount_curve_id().clone())
+                .base_date(base)
+                .day_count(day_count)
+                .knots(knots)
+                .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+                .build()
+                .expect("curve");
+            let market = MarketContext::new()
+                .insert(curve)
+                .expect("insert market curve");
+            prices.push(
+                SwaptionHullWhitePricer::default()
+                    .price_internal(&swaption, &market, as_of)
+                    .expect("price")
+                    .value
+                    .amount(),
+            );
         }
         for price in &prices {
             assert!(
@@ -341,15 +373,9 @@ mod tests {
                 10.0,
             ))
             .expect("insert market curve");
-        let mut expected = 0.0;
-        let mut start = swaption.expiry;
-        for end in [date(2027, 1, 1), date(2028, 1, 1)] {
-            let tau = (end - start).whole_days() as f64 / 365.0;
-            let t = (end - as_of).whole_days() as f64 / 365.0;
-            expected += ((0.04 * tau).exp() - 1.0 + (0.01 - 0.02) * tau) * (-0.04 * t).exp();
-            start = end;
-        }
-        expected *= swaption.notional.amount();
+        // USD deterministic DCF evaluated offline on 2026-12-16 for the
+        // 275- and 365-day stubs at 4% continuous with 1% net fixed cost.
+        let expected = 486_151.115_710_302_84;
         let actual = SwaptionHullWhitePricer::default()
             .price_internal(&swaption, &market, as_of)
             .expect("price")
@@ -654,26 +680,12 @@ mod tests {
         );
     }
     #[test]
-    fn selected_hw_greeks_reprice_the_selected_model_without_black_surface() {
-        use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+    fn selected_hw_greeks_route_to_the_model_without_a_black_surface() {
         use finstack_quant_valuations_core::instruments::PricingOptions;
-        use finstack_quant_valuations_core::metrics::MetricId;
+        use finstack_quant_valuations_core::metrics::{MetricContext, MetricId};
+        use finstack_quant_valuations_core::pricer::PricingDispatch;
+        use std::sync::Arc;
         let (as_of, swaption, market) = example_single_curve();
-        let registry = crate::RATES.pricers();
-        let price = |bp: f64| {
-            let shifted = market
-                .bump([MarketBump::DiscountCurve {
-                    id: (swaption.get_discount_curve_id()).clone(),
-                    spec: BumpSpec::parallel_bp(bp),
-                }])
-                .unwrap();
-            registry
-                .price_raw(&swaption, ModelKey::HullWhite1F, &shifted, as_of)
-                .unwrap()
-        };
-        let base = price(0.0);
-        let up = price(1.0);
-        let down = price(-1.0);
         let result = swaption
             .price_with_metrics(
                 &market,
@@ -682,7 +694,38 @@ mod tests {
                 PricingOptions::default().with_model(ModelKey::HullWhite1F),
             )
             .unwrap();
-        assert!((result.measures["delta"] - (up - down) / 2e-4).abs() < 1e-6);
-        assert!((result.measures["gamma"] - (up - 2.0 * base + down) / 1e-8).abs() < 1e-3);
+        // QuantLib 1.43 JamshidianSwaptionEngine, 2026-12-16.
+        // Physical-equivalent collateralized cash annuity on the flat
+        // ACT/365F curve. Allow 1% USD PV for lattice discretization.
+        let reference = 216_851.259_419_918_3;
+        assert!(
+            (result.value.amount() / reference - 1.).abs() < 0.01,
+            "tree={}, Jamshidian={reference}",
+            result.value.amount()
+        );
+        // Routing contract. Compare the registry with a direct request
+        // to the production Hull-White sensitivity calculator for this
+        // instrument's discount curve. No Black surface is available.
+        let mut context = MetricContext::new(
+            Arc::new(swaption.clone()),
+            Arc::new(market),
+            as_of,
+            result.value,
+            MetricContext::default_config(),
+        );
+        context.set_pricer_dispatch(PricingDispatch::registered(
+            ModelKey::HullWhite1F,
+            crate::RATES.shared_pricers(),
+        ));
+        for (id, second, tolerance) in [("delta", false, 1e-6), ("gamma", true, 1e-3)] {
+            let direct = crate::rate_recalibration::hw1f_rate_greek(
+                &context,
+                swaption.get_discount_curve_id(),
+                second,
+            )
+            .expect("selected model")
+            .expect("Hull-White Greek");
+            assert!((result.measures[id] - direct).abs() < tolerance, "{id}");
+        }
     }
 }

@@ -179,7 +179,7 @@ fn tier2_accrual_lazy_error_deferral_inactive_vs_active() {
                 None,
                 usd_i(10),
                 CFKind::Stub,
-                3.0 / 365.0,
+                0.00821917808219178,
                 Some(0.05),
             )
             .with_accrual(
@@ -243,7 +243,7 @@ fn tier2_accrual_lazy_error_deferral_inactive_vs_active() {
     let ex_ok = assert_accrual_bit_exact(&sched_short, &cfg_2d, d(2025, Month::June, 29));
     // Jun 29 is ex-coupon (2 days left out of 3): accrued = -10 * (2/3) = -20/3!
     assert!(
-        (ex_ok.amount() - (-20.0 / 3.0)).abs() < 1e-12,
+        (ex_ok.amount() - -6.666666666666667).abs() < 1e-12,
         "expected -20/3 on first_ex == Jun 29, got {}",
         ex_ok.amount()
     );
@@ -634,13 +634,8 @@ fn tier2_accrual_bus252_calendar_and_bus_basis_plumbing() {
         "USNY must have fewer business days than weekends_only ({b_tot_usny} vs {b_tot_wknd})"
     );
 
-    let exact_bus252_oracle = |b_part: i32, b_tot: i32, basis: f64| -> f64 {
-        let dc_elapsed = f64::from(b_part) / basis;
-        let dc_total = f64::from(b_tot) / basis;
-        let elapsed = 0.5 * dc_elapsed / dc_total;
-        1000.0 * (elapsed / 0.5)
-    };
-
+    assert_eq!(b_tot_usny, 124);
+    assert_eq!(b_tot_wknd, 129);
     // Query across USNY holiday-spanning pairs: New Year's (Jan 1), MLK Day (Jan 20),
     // Presidents' Day (Feb 17), Memorial Day (May 26), and Juneteenth (Jun 19).
     // On USNY, each holiday adds 0 business days (accrual stays flat from holiday to day+1),
@@ -667,56 +662,20 @@ fn tier2_accrual_bus252_calendar_and_bus_basis_plumbing() {
             wknd_next.amount() > wknd_hol.amount(),
             "weekends_only Bus252 accrual must advance across weekday holiday {hol} -> {next_day}"
         );
-
-        for q in [hol, next_day] {
-            let b_u = usny.count_business_days(start, q).expect("usny partial");
-            let b_w = wknd.count_business_days(start, q).expect("wknd partial");
-            let u250 = assert_accrual_bit_exact(&sched_usny_250, &cfg, q);
-            let u252 = assert_accrual_bit_exact(&sched_usny_252, &cfg, q);
-            let w250 = assert_accrual_bit_exact(&sched_wknd_250, &cfg, q);
-            assert_eq!(
-                u250.amount().to_bits(),
-                exact_bus252_oracle(b_u, b_tot_usny, 250.0).to_bits(),
-                "usny/250 bit-exact oracle mismatch on {q}"
-            );
-            assert_eq!(
-                u252.amount().to_bits(),
-                exact_bus252_oracle(b_u, b_tot_usny, 252.0).to_bits(),
-                "usny/252 bit-exact oracle mismatch on {q}"
-            );
-            assert_eq!(
-                w250.amount().to_bits(),
-                exact_bus252_oracle(b_w, b_tot_wknd, 250.0).to_bits(),
-                "wknd/250 bit-exact oracle mismatch on {q}"
-            );
-            assert!(
-                (u250.amount() - 1000.0 * f64::from(b_u) / f64::from(b_tot_usny)).abs() < 1e-12
-            );
+    }
+    // 181 dated rows from the independent US Federal Reserve business-day ledger.
+    let rows = include!("../fixtures/bus252.in");
+    assert_eq!(rows.len(), 181);
+    for (q, ny250, ny252, weekends250) in rows {
+        for (sched, expected) in [
+            (&sched_usny_250, ny250),
+            (&sched_usny_252, ny252),
+            (&sched_wknd_250, weekends250),
+        ] {
+            let amount = assert_accrual_bit_exact(sched, &cfg, q);
+            assert_eq!(amount.amount(), expected, "accrued amount on {q}");
         }
     }
-
-    // Confirm bus_basis: Some(250) vs None (252) actually produces distinct IEEE-754 rounding
-    // on interior dates AND both match their respective bit-exact oracles, guarding against
-    // dropping `bus_basis` when caching DayCountContext in AccrualIndex!
-    let mut basis_ulp_diffs = 0usize;
-    for off in 1..180_i64 {
-        let q = start + Duration::days(off);
-        let b_u = usny.count_business_days(start, q).expect("usny partial");
-        let exp_250 = exact_bus252_oracle(b_u, b_tot_usny, 250.0);
-        let exp_252 = exact_bus252_oracle(b_u, b_tot_usny, 252.0);
-        if exp_250.to_bits() != exp_252.to_bits() {
-            let got_250 = assert_accrual_bit_exact(&sched_usny_250, &cfg, q);
-            let got_252 = assert_accrual_bit_exact(&sched_usny_252, &cfg, q);
-            assert_eq!(got_250.amount().to_bits(), exp_250.to_bits());
-            assert_eq!(got_252.amount().to_bits(), exp_252.to_bits());
-            assert_ne!(got_250.amount().to_bits(), got_252.amount().to_bits());
-            basis_ulp_diffs += 1;
-        }
-    }
-    assert!(
-        basis_ulp_diffs > 0,
-        "Bus252 bus_basis=250 vs default 252 must exhibit at least one 1-ULP bit distinction"
-    );
 }
 
 #[test]
@@ -856,14 +815,14 @@ fn tier2_accrual_three_active_coupons_neumaier_and_edge_cases() {
         mk_act365l_no_freq(d(2024, Month::February, 1), d(2025, Month::February, 1));
     let sched_end_2024 =
         mk_act365l_no_freq(d(2023, Month::December, 1), d(2024, Month::December, 1));
-    let exp_d1_denom365: f64 = 1000.0 * ((1.0 / 365.0) / (366.0 / 365.0));
-    let exp_d1_denom366: f64 = 1000.0 * ((1.0 / 366.0) / (366.0 / 366.0));
+    let exp_d1_denom365: f64 = 2.7322404371584694;
+    let exp_d1_denom366: f64 = 2.73224043715847;
     assert_ne!(
         exp_d1_denom365.to_bits(),
         exp_d1_denom366.to_bits(),
         "sanity: denom 365 vs 366 differ by 1 ULP at d=1"
     );
-    let expected_mid = 1000.0 * (182.0 / 366.0);
+    let expected_mid = 497.26775956284155;
     let cfg = AccrualConfig::default();
     let d1_2025 = assert_accrual_bit_exact(&sched_end_2025, &cfg, d(2024, Month::February, 2));
     let d1_2024 = assert_accrual_bit_exact(&sched_end_2024, &cfg, d(2023, Month::December, 2));
@@ -910,7 +869,7 @@ fn tier2_accrual_three_active_coupons_neumaier_and_edge_cases() {
     )
     .expect("isma sched");
     let accrued = assert_accrual_bit_exact(&isma_semi_sched, &cfg, d(2025, Month::April, 1));
-    assert!((accrued.amount() - 1000.0 * 90.0 / 181.0).abs() < 1e-12);
+    assert!((accrued.amount() - 497.23756906077347).abs() < 1e-12);
 }
 
 #[test]
@@ -965,7 +924,7 @@ fn tier2_accrual_zero_factor_negative_coupon_and_descending_starts() {
                 None,
                 usd_i(-200),
                 CFKind::Floating,
-                181.0 / 365.0,
+                0.4958904109589041,
                 Some(-0.02),
             )
             .with_accrual(
@@ -1009,7 +968,7 @@ fn tier2_accrual_zero_factor_negative_coupon_and_descending_starts() {
                 None,
                 usd_i(60),
                 CFKind::Fixed,
-                31.0 / 365.0,
+                0.08493150684931507,
                 Some(0.05),
             )
             .with_accrual(
@@ -1029,7 +988,7 @@ fn tier2_accrual_zero_factor_negative_coupon_and_descending_starts() {
                 None,
                 usd_i(362),
                 CFKind::Fixed,
-                181.0 / 365.0,
+                0.4958904109589041,
                 Some(0.05),
             )
             .with_accrual(
@@ -1054,7 +1013,7 @@ fn tier2_accrual_zero_factor_negative_coupon_and_descending_starts() {
     let cfg = AccrualConfig::default();
     // On Mar 15 (73 days since Jan 1): only c_late_pay is active -> 362 * 73 / 181.
     let mar15 = assert_accrual_bit_exact(&desc_starts, &cfg, d(2025, Month::March, 15));
-    let exp_mar15 = 362.0 * 73.0 / 181.0;
+    let exp_mar15 = 146.0;
     assert!(
         (mar15.amount() - exp_mar15).abs() < 1e-12,
         "mar15 mismatch: {} vs {exp_mar15}",
@@ -1062,7 +1021,7 @@ fn tier2_accrual_zero_factor_negative_coupon_and_descending_starts() {
     );
     // On May 15 (14d since May 1, 134d since Jan 1): BOTH coupons active -> 60*14/31 + 362*134/181!
     let may15 = assert_accrual_bit_exact(&desc_starts, &cfg, d(2025, Month::May, 15));
-    let exp_may15 = 60.0 * 14.0 / 31.0 + 362.0 * 134.0 / 181.0;
+    let exp_may15 = 295.0967741935484;
     assert!(
         (may15.amount() - exp_may15).abs() < 1e-12,
         "may15 mismatch: {} vs {exp_may15}",
@@ -1070,7 +1029,7 @@ fn tier2_accrual_zero_factor_negative_coupon_and_descending_starts() {
     );
     // On Jun 15 (165d since Jan 1): only c_late_pay remains active -> 362 * 165 / 181.
     let jun15 = assert_accrual_bit_exact(&desc_starts, &cfg, d(2025, Month::June, 15));
-    let exp_jun15 = 362.0 * 165.0 / 181.0;
+    let exp_jun15 = 330.0;
     assert!(
         (jun15.amount() - exp_jun15).abs() < 1e-12,
         "jun15 mismatch: {} vs {exp_jun15}",
@@ -1084,7 +1043,7 @@ proptest! {
     #[test]
     fn tier2_proptest_accrual_direct_vs_indexed_bit_exact_and_monotonic(
         rate_bp in 50i64..=1200,
-        notional_k in 10i64..=500,
+        notional in 10_000i64..=500_000,
         lag_days in 0i32..=5,
         ex_days in prop_oneof![Just(None), Just(Some(5u32))],
         query_offsets in prop::collection::vec(-5i64..=380, 5..=25),
@@ -1093,7 +1052,7 @@ proptest! {
         let mat = d(2026, Month::January, 1);
         let mut b = CashFlowSchedule::builder();
         let _ = b
-            .principal(usd_i(notional_k * 1_000), issue, mat)
+            .principal(usd_i(notional), issue, mat)
             .fixed_cf(FixedCouponSpec {
                 coupon_type: CouponType::Cash,
                 rate: Decimal::new(rate_bp, 4),

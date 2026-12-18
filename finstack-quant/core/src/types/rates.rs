@@ -156,7 +156,7 @@ impl Rate {
     /// use finstack_quant_core::types::Rate;
     ///
     /// assert_eq!(Rate::from_bp(500.0)?.as_decimal(), 0.05);
-    /// assert_eq!(Rate::from_bp(62.5)?.as_decimal(), 62.5 / 10_000.0);
+    /// assert_eq!(Rate::from_bp(62.5)?.as_decimal(), 0.00625);
     /// # Ok::<(), finstack_quant_core::Error>(())
     /// ```
     pub fn from_bp(bp: f64) -> Result<Self> {
@@ -783,17 +783,19 @@ mod tests {
 
     #[test]
     fn units_are_explicit_single_binary64_scalings() {
+        // Offline Decimal conversion of the exact binary64 inputs, rounded
+        // once to nearest. In particular 1.1 is above its decimal namesake.
         assert_eq!(rate(0.05), Rate::from_percent(5.0).expect("percent"));
         assert_eq!(rate(0.05), Rate::from_bp(500.0).expect("bp"));
         assert_eq!(
             Rate::from_bp(62.5).expect("fractional").as_decimal(),
-            62.5 / 10_000.0
+            0.00625
         );
         assert_eq!(
             Rate::from_percent(1.1).expect("percent").as_decimal(),
-            1.1 / 100.0
+            0.011_000_000_000_000_001
         );
-        assert_eq!(rate(0.00625).as_bp().expect("view"), 0.00625 * 10_000.0);
+        assert_eq!(rate(0.00625).as_bp().expect("view"), 62.5);
         assert_eq!(rate(-2.0).as_decimal(), -2.0);
     }
 

@@ -349,12 +349,11 @@ fn raw_lifecycle_preserves_precision_resolves_date_and_applies_scenario_once() {
         validation_calls.load(Ordering::SeqCst),
         before_preparation + 1
     );
-    let expected_money = result.value;
     let mut metric_context = crate::metrics::MetricContext::new(
         Arc::new(instrument),
         Arc::new(market.clone()),
         effective_as_of,
-        expected_money,
+        result.value,
         crate::metrics::MetricContext::default_config(),
     );
     metric_context.set_pricer_dispatch(PricingDispatch::registered(
@@ -366,7 +365,9 @@ fn raw_lifecycle_preserves_precision_resolves_date_and_applies_scenario_once() {
         .expect("metric scenario lifecycle");
 
     assert_eq!(base_raw, raw_value);
-    let expected = raw_value * 0.9;
+    // The fixture's 10% haircut on 123.456789123 USD, before money
+    // rounding, represented at the precision of the binary64 inputs.
+    let expected = 111.111_110_210_699_99;
     assert_eq!(direct_raw, expected);
     assert_eq!(direct_raw_with_currency, expected);
     assert_eq!(
@@ -375,6 +376,8 @@ fn raw_lifecycle_preserves_precision_resolves_date_and_applies_scenario_once() {
     );
     assert_eq!(registry_raw, expected);
     assert_eq!(result.as_of, effective_as_of);
-    assert_eq!(metric_reprice, expected_money);
+    assert_eq!(result.value.currency(), direct_currency);
+    assert!((result.value.amount() - expected).abs() < 1e-12);
+    assert_eq!(metric_reprice, result.value);
     assert_eq!(raw_calls.load(Ordering::SeqCst), 4);
 }

@@ -6,7 +6,6 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_core::money::Money;
 use finstack_quant_statements::builder::ModelBuilder;
-use finstack_quant_statements::capital_structure::{CapitalStructureCashflows, CashflowBreakdown};
 use finstack_quant_statements::checks::{
     Check, CheckCategory, CheckContext, FormulaCheckSpec, Severity,
 };
@@ -554,15 +553,33 @@ fn capital_structure_reference_uses_result_cashflows() {
             "expected_interest",
             &[(q(1), AmountOrScalar::amount(25.0, Currency::USD).unwrap())],
         );
+        // Semiannual USD 25 coupon on USD 1,000 at 5%, due January 1.
+        let bond = finstack_quant_valuations::instruments::fixed_income::bond::Bond::fixed(
+            "notes",
+            Money::from((1_000_i64, Currency::USD)),
+            finstack_quant_core::types::Rate::from_decimal(0.05).unwrap(),
+            time::macros::date!(2024 - 01 - 01),
+            time::macros::date!(2027 - 01 - 01),
+            finstack_quant_core::dates::StubKind::ShortFront,
+            "USD-OIS",
+        )
+        .unwrap();
+        model_builder.add_debt(
+            "notes",
+            finstack_quant_statements::types::FinancialStatementInstrument::Bond(bond),
+        );
         model_builder.build().unwrap()
     };
-    let mut results = Evaluator::new().evaluate(&model).unwrap();
-    let mut breakdown = CashflowBreakdown::with_currency(Currency::USD);
-    breakdown.interest_expense_cash = Money::new(25.0, Currency::USD).expect("valid money fixture");
-    let mut cashflows = CapitalStructureCashflows::new();
-    cashflows.totals.insert(q(1), breakdown);
-    cashflows.reporting_currency = Some(Currency::USD);
-    results.cs_cashflows = Some(cashflows);
+    let results = Evaluator::new().evaluate(&model).unwrap();
+    let flows = results.cs_cashflows.as_ref().expect("Q1 debt flows");
+    assert_eq!(
+        flows.by_instrument["notes"][&q(1)].interest_expense_cash,
+        Money::from((25_i64, Currency::USD))
+    );
+    assert_eq!(
+        flows.totals[&q(1)].interest_expense_cash,
+        Money::from((25_i64, Currency::USD))
+    );
 
     let check = FormulaCheckSpec {
         id: "interest_check".into(),

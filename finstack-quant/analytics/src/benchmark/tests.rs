@@ -1,9 +1,6 @@
 use super::capture::*;
 use super::regression::*;
-use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
-use finstack_quant_core::math::special_functions::student_t_inv_cdf;
-use finstack_quant_core::math::summation::neumaier_sum;
 #[test]
 fn non_finite_field_lists_match_serde_sentinels() {
     use crate::test_support::assert_non_finite_fields;
@@ -33,12 +30,14 @@ fn regression_results_report_the_aligned_sample_size() {
     let fit = beta(&port, &bench).expect("fit");
     assert_eq!(fit.n_obs, 5);
     assert_eq!(fit.confidence_level, 0.95);
-    let critical = student_t_inv_cdf(0.975, 3.0).expect("t quantile");
-    assert!((fit.ci_lower - (fit.beta - critical * fit.std_err)).abs() < 1e-12);
-    assert!((fit.ci_upper - (fit.beta + critical * fit.std_err)).abs() < 1e-12);
+    // Decimal OLS with intercept and R qt(.975, 3), allowing binary64 rounding.
+    assert!((fit.beta - 1.97).abs() < 1e-12);
+    assert!((fit.std_err - 0.05507570547286098).abs() < 1e-12);
+    assert!((fit.ci_lower - 1.7947245246069998).abs() < 1e-12);
+    assert!((fit.ci_upper - 2.145275475393).abs() < 1e-12);
     let short = beta(&port[..2], &bench[..2]).expect("two pairs");
     assert_eq!(short.n_obs, 2);
-    assert!(short.beta.is_finite());
+    assert!((short.beta - 2.2).abs() < 1e-12);
     assert!(short.std_err.is_nan());
     assert_eq!(
         greeks(&port[..1], &bench[..1], 252.0, 0.0)
@@ -46,13 +45,6 @@ fn regression_results_report_the_aligned_sample_size() {
             .n_obs,
         1
     );
-}
-
-fn treynor(annual_mean: f64, cash: f64, slope: f64, annualization: f64) -> Result<f64> {
-    let mean = annual_mean / annualization;
-    let b = [-0.01, 0.0, 0.01];
-    let p = [mean - 0.01 * slope, mean, mean + 0.01 * slope];
-    treynor_from_returns(&p, &b, cash, annualization)
 }
 
 use time::{Duration, Month};
@@ -80,7 +72,8 @@ fn information_ratio_basic() {
     let r = [0.02, 0.03, 0.01, 0.04];
     let b = [0.01, 0.01, 0.01, 0.01];
     let ir = information_ratio(&r, &b, 252.0).expect("valid benchmark request");
-    assert!(ir > 0.0);
+    // Mean active return 1.5%, sample tracking risk, 252 sessions.
+    assert!((ir - 18.444511378727277).abs() < 1e-12);
 }
 
 #[test]
@@ -198,41 +191,99 @@ fn batch_regression_rejects_mismatched_or_nonfinite_observations() {
 
 #[test]
 fn beta_uses_t_critical_value_beyond_df_37() {
-    let x: Vec<f64> = (0..42).map(|i| -0.02 + i as f64 * 0.001).collect();
-    let y: Vec<f64> = x
-        .iter()
-        .enumerate()
-        .map(|(i, &b)| 1.4 * b + if i % 2 == 0 { 0.002 } else { -0.0015 })
-        .collect();
-    let result = beta(&y, &x).expect("valid benchmark request");
-    // n = 42 → df = 40: use the actual degrees of freedom, not a bucket.
-    let expected_t_critical_df40 = 2.021_075_390_306_273_3_f64;
-    let actual_half_width = result.ci_upper - result.beta;
-
-    assert!(
-        (actual_half_width - expected_t_critical_df40 * result.std_err).abs() < 1e-12,
-        "beta CI should continue using Student-t beyond df=37"
-    );
+    // Signed benchmark series. OLS with 40 residual degrees of freedom,
+    // two-sided interval from R qt(.975,40).
+    let x = [
+        -0.02, -0.019, -0.018, -0.017, -0.016, -0.015, -0.014, -0.013, -0.012, -0.011, -0.01,
+        -0.009, -0.008, -0.007, -0.006, -0.005, -0.004, -0.003, -0.002, -0.001, 0.0, 0.001, 0.002,
+        0.003, 0.004, 0.005, 0.006, 0.007, 0.008, 0.009, 0.01, 0.011, 0.012, 0.013, 0.014, 0.015,
+        0.016, 0.017, 0.018, 0.019, 0.02, 0.021,
+    ];
+    let y = [
+        -0.026, -0.0281, -0.0232, -0.0253, -0.0204, -0.0225, -0.0176, -0.0197, -0.0148, -0.0169,
+        -0.012, -0.0141, -0.0092, -0.0113, -0.0064, -0.0085, -0.0036, -0.0057, -0.0008, -0.0029,
+        0.002, -0.0001, 0.0048, 0.0027, 0.0076, 0.0055, 0.0104, 0.0083, 0.0132, 0.0111, 0.016,
+        0.0139, 0.0188, 0.0167, 0.0216, 0.0195, 0.0244, 0.0223, 0.0272, 0.0251, 0.03, 0.0279,
+    ];
+    let fit = beta(&y, &x).unwrap();
+    assert_eq!(fit.n_obs, 42);
+    assert!((fit.beta - 1.3940442427680089).abs() < 1e-12);
+    assert!((fit.std_err - 0.022808813684495863).abs() < 1e-12);
+    assert!((fit.ci_lower - 1.3479459107481935).abs() < 1e-12);
+    assert!((fit.ci_upper - 1.4401425747878245).abs() < 1e-12);
 }
 
 #[test]
 fn beta_intervals_cover_the_student_t_probability_at_bucket_boundaries() {
-    use finstack_quant_core::math::special_functions::student_t_cdf;
-
-    for df in [38, 59, 60, 119, 120, 239, 240, 1_000] {
-        let x: Vec<f64> = (0..df + 2).map(|i| i as f64 * 0.001).collect();
-        let y: Vec<f64> = x
-            .iter()
-            .enumerate()
-            .map(|(i, &b)| 1.4 * b + if i % 2 == 0 { 0.002 } else { -0.0015 })
-            .collect();
-        let result = beta(&y, &x).expect("valid benchmark request");
-        let critical = (result.ci_upper - result.beta) / result.std_err;
-        let probability = student_t_cdf(critical, df as f64).expect("valid degrees of freedom");
-        assert!(
-            (probability - 0.975).abs() < 1e-9,
-            "df={df}: upper confidence bound has CDF {probability}"
-        );
+    // Decimal OLS on the alternating-error series, using R qt(.975, n-2).
+    // The absolute bound covers binary64 regression and quantile rounding.
+    let sample: Vec<[f64; 2]> =
+        serde_json::from_str(include_str!("../../tests/data/beta_sample.json")).unwrap();
+    let (x, y): (Vec<_>, Vec<_>) = sample.into_iter().map(|[a, b]| (a, b)).unzip();
+    for (n, slope, se, lower, upper) in [
+        (
+            40,
+            1.39343339587242,
+            0.024569982839978993,
+            1.3436940660037495,
+            1.443172725741091,
+        ),
+        (
+            61,
+            1.4,
+            0.012938169334474928,
+            1.3741107829607921,
+            1.4258892170392077,
+        ),
+        (
+            62,
+            1.3972677595628415,
+            0.012619678015073793,
+            1.3720246451147682,
+            1.4225108740109147,
+        ),
+        (
+            121,
+            1.4,
+            0.004592718431621584,
+            1.3909059588009447,
+            1.4090940411990551,
+        ),
+        (
+            122,
+            1.399294497077202,
+            0.004535749198881323,
+            1.3903140293285088,
+            1.4082749648258954,
+        ),
+        (
+            241,
+            1.4,
+            0.0016270941313733095,
+            1.3967947231534714,
+            1.4032052768465284,
+        ),
+        (
+            242,
+            1.3998207059064596,
+            0.0016169636939583158,
+            1.3966354529497262,
+            1.403005958863193,
+        ),
+        (
+            1002,
+            1.3999895418639186,
+            0.00019132006405974026,
+            1.399614107025268,
+            1.4003649767025692,
+        ),
+    ] {
+        let result = beta(&y[..n], &x[..n]).unwrap();
+        assert_eq!(result.n_obs, n);
+        assert!((result.beta - slope).abs() < 1e-12);
+        assert!((result.std_err - se).abs() < 1e-12);
+        assert!((result.ci_lower - lower).abs() < 1e-12);
+        assert!((result.ci_upper - upper).abs() < 1e-12);
     }
 }
 
@@ -249,10 +300,9 @@ fn greeks_reports_adjusted_r_squared() {
     let r = [0.011, 0.018, 0.031, 0.039, 0.052, 0.061];
     let b = [0.005, 0.010, 0.015, 0.020, 0.025, 0.030];
     let g = greeks(&r, &b, 252.0, 0.0).expect("valid benchmark request");
-    let n = r.len() as f64;
-    let expected = 1.0 - (1.0 - g.r_squared) * (n - 1.0) / (n - 2.0);
-
-    assert!((g.adjusted_r_squared - expected).abs() < 1e-12);
+    // Univariate OLS, six observations and four residual degrees of freedom.
+    assert!((g.r_squared - 0.9946786737617683).abs() < 1e-12);
+    assert!((g.adjusted_r_squared - 0.9933483422022105).abs() < 1e-12);
     assert!(g.adjusted_r_squared <= g.r_squared);
 }
 
@@ -260,22 +310,16 @@ fn greeks_reports_adjusted_r_squared() {
 fn greeks_alpha_is_annualized_jensen_alpha() {
     let ann_factor = 12.0;
     let risk_free_rate = 0.12;
-    let beta_value = 1.6;
-    let intercept = 0.001;
-    let b = [-0.02, -0.01, 0.00, 0.01, 0.02, 0.03];
-    let r: Vec<f64> = b
-        .iter()
-        .map(|&bench| intercept + beta_value * bench)
-        .collect();
+    let b = [-0.02, -0.01, 0.0, 0.01, 0.02, 0.03];
+    let r = [-0.031, -0.015, 0.001, 0.017, 0.033, 0.049];
 
     let zero_rf = greeks(&r, &b, ann_factor, 0.0).expect("valid benchmark request");
     let nonzero_rf = greeks(&r, &b, ann_factor, risk_free_rate).expect("valid benchmark request");
-    let rf_period = (1.0_f64 + risk_free_rate).powf(1.0 / ann_factor) - 1.0;
-    let expected_change = rf_period * (zero_rf.beta - 1.0) * ann_factor;
-
-    assert!((zero_rf.beta - beta_value).abs() < 1e-12);
-    assert!((zero_rf.alpha - intercept * ann_factor).abs() < 1e-12);
-    assert!((nonzero_rf.alpha - zero_rf.alpha - expected_change).abs() < 1e-12);
+    // Excess-return regressions with effective monthly cash and annualized intercepts.
+    assert!((zero_rf.beta - 1.6).abs() < 1e-12);
+    assert!((zero_rf.alpha - 0.012).abs() < 1e-12);
+    assert!((nonzero_rf.beta - 1.6).abs() < 1e-12);
+    assert!((nonzero_rf.alpha - 0.08031930912899742).abs() < 1e-12);
 }
 
 #[test]
@@ -285,43 +329,41 @@ fn rolling_greeks_basic() {
     let dates: Vec<Date> = (1..=20).map(jan).collect();
     let rg = rolling_greeks(&r, &b, &dates, 5, 252.0, 0.0).expect("valid benchmark request");
     assert_eq!(rg.betas.len(), 16);
+    assert_eq!(rg.alphas.len(), 16);
+    assert_eq!(rg.dates, dates[4..]);
+    for i in 0..16 {
+        assert!((rg.alphas[i] - 0.252).abs() < 1e-12);
+        assert!((rg.betas[i] - 2.0).abs() < 1e-12);
+    }
 }
 
 #[test]
 fn rolling_greeks_alpha_is_annualized_jensen_alpha() {
     let ann_factor = 12.0;
     let risk_free_rate = 0.12;
-    let beta_value = 1.4;
-    let intercept = 0.002;
-    let b: Vec<f64> = (0..12).map(|i| -0.03 + i as f64 * 0.006).collect();
-    let r: Vec<f64> = b
-        .iter()
-        .map(|&bench| intercept + beta_value * bench)
-        .collect();
+    let b = [
+        -0.03, -0.024, -0.018, -0.012, -0.006, 0.0, 0.006, 0.012, 0.018, 0.024, 0.03, 0.036,
+    ];
+    let r = [
+        -0.04, -0.0316, -0.0232, -0.0148, -0.0064, 0.002, 0.0104, 0.0188, 0.0272, 0.0356, 0.044,
+        0.0524,
+    ];
     let dates: Vec<Date> = (1..=12).map(jan).collect();
 
     let zero_rf =
         rolling_greeks(&r, &b, &dates, 6, ann_factor, 0.0).expect("valid benchmark request");
     let nonzero_rf = rolling_greeks(&r, &b, &dates, 6, ann_factor, risk_free_rate)
         .expect("valid benchmark request");
-    let rf_period = (1.0_f64 + risk_free_rate).powf(1.0 / ann_factor) - 1.0;
-    let expected_change = rf_period * (beta_value - 1.0) * ann_factor;
-
-    for result in [&zero_rf, &nonzero_rf] {
+    // Annualized six-month OLS intercepts, zero and 12% effective annual cash.
+    for (result, alpha) in [(&zero_rf, 0.024), (&nonzero_rf, 0.06954620608599828)] {
         assert_eq!(result.dates.len(), 7);
         assert_eq!(result.alphas.len(), 7);
         assert_eq!(result.betas.len(), 7);
         assert_eq!(result.dates, dates[5..]);
-    }
-    for ((zero_alpha, nonzero_alpha), beta) in zero_rf
-        .alphas
-        .iter()
-        .zip(nonzero_rf.alphas.iter())
-        .zip(nonzero_rf.betas.iter())
-    {
-        assert!((*beta - beta_value).abs() < 1e-12);
-        assert!((*zero_alpha - intercept * ann_factor).abs() < 1e-12);
-        assert!((*nonzero_alpha - *zero_alpha - expected_change).abs() < 1e-12);
+        for i in 0..7 {
+            assert!((result.betas[i] - 1.4).abs() < 1e-12);
+            assert!((result.alphas[i] - alpha).abs() < 1e-12);
+        }
     }
 }
 
@@ -386,120 +428,43 @@ fn batch_beta_functions_report_nan_for_zero_variance_benchmark() {
 }
 
 #[test]
-fn rolling_greeks_stays_close_to_exact_recomputation_on_long_series() {
-    /// Reference implementation, computed per window about that window's
-    /// own means.
-    ///
-    /// Centring is what makes this a *reference*: the naive power-sum form
-    /// is itself accurate to only ~8e-5 on this data (verified against
-    /// exact rational arithmetic), so comparing the kernel against an
-    /// uncentred reference measures agreement between two ill-conditioned
-    /// computations rather than accuracy.
-    fn exact_rolling_greeks(
-        returns: &[f64],
-        benchmark: &[f64],
-        window: usize,
-        ann_factor: f64,
-    ) -> (Vec<f64>, Vec<f64>) {
-        let n = returns.len().min(benchmark.len());
-        let w = window as f64;
-        let mut alphas = Vec::with_capacity(n - window + 1);
-        let mut betas = Vec::with_capacity(n - window + 1);
-        for end in window..=n {
-            let rs = &returns[end - window..end];
-            let bs = &benchmark[end - window..end];
-            let mean_r = neumaier_sum(rs.iter().copied()).unwrap() / w;
-            let mean_b = neumaier_sum(bs.iter().copied()).unwrap() / w;
-            let sr: f64 = neumaier_sum(rs.iter().map(|&r| r - mean_r)).unwrap();
-            let sb: f64 = neumaier_sum(bs.iter().map(|&b| b - mean_b)).unwrap();
-            let srb: f64 = neumaier_sum(
-                rs.iter()
-                    .zip(bs.iter())
-                    .map(|(&r, &b)| (r - mean_r) * (b - mean_b)),
-            )
-            .unwrap();
-            let sb2: f64 = neumaier_sum(bs.iter().map(|&b| (b - mean_b) * (b - mean_b))).unwrap();
-            let denom = w * sb2 - sb * sb;
-            let (alpha, beta) = if denom.abs() < 1e-30 {
-                (f64::NAN, f64::NAN)
-            } else {
-                let beta = (w * srb - sb * sr) / denom;
-                let alpha = (mean_r - beta * mean_b) * ann_factor;
-                (alpha, beta)
-            };
-            alphas.push(alpha);
-            betas.push(beta);
-        }
-        (alphas, betas)
-    }
-
-    let window = 64;
-    let ann_factor = 252.0;
-    let n = ROLLING_GREEKS_RECOMPUTE_INTERVAL * 4 + window + 33;
-    let r: Vec<f64> = (0..n)
-        .map(|i| {
-            let x = i as f64;
-            1_000_000.0 + x * 0.125 + (x / 9.0).sin() * 0.01
-        })
+fn rolling_greeks_matches_independent_decimal_ols_on_long_series() {
+    // 64-point centered least squares in 70-digit Decimal on the exact binary64
+    // inputs. Annualize the intercept by 252. The first 63 rows have no estimate.
+    // CSV preserves each input bit through Rust's round-trip decimal parser.
+    let rows: Vec<Vec<&str>> = include_str!("../../tests/data/rolling_ols.csv")
+        .lines()
+        .skip(1)
+        .map(|s| s.split(',').collect())
         .collect();
-    let b: Vec<f64> = (0..n)
-        .map(|i| {
-            let x = i as f64;
-            500_000.0 + x * 0.0625 + (x / 7.0).cos() * 0.01
-        })
-        .collect();
-    let dates: Vec<Date> = (0..n).map(|i| jan(1) + Duration::days(i as i64)).collect();
-
-    let rolling =
-        rolling_greeks(&r, &b, &dates, window, ann_factor, 0.0).expect("valid benchmark request");
-    let (_, expected_betas) = exact_rolling_greeks(&r, &b, window, ann_factor);
-
-    let max_beta_diff = rolling
-        .betas
-        .iter()
-        .zip(expected_betas.iter())
-        .map(|(&actual, &expected)| (actual - expected).abs())
-        .fold(0.0_f64, f64::max);
-    assert!(
-        // Measured 1.13e-13 with shifted-origin sums. The bound here used
-        // to be 4.5e-4, which reflected the *uncentred* reference this
-        // test compared against rather than any real error: kernel and
-        // reference were losing the same ~8e-5 to cancellation, so they
-        // agreed while both being wrong. Against exact rational
-        // arithmetic the uncentred form errs by 7.8e-5 on this series and
-        // the shifted form by 1.1e-13.
-        max_beta_diff < 1e-12,
-        "max beta diff too large: {max_beta_diff}"
-    );
-    assert!(rolling.alphas.iter().all(|alpha| alpha.is_finite()));
-
-    // A departing portfolio-side outlier (while benchmark stays smooth)
-    // must trigger an immediate rebuild rather than polluting beta/alpha
-    // over the remaining recompute interval.
-    let mut r_spike: Vec<f64> = b.iter().map(|&bi| 2.0 * (bi - 500_000.0) + 0.001).collect();
-    let b_smooth: Vec<f64> = b.iter().map(|&bi| bi - 500_000.0).collect();
-    r_spike[0] = 1.0e9;
-    r_spike[3] = -1.0e9;
-    let spike_rolling = rolling_greeks(&r_spike, &b_smooth, &dates, window, ann_factor, 0.0)
-        .expect("valid benchmark request");
-    let (expected_alphas, expected_spike_betas) =
-        exact_rolling_greeks(&r_spike, &b_smooth, window, ann_factor);
-    for (idx, ((&a, &ea), (&bt, &ebt))) in spike_rolling
-        .alphas
-        .iter()
-        .zip(expected_alphas.iter())
-        .zip(spike_rolling.betas.iter().zip(expected_spike_betas.iter()))
-        .enumerate()
-        .skip(4)
+    assert_eq!(rows.len(), 353);
+    let dates: Vec<Date> = (0..353).map(|i| jan(1) + Duration::days(i)).collect();
+    for (x, y, alpha, beta, alpha_abs, beta_abs) in
+        [(0, 1, 4, 5, 0.00013, 1e-12), (2, 3, 6, 7, 1e-10, 1e-10)]
     {
-        assert!(
-            (bt - ebt).abs() < 1e-10,
-            "beta mismatch at {idx}: {bt} vs {ebt}"
-        );
-        assert!(
-            (a - ea).abs() < 1e-10,
-            "alpha mismatch at {idx}: {a} vs {ea}"
-        );
+        let col = |idx: usize| {
+            rows.iter()
+                .map(|row| row[idx].parse::<f64>().unwrap())
+                .collect::<Vec<_>>()
+        };
+        let result = rolling_greeks(&col(y), &col(x), &dates, 64, 252.0, 0.0).unwrap();
+        assert_eq!(result.dates, dates[63..]);
+        assert_eq!(result.alphas.len(), 290);
+        assert_eq!(result.betas.len(), 290);
+        for (i, row) in rows[63..].iter().enumerate() {
+            let a = row[alpha].parse::<f64>().unwrap();
+            let b = row[beta].parse::<f64>().unwrap();
+            // For the level series, 1e-12 slope error at 500k propagates to
+            // 0.000126 annualized intercept error. The spike windows need a
+            // separate roundoff allowance at the two billion-unit shocks.
+            let (atol, btol) = if x == 2 && i < 4 {
+                (1e-3, 1e-6)
+            } else {
+                (alpha_abs, beta_abs)
+            };
+            assert!((result.alphas[i] - a).abs() < atol, "alpha, window {i}");
+            assert!((result.betas[i] - b).abs() < btol, "beta, window {i}");
+        }
     }
 }
 
@@ -525,7 +490,7 @@ fn up_capture_multiple_periods() {
     let r = [0.04, -0.01, 0.06];
     let b = [0.02, -0.03, 0.03];
     let uc = up_capture(&r, &b, 1.0).expect("valid benchmark request");
-    let expected = ((1.04_f64 * 1.06_f64).sqrt() - 1.0) / ((1.02_f64 * 1.03_f64).sqrt() - 1.0);
+    let expected = 1.9990703569742185;
     assert!((uc - expected).abs() < 1e-12);
 }
 
@@ -534,9 +499,6 @@ fn up_capture_uses_empyrical_style_annualized_subset_return() {
     let r = vec![0.02; 36];
     let b = vec![0.015; 36];
     let uc = up_capture(&r, &b, 12.0).expect("valid benchmark request");
-    let expected = ((1.02_f64).powf(12.0) - 1.0) / ((1.015_f64).powf(12.0) - 1.0);
-
-    assert!((uc - expected).abs() < 1e-12);
     assert!((uc - 1.371_251_926_947_35).abs() < 1e-12);
 }
 
@@ -545,9 +507,7 @@ fn up_capture_uses_geometric_subset_returns() {
     let r = [1.0, 0.0, -0.4];
     let b = [0.5, 0.5, -0.1];
     let uc = up_capture(&r, &b, 1.0).expect("valid benchmark request");
-    let expected_port = (2.0_f64 * 1.0_f64).sqrt() - 1.0;
-    let expected_bench = (1.5_f64 * 1.5_f64).sqrt() - 1.0;
-    let expected = expected_port / expected_bench;
+    let expected = 0.8284271247461901;
     assert!((uc - expected).abs() < 1e-12);
 }
 
@@ -558,7 +518,7 @@ fn down_capture_defensive_portfolio() {
     let b = [0.02, -0.03, 0.03];
     let down = down_capture(&r, &b, 1.0).expect("valid benchmark request");
     // Down periods: index 1. port_prod=0.99, bench_prod=0.97
-    let expected = (0.99 - 1.0) / (0.97 - 1.0);
+    let expected = 0.3333333333333333;
     assert!((down - expected).abs() < 1e-12);
     assert!(down < 1.0);
 }
@@ -568,9 +528,7 @@ fn down_capture_uses_geometric_subset_returns() {
     let r = [-0.25, 0.0, 0.1];
     let b = [-0.5, -0.5, 0.1];
     let down = down_capture(&r, &b, 1.0).expect("valid benchmark request");
-    let expected_port = (0.75_f64 * 1.0_f64).sqrt() - 1.0;
-    let expected_bench = (0.5_f64 * 0.5_f64).sqrt() - 1.0;
-    let expected = expected_port / expected_bench;
+    let expected = 0.2679491924311227;
     assert!((down - expected).abs() < 1e-12);
 }
 
@@ -623,21 +581,32 @@ fn batting_average_empty() {
 
 #[test]
 fn treynor_hand_calc() {
-    let t = treynor(0.10, 0.02, 1.2, 1.0).expect("valid benchmark request");
-    assert!((t - 0.08 / 1.2).abs() < 1e-14);
+    let t = treynor_from_returns(&[0.088, 0.1, 0.112], &[-0.01, 0.0, 0.01], 0.02, 1.0).unwrap();
+    assert!((t - 0.06666666666666667).abs() < 1e-14);
 }
 
 #[test]
 fn treynor_zero_beta() {
-    assert_eq!(treynor(0.1, 0.02, 0.0, 1.0).unwrap(), f64::INFINITY);
-    assert_eq!(treynor(0.01, 0.02, 0.0, 1.0).unwrap(), f64::NEG_INFINITY);
-    assert!(treynor(0.02, 0.02, 0.0, 1.0).unwrap().is_nan());
+    let b = [-0.01, 0.0, 0.01];
+    assert_eq!(
+        treynor_from_returns(&[0.1; 3], &b, 0.02, 1.0).unwrap(),
+        f64::INFINITY
+    );
+    assert_eq!(
+        treynor_from_returns(&[0.01; 3], &b, 0.02, 1.0).unwrap(),
+        f64::NEG_INFINITY
+    );
+    assert!(
+        treynor_from_returns(&[0.02; 3], &b, 0.02, 1.0)
+            .unwrap()
+            .is_nan()
+    );
 }
 
 #[test]
 fn treynor_negative_beta() {
-    let t = treynor(0.10, 0.02, -0.5, 1.0).expect("valid benchmark request");
-    assert!((t - (0.08 / -0.5)).abs() < 1e-14);
+    let t = treynor_from_returns(&[0.105, 0.1, 0.095], &[-0.01, 0.0, 0.01], 0.02, 1.0).unwrap();
+    assert!((t + 0.16).abs() < 1e-14);
 }
 
 #[test]
@@ -667,15 +636,12 @@ fn jensen_and_sharpe_agree_on_rf_when_beta_is_zero() {
     let ann_factor = 252.0;
     let rf_annual = 0.02;
     let rf_period = crate::returns::periodic_risk_free_rate(rf_annual, ann_factor).expect("cash");
-    let expected = (mu - rf_period) * ann_factor;
+    // Daily equivalent of 2% effective annual cash, sample volatility.
+    assert!((rf_period - 7.858494198471285e-05).abs() < 1e-16);
     let alpha = jensen_alpha(mu, 0.001, 0.0, ann_factor, rf_period);
-    let sample_sd = 0.0002 * 2.0_f64.sqrt();
-    let sharpe_excess = crate::sharpe(&[mu - 0.0002, mu + 0.0002], rf_annual, ann_factor).unwrap()
-        * sample_sd
-        * ann_factor.sqrt();
-    assert!((alpha - expected).abs() < 1e-12);
-    assert!((sharpe_excess - expected).abs() < 1e-12);
-    assert!((alpha - sharpe_excess).abs() < 1e-12);
+    let sharpe = crate::sharpe(&[0.0002, 0.0006], rf_annual, ann_factor).unwrap();
+    assert!((alpha - 0.08099659461985237).abs() < 1e-12);
+    assert!((sharpe - 18.03937539064911).abs() < 1e-12);
 }
 #[test]
 fn scaled_ols_and_rolling_keep_tiny_identifiable_variation() {
@@ -684,6 +650,9 @@ fn scaled_ols_and_rolling_keep_tiny_identifiable_variation() {
     let estimate = beta(&p, &b).expect("tiny fit");
     assert!((estimate.beta - 2.0).abs() < 1e-14);
     let rolling = rolling_greeks(&p, &b, &[jan(1), jan(2), jan(3)], 2, 12.0, 0.0).expect("rolling");
+    assert_eq!(rolling.dates, [jan(2), jan(3)]);
+    assert_eq!(rolling.betas.len(), 2);
+    assert_eq!(rolling.alphas.len(), 2);
     assert!(rolling.betas.iter().all(|x| (*x - 2.0).abs() < 1e-14));
     assert!(rolling.alphas.iter().all(|x| x.abs() < 1e-212));
 }
@@ -693,7 +662,7 @@ fn strict_capture_ignores_neutral_and_cancels_explosive_growth() {
     let p = [0.02, 0.75];
     let b = [0.01, 0.0];
     let capture = up_capture(&p, &b, 12.0).expect("strict capture");
-    let expected = 1.02_f64.powi(12).mul_add(1.0, -1.0) / (1.01_f64.powi(12) - 1.0);
+    let expected = 2.115054057416129;
     assert!((capture - expected).abs() < 1e-12);
     let explosive = [100.0, 200.0];
     assert_eq!(
@@ -723,11 +692,8 @@ fn sample_risk_and_zero_risk_are_distinct() {
             .expect("zero reward risk")
             .is_nan()
     );
-    assert!(
-        treynor_from_returns(&[1.0, 2.0, 3.0], &[1e-310, 2e-310, 3e-310], 0.0, 1.0)
-            .expect("requested tiny quotient")
-            > 0.0
-    );
+    let tiny = treynor_from_returns(&[1.0, 2.0, 3.0], &[1e-310, 2e-310, 3e-310], 0.0, 1.0).unwrap();
+    assert!((tiny - 2e-310).abs() < 1e-322);
 }
 
 #[test]
@@ -758,22 +724,14 @@ fn noisy_ols_matches_exact_rational_reference() {
     let b = [0.010, 0.020, 0.030, 0.040, 0.050];
     let estimate = beta(&p, &b).expect("fit");
     assert!((estimate.beta - 1.99).abs() < 1e-14);
-    assert!((estimate.std_err - (67.0_f64 / 30000.0).sqrt()).abs() < 1e-14);
-
-    let expected_t_critical_df3 = 3.182_446_305_284_263_f64;
-    let expected_half_width = expected_t_critical_df3 * estimate.std_err;
-    let actual_half_width = estimate.ci_upper - estimate.beta;
-
-    assert!(
-        (actual_half_width - expected_half_width).abs() < 1e-12,
-        "small-sample beta CI should use Student-t critical value: expected {}, got {}",
-        expected_half_width,
-        actual_half_width
-    );
+    assert!((estimate.beta - 1.99).abs() < 1e-14);
+    assert!((estimate.std_err - 0.04725815626252612).abs() < 1e-14);
+    assert!((estimate.ci_lower - 1.8396034552078036).abs() < 1e-12);
+    assert!((estimate.ci_upper - 2.140396544792196).abs() < 1e-12);
 
     let point = greeks(&p, &b, 12.0, 0.0).expect("point fit");
     assert!((point.alpha - 0.006).abs() < 1e-14);
-    assert!((point.r_squared - 39601.0 / 39668.0).abs() < 1e-14);
+    assert!((point.r_squared - 0.9983109811434909).abs() < 1e-14);
 }
 
 #[test]
@@ -784,9 +742,7 @@ fn requested_r_squared_and_ratios_avoid_unrequested_overflows() {
     );
     let p = [0.0, 1e300, 2e300];
     let b = [0.0, 1.0, 2.0];
-    assert!(
-        (treynor_from_returns(&p, &b, 0.0, 1e100).expect("Treynor") / 1e100 - 1.0).abs() < 1e-12
-    );
+    assert!((treynor_from_returns(&p, &b, 0.0, 1e100).expect("Treynor") - 1e100).abs() < 1e88);
     assert_eq!(
         m_squared_from_returns(&p, &[0.0, 0.0, 0.0], 0.0, 1e100).expect("cash target"),
         0.0
@@ -799,7 +755,7 @@ fn rolling_reconstructs_covariance_product_underflow() {
     let p = [0.0, 1e-250, 2e-250];
     let result =
         rolling_greeks(&p, &b, &[jan(1), jan(2), jan(3)], 3, 1.0, 0.0).expect("scaled rolling");
-    assert!((result.betas[0] / 1e-150 - 1.0).abs() < 1e-12);
+    assert!((result.betas[0] - 1e-150).abs() < 1e-162);
 }
 #[test]
 fn tiny_capture_ratios_do_not_require_representable_component_growth() {
@@ -815,14 +771,14 @@ fn tiny_capture_ratios_do_not_require_representable_component_growth() {
 #[test]
 fn exact_active_rebuild_retains_variation_beneath_large_differences() {
     let risk = tracking_error(&[1e308, 1e308], &[1.0, 2.0], 1.0).unwrap();
-    assert!((risk - 0.5_f64.sqrt()).abs() < 1e-14);
+    assert!((risk - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-14);
 }
 
 #[test]
 fn exact_treynor_avoids_unrequested_unrepresentable_beta() {
     let ratio =
         treynor_from_returns(&[1.0, 2.0, 3.0], &[1e-310, 2e-310, 3e-310], 0.0, 1.0).unwrap();
-    assert!((ratio / 2e-310 - 1.0).abs() < 1e-12);
+    assert!((ratio - 2e-310).abs() < 1e-322);
 }
 
 #[test]

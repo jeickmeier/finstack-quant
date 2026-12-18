@@ -978,7 +978,9 @@ mod tests {
         currency: &str,
         kind: &str,
         amount: f64,
-        native_pv: f64,
+        discount_factor: f64,
+        native_pv: Option<&str>,
+        reporting_pv: f64,
     ) -> serde_json::Value {
         serde_json::json!({
             "date": date,
@@ -988,14 +990,14 @@ mod tests {
             "accrual_factor": 0.0,
             "year_fraction": 1.0,
             "rate": null,
-            "discount_factor": 1.0,
+            "discount_factor": discount_factor,
             "discount_curve_id": "USD-OIS",
-            "native_pv": {"amount": native_pv.to_string(), "currency": currency},
-            "pv": native_pv * 2.0,
+            "native_pv": native_pv.map(|pv| serde_json::json!({"amount": pv, "currency": currency})),
+            "pv": reporting_pv,
         })
     }
 
-    fn envelope(flows: Vec<serde_json::Value>) -> InstrumentCashflowEnvelope {
+    fn envelope(total_pv: f64, flows: Vec<serde_json::Value>) -> InstrumentCashflowEnvelope {
         serde_json::from_value(serde_json::json!({
             "instrument_id": "X",
             "currency": "USD",
@@ -1003,7 +1005,7 @@ mod tests {
             "as_of": "2025-01-15",
             "discount_curve_id": "USD-OIS",
             "flows": flows,
-            "total_pv": 0.0,
+            "total_pv": total_pv,
             "reconciles_with_base_value": true,
         }))
         .expect("valid envelope")
@@ -1011,12 +1013,24 @@ mod tests {
 
     #[test]
     fn ladder_splits_by_row_currency_in_first_appearance_order_on_native_pv() {
-        let ladders = envelope(vec![
-            flow("2026-01-15", "EUR", "fixed", 10.0, 9.0),
-            flow("2026-06-15", "USD", "fixed", 20.0, 18.0),
-            flow("2027-01-15", "EUR", "notional", 100.0, 80.0),
-            flow("2026-09-15", "EUR", "fixed", 5.0, 4.0),
-        ])
+        // Reporting inputs are in USD at a fixed quote of 2 USD per EUR.
+        let ladders = envelope(
+            204.0,
+            vec![
+                flow("2026-01-15", "EUR", "fixed", 10.0, 0.9, Some("9"), 18.0),
+                flow("2026-06-15", "USD", "fixed", 20.0, 0.9, Some("18"), 18.0),
+                flow(
+                    "2027-01-15",
+                    "EUR",
+                    "notional",
+                    100.0,
+                    0.8,
+                    Some("80"),
+                    160.0,
+                ),
+                flow("2026-09-15", "EUR", "fixed", 5.0, 0.8, Some("4"), 8.0),
+            ],
+        )
         .calendar_year_ladder_by_currency()
         .expect("ladders");
 
@@ -1039,14 +1053,32 @@ mod tests {
         use finstack_quant_core::money::Money;
         use time::macros::date;
 
-        let mut long = flow("2026-04-01", "USD", "fixed", 0.0, 0.0);
-        let mut short = long.clone();
-        long["native_pv"]["amount"] = "9007199254740992.01".into();
-        short["native_pv"]["amount"] = "-9007199254740992".into();
-        let zero = flow("2026-04-01", "EUR", "fixed", 0.0, 0.0);
-        let mut excluded = flow("2026-04-01", "GBP", "pik", 3.0, 0.0);
-        excluded["native_pv"] = serde_json::Value::Null;
-        let envelope = envelope(vec![long, zero, short, excluded]);
+        // At 2^53 the reporting column cannot represent the extra cent.
+        let envelope = envelope(
+            0.0,
+            vec![
+                flow(
+                    "2026-04-01",
+                    "USD",
+                    "fixed",
+                    9_007_199_254_740_992.0,
+                    1.0,
+                    Some("9007199254740992.01"),
+                    9_007_199_254_740_992.0,
+                ),
+                flow("2026-04-01", "EUR", "fixed", 0.0, 1.0, Some("0"), 0.0),
+                flow(
+                    "2026-04-01",
+                    "USD",
+                    "fixed",
+                    -9_007_199_254_740_992.0,
+                    1.0,
+                    Some("-9007199254740992"),
+                    -9_007_199_254_740_992.0,
+                ),
+                flow("2026-04-01", "GBP", "pik", 3.0, 1.0, None, 0.0),
+            ],
+        );
         let table = envelope.to_table().expect("numeric presentation");
         let finstack_quant_core::table::TableColumnData::NullableFloat64(native) =
             &table.column("native_pv").unwrap().data
@@ -1077,7 +1109,7 @@ mod tests {
 
     #[test]
     fn ladder_of_no_flows_is_empty() {
-        let ladders = envelope(vec![])
+        let ladders = envelope(0.0, vec![])
             .calendar_year_ladder_by_currency()
             .expect("ladders");
         assert!(ladders.is_empty());
@@ -1146,11 +1178,13 @@ mod tests {
         let terms = super::CashflowExportTerms::from_schedule(builder.build(None).unwrap())
             .with_schedule_balances()
             .unwrap();
+        let balances = terms.flow_balances.unwrap();
+        assert_eq!(balances.len(), terms.schedule.get_flows().len());
         let fee_balances: Vec<_> = terms
             .schedule
             .get_flows()
             .iter()
-            .zip(terms.flow_balances.unwrap())
+            .zip(balances)
             .filter_map(|(row, balance)| (row.get_kind() == CFKind::Fee).then_some(balance))
             .collect();
         assert_eq!(
@@ -1234,11 +1268,11 @@ mod tests {
     #[test]
     // schema-rejection-test
     fn cashflow_export_types_reject_unknown_fields() {
-        let mut row_json = flow("2026-01-15", "USD", "fixed", 10.0, 9.0);
+        let mut row_json = flow("2026-01-15", "USD", "fixed", 10.0, 0.9, Some("9"), 9.0);
         row_json["unexpected"] = serde_json::json!(1);
         assert!(serde_json::from_value::<super::CashflowRow>(row_json).is_err());
 
-        let mut env_json = serde_json::to_value(envelope(vec![])).expect("serialize");
+        let mut env_json = serde_json::to_value(envelope(0.0, vec![])).expect("serialize");
         env_json["unexpected"] = serde_json::json!(1);
         assert!(serde_json::from_value::<InstrumentCashflowEnvelope>(env_json).is_err());
     }

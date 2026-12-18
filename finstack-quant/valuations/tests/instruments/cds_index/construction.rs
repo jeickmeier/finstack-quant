@@ -79,12 +79,8 @@ fn test_construction_with_constituents() {
     assert_eq!(idx.pricing, IndexPricing::Constituents);
     assert_eq!(idx.constituents.len(), 5);
 
-    // Verify weights sum to 1.0
-    let weight_sum: f64 = idx.constituents.iter().map(|c| c.weight).sum();
-    assert!(
-        (weight_sum - 1.0).abs() < 1e-10,
-        "Weights should sum to 1.0"
-    );
+    idx.validate_for_pricing().expect("unit total weight");
+    assert!(idx.constituents.iter().all(|name| name.weight == 0.20));
 }
 
 #[test]
@@ -167,17 +163,18 @@ fn test_weight_sum_validation() {
     .expect("valid test parameters")
     .with_constituents(constituents);
 
-    let weight_sum: f64 = idx.constituents.iter().map(|c| c.weight).sum();
-    assert!(
-        (weight_sum - 1.0).abs() < 1e-8,
-        "Weight sum = {}",
-        weight_sum
-    );
+    idx.validate_for_pricing()
+        .expect("valid constituent weights");
+    assert_eq!(idx.constituents.len(), 3);
+    assert_eq!(idx.constituents[0].weight, 0.34);
+    assert_eq!(idx.constituents[1].weight, 0.33);
+    assert_eq!(idx.constituents[2].weight, 0.33);
 
-    // Test pricing works with valid weights
+    // Identical names. Independent 12-point quadrature of the flat
+    // ACT/360 coupon strip with 1.5% ACT/365F hazard, buyer USD.
     let ctx = multi_constituent_market_context(as_of, 3);
-    let result = idx.value(&ctx, as_of);
-    assert!(result.is_ok(), "Pricing should succeed with valid weights");
+    let value = idx.value(&ctx, as_of).expect("valid constituent pricing");
+    assert!((value.amount() + 49_234.146_301_66).abs() < 1e-6);
 }
 
 #[test]

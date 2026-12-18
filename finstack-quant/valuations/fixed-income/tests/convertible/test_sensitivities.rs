@@ -10,406 +10,180 @@
 use super::fixtures::*;
 use finstack_quant_valuations_fixed_income::convertible::price_convertible_bond;
 
+// Independent 200-step NumPy CRR valuations in USD. The input tuple
+// records spot, absolute volatility, dividend yield and price. Use the
+// production default grid for the entire surface, including low volatilities.
 #[test]
-fn test_sensitivity_to_spot_price() {
+fn market_scenarios_match_independent_price_surface() {
     let bond = create_standard_convertible();
-
-    let spots = vec![50.0, 75.0, 100.0, 125.0, 150.0, 200.0];
-    let mut prices = Vec::new();
-
-    for spot in &spots {
-        let market = create_market_context_with_params(
-            *spot,
-            market_params::VOL_STANDARD,
-            market_params::DIV_YIELD,
-        );
-        let price =
-            price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date())
-                .unwrap();
-        prices.push(price.amount());
-    }
-
-    // Prices should increase monotonically with spot
-    for i in 1..prices.len() {
+    for (spot, vol, dividend, expected) in [
+        (10.0, 0.25, 0.02, 1102.7320449773956),
+        (50.0, 0.05, 0.02, 1102.731284494828),
+        (50.0, 0.25, 0.02, 1123.0841900606677),
+        (50.0, 0.50, 0.02, 1215.0651666380109),
+        (75.0, 0.25, 0.02, 1193.550872046645),
+        (100.0, 0.05, 0.02, 1161.8462928801473),
+        (100.0, 0.25, 0.02, 1316.2640456310787),
+        (100.0, 0.50, 0.02, 1501.5490512643603),
+        (125.0, 0.25, 0.02, 1477.6297371172413),
+        (150.0, 0.02, 0.02, 1589.4840022779474),
+        (150.0, 0.05, 0.02, 1589.4849119552982),
+        (150.0, 0.10, 0.02, 1591.6394487503935),
+        (150.0, 0.15, 0.02, 1605.523821323013),
+        (150.0, 0.20, 0.02, 1631.3693986028447),
+        (150.0, 0.25, 0.02, 1664.7215143197268),
+        (150.0, 0.30, 0.02, 1702.2947433276408),
+        (150.0, 0.40, 0.02, 1782.957954333776),
+        (150.0, 0.50, 0.02, 1864.9237706202964),
+        (150.0, 0.80, 0.02, 2090.083523008749),
+        (150.0, 0.25, 0.00, 1786.9723359533732),
+        (150.0, 0.25, 0.01, 1722.1660376203674),
+        (150.0, 0.25, 0.03, 1620.0984992056287),
+        (150.0, 0.25, 0.05, 1560.1752475506491),
+        (200.0, 0.25, 0.02, 2083.880523550888),
+        (250.0, 0.05, 0.02, 2502.670503120933),
+        (250.0, 0.25, 0.02, 2536.3922714164955),
+        (250.0, 0.50, 0.02, 2697.30846269615),
+        (500.0, 0.25, 0.02, 5000.0),
+    ] {
+        let market = create_market_context_with_params(spot, vol, dividend);
+        let price = price_convertible_bond(&bond, &market, dates::base_date()).unwrap();
         assert!(
-            prices[i] >= prices[i - 1] * 0.95, // Allow small numerical variance
-            "Price should increase with spot: spot={}, price={} vs prev_price={}",
-            spots[i],
-            prices[i],
-            prices[i - 1]
+            (price.amount() - expected).abs() < 1e-8,
+            "spot={spot}, vol={vol}, dividend={dividend}, price={price:?}"
         );
     }
 }
 
 #[test]
-fn test_sensitivity_to_volatility() {
+fn parallel_zero_rates_match_independent_prices() {
     let bond = create_standard_convertible();
-
-    let vols = vec![0.05, 0.10, 0.15, 0.20, 0.30, 0.40];
-    let mut prices = Vec::new();
-
-    for vol in &vols {
-        let market = create_market_context_with_params(
-            market_params::SPOT_PRICE,
-            *vol,
-            market_params::DIV_YIELD,
-        );
-        let price =
-            price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date())
-                .unwrap();
-        prices.push(price.amount());
-    }
-
-    // Prices should increase monotonically with volatility (option value)
-    for i in 1..prices.len() {
+    // Linear discount factors between 1y and 10y under continuous zeros.
+    for (rate, expected) in [
+        (0.01, 1702.2967390874264),
+        (0.02, 1681.3933013825758),
+        (0.03, 1663.4211295266286),
+        (0.04, 1647.9322734608322),
+        (0.05, 1634.5458694178064),
+    ] {
+        let market = create_market_context_with_rate(rate);
+        let price = price_convertible_bond(&bond, &market, dates::base_date()).unwrap();
         assert!(
-            prices[i] >= prices[i - 1] * 0.98, // Allow small numerical variance
-            "Price should increase with volatility: vol={}, price={} vs prev_price={}",
-            vols[i],
-            prices[i],
-            prices[i - 1]
+            (price.amount() - expected).abs() < 1e-8,
+            "rate={rate}: {price:?}"
         );
     }
 }
 
+/// No-arbitrage boundaries: the holder can always keep the straight bond or
+/// convert, so the price is never below the production bond floor or the
+/// production conversion value (parity times notional).
+///
+/// The USD 1e-8 slack is the same rounding budget as the price surface above.
 #[test]
-fn test_sensitivity_to_interest_rates() {
+fn price_respects_bond_floor_and_conversion_value_boundaries() {
+    use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+    use finstack_quant_valuations_core::metrics::MetricId;
+
     let bond = create_standard_convertible();
-
-    let rates = vec![0.01, 0.02, 0.03, 0.04, 0.05];
-    let mut prices = Vec::new();
-
-    for rate in &rates {
-        let market = create_market_context_with_rate(*rate);
-        let price =
-            price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date())
-                .unwrap();
-        prices.push(price.amount());
-    }
-
-    // Sensitivity to rates is ambiguous (debt vs equity components)
-    // Just verify all prices are reasonable and finite
-    for (i, price) in prices.iter().enumerate() {
+    for (spot, vol) in [
+        (10.0, market_params::VOL_STANDARD),
+        (market_params::SPOT_LOW, market_params::VOL_STANDARD),
+        (bond_params::CONVERSION_PRICE, market_params::VOL_STANDARD),
+        (market_params::SPOT_PRICE, 0.02),
+        (market_params::SPOT_PRICE, market_params::VOL_STANDARD),
+        (market_params::SPOT_PRICE, 0.80),
+        (market_params::SPOT_HIGH, market_params::VOL_STANDARD),
+        (500.0, market_params::VOL_STANDARD),
+    ] {
+        let market = create_market_context_with_params(spot, vol, market_params::DIV_YIELD);
+        let result = bond
+            .price_with_metrics(
+                &market,
+                dates::base_date(),
+                &[MetricId::BondFloor, MetricId::Parity],
+                PricingOptions::default(),
+            )
+            .expect("boundary metrics");
+        let price = result.value.amount();
+        let bond_floor = result.measures["bond_floor"];
+        let conversion_value = result.measures["parity"] * bond.notional.amount();
         assert!(
-            *price > 0.0 && price.is_finite(),
-            "Price should be positive and finite at rate={}: {}",
-            rates[i],
-            price
+            price >= bond_floor - 1e-8,
+            "spot={spot}, vol={vol}: price {price} below bond floor {bond_floor}"
+        );
+        assert!(
+            price >= conversion_value - 1e-8,
+            "spot={spot}, vol={vol}: price {price} below conversion value {conversion_value}"
         );
     }
 }
 
+/// Fixed boundary levels. Ten shares per bond: conversion is worth USD 5,000
+/// at a USD 500 share and USD 1,500 at the standard USD 150 share.
 #[test]
-fn test_sensitivity_to_dividend_yield() {
+fn extreme_spot_and_volatility_prices_sit_on_the_expected_side_of_conversion() {
     let bond = create_standard_convertible();
+    let price_at = |spot, vol| {
+        let market = create_market_context_with_params(spot, vol, market_params::DIV_YIELD);
+        price_convertible_bond(&bond, &market, dates::base_date())
+            .expect("scenario price")
+            .amount()
+    };
 
-    let div_yields = vec![0.0, 0.01, 0.02, 0.03, 0.05];
-    let mut prices = Vec::new();
-
-    for div_yield in &div_yields {
-        let market = create_market_context_with_params(
-            market_params::SPOT_PRICE,
-            market_params::VOL_STANDARD,
-            *div_yield,
-        );
-        let price =
-            price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date())
-                .unwrap();
-        prices.push(price.amount());
-    }
-
-    // Higher dividend yield should decrease conversion value (forward spot lower)
-    // But the effect might be subtle
-    for price in &prices {
-        assert!(
-            *price > 0.0 && price.is_finite(),
-            "Price should be positive and finite: {}",
-            price
-        );
-    }
+    // Deep in the money the bond tracks conversion value from above.
+    let deep_itm = price_at(500.0, market_params::VOL_STANDARD);
+    assert!(deep_itm >= 5_000.0 - 1e-8, "{deep_itm}");
+    // Low volatility leaves the price at or above intrinsic conversion value.
+    let low_vol = price_at(market_params::SPOT_PRICE, 0.02);
+    assert!(low_vol >= 1_500.0, "{low_vol}");
+    // High volatility adds option value strictly above conversion, and more
+    // of it than low volatility does.
+    let high_vol = price_at(market_params::SPOT_PRICE, 0.80);
+    assert!(high_vol > 1_500.0, "{high_vol}");
+    assert!(high_vol > low_vol, "{high_vol} vs {low_vol}");
 }
 
 #[test]
 fn test_convexity_in_spot() {
+    use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+    use finstack_quant_valuations_core::metrics::MetricId;
+
     let bond = create_standard_convertible();
+    let as_of = dates::base_date();
 
-    // Test convexity by checking price changes for up and down moves
-    let spot_center = market_params::SPOT_PRICE;
-    let bump = 10.0;
-
-    let market_center = create_market_context_with_params(
-        spot_center,
-        market_params::VOL_STANDARD,
-        market_params::DIV_YIELD,
-    );
-    let price_center = price_convertible_bond(
-        &with_tree_steps(&bond, 50),
-        &market_center,
-        dates::base_date(),
-    )
-    .unwrap();
-
-    let market_up = create_market_context_with_params(
-        spot_center + bump,
-        market_params::VOL_STANDARD,
-        market_params::DIV_YIELD,
-    );
-    let price_up =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &market_up, dates::base_date())
-            .unwrap();
-
-    let market_down = create_market_context_with_params(
-        spot_center - bump,
-        market_params::VOL_STANDARD,
-        market_params::DIV_YIELD,
-    );
-    let price_down = price_convertible_bond(
-        &with_tree_steps(&bond, 50),
-        &market_down,
-        dates::base_date(),
-    )
-    .unwrap();
-
-    // Convexity: average of up/down moves should exceed center price
-    let avg = (price_up.amount() + price_down.amount()) / 2.0;
-
-    assert!(
-        avg >= price_center.amount() * 0.98, // Should show convexity (gamma > 0)
-        "Should exhibit convexity: avg={} vs center={}",
-        avg,
-        price_center.amount()
-    );
-}
-
-#[test]
-fn test_cross_sensitivity_spot_vol() {
-    let bond = create_standard_convertible();
-
-    // High spot, low vol
-    let market_hs_lv = create_market_context_with_params(
-        market_params::SPOT_HIGH,
-        market_params::VOL_LOW,
-        market_params::DIV_YIELD,
-    );
-    let price_hs_lv = price_convertible_bond(
-        &with_tree_steps(&bond, 50),
-        &market_hs_lv,
-        dates::base_date(),
-    )
-    .unwrap();
-
-    // High spot, high vol
-    let market_hs_hv = create_market_context_with_params(
-        market_params::SPOT_HIGH,
-        market_params::VOL_HIGH,
-        market_params::DIV_YIELD,
-    );
-    let price_hs_hv = price_convertible_bond(
-        &with_tree_steps(&bond, 50),
-        &market_hs_hv,
-        dates::base_date(),
-    )
-    .unwrap();
-
-    // High vol should add value even when deep ITM
-    assert!(
-        price_hs_hv.amount() >= price_hs_lv.amount() * 0.95,
-        "High vol should add value even deep ITM: {} vs {}",
-        price_hs_hv.amount(),
-        price_hs_lv.amount()
-    );
-
-    // Low spot, low vol
-    let market_ls_lv = create_market_context_with_params(
-        market_params::SPOT_LOW,
-        market_params::VOL_LOW,
-        market_params::DIV_YIELD,
-    );
-    let price_ls_lv = price_convertible_bond(
-        &with_tree_steps(&bond, 50),
-        &market_ls_lv,
-        dates::base_date(),
-    )
-    .unwrap();
-
-    // Low spot, high vol
-    let market_ls_hv = create_market_context_with_params(
-        market_params::SPOT_LOW,
-        market_params::VOL_HIGH,
-        market_params::DIV_YIELD,
-    );
-    let price_ls_hv = price_convertible_bond(
-        &with_tree_steps(&bond, 50),
-        &market_ls_hv,
-        dates::base_date(),
-    )
-    .unwrap();
-
-    // High vol should add significant value when OTM (option value)
-    assert!(
-        price_ls_hv.amount() > price_ls_lv.amount(),
-        "High vol should add significant value OTM: {} vs {}",
-        price_ls_hv.amount(),
-        price_ls_lv.amount()
-    );
-}
-
-#[test]
-fn test_sensitivity_extreme_low_spot() {
-    let bond = create_standard_convertible();
-    let market = create_market_context_with_params(
-        10.0, // Very low spot
-        market_params::VOL_STANDARD,
-        market_params::DIV_YIELD,
-    );
-
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date()).unwrap();
-
-    // Should be close to bond floor
-    let approx_bond_floor =
-        calculate_bond_floor(bond_params::COUPON_RATE, 5.0, market_params::RISK_FREE_RATE)
-            * bond_params::NOTIONAL;
-
-    assert!(
-        price.amount() >= approx_bond_floor * 0.90,
-        "Very low spot should result in bond floor: {} vs {}",
-        price.amount(),
-        approx_bond_floor
-    );
-}
-
-#[test]
-fn test_sensitivity_extreme_high_spot() {
-    let bond = create_standard_convertible();
-    let market = create_market_context_with_params(
-        500.0, // Very high spot
-        market_params::VOL_STANDARD,
-        market_params::DIV_YIELD,
-    );
-
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date()).unwrap();
-
-    // Should track conversion value closely
-    let conversion_value = theoretical_conversion_value(500.0, bond_params::CONVERSION_RATIO);
-
-    assert!(
-        price.amount() >= conversion_value * 0.95,
-        "Very high spot should track conversion value: {} vs {}",
-        price.amount(),
-        conversion_value
-    );
-}
-
-#[test]
-fn test_sensitivity_very_low_volatility() {
-    let bond = create_standard_convertible();
-    let market = create_market_context_with_params(
-        market_params::SPOT_PRICE,
-        0.02, // Very low volatility (2%) - tree pricing requires minimum vol for stability
-        market_params::DIV_YIELD,
-    );
-
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 30), &market, dates::base_date()).unwrap();
-
-    // With very low vol, should be close to max(bond_floor, conversion_value)
-    let conversion_value =
-        theoretical_conversion_value(market_params::SPOT_PRICE, bond_params::CONVERSION_RATIO);
-
-    assert!(
-        price.amount() >= conversion_value * 0.90,
-        "Very low vol should be close to intrinsic: {} vs {}",
-        price.amount(),
-        conversion_value
-    );
-}
-
-#[test]
-fn test_sensitivity_high_volatility() {
-    let bond = create_standard_convertible();
-    let market = create_market_context_with_params(
-        market_params::SPOT_PRICE,
-        0.80, // Very high volatility
-        market_params::DIV_YIELD,
-    );
-
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date()).unwrap();
-
-    // Should exceed intrinsic value due to option value
-    let conversion_value =
-        theoretical_conversion_value(market_params::SPOT_PRICE, bond_params::CONVERSION_RATIO);
-
-    assert!(
-        price.amount() > conversion_value,
-        "High vol should add significant option value: {} vs {}",
-        price.amount(),
-        conversion_value
-    );
-}
-
-#[test]
-fn test_parallel_rate_shift() {
-    let bond = create_standard_convertible();
-
-    let base_market = create_market_context_with_rate(0.03);
-    let price_base = price_convertible_bond(
-        &with_tree_steps(&bond, 50),
-        &base_market,
-        dates::base_date(),
-    )
-    .unwrap();
-
-    let up_market = create_market_context_with_rate(0.04);
-    let price_up =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &up_market, dates::base_date())
-            .unwrap();
-
-    let down_market = create_market_context_with_rate(0.02);
-    let price_down = price_convertible_bond(
-        &with_tree_steps(&bond, 50),
-        &down_market,
-        dates::base_date(),
-    )
-    .unwrap();
-
-    // All prices should be reasonable and finite
-    assert!(price_base.amount() > 0.0 && price_base.amount().is_finite());
-    assert!(price_up.amount() > 0.0 && price_up.amount().is_finite());
-    assert!(price_down.amount() > 0.0 && price_down.amount().is_finite());
-}
-
-#[test]
-fn test_spot_vol_surface() {
-    let bond = create_standard_convertible();
-
-    // Test multiple combinations of spot and vol
-    let spots = vec![market_params::SPOT_LOW, 100.0, market_params::SPOT_PRICE];
-    let vols = vec![
-        market_params::VOL_LOW,
-        market_params::VOL_STANDARD,
-        market_params::VOL_HIGH,
-    ];
-
-    for spot in &spots {
-        for vol in &vols {
-            let market = create_market_context_with_params(*spot, *vol, market_params::DIV_YIELD);
-
-            let price =
-                price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date())
-                    .unwrap();
-
-            assert!(
-                price.amount() > 0.0 && price.amount().is_finite(),
-                "Price should be valid for spot={}, vol={}: {}",
-                spot,
-                vol,
-                price.amount()
-            );
-        }
+    // Independent 200-step CRR reference, 25% volatility, 2% dividend yield,
+    // linear discount factors, ACT/365F coupons. USD per bond. The tolerance
+    // allows for rounding across successive lattice levels.
+    for (spot, expected) in [
+        (140.0, 1_587.441_705_050_066),
+        (150.0, 1_664.721_514_319_727),
+        (160.0, 1_744.663_051_494_587),
+    ] {
+        let market = create_market_context_with_params(
+            spot,
+            market_params::VOL_STANDARD,
+            market_params::DIV_YIELD,
+        );
+        let price = price_convertible_bond(&bond, &market, as_of).expect("spot scenario");
+        assert!(
+            (price.amount() - expected).abs() < 1e-8,
+            "{spot}: {price:?}"
+        );
     }
+
+    // The same reference at 148.50, 150 and 151.50 gives gamma in
+    // USD per unit spot squared under the standard 1% move.
+    let valuation = bond
+        .price_with_metrics(
+            &create_market_context(),
+            as_of,
+            &[MetricId::Gamma],
+            PricingOptions::default(),
+        )
+        .expect("spot convexity");
+    let gamma = valuation.measures["gamma"];
+    assert!((gamma - 0.030_256_662_871).abs() < 1e-8, "{gamma}");
 }
 
 #[test]
@@ -420,19 +194,9 @@ fn test_short_floating_and_long_fixed_convertibles_have_positive_prices() {
 
     let market = create_floating_market_context();
 
-    let price_short = price_convertible_bond(
-        &with_tree_steps(&bond_short, 20),
-        &market,
-        dates::base_date(),
-    )
-    .unwrap();
+    let price_short = price_convertible_bond(&bond_short, &market, dates::base_date()).unwrap();
 
-    let price_long = price_convertible_bond(
-        &with_tree_steps(&bond_long, 50),
-        &market,
-        dates::base_date(),
-    )
-    .unwrap();
+    let price_long = price_convertible_bond(&bond_long, &market, dates::base_date()).unwrap();
 
     assert!(
         price_short.amount() > 0.0 && price_short.amount().is_finite(),

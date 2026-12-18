@@ -3,8 +3,8 @@
 use finstack_quant_cashflows::builder::CouponType;
 use finstack_quant_cashflows::builder::{AmortizationSpec, RateSpec};
 use finstack_quant_core::currency::Currency;
+use finstack_quant_core::dates::DayCount;
 use finstack_quant_core::dates::{BusinessDayConvention, StubKind, Tenor};
-use finstack_quant_core::dates::{DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
@@ -24,21 +24,7 @@ fn build_flat_discount_curve(
     as_of: finstack_quant_core::dates::Date,
     rate: f64,
 ) -> DiscountCurve {
-    // Simple flat curve with exp(-r t) discount factors.
-    let knots = [
-        (0.0, 1.0),
-        (1.0, (-rate).exp()),
-        (5.0, (-rate * 5.0).exp()),
-        (30.0, (-rate * 30.0).exp()),
-    ];
-    DiscountCurve::builder(id)
-        .base_date(as_of)
-        .knots(knots)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("flat discount curve should build")
+    DiscountCurve::flat(id, as_of, rate, DayCount::Act365F).expect("flat curve")
 }
 
 #[test]
@@ -62,16 +48,9 @@ fn test_real_estate_dcf_pricing() {
     let ctx = MarketContext::new();
     let pv = asset.value(&ctx, valuation_date).expect("npv");
 
-    let t1 = DayCount::Act365F
-        .year_fraction(valuation_date, noi1, DayCountContext::default())
-        .unwrap();
-    let t2 = DayCount::Act365F
-        .year_fraction(valuation_date, noi2, DayCountContext::default())
-        .unwrap();
-    let pv_flows = 100.0 / (1.0_f64 + 0.10).powf(t1) + 100.0 / (1.0_f64 + 0.10).powf(t2);
-    let terminal_value = 100.0 / 0.08;
-    let pv_terminal = terminal_value / (1.0_f64 + 0.10).powf(t2);
-    let expected = pv_flows + pv_terminal;
+    // Independent annual USD DCF at 10%, year-one income 100,
+    // year-two income and terminal proceeds 1,350.
+    let expected = 1_206.611_570_247_933_7;
 
     // Allow small tolerance for floating point differences
     assert!(
@@ -101,7 +80,7 @@ fn test_real_estate_direct_cap_pricing() {
     let ctx = MarketContext::new();
     let pv = asset.value(&ctx, valuation_date).expect("npv");
 
-    let expected = 120.0 / 0.06;
+    let expected = 2_000.0; // 120 stabilized NOI at a 6% cap rate.
     assert!((pv.amount() - expected).abs() < 1e-10);
 }
 
@@ -124,7 +103,7 @@ fn test_real_estate_direct_cap_uses_first_future_noi_when_not_stabilized() {
 
     let ctx = MarketContext::new();
     let pv = asset.value(&ctx, valuation_date).expect("npv");
-    assert!((pv.amount() - (100.0 / 0.10)).abs() < 1e-10);
+    assert!((pv.amount() - 1_000.0).abs() < 1e-10);
 }
 
 #[test]
@@ -148,13 +127,9 @@ fn test_real_estate_terminal_growth_applies_to_exit_value() {
     let ctx = MarketContext::new();
     let pv = asset.value(&ctx, valuation_date).expect("npv");
 
-    let t1 = DayCount::Act365F
-        .year_fraction(valuation_date, noi1, DayCountContext::default())
-        .unwrap();
-    let pv_flow = 100.0 / (1.0_f64 + 0.10).powf(t1);
-    let terminal_value = (100.0 * 1.02) / 0.08;
-    let pv_terminal = terminal_value / (1.0_f64 + 0.10).powf(t1);
-    let expected = pv_flow + pv_terminal;
+    // One year at 10% on USD 100 income and USD 1,275 exit
+    // proceeds from next year's USD 102 NOI capitalized at 8%.
+    let expected = 1_250.0;
     assert!((pv.amount() - expected).abs() < 0.01);
 }
 
@@ -193,14 +168,8 @@ fn test_real_estate_dcf_pv_identical_with_and_without_curve() {
         pv_bare.amount()
     );
 
-    // And the discount_rate-based PV must reconstruct exactly.
-    let t1 = DayCount::Act365F
-        .year_fraction(valuation_date, noi1, DayCountContext::default())
-        .unwrap();
-    let pv_flow = 100.0 / (1.0_f64 + 0.10).powf(t1);
-    let terminal_value = 100.0 / 0.08;
-    let pv_terminal = terminal_value / (1.0_f64 + 0.10).powf(t1);
-    let expected = pv_flow + pv_terminal;
+    // One year at 10% on USD 100 income plus USD 1,250 exit proceeds.
+    let expected = 1_227.272_727_272_727_3;
 
     assert!((pv_bare.amount() - expected).abs() < 0.01);
 }
@@ -226,10 +195,7 @@ fn test_real_estate_value_uses_as_of_for_filtering_flows() {
     let pv = asset.value(&ctx, as_of).expect("npv");
 
     // NOI1 is before as_of and should be filtered out.
-    let t2 = DayCount::Act365F
-        .year_fraction(as_of, noi2, DayCountContext::default())
-        .unwrap();
-    let expected = 100.0 / (1.0_f64 + 0.10).powf(t2);
+    let expected = 94.565_214_498_865_59; // USD 100 at 10% for 214 ACT/365F days.
     assert!((pv.amount() - expected).abs() < 0.01);
 }
 
@@ -369,7 +335,7 @@ fn test_real_estate_unlevered_metrics_include_acquisition_cost_line_items() {
     assert!((multiple - 1.0).abs() < 1e-10, "multiple={multiple}");
 
     // First-period cash-on-cash uses denominator purchase + acquisition total.
-    assert!((coc - (100.0 / 1_100.0)).abs() < 1e-12, "coc={coc}");
+    assert!((coc - 0.090_909_090_909_090_91).abs() < 1e-12, "coc={coc}");
 }
 
 #[test]
@@ -383,7 +349,6 @@ fn test_real_estate_terminal_only_sale_price_is_allowed() {
     let sale_price = Money::new(1_000.0, Currency::USD).expect("valid money fixture");
     let disposition_cost_decimal = 0.10; // 10%
     let disposition_costs = vec![Money::new(50.0, Currency::USD).expect("valid money fixture")];
-    let net_sale = sale_price.amount() * (1.0 - disposition_cost_decimal) - 50.0;
 
     let asset = RealEstateAsset::builder()
         .id(InstrumentId::new("RE-TERMINAL-ONLY"))
@@ -403,10 +368,8 @@ fn test_real_estate_terminal_only_sale_price_is_allowed() {
     let market = MarketContext::new(); // curve-free, uses discount_rate
     let pv = asset.value(&market, as_of).expect("npv");
 
-    let t = DayCount::Act365F
-        .year_fraction(as_of, sale_date, DayCountContext::default())
-        .unwrap();
-    let expected = net_sale / (1.0_f64 + 0.10).powf(t);
+    // USD 850 after disposition costs, discounted 151 ACT/365F days at 10%.
+    let expected = 817.136_911_095_932_1;
 
     assert!(
         (pv.amount() - expected).abs() < 0.01,
@@ -533,16 +496,18 @@ fn test_levered_real_estate_equity_value_is_asset_minus_debt() {
         .insert(disc_tsy)
         .expect("insert market curve");
 
+    // QuantLib 1.43 date rolls with a 5% continuous ACT/365F curve:
+    // 8 quarterly loan cashflows and 19 Treasury coupons plus redemptions.
+    // The property pays USD 100 and USD 1,100 discounted annually at 10%.
+    // Keep the one-cent currency precision budget on each leg and the net.
     let pv_asset = asset.value(&market, as_of).expect("asset pv").amount();
-    let pv_fin = loan.value(&market, as_of).expect("loan pv").amount()
-        + bond.value(&market, as_of).expect("bond pv").amount();
     let pv_eq = levered.value(&market, as_of).expect("eq pv").amount();
-
-    let diff = pv_eq - (pv_asset - pv_fin);
+    assert!((pv_asset - 1_000.0).abs() < 0.01);
+    assert!((loan.value(&market, as_of).unwrap().amount() - 600.431_972_636_674_2).abs() < 0.01);
+    assert!((bond.value(&market, as_of).unwrap().amount() - 960_837.915_311_227_6).abs() < 0.01);
     assert!(
-        // Money amounts may be rounded to currency minor units in different pricing paths.
-        diff.abs() < 1e-2,
-        "expected pv_eq == pv_asset - pv_financing (diff={diff}); pv_asset={pv_asset}, pv_fin={pv_fin}, pv_eq={pv_eq}"
+        (pv_eq + 960_438.347_283_864_3).abs() < 0.01,
+        "equity PV {pv_eq}"
     );
 
     // Rate risk is a currency amount per basis point, so a portfolio may scale
@@ -667,12 +632,14 @@ fn test_levered_real_estate_equity_custom_metrics_compute() {
         .expect("equity flows");
     let entry = schedule.get_flows().first().expect("entry");
     assert_eq!(entry.get_date(), as_of);
-    assert_eq!(entry.get_amount().amount(), -1_000.0 - 10.0 + 700.0);
+    assert_eq!(entry.get_amount().amount(), -310.0);
+    // Positive annual IRR root for USD (-310, 77.416667, 577.416667).
+    // A 1e-5 yield error corresponds to less than the USD 0.01 NPV budget.
     let irr = result.measures["real_estate::levered_irr"];
-    let annual_net = 120.0 - 700.0 * 0.06 * 365.0 / 360.0;
-    let exit = annual_net + 1_200.0 - 700.0;
-    let npv = -310.0 + annual_net / (1.0 + irr) + exit / (1.0 + irr).powi(2);
-    assert!(npv.abs() < 0.01, "equity IRR leaves NPV {npv}");
+    assert!(
+        (irr - 0.495_349_383_537_430_1).abs() < 1e-5,
+        "equity IRR {irr}"
+    );
 }
 
 #[test]
@@ -687,17 +654,13 @@ fn levered_carry_excludes_the_hypothetical_purchase_on_issue_and_subsequent_days
         MetricId::CouponIncome,
         MetricId::ThetaCarry,
     ];
-    for day in [1, 2] {
+    // One-day roll in USD, using 10% annual property discounting
+    // and 5% continuous financing on the two annual debt payments.
+    for (day, mark_change) in [(1, 0.215_790_478_124_745_28), (2, 0.215_858_951_610_471_2)] {
         let start = date(2025, 1, day);
-        let end = date(2025, 1, day + 1);
         let result = levered
             .price_with_metrics(&market, start, &metrics, PricingOptions::default())
             .expect("holding-period metrics");
-        let mark_change = levered.value(&market, end).expect("closing mark").amount()
-            - levered
-                .value(&market, start)
-                .expect("opening mark")
-                .amount();
         assert_eq!(result.measures[&MetricId::CouponIncome], 0.0);
         assert_eq!(result.measures[&MetricId::ThetaCarry], 0.0);
         assert!((result.measures[&MetricId::CarryTotal] - mark_change).abs() < 1e-7);
@@ -746,7 +709,7 @@ fn levered_period_cash_respects_distinct_property_and_loan_settlement_boundaries
     // The loan coupon has settled at the close on January 1. Same-day NOI
     // remains in the property's mark until the following valuation.
     let payment = date(2026, 1, 1);
-    let interest = 700.0 * 0.06 * 365.0 / 360.0;
+    let interest = 42.583_333_333_333_336; // 365 ACT/360 days at 6% on USD 700.
     let coupon = cash(date(2025, 12, 31), payment);
     assert!((coupon.income.amount() + interest).abs() < 0.01);
     assert_eq!(coupon.total, coupon.income);
@@ -756,7 +719,7 @@ fn levered_period_cash_respects_distinct_property_and_loan_settlement_boundaries
 
     let redemption = cash(date(2026, 12, 31), date(2027, 1, 1));
     assert!((redemption.income.amount() + interest).abs() < 0.01);
-    assert!((redemption.total.amount() + interest + 700.0).abs() < 0.01);
+    assert!((redemption.total.amount() + 742.583_333_333_333_4).abs() < 0.01);
 }
 
 #[test]
@@ -888,15 +851,13 @@ fn test_real_estate_cashflow_schedule_truncates_at_sale_date() {
     );
     assert_eq!(flows[0].get_date(), noi1);
     // At sale_date: NOI (100) + terminal proceeds (NOI_N / cap = 100/0.10 = 1000).
-    let at_sale: f64 = flows
+    let mut at_sale: Vec<_> = flows
         .iter()
         .filter(|cf| cf.get_date() == sale_date)
         .map(|cf| cf.get_amount().amount())
-        .sum();
-    assert!(
-        (at_sale - 1_100.0).abs() < 1e-9,
-        "sale-date flows should be NOI + terminal proceeds, got {at_sale}"
-    );
+        .collect();
+    at_sale.sort_by(f64::total_cmp);
+    assert_eq!(at_sale, [100.0, 1_000.0]);
 }
 
 /// Unlevered return metrics must use the same holding period as the DCF PV:
@@ -1142,7 +1103,7 @@ fn cap_rate01_matches_direct_cap_closed_form() {
         .expect("price_with_metrics");
     let cap_rate01 = *result.measures.get(&key).expect("cap-rate 01 present");
 
-    let expected = -noi / (cap * cap) * 1e-4;
+    let expected = -27_777.777_777_777_777; // USD per bp.
     assert!(
         ((cap_rate01 - expected) / expected).abs() < 1e-5,
         "cap_rate01={cap_rate01} vs closed form {expected}"

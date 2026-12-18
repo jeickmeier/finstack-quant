@@ -383,8 +383,10 @@ fn aggregate_side<'a>(
 ///     pos("0.0-3.0", "CORP", 0.4, 0.018),
 /// ];
 /// let result = grid_attribution(&portfolio, &benchmark)?;
-/// let reconstructed = result.total_curve + result.total_sector + result.total_selection;
-/// assert!((reconstructed - result.active_return).abs() < 1e-12);
+/// assert!(result.total_curve.abs() < 1e-12);
+/// assert!((result.total_sector - 0.0008).abs() < 1e-12);
+/// assert!((result.total_selection - 0.002).abs() < 1e-12);
+/// assert!((result.active_return - 0.0028).abs() < 1e-12);
 /// # Ok::<(), finstack_quant_portfolio::Error>(())
 /// ```
 pub fn grid_attribution(
@@ -583,9 +585,11 @@ pub struct GridCarinoLinkedResult {
 /// let period = grid_attribution(&portfolio, &benchmark)?;
 ///
 /// let linked = grid_carino_link(&[period.clone(), period])?;
-/// let sum = linked.linked_curve + linked.linked_sector + linked.linked_selection;
-/// let active = linked.portfolio_return_compounded - linked.benchmark_return_compounded;
-/// assert!((sum - active).abs() < 1e-12);
+/// assert!(linked.linked_curve.abs() < 1e-12);
+/// assert!(linked.linked_sector.abs() < 1e-12);
+/// assert!((linked.linked_selection - 0.004044).abs() < 1e-12);
+/// assert!((linked.portfolio_return_compounded - 0.024144).abs() < 1e-12);
+/// assert!((linked.benchmark_return_compounded - 0.0201).abs() < 1e-12);
 /// # Ok::<(), finstack_quant_portfolio::Error>(())
 /// ```
 pub fn grid_carino_link(periods: &[GridAttributionResult]) -> Result<GridCarinoLinkedResult> {

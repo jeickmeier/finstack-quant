@@ -153,7 +153,7 @@ fn long_and_short_positions_scale_the_complete_funded_credit_claim() {
             HazardCurve::builder("ISSUER")
                 .base_date(issue)
                 .day_count(DayCount::Act365F)
-                .knots([(1.0, -0.8_f64.ln())])
+                .knots([(1.0, 0.22314355131420976)])
                 .recovery_rate(0.4)
                 .build()
                 .expect("hazard"),

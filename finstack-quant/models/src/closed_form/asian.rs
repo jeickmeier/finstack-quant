@@ -440,7 +440,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fitted_log_variance_matches_the_full_second_moment() {
+    fn fitted_log_deviation_matches_independent_moments() {
         let rows = [
             AsianProjection {
                 time: 0.01,
@@ -459,17 +459,18 @@ mod tests {
                 forward: 93.0,
             },
         ];
-        let total: f64 = rows.iter().map(|x| x.forward).sum();
-        for sigma in [0.05_f64, 0.3, 2.0] {
-            let mut raw = 0.0;
-            for x in &rows {
-                for y in &rows {
-                    raw += x.forward * y.forward * (sigma * sigma * x.time.min(y.time)).exp();
-                }
-            }
-            let expected = (raw / total.powi(2)).ln();
-            let actual = arithmetic_log_deviation(&rows, sigma, 120.0, total / 120.0).unwrap();
-            assert!(((2.0 * actual).exp() - expected).abs() < 4e-15);
+        // 100-digit lognormal second moment with the two coincident
+        // observations grouped into one forward of 170. The output is
+        // the natural log of fitted lognormal standard deviation. Bounds
+        // cover binary64 log-sum rounding in this native unit.
+        for (sigma, expected) in [
+            (0.05, -3.438_680_104_544_697),
+            (0.3, -1.632_542_877_053_764_9),
+            (2.0, 0.825_291_124_909_257_2),
+        ] {
+            let actual =
+                arithmetic_log_deviation(&rows, sigma, 120.0, 3.191_666_666_666_667).unwrap();
+            assert!((actual - expected).abs() < 4e-15, "{actual} vs {expected}");
         }
     }
 

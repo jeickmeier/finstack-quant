@@ -289,7 +289,8 @@ impl RelativeValueReport {
 /// assert_eq!(report.companies[0].values, vec![Some(120.0)]); // 300 / 2.5
 /// let p1 = &report.dimensions[0].points[1];
 /// assert!((p1.fitted_y.unwrap() - 105.0).abs() < 1e-9); // 10 + 95 * 1
-/// assert!(report.composite.is_some_and(|composite| composite.composite_score > 0.0));
+/// // Subject residual 52.5 bp, peer sample variance 350/3.
+/// assert!((report.composite.unwrap().composite_score-4.860555523805895).abs()<1e-9);
 /// # Ok(())
 /// # }
 /// ```

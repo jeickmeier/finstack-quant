@@ -135,7 +135,7 @@ fn table_holds_one_value_per_multiple_with_the_subject_first() {
     assert_eq!(stats.count, 4);
     close(stats.mean, 10.0);
     close(stats.median, 10.0);
-    close(stats.std_dev, (10.0_f64 / 3.0).sqrt());
+    close(stats.std_dev, 1.8257418583505538);
     assert_eq!(ev_ebitda.percentile, Some(0.5));
     close(ev_ebitda.z_score.expect("peers differ"), 0.0);
 
@@ -175,14 +175,11 @@ fn regression_dimension_matches_the_hand_calculation() {
     assert_eq!(stats.count, 5);
     close(stats.mean, 248.0);
     close(stats.median, 250.0);
-    close(stats.std_dev, 11_370.0_f64.sqrt());
+    close(stats.std_dev, 106.6302021005306);
     assert_eq!(stats.min, 100.0);
     assert_eq!(stats.max, 380.0);
     assert_eq!(dim.percentile, Some(0.6));
-    close(
-        dim.z_score.expect("peers differ"),
-        52.0 / 11_370.0_f64.sqrt(),
-    );
+    close(dim.z_score.expect("peers differ"), 0.487666711453614);
 
     // The fit uses the four pairs. Means x 2.5, y 247.5; Sxx 5; Sxy 475;
     // Syy 45475. Slope 95, intercept 10, R^2 = 475^2 / (5 * 45475).
@@ -190,13 +187,13 @@ fn regression_dimension_matches_the_hand_calculation() {
     let regression = dim.regression.as_ref().expect("four pairs");
     close(regression.slope, 95.0);
     close(regression.intercept, 10.0);
-    close(regression.r_squared, 225_625.0 / 227_375.0);
+    close(regression.r_squared, 0.9923034634414514);
     close(regression.fitted_value, 247.5);
     close(regression.residual, 52.5);
     assert_eq!(regression.n, 4);
 
     // Peer residuals -5, 0, 15, -10: squares sum 350, sample variance 350/3.
-    close(dim.signal.expect("used"), 52.5 / (350.0_f64 / 3.0).sqrt());
+    close(dim.signal.expect("used"), 4.860555523805895);
     assert_eq!(dim.excluded_reason, None);
 
     assert!(report.companies.iter().any(|c| c.id.as_str() == "P5"));
@@ -267,14 +264,13 @@ fn used_dimensions_agree_exactly_with_the_score() {
         assert_eq!(row.weight, scored.weight);
     }
 
-    // The composite is the weighted mean of the reported signals.
-    let signals: Vec<f64> = used.iter().map(|dim| dim.signal.expect("used")).collect();
-    close(
-        score.composite_score,
-        (0.7 * signals[0] + 0.3 * signals[1]) / (0.7 + 0.3),
-    );
-    // Spread level is rich when high: its signal is the negated z-score.
-    close(signals[1], -used[1].z_score.expect("peers differ"));
+    // Four-pair OLS residual signal and inverted five-peer spread
+    // z-score, weighted 70/30, with confidence from the OLS fit.
+    close(used[0].signal.unwrap(), 4.860555523805895);
+    close(used[1].signal.unwrap(), -0.487666711453614);
+    close(used[1].z_score.unwrap(), 0.487666711453614);
+    close(score.composite_score, 3.2560888532280425);
+    close(score.confidence, 0.9923034634414514);
 }
 
 fn exclusion_of(

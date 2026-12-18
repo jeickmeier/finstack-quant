@@ -163,8 +163,8 @@ mod tests {
             .day_count(DayCount::Act365F)
             .knots([
                 (0.0, 1.0),
-                (1.0, (-0.05_f64).exp()),
-                (10.0, (-0.5_f64).exp()),
+                (1.0, 0.951229424500714),
+                (10.0, 0.6065306597126334),
             ])
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -201,7 +201,6 @@ mod tests {
     }
     #[test]
     fn single_curve_forward_accrues_on_adjusted_dates_and_pays_lagged() {
-        use finstack_quant_core::dates::{DateExt, adjust, calendar_by_id_strict};
         let as_of = Date::from_calendar_date(2025, Month::January, 2).expect("date");
         let start = Date::from_calendar_date(2025, Month::January, 31).expect("date");
         let end = Date::from_calendar_date(2027, Month::January, 31).expect("date");
@@ -216,70 +215,93 @@ mod tests {
         let market = MarketContext::new()
             .insert(curve)
             .expect("insert market curve");
-        let disc = market.get_discount("USD-OIS").expect("curve");
         let calendar_id = finstack_quant_core::dates::WEEKENDS_ONLY_ID;
-        let calendar = calendar_by_id_strict(calendar_id).expect("calendar");
-        for business_day_convention in [
-            BusinessDayConvention::Unadjusted,
-            BusinessDayConvention::Following,
-            BusinessDayConvention::ModifiedFollowing,
+        // Offline 30/360 fixed-leg sums and semiannual OIS discount-ratio
+        // coupons on adjusted dates. Each row gives the decimal par rate
+        // and unit annuity in years. At zero lag the floating leg telescopes.
+        for (business_day_convention, lag, expected_rate, expected_annuity) in [
+            (
+                BusinessDayConvention::Unadjusted,
+                0,
+                0.06022282600503475,
+                1.8947321913977313,
+            ),
+            (
+                BusinessDayConvention::Unadjusted,
+                2,
+                0.06021782026701872,
+                1.8936319133425017,
+            ),
+            (
+                BusinessDayConvention::Unadjusted,
+                20,
+                0.06016684454232477,
+                1.8855319660319447,
+            ),
+            (
+                BusinessDayConvention::Following,
+                0,
+                0.0602432844223024,
+                1.8971474463423508,
+            ),
+            (
+                BusinessDayConvention::Following,
+                2,
+                0.06023764453135185,
+                1.8961518154362313,
+            ),
+            (
+                BusinessDayConvention::Following,
+                20,
+                0.060182303182681286,
+                1.887725029258822,
+            ),
+            (
+                BusinessDayConvention::ModifiedFollowing,
+                0,
+                0.06009979916665608,
+                1.8924694072117854,
+            ),
+            (
+                BusinessDayConvention::ModifiedFollowing,
+                2,
+                0.06009004267543075,
+                1.8911757909228688,
+            ),
+            (
+                BusinessDayConvention::ModifiedFollowing,
+                20,
+                0.060039058578299755,
+                1.8830879635204838,
+            ),
         ] {
-            for lag in [0, 2, 20] {
-                let (rate, annuity) = calculate_forward_swap_rate(ForwardSwapRateInputs {
-                    market: &market,
-                    discount_curve_id: &CurveId::from("USD-OIS"),
-                    forward_curve_id: &CurveId::from("USD-OIS"),
-                    as_of,
-                    start,
-                    end,
-                    fixed_frequency: Tenor::quarterly(),
-                    fixed_day_count: DayCount::Thirty360,
-                    float_frequency: Tenor::semi_annual(),
-                    float_day_count: DayCount::Act360,
-                    calendar_id,
-                    business_day_convention,
-                    stub: StubKind::None,
-                    end_of_month: true,
-                    payment_lag_days: lag,
-                    enforce_forward_tenor: false,
-                })
-                .expect("forward swap rate");
-                let mut expected = 0.0;
-                for month in [0, 6, 12, 18] {
-                    // Accrual runs between the adjusted schedule dates.
-                    let a = adjust(
-                        start.add_months(month).expect("start"),
-                        business_day_convention,
-                        calendar,
-                    )
-                    .expect("adjusted start");
-                    let b = adjust(
-                        start.add_months(month + 6).expect("end"),
-                        business_day_convention,
-                        calendar,
-                    )
-                    .expect("adjusted end");
-                    let payment = b.add_business_days(lag, calendar).expect("lagged payment");
-                    expected += (disc.df_on_date(a).expect("df") / disc.df_on_date(b).expect("df")
-                        - 1.0)
-                        * disc
-                            .as_ref()
-                            .df_between_dates(as_of, payment)
-                            .expect("payment df");
-                }
-                assert!(
-                    (rate * annuity - expected).abs() < 1e-12,
-                    "business_day_convention={business_day_convention:?}, lag={lag}"
-                );
-                // Contiguous adjusted periods paid at their ends telescope.
-                if lag == 0 {
-                    let first = adjust(start, business_day_convention, calendar).expect("start");
-                    let last = adjust(end, business_day_convention, calendar).expect("end");
-                    let telescope = disc.as_ref().df_between_dates(as_of, first).expect("df")
-                        - disc.as_ref().df_between_dates(as_of, last).expect("df");
-                    assert!((expected - telescope).abs() < 1e-12);
-                }
-            }
+            let (rate, annuity) = calculate_forward_swap_rate(ForwardSwapRateInputs {
+                market: &market,
+                discount_curve_id: &CurveId::from("USD-OIS"),
+                forward_curve_id: &CurveId::from("USD-OIS"),
+                as_of,
+                start,
+                end,
+                fixed_frequency: Tenor::quarterly(),
+                fixed_day_count: DayCount::Thirty360,
+                float_frequency: Tenor::semi_annual(),
+                float_day_count: DayCount::Act360,
+                calendar_id,
+                business_day_convention,
+                stub: StubKind::None,
+                end_of_month: true,
+                payment_lag_days: lag,
+                enforce_forward_tenor: false,
+            })
+            .expect("forward swap rate");
+            assert!(
+                (rate - expected_rate).abs() < 4e-13,
+                "{business_day_convention:?}, lag={lag}: rate={rate}"
+            );
+            assert!(
+                (annuity - expected_annuity).abs() < 1e-12,
+                "{business_day_convention:?}, lag={lag}: annuity={annuity}"
+            );
         }
     }
 }

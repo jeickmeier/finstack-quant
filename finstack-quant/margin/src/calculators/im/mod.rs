@@ -19,3 +19,6 @@ pub use haircut::{HAIRCUT_MPOR_DAYS, HaircutImCalculator};
 pub use simm::calculator::SimmCalculator;
 
 pub(crate) use exposure::{conservative_im, require_im_exposure_base};
+
+#[cfg(test)]
+mod inputs;

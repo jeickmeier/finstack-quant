@@ -2,15 +2,12 @@
 
 The WASM twin is ``finstack-quant-wasm/tests/facade/pinned_golden_parity.test.mjs``:
 it reads the same fixtures through the same table.
-
-Regenerate with ``UPDATE_PINNED_GOLDENS=1 uv run --no-sync pytest <this file>``.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 import json
-import os
 from pathlib import Path
 from typing import Any
 
@@ -54,9 +51,6 @@ def test_matches_the_value_pinned_for_both_hosts(fixture: str) -> None:
     path = FIXTURES / fixture
     pinned = json.loads(path.read_text())
     actual = compute(pinned)
-    if os.environ.get("UPDATE_PINNED_GOLDENS"):
-        pinned = actual if key is None else {**pinned, key: actual}
-        path.write_text(json.dumps(pinned, indent=2) + "\n")
     assert actual == (pinned if key is None else pinned[key])
 
 

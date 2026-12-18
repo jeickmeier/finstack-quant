@@ -160,9 +160,9 @@ def _mutations(calls: list[dict]) -> Iterator[tuple[str, list[dict]]]:
     yield "duplicate", [calls[1], *calls[1:]]
     yield "unknown-id", [{**calls[0], "id": calls[0]["id"] + "/unknown"}, *calls[1:]]
     focus = next(c for c in calls if c["id"].endswith("/nowcast/credit/macro"))
-    focus["args"][0]["cutoff"] -= 1
+    focus["args"][0]["cutoff"] = 20359
     yield "earlier-cutoff", calls
-    focus["args"][0]["cutoff"] += 1
+    focus["args"][0]["cutoff"] = 20360
     base, stress = [
         next(c for c in calls if c["id"].endswith(f"/predict_survival/Juniper Packaging/{s}/borrower"))
         for s in ("base", "downside")
@@ -174,6 +174,12 @@ def _mutations(calls: list[dict]) -> Iterator[tuple[str, list[dict]]]:
 
 
 def _test(trace: Path) -> None:
+    # Both hosts enforce the fixed manifest. Check the requested replay
+    # identity before running any negative variants.
+    manifest = json.loads(MANIFEST.read_bytes())
+    calls = json.loads(trace.read_bytes())
+    if not calls or calls[0]["id"].partition("/")[0] not in manifest:
+        raise ValueError("Unknown replay panel or cutoff")
     hosts = (
         [sys.executable, "finstack-quant-py/examples/scripts/investment.py"],
         ["node", "finstack-quant-wasm/examples/investment.mjs"],
@@ -181,9 +187,9 @@ def _test(trace: Path) -> None:
     for host in hosts:
         subprocess.run([*host, trace.resolve()], cwd=ROOT, check=True)  # noqa: S603 - fixed host scripts, no shell.
     with TemporaryDirectory() as tmp:
-        for name, calls in _mutations(json.loads(trace.read_bytes())):
+        for name, variant in _mutations(calls):
             path = Path(tmp) / f"{name}.json"
-            path.write_text(json.dumps(calls, separators=(",", ":")))
+            path.write_text(json.dumps(variant, separators=(",", ":")))
             for host in hosts:
                 result = subprocess.run([*host, path], cwd=ROOT, text=True, capture_output=True, check=False)  # noqa: S603 - fixed host scripts, no shell.
                 if not result.returncode or "Invalid investment replay" not in result.stderr:
@@ -193,13 +199,15 @@ def _test(trace: Path) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--write", action="store_true")
-    parser.add_argument("--test", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--write", action="store_true")
+    mode.add_argument("--test", type=Path)
     args = parser.parse_args()
+    if args.test:
+        _test(args.test)
+        sys.exit(0)
     design = {f"{panel}@{CUTOFF}": _cases(panel == "expanded") for panel in ("compact", "expanded")}
     if args.write:
         MANIFEST.write_text(json.dumps(design, separators=(",", ":")).replace("},", "},\n") + "\n")
     elif json.loads(MANIFEST.read_bytes()) != design:
         raise SystemExit("Replay manifest differs from the experiment design")
-    if args.test:
-        _test(args.test)

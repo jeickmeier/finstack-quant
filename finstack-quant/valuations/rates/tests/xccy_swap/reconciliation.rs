@@ -1,60 +1,17 @@
 //! PV ↔ reported-cashflow reconciliation for `XccySwap`.
 //!
-//! `base_value` and `raw_cashflow_schedule` project floating coupons through
-//! two different code paths (direct accrual-window projection vs the generic
-//! `FloatingCouponSpec` builder). These tests pin them together: discounting
-//! the instrument's own reported coupon flows on each leg's discount curve and
-//! converting at the valuation-date spot must reproduce the priced PV. Any
-//! silent projection drift between the two paths (spread handling, day count,
-//! payment dating, reset-lag treatment) breaks this reconciliation.
+//! Compare the canonical USD price and the production native cashflow
+//! report to the same offline USD references. They use quarterly ACT/360
+//! coupons at quoted three-month forwards, log-linear OIS discount factors,
+//! and 1.10 USD per EUR. The lagged case uses the two Dec 30 fixings.
 
 use finstack_quant_cashflows::CashflowScheduleSource;
-use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_valuations_core::instruments::NotionalExchange;
+use finstack_quant_valuations_core::instruments::cashflow_export::instrument_cashflows;
 use finstack_quant_valuations_rates::xccy_swap::XccySwap;
 
 use super::fixtures::*;
-
-const EURUSD_SPOT: f64 = 1.10;
-
-/// Discount the schedule's coupon (`Floating`) flows per currency on that
-/// currency's discount curve and convert to USD at the valuation-date spot.
-fn coupon_pv_from_schedule(
-    swap: &XccySwap,
-    market: &finstack_quant_core::market_data::context::MarketContext,
-    as_of: finstack_quant_core::dates::Date,
-) -> f64 {
-    let schedule = swap
-        .raw_cashflow_schedule(market, as_of)
-        .expect("schedule builds");
-    let usd_disc = market.get_discount("USD-OIS").expect("usd curve");
-    let eur_disc = market.get_discount("EUR-OIS").expect("eur curve");
-
-    let mut pv_usd = 0.0;
-    for flow in schedule.get_flows() {
-        if flow.get_kind() != CFKind::Floating || flow.get_date() <= as_of {
-            continue;
-        }
-        match flow.get_amount().currency() {
-            Currency::USD => {
-                let df = usd_disc
-                    .df_between_dates(as_of, flow.get_date())
-                    .expect("usd df");
-                pv_usd += flow.get_amount().amount() * df;
-            }
-            Currency::EUR => {
-                let df = eur_disc
-                    .df_between_dates(as_of, flow.get_date())
-                    .expect("eur df");
-                pv_usd += flow.get_amount().amount() * df * EURUSD_SPOT;
-            }
-            other => panic!("unexpected flow currency {other}"),
-        }
-    }
-    pv_usd
-}
 
 /// Unlagged swap with a nonzero spread on the pay leg: the priced PV
 /// (no notional exchange, so coupons only) must equal the PV of the
@@ -77,13 +34,14 @@ fn coupon_schedule_reconciles_with_priced_pv_unlagged() {
 
     let market = market_with_fx();
     let priced = swap.value(&market, base).expect("prices").amount();
-    let from_schedule = coupon_pv_from_schedule(&swap, &market, base);
-
-    assert!(
-        (priced - from_schedule).abs() < 1e-6 * priced.abs().max(1.0),
-        "priced PV and reported-schedule PV must agree (unlagged): \
-         priced={priced}, schedule={from_schedule}"
-    );
+    let report = instrument_cashflows(&swap, &market, "2025-01-02", "discounting")
+        .expect("coupon cashflows");
+    let expected_usd = 5009.617594620475;
+    assert_eq!(report.currency, Currency::USD);
+    assert!(report.reconciles_with_base_value);
+    assert!((priced - expected_usd).abs() < 1e-6 * expected_usd);
+    assert!((report.total_pv - expected_usd).abs() < 1e-6 * expected_usd);
+    assert!((priced - report.total_pv).abs() < 1e-6 * priced.abs());
 }
 
 /// Same reconciliation with a reset lag on both legs. The 2-day lag pushes
@@ -132,13 +90,14 @@ fn coupon_schedule_reconciles_with_priced_pv_with_reset_lag_and_fixing() {
         .insert_series(eur_fixing);
 
     let priced = swap.value(&market, base).expect("prices").amount();
-    let from_schedule = coupon_pv_from_schedule(&swap, &market, base);
-
-    assert!(
-        (priced - from_schedule).abs() < 1e-6 * priced.abs().max(1.0),
-        "priced PV and reported-schedule PV must agree with a lagged, seasoned \
-         first fixing: priced={priced}, schedule={from_schedule}"
-    );
+    let report = instrument_cashflows(&swap, &market, "2025-01-02", "discounting")
+        .expect("lagged coupon cashflows");
+    let expected_usd = 6298.078739911878;
+    assert_eq!(report.currency, Currency::USD);
+    assert!(report.reconciles_with_base_value);
+    assert!((priced - expected_usd).abs() < 1e-6 * expected_usd);
+    assert!((report.total_pv - expected_usd).abs() < 1e-6 * expected_usd);
+    assert!((priced - report.total_pv).abs() < 1e-6 * priced.abs());
 }
 
 #[test]

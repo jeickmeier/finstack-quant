@@ -328,11 +328,12 @@ mod tests {
     #[test]
     fn merton_discount_grid_preserves_exact_coupon_and_stub_horizon() {
         let as_of = date!(2024 - 01 - 01);
-        let coupon = 20.0 / 365.0;
+        // ACT/365F model clock, ACT/360 coupon clock, twenty-day coupon.
+        let coupon = 0.0547945205479452;
         let schedule = BondModelSchedule {
-            maturity_years: 37.0 / 365.0,
+            maturity_years: 0.10136986301369863,
             horizon: date!(2024 - 02 - 07),
-            coupons: vec![(coupon, 20.0 / 360.0, date!(2024 - 01 - 21))],
+            coupons: vec![(coupon, 0.05555555555555555, date!(2024 - 01 - 21))],
             coupon_rates: vec![0.04],
             accrued: 0.0,
         };
@@ -345,9 +346,9 @@ mod tests {
             .build()
             .unwrap();
         let dfs = bond_cashflow_dfs_on_model_grid(&curve, as_of, &schedule, 12).unwrap();
-        let expected = [18.5 / 365.0, coupon, 37.0 / 365.0];
+        let expected = [0.050684931506849315, coupon, 0.10136986301369863];
         assert_eq!(dfs.iter().map(|knot| knot.0).collect::<Vec<_>>(), expected);
-        assert!((dfs[0].1 - curve.df(18.5 / 360.0).unwrap()).abs() < 1e-14);
+        assert!((dfs[0].1 - curve.df(0.05138888888888889).unwrap()).abs() < 1e-14);
         assert_eq!(
             dfs[1].1,
             curve
@@ -392,15 +393,15 @@ mod tests {
             .expect("bond");
         let as_of = date!(2023 - 12 - 15);
         let model = bond_model_schedule(&bond, as_of).expect("model schedule");
-        let expected = 305.0 / 366.0 + 182.0 / 365.0;
-        assert!(
-            (model.maturity_years - (bond.maturity - as_of).whole_days() as f64 / 365.0).abs()
-                < 1e-14
-        );
+        // 305 days at 366 then 182 at 365 on the coupon clock. The
+        // separate model clock uses 487 ACT/365F days throughout.
+        let expected = 1.3319634703196348;
+        assert!((model.maturity_years - 1.3342465753424657).abs() < 1e-14);
         assert_eq!(model.coupons.len(), 3);
-        assert!((model.coupons[0].0 - 122.0 / 365.0).abs() < 1e-14);
-        assert!((model.coupons[0].1 - 183.0 / 366.0).abs() < 1e-14);
-        assert!((model.accrued - 1000.0 * 0.05 * 61.0 / 366.0).abs() < 1e-12);
+        assert!((model.coupons[0].0 - 0.33424657534246577).abs() < 1e-14);
+        assert!((model.coupons[0].1 - 0.5).abs() < 1e-14);
+        // USD 50 annual coupon, 61 days elapsed in a 366-day coupon year.
+        assert!((model.accrued - 8.333333333333334).abs() < 1e-12);
         let periods = bond_coupon_periods(&bond).expect("coupon periods");
         assert!(
             act365l_year_fraction(&periods, as_of, date!(2025 - 04 - 16),).is_err(),
@@ -449,12 +450,8 @@ mod tests {
         }
         let delayed_model = bond_model_schedule(&delayed, as_of).expect("delayed model schedule");
         assert_eq!(delayed_model.horizon, date!(2025 - 06 - 05));
-        assert!(
-            (delayed_model.maturity_years
-                - (date!(2025 - 06 - 05) - as_of).whole_days() as f64 / 365.0)
-                .abs()
-                < 1e-14
-        );
+        // The delayed payment is 538 ACT/365F days after valuation.
+        assert!((delayed_model.maturity_years - 1.473972602739726).abs() < 1e-14);
         let curve = DiscountCurve::builder("MODEL-DATES")
             .base_date(as_of)
             .knots([(0.0, 1.0), (3.0, 0.88)])
@@ -559,10 +556,7 @@ mod tests {
             .build()
             .expect("bond");
         let model_360 = bond_model_schedule(&bond_360, as_of).expect("yf");
-        assert_eq!(
-            model_365.maturity_years,
-            (model_365.horizon - as_of).whole_days() as f64 / 365.0
-        );
+        assert_eq!(model_365.maturity_years, 5.002739726027397);
         assert_eq!(model_365.maturity_years, model_360.maturity_years);
         assert_eq!(model_365.coupons[0].0, model_360.coupons[0].0);
         assert_ne!(model_365.coupons[0].1, model_360.coupons[0].1);

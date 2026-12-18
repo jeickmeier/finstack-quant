@@ -54,7 +54,7 @@ fn sharp_discontinuity_matches_cutoff_ties_and_side_counts() {
 #[test]
 fn fuzzy_covariance_cancels_shared_noise_and_allows_constant_receipt_on_one_side() {
     let (x, mut d) = repeated();
-    for expected_jump in [0.5, 0.75] {
+    for (expected_jump, outcome_jump) in [(0.5, 2.), (0.75, 3.)] {
         let y: Vec<_> = x
             .iter()
             .zip(&d)
@@ -62,7 +62,7 @@ fn fuzzy_covariance_cancels_shared_noise_and_allows_constant_receipt_on_one_side
             .collect();
         let fit = rd(&x, &y, Some(&d), &spec(5.0, 5.0)).unwrap();
         close(fit.treatment_jump.unwrap(), expected_jump);
-        close(fit.outcome_jump, 4.0 * expected_jump);
+        close(fit.outcome_jump, outcome_jump);
         assert!(fit.treatment_std_error.unwrap() > 0.0);
         close(fit.estimate, 4.0);
         close(fit.bias_corrected, 4.0);

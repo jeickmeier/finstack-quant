@@ -226,7 +226,7 @@ fn test_mid_period_maturity_caps_interest_accrual() {
     // (balloon payment in the first period), so total_principal should
     // be close to the full balance.
     assert!(
-        tranche_mid.total_principal.amount() > balance * 0.90,
+        tranche_mid.total_principal.amount() > 9_000_000.0,
         "Mid-maturity deal should return most principal ({:.2}) from balloon",
         tranche_mid.total_principal.amount(),
     );
@@ -404,7 +404,7 @@ fn test_reinvestment_end_reconciles_pool_outstanding() {
         finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
             id: "CLO_REINVEST".into(),
             pool,
-            tranches: single_tranche(balance * 2.0),
+            tranches: single_tranche(20_000_000.0),
             closing_date: closing_date(),
             maturity: legal_maturity(),
             discount_curve_id: "USD_OIS".into(),
@@ -422,17 +422,8 @@ fn test_reinvestment_end_reconciles_pool_outstanding() {
     // Assert: Simulation should complete without panics or errors.
     // Total interest + principal should be positive (deal produced cashflows).
     let tranche = &results["SENIOR_A"];
-    let total_cf: f64 = tranche
-        .cashflows
-        .iter()
-        .map(|(_, m)| m.amount())
-        .sum::<f64>();
-
-    assert!(
-        total_cf > 0.0,
-        "Deal with reinvestment should generate positive cashflows"
-    );
-
+    assert!(tranche.total_interest.amount() > 0.0);
+    assert!(tranche.total_principal.amount() > 0.0);
     // Verify that cashflows span both the reinvestment and post-reinvestment periods.
     let has_during_reinvest = tranche.cashflows.iter().any(|(d, _)| *d <= reinvest_end);
     let has_after_reinvest = tranche.cashflows.iter().any(|(d, _)| *d > reinvest_end);
@@ -457,7 +448,7 @@ fn test_reinvestment_end_reconciles_pool_outstanding() {
     // Total principal paid should not exceed original tranche balance.
     // If pool_outstanding were double-counted (B1 bug), the waterfall could
     // see an inflated pool balance and over-pay principal.
-    let original_balance = balance * 2.0;
+    let original_balance = 20_000_000.0;
     assert!(
         tranche.total_principal.amount() <= original_balance + 1.0, // $1 tolerance
         "Total principal ({:.2}) should not exceed original tranche balance ({:.2})",
@@ -504,7 +495,7 @@ fn test_reinvestment_vs_no_reinvestment_produces_consistent_results() {
         finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
             id: "CLO_REINVEST".into(),
             pool: pool_reinvest,
-            tranches: single_tranche(balance * 2.0),
+            tranches: single_tranche(20_000_000.0),
             closing_date: closing_date(),
             maturity: legal_maturity(),
             discount_curve_id: "USD_OIS".into(),
@@ -529,7 +520,7 @@ fn test_reinvestment_vs_no_reinvestment_produces_consistent_results() {
         finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
             id: "CLO_NO_REINVEST".into(),
             pool: pool_no_reinvest,
-            tranches: single_tranche(balance * 2.0),
+            tranches: single_tranche(20_000_000.0),
             closing_date: closing_date(),
             maturity: legal_maturity(),
             discount_curve_id: "USD_OIS".into(),
@@ -579,32 +570,21 @@ fn test_reinvestment_vs_no_reinvestment_produces_consistent_results() {
         tranche_no_reinvest.final_balance.amount(),
     );
 
-    // Assert 4: Total cashflows (interest + principal) should be in the same
-    // ballpark -- wildly different totals would indicate a reconciliation bug.
-    // The reinvestment deal may have slightly more total cashflows (more
-    // interest from larger pool), but not orders of magnitude different.
-    let total_cf_reinvest: f64 = tranche_reinvest
-        .cashflows
-        .iter()
-        .map(|(_, m)| m.amount())
-        .sum();
-    let total_cf_no_reinvest: f64 = tranche_no_reinvest
-        .cashflows
-        .iter()
-        .map(|(_, m)| m.amount())
-        .sum();
-
-    let ratio = if total_cf_no_reinvest > 0.0 {
-        total_cf_reinvest / total_cf_no_reinvest
-    } else {
-        1.0
-    };
-
-    assert!(
-        (0.5..2.0).contains(&ratio),
-        "Total cashflow ratio should be reasonable: reinvest={:.2}, no_reinvest={:.2}, ratio={:.4}",
-        total_cf_reinvest,
-        total_cf_no_reinvest,
-        ratio,
+    // The first USD 20m coupon is common to both notes. Only the
+    // principal collections are recycled during the reinvestment window.
+    for note in [tranche_reinvest, tranche_no_reinvest] {
+        let first = note.interest_flows.first().expect("first coupon");
+        assert_eq!(first.0, time::macros::date!(2025 - 01 - 02));
+        assert!(
+            (first.1.amount() - 255_555.555_555_556).abs() < 0.01,
+            "coupon {first:?}"
+        );
+        assert!(note.total_principal.amount() > 0.0);
+        assert!(note.total_principal.amount() <= 20_000_000.01);
+    }
+    assert!(tranche_reinvest.principal_flows[0].0 > reinvest_end);
+    assert_eq!(
+        tranche_no_reinvest.principal_flows[0].0,
+        time::macros::date!(2025 - 01 - 02)
     );
 }

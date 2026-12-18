@@ -178,7 +178,7 @@ mod tests {
             let result = lvar_bangia(var, 10.0, 0.0).expect("zero cost");
             assert_eq!(result.lvar_ratio, Some(1.0));
         }
-        let result = lvar_bangia(-u, 1.0, 3.0 * u).expect("subnormal");
+        let result = lvar_bangia(-u, 1.0, f64::from_bits(3)).expect("subnormal");
         assert_eq!(result.lvar_ratio, Some(2.5));
         let result = lvar_bangia(-u, 2.0, u).expect("scaled spread");
         assert_eq!(result.spread_cost, u);

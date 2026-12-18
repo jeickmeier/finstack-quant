@@ -6,11 +6,11 @@
 
 use finstack_quant_core::Error;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::math::random::SobolRng;
 use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::capture::PathRequest;
-use finstack_quant_models::closed_form::{black76_price, bs_price};
+use serde::Deserialize;
+
 use finstack_quant_models::monte_carlo::payoff::asian::{Asian, AveragingMethod};
 use finstack_quant_models::monte_carlo::payoff::vanilla::European;
 use finstack_quant_models::monte_carlo::pricer::path_dependent::{
@@ -23,8 +23,7 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 
 const SEEDS: [u64; 5] = [0, 7, 13, 42, 0x1234_5678];
-const SCRAMBLE_SALT: u64 = 0x534F_424F_4C53_4352;
-const WEYL_INCREMENT: u64 = 0x9E37_79B9_7F4A_7C15;
+const DISCOUNT: f64 = 0.951229424500714;
 const RATE: f64 = 0.05;
 const DIVIDEND: f64 = 0.02;
 const VOLATILITY: f64 = 0.20;
@@ -91,6 +90,50 @@ const CAPTURE_CASE: Case = Case {
     bridge: true,
 };
 
+// Independent Python/NumPy panel. Joe-Kuo digital nets were multiplied
+// directly by binary point indices, then permuted with the documented
+// prefix hashes. NormalDist quantiles and a Cholesky factor of min(s,t)
+// in terminal-first order give Brownian levels, with no recursive bridge.
+// GBM levels use the closed-form marginal at each time. Replicate means
+// and their sample dispersion are tabulated offline for all 19 cases.
+#[derive(Deserialize)]
+struct Replicates {
+    seed: u64,
+    labels: [String; 16],
+}
+#[derive(Deserialize)]
+struct Price {
+    seed: u64,
+    id: String,
+    mean: f64,
+    sd: f64,
+}
+#[derive(Deserialize, serde::Serialize)]
+struct Capture {
+    seed: u64,
+    replicate: usize,
+    point: usize,
+    spot: [f64; 6],
+    payoff: f64,
+    pv: f64,
+}
+#[derive(Deserialize)]
+struct Panel {
+    replicates: [Replicates; 5],
+    prices: [Price; 19],
+    captures: Vec<Capture>,
+}
+
+fn panel() -> &'static Panel {
+    static REFERENCES: std::sync::OnceLock<Panel> = std::sync::OnceLock::new();
+    REFERENCES.get_or_init(|| {
+        let data: Panel =
+            serde_json::from_str(include_str!("../fixtures/sobol_bridge.json")).unwrap();
+        assert_eq!(data.captures.len(), 160);
+        data
+    })
+}
+
 fn bits(value: f64) -> String {
     assert!(value.is_finite());
     format!("{:016x}", value.to_bits())
@@ -130,12 +173,31 @@ fn money_record(value: Money) -> Value {
 
 fn grid(case: Case) -> TimeGrid {
     if case.irregular {
-        TimeGrid::from_times(
-            (0..=case.steps)
-                .map(|i| (i * i) as f64 / (case.steps * case.steps) as f64)
-                .collect(),
-        )
-        .expect("irregular frozen grid")
+        let times = match case.steps {
+            5 => vec![0.0, 0.04, 0.16, 0.36, 0.64, 1.0],
+            17 => vec![
+                0.0,
+                0.0034602076124567475,
+                0.01384083044982699,
+                0.031141868512110725,
+                0.05536332179930796,
+                0.08650519031141868,
+                0.1245674740484429,
+                0.1695501730103806,
+                0.22145328719723184,
+                0.28027681660899656,
+                0.3460207612456747,
+                0.4186851211072664,
+                0.4982698961937716,
+                0.5847750865051903,
+                0.6782006920415224,
+                0.7785467128027682,
+                0.8858131487889274,
+                1.0,
+            ],
+            steps => panic!("missing irregular grid with {steps} intervals"),
+        };
+        TimeGrid::from_times(times).expect("irregular frozen grid")
     } else {
         TimeGrid::uniform(1.0, case.steps).expect("uniform frozen grid")
     }
@@ -166,6 +228,12 @@ fn config(case: Case, seed: u64, capture: bool) -> PathDependentPricerConfig {
 
 fn replicate_record(points: usize, seed: u64) -> Value {
     let replicates = 16;
+    let labels = &panel()
+        .replicates
+        .iter()
+        .find(|row| row.seed == seed)
+        .unwrap()
+        .labels;
     json!({
         "total_dependent_points": points,
         "physical_paths": points,
@@ -173,13 +241,21 @@ fn replicate_record(points: usize, seed: u64) -> Value {
         "replicates": (0..replicates).map(|index| json!({
             "index": index,
             "points": points / replicates,
-            "scramble_seed_hex": format!("{:016x}", (seed ^ SCRAMBLE_SALT)
-                .wrapping_add((index as u64).wrapping_mul(WEYL_INCREMENT))),
+            "scramble_seed_hex": &labels[index],
         })).collect::<Vec<_>>(),
     })
 }
 
-fn run(case: Case, seed: u64, averaging: AveragingMethod, capture: bool) -> MonteCarloResult {
+fn run(
+    case: Case,
+    seed: u64,
+    averaging: AveragingMethod,
+    request: Option<PathRequest>,
+) -> MonteCarloResult {
+    let config = PathDependentPricerConfig {
+        capture: request,
+        ..config(case, seed, false)
+    };
     let process =
         GbmProcess::new(GbmParams::new(RATE, DIVIDEND, VOLATILITY).expect("valid frozen GBM"));
     let payoff = Asian::new(
@@ -190,14 +266,14 @@ fn run(case: Case, seed: u64, averaging: AveragingMethod, capture: bool) -> Mont
         (1..=case.steps).collect(),
     )
     .expect("post-step Asian fixing schedule");
-    PathDependentPricer::new(config(case, seed, capture))
+    PathDependentPricer::new(config)
         .price(
             &process,
             100.0,
             grid(case),
             &payoff,
             Currency::USD,
-            (-RATE).exp(),
+            DISCOUNT,
         )
         .expect("supported public Sobol pricing")
 }
@@ -240,7 +316,25 @@ fn check_result(result: &MonteCarloResult, case: Case, seed: u64, capture: bool)
 }
 
 fn observation(case: Case, seed: u64, averaging: AveragingMethod, capture: bool) -> Value {
-    let result = run(case, seed, averaging, capture);
+    let request = capture.then(|| PathRequest::all().with_payoffs());
+    let result = run(case, seed, averaging, request);
+    let expected = panel()
+        .prices
+        .iter()
+        .find(|row| row.seed == seed && row.id == case.id)
+        .expect("case and seed in pricing panel");
+    // Binary64 roundoff budget for the independent normal transform,
+    // matrix factorization and incremental versus direct GBM evolution.
+    assert!(
+        (result.estimate.mean.amount() - expected.mean).abs() < 1e-12,
+        "{} seed {seed}, mean {}, reference {}",
+        case.id,
+        result.estimate.mean.amount(),
+        expected.mean
+    );
+    assert!(
+        matches!(result.estimate.sampling,Sampling::Sobol{replicate_std_dev,..} if (replicate_std_dev-expected.sd).abs()<1e-12)
+    );
     check_result(&result, case, seed, capture);
     result_record(case, seed, averaging, capture, &result)
 }
@@ -272,7 +366,7 @@ fn result_record(
             "fixing_steps": (1..=case.steps).collect::<Vec<_>>(),
             "fixing_multipliers_bits": vec![bits(1.0); case.steps],
             "history": { "count": 0, "sum_bits": bits(0.0), "log_sum_bits": bits(0.0) } },
-        "discount_bits": bits((-RATE).exp()),
+        "discount_bits": bits(DISCOUNT),
         "qmc_counts": replicate_record(case.points, seed),
         "result": encode_float_numbers(serde_json::to_value(result).expect("serialize full result")),
         "money_exact": { "mean": money_record(result.estimate.mean) },
@@ -284,167 +378,52 @@ fn result_record(
     record
 }
 
-// Recompute bridge topology recursively, without using BrownianBridge or a
-// candidate prepared coefficient table. Use the checked bridge arithmetic profile.
-fn direct_bridge(z: &[f64], times: &[f64]) -> Vec<f64> {
-    fn fill(left: usize, right: usize, z: &[f64], times: &[f64], w: &mut [f64], next: &mut usize) {
-        if right - left <= 1 {
-            return;
-        }
-        let mid = (left + right) / 2;
-        let a = times[mid] - times[left];
-        let b = times[right] - times[mid];
-        let span = times[right] - times[left];
-        let mean = (b / span) * w[left] + (a / span) * w[right];
-        let sd = a.min(b).sqrt() * (a.max(b) / span).sqrt();
-        w[mid] = sd.mul_add(z[*next], mean);
-        *next += 1;
-        fill(left, mid, z, times, w, next);
-        fill(mid, right, z, times, w, next);
-    }
-    let mut w = vec![0.0; z.len() + 1];
-    w[z.len()] = z[0] * times[z.len()].sqrt();
-    let mut next = 1;
-    fill(0, z.len(), z, times, &mut w, &mut next);
-    assert_eq!(next, z.len());
-    w
-}
-
-// Recursively split a standardized endpoint by conditioning on the next Sobol
-// coordinate. Match the target's compensated two-term rounding for the bit
-// comparison, independently of the pricer's prepared schedule and storage.
-fn direct_increments(
-    times: &[f64],
-    parent: f64,
-    innovations: &mut impl Iterator<Item = f64>,
-    increments: &mut Vec<f64>,
-) {
-    if times.len() == 2 {
-        increments.push(parent);
-        return;
-    }
-    let mid = (times.len() - 1) / 2;
-    let end = times[times.len() - 1];
-    let span = (end - times[0]).sqrt();
-    let left = (times[mid] - times[0]).sqrt() / span;
-    let right = (end - times[mid]).sqrt() / span;
-    let z = innovations.next().expect("one innovation per split");
-    let combine = |a: f64, b: f64| {
-        let product = a * parent;
-        b.mul_add(z, product) + a.mul_add(parent, -product)
-    };
-    direct_increments(
-        &times[..=mid],
-        combine(left, right),
-        innovations,
-        increments,
-    );
-    direct_increments(
-        &times[mid..],
-        combine(right, -left),
-        innovations,
-        increments,
-    );
-}
-
 fn check_captured_reference(result: &MonteCarloResult, case: Case, seed: u64) -> Value {
-    let paths = result
-        .capture
-        .as_ref()
-        .unwrap()
-        .paths
-        .as_ref()
-        .expect("explicit all-capture diagnostic");
+    let paths = result.capture.as_ref().unwrap().paths.as_ref().unwrap();
     assert_eq!(paths.num_paths_total, case.points);
     assert_eq!(paths.paths.len(), case.points);
-    let time_grid = grid(case);
-    let replicates = 16;
-    let mut path_id = 0;
-    let mut records = Vec::with_capacity(case.points);
-    for replicate in 0..replicates {
-        let scramble_seed =
-            (seed ^ SCRAMBLE_SALT).wrapping_add((replicate as u64).wrapping_mul(WEYL_INCREMENT));
-        let mut rng =
-            SobolRng::new(case.steps, Some(scramble_seed)).expect("supported reference dimension");
-        let points = case.points / replicates;
-        for point_index in 0..points {
-            let mut z = vec![0.0; case.steps];
-            rng.fill_std_normals(&mut z).expect("valid Sobol request");
-            let w = direct_bridge(&z, time_grid.times());
-            let mut innovations = z[1..].iter().copied();
-            let mut increments = Vec::with_capacity(case.steps);
-            direct_increments(time_grid.times(), z[0], &mut innovations, &mut increments);
-            assert!(innovations.next().is_none());
-            assert_eq!(increments.len(), case.steps);
-            // W(t+dt) = W(t) + sqrt(dt) * Z. Independent level-space
-            // conditioning rounds each endpoint before the increment is formed.
-            for (step, &increment) in increments.iter().enumerate() {
-                let delta = time_grid.dt(step).sqrt() * increment;
-                let scale = w[step].abs() + w[step + 1].abs() + delta.abs();
-                let residual = w[step + 1] - w[step] - delta;
-                assert!(
-                    residual.abs() <= 8.0 * f64::EPSILON * scale.max(1.0),
-                    "path {path_id}, interval {step}, level residual {residual}"
-                );
-            }
-            let path = &paths.paths[path_id];
-            assert_eq!(path.path_id, path_id);
-            assert_eq!(path.times.len(), case.steps + 1);
-            let mut spot = 100.0;
-            let mut sum = 0.0;
-            let mut compensation = 0.0;
-            assert_eq!(path.replicate, Some(replicate));
-            assert_eq!(path.point_index, Some(point_index));
-            assert_eq!(path.states.len(), path.times.len());
-            for (step, time) in path.times.iter().enumerate() {
-                let expected_time = time_grid.time(step);
-                if step > 0 {
-                    let dt = time_grid.dt(step - 1);
-                    let drift = (RATE - DIVIDEND) * dt - 0.5 * VOLATILITY * VOLATILITY * dt;
-                    spot *= (drift + VOLATILITY * dt.sqrt() * increments[step - 1]).exp();
-                    let y = spot - compensation;
-                    let updated = sum + y;
-                    compensation = (updated - sum) - y;
-                    sum = updated;
-                }
-                assert_eq!(time.to_bits(), expected_time.to_bits());
-                assert_eq!(
-                    path.states[step].to_bits(),
-                    spot.to_bits(),
-                    "path {path_id}, step {step}"
-                );
-                if step < case.steps {
-                    assert!(path.payoffs[step].is_none());
-                } else {
-                    let average = sum / step as f64;
-                    let payoff = Money::new((average - 100.0).max(0.0), Currency::USD)
-                        .expect("finite independent payoff")
-                        .amount();
-                    assert_eq!(path.payoffs[step].map(f64::to_bits), Some(payoff.to_bits()));
-                    assert_eq!(path.pv.to_bits(), (payoff * (-RATE).exp()).to_bits());
-                }
-            }
-            records.push(json!({ "path_id": path_id, "replicate": replicate, "point_in_replicate": point_index,
-                "normal_bits": float_bits(&z), "direct_bridge_bits": float_bits(&w),
-                "normalized_increment_bits": float_bits(&increments) }));
-            path_id += 1;
-        }
-    }
-    assert_eq!(path_id, case.points);
-    let means = paths
-        .paths
-        .chunks_exact(case.points / replicates)
-        .map(|block| block.iter().map(|p| p.pv).sum::<f64>() / block.len() as f64)
-        .collect::<Vec<_>>();
-    let mean = means.iter().sum::<f64>() / replicates as f64;
-    let sd =
-        (means.iter().map(|y| (y - mean).powi(2)).sum::<f64>() / (replicates - 1) as f64).sqrt();
-    assert!((result.estimate.mean.amount() - mean).abs() < 1e-12);
-    assert!(
-        matches!(result.estimate.sampling, Sampling::Sobol {replicate_std_dev,..} if (sd-replicate_std_dev).abs() < 1e-12)
+    let reference: Vec<_> = panel()
+        .captures
+        .iter()
+        .filter(|row| row.seed == seed)
+        .collect();
+    assert_eq!(reference.len(), case.points);
+
+    // Check exact delivery parity separately from the independently
+    // evaluated Cholesky panel. Sampling the whole population must retain
+    // every state, payment, event and PV bit from all-path capture.
+    let sampled = run(
+        case,
+        seed,
+        AveragingMethod::Arithmetic,
+        Some(PathRequest::sample(32, 7).with_payoffs()),
     );
-    json!({ "kind": "recursive_standardized_bridge_with_independent_level_witness_and_scalar_exact_gbm",
-        "complete_path_state_payoff_cashflow_bits_equal": true, "paths": records })
+    let selected = sampled.capture.as_ref().unwrap().paths.as_ref().unwrap();
+    assert_eq!(selected.paths.len(), case.points);
+    assert_eq!(
+        encode_float_numbers(serde_json::to_value(&paths.paths).unwrap()),
+        encode_float_numbers(serde_json::to_value(&selected.paths).unwrap())
+    );
+
+    let time_grid = grid(case);
+    for (id, (path, row)) in paths.paths.iter().zip(&reference).enumerate() {
+        assert_eq!(path.path_id, id);
+        assert_eq!(path.replicate, Some(row.replicate));
+        assert_eq!(path.point_index, Some(row.point));
+        assert_eq!(path.times, time_grid.times());
+        assert_eq!(path.states.len(), row.spot.len());
+        for (&observed, expected) in path.states.iter().zip(row.spot) {
+            assert!(
+                (observed - expected).abs() < 1e-12,
+                "seed {seed}, path {id}, expected {expected}, got {observed}"
+            );
+        }
+        assert_eq!(path.payoffs.len(), 6);
+        assert_eq!(path.payoffs[..5], [None; 5]);
+        assert!((path.payoffs[5].expect("terminal payoff") - row.payoff).abs() < 1e-12);
+        assert!((path.pv - row.pv).abs() < 1e-12);
+    }
+    json!({"kind":"independent_cholesky_gbm","exact_capture_delivery_parity":true,"paths":reference})
 }
 
 fn price_records() -> Vec<Value> {
@@ -467,41 +446,19 @@ fn capture_records() -> Vec<Value> {
         .collect()
 }
 
-/// Exact discrete geometric-average Asian call on the given fixing times:
-/// `ln G` is normal with mean `ln S + (r - q - σ²/2)·mean(tᵢ)` and variance
-/// `σ²·ΣᵢΣⱼ min(tᵢ, tⱼ)/N²`, priced as Black-76 on `E[G]` to a 1y expiry.
-fn exact_geometric_asian_call(times: &[f64]) -> f64 {
-    let n = times.len() as f64;
-    let drift = RATE - DIVIDEND - 0.5 * VOLATILITY * VOLATILITY;
-    let mu = 100.0_f64.ln() + times.iter().map(|t| drift * t).sum::<f64>() / n;
-    let min_sum: f64 = times
-        .iter()
-        .flat_map(|a| times.iter().map(move |b| a.min(*b)))
-        .sum();
-    let var = VOLATILITY * VOLATILITY * min_sum / (n * n);
-    (-RATE).exp()
-        * black76_price(
-            (mu + 0.5 * var).exp(),
-            100.0,
-            var.sqrt(),
-            1.0,
-            OptionType::Call,
-        )
-        .expect("exact geometric Asian reference")
-}
-
 fn geometric_accuracy_records() -> Vec<Value> {
     let case = Case {
         id: "geometric_irregular17_points16384_accuracy",
         points: 16_384,
         ..TIMING_CASES[4]
     };
-    let time_grid = grid(case);
-    let reference = exact_geometric_asian_call(&time_grid.times()[1..]);
+    // QuantLib 1.43 Black formula on the joint Gaussian log-average
+    // over the seventeen fixed dates above, discounted one year at 5%.
+    let reference = 3.661639430177829;
     SEEDS
         .into_iter()
         .map(|seed| {
-            let result = run(case, seed, AveragingMethod::Geometric, false);
+            let result = run(case, seed, AveragingMethod::Geometric, None);
             check_result(&result, case, seed, false);
             let error = (result.estimate.mean.amount() - reference).abs();
             // Absolute price tolerance for this fixed-seed numerical panel.
@@ -538,20 +495,12 @@ fn european_accuracy_record() -> Value {
             grid(case),
             &payoff,
             Currency::USD,
-            (-RATE).exp(),
+            DISCOUNT,
         )
         .expect("existing European QMC control");
     check_result(&result, case, 42, false);
-    let reference = bs_price(&finstack_quant_models::types::OptionMarketParams {
-        spot: 100.0,
-        strike: 100.0,
-        rate: RATE,
-        dividend_yield: 0.0,
-        volatility: VOLATILITY,
-        time_to_expiry: 1.0,
-        option_type: OptionType::Call,
-    })
-    .expect("Black-Scholes reference");
+    // QuantLib 1.43, spot and strike 100, rate 5%, sigma 20%, no dividends.
+    let reference = 10.450583572185565;
     let error = (result.estimate.mean.amount() - reference).abs();
     assert!(error < 0.025);
     let time_grid = grid(case);
@@ -568,7 +517,7 @@ fn european_accuracy_record() -> Value {
             "dividend_bits": bits(0.0), "volatility_bits": bits(VOLATILITY), "drift_schedule": null },
         "payoff": { "type": "european", "option_type": "call", "strike_bits": bits(100.0),
             "quantity_bits": bits(1.0), "maturity_step": case.steps },
-        "discount_bits": bits((-RATE).exp()),
+        "discount_bits": bits(DISCOUNT),
         "reference_kind": "existing_black_scholes_qmc_gate", "reference_bits": bits(reference),
         "absolute_error_bits": bits(error), "bound_bits": bits(0.025), "qmc_counts": replicate_record(case.points, 42),
         "result": encode_float_numbers(serde_json::to_value(&result).expect("serialize European result")),
@@ -612,7 +561,7 @@ fn error_records() -> Vec<Value> {
                 grid(case),
                 &payoff,
                 Currency::USD,
-                (-RATE).exp(),
+                DISCOUNT,
             )
             .expect_err("unsupported execution must fail before simulation");
         assert!(matches!(&error, Error::Validation(_)));

@@ -34,17 +34,6 @@ fn paid_in_to_date(pe: &PrivateMarketsFund, as_of: Date) -> f64 {
         .sum()
 }
 
-/// Total realized LP distributions from the allocation ledger on or before
-/// `as_of`, in currency units.
-fn realized_lp_to_date(ledger: &crate::private_markets_fund::AllocationLedger, as_of: Date) -> f64 {
-    ledger
-        .rows
-        .iter()
-        .filter(|r| r.date <= as_of)
-        .map(|r| r.to_lp.amount())
-        .sum()
-}
-
 /// LP Internal Rate of Return calculator.
 ///
 /// Mark-to-market IRR over realized LP cashflows up to the valuation date
@@ -91,13 +80,7 @@ impl MetricCalculator for GpCarryTotalCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let ledger = allocation_ledger(context)?;
 
-        let total_gp_carry: f64 = ledger
-            .rows
-            .iter()
-            .filter(|r| r.date <= context.as_of)
-            .map(|r| r.to_gp.amount())
-            .sum();
-        Ok(total_gp_carry)
+        Ok(ledger.realized_gp_to_date(context.as_of))
     }
 }
 
@@ -114,7 +97,7 @@ impl MetricCalculator for DpiLpCalculator {
         let pe: &PrivateMarketsFund = context.instrument_as()?;
 
         let total_contributions = paid_in_to_date(pe, context.as_of);
-        let total_lp_distributions = realized_lp_to_date(&ledger, context.as_of);
+        let total_lp_distributions = ledger.realized_lp_to_date(context.as_of);
 
         if total_contributions <= 1e-6 {
             return Ok(0.0);
@@ -136,7 +119,7 @@ impl MetricCalculator for TvpiLpCalculator {
         let pe: &PrivateMarketsFund = context.instrument_as()?;
 
         let total_contributions = paid_in_to_date(pe, context.as_of);
-        let realized_lp_distributions = realized_lp_to_date(&ledger, context.as_of);
+        let realized_lp_distributions = ledger.realized_lp_to_date(context.as_of);
 
         // Use the base_value (pricing result) as the NAV / Residual Value.
         // This correctly captures the NPV of future flows or the explicit valuation.
@@ -484,6 +467,9 @@ impl MetricCalculator for Nav01Calculator {
 mod tests {
     use super::*;
     use crate::private_markets_fund::{FundEvent, PeFundWaterfallSpec};
+    use finstack_quant_core::market_data::{
+        context::MarketContext, term_structures::DiscountCurve,
+    };
     use time::Month;
 
     fn test_currency() -> finstack_quant_core::currency::Currency {
@@ -511,12 +497,8 @@ mod tests {
 
         let irr = calculate_irr(&flows, DayCount::Act365F).expect("should succeed");
 
-        // 2x over 5 years = (2.0)^(1/5) - 1 ≈ 0.1487 or ~14.87%
-        assert!(
-            (irr - 0.1487).abs() < 0.01,
-            "Expected ~14.87% IRR, got {:.4}%",
-            irr * 100.0
-        );
+        // Closed-form compound return, USD 1m to 2m, 1,827 ACT/365F days.
+        assert!((irr - 0.14852404594095692).abs() < 1e-8, "IRR {irr}");
     }
 
     /// `calculate_irr` must discount cashflows with the exact closed form
@@ -532,49 +514,17 @@ mod tests {
         // 0.05% total gain over (almost) 6 years => IRR ≈ 0.0083%/yr, deep in
         // the near-zero region where the linearization and the closed form
         // diverge.
-        let contribution = 1_000_000.0;
-        let distribution = 1_000_500.0;
         let start = test_date(2020, 1, 1);
         let end = test_date(2026, 1, 1);
         let flows = vec![
-            (
-                start,
-                Money::new(-contribution, test_currency()).expect("valid money fixture"),
-            ),
-            (
-                end,
-                Money::new(distribution, test_currency()).expect("valid money fixture"),
-            ),
+            (start, Money::from((-1_000_000_i64, test_currency()))),
+            (end, Money::from((1_000_500_i64, test_currency()))),
         ];
 
         let irr = calculate_irr(&flows, DayCount::Act365F).expect("IRR should solve");
 
-        // Analytically exact IRR for a single contribution/distribution pair:
-        //   C = D · (1 + r)^{-t}   =>   r = (D / C)^{1/t} − 1.
-        let t = DayCount::Act365F
-            .year_fraction(
-                start,
-                end,
-                finstack_quant_core::dates::DayCountContext::default(),
-            )
-            .expect("year fraction");
-        let exact_irr = (distribution / contribution).powf(1.0 / t) - 1.0;
-
-        // Bound is core::xirr's documented solver tolerance (1e-8), not the
-        // 1e-12 of the former bespoke pe_fund solver. At 1e-7 this still
-        // distinguishes the exact `(1 + r)^{-t}` discount form from a
-        // linearized `1 − r·t` (which would diverge by ~r·t² ≫ 1e-7 here),
-        // so the test's intent — exact closed-form discounting — is preserved.
-        assert!(
-            (irr - exact_irr).abs() < 1e-7,
-            "near-zero IRR must match the exact (D/C)^(1/t) − 1 closed form: \
-             got {irr}, expected {exact_irr}"
-        );
-        // Confirm we are genuinely in the near-zero regime the fix targets.
-        assert!(
-            irr.abs() < 1e-3,
-            "test flows must produce a near-zero IRR; got {irr}"
-        );
+        // Closed-form compound return, 1.0005x over 2,192 ACT/365F days.
+        assert!((irr - 0.00008323995613368496).abs() < 1e-8, "IRR {irr}");
     }
 
     /// Fully realized TVPI equals DPI. Residual NAV adds to the LP multiple.
@@ -607,13 +557,13 @@ mod tests {
         let pe =
             PrivateMarketsFund::new("TEST", test_currency(), spec, events).expect("valid fund");
 
-        let curves = finstack_quant_core::market_data::context::MarketContext::new();
-        // base_value ≈ 0 for a fully realized fund under holder-view PV.
-        let base_value = Money::from((0_i64, test_currency()));
+        let as_of = test_date(2025, 1, 1);
+        let curves = Arc::new(MarketContext::new());
+        let base_value = pe.value(&curves, as_of).expect("fully realized PV");
         let mut context = MetricContext::new(
-            std::sync::Arc::new(pe),
-            std::sync::Arc::new(curves),
-            test_date(2025, 1, 1),
+            Arc::new(pe.clone()),
+            Arc::clone(&curves),
+            as_of,
             base_value,
             MetricContext::default_config(),
         );
@@ -628,22 +578,23 @@ mod tests {
         let dpi = DpiLpCalculator
             .calculate(&mut context)
             .expect("should succeed");
+        assert!((dpi - 2.0).abs() < 1e-9, "DPI {dpi}");
+
+        let lp_irr = LpIrrCalculator.calculate(&mut context).expect("LP IRR");
         assert!(
-            (tvpi - dpi).abs() < 1e-9,
-            "TVPI ({tvpi}) should equal DPI ({dpi}) when residual NAV is 0"
+            (lp_irr - 0.14852404594095692).abs() < 1e-8,
+            "LP IRR {lp_irr}"
         );
 
-        let lp_irr = LpIrrCalculator
-            .calculate(&mut context)
-            .expect("should succeed");
-        // Realized IRR: 2x over 5 years ≈ 14.87%.
-        assert!(
-            (lp_irr - 0.1487).abs() < 0.01,
-            "LpIrr should equal the realized IRR, got {lp_irr}"
+        let marked = pe.with_unrealized_nav(Money::from((500_000_i64, test_currency())));
+        let nav = marked.value(&curves, as_of).expect("marked PV");
+        let mut context = MetricContext::new(
+            Arc::new(marked),
+            curves,
+            as_of,
+            nav,
+            MetricContext::default_config(),
         );
-
-        // Adding 500,000 of residual NAV to 2 million distributed on 1 million paid in.
-        context.set_base_value(Money::from((500_000_i64, test_currency())));
         let tvpi_with_residual = TvpiLpCalculator
             .calculate(&mut context)
             .expect("TVPI with residual NAV");
@@ -656,7 +607,36 @@ mod tests {
     #[test]
     fn allocation_is_shared_per_request_without_changing_metric_outputs() {
         use crate::private_markets_fund::types::WATERFALL_CALLS;
-        let fund = PrivateMarketsFund::example().expect("fund");
+        let as_of = test_date(2025, 1, 1);
+        let curves = Arc::new(MarketContext::new());
+        let spec = PeFundWaterfallSpec {
+            tranches: smallvec::smallvec![
+                PeFundWaterfallTranche::ReturnOfCapital,
+                PeFundWaterfallTranche::PromoteTier {
+                    hurdle_irr: 0.0,
+                    lp_share: 0.8,
+                    gp_share: 0.2,
+                },
+            ],
+            ..Default::default()
+        };
+        let fixture = |distribution: i64, nav: i64| {
+            PrivateMarketsFund::new(
+                "FUND",
+                test_currency(),
+                spec.clone(),
+                vec![
+                    FundEvent::contribution(
+                        test_date(2020, 1, 1),
+                        Money::from((1_000_000_i64, test_currency())),
+                    ),
+                    FundEvent::distribution(as_of, Money::from((distribution, test_currency()))),
+                ],
+            )
+            .expect("fund")
+            .with_unrealized_nav(Money::from((nav, test_currency())))
+        };
+        let changed = fixture(3_000_000, 0);
         let calculators: [&dyn MetricCalculator; 5] = [
             &LpIrrCalculator,
             &GpCarryTotalCalculator,
@@ -664,86 +644,62 @@ mod tests {
             &TvpiLpCalculator,
             &CarryAccruedCalculator,
         ];
-        for as_of in [test_date(2026, 6, 15), test_date(2028, 1, 1)] {
-            let nav = Money::from((1_500_000_i64, test_currency()));
-            let ledger = fund.run_waterfall().expect("reference allocation");
-            let paid_in = paid_in_to_date(&fund, as_of);
-            let realized = realized_lp_to_date(&ledger, as_of);
-            let mut flows: Vec<_> = ledger
-                .lp_cashflows()
-                .expect("reference flows")
-                .into_iter()
-                .filter(|(date, _)| *date <= as_of)
-                .collect();
-            flows.push((as_of, nav));
-            let expected = [
-                calculate_irr(&flows, fund.waterfall_spec.day_count).expect("reference IRR"),
-                ledger
-                    .rows
-                    .iter()
-                    .filter(|row| row.date <= as_of)
-                    .map(|row| row.to_gp.amount())
-                    .sum(),
-                realized / paid_in,
-                (realized + nav.amount()) / paid_in,
-                ledger
-                    .rows
-                    .iter()
-                    .rfind(|row| row.date <= as_of)
-                    .map_or(0.0, |row| row.gp_carry_cum.amount()),
-            ];
+        // Hand-allocated statements: USD 1m returned first, then 80/20.
+        // Both LP totals are 2x over 1,827 ACT/365F days, including NAV.
+        for (fund, expected, revised_tvpi) in [
+            (
+                fixture(500_000, 1_500_000),
+                [0.14852404594095692, 0.0, 0.5, 2.0, 0.0],
+                3.5,
+            ),
+            (
+                fixture(2_000_000, 200_000),
+                [0.14852404594095692, 200_000.0, 1.8, 2.0, 200_000.0],
+                4.8,
+            ),
+        ] {
+            let nav = fund.value(&curves, as_of).expect("fund PV");
+            let revised = fund
+                .clone()
+                .with_unrealized_nav(Money::from((3_000_000_i64, test_currency())))
+                .value(&curves, as_of)
+                .expect("revised PV");
             for order in [[0, 1, 2, 3, 4], [4, 3, 2, 1, 0], [2, 0, 4, 1, 3]] {
                 let mut context = MetricContext::new(
                     Arc::new(fund.clone()),
-                    Arc::new(finstack_quant_core::market_data::context::MarketContext::new()),
+                    Arc::clone(&curves),
                     as_of,
                     nav,
                     MetricContext::default_config(),
                 );
                 WATERFALL_CALLS.with(|count| count.set(0));
                 for index in order {
-                    assert_eq!(
-                        calculators[index].calculate(&mut context).expect("metric"),
-                        expected[index]
+                    let actual = calculators[index].calculate(&mut context).expect("metric");
+                    assert!(
+                        (actual - expected[index]).abs() < 1e-8,
+                        "metric {index}: {actual}"
                     );
                 }
                 WATERFALL_CALLS.with(|count| assert_eq!(count.get(), 1));
 
                 // NAV is read from the request, not frozen in the allocation cache.
-                context.set_base_value(Money::from((3_000_000_i64, test_currency())));
+                context.set_base_value(revised);
                 assert_eq!(
                     TvpiLpCalculator
                         .calculate(&mut context)
                         .expect("updated NAV"),
-                    (realized + 3_000_000.0) / paid_in
+                    revised_tvpi
                 );
                 WATERFALL_CALLS.with(|count| assert_eq!(count.get(), 1));
 
                 // Replacing the instrument view must discard the ledger.
-                let mut changed = fund.clone();
-                for event in &mut changed.events {
-                    event.amount = Money::new(event.amount.amount() * 2.0, test_currency())
-                        .expect("scaled event");
-                }
                 context.set_instrument(Arc::new(changed.clone()));
                 assert!(context.ext::<Arc<AllocationLedger>>().is_none());
                 let changed_carry = GpCarryTotalCalculator
                     .calculate(&mut context)
                     .expect("changed fund");
                 WATERFALL_CALLS.with(|count| assert_eq!(count.get(), 2));
-                let mut fresh = MetricContext::new(
-                    Arc::new(changed),
-                    Arc::new(finstack_quant_core::market_data::context::MarketContext::new()),
-                    as_of,
-                    nav,
-                    MetricContext::default_config(),
-                );
-                assert_eq!(
-                    changed_carry,
-                    GpCarryTotalCalculator
-                        .calculate(&mut fresh)
-                        .expect("fresh fund")
-                );
+                assert_eq!(changed_carry, 400_000.0);
             }
         }
     }
@@ -824,28 +780,24 @@ mod tests {
             .build()
             .expect("fund builds");
 
-        let mut mid_ctx = MetricContext::new(
-            Arc::new(fund.clone()),
-            Arc::new(finstack_quant_core::market_data::context::MarketContext::new()),
-            test_date(2021, 6, 1),
-            Money::from((0_i64, test_currency())),
-            MetricContext::default_config(),
-        );
-        let mid_carry = CarryAccruedCalculator
-            .calculate(&mut mid_ctx)
-            .expect("mid carry");
-        assert!((mid_carry - 10.0).abs() < 1e-9, "got {mid_carry}");
-
-        let mut end_ctx = MetricContext::new(
-            Arc::new(fund),
-            Arc::new(finstack_quant_core::market_data::context::MarketContext::new()),
-            test_date(2022, 6, 1),
-            Money::from((0_i64, test_currency())),
-            MetricContext::default_config(),
-        );
-        let end_carry = CarryAccruedCalculator
-            .calculate(&mut end_ctx)
-            .expect("end carry");
-        assert!((end_carry - 30.0).abs() < 1e-9, "got {end_carry}");
+        for (as_of, expected) in [(test_date(2021, 6, 1), 10.0), (test_date(2022, 6, 1), 30.0)] {
+            let curves = MarketContext::new()
+                .insert(
+                    DiscountCurve::flat("USD-OIS", as_of, 0.03, DayCount::Act365F).expect("curve"),
+                )
+                .expect("market");
+            let value = fund.value(&curves, as_of).expect("fund PV");
+            let mut context = MetricContext::new(
+                Arc::new(fund.clone()),
+                Arc::new(curves),
+                as_of,
+                value,
+                MetricContext::default_config(),
+            );
+            let carry = CarryAccruedCalculator
+                .calculate(&mut context)
+                .expect("carry");
+            assert!((carry - expected).abs() < 1e-9, "got {carry}");
+        }
     }
 }

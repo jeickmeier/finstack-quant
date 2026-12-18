@@ -158,7 +158,8 @@ fn test_clo_warf_calculator_matches_weighted_average_factors() {
     let mut context = metric_context(instrument);
 
     let warf = CloWarfCalculator.calculate(&mut context).unwrap();
-    let expected = (5_000_000.0 * 1350.0 + 3_000_000.0 * 2720.0) / 8_000_000.0;
+    // Hand-weighted rating factors 1,350 (BB) and 2,720 (B), 5:3 by face.
+    let expected = 1_863.75;
 
     assert!(
         (warf - expected).abs() < 1e-10,
@@ -205,8 +206,9 @@ fn test_pool_report_warf_equals_the_clo_warf_metric() {
         .calculate(&mut metric_context(instrument))
         .unwrap();
 
-    assert_eq!(report.warf, Some(metric));
-    assert_eq!(metric, (500.0 * 1350.0 + 300.0 * 3650.0) / 800.0);
+    // Weights 500 BB and 300 unrated on the performing balance.
+    assert_eq!(report.warf, Some(2_212.5));
+    assert_eq!(metric, 2_212.5);
 }
 
 #[test]

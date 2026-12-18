@@ -299,9 +299,7 @@ def decompose_factors(
     ...     '{"base_currency":"USD","position_ids":["P"],"factor_ids":["F"],"data":[[2.0]]}'
     ... )
     >>> covariance = FactorCovarianceMatrix(["F"], [[0.04]])
-    >>> round(decompose_factors(matrix, covariance).total_risk, 6)
-    0.16
-    >>> round(decompose_factors(matrix, covariance, "volatility").total_risk, 6)
-    0.4
+    >>> assert abs(decompose_factors(matrix, covariance).total_risk - 0.16) < 1e-12
+    >>> assert abs(decompose_factors(matrix, covariance, "volatility").total_risk - 0.4) < 1e-12
     """
     ...

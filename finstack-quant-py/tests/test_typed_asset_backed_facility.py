@@ -153,12 +153,12 @@ def test_amortization_events_pull_the_revolving_end_forward() -> None:
 def test_borrowing_base_report_matches_the_registry_metric() -> None:
     facility = _facility()
     report = facility.borrowing_base()
-    base = float(report["borrowing_base"]["amount"])
-    assert base > 0.0
-    assert float(report["eligible_collateral"]["amount"]) >= base
-    assert _metric(facility, "abf_borrowing_base") == pytest.approx(base)
-    assert _metric(facility, "abf_advance_rate_utilization") == pytest.approx(60_000_000.0 / base)
-    assert _metric(facility, "abf_borrowing_base_cushion") == pytest.approx((base - 60_000_000.0) / base * 100.0)
+    # Eligible USD 100m with an 80% advance and USD 60m drawn.
+    assert float(report["eligible_collateral"]["amount"]) == 100_000_000
+    assert float(report["borrowing_base"]["amount"]) == 80_000_000
+    assert _metric(facility, "abf_borrowing_base") == 80_000_000
+    assert _metric(facility, "abf_advance_rate_utilization") == pytest.approx(0.75)
+    assert _metric(facility, "abf_borrowing_base_cushion") == pytest.approx(25.0)
 
 
 def test_projection_reconciles_with_the_lender_cashflows_and_the_price() -> None:
@@ -175,13 +175,31 @@ def test_projection_reconciles_with_the_lender_cashflows_and_the_price() -> None
         "lender_total",
         "residual",
     ]
-    lender = projection.lender_cashflows
-    assert frame["lender_total"].sum() == pytest.approx(sum(amount.amount for _, amount in lender))
-    assert frame["principal"].sum() == pytest.approx(60_000_000.0, rel=1e-9)
-    assert frame["commitment_fee"].sum() == pytest.approx(
-        sum(amount.amount for _, amount in projection.commitment_fees)
-    )
-    assert projection.commitment_fees[0][1].amount > 0.0
+    # Check every exported payment against the native cashflow records.
+    assert dict(zip(frame["date"], frame["lender_total"], strict=True)) == pytest.approx({
+        when.isoformat(): money.amount for when, money in projection.lender_cashflows
+    })
+    # ACT/360, USD 20m available at 50bp. Commitment expires in January 2026.
+    fees = [
+        25_277.777777777777,
+        25_277.777777777777,
+        25_555.555555555555,
+        25_555.555555555555,
+        25_000.0,
+        25_277.777777777777,
+        25_555.555555555555,
+        25_555.555555555555,
+    ]
+    assert [amount.amount for _, amount in projection.commitment_fees] == pytest.approx(fees)
+    assert list(frame["commitment_fee"]) == pytest.approx([*fees, *([0.0] * 8)])
+    assert list(frame["principal"][:8]) == [0.0] * 8
+    assert projection.facility.total_principal.amount == pytest.approx(60_000_000.0, rel=1e-9)
+    # The last row includes scheduled principal and the maturity balloon.
+    assert list(frame["principal"][8:-1]) == pytest.approx([
+        money.amount for _, money in projection.facility.principal_flows[:-2]
+    ])
+    assert frame["date"].iloc[-1] == "2028-01-18"
+    assert frame["principal"].iloc[-1] > 0
     assert projection.facility.tranche_id == "FACILITY"
     assert projection.residual.tranche_id == "RESIDUAL"
     assert projection.diagnostics.periods
@@ -204,7 +222,7 @@ def test_projection_frame_lender_total_comes_from_rust_lender_cashflows() -> Non
     doc = json.loads(_facility().project(_market(), CLOSE).to_json())
     # Perturb only facility.cashflows, the input Rust lender_cashflows sums.
     first_date, first_money = doc["facility"]["cashflows"][0]
-    first_money["amount"] = str(float(first_money["amount"]) + 1_000_000.0)
+    first_money["amount"] = "1910000"
     tampered = FacilityProjection.from_json(json.dumps(doc))
     frame = tampered.to_pandas()
     rust = {date.isoformat(): money.amount for date, money in tampered.lender_cashflows}

@@ -599,7 +599,7 @@ fn forward_preflight_requires_quotes() {
 fn vol_surface_requires_quotes_even_when_params_valid() {
     let base_date = base_date();
     let discount = usd_discount_curve(base_date);
-    let source_market = MarketContext::new()
+    let source_market = cal_utils::spx_market()
         .insert(discount)
         .expect("insert market curve");
 
@@ -614,8 +614,8 @@ fn vol_surface_requires_quotes_even_when_params_valid() {
             beta: 0.5,
             target_expiries: vec![1.0], // year fraction (validated by the surface target)
             target_strikes: vec![0.9, 1.0, 1.1],
-            spot_override: Some(100.0),
-            dividend_yield_override: Some(0.0),
+            spot_override: None,
+            dividend_yield_override: None,
             expiry_extrapolation:
                 finstack_quant_calibration::api::schema::FittedExpiryExtrapolation::Error,
         }),

@@ -563,7 +563,10 @@ fn forecast_overrides_replace_methods_and_parameters_along_the_parent_chain() {
         evaluate_scenario_set(&model, &set, None, None, None).expect("evaluation succeeds");
 
     let base = revenue_path(&results.scenarios["base"]);
-    assert!((base[3] - 100.0 * 1.05_f64.powi(3)).abs() < 1e-9);
+    assert_eq!(base.len(), 4);
+    for (actual, expected) in base.iter().zip([100.0, 105.0, 110.25, 115.7625]) {
+        assert!((actual - expected).abs() < 1e-9);
+    }
 
     let curve = &results.scenarios["curve"];
     let expected = [100.0, 110.0, 110.0, 99.0];
@@ -743,7 +746,7 @@ fn scenarios_evaluate_the_capital_structure() {
             assert!(cashflows.by_instrument.contains_key("BOND"));
             // The semi-annual coupon from 2025-01-01 pays on 1 July (Q3).
             let interest = result.get("interest", &q(3)).expect("interest");
-            assert!(interest > 240.0 && interest < 260.0, "{name}: {interest}");
+            assert_eq!(interest, 250.0);
         }
         assert_eq!(
             results.scenarios["downside"].get("revenue", &q(1)),
@@ -769,20 +772,24 @@ fn scenario_market_shocks_reprice_floating_debt_and_require_market_context() {
     use time::Month;
 
     let issue = Date::from_calendar_date(2024, Month::December, 15).expect("valid date");
-    let mut flt_bond = Bond::example().expect("example bond");
-    flt_bond.id = InstrumentId::new("FLT-FRN");
-    flt_bond.notional = Money::new(10_000_000.0, Currency::USD).expect("notional");
-    flt_bond.issue_date = issue;
-    flt_bond.maturity = Date::from_calendar_date(2027, Month::December, 15).expect("maturity");
-    flt_bond.discount_curve_id = CurveId::new("USD-OIS");
-    flt_bond.cashflow_spec = CashflowSpec::floating(
+    let coupon = CashflowSpec::floating(
         "USD-SOFR-3M",
         300.0,
         Tenor::quarterly(),
         DayCount::Act360,
         Some(0),
     )
-    .expect("floating spec");
+    .expect("floating coupon resetting at the accrual start");
+    let flt_bond = Bond::builder()
+        .id(InstrumentId::new("FLT-FRN"))
+        .notional(Money::new(10_000_000.0, Currency::USD).expect("notional"))
+        .issue_date(issue)
+        .maturity(Date::from_calendar_date(2027, Month::December, 15).expect("maturity"))
+        .cashflow_spec(coupon)
+        .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
+        .discount_curve_id(CurveId::new("USD-OIS"))
+        .build()
+        .expect("floating rate note");
 
     let mut b = ModelBuilder::new("rate_scenarios");
     b.periods("2025Q1..Q4", None).expect("periods");
@@ -819,7 +826,7 @@ fn scenario_market_shocks_reprice_floating_debt_and_require_market_context() {
         .day_count(DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .knots([(0.0, 1.0), (5.0, (-0.04_f64 * 5.0).exp())])
+        .knots([(0.0, 1.0), (5.0, 0.8187307530779818)])
         .build()
         .expect("ois");
     let sofr = ForwardCurve::flat("USD-SOFR-3M", issue, 0.04, DayCount::Act360).expect("sofr");
@@ -842,9 +849,14 @@ fn scenario_market_shocks_reprice_floating_debt_and_require_market_context() {
     let stressed_q2 = results.scenarios["higher_for_longer"]
         .get("interest", &q(2))
         .unwrap();
+    // Decimal worksheet within one cent. The March 17 fixing settles
+    // March 19 and rolls to June 20 after Juneteenth. Convert 4% and
+    // 6.5% continuous zeros to simple rates over this 93-day deposit.
+    // USD 10m earns those rates plus 300bp for 92 ACT/360 days.
+    assert!((base_q2 - 179418.86092326137).abs() < 0.01, "{base_q2}");
     assert!(
-        stressed_q2 > base_q2,
-        "expected +250bp SOFR shock to raise Q2 interest: {stressed_q2} vs {base_q2}"
+        (stressed_q2 - 244180.25797800582).abs() < 0.01,
+        "{stressed_q2}"
     );
 }
 

@@ -290,7 +290,18 @@ mod tests {
         use finstack_quant_core::market_data::scalars::MarketScalar;
         let market =
             fx_market().insert_price("SPX", MarketScalar::unitless(100.0).expect("scalar"));
-        let book = portfolio(vec![equity_position("EUR", Currency::EUR, 1.0)]);
+        let spx = Equity::new("SPX", "SPX", Currency::USD).with_spot_id("SPX");
+        let book = portfolio(vec![
+            Position::new(
+                "SPX",
+                DUMMY_ENTITY_ID,
+                "SPX",
+                Arc::new(spx),
+                1.0,
+                PositionUnit::Units,
+            )
+            .unwrap(),
+        ]);
         let factors = vec![FactorDefinition {
             id: FactorId::new("SPX"),
             factor_type: FactorType::Equity,
@@ -308,7 +319,14 @@ mod tests {
             "{message}"
         );
 
-        assert!(compute_pnl_profiles(&book, &factors, &market, as_of(), None, Some(101)).is_ok());
+        let full = compute_pnl_profiles(&book, &factors, &market, as_of(), None, Some(101))
+            .expect("valid ±50% grid");
+        let profile = &full[0];
+        assert_eq!(profile.position_pnls.len(), 101);
+        for (i, shift, pnl) in [(0, -50., -50.), (50, 0., 0.), (100, 50., 50.)] {
+            assert_eq!(profile.shifts[i], shift);
+            assert!((profile.position_pnls[i][0] - pnl).abs() < 1e-12);
+        }
     }
 
     #[test]
@@ -329,16 +347,19 @@ mod tests {
             .expect("sensitivities");
         assert_eq!(first.position_ids(), ["USD", "EUR"]);
         assert_eq!(first.delta(0, 0).expect("in range"), 0.0);
-        assert!(first.delta(1, 0).expect("in range").abs() > 1.0);
-        assert_eq!(
-            first.delta(1, 0).expect("in range"),
-            second.delta(0, 0).expect("in range")
-        );
+        // EUR 100 translated at 1.10 changes USD 1.10 per percent.
+        assert!((first.delta(1, 0).unwrap() - 1.1).abs() < 1e-12);
+        assert!((second.delta(0, 0).unwrap() - 1.1).abs() < 1e-12);
+        assert_eq!(second.delta(1, 0).unwrap(), 0.0);
         let profiles = compute_pnl_profiles(&forward, &factors, &market, as_of(), None, Some(3))
             .expect("profiles");
         assert_eq!(profiles[0].base_currency, Currency::USD);
         assert_eq!(profiles[0].position_ids, vec!["USD", "EUR"]);
-        assert_eq!(profiles[0].shifts.len(), 3);
+        assert_eq!(profiles[0].shifts, [-1., 0., 1.]);
+        for (row, eur) in profiles[0].position_pnls.iter().zip([-1.1, 0., 1.1]) {
+            assert_eq!(row[0], 0.0);
+            assert!((row[1] - eur).abs() < 1e-12);
+        }
     }
 
     #[test]
@@ -365,12 +386,11 @@ mod tests {
             .expect("model sensitivities");
         let free = compute_factor_sensitivities(&book, &[factor], &market, as_of(), None)
             .expect("free sensitivities");
-        assert_eq!(free, from_model);
-        // Weights are the position scale factors: EUR-C is -5/3 of EUR-A.
-        let a = free.delta(0, 0).expect("in range");
-        let c = free.delta(2, 0).expect("in range");
-        assert!(a.abs() > 1.0);
-        assert!((c / a + 5.0 / 3.0).abs() < 1e-12);
+        for matrix in [free, from_model] {
+            assert!((matrix.delta(0, 0).unwrap() - 3.3).abs() < 1e-12);
+            assert_eq!(matrix.delta(1, 0).unwrap(), 0.);
+            assert!((matrix.delta(2, 0).unwrap() + 5.5).abs() < 1e-12);
+        }
     }
 
     #[test]

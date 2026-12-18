@@ -79,21 +79,22 @@ fn build_realistic_forward_curve(base_date: Date) -> ForwardCurve {
 }
 
 fn build_realistic_discount_curve(base_date: Date) -> DiscountCurve {
-    DiscountCurve::builder("USD_OIS")
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (0.25, (-0.0525_f64 * 0.25).exp()),
-            (1.0, (-0.0540_f64 * 1.0).exp()),
-            (2.0, (-0.0520_f64 * 2.0).exp()),
-            (5.0, (-0.0480_f64 * 5.0).exp()),
-            (10.0, (-0.0450_f64 * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::from_zero_rates(
+        "USD_OIS",
+        base_date,
+        &[
+            (0.25, 0.0525),
+            (1.0, 0.0540),
+            (2.0, 0.0520),
+            (5.0, 0.0480),
+            (10.0, 0.0450),
+        ],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap()
 }
 
 fn build_realistic_vol_surface(_base_date: Date) -> VolSurface {

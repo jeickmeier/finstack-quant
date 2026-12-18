@@ -1,7 +1,6 @@
 //! Clean and dirty price calculator tests.
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
@@ -55,9 +54,10 @@ fn test_clean_price_from_quoted() {
     let clean = *result.measures.get("clean_price").unwrap();
     assert!((clean - 78.0).abs() < 1e-10);
     assert!((result.measures["clean_price_pct"] - 97.5).abs() < 1e-10);
-    let dirty = clean + result.measures["accrued"];
-    assert!((result.measures["dirty_price"] - dirty).abs() < 1e-10);
-    assert!((result.measures["dirty_price_pct"] - dirty / 80.0 * 100.0).abs() < 1e-10);
+    // USD 80 at 5%, one day of 30/360 accrued by T+1.
+    assert!((result.measures["accrued"] - 0.011111111111111111).abs() < 1e-10);
+    assert!((result.measures["dirty_price"] - 78.0111111111111).abs() < 1e-10);
+    assert!((result.measures["dirty_price_pct"] - 97.51388888888889).abs() < 1e-10);
 }
 
 #[test]
@@ -82,9 +82,6 @@ fn model_price_metrics_are_settlement_anchored() {
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
             .unwrap();
-    let settlement_df = curve
-        .df_between_dates(as_of, date!(2025 - 01 - 02))
-        .unwrap();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
@@ -106,6 +103,10 @@ fn model_price_metrics_are_settlement_anchored() {
     let clean = result.measures["clean_price"];
     let dirty = result.measures["dirty_price"];
 
-    assert!((dirty - pv_as_of / settlement_df).abs() < 1e-10);
-    assert!((dirty - clean - accrued).abs() < 1e-10);
+    // USD 2.50 semiannual coupons, Federal Reserve payment rolls, flat
+    // continuous yield implied by the 5Y discount factor of 0.80.
+    assert!((pv_as_of - 102.13657378994392).abs() < 1e-10, "{pv_as_of}");
+    assert!((accrued - 0.01388888888888889).abs() < 1e-10, "{accrued}");
+    assert!((dirty - 102.14906283717205).abs() < 1e-10, "{dirty}");
+    assert!((clean - 102.13517394828317).abs() < 1e-10, "{clean}");
 }

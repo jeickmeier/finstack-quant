@@ -3,55 +3,59 @@ use crate::dates::calendar_by_id_strict;
 use crate::dates::{Date, DayCount};
 use crate::math::interp::{ExtrapolationPolicy, InterpStyle};
 
+// Independently rounded continuous discount factors at 0, 3m, 1y, 5y and 30y.
+// The 1e-12 allowance includes extrapolation from the one-year pillar.
+const POSITIVE: [(f64, f64); 5] = [
+    (0., 1.0),
+    (0.25, 0.9900498337491681),
+    (1., 0.9607894391523232),
+    (5., 0.8187307530779818),
+    (30., 0.3011942119122021),
+];
+
 #[test]
 fn flat_curve_uses_continuous_rate_at_all_maturities() {
     let base = Date::from_calendar_date(2025, time::Month::January, 2).expect("valid base date");
-    let curve = DiscountCurve::flat("USD-OIS", base, 0.04, DayCount::Act365F).expect("flat curve");
-    for t in [0.0_f64, 0.25, 1.0, 5.0, 30.0] {
-        let expected = crate::math::Compounding::Continuous
-            .df_from_rate(0.04, t)
-            .expect("valid df");
-        assert!((curve.df(t).expect("df") - expected).abs() < 1e-12);
-    }
-}
-
-#[test]
-fn flat_curve_supports_zero_and_negative_continuous_rates() {
-    let base = Date::from_calendar_date(2025, time::Month::January, 2).expect("valid base date");
-
-    for rate in [0.0, -0.01] {
-        let curve = DiscountCurve::flat("EUR-OIS", base, rate, DayCount::Act365F)
-            .expect("flat discount curve");
-        for t in [0.0_f64, 0.25, 1.0, 5.0, 30.0] {
-            let expected = crate::math::Compounding::Continuous
-                .df_from_rate(rate, t)
-                .expect("valid df");
-            assert!((curve.df(t).expect("df") - expected).abs() < 1e-12);
+    for (rate, expected) in [
+        (0.04, POSITIVE),
+        (
+            0.,
+            [(0., 1.0), (0.25, 1.0), (1., 1.0), (5., 1.0), (30., 1.0)],
+        ),
+        (
+            -0.01,
+            [
+                (0., 1.0),
+                (0.25, 1.0025031276057952),
+                (1., 1.010050167084168),
+                (5., 1.0512710963760241),
+                (30., 1.3498588075760032),
+            ],
+        ),
+    ] {
+        let curve = DiscountCurve::flat("USD-OIS", base, rate, DayCount::Act365F).expect("flat");
+        for (t, df) in expected {
+            assert!((curve.df(t).expect("df") - df).abs() < 1e-12);
         }
-        assert!((curve.forward(2.0, 9.0).expect("flat forward") - rate).abs() < 1e-12);
+        assert!((curve.forward(2., 9.).expect("flat forward") - rate).abs() < 1e-12);
     }
 }
 
 #[test]
 fn flat_curve_matches_manually_built_continuous_curve() {
     let base = Date::from_calendar_date(2025, time::Month::January, 2).expect("valid base date");
-    let rate = 0.04;
-    let one_year_df = crate::math::Compounding::Continuous
-        .df_from_rate(rate, 1.0)
-        .expect("valid df");
-    let flat =
-        DiscountCurve::flat("USD-OIS", base, rate, DayCount::Act365F).expect("flat discount curve");
+    let flat = DiscountCurve::flat("USD-OIS", base, 0.04, DayCount::Act365F).expect("flat");
     let manual = DiscountCurve::builder("USD-OIS")
         .base_date(base)
         .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (1.0, one_year_df)])
+        .knots([(0.0, 1.0), (1.0, 0.9607894391523232)])
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Extend)
         .build()
-        .expect("manual continuous curve");
-
-    for t in [0.0_f64, 0.25, 1.0, 5.0, 30.0] {
-        assert!((flat.df(t).expect("df") - manual.df(t).expect("df")).abs() < 1e-12);
+        .expect("explicit pillar");
+    for (t, df) in POSITIVE {
+        assert!((flat.df(t).expect("df") - df).abs() < 1e-12);
+        assert!((manual.df(t).expect("df") - df).abs() < 1e-12);
     }
 }
 
@@ -111,11 +115,15 @@ fn bus252_curve_calendar_round_trips_and_survives_roll_and_bump() {
             },
         )
         .expect("bus/252 time");
-    assert_eq!(t, f64::from(business_days) / 252.0);
+    // Four complete business weeks from January 6 to February 3, 2025.
+    assert_eq!(business_days, 20);
+    assert_eq!(t, 0.07936507936507936);
     let df = curve
         .df_between_dates(base, pay)
         .expect("curve-owned calendar");
-    assert!((df - curve.df(t).expect("df")).abs() < 1e-15);
+    // Log-linear interpolation at 20 Brazilian business days.
+    assert!((df - 0.9916729181365639).abs() < 1e-15);
+    assert!((curve.df(t).expect("df") - 0.9916729181365639).abs() < 1e-15);
 
     let json = serde_json::to_value(&curve).expect("serialize");
     assert_eq!(json["calendar_id"], "brbd");

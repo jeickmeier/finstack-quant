@@ -26,7 +26,16 @@ def test_rate_between_rejects_invalid_accrual(accrual: float) -> None:
         _curve().rate_between(0.0, 0.25, accrual)
 
 
-@pytest.mark.parametrize(("start", "end"), [(0.0, 1.0), (-1.0, -0.5), (2.0, 2.25)])
-def test_rate_between_on_flat_curve_includes_pre_base_intervals(start: float, end: float) -> None:
-    tau = end - start
-    assert _curve().rate_between(start, end, tau) == pytest.approx(math.expm1(0.04 * tau) / tau, rel=1e-13)
+# Simple forwards from a 4% continuous flat curve. Binary64 rounding allowance.
+@pytest.mark.parametrize(
+    ("start", "end", "tau", "expected"),
+    [
+        (0.0, 1.0, 1.0, 0.040810774192388224),
+        (-1.0, -0.5, 0.5, 0.04040268005351162),
+        (2.0, 2.25, 0.25, 0.040200668336672234),
+    ],
+)
+def test_rate_between_on_flat_curve_includes_pre_base_intervals(
+    start: float, end: float, tau: float, expected: float
+) -> None:
+    assert _curve().rate_between(start, end, tau) == pytest.approx(expected, rel=1e-13)

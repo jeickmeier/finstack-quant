@@ -319,21 +319,19 @@ impl RegulatorySchedule {
 ///
 /// # Example
 ///
-/// ```no_run
-/// use finstack_quant_margin::Marginable;
-/// use finstack_quant_margin::calculators::ImCalculator;
-/// use finstack_quant_margin::calculators::im::schedule::{BCBS_IOSCO_SCHEDULE_ID, ScheduleImCalculator};
-/// use finstack_quant_core::dates::Date;
-/// use finstack_quant_core::market_data::context::MarketContext;
-/// use time::macros::date;
-///
+/// ```
+/// use finstack_quant_core::{currency::Currency, money::Money};
 /// # fn main() -> finstack_quant_core::Result<()> {
+/// use finstack_quant_margin::calculators::im::schedule::{
+///     BCBS_IOSCO_SCHEDULE_ID, ScheduleAssetClass, ScheduleImCalculator,
+/// };
 /// let calc = ScheduleImCalculator::from_registry_id(BCBS_IOSCO_SCHEDULE_ID)?;
-/// # let swap: &dyn Marginable = todo!("provide a marginable instrument");
-/// # let context = MarketContext::new();
-/// # let as_of: Date = date!(2025-01-01);
-/// let im = calc.calculate(swap, &context, as_of)?;
-/// # let _ = im;
+/// let notional = Money::from((100_000_000_i64, Currency::USD));
+/// let im = calc.calculate_for_notional(
+///     notional, ScheduleAssetClass::InterestRate, 5.0, time::macros::date!(2025-01-02)
+/// )?;
+/// // BCBS-IOSCO gross 5Y interest-rate schedule, 4%.
+/// assert_eq!(im.amount, Money::from((4_000_000_i64, Currency::USD)));
 /// # Ok(())
 /// # }
 /// ```
@@ -696,43 +694,13 @@ mod tests {
 
     #[test]
     fn trait_path_fails_closed_without_explicit_exposure_base() {
-        #[derive(Clone)]
-        struct AtMarketInstrument {
-            id: String,
-            value: Money,
-        }
-
-        impl Marginable for AtMarketInstrument {
-            fn id(&self) -> &str {
-                &self.id
-            }
-
-            fn margin_spec(&self) -> Option<&crate::types::OtcMarginSpec> {
-                None
-            }
-
-            fn netting_set_id(&self) -> Option<crate::types::NettingSetId> {
-                None
-            }
-
-            fn simm_sensitivities(
-                &self,
-                _market: &MarketContext,
-                _as_of: Date,
-            ) -> Result<crate::types::SimmSensitivities> {
-                Ok(crate::types::SimmSensitivities::new(self.value.currency()))
-            }
-
-            fn mtm_for_vm(&self, _market: &MarketContext, _as_of: Date) -> Result<Money> {
-                Ok(self.value)
-            }
-        }
-
         let calc = ScheduleImCalculator::from_registry_id(BCBS_IOSCO_SCHEDULE_ID)
             .expect("bcbs_standard calculator should load from embedded registry");
-        let instrument = AtMarketInstrument {
-            id: "ATM-SWAP".to_string(),
-            value: Money::from((0_i64, Currency::USD)),
+        let instrument = crate::calculators::im::inputs::TradeInputs {
+            id: "ATM-SWAP",
+            mtm: Money::zero(Currency::USD),
+            exposure: None,
+            sensitivities: crate::types::SimmSensitivities::new(Currency::USD),
         };
         let market = MarketContext::new();
         let as_of = Date::from_calendar_date(2024, time::Month::January, 1).expect("valid date");
@@ -789,7 +757,7 @@ mod tests {
             .expect("NGR computable");
 
         // Gross = 200M, 5Y IR rate = 4%, reduction = 0.4.
-        let expected = 200.0e6 * 0.04 * 0.4;
+        let expected = 3_200_000.0;
         assert!(
             (im.amount.amount() - expected).abs() < 1e-6,
             "fully-offset NGR gives 40% reduction, expected {expected}, got {}",
@@ -821,7 +789,7 @@ mod tests {
             .expect("NGR computable");
 
         // Σ MtM = 15M, Σ|MtM| = 15M → NGR = 1.0. Gross = 150M; reduction = 1.0.
-        let expected = 150.0e6 * 0.04 * 1.0;
+        let expected = 6_000_000.0;
         assert!(
             (im.amount.amount() - expected).abs() < 1e-6,
             "NGR = 1 reduces to gross formula, expected {expected}, got {}",
@@ -852,9 +820,7 @@ mod tests {
             .expect("valid netting-set IM fixture")
             .expect("NGR computable");
 
-        let ngr = 5.0 / 10.0; // 1/2
-        let reduction = 0.4 + 0.6 * ngr; // 0.7
-        let expected = 150.0e6 * 0.04 * reduction;
+        let expected = 4_200_000.0; // NGR 50%, schedule reduction factor 70%.
         assert!(
             (im.amount.amount() - expected).abs() < 1e-6,
             "partial NGR = 1/2 -> reduction 0.7, expected {expected}, got {}",
@@ -883,7 +849,7 @@ mod tests {
             .expect("valid netting-set IM fixture")
             .expect("NGR computable");
 
-        let expected = 150.0e6 * 0.04 * 0.4;
+        let expected = 2_400_000.0;
         assert!(
             (im.amount.amount() - expected).abs() < 1e-6,
             "all-negative book should use NGR=0 floor, expected {expected}, got {}",

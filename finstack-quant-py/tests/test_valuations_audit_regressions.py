@@ -67,10 +67,15 @@ def test_commodity_mc_details_survive_binding_and_scale_with_position() -> None:
     assert len(details["time_grid"]) == 253
     assert details["time_grid"][0] == 0
     assert details["sampling"]["type"] == "independent"
-    instrument["instrument"]["spec"]["quantity"] *= 10
+    # Independent NumPy terminal log-price convolution using Random123
+    # Philox4x32-10 path streams, Box-Muller and the exact integrated OU
+    # covariance (terminal log variance 0.04656111877908, DF 0.986402162279486).
+    assert float(base["value"]["amount"]) == pytest.approx(9106.132254747929, abs=1e-8)
+    assert details["standard_error"] == pytest.approx(285.85765772283474, abs=1e-9)
+    instrument["instrument"]["spec"]["quantity"] = 10_000
     scaled = price()
-    assert float(scaled["value"]["amount"]) == pytest.approx(10 * float(base["value"]["amount"]))
-    assert scaled["details"]["data"]["standard_error"] == pytest.approx(10 * details["standard_error"])
+    assert float(scaled["value"]["amount"]) == pytest.approx(91_061.3225474793, abs=1e-7)
+    assert scaled["details"]["data"]["standard_error"] == pytest.approx(2858.576577228348, abs=1e-8)
 
 
 def test_metric_missing_volatility_preserves_key_error() -> None:
@@ -96,38 +101,46 @@ def test_commodity_mc_rejects_black_surface_volatility_risk() -> None:
         )
 
 
-@pytest.mark.parametrize("strike", ["0.00001", "0.02", "0.03", "0.04"])
-def test_cms_replication_zero_volatility_matches_discounted_intrinsic(strike: str) -> None:
+# Independent Decimal Hagan-West discounting and log-linear projection
+# with QuantLib 1.43 US Settlement dates. The 10Y swap starting Jan 6,
+# 2026 pays semiannual fixed against quarterly float, par 0.03011477298258.
+@pytest.mark.parametrize(
+    ("strike", "expected_usd"),
+    [("0.00001", 72_458.56196685834), ("0.02", 24_345.040082615822), ("0.03", 276.24474282466645), ("0.04", 0.0)],
+)
+@pytest.mark.parametrize("model", ["black76", "static_replication"])
+def test_cms_replication_zero_volatility_matches_discounted_intrinsic(
+    model: str, strike: str, expected_usd: float
+) -> None:
     instrument = copy.deepcopy(_FIXTURES["cms"])
     instrument["instrument"]["spec"]["strike"] = strike
     market = copy.deepcopy(_FIXTURES["market"])
     surface = market["surfaces"][0]
     surface["vols_row_major"] = [0.0] * len(surface["vols_row_major"])
     loaded = MarketContext.from_json(json.dumps(market))
-    prices = [
-        price_instrument(instrument, loaded, "2025-01-02", model).price for model in ["black76", "static_replication"]
-    ]
-    assert prices[1] == pytest.approx(prices[0], abs=1e-7)
+    result = price_instrument(instrument, loaded, "2025-01-02", model)
+    assert result.price == pytest.approx(expected_usd, abs=1e-7)
 
 
 @pytest.mark.parametrize(
-    ("model", "as_of"),
+    ("model", "as_of", "expected_usd"),
     [
-        ("black76", "2025-06-15"),
-        ("monte_carlo_schwartz_smith", "2025-01-02"),
+        # USD 5 intrinsic per barrel on 1,000 barrels at expiry.
+        ("black76", "2025-06-15", 5_000.0),
+        # Same independent 2,000-path terminal convolution as the diagnostics test.
+        ("monte_carlo_schwartz_smith", "2025-01-02", 9106.132254747929),
     ],
 )
-def test_commodity_spot_money_currency_is_checked(model: str, as_of: str) -> None:
-    instrument = copy.deepcopy(_FIXTURES["commodity"])
-    instrument["instrument"]["spec"]["instrument_pricing_overrides"]["model_config"]["mc_paths"] = 64
+def test_commodity_spot_money_currency_is_checked(model: str, as_of: str, expected_usd: float) -> None:
+    instrument = _FIXTURES["commodity"]
     market = copy.deepcopy(_FIXTURES["market"])
 
     def price() -> float:
         return price_instrument(instrument, MarketContext.from_json(json.dumps(market)), as_of, model).price
 
-    numeric = price()
+    assert price() == pytest.approx(expected_usd, abs=1e-8)
     market["prices"]["WTI-SPOT"] = {"price": {"amount": "80", "currency": "USD"}}
-    assert price() == numeric
+    assert price() == pytest.approx(expected_usd, abs=1e-8)
     market["prices"]["WTI-SPOT"]["price"]["currency"] = "EUR"
     with pytest.raises(ValueError, match="Currency mismatch: expected USD, got EUR"):
         price()

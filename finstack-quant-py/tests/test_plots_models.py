@@ -24,7 +24,8 @@ def test_pca_preserves_unrenormalized_shares_and_signed_loading_axes() -> None:
     assert plots.pca_loadings(fit, ax=loadings) is loadings
     assert len(fig.axes) == 2
     FigureCanvasAgg(fig).draw()
-    assert sum(fit["explained_variance"]) < 1
+    # NumPy eigvalsh of the sample correlation matrix, normalized by the full trace of three.
+    np.testing.assert_allclose(scree.lines[0].get_ydata(), [0.6215968934035276, 0.3162467950399472], rtol=0, atol=1e-13)
     np.testing.assert_array_equal(scree.lines[0].get_xdata(), [1, 2])
     np.testing.assert_array_equal(scree.lines[0].get_ydata(), fit["explained_variance"])
     assert "%" in scree.yaxis.get_major_formatter()(0.5)
@@ -32,11 +33,11 @@ def test_pca_preserves_unrenormalized_shares_and_signed_loading_axes() -> None:
     assert loadings.images[0].get_clim() == (-1, 1)
     assert [t.get_text() for t in loadings.get_xticklabels()] == ["PC1", "PC2"]
     assert [t.get_text() for t in loadings.get_yticklabels()] == fit["names"]
-    fit["components"] = 3
+    invalid = {**fit, "components": 3}
     with pytest.raises(ValueError, match="variance share"):
-        plots.pca_scree(fit, ax=scree)
+        plots.pca_scree(invalid, ax=scree)
     with pytest.raises(ValueError, match="matrix"):
-        plots.pca_loadings(fit, ax=loadings)
+        plots.pca_loadings(invalid, ax=loadings)
 
 
 def test_filtered_state_is_higher_variance_and_smoothing_is_explicit() -> None:

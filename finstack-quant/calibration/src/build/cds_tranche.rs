@@ -248,6 +248,53 @@ mod tests {
         assert_eq!(tranche.maturity, maturity);
     }
 
+    #[test]
+    fn clean_tranche_upfront_uses_dated_outstanding_and_original_face() {
+        use finstack_quant_valuations_credit::cds_tranche::TrancheCreditEvent;
+        use time::macros::date;
+        let mut ids = FxHashMap::default();
+        ids.insert("discount".to_owned(), "USD-OIS".to_owned());
+        ids.insert("credit".to_owned(), "CDX.NA.IG".to_owned());
+        let ctx = BuildCtx::new(date!(2025 - 01 - 18), 100_000_000.0, ids);
+        let quote = CdsTrancheQuote {
+            fit_tolerance: 1e-3,
+            upfront_basis: crate::quotes::CdsUpfrontBasis::Clean,
+            settlement_date: date!(2025 - 01 - 23),
+            credit_events: vec![TrancheCreditEvent {
+                date: date!(2024 - 12 - 29),
+                exited_issuers: Vec::new(),
+                loss: 0.045,
+                recovered: 0.015,
+            }],
+            id: QuoteId::new("CDX-IG-3-7"),
+            index: "CDX.NA.IG".to_owned(),
+            series: 1,
+            index_version: 1,
+            attachment: 0.03,
+            detachment: 0.07,
+            maturity: date!(2029 - 06 - 20),
+            upfront_fraction: -0.025,
+            coupon_bp: 500.0,
+            convention: CdsConventionKey {
+                currency: Currency::USD,
+                doc_clause: CdsDocClause::IsdaNa,
+            },
+        };
+        let tranche = build_cds_tranche_instrument(
+            &quote,
+            &ctx,
+            &CdsTrancheBuildOverrides::for_regime(CdsDateRegime::Standard),
+        )
+        .expect("seasoned tranche");
+        // Hand ledger in USD. Dec 20–29 earns ten full days and Dec 30–Jan 18
+        // earns twenty days at 62.5% outstanding. The clean credit of 100,000
+        // on original face of 4m and 12,500 earned premium settle together.
+        let (date, amount) = tranche.upfront.expect("settlement cash");
+        assert_eq!(date, quote.settlement_date);
+        assert_eq!(amount.currency(), Currency::USD);
+        assert!((amount.amount() + 112_500.0).abs() < 1e-8);
+    }
+
     /// Regression test: verify upfront_fraction uses decimal fraction semantics.
     /// `-0.025` should produce an upfront payment of -2.5% of tranche notional.
     #[test]
@@ -424,6 +471,6 @@ mod tests {
         let (date, payment) = clean.upfront.expect("zero clean quote settles accrued");
         assert_eq!(date, clean_quote.settlement_date);
         // Dec 20 through Jan 2 inclusive, on four million original tranche notional.
-        assert!((payment.amount() + 4_000_000.0 * 0.05 * 14.0 / 360.0).abs() < 1e-8);
+        assert!((payment.amount() + 7_777.777_777_777_778).abs() < 1e-8);
     }
 }

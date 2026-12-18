@@ -2,8 +2,6 @@
 //!
 #![allow(clippy::unwrap_used)]
 
-use std::path::Path;
-
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_statements::builder::ModelBuilder;
 use finstack_quant_statements::evaluator::Evaluator;
@@ -150,27 +148,10 @@ fn build_and_check_model() -> finstack_quant_statements::checks::CheckReport {
 fn golden_three_statement_report() {
     let report = build_and_check_model();
     let actual_json = serde_json::to_string_pretty(&report).unwrap();
-
-    let golden_path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/checks/golden/three_statement_report.json");
-
-    if std::env::var("UPDATE_GOLDEN").is_ok() {
-        std::fs::write(&golden_path, &actual_json).unwrap();
-        return;
-    }
-
-    let expected = std::fs::read_to_string(&golden_path).unwrap_or_else(|e| {
-        panic!(
-            "Golden file not found at {}: {}. Run with UPDATE_GOLDEN=1 to create it.",
-            golden_path.display(),
-            e,
-        )
-    });
-    assert_eq!(
-        actual_json.trim(),
-        expected.trim(),
-        "Golden snapshot mismatch. Run with UPDATE_GOLDEN=1 to update.",
-    );
+    // Opening retained earnings of 180 plus 20,20,20,15 gives 255.
+    // Only Q4 fails articulation (1150 assets vs 690 liabilities and 455 equity).
+    let expected = include_str!("golden/three_statement_report.json");
+    assert_eq!(actual_json, expected.trim_end());
 }
 
 fn opening(value: f64) -> finstack_quant_statements::checks::DatedOpening {

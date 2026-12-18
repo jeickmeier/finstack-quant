@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date
 import json
 import math
 from pathlib import Path
@@ -13,6 +13,12 @@ from finstack_quant.core.market_data import DiscountCurve, FxMatrix, MarketConte
 from finstack_quant.core.money import Money
 from finstack_quant.valuations import ValuationResult
 from finstack_quant.valuations.instruments import Bond, price_instrument
+
+REFERENCE = json.loads(
+    (
+        Path(__file__).resolve().parents[2] / "finstack-quant/valuations/tests/fixtures/host_valuation_references.json"
+    ).read_text()
+)
 
 
 def _student_t_fixture(name: str) -> dict:
@@ -56,8 +62,14 @@ def test_american_put_iv_recovers_a_small_premium_without_an_underflowed_trial()
     }
     market = MarketContext.from_json(json.dumps(f["market"]))
     pv = price_instrument(f["instrument"], market, f["as_of"], "black76", []).value.amount
-    assert 0.0 < pv < 0.001
-    spec["instrument_pricing_overrides"]["market_quotes"] = {"quoted_premium": pv}
+    # QuantLib 1.43 BinomialVanillaEngine("lr", 201) on these inputs.
+    # The USD tolerance covers floating-point differences in the rollback.
+    premium = 0.000506481399202174
+    assert pv == pytest.approx(premium, abs=1e-12)
+    # A distinct starting surface makes a solver that simply echoes sigma fail.
+    f["market"]["surfaces"][0]["vols_row_major"] = [0.31] * 9
+    market = MarketContext.from_json(json.dumps(f["market"]))
+    spec["instrument_pricing_overrides"]["market_quotes"] = {"quoted_premium": premium}
     result = price_instrument(f["instrument"], market, f["as_of"], "black76", ["implied_vol"])
     assert result.get_metric("implied_vol") == pytest.approx(0.2, abs=1e-8)
 
@@ -93,13 +105,9 @@ def test_one_day_rough_heston_premium_requires_resolved_tail() -> None:
     for key, value in {"V0": 0.01, "KAPPA": 2, "THETA": 0.01, "SIGMA_V": 1e-8, "RHO": 0, "HURST": 0.1}.items():
         f["market"]["prices"][f"ROUGH_HESTON_{key}"] = {"unitless": value}
     market = MarketContext.from_json(json.dumps(f["market"]))
-    try:
-        premium = price_instrument(f["instrument"], market, f["as_of"], "rough_heston_fourier", []).value.amount
-    except (ValueError, RuntimeError) as error:
-        if not any(label in str(error).lower() for label in ("converg", "frequency tail", "tail enclosure")):
-            raise
-    else:
-        assert premium == pytest.approx(0.2088157, abs=1e-4)
+    premium = price_instrument(f["instrument"], market, f["as_of"], "rough_heston_fourier", []).value.amount
+    # Black-Scholes limit at 10% volatility with the configured absolute tail budget.
+    assert premium == pytest.approx(0.2088157, abs=1e-4)
 
 
 @pytest.mark.parametrize(("kind", "model"), [("swaption", "normal"), ("cap_floor", "black76")])
@@ -141,13 +149,10 @@ def test_callable_hull_white_requires_independent_policy_training_groups() -> No
 def test_hull_white_unit_redemption_discounts_through_a_seven_day_curve_turn() -> None:
     trade, market_data, controls = _callable_range_case()
     as_of = date(2023, 12, 28)
-    dates = [(as_of + timedelta(days=d)).isoformat() for d in (90, 180, 270, 365)]
-
-    def discount(days: int) -> float:
-        return math.exp(-(0.03 * days + 0.02 * min(7, max(0, days - 100))) / 365)
-
+    turn = REFERENCE["curve_turn"]
+    dates = turn["dates"]
     curve = next(curve for curve in market_data["curves"] if curve["id"] == "USD-OIS")
-    curve["knot_points"] = [[d / 365, discount(d)] for d in (0, 100, 107, 365)]
+    curve["knot_points"] = turn["knots"]
     spec = trade["instrument"]["spec"]
     spec["range_accrual"].update(
         start_date=as_of.isoformat(),
@@ -162,7 +167,7 @@ def test_hull_white_unit_redemption_discounts_through_a_seven_day_curve_turn() -
     )
     market = MarketContext.from_json(json.dumps(market_data))
     result = price_instrument(trade, market, as_of, "monte_carlo_hull_white_1f", [])
-    assert result.value.amount == pytest.approx(100 * discount(365), abs=1e-4)
+    assert result.value.amount == pytest.approx(turn["pv"], abs=1e-4)
 
 
 def test_structured_credit_constructor_derives_first_payment() -> None:
@@ -221,10 +226,10 @@ def test_structured_credit_inactive_reinvestment_matches_no_reinvestment() -> No
     assert value() == pytest.approx(expected, abs=1e-6)
 
 
-@pytest.mark.parametrize(("end_date", "period_days"), [("2024-04-02", [91]), ("2025-01-02", [91, 91, 92, 92])])
+@pytest.mark.parametrize("end_date", ["2024-04-02", "2025-01-02"])
 @pytest.mark.parametrize(("max_price", "min_yield"), [(99.0, 0.0), (100.0, 0.5)])
 def test_structured_credit_ineligible_reinvestment_conserves_cash(
-    max_price: float, min_yield: float, end_date: str, period_days: list[int]
+    max_price: float, min_yield: float, end_date: str
 ) -> None:
     fixture = json.loads(
         (
@@ -260,8 +265,7 @@ def test_structured_credit_ineligible_reinvestment_conserves_cash(
         "discounting",
         [],
     )
-    q = 0.64**0.25
-    expected = 100_000_000.0 * (1.0 + 0.07 * sum(q**i * days / 360.0 for i, days in enumerate(period_days)))
+    expected = REFERENCE["reinvestment"]["pv_by_maturity"][end_date]
     assert result.value.amount == pytest.approx(expected, abs=1e-6)
 
 
@@ -326,16 +330,14 @@ def test_fx_pinned_fixing_precedes_global_quote_in_either_orientation() -> None:
     fx.set_quotes([("USD", "EUR", 0.8)])
     fx.set_quote_on("EUR", "USD", "2025-01-02", "cashflow_date", 1.3)
     assert fx.rate("EUR", "USD", "2025-01-02", "cashflow_date").rate == 1.3
-    assert fx.rate("USD", "EUR", "2025-01-02", "cashflow_date").rate == 1 / 1.3
+    assert fx.rate("USD", "EUR", "2025-01-02", "cashflow_date").rate == 0.7692307692307692
     fx.set_quotes([("USD", "GBP", 0.8)])
     cross = fx.rate("EUR", "GBP", "2025-01-02", "cashflow_date")
-    assert cross.rate == pytest.approx(1.3 * 0.8)
+    assert cross.rate == pytest.approx(1.04)
     assert cross.triangulated
 
 
 def test_zero_rate_bond_risk_can_cross_into_negative_rates() -> None:
-    import math
-
     as_of = date(2025, 1, 2)
     bond = Bond.fixed("ZERO-RATE-RISK", Money(100.0, "USD"), 0.0, as_of, date(2026, 1, 2), "none", "FLAT")
     payload = json.loads(bond.to_json())
@@ -344,7 +346,7 @@ def test_zero_rate_bond_risk_can_cross_into_negative_rates() -> None:
     bond = Bond.from_json(json.dumps(payload))
     market = MarketContext().insert(DiscountCurve.flat("FLAT", as_of, 0.0, "act_365f"))
     result = price_instrument(bond, market, as_of, metrics=["dv01"])
-    assert result.get_metric("dv01") == pytest.approx(-100.0 * math.sinh(0.0001), abs=1e-9)
+    assert result.get_metric("dv01") == pytest.approx(REFERENCE["bond"]["dv01"], abs=1e-9)
 
 
 def test_icma_mid_coupon_duration_and_convexity() -> None:
@@ -360,30 +362,19 @@ def test_icma_mid_coupon_duration_and_convexity() -> None:
         "discounting",
         ["ytm", "duration_mac", "convexity", "z_spread"],
     )
-    base = 1.0 + result.get_metric("ytm") / 2.0
-    # Half of the Feb-29/Aug-31 reference coupon is accrued: dirty price 101.
-    first = 2.0 / base**0.5
-    last = 102.0 / base**1.5
-    assert result.get_metric("duration_mac") == pytest.approx((0.25 * first + 0.75 * last) / 101.0, abs=1e-9)
-    assert result.get_metric("convexity") == pytest.approx(
-        (0.25 * 0.75 * first + 0.75 * 1.25 * last) / base**2 / 10100.0, abs=1e-10
-    )
+    for metric, tolerance in [("ytm", 1e-10), ("duration_mac", 1e-9), ("convexity", 1e-10)]:
+        assert result.get_metric(metric) == pytest.approx(REFERENCE["bond"][metric], abs=tolerance)
     assert result.get_metric("z_spread") > 0.0
 
 
 def test_normal_sabr_beta_zero_uses_arithmetic_moneyness() -> None:
-    import math
-
     from finstack_quant.models.volatility import SabrParameters
 
     alpha, nu, rho, expiry = 0.008, 0.7, -0.35, 2.0
     params = SabrParameters(alpha, 0.0, nu, rho)
-    # Hagan beta=0 normal expansion: z = nu * (F-K) / alpha.
+    # Hagan normal beta-zero expansion at a fixed -40 bp arithmetic spread.
     for forward, strike in [(-0.01, -0.006), (-0.002, 0.002), (0.01, 0.014)]:
-        z = nu * (forward - strike) / alpha
-        chi = math.log((math.sqrt(1 - 2 * rho * z + z * z) + z - rho) / (1 - rho))
-        expected = alpha * z / chi * (1 + (2 - 3 * rho * rho) * nu * nu * expiry / 24)
-        assert params.implied_vol(forward, strike, expiry, "normal") == pytest.approx(expected, abs=1e-14)
+        assert params.implied_vol(forward, strike, expiry, "normal") == pytest.approx(0.008172664416228156, abs=1e-14)
 
 
 def test_sabr_fit_rejects_large_quote_error() -> None:
@@ -417,15 +408,11 @@ def test_hull_white_requires_a_quote_fit_budget() -> None:
 
 
 def test_hull_white_partial_coupon_spread_through_json_pricer() -> None:
-    import math
-
     fixture = json.loads(
         (
             Path(__file__).resolve().parents[2] / "finstack-quant/valuations/tests/fixtures/production_hw.json"
         ).read_text()
     )
-    as_of = date.fromisoformat(fixture["as_of"])
-    expiry = date(2026, 4, 1)
     result = price_instrument(
         fixture["instrument"],
         MarketContext.from_json(json.dumps(fixture["market"])),
@@ -433,17 +420,10 @@ def test_hull_white_partial_coupon_spread_through_json_pricer() -> None:
         "hull_white_1f",
         [],
     )
-    expected = 0.0
-    start = expiry
-    for end in [date(2027, 1, 1), date(2028, 1, 1)]:
-        tau = (end - start).days / 365
-        expected += (math.expm1(0.04 * tau) + (0.01 - 0.02) * tau) * math.exp(-0.04 * (end - as_of).days / 365)
-        start = end
-    assert result.value.amount == pytest.approx(expected * 10_000_000, abs=0.01)
+    assert result.value.amount == pytest.approx(REFERENCE["hull_white"]["pv"], abs=0.01)
 
 
 def test_hull_white_quote_budget_controls_fit_and_survives_pickle() -> None:
-    import math
     import pickle
 
     from finstack_quant.calibration.hull_white import (
@@ -453,7 +433,7 @@ def test_hull_white_quote_budget_controls_fit_and_survives_pickle() -> None:
     )
 
     curve = DiscountCurve.flat("HW", date(2025, 1, 1), 0.03, "act_365f")
-    strike = math.expm1(0.03 * 0.25) / 0.25
+    strike = 0.030112781778135755  # Simple quarterly forward at 3% continuous.
     quotes = [CapFloorQuote(5.0, strike, vol, True, True) for vol in [0.009, 0.010, 0.011]]
     results = []
     for budget in [0.0005, 0.0011]:
@@ -499,8 +479,7 @@ def test_inflation_reference_months_compounding_and_registry_contracts() -> None
     def price() -> ValuationResult:
         return price_instrument(fixture["instrument"], market, fixture["as_of"], "discounting", [])
 
-    expected = 1_000_000 * (0.10 - (1.02**5 - 1))
-    assert price().value.amount == pytest.approx(expected, abs=1e-7)
+    assert price().value.amount == pytest.approx(REFERENCE["inflation"]["pv"], abs=1e-7)
     del fixture["instrument"]["instrument"]["spec"]["base_cpi"]
     with pytest.raises(ValueError, match="US-CPI"):
         price()
@@ -521,7 +500,7 @@ def test_convertible_clean_exercise_and_variable_conversion() -> None:
         "tree",
         [],
     )
-    assert result.value.amount == pytest.approx(1000 + 50 * 90 / 365, abs=1e-8)
+    assert result.value.amount == pytest.approx(REFERENCE["convertible"]["exercise_pv"], abs=1e-8)
     spec = fixture["instrument"]["instrument"]["spec"]
     spec["conversion"]["policy"] = {
         "mandatory_variable": {
@@ -531,11 +510,11 @@ def test_convertible_clean_exercise_and_variable_conversion() -> None:
         }
     }
     bond = ConvertibleBond.from_json(json.dumps(fixture["instrument"]))
-    for spot, expected in [(40.0, 0.5), (90.0, 1.0), (180.0, 1.5)]:
+    for spot, expected, premium in [(40.0, 0.5, 1.2), (90.0, 1.0, 0.1), (180.0, 1.5, -0.26666666666666666)]:
         fixture["market"]["prices"]["AAPL"]["unitless"] = spot
         market = MarketContext.from_json(json.dumps(fixture["market"]))
         assert bond.parity(market) == pytest.approx(expected, abs=1e-12)
-        assert bond.conversion_premium(market, 1100.0) == pytest.approx(1100 / (1000 * expected) - 1, abs=1e-12)
+        assert bond.conversion_premium(market, 1100.0) == pytest.approx(premium, abs=1e-12)
 
 
 def test_convertible_cross_gamma_uses_the_effective_volatility_quote() -> None:
@@ -549,31 +528,22 @@ def test_convertible_cross_gamma_uses_the_effective_volatility_quote() -> None:
     spec["cashflow_spec"]["fixed"]["rate"] = "0"
     spec["conversion"]["ratio"] = 10.0
 
-    def price(spot: float, vol: float, metrics: list[str]) -> ValuationResult:
-        fixture["market"]["prices"]["AAPL"]["unitless"] = spot
+    fixture["market"]["prices"]["AAPL"]["unitless"] = 90.0
+
+    def cross_gamma(vol: float) -> float:
         fixture["market"]["prices"]["AAPL-VOL"]["unitless"] = vol
         return price_instrument(
             fixture["instrument"],
             MarketContext.from_json(json.dumps(fixture["market"])),
             fixture["as_of"],
             "tree",
-            metrics,
-        )
+            ["cross_gamma_spot_vol"],
+        )["cross_gamma_spot_vol"]
 
-    expected = (
-        price(90.9, 0.41, []).value.amount
-        - price(90.9, 0.39, []).value.amount
-        - price(89.1, 0.41, []).value.amount
-        + price(89.1, 0.39, []).value.amount
-    ) / 4.0
-    assert abs(expected) > 1e-8
-    assert price(90.0, 0.4, ["cross_gamma_spot_vol"]).get_metric("cross_gamma_spot_vol") == pytest.approx(
-        expected, abs=1e-8
-    )
+    expected = REFERENCE["convertible"]["cross_gamma_spot_vol"]
+    assert cross_gamma(0.4) == pytest.approx(expected, abs=1e-8)
     spec["instrument_pricing_overrides"] = {"market_quotes": {"implied_volatility": 0.4}}
-    assert price(90.0, 0.1, ["cross_gamma_spot_vol"]).get_metric("cross_gamma_spot_vol") == pytest.approx(
-        expected, abs=1e-8
-    )
+    assert cross_gamma(0.1) == pytest.approx(expected, abs=1e-8)
 
 
 def test_mortgage_settlement_seasoned_io_and_financing() -> None:
@@ -588,30 +558,25 @@ def test_mortgage_settlement_seasoned_io_and_financing() -> None:
     def price(name: str, metrics: list[str]) -> ValuationResult:
         return price_instrument(fixture[name], market, fixture["as_of"], "discounting", metrics)
 
-    # 1000 purchased current face, a full monthly 4% coupon, less ten days' accrued interest.
-    assert price("tba", []).value.amount == pytest.approx(1000 * 0.04 * (1 / 12 - 10 / 360), abs=1e-9)
-    # Seasoned IO has 60000 reference balance, not the original 100000.
-    assert price("cmo", []).value.amount == pytest.approx(60000 * 0.01 / 12, abs=1e-9)
+    expected = REFERENCE["mortgage"]
+    assert price("tba", []).value.amount == pytest.approx(expected["tba_pv"], abs=1e-9)
+    assert price("cmo", []).value.amount == pytest.approx(expected["cmo_pv"], abs=1e-9)
     mbs = price("mbs", ["duration_mod", "dv01"])
     assert mbs.get_metric("duration_mod") > 0
     assert mbs.get_metric("dv01") < 0
     roll = price("roll", ["implied_financing_rate", "roll_specialness"])
-    # With a zero-rate discount curve and no repo override, reference financing is zero.
-    assert roll.get_metric("roll_specialness") == pytest.approx(
-        -roll.get_metric("implied_financing_rate") * 10000, abs=1e-9
-    )
+    assert roll.get_metric("implied_financing_rate") == pytest.approx(expected["implied_financing_rate"], abs=1e-13)
+    assert roll.get_metric("roll_specialness") == pytest.approx(expected["roll_specialness"], abs=1e-9)
 
 
 def test_tba_delivery_excludes_prior_receivable_and_adjusts_payment_date() -> None:
-    import math
-
     fixture = json.loads(
         (
             Path(__file__).resolve().parents[2] / "finstack-quant/valuations/tests/fixtures/production_mortgage.json"
         ).read_text()
     )
     fixture["tba"]["instrument"]["spec"]["assumed_pool"]["issue_date"] = "2025-01-01"
-    fixture["market"]["curves"][0]["knot_points"] = [[0.0, 1.0], [40.0, math.exp(-0.04 * 40)]]
+    fixture["market"]["curves"][0]["knot_points"] = [[0.0, 1.0], [40.0, 0.20189651799465538]]
     result = price_instrument(
         fixture["tba"],
         MarketContext.from_json(json.dumps(fixture["market"])),
@@ -620,10 +585,7 @@ def test_tba_delivery_excludes_prior_receivable_and_adjusts_payment_date() -> No
         [],
     )
     # March coupon pays April 27 (April 25 is Saturday). February's payment is the seller's.
-    payment_time = (date(2026, 4, 27) - date(2026, 3, 1)).days / 365
-    expected = (1000 + 1000 * 0.04 / 12) * math.exp(-0.04 * payment_time)
-    expected -= (1000 + 1000 * 0.04 * 10 / 360) * math.exp(-0.04 * 10 / 365)
-    assert result.value.amount == pytest.approx(expected, abs=1e-9)
+    assert result.value.amount == pytest.approx(REFERENCE["mortgage"]["tba_delivery_pv"], abs=1e-9)
 
 
 def test_credit_tranche_loss_and_complete_issuer_coverage() -> None:
@@ -643,7 +605,9 @@ def test_credit_tranche_loss_and_complete_issuer_coverage() -> None:
     case = next(
         c for c in reference["cases"] if (c["n"], c["pd"], c["correlation"], c["cap"]) == (125, 0.01, 0.3, 0.03)
     )
-    assert result.get_metric("expected_loss") == pytest.approx(1e6 * case["expected_loss"], abs=2e-4)
+    assert case["expected_loss"] == 0.004849053828078889
+    # Same SciPy reference in USD on 1 million notional.
+    assert result.get_metric("expected_loss") == pytest.approx(4849.053828078889, abs=2e-4)
     f["market"]["credit_indices"][0]["num_constituents"] = 2
     f["market"]["credit_indices"][0]["issuer_credit_curve_ids"] = {"A": "HZ"}
     with pytest.raises(ValueError, match=r"complete coverage|num_constituents"):
@@ -651,8 +615,6 @@ def test_credit_tranche_loss_and_complete_issuer_coverage() -> None:
 
 
 def test_bespoke_cds_frequency_and_stub_price_the_configured_payments() -> None:
-    import math
-
     from finstack_quant.valuations.instruments import PremiumLegSpec
 
     f = json.loads(
@@ -661,21 +623,12 @@ def test_bespoke_cds_frequency_and_stub_price_the_configured_payments() -> None:
         ).read_text()
     )
     market = MarketContext.from_json(json.dumps(f["market"]))
-    for stub, dates in [
-        ("short_front", [date(2025, 4, 1), date(2025, 10, 1), date(2026, 4, 1)]),
-        ("long_front", [date(2025, 10, 1), date(2026, 4, 1)]),
-    ]:
+    for stub in ("short_front", "long_front"):
         premium = f["instrument"]["instrument"]["spec"]["premium_leg"]
         premium["stub"] = stub
         assert PremiumLegSpec.from_json(json.dumps(premium)).date_regime == "bespoke"
         value = price_instrument(f["instrument"], market, f["as_of"], "hazard_rate", []).value.amount
-        previous = date(2025, 1, 1)
-        expected = 0.0
-        for payment in dates:
-            expected -= (
-                10.0 * (payment - previous).days / 360 * math.exp(-0.03 * (payment - date(2025, 1, 1)).days / 365)
-            )
-            previous = payment
+        expected = REFERENCE["cds"]["pv_by_stub"][stub]
         assert value == pytest.approx(expected, abs=1e-10)
 
 
@@ -745,4 +698,4 @@ def test_structured_credit_enhancement_includes_current_collateral_and_reserve()
         "discounting",
         ["abs_ce_level"],
     )
-    assert result.get_metric("abs_ce_level") == pytest.approx(100.0 / 3.0, abs=1e-12)
+    assert result.get_metric("abs_ce_level") == pytest.approx(33.333333333333336, abs=1e-12)

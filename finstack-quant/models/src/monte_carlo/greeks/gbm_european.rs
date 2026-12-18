@@ -153,29 +153,8 @@ mod tests {
         assert!(est.ci_95.0 <= est.mean && est.mean <= est.ci_95.1);
     }
 
-    fn bs_spot_delta_gamma(
-        spot: f64,
-        strike: f64,
-        rate: f64,
-        div_yield: f64,
-        vol: f64,
-        expiry: f64,
-        is_call: bool,
-    ) -> (f64, f64) {
-        let forward = spot * ((rate - div_yield) * expiry).exp();
-        let df_q = (-div_yield * expiry).exp();
-        let forward_delta = if is_call {
-            crate::closed_form::black_delta_call(forward, strike, vol, expiry)
-        } else {
-            crate::closed_form::black_delta_put(forward, strike, vol, expiry)
-        };
-        let forward_gamma = crate::closed_form::black_gamma(forward, strike, vol, expiry);
-        (
-            df_q * forward_delta,
-            df_q * forward_gamma * (forward / spot),
-        )
-    }
-
+    // Independent Black-Scholes spot Greeks from the standard normal
+    // distribution (Python NormalDist), with the original MC error bounds.
     fn crn_spec(spot: f64, strike: f64, option_type: OptionType) -> GbmEuropeanFdSpec {
         GbmEuropeanFdSpec {
             spot,
@@ -192,7 +171,7 @@ mod tests {
         let (atm_spot, atm_strike) = (100.0, 100.0);
         let est =
             finite_diff_delta(crn_spec(atm_spot, atm_strike, OptionType::Call)).expect("atm delta");
-        let (bs_delta, _) = bs_spot_delta_gamma(atm_spot, atm_strike, 0.05, 0.0, 0.2, 1.0, true);
+        let bs_delta = 0.636830651175619;
         let tol = (4.0 * est.stderr).max(0.03);
         assert!(
             (est.mean - bs_delta).abs() < tol,
@@ -204,7 +183,7 @@ mod tests {
         let otm_strike = 120.0;
         let est_25 =
             finite_diff_delta(crn_spec(atm_spot, otm_strike, OptionType::Call)).expect("otm delta");
-        let (bs_delta_25, _) = bs_spot_delta_gamma(atm_spot, otm_strike, 0.05, 0.0, 0.2, 1.0, true);
+        let bs_delta_25 = 0.2871916379051271;
         let tol_25 = (4.0 * est_25.stderr).max(0.03);
         assert!(
             (est_25.mean - bs_delta_25).abs() < tol_25,
@@ -218,7 +197,7 @@ mod tests {
     fn finite_diff_gamma_gbm_matches_black_scholes_atm() {
         let spec = crn_spec(100.0, 100.0, OptionType::Call);
         let est = finite_diff_gamma(spec).expect("atm gamma");
-        let (_, bs_gamma) = bs_spot_delta_gamma(100.0, 100.0, 0.05, 0.0, 0.2, 1.0, true);
+        let bs_gamma = 0.018762017345846895;
         let tol = (4.0 * est.stderr).max(0.01);
         assert!(
             (est.mean - bs_gamma).abs() < tol,
@@ -300,11 +279,11 @@ mod tests {
     #[test]
     fn represented_widths_and_complete_work_are_reported() {
         let spec = GbmEuropeanFdSpec {
-            spot: 2_f64.powi(52),
+            spot: 4_503_599_627_370_496.0,
             strike: 1.0,
             rate: 0.0,
             volatility: 0.0,
-            bump_fraction: 5.0 * 2_f64.powi(-55),
+            bump_fraction: 1.3877787807814457e-16,
             num_paths: 3,
             seed: u64::MAX,
             ..atm_spec()
@@ -395,10 +374,10 @@ mod tests {
         let valid = serde_json::to_value(&result).unwrap();
         for (field, replacement) in [
             ("num_valuations", serde_json::json!(1)),
-            ("std_dev", serde_json::json!(result.std_dev * 2.)),
+            ("std_dev", serde_json::json!(0.37119038407985977)),
             (
                 "ci_95",
-                serde_json::json!([result.mean - 42., result.mean + 42.]),
+                serde_json::json!([-41.34905713150283, 42.65094286849717]),
             ),
         ] {
             let mut malformed = valid.clone();
@@ -419,9 +398,13 @@ mod tests {
             ..atm_spec()
         })
         .unwrap();
-        assert!(delta.stderr > 0.0);
-        assert!((delta.stderr * 3_f64.sqrt() - delta.std_dev).abs() < 1e-14);
-        assert!(((delta.ci_95.1 - delta.mean) / delta.stderr - 4.30265273).abs() < 1e-7);
+        // Independent three-pair Philox worksheet with the two-degree
+        // Student interval. Allow 1e-8 in the inverse-CDF bounds.
+        assert!((delta.mean - 0.6509428684971749).abs() < 1e-14);
+        assert!((delta.stderr - 0.10715343408455381).abs() < 1e-14);
+        assert!((delta.std_dev - 0.18559519203992988).abs() < 1e-14);
+        assert!((delta.ci_95.0 - 0.18989885283118269).abs() < 1e-8);
+        assert!((delta.ci_95.1 - 1.111986884163167).abs() < 1e-8);
     }
 
     #[cfg(not(target_arch = "wasm32"))]

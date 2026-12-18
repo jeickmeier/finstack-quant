@@ -254,17 +254,21 @@ pub fn twrr_linked(
             )));
         }
     }
-    let growth: f64 = periods.iter().map(|r| 1.0 + r).product();
+    // PORTFOLIO-ATTRIBUTION-004. Avoid losing small returns to rounding in
+    // 1 + r and intermediate wealth products, including during annualization.
+    let log_growth =
+        finstack_quant_core::math::summation::neumaier_sum(periods.iter().map(|r| r.ln_1p()))?;
+    let growth = log_growth.exp();
     if !growth.is_finite() || growth <= 0.0 {
         return Err(finstack_quant_core::Error::Validation(format!(
             "TWRR compounded growth factor is {growth}; it must be finite and strictly \
              positive (a sub-period return of -100% or worse leaves the linked return undefined)"
         )));
     }
-    let cumulative = growth - 1.0;
+    let cumulative = log_growth.exp_m1();
     let is_annualised = horizon_years >= 1.0;
     let annualised = if is_annualised {
-        growth.powf(1.0 / horizon_years) - 1.0
+        (log_growth / horizon_years).exp_m1()
     } else {
         cumulative
     };
@@ -337,7 +341,7 @@ mod tests {
             }],
         };
         let r = twrr_modified_dietz(&period).expect("finite return");
-        let expected = -500_000.0 / 10_600_000.0;
+        let expected = -0.04716981132075472;
         assert!(
             (r - expected).abs() < 1e-12,
             "Modified-Dietz deviates from GIPS reference: r = {r}, expected = {expected}"
@@ -406,6 +410,15 @@ mod tests {
         assert_eq!(linked.num_periods, 2);
     }
 
+    #[test]
+    fn linked_return_retains_small_subperiod_gains() {
+        // Decimal powers of 1.000001 at 200,000 and 100,000 periods,
+        // respectively, minus one. Allow binary64 transcendental rounding.
+        let linked = twrr_linked(&vec![0.000001; 200_000], 2.0).expect("finite");
+        assert!((linked.cumulative - 0.22140263601998155).abs() < 1e-15);
+        assert!((linked.annualised - 0.10517086281713994).abs() < 1e-15);
+    }
+
     /// Annualisation over a 2-year horizon with 10% cumulative return.
     #[test]
     fn linked_return_annualises_over_multi_year_horizon() {
@@ -419,10 +432,8 @@ mod tests {
     fn minor7_linked_return_does_not_annualise_sub_one_year_horizon() {
         let linked = twrr_linked(&[0.10], 0.5).expect("finite");
 
-        assert_eq!(
-            linked.annualised, linked.cumulative,
-            "minor 7: sub-one-year horizons should report cumulative return"
-        );
+        assert!((linked.annualised - 0.10).abs() < 1e-15);
+        assert!((linked.cumulative - 0.10).abs() < 1e-15);
         assert!(
             !linked.is_annualised,
             "the flag says the figure is cumulative"
@@ -432,7 +443,8 @@ mod tests {
             !skipped.is_annualised,
             "a non-positive horizon skips annualization"
         );
-        assert_eq!(skipped.annualised, skipped.cumulative);
+        assert!((skipped.annualised - 0.10).abs() < 1e-15);
+        assert!((skipped.cumulative - 0.10).abs() < 1e-15);
         let negative = twrr_linked(&[0.10], -1.0).expect("finite");
         assert!(!negative.is_annualised);
     }

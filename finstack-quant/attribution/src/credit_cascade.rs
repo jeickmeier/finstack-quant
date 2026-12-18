@@ -877,7 +877,12 @@ mod tests {
     // equals the hazard-rate move. These tests assert on the cascade's bp
     // arithmetic (factor ordering, adder reconciliation), so keeping par-spread
     // and hazard units coincident isolates that structure from the LGD scaling.
-    fn hazard(id: &str, as_of: finstack_quant_core::dates::Date, rate: f64) -> HazardCurve {
+    fn hazard(
+        id: &str,
+        as_of: finstack_quant_core::dates::Date,
+        rate: f64,
+        spread_bp: f64,
+    ) -> HazardCurve {
         use finstack_quant_calibration::CalibrationMethod;
         use finstack_quant_calibration::api::schema::HazardCurveParams;
         use finstack_quant_calibration::quotes::{CdsQuote, Pillar, QuoteId};
@@ -892,7 +897,6 @@ mod tests {
             currency: Currency::USD,
             doc_clause: CdsDocClause::IsdaNa,
         };
-        let spread_bp = rate * 10_000.0;
         let inputs: Vec<HazardCalibrationInput> = [1_u32, 5_u32]
             .into_iter()
             .map(|years| {
@@ -954,7 +958,7 @@ mod tests {
         let model = make_model();
         let instrument = canonical_credit_bond(curve_id.clone());
         let market_t0 = MarketContext::new()
-            .insert(hazard(curve_id.as_str(), as_of_t0, 0.0100))
+            .insert(hazard(curve_id.as_str(), as_of_t0, 0.0100, 100.0))
             .expect("insert market curve")
             .insert_price(
                 "cdx.hy.5y",
@@ -969,7 +973,7 @@ mod tests {
                 MarketScalar::unitless(0.0).expect("valid scalar"),
             );
         let market_t1 = MarketContext::new()
-            .insert(hazard(curve_id.as_str(), as_of_t1, 0.0130))
+            .insert(hazard(curve_id.as_str(), as_of_t1, 0.0130, 130.0))
             .expect("insert market curve")
             .insert_price(
                 "cdx.hy.5y",
@@ -1045,14 +1049,14 @@ mod tests {
         let instrument = canonical_credit_bond(curve_id.clone());
         // Hazard 1.00% → 1.25% at recovery 0 → ΔS = 25bp par spread.
         let market_t0 = MarketContext::new()
-            .insert(hazard(curve_id.as_str(), as_of_t0, 0.0100))
+            .insert(hazard(curve_id.as_str(), as_of_t0, 0.0100, 100.0))
             .expect("insert market curve")
             .insert_price(
                 "cdx.hy.5y",
                 MarketScalar::unitless(3.25).expect("valid scalar"),
             );
         let market_t1 = MarketContext::new()
-            .insert(hazard(curve_id.as_str(), as_of_t1, 0.0125))
+            .insert(hazard(curve_id.as_str(), as_of_t1, 0.0125, 125.0))
             .expect("insert market curve")
             .insert_price(
                 "cdx.hy.5y",
@@ -1082,14 +1086,14 @@ mod tests {
         let model = make_model();
         let instrument = canonical_credit_bond(curve_id.clone());
         let market_t0 = MarketContext::new()
-            .insert(hazard(curve_id.as_str(), as_of_t0, 0.0100))
+            .insert(hazard(curve_id.as_str(), as_of_t0, 0.0100, 100.0))
             .expect("insert market curve")
             .insert_price(
                 "cdx.hy.5y",
                 MarketScalar::unitless(100.0).expect("valid scalar"),
             );
         let market_t1 = MarketContext::new()
-            .insert(hazard(curve_id.as_str(), as_of_t1, 0.0125))
+            .insert(hazard(curve_id.as_str(), as_of_t1, 0.0125, 125.0))
             .expect("insert market curve")
             .insert_price(
                 "cdx.hy.5y",
@@ -1120,14 +1124,14 @@ mod tests {
         let model = make_model();
         let instrument = canonical_credit_bond(curve_id.clone());
         let market_t0 = MarketContext::new()
-            .insert(hazard(curve_id.as_str(), as_of_t0, 0.0100))
+            .insert(hazard(curve_id.as_str(), as_of_t0, 0.0100, 100.0))
             .expect("insert market curve")
             .insert_price(
                 "cdx.hy.5y",
                 MarketScalar::unitless(100.0).expect("valid scalar"),
             );
         let market_t1 = MarketContext::new()
-            .insert(hazard(curve_id.as_str(), as_of_t1, 0.0125))
+            .insert(hazard(curve_id.as_str(), as_of_t1, 0.0125, 125.0))
             .expect("insert market curve")
             .insert_price(
                 "cdx.hy.5y",
@@ -1139,18 +1143,21 @@ mod tests {
             .unwrap()
             .expect("cascade");
 
-        let systematic: f64 = cascade
+        // All 25 bp belong to the adder because the two observations have different units.
+        let adder = cascade
             .steps
             .iter()
-            .filter(|step| {
-                !matches!(
-                    step.kind,
-                    CreditStepKind::Adder | CreditStepKind::CurveShape
-                )
-            })
-            .map(|step| step.delta_bp)
-            .sum();
-        assert_eq!(systematic, 0.0, "steps: {:?}", cascade.steps);
+            .find(|step| matches!(step.kind, CreditStepKind::Adder))
+            .unwrap();
+        assert!((adder.delta_bp - 25.0).abs() < 1e-8, "{:?}", cascade.steps);
+        for step in &cascade.steps {
+            if matches!(
+                step.kind,
+                CreditStepKind::Generic | CreditStepKind::Level(_)
+            ) {
+                assert_eq!(step.delta_bp, 0.0, "{step:?}");
+            }
+        }
     }
 
     #[test]
@@ -1168,7 +1175,7 @@ mod tests {
         );
         let instrument = canonical_credit_bond(curve_id.clone());
         let market_t0 = MarketContext::new()
-            .insert(hazard(curve_id.as_str(), as_of_t0, 0.0100))
+            .insert(hazard(curve_id.as_str(), as_of_t0, 0.0100, 100.0))
             .expect("insert market curve")
             .insert_price(
                 "cdx.hy.5y",
@@ -1183,7 +1190,7 @@ mod tests {
                 MarketScalar::unitless(0.0).expect("valid scalar"),
             );
         let market_t1 = MarketContext::new()
-            .insert(hazard(curve_id.as_str(), as_of_t1, 0.0130))
+            .insert(hazard(curve_id.as_str(), as_of_t1, 0.0130, 130.0))
             .expect("insert market curve")
             .insert_price(
                 "cdx.hy.5y",

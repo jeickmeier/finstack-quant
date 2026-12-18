@@ -118,11 +118,12 @@
 //!         initial_state: &[100.0],
 //!         payoff: &payoff,
 //!         currency: Currency::USD,
-//!         discount_factor: (-0.05_f64).exp(),
+//!         discount_factor: 0.951229424500714,
 //!     })
 //!     .unwrap();
 //!
-//! assert!(result.estimate.mean.amount().is_finite());
+//! // QuantLib Black-Scholes call, 1Y, within four sampling standard errors.
+//! assert!((result.estimate.mean.amount() - 9.227005508154061).abs() < 4.0 * result.estimate.stderr.unwrap());
 //! ```
 
 use super::super::paths::ProcessParams;
@@ -637,17 +638,20 @@ mod tests {
     fn drift_schedule_constant_drift_matches_linear() {
         // M(t) = (r-q)*t reproduces the constant-drift increment exactly, so a
         // flat-curve schedule is bit-equivalent to the constant-drift GBM.
-        let rq = 0.03;
         let times = vec![0.0, 0.25, 0.5, 1.0];
-        let cum: Vec<f64> = times.iter().map(|t| rq * t).collect();
+        let cum = vec![0.0, 0.0075, 0.015, 0.03];
         let sched = DriftSchedule::new(times, cum).expect("valid schedule");
 
-        for &(t0, t1) in &[(0.0, 0.25), (0.1, 0.4), (0.5, 1.0), (0.3, 0.3)] {
+        for (t0, t1, expected) in [
+            (0.0, 0.25, 0.0075),
+            (0.1, 0.4, 0.009),
+            (0.5, 1.0, 0.015),
+            (0.3, 0.3, 0.0),
+        ] {
             let inc = sched.log_drift_increment(t0, t1);
             assert!(
-                (inc - rq * (t1 - t0)).abs() < 1e-12,
-                "increment {inc} over [{t0},{t1}] should be {}",
-                rq * (t1 - t0)
+                (inc - expected).abs() < 1e-12,
+                "increment {inc} over [{t0},{t1}] should be {expected}"
             );
         }
     }

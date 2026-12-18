@@ -517,6 +517,7 @@ def build_market(stage: str = "base", as_of: date = AS_OF) -> MarketContext:
                 [0.10, 0.11, 0.12],
                 [0.01, 0.012, 0.012],
                 [0.003, 0.004, 0.004],
+                expiry_clock=VolatilityClock(as_of, "act_365f"),
             )
         )
         market.insert(

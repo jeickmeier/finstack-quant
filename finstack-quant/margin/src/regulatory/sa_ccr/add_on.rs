@@ -221,7 +221,7 @@ mod tests {
     fn supervisory_duration_matches_analytic_formula() {
         // SD for E=5y, S=0 = (1 - e^{-0.25}) / 0.05
         let sd = supervisory_duration(0.0, 5.0);
-        let expected = (1.0 - (-0.25f64).exp()) / 0.05;
+        let expected = 4.423984338571902;
         assert!(
             (sd - expected).abs() < 1e-12,
             "SD(0, 5) = {sd}, expected {expected}"
@@ -232,7 +232,7 @@ mod tests {
     fn supervisory_duration_handles_forward_starting() {
         // Forward-starting 1Yx4Y: S=1, E=5. SD = (e^{-0.05} - e^{-0.25})/0.05
         let sd = supervisory_duration(1.0, 5.0);
-        let expected = ((-0.05f64).exp() - (-0.25f64).exp()) / 0.05;
+        let expected = 3.4485728285861827;
         assert!(
             (sd - expected).abs() < 1e-12,
             "SD(1, 5) = {sd}, expected {expected}"
@@ -242,7 +242,7 @@ mod tests {
     #[test]
     fn supervisory_duration_non_negative_for_swapped_args() {
         let sd = supervisory_duration(5.0, 1.0);
-        assert!(sd >= 0.0);
+        assert_eq!(sd, 0.0);
     }
 
     mod per_trade_mf {
@@ -324,6 +324,17 @@ mod tests {
                 &cfg,
             );
 
+            // CRE52.48, 4% FX, mixed set has one 181-day ACT/365F trade.
+            assert!(
+                (ao_two_one_year - 8000000.0).abs() < 1e-7,
+                "ao_two_one_year: {}",
+                ao_two_one_year
+            );
+            assert!(
+                (ao_one_year_plus_six_month - 6816779.468709338).abs() < 1e-7,
+                "ao_one_year_plus_six_month: {}",
+                ao_one_year_plus_six_month
+            );
             assert!(
                 ao_one_year_plus_six_month < ao_two_one_year,
                 "mixed-tenor add-on must reflect per-trade MF: \
@@ -352,7 +363,7 @@ mod tests {
             let mf_short = super::trade_maturity_factor(&cfg, &t_short);
             let mf_long = super::trade_maturity_factor(&cfg, &t_long);
 
-            let expected = 1.5 * (10.0f64 / 250.0).sqrt();
+            let expected = 0.3; // CRE52.52, 10 business days
             assert!(
                 (mf_short - expected).abs() < 1e-12 && (mf_long - expected).abs() < 1e-12,
                 "margined MF must be constant = {expected}, got short={mf_short} long={mf_long}"
@@ -371,8 +382,7 @@ mod tests {
             let aged_trade = fx_trade(d(2027, 1, 15), 100_000_000.0);
             let add_on = asset_class_add_on(SaCcrAssetClass::ForeignExchange, &[aged_trade], &cfg);
 
-            let remaining_years = (d(2027, 1, 15) - as_of).whole_days() as f64 / 365.0;
-            let expected = 100_000_000.0 * maturity_factor_unmargined(remaining_years) * 0.04;
+            let expected = 2840027.0112549164; // CRE52.48, 184 days at 4% FX
             assert!(
                 (add_on - expected).abs() < 1.0,
                 "aged FX trade must use remaining maturity from as_of: expected {expected}, got {add_on}"
@@ -392,12 +402,7 @@ mod tests {
             let trade = ir_trade(start, end, 100_000_000.0);
 
             let add_on = asset_class_add_on(SaCcrAssetClass::InterestRate, &[trade], &cfg);
-            let start_years = (start - as_of).whole_days() as f64 / 365.0;
-            let end_years = (end - as_of).whole_days() as f64 / 365.0;
-            let expected = 100_000_000.0
-                * supervisory_duration(start_years, end_years)
-                * maturity_factor_unmargined(end_years)
-                * 0.005;
+            let expected = 1725353.1916122532; // CRE52.54, day offsets 365 and 1826 at 0.5%
 
             assert!(
                 (add_on - expected).abs() < 1.0,
@@ -424,7 +429,7 @@ mod tests {
 
             let add_on =
                 asset_class_add_on(SaCcrAssetClass::ForeignExchange, &[eur_usd, usd_jpy], &cfg);
-            let expected = 2.0 * 100_000_000.0 * 0.04;
+            let expected = 8_000_000.0; // Two 4% FX hedging sets
             assert!(
                 (add_on - expected).abs() < 1.0,
                 "different FX pairs should not offset: expected {expected}, got {add_on}"

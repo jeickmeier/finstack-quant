@@ -251,7 +251,7 @@ mod tests {
             .quote_type(VolQuoteType::BlackLognormal)
             .interpolation_mode(VolInterpolationMode::TotalVariance)
             .row(&[0.20; 3])
-            .row(&[0.20 / 2.0_f64.sqrt(); 3])
+            .row(&[0.1414213562373095; 3])
             .build()?;
         let config = ValidationConfig::default();
         let findings = surface_violations(
@@ -289,20 +289,30 @@ mod tests {
     #[test]
     fn earlier_boundary_and_empty_overlap_are_checked() -> Result<()> {
         let strikes = [80.0_f64, 95.0, 100.0, 105.0, 110.0, 120.0];
-        let row = |f: f64, t: f64, a: f64, b: f64, rho: f64| {
-            strikes.map(|strike| {
-                let k = (strike / f).ln();
-                ((a + b * (rho * k + k.hypot(0.1))) / t).sqrt()
-            })
-        };
+        // SVI total variance a+b(rho*k+hypot(k,0.1)), k=log(K/F).
+        // (F,a,b,rho)=(100,.03,.10,-.6) and (110,.055,.03,-.3), annualized at 1Y and 2Y.
         let surface = VolSurface::builder("EARLIER-BOUNDARY")
             .expiries(&[1.0, 2.0])
             .secondary_values(&strikes)
             .secondary_axis(VolSurfaceAxis::Strike)
             .quote_type(VolQuoteType::BlackLognormal)
             .interpolation_mode(VolInterpolationMode::TotalVariance)
-            .row(&row(100.0, 1.0, 0.03, 0.10, -0.6))
-            .row(&row(110.0, 2.0, 0.055, 0.03, -0.3))
+            .row(&[
+                0.2604634895712458,
+                0.21051453809610682,
+                0.2,
+                0.19544654189437347,
+                0.1951816726971387,
+                0.19963770459437025,
+            ])
+            .row(&[
+                0.1842276437282221,
+                0.17556092363707337,
+                0.1732081702197859,
+                0.1713584125690371,
+                0.17029386365926402,
+                0.1705777898402763,
+            ])
             .build()?;
         let config = ValidationConfig::default();
         let findings = surface_violations(

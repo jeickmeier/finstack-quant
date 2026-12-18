@@ -14,41 +14,65 @@ REQUESTS = json.loads(
 )
 
 
-@pytest.mark.parametrize(("case", "fee_total"), [("lagged", "273.96"), ("tied", "49.34")])
-def test_debt_service_by_earning_period(case: str, fee_total: str) -> None:
+# Offline debt-service sizing by backward discounting each period's
+# available service. The tolerances cover binary64 sizing in USD.
+REFERENCES = json.loads(
+    (Path(__file__).parents[2] / "finstack-quant-wasm/tests/facade/golden/sculpting_references.json").read_text()
+)
+
+
+def _assert_periods(result: SculptedDebtResult, case: str, tolerance: float) -> None:
+    for actual, expected in zip(result.periods, REFERENCES[case], strict=True):
+        assert actual["accrual_end"] == expected["end"]
+        for field in (
+            "opening_balance",
+            "closing_balance",
+            "fees",
+            "interest",
+            "scheduled_principal",
+            "capitalized_interest",
+        ):
+            assert Decimal(actual[field]["amount"]) == pytest.approx(
+                Decimal(str(expected[field])), abs=Decimal(str(tolerance))
+            )
+
+
+@pytest.mark.parametrize("case", ["lagged", "tied"])
+def test_debt_service_by_earning_period(case: str) -> None:
     result = sculpt_debt(REQUESTS[case])
     periods = result.periods
     flows = json.loads(result.schedule.to_json())["flows"]
-    assert round(sum(Decimal(p["fees"]["amount"]) for p in periods), 2) == Decimal(fee_total)
+    _assert_periods(result, case, 1e-9)
     if case == "lagged":
         assert periods[0]["payment_date"] == "2025-04-17"
         assert next(row["date"] for row in flows if row["kind"] == "fee") == "2025-04-15"
     else:
         assert [p["payment_date"] for p in periods] == ["2025-04-04", "2025-04-04"]
-    for period in periods:
-        earned = {
-            row["kind"]: row["amount"] for row in flows if row.get("accrual", {}).get("end") == period["accrual_end"]
-        }
-        assert period["interest"] == (earned.get("fixed") or earned["stub"])
-        assert period["fees"] == earned["fee"]
-        assert period["scheduled_principal"] == next(
-            row["amount"]
-            for row in flows
-            if row["kind"] == "amortization" and row["principal_date"] == period["accrual_end"]
-        )
-        assert period["actual_dscr"] == pytest.approx(1.25, abs=1e-12)
+    for actual, expected in zip(periods, REFERENCES[case], strict=True):
+        assert actual["actual_dscr"] == pytest.approx(1.25, abs=1e-12)
+        for field, kinds, date_field in (
+            ("interest", ("fixed", "stub"), "accrual_end"),
+            ("fees", ("fee",), "accrual_end"),
+            ("scheduled_principal", ("amortization",), "principal_date"),
+        ):
+            rows = [
+                Decimal(row["amount"]["amount"])
+                for row in flows
+                if row["kind"] in kinds
+                and (row["principal_date"] if date_field == "principal_date" else row["accrual"]["end"])
+                == expected["end"]
+            ]
+            assert rows == pytest.approx([Decimal(str(expected[field]))], abs=Decimal("1e-9"))
 
 
 def test_sculpted_pik_replays_with_cash_interest_and_exact_principal() -> None:
     request = REQUESTS["capitalizing"]
     result = sculpt_debt(request)
-    first = result.periods[0]
-    pik = Decimal(first["capitalized_interest"]["amount"])
-    assert float(pik) == pytest.approx(12.0348128122427, abs=1e-12)
-    assert float(first["interest"]["amount"]) == pytest.approx(20 / 1.3, abs=1e-12)
-    assert result.to_arrow().to_dict()["capitalized_interest"] == pytest.approx([float(pik), 0, 0, 0], abs=1e-12)
+    _assert_periods(result, "capitalizing", 1e-12)
+    assert result.to_arrow().to_dict()["capitalized_interest"] == pytest.approx(
+        [12.034812812242704, 0, 0, 0], abs=1e-12
+    )
     assert [p["actual_dscr"] for p in result.periods] == pytest.approx([1.3] * 4, abs=1e-12)
-    assert Decimal(first["closing_balance"]["amount"]) == Decimal(first["opening_balance"]["amount"]) + pik
     assert Decimal(result.periods[-1]["closing_balance"]["amount"]) == 0
 
     restored = SculptedDebtResult.from_json(result.to_json())
@@ -56,7 +80,7 @@ def test_sculpted_pik_replays_with_cash_interest_and_exact_principal() -> None:
     assert restored.amortization.kind == "sculpted"
     terms = AmortizationSpec.sculpted(restored.amortization.items)
     assert terms == result.amortization
-    assert Decimal(json.loads(terms.to_json())["sculpted"]["items"][0][1]["amount"]) == -pik
+    assert Decimal(json.loads(terms.to_json())["sculpted"]["items"][0][1]["amount"]) == Decimal("-12.034812812242699")
     coupon = FixedCouponSpec.from_json(json.dumps({**request["schedule"], "rate": "0.07", "coupon_type": "cash"}))
     replay = (
         CashFlowSchedule

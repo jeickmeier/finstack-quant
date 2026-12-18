@@ -4,7 +4,6 @@ use super::*;
 use finstack_quant_core::market_data::term_structures::{
     BaseCorrelationCurve, CreditIndexData, HazardCurve,
 };
-use finstack_quant_core::math::summation::neumaier_sum;
 use std::sync::Arc;
 use time::macros::date;
 
@@ -15,103 +14,82 @@ fn count_pmf(probabilities: &[f64]) -> Vec<f64> {
     pmf
 }
 
-fn assert_moments(probabilities: &[f64], pmf: &[f64]) {
-    assert_eq!(pmf.len(), probabilities.len() + 1);
-    assert!(pmf.iter().all(|p| p.is_finite() && *p >= 0.0));
-    assert!((neumaier_sum(pmf.iter().copied()).expect("finite pmf") - 1.0).abs() <= 1e-10);
-    if probabilities.is_empty() {
-        assert_eq!(pmf, [1.0]);
-        return;
-    }
-    let n = probabilities.len() as f64;
-    let mean = neumaier_sum(probabilities.iter().copied()).expect("finite probabilities") / n;
-    let variance = neumaier_sum(probabilities.iter().map(|p| p * (1.0 - p)))
-        .expect("finite variances")
-        / (n * n);
-    let actual_mean = neumaier_sum(pmf.iter().enumerate().map(|(k, p)| p * k as f64 / n))
-        .expect("finite pmf mean");
-    let actual_variance = neumaier_sum(
-        pmf.iter()
-            .enumerate()
-            .map(|(k, p)| p * (k as f64 / n - mean).powi(2)),
-    )
-    .expect("finite pmf variance");
-    assert!((actual_mean - mean).abs() <= 1e-10);
-    assert!((actual_variance - variance).abs() <= 1e-10);
+#[derive(serde::Deserialize)]
+struct CountCase {
+    probabilities: Vec<f64>,
+    pmf: Vec<f64>,
+}
+#[derive(serde::Deserialize)]
+struct CountReference {
+    cases: Vec<CountCase>,
+    endpoints: Vec<CountCase>,
+    wing_marginals: BTreeMap<String, Vec<f64>>,
 }
 
-/// Explicit default subsets, independent of the coefficient recurrence.
-fn subset_pmf(probabilities: &[f64]) -> Vec<f64> {
-    let mut pmf = vec![0.0; probabilities.len() + 1];
-    for state in 0..(1_usize << probabilities.len()) {
-        let mass: f64 = probabilities
-            .iter()
-            .enumerate()
-            .map(|(i, p)| if state & (1 << i) == 0 { 1.0 - p } else { *p })
-            .product();
-        pmf[state.count_ones() as usize] += mass;
-    }
-    pmf
+fn count_reference() -> CountReference {
+    serde_json::from_str(include_str!("../fixtures/tranche_count_reference.json"))
+        .expect("offline polynomial coefficients")
 }
 
-fn assert_subset(probabilities: &[f64]) {
+#[derive(serde::Deserialize)]
+struct DistributionReference {
+    conditional: Vec<ConditionalCase>,
+    cohorts: Vec<f64>,
+    caps: Vec<[f64; 3]>,
+}
+
+#[derive(serde::Deserialize)]
+struct ConditionalCase {
+    n: usize,
+    rho: f64,
+    z: f64,
+    pmf: Vec<f64>,
+}
+
+fn reference() -> DistributionReference {
+    serde_json::from_str(include_str!("../fixtures/tranche_distribution.json"))
+        .expect("offline finite-pool reference")
+}
+
+fn assert_distribution(probabilities: &[f64], expected: &[f64]) {
     let pmf = count_pmf(probabilities);
-    assert_moments(probabilities, &pmf);
-    let reference = subset_pmf(probabilities);
-    for (actual, expected) in pmf.iter().zip(reference) {
+    assert!(pmf.iter().all(|p| p.is_finite() && *p >= 0.0));
+    assert_eq!(pmf.len(), expected.len());
+    for (actual, expected) in pmf.iter().zip(expected) {
         assert!((actual - expected).abs() < 1e-12, "{actual} != {expected}");
     }
 }
 
 #[test]
-fn default_count_mass_moments_and_reused_endpoint_buffers() {
-    for n in [0, 1, 10, 16, 17, 18, 50, 125, 2235] {
-        let probabilities: Vec<_> = (0..n)
-            .map(|i| match i % 5 {
-                0 => 0.0,
-                1 => 1e-12,
-                2 => 0.01 + 0.97 * i as f64 / n as f64,
-                3 => 1.0 - 1e-12,
-                _ => 1.0,
-            })
-            .collect();
-        assert_moments(&probabilities, &count_pmf(&probabilities));
+fn default_count_full_distributions_and_reused_endpoint_buffers() {
+    let pins = count_reference();
+    assert_eq!(pins.cases.len(), 9);
+    for (case, n) in pins.cases.iter().zip([0, 1, 10, 16, 17, 18, 50, 125, 2235]) {
+        assert_eq!(case.probabilities.len(), n);
+        assert_distribution(&case.probabilities, &case.pmf);
     }
     let mut scratch = vec![f64::NAN; 19];
-    for defaults in [18, 7, 0, 11] {
-        let probabilities: Vec<_> = (0..18)
-            .map(|i| if i < defaults { 1.0 } else { 0.0 })
-            .collect();
-        default_count_pmf(&mut scratch, probabilities.iter().copied().map(Ok))
+    assert_eq!(pins.endpoints.len(), 4);
+    for case in pins.endpoints {
+        default_count_pmf(&mut scratch, case.probabilities.into_iter().map(Ok))
             .expect("valid probabilities");
-        for (k, mass) in scratch.iter().enumerate() {
-            assert_eq!(*mass, if k == defaults { 1.0 } else { 0.0 });
-        }
+        assert_eq!(scratch, case.pmf);
     }
 }
 
 #[test]
 fn default_count_matches_subsets_at_transition_sizes_and_correlation_wings() {
     let pricer = CdsTranchePricer::new();
-    // N=10 spans both identity seams and the soft wings. Larger pools use
-    // selected nodes, keeping the independent 2^N reference bounded.
-    for (n, rho, z) in [
-        (10, 0.005, -2.0),
-        (10, 0.015, 0.0),
-        (10, 0.985, 1.5),
-        (10, 0.995, -1.0),
-        (16, 0.25, -2.0),
-        (17, 0.25, 0.0),
-        (18, 0.25, 1.5),
-    ] {
+    let cases = reference().conditional;
+    let marginals = count_reference().wing_marginals;
+    assert_eq!(cases.len(), 7);
+    for ConditionalCase { n, rho, z, pmf } in cases {
         let correlation = pricer.smooth_correlation_boundary(rho);
-        let probabilities: Vec<_> = (0..n)
-            .map(|i| {
-                let marginal = match i {
-                    0 => 0.0,
-                    1 => 1.0,
-                    _ => 0.01 + 0.4 * i as f64 / n as f64,
-                };
+        let marginal_pds = &marginals[&n.to_string()];
+        assert_eq!(marginal_pds.len(), n);
+        let probabilities: Vec<_> = marginal_pds
+            .iter()
+            .map(|&marginal| {
                 let threshold = pricer
                     .copula_spec
                     .prepare_marginal(marginal)
@@ -122,14 +100,8 @@ fn default_count_matches_subsets_at_transition_sizes_and_correlation_wings() {
                     .expect("valid copula inputs")
             })
             .collect();
-        assert_subset(&probabilities);
+        assert_distribution(&probabilities, &pmf);
     }
-}
-
-/// Closed-form cohort probabilities, without the production binomial helper.
-fn cohort_mass(n: usize, k: usize, p: f64) -> f64 {
-    let choose = (0..k).fold(1.0, |value, i| value * (n - i) as f64 / (i + 1) as f64);
-    choose * p.powi(k as i32) * (1.0 - p).powi((n - k) as i32)
 }
 
 #[test]
@@ -137,59 +109,30 @@ fn default_count_matches_two_independent_binomial_cohorts() {
     let probabilities: Vec<_> = std::iter::repeat_n(0.03, 60)
         .chain(std::iter::repeat_n(0.72, 65))
         .collect();
-    let pmf = count_pmf(&probabilities);
-    assert_moments(&probabilities, &pmf);
-    for (k, actual) in pmf.iter().enumerate() {
-        let expected = neumaier_sum((0..=60).filter_map(|a| {
-            let b = k.checked_sub(a)?;
-            (b <= 65).then(|| cohort_mass(60, a, 0.03) * cohort_mass(65, b, 0.72))
-        }))
-        .expect("finite subset sum");
-        assert!((actual - expected).abs() < 1e-12);
-    }
+    assert_distribution(&probabilities, &reference().cohorts);
 }
 
 #[test]
 fn count_caps_match_contractual_subsets_at_kinks_and_recovery_endpoints() {
-    let probabilities: Vec<_> = (0..10).map(|i| 0.01 + 0.08 * i as f64).collect();
+    let probabilities = [0.01, 0.09, 0.17, 0.25, 0.33, 0.41, 0.49, 0.57, 0.65, 0.73];
     let pmf = count_pmf(&probabilities);
     // The accepted explicit total is 1 + 5e-10, so normalizing would change
     // the contractual amounts. Both endpoint recoveries are also exercised.
-    let weight = 0.1 + 5e-11;
-    for recovery in [0.0, 0.4, 1.0] {
-        for exposure in [recovery, 1.0 - recovery] {
-            let kink: f64 = 3.0 * weight * exposure;
-            let mut caps = vec![0.0, kink, 2.0];
-            if kink > 0.0 {
-                caps.extend([kink.next_down(), kink.next_up()]);
-            }
-            for cap in caps {
-                let expected = neumaier_sum((0..(1_usize << 10)).map(|state| {
-                    let mut mass = 1.0;
-                    let mut amount = 0.0;
-                    for (i, p) in probabilities.iter().enumerate() {
-                        if state & (1 << i) == 0 {
-                            mass *= 1.0 - p;
-                        } else {
-                            mass *= p;
-                            amount += weight * exposure;
-                        }
-                    }
-                    mass * amount.min(cap)
-                }))
-                .expect("finite subset expectation");
-                let actual = count_expectation(&pmf, weight, exposure, PoolPayoff::Cap(cap))
-                    .expect("finite capped expectation");
-                assert!((actual - expected).abs() < 1e-13);
-            }
-        }
+    let weight = 0.100_000_000_05;
+    let caps = reference().caps;
+    assert_eq!(caps.len(), 17);
+    for [exposure, cap, expected] in caps {
+        let actual = count_expectation(&pmf, weight, exposure, PoolPayoff::Cap(cap))
+            .expect("finite capped expectation");
+        assert!((actual - expected).abs() < 1e-13);
     }
-    let expected =
-        weight * 0.6 * neumaier_sum(probabilities.iter().copied()).expect("finite probs");
     let actual = count_expectation(&pmf, weight, 0.6, PoolPayoff::Cap(2.0))
         .expect("finite capped expectation");
-    assert!((actual - expected).abs() < 1e-14);
-    assert!((actual - expected * (0.1 / weight)).abs() > 1e-11);
+    assert!((actual - 0.222_000_000_111).abs() < 1e-14);
+    assert!(
+        (actual - 0.222).abs() > 1e-11,
+        "normalization lost contractual weight"
+    );
 }
 
 #[test]
@@ -217,22 +160,23 @@ fn count_storage_work_and_overflow_are_preflighted() {
     assert!(checked_count_points(usize::MAX).is_err());
 }
 
-fn index(pds: &[f64], weights: &[f64], recoveries: &[f64]) -> Result<CreditIndexData> {
-    let curves: Vec<_> = pds
+fn index(survival: &[f64], weights: &[f64], recoveries: &[f64]) -> Result<CreditIndexData> {
+    let curves: Vec<_> = survival
         .iter()
         .enumerate()
-        .map(|(i, pd)| {
-            let curve = HazardCurve::builder(format!("COUNT-HZ-{i}"))
-                .base_date(date!(2025 - 01 - 01))
-                .recovery_rate(0.4)
-                .knots([(1.0, -(-pd).ln_1p())])
-                .day_count(finstack_quant_core::dates::DayCount::Act365F)
-                .build()?;
+        .map(|(i, &sp)| {
+            let curve = HazardCurve::from_survival_probs(
+                format!("COUNT-HZ-{i}"),
+                date!(2025 - 01 - 01),
+                &[(1.0, sp)],
+                0.4,
+                finstack_quant_core::dates::DayCount::Act365F,
+            )?;
             Ok((format!("NAME-{i:05}"), Arc::new(curve)))
         })
         .collect::<Result<_>>()?;
     CreditIndexData::builder()
-        .num_constituents(pds.len() as u16)
+        .num_constituents(survival.len() as u16)
         .recovery_rate(0.4)
         .index_credit_curve(Arc::clone(&curves[0].1))
         .base_correlation_curve(Arc::new(
@@ -264,28 +208,31 @@ fn capped(index: &CreditIndexData, exposure: PoolExposure) -> f64 {
 
 #[test]
 fn count_pricing_preserves_explicit_common_weight_and_zero_weight_exclusion() {
-    let pds = [0.05, 0.6];
-    let normal = index(&pds, &[0.5; 2], &[0.4; 2]).expect("normal weights");
+    let survival = [0.95, 0.4];
+    let normal = index(&survival, &[0.5; 2], &[0.4; 2]).expect("normal weights");
     let actual_weight = 0.5_f64.next_up();
-    let explicit = index(&pds, &[actual_weight; 2], &[0.4; 2]).expect("one-ulp total");
+    let explicit = index(&survival, &[actual_weight; 2], &[0.4; 2]).expect("one-ulp total");
     assert_eq!(
         explicit
             .get_issuer_weight("NAME-00000")
             .expect("named member"),
         actual_weight
     );
-    let mut padded_pds = vec![0.05, 0.6];
-    padded_pds.extend(std::iter::repeat_n(0.9, 16));
+    let mut padded_survival = vec![0.95, 0.4];
+    padded_survival.extend(std::iter::repeat_n(0.1, 16));
     let mut padded_weights = vec![actual_weight; 2];
     padded_weights.extend(std::iter::repeat_n(0.0, 16));
     let mut padded_recoveries = vec![0.4, 0.4];
     padded_recoveries.extend(std::iter::repeat_n(0.8, 16));
-    let padded = index(&padded_pds, &padded_weights, &padded_recoveries).expect("zero weights");
-    let reversed = index(&[0.6, 0.05], &[0.5; 2], &[0.4; 2]).expect("reordered law");
-    for exposure in [PoolExposure::Loss, PoolExposure::Recovery] {
+    let padded =
+        index(&padded_survival, &padded_weights, &padded_recoveries).expect("zero weights");
+    let reversed = index(&[0.4, 0.95], &[0.5; 2], &[0.4; 2]).expect("reordered law");
+    // Mean PD 32.5%, recovery 40%. These caps do not bind.
+    for (exposure, expected) in [(PoolExposure::Loss, 0.195), (PoolExposure::Recovery, 0.13)] {
         let baseline = capped(&normal, exposure);
+        assert!((baseline - expected).abs() < 1e-13);
         let actual = capped(&explicit, exposure);
-        assert!((actual * 0.5 / actual_weight - baseline).abs() < 1e-13);
+        assert!((actual - baseline).abs() < 1e-13);
         assert_eq!(capped(&padded, exposure), actual);
         assert!((capped(&reversed, exposure) - baseline).abs() < 1e-13);
     }
@@ -293,16 +240,19 @@ fn count_pricing_preserves_explicit_common_weight_and_zero_weight_exclusion() {
 
 #[test]
 fn full_pool_preserves_each_authored_pd_even_below_the_old_homogeneity_tolerance() {
-    let data = index(&[0.1, 0.1 + 5e-10], &[0.5; 2], &[0.4; 2]).expect("pool");
-    let mean_pd = 0.1 + 2.5e-10;
-    for (exposure, amount) in [(PoolExposure::Loss, 0.6), (PoolExposure::Recovery, 0.4)] {
-        assert!((capped(&data, exposure) - amount * mean_pd).abs() < 1e-15);
+    let data = index(&[0.9, 0.899_999_999_5], &[0.5; 2], &[0.4; 2]).expect("pool");
+    // Equal names with mean PD 0.10000000025 at 40% recovery.
+    for (exposure, expected) in [
+        (PoolExposure::Loss, 0.060_000_000_15),
+        (PoolExposure::Recovery, 0.040_000_000_1),
+    ] {
+        assert!((capped(&data, exposure) - expected).abs() < 1e-15);
     }
 }
 
 #[test]
 fn count_candidate_preserves_invalid_input_and_old_work_rejections() {
-    let valid = index(&[0.05, 0.6], &[0.5; 2], &[0.4; 2]).expect("valid pool");
+    let valid = index(&[0.95, 0.4], &[0.5; 2], &[0.4; 2]).expect("valid pool");
     assert!(valid.to_builder().num_constituents(0).build().is_err());
     assert!(valid.to_builder().num_constituents(3).build().is_err());
     for weights in [
@@ -313,12 +263,17 @@ fn count_candidate_preserves_invalid_input_and_old_work_rejections() {
         vec![f64::NAN, 0.5],
         vec![f64::INFINITY, 0.5],
     ] {
-        assert!(index(&[0.05, 0.6], &weights, &[0.4; 2]).is_err());
+        assert!(index(&[0.95, 0.4], &weights, &[0.4; 2]).is_err());
     }
-    let pds: Vec<_> = (0..3000)
-        .map(|i| if i % 2 == 0 { 0.05 } else { 0.6 })
+    let survival: Vec<_> = (0..3000)
+        .map(|i| if i % 2 == 0 { 0.95 } else { 0.4 })
         .collect();
-    let large = index(&pds, &[1.0 / 3000.0; 3000], &[0.4; 3000]).expect("large pool");
+    let large = index(
+        &survival,
+        &[0.000_333_333_333_333_333_3; 3000],
+        &[0.4; 3000],
+    )
+    .expect("large pool");
     let error = CdsTranchePricer::new()
         .calculate_equity_tranche_capped(
             7.0,

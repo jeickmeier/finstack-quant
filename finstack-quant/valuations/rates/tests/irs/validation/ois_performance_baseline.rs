@@ -2,19 +2,17 @@
 //!
 //! These tests always use the same fixtures and bounds. `--nocapture` exposes
 //! `FQ_OIS_DIAGNOSTIC` JSON records; environment variables do not alter the tests.
-//! References share only public schedules, calendars, curves and bump APIs with
-//! pricing. They never call the overnight projector to calculate expected PVs.
+//! Reference data comes from offline fixed-leg sums and discount-ratio
+//! products. See ois_reference.json for units, sources and error budgets.
 
 use finstack_quant_cashflows::CashflowProvider;
 use finstack_quant_cashflows::builder::{
     CashFlowSchedule, CashflowRepresentation, FloatingLegCompounding, build_periods,
 };
-use finstack_quant_cashflows::fixings::{ProjectedFixing, materialize_fixings};
+use finstack_quant_cashflows::fixings::materialize_fixings;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{
-    BusinessDayConvention, Date, DayCount, StubKind, Tenor, adjust, calendar_by_id_strict,
-};
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::{ScalarTimeSeries, SeriesInterpolation};
@@ -302,129 +300,39 @@ fn benchmark_market() -> MarketContext {
         .expect("insert market curve")
 }
 
+fn reference<T: serde::de::DeserializeOwned>(case: &str) -> T {
+    static DATA: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    let data = DATA.get_or_init(|| {
+        serde_json::from_str(include_str!("ois_reference.json")).expect("OIS fixture")
+    });
+    serde_json::from_value(data[case].clone())
+        .unwrap_or_else(|err| panic!("OIS reference {case}: {err}"))
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+struct Bounds {
+    pv_usd: f64,
+    par_rate_decimal: f64,
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
 struct CouponReference {
-    start: Date,
-    end: Date,
-    payment: Date,
-    alpha: f64,
-    factor: f64,
-    discount: f64,
+    payment_date: Date,
+    accrual_fraction: f64,
+    decimal_rate: f64,
+    amount_usd: f64,
 }
 
+#[derive(serde::Deserialize, serde::Serialize)]
 struct Reference {
-    fixed_pv: f64,
-    float_pv: f64,
+    pv_fixed: f64,
+    pv_float: f64,
     annuity: f64,
-    pv_bound: f64,
+    pv: f64,
+    par_rate: f64,
+    bounds: Bounds,
+    fixed: Vec<f64>,
     coupons: Vec<CouponReference>,
-}
-
-impl Reference {
-    fn pv(&self) -> f64 {
-        self.float_pv - self.fixed_pv
-    }
-
-    fn par(&self) -> f64 {
-        self.float_pv / (NOTIONAL * self.annuity)
-    }
-
-    fn par_bound(&self) -> f64 {
-        self.pv_bound / (NOTIONAL * self.annuity).abs()
-            + self.float_pv.abs() * ANNUITY_BOUND / (NOTIONAL * self.annuity.powi(2))
-    }
-
-    fn record(&self) -> Value {
-        json!({
-            "pv": self.pv(),
-            "pv_fixed": self.fixed_pv,
-            "pv_float": self.float_pv,
-            "annuity": self.annuity,
-            "par_rate": self.par(),
-            "bounds": {
-                "compound_factor": FACTOR_BOUND,
-                "decimal_rate": FACTOR_BOUND,
-                "pv_usd": self.pv_bound,
-                "fixed_pv_usd": FIXED_PV_BOUND,
-                "annuity": ANNUITY_BOUND,
-                "par_rate_decimal": self.par_bound(),
-            },
-            "coupons": self.coupons.iter().map(|coupon| json!({
-                "adjusted_start": coupon.start.to_string(),
-                "adjusted_end": coupon.end.to_string(),
-                "payment_date": coupon.payment.to_string(),
-                "accrual_fraction": coupon.alpha,
-                "compound_factor": coupon.factor,
-                "decimal_rate": (coupon.factor - 1.0) / coupon.alpha,
-                "amount_usd": NOTIONAL * (coupon.factor - 1.0),
-                "discount_to_as_of": coupon.discount,
-            })).collect::<Vec<_>>(),
-        })
-    }
-}
-
-fn reference(swap: &InterestRateSwap, market: &MarketContext, as_of: Date) -> Reference {
-    assert_eq!(swap.fixed_leg.rate, dec!(0.04));
-    assert_eq!(swap.float_leg.spread_bp, dec!(0));
-    assert_eq!(swap.fixed_leg.day_count, DayCount::Act360);
-    assert_eq!(swap.float_leg.day_count, DayCount::Act360);
-    assert!(market.get_forward("USD-OIS").is_err());
-    let curve = market.get_discount("USD-OIS").unwrap();
-    let as_of_df = curve.df_on_date(as_of).unwrap();
-    let fixed_periods = build_periods(swap.fixed_leg.schedule_params(false)).unwrap();
-    let annuity = fixed_periods
-        .iter()
-        .filter(|period| period.payment_date > as_of)
-        .map(|period| {
-            let alpha = (period.accrual_end - period.accrual_start).whole_days() as f64 / 360.0;
-            close("fixed accrual", period.accrual_year_fraction, alpha, 1e-15);
-            alpha * curve.df_on_date(period.payment_date).unwrap() / as_of_df
-        })
-        .sum::<f64>();
-    let float = &swap.float_leg;
-    let calendar = calendar_by_id_strict("usny").unwrap();
-    let coupons: Vec<_> =
-        build_periods(float.schedule_params(float.calendar_or_weekends(), None, false))
-            .unwrap()
-            .into_iter()
-            .filter(|period| period.payment_date > as_of)
-            .map(|period| {
-                let start = adjust(
-                    period.accrual_start,
-                    float.business_day_convention,
-                    calendar,
-                )
-                .unwrap();
-                let end =
-                    adjust(period.accrual_end, float.business_day_convention, calendar).unwrap();
-                assert!(start >= as_of);
-                CouponReference {
-                    start,
-                    end,
-                    payment: period.payment_date,
-                    alpha: (end - start).whole_days() as f64 / 360.0,
-                    factor: curve.df_on_date(start).unwrap() / curve.df_on_date(end).unwrap(),
-                    discount: curve.df_on_date(period.payment_date).unwrap() / as_of_df,
-                }
-            })
-            .collect();
-    let float_pv = coupons
-        .iter()
-        .map(|coupon| NOTIONAL * (coupon.factor - 1.0) * coupon.discount)
-        .sum();
-    let pv_bound = (NOTIONAL
-        * FACTOR_BOUND
-        * coupons
-            .iter()
-            .map(|coupon| coupon.discount.abs())
-            .sum::<f64>())
-    .max(1e-8);
-    Reference {
-        fixed_pv: NOTIONAL * 0.04 * annuity,
-        float_pv,
-        annuity,
-        pv_bound,
-        coupons,
-    }
 }
 
 fn check_reference(
@@ -444,18 +352,31 @@ fn check_reference(
         .unwrap();
     assert_eq!(result.value.currency(), Currency::USD);
     let pv = swap.value(market, as_of).unwrap();
-    close("value PV", pv.amount(), reference.pv(), reference.pv_bound);
+    close(
+        "value PV",
+        pv.amount(),
+        reference.pv,
+        reference.bounds.pv_usd,
+    );
     close(
         "metrics PV",
         result.value.amount(),
-        reference.pv(),
-        reference.pv_bound,
+        reference.pv,
+        reference.bounds.pv_usd,
     );
     for (metric, expected, bound) in [
-        (MetricId::PvFixed, reference.fixed_pv, FIXED_PV_BOUND),
-        (MetricId::PvFloat, reference.float_pv, reference.pv_bound),
+        (MetricId::PvFixed, reference.pv_fixed, FIXED_PV_BOUND),
+        (
+            MetricId::PvFloat,
+            reference.pv_float,
+            reference.bounds.pv_usd,
+        ),
         (MetricId::Annuity, reference.annuity, ANNUITY_BOUND),
-        (MetricId::ParRate, reference.par(), reference.par_bound()),
+        (
+            MetricId::ParRate,
+            reference.par_rate,
+            reference.bounds.par_rate_decimal,
+        ),
     ] {
         close(metric.as_str(), result.measures[&metric], expected, bound);
     }
@@ -464,6 +385,16 @@ fn check_reference(
         schedule.get_meta().representation,
         CashflowRepresentation::Projected
     );
+    let fixed = build_periods(swap.fixed_leg.schedule_params(false)).unwrap();
+    assert_eq!(fixed.len(), reference.fixed.len());
+    for (period, expected) in fixed.iter().zip(&reference.fixed) {
+        close(
+            "fixed accrual",
+            period.accrual_year_fraction,
+            *expected,
+            1e-15,
+        );
+    }
     let floating: Vec<_> = schedule
         .get_flows()
         .iter()
@@ -471,26 +402,22 @@ fn check_reference(
         .collect();
     assert_eq!(floating.len(), reference.coupons.len());
     for (flow, coupon) in floating.iter().zip(&reference.coupons) {
-        assert_eq!(flow.get_date(), coupon.payment);
+        assert_eq!(flow.get_date(), coupon.payment_date);
         assert_eq!(flow.get_amount().currency(), Currency::USD);
         close(
             "float accrual",
             flow.get_accrual_factor(),
-            coupon.alpha,
+            coupon.accrual_fraction,
             1e-15,
         );
         let rate = flow.get_rate().unwrap();
+        close("coupon rate", rate, coupon.decimal_rate, FACTOR_BOUND);
+        // Signed USD coupon is directly observable on the production export.
         close(
-            "coupon rate",
-            rate,
-            (coupon.factor - 1.0) / coupon.alpha,
-            FACTOR_BOUND,
-        );
-        close(
-            "coupon factor",
-            1.0 + rate * flow.get_accrual_factor(),
-            coupon.factor,
-            FACTOR_BOUND,
+            "floating payment",
+            flow.get_amount().amount(),
+            coupon.amount_usd,
+            1e-5,
         );
     }
     json!({"value": pv, "metrics": result.measures, "cashflows": schedule})
@@ -514,9 +441,9 @@ fn ois_baseline_retained_tenors_match_coupon_and_dv01_references() {
         .unwrap();
     for tenor in [1, 2, 5, 10] {
         let swap = benchmark_swap(tenor);
-        let base_reference = reference(&swap, &market, as_of);
-        let up_reference = reference(&swap, &up, as_of);
-        let down_reference = reference(&swap, &down, as_of);
+        let base_reference: Reference = reference(&format!("baseline_{tenor}_base"));
+        let up_reference: Reference = reference(&format!("baseline_{tenor}_up"));
+        let down_reference: Reference = reference(&format!("baseline_{tenor}_down"));
         assert_eq!(base_reference.coupons.len(), tenor as usize);
         let base_output = check_reference(&swap, &market, as_of, &base_reference);
         let up_output = check_reference(&swap, &up, as_of, &up_reference);
@@ -533,8 +460,7 @@ fn ois_baseline_retained_tenors_match_coupon_and_dv01_references() {
         for metric in &requested {
             assert!(result.measures[metric].is_finite());
         }
-        let expected_dv01 = (up_reference.pv() - down_reference.pv()) / 2.0;
-        let dv01_bound = (up_reference.pv_bound + down_reference.pv_bound) / 2.0;
+        let [expected_dv01, dv01_bound]: [f64; 2] = reference(&format!("baseline_{tenor}_risk"));
         close(
             "combined DV01 USD/bp",
             result.measures[&MetricId::Dv01],
@@ -546,9 +472,9 @@ fn ois_baseline_retained_tenors_match_coupon_and_dv01_references() {
             json!({
                 "fixture": {"instrument": swap, "market": market, "as_of": as_of.to_string(), "model": swap.default_model()},
                 "bump": {"curve_ids": ["USD-OIS"], "width_bp": 1.0, "method": "central_parallel_combined", "calibration": null},
-                "base": {"reference": base_reference.record(), "actual": base_output},
-                "up": {"reference": up_reference.record(), "actual": up_output},
-                "down": {"reference": down_reference.record(), "actual": down_output},
+                "base": {"reference": base_reference, "actual": base_output},
+                "up": {"reference": up_reference, "actual": up_output},
+                "down": {"reference": down_reference, "actual": down_output},
                 "dv01": {"expected_usd_per_bp": expected_dv01, "actual_usd_per_bp": result.measures[&MetricId::Dv01], "absolute_bound_usd_per_bp": dv01_bound},
             }),
         );
@@ -588,48 +514,22 @@ fn compact_market() -> MarketContext {
         .expect("insert market curve")
 }
 
-fn compact_pairs() -> [(Date, Date, f64); 6] {
-    [
-        (date!(2025 - 01 - 02), date!(2025 - 01 - 03), 1.0 / 360.0),
-        (date!(2025 - 01 - 03), date!(2025 - 01 - 06), 3.0 / 360.0),
-        (date!(2025 - 01 - 06), date!(2025 - 01 - 07), 1.0 / 360.0),
-        (date!(2025 - 01 - 07), date!(2025 - 01 - 08), 1.0 / 360.0),
-        (date!(2025 - 01 - 08), date!(2025 - 01 - 09), 1.0 / 360.0),
-        (date!(2025 - 01 - 09), date!(2025 - 01 - 10), 1.0 / 360.0),
-    ]
-}
-
-fn compact_reference(market: &MarketContext, as_of: Date) -> (f64, Vec<ProjectedFixing>) {
-    let curve = market.get_discount("USD-OIS").unwrap();
-    let mut product = 1.0;
-    let mut observations = Vec::new();
-    for (start, end, alpha) in compact_pairs() {
-        let rate =
-            if start < as_of || (start == as_of && market.get_fixing_published("USD-OIS", as_of)) {
-                market
-                    .get_series("FIXING:USD-OIS")
-                    .unwrap()
-                    .get_value_exact(start)
-                    .unwrap()
-            } else {
-                (curve.df_on_date(start).unwrap() / curve.df_on_date(end).unwrap() - 1.0) / alpha
-            };
-        product *= 1.0 + rate * alpha;
-        observations.push(ProjectedFixing {
-            series_id: "FIXING:USD-OIS".into(),
-            date: start,
-            value: Some(rate),
-        });
-    }
-    (product, observations)
+#[derive(serde::Deserialize, serde::Serialize)]
+struct Compact {
+    fixings: Vec<(Date, f64)>,
+    rate: f64,
+    amount: f64,
+    pv: f64,
+    pv_bound: f64,
 }
 
 fn check_compact(
     swap: &InterestRateSwap,
     market: &MarketContext,
     as_of: Date,
+    case: &str,
 ) -> (CashFlowSchedule, Value) {
-    let (factor, expected_fixings) = compact_reference(market, as_of);
+    let expected: Compact = reference(case);
     let before = swap.cashflow_schedule(market, as_of).unwrap();
     let before_json = serde_json::to_value(&before).unwrap();
     let value = swap.value(market, as_of).unwrap();
@@ -650,23 +550,27 @@ fn check_compact(
             1
         );
     }
-    assert_eq!(before.get_meta().projected_fixings.len(), 6);
-    for (actual, expected) in before
+    assert_eq!(expected.fixings.len(), 6);
+    assert_eq!(
+        before.get_meta().projected_fixings.len(),
+        expected.fixings.len()
+    );
+    for (actual, (date, rate)) in before
         .get_meta()
         .projected_fixings
         .iter()
-        .zip(&expected_fixings)
+        .zip(&expected.fixings)
     {
-        assert_eq!(actual.series_id, expected.series_id);
-        assert_eq!(actual.date, expected.date);
+        assert_eq!(actual.series_id, "FIXING:USD-OIS");
+        assert_eq!(actual.date, *date);
         close(
             "raw fixing rate",
             actual.value.unwrap(),
-            expected.value.unwrap(),
+            *rate,
             RAW_RATE_BOUND,
         );
     }
-    let alpha = 8.0 / 360.0;
+    let alpha = 0.022_222_222_222_222_223; // eight ACT/360 days
     for flow in before.get_flows() {
         assert_eq!(flow.get_date(), date!(2025 - 01 - 14));
         assert_eq!(flow.get_amount().currency(), Currency::USD);
@@ -676,7 +580,7 @@ fn check_compact(
                 close(
                     "signed fixed coupon",
                     flow.get_amount().amount(),
-                    -NOTIONAL * 0.04 * alpha,
+                    -8_888.888_888_888_889,
                     FIXED_PV_BOUND,
                 );
                 close(
@@ -690,19 +594,13 @@ fn check_compact(
                 close(
                     "signed floating coupon",
                     flow.get_amount().amount(),
-                    NOTIONAL * (factor - 1.0),
-                    NOTIONAL * FACTOR_BOUND,
-                );
-                close(
-                    "compact factor",
-                    1.0 + flow.get_rate().unwrap() * alpha,
-                    factor,
-                    FACTOR_BOUND,
+                    expected.amount,
+                    1e-5,
                 );
                 close(
                     "compact coupon rate",
                     flow.get_rate().unwrap(),
-                    (factor - 1.0) / alpha,
+                    expected.rate,
                     FACTOR_BOUND,
                 );
             }
@@ -713,18 +611,14 @@ fn check_compact(
         swap.dated_cashflows(market, as_of).unwrap(),
         before.dated_flows().unwrap()
     );
-    let curve = market.get_discount("USD-OIS").unwrap();
-    let discount =
-        curve.df_on_date(date!(2025 - 01 - 14)).unwrap() / curve.df_on_date(as_of).unwrap();
-    let expected_pv = NOTIONAL * ((factor - 1.0) - 0.04 * alpha) * discount;
-    let pv_bound = (NOTIONAL * FACTOR_BOUND * discount.abs()).max(1e-8);
-    close("compact net PV", value.amount(), expected_pv, pv_bound);
-    let record = json!({
-        "as_of": as_of.to_string(), "value": value, "cashflows": before,
-        "reference": {"compound_factor": factor, "pv_usd": expected_pv, "pv_bound_usd": pv_bound,
-            "factor_bound": FACTOR_BOUND, "raw_rate_bound": RAW_RATE_BOUND, "observations": expected_fixings,
-            "pairs": compact_pairs().iter().map(|(start, end, alpha)| json!({"start":start.to_string(),"end":end.to_string(),"weight":alpha})).collect::<Vec<_>>()},
-    });
+    close(
+        "compact net PV",
+        value.amount(),
+        expected.pv,
+        expected.pv_bound,
+    );
+    let record =
+        json!({"as_of":as_of.to_string(),"value":value,"cashflows":before,"reference":expected});
     (before, record)
 }
 
@@ -734,7 +628,7 @@ fn ois_baseline_compact_export_and_inclusive_fixing_roll() {
     let horizon = date!(2025 - 01 - 06);
     let swap = compact_swap();
     let market = compact_market();
-    let (schedule, origin_record) = check_compact(&swap, &market, origin);
+    let (schedule, origin_record) = check_compact(&swap, &market, origin, "origin");
 
     let mut receive = swap.clone();
     receive.side = PayReceive::Receive;
@@ -764,16 +658,16 @@ fn ois_baseline_compact_export_and_inclusive_fixing_roll() {
         schedule.get_meta().projected_fixings,
         spread_schedule.get_meta().projected_fixings
     );
-    for (base, shifted) in schedule.get_flows().iter().zip(spread_schedule.get_flows()) {
-        let expected_change = if base.get_kind() == CFKind::Floating {
-            NOTIONAL * 0.01 * 8.0 / 360.0
-        } else {
-            0.0
+    for flow in spread_schedule.get_flows() {
+        let expected = match flow.get_kind() {
+            CFKind::Floating => 10_997.038_499_503_828,
+            CFKind::Stub => -8_888.888_888_888_889,
+            other => panic!("unexpected spread flow {other:?}"),
         };
         close(
-            "arithmetic spread cash",
-            shifted.get_amount().amount() - base.get_amount().amount(),
-            expected_change,
+            "100 bp spread cash",
+            flow.get_amount().amount(),
+            expected,
             FIXED_PV_BOUND,
         );
     }
@@ -808,7 +702,7 @@ fn ois_baseline_compact_export_and_inclusive_fixing_roll() {
     );
     let rolled = materialized.condition(horizon).unwrap();
     assert_eq!(rolled.get_discount("USD-OIS").unwrap().base_date(), horizon);
-    let (_, roll_record) = check_compact(&swap, &rolled, horizon);
+    let (_, roll_record) = check_compact(&swap, &rolled, horizon, "horizon");
 
     // Accrual has ended on Jan10, but the delayed Jan14 coupon is still owed.
     let before_payment = date!(2025 - 01 - 13);
@@ -816,7 +710,7 @@ fn ois_baseline_compact_export_and_inclusive_fixing_roll() {
         .unwrap()
         .condition(before_payment)
         .unwrap();
-    let (_, unpaid_record) = check_compact(&swap, &fully_realized, before_payment);
+    let (_, unpaid_record) = check_compact(&swap, &fully_realized, before_payment, "unpaid");
     assert_ne!(
         swap.value(&fully_realized, before_payment)
             .unwrap()
@@ -849,11 +743,11 @@ fn ois_baseline_compact_export_and_inclusive_fixing_roll() {
         serde_json::to_value(swap.cashflow_schedule(&rolled, horizon).unwrap()).unwrap(),
         serde_json::to_value(swap.cashflow_schedule(&same_day_market, horizon).unwrap()).unwrap(),
     );
-    let (_, same_day_record) = check_compact(&swap, &same_day_market, horizon);
+    let (_, same_day_record) = check_compact(&swap, &same_day_market, horizon, "horizon");
     let after_release = same_day_market
         .with_published_fixings(horizon, vec!["USD-OIS".into()])
         .unwrap();
-    let (after_release_schedule, _) = check_compact(&swap, &after_release, horizon);
+    let (after_release_schedule, _) = check_compact(&swap, &after_release, horizon, "published");
     assert!(
         after_release_schedule
             .get_meta()

@@ -267,12 +267,7 @@ fn notional_two_lot_deposit_native_pv_is_twice_one_lot() {
         .value_native
         .amount();
 
-    assert!(
-        (pv_two - 2.0 * pv_one).abs() < 1e-6,
-        "two-lot native PV should be 2 × one-lot PV, got one={pv_one} two={pv_two}"
-    );
-    assert!(
-        (pv_two - 2e6 * pv_one).abs() > 1.0,
-        "two-lot must not treat quantity as dollar notional on a deal-notional instrument"
-    );
+    // Single and double holder-view maturity proceeds, ACT/360, no discount.
+    assert_eq!(pv_one, 1_003_750.0);
+    assert_eq!(pv_two, 2_007_500.0);
 }

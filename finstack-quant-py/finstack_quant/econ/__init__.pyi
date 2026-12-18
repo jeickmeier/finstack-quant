@@ -21,8 +21,8 @@ Examples
 >>> from finstack_quant import econ
 >>> spec = {"names": ["x"], "intercept": True, "covariance": "hc0", "level": 0.95}
 >>> fit = econ.linear([[-2], [-1], [0], [1], [2]], [0, 0, 2, 3, 5], spec)
->>> [round(value, 3) for value in fit["coefficients"]]
-[2.0, 1.3]
+>>> import numpy as np
+>>> np.testing.assert_allclose(fit["coefficients"], [2.0, 1.3], atol=1e-10, rtol=0)
 """
 
 from __future__ import annotations

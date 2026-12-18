@@ -1,7 +1,6 @@
 //! Independent qualification of the capital contracts.
 //!
-//! Each case states an agreement in plain terms, computes what it implies
-//! with arithmetic written here (no capital-structure code), and reconciles
+//! Each case states an agreement and reconciles its fixed control ledger to
 //! the evaluator to it period by period. The cases span dated principal and
 //! arrears (STATEMENTS-CAPITAL-004), seniority and conservation (006), an
 //! agreement-style excess-cash-flow sweep (007), a PIK election (008) and
@@ -84,19 +83,6 @@ fn close(actual: f64, expected: f64, what: &str) {
     );
 }
 
-/// One instrument's row of the hand ledger for one quarter.
-#[derive(Debug, Default, Clone, Copy)]
-struct Row {
-    interest_paid: f64,
-    interest_pik: f64,
-    interest_arrears: f64,
-    scheduled_due: f64,
-    scheduled_paid: f64,
-    principal_arrears: f64,
-    sweep_paid: f64,
-    closing: f64,
-}
-
 /// The agreement, in terms a credit agreement would use:
 ///
 /// - Term Loan A: 100 at 8%, 5 of amortization on each payment date, senior.
@@ -120,7 +106,6 @@ struct Agreement {
 
 const TAXES: f64 = 2.0;
 const CAPEX: f64 = 3.0;
-const INSTALLMENT: f64 = 5.0;
 const LIQUIDITY_FLOOR: f64 = 20.0;
 
 impl Agreement {
@@ -133,93 +118,6 @@ impl Agreement {
             asset_sale: [0.0, 0.0, 0.0, 0.0, 0.0, 8.0, 0.0, 0.0],
             liquidity: [100.0, 10.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0],
         }
-    }
-
-    /// The ledger the agreement implies, by hand: `[A, B]` rows and the
-    /// residual distributed, for each quarter.
-    fn ledger(&self) -> Vec<([Row; 2], f64)> {
-        let quarterly_rate = [0.08 / 4.0, 0.12 / 4.0];
-        let mut balance = [100.0_f64, 60.0];
-        let mut interest_arrears = [0.0_f64; 2];
-        let mut principal_arrears = [0.0_f64; 2];
-        // Balance each loan held through the previous quarter, and whether
-        // Term Loan B elected PIK for the interest period that quarter was.
-        let mut held = [0.0_f64; 2];
-        let mut elected = [false; QUARTERS + 2];
-        let mut out = Vec::new();
-        for quarter in 0..QUARTERS {
-            let mut rows = [Row::default(); 2];
-            let mut cash = self.pool[quarter];
-            let mut interest_due = [0.0_f64; 2];
-            let mut scheduled_due = [0.0_f64; 2];
-            // The first payment date is the first day of the second quarter.
-            if quarter > 0 {
-                for loan in 0..2 {
-                    let coupon = quarterly_rate[loan] * held[loan];
-                    if loan == 1 && elected[quarter - 1] {
-                        // Half is capitalized on the payment date.
-                        rows[loan].interest_pik = coupon / 2.0;
-                        balance[loan] += coupon / 2.0;
-                        interest_due[loan] = coupon / 2.0;
-                    } else {
-                        interest_due[loan] = coupon;
-                    }
-                }
-                let maturity = quarter == QUARTERS - 1;
-                scheduled_due[0] = if maturity {
-                    balance[0]
-                } else {
-                    INSTALLMENT.min(balance[0])
-                };
-                scheduled_due[1] = if maturity { balance[1] } else { 0.0 };
-                // Principal falls on its effective date, paid or not.
-                for loan in 0..2 {
-                    balance[loan] -= scheduled_due[loan];
-                    rows[loan].scheduled_due = scheduled_due[loan];
-                }
-            }
-            held = balance;
-            // Interest, senior first; then scheduled principal, senior first.
-            for loan in 0..2 {
-                let claim = interest_due[loan] + interest_arrears[loan];
-                let paid = claim.min(cash);
-                cash -= paid;
-                interest_arrears[loan] = claim - paid;
-                rows[loan].interest_paid = paid;
-                rows[loan].interest_arrears = interest_arrears[loan];
-            }
-            for loan in 0..2 {
-                let claim = scheduled_due[loan] + principal_arrears[loan];
-                let paid = claim.min(cash);
-                cash -= paid;
-                principal_arrears[loan] = claim - paid;
-                rows[loan].scheduled_paid = paid;
-                rows[loan].principal_arrears = principal_arrears[loan];
-            }
-            // The sweep, at par and senior first, limited by the request,
-            // the cash left and the principal outstanding.
-            let paid_service: f64 = rows
-                .iter()
-                .map(|row| row.interest_paid + row.scheduled_paid)
-                .sum();
-            let excess =
-                self.ebitda[quarter] - TAXES - CAPEX - paid_service + self.asset_sale[quarter];
-            // A prepayment is requested in whole cents.
-            let request = (0.5 * excess.max(0.0) * 100.0).round() / 100.0;
-            let mut budget = request.min(cash);
-            for loan in 0..2 {
-                let paid = budget.min(balance[loan]);
-                budget -= paid;
-                cash -= paid;
-                balance[loan] -= paid;
-                rows[loan].sweep_paid = paid;
-                rows[loan].closing = balance[loan];
-            }
-            // The election covers the next interest period.
-            elected[quarter + 1] = self.liquidity[quarter] < LIQUIDITY_FLOOR;
-            out.push((rows, cash));
-        }
-        out
     }
 
     fn evaluate(&self) -> StatementResult {
@@ -322,91 +220,61 @@ impl Agreement {
 #[test]
 fn the_evaluator_reconciles_to_an_independent_debt_ledger() {
     let agreement = Agreement::example();
-    let ledger = agreement.ledger();
     let result = agreement.evaluate();
     let cashflows = result.cs_cashflows.as_ref().expect("capital cash flows");
-
-    for (period, (rows, distributed)) in periods().iter().zip(&ledger) {
-        for (id, row) in ["TL-A", "TL-B"].iter().zip(rows) {
-            let get = |component: &str| read(&result, component, id, period);
-            let label = |what: &str| format!("{id} {period} {what}");
-            close(
-                get("interest_expense_cash"),
-                row.interest_paid,
-                &label("cash interest"),
-            );
-            close(get("interest_expense_pik"), row.interest_pik, &label("PIK"));
-            close(
-                get("interest_arrears"),
-                row.interest_arrears,
-                &label("interest arrears"),
-            );
-            close(
-                get("scheduled_principal_due"),
-                row.scheduled_due,
-                &label("principal due"),
-            );
-            close(
-                get("scheduled_principal"),
-                row.scheduled_paid,
-                &label("scheduled paid"),
-            );
-            close(
-                get("principal_arrears"),
-                row.principal_arrears,
-                &label("principal arrears"),
-            );
-            close(get("sweep_prepayment"), row.sweep_paid, &label("sweep"));
-            close(get("debt_balance"), row.closing, &label("closing balance"));
+    // Independently balanced USD ledger, 30/360. TL-A pays 2% and TL-B
+    // pays 3% of the balance held through the prior quarter. End-of-quarter
+    // sweeps affect the next accrual. Q3 2025 carries 5 of A principal
+    // and 0.70 of B interest. Half the next B coupon capitalizes.
+    // Sweep requests round to cents (20.80 and 12.49). The final payments
+    // retire the remaining 36.71 of A and 60.90 of B, including PIK.
+    // Columns below are in the same order as COMPONENTS. 1e-9 permits
+    // binary conversion noise but is far below a cent.
+    const COMPONENTS: [&str; 8] = [
+        "interest_expense_cash",
+        "interest_expense_pik",
+        "interest_arrears",
+        "scheduled_principal_due",
+        "scheduled_principal",
+        "principal_arrears",
+        "sweep_prepayment",
+        "debt_balance",
+    ];
+    #[rustfmt::skip]
+    let ledger = [
+        // year, quarter, loan A, loan B, cash pool, equity distribution
+        (2025,1,[0.,0.,0.,0.,0.,0.,0.,100.], [0.,0.,0.,0.,0.,0.,0.,60.],50.,50.),
+        (2025,2,[2.,0.,0.,5.,5.,0.,0.,95.], [1.8,0.,0.,0.,0.,0.,0.,60.],50.,41.2),
+        (2025,3,[1.9,0.,0.,5.,0.,5.,0.,90.], [1.1,0.,0.7,0.,0.,0.,0.,60.],3.,0.),
+        (2025,4,[1.8,0.,0.,5.,10.,0.,20.8,64.2], [1.6,0.9,0.,0.,0.,0.,0.,60.9],80.,45.8),
+        (2026,1,[1.7,0.,0.,5.,5.,0.,0.,59.2], [1.827,0.,0.,0.,0.,0.,0.,60.9],50.,41.473),
+        (2026,2,[1.184,0.,0.,5.,5.,0.,12.49,41.71], [1.827,0.,0.,0.,0.,0.,0.,60.9],50.,29.499),
+        (2026,3,[1.084,0.,0.,5.,5.,0.,0.,36.71], [1.827,0.,0.,0.,0.,0.,0.,60.9],50.,42.089),
+        (2026,4,[0.7342,0.,0.,36.71,36.71,0.,0.,0.], [1.827,0.,0.,60.9,60.9,0.,0.,0.],500.,399.8288),
+    ];
+    assert_eq!(cashflows.equity_distribution.len(), QUARTERS);
+    assert_eq!(cashflows.available_cash.len(), QUARTERS);
+    for (year, quarter, a, b, pool, distributed) in ledger {
+        let period = PeriodId::quarter(year, quarter).expect("quarter");
+        for (id, row) in [("TL-A", a), ("TL-B", b)] {
+            for (component, expected) in COMPONENTS.into_iter().zip(row) {
+                close(
+                    read(&result, component, id, &period),
+                    expected,
+                    &format!("{period} {id} {component}"),
+                );
+            }
         }
         close(
-            cashflows.equity_distribution[period].amount(),
-            *distributed,
+            cashflows.equity_distribution[&period].amount(),
+            distributed,
             &format!("{period} distribution"),
         );
-        // Every dollar of the pool is accounted for.
-        let uses: f64 = rows
-            .iter()
-            .map(|row| row.interest_paid + row.scheduled_paid + row.sweep_paid)
-            .sum::<f64>()
-            + distributed;
         close(
-            uses,
-            cashflows.available_cash[period].amount(),
-            &format!("{period} uses"),
+            cashflows.available_cash[&period].amount(),
+            pool,
+            &format!("{period} available"),
         );
-    }
-
-    // The ledger itself shows each feature the agreement describes, so the
-    // reconciliation above is not vacuous.
-    let third = &ledger[2].0;
-    assert!(third[0].interest_arrears > 0.0 || third[0].principal_arrears > 0.0);
-    assert!(
-        third[1].interest_arrears > 0.0,
-        "the junior coupon is unpaid"
-    );
-    assert!(
-        ledger[3].0[1].interest_pik > 0.0,
-        "the elected coupon capitalizes"
-    );
-    assert!(
-        ledger[4].0[1].interest_pik == 0.0,
-        "the election lasts one period"
-    );
-    assert!(ledger[3].0[0].sweep_paid > 0.0 && ledger[5].0[0].sweep_paid > 0.0);
-    let last = &ledger[QUARTERS - 1].0;
-    assert!(
-        last.iter()
-            .all(|row| row.closing == 0.0 && row.principal_arrears == 0.0)
-    );
-    // Each loan repays what it borrowed plus what it capitalized.
-    for (loan, face) in [100.0, 60.0].into_iter().enumerate() {
-        let repaid: f64 = ledger
-            .iter()
-            .map(|(rows, _)| rows[loan].scheduled_paid + rows[loan].sweep_paid)
-            .sum();
-        let capitalized: f64 = ledger.iter().map(|(rows, _)| rows[loan].interest_pik).sum();
-        close(repaid, face + capitalized, "principal repaid");
     }
 }
 
@@ -491,13 +359,31 @@ fn native_and_consolidated_balances_reconcile_across_dated_fx() {
     let cashflows = result.cs_cashflows.as_ref().expect("capital cash flows");
 
     // By hand: the euro loan repays 20 on each payment date from 1 April.
-    let euro_balance = [200.0, 180.0, 160.0, 140.0];
-    let euro_interest = [0.0, 2.0, 1.8, 1.6];
+    let references = [
+        // EUR principal, EUR interest, USD interest, USD consolidated principal and interest
+        (200.0, 0.0, 0.0, 520.0, 0.0),
+        (180.0, 2.0, 6.0, 516.0, 8.4),
+        (160.0, 1.8, 6.0, 468.0, 7.89),
+        (140.0, 1.6, 6.0, 461.0, 7.84),
+    ];
+    assert_eq!(quarters.len(), references.len());
     for (index, period) in quarters.iter().enumerate() {
         let (on, rate) = closes[index];
+        let (eur_balance, eur_interest, usd_interest, total_balance, total_interest) =
+            references[index];
+        close(
+            read(&result, "interest_expense_cash", "total.EUR", period),
+            eur_interest,
+            "EUR interest",
+        );
+        close(
+            read(&result, "interest_expense_cash", "total.USD", period),
+            usd_interest,
+            "USD interest",
+        );
         close(
             read(&result, "debt_balance", "total.EUR", period),
-            euro_balance[index],
+            eur_balance,
             "EUR balance",
         );
         close(
@@ -507,13 +393,12 @@ fn native_and_consolidated_balances_reconcile_across_dated_fx() {
         );
         close(
             read(&result, "debt_balance", "total", period),
-            300.0 + euro_balance[index] * rate,
+            total_balance,
             "consolidated balance",
         );
-        let dollar_interest = if index == 0 { 0.0 } else { 6.0 };
         close(
             read(&result, "interest_expense_cash", "total", period),
-            dollar_interest + euro_interest[index] * rate,
+            total_interest,
             "consolidated interest",
         );
         let record = &cashflows.fx_conversions[period][0];

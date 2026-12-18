@@ -69,9 +69,6 @@ fn production_history_reuses_the_pricing_boundary_recalibration_provider() {
     use finstack_quant_valuations::{
         instruments::PricingOptions,
         metrics::{MetricId, risk::MarketHistory},
-        recalibration::{
-            HazardRecalibrationAction, HazardRecalibrationRequest, QuoteBump, RecalibrationProvider,
-        },
     };
     use std::sync::Arc;
     let envelope: CalibrationEnvelope = serde_json::from_str(include_str!(
@@ -84,35 +81,28 @@ fn production_history_reuses_the_pricing_boundary_recalibration_provider() {
     let hazard = market.get_hazard("ISSUER-A-CDS").expect("hazard");
     let origin = hazard.base_date();
     let recipe = hazard.hazard_calibration().expect("replay recipe");
-    let tenor = recipe.spread_risk_inputs()[0].pillar_time;
-    let initial_spread = recipe.spread_risk_inputs()[0].quote["spread_bp"]
-        .as_f64()
-        .expect("spread");
+    // First IMM quote from example 03, delivered at 20 June 2027.
+    let first = &recipe.spread_risk_inputs()[0];
+    assert_eq!(first.pillar_date, date!(2027 - 06 - 20));
+    assert_eq!(first.quote["spread_bp"].as_f64(), Some(80.));
     let provider = Arc::new(CachedRecalibrationProvider::default());
-    let rebuilt = provider
-        .rebuild_hazard_curve(&HazardRecalibrationRequest {
-            hazard: Arc::clone(&hazard),
-            source_market: Arc::new(market.clone()),
-            target_market: Arc::new(market.clone()),
-            discount_curve_id: "USD-OIS".into(),
-            doc_clause: None,
-            cds_valuation_convention: None,
-            deal_quote_override: None,
-            action: HazardRecalibrationAction::SpreadBump(QuoteBump::TenorsBp(vec![(tenor, 10.0)])),
-        })
-        .expect("independent quote replay");
-    let shifted_spread = rebuilt
-        .hazard_calibration()
-        .expect("shifted recipe")
-        .spread_risk_inputs()[0]
-        .quote["spread_bp"]
-        .as_f64()
-        .expect("shifted spread");
-    assert!((shifted_spread - initial_spread - 10.0).abs() < 1e-10);
-    let shocked = market
-        .clone()
-        .insert(rebuilt.as_ref().clone())
-        .expect("insert market curve");
+    let shift = MarketScenario::new(
+        origin,
+        vec![RiskFactorShift {
+            factor: RiskFactorType::CreditSpread {
+                curve_id: "ISSUER-A-CDS".into(),
+                tenor_years: 1.1333333333333333,
+            },
+            shift: 0.001,
+        }],
+    );
+    let shocked =
+        apply_market_scenario(&shift, &market, Some(provider.as_ref())).expect("credit replay");
+    let shifted = shocked.get_hazard("ISSUER-A-CDS").unwrap();
+    assert_eq!(
+        shifted.hazard_calibration().unwrap().spread_risk_inputs()[0].quote["spread_bp"].as_f64(),
+        Some(90.)
+    );
     let mut bond = Bond::fixed(
         "HVAR-CREDIT",
         Money::from((1_000_000_i64, Currency::USD)),
@@ -126,22 +116,7 @@ fn production_history_reuses_the_pricing_boundary_recalibration_provider() {
     )
     .expect("credit bond");
     bond.credit_curve_id = Some("ISSUER-A-CDS".into());
-    let expected = bond.value(&shocked, origin).expect("shocked PV").amount()
-        - bond.value(&market, origin).expect("source PV").amount();
-    let history = MarketHistory::new(
-        origin,
-        1,
-        vec![MarketScenario::new(
-            origin,
-            vec![RiskFactorShift {
-                factor: RiskFactorType::CreditSpread {
-                    curve_id: "ISSUER-A-CDS".into(),
-                    tenor_years: tenor,
-                },
-                shift: 0.001,
-            }],
-        )],
-    );
+    let history = MarketHistory::new(origin, 1, vec![shift]);
     let result = bond
         .price_with_metrics(
             &market,
@@ -153,10 +128,23 @@ fn production_history_reuses_the_pricing_boundary_recalibration_provider() {
                 .with_recalibration_provider(provider),
         )
         .expect("historical full revaluation");
-    assert!(expected < 0.0, "credit widening loses value on a long bond");
+    // Independent daily midpoint integration with 40% recovery of par,
+    // U.S. semiannual coupons, ACT/360 intensity and a 5.1% 1Y OIS quote.
+    // Allow USD 15 on USD 1mm for CDS accrual and OIS settlement dates.
+    let actual = result.measures["hvar"];
     assert!(
-        (result.measures["hvar"] - expected).abs() < 1e-6,
-        "historical P&L must equal the explicitly replayed market P&L"
+        (actual - (-994.17259)).abs() < 15.,
+        "historical credit P&L {actual}"
+    );
+    // Routing parity, separate from the independent control above: the
+    // metric replays the scenario through the same recalibration provider as
+    // `apply_market_scenario`, so its one-scenario P&L is the bond's own
+    // revaluation on that replayed market.
+    let replayed = bond.value(&shocked, origin).expect("shocked PV").amount()
+        - bond.value(&market, origin).expect("source PV").amount();
+    assert!(
+        (actual - replayed).abs() < 1e-6,
+        "historical P&L {actual} must equal the replayed market P&L {replayed}"
     );
 }
 
@@ -265,11 +253,8 @@ fn production_time_roll_materializes_raw_index_fixings_before_curve_roll() {
         .expect("insert market curve")
         .insert(ForwardCurve::flat("USD-SOFR-3M", origin, 0.03, DayCount::Act360).expect("forward"))
         .expect("insert market curve");
-    let expected_index = market
-        .get_forward("USD-SOFR-3M")
-        .expect("forward")
-        .rate_between_dates(reset, date!(2025 - 04 - 03), 90.0 / 360.0)
-        .expect("projected index");
+    // Ninety days ACT/360, 3% continuous projection converted to a simple rate.
+    let expected_index = 0.030112781778135755;
     let mut instruments: Vec<Box<dyn Instrument>> = vec![Box::new(bond)];
     let mut ctx = ExecutionContext {
         market: &mut market,

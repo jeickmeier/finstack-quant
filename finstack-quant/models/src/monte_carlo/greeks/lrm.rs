@@ -261,42 +261,6 @@ pub fn lrm_vega_from_scores(
 mod tests {
     use super::*;
 
-    /// Compute rho (sensitivity to the flat risk-free rate) using LRM.
-    ///
-    /// For discounted GBM payoffs with standardized terminal shock `Z`, the score is:
-    /// ```text
-    /// ∂ln(p)/∂r = √T Z / σ
-    /// ```
-    /// so the present-value contribution becomes:
-    /// ```text
-    /// e^{-rT} payoff × (√T Z / σ - T)
-    /// ```
-    fn lrm_rho(
-        payoffs: &[f64],
-        terminal_shocks: &[f64],
-        volatility: f64,
-        time_to_maturity: f64,
-        discount_factor: f64,
-    ) -> (f64, f64) {
-        let mut stats = OnlineStats::new();
-        let drift_score_multiplier = time_to_maturity.sqrt() / volatility;
-
-        for (i, &payoff) in payoffs.iter().enumerate() {
-            let z_t = terminal_shocks[i];
-            let score = drift_score_multiplier * z_t - time_to_maturity;
-            let rho_contribution = discount_factor * payoff * score;
-            stats.update(rho_contribution).expect("finite contribution");
-        }
-
-        (
-            stats.get_mean().expect("finite mean").unwrap_or(f64::NAN),
-            stats
-                .get_stderr()
-                .expect("finite stderr")
-                .unwrap_or(f64::NAN),
-        )
-    }
-
     #[test]
     fn test_lrm_delta_basic() {
         // Simple test with fixed payoffs and Wiener paths
@@ -305,26 +269,23 @@ mod tests {
 
         let delta = lrm_delta(&payoffs, &wiener, 100.0, 0.2, 1.0, 1.0).expect("finite delta");
 
-        // Delta should be finite
-        assert!(delta.mean.is_finite());
-        assert!(delta.stderr >= 0.0);
+        // Independent sample mean and standard error for contributions
+        // [0.25, -0.075, 0.60]. Allow binary64 reduction roundoff.
+        assert!((delta.mean - 0.2583333333333333).abs() < 1e-15);
+        assert!((delta.stderr - 0.19490025939210834).abs() < 1e-15);
         assert_eq!(delta.num_paths, 3);
         assert!(delta.ci_95.0 < delta.mean && delta.mean < delta.ci_95.1);
     }
 
     #[test]
-    fn test_lrm_rho() {
-        let payoffs = vec![10.0, 8.0, 12.0];
-        let z_t = vec![0.5, -0.2, 0.3];
-
-        let (rho, _) = lrm_rho(&payoffs, &z_t, 0.2, 1.0, 0.95);
-
-        let expected = 0.95
-            * ((10.0 * (0.5 / 0.2 - 1.0))
-                + (8.0 * (-0.2 / 0.2 - 1.0))
-                + (12.0 * (0.3 / 0.2 - 1.0)))
-            / 3.0;
-        assert!((rho - expected).abs() < 1e-12);
+    fn discounted_vega_from_path_scores() {
+        // Per volatility point, with independent contributions 0.0475,
+        // -0.0152 and 0.0342. The public LRM estimators cover delta and vega.
+        let vega = lrm_vega_from_scores(&[10.0, 8.0, 12.0], &[0.5, -0.2, 0.3], 0.95)
+            .expect("valid discounted scores");
+        assert_eq!(vega.num_paths, 3);
+        assert!((vega.mean - 0.022166666666666668).abs() < 1e-15);
+        assert!((vega.stderr - 0.019073745772075757).abs() < 1e-15);
     }
 
     #[test]

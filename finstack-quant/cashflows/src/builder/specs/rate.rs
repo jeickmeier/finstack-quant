@@ -196,7 +196,7 @@ mod tests {
             let rate = coupon
                 .rate_for_period(start, end, 0.25, end, &market)
                 .expect("historical rate");
-            assert!((100_000_000.0 * 0.25 * rate - 1_000_000.0).abs() < 1e-8);
+            assert_eq!(rate, 0.04);
             assert!(
                 coupon
                     .rate_for_period(start, end, 0.25, end, &proxy_only)
@@ -220,13 +220,9 @@ mod tests {
             finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
         )
         .expect("valid curve");
-        let expected_proj = fwd
-            .rate_between_dates(
-                time::macros::date!(2025 - 04 - 09),
-                time::macros::date!(2025 - 07 - 09),
-                91.0 / 360.0,
-            )
-            .expect("factor projection");
+        // Offline Decimal log-linear discount factors on ACT/360 days
+        // 5 and 96 (Apr 9 / Jul 9). Allow binary interpolation rounding.
+        let expected_proj = 0.05298910562779234;
         let market = MarketContext::new()
             .insert(fwd)
             .expect("insert market curve");
@@ -280,13 +276,13 @@ mod tests {
         // The two-day lag moves publication before the valuation date (April 4).
         assert!(
             RateSpec::Floating(base_float)
-                .rate_for_period(start, end, 91.0 / 360.0, base, &market)
+                .rate_for_period(start, end, 0.25277777777777777, base, &market)
                 .is_err(),
             "the already published reset requires an observed fixing"
         );
 
         let r_lag0 = RateSpec::Floating(zero_lag)
-            .rate_for_period(start, end, 91.0 / 360.0, base, &market)
+            .rate_for_period(start, end, 0.25277777777777777, base, &market)
             .expect("lag 0 projection");
         assert!((r_lag0 - expected_proj).abs() < 1e-14);
     }

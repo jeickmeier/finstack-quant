@@ -16,7 +16,6 @@ from __future__ import annotations
 
 from datetime import date
 import json
-import math
 import sys
 
 import pytest
@@ -390,8 +389,6 @@ def test_grid_attribution_matches_hand_derived_golden() -> None:
     assert result["total_curve"] == pytest.approx(0.0021, abs=1e-12)
     assert result["total_sector"] == pytest.approx(0.0004, abs=1e-12)
     assert result["total_selection"] == pytest.approx(0.0023, abs=1e-12)
-    reconstructed = result["total_curve"] + result["total_sector"] + result["total_selection"]
-    assert reconstructed == pytest.approx(result["active_return"], abs=1e-12)
 
 
 def test_grid_attribution_accepts_keyword_arguments() -> None:
@@ -442,11 +439,10 @@ def test_grid_attribution_rejects_near_zero_net_weight_bucket() -> None:
     must be rejected, naming the cell and side.
     """
     portfolio = [_gpos("X", "GOVT", 0.5, 0.018), _gpos("Y", "GOVT", 0.5, 0.02)]
-    eps = 1e-8
     benchmark = [
         _gpos("X", "GOVT", 0.5, 0.02),
-        _gpos("X", "CORP", -(0.5 - eps), 0.01),
-        _gpos("Y", "GOVT", 1.0 - eps, 0.015),
+        _gpos("X", "CORP", -0.49999999, 0.01),
+        _gpos("Y", "GOVT", 0.99999999, 0.015),
     ]
 
     with pytest.raises(PortfolioError) as exc_info:
@@ -478,24 +474,11 @@ def test_grid_carino_link_reconstructs_compounded_active_return() -> None:
     assert linked["portfolio_return_compounded"] == pytest.approx(0.05945849, abs=1e-8)
     assert linked["benchmark_return_compounded"] == pytest.approx(0.04960025, abs=1e-8)
 
-    total = linked["linked_curve"] + linked["linked_sector"] + linked["linked_selection"]
-    geometric_active = linked["portfolio_return_compounded"] - linked["benchmark_return_compounded"]
-    assert total == pytest.approx(geometric_active, abs=1e-12)
-
-    # Carino smoothing must not be a no-op: arithmetic != geometric active return.
-    arithmetic_active = 2.0 * 0.0048
-    assert abs(arithmetic_active - geometric_active) > 1e-6
-
-    # Scale recomputed independently from the Carino formula, matching the Rust
-    # test's own recomputation rather than a value pulled from the code under
-    # test. Pins each linked total against its per-period effect x scale, which
-    # also catches a linked_sector/linked_selection swap (0.0004 != 0.0023).
-    k = (math.log(1.0293) - math.log(1.0245)) / 0.0048
-    kk = (math.log(1.05945849) - math.log(1.04960025)) / (0.05945849 - 0.04960025)
-    scale = k / kk
-    assert linked["linked_curve"] == pytest.approx(2.0 * scale * 0.0021, abs=1e-10)
-    assert linked["linked_sector"] == pytest.approx(2.0 * scale * 0.0004, abs=1e-10)
-    assert linked["linked_selection"] == pytest.approx(2.0 * scale * 0.0023, abs=1e-10)
+    # Two identical return pairs give a Carino multiplier of 2.0538
+    # on each single-period component. Absolute tolerance in decimal returns.
+    assert linked["linked_curve"] == pytest.approx(0.00431298, abs=1e-10)
+    assert linked["linked_sector"] == pytest.approx(0.00082152, abs=1e-10)
+    assert linked["linked_selection"] == pytest.approx(0.00472374, abs=1e-10)
     assert len(linked["periods"]) == 2
 
 
@@ -522,11 +505,11 @@ def test_grid_carino_link_rejects_inconsistent_period_contract() -> None:
     """Finite but tampered returns/effects fail before Carino scaling."""
     period = json.loads(_grid_golden_period_json())
 
-    bad_active = {**period, "active_return": period["active_return"] + 0.001}
+    bad_active = {**period, "active_return": 0.0058}
     with pytest.raises(PortfolioError, match="active_return"):
         grid_carino_link([bad_active]).to_json()
 
-    bad_total = {**period, "total_selection": period["total_selection"] + 0.001}
+    bad_total = {**period, "total_selection": 0.0033}
     with pytest.raises(PortfolioError, match="does not reconcile"):
         grid_carino_link([bad_total]).to_json()
 
@@ -545,19 +528,20 @@ def test_grid_carino_link_denies_unknown_period_fields() -> None:
 def test_factor_brinson_attribution_matches_binary_golden() -> None:
     """Re-pins the Rust `binary_factors_reproduce_brinson_fachler_exactly` golden."""
     input_data = _factor_brinson_binary_input()
-    f_b = [0.02, 0.31 / 7.0]
+    f_b = [0.02, 0.04428571428571428]
     result = json.loads(factor_brinson_attribution(input_data, f_b).to_json())
 
     assert result["active_return"] == pytest.approx(0.02, abs=1e-12)
     assert result["allocation"] == pytest.approx(0.0145714285714286, abs=1e-12)
     assert result["selection"] == pytest.approx(0.0054285714285714, abs=1e-12)
-    assert result["allocation"] + result["selection"] == pytest.approx(result["active_return"], abs=1e-12)
 
 
 def test_factor_brinson_attribution_accepts_keyword_arguments() -> None:
     """The advertised ``text_signature`` names are the real keyword names."""
     input_data = _factor_brinson_binary_input()
-    result = json.loads(factor_brinson_attribution(input=input_data, factor_returns=[0.02, 0.31 / 7.0]).to_json())
+    result = json.loads(
+        factor_brinson_attribution(input=input_data, factor_returns=[0.02, 0.04428571428571428]).to_json()
+    )
     assert result["allocation"] == pytest.approx(0.0145714285714286, abs=1e-12)
 
 
@@ -585,7 +569,7 @@ def test_factor_brinson_attribution_denies_unknown_input_fields() -> None:
     """An unknown field on ``FactorBrinsonInput`` fails closed."""
     bad_input = {**_factor_brinson_binary_input(), "surprise": 1.0}
     with pytest.raises(ValueError, match=r"^invalid input: unknown field `surprise`"):
-        factor_brinson_attribution(bad_input, [0.02, 0.31 / 7.0])
+        factor_brinson_attribution(bad_input, [0.02, 0.04428571428571428])
 
 
 # analytics constrained_least_squares tests
@@ -680,7 +664,7 @@ def test_multi_factor_greeks_accepts_noisy_subnormal_zero_intercept_and_rejects_
     )
     assert fit.alpha == 0.0
     assert fit.betas[0] == pytest.approx(1.0, abs=1e-12)
-    assert fit.r_squared == pytest.approx(5.0 / 9.0, abs=1e-12)
+    assert fit.r_squared == pytest.approx(0.5555555555555556, abs=1e-12)
 
     with pytest.raises(RuntimeError, match=r"(?i)underflowed"):
         constrained_least_squares(
@@ -718,4 +702,9 @@ def test_constrained_factor_returns_satisfy_factor_brinson_completeness() -> Non
     }
     result = json.loads(factor_brinson_attribution(input_data, f_b).to_json())
 
-    assert result["allocation"] + result["selection"] == pytest.approx(result["active_return"], abs=1e-12)
+    # Independently solve the two-column least squares normal equations
+    # subject to 0.8 f1 - 0.05 f2 = 0.037. Components in decimal return.
+    assert f_b == pytest.approx([0.04695654921788592, 0.011304787486174746], abs=1e-12)
+    assert result["allocation"] == pytest.approx(0.00976901880233845, abs=1e-12)
+    assert result["selection"] == pytest.approx(0.010230981197661552, abs=1e-12)
+    assert result["active_return"] == pytest.approx(0.02, abs=1e-12)

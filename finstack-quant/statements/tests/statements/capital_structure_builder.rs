@@ -159,6 +159,9 @@ fn resolved_terms_and_schedule_survive_attachment_and_replay() {
             .as_ref()
             .expect("capital structure")
             .debt_instruments;
+        assert_eq!(debt.len(), 2);
+        assert_eq!(debt[0].id, "BOND-001");
+        assert_eq!(debt[1].id, "SWAP-001");
         for (entry, expected) in debt.iter().zip(&expected) {
             assert_eq!(&terms(&entry.spec), expected, "{}", entry.id);
         }

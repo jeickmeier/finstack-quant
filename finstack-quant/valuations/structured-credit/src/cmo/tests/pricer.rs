@@ -1,7 +1,6 @@
 use super::*;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::DayCountContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::InterpStyle;
 use time::Month;
@@ -76,53 +75,41 @@ fn test_reference_tranche_schedule_preserves_scheduled_and_prepay_rows() {
 fn principal_tranche_receipts_retire_exact_face_including_z_accretion() {
     let as_of = time::macros::date!(2024 - 01 - 15);
     let mut cmo = AgencyCmo::example_accrual().unwrap();
-    let face = Money::from_decimal_str("39999999.99999999991111", Currency::USD).unwrap();
+    let face = Money::from_decimal_str("39999999.99999999991111", Currency::USD).expect("face");
     cmo.waterfall.tranches[0].current_face = face;
-    for tranche in &cmo.waterfall.tranches {
+    for (id, opening, pik_count) in [
+        ("A", face, 0),
+        ("B", Money::from((30_000_000_i64, Currency::USD)), 0),
+        ("Z", Money::from((30_000_000_i64, Currency::USD)), 124),
+    ] {
         let mut reference = cmo.clone();
-        reference.reference_tranche_id = tranche.id.clone();
-        let schedule = build_reference_tranche_schedule(&reference, as_of, None).unwrap();
-        let flows = schedule.get_flows();
-        let capitalized = flows.iter().filter(|row| row.get_kind() == CFKind::Pik);
-        let claim = tranche
-            .current_face
-            .checked_sum_exact(capitalized.map(|row| {
-                assert_eq!(row.get_amount(), Money::zero(Currency::USD));
-                row.get_principal_delta().unwrap()
-            }))
-            .unwrap();
-        let repaid = Money::zero(Currency::USD)
-            .checked_sum_exact(
-                flows
-                    .iter()
-                    .filter(|row| {
-                        matches!(row.get_kind(), CFKind::Amortization | CFKind::PrePayment)
-                    })
-                    .map(|row| row.get_amount()),
-            )
-            .unwrap();
-        assert_eq!(claim, repaid, "unsettled face on {}", tranche.id);
-        if tranche.tranche_type == CmoTrancheType::Accrual {
-            assert!(claim.amount_decimal() > tranche.current_face.amount_decimal());
+        reference.reference_tranche_id = id.into();
+        let schedule = build_reference_tranche_schedule(&reference, as_of, None).expect("schedule");
+        // The production balance replay rejects overpayments and retains
+        // sub-cent precision. A and B retire before Z switches to cash.
+        let balances = schedule
+            .outstanding_at_dates(&[as_of, Date::MAX])
+            .expect("principal path");
+        assert_eq!(balances, [opening, Money::zero(Currency::USD)], "{id}");
+        let pik: Vec<_> = schedule
+            .get_flows()
+            .iter()
+            .filter(|row| row.get_kind() == CFKind::Pik)
+            .collect();
+        assert_eq!(pik.len(), pik_count);
+        for row in pik {
+            assert_eq!(row.get_amount(), Money::zero(Currency::USD));
+            assert!(
+                row.get_principal_delta()
+                    .expect("capitalized interest")
+                    .amount()
+                    > 0.0
+            );
         }
     }
 }
 
-/// PAC/support schedule classification.
-///
-/// RE-BLESSED for item 1 (library-self-calculated regression, no external
-/// provenance). Before the PAC context was wired in, the PAC tranche fell
-/// through to balance-limited sequential allocation and therefore received
-/// prepayment principal — this test previously asserted that buggy
-/// behavior (`PrePayment` rows on the PAC reference tranche).
-///
-/// With the PAC schedule now driving amortization, a PAC tranche *within
-/// its collar* receives only scheduled principal (its collateral-derived
-/// collar schedule) — never prepayment. The correct, fixture-independent
-/// expectations are:
-///   - the PAC reference schedule has `Amortization` (scheduled) rows;
-///   - the PAC reference schedule has **no** `PrePayment` rows while the
-///     pool runs inside the collar.
+/// Within the collar the PAC receives scheduled principal only.
 #[test]
 fn test_pac_support_reference_schedule_preserves_prepayment_rows() {
     let cmo = AgencyCmo::example_pac_support().expect("PAC/support example is valid");
@@ -160,8 +147,9 @@ fn test_price_cmo() {
 
     let pv = price_cmo(&cmo, &market, as_of).expect("should price");
 
-    // PV should be positive
-    assert!(pv.amount() > 0.0);
+    // USD dirty price on the independent 100 PSA monthly ledger,
+    // US bank following dates, and linear Act/365F discount factors.
+    assert!((pv.amount() - 38_635_401.898_217_32).abs() < 1e-6, "{pv}");
 }
 
 /// PAC targets come from the persisted contract, including its payment dates.
@@ -183,28 +171,43 @@ fn test_pac_tranche_amortizes_on_pac_schedule_not_sequential() {
         .as_ref()
         .expect("dated PAC contract");
 
-    // Within the collar, the PAC tranche's principal each period must not
-    // exceed the PAC schedule amount for that period (the defining PAC
-    // property). A plain-sequential fallback would hand the PAC the full
-    // collateral principal and violate this for early periods.
-    let mut total_pac_principal = 0.0;
-    for (i, cf) in pac_cfs.iter().enumerate() {
-        let scheduled = schedule.get_payment(cf.payment_date);
-        let principal = cf.total - cf.interest;
-        total_pac_principal += principal;
-        assert!(
-            principal <= scheduled + 1.0,
-            "period {i}: PAC principal {principal} exceeds PAC schedule {scheduled}; \
-             PAC is being priced as a plain sequential"
-        );
+    // Independent 24-month PAC contract on a USD 100m mortgage annuity
+    // at 4.5% with a 100–300 PSA collar. The lower speed sets each target
+    // in this window. Allow sub-cent differences from annuity arithmetic.
+    // Each row gives the target and the payment. Collateral ages in
+    // whole months of 30.4375 days, so available principal can fall short.
+    let expected = [
+        (148_345.306_124_45, 148_345.306_124_45),
+        (165_458.008_084_4, 148_792.250_350_49),
+        (182_522.577_260_9, 165_881.621_374_17),
+        (199_530.159_652_37, 182_922.601_923_44),
+        (216_471.918_291_49, 199_906.348_402_37),
+        (233_339.040_859_97, 216_824.034_487_01),
+        (250_122.747_311_4, 233_666.858_732_69),
+        (266_814.297_494_31, 250_426.052_189_89),
+        (283_404.998_764_74, 267_092.886_018_93),
+        (299_886.213_581_2, 283_658.679_095_57),
+        (316_249.367_070_6, 300_114.805_596_52),
+        (332_485.954_558_09, 316_452.702_558),
+        (348_587.549_049_81, 348_587.549_049_81),
+        (364_545.808_660_84, 348_680.306_793_73),
+        (380_352.483_977_87, 364_610.155_182_3),
+        (395_999.425_348_58, 380_388.326_357_66),
+        (411_478.590_088_07, 396_006.684_784),
+        (426_782.049_593_39, 411_457.202_008_87),
+        (441_901.996_357_29, 426_731.963_766_53),
+        (456_830.750_872_66, 441_823.176_980_12),
+        (471_560.768_418_46, 456_723.176_654_29),
+        (486_084.645_718_87, 471_424.432_649_34),
+        (500_395.127_467_48, 485_919.556_328_54),
+        (514_485.112_707_3, 500_201.307_069_7),
+    ];
+    assert_eq!(pac_cfs.len(), expected.len());
+    for (cf, (target, payment)) in pac_cfs.iter().zip(expected) {
+        assert!((schedule.get_payment(cf.payment_date) - target).abs() < 1e-6);
+        assert!((cf.scheduled_principal - payment).abs() < 1e-6);
+        assert!(cf.prepayment_principal.abs() < 1e-6);
     }
-
-    // And the PAC must actually receive some scheduled principal — i.e.
-    // the schedule path is live, not a degenerate all-zero schedule.
-    assert!(
-        total_pac_principal > 0.0,
-        "PAC tranche received no principal over 24 months"
-    );
 }
 
 #[test]
@@ -212,8 +215,86 @@ fn mixed_io_references_match_waterfall_and_conserve_collateral_cash() {
     use super::super::types::CmoWaterfall;
     use finstack_quant_valuations_core::instruments::Instrument;
 
+    // Offline 12-month, 4% level-payment loan ledger with no prepayments.
+    // Exact rational monthly growth (301/300), cash quoted to 8 decimals.
+    // The PO retires in month seven. SEQ receives its 3.5% coupon first.
+    // The remaining interest funds one 175 bp or two ordered 87.5 bp strips.
+    const PO: [f64; 12] = [
+        8_181_657.086_222_46,
+        8_208_929.276_509_87,
+        8_236_292.374_098_23,
+        8_263_746.682_011_89,
+        8_291_292.504_285_27,
+        8_318_930.145_966_22,
+        499_151.930_906_06,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+    ];
+    const SEQ: [f64; 12] = [
+        145_833.333_333_33,
+        145_833.333_333_33,
+        145_833.333_333_33,
+        145_833.333_333_33,
+        145_833.333_333_33,
+        145_833.333_333_33,
+        7_993_341.315_546_71,
+        8_497_426.881_215_05,
+        8_500_916.248_762_06,
+        8_504_417.247_534_23,
+        8_507_929.916_302_3,
+        8_511_454.293_966_28,
+    ];
+    const SINGLE: [f64; 12] = [
+        145_833.333_333_33,
+        121_970.166_831_85,
+        98_027.456_442_03,
+        74_004.937_017_58,
+        49_902.342_528_38,
+        25_719.406_057_54,
+        1_455.859_798_48,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+    ];
+    const FIRST: [f64; 12] = [
+        72_916.666_666_67,
+        66_950.875_041_3,
+        60_965.197_443_84,
+        54_959.567_587_73,
+        48_933.918_965_43,
+        25_719.406_057_54,
+        1_455.859_798_48,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+    ];
+    const SECOND: [f64; 12] = [
+        72_916.666_666_67,
+        55_019.291_790_56,
+        37_062.258_998_19,
+        19_045.369_429_85,
+        968.423_562_95,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+    ];
+
     let face = |amount| Money::new(amount, Currency::USD).expect("money");
-    for io_count in [1, 2] {
+    for strips in [
+        vec![("IO0", 0.0175, 3, SINGLE)],
+        vec![("IO0", 0.00875, 3, FIRST), ("IO1", 0.00875, 4, SECOND)],
+    ] {
         let mut cmo = AgencyCmo::example_io_po().expect("CMO");
         let mut po = CmoTranche::po_strip("PO", face(50_000_000.0));
         po.priority = 1;
@@ -221,14 +302,12 @@ fn mixed_io_references_match_waterfall_and_conserve_collateral_cash() {
             po,
             CmoTranche::sequential("SEQ", face(50_000_000.0), 0.035, 2),
         ];
-        for i in 0..io_count {
-            let mut io = CmoTranche::io_strip(
-                &format!("IO{i}"),
-                face(100_000_000.0),
-                0.0175 / f64::from(io_count),
-            );
-            io.priority = 3 + i as u32;
+        let mut expectations = vec![("PO", PO), ("SEQ", SEQ)];
+        for (id, coupon, priority, expected) in strips {
+            let mut io = CmoTranche::io_strip(id, face(100_000_000.0), coupon);
+            io.priority = priority;
             tranches.push(io);
+            expectations.push((id, expected));
         }
         cmo.waterfall = CmoWaterfall::new(tranches);
         cmo.reference_tranche_id = "IO0".into();
@@ -236,7 +315,7 @@ fn mixed_io_references_match_waterfall_and_conserve_collateral_cash() {
         pool.original_face = face(100_000_000.0);
         pool.current_face = pool.original_face;
         pool.issue_date = cmo.issue_date;
-        pool.maturity = pool.issue_date.add_months(12).expect("maturity");
+        pool.maturity = date!(2025 - 01 - 01);
         pool.wam_months = 12;
         pool.wac = 0.04;
         pool.coupon = 0.035;
@@ -247,17 +326,26 @@ fn mixed_io_references_match_waterfall_and_conserve_collateral_cash() {
         cmo.validate_invariants().expect("accepted deal");
         let as_of = cmo.issue_date;
         let collateral = generate_cashflows(&pool, as_of, None).expect("cashflows");
-        let reference_flows: Vec<_> = cmo
-            .waterfall
-            .tranches
-            .iter()
-            .map(|tranche| {
+        let reference_flows: Vec<_> = expectations
+            .into_iter()
+            .map(|(id, expected)| {
                 let mut reference = cmo.clone();
-                reference.reference_tranche_id = tranche.id.clone();
-                generate_tranche_cashflows(&reference, as_of, None).expect("reference")
+                reference.reference_tranche_id = id.into();
+                let flows = generate_tranche_cashflows(&reference, as_of, None).expect("reference");
+                assert_eq!(flows.len(), expected.len());
+                for (flow, cash) in flows.iter().zip(expected) {
+                    assert!(
+                        (flow.total - cash).abs() < 1e-6,
+                        "{id} on {}: {}",
+                        flow.payment_date,
+                        flow.total
+                    );
+                }
+                (id, flows)
             })
             .collect();
         let mut waterfall = cmo.waterfall.clone();
+        assert_eq!(collateral.len(), 12);
         for (period, cf) in collateral.iter().enumerate() {
             let result = execute_waterfall_with_principal_breakdown(
                 &mut waterfall,
@@ -269,25 +357,20 @@ fn mixed_io_references_match_waterfall_and_conserve_collateral_cash() {
                 cf.payment_date,
             )
             .expect("waterfall");
-            let mut total = 0.0;
-            for (tranche, flows) in cmo.waterfall.tranches.iter().zip(&reference_flows) {
+            for (id, flows) in &reference_flows {
                 let allocation = result
                     .allocations
                     .iter()
-                    .find(|a| a.tranche_id == tranche.id)
+                    .find(|a| a.tranche_id == *id)
                     .expect("allocation");
-                assert!((flows[period].interest - allocation.interest).abs() < 1e-7);
-                assert!(
-                    (flows[period].total - allocation.principal - allocation.interest).abs() < 1e-7
-                );
-                assert!((flows[period].ending_balance - allocation.ending_balance).abs() < 1e-7);
-                total += flows[period].total;
+                let flow = &flows[period];
+                assert!((flow.interest - allocation.interest).abs() < 1e-7);
+                assert!((flow.scheduled_principal - allocation.principal).abs() < 1e-7);
+                assert!(flow.prepayment_principal.abs() < 1e-7);
+                assert!((flow.ending_balance - allocation.ending_balance).abs() < 1e-7);
             }
-            assert!(
-                (total + result.residual_interest + result.residual_principal - cf.total).abs()
-                    < 1e-6,
-                "all reference classes must conserve collateral cash in period {period}"
-            );
+            assert!(result.residual_interest.abs() < 1e-6);
+            assert!(result.residual_principal.abs() < 1e-6);
         }
     }
 }
@@ -306,35 +389,22 @@ fn io_plus_po_pv_bounded_by_collateral_pv() {
     let io_pv = price_cmo(&io_cmo, &market, as_of).expect("IO prices");
     assert!(io_pv.amount() > 0.0, "IO PV must be positive");
 
-    let mut po_cmo = cmo.clone();
+    let mut po_cmo = cmo;
     po_cmo.reference_tranche_id = "PO".to_string();
     let po_pv = price_cmo(&po_cmo, &market, as_of).expect("PO prices");
     assert!(po_pv.amount() > 0.0, "PO PV must be positive");
 
-    // Collateral PV: discount the pool's total investor cashflows with
-    // the same curve and day count as the tranche pricer.
-    let collateral = resolve_collateral(&cmo, as_of).expect("collateral resolves");
-    let collateral_cfs =
-        generate_cashflows(&collateral, as_of, None).expect("collateral cashflows");
-    let curve = market
-        .get_discount(&cmo.discount_curve_id)
-        .expect("discount curve");
-    let day_count = curve.day_count();
-    let mut collateral_pv = 0.0;
-    for cf in &collateral_cfs {
-        let years = day_count
-            .year_fraction(as_of, cf.payment_date, DayCountContext::default())
-            .expect("year fraction");
-        let total = cf.interest + cf.scheduled_principal + cf.prepayment;
-        collateral_pv += total * curve.df(years).expect("df");
-    }
-
-    let combined = io_pv.amount() + po_pv.amount();
+    // Independently valued monthly strip ledgers in USD. 100 PSA on
+    // 4% WAC, 3.5% pass-through, QuantLib Federal Reserve following on the
+    // 25th, Act/365F dated linear discounts. The two strips exhaust the
+    // collateral. The tolerance permits only floating-point accumulation.
     assert!(
-        combined <= collateral_pv * (1.0 + 1e-9) + 1e-6,
-        "IO ({}) + PO ({}) = {combined} must not exceed collateral PV {collateral_pv}",
-        io_pv.amount(),
-        po_pv.amount()
+        (io_pv.amount() - 27_415_236.847_751_11).abs() < 1e-6,
+        "IO {io_pv}"
+    );
+    assert!(
+        (po_pv.amount() - 65_341_935.220_409_18).abs() < 1e-6,
+        "PO {po_pv}"
     );
 }
 
@@ -398,11 +468,9 @@ fn z_accretion_accelerates_senior_retirement() {
 
     let plain_retire = retirement_period(&plain);
     let accrual_retire = retirement_period(&accrual);
-    assert!(
-        accrual_retire < plain_retire,
-        "A must retire strictly earlier with a Z accrual ({accrual_retire}) than with a \
-         plain sequential third tranche ({plain_retire})"
-    );
+    // Zero-based payoff rows on the independent monthly ledgers.
+    assert_eq!(plain_retire, 86);
+    assert_eq!(accrual_retire, 69);
 }
 
 /// Deal-level cash conservation with a Z tranche: across every period,
@@ -418,10 +486,33 @@ fn z_deal_cash_conservation_across_periods() {
     let collateral_cfs =
         generate_cashflows(&collateral, as_of, None).expect("collateral cashflows");
 
+    // Offline ledger in USD for each of the 360 contractual months.
+    // Columns are A, B, Z, excess interest and collateral cash. The
+    // 4.5% mortgage annuity runs at 100 PSA after scheduled amortization.
+    // Ages use whole elapsed months of 30.4375 days at each month end.
+    // Z accrues 4% annually, compounded monthly until A and B retire, directing
+    // its coupon to them. Roundoff allowance is below one cent per row.
+    let ledger: Vec<[f64; 5]> =
+        serde_json::from_str(include_str!("accrual_cashflows.json")).expect("monthly ledger");
+    assert_eq!(ledger.len(), 360);
+    assert_eq!(collateral_cfs.len(), ledger.len());
+    for (id, column) in [("A", 0), ("B", 1), ("Z", 2)] {
+        let mut reference = cmo.clone();
+        reference.reference_tranche_id = id.into();
+        let flows = generate_tranche_cashflows(&reference, as_of, None).expect("tranche");
+        assert_eq!(flows.len(), ledger.len());
+        for (flow, row) in flows.iter().zip(&ledger) {
+            assert!(
+                (flow.total - row[column]).abs() < 1e-4,
+                "{id} on {}: {}",
+                flow.payment_date,
+                flow.total
+            );
+        }
+    }
+
     let mut waterfall = cmo.waterfall;
-    let mut total_in = 0.0;
-    let mut total_out = 0.0;
-    for cf in &collateral_cfs {
+    for (cf, row) in collateral_cfs.iter().zip(&ledger) {
         let result = execute_waterfall_with_principal_breakdown(
             &mut waterfall,
             cf.scheduled_principal,
@@ -431,20 +522,11 @@ fn z_deal_cash_conservation_across_periods() {
             cf.accrual_fraction,
             cf.payment_date,
         )
-        .expect("valid execute_waterfall_with_principal_breakdown fixture");
-        total_in += cf.scheduled_principal + cf.prepayment + cf.interest;
-        total_out += result
-            .allocations
-            .iter()
-            .map(|a| a.interest + a.principal)
-            .sum::<f64>()
-            + result.residual_interest
-            + result.residual_principal;
+        .expect("waterfall");
+        assert!((result.residual_interest - row[3]).abs() < 1e-4);
+        assert!(result.residual_principal.abs() < 1e-4);
+        assert!((cf.total - row[4]).abs() < 1e-4);
     }
-    assert!(
-        (total_in - total_out).abs() < 1e-4,
-        "tranche cash + residuals {total_out} must equal collateral cash {total_in}"
-    );
 }
 
 /// Priced Z cashflows are cash-only: no phantom interest while the
@@ -472,7 +554,7 @@ fn z_tranche_priced_on_cash_only() {
         .iter()
         .position(|cf| cf.total > 0.0)
         .expect("Z eventually pays cash");
-    assert!(first_cash > 0, "Z must not pay cash in period 0");
+    assert_eq!(first_cash, 123);
     for cf in &cfs[..first_cash] {
         assert!(
             cf.interest.abs() < 1e-9 && (cf.total - cf.interest).abs() < 1e-9,
@@ -516,15 +598,14 @@ fn date_offset_rejects_assumed_collateral_overflow() {
 fn seasoned_io_uses_current_reference_balance() {
     let mut cmo = AgencyCmo::example_io_po().expect("cmo");
     for tranche in &mut cmo.waterfall.tranches {
-        tranche.current_face =
-            Money::new(tranche.original_face.amount() * 0.6, Currency::USD).expect("money");
+        tranche.current_face = Money::new(60_000_000.0, Currency::USD).expect("money");
         if tranche.tranche_type == CmoTrancheType::InterestOnly {
             tranche.coupon = 0.01;
         }
     }
     let as_of = date!(2024 - 01 - 15);
     let flows = generate_tranche_cashflows(&cmo, as_of, Some(1)).expect("flows");
-    let expected = 60_000_000.0 * 0.01 / 12.0;
+    let expected = 50_000.0;
     assert!(
         (flows[0].interest - expected).abs() < 1e-8,
         "{} versus {expected}",
@@ -556,7 +637,7 @@ fn io_on_seasoned_collateral_accrues_on_its_current_notional() {
     cmo.validate().expect("deal is consistent");
 
     let flows = generate_tranche_cashflows(&cmo, as_of, Some(2)).expect("flows");
-    let expected = 70_000_000.0 * 0.035 / 12.0;
+    let expected = 204_166.666_666_666_66;
     assert!(
         (flows[0].interest - expected).abs() < 1e-6,
         "IO first coupon {} versus {expected}",
@@ -577,7 +658,7 @@ fn tranche_interest_uses_collateral_day_count() {
     pool.day_count = DayCount::Act360;
     cmo.collateral = Some(Box::new(pool));
     let flows = generate_tranche_cashflows(&cmo, as_of, Some(1)).expect("flows");
-    let expected = 40_000_000.0 * 0.035 * 31.0 / 360.0;
+    let expected = 120_555.555_555_555_56;
     assert!(
         (flows[0].interest - expected).abs() < 1e-6,
         "{} versus {expected}",
@@ -607,8 +688,7 @@ fn seasoned_pac_keeps_original_dated_targets_after_serialization() {
     let mut cmo = AgencyCmo::example_pac_support().expect("PAC contract");
     let original = serde_json::to_value(&cmo.waterfall.tranches[0].pac_schedule).expect("schedule");
     for tranche in &mut cmo.waterfall.tranches {
-        tranche.current_face =
-            Money::new(0.8 * tranche.current_face.amount(), Currency::USD).expect("seasoned face");
+        tranche.current_face = Money::from((40_000_000_i64, Currency::USD));
     }
     cmo.collateral_wam_months = Some(358);
     let roundtrip: AgencyCmo =
@@ -622,22 +702,22 @@ fn seasoned_pac_keeps_original_dated_targets_after_serialization() {
         .expect("contract");
     assert_eq!(serde_json::to_value(plan).expect("schedule"), original);
     assert!(flows[0].payment_date > plan.payments[0].date);
-    let pool = resolve_collateral(&roundtrip, date!(2024 - 03 - 15)).expect("pool");
-    let collateral =
-        finstack_quant_valuations_fixed_income::mbs_passthrough::pricer::generate_cashflows(
-            &pool,
-            date!(2024 - 03 - 15),
-            Some(3),
-        )
-        .expect("collateral flows");
-    for (flow, pool_flow) in flows.into_iter().zip(collateral) {
-        let available = pool_flow.scheduled_principal + pool_flow.prepayment;
-        let target = plan.get_payment(flow.payment_date).min(available);
+    // Offline 4.5% WAC ledger on 80M with 358 months left. The first
+    // three months at 100 PSA are collateral-limited. All available
+    // principal pays the scheduled PAC claim, including the in-flight row.
+    let expected = [
+        (date!(2024 - 03 - 25), 119_748.465_565_861_87),
+        (date!(2024 - 04 - 25), 133_441.930_490_923_38),
+        (date!(2024 - 05 - 28), 147_096.360_167_992_36),
+    ];
+    assert_eq!(flows.len(), expected.len());
+    for (flow, (date, principal)) in flows.iter().zip(expected) {
+        assert_eq!(flow.payment_date, date);
         assert!(
-            (flow.scheduled_principal + flow.prepayment_principal - target).abs() < 1e-7,
-            "flow {flow:?}, target {}",
-            plan.get_payment(flow.payment_date)
+            (flow.scheduled_principal - principal).abs() < 1e-7,
+            "{flow:?}"
         );
+        assert_eq!(flow.prepayment_principal, 0.0);
     }
 }
 
@@ -645,11 +725,8 @@ fn seasoned_pac_keeps_original_dated_targets_after_serialization() {
 /// dollar-roll metrics tests in `finstack-quant-valuations-fixed-income` for
 /// the TBA and roll cases of the same invariant.
 mod rate_risk_rebuild_tests {
-    use super::{price_cmo, resolve_collateral};
     use crate::cmo::AgencyCmo;
-    use finstack_quant_cashflows::builder::PrepaymentModelSpec;
     use finstack_quant_core::dates::Date;
-    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_core::math::interp::InterpStyle;
@@ -664,7 +741,7 @@ mod rate_risk_rebuild_tests {
             .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(AS_OF)
-                    .knots([(0.0, 1.0), (40.0, (-0.04_f64 * 40.0).exp())])
+                    .knots([(0.0, 1.0), (40.0, 0.201_896_517_994_655_4)])
                     .interp(InterpStyle::LogLinear)
                     .day_count(finstack_quant_core::dates::DayCount::Act365F)
                     .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -672,22 +749,6 @@ mod rate_risk_rebuild_tests {
                     .expect("curve"),
             )
             .expect("insert market curve")
-    }
-
-    fn bumped(bp: f64) -> MarketContext {
-        market()
-            .bump([MarketBump::DiscountCurve {
-                id: "USD-OIS".into(),
-                spec: BumpSpec::parallel_bp(bp),
-            }])
-            .expect("bump")
-    }
-
-    fn psa(model: &PrepaymentModelSpec) -> f64 {
-        match model {
-            PrepaymentModelSpec::Psa { speed_multiplier } => *speed_multiplier,
-            _ => panic!("generic pools use a PSA model"),
-        }
     }
 
     fn dv01(instrument: &dyn Instrument) -> f64 {
@@ -702,38 +763,17 @@ mod rate_risk_rebuild_tests {
             .measures["dv01"]
     }
 
-    fn assert_prepayment_aware(actual: f64, expected: f64, static_dv01: f64) {
-        assert!(
-            (actual - expected).abs() < 1e-6 * expected.abs().max(1.0),
-            "dv01 {actual} versus hand {expected}"
-        );
-        assert!(
-            (actual - static_dv01).abs() > 1e-3 * static_dv01.abs(),
-            "dv01 {actual} must differ from the static-prepayment {static_dv01}"
-        );
-    }
-
     #[test]
     fn cmo_dv01_shifts_the_collateral_speed() {
-        let mut cmo = AgencyCmo::example().expect("cmo");
-        cmo.metric_pricing_overrides.bump_config.rate_bump_bp = Some(1.0);
-        let collateral = resolve_collateral(&cmo, AS_OF).expect("collateral");
-        let base_psa = psa(&collateral.prepayment_spec);
-        let at = |bp: f64| {
-            let mut pool = collateral.clone();
-            pool.prepayment_spec = PrepaymentModelSpec::psa(base_psa * 2f64.powf(-0.01 * bp));
-            let mut shifted = cmo.clone();
-            shifted.collateral = Some(Box::new(pool));
-            price_cmo(&shifted, &bumped(bp), AS_OF)
-                .expect("price")
-                .amount()
-        };
-        let expected = (at(1.0) - at(-1.0)) / 2.0;
-        let static_dv01 = (price_cmo(&cmo, &bumped(1.0), AS_OF).expect("up").amount()
-            - price_cmo(&cmo, &bumped(-1.0), AS_OF)
-                .expect("down")
-                .amount())
-            / 2.0;
-        assert_prepayment_aware(dv01(&cmo), expected, static_dv01);
+        let cmo = AgencyCmo::example().expect("cmo");
+        // Offline sequential Class A ledger including December's in-flight
+        // payment. At 4% ±1 bp the 100 PSA speed halves per +100 bp. The
+        // signed central USD move differs from static PSA (−10,881.64).
+        let actual = dv01(&cmo);
+        let expected = -13_585.625_981_882_215_f64;
+        assert!(
+            (actual - expected).abs() < 1e-6 * expected.abs(),
+            "DV01 {actual} vs {expected}"
+        );
     }
 }

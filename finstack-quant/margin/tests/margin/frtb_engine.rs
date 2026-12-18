@@ -43,17 +43,8 @@ fn single_girr_delta_produces_positive_charge() {
     let result = engine.calculate(&sens).expect("calculate");
     // RW for 5Y = 1.1, so WS = 100K * 1.1 = 110K.
     // Single factor in single bucket: charge = |WS| = 110K.
-    assert!(
-        result.total > 100_000.0,
-        "GIRR delta charge should reflect risk weight: {}",
-        result.total
-    );
-    assert!(
-        result
-            .delta_by_risk_class
-            .contains_key(&FrtbRiskClass::Girr),
-        "GIRR should be in delta breakdown"
-    );
+    assert!((result.total - 110_000.0).abs() < 1e-8);
+    assert!((result.delta_by_risk_class[&FrtbRiskClass::Girr] - 110_000.0).abs() < 1e-8);
 }
 
 #[test]
@@ -61,7 +52,7 @@ fn same_tenor_distinct_yield_curves_retain_basis_risk() {
     let engine = FrtbSbaEngine::new(vec![CorrelationScenario::Medium], vec![FrtbRiskClass::Girr])
         .expect("build");
     let mut sensitivities = FrtbSensitivities::new(Currency::USD);
-    let amount = 100.0 / 1.1;
+    let amount = 90.909_090_909_090_9;
     sensitivities
         .add_girr_delta(Currency::USD, "USD-OIS", "5Y", amount)
         .expect("admit OIS risk");
@@ -69,7 +60,7 @@ fn same_tenor_distinct_yield_curves_retain_basis_risk() {
         .add_girr_delta(Currency::USD, "USD-SOFR-3M", "5Y", -amount)
         .expect("admit term risk");
     let result = engine.calculate(&sensitivities).expect("calculate");
-    assert!((result.total - 20.0_f64.sqrt()).abs() < 1e-10);
+    assert!((result.total - 4.47213595499958).abs() < 1e-10);
 
     let rows = sensitivities.to_rows().expect("table rows");
     assert_eq!(
@@ -135,12 +126,12 @@ fn equity_delta_charge_reflects_risk_weight() {
 
     let result = engine.calculate(&sens).expect("calculate");
     // WS = 100K * 15.0 = 1.5M.
-    let expected = 100_000.0 * 15.0;
+    let expected = 1_500_000.0;
     let charge = result
         .delta_by_risk_class
         .get(&FrtbRiskClass::Equity)
         .copied()
-        .unwrap_or(0.0);
+        .expect("required FRTB entry");
     assert!(
         (charge - expected).abs() < 1.0,
         "single equity delta: expected {expected}, got {charge}"
@@ -159,12 +150,12 @@ fn fx_delta_uniform_weight() {
 
     let result = engine.calculate(&sens).expect("calculate");
     // RW = 15.0, single factor: charge = 100K * 15 = 1.5M.
-    let expected = 100_000.0 * 15.0;
+    let expected = 1_500_000.0;
     let charge = result
         .delta_by_risk_class
         .get(&FrtbRiskClass::Fx)
         .copied()
-        .unwrap_or(0.0);
+        .expect("required FRTB entry");
     assert!(
         (charge - expected).abs() < 1.0,
         "FX delta: expected {expected}, got {charge}"
@@ -189,22 +180,23 @@ fn scenario_charges_differ_for_multi_factor() {
         .scenario_charges
         .get(&CorrelationScenario::Low)
         .copied()
-        .unwrap_or(0.0);
+        .expect("required FRTB entry");
     let medium = result
         .scenario_charges
         .get(&CorrelationScenario::Medium)
         .copied()
-        .unwrap_or(0.0);
+        .expect("required FRTB entry");
     let high = result
         .scenario_charges
         .get(&CorrelationScenario::High)
         .copied()
-        .unwrap_or(0.0);
+        .expect("required FRTB entry");
 
-    // All should be positive.
-    assert!(low > 0.0, "low scenario charge positive");
-    assert!(medium > 0.0, "medium scenario charge positive");
-    assert!(high > 0.0, "high scenario charge positive");
+    // MAR21.50, USD and EUR weighted sensitivities 110k and 88k, gamma 37.5%, 50%, 62.5%.
+    assert!((low - 164632.9250180534).abs() < 1e-8);
+    assert!((medium - 171825.4928699464).abs() < 1e-8);
+    assert!((high - 178728.84490199113).abs() < 1e-8);
+    assert_eq!(result.binding_scenario, CorrelationScenario::High);
 }
 
 // DRC
@@ -226,7 +218,7 @@ fn drc_long_position_applies_risk_weight() {
 
     let result = engine.calculate(&sens).expect("calculate");
     // DRC = LGD * JTD * RW = 0.75 * 1M * 0.06 = 45,000.
-    let expected = 0.75 * 1_000_000.0 * 0.06;
+    let expected = 45_000.0;
     assert!(
         (result.drc - expected).abs() < 1.0,
         "DRC: expected {expected}, got {}",
@@ -270,7 +262,7 @@ fn drc_hedge_benefit_is_per_bucket() {
     // bucket has only a short (HBR_sov = 0, DRC_sov = 0). Total = 45k.
     // Under the buggy global HBR, the short would offset the long
     // and total would be strictly less than 45k.
-    let expected = 0.75 * 1_000_000.0 * 0.06;
+    let expected = 45_000.0;
     assert!(
         (result.drc - expected).abs() < 1.0,
         "per-bucket DRC: expected {expected}, got {} (buggy global-HBR \
@@ -294,7 +286,7 @@ fn rrao_exotic_applies_one_percent() {
     });
 
     let result = engine.calculate(&sens).expect("calculate");
-    let expected = 10_000_000.0 * 0.01;
+    let expected = 100_000.0;
     assert!(
         (result.rrao - expected).abs() < 1.0,
         "RRAO: expected {expected}, got {}",
@@ -314,7 +306,7 @@ fn rrao_other_applies_point_one_percent() {
     });
 
     let result = engine.calculate(&sens).expect("calculate");
-    let expected = 10_000_000.0 * 0.001;
+    let expected = 10_000.0;
     assert!(
         (result.rrao - expected).abs() < 1.0,
         "RRAO: expected {expected}, got {}",
@@ -354,15 +346,17 @@ fn csr_intra_bucket_tenor_rho_is_applied() {
         .delta_by_risk_class
         .get(&FrtbRiskClass::CsrNonSec)
         .copied()
-        .unwrap_or(0.0);
+        .expect("required FRTB entry");
     let charge_same = engine
         .calculate(&sens_same_tenor)
         .expect("calc same")
         .delta_by_risk_class
         .get(&FrtbRiskClass::CsrNonSec)
         .copied()
-        .unwrap_or(0.0);
-
+        .expect("required FRTB entry");
+    // MAR21.53 bucket 4, 3% weight and 65% cross-tenor correlation.
+    assert!((charge_diff - 5449770.637375485).abs() < 1e-8);
+    assert_eq!(charge_same, 6_000_000.0);
     // Different-tenor charge must be strictly less than same-tenor
     // charge (otherwise the tenor correlation factor is being dropped).
     assert!(
@@ -408,20 +402,23 @@ fn multi_risk_class_total_exceeds_individual() {
         .delta_by_risk_class
         .get(&FrtbRiskClass::Girr)
         .copied()
-        .unwrap_or(0.0);
+        .expect("required FRTB entry");
     let equity_charge = result
         .delta_by_risk_class
         .get(&FrtbRiskClass::Equity)
         .copied()
-        .unwrap_or(0.0);
+        .expect("required FRTB entry");
     let fx_charge = result
         .delta_by_risk_class
         .get(&FrtbRiskClass::Fx)
         .copied()
-        .unwrap_or(0.0);
+        .expect("required FRTB entry");
 
     // Total should be the sum (FRTB SBA has no cross-risk-class diversification).
-    let expected_total = girr_charge + equity_charge + fx_charge;
+    assert!((girr_charge - 110_000.0).abs() < 1e-8);
+    assert_eq!(equity_charge, 11_000_000.0);
+    assert_eq!(fx_charge, 750_000.0);
+    let expected_total = 11_860_000.0;
     assert!(
         (result.total - expected_total).abs() < 1.0,
         "multi-rc total: expected {expected_total}, got {}",
@@ -473,7 +470,7 @@ fn girr_vega_single_factor() {
         .vega_by_risk_class
         .get(&FrtbRiskClass::Girr)
         .copied()
-        .unwrap_or(0.0);
+        .expect("required FRTB entry");
     assert!(
         (vega_charge - expected).abs() < 1.0,
         "GIRR vega: expected {expected}, got {vega_charge}"
@@ -496,7 +493,7 @@ fn girr_curvature_positive_shock() {
         .curvature_by_risk_class
         .get(&FrtbRiskClass::Girr)
         .copied()
-        .unwrap_or(0.0);
+        .expect("required FRTB entry");
     assert!(
         (curv - 50_000.0).abs() < 1.0,
         "GIRR curvature: expected 50K, got {curv}"
@@ -509,7 +506,7 @@ fn girr_curvature_positive_shock() {
 fn girr_tenor_correlation_different_tenors() {
     let rho = girr_tenor_correlation(5.0, 10.0);
     // exp(-0.03 * |5-10| / min(5,10)) = exp(-0.03 * 5/5) = exp(-0.03) ~ 0.9704
-    let expected = (-0.03_f64).exp();
+    let expected = 0.970_445_533_548_508_2;
     assert!(
         (rho - expected).abs() < 1e-4,
         "5Y vs 10Y: expected {expected}, got {rho}"
@@ -547,16 +544,40 @@ fn scenario_breakdown_reconciles_with_scenario_charges() {
     let result = FrtbSbaEngine::default().calculate(&sens).expect("engine");
 
     assert_eq!(result.scenario_breakdown.len(), 3);
-    for (scenario, total) in &result.scenario_charges {
-        let rows = &result.scenario_breakdown[scenario];
-        let replayed: f64 = rows.delta_by_risk_class.values().sum::<f64>()
-            + rows.vega_by_risk_class.values().sum::<f64>()
-            + rows.curvature_by_risk_class.values().sum::<f64>();
-        assert!(
-            (replayed - total).abs() <= 1e-12 * total.abs().max(1.0),
-            "{scenario:?}: breakdown {replayed} != scenario charge {total}"
-        );
+    // MAR21.4, .6 and .7 applied offline. GIRR WS in thousands: +1100, -660,
+    // +440 (5Y/10Y rho exp(-0.03), cross-currency 50%). Equity WS +13750,
+    // -8250 at rho 15%. Absolute USD tolerances cover floating-point aggregation.
+    assert_eq!(result.scenario_charges.len(), 3);
+    for (scenario, girr, equity, total) in [
+        (
+            CorrelationScenario::Low,
+            786273.5977858676,
+            15218461.239560325,
+            16554734.837346192,
+        ),
+        (
+            CorrelationScenario::Medium,
+            789755.0793046957,
+            14936323.175400296,
+            16276078.254704991,
+        ),
+        (
+            CorrelationScenario::High,
+            793221.2806020776,
+            14648752.07995548,
+            15991973.360557556,
+        ),
+    ] {
+        let rows = &result.scenario_breakdown[&scenario];
+        assert_eq!(rows.delta_by_risk_class.len(), 2);
+        assert!((rows.delta_by_risk_class[&FrtbRiskClass::Girr] - girr).abs() < 1e-7);
+        assert!((rows.delta_by_risk_class[&FrtbRiskClass::Equity] - equity).abs() < 1e-7);
+        assert_eq!(rows.vega_by_risk_class[&FrtbRiskClass::Girr], 500_000.0);
+        assert_eq!(rows.curvature_by_risk_class[&FrtbRiskClass::Girr], 50_000.0);
+        assert!((result.scenario_charges[&scenario] - total).abs() < 1e-7);
     }
+    assert_eq!(result.binding_scenario, CorrelationScenario::Low);
+    assert!((result.total - 16554734.837346192).abs() < 1e-7);
     let binding = &result.scenario_breakdown[&result.binding_scenario];
     assert_eq!(binding.delta_by_risk_class, result.delta_by_risk_class);
     assert_eq!(binding.vega_by_risk_class, result.vega_by_risk_class);
@@ -596,6 +617,11 @@ fn one_selected_scenario_charges_what_it_contributes_to_the_full_run() {
         .expect("high");
     assert_eq!(high.scenario_charges.len(), 1);
     assert_eq!(high.binding_scenario, CorrelationScenario::High);
-    let expected = all.scenario_charges[&CorrelationScenario::High] + all.drc + all.rrao;
-    assert!((high.total - expected).abs() <= 1e-9 * expected.abs().max(1.0));
+    // MAR21 weights 1.1 (5Y) and 55 (bucket 1), no default or residual risk.
+    assert_eq!(
+        all.scenario_charges[&CorrelationScenario::High],
+        14_850_000.0
+    );
+    assert_eq!(all.total, 14_850_000.0);
+    assert_eq!(high.total, 14_850_000.0);
 }

@@ -7,33 +7,28 @@ fn range_estimators_use_each_observed_bar_from_the_first() {
     let high: [f64; 3] = [103.0, 104.0, 102.0];
     let low: [f64; 3] = [98.0, 97.0, 96.0];
     let close: [f64; 3] = [102.0, 99.0, 100.0];
-    for method in [
-        RealizedVarMethod::Parkinson,
-        RealizedVarMethod::GarmanKlass,
-        RealizedVarMethod::RogersSatchell,
+    // Independent NumPy log-price estimates for the first one, two and
+    // three observations, annualized on 252 trading days. The tolerance
+    // accommodates binary64 differences between ratios and log differences.
+    for (method, reference) in [
+        (
+            RealizedVarMethod::Parkinson,
+            [0.22506200398965173, 0.33317920125623046, 0.3334699026538004],
+        ),
+        (
+            RealizedVarMethod::GarmanKlass,
+            [0.2738284623583486, 0.423327051757504, 0.43330489332581784],
+        ),
+        (
+            RealizedVarMethod::RogersSatchell,
+            [0.2763424218703531, 0.42380004662782356, 0.43770888150924947],
+        ),
     ] {
         assert_eq!(
             realized_variance_ohlc(&[], &[], &[], &[], Some(method), Some(252.0), None).unwrap(),
             None
         );
-        for n in 1..=3 {
-            let sum: f64 = (0..n)
-                .map(|i| {
-                    let hl = (high[i] / low[i]).ln();
-                    let co = (close[i] / open[i]).ln();
-                    match method {
-                        RealizedVarMethod::Parkinson => hl * hl / (4.0 * std::f64::consts::LN_2),
-                        RealizedVarMethod::GarmanKlass => {
-                            0.5 * hl * hl - (2.0 * std::f64::consts::LN_2 - 1.0) * co * co
-                        }
-                        RealizedVarMethod::RogersSatchell => {
-                            (high[i] / close[i]).ln() * (high[i] / open[i]).ln()
-                                + (low[i] / close[i]).ln() * (low[i] / open[i]).ln()
-                        }
-                        _ => unreachable!(),
-                    }
-                })
-                .sum();
+        for (n, expected) in (1..=3).zip(reference) {
             let actual = realized_variance_ohlc(
                 &open[..n],
                 &high[..n],
@@ -45,7 +40,7 @@ fn range_estimators_use_each_observed_bar_from_the_first() {
             )
             .unwrap()
             .unwrap();
-            assert!((actual - 252.0 * sum / n as f64).abs() < 1e-12);
+            assert!((actual - expected).abs() < 1e-12);
             assert!(actual > 0.0);
         }
     }
@@ -65,7 +60,7 @@ fn range_estimators_use_each_observed_bar_from_the_first() {
         )
         .unwrap()
         .unwrap();
-        let expected = 252.0 * 1.1_f64.ln().powi(2) / 3.0;
+        let expected = 0.763058551443951;
         assert!((estimate - expected).abs() < 1e-12);
         assert!(
             realized_variance_ohlc(&flat, &flat, &flat, &flat, Some(method), Some(252.0), None)
@@ -144,7 +139,7 @@ fn confidence_intervals_account_for_estimated_small_sample_variance() {
     pair.update(3.0).unwrap();
     // With one degree of freedom Student-t is Cauchy, giving an
     // independent analytic critical value cot(pi * alpha / 2).
-    let critical = 1.0 / (std::f64::consts::PI * 0.025).tan();
+    let critical = 12.706204736174703;
     assert!((pair.get_stderr().unwrap().unwrap() - 1.0).abs() < 1e-12);
     assert!((pair.get_ci_half_width(0.05).unwrap().unwrap() - critical).abs() < 1e-10);
 
@@ -153,7 +148,9 @@ fn confidence_intervals_account_for_estimated_small_sample_variance() {
         replicates.update(f64::from(value)).unwrap();
     }
     // Tabulated 97.5th percentile for 15 degrees of freedom.
-    let expected_half_width = 2.131_449_545_559_323 * replicates.get_stderr().unwrap().unwrap();
+    // Independently computed sample standard error and 95% half-width for 1..=16.
+    assert!((replicates.get_stderr().unwrap().unwrap() - 1.1902380714238083).abs() < 1e-12);
+    let expected_half_width = 2.536932396443681;
     assert!(
         (replicates.get_ci_half_width(0.05).unwrap().unwrap() - expected_half_width).abs() < 1e-10
     );
@@ -319,7 +316,7 @@ fn test_online_covariance_merge() {
 }
 
 #[test]
-fn test_online_covariance_matches_batch() {
+fn test_online_covariance_matches_independent_sample() {
     let data: Vec<(f64, f64)> = vec![(1.0, 2.1), (2.0, 3.9), (3.0, 6.2), (4.0, 7.8), (5.0, 10.1)];
 
     let mut online = OnlineCovariance::new();
@@ -327,18 +324,10 @@ fn test_online_covariance_matches_batch() {
         online.update(x, y).unwrap();
     }
 
-    let n = data.len() as f64;
-    let mean_x: f64 = data.iter().map(|(x, _)| x).sum::<f64>() / n;
-    let mean_y: f64 = data.iter().map(|(_, y)| y).sum::<f64>() / n;
-    let cov_batch: f64 = data
-        .iter()
-        .map(|(x, y)| (x - mean_x) * (y - mean_y))
-        .sum::<f64>()
-        / (n - 1.0);
-
-    assert!((online.get_mean_x().unwrap().unwrap() - mean_x).abs() < 1e-10);
-    assert!((online.get_mean_y().unwrap().unwrap() - mean_y).abs() < 1e-10);
-    assert!((online.get_covariance().unwrap().unwrap() - cov_batch).abs() < 1e-10);
+    // NumPy column means and sample covariance (ddof=1).
+    assert!((online.get_mean_x().unwrap().unwrap() - 3.0).abs() < 1e-10);
+    assert!((online.get_mean_y().unwrap().unwrap() - 6.02).abs() < 1e-10);
+    assert!((online.get_covariance().unwrap().unwrap() - 4.975).abs() < 1e-10);
 }
 
 #[test]
@@ -390,15 +379,15 @@ fn log_returns_empty_and_single_yield_empty() {
 fn log_returns_matches_ln_ratio_for_positive_prices() {
     let lr = super::log_returns(&[100.0, 110.0, 99.0]).unwrap();
     assert_eq!(lr.len(), 2);
-    assert!((lr[0] - 1.1_f64.ln()).abs() < 1e-12);
-    assert!((lr[1] - (99.0_f64 / 110.0).ln()).abs() < 1e-12);
+    assert!((lr[0] - 0.09531017980432487).abs() < 1e-12);
+    assert!((lr[1] - -0.1053605156578263).abs() < 1e-12);
 }
 
 #[test]
 fn log_returns_rejects_non_positive_or_non_finite_prices() {
     assert!(super::log_returns(&[0.0]).is_err());
     let extremes = super::log_returns(&[1e-300, 1e300, 1e-300]).unwrap();
-    assert!((extremes[0] - 600.0 * f64::ln(10.0)).abs() < 1e-12);
+    assert!((extremes[0] - 1381.5510557964276).abs() < 1e-12);
     assert_eq!(extremes[0], -extremes[1]);
     let near = super::log_returns(&[1e300, 1e300_f64.next_up()]).unwrap();
     assert!(near[0] > 0.0);
@@ -512,7 +501,7 @@ fn quantile_interpolates_opposite_extremes_without_overflow() {
     let p = 0.5 + f64::EPSILON;
     assert_eq!(
         super::quantile_sorted(&sorted, p).unwrap(),
-        Some(f64::MAX * (2.0 * p - 1.0))
+        Some(7.983361238138878e292)
     );
 }
 
@@ -668,17 +657,11 @@ fn ohlc_estimators_support_wide_prices_and_positive_subnormal_variance() {
     let tiny = realized_variance(&[1.0, 16.0, 16.0, 16.0, 16.0], Some(smallest)).unwrap();
     assert_eq!(tiny, Some(f64::from_bits(2)));
     assert!(realized_variance(&[1.0, 1.0001], Some(smallest)).is_err());
-    let log_body = 600.0 * 10.0_f64.ln();
+    // Independent Decimal controls for the extreme 600-decade range.
     for (method, expected) in [
-        (
-            RealizedVarMethod::GarmanKlass,
-            (1.5 - 2.0 * f64::ln(2.0)) * log_body * log_body,
-        ),
+        (RealizedVarMethod::GarmanKlass, 217028.05629450874),
         (RealizedVarMethod::RogersSatchell, 0.0),
-        (
-            RealizedVarMethod::Parkinson,
-            log_body * log_body / (4.0 * f64::ln(2.0)),
-        ),
+        (RealizedVarMethod::Parkinson, 688411.9900157176),
     ] {
         let value = realized_variance_ohlc(
             &[1e-300],
@@ -784,7 +767,7 @@ fn shifted_scaled_boundary_rows_from_decision_record() {
         Some(2.0_f64.powi(1022))
     );
     let sv_511 = variance(&xs_511).unwrap().unwrap();
-    let expected_sv = (4.0 / 3.0) * 2.0_f64.powi(1022);
+    let expected_sv = 5.992310449541053e307;
     assert!((sv_511 / expected_sv - 1.0).abs() < 1e-14);
 
     // [-MAX, +MAX] at n = 2 -> mean=0, SE=MAX, variance & SD overflow to Computation error.
@@ -876,8 +859,15 @@ fn online_stats_and_covariance_merge_without_weighted_mean_overflow() {
 fn mean_preserves_terms_lost_during_scaling_or_division() {
     // Scaling by 2^-1024 can erase the residual, round it to a subnormal
     // number, or keep it exact but lose precision on division by three.
-    for residual in [1e-20, -1e-12, 4.0, f64::from_bits(2), -f64::from_bits(1)] {
-        let expected = normalize_zero(residual / 3.0);
+    // Correctly rounded thirds of each binary64 residual, including
+    // the two subnormal probes and canonical positive zero.
+    for (residual, expected) in [
+        (1e-20, 3.3333333333333333e-21_f64),
+        (-1e-12, -3.3333333333333334e-13),
+        (4.0, 1.3333333333333333),
+        (f64::from_bits(2), f64::from_bits(1)),
+        (-f64::from_bits(1), 0.0),
+    ] {
         for large in [1e308, -1e308] {
             let mut sample = [large, -large, residual];
             for _ in 0..3 {
@@ -898,7 +888,7 @@ fn mean_and_correlation_boundary_cases() {
     let mut mixed = Vec::with_capacity(257);
     mixed.push(1.0e16);
     mixed.extend(std::iter::repeat_n(1.0, 256));
-    let expected_mixed = (1.0e16 + 256.0) / 257.0;
+    let expected_mixed = 38_910_505_836_576.875;
     assert!((mean(&mixed).unwrap().unwrap() - expected_mixed).abs() < 1e-12);
 
     let offset = [1.0e16, 1.0e16 + 2.0, 1.0e16 + 4.0];

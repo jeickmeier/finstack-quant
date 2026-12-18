@@ -159,7 +159,7 @@ mod tests {
     fn levels_are_sorted_and_shares_sum_to_one() {
         let state = state();
         assert_eq!(state.levels(), &["EUR", "GBP", "JPY", "USD"]);
-        let expected = [2.5 / 10.0, 1.5 / 10.0, 1.0 / 10.0, 5.0 / 10.0];
+        let expected = [0.25, 0.15, 0.1, 0.5];
         for (share, expected) in state.shares.iter().zip(expected) {
             assert!((share - expected).abs() < 1e-15);
         }
@@ -183,18 +183,15 @@ mod tests {
     #[test]
     fn weighted_effects_sum_to_zero_for_any_free_coefficients() {
         let state = state();
-        for free in [[1.0, -2.0, 0.5], [0.0, 0.0, 3.0], [-7.5, 4.25, 1.0]] {
+        // Dependent USD effect for the 25/15/10/50 percent mix.
+        for (free, dependent) in [
+            ([1., -2., 0.5], 0.),
+            ([0., 0., 3.], -0.6),
+            ([-7.5, 4.25, 1.], 2.275),
+        ] {
             let effects = state.expand(&free);
-            let weighted: f64 = effects
-                .iter()
-                .zip(&state.shares)
-                .map(|(effect, share)| effect * share)
-                .sum();
-            assert!(weighted.abs() < 1e-14, "{weighted}");
-            // A free level's effect is its coefficient.
-            assert_eq!(effects[0], free[0]);
-            assert_eq!(effects[1], free[1]);
-            assert_eq!(effects[2], free[2]);
+            assert_eq!(&effects[..3], &free);
+            assert!((effects[3] - dependent).abs() < 1e-14);
         }
     }
 
@@ -202,17 +199,14 @@ mod tests {
     fn the_ridge_is_the_sum_of_squared_effects_over_every_level() {
         let state = state();
         let ridge = state.ridge();
-        let free = [1.0, -2.0, 0.5];
-        let quadratic: f64 = (0..3)
-            .flat_map(|row| (0..3).map(move |column| (row, column)))
-            .map(|(row, column)| free[row] * ridge[row * 3 + column] * free[column])
-            .sum();
-        let squares: f64 = state
-            .expand(&free)
+        // Identity plus the outer product of the three share ratios.
+        assert_eq!(ridge.len(), 9);
+        for (value, expected) in ridge
             .iter()
-            .map(|effect| effect * effect)
-            .sum();
-        assert!((quadratic - squares).abs() < 1e-13);
+            .zip([1.25, 0.15, 0.1, 0.15, 1.09, 0.06, 0.1, 0.06, 1.04])
+        {
+            assert!((value - expected).abs() < 1e-13);
+        }
     }
 
     #[test]
@@ -226,43 +220,60 @@ mod tests {
         state.row(0, &mut row);
     }
 
-    /// Weighted ridge regression of `y` on the level effects alone, solved
-    /// through the coding of `state`, returning every level's effect.
+    /// Weighted ridge regression of a fixed response on the level effects
+    /// alone, through the coding of `state`, returning every level's effect.
+    ///
+    /// The design rows, the ridge and the expansion come from `state`, and
+    /// the crate's own solver does the fit: nothing is solved here.
     fn fitted_effects(state: &CategoricalState, lambda: f64) -> Vec<f64> {
-        let y = [4.0, 1.0, 5.5, -2.0, 0.5, 3.0, -1.0];
+        use crate::solve::{Block, Fit, System, solve_problem};
+        use crate::spec::{Loss, SolveControl};
+
+        const RESPONSE: [f64; 7] = [4.0, 1.0, 5.5, -2.0, 0.5, 3.0, -1.0];
         let width = state.width();
-        let mut gram = nalgebra::DMatrix::<f64>::zeros(width, width);
-        let mut rhs = nalgebra::DVector::<f64>::zeros(width);
-        let mut row = vec![0.0; width];
-        // Center the response by its weighted mean so the level effects are
-        // the whole model.
-        let total: f64 = ROWS.iter().map(|(_, weight)| weight).sum();
-        let mean: f64 = ROWS
-            .iter()
-            .zip(y)
-            .map(|((_, weight), value)| weight * value)
-            .sum::<f64>()
-            / total;
-        for ((level, weight), value) in ROWS.iter().zip(y) {
-            let index = state.level_index(level).expect("seen");
-            state.row(index, &mut row);
-            for a in 0..width {
-                rhs[a] += weight * row[a] * (value - mean);
-                for b in 0..width {
-                    gram[(a, b)] += weight * row[a] * row[b];
-                }
-            }
+        let weights: Vec<f64> = ROWS.iter().map(|(_, weight)| *weight).collect();
+        let mut design = vec![0.0; ROWS.len() * width];
+        for ((level, _), row) in ROWS.iter().zip(design.chunks_exact_mut(width)) {
+            state.row(state.level_index(level).expect("seen"), row);
         }
-        let ridge = nalgebra::DMatrix::from_row_slice(width, width, &state.ridge());
-        let free = (gram + lambda * ridge).lu().solve(&rhs).expect("solvable");
-        state.expand(free.as_slice())
+        // The penalty with its hyperparameter applied, as the design hands
+        // it to the solver.
+        let penalty: Vec<f64> = state.ridge().iter().map(|entry| lambda * entry).collect();
+        let control = SolveControl {
+            tolerance: 1e-10,
+            max_iterations: 1,
+            min_pivot: 1e-10,
+            feasibility_tolerance: 1e-9,
+        };
+        let blocks = vec![Block {
+            design: &design,
+            response: &RESPONSE,
+            weights: &weights,
+            columns: (0..width).collect(),
+        }];
+        let system = System::new(blocks, &penalty, control.min_pivot)
+            .expect("finite")
+            .expect("every free coefficient has data behind it");
+        let fit = match solve_problem(&system, &Loss::Squared {}, &control, &[]).expect("finite") {
+            Fit::Ended(fit) => fit,
+            Fit::Refused(refusal) => panic!("no rows to refuse: {refusal:?}"),
+        };
+        let solution = fit.solution.expect("identified");
+        state.expand(&solution.coefficients)
     }
 
+    /// The fitted effects of every level are the same whichever level is
+    /// made the dependent one: without a ridge, because every coding spans
+    /// the same weighted sum-to-zero effects, and with one, because the
+    /// ridge penalizes every level's effect and not only the free ones.
+    /// `prepare` always picks the largest share; the other codings are set
+    /// here to state the invariance.
     #[test]
     fn fitted_effects_do_not_depend_on_which_level_is_dependent() {
         let reference = state();
         for lambda in [0.0, 0.7, 25.0] {
             let expected = fitted_effects(&reference, lambda);
+            assert_eq!(expected.len(), 4);
             for dependent in 0..3 {
                 let mut other = reference.clone();
                 other.dependent = dependent;
@@ -270,7 +281,7 @@ mod tests {
                 for (effect, expected) in effects.iter().zip(&expected) {
                     assert!(
                         (effect - expected).abs() < 1e-12,
-                        "lambda {lambda}, dependent {dependent}"
+                        "lambda {lambda}, dependent {dependent}: {effect} vs {expected}"
                     );
                 }
             }

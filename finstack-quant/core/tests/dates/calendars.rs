@@ -6,14 +6,9 @@ use finstack_quant_core::dates::{
     calendar_by_id_strict,
 };
 use std::collections::HashSet;
-use time::Month;
 
 fn holiday_set(cal: &dyn HolidayCalendar, year: i32) -> HashSet<Date> {
-    (1..=if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) {
-        366
-    } else {
-        365
-    })
+    (1..=366)
         .filter_map(|d| Date::from_ordinal_date(year, d).ok())
         .filter(|&dt| cal.is_holiday(dt).expect("calendar lookup"))
         .collect()
@@ -25,7 +20,14 @@ fn calendars_match_complete_published_years_including_open_days() {
         .lines()
         .filter(|line| !line.starts_with('#'))
         .skip(1);
-    for row in rows {
+    // Offline Python datetime expansion of the published closures above.
+    // Each character records a session from January 1 onward, including
+    // weekends. The full-year business-day count is a separate fixed control.
+    let expected = include_str!("fixtures/published_sessions.csv")
+        .lines()
+        .skip(1);
+    assert_eq!(rows.clone().count(), expected.clone().count());
+    for (row, sessions) in rows.zip(expected) {
         let fields: Vec<_> = row.split(',').collect();
         assert_eq!(fields.len(), 3, "invalid fixture row {row}");
         let id = fields[0];
@@ -38,19 +40,27 @@ fn calendars_match_complete_published_years_including_open_days() {
                 make_date(year, month.parse().unwrap(), day.parse().unwrap())
             })
             .collect();
-        assert!(closed.iter().all(|date| !date.is_weekend()));
-        let mut expected_count = 0;
-        for ordinal in 1..=366 {
-            let Ok(date) = Date::from_ordinal_date(year, ordinal) else {
-                continue;
+        for day in closed {
+            assert!(!calendar.is_business_day(day).unwrap(), "{id} {day}");
+        }
+
+        let control: Vec<_> = sessions.split(',').collect();
+        assert_eq!(&control[..2], &fields[..2]);
+        let expected_count = control[2].parse::<i32>().unwrap();
+        let states = control[3];
+        assert_eq!(states.len(), usize::from(make_date(year, 12, 31).ordinal()));
+        for (index, state) in states.bytes().enumerate() {
+            let date = Date::from_ordinal_date(year, u16::try_from(index + 1).unwrap()).unwrap();
+            let open = match state {
+                b'1' => true,
+                b'0' => false,
+                _ => panic!("invalid session {id} {date}"),
             };
-            let expected = !date.is_weekend() && !closed.contains(&date);
             assert_eq!(
                 calendar.is_business_day(date).expect("calendar lookup"),
-                expected,
-                "{id}: {date}"
+                open,
+                "{id} {date}"
             );
-            expected_count += i32::from(expected);
         }
         assert_eq!(
             calendar
@@ -357,16 +367,20 @@ fn hong_kong_matches_published_general_holidays() {
             ],
         ),
     ];
-    for id in ["hkhk", "hkex"] {
+    for (id, extra) in [
+        ("hkhk", &[][..]),
+        (
+            "hkex",
+            &[make_date(1999, 9, 16), make_date(1999, 12, 31)][..],
+        ),
+    ] {
         let calendar = calendar_by_id_strict(id).unwrap();
         for &(year, month_days) in years {
-            let mut expected: HashSet<_> = month_days
+            let expected: HashSet<_> = month_days
                 .iter()
                 .map(|&(month, day)| make_date(year, month, day))
+                .chain(extra.iter().copied().filter(|day| day.year() == year))
                 .collect();
-            if id == "hkex" && year == 1999 {
-                expected.extend([make_date(1999, 9, 16), make_date(1999, 12, 31)]);
-            }
             assert_eq!(holiday_set(calendar, year), expected, "{id} {year}");
         }
         assert_eq!(
@@ -387,13 +401,21 @@ fn hong_kong_matches_published_general_holidays() {
 
 #[test]
 fn hong_kong_historical_adoption_and_substitution() {
+    // HKEX coverage begins in April 1986. The banking calendar includes
+    // the royal wedding and the earlier Queen’s Birthday observances.
+    for (date, holiday) in [
+        (make_date(1981, 7, 29), true),
+        (make_date(1982, 4, 21), true),
+        (make_date(1983, 6, 13), true),
+        (make_date(1984, 6, 18), true),
+        (make_date(1984, 6, 11), false),
+    ] {
+        assert_eq!(by_id("hkhk").is_holiday(date).unwrap(), holiday, "{date}");
+        assert!(by_id("hkex").is_holiday(date).is_err());
+    }
     for id in ["hkhk", "hkex"] {
         let calendar = calendar_by_id_strict(id).unwrap();
         for date in [
-            make_date(1981, 7, 29),  // Royal wedding one-off holiday.
-            make_date(1982, 4, 21),  // Colonial Queen's Birthday.
-            make_date(1983, 6, 13),  // Monday after second Saturday in June.
-            make_date(1984, 6, 18),  // Announced exception one week later.
             make_date(1986, 10, 22), // Royal visit one-off holiday.
             make_date(1997, 6, 30),  // Gazetted Monday following the Queen's Birthday.
             make_date(1997, 7, 2),   // One-off handover holiday.
@@ -406,10 +428,6 @@ fn hong_kong_historical_adoption_and_substitution() {
             make_date(2015, 9, 3),  // Published one-off special holiday.
             make_date(2020, 10, 2), // Mid-Autumn/National Day collision.
         ] {
-            if id == "hkex" && date < make_date(1986, 4, 2) {
-                assert!(calendar.is_holiday(date).is_err());
-                continue;
-            }
             assert!(
                 calendar.is_holiday(date).expect("calendar lookup"),
                 "{id} missing {date}"
@@ -417,17 +435,12 @@ fn hong_kong_historical_adoption_and_substitution() {
         }
         for date in [
             make_date(1998, 5, 1), // Labour Day only added to general holidays in 1999.
-            make_date(1984, 6, 11),
             make_date(1997, 6, 16),
             make_date(1998, 6, 15),
             make_date(1999, 8, 16),
             make_date(1999, 10, 2),
             make_date(2010, 2, 17), // No fourth-day substitute under the older regime.
         ] {
-            if id == "hkex" && date < make_date(1986, 4, 2) {
-                assert!(calendar.is_holiday(date).is_err());
-                continue;
-            }
             assert!(
                 !calendar.is_holiday(date).expect("calendar lookup"),
                 "{id} unexpected {date}"
@@ -452,28 +465,27 @@ fn japan_matches_cabinet_office_holidays_1970_through_2027() {
             )
         })
         .collect();
-    for year in 1970..=2027 {
-        for ordinal in 1..=366 {
-            let Ok(date) = Date::from_ordinal_date(year, ordinal) else {
-                continue;
-            };
-            for id in ["jpto", "jpx"] {
-                let year_end = date.month() == Month::December
-                    && match id {
-                        "jpx" if year <= 1988 => date.day() >= 29,
-                        "jpx" => date.day() == 31,
-                        _ => year >= 1993 && date.day() == 31,
-                    };
-                let new_year = date.month() == Month::January && matches!(date.day(), 2 | 3);
-                let outage = id == "jpx" && date == make_date(2020, 10, 1);
-                let holiday = expected.contains(&date) || year_end || new_year || outage;
-                assert_eq!(
-                    calendar_by_id_strict(id).unwrap().is_holiday(date).unwrap(),
-                    holiday,
-                    "{id} {date}"
-                );
-            }
-        }
+    // The separately cited JPX and bank calendars specify additional
+    // year-end closures, January sessions and the 2020 exchange outage.
+    let services = include_str!("fixtures/japan_service_holidays.csv")
+        .lines()
+        .skip(1);
+    assert_eq!(services.clone().count(), 116);
+    for row in services {
+        let fields: Vec<_> = row.split(',').collect();
+        let id = fields[0];
+        let year = fields[1].parse::<i32>().unwrap();
+        let additional = fields[2].split(';').map(|value| {
+            let (month, day) = value.split_once('-').unwrap();
+            make_date(year, month.parse().unwrap(), day.parse().unwrap())
+        });
+        let days: HashSet<_> = expected
+            .iter()
+            .copied()
+            .filter(|day| day.year() == year)
+            .chain(additional)
+            .collect();
+        assert_eq!(holiday_set(by_id(id), year), days, "{id} {year}");
     }
 }
 
@@ -1063,23 +1075,9 @@ fn check_cny_dates(dates: &[(i32, u8, u8)]) {
             m,
             d
         );
-        // Singapore declared moving-holiday coverage is 2024..=2027.
-        let sgsi = by_id("sgsi");
-        if (2024..=2027).contains(&y) {
-            assert!(
-                sgsi.is_holiday(date).expect("calendar lookup"),
-                "Calendar {} should have holiday on {}-{}-{}",
-                sgsi.metadata().unwrap().id,
-                y,
-                m,
-                d
-            );
-        } else {
-            assert!(
-                sgsi.is_holiday(date).is_err(),
-                "Calendar sgsi must error outside 2024..=2027 on {date}"
-            );
-        }
+        // The historical and far-future dates in this table are outside
+        // Singapore's declared range.
+        assert!(by_id("sgsi").is_holiday(date).is_err(), "sgsi {date}");
     }
 }
 

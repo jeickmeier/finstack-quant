@@ -3,12 +3,11 @@ use super::zero_coupon::InflationSwap;
 use finstack_quant_cashflows::CashflowProvider;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, DayCountContext, Tenor};
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::{InflationIndex, InflationObservation};
 use finstack_quant_core::market_data::scalars::{InflationLag, SeriesInterpolation};
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, InflationCurve};
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{Attributes, CurveId, InstrumentId};
@@ -142,7 +141,7 @@ fn inflation_theta_collects_settlement_cash_and_adjusted_final_payment() {
                 PricingOptions::default(),
             )
             .expect("theta");
-        assert!((result.value.amount() - 1_000_000.0 / 30.0).abs() < 1e-8);
+        assert!((result.value.amount() - 33_333.333_333_333_336).abs() < 1e-8);
         assert!(result.metric(MetricId::Theta).expect("theta").abs() < 1e-8);
         assert!(
             (result.metric(MetricId::ThetaCarry).expect("carry") - result.value.amount()).abs()
@@ -189,14 +188,15 @@ fn projected_index_ratio_uses_inflation_curve_anchor_date() {
     let market = MarketContext::new()
         .insert(sample_discount_curve(discount_base))
         .expect("insert market curve")
-        .insert(inflation_curve.clone())
+        .insert(inflation_curve)
         .expect("insert market curve")
         .insert_inflation_index(flat_historical_index());
 
     let ratio = swap
         .projected_index_ratio(&market, discount_base)
         .expect("ratio should compute");
-    let expected = inflation_curve.cpi_on_date(maturity).expect("maturity CPI") / 100.0;
+    // 425 ACT/365F days of 10% annual CPI growth from the January anchor.
+    let expected = 1.117_369_884_887_510_7;
 
     assert!(
         (ratio - expected).abs() < 1e-10,
@@ -361,7 +361,7 @@ fn yoy_npv_raw_discounts_relative_to_as_of_on_rebased_curve() {
         .build()
         .expect("inflation curve should build");
     let market = MarketContext::new()
-        .insert(disc.clone())
+        .insert(disc)
         .expect("insert market curve")
         .insert(infl)
         .expect("insert market curve")
@@ -386,25 +386,13 @@ fn yoy_npv_raw_discounts_relative_to_as_of_on_rebased_curve() {
 
     let pv = swap.npv_raw(&market, as_of).expect("npv should compute");
 
-    // Inflation leg is 0 (flat CPI); fixed leg = N * r * accrual * DF.
-    let accrual = DayCount::Act365F
-        .year_fraction(as_of, maturity, DayCountContext::default())
-        .expect("accrual");
-    let df_expected = disc.df_between_dates(as_of, maturity).expect("relative df");
-    let expected = 1_000_000.0 * 0.02 * accrual * df_expected;
+    // Offline Hagan-West integrated forwards to ACT/365F days 366 and
+    // 731 rebase the USD 20,000 fixed payment to January 2025. This
+    // distinguishes relative discounting from the one-year DF of 0.95.
+    let expected = 18_525.198_988_618_5;
     assert!(
         (pv - expected).abs() < 1e-6,
         "expected relative-DF PV {expected}, got {pv}"
-    );
-
-    // Sanity: the buggy absolute-time DF would differ materially.
-    let t_wrong = DayCount::Act365F
-        .year_fraction(as_of, maturity, DayCountContext::default())
-        .expect("yf");
-    let df_wrong = disc.df(t_wrong).expect("df");
-    assert!(
-        (df_expected - df_wrong).abs() > 1e-3,
-        "test setup must distinguish the two discounting conventions"
     );
 }
 

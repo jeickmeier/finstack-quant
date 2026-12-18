@@ -123,7 +123,10 @@ fn ewma_variance_skips_missing_observations_and_annualizes() {
 fn ewma_variance_weights_recent_observations() {
     let series = vec![Some(1.0), Some(1.0), Some(3.0)];
     let var = ewma_variance(&series, 0.5, 1.0);
-    assert!((var - 39.0 / 7.0).abs() < 1e-12, "expected 39/7, got {var}");
+    assert!(
+        (var - 5.571428571428571).abs() < 1e-12,
+        "expected 39/7, got {var}"
+    );
 }
 
 /// Fewer than 2 valid observations → 0.0 (same fallback as
@@ -166,11 +169,11 @@ fn ledoit_wolf_adapter_matches_hand_worked_example() {
     assert!((corr[0][0] - 1.0).abs() < 1e-15);
     assert!((corr[1][1] - 1.0).abs() < 1e-15);
     assert!(
-        (corr[0][1] - (-1.0 / 30.0)).abs() < 1e-12,
+        (corr[0][1] - (-0.03333333333333333)).abs() < 1e-12,
         "rho = {}",
         corr[0][1]
     );
-    assert!((corr[1][0] - (-1.0 / 30.0)).abs() < 1e-12);
+    assert!((corr[1][0] - (-0.03333333333333333)).abs() < 1e-12);
 }
 
 /// Complete-case construction: with no date where both factors are
@@ -433,7 +436,7 @@ mod calibration_pipeline {
     };
     use crate::credit::hierarchy::{
         CreditFactorModel, CreditHierarchySpec, GenericFactorSpec, HierarchyDimension,
-        IssuerBetaOverride, IssuerBetaPolicy, IssuerTags,
+        IssuerBetaMode, IssuerBetaOverride, IssuerBetaPolicy, IssuerTags,
     };
 
     fn monthly_dates(n: usize) -> Vec<Date> {
@@ -644,7 +647,8 @@ mod calibration_pipeline {
     fn mixed_mode_bucket_above_threshold_is_not_folded() {
         let n = 30;
         let mut overrides = BTreeMap::new();
-        overrides.insert(IssuerId::new("A"), IssuerBetaOverride::ForceIssuerBeta);
+        // The named bucket-only policy must leave A on the standard
+        // history rule while retaining all six names in the folded panel.
         for id in ["B", "C", "D", "E", "F"] {
             overrides.insert(IssuerId::new(id), IssuerBetaOverride::ForceBucketOnly);
         }
@@ -672,6 +676,23 @@ mod calibration_pipeline {
         })
         .expect("calibration succeeds");
 
+        use IssuerBetaMode::{BucketOnly, IssuerBeta};
+        assert_eq!(model.issuer_betas.len(), 6);
+        for (id, mode) in [
+            ("A", IssuerBeta),
+            ("B", BucketOnly),
+            ("C", BucketOnly),
+            ("D", BucketOnly),
+            ("E", BucketOnly),
+            ("F", BucketOnly),
+        ] {
+            let row = model
+                .issuer_betas
+                .iter()
+                .find(|row| row.issuer_id.as_str() == id)
+                .expect("member");
+            assert_eq!(row.mode, mode);
+        }
         assert!(
             model.diagnostics.fold_ups.is_empty(),
             "six-member bucket must clear a threshold of 5 regardless of member modes: {:?}",
@@ -711,13 +732,10 @@ mod calibration_pipeline {
     #[test]
     fn degenerate_level_factor_falls_back_to_unit_beta() {
         let n = 40;
-        let mut overrides = BTreeMap::new();
-        overrides.insert(IssuerId::new("A"), IssuerBetaOverride::ForceIssuerBeta);
-        overrides.insert(IssuerId::new("B"), IssuerBetaOverride::ForceIssuerBeta);
         let model = calibrate(PipelineCase {
             policy: IssuerBetaPolicy::Dynamic {
                 min_history: 5,
-                overrides,
+                overrides: BTreeMap::new(),
             },
             thresholds: vec![1, 1],
             n_dates: n,
@@ -730,7 +748,9 @@ mod calibration_pipeline {
         })
         .expect("calibration succeeds");
 
+        assert_eq!(model.issuer_betas.len(), 2);
         for row in &model.issuer_betas {
+            assert_eq!(row.mode, IssuerBetaMode::IssuerBeta);
             let beta_sector = row.betas.levels[1];
             assert!(
                 (beta_sector - 1.0).abs() < 1e-12,
@@ -887,13 +907,10 @@ mod calibration_pipeline {
     #[test]
     fn issuer_beta_rows_record_per_level_fit_quality() {
         let n = 40;
-        let mut overrides = BTreeMap::new();
-        overrides.insert(IssuerId::new("A"), IssuerBetaOverride::ForceIssuerBeta);
-        overrides.insert(IssuerId::new("B"), IssuerBetaOverride::ForceIssuerBeta);
         let model = calibrate(PipelineCase {
             policy: IssuerBetaPolicy::Dynamic {
                 min_history: 5,
-                overrides,
+                overrides: BTreeMap::new(),
             },
             thresholds: vec![1, 1],
             n_dates: n,
@@ -928,12 +945,9 @@ mod calibration_pipeline {
     fn leave_one_out_ols_recovers_double_beta() {
         let n = 40;
         let dates = monthly_dates(n);
-        let base = wavy(n, 0.010, 0.0010, 1.1);
-        let double: Vec<f64> = base.iter().map(|v| 2.0 * v).collect();
-        let mut overrides = BTreeMap::new();
-        for id in ["A", "B", "C", "D", "E", "X2"] {
-            overrides.insert(IssuerId::new(id), IssuerBetaOverride::ForceIssuerBeta);
-        }
+        // Two explicit decimal paths with a slope of two at all dates.
+        let [base, double]: [Vec<f64>; 2] =
+            serde_json::from_str(include_str!("../../../tests/data/double_beta.json")).unwrap();
         let mut tags = BTreeMap::new();
         let mut spreads = BTreeMap::new();
         let mut as_of_spreads = BTreeMap::new();
@@ -956,7 +970,7 @@ mod calibration_pipeline {
         let config = CreditCalibrationConfig {
             policy: IssuerBetaPolicy::Dynamic {
                 min_history: 5,
-                overrides,
+                overrides: BTreeMap::new(),
             },
             hierarchy: CreditHierarchySpec {
                 levels: vec![HierarchyDimension::Rating],
@@ -1003,7 +1017,7 @@ mod calibration_pipeline {
         );
         // Inclusive-mean OLS on the same design is 12/7 ≈ 1.71 — closer to 1.
         assert!(
-            (beta_rating - 12.0 / 7.0).abs() > 0.1,
+            (beta_rating - 1.7142857142857142).abs() > 0.1,
             "LOO β {beta_rating} must be distinguishable from the inclusive-mean 12/7"
         );
     }
@@ -1288,7 +1302,7 @@ mod calibration_pipeline {
             .get(&crate::FactorId::new("credit::level0::Rating::IG"))
             .expect("IG bucket factor history");
         // Date 0: spreads (100, 200) bp, equal SD → weights 1/3, 2/3.
-        let expected_t0 = (100.0 + 2.0 * 200.0) / 3.0;
+        let expected_t0 = 166.66666666666666;
         assert!(
             (ig[0] - expected_t0).abs() < 1e-9,
             "date-0 factor must use date-0 DTS weights ({expected_t0}), got {}",

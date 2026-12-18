@@ -27,8 +27,9 @@ use finstack_quant_statements::{Error, Result};
 /// let forecast = vec![98.0, 112.0, 104.0, 116.0];
 ///
 /// let metrics = backtest_forecast(&actual, &forecast)?;
-/// assert!(metrics.mae > 0.0);
-/// assert!(metrics.rmse >= metrics.mae); // RMSE >= MAE always
+/// // Absolute errors 2,2,1,1. Only the square root needs rounding.
+/// assert_eq!(metrics.mae,1.5);
+/// assert!((metrics.rmse-1.5811388300841898).abs()<1e-12);
 /// # Ok(())
 /// # }
 /// ```
@@ -183,7 +184,9 @@ impl ForecastMetrics {
 /// let metrics = backtest_forecast(&actual, &forecast)?;
 ///
 /// println!("Forecast accuracy: {}", metrics.summary());
-/// assert!(metrics.mae < 5.0); // MAE should be reasonable
+/// // Absolute errors 2,2,1,1. Only the square root needs rounding.
+/// assert_eq!(metrics.mae,1.5);
+/// assert!((metrics.rmse-1.5811388300841898).abs()<1e-12);
 /// # Ok(())
 /// # }
 /// ```
@@ -354,7 +357,7 @@ mod tests {
 
         // RMSE penalizes the large error more: sqrt((1+1+1+100)/4) = sqrt(25.75) ≈ 5.07
         assert!(metrics.rmse > metrics.mae);
-        assert!((metrics.rmse - 5.074).abs() < 0.01);
+        assert!((metrics.rmse - 5.07444578254611).abs() < 1e-10);
     }
 
     #[test]
@@ -375,6 +378,10 @@ mod tests {
 
         // Should not panic or produce inf/nan
         let metrics = backtest_forecast(&actual, &forecast).expect("test should succeed");
-        assert!(metrics.mape.expect("MAPE available").is_finite());
+        // 0.001 exceeds the zero cutoff. Its error is 99,900%.
+        assert_eq!(metrics.mape_effective_n, 2);
+        assert!((metrics.mape.unwrap() - 49955.0).abs() < 1e-10);
+        assert!((metrics.mae - 5.4995).abs() < 1e-12);
+        assert!((metrics.rmse - 7.106264876853381).abs() < 1e-12);
     }
 }

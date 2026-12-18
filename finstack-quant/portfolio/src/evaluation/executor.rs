@@ -421,10 +421,12 @@ fn raw_position_endpoint(input: &RawEvaluationInput<'_>, position: &Position) ->
         input.as_of,
         input.portfolio.base_currency,
     )?;
+    checked_raw_endpoint(&position.position_id, amount)
+}
+fn checked_raw_endpoint(id: &PositionId, amount: f64) -> Result<f64> {
     if !amount.is_finite() {
         return Err(Error::invalid_input(format!(
-            "M-1: non-finite factor-stress PV for position '{}' ({amount})",
-            position.position_id
+            "M-1: non-finite factor-stress PV for position '{id}' ({amount})"
         )));
     }
     Ok(amount)

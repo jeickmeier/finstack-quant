@@ -1,9 +1,8 @@
 /**
  * Shared loader and comparison for the statements cross-host goldens.
  *
- * The inputs and the pinned outputs live beside the Python twin
- * (`finstack-quant-py/tests/test_statements_wasm_parity.py`), which writes the
- * pinned file; the facade tests assert the same documents.
+ * Both hosts read the same immutable wire documents. The numerical cases
+ * additionally check values from the independent schedules in each suite.
  */
 
 import assert from 'node:assert/strict';

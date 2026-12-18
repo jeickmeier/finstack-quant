@@ -37,8 +37,11 @@ test('EWMA settings fail before readiness and constant series have zero mature v
 
 test('rank, scale and regression invariants survive the published facade', () => {
   assert.deepEqual(features.rankToWeights([-0, 0], ['d', 'd']), [0, 0]);
-  for (const scale of [1e-7, 1, 1e7]) {
-    const x = [scale, 2 * scale, 3 * scale];
+  for (const x of [
+    [1e-7, 2e-7, 3e-7],
+    [1, 2, 3],
+    [1e7, 2e7, 3e7],
+  ]) {
     close(
       features.transformTimeseriesPairwise(x, x, ['a', 'a', 'a'], ['1', '2', '3'], 'rolling_corr', {
         window: 3,
@@ -46,14 +49,21 @@ test('rank, scale and regression invariants survive the published facade', () =>
       1
     );
     const r = features.neutralize([1, 0, 0], ['d', 'd', 'd'], [x]);
-    r.forEach((value, i) => close(value, [1 / 6, -1 / 3, 1 / 6][i]));
+    // Three-point OLS with intercept, followed by population standardization.
+    assert.equal(r.length, 3);
+    r.forEach((value, i) =>
+      close(value, [0.16666666666666666, -0.3333333333333333, 0.16666666666666666][i])
+    );
   }
   assert.deepEqual(
     features.neutralizeAndZscore([3, 5, 7], ['d', 'd', 'd'], [[1, 2, 3]]),
     [0, 0, 0]
   );
   const scored = features.neutralizeAndZscore([1, 0, 0], ['d', 'd', 'd'], [[1, 2, 3]]);
-  scored.forEach((value, i) => close(value, [Math.SQRT1_2, -Math.SQRT2, Math.SQRT1_2][i]));
+  assert.equal(scored.length, 3);
+  scored.forEach((value, i) =>
+    close(value, [0.7071067811865476, -1.4142135623730951, 0.7071067811865476][i])
+  );
 });
 
 test('weights enforce positive risk, final caps and neutrality', () => {
@@ -64,12 +74,9 @@ test('weights enforce positive risk, final caps and neutrality', () => {
     'cap_weights',
     { max_abs: 0.3 }
   );
+  assert.equal(capped.length, 4);
   capped.forEach((value, i) => close(value, [-0.3, -0.2, 0.2, 0.3][i]));
   assert.ok(capped.every((value) => Math.abs(value) <= 0.3));
-  close(
-    capped.reduce((a, b) => a + b, 0),
-    0
-  );
   assert.throws(
     () => features.transformCrossSectional([-1, 1], ['d', 'd'], 'cap_weights', { max_abs: 0.3 }),
     validation

@@ -3,14 +3,13 @@
 The WASM twin is ``finstack-quant-wasm/tests/facade/lookback_default_parity.test.mjs``:
 both hosts build the same pinned panel and compare to the same result.
 
-Regenerate with ``UPDATE_LOOKBACK_DEFAULT_PARITY=1 uv run --no-sync pytest <this file>``.
+February compounds 3%, 0.5% and zero. The five-period growth is 2.459147%.
 """
 
 from __future__ import annotations
 
 from datetime import date
 import json
-import os
 from pathlib import Path
 
 import pandas as pd
@@ -34,8 +33,6 @@ def _panel() -> Performance:
 
 def test_default_matches_the_result_pinned_for_both_hosts() -> None:
     actual = json.loads(_panel().lookback_returns().to_json())
-    if os.environ.get("UPDATE_LOOKBACK_DEFAULT_PARITY"):
-        FIXTURE.write_text(json.dumps({"dates": DATES, "returns": RETURNS, "lookback": actual}, indent=2) + "\n")
     assert actual == json.loads(FIXTURE.read_text())["lookback"]
 
 

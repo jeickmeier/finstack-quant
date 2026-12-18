@@ -5,7 +5,6 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, PriceCurve};
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{Attributes, CurveId, InstrumentId};
 use finstack_quant_valuations_core::instruments::{Instrument, Position, SettlementType};
@@ -308,13 +307,9 @@ fn test_commodity_forward_position_sign_symmetry() {
     let long_npv = long.value(&market, as_of).expect("should price");
     let short_npv = short.value(&market, as_of).expect("should price");
 
-    // Long + Short should net to zero (opposing positions cancel)
-    let net = long_npv.amount() + short_npv.amount();
-    assert!(
-        net.abs() < 1e-10,
-        "Long + Short should sum to zero, got {}",
-        net
-    );
+    // Linear WTI forward at day 90, Hagan-West discount at day 92.
+    assert!((long_npv.amount() - 3_946.110_704_184_875).abs() < 5e-11);
+    assert!((short_npv.amount() - (-3_946.110_704_184_875)).abs() < 5e-11);
 }
 
 #[test]
@@ -544,73 +539,194 @@ fn commodity_forward_cash_schedule_reconciles_pv_and_physical_invoice() {
     // WTI on the CME calendar: Tue 2025-04-15 + 2 business days.
     let payment_date = forward.payment_date().expect("payment date");
     assert_eq!(payment_date, date!(2025 - 04 - 17));
-    for quoted in [None, Some(80.0)] {
+    // Offline USD settlement and PV pairs before and on delivery, followed
+    // by physical invoice amounts. Act/365F linear WTI forward at 90 days,
+    // April 15 fixing 77 unless quoted, Hagan-West USD-OIS to April 17.
+    for (quoted, position, strike, projected, delivered, expected) in [
+        (
+            None,
+            Position::Long,
+            None,
+            [0.0, 0.0],
+            [0.0, 0.0],
+            -151972.60273972602,
+        ),
+        (
+            None,
+            Position::Long,
+            Some(70.98630136986301),
+            [10000.0, 9899.178055171678],
+            [12027.397260273972, 12024.734826484122],
+            -141972.60273972602,
+        ),
+        (
+            None,
+            Position::Long,
+            Some(75.98630136986301),
+            [0.0, 0.0],
+            [2027.3972602739718, 2026.9484673344527],
+            -151972.60273972602,
+        ),
+        (
+            None,
+            Position::Long,
+            Some(80.98630136986301),
+            [-10000.0, -9899.178055171678],
+            [-7972.602739726028, -7970.837891815217],
+            -161972.60273972602,
+        ),
+        (
+            None,
+            Position::Short,
+            None,
+            [0.0, 0.0],
+            [0.0, 0.0],
+            151972.60273972602,
+        ),
+        (
+            None,
+            Position::Short,
+            Some(70.98630136986301),
+            [-10000.0, -9899.178055171678],
+            [-12027.397260273972, -12024.734826484122],
+            141972.60273972602,
+        ),
+        (
+            None,
+            Position::Short,
+            Some(75.98630136986301),
+            [0.0, 0.0],
+            [-2027.3972602739718, -2026.9484673344527],
+            151972.60273972602,
+        ),
+        (
+            None,
+            Position::Short,
+            Some(80.98630136986301),
+            [10000.0, 9899.178055171678],
+            [7972.602739726028, 7970.837891815217],
+            161972.60273972602,
+        ),
+        (
+            Some(80.0),
+            Position::Long,
+            None,
+            [0.0, 0.0],
+            [0.0, 0.0],
+            -160000.0,
+        ),
+        (
+            Some(80.0),
+            Position::Long,
+            Some(75.0),
+            [10000.0, 9899.178055171678],
+            [10000.0, 9997.78635914967],
+            -150000.0,
+        ),
+        (
+            Some(80.0),
+            Position::Long,
+            Some(80.0),
+            [0.0, 0.0],
+            [0.0, 0.0],
+            -160000.0,
+        ),
+        (
+            Some(80.0),
+            Position::Long,
+            Some(85.0),
+            [-10000.0, -9899.178055171678],
+            [-10000.0, -9997.78635914967],
+            -170000.0,
+        ),
+        (
+            Some(80.0),
+            Position::Short,
+            None,
+            [0.0, 0.0],
+            [0.0, 0.0],
+            160000.0,
+        ),
+        (
+            Some(80.0),
+            Position::Short,
+            Some(75.0),
+            [-10000.0, -9899.178055171678],
+            [-10000.0, -9997.78635914967],
+            150000.0,
+        ),
+        (
+            Some(80.0),
+            Position::Short,
+            Some(80.0),
+            [0.0, 0.0],
+            [0.0, 0.0],
+            160000.0,
+        ),
+        (
+            Some(80.0),
+            Position::Short,
+            Some(85.0),
+            [10000.0, 9899.178055171678],
+            [10000.0, 9997.78635914967],
+            170000.0,
+        ),
+    ] {
         forward.quoted_forward = quoted;
-        let f = forward.forward_price(&market, as_of).expect("forward");
-        for position in [Position::Long, Position::Short] {
-            forward.position = position;
-            for strike in [None, Some(f - 5.0), Some(f), Some(f + 5.0)] {
-                forward.contract_price = strike;
-                forward.settlement = SettlementType::Cash;
-                for valuation_date in [as_of, forward.maturity] {
-                    let schedule = forward
-                        .raw_cashflow_schedule(&market, valuation_date)
-                        .expect("cash schedule");
-                    assert_eq!(
-                        schedule.get_meta().representation,
-                        CashflowRepresentation::Projected
-                    );
-                    let flows = forward
-                        .dated_cashflows(&market, valuation_date)
-                        .expect("flows");
-                    assert_eq!(flows.len(), 1);
-                    assert_eq!(flows[0].0, payment_date);
-                    let df = market
-                        .get_discount("USD-OIS")
-                        .expect("discount")
-                        .df_between_dates(valuation_date, payment_date)
-                        .expect("df");
-                    assert!(
-                        (flows[0].1.amount() * df
-                            - forward.value(&market, valuation_date).expect("PV").amount())
-                        .abs()
-                            < 1e-8
-                    );
-                }
-                assert!(
-                    forward
-                        .dated_cashflows(&market, payment_date + time::Duration::days(1))
-                        .expect("expired")
-                        .is_empty()
-                );
-                assert_eq!(
-                    forward
-                        .value(&market, payment_date + time::Duration::days(1))
-                        .expect("expired PV")
-                        .amount(),
-                    0.0
-                );
-                forward.settlement = SettlementType::Physical;
-                let flows = forward
-                    .dated_cashflows(&market, as_of)
-                    .expect("physical flows");
-                let expected = -position.sign() * strike.unwrap_or(f) * 2000.0;
-                assert!((flows[0].1.amount() - expected).abs() < 1e-8);
-                let representation = forward
-                    .raw_cashflow_schedule(&market, as_of)
-                    .expect("physical schedule")
-                    .get_meta()
-                    .representation;
-                assert_eq!(
-                    representation,
-                    if strike.is_some() {
-                        CashflowRepresentation::Contractual
-                    } else {
-                        CashflowRepresentation::Projected
-                    }
-                );
-            }
+        forward.position = position;
+        forward.contract_price = strike;
+        forward.settlement = SettlementType::Cash;
+        for (valuation_date, [cash, pv]) in [(as_of, projected), (forward.maturity, delivered)] {
+            let schedule = forward
+                .raw_cashflow_schedule(&market, valuation_date)
+                .expect("cash schedule");
+            assert_eq!(
+                schedule.get_meta().representation,
+                CashflowRepresentation::Projected
+            );
+            let flows = forward
+                .dated_cashflows(&market, valuation_date)
+                .expect("flows");
+            assert_eq!(flows.len(), 1);
+            assert_eq!(flows[0].0, payment_date);
+            assert!((flows[0].1.amount() - cash).abs() < 1e-8);
+            let actual = forward.value(&market, valuation_date).expect("PV").amount();
+            assert!(
+                (actual - pv).abs() < 1e-8,
+                "{valuation_date}: {actual} vs {pv}"
+            );
         }
+        assert!(
+            forward
+                .dated_cashflows(&market, payment_date + time::Duration::days(1))
+                .expect("expired")
+                .is_empty()
+        );
+        assert_eq!(
+            forward
+                .value(&market, payment_date + time::Duration::days(1))
+                .expect("expired PV")
+                .amount(),
+            0.0
+        );
+        forward.settlement = SettlementType::Physical;
+        let flows = forward
+            .dated_cashflows(&market, as_of)
+            .expect("physical flows");
+        assert!((flows[0].1.amount() - expected).abs() < 1e-8);
+        let representation = forward
+            .raw_cashflow_schedule(&market, as_of)
+            .expect("physical schedule")
+            .get_meta()
+            .representation;
+        assert_eq!(
+            representation,
+            if strike.is_some() {
+                CashflowRepresentation::Contractual
+            } else {
+                CashflowRepresentation::Projected
+            }
+        );
     }
 }
 
@@ -654,13 +770,8 @@ fn pv_discounts_to_the_payment_date_until_it_passes() {
     forward.discount_curve_id = CurveId::new("USD-OIS");
     forward.contract_price = Some(70.0);
     let payment_date = forward.payment_date().expect("payment date");
-    let f = forward.forward_price(&market, as_of).expect("forward");
-    let df = market
-        .get_discount("USD-OIS")
-        .expect("discount")
-        .df_between_dates(as_of, payment_date)
-        .expect("df");
-    let expected = (f - 70.0) * forward.quantity * forward.multiplier * df;
+    // USD PV of 1000 units vs K=70 using the same April curve and calendar.
+    let expected = 5_925.946_315_219_211;
     let pv = forward.value(&market, as_of).expect("pv").amount();
     assert!((pv - expected).abs() < 1e-8, "{pv} vs {expected}");
     // Fixed but unpaid between maturity and payment: still valued.

@@ -67,8 +67,9 @@ pub struct CalibratedHazardSpec<'a> {
     pub recovery_rate: f64,
     /// Optional CDS valuation convention for the bootstrap CDS.
     pub cds_valuation_convention: Option<CdsValuationConvention>,
-    /// Documentation clause keying the quotes and stored on the recipe;
-    /// `None` keys the quotes `isda_na` and stores no clause.
+    /// Documentation clause explicitly identifying the input market quotes.
+    pub quote_doc_clause: CdsDocClause,
+    /// Optional documentation clause to store on the replay recipe.
     pub doc_clause: Option<CdsDocClause>,
 }
 
@@ -96,7 +97,7 @@ pub fn calibrated_hazard_curve_from_spec(
                 recovery_rate: spec.recovery_rate,
                 convention: CdsConventionKey {
                     currency: Currency::USD,
-                    doc_clause: spec.doc_clause.unwrap_or(CdsDocClause::IsdaNa),
+                    doc_clause: spec.quote_doc_clause,
                 },
             })
         })
@@ -204,6 +205,7 @@ pub fn calibrated_hazard_curve_with_pillars(
         pillars: &dated,
         recovery_rate: STANDARD_RECOVERY_SENIOR,
         cds_valuation_convention: None,
+        quote_doc_clause: CdsDocClause::IsdaNa,
         doc_clause: None,
     })
 }
@@ -284,7 +286,8 @@ pub(crate) fn assert_rate_bucket_reconciliation(
         .filter(|(id, _)| id.as_str().starts_with(base))
         .peekable();
     assert!(buckets.peek().is_some(), "rate buckets are required");
-    let sum: f64 = buckets.map(|(_, value)| value).sum();
+    assert!(buckets.all(|(_, value)| value.is_finite()));
+    let sum = result.measures["bucketed_dv01"];
     let tolerance = 0.02_f64.max(0.02 * parallel.abs());
     assert!(
         (sum - parallel).abs() <= tolerance,

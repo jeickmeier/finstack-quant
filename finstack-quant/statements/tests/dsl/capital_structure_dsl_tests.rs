@@ -194,13 +194,9 @@ fn test_compile_multiple_instruments() {
 
 #[test]
 fn test_aggregate_period_flows() {
-    use finstack_quant_core::dates::{Date, build_periods};
-    use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::types::{CurveId, InstrumentId};
-    use finstack_quant_valuations::instruments::Instrument;
     use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
 
-    use std::sync::Arc;
     use time::Month;
 
     let issue = Date::from_calendar_date(2025, Month::January, 1).unwrap();
@@ -218,21 +214,24 @@ fn test_aggregate_period_flows() {
     )
     .expect("Bond::fixed should succeed with valid parameters");
 
-    let mut instruments: indexmap::IndexMap<String, Arc<dyn Instrument>> =
-        indexmap::IndexMap::new();
-    instruments.insert("BOND-001".to_string(), Arc::new(bond));
-
-    let periods = build_periods("2025Q1..2025Q4", None)
-        .unwrap()
-        .into_periods();
-    let market_ctx = MarketContext::new();
-
-    let cashflows =
-        crate::support::aggregate_period_flows(&instruments, &periods, &market_ctx, as_of);
-
-    assert!(cashflows.is_ok());
-    let cf = cashflows.unwrap();
-    assert!(!cf.totals.is_empty());
+    let flows = crate::support::bond_flows([("BOND-001", bond)], "2025Q1..2025Q4", as_of);
+    assert_eq!(flows.totals.len(), 4);
+    // USD 1m semiannual, July 1 is in Q3 and next January is outside 2025.
+    for (q, cash) in [(1, 0.), (2, 0.), (3, 25000.), (4, 0.)] {
+        let period = PeriodId::quarter(2025, q).unwrap();
+        for id in ["BOND-001", "total"] {
+            assert_eq!(
+                flows
+                    .get_component("interest_expense_cash", id, &period)
+                    .unwrap(),
+                cash
+            );
+            assert_eq!(
+                flows.get_component("debt_balance", id, &period).unwrap(),
+                1_000_000.
+            );
+        }
+    }
 }
 
 #[test]

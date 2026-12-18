@@ -13,12 +13,12 @@ function model(values, forecast) {
     schema_version: 1,
     periods: {
       calendar: 'gregorian',
-      periods: [1, 2, 3, 4].map((q) => ({
-        id: `2025Q${q}`,
-        start: `2025-${String(q * 3 - 2).padStart(2, '0')}-01`,
-        end: q === 4 ? '2026-01-01' : `2025-${String(q * 3 + 1).padStart(2, '0')}-01`,
-        is_actual: q === 1,
-      })),
+      periods: [
+        { id: '2025Q1', start: '2025-01-01', end: '2025-04-01', is_actual: true },
+        { id: '2025Q2', start: '2025-04-01', end: '2025-07-01', is_actual: false },
+        { id: '2025Q3', start: '2025-07-01', end: '2025-10-01', is_actual: false },
+        { id: '2025Q4', start: '2025-10-01', end: '2026-01-01', is_actual: false },
+      ],
     },
     nodes: {
       revenue: {
@@ -31,26 +31,42 @@ function model(values, forecast) {
   };
 }
 
-for (const forecast of [
-  { method: 'growth_pct', params: { rate: 0.1 } },
-  {
-    method: 'seasonal',
-    params: {
-      historical: [100, 60, 120, 80, 100, 60, 120, 80],
-      season_length: 4,
-      mode: 'additive',
+// Compound from Q1's 80 or repeat the two identical seasonal cycles.
+// Explicit Q2 replaces only that cell. Subsequent slots keep their phase.
+for (const [forecast, q2, q3, q4] of [
+  [{ method: 'growth_pct', params: { rate: 0.1 } }, 88, 96.8, 106.48],
+  [
+    {
+      method: 'seasonal',
+      params: {
+        historical: [100, 60, 120, 80, 100, 60, 120, 80],
+        season_length: 4,
+        mode: 'additive',
+      },
     },
-  },
+    100,
+    60,
+    120,
+  ],
 ]) {
   test(`${forecast.method} retains run anchoring and phase across leading explicit forecasts`, () => {
     const baseline = model({ '2025Q1': 80 }, forecast);
     const overridden = structuredClone(baseline);
     overridden.nodes.revenue.values['2025Q2'] = 999;
-    const expected = new statements.Evaluator().evaluate(JSON.stringify(baseline)).cells.revenue;
-    const actual = new statements.Evaluator().evaluate(JSON.stringify(overridden)).cells.revenue;
-    assert.equal(actual['2025Q2'].value, 999);
-    assert.equal(actual['2025Q3'].value, expected['2025Q3'].value);
-    assert.equal(actual['2025Q4'].value, expected['2025Q4'].value);
+    const evaluator = new statements.Evaluator();
+    try {
+      for (const [input, second] of [
+        [baseline, q2],
+        [overridden, 999],
+      ]) {
+        const cells = evaluator.evaluate(JSON.stringify(input)).cells.revenue;
+        assert.ok(Math.abs(cells['2025Q2'].value - second) < 1e-12);
+        assert.ok(Math.abs(cells['2025Q3'].value - q3) < 1e-12);
+        assert.ok(Math.abs(cells['2025Q4'].value - q4) < 1e-12);
+      }
+    } finally {
+      evaluator.free();
+    }
   });
 }
 

@@ -34,17 +34,7 @@ fn maturity() -> Date {
 }
 
 fn market() -> MarketContext {
-    let knots: Vec<(f64, f64)> = (0..=10)
-        .map(|i| (f64::from(i), (-0.05 * f64::from(i)).exp()))
-        .collect();
-    let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(close())
-        .knots(knots)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("curve");
+    let curve = DiscountCurve::flat("USD-OIS", close(), 0.05, DayCount::Act365F).expect("curve");
     MarketContext::new()
         .insert(curve)
         .expect("insert market curve")
@@ -126,31 +116,78 @@ fn abs_speed_shortens_the_senior_wal_versus_a_constant_smm() {
     abs.credit_model.prepayment_spec = PrepaymentModelSpec::abs(0.015);
     let mut constant = auto_abs(false);
     constant.credit_model.prepayment_spec =
-        PrepaymentModelSpec::constant_cpr(1.0 - 0.985_f64.powi(12));
+        PrepaymentModelSpec::constant_cpr(0.165_868_031_659_123);
 
     let abs_wal = calculate_tranche_wal(&simulate(&abs)["A"], close()).expect("wal");
     let constant_wal = calculate_tranche_wal(&simulate(&constant)["A"], close()).expect("wal");
 
-    assert_ne!(abs_wal, constant_wal);
-    assert!(
-        abs_wal < constant_wal,
-        "1.5% ABS WAL {abs_wal} must be shorter than constant 1.5% SMM WAL {constant_wal}"
-    );
+    // ACT/365F on NYSE payment dates. ABS remits USD 150k each month
+    // for 60 months. With a constant SMM, the senior has a final balloon.
+    assert!((abs_wal - 2.544_246_575_342_466).abs() < 1e-12);
+    assert!((constant_wal - 3.128_993_228_519_199).abs() < 1e-12);
 }
 
-/// Lifetime loss the pool realizes: every dollar of the 10M pool comes back as
-/// scheduled principal or recovery except the net loss, the senior note is
-/// paid in full, and the residual principal reaching equity is 1M minus the
-/// loss.
-fn realized_loss(results: &FxHashMap<String, TrancheCashflows>) -> f64 {
+/// These cases pay the senior note in full and allocate all losses to equity.
+fn assert_principal_and_loss(
+    results: &FxHashMap<String, TrancheCashflows>,
+    equity_principal: f64,
+    equity_loss: f64,
+    tolerance: f64,
+) {
     let senior = results["A"].total_principal.amount();
     assert!(
         (senior - 9_000_000.0).abs() < 1.0,
         "the senior note is covered by the pool: {senior}"
     );
     assert_eq!(results["A"].total_writedown.amount(), 0.0);
-    1_000_000.0 - results["E"].total_principal.amount()
+    let equity = &results["E"];
+    assert!((equity.total_principal.amount() - equity_principal).abs() < tolerance);
+    assert!(
+        (equity.total_writedown.amount() - equity_loss).abs() < tolerance,
+        "equity write-down {}",
+        equity.total_writedown.amount()
+    );
 }
+
+// Explicit monthly cumulative percentage points on a 36-month straight-line ramp.
+const LOSS_CURVE_PCT: [f64; 36] = [
+    0.08333333333333333,
+    0.16666666666666666,
+    0.25,
+    0.3333333333333333,
+    0.4166666666666667,
+    0.5,
+    0.5833333333333334,
+    0.6666666666666666,
+    0.75,
+    0.8333333333333334,
+    0.9166666666666666,
+    1.0,
+    1.0833333333333333,
+    1.1666666666666667,
+    1.25,
+    1.3333333333333333,
+    1.4166666666666667,
+    1.5,
+    1.5833333333333333,
+    1.6666666666666667,
+    1.75,
+    1.8333333333333333,
+    1.9166666666666667,
+    2.0,
+    2.0833333333333335,
+    2.1666666666666665,
+    2.25,
+    2.3333333333333335,
+    2.4166666666666665,
+    2.5,
+    2.5833333333333335,
+    2.6666666666666665,
+    2.75,
+    2.8333333333333335,
+    2.9166666666666665,
+    3.0,
+];
 
 /// A cumulative net-loss curve is stated against the original balance, so on
 /// a level-pay pool at zero CPR the lifetime loss must still equal the curve's
@@ -159,15 +196,10 @@ fn realized_loss(results: &FxHashMap<String, TrancheCashflows>) -> f64 {
 fn cumulative_loss_curve_is_reproduced_on_a_level_pay_pool() {
     let mut deal = auto_abs(true);
     // 3% lifetime net loss ramping over 36 months at 50% severity (6% defaults).
-    let curve: Vec<f64> = (1..=36).map(|m| 3.0 * f64::from(m) / 36.0).collect();
+    let curve = LOSS_CURVE_PCT.to_vec();
     deal.credit_model.default_spec = DefaultModelSpec::cumulative_loss(curve, 0.5);
 
-    let loss = realized_loss(&simulate(&deal));
-
-    assert!(
-        (loss - 300_000.0).abs() < 1.0,
-        "lifetime loss should be the curve's 3% of 10M, got {loss}"
-    );
+    assert_principal_and_loss(&simulate(&deal), 700_000.0, 300_000.0, 1.0);
 }
 
 /// Default timing spreads a lifetime default rate by year: 4% of the 10M pool
@@ -179,12 +211,7 @@ fn timing_curve_defaults_sum_to_the_lifetime_rate_on_a_level_pay_pool() {
     deal.credit_model.default_spec =
         DefaultModelSpec::timing(0.04, vec![15.0, 30.0, 30.0, 15.0, 10.0]);
 
-    let loss = realized_loss(&simulate(&deal));
-
-    assert!(
-        (loss - 200_000.0).abs() < 1.0,
-        "lifetime loss should be 4% defaults × 50% severity on 10M, got {loss}"
-    );
+    assert_principal_and_loss(&simulate(&deal), 800_000.0, 200_000.0, 1.0);
 }
 
 /// Curves stated against the original balance and severities by month of
@@ -224,19 +251,15 @@ fn stochastic_pricing_rejects_lifetime_curves_and_severity_vectors() {
 #[test]
 fn cumulative_loss_curve_is_reproduced_through_a_delinquency_model() {
     let mut deal = auto_abs(true);
-    let curve: Vec<f64> = (1..=36).map(|m| 3.0 * f64::from(m) / 36.0).collect();
+    let curve = LOSS_CURVE_PCT.to_vec();
     deal.credit_model.default_spec = DefaultModelSpec::cumulative_loss(curve, 0.5);
     deal.credit_model.delinquency = Some(DelinquencyModel::new(
         vec![0.5, 0.5, 0.5],
         vec![0.5, 0.5, 0.5],
     ));
 
-    let loss = realized_loss(&simulate(&deal));
-
-    assert!(
-        (loss - 300_000.0).abs() < 3_000.0,
-        "lifetime loss should be the curve's 3% of 10M within 1%, got {loss}"
-    );
+    // Retain the 1% allowance for timing through the three delinquency buckets.
+    assert_principal_and_loss(&simulate(&deal), 700_000.0, 300_000.0, 3_000.0);
 
     // A bucket that never rolls cannot be inverted.
     let mut stuck = auto_abs(true);

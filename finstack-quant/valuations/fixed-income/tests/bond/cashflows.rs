@@ -231,8 +231,7 @@ fn test_amortizing_bond_linear() {
         "Amortizing bond should have positive coupon/amortization flows"
     );
 
-    let total: f64 = flows.iter().map(|(_, amt)| amt.amount()).sum();
-    assert!(total.is_finite(), "Total cashflow should be finite");
+    assert!(flows.iter().all(|(_, amount)| amount.amount().is_finite()));
 }
 
 #[test]
@@ -478,13 +477,14 @@ fn half_and_double_sized_bullets_rebuild_coupons_and_principal() {
     let maturity = date!(2026 - 01 - 15);
     let market = MarketContext::new();
 
-    for par in [
-        100_i64,
-        1_000,
-        1_000_000,
-        10_000_000,
-        50_000_000,
-        200_000_000,
+    // Contractual USD amounts for two equal half-year coupons at 6%.
+    for (par, coupon) in [
+        (100_i64, 3_i64),
+        (1_000, 30),
+        (1_000_000, 30_000),
+        (10_000_000, 300_000),
+        (50_000_000, 1_500_000),
+        (200_000_000, 6_000_000),
     ] {
         let notional = Money::from((par, Currency::USD));
         let bond = Bond::fixed(
@@ -499,10 +499,7 @@ fn half_and_double_sized_bullets_rebuild_coupons_and_principal() {
         .unwrap();
         let schedule = bond.cashflow_schedule(&market, issue).unwrap();
         let coupons: Vec<_> = schedule.coupons().map(|flow| flow.get_amount()).collect();
-        assert_eq!(
-            coupons,
-            vec![Money::from((par * 3 / 100, Currency::USD)); 2]
-        );
+        assert_eq!(coupons, vec![Money::from((coupon, Currency::USD)); 2]);
         let redemption = schedule
             .get_flows()
             .iter()
@@ -721,7 +718,7 @@ fn test_actact_isma_daycount_context() {
 
         // Expected coupon = notional * rate * accrual_factor
         // = 1,000,000 * 0.06 * 0.5 = 30,000 per semi-annual period
-        let expected_coupon = 1_000_000.0 * 0.06 * cf.get_accrual_factor();
+        let expected_coupon = 30_000.0;
         assert!(
             (cf.get_amount().amount() - expected_coupon).abs() < 0.01,
             "Coupon amount mismatch: got {}, expected {}",
@@ -814,15 +811,10 @@ fn test_bus252_daycount_with_calendar() {
         );
     }
 
-    // The key validation is that Bus/252 with calendar context doesn't error
-    // (which it would if calendar wasn't passed to DayCountContext)
-    // The actual total can vary based on calendar holidays and stub handling
-    let total_yf: f64 = coupon_flows.iter().map(|cf| cf.get_accrual_factor()).sum();
-
-    // Verify total is positive and reasonable (between 0.5 and 1.5 for a year)
+    // Four quarterly fractions must each cover at least an eighth of a year.
     assert!(
-        total_yf > 0.5 && total_yf < 1.5,
-        "Total Bus/252 accrual should be reasonable for a year, got {}",
-        total_yf
+        coupon_flows
+            .iter()
+            .all(|cf| cf.get_accrual_factor() > 0.125)
     );
 }

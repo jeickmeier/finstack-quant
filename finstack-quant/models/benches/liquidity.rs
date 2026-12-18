@@ -35,10 +35,8 @@ fn bench_liquidity_estimators(c: &mut Criterion) {
         let volumes: Vec<f64> = (0..16_384)
             .map(|index| 1_000_000.0 + index as f64)
             .collect();
-        let expected = (0..16_384)
-            .map(|index| 0.01 / (1_000_000.0 + index as f64))
-            .sum::<f64>()
-            / 16_384.0;
+        // 56-digit Decimal mean over the complete dollar-volume grid.
+        let expected = 9.918_968_851_314_001e-9;
         let illiquidity = amihud_illiquidity(&returns, &volumes)
             .expect("valid Amihud fixture")
             .expect("nonempty observations");
@@ -62,11 +60,8 @@ fn bench_liquidity_estimators(c: &mut Criterion) {
             .collect();
         let share_volumes: Vec<f64> = (0..16_384).map(|index| 10_000.0 + index as f64).collect();
         let reference_price = 100.0_f64;
-        let expected = reference_price
-            * (0..16_384)
-                .map(|index| 0.01 / (10_000.0 + index as f64))
-                .sum::<f64>()
-            / 16_384.0;
+        // Decimal mean in dollars per share over the 16,384 observations.
+        let expected = 5.921_653_580_673_205_5e-5;
         let lambda = kyle_volume_proxy(&returns, &share_volumes, reference_price)
             .expect("valid Kyle volume proxy fixture")
             .expect("nonempty observations");
@@ -91,6 +86,18 @@ fn bench_liquidity_estimators(c: &mut Criterion) {
     group.finish();
 }
 
+// Prepared offline using the continuous Almgren-Chriss sinh inventory,
+// sampled at all bucket endpoints. Costs use linear temporary impact and
+// exact piecewise-linear inventory variance in 56-digit Decimal arithmetic.
+#[derive(serde::Deserialize)]
+struct Execution {
+    quantities: Vec<f64>,
+    remaining: Vec<f64>,
+    cost: f64,
+    variance: f64,
+    uniform: f64,
+}
+
 fn bench_almgren_chriss(c: &mut Criterion) {
     let mut group = c.benchmark_group("almgren_chriss_trajectory");
 
@@ -112,8 +119,21 @@ fn bench_almgren_chriss(c: &mut Criterion) {
             assert_eq!(traj.remaining().len(), n + 1);
             assert_eq!(traj.remaining()[0], 250_000.0);
             assert!(traj.remaining()[n].abs() < 1e-9);
-            let total_qty: f64 = traj.quantities().iter().sum();
-            assert!((total_qty - 250_000.0).abs() < 1e-6);
+            let cases: std::collections::BTreeMap<String, Execution> =
+                serde_json::from_str(include_str!("support/execution.json"))
+                    .expect("execution references");
+            let reference = &cases[&n.to_string()];
+            assert_eq!(reference.quantities.len(), n);
+            assert_eq!(reference.remaining.len(), n + 1);
+            // A nanoshare accommodates binary64 subtraction of nearby holdings.
+            for (actual, target) in traj.quantities().iter().zip(&reference.quantities) {
+                assert!((actual - target).abs() < 1e-9);
+            }
+            for (actual, target) in traj.remaining().iter().zip(&reference.remaining) {
+                assert!((actual - target).abs() < 1e-9);
+            }
+            assert!((traj.expected_cost() - reference.cost).abs() < 1e-12 * reference.cost);
+            assert!((traj.cost_variance() - reference.variance).abs() < 1e-12 * reference.variance);
             assert!(
                 traj.quantities()[0] > traj.quantities()[n - 1],
                 "risk-averse schedule must front-load execution"
@@ -137,7 +157,7 @@ fn bench_almgren_chriss(c: &mut Criterion) {
             let twap = model
                 .optimal_trajectory(&params, n, 0.0)
                 .expect("valid TWAP trajectory");
-            let expected_slice = params.quantity() / n as f64;
+            let expected_slice = reference.uniform;
             assert!(
                 twap.quantities()
                     .iter()

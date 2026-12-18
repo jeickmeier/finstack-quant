@@ -29,12 +29,12 @@
 //!     .base_date(base)
 //!     .day_count(DayCount::Act360)
 //!     .index_tenor(Tenor::quarterly())
-//!     .knots([(0.0, 1.0), (5.0, (-0.04_f64 * 5.0).exp())])
+//!     .knots([(0.0, 1.0), (5.0, 0.8187307530779818)])
 //!     .interp(InterpStyle::LogLinear)
 //!     .extrapolation(ExtrapolationPolicy::Extend)
 //!     .build()
 //!     .expect("ForwardCurve builder should succeed");
-//! assert!(fc.rate_between(0.0, 0.25, 0.25).expect("valid rate") > 0.0);
+//! assert!((fc.rate_between(0.0, 0.25, 0.25).expect("valid rate") - 0.04020066833667223).abs() < 1e-12);
 //! ```
 
 pub(crate) mod builder;

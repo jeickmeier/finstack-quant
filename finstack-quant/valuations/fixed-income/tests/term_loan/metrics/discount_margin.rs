@@ -130,8 +130,7 @@ fn test_dm_callable_without_price_rejects() {
             call_type: Default::default(),
         }],
     };
-    let mut overrides = InstrumentPricingOverrides::default();
-    overrides.model_config.hw1f_sigma = Some(0.0);
+    let overrides = InstrumentPricingOverrides::default();
     let loan = build_floating_loan(Some(call_schedule), overrides);
     let market = build_market();
     let as_of = date!(2025 - 01 - 01);
@@ -143,24 +142,13 @@ fn test_dm_callable_without_price_rejects() {
         finstack_quant_valuations_core::instruments::PricingOptions::default(),
     );
 
-    match result {
-        Err(e) => {
-            let msg = e.to_string();
-            assert!(
-                msg.contains("DiscountMargin requires quoted_clean_price_pct"),
-                "Error should mention callable + quoted_clean_price_pct, got: {msg}"
-            );
-        }
-        Ok(r) => {
-            // If the metric itself errored but pricing succeeded,
-            // the error may be in the measures map or the result may be Ok
-            // but missing the DM key. Either way, DM should not silently succeed.
-            assert!(
-                r.measures.get("discount_margin").is_none(),
-                "DM should not silently succeed for callable loan without quoted price"
-            );
-        }
-    }
+    let error = result.expect_err("callable DM requires a clean quote");
+    assert!(
+        error
+            .to_string()
+            .contains("DiscountMargin requires quoted_clean_price_pct"),
+        "{error}"
+    );
 }
 
 /// DM should work on callable floating loans when quoted_clean_price_pct is set.
@@ -173,14 +161,13 @@ fn test_dm_callable_with_quoted_price_succeeds() {
             call_type: Default::default(),
         }],
     };
-    let mut overrides = InstrumentPricingOverrides {
+    let overrides = InstrumentPricingOverrides {
         market_quotes: MarketQuoteOverrides {
             quoted_clean_price_pct: Some(99.0),
             ..Default::default()
         },
         ..Default::default()
     };
-    overrides.model_config.hw1f_sigma = Some(0.0);
     let loan = build_floating_loan(Some(call_schedule), overrides);
     let market = build_market();
     let as_of = date!(2025 - 01 - 01);
@@ -195,33 +182,23 @@ fn test_dm_callable_with_quoted_price_succeeds() {
         .expect("DM should succeed when quoted_clean_price_pct is set");
 
     let dm = *result.measures.get("discount_margin").unwrap();
-    // Coupons project at ~7% (4.5% index + 250 bp) while the model discounts
-    // at 5%, so the model PV sits well above the 99 quote: the solved DM must
-    // be a substantial positive spread, never negative or ~0.
-    assert!(
-        dm > 0.0 && dm < 0.20,
-        "below-par quote must solve to a positive DM, got {dm}"
-    );
+    // Independent quarterly ACT/360 DCF, 5% continuous discount curve,
+    // 4.5% ACT/365F index projection, 250 bp margin and T+2 settlement.
+    assert!((dm - 0.022_891_654_149).abs() < 1e-9, "{dm}");
 }
 
-// Flat, self-consistent market: discount curve == projection curve, both at
-// `rate` with quarterly compounding on the Act/360 axis. On this market a
-// loan quoted at par must solve to DM == contractual margin.
-
-fn flat_consistent_market(as_of: finstack_quant_core::dates::Date, rate: f64) -> MarketContext {
-    // DF(t) = (1 + rate/4)^(-4t): with log-linear interpolation two knots
-    // reproduce the exponential exactly, so the quarterly-compounded zero
-    // rate equals `rate` at every t.
-    let df_10y = (1.0 + rate / 4.0_f64).powf(-40.0);
+// 4.5% quoted quarterly on USD-OIS, 4.5% continuous on the index.
+// The 10-year discount factor uses 40 quarterly compounding periods.
+fn flat_market(as_of: finstack_quant_core::dates::Date) -> MarketContext {
     let disc = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
         .day_count(DayCount::Act360)
         .interp(InterpStyle::LogLinear)
-        .knots([(0.0, 1.0), (10.0, df_10y)])
+        .knots([(0.0, 1.0), (10.0, 0.639_232_158_262_589)])
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .expect("flat discount curve should build");
-    let fwd = ForwardCurve::flat("USD-SOFR", as_of, rate, DayCount::Act360)
+    let fwd = ForwardCurve::flat("USD-SOFR", as_of, 0.045, DayCount::Act360)
         .expect("flat forward curve should build");
     MarketContext::new()
         .insert(disc)
@@ -230,9 +207,7 @@ fn flat_consistent_market(as_of: finstack_quant_core::dates::Date, rate: f64) ->
         .expect("insert market curve")
 }
 
-/// Non-callable floating loan with a quoted clean price on the flat
-/// consistent market (default T+2 settlement; the tiny settlement carry is
-/// absorbed by the pinning tolerance).
+/// Non-callable floating loan with a clean price and standard T+2 settlement.
 fn solve_dm_at_clean_price(spread_bp: i64, clean_px: f64) -> f64 {
     let as_of = date!(2025 - 01 - 01);
     let maturity = date!(2028 - 01 - 01);
@@ -286,7 +261,7 @@ fn solve_dm_at_clean_price(spread_bp: i64, clean_px: f64) -> f64 {
         .build()
         .expect("floating loan construction should succeed");
 
-    let market = flat_consistent_market(as_of, 0.045);
+    let market = flat_market(as_of);
     let result = loan
         .price_with_metrics(
             &market,
@@ -294,52 +269,22 @@ fn solve_dm_at_clean_price(spread_bp: i64, clean_px: f64) -> f64 {
             &[MetricId::DiscountMargin],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
-        .expect("DM metric should converge on the flat consistent market");
+        .expect("DM metric should converge on the flat market");
     result.measures["discount_margin"]
 }
 
-/// Pinned external value (Fabozzi / Bloomberg YAS convention): a floating term
-/// loan quoted at par on a flat curve, with the discount curve equal to the
-/// projection curve, must solve to a DM equal to its contractual margin — not
-/// zero and not its negative. Small tolerance covers day-count / period-
-/// compounding residuals (Act/360 quarterly accruals vs the m=4 zero-rate
-/// shift).
+/// Independent quarterly spread inversion on the dated ACT/360 cashflows,
+/// including T+2 accrued interest and modified-following payment dates.
+/// The small premium over 250 bp at par reflects the differing discount
+/// and forward compounding conventions.
 #[test]
-fn test_dm_at_par_equals_contractual_margin_on_flat_consistent_curve() {
-    let contractual_margin = 0.025; // 250 bp
-    let dm = solve_dm_at_clean_price(250, 100.0);
-    assert!(
-        (dm - contractual_margin).abs() < 2e-4,
-        "loan at par on a flat consistent curve must have DM ~= contractual margin \
-         (expected ~{contractual_margin}, got {dm})"
-    );
-}
-
-/// Sign convention: PV is strictly decreasing in DM, so a loan quoted below
-/// par must solve to a DM strictly above its contractual margin, and above
-/// par strictly below.
-#[test]
-fn test_dm_sign_convention_below_and_above_par() {
-    let contractual_margin = 0.025; // 250 bp
-
-    let dm_discount = solve_dm_at_clean_price(250, 98.0);
-    assert!(
-        dm_discount > contractual_margin,
-        "loan quoted below par must carry DM strictly above its contractual margin \
-         (margin {contractual_margin}, got {dm_discount})"
-    );
-
-    let dm_premium = solve_dm_at_clean_price(250, 102.0);
-    assert!(
-        dm_premium < contractual_margin,
-        "loan quoted above par must carry DM strictly below its contractual margin \
-         (margin {contractual_margin}, got {dm_premium})"
-    );
-
-    // The two quotes must straddle the at-par DM with meaningful width.
-    assert!(
-        dm_discount - dm_premium > 1e-3,
-        "DM spread between 98 and 102 quotes should exceed 10 bp, got {}",
-        dm_discount - dm_premium
-    );
+fn discount_margin_matches_independent_clean_quotes() {
+    for (quote, reference) in [
+        (98.0, 0.032_575_551_930),
+        (100.0, 0.025_130_611_032),
+        (102.0, 0.017_855_225_008),
+    ] {
+        let dm = solve_dm_at_clean_price(250, quote);
+        assert!((dm - reference).abs() < 1e-9, "quote={quote}, dm={dm}");
+    }
 }

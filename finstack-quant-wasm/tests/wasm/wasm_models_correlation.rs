@@ -41,8 +41,11 @@ fn nearest_correlation_repairs_near_psd_input() {
     let out = nearest_correlation(JsValue::from(good), JsValue::from(3), None, None)
         .expect("good matrix should project");
     assert_eq!(out.len(), 9);
-    for i in 0..3 {
-        assert!((out[i * 3 + i] - 1.0).abs() < 1e-9);
+    for (value, expected) in out
+        .iter()
+        .zip([1.0, 0.5, 0.3, 0.5, 1.0, 0.4, 0.3, 0.4, 1.0])
+    {
+        assert!((value - expected).abs() < 1e-9);
     }
 }
 
@@ -109,6 +112,9 @@ fn wasm_copula_rfl_tail_dependence() {
     let expected =
         Copula::tail_dependence(&RandomFactorLoadingCopula::new(0.2).unwrap(), 0.3).unwrap();
     assert!((0.0..=1.0).contains(&lambda), "λ_L out of range: {lambda}");
+    // Independent 128-point Gauss-Legendre integration of clipped normal
+    // loadings, with the second moment constrained to 0.30.
+    assert!((lambda - 0.007_235_215_584_842_179).abs() < 1e-12);
     assert_eq!(lambda, expected);
     assert!(rfl.tail_dependence(JsValue::from(-0.1)).is_err());
 }
@@ -131,7 +137,8 @@ fn wasm_copula_from_gaussian_spec() {
             JsValue::from(correlation),
         )
         .expect("valid Gaussian copula inputs");
-    assert!(cond > 0.0 && cond < 1.0);
+    // NormalDist conditional Gaussian probability at a zero common factor.
+    assert!((cond - 0.024_650_684_965_667_22).abs() < 1e-12);
 }
 
 #[wasm_bindgen_test]
@@ -154,13 +161,14 @@ fn wasm_recovery_spec_and_model() {
     .build()
     .expect("valid market-correlated recovery");
     assert!(mc.is_stochastic());
-    assert!(mc.recovery_volatility() > 0.0);
+    assert_eq!(mc.recovery_volatility(), 0.1);
+    // Independent 96-node Gauss-Hermite integration at zero market shock.
     assert!(
-        (mc.conditional_lgd(JsValue::from(0.0)).unwrap()
-            - (1.0 - mc.conditional_recovery(JsValue::from(0.0)).unwrap()))
-        .abs()
-            < 1e-12,
-        "conditional_lgd must complement conditional_recovery"
+        (mc.conditional_recovery(JsValue::from(0.0)).unwrap() - 0.403_535_808_992_145_86).abs()
+            < 1e-12
+    );
+    assert!(
+        (mc.conditional_lgd(JsValue::from(0.0)).unwrap() - 0.596_464_191_007_854_1).abs() < 1e-12
     );
 
     let std = JsRecoverySpec::market_standard_stochastic()
@@ -247,12 +255,20 @@ fn correlation_bounds_ordered() {
 }
 
 #[wasm_bindgen_test]
-fn joint_probabilities_sum_to_one() {
+fn joint_probabilities_match_each_outcome() {
     let j =
         JsCorrelatedBernoulli::new(JsValue::from(0.05), JsValue::from(0.10), JsValue::from(0.3))
             .expect("valid inputs")
             .joint_probabilities();
     assert_eq!(j.len(), 4);
-    let sum: f64 = j.iter().sum();
-    assert!((sum - 1.0).abs() < 1e-9);
+    // Independent Bernoulli contingency table for marginals 5%, 10% and
+    // correlation 0.30, in outcome order 11, 10, 01, 00.
+    for (probability, expected) in j.iter().zip([
+        0.024_615_045_245_933_033,
+        0.025_384_954_754_066_97,
+        0.075_384_954_754_066_98,
+        0.874_615_045_245_933,
+    ]) {
+        assert!((probability - expected).abs() < 1e-14);
+    }
 }

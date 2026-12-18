@@ -132,10 +132,26 @@ fn flat_discount(base: finstack_quant_core::dates::Date) -> DiscountCurve {
         .day_count(DayCount::Act365F)
         .knots([
             (0.0_f64, 1.0_f64),
-            (1.0_f64, (-r).exp()),
-            (5.0_f64, (-r * 5.0).exp()),
-            (10.0_f64, (-r * 10.0).exp()),
-            (30.0_f64, (-r * 30.0).exp()),
+            (
+                1.0_f64,
+                finstack_quant_core::cashflow::flat_discount_factor(r, 1.0)
+                    .expect("valid continuous zero quote"),
+            ),
+            (
+                5.0_f64,
+                finstack_quant_core::cashflow::flat_discount_factor(r, 5.0)
+                    .expect("valid continuous zero quote"),
+            ),
+            (
+                10.0_f64,
+                finstack_quant_core::cashflow::flat_discount_factor(r, 10.0)
+                    .expect("valid continuous zero quote"),
+            ),
+            (
+                30.0_f64,
+                finstack_quant_core::cashflow::flat_discount_factor(r, 30.0)
+                    .expect("valid continuous zero quote"),
+            ),
         ])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -164,13 +180,12 @@ fn make_market_state(disc: DiscountCurve, haz: HazardCurve) -> MarketContextStat
     }
 }
 
-fn flat_market_state(base: finstack_quant_core::dates::Date, rate: f64) -> MarketContextState {
+fn flat_market_state(base: finstack_quant_core::dates::Date, spread_bp: f64) -> MarketContextState {
     let discount = flat_discount(base);
     let convention = CdsConventionKey {
         currency: Currency::USD,
         doc_clause: CdsDocClause::IsdaNa,
     };
-    let spread_bp = rate * (1.0 - 0.4) * 10_000.0;
     let hazard = calibrated_hazard_curve(
         &discount,
         base,
@@ -222,17 +237,66 @@ fn twisted_hazard(
     .expect("twisted calibrated hazard curve")
 }
 
-// ─────────────────────────── Tests ───────────────────────────
+// Independent USD controls from a Python worksheet. The CDS2015 quarterly
+// schedule uses QuantLib Federal Reserve dates, ACT/360 premiums including
+// default accrual, a T+3 accrued rebate, 40% recovery and flat ACT/365F rates.
+// Bisection fits piecewise intensities to the par quotes. Integrate recovery of
+// par analytically between knots and discount the surviving semiannual coupons.
+// Key-rate changes re-quote the opening contracts on January 2. Their
+// opening-curve par spreads are 60.000719, 60.000248, 60.000157 and
+// 60.000090 bp for the original flat 60 bp case. A cent covers numerical
+// error in the bootstrap and one-bp differences.
+pub(super) fn assert_usd(actual: Money, expected: f64) {
+    assert_eq!(actual.currency(), Currency::USD);
+    let tolerance = if expected == 0.0 { 1e-8 } else { 0.01 };
+    assert!(
+        (actual.amount() - expected).abs() < tolerance,
+        "{actual:?}, expected USD {expected}"
+    );
+}
 
-/// PR-8a test 1: waterfall reconciliation invariant.
+pub(super) fn check_credit(
+    result: &finstack_quant_attribution::PnlAttribution,
+    [generic, adder, shape, total]: [f64; 4],
+    levels: &[(&str, Option<&str>, f64)],
+) {
+    let detail = result
+        .credit_factor_detail
+        .as_ref()
+        .expect("credit factor detail");
+    assert_usd(result.credit_curves_pnl, total);
+    assert_usd(detail.generic_pnl, generic);
+    assert_usd(detail.adder_pnl_total, adder);
+    assert_usd(detail.curve_shape_pnl, shape);
+    assert_eq!(detail.levels.len(), levels.len());
+    for (line, &(name, bucket, amount)) in detail.levels.iter().zip(levels) {
+        assert_eq!(line.level_name, name);
+        assert_usd(line.total, amount);
+        if let Some(key) = bucket {
+            assert_eq!(line.by_bucket.len(), 1);
+            assert_usd(line.by_bucket[key], amount);
+        } else {
+            assert!(line.by_bucket.is_empty());
+        }
+    }
+}
+
+// No factor observations are supplied. The entire 60 bp move belongs to
+// the issuer adder. The shape amount is the one-day change in CDS dates.
+const FLAT: [f64; 4] = [0., -39_277.13697417907, 0.11951776582, -39_277.01745641325];
+const IG_EU: &[(&str, Option<&str>, f64)] =
+    &[("rating", Some("IG"), 0.), ("region", Some("IG.EU"), 0.)];
+const IG: &[(&str, Option<&str>, f64)] = &[("rating", Some("IG"), 0.)];
+
+/// Check the default waterfall credit step and both hierarchy levels.
 #[test]
 fn waterfall_credit_factor_detail_reconciles_to_credit_curves_pnl() {
     let (as_of_t0, as_of_t1) = standard_period();
     let bond = make_bond();
     let model = make_model(vec![HierarchyDimension::Rating, HierarchyDimension::Region]);
 
-    let market_t0 = flat_market_state(as_of_t0, 0.01);
-    let market_t1 = flat_market_state(as_of_t1, 0.02);
+    let market_t0 = flat_market_state(as_of_t0, 60.0);
+    let market_t1 = flat_market_state(as_of_t1, 120.0);
 
     let spec = AttributionSpec {
         instrument: InstrumentJson::Bond(bond),
@@ -255,59 +319,29 @@ fn waterfall_credit_factor_detail_reconciles_to_credit_curves_pnl() {
     let attribution = result.result.attribution;
 
     // The cascade is one CreditCurves row in the exported step chain.
-    super::audit_steps::assert_waterfall_steps_reconcile(&attribution);
+    super::audit_steps::assert_waterfall_structure(&attribution);
 
     let detail = attribution
         .credit_factor_detail
         .as_ref()
         .expect("credit_factor_detail must be Some for waterfall + model");
 
-    // Reconciliation invariant (audit item #1): the non-parallel hazard
-    // residual is now its own `curve_shape_pnl` component, so the closing
-    // sum is generic + Σlevels + adder + curve_shape.
-    let attributed = detail.generic_pnl.amount()
-        + detail.levels.iter().map(|l| l.total.amount()).sum::<f64>()
-        + detail.adder_pnl_total.amount()
-        + detail.curve_shape_pnl.amount();
-    let expected = attribution.credit_curves_pnl.amount();
-    assert!(
-        (attributed - expected).abs() < 1e-8,
-        "waterfall reconciliation: attributed={attributed}, credit_curves_pnl={expected}"
-    );
-    // For a flat (parallel) hazard move the curve-shape component is ~0.
-    assert!(
-        detail.curve_shape_pnl.amount().abs() < 1e-4 * expected.abs().max(1.0),
-        "a flat hazard move must leave curve_shape ~0, got {}",
-        detail.curve_shape_pnl.amount()
-    );
+    check_credit(&attribution, FLAT, IG_EU);
     assert!(
         detail.adder_pnl_by_issuer.is_none(),
         "default detail must omit the per-issuer adder breakdown"
     );
-    assert!(
-        detail
-            .levels
-            .iter()
-            .any(|level| !level.by_bucket.is_empty()),
-        "default detail must include the per-bucket level breakdown"
-    );
 }
 
-/// Audit item #1: a NON-PARALLEL (twisted) hazard-curve move must be
-/// attributed to the `curve_shape` component, not absorbed into the per-issuer
-/// adder. With the standard tenors flat at 200 bp at T0 and a twist at T1
-/// (short tenors up, long tenors down, signed average ≈ 0), the parallel
-/// cascade steps (generic / level / adder) see essentially no parallel move,
-/// so almost all of the credit P&L must land in `curve_shape_pnl`.
+/// The twist has zero mean and changes the term structure alone.
 #[test]
 fn waterfall_twisted_hazard_attributes_curve_shape_not_adder() {
     let (as_of_t0, as_of_t1) = standard_period();
     let bond = make_bond();
     let model = make_model(vec![HierarchyDimension::Rating, HierarchyDimension::Region]);
 
-    // T0 flat at 200 bp; T1 twisted with shifts (+100,+100,+50,+50,0,-50,-50,
-    // -100,-100) bp — signed average exactly 0, large L1.
-    let market_t0 = flat_market_state(as_of_t0, 0.02);
+    // Shifts from 120 bp flat are +60, +20, -20 and -60 bp.
+    let market_t0 = flat_market_state(as_of_t0, 120.0);
     let market_t1 = make_market_state(
         flat_discount(as_of_t1),
         twisted_hazard(as_of_t1, &[(1, 180.0), (3, 140.0), (5, 100.0), (10, 60.0)]),
@@ -340,50 +374,17 @@ fn waterfall_twisted_hazard_attributes_curve_shape_not_adder() {
         .credit_factor_detail
         .as_ref()
         .expect("credit_factor_detail must be Some for waterfall + model");
-    assert!(
-        detail
-            .adder_pnl_by_issuer
-            .as_ref()
-            .is_some_and(|by_issuer| by_issuer.contains_key(&IssuerId::new("ISSUER-A"))),
-        "enabled per-issuer detail must contain the attributed issuer"
+    check_credit(
+        &attribution,
+        [0., 0., 37_302.25233802281, 37_302.25233802281],
+        IG_EU,
     );
-
-    // Reconciliation still closes with the curve-shape component included.
-    let attributed = detail.generic_pnl.amount()
-        + detail.levels.iter().map(|l| l.total.amount()).sum::<f64>()
-        + detail.adder_pnl_total.amount()
-        + detail.curve_shape_pnl.amount();
-    let expected = attribution.credit_curves_pnl.amount();
-    assert!(
-        (attributed - expected).abs() < 1e-8,
-        "reconciliation must hold: attributed={attributed}, credit_curves_pnl={expected}"
-    );
-
-    // The credit P&L is non-trivial (the curve genuinely moved).
-    assert!(
-        expected.abs() > 1.0,
-        "twisted curve must produce a material credit P&L, got {expected}"
-    );
-
-    // The curve-shape component must carry essentially all of it: the parallel
-    // generic / level / adder steps see a ~0 signed move.
-    let parallel_part = detail.generic_pnl.amount()
-        + detail.levels.iter().map(|l| l.total.amount()).sum::<f64>()
-        + detail.adder_pnl_total.amount();
-    assert!(
-        detail.curve_shape_pnl.amount().abs() > parallel_part.abs(),
-        "curve-shape component ({}) must dominate the parallel components ({}) \
-         for a twisted hazard move",
-        detail.curve_shape_pnl.amount(),
-        parallel_part
-    );
-    // And specifically: the adder must NOT be where the curve-shape risk went.
-    assert!(
-        detail.adder_pnl_total.amount().abs() < detail.curve_shape_pnl.amount().abs(),
-        "non-parallel risk must land in curve_shape ({}), not the adder ({})",
-        detail.curve_shape_pnl.amount(),
-        detail.adder_pnl_total.amount()
-    );
+    let adders = detail
+        .adder_pnl_by_issuer
+        .as_ref()
+        .expect("issuer disclosure");
+    assert_eq!(adders.len(), 1);
+    assert_usd(adders[&IssuerId::new("ISSUER-A")], 0.);
 }
 
 /// PR-8a test 2: parallel reconciliation including cross-effects.
@@ -393,8 +394,8 @@ fn parallel_credit_detail_plus_cross_effects_preserves_total() {
     let bond = make_bond();
     let model = make_model(vec![HierarchyDimension::Rating, HierarchyDimension::Region]);
 
-    let market_t0 = flat_market_state(as_of_t0, 0.01);
-    let market_t1 = flat_market_state(as_of_t1, 0.02);
+    let market_t0 = flat_market_state(as_of_t0, 60.0);
+    let market_t1 = flat_market_state(as_of_t1, 120.0);
 
     let spec = AttributionSpec {
         instrument: InstrumentJson::Bond(bond),
@@ -420,25 +421,11 @@ fn parallel_credit_detail_plus_cross_effects_preserves_total() {
         .expect("parallel attribution should succeed");
     let attribution = result.result.attribution;
 
-    let detail = attribution
-        .credit_factor_detail
-        .as_ref()
-        .expect("credit_factor_detail must be Some for parallel + model");
-    assert!(
-        detail.levels.iter().all(|level| level.by_bucket.is_empty()),
-        "disabled per-bucket detail must omit every bucket breakdown"
+    check_credit(
+        &attribution,
+        FLAT,
+        &[("rating", None, 0.), ("region", None, 0.)],
     );
-
-    // Audit item #1: the parallel path now back-solves the non-parallel
-    // hazard residual into the `curve_shape_pnl` cascade component, so
-    // `generic + Σlevels + adder + curve_shape ≡ credit_curves_pnl` closes
-    // exactly — there is no longer a `CreditCascadeResidual` cross-factor
-    // entry to add back in.
-    let credit_detail_total = detail.generic_pnl.amount()
-        + detail.levels.iter().map(|l| l.total.amount()).sum::<f64>()
-        + detail.adder_pnl_total.amount()
-        + detail.curve_shape_pnl.amount();
-
     assert!(
         attribution
             .cross_factor_detail
@@ -447,17 +434,9 @@ fn parallel_credit_detail_plus_cross_effects_preserves_total() {
             .is_none(),
         "CreditCascadeResidual cross-effect is replaced by the curve_shape component"
     );
-
-    let expected = attribution.credit_curves_pnl.amount();
-    assert!(
-        (credit_detail_total - expected).abs() < 1e-6,
-        "parallel reconciliation: detail={credit_detail_total}, credit_curves_pnl={expected}"
-    );
 }
 
-/// PR-8a test 3: no-model waterfall keeps the legacy single Credit step.
-/// The default factor order length and credit-step P&L stay unchanged byte-
-/// identical between two runs that omit the credit factor model.
+/// The unpartitioned waterfall reports the same independently priced move.
 #[test]
 fn waterfall_no_model_keeps_default_credit_step() {
     // Default order is length 9 with CreditCurves at index 2.
@@ -466,8 +445,8 @@ fn waterfall_no_model_keeps_default_credit_step() {
 
     let (as_of_t0, as_of_t1) = standard_period();
     let bond = make_bond();
-    let market_t0 = flat_market_state(as_of_t0, 0.01);
-    let market_t1 = flat_market_state(as_of_t1, 0.02);
+    let market_t0 = flat_market_state(as_of_t0, 60.0);
+    let market_t1 = flat_market_state(as_of_t1, 120.0);
 
     let spec = AttributionSpec {
         instrument: InstrumentJson::Bond(bond),
@@ -486,12 +465,11 @@ fn waterfall_no_model_keeps_default_credit_step() {
         .expect("waterfall attribution should succeed");
     let attribution = result.result.attribution;
 
-    super::audit_steps::assert_waterfall_steps_reconcile(&attribution);
+    super::audit_steps::assert_waterfall_structure(&attribution);
 
     // No credit factor detail when no model.
     assert!(attribution.credit_factor_detail.is_none());
-    // Credit step still produced a value (non-zero).
-    assert!(attribution.credit_curves_pnl.amount().abs() > 0.0);
+    assert_usd(attribution.credit_curves_pnl, -39_277.01745641325);
 }
 
 #[test]
@@ -504,8 +482,8 @@ fn parallel_model_with_unmapped_issuer_adds_diagnostic_note() {
     let spec = AttributionSpec {
         instrument: InstrumentJson::Bond(bond),
         inputs: finstack_quant_attribution::AttributionInputs {
-            market_t0: flat_market_state(as_of_t0, 0.01),
-            market_t1: flat_market_state(as_of_t1, 0.02),
+            market_t0: flat_market_state(as_of_t0, 60.0),
+            market_t1: flat_market_state(as_of_t1, 120.0),
             options: finstack_quant_attribution::AttributionOptions {
                 credit_factor_model: Some(Box::new(model)),
                 ..finstack_quant_attribution::AttributionOptions::new(
@@ -523,6 +501,7 @@ fn parallel_model_with_unmapped_issuer_adds_diagnostic_note() {
         .attribution;
 
     assert!(attribution.credit_factor_detail.is_none());
+    assert_usd(attribution.credit_curves_pnl, -39_277.01745641325);
     assert!(
         attribution
             .meta
@@ -540,8 +519,8 @@ fn parallel_model_with_unmapped_issuer_adds_diagnostic_note() {
 fn same_credit_total_different_hierarchy_different_detail() {
     let (as_of_t0, as_of_t1) = standard_period();
 
-    let market_t0 = flat_market_state(as_of_t0, 0.01);
-    let market_t1 = flat_market_state(as_of_t1, 0.02);
+    let market_t0 = flat_market_state(as_of_t0, 60.0);
+    let market_t1 = flat_market_state(as_of_t1, 120.0);
 
     let run = |levels: Vec<HierarchyDimension>| {
         let bond = make_bond();
@@ -570,53 +549,16 @@ fn same_credit_total_different_hierarchy_different_detail() {
     let a = run(vec![HierarchyDimension::Rating, HierarchyDimension::Region]);
     let b = run(vec![HierarchyDimension::Sector]);
 
-    // Same total credit P&L (waterfall snaps to T1 hazard at adder step).
-    assert!(
-        (a.credit_curves_pnl.amount() - b.credit_curves_pnl.amount()).abs() < 1e-8,
-        "credit_curves_pnl should be identical: a={}, b={}",
-        a.credit_curves_pnl.amount(),
-        b.credit_curves_pnl.amount()
-    );
-
-    let detail_a = a.credit_factor_detail.as_ref().unwrap();
-    let detail_b = b.credit_factor_detail.as_ref().unwrap();
-    // Different hierarchy depths → different number of LevelPnl entries.
-    assert_ne!(detail_a.levels.len(), detail_b.levels.len());
-
-    // Both reconcile to credit_curves_pnl.
-    for attribution in [&a, &b] {
-        let detail = attribution.credit_factor_detail.as_ref().unwrap();
-        let attributed = detail.generic_pnl.amount()
-            + detail.levels.iter().map(|l| l.total.amount()).sum::<f64>()
-            + detail.adder_pnl_total.amount()
-            + detail.curve_shape_pnl.amount();
-        assert!(
-            (attributed - attribution.credit_curves_pnl.amount()).abs() < 1e-8,
-            "reconciliation failed for one of the runs"
-        );
-    }
+    check_credit(&a, FLAT, IG_EU);
+    check_credit(&b, FLAT, &[("sector", Some("FIN"), 0.)]);
 }
 
-/// Regression (audit C1 → cumulative cascade): the parallel credit cascade
-/// uses **cumulative bumps** that telescope to `credit_curves_pnl`, mirroring
-/// the waterfall cascade. The step P&L is the marginal `V_k − V_{k−1}` along
-/// the chain `base → +bp_1 → +bp_1+bp_2 → … → snap(T1)`. For a perfectly
-/// parallel hazard move, only the generic step does meaningful work — the
-/// subsequent levels / adder add 0 bp, and the curve-shape snap lands on the
-/// same hazard state the cumulative bumps already produced — so
-/// `curve_shape_pnl ≈ 0` and `parallel.generic_pnl ≡ waterfall.generic_pnl`.
-///
-/// A buggy non-telescoping formulation (`val_t1 − V_step` or
-/// `V_step − base` summed without cumulative chaining) would either drive
-/// every moved factor's P&L toward zero, dump a spurious offset into
-/// `curve_shape_pnl`, or — in the CS-gamma case — silently route cross-bp
-/// convexity into `curve_shape_pnl` and trip the curve-shape tracing warn
-/// on a perfectly parallel hazard move.
+/// The two repricing methods allocate the flat move to the issuer adder.
 #[test]
 fn parallel_credit_cascade_attributes_each_step_to_its_own_contribution() {
     let (as_of_t0, as_of_t1) = standard_period();
-    let market_t0 = flat_market_state(as_of_t0, 0.01);
-    let market_t1 = flat_market_state(as_of_t1, 0.02);
+    let market_t0 = flat_market_state(as_of_t0, 60.0);
+    let market_t1 = flat_market_state(as_of_t1, 120.0);
 
     let run = |method: AttributionMethod| {
         let spec = AttributionSpec {
@@ -644,70 +586,11 @@ fn parallel_credit_cascade_attributes_each_step_to_its_own_contribution() {
     let parallel = run(AttributionMethod::Parallel);
     let waterfall = run(AttributionMethod::Waterfall(default_waterfall_order()));
 
-    let p = parallel
-        .credit_factor_detail
-        .as_ref()
-        .expect("parallel credit detail");
-    let w = waterfall
-        .credit_factor_detail
-        .as_ref()
-        .expect("waterfall credit detail");
-    let credit_pnl = parallel.credit_curves_pnl.amount();
-    assert!(
-        credit_pnl.abs() > 1.0,
-        "flat hazard move must produce material credit P&L, got {credit_pnl}"
-    );
-
-    // (1) A flat (parallel) hazard move has essentially no curve-shape residual.
-    // The buggy complement formula instead produced curve_shape ≈ -2 × credit_pnl.
-    assert!(
-        p.curve_shape_pnl.amount().abs() <= 1e-6 + 0.05 * credit_pnl.abs(),
-        "flat move must leave curve_shape ~0, got {} vs credit_pnl {credit_pnl}",
-        p.curve_shape_pnl.amount()
-    );
-
-    // (2) The parallel bp-bump steps must themselves sum to ~credit_pnl, not
-    // ~N × credit_pnl as the complement formula produced.
-    let parallel_part = p.generic_pnl.amount()
-        + p.levels.iter().map(|l| l.total.amount()).sum::<f64>()
-        + p.adder_pnl_total.amount();
-    assert!(
-        (parallel_part - credit_pnl).abs() <= 1e-6 + 0.05 * credit_pnl.abs(),
-        "parallel steps must sum to ~credit_pnl, got {parallel_part} vs {credit_pnl}"
-    );
-
-    // (3) The generic step reprices an identical market in both methods (a
-    // generic-sized bump applied to the same T0-hazard base), so its P&L must
-    // match the waterfall generic component. The buggy complement formula made
-    // the parallel generic component the full credit P&L instead.
-    assert!(
-        (p.generic_pnl.amount() - w.generic_pnl.amount()).abs()
-            <= 1e-6 + 1e-6 * w.generic_pnl.amount().abs(),
-        "parallel generic_pnl {} must match waterfall generic_pnl {}",
-        p.generic_pnl.amount(),
-        w.generic_pnl.amount()
-    );
-
-    // Sum still reconciles (the back-solve guarantees this with or without the
-    // bug — kept as a sanity check, not the regression guard).
-    assert!(
-        (parallel_part + p.curve_shape_pnl.amount() - credit_pnl).abs() < 1e-6,
-        "credit_factor_detail must reconcile to credit_curves_pnl"
-    );
+    check_credit(&parallel, FLAT, IG_EU);
+    check_credit(&waterfall, FLAT, IG_EU);
 }
 
-/// Regression: with the discount curve drifting between T0 and T1, the
-/// linear-path CS01 (used by metrics-based / Taylor) must be measured at the
-/// SAME baseline as `credit_curves_pnl` — `market_t1` with the issuer's
-/// hazard curves restored to T0, priced at `as_of_t1`. Before the M2 fix the
-/// linear path measured CS01 at (market_t0, as_of_t0), and any rate drift
-/// silently distorted the generic / level / adder split.
-///
-/// This test exercises a 100bp parallel rate move alongside a 100bp parallel
-/// hazard move. With the fix in place, the metrics-based decomposition must
-/// reconcile to `credit_curves_pnl` AND its `generic_pnl` must agree closely
-/// with the parallel cascade's `generic_pnl` (which uses the correct baseline
-/// natively via cumulative bumps).
+/// Rate drift changes the closing CS01 used to allocate the issuer's move.
 #[test]
 fn metrics_based_credit_factor_detail_uses_t1_cs01_baseline() {
     let (as_of_t0, as_of_t1) = standard_period();
@@ -721,10 +604,26 @@ fn metrics_based_credit_factor_detail_uses_t1_cs01_baseline() {
             .day_count(DayCount::Act365F)
             .knots([
                 (0.0_f64, 1.0_f64),
-                (1.0_f64, (-r).exp()),
-                (5.0_f64, (-r * 5.0).exp()),
-                (10.0_f64, (-r * 10.0).exp()),
-                (30.0_f64, (-r * 30.0).exp()),
+                (
+                    1.0_f64,
+                    finstack_quant_core::cashflow::flat_discount_factor(r, 1.0)
+                        .expect("valid continuous zero quote"),
+                ),
+                (
+                    5.0_f64,
+                    finstack_quant_core::cashflow::flat_discount_factor(r, 5.0)
+                        .expect("valid continuous zero quote"),
+                ),
+                (
+                    10.0_f64,
+                    finstack_quant_core::cashflow::flat_discount_factor(r, 10.0)
+                        .expect("valid continuous zero quote"),
+                ),
+                (
+                    30.0_f64,
+                    finstack_quant_core::cashflow::flat_discount_factor(r, 30.0)
+                        .expect("valid continuous zero quote"),
+                ),
             ])
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -783,42 +682,28 @@ fn metrics_based_credit_factor_detail_uses_t1_cs01_baseline() {
     let metrics = run(AttributionMethod::MetricsBased);
     let parallel = run(AttributionMethod::Parallel);
 
-    let m = metrics
-        .credit_factor_detail
-        .as_ref()
-        .expect("metrics-based credit detail");
-    let p = parallel
-        .credit_factor_detail
-        .as_ref()
-        .expect("parallel credit detail");
-
-    // Reconciliation: generic + Σlevels + adder + curve_shape ≡ credit_curves_pnl
-    // — must hold even with the rate drift (M2 fix preserved this exactly).
-    let m_attributed = m.generic_pnl.amount()
-        + m.levels.iter().map(|l| l.total.amount()).sum::<f64>()
-        + m.adder_pnl_total.amount()
-        + m.curve_shape_pnl.amount();
-    let m_total = metrics.credit_curves_pnl.amount();
-    assert!(
-        (m_attributed - m_total).abs() < 1e-8,
-        "metrics-based reconciliation: attributed={m_attributed}, credit={m_total}"
+    // The T0 bucket sensitivities price the 100 bp move, while the credit
+    // detail uses closing 6% discounting and a symmetric one-bp parallel CS01.
+    // Full repricing includes the nonlinear move and the change in the CDS fit.
+    check_credit(
+        &metrics,
+        [
+            0.,
+            -57_597.50079995138,
+            -6_952.07228835672,
+            -64_549.5730883081,
+        ],
+        IG_EU,
     );
-
-    // Substantive check: the metrics-based CS01 (now measured against T1
-    // markets with T0 hazard) and the parallel cascade's CS01 (measured at
-    // T1 markets natively) should agree on the per-factor split to a tight
-    // tolerance. Before M2, the rate drift would have pushed an O(ΔDV01 ×
-    // Δs) wedge between them and shifted that wedge into curve_shape.
-    let m_generic = m.generic_pnl.amount();
-    let p_generic = p.generic_pnl.amount();
-    let agree = |a: f64, b: f64| {
-        let scale = m_total.abs().max(1.0);
-        (a - b).abs() <= 5e-3 * scale
-    };
-    assert!(
-        agree(m_generic, p_generic),
-        "metrics-based generic_pnl {m_generic} must agree with parallel generic_pnl {p_generic} \
-         to within 0.5% of credit_pnl {m_total} (M2: same CS01 baseline)"
+    check_credit(
+        &parallel,
+        [
+            0.,
+            -53_753.72890048451,
+            74.24415404058527,
+            -53_679.48474644392,
+        ],
+        IG_EU,
     );
 }
 
@@ -831,8 +716,8 @@ fn reprice_methods_surface_the_factor_unit_mismatch_note() {
     use finstack_quant_core::market_data::scalars::MarketScalar;
 
     let (as_of_t0, as_of_t1) = standard_period();
-    let mut market_t0 = flat_market_state(as_of_t0, 0.01);
-    let mut market_t1 = flat_market_state(as_of_t1, 0.02);
+    let mut market_t0 = flat_market_state(as_of_t0, 60.0);
+    let mut market_t1 = flat_market_state(as_of_t1, 120.0);
     market_t0.prices.insert(
         "cdx.ig.5y".to_string(),
         MarketScalar::unitless(1.00).expect("valid scalar"),
@@ -867,9 +752,16 @@ fn reprice_methods_surface_the_factor_unit_mismatch_note() {
             .expect("attribution should succeed")
             .result
             .attribution;
-        assert!(
-            attribution.credit_factor_detail.is_some(),
-            "{method:?}: cascade should run"
+        // 0.11 bp of systematic spread after applying the issuer loading.
+        check_credit(
+            &attribution,
+            [
+                -75.0581522243,
+                -39_202.07882195478,
+                0.11951776582,
+                -39_277.01745641325,
+            ],
+            IG,
         );
         assert!(
             attribution
@@ -896,16 +788,28 @@ fn request_path_back_solves_credit_detail_for_linear_methods() {
 
     let (as_of_t0, as_of_t1) = standard_period();
     let market_t0 =
-        MarketContext::try_from(flat_market_state(as_of_t0, 0.01)).expect("opening market");
+        MarketContext::try_from(flat_market_state(as_of_t0, 60.0)).expect("opening market");
     let market_t1 =
-        MarketContext::try_from(flat_market_state(as_of_t1, 0.02)).expect("closing market");
+        MarketContext::try_from(flat_market_state(as_of_t1, 120.0)).expect("closing market");
     let instrument: Arc<dyn Instrument> = Arc::new(make_bond());
     let model = make_model(vec![HierarchyDimension::Rating]);
     let config = FinstackConfig::default();
 
-    for method in [
-        AttributionMethod::MetricsBased,
-        AttributionMethod::Taylor(TaylorAttributionConfig::default()),
+    // Opening key rates for metrics, rolled key rates for Taylor.
+    for (method, control) in [
+        (
+            AttributionMethod::MetricsBased,
+            [
+                0.,
+                -40_943.96918417886,
+                -9.1185494556994,
+                -40_953.08773363456,
+            ],
+        ),
+        (
+            AttributionMethod::Taylor(TaylorAttributionConfig::default()),
+            [0., -40_943.96918417886, 0.14346947664, -40_943.825714702216],
+        ),
     ] {
         let request = AttributionRequest {
             credit_factor_model: Some(&model),
@@ -919,11 +823,7 @@ fn request_path_back_solves_credit_detail_for_linear_methods() {
             )
         };
         let attribution = attribute_pnl(&method, &request).expect("attribution");
-        assert!(
-            attribution.credit_factor_detail.is_some(),
-            "{method:?}: no credit_factor_detail; notes = {:?}",
-            attribution.meta.notes
-        );
+        check_credit(&attribution, control, IG);
     }
 }
 
@@ -986,12 +886,9 @@ fn credit_detail_failure_is_soft_in_every_method() {
             "{method:?}: {:?}",
             with.meta.notes
         );
-        assert!(
-            (with.credit_curves_pnl.amount() - without.credit_curves_pnl.amount()).abs() < 1e-9,
-            "{method:?}: credit {} with model vs {} without",
-            with.credit_curves_pnl.amount(),
-            without.credit_curves_pnl.amount()
-        );
+        // Closed-form fractional recovery of par for constant intensities.
+        assert_usd(with.credit_curves_pnl, -19_916.48717973486);
+        assert_usd(without.credit_curves_pnl, -19_916.48717973486);
     }
 }
 
@@ -1010,9 +907,21 @@ fn cascade_keeps_the_rates_replay_out_of_the_spread_steps() {
             .day_count(DayCount::Act365F)
             .knots([
                 (0.0_f64, 1.0_f64),
-                (1.0_f64, (-rate).exp()),
-                (10.0_f64, (-rate * 10.0).exp()),
-                (30.0_f64, (-rate * 30.0).exp()),
+                (
+                    1.0_f64,
+                    finstack_quant_core::cashflow::flat_discount_factor(rate, 1.0)
+                        .expect("valid continuous zero quote"),
+                ),
+                (
+                    10.0_f64,
+                    finstack_quant_core::cashflow::flat_discount_factor(rate, 10.0)
+                        .expect("valid continuous zero quote"),
+                ),
+                (
+                    30.0_f64,
+                    finstack_quant_core::cashflow::flat_discount_factor(rate, 30.0)
+                        .expect("valid continuous zero quote"),
+                ),
             ])
             .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -1061,26 +970,6 @@ fn cascade_keeps_the_rates_replay_out_of_the_spread_steps() {
             .unwrap_or_else(|e| panic!("{method:?}: {e}"))
             .result
             .attribution;
-        let detail = attribution
-            .credit_factor_detail
-            .as_ref()
-            .unwrap_or_else(|| panic!("{method:?}: {:?}", attribution.meta.notes));
-        let credit = attribution.credit_curves_pnl.amount();
-        assert!(
-            credit.abs() > 1.0,
-            "{method:?}: the replay must move credit: {credit}"
-        );
-        let spread_steps = detail.generic_pnl.amount()
-            + detail.levels.iter().map(|l| l.total.amount()).sum::<f64>()
-            + detail.adder_pnl_total.amount();
-        assert!(
-            spread_steps.abs() < 1e-6 * credit.abs().max(1.0),
-            "{method:?}: no spread moved, but the spread steps booked {spread_steps}"
-        );
-        assert!(
-            (detail.curve_shape_pnl.amount() - credit).abs() < 1e-8,
-            "{method:?}: curve shape {} vs credit {credit}",
-            detail.curve_shape_pnl.amount()
-        );
+        check_credit(&attribution, [0., 0., 245.91676500265, 245.91676500265], IG);
     }
 }

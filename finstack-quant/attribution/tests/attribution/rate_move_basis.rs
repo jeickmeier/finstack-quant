@@ -25,12 +25,39 @@ use time::macros::date;
 
 /// Zero curve z(t) = 3% + 10bp·t, sampled every half year to 15y.
 fn sloped_curve(base: Date) -> DiscountCurve {
-    let knots: Vec<(f64, f64)> = (0..=30)
-        .map(|i| {
-            let t = f64::from(i) * 0.5;
-            (t, (-(0.03 + 0.001 * t) * t).exp())
-        })
-        .collect();
+    let knots = [
+        (0.0, 1.0),
+        (0.5, 0.9848656924003448),
+        (1.0, 0.9694755730760259),
+        (1.5, 0.9538489055537203),
+        (2.0, 0.9380049995307295),
+        (2.5, 0.9219631718378983),
+        (3.0, 0.9057427080235485),
+        (3.5, 0.8893628246623413),
+        (4.0, 0.8728426324887193),
+        (4.5, 0.8562011004499868),
+        (5.0, 0.8394570207692074),
+        (5.5, 0.8226289751029447),
+        (6.0, 0.8057353018734796),
+        (6.5, 0.7887940648495285),
+        (7.0, 0.7718230230437034),
+        (7.5, 0.7548396019890073),
+        (8.0, 0.7378608664505911),
+        (8.5, 0.7209034946228396),
+        (9.0, 0.703983753855621),
+        (9.5, 0.6871174779472747),
+        (10.0, 0.6703200460356393),
+        (10.5, 0.6536063631121681),
+        (11.0, 0.6369908421779825),
+        (11.5, 0.6204873880545768),
+        (12.0, 0.6041093828558647),
+        (12.5, 0.5878696731223465),
+        (13.0, 0.5717805586124209),
+        (13.5, 0.5558537827402732),
+        (14.0, 0.5401005246443706),
+        (14.5, 0.5245313928654044),
+        (15.0, 0.5091564206075492),
+    ];
     DiscountCurve::builder("USD-OIS")
         .base_date(base)
         .day_count(DayCount::Act365F)
@@ -114,8 +141,16 @@ fn taylor_dv01_is_measured_at_the_horizon() {
             spec: BumpSpec::parallel_bp(50.0),
         }])
         .unwrap();
-    let exact = instrument.value(&market_t1, as_of_t1).unwrap().amount()
-        - instrument.value(&rolled, as_of_t1).unwrap().amount();
+    // Two remaining payments of USD 225k and USD 10.225m.
+    // Independently discounted using log-linear 6m and 12m factors
+    // conditioned to Apr 15. Central one bp DV01, no gamma.
+    let held = instrument.value(&rolled, as_of_t1).unwrap();
+    let bumped = instrument.value(&market_t1, as_of_t1).unwrap();
+    assert!(
+        (held.amount() - 10_211_014.67990031).abs() < 1e-6,
+        "{held:?} {bumped:?}"
+    );
+    assert!((bumped.amount() - 10_173_182.30934874).abs() < 1e-6);
     let config = FinstackConfig::default();
     let request = AttributionRequest::new(
         &instrument,
@@ -131,14 +166,14 @@ fn taylor_dv01_is_measured_at_the_horizon() {
     )
     .unwrap();
     assert!(
-        ((pnl.rates_curves_pnl.amount() - exact) / exact).abs() < 0.01,
-        "rates {} vs horizon reprice {exact}; notes {:?}",
+        (pnl.rates_curves_pnl.amount() + 37_903.32405223).abs() < 0.01,
+        "rates {}, notes {:?}",
         pnl.rates_curves_pnl.amount(),
         pnl.meta.notes
     );
     assert!(
-        pnl.residual.amount().abs() < 0.01 * exact.abs(),
-        "residual {}",
-        pnl.residual.amount()
+        (pnl.residual.amount() - 70.95350066).abs() < 0.01,
+        "{}",
+        pnl.residual
     );
 }

@@ -157,7 +157,7 @@ pub fn irr(cashflows: &[f64]) -> crate::Result<f64> {
 ///     (create_date(2024, Month::January, 1)?, -100.0),
 ///     (create_date(2025, Month::January, 1)?, 110.0),
 /// ];
-/// assert!((xirr(&leap)? - (1.1_f64.powf(365.0 / 366.0) - 1.0)).abs() < 1e-10);
+/// assert!((xirr(&leap)? - 0.099_713_585_934_141_24).abs() < 1e-10);
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 pub fn xirr(flows: &[(Date, f64)]) -> crate::Result<f64> {
@@ -429,14 +429,8 @@ mod tests {
         create_date(y, m, d).expect("valid date")
     }
 
-    fn periodic_npv(amounts: &[f64], rate: f64) -> f64 {
-        amounts
-            .iter()
-            .enumerate()
-            .map(|(i, &a)| a / (1.0 + rate).powi(i as i32))
-            .sum()
-    }
-
+    // Independent 60-digit Decimal bisection on equally spaced or
+    // ACT/365F cashflows. Tolerances cover binary64 logs and solver error.
     // Record 017 boundary rows.
 
     #[test]
@@ -454,19 +448,22 @@ mod tests {
         for lag in [1, 5, 20] {
             let mut delayed = vec![0.0; lag];
             delayed.extend_from_slice(&[-100.0, -30.0, 150.0]);
-            let expected = irr(&[-100.0, -30.0, 150.0]).expect("root");
+            let expected = 0.083_896_267_925_306_59;
             assert!((irr(&delayed).expect("delayed") - expected).abs() < 1e-12);
         }
     }
 
     #[test]
-    fn periodic_rates_satisfy_the_npv_equation() {
-        for amounts in [
-            &[-1000.0, 300.0, 300.0, 300.0, 300.0][..],
-            &[-100.0, 60.0, 60.0][..],
+    fn periodic_rates_match_independent_roots() {
+        for (amounts, expected) in [
+            (
+                &[-1000.0, 300.0, 300.0, 300.0, 300.0][..],
+                0.077_138_472_952_083_55,
+            ),
+            (&[-100.0, 60.0, 60.0][..], 0.130_662_386_291_807_5),
         ] {
             let rate = irr(amounts).expect("unique return");
-            assert!(periodic_npv(amounts, rate).abs() / 1000.0 < 1e-9);
+            assert!((rate - expected).abs() < 1e-10, "rate={rate}");
         }
     }
 
@@ -483,7 +480,7 @@ mod tests {
             (date(2025, Month::January, 1), 110.0),
         ])
         .expect("leap year");
-        assert!((leap - (1.1_f64.powf(365.0 / 366.0) - 1.0)).abs() < 1e-12);
+        assert!((leap - 0.099_713_585_934_141_24).abs() < 1e-12);
     }
 
     #[test]
@@ -513,11 +510,12 @@ mod tests {
         let early = date(2025, Month::January, 1);
         let d0 = date(2030, Month::January, 1);
         let d1 = date(2031, Month::January, 1);
-        let expected = xirr(&[(d0, -100.0), (d1, 110.0)]).expect("root");
+        let plain = xirr(&[(d0, -100.0), (d1, 110.0)]).expect("root");
+        assert!((plain - 0.1).abs() < 1e-12);
         for prefix in [vec![(early, 0.0)], vec![(early, -1.0), (early, 1.0)]] {
             let mut flows = prefix;
             flows.extend([(d0, -100.0), (d1, 110.0)]);
-            assert_eq!(xirr(&flows).expect("root").to_bits(), expected.to_bits());
+            assert_eq!(xirr(&flows).expect("root").to_bits(), plain.to_bits());
         }
     }
 
@@ -571,12 +569,19 @@ mod tests {
     fn distressed_and_large_finite_returns_converge_without_a_guess() {
         let start = date(2025, Month::January, 1);
         let end = date(2026, Month::January, 1);
-        for payoff in [0.2, 0.01, 0.0001, 1e10, 1e100] {
-            let growth = payoff / 100.0;
+        // Absolute rate tolerances correspond to the 1e-8 relative
+        // growth-factor budget for the respective payoff.
+        for (payoff, expected, tolerance) in [
+            (0.2, -0.998, 2e-11),
+            (0.01, -0.9999, 1e-12),
+            (0.0001, -0.999999, 1e-14),
+            (1e10, 99_999_999.0, 1.0),
+            (1e100, 1e98, 1e90),
+        ] {
             let rate = irr(&[-100.0, payoff]).expect("unique finite return");
-            assert!(((1.0 + rate) / growth - 1.0).abs() < 1e-8);
             let dated = xirr(&[(start, -100.0), (end, payoff)]).expect("dated return");
-            assert!(((1.0 + dated) / growth - 1.0).abs() < 1e-8);
+            assert!((rate - expected).abs() < tolerance);
+            assert!((dated - expected).abs() < tolerance);
         }
         // Growth factors whose rates round to -1 or overflow f64 are errors.
         assert!(irr(&[-1.0, 1e-100]).is_err());
@@ -590,21 +595,32 @@ mod tests {
         let d2 = date(2025, Month::January, 1);
         let unit = xirr(&[(d0, -1.0), (d1, 0.03), (d2, 1.05)]).expect("unit");
         let large = xirr(&[(d0, -1.0e9), (d1, 0.03e9), (d2, 1.05e9)]).expect("large");
+        assert!((unit - 0.080_970_288_978_145_98).abs() < 1e-10);
         assert!((unit - large).abs() < 1e-10);
         let high = xirr(&[(d0, -1.0), (d2, 12.0)]).expect("high return");
-        assert!(high > 10.0);
+        assert!((high - 10.918_803_598_623_576).abs() < 1e-10);
     }
 
     #[test]
     fn residual_matches_the_one_period_closed_form_and_fails_explicitly() {
-        let terms = [(0.0, 100.0_f64.ln(), -1.0), (1.0, 110.0_f64.ln(), 1.0)];
-        // For [-100, 110], rho = (0.1 - r) / (2.1 + r).
-        for rate in [-0.99_f64, -0.5, 0.0, 0.1, 1.0, 10.0] {
-            let residual = scaled_residual(&terms, rate.ln_1p()).expect("finite");
-            assert!((residual - (0.1 - rate) / (2.1 + rate)).abs() < 1e-14);
-        }
-        for rate in [(-1.0_f64).next_up(), f64::MAX] {
-            assert!(scaled_residual(&terms, rate.ln_1p()).is_ok());
+        let terms = [
+            (0.0, 4.605_170_185_988_092, -1.0),
+            (1.0, 4.700_480_365_792_417, 1.0),
+        ];
+        // Decimal log-growth and scaled residual for annual rates
+        // -99%, -50%, 0%, 10%, 100% and 1000%, then the binary64 edges.
+        for (log_growth, expected) in [
+            (-4.605_170_185_988_092, 0.981_981_981_981_981_9),
+            (-std::f64::consts::LN_2, 0.375),
+            (0.0, 0.047_619_047_619_047_616),
+            (0.095_310_179_804_324_87, 0.0),
+            (std::f64::consts::LN_2, -0.290_322_580_645_161_3),
+            (2.397_895_272_798_370_7, -0.818_181_818_181_818_2),
+            (-36.736_800_569_677_1, 1.0),
+            (709.782_712_893_384, -1.0),
+        ] {
+            let residual = scaled_residual(&terms, log_growth).expect("finite");
+            assert!((residual - expected).abs() < 1e-14);
         }
         assert!(scaled_residual(&terms, f64::NAN).is_err());
         assert!(scaled_residual(&terms, f64::INFINITY).is_err());
@@ -615,13 +631,17 @@ mod tests {
         let rate = irr(&[-100.0, 100.0]).expect("zero return");
         assert!(rate.abs() < 1e-12);
         // The gate normalizes a signed-zero candidate.
-        let terms = [(0.0, 100.0_f64.ln(), -1.0), (1.0, 100.0_f64.ln(), 1.0)];
-        let lower = (-1.0_f64).next_up();
+        let terms = [
+            (0.0, 4.605_170_185_988_092, -1.0),
+            (1.0, 4.605_170_185_988_092, 1.0),
+        ];
+        // Binary64 domain endpoints and log-growth coordinates, independently
+        // evaluated with log1p at -1's successor and the largest finite rate.
         let accepted = accept(
             &terms,
             -0.0,
-            (lower.ln_1p(), lower),
-            (f64::MAX.ln_1p(), f64::MAX),
+            (-36.736_800_569_677_1, -0.999_999_999_999_999_9),
+            (709.782_712_893_384, f64::MAX),
         )
         .expect("exact zero return");
         assert_eq!(accepted.to_bits(), 0.0_f64.to_bits());

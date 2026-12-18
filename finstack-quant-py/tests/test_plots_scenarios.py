@@ -56,21 +56,25 @@ def test_bridge_and_discounted_flows_share_currency_and_use_reported_totals(plan
     assert plots.equity_bridge(result, ax=left) is left
     assert plots.dcf_cashflows(result, ax=right) is right
     FigureCanvasAgg(fig).draw()
-    assert [p.get_height() for p in left.patches] == pytest.approx([
-        result.enterprise_value.amount,
-        25,
-        -25,
-        -result.valuation_discount.amount,
-        result.equity_value.amount,
-    ])
+    # Offline PCG64 stream v1 and Box–Muller. Discount year-end cash flows at 10% (ACT/365.25),
+    # grow the final cash flow at 2% in perpetuity, then apply 10% illiquidity.
+    assert [p.get_height() for p in left.patches] == pytest.approx(
+        [1355.345573234316, 25, -25, -135.53455732343159, 1219.8110159108844], abs=1e-9
+    )
     assert "USD" in left.get_ylabel()
-    assert [p.get_height() for p in right.patches] == [p["free_cash_flow"] for p in result.periods]
-    np.testing.assert_array_equal(
-        right.collections[0].get_offsets()[:, 1], [p["present_value"] for p in result.periods]
+    assert [p.get_height() for p in right.patches] == pytest.approx([114.13057155846255, 110.12499984014512], abs=1e-10)
+    np.testing.assert_allclose(
+        right.collections[0].get_offsets()[:, 1], [103.76183386661164, 91.02427195401485], rtol=0, atol=1e-10
     )
     assert [t.get_text() for t in right.get_xticklabels()] == ["2025", "2026"]
-    data = json.loads(result.to_json())
-    data["net_debt"]["currency"] = "CAD"
+    data = {
+        "net_debt": {"amount": "20", "currency": "CAD"},
+        "enterprise_value": {"amount": "100", "currency": "USD"},
+        "equity_value": {"amount": "80", "currency": "USD"},
+        "other_equity_claims": {"amount": "0", "currency": "USD"},
+        "terminal_value_pv": {"amount": "60", "currency": "USD"},
+        "valuation_discount": {"amount": "0", "currency": "USD"},
+    }
     with pytest.raises(ValueError, match="currency"):
         plots.equity_bridge(sa.CorporateValuationResult.from_json(json.dumps(data)), ax=left)
 
@@ -79,8 +83,9 @@ def test_dcf_grid_masks_unavailable_combinations_without_sorting_axes(plan: _Pla
     grid = sa.dcf_sensitivity_grid(*plan, sa.DcfSensitivityGridSpec([0.10, 0.09], [0.02, 0.095]))
     ax = plots.dcf_grid(grid, terminal="growth", ax=Figure().subplots())
     values = ax.images[0].get_array()
-    assert values[0, 0] == grid.baseline_enterprise_value.amount
-    assert values[0, 1] == grid.cells[0][1].enterprise_value.amount
+    assert values[0, 0] == pytest.approx(1355.345573234316, abs=1e-9)
+    assert values[0, 1] == pytest.approx(20129.10166374986, abs=1e-8)
+    assert values[1, 0] == pytest.approx(1548.1992583305482, abs=1e-9)
     assert np.ma.is_masked(values[1, 1])
     assert [t.get_text() for t in ax.get_xticklabels()] == ["2%", "9.5%"]
     assert [t.get_text() for t in ax.get_yticklabels()] == ["10%", "9%"]
@@ -97,13 +102,12 @@ def test_tornado_preserves_low_high_direction_unavailable_endpoints_and_rank(pla
         },
     )
     ax = plots.tornado(report, ax=Figure().subplots())
-    assert [t.get_text() for t in ax.get_yticklabels()] == [pair.parameter_id for pair in report.pairs]
-    assert [p.get_width() for p in ax.patches] == [
-        endpoint.change.amount
-        for side in ("low", "high")
-        for pair in report.pairs
-        if (endpoint := getattr(pair, side)).change is not None
-    ]
+    assert [t.get_text() for t in ax.get_yticklabels()] == ["terminal_growth", "wacc"]
+    # WACC of 1% is inadmissible with 2% terminal growth. The remaining
+    # shocks give growth of 1.5% and 2.5% or a discount rate of 11%.
+    assert [p.get_width() for p in ax.patches] == pytest.approx(
+        [-73.62257290398293, 83.43891595784658, -150.00804847910194], abs=1e-9
+    )
     assert [t.get_text() for t in ax.texts] == ["N/A"]
     assert "USD" in ax.get_xlabel()
     entry = sa.TornadoEntry.from_json('{"parameter_id":"cost","downside":6,"upside":2}')
@@ -120,18 +124,19 @@ def test_fan_and_distribution_read_configured_quantiles(plan: _Plan) -> None:
     fig = Figure()
     fan, histogram = fig.subplots(1, 2)
     plots.forecast_fan(samples, "ufcf", bounds=(0.1, 0.9), ax=fan)
-    np.testing.assert_array_equal(fan.lines[0].get_ydata(), list(samples.percentile_by_period("ufcf", 0.5).values()))
+    # Same independent worksheet for v1 streams 0..59, linear sample quantiles
+    # and ten equal-width bins between the lowest and highest equity value.
+    np.testing.assert_allclose(fan.lines[0].get_ydata(), [105.78994184566967, 108.57892592447426], rtol=0, atol=1e-10)
     assert [t.get_text() for t in fan.get_xticklabels()] == samples.forecast_periods
     band = fan.collections[0].get_paths()[0].vertices[:, 1]
-    for probability in (0.1, 0.9):
-        for value in samples.percentile_by_period("ufcf", probability).values():
-            assert value in band
+    for value in [90.89702450690129, 90.2601052890762, 115.3529759047243, 122.05091245075789]:
+        assert any(v == pytest.approx(value, abs=1e-10) for v in band)
     plots.dcf_distribution(distribution, metric="equity_value", bins=10, ax=histogram)
     assert len(histogram.patches) == 10
-    assert sum(p.get_height() for p in histogram.patches) == 60
-    assert [line.get_xdata()[0] for line in histogram.lines] == [
-        float(q["equity_value"]["amount"]) for q in distribution.quantiles
-    ]
+    assert [p.get_height() for p in histogram.patches] == [1, 7, 6, 7, 7, 10, 11, 5, 5, 1]
+    assert [line.get_xdata()[0] for line in histogram.lines] == pytest.approx(
+        [994.5229198505266, 1190.7918878101134, 1343.7048660181856], abs=1e-9
+    )
     FigureCanvasAgg(fig).draw()
     empty = Figure().subplots()
     with pytest.raises(ValueError, match="percentile"):
@@ -169,11 +174,13 @@ def test_horizon_and_batch_keep_return_and_pnl_scales_separate() -> None:
     first, second = fig.subplots(1, 2)
     plots.scenario_comparison(batch, ax=first)
     plots.horizon_returns(horizon, ax=second)
-    assert [p.get_width() for p in first.patches] == [item.pnl.total for item in batch]
+    # $21,250 semiannual coupons on USNY following dates through Jan 2034.
+    # Offline DCF at 4.25% and 3.75% against the 4% base, ACT/365F.
+    assert [p.get_width() for p in first.patches] == pytest.approx([-19071.80054966535, 19478.979105960578], abs=1e-6)
     assert first.get_xlabel() == "P&L (USD)"
     assert [t.get_text() for t in first.get_yticklabels()] == ["rates", "rates"]
-    assert second.patches[-1].get_height() == horizon.total_return
-    assert second.patches[0].get_height() == horizon.factor_contribution("rates_curves")
+    assert second.patches[-1].get_height() == pytest.approx(-0.018783226719983892, abs=1e-12)
+    assert second.patches[0].get_height() == pytest.approx(-0.018783226719983892, abs=1e-12)
     assert "%" in second.yaxis.get_major_formatter()(0.05)
     FigureCanvasAgg(fig).draw()
 
@@ -193,16 +200,65 @@ def test_comparison_refuses_mixed_currencies_and_nonfinite_scenarios() -> None:
     assert not ax.has_data()
 
 
+def _horizon_report(rate_currency: str, residual: str, *, invalid: bool) -> HorizonResult:
+    # Independent, deliberately inconsistent inputs for the report validator.
+    zero = {"amount": "0", "currency": "USD"}
+    return HorizonResult.from_json(
+        json.dumps({
+            "initial_value": {"amount": "100", "currency": "USD"},
+            "terminal_value": {"amount": "99", "currency": "USD"},
+            "scenario_report": {
+                "operations_applied": 1,
+                "expanded_operations": 1,
+                "user_operations": 1,
+                "changes": {
+                    "all_dirty": True,
+                    "as_of_changed": False,
+                    "changed_instrument_indices": [],
+                    "market_targets": [],
+                },
+                "warnings": [],
+            },
+            "attribution": {
+                "total_pnl": {"amount": "-1", "currency": "USD"},
+                "rates_curves_pnl": {"amount": "-1", "currency": rate_currency},
+                "carry": zero,
+                "credit_curves_pnl": zero,
+                "fx_pnl": zero,
+                "fx_translation_pnl": zero,
+                "inflation_curves_pnl": zero,
+                "market_scalars_pnl": zero,
+                "vol_pnl": zero,
+                "model_params_pnl": zero,
+                "cross_factor_pnl": zero,
+                "correlations_pnl": zero,
+                "result_invalid": invalid,
+                "residual": {"amount": residual, "currency": "USD"},
+                "meta": {
+                    "t0": "2025-01-15",
+                    "t1": "2025-01-15",
+                    "instrument_id": "bond",
+                    "method": "parallel",
+                    "notes": [],
+                    "num_repricings": 2,
+                    "tolerance_abs": 1,
+                    "tolerance_pct": 0.01,
+                    "rounding": {
+                        "mode": "bankers",
+                        "ingest_scale_by_currency": {},
+                        "output_scale_by_currency": {},
+                        "tolerances": {"generic_epsilon": 1e-10},
+                        "version": 1,
+                    },
+                },
+            },
+        })
+    )
+
+
 def test_horizon_rejects_mixed_buckets_before_drawing_and_preserves_reconciliation_flags() -> None:
-    day = "2025-01-15"
-    bond = Bond.example()
-    market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, day, 0.04, "act_365f"))
-    shift = OperationSpec.curve_parallel_bp("discount", bond.discount_curve_id, 25)
-    horizon = compute_horizon_return(bond, market, day, ScenarioSpec("up", [shift]))
-    data = json.loads(horizon.to_json())
-    data["attribution"]["rates_curves_pnl"]["currency"] = "EUR"
-    mixed = HorizonResult.from_json(json.dumps(data))
-    assert np.isfinite(mixed.total_return)
+    mixed = _horizon_report("EUR", "0", invalid=False)
+    assert mixed.total_return == pytest.approx(-0.01)
     assert np.isnan(mixed.factor_contribution("rates_curves"))
     ax = Figure().subplots()
     with pytest.raises(ValueError, match="Currency mismatch"):
@@ -210,10 +266,7 @@ def test_horizon_rejects_mixed_buckets_before_drawing_and_preserves_reconciliati
     assert not ax.has_data()
     assert not ax.get_title()
 
-    data["attribution"]["rates_curves_pnl"]["currency"] = "USD"
-    data["attribution"]["result_invalid"] = True
-    data["attribution"]["residual"]["amount"] = "100000"
-    bad = HorizonResult.from_json(json.dumps(data))
+    bad = _horizon_report("USD", "100000", invalid=True)
     ax.set_title("Rates desk")
     plots.horizon_returns(bad, ax=ax)
     assert ax.get_title() == "Rates desk"

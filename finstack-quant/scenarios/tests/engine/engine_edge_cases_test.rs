@@ -102,7 +102,7 @@ fn test_multiple_operations_same_target_last_wins() {
     // Both operations applied sequentially
     let price = market.get_price("SPY").unwrap();
     let money = price.get_price().expect("Expected Price scalar");
-    let expected = 100.0 * 0.9 * 1.2; // 108
+    let expected = 108.0;
     assert!((money.amount() - expected).abs() < 1e-6);
 }
 
@@ -507,7 +507,7 @@ fn test_time_roll_with_apply_shocks_false() {
 
     // Date should be rolled. 2025-01-01 + 1M is Saturday 2025-02-01, so the
     // BusinessDays mode carries the target to Monday 2025-02-03 (33 days).
-    let expected = base_date + time::Duration::days(33);
+    let expected = time::macros::date!(2025 - 02 - 03);
     assert_eq!(ctx.as_of, expected);
 }
 

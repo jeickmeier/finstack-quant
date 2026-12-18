@@ -360,8 +360,8 @@ class CovenantEngine:
         >>> report = engine.evaluate({"total_leverage": 5.0, "senior_leverage": 3.0}, "2026-03-31")[
         ...     "max_senior_leverage"
         ... ]
-        >>> report.passed, round(report.headroom, 4)
-        (True, 0.3333)
+        >>> report.passed, abs(report.headroom - 0.3333333333333333) < 1e-15
+        (True, True)
         """
 
     def evaluate_and_track(

@@ -1,3 +1,5 @@
+// Offline continuous and annual factors, rounded to binary64. The 1e-12
+// bounds cover log-linear interpolation and extrapolation through 100 years.
 //! Tests for flat continuously-compounded discount curves (`DiscountCurve::flat`).
 //!
 use finstack_quant_core::dates::{Date, DayCount};
@@ -29,16 +31,16 @@ fn test_flat_curve_discounting_various_tenors() {
     assert!((curve.df(0.0).unwrap() - 1.0).abs() < 1e-12);
 
     // t=1 -> df=e^-0.1
-    assert!((curve.df(1.0).unwrap() - (-0.1_f64).exp()).abs() < 1e-12);
+    assert!((curve.df(1.0).unwrap() - 0.9048374180359596).abs() < 1e-12);
 
     // t=2 -> df=e^-0.2
-    assert!((curve.df(2.0).unwrap() - (-0.2_f64).exp()).abs() < 1e-12);
+    assert!((curve.df(2.0).unwrap() - 0.8187307530779818).abs() < 1e-12);
 
     // t=0.5 -> df=e^-0.05
-    assert!((curve.df(0.5).unwrap() - (-0.05_f64).exp()).abs() < 1e-12);
+    assert!((curve.df(0.5).unwrap() - 0.951229424500714).abs() < 1e-12);
 
     // t=10 -> df=e^-1.0
-    assert!((curve.df(10.0).unwrap() - (-1.0_f64).exp()).abs() < 1e-12);
+    assert!((curve.df(10.0).unwrap() - 0.36787944117144233).abs() < 1e-12);
 }
 
 #[test]
@@ -48,7 +50,7 @@ fn test_flat_curve_negative_rates() {
 
     // Negative rates should produce discount factors > 1.0 for t > 0
     assert!(curve.df(1.0).unwrap() > 1.0);
-    assert!((curve.df(1.0).unwrap() - (0.01_f64).exp()).abs() < 1e-12);
+    assert!((curve.df(1.0).unwrap() - 1.010050167084168).abs() < 1e-12);
 }
 
 #[test]
@@ -70,7 +72,7 @@ fn test_flat_curve_high_rates() {
     // High rate (50%) should produce very small discount factors
     let df = curve.df(1.0).unwrap();
     assert!(df < 0.65);
-    assert!((df - (-0.50_f64).exp()).abs() < 1e-12);
+    assert!((df - 0.6065306597126334).abs() < 1e-12);
 }
 
 #[test]
@@ -89,12 +91,12 @@ fn test_flat_curve_at_short_and_long_horizons() {
     // Very small t should give df close to 1.0
     let df = curve.df(0.001).unwrap();
     assert!((df - 1.0).abs() < 0.001);
-    assert!((df - (-0.05 * 0.001_f64).exp()).abs() < 1e-12);
+    assert!((df - 0.9999500012499791).abs() < 1e-12);
 
     // Very large t should give very small df
     let df = curve.df(100.0).unwrap();
     assert!(df < 0.01);
-    assert!((df - (-5.0_f64).exp()).abs() < 1e-12);
+    assert!((df - 0.006737946999085467).abs() < 1e-12);
 }
 
 #[test]
@@ -134,8 +136,8 @@ fn test_flat_curve_multiple_instances() {
     let df2 = curve2.df(1.0).unwrap();
 
     assert!(df1 > df2); // Lower rate = higher DF
-    assert!((df1 - (-0.03_f64).exp()).abs() < 1e-12);
-    assert!((df2 - (-0.07_f64).exp()).abs() < 1e-12);
+    assert!((df1 - 0.9704455335485082).abs() < 1e-12);
+    assert!((df2 - 0.9323938199059483).abs() < 1e-12);
 }
 
 #[test]
@@ -174,7 +176,7 @@ fn test_from_zero_rates_continuous_matches_flat() {
     )
     .expect("valid zero-rate curve");
     assert_eq!(curve.knots(), &[0.0, 1.0, 2.0, 5.0]);
-    assert!((curve.df(2.0).unwrap() - (-0.10_f64).exp()).abs() < 1e-12);
+    assert!((curve.df(2.0).unwrap() - 0.9048374180359596).abs() < 1e-12);
 
     let annual = DiscountCurve::from_zero_rates(
         "ZR-ANN",
@@ -186,7 +188,7 @@ fn test_from_zero_rates_continuous_matches_flat() {
         ExtrapolationPolicy::Extend,
     )
     .expect("valid annual zero-rate curve");
-    assert!((annual.df(2.0).unwrap() - 1.05_f64.powi(-2)).abs() < 1e-12);
+    assert!((annual.df(2.0).unwrap() - 0.9070294784580499).abs() < 1e-12);
     assert!(
         DiscountCurve::from_zero_rates(
             "EMPTY",

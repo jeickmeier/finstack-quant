@@ -45,11 +45,23 @@ test(
     const full = econ.nowcast(spec);
     assert.equal(full.errors, 50);
     assert.ok(full.covariance);
-    for (const { update, update_reason: reason, value } of full.rows) {
+    // Independent dense Gaussian conditioning in R (factors.R design),
+    // three monthly indicators and three quarterly means. No revisions.
+    const expected = [
+      [0.007081143895319046, 0.00006211604876625761, -0.00003681693253176042, 0.007106443011553543],
+      [0.007809125821652981, 0.00004280071225719068, -0.00002404673390715012, 0.007827879800003022],
+      [0.04186064380922482, 0.00002225346507402082, -0.00001178169781199112, 0.04187111557648685],
+    ];
+    assert.equal(full.rows.length, expected.length);
+    for (const [i, { update, update_reason: reason, value }] of full.rows.entries()) {
+      const [prior, news, refit, current] = expected[i];
       assert.equal(reason, null);
-      assert.ok(
-        Math.abs(update.prior + update.revision + update.news + update.refit - value) < 1e-12
-      );
+      assert.ok(Math.abs(update.prior - prior) < 1e-12);
+      assert.ok(Math.abs(update.news - news) < 1e-12);
+      assert.ok(Math.abs(update.revision) < 1e-12);
+      assert.ok(Math.abs(update.refit - refit) < 1e-12);
+      assert.ok(Math.abs(update.current - current) < 1e-12);
+      assert.ok(Math.abs(value - current) < 1e-12);
     }
     factor.max_iterations = 24;
     const limited = econ.nowcast(spec);

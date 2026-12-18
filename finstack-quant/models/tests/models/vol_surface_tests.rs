@@ -36,7 +36,7 @@ fn test_vol_surface_value_checked() {
 
     // In-bounds queries
     let v = finstack_quant_models::volatility::get_surface_vol(&surface, 1.5, 100.0).unwrap();
-    assert!(v > 0.19 && v < 0.22);
+    assert!((v - 0.205).abs() < 1e-12);
 
     // Out-of-bounds should error
     assert!(finstack_quant_models::volatility::get_surface_vol(&surface, 0.5, 100.0).is_err());
@@ -60,7 +60,8 @@ fn test_vol_surface_value_clamped() {
         .expect("valid volatility lookup"); // Clamp expiry to 1.0
     let v2 = finstack_quant_models::volatility::get_surface_vol_clamped(&surface, 1.0, 100.0)
         .expect("valid volatility lookup"); // Exact
-    assert!((v1 - v2).abs() < 1e-10);
+    assert_eq!(v1, 0.21);
+    assert_eq!(v2, 0.21);
 
     // Clamp strike to 90.0, then interpolate along expiry:
     // expiry=1.5 is midpoint between rows at strike=90: (0.20 + 0.19) / 2 = 0.195
@@ -362,10 +363,16 @@ fn test_vol_surface_parallel_bump_additive_fraction_and_rejects_percent() {
         })
         .unwrap();
 
-    for &(e, k) in &[(1.0, 90.0), (1.0, 100.0), (2.0, 90.0), (2.0, 100.0)] {
+    for (e, k, opening, closing) in [
+        (1.0, 90.0, 0.20, 0.21),
+        (1.0, 100.0, 0.21, 0.22),
+        (2.0, 90.0, 0.19, 0.20),
+        (2.0, 100.0, 0.20, 0.21),
+    ] {
         let orig = finstack_quant_models::volatility::get_surface_vol(&surface, e, k).unwrap();
         let b = finstack_quant_models::volatility::get_surface_vol(&bumped, e, k).unwrap();
-        assert!((b - (orig + 0.01)).abs() < 1e-12);
+        assert!((orig - opening).abs() < 1e-12);
+        assert!((b - closing).abs() < 1e-12);
     }
 }
 
@@ -382,7 +389,8 @@ fn test_vol_surface_parallel_bump_multiplicative_factor() {
     let bumped = surface.apply_bump(BumpSpec::multiplier(1.10)).unwrap();
     let orig = finstack_quant_models::volatility::get_surface_vol(&surface, 1.5, 95.0).unwrap();
     let b = finstack_quant_models::volatility::get_surface_vol(&bumped, 1.5, 95.0).unwrap();
-    assert!((b - orig * 1.10).abs() < 1e-12);
+    assert!((orig - 0.20).abs() < 1e-12);
+    assert!((b - 0.22).abs() < 1e-12);
 }
 
 #[test]
@@ -465,8 +473,7 @@ fn test_vol_surface_bucket_bump_filters() {
 
     // Bumped bucket
     assert!(
-        (finstack_quant_models::volatility::get_surface_vol(&bumped, 2.0, 90.0).unwrap()
-            - 0.19 * 1.10)
+        (finstack_quant_models::volatility::get_surface_vol(&bumped, 2.0, 90.0).unwrap() - 0.209)
             .abs()
             < 1e-12
     );
@@ -612,12 +619,10 @@ fn test_vol_surface_clone() {
     assert_eq!(cloned.id(), surface.id());
     assert_eq!(cloned.expiries(), surface.expiries());
     assert_eq!(cloned.secondary_values(), surface.secondary_values());
-    assert!(
-        (finstack_quant_models::volatility::get_surface_vol(&cloned, 1.5, 95.0).unwrap()
-            - finstack_quant_models::volatility::get_surface_vol(&surface, 1.5, 95.0).unwrap())
-        .abs()
-            < 1e-12
-    );
+    for data in [&surface, &cloned] {
+        let quote = finstack_quant_models::volatility::get_surface_vol(data, 1.5, 95.0).unwrap();
+        assert!((quote - 0.20).abs() < 1e-12);
+    }
 }
 
 #[test]
@@ -638,14 +643,16 @@ fn total_variance_preserves_exact_knots_and_scales_extreme_vols() {
         None,
     )
     .unwrap();
-    for (ei, &t) in knots.expiries().iter().enumerate() {
-        for (si, &k) in knots.secondary_values().iter().enumerate() {
-            let expected = knots.vols()[ei * 2 + si];
-            assert_eq!(
-                get_surface_vol(&knots, t, k).unwrap().to_bits(),
-                expected.to_bits()
-            );
-        }
+    for (t, k, expected) in [
+        (0.5, 90.0, 0.19_f64),
+        (0.5, 110.0, 0.23),
+        (1.5, 90.0, 0.27),
+        (1.5, 110.0, 0.31),
+    ] {
+        assert_eq!(
+            get_surface_vol(&knots, t, k).unwrap().to_bits(),
+            expected.to_bits()
+        );
     }
 
     for &extreme in &[1e160_f64, 1e-200_f64] {

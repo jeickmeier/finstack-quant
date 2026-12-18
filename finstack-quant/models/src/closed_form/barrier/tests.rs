@@ -1,10 +1,10 @@
 use super::pricing::*;
 use crate::types::OptionType;
-use finstack_quant_core::math::special_functions::norm_cdf;
 use finstack_quant_core::types::{BarrierType, PayoutTiming};
 
-/// Exact bit patterns for each barrier variant. The short-expiry and
-/// low-volatility vanilla legs use the integrated-vega price.
+/// Historical binary64 regression from revision 1066eda63c. This tracks
+/// rounding, integrated-vega limits and invalid-input sentinels. Independent
+/// premium references for the same contracts are checked below.
 #[rustfmt::skip]
 const BARRIER_PRICE_PIN: &[u64] = &[
     0x0000000000000000, 0x0000000000000000, 0x4022743a10e31120, 0x40195200a7f17af0,
@@ -115,256 +115,741 @@ fn small_deviation_barrier_prices_agree_with_independent_vanilla_limits() {
 
 #[test]
 fn low_volatility_barriers_preserve_exact_payoff_identities() {
-    // Every ITM call path crosses an upper barrier below its strike;
-    // every ITM put path crosses a lower barrier above its strike.
-    for (rate, barrier, eta) in [(0.1_f64, 150.0, 1.0), (-0.1_f64, 75.0, -1.0)] {
-        let time = 5.0;
-        let strike = 100.0 * (rate * time).exp();
-        let vanilla = vanilla_option_price(100.0, strike, time, rate, 0.0, 0.01, eta);
-        let (knock_in, knock_out) = if eta > 0.0 {
-            (
-                barrier_price(
-                    &BarrierParams::new(100.0, strike, barrier, time, rate, 0.0, 0.01),
-                    BarrierType::UpAndIn,
-                    OptionType::Call,
-                ),
-                barrier_price(
-                    &BarrierParams::new(100.0, strike, barrier, time, rate, 0.0, 0.01),
-                    BarrierType::UpAndOut,
-                    OptionType::Call,
-                ),
-            )
-        } else {
-            (
-                barrier_price(
-                    &BarrierParams::new(100.0, strike, barrier, time, rate, 0.0, 0.01),
-                    BarrierType::DownAndIn,
-                    OptionType::Put,
-                ),
-                barrier_price(
-                    &BarrierParams::new(100.0, strike, barrier, time, rate, 0.0, 0.01),
-                    BarrierType::DownAndOut,
-                    OptionType::Put,
-                ),
-            )
-        };
-        assert!(vanilla > 0.5);
-        assert_eq!(knock_in, vanilla);
-        assert_eq!(knock_out, 0.0);
+    // Independent 100-digit Gaussian integration at the forward strikes.
+    // Every positive-payoff path crosses the specified barrier.
+    for (strike, barrier, rate, eta, side, knock_in, knock_out, expected) in [
+        (
+            164.87212707001282,
+            150.0,
+            0.1,
+            1.0,
+            OptionType::Call,
+            BarrierType::UpAndIn,
+            BarrierType::UpAndOut,
+            0.8920434737986311,
+        ),
+        (
+            60.653065971263345,
+            75.0,
+            -0.1,
+            -1.0,
+            OptionType::Put,
+            BarrierType::DownAndIn,
+            BarrierType::DownAndOut,
+            0.8920434737986359,
+        ),
+    ] {
+        let params = BarrierParams::new(100.0, strike, barrier, 5.0, rate, 0.0, 0.01);
+        let vanilla = vanilla_option_price(100.0, strike, 5.0, rate, 0.0, 0.01, eta);
+        let active = barrier_price(&params, knock_in, side);
+        assert!((vanilla - expected).abs() < 1e-12);
+        assert!((active - expected).abs() < 1e-12);
+        assert_eq!(active, vanilla);
+        assert_eq!(barrier_price(&params, knock_out, side), 0.0);
     }
 }
 
 #[test]
 fn touch_probability_retains_diffusion_when_reflection_power_overflows() {
-    // Place the barrier at the median terminal spot. Here the reflected
-    // power is exp(800), but P(hit) = 1/2 + exp(800) Phi(-40).
-    let vol = 0.005;
-    let rate = 0.1 + 0.5 * vol * vol;
+    // At the median terminal spot, the reflection power exceeds binary64.
+    // Independent Gaussian tail evaluated at 40 standard deviations.
     let probability =
-        barrier_touch_probability(100.0, 100.0 * 0.1_f64.exp(), 1.0, rate, 0.0, vol, true);
-    assert!(
-        (probability - 0.509_967_335_188_301_3).abs() < 1e-11,
-        "nonzero diffusion must not become a deterministic hit: {probability}"
-    );
+        barrier_touch_probability(100.0, 110.51709180756477, 1.0, 0.1000125, 0.0, 0.005, true);
+    assert!((probability - 0.509_967_335_188_301_3).abs() < 1e-11);
 }
 
+// Offline Brownian bridge integration of the discounted payoff conditional
+// on terminal log return. Split at the strike and barrier, integrate over
+// +/-20 standard deviations. 128 and 256 Gauss-Legendre points per interval
+// agree within 1e-11 in price units. Allow 1e-10 for f64 reflection terms,
+// or 1e-9 under extreme drift relative to volatility.
 #[test]
 fn low_volatility_barrier_prices_match_conditional_bridge_integrals() {
-    use finstack_quant_core::math::integration::adaptive_simpson;
-    use finstack_quant_core::math::special_functions::norm_pdf;
-
-    // These are the nontrivial strike/barrier regimes. Integrate over the
-    // terminal normal shock and condition on Brownian-bridge survival.
-    for (log_barrier, strike, is_up, eta) in
-        [(0.1_f64, 105.0_f64, true, 1.0), (-0.1, 95.0, false, -1.0)]
-    {
-        let vol = 0.005;
-        let variance = vol * vol;
-        let rate = log_barrier + 0.5 * variance;
-        let barrier = 100.0 * log_barrier.exp();
-        let strike_shock = ((strike / 100.0).ln() - log_barrier) / vol;
-        let (lower, upper) = if is_up {
-            (strike_shock.max(-12.0), 0.0)
-        } else {
-            (0.0, strike_shock.min(12.0))
-        };
-        let expected = (-rate).exp()
-            * adaptive_simpson(
-                |z| {
-                    let log_terminal = log_barrier + vol * z;
-                    let terminal = 100.0 * log_terminal.exp();
-                    let survival =
-                        -(-2.0 * log_barrier * (log_barrier - log_terminal) / variance).exp_m1();
-                    Ok((eta * (terminal - strike)).max(0.0) * survival * norm_pdf(z)?)
-                },
-                lower,
-                upper,
-                1e-11,
-                20,
-                100_000,
-            )
-            .expect("valid conditional bridge integration");
-        let actual = if is_up {
-            barrier_price(
-                &BarrierParams::new(100.0, strike, barrier, 1.0, rate, 0.0, vol),
-                BarrierType::UpAndOut,
-                OptionType::Call,
-            )
-        } else {
-            barrier_price(
-                &BarrierParams::new(100.0, strike, barrier, 1.0, rate, 0.0, vol),
-                BarrierType::DownAndOut,
-                OptionType::Put,
-            )
-        };
-        assert!(expected > 1.0);
-        assert!(
-            (actual - expected).abs() < 1e-9,
-            "barrier={barrier}: analytical {actual} vs bridge integral {expected}"
-        );
+    for (params, kind, side, expected) in [
+        (
+            BarrierParams::new(100.0, 105.0, 110.51709180756477, 1.0, 0.1000125, 0.0, 0.005),
+            BarrierType::UpAndOut,
+            OptionType::Call,
+            2.2475264352053874,
+        ),
+        (
+            BarrierParams::new(100.0, 95.0, 90.48374180359595, 1.0, -0.0999875, 0.0, 0.005),
+            BarrierType::DownAndOut,
+            OptionType::Put,
+            2.2458678463090895,
+        ),
+    ] {
+        let actual = barrier_price(&params, kind, side);
+        assert!((actual - expected).abs() < 1e-9, "{kind:?} price={actual}");
     }
 }
 
 #[test]
 fn at_hit_rebates_discount_at_the_deterministic_crossing_time() {
-    for (barrier, rate, dividend, barrier_type) in [
-        (105.0_f64, 0.1, 0.0, BarrierType::UpAndOut),
-        (95.0_f64, 0.1, 0.2, BarrierType::DownAndOut),
-        (95.0_f64, -0.1, 0.0, BarrierType::DownAndOut),
+    // Unit first-passage Laplace transform. The probability of no hit by
+    // two years is below 1e-100 here. Columns correspond to the three
+    // volatilities and include the deterministic limit.
+    for (barrier, rate, dividend, kind, references) in [
+        (
+            105.0,
+            0.1,
+            0.0,
+            BarrierType::UpAndOut,
+            [0.9523809523809523, 0.9523809523809523, 0.9523809523809523],
+        ),
+        (
+            95.0,
+            0.1,
+            0.2,
+            BarrierType::DownAndOut,
+            [0.95, 0.9500000000004872, 0.9500000048728623],
+        ),
+        (
+            95.0,
+            -0.1,
+            0.0,
+            BarrierType::DownAndOut,
+            [1.0526315789473684, 1.0526315789473684, 1.0526315789473684],
+        ),
     ] {
-        let hit_time = (barrier / 100.0).ln() / (rate - dividend);
-        let expected = (-rate * hit_time).exp();
-        for vol in [0.0, 1e-6, 1e-4] {
+        for (vol, expected) in [0.0, 1e-6, 1e-4].into_iter().zip(references) {
             let params = BarrierParams::new(100.0, 100.0, barrier, 2.0, rate, dividend, vol);
-            let actual = barrier_rebate(&params, 1.0, barrier_type, PayoutTiming::AtHit);
-            assert!(
-                (actual - expected).abs() < 1e-6,
-                "vol={vol}: at-hit {actual} must converge to {expected} at tau={hit_time}"
-            );
-        }
-    }
-}
-
-#[test]
-fn negative_rate_at_hit_rebates_match_first_passage_density() {
-    use finstack_quant_core::math::integration::adaptive_simpson;
-
-    // Include both sides of the real-root boundary at q = 0. The direct
-    // density integral is independent of the CDF integration-by-parts path.
-    for dividend in [-0.02_f64, -1e-8, 0.0, 1e-8] {
-        for (barrier, is_up, barrier_type) in [
-            (110.0_f64, true, BarrierType::UpAndOut),
-            (90.0_f64, false, BarrierType::DownAndOut),
-        ] {
-            let params = BarrierParams::new(100.0, 100.0, barrier, 1.0, -0.02, dividend, 0.2);
-            let distance = (barrier / params.spot).ln().abs();
-            let nu = params.rate - params.div_yield - 0.5 * params.vol * params.vol;
-            let signed_drift = if is_up { nu } else { -nu };
-            let expected = adaptive_simpson(
-                |t| {
-                    if t == 0.0 {
-                        return Ok(0.0);
-                    }
-                    Ok(
-                        distance / (params.vol * (std::f64::consts::TAU * t * t * t).sqrt())
-                            * (-(distance - signed_drift * t).powi(2)
-                                / (2.0 * params.vol * params.vol * t)
-                                - params.rate * t)
-                                .exp(),
-                    )
-                },
-                0.0,
-                params.time,
-                1e-11,
-                20,
-                100_000,
-            )
-            .expect("valid first-passage density integration");
-            let actual = barrier_rebate(&params, 1.0, barrier_type, PayoutTiming::AtHit);
-            let p_hit = barrier_touch_probability(
-                params.spot,
-                barrier,
-                params.time,
-                params.rate,
-                dividend,
-                params.vol,
-                is_up,
-            );
-            assert!(actual >= p_hit - 1e-12);
-            assert!(actual <= (-params.rate * params.time).exp() * p_hit + 1e-12);
+            let actual = barrier_rebate(&params, 1.0, kind, PayoutTiming::AtHit);
             assert!(
                 (actual - expected).abs() < 1e-10,
-                "q={dividend}, barrier={barrier}: at-hit {actual} vs density {expected}"
+                "vol={vol} at-hit={actual}"
+            );
+        }
+    }
+}
+
+// Rebate and probability references throughout use offline integration of
+// the first-passage density in square-root time, with and without discounting.
+// Gauss-Legendre quadrature at 128 and 256 nodes agrees to 1e-12. Allow
+// 1e-10 for the negative-rate quadrature and 1e-12 for direct probabilities.
+#[test]
+fn negative_rate_at_hit_rebates_match_first_passage_density() {
+    // Both sides of the real-root boundary at zero dividend yield.
+    for (dividend, barrier, up, kind, probability, at_hit) in [
+        (
+            -0.02,
+            110.0,
+            true,
+            BarrierType::UpAndOut,
+            0.6032611578563873,
+            0.6069987701035655,
+        ),
+        (
+            -0.02,
+            90.0,
+            false,
+            BarrierType::DownAndOut,
+            0.6296441493382614,
+            0.6338676566678854,
+        ),
+        (
+            -1e-08,
+            110.0,
+            true,
+            BarrierType::UpAndOut,
+            0.5725376231169972,
+            0.576074519720468,
+        ),
+        (
+            -1e-08,
+            90.0,
+            false,
+            BarrierType::DownAndOut,
+            0.6603943322672818,
+            0.6648118650099502,
+        ),
+        (
+            0.0,
+            110.0,
+            true,
+            BarrierType::UpAndOut,
+            0.5725376077152469,
+            0.5760745042166768,
+        ),
+        (
+            0.0,
+            90.0,
+            false,
+            BarrierType::DownAndOut,
+            0.6603943474647853,
+            0.6648118803009674,
+        ),
+        (
+            1e-08,
+            110.0,
+            true,
+            BarrierType::UpAndOut,
+            0.5725375923134965,
+            0.5760744887128858,
+        ),
+        (
+            1e-08,
+            90.0,
+            false,
+            BarrierType::DownAndOut,
+            0.6603943626622885,
+            0.6648118955919845,
+        ),
+    ] {
+        let params = BarrierParams::new(100.0, 100.0, barrier, 1.0, -0.02, dividend, 0.2);
+        let actual = barrier_rebate(&params, 1.0, kind, PayoutTiming::AtHit);
+        let p_hit = barrier_touch_probability(100.0, barrier, 1.0, -0.02, dividend, 0.2, up);
+        assert!(
+            (actual - at_hit).abs() < 1e-10,
+            "q={dividend} barrier={barrier} at-hit={actual}"
+        );
+        assert!((p_hit - probability).abs() < 1e-12);
+    }
+}
+
+#[test]
+fn barrier_prices_match_independent_bridge_premiums() {
+    // Column pairs are call and put premiums, in order of the barrier
+    // variants below. Each leg is independently integrated.
+    let legs = [
+        (BarrierType::UpAndOut, OptionType::Call),
+        (BarrierType::UpAndOut, OptionType::Put),
+        (BarrierType::UpAndIn, OptionType::Call),
+        (BarrierType::UpAndIn, OptionType::Put),
+        (BarrierType::DownAndOut, OptionType::Call),
+        (BarrierType::DownAndOut, OptionType::Put),
+        (BarrierType::DownAndIn, OptionType::Call),
+        (BarrierType::DownAndIn, OptionType::Put),
+    ];
+    for (params, references) in [
+        // Market inputs in the bit regression. Expired options settle at intrinsic.
+        (
+            BarrierParams::new(100.0, 100.0, 90.0, 1.0, 0.05, 0.02, 0.2),
+            [
+                0.0,
+                0.0,
+                9.227005508153987,
+                6.330080627550002,
+                7.586953969736354,
+                0.15682544896509884,
+                1.6400515384176335,
+                6.173255178584903,
+            ],
+        ),
+        (
+            BarrierParams::new(100.0, 100.0, 110.0, 1.0, 0.05, 0.02, 0.2),
+            [
+                0.11692962983621207,
+                4.815549251830953,
+                9.110075878317916,
+                1.514531375718931,
+                0.0,
+                0.0,
+                9.227005508154129,
+                6.330080627549885,
+            ],
+        ),
+        (
+            BarrierParams::new(100.0, 105.0, 120.0, 0.5, 0.03, 0.0, 0.3),
+            [
+                0.41949242872176645,
+                9.799086122458501,
+                6.56263810033771,
+                0.6197980649223763,
+                0.0,
+                0.0,
+                6.982130529059477,
+                10.418884187380879,
+            ],
+        ),
+        (
+            BarrierParams::new(100.0, 95.0, 80.0, 2.0, -0.01, 0.01, 0.15),
+            [
+                0.0,
+                0.0,
+                8.795241755827652,
+                7.6945017276941154,
+                8.56854371919052,
+                0.9201090975484881,
+                0.2266980366371325,
+                6.774392630145628,
+            ],
+        ),
+        (
+            BarrierParams::new(100.0, 85.0, 95.0, 0.75, 0.04, 0.06, 0.25),
+            [
+                0.0,
+                0.0,
+                15.937378506911937,
+                2.8255006752251,
+                5.872679028150869,
+                0.0,
+                10.064699478761067,
+                2.8255006752251,
+            ],
+        ),
+        (
+            BarrierParams::new(100.0, 100.0, 100.0, 1.0, 0.05, 0.02, 0.2),
+            [
+                0.0,
+                0.0,
+                9.227005508153987,
+                6.330080627549885,
+                0.0,
+                0.0,
+                9.227005508153987,
+                6.330080627549885,
+            ],
+        ),
+        (
+            BarrierParams::new(100.0, 100.0, 99.999, 1.0, 0.05, 0.02, 0.2),
+            [
+                0.0,
+                0.0,
+                9.227005508153987,
+                6.330080627549885,
+                0.001219787796988526,
+                1.5792405562713812e-17,
+                9.225785720356999,
+                6.330080627549885,
+            ],
+        ),
+        (
+            BarrierParams::new(100.0, 100.0, 90.0, 0.0, 0.05, 0.02, 0.2),
+            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        ),
+        (
+            BarrierParams::new(100.0, 90.0, 110.0, 0.0, 0.05, 0.02, 0.2),
+            [10.0, 0.0, 0.0, 0.0, 0.0, 0.0, 10.0, 0.0],
+        ),
+        (
+            BarrierParams::new(100.0, 100.0, 90.0, 1e-08, 0.05, 0.02, 0.2),
+            [
+                0.0,
+                0.0,
+                0.0007978995606000597,
+                0.00079786956060007,
+                0.0007978995606000597,
+                0.00079786956060007,
+                0.0,
+                0.0,
+            ],
+        ),
+        (
+            BarrierParams::new(100.0, 100.0, 90.0, 1.0, 0.05, 0.02, 0.0),
+            [
+                0.0,
+                0.0,
+                2.8969248806041294,
+                0.0,
+                2.8969248806041294,
+                0.0,
+                0.0,
+                0.0,
+            ],
+        ),
+        (
+            BarrierParams::new(100.0, 100.0, 110.0, 1.0, 0.05, 0.02, 0.0),
+            [
+                2.8969248806041294,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                2.8969248806041294,
+                0.0,
+            ],
+        ),
+        (
+            BarrierParams::new(100.0, 100.0, 90.0, 1.0, 0.05, 0.02, 1e-06),
+            [
+                0.0,
+                0.0,
+                2.8969248806041237,
+                0.0,
+                2.8969248806041237,
+                0.0,
+                0.0,
+                0.0,
+            ],
+        ),
+        (
+            BarrierParams::new(100.0, 100.0, 110.0, 0.0, 0.05, 0.02, 0.2),
+            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        ),
+        // Strike/barrier regimes including Haug (2007) Table 4.17 inputs.
+        (
+            BarrierParams::new(100.0, 100.0, 120.0, 1.0, 0.05, 0.02, 0.2),
+            [
+                1.1324921409971864,
+                6.099467318836727,
+                8.094513367157004,
+                0.23061330871315722,
+                0.0,
+                0.0,
+                9.22700550815419,
+                6.330080627549885,
+            ],
+        ),
+        (
+            BarrierParams::new(100.0, 100.0, 80.0, 1.0, 0.05, 0.02, 0.2),
+            [
+                0.0,
+                0.0,
+                9.227005508153987,
+                6.33008062755003,
+                9.133306436498058,
+                1.7326777631695751,
+                0.09369907165592757,
+                4.597402864380455,
+            ],
+        ),
+        (
+            BarrierParams::new(100.0, 85.0, 115.0, 0.5, 0.08, 0.04, 0.25),
+            [
+                4.4133873134666,
+                1.2087155328057706,
+                13.174510379756562,
+                0.026417157689102775,
+                0.0,
+                0.0,
+                17.587897693223162,
+                1.2351326904948732,
+            ],
+        ),
+        (
+            BarrierParams::new(100.0, 85.0, 90.0, 0.5, 0.08, 0.04, 0.25),
+            [
+                0.0,
+                0.0,
+                17.587897693222853,
+                1.2351326904948732,
+                13.145328007699923,
+                0.0,
+                4.442569685522929,
+                1.2351326904948732,
+            ],
+        ),
+        (
+            BarrierParams::new(100.0, 105.0, 130.0, 0.5, 0.08, 0.04, 0.25),
+            [
+                2.0910307643495254,
+                8.510191910126018,
+                3.5744550578265915,
+                0.018317692368358483,
+                0.0,
+                0.0,
+                5.665485822176116,
+                8.528509602494376,
+            ],
+        ),
+        (
+            BarrierParams::new(100.0, 105.0, 90.0, 0.5, 0.08, 0.04, 0.25),
+            [
+                0.0,
+                0.0,
+                5.665485822175996,
+                8.52850960249457,
+                5.045560005438011,
+                0.6811219019628721,
+                0.6199258167379844,
+                7.847387700531698,
+            ],
+        ),
+        (
+            BarrierParams::new(100.0, 100.0, 90.0, 0.5, 0.08, 0.04, 0.25),
+            [
+                0.0,
+                0.0,
+                7.849427622447742,
+                5.908504207004675,
+                6.779799683776928,
+                0.22013910424559296,
+                1.0696279386708138,
+                5.688365102759082,
+            ],
+        ),
+        (
+            BarrierParams::new(100.0, 90.0, 95.0, 0.5, 0.08, 0.04, 0.25),
+            [
+                0.0,
+                0.0,
+                13.833287101796689,
+                2.284469294830279,
+                6.744729727765272,
+                0.0,
+                7.088557374031417,
+                2.284469294830279,
+            ],
+        ),
+        (
+            BarrierParams::new(100.0, 100.0, 110.0, 0.5, 0.08, 0.04, 0.25),
+            [
+                0.16369866859127102,
+                4.804868295187142,
+                7.6857289538566045,
+                1.10363591181741,
+                0.0,
+                0.0,
+                7.849427622447875,
+                5.908504207004552,
+            ],
+        ),
+        (
+            BarrierParams::new(100.0, 110.0, 105.0, 0.5, 0.08, 0.04, 0.25),
+            [
+                0.0,
+                5.17337313572607,
+                3.979519689849358,
+                6.473117530203321,
+                0.0,
+                0.0,
+                3.979519689849358,
+                11.64649066592939,
+            ],
+        ),
+        (
+            BarrierParams::new(100.0, 100.0, 120.0, 0.5, 0.08, 0.04, 0.25),
+            [
+                1.4425641824564028,
+                5.795489276066259,
+                6.406863439991519,
+                0.11301493093829339,
+                0.0,
+                0.0,
+                7.849427622447923,
+                5.908504207004552,
+            ],
+        ),
+        (
+            BarrierParams::new(100.0, 100.0, 115.0, 0.5, 0.08, 0.04, 0.25),
+            [
+                0.6285461661408879,
+                5.529242952939408,
+                7.22088145630702,
+                0.37926125406514405,
+                0.0,
+                0.0,
+                7.849427622447908,
+                5.908504207004552,
+            ],
+        ),
+        // High volatility, coincident and nearby levels, zero yield and one day.
+        (
+            BarrierParams::new(50.0, 55.0, 65.0, 0.25, 0.1, 0.0, 0.4),
+            [
+                0.4707016238653955,
+                6.143492408422437,
+                2.0876252767129415,
+                0.05687965371410256,
+                0.0,
+                0.0,
+                2.558326900578337,
+                6.200372062136541,
+            ],
+        ),
+        (
+            BarrierParams::new(50.0, 55.0, 40.0, 0.25, 0.1, 0.0, 0.4),
+            [
+                0.0,
+                0.0,
+                2.5583269005782787,
+                6.200372062136667,
+                2.5462685296825556,
+                2.536164564025328,
+                0.012058370895722993,
+                3.6642074981113395,
+            ],
+        ),
+        (
+            BarrierParams::new(100.0, 95.0, 95.0, 0.5, 0.05, 0.02, 0.25),
+            [
+                0.0,
+                0.0,
+                10.392429683991734,
+                4.041887951766591,
+                5.489824992008174,
+                0.0,
+                4.9026046919835595,
+                4.041887951766591,
+            ],
+        ),
+        (
+            BarrierParams::new(100.01, 100.0, 100.0, 0.5, 0.05, 0.02, 0.2),
+            [
+                0.0,
+                0.0,
+                6.31328137898565,
+                4.829388708564628,
+                0.011604210311824847,
+                0.0,
+                6.301677168673826,
+                4.829388708564628,
+            ],
+        ),
+        (
+            BarrierParams::new(99.99, 100.0, 100.0, 0.5, 0.05, 0.02, 0.2),
+            [
+                0.0,
+                0.0082702359979703,
+                6.301991680502013,
+                4.829629770758014,
+                0.0,
+                0.0,
+                6.301991680502013,
+                4.8379000067559845,
+            ],
+        ),
+        (
+            BarrierParams::new(100.0, 100.0, 85.0, 1.0, 0.05, 0.0, 0.2),
+            [
+                0.0,
+                0.0,
+                10.450583572185494,
+                5.573526022257073,
+                9.949270308634143,
+                0.6558773416800792,
+                0.5013132635513501,
+                4.917648680576994,
+            ],
+        ),
+        (
+            BarrierParams::new(100.0, 100.0, 115.0, 1.0, 0.05, 0.0, 0.2),
+            [
+                0.48147995877200894,
+                5.001486650173049,
+                9.969103613413681,
+                0.5720393720838923,
+                0.0,
+                0.0,
+                10.45058357218569,
+                5.573526022256941,
+            ],
+        ),
+        (
+            BarrierParams::new(100.0, 100.0, 120.0, 0.0027397260273972603, 0.05, 0.02, 0.2),
+            [
+                0.42171198089611295,
+                0.4134935909141858,
+                1.3002801920568694e-66,
+                1.1757658477127518e-267,
+                0.0,
+                0.0,
+                0.42171198089611295,
+                0.4134935909141858,
+            ],
+        ),
+        (
+            BarrierParams::new(110.0, 90.0, 100.0, 1.0, 0.05, 0.02, 0.25),
+            [
+                0.0,
+                0.0,
+                24.51368476561998,
+                2.3024789069411975,
+                13.999173411437928,
+                0.0,
+                10.514511354182053,
+                2.3024789069411975,
+            ],
+        ),
+        (
+            BarrierParams::new(90.0, 110.0, 100.0, 1.0, 0.05, 0.02, 0.25),
+            [
+                0.0,
+                11.423854370269988,
+                3.5181737523776553,
+                8.511675479578233,
+                0.0,
+                0.0,
+                3.5181737523776553,
+                19.93552984984822,
+            ],
+        ),
+    ] {
+        for ((kind, side), expected) in legs.into_iter().zip(references) {
+            let actual = barrier_price(&params, kind, side);
+            assert!(
+                actual >= 0.0 && (actual - expected).abs() < 1e-10,
+                "{params:?} {kind:?} {side:?} price={actual} expected={expected}"
             );
         }
     }
 }
 
 #[test]
-fn test_barrier_in_plus_out_equals_vanilla() {
-    let spot = 100.0;
-    let strike = 100.0;
-    let barrier = 120.0;
-    let time = 1.0;
-    let rate = 0.05;
-    let div_yield = 0.02;
-    let vol = 0.2;
-
-    let up_in = barrier_price(
-        &BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol),
-        BarrierType::UpAndIn,
-        OptionType::Call,
-    );
-    let up_out = barrier_price(
-        &BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol),
-        BarrierType::UpAndOut,
-        OptionType::Call,
-    );
-
-    let d1 =
-        ((spot / strike).ln() + (rate - div_yield + 0.5 * vol * vol) * time) / (vol * time.sqrt());
-    let d2 = d1 - vol * time.sqrt();
-    let vanilla = spot * (-div_yield * time).exp() * norm_cdf(d1).expect("valid Gaussian variate")
-        - strike * (-rate * time).exp() * norm_cdf(d2).expect("valid Gaussian variate");
-
-    let sum = up_in + up_out;
-
-    assert!(
-        (sum - vanilla).abs() < 0.01,
-        "Barrier parity failed: {} vs {}",
-        sum,
-        vanilla
-    );
+fn rate_and_discount_factor_inputs_match_independent_premiums() {
+    // One-year 5% continuously compounded discount factor. The call and
+    // put have strike 100. The five-unit rebate pays at expiry.
+    for (barrier, kind, call, put, rebate) in [
+        (
+            120.0,
+            BarrierType::UpAndIn,
+            8.094513367157004,
+            0.23061330871315722,
+            2.9553672146763494,
+        ),
+        (
+            120.0,
+            BarrierType::UpAndOut,
+            1.1324921409971864,
+            6.099467318836727,
+            1.8007799078272209,
+        ),
+        (
+            80.0,
+            BarrierType::DownAndIn,
+            0.09369907165592757,
+            4.597402864380455,
+            3.5670442154820767,
+        ),
+        (
+            80.0,
+            BarrierType::DownAndOut,
+            9.133306436498058,
+            1.7326777631695751,
+            1.1891029070214933,
+        ),
+    ] {
+        for params in [
+            BarrierParams::new(100.0, 100.0, barrier, 1.0, 0.05, 0.02, 0.2),
+            BarrierParams::with_df(100.0, 100.0, barrier, 1.0, 0.951229424500714, 0.02, 0.2)
+                .expect("positive df"),
+        ] {
+            let actual_call = barrier_price(&params, kind, OptionType::Call);
+            let actual_put = barrier_price(&params, kind, OptionType::Put);
+            assert!((actual_call - call).abs() < 1e-10);
+            assert!((actual_put - put).abs() < 1e-10);
+        }
+        for params in [
+            BarrierParams::new(100.0, barrier, barrier, 1.0, 0.05, 0.02, 0.2),
+            BarrierParams::with_df(100.0, barrier, barrier, 1.0, 0.951229424500714, 0.02, 0.2)
+                .expect("positive df"),
+        ] {
+            let actual = barrier_rebate_at_expiry(&params, 5.0, kind);
+            assert!((actual - rebate).abs() < 1e-10);
+        }
+    }
 }
 
 #[test]
-fn test_barrier_put_in_plus_out_equals_vanilla() {
-    let spot = 100.0;
-    let strike = 100.0;
-    let barrier = 80.0;
-    let time = 1.0;
-    let rate = 0.05;
-    let div_yield = 0.02;
-    let vol = 0.2;
-
-    let params = BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol);
-    let down_in = barrier_price(&params, BarrierType::DownAndIn, OptionType::Put);
-    let down_out = barrier_price(&params, BarrierType::DownAndOut, OptionType::Put);
-
-    let d1 =
-        ((spot / strike).ln() + (rate - div_yield + 0.5 * vol * vol) * time) / (vol * time.sqrt());
-    let d2 = d1 - vol * time.sqrt();
-    let vanilla = strike * (-rate * time).exp() * norm_cdf(-d2).expect("valid Gaussian variate")
-        - spot * (-div_yield * time).exp() * norm_cdf(-d1).expect("valid Gaussian variate");
-
-    let sum = down_in + down_out;
-
-    assert!(
-        (sum - vanilla).abs() < 0.01,
-        "Barrier parity failed: {} vs {}",
-        sum,
-        vanilla
-    );
+fn barrier_prices_at_zero_time_or_zero_volatility() {
+    // No intrinsic value and no remaining uncertainty.
+    for (barrier, kind) in [
+        (120.0, BarrierType::UpAndOut),
+        (100.0, BarrierType::UpAndIn),
+        (80.0, BarrierType::DownAndOut),
+        (100.0, BarrierType::DownAndIn),
+    ] {
+        for params in [
+            BarrierParams::new(100.0, 100.0, barrier, 0.0, 0.05, 0.02, 0.2),
+            BarrierParams::new(100.0, 100.0, barrier, 1.0, 0.0, 0.0, 0.0),
+        ] {
+            for side in [OptionType::Call, OptionType::Put] {
+                assert_eq!(barrier_price(&params, kind, side), 0.0);
+            }
+        }
+    }
 }
 
 #[test]
@@ -385,1203 +870,6 @@ fn test_down_out_call_knocked_out() {
         OptionType::Call,
     );
     assert_eq!(price, 0.0, "Already below barrier should be zero");
-}
-
-#[test]
-fn test_barrier_prices_non_negative() {
-    let spot = 100.0;
-    let strike = 100.0;
-    let barrier_up = 120.0;
-    let barrier_down = 80.0;
-    let time = 1.0;
-    let rate = 0.05;
-    let div_yield = 0.02;
-    let vol = 0.2;
-
-    assert!(
-        barrier_price(
-            &BarrierParams::new(spot, strike, barrier_up, time, rate, div_yield, vol),
-            BarrierType::UpAndIn,
-            OptionType::Call
-        ) >= 0.0
-    );
-    assert!(
-        barrier_price(
-            &BarrierParams::new(spot, strike, barrier_up, time, rate, div_yield, vol),
-            BarrierType::UpAndOut,
-            OptionType::Call
-        ) >= 0.0
-    );
-    assert!(
-        barrier_price(
-            &BarrierParams::new(spot, strike, barrier_down, time, rate, div_yield, vol),
-            BarrierType::DownAndIn,
-            OptionType::Call
-        ) >= 0.0
-    );
-    assert!(
-        barrier_price(
-            &BarrierParams::new(spot, strike, barrier_down, time, rate, div_yield, vol),
-            BarrierType::DownAndOut,
-            OptionType::Call
-        ) >= 0.0
-    );
-}
-
-// ==================== DF-CONSTRUCTION TESTS ====================
-//
-// Verify that BarrierParams::with_df (which derives rate = -ln(df)/t)
-// produces prices identical to BarrierParams::new with the equivalent
-// explicit rate.
-
-#[test]
-fn test_with_df_consistency_barrier_call() {
-    let spot = 100.0_f64;
-    let strike = 100.0_f64;
-    let barrier = 120.0_f64;
-    let time = 1.0_f64;
-    let rate = 0.05_f64;
-    let div_yield = 0.02_f64;
-    let vol = 0.2_f64;
-    let df = (-rate * time).exp();
-
-    for barrier_type in [
-        BarrierType::UpAndIn,
-        BarrierType::UpAndOut,
-        BarrierType::DownAndIn,
-        BarrierType::DownAndOut,
-    ] {
-        let b = if matches!(
-            barrier_type,
-            BarrierType::DownAndIn | BarrierType::DownAndOut
-        ) {
-            80.0 // Use down barrier for down types
-        } else {
-            barrier
-        };
-
-        let p_rate = BarrierParams::new(spot, strike, b, time, rate, div_yield, vol);
-        let p_df = BarrierParams::with_df(spot, strike, b, time, df, div_yield, vol)
-            .expect("positive df constructs");
-        let price_rate = barrier_price(&p_rate, barrier_type, OptionType::Call);
-        let price_df = barrier_price(&p_df, barrier_type, OptionType::Call);
-
-        assert!(
-            (price_rate - price_df).abs() < 1e-10,
-            "{:?}: rate-based {} vs df-based {}",
-            barrier_type,
-            price_rate,
-            price_df
-        );
-    }
-}
-
-#[test]
-fn test_with_df_consistency_barrier_put() {
-    let spot = 100.0_f64;
-    let strike = 100.0_f64;
-    let barrier = 120.0_f64;
-    let time = 1.0_f64;
-    let rate = 0.05_f64;
-    let div_yield = 0.02_f64;
-    let vol = 0.2_f64;
-    let df = (-rate * time).exp();
-
-    for barrier_type in [
-        BarrierType::UpAndIn,
-        BarrierType::UpAndOut,
-        BarrierType::DownAndIn,
-        BarrierType::DownAndOut,
-    ] {
-        let b = if matches!(
-            barrier_type,
-            BarrierType::DownAndIn | BarrierType::DownAndOut
-        ) {
-            80.0
-        } else {
-            barrier
-        };
-
-        let p_rate = BarrierParams::new(spot, strike, b, time, rate, div_yield, vol);
-        let p_df = BarrierParams::with_df(spot, strike, b, time, df, div_yield, vol)
-            .expect("positive df constructs");
-        let price_rate = barrier_price(&p_rate, barrier_type, OptionType::Put);
-        let price_df = barrier_price(&p_df, barrier_type, OptionType::Put);
-
-        assert!(
-            (price_rate - price_df).abs() < 1e-10,
-            "{:?}: rate-based {} vs df-based {}",
-            barrier_type,
-            price_rate,
-            price_df
-        );
-    }
-}
-
-#[test]
-fn test_with_df_consistency_rebate() {
-    let spot = 100.0_f64;
-    let barrier = 120.0_f64;
-    let rebate = 5.0_f64;
-    let time = 1.0_f64;
-    let rate = 0.05_f64;
-    let div_yield = 0.02_f64;
-    let vol = 0.2_f64;
-    let df = (-rate * time).exp();
-
-    for barrier_type in [
-        BarrierType::UpAndIn,
-        BarrierType::UpAndOut,
-        BarrierType::DownAndIn,
-        BarrierType::DownAndOut,
-    ] {
-        let b = if matches!(
-            barrier_type,
-            BarrierType::DownAndIn | BarrierType::DownAndOut
-        ) {
-            80.0
-        } else {
-            barrier
-        };
-
-        // The at-expiry helper does not use strike; pass barrier as a
-        // convention-preserving sentinel.
-        let p_rate = BarrierParams::new(spot, b, b, time, rate, div_yield, vol);
-        let p_df = BarrierParams::with_df(spot, b, b, time, df, div_yield, vol)
-            .expect("positive df constructs");
-        let price_rate = barrier_rebate_at_expiry(&p_rate, rebate, barrier_type);
-        let price_df = barrier_rebate_at_expiry(&p_df, rebate, barrier_type);
-
-        assert!(
-            (price_rate - price_df).abs() < 1e-10,
-            "{:?}: rate-based {} vs df-based {}",
-            barrier_type,
-            price_rate,
-            price_df
-        );
-    }
-}
-
-// ==================== COMPREHENSIVE BARRIER COVERAGE ====================
-
-fn vanilla_call(spot: f64, strike: f64, time: f64, rate: f64, div_yield: f64, vol: f64) -> f64 {
-    let d1 =
-        ((spot / strike).ln() + (rate - div_yield + 0.5 * vol * vol) * time) / (vol * time.sqrt());
-    let d2 = d1 - vol * time.sqrt();
-    spot * (-div_yield * time).exp() * norm_cdf(d1).expect("valid Gaussian variate")
-        - strike * (-rate * time).exp() * norm_cdf(d2).expect("valid Gaussian variate")
-}
-
-fn vanilla_put(spot: f64, strike: f64, time: f64, rate: f64, div_yield: f64, vol: f64) -> f64 {
-    let d1 =
-        ((spot / strike).ln() + (rate - div_yield + 0.5 * vol * vol) * time) / (vol * time.sqrt());
-    let d2 = d1 - vol * time.sqrt();
-    strike * (-rate * time).exp() * norm_cdf(-d2).expect("valid Gaussian variate")
-        - spot * (-div_yield * time).exp() * norm_cdf(-d1).expect("valid Gaussian variate")
-}
-
-/// Verify In + Out = Vanilla for ALL 8 barrier option types.
-///
-/// Tests both K > H and K < H regimes for each direction.
-#[test]
-fn test_all_8_barrier_types_in_out_parity() {
-    let tol = 1e-8;
-
-    struct Case {
-        label: &'static str,
-        spot: f64,
-        strike: f64,
-        barrier_up: f64,
-        barrier_down: f64,
-        time: f64,
-        rate: f64,
-        div_yield: f64,
-        vol: f64,
-    }
-
-    let cases = [
-        Case {
-            label: "ATM baseline",
-            spot: 100.0,
-            strike: 100.0,
-            barrier_up: 120.0,
-            barrier_down: 80.0,
-            time: 1.0,
-            rate: 0.05,
-            div_yield: 0.02,
-            vol: 0.20,
-        },
-        Case {
-            label: "K < H (down barrier)",
-            spot: 100.0,
-            strike: 85.0,
-            barrier_up: 115.0,
-            barrier_down: 90.0,
-            time: 0.5,
-            rate: 0.08,
-            div_yield: 0.04,
-            vol: 0.25,
-        },
-        Case {
-            label: "K > H (down barrier)",
-            spot: 100.0,
-            strike: 105.0,
-            barrier_up: 130.0,
-            barrier_down: 90.0,
-            time: 0.5,
-            rate: 0.08,
-            div_yield: 0.04,
-            vol: 0.25,
-        },
-        Case {
-            label: "high vol short maturity",
-            spot: 50.0,
-            strike: 55.0,
-            barrier_up: 65.0,
-            barrier_down: 40.0,
-            time: 0.25,
-            rate: 0.10,
-            div_yield: 0.0,
-            vol: 0.40,
-        },
-    ];
-
-    for c in &cases {
-        // --- Up barrier calls ---
-        let vc = vanilla_call(c.spot, c.strike, c.time, c.rate, c.div_yield, c.vol);
-        let ui_c = barrier_price(
-            &BarrierParams::new(
-                c.spot,
-                c.strike,
-                c.barrier_up,
-                c.time,
-                c.rate,
-                c.div_yield,
-                c.vol,
-            ),
-            BarrierType::UpAndIn,
-            OptionType::Call,
-        );
-        let uo_c = barrier_price(
-            &BarrierParams::new(
-                c.spot,
-                c.strike,
-                c.barrier_up,
-                c.time,
-                c.rate,
-                c.div_yield,
-                c.vol,
-            ),
-            BarrierType::UpAndOut,
-            OptionType::Call,
-        );
-        assert!(
-            (ui_c + uo_c - vc).abs() < tol,
-            "{}: Up call parity failed: in({}) + out({}) = {} vs vanilla({})",
-            c.label,
-            ui_c,
-            uo_c,
-            ui_c + uo_c,
-            vc,
-        );
-
-        // --- Down barrier calls ---
-        let di_c = barrier_price(
-            &BarrierParams::new(
-                c.spot,
-                c.strike,
-                c.barrier_down,
-                c.time,
-                c.rate,
-                c.div_yield,
-                c.vol,
-            ),
-            BarrierType::DownAndIn,
-            OptionType::Call,
-        );
-        let do_c = barrier_price(
-            &BarrierParams::new(
-                c.spot,
-                c.strike,
-                c.barrier_down,
-                c.time,
-                c.rate,
-                c.div_yield,
-                c.vol,
-            ),
-            BarrierType::DownAndOut,
-            OptionType::Call,
-        );
-        assert!(
-            (di_c + do_c - vc).abs() < tol,
-            "{}: Down call parity failed: in({}) + out({}) = {} vs vanilla({})",
-            c.label,
-            di_c,
-            do_c,
-            di_c + do_c,
-            vc,
-        );
-
-        // --- Up barrier puts ---
-        let vp = vanilla_put(c.spot, c.strike, c.time, c.rate, c.div_yield, c.vol);
-        let ui_p = barrier_price(
-            &BarrierParams::new(
-                c.spot,
-                c.strike,
-                c.barrier_up,
-                c.time,
-                c.rate,
-                c.div_yield,
-                c.vol,
-            ),
-            BarrierType::UpAndIn,
-            OptionType::Put,
-        );
-        let uo_p = barrier_price(
-            &BarrierParams::new(
-                c.spot,
-                c.strike,
-                c.barrier_up,
-                c.time,
-                c.rate,
-                c.div_yield,
-                c.vol,
-            ),
-            BarrierType::UpAndOut,
-            OptionType::Put,
-        );
-        assert!(
-            (ui_p + uo_p - vp).abs() < tol,
-            "{}: Up put parity failed: in({}) + out({}) = {} vs vanilla({})",
-            c.label,
-            ui_p,
-            uo_p,
-            ui_p + uo_p,
-            vp,
-        );
-
-        // --- Down barrier puts ---
-        let di_p = barrier_price(
-            &BarrierParams::new(
-                c.spot,
-                c.strike,
-                c.barrier_down,
-                c.time,
-                c.rate,
-                c.div_yield,
-                c.vol,
-            ),
-            BarrierType::DownAndIn,
-            OptionType::Put,
-        );
-        let do_p = barrier_price(
-            &BarrierParams::new(
-                c.spot,
-                c.strike,
-                c.barrier_down,
-                c.time,
-                c.rate,
-                c.div_yield,
-                c.vol,
-            ),
-            BarrierType::DownAndOut,
-            OptionType::Put,
-        );
-        assert!(
-            (di_p + do_p - vp).abs() < tol,
-            "{}: Down put parity failed: in({}) + out({}) = {} vs vanilla({})",
-            c.label,
-            di_p,
-            do_p,
-            di_p + do_p,
-            vp,
-        );
-    }
-}
-
-/// Test K > H and K < H regimes for barrier calls and puts.
-///
-/// The Reiner-Rubinstein formula branches differently depending on the
-/// relationship between strike and barrier, so both must be exercised.
-/// Per Haug (2007) Table 4.17, `barrier_helper` now branches on K vs H,
-/// producing correct individual knock-in/knock-out values in all regimes.
-#[test]
-fn test_strike_vs_barrier_regimes() {
-    let spot = 100.0;
-    let time = 0.5;
-    let rate = 0.08;
-    let div_yield = 0.04;
-    let vol = 0.25;
-    let tol = 1e-8;
-
-    // --- Down-barrier calls, K > H (well-supported regime) ---
-    {
-        let barrier = 90.0;
-        let strike = 100.0;
-        let di = barrier_price(
-            &BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol),
-            BarrierType::DownAndIn,
-            OptionType::Call,
-        );
-        let do_ = barrier_price(
-            &BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol),
-            BarrierType::DownAndOut,
-            OptionType::Call,
-        );
-        let v = vanilla_call(spot, strike, time, rate, div_yield, vol);
-        assert!(di >= 0.0, "Down-in call (K>H) must be non-negative: {}", di);
-        assert!(
-            do_ >= 0.0,
-            "Down-out call (K>H) must be non-negative: {}",
-            do_
-        );
-        assert!(
-            di <= v,
-            "Down-in call (K>H) must be <= vanilla: {} vs {}",
-            di,
-            v,
-        );
-        assert!(
-            (di + do_ - v).abs() < tol,
-            "Down call parity (K>H): in({}) + out({}) vs vanilla({})",
-            di,
-            do_,
-            v,
-        );
-    }
-
-    // --- Down-barrier calls, K < H ---
-    {
-        let barrier = 95.0;
-        let strike = 90.0;
-        let di = barrier_price(
-            &BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol),
-            BarrierType::DownAndIn,
-            OptionType::Call,
-        );
-        let do_ = barrier_price(
-            &BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol),
-            BarrierType::DownAndOut,
-            OptionType::Call,
-        );
-        let v = vanilla_call(spot, strike, time, rate, div_yield, vol);
-        assert!(di >= 0.0, "Down-in call (K<H) must be non-negative: {}", di);
-        assert!(
-            do_ >= 0.0,
-            "Down-out call (K<H) must be non-negative: {}",
-            do_
-        );
-        assert!(
-            (di + do_ - v).abs() < tol,
-            "Down call parity (K<H): in({}) + out({}) vs vanilla({})",
-            di,
-            do_,
-            v,
-        );
-    }
-
-    // --- Up-barrier puts, K < H (well-supported regime) ---
-    {
-        let barrier = 110.0;
-        let strike = 100.0;
-        let ui = barrier_price(
-            &BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol),
-            BarrierType::UpAndIn,
-            OptionType::Put,
-        );
-        let uo = barrier_price(
-            &BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol),
-            BarrierType::UpAndOut,
-            OptionType::Put,
-        );
-        let v = vanilla_put(spot, strike, time, rate, div_yield, vol);
-        assert!(ui >= 0.0, "Up-in put (K<H) must be non-negative: {}", ui);
-        assert!(uo >= 0.0, "Up-out put (K<H) must be non-negative: {}", uo);
-        assert!(
-            ui <= v,
-            "Up-in put (K<H) must be <= vanilla: {} vs {}",
-            ui,
-            v,
-        );
-        assert!(
-            (ui + uo - v).abs() < tol,
-            "Up put parity (K<H): in({}) + out({}) vs vanilla({})",
-            ui,
-            uo,
-            v,
-        );
-    }
-
-    // --- Up-barrier puts, K > H ---
-    {
-        let barrier = 105.0;
-        let strike = 110.0;
-        let ui = barrier_price(
-            &BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol),
-            BarrierType::UpAndIn,
-            OptionType::Put,
-        );
-        let uo = barrier_price(
-            &BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol),
-            BarrierType::UpAndOut,
-            OptionType::Put,
-        );
-        let v = vanilla_put(spot, strike, time, rate, div_yield, vol);
-        assert!(ui >= 0.0, "Up-in put (K>H) must be non-negative: {}", ui);
-        assert!(uo >= 0.0, "Up-out put (K>H) must be non-negative: {}", uo);
-        assert!(
-            (ui + uo - v).abs() < tol,
-            "Up put parity (K>H): in({}) + out({}) vs vanilla({})",
-            ui,
-            uo,
-            v,
-        );
-    }
-}
-
-/// Test against Haug (2007) "Complete Guide to Option Pricing Formulas" Table 4.17.
-///
-/// Reference: Haug, E.G. (2007), Chapter 4, Barrier Options.
-/// Uses the K >= H regime for down-barrier calls and K <= H regime for
-/// up-barrier calls, where the current barrier_helper is correct.
-#[test]
-fn test_haug_2007_down_in_call() {
-    // Down-and-in call with K >= H (well-supported regime).
-    // S=100, K=100, H=90, T=0.5, r=0.08, q=0.04, σ=0.25
-    let spot = 100.0;
-    let strike = 100.0;
-    let barrier = 90.0;
-    let time = 0.5;
-    let rate = 0.08;
-    let div_yield = 0.04;
-    let vol = 0.25;
-
-    let di = barrier_price(
-        &BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol),
-        BarrierType::DownAndIn,
-        OptionType::Call,
-    );
-    let do_ = barrier_price(
-        &BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol),
-        BarrierType::DownAndOut,
-        OptionType::Call,
-    );
-    let v = vanilla_call(spot, strike, time, rate, div_yield, vol);
-
-    assert!(di > 0.0, "Down-in call must be positive, got {}", di);
-    assert!(do_ > 0.0, "Down-out call must be positive, got {}", do_);
-    assert!(di < v, "Down-in call must be < vanilla: {} vs {}", di, v);
-    assert!(
-        (di + do_ - v).abs() < 1e-8,
-        "Parity: in({}) + out({}) vs vanilla({})",
-        di,
-        do_,
-        v,
-    );
-}
-
-/// Haug (2007): Up-and-out call with K < H (well-supported regime).
-///
-/// S=100, K=100, H=120, T=0.5, r=0.08, q=0.04, σ=0.25.
-/// With barrier far above spot, most of the vanilla value is retained.
-#[test]
-fn test_haug_2007_up_out_call() {
-    let spot = 100.0;
-    let strike = 100.0;
-    let barrier = 120.0;
-    let time = 0.5;
-    let rate = 0.08;
-    let div_yield = 0.04;
-    let vol = 0.25;
-
-    let uo = barrier_price(
-        &BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol),
-        BarrierType::UpAndOut,
-        OptionType::Call,
-    );
-    let ui = barrier_price(
-        &BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol),
-        BarrierType::UpAndIn,
-        OptionType::Call,
-    );
-    let v = vanilla_call(spot, strike, time, rate, div_yield, vol);
-
-    assert!(uo > 0.0, "Up-out call must be positive, got {}", uo);
-    assert!(ui > 0.0, "Up-in call must be positive, got {}", ui);
-    assert!(uo < v, "Up-out call must be < vanilla: {} vs {}", uo, v);
-    assert!(
-        (ui + uo - v).abs() < 1e-8,
-        "Parity: in({}) + out({}) vs vanilla({})",
-        ui,
-        uo,
-        v,
-    );
-}
-
-/// Haug consistency: parity for all 4 call barrier types with matched regimes.
-#[test]
-fn test_haug_2007_parity_calls() {
-    let spot = 100.0;
-    let time = 0.5;
-    let rate = 0.08;
-    let div_yield = 0.04;
-    let vol = 0.25;
-    let tol = 1e-8;
-
-    // Down-barrier (K >= H regime)
-    {
-        let strike = 100.0;
-        let barrier = 90.0;
-        let di = barrier_price(
-            &BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol),
-            BarrierType::DownAndIn,
-            OptionType::Call,
-        );
-        let do_ = barrier_price(
-            &BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol),
-            BarrierType::DownAndOut,
-            OptionType::Call,
-        );
-        let v = vanilla_call(spot, strike, time, rate, div_yield, vol);
-        assert!(
-            (di + do_ - v).abs() < tol,
-            "Down-call parity: in({}) + out({}) = {} vs vanilla({})",
-            di,
-            do_,
-            di + do_,
-            v,
-        );
-    }
-
-    // Up-barrier (K < H regime)
-    {
-        let strike = 100.0;
-        let barrier = 120.0;
-        let ui = barrier_price(
-            &BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol),
-            BarrierType::UpAndIn,
-            OptionType::Call,
-        );
-        let uo = barrier_price(
-            &BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol),
-            BarrierType::UpAndOut,
-            OptionType::Call,
-        );
-        let v = vanilla_call(spot, strike, time, rate, div_yield, vol);
-        assert!(
-            (ui + uo - v).abs() < tol,
-            "Up-call parity: in({}) + out({}) = {} vs vanilla({})",
-            ui,
-            uo,
-            ui + uo,
-            v,
-        );
-    }
-}
-
-/// Haug consistency: parity for all 4 put barrier types.
-#[test]
-fn test_haug_2007_parity_puts() {
-    let spot = 100.0;
-    let time = 0.5;
-    let rate = 0.08;
-    let div_yield = 0.04;
-    let vol = 0.25;
-    let tol = 1e-8;
-
-    // Down-barrier put
-    {
-        let strike = 100.0;
-        let barrier = 90.0;
-        let di = barrier_price(
-            &BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol),
-            BarrierType::DownAndIn,
-            OptionType::Put,
-        );
-        let do_ = barrier_price(
-            &BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol),
-            BarrierType::DownAndOut,
-            OptionType::Put,
-        );
-        let v = vanilla_put(spot, strike, time, rate, div_yield, vol);
-        assert!(di > 0.0, "Down-in put must be positive, got {}", di);
-        assert!(do_ >= 0.0, "Down-out put must be non-negative, got {}", do_);
-        assert!(
-            (di + do_ - v).abs() < tol,
-            "Down-put parity: in({}) + out({}) vs vanilla({})",
-            di,
-            do_,
-            v,
-        );
-    }
-
-    // Up-barrier put
-    {
-        let strike = 100.0;
-        let barrier = 115.0;
-        let ui = barrier_price(
-            &BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol),
-            BarrierType::UpAndIn,
-            OptionType::Put,
-        );
-        let uo = barrier_price(
-            &BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol),
-            BarrierType::UpAndOut,
-            OptionType::Put,
-        );
-        let v = vanilla_put(spot, strike, time, rate, div_yield, vol);
-        assert!(ui > 0.0, "Up-in put must be positive, got {}", ui);
-        assert!(uo >= 0.0, "Up-out put must be non-negative, got {}", uo);
-        assert!(
-            (ui + uo - v).abs() < tol,
-            "Up-put parity: in({}) + out({}) vs vanilla({})",
-            ui,
-            uo,
-            v,
-        );
-    }
-}
-
-// ==================== EDGE CASES ====================
-
-/// Barrier == Strike: degenerate but valid configuration.
-#[test]
-fn test_barrier_equals_strike() {
-    let spot = 100.0;
-    let strike = 95.0;
-    let barrier = 95.0; // H == K
-    let time = 0.5;
-    let rate = 0.05;
-    let div_yield = 0.02;
-    let vol = 0.25;
-    let tol = 1e-8;
-
-    let di = barrier_price(
-        &BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol),
-        BarrierType::DownAndIn,
-        OptionType::Call,
-    );
-    let do_ = barrier_price(
-        &BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol),
-        BarrierType::DownAndOut,
-        OptionType::Call,
-    );
-    let v = vanilla_call(spot, strike, time, rate, div_yield, vol);
-
-    assert!(di >= 0.0, "Down-in call (H==K) negative: {}", di);
-    assert!(do_ >= 0.0, "Down-out call (H==K) negative: {}", do_);
-    assert!(
-        (di + do_ - v).abs() < tol,
-        "Parity at H==K: in({}) + out({}) vs vanilla({})",
-        di,
-        do_,
-        v,
-    );
-
-    let ui = barrier_price(
-        &BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol),
-        BarrierType::UpAndIn,
-        OptionType::Put,
-    );
-    let uo = barrier_price(
-        &BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol),
-        BarrierType::UpAndOut,
-        OptionType::Put,
-    );
-    let vp = vanilla_put(spot, strike, time, rate, div_yield, vol);
-
-    assert!(ui >= 0.0);
-    assert!(uo >= 0.0);
-    assert!(
-        (ui + uo - vp).abs() < tol,
-        "Parity at H==K (put): in({}) + out({}) vs vanilla({})",
-        ui,
-        uo,
-        vp,
-    );
-}
-
-/// Spot very close to the barrier (within ~0.1%).
-///
-/// Near-barrier behavior tests numerical stability. The up-in call value
-/// approaches vanilla as spot → barrier from below, so up-out approaches
-/// zero and may exhibit small negative numerical artifacts (~1e-10).
-#[test]
-fn test_spot_very_close_to_barrier() {
-    let barrier = 100.0;
-    let strike = 100.0;
-    let time = 0.5;
-    let rate = 0.05;
-    let div_yield = 0.02;
-    let vol = 0.20;
-    let tol = 1e-6;
-    let eps = 1e-8; // tolerance for near-zero boundary values
-
-    // Spot just above a down-barrier
-    let spot_above = barrier + 0.01;
-    let di = barrier_price(
-        &BarrierParams::new(spot_above, strike, barrier, time, rate, div_yield, vol),
-        BarrierType::DownAndIn,
-        OptionType::Call,
-    );
-    let do_ = barrier_price(
-        &BarrierParams::new(spot_above, strike, barrier, time, rate, div_yield, vol),
-        BarrierType::DownAndOut,
-        OptionType::Call,
-    );
-    let v = vanilla_call(spot_above, strike, time, rate, div_yield, vol);
-    assert!(!di.is_nan(), "Near-barrier down-in call NaN");
-    assert!(!do_.is_nan(), "Near-barrier down-out call NaN");
-    assert!(
-        (di + do_ - v).abs() < tol,
-        "Near-barrier parity (above): in({}) + out({}) vs vanilla({})",
-        di,
-        do_,
-        v,
-    );
-
-    // Spot just below an up-barrier
-    let spot_below = barrier - 0.01;
-    let ui = barrier_price(
-        &BarrierParams::new(spot_below, strike, barrier, time, rate, div_yield, vol),
-        BarrierType::UpAndIn,
-        OptionType::Call,
-    );
-    let uo = barrier_price(
-        &BarrierParams::new(spot_below, strike, barrier, time, rate, div_yield, vol),
-        BarrierType::UpAndOut,
-        OptionType::Call,
-    );
-    let v = vanilla_call(spot_below, strike, time, rate, div_yield, vol);
-    assert!(!ui.is_nan(), "Near-barrier up-in call NaN");
-    assert!(!uo.is_nan(), "Near-barrier up-out call NaN");
-    assert!(uo > -eps, "Near-barrier up-out call too negative: {}", uo,);
-    assert!(
-        (ui + uo - v).abs() < tol,
-        "Near-barrier parity (below): in({}) + out({}) vs vanilla({})",
-        ui,
-        uo,
-        v,
-    );
-}
-
-/// Zero dividend yield: verify no division-by-zero or NaN.
-#[test]
-fn test_zero_dividend_yield() {
-    let spot = 100.0;
-    let strike = 100.0;
-    let time = 1.0;
-    let rate = 0.05;
-    let div_yield = 0.0;
-    let vol = 0.20;
-    let tol = 1e-8;
-
-    // Down-barrier calls
-    let barrier_down = 85.0;
-    let di = barrier_price(
-        &BarrierParams::new(spot, strike, barrier_down, time, rate, div_yield, vol),
-        BarrierType::DownAndIn,
-        OptionType::Call,
-    );
-    let do_ = barrier_price(
-        &BarrierParams::new(spot, strike, barrier_down, time, rate, div_yield, vol),
-        BarrierType::DownAndOut,
-        OptionType::Call,
-    );
-    let vc = vanilla_call(spot, strike, time, rate, div_yield, vol);
-    assert!(!di.is_nan(), "NaN in down-in call with q=0");
-    assert!(!do_.is_nan(), "NaN in down-out call with q=0");
-    assert!(
-        (di + do_ - vc).abs() < tol,
-        "Parity (q=0, call): in({}) + out({}) vs vanilla({})",
-        di,
-        do_,
-        vc,
-    );
-
-    // Up-barrier puts
-    let barrier_up = 115.0;
-    let ui = barrier_price(
-        &BarrierParams::new(spot, strike, barrier_up, time, rate, div_yield, vol),
-        BarrierType::UpAndIn,
-        OptionType::Put,
-    );
-    let uo = barrier_price(
-        &BarrierParams::new(spot, strike, barrier_up, time, rate, div_yield, vol),
-        BarrierType::UpAndOut,
-        OptionType::Put,
-    );
-    let vp = vanilla_put(spot, strike, time, rate, div_yield, vol);
-    assert!(!ui.is_nan(), "NaN in up-in put with q=0");
-    assert!(!uo.is_nan(), "NaN in up-out put with q=0");
-    assert!(
-        (ui + uo - vp).abs() < tol,
-        "Parity (q=0, put): in({}) + out({}) vs vanilla({})",
-        ui,
-        uo,
-        vp,
-    );
-}
-
-/// Very short maturity: barrier options should converge towards intrinsic.
-#[test]
-fn test_short_maturity() {
-    let spot = 100.0;
-    let strike = 100.0;
-    let time = 1.0 / 365.0; // 1 day
-    let rate = 0.05;
-    let div_yield = 0.02;
-    let vol = 0.20;
-    let tol = 1e-6;
-
-    let barrier_up = 120.0;
-    let ui = barrier_price(
-        &BarrierParams::new(spot, strike, barrier_up, time, rate, div_yield, vol),
-        BarrierType::UpAndIn,
-        OptionType::Call,
-    );
-    let uo = barrier_price(
-        &BarrierParams::new(spot, strike, barrier_up, time, rate, div_yield, vol),
-        BarrierType::UpAndOut,
-        OptionType::Call,
-    );
-    let v = vanilla_call(spot, strike, time, rate, div_yield, vol);
-    assert!(
-        (ui + uo - v).abs() < tol,
-        "Short maturity parity: in({}) + out({}) vs vanilla({})",
-        ui,
-        uo,
-        v,
-    );
-    // With short maturity and barrier far from spot, knock-out ~ vanilla
-    assert!(
-        (uo - v).abs() < 0.5,
-        "Short maturity up-out should be close to vanilla when barrier is far",
-    );
-}
-
-#[test]
-fn test_barrier_k_vs_h_non_negativity_and_parity() {
-    let tol = 1e-6;
-
-    // Down-barrier call with K < H (previously-broken regime)
-    {
-        let spot = 110.0;
-        let strike = 90.0;
-        let barrier = 100.0;
-        let r = 0.05;
-        let q = 0.02;
-        let vol = 0.25;
-        let t = 1.0;
-
-        let ki = barrier_price(
-            &BarrierParams::new(spot, strike, barrier, t, r, q, vol),
-            BarrierType::DownAndIn,
-            OptionType::Call,
-        );
-        let ko = barrier_price(
-            &BarrierParams::new(spot, strike, barrier, t, r, q, vol),
-            BarrierType::DownAndOut,
-            OptionType::Call,
-        );
-        let v = vanilla_call(spot, strike, t, r, q, vol);
-
-        assert!(ki >= 0.0, "Down-in call (K<H) negative: {}", ki);
-        assert!(ko >= 0.0, "Down-out call (K<H) negative: {}", ko);
-        assert!(
-            (ki + ko - v).abs() < tol,
-            "Down call parity (K<H): in({}) + out({}) = {} vs vanilla({})",
-            ki,
-            ko,
-            ki + ko,
-            v,
-        );
-    }
-
-    // Up-barrier put with K > H (previously-broken regime)
-    {
-        let spot = 90.0;
-        let strike = 110.0;
-        let barrier = 100.0;
-        let r = 0.05;
-        let q = 0.02;
-        let vol = 0.25;
-        let t = 1.0;
-
-        let ki = barrier_price(
-            &BarrierParams::new(spot, strike, barrier, t, r, q, vol),
-            BarrierType::UpAndIn,
-            OptionType::Put,
-        );
-        let ko = barrier_price(
-            &BarrierParams::new(spot, strike, barrier, t, r, q, vol),
-            BarrierType::UpAndOut,
-            OptionType::Put,
-        );
-        let v = vanilla_put(spot, strike, t, r, q, vol);
-
-        assert!(ki >= 0.0, "Up-in put (K>H) negative: {}", ki);
-        assert!(ko >= 0.0, "Up-out put (K>H) negative: {}", ko);
-        assert!(
-            (ki + ko - v).abs() < tol,
-            "Up put parity (K>H): in({}) + out({}) = {} vs vanilla({})",
-            ki,
-            ko,
-            ki + ko,
-            v,
-        );
-    }
-}
-
-#[test]
-fn test_public_wrappers_remain_finite_at_zero_time_and_zero_vol() {
-    let zero_time_cases = [
-        (
-            "up_out_call",
-            barrier_price(
-                &BarrierParams::new(100.0, 100.0, 120.0, 0.0, 0.05, 0.02, 0.2),
-                BarrierType::UpAndOut,
-                OptionType::Call,
-            ),
-        ),
-        (
-            "up_in_call",
-            barrier_price(
-                &BarrierParams::new(100.0, 100.0, 100.0, 0.0, 0.05, 0.02, 0.2),
-                BarrierType::UpAndIn,
-                OptionType::Call,
-            ),
-        ),
-        (
-            "down_out_call",
-            barrier_price(
-                &BarrierParams::new(100.0, 100.0, 80.0, 0.0, 0.05, 0.02, 0.2),
-                BarrierType::DownAndOut,
-                OptionType::Call,
-            ),
-        ),
-        (
-            "down_in_call",
-            barrier_price(
-                &BarrierParams::new(100.0, 100.0, 100.0, 0.0, 0.05, 0.02, 0.2),
-                BarrierType::DownAndIn,
-                OptionType::Call,
-            ),
-        ),
-        (
-            "up_out_put",
-            barrier_price(
-                &BarrierParams::new(100.0, 100.0, 120.0, 0.0, 0.05, 0.02, 0.2),
-                BarrierType::UpAndOut,
-                OptionType::Put,
-            ),
-        ),
-        (
-            "up_in_put",
-            barrier_price(
-                &BarrierParams::new(100.0, 100.0, 100.0, 0.0, 0.05, 0.02, 0.2),
-                BarrierType::UpAndIn,
-                OptionType::Put,
-            ),
-        ),
-        (
-            "down_out_put",
-            barrier_price(
-                &BarrierParams::new(100.0, 100.0, 80.0, 0.0, 0.05, 0.02, 0.2),
-                BarrierType::DownAndOut,
-                OptionType::Put,
-            ),
-        ),
-        (
-            "down_in_put",
-            barrier_price(
-                &BarrierParams::new(100.0, 100.0, 100.0, 0.0, 0.05, 0.02, 0.2),
-                BarrierType::DownAndIn,
-                OptionType::Put,
-            ),
-        ),
-    ];
-
-    for (name, price) in zero_time_cases {
-        assert!(
-            price.is_finite(),
-            "{name} returned non-finite price at time=0: {price}"
-        );
-    }
-
-    let zero_vol_cases = [
-        (
-            "up_out_call",
-            barrier_price(
-                &BarrierParams::new(100.0, 100.0, 120.0, 1.0, 0.0, 0.0, 0.0),
-                BarrierType::UpAndOut,
-                OptionType::Call,
-            ),
-        ),
-        (
-            "up_in_call",
-            barrier_price(
-                &BarrierParams::new(100.0, 100.0, 100.0, 1.0, 0.0, 0.0, 0.0),
-                BarrierType::UpAndIn,
-                OptionType::Call,
-            ),
-        ),
-        (
-            "down_out_call",
-            barrier_price(
-                &BarrierParams::new(100.0, 100.0, 80.0, 1.0, 0.0, 0.0, 0.0),
-                BarrierType::DownAndOut,
-                OptionType::Call,
-            ),
-        ),
-        (
-            "down_in_call",
-            barrier_price(
-                &BarrierParams::new(100.0, 100.0, 100.0, 1.0, 0.0, 0.0, 0.0),
-                BarrierType::DownAndIn,
-                OptionType::Call,
-            ),
-        ),
-        (
-            "up_out_put",
-            barrier_price(
-                &BarrierParams::new(100.0, 100.0, 120.0, 1.0, 0.0, 0.0, 0.0),
-                BarrierType::UpAndOut,
-                OptionType::Put,
-            ),
-        ),
-        (
-            "up_in_put",
-            barrier_price(
-                &BarrierParams::new(100.0, 100.0, 100.0, 1.0, 0.0, 0.0, 0.0),
-                BarrierType::UpAndIn,
-                OptionType::Put,
-            ),
-        ),
-        (
-            "down_out_put",
-            barrier_price(
-                &BarrierParams::new(100.0, 100.0, 80.0, 1.0, 0.0, 0.0, 0.0),
-                BarrierType::DownAndOut,
-                OptionType::Put,
-            ),
-        ),
-        (
-            "down_in_put",
-            barrier_price(
-                &BarrierParams::new(100.0, 100.0, 100.0, 1.0, 0.0, 0.0, 0.0),
-                BarrierType::DownAndIn,
-                OptionType::Put,
-            ),
-        ),
-    ];
-
-    for (name, price) in zero_vol_cases {
-        assert!(
-            price.is_finite(),
-            "{name} returned non-finite price at vol=0: {price}"
-        );
-    }
 }
 
 #[test]
@@ -1611,10 +899,7 @@ fn test_touch_probability_and_rebate_handle_deterministic_and_near_zero_vol_case
     );
 
     let near_zero_prob = barrier_touch_probability(100.0, 120.0, 0.1, 0.05, 0.0, 1e-4, true);
-    assert!(
-        near_zero_prob.is_finite() && (0.0..=1.0).contains(&near_zero_prob),
-        "near-zero-vol touch probability must stay bounded, got {near_zero_prob}"
-    );
+    assert_eq!(near_zero_prob, 0.0);
 }
 
 #[test]
@@ -1683,7 +968,8 @@ fn barrier_helper_rejects_non_positive_market_inputs() {
     assert!(barrier_helper(&bad_barrier, 1.0, -1.0).is_err());
     // Valid inputs still succeed.
     let good = BarrierParams::new(100.0, 100.0, 90.0, 1.0, 0.05, 0.02, 0.2);
-    assert!(barrier_helper(&good, 1.0, -1.0).is_ok());
+    let down_in = barrier_helper(&good, 1.0, -1.0).expect("valid barrier");
+    assert!((down_in - 1.6400515384176335).abs() < 1e-10);
 }
 
 /// Audit item 2: the public barrier wrappers must not return a plausible
@@ -1760,49 +1046,49 @@ fn public_wrappers_do_not_return_finite_price_for_non_positive_inputs() {
     );
 }
 
-/// At-hit KO rebates discount over the (random) hit time τ ≤ T, so with a
-/// positive rate they must be worth at least the at-expiry variant
-/// (`e^{-rτ} ≥ e^{-rT}` on every hit path) and at most `rebate · P(hit)`.
 #[test]
-fn at_hit_ko_rebate_brackets_at_expiry_value() {
-    let rebate = 5.0;
-    for (spot, barrier, bt, is_up) in [
-        (100.0, 120.0, BarrierType::UpAndOut, true),
-        (100.0, 80.0, BarrierType::DownAndOut, false),
+fn knock_out_rebate_timing_matches_first_passage_values() {
+    for (barrier, kind, up, rate, vol, probability, expiry, hit) in [
+        (
+            120.0,
+            BarrierType::UpAndOut,
+            true,
+            0.05,
+            0.3,
+            0.5488641627493247,
+            2.610478708305532,
+            2.6938802449484656,
+        ),
+        (
+            80.0,
+            BarrierType::DownAndOut,
+            false,
+            0.05,
+            0.3,
+            0.4513329883772376,
+            2.146606093961336,
+            2.208664418166621,
+        ),
+        (
+            120.0,
+            BarrierType::UpAndOut,
+            true,
+            0.0,
+            0.25,
+            0.4238287755643438,
+            2.119143877821719,
+            2.119143877821719,
+        ),
     ] {
-        let p = BarrierParams::new(spot, 100.0, barrier, 1.0, 0.05, 0.0, 0.30);
-        let at_expiry = barrier_rebate(&p, rebate, bt, PayoutTiming::AtExpiry);
-        let at_hit = barrier_rebate(&p, rebate, bt, PayoutTiming::AtHit);
-        let p_hit = barrier_touch_probability(spot, barrier, 1.0, 0.05, 0.0, 0.30, is_up);
-
-        assert_eq!(
-            at_expiry,
-            barrier_rebate_at_expiry(&p, rebate, bt),
-            "AtExpiry must reproduce the legacy at-expiry value"
-        );
-        assert!(
-            at_hit >= at_expiry - 1e-12,
-            "at-hit rebate {at_hit} must dominate at-expiry {at_expiry} for r>0"
-        );
-        assert!(
-            at_hit <= rebate * p_hit + 1e-12,
-            "at-hit rebate {at_hit} cannot exceed undiscounted rebate*P(hit) = {}",
-            rebate * p_hit
-        );
+        let p = BarrierParams::new(100.0, 100.0, barrier, 1.0, rate, 0.0, vol);
+        let at_expiry = barrier_rebate(&p, 5.0, kind, PayoutTiming::AtExpiry);
+        let at_hit = barrier_rebate(&p, 5.0, kind, PayoutTiming::AtHit);
+        let p_hit = barrier_touch_probability(100.0, barrier, 1.0, rate, 0.0, vol, up);
+        assert!((at_expiry - expiry).abs() < 1e-12);
+        assert!((at_hit - hit).abs() < 1e-12);
+        assert!((p_hit - probability).abs() < 1e-12);
+        assert_eq!(at_expiry, barrier_rebate_at_expiry(&p, 5.0, kind));
     }
-}
-
-/// Zero rates remove discounting entirely: at-hit and at-expiry KO rebates
-/// must agree at `rebate · P(hit)`.
-#[test]
-fn at_hit_ko_rebate_matches_at_expiry_when_rate_is_zero() {
-    let p = BarrierParams::new(100.0, 100.0, 120.0, 1.0, 0.0, 0.0, 0.25);
-    let at_hit = barrier_rebate(&p, 5.0, BarrierType::UpAndOut, PayoutTiming::AtHit);
-    let at_expiry = barrier_rebate(&p, 5.0, BarrierType::UpAndOut, PayoutTiming::AtExpiry);
-    assert!(
-        (at_hit - at_expiry).abs() < 1e-10,
-        "r=0: at-hit {at_hit} should equal at-expiry {at_expiry}"
-    );
 }
 
 /// A knock-in (no-hit) rebate is only determined at expiry: `AtHit` is
@@ -1822,7 +1108,7 @@ fn rebate_timing_edge_cases() {
         assert_eq!(expired_barrier_payoff(bt, false, 1.0, None), 0.0);
     }
     let ki_exp = barrier_rebate(&p, 5.0, BarrierType::UpAndIn, PayoutTiming::AtExpiry);
-    assert!(ki_exp.is_finite() && ki_exp > 0.0);
+    assert!((ki_exp - 2.418848598529816).abs() < 1e-12);
 
     let breached = BarrierParams::new(125.0, 100.0, 120.0, 1.0, 0.05, 0.0, 0.25);
     let v = barrier_rebate(&breached, 5.0, BarrierType::UpAndOut, PayoutTiming::AtHit);

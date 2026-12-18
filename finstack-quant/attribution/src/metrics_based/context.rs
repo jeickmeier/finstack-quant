@@ -114,10 +114,7 @@ impl<'a> MetricsContext<'a> {
             .iter()
             .map(|id| (id, RateCurveFamily::Discount))
             .chain(
-                market_deps
-                    .curves
-                    .forward_curves
-                    .iter()
+                crate::pnl_support::rate_forwards(&market_deps, market_t0)
                     .map(|id| (id, RateCurveFamily::Forward)),
             )
         {

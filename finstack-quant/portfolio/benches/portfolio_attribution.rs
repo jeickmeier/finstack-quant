@@ -28,6 +28,63 @@ use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_portfolio::attribution::attribute_portfolio_pnl;
 use std::hint::black_box;
 
+// Independent deposit worksheet. 4% ACT/360 on USD 1mm and EUR 2mm,
+// 730 days, ACT/365F opening D(2) .915/.9325. Closing D(2) .914/.9315,
+// rolled one day with linear DF interpolation. EUR/USD 1.10 to 1.11.
+// Half-cent tolerances apply to each reported cash amount.
+fn check_attribution(
+    portfolio: &finstack_quant_portfolio::Portfolio,
+    n: usize,
+    method: AttributionMethod,
+) {
+    let market = create_market_context();
+    let closing = create_t1_market_context();
+    let config = FinstackConfig::default();
+    let run = |book| {
+        attribute_portfolio_pnl(
+            book,
+            &market,
+            &closing,
+            base_date(),
+            t1_date(),
+            &config,
+            method.clone(),
+        )
+        .expect("attribution preflight")
+    };
+    let full = run(portfolio);
+    let expected = match n {
+        40 => 34,
+        120 => 110,
+        250 => 234,
+        _ => unreachable!(),
+    };
+    assert_eq!(full.by_position.len(), expected);
+    assert!(!full.result_invalid);
+    let usd = &full.by_position["POS_0"];
+    assert!(
+        (usd.total_pnl.amount() + 970.102592955).abs() < 0.005,
+        "{:?}",
+        usd.total_pnl
+    );
+    assert!((full.by_position["POS_1"].total_pnl.amount() + 1_991.146_295_226).abs() < 0.005);
+    if matches!(
+        method,
+        AttributionMethod::Parallel | AttributionMethod::Waterfall(_)
+    ) {
+        assert!(
+            (usd.carry.amount() - 108.419187491).abs() < 0.005,
+            "{:?}",
+            usd.carry
+        );
+    }
+    let mut pair = portfolio.clone();
+    pair.set_positions(portfolio.positions()[..2].to_vec())
+        .expect("deposit pair");
+    let deposits = run(&pair);
+    assert!((deposits.fx_translation_pnl.amount() - 20_162.722_222_222).abs() < 0.005);
+    assert!((deposits.total_pnl.amount() - 16_982.447_241_567).abs() < 0.005);
+}
 // Parallel attribution
 //
 // Each position is independently repriced under T0 and T1 markets.  Cost is
@@ -43,7 +100,7 @@ fn bench_attribution_parallel(c: &mut Criterion) {
 
     for num_positions in [40usize, 120, 250] {
         let portfolio = create_attribution_portfolio(num_positions);
-
+        check_attribution(&portfolio, num_positions, AttributionMethod::Parallel);
         group.bench_with_input(
             BenchmarkId::from_parameter(format!("{}pos", num_positions)),
             &num_positions,
@@ -81,7 +138,7 @@ fn bench_attribution_metrics_based(c: &mut Criterion) {
 
     for num_positions in [40usize, 120, 250] {
         let portfolio = create_attribution_portfolio(num_positions);
-
+        check_attribution(&portfolio, num_positions, AttributionMethod::MetricsBased);
         group.bench_with_input(
             BenchmarkId::from_parameter(format!("{}pos", num_positions)),
             &num_positions,
@@ -132,6 +189,7 @@ fn bench_attribution_method_owned_controls(c: &mut Criterion) {
     for num_positions in [40usize, 120] {
         let portfolio = create_attribution_portfolio(num_positions);
         for (label, method) in &methods {
+            check_attribution(&portfolio, num_positions, method.clone());
             group.bench_with_input(
                 BenchmarkId::new(*label, format!("{num_positions}pos")),
                 method,

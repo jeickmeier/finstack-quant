@@ -40,14 +40,13 @@ fixtures and tolerances independent.
 
 | Location | Provides |
 |----------|----------|
-| `dates/common.rs` | `make_date(y, m, d)`, `TestCal` (in-memory holiday calendar), `DAYCOUNT_TOLERANCE = 1e-12` |
+| `dates/common.rs` | `make_date(y, m, d)`, `by_id(id)`, `DAYCOUNT_TOLERANCE = 1e-12` |
 | `math/common.rs` | `approx_eq(a, b, tol)`, `standard_knots`/`standard_dfs`, `two_point_knots`/`two_point_dfs` |
 | `market_data/test_helpers.rs` | `sample_base_date()` (2024-01-01) and `sample_*_curve(id)` / `sample_vol_surface()` builders |
 
-Tolerances that are not shared live next to their assertions, for example
-`XIRR_TOLERANCE = 1e-6` in `cashflow/irr.rs` (Excel-compatible XIRR precision)
-and `financial_tolerance(notional)` in `cashflow/discounting.rs`, which scales
-with the amount rather than fixing an absolute epsilon.
+Keep numerical tolerances with their assertions. For example, the XIRR
+checks in `cashflow/irr.rs` use a 1e-10 rate tolerance and the monthly
+cashflow check in `cashflow/discounting.rs` uses a 1e-8 dollar tolerance.
 
 ## Running
 

@@ -95,8 +95,8 @@ def linear(
     >>> from finstack_quant import econ
     >>> spec = {"names": ["x"], "intercept": True, "covariance": "hc0", "level": 0.95}
     >>> fit = econ.linear([[-2], [-1], [0], [1], [2]], [0, 0, 2, 3, 5], spec)
-    >>> round(fit["covariance"][0][1], 3)
-    -0.016
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(fit["covariance"][0][1], -0.016, atol=1e-8, rtol=0)
     >>> exact = econ.linear([[-1], [0], [1]], [1, 2, 3], spec)
     >>> exact["lower"], exact["upper"]
     ([None, None], [None, None])
@@ -149,8 +149,8 @@ def logit(
     --------
     >>> from finstack_quant import econ
     >>> fit = econ.logit([], [0, 1, 1, 1], {"names": [], "intercept": True})
-    >>> round(fit["probabilities"][0], 3)
-    0.75
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(fit["probabilities"][0], 0.75, atol=1e-8, rtol=0)
     """
     ...
 
@@ -209,8 +209,8 @@ def quantile(
     >>> from finstack_quant import econ
     >>> spec = {"names": [], "intercept": True, "quantiles": [0.5]}
     >>> fit = econ.quantile([], [0, 1, 3, 5, 100], spec)
-    >>> round(fit["coefficients"][0][0], 5)
-    3.0
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(fit["coefficients"][0][0], 3.0, atol=1e-8, rtol=0)
     """
     ...
 
@@ -267,8 +267,8 @@ def robust(
     --------
     >>> from finstack_quant import econ
     >>> fit = econ.robust([], [1, 2, 3, 4, 5], {"names": [], "intercept": True})
-    >>> round(fit["coefficients"][0], 5)
-    3.0
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(fit["coefficients"][0], 3.0, atol=1e-8, rtol=0)
     """
     ...
 
@@ -315,8 +315,8 @@ def predict(
     >>> from finstack_quant import econ
     >>> spec = {"names": ["x"], "intercept": True, "covariance": "hc0", "level": 0.95}
     >>> fit = econ.linear([[-2], [-1], [0], [1], [2]], [0, 0, 2, 3, 5], spec)
-    >>> [round(v, 3) for v in econ.predict(fit, [[0], [2]], ["x"])["mean"]]
-    [2.0, 4.6]
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(econ.predict(fit, [[0], [2]], ["x"])["mean"], [2.0, 4.6], atol=1e-8, rtol=0)
     """
     ...
 
@@ -361,8 +361,10 @@ def predict_logit(
     >>> from finstack_quant import econ
     >>> spec = {"names": ["x"], "intercept": True}
     >>> fit = econ.logit([[0]] * 4 + [[1]] * 4, [0, 0, 0, 1, 0, 1, 1, 1], spec)
-    >>> [round(p, 3) for p in econ.predict_logit(fit, [[0], [0.5], [1]], ["x"])]
-    [0.25, 0.5, 0.75]
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(
+    ...     econ.predict_logit(fit, [[0], [0.5], [1]], ["x"]), [0.25, 0.5, 0.75], atol=1e-8, rtol=0
+    ... )
     """
     ...
 
@@ -408,8 +410,8 @@ def predict_quantile(
     >>> from finstack_quant import econ
     >>> spec = {"names": [], "intercept": True, "quantiles": [0.25, 0.75]}
     >>> fit = econ.quantile([], [0, 1, 3, 5, 100], spec)
-    >>> [round(row[0], 4) for row in econ.predict_quantile(fit, [], [])["predictions"]]
-    [1.0, 5.0]
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(econ.predict_quantile(fit, [], [])["predictions"], [[1.0], [5.0]], atol=1e-8, rtol=0)
     """
     ...
 
@@ -452,8 +454,8 @@ def predict_robust(
     --------
     >>> from finstack_quant import econ
     >>> fit = econ.robust([], [1, 2, 3, 4, 5], {"names": [], "intercept": True})
-    >>> round(econ.predict_robust(fit, [], [])[0], 5)
-    3.0
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(econ.predict_robust(fit, [], [])[0], 3.0, atol=1e-8, rtol=0)
     """
     ...
 
@@ -544,8 +546,8 @@ def fixed_effects(
     >>> panel = {"entities": [1, 1, 1, 2, 2, 2], "periods": [1, 2, 3] * 2, "time_effects": False}
     >>> spec = {"names": ["x"], "panel": panel, "covariance": "classical", "level": 0.95}
     >>> fit = econ.fixed_effects([[0], [1], [2]] * 2, [1, 2, 5, 3, 6, 7], spec)
-    >>> round(fit["fit"]["coefficients"][0], 4)
-    2.0
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(fit["fit"]["coefficients"][0], 2.0, atol=1e-8, rtol=0)
     """
     ...
 
@@ -587,8 +589,8 @@ def panel_dependence(fit: FeFit) -> PanelDependence:
     >>> panel = {"entities": [10] * 3 + [20] * 3, "periods": [1, 2, 3] * 2, "time_effects": False}
     >>> spec = {"names": ["x"], "panel": panel, "covariance": "classical", "level": 0.95}
     >>> fit = econ.fixed_effects([[1], [-2], [1]] * 2, [0, -2, 2] * 2, spec)
-    >>> round(econ.panel_dependence(fit)["cd"], 4)
-    1.7321
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(econ.panel_dependence(fit)["cd"], 1.7320508075688772, atol=1e-8, rtol=0)
     """
     ...
 
@@ -639,8 +641,8 @@ def gmm(
     >>> from finstack_quant import econ
     >>> spec = {"names": ["d"], "instruments": ["z"], "intercept": True, "weighting": "two_step"}
     >>> fit = econ.gmm([[0], [0], [2], [2]], [1, 3, 7, 9], [[-1], [-1], [1], [1]], spec)
-    >>> [round(v, 5) for v in fit["coefficients"]]
-    [2.0, 3.0]
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(fit["coefficients"], [2.0, 3.0], atol=1e-8, rtol=0)
     """
     ...
 
@@ -696,7 +698,7 @@ def iv(
     --------
     >>> from finstack_quant import econ
     >>> d = [0, 2, 0, 2, 2, 4, 2, 4]
-    >>> y = [3 * t + e for t, e in zip(d, [-1, 1, 1, -1] * 2)]
+    >>> y = [-1, 7, 1, 5, 5, 13, 7, 11]
     >>> z = [[0]] * 4 + [[1]] * 4
     >>> spec = {
     ...     "controls": [],
@@ -706,8 +708,8 @@ def iv(
     ...     "covariance": "classical",
     ...     "level": 0.95,
     ... }
-    >>> round(econ.iv([], y, d, z, spec)["fit"]["coefficients"][-1], 6)
-    3.0
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(econ.iv([], y, d, z, spec)["fit"]["coefficients"][-1], 3.0, atol=1e-8, rtol=0)
     """
     ...
 
@@ -765,7 +767,7 @@ def anderson_rubin(
     --------
     >>> from finstack_quant import econ
     >>> d = [0, 2, 0, 2, 2, 4, 2, 4]
-    >>> y = [3 * t + e for t, e in zip(d, [-1, 1, 1, -1] * 2)]
+    >>> y = [-1, 7, 1, 5, 5, 13, 7, 11]
     >>> z = [[0]] * 4 + [[1]] * 4
     >>> spec = {
     ...     "controls": [],
@@ -775,8 +777,8 @@ def anderson_rubin(
     ...     "covariance": "classical",
     ...     "level": 0.95,
     ... }
-    >>> round(econ.anderson_rubin([], y, d, z, spec, 3.0)["p_value"], 6)
-    1.0
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(econ.anderson_rubin([], y, d, z, spec, 3.0)["p_value"], 1.0, atol=1e-8, rtol=0)
     """
     ...
 
@@ -882,9 +884,46 @@ def rd(
     --------
     >>> from finstack_quant import econ
     >>> score = [x for x in range(-4, 5) for _ in range(4)]
-    >>> y = [1 + 2 * x + 5 * (x >= 0) for x in score]
+    >>> y = [
+    ...     -7,
+    ...     -7,
+    ...     -7,
+    ...     -7,
+    ...     -5,
+    ...     -5,
+    ...     -5,
+    ...     -5,
+    ...     -3,
+    ...     -3,
+    ...     -3,
+    ...     -3,
+    ...     -1,
+    ...     -1,
+    ...     -1,
+    ...     -1,
+    ...     6,
+    ...     6,
+    ...     6,
+    ...     6,
+    ...     8,
+    ...     8,
+    ...     8,
+    ...     8,
+    ...     10,
+    ...     10,
+    ...     10,
+    ...     10,
+    ...     12,
+    ...     12,
+    ...     12,
+    ...     12,
+    ...     14,
+    ...     14,
+    ...     14,
+    ...     14,
+    ... ]
     >>> spec = {"cutoff": 0, "bandwidth": 5, "bias_bandwidth": 5, "level": 0.95}
-    >>> round(econ.rd(score, y, None, spec)["bias_corrected"], 5)
-    5.0
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(econ.rd(score, y, None, spec)["bias_corrected"], 5.0, atol=1e-8, rtol=0)
     """
     ...

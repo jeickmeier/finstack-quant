@@ -1,10 +1,12 @@
 //! MODELS-ANALYTIC-04. Independent prices for discrete, equally weighted Asians.
 
-use finstack_quant_core::math::integration::gauss_legendre_integrate_composite;
+//! Forward scenarios and single-shock prices were evaluated offline from
+//! lognormal moments and the Gaussian error function. Extreme-scale cases use
+//! the leading ATM Gaussian term when the next term is below binary64 precision.
+
 use finstack_quant_models::closed_form::{AsianPriceParams, AsianProjection, asian_option_price};
 use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod::{Arithmetic, Geometric};
 use finstack_quant_models::types::OptionType::{Call, Put};
-use std::f64::consts::{SQRT_2, TAU};
 
 fn fixing(time: f64, forward: f64) -> AsianProjection {
     AsianProjection { time, forward }
@@ -20,8 +22,8 @@ fn two_fixings() -> AsianPriceParams {
         payment_df: 0.96,
         observed_fixings: vec![],
         projected_fixings: vec![
-            fixing(0.25, 100.0 * 0.0075_f64.exp()),
-            fixing(1.0, 100.0 * 0.03_f64.exp()),
+            fixing(0.25, 100.75281954445339),
+            fixing(1.0, 103.0454533953517),
         ],
     }
 }
@@ -53,28 +55,12 @@ fn irregular_forwards_match_independent_joint_normal_references() {
 
 #[test]
 fn arithmetic_fit_is_distinct_from_the_true_two_fixing_payoff() {
-    // Condition on the first Brownian increment. The second price then has
-    // a lognormal law over the remaining 0.75 years. Integrate that payoff
-    // against the first shock without using the production moment matcher.
-    let integrand = |z: f64| {
-        let first = 100.0 * (0.0075 + 0.1 * z - 0.005).exp();
-        let forward = first * 0.0225_f64.exp();
-        let strike = 210.0 - first;
-        let payoff = if strike <= 0.0 {
-            forward - strike
-        } else {
-            let sd = 0.2 * 0.75_f64.sqrt();
-            let d1 = (forward / strike).ln() / sd + sd / 2.0;
-            let cdf = |d: f64| 0.5 * libm::erfc(-d / SQRT_2);
-            forward * cdf(d1) - strike * cdf(d1 - sd)
-        };
-        Ok(0.96 * 0.5 * payoff * (-0.5 * z * z).exp() / TAU.sqrt())
-    };
-    let actual = gauss_legendre_integrate_composite(integrand, -12.0, 12.0, 16, 24).unwrap();
-    // Independent midpoint integration at 512 and 4096 intervals.
-    assert!((actual - 3.918_979_520_387_045).abs() < 1e-12);
+    // Independent midpoint integration conditioned on the first fixing
+    // (512 and 4096 intervals) gives the exact two-fixing payoff below.
+    // The 150-digit double moment sum gives the distinct fitted price.
     let fitted = asian_option_price(&two_fixings()).unwrap();
-    assert!((fitted - actual - 0.000_765_057_239_746).abs() < 1e-11);
+    assert!((fitted - 3.919_744_577_626_791).abs() < 1e-11);
+    assert!(fitted > 3.918_979_520_387_045);
 }
 
 #[test]
@@ -111,17 +97,17 @@ fn tied_projected_slots_share_one_shock_and_keep_each_weight() {
         projected_fixings: vec![fixing(1.0, 80.0), fixing(1.0, 100.0)],
         ..two_fixings()
     };
-    let atm = libm::erf(0.1 / SQRT_2);
+
     for side in [Call, Put] {
         params.option_type = side;
-        check_price(&params, 1.03 * 60.0 * atm);
+        check_price(&params, 4.922720687440782);
     }
     // sqrt(81X * 121X) = 99X.
     params.averaging = Geometric;
     params.strike = 99.0;
     params.observed_fixings.clear();
     params.projected_fixings = vec![fixing(1.0, 81.0), fixing(1.0, 121.0)];
-    check_price(&params, 1.03 * 99.0 * atm);
+    check_price(&params, 8.12248913427729);
 }
 
 #[test]
@@ -135,10 +121,7 @@ fn observed_geometric_slot_halves_the_remaining_log_deviation() {
         projected_fixings: vec![fixing(1.0, 100.0)],
         ..two_fixings()
     };
-    check_price(
-        &params,
-        0.96 * 50.0 * ((-0.005_f64).exp() - libm::erfc(0.1 / SQRT_2)),
-    );
+    check_price(&params, 3.584071379843534);
 }
 
 #[test]
@@ -147,7 +130,7 @@ fn payment_discount_is_independent_of_fixing_dates_and_carry() {
         strike: 110.0,
         payment_df: 0.81,
         volatility: 0.0,
-        projected_fixings: vec![fixing(0.5, 100.0), fixing(1.0, 100.0 / 0.81)],
+        projected_fixings: vec![fixing(0.5, 100.0), fixing(1.0, 123.45679012345678)],
         ..two_fixings()
     };
     check_price(&params, 1.40);
@@ -164,7 +147,10 @@ fn arithmetic_tail_is_not_floored_at_the_geometric_price() {
         payment_df: 1.0,
         payment_time: 2.0,
         volatility: 0.5,
-        projected_fixings: vec![fixing(1.0, (-2.0_f64).exp()), fixing(2.0, (-4.0_f64).exp())],
+        projected_fixings: vec![
+            fixing(1.0, 0.1353352832366127),
+            fixing(2.0, 0.01831563888873418),
+        ],
         ..two_fixings()
     };
     // Independent Gaussian series in the wing. The fitted law can miss
@@ -186,7 +172,7 @@ fn discounted_average_survives_extreme_intermediate_scales() {
     for method in [Arithmetic, Geometric] {
         params.averaging = method;
         // Var((W(0.5)+W(1))/2) = 5/8. The variance of the log average underflows.
-        check_price(&params, params.volatility * (0.625 / TAU).sqrt());
+        check_price(&params, 8.557609389390047e-167);
     }
     let level = 2.0_f64.powi(600);
     params.strike = level;
@@ -195,7 +181,7 @@ fn discounted_average_survives_extreme_intermediate_scales() {
     params.volatility = 0.2;
     for method in [Geometric, Arithmetic] {
         params.averaging = method;
-        check_price(&params, 0.5 * level * libm::erf(0.1 / SQRT_2));
+        check_price(&params, 1.652662308558905e+179);
     }
     params.strike = f64::MAX;
     params.averaging = Arithmetic;
@@ -203,7 +189,7 @@ fn discounted_average_survives_extreme_intermediate_scales() {
     params.projected_fixings.clear();
     params.payment_df = 0.25;
     params.option_type = Put;
-    check_price(&params, 0.5 * f64::MAX);
+    check_price(&params, 8.988465674311579e+307);
 }
 
 #[test]
@@ -243,13 +229,13 @@ fn a_rounded_mean_cannot_turn_an_itm_spread_into_an_atm_premium() {
         projected_fixings: vec![fixing(1.0, 1.0_f64.next_up()), fixing(1.0, 1.0)],
         ..two_fixings()
     };
-    check_price(&p, f64::EPSILON / 2.0);
+    check_price(&p, 1.1102230246251565e-16);
     let p = AsianPriceParams {
         projected_fixings: vec![fixing(1.0, 1.0_f64.next_down()), fixing(1.0, 1.0)],
         option_type: Put,
         ..p
     };
-    check_price(&p, f64::EPSILON / 4.0);
+    check_price(&p, 5.551115123125783e-17);
 }
 
 #[test]
@@ -266,7 +252,7 @@ fn extreme_fixing_times_do_not_erase_the_geometric_innovation() {
         projected_fixings: vec![fixing(t, 1.0)],
         ..two_fixings()
     };
-    check_price(&p, 0.5 * t.sqrt() / TAU.sqrt());
+    check_price(&p, 4.4337622215090684e-163);
 }
 
 #[test]
@@ -310,6 +296,6 @@ fn one_fixing_handles_unrepresentable_variance_at_both_extremes() {
     p.projected_fixings = vec![fixing(2.0_f64.powi(-900), p.strike)];
     for method in [Arithmetic, Geometric] {
         p.averaging = method;
-        check_price(&p, 2.0_f64.powi(-550) / TAU.sqrt());
+        check_price(&p, 1.0824614798606124e-166);
     }
 }

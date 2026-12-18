@@ -223,8 +223,7 @@ def default_curve(
     >>> from finstack_quant.reporting import plots
     >>> model = DefaultModelSpec.timing(0.12, [1, 2, 3])
     >>> ax = plots.default_curve(model, 36, cumulative=True, ax=Figure().subplots())
-    >>> round(float(ax.lines[0].get_ydata()[-1]), 3)
-    0.12
+    >>> assert abs(ax.lines[0].get_ydata()[-1] - 0.12) < 1e-12
     """
     if type(months) is not int or months < 1:
         raise ValueError("months must be a positive integer.")

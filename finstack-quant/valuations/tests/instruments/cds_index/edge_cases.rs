@@ -66,15 +66,8 @@ fn test_matured_position() {
     let idx = standard_single_curve_index("CDX-MATURED", start, end, 10_000_000.0);
     let ctx = standard_market_context(as_of);
 
-    // Should either return zero or error gracefully
-    let result = idx.value(&ctx, as_of);
-    if let Ok(npv) = result {
-        // If it returns, NPV should be zero or very small
-        assert!(
-            npv.amount().abs() < 1000.0,
-            "Matured position should have ~zero NPV"
-        );
-    }
+    let npv = idx.value(&ctx, as_of).expect("fully settled index");
+    assert_eq!(npv, Money::zero(Currency::USD));
 }
 
 #[test]

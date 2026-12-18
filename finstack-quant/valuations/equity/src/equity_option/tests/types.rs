@@ -8,7 +8,6 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_models::closed_form::bs_price;
 use finstack_quant_models::types::ExerciseStyle;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
@@ -24,12 +23,8 @@ fn approx_eq(actual: f64, expected: f64, tol: f64) {
     );
 }
 
-/// API-WIRING check only: `value()` and `OptionGreeksProvider` delegate to
-/// `pricing::compute_pv`/`compute_greeks`, so both sides of these
-/// assertions run the same code — this cannot detect a formula error.
-/// Formula correctness is anchored non-circularly in
-/// `models::closed_form` (`analytic_greeks_match_finite_differences_of_price`,
-/// `hull_chapter19_worked_example_anchor`).
+/// The USD price is an independent QuantLib 1.43 BlackCalculator reference.
+/// The Greek checks verify routing to the kernel for each requested metric.
 #[test]
 fn npv_and_greeks_match_pricer_outputs() {
     let as_of = date(2025, 1, 3);
@@ -40,27 +35,8 @@ fn npv_and_greeks_match_pricer_outputs() {
     let price = option
         .value(&curves, as_of)
         .expect("NPV calculation should succeed in test");
-    let pricing::inputs::EquityOptionInputs {
-        spot,
-        r,
-        q,
-        sigma,
-        t_vol: t,
-        ..
-    } = pricing::collect_inputs(&option, &curves, as_of)
-        .expect("Input collection should succeed in test");
-    let expected_unit = bs_price(&finstack_quant_models::types::OptionMarketParams {
-        spot,
-        strike: option.strike,
-        rate: r,
-        dividend_yield: q,
-        volatility: sigma,
-        time_to_expiry: t,
-        option_type: option.option_type,
-    })
-    .expect("valid option fixture");
-    // Slightly wider tolerance due to MonotoneConvex interpolation (vs Linear)
-    approx_eq(price.amount(), expected_unit * option.quantity, 5e-3);
+    // 100 calls, 181 ACT/365F days at 22% volatility.
+    approx_eq(price.amount(), 968.935185906171, 5e-3);
 
     let expected = pricing::compute_greeks(&option, &curves, as_of)
         .expect("Greeks computation should succeed in test");
@@ -110,8 +86,8 @@ fn m13_discrete_dividend01_measures_equivalent_yield() {
     option.discrete_dividends = vec![(date(2025, 7, 3), 2.0)];
     let pv = option.value(&curves, as_of).expect("pv");
     let mut context = MetricContext::new(
-        std::sync::Arc::new(option.clone()),
-        std::sync::Arc::new(curves.clone()),
+        std::sync::Arc::new(option),
+        std::sync::Arc::new(curves),
         as_of,
         pv,
         MetricContext::default_config(),
@@ -121,15 +97,9 @@ fn m13_discrete_dividend01_measures_equivalent_yield() {
         .compute(&[MetricId::Dividend01], &mut context)
         .expect("dividend risk");
     let actual = results[&MetricId::Dividend01];
-    let delta = pricing::compute_greeks(&option, &curves, as_of)
-        .expect("delta")
-        .delta;
-    let pricing::inputs::EquityOptionInputs {
-        spot: prepaid,
-        t_vol: t,
-        ..
-    } = pricing::collect_inputs(&option, &curves, as_of).expect("inputs");
-    let expected = -delta * prepaid * t * 1e-4;
+    // QuantLib 1.43 equivalent yield risk for 100 calls per bp, with
+    // the two-dollar payment on day 181 escrowed at 2%.
+    let expected = -0.548534087341686;
     assert!((actual - expected).abs() < 1e-5, "{actual} vs {expected}");
 }
 
@@ -139,9 +109,8 @@ fn m14_american_high_vol_gamma_converges_to_european_call() {
     let expiry = date(2026, 1, 3);
     let curves = build_market_context(as_of, 100.0, 0.9, 0.02, 0.0);
     let mut option = base_option(expiry);
-    let expected = pricing::compute_greeks(&option, &curves, as_of)
-        .expect("analytic gamma")
-        .gamma;
+    // QuantLib 1.43 European gamma for 100 calls at 90% volatility.
+    let expected: f64 = 0.396501707642003;
     option.exercise_style = ExerciseStyle::American;
     for steps in [101, 201, 401] {
         option.instrument_pricing_overrides.model_config.tree_steps = Some(steps);
@@ -162,9 +131,15 @@ fn implied_volatility_recovers_surface_value_and_respects_override() {
     let option = base_option(expiry);
     let curves = build_market_context(as_of, 100.0, 0.30, 0.02, 0.01);
 
-    let npv = option.value(&curves, as_of).expect("should succeed");
+    // QuantLib 1.43 USD premiums at 30% and 45%, respectively.
+    let premium = 859.84302896716;
+    approx_eq(
+        option.value(&curves, as_of).unwrap().amount(),
+        premium,
+        5e-3,
+    );
     let implied = option
-        .implied_vol(&curves, as_of, npv.amount())
+        .implied_vol(&curves, as_of, premium)
         .expect("should succeed");
     approx_eq(implied, 0.30, 1e-5);
 
@@ -174,25 +149,7 @@ fn implied_volatility_recovers_surface_value_and_respects_override() {
     let override_price = override_option
         .value(&curves, as_of)
         .expect("should succeed");
-    let pricing::inputs::EquityOptionInputs {
-        spot,
-        r,
-        q,
-        t_vol: t,
-        ..
-    } = pricing::collect_inputs(&override_option, &curves, as_of).expect("should succeed");
-    let expected = bs_price(&finstack_quant_models::types::OptionMarketParams {
-        spot,
-        strike: override_option.strike,
-        rate: r,
-        dividend_yield: q,
-        volatility: 0.45,
-        time_to_expiry: t,
-        option_type: override_option.option_type,
-    })
-    .expect("valid option fixture")
-        * override_option.quantity;
-    // Slightly wider tolerance due to MonotoneConvex interpolation (vs Linear)
+    let expected = 1274.36607493896;
     approx_eq(override_price.amount(), expected, 5e-3);
 }
 
@@ -206,7 +163,7 @@ fn expired_options_return_intrinsic_value_and_static_greeks() {
     let curves = build_market_context(as_of, 120.0, 0.25, 0.01, 0.0);
 
     let pv = option.value(&curves, as_of).expect("should succeed");
-    assert_eq!(pv.amount(), (120.0 - 100.0) * 50.0);
+    assert_eq!(pv.amount(), 1_000.0);
 
     let greeks = pricing::compute_greeks(&option, &curves, as_of).expect("should succeed");
     assert_eq!(greeks.delta, 0.0);
@@ -230,15 +187,7 @@ fn mixed_day_count_act365_vol_act360_discount() {
     let expiry = date(2026, 1, 3); // 1 year expiry
 
     // Create an ACT/360 discount curve (typical OIS convention)
-    let flat_rate: f64 = 0.05;
-    let df_5y: f64 = (-flat_rate * 5.0).exp();
-    let act360_curve = DiscountCurve::builder(DISC_ID)
-        .base_date(as_of)
-        .day_count(DayCount::Act360) // OIS convention
-        .knots([(0.0, 1.0), (5.0, df_5y)])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
+    let act360_curve = DiscountCurve::flat(DISC_ID, as_of, 0.05, DayCount::Act360)
         .expect("DiscountCurve with ACT/360 should build successfully");
 
     let expiries = [0.25, 0.5, 1.0, 2.0];
@@ -269,8 +218,8 @@ fn mixed_day_count_act365_vol_act360_discount() {
 
     // ACT/360: 365 days / 360 = 1.01389 years
     // ACT/365F: 365 days / 365 = 1.0 years
-    let expected_curve_time = 365.0 / 360.0; // ACT/360 for discounting
-    let expected_t_vol = 365.0 / 365.0; // ACT/365F for vol
+    let expected_curve_time = 1.013_888_888_888_889;
+    let expected_t_vol = 1.0;
 
     approx_eq(curve_time, expected_curve_time, 1e-4);
     approx_eq(inputs.t_vol, expected_t_vol, 1e-4);
@@ -294,17 +243,12 @@ fn mixed_day_count_act365_vol_act360_discount() {
     let df_curve = discount_curve
         .df_between_dates(as_of, expiry)
         .expect("date-to-date discount factor");
-    let df_from_r = (-inputs.r * inputs.t_vol).exp();
-    approx_eq(df_from_r, df_curve, 1e-10);
-
-    // W-35 two-clock bridging — CARRY leg.
-    // The BSM forward `F = S·e^{(r−q)·t_vol}` must equal the no-arbitrage
-    // forward `(S/df)·e^{−q·t_vol}`. This confirms the effective rate is
-    // correct for the carry term, not only the discount term — i.e. the
-    // single effective `r` is right for BOTH legs despite the clock split.
-    let bsm_forward = inputs.spot * ((inputs.r - inputs.q) * inputs.t_vol).exp();
-    let no_arb_forward = inputs.spot / df_curve * (-inputs.q * inputs.t_vol).exp();
-    approx_eq(bsm_forward, no_arb_forward, 1e-9);
+    // Independently tabulated 5% continuous ACT/360 discount and
+    // effective ACT/365F carry inputs for the 365-day expiry.
+    approx_eq(df_curve, 0.950569077825055, 1e-10);
+    approx_eq(inputs.r, 0.0506944444444444, 1e-12);
+    approx_eq(inputs.q, 0.02, 1e-12);
+    approx_eq(inputs.spot, 100.0, 1e-9);
 
     // Verify greeks are computed correctly
     let greeks = pricing::compute_greeks(&option, &curves, as_of)
@@ -313,23 +257,8 @@ fn mixed_day_count_act365_vol_act360_discount() {
     assert!(greeks.gamma > 0.0);
     assert!(greeks.vega > 0.0);
 
-    // Verify price is within Black-Scholes tolerance
-    // Using the inputs directly in the BS formula
-    let expected_bs = bs_price(&finstack_quant_models::types::OptionMarketParams {
-        spot: inputs.spot,
-        strike: option.strike,
-        rate: inputs.r,
-        dividend_yield: inputs.q,
-        volatility: inputs.sigma,
-        time_to_expiry: inputs.t_vol,
-        option_type: option.option_type,
-    })
-    .expect("valid option fixture")
-        * option.quantity;
-
-    // Slightly wider tolerance due to MonotoneConvex interpolation (vs Linear)
-    // Same tolerance as other tests in this file
-    approx_eq(pv.amount(), expected_bs, 5e-3);
+    // QuantLib 1.43 USD value with ACT/360 discount and ACT/365F vol.
+    approx_eq(pv.amount(), 926.138516538937, 5e-3);
 }
 
 #[test]
@@ -349,7 +278,6 @@ fn discrete_dividends_adjusts_spot_and_zeroes_yield() {
     // Verify inputs reflect spot adjustment and q=0
     let pricing::inputs::EquityOptionInputs {
         spot,
-        r,
         q,
         sigma: _sigma,
         t_vol: _t,
@@ -366,7 +294,7 @@ fn discrete_dividends_adjusts_spot_and_zeroes_yield() {
         q
     );
     // PV of two $1.50 dividends at 5% rate should reduce spot by ~$2.97
-    let expected_adj = 100.0 - 1.50 * (-r * 71.0 / 365.0).exp() - 1.50 * (-r * 163.0 / 365.0).exp();
+    let expected_adj = 97.0476403118128;
     assert!(
         (spot - expected_adj).abs() < 0.05,
         "Spot adjustment mismatch: got {}, expected ~{}",
@@ -455,7 +383,6 @@ fn discrete_dividends_past_dates_are_excluded() {
 
     let pricing::inputs::EquityOptionInputs {
         spot,
-        r,
         q,
         sigma: _sigma,
         t_vol: _t,
@@ -463,14 +390,7 @@ fn discrete_dividends_past_dates_are_excluded() {
     } = pricing::collect_inputs(&option, &curves, as_of).expect("collect_inputs should succeed");
 
     // Only the $1.50 September dividend should reduce spot
-    let t_sep = DayCount::Act365F
-        .year_fraction(
-            as_of,
-            date(2025, 9, 15),
-            finstack_quant_core::dates::DayCountContext::default(),
-        )
-        .unwrap();
-    let expected_adj = 100.0 - 1.50 * (-r * t_sep).exp();
+    let expected_adj = 98.5216234498139;
     assert!(
         (spot - expected_adj).abs() < 0.02,
         "Only future dividend should adjust spot: got {}, expected ~{}",

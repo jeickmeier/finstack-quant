@@ -627,7 +627,8 @@ mod tests {
         // one payment per date (front: receive invoice, deliver pool; back:
         // pay invoice, receive pool).
         for pair in flows.chunks(2) {
-            assert!(pair[0].1.amount() * pair[1].1.amount() < 0.0, "{pair:?}");
+            assert!(pair.iter().any(|(_, cash)| cash.amount() > 0.0), "{pair:?}");
+            assert!(pair.iter().any(|(_, cash)| cash.amount() < 0.0), "{pair:?}");
         }
     }
 
@@ -662,10 +663,10 @@ mod production_mortgage_audit {
             .raw_cashflow_schedule(&MarketContext::new(), date!(2026 - 04 - 13))
             .expect("schedule");
         let flows = schedule.get_flows();
-        let expected_front =
-            roll.notional.amount() * (roll.front_price / 100.0 + roll.coupon * 10.0 / 360.0);
-        let expected_back =
-            -roll.notional.amount() * (roll.back_price / 100.0 + roll.coupon * 12.0 / 360.0);
+        // Signed USD invoices on $10m with 10 and 12 days of 4%
+        // 30/360 accrued respectively. Allow floating conversion error.
+        let expected_front = 9_861_111.111_111_112;
+        let expected_back = -9_813_333.333_333_334;
         assert!((flows[0].get_amount().amount() - expected_front).abs() < 1e-8);
         assert!((flows[1].get_amount().amount() - expected_back).abs() < 1e-8);
     }

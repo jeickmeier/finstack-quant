@@ -1,4 +1,11 @@
 //! Historical VaR over built-in instruments.
+//!
+//! Bond references were tabulated offline in USD from semiannual 2,500
+//! coupons and 100,000 redemption, rolled to USNY business days. Base
+//! factors use the Hagan–West integrals of the two five-year forwards.
+//! Triangular zero-rate shocks use the payment tenors. Taylor references
+//! use analytical first and second derivatives, with USD 0.00002 allowed
+//! for the production 1 bp stencil. VaR is the interpolated 5th percentile.
 
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
@@ -20,7 +27,6 @@ use finstack_quant_valuations::metrics::risk::{
 use finstack_quant_valuations::pricer::PricingDispatch;
 use finstack_quant_valuations::pricer::calculate_var;
 use finstack_quant_valuations_test_support::volatility::act365f_clock;
-use std::sync::Arc;
 use time::macros::date;
 
 fn sample_as_of() -> Date {
@@ -157,6 +163,7 @@ fn taylor_equity_pnl_uses_market_spot_ids_and_aggregates_shared_spots() -> Resul
                 PricingDispatch::InstrumentDefault,
                 None,
             )?;
+            assert_eq!(actual.pnl_distribution.len(), expected.len());
             for (actual, expected) in actual.pnl_distribution.iter().zip(&expected) {
                 assert!(
                     (actual - expected).abs() < 1e-9,
@@ -237,7 +244,173 @@ fn taylor_multifactor_instrument_accepts_empty_direction() -> Result<()> {
 }
 
 #[test]
-fn historical_vol_point_revaluation_matches_manual_surface() -> Result<()> {
+fn taylor_var_precomputes_sensitivities_in_constant_pricings_across_scenarios() -> Result<()> {
+    use finstack_quant_valuations::instruments::equity::spot::Equity;
+    use std::sync::atomic::Ordering;
+
+    let as_of = sample_as_of();
+    let equity = Equity::new("COUNTING-EQ", "EQ", Currency::USD).with_spot_id("SPOT-COUNT");
+    let market = MarketContext::new().insert_price("SPOT-COUNT", MarketScalar::unitless(100.0)?);
+    // One USD 100 share. Each observation pairs a relative spot move
+    // with its independently known dollar gain or loss.
+    let observations = [
+        (-0.25, -25.0),
+        (-0.24, -24.0),
+        (-0.23, -23.0),
+        (-0.22, -22.0),
+        (-0.21, -21.0),
+        (-0.2, -20.0),
+        (-0.19, -19.0),
+        (-0.18, -18.0),
+        (-0.17, -17.0),
+        (-0.16, -16.0),
+        (-0.15, -15.0),
+        (-0.14, -14.0),
+        (-0.13, -13.0),
+        (-0.12, -12.0),
+        (-0.11, -11.0),
+        (-0.1, -10.0),
+        (-0.09, -9.0),
+        (-0.08, -8.0),
+        (-0.07, -7.0),
+        (-0.06, -6.0),
+        (-0.05, -5.0),
+        (-0.04, -4.0),
+        (-0.03, -3.0),
+        (-0.02, -2.0),
+        (-0.01, -1.0),
+        (0.0, 0.0),
+        (0.01, 1.0),
+        (0.02, 2.0),
+        (0.03, 3.0),
+        (0.04, 4.0),
+        (0.05, 5.0),
+        (0.06, 6.0),
+        (0.07, 7.0),
+        (0.08, 8.0),
+        (0.09, 9.0),
+        (0.1, 10.0),
+        (0.11, 11.0),
+        (0.12, 12.0),
+        (0.13, 13.0),
+        (0.14, 14.0),
+        (0.15, 15.0),
+        (0.16, 16.0),
+        (0.17, 17.0),
+        (0.18, 18.0),
+        (0.19, 19.0),
+        (0.2, 20.0),
+        (0.21, 21.0),
+        (0.22, 22.0),
+        (0.23, 23.0),
+        (0.24, 24.0),
+    ];
+    let history = MarketHistory::new(
+        as_of,
+        50,
+        observations
+            .iter()
+            .map(|&(shift, _)| {
+                MarketScenario::new(
+                    as_of,
+                    vec![RiskFactorShift {
+                        factor: RiskFactorType::EquitySpot {
+                            ticker: "SPOT-COUNT".into(),
+                        },
+                        shift,
+                    }],
+                )
+            })
+            .collect(),
+    );
+    let (dispatch, calls) = super::counted_dispatch(&equity);
+    for (method, dispatch) in [
+        (VarMethod::TaylorApproximation, dispatch),
+        (
+            VarMethod::FullRevaluation,
+            PricingDispatch::InstrumentDefault,
+        ),
+    ] {
+        let result = calculate_var_with_dispatch(
+            &[&equity],
+            &market,
+            &history,
+            as_of,
+            &VarConfig::var_95().with_method(method),
+            dispatch,
+            None,
+        )?;
+        assert_eq!(result.pnl_distribution.len(), observations.len());
+        for (actual, (_, expected)) in result.pnl_distribution.iter().zip(observations) {
+            assert!(
+                (actual - expected).abs() < 1e-9,
+                "{method:?}: {actual} vs {expected}"
+            );
+        }
+    }
+    assert!((1..=5).contains(&calls.load(Ordering::Relaxed)));
+    Ok(())
+}
+
+/// Taylor VaR carries the second-order spot term for a convex instrument.
+///
+/// The one-year at-the-money call and market are the fixture of
+/// `fd_greeks::combined_greeks_reuse_only_identical_seeded_prices`, whose
+/// independently tabulated (Python `math.erfc`) Greeks under the same 1% spot
+/// stencil are delta 0.5496986551607002 per USD of spot and gamma
+/// 0.01583189114197836 per USD squared. A 2% relative spot move is USD 2, so
+/// by hand:
+///
+/// ```text
+/// +2%:  0.5496986551607002 x 2 + 0.5 x 0.01583189114197836 x 4 =  1.131061092605357
+/// -2%: -0.5496986551607002 x 2 + 0.5 x 0.01583189114197836 x 4 = -1.0677335280374436
+/// ```
+///
+/// A delta-only expansion would give +/-1.0993973103214004, USD 0.0317 away.
+/// The two Greek references carry 1e-9 each, which scales to under USD 1e-8.
+#[test]
+fn taylor_var_includes_spot_gamma_for_a_convex_instrument() -> Result<()> {
+    let as_of = date!(2025 - 01 - 01);
+    let option = super::fd_greeks::call();
+    let market = super::fd_greeks::market(0.25);
+    let history = MarketHistory::new(
+        as_of,
+        2,
+        [-0.02, 0.02]
+            .into_iter()
+            .map(|shift| {
+                MarketScenario::new(
+                    as_of,
+                    vec![RiskFactorShift {
+                        factor: RiskFactorType::EquitySpot {
+                            ticker: "EQ-SPOT".into(),
+                        },
+                        shift,
+                    }],
+                )
+            })
+            .collect(),
+    );
+    let taylor = calculate_var_with_dispatch(
+        &[&option as &dyn Instrument],
+        &market,
+        &history,
+        as_of,
+        &VarConfig::var_95().with_method(VarMethod::TaylorApproximation),
+        PricingDispatch::InstrumentDefault,
+        None,
+    )?;
+
+    // The distribution is reported in ascending order: the down move first.
+    assert_eq!(taylor.pnl_distribution.len(), 2);
+    let (down, up) = (taylor.pnl_distribution[0], taylor.pnl_distribution[1]);
+    assert!((down - (-1.067_733_528_037_443_6)).abs() < 1e-8, "{down}");
+    assert!((up - 1.131_061_092_605_357).abs() < 1e-8, "{up}");
+    Ok(())
+}
+
+#[test]
+fn historical_vol_point_revaluation_matches_european_call_reference() -> Result<()> {
     let as_of = sample_as_of();
     let option =
         finstack_quant_valuations::instruments::equity::equity_option::EquityOption::european(
@@ -259,16 +432,6 @@ fn historical_vol_point_revaluation_matches_manual_surface() -> Result<()> {
         .row(&[0.20, 0.23])
         .row(&[0.24, 0.25])
         .build()?;
-    let manual_surface = VolSurface::builder("DISPLAY-VOL")
-        .expiry_clock(act365f_clock(as_of))
-        .secondary_axis(VolSurfaceAxis::Strike)
-        .quote_type(VolQuoteType::BlackLognormal)
-        .interpolation_mode(VolInterpolationMode::Vol)
-        .expiries(&[0.5, 1.5])
-        .secondary_values(&[100.0, 110.0])
-        .row(&[0.21, 0.23])
-        .row(&[0.24, 0.23])
-        .build()?;
     let market = usd_ois_market(as_of)?
         .insert_price(
             "DISPLAY-SPOT",
@@ -279,13 +442,6 @@ fn historical_vol_point_revaluation_matches_manual_surface() -> Result<()> {
             MarketScalar::unitless(0.0).expect("valid scalar"),
         )
         .insert_surface(base_surface);
-    let manual_market = market.clone().insert_surface(manual_surface);
-    let expected_pnl =
-        option.value(&manual_market, as_of)?.amount() - option.value(&market, as_of)?.amount();
-    assert!(
-        expected_pnl.abs() > 1e-6,
-        "fixture must produce a nonzero point-shock P&L"
-    );
     let history = MarketHistory::new(
         as_of,
         1,
@@ -320,7 +476,11 @@ fn historical_vol_point_revaluation_matches_manual_surface() -> Result<()> {
         PricingDispatch::InstrumentDefault,
         None,
     )?;
-    assert!((actual.pnl_distribution[0] - expected_pnl).abs() < 1e-12);
+    // Offline Black–Scholes reference (erfc), spot 100, K 105, expiry
+    // 366/365, discount 0.9694072808415792. Vols at K are interpolated
+    // between 21.5% and 24.5% before, 22% and 23.5% after the shocks.
+    assert_eq!(actual.pnl_distribution.len(), 1);
+    assert!((actual.pnl_distribution[0] - (-0.1014435047105593)).abs() < 1e-12);
     assert_eq!(
         market.get_surface("DISPLAY-VOL")?.vols(),
         &[0.20, 0.23, 0.24, 0.25]
@@ -363,41 +523,18 @@ fn test_taylor_method_matches_full_revaluation_small_shifts() -> Result<()> {
         None,
     )?;
 
-    assert!(
-        taylor.var < 0.0,
-        "Taylor VaR should be negative (losses-negative convention)"
-    );
-    let diff = (taylor.var - full.var).abs();
-    let rel = diff / full.var.abs().max(1.0);
-    assert!(
-        rel < 0.15,
-        "Taylor VaR should be close to full revaluation (diff: {:.4}%)",
-        rel * 100.0
-    );
-
+    assert!((full.var - (-210.4002711678)).abs() < 1e-7);
+    assert!((taylor.var - (-210.4000652562)).abs() < 0.00002);
     Ok(())
 }
 
-/// Verifies the Taylor VaR shift convention: shifts are in decimal form (e.g., 0.0001 = 1bp)
-/// and DV01 is "per basis point", so the P&L formula is:
-///
-///   P&L = DV01_per_bp × shift_decimal × 10,000
-///       = DV01_per_bp × shift_bp
-///
-/// This test uses a known linear instrument (bond) with a single scenario
-/// to verify the scaling convention produces matching results.
+/// The USD-OIS five-year node rises by five basis points.
 #[test]
-fn test_taylor_shift_convention_matches_full_revaluation_linear_instrument() -> Result<()> {
+fn taylor_shift_convention_uses_decimal_rates() -> Result<()> {
     let as_of = sample_as_of();
-    // 5-year bond: approximately linear in rate changes for small shifts
     let bond = standard_bond("LINEAR-BOND", as_of, date!(2029 - 01 - 01));
     let base_market = usd_ois_market(as_of)?;
-
-    // Single scenario with a small parallel rate shift (5bp = 0.0005 decimal)
-    // This tests the convention: shift.shift is in decimal form
-    let shift_decimal = 0.0005; // 5 basis points
-    let shift_bp = shift_decimal * 10_000.0; // = 5.0 bp
-
+    let shift_decimal = 0.0005;
     let history = history_from_rate_shifts(as_of, &[(date!(2023 - 12 - 31), shift_decimal)]);
 
     // Full revaluation: direct repricing under shifted curve
@@ -412,7 +549,6 @@ fn test_taylor_shift_convention_matches_full_revaluation_linear_instrument() -> 
         None,
     )?;
 
-    // Taylor approximation: P&L ≈ DV01 × shift_bp
     let taylor_config = VarConfig::var_95().with_method(VarMethod::TaylorApproximation);
     let taylor_result = calculate_var_with_dispatch(
         &[&bond as &dyn Instrument],
@@ -424,54 +560,10 @@ fn test_taylor_shift_convention_matches_full_revaluation_linear_instrument() -> 
         None,
     )?;
 
-    // With a single scenario, VaR = P&L magnitude
-    // For a linear instrument, Taylor should closely match full revaluation
-    let full_pnl = full_result.pnl_distribution[0];
-    let taylor_pnl = taylor_result.pnl_distribution[0];
-
-    // Verify P&L has correct sign (rates up → bond value down → negative P&L)
-    assert!(
-        full_pnl < 0.0,
-        "Full revaluation P&L should be negative for rate increase"
-    );
-    assert!(
-        taylor_pnl < 0.0,
-        "Taylor P&L should be negative for rate increase"
-    );
-
-    // Verify Taylor approximation is within 5% of full revaluation for this linear case
-    // (Small difference expected due to convexity and discrete bumping)
-    let rel_diff = (taylor_pnl - full_pnl).abs() / full_pnl.abs();
-    assert!(
-        rel_diff < 0.05,
-        "Taylor P&L ({:.2}) should be within 5% of full revaluation P&L ({:.2}), got {:.2}%",
-        taylor_pnl,
-        full_pnl,
-        rel_diff * 100.0
-    );
-
-    // Document the convention explicitly in the test
-    // The Taylor formula in taylor_pnl_for_scenario is:
-    //   pnl += dv01 * shift.shift * 10_000.0
-    //
-    // This means:
-    //   - shift.shift is in DECIMAL form (0.0001 = 1bp)
-    //   - DV01 is in currency units PER BASIS POINT
-    //   - The 10,000 factor converts shift_decimal to shift_bp
-    //
-    // Example: DV01 = -500 (loses $500 per 1bp rise)
-    //          shift = 0.0005 (5bp rise)
-    //          P&L = -500 * 0.0005 * 10,000 = -500 * 5 = -2500
-    println!(
-        "Shift convention test passed: \
-         shift_decimal={}, shift_bp={}, full_pnl={:.2}, taylor_pnl={:.2}, rel_diff={:.2}%",
-        shift_decimal,
-        shift_bp,
-        full_pnl,
-        taylor_pnl,
-        rel_diff * 100.0
-    );
-
+    assert_eq!(full_result.pnl_distribution.len(), 1);
+    assert_eq!(taylor_result.pnl_distribution.len(), 1);
+    assert!((full_result.pnl_distribution[0] - (-223.8230550671)).abs() < 1e-7);
+    assert!((taylor_result.pnl_distribution[0] - (-223.8228278925)).abs() < 0.00002);
     Ok(())
 }
 
@@ -510,28 +602,18 @@ fn test_var_calculation_simple_bond() -> Result<()> {
     )?;
     assert_eq!(result, explicit_defaults);
 
-    // Verify results
     assert_eq!(result.num_scenarios, 3);
-    assert!(
-        result.var < 0.0,
-        "VaR should be negative (losses-negative convention)"
-    );
-    assert!(
-        result.expected_shortfall <= result.var,
-        "ES should be >= VaR"
-    );
-
-    // P&L distribution should have 3 values
     assert_eq!(result.pnl_distribution.len(), 3);
-
-    // Distribution should be sorted (worst first)
-    for i in 1..result.pnl_distribution.len() {
-        assert!(
-            result.pnl_distribution[i] >= result.pnl_distribution[i - 1],
-            "P&L distribution should be sorted"
-        );
+    assert!((result.var - (-2037.0197084800)).abs() < 1e-7);
+    assert!(result.expected_shortfall <= result.var);
+    for (actual, expected) in
+        result
+            .pnl_distribution
+            .iter()
+            .zip([-2213.6777999092, -447.0968856175, 1354.5485662894])
+    {
+        assert!((actual - expected).abs() < 1e-7);
     }
-
     Ok(())
 }
 
@@ -564,76 +646,53 @@ fn test_portfolio_var_with_diversification() -> Result<()> {
     let bond1 = standard_bond("BOND-5Y", as_of, date!(2029 - 01 - 01));
     let bond2 = standard_bond("BOND-2Y", as_of, date!(2026 - 01 - 01));
 
-    let market = Arc::new(usd_ois_market(as_of)?);
-
-    let history = history_from_rate_shifts(
+    let market = usd_ois_market(as_of)?;
+    // Opposite moves of the 2y and 5y nodes make the portfolio less
+    // exposed than the long bond alone. Both positions carry risk.
+    let history = MarketHistory::new(
         as_of,
-        &[
-            (date!(2023 - 12 - 31), 0.0100),
-            (date!(2023 - 12 - 30), -0.0075),
-            (date!(2023 - 12 - 29), 0.0025),
-            (date!(2023 - 12 - 28), -0.0050),
-        ],
+        4,
+        [
+            (date!(2023 - 12 - 31), 0.0100, -0.0075),
+            (date!(2023 - 12 - 30), -0.0075, 0.0100),
+            (date!(2023 - 12 - 29), 0.0025, -0.0050),
+            (date!(2023 - 12 - 28), -0.0050, 0.0025),
+        ]
+        .into_iter()
+        .map(|(date, five_year, two_year)| {
+            let mut scenario = usd_ois_rate_scenario(date, five_year);
+            scenario.shifts.push(RiskFactorShift {
+                factor: RiskFactorType::DiscountRate {
+                    curve_id: "USD-OIS".into(),
+                    tenor_years: 2.0,
+                    grid_years: finstack_quant_valuations::metrics::STANDARD_BUCKETS_YEARS.to_vec(),
+                },
+                shift: two_year,
+            });
+            scenario
+        })
+        .collect(),
     );
-    let config = VarConfig::var_95();
-
-    // Calculate individual VaRs
-    let var1 = calculate_var_with_dispatch(
-        &[&bond1 as &dyn Instrument],
-        market.as_ref(),
-        &history,
-        as_of,
-        &config,
-        PricingDispatch::InstrumentDefault,
-        None,
-    )?;
-    let var2 = calculate_var_with_dispatch(
-        &[&bond2 as &dyn Instrument],
-        market.as_ref(),
-        &history,
-        as_of,
-        &config,
-        PricingDispatch::InstrumentDefault,
-        None,
-    )?;
-    let sum_individual_vars = var1.var.abs() + var2.var.abs();
-
-    // Calculate portfolio VaR
-    let instruments: Vec<&dyn Instrument> = vec![&bond1, &bond2];
-    let portfolio_var = calculate_var_with_dispatch(
-        &instruments,
-        market.as_ref(),
-        &history,
-        as_of,
-        &config,
-        PricingDispatch::InstrumentDefault,
-        None,
-    )?;
-
-    // Verify portfolio VaR <= sum of individual VaRs
-    // With only a few scenarios and both bonds having similar rate sensitivity,
-    // we might not see diversification benefit in this simple test
-    assert!(
-        portfolio_var.var.abs() <= sum_individual_vars + 0.01, // Allow small numerical tolerance
-        "Portfolio VaR ({}) should be <= sum of individual VaRs ({})",
-        portfolio_var.var.abs(),
-        sum_individual_vars
-    );
-
-    // Calculate diversification benefit (may be zero or small with limited scenarios)
-    let diversification_benefit = sum_individual_vars - portfolio_var.var.abs();
-    assert!(
-        diversification_benefit >= -0.01, // Allow small numerical t olerance
-        "Diversification benefit should be non-negative, got {}",
-        diversification_benefit
-    );
-
-    println!("Individual VaR 1: ${:.2}", var1.var);
-    println!("Individual VaR 2: ${:.2}", var2.var);
-    println!("Sum of individual VaRs: ${:.2}", sum_individual_vars);
-    println!("Portfolio VaR: ${:.2}", portfolio_var.var.abs());
-    println!("Diversification benefit: ${:.2}", diversification_benefit);
-
+    for (positions, expected) in [
+        (vec![&bond1 as &dyn Instrument], -3817.4615545097),
+        (vec![&bond2 as &dyn Instrument], -1703.9327697083),
+        (vec![&bond1 as &dyn Instrument, &bond2], -2426.3856443899),
+    ] {
+        let result = calculate_var_with_dispatch(
+            &positions,
+            &market,
+            &history,
+            as_of,
+            &VarConfig::var_95(),
+            PricingDispatch::InstrumentDefault,
+            None,
+        )?;
+        assert!(
+            (result.var - expected).abs() < 1e-7,
+            "{} vs {expected}",
+            result.var
+        );
+    }
     Ok(())
 }
 
@@ -668,16 +727,23 @@ fn taylor_distinguishes_rate_grids_and_clears_shifts_between_scenarios() -> Resu
     );
     let a = run(vec![narrow.clone()])?.pnl_distribution[0];
     let b = run(vec![wide.clone()])?.pnl_distribution[0];
-    assert!((a - b).abs() > 1.0);
+    assert!((a - (-4.2314890251)).abs() < 0.00002);
+    assert!((b - (-49.0905038722)).abs() < 0.00002);
     let combined = run(vec![
         narrow.clone(),
         wide,
         MarketScenario::new(as_of, vec![]),
         narrow,
     ])?;
-    let mut expected = [a, b, 0.0, a];
-    expected.sort_by(f64::total_cmp);
-    assert_eq!(combined.pnl_distribution, expected);
+    assert_eq!(combined.pnl_distribution.len(), 4);
+    for (actual, expected) in
+        combined
+            .pnl_distribution
+            .iter()
+            .zip([-49.0905038722, -4.2314890251, -4.2314890251, 0.0])
+    {
+        assert!((actual - expected).abs() < 0.00002);
+    }
     Ok(())
 }
 
@@ -737,6 +803,9 @@ fn directional_taylor_keeps_nonstandard_tenor_and_unrelated_curves() -> Result<(
         PricingDispatch::InstrumentDefault,
         None,
     )?;
-    assert!((taylor.pnl_distribution[0] - full.pnl_distribution[0]).abs() < 1e-4);
+    assert_eq!(taylor.pnl_distribution.len(), 1);
+    assert_eq!(full.pnl_distribution.len(), 1);
+    assert!((full.pnl_distribution[0] - (-33.0857458347)).abs() < 1e-7);
+    assert!((taylor.pnl_distribution[0] - (-33.0856871101)).abs() < 0.00002);
     Ok(())
 }

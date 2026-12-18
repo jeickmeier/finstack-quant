@@ -19,25 +19,23 @@ use finstack_quant_statements_analytics::analysis::{
 };
 use finstack_quant_valuations::instruments::equity::dcf_equity::TerminalValueSpec;
 
-fn flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    let mut builder = DiscountCurve::builder(curve_id)
+// ACT/360 discount curves with explicit factors at 0, 1, 5, 10 and
+// 30 years from continuous zero rates. Same interpolation for both currencies.
+fn discount_curve(base_date: Date, curve_id: &str, factors: [f64; 5]) -> DiscountCurve {
+    DiscountCurve::builder(curve_id)
         .base_date(base_date)
         .day_count(DayCount::Act360)
         .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-            (30.0, (-rate * 30.0).exp()),
+            (0.0, factors[0]),
+            (1.0, factors[1]),
+            (5.0, factors[2]),
+            (10.0, factors[3]),
+            (30.0, factors[4]),
         ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend);
-
-    if rate.abs() < 1e-10 || rate < 0.0 {
-        builder = builder.interp(InterpStyle::Linear);
-    }
-
-    builder.build().expect("valid flat discount curve")
+        .interp(InterpStyle::MonotoneConvex)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("valid flat discount curve")
 }
 
 fn non_finite_suite() -> CheckSuite {
@@ -178,12 +176,11 @@ fn corporate_analysis_reuses_verified_statement_run_for_equity_and_credit() {
     );
 
     // Equity populated
-    assert!(analysis.equity.is_some());
     let equity = analysis.equity.as_ref().expect("equity result");
-    assert!(
-        equity.equity_value.amount() != 0.0,
-        "equity value should be non-zero"
-    );
+    // ACT/365.25 quarter ends, 15% revenue margin and 6.45m annual
+    // terminal FCFF. USD tolerances cover reporting to cents.
+    assert!((equity.enterprise_value.amount() - 80859691.98580113).abs() < 0.01);
+    assert!((equity.equity_value.amount() - 60859691.98580113).abs() < 0.01);
     assert_eq!(equity.equity_value.currency(), Currency::USD);
 
     let report = analysis
@@ -301,9 +298,29 @@ fn test_mixed_currency_capital_structure_requires_reporting_fx() {
     };
 
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
+        .insert(discount_curve(
+            as_of,
+            "USD-OIS",
+            [
+                1.0,
+                0.951229424500714,
+                0.7788007830714049,
+                0.6065306597126334,
+                0.22313016014842982,
+            ],
+        ))
         .expect("insert market curve")
-        .insert(flat_discount_curve(0.03, as_of, "EUR-OIS"))
+        .insert(discount_curve(
+            as_of,
+            "EUR-OIS",
+            [
+                1.0,
+                0.9704455335485082,
+                0.8607079764250578,
+                0.7408182206817179,
+                0.4065696597405991,
+            ],
+        ))
         .expect("insert market curve");
     let mut evaluator = Evaluator::new();
     let result = evaluator

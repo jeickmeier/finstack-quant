@@ -843,7 +843,7 @@ mod tests {
 
     #[test]
     fn news_step_rejects_driver_changes_outside_newly_observed_quarters() {
-        let make_spec = |historical_driver: f64, future_driver: f64| {
+        let make_spec = |historical_driver: f64, future_driver: f64, forecast: f64| {
             let mut spec = explanation_example();
             spec.actual = None;
             spec.components = vec![ForecastComponent {
@@ -865,7 +865,7 @@ mod tests {
                 decision: 15,
                 components: vec![UpdatedComponent {
                     model: "dynamic".into(),
-                    forecast: 0.5 * 4.0 + future_driver,
+                    forecast,
                     weight: 1.0,
                     revised: None,
                     news: None,
@@ -884,9 +884,14 @@ mod tests {
             });
             spec
         };
-        assert!(explain_forecast(&make_spec(5.0, 1.0)).is_ok());
-        assert!(explain_forecast(&make_spec(6.0, 1.0)).is_err());
-        assert!(explain_forecast(&make_spec(5.0, 2.0)).is_err());
+        let update = explain_forecast(&make_spec(5., 1., 3.))
+            .unwrap()
+            .update
+            .unwrap();
+        close(Some(update.forecast), 3.);
+        close(Some(update.news), 0.);
+        assert!(explain_forecast(&make_spec(6., 1., 3.)).is_err());
+        assert!(explain_forecast(&make_spec(5., 2., 4.)).is_err());
     }
 
     #[test]

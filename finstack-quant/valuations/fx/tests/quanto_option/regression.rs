@@ -1,7 +1,7 @@
 //! Numeric regression tests for QuantoOption greeks.
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount};
+use finstack_quant_core::dates::{Date, DayCount, DayCountContextState, VolatilityClock};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::market_data::surfaces::{
@@ -42,7 +42,7 @@ fn flat_surface(id: &str, level: f64) -> VolSurface {
 }
 
 fn flat_fx_surface(id: &str, level: f64) -> VolSurface {
-    let strikes = vec![0.5, 0.8, 1.0, 1.2, 1.5];
+    let strikes = vec![0.005, 0.006, 0.007, 0.008, 0.009];
     let tenors = vec![0.25, 0.5, 1.0, 2.0, 5.0];
     let row = vec![level; strikes.len()];
     let mut b = VolSurface::builder(CurveId::new(id))
@@ -58,6 +58,13 @@ fn flat_fx_surface(id: &str, level: f64) -> VolSurface {
 }
 
 fn build_market(equity_vol: f64, fx_vol: f64) -> MarketContext {
+    market_with_surfaces(
+        flat_surface("NKY-VOL", equity_vol),
+        flat_fx_surface("JPYUSD-VOL", fx_vol),
+    )
+}
+
+fn market_with_surfaces(equity_vol: VolSurface, fx_vol: VolSurface) -> MarketContext {
     let usd = DiscountCurve::builder("USD-OIS")
         .base_date(AS_OF)
         .knots([(0.0, 1.0), (1.0, 0.97), (5.0, 0.85)])
@@ -76,7 +83,7 @@ fn build_market(equity_vol: f64, fx_vol: f64) -> MarketContext {
         .expect("jpy disc");
     let provider = Arc::new(SimpleFxProvider::new());
     provider
-        .set_quotes(&[(Currency::JPY, Currency::USD, 1.0 / 150.0)])
+        .set_quotes(&[(Currency::JPY, Currency::USD, 0.006_666_666_666_666_667)])
         .expect("rate");
     let fx = FxMatrix::new(provider, None);
 
@@ -85,8 +92,8 @@ fn build_market(equity_vol: f64, fx_vol: f64) -> MarketContext {
         .expect("insert market curve")
         .insert(jpy)
         .expect("insert market curve")
-        .insert_surface(flat_surface("NKY-VOL", equity_vol))
-        .insert_surface(flat_fx_surface("JPYUSD-VOL", fx_vol))
+        .insert_surface(equity_vol)
+        .insert_surface(fx_vol)
         .insert_fx(fx)
         // Dividend yield is read as a unitless price scalar by
         // `resolve_optional_dividend_yield`, not a discount curve.
@@ -101,7 +108,7 @@ fn build_market(equity_vol: f64, fx_vol: f64) -> MarketContext {
         // Quote-per-base direction (USD per JPY), matching the JPYUSD id.
         .insert_price(
             "JPYUSD-SPOT",
-            MarketScalar::unitless(1.0 / 150.0).expect("valid scalar"),
+            MarketScalar::unitless(0.006_666_666_666_666_667).expect("valid scalar"),
         )
 }
 
@@ -114,7 +121,7 @@ fn build_option(correlation: f64) -> QuantoOption {
         .expiry(EXPIRY)
         .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
         .quantity_opt(Some(4_000.0))
-        .payoff_fx_rate_opt(Some(1.0 / 140.0))
+        .payoff_fx_rate_opt(Some(0.007_142_857_142_857_143))
         .base_currency(Currency::JPY)
         .quote_currency(Currency::USD)
         .correlation(correlation)
@@ -178,20 +185,11 @@ fn fx_vega_scales_with_vol_level_after_additive_fix() {
     let vega_low = fx_vega_via_registry(&option, &market_low);
     let vega_high = fx_vega_via_registry(&option, &market_high);
 
-    assert!(vega_low.is_finite(), "vega_low must be finite: {vega_low}");
-    assert!(
-        vega_high.is_finite(),
-        "vega_high must be finite: {vega_high}"
-    );
-
-    // Both should be the same order of magnitude. Under the old multiplicative
-    // bug the ratio scaled with the FX-vol level (~10x), now it is bounded.
-    let ratio = vega_high.abs() / vega_low.abs().max(1e-12);
-    assert!(
-        (0.3..=3.0).contains(&ratio),
-        "FX vega ratio at 4x vol level should be order-of-magnitude stable, \
-         got {ratio:.3} (vega_low={vega_low:.3}, vega_high={vega_high:.3})"
-    );
+    // Offline QuantLib 1.43 BlackCalculator on the log-linear curves
+    // above, 367 ACT/365F days and one FX vol point on each side.
+    // The 1e-8 USD tolerance allows cancellation in the cash difference.
+    assert!((vega_low - 203.724_454_667_113_6).abs() < 1e-8);
+    assert!((vega_high - 209.618_372_014_731).abs() < 1e-8);
 }
 
 /// Pins the boundary-aware correlation01 fix: at correlation near +/-1, the
@@ -200,14 +198,18 @@ fn fx_vega_scales_with_vol_level_after_additive_fix() {
 /// fixed at the unbumped width, biasing the result by up to a full bump.
 #[test]
 fn correlation01_finite_at_boundary() {
-    for &rho in &[-0.99_f64, 0.0, 0.99] {
-        let option = build_option(rho);
-        let market = build_market(0.20, 0.10);
-        let value = correlation01_via_registry(&option, &market);
-        assert!(
-            value.is_finite(),
-            "Correlation01 at rho={rho} must be finite, got {value}"
-        );
+    // Same offline Black calculation. A half-point stencil at ±0.995
+    // still reports USD per one full correlation point.
+    let market = build_market(0.20, 0.10);
+    for (rho, expected) in [
+        (-0.995, -110.726_716_614_197_26),
+        (-0.99, -110.676_620_941_769_22),
+        (0.0, -100.885_829_873_710_46),
+        (0.99, -91.397_102_400_940_64),
+        (0.995, -91.350_054_027_243_39),
+    ] {
+        let value = correlation01_via_registry(&build_option(rho), &market);
+        assert!((value - expected).abs() < 1e-8, "rho={rho}, got {value}");
     }
 }
 
@@ -224,18 +226,20 @@ fn option_greeks_errors_on_unsupported_kind() {
         base_pv: None,
         bumps: finstack_quant_valuations_core::instruments::GreekBumps::default(),
     };
-    let result = option.option_greeks(&market, AS_OF, &request);
-    assert!(
-        result.is_err(),
-        "Theta is not supported by quanto analytical pricer; should error"
-    );
+    let error = option
+        .option_greeks(&market, AS_OF, &request)
+        .expect_err("theta belongs to the universal metric");
+    assert!(matches!(
+        error,
+        finstack_quant_core::Error::Validation(reason) if reason.contains("use the universal Theta metric")
+    ));
 }
 
-/// Pins that all standard greeks for the quanto option remain finite under
-/// reasonable inputs. Catches accidental NaN propagation after refactors and
-/// also validates the registry path end-to-end.
+/// Offline QuantLib 1.43 BlackCalculator at 367 ACT/365F days. Spot risk
+/// uses ±350 index points, volatility and correlation use ±0.01. FX spot
+/// risk is zero with a fixed payoff conversion and a flat FX smile.
 #[test]
-fn standard_quanto_metrics_are_finite() {
+fn standard_quanto_metrics_match_independent_black_values() {
     let option = build_option(-0.2);
     let market = build_market(0.20, 0.10);
 
@@ -255,32 +259,28 @@ fn standard_quanto_metrics_are_finite() {
         )
         .expect("price with metrics");
 
-    for metric in [
-        MetricId::Delta,
-        MetricId::Gamma,
-        MetricId::Vega,
-        MetricId::Fx01,
-        MetricId::FxVega,
-        MetricId::Correlation01,
+    for (metric, expected) in [
+        (MetricId::Delta, 14.610_341_837_965_867),
+        (MetricId::Gamma, 0.001_562_287_684_790_885_1),
+        (MetricId::Vega, 3_952.086_456_548_037),
+        (MetricId::Fx01, 0.0),
+        (MetricId::FxVega, 205.683_250_350_899_47),
+        (MetricId::Correlation01, -102.841_610_448_544_09),
     ] {
         let v = result
             .measures
             .get(&metric)
             .copied()
             .unwrap_or_else(|| panic!("metric {metric} missing from result"));
-        assert!(v.is_finite(), "metric {metric} must be finite, got {v}");
+        assert!((v - expected).abs() < 1e-8, "{metric}: {v} vs {expected}");
     }
 }
 
-// Note: negative-`r_d` tests for the touch-option `lambda^2 < 0` quadrature
-// path live at unit-test scope inside `fx_touch_option/pricer.rs` via direct
-// `price_touch` invocation because `DiscountCurve` rejects DF > 1.
+// Offline QuantLib 1.43 BlackCalculator with quanto-adjusted equity carry,
+// log-linear USD/JPY discounts and 367 ACT/365F days. Central differences
+// use ±1% spot and ±1 vol point. Allow cancellation error in USD results.
+const QUANTO_VEGA: f64 = 4_038.625_580_832_049_3; // correlation -0.35
 
-/// Pins the vanna unit convention: vanna is reported per **vol point**
-/// (0.01 absolute vol) on the σ axis, consistent with Vega, not per unit
-/// (decimal) vol. The reference replicates the calculator's own stencil
-/// (±1 vol-point parallel equity-vol bump, ±1% spot bump) and normalizes the
-/// vol axis in vol points.
 #[test]
 fn vanna_is_reported_per_vol_point() {
     let option = build_option(-0.2);
@@ -302,32 +302,7 @@ fn vanna_is_reported_per_vol_point() {
         .copied()
         .expect("Vanna in measures");
 
-    let spot = 35_000.0;
-    let spot_bump_decimal = 0.01;
-    let vol_bump_abs = 0.01;
-
-    // Flat surfaces: rebuilding at `equity_vol ± bump` equals a parallel
-    // absolute surface bump.
-    let delta_at = |vol_level: f64| -> f64 {
-        let base = build_market(vol_level, fx_vol);
-        let up = base.clone().insert_price(
-            "NKY-SPOT",
-            MarketScalar::unitless(spot * (1.0 + spot_bump_decimal)).expect("valid scalar"),
-        );
-        let dn = base.insert_price(
-            "NKY-SPOT",
-            MarketScalar::unitless(spot * (1.0 - spot_bump_decimal)).expect("valid scalar"),
-        );
-        let pv_up = option.value(&up, AS_OF).expect("pv spot up").amount();
-        let pv_dn = option.value(&dn, AS_OF).expect("pv spot dn").amount();
-        (pv_up - pv_dn) / (2.0 * spot * spot_bump_decimal)
-    };
-
-    let delta_up = delta_at(equity_vol + vol_bump_abs);
-    let delta_dn = delta_at(equity_vol - vol_bump_abs);
-    // Vol-axis width expressed in vol points: 2 × 0.01 × 100 = 2.
-    let vanna_ref = (delta_up - delta_dn) / (2.0 * vol_bump_abs * 100.0);
-
+    let vanna_ref: f64 = 0.082_780_545_596_594_2; // correlation -0.20
     assert!(
         (vanna - vanna_ref).abs() <= 1e-9 * vanna_ref.abs().max(1.0),
         "quanto vanna must be per vol point: expected {vanna_ref}, got {vanna}"
@@ -338,17 +313,7 @@ fn vanna_is_reported_per_vol_point() {
 fn quanto_vega_is_per_volatility_percentage_point() {
     let option = build_option(-0.35);
     let market = build_market(0.20, 0.10);
-    let vol_bump = 0.01;
-    // Central difference over ±1 vol point, normalized per vol point.
-    let expected = (option
-        .value(&build_market(0.20 + vol_bump, 0.10), AS_OF)
-        .expect("up PV")
-        .amount()
-        - option
-            .value(&build_market(0.20 - vol_bump, 0.10), AS_OF)
-            .expect("down PV")
-            .amount())
-        / (2.0 * vol_bump * 100.0);
+    let expected = QUANTO_VEGA;
     let result = option
         .price_with_metrics(&market, AS_OF, &[MetricId::Vega], PricingOptions::default())
         .expect("vega result");
@@ -360,13 +325,58 @@ fn quanto_vega_is_per_volatility_percentage_point() {
 }
 
 #[test]
+fn quanto_theta_holds_both_opening_quotes_without_redating_the_surface() {
+    let option = build_option(-0.2);
+    let clock = VolatilityClock::new(AS_OF, DayCount::Act365F, DayCountContextState::default())
+        .expect("clock");
+    // 367 ACT/365F days at opening. Resampling either surface on the
+    // remaining term would move the quote off its opening knot.
+    let dated = |id: &str, strikes: &[f64], short, opening| {
+        VolSurface::builder(CurveId::new(id))
+            .expiries(&[1.0, 1.005_479_452_054_794_5])
+            .secondary_values(strikes)
+            .secondary_axis(VolSurfaceAxis::Strike)
+            .quote_type(VolQuoteType::BlackLognormal)
+            .interpolation_mode(VolInterpolationMode::Vol)
+            .row(&[short, short])
+            .row(&[opening, opening])
+            .build()
+            .expect("dated surface")
+            .with_expiry_clock(clock.clone())
+    };
+    let market = market_with_surfaces(
+        dated("NKY-VOL", &[25_000., 50_000.], 0.18, 0.20),
+        dated("JPYUSD-VOL", &[0.005, 0.009], 0.09, 0.10),
+    );
+    let result = option
+        .price_with_metrics(
+            &market,
+            AS_OF,
+            &[MetricId::Theta],
+            PricingOptions::default(),
+        )
+        .expect("held-volatility theta");
+    // QuantLib 1.43 BlackCalculator, USD on the log-linear curves above,
+    // 367 to 366 ACT/365F days. Allow roundoff in the one-day difference.
+    assert!((result.value.amount() - 74_861.184_006_715_2).abs() < 1e-8);
+    assert!(
+        (result.metric(MetricId::Theta).expect("theta") - (-91.713_549_828_054_97)).abs() < 1e-8
+    );
+
+    let tomorrow = date!(2026 - 01 - 03);
+    let stale = option
+        .value(&market.condition(tomorrow).expect("curves"), tomorrow)
+        .expect_err("ordinary pricing still checks the dated FX source");
+    assert!(stale.to_string().contains("expiry_clock reference_date"));
+}
+
+#[test]
 fn quanto_generic_theta_horizon_caps_at_expiry() {
     let mut option = build_option(-0.35);
     option.expiry = AS_OF + time::Duration::days(2);
     option.metric_pricing_overrides.theta_period =
         Some(finstack_quant_core::dates::Tenor::weekly());
     let market = build_market(0.20, 0.10);
-    let base_pv = option.value(&market, AS_OF).expect("base PV").amount();
     let result = option
         .price_with_metrics(
             &market,
@@ -384,7 +394,11 @@ fn quanto_generic_theta_horizon_caps_at_expiry() {
     // The fixture remains at the strike, so its terminal intrinsic value and
     // intervening cash are zero. Theta is the loss of its remaining time value.
     assert_eq!(result.metric(MetricId::ThetaCarry), Some(0.0));
-    assert!((result.metric(MetricId::Theta).expect("theta") + base_pv).abs() < 1e-8);
+    // Offline QuantLib 1.43 BlackCalculator, two ACT/365F days and -35% correlation.
+    assert!((result.value.amount() - 5_899.659_038_494_712).abs() < 1e-8);
+    assert!(
+        (result.metric(MetricId::Theta).expect("theta") - (-5_899.659_038_494_712)).abs() < 1e-8
+    );
 
     let after_expiry = option.expiry + time::Duration::days(1);
     let expired = option
@@ -401,24 +415,14 @@ fn quanto_generic_theta_horizon_caps_at_expiry() {
 
 #[test]
 fn quanto_vol_greeks_bump_the_implied_volatility_override() {
-    let with_vol = |vol: f64| {
-        let mut option = build_option(-0.35);
-        option
-            .instrument_pricing_overrides
-            .market_quotes
-            .implied_volatility = Some(vol);
-        option
-    };
-    // Surface at 0.30 is present but unused: the 0.20 override drives pricing.
+    // The explicit market quote takes precedence over the 30% surface.
     let market = build_market(0.30, 0.10);
-    let base = with_vol(0.20);
-    let pv = |option: &QuantoOption| option.value(&market, AS_OF).expect("PV").amount();
-    let width = 0.01 * 100.0;
-    let pv_up = pv(&with_vol(0.21));
-    let pv_dn = pv(&with_vol(0.19));
-    let vega_ref = (pv_up - pv_dn) / (2.0 * width);
-    let volga_ref = (pv_up - 2.0 * pv(&base) + pv_dn) / (width * width);
-
+    let mut base = build_option(-0.35);
+    base.instrument_pricing_overrides
+        .market_quotes
+        .implied_volatility = Some(0.20);
+    let vega_ref = QUANTO_VEGA;
+    let volga_ref: f64 = -0.123_824_615_395_278_67;
     let result = base
         .price_with_metrics(
             &market,
@@ -439,7 +443,7 @@ fn quanto_vol_greeks_bump_the_implied_volatility_override() {
         (volga - volga_ref).abs() <= 1e-9 * volga_ref.abs().max(1.0),
         "override volga: expected {volga_ref}, got {volga}"
     );
-    assert!(vanna.abs() > 0.0, "vanna must not be zero, got {vanna}");
+    assert!((vanna - 0.085_206_435_416_101_73).abs() < 1e-9);
 }
 
 #[test]

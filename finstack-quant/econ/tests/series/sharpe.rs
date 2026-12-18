@@ -52,7 +52,6 @@ fn matches_dense_four_moment_delta_method() {
 
 #[test]
 fn reversing_strategies_and_changing_units_preserve_inference() {
-    let result = sharpe_test(&A, &B, &spec()).unwrap();
     let reversed = sharpe_test(
         &B.map(|x| x * 1e240),
         &A.map(|x| x * 1e-240),
@@ -62,13 +61,14 @@ fn reversing_strategies_and_changing_units_preserve_inference() {
         },
     )
     .unwrap();
-    let annual = 12.0_f64.sqrt();
-    close(reversed.sharpe_a * annual, result.sharpe_b);
-    close(reversed.std_error * annual, result.std_error);
-    close(reversed.statistic, -result.statistic);
-    close(reversed.p_value, result.p_value);
-    close(reversed.lower * annual, -result.upper);
-    close(reversed.upper * annual, -result.lower);
+    // Monthly counterparts of the HAC controls above.
+    close(reversed.sharpe_a, 0.3153994785841931);
+    close(reversed.sharpe_b, 0.8864052604279186);
+    close(reversed.std_error, 0.27486524533255724);
+    close(reversed.lower, -1.1097317632973036);
+    close(reversed.upper, -0.03227980039014726);
+    close(reversed.statistic, -2.0774026237943257);
+    close(reversed.p_value, 0.037764414240539335);
 }
 
 #[test]

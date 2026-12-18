@@ -3,11 +3,8 @@
 use crate::common::*;
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::types::Attributes;
 use finstack_quant_portfolio::Portfolio;
 use finstack_quant_portfolio::position::{Position, PositionUnit};
 use finstack_quant_portfolio::scenarios::{
@@ -16,13 +13,8 @@ use finstack_quant_portfolio::scenarios::{
 use finstack_quant_portfolio::types::Entity;
 use finstack_quant_scenarios::{CurveKind, OperationSpec, ScenarioSpec};
 use finstack_quant_valuations::instruments::rates::deposit::Deposit;
-use finstack_quant_valuations::instruments::{Instrument, MarketDependencies, PricingOptions};
-use finstack_quant_valuations::metrics::MetricId;
-use finstack_quant_valuations::pricer::InstrumentType;
-use finstack_quant_valuations::results::ValuationResult;
-use std::any::Any;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 use time::Duration;
 use time::macros::date;
 
@@ -105,13 +97,8 @@ fn apply_scenario_and_revalue_succeeds() {
     // DF = 1, and +10bp multiplies DF(t) by exp(−0.001 t), so the P&L is
     // 1,003,750 · (exp(−0.001 · 30/365) − 1) ≈ −82.495 USD: a loss, since a
     // long deposit loses value when rates rise.
-    let t = 30.0 / 365.0;
-    let expected = 1_003_750.0 * ((-0.001_f64 * t).exp() - 1.0);
-    let pnl = shocked_total - base_total;
-    assert!(
-        (pnl - expected).abs() < 1e-6,
-        "+10bp P&L {pnl} vs hand {expected} (base={base_total}, shocked={shocked_total})"
-    );
+    assert!((base_total - 1_003_750.0).abs() < 1e-6);
+    assert!((shocked_total - 1_003_667.503390318).abs() < 1e-6);
 }
 
 /// End-to-end scenario P&L across a two-entity book: the drill-down must foot
@@ -189,15 +176,10 @@ fn scenario_pnl_reconciles_end_to_end() {
     assert_eq!(pnl.by_position.len(), 2);
     assert_eq!(pnl.total.currency(), Currency::USD);
 
-    // The drill-down foots to the headline.
-    let drilldown: f64 = pnl.by_position.values().map(|m| m.amount()).sum();
-    assert!(
-        (drilldown - pnl.total.amount()).abs() < 1e-6,
-        "drill-down {drilldown} must foot to total {}",
-        pnl.total.amount()
-    );
-
-    // The headline agrees with an independently computed stressed-minus-base.
+    // ACT/360 payoffs discounted ACT/365F at 1%, in USD.
+    assert!((pnl.by_position["P_A"].amount() + 824.661051773).abs() < 1e-6);
+    assert!((pnl.by_position["P_B"].amount() + 12575.131724109).abs() < 1e-6);
+    assert!((pnl.total.amount() + 13399.792775882).abs() < 1e-6);
     let base = finstack_quant_portfolio::valuation::value_portfolio(
         &portfolio,
         &market,
@@ -209,15 +191,8 @@ fn scenario_pnl_reconciles_end_to_end() {
         valuation: stressed,
         report: _,
     } = apply_scenario_and_revalue(&portfolio, &scenario, &market, &config, None).unwrap();
-    let expected = stressed.total_base_currency.amount() - base.total_base_currency.amount();
-    assert!(
-        (pnl.total.amount() - expected).abs() < 1e-6,
-        "total {} must equal stressed-minus-base {expected}",
-        pnl.total.amount()
-    );
-
-    // A 100bp shock on a real book must move something.
-    assert!(pnl.total.amount().abs() > 0.01);
+    assert!((base.total_base_currency.amount() - 3560000.0).abs() < 1e-6);
+    assert!((stressed.total_base_currency.amount() - 3546600.207224118).abs() < 1e-6);
 }
 
 /// A scenario with no operations must produce exactly zero P&L in every
@@ -309,115 +284,20 @@ fn scenario_pnl_no_op_scenario_is_flat() {
     );
 }
 
-#[derive(Clone)]
-struct ScenarioFailureInstrument {
-    attributes: Attributes,
-}
-
-finstack_quant_valuations::impl_empty_cashflow_provider!(
-    ScenarioFailureInstrument,
-    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-);
-
-impl ScenarioFailureInstrument {
-    fn checked_value(&self, market: &MarketContext) -> finstack_quant_core::Result<Money> {
-        let price = market.get_price("SCENARIO_FAILURE_FLAG")?;
-        let flag = price
-            .get_unitless()
-            .or_else(|| price.get_price().map(|value| value.amount()))
-            .ok_or_else(|| {
-                finstack_quant_core::Error::Validation("unsupported scalar".to_string())
-            })?;
-        if flag <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(
-                "earlier scenario valuation failure".to_string(),
-            ));
-        }
-        Ok(Money::new(flag, Currency::USD).expect("valid money fixture"))
-    }
-}
-
-impl Instrument for ScenarioFailureInstrument {
-    fn includes_valuation_date_cashflows(&self) -> bool {
-        true
-    }
-    fn id(&self) -> &str {
-        "SCENARIO_FAILURE_INSTRUMENT"
-    }
-
-    fn key(&self) -> InstrumentType {
-        InstrumentType::Basket
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
-
-    fn attributes(&self) -> &Attributes {
-        &self.attributes
-    }
-
-    fn attributes_mut(&mut self) -> &mut Attributes {
-        &mut self.attributes
-    }
-
-    fn clone_box(&self) -> Box<dyn Instrument> {
-        Box::new(self.clone())
-    }
-
-    fn base_value(
-        &self,
-        market: &MarketContext,
-        _as_of: Date,
-    ) -> finstack_quant_core::Result<Money> {
-        self.checked_value(market)
-    }
-
-    fn price_with_metrics(
-        &self,
-        market: &MarketContext,
-        as_of: Date,
-        _metrics: &[MetricId],
-        options: PricingOptions,
-    ) -> std::result::Result<ValuationResult, finstack_quant_valuations::pricer::PricingError> {
-        let config = options.config.as_deref().ok_or_else(|| {
-            finstack_quant_core::Error::Validation(
-                "scenario test expected the executor request config".to_string(),
-            )
-        })?;
-        Ok(ValuationResult::stamped_with_meta(
-            self.id(),
-            as_of,
-            self.checked_value(market)?,
-            finstack_quant_core::config::results_meta(config),
-        ))
-    }
-
-    fn market_dependencies(&self) -> finstack_quant_core::Result<MarketDependencies> {
-        let mut dependencies = MarketDependencies::new();
-        dependencies.add_market_scalar_id("SCENARIO_FAILURE_FLAG");
-        Ok(dependencies)
-    }
-}
-
 #[test]
 fn scenario_batch_reports_earliest_error_across_application_and_valuation_phases() {
+    // A 100% loss is a valid scenario operation. A zero spot cannot be priced by the option model.
+    let as_of = date!(2025 - 01 - 02);
     let portfolio = Portfolio::builder("ERROR_ORDER_PORTFOLIO")
         .base_currency(Currency::USD)
-        .as_of(base_date())
+        .as_of(as_of)
         .entity(Entity::new("ENTITY"))
         .position(
             Position::new(
                 "ERROR_ORDER_POSITION",
                 "ENTITY",
-                "SCENARIO_FAILURE_INSTRUMENT",
-                Arc::new(ScenarioFailureInstrument {
-                    attributes: Attributes::new(),
-                }),
+                "OPTION",
+                Arc::new(crate::aggregation_metrics::spx_call()),
                 1.0,
                 PositionUnit::Units,
             )
@@ -425,17 +305,14 @@ fn scenario_batch_reports_earliest_error_across_application_and_valuation_phases
         )
         .build()
         .expect("valid error-order portfolio");
-    let market = market_with_usd().insert_price(
-        "SCENARIO_FAILURE_FLAG",
-        MarketScalar::unitless(1.0).expect("valid scalar"),
-    );
+    let market = crate::factor_model_engines::equity_vol_market(as_of).unwrap();
     let scenarios = vec![
         ScenarioSpec {
             id: "earlier_valuation_error".to_string(),
             name: None,
             description: None,
             operations: vec![OperationSpec::EquityPricePct {
-                ids: vec!["SCENARIO_FAILURE_FLAG".to_string()],
+                ids: vec!["EQUITY-SPOT".to_string()],
                 pct: -100.0,
             }],
             priority: 0,
@@ -461,7 +338,7 @@ fn scenario_batch_reports_earliest_error_across_application_and_valuation_phases
             .expect_err("both scenarios are configured to fail");
         let message = error.to_string();
         assert!(
-            message.contains("earlier scenario valuation failure"),
+            message.contains("ERROR_ORDER_POSITION"),
             "the first logical scenario error must win across phases: {message}"
         );
         assert!(
@@ -504,108 +381,17 @@ fn linked_overnight_pnl_matches_independent_revaluation_and_preserves_clean_cash
     };
     let item = one_scenario_pnl(&portfolio, &scenario, &opening, &cfg).expect("scenario");
     assert_eq!(item.scenario_id, "OIS-UP");
-    assert_eq!(
-        item.pnl.total,
-        fresh
-            .total_base_currency
-            .checked_sub(prior.total_base_currency)
-            .expect("difference")
-    );
     assert!((item.pnl.total.amount() - 45_473.487_730).abs() < 1e-6);
+    assert!((item.pnl.by_position["P"].amount() - 45_473.487_730).abs() < 1e-6);
     assert_eq!(
-        item.pnl.by_position["P"],
-        fresh.position_values["P"]
-            .value_base
-            .checked_sub(prior.position_values["P"].value_base)
-            .expect("swap difference")
+        fresh.position_values["CASH"].value_base,
+        prior.position_values["CASH"].value_base
     );
     assert_eq!(
         item.pnl.by_position["CASH"],
         Money::from((0_i64, Currency::USD))
     );
     assert!(item.pnl.by_position.keys().eq(prior.position_values.keys()));
-}
-
-#[derive(Clone)]
-struct CountingPvInstrument {
-    id: String,
-    calls: Arc<AtomicUsize>,
-    attributes: Attributes,
-}
-
-finstack_quant_valuations::impl_empty_cashflow_provider!(
-    CountingPvInstrument,
-    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-);
-
-impl Instrument for CountingPvInstrument {
-    fn includes_valuation_date_cashflows(&self) -> bool {
-        true
-    }
-    /// Test mock: reads no market data.
-    fn market_dependencies(
-        &self,
-    ) -> finstack_quant_core::Result<finstack_quant_valuations::instruments::MarketDependencies>
-    {
-        Ok(finstack_quant_valuations::instruments::MarketDependencies::new())
-    }
-
-    fn id(&self) -> &str {
-        &self.id
-    }
-
-    fn key(&self) -> InstrumentType {
-        InstrumentType::Basket
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
-
-    fn attributes(&self) -> &Attributes {
-        &self.attributes
-    }
-
-    fn attributes_mut(&mut self) -> &mut Attributes {
-        &mut self.attributes
-    }
-
-    fn clone_box(&self) -> Box<dyn Instrument> {
-        Box::new(self.clone())
-    }
-
-    fn base_value(
-        &self,
-        _market: &MarketContext,
-        _as_of: finstack_quant_core::dates::Date,
-    ) -> finstack_quant_core::Result<Money> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        Ok(Money::from((100_i64, Currency::USD)))
-    }
-
-    fn price_with_metrics(
-        &self,
-        market: &MarketContext,
-        as_of: finstack_quant_core::dates::Date,
-        metrics: &[finstack_quant_valuations::metrics::MetricId],
-        _options: finstack_quant_valuations::instruments::PricingOptions,
-    ) -> std::result::Result<
-        finstack_quant_valuations::results::ValuationResult,
-        finstack_quant_valuations::pricer::PricingError,
-    > {
-        assert!(metrics.is_empty(), "counting fixture is PV-only");
-        Ok(
-            finstack_quant_valuations::results::ValuationResult::stamped(
-                self.id(),
-                as_of,
-                self.base_value(market, as_of)?,
-            ),
-        )
-    }
 }
 
 /// Single-position USD portfolio used by the scenario-P&L tests.
@@ -691,17 +477,16 @@ fn no_op_preserves_pv_and_has_zero_scenario_pnl() {
 
 #[test]
 fn scenario_batch_values_the_base_once_and_reuses_no_op_children() {
-    let calls = Arc::new(AtomicUsize::new(0));
-    let instrument = CountingPvInstrument {
-        id: "COUNTING_PV".to_string(),
-        calls: Arc::clone(&calls),
-        attributes: Attributes::new(),
-    };
+    let probe = crate::evaluation_plan::Probe::default();
+    let instrument = crate::evaluation_plan::watch(
+        crate::test_optimization_fixes::share("COUNTING_PV", 100.),
+        &probe,
+    );
     let position = Position::new(
         "POS_COUNT",
         "ENTITY_A",
         "COUNTING_PV",
-        Arc::new(instrument),
+        instrument,
         1.0,
         PositionUnit::Units,
     )
@@ -734,7 +519,7 @@ fn scenario_batch_values_the_base_once_and_reuses_no_op_children() {
 
     assert_eq!(results.len(), scenarios.len());
     assert_eq!(
-        calls.load(Ordering::SeqCst),
+        probe.pv_only_calls.load(Ordering::SeqCst),
         1,
         "the shared base should be the only PV call for no-op children"
     );
@@ -759,20 +544,9 @@ fn scenario_pnl_by_position_reconciles_to_total() {
 
     assert!(report.operations_applied > 0);
 
-    let drilldown = pnl
-        .by_position
-        .values()
-        .try_fold(Money::from((0_i64, Currency::USD)), |acc, delta| {
-            acc.checked_add(*delta)
-        })
-        .expect("all deltas share the base currency");
-
-    assert!(
-        (drilldown.amount() - pnl.total.amount()).abs() < 1e-6,
-        "drill-down {} must foot to total {}",
-        drilldown.amount(),
-        pnl.total.amount()
-    );
+    // 31 days, USD 1,003,875 maturity, +50 bp ACT/365F discounting.
+    assert!((pnl.by_position["POS_001"].amount() + 426.2125785954).abs() < 1e-6);
+    assert!((pnl.total.amount() + 426.2125785954).abs() < 1e-6);
 }
 
 #[test]

@@ -46,13 +46,10 @@ fn bench_cmo_waterfall_pv(c: &mut Criterion) {
                 "USD-OIS", as_of, 0.05,
             ))
             .expect("insert market curve");
-        let n_tranches = 5;
-        let tranches: Vec<CmoTranche> = (0..n_tranches)
-            .map(|i| {
-                // Keep total coupon demand under the ~4% collateral
-                // pass-through so the deal passes interest-coverage
-                // validation at build.
-                let coupon = 0.03 + 0.001 * i as f64;
+        let tranches: Vec<CmoTranche> = [0.03, 0.031, 0.032, 0.033, 0.034]
+            .into_iter()
+            .enumerate()
+            .map(|(i, coupon)| {
                 let balance = 10_000_000.0;
                 CmoTranche::sequential(
                     format!("T{}", i).as_str(),
@@ -76,7 +73,7 @@ fn bench_cmo_waterfall_pv(c: &mut Criterion) {
             .build()
             .unwrap();
 
-        assert_eq!(cmo.waterfall.tranches.len(), n_tranches);
+        assert_eq!(cmo.waterfall.tranches.len(), 5);
         support::bench(
             b,
             || {

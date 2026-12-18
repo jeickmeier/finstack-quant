@@ -1,5 +1,5 @@
 {
-  "description": "Input-only annual 1/1 USD inflation swap with fixed start CPI 300 and future reference CPI 330; flat zero discounting. Tests calculate both legs independently.",
+  "description": "Annual 1/1 USD inflation swap with fixed start CPI 300, future reference CPI 330 and flat zero discounting. See inflation in host_valuation_references.json for the independent net payment.",
   "as_of": "2025-01-15",
   "instrument": {
     "schema": "finstack_quant.instrument/1",

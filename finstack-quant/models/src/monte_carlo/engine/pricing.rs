@@ -358,7 +358,7 @@ impl McEngine {
     /// );
     /// let disc = ExactGbm::new();
     /// let payoff = European::new(OptionType::Call, 100.0, 1.0, 252);
-    /// let discount_factor = (-0.03_f64).exp();
+    /// let discount_factor = 0.9704455335485082;
     ///
     /// let result = engine
     ///     .price(McPricingInputs {
@@ -372,7 +372,8 @@ impl McEngine {
     ///     })
     ///     .expect("pricing should succeed");
     ///
-    /// assert!(result.estimate.mean.amount() >= 0.0);
+    /// // Independent Philox4x32-10 and log-GBM path average, allowing binary64 roundoff.
+    /// assert!((result.estimate.mean.amount() - 9.108457288786248).abs() < 1e-10);
     /// assert_eq!(result.estimate.num_paths, 1_000);
     /// let paths = result.capture.unwrap().paths.unwrap();
     /// assert_eq!(paths.paths.len(), 20);

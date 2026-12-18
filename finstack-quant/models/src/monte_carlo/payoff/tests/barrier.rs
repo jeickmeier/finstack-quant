@@ -48,9 +48,11 @@ fn capture_preserves_interior_passage_and_original_rebate() {
     payoff
         .capture_settlement(node.step, node.time, settlement, &mut writer)
         .unwrap();
-    assert!(
-        (path.cashflows[0].discount_factor.unwrap() - settlement.amount() * 0.93).abs() < 1e-12
-    );
+    // Independent inversion of the Brownian bridge first-passage CDF
+    // using Python NormalDist. Allow 1e-12 for log/quantile roundoff.
+    assert!((payoff.hit_time - 0.07447563231133175).abs() < 1e-12);
+    assert!((settlement.amount() - 1.0969706616492456).abs() < 1e-12);
+    assert!((path.cashflows[0].discount_factor.unwrap() - 1.0201827153337986).abs() < 1e-12);
     assert_eq!(path.events.len(), 1);
     assert_eq!(path.events[0].kind, "knock_out");
     assert_eq!(path.events[0].time, payoff.hit_time);
@@ -69,7 +71,7 @@ fn adjacent_start_and_last_open_draw_resolve_passage_survival() {
     // gives the upper quantile to better than a part in 10^12.
     let payoff = up_out_cell(
         100.0_f64.next_down(),
-        100.0 * 0.64_f64.exp(),
+        189.64808793049514,
         1.28,
         1.0_f64.next_down(),
     )
@@ -160,16 +162,20 @@ fn bridge_checks_start_and_every_cell_even_after_a_hit() -> Result<()> {
 
 #[test]
 fn remediation_bridge_retains_rare_hits() {
-    let s = 100.0 * (-0.65_f64).exp();
+    let s = 52.20457767610161;
     // Independent crossing probability exp(-21.125) lies between these draws.
-    assert!(up_out_cell(s, s, 0.2, 2f64.powi(-53)).unwrap().barrier_hit);
+    assert!(
+        up_out_cell(s, s, 0.2, 1.1102230246251565e-16)
+            .unwrap()
+            .barrier_hit
+    );
     assert!(!up_out_cell(s, s, 0.2, 1e-8).unwrap().barrier_hit);
-    let mut payout = up_out_cell(s, s, 0.2, 2f64.powi(-53)).unwrap();
+    let mut payout = up_out_cell(s, s, 0.2, 1.1102230246251565e-16).unwrap();
     payout.notional = 500.0;
     assert!(payout.value(Currency::EUR).is_err());
     assert!(payout.value_amount(Currency::USD).unwrap() < 1.11);
     // A uniform exactly at the crossing probability is a miss.
-    let tie = up_out_cell(50.0, 50.0, std::f64::consts::LN_2, (-2.0f64).exp()).unwrap();
+    let tie = up_out_cell(50.0, 50.0, std::f64::consts::LN_2, 0.1353352832366127).unwrap();
     assert!(!tie.barrier_hit);
     for invalid in [0.0, 1.0, f64::NAN] {
         assert!(up_out_cell(s, s, 0.2, invalid).is_err());
@@ -179,14 +185,14 @@ fn remediation_bridge_retains_rare_hits() {
 #[test]
 fn remediation_first_passage_rebate() {
     // With a/sqrt(V)=1 and a right touch, F(1/2) = 2 Phi(-1).
-    let left = 100.0 * (-0.2_f64).exp();
+    let left = 81.87307530779819;
     let stochastic = up_out_cell(left, 100.0, 0.2, 0.3173105078629141).unwrap();
     let deterministic = up_out_cell(80.0, 125.0, 0.0, 0.5).unwrap();
     // Opposite endpoint gives c=1, so F(1/2)=1/2 + exp(2) Φ(-2).
-    let crossed = up_out_cell(left, 100.0 * 0.2f64.exp(), 0.2, 0.6681020012231706).unwrap();
+    let crossed = up_out_cell(left, 122.14027581601698, 0.2, 0.6681020012231706).unwrap();
     for payoff in [stochastic, deterministic, crossed] {
         assert!((payoff.hit_time - 0.5).abs() < 1e-13);
-        assert!((payoff.value_amount(Currency::USD).unwrap() - 0.05f64.exp()).abs() < 1e-13);
+        assert!((payoff.value_amount(Currency::USD).unwrap() - 1.0512710963760241).abs() < 1e-13);
     }
 }
 
@@ -269,7 +275,7 @@ fn test_rebate_at_hit_grows_forward_from_hit_time() {
             .expect("valid payoff event");
     }
 
-    let expected = rebate * (rate * (1.0 - 0.4)).exp();
+    let expected = 5.1522726697675845;
     let value = payoff.value(Currency::USD).expect("valid payoff").amount();
     assert!(
         (value - expected).abs() < 1e-10,
@@ -295,7 +301,12 @@ fn test_rebate_at_hit_grows_forward_from_hit_time() {
     for step in 1..=10usize {
         let spot = if step >= 4 { 125.0 } else { 100.0 };
         payoff_expiry
-            .on_event(&mut create_path_state(step, step as f64 / 10.0, spot, 0.5))
+            .on_event(&mut create_path_state(
+                step,
+                [0., 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.][step],
+                spot,
+                0.5,
+            ))
             .expect("valid payoff event");
     }
     assert!(
@@ -339,7 +350,12 @@ fn knock_in_rebate_requires_expiry_timing() {
         .expect("valid payoff event");
     for step in 1..=10usize {
         payoff
-            .on_event(&mut create_path_state(step, step as f64 / 10.0, 100.0, 0.5))
+            .on_event(&mut create_path_state(
+                step,
+                [0., 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.][step],
+                100.0,
+                0.5,
+            ))
             .expect("valid payoff event");
     }
     assert!((payoff.value(Currency::USD).expect("valid payoff").amount() - rebate).abs() < 1e-10);
@@ -365,7 +381,7 @@ fn test_barrier_put_payoff() {
         let spot = 90.0; // Below barrier, below strike (ITM put)
         let mut state = create_path_state(
             step,
-            step as f64 / 10.0,
+            [0., 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.][step],
             spot,
             if step == 0 { 0.0 } else { 0.5 },
         );
@@ -401,7 +417,12 @@ fn test_barrier_rebate() {
     let mut s2 = create_path_state(1, 0.1, 125.0, 0.5); // Hit
     barrier_call.on_event(&mut s2).expect("valid payoff event");
     for step in 2..=10 {
-        let mut state = create_path_state(step, step as f64 / 10.0, 130.0, 0.5);
+        let mut state = create_path_state(
+            step,
+            [0., 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.][step],
+            130.0,
+            0.5,
+        );
         barrier_call
             .on_event(&mut state)
             .expect("valid payoff event");
@@ -473,7 +494,7 @@ fn gbm_crossing_uses_the_declared_volatility() {
             (3, 110.0),
             (4, 118.0),
         ] {
-            let mut state = PathState::new(step, step as f64 * 0.25);
+            let mut state = PathState::new(step, [0., 0.25, 0.5, 0.75, 1.][step]);
             state.set(state_keys::SPOT, spot);
             if step > 0 {
                 state.set_uniform_random(0.5);
@@ -536,7 +557,7 @@ fn test_bridge_uses_unshifted_barrier_no_double_correction() {
 
     // Remaining steps stay below barrier; terminal spot 95.
     for (step, spot) in [(2usize, 96.0), (3, 97.0), (4, 95.0)] {
-        let mut s = PathState::new(step, step as f64 * 0.25);
+        let mut s = PathState::new(step, [0., 0.25, 0.5, 0.75, 1.][step]);
         s.set(state_keys::SPOT, spot);
         s.set_uniform_random(0.999);
         payoff.on_event(&mut s).expect("valid payoff event");

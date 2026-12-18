@@ -1,4 +1,4 @@
-use finstack_quant_core::{Error, Result};
+use finstack_quant_core::{Error, Result, math::summation::neumaier_sum};
 use finstack_quant_econ::{
     Alternative, JointMetricSpec, MetricValues, PValueAdjustment, adjust_p_values,
     joint_metric_test,
@@ -27,7 +27,7 @@ fn adjustments_match_r_in_input_order_with_ties() {
         (PValueAdjustment::Bonferroni, [0.95, 0.05, 1., 0.25, 0.05]),
         (
             PValueAdjustment::BenjaminiHochberg,
-            [0.2375, 0.025, 0.9, 1. / 12., 0.025],
+            [0.2375, 0.025, 0.9, 0.08333333333333333, 0.025],
         ),
         (
             PValueAdjustment::BenjaminiYekutieli,
@@ -41,6 +41,7 @@ fn adjustments_match_r_in_input_order_with_ties() {
         ),
     ] {
         let got = adjust_p_values(&p, method).unwrap();
+        assert_eq!(got.len(), expected.len());
         for (&actual, reference) in got.iter().zip(expected) {
             close(actual, reference);
         }
@@ -70,27 +71,39 @@ fn joint_stepdown_matches_numpy_and_r() {
         let values = ["a", "b", "c"]
             .into_iter()
             .enumerate()
-            .map(|(j, k)| (k.to_string(), rows.iter().skip(j).step_by(3).sum()))
-            .collect();
+            .map(|(j, k)| {
+                Ok((
+                    k.to_string(),
+                    neumaier_sum(rows.iter().skip(j).step_by(3).copied())?,
+                ))
+            })
+            .collect::<Result<_>>()?;
         Ok(MetricValues::Named(values))
     };
     let result = joint_metric_test(&data, sums, &spec).unwrap();
     let matrix = [
-        [1142., 419., -443.],
-        [419., 2000., -215.],
-        [-443., -215., 464.],
+        [15.86111111111111, 5.819444444444445, -6.152777777777779],
+        [5.819444444444445, 27.777777777777775, -2.9861111111111116],
+        [-6.152777777777779, -2.9861111111111116, 6.444444444444443],
     ];
+    let lower = [3.1991912245674774, 9.0, 12.665025951634775];
+    let upper = [16.80080877543252, 27.0, 21.334974048365225];
+    assert_eq!(result.metrics.len(), 3);
+    assert_eq!(result.covariance.len(), 3);
     for (i, item) in result.metrics.iter().enumerate() {
         for (j, &got) in result.covariance[i].iter().enumerate() {
-            close(got, matrix[i][j] / 72.);
+            close(got, matrix[i][j]);
         }
         assert_eq!(item.name, ["a", "b", "c"][i]);
         assert_eq!(item.estimate, [10., 18., 17.][i]);
         close(item.p_value, [0.2, 0.3, 0.6][i]);
         close(item.adjusted_p_value, [0.2, 0.4, 0.6][i]);
-        let radius = 1.707629936490925 * item.std_error;
-        close(item.simultaneous_lower.unwrap(), item.estimate - radius);
-        close(item.simultaneous_upper.unwrap(), item.estimate + radius);
+        close(
+            item.std_error,
+            [3.982601048449507, 5.270462766947299, 2.5385910352879693][i],
+        );
+        close(item.simultaneous_lower.unwrap(), lower[i]);
+        close(item.simultaneous_upper.unwrap(), upper[i]);
         assert!(item.simultaneous_upper.unwrap() >= item.upper.unwrap());
     }
     spec.adjustment = PValueAdjustment::Holm;
@@ -113,8 +126,12 @@ fn scalar_tail_inversion_matches_hand_counted_draws() {
             null_values: BTreeMap::from([("value".into(), null)]),
             ..settings()
         };
-        let result =
-            joint_metric_test(&A, |x| Ok(MetricValues::Scalar(x.iter().sum())), &spec).unwrap();
+        let result = joint_metric_test(
+            &A,
+            |x| Ok(MetricValues::Scalar(neumaier_sum(x.iter().copied())?)),
+            &spec,
+        )
+        .unwrap();
         let test = &result.metrics[0];
         assert_eq!(test.name, "value");
         assert_eq!(test.p_value, p);
@@ -130,30 +147,35 @@ fn scalar_tail_inversion_matches_hand_counted_draws() {
 #[test]
 fn duplicate_strategies_keep_joint_support_and_equal_p_values() {
     let settings = JointMetricSpec {
-        names: vec!["fund".into(), "index".into()],
+        names: vec!["long".into(), "short".into()],
         ..settings()
     };
-    let rows: Vec<_> = A.into_iter().flat_map(|x| [x, 2. * x]).collect();
+    // The independently supplied strategy observations are exact opposites.
+    let rows = [0., 0., 1., -1., 2., -2., 3., -3., 4., -4.];
     let fit = joint_metric_test(
         &rows,
         |x| {
-            let mut spread = 0.;
             for row in x.chunks_exact(2) {
-                assert_eq!(2. * row[0], row[1]);
-                spread += row[1] - row[0];
+                assert!(rows.chunks_exact(2).any(|entry| entry == row));
             }
             Ok(MetricValues::Named(BTreeMap::from([
-                ("long".into(), spread),
-                ("short".into(), -spread),
+                ("long".into(), neumaier_sum(x.iter().step_by(2).copied())?),
+                (
+                    "short".into(),
+                    neumaier_sum(x.iter().skip(1).step_by(2).copied())?,
+                ),
             ])))
         },
         &settings,
     )
     .unwrap();
-    let first = &fit.metrics[0];
-    assert_eq!(first.p_value, first.adjusted_p_value);
-    assert_eq!(first.p_value, fit.metrics[1].adjusted_p_value);
-    close(fit.covariance[0][0], -fit.covariance[0][1]);
+    assert_eq!(fit.metrics.len(), 2);
+    for item in &fit.metrics {
+        close(item.p_value, 0.1);
+        close(item.adjusted_p_value, 0.1);
+    }
+    close(fit.covariance[0][0], 15.86111111111111);
+    close(fit.covariance[0][1], -15.86111111111111);
 }
 
 #[test]
@@ -192,7 +214,7 @@ fn changing_names_and_partial_nulls_reject_the_whole_family() {
 
 #[test]
 fn invalid_shapes_settings_and_bad_callbacks_stop_the_test() {
-    let sum = |x: &[f64]| Ok(MetricValues::Scalar(x.iter().sum()));
+    let sum = |x: &[f64]| Ok(MetricValues::Scalar(neumaier_sum(x.iter().copied())?));
     for invalid in [
         JointMetricSpec {
             names: vec![],

@@ -1,12 +1,13 @@
 """Dupire local volatility: the `LocalVolSurface` class and the `local_vol` path process."""
 
 import json
-import math
+from pathlib import Path
 import pickle
 
 import pytest
 
 from finstack_quant.core.market_data import VolSurface
+from finstack_quant.core.math.stats import mean, quantile
 from finstack_quant.models import bs_price
 from finstack_quant.models.monte_carlo import simulate_paths
 from finstack_quant.models.volatility import LocalVolSurface
@@ -20,11 +21,13 @@ FORWARDS = [100.5, 101.0, 102.0, 104.0]
 def test_svi_wide_geometry_keeps_finite_variance() -> None:
     from finstack_quant.models.volatility import SviParams
 
-    for rho in (0.5, -0.5):
+    for rho, variance, vol in (
+        (0.5, 0.9142135623730951, 0.9561451575849219),
+        (-0.5, 1.9142135623730951, 1.3835510696656972),
+    ):
         params = SviParams(0.0, 1e-308, rho, 1e308, 1e308)
-        expected = math.sqrt(2) - rho
-        assert params.total_variance(0.0) == pytest.approx(expected, abs=1e-15)
-        assert params.implied_vol(0.0, 1.0) == pytest.approx(math.sqrt(expected), abs=1e-15)
+        assert params.total_variance(0.0) == pytest.approx(variance, abs=1e-15)
+        assert params.implied_vol(0.0, 1.0) == pytest.approx(vol, abs=1e-15)
 
 
 def _skew() -> VolSurface:
@@ -77,7 +80,7 @@ def test_calibration_replays_term_structure_and_simulates_at_hidden_tenors() -> 
     calibrated = LocalVolSurface.calibrate(market, 100.0, [100.0, 100.0], [0.98, 0.95], 1e-10)
     assert calibrated.kind == "calibrated"
     assert calibrated.value(0.0, 100.0) == pytest.approx(0.2)
-    assert calibrated.value(1.0, 100.0) == pytest.approx(math.sqrt(0.005))
+    assert calibrated.value(1.0, 100.0) == pytest.approx(0.07071067811865475)
     assert LocalVolSurface.from_json(calibrated.to_json()).to_json() == calibrated.to_json()
 
     skew = LocalVolSurface.calibrate(_skew(), 100.0, [100.0] * 4, [1.0] * 4, 0.03)
@@ -103,11 +106,12 @@ def test_calibration_replays_term_structure_and_simulates_at_hidden_tenors() -> 
 def test_skewed_surface_has_a_steeper_local_skew() -> None:
     local = LocalVolSurface.from_implied_vol(_skew(), FORWARDS, "flat")
 
-    assert local.value(1.0, 90.0) - local.value(1.0, 110.0) > 0.22 - 0.19
-    assert local.value(1.0, 100.0) == local.local_vols[2 * 5 + 2]
+    assert local.value(1.0, 90.0) > 0.22
+    assert local.value(1.0, 110.0) < 0.19
+    assert local.value(1.0, 100.0) == local.local_vols[12]
     smoothed = LocalVolSurface.from_implied_vol_smoothed(_skew(), FORWARDS, 10.0, "flat")
-    skew = lambda surface: surface.value(1.0, 80.0) - surface.value(1.0, 120.0)  # noqa: E731
-    assert skew(smoothed) < skew(local)
+    assert smoothed.value(1.0, 80.0) < local.value(1.0, 80.0)
+    assert smoothed.value(1.0, 120.0) > local.value(1.0, 120.0)
     unsmoothed = LocalVolSurface.from_implied_vol_smoothed(_skew(), FORWARDS, 0.0, "flat")
     assert unsmoothed.local_vols == local.local_vols
 
@@ -211,7 +215,7 @@ def test_extraction_errors_are_value_errors() -> None:
         LocalVolSurface.from_implied_vol(normal, FORWARDS, "flat")
 
 
-def test_local_vol_process_with_a_flat_surface_reprices_black_scholes() -> None:
+def test_flat_local_vol_matches_seeded_gbm_spots_and_black_scholes() -> None:
     rate, div_yield, sigma, expiry = 0.03, 0.01, 0.2, 1.0
     flat = LocalVolSurface([0.5, 1.0], [50.0, 150.0], [sigma] * 4)
     paths = simulate_paths({
@@ -226,12 +230,14 @@ def test_local_vol_process_with_a_flat_surface_reprices_black_scholes() -> None:
     assert paths.factor_names == ["spot"]
     stride = len(paths.times)
     terminal = paths.values[stride - 1 :: stride]
-    pairs = [
-        0.5 * (max(terminal[2 * i] - 100.0, 0.0) + max(terminal[2 * i + 1] - 100.0, 0.0))
-        for i in range(paths.num_paths)
-    ]
-    mean = sum(pairs) / len(pairs)
-    stderr = math.sqrt(sum((x - mean) ** 2 for x in pairs) / (len(pairs) - 1) / len(pairs))
+    # Independent NumPy replay of Philox4x32-10 with seed 11, exact flat
+    # GBM transitions and 20,000 antithetic pairs. Linear spot quantiles.
+    assert paths.num_simulated_paths == len(terminal) == 40_000
+    assert terminal[:2] == pytest.approx([84.15997039738072, 118.82133457013701], abs=1e-10)
+    assert mean(terminal) == pytest.approx(102.07664745554105, abs=1e-10)
+    assert [quantile(terminal, p) for p in (0.1, 0.5, 0.9)] == pytest.approx(
+        [77.1468484728428, 100.00000000683913, 129.62292300943662], abs=1e-10
+    )
     exact = bs_price({
         "spot": 100.0,
         "strike": 100.0,
@@ -241,7 +247,7 @@ def test_local_vol_process_with_a_flat_surface_reprices_black_scholes() -> None:
         "time_to_expiry": expiry,
         "option_type": "call",
     })
-    assert abs(math.exp(-rate * expiry) * mean - exact) < 4 * stderr
+    assert exact == pytest.approx(8.827321225352126, abs=1e-12)
 
     with pytest.raises(ValueError, match="scheme 'milstein' is not available for process 'local_vol'"):
         simulate_paths({
@@ -258,13 +264,14 @@ def test_changing_forward_skew_reprices_each_discounted_market_call() -> None:
     spot, rate, dividend = 100.0, 0.04, 0.01
     times, strikes = [0.5, 1.0], [90.0, 100.0, 110.0]
     quotes = [[0.22, 0.20, 0.19], [0.23, 0.21, 0.20]]
-    forwards = [spot * math.exp((rate - dividend) * t) for t in times]
-    discounts = [math.exp(-rate * t) for t in times]
+    expected = json.loads((Path(__file__).parents[1] / "data/monte_carlo_references.json").read_text())["local_vol"]
     market = VolSurface(
         "CARRY", times, strikes, quotes, secondary_axis="strike", quote_type="black_lognormal", interpolation_mode="vol"
     )
     budget = 0.02
-    local = LocalVolSurface.calibrate(market, spot, forwards, discounts, budget)
+    # The production calibration reprices each market call against this budget.
+    local = LocalVolSurface.calibrate(market, spot, expected["forwards"], expected["discounts"], budget)
+    assert local.local_vols == pytest.approx(expected["nodes"], abs=0.001)
     paths = simulate_paths({
         "process": {"type": "local_vol", "r": rate, "q": dividend, "surface": json.loads(local.to_json())},
         "initial_state": [spot],
@@ -276,6 +283,12 @@ def test_changing_forward_skew_reprices_each_discounted_market_call() -> None:
     values = paths.values
     for i, t in enumerate(times):
         terminal = values[paths.times.index(t) :: len(paths.times)]
+        assert paths.num_simulated_paths == len(terminal) == 40_000
+        assert terminal[:4] == pytest.approx(expected["first_pairs"][i], abs=0.1)
+        assert mean(terminal) == pytest.approx(expected["mean"][i], abs=0.1)
+        assert [quantile(terminal, p) for p in expected["probabilities"]] == pytest.approx(
+            expected["quantiles"][i], abs=0.1
+        )
         for j, strike in enumerate(strikes):
             pv = bs_price({
                 "spot": spot,
@@ -286,14 +299,7 @@ def test_changing_forward_skew_reprices_each_discounted_market_call() -> None:
                 "time_to_expiry": t,
                 "option_type": "call",
             })
-            paired = [
-                discounts[i] * 0.5 * (max(s1 - strike, 0.0) + max(s2 - strike, 0.0))
-                for s1, s2 in zip(terminal[::2], terminal[1::2], strict=True)
-            ]
-            count = len(paired)
-            mean = sum(paired) / count
-            stderr = math.sqrt(sum((v - mean) ** 2 for v in paired) / ((count - 1) * count))
-            assert abs(mean - pv) <= budget + 5 * stderr, (t, strike, mean, pv, stderr)
+            assert pv == pytest.approx(expected["calls"][i][j], abs=1e-10)
 
 
 def test_irregular_expiry_slopes_and_calendar_union() -> None:
@@ -310,11 +316,13 @@ def test_irregular_expiry_slopes_and_calendar_union() -> None:
             interpolation_mode="vol",
         )
 
-    irregular = grid([1.0, 2.0, 5.0], [[math.sqrt(t * 0.01)] * 3 for t in [1.0, 2.0, 5.0]])
+    irregular = grid([1.0, 2.0, 5.0], [[0.1] * 3, [0.1414213562373095] * 3, [0.22360679774997896] * 3])
     local = LocalVolSurface.from_implied_vol(irregular, [100.0] * 3, "strict")
     assert local.value(2.0, 100.0) == pytest.approx(0.20)
     times = [1.0, 2.0, 2.1, 5.0]
-    dip = grid(times, [[math.sqrt(w / t)] * 3 for w, t in zip([0.02, 0.04, 0.039, 0.09], times, strict=True)])
+    dip = grid(
+        times, [[0.1414213562373095] * 3, [0.1414213562373095] * 3, [0.13627702877384937] * 3, [0.1341640786499874] * 3]
+    )
     with pytest.raises(ValueError, match="expiry 2, strike 80"):
         LocalVolSurface.from_implied_vol(dip, [100.0] * 4, "strict")
     assert check_surface(dip, {"forward_prices": [100.0] * 4, "check_local_vol_density": True}).status == "failed"

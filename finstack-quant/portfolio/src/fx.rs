@@ -366,7 +366,8 @@ mod tests {
         )
         .expect("ISO curve ids should resolve without a map");
 
-        let expected = 100.0 * 0.0067 * 0.99 / 0.95;
+        // Covered interest parity for 100 JPY at the stated one-year discount factors.
+        let expected = 0.6982105263157895;
         assert!((converted.amount() - expected).abs() < 1e-12);
         assert_eq!(converted.currency(), Currency::USD);
     }
@@ -399,7 +400,8 @@ mod tests {
         )
         .expect("explicit curve map should resolve JPY-OIS");
 
-        let expected = 100.0 * 0.0067 * 0.99 / 0.95;
+        // Covered interest parity for 100 JPY at the stated one-year discount factors.
+        let expected = 0.6982105263157895;
         assert!((converted.amount() - expected).abs() < 1e-12);
     }
 }

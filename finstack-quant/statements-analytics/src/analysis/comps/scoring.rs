@@ -680,11 +680,12 @@ mod tests {
             &[dimension(false, f64::MAX), dimension(false, f64::MAX)],
         )
         .expect("large finite weights normalize");
-        assert!(result.composite_score.is_finite());
-        assert_eq!(
-            result.composite_score,
-            z_score(&[10.0, 20.0], 30.0).expect("z score")
-        );
+        // Mean 15, sample SD sqrt(50), both components identical.
+        assert!((result.composite_score - 2.1213203435596424).abs() < 1e-12);
+        assert_eq!(result.confidence, 0.0);
+        for row in &result.dimensions {
+            assert!((row.z_score - 2.1213203435596424).abs() < 1e-12);
+        }
     }
 
     #[test]
@@ -711,8 +712,12 @@ mod tests {
         let regression_r_squared = result.dimensions[0]
             .r_squared
             .expect("regression confidence");
-        assert!(regression_r_squared > 0.9);
-        assert_eq!(result.confidence, regression_r_squared);
+        // Least squares y=10x+1, residuals -1,2,-1. The univariate
+        // signal dominates the composite but has no regression weight.
+        assert!((regression_r_squared - 0.970873786407767).abs() < 1e-12);
+        assert!((result.confidence - 0.970873786407767).abs() < 1e-12);
+        assert!((result.composite_score - 1.872125628512157).abs() < 1e-12);
+        assert!((result.dimensions[0].regression_residual.unwrap() + 1.0).abs() < 1e-12);
     }
 
     #[test]

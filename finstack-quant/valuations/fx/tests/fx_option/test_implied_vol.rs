@@ -2,6 +2,9 @@
 //!
 //! Tests the implied volatility solver including convergence,
 //! boundary handling, and numerical stability.
+//! USD premiums are offline QuantLib 1.43 BlackCalculator values for each
+//! EUR 1m option, using actual days / 365, cash spot and continuous flat rates.
+//! The IV tolerances allow for the solver stopping error in decimal volatility.
 
 use super::helpers::*;
 use finstack_quant_valuations_core::instruments::Instrument;
@@ -9,20 +12,13 @@ use time::macros::date;
 
 #[test]
 fn test_implied_vol_recovers_market_vol() {
-    // Arrange: Price option at market vol, then solve for IV
     let as_of = date!(2024 - 01 - 01);
     let expiry = date!(2025 - 01 - 01);
     let call = build_call_option(as_of, expiry, 1.20, 1_000_000.0);
     let params = MarketParams::atm();
     let market = build_market_context(as_of, params);
 
-    // Act: Get market price, then solve for IV
-    let market_pv =
-        finstack_quant_core::money::Money::new(analytical_fx_price(&call, params, as_of), QUOTE)
-            .expect("valid money fixture");
-    let implied_vol = call
-        .implied_vol(&market, as_of, market_pv.amount())
-        .unwrap();
+    let implied_vol = call.implied_vol(&market, as_of, ATM_CALL_USD).unwrap();
 
     // Assert: Should recover market vol (15%)
     assert_approx_eq(
@@ -44,12 +40,8 @@ fn test_implied_vol_high_vol_scenario() {
     let market = build_market_context(as_of, params);
 
     // Act
-    let market_pv =
-        finstack_quant_core::money::Money::new(analytical_fx_price(&call, params, as_of), QUOTE)
-            .expect("valid money fixture");
-    let implied_vol = call
-        .implied_vol(&market, as_of, market_pv.amount())
-        .unwrap();
+    let market_pv = 175_683.359_607_811_03;
+    let implied_vol = call.implied_vol(&market, as_of, market_pv).unwrap();
 
     // Assert: Should recover high vol (35%)
     assert_approx_eq(implied_vol, 0.35, 1e-6, 1e-6, "IV should recover high vol");
@@ -65,12 +57,8 @@ fn test_implied_vol_low_vol_scenario() {
     let market = build_market_context(as_of, params);
 
     // Act
-    let market_pv =
-        finstack_quant_core::money::Money::new(analytical_fx_price(&call, params, as_of), QUOTE)
-            .expect("valid money fixture");
-    let implied_vol = call
-        .implied_vol(&market, as_of, market_pv.amount())
-        .unwrap();
+    let market_pv = 37_145.536_364_859_92;
+    let implied_vol = call.implied_vol(&market, as_of, market_pv).unwrap();
 
     // Assert: Should recover low vol (5%)
     assert_approx_eq(implied_vol, 0.05, 1e-6, 1e-6, "IV should recover low vol");
@@ -86,10 +74,8 @@ fn test_implied_vol_put_option() {
     let market = build_market_context(as_of, params);
 
     // Act
-    let market_pv =
-        finstack_quant_core::money::Money::new(analytical_fx_price(&put, params, as_of), QUOTE)
-            .expect("valid money fixture");
-    let implied_vol = put.implied_vol(&market, as_of, market_pv.amount()).unwrap();
+    let market_pv = 59_248.871_128_481_43;
+    let implied_vol = put.implied_vol(&market, as_of, market_pv).unwrap();
 
     // Assert
     assert_approx_eq(
@@ -111,12 +97,8 @@ fn test_implied_vol_itm_option() {
     let market = build_market_context(as_of, params);
 
     // Act
-    let market_pv =
-        finstack_quant_core::money::Money::new(analytical_fx_price(&call, params, as_of), QUOTE)
-            .expect("valid money fixture");
-    let implied_vol = call
-        .implied_vol(&market, as_of, market_pv.amount())
-        .unwrap();
+    let market_pv = 144_235.049_430_963_6;
+    let implied_vol = call.implied_vol(&market, as_of, market_pv).unwrap();
 
     // Assert
     assert_approx_eq(
@@ -138,12 +120,8 @@ fn test_implied_vol_otm_option() {
     let market = build_market_context(as_of, params);
 
     // Act
-    let market_pv =
-        finstack_quant_core::money::Money::new(analytical_fx_price(&call, params, as_of), QUOTE)
-            .expect("valid money fixture");
-    let implied_vol = call
-        .implied_vol(&market, as_of, market_pv.amount())
-        .unwrap();
+    let market_pv = 29_038.619_709_817_72;
+    let implied_vol = call.implied_vol(&market, as_of, market_pv).unwrap();
 
     // Assert
     assert_approx_eq(
@@ -165,12 +143,8 @@ fn test_implied_vol_short_dated_option() {
     let market = build_market_context(as_of, params);
 
     // Act
-    let market_pv =
-        finstack_quant_core::money::Money::new(analytical_fx_price(&call, params, as_of), QUOTE)
-            .expect("valid money fixture");
-    let implied_vol = call
-        .implied_vol(&market, as_of, market_pv.amount())
-        .unwrap();
+    let market_pv = 38_724.902_861_443_6;
+    let implied_vol = call.implied_vol(&market, as_of, market_pv).unwrap();
 
     // Assert
     assert_approx_eq(
@@ -192,12 +166,8 @@ fn test_implied_vol_long_dated_option() {
     let market = build_market_context(as_of, params);
 
     // Act
-    let market_pv =
-        finstack_quant_core::money::Money::new(analytical_fx_price(&call, params, as_of), QUOTE)
-            .expect("valid money fixture");
-    let implied_vol = call
-        .implied_vol(&market, as_of, market_pv.amount())
-        .unwrap();
+    let market_pv = 122_284.211_782_290_79;
+    let implied_vol = call.implied_vol(&market, as_of, market_pv).unwrap();
 
     // Assert
     assert_approx_eq(
@@ -238,14 +208,7 @@ fn test_implied_vol_recovers_price_after_override_is_removed() {
 
     // Price on the 15% surface with an explicit 25% quote on the instrument.
     let target = call.value(&market, as_of).expect("price with override");
-    let expected = analytical_fx_price(
-        &call,
-        MarketParams {
-            vol: override_vol,
-            ..params
-        },
-        as_of,
-    );
+    let expected = 129_334.779_486_242_25;
     assert_eq!(target.currency(), QUOTE);
     assert_approx_eq(
         target.amount(),
@@ -258,7 +221,7 @@ fn test_implied_vol_recovers_price_after_override_is_removed() {
     call.instrument_pricing_overrides
         .market_quotes
         .implied_volatility = None;
-    let implied_vol = call.implied_vol(&market, as_of, target.amount()).unwrap();
+    let implied_vol = call.implied_vol(&market, as_of, expected).unwrap();
     assert_approx_eq(
         implied_vol,
         override_vol,

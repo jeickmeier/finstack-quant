@@ -31,8 +31,8 @@ def test_map_pd_notches_to_the_owning_band() -> None:
     assert scale.grades[result.grade_index].label == "BBB"
 
     # A PD exactly on a band's upper bound belongs to that band, not the next.
-    boundary = scale.grades[3].upper_pd
-    assert scale.map_pd(boundary).grade == scale.grades[3].label
+    boundary = 0.005
+    assert scale.map_pd(boundary).grade == "BBB"
 
 
 def test_map_pd_rejects_non_finite() -> None:
@@ -50,8 +50,8 @@ def test_map_pd_rejects_out_of_range_probabilities() -> None:
         with pytest.raises(ValueError, match=r"outside \[0, 1\]"):
             scale.map_pd(bad)
     # The closed unit interval itself is accepted.
-    assert scale.map_pd(0.0).grade == scale.grades[0].label
-    assert scale.map_pd(1.0).grade == scale.grades[-1].label
+    assert scale.map_pd(0.0).grade == "AAA"
+    assert scale.map_pd(1.0).grade == "CC/C"
 
 
 def test_map_pds_builds_a_grading_table() -> None:
@@ -67,8 +67,21 @@ def test_master_scale_json_pickle_and_frame() -> None:
     import pickle
 
     scale = pd.MasterScale.default_calibration()
-    assert pd.MasterScale.from_json(scale.to_json()).n_grades == scale.n_grades
-    assert pickle.loads(pickle.dumps(scale))  # noqa: S301 - trusted in-process round trip.grades == scale.grades
+    # Published default eight-band calibration, decimal PDs, inclusive upper limits.
+    expected = [
+        ("AAA", 0.0001, 0.00004),
+        ("AA", 0.0005, 0.0002),
+        ("A", 0.001, 0.0007),
+        ("BBB", 0.005, 0.002),
+        ("BB", 0.02, 0.01),
+        ("B", 0.07, 0.04),
+        ("CCC", 0.25, 0.12),
+        ("CC/C", 1.0, 0.4),
+    ]
+    unpickled = pickle.loads(pickle.dumps(scale))  # noqa: S301 - trusted in-process round trip
+    for restored in (unpickled, pd.MasterScale.from_json(scale.to_json())):
+        assert restored.to_json() == scale.to_json()
+        assert [(row.label, row.upper_pd, row.central_pd) for row in restored.grades] == expected
     frame = scale.to_pandas()
     assert list(frame.columns) == ["label", "upper_pd", "central_pd"]
     assert len(frame) == scale.n_grades

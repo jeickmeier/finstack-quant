@@ -1,16 +1,20 @@
 //! Untimed private-input work records for the frozen CCM-I3 query matrix.
 //!
-//! The explicit test-only recipe matches the frozen benchmark helper; no
-//! existing public fixture file, production counter or API is changed.
+//! Compare full and indexed production visitors against independent dated
+//! windows. Counts describe rows passed to the production visitor.
+
+#[path = "support/accrual_reference.rs"]
+mod reference;
+use finstack_quant_core::math::summation::neumaier_sum;
 
 use super::engine::{
-    AccrualConfig, AccrualIndex, PeriodInputs, accrue_in_period, accrued_interest_amount,
+    AccrualConfig, AccrualIndex, PeriodInputs, accrued_interest_amount,
     find_active_periods_and_elapsed,
 };
 use crate::builder::{CashFlowSchedule, CouponType, FixedCouponSpec, RollRule, ScheduleParams};
 use finstack_quant_core::canonical::{CANONICAL_VERSION, content_hash};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, DayCount, StubKind, Tenor};
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::money::Money;
 use rust_decimal_macros::dec;
 use serde_json::{Value, json};
@@ -18,7 +22,6 @@ use std::collections::BTreeSet;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::mem::size_of;
-use time::Month;
 
 const EXPECTED_IDS: [&str; 20] = [
     "scaling_accrued_per_exercise_date/per_call_rebuild/60",
@@ -62,17 +65,9 @@ impl Shape {
     }
 }
 
-fn issue() -> Date {
-    Date::from_calendar_date(2025, Month::January, 15).unwrap()
-}
-
-fn schedule(periods: usize) -> CashFlowSchedule {
+fn schedule(issue: Date, maturity: Date) -> CashFlowSchedule {
     CashFlowSchedule::builder()
-        .principal(
-            Money::from((1_000_000_i64, Currency::USD)),
-            issue(),
-            issue().add_months(periods as i32).unwrap(),
-        )
+        .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.06),
@@ -90,89 +85,6 @@ fn schedule(periods: usize) -> CashFlowSchedule {
         })
         .build(None)
         .unwrap()
-}
-
-fn dates(periods: usize, shape: Shape) -> Vec<Date> {
-    (0..periods)
-        .map(|i| match shape {
-            Shape::Synthetic => issue() + time::Duration::days(i as i64 * 30 + 15),
-            shape => {
-                let span = periods / 4;
-                let offset = match shape {
-                    Shape::Early | Shape::Synthetic => 0,
-                    Shape::Middle => periods / 2,
-                    Shape::Late => 3 * periods / 4,
-                };
-                issue()
-                    .add_months((offset + i * span / periods) as i32)
-                    .unwrap()
-                    + time::Duration::days(15)
-            }
-        })
-        .collect()
-}
-
-fn reference(periods: usize, as_of: Date) -> f64 {
-    for period in 0..periods {
-        let start = issue().add_months(period as i32).unwrap();
-        let end = issue().add_months((period + 1) as i32).unwrap();
-        if start <= as_of && as_of < end {
-            return 1_000_000.0 * 0.06 * (as_of - start).whole_days() as f64 / 365.0;
-        }
-    }
-    0.0
-}
-
-// Observe the current private search bounds; the independent linear model and
-// original full collector below retain the frozen pre-I3 comparison.
-fn observed_bounds(index: &AccrualIndex, as_of: Date) -> (usize, usize) {
-    let first = index
-        .period_inputs
-        .partition_point(|inputs| inputs.payment_date <= as_of);
-    let upper = index
-        .suffix_min_coupon_start
-        .partition_point(|&start| start <= as_of);
-    (first, upper)
-}
-
-// Independent linear scans, deliberately not the proposed suffix index.
-fn proposed_bounds(inputs: &[PeriodInputs], as_of: Date) -> (usize, usize) {
-    let first = inputs
-        .iter()
-        .position(|p| p.payment_date > as_of)
-        .unwrap_or(inputs.len());
-    let upper = inputs
-        .iter()
-        .rposition(|p| p.start <= as_of)
-        .map_or(0, |i| i + 1);
-    (first, upper)
-}
-
-fn selected(
-    index: &AccrualIndex,
-    as_of: Date,
-    bounds: (usize, usize),
-) -> Vec<(&PeriodInputs, f64)> {
-    let (first, upper) = bounds;
-    assert!(first <= index.period_inputs.len() && upper <= index.period_inputs.len());
-    if first >= upper {
-        Vec::new()
-    } else {
-        find_active_periods_and_elapsed(&index.period_inputs[first..upper], as_of, &index.cfg)
-            .expect("frozen matrix windows succeed")
-    }
-}
-
-fn scalar(active: &[(&PeriodInputs, f64)]) -> f64 {
-    let mut total = finstack_quant_core::math::summation::NeumaierAccumulator::default();
-    for &(inputs, elapsed) in active {
-        total
-            .add(accrue_in_period(inputs, elapsed).unwrap())
-            .unwrap();
-    }
-    let value = total.get_total().unwrap();
-    assert!(value.is_finite());
-    value
 }
 
 fn identities(inputs: &[PeriodInputs], active: &[(&PeriodInputs, f64)]) -> Vec<(usize, u64)> {
@@ -210,9 +122,17 @@ fn case_record(periods: usize, shape: Shape, rebuild: bool) -> Value {
         ),
         _ => format!("ccm_accrued_contractual_band/{}/{periods}", shape.label()),
     };
-    let schedule = schedule(periods);
+    let reference = reference::load(periods, shape.label());
+    let issue = reference.coupons.first().expect("issue").0;
+    let maturity = reference.coupons.last().expect("maturity").1;
+    let schedule = schedule(issue, maturity);
     let config = AccrualConfig::default();
-    let dates = dates(periods, shape);
+    let dates: Vec<_> = reference
+        .results
+        .queries
+        .iter()
+        .map(|query| query.0)
+        .collect();
     schedule.validate().unwrap();
     assert_eq!(schedule.get_flows().len(), periods + 2);
     assert_eq!(schedule.coupons().count(), periods);
@@ -242,87 +162,64 @@ fn case_record(periods: usize, shape: Shape, rebuild: bool) -> Value {
     let rows = private_rows(inputs);
     let mut full_visits = 0usize;
     let mut actual_visits = 0usize;
-    let mut proposed_visits = 0usize;
-    let mut outer_full = 0.0;
-    let mut outer_full_money = 0.0;
-    let mut outer_public = 0.0;
-    let mut outer_proposed = 0.0;
-    let mut outer_reference = 0.0;
+    let mut indexed_quotes = Vec::with_capacity(periods);
+    let mut direct_quotes = Vec::with_capacity(periods);
     let mut queries = Vec::with_capacity(dates.len());
-    for (ordinal, &date) in dates.iter().enumerate() {
-        let full = find_active_periods_and_elapsed(inputs, date, &config).unwrap();
-        let actual_range = observed_bounds(&index, date);
-        let proposed_range = proposed_bounds(inputs, date);
-        let actual = selected(&index, date, actual_range);
-        let proposed = selected(&index, date, proposed_range);
+    for (ordinal, &(date, first, upper, expected)) in reference.results.queries.iter().enumerate() {
+        let range = index.candidate_range(date, date);
+        assert_eq!(range, first..upper);
+        let candidates = &inputs[range.clone()];
+        let full = find_active_periods_and_elapsed(inputs, date, &config)
+            .expect("full production visitor");
+        let active = find_active_periods_and_elapsed(candidates, date, &config)
+            .expect("indexed production visitor");
         let full_ids = identities(inputs, &full);
-        assert_eq!(full_ids, identities(inputs, &actual));
-        assert_eq!(full_ids, identities(inputs, &proposed));
+        assert_eq!(full_ids, identities(inputs, &active));
         assert_eq!(full_ids.len(), 1);
-        let full_value = scalar(&full);
-        let actual_value = scalar(&actual);
-        let proposed_value = scalar(&proposed);
+        assert_eq!(full_ids[0].0, first);
         let public = index.accrued_at(date).unwrap().amount();
-        let full_money = Money::new(full_value, index.get_currency())
+        let direct = accrued_interest_amount(&schedule, date, &config)
             .unwrap()
             .amount();
-        assert_eq!(full_value.to_bits(), actual_value.to_bits());
-        assert_eq!(full_value.to_bits(), proposed_value.to_bits());
-        assert_eq!(full_money.to_bits(), public.to_bits());
-        let direct = rebuild.then(|| {
-            accrued_interest_amount(&schedule, date, &config)
-                .unwrap()
-                .amount()
-        });
-        if let Some(value) = direct {
-            assert_eq!(value.to_bits(), public.to_bits());
-        }
-        let expected = reference(periods, date);
-        assert!((full_value - expected).abs() <= 1e-7);
-        let width = proposed_range.1.saturating_sub(proposed_range.0);
-        assert_eq!(width, 1);
+        assert_eq!(direct.to_bits(), public.to_bits());
+        // Binary elapsed fractions, monetary conversion and final summation
+        // are compared well inside a cent even on the longest schedule.
+        assert!((direct - expected).abs() <= 1e-7);
+        assert!((public - expected).abs() <= 1e-7);
+        indexed_quotes.push(public);
+        direct_quotes.push(direct);
         full_visits += inputs.len();
-        actual_visits += actual_range.1.saturating_sub(actual_range.0);
-        proposed_visits += width;
-        outer_full += full_value;
-        outer_full_money += full_money;
-        outer_public += public;
-        outer_proposed += proposed_value;
-        outer_reference += expected;
+        actual_visits += candidates.len();
         queries.push(json!({
-            "ordinal":ordinal,"date":date,"actual_collector_range":actual_range,
-            "independent_proposed_range":proposed_range,"proposed_width":width,
-            "actual_matches_proposed":actual_range == proposed_range,
+            "ordinal":ordinal,"date":date,"actual_collector_range":(range.start,range.end),
+            "independent_range":(first,upper),"visited_rows":candidates.len(),
             "full_ordered_contributors_and_elapsed_bits":full_ids,
-            "actual_ordered_contributors_and_elapsed_bits":identities(inputs,&actual),
-            "proposed_ordered_contributors_and_elapsed_bits":identities(inputs,&proposed),
-            "full_scalar":full_value,"full_scalar_bits":full_value.to_bits(),
-            "actual_range_scalar_bits":actual_value.to_bits(),
-            "proposed_range_scalar_bits":proposed_value.to_bits(),
-            "public_index_scalar_bits":public.to_bits(),"direct_scalar_bits":direct.map(f64::to_bits),
+            "actual_ordered_contributors_and_elapsed_bits":identities(inputs,&active),
+            "public_index_scalar_bits":public.to_bits(),"direct_scalar_bits":direct.to_bits(),
             "independent_scalar":expected,"scalar_absolute_bound_usd":1e-7,
         }));
     }
-    assert_eq!(outer_full_money.to_bits(), outer_public.to_bits());
-    assert_eq!(outer_full.to_bits(), outer_proposed.to_bits());
-    assert!((outer_full - outer_reference).abs() <= 1e-6);
+    let outer_public = neumaier_sum(indexed_quotes).expect("indexed total");
+    let outer_direct = neumaier_sum(direct_quotes).expect("direct total");
+    assert_eq!(outer_public.to_bits(), outer_direct.to_bits());
+    assert!((outer_public - reference.results.total).abs() <= 1e-6);
+    assert_eq!(actual_visits, periods);
     json!({
         "id":id,"package":"finstack-quant-cashflows","target":"cashflow_scaling",
         "periods":periods,"actual_retained_P":inputs.len(),"Q":dates.len(),
         "unique_query_dates":unique_dates,"query_shape":shape.label(),"rebuild_per_query":rebuild,
         "benchmark_index_builds_source_model":if rebuild {dates.len()} else {1},
-        "diagnostic_policy":"One private state index plus duplicate full/bounded references; direct public calls additionally checked for rebuild cases. Not a timing or diagnostic-total-operation count.",
+        "diagnostic_policy":"Production candidate range and full visitor compared per query. Both public paths checked against independent USD controls.",
         "wire_input":wire_input,"wire_input_hash":content_hash(&wire_input).unwrap(),
         "private_rows":rows,"private_rows_hash":content_hash(&rows).unwrap(),"queries":queries,
         "row_visits_source_model":{
             "full_scan_sum_P":full_visits,"observed_range_sum_width":actual_visits,
-            "independent_proposed_sum_width":proposed_visits,
             "meaning":"Retained-row/range counts, not measured hardware operations or allocations.",
         },
-        "proposed_suffix_payload_bytes":inputs.len()*size_of::<Date>(),
+        "suffix_payload_bytes":std::mem::size_of_val(index.suffix_min_coupon_start.as_slice()),
         "date_size_bytes":size_of::<Date>(),"storage_model_excludes":"Vec header, allocator overhead, capacity rounding and any diagnostic allocations.",
-        "ordered_outer_sum_bits":outer_full.to_bits(),"public_ordered_outer_sum_bits":outer_public.to_bits(),
-        "proposed_ordered_outer_sum_bits":outer_proposed.to_bits(),"independent_outer_sum":outer_reference,
+        "direct_outer_sum_bits":outer_direct.to_bits(),"public_ordered_outer_sum_bits":outer_public.to_bits(),
+        "independent_outer_sum":reference.results.total,
         "ordered_sum_absolute_bound_usd":1e-6,
     })
 }
@@ -354,11 +251,11 @@ fn panel() -> Value {
         .map(|case| case["id"].clone())
         .collect();
     json!({
-        "schema":"ccm-i3-private-work-v1","canonical_version":CANONICAL_VERSION,
+        "schema":"ccm-i3-private-work-v2","canonical_version":CANONICAL_VERSION,
         "source_label":std::env::var("CCM_I3_WORK_SOURCE").ok(),
         "scope":"Untimed private retained-input work model and full-collector parity; no hardware, allocation, RSS or latency measurement.",
         "source_ids":{
-            "owner":"finstack-quant/cashflows/src/accrual.rs",
+            "owner":"finstack-quant/cashflows/src/accrual/engine.rs",
             "frozen_fixture":"finstack-quant/cashflows/tests/performance/support/accrual_fixture.rs",
             "frozen_fixture_canonical_text_hash":content_hash(&include_str!("support/accrual_fixture.rs")).unwrap(),
             "synthetic_registration":"finstack-quant/cashflows/benches/cashflow_scaling.rs",

@@ -5,13 +5,11 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
 use finstack_quant_valuations::instruments::{BreakevenConfig, BreakevenMode, BreakevenTarget};
 use finstack_quant_valuations::metrics::sensitivities::breakeven::BreakevenCalculator;
-use finstack_quant_valuations::metrics::sensitivities::theta::calculate_theta_date;
 use finstack_quant_valuations::metrics::{MetricCalculator, MetricContext, MetricId};
 use std::sync::Arc;
 use time::macros::date;
@@ -21,68 +19,32 @@ fn flat_discount_curve(
     rate: f64,
     base_date: finstack_quant_core::dates::Date,
 ) -> DiscountCurve {
-    let knots: Vec<(f64, f64)> = (0..=20)
-        .map(|i| {
-            let t = i as f64 * 0.5;
-            (t, (-rate * t).exp())
-        })
-        .collect();
-    DiscountCurve::builder(id)
-        .base_date(base_date)
-        .day_count(DayCount::Act365F)
-        .knots(knots)
-        .interp(InterpStyle::LogLinear)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("flat discount curve")
+    DiscountCurve::flat(id, base_date, rate, DayCount::Act365F).expect("flat discount curve")
 }
 
-fn context_with_carry_and_sensitivity(
-    carry_total: f64,
-    sensitivity: f64,
-    target: BreakevenTarget,
-    mode: BreakevenMode,
-) -> MetricContext {
+fn bond_context() -> MetricContext {
     let as_of = date!(2025 - 01 - 15);
-    let bond = Bond::fixed(
-        "TEST",
-        Money::from((100_i64, Currency::USD)),
-        finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
-        as_of,
-        date!(2030 - 01 - 15),
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
-    .expect("bond");
+    let instrument = Arc::new(plain_bond("CONTEXT"));
     let market = MarketContext::new()
         .insert(flat_discount_curve("USD-OIS", 0.04, as_of))
         .expect("insert market curve");
-    let instrument: Arc<dyn Instrument> = Arc::new(bond);
     let base_value = instrument.value(&market, as_of).expect("pv");
-
-    let mut ctx = MetricContext::new(
+    MetricContext::new(
         instrument,
         Arc::new(market),
         as_of,
         base_value,
         Arc::new(FinstackConfig::default()),
-    );
-    ctx.computed.insert(MetricId::CarryTotal, carry_total);
-    ctx.computed
-        .insert(target.sensitivity_metric(), sensitivity);
-
-    let overrides =
-        finstack_quant_valuations::instruments::pricing_overrides::MetricPricingOverrides::default(
-        )
-        .with_breakeven_config(BreakevenConfig { target, mode });
-    ctx.set_metric_pricing_overrides(Some(overrides));
-    ctx
+    )
 }
 
 #[test]
-fn linear_targets_use_their_signed_quote_exposure() {
+fn linear_targets_require_their_signed_quote_exposure() {
     use BreakevenTarget::*;
+    use finstack_quant_valuations::instruments::pricing_overrides::MetricPricingOverrides;
+    let mut context = bond_context();
     for (target, id) in [
+        (BaseCorrelation, "correlation01"),
         (Price, "delta"),
         (VolIndex, "delta_vol"),
         (Fx, "fx01"),
@@ -91,168 +53,93 @@ fn linear_targets_use_their_signed_quote_exposure() {
         (Nav, "nav01"),
         (BasketMark, "basket_mark_shock"),
     ] {
-        assert_eq!(target.sensitivity_metric().as_str(), id);
-        let mut ctx = context_with_carry_and_sensitivity(8.0, -4.0, target, BreakevenMode::Linear);
-        assert_eq!(BreakevenCalculator.calculate(&mut ctx).expect(id), 2.0);
-        let mut invalid =
-            context_with_carry_and_sensitivity(8.0, -4.0, target, BreakevenMode::Iterative);
-        let error = BreakevenCalculator.calculate(&mut invalid).expect_err(id);
+        let options = |mode| {
+            MetricPricingOverrides::default()
+                .with_breakeven_config(BreakevenConfig { target, mode })
+        };
+        context.set_metric_pricing_overrides(Some(options(BreakevenMode::Linear)));
+        let dependencies = BreakevenCalculator.dynamic_dependencies(&context);
+        assert_eq!(dependencies.len(), 2);
+        assert_eq!(dependencies[0], MetricId::CarryTotal);
+        assert_eq!(dependencies[1].as_str(), id);
+        context.set_metric_pricing_overrides(Some(options(BreakevenMode::Iterative)));
+        let error = BreakevenCalculator
+            .calculate(&mut context)
+            .expect_err("iterative mode not supported");
         assert!(
             error.to_string().contains("Iterative is unsupported"),
+            "{error}"
+        );
+        assert!(
+            error.to_string().contains(&format!("{target:?}")),
             "{error}"
         );
     }
 }
 
 #[test]
-fn test_linear_breakeven_positive_carry() {
-    let mut ctx = context_with_carry_and_sensitivity(
-        0.50,
-        -0.04,
-        BreakevenTarget::ZSpread,
-        BreakevenMode::Linear,
-    );
-    let result = BreakevenCalculator.calculate(&mut ctx).expect("breakeven");
-    assert!((result - 12.5).abs() < 1e-10, "got {result}");
-}
-
-#[test]
-fn test_linear_breakeven_negative_carry() {
-    let mut ctx = context_with_carry_and_sensitivity(
-        -0.30,
-        -0.04,
-        BreakevenTarget::ZSpread,
-        BreakevenMode::Linear,
-    );
-    let result = BreakevenCalculator.calculate(&mut ctx).expect("breakeven");
-    assert!((result - (-7.5)).abs() < 1e-10, "got {result}");
+fn linear_breakeven_preserves_positive_and_negative_carry() {
+    let as_of = date!(2025 - 01 - 15);
+    let bond = breakeven_bond("SIGNED", BreakevenTarget::ZSpread, BreakevenMode::Linear);
+    // Same six-month DCF references as below, including a negative-rate
+    // case in which the holding-period return is negative.
+    for (rate, carry, cs01, shift) in [
+        (0.04, 2.089433474901, -0.045975475327, 45.4466965275),
+        (-0.01, -0.647167161215, -0.059962560905, -10.7928539316),
+    ] {
+        let market = MarketContext::new()
+            .insert(flat_discount_curve("USD-OIS", rate, as_of))
+            .expect("curve");
+        let result = bond
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[MetricId::Breakeven, MetricId::CarryTotal, MetricId::Cs01],
+                Default::default(),
+            )
+            .expect("signed breakeven");
+        assert!((result.measures["carry_total"] - carry).abs() < 1e-10);
+        assert!((result.measures["cs01"] - cs01).abs() < 1e-10);
+        assert!((result.measures["breakeven"] - shift).abs() < 1e-8);
+    }
 }
 
 #[test]
 fn test_missing_sensitivity_returns_error() {
-    let as_of = date!(2025 - 01 - 15);
-    let bond = Bond::fixed(
-        "TEST",
-        Money::from((100_i64, Currency::USD)),
-        finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
-        as_of,
-        date!(2030 - 01 - 15),
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
-    .expect("bond");
-    let market = MarketContext::new()
-        .insert(flat_discount_curve("USD-OIS", 0.04, as_of))
-        .expect("insert market curve");
-    let instrument: Arc<dyn Instrument> = Arc::new(bond);
-    let base_value = instrument.value(&market, as_of).expect("pv");
-
-    let mut ctx = MetricContext::new(
-        instrument,
-        Arc::new(market),
-        as_of,
-        base_value,
-        Arc::new(FinstackConfig::default()),
-    );
-    ctx.computed.insert(MetricId::CarryTotal, 0.50);
-    let overrides =
-        finstack_quant_valuations::instruments::pricing_overrides::MetricPricingOverrides::default(
-        )
-        .with_breakeven_config(BreakevenConfig {
+    use finstack_quant_valuations::instruments::pricing_overrides::MetricPricingOverrides;
+    let mut ctx = bond_context();
+    ctx.set_metric_pricing_overrides(Some(
+        MetricPricingOverrides::default().with_breakeven_config(BreakevenConfig {
             target: BreakevenTarget::ZSpread,
             mode: BreakevenMode::Linear,
-        });
-    ctx.set_metric_pricing_overrides(Some(overrides));
-
-    let result = BreakevenCalculator.calculate(&mut ctx);
-    assert!(result.is_err(), "missing sensitivity should error");
+        }),
+    ));
+    finstack_quant_valuations::pricer::STANDARD
+        .metrics()
+        .compute(&[MetricId::CarryTotal], &mut ctx)
+        .expect("carry without a spread sensitivity");
+    let error = BreakevenCalculator
+        .calculate(&mut ctx)
+        .expect_err("missing sensitivity");
+    assert!(error.to_string().contains("requires cs01"), "{error}");
 }
 
 #[test]
 fn test_missing_config_returns_error() {
+    let error = BreakevenCalculator
+        .calculate(&mut bond_context())
+        .expect_err("missing configuration");
+    assert!(error.to_string().contains("breakeven_config"), "{error}");
+}
+
+/// Offline discounted-cash-flow references for USD 100 principal and ten
+/// semiannual USD 2.50 coupons. The USNY payment dates in 2028 and 2029
+/// are Jan 18, Jul 17, Jan 16 and Jul 16. Discounting uses continuous 4%
+/// ACT/365F. DV01 uses symmetric 1 bp shifts. CS01 uses a +1 bp shift
+/// of the semiannual zero rates as of Jan 16 (T+1).
+fn plain_bond(id: &str) -> Bond {
     let as_of = date!(2025 - 01 - 15);
-    let bond = Bond::fixed(
-        "TEST",
-        Money::from((100_i64, Currency::USD)),
-        finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
-        as_of,
-        date!(2030 - 01 - 15),
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
-    .expect("bond");
-    let market = MarketContext::new()
-        .insert(flat_discount_curve("USD-OIS", 0.04, as_of))
-        .expect("insert market curve");
-    let instrument: Arc<dyn Instrument> = Arc::new(bond);
-    let base_value = instrument.value(&market, as_of).expect("pv");
-
-    let mut ctx = MetricContext::new(
-        instrument,
-        Arc::new(market),
-        as_of,
-        base_value,
-        Arc::new(FinstackConfig::default()),
-    );
-    ctx.computed.insert(MetricId::CarryTotal, 0.50);
-    ctx.computed.insert(MetricId::Cs01, -0.04);
-
-    let result = BreakevenCalculator.calculate(&mut ctx);
-    assert!(result.is_err(), "missing breakeven config should error");
-}
-
-#[test]
-fn test_linear_breakeven_ytm_target() {
-    let mut ctx = context_with_carry_and_sensitivity(
-        0.25,
-        -0.05,
-        BreakevenTarget::Ytm,
-        BreakevenMode::Linear,
-    );
-    let result = BreakevenCalculator.calculate(&mut ctx).expect("breakeven");
-    assert!((result - 5.0).abs() < 1e-10, "got {result}");
-}
-
-#[test]
-fn test_linear_breakeven_base_correlation_target() {
-    let mut ctx = context_with_carry_and_sensitivity(
-        0.25,
-        -0.02,
-        BreakevenTarget::BaseCorrelation,
-        BreakevenMode::Linear,
-    );
-
-    let result = BreakevenCalculator.calculate(&mut ctx).expect("breakeven");
-
-    assert!((result - 12.5).abs() < 1e-10, "got {result}");
-}
-
-#[test]
-fn test_iterative_breakeven_base_correlation_is_explicitly_unsupported() {
-    let mut ctx = context_with_carry_and_sensitivity(
-        0.25,
-        -0.02,
-        BreakevenTarget::BaseCorrelation,
-        BreakevenMode::Iterative,
-    );
-
-    let err = BreakevenCalculator
-        .calculate(&mut ctx)
-        .expect_err("iterative base-correlation breakeven should be unsupported");
-
-    assert!(
-        err.to_string().contains("BaseCorrelation")
-            && err.to_string().contains("Iterative")
-            && err.to_string().contains("unsupported"),
-        "unexpected error: {err}"
-    );
-}
-
-/// Build a bond configured for breakeven, priced off a flat 4% curve.
-fn breakeven_bond(id: &str, target: BreakevenTarget, mode: BreakevenMode) -> Bond {
-    use finstack_quant_valuations::instruments::pricing_overrides::MetricPricingOverrides;
-    let as_of = date!(2025 - 01 - 15);
-    let mut bond = Bond::fixed(
+    Bond::fixed(
         id,
         Money::from((100_i64, Currency::USD)),
         finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
@@ -261,7 +148,12 @@ fn breakeven_bond(id: &str, target: BreakevenTarget, mode: BreakevenMode) -> Bon
         finstack_quant_core::dates::StubKind::ShortFront,
         "USD-OIS",
     )
-    .expect("bond");
+    .expect("bond")
+}
+
+fn breakeven_bond(id: &str, target: BreakevenTarget, mode: BreakevenMode) -> Bond {
+    use finstack_quant_valuations::instruments::pricing_overrides::MetricPricingOverrides;
+    let mut bond = plain_bond(id);
     bond.metric_pricing_overrides = MetricPricingOverrides::default()
         .with_theta_period(Tenor::semi_annual())
         .with_breakeven_config(BreakevenConfig { target, mode });
@@ -298,10 +190,7 @@ fn test_breakeven_is_independent_of_request_order() {
     let breakeven_first = breakeven_for(&[MetricId::Breakeven, MetricId::Cs01]);
     let breakeven_alone = breakeven_for(&[MetricId::Breakeven]);
 
-    assert!(
-        sensitivity_first.is_finite() && sensitivity_first.abs() > 1e-9,
-        "expected a meaningful breakeven, got {sensitivity_first}"
-    );
+    assert!((sensitivity_first - 45.4466965275).abs() < 1e-8);
     assert_eq!(sensitivity_first, breakeven_first);
     assert_eq!(sensitivity_first, breakeven_alone);
 }
@@ -363,15 +252,16 @@ fn test_breakeven_ytm_target_resolves_dv01_dependency_alone() {
         alone, breakeven,
         "Breakeven must not depend on request list"
     );
-    assert!((breakeven - (-carry / dv01)).abs() < 1e-8);
+    assert!((carry - 2.089433474901).abs() < 1e-10);
+    assert!((dv01 - (-0.046939863574)).abs() < 1e-10);
+    assert!((breakeven - 44.5129856760).abs() < 1e-8);
 }
 
-/// The iterative path had no passing-case coverage — the mode with the
-/// root-finder and the unit conversions. Pin it against the linear
-/// estimate and verify it actually zeroes the P&L objective.
+/// The independent iterative reference solves the July 15 horizon cash-flow
+/// equation by bisection. The nine remaining payments must lose USD 2.089433475
+/// in value from their unshifted USD 103.885631578.
 #[test]
 fn test_iterative_breakeven_zeroes_the_horizon_pnl() {
-    use finstack_quant_valuations::instruments::Instrument;
     use finstack_quant_valuations::instruments::PricingOptions;
 
     let as_of = date!(2025 - 01 - 15);
@@ -379,68 +269,22 @@ fn test_iterative_breakeven_zeroes_the_horizon_pnl() {
         .insert(flat_discount_curve("USD-OIS", 0.04, as_of))
         .expect("insert market curve");
 
-    let ids = &[MetricId::Cs01, MetricId::CarryTotal, MetricId::Breakeven];
-    let linear = breakeven_bond("BE-LIN", BreakevenTarget::ZSpread, BreakevenMode::Linear)
-        .price_with_metrics(&market, as_of, ids, PricingOptions::default())
-        .expect("linear");
-    let iterative = breakeven_bond(
-        "BE-ITER",
-        BreakevenTarget::ZSpread,
-        BreakevenMode::Iterative,
-    )
-    .price_with_metrics(&market, as_of, ids, PricingOptions::default())
-    .expect("iterative");
-
-    let be_lin = linear
-        .measures
-        .get(MetricId::Breakeven.as_str())
-        .copied()
-        .expect("linear breakeven");
-    let be_iter = iterative
-        .measures
-        .get(MetricId::Breakeven.as_str())
-        .copied()
-        .expect("iterative breakeven");
-    let carry = iterative
-        .measures
-        .get(MetricId::CarryTotal.as_str())
-        .copied()
-        .expect("carry_total");
-
-    assert!(be_iter.is_finite(), "iterative breakeven must be finite");
-    // Same sign and same order of magnitude as the linear estimate: this is
-    // the guard that would have caught the historical 100x vol-units bug.
-    assert_eq!(
-        be_iter.signum(),
-        be_lin.signum(),
-        "iterative ({be_iter}) and linear ({be_lin}) must agree in sign"
-    );
-    let ratio = be_iter / be_lin;
-    assert!(
-        (0.5..2.0).contains(&ratio),
-        "iterative ({be_iter}) vs linear ({be_lin}) ratio {ratio} is out of plausible range; \
-         a units error would show up here as ~100x"
-    );
-
-    // The solved shift must actually zero the objective:
-    //   carry + PV(bumped, horizon) - PV(base, horizon) ~= 0
-    let bond = breakeven_bond("BE-CHK", BreakevenTarget::ZSpread, BreakevenMode::Iterative);
-    let rolled =
-        calculate_theta_date(as_of, Tenor::semi_annual(), bond.expiry()).expect("horizon date");
-    let base_pv = bond.value(&market, rolled).expect("base pv").amount();
-    let bumped = finstack_quant_valuations_core::metrics::bump_discount_curve_parallel(
-        &market,
-        &finstack_quant_core::types::CurveId::new("USD-OIS"),
-        be_iter,
-    )
-    .expect("bump");
-    let bumped_pv = bond.value(&bumped, rolled).expect("bumped pv").amount();
-
-    let residual = carry + bumped_pv - base_pv;
-    assert!(
-        residual.abs() < 1e-6,
-        "solved shift {be_iter} should zero the objective, residual = {residual}"
-    );
+    for (mode, expected_bp) in [
+        (BreakevenMode::Linear, 45.4466965275),
+        (BreakevenMode::Iterative, 49.5723952557),
+    ] {
+        let result = breakeven_bond("BE", BreakevenTarget::ZSpread, mode)
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[MetricId::Cs01, MetricId::CarryTotal, MetricId::Breakeven],
+                PricingOptions::default(),
+            )
+            .expect("breakeven");
+        assert!((result.measures[&MetricId::CarryTotal] - 2.089433474901).abs() < 1e-10);
+        assert!((result.measures[&MetricId::Cs01] - (-0.045975475327)).abs() < 1e-10);
+        assert!((result.measures[&MetricId::Breakeven] - expected_bp).abs() < 1e-8);
+    }
 }
 
 /// On a credit-curve instrument, CS01 is a hazard-curve (par spread) bump
@@ -453,26 +297,13 @@ fn test_iterative_zspread_rejected_for_credit_curve_instrument() {
     use finstack_quant_core::types::CurveId;
     use finstack_quant_valuations::instruments::Instrument;
     use finstack_quant_valuations::instruments::PricingOptions;
-    use finstack_quant_valuations::instruments::pricing_overrides::MetricPricingOverrides;
-
     let as_of = date!(2025 - 01 - 15);
-    let mut bond = Bond::fixed(
+    let mut bond = breakeven_bond(
         "CREDIT-BE",
-        Money::from((100_i64, Currency::USD)),
-        finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
-        as_of,
-        date!(2030 - 01 - 15),
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
-    .expect("bond");
+        BreakevenTarget::ZSpread,
+        BreakevenMode::Iterative,
+    );
     bond.credit_curve_id = Some(CurveId::new("USD-CREDIT"));
-    bond.metric_pricing_overrides = MetricPricingOverrides::default()
-        .with_theta_period(Tenor::semi_annual())
-        .with_breakeven_config(BreakevenConfig {
-            target: BreakevenTarget::ZSpread,
-            mode: BreakevenMode::Iterative,
-        });
 
     let hazard = HazardCurve::builder("USD-CREDIT")
         .base_date(as_of)
@@ -506,19 +337,29 @@ fn test_iterative_zspread_rejected_for_credit_curve_instrument() {
 /// context-free "Invalid input data".
 #[test]
 fn test_zero_sensitivity_error_names_the_metric_and_value() {
-    let mut ctx = context_with_carry_and_sensitivity(
-        0.50,
-        0.0,
-        BreakevenTarget::ZSpread,
-        BreakevenMode::Linear,
-    );
-    let err = BreakevenCalculator
-        .calculate(&mut ctx)
+    use finstack_quant_core::market_data::scalars::MarketScalar;
+    use finstack_quant_valuations::instruments::equity::spot::Equity;
+    let as_of = date!(2025 - 01 - 15);
+    let mut equity = Equity::new("FLAT", "EQ", Currency::USD).with_spot_id("EQ-SPOT");
+    equity.metric_pricing_overrides =
+        equity
+            .metric_pricing_overrides
+            .with_breakeven_config(BreakevenConfig {
+                target: BreakevenTarget::Ytm,
+                mode: BreakevenMode::Linear,
+            });
+    let market = MarketContext::new()
+        .insert(flat_discount_curve("USD", 0.04, as_of))
+        .expect("curve")
+        .insert_price("EQ-SPOT", MarketScalar::unitless(100.0).expect("spot"));
+    // A spot equity's price has no exposure to the discount curve.
+    let err = equity
+        .price_with_metrics(&market, as_of, &[MetricId::Breakeven], Default::default())
         .expect_err("zero sensitivity should error");
     let msg = err.to_string();
     assert!(
-        msg.contains("ZSpread") && msg.contains("cs01") && msg.contains("undefined"),
-        "error should name target, sensitivity metric and cause: {msg}"
+        msg.contains("Ytm") && msg.contains("dv01 is 0") && msg.contains("undefined"),
+        "{msg}"
     );
 }
 
@@ -526,125 +367,31 @@ fn test_zero_sensitivity_error_names_the_metric_and_value() {
 fn test_breakeven_horizon_matches_carry_horizon() {
     use finstack_quant_valuations::instruments::Instrument;
     use finstack_quant_valuations::instruments::PricingOptions;
-    use finstack_quant_valuations::instruments::pricing_overrides::MetricPricingOverrides;
 
     let as_of = date!(2025 - 01 - 15);
-
-    // Compute with 1M horizon
-    let mut bond_1m = Bond::fixed(
-        "HORIZON-TEST",
-        Money::from((100_i64, Currency::USD)),
-        finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
-        as_of,
-        date!(2030 - 01 - 15),
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
-    .expect("bond");
-
-    bond_1m.metric_pricing_overrides = MetricPricingOverrides::default()
-        .with_theta_period(Tenor::monthly())
-        .with_breakeven_config(BreakevenConfig {
-            target: BreakevenTarget::ZSpread,
-            mode: BreakevenMode::Linear,
-        });
 
     let market = MarketContext::new()
         .insert(flat_discount_curve("USD-OIS", 0.04, as_of))
         .expect("insert market curve");
 
-    let result_1m = bond_1m
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::CarryTotal, MetricId::Cs01, MetricId::Breakeven],
-            PricingOptions::default(),
-        )
-        .expect("1m result");
-
-    // Compute with 6M horizon
-    let mut bond_6m = Bond::fixed(
-        "HORIZON-TEST",
-        Money::from((100_i64, Currency::USD)),
-        finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
-        as_of,
-        date!(2030 - 01 - 15),
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
-    .expect("bond");
-
-    bond_6m.metric_pricing_overrides = MetricPricingOverrides::default()
-        .with_theta_period(Tenor::semi_annual())
-        .with_breakeven_config(BreakevenConfig {
-            target: BreakevenTarget::ZSpread,
-            mode: BreakevenMode::Linear,
-        });
-
-    let result_6m = bond_6m
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::CarryTotal, MetricId::Cs01, MetricId::Breakeven],
-            PricingOptions::default(),
-        )
-        .expect("6m result");
-
-    let be_1m = result_1m
-        .measures
-        .get(MetricId::Breakeven.as_str())
-        .copied()
-        .expect("be_1m");
-    let be_6m = result_6m
-        .measures
-        .get(MetricId::Breakeven.as_str())
-        .copied()
-        .expect("be_6m");
-
-    // 6M carry > 1M carry, so 6M breakeven should be larger (more room to widen)
-    assert!(
-        be_6m.abs() > be_1m.abs(),
-        "6M breakeven ({be_6m}) should have larger magnitude than 1M ({be_1m})"
-    );
-
-    // Pin the relationship rather than only its direction: both are
-    // `-carry / cs01` against the same CS01, so the breakeven ratio must
-    // track the carry ratio. A bare inequality passes for a wide range of
-    // wrong implementations.
-    let carry_1m = result_1m
-        .measures
-        .get(MetricId::CarryTotal.as_str())
-        .copied()
-        .expect("carry_1m");
-    let carry_6m = result_6m
-        .measures
-        .get(MetricId::CarryTotal.as_str())
-        .copied()
-        .expect("carry_6m");
-    let cs01_1m = result_1m
-        .measures
-        .get(MetricId::Cs01.as_str())
-        .copied()
-        .expect("cs01_1m");
-    let cs01_6m = result_6m
-        .measures
-        .get(MetricId::Cs01.as_str())
-        .copied()
-        .expect("cs01_6m");
-
-    assert!((be_1m - (-carry_1m / cs01_1m)).abs() < 1e-8, "1M: {be_1m}");
-    assert!((be_6m - (-carry_6m / cs01_6m)).abs() < 1e-8, "6M: {be_6m}");
-
-    // CS01 is horizon-independent here (both measured at as_of), so the
-    // breakeven ratio must equal the carry ratio.
-    assert!(
-        (cs01_1m - cs01_6m).abs() < 1e-12,
-        "CS01 should not depend on the theta period: {cs01_1m} vs {cs01_6m}"
-    );
-    let carry_ratio = carry_6m / carry_1m;
-    let breakeven_ratio = be_6m / be_1m;
-    assert!(
-        (carry_ratio - breakeven_ratio).abs() < 1e-8,
-        "breakeven ratio ({breakeven_ratio}) should equal carry ratio ({carry_ratio})"
-    );
+    // Feb 15 and Jul 15 are 31 and 181 calendar days from issue.
+    // The July holding period includes the first USD 2.50 coupon.
+    for (period, expected_carry, expected_bp) in [
+        (Tenor::monthly(), 0.354923873571, 7.7198521831),
+        (Tenor::semi_annual(), 2.089433474901, 45.4466965275),
+    ] {
+        let mut bond = breakeven_bond("HORIZON", BreakevenTarget::ZSpread, BreakevenMode::Linear);
+        bond.metric_pricing_overrides = bond.metric_pricing_overrides.with_theta_period(period);
+        let result = bond
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[MetricId::CarryTotal, MetricId::Cs01, MetricId::Breakeven],
+                PricingOptions::default(),
+            )
+            .expect("breakeven with explicit horizon");
+        assert!((result.measures[&MetricId::CarryTotal] - expected_carry).abs() < 1e-10);
+        assert!((result.measures[&MetricId::Cs01] - (-0.045975475327)).abs() < 1e-10);
+        assert!((result.measures[&MetricId::Breakeven] - expected_bp).abs() < 1e-8);
+    }
 }

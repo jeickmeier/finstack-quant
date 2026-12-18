@@ -106,7 +106,7 @@ fn create_standard_convertible() -> ConvertibleBond {
 
     let fixed_coupon = FixedCouponSpec {
         coupon_type: CouponType::Cash,
-        rate: rust_decimal::Decimal::from_f64_retain(COUPON_RATE).unwrap_or_default(),
+        rate: rust_decimal::Decimal::from_f64_retain(COUPON_RATE).expect("benchmark coupon rate"),
         schedule: finstack_quant_cashflows::builder::ScheduleParams {
             frequency: Tenor::semi_annual(),
 
@@ -475,7 +475,8 @@ fn bench_parity_calculation(c: &mut Criterion) {
                 || bond.parity(black_box(&market)).expect("convertible parity"),
                 |parity| {
                     assert!(parity.is_finite());
-                    assert!((parity - spot * CONVERSION_RATIO / NOTIONAL).abs() < 1e-12);
+                    // Ten shares at USD 100 exactly cover USD 1,000 face.
+                    assert!((parity - 1.0).abs() < 1e-12);
                 },
             );
         });

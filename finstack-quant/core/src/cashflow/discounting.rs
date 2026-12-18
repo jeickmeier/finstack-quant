@@ -45,7 +45,7 @@
 //!     Money::from((100_i64, Currency::USD)),
 //! )];
 //! let pv = npv(&curve, base_date, &flows, false)?;
-//! assert!(pv.amount() < 100.0);
+//! assert!((pv.amount() - 95.0).abs() < 1e-12);
 //! # Ok::<(), finstack_quant_core::Error>(())
 //! ```
 //!
@@ -380,26 +380,6 @@ fn selected_factor<D: Discounting + ?Sized>(
     Ok(Some(Factor::Future(df)))
 }
 #[cfg(test)]
-fn flat_curve(
-    id: &str,
-    base: Date,
-    continuous_rate: f64,
-    day_count: DayCount,
-) -> crate::market_data::term_structures::DiscountCurve {
-    use crate::market_data::term_structures::DiscountCurve;
-    use crate::math::interp::{ExtrapolationPolicy, InterpStyle};
-
-    DiscountCurve::builder(id)
-        .base_date(base)
-        .knots([(0.0, 1.0), (1.0, (-continuous_rate).exp())])
-        .interp(InterpStyle::LogLinear)
-        .extrapolation(ExtrapolationPolicy::Extend)
-        .day_count(day_count)
-        .build()
-        .expect("valid flat curve")
-}
-
-#[cfg(test)]
 mod hardening_tests {
     use super::*;
     use crate::currency::Currency;
@@ -438,7 +418,7 @@ mod hardening_tests {
         // Valuation one year forward must use the relative DF
         // DF(1y→2y) = df(2)/df(1) = 0.88/0.95, not df(year_fraction(val,flow)).
         let pv_forward = npv(&curve, val_date, &flows, false).expect("npv");
-        let expected_forward = 1_000_000.0 * (0.88 / 0.95);
+        let expected_forward = 926_315.789_473_684_2;
         assert!(
             (pv_forward.amount() - expected_forward).abs() < 1.0,
             "npv with base != curve base must use the relative DF: got {}, expected {}",
@@ -453,25 +433,84 @@ mod hardening_tests {
     }
 }
 
+/// The one malformed discount source the unit tests of this file share.
+#[cfg(test)]
+mod malformed_source {
+    use super::Discounting;
+    use crate::dates::Date;
+    use crate::types::CurveId;
+
+    // The open Discounting input contract permits external providers.
+    // These malformed records exercise the production endpoint checks in
+    // df_between_dates and NPV. A DiscountCurve builder would reject them
+    // before that code could run. Only the supplied records may be read.
+    pub(super) struct MalformedFactors {
+        pub(super) id: CurveId,
+        pub(super) base: Date,
+        pub(super) factors: [(f64, f64); 2],
+    }
+
+    impl Discounting for MalformedFactors {
+        fn id(&self) -> &CurveId {
+            &self.id
+        }
+        fn base_date(&self) -> Date {
+            self.base
+        }
+        fn df(&self, t: f64) -> crate::Result<f64> {
+            self.factors
+                .iter()
+                .find(|(time, _)| time.to_bits() == t.to_bits())
+                .map(|(_, factor)| *factor)
+                .ok_or_else(|| crate::Error::Internal(format!("unlisted factor at {t}")))
+        }
+        fn instantaneous_forward(&self, _t: f64) -> crate::Result<f64> {
+            Err(crate::Error::Internal("unexpected forward query".into()))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::malformed_source::MalformedFactors;
     use super::*;
     use crate::currency::Currency;
     use crate::dates::create_date;
     use crate::types::CurveId;
     use time::Month;
 
-    // flat_discount_factor
+    // Fixed factors and PVs below use 60-digit Decimal discounting. The
+    // comparisons allow binary64 conversion and interpolation error.
+    fn annual_curve(
+        id: &str,
+        base: Date,
+        rate: f64,
+        day_count: DayCount,
+    ) -> crate::market_data::term_structures::DiscountCurve {
+        use crate::market_data::term_structures::DiscountCurve;
+        use crate::math::interp::{ExtrapolationPolicy, InterpStyle};
+        DiscountCurve::from_zero_rates(
+            id,
+            base,
+            &[(1.0, rate)],
+            crate::math::Compounding::Periodic(std::num::NonZeroU32::MIN),
+            day_count,
+            InterpStyle::LogLinear,
+            ExtrapolationPolicy::Extend,
+        )
+        .expect("valid annual zero rate")
+    }
 
     #[test]
     fn flat_discount_factor_matches_the_closed_form() {
-        for (rate, years) in [(0.05_f64, 1.0_f64), (0.02, 7.5), (-0.01, 3.0), (0.10, 0.25)] {
-            let expected = (-rate * years).exp();
-            assert_eq!(
-                flat_discount_factor(rate, years).expect("valid inputs"),
-                expected,
-                "rate={rate}, years={years}"
-            );
+        for (rate, years, expected) in [
+            (0.05, 1.0, 0.951_229_424_500_714),
+            (0.02, 7.5, 0.860_707_976_425_057_8),
+            (-0.01, 3.0, 1.030_454_533_953_517),
+            (0.1, 0.25, 0.975_309_912_028_332_6),
+        ] {
+            let factor = flat_discount_factor(rate, years).expect("valid inputs");
+            assert_eq!(factor, expected, "rate={rate}, years={years}");
         }
     }
 
@@ -488,13 +527,16 @@ mod tests {
     }
 
     #[test]
-    fn flat_discount_factor_composes_across_horizons() {
-        // DF(t1 + t2) == DF(t1) * DF(t2) for a flat rate.
-        let (rate, t1, t2) = (0.03, 1.5, 2.5);
-        let whole = flat_discount_factor(rate, t1 + t2).expect("valid");
-        let split = flat_discount_factor(rate, t1).expect("valid")
-            * flat_discount_factor(rate, t2).expect("valid");
-        assert!((whole - split).abs() < 1e-15, "{whole} vs {split}");
+    fn flat_discount_factor_matches_each_interval_and_full_horizon() {
+        // The two intervals and their full horizon share a 3% rate.
+        for (years, expected) in [
+            (1.5, 0.955_997_481_833_1),
+            (2.5, 0.927_743_486_328_552_9),
+            (4.0, 0.886_920_436_717_157_5),
+        ] {
+            let actual = flat_discount_factor(0.03, years).expect("valid horizon");
+            assert!((actual - expected).abs() < 1e-15, "years={years}");
+        }
     }
 
     #[test]
@@ -515,83 +557,16 @@ mod tests {
         assert!(flat_discount_factor(-1000.0, 1e6).is_err());
     }
 
-    /// Test helper: creates a flat curve with DF=1.0 for all times (0% rate).
-    struct ZeroRateCurve {
-        id: CurveId,
-    }
-
-    impl Discounting for ZeroRateCurve {
-        fn id(&self) -> &CurveId {
-            &self.id
-        }
-
-        fn base_date(&self) -> Date {
-            Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date")
-        }
-
-        fn df(&self, _t: f64) -> crate::Result<f64> {
-            Ok(1.0)
-        }
-
-        fn instantaneous_forward(&self, _t: f64) -> crate::Result<f64> {
-            Ok(0.0)
-        }
-    }
-
-    struct InvalidBaseDfCurve {
-        id: CurveId,
-    }
-
-    struct InvalidFlowDfCurve {
-        id: CurveId,
-    }
-
-    impl Discounting for InvalidFlowDfCurve {
-        fn id(&self) -> &CurveId {
-            &self.id
-        }
-
-        fn base_date(&self) -> Date {
-            Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date")
-        }
-
-        fn df(&self, t: f64) -> crate::Result<f64> {
-            if t.abs() < f64::EPSILON {
-                Ok(1.0)
-            } else {
-                Ok(f64::NAN)
-            }
-        }
-
-        fn instantaneous_forward(&self, _t: f64) -> crate::Result<f64> {
-            Ok(f64::NAN)
-        }
-    }
-
-    impl Discounting for InvalidBaseDfCurve {
-        fn id(&self) -> &CurveId {
-            &self.id
-        }
-
-        fn base_date(&self) -> Date {
-            Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date")
-        }
-
-        fn df(&self, t: f64) -> crate::Result<f64> {
-            Ok(if t.abs() < f64::EPSILON { 0.0 } else { 1.0 })
-        }
-
-        fn instantaneous_forward(&self, _t: f64) -> crate::Result<f64> {
-            Ok(0.0)
-        }
-    }
-
     #[test]
     fn tuples_npv_sums_future_flows() {
-        let curve = ZeroRateCurve {
-            id: CurveId::new("USD-OIS"),
-        };
-        let base = curve.base_date();
+        let base = create_date(2025, Month::January, 1).expect("valid date");
+        let curve = crate::market_data::term_structures::DiscountCurve::flat(
+            "USD-OIS",
+            base,
+            0.0,
+            DayCount::Act365F,
+        )
+        .expect("zero curve");
         let pay = base + time::Duration::days(1);
         let flows = vec![
             (pay, Money::from((10_i64, crate::currency::Currency::USD))),
@@ -603,12 +578,14 @@ mod tests {
 
     #[test]
     fn npv_rejects_invalid_valuation_date_discount_factor() {
-        let curve = InvalidBaseDfCurve {
+        let base = create_date(2025, Month::January, 1).unwrap();
+        let curve = MalformedFactors {
             id: CurveId::new("BAD-DF"),
+            base,
+            factors: [(0., 0.), (1., 1.)],
         };
-        let base = curve.base_date();
         let flows = vec![(
-            base + time::Duration::days(1),
+            create_date(2026, Month::January, 1).unwrap(),
             Money::from((10_i64, Currency::USD)),
         )];
 
@@ -623,12 +600,14 @@ mod tests {
 
     #[test]
     fn npv_rejects_invalid_cashflow_discount_factor() {
-        let curve = InvalidFlowDfCurve {
+        let base = create_date(2025, Month::January, 1).unwrap();
+        let curve = MalformedFactors {
             id: CurveId::new("BAD-FLOW-DF"),
+            base,
+            factors: [(0., 1.), (1., f64::NAN)],
         };
-        let base = curve.base_date();
         let flows = vec![(
-            base + time::Duration::days(1),
+            create_date(2026, Month::January, 1).unwrap(),
             Money::from((10_i64, Currency::USD)),
         )];
 
@@ -667,7 +646,7 @@ mod tests {
             .base_date(base)
             .day_count(DayCount::Bus252)
             .calendar_id("target2")
-            .knots([(0.0, 1.0), (1.0, (-0.10_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 0.904_837_418_035_959_6)])
             .interp(InterpStyle::LogLinear)
             .extrapolation(ExtrapolationPolicy::Extend)
             .build()
@@ -675,7 +654,8 @@ mod tests {
         let flows = vec![(pay, Money::from((100_i64, Currency::USD)))];
 
         let pv = npv(&curve, base, &flows, false).expect("calendar-backed NPV");
-        let independently_counted = 100.0 * (-0.10_f64 * 5.0 / 252.0).exp();
+        // Five TARGET2 working days from 6 to 13 January.
+        let independently_counted = 99.801_784_009_462_45;
         assert!((pv.amount() - independently_counted).abs() < 1e-12);
         assert_eq!(curve.calendar_id(), Some("target2"));
     }
@@ -693,15 +673,13 @@ mod tests {
         let rate: f64 = 0.05;
         let day_count = DayCount::Act365F;
 
-        // Create a flat curve with continuous rate
-        let continuous_rate = (1.0 + rate).ln();
-        let curve = flat_curve("NPV-TEST", base, continuous_rate, day_count);
+        let curve = annual_curve("NPV-TEST", base, rate, day_count);
 
         // The default npv excludes flows on or before the valuation date, so
         // the time-0 outlay (-100000 at base) is NOT part of the pricing PV.
         let pv = npv(&curve, base, &flows, false).expect("NPV calculation should succeed in test");
-        // Approximately: 110000/(1.05) ≈ 104761.90 (initial outlay excluded)
-        assert!(pv.amount() > 104700.0 && pv.amount() < 104800.0);
+        // 366 days at a 5% annual zero rate.
+        assert!((pv.amount() - 104_747.901_997_724_37).abs() < 1e-9);
     }
     #[test]
     fn test_npv_zero_discount() {
@@ -715,8 +693,7 @@ mod tests {
         ];
         let day_count = DayCount::Act365F;
 
-        // Create a flat curve with 0% rate (continuous rate = ln(1) = 0)
-        let curve = flat_curve("ZERO-RATE", base, 0.0, day_count);
+        let curve = annual_curve("ZERO-RATE", base, 0.0, day_count);
 
         // Default pricing semantics exclude the base-date flow, so only the
         // +100 remains.
@@ -738,15 +715,14 @@ mod tests {
         let rate: f64 = 0.05;
         let day_count = DayCount::Act365F;
 
-        let continuous_rate = (1.0 + rate).ln();
-        let curve = flat_curve("TEST", base, continuous_rate, day_count);
+        let curve = annual_curve("TEST", base, rate, day_count);
 
         // Default: only the strictly-future +55 flow is priced.
         let pv = npv(&curve, base, &flows, false).expect("NPV calculation should succeed in test");
         let only_future =
             npv(&curve, base, &flows[2..], false).expect("future-only NPV should succeed in test");
         assert_eq!(pv.amount(), only_future.amount());
-        assert!(pv.amount() > 0.0 && pv.amount() < 55.0);
+        assert!((pv.amount() - 53.685_267_233_087_2).abs() < 1e-12);
     }
 
     /// If every flow is on or before the valuation date, the default
@@ -762,7 +738,7 @@ mod tests {
             (base, Money::from((50_i64, Currency::USD))),
         ];
         let day_count = DayCount::Act365F;
-        let curve = flat_curve("TEST", base, (1.05_f64).ln(), day_count);
+        let curve = annual_curve("TEST", base, 0.05, day_count);
 
         let pv = npv(&curve, base, &flows, false).expect("NPV should succeed");
         assert_eq!(pv.amount(), 0.0);
@@ -775,28 +751,34 @@ mod tests {
         let flows: Vec<(Date, Money)> = vec![];
         let day_count = DayCount::Act365F;
 
-        let continuous_rate = (1.05_f64).ln();
-        let curve = flat_curve("TEST", base, continuous_rate, day_count);
+        let curve = annual_curve("TEST", base, 0.05, day_count);
 
         let err = npv(&curve, base, &flows, false).expect_err("Should fail with empty flows");
-        let _ = format!("{}", err);
+        assert!(matches!(
+            err,
+            crate::Error::Input(crate::InputError::TooFewPoints)
+        ));
     }
 
     #[test]
     fn npv_precision_many_cashflows() {
         // 120 identical `Money` amounts at a unit discount factor. `npv` adds
         // them in Decimal, so the total is exact.
-        let curve = ZeroRateCurve {
-            id: CurveId::new("PRECISION-TEST"),
-        };
-        let base = curve.base_date();
+        let base = create_date(2025, Month::January, 1).expect("valid date");
+        let curve = crate::market_data::term_structures::DiscountCurve::flat(
+            "PRECISION-TEST",
+            base,
+            0.0,
+            DayCount::Act365F,
+        )
+        .expect("zero curve");
 
         // Create 120 cashflows (30Y quarterly), each 100.0 USD
         // With DF=1.0 (flat curve), the sum should be exactly 12000.0
-        let flows: Vec<(Date, Money)> = (1..=120)
-            .map(|i| {
-                // ~91 days per quarter
-                let date = base + time::Duration::days(i as i64 * 91);
+        let flows: Vec<(Date, Money)> = (91..=10_920)
+            .step_by(91)
+            .map(|days| {
+                let date = base + time::Duration::days(days);
                 (date, Money::from((100_i64, Currency::USD)))
             })
             .collect();
@@ -816,34 +798,23 @@ mod tests {
 
 #[cfg(test)]
 mod record_016_tests {
+    use super::malformed_source::MalformedFactors;
     use super::*;
     use crate::currency::Currency;
     use crate::market_data::term_structures::DiscountCurve;
-    use crate::types::CurveId;
     use time::Month;
 
-    /// A source whose every factor is invalid: any query errors.
-    struct UnusableCurve {
-        id: CurveId,
-        base: Date,
-    }
-
-    impl Discounting for UnusableCurve {
-        fn id(&self) -> &CurveId {
-            &self.id
-        }
-
-        fn base_date(&self) -> Date {
-            self.base
-        }
-
-        fn df(&self, _t: f64) -> crate::Result<f64> {
-            Ok(f64::NAN)
-        }
-
-        fn instantaneous_forward(&self, _t: f64) -> crate::Result<f64> {
-            Ok(f64::NAN)
-        }
+    // A valid six-month curve with no admissible factor on any future
+    // payment date in these selection tests.
+    fn bounded_curve(as_of: Date) -> DiscountCurve {
+        DiscountCurve::builder("BOUNDED")
+            .base_date(as_of)
+            .day_count(crate::dates::DayCount::Act365F)
+            .knots([(0., 1.), (0.5, 0.98)])
+            .interp(crate::math::interp::InterpStyle::LogLinear)
+            .extrapolation(crate::math::interp::ExtrapolationPolicy::Error)
+            .build()
+            .expect("valid bounded curve")
     }
 
     fn day(y: i32, m: Month, d: u8) -> Date {
@@ -868,25 +839,20 @@ mod record_016_tests {
         let flows = [(as_of, usd(7)), (day(2026, Month::January, 2), usd(100))];
         let excluded = npv(&curve, as_of, &flows, false).expect("exclude today");
         let included = npv(&curve, as_of, &flows, true).expect("include today");
-        assert_eq!(included.checked_sub(excluded).expect("same ccy"), usd(7));
+        assert!((included.amount() - 102.0).abs() < 1e-12);
+        assert!((excluded.amount() - 95.0).abs() < 1e-12);
         let scalar: Vec<_> = flows.iter().map(|(d, m)| (*d, m.amount())).collect();
         let s_excluded = npv_amounts(&curve, as_of, &scalar, false).expect("scalar");
         let s_included = npv_amounts(&curve, as_of, &scalar, true).expect("scalar");
-        assert!((s_included - s_excluded - 7.0).abs() < 1e-12);
-        // The future factor is the relative D(as_of, t), not D(base, t).
-        let relative = curve
-            .df_between_dates(as_of, flows[1].0)
-            .expect("relative df");
-        assert!((s_excluded - 100.0 * relative).abs() < 1e-9);
+        // One full year from the valuation date at a 0.95 annual factor.
+        assert!((s_excluded - 95.0).abs() < 1e-12);
+        assert!((s_included - 102.0).abs() < 1e-12);
     }
 
     #[test]
-    fn nothing_selected_returns_zero_without_querying_the_source() {
+    fn skipped_flows_do_not_require_future_curve_coverage() {
         let as_of = day(2025, Month::January, 1);
-        let curve = UnusableCurve {
-            id: CurveId::new("UNUSABLE"),
-            base: as_of,
-        };
+        let curve = bounded_curve(as_of);
         let flows = [
             (day(2024, Month::June, 1), usd(5)),
             (as_of, usd(3)),
@@ -924,13 +890,60 @@ mod record_016_tests {
         );
     }
 
+    /// `Discounting` is an open trait, so a caller's source can return a
+    /// factor no production curve holds. Every factor of this source is NaN,
+    /// at the valuation date and at the payment date, and any other time is
+    /// an error: a successful result proves the source was never queried.
+    #[test]
+    fn nothing_selected_returns_zero_without_querying_the_source() {
+        let as_of = day(2025, Month::January, 1);
+        let curve = MalformedFactors {
+            id: crate::types::CurveId::new("UNUSABLE"),
+            base: as_of,
+            factors: [(0.0, f64::NAN), (1.0, f64::NAN)],
+        };
+        let flows = [
+            (day(2024, Month::June, 1), usd(5)),
+            (as_of, usd(3)),
+            (day(2026, Month::January, 1), usd(0)),
+        ];
+        assert_eq!(
+            npv(&curve, as_of, &flows, false).expect("nothing selected"),
+            Money::zero(Currency::USD)
+        );
+        assert_eq!(
+            npv(&curve, as_of, &flows, true).expect("today only"),
+            usd(3)
+        );
+        let scalar = [
+            (day(2024, Month::June, 1), 5.0),
+            (day(2026, Month::January, 1), 0.0),
+        ];
+        assert_eq!(
+            npv_amounts(&curve, as_of, &scalar, false).expect("scalar"),
+            0.0
+        );
+        assert_eq!(
+            npv_amounts(&curve, as_of, &[], true).expect("empty scalar"),
+            0.0
+        );
+        // A selected nonzero future flow reads the source and is rejected
+        // for its non-finite factor.
+        let selected = day(2026, Month::January, 1);
+        assert!(matches!(
+            npv(&curve, as_of, &[(selected, usd(1))], false),
+            Err(crate::Error::Validation(_))
+        ));
+        assert!(matches!(
+            npv_amounts(&curve, as_of, &[(selected, 1.0)], false),
+            Err(crate::Error::Validation(_))
+        ));
+    }
+
     #[test]
     fn every_row_is_validated_before_selection() {
         let as_of = day(2025, Month::January, 1);
-        let curve = UnusableCurve {
-            id: CurveId::new("UNUSABLE"),
-            base: as_of,
-        };
+        let curve = bounded_curve(as_of);
         // Empty Money supplies no currency.
         assert!(npv(&curve, as_of, &[], false).is_err());
         // A past row's currency still has to match.
@@ -992,16 +1005,132 @@ mod record_016_tests {
         // Monotone admissibility across rT in [0.0, 60.0] (including 28.0..30.0
         // where multi-digit f64 discount factors drop below ~4.19e-13).
         let mut prev_pv = f64::INFINITY;
-        for step in 0..=120 {
-            let rt = f64::from(step) * 0.5;
-            let df = (-rt).exp();
-            let curve = DiscountCurve::builder("DEEP")
-                .base_date(as_of)
-                .knots([(0.0, 1.0), (1.0, df)])
-                .day_count(crate::dates::DayCount::Act365F)
-                .interp(crate::math::interp::InterpStyle::LogLinear)
-                .extrapolation(crate::math::interp::ExtrapolationPolicy::Extend)
-                .build()
+        // Decimal 70-digit continuous discounting over one ACT/365F year.
+        // Each pair gives the annual rate and the unrounded dollar value.
+        for (rt, expected) in [
+            (0.0, 1000000.0),
+            (0.5, 606530.6597126335),
+            (1.0, 367879.44117144233),
+            (1.5, 223130.16014842983),
+            (2.0, 135335.28323661268),
+            (2.5, 82084.99862389879),
+            (3.0, 49787.06836786394),
+            (3.5, 30197.3834223185),
+            (4.0, 18315.638888734182),
+            (4.5, 11108.996538242307),
+            (5.0, 6737.946999085467),
+            (5.5, 4086.771438464067),
+            (6.0, 2478.7521766663585),
+            (6.5, 1503.4391929775725),
+            (7.0, 911.8819655545162),
+            (7.5, 553.0843701478336),
+            (8.0, 335.4626279025118),
+            (8.5, 203.46836901064418),
+            (9.0, 123.40980408667954),
+            (9.5, 74.85182988770059),
+            (10.0, 45.39992976248485),
+            (10.5, 27.53644934974716),
+            (11.0, 16.70170079024566),
+            (11.5, 10.13009359863071),
+            (12.0, 6.14421235332821),
+            (12.5, 3.726653172078671),
+            (13.0, 2.2603294069810542),
+            (13.5, 1.3709590863840844),
+            (14.0, 0.8315287191035678),
+            (14.5, 0.5043476625678881),
+            (15.0, 0.3059023205018258),
+            (15.5, 0.18553913626159782),
+            (16.0, 0.11253517471925911),
+            (16.5, 0.0682560337633487),
+            (17.0, 0.041399377187851666),
+            (17.5, 0.025109991557439818),
+            (18.0, 0.015229979744712628),
+            (18.5, 0.009237449661970595),
+            (19.0, 0.005602796437537268),
+            (19.5, 0.003398267819495071),
+            (20.0, 0.0020611536224385578),
+            (20.5, 0.0012501528663867425),
+            (21.0, 0.0007582560427911906),
+            (21.5, 0.00045990553786523166),
+            (22.0, 0.00027894680928689246),
+            (22.5, 0.00016918979226151305),
+            (23.0, 0.0001026187963170189),
+            (23.5, 6.224144622907783e-05),
+            (24.0, 3.7751345442790975e-05),
+            (24.5, 2.2897348456455528e-05),
+            (25.0, 1.388794386496402e-05),
+            (25.5, 8.423463754468647e-06),
+            (26.0, 5.1090890280633245e-06),
+            (26.5, 3.0988191387218254e-06),
+            (27.0, 1.8795288165390832e-06),
+            (27.5, 1.1399918530443554e-06),
+            (28.0, 6.914400106940203e-07),
+            (28.5, 4.1937956583795445e-07),
+            (29.0, 2.5436656473769227e-07),
+            (29.5, 1.542811203191888e-07),
+            (30.0, 9.357622968840174e-08),
+            (30.5, 5.675685232632723e-08),
+            (31.0, 3.442477108469976e-08),
+            (31.5, 2.0879679116459337e-08),
+            (32.0, 1.2664165549094175e-08),
+            (32.5, 7.681204685202095e-09),
+            (33.0, 4.6588861451033975e-09),
+            (33.5, 2.8257572871156114e-09),
+            (34.0, 1.713908431542013e-09),
+            (34.5, 1.039538011670222e-09),
+            (35.0, 6.30511676014699e-10),
+            (35.5, 3.8242466280971353e-10),
+            (36.0, 2.3195228302435694e-10),
+            (36.5, 1.4068617124461468e-10),
+            (37.0, 8.533047625744066e-11),
+            (37.5, 5.175555005801869e-11),
+            (38.0, 3.1391327920480296e-11),
+            (38.5, 1.9039802832864524e-11),
+            (39.0, 1.1548224173015786e-11),
+            (39.5, 7.0043520261686456e-12),
+            (40.0, 4.248354255291589e-12),
+            (40.5, 2.576757109154981e-12),
+            (41.0, 1.5628821893349889e-12),
+            (41.5, 9.479359653504757e-13),
+            (42.0, 5.749522264293559e-13),
+            (42.5, 3.4872615319944466e-13),
+            (43.0, 2.1151310375910805e-13),
+            (43.5, 1.2828918236087848e-13),
+            (44.0, 7.781132241133796e-14),
+            (44.5, 4.7194952715261234e-14),
+            (45.0, 2.862518580549394e-14),
+            (45.5, 1.7362052831002948e-14),
+            (46.0, 1.0530617357553813e-14),
+            (46.5, 6.387142293058423e-15),
+            (47.0, 3.873997628687187e-15),
+            (47.5, 2.3496983374528172e-15),
+            (48.0, 1.4251640827409352e-15),
+            (48.5, 8.644057113036095e-16),
+            (49.0, 5.242885663363464e-16),
+            (49.5, 3.1799709001977494e-16),
+            (50.0, 1.9287498479639178e-16),
+            (50.5, 1.1698459177061964e-16),
+            (51.0, 7.095474162284704e-17),
+            (51.5, 4.303622624624487e-17),
+            (52.0, 2.610279069667705e-17),
+            (52.5, 1.583214286159632e-17),
+            (53.0, 9.602680054508676e-18),
+            (53.5, 5.824319868470494e-18),
+            (54.0, 3.532628572200807e-18),
+            (54.5, 2.1426475384166536e-18),
+            (55.0, 1.299581425007503e-18),
+            (55.5, 7.882359790600851e-19),
+            (56.0, 4.780892883885469e-19),
+            (56.5, 2.899758114878488e-19),
+            (57.0, 1.7587922024243116e-19),
+            (57.5, 1.0667613948338532e-19),
+            (58.0, 6.470234925645461e-20),
+            (58.5, 3.9243958579474627e-20),
+            (59.0, 2.3802664086944006e-20),
+            (59.5, 1.4437045551572354e-20),
+            (60.0, 8.75651076269652e-21),
+        ] {
+            let curve = DiscountCurve::flat("DEEP", as_of, rt, crate::dates::DayCount::Act365F)
                 .expect("curve");
             let amount = Money::from((1_000_000_i64, Currency::USD));
             let pv_money = npv(&curve, as_of, &[(one_year, amount)], false)
@@ -1011,7 +1140,12 @@ mod record_016_tests {
             // Exact half-quantum Decimal bound at scale 28 (<= 1e-14 relative
             // whenever PV >= 1e-13, and <= 0.5e-28 absolute all the way to rT = 60).
             let abs_err = (pv_money.amount() - pv_scalar).abs();
-            let bound = 0.5e-28 + 1e-14 * pv_scalar;
+            let bound = 0.5e-28 + 1e-14 * expected;
+            assert!((pv_scalar - expected).abs() <= bound, "scalar at {rt}");
+            assert!(
+                (pv_money.amount() - expected).abs() <= bound,
+                "money at {rt}"
+            );
             assert!(
                 abs_err <= bound,
                 "rT={rt}: money={} vs scalar={} (abs_err={abs_err:.2e}, bound={bound:.2e})",
@@ -1025,7 +1159,7 @@ mod record_016_tests {
         // Large-unit currency (VND) discounted by exp(-30.0).
         let curve_30 = DiscountCurve::builder("VND-30")
             .base_date(as_of)
-            .knots([(0.0, 1.0), (1.0, (-30.0_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 9.357622968840175e-14)])
             .day_count(crate::dates::DayCount::Act365F)
             .interp(crate::math::interp::InterpStyle::LogLinear)
             .extrapolation(crate::math::interp::ExtrapolationPolicy::Extend)
@@ -1041,7 +1175,7 @@ mod record_016_tests {
         // Genuinely underflowing nonzero product (< 0.5e-28) still fails with DecimalUnderflow.
         let curve_70 = DiscountCurve::builder("UNDERFLOW")
             .base_date(as_of)
-            .knots([(0.0, 1.0), (1.0, (-70.0_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 3.975449735908647e-31)])
             .day_count(crate::dates::DayCount::Act365F)
             .interp(crate::math::interp::InterpStyle::LogLinear)
             .extrapolation(crate::math::interp::ExtrapolationPolicy::Extend)

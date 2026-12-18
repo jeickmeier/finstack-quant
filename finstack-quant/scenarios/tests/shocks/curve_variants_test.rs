@@ -103,6 +103,22 @@ fn calibrate_test_hazard(
 
 /// 3M projection curve with 5.5% and 6.0% continuously compounded zero rates
 /// at 1Y and 5Y.
+// For the 2026 and 2030 anniversary pillars, the independent controls
+// use piecewise-constant intensity with 60% LGD and midpoint protection
+// on an ACT/360 grid. Allow 3 intensity bp for quarterly CDS accrual,
+// holiday adjustments and settlement. Quote controls are exact in bp.
+fn check_credit(curve: &HazardCurve, quotes: [f64; 2], intensity: [f64; 2]) {
+    let recipe = curve.hazard_calibration().expect("hazard recipe");
+    let inputs = recipe.spread_risk_inputs();
+    assert_eq!(inputs.len(), 2);
+    assert_eq!(curve.knots().len(), 2);
+    for ((input, target), lambda) in inputs.iter().zip(quotes).zip(intensity) {
+        assert_eq!(input.quote["spread_bp"].as_f64(), Some(target));
+        let actual = curve.hazard_rate(input.pillar_time).unwrap();
+        assert!((actual - lambda).abs() < 0.0003, "{actual} vs {lambda}");
+    }
+}
+
 fn sample_forward_curve(base_date: Date) -> ForwardCurve {
     ForwardCurve::from_zero_rates(
         "USD_LIBOR_3M",
@@ -163,11 +179,8 @@ fn test_forecast_curve_parallel_shock() {
     // A parallel forward shock moves the continuously compounded projection
     // zero rate by the requested amount.
     let bumped_curve = market.get_forward("USD_LIBOR_3M").unwrap();
-    let zero_1y = -bumped_curve.df(1.0).unwrap().ln();
-    assert!(
-        (zero_1y - 0.0575).abs() < 1e-12,
-        "projection zero rate should be bumped +25bp, got {zero_1y}"
-    );
+    assert!((bumped_curve.df(1.).unwrap() - 0.9441218903864221).abs() < 1e-12);
+    assert!((bumped_curve.df(5.).unwrap() - 0.7316156289466418).abs() < 1e-12);
 }
 
 #[test]
@@ -235,6 +248,7 @@ fn test_par_cds_parallel_shock() {
     // Verify curve exists with original ID
     let bumped_curve = market.get_hazard("CORP_BBB").unwrap();
     assert_eq!(bumped_curve.id().as_str(), "CORP_BBB");
+    check_credit(&bumped_curve, [170., 200.], [0.02826285, 0.03467447]);
 }
 
 #[test]
@@ -308,7 +322,10 @@ fn test_inflation_curve_parallel_shock() {
     // Verify curve was bumped
     let bumped_curve = market.get_inflation_curve("US_CPI").unwrap();
     let cpi_levels = bumped_curve.cpi_levels();
-    assert!(cpi_levels[1] > 306.0, "CPI level should be bumped");
+    assert_eq!(cpi_levels.len(), 3);
+    for (seen, expected) in cpi_levels.iter().zip([300., 309., 346.5092429343877]) {
+        assert!((seen - expected).abs() < 1e-10);
+    }
 }
 
 #[test]
@@ -355,6 +372,9 @@ fn test_forecast_curve_node_shock() {
 
     let report = engine.apply(&scenario, &mut ctx).unwrap();
     assert_eq!(report.operations_applied, 1);
+    let forward = market.get_forward("USD_LIBOR_3M").unwrap();
+    assert!((forward.df(1.).unwrap() - 0.9417645335842487).abs() < 1e-12);
+    assert!((forward.df(5.).unwrap() - 0.7408182206817179).abs() < 1e-12);
 }
 
 #[test]
@@ -423,6 +443,7 @@ fn test_par_cds_node_shock() {
 
     // Check bumped value
     let bumped = market.get_hazard("CORP_BBB").unwrap();
+    check_credit(&bumped, [120., 175.], [0.01987392, 0.03173150]);
     let val_5y = bumped.hazard_rate(5.0).unwrap();
     assert!(
         val_5y > orig_5y,
@@ -493,6 +514,11 @@ fn test_inflation_curve_node_shock() {
 
     let report = engine.apply(&scenario, &mut ctx).unwrap();
     assert_eq!(report.operations_applied, 1);
+    let cpi = market.get_inflation_curve("US_CPI").unwrap();
+    assert_eq!(cpi.cpi_levels().len(), 3);
+    for (seen, expected) in cpi.cpi_levels().iter().zip([300., 307.5, 330.]) {
+        assert!((seen - expected).abs() < 1e-10);
+    }
 }
 
 #[test]
@@ -660,10 +686,23 @@ fn test_all_curve_types_in_one_scenario() {
     assert_eq!(report.operations_applied, 4);
 
     // Verify all curves still accessible with original IDs
-    assert!(market.get_discount("USD_SOFR").is_ok());
-    assert!(market.get_forward("USD_LIBOR_3M").is_ok());
-    assert!(market.get_hazard("CORP_BBB").is_ok());
-    assert!(market.get_inflation_curve("US_CPI").is_ok());
+    let forward = market.get_forward("USD_LIBOR_3M").unwrap();
+    assert!((forward.df(1.).unwrap() - 0.9436499474367985).abs() < 1e-12);
+    assert!((forward.df(5.).unwrap() - 0.7297888742690568).abs() < 1e-12);
+    assert!(
+        (market.get_discount("USD_SOFR").unwrap().df(1.).unwrap() - 0.9775530599495109).abs()
+            < 1e-12
+    );
+    assert_eq!(
+        market.get_discount("USD-OIS").unwrap().df(1.).unwrap(),
+        0.98
+    );
+    check_credit(
+        &market.get_hazard("CORP_BBB").unwrap(),
+        [170., 200.],
+        [0.02826285, 0.03467409],
+    );
+    assert!((market.get_inflation_curve("US_CPI").unwrap().cpi_levels()[1] - 309.).abs() < 1e-10);
 }
 
 /// m2: an interpolated inflation node below the first positive pillar would
@@ -718,11 +757,9 @@ fn inflation_node_below_first_pillar_has_a_clear_error() {
 /// by exactly 10bp and the 1Y zero does not move.
 #[test]
 fn node_tenors_are_measured_from_the_curve_base_date() {
-    use finstack_quant_core::math::Compounding;
-
     let curve_base = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let as_of = Date::from_calendar_date(2025, Month::March, 1).unwrap();
-    let t6m = 181.0 / 365.0;
+    let t6m = 0.4958904109589041;
     let curve = DiscountCurve::builder("USD-OIS")
         .base_date(curve_base)
         .day_count(DayCount::Act365F)
@@ -731,9 +768,7 @@ fn node_tenors_are_measured_from_the_curve_base_date() {
         .knots(vec![(0.0, 1.0), (t6m, 0.98), (1.0, 0.96), (2.0, 0.92)])
         .build()
         .unwrap();
-    let base_zero = |t: f64| curve.zero_rate(t, Compounding::Continuous).unwrap();
-    let (z6m, z1y) = (base_zero(t6m), base_zero(1.0));
-    let mut market = MarketContext::new().insert(curve.clone()).expect("market");
+    let mut market = MarketContext::new().insert(curve).expect("market");
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: None,
@@ -758,13 +793,9 @@ fn node_tenors_are_measured_from_the_curve_base_date() {
         )
         .expect("apply");
     let shocked = market.get_discount("USD-OIS").unwrap();
-    let d6m = shocked.zero_rate(t6m, Compounding::Continuous).unwrap() - z6m;
-    let d1y = shocked.zero_rate(1.0, Compounding::Continuous).unwrap() - z1y;
-    assert!(
-        (d6m - 0.0010).abs() < 1e-12,
-        "6M zero moved {d6m}, expected 0.0010"
-    );
-    assert!(d1y.abs() < 1e-12, "1Y zero moved {d1y}, expected 0");
+    assert!((shocked.df(t6m).unwrap() - 0.9795141478719223).abs() < 1e-12);
+    assert_eq!(shocked.df(1.0).unwrap(), 0.96);
+    assert_eq!(shocked.df(2.0).unwrap(), 0.92);
 }
 
 /// m3: roll-plus-shock horizon specs keep working, on the curve's own axis.
@@ -776,17 +807,13 @@ fn node_tenors_are_measured_from_the_curve_base_date() {
 #[test]
 fn roll_then_inflation_node_shock_resolves_on_the_curve_axis() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-    let t3m = 90.0 / 365.0;
+    let t3m = 0.2465753424657534;
     let curve = InflationCurve::builder("US_CPI")
         .base_date(base_date)
         .day_count(DayCount::Act365F)
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Flat)
-        .knots(vec![
-            (0.0, 300.0),
-            (t3m, 300.0 * 1.02_f64.powf(t3m)),
-            (5.0, 330.0),
-        ])
+        .knots(vec![(0.0, 300.0), (t3m, 301.46843402855325), (5.0, 330.0)])
         .build()
         .unwrap();
     let mut market = MarketContext::new().insert(curve).expect("market");
@@ -827,6 +854,6 @@ fn roll_then_inflation_node_shock_resolves_on_the_curve_axis() {
         "the roll keeps the base date"
     );
     let cpi = shocked.cpi_levels()[1];
-    let want = 300.0 * 1.021_f64.powf(t3m);
+    let want = 301.54128426812883;
     assert!((cpi - want).abs() < 1e-9, "seen {cpi}, expected {want}");
 }

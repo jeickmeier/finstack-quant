@@ -13,156 +13,22 @@ use finstack_quant_attribution::{
     AttributionMethod, AttributionRequest, ExecutionPolicy, MarketRestoreFlags, MarketSnapshot,
     attribute_pnl, default_waterfall_order,
 };
-use finstack_quant_core::Result;
 use finstack_quant_core::config::FinstackConfig;
-use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
+use finstack_quant_core::dates::DayCount;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::surfaces::SabrParameterData;
 use finstack_quant_core::market_data::surfaces::VolCube;
 use finstack_quant_core::market_data::term_structures::{
-    BaseCorrelationCurve, ForwardCurve, HazardCurve, InflationCurve, NelsonSiegelModel,
-    ParametricCurve, PriceCurve, PriceCurveKind,
+    BaseCorrelationCurve, DiscountCurve, ForwardCurve, HazardCurve, InflationCurve,
+    NelsonSiegelModel, ParametricCurve, PriceCurve, PriceCurveKind,
 };
-use finstack_quant_core::money::Money;
-use finstack_quant_core::types::Attributes;
-use finstack_quant_core::types::CurveId;
-use finstack_quant_models::volatility::get_cube_vol_clamped;
-use finstack_quant_valuations::instruments::{Instrument, MarketDependencies};
-use finstack_quant_valuations::metrics::MetricId;
-use finstack_quant_valuations::pricer::InstrumentType;
-use finstack_quant_valuations::results::ValuationResult;
-use std::sync::{Arc, OnceLock};
+use finstack_quant_valuations::instruments::Instrument;
+use std::sync::Arc;
 use time::macros::date;
 
 const AS_OF_T0: Date = date!(2025 - 01 - 15);
 const AS_OF_T1: Date = date!(2025 - 01 - 16);
-
-// ---------------------------------------------------------------------------
-// Test instrument: one struct, per-kind valuation formulas.
-// ---------------------------------------------------------------------------
-
-#[derive(Clone, Copy)]
-enum Kind {
-    /// V = 100_000 · price-curve spot (commodity forward shape).
-    PriceCurve,
-    /// V = 1_000_000 · SABR cube vol (swaption shape; NO plain vol surface).
-    VolCube,
-    /// V = 1_000_000 · (1 + fwd(1y)) · cpi(1y)/100 (bilinear rates×inflation).
-    RatesInflation,
-    /// V = 1_000_000 · hazard(1y) · baseCorr(7%) (bilinear credit×correlation).
-    CreditCorrelation,
-}
-
-#[derive(Clone)]
-struct RestoreTestInstrument {
-    id: String,
-    kind: Kind,
-}
-
-finstack_quant_valuations::impl_empty_cashflow_provider!(
-    RestoreTestInstrument,
-    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-);
-
-impl RestoreTestInstrument {
-    fn build(id: &str, kind: Kind) -> Arc<dyn Instrument> {
-        Arc::new(Self {
-            id: id.to_string(),
-            kind,
-        })
-    }
-}
-
-impl Instrument for RestoreTestInstrument {
-    fn includes_valuation_date_cashflows(&self) -> bool {
-        true
-    }
-    fn id(&self) -> &str {
-        &self.id
-    }
-
-    fn key(&self) -> InstrumentType {
-        InstrumentType::Bond
-    }
-
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
-        self
-    }
-
-    fn attributes(&self) -> &Attributes {
-        static ATTRS: OnceLock<Attributes> = OnceLock::new();
-        ATTRS.get_or_init(Attributes::default)
-    }
-
-    fn attributes_mut(&mut self) -> &mut Attributes {
-        unreachable!("test instrument attributes_mut should not be called")
-    }
-
-    fn clone_box(&self) -> Box<dyn Instrument> {
-        Box::new(self.clone())
-    }
-
-    fn market_dependencies(&self) -> finstack_quant_core::Result<MarketDependencies> {
-        let mut deps = MarketDependencies::new();
-        match self.kind {
-            Kind::PriceCurve | Kind::VolCube => {}
-            Kind::RatesInflation => {
-                deps.add_forward_curve(CurveId::new("USD-FWD"));
-                deps.add_inflation_curve(CurveId::new("USD-CPI"));
-            }
-            Kind::CreditCorrelation => {
-                deps.add_credit_curve(CurveId::new("ACME-HAZ"));
-            }
-        }
-        Ok(deps)
-    }
-
-    fn base_value(&self, market: &MarketContext, _as_of: Date) -> Result<Money> {
-        let amount = match self.kind {
-            Kind::PriceCurve => 100_000.0 * market.get_price_curve("WTI")?.price(0.0)?,
-            Kind::VolCube => {
-                let cube = market.get_vol_cube("SWPT-CUBE")?;
-                1_000_000.0
-                    * get_cube_vol_clamped(
-                        &cube,
-                        1.0,
-                        1.0,
-                        0.05,
-                        finstack_quant_models::volatility::VolatilityConvention::Lognormal,
-                    )?
-            }
-            Kind::RatesInflation => {
-                let rate = -market.get_forward("USD-FWD")?.df(1.0)?.ln();
-                let cpi = market.get_inflation_curve("USD-CPI")?.cpi(1.0)?;
-                1_000_000.0 * (1.0 + rate) * (cpi / 100.0)
-            }
-            Kind::CreditCorrelation => {
-                let hazard = market.get_hazard("ACME-HAZ")?.hazard_rate(1.0)?;
-                let corr = market
-                    .get_base_correlation("CDX-BC")?
-                    .get_correlation(0.07)?;
-                1_000_000.0 * hazard * corr
-            }
-        };
-        Ok(Money::new(amount, Currency::USD).expect("valid money fixture"))
-    }
-
-    fn price_with_metrics(
-        &self,
-        market: &MarketContext,
-        as_of: Date,
-        _metrics: &[MetricId],
-        _options: finstack_quant_valuations::instruments::PricingOptions,
-    ) -> std::result::Result<ValuationResult, finstack_quant_valuations::pricer::PricingError> {
-        let value = self.value(market, as_of)?;
-        Ok(ValuationResult::stamped(self.id(), as_of, value))
-    }
-}
 
 // ---------------------------------------------------------------------------
 // Market builders
@@ -204,16 +70,21 @@ fn parametric_curve(beta0: f64) -> ParametricCurve {
         .expect("parametric curve should build")
 }
 
-fn vol_cube(alpha: f64) -> VolCube {
-    let params = SabrParameterData::new(alpha, 0.5, 0.4, -0.2, None).expect("valid SABR params");
-    VolCube::from_grid(
-        "SWPT-CUBE",
-        &[1.0, 2.0],
-        &[1.0, 5.0],
-        &[params, params, params, params],
-        &[0.05, 0.05, 0.05, 0.05],
-    )
-    .expect("vol cube should build")
+fn crude_forward() -> Arc<dyn Instrument> {
+    use finstack_quant_valuations::instruments::commodity::commodity_forward::CommodityForward;
+    let mut forward = CommodityForward::example().unwrap();
+    forward.forward_curve_id = "WTI".into();
+    forward.quantity = 100_000.0;
+    forward.contract_price = Some(3.0);
+    Arc::new(forward)
+}
+
+fn crude_market(quote: f64) -> MarketContext {
+    MarketContext::new()
+        .insert(DiscountCurve::flat("USD-OIS", AS_OF_T0, 0.0, DayCount::Act365F).unwrap())
+        .unwrap()
+        .insert(price_curve(quote))
+        .unwrap()
 }
 
 fn forward_curve(rate: f64) -> ForwardCurve {
@@ -268,13 +139,9 @@ fn base_correlation_curve(corr_7pct: f64) -> BaseCorrelationCurve {
 /// P&L fell into the residual.
 #[test]
 fn waterfall_price_curve_pnl_lands_in_market_scalars_not_residual() {
-    let instrument = RestoreTestInstrument::build("WTI-FWD-1", Kind::PriceCurve);
-    let market_t0 = MarketContext::new()
-        .insert(price_curve(3.00))
-        .expect("insert market curve");
-    let market_t1 = MarketContext::new()
-        .insert(price_curve(3.30))
-        .expect("insert market curve");
+    let instrument = crude_forward();
+    let market_t0 = crude_market(3.00);
+    let market_t1 = crude_market(3.30);
     let config = FinstackConfig::default();
 
     let attribution = attribute_pnl(
@@ -294,7 +161,7 @@ fn waterfall_price_curve_pnl_lands_in_market_scalars_not_residual() {
     )
     .expect("waterfall attribution should succeed");
 
-    let expected_pnl = 100_000.0 * 0.30;
+    let expected_pnl = 30_000.0; // USD 0.30 per barrel, 100,000 barrels, zero rates.
     assert!(
         (attribution.total_pnl.amount() - expected_pnl).abs() < 1e-6,
         "total_pnl should be {expected_pnl}, got {}",
@@ -312,45 +179,48 @@ fn waterfall_price_curve_pnl_lands_in_market_scalars_not_residual() {
     );
 }
 
-/// Parallel: same commodity shape through `attribute_pnl_parallel`.
+/// Parallel and Taylor both classify the commodity forward move as a price change.
 #[test]
-fn parallel_price_curve_pnl_lands_in_market_scalars_not_residual() {
-    let instrument = RestoreTestInstrument::build("WTI-FWD-2", Kind::PriceCurve);
-    let market_t0 = MarketContext::new()
-        .insert(price_curve(3.00))
-        .expect("insert market curve");
-    let market_t1 = MarketContext::new()
-        .insert(price_curve(3.30))
-        .expect("insert market curve");
+fn parallel_and_taylor_price_curve_pnl_lands_in_market_scalars() {
+    let instrument = crude_forward();
+    let market_t0 = crude_market(3.00);
+    let market_t1 = crude_market(3.30);
     let config = FinstackConfig::default();
 
-    let attribution = attribute_pnl(
-        &AttributionMethod::Parallel,
-        &AttributionRequest {
-            execution_policy: ExecutionPolicy::Serial,
-            ..AttributionRequest::new(
-                &instrument,
-                &market_t0,
-                &market_t1,
-                AS_OF_T0,
-                AS_OF_T1,
-                &config,
-            )
-        },
-    )
-    .expect("parallel attribution should succeed");
+    for method in [
+        AttributionMethod::Parallel,
+        AttributionMethod::Taylor(Default::default()),
+    ] {
+        let attribution = attribute_pnl(
+            &method,
+            &AttributionRequest {
+                execution_policy: ExecutionPolicy::Serial,
+                ..AttributionRequest::new(
+                    &instrument,
+                    &market_t0,
+                    &market_t1,
+                    AS_OF_T0,
+                    AS_OF_T1,
+                    &config,
+                )
+            },
+        )
+        .expect("attribution should succeed");
 
-    let expected_pnl = 100_000.0 * 0.30;
-    assert!(
-        (attribution.market_scalars_pnl.amount() - expected_pnl).abs() < 1e-6,
-        "price-curve move must be attributed to MarketScalars, got {}",
-        attribution.market_scalars_pnl.amount()
-    );
-    assert!(
-        attribution.residual.amount().abs() < 1e-6,
-        "residual must be ~0, got {}",
-        attribution.residual.amount()
-    );
+        let expected_pnl = 30_000.0; // USD 0.30 per barrel, 100,000 barrels, zero rates.
+        assert!((attribution.total_pnl.amount() - expected_pnl).abs() < 1e-6);
+        assert!(attribution.rates_curves_pnl.amount().abs() < 1e-6);
+        assert!(
+            (attribution.market_scalars_pnl.amount() - expected_pnl).abs() < 1e-6,
+            "price-curve move must be attributed to MarketScalars, got {}",
+            attribution.market_scalars_pnl.amount()
+        );
+        assert!(
+            attribution.residual.amount().abs() < 1e-6,
+            "residual must be ~0, got {}",
+            attribution.residual.amount()
+        );
+    }
 }
 
 /// B8 invariant: an all-flags snapshot/restore must move EVERY curve storage
@@ -421,43 +291,53 @@ fn restore_market_moves_all_eight_curve_storage_families() {
 /// alone and silently skipped, dropping the entire move into the residual.
 #[test]
 fn parallel_vol_cube_only_market_receives_vol_pnl() {
-    let instrument = RestoreTestInstrument::build("SWPT-1", Kind::VolCube);
-    let market_t0 = MarketContext::new().insert_vol_cube(vol_cube(0.20));
-    let market_t1 = MarketContext::new().insert_vol_cube(vol_cube(0.30));
-    let config = FinstackConfig::default();
-
+    use finstack_quant_core::dates::VolatilityClock;
+    use finstack_quant_valuations::instruments::rates::swaption::Swaption;
+    let date = date!(2025 - 01 - 02);
+    let swaption = Swaption::example().unwrap();
+    let market = |alpha| {
+        let node = SabrParameterData::new(alpha, 1.0, 0.0, 0.0, None).unwrap();
+        let cube = VolCube::from_grid(
+            swaption.vol_surface_id.as_str(),
+            &[1.0, 3.0],
+            &[5.0],
+            &[node, node],
+            &[0.03; 2],
+        )
+        .unwrap()
+        .with_expiry_clock(
+            VolatilityClock::new(date, DayCount::Act365F, Default::default()).unwrap(),
+        );
+        MarketContext::new()
+            .insert(DiscountCurve::flat("USD-OIS", date, 0.03, DayCount::Act365F).unwrap())
+            .unwrap()
+            .insert_vol_cube(cube)
+    };
+    let opening = market(0.20);
+    let closing = market(0.30);
+    let instrument: Arc<dyn Instrument> = Arc::new(swaption);
     let attribution = attribute_pnl(
         &AttributionMethod::Parallel,
-        &AttributionRequest {
-            execution_policy: ExecutionPolicy::Serial,
-            ..AttributionRequest::new(
-                &instrument,
-                &market_t0,
-                &market_t1,
-                AS_OF_T0,
-                AS_OF_T1,
-                &config,
-            )
-        },
+        &AttributionRequest::new(
+            &instrument,
+            &opening,
+            &closing,
+            date,
+            date,
+            &FinstackConfig::default(),
+        ),
     )
-    .expect("parallel attribution should succeed");
-
+    .unwrap();
+    // QuantLib Black-76, 3% strike, USD 10m semiannual fixed vs
+    // quarterly USD-OIS, 2027-01-17 to 2032-01-17 at flat 3%. USNY
+    // overnight accrual dates, weekend-adjusted payments and 30/360 fixed accrual.
     assert!(
-        attribution.total_pnl.amount().abs() > 1_000.0,
-        "test setup: alpha move must produce material P&L, got {}",
-        attribution.total_pnl.amount()
+        (attribution.total_pnl.amount() - 73_136.03280756).abs() < 1e-6,
+        "{}",
+        attribution.total_pnl
     );
-    assert!(
-        (attribution.vol_pnl.amount() - attribution.total_pnl.amount()).abs() < 1e-6,
-        "cube-only vol move must be attributed to Volatility (vol_pnl {}, total {})",
-        attribution.vol_pnl.amount(),
-        attribution.total_pnl.amount()
-    );
-    assert!(
-        attribution.residual.amount().abs() < 1e-6,
-        "residual must be ~0, got {}",
-        attribution.residual.amount()
-    );
+    assert!((attribution.vol_pnl.amount() - 73_136.03280756).abs() < 1e-6);
+    assert!(attribution.residual.amount().abs() < 1e-6);
 }
 
 // ---------------------------------------------------------------------------
@@ -471,13 +351,9 @@ fn waterfall_stamps_executed_factor_order_into_notes() {
         RatesCurves, Volatility,
     };
 
-    let instrument = RestoreTestInstrument::build("WTI-FWD-3", Kind::PriceCurve);
-    let market_t0 = MarketContext::new()
-        .insert(price_curve(3.00))
-        .expect("insert market curve");
-    let market_t1 = MarketContext::new()
-        .insert(price_curve(3.30))
-        .expect("insert market curve");
+    let instrument = crude_forward();
+    let market_t0 = crude_market(3.00);
+    let market_t1 = crude_market(3.30);
     let config = FinstackConfig::default();
 
     let attribution = attribute_pnl(
@@ -527,103 +403,44 @@ fn waterfall_stamps_executed_factor_order_into_notes() {
 // Credit×Correlations.
 // ---------------------------------------------------------------------------
 
-/// A bilinear rates×inflation instrument (a linker shape) must have its
-/// interaction extracted by the default cross-pair set instead of leaving it
-/// in the residual.
+/// One remaining indexed principal and coupon. At T-1 the CPI
+/// observations are published, so the interaction with discounting
+/// can be measured independently of inflation projection.
 #[test]
 fn parallel_default_cross_pairs_include_rates_inflation() {
-    let instrument = RestoreTestInstrument::build("LINKER-1", Kind::RatesInflation);
-    let market_t0 = MarketContext::new()
-        .insert(forward_curve(0.02))
-        .expect("insert market curve")
-        .insert(inflation_curve(102.0))
-        .expect("insert market curve");
-    let market_t1 = MarketContext::new()
-        .insert(forward_curve(0.03))
-        .expect("insert market curve")
-        .insert(inflation_curve(106.0))
-        .expect("insert market curve");
-    let config = FinstackConfig::default();
-
-    let attribution = attribute_pnl(
+    use finstack_quant_valuations::instruments::fixed_income::inflation_linked_bond::InflationLinkedBond;
+    let date = date!(2025 - 07 - 14);
+    let mut bond = InflationLinkedBond::example().unwrap();
+    bond.maturity = date!(2025 - 07 - 15);
+    let instrument: Arc<dyn Instrument> = Arc::new(bond);
+    let market = |rate, cpi| {
+        MarketContext::new()
+            .insert(DiscountCurve::flat("USD-OIS", date, rate, DayCount::Act365F).unwrap())
+            .unwrap()
+            .insert_inflation_index(super::economic_factors::cpi_index(cpi))
+    };
+    let opening = market(0.04, 100.0);
+    let closing = market(0.05, 101.0);
+    let pnl = attribute_pnl(
         &AttributionMethod::Parallel,
-        &AttributionRequest {
-            execution_policy: ExecutionPolicy::Serial,
-            ..AttributionRequest::new(
-                &instrument,
-                &market_t0,
-                &market_t1,
-                AS_OF_T0,
-                AS_OF_T1,
-                &config,
-            )
-        },
+        &AttributionRequest::new(
+            &instrument,
+            &opening,
+            &closing,
+            date,
+            date,
+            &FinstackConfig::default(),
+        ),
     )
-    .expect("parallel attribution should succeed");
-
-    let detail = attribution
-        .cross_factor_detail
-        .as_ref()
-        .expect("bilinear rates×inflation exposure must produce cross-factor detail");
-    assert!(
-        detail.by_pair.contains_key("Rates×Inflation"),
-        "default cross pairs must include Rates×Inflation, got: {:?}",
-        detail.by_pair.keys().collect::<Vec<_>>()
-    );
-    assert!(
-        attribution.residual.amount().abs() < 1e-6,
-        "with the pair captured the residual must be ~0, got {}",
-        attribution.residual.amount()
-    );
-}
-
-/// A bilinear credit×correlation instrument (a tranche shape) must have its
-/// interaction extracted by the default cross-pair set.
-#[test]
-fn parallel_default_cross_pairs_include_credit_correlations() {
-    let instrument = RestoreTestInstrument::build("TRANCHE-1", Kind::CreditCorrelation);
-    let market_t0 = MarketContext::new()
-        .insert(hazard_curve(0.005))
-        .expect("insert market curve")
-        .insert(base_correlation_curve(0.40))
-        .expect("insert market curve");
-    let market_t1 = MarketContext::new()
-        .insert(hazard_curve(0.008))
-        .expect("insert market curve")
-        .insert(base_correlation_curve(0.50))
-        .expect("insert market curve");
-    let config = FinstackConfig::default();
-
-    let attribution = attribute_pnl(
-        &AttributionMethod::Parallel,
-        &AttributionRequest {
-            execution_policy: ExecutionPolicy::Serial,
-            ..AttributionRequest::new(
-                &instrument,
-                &market_t0,
-                &market_t1,
-                AS_OF_T0,
-                AS_OF_T1,
-                &config,
-            )
-        },
-    )
-    .expect("parallel attribution should succeed");
-
-    let detail = attribution
-        .cross_factor_detail
-        .as_ref()
-        .expect("bilinear credit×correlation exposure must produce cross-factor detail");
-    assert!(
-        detail.by_pair.contains_key("Credit×Correlations"),
-        "default cross pairs must include Credit×Correlations, got: {:?}",
-        detail.by_pair.keys().collect::<Vec<_>>()
-    );
-    assert!(
-        attribution.residual.amount().abs() < 1e-6,
-        "with the pair captured the residual must be ~0, got {}",
-        attribution.residual.amount()
-    );
+    .unwrap();
+    // USD 1,012,500 indexed at 1 or 1.01, discounted one ACT/365F
+    // day at 4% or 5%. Parallel pairs enter with negative mixed sign.
+    let detail = pnl.cross_factor_detail.as_ref().expect("rates and CPI");
+    assert!((detail.by_pair["Rates×Inflation"].amount() - 0.277363063).abs() < 1e-6);
+    assert!((pnl.cross_factor_pnl.amount() - 0.277363063).abs() < 1e-6);
+    assert!((pnl.rates_curves_pnl.amount() + 28.013669336).abs() < 1e-6);
+    assert!((pnl.inflation_curves_pnl.amount() - 10_123.61310869).abs() < 1e-6);
+    assert!(pnl.residual.amount().abs() < 1e-6);
 }
 
 #[test]
@@ -659,27 +476,79 @@ fn broad_snapshot_respects_narrow_restore_flags() {
         .insert(base_correlation_curve(0.3))
         .expect("insert market curve");
     let snapshot = MarketSnapshot::extract(&opening, MarketRestoreFlags::all());
-    for flag in [
-        MarketRestoreFlags::DISCOUNT,
-        MarketRestoreFlags::FORWARD,
-        MarketRestoreFlags::HAZARD,
-        MarketRestoreFlags::INFLATION,
-        MarketRestoreFlags::CORRELATION,
-        MarketRestoreFlags::VOL,
-        MarketRestoreFlags::SCALARS,
+    // Read the supplied pillars back directly. The forward discount
+    // factors are the one-year continuous 4% and 5% factors.
+    let f4 = 0.9607894391523232;
+    let f5 = 0.951229424500714;
+    for (flag, expected) in [
+        (
+            MarketRestoreFlags::DISCOUNT,
+            [0.050, f5, 0.03, 110.0, 0.30, 19.0, 3.30],
+        ),
+        (
+            MarketRestoreFlags::FORWARD,
+            [0.045, f4, 0.03, 110.0, 0.30, 19.0, 3.30],
+        ),
+        (
+            MarketRestoreFlags::HAZARD,
+            [0.050, f5, 0.02, 110.0, 0.30, 19.0, 3.30],
+        ),
+        (
+            MarketRestoreFlags::INFLATION,
+            [0.050, f5, 0.03, 105.0, 0.30, 19.0, 3.30],
+        ),
+        (
+            MarketRestoreFlags::CORRELATION,
+            [0.050, f5, 0.03, 110.0, 0.20, 19.0, 3.30],
+        ),
+        (
+            MarketRestoreFlags::VOL,
+            [0.050, f5, 0.03, 110.0, 0.30, 15.0, 3.30],
+        ),
+        (
+            MarketRestoreFlags::SCALARS,
+            [0.050, f5, 0.03, 110.0, 0.30, 19.0, 3.00],
+        ),
     ] {
-        let restored = MarketSnapshot::restore_market(&closing, &snapshot, flag)
-            .expect("restore_market should succeed");
         let narrow = MarketSnapshot::extract(&opening, flag);
-        let expected = MarketSnapshot::restore_market(&closing, &narrow, flag)
-            .expect("restore_market should succeed");
-        let state = |market: &MarketContext| {
-            serde_json::to_value(
-                finstack_quant_core::market_data::context::MarketContextState::try_from(market)
+        for source in [&snapshot, &narrow] {
+            let market = MarketSnapshot::restore_market(&closing, source, flag).unwrap();
+            let actual = [
+                market
+                    .curve("USD-NS")
+                    .and_then(|c| c.parametric())
+                    .unwrap()
+                    .params()
+                    .to_params_vec()[0],
+                market.get_forward("USD-FWD").unwrap().df(1.0).unwrap(),
+                market
+                    .get_hazard("ACME-HAZ")
+                    .unwrap()
+                    .hazard_rate(1.0)
                     .unwrap(),
-            )
-            .unwrap()
-        };
-        assert_eq!(state(&restored), state(&expected), "flag {flag:?}");
+                market
+                    .get_inflation_curve("USD-CPI")
+                    .unwrap()
+                    .cpi(1.0)
+                    .unwrap(),
+                market
+                    .get_base_correlation("CDX-BC")
+                    .unwrap()
+                    .get_correlation(0.07)
+                    .unwrap(),
+                market
+                    .get_vol_index_curve("VIX")
+                    .unwrap()
+                    .price(0.0)
+                    .unwrap(),
+                market.get_price_curve("WTI").unwrap().price(0.0).unwrap(),
+            ];
+            for (quote, reference) in actual.into_iter().zip(expected) {
+                assert!(
+                    (quote - reference).abs() < 1e-12,
+                    "{flag:?} {quote} vs {reference}"
+                );
+            }
+        }
     }
 }

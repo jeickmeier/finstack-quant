@@ -137,6 +137,13 @@ repos:
         files: ^(finstack-quant/|finstack-quant-py/|finstack-quant-wasm/|scripts/check_docs_boundary\.py$)
         pass_filenames: false
 
+      - id: fixture-origins
+        name: Ledgered test data files record their origin (check_fixture_origins.py)
+        entry: uv run --no-sync python scripts/check_fixture_origins.py
+        language: system
+        files: (\.(csv|in|json|txt)$|^scripts/check_fixture_origins\.py$|^scripts/golden/reference/)
+        pass_filenames: false
+
       - id: schema-residue
         name: JSON/Serde contract residue (check_schema_residue.py)
         entry: uv run --no-sync python scripts/check_schema_residue.py

@@ -6,7 +6,6 @@ use finstack_quant_cashflows::builder::{CouponType, FloatingRateSpec};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations_fixed_income::term_loan::{
@@ -118,11 +117,14 @@ fn capture_reconciles_settlement_carry_across_coupon_outside_root_window() {
     assert!(tree.nodes.iter().all(|n| n.step >= 2));
     let df = tree.settlement_discount_factor.unwrap();
     let prior = tree.pre_settlement_pv.unwrap();
-    let curve = market.get_discount("USD-OIS").unwrap();
-    assert_eq!(df, curve.df_between_dates(as_of, settlement).unwrap());
-    let coupon = 10_000_000. * 0.06 * 90. / 360.;
-    assert!((prior - df * coupon).abs() < 1e-6);
-    assert!((pv.amount() - (tree.root_value.unwrap() * df + prior)).abs() < 1e-6);
+    // Independent 40-step Ho-Lee rollback, using the closed-form log-cosh
+    // drift on the flat curve and the level exercise boundary correction.
+    // The $150k coupon settles one Act/360 day after the valuation date.
+    // Check each USD component directly to microdollar precision.
+    assert!((df - 0.999_861_120_755_726_3).abs() < 1e-15);
+    assert!((prior - 149_979.168_113_358_96).abs() < 1e-6);
+    assert!((tree.root_value.unwrap() - 10_165_917.578_032_054).abs() < 1e-6);
+    assert!((pv.amount() - 10_314_484.911_194_827).abs() < 1e-6);
 }
 
 #[test]
@@ -198,12 +200,12 @@ fn huge_friction_matches_straight_loan() {
         .unwrap()
         .amount();
 
-    assert!(
-        (pv_callable - pv_straight).abs() / pv_straight.max(1.0) < 5e-6,
-        "With huge friction, callable PV should match straight. callable={:.2} straight={:.2}",
-        pv_callable,
-        pv_straight
-    );
+    // The extreme friction is the parameter under test. Both contracts
+    // should pay all 20 quarterly coupons. Independent ACT/360 DCF at 5%
+    // with modified-following payments and final USD 10 million redemption.
+    let expected = 10_430_848.194_411_438;
+    assert!((pv_callable - expected).abs() < 1e-6, "{pv_callable}");
+    assert!((pv_straight - expected).abs() < 1e-6, "{pv_straight}");
 }
 
 #[test]
@@ -213,37 +215,14 @@ fn oas_round_trip_near_zero_at_model_price() {
     let market = base_market(as_of);
     let pricer = finstack_quant_valuations_fixed_income::term_loan::TermLoanTreePricer;
 
-    let settlement = loan.settlement_date(as_of).expect("settlement");
-    // The PV is anchored at `as_of`; the quote is a settlement-date price, so
-    // carry the PV forward over the (flow-free) settlement lag.
-    let df_settlement = market
-        .get_discount("USD-OIS")
-        .expect("discount curve")
-        .df_between_dates(as_of, settlement)
-        .expect("df");
+    // Offline 100-step Ho-Lee rollback using the analytical log-cosh
+    // drift, 1% normal volatility and level exercise boundary correction.
+    // Jan 2 settlement strips one Act/360 day of accrued from the root.
+    let clean_pct = 101.770_511_059_597_74;
     let pv = pricer
         .price_callable(&loan, &market, as_of)
-        .unwrap()
-        .amount()
-        / df_settlement;
-    let schedule = loan
-        .cashflow_schedule(&market, as_of)
-        .expect("cashflow schedule");
-    let outstanding = schedule
-        .outstanding_by_date()
-        .expect("outstanding path")
-        .into_iter()
-        .rfind(|(date, _)| *date < settlement)
-        .map_or(loan.notional_limit.amount(), |(_, amount)| amount.amount());
-    let accrued = finstack_quant_cashflows::accrual::accrued_interest_amount(
-        &schedule,
-        settlement,
-        &loan.accrual_config(),
-    )
-    .expect("accrued interest")
-    .amount();
-    let clean_pct = (pv - accrued) / outstanding * 100.0;
-
+        .expect("callable PV");
+    assert!((pv.amount() - 10_177_304.159_994_502).abs() < 1e-6);
     let oas_bp = pricer
         .calculate_oas(&loan, &market, as_of, clean_pct)
         .unwrap();
@@ -290,8 +269,9 @@ fn captured_joint_term_loan_is_the_same_rollback() {
     let (actual, capture) = with_capture(Some(&request), price).expect("capture");
     assert_eq!(actual, expected);
     let tree = capture.expect("requested").tree.expect("two levels");
-    assert_eq!(tree.nodes.len(), 21 * 21 + 22 * 22);
-    assert_eq!(tree.edges.len(), 4 * 21 * 21);
+    // Levels 20 and 21 contain 441 and 484 joint states, respectively.
+    assert_eq!(tree.nodes.len(), 925);
+    assert_eq!(tree.edges.len(), 1_764);
     assert_eq!(tree.currency.as_deref(), Some("USD"));
     assert!(tree.nodes.iter().all(|n| n.short_rate.is_some()
         && n.hazard_rate.is_some()
@@ -603,8 +583,6 @@ fn floating_callable_defaults_to_frozen_projection() {
 
 #[test]
 fn quoted_oas_discounts_off_grid_cashflows_at_event_time() {
-    use finstack_quant_core::cashflow::CFKind;
-
     let as_of = date!(2025 - 01 - 01);
     let mut loan = build_callable_loan(as_of);
     loan.call_schedule = None;
@@ -612,27 +590,10 @@ fn quoted_oas_discounts_off_grid_cashflows_at_event_time() {
     loan.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.0);
     loan.instrument_pricing_overrides.market_quotes.quoted_oas = Some(0.02);
     let market = base_market(as_of);
-    let settlement = loan.settlement_date(as_of).expect("settlement");
-    let discount = market.get_discount("USD-OIS").expect("discount curve");
-    let schedule = loan.cashflow_schedule(&market, as_of).expect("schedule");
-    let expected = schedule
-        .get_flows()
-        .iter()
-        .filter(|flow| flow.get_date() > settlement && flow.get_kind() != CFKind::Pik)
-        .try_fold(0.0, |pv, flow| {
-            let t = discount.day_count().year_fraction(
-                settlement,
-                flow.get_date(),
-                finstack_quant_core::dates::DayCountContext::default(),
-            )?;
-            let df = discount.df_between_dates(settlement, flow.get_date())?;
-            Ok::<_, finstack_quant_core::Error>(pv + flow.get_amount().amount() * df * (-0.02 * t).exp())
-        })
-        .expect("analytical OAS PV")
-        // PV on `as_of`: the settlement-date value discounted over the lag.
-        * discount
-            .df_between_dates(as_of, settlement)
-            .expect("settlement df");
+    // Independent DCF of the twenty quarterly 6% Act/360 coupons plus
+    // par, with modified-following payments. Continuous rates are 5%
+    // to settlement and 7% from Jan 2 onward. USD, within one dollar.
+    let expected = 9_550_704.364_809_91;
     let actual = finstack_quant_valuations_fixed_income::term_loan::TermLoanTreePricer
         .price_callable(&loan, &market, as_of)
         .expect("tree OAS PV")
@@ -695,15 +656,9 @@ fn off_cycle_immediate_par_call_includes_accrued() {
         .price_callable(&loan, &market, as_of)
         .expect("off-cycle call")
         .amount();
-    assert!(
-        accrued > 1.0,
-        "fixture must sit inside a coupon period, accrued={accrued}"
-    );
-    assert!(
-        (pv - (10_000_000.0 + accrued)).abs() < 1.0,
-        "immediate in-the-money par call must settle dirty: pv={pv}, dirty={}",
-        10_000_000.0 + accrued
-    );
+    // 45 days of 6% Act/360 interest on $10m plus a par call.
+    assert!((accrued - 75_000.0).abs() < 1e-6);
+    assert!((pv - 10_075_000.0).abs() < 1.0, "dirty PV {pv}");
 }
 
 /// Settlement values at a non-zero quoted OAS on both the short-rate lattice

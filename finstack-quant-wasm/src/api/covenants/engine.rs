@@ -27,7 +27,9 @@ fn metric_source(metrics: &JsValue) -> Result<HashMapMetricSource, JsValue> {
 /// const specs = covenants.covenantTemplate({ kind: "cov_lite", max_leverage: 7.0, max_senior_leverage: 4.5 });
 /// const engine = new covenants.CovenantEngine(specs);
 /// const reports = engine.evaluate({ total_leverage: 5.0, senior_leverage: 3.0 }, "2026-03-31");
-/// console.log(reports.max_total_leverage.passed);
+/// for (const id of ["max_total_leverage", "max_senior_leverage", "negative"]) {
+///   if (reports[id]?.passed !== true) throw new Error(id);
+/// }
 /// engine.free();
 /// ```
 #[wasm_bindgen(js_name = CovenantEngine)]

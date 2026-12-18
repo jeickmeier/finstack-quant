@@ -91,14 +91,9 @@ fn recovery_leg_does_not_double_count_lgd_on_principal() {
         .expect("price")
         .amount();
 
-    let d = 1_000_000.0_f64;
-    let sp = (-0.20_f64).exp();
-    let r = 0.4_f64;
-    // Correct: full repayment on survival + recovery on default.
-    let correct = d * sp + r * d * (1.0 - sp);
-    // Double-counted: an extra R·D·(1-SP) on top.
-    let double_counted = correct + r * d * (1.0 - sp);
-
+    // USD, 20% hazard over one year at 40% recovery.
+    let correct = 891_238.451_846_789_1;
+    let double_counted = 963_746.150_615_596_4;
     assert!(
         (pv - correct).abs() < 1.0,
         "risky PV {pv} should equal D·SP + R·D·(1-SP) = {correct}, not the \
@@ -171,16 +166,10 @@ fn seasoned_facility_survival_is_conditioned_on_as_of() {
         .expect("price")
         .amount();
 
-    let d = 1_000_000.0_f64;
-    let r = 0.4_f64;
-    // One year remains at λ = 20%, conditional on survival to as_of.
-    let sp_cond = (-0.20_f64).exp();
-    let correct = d * sp_cond + r * d * (1.0 - sp_cond);
-    // Unconditional weighting multiplies the survival leg by an extra
-    // S(0→as_of) = e^{-0.2} and scales the default leg the same way.
-    let sp_uncond_t = (-0.40_f64).exp();
-    let unconditional = d * sp_uncond_t + r * d * ((-0.20_f64).exp() - sp_uncond_t);
-
+    // The remaining year carries 20% hazard. The two-year control
+    // uses the extra year's survival factor on both legs.
+    let correct = 891_238.451_846_789_1;
+    let unconditional = 729_684.328_852_576_3;
     assert!(
         (pv - correct).abs() < 1.0,
         "seasoned PV {pv} should equal conditional value {correct} \
@@ -232,16 +221,9 @@ fn dynamic_survival_uses_trapezoidal_hazard_integration() {
     // overstate survival). Pin the exact trapezoid value.
     let day_count = DayCount::Act365F;
     let start = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
-    let mid = Date::from_calendar_date(2025, Month::July, 1).expect("valid date");
     let end = Date::from_calendar_date(2026, Month::January, 1).expect("valid date");
-    let t_mid = day_count
-        .year_fraction(start, mid, Default::default())
-        .expect("year fraction");
-    let t_end = day_count
-        .year_fraction(start, end, Default::default())
-        .expect("year fraction");
-
-    let times = vec![0.0, t_mid, t_end];
+    // July 1 after 181 days, then December 31 close.
+    let times = vec![0.0, 0.495_890_410_958_904_1, 1.0];
     let spreads = vec![0.01, 0.03, 0.05];
     let recovery = 0.0; // hazard = spread
 
@@ -255,8 +237,8 @@ fn dynamic_survival_uses_trapezoidal_hazard_integration() {
     )
     .expect("should succeed");
 
-    let expected_hazard = 0.5 * (0.01 + 0.03) * t_mid + 0.5 * (0.03 + 0.05) * (t_end - t_mid);
-    let expected = (-expected_hazard).exp();
+    // Survival under average hazards 2% for 181 days and 4% for 184.
+    let expected = 0.970_365_774_179_742_3;
     assert!(
         (survivals[0] - expected).abs() < 1e-12,
         "trapezoidal survival mismatch: got {}, expected {expected}",
@@ -271,10 +253,7 @@ fn test_day_count_consistency() {
     let dc_act360 = DayCount::Act360;
 
     // Create time points using Act360 (approx 1.0139 for 1 year)
-    let t_end_act360 = dc_act360
-        .year_fraction(start, end, Default::default())
-        .expect("valid date range for year fraction");
-    let time_points = vec![0.0, t_end_act360];
+    let time_points = vec![0.0, 1.013_888_888_888_888_8];
 
     // Spread path: 100bps constant
     let spreads = vec![0.01, 0.01];
@@ -294,10 +273,8 @@ fn test_day_count_consistency() {
     )
     .expect("should succeed");
 
-    // Should match exact calculation: exp(-hazard * t)
-    // hazard = 0.01
-    // t = t_end_act360
-    let expected = (-0.01 * t_end_act360).exp();
+    // Survival over 365 Act/360 days at 100 bp.
+    let expected = 0.989_912_336_376_463_7;
     assert!(
         (survivals_correct[0] - expected).abs() < 1e-10,
         "Correct day count should yield exact match. Got {}, expected {}",
@@ -369,8 +346,8 @@ fn captured_distribution_keeps_full_run_estimator() {
         .day_count(DayCount::Act365F)
         .knots([
             (0.0, 1.0),
-            (1.0, (-0.03f64).exp()),
-            (5.0, (-0.03f64 * 5.0).exp()),
+            (1.0, 0.970_445_533_548_508_2),
+            (5.0, 0.860_707_976_425_057_8),
         ])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -441,7 +418,6 @@ fn default_config_embeds_adverse_selection_vs_explicit_zero_corr() {
             )))
             .instrument_pricing_overrides(
                 finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
-                    .with_mc_paths(2_000)
                     .with_mc_antithetic(true),
             )
             .discount_curve_id("USD-OIS".into())
@@ -468,7 +444,11 @@ fn default_config_embeds_adverse_selection_vs_explicit_zero_corr() {
     let disc = DiscountCurve::builder("USD-OIS")
         .base_date(start)
         .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (1.0, (-0.03f64).exp()), (5.0, (-0.15f64).exp())])
+        .knots([
+            (0.0, 1.0),
+            (1.0, 0.970_445_533_548_508_2),
+            (5.0, 0.860_707_976_425_057_8),
+        ])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -558,7 +538,7 @@ fn seed_test_market() -> MarketContext {
             DiscountCurve::builder("USD-OIS")
                 .base_date(start)
                 .day_count(DayCount::Act365F)
-                .knots([(0.0, 1.0), (5.0, (-0.15f64).exp())])
+                .knots([(0.0, 1.0), (5.0, 0.860_707_976_425_057_8)])
                 .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
                 .build()

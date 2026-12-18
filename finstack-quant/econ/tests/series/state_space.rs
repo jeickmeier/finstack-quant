@@ -116,23 +116,30 @@ fn missing_middle_date_matches_joint_gaussian_conditioning() {
     );
     close(&fit.predicted_mean, &[0.0, 1.0, 1.0]);
     close(&fit.predicted_covariance, &[1.0, 1.0, 1.25]);
-    close(&fit.filtered_mean, &[1.0, 1.0, 2.0 / 17.0]);
-    close(&fit.filtered_covariance, &[0.75, 1.0, 15.0 / 17.0]);
+    close(&fit.filtered_mean, &[1.0, 1.0, 0.11764705882352941]);
+    close(&fit.filtered_covariance, &[0.75, 1.0, 0.8823529411764706]);
 
     // The two observed levels jointly have covariance [[4,1],[1,4.5]].
     // Its determinant is 17 and its inverse times y is [20,-12] / 17.
     // Cross covariances of the three states with y are [1, 1 + t/4].
-    close(&fit.smoothed_mean, &[8.0 / 17.0, 5.0 / 17.0, 2.0 / 17.0]);
+    close(
+        &fit.smoothed_mean,
+        &[
+            0.47058823529411764,
+            0.29411764705882354,
+            0.11764705882352941,
+        ],
+    );
     close(
         &fit.smoothed_covariance,
-        &[21.0 / 34.0, 13.0 / 17.0, 15.0 / 17.0],
+        &[0.6176470588235294, 0.7647058823529411, 0.8823529411764706],
     );
-    let log_density = -std::f64::consts::TAU.ln() - 0.5 * (17.0_f64.ln() + 104.0 / 17.0);
+    let log_density = -6.3133072678492175;
     close(&[fit.log_likelihood], &[log_density]);
-    close(&fit.forecast_mean, &[2.0 / 17.0; 2]);
+    close(&fit.forecast_mean, &[0.11764705882352941; 2]);
     close(
         &fit.forecast_covariance,
-        &[3.25 + 15.0 / 17.0, 3.5 + 15.0 / 17.0],
+        &[4.132352941176471, 4.382352941176471],
     );
 }
 
@@ -141,13 +148,21 @@ fn correlated_measurements_and_affine_trend_obey_row_major_order() {
     let fit = kalman(&[Some(5.0), Some(6.0)], &trend()).unwrap();
     // The joint observation covariance is [[4,3],[3,6]] and the two
     // innovations are 3 and 4. Solve the two simultaneous equations by hand.
-    close(&fit.filtered_mean, &[41.0 / 15.0, 37.0 / 15.0]);
+    close(&fit.filtered_mean, &[2.7333333333333334, 2.466666666666667]);
     close(
         &fit.filtered_covariance,
-        &[14.0 / 15.0, -2.0 / 15.0, -2.0 / 15.0, 11.0 / 15.0],
+        &[
+            0.9333333333333333,
+            -0.13333333333333333,
+            -0.13333333333333333,
+            0.7333333333333333,
+        ],
     );
-    close(&fit.forecast_mean, &[26.0 / 5.0, 37.0 / 6.0]);
-    close(&fit.forecast_covariance, &[3.9, 3.5, 3.5, 41.0 / 6.0]);
+    close(&fit.forecast_mean, &[5.2, 6.166666666666667]);
+    close(
+        &fit.forecast_covariance,
+        &[3.9, 3.5, 3.5, 6.833333333333333],
+    );
     assert_eq!(fit.smoothed_mean, fit.filtered_mean);
     assert_eq!(fit.smoothed_covariance, fit.filtered_covariance);
 }
@@ -164,10 +179,18 @@ fn partial_observation_is_equivalent_to_selecting_the_marginal_model() {
     // Jointly condition the initial state on the two observed cells.
     // Their covariance is [[6,4],[4,9.5]], residuals [2,2.5] and cross
     // covariances with the initial state [[2,2],[1,2]].
-    close(&fit.smoothed_mean[..2], &[73.0 / 41.0, 105.0 / 41.0]);
+    close(
+        &fit.smoothed_mean[..2],
+        &[1.7804878048780488, 2.5609756097560976],
+    );
     close(
         &fit.smoothed_covariance[..4],
-        &[52.0 / 41.0, -19.0 / 41.0, -19.0 / 41.0, 23.5 / 41.0],
+        &[
+            1.2682926829268293,
+            -0.4634146341463415,
+            -0.4634146341463415,
+            0.573170731707317,
+        ],
     );
     close(&fit.filtered_mean, &marginal.filtered_mean);
     close(&fit.smoothed_mean, &marginal.smoothed_mean);
@@ -189,9 +212,9 @@ fn different_measurement_units_preserve_state_and_density_with_pivoting() {
     };
     let fit = kalman(&[Some(3e60), Some(5.0), Some(1e-59)], &spec).unwrap();
     // Summing the four precisions gives 3.1. Unit multipliers have product 1.
-    close(&fit.filtered_mean, &[90.0 / 31.0]);
-    close(&fit.filtered_covariance, &[10.0 / 31.0]);
-    let log_density = -0.5 * (3.0 * std::f64::consts::TAU.ln() + 31.0_f64.ln() + 554.0 / 31.0);
+    close(&fit.filtered_mean, &[2.903225806451613]);
+    close(&fit.filtered_covariance, &[0.3225806451612903]);
+    let log_density = -13.409293072824333;
     close(&[fit.log_likelihood], &[log_density]);
 }
 
@@ -248,7 +271,12 @@ fn exact_linear_combination_survives_partial_measurement_and_transition() {
     let fit = kalman(&[Some(1.), None, None, Some(0.)], &spec).unwrap();
     close(
         &fit.filtered_covariance[..4],
-        &[12. / 7., -6. / 7., -6. / 7., 3. / 7.],
+        &[
+            1.7142857142857142,
+            -0.8571428571428571,
+            -0.8571428571428571,
+            0.42857142857142855,
+        ],
     );
     assert_eq!(fit.forecast_covariance[0], 0.);
     assert!(fit.forecast_covariance[3] > 0.5);
@@ -263,7 +291,7 @@ fn exact_linear_combination_survives_partial_measurement_and_transition() {
     // The two errors coincide, so their difference is an exact reading.
     spec.measurement_covariance = vec![0.5; 4];
     let fit = kalman(&[Some(1.), Some(0.)], &spec).unwrap();
-    close(&fit.filtered_covariance, &[6. / 17.; 4]);
+    close(&fit.filtered_covariance, &[0.35294117647058826; 4]);
     assert_singular(&[Some(1.), Some(0.), Some(1.), Some(0.)], &spec);
 }
 
@@ -276,19 +304,14 @@ fn tiny_independent_noise_still_gives_a_density() {
         ..level()
     };
     let fit = kalman(&[Some(1.), Some(1.)], &spec).unwrap();
-    close(
-        &[
-            fit.filtered_covariance[0] / 1e-40,
-            fit.filtered_covariance[1] / 1e-40,
-        ],
-        &[1., 0.5],
-    );
-    let expected = -std::f64::consts::TAU.ln() - 0.5 * (4e-40_f64).ln() - 0.25;
+    assert!((fit.filtered_covariance[0] - 1e-40).abs() <= 2e-52);
+    assert!((fit.filtered_covariance[1] - 5e-41).abs() <= 1.5e-52);
+    let expected = 43.27067761291162;
     close(&[fit.log_likelihood], &[expected]);
     spec.measurement_covariance[0] = 0.;
     spec.process_covariance[0] = 1e-40;
     let fit = kalman(&[Some(0.), Some(0.)], &spec).unwrap();
-    close(&[fit.predicted_covariance[1] / 1e-40], &[1.]);
+    assert!((fit.predicted_covariance[1] - 1e-40).abs() <= 2e-52);
 }
 
 #[test]

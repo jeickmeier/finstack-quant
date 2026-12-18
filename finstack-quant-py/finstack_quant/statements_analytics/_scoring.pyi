@@ -228,7 +228,8 @@ def score_statement(
     ...     _ = b.value_money(name, [("2024", Money(amount, "USD"))])
     >>> results = Evaluator().evaluate(b.build())
     >>> model = CreditScoringModel.zmijewski()
-    >>> score_statement(results, "2024", model).implied_pd > 0
+    >>> # Published 1984 probit with ROA 6%, liabilities/assets 60%, current ratio 1.6.
+    >>> abs(score_statement(results, "2024", model).implied_pd - 0.11643860295709905) < 1e-12
     True
     """
     ...

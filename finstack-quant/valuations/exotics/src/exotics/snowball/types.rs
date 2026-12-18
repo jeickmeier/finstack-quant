@@ -413,8 +413,9 @@ mod tests {
         s.fixed_rate = Decimal::new(8123456789012345678, 20);
         s.gearing = 1.2345678901234567;
         let floating = 0.03123456789012345;
-        let expected = s.fixed_rate.as_f64() - s.gearing * floating;
-        assert_eq!(s.compute_coupon(floating, 0.0), expected);
+        // Inverse coupon from the stated decimal fixed rate and gearing,
+        // with each binary64 operation rounded separately.
+        assert_eq!(s.compute_coupon(floating, 0.0), 0.042_673_373_311_095_88);
 
         // This pure helper can be called before instrument validation. Keep
         // its floor-before-cap order even for inconsistent caller parameters.

@@ -23,8 +23,8 @@ class GridAttributionResult(_FactoryOnly):
     >>> portfolio = [{"cell": "0-3", "sector": "GOVT", "weight": 1.0, "total_return": 0.02}]
     >>> benchmark = [{"cell": "0-3", "sector": "GOVT", "weight": 1.0, "total_return": 0.01}]
     >>> result = grid_attribution(portfolio, benchmark)
-    >>> round(result.total_selection, 4)
-    0.01
+    >>> abs(result.total_selection - 0.01) < 1e-12
+    True
     """
 
     @property
@@ -320,8 +320,8 @@ class GridCarinoLinkedResult(_FactoryOnly):
     >>> benchmark = [{"cell": "0-3", "sector": "GOVT", "weight": 1.0, "total_return": 0.01}]
     >>> period = json.loads(grid_attribution(portfolio, benchmark).to_json())
     >>> result = grid_carino_link([period, period])
-    >>> round(result.linked_selection, 4)
-    0.0203
+    >>> abs(result.linked_selection - 0.0203) < 1e-12
+    True
     """
 
     @property
@@ -605,8 +605,8 @@ def grid_attribution(
     >>> portfolio = [{"cell": "0-3", "sector": "GOVT", "weight": 1.0, "total_return": 0.02}]
     >>> benchmark = [{"cell": "0-3", "sector": "GOVT", "weight": 1.0, "total_return": 0.01}]
     >>> result = grid_attribution(portfolio, benchmark)
-    >>> round(result.total_selection, 4)
-    0.01
+    >>> abs(result.total_selection - 0.01) < 1e-12
+    True
     """
     ...
 
@@ -664,7 +664,7 @@ def grid_carino_link(
     >>> benchmark = [{"cell": "0-3", "sector": "GOVT", "weight": 1.0, "total_return": 0.01}]
     >>> period = json.loads(grid_attribution(portfolio, benchmark).to_json())
     >>> result = grid_carino_link([period, period])
-    >>> round(result.linked_selection, 4)
-    0.0203
+    >>> abs(result.linked_selection - 0.0203) < 1e-12
+    True
     """
     ...

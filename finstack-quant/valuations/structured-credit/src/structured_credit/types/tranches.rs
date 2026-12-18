@@ -700,26 +700,18 @@ impl<'de> Deserialize<'de> for TrancheStructure {
 impl TrancheStructure {
     /// Create new tranche structure.
     ///
-    /// After structural validation this assigns each tranche a distinct,
-    /// strictly-increasing `payment_priority` (see `Self::assign_priorities`),
-    /// so that multiple notes at one `TrancheSeniority` are ranked correctly.
+    /// Assigns each tranche a distinct `payment_priority` by seniority, using
+    /// input order to break ties. Resolves omitted boundaries from balance
+    /// shares and checks continuity in attachment order without reordering notes.
     ///
     /// # Arguments
     ///
-    /// * `tranches` - Ordered notes that form the capital structure; must be non-empty
-    ///   and pass structural validation before payment priorities are assigned.
+    /// * `tranches` - Non-empty set of notes in the desired reporting order.
+    ///   Notes of equal seniority must be supplied in payment order.
     pub fn new(mut tranches: Vec<Tranche>) -> finstack_quant_core::Result<Self> {
         if tranches.is_empty() {
             return Err(finstack_quant_core::InputError::TooFewPoints.into());
         }
-        for tranche in &tranches {
-            Tranche::validate_original_terms(
-                tranche.original_balance,
-                tranche.attach_pct,
-                tranche.detach_pct,
-            )?;
-        }
-
         // Assign deterministic, distinct payment priorities by structural rank.
         Self::assign_priorities(&mut tranches);
 
@@ -727,10 +719,10 @@ impl TrancheStructure {
         // declared points are then validated against those same shares.
         Self::resolve_attachment_points(&mut tranches)?;
 
-        Self::validate_structure(&tranches)?;
-
         let currency = tranches[0].original_balance.currency();
-        Ok(Self { tranches, currency })
+        let structure = Self { tranches, currency };
+        structure.validate_structure()?;
+        Ok(structure)
     }
 
     /// Currency shared by every tranche in the structure.
@@ -839,7 +831,7 @@ impl TrancheStructure {
         }
         let derived = Self::derived_attachment_points(tranches)?;
         for (tranche, (attachment, detachment)) in tranches.iter_mut().zip(derived) {
-            if tranche.attach_pct.is_none() || tranche.detach_pct.is_none() {
+            if tranche.attach_pct.is_none() && tranche.detach_pct.is_none() {
                 tranche.attach_pct = Some(attachment);
                 tranche.detach_pct = Some(detachment);
             }
@@ -900,28 +892,26 @@ impl TrancheStructure {
         );
     }
 
-    /// Validate tranche structure for consistency
-    fn validate_structure(tranches: &[Tranche]) -> finstack_quant_core::Result<()> {
-        // Validate attachment points are resolved and finite before sorting
+    /// Check the capital structure in attachment order without changing the
+    /// caller's order, which breaks ties between notes of equal seniority.
+    pub(super) fn validate_structure(&self) -> finstack_quant_core::Result<()> {
+        let tranches = &self.tranches;
         for tranche in tranches {
-            if !tranche.effective_attach_pct().is_finite()
-                || !tranche.effective_detach_pct().is_finite()
-            {
-                return Err(finstack_quant_core::Error::Validation(
-                    "tranche attachment and detachment points must be finite".to_string(),
-                ));
-            }
+            Tranche::validate_original_terms(
+                tranche.original_balance,
+                tranche.attach_pct,
+                tranche.detach_pct,
+            )?;
         }
 
-        // Sort by attachment point for validation
-        let mut sorted_tranches = tranches.to_vec();
+        let mut sorted_tranches: Vec<_> = tranches.iter().collect();
         sorted_tranches.sort_by(|a, b| {
             a.effective_attach_pct()
                 .total_cmp(&b.effective_attach_pct())
         });
 
         let mut expected_attachment = 0.0;
-        const TOLERANCE: f64 = 1e-6;
+        const TOLERANCE: f64 = 1e-9;
 
         for tranche in &sorted_tranches {
             if (tranche.effective_attach_pct() - expected_attachment).abs() > TOLERANCE {
@@ -973,7 +963,7 @@ impl TrancheStructure {
             }
         }
 
-        let currency = tranches[0].original_balance.currency();
+        let currency = self.currency;
         for tranche in tranches {
             if tranche.original_balance.currency() != currency {
                 return Err(finstack_quant_core::Error::CurrencyMismatch {

@@ -401,24 +401,9 @@ mod tests {
         let br = BetaRecovery::new(mean, std_dev).expect("valid params");
         assert!((br.mean_lgd() - 0.60).abs() < 1e-12);
 
-        // Verify: mean = alpha / (alpha + beta)
-        let computed_mean = br.alpha() / (br.alpha() + br.beta_param());
-        assert!(
-            (computed_mean - mean).abs() < 1e-12,
-            "alpha/(alpha+beta) = {}, expected {}",
-            computed_mean,
-            mean
-        );
-
-        // Verify: variance = alpha*beta / ((alpha+beta)^2 * (alpha+beta+1))
-        let ab = br.alpha() + br.beta_param();
-        let computed_var = (br.alpha() * br.beta_param()) / (ab * ab * (ab + 1.0));
-        assert!(
-            (computed_var - std_dev * std_dev).abs() < 1e-12,
-            "computed var = {}, expected {}",
-            computed_var,
-            std_dev * std_dev
-        );
+        // Beta(2,3) has mean 40% and standard deviation 20%.
+        assert!((br.alpha() - 2.0).abs() < 1e-12);
+        assert!((br.beta_param() - 3.0).abs() < 1e-12);
     }
 
     #[test]
@@ -462,7 +447,9 @@ mod tests {
         let n = 50_000;
         let buf = br.sample_seeded(n, 12345).expect("sampling should succeed");
 
-        let sample_mean = buf.iter().sum::<f64>() / n as f64;
+        let sample_mean = finstack_quant_core::math::stats::mean(&buf)
+            .unwrap()
+            .expect("nonempty recoveries");
         assert!(
             (sample_mean - mean).abs() < 0.01,
             "sample mean {} vs expected {}",

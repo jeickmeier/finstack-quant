@@ -4,7 +4,6 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::bumps::BumpUnits;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::money::fx::FxQuery;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_core::{Error, Result};
@@ -23,110 +22,71 @@ use std::sync::{
 };
 use time::macros::date;
 
+use finstack_quant_valuations::instruments::rates::deposit::Deposit;
+/// Only counts calls and injects malformed values or unavailable metadata.
+/// PV and dependencies are those of the actual deposit.
 #[derive(Clone)]
-struct MockInstrument {
-    id: String,
-    attributes: Attributes,
-    curve_id: CurveId,
-    tenor_years: f64,
-    scale: f64,
-    currency: Currency,
-    base_value_override: Option<f64>,
+pub(super) struct CountedDeposit {
+    inner: Deposit,
+    nonfinite: bool,
     money_value_calls: Option<Arc<AtomicUsize>>,
     raw_value_calls: Option<Arc<AtomicUsize>>,
     dependencies_fail: bool,
-    fx_pair: Option<(Currency, Currency)>,
 }
-
 finstack_quant_valuations::impl_empty_cashflow_provider!(
-    MockInstrument,
+    CountedDeposit,
     finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
 );
-
-impl MockInstrument {
-    fn new(id: &str, curve_id: &str, tenor_years: f64, scale: f64) -> Self {
+impl CountedDeposit {
+    pub(super) fn new(id: &str, curve: &str) -> Self {
+        let inner = Deposit::builder()
+            .id(id.into())
+            .notional(Money::from((100_000_i64, Currency::USD)))
+            .start_date(date!(2025 - 01 - 01))
+            .maturity(date!(2026 - 01 - 01))
+            .day_count(finstack_quant_core::dates::DayCount::Act365F)
+            .fixed_rate_opt(Some(rust_decimal::Decimal::ZERO))
+            .discount_curve_id(curve.into())
+            .build()
+            .unwrap();
         Self {
-            id: id.to_string(),
-            attributes: Attributes::new(),
-            curve_id: CurveId::new(curve_id),
-            tenor_years,
-            scale,
-            currency: Currency::USD,
-            base_value_override: None,
+            inner,
+            nonfinite: false,
             money_value_calls: None,
             raw_value_calls: None,
             dependencies_fail: false,
-            fx_pair: None,
         }
     }
-
-    fn non_finite_raw(id: &str, curve_id: &str) -> Self {
+    pub(super) fn non_finite_raw(id: &str) -> Self {
         Self {
-            id: id.to_string(),
-            attributes: Attributes::new(),
-            curve_id: CurveId::new(curve_id),
-            tenor_years: 5.0,
-            scale: f64::NAN,
-            currency: Currency::USD,
-            base_value_override: Some(1.0),
-            money_value_calls: None,
-            raw_value_calls: None,
-            dependencies_fail: false,
-            fx_pair: None,
+            nonfinite: true,
+            ..Self::new(id, "USD-OIS")
         }
     }
-
-    fn fx_cross(id: &str, base: Currency, quote: Currency, scale: f64) -> Self {
+    pub(super) fn with_dependency_failure(self) -> Self {
         Self {
-            id: id.to_string(),
-            attributes: Attributes::new(),
-            curve_id: CurveId::new("UNUSED"),
-            tenor_years: 0.0,
-            scale,
-            currency: Currency::USD,
-            base_value_override: None,
-            money_value_calls: None,
-            raw_value_calls: None,
-            dependencies_fail: false,
-            fx_pair: Some((base, quote)),
+            dependencies_fail: true,
+            ..self
         }
     }
-
-    fn with_dependency_failure(mut self) -> Self {
-        self.dependencies_fail = true;
-        self
-    }
-
-    fn raw_value(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
-        if let Some((base, quote)) = self.fx_pair {
-            return Ok(market
-                .fx_required()?
-                .rate(FxQuery::new(
-                    base,
-                    quote,
-                    as_of,
-                    finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
-                ))?
-                .rate
-                * self.scale);
+    pub(super) fn with_raw_value_calls(self, calls: Arc<AtomicUsize>) -> Self {
+        Self {
+            raw_value_calls: Some(calls),
+            ..self
         }
-        Ok(market.get_discount(self.curve_id.as_str())?.zero_rate(
-            self.tenor_years,
-            finstack_quant_core::math::Compounding::Continuous,
-        )? * self.scale)
     }
 }
 
-impl Instrument for MockInstrument {
+impl Instrument for CountedDeposit {
     fn includes_valuation_date_cashflows(&self) -> bool {
-        true
+        self.inner.includes_valuation_date_cashflows()
     }
     fn id(&self) -> &str {
-        &self.id
+        self.inner.id()
     }
 
     fn key(&self) -> InstrumentType {
-        InstrumentType::Bond
+        self.inner.key()
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -138,11 +98,11 @@ impl Instrument for MockInstrument {
     }
 
     fn attributes(&self) -> &Attributes {
-        &self.attributes
+        self.inner.attributes()
     }
 
     fn attributes_mut(&mut self) -> &mut Attributes {
-        &mut self.attributes
+        self.inner.attributes_mut()
     }
 
     fn clone_box(&self) -> Box<dyn Instrument> {
@@ -153,19 +113,17 @@ impl Instrument for MockInstrument {
         if let Some(calls) = &self.money_value_calls {
             calls.fetch_add(1, Ordering::Relaxed);
         }
-        let amount = if let Some(amount) = self.base_value_override {
-            amount
-        } else {
-            self.raw_value(market, as_of)?
-        };
-        Ok(Money::new(amount, self.currency).expect("valid money fixture"))
+        self.inner.value(market, as_of)
     }
 
     fn base_value_raw(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
         if let Some(calls) = &self.raw_value_calls {
             calls.fetch_add(1, Ordering::Relaxed);
         }
-        self.raw_value(market, as_of)
+        if self.nonfinite {
+            return Ok(f64::NAN);
+        }
+        self.inner.value_raw(market, as_of)
     }
 
     fn base_value_raw_with_currency(
@@ -173,10 +131,10 @@ impl Instrument for MockInstrument {
         market: &MarketContext,
         as_of: Date,
     ) -> Result<(f64, Currency)> {
-        if let Some(calls) = &self.raw_value_calls {
-            calls.fetch_add(1, Ordering::Relaxed);
-        }
-        Ok((self.raw_value(market, as_of)?, self.currency))
+        Ok((
+            self.base_value_raw(market, as_of)?,
+            self.inner.notional.currency(),
+        ))
     }
 
     fn market_dependencies(&self) -> Result<MarketDependencies> {
@@ -185,16 +143,7 @@ impl Instrument for MockInstrument {
                 "mock dependency introspection failed".to_string(),
             ));
         }
-        let mut dependencies = MarketDependencies::new();
-        if let Some((base, quote)) = self.fx_pair {
-            dependencies.add_fx_pair(base, quote);
-        } else {
-            dependencies
-                .curves
-                .discount_curves
-                .push(self.curve_id.clone());
-        }
-        Ok(dependencies)
+        self.inner.market_dependencies()
     }
 }
 
@@ -242,10 +191,10 @@ fn full_repricing_rejects_too_few_points() {
 }
 
 #[test]
-fn test_full_repricing_engine_extracts_delta_from_profile() -> Result<()> {
+fn delta_engine_usd_per_basis_point() -> Result<()> {
     let as_of = date!(2025 - 01 - 01);
     let market = sensitivity_market(as_of)?;
-    let instrument = MockInstrument::new("curve-inst", "USD-OIS", 5.0, 10_000.0);
+    let instrument = CountedDeposit::new("curve-inst", "USD-OIS");
     let positions = vec![("curve-pos".to_string(), &instrument as &dyn Instrument, 1.0)];
     let factors = vec![FactorDefinition {
         id: FactorId::new("rates"),
@@ -261,7 +210,8 @@ fn test_full_repricing_engine_extracts_delta_from_profile() -> Result<()> {
     let matrix =
         engine.compute_sensitivities(&positions, &factors, &market, as_of, Currency::USD)?;
 
-    assert!((matrix.delta(0, 0).expect("in range") - 1.0).abs() < 1e-3);
+    // 100,000 face at DF(1Y)=0.97. Central USD per bp.
+    assert!((matrix.delta(0, 0).unwrap() + 9.700000016166667).abs() < 1e-10);
     Ok(())
 }
 
@@ -269,7 +219,7 @@ fn test_full_repricing_engine_extracts_delta_from_profile() -> Result<()> {
 fn full_repricing_reprices_triangulated_fx_cross_for_any_leg_change() -> Result<()> {
     let as_of = date!(2025 - 01 - 01);
     let market = test_fx_market()?;
-    let instrument = MockInstrument::fx_cross("eur-jpy", Currency::EUR, Currency::JPY, 1.0);
+    let instrument = crate::common::eur_forward("eur-jpy", Currency::JPY, 100, 165.);
     let positions = vec![("eur-jpy".to_string(), &instrument as &dyn Instrument, 1.0)];
     let factors = vec![FactorDefinition {
         id: FactorId::new("usd-eur"),
@@ -280,26 +230,32 @@ fn full_repricing_reprices_triangulated_fx_cross_for_any_leg_change() -> Result<
         description: None,
     }];
 
-    let matrix = DeltaBasedEngine::new(BumpSizeConfig::default()).compute_sensitivities(
+    let profiles = FullRepricingEngine::new(BumpSizeConfig::default(), 5)?.compute_pnl_profiles(
         &positions,
         &factors,
         &market,
         as_of,
         Currency::USD,
     )?;
-
-    assert!(
-        matrix.delta(0, 0).expect("in range").abs() > 1e-12,
-        "a USD/EUR leg bump must move the triangulated EUR/JPY cross"
-    );
+    // EUR 100 at JPY 165. Spot 1.10 and JPY 150 per USD.
+    assert_eq!(profiles[0].shifts, [-2., -1., 0., 1., 2.]);
+    for (row, amount) in profiles[0].position_pnls.iter().zip([
+        2.24489795918367,
+        1.11111111111111,
+        0.,
+        -1.08910891089109,
+        -2.15686274509804,
+    ]) {
+        assert!((row[0] - amount).abs() < 1e-10, "{row:?} vs {amount}");
+    }
     Ok(())
 }
 
 #[test]
-fn test_full_repricing_delta_normalizes_bump_size_override() -> Result<()> {
+fn delta_and_full_grid_use_requested_bump_width() -> Result<()> {
     let as_of = date!(2025 - 01 - 01);
     let market = sensitivity_market(as_of)?;
-    let instrument = MockInstrument::new("curve-inst", "USD-OIS", 5.0, 10_000.0);
+    let instrument = CountedDeposit::new("curve-inst", "USD-OIS");
     let positions = vec![("curve-pos".to_string(), &instrument as &dyn Instrument, 1.0)];
     let factor_id = FactorId::new("rates");
     let factors = vec![FactorDefinition {
@@ -314,7 +270,7 @@ fn test_full_repricing_delta_normalizes_bump_size_override() -> Result<()> {
 
     let mut bump_config = BumpSizeConfig::default();
     bump_config.overrides.insert(factor_id, 5.0);
-    let matrix = DeltaBasedEngine::new(bump_config).compute_sensitivities(
+    let matrix = DeltaBasedEngine::new(bump_config.clone()).compute_sensitivities(
         &positions,
         &factors,
         &market,
@@ -322,10 +278,24 @@ fn test_full_repricing_delta_normalizes_bump_size_override() -> Result<()> {
         Currency::USD,
     )?;
 
-    assert!(
-        (matrix.delta(0, 0).expect("in range") - 1.0).abs() < 1e-3,
-        "linear delta should be per bp, not scaled by the 5 bp override"
-    );
+    assert!((matrix.delta(0, 0).unwrap() + 9.700000404166673).abs() < 1e-10);
+    let profiles = FullRepricingEngine::new(bump_config, 5)?.compute_pnl_profiles(
+        &positions,
+        &factors,
+        &market,
+        as_of,
+        Currency::USD,
+    )?;
+    for (row, amount) in profiles[0].position_pnls.iter().zip([
+        97.04851617071,
+        48.51212702109,
+        0.,
+        -48.48787702058,
+        -96.95151616263,
+    ]) {
+        assert!((row[0] - amount).abs() < 1e-9);
+    }
+
     Ok(())
 }
 
@@ -333,7 +303,7 @@ fn test_full_repricing_delta_normalizes_bump_size_override() -> Result<()> {
 fn test_full_repricing_rejects_zero_bump_size() -> Result<()> {
     let as_of = date!(2025 - 01 - 01);
     let market = sensitivity_market(as_of)?;
-    let instrument = MockInstrument::new("curve-inst", "USD-OIS", 5.0, 10_000.0);
+    let instrument = CountedDeposit::new("curve-inst", "USD-OIS");
     let positions = vec![("curve-pos".to_string(), &instrument as &dyn Instrument, 1.0)];
     let factor_id = FactorId::new("rates");
     let factors = vec![FactorDefinition {
@@ -348,6 +318,11 @@ fn test_full_repricing_rejects_zero_bump_size() -> Result<()> {
 
     let mut bump_config = BumpSizeConfig::default();
     bump_config.overrides.insert(factor_id, 0.0);
+    assert!(
+        FullRepricingEngine::new(bump_config.clone(), 5)?
+            .compute_pnl_profiles(&positions, &factors, &market, as_of, Currency::USD)
+            .is_err()
+    );
     let result = DeltaBasedEngine::new(bump_config).compute_sensitivities(
         &positions,
         &factors,
@@ -367,7 +342,7 @@ fn test_full_repricing_rejects_zero_bump_size() -> Result<()> {
 fn full_repricing_reports_factor_errors_in_input_order() -> Result<()> {
     let as_of = date!(2025 - 01 - 01);
     let market = sensitivity_market(as_of)?;
-    let instrument = MockInstrument::new("curve-inst", "USD-OIS", 5.0, 10_000.0);
+    let instrument = CountedDeposit::new("curve-inst", "USD-OIS");
     let positions = vec![("curve-pos".to_string(), &instrument as &dyn Instrument, 1.0)];
     let first_id = FactorId::new("first-invalid");
     let second_id = FactorId::new("second-invalid");
@@ -414,7 +389,7 @@ fn full_repricing_reports_factor_errors_in_input_order() -> Result<()> {
 fn minor15_full_repricing_rejects_non_finite_base_pv() -> Result<()> {
     let as_of = date!(2025 - 01 - 01);
     let market = sensitivity_market(as_of)?;
-    let instrument = MockInstrument::non_finite_raw("bad-inst", "USD-OIS");
+    let instrument = CountedDeposit::non_finite_raw("bad-inst");
     let positions = vec![("bad-pos".to_string(), &instrument as &dyn Instrument, 1.0)];
     let factors = vec![FactorDefinition {
         id: FactorId::new("rates"),
@@ -440,7 +415,7 @@ fn minor15_full_repricing_rejects_non_finite_base_pv() -> Result<()> {
 fn test_full_repricing_engine_pnl_profiles_include_center_scenario() -> Result<()> {
     let as_of = date!(2025 - 01 - 01);
     let market = sensitivity_market(as_of)?;
-    let instrument = MockInstrument::new("curve-inst", "USD-OIS", 5.0, 10_000.0);
+    let instrument = CountedDeposit::new("curve-inst", "USD-OIS");
     let positions = vec![("curve-pos".to_string(), &instrument as &dyn Instrument, 1.0)];
     let factors = vec![FactorDefinition {
         id: FactorId::new("rates"),
@@ -463,7 +438,16 @@ fn test_full_repricing_engine_pnl_profiles_include_center_scenario() -> Result<(
     assert_eq!(profiles.len(), 1);
     let profile = &profiles[0];
     assert_eq!(profile.shifts, vec![-2.0, -1.0, 0.0, 1.0, 2.0]);
-    assert!((profile.position_pnls[2][0]).abs() < 1e-12);
+    // USD 97,000 times the ACT/365F parallel discount shift at one year.
+    for (row, target) in profile.position_pnls.iter().zip([
+        19.40194012934,
+        9.70048501617,
+        0.,
+        -9.69951501617,
+        -19.39806012933,
+    ]) {
+        assert!((row[0] - target).abs() < 1e-9);
+    }
     Ok(())
 }
 
@@ -473,7 +457,7 @@ fn full_repricing_reuses_base_pv_for_zero_shift() -> Result<()> {
     let market = sensitivity_market(as_of)?;
     let raw_calls = Arc::new(AtomicUsize::new(0));
     let money_calls = Arc::new(AtomicUsize::new(0));
-    let mut instrument = MockInstrument::new("curve-inst", "USD-OIS", 5.0, 10_000.0);
+    let mut instrument = CountedDeposit::new("curve-inst", "USD-OIS");
     instrument.raw_value_calls = Some(Arc::clone(&raw_calls));
     instrument.money_value_calls = Some(Arc::clone(&money_calls));
     let positions = vec![("curve-pos".to_string(), &instrument as &dyn Instrument, 1.0)];
@@ -513,9 +497,9 @@ fn full_repricing_reuses_base_pv_for_zero_shift() -> Result<()> {
 fn full_repricing_fails_closed_when_cross_currency_fx_is_missing() -> Result<()> {
     let as_of = date!(2025 - 01 - 01);
     let market = sensitivity_market(as_of)?;
-    let usd = MockInstrument::new("usd-inst", "USD-OIS", 5.0, 10_000.0);
-    let mut eur = MockInstrument::new("eur-inst", "USD-OIS", 5.0, 10_000.0);
-    eur.currency = Currency::EUR;
+    let usd = CountedDeposit::new("usd-inst", "USD-OIS");
+    let mut eur = CountedDeposit::new("eur-inst", "USD-OIS");
+    eur.inner.notional = Money::from((100_000_i64, Currency::EUR));
     let positions = vec![
         ("usd-pos".to_string(), &usd as &dyn Instrument, 1.0),
         ("eur-pos".to_string(), &eur as &dyn Instrument, 1.0),
@@ -542,14 +526,14 @@ fn full_repricing_fails_closed_when_cross_currency_fx_is_missing() -> Result<()>
 }
 
 #[test]
-fn full_repricing_skips_proven_unaffected_positions_with_parity() -> Result<()> {
+fn delta_skips_unaffected_and_profiles_keep_zero_rows() -> Result<()> {
     let as_of = date!(2025 - 01 - 01);
     let market = with_other_curve(sensitivity_market(as_of)?, as_of)?;
     let affected_calls = Arc::new(AtomicUsize::new(0));
     let unaffected_calls = Arc::new(AtomicUsize::new(0));
-    let mut affected = MockInstrument::new("affected", "USD-OIS", 5.0, 10_000.0);
+    let mut affected = CountedDeposit::new("affected", "USD-OIS");
     affected.raw_value_calls = Some(Arc::clone(&affected_calls));
-    let mut unaffected = MockInstrument::new("unaffected", "USD-OTHER", 5.0, 10_000.0);
+    let mut unaffected = CountedDeposit::new("unaffected", "USD-OTHER");
     unaffected.raw_value_calls = Some(Arc::clone(&unaffected_calls));
     let positions = vec![
         ("affected".to_string(), &affected as &dyn Instrument, 1.0),
@@ -576,21 +560,7 @@ fn full_repricing_skips_proven_unaffected_positions_with_parity() -> Result<()> 
         as_of,
         Currency::USD,
     )?;
-    let reference = MockInstrument::new("reference", "USD-OIS", 5.0, 10_000.0);
-    let reference_positions = vec![("reference".to_string(), &reference as &dyn Instrument, 1.0)];
-    let reference_matrix = DeltaBasedEngine::new(BumpSizeConfig::default()).compute_sensitivities(
-        &reference_positions,
-        &factors,
-        &market,
-        as_of,
-        Currency::USD,
-    )?;
-
-    assert!(
-        (matrix.delta(0, 0).expect("in range") - reference_matrix.delta(0, 0).expect("in range"))
-            .abs()
-            < 1e-12
-    );
+    assert!((matrix.delta(0, 0).unwrap() + 9.700000016166667).abs() < 1e-10);
     assert_eq!(matrix.delta(1, 0).expect("in range"), 0.0);
     assert_eq!(
         affected_calls.load(Ordering::Relaxed),
@@ -602,16 +572,32 @@ fn full_repricing_skips_proven_unaffected_positions_with_parity() -> Result<()> 
         0,
         "a proven-unaffected sensitivity row needs no endpoint pricing"
     );
+    let profile = FullRepricingEngine::new(BumpSizeConfig::default(), 5)?.compute_pnl_profiles(
+        &positions,
+        &factors,
+        &market,
+        as_of,
+        Currency::USD,
+    )?;
+    for (row, target) in profile[0].position_pnls.iter().zip([
+        19.40194012934,
+        9.70048501617,
+        0.,
+        -9.69951501617,
+        -19.39806012933,
+    ]) {
+        assert!((row[0] - target).abs() < 1e-9);
+        assert_eq!(row[1], 0.);
+    }
     Ok(())
 }
 
 #[test]
-fn full_repricing_reprices_dependency_failures_conservatively() -> Result<()> {
+fn delta_reprices_dependency_failures_conservatively() -> Result<()> {
     let as_of = date!(2025 - 01 - 01);
     let market = with_other_curve(sensitivity_market(as_of)?, as_of)?;
     let calls = Arc::new(AtomicUsize::new(0));
-    let mut unresolved =
-        MockInstrument::new("unresolved", "USD-OTHER", 5.0, 10_000.0).with_dependency_failure();
+    let mut unresolved = CountedDeposit::new("unresolved", "USD-OTHER").with_dependency_failure();
     unresolved.raw_value_calls = Some(Arc::clone(&calls));
     let positions = vec![(
         "unresolved".to_string(),
@@ -646,11 +632,11 @@ fn full_repricing_reprices_dependency_failures_conservatively() -> Result<()> {
 }
 
 #[test]
-fn full_repricing_routes_curve_mapping_by_actual_market_storage() -> Result<()> {
+fn delta_routes_curve_mapping_by_actual_market_storage() -> Result<()> {
     let as_of = date!(2025 - 01 - 01);
     let market = with_other_curve(sensitivity_market(as_of)?, as_of)?;
     let calls = Arc::new(AtomicUsize::new(0));
-    let mut instrument = MockInstrument::new("custom", "USD-OTHER", 5.0, 10_000.0);
+    let mut instrument = CountedDeposit::new("custom", "USD-OTHER");
     instrument.raw_value_calls = Some(Arc::clone(&calls));
     let positions = vec![("custom".to_string(), &instrument as &dyn Instrument, 1.0)];
     let factors = vec![FactorDefinition {
@@ -684,7 +670,7 @@ fn sensitivity_extraction_prices_two_endpoints_independent_of_profile_grid() -> 
     let as_of = date!(2025 - 01 - 01);
     let market = sensitivity_market(as_of)?;
     let calls = Arc::new(AtomicUsize::new(0));
-    let mut instrument = MockInstrument::new("counted", "USD-OIS", 5.0, 10_000.0);
+    let mut instrument = CountedDeposit::new("counted", "USD-OIS");
     instrument.raw_value_calls = Some(Arc::clone(&calls));
     let positions = vec![("counted".to_string(), &instrument as &dyn Instrument, 1.0)];
     let factors = vec![FactorDefinition {
@@ -718,7 +704,7 @@ fn sensitivity_extraction_prices_two_endpoints_independent_of_profile_grid() -> 
 fn weighted_sensitivity_and_profile_overflow_fail_with_finite_endpoint_pvs() -> Result<()> {
     let as_of = date!(2025 - 01 - 01);
     let market = sensitivity_market(as_of)?;
-    let instrument = MockInstrument::new("large-weight", "USD-OIS", 5.0, 100_000.0);
+    let instrument = CountedDeposit::new("large-weight", "USD-OIS");
     let positions = [(
         "large-weight".to_string(),
         &instrument as &dyn Instrument,
@@ -754,7 +740,7 @@ fn weighted_sensitivity_and_profile_overflow_fail_with_finite_endpoint_pvs() -> 
 fn non_finite_position_weights_fail_even_with_no_factors() -> Result<()> {
     let as_of = date!(2025 - 01 - 01);
     let market = sensitivity_market(as_of)?;
-    let instrument = MockInstrument::new("invalid-weight", "USD-OIS", 5.0, 1.0);
+    let instrument = CountedDeposit::new("invalid-weight", "USD-OIS");
     let delta = DeltaBasedEngine::new(BumpSizeConfig::default());
     let full = FullRepricingEngine::new(BumpSizeConfig::default(), 5)?;
     for weight in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {

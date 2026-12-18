@@ -66,7 +66,7 @@ def test_scenario_forecast_overrides_replace_the_forecast_spec() -> None:
     curve = [results.get("curve").get("revenue", q) for q in QUARTERS]
     assert curve == pytest.approx([100.0, 110.0, 110.0, 99.0])
     base_q4 = results.get("base").get("revenue", "2025Q4")
-    assert base_q4 == pytest.approx(100.0 * 1.05**3)
+    assert base_q4 == pytest.approx(115.7625)
     # The child inherits the parent's revenue curve and freezes COGS.
     child = results.get("flat_cogs")
     assert child.get("revenue", "2025Q4") == pytest.approx(99.0)
@@ -251,7 +251,7 @@ def test_a_line_declares_its_rollup_method_on_the_node() -> None:
 
     annual = quarterly.rollup(model, RollupSpec("annual"))
     assert annual.get("cash", "2025") == pytest.approx(40.0)
-    assert annual.get("margin", "2025") == pytest.approx(40.0 / 100.0)
+    assert annual.get("margin", "2025") == pytest.approx(0.4)
     # A tag decides nothing: this balance-tagged line declares sum, so it sums.
     assert annual.get("tagged_balance", "2025") == pytest.approx(100.0)
 

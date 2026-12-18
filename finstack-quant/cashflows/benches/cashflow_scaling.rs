@@ -31,69 +31,15 @@ use finstack_quant_cashflows::builder::{
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{
-    BusinessDayConvention, Date, DateExt, DayCount, StubKind, Tenor, adjust, calendar_by_id_strict,
-};
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::table::TableColumnData;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
+use std::collections::BTreeMap;
 use std::hint::black_box;
 
 const LEVEL_PAYMENT_INDEX_ID: &str = "USD-FLOAT-1M";
-
-fn check_adjusted_schedule(
-    schedule: &CashFlowSchedule,
-    base: Date,
-    adjust_accrual_dates: bool,
-    lag: i32,
-) {
-    checks::rows(schedule, 82);
-    checks::fixed_amounts(schedule);
-    let calendar = calendar_by_id_strict("usny").unwrap();
-    let coupons: Vec<_> = schedule.coupons().collect();
-    assert_eq!(coupons.len(), 80);
-    assert_eq!(schedule.get_meta().issue_date, Some(base));
-    assert_eq!(
-        schedule.get_meta().maturity,
-        Some(base.add_months(240).unwrap())
-    );
-    for (i, coupon) in coupons.iter().enumerate() {
-        let start = base.add_months(3 * i as i32).unwrap();
-        let end = base.add_months(3 * (i + 1) as i32).unwrap();
-        let adjusted_start =
-            adjust(start, BusinessDayConvention::ModifiedFollowing, calendar).unwrap();
-        let adjusted_end = adjust(end, BusinessDayConvention::ModifiedFollowing, calendar).unwrap();
-        let accrual = coupon
-            .get_accrual()
-            .as_ref()
-            .expect("fixed coupon accrual metadata");
-        assert_eq!(
-            accrual.get_start(),
-            if adjust_accrual_dates {
-                adjusted_start
-            } else {
-                start
-            }
-        );
-        assert_eq!(
-            accrual.get_end(),
-            if adjust_accrual_dates {
-                adjusted_end
-            } else {
-                end
-            }
-        );
-        assert_eq!(
-            coupon.get_date(),
-            adjusted_end.add_business_days(lag, calendar).unwrap()
-        );
-    }
-    let redemption = schedule.get_flows().last().unwrap();
-    assert_eq!(redemption.get_kind(), CFKind::Notional);
-    assert_eq!(redemption.get_date(), coupons.last().unwrap().get_date());
-    checks::close(redemption.get_amount().amount(), 1_000_000.0, 1e-8);
-}
 
 fn check_amortizing_monthly(schedule: &CashFlowSchedule, base: Date, coupons: usize) {
     checks::rows(schedule, coupons * 2 + 1);
@@ -106,13 +52,14 @@ fn check_amortizing_monthly(schedule: &CashFlowSchedule, base: Date, coupons: us
     assert_eq!(coupon_rows.len(), coupons);
     assert_eq!(principal_rows.len(), coupons);
     assert_eq!(schedule.get_meta().issue_date, Some(base));
-    assert_eq!(
-        schedule.get_meta().maturity,
-        Some(base.add_months(coupons as i32).unwrap())
-    );
+    let dates = checks::fixed_rows("monthly");
+    let refs: BTreeMap<usize, (f64, Vec<f64>)> =
+        serde_json::from_str(include_str!("data/amortization.json")).unwrap();
+    let (repayment, amounts) = &refs[&coupons];
+    assert_eq!(amounts.len(), coupons);
+    assert_eq!(schedule.get_meta().maturity, Some(dates[coupons - 1].end));
     for (i, (coupon, principal)) in coupon_rows.iter().zip(&principal_rows).enumerate() {
-        let start = base.add_months(i as i32).unwrap();
-        let end = base.add_months((i + 1) as i32).unwrap();
+        let (start, end) = (dates[i].start, dates[i].end);
         let accrual = coupon
             .get_accrual()
             .as_ref()
@@ -126,23 +73,9 @@ fn check_amortizing_monthly(schedule: &CashFlowSchedule, base: Date, coupons: us
                 .expect("principal row balance date"),
             end
         );
-        let opening = 1_000_000.0 * (coupons - i) as f64 / coupons as f64;
-        let expected_coupon = opening * 0.06 * (end - start).whole_days() as f64 / 365.0;
-        checks::close(coupon.get_amount().amount(), expected_coupon, 1e-6);
-        checks::close(
-            principal.get_amount().amount(),
-            1_000_000.0 / coupons as f64,
-            1e-6,
-        );
+        checks::close(coupon.get_amount().amount(), amounts[i], 1e-6);
+        checks::close(principal.get_amount().amount(), *repayment, 1e-6);
     }
-    checks::close(
-        principal_rows
-            .iter()
-            .map(|flow| flow.get_amount().amount())
-            .sum(),
-        1_000_000.0,
-        1e-6,
-    );
     checks::close(
         schedule
             .outstanding_by_date()
@@ -214,7 +147,7 @@ fn bench_adjustment_axes(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::from_parameter(label), &label, |b, _| {
             let base = fixtures::base_date();
             let schedule = fixtures::build_adjusted(base, 20, adjust_accruals, lag);
-            check_adjusted_schedule(&schedule, base, adjust_accruals, lag);
+            checks::fixed_bullet(&schedule, base, 80, label);
             drop(schedule);
             b.iter(|| {
                 black_box(fixtures::build_adjusted(
@@ -241,7 +174,7 @@ fn bench_build_scaling(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::from_parameter(n), &years, |b, &y| {
             let base = fixtures::base_date();
             let schedule = fixtures::build_monthly(base, y);
-            checks::fixed_bullet(&schedule, base, y, n as usize, false);
+            checks::fixed_bullet(&schedule, base, n as usize, "monthly");
             drop(schedule);
             b.iter(|| black_box(fixtures::build_monthly(black_box(base), black_box(y))));
         });
@@ -356,18 +289,15 @@ fn bench_level_payment_scaling(c: &mut Criterion) {
             assert_eq!(coupons.len(), n);
             assert_eq!(amorts.len(), n);
             assert_eq!(notionals, 1);
-            checks::close(
-                amorts.iter().map(|f| f.get_amount().amount()).sum(),
-                1_000_000.0,
-                1e-4,
-            );
-            let pmt0 = coupons[0].get_amount().amount() + amorts[0].get_amount().amount();
-            for (coupon, amort) in coupons.iter().zip(&amorts) {
-                checks::close(
-                    coupon.get_amount().amount() + amort.get_amount().amount(),
-                    pmt0,
-                    1e-3,
-                );
+            let refs: BTreeMap<usize, Vec<(f64, f64)>> =
+                serde_json::from_str(include_str!("data/level.json")).unwrap();
+            let expected = &refs[&n];
+            assert_eq!(expected.len(), n);
+            for ((coupon, amort), &(interest, principal)) in
+                coupons.iter().zip(&amorts).zip(expected)
+            {
+                checks::close(coupon.get_amount().amount(), interest, 1e-6);
+                checks::close(amort.get_amount().amount(), principal, 1e-6);
             }
             checks::close(
                 preflight
@@ -431,7 +361,15 @@ fn bench_level_payment_scaling(c: &mut Criterion) {
                 assert_eq!(amort_flows.len(), n);
                 assert_eq!(pik_count, 0);
                 checks::close(
-                    amort_flows.iter().map(|f| f.get_amount().amount()).sum(),
+                    aggregate_cashflows_checked(
+                        &amort_flows
+                            .iter()
+                            .map(|f| (f.get_date(), f.get_amount()))
+                            .collect::<Vec<_>>(),
+                        Currency::USD,
+                    )
+                    .unwrap()
+                    .amount(),
                     1_000_000.0,
                     1e-4,
                 );
@@ -549,7 +487,7 @@ fn bench_day_count_scaling(c: &mut Criterion) {
             group.bench_with_input(BenchmarkId::new(label, n), &years, |b, &y| {
                 let base = fixtures::base_date();
                 let maturity = fixtures::maturity_of(base, y);
-                let usny = calendar_by_id_strict("usny").expect("valid usny calendar");
+
                 let build = |base: Date, maturity: Date, dc: DayCount| {
                     CashFlowSchedule::builder()
                         .principal(
@@ -579,26 +517,24 @@ fn bench_day_count_scaling(c: &mut Criterion) {
                 checks::rows(&preflight, n + 2);
                 assert_eq!(preflight.get_day_count(), day_count);
                 assert_eq!(preflight.coupons().count(), n);
-                for coupon in preflight.coupons() {
-                    let accrual = coupon.get_accrual().as_ref().expect("coupon accrual");
-                    assert_eq!(accrual.get_day_count(), day_count);
-                    let start = accrual.get_start();
-                    let end = accrual.get_end();
-                    let expected_yf = match day_count {
-                        DayCount::Act365F => (end - start).whole_days() as f64 / 365.0,
-                        DayCount::Thirty360 | DayCount::ActActIsma => 1.0 / 12.0,
-                        DayCount::Bus252 => {
-                            f64::from(usny.count_business_days(start, end).expect("bus days"))
-                                / 252.0
-                        }
-                        _ => unreachable!("benchmark only uses 4 day-count conventions"),
-                    };
-                    checks::close(coupon.get_accrual_factor(), expected_yf, 1e-12);
-                    checks::close(
-                        coupon.get_amount().amount(),
-                        1_000_000.0 * 0.06 * expected_yf,
-                        1e-7,
+                let refs: Vec<[f64; 4]> =
+                    serde_json::from_str(include_str!("data/monthly.json")).unwrap();
+                assert!(refs.len() >= n);
+                for (coupon, [act, act_coupon, bus, bus_coupon]) in preflight.coupons().zip(refs) {
+                    assert_eq!(
+                        coupon.get_accrual().as_ref().unwrap().get_day_count(),
+                        day_count
                     );
+                    let (fraction, amount) = match day_count {
+                        DayCount::Act365F => (act, act_coupon),
+                        DayCount::Thirty360 | DayCount::ActActIsma => {
+                            (0.083_333_333_333_333_33, 5_000.)
+                        }
+                        DayCount::Bus252 => (bus, bus_coupon),
+                        _ => unreachable!(),
+                    };
+                    checks::close(coupon.get_accrual_factor(), fraction, 1e-12);
+                    checks::close(coupon.get_amount().amount(), amount, 1e-7);
                 }
                 drop(preflight);
                 b.iter(|| {
@@ -626,12 +562,12 @@ fn bench_accrued_single(c: &mut Criterion) {
             let cfg = AccrualConfig::default();
             let as_of = base + time::Duration::days(400);
             let schedule = fixtures::build_monthly(base, y);
-            checks::fixed_bullet(&schedule, base, y, n as usize, false);
+            checks::fixed_bullet(&schedule, base, n as usize, "monthly");
             checks::close(
                 accrued_interest_amount(&schedule, as_of, &cfg)
                     .expect("valid single accrued query")
                     .amount(),
-                checks::linear_accrued(&schedule, as_of),
+                657.534_246_575_342_4,
                 1e-7,
             );
             b.iter(|| {
@@ -662,17 +598,18 @@ fn bench_accrued_per_exercise_date(c: &mut Criterion) {
                 let base = fixtures::base_date();
                 let cfg = AccrualConfig::default();
                 let schedule = fixtures::build_monthly(base, y);
-                checks::fixed_bullet(&schedule, base, y, n as usize, false);
+                checks::fixed_bullet(&schedule, base, n as usize, "monthly");
                 let exercise_dates: Vec<Date> = (0..n)
                     .map(|i| base + time::Duration::days((i as i64) * 30 + 15))
                     .collect();
                 assert_eq!(exercise_dates.len(), n as usize);
                 assert!(exercise_dates.windows(2).all(|pair| pair[0] < pair[1]));
                 let index = AccrualIndex::build(&schedule, &cfg).expect("valid accrual index");
-                let mut expected_total = 0.0;
-                let mut actual_total = 0.0;
-                for &date in &exercise_dates {
-                    let expected = checks::linear_accrued(&schedule, date);
+                let expected: Vec<(Date, f64)> =
+                    serde_json::from_str(include_str!("data/accrued.json")).unwrap();
+                assert!(expected.len() >= exercise_dates.len());
+                for (&date, (reference_date, expected)) in exercise_dates.iter().zip(expected) {
+                    assert_eq!(date, reference_date);
                     let actual = if rebuild {
                         accrued_interest_amount(&schedule, date, &cfg)
                             .expect("valid accrued query")
@@ -684,16 +621,12 @@ fn bench_accrued_per_exercise_date(c: &mut Criterion) {
                             .amount()
                     };
                     checks::close(actual, expected, 1e-7);
-                    expected_total += expected;
-                    actual_total += actual;
                 }
-                checks::close(actual_total, expected_total, 1e-6);
                 drop(index);
                 if rebuild {
                     b.iter(|| {
-                        let mut acc = 0.0;
                         for &date in &exercise_dates {
-                            acc += black_box(
+                            black_box(
                                 accrued_interest_amount(
                                     black_box(&schedule),
                                     black_box(date),
@@ -703,23 +636,21 @@ fn bench_accrued_per_exercise_date(c: &mut Criterion) {
                                 .amount(),
                             );
                         }
-                        black_box(acc)
                     });
                 } else {
                     b.iter(|| {
                         // One reusable index is deliberately prepared inside each operation.
                         let index = AccrualIndex::build(black_box(&schedule), black_box(&cfg))
                             .expect("valid accrual index");
-                        let mut acc = 0.0;
+
                         for &date in &exercise_dates {
-                            acc += black_box(
+                            black_box(
                                 index
                                     .accrued_at(black_box(date))
                                     .expect("valid indexed accrued query")
                                     .amount(),
                             );
                         }
-                        black_box(acc)
                     });
                 }
             });
@@ -739,7 +670,7 @@ fn bench_accrual_index_build(c: &mut Criterion) {
             let base = fixtures::base_date();
             let cfg = AccrualConfig::default();
             let schedule = fixtures::build_monthly(base, y);
-            checks::fixed_bullet(&schedule, base, y, n as usize, false);
+            checks::fixed_bullet(&schedule, base, n as usize, "monthly");
             let index = AccrualIndex::build(&schedule, &cfg).expect("valid accrual index");
             assert_eq!(index.get_currency(), Currency::USD);
             let probe = base + time::Duration::days(400);
@@ -748,7 +679,7 @@ fn bench_accrual_index_build(c: &mut Criterion) {
                     .accrued_at(probe)
                     .expect("valid indexed probe")
                     .amount(),
-                checks::linear_accrued(&schedule, probe),
+                657.534_246_575_342_4,
                 1e-7,
             );
             drop(index);
@@ -774,34 +705,30 @@ fn bench_accrual_cached_query(c: &mut Criterion) {
             let base = fixtures::base_date();
             let cfg = AccrualConfig::default();
             let schedule = fixtures::build_monthly(base, y);
-            checks::fixed_bullet(&schedule, base, y, n as usize, false);
+            checks::fixed_bullet(&schedule, base, n as usize, "monthly");
             let exercise_dates: Vec<Date> = (0..n)
                 .map(|i| base + time::Duration::days((i as i64) * 30 + 15))
                 .collect();
             assert_eq!(exercise_dates.len(), n as usize);
             assert!(exercise_dates.windows(2).all(|pair| pair[0] < pair[1]));
             let index = AccrualIndex::build(&schedule, &cfg).expect("valid accrual index");
-            let mut expected_total = 0.0;
-            let mut actual_total = 0.0;
-            for &date in &exercise_dates {
-                let expected = checks::linear_accrued(&schedule, date);
+            let expected: Vec<(Date, f64)> =
+                serde_json::from_str(include_str!("data/accrued.json")).unwrap();
+            assert!(expected.len() >= exercise_dates.len());
+            for (&date, (reference_date, expected)) in exercise_dates.iter().zip(expected) {
+                assert_eq!(date, reference_date);
                 let actual = index.accrued_at(date).expect("valid cached query").amount();
                 checks::close(actual, expected, 1e-7);
-                expected_total += expected;
-                actual_total += actual;
             }
-            checks::close(actual_total, expected_total, 1e-6);
             b.iter(|| {
-                let mut acc = 0.0;
                 for &date in black_box(&exercise_dates) {
-                    acc += black_box(
+                    black_box(
                         black_box(&index)
                             .accrued_at(black_box(date))
                             .expect("valid cached query")
                             .amount(),
                     );
                 }
-                black_box(acc)
             });
         });
     }
@@ -819,7 +746,7 @@ fn bench_build_overnight_scaling(c: &mut Criterion) {
             let market = fixtures::make_forward_market(base);
             let method = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
             let schedule = fixtures::build_overnight(base, y, method, &market);
-            checks::floating_bullet(&schedule, base, y, n as usize, true);
+            checks::floating_bullet(&schedule, base, n as usize, Some(0));
             drop(schedule);
             b.iter(|| {
                 black_box(fixtures::build_overnight(
@@ -844,7 +771,7 @@ fn bench_floating_term_scaling(c: &mut Criterion) {
             let base = fixtures::base_date();
             let market = fixtures::make_forward_market(base);
             let schedule = fixtures::build_floating_term(base, y, &market);
-            checks::floating_bullet(&schedule, base, y, n as usize, false);
+            checks::floating_bullet(&schedule, base, n as usize, None);
             drop(schedule);
             b.iter(|| {
                 black_box(fixtures::build_floating_term(
@@ -866,7 +793,7 @@ fn bench_outstanding_scaling(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| {
             let base = fixtures::base_date();
             let schedule = fixtures::make_amortizing_schedule(base, n);
-            checks::amortization_path(&schedule, n, base);
+            checks::amortization_path(&schedule, n);
             b.iter(|| {
                 black_box(
                     black_box(&schedule)
@@ -896,12 +823,12 @@ fn bench_aggregate_cashflows_checked_scaling(c: &mut Criterion) {
                     (date, amount)
                 })
                 .collect();
-            let expected: Decimal = flows
-                .iter()
-                .try_fold(Decimal::ZERO, |acc, (_, m)| {
-                    acc.checked_add(m.amount_decimal())
-                })
-                .expect("exact decimal sum");
+            let expected = match n {
+                120 => dec!(120071.4),
+                1000 => dec!(1004965.09),
+                10000 => dec!(10049654.95),
+                _ => unreachable!(),
+            };
             let preflight =
                 aggregate_cashflows_checked(&flows, Currency::USD).expect("valid checked sum");
             assert_eq!(preflight.currency(), Currency::USD);
@@ -945,27 +872,18 @@ fn make_checked_ladder_fixture(n: usize) -> LadderFixture {
         .iter()
         .map(|cf| cf.get_amount().amount())
         .collect();
-    let pvs: Vec<f64> = amounts.iter().map(|a| a * 0.85).collect();
+    let ladder = checks::Ladder::load(n);
+    let pvs = &ladder.pvs;
     let slice_out =
-        calendar_year_ladder(&dates, &kinds, &amounts, &pvs).expect("valid slice ladder");
+        calendar_year_ladder(&dates, &kinds, &amounts, pvs).expect("valid slice ladder");
     let sched_out = schedule
-        .calendar_year_ladder(&pvs)
+        .calendar_year_ladder(pvs)
         .expect("valid schedule ladder");
     assert_eq!(slice_out, sched_out);
     assert!(!slice_out.is_empty());
     assert!(slice_out.windows(2).all(|w| w[0].year < w[1].year));
-    let expected_principal = if n == 42 { 0.0 } else { 1_000_000.0 };
-    let expected_non_principal: f64 = schedule.coupons().map(|cf| cf.get_amount().amount()).sum();
-    let total_principal: f64 = slice_out.iter().map(|r| r.principal).sum();
-    let total_non_principal: f64 = slice_out.iter().map(|r| r.non_principal).sum();
-    let total_pv: f64 = slice_out.iter().map(|r| r.pv).sum();
-    checks::close(total_principal, expected_principal, 1e-4);
-    checks::close(total_non_principal, expected_non_principal, 1e-4);
-    checks::close(
-        total_pv,
-        (expected_principal + expected_non_principal) * 0.85,
-        1e-4,
-    );
+    ladder.check(&slice_out);
+    let pvs = ladder.pvs;
     drop(kinds);
     drop((slice_out, sched_out));
     LadderFixture {

@@ -42,7 +42,9 @@ def test_standalone_simm_nets_trades_and_rejects_unsupported_inputs() -> None:
     receiver["instrument"]["spec"]["id"] = "RECEIVER"
     receiver["instrument"]["spec"]["side"] = "receive"
     single = calculate_simm([payer], market, as_of)
-    assert single.amount.amount > 0.0
+    # QuantLib 1.43 Fed/SOFR dates, independent ±1 bp zero-rate shocks
+    # and SIMM 2.6 D.2 aggregation. Half-cent USD finite difference allowance.
+    assert single.amount.amount == pytest.approx(274886.4753431628, abs=0.005)
     assert single.approximation
     assert calculate_simm([json.loads(payer.to_json())], market, as_of).amount == single.amount
     with pytest.raises(TypeError, match="typed instrument instance or a canonical instrument envelope dict"):

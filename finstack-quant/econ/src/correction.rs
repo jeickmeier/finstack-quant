@@ -470,8 +470,8 @@ mod tests {
     use super::*;
 
     // Inputs and independently computed values from tests/golden/correction.R.
-    // The two rank estimators use different basis scalings. Compare the
-    // loading times beta rather than arbitrary signs or normalization.
+    // Reference vectors and loadings are in the native normalization,
+    // largest absolute vector entry equal to positive one.
     fn close(actual: f64, expected: f64) {
         assert!(
             (actual - expected).abs() <= 1e-10 * expected.abs().max(1.),
@@ -512,7 +512,7 @@ mod tests {
         let baseline = trend.forecasts.unwrap();
         let revised = changed.forecasts.unwrap();
         close(baseline[0], revised[0]);
-        close(revised[1] - baseline[1], 5. * trend.impact);
+        close(revised[1], 836.5754228229375);
         Ok(())
     }
 
@@ -523,10 +523,8 @@ mod tests {
         let fit = vecm(&vecm_example())?;
         assert_eq!(fit.relation.trace_rank, 1);
         assert_eq!(fit.residuals.len(), 92);
-        let beta = &fit.relation.vectors[0];
-        close(beta[1] / beta[0], -1.957562088212877);
-        close(fit.adjustment[0] * beta[0], -1.9508493516599612);
-        close(fit.adjustment[1] * beta[0], -0.5743555171011532);
+        check_slice(&fit.relation.vectors[0], &[-0.5108394804033773, 1.]);
+        check_slice(&fit.adjustment, &[3.8189087306241483, 1.1243365854331018]);
         check_slice(&fit.intercept, &[91.912_883_542_864_2, 28.866853062758455]);
         check_slice(
             &fit.short_run,
@@ -593,15 +591,18 @@ mod tests {
             row[1] /= 8192.;
         }
         let transformed = vecm(&spec)?;
-        close(fit.transitory_radius, transformed.transitory_radius);
-        for (a, b) in fit
-            .forecasts
-            .unwrap()
-            .chunks_exact(2)
-            .zip(transformed.forecasts.unwrap().chunks_exact(2))
-        {
-            assert!((a[0] - (b[0] - 1e14)).abs() <= 0.016);
-            close(a[1], b[1] * 8192.);
+        close(fit.transitory_radius, 0.5320271701469208);
+        close(transformed.transitory_radius, 0.5320271701469208);
+        let projected = transformed.forecasts.unwrap();
+        assert_eq!(projected.len(), 6);
+        // One ULP at the translated origin is 0.015625.
+        for (row, [issuer, index]) in projected.chunks_exact(2).zip([
+            [100000000000822.34, 0.04875411206558075],
+            [100000000000839.6, 0.04969229150627196],
+            [100000000000853.1, 0.05048067810774583],
+        ]) {
+            assert!((row[0] - issuer).abs() <= 0.016);
+            assert!((row[1] - index).abs() <= 6e-12);
         }
         Ok(())
     }

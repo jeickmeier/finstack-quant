@@ -10,7 +10,6 @@ use finstack_quant_core::market_data::surfaces::{
     VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
 };
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::math::special_functions::norm_cdf;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::money::fx::FxMatrix;
 use finstack_quant_core::money::fx::SimpleFxProvider;
@@ -86,20 +85,16 @@ impl MarketParams {
 
 /// Build a flat discount curve.
 pub fn build_flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(DayCount::Act365F)
-        .knots([
-            (0.0, 1.0),
-            (0.25, (-rate * 0.25).exp()),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::from_zero_rates(
+        curve_id,
+        base_date,
+        &[(0.25, rate), (1.0, rate), (5.0, rate), (10.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act365F,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .expect("discount curve")
 }
 
 /// Build a flat volatility surface.
@@ -188,24 +183,9 @@ pub fn build_put_option(_as_of: Date, expiry: Date, strike: f64, notional: f64) 
         .unwrap()
 }
 
-/// Garman–Kohlhagen reference for the live, cash-settled ACT/365F fixtures.
-pub(super) fn analytical_fx_price(option: &FxOption, params: MarketParams, as_of: Date) -> f64 {
-    // Use the fixture rates and actual calendar days independently of the pricer's inputs.
-    let t = (option.expiry - as_of).whole_days() as f64 / 365.0;
-    let sigma_t = params.vol * t.sqrt();
-    let d1 = ((params.spot / option.strike).ln()
-        + (params.r_domestic - params.r_foreign + 0.5 * params.vol * params.vol) * t)
-        / sigma_t;
-    let d2 = d1 - sigma_t;
-    let spot_pv = params.spot * (-params.r_foreign * t).exp();
-    let strike_pv = option.strike * (-params.r_domestic * t).exp();
-    let cdf = |x| norm_cdf(x).expect("valid normal variate");
-    let per_unit = match option.option_type {
-        OptionType::Call => spot_pv * cdf(d1) - strike_pv * cdf(d2),
-        OptionType::Put => strike_pv * cdf(-d2) - spot_pv * cdf(-d1),
-    };
-    per_unit * option.notional.amount()
-}
+/// USD per EUR 1m from QuantLib 1.43 BlackCalculator, strike and spot 1.20,
+/// flat USD 3% and EUR 1% continuous, 15% volatility and 366 ACT/365F days.
+pub(super) const ATM_CALL_USD: f64 = 82_837.193_474_097_48;
 
 /// Snapshot of FX option greeks from the metrics API.
 #[derive(Clone, Copy, Debug)]
@@ -257,63 +237,4 @@ pub fn assert_approx_eq(actual: f64, expected: f64, rel_tol: f64, abs_tol: f64, 
         1.0
     };
     approx_eq(actual, expected, abs_tol.max(rel_tol * scale), msg);
-}
-
-/// Central differences for delta and gamma using the same two spot bumps.
-pub fn finite_diff_delta_gamma(
-    option: &FxOption,
-    market: &MarketContext,
-    as_of: Date,
-    bump: f64,
-) -> finstack_quant_core::Result<(f64, f64)> {
-    let spot = market
-        .fx()
-        .expect("FX matrix")
-        .rate(finstack_quant_core::money::fx::FxQuery::new(
-            option.base_currency,
-            option.quote_currency,
-            as_of,
-            finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
-        ))?
-        .rate;
-
-    let market_up = market.clone().insert_fx(create_fx_matrix(spot + bump));
-    let market_down = market.clone().insert_fx(create_fx_matrix(spot - bump));
-    let up = option.value(&market_up, as_of)?.amount();
-    let mid = option.value(market, as_of)?.amount();
-    let down = option.value(&market_down, as_of)?.amount();
-
-    let delta = (up - down) / (2.0 * bump);
-    let gamma = (up - 2.0 * mid + down) / (bump * bump);
-    Ok((delta, gamma))
-}
-
-/// Finite difference vega approximation for validation.
-pub fn finite_diff_vega(
-    option: &FxOption,
-    market: &MarketContext,
-    as_of: Date,
-    bump: f64,
-) -> finstack_quant_core::Result<f64> {
-    // Bump volatility surface
-    let vol_surface = market.get_surface(option.vol_surface_id.clone())?;
-    let base_vol = finstack_quant_models::volatility::get_surface_vol_clamped(
-        &vol_surface,
-        0.5,
-        option.strike,
-    )
-    .expect("valid volatility lookup");
-
-    let vol_surface_up = build_flat_vol_surface(base_vol + bump, VOL_ID);
-    let mut market_up = market.clone();
-    market_up = market_up.insert_surface(vol_surface_up);
-    let pv_up = option.value(&market_up, as_of)?;
-
-    let vol_surface_down = build_flat_vol_surface(base_vol - bump, VOL_ID);
-    let mut market_down = market.clone();
-    market_down = market_down.insert_surface(vol_surface_down);
-    let pv_down = option.value(&market_down, as_of)?;
-
-    // Vega is per 1% vol move, so scale by 100
-    Ok((pv_up.amount() - pv_down.amount()) / (2.0 * bump) / 100.0)
 }

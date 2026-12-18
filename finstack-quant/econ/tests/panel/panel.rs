@@ -253,7 +253,7 @@ fn entity_only_retains_unique_periods_and_removes_singleton_units() {
     assert_eq!(result.panel.iterations, 1);
     assert_eq!(result.fit.residual_df, 3);
     close(result.fit.coefficients[0], 2.);
-    close(result.fit.covariance[0][0], 1. / 18.);
+    close(result.fit.covariance[0][0], 0.05555555555555555);
 }
 
 #[test]
@@ -311,7 +311,16 @@ struct TwoWayInference {
 fn two_way_matches_r_sandwich_for_weighted_repeated_cells_and_explicit_dummies() {
     let suite = load_suite_from_str::<TwoWayCase>(include_str!("../golden/two_way.json")).unwrap();
     assert_eq!(suite.cases.len(), 3);
-    for mut case in suite.cases {
+    // Native standard errors from the R sandwich::vcovCL tables in golden/two_way.json.
+    let standard_errors = [
+        [
+            vec![1.4651872214621557, 0.2514876013959512],
+            vec![1.8978179421246242, 0.3312538287562091],
+        ],
+        [vec![0.2846563809486139], vec![0.42847443037599386]],
+        [vec![0.28169165952857755], vec![0.4893822249195024]],
+    ];
+    for (mut case, errors) in suite.cases.into_iter().zip(standard_errors) {
         let weighted = case.effects == "none";
         let both = case.effects == "both";
         if both {
@@ -322,8 +331,9 @@ fn two_way_matches_r_sandwich_for_weighted_repeated_cells_and_explicit_dummies()
             case.x.extend([3., 6., 8.]);
             case.y.extend([7., 9., 1.]);
         }
+        assert_eq!(case.inference.len(), errors.len());
         for _ in 0..2 {
-            for check in &case.inference {
+            for (check, se) in case.inference.iter().zip(&errors) {
                 let fit = if weighted {
                     linear(
                         &case.x,
@@ -355,7 +365,7 @@ fn two_way_matches_r_sandwich_for_weighted_repeated_cells_and_explicit_dummies()
                 assert_eq!(fit.coefficients.len(), case.coefficients.len());
                 for (i, &coefficient) in case.coefficients.iter().enumerate() {
                     close(fit.coefficients[i], coefficient);
-                    close(fit.std_errors[i], check.covariance[i][i].sqrt());
+                    close(fit.std_errors[i], se[i]);
                     close(fit.p_values[i].unwrap(), check.p_values[i]);
                     for (j, &covariance) in check.covariance[i].iter().enumerate() {
                         close(fit.covariance[i][j], covariance);

@@ -486,7 +486,7 @@ fn shared_basket_caps_enforce_fifo_headroom_and_emit_quality_diagnostics() {
     let pct = q1
         .addbacks_share_of_adjusted
         .expect("positive adjusted base");
-    assert!((pct - (35.0 / 135.0)).abs() < 1e-12, "pct = {pct}");
+    assert!((pct - 0.25925925925925924).abs() < 1e-12, "pct = {pct}");
 
     assert_eq!(q1.adjustments[1].capped_amount, usd("20"));
     assert!(!q1.adjustments[1].is_capped);

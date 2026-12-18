@@ -52,11 +52,8 @@
 //!   `SabrHaganNormalVolatilityFormula.volatilityBeta0`; each `sabr_normal`
 //!   case names its source in the fixture's `reference` field.
 //! - Heston: 1e-6 relative (different quadrature: composite Gauss-Legendre
-//!   here vs adaptive Gauss-Lobatto in QuantLib). Four high-vol-of-vol T=1
-//!   cases carry an explicit `skip` flag in the fixture because they once
-//!   diverged at short maturity; all four are now `skip: false` and pass at
-//!   1e-6, as do the T=5 and T=10 cases.
-//! - Implied vol round-trip: 1e-8 absolute on the recovered vol.
+//!   here vs adaptive Gauss-Lobatto in QuantLib).
+//! - Implied vol: absolute limits per quote, including both price boundaries.
 //! - SVI: 1e-12 relative (exact formula vs 50-digit mpmath).
 //! - Rough Heston classical limit: 0.5% relative (H = 0.499 approximates the
 //!   H -> 0.5 classical limit; fractional Riccati discretisation error).
@@ -114,7 +111,7 @@ struct CallExpected {
 
 /// One golden case, tagged by model section.
 #[derive(Debug, Deserialize)]
-#[serde(tag = "model", rename_all = "snake_case")]
+#[serde(tag = "model", rename_all = "snake_case", deny_unknown_fields)]
 #[allow(clippy::large_enum_variant)] // test fixture; readability over size
 enum VolCase {
     Black76 {
@@ -126,9 +123,9 @@ enum VolCase {
         /// Recorded for provenance; prices are undiscounted (unit annuity).
         #[allow(dead_code)]
         rate: f64,
+        #[serde(rename = "discount_factor")]
+        _discount_factor: f64,
         expected: PricePair,
-        #[serde(default)]
-        skip: bool,
     },
     Bsm {
         id: String,
@@ -139,8 +136,6 @@ enum VolCase {
         sigma: f64,
         t: f64,
         expected: PricePair,
-        #[serde(default)]
-        skip: bool,
     },
     Bachelier {
         id: String,
@@ -149,8 +144,6 @@ enum VolCase {
         sigma_n: f64,
         t: f64,
         expected: PricePair,
-        #[serde(default)]
-        skip: bool,
     },
     SabrLognormal {
         id: String,
@@ -164,8 +157,6 @@ enum VolCase {
         #[serde(default)]
         shift: Option<f64>,
         expected: VolExpected,
-        #[serde(default)]
-        skip: bool,
     },
     SabrNormal {
         id: String,
@@ -176,9 +167,9 @@ enum VolCase {
         beta: f64,
         rho: f64,
         nu: f64,
+        #[serde(rename = "reference")]
+        _reference: String,
         expected: VolExpected,
-        #[serde(default)]
-        skip: bool,
     },
     Heston {
         id: String,
@@ -192,9 +183,9 @@ enum VolCase {
         theta: f64,
         sigma: f64,
         rho: f64,
+        #[serde(rename = "comment")]
+        _comment: Option<String>,
         expected: PricePair,
-        #[serde(default)]
-        skip: bool,
     },
     Svi {
         id: String,
@@ -206,8 +197,6 @@ enum VolCase {
         t: f64,
         k: f64,
         expected: SviExpected,
-        #[serde(default)]
-        skip: bool,
     },
     RoughHestonClassical {
         id: String,
@@ -223,13 +212,10 @@ enum VolCase {
         rho: f64,
         hurst: f64,
         expected: CallExpected,
-        #[serde(default)]
-        skip: bool,
     },
 }
 
-/// Relative-error check; for near-zero expected values falls back to an
-/// absolute comparison at the same tolerance.
+/// All entries in this panel have strictly positive reference values.
 fn check_rel(
     failures: &mut Vec<String>,
     id: &str,
@@ -238,13 +224,12 @@ fn check_rel(
     expected: f64,
     tol: f64,
 ) {
-    let err = if expected.abs() < 1e-15 {
-        actual.abs()
-    } else {
-        ((actual - expected) / expected).abs()
-    };
-    // NaN-aware: a NaN error must register as a failure.
-    if err.is_nan() || err > tol {
+    assert!(
+        expected.is_finite() && expected > 0.0,
+        "{id} {label}: invalid reference"
+    );
+    let err = ((actual - expected) / expected).abs();
+    if !err.is_finite() || err > tol {
         failures.push(format!(
             "[{id}] {label}: expected {expected:.15e}, got {actual:.15e} (rel err {err:.3e} > {tol:.1e})"
         ));
@@ -256,7 +241,7 @@ fn load_vol_suite() -> GoldenSuite<VolCase> {
     let suite: GoldenSuite<VolCase> =
         load_suite_from_path(path).expect("Failed to load vol models golden suite");
     assert_eq!(suite.meta.suite_id, "vol_models_quantlib_parity");
-    assert!(!suite.cases.is_empty(), "Suite should have test cases");
+    assert_eq!(suite.cases.len(), 123);
     suite
 }
 
@@ -267,6 +252,7 @@ fn test_vol_models_quantlib_parity() {
     let mut failures: Vec<String> = Vec::new();
     let mut counts = std::collections::BTreeMap::<&'static str, usize>::new();
 
+    let mut ids = std::collections::BTreeSet::new();
     for case in &suite.cases {
         match case {
             VolCase::Black76 {
@@ -276,12 +262,9 @@ fn test_vol_models_quantlib_parity() {
                 sigma,
                 t,
                 expected,
-                skip,
                 ..
             } => {
-                if *skip {
-                    continue;
-                }
+                assert!(ids.insert(id), "Duplicate case {id}");
                 *counts.entry("black76").or_default() += 1;
                 let call = black76_price(
                     *forward,
@@ -312,11 +295,8 @@ fn test_vol_models_quantlib_parity() {
                 sigma,
                 t,
                 expected,
-                skip,
             } => {
-                if *skip {
-                    continue;
-                }
+                assert!(ids.insert(id), "Duplicate case {id}");
                 *counts.entry("bsm").or_default() += 1;
                 let call = finstack_quant_models::closed_form::bs_price(
                     &finstack_quant_models::types::OptionMarketParams {
@@ -353,11 +333,8 @@ fn test_vol_models_quantlib_parity() {
                 sigma_n,
                 t,
                 expected,
-                skip,
             } => {
-                if *skip {
-                    continue;
-                }
+                assert!(ids.insert(id), "Duplicate case {id}");
                 *counts.entry("bachelier").or_default() += 1;
                 let call = bachelier_price(
                     *forward,
@@ -390,11 +367,8 @@ fn test_vol_models_quantlib_parity() {
                 nu,
                 shift,
                 expected,
-                skip,
             } => {
-                if *skip {
-                    continue;
-                }
+                assert!(ids.insert(id), "Duplicate case {id}");
                 *counts.entry("sabr_lognormal").or_default() += 1;
                 let mut params =
                     SabrParameters::new(*alpha, *beta, *nu, *rho).expect("valid SABR params");
@@ -423,11 +397,9 @@ fn test_vol_models_quantlib_parity() {
                 rho,
                 nu,
                 expected,
-                skip,
+                ..
             } => {
-                if *skip {
-                    continue;
-                }
+                assert!(ids.insert(id), "Duplicate case {id}");
                 *counts.entry("sabr_normal").or_default() += 1;
                 let params =
                     SabrParameters::new(*alpha, *beta, *nu, *rho).expect("valid SABR params");
@@ -456,11 +428,9 @@ fn test_vol_models_quantlib_parity() {
                 sigma,
                 rho,
                 expected,
-                skip,
+                ..
             } => {
-                if *skip {
-                    continue;
-                }
+                assert!(ids.insert(id), "Duplicate case {id}");
                 *counts.entry("heston").or_default() += 1;
                 let params =
                     HestonParams::new(*v0, *kappa, *theta, *sigma, *rho).expect("valid Heston");
@@ -518,11 +488,8 @@ fn test_vol_models_quantlib_parity() {
                 t,
                 k,
                 expected,
-                skip,
             } => {
-                if *skip {
-                    continue;
-                }
+                assert!(ids.insert(id), "Duplicate case {id}");
                 *counts.entry("svi").or_default() += 1;
                 let params: SviParams = serde_json::from_value(serde_json::json!({
                     "a": a, "b": b, "rho": rho, "m": m, "sigma": sigma
@@ -560,11 +527,8 @@ fn test_vol_models_quantlib_parity() {
                 rho,
                 hurst,
                 expected,
-                skip,
             } => {
-                if *skip {
-                    continue;
-                }
+                assert!(ids.insert(id), "Duplicate case {id}");
                 *counts.entry("rough_heston_classical").or_default() += 1;
                 let params =
                     RoughHestonFourierParams::new(*v0, *kappa, *theta, *sigma, *rho, *hurst)
@@ -597,23 +561,19 @@ fn test_vol_models_quantlib_parity() {
         }
     }
 
-    // Guard against silently empty sections (e.g. a renamed tag).
-    for section in [
-        "black76",
-        "bsm",
-        "bachelier",
-        "sabr_lognormal",
-        "sabr_normal",
-        "heston",
-        "svi",
-        "rough_heston_classical",
-    ] {
-        assert!(
-            counts.get(section).copied().unwrap_or(0) > 0,
-            "No cases executed for section '{section}'"
-        );
-    }
-
+    assert_eq!(
+        counts,
+        std::collections::BTreeMap::from([
+            ("black76", 45),
+            ("bsm", 6),
+            ("bachelier", 8),
+            ("sabr_lognormal", 24),
+            ("sabr_normal", 7),
+            ("heston", 18),
+            ("svi", 12),
+            ("rough_heston_classical", 3),
+        ])
+    );
     assert!(
         failures.is_empty(),
         "QuantLib vol model parity failures ({}):\n{}",
@@ -622,188 +582,56 @@ fn test_vol_models_quantlib_parity() {
     )
 }
 
-/// Implied-vol round-trip: invert the Black-76 and Bachelier fixture prices
-/// and recover the input volatilities within 1e-8 absolute.
-///
-/// Cases whose option price is at intrinsic to machine precision (deep
-/// ITM/OTM, short expiry) are excluded from the round-trip because the
-/// price-vol mapping is non-invertible there; the threshold is documented
-/// inline.
+// Prices are explicit inputs to inversion, independent of the price test.
+// The source and the two binary64 boundary cases are in tests/golden/README.md.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IvCase {
+    id: String,
+    model: OptionModel,
+    premium: f64,
+    expected: IvOutcome,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum IvOutcome {
+    BelowIntrinsic,
+    #[serde(untagged)]
+    Quote {
+        volatility: f64,
+        tolerance: f64,
+    },
+}
+
 #[test]
 fn test_implied_vol_round_trip_quantlib_prices() {
-    /// Absolute tolerance on the recovered volatility.
-    const ROUND_TRIP_TOL: f64 = 1e-8;
-    /// Minimum time value (relative to forward/strike scale) for a price to
-    /// be considered invertible.
-    const MIN_TIME_VALUE_REL: f64 = 1e-12;
-
-    let suite = load_vol_suite();
-    let mut failures: Vec<String> = Vec::new();
-    let mut round_trips = 0usize;
-
-    let round_trip = |id: &str,
-                      label: &str,
-                      price: f64,
-                      intrinsic: f64,
-                      scale: f64,
-                      recovered: finstack_quant_core::Result<f64>,
-                      input_vol: f64,
-                      failures: &mut Vec<String>| {
-        if price - intrinsic <= MIN_TIME_VALUE_REL * scale {
-            return false; // non-invertible: price at intrinsic
-        }
-        match recovered {
-            Ok(vol) => {
-                if (vol - input_vol).abs() > ROUND_TRIP_TOL {
-                    failures.push(format!(
-                        "[{id}] {label}: implied vol {vol:.12} vs input {input_vol:.12} \
-                         (abs err {:.3e} > {ROUND_TRIP_TOL:.1e})",
-                        (vol - input_vol).abs()
-                    ));
-                }
-            }
-            Err(e) => failures.push(format!("[{id}] {label}: inversion failed: {e}")),
-        }
-        true
-    };
-
-    for case in &suite.cases {
-        match case {
-            VolCase::Black76 {
-                id,
-                forward,
-                strike,
-                sigma,
-                t,
-                expected,
-                skip,
-                ..
+    let cases: Vec<IvCase> =
+        serde_json::from_str(include_str!("../fixtures/quantlib_implied_vol.json"))
+            .expect("valid independent IV quotes");
+    assert_eq!(cases.len(), 106);
+    let controls = IvControls::new(100.0, 1e-15, 200, 0.0, 1e-8).expect("valid controls");
+    let mut ids = std::collections::BTreeSet::new();
+    for case in cases {
+        let id = case.id;
+        assert!(ids.insert(id.clone()), "Duplicate IV case {id}");
+        let result = implied_vol(&case.model, case.premium, &controls);
+        match case.expected {
+            IvOutcome::Quote {
+                volatility,
+                tolerance,
             } => {
-                if *skip {
-                    continue;
-                }
-                let scale = forward.max(*strike);
-                let call_intrinsic = (forward - strike).max(0.0);
-                let put_intrinsic = (strike - forward).max(0.0);
-                if round_trip(
-                    id,
-                    "call",
-                    expected.call,
-                    call_intrinsic,
-                    scale,
-                    implied_vol(
-                        &OptionModel::Black76 {
-                            forward: *forward,
-                            strike: *strike,
-                            expiry: *t,
-                            is_call: true,
-                        },
-                        expected.call,
-                        &IvControls::new(100.0, 1e-15, 200, 0.0, 1e-8).expect("controls"),
-                    ),
-                    *sigma,
-                    &mut failures,
-                ) {
-                    round_trips += 1;
-                }
-                if round_trip(
-                    id,
-                    "put",
-                    expected.put,
-                    put_intrinsic,
-                    scale,
-                    implied_vol(
-                        &OptionModel::Black76 {
-                            forward: *forward,
-                            strike: *strike,
-                            expiry: *t,
-                            is_call: false,
-                        },
-                        expected.put,
-                        &IvControls::new(100.0, 1e-15, 200, 0.0, 1e-8).expect("controls"),
-                    ),
-                    *sigma,
-                    &mut failures,
-                ) {
-                    round_trips += 1;
-                }
+                let actual = result.unwrap_or_else(|err| panic!("{id}: {err}"));
+                assert!(
+                    (actual - volatility).abs() <= tolerance,
+                    "{id}: actual {actual}, expected {volatility} within {tolerance}"
+                );
             }
-            VolCase::Bachelier {
-                id,
-                forward,
-                strike,
-                sigma_n,
-                t,
-                expected,
-                skip,
-            } => {
-                if *skip {
-                    continue;
-                }
-                let scale = forward.abs().max(strike.abs()).max(1e-10);
-                let call_intrinsic = (forward - strike).max(0.0);
-                let put_intrinsic = (strike - forward).max(0.0);
-                // Normal vols span very different scales (0.005 vs 20); use a
-                // scale-aware tolerance: 1e-8 * max(sigma_n, 1).
-                let tol_scale = sigma_n.max(1.0);
-                if expected.call - call_intrinsic > MIN_TIME_VALUE_REL * scale {
-                    round_trips += 1;
-                    match implied_vol(
-                        &OptionModel::Bachelier {
-                            forward: *forward,
-                            strike: *strike,
-                            expiry: *t,
-                            is_call: true,
-                        },
-                        expected.call,
-                        &IvControls::new(100.0, 1e-15, 200, 0.0, 1e-8).expect("controls"),
-                    ) {
-                        Ok(vol) => {
-                            if (vol - sigma_n).abs() > ROUND_TRIP_TOL * tol_scale {
-                                failures.push(format!(
-                                    "[{id}] call: implied normal vol {vol:.12} vs input {sigma_n:.12}"
-                                ));
-                            }
-                        }
-                        Err(e) => failures.push(format!("[{id}] call: inversion failed: {e}")),
-                    }
-                }
-                if expected.put - put_intrinsic > MIN_TIME_VALUE_REL * scale {
-                    round_trips += 1;
-                    match implied_vol(
-                        &OptionModel::Bachelier {
-                            forward: *forward,
-                            strike: *strike,
-                            expiry: *t,
-                            is_call: false,
-                        },
-                        expected.put,
-                        &IvControls::new(100.0, 1e-15, 200, 0.0, 1e-8).expect("controls"),
-                    ) {
-                        Ok(vol) => {
-                            if (vol - sigma_n).abs() > ROUND_TRIP_TOL * tol_scale {
-                                failures.push(format!(
-                                    "[{id}] put: implied normal vol {vol:.12} vs input {sigma_n:.12}"
-                                ));
-                            }
-                        }
-                        Err(e) => failures.push(format!("[{id}] put: inversion failed: {e}")),
-                    }
-                }
-            }
-            _ => {}
+            IvOutcome::BelowIntrinsic => assert!(
+                matches!(&result, Err(finstack_quant_core::Error::Validation(message))
+                    if message.contains("below intrinsic value")),
+                "{id}: expected below-intrinsic validation, got {result:?}"
+            ),
         }
     }
-
-    assert!(
-        round_trips >= 50,
-        "Expected at least 50 invertible round-trip cases, got {round_trips}"
-    );
-
-    assert!(
-        failures.is_empty(),
-        "Implied vol round-trip failures ({}):\n{}",
-        failures.len(),
-        failures.join("\n")
-    )
 }

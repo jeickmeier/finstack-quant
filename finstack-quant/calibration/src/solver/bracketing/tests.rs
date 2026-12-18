@@ -440,7 +440,7 @@ mod unit_tests {
         )
         .expect("solve");
         let root = root.expect("feasible root");
-        assert!((root * root - 0.16).abs() < 1e-12);
+        assert!((root - 0.4).abs() < 1e-12);
         assert!(diag.is_sign_change_bracket);
         assert_eq!(calls.get(), diag.eval_count);
         assert!(

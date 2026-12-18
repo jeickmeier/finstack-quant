@@ -7,8 +7,6 @@ use finstack_quant_core::market_data::surfaces::{
     VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
 };
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::market_data::term_structures::ForwardCurve;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_models::types::OptionType;
@@ -18,33 +16,33 @@ use finstack_quant_valuations_rates::cms_option::replication_pricer::CmsReplicat
 use rust_decimal::Decimal;
 use time::Month;
 
-fn single_curve_market(as_of: Date, r: f64, v: f64) -> MarketContext {
+fn single_curve_market(as_of: Date, v: f64) -> MarketContext {
     let mut mkt = MarketContext::new();
-
-    let ois_knots: Vec<(f64, f64)> = [
-        0.0, 0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 12.0, 15.0, 20.0, 30.0,
-    ]
-    .iter()
-    .map(|&t| (t, (-r * t).exp()))
-    .collect();
 
     mkt = mkt
         .insert(
             DiscountCurve::builder(CurveId::new("USD-FLAT"))
                 .base_date(as_of)
                 .day_count(DayCount::Act365F)
-                .knots(ois_knots)
+                .knots([
+                    (0.0, 1.0),
+                    (0.25, 0.9925280548191384),
+                    (0.5, 0.9851119396030626),
+                    (1.0, 0.9704455335485082),
+                    (2.0, 0.9417645335842487),
+                    (3.0, 0.9139311852712282),
+                    (5.0, 0.8607079764250578),
+                    (7.0, 0.8105842459701871),
+                    (10.0, 0.7408182206817179),
+                    (12.0, 0.697676326071031),
+                    (15.0, 0.6376281516217733),
+                    (20.0, 0.5488116360940264),
+                    (30.0, 0.4065696597405991),
+                ])
                 .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
                 .build()
                 .unwrap(),
-        )
-        .expect("insert market curve");
-
-    // Separate forward curve for multi-curve regressions.
-    mkt = mkt
-        .insert(
-            ForwardCurve::flat(CurveId::new("USD-FLAT-FWD"), as_of, r, DayCount::Act365F).unwrap(),
         )
         .expect("insert market curve");
 
@@ -89,7 +87,6 @@ fn single_curve_cms(
         cms_fixing_index_id: None,
         swap_fixed_frequency: Some(Tenor::semi_annual()),
         swap_float_frequency: Some(Tenor::quarterly()),
-        // Same day count for both legs so forward rate equals OIS rate exactly.
         swap_fixed_day_count: Some(DayCount::Act365F),
         swap_float_day_count: Some(DayCount::Act365F),
         // Both legs use the same "USD-FLAT" curve so the single-curve path is taken.
@@ -112,111 +109,86 @@ fn replication_price(inst: &CmsOption, mkt: &MarketContext, as_of: Date) -> f64 
         .amount()
 }
 
-// Reference integrates the payoff itself, without differentiating the annuity
-// or using hedge-option prices. Hagan (2003), equations 2.7–2.9.
-fn density_price(inst: &CmsOption, market: &MarketContext, as_of: Date, vol: f64) -> f64 {
-    use finstack_quant_core::dates::{DateExt, DayCountContext};
-    use finstack_quant_core::math::integration::gauss_legendre_integrate_adaptive;
-    let reference = inst.reference_swap();
-    let start = reference
-        .reference_swap_start(inst.fixing_dates[0])
-        .unwrap();
-    let end = start
-        .add_months(inst.cms_tenor.months().expect("month tenor") as i32)
-        .expect("valid date shift");
-    let (forward, _) = reference
-        .forward_rate_and_annuity(market, as_of, start, end)
-        .unwrap();
-    let years = |a, b| {
-        DayCount::Act365F
-            .year_fraction(a, b, DayCountContext::default())
-            .unwrap()
-    };
-    let t = years(as_of, inst.fixing_dates[0]);
-    let delay = years(start, inst.payment_dates[0]);
-    let df = market
-        .get_discount("USD-FLAT")
-        .unwrap()
-        .df_between_dates(as_of, inst.payment_dates[0])
-        .unwrap();
-    let strike: f64 = inst.strike.to_string().parse().unwrap();
-    let sign = if inst.option_type == OptionType::Call {
-        1.0
-    } else {
-        -1.0
-    };
-    if vol == 0.0 {
-        return df * (sign * (forward - strike)).max(0.0);
-    }
-    let m = reference.payments_per_year().expect("reference frequency");
-    let weight = |rate: f64| {
-        // Direct par-annuity formula, evaluated only at strictly positive rates.
-        let annuity =
-            -(-(inst.cms_tenor.to_years_approx() * m) * (rate / m).ln_1p()).exp_m1() / rate;
-        (1.0 + rate / m).powf(-m * delay) / annuity
-    };
-    let sigma_t = vol * t.sqrt();
-    let density = |z: f64| (-0.5 * z * z).exp() / (2.0 * std::f64::consts::PI).sqrt();
-    let rate = |z: f64| forward * (sigma_t * z - 0.5 * sigma_t * sigma_t).exp();
-    let integrate = |payoff: bool| {
-        let integrand = |z| {
-            let s = rate(z);
-            weight(s)
-                * density(z)
-                * if payoff {
-                    (sign * (s - strike)).max(0.0)
-                } else {
-                    1.0
-                }
-        };
-        let kink = if strike > 0.0 {
-            ((strike / forward).ln() + 0.5 * sigma_t * sigma_t) / sigma_t
-        } else {
-            0.0
-        };
-        let split = kink.clamp(-12.0, 12.0);
-        gauss_legendre_integrate_adaptive(
-            |z| Ok(integrand(z)),
-            -12.0,
-            split,
-            16,
-            1e-13,
-            20,
-            1_000_000,
-        )
-        .unwrap()
-            + gauss_legendre_integrate_adaptive(
-                |z| Ok(integrand(z)),
-                split,
-                12.0,
-                16,
-                1e-13,
-                20,
-                1_000_000,
-            )
-            .unwrap()
-    };
-    df * integrate(true) / integrate(false)
-}
-
+// Offline Hagan (2003), eqs. 2.7–2.9. Integrated the lognormal density
+// directly, split at the strike, over ±12 standard deviations (adaptive
+// Gauss–Legendre, 1e-13). Each row holds the strike, call and put PV in
+// USD for unit accrual and notional. The 3% OIS curve is ACT/365F.
 #[test]
 fn replication_matches_independent_density_across_strikes_and_payment_lags() {
     let as_of = Date::from_calendar_date(2025, Month::January, 2).unwrap();
-    for (fixing_year, tenor, vol) in [(2026, 10, 0.2), (2030, 20, 0.8)] {
-        let fixing = Date::from_calendar_date(fixing_year, Month::January, 2).unwrap();
-        for month in [Month::April, Month::December] {
-            let payment = Date::from_calendar_date(fixing_year, month, 2).unwrap();
-            let market = single_curve_market(as_of, 0.03, vol);
-            for strike in [-0.01, 0.0, 0.00001, 0.02, 0.03, 0.04, 0.15] {
-                for kind in [OptionType::Call, OptionType::Put] {
-                    let inst = single_curve_cms(fixing, payment, strike, tenor, kind);
-                    let actual = replication_price(&inst, &market, as_of);
-                    let expected = density_price(&inst, &market, as_of, vol);
-                    assert!(
-                        (actual - expected).abs() < 2e-9,
-                        "T={fixing_year} K={strike} vol={vol} {kind:?}: {actual} vs {expected}"
-                    );
-                }
+    for (year, tenor, vol, month, rows) in [
+        (
+            2026,
+            10,
+            0.2,
+            Month::April,
+            [
+                (-0.01, 0.03891909880163957, 0.0),
+                (0.0, 0.029286164990288986, 0.0),
+                (1e-5, 0.029276532056477633, 0.0),
+                (0.02, 0.010051931526317429, 3.163415872963457e-5),
+                (0.03, 0.0025223765510767123, 0.002135012994839513),
+                (0.04, 0.0002641675888235918, 0.009509737843936987),
+                (0.15, 1.5136914975555429e-18, 0.11520784217996992),
+            ],
+        ),
+        (
+            2026,
+            10,
+            0.2,
+            Month::December,
+            [
+                (-0.01, 0.03812282596890227, 0.0),
+                (0.0, 0.028681154393006086, 0.0),
+                (1e-5, 0.028671712721430185, 0.0),
+                (0.02, 0.009829080891169245, 3.1269649955536266e-5),
+                (0.03, 0.0024580799780518953, 0.0021019403127343693),
+                (0.04, 0.00025606805908263584, 0.009341599969661298),
+                (0.15, 1.3679204544241483e-18, 0.11294391924543672),
+            ],
+        ),
+        (
+            2030,
+            20,
+            0.8,
+            Month::April,
+            [
+                (-0.01, 0.17694204250198461, 0.0),
+                (0.0, 0.16839909882776477, 0.0),
+                (1e-5, 0.16839055620476032, 3.206697255418165e-10),
+                (0.02, 0.15828819306815423, 0.00697498158882907),
+                (0.03, 0.15484408932310076, 0.01207382151799549),
+                (0.04, 0.15181679788295374, 0.017589473752068263),
+                (0.15, 0.129230507995201, 0.08897556428073358),
+            ],
+        ),
+        (
+            2030,
+            20,
+            0.8,
+            Month::December,
+            [
+                (-0.01, 0.09079382232659905, 0.0),
+                (0.0, 0.08242049909579668, 0.0),
+                (1e-5, 0.08241212610928435, 3.367184330110149e-10),
+                (0.02, 0.07298013791723786, 0.007306285283045906),
+                (0.03, 0.0699378096233462, 0.012637280219956621),
+                (0.04, 0.06732473047487296, 0.018397524302285747),
+                (0.15, 0.0493842209445407, 0.09256357031077937),
+            ],
+        ),
+    ] {
+        let fixing = Date::from_calendar_date(year, Month::January, 2).unwrap();
+        let payment = Date::from_calendar_date(year, month, 2).unwrap();
+        let market = single_curve_market(as_of, vol);
+        for (strike, call, put) in rows {
+            for (kind, expected) in [(OptionType::Call, call), (OptionType::Put, put)] {
+                let inst = single_curve_cms(fixing, payment, strike, tenor, kind);
+                let actual = replication_price(&inst, &market, as_of);
+                assert!(
+                    (actual - expected).abs() < 2e-9,
+                    "{year} {month:?} K={strike} {kind:?}: {actual} vs {expected}"
+                );
             }
         }
     }
@@ -228,11 +200,18 @@ fn replication_zero_volatility_preserves_intrinsic_for_itm_and_sub_bp_strikes() 
     let fixing = Date::from_calendar_date(2026, Month::January, 2).unwrap();
     let payment = Date::from_calendar_date(2026, Month::April, 2).unwrap();
     for vol in [0.0, 1e-8] {
-        let market = single_curve_market(as_of, 0.03, vol);
-        for strike in [-0.01, 0.0, 0.00001, 0.02, 0.03, 0.04] {
-            for kind in [OptionType::Call, OptionType::Put] {
+        let market = single_curve_market(as_of, vol);
+        // Zero-variance limit of the same density, discounted to the valuation date.
+        for (strike, call, put) in [
+            (-0.01, 0.03874975778979744, 0.0),
+            (0.0, 0.029116823978446848, 0.0),
+            (1e-5, 0.029107191044635498, 0.0),
+            (0.02, 0.009850956355745656, 0.0),
+            (0.03, 0.00021802254439506379, 0.0),
+            (0.04, 0.0, 0.009414911266955532),
+        ] {
+            for (kind, expected) in [(OptionType::Call, call), (OptionType::Put, put)] {
                 let inst = single_curve_cms(fixing, payment, strike, 10, kind);
-                let expected = density_price(&inst, &market, as_of, 0.0);
                 assert!((replication_price(&inst, &market, as_of) - expected).abs() < 1e-10);
             }
         }
@@ -240,28 +219,23 @@ fn replication_zero_volatility_preserves_intrinsic_for_itm_and_sub_bp_strikes() 
 }
 
 #[test]
-fn replication_cap_floor_parity_has_strike_independent_cms_forward() {
+fn replication_cap_floor_prices_share_one_cms_forward_across_strikes() {
     let as_of = Date::from_calendar_date(2025, Month::January, 2).unwrap();
     let fixing = Date::from_calendar_date(2030, Month::January, 2).unwrap();
     let payment = Date::from_calendar_date(2030, Month::April, 2).unwrap();
-    let market = single_curve_market(as_of, 0.03, 0.5);
-    let df = market
-        .get_discount("USD-FLAT")
-        .unwrap()
-        .df_between_dates(as_of, payment)
-        .unwrap();
-    let mut implied = Vec::new();
-    for strike in [0.00001, 0.01, 0.03, 0.06, 0.15] {
-        let cap = single_curve_cms(fixing, payment, strike, 20, OptionType::Call);
-        let floor = single_curve_cms(fixing, payment, strike, 20, OptionType::Put);
-        implied.push(
-            strike
-                + (replication_price(&cap, &market, as_of)
-                    - replication_price(&floor, &market, as_of))
-                    / df,
-        );
-    }
-    for value in &implied {
-        assert!((value - implied[0]).abs() < 1e-9);
+    let market = single_curve_market(as_of, 0.5);
+    // The same 20Y forward underlies both sides. Bound each leg separately
+    // so parity errors cannot offset and the implied rate stays within 1e-9.
+    for (strike, call, put) in [
+        (1e-5, 0.04667650489717607, 1.7178050927671328e-17),
+        (0.01, 0.03911755937637125, 0.0009754552097408096),
+        (0.03, 0.02968840402557735, 0.008632187207386564),
+        (0.06, 0.02178730739209534, 0.026359921596564032),
+        (0.15, 0.011341898606736405, 0.09280100587918352),
+    ] {
+        for (kind, expected) in [(OptionType::Call, call), (OptionType::Put, put)] {
+            let inst = single_curve_cms(fixing, payment, strike, 20, kind);
+            assert!((replication_price(&inst, &market, as_of) - expected).abs() < 2e-10);
+        }
     }
 }

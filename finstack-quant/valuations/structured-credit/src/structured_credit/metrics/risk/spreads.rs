@@ -637,23 +637,20 @@ mod zspread_quote_tests {
 
     #[test]
     fn cs01_reprices_a_single_receipt_at_model_or_quoted_settlement_value() {
-        for (mut context, target) in [
-            (context_without_quote(), 95.0),
-            (context_with_quote(90.0), 90.0),
+        // Closed-form USD change for a 1 bp continuous shock to a single
+        // one-year receipt valued at 95 model or 90 quoted, evaluated offline.
+        for (mut context, quoted, expected) in [
+            (context_without_quote(), false, -0.009_499_525_015_832_939),
+            (context_with_quote(90.0), true, -0.008_999_550_014_999_625),
         ] {
             crate::STRUCTURED_CREDIT
                 .metrics()
                 .compute(&[MetricId::Cs01, MetricId::BucketedCs01], &mut context)
                 .expect("spread risk");
-            // A single receipt at exactly one year has an exact finite shock.
-            let expected = target * ((-0.0001_f64).exp() - 1.0);
             for metric in [MetricId::Cs01, MetricId::BucketedCs01] {
                 assert!((context.computed[&metric] - expected).abs() < 1e-10);
             }
-            assert_eq!(
-                context.computed.contains_key(&MetricId::ZSpread),
-                target == 90.0
-            );
+            assert_eq!(context.computed.contains_key(&MetricId::ZSpread), quoted);
         }
     }
 
@@ -683,19 +680,15 @@ mod zspread_quote_tests {
             .compute(&[MetricId::SpreadDuration], &mut context)
             .expect("quoted spread duration");
 
-        let cs01 = context.computed[&MetricId::Cs01];
+        // One-year receipt, forward 1 bp spread shock normalized by the
+        // 90 quote. Using the 95 model PV instead would give 0.947321 years.
         let spread_duration = context.computed[&MetricId::SpreadDuration];
-        let expected = -cs01 / (90.0 * ONE_BASIS_POINT);
-        let old_model_pv_normalization = -cs01 / (95.0 * ONE_BASIS_POINT);
+        let expected = 0.999_950_001_666_625_1;
 
         assert!(
             (spread_duration - expected).abs() < 1e-12,
             "spread duration must normalize by the quoted target: \
              metric={spread_duration}, expected={expected}"
-        );
-        assert!(
-            (spread_duration - old_model_pv_normalization).abs() > 1e-3,
-            "fixture must distinguish quoted-target normalization from context.base_value"
         );
     }
 

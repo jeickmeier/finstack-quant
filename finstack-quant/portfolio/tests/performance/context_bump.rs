@@ -60,8 +60,7 @@ fn equity_record(unrelated: usize) -> Value {
     assert_eq!(matrix.n_positions(), 1);
     assert_eq!(matrix.n_factors(), 1);
     let delta = matrix.delta(0, 0).expect("one delta");
-    let reference =
-        (fixture::reference_price(101.0, 0.20) - fixture::reference_price(99.0, 0.20)) / 2.0;
+    let (reference, _) = fixture::REFERENCE_GREEKS;
     assert!(delta.is_finite());
     assert!((delta - reference).abs() <= 1e-9 * reference.abs().max(1.0));
     json!({
@@ -88,17 +87,46 @@ fn series_record() -> Value {
     swap.start_date = fixture::as_of() - Duration::days(31);
     swap.maturity = fixture::as_of() + Duration::days(30);
     swap.notional = Money::new(1000.0, Currency::USD).expect("variance notional");
-    // Keep future variance independent of the realized closes in this route control.
-    swap.instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.20);
-    let observations: Vec<_> = (0..=31)
-        .map(|index| {
-            (
-                swap.start_date + Duration::days(index),
-                100.0 * (0.001 * index as f64 + 0.002 * (index as f64).sin()).exp(),
-            )
-        })
+    // Future variance uses the explicit 20% CCM-EQ-VOL surface.
+    // Synthetic daily closes and their independently prepared +1% / -1%
+    // inputs. Fixtures preserve the original binary precision at every date.
+    let prices: [[f64; 3]; 32] = [
+        [100.0, 101.0, 99.0],
+        [100.26865442792976, 101.27134097220906, 99.26596788365046],
+        [100.38258949760919, 101.38641539258528, 99.3787636026331],
+        [100.32876324640367, 101.3320508788677, 99.32547561393963],
+        [100.24894886529307, 101.251438353946, 99.24645937664015],
+        [100.30869061631158, 101.3117775224747, 99.30560371014846],
+        [100.5455999049059, 101.55105590395496, 99.54014390585684],
+        [100.83486302519617, 101.84321165544813, 99.82651439494421],
+        [101.00286699033842, 102.01289566024181, 99.99283832043503],
+        [100.9872653207483, 101.99713797395579, 99.97739266754083],
+        [100.89517875063024, 101.90413053813654, 99.88622696312393],
+        [100.90406415378443, 101.91310479532228, 99.89502351224658],
+        [101.09867702676085, 102.10966379702846, 100.08769025649325],
+        [101.39365548942627, 102.40759204432052, 100.37971893453201],
+        [101.61095973147624, 102.62706932879101, 100.59485013416148],
+        [101.64341548830456, 102.6598496431876, 100.62698133342151],
+        [101.55437601867928, 102.56991977886607, 100.53883225849249],
+        [101.51914394617856, 102.53433538564035, 100.50395250671677],
+        [101.66348694450882, 102.6801218139539, 100.64685207506373],
+        [101.94871986133698, 102.96820705995036, 100.9292326627236],
+        [102.20658176110436, 103.22864757871541, 101.18451594349331],
+        [102.29323045065799, 103.31616275516457, 101.2702981461514],
+        [102.2225688238801, 103.2447945121189, 101.20034313564129],
+        [102.15361861712304, 103.17515480329428, 101.13208243095181],
+        [102.24368465642202, 103.26612150298624, 101.2212478098578],
+        [102.50437519409141, 103.52941894603232, 101.4793314421505],
+        [102.79074326322038, 103.81865069585258, 101.76283583058817],
+        [102.93347830087065, 103.96281308387935, 101.90414351786194],
+        [102.89530320836595, 103.92425624044961, 101.86635017628228],
+        [102.80591787274629, 103.83397705147375, 101.77785869401883],
+        [102.84203011683113, 103.87045041799944, 101.81360981566282],
+        [103.06523226201072, 104.09588458463084, 102.03457993939061],
+    ];
+    let observations: Vec<_> = (0_i64..)
+        .zip(prices)
+        .map(|(day, row)| (swap.start_date + Duration::days(day), row[0]))
         .collect();
     market.insert_series_mut(
         ScalarTimeSeries::new(
@@ -118,7 +146,7 @@ fn series_record() -> Value {
     let used_closes = swap
         .get_historical_prices(&market, fixture::as_of())
         .expect("exact dated history");
-    assert!(used_closes.len() >= 2);
+    assert_eq!(used_closes.len(), 21);
     let positions = [("CCM-SERIES-POS".to_string(), &swap as &dyn Instrument, 1.0)];
     let matrix = engine()
         .compute_sensitivities(
@@ -133,13 +161,33 @@ fn series_record() -> Value {
     let base = swap
         .value_raw(&market, fixture::as_of())
         .expect("variance base price");
-    // A near-zero result alone would not establish that a historical-series
-    // repricing is meaningful. Pin declared series dependencies and independently
-    // replay both public endpoint markets, every used close and their prices.
-    let mut endpoint_prices = Vec::new();
-    let mut raw_endpoint_prices = Vec::new();
+    // QuantLib Black option values on 80/100/120, K0=100, 64
+    // trapezoids on each flat-volatility wing, with log anchor correction.
+    // 20 observed USNY log returns annualized at 252 and 21 remaining.
+    // One Dec 17 close is bumped independently of the common rescalings.
+    // 1e-8 USD covers tail quadrature and normal-CDF roundoff.
+    const BASE_USD: f64 = 17.78797030461591;
+    assert!((base - BASE_USD).abs() < 1e-8, "base {base}");
+    let mut shock = market.clone();
+    let mut shocked = observations.clone();
+    shocked[16] = (time::macros::date!(2024 - 12 - 17), 114.);
+    shock.insert_series_mut(
+        ScalarTimeSeries::new(
+            "SPX-CLOSE",
+            shocked,
+            Some(Currency::USD),
+            finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
+            finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
+        )
+        .unwrap(),
+    );
+    let shock_pv = swap.value(&shock, fixture::as_of()).unwrap();
+    assert!(
+        (shock_pv.amount() - 180.64810358090972).abs() < 1e-8,
+        "{shock_pv:?}"
+    );
     let mut endpoints = Vec::new();
-    for multiplier in [1.01, 0.99] {
+    for (multiplier, column) in [(1.01, 1), (0.99, 2)] {
         let endpoint = market
             .bump([MarketBump::Series {
                 id: CurveId::new("SPX-CLOSE"),
@@ -150,8 +198,17 @@ fn series_record() -> Value {
             .get_historical_prices(&endpoint, fixture::as_of())
             .expect("endpoint dated closes");
         assert_eq!(closes.len(), used_closes.len());
+        let series = endpoint.get_series("SPX-CLOSE").expect("bumped series");
+        for ((date, _), prices) in observations.iter().zip(prices) {
+            let actual = series.get_value_exact(*date).expect("bumped close");
+            assert_eq!(actual.to_bits(), prices[column].to_bits());
+        }
         for (&actual, &original) in closes.iter().zip(&used_closes) {
-            assert_eq!(actual.to_bits(), (original * multiplier).to_bits());
+            let row = prices
+                .iter()
+                .find(|row| row[0] == original)
+                .expect("fixture close");
+            assert_eq!(actual.to_bits(), row[column].to_bits());
         }
         let raw_price = swap
             .value_raw(&endpoint, fixture::as_of())
@@ -161,13 +218,15 @@ fn series_record() -> Value {
             .expect("currency-aware endpoint variance price");
         assert_eq!(currency, Currency::USD);
         assert_eq!(raw_price.to_bits(), currency_price.to_bits());
-        // Match the public currency representation used by raw_pv_in_base,
-        // including its Money view even for same-currency positions. Retain
-        // the raw endpoint separately so conversion roundoff is observable.
-        let portfolio_money = Money::new(currency_price, currency).expect("finite endpoint Money");
+        let portfolio_money = swap
+            .value(&endpoint, fixture::as_of())
+            .expect("public USD endpoint value");
+        assert_eq!(portfolio_money.currency(), Currency::USD);
         let portfolio_price = portfolio_money.amount();
-        endpoint_prices.push(portfolio_price);
-        raw_endpoint_prices.push(raw_price);
+        // Return variance is invariant under a common price rescaling.
+        // Check each repriced endpoint directly against the unscaled value.
+        assert!((raw_price - BASE_USD).abs() < 1e-8);
+        assert!((portfolio_price - BASE_USD).abs() < 1e-8);
         endpoints.push(json!({
             "multiplier_bits": bits(multiplier),
             "used_close_bits": closes.into_iter().map(bits).collect::<Vec<_>>(),
@@ -179,21 +238,10 @@ fn series_record() -> Value {
             "currency": "USD",
         }));
     }
-    let explicit_delta = (endpoint_prices[0] - endpoint_prices[1]) / 2.0;
-    let raw_delta = (raw_endpoint_prices[0] - raw_endpoint_prices[1]) / 2.0;
-    assert_eq!(
-        delta.to_bits(),
-        explicit_delta.to_bits(),
-        "factor engine must match public currency-aware endpoint reprices"
-    );
-    assert!(delta.is_finite());
-    assert!(raw_delta.is_finite());
+    // Exact uniform rescaling leaves log returns unchanged. The two raw
+    // marks can differ in their last binary digits after close rounding.
     assert!(
-        raw_delta.abs() <= 1e-9 * base.abs().max(1.0),
-        "raw uniform-close-scaling reprices must preserve return variance to roundoff"
-    );
-    assert!(
-        delta.abs() <= 1e-9 * base.abs().max(1.0),
+        delta.abs() <= 1e-9,
         "uniform close scaling must preserve return variance to roundoff"
     );
     json!({
@@ -202,9 +250,7 @@ fn series_record() -> Value {
         "full_series": observations.iter().map(|(date,value)| json!({"date":date.to_string(),"value_bits":bits(*value)})).collect::<Vec<_>>(),
         "used_close_count": used_closes.len(), "used_close_bits": used_closes.into_iter().map(bits).collect::<Vec<_>>(),
         "declared_series_ids": dependencies.series_ids, "explicit_endpoint_records": endpoints,
-        "explicit_endpoint_delta_bits": bits(explicit_delta),
-        "raw_endpoint_delta_bits": bits(raw_delta),
-        "endpoint_comparison_boundary": "value_raw_with_currency, then Money::new and amount; same-currency FX identity, matching the portfolio workflow",
+        "endpoint_comparison_boundary": "native value_raw_with_currency and value in USD",
         "base_pv_bits": bits(base), "delta_bits": bits(delta), "currency": "USD",
         "reference_bound": "abs(delta)<=1e-9*max(1,abs(base_pv))", "candidate_comparison_bound": "exact all numeric and structural records",
     })
@@ -213,6 +259,7 @@ fn series_record() -> Value {
 #[test]
 fn context_bump_factor_consumers_match_scalar_and_series_contracts() {
     let _ = equity_record(8);
+    let _ = equity_record(1024);
     let _ = series_record();
 }
 

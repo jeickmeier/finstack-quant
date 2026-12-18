@@ -1,5 +1,31 @@
 use super::*;
 
+// The fixed vectors are analytical trend projections and independently
+// tabulated centered moving averages. The absolute tolerance permits
+// floating-point accumulation over twenty horizons at levels below 400.
+fn check_values(actual: &[f64], expected: &[f64]) {
+    assert_eq!(actual.len(), expected.len());
+    for (v, e) in actual.iter().zip(expected) {
+        assert!((v - e).abs() < 1e-12, "{v} vs {e}");
+    }
+}
+
+fn check_levels(
+    actual: &indexmap::IndexMap<PeriodId, f64>,
+    periods: &[PeriodId],
+    expected: &[f64],
+) {
+    assert_eq!(actual.len(), expected.len());
+    assert_eq!(periods.len(), expected.len());
+    for (id, e) in periods.iter().zip(expected) {
+        assert!(
+            (actual[id] - e).abs() < 1e-12,
+            "{id}, {} vs {e}",
+            actual[id]
+        );
+    }
+}
+
 fn trend(historical: Vec<f64>, method: ForecastTrendMethod) -> TimeSeriesParams {
     TimeSeriesParams {
         historical,
@@ -39,12 +65,7 @@ fn test_timeseries_forecast() {
     let result =
         timeseries_forecast(&periods, &params).expect("timeseries_forecast should succeed");
 
-    // Should continue linear trend
-    assert!(result[&PeriodId::quarter(2025, 1).expect("valid period fixture")] > 130.0);
-    assert!(
-        result[&PeriodId::quarter(2025, 2).expect("valid period fixture")]
-            > result[&PeriodId::quarter(2025, 1).expect("valid period fixture")]
-    );
+    check_levels(&result, &periods, &[140., 150.]);
 }
 
 #[test]
@@ -69,12 +90,17 @@ fn test_seasonal_forecast_with_historical() {
 
     let result = seasonal_forecast(&periods, &params).expect("seasonal_forecast should succeed");
 
-    assert!(result.len() == 4);
-
-    let q1 = result[&PeriodId::quarter(2025, 1).expect("valid period fixture")];
-    let q2 = result[&PeriodId::quarter(2025, 2).expect("valid period fixture")];
-    assert!(q1 > 0.0, "Q1 should be positive");
-    assert!(q2 > 0.0, "Q2 should be positive");
+    // Last centered trend 103.125, four normalized phase ratios, 2% growth.
+    check_levels(
+        &result,
+        &periods,
+        &[
+            111.23291155919698,
+            101.07653676026783,
+            123.82635328566941,
+            96.99910119332225,
+        ],
+    );
 }
 
 #[test]
@@ -91,17 +117,30 @@ fn test_linear_trend() {
 /// (about 1e16) would lose it.
 #[test]
 fn linear_fit_keeps_a_small_trend_at_a_large_level() {
-    let data: Vec<f64> = (1..=8).map(|t| 1e15 + 3.0 * f64::from(t)).collect();
+    let data = [
+        1_000_000_000_000_003.,
+        1_000_000_000_000_006.,
+        1_000_000_000_000_009.,
+        1_000_000_000_000_012.,
+        1_000_000_000_000_015.,
+        1_000_000_000_000_018.,
+        1_000_000_000_000_021.,
+        1_000_000_000_000_024.,
+    ];
     let fit = LinearFit::of(&data).unwrap();
-    for step in 1..=4_usize {
-        let expected = 1e15 + 3.0 * (8 + step) as f64;
+    for (step, expected) in [
+        (1, 1_000_000_000_000_027.),
+        (2, 1_000_000_000_000_030.),
+        (3, 1_000_000_000_000_033.),
+        (4, 1_000_000_000_000_036.),
+    ] {
         assert!((fit.at_step(step) - expected).abs() <= 0.5, "{step}");
     }
     // Finite observations near the top of the range do not overflow the
     // normal sums: the mean of [1.5e308, 1.7e308] is 1.6e308.
     let extreme = LinearFit::of(&[1.5e308, 1.7e308, 1.5e308, 1.7e308]).unwrap();
-    assert!(extreme.at_step(1).is_finite());
-    assert!((scaled_mean(&[1.5e308, 1.7e308]).unwrap() / 1.6e308 - 1.0).abs() < 1e-12);
+    assert!((extreme.at_step(1) - 1.7e308).abs() < 1e296);
+    assert!((scaled_mean(&[1.5e308, 1.7e308]).unwrap() - 1.6e308).abs() < 1.6e296);
 }
 
 /// An independent fit with noisy data: the closed-form slope and
@@ -120,8 +159,8 @@ fn test_exponential_smoothing() {
     let (level, trend) = double_exponential_smoothing(&data, 0.5, 0.5, 1.0);
 
     // Should detect upward trend
-    assert!(level > 120.0);
-    assert!(trend > 0.0);
+    assert_eq!(level, 130.0);
+    assert_eq!(trend, 10.0);
 }
 
 fn holt_params(phi: Option<f64>) -> TimeSeriesParams {
@@ -148,6 +187,8 @@ fn damped_holt_with_phi_one_matches_classic_holt() {
     ];
     let undamped = timeseries_forecast(&periods, &holt_params(None)).expect("classic Holt");
     let phi_one = timeseries_forecast(&periods, &holt_params(Some(1.0))).expect("phi = 1.0 Holt");
+    check_levels(&undamped, &periods, &[140., 150., 160.]);
+    check_levels(&phi_one, &periods, &[140., 150., 160.]);
     for pid in &periods {
         assert!(
             (undamped[pid] - phi_one[pid]).abs() < 1e-12,
@@ -168,25 +209,46 @@ fn damped_holt_levels_off_at_asymptote() {
     let damped = timeseries_forecast(&periods, &holt_params(Some(phi))).expect("damped Holt");
     let undamped = timeseries_forecast(&periods, &holt_params(None)).expect("classic Holt");
 
-    // Recompute the asymptote from the damped smoothing state.
-    let (level, trend) = double_exponential_smoothing(&[100.0, 110.0, 120.0, 130.0], 0.3, 0.1, phi);
-    let asymptote = level + trend * phi / (1.0 - phi);
-
-    let last = periods[periods.len() - 1];
-    assert!(
-        damped[&last] < undamped[&last],
-        "damping must pull long-horizon forecasts below the linear extrapolation"
+    // Rational Holt worksheet. Initial level 100 and trend 10, alpha 3/10,
+    // beta 1/10 and damping 4/5 give limiting level 146.35928384.
+    let (level, trend) = double_exponential_smoothing(&[100., 110., 120., 130.], 0.3, 0.1, phi);
+    assert!((level - 124.2675936).abs() < 1e-12);
+    assert!((trend - 5.52292256).abs() < 1e-12);
+    check_levels(
+        &damped,
+        &periods,
+        &[
+            128.685931648,
+            132.2206020864,
+            135.04833843712,
+            137.310527517696,
+            139.1202787821568,
+            140.56807979372545,
+            141.72632060298037,
+            142.65291325038427,
+            143.39418736830743,
+            143.98720666264595,
+            144.46162209811675,
+            144.8411544464934,
+            145.14478032519472,
+            145.38768102815578,
+            145.5820015905246,
+            145.7374580404197,
+            145.86182320033575,
+            145.9613153282686,
+            146.0409090306149,
+            146.1045839924919,
+        ],
     );
-    assert!(
-        damped[&last] <= asymptote + 1e-9,
-        "damped forecast {:.6} must stay below its asymptote {asymptote:.6}",
-        damped[&last]
+    check_levels(
+        &undamped,
+        &periods,
+        &[
+            140., 150., 160., 170., 180., 190., 200., 210., 220., 230., 240., 250., 260., 270.,
+            280., 290., 300., 310., 320., 330.,
+        ],
     );
-    // The 20-step forecast should be close to (but not beyond) the asymptote.
-    assert!(
-        (asymptote - damped[&last]) / asymptote.abs() < 0.05,
-        "20-step damped forecast should approach the asymptote"
-    );
+    assert!(damped[&periods[19]] < undamped[&periods[19]]);
 }
 
 #[test]
@@ -229,18 +291,14 @@ fn test_seasonal_decomposition() {
     );
     assert_eq!(seasonal.len(), 4, "Seasonal should have 4 components");
 
-    let seasonal_sum: f64 = seasonal.iter().sum();
-    assert!(
-        seasonal_sum.abs() < 1.0,
-        "Seasonal components should sum to near zero"
+    check_values(
+        &trend,
+        &[
+            94.375, 95.625, 96.875, 98.125, 99.375, 100.625, 101.875, 103.125, 104.375, 105.625,
+            106.875, 108.125,
+        ],
     );
-
-    let seasonal_max = seasonal.iter().fold(f64::NEG_INFINITY, |a, &b| a.max(b));
-    let seasonal_min = seasonal.iter().fold(f64::INFINITY, |a, &b| a.min(b));
-    assert!(
-        seasonal_max > seasonal_min,
-        "Seasonal should have variation"
-    );
+    check_values(&seasonal, &[5.625, -5.625, 13.125, -13.125]);
 }
 
 #[test]
@@ -348,14 +406,16 @@ fn test_multiplicative_seasonal_forecast_preserves_relative_factors() {
 
     let result = seasonal_forecast(&periods, &params).expect("seasonal_forecast should succeed");
 
-    let q1 = result[&PeriodId::quarter(2025, 1).expect("valid period fixture")];
-    let q2 = result[&PeriodId::quarter(2025, 2).expect("valid period fixture")];
-    let q3 = result[&PeriodId::quarter(2025, 3).expect("valid period fixture")];
-    let q4 = result[&PeriodId::quarter(2025, 4).expect("valid period fixture")];
-
-    assert!((q2 / q1 - 0.8).abs() < 0.05, "q2/q1={}", q2 / q1);
-    assert!((q3 / q1 - 1.2).abs() < 0.05, "q3/q1={}", q3 / q1);
-    assert!((q4 / q1 - 0.9).abs() < 0.05, "q4/q1={}", q4 / q1);
+    check_levels(
+        &result,
+        &periods,
+        &[
+            105.61951303939628,
+            84.4764979479419,
+            125.06778820152734,
+            93.83620081113449,
+        ],
+    );
 }
 
 #[test]
@@ -390,49 +450,38 @@ fn quarters(count: u8) -> Vec<PeriodId> {
 /// the final trend (16 at t = 8) plus the effect of each phase.
 #[test]
 fn two_exact_even_cycles_recover_trend_and_effects() {
-    let pattern = [3.0, -1.0, -4.0, 2.0];
-    let data: Vec<f64> = (0..8)
-        .map(|i| 2.0 * (i + 1) as f64 + pattern[i % 4])
-        .collect();
+    let data = vec![5., 3., 2., 10., 13., 11., 10., 18.];
     let trend = centered_trend(&data, 4).expect("trend");
-    for (i, value) in trend.iter().enumerate() {
-        assert!((value - 2.0 * (i + 1) as f64).abs() < 1e-12, "{i}: {value}");
-    }
-    let effects = additive_effects(&data, 4, &trend).expect("effects");
-    for (effect, expected) in effects.iter().zip(pattern) {
-        assert!((effect - expected).abs() < 1e-12);
-    }
+    check_values(&trend, &[2., 4., 6., 8., 10., 12., 14., 16.]);
+    check_values(
+        &additive_effects(&data, 4, &trend).expect("effects"),
+        &[3., -1., -4., 2.],
+    );
     let periods = quarters(4);
     let forecast = seasonal_forecast(&periods, &seasonal(data, 4, SeasonalMode::Additive)).unwrap();
-    for (period, expected) in periods.iter().zip(pattern) {
-        assert!((forecast[period] - (16.0 + expected)).abs() < 1e-12);
-    }
+    check_levels(&forecast, &periods, &[19., 15., 12., 18.]);
 }
 
 /// An odd season length weights its `m` observations equally:
 /// `3 t + s` with `s = [-1, 0, 1]` over two cycles has trend `3 t`.
 #[test]
 fn two_exact_odd_cycles_recover_trend_and_effects() {
-    let pattern = [-1.0, 0.0, 1.0];
-    let data: Vec<f64> = (0..6)
-        .map(|i| 3.0 * (i + 1) as f64 + pattern[i % 3])
-        .collect();
+    let data = vec![2., 6., 10., 11., 15., 19.];
     let trend = centered_trend(&data, 3).expect("trend");
-    for (i, value) in trend.iter().enumerate() {
-        assert!((value - 3.0 * (i + 1) as f64).abs() < 1e-12, "{i}: {value}");
-    }
+    check_values(&trend, &[3., 6., 9., 12., 15., 18.]);
+    check_values(
+        &additive_effects(&data, 3, &trend).expect("effects"),
+        &[-1., 0., 1.],
+    );
     let periods = quarters(4);
     let forecast = seasonal_forecast(&periods, &seasonal(data, 3, SeasonalMode::Additive)).unwrap();
-    // Phase continues from the history: steps 1..4 are phases 0, 1, 2, 0.
-    for (period, expected) in periods.iter().zip([17.0, 18.0, 19.0, 17.0]) {
-        assert!((forecast[period] - expected).abs() < 1e-12);
-    }
+    check_levels(&forecast, &periods, &[17., 18., 19., 17.]);
 }
 
 /// A tiny edge slope is kept as computed, not snapped to zero.
 #[test]
 fn edge_slopes_are_not_snapped_to_zero() {
-    let data: Vec<f64> = (0..8).map(|i| 1e-12 * (i + 1) as f64).collect();
+    let data = [1e-12, 2e-12, 3e-12, 4e-12, 5e-12, 6e-12, 7e-12, 8e-12];
     let trend = centered_trend(&data, 4).expect("trend");
     assert!(trend[7] > trend[6] && trend[0] < trend[1], "{trend:?}");
     assert!((trend[7] - 8e-12).abs() < 1e-24);
@@ -446,9 +495,7 @@ fn multiplicative_mode_accepts_a_zero_observation() {
     let data = vec![0.0, 20.0, 30.0, 50.0, 0.0, 20.0, 30.0, 50.0];
     let trend = centered_trend(&data, 4).expect("trend");
     let factors = multiplicative_factors(&data, 4, &trend).expect("factors");
-    for (factor, expected) in factors.iter().zip([0.0, 0.8, 1.2, 2.0]) {
-        assert!((factor - expected).abs() < 1e-12);
-    }
+    check_values(&factors, &[0., 0.8, 1.2, 2.]);
     let periods = quarters(4);
     let grown = SeasonalParams {
         growth: Some(0.1),
@@ -456,10 +503,7 @@ fn multiplicative_mode_accepts_a_zero_observation() {
     };
     let forecast = seasonal_forecast(&periods, &grown).unwrap();
     // The trend of 25 grows 10% per slot before the factor applies.
-    for (h, (period, factor)) in periods.iter().zip([0.0, 0.8, 1.2, 2.0]).enumerate() {
-        let expected = 25.0 * 1.1_f64.powi(h as i32 + 1) * factor;
-        assert!((forecast[period] - expected).abs() < 1e-9);
-    }
+    check_levels(&forecast, &periods, &[0., 24.2, 39.93, 73.205]);
 }
 
 /// A negative trend with observations of that sign is a valid

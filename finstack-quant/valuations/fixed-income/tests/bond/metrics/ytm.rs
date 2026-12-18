@@ -139,12 +139,8 @@ fn test_ytm_floating_bond_is_finite_from_price() {
     )
     .unwrap();
 
-    // Use the model PV to infer a clean price quote (assuming valuation on a
-    // coupon date so that accrued is approximately zero).
-    let pv = bond.value(&market, as_of).unwrap().amount();
-    let clean_px = pv / notional.amount() * 100.0;
     bond.instrument_pricing_overrides =
-        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(clean_px);
+        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(100.0);
 
     let result = bond
         .price_with_metrics(
@@ -156,10 +152,9 @@ fn test_ytm_floating_bond_is_finite_from_price() {
         .unwrap();
     let ytm = *result.measures.get("ytm").unwrap();
 
-    assert!(
-        ytm.is_finite(),
-        "FRN YTM should be finite when solved from full cashflows and price"
-    );
+    // Quarterly ACT/360 IRR of eight projected payments. The T+1
+    // dirty quote includes one day of 4.5% interest.
+    assert!((ytm - 0.04739635037471901).abs() < 1e-10, "{ytm}");
 }
 
 /// YTM should also be well-defined for simple amortizing structures, where it
@@ -227,11 +222,8 @@ fn test_ytm_amortizing_bond_is_finite_from_price() {
         .build()
         .expect("amortizing bond construction should succeed in test");
 
-    // Infer a clean price from the model PV at as_of.
-    let pv = bond.value(&market, as_of).unwrap().amount();
-    let clean_px = pv / notional.amount() * 100.0;
     bond.instrument_pricing_overrides =
-        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(clean_px);
+        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(100.0);
 
     let result = bond
         .price_with_metrics(
@@ -243,8 +235,7 @@ fn test_ytm_amortizing_bond_is_finite_from_price() {
         .unwrap();
     let ytm = *result.measures.get("ytm").unwrap();
 
-    assert!(
-        ytm.is_finite(),
-        "Amortizing bond YTM should be finite when solved from full cashflows and price"
-    );
+    // The principal step is on a coupon date. Four full 30/360
+    // periods at a clean quote of par give the contractual 5% yield.
+    assert!((ytm - 0.05).abs() < 1e-10, "{ytm}");
 }

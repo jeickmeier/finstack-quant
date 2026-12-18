@@ -73,7 +73,15 @@ mod tests {
                 .insert(
                     DiscountCurve::builder(id)
                         .base_date(as_of)
-                        .knots([(0.0, 1.0), (1.0, (-rate).exp())])
+                        .knots([
+                            (0.0, 1.0),
+                            (
+                                1.0,
+                                finstack_quant_core::math::Compounding::Continuous
+                                    .df_from_rate(rate, 1.0)
+                                    .expect("continuous zero rate"),
+                            ),
+                        ])
                         .day_count(finstack_quant_core::dates::DayCount::Act365F)
                         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
                         .extrapolation(

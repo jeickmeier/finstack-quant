@@ -146,10 +146,11 @@ class TestBuilderSpecs:
         assert timing.cumulative_default_fraction(0) == 0.0
         assert DefaultModelSpec.constant_cdr(0.02).cumulative_default_fraction(12) is None
         # Timing curve: 50% of a 10% lifetime default in year 1, spread monthly.
-        assert timing.mdr_with_survival(6, 1.0) == pytest.approx(0.05 / 12, abs=1e-15)
-        assert timing.mdr_with_survival(6, 0.5) == pytest.approx(2 * timing.mdr_with_survival(6, 1.0), abs=1e-15)
+        assert timing.mdr_with_survival(6, 1.0) == pytest.approx(0.004166666666666667, abs=1e-15)
+        assert timing.mdr_with_survival(6, 0.5) == pytest.approx(0.008333333333333333, abs=1e-15)
         constant = DefaultModelSpec.constant_cdr(0.02)
-        assert constant.mdr_with_survival(6, 0.5) == constant.mdr(6)
+        assert constant.mdr_with_survival(6, 0.5) == pytest.approx(0.0016821425527395345, abs=1e-15)
+        assert constant.mdr(6) == pytest.approx(0.0016821425527395345, abs=1e-15)
         with pytest.raises(ValueError, match="surviving_balance_fraction"):
             timing.mdr_with_survival(6, -1.0)
 
@@ -600,7 +601,7 @@ class TestBuilderSpecs:
         curve = ForwardCurve(
             id="USD-SOFR-3M",
             base_date=dt.date(2025, 1, 1),
-            knots=[(0.05, math.exp(-0.00005)), (0.06, math.exp(-0.001555)), (1.0, math.exp(-0.283555))],
+            knots=[(0.05, 0.9999500012499791), (0.06, 0.998446208386072), (1.0, 0.7531017004074549)],
             interp="log_linear",
             extrapolation="extend",
             day_count="act_360",
@@ -801,10 +802,10 @@ class TestCashFlowBuilder:
 
         # Four Act/360 coupons: 90/91/92/92 day accrual periods.
         expected_coupons = [
-            (dt.date(2025, 4, 15), 1_000_000.0 * 0.05 * 90 / 360),
-            (dt.date(2025, 7, 15), 1_000_000.0 * 0.05 * 91 / 360),
-            (dt.date(2025, 10, 15), 1_000_000.0 * 0.05 * 92 / 360),
-            (dt.date(2026, 1, 15), 1_000_000.0 * 0.05 * 92 / 360),
+            (dt.date(2025, 4, 15), 12_500.0),
+            (dt.date(2025, 7, 15), 12_638.888888888889),
+            (dt.date(2025, 10, 15), 12_777.777777777777),
+            (dt.date(2026, 1, 15), 12_777.777777777777),
         ]
         coupon_flows = [f for f in flows if f.kind == CFKind.FIXED]
         assert len(coupon_flows) == 4
@@ -897,7 +898,10 @@ class TestCashFlowBuilder:
         )
         floats = [f for f in schedule.get_flows() if f.kind == CFKind.FLOATING]
         assert len(floats) == 4
-        assert all(f.amount.amount > 0.0 for f in floats)
+        # USNY T+2 resets, flat continuous 4% to simple ACT/360, sub-cent tolerance.
+        assert [f.amount.amount for f in floats] == pytest.approx(
+            [10050.167084168059, 10162.401115619245, 10274.6476182112, 10274.6476182112], abs=1e-8
+        )
 
     def test_fixed_to_float_builds(self) -> None:
         from decimal import Decimal
@@ -975,10 +979,10 @@ class TestCashFlowBuilder:
         # With a zero forward curve, each coupon equals 1M × spread × days/360.
         # The base 200 bp applies before the 2025-07-15 step, 250 bp from it.
         expected = [
-            1_000_000.0 * 0.0200 * 90 / 360,
-            1_000_000.0 * 0.0200 * 91 / 360,
-            1_000_000.0 * 0.0250 * 92 / 360,
-            1_000_000.0 * 0.0250 * 92 / 360,
+            5_000.0,
+            5_055.555555555556,
+            6_388.888888888889,
+            6_388.888888888889,
         ]
         assert [f.amount.amount for f in floats] == pytest.approx(expected, rel=1e-12)
 
@@ -1083,7 +1087,11 @@ class TestCashFlowSchedule:
         assert len(df) == 6
         assert set(df["kind"]) == {"fixed", "notional"}
         assert set(df["currency"]) == {"USD"}
-        assert df["amount"].sum() == pytest.approx(sum(f.amount.amount for f in schedule.get_flows()), abs=1e-9)
+        # Funding, quarterly 5% ACT/360 coupons, redemption. Allow sub-cent conversion noise.
+        amounts = [-1_000_000.0, 12500.0, 12638.888888888889, 12777.777777777777, 12777.777777777777, 1_000_000.0]
+        assert df["amount"].tolist() == pytest.approx(amounts, abs=1e-9)
+        assert pl_df["amount"].to_list() == pytest.approx(amounts, abs=1e-9)
+        assert [f.amount.amount for f in schedule.get_flows()] == pytest.approx(amounts, abs=1e-9)
         assert isinstance(df, pd.DataFrame)
 
     def test_dataframe_outstanding_uses_economic_dates_and_initial_notional(self) -> None:
@@ -1117,8 +1125,22 @@ class TestCashFlowSchedule:
         b = self._bond()
         merged = merge_cashflow_schedules([a, b], Notional.par(2_000_000.0, "USD"), DayCount.ACT_360)
         assert len(merged.get_flows()) == 12
-        total = sum(f.amount.amount for f in merged.get_flows())
-        assert total == pytest.approx(2 * sum(f.amount.amount for f in a.get_flows()), abs=1e-9)
+        # Two distinct funding, coupon and principal rows at their contractual dates.
+        expected = [
+            -1_000_000.0,
+            -1_000_000.0,
+            12500.0,
+            12500.0,
+            12638.888888888889,
+            12638.888888888889,
+            12777.777777777777,
+            12777.777777777777,
+            12777.777777777777,
+            12777.777777777777,
+            1_000_000.0,
+            1_000_000.0,
+        ]
+        assert [f.amount.amount for f in merged.get_flows()] == pytest.approx(expected, abs=1e-9)
 
 
 class TestAccrual:
@@ -1232,7 +1254,8 @@ class TestAccrual:
 
         # Both forms produce equivalent results
         as_of = dt.date(2025, 4, 15)
-        assert index_kw.accrued_at(as_of).amount == pytest.approx(index_pos.accrued_at(as_of).amount)
+        assert index_kw.accrued_at(as_of).amount == pytest.approx(12_500.0, abs=1e-9)
+        assert index_pos.accrued_at(as_of).amount == pytest.approx(12_500.0, abs=1e-9)
 
     def test_ex_coupon_rule(self) -> None:
         from finstack_quant.cashflows.accrual import ExCouponRule
@@ -1455,9 +1478,9 @@ class TestTypedTwinsAndWire:
         assert isinstance(frame, pd.DataFrame)
         for tbl in (frame, original.to_polars(), original.to_arrow()):
             rebuilt = CashFlowSchedule.from_flows(tbl, original.get_notional(), original.get_day_count())
-            assert [f.amount.amount for f in rebuilt.get_flows()] == pytest.approx([
-                f.amount.amount for f in original.get_flows()
-            ])
+            assert [f.amount.amount for f in rebuilt.get_flows()] == pytest.approx(
+                [-1_000_000.0, 25_000.0, 25_000.0, 1_000_000.0], abs=1e-9
+            )
         with pytest.raises(ValueError, match="missing required column"):
             CashFlowSchedule.from_flows(frame.drop(columns=["kind"]), Notional.par(1.0, "USD"), DayCount.ACT_360)
 
@@ -1510,13 +1533,15 @@ class TestTypedTwinsAndWire:
     def test_calendar_year_ladder_dataframe(self) -> None:
         pytest.importorskip("pandas")
         schedule = self._schedule()
-        pvs = [f.amount.amount for f in schedule.get_flows()]
+        # Explicit PV inputs for issue, July and January coupons, and maturity.
+        pvs = [-1_000_000.0, 24_500.0, 24_000.0, 960_000.0]
         ladder_tbl = schedule.calendar_year_ladder(pvs)
         ladder = ladder_tbl.to_pandas()
         assert ladder_tbl.column_names() == ["year", "non_principal", "principal", "pv"]
         assert list(ladder.columns) == ["year", "non_principal", "principal", "pv"]
-        assert ladder["pv"].sum() == pytest.approx(sum(pvs))
-        assert ladder_tbl.to_polars()["pv"].sum() == pytest.approx(sum(pvs))
+        assert ladder["year"].tolist() == [2025, 2026]
+        assert ladder["pv"].tolist() == [-975_500.0, 984_000.0]
+        assert ladder_tbl.to_polars()["pv"].to_list() == [-975_500.0, 984_000.0]
         with pytest.raises(ValueError, match="equal lengths"):
             schedule.calendar_year_ladder(pvs[:-1])
 
@@ -1785,11 +1810,15 @@ def test_build_as_of_uses_fixings_after_curve_anchor() -> None:
     assert coupon.amount.amount == pytest.approx(15_000.0, abs=1e-8)
 
 
-@pytest.mark.parametrize("rate", [0.0, 0.02, 0.06, 0.5, 1.0])
-def test_credit_rate_conversions_roundtrip(rate: float) -> None:
+# 65-digit Decimal survival roots, compared in original decimal-rate units.
+@pytest.mark.parametrize(
+    ("rate", "monthly"),
+    [(0.0, 0.0), (0.02, 0.0016821425527395345), (0.06, 0.005143012831822946), (0.5, 0.05612568731830651), (1.0, 1.0)],
+)
+def test_credit_rate_conversions(rate: float, monthly: float) -> None:
     from finstack_quant.cashflows.builder import annual_to_monthly, monthly_to_annual
 
-    monthly = annual_to_monthly(annual=rate)
+    assert annual_to_monthly(annual=rate) == pytest.approx(monthly, abs=1e-15)
     assert monthly_to_annual(monthly=monthly) == pytest.approx(rate, abs=1e-14)
 
 
@@ -1798,10 +1827,13 @@ def test_credit_rate_conversion_boundaries_and_errors() -> None:
 
     from finstack_quant.cashflows.builder import annual_to_monthly, monthly_to_annual
 
-    for annual in (5e-11, 1e-15, 1e-20):
-        monthly = annual_to_monthly(annual)
-        assert monthly > 0.0
-        assert monthly_to_annual(monthly) / annual == pytest.approx(1.0, abs=1e-15)
+    for annual, monthly in [
+        (5e-11, 4.166666666762153e-12),
+        (1e-15, 8.333333333333338e-17),
+        (1e-20, 8.333333333333333e-22),
+    ]:
+        assert annual_to_monthly(annual) == pytest.approx(monthly, rel=1e-15, abs=0.0)
+        assert monthly_to_annual(monthly) == pytest.approx(annual, rel=1e-15, abs=0.0)
     with pytest.raises(RuntimeError):
         annual_to_monthly(math.ulp(0.0))
     for convert, name in [(annual_to_monthly, "annual"), (monthly_to_annual, "monthly")]:

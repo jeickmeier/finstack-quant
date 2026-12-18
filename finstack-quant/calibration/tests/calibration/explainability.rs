@@ -27,8 +27,8 @@ fn base_discount_curve(base_date: finstack_quant_core::dates::Date) -> DiscountC
         .base_date(base_date)
         .knots(vec![
             (0.0, 1.0),
-            (0.25, 0.9888),
-            (0.5, 0.9775),
+            (0.2465753424657534, 0.9888),
+            (0.4958904109589041, 0.9775),
             (1.0, 0.9550),
             (2.0, 0.9100),
         ])
@@ -201,11 +201,23 @@ fn explanation_is_present_when_enabled() {
         .expect("solved parameters")
         .len();
     assert_eq!(jacobian.len(), diagnostics.per_quote.len());
-    for (row, quote) in jacobian.iter().zip(&diagnostics.per_quote) {
-        assert_eq!(row.len(), n_params);
-        let max_abs = row.iter().map(|value| value.abs()).fold(0.0_f64, f64::max);
-        assert!(max_abs > 0.0);
-        assert_eq!(quote.sensitivity, max_abs);
+    // Receive-fixed cash settlement, ACT/360. Differentiate the two
+    // dated growth factors at par, with linear projection to Apr 15.
+    // The July reset is a pillar so its first derivative cancels.
+    assert_eq!(n_params, 2);
+    assert_eq!(jacobian.len(), 2);
+    for ((row, quote), (expected, sensitivity)) in
+        jacobian.iter().zip(&diagnostics.per_quote).zip([
+            ([-0.2527269410456062, 0.], 0.2527269410456062),
+            ([0., -0.2498055555555556], 0.2498055555555556),
+        ])
+    {
+        assert_eq!(row.len(), 2);
+        // Central finite-difference roundoff on the normalized residual.
+        for (actual, want) in row.iter().zip(expected) {
+            assert!((*actual - want).abs() < 1e-7, "{row:?}");
+        }
+        assert!((quote.sensitivity - sensitivity).abs() < 1e-7);
     }
 }
 

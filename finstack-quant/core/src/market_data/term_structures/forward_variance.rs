@@ -247,8 +247,9 @@ mod tests {
     #[test]
     fn preserves_subnormal_blends_and_zero_intervals() {
         let m = f64::from_bits(1);
-        let curve = ForwardVarianceCurve::from_points(&[(0.0, m), (1.0, 2.0 * m)]).unwrap();
-        assert_eq!(curve.get_value(0.5).unwrap(), 2.0 * m);
+        let curve =
+            ForwardVarianceCurve::from_points(&[(0.0, m), (1.0, f64::from_bits(2))]).unwrap();
+        assert_eq!(curve.get_value(0.5).unwrap(), f64::from_bits(2));
         let wide = ForwardVarianceCurve::from_points(&[(0.0, 0.0), (f64::MAX, f64::MAX)]).unwrap();
         assert_eq!(wide.get_value(0.125).unwrap(), 0.125);
         let intervals = ForwardVarianceCurve::from_intervals(&[(0.25, 0.0), (1.0, 0.12)]).unwrap();

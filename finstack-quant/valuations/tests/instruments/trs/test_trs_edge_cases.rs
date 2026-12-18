@@ -556,22 +556,23 @@ fn test_index_delta_with_very_small_spot() {
 fn equity_trs_scales_both_legs_with_cash_notional() {
     let market = create_market_context();
     let trs = super::test_utils::TestEquityTrsBuilder::new().build();
-    let mut doubled = trs.clone();
-    doubled.notional = Money::new(trs.notional.amount() * 2.0, USD).expect("notional");
-    for (base, twice) in [
-        (
-            trs.pv_total_return_leg(&market, as_of_date()),
-            doubled.pv_total_return_leg(&market, as_of_date()),
-        ),
-        (
-            trs.pv_financing_leg(&market, as_of_date()),
-            doubled.pv_financing_leg(&market, as_of_date()),
-        ),
+    let doubled = super::test_utils::TestEquityTrsBuilder::new()
+        .notional(Money::new(20_000_000.0, USD).expect("USD 20m"))
+        .build();
+    // QuantLib 1.43 log-linear equity carry, forwards and discounts.
+    // Quarterly ACT/360 financing includes 25 bp over the term fixings.
+    for (swap, expected_return, expected_financing) in [
+        (&trs, 198_901.421_044_414, 239_202.027_156_975),
+        (&doubled, 397_802.842_088_828, 478_404.054_313_95),
     ] {
-        assert!(
-            (twice.expect("scaled leg").amount() - 2.0 * base.expect("base leg").amount()).abs()
-                < 1e-8
-        );
+        let total_return = swap
+            .pv_total_return_leg(&market, as_of_date())
+            .expect("return");
+        let financing = swap
+            .pv_financing_leg(&market, as_of_date())
+            .expect("financing");
+        assert!((total_return.amount() - expected_return).abs() < 1e-8);
+        assert!((financing.amount() - expected_financing).abs() < 1e-8);
     }
     let mut obsolete = serde_json::to_value(&trs).expect("serialized");
     obsolete["underlying"]["contract_size"] = serde_json::json!(100.0);

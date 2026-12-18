@@ -332,7 +332,7 @@ proptest! {
 
     #[test]
     fn tier2_proptest_materialize_partition_and_order_invariance(
-        rates_bp in prop::collection::vec(10i32..=900, 6..=12),
+        rates in prop::collection::vec(0.001f64..=0.09, 6..=12),
         split_count in 1usize..=4,
         rot in 0usize..=20,
     ) {
@@ -346,13 +346,14 @@ proptest! {
             d(2025, Month::January, 10),
         ];
 
-        // Since rates_bp.len() <= 12 == series_ids.len() * dates.len(), every index i maps to a
-        // unique (series_id, date) slot, giving every slot its own distinct random rate from `bp`!
+        // Since rates.len() <= 12 == series_ids.len() * dates.len(), every index i maps to a
+        // unique (series_id, date) slot, giving every slot its own distinct random rate.
+        let mut expected = [Vec::new(),Vec::new(),Vec::new()];
         let mut base = Vec::new();
-        for (i, &bp) in rates_bp.iter().enumerate() {
+        for (i, &canonical_rate) in rates.iter().enumerate() {
             let sid = series_ids[i % series_ids.len()];
             let dt = dates[i / series_ids.len()];
-            let canonical_rate = f64::from(bp) * 1e-4;
+            expected[i % series_ids.len()].push((dt,canonical_rate));
             base.push(ProjectedFixing {
                 series_id: sid.into(),
                 date: dt,
@@ -401,10 +402,11 @@ proptest! {
         let rolled_single = materialize_fixings(&market, [&single], old_date, new_date).expect("single");
         let rolled_multi = materialize_fixings(&market, chunks.iter(), old_date, new_date).expect("multi");
 
-        for sid in series_ids {
-            let o1 = rolled_single.get_series(sid).ok().map(|s| s.observations());
-            let o2 = rolled_multi.get_series(sid).ok().map(|s| s.observations());
-            prop_assert_eq!(o1, o2, "series {} mismatch across partition/order", sid);
+        for (sid, observations) in series_ids.into_iter().zip(expected) {
+            let single_series=rolled_single.get_series(sid).expect("required single series");
+            let multi_series=rolled_multi.get_series(sid).expect("required partitioned series");
+            prop_assert_eq!(single_series.observations(),observations.as_slice());
+            prop_assert_eq!(multi_series.observations(),observations.as_slice());
         }
     }
 }
@@ -642,12 +644,8 @@ fn tier2_sculpt_brent_uplift_stress_with_balloon_dip_grace_and_tighter_cap() {
     assert_eq!(r1.binding_constraint, SculptingBindingConstraint::MaxDebt);
     assert!((r1.sized_principal.amount() - 260.0).abs() < 1e-6);
     assert!(r1.dscr_uplift_factor > 1.0);
-    let naive_1 = r1.unconstrained_principal.amount() / r1.sized_principal.amount();
-    assert!(
-        (r1.dscr_uplift_factor - naive_1).abs() > 1e-3,
-        "BrentSolver must produce non-naive uplift with balloon+dip+grace: {} vs {naive_1}",
-        r1.dscr_uplift_factor
-    );
+    // Annual grace, then three payments and a USD 100 balloon at 6.25% cost.
+    assert!((r1.dscr_uplift_factor - 2.016806102929314).abs() < 1e-6);
     for p in &r1.periods {
         assert!(p.scheduled_principal.amount() >= -1e-9);
         assert!(p.actual_dscr.expect("dscr") >= 1.25 - 1e-5);
@@ -716,24 +714,20 @@ fn tier2_sculpt_capitalizes_only_unpaid_interest_when_opted_in() {
 
     // Annual 30/360: discount cash debt service at 7%, then defer the
     // difference between the first coupon and the first service budget.
-    let capacity: f64 = dip_false
-        .cfads
-        .iter()
-        .zip(1..)
-        .map(|((_, cash), year)| cash.amount() / 1.30 / 1.07_f64.powi(year))
-        .sum();
+    let capacity = 391.7061170979727;
     assert!((res_false.sized_principal.amount() - capacity).abs() < 1e-10);
     let first = &res_false.periods[0];
-    let expected_pik = capacity * 0.07 - 20.0 / 1.30;
+    let first_end = d(2026, Month::January, 1);
+    assert_eq!(first.accrual_end, first_end);
+    let expected_pik = 12.034812812242704;
     assert!((first.capitalized_interest.amount() - expected_pik).abs() < 1e-10);
     assert_eq!(first.scheduled_principal, usd(0.0));
     let AmortizationSpec::Sculpted { items } = &res_false.amortization else {
         panic!("capitalization must survive a replay of the amortization rule");
     };
-    assert_eq!(
-        items[0],
-        (first.accrual_end, first.capitalized_interest.checked_neg())
-    );
+    assert_eq!(items[0].0, first_end);
+    assert_eq!(items[0].1.currency(), Currency::USD);
+    assert!((items[0].1.amount() - (-12.034812812242704)).abs() < 1e-10);
     let mut pik_rows = res_false
         .schedule
         .get_flows()
@@ -741,24 +735,72 @@ fn tier2_sculpt_capitalizes_only_unpaid_interest_when_opted_in() {
         .filter(|f| f.get_kind() == CFKind::Pik);
     let pik = pik_rows.next().expect("one PIK movement");
     assert_eq!(pik.get_amount(), usd(0.0));
-    assert_eq!(pik.get_balance_date(), Some(first.accrual_end));
+    assert_eq!(pik.get_balance_date(), Some(first_end));
+    let delta = pik.get_principal_delta().expect("PIK principal increase");
+    assert_eq!(delta.currency(), Currency::USD);
+    assert!((delta.amount() - expected_pik).abs() < 1e-10);
     assert_eq!(pik.get_principal_delta(), Some(first.capitalized_interest));
     assert!(pik_rows.next().is_none());
 
-    let mut balance = res_false.sized_principal;
-    for p in &res_false.periods {
-        assert_eq!(p.opening_balance, balance);
-        let gross = p.interest.amount() + p.capitalized_interest.amount();
-        assert!((gross - balance.amount() * 0.07).abs() < 1e-10);
-        let cash = p.interest.amount() + p.scheduled_principal.amount();
-        assert!((cash - p.cfads.amount() / 1.30).abs() < 1e-10);
-        assert!((p.actual_dscr.expect("positive service") - 1.30).abs() < 1e-10);
-        balance = balance
-            .checked_sum_exact([p.capitalized_interest, p.scheduled_principal.checked_neg()])
-            .expect("exact balance");
-        assert_eq!(p.closing_balance, balance);
+    let ledger = [
+        (
+            391.7061170979727,
+            403.7409299102154,
+            15.384615384615385,
+            0.0,
+            12.034812812242704,
+            0.0,
+            15.384615384615385,
+        ),
+        (
+            403.7409299102154,
+            278.1566411577766,
+            28.261865093715077,
+            0.0,
+            0.0,
+            125.58428875243877,
+            153.84615384615384,
+        ),
+        (
+            278.1566411577766,
+            143.78145219266713,
+            19.470964881044363,
+            0.0,
+            0.0,
+            134.3751889651095,
+            153.84615384615384,
+        ),
+        (
+            143.78145219266713,
+            0.0,
+            10.0647016534867,
+            0.0,
+            0.0,
+            143.78145219266713,
+            153.84615384615384,
+        ),
+    ];
+    assert_eq!(res_false.periods.len(), ledger.len());
+    for (p, (open, close, cash, fees, pik, principal, service)) in
+        res_false.periods.iter().zip(ledger)
+    {
+        for (got, expected) in [
+            (p.opening_balance, open),
+            (p.closing_balance, close),
+            (p.interest, cash),
+            (p.fees, fees),
+            (p.capitalized_interest, pik),
+            (p.scheduled_principal, principal),
+            (p.total_debt_service, service),
+        ] {
+            assert!((got.amount() - expected).abs() < 1e-10);
+        }
+        assert!((p.actual_dscr.expect("service") - 1.3).abs() < 1e-10);
     }
-    assert_eq!(balance, usd(0.0));
+    assert_eq!(
+        res_false.periods.last().expect("last").closing_balance,
+        usd(0.0)
+    );
     assert_sculpt_table_matches_periods(
         &res_false.to_table().expect("PIK table"),
         &res_false.periods,
@@ -768,7 +810,7 @@ fn tier2_sculpt_capitalizes_only_unpaid_interest_when_opted_in() {
     let mut fees = dip_false.clone();
     fees.periodic_fee_bp = dec!(1000);
     assert!(sculpt_debt(&fees, None).is_err(), "fees cannot capitalize");
-    dip_false.constraints.grace_end = Some(first.accrual_end);
+    dip_false.constraints.grace_end = Some(first_end);
     assert!(
         sculpt_debt(&dip_false, None).is_err(),
         "interest-only grace cannot capitalize"
@@ -786,10 +828,7 @@ fn tier2_sculpt_zero_first_cfads_capitalizes_the_full_coupon() {
     assert_eq!(first.interest, usd(0.0));
     assert_eq!(first.total_debt_service, usd(0.0));
     assert_eq!(first.actual_dscr, None);
-    assert!(
-        (first.capitalized_interest.amount() - result.sized_principal.amount() * 0.07).abs()
-            < 1e-10
-    );
+    assert!((first.capitalized_interest.amount() - 22.331967463155344).abs() < 1e-10);
     assert_eq!(first.closing_balance, result.periods[1].opening_balance);
     assert_eq!(
         result.periods.last().expect("maturity").closing_balance,
@@ -868,20 +907,16 @@ fn tier2_sculpt_full_deferral_into_a_balloon_preserves_the_coupon_limit() {
 
     req.constraints.target_balloon = Some(usd(100.0));
     req.cfads[0].1 = usd(0.0);
-    for years in [2, 1] {
+    for (years, expected) in [(2, &[93.457_943_925_233_65, 100.0][..]), (1, &[100.0][..])] {
         req.cfads.truncate(years);
         req.maturity = req.cfads[years - 1].0;
         let result = sculpt_debt(&req, None).expect("fully capitalizing term");
         assert_eq!(result.sized_principal, result.unconstrained_principal);
         assert_eq!(result.periods[years - 1].closing_balance, usd(100.0));
-        for p in &result.periods {
+        assert_eq!(result.periods.len(), expected.len());
+        for (p, &closing) in result.periods.iter().zip(expected) {
             assert_eq!(p.total_debt_service, usd(0.0));
-            assert_eq!(
-                p.opening_balance
-                    .checked_sum_exact([p.capitalized_interest])
-                    .unwrap(),
-                p.closing_balance
-            );
+            assert!((p.closing_balance.amount() - closing).abs() < 1e-10);
         }
     }
 }
@@ -900,37 +935,187 @@ fn tier2_sculpt_fractional_pik_after_large_repayment_has_no_phantom_cash() {
         (d(2025, Month::October, 15), usd(40_000.0)),
         (req.maturity, usd(40_000.0)),
     ];
+    // Independent Decimal backward discounting of the deferred balloon,
+    // ACT/360 quarters of 90, 91, 92 and 92 days. Each entry gives interest
+    // capitalized on a fully deferred quarter. The same suffix applies after
+    // any preceding cash service. Allow USD 1e-9 for binary64 allocation.
+    let deferred = [
+        (0.02, 0.0, [0.0, 0.0, 0.0, 0.0]),
+        (
+            0.02,
+            50.0,
+            [
+                0.24499415907966726,
+                0.24895489798478854,
+                0.2529631022397671,
+                0.2542560247623259,
+            ],
+        ),
+        (
+            0.02,
+            100.0,
+            [
+                0.4899883181593345,
+                0.4979097959695771,
+                0.5059262044795342,
+                0.5085120495246518,
+            ],
+        ),
+        (
+            0.02,
+            107.0,
+            [
+                0.5242875004304879,
+                0.5327634816874475,
+                0.5413410387931016,
+                0.5441078929913774,
+            ],
+        ),
+        (0.06, 0.0, [0.0, 0.0, 0.0, 0.0]),
+        (
+            0.06,
+            50.0,
+            [
+                0.7060583337587908,
+                0.7246119777514524,
+                0.7436854637299211,
+                0.7550886408404465,
+            ],
+        ),
+        (
+            0.06,
+            100.0,
+            [
+                1.4121166675175816,
+                1.4492239555029047,
+                1.4873709274598421,
+                1.510177281680893,
+            ],
+        ),
+        (
+            0.06,
+            107.0,
+            [
+                1.5109648342438124,
+                1.5506696323881082,
+                1.5914868923820311,
+                1.6158896913985554,
+            ],
+        ),
+        (0.07, 0.0, [0.0, 0.0, 0.0, 0.0]),
+        (
+            0.07,
+            50.0,
+            [
+                0.815559186489195,
+                0.8390518219444533,
+                0.8632818764509347,
+                0.878725030018557,
+            ],
+        ),
+        (
+            0.07,
+            100.0,
+            [
+                1.63111837297839,
+                1.6781036438889065,
+                1.7265637529018694,
+                1.757450060037114,
+            ],
+        ),
+        (
+            0.07,
+            107.0,
+            [
+                1.7452966590868775,
+                1.7955708989611299,
+                1.8474232156050001,
+                1.8804715642397118,
+            ],
+        ),
+        (0.125, 0.0, [0.0, 0.0, 0.0, 0.0]),
+        (
+            0.125,
+            50.0,
+            [
+                1.379219109343443,
+                1.438123258804986,
+                1.4998668596447053,
+                1.547779273216689,
+            ],
+        ),
+        (
+            0.125,
+            100.0,
+            [
+                2.758438218686886,
+                2.876246517609972,
+                2.9997337192894107,
+                3.095558546433378,
+            ],
+        ),
+        (
+            0.125,
+            107.0,
+            [
+                2.951528893994968,
+                3.0775837738426697,
+                3.2097150796396696,
+                3.3122476446837146,
+            ],
+        ),
+        (0.203, 0.0, [0.0, 0.0, 0.0, 0.0]),
+        (
+            0.203,
+            50.0,
+            [
+                2.076078113044355,
+                2.205677289251149,
+                2.3443411374822043,
+                2.4659603460478086,
+            ],
+        ),
+        (
+            0.203,
+            100.0,
+            [
+                4.15215622608871,
+                4.411354578502298,
+                4.688682274964409,
+                4.931920692095617,
+            ],
+        ),
+        (
+            0.203,
+            107.0,
+            [
+                4.44280716191492,
+                4.720149398997458,
+                5.016890034211917,
+                5.277155140542311,
+            ],
+        ),
+    ];
     for start in (0..4).rev() {
         req.cfads[start].1 = usd(0.0);
-        for rate in [0.02, 0.06, 0.07, 0.125, 0.203] {
+        for (rate, target, interest) in deferred {
             req.rate = RateSpec::Fixed { rate };
-            for target in [0.0, 50.0, 100.0, 107.0] {
-                if start == 0 && target == 0.0 {
-                    continue;
+            req.constraints.target_balloon = Some(usd(target));
+            let loan = sculpt_debt(&req, None).expect("fully deferred final coupons");
+            assert_eq!(loan.periods.len(), 4);
+            for (period, &expected) in loan.periods[start..].iter().zip(&interest[start..]) {
+                assert_eq!(period.total_debt_service, usd(0.0));
+                assert!((period.capitalized_interest.amount() - expected).abs() < 1e-9);
+                if target == 0.0 {
+                    assert_eq!(period.opening_balance, usd(0.0));
+                    assert_eq!(period.capitalized_interest, usd(0.0));
                 }
-                req.constraints.target_balloon = Some(usd(target));
-                let loan = sculpt_debt(&req, None).expect("fully deferred final coupons");
-                for period in &loan.periods[start..] {
-                    assert_eq!(period.total_debt_service, usd(0.0));
-                    if target == 0.0 {
-                        assert_eq!(period.opening_balance, usd(0.0));
-                        assert_eq!(period.capitalized_interest, usd(0.0));
-                    } else {
-                        assert!(period.capitalized_interest.amount() > 0.0);
-                    }
-                    assert_eq!(
-                        period
-                            .opening_balance
-                            .checked_sum_exact([period.capitalized_interest])
-                            .unwrap(),
-                        period.closing_balance
-                    );
-                }
-                assert_eq!(
-                    loan.periods[3].closing_balance.amount().to_bits(),
-                    target.to_bits()
-                );
+                assert!(period.closing_balance.amount() >= period.opening_balance.amount());
             }
+            assert_eq!(
+                loan.periods[3].closing_balance.amount().to_bits(),
+                target.to_bits()
+            );
         }
     }
 }
@@ -958,16 +1143,41 @@ fn tier2_sculpt_tied_icma_stub_posts_pik_before_the_earlier_repayment_settles() 
         panic!("expected one regular coupon and one stub");
     };
     // The stub earns one day of a 91-day reference quarter from April 4 to July 4.
-    let stub_open = (100.0 + 0.01) / (1.0 + 0.0625 / (4.0 * 91.0));
-    let initial = (stub_open + 150.0) / (1.0 + 0.0625 / 4.0);
-    assert!((loan.sized_principal.amount() - initial).abs() < 1e-10);
-    assert!((regular.scheduled_principal.amount() - (initial - stub_open)).abs() < 1e-10);
-    assert!((stub.capitalized_interest.amount() - (100.0 - stub_open)).abs() < 1e-10);
+    assert!((loan.sized_principal.amount() - 246.14678734896006).abs() < 1e-10);
     assert_eq!(stub.closing_balance, usd(100.0));
-    for (period, exposure) in [(regular, initial / 4.0), (stub, stub_open / (4.0 * 91.0))] {
-        let gross = period.interest.amount() + period.capitalized_interest.amount();
-        assert!((gross - 0.06 * exposure).abs() < 1e-10);
-        assert!((period.fees.amount() - 0.0025 * exposure).abs() < 1e-10);
+    for (period, (open, close, cash, fees, pik, principal, service)) in
+        [regular, stub].into_iter().zip([
+            (
+                246.14678734896006,
+                99.99283090128755,
+                3.6922018102344007,
+                0.15384174209310003,
+                0.0,
+                146.1539564476725,
+                150.0,
+            ),
+            (
+                99.99283090128755,
+                100.0,
+                0.009313236051502145,
+                0.0006867639484978541,
+                0.0071690987124463515,
+                0.0,
+                0.01,
+            ),
+        ])
+    {
+        for (got, expected) in [
+            (period.opening_balance, open),
+            (period.closing_balance, close),
+            (period.interest, cash),
+            (period.fees, fees),
+            (period.capitalized_interest, pik),
+            (period.scheduled_principal, principal),
+            (period.total_debt_service, service),
+        ] {
+            assert!((got.amount() - expected).abs() < 1e-10);
+        }
         assert_eq!(period.payment_date, d(2025, Month::April, 8));
     }
     let flows = loan.schedule.get_flows();
@@ -1002,9 +1212,9 @@ fn tier2_sculpt_pik_pays_fees_in_cash_and_preserves_the_balloon() {
     req.constraints.target_balloon = Some(usd(50.0));
     let result = sculpt_debt(&req, None).expect("partial interest deferral");
     let first = &result.periods[0];
-    let fee = result.sized_principal.amount() * 0.0035;
+    let fee = 1.2875284705975831;
     assert!((first.fees.amount() - fee).abs() < 1e-10);
-    assert!((first.interest.amount() - (20.0 / 1.30 - fee)).abs() < 1e-10);
+    assert!((first.interest.amount() - 14.097086914017801).abs() < 1e-10);
     assert!(first.capitalized_interest.amount() > 0.0);
     let last = result.periods.last().expect("maturity");
     assert_eq!(last.closing_balance, usd(50.0));
@@ -1024,32 +1234,32 @@ proptest! {
     #[test]
     fn tier2_proptest_sculpt_determinism_permutation_and_dscr_floor(
         cfads_vals in prop::collection::vec(10u32..=500, 4..=8),
-        dscr_x100 in 110u32..=200,
-        rate_bp in 100u32..=1000,
+        target_dscr in 1.1f64..=2.0,
+        rate in 0.01f64..=0.10,
         fee_bp in 0u32..=80,
         quarterly in any::<bool>(),
         rot in 0usize..=16,
     ) {
         let n = cfads_vals.len();
         let issue = d(2025, Month::January, 1);
-        let (schedule, maturity, dates): (_, Date, Vec<Date>) = if quarterly {
-            let mut ds = Vec::with_capacity(n);
-            for i in 1..=n {
-                let y = 2025 + ((i * 3) / 12) as i32;
-                let m = Month::try_from(((i * 3) % 12) as u8 + 1).expect("month");
-                ds.push(d(y, m, 1));
-            }
-            let mat = *ds.last().expect("mat");
-            (quarterly_act360(), mat, ds)
+        let (schedule, dates) = if quarterly {
+            (quarterly_act360(), [
+                d(2025, Month::April, 1), d(2025, Month::July, 1),
+                d(2025, Month::October, 1), d(2026, Month::January, 1),
+                d(2026, Month::April, 1), d(2026, Month::July, 1),
+                d(2026, Month::October, 1), d(2027, Month::January, 1),
+            ])
         } else {
-            let ds: Vec<Date> = (1..=n).map(|i| d(2025 + i as i32, Month::January, 1)).collect();
-            let mat = *ds.last().expect("mat");
-            (annual_30360(), mat, ds)
+            (annual_30360(), [
+                d(2026, Month::January, 1), d(2027, Month::January, 1),
+                d(2028, Month::January, 1), d(2029, Month::January, 1),
+                d(2030, Month::January, 1), d(2031, Month::January, 1),
+                d(2032, Month::January, 1), d(2033, Month::January, 1),
+            ])
         };
-
-        let target_dscr = f64::from(dscr_x100) / 100.0;
-        let cfads: Vec<(Date, Money)> = dates
-            .into_iter()
+        let dates = &dates[..n];
+        let maturity = *dates.last().expect("maturity");
+        let cfads: Vec<(Date, Money)> = dates.iter().copied()
             .zip(cfads_vals)
             .map(|(dt, amt)| (dt, usd(f64::from(amt))))
             .collect();
@@ -1065,7 +1275,7 @@ proptest! {
             cfads: c,
             cfads_alignment: CfadsAlignment::Exact,
             target_dscr: TargetDscrSpec::Constant { dscr: target_dscr },
-            rate: RateSpec::Fixed { rate: f64::from(rate_bp) * 1e-4 },
+            rate: RateSpec::Fixed { rate },
             schedule: schedule.clone(),
             periodic_fee_bp: Decimal::from(fee_bp),
             constraints: SculptingConstraints::default(),

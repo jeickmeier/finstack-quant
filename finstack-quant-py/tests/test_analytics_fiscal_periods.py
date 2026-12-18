@@ -2,7 +2,6 @@
 
 from datetime import date, timedelta
 import json
-import math
 from pathlib import Path
 
 import pandas as pd
@@ -26,12 +25,11 @@ def test_fiscal_period_stats_matches_boundary_groups(case: dict) -> None:
         frequency="daily",
         benchmark_ticker="FUND",
     )
-    for frequency, groups in case["groups"].items():
-        expected = [math.prod(1.0 + case["returns"][index] for index in group) - 1.0 for group in groups]
+    for frequency, expected in case["stats"]["full"].items():
         stats = perf.period_stats("FUND", frequency, FiscalConfig(case["start_month"], case["start_day"]))
-        assert stats.best == pytest.approx(max(expected), abs=1e-12)
-        assert stats.worst == pytest.approx(min(expected), abs=1e-12)
-        assert stats.avg_return == pytest.approx(sum(expected) / len(expected), abs=1e-12)
+        assert stats.best == pytest.approx(expected["best"], abs=1e-12)
+        assert stats.worst == pytest.approx(expected["worst"], abs=1e-12)
+        assert stats.avg_return == pytest.approx(expected["avg_return"], abs=1e-12)
 
 
 def test_unrepresentable_calendar_boundaries_raise_analytics_error() -> None:
@@ -64,7 +62,7 @@ def test_fiscal_period_stats_preserves_ragged_active_alignment() -> None:
     )
     perf.reset_date_range(dates[1], dates[-2])
     assert perf.get_active_dates_for_ticker("FUND") == dates[1:-1]
-    expected = math.prod(1.0 + value for value in returns[1:-1]) - 1.0
+    expected = case["stats"]["trimmed"]["monthly"]["avg_return"]
     stats = perf.period_stats("FUND", "monthly", FiscalConfig(10, 1))
     assert stats.avg_return == pytest.approx(expected, abs=1e-12)
 

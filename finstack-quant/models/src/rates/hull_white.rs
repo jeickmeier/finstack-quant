@@ -883,7 +883,13 @@ pub fn fd_instantaneous_forward(df: &dyn Fn(f64) -> f64, t: f64) -> Option<f64> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use finstack_quant_core::math::special_functions::norm_cdf;
+    use finstack_quant_core::cashflow::flat_discount_factor;
+
+    // Offline references use 60-digit Decimal for affine coefficients,
+    // volatility and extreme tails. Ordinary option premiums use QuantLib
+    // Black prices and 64-point Gauss-Legendre integration of the two
+    // Gaussian loadings. Tolerances allow binary64 rounding, including
+    // cancellation for small premiums and finite-difference forwards.
 
     #[test]
     fn affine_coefficients_reject_invalid_discount_factors_and_forward_samples() {
@@ -902,8 +908,8 @@ mod tests {
     fn affine_log_discount_ratio_avoids_overflow_and_preserves_ho_lee_limit() {
         let df = |time: f64| if time < 1.5 { 1e-300 } else { 1e300 };
         let actual = hw_ln_a(0.1, 0.0, 1.0, 2.0, &df).expect("finite log coefficient");
-        assert!((actual - 600.0 * 10.0_f64.ln()).abs() < 1e-12);
-        let flat = |time: f64| (-0.03 * time).exp();
+        assert!((actual - 1_381.551_055_796_427_4).abs() < 1e-12);
+        let flat = |time: f64| flat_discount_factor(0.03, time).expect("valid time");
         let ho_lee = hw_ln_a(0.0, 0.01, 2.0, 5.0, &flat).expect("Ho-Lee limit");
         assert!((ho_lee + 0.0009).abs() < 1e-10);
     }
@@ -912,7 +918,7 @@ mod tests {
     fn scalar_and_scheduled_variance_agree() {
         let scalar = HullWhiteCalibrationParams::new(0.05, 0.01).expect("scalar parameters");
         let model = HullWhiteParams::try_from(scalar).expect("constant model");
-        let expected = 0.01_f64.powi(2) * (1.0 - (-0.1_f64).exp()) / 0.1;
+        let expected = 9.516258196404043e-05;
         let actual = model.state_variance(1.0).expect("state variance");
         assert!((actual - expected).abs() < 1.0e-15);
     }
@@ -931,7 +937,7 @@ mod tests {
             }
             assert_eq!(scheduled.bond_vol(0.0, 1.0, 1.0).unwrap(), 0.0);
         }
-        let expected = 1e-200 / (2.0 * std::f64::consts::PI).sqrt();
+        let expected = 3.9894228040143265e-201;
         let caplet = hw1f_cap_floor_price(
             &HullWhiteParams::constant(0.0, 1e-200).unwrap(),
             &|_| Ok(1.0),
@@ -1006,17 +1012,22 @@ mod tests {
 
     #[test]
     fn scalar_bond_vol_handles_small_products_and_invalid_times() {
-        for kappa in [0.0, 1e-10] {
+        for (kappa, expected) in [
+            (0.0, 3.162277660168379e-06),
+            (1e-10, 3.1622776600102652e-06),
+        ] {
             let vol = hw_bond_vol(kappa, 0.01, 0.0, 1e-7, 1.0000001).unwrap();
-            assert!((vol - 0.01 * 1e-7_f64.sqrt()).abs() < 2e-16);
+            assert!((vol - expected).abs() < 2e-16);
             assert!(hw_bond_vol(kappa, 0.01, 1.0, 0.5, 2.0).is_err());
         }
     }
 
     #[test]
     fn caplet_and_floorlet_round_only_the_final_tail_premium_to_zero() {
-        for is_cap in [true, false] {
-            let strike = if is_cap { 0.0065 } else { -0.0065 };
+        for (is_cap, strike, tail) in [
+            (true, 0.0065, 1.0032417115998924e-235),
+            (false, -0.0065, 1.0259935534551308e-238),
+        ] {
             let price = |sigma| {
                 hw1f_cap_floor_price(
                     &HullWhiteParams::constant(0.0, sigma).unwrap(),
@@ -1031,7 +1042,8 @@ mod tests {
             // More than 600 standard deviations from the money at the lower
             // trial volatility, but only about 32 at the higher one.
             assert_eq!(price(1e-5).to_bits(), 0.0_f64.to_bits());
-            assert!(price(2e-4) > 0.0);
+            // Relative precision reflects the subtraction of the two deep tails.
+            assert!((price(2e-4) / tail - 1.0).abs() < 1e-9);
         }
     }
 
@@ -1056,7 +1068,7 @@ mod tests {
         let stochastic = HullWhiteParams::constant(0.0, 1e-20).unwrap();
         let atm =
             hw1f_term_caplet_price_from_dfs_with_model(&stochastic, &period, 1.0, true).unwrap();
-        let expected = 2e-20 / (2.0 * std::f64::consts::PI).sqrt();
+        let expected = 7.978845608028654e-21;
         assert!((atm / expected - 1.0).abs() < 1e-13);
         period.pf_start = period.pf_end;
         period.pd_pay = 1e200;
@@ -1086,11 +1098,9 @@ mod tests {
     fn constant_and_scheduled_bond_vol_agree() {
         let scalar = HullWhiteCalibrationParams::new(0.05, 0.01).expect("scalar parameters");
         let model = HullWhiteParams::try_from(scalar).expect("constant model");
-        let expected = hw_bond_vol(0.05, 0.01, 0.0, 1.0, 2.0).expect("scalar vol");
-        assert!(
-            expected > 0.0,
-            "Bond option vol should be positive: {expected}"
-        );
+        let expected = 0.009_515_267_115_656_556;
+        let constant = hw_bond_vol(0.05, 0.01, 0.0, 1.0, 2.0).expect("scalar vol");
+        assert!((constant - expected).abs() < 1e-15);
         let actual = model.bond_vol(0.0, 1.0, 2.0).expect("model vol");
         assert!((actual - expected).abs() < 1.0e-15);
     }
@@ -1100,12 +1110,20 @@ mod tests {
         let sigma = 0.01;
         let t1 = 1.0;
         let t2 = 1.25;
-        let expected = 0.5 * sigma * sigma * t1 * (2.0 * t2 - t1);
-        for kappa in [0.0, 1.0e-14, 1.0e-12, 0.999e-8, 1.001e-8, 1.0e-7] {
+        // The exact Ho–Lee limit is 0.000075. Keep independent references
+        // on either side of the small mean-reversion region as well.
+        for (kappa, expected) in [
+            (0.0, 7.5e-05),
+            (1e-14, 7.499999999999913e-05),
+            (1e-12, 7.49999999999125e-05),
+            (9.99e-09, 7.4999999125875e-05),
+            (1.001e-08, 7.4999999124125e-05),
+            (1e-07, 7.49999912500006e-05),
+        ] {
             let actual = hw1f_convexity_adjustment(kappa, sigma, t1, t2);
             assert!(
-                (actual - expected).abs() < 2.0e-7 * expected,
-                "κ={kappa}: got {actual}, expected continuous limit {expected}"
+                (actual - expected).abs() < 1e-15,
+                "κ={kappa}, adjustment={actual}"
             );
         }
     }
@@ -1115,21 +1133,16 @@ mod tests {
         // Kirikos-Novak benchmark parameters from QuantLib's short-rate-model
         // test suite. This four-input helper evaluates the leading expansion,
         // not the full quote-dependent simple-rate bias.
-        let approximation = hw1f_convexity_adjustment(0.03, 0.015, 5.0, 5.25);
-        assert!((approximation - 0.002657379853909778).abs() < 1.0e-15);
-
-        let futures_rate = 0.06;
-        let tau = 0.25;
-        // The bias uses 1-exp(-exponent), with exponent=approximation*tau.
-        let full_bias = -(-approximation * tau).exp_m1() * (futures_rate + 1.0 / tau);
-        assert!((futures_rate - full_bias - 0.0573037).abs() < 1.0e-7);
-
-        // At vanishing volatility and zero futures rate, the independently
-        // evaluated full expression converges to the approximation.
-        for sigma in [1.0e-3, 1.0e-4, 1.0e-5] {
-            let leading = hw1f_convexity_adjustment(0.03, sigma, 5.0, 5.25);
-            let full = -(-leading * tau).exp_m1() / tau;
-            assert!((full / leading - 1.0).abs() < 1.0e-5);
+        // The full quote at 94.00 implies 0.057303655198996 in
+        // QuantLib. Only the leading adjustment is returned by this API.
+        for (sigma, expected) in [
+            (0.015, 0.002_657_379_853_909_778),
+            (0.001, 1.1810577128487902e-05),
+            (0.0001, 1.1810577128487903e-07),
+            (1e-05, 1.1810577128487904e-09),
+        ] {
+            let approximation = hw1f_convexity_adjustment(0.03, sigma, 5.0, 5.25);
+            assert!((approximation / expected - 1.0).abs() < 1e-13);
         }
     }
 
@@ -1147,7 +1160,7 @@ mod tests {
     #[test]
     fn zcb_option_distinguishes_small_volatility_from_deterministic_payoff() {
         let price = hw1f_zcb_option_price(1.0, 1.0, 1.0, 1e-16, true).unwrap();
-        assert!((price - 1e-16 / (2.0 * std::f64::consts::PI).sqrt()).abs() < 1e-30);
+        assert!((price - 3.989422804014327e-17).abs() < 1e-30);
         assert_eq!(
             hw1f_zcb_option_price(1.0, 1.0, 1.0, 0.0, true).unwrap(),
             0.0
@@ -1158,31 +1171,33 @@ mod tests {
     }
 
     #[test]
-    fn zcb_option_satisfies_put_call_parity() {
+    fn zcb_option_matches_independent_call_and_put() {
         let p_expiry = 0.98;
         let p_maturity = 0.94;
         let strike = 0.96;
         let vol = 0.03;
         let call = hw1f_zcb_option_price(p_expiry, p_maturity, strike, vol, true).unwrap();
         let put = hw1f_zcb_option_price(p_expiry, p_maturity, strike, vol, false).unwrap();
-        assert!((call - put - (p_maturity - strike * p_expiry)).abs() < 1.0e-14);
+        assert!((call - 0.010_859_061_834_979_412).abs() < 1e-14);
+        assert!((put - 0.011_659_061_834_979_438).abs() < 1e-14);
     }
 
     #[test]
-    fn caplet_and_floorlet_satisfy_parity() {
+    fn caplet_and_floorlet_match_independent_quotes() {
         let kappa = 0.05;
         let sigma = 0.01;
         let model = HullWhiteParams::constant(kappa, sigma).expect("model");
-        let df = |t: f64| Ok((-0.05 * t).exp());
-        let start = 1.0 + 2.0 / 365.0;
-        let end = start + 91.0 / 365.0;
-        let accrual = 91.0 / 360.0;
+        let df = |t| flat_discount_factor(0.05, t);
+        // 2-day fixing lag, 91 actual days, ACT/365F clock and ACT/360 accrual.
+        let start = 1.005_479_452_054_794_5;
+        let end = 1.254_794_520_547_945_2;
+        let accrual = 0.252_777_777_777_777_77;
         let strike = 0.025;
         let period = [(1.0, start, end, end, accrual)];
         let cap = hw1f_cap_floor_price(&model, &df, &df, &period, strike, true).expect("cap");
         let floor = hw1f_cap_floor_price(&model, &df, &df, &period, strike, false).expect("floor");
-        let forward = 0.04962372444469541;
-        assert!((cap - floor - (-0.05 * end).exp() * accrual * (forward - strike)).abs() < 1e-14);
+        assert!((cap - 0.005_849_720_623_588_120_5).abs() < 1e-14);
+        assert!((floor - 3.904951688066164e-06).abs() < 1e-14);
     }
 
     #[test]
@@ -1190,126 +1205,84 @@ mod tests {
         let (kappa, sigma) = (0.07, 0.025);
         let model = HullWhiteParams::constant(kappa, sigma).expect("valid model");
         let (fixing, start, end) = (2.0, 2.02, 2.52);
-        for payment in [2.72, 2.50] {
-            let accrual = 0.5 * 365.0 / 360.0;
-            let strike = 0.03;
-            let df = |time: f64| (-0.03 * time).exp();
-            // Integrate the term-ratio and end-to-payment discount loadings
-            // directly, independently of the analytical state-variance kernel.
-            let n = 20_000;
-            let du = fixing / f64::from(n);
-            let covariance: f64 = (0..n)
-                .map(|i| {
-                    let u = (f64::from(i) + 0.5) * du;
-                    let ratio_loading =
-                        sigma * ((-kappa * (start - u)).exp() - (-kappa * (end - u)).exp()) / kappa;
-                    let delay_loading = sigma
-                        * ((-kappa * (end - u)).exp() - (-kappa * (payment - u)).exp())
-                        / kappa;
-                    ratio_loading * delay_loading * du
-                })
-                .sum();
-            let ratio = df(start) / df(end) * (-covariance).exp();
-            let variance: f64 = (0..n)
-                .map(|i| {
-                    let u = (f64::from(i) + 0.5) * du;
-                    let loading =
-                        sigma * ((-kappa * (start - u)).exp() - (-kappa * (end - u)).exp()) / kappa;
-                    loading * loading * du
-                })
-                .sum();
-            let vol = variance.sqrt();
-            let gearing = 1.0 + strike * accrual;
-            let d1 = (ratio / gearing).ln() / vol + 0.5 * vol;
-            let expected = df(payment)
-                * (ratio * norm_cdf(d1).expect("valid Gaussian variate")
-                    - gearing * norm_cdf(d1 - vol).expect("valid Gaussian variate"));
-            let actual = hw1f_term_caplet_price_from_dfs_with_model(
+        // 3% continuously compounded projection and discount curves.
+        // Keep the supplied payment DF fixed when isolating the timing effect.
+        for (payment, pd_pay, expected, no_delay) in [
+            (
+                2.72,
+                0.921_640_541_191_411_8,
+                0.005_955_437_306_891_741,
+                0.006_003_324_964_726_344,
+            ),
+            (
+                2.5,
+                0.927_743_486_328_552_9,
+                0.006_047_949_420_714_272,
+                0.006_043_077_950_041_846,
+            ),
+        ] {
+            let period = TermCapletPeriod {
+                pf_start: 0.941_199_644_347_815_8,
+                pf_end: 0.927_187_007_197_189_5,
+                pd_pay,
+                t_fix: fixing,
+                t_start: start,
+                t_end: end,
+                t_pay: payment,
+                accrual: 0.506_944_444_444_444_4,
+            };
+            let actual =
+                hw1f_term_caplet_price_from_dfs_with_model(&model, &period, 0.03, true).unwrap();
+            let unadjusted = hw1f_term_caplet_price_from_dfs_with_model(
                 &model,
                 &TermCapletPeriod {
-                    pf_start: df(start),
-                    pf_end: df(end),
-                    pd_pay: df(payment),
-                    t_fix: fixing,
-                    t_start: start,
-                    t_end: end,
-                    t_pay: payment,
-                    accrual,
-                },
-                strike,
-                true,
-            )
-            .expect("delayed caplet");
-            assert!((actual - expected).abs() < 1e-12, "{actual} vs {expected}");
-            let no_measure_adjustment = hw1f_term_caplet_price_from_dfs_with_model(
-                &model,
-                &TermCapletPeriod {
-                    pf_start: df(start),
-                    pf_end: df(end),
-                    pd_pay: df(payment),
-                    t_fix: fixing,
-                    t_start: start,
-                    t_end: end,
                     t_pay: end,
-                    accrual,
+                    ..period
                 },
-                strike,
+                0.03,
                 true,
             )
-            .expect("unadjusted caplet");
-            assert!((actual - no_measure_adjustment).abs() > 1e-6);
+            .unwrap();
+            assert!(
+                (actual - expected).abs() < 1e-12,
+                "payment={payment} premium={actual}"
+            );
+            assert!((unadjusted - no_delay).abs() < 1e-12);
         }
     }
 
     #[test]
-    fn term_caplet_without_payment_delay_matches_bond_option_and_parity() {
+    fn term_caplet_without_payment_delay_matches_cap_floor_and_bond_quotes() {
         let (kappa, sigma) = (0.05, 0.01);
         let model = HullWhiteParams::constant(kappa, sigma).expect("valid model");
-        let df = |time: f64| (-0.03 * time).exp();
-        let strike = 0.025;
-        let cap = hw1f_term_caplet_price_from_dfs_with_model(
-            &model,
-            &TermCapletPeriod {
-                pf_start: df(1.0),
-                pf_end: df(2.0),
-                pd_pay: df(2.0),
-                t_fix: 1.0,
-                t_start: 1.0,
-                t_end: 2.0,
-                t_pay: 2.0,
-                accrual: 1.0,
-            },
-            strike,
-            true,
-        )
-        .expect("caplet");
-        let floor = hw1f_term_caplet_price_from_dfs_with_model(
-            &model,
-            &TermCapletPeriod {
-                pf_start: df(1.0),
-                pf_end: df(2.0),
-                pd_pay: df(2.0),
-                t_fix: 1.0,
-                t_start: 1.0,
-                t_end: 2.0,
-                t_pay: 2.0,
-                accrual: 1.0,
-            },
-            strike,
+        // 3% continuous curve, one-year coupon, 2.5% contractual strike.
+        let period = TermCapletPeriod {
+            pf_start: 0.970_445_533_548_508_2,
+            pf_end: 0.941_764_533_584_248_7,
+            pd_pay: 0.941_764_533_584_248_7,
+            t_fix: 1.0,
+            t_start: 1.0,
+            t_end: 2.0,
+            t_pay: 2.0,
+            accrual: 1.0,
+        };
+        let cap = hw1f_term_caplet_price_from_dfs_with_model(&model, &period, 0.025, true)
+            .expect("caplet");
+        let floor = hw1f_term_caplet_price_from_dfs_with_model(&model, &period, 0.025, false)
+            .expect("floorlet");
+        let vol = hw_bond_vol(kappa, sigma, 0.0, 1.0, 2.0).expect("bond volatility");
+        let put = hw1f_zcb_option_price(
+            period.pf_start,
+            period.pf_end,
+            0.975_609_756_097_561,
+            vol,
             false,
         )
-        .expect("floorlet");
-        let gearing = 1.0 + strike;
-        let bond_option = gearing
-            * hw1f_zcb_option_price(
-                df(1.0),
-                df(2.0),
-                1.0 / gearing,
-                hw_bond_vol(kappa, sigma, 0.0, 1.0, 2.0).unwrap(),
-                false,
-            )
-            .unwrap();
-        assert!((cap - bond_option).abs() < 1e-14);
-        assert!((cap - floor - (df(1.0) - (1.0 + strike) * df(2.0))).abs() < 1e-14);
+        .expect("bond option");
+        // Each reference is in its native unit, including the unscaled bond put.
+        assert!((cap - 0.006_799_687_227_051_497).abs() < 1e-14);
+        assert!((floor - 0.001_662_800_602_398_086).abs() < 1e-14);
+        assert!((vol - 0.009_515_267_115_656_556).abs() < 1e-15);
+        assert!((put - 0.006_633_841_197_123_37).abs() < 1e-14);
     }
 }

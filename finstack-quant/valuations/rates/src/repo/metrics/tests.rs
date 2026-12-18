@@ -182,7 +182,8 @@ fn test_collateral_coverage_ratio_reasonable() {
     let cov = *res
         .get(&MetricId::CollateralCoverage)
         .expect("should succeed");
-    let expected = 1020.0 / 1_020_408.16;
+    // USD 1,020 collateral against USD 1m cash with a 2% haircut.
+    let expected = 0.000_999_6;
     assert!((cov - expected).abs() < 1e-9);
 }
 
@@ -222,12 +223,12 @@ fn test_time_to_maturity_and_implied_collateral_return() {
     let implied = *res
         .get(&MetricId::ImpliedCollateralReturn)
         .expect("should succeed");
-    let expected = if req == 0.0 || ttm <= 0.0 {
-        0.0
-    } else {
-        (cv / req - 1.0) / ttm
-    };
-    assert!((implied - expected).abs() < 1e-9);
+    // Offline annualization for USD 1,020 collateral, 2% haircut and
+    // 95 days ACT/360 until repayment. Rates are in decimal units.
+    assert!((ttm - 0.263_888_888_888_888_9).abs() < 1e-12);
+    assert_eq!(cv, 1_020.0);
+    assert!((req - 1_020_408.163_265_306_2).abs() < 1e-9);
+    assert!((implied - (-3.785_685_726_315_789_7)).abs() < 1e-9);
 }
 
 #[test]
@@ -257,34 +258,16 @@ fn test_funding_risk_sign() {
 
 #[test]
 fn test_cross_currency_collateral_coverage_and_expired_repo_zero() {
-    use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxProvider};
+    use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
     use finstack_quant_valuations_core::metrics::MetricId;
     use std::sync::Arc;
-
-    struct FixedFx(f64);
-    impl FxProvider for FixedFx {
-        fn rate(
-            &self,
-            from: Currency,
-            to: Currency,
-            _on: Date,
-            _policy: FxConversionPolicy,
-        ) -> finstack_quant_core::Result<f64> {
-            match (from, to) {
-                (Currency::EUR, Currency::USD) => Ok(self.0),
-                _ => Err(finstack_quant_core::Error::Validation(
-                    "unsupported pair".into(),
-                )),
-            }
-        }
-    }
 
     let mut repo = create_test_repo();
     repo.maturity = test_date(2025, 1, 18); // Saturday -> adjusts to Monday 2025-01-20
     let (_, adj_maturity) = repo.adjusted_dates().expect("adjusted dates");
     assert_eq!(repo.expiry(), Some(adj_maturity));
 
-    // Collateral priced in EUR (10_000 units * EUR 100 = EUR 1_000_000) vs USD cash.
+    // Collateral priced in EUR (1,000 units at EUR 100 each) vs USD cash.
     let base_ctx = create_test_context().insert_price(
         "BOND_ABC_PRICE",
         finstack_quant_core::market_data::scalars::MarketScalar::price(
@@ -308,8 +291,11 @@ fn test_cross_currency_collateral_coverage_and_expired_repo_zero() {
             .is_err()
     );
 
-    // With EURUSD = 1.10 FX, coverage converts EUR 1M -> USD 1.1M cleanly.
-    let ctx_fx = base_ctx.insert_fx(FxMatrix::new(Arc::new(FixedFx(1.10)), None));
+    // EUR 100,000 of collateral at EURUSD 1.10.
+    let fx = SimpleFxProvider::new();
+    fx.set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
+        .expect("FX quote");
+    let ctx_fx = base_ctx.insert_fx(FxMatrix::new(Arc::new(fx), None));
     let mut fx_mctx = finstack_quant_valuations_core::metrics::MetricContext::new(
         Arc::new(repo.clone()),
         Arc::new(ctx_fx.clone()),
@@ -326,9 +312,8 @@ fn test_cross_currency_collateral_coverage_and_expired_repo_zero() {
             &mut fx_mctx,
         )
         .expect("fx coverage");
-    let req = repo.required_collateral_value().expect("req").amount();
-    // Collateral: 1,000 units * EUR 100 * 1.10 = USD 110,000.
-    let expected_cov = (100_000.0 * 1.10) / req;
+    // USD 110,000 of collateral, 2% haircut, USD 1m cash.
+    let expected_cov = 0.1078;
     assert!((res[&MetricId::CollateralCoverage] - expected_cov).abs() < 1e-9);
     assert!(res[&MetricId::ImpliedCollateralReturn].is_finite());
 

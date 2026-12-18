@@ -508,8 +508,8 @@ def wacc(inputs: WaccInputs) -> float:
     >>> inputs = WaccInputs(
     ...     equity_weight="0.6", cost_of_equity=0.10, debt_weight="0.4", cost_of_debt=0.05, tax_rate=0.25
     ... )
-    >>> round(wacc(inputs), 4)
-    0.075
+    >>> abs(wacc(inputs) - 0.075) < 1e-12
+    True
     """
 
 def run_corporate_analysis(

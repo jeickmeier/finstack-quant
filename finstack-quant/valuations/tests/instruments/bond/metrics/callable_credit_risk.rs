@@ -86,21 +86,21 @@ fn test_quoted_callable_credit_bond_risk_nonzero_and_call_aware() {
         .price_with_metrics(
             &market,
             as_of,
-            &[MetricId::Cs01, MetricId::CleanPrice],
+            &[MetricId::Cs01],
             crate::instruments::test_support::credit::pricing_options(),
         )
         .expect("unquoted callable-credit bond should price");
     let base_cs01 = *base.measures.get("cs01").unwrap();
-    let model_clean = *base.measures.get("clean_price").unwrap() / 1_000_000.0 * 100.0;
     assert!(
         base_cs01.abs() > 1e-3,
         "sanity: unquoted callable-credit CS01 non-zero, got {base_cs01}"
     );
 
-    // Quoted at the model price → OAS calibration ≈ reproduces the quote.
+    // Independent dealer quote fixture, per 100 of par. The bond pays 10%
+    // and is callable at par in a year. Exercise remains in the money.
     let mut quoted = build_callable_credit_bond(as_of);
     quoted.instrument_pricing_overrides = InstrumentPricingOverrides::default()
-        .with_quoted_clean_price_pct(model_clean)
+        .with_quoted_clean_price_pct(105.0)
         .with_hw1f_sigma(0.0);
     let result = quoted
         .price_with_metrics(
@@ -112,6 +112,7 @@ fn test_quoted_callable_credit_bond_risk_nonzero_and_call_aware() {
                 MetricId::Dv01,
                 MetricId::BucketedDv01,
                 MetricId::EmbeddedOptionValue,
+                MetricId::CleanPrice,
             ],
             crate::instruments::test_support::credit::pricing_options(),
         )
@@ -120,6 +121,9 @@ fn test_quoted_callable_credit_bond_risk_nonzero_and_call_aware() {
     let cs01 = *result.measures.get("cs01").unwrap();
     let dv01 = *result.measures.get("dv01").unwrap();
     let eov = *result.measures.get("embedded_option_value").unwrap();
+
+    // Production clean prices are monetary amounts on USD 1M face.
+    assert!((result.measures["clean_price"] - 1_050_000.0).abs() < 0.01);
 
     // The embedded call is live → the option-adjusted two-factor tree is active.
     assert!(
@@ -153,8 +157,8 @@ fn test_quoted_callable_credit_bond_risk_nonzero_and_call_aware() {
     assert!(bcs >= 1, "bucketed_cs01 must be populated, got {bcs}");
     assert!(bdv >= 1, "bucketed_dv01 must be populated, got {bdv}");
 
-    // Quoted ≈ unquoted: the OAS calibration reproduces the quote on the two-factor
-    // tree, so the quoted CS01 reconciles with the unquoted model CS01.
+    // The small premium to par leaves both trades exposed to the same
+    // call date and comparable credit risk.
     assert!(
         (cs01 - base_cs01).abs() < (base_cs01.abs() * 0.05 + 1.0),
         "quoted callable-credit CS01 ({cs01:.4}) should reconcile with unquoted ({base_cs01:.4})"

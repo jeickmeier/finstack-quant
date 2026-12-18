@@ -740,8 +740,8 @@ def attribute_return_contribution(
     ...     "return": [0.02, -0.01],
     ...     "group:sector": ["tech", "energy"],
     ... })
-    >>> round(attribute_return_contribution(frame).portfolio_return, 6)
-    0.008
+    >>> abs(attribute_return_contribution(frame).portfolio_return - 0.008) < 1e-12
+    True
     >>> long_short = {
     ...     "positions": [
     ...         {"id": "A", "market_value": 100.0, "return": 0.02},

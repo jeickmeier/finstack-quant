@@ -17,7 +17,7 @@ use finstack_quant_valuations::instruments::equity::vol_index_future::Volatility
 use std::sync::Arc;
 use time::macros::date;
 
-fn market(base: Date, level_shift: f64) -> MarketContext {
+fn market(base: Date, levels: [f64; 4]) -> MarketContext {
     let vix = PriceCurve::builder("VIX")
         .day_count(DayCount::Act365F)
         .interp(InterpStyle::Linear)
@@ -25,10 +25,10 @@ fn market(base: Date, level_shift: f64) -> MarketContext {
         .kind(PriceCurveKind::VolIndex)
         .base_date(base)
         .knots([
-            (0.0, 18.0 + level_shift),
-            (0.25, 20.0 + level_shift),
-            (0.5, 21.0 + level_shift),
-            (1.0, 22.0 + level_shift),
+            (0.0, levels[0]),
+            (0.25, levels[1]),
+            (0.5, levels[2]),
+            (1.0, levels[3]),
         ])
         .build()
         .expect("vix curve");
@@ -40,23 +40,12 @@ fn vol_index_future_attributes_the_index_curve_move() {
     let as_of_t0 = date!(2025 - 01 - 02);
     let as_of_t1 = date!(2025 - 01 - 03);
     let instrument: Arc<dyn Instrument> = Arc::new(VolatilityIndexFuture::example().unwrap());
-    let market_t0 = market(as_of_t0, 0.0);
-    let market_t1 = market(as_of_t1, 1.5);
-    // Hand: the vol-index move alone: T1 against the T1 market with the T0
-    // curve restored (its own T0 base date, as every method restores it).
-    let held = MarketContext::new()
-        .insert(
-            market_t0
-                .get_vol_index_curve("VIX")
-                .unwrap()
-                .as_ref()
-                .clone(),
-        )
-        .unwrap();
-    let hand = instrument.value(&market_t1, as_of_t1).unwrap().amount()
-        - instrument.value(&held, as_of_t1).unwrap().amount();
-    assert!(hand.abs() > 1_000.0, "fixture must move the future: {hand}");
-
+    let market_t0 = market(as_of_t0, [18.0, 20.0, 21.0, 22.0]);
+    let market_t1 = market(as_of_t1, [19.5, 21.5, 22.5, 23.5]);
+    // The March 19 expiry lies on the first segment of both quotes.
+    // Jan 2 and Jan 3 marks 19.665753424658 and 21.143835616438
+    // on a 4.651162790697675 contract long, USD 1,000 per point.
+    let hand: f64 = 6_874.800892004;
     let config = FinstackConfig::default();
     let request = AttributionRequest::new(
         &instrument,

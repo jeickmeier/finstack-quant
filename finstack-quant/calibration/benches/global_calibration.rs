@@ -5,16 +5,15 @@
 //! sequential bootstrap plans).
 //!
 //! Covers:
-//! - Discount curve LM fit at 8 / 16 / 22 quotes (numeric vs. analytical Jacobian)
-//! - Hazard curve LM fit at 3 / 6 tenors
-//! - Multi-start restarts (5 and 10)
+//! - Discount curve LM fit to 16 quotes with both Jacobians
+//! - Hazard curve LM fit to six tenors after an eight-quote discount solve
 //! - Bootstrap vs. GlobalSolve head-to-head at equal quote counts
 
 #![allow(clippy::unwrap_used)]
 
 #[path = "support/checked_calibration.rs"]
 mod checked;
-use checked::checked_calibrate;
+use checked::{checked_calibrate, checked_market};
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_calibration::api::market_datum::MarketDatum;
@@ -36,20 +35,12 @@ use finstack_quant_core::types::CurveId;
 use finstack_quant_core::types::IndexId;
 use finstack_quant_valuations_core::market::conventions::ids::{CdsConventionKey, CdsDocClause};
 use std::hint::black_box;
-use time::Month;
+use time::{Month, macros::date};
 
-/// Extract the QuoteId of each MarketQuote.
 fn quote_set_ids(quotes: &[MarketQuote]) -> Vec<QuoteId> {
     quotes
         .iter()
-        .map(|q| match q {
-            MarketQuote::Rates(q) => q.id().clone(),
-            MarketQuote::Cds(q) => q.id().clone(),
-            MarketQuote::CdsTranche(q) => q.id().clone(),
-            MarketQuote::Inflation(q) => q.id().clone(),
-            MarketQuote::Vol(q) => q.id().clone(),
-            MarketQuote::Xccy(q) => q.id().clone(),
-        })
+        .map(|quote| QuoteId::new(quote.id()))
         .collect()
 }
 
@@ -66,9 +57,9 @@ fn base_date() -> Date {
 /// Build n deposit + swap quotes covering the short end then 1Y..30Y IRS.
 ///
 /// Quote count layout (n=8/16/22):
-///   n=8  → 2 deposits + 6 swaps  (1Y 2Y 3Y 5Y 7Y 10Y)
-///   n=16 → 4 deposits + 12 swaps (1Y 2Y 3Y 4Y 5Y 6Y 7Y 10Y 12Y 15Y 20Y 25Y)
-///   n=22 → 4 deposits + 18 swaps (1Y..10Y + 12Y 15Y 20Y 25Y 30Y + 6M 9M short swaps)
+///   n=8  → 2 deposits + 6 swaps (1Y..6Y)
+///   n=16 → 4 deposits + 12 swaps (1Y..10Y, 12Y, 15Y)
+///   n=22 → 4 deposits + 18 swaps (1Y..10Y, 12Y, 15Y, 20Y, 25Y, 30Y, 35Y, 40Y, 50Y)
 fn make_discount_quotes(n: usize) -> Vec<MarketQuote> {
     let base = base_date();
     let mut quotes: Vec<MarketQuote> = Vec::with_capacity(n);
@@ -267,6 +258,79 @@ fn hazard_envelope(
     }
 }
 
+// QuantLib 1.43 US SOFR calendar and an independent annual OIS par
+// worksheet with ACT/360 deposits from Jan 6 spot, linear discount factors
+// and a two-business-day payment lag. Check at the actual payment pillars.
+// A one-day roll difference costs roughly 1.3e-4 at these rates.
+fn check_discount(envelope: &CalibrationEnvelope, id: &str) {
+    let market = checked_market(envelope);
+    let curve = market.get_discount(id).expect("discount");
+    for (date, expected) in [
+        (date!(2025 - 02 - 03), 0.996015936255),
+        (date!(2025 - 04 - 02), 0.988754776915),
+        (date!(2025 - 07 - 01), 0.977518682983),
+        (date!(2025 - 09 - 29), 0.966508609789),
+        (date!(2026 - 01 - 08), 0.953316717583),
+        (date!(2027 - 01 - 08), 0.907713405155),
+        (date!(2028 - 01 - 10), 0.863610121039),
+        (date!(2029 - 01 - 10), 0.821960009741),
+        (date!(2030 - 01 - 09), 0.782589771486),
+        (date!(2031 - 01 - 08), 0.744940426340),
+        (date!(2032 - 01 - 08), 0.708849364410),
+        (date!(2033 - 01 - 10), 0.674702865832),
+        (date!(2034 - 01 - 10), 0.641765679129),
+        (date!(2035 - 01 - 10), 0.611052311886),
+        (date!(2037 - 01 - 08), 0.553136696094),
+        (date!(2040 - 01 - 10), 0.476076244221),
+    ] {
+        let factor = curve.df_on_date(date).expect("discount factor");
+        assert!(
+            (factor - expected).abs() < 1e-5,
+            "{id} {date}: {factor} vs {expected}"
+        );
+    }
+}
+
+// Independent quarterly clean CDS fit. Use US settlement dates,
+// daily midpoint default integration, ACT/360 coupons and 40% recovery.
+// The eight-quote OIS strip ends at six years. Allow 0.5 bp in survival
+// for calendar and long-end extrapolation differences.
+fn check_hazard(envelope: &CalibrationEnvelope, discount_id: &str, hazard_id: &str) {
+    let market = checked_market(envelope);
+    let curve = market.get_discount(discount_id).expect("discount");
+    for (date, expected) in [
+        (date!(2025 - 02 - 03), 0.996015936255),
+        (date!(2025 - 04 - 02), 0.988754776915),
+        (date!(2026 - 01 - 08), 0.953316717583),
+        (date!(2027 - 01 - 08), 0.907713405155),
+        (date!(2028 - 01 - 10), 0.863610121039),
+        (date!(2029 - 01 - 10), 0.821960009741),
+        (date!(2030 - 01 - 09), 0.782589771486),
+        (date!(2031 - 01 - 08), 0.744940426340),
+    ] {
+        let factor = curve.df_on_date(date).expect("discount factor");
+        assert!(
+            (factor - expected).abs() < 1e-5,
+            "{discount_id} {date}: {factor} vs {expected}"
+        );
+    }
+    let hazard = market.get_hazard(hazard_id).expect("hazard");
+    for (date, expected) in [
+        (date!(2026 - 03 - 20), 0.983861484625),
+        (date!(2028 - 03 - 20), 0.936401704946),
+        (date!(2030 - 03 - 20), 0.872938523637),
+        (date!(2032 - 03 - 20), 0.805110833023),
+        (date!(2035 - 03 - 20), 0.703837041851),
+        (date!(2040 - 03 - 20), 0.546587390124),
+    ] {
+        let prob = hazard.sp_on_date(date).expect("survival");
+        assert!(
+            (prob - expected).abs() < 5e-5,
+            "{hazard_id} {date}: {prob} vs {expected}"
+        );
+    }
+}
+
 // Benchmark: GlobalSolve discount curve — representative quote count
 
 fn bench_global_discount_quote_count(c: &mut Criterion) {
@@ -281,6 +345,7 @@ fn bench_global_discount_quote_count(c: &mut Criterion) {
         },
         &format!("{n}q"),
     );
+    check_discount(&env, "USD-OIS-16q");
     group.bench_with_input(BenchmarkId::new("numeric_jac", n), &n, |b, _| {
         b.iter(|| checked_calibrate(black_box(&env)));
     });
@@ -309,6 +374,8 @@ fn bench_global_discount_jacobian(c: &mut Criterion) {
         "jac_analytic",
     );
 
+    check_discount(&env_numeric, "USD-OIS-jac_numeric");
+    check_discount(&env_analytic, "USD-OIS-jac_analytic");
     group.bench_function("numeric_jac_16q", |b| {
         b.iter(|| checked_calibrate(black_box(&env_numeric)));
     });
@@ -340,6 +407,8 @@ fn bench_global_vs_bootstrap(c: &mut Criterion) {
         &format!("gs_{n}q"),
     );
 
+    check_discount(&env_bootstrap, "USD-OIS-bs_16q");
+    check_discount(&env_global, "USD-OIS-gs_16q");
     group.bench_with_input(BenchmarkId::new("bootstrap", n), &n, |b, _| {
         b.iter(|| checked_calibrate(black_box(&env_bootstrap)));
     });
@@ -366,6 +435,7 @@ fn bench_global_hazard_tenor_count(c: &mut Criterion) {
         },
         &format!("{m}t"),
     );
+    check_hazard(&env, "USD-OIS-6t", "BENCH-ENTITY-HZD-6t");
     group.bench_with_input(BenchmarkId::new("global_solve", m), &m, |b, _| {
         b.iter(|| checked_calibrate(black_box(&env)));
     });
@@ -377,6 +447,7 @@ fn bench_global_hazard_tenor_count(c: &mut Criterion) {
         CalibrationMethod::Bootstrap,
         &format!("bs_{m}t"),
     );
+    check_hazard(&env, "USD-OIS-bs_6t", "BENCH-ENTITY-HZD-bs_6t");
     group.bench_with_input(BenchmarkId::new("bootstrap", m), &m, |b, _| {
         b.iter(|| checked_calibrate(black_box(&env)));
     });

@@ -444,19 +444,20 @@ mod smile_tests {
         }
         let positive = SabrSmile::new(shifted, 0.01, 1.0, VolQuoteType::ShiftedBlackLognormal);
         assert!(
-            (positive.display_coordinate(0.005).expect("coordinate") - (0.025_f64 / 0.03).ln())
+            (positive.display_coordinate(0.005).expect("coordinate") - (-0.18232155679395462))
                 .abs()
                 < 1e-15
         );
         assert!(
-            (positive.display_coordinate(0.02).expect("coordinate") - (0.04_f64 / 0.03).ln()).abs()
+            (positive.display_coordinate(0.02).expect("coordinate") - 0.2876820724517809).abs()
                 < 1e-15
         );
 
         let unshifted = SabrParameters::new(0.2, 0.5, 0.3, -0.1).expect("params");
         let smile = SabrSmile::new(unshifted, 100.0, 1.0, VolQuoteType::BlackLognormal);
         assert!(
-            (smile.display_coordinate(110.0).expect("coordinate") - 1.1_f64.ln()).abs() < 1e-15
+            (smile.display_coordinate(110.0).expect("coordinate") - 0.09531017980432487).abs()
+                < 1e-15
         );
         let normal = SabrSmile::new(
             SabrParameters::new(0.01, 0.0, 0.3, -0.1).expect("params"),
@@ -525,6 +526,10 @@ mod smile_tests {
         let repaired = smile
             .repair_arbitrage(&strikes, 1e-8, 10.0)
             .expect("two-strike monotonicity repair");
+        // The independent ATM premium caps both calls after repair.
+        for price in smile.prices(&strikes, &repaired).unwrap() {
+            assert!((price - 2.312547610256058).abs() < 1e-8);
+        }
         let after = smile
             .post_repair_validation(&strikes, &repaired, 1e-8)
             .expect("repaired diagnostics");
@@ -562,7 +567,15 @@ mod smile_tests {
         assert!(smile.repair_arbitrage(&strikes, 1e-8, 0.01).is_err());
         let repaired = smile.repair_arbitrage(&strikes, 1e-8, 10.0).unwrap();
         let p = smile.prices(&strikes, &repaired).expect("prices");
-        assert!((0.0..=5.00000001).contains(&(p[0] - p[1])));
+        // QuantLib Black calls on the independent Hagan quotes. The lower
+        // convex envelope joins the (0,100) anchor to strike 90. Allow
+        // the same 1e-8 premium budget used by the production inversion.
+        for (actual, expected) in
+            p.iter()
+                .zip([37.74612668967422, 33.85525960777886, 29.964392525883497])
+        {
+            assert!((actual - expected).abs() < 1e-8, "premium {actual}");
+        }
     }
 
     #[test]
@@ -618,6 +631,16 @@ mod smile_tests {
             .repair_arbitrage(&strikes, 1e-8, 10.0)
             .expect("normal arbitrage repair");
         assert_eq!(repaired_normal.len(), strikes.len());
+        // Independent Decimal Hagan quotes on a clean grid.
+        for (actual, expected) in repaired_normal.iter().zip([
+            0.010262811419813904,
+            0.010115821711743345,
+            0.010050325520833334,
+            0.010003012385362279,
+            0.009969214341655104,
+        ]) {
+            assert!((actual - expected).abs() < 1e-12);
+        }
 
         let shifted_params =
             SabrParameters::new_with_shift(0.02, 0.5, 0.25, -0.15, 0.03).expect("shifted params");
@@ -638,6 +661,16 @@ mod smile_tests {
             .repair_arbitrage(&strikes, 1e-8, 10.0)
             .expect("shifted arbitrage repair");
         assert_eq!(repaired_shifted.len(), strikes.len());
+        // Independent Decimal Hagan quotes on a clean grid.
+        for (actual, expected) in repaired_shifted.iter().zip([
+            0.14396219036532876,
+            0.1266409631777671,
+            0.12007518781054148,
+            0.1160538180102306,
+            0.11386386610714956,
+        ]) {
+            assert!((actual - expected).abs() < 1e-12);
+        }
     }
 
     /// A clean smile retains its upper-wing premiums.
@@ -648,45 +681,27 @@ mod smile_tests {
         let smile = SabrSmile::new(params, forward, 1.0, VolQuoteType::BlackLognormal);
         let price_abs_tol = 1e-10;
 
-        // A normally-behaved smile: strikes well inside the smile range.
-        // repair_arbitrage should return vols that, when converted back to prices,
-        // form a strictly decreasing sequence — AND the far upper strikes should not
-        // be depressed from their natural level by more than a tiny epsilon.
-        let strikes = vec![80.0, 90.0, 100.0, 110.0, 120.0];
+        let strikes = [80., 90., 100., 110., 120.];
         let repaired = smile
-            .repair_arbitrage(&strikes, price_abs_tol, 10.0)
-            .expect("repair should succeed");
-
+            .repair_arbitrage(&strikes, price_abs_tol, 10.)
+            .unwrap();
         assert_eq!(repaired.len(), strikes.len());
-
-        let repaired_prices: Vec<f64> = strikes
+        // Independent QuantLib Black premiums from Decimal Hagan quotes.
+        let expected = [
+            20.000000002117982,
+            10.000053643852867,
+            0.8033797135794085,
+            6.185688962712099e-06,
+            4.0414662030583487e-11,
+        ];
+        for (price, target) in smile
+            .prices(&strikes, &repaired)
+            .unwrap()
             .iter()
-            .zip(repaired.iter())
-            .map(|(&k, &v)| smile.call_price(k, v).expect("call"))
-            .collect();
-
-        for i in 1..repaired_prices.len() {
-            assert!(
-                repaired_prices[i] <= repaired_prices[i - 1] + 1e-6,
-                "Repaired price at strike {} ({:.8}) exceeds price at strike {} ({:.8})",
-                strikes[i],
-                repaired_prices[i],
-                strikes[i - 1],
-                repaired_prices[i - 1]
-            );
+            .zip(expected)
+        {
+            assert!((price - target).abs() < price_abs_tol, "premium {price}");
         }
-
-        // The upper-wing strike at 120 should be reasonably close to its natural
-        // Black-76 price (not dragged down by cascade).  With the old 0.9999^4
-        // cascade, a price of ~3.0 would be pulled to ~2.9988; we check that the
-        // natural price is unchanged to within 1e-4 (no cascade).
-        let natural_vols = smile.generate_smile(&strikes).expect("smile gen");
-        let natural_120 = smile.call_price(120.0, natural_vols[4]).expect("call");
-        let repaired_120 = repaired_prices[4];
-        assert!(
-            (repaired_120 - natural_120).abs() < 1e-3,
-            "Upper-wing price should not be displaced by cascade: natural={natural_120:.6}, repaired={repaired_120:.6}"
-        );
     }
 
     /// `repair_arbitrage` must re-run no-arbitrage validation on the *repaired*
@@ -717,43 +732,33 @@ mod smile_tests {
         assert!(
             post.status == ArbitrageStatus::Passed,
             "repair_arbitrage output must be re-validated arbitrage-free: \
-             {} butterfly, {} monotonicity violation(s)",
-            post.counts_by_type
-                .get(&ArbitrageType::Butterfly)
-                .copied()
-                .unwrap_or_default(),
-            post.counts_by_type
-                .get(&ArbitrageType::VerticalSpread)
-                .copied()
-                .unwrap_or_default()
+             {:?} butterfly, {:?} monotonicity violation(s)",
+            post.counts_by_type.get(&ArbitrageType::Butterfly),
+            post.counts_by_type.get(&ArbitrageType::VerticalSpread)
         );
 
-        for (k, v) in strikes.iter().zip(repaired.iter()) {
-            assert!(
-                *v > 0.0 && v.is_finite(),
-                "repaired vol at strike {k} must be positive and finite, got {v}"
-            );
+        let expected = [
+            0.08248066655949349,
+            0.07334058858539194,
+            0.06456772264615436,
+            0.05612846233488374,
+            0.04807261495451952,
+            0.04071503592486484,
+            0.035231116986224324,
+            0.033884598953641654,
+            0.03639270501682179,
+            0.04036201045999459,
+            0.04462935438051661,
+            0.04883816754624218,
+            0.05288425389500467,
+        ];
+        for (price, target) in repaired.iter().zip(expected) {
+            assert!((price - target).abs() < 1e-12);
         }
     }
 
-    /// The implied-vol inversion inside `repair_arbitrage` must *surface*
-    /// non-convergence as an error instead of silently returning a stale,
-    /// un-repaired vol.
-    ///
-    /// Failure mode under test: when a repaired target call price is outside
-    /// the Black-76 attainable range, the old 20-iteration Newton loop simply
-    /// exhausted and kept whatever `vol` it had — defeating the repair without
-    /// telling the caller. The fix tracks convergence and returns `Err`.
-    ///
-    /// We force the unreachable-target situation by validating the contract on
-    /// the `post_repair_validation` + inversion path: a target price set above
-    /// the no-arbitrage ceiling `F` cannot be matched by any vol.
     #[test]
     fn test_repair_arbitrage_inversion_can_invert_clean_smile_targets() {
-        // Sanity floor for the fix: on a clean smile every target price equals
-        // the smile's own price, so the inversion MUST converge (no false
-        // non-convergence errors). This guards against the convergence check
-        // being too strict and erroring on valid inputs.
         let params = SabrParameters::new(0.20, 0.5, 0.30, -0.20).expect("valid SABR params");
         let smile = SabrSmile::new(params, 100.0, 1.0, VolQuoteType::BlackLognormal);
         let strikes: Vec<f64> = (80..=120).step_by(5).map(f64::from).collect();
@@ -762,16 +767,28 @@ mod smile_tests {
             .repair_arbitrage(&strikes, 1e-8, 10.0)
             .expect("inversion must converge for a clean, attainable smile");
 
-        let prices: Vec<f64> = strikes
+        // Observe clean prices, and exercise the inversion itself on a
+        // separately priced ATM call and a target above the Black cap.
+        let expected = [
+            20.000000002117982,
+            15.000000284213906,
+            10.000053643852867,
+            5.0111718680659285,
+            0.8033797135794085,
+            0.005353617796431065,
+            6.185688962712099e-06,
+            1.0714460429994688e-08,
+            4.0414662030583487e-11,
+        ];
+        for (price, target) in smile
+            .prices(&strikes, &repaired)
+            .unwrap()
             .iter()
-            .zip(repaired.iter())
-            .map(|(&k, &v)| smile.call_price(k, v).expect("call"))
-            .collect();
-        for i in 1..prices.len() {
-            assert!(
-                prices[i] <= prices[i - 1] + 1e-6,
-                "repaired price curve must be monotone decreasing"
-            );
+            .zip(expected)
+        {
+            assert!((price - target).abs() < 1e-8);
         }
+        assert!((smile.invert_call_price(100.0, 7.965567455405804).unwrap() - 0.2).abs() < 1e-8);
+        assert!(smile.invert_call_price(100.0, 101.0).is_err());
     }
 }

@@ -1,64 +1,87 @@
 use super::super::super::process::heston::HestonProcess;
 use super::*;
 use crate::monte_carlo::process::heston::HestonProcessParams;
+use crate::monte_carlo::{
+    engine::{McEngine, McEngineConfig, McPricingInputs},
+    payoff::vanilla::Forward,
+    rng::philox::PhiloxRng,
+};
+use finstack_quant_core::currency::Currency;
 
 #[test]
 fn payoff_sees_the_full_qe_cell_variance_in_plain_paired_and_captured_paths() {
-    use crate::monte_carlo::engine::{McEngine, McEngineConfig, McPricingInputs};
-    use crate::monte_carlo::rng::philox::PhiloxRng;
-    use crate::monte_carlo::traits::{Payoff, ProcessMetadata};
-    use finstack_quant_core::currency::Currency;
+    use crate::monte_carlo::payoff::barrier::{
+        BarrierBridge, BarrierMonitoring, BarrierOptionParams, BarrierOptionPayoff,
+    };
+    use crate::monte_carlo::traits::ProcessMetadata;
+    use crate::types::OptionType;
     use finstack_quant_core::math::time_grid::TimeGrid;
-    use finstack_quant_core::money::Money;
+    use finstack_quant_core::types::BarrierType;
 
-    #[derive(Clone)]
-    struct CellCheck {
-        deterministic: bool,
-        left_time: f64,
-        left_variance: f64,
-    }
-    impl Payoff for CellCheck {
-        fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
-            let right = state.variance().unwrap();
-            let integrated = state.get_key(StateKey::HestonIntegratedVariance);
-            if state.step == 0 {
-                assert_eq!(integrated, None);
-            } else {
-                let dt = state.time - self.left_time;
-                let expected = if self.deterministic {
-                    0.04 * dt + (self.left_variance - 0.04) * (1.0 - (-2.0 * dt).exp()) / 2.0
-                } else {
-                    0.5 * (self.left_variance + right) * dt
-                };
-                assert!((integrated.unwrap() - expected).abs() < 1e-14);
-                assert_eq!(state.get("heston_integrated_variance"), integrated);
-            }
-            self.left_time = state.time;
-            self.left_variance = right;
-            Ok(())
-        }
-        fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-            assert_eq!(self.left_time, 1.0);
-            Money::new(self.left_variance, currency)
-        }
-        fn reset(&mut self) {
-            self.left_time = 0.0;
-            self.left_variance = 0.0;
-        }
-    }
+    // Andersen (2008) QE-M, original quadratic/exponential forms, evaluated
+    // in Python with erfc and Random123 Philox4x32-10 streams 0..7. Continuous
+    // up-and-out survival uses the log-Brownian bridge conditional law.
 
     let grid = TimeGrid::from_times(vec![0.0, 0.125, 0.7, 1.0]).unwrap();
     let rng = PhiloxRng::new(42);
     let scheme = QeHeston::new();
-    for sigma in [0.0, 0.6] {
+    for (sigma, cells, plain_price, paired_price) in [
+        (
+            0.,
+            [
+                0.013847968677143805,
+                0.044288152765191935,
+                0.01645046722819975,
+            ],
+            3.8860913758230797,
+            3.1663977041392393,
+        ),
+        (
+            0.6,
+            [
+                0.01742375658724679,
+                0.04633988552886252,
+                0.0069426696410508715,
+            ],
+            7.183932459930613,
+            9.127661816418168,
+        ),
+    ] {
         let process = HestonProcess::new(
             HestonProcessParams::new(0.03, 0.01, 2.0, 0.04, sigma, -0.7, 0.12).unwrap(),
         );
-        let payoff = CellCheck {
-            deterministic: sigma == 0.0,
-            left_time: 0.0,
-            left_variance: 0.0,
-        };
+        let mut state = [100., 0.12];
+        let shocks = [
+            [-0.60765105393352, 0.9461447819697145],
+            [-0.5995598696276104, -0.9230151427573763],
+            [-1.0808154976343711, 1.0261796967639814],
+        ];
+        for (index, (&z, expected)) in shocks.iter().zip(cells).enumerate() {
+            let interval = StepInterval {
+                index,
+                t: grid.time(index),
+                dt: grid.dt(index),
+            };
+            let mut node = PathState::new(index + 1, grid.time(index + 1));
+            scheme
+                .step_at_with_state(interval, &process, &mut state, &z, &mut [], &mut node)
+                .unwrap();
+            let cell = node.get_key(StateKey::HestonIntegratedVariance);
+            assert!((cell.unwrap() - expected).abs() < 1e-14);
+            assert_eq!(node.get("heston_integrated_variance"), cell);
+        }
+        let payoff = BarrierOptionPayoff::new(BarrierOptionParams {
+            strike: 90.,
+            barrier: 130.,
+            barrier_type: BarrierType::UpAndOut,
+            option_type: OptionType::Call,
+            notional: 1.,
+            rebate: None,
+            maturity_step: 3,
+            bridge: BarrierBridge::Heston,
+            time_grid: &grid,
+            monitoring: BarrierMonitoring::Continuous { start_step: 0 },
+        });
         let inputs = || McPricingInputs {
             rng: &rng,
             process: &process,
@@ -70,9 +93,19 @@ fn payoff_sees_the_full_qe_cell_variance_in_plain_paired_and_captured_paths() {
         };
         let config = McEngineConfig::new(8, grid.clone()).antithetic(false);
         let plain = McEngine::new(config.clone()).price(inputs()).unwrap();
-        McEngine::new(config.clone().antithetic(true))
+        let paired = McEngine::new(config.clone().antithetic(true))
             .price(inputs())
             .unwrap();
+        assert!(
+            (plain.estimate.mean.amount() - plain_price).abs() < 1e-11,
+            "{sigma} plain {:?}",
+            plain.estimate.mean
+        );
+        assert!(
+            (paired.estimate.mean.amount() - paired_price).abs() < 1e-11,
+            "{sigma} paired {:?}",
+            paired.estimate.mean
+        );
         let captured = McEngine::new(
             config
                 .capture(crate::capture::PathRequest::all())
@@ -122,16 +155,18 @@ fn test_qe_heston_variance_positive() {
     let qe = QeHeston::new();
     let params = HestonProcessParams::new(0.05, 0.02, 2.0, 0.04, 0.3, -0.7, 0.04).expect("valid");
 
-    for z in [-3.0, -1.0, 0.0, 1.0, 3.0] {
-        let v_next = qe.step_variance(
-            0.04,
-            params.model.kappa,
-            params.model.theta,
-            params.model.vol_of_vol,
-            0.01,
-            z,
-        );
-        assert!(v_next >= 0.0, "Variance became negative with z={}", z);
+    let process = HestonProcess::new(params);
+    for (z, expected) in [
+        (-3., 0.023972596260097585),
+        (-1., 0.03406774312231604),
+        (0., 0.039778829138356314),
+        (1., 0.04593225687768396),
+        (3., 0.05956613752620135),
+    ] {
+        let mut x = [100., 0.04];
+        qe.step(&process, 0., 0.01, &mut x, &[0., z], &mut [])
+            .unwrap();
+        assert!((x[1] - expected).abs() < 1e-14);
     }
 }
 
@@ -140,27 +175,13 @@ fn test_qe_heston_mean_reversion() {
     let qe = QeHeston::new();
     let params = HestonProcessParams::new(0.05, 0.02, 2.0, 0.04, 0.1, -0.5, 0.04).expect("valid");
 
-    // Starting above theta
-    let v_high = qe.step_variance(
-        0.08,
-        params.model.kappa,
-        params.model.theta,
-        params.model.vol_of_vol,
-        0.1,
-        0.0,
-    );
-    assert!(v_high < 0.08, "Should mean-revert toward theta");
-
-    // Starting below theta
-    let v_low = qe.step_variance(
-        0.02,
-        params.model.kappa,
-        params.model.theta,
-        params.model.vol_of_vol,
-        0.1,
-        0.0,
-    );
-    assert!(v_low > 0.02, "Should mean-revert toward theta");
+    let process = HestonProcess::new(params);
+    for (v, expected) in [(0.08, 0.07253361575920583), (0.02, 0.023432783683194444)] {
+        let mut x = [100., v];
+        qe.step(&process, 0., 0.1, &mut x, &[0., 0.], &mut [])
+            .unwrap();
+        assert!((x[1] - expected).abs() < 1e-14);
+    }
 }
 
 #[test]
@@ -217,8 +238,8 @@ fn test_integrated_variance_bounds() {
     let int_var = QeHeston::integrated_variance(v_t, v_next, dt);
 
     // Integrated variance should be between v_t * dt and v_next * dt
-    let lower = v_t.min(v_next) * dt;
-    let upper = v_t.max(v_next) * dt;
+    let lower = 0.004;
+    let upper = 0.005;
     assert!(
         int_var >= lower && int_var <= upper,
         "Integrated variance {} out of bounds [{}, {}]",
@@ -227,7 +248,7 @@ fn test_integrated_variance_bounds() {
         upper
     );
 
-    let midpoint = (v_t + v_next) / 2.0 * dt;
+    let midpoint = 0.0045;
     assert!(
         (int_var - midpoint).abs() < 1e-12,
         "Integrated variance should equal midpoint: got {} vs {}",
@@ -242,7 +263,7 @@ fn test_integrated_variance_symmetric() {
     let dt = 0.1;
 
     let int_var = QeHeston::integrated_variance(v, v, dt);
-    let expected = v * dt;
+    let expected = 0.004;
 
     assert!(
         (int_var - expected).abs() < 1e-12,
@@ -255,8 +276,8 @@ fn test_integrated_variance_symmetric() {
 #[test]
 fn integrated_variance_preserves_representable_extremes() {
     let tiny = f64::from_bits(1);
-    for (v, dt) in [(1.0, tiny), (tiny, 1.0), (f64::MAX, 1.0)] {
-        assert_eq!(QeHeston::integrated_variance(v, v, dt), v * dt);
+    for (v, dt, expected) in [(1., tiny, tiny), (tiny, 1., tiny), (f64::MAX, 1., f64::MAX)] {
+        assert_eq!(QeHeston::integrated_variance(v, v, dt), expected);
     }
 }
 
@@ -265,9 +286,14 @@ fn test_integrated_variance_various_dt() {
     let v_t = 0.04;
     let v_next = 0.05;
 
-    for dt in [0.001, 0.01, 0.1, 0.25, 1.0] {
+    for (dt, midpoint) in [
+        (0.001, 0.000045),
+        (0.01, 0.00045),
+        (0.1, 0.0045),
+        (0.25, 0.01125),
+        (1., 0.045),
+    ] {
         let int_var = QeHeston::integrated_variance(v_t, v_next, dt);
-        let midpoint = (v_t + v_next) / 2.0 * dt;
 
         assert!(
             (int_var - midpoint).abs() < 1e-12,
@@ -284,16 +310,16 @@ fn test_with_psi_c() {
     let qe = QeHeston::with_psi_c(2.0).expect("psi_c = 2.0 is the Andersen upper bound");
     let params = HestonProcessParams::new(0.05, 0.02, 2.0, 0.04, 0.3, -0.7, 0.04).expect("valid");
 
-    for z in [-2.0, 0.0, 2.0] {
-        let v = qe.step_variance(
-            0.04,
-            params.model.kappa,
-            params.model.theta,
-            params.model.vol_of_vol,
-            0.1,
-            z,
-        );
-        assert!(v >= 0.0);
+    let process = HestonProcess::new(params);
+    for (z, expected) in [
+        (-2., 0.011669534773514595),
+        (0., 0.03810044646347386),
+        (2., 0.07972778644564225),
+    ] {
+        let mut x = [100., 0.04];
+        qe.step(&process, 0., 0.1, &mut x, &[0., z], &mut [])
+            .unwrap();
+        assert!((x[1] - expected).abs() < 1e-14);
     }
 }
 
@@ -321,36 +347,12 @@ fn test_qe_heston_spot_update_uses_k0_star_correction() {
     let z = vec![0.3, -0.2];
     let mut work = vec![];
 
-    // Reconstruct the expected Andersen §4.2 K0* update independently.
-    let params = heston.params();
-    let s_t = x[0];
-    let v_t = x[1];
-    let regime = qe_regime(
-        v_t,
-        params.model.kappa,
-        params.model.theta,
-        params.model.vol_of_vol,
-        dt,
-        1.5,
-    );
-    let v_next = regime.sample(z[1]).expect("QE sample");
-    let (c0, c1, c2) = (0.0, 0.5 * dt, 0.5 * dt); // trapezoidal γ1=γ2=½
-    let int_var = c0 + c1 * v_t + c2 * v_next;
-    let rho = params.model.rho;
-    let one_minus_rho2 = 1.0 - rho * rho;
-    let a_pre = -0.5 * c2 + rho / params.model.vol_of_vol * (params.model.kappa * c2 + 1.0);
-    let a_coeff = a_pre + 0.5 * one_minus_rho2 * c2;
-    let mgf = regime.exp_moment(a_coeff).expect("finite MGF");
-    let k0_star = -mgf.ln() - 0.5 * one_minus_rho2 * (c0 + c1 * v_t);
-    let expected_log_return = (params.r - params.q) * dt
-        + k0_star
-        + a_pre * v_next
-        + one_minus_rho2.sqrt() * int_var.sqrt() * z[0];
-    let expected_spot = s_t * expected_log_return.exp();
+    // Andersen §4.2, uncentered MGF (Python math).
+    let expected_spot = 102.92732141277466;
 
     qe.step(&heston, 0.0, dt, &mut x, &z, &mut work)
         .expect("valid simulation step");
-
+    assert!((x[1] - 0.03292561243298716).abs() < 1e-14);
     assert!(
         (x[0] - expected_spot).abs() < 1e-12,
         "expected spot {} but got {}",
@@ -365,39 +367,31 @@ fn test_qe_heston_spot_update_uses_k0_star_correction() {
 /// plain Itô-compensated QE drift is visibly biased.
 #[test]
 fn k0_star_one_step_martingale() {
-    use crate::monte_carlo::rng::philox::PhiloxRng;
-    use crate::monte_carlo::traits::RandomStream;
-
     let heston = crate::monte_carlo::process::heston::HestonProcessParams::new(
         0.05, 0.0, 0.5, 0.04, 1.0, -0.9, 0.04,
     )
     .map(HestonProcess::new)
     .expect("valid");
-    let qe = QeHeston::new();
-    let dt = 0.25; // coarse quarterly step
-    let params = heston.params();
-
-    let mut rng = PhiloxRng::new(0xA11D_0001);
-    let n = 400_000usize;
-    let mut zs = vec![0.0; 2 * n];
-    rng.fill_std_normals(&mut zs).expect("normal draws");
-
-    let mut sum = 0.0;
-    let mut sum_sq = 0.0;
-    let mut work = vec![];
-    for i in 0..n {
-        let mut x = vec![1.0, 0.04];
-        let z = [zs[2 * i], zs[2 * i + 1]];
-        qe.step(&heston, 0.0, dt, &mut x, &z, &mut work)
-            .expect("valid simulation step");
-        sum += x[0];
-        sum_sq += x[0] * x[0];
-    }
-    let npf = n as f64;
-    let mean = sum / npf;
-    let var = (sum_sq / npf - mean * mean).max(0.0);
-    let se = (var / npf).sqrt();
-    let target = ((params.r - params.q) * dt).exp();
+    let engine = McEngine::new(
+        McEngineConfig::uniform(400_000, 0.25, 1)
+            .unwrap()
+            .antithetic(false),
+    );
+    let estimate = engine
+        .price(McPricingInputs {
+            rng: &PhiloxRng::new(0xA11D_0001),
+            process: &heston,
+            disc: &QeHeston::new(),
+            initial_state: &[1., 0.04],
+            payoff: &Forward::long(0., 1., 1),
+            currency: Currency::USD,
+            discount_factor: 1.,
+        })
+        .expect("QE-M forward")
+        .estimate;
+    let mean = estimate.mean.amount();
+    let se = estimate.stderr.unwrap();
+    let target = 1.0125784515406344; // 5% continuous carry, Python math.
     assert!(
         (mean - target).abs() < 4.0 * se,
         "one-step E[S]={mean} must equal {target} within 4·SE={:.2e}",
@@ -410,43 +404,32 @@ fn k0_star_one_step_martingale() {
 /// (analytic drift, no K0*) drifts measurably.
 #[test]
 fn k0_star_multi_step_martingale_at_high_vol_of_vol() {
-    use crate::monte_carlo::rng::philox::PhiloxRng;
-    use crate::monte_carlo::traits::RandomStream;
-
     let r = 0.05;
     let heston = crate::monte_carlo::process::heston::HestonProcessParams::new(
         r, 0.0, 0.5, 0.04, 1.0, -0.9, 0.04,
     )
     .map(HestonProcess::new)
     .expect("valid");
-    let qe = QeHeston::new();
-    let t_end = 1.0;
-    let n_steps = 12usize; // coarse monthly grid
-    let dt = t_end / n_steps as f64;
-
-    let mut rng = PhiloxRng::new(0xA11D_0002);
-    let n_paths = 200_000usize;
-    let mut zs = vec![0.0; 2 * n_steps];
-
-    let mut sum = 0.0;
-    let mut sum_sq = 0.0;
-    let mut work = vec![];
-    for _ in 0..n_paths {
-        rng.fill_std_normals(&mut zs).expect("normal draws");
-        let mut x = vec![1.0, 0.04];
-        for k in 0..n_steps {
-            let z = [zs[2 * k], zs[2 * k + 1]];
-            qe.step(&heston, k as f64 * dt, dt, &mut x, &z, &mut work)
-                .expect("valid simulation step");
-        }
-        sum += x[0];
-        sum_sq += x[0] * x[0];
-    }
-    let npf = n_paths as f64;
-    let mean = sum / npf;
-    let var = (sum_sq / npf - mean * mean).max(0.0);
-    let se = (var / npf).sqrt();
-    let target = (r * t_end).exp();
+    let engine = McEngine::new(
+        McEngineConfig::uniform(200_000, 1., 12)
+            .unwrap()
+            .antithetic(false),
+    );
+    let estimate = engine
+        .price(McPricingInputs {
+            rng: &PhiloxRng::new(0xA11D_0002),
+            process: &heston,
+            disc: &QeHeston::new(),
+            initial_state: &[1., 0.04],
+            payoff: &Forward::long(0., 1., 12),
+            currency: Currency::USD,
+            discount_factor: 1.,
+        })
+        .expect("QE-M forward")
+        .estimate;
+    let mean = estimate.mean.amount();
+    let se = estimate.stderr.unwrap();
+    let target = 1.0512710963760241; // 5% continuous carry, Python math.
     assert!(
         (mean - target).abs() < 4.0 * se,
         "E[S_T]={mean} must equal S_0·e^{{rT}}={target} within 4·SE={:.2e}",
@@ -477,11 +460,19 @@ fn test_qe_heston_rejects_invalid_correlation() {
 
 #[test]
 fn centered_leverage_survives_underflow_and_vanishing_variance_noise() {
-    for (sigma, kappa, theta, v, dt, z, target) in [
-        (1e-100, 1.0, 0.04, 0.04, 1.0, [0.0, 1.0], 85.40102373),
-        (0.0, 2.0_f64.ln(), 0.08, 0.0, 1.0, [1.0, 0.0], 118.31254484),
+    for (rate, sigma, kappa, theta, v, dt, z, target) in [
+        (0., 1e-100, 1., 0.04, 0.04, 1., [0., 1.], 85.40102373),
+        (
+            0.03,
+            0.,
+            std::f64::consts::LN_2,
+            0.08,
+            0.,
+            1.,
+            [1., 0.],
+            118.31254484,
+        ),
     ] {
-        let rate = if sigma == 0.0 { 0.03 } else { 0.0 };
         let process = HestonProcess::new(
             HestonProcessParams::new(rate, 0.0, kappa, theta, sigma, -0.7, v).unwrap(),
         );

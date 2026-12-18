@@ -26,22 +26,24 @@ use time::macros::date;
 /// Build a discount curve with a given flat rate.
 fn build_discount_curve(rate: f64) -> DiscountCurve {
     let as_of = date!(2025 - 01 - 01);
-    DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .day_count(DayCount::Act365F)
-        .knots([
-            (0.0f64, 1.0f64),
-            (1.0f64, (-rate * 1.0).exp()),
-            (2.0f64, (-rate * 2.0).exp()),
-            (5.0f64, (-rate * 5.0).exp()),
-            (10.0f64, (-rate * 10.0).exp()),
-            (20.0f64, (-rate * 20.0).exp()),
-            (30.0f64, (-rate * 30.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        as_of,
+        &[
+            (0.0, rate),
+            (1.0, rate),
+            (2.0, rate),
+            (5.0, rate),
+            (10.0, rate),
+            (20.0, rate),
+            (30.0, rate),
+        ],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act365F,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap()
 }
 
 #[test]
@@ -149,40 +151,19 @@ proptest! {
 
         let results = registry.compute(&metrics, &mut context).expect("Metrics should compute");
 
-        let parallel_dv01 = results.get(&MetricId::Dv01).copied().unwrap_or(0.0);
-        let series: Vec<(String, f64)> = context
-            .computed
-            .iter()
-            .filter_map(|(k, v)| {
-                k.as_str()
-                    .strip_prefix("bucketed_dv01::")
-                    .map(|label| (label.to_string(), *v))
-            })
-            .collect();
-
-        if !series.is_empty() {
-            let sum_bucketed: f64 = series.iter().map(|(_, v)| v).sum();
-            let diff = (sum_bucketed - parallel_dv01).abs();
-
-            // Skip near-zero cases where relative error is meaningless
-            if parallel_dv01.abs() > 10.0 {
-                // Sum should match parallel within 0.1%
-                let diff_pct = ((sum_bucketed - parallel_dv01) / parallel_dv01).abs();
-                prop_assert!(
-                    diff_pct < 0.001,
-                    "Bucketed DV01 sum ({:.4}) should match parallel ({:.4}) within 0.1%, got {:.3}%",
-                    sum_bucketed, parallel_dv01, diff_pct * 100.0
-                );
-            } else {
-                prop_assert!(
-                    diff < 5.0,
-                    "Bucketed DV01 sum ({:.4}) should match parallel ({:.4}) within $5, diff {:.4}",
-                    sum_bucketed,
-                    parallel_dv01,
-                    diff
-                );
-            }
+        let parallel_dv01 = results[&MetricId::Dv01];
+        let bucketed = results[&MetricId::BucketedDv01];
+        for key in ["bucketed_dv01::USD-OIS::1y", "bucketed_dv01::USD-OIS::5y"] {
+            prop_assert!(
+                context.computed.iter().any(|(id, value)| id.as_str() == key && value.is_finite()),
+                "Missing or invalid {}", key
+            );
         }
+        prop_assert!(parallel_dv01 < 0.0);
+        prop_assert!(
+            (bucketed - parallel_dv01).abs() < 0.001 * parallel_dv01.abs(),
+            "Bucketed DV01 {bucketed} should match parallel {parallel_dv01} within 0.1%"
+        );
     }
 
     /// Property: Both bucketed and parallel DV01 should be negative for long bond positions.
@@ -231,7 +212,7 @@ proptest! {
         );
 
         let results = registry.compute(&metrics, &mut context).expect("Metrics should compute");
-        let dv01 = results.get(&MetricId::Dv01).copied().unwrap_or(0.0);
+        let dv01 = results.get(&MetricId::Dv01).copied().expect("requested metric is required");
 
         // DV01 should be negative for long bond
         prop_assert!(
@@ -265,18 +246,16 @@ mod mc_invariants {
     fn create_mc_market(spot: f64, vol: f64, rate: f64) -> MarketContext {
         let as_of = date!(2024 - 01 - 01);
 
-        let disc = DiscountCurve::builder("USD-OIS")
-            .base_date(as_of)
-            .day_count(DayCount::Act365F)
-            .knots([
-                (0.0f64, 1.0f64),
-                (1.0f64, (-rate).exp()),
-                (2.0f64, (-rate * 2.0).exp()),
-            ])
-            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .unwrap();
+        let disc = DiscountCurve::from_zero_rates(
+            "USD-OIS",
+            as_of,
+            &[(0.0, rate), (1.0, rate), (2.0, rate)],
+            finstack_quant_core::math::Compounding::Continuous,
+            DayCount::Act365F,
+            finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+            finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+        )
+        .unwrap();
 
         let vol_surface = VolSurface::builder("SPOT_VOL")
             .secondary_axis(VolSurfaceAxis::Strike)
@@ -436,19 +415,21 @@ mod cds_invariants {
     ) -> (DiscountCurve, HazardCurve) {
         let as_of = date!(2025 - 01 - 01);
 
-        let disc = DiscountCurve::builder("USD-OIS")
-            .base_date(as_of)
-            .day_count(DayCount::Act365F)
-            .knots([
-                (0.0f64, 1.0f64),
-                (1.0f64, (-flat_rate).exp()),
-                (5.0f64, (-flat_rate * 5.0).exp()),
-                (10.0f64, (-flat_rate * 10.0).exp()),
-            ])
-            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .unwrap();
+        let disc = DiscountCurve::from_zero_rates(
+            "USD-OIS",
+            as_of,
+            &[
+                (0.0, flat_rate),
+                (1.0, flat_rate),
+                (5.0, flat_rate),
+                (10.0, flat_rate),
+            ],
+            finstack_quant_core::math::Compounding::Continuous,
+            DayCount::Act365F,
+            finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+            finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+        )
+        .unwrap();
 
         let hazard = HazardCurve::builder("TEST-CREDIT")
             .base_date(as_of)
@@ -518,7 +499,7 @@ mod cds_invariants {
                 "TEST-CREDIT",
             ).expect("CDS construction should succeed");
 
-            // Override recovery rate
+            // Set the contractual recovery to the observed market recovery.
             let mut cds_with_recovery = cds;
             cds_with_recovery.protection_leg.recovery_rate = recovery;
 
@@ -529,7 +510,7 @@ mod cds_invariants {
             prop_assert!(
                 ps > 0.0,
                 "Par spread ({:.2} bp) should be positive for hazard rate {:.4}",
-                ps * 10000.0,
+                ps,
                 hazard_rate
             );
         }
@@ -589,12 +570,52 @@ mod cds_invariants {
     }
 }
 
+fn build_cds_market(flat_rate: f64, spread_bp: f64) -> MarketContext {
+    let as_of = date!(2025 - 01 - 01);
+
+    let disc = DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        as_of,
+        &[
+            (0.0, flat_rate),
+            (1.0, flat_rate),
+            (5.0, flat_rate),
+            (10.0, flat_rate),
+            (30.0, flat_rate),
+        ],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act365F,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap();
+
+    let source = MarketContext::new()
+        .insert(disc)
+        .expect("insert market curve");
+    let hazard = crate::metrics::credit_support::calibrated_hazard_curve_with_pillars(
+        &source,
+        as_of,
+        "TEST-CREDIT",
+        "TEST-CREDIT",
+        "USD-OIS",
+        &[
+            (365, spread_bp),
+            (3 * 365, spread_bp),
+            (5 * 365, spread_bp),
+            (10 * 365, spread_bp),
+        ],
+    )
+    .expect("hazard calibration should succeed");
+
+    source.insert(hazard).expect("insert market curve")
+}
+
 /// Property tests for bucketed CS01 invariants.
 mod cs01_invariants {
+    use super::build_cds_market;
     use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::dates::{DateExt, DayCount};
-    use finstack_quant_core::market_data::context::MarketContext;
-    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_core::dates::DateExt;
     use finstack_quant_core::money::Money;
 
     use finstack_quant_valuations::instruments::Instrument;
@@ -602,46 +623,6 @@ mod cs01_invariants {
     use proptest::prelude::*;
     use proptest::test_runner::FileFailurePersistence::WithSource;
     use time::macros::date;
-
-    fn build_cds_market(flat_rate: f64, hazard_rate: f64) -> MarketContext {
-        let as_of = date!(2025 - 01 - 01);
-
-        let disc = DiscountCurve::builder("USD-OIS")
-            .base_date(as_of)
-            .day_count(DayCount::Act365F)
-            .knots([
-                (0.0f64, 1.0f64),
-                (1.0f64, (-flat_rate).exp()),
-                (5.0f64, (-flat_rate * 5.0).exp()),
-                (10.0f64, (-flat_rate * 10.0).exp()),
-                (30.0f64, (-flat_rate * 30.0).exp()),
-            ])
-            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .unwrap();
-
-        let source = MarketContext::new()
-            .insert(disc)
-            .expect("insert market curve");
-        let spread_bp = hazard_rate * 0.6 * 10_000.0;
-        let hazard = crate::metrics::credit_support::calibrated_hazard_curve_with_pillars(
-            &source,
-            as_of,
-            "TEST-CREDIT",
-            "TEST-CREDIT",
-            "USD-OIS",
-            &[
-                (365, spread_bp),
-                (3 * 365, spread_bp),
-                (5 * 365, spread_bp),
-                (10 * 365, spread_bp),
-            ],
-        )
-        .expect("hazard calibration should succeed");
-
-        source.insert(hazard).expect("insert market curve")
-    }
 
     proptest! {
         #![proptest_config(ProptestConfig {
@@ -656,7 +637,7 @@ mod cs01_invariants {
         #[test]
         fn prop_cs01_positive_for_protection_buyer(
             spread_bp in 50.0f64..300.0f64,
-            hazard_rate in 0.01f64..0.03f64,
+            quote_bp in 60.0f64..180.0f64,
         ) {
             let as_of = date!(2025 - 01 - 01);
             let maturity = as_of.add_months(60).expect("valid date shift");
@@ -671,7 +652,7 @@ mod cs01_invariants {
                 "TEST-CREDIT",
             ).expect("CDS construction should succeed");
 
-            let market = build_cds_market(0.04, hazard_rate);
+            let market = build_cds_market(0.04, quote_bp);
             let results = cds.price_with_metrics(
                 &market,
                 as_of,
@@ -681,7 +662,7 @@ mod cs01_invariants {
             let cs01 = results.measures
                 .get(&MetricId::Cs01)
                 .copied()
-                .unwrap_or(0.0);
+                .expect("requested metric is required");
 
             // CS01 should be positive for protection buyer
             // (spread widening increases protection value)
@@ -751,19 +732,16 @@ mod cs_gamma_consistency {
 
         // A directly specified hazard curve has no lossless quote replay recipe,
         // so standard CS-Gamma must reject it instead of changing risk units.
-        let disc = DiscountCurve::builder("USD-OIS")
-            .base_date(as_of)
-            .day_count(DayCount::Act365F)
-            .knots([
-                (0.0f64, 1.0f64),
-                (1.0f64, (-0.04f64).exp()),
-                (5.0f64, (-0.04f64 * 5.0).exp()),
-                (10.0f64, (-0.04f64 * 10.0).exp()),
-            ])
-            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .unwrap();
+        let disc = DiscountCurve::from_zero_rates(
+            "USD-OIS",
+            as_of,
+            &[(0.0, 0.04), (1.0, 0.04), (5.0, 0.04), (10.0, 0.04)],
+            finstack_quant_core::math::Compounding::Continuous,
+            DayCount::Act365F,
+            finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+            finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+        )
+        .unwrap();
         let hazard_no_par = HazardCurve::builder("TEST-CREDIT-NOPAR")
             .base_date(as_of)
             .day_count(DayCount::Act365F)
@@ -786,55 +764,14 @@ mod cs_gamma_consistency {
 /// Tests for bucketed CS01 sum invariants.
 #[cfg(test)]
 mod bucketed_cs01_invariants {
+    use super::build_cds_market;
     use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::dates::{DateExt, DayCount};
-    use finstack_quant_core::market_data::context::MarketContext;
-    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_core::dates::DateExt;
     use finstack_quant_core::money::Money;
 
     use finstack_quant_valuations::instruments::Instrument;
     use finstack_quant_valuations::metrics::MetricId;
     use time::macros::date;
-
-    fn build_cds_market(flat_rate: f64, hazard_rate: f64) -> MarketContext {
-        let as_of = date!(2025 - 01 - 01);
-
-        let disc = DiscountCurve::builder("USD-OIS")
-            .base_date(as_of)
-            .day_count(DayCount::Act365F)
-            .knots([
-                (0.0f64, 1.0f64),
-                (1.0f64, (-flat_rate).exp()),
-                (5.0f64, (-flat_rate * 5.0).exp()),
-                (10.0f64, (-flat_rate * 10.0).exp()),
-                (30.0f64, (-flat_rate * 30.0).exp()),
-            ])
-            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .unwrap();
-
-        let source = MarketContext::new()
-            .insert(disc)
-            .expect("insert market curve");
-        let spread_bp = hazard_rate * 0.6 * 10_000.0;
-        let hazard = crate::metrics::credit_support::calibrated_hazard_curve_with_pillars(
-            &source,
-            as_of,
-            "TEST-CREDIT",
-            "TEST-CREDIT",
-            "USD-OIS",
-            &[
-                (365, spread_bp),
-                (3 * 365, spread_bp),
-                (5 * 365, spread_bp),
-                (10 * 365, spread_bp),
-            ],
-        )
-        .expect("hazard calibration should succeed");
-
-        source.insert(hazard).expect("insert market curve")
-    }
 
     /// Test that bucketed CS01 values are consistent with parallel CS01.
     ///
@@ -857,7 +794,7 @@ mod bucketed_cs01_invariants {
         )
         .expect("CDS construction should succeed");
 
-        let market = build_cds_market(0.04, 0.02);
+        let market = build_cds_market(0.04, 120.0);
         let results = cds
             .price_with_metrics(
                 &market,
@@ -870,7 +807,7 @@ mod bucketed_cs01_invariants {
             .measures
             .get(&MetricId::Cs01)
             .copied()
-            .unwrap_or(0.0);
+            .expect("requested metric is required");
 
         // Parallel CS01 should be positive for protection buyer
         assert!(
@@ -891,7 +828,13 @@ mod bucketed_cs01_invariants {
             "Bucketed CS01 should have at least one non-zero bucket"
         );
 
-        let bucket_sum: f64 = series.iter().map(|(_, value)| **value).sum();
+        assert_eq!(series.len(), 4, "one bucket per calibration quote");
+        let bucket_sum = results.measures[&MetricId::BucketedCs01];
+        // Independent secant fit to the four 120 bp quotes at each +/-1 bp
+        // shock. 12-point Gauss-Legendre coupon integration with ACT/365F
+        // discounting, USD per bp to one cent for bootstrap residuals.
+        assert!((parallel_cs01 - 4_322.891_158_33).abs() < 0.01);
+        assert!((bucket_sum - 4_322.890_699_08).abs() < 0.01);
         let tolerance = 0.02 * parallel_cs01.abs().max(1.0);
         assert!(
             (bucket_sum - parallel_cs01).abs() <= tolerance,
@@ -950,31 +893,22 @@ mod additional_invariants {
             let results = registry
                 .compute(&metrics, &mut context)
                 .expect("Metrics should compute");
-            let parallel_dv01 = results.get(&MetricId::Dv01).copied().unwrap_or(0.0);
-
-            let series: Vec<(String, f64)> = context
-                .computed
-                .iter()
-                .filter_map(|(k, v)| {
-                    k.as_str()
-                        .strip_prefix("bucketed_dv01::")
-                        .map(|label| (label.to_string(), *v))
-                })
-                .collect();
-
-            if !series.is_empty() {
-                let sum_bucketed: f64 = series.iter().map(|(_, v)| v).sum();
-
-                let diff_pct = ((sum_bucketed - parallel_dv01) / parallel_dv01).abs();
+            let parallel_dv01 = results[&MetricId::Dv01];
+            let bucketed = results[&MetricId::BucketedDv01];
+            for key in ["bucketed_dv01::USD-OIS::1y", "bucketed_dv01::USD-OIS::5y"] {
                 assert!(
-                    diff_pct < 0.001,
-                    "{}Y bond: bucketed sum ({:.2}) vs parallel ({:.2}), diff: {:.4}%",
-                    years,
-                    sum_bucketed,
-                    parallel_dv01,
-                    diff_pct * 100.0
+                    context
+                        .computed
+                        .iter()
+                        .any(|(id, value)| id.as_str() == key && value.is_finite()),
+                    "Missing or invalid {key}"
                 );
             }
+            assert!(parallel_dv01 < 0.0);
+            assert!(
+                (bucketed - parallel_dv01).abs() < 0.001 * parallel_dv01.abs(),
+                "{years}Y bond bucketed total {bucketed} vs parallel {parallel_dv01}"
+            );
         }
     }
 }

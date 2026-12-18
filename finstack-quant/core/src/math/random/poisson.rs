@@ -172,57 +172,21 @@ pub fn poisson_inverse_cdf(lambda: f64, u: f64) -> crate::Result<usize> {
 mod tests {
     use super::*;
 
-    /// Independent Poisson PMF sum for `P(N <= k)` via log-factorial `libm::lgamma`.
-    fn independent_poisson_cdf(lambda: f64, k: usize) -> f64 {
-        let log_lambda = lambda.ln();
-        let mut sum = 0.0_f64;
-        for j in 0..=k {
-            let log_pmf = (j as f64) * log_lambda - lambda - libm::lgamma((j + 1) as f64);
-            sum += log_pmf.exp();
-        }
-        sum
-    }
-
-    /// Independent Poisson survival sum `P(N > k)` for moderate `lambda` where
-    /// mass above `max_j` is negligible.
-    fn independent_poisson_sf(lambda: f64, k: usize, max_j: usize) -> f64 {
-        let log_lambda = lambda.ln();
-        let mut tail = 0.0_f64;
-        for j in (k + 1)..=max_j {
-            let log_pmf = (j as f64) * log_lambda - lambda - libm::lgamma((j + 1) as f64);
-            tail += log_pmf.exp();
-        }
-        tail
-    }
-
+    // Offline 60-digit Decimal Poisson probabilities, normalized around
+    // the mode over a window wider than 20 standard deviations. Each count
+    // is the first whose cumulative mass reaches the binary64 probability.
     #[test]
     fn probability_within_rounding_of_one_hands_over_to_the_cdf_search() {
-        let u = 1.0 - f64::EPSILON / 2.0;
-        let count = poisson_inverse_cdf(0.04, u).expect("near-one quantile");
-        assert!(count < 40, "a 0.04 intensity cannot need {count} jumps");
-        assert!(independent_poisson_sf(0.04, count, 100) <= 1.0 - u);
-        assert!(independent_poisson_sf(0.04, count - 1, 100) > 1.0 - u);
+        assert_eq!(poisson_inverse_cdf(0.04, 1.0_f64.next_down()).unwrap(), 8);
     }
 
     #[test]
     fn near_one_quantiles_use_the_smallest_count_satisfying_the_tail() {
-        let u = 1.0_f64.next_down();
         for (lambda, expected) in [(5e-16, 1), (10.0, 45), (20.0, 67)] {
-            let count = poisson_inverse_cdf(lambda, u).unwrap();
-            assert_eq!(count, expected);
-            let survival = |k| {
-                let mut mass = (-lambda).exp();
-                let mut tail = 0.0;
-                for j in 1..=200 {
-                    mass *= lambda / j as f64;
-                    if j > k {
-                        tail += mass;
-                    }
-                }
-                tail
-            };
-            assert!(survival(count - 1) > 1.0 - u);
-            assert!(survival(count) <= 1.0 - u);
+            assert_eq!(
+                poisson_inverse_cdf(lambda, 1.0_f64.next_down()).unwrap(),
+                expected
+            );
         }
     }
 
@@ -235,78 +199,55 @@ mod tests {
     }
 
     #[test]
-    fn quantile_brackets_cdf_on_both_sides_of_normal_approximation_threshold() {
-        for lambda in [29.9, 30.0, 30.1, 100.0] {
-            for probability in [0.01, 0.3, 0.5, 0.9, 0.999] {
-                let count = poisson_inverse_cdf(lambda, probability).expect("valid quantile");
-                if probability <= 0.5 {
-                    assert!(independent_poisson_cdf(lambda, count) >= probability);
-                    if count > 0 {
-                        assert!(independent_poisson_cdf(lambda, count - 1) < probability);
-                    }
-                } else {
-                    assert!(independent_poisson_sf(lambda, count, 500) <= 1.0 - probability);
-                    if count > 0 {
-                        assert!(independent_poisson_sf(lambda, count - 1, 500) > 1.0 - probability);
-                    }
-                }
+    fn quantiles_across_inversion_threshold() {
+        let probabilities = [0.01, 0.3, 0.5, 0.9, 0.999];
+        for (lambda, counts) in [
+            (29.9, [18, 27, 30, 37, 48]),
+            (30.0, [18, 27, 30, 37, 48]),
+            (30.1, [18, 27, 30, 37, 48]),
+            (100.0, [77, 95, 100, 113, 132]),
+        ] {
+            for (u, expected) in probabilities.into_iter().zip(counts) {
+                assert_eq!(
+                    poisson_inverse_cdf(lambda, u).unwrap(),
+                    expected,
+                    "lambda={lambda}, p={u}"
+                );
             }
         }
     }
 
     #[test]
     fn quantile_is_monotone_and_exact_up_to_max_lambda_and_rejects_above_cap() {
-        let probabilities = [
-            0.0,
-            1e-6,
-            0.01,
-            0.5,
-            0.9,
-            0.99,
-            0.9999,
-            1.0 - f64::EPSILON / 2.0,
-        ];
-        for lambda in [0.04, 29.9, 30.0, 30.1, 100.0, 1e4, 1e6, 1e8] {
-            let counts: Vec<usize> = probabilities
-                .iter()
-                .map(|&u| poisson_inverse_cdf(lambda, u).expect("valid quantile"))
-                .collect();
-            assert!(
-                counts.windows(2).all(|pair| pair[0] <= pair[1]),
-                "non-monotone counts for lambda={lambda}: {counts:?}"
-            );
-            // Verify exact log-tail bracketing on every interior probability.
-            let log_lambda = lambda.ln();
-            for (&u, &k) in probabilities.iter().zip(&counts).skip(1) {
-                let upper = u > 0.5;
-                let log_thresh = if upper { (-u).ln_1p() } else { u.ln() };
-                if k > 0 {
-                    let at_k =
-                        gamma_log_tail_direct((k + 1) as f64, lambda, log_lambda, upper).unwrap();
-                    let at_prev = if k == 1 {
-                        if upper {
-                            if lambda < LN_2 {
-                                (-(-lambda).exp_m1()).ln()
-                            } else {
-                                (-(-lambda).exp()).ln_1p()
-                            }
-                        } else {
-                            -lambda
-                        }
-                    } else {
-                        gamma_log_tail_direct(k as f64, lambda, log_lambda, upper).unwrap()
-                    };
-                    if upper {
-                        assert!(at_k <= log_thresh && at_prev > log_thresh);
-                    } else {
-                        assert!(at_k >= log_thresh && at_prev < log_thresh);
-                    }
-                }
-            }
+        let probabilities = [0.0, 1e-6, 0.01, 0.5, 0.9, 0.99, 0.9999, 1.0_f64.next_down()];
+        for (lambda, expected) in [
+            (0.04, [0, 0, 0, 0, 0, 1, 2, 8]),
+            (29.9, [0, 8, 18, 30, 37, 43, 52, 85]),
+            (30.0, [0, 8, 18, 30, 37, 43, 52, 85]),
+            (30.1, [0, 8, 18, 30, 37, 44, 53, 85]),
+            (100.0, [0, 56, 77, 100, 113, 124, 139, 193]),
+            (1e4, [0, 9528, 9768, 10000, 10128, 10233, 10374, 10832]),
+            (
+                1e6,
+                [
+                    0, 995250, 997674, 1000000, 1001282, 1002327, 1003721, 1008221,
+                ],
+            ),
+            (
+                1e8,
+                [
+                    0, 99952469, 99976737, 100000000, 100012816, 100023264, 100037192, 100082106,
+                ],
+            ),
+        ] {
+            let counts =
+                probabilities.map(|u| poisson_inverse_cdf(lambda, u).expect("valid quantile"));
+            assert_eq!(counts, expected, "lambda={lambda}");
+            assert!(counts.windows(2).all(|pair| pair[0] <= pair[1]));
         }
 
         // Above the 1e8 cap, fail fast with Validation rather than corrupting or hanging.
-        assert!(poisson_inverse_cdf(1e8 + 1.0, 0.5).is_err());
+        assert!(poisson_inverse_cdf(100_000_001.0, 0.5).is_err());
         assert!(poisson_inverse_cdf(1e14, 0.02275).is_err());
         assert!(poisson_inverse_cdf(1e16, 0.5).is_err());
     }
@@ -326,23 +267,31 @@ mod tests {
     }
 
     #[test]
-    fn compensated_exponential_moment_is_accurate_across_threshold() {
-        let n_samples = 100_000usize;
-        let jump_mean = -0.2_f64;
-        for lambda in [29.9, 30.0, 30.1] {
-            let sampled_moment = (0..n_samples)
-                .map(|i| {
-                    let u = (i as f64 + 0.5) / n_samples as f64;
-                    (jump_mean * poisson_inverse_cdf(lambda, u).expect("valid quantile") as f64)
-                        .exp()
-                })
-                .sum::<f64>()
-                / n_samples as f64;
-            let compensated = (-lambda * jump_mean.exp_m1()).exp() * sampled_moment;
-            assert!(
-                (compensated - 1.0).abs() < 0.002,
-                "lambda={lambda}, result={compensated}"
-            );
+    fn stratified_jump_counts_are_exact_across_threshold() {
+        // Odd grid points are the original 100,000 stratum midpoints.
+        // The Decimal worksheet stores every quantile as (count, run length)
+        // and independently verifies the compensated -0.2 jump moments.
+        type Runs = Vec<(usize, usize)>;
+        let cases: Vec<(f64, Runs)> = serde_json::from_str(include_str!(
+            "../../../tests/math/fixtures/poisson_midpoint_counts.json"
+        ))
+        .expect("stratified count references");
+        assert_eq!(cases.len(), 3);
+        let grid = crate::math::time_grid::TimeGrid::uniform(1.0, 200_000).unwrap();
+        for (lambda, runs) in cases {
+            let mut inputs = grid.times().iter().skip(1).step_by(2);
+            assert_eq!(inputs.len(), 100_000);
+            for (expected, repeats) in runs {
+                for _ in 0..repeats {
+                    let u = *inputs.next().expect("one reference per midpoint");
+                    assert_eq!(
+                        poisson_inverse_cdf(lambda, u).unwrap(),
+                        expected,
+                        "lambda={lambda}, p={u}"
+                    );
+                }
+            }
+            assert_eq!(inputs.next(), None);
         }
     }
 }

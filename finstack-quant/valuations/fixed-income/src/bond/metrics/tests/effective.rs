@@ -3,10 +3,8 @@ use crate::bond::metrics::risk_view::bond_risk_view;
 use crate::bond::{Bond, CallPut, CallPutSchedule, CashflowSpec};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{DayCount, Tenor};
-use finstack_quant_core::market_data::bumps::MarketBump;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
@@ -16,13 +14,8 @@ use finstack_quant_valuations_core::instruments::pricing_overrides::{
     BondRiskBasis, InstrumentPricingOverrides,
 };
 use finstack_quant_valuations_core::metrics::{MetricContext, MetricId};
-use finstack_quant_valuations_core::pricer::{
-    InstrumentType, ModelKey, Pricer, PricerKey, PricerRegistry, PricingDispatch, PricingError,
-    expect_inst,
-};
-use finstack_quant_valuations_core::results::ValuationResult;
+use finstack_quant_valuations_core::pricer::{ModelKey, PricerRegistry, PricingDispatch};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use time::Month;
 
 fn test_market(as_of: finstack_quant_core::dates::Date) -> MarketContext {
@@ -113,62 +106,44 @@ fn test_context(
     )
 }
 
-struct CurveSensitiveTreePricer {
-    calls: Arc<AtomicUsize>,
+fn check_effective_dispatch(
+    bond: &Bond,
+    market: &MarketContext,
+    as_of: finstack_quant_core::dates::Date,
+) {
+    let mut direct = test_context(bond, market, as_of);
+    let native = effective_duration_convexity_cached(&mut direct, Some(25.0)).unwrap();
+    let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let mut registry = PricerRegistry::new();
+    registry
+        .register(
+            crate::bond::pricing::BondPricer::new(ModelKey::Tree).record_dates(Arc::clone(&calls)),
+        )
+        .unwrap();
+    let mut context = test_context(bond, market, as_of);
+    context.set_pricer_dispatch(PricingDispatch::registered(
+        ModelKey::Tree,
+        Arc::new(registry),
+    ));
+    let routed = effective_duration_convexity_cached(&mut context, Some(25.0)).unwrap();
+    // Settlement-based OAS trials may precede the actual risk prices.
+    // The base, up and down legs must all be on the valuation date.
+    assert!(calls.lock().unwrap().ends_with(&[as_of; 3]));
+    assert!((routed.duration - native.duration).abs() < 1e-9);
+    assert!((routed.convexity - native.convexity).abs() < 1e-6);
 }
 
-impl CurveSensitiveTreePricer {
-    fn price(
-        &self,
-        instrument: &dyn Instrument,
-        market: &MarketContext,
-        as_of: finstack_quant_core::dates::Date,
-    ) -> f64 {
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        let bond = expect_inst::<Bond>(instrument, InstrumentType::Bond)
-            .expect("effective-risk test pricer expects a bond");
-        let discount = market
-            .get_discount(bond.discount_curve_id.as_str())
-            .expect("test discount curve");
-        let df = discount
-            .df_between_dates(as_of, bond.maturity)
-            .expect("test discount factor");
-        let oas = bond
-            .instrument_pricing_overrides
-            .market_quotes
-            .quoted_oas
-            .expect("effective-risk clone must retain OAS");
-        bond.notional.amount() * df * (-oas * 5.0).exp()
-    }
-}
-
-impl Pricer for CurveSensitiveTreePricer {
-    fn key(&self) -> PricerKey {
-        PricerKey::new(InstrumentType::Bond, ModelKey::Tree)
-    }
-
-    fn price_dyn(
-        &self,
-        instrument: &dyn Instrument,
-        market: &MarketContext,
-        as_of: finstack_quant_core::dates::Date,
-    ) -> std::result::Result<ValuationResult, PricingError> {
-        Ok(ValuationResult::stamped(
-            instrument.id(),
-            as_of,
-            Money::new(self.price(instrument, market, as_of), Currency::USD)
-                .expect("valid money fixture"),
-        ))
-    }
-
-    fn price_raw_dyn(
-        &self,
-        instrument: &dyn Instrument,
-        market: &MarketContext,
-        as_of: finstack_quant_core::dates::Date,
-    ) -> std::result::Result<f64, PricingError> {
-        Ok(self.price(instrument, market, as_of))
-    }
+#[test]
+fn five_year_zero_has_the_analytical_effective_duration_and_convexity() {
+    let as_of = time::macros::date!(2025 - 01 - 01);
+    let mut bond = bullet_bond(as_of);
+    bond.cashflow_spec = CashflowSpec::fixed(0.0, Tenor::semi_annual(), DayCount::Act365F).unwrap();
+    let mut context = test_context(&bond, &test_market(as_of), as_of);
+    let actual = effective_duration_convexity_cached(&mut context, Some(25.0)).unwrap();
+    // Five ACT/365F years. Independent exponential zero-price differences
+    // at +/-25 bp in years and years squared, allowing cancellation error.
+    assert!((actual.duration - 5.00013020935059).abs() < 1e-9);
+    assert!((actual.convexity - 25.000325522555045).abs() < 1e-6);
 }
 
 /// Item 10 regression: effective duration/convexity must put all three
@@ -226,52 +201,7 @@ fn effective_duration_uses_single_valuation_date() {
         .hw1f_mean_reversion = Some(0.03);
     bond.call_put = Some(schedule);
 
-    let shock_bp = 25.0;
-    let mut context = test_context(&bond, &market, as_of);
-    let result = effective_duration_convexity_cached(&mut context, Some(shock_bp))
-        .expect("effective duration/convexity");
-
-    // Reconstruct the expected finite difference with all three prices on
-    // the single `as_of` valuation date.
-    let risk_bond = bond_risk_view(&context).unwrap().expect("risk bond");
-    let curve_id = option_risk_curve_id(&risk_bond);
-    let market_up = market
-        .bump([MarketBump::DiscountCurve {
-            id: curve_id.clone(),
-            spec: BumpSpec::parallel_bp(shock_bp),
-        }])
-        .expect("bump up");
-    let market_down = market
-        .bump([MarketBump::DiscountCurve {
-            id: curve_id,
-            spec: BumpSpec::parallel_bp(-shock_bp),
-        }])
-        .expect("bump down");
-    let base = risk_bond.value(&market, as_of).expect("base").amount();
-    let up = risk_bond.value(&market_up, as_of).expect("up").amount();
-    let down = risk_bond.value(&market_down, as_of).expect("down").amount();
-    let shock = shock_bp / 10_000.0;
-    let expected_duration = (down - up) / (2.0 * base * shock);
-    let expected_convexity = (up + down - 2.0 * base) / (base * shock * shock);
-
-    assert!(
-        (result.duration - expected_duration).abs() < 1e-9,
-        "effective duration must use the as_of-anchored base price: \
-         got {}, expected {}",
-        result.duration,
-        expected_duration
-    );
-    // The calculator's base price is the quote-implied price, while the
-    // reconstruction reprices through the solved OAS; they agree only up
-    // to the OAS-solver residual, which the convexity finite difference
-    // amplifies by 1/shock² (~1.6e5). Tolerance sized accordingly.
-    assert!(
-        (result.convexity - expected_convexity).abs() < 1e-6,
-        "effective convexity must use the as_of-anchored base price: \
-         got {}, expected {}",
-        result.convexity,
-        expected_convexity
-    );
+    check_effective_dispatch(&bond, &market, as_of);
 }
 
 /// Item 10 regression for the OAS-quote path: even with a settlement lag,
@@ -320,38 +250,7 @@ fn effective_duration_uses_single_valuation_date_oas_quote() {
         .hw1f_mean_reversion = Some(0.03);
     bond.call_put = Some(schedule);
 
-    let shock_bp = 25.0;
-    let mut context = test_context(&bond, &market, as_of);
-    let result = effective_duration_convexity_cached(&mut context, Some(shock_bp))
-        .expect("effective duration/convexity");
-
-    let risk_bond = bond_risk_view(&context).unwrap().expect("risk bond");
-    let curve_id = option_risk_curve_id(&risk_bond);
-    let market_up = market
-        .bump([MarketBump::DiscountCurve {
-            id: curve_id.clone(),
-            spec: BumpSpec::parallel_bp(shock_bp),
-        }])
-        .expect("bump up");
-    let market_down = market
-        .bump([MarketBump::DiscountCurve {
-            id: curve_id,
-            spec: BumpSpec::parallel_bp(-shock_bp),
-        }])
-        .expect("bump down");
-    let base = risk_bond.value(&market, as_of).expect("base").amount();
-    let up = risk_bond.value(&market_up, as_of).expect("up").amount();
-    let down = risk_bond.value(&market_down, as_of).expect("down").amount();
-    let shock = shock_bp / 10_000.0;
-    let expected_duration = (down - up) / (2.0 * base * shock);
-
-    assert!(
-        (result.duration - expected_duration).abs() < 1e-9,
-        "effective duration (OAS quote) must use the as_of-anchored base: \
-         got {}, expected {}",
-        result.duration,
-        expected_duration
-    );
+    check_effective_dispatch(&bond, &market, as_of);
 }
 
 #[test]
@@ -361,10 +260,7 @@ fn quoted_oas_risk_does_not_preprice_after_the_final_cashflow() {
     let as_of = finstack_quant_core::dates::Date::from_calendar_date(2025, Month::January, 1)
         .expect("valid valuation date");
     let maturity = as_of + time::Duration::days(1);
-    let mut overrides = InstrumentPricingOverrides::default()
-        .with_quoted_oas(0.005)
-        .with_tree_steps(1)
-        .with_mc_paths(8);
+    let mut overrides = InstrumentPricingOverrides::default().with_quoted_oas(0.005);
     overrides.model_config.hw1f_sigma = Some(0.01);
     overrides.model_config.hazard_sigma = Some(0.01);
     let mut bond = Bond::builder()
@@ -530,20 +426,17 @@ fn effective_risk_reprices_all_legs_through_selected_custom_model() {
     let mut bond = callable_bond(as_of);
     bond.instrument_pricing_overrides.market_quotes.quoted_oas = Some(0.002);
 
-    let calls = Arc::new(AtomicUsize::new(0));
+    let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
     let mut registry = PricerRegistry::new();
     registry
-        .register(CurveSensitiveTreePricer {
-            calls: Arc::clone(&calls),
-        })
-        .expect("unique custom pricer");
-    let mut context = MetricContext::new(
-        Arc::new(bond),
-        Arc::new(market),
-        as_of,
-        Money::from((900_i64, Currency::USD)),
-        MetricContext::default_config(),
-    );
+        .register(
+            crate::bond::pricing::BondPricer::new(ModelKey::Tree).record_dates(Arc::clone(&calls)),
+        )
+        .unwrap();
+    let mut context = test_context(&bond, &market, as_of);
+    let native =
+        effective_duration_convexity_cached(&mut test_context(&bond, &market, as_of), Some(25.0))
+            .unwrap();
     context.set_pricer_dispatch(PricingDispatch::registered(
         ModelKey::Tree,
         Arc::new(registry),
@@ -552,9 +445,10 @@ fn effective_risk_reprices_all_legs_through_selected_custom_model() {
     let result = effective_duration_convexity_cached(&mut context, Some(25.0))
         .expect("selected-model effective risk");
     assert!(result.duration > 0.0);
-    assert!(result.convexity > 0.0);
+    assert!((result.convexity - native.convexity).abs() < 1e-6);
+    assert!((result.duration - native.duration).abs() < 1e-9);
     assert_eq!(
-        calls.load(Ordering::SeqCst),
+        calls.lock().unwrap().len(),
         3,
         "base, up, and down must each use the selected registry pricer"
     );
@@ -572,13 +466,14 @@ fn callable_oas_metrics_requested_alone_preserve_selected_tree_dispatch() {
         .with_bond_risk_basis(BondRiskBasis::CallableOas);
 
     for metric in [MetricId::DurationMod, MetricId::Convexity, MetricId::Dv01] {
-        let calls = Arc::new(AtomicUsize::new(0));
+        let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
         let mut registry = PricerRegistry::new();
         registry
-            .register(CurveSensitiveTreePricer {
-                calls: Arc::clone(&calls),
-            })
-            .expect("unique custom pricer");
+            .register(
+                crate::bond::pricing::BondPricer::new(ModelKey::Tree)
+                    .record_dates(Arc::clone(&calls)),
+            )
+            .unwrap();
 
         let result = registry
             .price_with_metrics(
@@ -593,7 +488,7 @@ fn callable_oas_metrics_requested_alone_preserve_selected_tree_dispatch() {
 
         assert!(result.measures[&metric].is_finite());
         assert_eq!(
-            calls.load(Ordering::SeqCst),
+            calls.lock().unwrap().len(),
             if metric == MetricId::Dv01 { 3 } else { 4 },
             "{metric} needs the original base and two shocks, plus a risk base only for duration and convexity"
         );

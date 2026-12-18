@@ -26,7 +26,8 @@ use std::sync::Arc;
 use time::Month;
 
 fn df_from_rate(rate: f64, years: f64) -> f64 {
-    (-rate * years).exp()
+    finstack_quant_core::cashflow::flat_discount_factor(rate, years)
+        .expect("valid continuous zero quote")
 }
 
 /// Flat curve with explicit wing pillars: 1M on the short end, 40Y on the
@@ -36,7 +37,18 @@ fn build_wing_curve(
     as_of: finstack_quant_core::dates::Date,
     rate: f64,
 ) -> DiscountCurve {
-    let tenors = [0.0, 1.0 / 12.0, 0.25, 1.0, 2.0, 5.0, 10.0, 20.0, 30.0, 40.0];
+    let tenors = [
+        0.0,
+        0.08333333333333333,
+        0.25,
+        1.0,
+        2.0,
+        5.0,
+        10.0,
+        20.0,
+        30.0,
+        40.0,
+    ];
     let knots: Vec<(f64, f64)> = tenors.iter().map(|&t| (t, df_from_rate(rate, t))).collect();
     DiscountCurve::builder(curve_id)
         .base_date(as_of)
@@ -101,14 +113,16 @@ fn taylor_long_end_wing_knot_does_not_drop_rates_factor() {
         "long bond + rates up must show a rates loss, got {}",
         attribution.rates_curves_pnl
     );
-    // The rates factor must explain the move, not the residual: a dropped
-    // factor would show rates = 0 and |residual| ≈ |total - carry|.
+    // Offline USNY ladder with linear DF interpolation, conditioned
+    // to Jan 16. First moments on the 11 triangular zero-rate buckets
+    // give the tangent, the full reprice includes USD 375 of convexity.
+    // Allow a dollar for the 1 bp numerical derivative on the long end.
     assert!(
-        attribution.rates_curves_pnl.amount().abs() > 5.0 * attribution.residual.amount().abs(),
-        "rates P&L ({}) must be attributed, not left in residual ({})",
-        attribution.rates_curves_pnl,
-        attribution.residual,
+        (attribution.rates_curves_pnl.amount() + 17_524.676045).abs() < 1.0,
+        "{}",
+        attribution.rates_curves_pnl
     );
+    assert!((attribution.residual.amount() - 375.107569).abs() < 1.0);
 }
 
 /// A short-dated bond whose PV lives entirely below the 3M bucket must have
@@ -163,12 +177,8 @@ fn taylor_short_end_wing_explains_sub_3m_rates_move() {
         rates < 0.0,
         "short bond + rates up must show a rates loss, got {rates}"
     );
-    // With the flat left-wing weight the explained P&L covers the move; the
-    // old rising-triangle weight left ~2/3 of the sub-3M DV01 unexplained,
-    // making |residual| comparable to |rates|.
-    assert!(
-        residual.abs() < 0.25 * rates.abs(),
-        "sub-3M rates move must be explained by the first key-rate bucket: \
-         rates={rates}, residual={residual}"
-    );
+    // USD 1m paid Mar 17 (60 days), all in the 3m bucket. A cent
+    // covers finite-difference curvature on that one cashflow.
+    assert!((rates + 164.25117380).abs() < 0.01, "{rates}, {residual}");
+    assert!((residual - 1.40751046).abs() < 0.01);
 }

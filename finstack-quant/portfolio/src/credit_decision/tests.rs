@@ -199,7 +199,8 @@ fn commitment_and_funded_economics_are_distinct() {
     let result = credit_allocation(&spec).unwrap();
     close(result.amount, 1_000_000.0);
     close(result.after.committed, 10_000_000.0);
-    close(result.after.funded_return.unwrap(), 629_000.0 / 9_000_000.0);
+    // USD 629k of income on USD 9m funded.
+    close(result.after.funded_return.unwrap(), 0.06988888888888889);
     close(result.after.committed_return.unwrap(), 0.0629);
 }
 

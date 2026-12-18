@@ -37,7 +37,7 @@ provides convergence targets for both dimensions.
 | [`operator.rs`](operator.rs) | `TridiagOperator` assembly, boundary elimination, Thomas solve |
 | [`operator2d.rs`](operator2d.rs) | `Operators2D` (per-line directional tridiagonals + cross-derivative coefficients), the monotone upwind switch, `apply_cross_derivative` |
 | [`stepper.rs`](stepper.rs) | `ThetaStepper` (theta scheme with optional Rannacher start-up) |
-| [`adi.rs`](adi.rs) | `McsStepper` (Modified Craig-Sneyd), `AdiWorkBuffers`, `fill_boundaries` |
+| [`adi.rs`](adi.rs) | `McsStepper` (Modified Craig-Sneyd), `AdiWorkBuffers`, `fill_boundaries_with_ratios` |
 | [`exercise.rs`](exercise.rs) | `EarlyExercise`, `ExerciseType::{American, Bermudan}` |
 | [`solver.rs`](solver.rs) | `Solver1D`, `Solver1DBuilder`, `PdeSolution` |
 | [`solver2d.rs`](solver2d.rs) | `Solver2D`, `PdeSolution2D` |
@@ -122,7 +122,7 @@ it. `Solver2D::solve` and `Solver1D::solve` return
 The Neumann form is deliberately one-sided rather than a centered ghost node: a
 centered ghost imposes the derivative at a different location and is wrong on a
 non-uniform grid. It must stay identical to the reconstruction in
-`solver::boundary_value` (shared by the 1D solver and `adi::fill_boundaries`),
+`solver::boundary_value` (shared by the 1D solver and `adi::fill_boundaries_with_ratios`),
 or the interior solve and the reported boundary value disagree.
 [`pde_solver::neumann_preserves_linear_profile_on_nonuniform_grid`](../../tests/models/pde_solver.rs)
 checks this agreement.
@@ -298,7 +298,7 @@ to plain Craig-Sneyd — the type name is historical.
 
 The implementation uses `MCS_THETA = 1/3`. Its stability on an individual
 grid depends on the coefficients, boundaries and mixed stencil. The test
-`bridge2d::tests::heston_pde_mcs_vs_douglas_high_correlation` checks
+`bridge2d::tests::heston_pde_mcs_negative_correlation` checks
 pricing and second-order time convergence on a fixed spatial grid. It
 uses differences between successive time refinements to cancel spatial
 bias. Spatial and time errors can offset each other in the absolute
@@ -325,7 +325,7 @@ cell between the midpoints to its neighbours. The default samples the node;
 `HestonPde` returns the exact average of the payoff, so a strike between two
 nodes does not make the price depend on where in its cell it falls.
 
-`fill_boundaries` writes the solved values into `u_full`, then fills the y-edges
+`fill_boundaries_with_ratios` writes the solved values into `u_full`, then fills the y-edges
 that are not solved across interior `i`, followed by the x-edges across all `j`. The corners thus
 use current y-edge values. It runs after each MCS step — the mixed corrector needs a
 boundary-inclusive `Y₂` for its four-point stencil — and again at `t = 0`.
@@ -375,9 +375,9 @@ The documented anchor is against
 |------|-----------------|---------------|-----------|
 | `heston_pde_vs_fourier_coarse_anchor` | yes | K ∈ {100, 120}, 141 × 61 grid, MCS + implicit damping(4), 150 steps, ρ = −0.7 | 2.5% |
 | `heston_pde_high_kappa_solves_via_upwinding` | yes | κ = 10, same grid | 2.5% |
-| `heston_pde_put_call_parity` | yes | 121 × 51 grid, 200 MCS steps | 2% |
+| `heston_pde_call_and_put_against_quantlib` | yes | 121 × 51 grid, 200 MCS steps | 2% |
 | `heston_pde_vs_fourier_atm` | `#[ignore]` | 201 × 81 grid, 400 steps | 2% |
-| `heston_pde_mcs_vs_douglas_high_correlation` | `#[ignore]` | ρ = −0.9, MCS vs Douglas θ=⅓ and θ=½ | MCS < 1e-3 |
+| `heston_pde_mcs_negative_correlation` | `#[ignore]` | ρ = −0.9, MCS at 100, 200 and 400 steps | MCS < 1e-3 |
 | `heston_pde_mcs_positive_correlation` | `#[ignore]` | ρ = +0.9 | < 1e-3 |
 
 The always-running K = 120 out-of-the-money check tests sensitivity to

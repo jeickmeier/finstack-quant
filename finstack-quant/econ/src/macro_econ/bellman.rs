@@ -321,7 +321,7 @@ impl BellmanSpec {
 ///     max_iterations: 100,
 /// })?;
 /// assert_eq!(fit.policy, [0, 1]);
-/// assert!((fit.values[1] - 8.0 / 3.0).abs() < 1e-10);
+/// assert!((fit.values[1] - 2.6666666666666665).abs() < 1e-10);
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 pub fn bellman(spec: &BellmanSpec) -> Result<BellmanFit> {

@@ -109,6 +109,6 @@ def test_native_drc_position_validates_before_aggregation() -> None:
     }
     sens = FrtbSensitivities("USD")
     sens.add_drc_position(DrcPosition(**kwargs))
-    assert FrtbSbaEngine().calculate(sens).drc > 0.0
+    assert FrtbSbaEngine().calculate(sens).drc == pytest.approx(22500.0)  # 75% LGD, A rating at 3%.
     with pytest.raises(ValueError, match="maturity"):
         DrcPosition(**(kwargs | {"maturity_years": -1.0}))

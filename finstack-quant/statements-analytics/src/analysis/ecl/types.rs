@@ -824,7 +824,9 @@ mod tests {
         };
         assert!(exposure.validate().is_ok());
 
-        exposure.remaining_maturity_years = MAX_REMAINING_MATURITY_YEARS + 1.0;
+        exposure.remaining_maturity_years = 100.0;
+        assert!(exposure.validate().is_ok());
+        exposure.remaining_maturity_years = 101.0;
         assert!(exposure.validate().is_err());
         exposure.remaining_maturity_years = 2.0;
 
@@ -932,7 +934,7 @@ mod tests {
         // Marginal PD from 1 to 2: survival(1) = 0.98, survival(2) = 0.95
         // marginal = 1 - 0.95/0.98 = 0.030612...
         let mpd = curve.marginal_pd("BBB", 1.0, 2.0).unwrap();
-        let expected = 1.0 - 0.95 / 0.98;
+        let expected = 0.030612244897959183;
         assert!((mpd - expected).abs() < 1e-10);
     }
 

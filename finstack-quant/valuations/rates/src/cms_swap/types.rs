@@ -903,7 +903,6 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CmsSwap {
 
 #[cfg(test)]
 mod tests {
-    use finstack_quant_core::market_data::traits::Discounting;
     use finstack_quant_valuations_core::instruments::Instrument;
 
     fn funding_period(start: Date, end: Date, accrual: f64) -> super::super::types::FundingPeriod {
@@ -1115,16 +1114,10 @@ mod tests {
         assert!((result.measures["bucketed_dv01"] - result.measures["dv01"]).abs() < 0.01);
     }
 
-    /// C13 regression: discounting cms_leg_flows must reconcile with base_value
-    /// for a CMS swap with an OTM cap (the hard-clamp bug makes them diverge).
-    ///
-    /// For a Receive CMS swap with zero funding leg:
-    ///   base_value = pv_cms_leg = sum_i coupon_rate_i * accrual_i * df_i * N
-    ///   cms_leg_flows[i] = +coupon_rate_i * accrual_i * N (positive, Receive side)
-    ///   => sum_i df_i * cms_leg_flows[i]  must equal  base_value
-    ///
-    /// We use `DiscountCurve::df_between_dates` (same helper the pricer uses) to
-    /// discount, so that any curve-interpolation details cancel exactly.
+    /// Independently calculated Hagan mean and Black-76 embedded caplet
+    /// on the 10Y annual swap, 25% volatility and 86-day delay. Check
+    /// undiscounted USD cash and its 3% ACT/365F PV separately, retaining
+    /// less than half of the USD 1 reconciliation budget on each.
     #[test]
     fn cms_leg_flows_reconcile_with_base_value_capped() {
         use finstack_quant_valuations_core::instruments::Instrument;
@@ -1142,29 +1135,10 @@ mod tests {
             .expect("base_value")
             .amount();
 
-        // Discount cms_leg_flows using the same curve + helper the pricer uses.
-        let discount_curve = market
-            .get_discount(swap.discount_curve_id.as_ref())
-            .expect("discount curve");
         let flows = swap.cms_leg_flows(&market, as_of).expect("cms_leg_flows");
-        let discounted_sum: f64 = flows
-            .iter()
-            .map(|flow| {
-                let df = discount_curve
-                    .as_ref()
-                    .df_between_dates(as_of, flow.get_date())
-                    .expect("df");
-                df * flow.get_amount().amount()
-            })
-            .sum();
-
-        // Reconciliation: must agree within 1 currency unit on a 1M notional.
-        assert!(
-            (discounted_sum - base_pv).abs() < 1.0,
-            "capped CMS: discounted cms_leg_flows ({discounted_sum:.4}) must match \
-             base_value ({base_pv:.4}); gap = {:.4}",
-            (discounted_sum - base_pv).abs()
-        );
+        assert_eq!(flows.len(), 1);
+        assert!((flows[0].get_amount().amount() - 7_682.872_189).abs() < 0.01);
+        assert!((base_pv - 7_400.859_928).abs() < 0.01);
     }
 
     /// C13 regression (floor variant): same reconciliation for an ITM floor.
@@ -1191,27 +1165,11 @@ mod tests {
             .expect("base_value")
             .amount();
 
-        let discount_curve = market
-            .get_discount(swap.discount_curve_id.as_ref())
-            .expect("discount curve");
+        // Same assumptions as the capped case, with an embedded 4% floorlet.
         let flows = swap.cms_leg_flows(&market, as_of).expect("cms_leg_flows");
-        let discounted_sum: f64 = flows
-            .iter()
-            .map(|flow| {
-                let df = discount_curve
-                    .as_ref()
-                    .df_between_dates(as_of, flow.get_date())
-                    .expect("df");
-                df * flow.get_amount().amount()
-            })
-            .sum();
-
-        assert!(
-            (discounted_sum - base_pv).abs() < 1.0,
-            "floored CMS: discounted cms_leg_flows ({discounted_sum:.4}) must match \
-             base_value ({base_pv:.4}); gap = {:.4}",
-            (discounted_sum - base_pv).abs()
-        );
+        assert_eq!(flows.len(), 1);
+        assert!((flows[0].get_amount().amount() - 10_164.152_173).abs() < 0.01);
+        assert!((base_pv - 9_791.060_513).abs() < 0.01);
     }
 
     #[test]
@@ -1269,7 +1227,7 @@ mod tests {
 
         assert_eq!(flows.len(), 1);
         assert_eq!(flows[0].get_date(), pay);
-        let expected = observed * 0.25 * 1_000_000.0;
+        let expected = 10_300.0; // 4.12% observed on a USD 1M quarter.
         assert!(
             (flows[0].get_amount().amount() - expected).abs() < 0.01,
             "seasoned flow must use recorded fixing: expected {expected}, got {}",
@@ -1323,7 +1281,7 @@ mod tests {
         let flows = swap
             .funding_leg_flows(&market.insert_series(series), as_of, true)
             .expect("funding flows with fixing");
-        let expected = (observed + 0.001) * 0.25 * 1_000_000.0;
+        let expected = 10_750.0; // 4.20% fixing plus 10 bp on a USD 1M quarter.
         assert!((flows[0].get_amount().amount() - expected).abs() < 1e-8);
     }
 

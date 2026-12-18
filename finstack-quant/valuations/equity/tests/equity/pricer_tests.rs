@@ -12,20 +12,7 @@ use finstack_quant_valuations_core::pricer::{InstrumentType, ModelKey, Pricer};
 use finstack_quant_valuations_equity::spot::Equity;
 
 fn build_flat_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    let builder = DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(DayCount::Act365F)
-        .knots([
-            (0.0, 1.0),
-            (0.25, (-rate * 0.25).exp()),
-            (0.5, (-rate * 0.5).exp()),
-            (1.0, (-rate).exp()),
-            (2.0, (-rate * 2.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend);
-
-    builder.build().expect("Failed to build discount curve")
+    DiscountCurve::flat(curve_id, base_date, rate, DayCount::Act365F).expect("curve")
 }
 
 #[test]
@@ -137,7 +124,7 @@ fn test_equity_forward_price() {
     let forward_price = equity
         .forward_price_per_share(&market, base_date, 1.0)
         .unwrap();
-    let expected = 100.0 * (0.03_f64).exp(); // ~103.05
+    let expected = 103.045_453_395_351_69; // One year at continuous 3% net carry.
     assert!((forward_price.amount() - expected).abs() < 0.01);
 }
 
@@ -276,7 +263,7 @@ fn test_equity_forward_price_high_dividend() {
         .unwrap();
     assert!(forward_price.amount() < 100.0);
 
-    let expected = 100.0 * (-0.05_f64).exp(); // ~95.12
+    let expected = 95.122_942_450_071_4; // One year at negative 5% carry.
     assert!((forward_price.amount() - expected).abs() < 0.01);
 }
 
@@ -298,7 +285,7 @@ fn test_equity_forward_price_with_discrete_dividend() {
         .forward_price_per_share(&market, base_date, 1.0)
         .unwrap();
 
-    let expected = (100.0 - 2.50 * (-0.05_f64 * 0.25).exp()) * (0.05_f64).exp();
+    let expected = 102.531579644898; // USD 2.50 dividend at three months, continuous 5%.
     assert!(
         (forward_price.amount() - expected).abs() < 0.02,
         "forward={} expected={}",

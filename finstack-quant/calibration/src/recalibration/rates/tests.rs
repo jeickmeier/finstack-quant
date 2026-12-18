@@ -142,9 +142,10 @@ fn exact_discount_rate_replay_moves_only_the_matched_quote() {
         raised.df_on_date(short).unwrap(),
         center.df_on_date(short).unwrap()
     );
-    let actual = raised.df_on_date(long).unwrap() - center.df_on_date(long).unwrap();
-    let expected = (1.0_f64 / 1.0571) - (1.0_f64 / 1.057);
-    assert!((actual - expected).abs() < 1e-10);
+    // GBP same-day ACT/365F par deposits, D=1/(1+r*t).
+    assert!((center.df_on_date(long).unwrap() - 0.946073793755913).abs() < 1e-10);
+    assert!((raised.df_on_date(long).unwrap() - 0.9459842966606755).abs() < 1e-10);
+    assert!((raised.df_on_date(short).unwrap() - 0.9800736263529715).abs() < 1e-10);
     let wrong_date = CalibrationQuoteCoordinate {
         pillar_date: short,
         ..target
@@ -228,41 +229,34 @@ fn registered_linked_ois_dv01_replays_each_source_quote_once() {
         )
         .unwrap();
 
-    // Rebuild from the authored deposit rates independently of the metric's replay provider.
-    let reference = |bucket: Option<usize>| {
-        let price = |shift: f64| {
-            let mut rates = LINKED_OIS_DEPOSIT_RATES;
-            for (index, rate) in rates.iter_mut().enumerate() {
-                if bucket.is_none_or(|selected| selected == index) {
-                    *rate += shift;
-                }
-            }
-            let (shocked, ..) = linked_ois_market_at_rates(rates);
-            swap.base_value_raw(&shocked, as_of).unwrap()
-        };
-        (price(1e-4) - price(-1e-4)) / 2.0
-    };
-    assert!((result.measures["dv01"] - reference(None)).abs() < 1e-6);
-
-    let execution = original_execution(discount.rate_calibration().unwrap()).unwrap();
-    let mut expected_total = 0.0;
-    for (index, tenor) in LINKED_OIS_TENORS.into_iter().enumerate() {
+    // USD per bp from a separate ACT/360 cashflow worksheet on log-linear
+    // deposit DFs (spot Jan 6). Short front stub to Jul 14 2025 then Jul 13
+    // 2026, payments two business days later. Each bucket moves one deposit.
+    assert!(
+        (result.measures["dv01"] - 140.26244623458763).abs() < 1e-6,
+        "{:?}",
+        result.measures
+    );
+    for (tenor, expected) in [
+        ("6M", -0.9580809335883487),
+        ("1Y", 46.34151010386097),
+        ("2Y", 94.87901607541505),
+    ] {
         let id = format!("USD-DEP-{tenor}");
-        let row = execution
+        let row = original_execution(discount.rate_calibration().unwrap())
+            .unwrap()
             .bindings
             .iter()
             .find(|row| row.quote_id == id)
             .unwrap();
         let label = format_key_rate_label(row.pillar_time);
         let key = format!("bucketed_dv01::{source}::{label}");
-        let expected = reference(Some(index));
         assert!(
             (result.measures[key.as_str()] - expected).abs() < 1e-6,
             "{id}"
         );
-        expected_total += expected;
     }
-    assert!((result.measures["bucketed_dv01"] - expected_total).abs() < 1e-6);
+    assert!((result.measures["bucketed_dv01"] - 140.26244524568767).abs() < 1e-6);
     let alias_prefix = format!("bucketed_dv01::{alias}::");
     assert!(
         !result
@@ -297,25 +291,28 @@ fn linked_single_curve_ois_quote_shock_derives_projection_from_discount() {
         .get_forward(forward_curve_id.as_str())
         .expect("source projection representation");
 
-    for period in projection_grid.windows(2) {
-        let (start, end) = (period[0], period[1]);
-        let discount_implied =
-            (shocked_discount.df(start).unwrap() / shocked_discount.df(end).unwrap() - 1.0)
-                / (end - start);
-        let projected = shocked_forward
-            .rate_between(start, end, end - start)
-            .expect("projection-grid forward");
+    // Independent log-linear table. T+2 spot, ACT/360 deposits at
+    // 4.35%, 4.15%, 3.95%, ACT/365F curve and last segment extension.
+    assert_eq!(projection_grid, [0., 0.237, 0.849, 1.347, 2.41]);
+    for (start, end, tau, expected_df, expected_rate) in [
+        (0.0, 0.237, 0.237, 0.9897138586808404, 0.043852513314382204),
+        (0.237, 0.849, 0.612, 0.965212967818975, 0.04147699702550318),
+        (0.849, 1.347, 0.498, 0.9476825935143244, 0.03714487853794665),
+        (1.347, 2.41, 1.063, 0.9122610300033699, 0.0365271122715875),
+    ] {
+        let projected = shocked_forward.rate_between(start, end, tau).unwrap();
+        let factor = shocked_discount.df(end).unwrap();
         assert!(
-            (projected - discount_implied).abs() < 1e-12,
-            "linked OIS representations diverged over [{start}, {end}]: \
-             projection={projected:.12}, discount-implied={discount_implied:.12}"
+            (factor - expected_df).abs() < 1e-12,
+            "{end}: {factor} vs {expected_df}"
+        );
+        assert!(
+            (projected - expected_rate).abs() < 1e-12,
+            "{end}: {projected} vs {expected_rate}"
         );
     }
-    assert!(
-        (shocked_discount.df(1.0).expect("valid") - source_discount.df(1.0).expect("valid")).abs()
-            > 1e-8,
-        "non-zero shared quote shock must move the linked discount curve"
-    );
+    assert!((source_discount.df(1.0).unwrap() - 0.9600392139957465).abs() < 1e-12);
+    assert!((shocked_discount.df(1.0).unwrap() - 0.9595719792842542).abs() < 1e-12);
 
     assert_eq!(shocked_forward.id(), source_forward.id());
     assert_eq!(shocked_forward.knots(), source_forward.knots());
@@ -342,8 +339,7 @@ fn linked_single_curve_ois_quote_shock_derives_projection_from_discount() {
 
 #[test]
 fn linked_ois_projection_preserves_curve_clock_and_contractual_accrual() {
-    let (market, discount_curve_id, forward_curve_id, projection_grid) =
-        linked_single_curve_ois_market();
+    let (market, discount_curve_id, forward_curve_id, _) = linked_single_curve_ois_market();
 
     let shocked = bump_market_via_rate_quote_shock(
         &market,
@@ -361,24 +357,32 @@ fn linked_ois_projection_preserves_curve_clock_and_contractual_accrual() {
 
     assert_eq!(shocked_forward.day_count(), DayCount::Act365F);
     assert_eq!(shocked_discount.day_count(), DayCount::Act365F);
-    for period in projection_grid.windows(2) {
-        let (start, end) = (period[0], period[1]);
-        let start_date =
-            shocked_forward.base_date() + Duration::days((start * 360.0).round() as i64);
-        let end_date = shocked_forward.base_date() + Duration::days((end * 360.0).round() as i64);
-        let tau = (end_date - start_date).whole_days() as f64 / 360.0;
-        let date_implied = (shocked_discount.df_on_date(start_date).unwrap()
-            / shocked_discount.df_on_date(end_date).unwrap()
-            - 1.0)
-            / tau;
-        let projected = shocked_forward
-            .rate_between_dates(start_date, end_date, tau)
-            .unwrap();
-        assert!(
-            (projected - date_implied).abs() < 1e-12,
-            "mixed-day-count linked projection diverged over {start_date}..{end_date}: \
-             projection={projected:.12}, date-implied={date_implied:.12}"
-        );
+    // Same table sampled at the adjusted deposit dates. ACT/360 contractual accruals.
+    let spot = time::macros::date!(2025 - 01 - 06);
+    assert!((shocked_discount.df_on_date(spot).unwrap() - 0.9995220189330616).abs() < 1e-12);
+    for (end, tau, factor, rate) in [
+        (
+            time::macros::date!(2025 - 07 - 07),
+            0.5055555555555555,
+            0.9780138640397215,
+            0.0435,
+        ),
+        (
+            time::macros::date!(2026 - 01 - 06),
+            1.0138888888888888,
+            0.9591638670546976,
+            0.0415,
+        ),
+        (
+            time::macros::date!(2027 - 01 - 06),
+            2.0277777777777777,
+            0.925400045818669,
+            0.0395,
+        ),
+    ] {
+        let projected = shocked_forward.rate_between_dates(spot, end, tau).unwrap();
+        assert!((shocked_discount.df_on_date(end).unwrap() - factor).abs() < 1e-12);
+        assert!((projected - rate).abs() < 1e-12, "{end}: {projected}");
     }
 }
 
@@ -387,13 +391,7 @@ fn linked_replay_rejects_a_projection_inconsistent_with_its_source_discount() {
     let (market, discount_id, forward_id, _) = linked_single_curve_ois_market();
     let source = market.get_forward(forward_id.as_str()).unwrap();
     let altered = source
-        .rebuild_with_knots(
-            source
-                .knots()
-                .iter()
-                .zip(source.factors())
-                .map(|(&time, &df)| (time, if time > 0.0 { df * 0.95 } else { df })),
-        )
+        .rebuild_with_knots(source.knots().iter().copied().zip([1.0, 0.97, 0.94, 0.89]))
         .unwrap()
         .to_builder_with_id(source.id().clone())
         .rate_calibration(source.rate_calibration().unwrap().clone())
@@ -514,13 +512,18 @@ fn linked_rate_cache_preserves_each_source_market() {
     assert!(!Arc::ptr_eq(&first, &second));
 }
 
-fn single_ois_example_market(quote_shift: f64) -> MarketContext {
+const OIS_QUOTES: [f64; 6] = [0.0525, 0.052, 0.051, 0.049, 0.045, 0.041];
+const SECOND_OIS_QUOTES: [f64; 6] = [0.0625, 0.062, 0.061, 0.059, 0.055, 0.051];
+
+fn single_ois_example_market(rates: [f64; 6]) -> MarketContext {
     let mut envelope: serde_json::Value = serde_json::from_str(include_str!(
         "../../../examples/market_bootstrap/01_usd_discount.json"
     ))
     .expect("example envelope");
-    for quote in envelope["market_data"].as_array_mut().expect("quotes") {
-        quote["rate"] = serde_json::json!(quote["rate"].as_f64().expect("rate") + quote_shift);
+    let quotes = envelope["market_data"].as_array_mut().expect("quotes");
+    assert_eq!(quotes.len(), rates.len());
+    for (quote, rate) in quotes.iter_mut().zip(rates) {
+        quote["rate"] = serde_json::json!(rate);
     }
     let parsed = crate::api::validate::parse_envelope(&envelope.to_string())
         .expect("parsed single-OIS envelope");
@@ -530,8 +533,8 @@ fn single_ois_example_market(quote_shift: f64) -> MarketContext {
 
 #[test]
 fn single_ois_cache_uses_current_source_quotes() {
-    let first_market = single_ois_example_market(0.0);
-    let second_market = single_ois_example_market(0.01);
+    let first_market = single_ois_example_market(OIS_QUOTES);
+    let second_market = single_ois_example_market(SECOND_OIS_QUOTES);
     let cache = RateRecalibrationCache::default();
     let id = CurveId::new("USD-OIS");
     let bump = QuoteBump::ParallelBp(1.0);
@@ -541,8 +544,7 @@ fn single_ois_cache_uses_current_source_quotes() {
     let second =
         bump_single_ois_market_via_rate_quote_shock_cached(&cache, &second_market, &id, &bump)
             .expect("second market replay");
-    let expected = bump_single_ois_market_via_rate_quote_shock(&second_market, &id, &bump)
-        .expect("independent second market replay");
+
     let first_df = first
         .get_discount(&id)
         .expect("first curve")
@@ -553,18 +555,18 @@ fn single_ois_cache_uses_current_source_quotes() {
         .expect("second curve")
         .df(1.0)
         .expect("df");
-    let expected_df = expected
-        .get_discount(&id)
-        .expect("expected curve")
-        .df(1.0)
-        .expect("df");
-    assert!((second_df - expected_df).abs() < 1e-12);
-    assert!((second_df - first_df).abs() > 1e-3);
+    // Log-linear DF table between the 3M deposit and annual OIS
+    // coupon, ACT/365F May 8 2027 on each parallel +1bp input panel.
+    assert!((first_df - 0.95070730424054).abs() < 1e-12, "{first_df}");
+    assert!(
+        (second_df - 0.9416239810782969).abs() < 1e-12,
+        "{second_df}"
+    );
 }
 
 #[test]
 fn discount_cache_uses_source_curve_and_explicit_recipe() {
-    let market = single_ois_example_market(0.0);
+    let market = single_ois_example_market(OIS_QUOTES);
     let source = market.get_discount("USD-OIS").expect("source curve");
     let recipe = source.rate_calibration().expect("recipe");
     let different_curve = source
@@ -572,8 +574,8 @@ fn discount_cache_uses_source_curve_and_explicit_recipe() {
             source
                 .knots()
                 .iter()
-                .zip(source.dfs())
-                .map(|(&t, &df)| (t, df * (-0.01 * t).exp())),
+                .copied()
+                .zip([1.0, 0.993, 0.98, 0.93, 0.87, 0.77, 0.6]),
         )
         .expect("different stored source curve");
     let cache = RateRecalibrationCache::default();
@@ -595,14 +597,14 @@ fn discount_cache_uses_source_curve_and_explicit_recipe() {
     )
     .expect_err("stored curve differs from quote fit");
     assert!(different.to_string().contains("source factor"));
-    assert!(first.df(1.0).expect("valid").is_finite());
+    assert!((first.df(1.0).expect("valid") - 0.95070730424054).abs() < 1e-12);
 
     let mut different_recipe = recipe.clone();
-    for quote in &mut different_recipe.quotes {
+    for (quote, other_rate) in different_recipe.quotes.iter_mut().zip(SECOND_OIS_QUOTES) {
         if let RateCalibrationQuote::Deposit { rate, .. }
         | RateCalibrationQuote::Swap { rate, .. } = quote
         {
-            *rate += 0.01;
+            *rate = other_rate;
         }
     }
     let mismatch = bump_discount_curve_from_rate_calibration_cached(
@@ -657,7 +659,7 @@ fn rate_replay_preserves_observed_fixings_and_does_not_publish_seeds() {
     .expect("replay with private calibration seeds");
     assert!(no_history.get_series(observed.id()).is_err());
 
-    let single_market = single_ois_example_market(0.0);
+    let single_market = single_ois_example_market(OIS_QUOTES);
     let single_base = single_market
         .get_discount("USD-OIS")
         .expect("curve")
@@ -786,26 +788,15 @@ fn parallel_bump_shifts_futures_implied_rate_up() {
         },
     ];
 
-    let implied_rate = |q: &RateQuote| -> f64 {
-        match q {
-            RateQuote::Deposit { rate, .. }
-            | RateQuote::Fra { rate, .. }
-            | RateQuote::Swap { rate, .. } => *rate,
-            RateQuote::Futures { price, .. } => (100.0 - price) / 100.0,
-        }
-    };
-    let base_rates: Vec<f64> = quotes.iter().map(implied_rate).collect();
-
     let bumped =
         apply_bump_to_rate_quotes(quotes, &QuoteBump::ParallelBp(1.0), &[]).expect("parallel bump");
 
-    for (q, base) in bumped.iter().zip(base_rates.iter()) {
-        let moved = implied_rate(q) - base;
-        assert!(
-            (moved - 1e-4).abs() < 1e-12,
-            "{}: implied rate must move +1bp, moved {moved:.8}",
-            q.id().as_str()
-        );
+    assert_eq!(bumped.len(), 3);
+    assert!(matches!(&bumped[0], RateQuote::Deposit{rate,..} if (*rate-0.0501).abs()<1e-12));
+    assert!(matches!(&bumped[1], RateQuote::Futures{price,..} if (*price-95.99).abs()<1e-12));
+    assert!(matches!(&bumped[2], RateQuote::Swap{rate,..} if (*rate-0.0451).abs()<1e-12));
+    for (q, expected) in bumped.iter().zip([0.0501, 0.0401, 0.0451]) {
+        assert!((q.implied_rate() - expected).abs() < 1e-12);
     }
 }
 
@@ -855,13 +846,7 @@ fn projection_replay_returns_the_accepted_solve_and_rejects_a_shifted_source() {
     let record = required_forward_rate_calibration(&source).unwrap();
     let bump = QuoteBump::ParallelBp(1.0);
     let shifted = source
-        .rebuild_with_knots(
-            source
-                .knots()
-                .iter()
-                .zip(source.factors())
-                .map(|(&time, &factor)| (time, if time == 0.0 { factor } else { 0.95 * factor })),
-        )
+        .rebuild_with_knots(source.knots().iter().copied().zip([1.0, 0.98, 0.955]))
         .unwrap();
     assert!(
         bump_forward_curve_from_rate_calibration(&shifted, record, &context, &context, &bump)
@@ -924,7 +909,7 @@ fn replay_checks_source_unit_cashflow_before_publishing_target() {
     };
     // SONIA deposits start on trade date. The one-year unit payment has
     // discount factor 1/(1+r) since its ACT/365F accrual is exactly one.
-    let rate = 1.0 / 0.95 - 1.0;
+    let rate = 0.05263157894736836;
     let quotes = [time::macros::date!(2025 - 07 - 02), maturity].map(|end| RateQuote::Deposit {
         id: QuoteId::new(format!("SONIA-{end}")),
         index: IndexId::new("GBP-SONIA-OIS"),
@@ -937,7 +922,7 @@ fn replay_checks_source_unit_cashflow_before_publishing_target() {
     let recipe = required_discount_rate_calibration(&source).unwrap();
     let source_factor = source.df_on_date(maturity).unwrap();
     assert!((source_factor - 0.95).abs() < 1e-10);
-    let bump = QuoteBump::ParallelBp((1.0 / 0.9499 - 1.0 / 0.95) * 10_000.0);
+    let bump = QuoteBump::ParallelBp(1.108149888355836);
     let altered = source
         .rebuild_with_knots(
             source
@@ -963,8 +948,30 @@ fn replay_checks_source_unit_cashflow_before_publishing_target() {
         bump_discount_curve_from_rate_calibration(&source, recipe, &context, &bump).unwrap();
     let target = replayed.df_on_date(maturity).unwrap();
     assert!((target - 0.9499).abs() < 1e-10);
-    assert!((target - source_factor + 0.0001).abs() < 1e-10);
-    assert!((target * (1.0 + rate + (1.0 / 0.9499 - 1.0 / 0.95)) - 1.0).abs() < 1e-10);
+    // Reprice the one-pound par deposit on its shocked curve.
+    let quote = RateQuote::Deposit {
+        id: QuoteId::new("SONIA-SHOCK"),
+        index: IndexId::new("GBP-SONIA-OIS"),
+        pillar: Pillar::Date(maturity),
+        rate: 0.052742393936203946,
+    };
+    let ctx = crate::build::BuildCtx::new(
+        base,
+        1.0,
+        [("discount".into(), "GBP-SONIA".into())]
+            .into_iter()
+            .collect(),
+    );
+    let deposit = crate::build::rates::build_rate_instrument(&quote, &ctx).unwrap();
+    let replay = MarketContext::new().insert(replayed).unwrap();
+    // After the inception cash transfer the holder owns a unit claim.
+    // Trade NPV must include the T+0 transfer for the par check.
+    assert!((deposit.base_value_raw(&replay, base).unwrap() - 1.).abs() < 1e-10);
+    let traded = deposit
+        .as_any()
+        .downcast_ref::<finstack_quant_valuations_rates::deposit::Deposit>()
+        .expect("deposit");
+    assert!(traded.npv_raw(&replay, base).unwrap().abs() < 1e-10);
 }
 
 #[test]
@@ -1026,22 +1033,7 @@ fn sofr_cutoff_recipe_replays_zero_and_symmetric_quote_shocks() {
         .cloned()
         .expect("calibrated curve recipe metadata");
     let altered = source
-        .rebuild_with_knots(
-            source
-                .knots()
-                .iter()
-                .zip(source.dfs())
-                .map(|(&time, &factor)| {
-                    (
-                        time,
-                        if time > 0.0 {
-                            factor * 0.90 / 0.95
-                        } else {
-                            factor
-                        },
-                    )
-                }),
-        )
+        .rebuild_with_knots(source.knots().iter().copied().zip([1.0, 0.987, 0.94, 0.9]))
         .expect("valid curve with mismatched prices");
     let error = bump_discount_curve_from_rate_calibration(
         &altered,

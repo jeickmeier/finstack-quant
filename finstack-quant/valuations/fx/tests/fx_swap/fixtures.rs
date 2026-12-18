@@ -17,7 +17,7 @@ use time::Month;
 
 /// EUR/USD matrix over a quote-backed provider, so FX shocks can freeze it
 /// (record CORE-CONVENTIONS-013 #11).
-fn eurusd_matrix(rate: f64) -> FxMatrix {
+pub(super) fn eurusd_matrix(rate: f64) -> FxMatrix {
     let provider = SimpleFxProvider::new();
     provider
         .set_quotes(&[(Currency::EUR, Currency::USD, rate)])
@@ -190,10 +190,4 @@ pub fn create_fx_swap_with_rates(
         .far_rate(far_rate)
         .build()
         .unwrap()
-}
-
-/// Assert that a value is within a relative percentage range.
-pub fn assert_within_pct(actual: f64, expected: f64, pct: f64, msg: &str) {
-    let tolerance = expected.abs() * pct / 100.0;
-    approx_eq(actual, expected, tolerance, msg);
 }

@@ -144,12 +144,7 @@ fn discount_curve_deposit_repricing() {
     let mut quote_sets: FxHashMap<String, Vec<QuoteId>> = FxHashMap::default();
     quote_sets.insert("mm".to_string(), cal_utils::quote_set_ids(&mm_quotes));
 
-    let settings = CalibrationConfig {
-        solver: crate::SolverConfig::default()
-            .with_tolerance(1e-12)
-            .with_max_iterations(200),
-        ..Default::default()
-    };
+    let settings = CalibrationConfig::default();
 
     let plan = CalibrationPlan {
         id: "plan".to_string(),
@@ -260,12 +255,7 @@ fn discount_curve_swap_repricing() {
     let mut quote_sets: FxHashMap<String, Vec<QuoteId>> = FxHashMap::default();
     quote_sets.insert("disc".to_string(), cal_utils::quote_set_ids(&disc_quotes));
 
-    let settings = CalibrationConfig {
-        solver: crate::SolverConfig::default()
-            .with_tolerance(1e-12)
-            .with_max_iterations(200),
-        ..Default::default()
-    };
+    let settings = CalibrationConfig::default();
 
     let plan = CalibrationPlan {
         id: "plan".to_string(),
@@ -391,12 +381,7 @@ fn forward_curve_fra_repricing() {
         cal_utils::quote_set_ids(&fra_quote_bundle),
     );
 
-    let settings = CalibrationConfig {
-        solver: crate::SolverConfig::default()
-            .with_tolerance(1e-12)
-            .with_max_iterations(200),
-        ..Default::default()
-    };
+    let settings = CalibrationConfig::default();
 
     let plan = CalibrationPlan {
         id: "plan".to_string(),
@@ -786,6 +771,102 @@ fn hazard_curve_cds_repricing() {
 }
 
 #[test]
+fn hazard_curve_cds_survival_and_repricing() {
+    use finstack_quant_core::dates::DayCount;
+
+    let base_date = Date::from_calendar_date(2024, Month::March, 20).expect("trade date");
+    let june = Date::from_calendar_date(2024, Month::June, 20).expect("June roll");
+    let september = Date::from_calendar_date(2024, Month::September, 20).expect("September roll");
+    let discount = DiscountCurve::flat("USD-OIS", base_date, 0.035, DayCount::Act365F)
+        .expect("flat continuous discount curve");
+    let source = MarketContext::new()
+        .insert(discount)
+        .expect("discount market");
+    let (prior_market, mut market_data) = cal_utils::split_market_context(&source);
+    let quotes = [("CDS-JUN", june, 120.0), ("CDS-SEP", september, 160.0)].map(
+        |(id, maturity, spread_bp)| CdsQuote::CdsParSpread {
+            id: QuoteId::new(id),
+            entity: "ACME".to_string(),
+            pillar: Pillar::Date(maturity),
+            spread_bp,
+            recovery_rate: 0.40,
+            convention: CdsConventionKey {
+                currency: Currency::USD,
+                doc_clause: CdsDocClause::IsdaNa,
+            },
+        },
+    );
+    let bundle = quotes.clone().map(MarketQuote::Cds);
+    cal_utils::extend_market_data(&mut market_data, &bundle);
+    let market = run_plan(&CalibrationEnvelope {
+        schema_url: None,
+        schema: crate::api::schema::CalibrationSchema::CURRENT,
+        plan: CalibrationPlan {
+            id: "cds-survival".to_string(),
+            description: None,
+            quote_sets: [("cds".to_string(), cal_utils::quote_set_ids(&bundle))]
+                .into_iter()
+                .collect(),
+            settings: CalibrationConfig::default(),
+            steps: vec![CalibrationStep {
+                id: "hazard".to_string(),
+                quote_set: "cds".to_string(),
+                params: StepParams::Hazard(HazardCurveParams {
+                    curve_id: "ACME-SENIOR".into(),
+                    entity: "ACME".to_string(),
+                    seniority: Seniority::Senior,
+                    currency: Currency::USD,
+                    base_date,
+                    discount_curve_id: "USD-OIS".into(),
+                    recovery_rate: 0.40,
+                    notional: 1.0,
+                    method: CalibrationMethod::Bootstrap,
+                    doc_clause: None,
+                    cds_valuation_convention: None,
+                }),
+            }],
+        },
+        market_data,
+        prior_market,
+    });
+    let hazard = market
+        .get_hazard("ACME-SENIOR")
+        .expect("fitted hazard curve");
+    let mut curve_ids = FxHashMap::default();
+    curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
+    curve_ids.insert("credit".to_string(), "ACME-SENIOR".to_string());
+    let build = BuildCtx::new(base_date, cal_utils::STANDARD_NOTIONAL, curve_ids);
+
+    // Independent 70-digit Decimal worksheet. Integrate the protection and
+    // affine ACT/360 default accrual over constant-intensity intervals, with
+    // half-day bias, a one-day rebate paid March 25 and inclusive maturity.
+    // The September contract's first coupon survives through June 19 and pays
+    // June 20. Bisection gives annual intensities 0.01991072554351474 and
+    // 0.03328941558993130 on the two successive 92-day intervals.
+    // The 1e-8 unit-PV acceptance limit is one cent per million. Survival
+    // sensitivity exceeds 0.5 and the shortest clean annuity exceeds 0.25.
+    for (quote, maturity, survival, spread_bp) in [
+        (&quotes[0], june, 0.994_924_626_924_247, 120.0),
+        (&quotes[1], september, 0.986_496_411_017_401_4, 160.0),
+    ] {
+        let actual = hazard.sp_on_date(maturity).expect("pillar survival");
+        assert!(
+            (actual - survival).abs() <= 2e-8,
+            "{maturity} survival {actual}"
+        );
+        let cds = build_cds_instrument(quote, &build).expect("market CDS");
+        let par = cds.par_spread(&market, base_date).expect("implied spread");
+        assert!(
+            (par - spread_bp).abs() <= 4e-4,
+            "{maturity} par spread {par} bp"
+        );
+        let pv = cds.value(&market, base_date).expect("clean CDS value");
+        assert_eq!(pv.currency(), Currency::USD);
+        assert!(pv.amount().abs() <= 0.01, "{maturity} clean PV {pv:?}");
+    }
+}
+
+#[test]
 fn hazard_curve_step_report_matches_market_built_cds_repricing() {
     let base_date = Date::from_calendar_date(2025, Month::March, 20).unwrap();
     let currency = Currency::USD;
@@ -912,17 +993,10 @@ fn hazard_curve_step_report_matches_market_built_cds_repricing() {
     let inst = build_cds_instrument(&quote, &build_ctx).expect("build cds instrument");
     let pv = inst.value(&ctx, base_date).expect("cds valuation");
 
-    let report_residual_dollars = haz_report.max_residual * cal_utils::STANDARD_NOTIONAL;
-    assert!(
-        report_residual_dollars.abs() <= CDS_TOLERANCE_DOLLARS
-            && prepared_pv.abs() * cal_utils::STANDARD_NOTIONAL <= CDS_TOLERANCE_DOLLARS
-            && pv.amount().abs() <= CDS_TOLERANCE_DOLLARS,
-        "hazard report residual ${:.6}, unit PV ${:.6} per-unit, and repriced PV ${:.6} should all be within ${}",
-        report_residual_dollars,
-        prepared_pv,
-        pv.amount(),
-        CDS_TOLERANCE_DOLLARS,
-    );
+    // USD 5 per USD million is five parts per million per unit.
+    assert!(haz_report.max_residual <= 5e-6);
+    assert!(prepared_pv.abs() <= 5e-6);
+    assert!(pv.amount().abs() <= CDS_TOLERANCE_DOLLARS);
 }
 
 #[test]

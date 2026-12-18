@@ -252,13 +252,13 @@ fn ltm_sums_four_quarters_not_the_last_one() {
     // (920 - 150) / 460.
     assert_eq!(summary.cash, Some(usd(150.0)));
     assert_eq!(summary.net_debt, Some(usd(770.0)));
-    assert_close(summary.net_leverage, 770.0 / 460.0);
+    assert_close(summary.net_leverage, 1.673913043478261);
     // 460 / (40 + 20 + 4); the swap's 396 stays out.
     assert_close(summary.total_coverage, 7.1875);
     // Cash-only interest: SUB 32 + TLA 20 + RCF 4 = 56.
-    assert_close(summary.total_cash_coverage, 460.0 / 56.0);
+    assert_close(summary.total_cash_coverage, 8.214285714285714);
     // WACD = 64 / 920.
-    assert_close(summary.weighted_average_cost_of_debt, 64.0 / 920.0);
+    assert_close(summary.weighted_average_cost_of_debt, 0.06956521739130435);
 }
 
 /// Business-day model over 2024-2025 with one term loan (balance 261,
@@ -331,9 +331,10 @@ fn missing_second_day_prevents_trailing_leverage() {
         .expect("finite fixture values");
     model.periods = full;
     let complete = capital_structure_summary(&results, &model, &config(target, None)).unwrap();
-    let earnings = 365.0 * 366.0 / 2.0;
+    // Sum of daily observations 1 through 365.
+    let earnings = 66795.0;
     assert_eq!(complete.ltm_ebitda, Some(usd(earnings)));
-    assert_close(complete.total_leverage, 261.0 / earnings);
+    assert_close(complete.total_leverage, 0.003907478104648552);
     let mut rows = model.periods.to_vec();
     rows.remove(1);
     model.periods =
@@ -366,23 +367,23 @@ fn figures_through_a_class_are_shared_by_its_pari_passu_tranches() {
     for senior in [tla, rcf] {
         // Through 1L: debt 400 + 100 = 500, interest 20 + 4 = 24.
         assert_eq!(senior.cumulative_debt, usd(500.0));
-        assert_close(senior.leverage, 500.0 / 460.0);
-        assert_close(senior.interest_coverage, 460.0 / 24.0);
-        assert_close(senior.cash_interest_coverage, 460.0 / 24.0);
+        assert_close(senior.leverage, 1.0869565217391304);
+        assert_close(senior.interest_coverage, 19.166666666666668);
+        assert_close(senior.cash_interest_coverage, 19.166666666666668);
     }
     // Through 2L: debt 920, total interest 64, cash interest 56.
     assert_eq!(sub.cumulative_debt, usd(920.0));
     assert_close(sub.leverage, 2.0);
-    assert_close(sub.interest_coverage, 460.0 / 64.0);
-    assert_close(sub.cash_interest_coverage, 460.0 / 56.0);
+    assert_close(sub.interest_coverage, 7.1875);
+    assert_close(sub.cash_interest_coverage, 8.214285714285714);
     assert_eq!(tla.ltm_interest, Some(usd(20.0)));
     assert_eq!(rcf.ltm_interest, Some(usd(4.0)));
     assert_eq!(sub.ltm_interest, Some(usd(40.0)));
     assert_eq!(sub.ltm_cash_interest, Some(usd(32.0)));
     assert_eq!(sub.ltm_pik_interest, Some(usd(8.0)));
-    assert_close(tla.share_of_debt, 400.0 / 920.0);
-    assert_close(rcf.share_of_debt, 100.0 / 920.0);
-    assert_close(sub.share_of_debt, 420.0 / 920.0);
+    assert_close(tla.share_of_debt, 0.43478260869565216);
+    assert_close(rcf.share_of_debt, 0.10869565217391304);
+    assert_close(sub.share_of_debt, 0.45652173913043476);
     assert_eq!(tla.maturity, Some(date!(2029 - 06 - 30)));
     // No cash node: no net figures.
     assert_eq!(summary.cash, None);
@@ -400,9 +401,9 @@ fn maturity_wall_groups_by_final_maturity_year() {
     let wall = &summary.maturity_wall;
     assert_eq!(wall.len(), 2);
     assert_eq!((wall[0].year, wall[0].amount), (2029, usd(500.0)));
-    assert_close(wall[0].share_of_debt, 500.0 / 920.0);
+    assert_close(wall[0].share_of_debt, 0.5434782608695652);
     assert_eq!((wall[1].year, wall[1].amount), (2031, usd(420.0)));
-    assert_close(wall[1].share_of_debt, 420.0 / 920.0);
+    assert_close(wall[1].share_of_debt, 0.45652173913043476);
     // Without future periods in the model, scheduled_maturity_wall matches maturity_wall.
     assert_eq!(summary.scheduled_maturity_wall, summary.maturity_wall);
 }
@@ -524,7 +525,7 @@ fn an_annual_period_is_its_own_window() {
 
 #[test]
 fn negative_or_zero_ltm_ebitda_is_reported_with_null_ratios() {
-    for ebitda in [-25.0, 0.0] {
+    for (ebitda, annual) in [(-25.0, -100.0), (0.0, 0.0)] {
         let (mut results, model) = fixture();
         results
             .set_series(
@@ -537,7 +538,7 @@ fn negative_or_zero_ltm_ebitda_is_reported_with_null_ratios() {
             .expect("finite fixture values");
         let summary = capital_structure_summary(&results, &model, &config(q(4), Some("cash")))
             .expect("summary");
-        assert_eq!(summary.ltm_ebitda, Some(usd(4.0 * ebitda)));
+        assert_eq!(summary.ltm_ebitda, Some(usd(annual)));
         assert_eq!(summary.ltm_periods_found, 4);
         assert_eq!(summary.total_leverage, None);
         assert_eq!(summary.net_leverage, None);
@@ -561,8 +562,8 @@ fn coverage_is_null_when_interest_is_not_positive() {
     let summary =
         capital_structure_summary(&results, &model, &config(q(4), None)).expect("summary");
     assert_eq!(summary.tranches[0].interest_coverage, None);
-    assert_close(summary.tranches[2].interest_coverage, 460.0 / 40.0);
-    assert_close(summary.total_coverage, 460.0 / 40.0);
+    assert_close(summary.tranches[2].interest_coverage, 11.5);
+    assert_close(summary.total_coverage, 11.5);
 }
 
 #[test]
@@ -1048,8 +1049,8 @@ fn multicurrency_fx_consolidation_revolver_liquidity_amortization_wall_and_other
 
     // Cash interest total: TLA 24 + RCF 8 + EUR_NOTES 20 = 52.
     // LTM EBITDA = 200, LTM CapEx = 40 -> (200 - 40) / 52.
-    assert_close(summary.total_cash_coverage, 200.0 / 52.0);
-    assert_close(summary.ebitda_less_capex_coverage, 160.0 / 52.0);
+    assert_close(summary.total_cash_coverage, 3.8461538461538463);
+    assert_close(summary.ebitda_less_capex_coverage, 3.076923076923077);
 
     // Scheduled maturity wall:
     //   2026: TLA 25 + 25 + OP_LEASE 50 = 100
@@ -1078,6 +1079,8 @@ fn multicurrency_fx_consolidation_revolver_liquidity_amortization_wall_and_other
 
     // Active pay-fixed swap notional USD 200 captured in rate_mix.
     assert_eq!(summary.rate_mix.hedged_notional, usd(200.0));
-    assert!(summary.weighted_average_maturity_years.is_some());
+    // ACT/365.25 from 31 December 2025, weighting the 2029 loan,
+    // 2028 revolver, 2030 notes and 2026 lease by 400/100/250/50.
+    assert_close(summary.weighted_average_maturity_years, 3.5222450376454484);
     assert!(summary.to_table().columns.len() >= 20);
 }

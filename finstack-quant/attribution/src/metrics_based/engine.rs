@@ -54,58 +54,35 @@ use std::sync::Arc;
 ///
 /// # Examples
 ///
-/// ```no_run
-/// use finstack_quant_core::currency::Currency;
-/// use finstack_quant_core::market_data::context::MarketContext;
-/// use finstack_quant_core::money::Money;
-/// use finstack_quant_attribution::attribute_pnl_metrics_based;
-/// use finstack_quant_valuations::instruments::Instrument;
-/// use finstack_quant_valuations::instruments::rates::deposit::Deposit;
-/// use finstack_quant_valuations::instruments::PricingOptions;
-/// use finstack_quant_valuations::metrics::MetricId;
+/// ```
+/// use finstack_quant_valuations::instruments::{Instrument, fixed_income::bond::Bond};
+/// use finstack_quant_core::{currency::Currency, dates::DayCount,
+///     market_data::{context::MarketContext, term_structures::DiscountCurve},
+///     math::Compounding, money::Money};
 /// use std::sync::Arc;
 /// use time::macros::date;
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let as_of_t0 = date!(2025-01-15);
-/// let as_of_t1 = date!(2025-01-16);
-/// let market_t0 = MarketContext::new();
-/// let market_t1 = MarketContext::new();
-///
-/// // Minimal instrument (for compilation); real attribution requires populated market context.
-/// let instrument = Arc::new(
-///     Deposit::builder()
-///         .id("DEP-1D".into())
-///         .notional(Money::from((1_000_000_i64, Currency::USD)))
-///         .start_date(as_of_t0)
-///         .maturity(as_of_t1)
-///         .day_count(finstack_quant_core::dates::DayCount::Act360)
-///         .discount_curve_id("USD-OIS".into())
-///         .build()
-///         .expect("deposit builder should succeed"),
-/// ) as Arc<dyn Instrument>;
-///
-/// // Compute valuations with bucketed metrics for best accuracy
-/// let metrics = vec![
-///     MetricId::Theta,
-///     MetricId::Dv01,
-///     MetricId::BucketedDv01,
-///     MetricId::Cs01,
-///     MetricId::Vega
-/// ];
-/// let val_t0 = instrument.price_with_metrics(&market_t0, as_of_t0, &metrics, PricingOptions::default())?;
-/// let val_t1 = instrument.price_with_metrics(&market_t1, as_of_t1, &metrics, PricingOptions::default())?;
-///
-/// let attribution = attribute_pnl_metrics_based(
-///     &instrument,
-///     &market_t0,
-///     &market_t1,
-///     &val_t0,
-///     &val_t1,
-///     as_of_t0,
-///     as_of_t1,
+/// let start = date!(2025-01-15);
+/// let end = date!(2025-01-16);
+/// let instrument: Arc<dyn Instrument> = Arc::new(Bond::zero_coupon(
+///     "USD-ZERO", Money::from((1_000_000_i64, Currency::USD)), date!(2024-01-15),
+///     date!(2026-01-16), Compounding::Continuous, "USD-OIS",
+/// )?);
+/// let opening = MarketContext::new()
+///     .insert(DiscountCurve::flat("USD-OIS", start, 0.0, DayCount::Act365F)?)?;
+/// let closing = MarketContext::new().insert(DiscountCurve::builder("USD-OIS")
+///     .base_date(end).day_count(DayCount::Act365F)
+///     .knots([(0.0, 1.0), (1.0, 0.98)])
+///     .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+///     .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend).build()?)?;
+/// use finstack_quant_valuations::{metrics::MetricId, instruments::PricingOptions};
+/// let before = instrument.price_with_metrics(&opening, start, &[MetricId::Dv01], PricingOptions::default())?;
+/// let after = instrument.price_with_metrics(&closing, end, &[], PricingOptions::default())?;
+/// let pnl = finstack_quant_attribution::attribute_pnl_metrics_based(
+///     &instrument, &opening, &closing, &before, &after, start, end,
 /// )?;
-/// # let _ = attribution;
+/// assert!((pnl.total_pnl.amount() + 20_000.0).abs() < 1e-6);
 /// # Ok(())
 /// # }
 /// ```

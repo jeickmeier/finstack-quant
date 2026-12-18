@@ -140,12 +140,8 @@ fn test_bus_252_year_fraction() {
         .year_fraction(start, end, ctx)
         .expect("Bus/252 should work with TARGET2 calendar");
 
-    // Business days / 252 should be in reasonable range for ~6 months
-    assert!(
-        yf > 0.4 && yf < 0.6,
-        "6-month Bus/252 YF should be ~0.5, got {}",
-        yf
-    );
+    // QuantLib TARGET counts 126 business days. Allow division roundoff.
+    assert!((yf - 0.5).abs() < 1e-14);
 }
 
 /// Bus/252 without a calendar should error.
@@ -244,17 +240,17 @@ fn sofr_swap_preset_adjusts_accrual_boundaries() {
     // Adjusted accrual: [2025-06-06, 2025-09-08) = 94 days on Act/360.
     let swap_yf = last_coupon_yf(&swap);
     assert!(
-        (swap_yf - 94.0 / 360.0).abs() < 1e-12,
+        (swap_yf - 0.2611111111111111).abs() < 1e-12,
         "swap preset must accrue to the adjusted boundary: got {swap_yf}, want {}",
-        94.0 / 360.0
+        0.2611111111111111
     );
 
     // Unadjusted accrual: [2025-06-06, 2025-09-06) = 92 days on Act/360.
     let bond_yf = last_coupon_yf(&bond);
     assert!(
-        (bond_yf - 92.0 / 360.0).abs() < 1e-12,
+        (bond_yf - 0.25555555555555554).abs() < 1e-12,
         "unadjusted accrual must use the raw boundary: got {bond_yf}, want {}",
-        92.0 / 360.0
+        0.25555555555555554
     );
 }
 
@@ -281,7 +277,7 @@ fn preceding_adjusted_february_termination_matches_coupon_emission() {
     assert_eq!(periods.len(), 1);
     assert_eq!(single.accrual_start, d(2024, 8, 30));
     assert_eq!(single.accrual_end, d(2025, 2, 28));
-    let expected = 178.0 / 360.0;
+    let expected = 0.49444444444444446;
     assert!((single.accrual_year_fraction - expected).abs() < 1e-12);
     assert_eq!(
         periods[0].accrual_year_fraction,
@@ -290,7 +286,7 @@ fn preceding_adjusted_february_termination_matches_coupon_emission() {
     // A partial interval must not inherit the final February exception.
     let partial = period_accrual(&single, single.accrual_start, d(2025, 1, 31), &params)
         .expect("partial accrual");
-    assert!((partial - 150.0 / 360.0).abs() < 1e-12);
+    assert!((partial - 0.4166666666666667).abs() < 1e-12);
 
     let mut builder = CashFlowSchedule::builder();
     let _ = builder
@@ -311,7 +307,7 @@ fn preceding_adjusted_february_termination_matches_coupon_emission() {
         .find(|flow| flow.get_accrual().is_some())
         .expect("coupon");
     assert_eq!(coupon.get_accrual_factor(), single.accrual_year_fraction);
-    assert!((coupon.get_amount().amount() - 1_000_000.0 * 0.05 * expected).abs() < 1e-8);
+    assert!((coupon.get_amount().amount() - 24722.222222222223).abs() < 1e-8);
 }
 
 #[test]
@@ -372,6 +368,6 @@ fn icma_eom_requires_a_month_end_reference_anchor() {
         d(2025, 5, 31)
     );
     for period in &periods[1..] {
-        assert!((period.accrual_year_fraction - 1.0 / 12.0).abs() < 1e-12);
+        assert!((period.accrual_year_fraction - 0.08333333333333333).abs() < 1e-12);
     }
 }

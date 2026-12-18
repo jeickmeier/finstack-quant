@@ -1,5 +1,5 @@
 {
-  "description": "Two annual coupons, exercise inside first accrual period, flat 4 percent discount curve, 1 percent floating spread and 2 percent strike. Values checked from discounted cashflows in host tests.",
+  "description": "Two annual coupons, exercise inside first accrual period, flat 4 percent discount curve, 1 percent floating spread and 2 percent strike. See hull_white in host_valuation_references.json for the independent discounted coupon value.",
   "as_of": "2025-01-01",
   "instrument": {
     "schema": "finstack_quant.instrument/1",

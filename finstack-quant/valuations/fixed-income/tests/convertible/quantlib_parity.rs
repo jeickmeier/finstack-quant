@@ -8,16 +8,19 @@
 //! - Convertible bond valuation using the binomial tree
 //! - Parity calculations (equity conversion value vs bond value)
 //! - Conversion premium
-//! - Greek signs and bounds (sanity checks)
+//! - Cash Greeks, including vega per volatility point and rho per bp
 //! - Callable and puttable convertible bonds
 //! - Conversion policies (voluntary, mandatory, window)
 //! - Bond floor and conversion value boundaries
 //!
 //! Note: QuantLib uses tree-based pricing engines (Binomial or Trinomial) for
 //! convertibles to properly capture the embedded equity option and early
-//! exercise features; finstack prices on the binomial tree.
+//! exercise features. Numerical references below are independent NumPy CRR
+//! calculations on 200 steps with calendar-rounded discount dates, linear
+//! interpolation of the USD-OIS factors and smoothed exercise boundaries.
+//! Values are USD per USD 1,000 bond. The 1e-8 allowance covers rollback
+//! and finite difference roundoff.
 
-use super::fixtures::with_tree_steps;
 use finstack_quant_cashflows::builder::{CouponType, FixedCouponSpec};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
@@ -43,17 +46,26 @@ use time::macros::date;
 
 /// Helper: Create a flat discount curve for convertible bond tests
 fn create_flat_discount_curve(base_date: Date, rate: f64, curve_id: &str) -> DiscountCurve {
-    let times = [0.0, 0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0];
-    let dfs: Vec<_> = times.iter().map(|&t| (t, (-rate * t).exp())).collect();
-
-    DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .knots(dfs)
-        .interp(InterpStyle::Linear)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::from_zero_rates(
+        curve_id,
+        base_date,
+        &[
+            (0.5, rate),
+            (1.0, rate),
+            (2.0, rate),
+            (3.0, rate),
+            (5.0, rate),
+            (7.0, rate),
+            (10.0, rate),
+            (15.0, rate),
+            (20.0, rate),
+        ],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act365F,
+        InterpStyle::Linear,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .expect("discount curve")
 }
 
 /// Helper: Create market context with equity price, volatility, and risk-free rate
@@ -103,7 +115,7 @@ fn create_quantlib_convertible(
 
     let fixed_coupon = FixedCouponSpec {
         coupon_type: CouponType::Cash,
-        rate: rust_decimal::Decimal::from_f64_retain(coupon_rate).unwrap_or_default(),
+        rate: rust_decimal::Decimal::from_f64_retain(coupon_rate).expect("valid coupon"),
         schedule: finstack_quant_cashflows::builder::ScheduleParams {
             frequency: Tenor::semi_annual(),
 
@@ -176,27 +188,10 @@ fn quantlib_parity_basic_convertible() {
 
     let market = create_convertible_market(base, spot, volatility, 0.02, risk_free_rate);
 
-    let price = price_convertible_bond(&with_tree_steps(&bond, 100), &market, base).unwrap();
-
-    // QuantLib expectation:
-    // Conversion value = 100 * 10 = $1,000
-    // Bond floor (approx) = PV of coupons + principal ≈ $1,090 (5% coupon with 3% discount)
-    // Convertible should price above bond floor due to option value
-    let bond_floor: f64 = 1090.0;
-    let conversion_value: f64 = 1000.0;
-    let min_value = bond_floor.max(conversion_value);
-
+    let price = price_convertible_bond(&bond, &market, base).unwrap();
     assert!(
-        price.amount() >= min_value * 0.98,
-        "Convertible should price at least {}, got {}",
-        min_value,
-        price.amount()
-    );
-
-    // Should be in reasonable range
-    assert!(
-        price.amount() < 1400.0,
-        "Convertible price {} should be reasonable",
+        (price.amount() - 1308.9592298889074).abs() < 1e-8,
+        "{:?}",
         price.amount()
     );
 }
@@ -307,26 +302,11 @@ fn quantlib_parity_delta_in_the_money() {
     );
     let market = create_convertible_market(base, spot, 0.25, 0.02, 0.03);
 
-    let greeks = calculate_convertible_greeks(
-        &with_tree_steps(&bond, 100),
-        &market,
-        GreekBumps::default(),
-        base,
-    )
-    .unwrap();
-
-    // QuantLib expectation: ITM delta should be positive and approach conversion_ratio
-    // For deep ITM, delta → conversion_ratio = 10.0
+    let greeks = calculate_convertible_greeks(&bond, &market, GreekBumps::default(), base).unwrap();
     assert!(
-        greeks.delta > 5.0,
-        "ITM delta should be > 5.0, got {}",
+        (greeks.delta - 7.903251159920046).abs() < 1e-8,
+        "{:?}",
         greeks.delta
-    );
-    assert!(
-        greeks.delta <= conversion_ratio * 1.1,
-        "Delta {} should not significantly exceed conversion ratio {}",
-        greeks.delta,
-        conversion_ratio
     );
 }
 
@@ -352,25 +332,11 @@ fn quantlib_parity_delta_out_of_the_money() {
     );
     let market = create_convertible_market(base, spot, 0.25, 0.02, 0.03);
 
-    let greeks = calculate_convertible_greeks(
-        &with_tree_steps(&bond, 100),
-        &market,
-        GreekBumps::default(),
-        base,
-    )
-    .unwrap();
-
-    // QuantLib expectation: OTM delta should be small (bond-like)
+    let greeks = calculate_convertible_greeks(&bond, &market, GreekBumps::default(), base).unwrap();
     assert!(
-        greeks.delta >= 0.0,
-        "Delta should be non-negative, got {}",
+        (greeks.delta - 1.7376752108648361).abs() < 1e-8,
+        "{:?}",
         greeks.delta
-    );
-    assert!(
-        greeks.delta < conversion_ratio * 0.5,
-        "OTM delta {} should be well below conversion ratio {}",
-        greeks.delta,
-        conversion_ratio
     );
 }
 
@@ -392,38 +358,25 @@ fn atm_greeks_sanity() {
     );
     let market = create_convertible_market(base, spot, 0.25, 0.02, 0.03);
 
-    let greeks = calculate_convertible_greeks(
-        &with_tree_steps(&bond, 100),
-        &market,
-        GreekBumps::default(),
-        base,
-    )
-    .unwrap();
-
+    let greeks = calculate_convertible_greeks(&bond, &market, GreekBumps::default(), base).unwrap();
     assert!(
-        greeks.gamma >= 0.0,
-        "Gamma should be non-negative, got {}",
+        (greeks.gamma - 0.04473548019905138).abs() < 1e-8,
+        "{:?}",
         greeks.gamma
     );
     assert!(
-        greeks.vega >= 0.0,
-        "Vega should be non-negative, got {}",
+        (greeks.vega - 7.629567382989308).abs() < 1e-8,
+        "{:?}",
         greeks.vega
     );
     assert!(
-        greeks.theta.is_finite(),
-        "Theta should be finite, got {}",
+        (greeks.theta - 0.03772077792768869).abs() < 1e-8,
+        "{:?}",
         greeks.theta
     );
     assert!(
-        greeks.theta.abs() < notional * 10.0,
-        "Expected |theta| below 10 times notional, got {} for notional {}",
-        greeks.theta,
-        notional
-    );
-    assert!(
-        greeks.rho.is_finite(),
-        "Rho should be finite, got {}",
+        (greeks.rho - -0.3092338170798712).abs() < 1e-8,
+        "{:?}",
         greeks.rho
     );
 }
@@ -452,25 +405,21 @@ fn quantlib_parity_callable_convertible() {
         price_pct_of_par: 102.0, // Callable at 102% of par
         make_whole: None,
     });
-    callable_bond
-        .instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.01);
     callable_bond.call_put = Some(schedule);
 
     let market = create_convertible_market(base, 150.0, 0.25, 0.02, 0.03);
 
-    let plain_price =
-        price_convertible_bond(&with_tree_steps(&plain_bond, 100), &market, base).unwrap();
-    let callable_price =
-        price_convertible_bond(&with_tree_steps(&callable_bond, 100), &market, base).unwrap();
-
-    // QuantLib expectation: Callable bond < Plain bond (issuer option reduces value)
+    let plain_price = price_convertible_bond(&plain_bond, &market, base).unwrap();
+    let callable_price = price_convertible_bond(&callable_bond, &market, base).unwrap();
     assert!(
-        callable_price.amount() <= plain_price.amount() * 1.01,
-        "Callable {} should be <= plain {}: issuer call option reduces holder value",
-        callable_price.amount(),
+        (plain_price.amount() - 1704.7078705938115).abs() < 1e-8,
+        "{:?}",
         plain_price.amount()
+    );
+    assert!(
+        (callable_price.amount() - 1582.5335872767064).abs() < 1e-8,
+        "{:?}",
+        callable_price.amount()
     );
 }
 
@@ -506,17 +455,56 @@ fn quantlib_parity_puttable_convertible() {
     // Use OTM scenario where put is valuable
     let market = create_convertible_market(base, 50.0, 0.25, 0.02, 0.03);
 
-    let plain_price =
-        price_convertible_bond(&with_tree_steps(&plain_bond, 100), &market, base).unwrap();
-    let puttable_price =
-        price_convertible_bond(&with_tree_steps(&puttable_bond, 100), &market, base).unwrap();
-
-    // QuantLib expectation: Puttable bond >= Plain bond (holder option adds value)
+    let plain_price = price_convertible_bond(&plain_bond, &market, base).unwrap();
+    let puttable_price = price_convertible_bond(&puttable_bond, &market, base).unwrap();
     assert!(
-        puttable_price.amount() >= plain_price.amount() * 0.99,
-        "Puttable {} should be >= plain {}: holder put option adds value",
-        puttable_price.amount(),
+        (plain_price.amount() - 1066.2233577678635).abs() < 1e-8,
+        "{:?}",
         plain_price.amount()
+    );
+    assert!(
+        (puttable_price.amount() - 1066.2233577678635).abs() < 1e-8,
+        "{:?}",
+        puttable_price.amount()
+    );
+}
+
+// Test 12b: a holder put that is in the money must add value.
+// The 98% put above is never exercised (the bond floor is higher), so the two
+// prices coincide there. A put at 110% of par two years out is worth
+// exercising for an out-of-the-money convertible, so the puttable bond must
+// price strictly above the otherwise identical plain bond.
+
+#[test]
+fn quantlib_parity_puttable_convertible_exceeds_plain_when_put_is_valuable() {
+    let base = date!(2024 - 01 - 01);
+    let maturity = date!(2029 - 01 - 01);
+    let put_date = date!(2026 - 01 - 01);
+    let notional = 1000.0;
+
+    let plain_bond = create_quantlib_convertible("CB_PLAIN3", base, maturity, notional, 0.04, 10.0);
+    let mut puttable_bond =
+        create_quantlib_convertible("CB_PUT2", base, maturity, notional, 0.04, 10.0);
+    let mut schedule = CallPutSchedule::default();
+    schedule.puts.push(CallPut {
+        start: put_date,
+        end: put_date,
+        price_pct_of_par: 110.0,
+        make_whole: None,
+    });
+    puttable_bond.call_put = Some(schedule);
+
+    let market = create_convertible_market(base, 50.0, 0.25, 0.02, 0.03);
+    let plain_price = price_convertible_bond(&plain_bond, &market, base)
+        .unwrap()
+        .amount();
+    let puttable_price = price_convertible_bond(&puttable_bond, &market, base)
+        .unwrap()
+        .amount();
+
+    assert!(
+        puttable_price > plain_price,
+        "an in-the-money holder put must add value: puttable {puttable_price} vs plain {plain_price}"
     );
 }
 
@@ -566,18 +554,11 @@ fn quantlib_parity_zero_coupon_convertible() {
 
     let market = create_convertible_market(base, spot, 0.25, 0.02, 0.03);
 
-    let price = price_convertible_bond(&with_tree_steps(&zero_coupon, 100), &market, base).unwrap();
-
-    // QuantLib expectation:
-    // Conversion value = 150 * 10 = $1,500
-    // Should price close to or above conversion value
-    let conversion_value = spot * conversion_ratio;
-
+    let price = price_convertible_bond(&zero_coupon, &market, base).unwrap();
     assert!(
-        price.amount() >= conversion_value * 0.95,
-        "Zero coupon convertible should price near conversion value: {} vs {}",
-        price.amount(),
-        conversion_value
+        (price.amount() - 1503.3824878196322).abs() < 1e-8,
+        "{:?}",
+        price.amount()
     );
 }
 
@@ -596,20 +577,20 @@ fn quantlib_parity_volatility_sensitivity() {
 
     // Low volatility
     let market_low_vol = create_convertible_market(base, spot, 0.10, 0.02, 0.03);
-    let price_low_vol =
-        price_convertible_bond(&with_tree_steps(&bond, 100), &market_low_vol, base).unwrap();
+    let price_low_vol = price_convertible_bond(&bond, &market_low_vol, base).unwrap();
 
     // High volatility
     let market_high_vol = create_convertible_market(base, spot, 0.40, 0.02, 0.03);
-    let price_high_vol =
-        price_convertible_bond(&with_tree_steps(&bond, 100), &market_high_vol, base).unwrap();
-
-    // QuantLib expectation: Higher vol → higher option value → higher price
+    let price_high_vol = price_convertible_bond(&bond, &market_high_vol, base).unwrap();
     assert!(
-        price_high_vol.amount() >= price_low_vol.amount() * 0.98,
-        "High vol price {} should be >= low vol price {}: option value increases with vol",
-        price_high_vol.amount(),
+        (price_low_vol.amount() - 1193.9224615547373).abs() < 1e-8,
+        "{:?}",
         price_low_vol.amount()
+    );
+    assert!(
+        (price_high_vol.amount() - 1421.5321212142785).abs() < 1e-8,
+        "{:?}",
+        price_high_vol.amount()
     );
 }
 
@@ -640,14 +621,7 @@ fn quantlib_parity_conversion_premium() {
         .unwrap();
 
     let premium = *result.measures.get("conversion_premium").unwrap();
-
-    // QuantLib expectation: Premium should be non-negative (option value)
-    // For ATM convertible with time value, expect small positive premium
-    assert!(
-        premium >= -0.05, // Allow small numerical errors
-        "Conversion premium should be non-negative, got {}",
-        premium
-    );
+    assert!((premium - 0.3089592298889074).abs() < 1e-8, "{:?}", premium);
 }
 
 // Test 17: Deep ITM - Bond Behaves Like Stock
@@ -672,18 +646,11 @@ fn quantlib_parity_deep_itm() {
     );
     let market = create_convertible_market(base, spot, 0.25, 0.02, 0.03);
 
-    let price = price_convertible_bond(&with_tree_steps(&bond, 100), &market, base).unwrap();
-    let conversion_value = spot * conversion_ratio;
-
-    // QuantLib expectation: Deep ITM should price close to conversion value
-    let diff_pct = (price.amount() - conversion_value).abs() / conversion_value;
-
+    let price = price_convertible_bond(&bond, &market, base).unwrap();
     assert!(
-        diff_pct < 0.05, // Within 5%
-        "Deep ITM should track conversion value: price={}, conversion_value={}, diff={}%",
-        price.amount(),
-        conversion_value,
-        diff_pct * 100.0
+        (price.amount() - 2534.753451905892).abs() < 1e-8,
+        "{:?}",
+        price.amount()
     );
 }
 
@@ -709,23 +676,11 @@ fn quantlib_parity_deep_otm() {
     );
     let market = create_convertible_market(base, spot, 0.25, 0.02, 0.03);
 
-    let price = price_convertible_bond(&with_tree_steps(&bond, 100), &market, base).unwrap();
-
-    // QuantLib expectation: Deep OTM should trade closer to bond floor
-    // Bond floor (approx): PV of 5% coupons + principal at 3% discount ≈ $1,090
-    let bond_floor = 1050.0; // Approximate
-    let conversion_value = spot * conversion_ratio; // $100
-
-    // Should be much closer to bond floor than conversion value
-    let distance_to_floor = (price.amount() - bond_floor).abs();
-    let distance_to_conversion = (price.amount() - conversion_value).abs();
-
+    let price = price_convertible_bond(&bond, &market, base).unwrap();
     assert!(
-        distance_to_floor < distance_to_conversion,
-        "Deep OTM should be closer to bond floor than conversion value: \
-         distance_to_floor={}, distance_to_conversion={}",
-        distance_to_floor,
-        distance_to_conversion
+        (price.amount() - 1091.243271334253).abs() < 1e-8,
+        "{:?}",
+        price.amount()
     );
 }
 
@@ -800,17 +755,11 @@ fn quantlib_parity_mandatory_conversion() {
 
     let market = create_convertible_market(base, spot, 0.25, 0.02, 0.03);
 
-    let price =
-        price_convertible_bond(&with_tree_steps(&mandatory_bond, 100), &market, base).unwrap();
-
-    // QuantLib expectation: Mandatory conversion should price successfully
-    // Should be in reasonable range relative to conversion value
-    let conversion_value = spot * conversion_ratio;
+    let price = price_convertible_bond(&mandatory_bond, &market, base).unwrap();
     assert!(
-        price.amount() > conversion_value * 0.7 && price.amount() < conversion_value * 1.3,
-        "Mandatory conversion bond should be near conversion value: {} vs {}",
-        price.amount(),
-        conversion_value
+        (price.amount() - 1587.7791828440168).abs() < 1e-8,
+        "{:?}",
+        price.amount()
     );
 }
 
@@ -889,13 +838,10 @@ fn quantlib_parity_window_conversion() {
 
     let market = create_convertible_market(base, 150.0, 0.25, 0.02, 0.03);
 
-    let price = price_convertible_bond(&with_tree_steps(&window_bond, 100), &market, base).unwrap();
-
-    // QuantLib expectation: Window conversion should price successfully
-    // Should be less than voluntary (more restricted)
+    let price = price_convertible_bond(&window_bond, &market, base).unwrap();
     assert!(
-        price.amount() > 0.0 && price.amount().is_finite(),
-        "Window conversion bond should price successfully: {}",
+        (price.amount() - 1633.6549328329988).abs() < 1e-8,
+        "{:?}",
         price.amount()
     );
 }

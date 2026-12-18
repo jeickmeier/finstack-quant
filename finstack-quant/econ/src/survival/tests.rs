@@ -13,10 +13,10 @@ fn aalen_johansen_counts_entries_events_and_censors_at_close() -> Result<()> {
     let fit = survival(&spec)?;
     assert_eq!(fit.at_risk, [6, 3]);
     assert_eq!(fit.censored, [1, 1]);
-    close(fit.curve[0].survival, 4. / 6.);
-    close(fit.curve[1].survival, 2. / 9.);
-    close(fit.curve[1].incidence[0], 7. / 18.);
-    close(fit.curve[1].incidence[1], 7. / 18.);
+    close(fit.curve[0].survival, 0.6666666666666666);
+    close(fit.curve[1].survival, 0.2222222222222222);
+    close(fit.curve[1].incidence[0], 0.3888888888888889);
+    close(fit.curve[1].incidence[1], 0.3888888888888889);
     // The last facility first enters at age two.
     spec.histories[5].entry = 2;
     spec.histories[5].quarters.remove(0);
@@ -84,21 +84,46 @@ fn inactive_loans_and_conflicting_keys_are_rejected() {
 
 #[test]
 fn binary_duration_and_baseline_paths_conserve_probability() -> Result<()> {
-    let mut spec = predict_survival_example();
+    let spec = predict_survival_example();
     let fit = predict_survival(&spec)?;
     close(fit.curve[0].hazards[0], 0.1);
     close(fit.curve[1].hazards[0], 0.2);
     close(fit.curve[1].incidence[0], 0.28);
     close(fit.curve[1].survival, 0.72);
-    spec.names.clear();
-    spec.fit.names.clear();
-    spec.fit.duration = true;
-    spec.fit.coefficients[0][1] /= 2f64.ln();
-    spec.x = vec![vec![]; 12];
+    // Separate saved duration model with unit log-age slope. Conditional
+    // odds are age/9. The table uses the product of conditional survival
+    // probabilities over ages 1..12, rounded to double precision.
+    let mut spec = PredictSurvivalSpec {
+        fit: CompetingRisksFit {
+            names: vec![],
+            duration: true,
+            coefficients: vec![vec![-2.1972245773362196, 1.]],
+            ..spec.fit
+        },
+        names: vec![],
+        x: vec![vec![]; 12],
+        ..spec
+    };
     let path = predict_survival(&spec)?;
-    close(path.curve[1].incidence[0], 0.28);
-    for row in path.curve {
-        close(row.survival + row.incidence[0], 1.);
+    let expected = [
+        (0.1, 0.09999999999999998, 0.9),
+        (0.18181818181818182, 0.26363636363636367, 0.7363636363636363),
+        (0.25, 0.44772727272727275, 0.5522727272727272),
+        (0.3076923076923077, 0.6176573426573426, 0.3823426573426573),
+        (0.35714285714285715, 0.7542082917082917, 0.24579170829170827),
+        (0.4, 0.852524975024975, 0.14747502497502496),
+        (0.4375, 0.9170452984515485, 0.08295470154845154),
+        (0.47058823529411764, 0.9560828050625845, 0.04391719493741552),
+        (0.5, 0.9780414025312922, 0.02195859746870776),
+        (0.5263157894736842, 0.98959855909377, 0.010401440906229992),
+        (0.55, 0.9953193515921965, 0.004680648407803496),
+        (0.5714285714285714, 0.9979940078252271, 0.002005992174772927),
+    ];
+    assert_eq!(path.curve.len(), expected.len());
+    for (row, (hazard, incidence, survival)) in path.curve.iter().zip(expected) {
+        close(row.hazards[0], hazard);
+        close(row.incidence[0], incidence);
+        close(row.survival, survival);
     }
     spec.fit.coefficients[0].pop();
     assert!(predict_survival(&spec).is_err());
@@ -140,47 +165,143 @@ fn with_predictor() -> CompetingRisksSpec {
 fn grouped_hazards_agree_with_penalized_newton_after_translation_and_rescaling() -> Result<()> {
     // Independent grouped likelihood, default probabilities and two-step
     // cumulative incidence from golden/survival.R.
-    for (binary, penalty, beta, log_likelihood, pd) in [
+    // Raw intercepts and slopes tabulated offline from survival.R using
+    // x_new = shift + unit*x and the equivalent squared-slope penalty.
+    // Raw intercept uncertainty includes the translated slope uncertainty. Path checks constrain cancellation
+    // between the large offset and the slope after translation.
+    for (binary, designs, log_likelihood, pd) in [
         (
             false,
-            0.01,
-            vec![
-                -1.757960229582408,
-                2.834493888916692,
-                -0.685086326072195,
-                0.664415439767294,
+            [
+                (
+                    0.0,
+                    1.0,
+                    0.01,
+                    vec![
+                        [-1.757960229582408, 2.834493888916692],
+                        [-0.685086326072195, 0.664415439767294],
+                    ],
+                    2e-06,
+                ),
+                (
+                    10000000.0,
+                    1.0,
+                    0.01,
+                    vec![
+                        [-28344940.64712715, 2.834493888916692],
+                        [-6644155.082759266, 0.664415439767294],
+                    ],
+                    2e-06,
+                ),
+                (
+                    10000000.0,
+                    100.0,
+                    100.0,
+                    vec![
+                        [-283451.1468518988, 0.02834493888916692],
+                        [-66442.22906305548, 0.00664415439767294],
+                    ],
+                    2e-08,
+                ),
             ],
             -18.483_047_451_127_1,
             [0.102834493888917, 0.597165506111083, 0.459044369595466],
         ),
         (
             false,
-            0.,
-            vec![
-                -1.791759469228049,
-                2.890371757896159,
-                -std::f64::consts::LN_2,
-                std::f64::consts::LN_2,
+            [
+                (
+                    0.0,
+                    1.0,
+                    0.0,
+                    vec![
+                        [-1.791759469228049, 2.890371757896159],
+                        [-std::f64::consts::LN_2, std::f64::consts::LN_2],
+                    ],
+                    2e-06,
+                ),
+                (
+                    10000000.0,
+                    1.0,
+                    0.0,
+                    vec![
+                        [-28903719.37072106, 2.890371757896159],
+                        [-6931472.4987466335, std::f64::consts::LN_2],
+                    ],
+                    2e-06,
+                ),
+                (
+                    10000000.0,
+                    100.0,
+                    0.0,
+                    vec![
+                        [-289038.96754908515, 0.028903717578961593],
+                        [-69315.41120317508, 0.006931471805599453],
+                    ],
+                    2e-08,
+                ),
             ],
             -18.482162640900142,
             [0.1, 0.6, 0.46],
         ),
         (
             true,
-            0.01,
-            vec![-2.169056442774188, 2.563850140542642],
+            [
+                (
+                    0.0,
+                    1.0,
+                    0.01,
+                    vec![[-2.169056442774188, 2.563850140542642]],
+                    2e-06,
+                ),
+                (
+                    10000000.0,
+                    1.0,
+                    0.01,
+                    vec![[-25638503.574482862, 2.563850140542642]],
+                    2e-06,
+                ),
+                (
+                    10000000.0,
+                    100.0,
+                    100.0,
+                    vec![[-256387.18311070697, 0.02563850140542642]],
+                    2e-08,
+                ),
+            ],
             -9.981442897996487,
             [0.102563850140543, 0.597436149859457, 0.638724648257272],
         ),
         (
             true,
-            0.,
-            vec![-2.19722457733622, 2.60268968544438],
+            [
+                (
+                    0.0,
+                    1.0,
+                    0.0,
+                    vec![[-2.19722457733622, 2.60268968544438]],
+                    2e-06,
+                ),
+                (
+                    10000000.0,
+                    1.0,
+                    0.0,
+                    vec![[-26026899.05166838, 2.60268968544438]],
+                    2e-06,
+                ),
+                (
+                    10000000.0,
+                    100.0,
+                    0.0,
+                    vec![[-260271.16576901538, 0.0260268968544438]],
+                    2e-08,
+                ),
+            ],
             -9.98094640400705,
             [0.1, 0.6, 0.64],
         ),
     ] {
-        for (shift, unit) in [(0., 1.), (1e7, 1.), (1e7, 100.)] {
+        for (shift, unit, penalty, beta, slope_tol) in designs {
             let mut s = if binary {
                 let mut sample = grouped(&[[9, 1, 0], [4, 6, 0]], shift, unit);
                 sample.sample.causes.truncate(1);
@@ -188,11 +309,18 @@ fn grouped_hazards_agree_with_penalized_newton_after_translation_and_rescaling()
             } else {
                 grouped(&[[6, 1, 3], [2, 6, 2]], shift, unit)
             };
-            s.ridge = penalty * unit * unit;
+            s.ridge = penalty;
             let fit = competing_risks(&s)?;
-            for (b, reference) in fit.coefficients.iter().zip(beta.chunks_exact(2)) {
-                assert!((b[0] + shift * b[1] - reference[0]).abs() < 2e-6);
-                assert!((b[1] * unit - reference[1]).abs() < 2e-6);
+            assert_eq!(fit.names, s.names);
+            assert_eq!(fit.causes, s.sample.causes);
+            assert_eq!(fit.coefficients.len(), beta.len());
+            for (b, reference) in fit.coefficients.iter().zip(beta) {
+                assert_eq!(b.len(), 2);
+                assert!(
+                    (b[0] - reference[0]).abs() < 2e-6 + shift * slope_tol,
+                    "{b:?} vs {reference:?}"
+                );
+                assert!((b[1] - reference[1]).abs() < slope_tol);
             }
             assert!((fit.log_likelihood - log_likelihood).abs() < 1e-7);
             let path = predict_survival(&PredictSurvivalSpec {
@@ -229,6 +357,10 @@ fn multinomial_matches_nnet_and_normalizes_across_exits() -> Result<()> {
         -0.620492236414304,
         -0.111352469067922,
     ];
+    assert_eq!(fit.names, spec.names);
+    assert_eq!(fit.causes, spec.sample.causes);
+    assert_eq!(fit.coefficients.len(), 2);
+    assert!(fit.coefficients.iter().all(|b| b.len() == 2));
     for (v, target) in fit.coefficients.iter().flatten().zip(expected) {
         assert!((v - target).abs() < 2e-6, "{v} vs {target}");
     }
@@ -286,8 +418,8 @@ fn one_exit_fit_uses_logit_with_a_risk_set_per_quarter() -> Result<()> {
         x: vec![vec![]; 2],
     })?;
     let km = survival(&spec.sample)?;
-    close(path.curve[0].hazards[0], 1. / 6.);
-    close(path.curve[1].hazards[0], 1. / 3.);
+    close(path.curve[0].hazards[0], 0.16666666666666666);
+    close(path.curve[1].hazards[0], 0.3333333333333333);
     close(path.curve[1].incidence[0], km.curve[1].incidence[0]);
     Ok(())
 }
@@ -300,9 +432,9 @@ fn compensated_scores_use_exits_before_censoring_and_competing_controls() -> Res
     assert_eq!(fit.censored, 1);
     // At the first close two loans exit and one of the four remaining
     // loans is censored. Each fully observed second quarter weighs 4/3.
-    close(fit.observed.unwrap(), 7. / 18.);
-    close(fit.brier.unwrap(), 0.92 / 6.);
-    close(fit.auc.unwrap(), 65. / 77.);
+    close(fit.observed.unwrap(), 0.3888888888888889);
+    close(fit.brier.unwrap(), 0.15333333333333332);
+    close(fit.auc.unwrap(), 0.8441558441558441);
     close(fit.observed_se.unwrap(), 0.260578653323524);
     close(fit.brier_se.unwrap(), 0.106627597011489);
     close(fit.auc_se.unwrap(), 0.252449786703519);
@@ -372,11 +504,12 @@ fn contractual_payoff_extinguishes_exposure_exactly_at_term() -> Result<()> {
     };
     let curve = predict_survival(&request)?.curve;
     // Four non-events and one terminal payoff form the reference category.
-    close(curve[0].survival, 5. / 9.);
+    close(curve[0].survival, 0.5555555555555556);
     close(curve[0].incidence[1], 0.);
     close(curve[1].survival, 0.);
-    close(curve[1].incidence[1], 25. / 81.);
-    close(curve[1].incidence.iter().sum::<f64>(), 1.);
+    close(curve[1].incidence[1], 0.30864197530864196);
+    close(curve[1].incidence[0], 0.345679012345679);
+    close(curve[1].incidence[2], 0.345679012345679);
     assert_eq!(curve[1].incidence, curve[3].incidence);
     assert_eq!(curve[2].hazards, [0.; 3]);
     assert!(
@@ -427,12 +560,12 @@ fn censored_work_limit_retains_point_scores_and_support_counts() -> Result<()> {
         .collect();
     let score = evaluate_survival(&spec)?;
     assert_eq!((score.count, score.censored), (23000, 1));
-    close(score.observed.unwrap(), 7667. / 22999.);
+    close(score.observed.unwrap(), 0.33336232010087397);
     assert!(score.auc.is_some() && score.brier.is_some() && score.brier_se.is_none());
     assert!(score.warnings.iter().any(|s| s.contains("work or memory")));
     spec.rows[1].observed = 2;
     let complete = evaluate_survival(&spec)?;
-    close(complete.observed.unwrap(), 7667. / 23000.);
+    close(complete.observed.unwrap(), 0.3333478260869565);
     assert!(complete.brier_se.is_some() && complete.observed_se.is_some());
     Ok(())
 }

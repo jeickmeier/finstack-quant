@@ -639,7 +639,7 @@ fn test_nested_parentheses() {
     let mut evaluator = Evaluator::new();
     let results = evaluator.evaluate(&model).unwrap();
 
-    let expected = ((100.0 - 60.0) - 20.0) / 100.0; // 0.2
+    let expected = 0.2; // Net 20 on revenue 100.
     let actual = results
         .get(
             "result",
@@ -1316,13 +1316,13 @@ fn test_ewm_mean_function() {
     let mut evaluator = Evaluator::new();
     let results = evaluator.evaluate(&model).unwrap();
 
-    let ewm = results
-        .get(
-            "ewm",
-            &PeriodId::quarter(2025, 4).expect("valid period fixture"),
-        )
-        .unwrap();
-    assert!(ewm > 0.0);
+    // First return seeds a 30% recursive EWM. Roundoff only.
+    for (quarter, expected) in [(1, 0.05), (2, 0.059), (3, 0.0593), (4, 0.06251)] {
+        let ewm = results
+            .get("ewm", &PeriodId::quarter(2025, quarter).unwrap())
+            .unwrap();
+        assert!((ewm - expected).abs() < 1e-14);
+    }
 }
 
 #[test]

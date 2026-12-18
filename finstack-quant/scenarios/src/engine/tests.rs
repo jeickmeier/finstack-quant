@@ -340,7 +340,7 @@ fn application_report_records_the_size_of_each_market_shock() {
     );
     let level = equity.level_change.expect("scalar levels are recorded");
     assert_eq!(level.before, 200.0);
-    assert!((level.after - level.before * (1.0 + -10.0 / 100.0)).abs() < 1e-12);
+    assert!((level.after - 180.0).abs() < 1e-12);
     let stored = ctx
         .market
         .get_price("AAPL")
@@ -367,8 +367,10 @@ fn application_report_records_the_size_of_each_market_shock() {
     // The off-knot 3Y node is delivered as key-rate bumps on the curve's own
     // knots: one entry per bump, each naming its knot.
     let key_rates = &shocks[3..];
-    assert!(!key_rates.is_empty());
-    for shock in key_rates {
+    // ACT/365F 3Y is the midpoint of the 1Y and 5Y pillars. The
+    // minimum-norm split delivers 10bp on each triangular rate hat.
+    assert_eq!(key_rates.len(), 2);
+    for (shock, target_time) in key_rates.iter().zip([1.0, 5.0]) {
         assert_eq!(shock.applies_to, market(&curve_target));
         let ShockMagnitude::KeyRate {
             time_years,
@@ -379,8 +381,8 @@ fn application_report_records_the_size_of_each_market_shock() {
             panic!("node shock on a discount curve is a key-rate bump: {shock:?}");
         };
         assert_eq!(unit, ShockUnit::Bp);
-        assert!(value.is_finite() && value != 0.0);
-        assert!(knots.iter().any(|(knot, _)| *knot == time_years));
+        assert_eq!(time_years, target_time);
+        assert!((value - 10.0).abs() < 1e-9, "{value}");
     }
 
     // Every manifest target has at least one sized entry, and vice versa.
