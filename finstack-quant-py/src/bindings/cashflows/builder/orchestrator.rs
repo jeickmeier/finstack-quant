@@ -18,11 +18,7 @@ use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::extract::date_decimal_pairs;
 
 #[doc = pydoc!("finstack_quant.cashflows.builder._orchestrator", "CashFlowBuilder")]
-#[pyclass(
-    name = "CashFlowBuilder",
-    module = "finstack_quant.cashflows.builder",
-    skip_from_py_object
-)]
+#[pyclass(name = "CashFlowBuilder", module = "finstack_quant.cashflows.builder")]
 #[derive(Clone, Debug)]
 pub struct PyCashFlowBuilder {
     /// Inner fluent builder.

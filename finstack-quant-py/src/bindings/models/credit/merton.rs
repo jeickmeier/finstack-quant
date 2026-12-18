@@ -21,8 +21,7 @@ use std::sync::Arc;
     name = "MertonBarrierType",
     module = "finstack_quant.models.credit",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct PyBarrierType {
@@ -70,8 +69,7 @@ wire_methods!(
     name = "AssetDynamics",
     module = "finstack_quant.models.credit",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct PyAssetDynamics {
@@ -132,8 +130,7 @@ wire_methods!(
     name = "MertonModel",
     module = "finstack_quant.models.credit",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, PartialEq)]
 pub(crate) struct PyMertonModel {
@@ -413,12 +410,7 @@ wire_methods!(
 );
 
 #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonReport")]
-#[pyclass(
-    name = "MertonReport",
-    module = "finstack_quant.models.credit",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "MertonReport", module = "finstack_quant.models.credit", frozen)]
 #[derive(Clone)]
 pub(crate) struct PyMertonReport {
     pub(crate) inner: MertonReport,

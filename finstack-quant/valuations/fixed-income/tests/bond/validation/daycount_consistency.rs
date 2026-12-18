@@ -160,7 +160,7 @@ fn test_ytm_par_equals_coupon_for_matching_daycount() {
             .insert(disc)
             .expect("insert market curve");
 
-        let mut bond_at_par = bond.clone();
+        let mut bond_at_par = bond;
         bond_at_par.instrument_pricing_overrides =
             InstrumentPricingOverrides::default().with_quoted_clean_price_pct(100.0);
 

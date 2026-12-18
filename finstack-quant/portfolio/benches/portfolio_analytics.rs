@@ -15,7 +15,9 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::wire::DecimalWire;
 use finstack_quant_portfolio::Portfolio;
 use finstack_quant_portfolio::book::Book;
-use finstack_quant_portfolio::brinson::{SectorPeriod, brinson_fachler, carino_link};
+use finstack_quant_portfolio::brinson::{
+    BrinsonPeriodConfig, SectorPeriod, brinson_fachler, carino_link,
+};
 use finstack_quant_portfolio::excess_return::{
     CellConfig, ExcessReturnPosition, ReferenceReturn, cell_returns_from_reference, excess_returns,
 };
@@ -24,14 +26,18 @@ use finstack_quant_portfolio::fi_attribution::{
     FiAttributionConfig, FiPositionSnapshot, FiQuote, FiQuoteLeg, FiReportingBasis,
     campisi_attribution,
 };
-use finstack_quant_portfolio::grid_attribution::{GridPosition, grid_attribution};
+use finstack_quant_portfolio::grid_attribution::{
+    GridAttributionConfig, GridPosition, grid_attribution,
+};
 use finstack_quant_portfolio::grouping::aggregate_by_book;
 use finstack_quant_portfolio::primitive::primitive_exposures;
 use finstack_quant_portfolio::valuation::{
     PortfolioValuationOptions, RequestedMetrics, value_portfolio,
 };
 use finstack_quant_valuations::metrics::MetricId;
+use rust_decimal_macros::dec;
 use std::hint::black_box;
+use time::{Date, Duration};
 
 fn booked_institutional_portfolio(num_positions: usize) -> finstack_quant_portfolio::Portfolio {
     let source = create_institutional_portfolio(num_positions);
@@ -196,19 +202,45 @@ fn bench_primitive_exposure(c: &mut Criterion) {
     group.finish();
 }
 
+/// One common series, currency and reporting basis for every attribution bench.
+fn reporting_basis() -> FiReportingBasis {
+    FiReportingBasis {
+        portfolio_series_id: "portfolio".into(),
+        benchmark_series_id: "benchmark".into(),
+        return_policy: "reinvested".into(),
+        valuation: "dirty settlement".into(),
+        fx: "native USD".into(),
+        fees: "net of fees".into(),
+    }
+}
+
+/// Quarter used by the single-period Brinson, Campisi and grid benches.
+const QUARTER_START: Date = time::macros::date!(2025 - 01 - 01);
+const QUARTER_END: Date = time::macros::date!(2025 - 04 - 01);
+
+/// Brinson config for the `index`-th of a chain of contiguous one-day periods.
+fn daily_brinson_config(index: i64) -> BrinsonPeriodConfig {
+    BrinsonPeriodConfig {
+        start: QUARTER_START + Duration::days(index),
+        end: QUARTER_START + Duration::days(index + 1),
+        currency: Currency::USD,
+        basis: reporting_basis(),
+    }
+}
+
 fn brinson_sectors(n_sectors: usize, tilt: f64) -> Vec<SectorPeriod> {
-    let weight = match n_sectors {
-        50 => 0.02,
-        20 => 0.05,
+    let weight = DecimalWire(match n_sectors {
+        50 => dec!(0.02),
+        20 => dec!(0.05),
         _ => unreachable!(),
-    };
+    });
     (0..n_sectors)
         .map(|index| SectorPeriod {
             sector: format!("S{index}"),
             portfolio_weight: weight,
             benchmark_weight: weight,
-            portfolio_return: 0.012 + tilt * (index as f64) * 1e-4,
-            benchmark_return: 0.010 + (index as f64) * 1e-4,
+            portfolio_return: Some(0.012 + tilt * (index as f64) * 1e-4),
+            benchmark_return: Some(0.010 + (index as f64) * 1e-4),
         })
         .collect()
 }
@@ -216,9 +248,15 @@ fn brinson_sectors(n_sectors: usize, tilt: f64) -> Vec<SectorPeriod> {
 fn bench_brinson(c: &mut Criterion) {
     let mut group = c.benchmark_group("portfolio_brinson");
     let sectors = brinson_sectors(50, 1.0);
+    let config = BrinsonPeriodConfig {
+        start: QUARTER_START,
+        end: QUARTER_END,
+        currency: Currency::USD,
+        basis: reporting_basis(),
+    };
     // Equal weights and 20 bp selection in every sector. Decimal
     // calculations with 1e-12 rounding allowance for reported returns.
-    let result = brinson_fachler(&sectors).expect("sector preflight");
+    let result = brinson_fachler(&sectors, &config).expect("sector preflight");
     assert_eq!(result.sectors.len(), 50);
     assert!((result.portfolio_return - 0.01445).abs() < 1e-12);
     assert!((result.benchmark_return - 0.01245).abs() < 1e-12);
@@ -226,11 +264,19 @@ fn bench_brinson(c: &mut Criterion) {
     assert!(result.total_allocation.abs() < 1e-12);
     assert!(result.total_interaction.abs() < 1e-12);
     group.bench_function("brinson_fachler_50_sectors", |b| {
-        b.iter(|| brinson_fachler(black_box(&sectors)).expect("bench: brinson"));
+        b.iter(|| {
+            brinson_fachler(black_box(&sectors), black_box(&config)).expect("bench: brinson")
+        });
     });
 
     let periods: Vec<_> = (0..252)
-        .map(|period| brinson_fachler(&brinson_sectors(20, period as f64)).expect("period"))
+        .map(|period| {
+            brinson_fachler(
+                &brinson_sectors(20, period as f64),
+                &daily_brinson_config(period),
+            )
+            .expect("period")
+        })
         .collect();
     // Decimal product of 252 period factors starting at 1.012
     // and increasing by .00095 daily, versus constant 1.01095.
@@ -249,7 +295,7 @@ fn bench_brinson(c: &mut Criterion) {
 }
 
 fn campisi_side(tilt: f64) -> Vec<FiPositionSnapshot> {
-    let weight: DecimalWire = serde_json::from_str(r#""0.0005""#).expect("exact 1/2000");
+    let weight = DecimalWire(dec!(0.0005));
     let leg = |basis: &str, duration, opening, closing| FiQuoteLeg {
         sensitivity_basis: basis.to_string(),
         duration,
@@ -279,17 +325,10 @@ fn campisi_side(tilt: f64) -> Vec<FiPositionSnapshot> {
 fn bench_campisi(c: &mut Criterion) {
     let mut group = c.benchmark_group("portfolio_campisi");
     let config = FiAttributionConfig {
-        start: time::macros::date!(2025 - 01 - 01),
-        end: time::macros::date!(2025 - 04 - 01),
+        start: QUARTER_START,
+        end: QUARTER_END,
         currency: Currency::USD,
-        basis: FiReportingBasis {
-            portfolio_series_id: "portfolio".into(),
-            benchmark_series_id: "benchmark".into(),
-            return_policy: "reinvested".into(),
-            valuation: "dirty settlement".into(),
-            fx: "native USD".into(),
-            fees: "net of fees".into(),
-        },
+        basis: reporting_basis(),
         sectors: (0..20).map(|index| format!("S{index}")).collect(),
     };
     let portfolio = campisi_side(1.0);
@@ -318,7 +357,7 @@ fn bench_campisi(c: &mut Criterion) {
 }
 
 fn grid_side(n_positions: usize, n_cells: usize, n_sectors: usize, tilt: f64) -> Vec<GridPosition> {
-    let weight = 0.0005;
+    let weight = DecimalWire(dec!(0.0005));
     (0..n_positions)
         .map(|index| GridPosition {
             cell: format!("C{}", index % n_cells),
@@ -331,6 +370,12 @@ fn grid_side(n_positions: usize, n_cells: usize, n_sectors: usize, tilt: f64) ->
 
 fn bench_grid_attribution(c: &mut Criterion) {
     let mut group = c.benchmark_group("portfolio_grid_attribution");
+    let config = GridAttributionConfig {
+        start: QUARTER_START,
+        end: QUARTER_END,
+        currency: Currency::USD,
+        basis: reporting_basis(),
+    };
     // The original modulo pattern visits just 20 pairs. The coprime
     // dimensions in the second case visit every cell/sector combination.
     for (name, cells, pairs) in [
@@ -339,7 +384,7 @@ fn bench_grid_attribution(c: &mut Criterion) {
     ] {
         let portfolio = grid_side(2_000, cells, 20, 1.0);
         let benchmark = grid_side(2_000, cells, 20, 0.0);
-        let result = grid_attribution(&portfolio, &benchmark).expect("bench: grid");
+        let result = grid_attribution(&portfolio, &benchmark, &config).expect("bench: grid");
         assert_eq!(result.curve_effects.len(), cells);
         assert_eq!(result.sector_effects.len(), pairs);
         // Equal weights in every cell-sector pair. All excess is
@@ -352,7 +397,12 @@ fn bench_grid_attribution(c: &mut Criterion) {
         assert!(result.total_sector.abs() < 1e-12);
         group.bench_function(name, |b| {
             b.iter(|| {
-                grid_attribution(black_box(&portfolio), black_box(&benchmark)).expect("bench: grid")
+                grid_attribution(
+                    black_box(&portfolio),
+                    black_box(&benchmark),
+                    black_box(&config),
+                )
+                .expect("bench: grid")
             });
         });
     }

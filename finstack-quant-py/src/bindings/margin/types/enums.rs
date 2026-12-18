@@ -7,12 +7,7 @@ use finstack_quant_margin as fm;
 use pyo3::prelude::*;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.enums", "ImCollateralResult")]
-#[pyclass(
-    name = "ImCollateralResult",
-    module = "finstack_quant.margin",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "ImCollateralResult", module = "finstack_quant.margin", frozen)]
 #[derive(Clone)]
 pub struct PyImCollateralResult {
     pub(crate) inner: fm::types::ImCollateralResult,
@@ -40,8 +35,7 @@ py_getters!(PyImCollateralResult("ImCollateralResult", module = "finstack_quant.
     module = "finstack_quant.margin",
     frozen,
     eq,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct PyImMethodology {
@@ -68,8 +62,7 @@ label_enum!(
     module = "finstack_quant.margin",
     frozen,
     eq,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct PyMarginTenor {
@@ -96,8 +89,7 @@ label_enum!(
     module = "finstack_quant.margin",
     frozen,
     eq,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct PyMarginCallType {
@@ -122,8 +114,7 @@ label_enum!(
     module = "finstack_quant.margin",
     frozen,
     eq,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct PyClearingStatus {
@@ -177,8 +168,7 @@ impl PyClearingStatus {
     module = "finstack_quant.margin",
     frozen,
     eq,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct PyCollateralAssetClass {
@@ -229,8 +219,7 @@ typed_or_label!(
     module = "finstack_quant.margin",
     frozen,
     eq,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct PyNettingSetId {

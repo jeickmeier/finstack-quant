@@ -23,8 +23,7 @@ use pyo3::types::PyDict;
     name = "MetricPricingOverrides",
     module = "finstack_quant.valuations.instruments",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, PartialEq)]
 pub(crate) struct PyMetricPricingOverrides {
@@ -96,8 +95,7 @@ crate::bindings::macros::py_getters!(PyMetricPricingOverrides("MetricPricingOver
 #[pyclass(
     name = "MarketHistory",
     module = "finstack_quant.valuations.instruments",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyMarketHistory {
@@ -202,8 +200,7 @@ pub(crate) fn metric_pricing_overrides_from_py(
 #[pyclass(
     name = "PriceExtras",
     module = "finstack_quant.valuations.instruments",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 struct PyPriceExtras {
     inner: PriceExtras,
@@ -517,8 +514,7 @@ fn instrument_cashflows(
 #[pyclass(
     name = "InstrumentCashflowEnvelope",
     module = "finstack_quant.valuations.instruments",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyInstrumentCashflowEnvelope {

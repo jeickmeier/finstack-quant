@@ -299,7 +299,6 @@ pub struct Ndf {
     pub settlement_calendar_id: Option<finstack_quant_core::types::CalendarId>,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
-    #[builder(default)]
     #[serde(
         default,
         skip_serializing_if = "finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::is_empty"

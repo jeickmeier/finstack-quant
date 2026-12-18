@@ -254,8 +254,7 @@ macro_rules! py_typed_instrument {
         #[::pyo3::pyclass(
             name = $name,
             module = "finstack_quant.valuations.instruments",
-            frozen,
-            skip_from_py_object
+            frozen
         )]
         #[derive(Clone)]
         pub struct $ty {
@@ -265,8 +264,7 @@ macro_rules! py_typed_instrument {
         #[doc = $crate::bindings::pydoc::pydoc!($module, $builder_name)]
         #[::pyo3::pyclass(
             name = $builder_name,
-            module = "finstack_quant.valuations.instruments",
-            skip_from_py_object
+            module = "finstack_quant.valuations.instruments"
         )]
         pub struct $builder {
             inner: Option<$rust_builder>,

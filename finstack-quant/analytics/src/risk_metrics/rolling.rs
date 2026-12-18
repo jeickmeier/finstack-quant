@@ -347,15 +347,15 @@ impl FastCenteredMoments {
         let mut s1 = 0.0_f64;
         let mut s2 = 0.0_f64;
         let mut s3 = 0.0_f64;
-        let mut chunks = window.chunks_exact(4);
-        for c in &mut chunks {
+        let (chunks, chunks_rem) = window.as_chunks::<4>();
+        for c in chunks {
             s0 += c[0];
             s1 += c[1];
             s2 += c[2];
             s3 += c[3];
         }
         let mut rem = 0.0_f64;
-        for &v in chunks.remainder() {
+        for &v in chunks_rem {
             rem += v;
         }
         let anchor = ((s0 + s2) + (s1 + s3) + rem) * inv_count;
@@ -366,8 +366,8 @@ impl FastCenteredMoments {
         let mut x1 = 0.0_f64;
         let mut q0 = 0.0_f64;
         let mut q1 = 0.0_f64;
-        let mut chunks2 = window.chunks_exact(2);
-        for c in &mut chunks2 {
+        let (chunks2, chunks2_rem) = window.as_chunks::<2>();
+        for c in chunks2 {
             let d0 = c[0] - anchor;
             let d1 = c[1] - anchor;
             x0 += d0;
@@ -377,7 +377,7 @@ impl FastCenteredMoments {
         }
         let mut sum_x = x0 + x1;
         let mut sum_x2 = q0 + q1;
-        for &v in chunks2.remainder() {
+        for &v in chunks2_rem {
             let d = v - anchor;
             sum_x += d;
             sum_x2 += d * d;

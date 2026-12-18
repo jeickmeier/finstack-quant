@@ -46,7 +46,9 @@ instrument_class!(
     /// console.log(swap.id);
     /// swap.free();
     /// ```
-    JsFxSwap, "FxSwap", FxSwap
+    JsFxSwap,
+    "FxSwap",
+    FxSwap
 );
 instrument_surface!(
     JsFxSwap,
@@ -117,13 +119,19 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsFxSwapBuilder, "FxSwapBuilder", FxSwapBuilder, JsFxSwap, |b| b.build()
+    JsFxSwapBuilder,
+    "FxSwapBuilder",
+    FxSwapBuilder,
+    JsFxSwap,
+    |b| b.build()
 );
 
 to_builder_method!(
     /// Seed an independent builder from the complete contract.
     /// @returns Builder carrying contractual terms, settlement state and market identifiers.
-    JsFxSwap, "FxSwap", JsFxSwapBuilder
+    JsFxSwap,
+    "FxSwap",
+    JsFxSwapBuilder
 );
 
 setters!(JsFxSwapBuilder, "FxSwapBuilder", {

@@ -49,8 +49,7 @@ py_getters!(PyPortfolioCashflowPositionSummary("PortfolioCashflowPositionSummary
 #[pyclass(
     name = "PortfolioCashflows",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyPortfolioCashflows {

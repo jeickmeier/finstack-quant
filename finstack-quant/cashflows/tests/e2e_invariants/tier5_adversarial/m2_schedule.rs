@@ -152,7 +152,7 @@ fn tier5_gap06_canonical_sort_large_cycle_permutation_bce_and_level4_to_10_ties(
         );
 
         // Deterministic multi-cycle permutation (2-cycles, 3-cycles, long cycle, fixed points).
-        let mut perm = canonical.clone();
+        let mut perm = canonical;
         // Fixed point at 0; 2-cycle (1, 2); 3-cycle (3, 4, 5); long rotation on 6..n.
         perm.swap(1, 2);
         perm[3..6].rotate_left(1);

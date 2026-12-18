@@ -82,7 +82,7 @@ fn training_and_held_out_decompositions_match_r_prcomp() {
         let decoded = reconstruct_pca(&saved, &flatten(&projection)).unwrap();
         compare(&flatten(&decoded), &case.reconstruction);
         // Changing a later holdout row cannot alter the first score.
-        let mut revised = case.holdout.clone();
+        let mut revised = case.holdout;
         revised[fit.names.len()] += 1000.0;
         assert_eq!(
             project_pca(&saved, &revised, &fit.names).unwrap()[0],

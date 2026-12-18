@@ -204,12 +204,12 @@ mod generated_schema_contract {
 
         let mut resources = SchemaResources::new();
         for path in schema_files {
-            let resource = jsonschema::Resource::from_contents(read_schema(&path))
-                .unwrap_or_else(|err| panic!("build schema resource {}: {err}", path.display()));
-            let id = resource
-                .id()
+            let schema = read_schema(&path);
+            let id = schema["$id"]
+                .as_str()
                 .unwrap_or_else(|| panic!("{} is missing $id", path.display()))
                 .to_owned();
+            let resource = jsonschema::Resource::from_contents(schema);
             let previous = resources.insert(id.clone(), (path, resource));
             assert!(previous.is_none(), "duplicate schema $id {id}");
         }
@@ -221,13 +221,17 @@ mod generated_schema_contract {
             Ok(resources.get(id).map(|(_, resource)| resource.contents()))
         })
         .expect("resolve external schema references");
-        jsonschema::options()
-            .with_resources(reachable.iter().map(|id| {
+        let registry = jsonschema::Registry::new()
+            .extend(reachable.iter().map(|id| {
                 let (_, resource) = resources
                     .get(id)
                     .unwrap_or_else(|| panic!("{} references missing {id}", schema["$id"]));
                 (id.as_str(), resource.clone())
             }))
+            .and_then(jsonschema::RegistryBuilder::prepare)
+            .unwrap_or_else(|err| panic!("register resources for {}: {err}", schema["$id"]));
+        jsonschema::options()
+            .with_registry(&registry)
             .build(schema)
             .unwrap_or_else(|err| panic!("compile {}: {err}", schema["$id"]))
     }

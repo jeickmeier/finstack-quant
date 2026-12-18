@@ -816,7 +816,7 @@ fn scoring_direction_flag_flips_sign_consistently() {
         let dims_rich = vec![ScoringDimension {
             label: "dim".to_string(),
             y_extractor: MetricExtractor::Named("oas_bp".to_string()),
-            x_extractor: x_extractor.clone(),
+            x_extractor,
             weight: 1.0,
             direction: ScoreDirection::HigherIsRich,
         }];

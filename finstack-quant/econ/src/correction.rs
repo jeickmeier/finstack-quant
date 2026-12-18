@@ -595,7 +595,7 @@ mod tests {
     fn measurement_units_and_large_origins_leave_transitory_roots_unchanged() -> Result<()> {
         let mut spec = vecm_example();
         let fit = vecm(&spec)?;
-        for row in spec.levels.chunks_exact_mut(2) {
+        for row in spec.levels.as_chunks_mut::<2>().0 {
             row[0] += 1e14;
             row[1] /= 8192.;
         }
@@ -605,7 +605,7 @@ mod tests {
         let projected = transformed.forecasts.unwrap();
         assert_eq!(projected.len(), 6);
         // One ULP at the translated origin is 0.015625.
-        for (row, [issuer, index]) in projected.chunks_exact(2).zip([
+        for (row, [issuer, index]) in projected.as_chunks::<2>().0.iter().zip([
             [100000000000822.34, 0.04875411206558075],
             [100000000000839.6, 0.04969229150627196],
             [100000000000853.1, 0.05048067810774583],

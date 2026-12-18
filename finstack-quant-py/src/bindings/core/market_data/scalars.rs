@@ -73,8 +73,7 @@ fn parse_observations(
 #[pyclass(
     name = "ScalarTimeSeries",
     module = "finstack_quant.core.market_data",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyScalarTimeSeries {
@@ -177,8 +176,7 @@ wire_methods!(
 #[pyclass(
     name = "InflationObservation",
     module = "finstack_quant.core.market_data",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyInflationObservation {
@@ -225,8 +223,7 @@ py_py_getters!(PyInflationObservation("InflationObservation", module = "finstack
 #[pyclass(
     name = "InflationExpectedRelease",
     module = "finstack_quant.core.market_data",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyInflationExpectedRelease {
@@ -270,8 +267,7 @@ py_py_getters!(PyInflationExpectedRelease("InflationExpectedRelease", module = "
 #[pyclass(
     name = "InflationIndex",
     module = "finstack_quant.core.market_data",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyInflationIndex {

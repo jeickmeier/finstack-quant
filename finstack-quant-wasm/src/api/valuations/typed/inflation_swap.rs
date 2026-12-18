@@ -19,7 +19,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsInflationSwap, "InflationSwap", InflationSwap
+    JsInflationSwap,
+    "InflationSwap",
+    InflationSwap
 );
 instrument_surface!(
     JsInflationSwap,
@@ -103,7 +105,11 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsInflationSwapBuilder, "InflationSwapBuilder", InflationSwapBuilder, JsInflationSwap, |b| b.build()
+    JsInflationSwapBuilder,
+    "InflationSwapBuilder",
+    InflationSwapBuilder,
+    JsInflationSwap,
+    |b| b.build()
 );
 
 setters!(JsInflationSwapBuilder, "InflationSwapBuilder", {

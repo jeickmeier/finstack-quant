@@ -72,13 +72,7 @@ crate::bindings::macros::tabular_methods!(
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._var", "VarResult")]
-#[pyclass(
-    name = "VarResult",
-    module = "finstack_quant.valuations",
-    frozen,
-    eq,
-    skip_from_py_object
-)]
+#[pyclass(name = "VarResult", module = "finstack_quant.valuations", frozen, eq)]
 #[derive(Clone, PartialEq)]
 pub(crate) struct PyVarResult {
     pub(crate) inner: VarResult,

@@ -497,7 +497,7 @@ fn futures_recover_contractual_rate_across_curve_clocks() {
             let index_rate = future
                 .model_settlement_rate(
                     &MarketContext::new()
-                        .insert(curve.clone())
+                        .insert(curve)
                         .expect("projection curve"),
                     base_date,
                 )

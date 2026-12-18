@@ -10,13 +10,7 @@ use finstack_quant_curve_fit::{Diagnostics, FittedModel, Outcome};
 use pyo3::prelude::*;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.curve_fit._fit", "Diagnostics")]
-#[pyclass(
-    name = "Diagnostics",
-    module = "finstack_quant.curve_fit",
-    frozen,
-    eq,
-    skip_from_py_object
-)]
+#[pyclass(name = "Diagnostics", module = "finstack_quant.curve_fit", frozen, eq)]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PyDiagnostics {
     /// Inner per-cohort diagnostics.
@@ -39,12 +33,7 @@ wire_methods!(
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.curve_fit._fit", "FittedModel")]
-#[pyclass(
-    name = "FittedModel",
-    module = "finstack_quant.curve_fit",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "FittedModel", module = "finstack_quant.curve_fit", frozen)]
 #[derive(Clone, Debug)]
 pub struct PyFittedModel {
     /// Inner fitted model.

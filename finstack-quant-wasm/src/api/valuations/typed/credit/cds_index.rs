@@ -32,7 +32,9 @@ instrument_surface!(
 to_builder_method!(
     /// Copy this CDS index into an independent editable builder.
     /// @returns Builder seeded with the constituents, index factor, trade conventions and pricing overrides.
-    JsCdsIndex, "CdsIndex", JsCdsIndexBuilder
+    JsCdsIndex,
+    "CdsIndex",
+    JsCdsIndexBuilder
 );
 
 getters!(JsCdsIndex, "CdsIndex", |i| {

@@ -106,12 +106,7 @@ pub(crate) fn extract_metric_frame(
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantEngine")]
-#[pyclass(
-    name = "CovenantEngine",
-    module = "finstack_quant.covenants",
-    eq,
-    skip_from_py_object
-)]
+#[pyclass(name = "CovenantEngine", module = "finstack_quant.covenants", eq)]
 #[derive(Clone, PartialEq)]
 pub(crate) struct PyCovenantEngine {
     pub(crate) inner: CovenantEngine,
@@ -268,8 +263,7 @@ py_getters!(PyCovenantEngine("CovenantEngine", module = "finstack_quant.covenant
     name = "CovenantBreach",
     module = "finstack_quant.covenants",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, PartialEq)]
 pub(crate) struct PyCovenantBreach {

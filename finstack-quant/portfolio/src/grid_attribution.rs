@@ -443,7 +443,7 @@ fn calculate_grid(
 
         let r_t_p = p.rate();
         let r_t_b = if cell_absent_from_benchmark {
-            r_t_p.clone()
+            r_t_p
         } else {
             b.rate()
         };

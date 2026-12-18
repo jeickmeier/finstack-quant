@@ -2142,7 +2142,7 @@ mod continuous_transform_regressions {
                     );
                 }
             }
-            let mut no_calendar = json.clone();
+            let mut no_calendar = json;
             no_calendar["day_count"] = serde_json::to_value(DayCount::Bus252).expect("day count");
             assert!(serde_json::from_value::<DiscountCurve>(no_calendar).is_err());
         }

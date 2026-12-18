@@ -333,7 +333,7 @@ fn taylor_rejects_non_positive_bump_at_validation() {
         },
     ] {
         let err = crate::attribute_pnl(
-            &AttributionMethod::Taylor(bad.clone()),
+            &AttributionMethod::Taylor(bad),
             &crate::AttributionRequest {
                 execution_policy: ExecutionPolicy::Parallel,
                 ..crate::AttributionRequest::new(

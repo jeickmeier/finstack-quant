@@ -318,8 +318,8 @@ fn path_panel(cases: &[Case]) -> Vec<Value> {
         .collect();
     assert_eq!(panels.len(), 27);
     let mut records = Vec::new();
-    for (i, set) in panels.chunks_exact(3).enumerate() {
-        for ((panel, seed), draws) in set.iter().zip(SEEDS).zip(innovations.chunks_exact(128)) {
+    for (i, set) in panels.as_chunks::<3>().0.iter().enumerate() {
+        for ((panel, seed), draws) in set.iter().zip(SEEDS).zip(innovations.as_chunks::<128>().0) {
             assert_eq!(panel.case, i);
             assert_eq!(panel.seed, seed);
             records.push(compare_paths(&cases[i], panel, draws));
@@ -364,7 +364,7 @@ fn fixing_panel(cases: &[Case]) -> Vec<Value> {
         let mut stats = OnlineStats::new();
         let mut observed = Fingerprint::new();
         assert_eq!(paths.validate().unwrap(), [count, 9, 40]);
-        for path in paths.values.chunks_exact(360) {
+        for path in paths.values.as_chunks::<360>().0 {
             let [rate, numeraire, unit] = targets.next().unwrap();
             let mut state = PathState::new(8, 2.0);
             process.populate_path_state(&path[320..], &mut state);

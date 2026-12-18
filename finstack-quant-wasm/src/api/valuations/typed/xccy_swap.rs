@@ -15,7 +15,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsXccySwap, "XccySwap", XccySwap
+    JsXccySwap,
+    "XccySwap",
+    XccySwap
 );
 instrument_surface!(
     JsXccySwap,
@@ -75,7 +77,11 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsXccySwapBuilder, "XccySwapBuilder", XccySwapBuilder, JsXccySwap, |b| b.build()
+    JsXccySwapBuilder,
+    "XccySwapBuilder",
+    XccySwapBuilder,
+    JsXccySwap,
+    |b| b.build()
 );
 
 setters!(JsXccySwapBuilder, "XccySwapBuilder", {

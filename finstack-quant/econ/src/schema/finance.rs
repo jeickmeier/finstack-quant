@@ -42,11 +42,19 @@ pub(super) fn joint_fit() -> Result<JointMetricTest> {
         |sample| {
             let n = RETURNS.len() as f64;
             let active = sample
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|row| row[0] - row[1])
                 .sum::<f64>()
                 / n;
-            let fund = sample.chunks_exact(2).map(|row| row[0]).sum::<f64>() / n;
+            let fund = sample
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|row| row[0])
+                .sum::<f64>()
+                / n;
             Ok(MetricValues::Named(
                 [("active".into(), active), ("fund".into(), fund)].into(),
             ))

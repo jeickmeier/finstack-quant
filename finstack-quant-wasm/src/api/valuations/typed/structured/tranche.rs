@@ -147,7 +147,9 @@ instrument_class!(
     /// console.log(note.trancheId);
     /// note.free();
     /// ```
-    JsStructuredCreditTranche, "StructuredCreditTranche", StructuredCreditTranche
+    JsStructuredCreditTranche,
+    "StructuredCreditTranche",
+    StructuredCreditTranche
 );
 factories!(JsStructuredCreditTranche, "StructuredCreditTranche", StructuredCreditTranche, {
     /// Construct a note from the canonical structured-credit example.

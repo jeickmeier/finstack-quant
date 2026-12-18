@@ -137,7 +137,6 @@ fn commodity_swaption_zero_vol_greeks_are_unavailable_and_regular_limit_matches_
                 .market_quotes
                 .implied_volatility = quote_vol.then_some(0.0);
             let market = base_market
-                .clone()
                 .insert(flat_price_curve("NG-FORWARD", as_of, f, 2.0))
                 .expect("insert market curve")
                 .insert_surface(flat_vol_surface(

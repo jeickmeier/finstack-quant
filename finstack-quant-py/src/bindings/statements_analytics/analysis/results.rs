@@ -17,8 +17,7 @@ use pyo3::prelude::*;
 #[pyclass(
     name = "TornadoEntry",
     module = "finstack_quant.statements_analytics",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyTornadoEntry {
@@ -321,8 +320,7 @@ tabular_methods!(
 #[pyclass(
     name = "BridgeStep",
     module = "finstack_quant.statements_analytics",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyBridgeStep {

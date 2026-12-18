@@ -12,12 +12,7 @@ use pyo3::types::PyAny;
 use pyo3::types::PyModule;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics")]
-#[pyclass(
-    name = "PortfolioMetrics",
-    module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "PortfolioMetrics", module = "finstack_quant.portfolio", frozen)]
 #[derive(Clone)]
 pub struct PyPortfolioMetrics {
     pub(crate) inner: finstack_quant_portfolio::metrics::PortfolioMetrics,

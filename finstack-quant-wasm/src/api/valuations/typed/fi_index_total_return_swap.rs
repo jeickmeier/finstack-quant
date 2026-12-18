@@ -18,7 +18,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsFiIndexTotalReturnSwap, "FiIndexTotalReturnSwap", FiIndexTotalReturnSwap
+    JsFiIndexTotalReturnSwap,
+    "FiIndexTotalReturnSwap",
+    FiIndexTotalReturnSwap
 );
 instrument_surface!(
     JsFiIndexTotalReturnSwap,
@@ -87,7 +89,11 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsFiIndexTotalReturnSwapBuilder, "FiIndexTotalReturnSwapBuilder", FiIndexTotalReturnSwapBuilder, JsFiIndexTotalReturnSwap, |b| b.build()
+    JsFiIndexTotalReturnSwapBuilder,
+    "FiIndexTotalReturnSwapBuilder",
+    FiIndexTotalReturnSwapBuilder,
+    JsFiIndexTotalReturnSwap,
+    |b| b.build()
 );
 
 setters!(JsFiIndexTotalReturnSwapBuilder, "FiIndexTotalReturnSwapBuilder", {

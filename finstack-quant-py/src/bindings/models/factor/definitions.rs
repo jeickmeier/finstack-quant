@@ -12,8 +12,7 @@ use pyo3::prelude::*;
 #[pyclass(
     name = "MarketMapping",
     module = "finstack_quant.models.factor",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(super) struct PyMarketMapping {
@@ -97,8 +96,7 @@ py_getters!(PyMarketMapping("MarketMapping", module = "finstack_quant.models.fac
 #[pyclass(
     name = "FactorDefinition",
     module = "finstack_quant.models.factor",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyFactorDefinition {

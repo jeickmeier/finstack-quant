@@ -61,7 +61,7 @@ fn source_roundoff_cannot_identify_a_challenger_or_break_a_loss_tie() -> Result<
     for unit in [1., 0.01, 1e-10, 1e8] {
         let mut s = pair();
         let e = &mut s.evaluation;
-        for (i, points) in e.forecasts.chunks_exact_mut(2).enumerate() {
+        for (i, points) in e.forecasts.as_chunks_mut::<2>().0.iter_mut().enumerate() {
             let t = i as f64;
             e.actuals[i + 2].value = (40. + 3. * t) * unit;
             points[0].value = Some((45. + t) * unit);
@@ -76,7 +76,7 @@ fn source_roundoff_cannot_identify_a_challenger_or_break_a_loss_tie() -> Result<
                 .iter()
                 .all(|t| t.slope.is_none() && t.p_value.is_none())
         );
-        for (i, points) in e.forecasts.chunks_exact_mut(2).enumerate() {
+        for (i, points) in e.forecasts.as_chunks_mut::<2>().0.iter_mut().enumerate() {
             let a = 10. + 3. * i as f64;
             e.actuals[i + 2].value = a * unit;
             points[0].value = Some((a + 1.) * unit);
@@ -174,14 +174,14 @@ fn studentized_range_matches_independent_resampling_and_keeps_ties() -> Result<(
         assert!((step.statistic - statistic).abs() < 1e-12);
         assert_eq!(step.p_value, p);
     }
-    for row in spec.evaluation.forecasts.chunks_exact_mut(3) {
+    for row in spec.evaluation.forecasts.as_chunks_mut::<3>().0 {
         row[1].value = row[0].value;
         row[2].value = row[0].value;
     }
     let tied = model_confidence_set(&spec)?;
     assert_eq!(tied.groups[0].retained, spec.evaluation.models);
     assert_eq!(tied.groups[0].tests[0].p_value, 1.);
-    for row in spec.evaluation.forecasts.chunks_exact_mut(3) {
+    for row in spec.evaluation.forecasts.as_chunks_mut::<3>().0 {
         row[2].value = Some(row[0].value.unwrap() + 8.);
     }
     spec.evaluation.forecasts.remove(7);

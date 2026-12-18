@@ -203,7 +203,7 @@ mod tests {
         // both means are representable because the sample size is dyadic.
         let mut observations = [0.0; 64];
         let small = 5.551115123125783e-17;
-        for row in observations.chunks_exact_mut(4) {
+        for row in observations.as_chunks_mut::<4>().0 {
             row[0] = small;
         }
         observations[0] = 1.0;

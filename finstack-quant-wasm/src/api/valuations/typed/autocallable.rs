@@ -19,7 +19,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsAutocallable, "Autocallable", Autocallable
+    JsAutocallable,
+    "Autocallable",
+    Autocallable
 );
 instrument_surface!(
     JsAutocallable,
@@ -112,13 +114,19 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsAutocallableBuilder, "AutocallableBuilder", AutocallableBuilder, JsAutocallable, |b| b.build()
+    JsAutocallableBuilder,
+    "AutocallableBuilder",
+    AutocallableBuilder,
+    JsAutocallable,
+    |b| b.build()
 );
 
 to_builder_method!(
     /// Seed an independent builder from the complete contract.
     /// @returns Builder carrying contractual terms, settlement state and market identifiers.
-    JsAutocallable, "Autocallable", JsAutocallableBuilder
+    JsAutocallable,
+    "Autocallable",
+    JsAutocallableBuilder
 );
 
 setters!(JsAutocallableBuilder, "AutocallableBuilder", {

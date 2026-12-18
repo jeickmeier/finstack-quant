@@ -17,8 +17,7 @@ use crate::errors::core_to_py;
     module = "finstack_quant.core.cashflow",
     frozen,
     eq,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PyCFKind {
@@ -100,8 +99,7 @@ crate::bindings::macros::typed_or_label!(
 #[pyclass(
     name = "CashFlowAccrual",
     module = "finstack_quant.core.cashflow",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Debug)]
 pub struct PyCashFlowAccrual {
@@ -186,12 +184,7 @@ py_py_getters!(PyCashFlowAccrual("CashFlowAccrual", module = "finstack_quant.cor
 });
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.cashflow", "CashFlow")]
-#[pyclass(
-    name = "CashFlow",
-    module = "finstack_quant.core.cashflow",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "CashFlow", module = "finstack_quant.core.cashflow", frozen)]
 #[derive(Clone, Debug)]
 pub struct PyCashFlow {
     /// Inner dated cashflow.

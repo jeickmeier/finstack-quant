@@ -891,11 +891,8 @@ mod replay_tests {
                 "{method} must reuse Phase-A endpoints across adjacent intervals"
             );
 
-            for index in 1..timeline.len() {
-                let actual = result.steps[index]
-                    .attribution
-                    .as_ref()
-                    .expect("replay attribution");
+            for step in result.steps.iter().take(timeline.len()).skip(1) {
+                let actual = step.attribution.as_ref().expect("replay attribution");
                 check_spot_move(actual);
             }
         }

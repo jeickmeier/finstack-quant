@@ -16,8 +16,7 @@ use pyo3::types::PyModule;
     module = "finstack_quant.core.dates",
     frozen,
     eq,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PyBusinessDayConvention {
@@ -70,8 +69,7 @@ pub(crate) fn extract_calendar(obj: &Bound<'_, PyAny>) -> PyResult<&'static dyn 
     name = "CalendarMetadata",
     module = "finstack_quant.core.dates",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PyCalendarMetadata {
@@ -126,12 +124,7 @@ py_getters!(PyCalendarMetadata("CalendarMetadata", module = "finstack_quant.core
 });
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._calendar", "HolidayCalendar")]
-#[pyclass(
-    name = "HolidayCalendar",
-    module = "finstack_quant.core.dates",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "HolidayCalendar", module = "finstack_quant.core.dates", frozen)]
 #[derive(Clone)]
 pub struct PyHolidayCalendar {
     /// Resolved registry calendar (built-in or interned union).

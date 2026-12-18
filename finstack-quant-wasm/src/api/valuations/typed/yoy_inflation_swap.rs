@@ -19,7 +19,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsYoYInflationSwap, "YoYInflationSwap", YoYInflationSwap
+    JsYoYInflationSwap,
+    "YoYInflationSwap",
+    YoYInflationSwap
 );
 instrument_surface!(
     JsYoYInflationSwap,
@@ -106,7 +108,11 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsYoYInflationSwapBuilder, "YoYInflationSwapBuilder", YoYInflationSwapBuilder, JsYoYInflationSwap, |b| b.build()
+    JsYoYInflationSwapBuilder,
+    "YoYInflationSwapBuilder",
+    YoYInflationSwapBuilder,
+    JsYoYInflationSwap,
+    |b| b.build()
 );
 
 setters!(JsYoYInflationSwapBuilder, "YoYInflationSwapBuilder", {

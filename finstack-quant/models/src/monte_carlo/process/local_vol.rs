@@ -422,7 +422,7 @@ mod tests {
             ),
         ]
         .into_iter()
-        .zip(VOLS.chunks_exact(5))
+        .zip(VOLS.as_chunks::<5>().0)
         {
             let engine = McEngine::new(
                 McEngineConfig::uniform(100_000, expiry, steps)
@@ -485,8 +485,10 @@ mod tests {
         assert_eq!(coarse.times, vec![0.0, 1.5]);
         for (c, s) in coarse
             .values
-            .chunks_exact(2)
-            .zip(split.values.chunks_exact(4))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .zip(split.values.as_chunks::<4>().0)
         {
             assert_eq!(c[1], s[3]);
         }

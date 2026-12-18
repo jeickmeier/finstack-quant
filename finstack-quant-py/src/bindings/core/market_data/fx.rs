@@ -32,8 +32,7 @@ typed_or_label!(
     module = "finstack_quant.core.market_data",
     frozen,
     eq,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PyFxConversionPolicy {
@@ -50,8 +49,7 @@ label_enum!(PyFxConversionPolicy, FxConversionPolicy, "FxConversionPolicy", modu
 #[pyclass(
     name = "FxRateResult",
     module = "finstack_quant.core.market_data",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Debug)]
 pub struct PyFxRateResult {
@@ -92,12 +90,7 @@ wire_methods!(
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._fx", "FxMatrix")]
-#[pyclass(
-    name = "FxMatrix",
-    module = "finstack_quant.core.market_data",
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "FxMatrix", module = "finstack_quant.core.market_data", frozen)]
 pub struct PyFxMatrix {
     /// The matrix used for rate lookups (includes triangulation / caching).
     pub(crate) inner: Arc<FxMatrix>,
@@ -235,8 +228,7 @@ impl PyFxMatrix {
 #[pyclass(
     name = "FxPairConvention",
     module = "finstack_quant.core.market_data",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Copy, Debug)]
 pub struct PyFxPairConvention {

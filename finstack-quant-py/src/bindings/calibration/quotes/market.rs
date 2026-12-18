@@ -18,12 +18,7 @@ use pyo3::IntoPyObjectExt;
 use pyo3::prelude::*;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "InflationQuote")]
-#[pyclass(
-    name = "InflationQuote",
-    module = "finstack_quant.calibration",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "InflationQuote", module = "finstack_quant.calibration", frozen)]
 #[derive(Clone)]
 pub struct PyInflationQuote {
     pub(crate) inner: InflationQuote,
@@ -109,12 +104,7 @@ wire_methods!(
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "XccyQuote")]
-#[pyclass(
-    name = "XccyQuote",
-    module = "finstack_quant.calibration",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "XccyQuote", module = "finstack_quant.calibration", frozen)]
 #[derive(Clone)]
 pub struct PyXccyQuote {
     pub(crate) inner: XccyQuote,
@@ -177,8 +167,7 @@ wire_methods!(
 #[pyclass(
     name = "CdsTrancheQuote",
     module = "finstack_quant.calibration",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCdsTrancheQuote {
@@ -237,12 +226,7 @@ wire_methods!(
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "FxSpotDatum")]
-#[pyclass(
-    name = "FxSpotDatum",
-    module = "finstack_quant.calibration",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "FxSpotDatum", module = "finstack_quant.calibration", frozen)]
 #[derive(Clone)]
 pub struct PyFxSpotDatum {
     pub(crate) inner: FxSpotDatum,
@@ -285,12 +269,7 @@ wire_methods!(
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "PriceDatum")]
-#[pyclass(
-    name = "PriceDatum",
-    module = "finstack_quant.calibration",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "PriceDatum", module = "finstack_quant.calibration", frozen)]
 #[derive(Clone)]
 pub struct PyPriceDatum {
     pub(crate) inner: PriceDatum,

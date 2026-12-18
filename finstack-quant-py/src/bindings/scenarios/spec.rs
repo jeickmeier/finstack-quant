@@ -125,8 +125,7 @@ wire_methods!(
     name = "TemplateMetadata",
     module = "finstack_quant.scenarios",
     eq,
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, PartialEq)]
 pub struct PyTemplateMetadata {
@@ -169,8 +168,7 @@ wire_methods!(
     name = "ScenarioValidationReport",
     module = "finstack_quant.scenarios",
     eq,
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(PartialEq)]
 pub(crate) struct PyScenarioValidationReport {

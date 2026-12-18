@@ -376,7 +376,7 @@ fn balance_sheet_arithmetic_overflow_fails_without_publishing_nonfinite_numbers(
             "{error}"
         );
         let suite = CheckSuite::builder("overflow")
-            .config(context.config.clone())
+            .config(context.config)
             .add_check(check)
             .build()
             .expect("unique check ids");

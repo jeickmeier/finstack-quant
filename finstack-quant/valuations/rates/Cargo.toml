@@ -28,7 +28,7 @@ finstack-quant-valuations-test-support = { path = "../test-support", version = "
 finstack-quant-test-utils = { path = "../../test-utils", version = "0.11.0" }
 time = { workspace = true, features = ["macros"] }
 rust_decimal_macros = { workspace = true }
-proptest = "1.11.0"
+proptest = "1.12.0"
 criterion = { workspace = true }
 
 [lints]

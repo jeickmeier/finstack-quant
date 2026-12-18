@@ -16,8 +16,7 @@ use pyo3::prelude::*;
 #[pyclass(
     name = "BondBreakevenRow",
     module = "finstack_quant.valuations.instruments",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 pub struct PyBondBreakevenRow {
     inner: BondBreakevenRow,
@@ -51,8 +50,7 @@ crate::bindings::macros::py_getters!(PyBondBreakevenRow("BondBreakevenRow", modu
 #[pyclass(
     name = "BondBreakevenLadder",
     module = "finstack_quant.valuations.instruments",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 pub struct PyBondBreakevenLadder {
     inner: BondBreakevenLadder,

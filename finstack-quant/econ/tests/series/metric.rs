@@ -83,7 +83,7 @@ fn paired_volatility_uses_synchronized_circular_blocks_and_truncates_last_block(
     assert_eq!(samples.len(), 2000);
     assert_eq!(samples[0], A);
     assert_eq!(samples[6], [2., 3., 4., 0., 2.]);
-    for pair in samples.chunks_exact(2) {
+    for pair in samples.as_chunks::<2>().0 {
         assert_eq!((pair[0].len(), pair[1].len()), (5, 5));
         assert!(
             pair[0]

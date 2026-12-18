@@ -17,7 +17,9 @@ instrument_class!(
     /// console.log(future.terms.contracts);
     /// future.free();
     /// ```
-    JsVolatilityIndexFuture, "VolatilityIndexFuture", VolatilityIndexFuture
+    JsVolatilityIndexFuture,
+    "VolatilityIndexFuture",
+    VolatilityIndexFuture
 );
 instrument_surface!(
     JsVolatilityIndexFuture,
@@ -61,7 +63,11 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsVolatilityIndexFutureBuilder, "VolatilityIndexFutureBuilder", VolatilityIndexFutureBuilder, JsVolatilityIndexFuture, |b| b.build()
+    JsVolatilityIndexFutureBuilder,
+    "VolatilityIndexFutureBuilder",
+    VolatilityIndexFutureBuilder,
+    JsVolatilityIndexFuture,
+    |b| b.build()
 );
 
 to_builder_method!(

@@ -78,7 +78,7 @@ fn rolling_risk_recovers_after_outliers_leave_constant_windows() {
         assert_eq!(ratio.dates, vol.dates);
         assert_eq!(vol.values.len(), 1105);
         assert_eq!(ratio.values.len(), 1105);
-        let targets: Vec<_> = data[1..].chunks_exact(2).collect();
+        let targets: Vec<_> = data[1..].as_chunks::<2>().0.iter().collect();
         assert_eq!(targets.len(), 7);
         let expected = targets[..2]
             .iter()
@@ -179,7 +179,7 @@ fn rolling_greeks_matches_fresh_windows_across_constant_benchmark_spans() {
         assert_eq!(rolling.dates, grid[window - 1..]);
         assert_eq!(rolling.betas.len(), 151);
         assert_eq!(rolling.alphas.len(), 151);
-        let targets: Vec<_> = data[1..].chunks_exact(2).collect();
+        let targets: Vec<_> = data[1..].as_chunks::<2>().0.iter().collect();
         assert_eq!(targets.len(), 23);
         let expected = targets[..2]
             .iter()

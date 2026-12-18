@@ -355,7 +355,7 @@ fn test_jtd_recovery_sensitivity() {
         )
         .unwrap();
 
-        let mut cds_test = cds.clone();
+        let mut cds_test = cds;
         cds_test.protection_leg.recovery_rate = recovery;
 
         let market = MarketContext::new()

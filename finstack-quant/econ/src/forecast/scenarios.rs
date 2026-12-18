@@ -622,7 +622,7 @@ mod tests {
 
     fn history(values: &[f64]) -> BTreeMap<i32, Vec<f64>> {
         (1..)
-            .zip(values.chunks_exact(2).map(|r| r.to_vec()))
+            .zip(values.as_chunks::<2>().0.iter().map(|r| r.to_vec()))
             .collect()
     }
 

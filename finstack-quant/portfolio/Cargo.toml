@@ -30,7 +30,7 @@ schemars = { workspace = true }
 indexmap = { workspace = true, features = ["serde"] }
 tracing = { version = "0.1", default-features = false }
 time = { workspace = true, features = ["macros", "serde", "parsing", "formatting"] }
-good_lp = { version = "1.15", default-features = false, features = ["microlp"] }
+good_lp = { version = "1.16", default-features = false, features = ["microlp"] }
 
 [[bin]]
 name = "gen_portfolio_schemas"
@@ -41,7 +41,7 @@ test = false
 finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0" }
 criterion = { workspace = true }
 rust_decimal_macros = { workspace = true }
-jsonschema = { version = "0.28", default-features = false }
+jsonschema = { version = "0.66", default-features = false }
 
 [[bench]]
 name = "portfolio_valuation"
@@ -93,7 +93,7 @@ workspace = true
 # rayon has no working thread pool on single-threaded wasm32; parallel
 # code paths are cfg-gated to native targets, so the dependency is too.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-rayon = "1.11"
+rayon = "1.12"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = "0.3.107"

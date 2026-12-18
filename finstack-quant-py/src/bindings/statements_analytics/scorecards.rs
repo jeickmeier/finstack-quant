@@ -149,7 +149,6 @@ wire_methods!(
 #[pyclass(
     name = "ScorecardReport",
     module = "finstack_quant.statements_analytics",
-    skip_from_py_object,
     frozen
 )]
 #[derive(Clone)]
@@ -212,8 +211,7 @@ tabular_methods!(
 #[pyclass(
     name = "CreditScorecardExtension",
     module = "finstack_quant.statements_analytics",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 pub struct PyCreditScorecardExtension {
     pub(crate) inner: rust_scorecards::CreditScorecardExtension,

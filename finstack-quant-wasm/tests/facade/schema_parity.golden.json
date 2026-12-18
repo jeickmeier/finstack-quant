@@ -150,10 +150,6 @@
       "report": [
         {
           "pointer": "",
-          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
-        },
-        {
-          "pointer": "",
           "message": "\"tickers\" is a required property"
         },
         {
@@ -171,6 +167,10 @@
         {
           "pointer": "",
           "message": "\"end_date\" is a required property"
+        },
+        {
+          "pointer": "",
+          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
         }
       ]
     },
@@ -288,15 +288,15 @@
       "report": [
         {
           "pointer": "",
-          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
-        },
-        {
-          "pointer": "",
           "message": "\"calendar\" is a required property"
         },
         {
           "pointer": "",
           "message": "\"periods\" is a required property"
+        },
+        {
+          "pointer": "",
+          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
         }
       ]
     },
@@ -1078,15 +1078,15 @@
       "report": [
         {
           "pointer": "",
-          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
-        },
-        {
-          "pointer": "",
           "message": "\"schema\" is a required property"
         },
         {
           "pointer": "",
           "message": "\"attribution\" is a required property"
+        },
+        {
+          "pointer": "",
+          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
         }
       ]
     },
@@ -1399,15 +1399,15 @@
       "report": [
         {
           "pointer": "",
-          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
-        },
-        {
-          "pointer": "",
           "message": "\"schema\" is a required property"
         },
         {
           "pointer": "",
           "message": "\"plan\" is a required property"
+        },
+        {
+          "pointer": "",
+          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
         }
       ]
     },
@@ -1552,11 +1552,11 @@
       "report": [
         {
           "pointer": "",
-          "message": "\"none\" was expected"
+          "message": "{\"not_a_field\":1} is not of type \"string\""
         },
         {
           "pointer": "",
-          "message": "{\"not_a_field\":1} is not of type \"string\""
+          "message": "\"none\" was expected"
         }
       ]
     },
@@ -2878,10 +2878,6 @@
       "report": [
         {
           "pointer": "",
-          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
-        },
-        {
-          "pointer": "",
           "message": "\"design\" is a required property"
         },
         {
@@ -2967,6 +2963,10 @@
         {
           "pointer": "",
           "message": "\"warnings\" is a required property"
+        },
+        {
+          "pointer": "",
+          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
         }
       ]
     },
@@ -3387,15 +3387,15 @@
       "report": [
         {
           "pointer": "",
-          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
-        },
-        {
-          "pointer": "",
           "message": "\"schema\" is a required property"
         },
         {
           "pointer": "",
           "message": "\"config\" is a required property"
+        },
+        {
+          "pointer": "",
+          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
         }
       ]
     },
@@ -3861,11 +3861,11 @@
       "report": [
         {
           "pointer": "",
-          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
+          "message": "\"width\" is a required property"
         },
         {
           "pointer": "",
-          "message": "\"width\" is a required property"
+          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
         }
       ]
     },
@@ -3970,15 +3970,15 @@
       "report": [
         {
           "pointer": "",
-          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
-        },
-        {
-          "pointer": "",
           "message": "\"id\" is a required property"
         },
         {
           "pointer": "",
           "message": "\"operations\" is a required property"
+        },
+        {
+          "pointer": "",
+          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
         }
       ]
     },
@@ -4622,10 +4622,6 @@
       "report": [
         {
           "pointer": "",
-          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
-        },
-        {
-          "pointer": "",
           "message": "\"id\" is a required property"
         },
         {
@@ -4639,6 +4635,10 @@
         {
           "pointer": "",
           "message": "\"schema_version\" is a required property"
+        },
+        {
+          "pointer": "",
+          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
         }
       ]
     },
@@ -5901,15 +5901,15 @@
       "report": [
         {
           "pointer": "",
-          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
-        },
-        {
-          "pointer": "",
           "message": "\"schema\" is a required property"
         },
         {
           "pointer": "",
           "message": "\"instrument\" is a required property"
+        },
+        {
+          "pointer": "",
+          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
         }
       ]
     },
@@ -12080,15 +12080,15 @@
       "report": [
         {
           "pointer": "",
-          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
-        },
-        {
-          "pointer": "",
           "message": "\"schema\" is a required property"
         },
         {
           "pointer": "",
           "message": "\"instrument\" is a required property"
+        },
+        {
+          "pointer": "",
+          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
         }
       ]
     }

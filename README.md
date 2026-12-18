@@ -1,7 +1,7 @@
 # finstack-quant
 
 ![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)
-![Rust](https://img.shields.io/badge/rust-1.97.1%2B-orange)
+![Rust](https://img.shields.io/badge/rust-1.100.1%2B-orange)
 ![Python](https://img.shields.io/badge/python-3.12%2B-blue)
 ![WASM](https://img.shields.io/badge/wasm-ready-purple)
 ![Status](https://img.shields.io/badge/status-alpha-yellow)
@@ -145,8 +145,8 @@ settle = adjust(
     HolidayCalendar("usny"),
 )
 
-print(str(amount))      # 'USD 1000000.00'
-print(settle)           # 2025-01-06
+print(str(amount))  # 'USD 1000000.00'
+print(settle)  # 2025-01-06
 ```
 
 `finstack-quant-py` builds the Python package `finstack_quant`. It exposes the
@@ -324,13 +324,13 @@ consumes), Node, Python 3.14, uv, `wasm-pack`, `wasm-bindgen`, binaryen
 (`wasm-opt`), Playwright with its headless Chromium, `cargo-nextest`,
 `cargo-llvm-cov`, `cargo-deny`, `cargo-public-api`, `maturin`, and
 `osv-scanner`. `cargo-flamegraph` is not installed by default; it has no release
-binary. Rust 1.97.1 is also the minimum supported version declared by every
+binary. Rust 1.100.1 is also the minimum supported version declared by every
 library crate.
 
 Everything installs into your user profile, so no admin rights are needed. The
 `[env]` table in `mise.toml` sets `CARGO_HOME` and `RUSTUP_HOME` to `.cargo` and
 `.rustup` under `$HOME` (`%USERPROFILE%` on Windows) and points `PYO3_PYTHON`
-at the mise-installed Python. uv gets `UV_PYTHON=3.14.8`,
+at the mise-installed Python. uv gets `UV_PYTHON=3.14.9`,
 `UV_PYTHON_PREFERENCE=only-system` and `UV_PYTHON_DOWNLOADS=never`, so it takes
 mise's interpreter from `PATH` and still installs into an active virtualenv.
 Any of these that you already export takes precedence.

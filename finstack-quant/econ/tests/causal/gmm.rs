@@ -88,7 +88,9 @@ fn overidentified_weights_and_hansen_j_match_independent_r_calculation() {
     assert!(fit.unavailable.is_none());
     // Scaling either instrument preserves the efficient fit and the statistic.
     let rescaled: Vec<_> = Z
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .flat_map(|r| [1e-5 * r[0], -1e4 * r[1]])
         .collect();
     let same = gmm(&X, &Y, &rescaled, &overidentified(GmmWeighting::TwoStep)).unwrap();
@@ -111,7 +113,9 @@ fn two_step_rejects_unsupported_moment_directions_before_scaling() {
     design.instruments.push("flag".into());
     for mix in [0., 1.] {
         let z: Vec<_> = Z
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .enumerate()
             .flat_map(|(i, row)| [row[0], row[1], mix * row[0] + f64::from(i == 0)])
             .collect();

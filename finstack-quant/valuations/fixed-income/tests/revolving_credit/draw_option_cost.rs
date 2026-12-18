@@ -553,9 +553,27 @@ fn sampled_capture_preserves_schedule_and_pair_estimates() {
         let input = PathAwareCashflowSchedule {
             schedule: *path.schedule.clone().expect("complete schedule"),
             path_data: Some(ThreeFactorPathData {
-                utilization_path: path.states.chunks_exact(3).map(|row| row[0]).collect(),
-                short_rate_path: path.states.chunks_exact(3).map(|row| row[1]).collect(),
-                credit_spread_path: path.states.chunks_exact(3).map(|row| row[2]).collect(),
+                utilization_path: path
+                    .states
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .map(|row| row[0])
+                    .collect(),
+                short_rate_path: path
+                    .states
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .map(|row| row[1])
+                    .collect(),
+                credit_spread_path: path
+                    .states
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .map(|row| row[2])
+                    .collect(),
                 time_points: path.times.clone(),
                 payment_dates: path
                     .dates

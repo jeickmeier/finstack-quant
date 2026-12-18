@@ -244,8 +244,7 @@ wire_methods!(
 #[pyclass(
     name = "FactorTimeSeries",
     module = "finstack_quant.models.rates.dtsm",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Debug)]
 pub struct PyFactorTimeSeries {
@@ -407,8 +406,7 @@ wire_methods!(
 #[pyclass(
     name = "YieldForecast",
     module = "finstack_quant.models.rates.dtsm",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Debug)]
 pub struct PyYieldForecast {
@@ -582,8 +580,7 @@ wire_methods!(
     name = "YieldPcaView",
     module = "finstack_quant.models.rates.dtsm",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PyYieldPcaView {

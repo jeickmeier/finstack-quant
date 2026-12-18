@@ -15,8 +15,7 @@ use pyo3::types::{PyModule, PyType};
     module = "finstack_quant.core.dates",
     frozen,
     eq,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct PyTenorUnit {
@@ -50,14 +49,7 @@ typed_or_label!(
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor")]
-#[pyclass(
-    name = "Tenor",
-    module = "finstack_quant.core.dates",
-    frozen,
-    eq,
-    hash,
-    skip_from_py_object
-)]
+#[pyclass(name = "Tenor", module = "finstack_quant.core.dates", frozen, eq, hash)]
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct PyTenor {
     /// Inner Rust tenor.

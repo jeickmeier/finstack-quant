@@ -17,7 +17,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsCmsOption, "CmsOption", CmsOption
+    JsCmsOption,
+    "CmsOption",
+    CmsOption
 );
 instrument_surface!(
     JsCmsOption,
@@ -113,7 +115,11 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsCmsOptionBuilder, "CmsOptionBuilder", CmsOptionBuilder, JsCmsOption, |b| b.build()
+    JsCmsOptionBuilder,
+    "CmsOptionBuilder",
+    CmsOptionBuilder,
+    JsCmsOption,
+    |b| b.build()
 );
 
 setters!(JsCmsOptionBuilder, "CmsOptionBuilder", {

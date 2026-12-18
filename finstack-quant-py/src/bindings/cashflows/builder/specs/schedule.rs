@@ -17,8 +17,7 @@ use crate::errors::core_to_py;
     module = "finstack_quant.cashflows.builder",
     frozen,
     eq,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PyRollRule {
@@ -44,8 +43,7 @@ label_enum!(
     module = "finstack_quant.cashflows.builder",
     frozen,
     eq,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PyPrincipalExchange {
@@ -69,8 +67,7 @@ label_enum!(
 #[pyclass(
     name = "ScheduleParams",
     module = "finstack_quant.cashflows.builder",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Debug)]
 pub struct PyScheduleParams {

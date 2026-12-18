@@ -41,8 +41,7 @@ const EXPORTS: &[&str] = &[
     module = "finstack_quant.valuations.market",
     name = "RateIndexConventions",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, PartialEq)]
 pub struct PyRateIndexConventions {
@@ -115,8 +114,7 @@ crate::bindings::macros::py_getters!(PyRateIndexConventions("RateIndexConvention
     module = "finstack_quant.valuations.market",
     name = "CdsConventionSpec",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, PartialEq)]
 pub struct PyCdsConventionSpec {
@@ -166,8 +164,7 @@ crate::bindings::macros::py_getters!(PyCdsConventionSpec("CdsConventionSpec", mo
     module = "finstack_quant.valuations.market",
     name = "SwaptionConventions",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, PartialEq)]
 pub struct PySwaptionConventions {
@@ -214,8 +211,7 @@ crate::bindings::macros::py_getters!(PySwaptionConventions("SwaptionConventions"
     module = "finstack_quant.valuations.market",
     name = "InflationSwapConventions",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, PartialEq)]
 pub struct PyInflationSwapConventions {
@@ -262,8 +258,7 @@ crate::bindings::macros::py_getters!(PyInflationSwapConventions("InflationSwapCo
     module = "finstack_quant.valuations.market",
     name = "XccyConventions",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, PartialEq)]
 pub struct PyXccyConventions {
@@ -325,8 +320,7 @@ crate::bindings::macros::py_getters!(PyXccyConventions("XccyConventions", module
     module = "finstack_quant.valuations.market",
     name = "IrFutureConventions",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, PartialEq)]
 pub struct PyIrFutureConventions {
@@ -384,8 +378,7 @@ crate::bindings::macros::py_getters!(PyIrFutureConventions("IrFutureConventions"
 #[pyclass(
     module = "finstack_quant.valuations.market",
     name = "ConventionRegistry",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 pub struct PyConventionRegistry;
 

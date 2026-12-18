@@ -22,8 +22,7 @@ use crate::bindings::extract::extract_boxed_instruments;
 #[pyclass(
     name = "ApplicationReport",
     module = "finstack_quant.scenarios",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyApplicationReport {
@@ -114,8 +113,7 @@ tabular_methods!(
 #[pyclass(
     name = "ApplicationResult",
     module = "finstack_quant.scenarios",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 pub struct PyApplicationResult {
     inner: ApplicationResult,

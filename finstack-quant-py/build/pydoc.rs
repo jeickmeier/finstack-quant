@@ -730,8 +730,8 @@ fn sha256_hex(data: &[u8]) -> String {
 
     let process_block = |block: &[u8; 64], state: &mut [u32; 8]| {
         let mut w = [0u32; 64];
-        for (i, chunk) in block.chunks_exact(4).enumerate() {
-            w[i] = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+        for (i, chunk) in block.as_chunks::<4>().0.iter().enumerate() {
+            w[i] = u32::from_be_bytes(*chunk);
         }
         for i in 16..64 {
             let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
@@ -775,14 +775,11 @@ fn sha256_hex(data: &[u8]) -> String {
         state[7] = state[7].wrapping_add(hh);
     };
 
-    let mut chunks = data.chunks_exact(64);
-    for chunk in &mut chunks {
-        let mut block = [0u8; 64];
-        block.copy_from_slice(chunk);
-        process_block(&block, &mut h);
+    let (blocks, rem) = data.as_chunks::<64>();
+    for block in blocks {
+        process_block(block, &mut h);
     }
 
-    let rem = chunks.remainder();
     let bit_len = (data.len() as u64).wrapping_mul(8);
     let mut tail = [0u8; 64];
     tail[..rem.len()].copy_from_slice(rem);

@@ -199,7 +199,7 @@ fn log_gamma_one_plus(shape: f64) -> Result<f64> {
         .iter()
         .rev()
         .fold(0.0_f64, |acc, &value| acc.mul_add(shape, value));
-    Ok(shape * polynomial.mul_add(shape, -0.577_215_664_901_532_9))
+    Ok(shape * polynomial.mul_add(shape, -std::f64::consts::EULER_GAMMA))
 }
 
 fn log_gamma_prefactor(cache: &ShapeCache, x: f64, log_x: f64) -> Result<f64> {

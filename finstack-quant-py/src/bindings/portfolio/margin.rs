@@ -28,12 +28,7 @@ use finstack_quant_portfolio::margin::{
 };
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "NettingSetMargin")]
-#[pyclass(
-    name = "NettingSetMargin",
-    module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "NettingSetMargin", module = "finstack_quant.portfolio", frozen)]
 #[derive(Clone)]
 pub struct PyNettingSetMargin {
     pub(crate) inner: NettingSetMargin,
@@ -116,8 +111,7 @@ tabular_methods!(
 #[pyclass(
     name = "PortfolioMarginResult",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyPortfolioMarginResult {
@@ -252,8 +246,7 @@ macro_rules! quote_delta_wrapper {
         #[pyclass(
             name = $name,
             module = "finstack_quant.portfolio",
-            frozen,
-            skip_from_py_object
+            frozen
         )]
         struct $py_type {
             inner: $rust_type,
@@ -279,12 +272,7 @@ macro_rules! quote_delta_wrapper {
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "GirrQuoteTarget")]
-#[pyclass(
-    name = "GirrQuoteTarget",
-    module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "GirrQuoteTarget", module = "finstack_quant.portfolio", frozen)]
 struct PyGirrQuoteTarget {
     inner: GirrQuoteTarget,
 }
@@ -350,8 +338,7 @@ fn girr_quote_delta(
 #[pyclass(
     name = "CsrQuoteClassification",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 struct PyCsrQuoteClassification {
     inner: CsrQuoteClassification,
@@ -393,12 +380,7 @@ impl PyCsrQuoteClassification {
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "CsrQuoteSource")]
-#[pyclass(
-    name = "CsrQuoteSource",
-    module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "CsrQuoteSource", module = "finstack_quant.portfolio", frozen)]
 struct PyCsrQuoteSource {
     inner: CsrQuoteSource,
 }
@@ -460,8 +442,7 @@ fn csr_quote_delta(
 #[pyclass(
     name = "PortfolioFrtbConfig",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 struct PyPortfolioFrtbConfig {
     inner: finstack_quant_portfolio::margin::PortfolioFrtbConfig,
@@ -505,8 +486,7 @@ impl PyPortfolioFrtbConfig {
 #[pyclass(
     name = "PortfolioFrtbSensitivitiesResult",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 struct PyPortfolioFrtbSensitivitiesResult {
     inner: finstack_quant_portfolio::margin::PortfolioFrtbSensitivitiesResult,

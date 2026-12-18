@@ -19,7 +19,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsAgencyMbsPassthrough, "AgencyMbsPassthrough", AgencyMbsPassthrough
+    JsAgencyMbsPassthrough,
+    "AgencyMbsPassthrough",
+    AgencyMbsPassthrough
 );
 instrument_surface!(
     JsAgencyMbsPassthrough,
@@ -115,7 +117,11 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsAgencyMbsPassthroughBuilder, "AgencyMbsPassthroughBuilder", AgencyMbsPassthroughBuilder, JsAgencyMbsPassthrough, |b| b.build()
+    JsAgencyMbsPassthroughBuilder,
+    "AgencyMbsPassthroughBuilder",
+    AgencyMbsPassthroughBuilder,
+    JsAgencyMbsPassthrough,
+    |b| b.build()
 );
 
 setters!(JsAgencyMbsPassthroughBuilder, "AgencyMbsPassthroughBuilder", {

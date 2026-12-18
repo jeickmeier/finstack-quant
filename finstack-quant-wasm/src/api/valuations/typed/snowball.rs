@@ -17,7 +17,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsSnowball, "Snowball", Snowball
+    JsSnowball,
+    "Snowball",
+    Snowball
 );
 instrument_surface!(
     JsSnowball,
@@ -94,13 +96,19 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsSnowballBuilder, "SnowballBuilder", SnowballBuilder, JsSnowball, |b| b.build()
+    JsSnowballBuilder,
+    "SnowballBuilder",
+    SnowballBuilder,
+    JsSnowball,
+    |b| b.build()
 );
 
 to_builder_method!(
     /// Seed an independent builder from the complete contract.
     /// @returns Builder carrying contractual terms, settlement state and market identifiers.
-    JsSnowball, "Snowball", JsSnowballBuilder
+    JsSnowball,
+    "Snowball",
+    JsSnowballBuilder
 );
 
 setters!(JsSnowballBuilder, "SnowballBuilder", {

@@ -16,12 +16,7 @@ use finstack_quant_portfolio::margin::{self, ExposureCashVm, ExposureSimulationC
 use pyo3::prelude::*;
 
 #[doc = pydoc!("finstack_quant.portfolio._exposure", "ExposureCashVm")]
-#[pyclass(
-    name = "ExposureCashVm",
-    module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "ExposureCashVm", module = "finstack_quant.portfolio", frozen)]
 struct PyExposureCashVm {
     inner: ExposureCashVm,
 }
@@ -53,8 +48,7 @@ impl PyExposureCashVm {
 #[pyclass(
     name = "ExposureSimulationConfig",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 struct PyExposureSimulationConfig {
     inner: ExposureSimulationConfig,

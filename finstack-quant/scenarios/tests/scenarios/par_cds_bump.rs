@@ -1054,7 +1054,7 @@ fn solve_to_par_after_roll_requotes_surviving_pillars_at_the_horizon() {
     // unshocked case. The literal controls above carry a model budget; this
     // one does not.
     assert_eq!(horizon_pars.len(), 6);
-    for pair in horizon_pars.chunks_exact(2) {
+    for pair in horizon_pars.as_chunks::<2>().0 {
         let (unshocked, shocked) = (&pair[0], &pair[1]);
         assert_eq!(unshocked.len(), shocked.len());
         for (base, bumped) in unshocked.iter().zip(shocked) {

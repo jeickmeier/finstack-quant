@@ -92,8 +92,7 @@ wire_methods!(
     module = "finstack_quant.models.credit.pd",
     name = "MasterScaleResult",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, PartialEq)]
 pub struct PyMasterScaleResult {
@@ -137,8 +136,7 @@ wire_methods!(
 #[pyclass(
     module = "finstack_quant.models.credit.pd",
     name = "MasterScale",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyMasterScale {

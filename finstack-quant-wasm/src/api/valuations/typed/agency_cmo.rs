@@ -15,7 +15,9 @@ instrument_class!(
     /// console.log(cmo.id);
     /// cmo.free();
     /// ```
-    JsAgencyCmo, "AgencyCmo", AgencyCmo
+    JsAgencyCmo,
+    "AgencyCmo",
+    AgencyCmo
 );
 instrument_surface!(
     JsAgencyCmo,
@@ -87,7 +89,11 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsAgencyCmoBuilder, "AgencyCmoBuilder", AgencyCmoBuilder, JsAgencyCmo, |b| b.build()
+    JsAgencyCmoBuilder,
+    "AgencyCmoBuilder",
+    AgencyCmoBuilder,
+    JsAgencyCmo,
+    |b| b.build()
 );
 
 setters!(JsAgencyCmoBuilder, "AgencyCmoBuilder", {

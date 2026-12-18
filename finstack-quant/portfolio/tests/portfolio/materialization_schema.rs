@@ -56,8 +56,7 @@ pub(crate) fn external_schema_resources() -> Vec<(String, jsonschema::Resource)>
                 .and_then(Value::as_str)
                 .unwrap_or_else(|| panic!("schema {} is missing $id", path.display()))
                 .to_string();
-            let resource = jsonschema::Resource::from_contents(schema)
-                .unwrap_or_else(|error| panic!("build resource {}: {error}", path.display()));
+            let resource = jsonschema::Resource::from_contents(schema);
             (id, resource)
         })
         .collect()
@@ -107,8 +106,12 @@ fn position(quantity: f64, unit: Value) -> Value {
 
 fn validation_errors(instance: &Value) -> Vec<String> {
     let schema = checked_in_schema();
+    let registry = jsonschema::Registry::new()
+        .extend(external_schema_resources())
+        .and_then(jsonschema::RegistryBuilder::prepare)
+        .expect("external schemas should register");
     let validator = jsonschema::options()
-        .with_resources(external_schema_resources().into_iter())
+        .with_registry(&registry)
         .build(&schema)
         .expect("portfolio schema and canonical instrument resources compile");
     validator

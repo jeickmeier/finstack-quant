@@ -66,7 +66,7 @@ fn typed_parameters_round_trip_the_stored_wire_form() {
     ];
     for document in documents {
         let spec: ForecastSpec = serde_json::from_value(document.clone()).expect("spec");
-        let typed = spec.clone();
+        let typed = spec;
         assert_eq!(serde_json::to_value(&typed).expect("serialize"), document);
         let direct: ForecastSpec = serde_json::from_value(document).expect("tagged parameters");
         assert_eq!(direct, typed);
@@ -123,7 +123,7 @@ fn bounds_reject_inverted_range() {
 fn bounds_reject_non_numeric_values() {
     for bad in [json!("high"), serde_json::Value::Null] {
         let spec = ForecastSpec::forward_fill();
-        let err = spec.clone().with_param("max", bad).expect_err("bad bound");
+        let err = spec.with_param("max", bad).expect_err("bad bound");
         assert!(err.to_string().contains("'max'"), "{err}");
     }
 }

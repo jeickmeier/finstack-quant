@@ -24,8 +24,7 @@ pub const EXPORTS: &[&str] = &[
     module = "finstack_quant.core.dates",
     frozen,
     eq,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PySifmaSettlementClass {

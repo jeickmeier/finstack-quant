@@ -20,8 +20,7 @@ use pyo3::types::{PyIterator, PyList, PyModule, PyType};
     module = "finstack_quant.core.dates",
     frozen,
     eq,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PyPeriodKind {
@@ -64,8 +63,7 @@ py_getters!(PyPeriodKind("PeriodKind", module = "finstack_quant.core.dates._peri
     frozen,
     eq,
     ord,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PyPeriodId {
@@ -210,13 +208,7 @@ py_getters!(PyPeriodId("PeriodId", module = "finstack_quant.core.dates._periods"
 });
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "Period")]
-#[pyclass(
-    name = "Period",
-    module = "finstack_quant.core.dates",
-    frozen,
-    eq,
-    skip_from_py_object
-)]
+#[pyclass(name = "Period", module = "finstack_quant.core.dates", frozen, eq)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PyPeriod {
     /// Inner Rust period.
@@ -257,13 +249,7 @@ wire_methods!(
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodPlan")]
-#[pyclass(
-    name = "PeriodPlan",
-    module = "finstack_quant.core.dates",
-    frozen,
-    eq,
-    skip_from_py_object
-)]
+#[pyclass(name = "PeriodPlan", module = "finstack_quant.core.dates", frozen, eq)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PyPeriodPlan {
     /// Inner Rust [`PeriodPlan`].
@@ -336,8 +322,7 @@ wire_methods!(
     module = "finstack_quant.core.dates",
     frozen,
     eq,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PyFiscalConfig {

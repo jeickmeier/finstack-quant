@@ -161,7 +161,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsRepo, "Repo", Repo
+    JsRepo,
+    "Repo",
+    Repo
 );
 instrument_surface!(JsRepo, "Repo", JsRepoBuilder, "generated.valuations.Repo");
 factories!(JsRepo, "Repo", Repo, {
@@ -231,7 +233,11 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsRepoBuilder, "RepoBuilder", RepoBuilder, JsRepo, |b| b.build()
+    JsRepoBuilder,
+    "RepoBuilder",
+    RepoBuilder,
+    JsRepo,
+    |b| b.build()
 );
 
 setters!(JsRepoBuilder, "RepoBuilder", {

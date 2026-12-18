@@ -11,13 +11,7 @@ use finstack_quant_statements::adjustments::{
 use pyo3::prelude::*;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "Adjustment")]
-#[pyclass(
-    name = "Adjustment",
-    module = "finstack_quant.statements",
-    eq,
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "Adjustment", module = "finstack_quant.statements", eq, frozen)]
 #[derive(Clone, PartialEq)]
 pub struct PyAdjustment {
     pub(super) inner: Adjustment,
@@ -95,7 +89,6 @@ serde_repr!(PyAdjustment, "Adjustment");
     name = "AppliedAdjustment",
     module = "finstack_quant.statements",
     eq,
-    skip_from_py_object,
     frozen
 )]
 #[derive(Clone, PartialEq)]
@@ -128,7 +121,6 @@ serde_repr!(PyAppliedAdjustment, "AppliedAdjustment");
     name = "NormalizationResult",
     module = "finstack_quant.statements",
     eq,
-    skip_from_py_object,
     frozen
 )]
 #[derive(Clone, PartialEq)]
@@ -184,12 +176,7 @@ serde_getters!(
 serde_repr!(PyNormalizationResult, "NormalizationResult");
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "NormalizationConfig")]
-#[pyclass(
-    name = "NormalizationConfig",
-    module = "finstack_quant.statements",
-    eq,
-    skip_from_py_object
-)]
+#[pyclass(name = "NormalizationConfig", module = "finstack_quant.statements", eq)]
 #[derive(Clone, PartialEq)]
 pub struct PyNormalizationConfig {
     pub(super) inner: NormalizationConfig,

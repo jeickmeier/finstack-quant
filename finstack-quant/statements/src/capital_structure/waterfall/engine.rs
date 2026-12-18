@@ -1449,7 +1449,7 @@ pub(crate) fn execute_waterfall(
             ))
         })?;
 
-        result.insert(instrument_id.to_string(), breakdown);
+        result.insert(instrument_id, breakdown);
     }
 
     let reserve_balances: IndexMap<String, Money> = waterfall_spec

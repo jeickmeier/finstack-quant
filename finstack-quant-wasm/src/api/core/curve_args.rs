@@ -36,7 +36,12 @@ pub(crate) fn flat_pairs(values: &[f64], label: &str) -> Result<Vec<(f64, f64)>,
             "{label} array must have even length (flat [x0, y0, x1, y1, …] pairs)"
         )));
     }
-    Ok(values.chunks_exact(2).map(|c| (c[0], c[1])).collect())
+    Ok(values
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| (c[0], c[1]))
+        .collect())
 }
 
 /// Parse a convention label or the typed value produced by compoundingPeriodic.

@@ -131,7 +131,9 @@ fn basket_uses_the_leading_training_vector() {
     let (data, mut spec) = pair();
     spec.names.push("z".into());
     let basket: Vec<_> = data
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .enumerate()
         .flat_map(|(i, row)| [row[0], row[1], ((i * i) % 17) as f64 + 0.7 * i as f64])
         .collect();

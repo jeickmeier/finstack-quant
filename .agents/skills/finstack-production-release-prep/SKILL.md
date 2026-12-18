@@ -272,7 +272,7 @@ mise run all
 
 ### 6c. Rust toolchain verification
 
-Confirm mise and the workspace use the declared minimum Rust 1.97.1:
+Confirm mise and the workspace use the declared minimum Rust 1.100.1:
 
 ```bash
 mise exec -- rustc --version

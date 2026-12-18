@@ -43,7 +43,7 @@ def test_transform_panel_matches_the_shared_golden() -> None:
     spec = GOLDEN["spec"]
     result = transform_panel(spec)
     assert result.get_column("ret") == pytest.approx(
-        [None, 0.01, None, 0.0297029702970297, None, 0.10, 0.10, -0.10], rel=0, abs=2e-16
+        [None, 0.01, None, 0.0297029702970297, None, 0.10, 0.10, -0.10], abs=2e-16
     )
     assert result.get_column("rank") == [None, 0.0, None, 1.0, None, 1.0, 0.0, 0.0]
     assert result.get_column("ma") == [100.0, 100.5, 101.0, 104.0, 50.0, 52.5, 57.75, 57.475]

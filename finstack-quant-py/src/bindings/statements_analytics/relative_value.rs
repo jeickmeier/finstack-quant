@@ -24,8 +24,7 @@ use pyo3::types::PyString;
 #[pyclass(
     module = "finstack_quant.statements_analytics",
     name = "RelativeValueCompany",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyRelativeValueCompany {
@@ -52,8 +51,7 @@ serde_repr!(PyRelativeValueCompany, "RelativeValueCompany");
 #[pyclass(
     module = "finstack_quant.statements_analytics",
     name = "RelativeValueMultiple",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyRelativeValueMultiple {
@@ -82,8 +80,7 @@ serde_repr!(PyRelativeValueMultiple, "RelativeValueMultiple");
 #[pyclass(
     module = "finstack_quant.statements_analytics",
     name = "RelativeValuePoint",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyRelativeValuePoint {
@@ -112,8 +109,7 @@ serde_repr!(PyRelativeValuePoint, "RelativeValuePoint");
 #[pyclass(
     module = "finstack_quant.statements_analytics",
     name = "RelativeValueDimension",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyRelativeValueDimension {
@@ -171,8 +167,7 @@ serde_repr!(PyRelativeValueDimension, "RelativeValueDimension");
 #[pyclass(
     module = "finstack_quant.statements_analytics",
     name = "RelativeValueReport",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyRelativeValueReport {

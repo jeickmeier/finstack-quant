@@ -16,8 +16,7 @@ use crate::errors::core_to_py;
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "BondQuoteSet",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyBondQuoteSet {

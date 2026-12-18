@@ -18,8 +18,7 @@ use crate::errors::{core_to_py, portfolio_to_py};
 #[pyclass(
     name = "BrinsonPeriodResult",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyBrinsonPeriodResult {
@@ -68,8 +67,7 @@ tabular_methods!(
 #[pyclass(
     name = "CarinoLinkedAttribution",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCarinoLinkedAttribution {

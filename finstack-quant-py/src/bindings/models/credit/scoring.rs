@@ -146,8 +146,7 @@ scoring_input!(
     module = "finstack_quant.models.credit.scoring",
     name = "ScoringResult",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, PartialEq)]
 pub(crate) struct PyScoringResult {
@@ -192,8 +191,7 @@ wire_methods!(
     module = "finstack_quant.models.credit.scoring",
     name = "CreditScoreReport",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, PartialEq)]
 pub(crate) struct PyCreditScoreReport {

@@ -20,8 +20,7 @@ use pyo3::types::PyModule;
 #[pyclass(
     name = "ScenarioRevalueView",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 pub struct PyScenarioRevalueView {
     inner: finstack_quant_portfolio::scenarios::ScenarioRevalueView,
@@ -76,8 +75,7 @@ fn apply_scenario_and_revalue(
 #[pyclass(
     name = "ScenarioAttributionView",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 pub struct PyScenarioAttributionView {
     inner: finstack_quant_portfolio::scenarios::ScenarioAttributionView,
@@ -163,12 +161,7 @@ fn scenario_pnl(
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioPnl")]
-#[pyclass(
-    name = "ScenarioPnl",
-    module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "ScenarioPnl", module = "finstack_quant.portfolio", frozen)]
 #[derive(Clone)]
 pub struct PyScenarioPnl {
     pub(crate) inner: finstack_quant_portfolio::scenarios::ScenarioPnl,
@@ -232,8 +225,7 @@ tabular_methods!(
 #[pyclass(
     name = "ScenarioPnlBatchItem",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyScenarioPnlBatchItem {

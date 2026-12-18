@@ -239,7 +239,7 @@ fn state_design_needs_variation_within_each_state() -> Result<()> {
         .collect();
     let fit = regime(&spec)?;
     spec.names.reverse();
-    for row in spec.x.chunks_exact_mut(2) {
+    for row in spec.x.as_chunks_mut::<2>().0 {
         row.reverse();
     }
     let changed = regime(&spec)?;

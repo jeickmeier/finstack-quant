@@ -18,8 +18,7 @@ use crate::errors::core_to_py;
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "BondWorkoutRow",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyBondWorkoutRow {
@@ -65,8 +64,7 @@ crate::bindings::macros::py_getters!(PyBondWorkoutRow("BondWorkoutRow", module =
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "BondWorkoutLadder",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyBondWorkoutLadder {

@@ -187,8 +187,8 @@ fn try_certified_tail_mean(
     let mut s1 = 0.0_f64;
     let mut e1 = 0.0_f64;
     let mut abs_sum = 0.0_f64;
-    let mut chunks = whole_vals.chunks_exact(2);
-    for pair in &mut chunks {
+    let (chunks, chunks_rem) = whole_vals.as_chunks::<2>();
+    for pair in chunks {
         let a = pair[0];
         let b = pair[1];
         abs_sum += a.abs() + b.abs();
@@ -199,7 +199,7 @@ fn try_certified_tail_mean(
         s1 = ns1;
         e1 += ne1;
     }
-    for &v in chunks.remainder() {
+    for &v in chunks_rem {
         abs_sum += v.abs();
         let (ns0, ne0) = two_sum(s0, v);
         s0 = ns0;

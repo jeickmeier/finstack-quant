@@ -24,8 +24,7 @@ use crate::errors::core_to_py;
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "FixedLegSpec",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyFixedLegSpec {
@@ -119,8 +118,7 @@ crate::bindings::macros::py_getters!(PyFixedLegSpec("FixedLegSpec", module = "fi
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "FloatLegSpec",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyFloatLegSpec {
@@ -244,8 +242,7 @@ crate::bindings::macros::py_getters!(PyFloatLegSpec("FloatLegSpec", module = "fi
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "PremiumLegSpec",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyPremiumLegSpec {
@@ -324,8 +321,7 @@ crate::bindings::macros::py_getters!(PyPremiumLegSpec("PremiumLegSpec", module =
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "ProtectionLegSpec",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyProtectionLegSpec {

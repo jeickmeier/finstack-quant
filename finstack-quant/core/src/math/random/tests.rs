@@ -1,6 +1,6 @@
 use super::*;
 use crate::math::stats::mean_var;
-use rand_pcg::rand_core::RngCore;
+use rand_pcg::rand_core::Rng;
 
 // NumPy PCG64 with the raw starting state and odd stream increment, a
 // reflected Box–Muller transform, and NumPy sample variance (ddof=1).

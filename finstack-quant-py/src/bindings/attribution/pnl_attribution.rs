@@ -17,12 +17,7 @@ pub(super) fn wide_attribution_table<'a>(
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution")]
-#[pyclass(
-    name = "PnlAttribution",
-    module = "finstack_quant.attribution",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "PnlAttribution", module = "finstack_quant.attribution", frozen)]
 #[derive(Clone)]
 pub(crate) struct PyPnlAttribution {
     pub(crate) inner: finstack_quant_attribution::PnlAttribution,

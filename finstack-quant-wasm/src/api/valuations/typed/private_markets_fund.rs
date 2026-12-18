@@ -17,7 +17,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsPrivateMarketsFund, "PrivateMarketsFund", PrivateMarketsFund
+    JsPrivateMarketsFund,
+    "PrivateMarketsFund",
+    PrivateMarketsFund
 );
 instrument_surface!(
     JsPrivateMarketsFund,
@@ -70,13 +72,19 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsPrivateMarketsFundBuilder, "PrivateMarketsFundBuilder", PrivateMarketsFundBuilder, JsPrivateMarketsFund, |b| b.build()
+    JsPrivateMarketsFundBuilder,
+    "PrivateMarketsFundBuilder",
+    PrivateMarketsFundBuilder,
+    JsPrivateMarketsFund,
+    |b| b.build()
 );
 
 to_builder_method!(
     /// Seed an independent builder from the complete contract.
     /// @returns Builder carrying contractual terms, settlement state and market identifiers.
-    JsPrivateMarketsFund, "PrivateMarketsFund", JsPrivateMarketsFundBuilder
+    JsPrivateMarketsFund,
+    "PrivateMarketsFund",
+    JsPrivateMarketsFundBuilder
 );
 
 setters!(JsPrivateMarketsFundBuilder, "PrivateMarketsFundBuilder", {

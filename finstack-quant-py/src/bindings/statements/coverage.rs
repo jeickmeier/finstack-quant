@@ -13,7 +13,6 @@ use pyo3::prelude::*;
     name = "MappingReport",
     module = "finstack_quant.statements",
     eq,
-    skip_from_py_object,
     frozen
 )]
 #[derive(Clone, PartialEq)]

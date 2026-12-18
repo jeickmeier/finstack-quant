@@ -24,8 +24,7 @@ use pyo3::types::{PyIterator, PyList, PyModule};
 #[pyclass(
     module = "finstack_quant.core.rating_scales",
     name = "RatingLevel",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Debug)]
 pub struct PyRatingLevel {
@@ -82,8 +81,7 @@ wire_methods!(
 #[pyclass(
     module = "finstack_quant.core.rating_scales",
     name = "ScorecardScale",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Debug)]
 pub struct PyScorecardScale {
@@ -193,8 +191,7 @@ wire_methods!(
 #[pyclass(
     module = "finstack_quant.core.rating_scales",
     name = "RatingScaleEntry",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Debug)]
 pub struct PyRatingScaleEntry {
@@ -240,8 +237,7 @@ wire_methods!(
 #[pyclass(
     module = "finstack_quant.core.rating_scales",
     name = "RatingScaleRegistry",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Debug)]
 pub struct PyRatingScaleRegistry {

@@ -206,7 +206,7 @@ fn from_grid_preserves_axis_and_interpolation_mode() {
         surface.interpolation_mode(),
         VolInterpolationMode::TotalVariance
     );
-    for (&e, row) in exp.iter().zip(vols.chunks_exact(5)) {
+    for (&e, row) in exp.iter().zip(vols.as_chunks::<5>().0) {
         for (&k, &expected) in strikes.iter().zip(row) {
             let actual =
                 finstack_quant_models::volatility::get_surface_vol(&surface, e, k).unwrap();

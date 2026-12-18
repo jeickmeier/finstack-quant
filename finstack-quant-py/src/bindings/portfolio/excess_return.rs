@@ -23,8 +23,7 @@ use crate::errors::{core_to_py, portfolio_to_py};
 #[pyclass(
     name = "DurationCellTable",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyDurationCellTable {
@@ -67,8 +66,7 @@ tabular_methods!(
 #[pyclass(
     name = "ExcessReturnResult",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyExcessReturnResult {

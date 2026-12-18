@@ -13,8 +13,7 @@ use finstack_quant_valuations::results::structured_credit::StochasticPricingResu
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "StochasticPricingResult",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyStochasticPricingResult {

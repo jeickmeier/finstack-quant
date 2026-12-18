@@ -139,9 +139,9 @@ table = pa.table(arrow_table)
 df = pl.DataFrame(arrow_table)
 
 # Shape can be read without materializing through a host library.
-arrow_table.num_rows       # int
-arrow_table.num_columns    # int
-arrow_table.column_names() # list[str], declaration order
+arrow_table.num_rows  # int
+arrow_table.num_columns  # int
+arrow_table.column_names()  # list[str], declaration order
 ```
 
 Producers that return an `ArrowTable`:

@@ -475,9 +475,9 @@ fn test_bdt_config_uses_binomial_branching_matching_calibration_geometry() {
     let quality = tree.calibration_result().expect("calibration result");
     assert!(quality.max_error_bp.is_finite());
 
-    for step in 0..=6 {
+    for (step, rates) in tree.rates.iter().enumerate().take(7) {
         assert_eq!(
-            tree.rates[step].len(),
+            rates.len(),
             step + 1,
             "BDT calibration is binomial-width at step {step}"
         );

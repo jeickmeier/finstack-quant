@@ -598,7 +598,7 @@ mod tests {
             let j = data.z.select_rows(&rows).tr_mul(&data.x.select_rows(&rows));
             let in_range = scores.clone().remove_column(i).transpose() * &j;
             for a in std::iter::once(j).chain(s.two_step.then_some(in_range)) {
-                let rank = a.clone().rank(1e-9);
+                let rank = a.rank(1e-9);
                 for (column, ok) in valid.iter_mut().enumerate() {
                     *ok &= rank > a.clone().remove_column(column).rank(1e-9);
                 }
@@ -648,7 +648,7 @@ mod tests {
         let mut replicated = isolated.clone();
         replicated.x[8..12].fill(1.);
         let mut short = dynamic_panel_example();
-        for periods in short.periods.chunks_exact_mut(6).skip(1) {
+        for periods in short.periods.as_chunks_mut::<6>().0.iter_mut().skip(1) {
             periods[4..].copy_from_slice(&[7, 8]);
         }
         let mut redundant = dynamic_panel_example();
@@ -745,7 +745,7 @@ mod tests {
     fn exact_identification_and_short_histories_withhold_unsupported_tests() -> Result<()> {
         let mut s = dynamic_panel_example();
         s.max_lag = 2;
-        for p in s.periods.chunks_exact_mut(6) {
+        for p in s.periods.as_chunks_mut::<6>().0 {
             p.copy_from_slice(&[1, 2, 3, 4, 7, 8]);
         }
         let fit = dynamic_panel(&s)?;

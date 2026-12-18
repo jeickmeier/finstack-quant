@@ -27,8 +27,7 @@ use crate::errors::{core_to_py, value_error};
 #[pyclass(
     module = "finstack_quant.models.credit.lgd",
     name = "BetaRecovery",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyBetaRecovery {
@@ -211,8 +210,7 @@ wire_methods!(
     module = "finstack_quant.models.credit.lgd",
     name = "WorkoutLgdResult",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, PartialEq)]
 pub(crate) struct PyWorkoutLgdResult {
@@ -249,8 +247,7 @@ wire_methods!(
 #[pyclass(
     module = "finstack_quant.models.credit.lgd",
     name = "WorkoutLgd",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyWorkoutLgd {
@@ -315,8 +312,7 @@ wire_methods!(
 #[doc = pydoc!("finstack_quant.models.credit.lgd", "WorkoutLgdBuilder")]
 #[pyclass(
     module = "finstack_quant.models.credit.lgd",
-    name = "WorkoutLgdBuilder",
-    skip_from_py_object
+    name = "WorkoutLgdBuilder"
 )]
 pub(crate) struct PyWorkoutLgdBuilder {
     inner: Option<WorkoutLgdBuilder>,
@@ -408,8 +404,7 @@ impl PyWorkoutLgdBuilder {
 #[pyclass(
     module = "finstack_quant.models.credit.lgd",
     name = "DownturnLgd",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyDownturnLgd {
@@ -489,8 +484,7 @@ wire_methods!(
 #[pyclass(
     module = "finstack_quant.models.credit.lgd",
     name = "EadCalculator",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyEadCalculator {

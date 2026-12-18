@@ -473,7 +473,7 @@ mod tests {
             for (((raw, permuted), normal), batched) in rows::<u32, 40>(RAW_WORDS)
                 .zip(rows::<u32, 40>(words))
                 .zip(rows::<f64, 40>(expected))
-                .zip(all.chunks_exact(40))
+                .zip(all.as_chunks::<40>().0)
             {
                 assert_eq!(rng.state, raw);
                 if seed.is_some() {
@@ -487,7 +487,7 @@ mod tests {
                 }
                 let actual = point::<40>(&mut rng);
                 assert_normals(&actual, &normal);
-                assert_eq!(actual, batched);
+                assert_eq!(&actual, batched);
             }
             assert_eq!(rng.index, 64);
             assert_eq!(rng.index, batch.index);

@@ -18,8 +18,7 @@ use std::sync::Arc;
 #[pyclass(
     name = "SwaptionQuote",
     module = "finstack_quant.calibration.hull_white",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PySwaptionQuote {
@@ -58,8 +57,7 @@ wire_methods!(
 #[pyclass(
     name = "CapFloorQuote",
     module = "finstack_quant.calibration.hull_white",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCapFloorQuote {
@@ -106,7 +104,6 @@ wire_methods!(
     name = "HullWhiteCalibrationParams",
     module = "finstack_quant.calibration.hull_white",
     frozen,
-    skip_from_py_object,
     eq
 )]
 #[derive(Clone, PartialEq)]
@@ -144,8 +141,7 @@ wire_methods!(
 #[pyclass(
     name = "CapFloorCalibrationConfig",
     module = "finstack_quant.calibration.hull_white",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCapFloorCalibrationConfig {
@@ -205,8 +201,7 @@ wire_methods!(
 #[pyclass(
     name = "PiecewiseSigmaCalibrationConfig",
     module = "finstack_quant.calibration.hull_white",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyPiecewiseSigmaCalibrationConfig {

@@ -17,7 +17,9 @@ instrument_class!(
     /// console.log(future.terms.contracts);
     /// future.free();
     /// ```
-    JsInterestRateFuture, "InterestRateFuture", InterestRateFuture
+    JsInterestRateFuture,
+    "InterestRateFuture",
+    InterestRateFuture
 );
 instrument_surface!(
     JsInterestRateFuture,
@@ -98,7 +100,11 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsInterestRateFutureBuilder, "InterestRateFutureBuilder", InterestRateFutureBuilder, JsInterestRateFuture, |b| b.build()
+    JsInterestRateFutureBuilder,
+    "InterestRateFutureBuilder",
+    InterestRateFutureBuilder,
+    JsInterestRateFuture,
+    |b| b.build()
 );
 
 setters!(JsInterestRateFutureBuilder, "InterestRateFutureBuilder", {

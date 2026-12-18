@@ -517,7 +517,7 @@ mod tests {
         ];
         for ((log_start_forward, log_end_forward, x, targets, tol), vols) in reference
             .into_iter()
-            .zip(local.local_vols().chunks_exact(3))
+            .zip(local.local_vols().as_chunks::<3>().0)
         {
             let (time_levels_coarse, forwards_coarse, inv_step_dt_coarse) =
                 build_time_forwards(0.5, log_start_forward, log_end_forward, mesh.n_steps);

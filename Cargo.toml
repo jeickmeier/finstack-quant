@@ -1,7 +1,7 @@
 [workspace.package]
 version = "0.11.0"
 edition = "2024"
-rust-version = "1.97.1"
+rust-version = "1.100.1"
 authors = ["Jon Eickmeier (me@jeickmeier.com)"]
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/jeickmeier/finstack-quant"
@@ -84,7 +84,7 @@ ignore-filename-regex = ["tests?/", "test-support/", "target/", "\\.cargo/", ".*
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
-sha2 = { version = "0.11.0", default-features = false }
+sha2 = { version = "0.11.3", default-features = false }
 thiserror = "2"
 time = { version = "0.3" }
 indexmap = "2"
@@ -94,7 +94,7 @@ rust_decimal_macros = "1.40.0"
 criterion = { version = "0.8" }
 rustc-hash = "2.1"
 libm = "0.2.16"
-arrow = { version = "57", default-features = false, features = ["ffi", "ipc"] }
+arrow = { version = "60", default-features = false, features = ["ffi", "ipc"] }
 
 # Build profiles
 #
@@ -136,7 +136,7 @@ strip = "none"
 
 [profile.dev.package.finstack-quant-py]
 # Pure thin PyO3 glue; build.rs adds -Wl,-no_compact_unwind on macOS.
-# Explicit `strip = "none"` prevents Cargo 1.97.1 from passing `-C strip=debuginfo`
+# Explicit `strip = "none"` prevents Cargo 1.100.1 from passing `-C strip=debuginfo`
 # to `finstack-quant-py/build.rs` when inheriting `debug = 0` from build-override.
 opt-level = 0
 strip = "none"
@@ -183,6 +183,12 @@ profile = "finstack-strict"
 # The `cfg_attr(test, allow(indexing_slicing))` in each lib.rs is vestigial and
 # becomes load-bearing only if/when the lint is enabled.
 #
+[workspace.lints.cargo]
+# finstack-quant-test-utils and finstack-quant-py declare dependencies they never
+# import, only to unify features with the workspace build (see the comment on
+# their build-graph alignment entries). Cargo offers no per-dependency allow.
+unused_dependencies = "allow"
+
 [workspace.lints.rust]
 unsafe_code = "deny"            # project policy: no unsafe anywhere (libs use forbid)
 missing_docs = "deny"           # all public API must be documented (rustc lint, not clippy)

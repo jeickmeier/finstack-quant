@@ -14,12 +14,7 @@ use finstack_quant_margin as fm;
 use pyo3::prelude::*;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpec")]
-#[pyclass(
-    name = "CsaSpec",
-    module = "finstack_quant.margin",
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "CsaSpec", module = "finstack_quant.margin", frozen)]
 #[derive(Clone)]
 pub struct PyCsaSpec {
     pub(crate) inner: fm::types::CsaSpec,
@@ -34,11 +29,7 @@ impl PyCsaSpec {
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpecBuilder")]
-#[pyclass(
-    name = "CsaSpecBuilder",
-    module = "finstack_quant.margin",
-    skip_from_py_object
-)]
+#[pyclass(name = "CsaSpecBuilder", module = "finstack_quant.margin")]
 pub(crate) struct PyCsaSpecBuilder {
     inner: Option<fm::types::CsaSpecBuilder>,
 }
@@ -255,7 +246,6 @@ tabular_methods!(
 #[pyclass(
     name = "EligibleCollateralSchedule",
     module = "finstack_quant.margin",
-    skip_from_py_object,
     frozen
 )]
 #[derive(Clone)]
@@ -365,8 +355,7 @@ tabular_methods!(
 #[pyclass(
     name = "SimmCreditClassification",
     module = "finstack_quant.margin",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 pub(crate) struct PySimmCreditClassification {
     inner: fm::types::SimmCreditClassification,
@@ -402,12 +391,7 @@ impl PySimmCreditClassification {
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "OtcMarginSpec")]
-#[pyclass(
-    name = "OtcMarginSpec",
-    module = "finstack_quant.margin",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "OtcMarginSpec", module = "finstack_quant.margin", frozen)]
 pub(crate) struct PyOtcMarginSpec {
     inner: fm::types::OtcMarginSpec,
 }

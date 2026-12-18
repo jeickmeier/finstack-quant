@@ -12,12 +12,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 #[doc = pydoc!("finstack_quant.calibration._report", "QuoteQuality")]
-#[pyclass(
-    name = "QuoteQuality",
-    module = "finstack_quant.calibration",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "QuoteQuality", module = "finstack_quant.calibration", frozen)]
 #[derive(Clone)]
 pub struct PyQuoteQuality {
     pub(crate) inner: QuoteQuality,
@@ -51,8 +46,7 @@ wire_methods!(
 #[pyclass(
     name = "CalibrationDiagnostics",
     module = "finstack_quant.calibration",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCalibrationDiagnostics {
@@ -107,8 +101,7 @@ wire_methods!(
 #[pyclass(
     name = "CalibrationReport",
     module = "finstack_quant.calibration",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCalibrationReport {
@@ -199,8 +192,7 @@ wire_methods!(
 #[pyclass(
     name = "CalibrationValidationReport",
     module = "finstack_quant.calibration",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCalibrationValidationReport {

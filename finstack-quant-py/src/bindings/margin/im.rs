@@ -18,11 +18,7 @@ use finstack_quant_margin as fm;
 use pyo3::prelude::*;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities")]
-#[pyclass(
-    name = "SimmSensitivities",
-    module = "finstack_quant.margin",
-    skip_from_py_object
-)]
+#[pyclass(name = "SimmSensitivities", module = "finstack_quant.margin")]
 #[derive(Clone)]
 pub struct PySimmSensitivities {
     pub(crate) inner: fm::types::SimmSensitivities,
@@ -261,12 +257,7 @@ tabular_methods!(
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmCalculator")]
-#[pyclass(
-    name = "SimmCalculator",
-    module = "finstack_quant.margin",
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "SimmCalculator", module = "finstack_quant.margin", frozen)]
 #[derive(Clone)]
 pub struct PySimmCalculator {
     pub(super) inner: fm::calculators::im::SimmCalculator,
@@ -339,7 +330,6 @@ impl PySimmCalculator {
 #[pyclass(
     name = "ScheduleImCalculator",
     module = "finstack_quant.margin",
-    skip_from_py_object,
     frozen
 )]
 #[derive(Clone)]
@@ -450,12 +440,7 @@ impl PyScheduleImCalculator {
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "HaircutImCalculator")]
-#[pyclass(
-    name = "HaircutImCalculator",
-    module = "finstack_quant.margin",
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "HaircutImCalculator", module = "finstack_quant.margin", frozen)]
 #[derive(Clone)]
 pub struct PyHaircutImCalculator {
     inner: fm::calculators::im::HaircutImCalculator,

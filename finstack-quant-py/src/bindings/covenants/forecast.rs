@@ -33,8 +33,7 @@ fn metric_series(frame: &Bound<'_, PyAny>, date_col: Option<&str>) -> PyResult<D
     name = "CovenantForecastConfig",
     module = "finstack_quant.covenants",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, PartialEq)]
 pub(crate) struct PyCovenantForecastConfig {
@@ -113,8 +112,7 @@ py_py_getters!(PyCovenantForecastConfig("CovenantForecastConfig", module = "fins
     name = "CovenantForecast",
     module = "finstack_quant.covenants",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, PartialEq)]
 pub(crate) struct PyCovenantForecast {
@@ -177,13 +175,7 @@ tabular_methods!(
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "FutureBreach")]
-#[pyclass(
-    name = "FutureBreach",
-    module = "finstack_quant.covenants",
-    frozen,
-    eq,
-    skip_from_py_object
-)]
+#[pyclass(name = "FutureBreach", module = "finstack_quant.covenants", frozen, eq)]
 #[derive(Clone, PartialEq)]
 pub(crate) struct PyFutureBreach {
     pub(crate) inner: FutureBreach,

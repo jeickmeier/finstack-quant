@@ -737,7 +737,7 @@ fn strict_wire_contract_round_trips_observation_and_shock_axes() {
 fn var_reused_design_is_equivariant_under_target_permutation_and_extreme_scales() {
     let base = var(&DATA, &spec()).expect("baseline VAR fit");
     let mut swapped_data = Vec::with_capacity(DATA.len());
-    for chunk in DATA.chunks_exact(2) {
+    for chunk in DATA.as_chunks::<2>().0 {
         swapped_data.push(chunk[1]);
         swapped_data.push(chunk[0]);
     }
@@ -756,7 +756,7 @@ fn var_reused_design_is_equivariant_under_target_permutation_and_extreme_scales(
 
     // Rescale series 1 by 1e100 relative to series 0; shared design retains both scales.
     let mut scaled_data = Vec::with_capacity(DATA.len());
-    for chunk in DATA.chunks_exact(2) {
+    for chunk in DATA.as_chunks::<2>().0 {
         scaled_data.push(chunk[0] * 1.0e-50);
         scaled_data.push(chunk[1] * 1.0e50);
     }

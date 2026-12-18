@@ -18,7 +18,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsLookbackOption, "LookbackOption", LookbackOption
+    JsLookbackOption,
+    "LookbackOption",
+    LookbackOption
 );
 instrument_surface!(
     JsLookbackOption,
@@ -101,13 +103,19 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsLookbackOptionBuilder, "LookbackOptionBuilder", LookbackOptionBuilder, JsLookbackOption, |b| b.build()
+    JsLookbackOptionBuilder,
+    "LookbackOptionBuilder",
+    LookbackOptionBuilder,
+    JsLookbackOption,
+    |b| b.build()
 );
 
 to_builder_method!(
     /// Seed an independent builder from the complete contract.
     /// @returns Builder carrying contractual terms, settlement state and market identifiers.
-    JsLookbackOption, "LookbackOption", JsLookbackOptionBuilder
+    JsLookbackOption,
+    "LookbackOption",
+    JsLookbackOptionBuilder
 );
 
 setters!(JsLookbackOptionBuilder, "LookbackOptionBuilder", {

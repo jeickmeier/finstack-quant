@@ -16,7 +16,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsBasisSwap, "BasisSwap", BasisSwap
+    JsBasisSwap,
+    "BasisSwap",
+    BasisSwap
 );
 instrument_surface!(
     JsBasisSwap,
@@ -76,7 +78,11 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsBasisSwapBuilder, "BasisSwapBuilder", BasisSwapBuilder, JsBasisSwap, |b| b.build()
+    JsBasisSwapBuilder,
+    "BasisSwapBuilder",
+    BasisSwapBuilder,
+    JsBasisSwap,
+    |b| b.build()
 );
 
 setters!(JsBasisSwapBuilder, "BasisSwapBuilder", {

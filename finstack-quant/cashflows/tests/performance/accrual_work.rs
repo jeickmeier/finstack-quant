@@ -237,7 +237,7 @@ fn panel() -> Value {
     for (case, id) in cases.iter().zip(EXPECTED_IDS) {
         assert_eq!(case["id"].as_str(), Some(id));
     }
-    for group in cases.chunks_exact(5) {
+    for group in cases.as_chunks::<5>().0 {
         assert_eq!(group[0]["wire_input"], group[1]["wire_input"]);
     }
     let registration_ids: Vec<_> = cases

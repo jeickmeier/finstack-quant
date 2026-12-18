@@ -243,7 +243,13 @@ fn one_step_qe_paths_recover_the_forward_in_the_underflow_regime() {
             num_steps: 1,
         };
         let paths = simulate_paths(&request).unwrap();
-        let spots: Vec<_> = paths.values.chunks_exact(4).map(|row| row[2]).collect();
+        let spots: Vec<_> = paths
+            .values
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|row| row[2])
+            .collect();
         assert_mean(&spots, 100.0, "Heston one-step stock martingale");
     }
 }
@@ -720,7 +726,7 @@ fn multi_brownian_retains_the_rank_of_process_correlations() {
     ] {
         let paths = simulate(rho).unwrap();
         assert_eq!(paths.values.len(), 192);
-        for (index, state) in paths.values.chunks_exact(3).enumerate() {
+        for (index, state) in paths.values.as_chunks::<3>().0.iter().enumerate() {
             for (actual, tolerance) in state.iter().zip([1e-14, 1e-14, third_tolerance]) {
                 let expected = reference.next().unwrap();
                 assert!(
@@ -850,7 +856,9 @@ fn schwartz_smith_factor_means_and_futures() {
     let model = SchwartzSmithProcess::new(params, x0, y0);
     let spots: Vec<_> = exact
         .values
-        .chunks_exact(10)
+        .as_chunks::<10>()
+        .0
+        .iter()
         .map(|path| model.spot_from_state(&path[8..]))
         .collect();
     // Analytic joint Gaussian expectation, Python math at 1Y.
@@ -874,7 +882,9 @@ fn schwartz_smith_factor_means_and_futures() {
     let observations = |factor: usize| -> Vec<f64> {
         exact
             .values
-            .chunks_exact(10)
+            .as_chunks::<10>()
+            .0
+            .iter()
             .map(|path| path[2 + factor])
             .collect()
     };

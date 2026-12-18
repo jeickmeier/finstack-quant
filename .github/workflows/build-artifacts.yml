@@ -74,7 +74,7 @@ jobs:
           # cargo-llvm-cov, flamegraph, and maturin from source, and downloads
           # nightly. On the Release #155 Windows cache miss that took 26
           # minutes, then maturin-action installed its own maturin anyway.
-          install_args: rust@1.97.1
+          install_args: rust@1.100.1
         env:
           # rustup download cache is not concurrency-safe under parallel cargo:*.
           MISE_JOBS: "1"
@@ -160,7 +160,7 @@ jobs:
         uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           cache: true
-          install_args: rust@1.97.1 node github:wasm-bindgen/wasm-pack github:wasm-bindgen/wasm-bindgen aqua:WebAssembly/binaryen
+          install_args: rust@1.100.1 node github:wasm-bindgen/wasm-pack github:wasm-bindgen/wasm-bindgen aqua:WebAssembly/binaryen
         env:
           # rustup download cache is not concurrency-safe under parallel cargo:*.
           MISE_JOBS: "1"

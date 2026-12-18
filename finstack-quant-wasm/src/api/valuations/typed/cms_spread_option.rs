@@ -19,7 +19,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsCmsSpreadOption, "CmsSpreadOption", CmsSpreadOption
+    JsCmsSpreadOption,
+    "CmsSpreadOption",
+    CmsSpreadOption
 );
 instrument_surface!(
     JsCmsSpreadOption,
@@ -121,7 +123,11 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsCmsSpreadOptionBuilder, "CmsSpreadOptionBuilder", CmsSpreadOptionBuilder, JsCmsSpreadOption, |b| b.build()
+    JsCmsSpreadOptionBuilder,
+    "CmsSpreadOptionBuilder",
+    CmsSpreadOptionBuilder,
+    JsCmsSpreadOption,
+    |b| b.build()
 );
 
 setters!(JsCmsSpreadOptionBuilder, "CmsSpreadOptionBuilder", {

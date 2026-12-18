@@ -407,7 +407,9 @@ fn clipping_and_explicit_overrides_preserve_latent_correlated_paths() {
     assert!(metric_paths(&bounded, "peer").iter().all(|x| *x == 100.));
     assert!(
         metric_paths(&explicit, "peer")
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .all(|levels| levels[1] == 200.)
     );
     for variant in [&bounded, &explicit] {

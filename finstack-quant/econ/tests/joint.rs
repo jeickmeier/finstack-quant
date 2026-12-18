@@ -155,8 +155,8 @@ fn duplicate_strategies_keep_joint_support_and_equal_p_values() {
     let fit = joint_metric_test(
         &rows,
         |x| {
-            for row in x.chunks_exact(2) {
-                assert!(rows.chunks_exact(2).any(|entry| entry == row));
+            for row in x.as_chunks::<2>().0 {
+                assert!(rows.as_chunks::<2>().0.iter().any(|entry| entry == row));
             }
             Ok(MetricValues::Named(BTreeMap::from([
                 ("long".into(), neumaier_sum(x.iter().step_by(2).copied())?),

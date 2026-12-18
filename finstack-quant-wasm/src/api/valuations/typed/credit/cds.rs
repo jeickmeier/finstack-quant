@@ -32,7 +32,9 @@ instrument_surface!(
 to_builder_method!(
     /// Copy this credit default swap into an independent editable builder.
     /// @returns Builder seeded with the premium and protection legs, upfront election and pricing overrides.
-    JsCreditDefaultSwap, "CreditDefaultSwap", JsCreditDefaultSwapBuilder
+    JsCreditDefaultSwap,
+    "CreditDefaultSwap",
+    JsCreditDefaultSwapBuilder
 );
 
 getters!(JsCreditDefaultSwap, "CreditDefaultSwap", |i| {

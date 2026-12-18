@@ -16,12 +16,7 @@ use crate::bindings::macros::{
 use crate::errors::core_to_py;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._performance", "LinkedReturn")]
-#[pyclass(
-    name = "LinkedReturn",
-    module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "LinkedReturn", module = "finstack_quant.portfolio", frozen)]
 #[derive(Clone)]
 pub struct PyLinkedReturn {
     pub(crate) inner: finstack_quant_portfolio::performance::LinkedReturn,

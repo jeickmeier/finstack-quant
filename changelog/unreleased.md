@@ -2,6 +2,21 @@
 
 ## Itemized changes
 
+### Toolchain and dependency upgrades
+
+- **Rust 1.100.1** is the pinned toolchain and the workspace `rust-version`
+  (was 1.97.1).
+- **Bindings:** PyO3 0.30 and rust-numpy 0.30 (was 0.29); maturin 1.16,
+  wasm-pack 0.15.2, binaryen 134.
+- **Rust crates:** arrow 60 (was 57) and jsonschema 0.66 (was 0.28).
+  `getrandom` 0.4 selects Web Crypto on `wasm32` through its `wasm_js`
+  feature alone, so the `getrandom_backend` cfg flag is gone from the WASM
+  build flags.
+- **Development tools:** Python 3.14.9, uv 0.14, ruff 0.17, Node 26,
+  cargo-deny 0.22, cargo-semver-checks 0.52, cargo-nextest 0.9.154 and
+  osv-scanner 2.8. Ruff's newly stable `PLR0917` is ignored alongside
+  `PLR0913`.
+
 ### Pricing and analytics corrections from the December 2026 test review
 
 These production changes came in with the test rewrite and were accepted on

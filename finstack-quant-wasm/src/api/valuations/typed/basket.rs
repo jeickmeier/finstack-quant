@@ -16,7 +16,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsBasket, "Basket", Basket
+    JsBasket,
+    "Basket",
+    Basket
 );
 instrument_surface!(
     JsBasket,
@@ -75,13 +77,19 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsBasketBuilder, "BasketBuilder", BasketBuilder, JsBasket, |b| b.build()
+    JsBasketBuilder,
+    "BasketBuilder",
+    BasketBuilder,
+    JsBasket,
+    |b| b.build()
 );
 
 to_builder_method!(
     /// Seed an independent builder from the complete contract.
     /// @returns Builder carrying contractual terms, settlement state and market identifiers.
-    JsBasket, "Basket", JsBasketBuilder
+    JsBasket,
+    "Basket",
+    JsBasketBuilder
 );
 
 setters!(JsBasketBuilder, "BasketBuilder", {

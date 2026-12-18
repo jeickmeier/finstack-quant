@@ -12,7 +12,7 @@ macro_rules! define_step_params {
     ($($name:ident => $native:ident, $variant:ident, $py_name:literal;)*) => {
         $(
             #[doc = pydoc!("finstack_quant.calibration._step_params", $py_name)]
-            #[pyclass(name = $py_name, module = "finstack_quant.calibration", frozen, skip_from_py_object)]
+            #[pyclass(name = $py_name, module = "finstack_quant.calibration", frozen)]
             pub(super) struct $name {
                 inner: schema::$native,
             }

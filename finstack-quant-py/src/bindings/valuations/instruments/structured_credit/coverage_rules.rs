@@ -11,8 +11,7 @@ use finstack_quant_valuations::instruments::fixed_income::structured_credit::Cov
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "CoverageRules",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCoverageRules {

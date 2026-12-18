@@ -106,7 +106,7 @@ Same pattern in Python and JavaScript:
 
 ```python
 result = finstack_quant.calibration.calibrate(envelope_json)  # -> CalibrationResultEnvelope
-market = result.market                                        # -> MarketContext
+market = result.market  # -> MarketContext
 ```
 
 ```javascript

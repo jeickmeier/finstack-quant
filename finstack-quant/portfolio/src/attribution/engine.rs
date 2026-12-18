@@ -265,7 +265,7 @@ pub(super) fn attribute_composite_primitives(
                 )
             })?;
         let instrument: Arc<dyn finstack_quant_valuations::instruments::Instrument> =
-            Arc::from(definition.clone().into_boxed().map_err(Error::Core)?);
+            Arc::from(definition.into_boxed().map_err(Error::Core)?);
         let value_t0 = instrument.value(market_t0, as_of_t0).map_err(Error::Core)?;
         let value_t1 = instrument.value(market_t1, as_of_t1).map_err(Error::Core)?;
         let mut primitive = finstack_quant_attribution::attribute_pnl(

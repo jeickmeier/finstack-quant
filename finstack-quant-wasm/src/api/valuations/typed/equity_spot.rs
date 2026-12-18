@@ -15,7 +15,9 @@ instrument_class!(
     /// console.log(future.currency);
     /// future.free();
     /// ```
-    JsEquity, "Equity", Equity
+    JsEquity,
+    "Equity",
+    Equity
 );
 instrument_surface!(
     JsEquity,
@@ -77,13 +79,19 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsEquityBuilder, "EquityBuilder", EquityBuilder, JsEquity, |b| b.build()
+    JsEquityBuilder,
+    "EquityBuilder",
+    EquityBuilder,
+    JsEquity,
+    |b| b.build()
 );
 
 to_builder_method!(
     /// Seed an independent builder from the complete equity holding.
     /// @returns Builder carrying the share count, pricing inputs and market identifiers.
-    JsEquity, "Equity", JsEquityBuilder
+    JsEquity,
+    "Equity",
+    JsEquityBuilder
 );
 
 setters!(JsEquityBuilder, "EquityBuilder", {

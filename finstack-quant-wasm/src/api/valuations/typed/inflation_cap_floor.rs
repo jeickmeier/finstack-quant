@@ -19,7 +19,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsInflationCapFloor, "InflationCapFloor", InflationCapFloor
+    JsInflationCapFloor,
+    "InflationCapFloor",
+    InflationCapFloor
 );
 instrument_surface!(
     JsInflationCapFloor,
@@ -112,7 +114,11 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsInflationCapFloorBuilder, "InflationCapFloorBuilder", InflationCapFloorBuilder, JsInflationCapFloor, |b| b.build()
+    JsInflationCapFloorBuilder,
+    "InflationCapFloorBuilder",
+    InflationCapFloorBuilder,
+    JsInflationCapFloor,
+    |b| b.build()
 );
 
 setters!(JsInflationCapFloorBuilder, "InflationCapFloorBuilder", {

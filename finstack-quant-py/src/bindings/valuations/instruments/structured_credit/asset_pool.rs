@@ -29,8 +29,7 @@ where
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "AssetPool",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyAssetPool {

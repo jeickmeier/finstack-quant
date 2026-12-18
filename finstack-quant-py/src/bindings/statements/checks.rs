@@ -14,13 +14,7 @@ use finstack_quant_statements::checks::{
 use pyo3::prelude::*;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckConfig")]
-#[pyclass(
-    name = "CheckConfig",
-    module = "finstack_quant.statements",
-    eq,
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "CheckConfig", module = "finstack_quant.statements", eq, frozen)]
 #[derive(Clone, PartialEq)]
 pub struct PyCheckConfig {
     pub(super) inner: CheckConfig,
@@ -89,7 +83,6 @@ wire_methods!(
 #[pyclass(
     name = "FormulaCheckSpec",
     module = "finstack_quant.statements",
-    skip_from_py_object,
     frozen
 )]
 #[derive(Clone)]
@@ -135,12 +128,7 @@ py_getters!(PyFormulaCheckSpec("FormulaCheckSpec", module = "finstack_quant.stat
 serde_repr!(PyFormulaCheckSpec, "FormulaCheckSpec", field_order);
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckSuiteSpec")]
-#[pyclass(
-    name = "CheckSuiteSpec",
-    module = "finstack_quant.statements",
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "CheckSuiteSpec", module = "finstack_quant.statements", frozen)]
 #[derive(Clone)]
 pub struct PyCheckSuiteSpec {
     pub(crate) inner: finstack_quant_statements::checks::CheckSuiteSpec,
@@ -250,7 +238,6 @@ fn parse_builtin_check(py: Python<'_>, entry: &Bound<'_, PyAny>) -> PyResult<Bui
     name = "CheckFinding",
     module = "finstack_quant.statements",
     eq,
-    skip_from_py_object,
     frozen
 )]
 #[derive(Clone, PartialEq)]
@@ -291,13 +278,7 @@ py_py_getters!(PyCheckFinding("CheckFinding", module = "finstack_quant.statement
 serde_repr!(PyCheckFinding, "CheckFinding");
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckReport")]
-#[pyclass(
-    name = "CheckReport",
-    module = "finstack_quant.statements",
-    eq,
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "CheckReport", module = "finstack_quant.statements", eq, frozen)]
 #[derive(Clone, PartialEq)]
 pub struct PyCheckReport {
     pub(crate) inner: finstack_quant_statements::checks::CheckReport,

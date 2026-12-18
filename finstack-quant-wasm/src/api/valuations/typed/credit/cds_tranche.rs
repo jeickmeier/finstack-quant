@@ -34,7 +34,9 @@ instrument_surface!(
 to_builder_method!(
     /// Copy this CDS tranche into an independent editable builder.
     /// @returns Builder seeded with the attachment and detachment points, index conventions and pricing overrides.
-    JsCdsTranche, "CdsTranche", JsCdsTrancheBuilder
+    JsCdsTranche,
+    "CdsTranche",
+    JsCdsTrancheBuilder
 );
 
 getters!(JsCdsTranche, "CdsTranche", |i| {

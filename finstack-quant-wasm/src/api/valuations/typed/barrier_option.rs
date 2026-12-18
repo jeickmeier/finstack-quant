@@ -18,7 +18,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsBarrierOption, "BarrierOption", BarrierOption
+    JsBarrierOption,
+    "BarrierOption",
+    BarrierOption
 );
 instrument_surface!(
     JsBarrierOption,
@@ -107,13 +109,19 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsBarrierOptionBuilder, "BarrierOptionBuilder", BarrierOptionBuilder, JsBarrierOption, |b| b.build()
+    JsBarrierOptionBuilder,
+    "BarrierOptionBuilder",
+    BarrierOptionBuilder,
+    JsBarrierOption,
+    |b| b.build()
 );
 
 to_builder_method!(
     /// Seed an independent builder from the complete contract.
     /// @returns Builder carrying contractual terms, settlement state and market identifiers.
-    JsBarrierOption, "BarrierOption", JsBarrierOptionBuilder
+    JsBarrierOption,
+    "BarrierOption",
+    JsBarrierOptionBuilder
 );
 
 setters!(JsBarrierOptionBuilder, "BarrierOptionBuilder", {

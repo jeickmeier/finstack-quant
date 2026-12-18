@@ -686,12 +686,12 @@ impl LevenbergMarquardtSolver {
         }
 
         let mut c_max = 0.0_f64;
-        for col in 0..n {
+        for (col, slot) in ws.col_norms.iter_mut().enumerate().take(n) {
             let norm = scaled_column_norm(jacobian, m, n, col);
             if !norm.is_finite() {
                 return Err(invalid_lm("LM Jacobian column norm is non-finite"));
             }
-            ws.col_norms[col] = norm;
+            *slot = norm;
             c_max = c_max.max(norm);
         }
         ws.c_max = c_max;

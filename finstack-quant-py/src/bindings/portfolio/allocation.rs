@@ -21,8 +21,7 @@ use pyo3::types::{PyAny, PyDict};
 #[pyclass(
     name = "StrategyAllocationInput",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 struct PyStrategyAllocationInput {
     inner: StrategyAllocationInput,
@@ -76,8 +75,7 @@ impl PyStrategyAllocationInput {
 #[pyclass(
     name = "WeightAllocationSpec",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 struct PyWeightAllocationSpec {
     inner: WeightAllocationSpec,
@@ -196,8 +194,7 @@ impl PyWeightAllocationSpec {
 #[pyclass(
     name = "WeightAllocationResult",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyWeightAllocationResult {

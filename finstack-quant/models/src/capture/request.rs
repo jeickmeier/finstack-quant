@@ -56,7 +56,7 @@ pub(crate) fn over_budget() -> Error {
 /// legs and workers debit the same counter without synchronizing their data.
 pub(crate) fn charge_capacity(remaining: &AtomicUsize, bytes: usize) -> Result<()> {
     remaining
-        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
             n.checked_sub(bytes)
         })
         .map(|_| ())

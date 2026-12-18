@@ -18,8 +18,7 @@ use pyo3::prelude::*;
     name = "FactorCovarianceMatrix",
     module = "finstack_quant.models.factor",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, PartialEq)]
 pub struct PyFactorCovarianceMatrix {
@@ -136,8 +135,7 @@ wire_methods!(
 #[pyclass(
     name = "FactorModelConfig",
     module = "finstack_quant.models.factor",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyFactorModelConfig {

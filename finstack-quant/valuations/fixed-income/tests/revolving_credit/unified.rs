@@ -381,8 +381,20 @@ fn zero_util_vol_freezes_only_the_utilization_factor() {
 
     let (_, paths) = captured(&facility, &market, start);
     let path = &paths.paths[0];
-    let utilization: Vec<_> = path.states.chunks_exact(3).map(|s| s[0]).collect();
-    let spreads: Vec<_> = path.states.chunks_exact(3).map(|s| s[2]).collect();
+    let utilization: Vec<_> = path
+        .states
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|s| s[0])
+        .collect();
+    let spreads: Vec<_> = path
+        .states
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|s| s[2])
+        .collect();
 
     // Utilization frozen at its initial value across the whole path…
     let u0 = utilization[0];

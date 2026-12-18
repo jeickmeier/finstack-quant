@@ -689,7 +689,7 @@ pub(crate) fn generate(calendar_dir: &Path, out_path: &Path) -> io::Result<()> {
                     ),
                 ));
             }
-            calendar_sources.insert(cal.id.clone(), path.clone());
+            calendar_sources.insert(cal.id.clone(), path);
             calendars.insert(cal.id.to_owned(), cal);
         }
     }

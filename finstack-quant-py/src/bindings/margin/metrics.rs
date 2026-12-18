@@ -18,12 +18,7 @@ fn money(amount: f64, currency: &Bound<'_, PyAny>) -> PyResult<Money> {
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginUtilization")]
-#[pyclass(
-    name = "MarginUtilization",
-    module = "finstack_quant.margin",
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "MarginUtilization", module = "finstack_quant.margin", frozen)]
 #[derive(Clone)]
 pub struct PyMarginUtilization {
     inner: finstack_quant_margin::metrics::MarginUtilization,
@@ -88,12 +83,7 @@ tabular_methods!(
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "ExcessCollateral")]
-#[pyclass(
-    name = "ExcessCollateral",
-    module = "finstack_quant.margin",
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "ExcessCollateral", module = "finstack_quant.margin", frozen)]
 #[derive(Clone)]
 pub struct PyExcessCollateral {
     inner: finstack_quant_margin::metrics::ExcessCollateral,
@@ -160,12 +150,7 @@ tabular_methods!(
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginFundingCost")]
-#[pyclass(
-    name = "MarginFundingCost",
-    module = "finstack_quant.margin",
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "MarginFundingCost", module = "finstack_quant.margin", frozen)]
 #[derive(Clone)]
 pub struct PyMarginFundingCost {
     inner: finstack_quant_margin::metrics::MarginFundingCost,
@@ -238,12 +223,7 @@ tabular_methods!(
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "Haircut01")]
-#[pyclass(
-    name = "Haircut01",
-    module = "finstack_quant.margin",
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "Haircut01", module = "finstack_quant.margin", frozen)]
 #[derive(Clone)]
 pub struct PyHaircut01 {
     inner: finstack_quant_margin::metrics::Haircut01,

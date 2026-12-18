@@ -104,8 +104,7 @@ fn extract_position_pnls(
 #[pyclass(
     name = "RiskMeasure",
     module = "finstack_quant.models.factor.risk",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Copy)]
 pub(in crate::bindings::models::factor) struct PyRiskMeasure {

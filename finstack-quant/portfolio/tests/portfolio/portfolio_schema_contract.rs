@@ -45,9 +45,13 @@ fn schema_for(type_name: &str) -> Value {
 
 fn assert_wire_matches_schema<T: Serialize + DeserializeOwned>(type_name: &str, value: &T) {
     let wire = serde_json::to_value(value).expect("serialize");
+    let registry = jsonschema::Registry::new()
+        .extend(external_schema_resources())
+        .and_then(jsonschema::RegistryBuilder::prepare)
+        .expect("external schemas should register");
     let validator = jsonschema::options()
         .should_validate_formats(true)
-        .with_resources(external_schema_resources().into_iter())
+        .with_registry(&registry)
         .build(&schema_for(type_name))
         .expect("schema compiles");
     let errors: Vec<String> = validator
@@ -153,9 +157,13 @@ fn portfolio_spec_is_a_root_artifact_and_describes_what_the_loader_reads() {
 
     // The schema and the loader refuse the same mistakes: an unknown key and a
     // missing required key.
+    let registry = jsonschema::Registry::new()
+        .extend(external_schema_resources())
+        .and_then(jsonschema::RegistryBuilder::prepare)
+        .expect("external schemas should register");
     let validator = jsonschema::options()
         .should_validate_formats(true)
-        .with_resources(external_schema_resources().into_iter())
+        .with_registry(&registry)
         .build(&schema_for("PortfolioSpec"))
         .expect("schema compiles");
     let mut unknown_key = portfolio_spec_document();

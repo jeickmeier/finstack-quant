@@ -17,7 +17,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsTarn, "Tarn", Tarn
+    JsTarn,
+    "Tarn",
+    Tarn
 );
 instrument_surface!(JsTarn, "Tarn", JsTarnBuilder, "generated.valuations.Tarn");
 factories!(JsTarn, "Tarn", Tarn, {
@@ -80,13 +82,19 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsTarnBuilder, "TarnBuilder", TarnBuilder, JsTarn, |b| b.build()
+    JsTarnBuilder,
+    "TarnBuilder",
+    TarnBuilder,
+    JsTarn,
+    |b| b.build()
 );
 
 to_builder_method!(
     /// Seed an independent builder from the complete contract.
     /// @returns Builder carrying contractual terms, settlement state and market identifiers.
-    JsTarn, "Tarn", JsTarnBuilder
+    JsTarn,
+    "Tarn",
+    JsTarnBuilder
 );
 
 setters!(JsTarnBuilder, "TarnBuilder", {

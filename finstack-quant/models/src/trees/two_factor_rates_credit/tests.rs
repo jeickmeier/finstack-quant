@@ -1621,7 +1621,7 @@ fn captured_joint_topology_and_rollback_share_the_calibrated_states() -> Result<
         assert!((node.discount_factor.unwrap() - spread_df).abs() < 1e-12);
     }
     for trace in [&topology, &rollback] {
-        for edges in trace.edges.chunks_exact(4) {
+        for edges in trace.edges.as_chunks::<4>().0 {
             let [_, _, _, _, _, dd, du, ud, uu] = nodes[edges[0].parent];
             for (edge, expected) in edges.iter().zip([dd, du, ud, uu]) {
                 assert!((edge.probability - expected).abs() < 1e-12);

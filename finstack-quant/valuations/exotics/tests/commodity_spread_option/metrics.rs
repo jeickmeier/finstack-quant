@@ -145,12 +145,12 @@ fn commodity_spread_vega_bumps_each_market_surface_once() -> finstack_quant_core
             let pv = option.value(&market, as_of)?;
             let mut context = MetricContext::new(
                 Arc::new(option.clone()),
-                Arc::new(market.clone()),
+                Arc::new(market),
                 as_of,
                 pv,
                 MetricContext::default_config(),
             );
-            context.set_metric_pricing_overrides(Some(option.metric_pricing_overrides.clone()));
+            context.set_metric_pricing_overrides(Some(option.metric_pricing_overrides));
             let actual = finstack_quant_valuations_exotics::EXOTICS
                 .metrics()
                 .compute(&[MetricId::Vega], &mut context)?[&MetricId::Vega];

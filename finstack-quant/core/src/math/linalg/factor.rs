@@ -490,8 +490,7 @@ fn sum_4way(values: &[f64]) -> f64 {
     let mut s1 = 0.0_f64;
     let mut s2 = 0.0_f64;
     let mut s3 = 0.0_f64;
-    let chunks = values.chunks_exact(4);
-    let rem = chunks.remainder();
+    let (chunks, rem) = values.as_chunks::<4>();
     for c in chunks {
         s0 += c[0];
         s1 += c[1];
@@ -513,15 +512,15 @@ fn dot_4way(xs: &[f64], ys: &[f64]) -> f64 {
     let mut s1 = 0.0_f64;
     let mut s2 = 0.0_f64;
     let mut s3 = 0.0_f64;
-    let mut xc = xs.chunks_exact(4);
-    let mut yc = ys.chunks_exact(4);
-    for (x, y) in (&mut xc).zip(&mut yc) {
+    let (xc, x_rem) = xs.as_chunks::<4>();
+    let (yc, y_rem) = ys.as_chunks::<4>();
+    for (x, y) in xc.iter().zip(yc) {
         s0 += x[0] * y[0];
         s1 += x[1] * y[1];
         s2 += x[2] * y[2];
         s3 += x[3] * y[3];
     }
-    for (&x, &y) in xc.remainder().iter().zip(yc.remainder()) {
+    for (&x, &y) in x_rem.iter().zip(y_rem) {
         s0 += x * y;
     }
     (s0 + s1) + (s2 + s3)
@@ -640,8 +639,8 @@ fn unit_centered_into(values: &[f64], out: &mut [f64]) -> crate::Result<()> {
     let mut ss1 = 0.0_f64;
     let mut ss2 = 0.0_f64;
     let mut ss3 = 0.0_f64;
-    let mut chunks = out.chunks_exact_mut(4);
-    for c in &mut chunks {
+    let (chunks, rem) = out.as_chunks_mut::<4>();
+    for c in chunks {
         let d0 = c[0] - mean;
         let d1 = c[1] - mean;
         let d2 = c[2] - mean;
@@ -655,7 +654,7 @@ fn unit_centered_into(values: &[f64], out: &mut [f64]) -> crate::Result<()> {
         ss2 += d2 * d2;
         ss3 += d3 * d3;
     }
-    for c in chunks.into_remainder() {
+    for c in rem {
         let d = *c - mean;
         *c = d;
         ss0 += d * d;

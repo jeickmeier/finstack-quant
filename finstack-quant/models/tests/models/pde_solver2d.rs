@@ -478,7 +478,7 @@ fn time_homogeneous_cache_refreshes_time_varying_boundaries_2d() {
     ];
     for solution in [&cached, &uncached] {
         assert_eq!(solution.values.len(), 165);
-        for (line, reference) in solution.values.chunks_exact(11).zip(expected) {
+        for (line, reference) in solution.values.as_chunks::<11>().0.iter().zip(expected) {
             for &value in line {
                 assert!((value - reference).abs() < 2e-4, "{value} vs {reference}");
             }

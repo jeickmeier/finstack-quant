@@ -1277,7 +1277,13 @@ mod tests {
                 let mut unit = [0.0; 5];
                 unit[i] = 1.0;
                 let fit = LeastSquares::fit(&x, 2, &unit, case.intercept, w).unwrap();
-                let column: Vec<_> = case.sensitivity.chunks_exact(5).map(|row| row[i]).collect();
+                let column: Vec<_> = case
+                    .sensitivity
+                    .as_chunks::<5>()
+                    .0
+                    .iter()
+                    .map(|row| row[i])
+                    .collect();
                 close(fit.coefficients(), &column);
                 close(&[fit.residuals()[i]], &[case.residual[i]]);
             }
@@ -1470,7 +1476,7 @@ mod tests {
             // Column-L2 normalized design (Analytics style).
             let mut l2 = DMatrix::zeros(8, 2);
             for c in 0..2 {
-                let col: Vec<f64> = x_mat.chunks_exact(2).map(|r| r[c]).collect();
+                let col: Vec<f64> = x_mat.as_chunks::<2>().0.iter().map(|r| r[c]).collect();
                 let nrm = col.iter().map(|v| v * v).sum::<f64>().sqrt();
                 for (r, &v) in col.iter().enumerate() {
                     l2[(r, c)] = v / nrm;

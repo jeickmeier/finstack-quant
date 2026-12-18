@@ -12,8 +12,7 @@ use pyo3::prelude::*;
 #[pyclass(
     name = "ListedFutureTerms",
     module = "finstack_quant.valuations.instruments",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyListedFutureTerms {
@@ -115,8 +114,7 @@ crate::bindings::macros::py_py_getters!(PyListedFutureTerms("ListedFutureTerms",
 #[pyclass(
     name = "FutureOptionTerms",
     module = "finstack_quant.valuations.instruments",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 pub(crate) struct PyFutureOptionTerms {
     pub(crate) inner: finstack_quant_valuations::instruments::FutureOptionTerms,

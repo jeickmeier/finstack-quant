@@ -29,8 +29,7 @@ use super::scalars::{
 #[pyclass(
     name = "Discounting",
     module = "finstack_quant.core.market_data",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 pub struct PyDiscounting {
     inner: Arc<dyn Discounting>,
@@ -58,11 +57,7 @@ impl PyDiscounting {
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext")]
-#[pyclass(
-    name = "MarketContext",
-    module = "finstack_quant.core.market_data",
-    skip_from_py_object
-)]
+#[pyclass(name = "MarketContext", module = "finstack_quant.core.market_data")]
 #[derive(Clone)]
 pub struct PyMarketContext {
     /// Underlying Rust context.
@@ -467,8 +462,7 @@ wire_methods!(
     name = "ConvertedMoney",
     module = "finstack_quant.core.market_data",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PyConvertedMoney {

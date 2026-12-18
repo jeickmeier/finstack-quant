@@ -44,7 +44,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsCmsSwap, "CmsSwap", CmsSwap
+    JsCmsSwap,
+    "CmsSwap",
+    CmsSwap
 );
 instrument_surface!(
     JsCmsSwap,
@@ -149,7 +151,11 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsCmsSwapBuilder, "CmsSwapBuilder", CmsSwapBuilder, JsCmsSwap, |b| b.build()
+    JsCmsSwapBuilder,
+    "CmsSwapBuilder",
+    CmsSwapBuilder,
+    JsCmsSwap,
+    |b| b.build()
 );
 
 setters!(JsCmsSwapBuilder, "CmsSwapBuilder", {

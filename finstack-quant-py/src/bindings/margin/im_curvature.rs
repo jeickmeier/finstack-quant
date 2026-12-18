@@ -9,8 +9,7 @@ use pyo3::prelude::*;
 #[pyclass(
     name = "SimmCurvatureSensitivity",
     module = "finstack_quant.margin",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PySimmCurvatureSensitivity {

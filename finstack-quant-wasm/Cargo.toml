@@ -47,11 +47,10 @@ console_error_panic_hook = "0.1"
 time = { workspace = true }
 
 # `jsonschema` hashes with `ahash`, which seeds itself through `getrandom`. On
-# wasm32-unknown-unknown that needs the `wasm_js` backend (Web Crypto), selected
-# by this feature together with the `--cfg getrandom_backend="wasm_js"` that
-# `.cargo/config.toml` (and the CI WASM job) already pass.
+# wasm32-unknown-unknown that needs the `wasm_js` backend (Web Crypto), which
+# this feature selects.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-getrandom = { version = "0.3", features = ["wasm_js"] }
+getrandom = { version = "0.4", features = ["wasm_js"] }
 # Feature pin, not used by the lib. `wasm-bindgen-test` (dev-dependency) enables
 # `num-traits/libm`, and resolver v2 unifies dev-dependency features only when
 # the tests are built. Without this pin the `wasm-pack build --dev`
@@ -81,7 +80,7 @@ default = []
 
 [package.metadata.wasm-pack.profile.release]
 # Keep this feature allowlist in sync with the wasm features emitted by the
-# pinned Rust 1.97.1 toolchain, which emits SIMD in the optimized module.
+# pinned Rust 1.100.1 toolchain, which emits SIMD in the optimized module.
 wasm-opt = ["-O", "--enable-bulk-memory", "--enable-nontrapping-float-to-int", "--enable-sign-ext", "--enable-mutable-globals", "--enable-simd"]
 
 # Dev builds (`mise run wasm-build`, `wasm-test`) skip wasm-opt and emit the same

@@ -8,8 +8,7 @@ use std::collections::BTreeMap;
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "SimulationRun",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PySimulationRun {

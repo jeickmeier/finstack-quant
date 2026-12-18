@@ -19,8 +19,7 @@ use crate::bindings::extract::{decimal_bps_from_any, normalize_decimal_fields, t
     module = "finstack_quant.cashflows.builder",
     frozen,
     eq,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct PyFeeAccrualBasis {
@@ -41,12 +40,7 @@ label_enum!(
 );
 
 #[doc = pydoc!("finstack_quant.cashflows.builder._specs.fees", "FeeBase")]
-#[pyclass(
-    name = "FeeBase",
-    module = "finstack_quant.cashflows.builder",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "FeeBase", module = "finstack_quant.cashflows.builder", frozen)]
 #[derive(Clone, Debug)]
 pub struct PyFeeBase {
     /// Inner fee base.
@@ -91,12 +85,7 @@ py_getters!(PyFeeBase("FeeBase", module = "finstack_quant.cashflows.builder._spe
 });
 
 #[doc = pydoc!("finstack_quant.cashflows.builder._specs.fees", "FeeSpec")]
-#[pyclass(
-    name = "FeeSpec",
-    module = "finstack_quant.cashflows.builder",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "FeeSpec", module = "finstack_quant.cashflows.builder", frozen)]
 #[derive(Clone, Debug)]
 pub struct PyFeeSpec {
     /// Inner fee specification.

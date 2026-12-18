@@ -31,8 +31,7 @@ use finstack_quant_valuations::instruments::credit_derivatives::cds_index::CdsIn
     module = "finstack_quant.valuations.instruments",
     name = "CdsIndexParams",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, PartialEq)]
 pub struct PyCdsIndexParams {
@@ -146,8 +145,7 @@ crate::bindings::macros::py_getters!(PyCdsIndexParams("CdsIndexParams", module =
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "CdsIndexConstituent",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCdsIndexConstituent {

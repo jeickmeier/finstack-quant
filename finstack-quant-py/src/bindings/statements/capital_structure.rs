@@ -38,7 +38,6 @@ fn period_money_map_to_py<'py>(
     name = "EcfSweepSpec",
     module = "finstack_quant.statements",
     eq,
-    skip_from_py_object,
     frozen
 )]
 #[derive(Clone, PartialEq)]
@@ -100,7 +99,6 @@ serde_repr!(PyEcfSweepSpec, "EcfSweepSpec");
     name = "PikToggleSpec",
     module = "finstack_quant.statements",
     eq,
-    skip_from_py_object,
     frozen
 )]
 #[derive(Clone, PartialEq)]
@@ -157,7 +155,6 @@ serde_repr!(PyPikToggleSpec, "PikToggleSpec");
     name = "PaymentClassSpec",
     module = "finstack_quant.statements",
     eq,
-    skip_from_py_object,
     frozen
 )]
 #[derive(Clone, PartialEq)]
@@ -201,7 +198,6 @@ serde_repr!(PyPaymentClassSpec, "PaymentClassSpec");
     name = "WaterfallSpec",
     module = "finstack_quant.statements",
     eq,
-    skip_from_py_object,
     frozen
 )]
 #[derive(Clone, PartialEq)]
@@ -309,7 +305,6 @@ serde_repr!(PyWaterfallSpec, "WaterfallSpec");
 #[pyclass(
     name = "CapitalStructureCashflows",
     module = "finstack_quant.statements",
-    skip_from_py_object,
     frozen
 )]
 #[derive(Clone)]

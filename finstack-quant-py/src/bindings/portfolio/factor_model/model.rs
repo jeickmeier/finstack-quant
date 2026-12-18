@@ -78,12 +78,7 @@ fn to_stresses(stresses: &Bound<'_, PyAny>) -> PyResult<Vec<(FactorId, f64)>> {
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.model", "FactorModel")]
-#[pyclass(
-    name = "FactorModel",
-    module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "FactorModel", module = "finstack_quant.portfolio", frozen)]
 pub(crate) struct PyFactorModel {
     pub(crate) inner: FactorModel,
 }

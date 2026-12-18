@@ -192,7 +192,7 @@ def lookback_returns(result: LookbackReturns, *, ax: Axes | None = None) -> Axes
     >>> [tick.get_text() for tick in ax.get_xticklabels()]
     ['MTD', 'QTD', 'YTD', 'FYTD']
     """
-    values = list(zip(result.mtd, result.qtd, result.ytd, result.fytd, strict=True))
+    values = list(zip(result.mtd.tolist(), result.qtd.tolist(), result.ytd.tolist(), result.fytd.tolist(), strict=True))
     limit = max((abs(float(v)) for row in values for v in row if isfinite(v)), default=None)
     if limit is None:
         raise ValueError("No finite lookback returns at this date")

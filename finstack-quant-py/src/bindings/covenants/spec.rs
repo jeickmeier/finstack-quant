@@ -19,13 +19,7 @@ use finstack_quant_covenants::{
 use pyo3::prelude::*;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantType")]
-#[pyclass(
-    name = "CovenantType",
-    module = "finstack_quant.covenants",
-    frozen,
-    eq,
-    skip_from_py_object
-)]
+#[pyclass(name = "CovenantType", module = "finstack_quant.covenants", frozen, eq)]
 #[derive(Clone, PartialEq)]
 pub(crate) struct PyCovenantType {
     pub(crate) inner: CovenantType,
@@ -128,8 +122,7 @@ impl PyCovenantType {
     name = "CovenantConsequence",
     module = "finstack_quant.covenants",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, PartialEq)]
 pub(crate) struct PyCovenantConsequence {
@@ -223,8 +216,7 @@ impl PyCovenantConsequence {
     name = "SpringingCondition",
     module = "finstack_quant.covenants",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, PartialEq)]
 pub(crate) struct PySpringingCondition {
@@ -264,13 +256,7 @@ impl PySpringingCondition {
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "Covenant")]
-#[pyclass(
-    name = "Covenant",
-    module = "finstack_quant.covenants",
-    frozen,
-    eq,
-    skip_from_py_object
-)]
+#[pyclass(name = "Covenant", module = "finstack_quant.covenants", frozen, eq)]
 #[derive(Clone, PartialEq)]
 pub(crate) struct PyCovenant {
     pub(crate) inner: Covenant,
@@ -372,8 +358,7 @@ impl PyCovenant {
     name = "ThresholdSchedule",
     module = "finstack_quant.covenants",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, PartialEq)]
 pub(crate) struct PyThresholdSchedule {
@@ -426,8 +411,7 @@ serde_repr!(PyThresholdSchedule, "ThresholdSchedule");
     name = "CovenantWaiver",
     module = "finstack_quant.covenants",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, PartialEq)]
 pub(crate) struct PyCovenantWaiver {
@@ -485,13 +469,7 @@ impl PyCovenantWaiver {
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantSpec")]
-#[pyclass(
-    name = "CovenantSpec",
-    module = "finstack_quant.covenants",
-    frozen,
-    eq,
-    skip_from_py_object
-)]
+#[pyclass(name = "CovenantSpec", module = "finstack_quant.covenants", frozen, eq)]
 #[derive(Clone, PartialEq)]
 pub(crate) struct PyCovenantSpec {
     pub(crate) inner: CovenantSpec,

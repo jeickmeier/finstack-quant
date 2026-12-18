@@ -100,12 +100,7 @@ chaining matches Rust:
 from datetime import date
 from finstack_quant.core.dates import ScheduleBuilder, StubKind
 
-schedule = (
-    ScheduleBuilder(date(2025, 1, 15), date(2030, 1, 15))
-    .frequency("3M")
-    .stub_rule(StubKind.SHORT_FRONT)
-    .build()
-)
+schedule = ScheduleBuilder(date(2025, 1, 15), date(2030, 1, 15)).frequency("3M").stub_rule(StubKind.SHORT_FRONT).build()
 ```
 
 Document that setters return the same builder, not a copy, unless the

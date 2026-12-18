@@ -18,8 +18,7 @@ use pyo3::prelude::*;
 #[pyclass(
     module = "finstack_quant.statements_analytics",
     name = "RecoveryWaterfallReport",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyRecoveryWaterfallReport {

@@ -18,8 +18,7 @@ use crate::errors::{core_to_py, portfolio_to_py};
 #[pyclass(
     name = "GridAttributionResult",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyGridAttributionResult {
@@ -78,8 +77,7 @@ tabular_methods!(
 #[pyclass(
     name = "GridCarinoLinkedResult",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyGridCarinoLinkedResult {

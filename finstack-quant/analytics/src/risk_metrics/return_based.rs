@@ -149,8 +149,8 @@ fn fast_history_mean_dx_sd(returns: &[f64]) -> Result<Option<(f64, f64, f64, f64
     let mut abs_dx = 0.0_f64;
 
     let mid = &returns[1..len - 1];
-    let mut chunks = mid.chunks_exact(8);
-    for c in &mut chunks {
+    let (chunks, chunks_rem) = mid.as_chunks::<8>();
+    for c in chunks {
         let r0 = c[0];
         let r1 = c[1];
         let r2 = c[2];
@@ -182,7 +182,7 @@ fn fast_history_mean_dx_sd(returns: &[f64]) -> Result<Option<(f64, f64, f64, f64
         abs_dx += ((d0.abs() + d1.abs()) + (d2.abs() + d3.abs()))
             + ((d4.abs() + d5.abs()) + (d6.abs() + d7.abs()));
     }
-    for &r in chunks.remainder() {
+    for &r in chunks_rem {
         ok &= (r > -1.0) & (r < 1e100);
         let d = r - origin;
         if acc_dx.add(d).is_err() {
@@ -222,8 +222,8 @@ fn fast_history_mean_dx_sd(returns: &[f64]) -> Result<Option<(f64, f64, f64, f64
     let mut sr1 = 0.0_f64;
     let mut sr2 = 0.0_f64;
     let mut sr3 = 0.0_f64;
-    let mut chunks2 = returns.chunks_exact(8);
-    for c in &mut chunks2 {
+    let (chunks2, chunks2_rem) = returns.as_chunks::<8>();
+    for c in chunks2 {
         let d0 = (c[0] - origin) - mean_dx;
         let d1 = (c[1] - origin) - mean_dx;
         let d2 = (c[2] - origin) - mean_dx;
@@ -245,7 +245,7 @@ fn fast_history_mean_dx_sd(returns: &[f64]) -> Result<Option<(f64, f64, f64, f64
         sr2 += d2 + d6;
         sr3 += d3 + d7;
     }
-    for &r in chunks2.remainder() {
+    for &r in chunks2_rem {
         let d = (r - origin) - mean_dx;
         sq0 = d.mul_add(d, sq0);
         sr0 += d;

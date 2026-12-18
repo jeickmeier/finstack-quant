@@ -18,7 +18,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsCommoditySpotOption, "CommoditySpotOption", CommoditySpotOption
+    JsCommoditySpotOption,
+    "CommoditySpotOption",
+    CommoditySpotOption
 );
 instrument_surface!(
     JsCommoditySpotOption,
@@ -101,13 +103,19 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsCommoditySpotOptionBuilder, "CommoditySpotOptionBuilder", CommoditySpotOptionBuilder, JsCommoditySpotOption, |b| b.build()
+    JsCommoditySpotOptionBuilder,
+    "CommoditySpotOptionBuilder",
+    CommoditySpotOptionBuilder,
+    JsCommoditySpotOption,
+    |b| b.build()
 );
 
 to_builder_method!(
     /// Seed an independent builder from the complete contract.
     /// @returns Builder carrying contractual terms, settlement state and market identifiers.
-    JsCommoditySpotOption, "CommoditySpotOption", JsCommoditySpotOptionBuilder
+    JsCommoditySpotOption,
+    "CommoditySpotOption",
+    JsCommoditySpotOptionBuilder
 );
 
 setters!(JsCommoditySpotOptionBuilder, "CommoditySpotOptionBuilder", {

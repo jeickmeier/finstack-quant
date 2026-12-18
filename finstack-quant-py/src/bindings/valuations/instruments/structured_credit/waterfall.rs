@@ -11,8 +11,7 @@ use super::PyCoverageRules;
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "Waterfall",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyWaterfall {

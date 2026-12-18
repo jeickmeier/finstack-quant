@@ -17,7 +17,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsLeveredRealEstateEquity, "LeveredRealEstateEquity", LeveredRealEstateEquity
+    JsLeveredRealEstateEquity,
+    "LeveredRealEstateEquity",
+    LeveredRealEstateEquity
 );
 instrument_surface!(
     JsLeveredRealEstateEquity,
@@ -64,13 +66,19 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsLeveredRealEstateEquityBuilder, "LeveredRealEstateEquityBuilder", LeveredRealEstateEquityBuilder, JsLeveredRealEstateEquity, |b| b.build()
+    JsLeveredRealEstateEquityBuilder,
+    "LeveredRealEstateEquityBuilder",
+    LeveredRealEstateEquityBuilder,
+    JsLeveredRealEstateEquity,
+    |b| b.build()
 );
 
 to_builder_method!(
     /// Seed an independent builder from the complete contract.
     /// @returns Builder carrying contractual terms, settlement state and market identifiers.
-    JsLeveredRealEstateEquity, "LeveredRealEstateEquity", JsLeveredRealEstateEquityBuilder
+    JsLeveredRealEstateEquity,
+    "LeveredRealEstateEquity",
+    JsLeveredRealEstateEquityBuilder
 );
 
 setters!(JsLeveredRealEstateEquityBuilder, "LeveredRealEstateEquityBuilder", {

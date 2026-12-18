@@ -37,8 +37,7 @@ fn max_abs_or_nonfinite(slice: &[f64]) -> f64 {
     let mut m1 = 0_u64;
     let mut m2 = 0_u64;
     let mut m3 = 0_u64;
-    let chunks = slice.chunks_exact(4);
-    let rem = chunks.remainder();
+    let (chunks, rem) = slice.as_chunks::<4>();
     for c in chunks {
         m0 = m0.max(c[0].to_bits() & ABS_MASK);
         m1 = m1.max(c[1].to_bits() & ABS_MASK);

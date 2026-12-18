@@ -14,8 +14,7 @@ use serde_json::Value;
 #[pyclass(
     name = "PanelTransformSpec",
     module = "finstack_quant.features",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Debug)]
 pub struct PyPanelTransformSpec {
@@ -86,8 +85,7 @@ wire_methods!(
 #[pyclass(
     name = "PanelTransformResult",
     module = "finstack_quant.features",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Debug)]
 pub struct PyPanelTransformResult {

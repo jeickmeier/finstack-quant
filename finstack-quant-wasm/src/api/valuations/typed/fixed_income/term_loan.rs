@@ -18,7 +18,9 @@ instrument_class!(
     /// const result = valuations.instruments.priceInstrument(loan.toJson(), market.toJson(), "2024-06-30", "default");
     /// console.log(result.value.amount, result.value.currency);
     /// ```
-    JsTermLoan, "TermLoan", finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan
+    JsTermLoan,
+    "TermLoan",
+    finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan
 );
 
 factories!(JsTermLoan, "TermLoan", finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan, {

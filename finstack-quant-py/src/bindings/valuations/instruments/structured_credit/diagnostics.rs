@@ -15,8 +15,7 @@ use finstack_quant_valuations::instruments::fixed_income::structured_credit::Sim
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "SimulationDiagnostics",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PySimulationDiagnostics {

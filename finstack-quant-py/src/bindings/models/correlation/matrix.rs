@@ -202,8 +202,7 @@ wire_methods!(
 #[pyclass(
     name = "PortfolioLossResult",
     module = "finstack_quant.models.correlation",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Debug)]
 pub struct PyPortfolioLossResult {
@@ -276,8 +275,7 @@ wire_methods!(
 #[pyclass(
     name = "TrancheLossStatistics",
     module = "finstack_quant.models.correlation",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Debug)]
 pub struct PyTrancheLossStatistics {

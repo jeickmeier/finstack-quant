@@ -49,8 +49,7 @@ fn extract_vol_grid(
 #[pyclass(
     name = "VolSurface",
     module = "finstack_quant.core.market_data",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyVolSurface {

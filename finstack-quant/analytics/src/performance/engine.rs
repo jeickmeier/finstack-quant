@@ -357,8 +357,8 @@ pub(super) fn return_column_to_span(
     if expected_len > 0 && !col[0].is_nan() && !col[expected_len - 1].is_nan() {
         let prefix = &col[..expected_len - 1];
         let mut bad = false;
-        let mut chunks = prefix.chunks_exact(8);
-        for c in &mut chunks {
+        let (chunks, chunks_rem) = prefix.as_chunks::<8>();
+        for c in chunks {
             let ok = (c[0].is_finite() & (c[0] > -1.0))
                 & (c[1].is_finite() & (c[1] > -1.0))
                 & (c[2].is_finite() & (c[2] > -1.0))
@@ -373,7 +373,7 @@ pub(super) fn return_column_to_span(
             }
         }
         if !bad {
-            for &v in chunks.remainder() {
+            for &v in chunks_rem {
                 if !v.is_finite() || v <= -1.0 {
                     bad = true;
                     break;

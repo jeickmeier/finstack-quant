@@ -8,13 +8,7 @@ use finstack_quant_curve_fit::ModelSpec;
 use pyo3::prelude::*;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.curve_fit._spec", "ModelSpec")]
-#[pyclass(
-    name = "ModelSpec",
-    module = "finstack_quant.curve_fit",
-    frozen,
-    eq,
-    skip_from_py_object
-)]
+#[pyclass(name = "ModelSpec", module = "finstack_quant.curve_fit", frozen, eq)]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PyModelSpec {
     /// Inner validated spec.

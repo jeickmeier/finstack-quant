@@ -206,7 +206,7 @@ mod tests {
         let mut rng = PhiloxRng::new(0xDEC1_0001);
         let mut us = vec![0.0; 20_000];
         rng.fill_u01(&mut us);
-        for pair in us.chunks_exact(2) {
+        for pair in us.as_chunks::<2>().0 {
             let exp10 = -29.0 + pair[0] * 58.0;
             let sign = if pair[1] < 0.5 { -1.0 } else { 1.0 };
             let x = sign * (1.0 + pair[1]) * 10.0_f64.powf(exp10);

@@ -568,7 +568,9 @@ mod tests {
         );
         // The slope column in units a million times smaller.
         let rescaled: Vec<f64> = design
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .flat_map(|row| [row[0], row[1] * 1e6])
             .collect();
         let other = solved(

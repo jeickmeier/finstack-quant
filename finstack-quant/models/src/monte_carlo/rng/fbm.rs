@@ -42,11 +42,9 @@ pub(crate) fn dot_product(a: &[f64], b: &[f64]) -> f64 {
     debug_assert_eq!(a.len(), b.len());
     let mut acc0 = [0.0_f64; 4];
     let mut acc1 = [0.0_f64; 4];
-    let a_chunks = a.chunks_exact(8);
-    let b_chunks = b.chunks_exact(8);
-    let a_rem = a_chunks.remainder();
-    let b_rem = b_chunks.remainder();
-    for (ac, bc) in a_chunks.zip(b_chunks) {
+    let (a_chunks, a_rem) = a.as_chunks::<8>();
+    let (b_chunks, b_rem) = b.as_chunks::<8>();
+    for (ac, bc) in a_chunks.iter().zip(b_chunks) {
         for lane in 0..4 {
             acc0[lane] += ac[lane] * bc[lane];
             acc1[lane] += ac[lane + 4] * bc[lane + 4];

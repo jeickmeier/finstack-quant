@@ -18,8 +18,7 @@ use pyo3::types::{PyIterator, PyList, PyModule};
     module = "finstack_quant.core.dates",
     frozen,
     eq,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PyStubKind {
@@ -71,8 +70,7 @@ pub(crate) fn extract_stub_kind_or(
     module = "finstack_quant.core.dates",
     frozen,
     eq,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PyGridMode {
@@ -99,13 +97,7 @@ fn extract_schedule_spec(obj: &Bound<'_, PyAny>) -> PyResult<ScheduleSpec> {
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._schedule", "Schedule")]
-#[pyclass(
-    name = "Schedule",
-    module = "finstack_quant.core.dates",
-    frozen,
-    eq,
-    skip_from_py_object
-)]
+#[pyclass(name = "Schedule", module = "finstack_quant.core.dates", frozen, eq)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PySchedule {
     /// Inner Rust schedule.
@@ -206,11 +198,7 @@ fn calendar_code(obj: &Bound<'_, PyAny>) -> PyResult<String> {
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._schedule", "ScheduleBuilder")]
-#[pyclass(
-    name = "ScheduleBuilder",
-    module = "finstack_quant.core.dates",
-    skip_from_py_object
-)]
+#[pyclass(name = "ScheduleBuilder", module = "finstack_quant.core.dates")]
 pub struct PyScheduleBuilder {
     /// Canonical Rust builder accumulating the choices.
     inner: ScheduleBuilder,

@@ -17,7 +17,6 @@ use pyo3::prelude::*;
 #[pyclass(
     name = "DependencyTracer",
     module = "finstack_quant.statements_analytics",
-    skip_from_py_object,
     frozen
 )]
 pub(super) struct PyDependencyTracer {

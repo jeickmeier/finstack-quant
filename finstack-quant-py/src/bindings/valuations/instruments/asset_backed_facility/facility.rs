@@ -148,8 +148,7 @@ py_getters!(PyAssetBackedFacility("AssetBackedFacility", module = "finstack_quan
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "FacilityProjection",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyFacilityProjection {

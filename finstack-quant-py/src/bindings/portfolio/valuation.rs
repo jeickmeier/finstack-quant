@@ -19,12 +19,7 @@ use pyo3::types::PyDict;
 use pyo3::types::PyModule;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PositionValue")]
-#[pyclass(
-    name = "PositionValue",
-    module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "PositionValue", module = "finstack_quant.portfolio", frozen)]
 #[derive(Clone)]
 pub struct PyPositionValue {
     pub(crate) inner: finstack_quant_portfolio::valuation::PositionValue,
@@ -75,8 +70,7 @@ serde_getters!(
 #[pyclass(
     name = "PortfolioValuation",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyPortfolioValuation {
