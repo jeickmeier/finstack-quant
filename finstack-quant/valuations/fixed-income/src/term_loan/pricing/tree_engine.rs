@@ -279,7 +279,12 @@ impl TermLoanValuator {
         let time_steps: Vec<f64> = (0..=tree_steps).map(|i| i as f64 * dt).collect();
         let num_steps = tree_steps + 1;
 
-        let disc = market.get_discount(&loan.discount_curve_id)?;
+        let raw_disc = market.get_discount(&loan.discount_curve_id)?;
+        let disc = if raw_disc.base_date() < origin {
+            std::borrow::Cow::Owned(raw_disc.condition(origin)?)
+        } else {
+            std::borrow::Cow::Borrowed(raw_disc.as_ref())
+        };
         let dc_curve = disc.day_count();
         let step_dates = dates_on_time_grid(origin, loan.maturity, dc_curve, &time_steps)?;
 
@@ -886,12 +891,17 @@ impl TermLoanTreePricer {
             }));
         }
 
+        let calibration_curve = if disc.base_date() < origin {
+            std::borrow::Cow::Owned(disc.condition(origin)?)
+        } else {
+            std::borrow::Cow::Borrowed(disc.as_ref())
+        };
         let mut tree = ShortRateTree::new(ShortRateTreeConfig {
             steps,
             volatility: rate_volatility,
             ..Default::default()
         });
-        tree.calibrate(disc.as_ref(), time_to_maturity)?;
+        tree.calibrate(calibration_curve.as_ref(), time_to_maturity)?;
         Ok(Some(PreparedTree::ShortRate { tree, valuator }))
     }
 

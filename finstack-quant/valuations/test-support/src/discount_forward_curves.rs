@@ -56,15 +56,16 @@ pub fn flat_forward_with_tenor(id: &str, as_of: Date, rate: f64, tenor_years: f6
         Tenor::annual(),
     ]
     .into_iter()
-    .find(|tenor| tenor.to_years_approx() == tenor_years);
+    .find(|tenor| (tenor.to_years_approx() - tenor_years).abs() < 1e-6);
+    let far = tenor_years.max(1.0);
     let df_far = Compounding::Continuous
-        .df_from_rate(rate, tenor_years)
+        .df_from_rate(rate, far)
         .expect("finite forward factor");
     ForwardCurve::builder(id)
         .base_date(as_of)
         .day_count(DayCount::Act360)
         .index_tenor_opt(index_tenor)
-        .knots([(0.0, 1.0), (tenor_years, df_far)])
+        .knots([(0.0, 1.0), (far, df_far)])
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Extend)
         .build()

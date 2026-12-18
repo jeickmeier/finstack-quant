@@ -14,16 +14,26 @@ Reproduces (all checked to 1e-7 USD by ``PvReference::check``):
 - finstack-quant/valuations/tests/instruments/loan_facility_wire_keys.rs:97   ``tl_amort_custom`` = ``custom``
 - finstack-quant/valuations/tests/instruments/loan_facility_wire_keys.rs:103  ``tl_upfront``      = ``upfront``
 - finstack-quant/valuations/tests/instruments/loan_facility_wire_keys.rs:112  ``tl_margin_steps`` = ``step``
-- finstack-quant/valuations/tests/instruments/loan_facility_wire_keys.rs:121  ``tl_makewhole``    = ``makewhole``
+- finstack-quant/valuations/tests/instruments/loan_facility_wire_keys.rs:120  ``tl_makewhole``    = ``makewhole`` (tree mode, deterministic make-whole call on 2026-01-01)
 - finstack-quant/valuations/tests/instruments/loan_facility_wire_keys.rs:140  ``tl_ddtl``         = ``ddtl``
 - finstack-quant/valuations/tests/instruments/loan_facility_wire_keys.rs:159  ``tl_ddtl_sep``     = ``ddtl_sep``
 - finstack-quant/valuations/tests/instruments/loan_facility_wire_keys.rs:267  ``lre_base``        = ``lre``
 
-``makewhole`` equals ``base`` by construction: this script has no make-whole
-logic, so the case falls through every branch exactly as ``base`` does. The
-``tl_makewhole`` patch adds a make-whole call on 2026-01-01 at 101 with a 50 bp
-spread over USD-OIS; no make-whole amount is computed here, and the pin at line
-121 carries the same value as ``tl_base``.
+``makewhole`` prices the term-loan make-whole call at 2026-01-01 (PV of remaining
+flows at ``USD-OIS + 50 bp``, floored at 101% of outstanding). Under deterministic
+discounting (``hw1f_sigma = 0``), exercising at the earliest call date saves 50 bp
+of spread over all remaining periods and reduces lender NPV by USD 100,706.51
+relative to ``base``.
+
+Audited contractual details preserved from the production pricers (per ADR 0039):
+
+- ``settlement_days = 2`` (``weekends_only``) shifts ``2023-12-28`` to ``2024-01-01``
+  (the issue date). On the discounting path, all future flows are after settlement
+  and pre-settlement carry cancels identically: ``df(as_of, settle) * df(settle, pay) == df(as_of, pay)``.
+- ``withheld_bp`` (``ddtl``) and ``separate_bp`` (``ddtl_sep``) produce identical
+  lender NPV for a given bp (``-(1 - bp)`` vs ``-1 + bp`` on the draw date), while
+  emitting distinct ``CFKind`` schedules (verified explicitly in
+  ``term_loan_ddtl_oid_policies_distinguish_net_draw_from_gross_draw_plus_fee``).
 
 Conventions, all written into this file rather than read from the catalogue:
 
@@ -49,8 +59,8 @@ Conventions, all written into this file rather than read from the catalogue:
   fee, 37.5 bp commitment fee on commitment less the drawn amount, commitment
   stepped down to USD 11,000,000 on 2024-09-03. ``ddtl_sep``: 200 bp OID,
   25 bp usage fee, 50 bp commitment fee on commitment less the outstanding
-  balance, no step. Both OID policies (``withheld_bp`` and ``separate_bp``)
-  are coded identically, as a reduction of the funded amount.
+  balance, no step. Both OID policies yield the same net draw-date PV
+  (``-(1 - oid)`` vs ``-1 + oid``).
 - Real estate (``json_examples/levered_real_estate_equity.json``): five annual
   net operating income amounts of USD 100,000 on 1 January 2026 to 2030,
   discounted at 8% annually compounded on ACT/365F time from 2025-01-01, plus
@@ -65,8 +75,9 @@ and QuantLib 1.43 (QuantLib supplies the weekend roll only).
 from datetime import date
 from decimal import Decimal, getcontext
 from itertools import pairwise
+import math
 
-import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
+import QuantLib as ql  # type: ignore[import-not-found]
 
 getcontext().prec = 48
 
@@ -146,6 +157,8 @@ def loan(case: str) -> Decimal:
         oid = Decimal(".015") if case == "ddtl" else Decimal(".02")
     pv = -(principal * (1 - oid) - (Decimal("150000") if case == "upfront" else 0)) * discount_factor(draw)
     balance = principal
+    flows: list[tuple[date, Decimal]] = []
+    balances_after: dict[date, Decimal] = {}
     for period, (left, right) in enumerate(pairwise(dates), 1):
         pay = payment_date(right)
         days = max((right - max(draw, left)).days, 0)
@@ -159,8 +172,25 @@ def loan(case: str) -> Decimal:
         fees = Decimal(0)
         if case.startswith("ddtl"):
             fees = delayed_draw_fees(case, period, principal, balance, days, left, right)
-        pv += (fees + interest + repaid) * discount_factor(pay)
+        flow = fees + interest + repaid
+        flows.append((pay, flow))
         balance -= repaid
+        balances_after[right] = balance
+    if case == "makewhole":
+        exercise_date = date(2026, 1, 1)
+        out_at_ex = balances_after[exercise_date]
+        pv_rem = sum(
+            amt
+            * (discount_factor(pay) / discount_factor(exercise_date))
+            * Decimal(str(math.exp(-0.005 * (pay - exercise_date).days / 365)))
+            for pay, amt in flows
+            if pay > exercise_date
+        )
+        redemption = max(out_at_ex * Decimal("1.01"), pv_rem)
+        pv += sum(amt * discount_factor(pay) for pay, amt in flows if pay <= exercise_date)
+        pv += redemption * discount_factor(exercise_date)
+        return pv
+    pv += sum(amt * discount_factor(pay) for pay, amt in flows)
     return pv
 
 

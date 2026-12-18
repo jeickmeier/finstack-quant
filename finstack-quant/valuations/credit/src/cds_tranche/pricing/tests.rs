@@ -428,39 +428,109 @@ fn direct_dv01_preserves_pool_copula_and_residual_cashflows() {
 #[test]
 fn direct_dv01_does_not_bypass_custom_model_dispatch() {
     use finstack_quant_core::{Error, InputError};
-    use finstack_quant_valuations_core::instruments::Instrument;
+    use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
     use finstack_quant_valuations_core::metrics::{MetricContext, MetricId};
-    use finstack_quant_valuations_core::pricer::{ModelKey, PricerRegistry, PricingDispatch};
+    use finstack_quant_valuations_core::pricer::{
+        InstrumentType, ModelKey, Pricer, PricerKey, PricerRegistry, PricingDispatch, PricingError,
+        PricingErrorContext, expect_inst,
+    };
+    use finstack_quant_valuations_core::results::ValuationResult;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
-    let tranche: Arc<dyn Instrument> = Arc::new(sample_tranche());
-    let market = Arc::new(sample_market_context());
+    struct CountingTranchePricer(Arc<AtomicUsize>);
+    impl Pricer for CountingTranchePricer {
+        fn key(&self) -> PricerKey {
+            PricerKey::new(InstrumentType::CdsTranche, ModelKey::HazardRate)
+        }
+
+        fn price_dyn(
+            &self,
+            instrument: &dyn Instrument,
+            market: &MarketContext,
+            as_of: Date,
+        ) -> std::result::Result<ValuationResult, PricingError> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            let tranche = expect_inst::<CdsTranche>(instrument, InstrumentType::CdsTranche)?;
+            let pv = CdsTranchePricer::for_tranche(tranche, market)
+                .and_then(|pricer| pricer.price_tranche(tranche, market, as_of))
+                .map_err(|e| {
+                    PricingError::from_core(
+                        e,
+                        PricingErrorContext::from_instrument(tranche).model(ModelKey::HazardRate),
+                    )
+                })?;
+            Ok(ValuationResult::stamped(tranche.id(), as_of, pv))
+        }
+    }
+
+    let tranche = sample_tranche();
+    let market = sample_market_context();
     let as_of = time::macros::date!(2025 - 01 - 01);
-    let value = tranche.value(&market, as_of).expect("base tranche price");
-    assert!((value.amount() - SAMPLE_PV).abs() < PV_LIMIT);
 
+    // 1. Custom pricer via `price_with_metrics` without seeding `BaseProjection`:
+    // every base and shocked mark must dispatch through the custom pricer
+    // (1 base + 2 parallel Dv01 + 22 bucketed Dv01 = 25 calls) and match the
+    // independent quadrature DV01/BucketedDv01 references.
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut custom_registry = PricerRegistry::new();
+    custom_registry
+        .register(CountingTranchePricer(Arc::clone(&calls)))
+        .expect("custom tranche pricer");
+    let custom_result = tranche
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::Dv01, MetricId::BucketedDv01],
+            PricingOptions::default().with_registry(Arc::new(custom_registry)),
+        )
+        .expect("custom pricer valuation with metrics");
+    assert!((custom_result.value.amount() - SAMPLE_PV).abs() < PV_LIMIT);
     // Independent finite-pool quadrature described at SAMPLE_PV with
     // +/-1 bp continuous parallel and triangular key-rate shocks. USD/bp.
-    for (metric, expected) in [
-        (MetricId::Dv01, 285.368_267_071),
-        (MetricId::BucketedDv01, 285.368_262_825),
-    ] {
-        let compute = |registry| {
-            // Start without a seeded projection so discount risk must use
-            // the supplied registry on the actual shocked market.
-            let mut ctx = MetricContext::new(
-                Arc::clone(&tranche),
-                Arc::clone(&market),
-                as_of,
-                value,
-                MetricContext::default_config(),
-            );
-            ctx.set_pricer_dispatch(PricingDispatch::registered(ModelKey::HazardRate, registry));
-            tranche
-                .family()
-                .metrics()
-                .compute(std::slice::from_ref(&metric), &mut ctx)
-        };
-        let missing = compute(Arc::new(PricerRegistry::new())).expect_err("missing rate repricer");
+    let expected_dv01 = 285.368_267_071;
+    let expected_bucketed_dv01 = 285.368_262_825;
+    assert!(
+        (custom_result.metric(MetricId::Dv01).expect("dv01") - expected_dv01).abs() < 1e-4,
+        "unexpected custom dv01: {:?}",
+        custom_result.measures
+    );
+    assert!(
+        (custom_result
+            .metric(MetricId::BucketedDv01)
+            .expect("bucketed_dv01")
+            - expected_bucketed_dv01)
+            .abs()
+            < 1e-4,
+        "unexpected custom bucketed_dv01: {:?}",
+        custom_result.measures
+    );
+    assert_eq!(
+        calls.load(Ordering::Relaxed),
+        25,
+        "custom pricer must handle base and all 24 shocked marks without BaseProjection bypass"
+    );
+
+    // 2. Unseeded `MetricContext` against an empty registry must fail clearly
+    // rather than silently falling back.
+    let tranche_arc: Arc<dyn Instrument> = Arc::new(tranche);
+    let market_arc = Arc::new(market);
+    for metric in [MetricId::Dv01, MetricId::BucketedDv01] {
+        let mut ctx = MetricContext::new(
+            Arc::clone(&tranche_arc),
+            Arc::clone(&market_arc),
+            as_of,
+            custom_result.value,
+            MetricContext::default_config(),
+        );
+        ctx.set_pricer_dispatch(PricingDispatch::registered(
+            ModelKey::HazardRate,
+            Arc::new(PricerRegistry::new()),
+        ));
+        let missing = tranche_arc
+            .family()
+            .metrics()
+            .compute(std::slice::from_ref(&metric), &mut ctx)
+            .expect_err("missing rate repricer");
         assert!(
             matches!(
                 &missing,
@@ -470,11 +540,6 @@ fn direct_dv01_does_not_bypass_custom_model_dispatch() {
                             if id == "pricer:cds_tranche:hazard_rate")
             ),
             "{missing:?}"
-        );
-        let result = compute(tranche.family().shared_pricers()).expect("registered rate repricing");
-        assert!(
-            (result[&metric] - expected).abs() < 1e-4,
-            "{metric:?} {result:?}"
         );
     }
 }

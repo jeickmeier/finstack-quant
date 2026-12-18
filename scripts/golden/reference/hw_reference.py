@@ -16,9 +16,12 @@ Reproduces, in
   put value
 - ``embedded_option_value.rs:397`` -52.455_639_915_759_974 (tolerance 1e-8 USD) = small bond, 100 steps, two-day
   call value
-- ``embedded_option_value.rs:414`` comment, 0.010741554085308119 = small bond, 100 steps, solved spread
-- ``embedded_option_value.rs:417`` -26.957_791_582_864_093 (tolerance 1e-8 USD) = small bond, 100 steps, call
+- ``embedded_option_value.rs:414`` comment, 0.010760426685381984 = small bond, 100 steps, solved spread
+- ``embedded_option_value.rs:417`` -26.919_997_583_734_133 (tolerance 1e-8 USD) = small bond, 100 steps, call
   value at the solved spread
+- ``vega.rs:404`` comment, 0.017019077892995685 = T+1 quoted bond, 100 steps, solved spread
+- ``vega.rs:421`` ``vega`` -10.211_795_205_425_945 (tolerance 1e-8 USD) = T+1 quoted bond, 100 steps,
+  embedded option vega (0% vs 2% volatility at solved OAS)
 
 and in ``finstack-quant/valuations/fixed-income/tests/bond/metrics/spreads.rs``:
 
@@ -96,7 +99,7 @@ from math import sqrt
 from typing import NamedTuple
 
 import numpy as np
-import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
+import QuantLib as ql  # type: ignore[import-not-found]
 
 MEAN_REVERSION = 0.03
 BISECTION_STEPS = 60
@@ -146,6 +149,7 @@ class Lattice(NamedTuple):
     """Fitted state prices and conditional zero-coupon prices, with the cash flows they apply to."""
 
     small: bool
+    origin: float
     face: float
     times: np.ndarray
     capped_times: np.ndarray
@@ -156,6 +160,12 @@ class Lattice(NamedTuple):
     exercise_state_prices: np.ndarray
     first_step: np.ndarray
     zero_prices: np.ndarray
+
+
+def conditioned_discount(time: float | np.ndarray, *, small: bool, origin: float = 0) -> float | np.ndarray:
+    """Discount factor at ``time`` years after ``origin`` (conditioned to ``origin``)."""
+    base_df = discount_factor(origin, small=small) if origin != 0 else 1.0
+    return discount_factor(origin + time, small=small) / base_df
 
 
 def time_grid(times: np.ndarray, anchors_extra: tuple[float, float, float], steps: int) -> list[float]:
@@ -203,7 +213,7 @@ def fit(*, small: bool, sigma: float, steps: int = 100, origin: float = 0, two_d
     for start, end in pairwise(grid):
         matrix, half_width, spacing = transition(states, end - start, sigma)
         # State-price calibration by normalized tilted transition matrices.
-        matrix *= discount_factor(end, small=small) / (state_prices @ matrix).sum()
+        matrix *= conditioned_discount(end, small=small, origin=origin) / (state_prices @ matrix).sum()
         if start == exercise:
             exercise_state_prices = state_prices
             first_step = matrix
@@ -219,12 +229,17 @@ def fit(*, small: bool, sigma: float, steps: int = 100, origin: float = 0, two_d
         raise RuntimeError("the exercise time is not on the grid")
     # The final payment can fall beyond the unadjusted maturity.
     capped_times = np.minimum(times, maturity)
-    forward_amounts = amounts * discount_factor(times, small=small) / discount_factor(capped_times, small=small)
+    forward_amounts = (
+        amounts
+        * conditioned_discount(times, small=small, origin=origin)
+        / conditioned_discount(capped_times, small=small, origin=origin)
+    )
     zero_prices = np.array(zero_prices)
     if zero_prices.shape[0] != np.count_nonzero(times > last_exercise):
         raise RuntimeError("zero-coupon rows do not match the payments after the last exercise date")
     return Lattice(
         small,
+        origin,
         face,
         times,
         capped_times,
@@ -259,7 +274,9 @@ def price(lattice: Lattice, spread: float) -> np.ndarray:
     amounts, exercise, last_exercise = lattice.forward_amounts, lattice.exercise, lattice.last_exercise
     selected = times > last_exercise
     strike = face if small else face + LARGE_STRIKE_ACCRUED
-    straight = amounts @ (discount_factor(capped_times, small=small) * np.exp(-spread * times))
+    straight = amounts @ (
+        conditioned_discount(capped_times, small=small, origin=lattice.origin) * np.exp(-spread * times)
+    )
     continuation = (amounts[selected] * np.exp(-spread * (times[selected] - last_exercise))) @ lattice.zero_prices
     later = 0.0
     if lattice.two_day:
@@ -293,8 +310,8 @@ def main() -> None:
             f"{steps} {listed(price(small, 0))} {listed(price(two_day, 0))}"
         )
         print(
-            f"small bond at the spread solved for settlement two days later [steps, spread (decimal), {four}]: "
-            f"{steps} {spread!r} {listed(price(small, spread))}"
+            f"small bond at the spread solved for settlement two days later [steps, spread (decimal), {four}, value at 2025-01-03]: "
+            f"{steps} {spread!r} {listed(price(small, spread))} {listed(price(small_quote, spread))}"
         )
     large = fit(small=False, sigma=0.02)
     spread = bisect(partial(callable_less_target, large, 1030000), -0.02, 0.06)
@@ -314,6 +331,81 @@ def main() -> None:
         f"large bond, T+1 settlement [solved spread (decimal), {four} valued 2025-01-01, {four} valued 2025-01-02]: "
         f"{spread!r} {listed(price(large, spread))} {listed(price(large_quote, spread))}"
     )
+    print_vega_t1_reference()
+
+
+def print_vega_t1_reference() -> None:
+    """Reproduce standalone_vega_normalizes_equivalent_clean_and_dirty_quotes (vega.rs:421)."""
+    from scripts.golden.reference.hw1f_exercise_control import integrated_adjustment
+
+    kt = np.array([0.0, 5.0, 10.0])
+    kd = np.array([1.0, 0.82, 0.65])
+    iv = np.diff(kt)
+    sf = -np.diff(np.log(kd)) / iv
+    f1 = (iv[1] * sf[0] + iv[0] * sf[1]) / (iv[0] + iv[1])
+    nf = np.array([1.5 * sf[0] - 0.5 * f1, f1, 1.5 * sf[1] - 0.5 * f1])
+
+    def mc_df(t: float) -> float:
+        if t <= 0:
+            return 1.0
+        j = min(len(iv) - 1, int(np.searchsorted(kt, t, "right") - 1))
+        x = (t - kt[j]) / iv[j]
+        return float(kd[j] * np.exp(-iv[j] * (sf[j] * x + integrated_adjustment(x, nf[j] - sf[j], nf[j + 1] - sf[j]))))
+
+    def cond_mc_df(t_arr: float | np.ndarray, orig: float) -> float | np.ndarray:
+        base = mc_df(orig)
+        if np.ndim(t_arr) == 0:
+            return mc_df(orig + float(t_arr)) / base
+        return np.array([mc_df(orig + float(x)) / base for x in t_arr])
+
+    cal = ql.UnitedStates(ql.UnitedStates.FederalReserve)
+    dates = [date(2024 + i // 2, 7 if i % 2 else 1, 15) for i in range(13)]
+    as_of = date(2025, 1, 1)
+    quote = date(2025, 1, 2)
+    orig_t1 = (quote - as_of).days / 365
+    pays = [cal.adjust(ql.Date(d.day, d.month, d.year), ql.ModifiedFollowing).to_date() for d in dates if d > quote]
+    times_un = np.array([(d - as_of).days / 365 for d in pays])
+    amounts = np.full(len(pays), 30.0)
+    amounts[-1] += 1000.0
+    maturity_un = (date(2030, 1, 15) - as_of).days / 365
+    exercise_un = (date(2028, 1, 15) - as_of).days / 365
+
+    def value_at(sigma: float, spread: float, orig: float = 0.0) -> tuple[float, float, float]:
+        t = times_un - orig
+        mat = maturity_un - orig
+        ex = exercise_un - orig
+        grid = time_grid(t, (ex, ex, mat), 100)
+        sp = np.ones(1)
+        st = np.zeros(1)
+        ex_sp = None
+        zps = []
+        cond = None
+        for a, b in pairwise(grid):
+            m, hw, spacing = transition(st, b - a, sigma)
+            m *= cond_mc_df(b, orig) / (sp @ m).sum()
+            if a == ex:
+                ex_sp = sp
+                cond = np.eye(len(sp))
+            if a >= ex:
+                cond = cond @ m
+                if b in t or b == mat:
+                    zps.append(cond.sum(axis=1))
+            sp = sp @ m
+            st = np.arange(-hw, hw + 1) * spacing
+        cap_t = np.minimum(t, mat)
+        fwd_a = amounts * cond_mc_df(t, orig) / cond_mc_df(cap_t, orig)
+        sel = t > ex
+        zps_arr = np.array(zps)
+        straight = float(fwd_a @ (cond_mc_df(cap_t, orig) * np.exp(-spread * t)))
+        cont = (fwd_a[sel] * np.exp(-spread * (t[sel] - ex))) @ zps_arr
+        call_val = float(-(ex_sp @ payoff(cont - 1030.0)) * np.exp(-spread * ex))
+        return straight, call_val, straight + call_val
+
+    oas = bisect(lambda s: value_at(0.01, s, orig_t1)[2] - (1000.0 + 167.0 / 360.0 * 60.0), -0.02, 0.05)
+    e0 = value_at(1e-8, oas, 0.0)[1]
+    e2 = value_at(0.02, oas, 0.0)[1]
+    vega = 0.5 * (e2 - e0)
+    print(f"T+1 monotone-convex vega [oas (decimal), call_0%, call_2%, vega (USD)]: {oas!r} {e0!r} {e2!r} {vega!r}")
 
 
 if __name__ == "__main__":

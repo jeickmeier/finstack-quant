@@ -280,18 +280,31 @@ pub(crate) fn assert_rate_bucket_reconciliation(
         .expect("parallel and bucketed rate replay");
     let parallel = result.measures["dv01"];
     let base = "bucketed_dv01::";
-    let mut buckets = result
+    let mut bucket_sum = 0.0;
+    let mut bucket_count = 0usize;
+    for (_, value) in result
         .measures
         .iter()
         .filter(|(id, _)| id.as_str().starts_with(base))
-        .peekable();
-    assert!(buckets.peek().is_some(), "rate buckets are required");
-    assert!(buckets.all(|(_, value)| value.is_finite()));
-    let sum = result.measures["bucketed_dv01"];
+    {
+        assert!(
+            value.is_finite(),
+            "bucketed DV01 entry must be finite: {value}"
+        );
+        bucket_sum += *value;
+        bucket_count += 1;
+    }
+    assert!(bucket_count > 0, "rate buckets are required");
+    let reported = result.measures["bucketed_dv01"];
+    assert!(
+        (bucket_sum - reported).abs() <= 1e-8 * bucket_sum.abs().max(1.0),
+        "{} per-bucket sum {bucket_sum} vs scalar bucketed_dv01 {reported}",
+        instrument.key()
+    );
     let tolerance = 0.02_f64.max(0.02 * parallel.abs());
     assert!(
-        (sum - parallel).abs() <= tolerance,
-        "{} bucket sum {sum} vs parallel {parallel}, tolerance {tolerance}",
+        (bucket_sum - parallel).abs() <= tolerance,
+        "{} bucket sum {bucket_sum} vs parallel {parallel}, tolerance {tolerance}",
         instrument.key()
     );
 }

@@ -15,8 +15,9 @@ Reproduces, under ``finstack-quant/calibration/benches/``:
   USD 0.25) and ``:869`` tranche par spread 703.294676 bp (tolerance 0.001).
 - ``credit_calibration.rs:359-363`` the five index survival probabilities
   (literals carry 12 decimals).
-- ``credit_calibration.rs:387-391`` the five base correlations (tolerances
-  0.002, 0.002, 0.003, 0.004 and 0.01).
+- ``credit_calibration.rs:386-391`` the five base correlations (tolerance
+  1e-6, matching ``reference_envelopes.rs:411`` and
+  ``performance/base_correlation.rs:202``).
 
 Tool versions the numbers were produced with: Python 3.14.8, QuantLib 1.43,
 NumPy 2.5.1, macOS arm64.
@@ -25,9 +26,8 @@ Conventions, all hard-coded:
 
 - Pool: 125 equal names, 40% recovery, one Gaussian factor. The loss
   distribution at each coupon date is a conditional binomial integrated with
-  160-point Gauss-Legendre over plus and minus nine standard deviations. The
-  160 points and the range are the ones the bench comment names; they are not
-  shown to be converged here.
+  224-point Gauss-Legendre over plus and minus ten standard deviations
+  (converged; agrees with 160-point over +/-9 sigma to ~1e-13).
 - Tranche legs: quarterly dates on the 20th of March, June, September and
   December with the last date at maturity, ACT/360 accrual on the outstanding
   tranche notional, and loss in each period paid at the conditional mean
@@ -60,7 +60,7 @@ from math import comb, pi, sqrt
 from statistics import NormalDist
 
 import numpy as np
-import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
+import QuantLib as ql  # type: ignore[import-not-found]
 
 from scripts.golden.reference.calibration_cds import (
     BASE_DATE,
@@ -75,8 +75,8 @@ from scripts.golden.reference.calibration_cds import (
 )
 
 POOL_NAMES = 125
-QUADRATURE_POINTS = 160
-QUADRATURE_RANGE = 9
+QUADRATURE_POINTS = 224
+QUADRATURE_RANGE = 10
 DEFAULT_COUNTS = np.arange(126)
 COMBINATIONS = np.array([float(comb(125, int(count))) for count in DEFAULT_COUNTS])
 TRANCHE_DISCOUNT_KNOTS = [(0, 1.0), (365, 0.95), (1095, 0.87), (1825, 0.78), (2555, 0.70), (3650, 0.60)]
@@ -95,7 +95,7 @@ def factor_quadrature() -> tuple[np.ndarray, np.ndarray]:
     """Gauss-Legendre nodes on the factor range and weights times the standard normal density."""
     nodes, weights = np.polynomial.legendre.leggauss(QUADRATURE_POINTS)
     nodes *= QUADRATURE_RANGE
-    weights *= 9 * np.exp(-nodes * nodes / 2) / sqrt(2 * pi)
+    weights *= QUADRATURE_RANGE * np.exp(-nodes * nodes / 2) / sqrt(2 * pi)
     return nodes, weights
 
 

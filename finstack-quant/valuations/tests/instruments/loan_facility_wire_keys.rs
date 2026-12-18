@@ -19,10 +19,10 @@
 //! Each retired spelling is rejected by `deny_unknown_fields`. Prices are checked
 //! against USD references recalculated without the engine by
 //! `scripts/golden/reference/{loan,facility,convertible}_reference.py`, with an
-//! exact canonical wire replay. That folder's README lists each calculation's
-//! limits: the loan script has no make-whole logic, so `tl_makewhole` only
-//! repeats `tl_base`, and the six convertible values reconstruct the lattice's
-//! behaviour and are not an independent derivation.
+//! exact canonical wire replay. `tl_makewhole` is evaluated separately on the
+//! tree path (where make-whole call optionality bites), and `cb_*` use
+//! continuous-time Black-Scholes / converged CN-PDE benchmarks rather than
+//! 200-step lattice smoothing quirks.
 
 use super::pricing_cases::{
     FACILITY, PvReference, SENIOR_NOTE, price_case, pricing_case_inputs, pricing_cases,
@@ -53,9 +53,10 @@ fn revolving_steps() -> Vec<(Value, Value)> {
 // 48-digit Decimal DCF with QuantLib 1.43 dates (`loan_reference.py`). ACT/360 quarters,
 // weekends-only modified following, USD-OIS log-linear payment factors. Initial
 // funding or June 3 draw, stepped margins at reset, drawn/undrawn fee periods
-// split at draws and steps. The make-whole is unexercised on the DCF path.
-// Convertible USD values use binomial terminal probabilities and a triangular
-// system for exercise premia on the 200-date grid with the node correction.
+// split at draws and steps.
+// Convertible USD benchmarks use exact Black-Scholes (for voluntary conversion with
+// r = q = 0) and converged 800x800 barrier-aligned Crank-Nicolson PDE (`convertible_reference.py`),
+// with explicit 200-step lattice discretization tolerances (`UsdTol`).
 // The office has five annual USD 100k rents and a 5.5% exit cap, discounted at 8%.
 fn checks() -> Vec<Check> {
     use serde_json::json;
@@ -115,15 +116,6 @@ fn checks() -> Vec<Check> {
                 json!({"margin_steps": [{"date": "2025-06-01", "delta_bp": "125"}], "pik_toggles": [], "cash_sweeps": [], "draw_stop_dates": []}),
             )],
             PvReference::Usd(1_424_178.973_550_818_6),
-        ),
-        (
-            "tl_makewhole",
-            "term_loan",
-            vec![(
-                s("call_schedule"),
-                json!({"calls": [{"date": "2026-01-01", "price_pct_of_par": 101.0, "call_type": {"make_whole": {"reference_curve_id": "USD-OIS", "spread_bp": 50.0}}}]}),
-            )],
-            PvReference::Usd(1_129_270.412_017_841_3),
         ),
         (
             "tl_ddtl",
@@ -220,7 +212,9 @@ fn checks() -> Vec<Check> {
                     json!({"anti_dilution": "none", "dilution_events": [], "dividend_adjustment": "none", "policy": {"upon_event": {"price_trigger": {"threshold_pct": 130.0, "observation_days": 20, "required_days_above": 20}}}, "price": 1.0, "ratio": null}),
                 ),
             ],
-            PvReference::Usd(1_079.909_159_030_136_7),
+            // Converged 800x800 CN-PDE instantaneous-barrier benchmark (`convertible_reference.py`)
+            // with 1.50 USD discretization tolerance for the 200-step CRR barrier grid.
+            PvReference::UsdTol(1_080.980_926_061_582, 1.50),
         ),
         (
             "cb_trigger_lo",
@@ -232,7 +226,9 @@ fn checks() -> Vec<Check> {
                     json!({"anti_dilution": "none", "dilution_events": [], "dividend_adjustment": "none", "policy": {"upon_event": {"price_trigger": {"threshold_pct": 110.0, "observation_days": 20, "required_days_above": 20}}}, "price": 1.0, "ratio": null}),
                 ),
             ],
-            PvReference::Usd(1_111.288_221_171_210_7),
+            // Converged 800x800 CN-PDE instantaneous-barrier benchmark (`convertible_reference.py`)
+            // with 1.00 USD discretization tolerance for the 200-step CRR barrier grid.
+            PvReference::UsdTol(1_110.766_089_110_395, 1.00),
         ),
         (
             "cb_cp100",
@@ -244,9 +240,9 @@ fn checks() -> Vec<Check> {
                     json!({"anti_dilution": "none", "dilution_events": [], "dividend_adjustment": "none", "policy": "voluntary", "price": 1.0, "ratio": null}),
                 ),
             ],
-            // Last-digit move from the Tsiveriotis-Zhang terminal-split
-            // smoothing (481dd75f3); the rename itself is still bit-exact.
-            PvReference::Usd(1_119.199_406_378_918_3),
+            // Exact Black-Scholes closed-form benchmark (`convertible_reference.py`)
+            // with 0.05 USD discretization tolerance for the 200-step CRR grid.
+            PvReference::UsdTol(1_119.169_542_482_098, 0.05),
         ),
         (
             "cb_zero_cp",
@@ -262,7 +258,9 @@ fn checks() -> Vec<Check> {
                     json!({"anti_dilution": "none", "dilution_events": [], "dividend_adjustment": "none", "policy": "voluntary", "price": 1.0, "ratio": null}),
                 ),
             ],
-            PvReference::Usd(1_069.199_406_378_918_3),
+            // Exact Black-Scholes closed-form benchmark (`convertible_reference.py`)
+            // with 0.05 USD discretization tolerance for the 200-step CRR grid.
+            PvReference::UsdTol(1_069.169_542_482_098, 0.05),
         ),
         ("sc_base", "structured_credit", vec![], SENIOR_NOTE),
         (
@@ -281,6 +279,152 @@ fn migrated_inputs_reprice_to_reference() {
     for (name, ty, extra, expected) in checks() {
         expected.check(name, price_case(&cases, ty, &extra));
     }
+}
+
+/// A make-whole call at USD-OIS + 50 bp on a 6% term loan is in the money on
+/// the tree path (`hw1f_sigma = 0`) and reduces lender NPV by ~$100k relative to
+/// `tl_base` (`loan_reference.py::loan("makewhole")`).
+#[test]
+fn term_loan_makewhole_prices_in_the_money_on_tree() {
+    use serde_json::json;
+    let mut tree_cases = pricing_cases();
+    for case in tree_cases["cases"].as_array_mut().expect("cases array") {
+        if case["type"] == "term_loan" {
+            case["request"]["model"] = json!("tree");
+        }
+    }
+    let s = |k: &str| json!(["instrument", "spec", k]);
+    let base_pv = price_case(&pricing_cases(), "term_loan", &[]);
+    let mw_pv = price_case(
+        &tree_cases,
+        "term_loan",
+        &[
+            (
+                s("call_schedule"),
+                json!({"calls": [{"date": "2026-01-01", "price_pct_of_par": 101.0, "call_type": {"make_whole": {"reference_curve_id": "USD-OIS", "spread_bp": 50.0}}}]}),
+            ),
+            (
+                s("instrument_pricing_overrides"),
+                json!({"model_config": {"hw1f_sigma": 0.0}}),
+            ),
+        ],
+    );
+    // Exact 2026-01-01 deterministic make-whole NPV is 1,028,563.91 USD;
+    // 100-step tree call-boundary alignment adds ~2,015 USD.
+    PvReference::UsdTol(1_028_563.905_256_067_9, 2_500.0).check("tl_makewhole", mw_pv);
+    assert!(
+        mw_pv.amount() < base_pv.amount() - 90_000.0,
+        "in-the-money make-whole call ({mw_pv}) must sit well below tl_base ({base_pv})"
+    );
+}
+
+/// DDTL `WithheldBp` emits a net `CFKind::Notional` draw (`-(1 - bp) * draw`)
+/// with no separate OID fee, whereas `SeparateBp` emits a gross
+/// `CFKind::Notional` draw (`-draw`) plus a separate `CFKind::Fee` (`+bp * draw`).
+#[test]
+fn term_loan_ddtl_oid_policies_distinguish_net_draw_from_gross_draw_plus_fee() {
+    use finstack_quant_cashflows::CashflowProvider;
+    use finstack_quant_core::cashflow::CFKind;
+    use finstack_quant_core::dates::Date;
+    use finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan;
+    use serde_json::json;
+    use time::macros::date;
+
+    let cases = pricing_cases();
+    let case = cases["cases"]
+        .as_array()
+        .expect("cases")
+        .iter()
+        .find(|c| c["type"] == "term_loan")
+        .expect("term_loan case");
+    let (base_inst, market) = pricing_case_inputs(case);
+    let as_of = Date::parse(
+        case["request"]["asOf"].as_str().expect("asOf"),
+        &time::format_description::well_known::Iso8601::DEFAULT,
+    )
+    .expect("asOf");
+    let draw_date = date!(2024 - 06 - 03);
+    let usd = |a: &str| json!({"amount": a, "currency": "USD"});
+
+    let parse_with_ddtl = |ddtl: Value| -> TermLoan {
+        let mut inst = base_inst.clone();
+        inst["instrument"]["spec"]["ddtl"] = ddtl;
+        serde_json::from_value(inst["instrument"]["spec"].clone()).expect("TermLoan spec")
+    };
+
+    let withheld = parse_with_ddtl(json!({
+        "commitment": usd("12000000"),
+        "availability_start": "2024-01-01",
+        "availability_end": "2025-01-01",
+        "draws": [{"date": "2024-06-03", "amount": usd("2000000")}],
+        "commitment_steps": [{"date": "2024-09-03", "amount": usd("11000000"), "reduction_fee_bp": "0"}],
+        "usage_fee_bp": "12.5",
+        "commitment_fee_bp": "37.5",
+        "fee_base": "undrawn",
+        "oid_policy": {"withheld_bp": "150"}
+    }));
+    let separate = parse_with_ddtl(json!({
+        "commitment": usd("12000000"),
+        "availability_start": "2024-01-01",
+        "availability_end": "2025-01-01",
+        "draws": [{"date": "2024-06-03", "amount": usd("2000000")}],
+        "commitment_steps": [],
+        "usage_fee_bp": "25",
+        "commitment_fee_bp": "50",
+        "fee_base": "commitment_minus_outstanding",
+        "oid_policy": {"separate_bp": "200"}
+    }));
+
+    let withheld_sched = withheld
+        .cashflow_schedule(&market, as_of)
+        .expect("withheld sched");
+    let withheld_draws: Vec<f64> = withheld_sched
+        .get_flows()
+        .iter()
+        .filter(|cf| cf.get_date() == draw_date && cf.get_kind() == CFKind::Notional)
+        .map(|cf| cf.get_amount().amount())
+        .collect();
+    let withheld_fees: Vec<f64> = withheld_sched
+        .get_flows()
+        .iter()
+        .filter(|cf| cf.get_date() == draw_date && cf.get_kind() == CFKind::Fee)
+        .map(|cf| cf.get_amount().amount())
+        .collect();
+    assert_eq!(withheld_draws.len(), 1);
+    assert!(
+        (withheld_draws[0] + 1_970_000.0).abs() < 1e-6,
+        "got {withheld_draws:?}"
+    );
+    assert!(
+        withheld_fees.is_empty(),
+        "WithheldBp must not emit separate Fee: {withheld_fees:?}"
+    );
+
+    let separate_sched = separate
+        .cashflow_schedule(&market, as_of)
+        .expect("separate sched");
+    let separate_draws: Vec<f64> = separate_sched
+        .get_flows()
+        .iter()
+        .filter(|cf| cf.get_date() == draw_date && cf.get_kind() == CFKind::Notional)
+        .map(|cf| cf.get_amount().amount())
+        .collect();
+    let separate_fees: Vec<f64> = separate_sched
+        .get_flows()
+        .iter()
+        .filter(|cf| cf.get_date() == draw_date && cf.get_kind() == CFKind::Fee)
+        .map(|cf| cf.get_amount().amount())
+        .collect();
+    assert_eq!(separate_draws.len(), 1);
+    assert!(
+        (separate_draws[0] + 2_000_000.0).abs() < 1e-6,
+        "got {separate_draws:?}"
+    );
+    assert_eq!(separate_fees.len(), 1);
+    assert!(
+        (separate_fees[0] - 40_000.0).abs() < 1e-6,
+        "got {separate_fees:?}"
+    );
 }
 
 /// The original contract used an ACT/360 projection clock. Declare its

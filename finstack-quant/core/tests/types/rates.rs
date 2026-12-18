@@ -253,6 +253,26 @@ fn checked_rate_division_matches_binary64_quotients() {
             .unwrap();
         assert_eq!(divided.as_decimal().to_bits(), expected.to_bits());
     }
+    // Underflow, overflow, zero divisor, and non-finite divisor boundaries.
+    assert!(
+        Rate::from_decimal(f64::from_bits(1))
+            .unwrap()
+            .checked_div(2.0)
+            .is_err()
+    );
+    assert!(
+        Rate::from_decimal(f64::MAX)
+            .unwrap()
+            .checked_div(0.5)
+            .is_err()
+    );
+    assert!(Rate::from_decimal(0.05).unwrap().checked_div(0.0).is_err());
+    assert!(
+        Rate::from_decimal(0.05)
+            .unwrap()
+            .checked_div(f64::NAN)
+            .is_err()
+    );
 }
 
 #[test]
@@ -272,12 +292,24 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(128))]
 
     #[test]
-    fn checked_rate_division_is_sign_symmetric(
-        decimal in -1_000.0_f64..1_000.0,
-        divisor in prop_oneof![-1_000.0_f64..-1.0e-9, 1.0e-9_f64..1_000.0],
+    fn checked_rate_division_inverts_multiplication_and_is_sign_symmetric(
+        decimal in prop_oneof![Just(0.0), -1_000.0_f64..-1.0e-6, 1.0e-6_f64..1_000.0],
+        divisor in prop_oneof![-1_000.0_f64..-1.0e-6, 1.0e-6_f64..1_000.0],
     ) {
         let rate = Rate::from_decimal(decimal).unwrap();
-        prop_assert_eq!(rate.checked_div(divisor),(-rate).checked_div(-divisor));
+        let divided = rate.checked_div(divisor).expect("finite division in range");
+        prop_assert_eq!(
+            divided,
+            (-rate).checked_div(-divisor).expect("sign symmetric")
+        );
+        let restored = divided
+            .checked_mul(divisor)
+            .expect("round-trip multiplication");
+        let tol = 1e-12_f64.max(decimal.abs() * 1e-12);
+        prop_assert!((restored.as_decimal() - rate.as_decimal()).abs() <= tol);
+        if decimal == 0.0 {
+            prop_assert_eq!(divided.as_decimal().to_bits(), 0.0_f64.to_bits());
+        }
     }
 
     #[test]
@@ -288,5 +320,17 @@ proptest! {
         let original = Bps::new(bp);
         let scaled = original.checked_mul(multiplier).unwrap();
         prop_assert_eq!(scaled.checked_div(multiplier).unwrap(), original);
+    }
+
+    #[test]
+    fn bp_non_divisible_division_is_rejected(
+        quotient in -100_000_i32..100_000,
+        divisor in prop_oneof![-1_000_i32..-2, 2_i32..=1_000],
+        rem_frac in 1_u32..1_000,
+    ) {
+        let abs_d = divisor.unsigned_abs();
+        let remainder = ((rem_frac % (abs_d - 1)) + 1) as i32;
+        let dividend = quotient * divisor + remainder;
+        prop_assert!(Bps::new(dividend).checked_div(divisor).is_err());
     }
 }

@@ -9,16 +9,11 @@ and writes nothing. QuantLib is used only for the calendar roll and the
 Reproduces (finstack-quant/valuations/fixed-income/tests/bond/exercise_grid.rs, tolerance 0.01 each;
 the pin is the 16-steps-per-day column, the 4-steps-per-day column is a step-size recheck and is not pinned):
 
-- :147  ``109.541_931_086_627_29`` = PAR-CALL-WINDOW (this script prints 109.54193108662723, 5.7e-14 below)
-- :156  ``109.598_694_234_889_31`` = STEP-DOWN-CALLS (printed value identical)
-- :165  ``105.008_874_183_037_4`` = PUT-WINDOW (this script prints 105.00887418303735, 5.7e-14 below)
-- :174  ``101.783_640_359_773_86`` = MOIC-FLOOR (printed value identical)
-- :183  ``105.025_288_658_209_75`` = XIRR-FLOOR (this script prints 105.02528865820976, 1.4e-14 above)
-
-Three of the five literals therefore differ from this script's output in the
-last digit or two. The original worksheet printed the same digits as
-this script on the same machine, so the literals were not taken from this
-exact run; the gaps are far inside the 0.01 tolerance.
+- :147  ``109.154_166_159_514_38`` = PAR-CALL-WINDOW
+- :156  ``109.509_104_998_244_4`` = STEP-DOWN-CALLS
+- :165  ``104.768_602_022_458_61`` = PUT-WINDOW
+- :174  ``101.566_389_494_876_52`` = MOIC-FLOOR
+- :183  ``104.697_580_854_739_29`` = XIRR-FLOOR
 
 Does not reproduce: the sixth case of the same table (RATES-CREDIT-CALL, :192),
 which is ``credit_grid_reference``, and the ``strike`` and ``yield_rate``
@@ -28,7 +23,8 @@ Model, as written in this file:
 
 - Valuation date 2025-03-17. Discount curve ``USD-OIS`` of ``market()`` in the
   test file: knots (0, 1), (1, 0.98), (2, 0.96), (5, 0.88), (10, 0.70),
-  (30, 0.40) from 2025-01-01 in ACT/365 time, monotone-convex (Hagan-West)
+  (30, 0.40) from 2025-01-01 in ACT/365 time, conditioned to the valuation
+  date (75 days after the curve base) via monotone-convex (Hagan-West)
   interpolation with the forward adjustment integrated in closed form. Node
   forwards are the interval-weighted averages of the adjacent segment
   forwards, extrapolated at the two ends, with no positivity clamp.
@@ -55,10 +51,6 @@ Hard-coded here, not derived:
 - 16 (and 4) explicit steps per day and the 0.225 grid half-width, which are
   this script's own choices; the two columns differ by up to 1.3e-4 and
   neither is claimed to be converged;
-- the daily discount ratio ``D[j + 1] / D[j]`` is taken from the curve at
-  ``j`` days from its 2025-01-01 base, not at ``j`` days from the valuation
-  date (75 days later), while the Hull-White convexity term and the rolled
-  final payment are measured from the valuation date;
 - between a coupon date and its rolled payment date the full unpaid coupon
   stays in the accrued part of the strike, next to the new period's accrual.
 
@@ -71,7 +63,7 @@ from itertools import pairwise
 import math
 
 import numpy as np
-import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
+import QuantLib as ql  # type: ignore[import-not-found]
 
 CALENDAR = ql.UnitedStates(ql.UnitedStates.FederalReserve)
 DAY_COUNT = ql.Thirty360(ql.Thirty360.USA)
@@ -234,7 +226,7 @@ def pde_value(case: ExerciseCase, steps_per_day: int) -> float:
     z = -x * k * dt / dx
     down = 0.25 - 0.5 * z
     up = 0.25 + 0.5 * z
-    curve = np.array([forward_discount(t, 0) for t in range(days + 1)])
+    curve = np.array([forward_discount(t, OFFSET) for t in range(days + 1)])
     t = np.arange(days + 1) / 365
     convexity = 0.5 * (sigma / k) ** 2 * (t - 2 * (1 - np.exp(-k * t)) / k + (1 - np.exp(-2 * k * t)) / (2 * k))
     term = roll(schedule.maturity)

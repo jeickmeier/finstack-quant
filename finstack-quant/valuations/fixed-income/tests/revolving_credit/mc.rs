@@ -214,11 +214,16 @@ fn test_mc_pricer_market_anchored_zero_utilization_vol_and_vol_sensitivity() {
 
     let pv_high_vol = facility_high_vol.value(&market, val_date).unwrap();
 
-    // Allow 2% of the opening drawn balance for correlated changes
-    // in credit exposure, bounded utilization and sampling uncertainty.
+    // Independent 50k-pair MarketAnchored MC reference (`revolver_reference.py::mc_pv_high_vol`)
+    // shows wrong-way correlation (`util_credit_corr = 0.8`) and utilization vol (`sigma = 0.20`)
+    // lower lender PV by ~3,792 USD below `pv_frozen` (~17 MC SEs at 10k paths).
     assert!(
-        (pv_high_vol.amount() - 2_120_974.43).abs() < 40_000.0,
-        "{pv_high_vol:?}"
+        (pv_high_vol.amount() - 2_117_197.27).abs() < 2_500.0,
+        "pv_high_vol ({pv_high_vol:?}) drifted from MarketAnchored reference 2_117_197.27"
+    );
+    assert!(
+        pv_high_vol.amount() < pv_frozen.amount() - 1_500.0,
+        "positive util_credit_corr with sigma=0.20 must materially lower pv_high_vol ({pv_high_vol:?}) below pv_frozen ({pv_frozen:?})"
     );
 }
 

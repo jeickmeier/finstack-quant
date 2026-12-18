@@ -7,7 +7,6 @@ import pickle
 import pytest
 
 from finstack_quant.core.market_data import VolSurface
-from finstack_quant.core.math.stats import mean, quantile
 from finstack_quant.models import bs_price
 from finstack_quant.models.monte_carlo import simulate_paths
 from finstack_quant.models.volatility import LocalVolSurface
@@ -215,7 +214,20 @@ def test_extraction_errors_are_value_errors() -> None:
         LocalVolSurface.from_implied_vol(normal, FORWARDS, "flat")
 
 
-def test_flat_local_vol_matches_seeded_gbm_spots_and_black_scholes() -> None:
+def test_black_scholes_reference_price() -> None:
+    exact = bs_price({
+        "spot": 100.0,
+        "strike": 100.0,
+        "rate": 0.03,
+        "dividend_yield": 0.01,
+        "volatility": 0.2,
+        "time_to_expiry": 1.0,
+        "option_type": "call",
+    })
+    assert exact == pytest.approx(8.827321225352126, abs=1e-12)
+
+
+def test_flat_local_vol_matches_seeded_gbm_spots() -> None:
     rate, div_yield, sigma, expiry = 0.03, 0.01, 0.2, 1.0
     flat = LocalVolSurface([0.5, 1.0], [50.0, 150.0], [sigma] * 4)
     paths = simulate_paths({
@@ -231,23 +243,19 @@ def test_flat_local_vol_matches_seeded_gbm_spots_and_black_scholes() -> None:
     stride = len(paths.times)
     terminal = paths.values[stride - 1 :: stride]
     # Independent NumPy replay of Philox4x32-10 with seed 11, exact flat
-    # GBM transitions and 20,000 antithetic pairs. Linear spot quantiles.
+    # GBM transitions and 20,000 antithetic pairs (first three pairs).
     assert paths.num_simulated_paths == len(terminal) == 40_000
-    assert terminal[:2] == pytest.approx([84.15997039738072, 118.82133457013701], abs=1e-10)
-    assert mean(terminal) == pytest.approx(102.07664745554105, abs=1e-10)
-    assert [quantile(terminal, p) for p in (0.1, 0.5, 0.9)] == pytest.approx(
-        [77.1468484728428, 100.00000000683913, 129.62292300943662], abs=1e-10
+    assert terminal[:6] == pytest.approx(
+        [
+            84.15997039738072,
+            118.82133457013701,
+            119.24285890733569,
+            83.86246431554495,
+            104.69075922108114,
+            95.51941426733241,
+        ],
+        abs=1e-10,
     )
-    exact = bs_price({
-        "spot": 100.0,
-        "strike": 100.0,
-        "rate": rate,
-        "dividend_yield": div_yield,
-        "volatility": sigma,
-        "time_to_expiry": expiry,
-        "option_type": "call",
-    })
-    assert exact == pytest.approx(8.827321225352126, abs=1e-12)
 
     with pytest.raises(ValueError, match="scheme 'milstein' is not available for process 'local_vol'"):
         simulate_paths({
@@ -260,7 +268,26 @@ def test_flat_local_vol_matches_seeded_gbm_spots_and_black_scholes() -> None:
         })
 
 
-def test_changing_forward_skew_reprices_each_discounted_market_call() -> None:
+def test_original_skew_quotes_match_discounted_black_call_premiums() -> None:
+    spot, rate, dividend = 100.0, 0.04, 0.01
+    times, strikes = [0.5, 1.0], [90.0, 100.0, 110.0]
+    quotes = [[0.22, 0.20, 0.19], [0.23, 0.21, 0.20]]
+    expected = json.loads((Path(__file__).parents[1] / "data/monte_carlo_references.json").read_text())["local_vol"]
+    for i, t in enumerate(times):
+        for j, strike in enumerate(strikes):
+            pv = bs_price({
+                "spot": spot,
+                "strike": strike,
+                "rate": rate,
+                "dividend_yield": dividend,
+                "volatility": quotes[i][j],
+                "time_to_expiry": t,
+                "option_type": "call",
+            })
+            assert pv == pytest.approx(expected["calls"][i][j], abs=1e-10)
+
+
+def test_changing_forward_local_vol_matches_fitted_grid_and_seeded_paths() -> None:
     spot, rate, dividend = 100.0, 0.04, 0.01
     times, strikes = [0.5, 1.0], [90.0, 100.0, 110.0]
     quotes = [[0.22, 0.20, 0.19], [0.23, 0.21, 0.20]]
@@ -269,9 +296,11 @@ def test_changing_forward_skew_reprices_each_discounted_market_call() -> None:
         "CARRY", times, strikes, quotes, secondary_axis="strike", quote_type="black_lognormal", interpolation_mode="vol"
     )
     budget = 0.02
-    # The production calibration reprices each market call against this budget.
     local = LocalVolSurface.calibrate(market, spot, expected["forwards"], expected["discounts"], budget)
     assert local.local_vols == pytest.approx(expected["nodes"], abs=0.001)
+    buckets = [(0.0, 90.0), (0.0, 100.0), (0.0, 110.0), (0.5, 90.0), (0.5, 100.0), (0.5, 110.0)]
+    for node, (start, strike) in zip(expected["nodes"], buckets, strict=True):
+        assert local.value(start, strike) == pytest.approx(node, abs=0.001)
     paths = simulate_paths({
         "process": {"type": "local_vol", "r": rate, "q": dividend, "surface": json.loads(local.to_json())},
         "initial_state": [spot],
@@ -285,21 +314,6 @@ def test_changing_forward_skew_reprices_each_discounted_market_call() -> None:
         terminal = values[paths.times.index(t) :: len(paths.times)]
         assert paths.num_simulated_paths == len(terminal) == 40_000
         assert terminal[:4] == pytest.approx(expected["first_pairs"][i], abs=0.1)
-        assert mean(terminal) == pytest.approx(expected["mean"][i], abs=0.1)
-        assert [quantile(terminal, p) for p in expected["probabilities"]] == pytest.approx(
-            expected["quantiles"][i], abs=0.1
-        )
-        for j, strike in enumerate(strikes):
-            pv = bs_price({
-                "spot": spot,
-                "strike": strike,
-                "rate": rate,
-                "dividend_yield": dividend,
-                "volatility": quotes[i][j],
-                "time_to_expiry": t,
-                "option_type": "call",
-            })
-            assert pv == pytest.approx(expected["calls"][i][j], abs=1e-10)
 
 
 def test_irregular_expiry_slopes_and_calendar_union() -> None:

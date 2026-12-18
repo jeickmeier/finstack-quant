@@ -646,7 +646,7 @@ fn floating_horizon_materializes_crossed_fixing_for_all_methods() -> Result<()> 
     let origin = date!(2025 - 01 - 02);
     let horizon = date!(2025 - 01 - 06);
     // Offline ACT/360 simple forwards from 3% continuously compounded
-    // growth, 150 bp spread, quarterly cashflows, Following payment dates
+    // growth, 150 bp spread, quarterly cashflows, ModifiedFollowing payment dates
     // and Hagan-West USD discounts. Jan 2 issues have a one-day stub
     // paid Jan 3 using the full 91-day reset. Include the USD 125.31677245
     // projected or USD 250 published coupon in the return, excluding it

@@ -36,10 +36,10 @@ fn raw_cashflow_schedule_matches_independent_six_path_fixture() {
     assert_eq!(schedule.get_notional().initial.amount(), 10_000_000.0);
     assert_eq!(rows.len(), 61);
 
-    // Offline NumPy reference. Philox4x32-10 streams 0..2 of RCF-EXPECTED/base
-    // and their antithetic partners, exact OU transitions on the ACT/365F
-    // weekly grid with quarterly observations. USD to the nearest microdollar.
-    // Balance date, lender cash, principal change, closing funded balance.
+    // Offline Philox4x32-10 + OU schedule reference (`scripts/golden/reference/revolver_draw_option_reference.py`):
+    // streams 0..2 of RCF-EXPECTED/base and their antithetic partners, exact OU
+    // transitions on the ACT/365F weekly grid with quarterly observations. USD to
+    // the nearest microdollar. Balance date, lender cash, principal change, closing funded balance.
     let principal = [
         (
             date!(2024 - 02 - 29),
@@ -279,6 +279,69 @@ fn raw_cashflow_schedule_matches_independent_six_path_fixture() {
             assert!(
                 (row.get_amount().amount() - expected_amount).abs() < 1e-6,
                 "{row:?}"
+            );
+        }
+    }
+
+    // Reconcile raw_cashflow_schedule row-for-row against path-averaged captured MC pricing schedules.
+    let (_, captured_paths) = super::captured(&facility, &market, AS_OF);
+    let path_count = captured_paths.paths.len() as f64;
+    assert_eq!(captured_paths.paths.len(), 6);
+    for (idx, expected_row) in rows.iter().enumerate() {
+        let mut avg_amount = 0.0;
+        let mut avg_delta = 0.0;
+        let mut has_delta = false;
+        let mut avg_rate = 0.0;
+        let mut has_rate = false;
+        for path in &captured_paths.paths {
+            let sched = path.schedule.as_ref().expect("captured path schedule");
+            let p_rows = sched.get_flows();
+            assert_eq!(p_rows.len(), rows.len());
+            let matches: Vec<_> = p_rows
+                .iter()
+                .filter(|r| {
+                    r.get_kind() == expected_row.get_kind()
+                        && r.get_date() == expected_row.get_date()
+                        && r.get_reset_date() == expected_row.get_reset_date()
+                        && r.get_balance_date() == expected_row.get_balance_date()
+                })
+                .collect();
+            assert_eq!(
+                matches.len(),
+                1,
+                "expected unique matching row for {:?} on {:?}",
+                expected_row.get_kind(),
+                expected_row.get_date()
+            );
+            let p_row = matches[0];
+            avg_amount += p_row.get_amount().amount() / path_count;
+            if let Some(d) = p_row.get_principal_delta() {
+                avg_delta += d.amount() / path_count;
+                has_delta = true;
+            }
+            if let Some(r) = p_row.get_rate() {
+                avg_rate += r / path_count;
+                has_rate = true;
+            }
+        }
+        assert!(
+            (avg_amount - expected_row.get_amount().amount()).abs() < 1e-6,
+            "row {idx} ({:?}): captured avg {avg_amount} vs raw {}",
+            expected_row.get_kind(),
+            expected_row.get_amount().amount()
+        );
+        if has_delta {
+            let expected_delta = expected_row.get_principal_delta().expect("delta").amount();
+            assert!(
+                (avg_delta - expected_delta).abs() < 1e-6,
+                "row {idx} delta: captured avg {avg_delta} vs raw {expected_delta}"
+            );
+        }
+        if has_rate {
+            let expected_rate = expected_row.get_rate().expect("rate");
+            assert!(
+                (avg_rate - expected_rate).abs() < 1e-12,
+                "row {idx} rate: captured avg {avg_rate} vs raw {expected_rate}"
             );
         }
     }

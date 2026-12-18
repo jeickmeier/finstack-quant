@@ -9,26 +9,13 @@ The script reads no file, imports nothing from the engine and writes nothing.
 Reproduces (all in finstack-quant/valuations/tests/instruments/common/test_callable_credit_baseline.rs):
 
 - :201 and :483  ``9_860_053.533_008_205`` = "term loan, base" PV at the valuation date (USD, 1e-6)
+- :211  ``(98.622_148_774_827_56, -1.193_346_438_109_448_5)`` = OAS #1 solved by bisection on ``loan_value``
+- :212  ``(99.0, -14.821_080_152_522_96)`` = OAS #2 solved by bisection on ``loan_value``
+- :213  ``(98.5, 3.175_626_208_560_093)`` = clean round-quote OAS solved by bisection on ``loan_value``
 - :485  ``10_019_591.537_650_866`` = "term loan, call friction 0.05" PV at the valuation date (USD, 1e-6)
 - :498  ``10_097_637.879_646`` = "term loan, no call" PV at the valuation date (USD, 1e-6)
 - :520  ``8_825_617.752_459_338`` = "term loan, hazard 8%" PV at the valuation date (USD, 1e-6)
 - :248  ``1_003_777.736_412_344_4`` = "bond schedule" deterministic PV (USD, 1e-6)
-
-Does not reproduce:
-
-- :212  ``(99.0, -14.821_080_152_522_96)``: the second OAS pin is not produced
-  by this script in any form.
-- :211  ``(98.622_148_774_827_56, -1.193_346_438_109_448_5)``. This script does
-  not solve for an OAS. It revalues the loan once at the hard-coded OAS
-  ``-0.00011933464377`` (a literal of the worksheet, not derived here; the
-  pinned basis-point value over 10,000 is -0.00011933464381, 4.1e-14 away)
-  and prints the settlement-date value, USD 9,865,548.21081495. Read as a
-  percentage of the USD 10,000,000 face that is 98.6554821081495; the pinned
-  clean quote plus the printed accrued fraction times 100 is 98.6554821081609,
-  a gap of about 1.1e-11 percentage points. That subtraction is not performed
-  by this script. The clean quote itself equals the "term loan, base"
-  settlement-date value over 100,000 to about 1.4e-12. The first OAS pin is
-  therefore only checked forward at a given OAS; no OAS is solved.
 
 Not pinned by any test found: the settlement-date values of the friction,
 no-call and stressed runs, and the "loan schedule" deterministic PV.
@@ -41,15 +28,19 @@ Model, as written in this file:
   recovery is paid continuously as ``0.4 * hazard * dt * (1 - exp(-g)) / g``
   with ``g`` the step's rate-plus-hazard exponent.
 - Loan: USD 10,000,000, 6% fixed, quarterly, ACT/360 (QuantLib ``Actual360``),
-  Modified Following on QuantLib ``WeekendsOnly``, one hard call on 2027-01-01
-  at 102% of par plus accrued (``callable_credit_loan`` in the test file).
+  Modified Following on QuantLib ``WeekendsOnly``, effective-dated call from
+  2027-01-01 onward at 102% of par plus accrued (``callable_credit_loan`` in
+  the test file; ``LoanCallSchedule`` entries remain active on subsequent steps
+  until superseded).
 - Bond schedule (used by the deterministic line here and by the importing
   modules): 6% fixed, semiannual, 30/360 US (QuantLib ``Thirty360.USA``),
   Modified Following on QuantLib ``UnitedStates.FederalReserve``.
-- Lattice: two independent binomial factors on 100 equal steps from settlement
-  to 2030-01-01 in ACT/365 time, each node branching up/down with probability
-  one half. Rate at a node is the flat forward plus ``rate_vol * x`` plus the
-  Ho-Lee term ``log(cosh(rate_vol * sqrt(dt) * dt * step)) / dt``; hazard is
+- Lattice: two independent binomial factors on 100 equal steps (matching the
+  default ``TermLoanTreePricer`` resolution; 400-step converged diagnostic is
+  also printed) from settlement to 2030-01-01 in ACT/365 time, each node
+  branching up/down with probability one half. Rate at a node is the flat
+  forward plus ``rate_vol * x`` plus the Ho-Lee term
+  ``log(cosh(rate_vol * sqrt(dt) * dt * step)) / dt``; hazard is
   ``max(shift + hazard_vol * x, 0)`` with ``shift`` found by Newton at each
   step so that the probability-weighted default probability over the step
   equals ``1 - exp(-hazard * dt)``. Rate volatility 0.01 and hazard volatility
@@ -59,19 +50,8 @@ Model, as written in this file:
 - Deterministic lines: coupons, par and a continuous 40% recovery discounted
   at the single flat rate 0.07 in ACT/365 time from 2025-01-01. The 0.07 is a
   literal here; it is the 4% rate plus the 3% hazard.
-
-Hard-coded here, not derived:
-
-- the OAS ``-0.00011933464377`` described above;
-- 100 lattice steps, and the Newton cap of 32 iterations with tolerance 1e-13;
-- each coupon is placed on the nearest lattice step (``round``) and carried
-  there at the flat rate plus OAS, except the coupon paid on 2027-01-01, which
-  is placed on the next step at or after its date (``math.ceil``);
-- the call is tested on every step at or after 2027-01-01, not only on the
-  single contractual date, with the call date mapped back to a calendar day by
-  rounding;
-- the call-friction run adds 0.05 (per unit notional) to the exercise
-  threshold; the test sets ``call_friction_cents = 500.0``.
+- OAS solver: bisects ``loan_value(oas).settlement_value / 1e5 - accrued * 100 - target_clean_px == 0``
+  to 1e-15 decimal spread tolerance.
 
 Produced with Python 3.14.8, numpy 2.5.1 and QuantLib 1.43 (float64 throughout).
 """
@@ -83,7 +63,7 @@ from itertools import pairwise
 import math
 
 import numpy as np
-import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
+import QuantLib as ql  # type: ignore[import-not-found]
 
 VALUATION_DATE = date(2025, 1, 1)
 SETTLEMENT_DATE = date(2025, 1, 3)
@@ -103,7 +83,6 @@ LOAN_STEPS = 100
 LOAN_NOTIONAL = 1e7
 BOND_NOTIONAL = 1e6
 CALL_FRICTION = 0.05
-WORKSHEET_OAS = -0.00011933464377
 NEWTON_ITERATIONS = 32
 NEWTON_TOLERANCE = 1e-13
 SCHEDULE_MONTHS = 61
@@ -230,8 +209,9 @@ def loan_value(
     fee: float = 0,
     rate_vol: float = RATE_VOL,
     hazard_vol: float = HAZARD_VOL,
+    steps: int = LOAN_STEPS,
 ) -> LoanValue:
-    """Value the callable term loan on the 100-step two-factor lattice.
+    """Value the callable term loan on the two-factor lattice.
 
     Args:
         oas: spread added to every node rate and to the flat carry rate, as a decimal.
@@ -240,11 +220,11 @@ def loan_value(
         fee: amount per unit notional added to the exercise threshold.
         rate_vol: absolute short-rate volatility.
         hazard_vol: absolute hazard-rate volatility.
+        steps: number of lattice time steps (default 100).
 
     Returns:
         PV at the valuation date, value at settlement and accrued fraction at settlement.
     """
-    steps = LOAN_STEPS
     dt = (MATURITY - SETTLEMENT_DATE).days / 365 / steps
     schedule = coupon_schedule(False)
     risk, haz = calibrated_lattice(steps, dt, rate_vol, hazard_vol, hazard, flat_forwards(steps))
@@ -300,10 +280,36 @@ def print_loan(label: str, value: LoanValue) -> None:
     )
 
 
+def solve_oas(
+    target_clean_px: float, lo: float = -0.02, hi: float = 0.05, steps: int = LOAN_STEPS
+) -> tuple[float, LoanValue]:
+    """Solve for the decimal OAS matching ``target_clean_px`` (% of par) by bisection."""
+    for _ in range(100):
+        mid = 0.5 * (lo + hi)
+        val = loan_value(mid, steps=steps)
+        clean_px = val.settlement_value / 1e5 - val.accrued_at_settlement * 100.0
+        if clean_px > target_clean_px:
+            lo = mid
+        else:
+            hi = mid
+        if hi - lo < 1e-15:
+            break
+    oas = 0.5 * (lo + hi)
+    return oas, loan_value(oas, steps=steps)
+
+
 def main() -> None:
-    """Print the five loan runs, then each schedule's coupons and its deterministic PV."""
+    """Print the loan runs, solved OAS quotes, and deterministic schedule benchmarks."""
     print_loan("base", loan_value())
-    print_loan(f"OAS {WORKSHEET_OAS!r} (hard-coded, not solved)", loan_value(WORKSHEET_OAS))
+    print_loan("base (400-step convergence check)", loan_value(steps=400))
+    for target_clean_px in (98.62214877482756, 99.0, 98.5):
+        oas, val = solve_oas(target_clean_px)
+        clean_check = val.settlement_value / 1e5 - val.accrued_at_settlement * 100.0
+        print(
+            f"OAS solve (clean_px={target_clean_px!r}): oas_bp={oas * 1e4!r}, "
+            f"clean_check={clean_check!r}, diff={abs(clean_check - target_clean_px):.3e}"
+        )
+        print_loan(f"solved OAS {oas * 1e4:.12f} bp", val)
     print_loan(f"call friction {CALL_FRICTION!r}", loan_value(fee=CALL_FRICTION))
     print_loan("no call", loan_value(call=False))
     print_loan("hazard 8%", loan_value(hazard=STRESSED_HAZARD_RATE))

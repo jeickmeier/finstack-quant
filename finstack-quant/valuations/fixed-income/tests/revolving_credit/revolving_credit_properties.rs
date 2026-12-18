@@ -44,12 +44,13 @@ proptest! {
         }
     }
 
-    /// Property: Facility utilization rate should always be in [0, 1]
+    /// Property: Facility utilization rate should always be in [0, 1] across the full range
     #[test]
     fn prop_utilization_rate_bounded(
         commitment in 10_000_000.0f64..100_000_000.0,
-        drawn in 0.0f64..10_000_000.0,
+        util in 0.0f64..=1.0,
     ) {
+        let drawn = commitment * util;
         let facility = RevolvingCredit::builder()
             .id("TEST".into())
             .commitment(Money::new(commitment, Currency::USD).expect("valid money fixture"))
@@ -115,7 +116,12 @@ proptest! {
         let balance_after =
             calculate_drawn_balance_at_date(&facility, facility.issue_date, draw_date).unwrap();
 
-        prop_assert!(balance_after.amount()>initial_drawn,"a draw must increase the balance");
+        prop_assert!(
+            (balance_after.amount() - (initial_drawn + draw_amount)).abs() < 1e-6,
+            "draw must add exact draw_amount: got {}, expected {}",
+            balance_after.amount(),
+            initial_drawn + draw_amount
+        );
         prop_assert!(balance_after.amount() <= commitment,
             "Balance should not exceed commitment");
     }

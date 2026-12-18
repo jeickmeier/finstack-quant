@@ -12,7 +12,7 @@
     "last_reviewed_by": "jeickmeier",
     "last_reviewed_on": "2026-07-14",
     "review_interval_months": 6,
-    "regen_command": "Transcribe NPV, DV01 and the cashflow CSV from SWPM. Independently evaluate the daily Hull-White growth and innovation calculation in RECONCILIATION.md offline for the HW1F CSV and the aggregate hw_sigma_vega.",
+    "regen_command": "Transcribe NPV, DV01 and the cashflow CSV from SWPM. Regenerate the HW1F reference CSV and aggregate hw_sigma_vega via `uv run --no-sync python -m scripts.golden.reference.swpm_cap_hw1f_reference`.",
     "screenshots": [
       {
         "path": "screenshots/usd_cap_5y_atm_black__main.png",

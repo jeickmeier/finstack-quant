@@ -44,7 +44,7 @@ Produced with Python 3.14.8 and QuantLib 1.43 (QuantLib supplies the business-da
 from datetime import date, timedelta
 from math import exp
 
-import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
+import QuantLib as ql  # type: ignore[import-not-found]
 
 CALENDAR = ql.UnitedStates(ql.UnitedStates.Settlement)
 AS_OF_DATES = [date(2025, 1, 15), date(2025, 2, 15)]

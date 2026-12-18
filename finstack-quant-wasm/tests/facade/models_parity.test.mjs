@@ -360,21 +360,6 @@ const generator = () => new credit.migration.GeneratorMatrix(scale(), GENERATOR)
 const masterScale = () => new credit.pd.MasterScale(GRADES);
 const panel = () => new dtsm.YieldPanel(TENORS, YIELDS);
 const money = (estimate) => [Number(estimate.mean.amount), estimate.stderr];
-/**
- * Parse every `Money` wire amount (a decimal string) into a number. The two
- * hosts link different `exp`/`ln` implementations, so simulated amounts can
- * differ in the last digit; as numbers they get the shared tolerance.
- */
-const numericAmounts = (value) => {
-  if (Array.isArray(value)) return value.map(numericAmounts);
-  if (value === null || typeof value !== 'object') return value;
-  const keys = Object.keys(value).sort();
-  if (keys.length === 2 && keys[0] === 'amount' && keys[1] === 'currency')
-    return { amount: Number(value.amount), currency: value.currency };
-  return Object.fromEntries(
-    Object.entries(value).map(([key, item]) => [key, numericAmounts(item)])
-  );
-};
 const json = (handle) => JSON.parse(handle.toJson());
 const cube = () =>
   new core.VolCube(
@@ -807,7 +792,7 @@ const CASES = {
       payoffs: true,
     });
     european.free();
-    return numericAmounts(result.capture);
+    return result.capture;
   },
   'monte_carlo.asian': () => {
     const asian = new monteCarlo.PathDependentPricer(2000, 42, false);
@@ -819,8 +804,8 @@ const CASES = {
   'monte_carlo.lrm_greeks': () => {
     const asian = new monteCarlo.PathDependentPricer(2000, 42, false);
     return [
-      numericAmounts(asian.priceWithLrmGreeks(gbmMarket('call'), asianSettings)),
-      numericAmounts(asian.priceWithLrmGreeks(gbmMarket('put'), asianSettings, 'EUR')),
+      asian.priceWithLrmGreeks(gbmMarket('call'), asianSettings),
+      asian.priceWithLrmGreeks(gbmMarket('put'), asianSettings, 'EUR'),
     ];
   },
   'monte_carlo.lsmc': () => {
@@ -1227,11 +1212,25 @@ const plain = (value) =>
     JSON.stringify(value, (_key, item) => (ArrayBuffer.isView(item) ? Array.from(item) : item))
   );
 
+const DECIMAL_AMOUNT_RE = /^-?\d+(?:\.\d+)?$/;
+
+function moneyAmountNumber(actual, where) {
+  assert.equal(typeof actual, 'string', where);
+  assert.match(actual, DECIMAL_AMOUNT_RE, where);
+  const parsed = Number(actual);
+  assert.ok(Number.isFinite(parsed), where);
+  return parsed;
+}
+
 function assertClose(actual, expected, where) {
   if (typeof expected === 'number') {
-    assert.equal(typeof actual, 'number', where);
-    const tolerance = Math.max(ABS_TOL, REL_TOL * Math.max(Math.abs(actual), Math.abs(expected)));
-    assert.ok(Math.abs(actual - expected) <= tolerance, `${where}: ${actual} vs ${expected}`);
+    const actualNum = where.endsWith('.amount') ? moneyAmountNumber(actual, where) : actual;
+    assert.equal(typeof actualNum, 'number', where);
+    const tolerance = Math.max(
+      ABS_TOL,
+      REL_TOL * Math.max(Math.abs(actualNum), Math.abs(expected))
+    );
+    assert.ok(Math.abs(actualNum - expected) <= tolerance, `${where}: ${actualNum} vs ${expected}`);
   } else if (Array.isArray(expected)) {
     assert.ok(Array.isArray(actual), where);
     assert.equal(actual.length, expected.length, where);
@@ -1249,8 +1248,10 @@ function assertClose(actual, expected, where) {
 // checks below also cover host representation, shape and all other fields.
 function assertIndependent(actual, expected, absTol, where) {
   if (typeof expected === 'number') {
-    assert.ok(Number.isFinite(actual), where);
-    assert.ok(Math.abs(actual - expected) <= absTol, `${where}: ${actual} vs ${expected}`);
+    const actualNum = where.endsWith('.amount') ? moneyAmountNumber(actual, where) : actual;
+    assert.equal(typeof actualNum, 'number', where);
+    assert.ok(Number.isFinite(actualNum), where);
+    assert.ok(Math.abs(actualNum - expected) <= absTol, `${where}: ${actualNum} vs ${expected}`);
   } else if (expected !== null && typeof expected === 'object') {
     for (const [key, value] of Object.entries(expected)) {
       assertIndependent(actual[key], value, absTol, `${where}.${key}`);

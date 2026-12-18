@@ -155,6 +155,7 @@ fn forward_contract(label: &str, maturity: Date) -> CommodityForward {
         .contract_price_opt(Some(72.0))
         .forward_curve_id(CurveId::new("WTI-FWD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
+        .settlement_calendar_id_opt(Some("usny".into()))
         .attributes(Attributes::default())
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
         .build()
@@ -400,8 +401,8 @@ fn bench_commodity_spot_option_greeks(c: &mut Criterion) {
 
 // Asian option benchmarks
 
-// The performance panel computes USD premiums offline from the dated
-// lognormal forwards. Use its original per-position tolerance.
+// Verified by `scripts/golden/reference/exotics_equity_mc_reference.py`
+// (`verify_commodity_asian`). Use the original per-position tolerance.
 fn assert_asian_call(case: &str, value: &finstack_quant_core::money::Money) {
     let references: serde_json::Value = serde_json::from_str(include_str!(
         "../tests/performance/commodity_asian_option.json"

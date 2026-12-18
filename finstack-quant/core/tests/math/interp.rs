@@ -383,12 +383,12 @@ non_finite_query_tests!(
 // Derivative (interp_prime) Tests
 
 macro_rules! derivative_tests {
-    ($mod_name:ident, $ty:ty) => {
+    ($mod_name:ident, $ty:ty, $expected_primes:expr_2021) => {
         mod $mod_name {
             use super::*;
 
             #[test]
-            fn derivative_numerical_check() {
+            fn derivative_matches_analytic_reference() {
                 let interp = new_interp!(
                     $ty,
                     standard_knots(),
@@ -397,24 +397,18 @@ macro_rules! derivative_tests {
                 )
                 .unwrap();
 
-                let h = 1e-6;
-                for &x in &[0.5, 1.5, 2.5] {
-                    let numerical =
-                        (interp.interp(x + h).unwrap() - interp.interp(x - h).unwrap()) / (2.0 * h);
+                let expected: [f64; 3] = $expected_primes;
+                for (&x, &target) in [0.5, 1.5, 2.5].iter().zip(expected.iter()) {
                     let analytical = interp.interp_prime(x).unwrap();
                     assert!(
                         analytical.is_finite() && analytical < 0.0,
                         "Expected finite negative derivative at {x}, got {analytical}"
                     );
 
-                    let error = (analytical - numerical).abs();
+                    let error = (analytical - target).abs();
                     assert!(
-                        error < 1e-5,
-                        "Derivative mismatch at {}: analytical={}, numerical={}, error={}",
-                        x,
-                        analytical,
-                        numerical,
-                        error
+                        error < 1e-13,
+                        "Derivative mismatch at {x}: analytical={analytical}, expected={target}, error={error}"
                     );
                 }
             }
@@ -491,13 +485,42 @@ macro_rules! derivative_tests {
     };
 }
 
-derivative_tests!(deriv_linear, Interpolator<LinearStrategy>);
-derivative_tests!(deriv_log_linear, Interpolator<LogLinearStrategy>);
-derivative_tests!(deriv_cubic_hermite, Interpolator<CubicHermiteStrategy>);
-derivative_tests!(deriv_monotone_convex, Interpolator<MonotoneConvexStrategy>);
+derivative_tests!(
+    deriv_linear,
+    Interpolator<LinearStrategy>,
+    [-0.05, -0.05, -0.05]
+);
+derivative_tests!(
+    deriv_log_linear,
+    Interpolator<LogLinearStrategy>,
+    [
+        -0.049_994_519_166_319_93,
+        -0.049_993_910_385_016_445,
+        -0.049_993_194_222_960_05,
+    ]
+);
+derivative_tests!(
+    deriv_cubic_hermite,
+    Interpolator<CubicHermiteStrategy>,
+    [-0.05, -0.05, -0.05]
+);
+derivative_tests!(
+    deriv_monotone_convex,
+    Interpolator<MonotoneConvexStrategy>,
+    [
+        -0.049_838_497_671_039_95,
+        -0.049_975_556_121_065_83,
+        -0.050_176_713_872_612_15,
+    ]
+);
 derivative_tests!(
     deriv_piecewise_quadratic_forward,
-    Interpolator<PiecewiseQuadraticForwardStrategy>
+    Interpolator<PiecewiseQuadraticForwardStrategy>,
+    [
+        -0.049_874_468_088_992_61,
+        -0.049_991_449_022_573_07,
+        -0.050_145_025_474_994_78,
+    ]
 );
 
 // Type-Specific Tests
@@ -630,6 +653,29 @@ mod log_linear_specific {
 
 mod cubic_hermite_specific {
     use super::*;
+
+    #[test]
+    fn nonlinear_pchip_derivative_matches_analytic_reference() {
+        let interp = Interpolator::<CubicHermiteStrategy>::new(
+            vec![0.0, 0.5, 1.0, 2.0, 3.0].into(),
+            vec![1.0, 0.985, 0.96, 0.90, 0.84].into(),
+            ExtrapolationPolicy::Flat,
+        )
+        .unwrap();
+
+        for (x, expected) in [
+            (0.25, -0.030_625_000_000_000_027),
+            (0.75, -0.052_125_000_000_000_05),
+            (1.5, -0.061_499_999_999_999_916),
+            (2.5, -0.060_000_000_000_000_05),
+        ] {
+            let analytical = interp.interp_prime(x).unwrap();
+            assert!(
+                (analytical - expected).abs() < 1e-14,
+                "PCHIP derivative at {x}: got {analytical}, expected {expected}"
+            );
+        }
+    }
 
     #[test]
     fn extrapolation_uses_boundary_slopes() {

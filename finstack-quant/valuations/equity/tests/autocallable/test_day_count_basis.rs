@@ -1,11 +1,9 @@
 //! Autocallable discounting with a fixed ACT/365F observation clock.
 //!
-//! Independent USD references from an offline NumPy replay of Philox4x32-10
-//! for AUTO_DC_TEST and the named scenarios, 100,000 antithetic pairs.
-//! A Gaussian projection onto observation dates determines coupon eligibility
-//! and first redemption. Cash amounts were discounted on their payment dates.
-//! The comparison is conditional on the stream. The microdollar tolerance
-//! covers binary64 rounding of the projected shocks and payment sums.
+//! Independent USD references verified by
+//! `scripts/golden/reference/exotics_equity_mc_reference.py`
+//! (`verify_autocall_day_count`) via NumPy Philox4x32-10 replay for
+//! AUTO_DC_TEST and the named scenarios (100,000 antithetic pairs).
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 

@@ -163,7 +163,6 @@ fn tier2_default_timing_bigrational_extreme_scales_and_underflow() {
         0.083_333_333_333_333_33_f64.to_bits(),
         "month 13 MDR must be exact 1/12"
     );
-    assert_eq!(got_m13.to_bits(), 0.08333333333333333_f64.to_bits());
 
     // 5. Mixed 30-order-of-magnitude weights exact bit-identity against offline rational values.
     let mixed_w = [1e15, 1.0, 1e-15];
@@ -346,9 +345,10 @@ proptest! {
     #[test]
     fn tier2_proptest_default_timing_scale_and_survival_invariants(
         lifetime in 0.0_f64..=1.0,
-        raw_weights in prop::collection::vec(1u32..=1_000_000, 1..=6),
+        raw_weights in prop::collection::vec(0u32..=1_000_000, 1..=6),
         scale_exp in -40i32..=40,
     ) {
+        prop_assume!(raw_weights.iter().any(|&w| w > 0));
         let weights: Vec<f64> = raw_weights.into_iter().map(f64::from).collect();
         let scale = 2.0_f64.powi(scale_exp);
         let scaled_weights: Vec<f64> = weights.iter().map(|&w| w * scale).collect();
@@ -441,16 +441,23 @@ proptest! {
         let cl = DefaultModelSpec::cumulative_loss(cum.clone(), sev);
         let tail_m = cum.len() as u32 + 5;
         prop_assert_eq!(cl.mdr(tail_m).expect("post-tail 0"), 0.0);
-        let m_full = cl.mdr_with_survival(1,1.0).expect("full survival");
-        let m_half = cl.mdr_with_survival(1,0.5).expect("half survival");
+        let m_full = cl.mdr_with_survival(1, 1.0).expect("full survival");
+        let m_half = cl.mdr_with_survival(1, 0.5).expect("half survival");
         prop_assert!(m_full <= m_half);
-
-        let n=sevs.len() as u32;
-        let rec = RecoveryModelSpec::with_lag(0.4,6).with_severity_vector(sevs);
-        for month in 1..=n {
-            prop_assert!((0.0..=1.0).contains(&rec.recovery_rate(month).expect("recovery")));
+        if m_full <= 0.5 {
+            prop_assert!((m_half - 2.0 * m_full).abs() < 1e-11);
         }
-        prop_assert_eq!(rec.recovery_rate(n).expect("last"), rec.recovery_rate(n+50).expect("held"));
+
+        let n = sevs.len() as u32;
+        let rec = RecoveryModelSpec::with_lag(0.4, 6).with_severity_vector(sevs.clone());
+        for (month, sv) in (1..=n).zip(sevs) {
+            let got = rec.recovery_rate(month).expect("recovery");
+            prop_assert!((got + sv - 1.0).abs() < 1e-15);
+        }
+        prop_assert_eq!(
+            rec.recovery_rate(n).expect("last"),
+            rec.recovery_rate(n + 50).expect("held")
+        );
     }
 }
 

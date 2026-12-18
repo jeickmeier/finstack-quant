@@ -637,7 +637,54 @@ proptest! {
             }
         }
 
-        prop_assert_eq!(agg_orig.to_table().expect("table").row_count, agg_perm.to_table().expect("permuted").row_count);
+        // Cross-check each period bucket against aggregate_cashflows_checked.
+        for p in &periods {
+            for &ccy in &ccys {
+                let matching: Vec<(Date, Money)> = flows
+                    .iter()
+                    .copied()
+                    .filter(|(dt, m)| *dt >= p.start && *dt < p.end && m.currency() == ccy)
+                    .collect();
+                let expected = if matching.is_empty() {
+                    None
+                } else {
+                    Some(
+                        aggregate_cashflows_checked(&matching, ccy)
+                            .expect("bucket sum")
+                            .amount_decimal(),
+                    )
+                };
+                let got = agg_orig
+                    .get(&p.id)
+                    .and_then(|m| m.get(&ccy))
+                    .map(|m| m.amount_decimal());
+                prop_assert_eq!(got, expected);
+            }
+        }
+
+        // Cross-check total across all in-range periods per currency.
+        for &ccy in &ccys {
+            let in_range: Vec<(Date, Money)> = flows
+                .iter()
+                .copied()
+                .filter(|(dt, m)| {
+                    m.currency() == ccy && periods.iter().any(|p| *dt >= p.start && *dt < p.end)
+                })
+                .collect();
+            let direct_total = aggregate_cashflows_checked(&in_range, ccy).expect("total sum");
+            let bucket_flows: Vec<(Date, Money)> = agg_orig
+                .iter()
+                .filter_map(|(_, m)| m.get(&ccy).copied().map(|amt| (base, amt)))
+                .collect();
+            let from_buckets =
+                aggregate_cashflows_checked(&bucket_flows, ccy).expect("bucket total");
+            prop_assert_eq!(direct_total.amount_decimal(), from_buckets.amount_decimal());
+        }
+
+        prop_assert_eq!(
+            agg_orig.to_table().expect("table").row_count,
+            agg_perm.to_table().expect("permuted").row_count
+        );
     }
 }
 
@@ -962,8 +1009,22 @@ proptest! {
         prop_assert_eq!(r_orig.map(f64::to_bits), r_rev.map(f64::to_bits));
 
         if let Some(wal) = r_orig {
-            // The generated dates range from the valuation date through day 15000.
-            prop_assert!((0.0..=41.095_890_410_958_9).contains(&wal));
+            let eligible_dates = stream.iter().filter_map(|&(dt, money)| {
+                let eligible_date = dt > as_of || (include_as_of && dt == as_of);
+                (eligible_date && !money.amount_decimal().is_zero()).then_some(dt)
+            });
+            let min_date = eligible_dates.clone().min().expect("eligible min date");
+            let max_date = eligible_dates.max().expect("eligible max date");
+            let lo = repayment_life([(min_date, usd_i(1))], as_of, Currency::USD, include_as_of)
+                .expect("min single-flow wal")
+                .expect("positive min wal");
+            let hi = repayment_life([(max_date, usd_i(1))], as_of, Currency::USD, include_as_of)
+                .expect("max single-flow wal")
+                .expect("positive max wal");
+            prop_assert!(
+                wal >= lo - 1e-12 && wal <= hi + 1e-12,
+                "wal {wal} outside convex hull [{lo}, {hi}]"
+            );
         }
     }
 }

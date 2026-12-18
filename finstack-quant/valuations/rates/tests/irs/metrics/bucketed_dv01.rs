@@ -111,25 +111,36 @@ fn test_bucketed_vs_parallel_dv01_sanity() {
         )
         .unwrap();
 
-    let sum_bucketed = result.measures["bucketed_dv01"];
-    let parallel = result.measures["dv01"];
-    assert!(parallel.is_finite() && parallel != 0.0);
+    let mut bucket_sum = 0.0;
     for label in finstack_quant_valuations_core::metrics::STANDARD_BUCKET_LABELS {
         let key = format!("bucketed_dv01::USD_OIS::{label}");
-        assert!(result.measures[key.as_str()].is_finite(), "{key}");
+        let bucket = result.measures[key.as_str()];
+        assert!(bucket.is_finite(), "{key}");
+        bucket_sum += bucket;
     }
+    let reported_bucketed = result.measures["bucketed_dv01"];
+    assert!(
+        (bucket_sum - reported_bucketed).abs() <= 1e-8 * bucket_sum.abs().max(1.0),
+        "per-bucket sum {bucket_sum} must match bucketed_dv01 {reported_bucketed}"
+    );
+    let parallel = result.measures["dv01"];
+    assert!(parallel.is_finite() && parallel != 0.0);
+    assert!(
+        bucket_sum.abs() > 1.0,
+        "expected non-zero active bucket exposure, got {bucket_sum}"
+    );
 
-    // For single-curve OIS swap, bucketed should closely match parallel
+    // For single-curve OIS swap, bucketed sum should closely match parallel
     // Allow 1% relative + $50 absolute for numerical differences
     let tolerance = parallel.abs() * 0.01 + 50.0;
     assert!(
-        (sum_bucketed - parallel).abs() < tolerance,
+        (bucket_sum - parallel).abs() < tolerance,
         "Bucketed sum ({:.2}) should match parallel ({:.2}) within 1%.\n\
          Difference: {:.2} ({:.2}%)",
-        sum_bucketed,
+        bucket_sum,
         parallel,
-        (sum_bucketed - parallel).abs(),
-        (sum_bucketed - parallel).abs() / parallel.abs() * 100.0
+        (bucket_sum - parallel).abs(),
+        (bucket_sum - parallel).abs() / parallel.abs() * 100.0
     );
 }
 
@@ -157,15 +168,32 @@ fn test_bucketed_dv01_per_curve() {
         )
         .unwrap();
 
-    for curve in ["USD_OIS", "USD_LIBOR_3M"] {
-        for label in finstack_quant_valuations_core::metrics::STANDARD_BUCKET_LABELS {
-            let key = format!("bucketed_dv01::{curve}::{label}");
-            assert!(result.measures[key.as_str()].is_finite(), "{key}");
-        }
+    let mut sum_disc = 0.0;
+    let mut sum_fwd = 0.0;
+    for label in finstack_quant_valuations_core::metrics::STANDARD_BUCKET_LABELS {
+        let d_val = result.measures[format!("bucketed_dv01::USD_OIS::{label}").as_str()];
+        let f_val = result.measures[format!("bucketed_dv01::USD_LIBOR_3M::{label}").as_str()];
+        assert!(
+            d_val.is_finite() && f_val.is_finite(),
+            "{label}: {d_val}, {f_val}"
+        );
+        sum_disc += d_val;
+        sum_fwd += f_val;
     }
+
+    let total_bucketed = sum_disc + sum_fwd;
+    let reported_bucketed = result.measures["bucketed_dv01"];
+    assert!(
+        (total_bucketed - reported_bucketed).abs() <= 1e-8 * total_bucketed.abs().max(1.0),
+        "per-curve bucket sums ({sum_disc} + {sum_fwd} = {total_bucketed}) must match bucketed_dv01 {reported_bucketed}"
+    );
+    assert!(
+        sum_fwd.abs() > 100.0,
+        "expected material forward-curve exposure, got {sum_fwd}"
+    );
 
     // Parallel sensitivity of the 20 quarterly ACT/360 payments at 5%
     // continuous discount and projection, USD per bp. Allow USD 1 for
     // the difference between local key rates and the parallel shift.
-    assert!((result.measures["bucketed_dv01"] - (-450.694_614_969_936_14)).abs() < 1.0);
+    assert!((total_bucketed - (-450.694_614_969_936_14)).abs() < 1.0);
 }

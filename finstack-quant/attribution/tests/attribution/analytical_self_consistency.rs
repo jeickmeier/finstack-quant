@@ -1,10 +1,9 @@
 //! Independent signed rate P&Ls for 5% USD corporates.
 //!
 //! The controls use 30/360 semiannual coupons, Modified Following payment
-//! dates (QuantLib 1.43 US Settlement) and ACT/365 fixed linear discount
+//! dates (QuantLib 1.43 FederalReserve / usny) and ACT/365 fixed linear discount
 //! interpolation. Revalue the remaining contractual legs on the closing
 //! curve and against the opening curve conditioned at the closing date.
-//! Dollar tolerances cover calendar differences around US holiday rolls.
 
 use finstack_quant_attribution::{
     AttributionMethod, AttributionRequest, ExecutionPolicy, attribute_pnl,
@@ -106,15 +105,15 @@ fn run_analytical_parity_test(rate: f64, expected: f64, tolerance: f64) {
 
 #[test]
 fn test_analytical_parity_small_rate_increase() {
-    run_analytical_parity_test(0.041, -4679.03294, 4.0);
+    run_analytical_parity_test(0.041, -4679.03294, 0.01);
 }
 #[test]
 fn test_analytical_parity_large_rate_increase() {
-    run_analytical_parity_test(0.05, -45780.46698, 40.0);
+    run_analytical_parity_test(0.05, -45780.46698, 0.01);
 }
 #[test]
 fn test_analytical_parity_rate_decrease() {
-    run_analytical_parity_test(0.035, 23728.13675, 20.0);
+    run_analytical_parity_test(0.035, 23728.13675, 0.01);
 }
 
 /// Test that attribution method is correctly identified.
@@ -249,12 +248,12 @@ fn test_convexity_benefit_symmetric_moves() {
 
     // January 1 issue. The fixed opposite-shock values include convexity.
     assert!(
-        (attr_up.rates_curves_pnl.amount() + 45_454.785_18).abs() < 40.0,
+        (attr_up.rates_curves_pnl.amount() + 45_454.785_18).abs() < 0.01,
         "{}",
         attr_up.rates_curves_pnl
     );
     assert!(
-        (attr_down.rates_curves_pnl.amount() - 47_699.010_11).abs() < 40.0,
+        (attr_down.rates_curves_pnl.amount() - 47_699.010_11).abs() < 0.01,
         "{}",
         attr_down.rates_curves_pnl
     );

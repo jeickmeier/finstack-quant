@@ -541,10 +541,18 @@ fn test_embedded_option_value_uses_solved_oas_and_holder_sign() {
     let oas = result.measures["oas"];
     let actual = result.measures["embedded_option_value"];
 
-    // Independent Hull–White forward state prices with moment matching and
-    // Euler–Maclaurin boundary correction, QuantLib Fed payment dates. The
-    // Saturday call includes USD 25,000 accrued ahead of Monday payment.
-    // Clean 103, no settlement lag. Spread is decimal and holder value is USD.
+    // (a) Independent closed-form Jamshidian accuracy check (hw_base.py, with
+    // USD 25,000 accrued on Saturday call ahead of Monday payment -> 1.43 bp
+    // OAS / ~96 USD call discretization offset vs 100-step lattice), and
+    // (b) 100-step Hull–White lattice regression pin (hw_reference.py).
+    assert!(
+        (oas - 0.003_831_703_799_059_750_3).abs() < 2e-4,
+        "Jamshidian OAS check: {oas}"
+    );
+    assert!(
+        (actual - -79_001.401_599_004_98).abs() < 150.0,
+        "Jamshidian call check: {actual}"
+    );
     assert!((oas - 0.003_817_377_093_587_538).abs() < 1e-11, "{oas}");
     assert!((actual - -79_097.640_428_040_09).abs() < 1e-6, "{actual}");
 }
@@ -554,7 +562,6 @@ fn test_embedded_option_value_uses_as_of_oas_pricing_basis() {
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
 
     let as_of = date!(2025 - 01 - 02);
-    let quote_date = date!(2025 - 01 - 07);
     let quoted_oas = 0.0065;
     let mut bond = Bond::fixed(
         "EMBEDDED-QUOTE-DATE-BASIS",
@@ -592,7 +599,7 @@ fn test_embedded_option_value_uses_as_of_oas_pricing_basis() {
     .expect("BDT pricing overrides should deserialize");
 
     let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(quote_date)
+        .base_date(as_of)
         .knots([(0.0, 1.0), (7.0, 0.82)])
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
@@ -623,8 +630,8 @@ fn test_embedded_option_value_uses_as_of_oas_pricing_basis() {
             Default::default(),
         )
         .expect("same-day settlement");
-    // NumPy forward Arrow–Debreu weights, independently fitted BDT simple
-    // rates on 84 aligned steps, 65 bp OAS and USD 1,025,000 dirty strike.
+    // Segregated 84-step BDT lattice reproducibility pin (bdt_reference.py,
+    // 65 bp OAS, USD 1,025,000 dirty strike).
     let expected = -32_529.921_049_319_57;
     assert!((same_day.measures["embedded_option_value"] - expected).abs() < 1e-6);
 
@@ -689,8 +696,12 @@ fn embedded_option_vega_in_usd_per_vol_point_for_callable_and_straight_bonds() {
         .expect("bond vega should be registered");
 
     assert!(!result.measures.contains_key("vega"));
-    // Independent state-price integrals at 1% and 3% Hull–White sigma,
-    // 30 bp OAS, normalized offline to USD per one volatility point.
+    // (a) Independent closed-form Jamshidian vega at 30 bp OAS (hw_base.py:
+    // -17,510.53 USD), and (b) 100-step lattice regression pin (hw_reference.py).
+    assert!(
+        (vega - -17_510.531_690_379_49).abs() < 60.0,
+        "Jamshidian vega check: {vega}"
+    );
     assert!((vega - -17_550.144_394_284_66).abs() < 1e-6, "{vega}");
     let mut straight = bond.clone();
     straight.call_put = None;
@@ -773,9 +784,8 @@ fn test_callable_bond_oas_and_vega_use_explicit_bdt_tree_path() {
 
     let oas = result.measures["oas"];
     let vega = result.measures["embedded_option_vega"];
-    // Independent forward BDT integration on 42 aligned steps. Jan 2
-    // settlement dirty USD 1,030,138.888888889. Spread in decimal, vega
-    // in signed USD per volatility point at constant OAS.
+    // Segregated 42-step BDT lattice reproducibility pin (bdt_quotes_reference.py).
+    // Jan 2 settlement dirty USD 1,030,138.888888889.
     assert!((oas - 0.013_839_554_679_288_31).abs() < 1e-10, "{oas}");
     assert!((vega - -632.833_084_202_229_7).abs() < 1e-6, "{vega}");
 }
@@ -848,8 +858,8 @@ fn callable_bond_vega_reports_usd_per_point_for_both_requested_bumps() {
 
     let vega_half_point = vega_with_bump(&bond, &market, as_of, 0.005);
     let vega_one_point = vega_with_bump(&bond, &market, as_of, 0.01);
-    // This test exercises the public bump parameter itself. Independently
-    // integrated half- and full-point price differences in USD per point.
+    // This test exercises the public bump parameter itself. Segregated 42-step
+    // BDT lattice reproducibility pins (bdt_quotes_reference.py).
     assert!(
         (vega_half_point - -632.855_622_174_547_5).abs() < 1e-6,
         "{vega_half_point}"
@@ -911,8 +921,8 @@ fn test_callable_bdt_oas_recovers_settlement_date_clean_price() {
     let market = finstack_quant_core::market_data::context::MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
-    // Independent BDT settlement value USD 1,091,850.260381319, five
-    // 30/360 accrual days. Supply the clean quote directly to the inverse.
+    // Segregated 84-step BDT lattice reproducibility pin (bdt_quotes_reference.py,
+    // settlement value USD 1,091,850.260381319, five 30/360 accrual days).
     let quoted_clean_price_pct = 109.115_581_593_687_47;
     let forward = compute_quotes(
         &bond,
@@ -995,7 +1005,7 @@ fn test_callable_bond_value_uses_same_bdt_tree_dispatch_as_oas_pricer() {
     let canonical_tree_value = price_from_oas(&bond, &market, as_of, ModelKey::Tree, 0.0)
         .expect("canonical tree value should price");
 
-    // Independent forward BDT state-price integral, zero spread, USD.
+    // Segregated 42-step BDT lattice reproducibility pin (bdt_quotes_reference.py).
     let expected = 1_081_317.428_911_39;
     assert!(
         (direct_value.amount() - expected).abs() < 1e-6,
@@ -1021,17 +1031,27 @@ fn test_z_spread_missing_discount_curve_returns_error() {
         "USD-OIS",
     )
     .unwrap();
+    bond.settlement_convention = None;
     bond.instrument_pricing_overrides =
         InstrumentPricingOverrides::default().with_quoted_clean_price_pct(95.0);
 
-    // Market context with NO discount curves – any attempt to build a Z-spread PV should fail
+    // Market context with NO discount curves – base valuation succeeds from the
+    // clean quote without touching USD-OIS, while Z-spread calculation must fail.
     let market = finstack_quant_core::market_data::context::MarketContext::new();
+    assert!(
+        bond.value(&market, as_of).is_ok(),
+        "clean-quote base valuation with zero settlement lag must not require USD-OIS"
+    );
 
     let error = bond
         .price_with_metrics(&market, as_of, &[MetricId::ZSpread], Default::default())
         .expect_err("Z-spread requires the discount curve");
     assert!(
-        matches!(&error, PricingError::MissingMarketData { missing_id, .. } if missing_id == "USD-OIS"),
+        matches!(
+            &error,
+            PricingError::MissingMarketData { missing_id, .. }
+                if missing_id.contains("z_spread") && missing_id.contains("USD-OIS")
+        ),
         "expected a missing USD-OIS discount curve, got {error}"
     );
 }

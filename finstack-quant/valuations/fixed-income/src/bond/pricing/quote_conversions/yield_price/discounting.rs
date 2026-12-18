@@ -255,5 +255,22 @@ mod tests {
             let price = price_from_ytm_timed(flows, frequency, rate, comp).unwrap();
             assert!((price - expected).abs() < 1e-10);
         }
+
+        // Exercise date <= as_of filtering directly through price_from_ytm.
+        let as_of = date!(2025 - 01 - 01);
+        let bond = Bond::builder()
+            .id("PAST-FLOW-YTM".into())
+            .notional(cash)
+            .issue_date(date!(2024 - 01 - 01))
+            .maturity(future)
+            .cashflow_spec(CashflowSpec::fixed(0.05, frequency, DayCount::Act365F).unwrap())
+            .quote_compounding(Compounding::Periodic(std::num::NonZeroU32::MIN))
+            .discount_curve_id("USD-OIS".into())
+            .attributes(Default::default())
+            .build()
+            .unwrap();
+        let dated_flows = vec![(date!(2024 - 01 - 01), cash), (future, cash)];
+        let ytm_price = price_from_ytm(&bond, &dated_flows, as_of, 0.05).unwrap();
+        assert!((ytm_price - 95.23809523809524).abs() < 1e-10);
     }
 }

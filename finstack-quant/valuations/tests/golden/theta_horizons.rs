@@ -594,12 +594,13 @@ fn one_day_theta_across_cashflow_dates_is_never_notional_sized() {
             expected,
             "{name} payment dates"
         );
+        let one_day = json!({"theta_period": {"count": 1, "unit": "days"}});
         for &(date, outcome) in *payments {
             let start = parse_iso_date(date)
                 .expect("payment date")
                 .previous_day()
                 .expect("day before payment");
-            let actual = price_at(case, &start.to_string(), &theta, None);
+            let actual = price_at(case, &start.to_string(), &theta, one_day.as_object());
             match (actual, outcome) {
                 (Ok(Some(value)), Ok(limit)) if value.abs() < limit => {}
                 (Err(error), Err(reason)) if error.contains(reason) => {}

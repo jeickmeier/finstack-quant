@@ -121,8 +121,8 @@ fn premium_leg_scales_linearly_with_notional_when_accrual_on_default_enabled() {
 
     // Independent 44-digit Decimal reference from the Hagan-West
     // cumulative log discounts at each day and the exact default accrual
-    // integral between them. Quarterly ACT/360, QuantLib 1.43 US settlement
-    // dates, half-day bias. Allow USD 1e-14 per dollar for daily roundoff.
+    // integral between them. Quarterly ACT/360, QuantLib 1.43
+    // UnitedStates::FederalReserve dates, half-day bias. Allow USD 1e-14 per dollar for daily roundoff.
     assert!(
         (pv_unit - 0.029_522_396_790_165_658).abs() < 1e-14,
         "unit {pv_unit}"
@@ -184,7 +184,7 @@ fn seasoned_clean_par_spread_zeroes_npv_and_pv01_excludes_accrued() {
     );
 
     // Independent 44-digit Decimal integration on the Hagan-West curve
-    // and QuantLib 1.43 US settlement dates. The clean PV01 includes
+    // and QuantLib 1.43 UnitedStates::FederalReserve dates. The clean PV01 includes
     // half-day default accrual and a 13-day rebate settling Jan 6.
     // Dirty PV01 uses only scheduled coupons on unadjusted rolls.
     // Allow USD 1e-6 in price and USD 1e-9 per bp for daily roundoff.
@@ -553,8 +553,8 @@ fn test_premium_leg_per_bp_matches_risky_annuity_without_accrual_on_default() {
     let per_bp_without_aod =
         premium_leg_annuity(&cds, &disc, &credit, as_of, ONE_BASIS_POINT, false)
             .expect("premium leg per bp");
-    // Independent 44-digit Decimal coupon ledger at QuantLib 1.43 US
-    // settlement dates with Hagan-West discounting and ACT/365F survival.
+    // Independent 44-digit Decimal coupon ledger at QuantLib 1.43
+    // UnitedStates::FederalReserve dates with Hagan-West discounting and ACT/365F survival.
     // Allow 1e-14 per bp (1e-10 at unit spread) for floating-point error.
     assert!(
         (risky_annuity_val - 4.199_567_947_708_296).abs() < 1e-10,
@@ -642,7 +642,7 @@ fn test_npv_full_discounts_dated_upfront() {
     // Independent ACT/365F piecewise exponential integrals at 44-digit
     // Decimal precision. Each of the 25 substeps per year discounts at
     // nearest whole days. Dirty quarterly ACT/360 coupons use unadjusted
-    // rolls, QuantLib 1.43 US settlement payment dates and no default
+    // rolls, QuantLib 1.43 UnitedStates::FederalReserve payment dates and no default
     // accrual bias. Protection starts Jan 2. USD 150k settles July 1,
     // 181 days from valuation. USD 1e-8 permits floating-point roundoff.
     assert!(

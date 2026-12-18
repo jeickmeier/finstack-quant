@@ -230,7 +230,7 @@ fn decimal_arithmetic_matches_the_exact_reference() {
         }
     }
     let rows = include_str!("decimal_arithmetic.csv").lines().skip(1);
-    assert_eq!(rows.clone().count(), 231);
+    assert_eq!(rows.clone().count(), 346);
     for row in rows {
         let fields: Vec<_> = row.split(',').collect();
         let [lhs, rhs, add0, sub0, add2, sub2, add28, sub28, mul, div] = fields[..] else {
@@ -278,15 +278,26 @@ impl Lcg {
     }
 }
 
-// Retain the broad seeded stress population for commutativity and
-// sign symmetry independently of the exact numerical cases above.
+// Retain the broad seeded stress population for commutativity, sign
+// symmetry, exact identity laws, and scale-28 half-even tie parity.
 fn check_symmetries(a: Decimal, b: Decimal) {
     for minor in [0, 2, 28] {
         assert_eq!(repr_add(a, b, minor), repr_add(b, a, minor));
         assert_eq!(repr_sub(a, b, minor), repr_sub(-b, -a, minor));
+        assert_eq!(repr_add(a, -a, minor), Ok(Decimal::ZERO));
+        assert_eq!(repr_sub(a, a, minor), Ok(Decimal::ZERO));
+        assert_eq!(repr_add(a, Decimal::ZERO, minor), Ok(a));
+        assert_eq!(repr_sub(a, Decimal::ZERO, minor), Ok(a));
     }
     assert_eq!(repr_mul(a, b), repr_mul(b, a));
     assert_eq!(repr_div(a, b), repr_div(-a, -b));
+    assert_eq!(repr_mul(a, Decimal::ONE), Ok(a));
+    assert_eq!(repr_mul(a, Decimal::ZERO), Ok(Decimal::ZERO));
+    assert_eq!(repr_div(a, Decimal::ONE), Ok(a));
+    assert_eq!(repr_div(a, -Decimal::ONE), Ok(-a));
+    if !a.is_zero() {
+        assert_eq!(repr_div(a, a), Ok(Decimal::ONE));
+    }
 }
 
 #[test]
@@ -295,10 +306,12 @@ fn decimal_arithmetic_preserves_symmetries_across_scales() {
     for _ in 0..20_000 {
         check_symmetries(rng.decimal(), rng.decimal());
     }
-    // Exact half-even ties at the coefficient limit.
+    // Exact half-even ties at the coefficient limit and scale-28 tie parity.
     for _ in 0..5_000 {
         let m = ((rng.next() as i128) * (rng.next() as i128)) % MAX_COEFFICIENT as i128;
-        let a = Decimal::from_i128_with_scale(m | 1, (rng.next() % 29) as u32);
+        let odd_m = m | 1;
+        let scale = (rng.next() % 29) as u32;
+        let a = Decimal::from_i128_with_scale(odd_m, scale);
         for b in [
             Decimal::new(5, 1),
             Decimal::new(5, 2),
@@ -307,6 +320,27 @@ fn decimal_arithmetic_preserves_symmetries_across_scales() {
             Decimal::new(125, 3),
         ] {
             check_symmetries(a, b);
+        }
+        // At scale 28, odd_m * 0.5 and odd_m / 2 are exact half-way ties:
+        // half-even rounding must yield an even mantissa whenever scale == 28.
+        let tie_s28 = Decimal::from_i128_with_scale(odd_m, 28);
+        if let Ok(prod) = repr_mul(tie_s28, Decimal::new(5, 1))
+            && prod.scale() == 28
+        {
+            assert_eq!(
+                prod.mantissa() % 2,
+                0,
+                "half-even tie failed for {tie_s28} * 0.5"
+            );
+        }
+        if let Ok(quot) = repr_div(tie_s28, Decimal::from(2))
+            && quot.scale() == 28
+        {
+            assert_eq!(
+                quot.mantissa() % 2,
+                0,
+                "half-even tie failed for {tie_s28} / 2"
+            );
         }
     }
 }

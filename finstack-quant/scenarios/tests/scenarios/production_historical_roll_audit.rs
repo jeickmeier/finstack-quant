@@ -128,23 +128,20 @@ fn production_history_reuses_the_pricing_boundary_recalibration_provider() {
                 .with_recalibration_provider(provider),
         )
         .expect("historical full revaluation");
-    // Independent daily midpoint integration with 40% recovery of par,
-    // U.S. semiannual coupons, ACT/360 intensity and a 5.1% 1Y OIS quote.
-    // Allow USD 15 on USD 1mm for CDS accrual and OIS settlement dates.
+    // Independent chained USD-SOFR-OIS bootstrap + ISDA CDS bootstrap with
+    // 40% daily fractional recovery of par on U.S. corporate semiannual cashflows.
     let actual = result.measures["hvar"];
     assert!(
-        (actual - (-994.17259)).abs() < 15.,
+        (actual - (-992.76653735)).abs() < 0.01,
         "historical credit P&L {actual}"
     );
-    // Routing parity, separate from the independent control above: the
-    // metric replays the scenario through the same recalibration provider as
-    // `apply_market_scenario`, so its one-scenario P&L is the bond's own
-    // revaluation on that replayed market.
-    let replayed = bond.value(&shocked, origin).expect("shocked PV").amount()
-        - bond.value(&market, origin).expect("source PV").amount();
     assert!(
-        (actual - replayed).abs() < 1e-6,
-        "historical P&L {actual} must equal the replayed market P&L {replayed}"
+        (bond.value(&market, origin).expect("source PV").amount() - 990_661.478137).abs() < 0.01,
+        "source PV mismatch"
+    );
+    assert!(
+        (bond.value(&shocked, origin).expect("shocked PV").amount() - 989_668.711600).abs() < 0.01,
+        "shocked PV mismatch"
     );
 }
 

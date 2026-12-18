@@ -12,11 +12,8 @@ finstack-quant/valuations/fixed-income/src/revolving_credit/pricing/path_generat
 - :998   covariance of the 2027-01-01 short rate with that discount,
   ``-0.000_312_810_203_818_434_4``
 - :1005  first-quarter utilization/short-rate correlation, ``0.698_539_154_201_042_3``
-- :993   comment, standard errors 0.0000150 (discount) and 0.0000153 (covariance)
+- :993   comment, standard errors 0.0000150 (discount) and 0.0000152 (covariance)
   for 1,024 antithetic pairs; :1001-1002 comment, correlation sampling error about 0.016
-
-The 10,000-single-path block at the end is printed as the worksheet printed it;
-no literal in that test file was matched against it.
 
 Model and conventions, all written into this file and mirroring the test's setup:
 
@@ -33,8 +30,7 @@ Model and conventions, all written into this file and mirroring the test's setup
   lemma for jointly Gaussian variables).
 - Standard errors divide by 32, the square root of 1,024 pairs, and use
   ``cosh(v) - 1`` for the variance of an antithetic pair average of a unit-mean
-  lognormal with log-variance ``v``. The second block divides by 100 for 10,000
-  independent single paths.
+  lognormal with log-variance ``v``.
 - Utilization is an Ornstein-Uhlenbeck state with annual reversion speed 1.0,
   innovation correlation 0.7 with the rate state, observed after the first
   quarter of 91 days on ACT/365F. The exponents 1.1, 2 and 0.2 are the sum of
@@ -59,8 +55,6 @@ COMBINED_REVERSION = 1.1
 TWICE_UTILIZATION_REVERSION = 2
 TWICE_RATE_REVERSION = 0.2
 SQRT_ANTITHETIC_PAIRS = 32
-SQRT_SINGLE_PATHS = 100
-STANDARD_ERRORS = 5
 
 
 def reversion_integral(years: float) -> float:
@@ -113,26 +107,6 @@ def main() -> None:
     print(f"standard error of the mean discount = {discount_error!r}")
     print(f"standard error of the covariance = {covariance_error!r}")
     print(f"standard error of the correlation = {(1 - correlation**2) / SQRT_ANTITHETIC_PAIRS!r}")
-
-    print("-- 10,000 independent single paths --")
-    discount_error = discount * sqrt(exp(integral_variance) - 1) / SQRT_SINGLE_PATHS
-    covariance_error = (
-        discount
-        * sqrt(
-            state_variance * (exp(integral_variance) - 1)
-            + state_integral_covariance**2 * (4 * exp(integral_variance) - 3)
-        )
-        / SQRT_SINGLE_PATHS
-    )
-    print(f"mean bank discount to the final cash date = {discount!r}")
-    print(f"covariance of short rate and bank discount = {covariance!r}")
-    print(f"first-quarter utilization/rate correlation = {correlation!r}")
-    print(f"standard error of the mean discount = {discount_error!r}")
-    print(f"standard error of the covariance = {covariance_error!r}")
-    print(f"standard error of the correlation = {(1 - correlation**2) / SQRT_SINGLE_PATHS!r}")
-    print(f"five standard errors of the mean discount = {STANDARD_ERRORS * discount_error!r}")
-    print(f"five standard errors of the covariance = {STANDARD_ERRORS * covariance_error!r}")
-    print(f"five standard errors of the correlation = {STANDARD_ERRORS * (1 - correlation**2) / SQRT_SINGLE_PATHS!r}")
 
 
 if __name__ == "__main__":

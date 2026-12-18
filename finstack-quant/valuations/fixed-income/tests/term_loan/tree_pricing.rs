@@ -706,3 +706,59 @@ fn term_loan_tree_prices_are_bit_pinned() {
         "term loan tree prices moved off the pinned single-step baseline: short_rate={short_rate} rates_credit={rates_credit} bits={got:?}"
     );
 }
+
+#[test]
+fn term_loan_short_rate_tree_conditions_curve_to_origin_date() {
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_core::math::interp::InterpStyle;
+
+    let base = date!(2025 - 01 - 01);
+    let as_of = date!(2025 - 06 - 02);
+    let mut loan = build_callable_loan(date!(2025 - 01 - 01));
+    loan.settlement_days = 0;
+    let origin = loan.settlement_date(as_of).expect("origin date");
+    assert_eq!(origin, as_of);
+
+    let unconditioned = DiscountCurve::builder("USD-OIS")
+        .base_date(base)
+        .knots([
+            (0.0, 1.0),
+            (1.0, 0.98),
+            (2.0, 0.95),
+            (5.0, 0.85),
+            (10.0, 0.65),
+        ])
+        .interp(InterpStyle::LogLinear)
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("unconditioned curve");
+    let conditioned = unconditioned.condition(origin).expect("conditioned curve");
+
+    let pricer = finstack_quant_valuations_fixed_income::term_loan::TermLoanTreePricer;
+    let pv_from_unconditioned = pricer
+        .price_callable(
+            &loan,
+            &MarketContext::new()
+                .insert(unconditioned)
+                .expect("insert unconditioned curve"),
+            as_of,
+        )
+        .expect("price with unconditioned curve")
+        .amount();
+    let pv_from_conditioned = pricer
+        .price_callable(
+            &loan,
+            &MarketContext::new()
+                .insert(conditioned)
+                .expect("insert conditioned curve"),
+            as_of,
+        )
+        .expect("price with pre-conditioned curve")
+        .amount();
+
+    assert!(
+        (pv_from_unconditioned - pv_from_conditioned).abs() < 1e-10,
+        "term loan short-rate tree should condition discount curve to origin={origin}: {pv_from_unconditioned} vs {pv_from_conditioned}"
+    );
+}

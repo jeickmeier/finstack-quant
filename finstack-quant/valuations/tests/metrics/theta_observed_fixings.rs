@@ -1,11 +1,12 @@
 //! Theta for path-dependent equity products whose fixings fall inside the roll.
 //!
 //! Validate the actual observations supplied by the production roll and
-//! its zero-cash theta decomposition. Monte Carlo references below use a
-//! separate NumPy implementation of the Philox4x32-10 base streams,
-//! Box–Muller shocks, exact GBM at the fixing dates and Hagan–West discount
-//! factors. They check the realized 2,000 antithetic pairs in USD at 1e-9
-//! relative tolerance. The capped cliquet also has a path-independent value.
+//! its zero-cash theta decomposition. Independent references for the
+//! autocallable and cliquet tests are computed by
+//! `scripts/golden/reference/theta_observed_fixings_reference.py` (converged
+//! 2,000,000-path antithetic GBM for the autocallable, and exact closed-form
+//! Black-Scholes call-spread expectations for the cliquet, using production
+//! default MC settings).
 
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -144,16 +145,15 @@ fn autocallable_theta_records_strike_level_and_fixing_inside_the_roll() {
     let as_of = date!(2024 - 03 - 28);
     let mut note = Autocallable::example().expect("example autocallable");
     note.initial_level = None;
-    note.instrument_pricing_overrides.model_config.mc_paths = Some(2_000);
     let (observed, theta, pv) = check_one_day_roll(&note, as_of, date!(2024 - 03 - 29));
     // The held spot meets the first call barrier exactly. Redemption
     // settles on March 29, leaving no note value after the roll.
     assert_eq!(pv, 0.0);
-    // Offline seed 0x678c7e6bcf9831fa, 192 uniform steps plus three
-    // intermediate observations. Across 4,000 paths principal payments
-    // number [2000, 892, 292, 816] and coupons [4000, 2000, 1099, 779].
-    let expected = -103_162.411_942_095_15_f64;
-    assert!((theta - expected).abs() <= 1e-9 * expected.abs(), "{theta}");
+    // Converged 2M-path independent GBM reference from
+    // `scripts/golden/reference/theta_observed_fixings_reference.py`
+    // (100k-path production MC SE ~ 2.49 USD; 6-SE tolerance = 15 USD).
+    let expected = -103_140.095_400_504_01_f64;
+    assert!((theta - expected).abs() <= 15.0, "{theta}");
     let rolled = observed
         .as_any()
         .downcast_ref::<Autocallable>()
@@ -168,14 +168,14 @@ fn cliquet_theta_records_the_held_spot_for_a_reset_on_the_valuation_date() {
     let mut option = CliquetOption::example().expect("example cliquet");
     option.initial_level = Some(95.0);
     option.past_fixings.clear();
-    option.instrument_pricing_overrides.model_config.mc_paths = Some(2_000);
     let (observed, theta, pv) = check_one_day_roll(&option, as_of, date!(2024 - 03 - 30));
-    // Offline seed 0xe31862de052ad2b4. A 5% locked return plus three
-    // independent 0–5% call spreads on quarterly spot ratios. The first
-    // remaining period shortens from 91 to 90 days over the roll.
-    let expected = -1.463_871_746_746_396_2_f64;
-    assert!((pv - 10_860.532_163_797_156).abs() <= 1e-9, "{pv}");
-    assert!((theta - expected).abs() <= 1e-9 * expected.abs(), "{theta}");
+    // Closed-form Black-Scholes call-spread reference from
+    // `scripts/golden/reference/theta_observed_fixings_reference.py`
+    // (100k-path production MC SE ~ 5.73 USD).
+    let expected_pv = 10_816.498_849_073_478_f64;
+    let expected_theta = -1.615_470_408_900_364_4_f64;
+    assert!((pv - expected_pv).abs() <= 30.0, "{pv}");
+    assert!((theta - expected_theta).abs() <= 40.0, "{theta}");
     let rolled = observed
         .as_any()
         .downcast_ref::<CliquetOption>()

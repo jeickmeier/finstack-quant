@@ -66,7 +66,7 @@ import math
 from pathlib import Path
 
 import numpy as np
-import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
+import QuantLib as ql  # type: ignore[import-not-found]
 
 ROOT = Path(__file__).resolve().parents[3]
 GOLDENS = ROOT / "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens"

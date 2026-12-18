@@ -15,10 +15,8 @@ use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
 use time::Month;
 use time::macros::date;
 
-// Independent piecewise intensity controls. Discount the daily change in
-// survival at the interval midpoint and defer the continuous premium by half
-// a quarter (45 days), with ACT/360 accrual and 60% LGD. A 3 bp intensity
-// budget covers CDS step-in, business days and quarterly accrual details.
+// Independent ISDA daily-integration piecewise intensity controls (0.5/360
+// ACT/360 default accrual bias, USNY business-day schedule, 60% LGD).
 // Always check market quote delivery separately at full bp precision.
 fn check_credit(curve: &HazardCurve, controls: &[(Date, f64, f64)]) {
     let recipe = curve.hazard_calibration().expect("hazard recipe");
@@ -30,15 +28,15 @@ fn check_credit(curve: &HazardCurve, controls: &[(Date, f64, f64)]) {
         let quote = input.quote["spread_bp"].as_f64().unwrap();
         assert!((quote - bp).abs() < 1e-9, "{date}: quote {quote} vs {bp}");
         let seen = curve.hazard_rate(input.pillar_time).unwrap();
-        assert!((seen - lambda).abs() < 0.0003, "{date}: {seen} vs {lambda}");
+        assert!((seen - lambda).abs() < 1e-6, "{date}: {seen} vs {lambda}");
     }
 }
 
-// Same independent midpoint integration for the unshocked three-pillar curve.
+// Independent ISDA daily-integration controls for the unshocked three-pillar curve.
 const USD_ANNIVERSARY: &[(Date, f64, f64)] = &[
-    (date!(2026 - 01 - 01), 60., 0.00993696),
-    (date!(2028 - 01 - 01), 90., 0.01763332),
-    (date!(2030 - 01 - 01), 120., 0.02866051),
+    (date!(2026 - 01 - 01), 60., 0.0099342712),
+    (date!(2028 - 01 - 01), 90., 0.0176388231),
+    (date!(2030 - 01 - 01), 120., 0.0286640682),
 ];
 
 fn calibrate_test_hazard(
@@ -226,11 +224,11 @@ fn test_par_cds_bump_integration() {
     check_credit(
         &bumped,
         &[
-            (date!(2026 - 01 - 01), 60., 0.00993696),
-            (date!(2030 - 01 - 01), 130., 0.02495663),
+            (date!(2026 - 01 - 01), 60., 0.0099342712),
+            (date!(2030 - 01 - 01), 130., 0.0249616013),
         ],
     );
-    assert!((original_lambda - 0.02279962).abs() < 0.0003);
+    assert!((original_lambda - 0.0228041880).abs() < 1e-6);
     assert!(
         l_5y > original_lambda,
         "Hazard rate should increase from Par CDS spread bump: original {}, got {}",
@@ -319,18 +317,17 @@ fn test_par_cds_bump_reprices_credit_bond() {
         .amount();
 
     // Independent semiannual U.S. corporate cashflows, log-linear
-    // discounts, 40% daily fractional recovery. The USD 750 budget on
-    // USD 1mm allows 1.5 bp of equivalent credit spread over five years.
-    assert!((pv_base - 1020873.3986).abs() < 750., "base {pv_base}");
+    // discounts, 40% daily fractional recovery of par.
+    assert!((pv_base - 1_020_887.445_6).abs() < 0.01, "base {pv_base}");
     assert!(
-        (pv_bumped - 1009396.7147).abs() < 750.,
+        (pv_bumped - 1_009_412.981_4).abs() < 0.01,
         "bumped {pv_bumped}"
     );
     check_credit(
         &market_after.get_hazard("USD-CDS").unwrap(),
         &[
-            (date!(2026 - 01 - 01), 85., 0.01411357),
-            (date!(2030 - 01 - 01), 145., 0.02693682),
+            (date!(2026 - 01 - 01), 85., 0.0141115077),
+            (date!(2030 - 01 - 01), 145., 0.0269306143),
         ],
     );
     assert!(
@@ -367,28 +364,28 @@ fn roll_with_discount_and_par_cds_bump_survives_knot_on_roll_tenor() {
             "1M",
             date!(2025 - 02 - 17),
             0.8919483690045327,
-            0.02760750,
+            0.02757499,
             4,
         ),
         (
             "3M",
             date!(2025 - 04 - 15),
             0.8920022195585254,
-            0.02760713,
+            0.02757438,
             4,
         ),
         (
             "6M",
             date!(2025 - 07 - 15),
             0.8922279821914056,
-            0.02760671,
+            0.02757429,
             4,
         ),
         (
             "1Y",
             date!(2026 - 01 - 15),
             0.8929558594522273,
-            0.03226057,
+            0.03222495,
             3,
         ),
     ] {
@@ -489,7 +486,7 @@ fn roll_with_discount_and_par_cds_bump_survives_knot_on_roll_tenor() {
         assert_eq!(inputs.len(), count);
         let seen = rolled.hazard_rate(inputs[0].pillar_time).unwrap();
         assert!(
-            (seen - first_lambda).abs() < 0.0003,
+            (seen - first_lambda).abs() < 1e-6,
             "{period} intensity {seen}"
         );
     }
@@ -635,10 +632,9 @@ fn default_engine_solves_to_par_without_explicit_provider_wiring() {
         .unwrap()
         .hazard_rate(5.0)
         .unwrap();
-    // Chained OIS bootstrap approximated with spot annual yields at
-    // 1Y, 2Y, 5Y and 10Y for the independent credit controls.
-    assert!((before - 0.02768051).abs() < 0.0003, "base {before}");
-    assert!((after - 0.03189193).abs() < 0.0003, "shocked {after}");
+    // Independent chained USD-SOFR-OIS bootstrap + ISDA CDS bootstrap.
+    assert!((before - 0.0276907065).abs() < 1e-6, "base {before}");
+    assert!((after - 0.0319035811).abs() < 1e-6, "shocked {after}");
     assert_eq!(
         recipe_spreads(&market.get_hazard("ISSUER-A-CDS").unwrap()),
         [105., 135., 155., 170., 180.]
@@ -734,15 +730,15 @@ fn sequential_same_curve_first_order_ops_compound() {
     check_credit(
         &once_market.get_hazard("USD-CDS").unwrap(),
         &[
-            (date!(2026 - 01 - 01), 85., 0.01407736),
-            (date!(2030 - 01 - 01), 145., 0.02697237),
+            (date!(2026 - 01 - 01), 85., 0.0140736398),
+            (date!(2030 - 01 - 01), 145., 0.0269782290),
         ],
     );
     check_credit(
         &twice_market.get_hazard("USD-CDS").unwrap(),
         &[
-            (date!(2026 - 01 - 01), 110., 0.01821776),
-            (date!(2030 - 01 - 01), 170., 0.03114535),
+            (date!(2026 - 01 - 01), 110., 0.0182130607),
+            (date!(2030 - 01 - 01), 170., 0.0311525640),
         ],
     );
     assert!(
@@ -849,12 +845,9 @@ fn two_independent_par_cds_curves_match_separate_applies() {
     );
 }
 
-// Example 03's USD-OIS annual yield quotes (5.1%, 4.9%, 4.5%, 4.1%)
-// approximate the discount term structure for independent ACT/360
-// midpoint integration. Conditional survival is rebased at the horizon.
-// Allow 2bp on par spreads and 20bp on ten-year survival for the OIS
-// proxy, CDS quarterly timing and calendar adjustments. The separate
-// cache comparisons use numerical precision only.
+// Independent chained USD-SOFR-OIS bootstrap + ISDA CDS horizon requoting
+// and survival rebased at the horizon. The separate cache comparisons use
+// numerical precision only.
 fn check_issuer_horizon(curve: &HazardCurve, date: Date, controls: &[(Date, f64, f64)]) {
     assert_eq!(curve.base_date(), date);
     let inputs = curve.hazard_calibration().unwrap().spread_risk_inputs();
@@ -863,29 +856,29 @@ fn check_issuer_horizon(curve: &HazardCurve, date: Date, controls: &[(Date, f64,
         assert_eq!(input.pillar_date, pillar);
         let quote = input.quote["spread_bp"].as_f64().unwrap();
         assert!(
-            (quote - bp).abs() < 2.0,
+            (quote - bp).abs() < 1e-4,
             "{date} at {pillar}: quote {quote} vs {bp}"
         );
         let actual = curve.sp_on_date(pillar).unwrap();
         assert!(
-            (actual - sp).abs() < 0.002,
+            (actual - sp).abs() < 1e-6,
             "{date} at {pillar}: survival {actual} vs {sp}"
         );
     }
 }
 
 const ONE_MONTH: &[(Date, f64, f64)] = &[
-    (date!(2027 - 06 - 20), 79.9940, 0.9862198),
-    (date!(2029 - 06 - 20), 110.9213, 0.9444874),
-    (date!(2031 - 06 - 20), 130.9866, 0.8929338),
-    (date!(2033 - 06 - 20), 145.9775, 0.8364853),
-    (date!(2036 - 06 - 20), 155.8665, 0.7604769),
+    (date!(2027 - 06 - 20), 79.98072429, 0.986225794),
+    (date!(2029 - 06 - 20), 110.91684486, 0.944481292),
+    (date!(2031 - 06 - 20), 130.98444950, 0.892909543),
+    (date!(2033 - 06 - 20), 145.97628373, 0.836422576),
+    (date!(2036 - 06 - 20), 155.86615855, 0.760379426),
 ];
 const TWO_YEARS: &[(Date, f64, f64)] = &[
-    (date!(2029 - 06 - 20), 128.4151, 0.9761566),
-    (date!(2031 - 06 - 20), 152.1884, 0.9228744),
-    (date!(2033 - 06 - 20), 166.7971, 0.8645332),
-    (date!(2036 - 06 - 20), 173.5046, 0.7859762),
+    (date!(2029 - 06 - 20), 128.51064032, 0.976149793),
+    (date!(2031 - 06 - 20), 152.27513979, 0.922848841),
+    (date!(2033 - 06 - 20), 166.87949620, 0.864467863),
+    (date!(2036 - 06 - 20), 173.58135123, 0.785874984),
 ];
 
 #[test]
@@ -916,11 +909,11 @@ fn solve_to_par_after_roll_requotes_surviving_pillars_at_the_horizon() {
             0.,
             25.,
             &[
-                (date!(2027 - 06 - 20), 104.994, 0.9819522),
-                (date!(2029 - 06 - 20), 135.9213, 0.9324885),
-                (date!(2031 - 06 - 20), 155.9866, 0.8740984),
-                (date!(2033 - 06 - 20), 170.9775, 0.8117725),
-                (date!(2036 - 06 - 20), 180.8665, 0.7284776),
+                (date!(2027 - 06 - 20), 104.98072429, 0.981959247),
+                (date!(2029 - 06 - 20), 135.91684486, 0.932480944),
+                (date!(2031 - 06 - 20), 155.98444950, 0.874070806),
+                (date!(2033 - 06 - 20), 170.97628373, 0.811702659),
+                (date!(2036 - 06 - 20), 180.86615855, 0.728370912),
             ][..],
         ),
         ("2Y", date!(2028 - 05 - 08), 0., 0., TWO_YEARS),
@@ -930,10 +923,10 @@ fn solve_to_par_after_roll_requotes_surviving_pillars_at_the_horizon() {
             0.,
             25.,
             &[
-                (date!(2029 - 06 - 20), 153.4151, 0.9715813),
-                (date!(2031 - 06 - 20), 177.1884, 0.9108305),
-                (date!(2033 - 06 - 20), 191.7971, 0.8460122),
-                (date!(2036 - 06 - 20), 198.5046, 0.7593853),
+                (date!(2029 - 06 - 20), 153.51064032, 0.971576411),
+                (date!(2031 - 06 - 20), 177.27513979, 0.910807566),
+                (date!(2033 - 06 - 20), 191.87949620, 0.845947248),
+                (date!(2036 - 06 - 20), 198.58135123, 0.759284145),
             ][..],
         ),
         (
@@ -942,11 +935,11 @@ fn solve_to_par_after_roll_requotes_surviving_pillars_at_the_horizon() {
             25.,
             0.,
             &[
-                (date!(2027 - 06 - 20), 80.0187, 0.9862198),
-                (date!(2029 - 06 - 20), 110.9134, 0.9444874),
-                (date!(2031 - 06 - 20), 130.918, 0.8929338),
-                (date!(2033 - 06 - 20), 145.8355, 0.8364853),
-                (date!(2036 - 06 - 20), 155.671, 0.7604769),
+                (date!(2027 - 06 - 20), 79.98072429, 0.986230261),
+                (date!(2029 - 06 - 20), 110.91684486, 0.944477632),
+                (date!(2031 - 06 - 20), 130.98444950, 0.892852755),
+                (date!(2033 - 06 - 20), 145.97628373, 0.836261789),
+                (date!(2036 - 06 - 20), 155.86615855, 0.760086718),
             ][..],
         ),
         (
@@ -955,11 +948,11 @@ fn solve_to_par_after_roll_requotes_surviving_pillars_at_the_horizon() {
             25.,
             25.,
             &[
-                (date!(2027 - 06 - 20), 105.0187, 0.9819535),
-                (date!(2029 - 06 - 20), 135.9134, 0.9324921),
-                (date!(2031 - 06 - 20), 155.918, 0.8741037),
-                (date!(2033 - 06 - 20), 170.8355, 0.8117785),
-                (date!(2036 - 06 - 20), 180.671, 0.7284834),
+                (date!(2027 - 06 - 20), 104.98072429, 0.981965084),
+                (date!(2029 - 06 - 20), 135.91684486, 0.932481060),
+                (date!(2031 - 06 - 20), 155.98444950, 0.874020341),
+                (date!(2033 - 06 - 20), 170.97628373, 0.811551524),
+                (date!(2036 - 06 - 20), 180.86615855, 0.728093800),
             ][..],
         ),
     ] {
@@ -1163,6 +1156,14 @@ fn standalone_roll_preserves_calibrated_hazard_for_a_later_zero_spread_shock() {
         check_issuer_horizon(&replayed, date, controls);
         for (t, _) in rolled.iter_knots() {
             assert!((rolled.sp(t).unwrap() - replayed.sp(t).unwrap()).abs() < 1e-8);
+        }
+        let sp_h = original.sp_on_date(horizon).unwrap();
+        for &(pillar, _, _) in controls {
+            let cond_sp = original.sp_on_date(pillar).unwrap() / sp_h;
+            assert!(
+                (rolled.sp_on_date(pillar).unwrap() - cond_sp).abs() < 1e-8,
+                "{period} conditional survival mismatch at {pillar}"
+            );
         }
     }
 }
@@ -1465,9 +1466,9 @@ fn par_cds_interpolated_nodes_sharing_a_pillar_solve_jointly() {
     // Offline minimum-norm solution of W x = (10,10) for the
     // ACT/360 day weights (1/2,1/2,0) and (0,365/731,366/731).
     let controls = [
-        (date!(2026 - 01 - 01), 66.6697163313282, 0.01104157),
-        (date!(2028 - 01 - 01), 103.33028366867181, 0.02045738),
-        (date!(2030 - 01 - 01), 126.67881546703495, 0.02784534),
+        (date!(2026 - 01 - 01), 66.6697163313282, 0.0110386027),
+        (date!(2028 - 01 - 01), 103.33028366867181, 0.0204637325),
+        (date!(2030 - 01 - 01), 126.67881546703495, 0.0278486392),
     ];
     check_credit(&interpolated.get_hazard("USD-CDS").unwrap(), &controls);
 
@@ -1566,9 +1567,9 @@ fn imm_5y_node_shock_matches_requote(match_mode: TenorMatchMode) {
     check_credit(
         &got,
         &[
-            (date!(2025 - 12 - 20), 60., 0.00993696),
-            (date!(2029 - 12 - 20), 130., 0.02441908),
-            (date!(2031 - 12 - 20), 150., 0.03525918),
+            (date!(2025 - 12 - 20), 60., 0.0099309344),
+            (date!(2029 - 12 - 20), 130., 0.0244236103),
+            (date!(2031 - 12 - 20), 150., 0.0352219460),
         ],
     );
 }
@@ -1664,9 +1665,9 @@ fn par_cds_shocks_are_exact_in_quote_space() {
     check_credit(
         &node_curve,
         &[
-            (date!(2026 - 01 - 01), 60., 0.00993696),
-            (date!(2028 - 01 - 01), 100., 0.02020653),
-            (date!(2030 - 01 - 01), 120., 0.02574064),
+            (date!(2026 - 01 - 01), 60., 0.0099342712),
+            (date!(2028 - 01 - 01), 100., 0.0202125617),
+            (date!(2030 - 01 - 01), 120., 0.0257435788),
         ],
     );
     let (round, curve) = quotes_after(vec![parallel(10.0), parallel(-10.0)]);

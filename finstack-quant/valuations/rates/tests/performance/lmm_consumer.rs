@@ -222,6 +222,135 @@ fn check_case(reference: &Reference) -> Value {
             "forward {rate} vs {expected}"
         );
     }
+
+    // Cross-path summary moments (mean and population std) across all 4,096 paths
+    // at exercise 0 and across surviving paths at exercise 1 (`lmm_consumer.py`).
+    let (ex0_mean_ref, ex0_std_ref) = match reference.seed {
+        7 => (
+            [
+                0.029665826152981342,
+                0.02976067724820221,
+                0.02982006857615523,
+            ],
+            [
+                0.004529641665056229,
+                0.0037496781545863327,
+                0.0033203395840439567,
+            ],
+        ),
+        42 => (
+            [
+                0.029635927066607424,
+                0.029740136451772124,
+                0.02980409762138498,
+            ],
+            [
+                0.004313564113231581,
+                0.0035740448604604496,
+                0.0031681387229597255,
+            ],
+        ),
+        20_261_107 => (
+            [
+                0.029644981924212468,
+                0.029747496905539527,
+                0.029810241308701458,
+            ],
+            [
+                0.004376938641399527,
+                0.0036365155024826084,
+                0.003228255728100927,
+            ],
+        ),
+        other => panic!("unexpected seed {other}"),
+    };
+    let n_paths = paths.len() as f64;
+    for (pos, idx) in [0usize, 10, 19].into_iter().enumerate() {
+        let vals: Vec<f64> = paths
+            .iter()
+            .map(|p| p.state(f.indices[0], 20).expect("ex0 state")[idx])
+            .collect();
+        let mean = vals.iter().sum::<f64>() / n_paths;
+        let var = vals.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / n_paths;
+        let std = var.sqrt();
+        assert!(
+            (mean - ex0_mean_ref[pos]).abs() < 1e-12,
+            "ex0[{idx}] mean={mean} vs {}",
+            ex0_mean_ref[pos]
+        );
+        assert!(
+            (std - ex0_std_ref[pos]).abs() < 1e-12,
+            "ex0[{idx}] std={std} vs {}",
+            ex0_std_ref[pos]
+        );
+    }
+    if reference.two {
+        let (surv_ref, ex1_mean_ref, ex1_std_ref) = match reference.seed {
+            7 => (
+                3_309usize,
+                [
+                    0.028044621432051404,
+                    0.02835159657206811,
+                    0.028756952197864755,
+                ],
+                [
+                    0.006155687155996997,
+                    0.0055511143762214995,
+                    0.005029629658241389,
+                ],
+            ),
+            42 => (
+                3_418usize,
+                [
+                    0.02814094021047706,
+                    0.028435567976053004,
+                    0.028819370656618326,
+                ],
+                [
+                    0.00616324359916231,
+                    0.005573426278326433,
+                    0.005077466210749909,
+                ],
+            ),
+            20_261_107 => (
+                3_309usize,
+                [
+                    0.0280803118714641,
+                    0.028370188403420565,
+                    0.028745928507767495,
+                ],
+                [
+                    0.006324960167800086,
+                    0.005693971871582495,
+                    0.0051085535802600675,
+                ],
+            ),
+            other => panic!("unexpected seed {other}"),
+        };
+        let ex1_idx = f.indices[1];
+        let surviving: Vec<_> = paths.iter().filter(|p| p.times.len() > ex1_idx).collect();
+        assert_eq!(surviving.len(), surv_ref);
+        let m = surviving.len() as f64;
+        for (pos, idx) in [4usize, 10, 19].into_iter().enumerate() {
+            let vals: Vec<f64> = surviving
+                .iter()
+                .map(|p| p.state(ex1_idx, 20).expect("ex1 state")[idx])
+                .collect();
+            let mean = vals.iter().sum::<f64>() / m;
+            let var = vals.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / m;
+            let std = var.sqrt();
+            assert!(
+                (mean - ex1_mean_ref[pos]).abs() < 1e-12,
+                "ex1[{idx}] mean={mean} vs {}",
+                ex1_mean_ref[pos]
+            );
+            assert!(
+                (std - ex1_std_ref[pos]).abs() < 1e-12,
+                "ex1[{idx}] std={std} vs {}",
+                ex1_std_ref[pos]
+            );
+        }
+    }
     assert_eq!(engine.mean.currency(), Currency::USD);
     assert_eq!(
         engine.ci_95.expect("sampled estimate").0.currency(),

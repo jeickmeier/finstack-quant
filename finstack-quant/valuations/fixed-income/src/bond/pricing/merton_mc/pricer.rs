@@ -694,16 +694,37 @@ mod tests {
                 .as_ref()
                 .expect("dated discount factors");
             assert!(!factors.is_empty());
+            for &(day, df) in factors {
+                let t = finstack_quant_core::dates::DayCount::Act365F
+                    .year_fraction(as_of, day, Default::default())
+                    .expect("valid day count");
+                assert!(
+                    (df - (-0.03 * t).exp()).abs() < 1e-12,
+                    "bank discount on {day} = {df} vs exp(-0.03 * {t})"
+                );
+            }
+            let mut summed_pv = 0.0;
             for flow in &path.cashflows {
                 let date = flow.payment_date.expect("payment date");
                 assert_eq!(Some(date), path.dates[flow.step]);
+                let expected_df = (-0.03 * flow.time).exp();
+                assert!(
+                    (flow.discount_factor.expect("df") - expected_df).abs() < 1e-12,
+                    "flow df {:?} vs {expected_df}",
+                    flow.discount_factor
+                );
                 let (_, df) = factors
                     .iter()
                     .find(|(day, _)| *day == date)
                     .expect("payment factor");
                 assert_eq!(flow.discount_factor, Some(*df));
-                assert!((0.0..=1.0).contains(df));
+                summed_pv += flow.amount.amount() * expected_df;
             }
+            assert!(
+                (summed_pv - path.pv).abs() < 1e-9,
+                "sum(flow * df) = {summed_pv} vs path.pv = {}",
+                path.pv
+            );
         }
     }
 }

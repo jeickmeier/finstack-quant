@@ -660,6 +660,7 @@ mod tests {
                 close(&fit.coefficients, &grid.point, 1e-9);
                 assert_eq!(fit.slacks.len(), grid.slacks.len());
                 assert_eq!(fit.multipliers.len(), grid.slacks.len());
+                let mut dual_gradient = vec![0.0; fit.coefficients.len()];
                 for (j, slack) in fit.slacks.iter().enumerate() {
                     let i = order(j, grid.slacks.len());
                     assert!((slack - grid.slacks[i]).abs() <= TOLERANCE);
@@ -668,8 +669,38 @@ mod tests {
                         assert!((fit.multipliers[j] - dual[i]).abs() < 1e-9);
                     } else {
                         assert!(fit.multipliers[j].is_finite() && fit.multipliers[j] >= 0.);
+                        if grid.slacks[i] > TOLERANCE {
+                            assert!(
+                                fit.multipliers[j].abs() <= TOLERANCE,
+                                "positive slack {} must have zero multiplier, got {}",
+                                grid.slacks[i],
+                                fit.multipliers[j]
+                            );
+                        }
+                    }
+                    for (acc, &coeff) in dual_gradient.iter_mut().zip(&problem.rows[j].coefficients)
+                    {
+                        *acc += fit.multipliers[j] * coeff;
                     }
                 }
+                let expected_dual_gradient = match grid.kind.as_str() {
+                    "monotone" => [
+                        0.2230513019447926,
+                        -1.3383078116684146,
+                        -74.67870980561281,
+                        -32.72190511957979,
+                        108.51587143491588,
+                    ],
+                    "capped" => [
+                        0.31995950951790064,
+                        -5.091891307278388,
+                        -80.07472053998288,
+                        -85.83154465070265,
+                        4.728113411138452,
+                    ],
+                    other => panic!("unexpected spline QP grid kind: {other}"),
+                };
+                close(&dual_gradient, &expected_dual_gradient, 1e-6);
             }
         }
     }

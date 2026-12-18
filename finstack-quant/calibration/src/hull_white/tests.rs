@@ -33,7 +33,6 @@ fn bachelier_cap_floor_price(
     .expect("valid scheduled Bachelier price")
 }
 
-/// Exact constant-sigma HW1F cap/floor price (caplets as zero-coupon bond options).
 #[test]
 fn swap_frequency_display_matches_serde_contract() {
     assert_eq!(SwapFrequency::Annual.to_string(), "annual");

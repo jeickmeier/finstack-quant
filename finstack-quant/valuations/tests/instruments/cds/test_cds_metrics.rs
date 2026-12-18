@@ -366,6 +366,12 @@ fn bucketed_cs01_quote_uses_each_off_grid_replay_pillar_once() {
     // +/-1 bp shocks, 12-point Gauss-Legendre coupon integration, USD/bp.
     // One cent covers calibration residuals after differencing.
     let bucket_sum = result.measures["bucketed_cs01"];
+    let series_sum: f64 = buckets.iter().map(|(_, v)| **v).sum();
+    let total_tol = 1e-6_f64.max(1e-10 * bucket_sum.abs());
+    assert!(
+        (series_sum - bucket_sum).abs() <= total_tol,
+        "Bucketed CS01 stored total ({bucket_sum}) must equal per-pillar sum ({series_sum})"
+    );
     assert!((bucket_sum - 4_871.751_677_93).abs() < 0.01);
     assert!((result.measures["bucketed_cs01::CORP::49m"] + 14.216_861_735).abs() < 0.01);
 

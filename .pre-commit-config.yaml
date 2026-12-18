@@ -141,7 +141,7 @@ repos:
         name: Ledgered test data files record their origin (check_fixture_origins.py)
         entry: uv run --no-sync python scripts/check_fixture_origins.py
         language: system
-        files: (\.(csv|in|json|txt)$|^scripts/check_fixture_origins\.py$|^scripts/golden/reference/)
+        files: (?i:\.(csv|in|json|jsonl|tsv|txt|yaml|yml)$)|^scripts/check_fixture_origins\.py$|^scripts/golden/reference/
         pass_filenames: false
 
       - id: schema-residue

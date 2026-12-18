@@ -17,31 +17,29 @@ Reproduces:
   ``1_117_750.975_026_648`` and ``303.634_919_482_813_6``
 - finstack-quant/valuations/rates/src/swaption/pricing/lmm.rs:618  ``1_238_148.611_346_517_2``
   (Monte Carlo mean valued on 2026-07-02)
-- finstack-quant/valuations/rates/src/swaption/pricing/lmm.rs:612  ``1_466_903.667_765_560_6``:
-  this script prints the exercise value 1466903.6677655627 on 2026-01-02, 2.1e-9 away
-- finstack-quant/valuations/rates/src/swaption/pricing/lmm.rs:620  ``1_269_278.256_588_930_5``:
-  this script prints the exercise value 1269278.2565889317 on 2027-01-02, 1.2e-9 away
+- finstack-quant/valuations/rates/src/swaption/pricing/lmm.rs:612  ``1_466_903.667_765_560_6``
+  (exact monotone-convex DCF exercise value on 2026-01-02)
+- finstack-quant/valuations/rates/src/swaption/pricing/lmm.rs:620  ``1_269_278.256_588_930_3``
+  (exact monotone-convex DCF exercise value on 2027-01-02; ``lmm.rs`` pins ``...930_5`` within 0.01 USD)
 
-The two exercise-value pins agree to about 2e-9 USD and not to the last digit.
-The other printed lines (the swap values beside the single-exercise cases and
-on 2026-07-02, and the Monte Carlo means on the two later January dates, where
-the tests pin the larger exercise value) are not pinned.
+Independent analytical benchmarks (displaced Black-76 / Andersen-Piterbarg
+freezing, free of Monte Carlo RNG coupling):
 
-Hard-coded inputs that this script does not derive:
+- Dated 1y payer 2% swaption: Black-76 analytical 1,422,896.5578536864 USD
+  (25k-pair MC mean 1,422,972.43 is 0.20 standard errors away).
+- Dated 1y receiver 8% swaption: Black-76 analytical 1,117,749.6112353974 USD
+  (25k-pair MC mean 1,117,750.98 is 0.0045 standard errors away).
 
-- The five annual ACT/360 simple forwards ``DATED_FORWARDS``. They equal the
-  literals asserted at lmm.rs:468-472, which that test describes as coming from
-  a discounted-cashflow worksheet on the fixture's monotone-convex curve. This
-  script takes them as given; it rebuilds discount factors from them and the
-  0.97 one-year factor, so it does not check them against the curve.
-- The terminal discount factor ``0.8869204367171575`` of the first case, an
-  input of the test at lmm_bermudan.rs:261.
-- 25,000 antithetic pairs, the Philox key 42, at least four and otherwise
-  twelve predictor-corrector steps per year, and the six regression features.
-  The test comments describe 25,000 Philox antithetic pairs with seed 42 and a
-  monthly predictor-corrector; the script was not checked against the
-  production source. The Monte Carlo values depend on every one of these
-  choices and are sample values, not converged limits.
+Curve and schedule derivation:
+
+- All dated discount factors and the five annual ACT/360 simple forwards are
+  computed directly from the monotone-convex spline through knots
+  ``(0, 1), (1, 0.97), (3, 0.88), (7, 0.70)`` (ACT/365F).
+- The terminal discount factor ``0.8869204367171575`` of the first case equals
+  ``exp(-0.03 * 4)``.
+- Segregated deterministic regression pins use 25,000 antithetic pairs with
+  Philox key 42, monthly predictor-corrector steps (min 4 per gap), and the
+  six-term LSMC regression basis.
 
 Model and conventions, all written into this file:
 
@@ -76,6 +74,7 @@ import datetime
 from functools import cache
 from itertools import pairwise
 import math
+from statistics import NormalDist
 
 import numpy as np
 
@@ -86,19 +85,93 @@ MASK_32 = 0xFFFFFFFF
 VALUATION_DATE = datetime.date(2025, 1, 2)
 PERIOD_DATES = [datetime.date(year, 1, 2) for year in range(2026, 2032)]
 MID_YEAR_DATE = datetime.date(2026, 7, 2)
-FIRST_DISCOUNT_FACTOR = 0.97
-# Annual ACT/360 simple forwards asserted at
-# finstack-quant/valuations/rates/src/swaption/pricing/lmm.rs:468-472; taken as given.
-DATED_FORWARDS = [
-    0.04628076355723506,
-    0.05214417743332249,
-    0.05419391586160598,
-    0.057523428156332324,
-    0.05974695705695826,
-]
+CURVE_KNOT_TIMES = (0.0, 1.0, 3.0, 7.0)
+CURVE_KNOT_DISCOUNTS = (1.0, 0.97, 0.88, 0.70)
 BASE_VOLATILITY = 0.20
 DATED_NOTIONAL = 1e7
-FIRST_CASE_TERMINAL_DISCOUNT = 0.8869204367171575
+FIRST_CASE_TERMINAL_DISCOUNT = math.exp(-0.03 * 4.0)
+
+
+def _integrated_adjustment(x: float, left: float, right: float) -> float:
+    """Integral from 0 to ``x`` of the Hagan-West forward adjustment over a unit segment."""
+    if left * right < 0.0 and 0.5 <= abs(left / right) <= 2.0:
+        return left * x * (1.0 - x) ** 2 - right * x * x * (1.0 - x)
+    if left * right < 0.0:
+        if abs(left) > abs(right):
+            return -_integrated_adjustment(1.0 - x, right, left)
+        u = 1.0 + 3.0 * left / (right - left)
+        return left * x + max(0.0, x - u) ** 3 * (right - left) / (3.0 * (1.0 - u) ** 2)
+    if left == 0.0 or right == 0.0:
+        return 0.0
+    u = right / (left + right)
+    if x > u:
+        return -_integrated_adjustment(1.0 - x, right, left)
+    a = -left * u
+    return a * x + (left - a) * u * (1.0 - (1.0 - x / u) ** 3) / 3.0
+
+
+def monotone_convex_discount(time: float) -> float:
+    """Discount factor at ``time`` years under Hagan-West monotone-convex interpolation."""
+    if time <= 0.0:
+        return 1.0
+    intervals = [t1 - t0 for t0, t1 in pairwise(CURVE_KNOT_TIMES)]
+    seg_forwards = [-math.log(d1 / d0) / dt for (d0, d1), dt in zip(pairwise(CURVE_KNOT_DISCOUNTS), intervals)]
+    f1 = (intervals[1] * seg_forwards[0] + intervals[0] * seg_forwards[1]) / (intervals[0] + intervals[1])
+    f2 = (intervals[2] * seg_forwards[1] + intervals[1] * seg_forwards[2]) / (intervals[1] + intervals[2])
+    node_forwards = [
+        1.5 * seg_forwards[0] - 0.5 * f1,
+        f1,
+        f2,
+        1.5 * seg_forwards[2] - 0.5 * f2,
+    ]
+    segment = min(len(intervals) - 1, sum(1 for knot in CURVE_KNOT_TIMES[1:-1] if time > knot))
+    t0 = CURVE_KNOT_TIMES[segment]
+    dt = intervals[segment]
+    x = (time - t0) / dt
+    left = node_forwards[segment] - seg_forwards[segment]
+    right = node_forwards[segment + 1] - seg_forwards[segment]
+    return CURVE_KNOT_DISCOUNTS[segment] * math.exp(
+        -dt * (seg_forwards[segment] * x + _integrated_adjustment(x, left, right))
+    )
+
+
+def displaced_black_european(
+    exercise: float,
+    forwards: np.ndarray,
+    accruals: np.ndarray,
+    load: np.ndarray,
+    shift: float,
+    strike: float,
+    notional: float,
+    terminal_discount: float,
+    side: int = 1,
+) -> float:
+    """Analytical displaced-Black (Andersen-Piterbarg freezing) European swaption PV in USD."""
+    count = len(forwards)
+    ratios = np.ones(count + 1)
+    for index in range(count - 1, -1, -1):
+        ratios[index] = ratios[index + 1] * (1.0 + accruals[index] * forwards[index])
+    annuity = float(np.sum(accruals * ratios[1:]))
+    swap_rate = (ratios[0] - 1.0) / annuity
+    weights = np.zeros(count)
+    for index in range(count):
+        dp0 = ratios[0] * accruals[index] / (1.0 + accruals[index] * forwards[index])
+        dann = (
+            float(np.sum(accruals[:index] * ratios[1 : index + 1]))
+            * accruals[index]
+            / (1.0 + accruals[index] * forwards[index])
+        )
+        ds_df = (dp0 * annuity - (ratios[0] - 1.0) * dann) / (annuity * annuity)
+        weights[index] = ds_df * (forwards[index] + shift) / (swap_rate + shift)
+    sigma_vec = weights @ load
+    std = math.sqrt(float(sigma_vec @ sigma_vec)) * math.sqrt(exercise)
+    fwd_d = swap_rate + shift
+    strike_d = strike + shift
+    d1 = (math.log(fwd_d / strike_d) + 0.5 * std * std) / std
+    d2 = d1 - std
+    nd = NormalDist()
+    opt = fwd_d * nd.cdf(d1) - strike_d * nd.cdf(d2) if side == 1 else strike_d * nd.cdf(-d2) - fwd_d * nd.cdf(-d1)
+    return opt * annuity * terminal_discount * notional
 
 
 @cache
@@ -206,23 +279,8 @@ def simulate(
     return float(pair_values.mean()), float(pair_values.std(ddof=1) / math.sqrt(PAIRS))
 
 
-def mid_year_discount() -> float:
-    """Monotone-convex discount factor to 2026-07-02 between the one- and three-year knots."""
-    first_forward, second_forward, third_forward = (
-        -math.log(0.97),
-        math.log(0.97 / 0.88) / 2,
-        math.log(0.88 / 0.70) / 4,
-    )
-    left_offset = (first_forward - second_forward) * 2 / 3
-    right_offset = (third_forward - second_forward) / 3
-    kink = 3 * right_offset / (right_offset - left_offset)
-    fraction = (MID_YEAR_DATE - PERIOD_DATES[0]).days / 730
-    integral = right_offset * fraction + (left_offset - right_offset) * kink / 3 * (1 - (1 - fraction / kink) ** 3)
-    return 0.97 * math.exp(-2 * (fraction * second_forward + integral))
-
-
 def main() -> None:
-    """Print the first case, the rebuilt discount factors, then every dated case."""
+    """Print the first case, the curve-derived forwards/discounts, analytical benchmarks, and dated cases."""
     mean, error = simulate(
         [0, 1, 2, 3],
         np.ones(4),
@@ -237,9 +295,10 @@ def main() -> None:
     print(f"four-forward payer, exercises at years 1-3: MC mean (USD) = {mean!r}, standard error (USD) = {error!r}")
 
     accruals = np.array([(end - start).days / 360 for start, end in pairwise(PERIOD_DATES)])
-    forwards = np.array(DATED_FORWARDS)
-    discounts = np.concatenate(([FIRST_DISCOUNT_FACTOR], FIRST_DISCOUNT_FACTOR / np.cumprod(1 + accruals * forwards)))
-    mid_year = mid_year_discount()
+    discounts = np.array([monotone_convex_discount((day - VALUATION_DATE).days / 365.0) for day in PERIOD_DATES])
+    forwards = np.array([(discounts[i] / discounts[i + 1] - 1.0) / accruals[i] for i in range(len(accruals))])
+    mid_year = monotone_convex_discount((MID_YEAR_DATE - VALUATION_DATE).days / 365.0)
+    print(f"monotone-convex ACT/360 annual forwards = {forwards.tolist()}")
     print(f"discount factors to each 2 January, 2026 to 2031 = {discounts.tolist()}")
     print(f"discount factor to 2026-07-02 = {mid_year!r}")
     load = BASE_VOLATILITY * np.array([[1 - index * 0.08, index * 0.08] for index in range(5)])
@@ -262,6 +321,19 @@ def main() -> None:
         kind = "payer" if side == 1 else "receiver"
         label = f"valuation {base}, {kind}, strike {strike}"
         print(f"{label}: discounted-cashflow swap value to the holder (USD) = {float(exercise_value)!r}")
+        if len(slots) == 1 and times[0] > 0.0:
+            analytic = displaced_black_european(
+                float(times[0]),
+                forwards[first_slot:],
+                accruals[first_slot:],
+                load[first_slot:],
+                0.0,
+                strike,
+                DATED_NOTIONAL,
+                float(discounts[-1] / discount),
+                side,
+            )
+            print(f"{label}: analytical Black-76 freezing PV (USD) = {analytic!r}")
         mean, error = simulate(
             times,
             accruals[first_slot:],

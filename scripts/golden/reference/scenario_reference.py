@@ -7,34 +7,34 @@ The script reads no file, imports nothing from the engine and writes nothing.
 Reproduces (the pins are binary doubles; this script prints 50-digit decimals
 that round to them, the last one or two digits of a pin can differ by rounding):
 
-- finstack-quant/scenarios/tests/integration/horizon.rs:659-661  issue 2025-01-02, projected
-  fixing ``0.030114038080667944``, opening ``994014.0807485278``, closing ``994440.0648004062``
-- finstack-quant/scenarios/tests/integration/horizon.rs:667-669  issue 2025-01-03, fixing
-  ``0.030112781778135755``, opening ``993888.7813474961``, closing ``994440.0648004061``
-- finstack-quant/scenarios/tests/integration/horizon.rs:676-677  issue 2025-01-02 with the
-  published 7.5% fixing, opening ``994138.7466924888``, closing ``994440.0648004061``
-- finstack-quant/scenarios/tests/integration/horizon.rs:684-685 and :691-693  issue
+- finstack-quant/scenarios/tests/integration/horizon.rs:659-662  issue 2025-01-02, projected
+  fixing ``0.030114038080667944``, opening ``994014.0807485278``, closing ``994440.0648004062``,
+  return ``0.0005546207392852498``
+- finstack-quant/scenarios/tests/integration/horizon.rs:667-670  issue 2025-01-03, fixing
+  ``0.030112781778135755``, opening ``993888.7813474961``, closing ``994440.0648004061``,
+  return ``0.0005546731820059403``
+- finstack-quant/scenarios/tests/integration/horizon.rs:676-678  issue 2025-01-02 with the
+  published 7.5% fixing, opening ``994138.7466924888``, closing ``994440.0648004061``,
+  return ``0.0005545685748107321``
+- finstack-quant/scenarios/tests/integration/horizon.rs:684-686 and :691-694  issue
   2025-01-06, opening ``993517.5582920077``, closing ``994068.6358374443``, fixing
-  ``0.030112781778135755``
+  ``0.030112781778135755``, return ``0.0005546731820060824``
 - finstack-quant-py/tests/test_scenarios_engine_parity.py:519-540  the same fixings, opening
   and closing values
 - finstack-quant-wasm/tests/facade/scenarios.test.mjs:316-336  the same fixings, opening and
   closing values
-- finstack-quant-py/tests/test_scenarios_engine_parity.py:329-331 and
+- finstack-quant-py/tests/test_scenarios_engine_parity.py:329-334 and
   finstack-quant-wasm/tests/facade/scenarios.test.mjs:763-765  deposit initial value
-  ``999876.5946955216``, terminal value ``1002266.2667288688``, P&L ``2389.6720333472``
-- finstack-quant-py/tests/test_scenarios_engine_parity.py:418  deposit initial value and the
-  +25 bp value ``998637.7897049492``
+  ``999876.5946955216``, terminal value ``1002266.2667288688``, P&L ``2389.6720333472``,
+  total return ``0.0023899669679482228``, annualized return ``0.028505070795274978``,
+  carry contribution ``0.0034203488888837974``
+- finstack-quant-py/tests/test_scenarios_engine_parity.py:418  deposit initial value,
+  +25 bp value ``998637.7897049492``, and return ``-0.0012389578845474428``
 - finstack-quant-py/tests/test_scenarios_engine_parity.py:919-923  short three deposits:
   market P&L ``3716.41497171739``, contract P&L ``149795.6684557424``, total
   ``153512.08342745976``
 
-Does not reproduce: the return ratios beside those pins (for example
-``0.0005546207392852498`` at horizon.rs:662 or ``-0.0012389578845474428`` at
-test_scenarios_engine_parity.py:418), the annualized return and carry
-contribution at test_scenarios_engine_parity.py:332-334, the coupon amounts
-quoted in the horizon.rs comment, and the bond values at
-test_scenarios_engine_parity.py:419. None of these is computed or printed here.
+Does not reproduce: the bond values at test_scenarios_engine_parity.py:419.
 
 Conventions, all written into this file:
 
@@ -69,7 +69,7 @@ and QuantLib 1.43 (QuantLib supplies the calendar and date arithmetic only).
 from decimal import Decimal, getcontext
 from itertools import pairwise
 
-import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
+import QuantLib as ql  # type: ignore[import-not-found]
 
 getcontext().prec = 50
 
@@ -131,7 +131,7 @@ def note_marks(issue_day: int, published: bool) -> None:
         + ([STUB_END] if issue_day == 2 else [])
         + [STUB_END + ql.Period(3 * index, ql.Months) for index in range(1, 5)]
     )
-    opening = closing = 0
+    opening = closing = paid = Decimal(0)
     for start, end in pairwise(periods):
         spot = calendar.advance(start, 2, ql.Days)
         index_end = calendar.advance(spot, ql.Period(3, ql.Months), ql.ModifiedFollowing)
@@ -151,8 +151,13 @@ def note_marks(issue_day: int, published: bool) -> None:
         opening += note_discount(pay - VALUATION_DATE) * amount
         if pay - VALUATION_DATE > HORIZON_DAYS:
             closing += note_discount(pay - VALUATION_DATE) * amount / note_discount(HORIZON_DAYS)
+        elif pay - VALUATION_DATE > 0:
+            paid += amount
+    total_return = (closing + paid - opening) / opening
     print(f"FRN issued {first.ISO()}, published fixing {published}: opening value 2025-01-02 (USD) = {opening}")
     print(f"FRN issued {first.ISO()}, published fixing {published}: closing value 2025-01-06 (USD) = {closing}")
+    print(f"FRN issued {first.ISO()}, published fixing {published}: coupon paid in horizon (USD) = {paid}")
+    print(f"FRN issued {first.ISO()}, published fixing {published}: total return (decimal) = {total_return}")
 
 
 def deposit_marks() -> None:
@@ -161,10 +166,18 @@ def deposit_marks() -> None:
     initial = redemption * deposit_discount(DEPOSIT_DAYS)
     shifted = initial * (-SHIFT * DEPOSIT_DAYS / 365).exp()
     terminal = initial / deposit_discount(ROLL_DAYS) * (-SHIFT * REMAINING_DAYS / 365).exp()
+    total_return = (terminal - initial) / initial
+    annualized_return = (1 + total_return) ** (Decimal(365) / ROLL_DAYS) - 1
+    carry_contribution = 1 / deposit_discount(ROLL_DAYS) - 1
+    shift_return = (shifted - initial) / initial
     print(f"deposit initial value (USD) = {initial}")
     print(f"deposit value after +25 bp (USD) = {shifted}")
+    print(f"deposit +25 bp return (decimal) = {shift_return}")
     print(f"deposit horizon value, 31-day roll and +25 bp (USD) = {terminal}")
     print(f"deposit horizon P&L (USD) = {terminal - initial}")
+    print(f"deposit horizon total return (decimal) = {total_return}")
+    print(f"deposit horizon annualized return (decimal) = {annualized_return}")
+    print(f"deposit horizon carry contribution (decimal) = {carry_contribution}")
     print(f"short three deposits, market P&L of +25 bp (USD) = {SHORT_CONTRACTS * (initial - shifted)}")
     print(
         f"short three deposits, contract P&L of the 5% reduction (USD) = {SHORT_CONTRACTS * shifted * PRICE_REDUCTION}"

@@ -27,14 +27,22 @@ fn test_bucketed_dv01_standard_fra() {
         )
         .unwrap();
 
-    assert!((result.measures["bucketed_dv01"] - DV01_1M).abs() < 1e-6);
-    assert!((result.measures["dv01"] - DV01_1M).abs() < 1e-6);
+    let mut bucket_sum = 0.0;
     for label in finstack_quant_valuations_core::metrics::STANDARD_BUCKET_LABELS {
         for curve in ["USD_OIS", "USD_LIBOR_3M"] {
             let key = format!("bucketed_dv01::{curve}::{label}");
-            assert!(result.measures[key.as_str()].is_finite(), "{key}");
+            let bucket = result.measures[key.as_str()];
+            assert!(bucket.is_finite(), "{key}");
+            bucket_sum += bucket;
         }
     }
+    let reported_bucketed = result.measures["bucketed_dv01"];
+    assert!(
+        (bucket_sum - reported_bucketed).abs() <= 1e-8 * bucket_sum.abs().max(1.0),
+        "per-bucket sum {bucket_sum} must match bucketed_dv01 {reported_bucketed}"
+    );
+    assert!((bucket_sum - DV01_1M).abs() < 1e-6);
+    assert!((result.measures["dv01"] - DV01_1M).abs() < 1e-6);
 }
 
 #[test]

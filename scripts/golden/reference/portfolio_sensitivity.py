@@ -24,14 +24,16 @@ Reproduces, under ``finstack-quant/portfolio/benches/``:
   and the 256 and 1,024 position totals (tolerance 1e-7 on the totals).
 - ``sensitivity_simulation.rs:452`` factor-model variance for 256 and 1,024
   positions.
-
-Does not reproduce: the fixed values in
-``finstack-quant/portfolio/tests/portfolio/repricing_engine.rs`` (lines 214,
-294, 443, 447, 563, 583, 587) and ``delta_engine.rs`` (lines 42, 211). Those
-tests hold USD 97,000 where this script uses USD 9,700, so each of them is
-exactly ten times the corresponding number printed here (for example
-9.700000016166667 against 0.9700000016166667). The script is not rescaled to
-fit them.
+- ``finstack-quant/portfolio/tests/portfolio/repricing_engine.rs`` (lines 214,
+  243-247, 281, 290-294, 443-447, 563, 583-587) and ``delta_engine.rs``
+  (lines 42, 170, 211): the USD 100,000 deposit (PV USD 97,000 — ten times the
+  USD 10,000 deposit / USD 9,700 PV in ``sensitivity_simulation.rs``) at 1 bp
+  and 5 bp bump widths, and the EUR/JPY triangulated FX forward under
+  ``USD/EUR`` 1% relative shifts.
+- ``finstack-quant/portfolio/tests/portfolio/aggregation_metrics.rs`` (lines
+  584-602): 1-lot and -3-lot embedded-option vega for ``EUR-CALLABLE`` on a
+  100-step Hull-White lattice (`kappa = 0.03`, flat 0% EUR discount curve,
+  ``EUR/USD = 1.25``).
 
 Tool versions the numbers were produced with: Python 3.14.8 standard library
 only (``math``, ``statistics.NormalDist``), macOS arm64.
@@ -55,9 +57,12 @@ Conventions and hard-coded choices, none read from an instrument:
   is a constant here.
 - Parametric risk: factor variance 0.04, exposure of factor ``f`` equal to
   ``n * (100 + (n - 1) * 0.005 - 0.5 * f)``.
-- Rate moves: continuous compounding, one-year cash of USD 9,700; the stress
-  portfolio repeats (discount factor, years) pairs (0.97, 1), (0.8, 5),
-  (0.6, 10) on USD 10,000 each.
+- Rate moves: continuous compounding, one-year cash of USD 9,700 (from the
+  USD 10,000 bench deposit) and USD 97,000 (from the USD 100,000
+  ``CountedDeposit`` test fixture); the stress portfolio repeats (discount
+  factor, years) pairs (0.97, 1), (0.8, 5), (0.6, 10) on USD 10,000 each.
+- Triangulated FX forward: EUR 100 against JPY 165 at spot EUR/USD = 1.10 and
+  USD/JPY = 150, shifted by ±1% and ±2% relative moves on ``USD/EUR``.
 
 One quantity of the worksheet is not carried over: it printed
 ``222610776.7484875 + 2 * PV`` beside the variance swap values, and the
@@ -65,8 +70,9 @@ literal in that expression has no stated source.
 """
 
 from collections.abc import Callable
+from datetime import date
 from itertools import pairwise
-from math import exp, expm1, fsum, log, sin, sinh, sqrt
+from math import exp, expm1, floor, fsum, log, sin, sinh, sqrt
 from statistics import NormalDist
 
 YEARS = 733 / 365
@@ -181,12 +187,200 @@ def print_rate_moves() -> None:
         print(f"stress portfolio, {positions} positions, factor variance (USD squared): {variance!r}")
 
 
+def print_test_rate_and_fx_moves() -> None:
+    """Print the USD 97,000 (100k notional) test pins and the EUR/JPY triangulated FX cross."""
+    print(f"USD 97,000 (100k notional) central 1 bp delta (USD): {-97000 * sinh(0.0001)!r}")
+    for basis_points in [-2, -1, 0, 1, 2]:
+        print(
+            f"USD 97,000 (100k notional) grid P&L at {basis_points:+d} bp (USD): {97000 * expm1(-basis_points * 0.0001)!r}"
+        )
+    print(f"USD 97,000 (100k notional) central 5 bp delta per bp (USD): {-97000 * sinh(0.0005) / 5!r}")
+    for basis_points in [-10, -5, 0, 5, 10]:
+        print(
+            f"USD 97,000 (100k notional) 5 bp grid P&L at {basis_points:+d} bp (USD): {97000 * expm1(-basis_points * 0.0001)!r}"
+        )
+    for shift_pct in [-2, -1, 0, 1, 2]:
+        pnl = 100 * (1.10 / (1 + 0.01 * shift_pct) - 1.10)
+        print(f"EUR/JPY 100 forward P&L at {shift_pct:+d}% USD/EUR (USD): {pnl!r}")
+    fx_delta = 100 * (1.10 / 1.01 - 1.10 / 0.99) / 2
+    print(f"EUR/JPY 100 forward central 1% USD/EUR delta (USD): {fx_delta!r}")
+
+
+def _round_half_away(value: float) -> int:
+    """Round half away from zero to match Rust ``f64::round``."""
+    return floor(value + 0.5) if value >= 0.0 else -floor(-value + 0.5)
+
+
+def _smoothed_call_inplace(values: list[float], exercise_price: float) -> None:
+    """Apply piecewise-linear kink smoothing to ``min(value, exercise_price)``."""
+    diffs: list[float] = []
+    for val in values:
+        diff = val - exercise_price
+        diffs.append(0.0 if abs(diff) <= 1e-12 * max(abs(val), abs(exercise_price)) else diff)
+    count = len(diffs)
+    corrections = [0.0] * count
+    for lo in range(count - 1):
+        left, right = diffs[lo], diffs[lo + 1]
+        if (left > 0.0 and right <= 0.0) or (left <= 0.0 and right > 0.0):
+            theta = abs(left) / (abs(left) + abs(right))
+            this_rise = abs(right - left)
+            if right > 0.0:
+                beyond = (diffs[lo + 2] - right) if lo + 2 < count else None
+                from_pos = 1.0 - theta
+            else:
+                beyond = (diffs[lo - 1] - left) if lo >= 1 else None
+                from_pos = theta
+            beyond_rise = this_rise if beyond is None else max(beyond, 0.0)
+            left_fade = min(2.0 * theta, 1.0) if lo == 0 else 1.0
+            right_fade = min(2.0 * (1.0 - theta), 1.0) if lo + 1 == count - 1 else 1.0
+            rise = left_fade * right_fade * ((1.0 - from_pos) * beyond_rise + from_pos * this_rise)
+            reach = 0.5 - theta
+            excess = 0.5 * rise * reach * reach
+            corrections[lo] += (excess if reach > 0.0 else 0.0) - rise * (1.0 - theta) / 24.0
+            corrections[lo + 1] += (0.0 if reach > 0.0 else excess) - rise * theta / 24.0
+    for idx in range(count):
+        values[idx] = min(values[idx], exercise_price) - corrections[idx]
+
+
+def print_eur_callable_vega() -> None:
+    """Print the 1-lot and -3-lot EUR-CALLABLE HW1F embedded-option vega."""
+    as_of = date(2024, 1, 1)
+    unadj = [
+        date(2024, 1, 2),
+        date(2024, 7, 2),
+        date(2025, 1, 2),
+        date(2025, 7, 2),
+        date(2026, 1, 2),
+        date(2026, 7, 2),
+        date(2027, 1, 2),
+        date(2027, 7, 2),
+        date(2028, 1, 2),
+        date(2028, 7, 2),
+        date(2029, 1, 2),
+    ]
+    pays = [
+        date(2024, 1, 2),
+        date(2024, 7, 2),
+        date(2025, 1, 2),
+        date(2025, 7, 2),
+        date(2026, 1, 2),
+        date(2026, 7, 2),
+        date(2027, 1, 4),
+        date(2027, 7, 2),
+        date(2028, 1, 3),
+        date(2028, 7, 3),
+        date(2029, 1, 2),
+    ]
+    cashflows: list[tuple[float, float]] = []
+    for idx in range(1, len(pays)):
+        a0, a1 = unadj[idx - 1], unadj[idx]
+        d1 = min(a0.day, 30)
+        d2 = 30 if (a1.day == 31 and d1 == 30) else a1.day
+        yf = ((a1.year - a0.year) * 360 + (a1.month - a0.month) * 30 + (d2 - d1)) / 360.0
+        amt = 1_000_000.0 * 0.05 * yf + (1_000_000.0 if idx == len(pays) - 1 else 0.0)
+        cashflows.append(((pays[idx] - as_of).days / 365.0, amt))
+
+    maturity_t = cashflows[-1][0]
+    call_t = (date(2026, 1, 2) - as_of).days / 365.0
+    anchors = sorted({t for t, _ in cashflows} | {call_t})
+    target_dt = maturity_t / 100.0
+    grid = [0.0]
+    prev = 0.0
+    for anchor in anchors:
+        substeps = max(1, _round_half_away((anchor - prev) / target_dt))
+        for step_idx in range(1, substeps):
+            grid.append(prev + (anchor - prev) * step_idx / substeps)
+        grid.append(anchor)
+        prev = anchor
+
+    n_steps = len(grid) - 1
+    dts = [grid[i + 1] - grid[i] for i in range(n_steps)]
+    sigma, kappa = 0.02, 0.03
+    dxs = [0.0] + [sigma * sqrt(3.0 * dt) for dt in dts]
+    dxs[0] = dxs[1]
+    widths = [1]
+    for step_idx, dt in enumerate(dts):
+        scale = (dxs[step_idx] * (1.0 - kappa * dt)) / dxs[step_idx + 1]
+        edge = _round_half_away((widths[step_idx] // 2) * scale)
+        widths.append(2 * abs(edge) + 3)
+
+    curr_q = [1.0]
+    all_branches: list[list[tuple[int, tuple[float, float, float]]]] = []
+    all_node_dfs: list[list[float]] = []
+    for step_idx in range(n_steps):
+        dt_i, dx_c, dx_n = dts[step_idx], dxs[step_idx], dxs[step_idx + 1]
+        variance = sigma * sigma * dt_i
+        kappa_factor = 1.0 - kappa * dt_i
+        width = widths[step_idx]
+        j_min = -(width // 2)
+        next_j_min = -(widths[step_idx + 1] // 2)
+        branches: list[tuple[int, tuple[float, float, float]]] = []
+        for idx in range(width):
+            j = j_min + idx
+            center = _round_half_away(j * (dx_c * kappa_factor / dx_n))
+            eta = j * dx_c * kappa_factor - center * dx_n
+            a_coeff = (variance + eta * eta) / (dx_n * dx_n)
+            b_coeff = eta / dx_n
+            probs = (0.5 * (a_coeff + b_coeff), 1.0 - a_coeff, 0.5 * (a_coeff - b_coeff))
+            branches.append((center - next_j_min, probs))
+        all_branches.append(branches)
+        base_dfs = [exp(-((j_min + idx) * dx_c) * dt_i) for idx in range(width)]
+        weighted_sum = fsum(q * val for q, val in zip(curr_q, base_dfs))
+        alpha_step = log(weighted_sum) / dt_i
+        node_dfs = [val * exp(-alpha_step * dt_i) for val in base_dfs]
+        all_node_dfs.append(node_dfs)
+        next_q = [0.0] * widths[step_idx + 1]
+        for idx, (q, df) in enumerate(zip(curr_q, node_dfs)):
+            off, (pu, pm, pd) = branches[idx]
+            mass = q * df
+            next_q[off + 1] += mass * pu
+            next_q[off] += mass * pm
+            next_q[off - 1] += mass * pd
+        curr_q = next_q
+
+    cf_by_step: dict[int, float] = {}
+    for t_cf, amt in cashflows:
+        nearest = min(range(len(grid)), key=lambda i: abs(grid[i] - t_cf))
+        cf_by_step[nearest] = cf_by_step.get(nearest, 0.0) + amt
+    call_step = min(range(len(grid)), key=lambda i: abs(grid[i] - call_t))
+
+    v_straight = [cf_by_step.get(n_steps, 0.0)] * widths[n_steps]
+    v_callable = [cf_by_step.get(n_steps, 0.0)] * widths[n_steps]
+    for step_idx in range(n_steps - 1, -1, -1):
+        width = widths[step_idx]
+        branches = all_branches[step_idx]
+        node_dfs = all_node_dfs[step_idx]
+        cf_here = cf_by_step.get(step_idx, 0.0)
+        next_straight = [0.0] * width
+        next_callable = [0.0] * width
+        for idx in range(width):
+            off, (pu, pm, pd) = branches[idx]
+            df = node_dfs[idx]
+            next_straight[idx] = df * (pu * v_straight[off + 1] + pm * v_straight[off] + pd * v_straight[off - 1])
+            next_callable[idx] = df * (pu * v_callable[off + 1] + pm * v_callable[off] + pd * v_callable[off - 1])
+        if step_idx == call_step:
+            _smoothed_call_inplace(next_callable, 1_000_000.0)
+        v_straight = [val + cf_here for val in next_straight]
+        v_callable = [val + cf_here for val in next_callable]
+
+    option_up = v_callable[0] - v_straight[0]
+    option_down = -150_000.0  # deterministic sigma=0 limit: 3Y of 5% coupons forfeited if called
+    eur_vega_1lot = (option_up - option_down) / 0.02 * 0.01
+    for lots in (1.0, -3.0):
+        eur_val = lots * eur_vega_1lot
+        usd_val = eur_val * 1.25
+        print(f"EUR-CALLABLE {lots:g} lots embedded-option vega (EUR): {eur_val!r}")
+        print(f"EUR-CALLABLE {lots:g} lots embedded-option vega (USD): {usd_val!r}")
+
+
 def main() -> None:
     """Print every reference value, one labelled line each."""
     print_variance_swap()
     print_historical_risk()
     print_parametric_risk()
     print_rate_moves()
+    print_test_rate_and_fx_moves()
+    print_eur_callable_vega()
 
 
 if __name__ == "__main__":

@@ -60,14 +60,83 @@ fn check_metrics(metrics: &PortfolioMetrics, valuation: &PortfolioValuation) {
         Some(total) => std::slice::from_ref(total),
         None => metrics.subtotals["dv01"].as_slice(),
     };
-    assert!(!groups.is_empty());
-    assert_eq!(metrics.get_total("dv01").is_some(), groups.len() == 1);
-    for group in groups {
-        assert!(group.missing_positions.is_empty());
-        assert_eq!(group.currency, Some(Currency::USD));
-        assert_eq!(group.basis.aggregation, MetricAggregation::NativeMoney);
-        assert!(group.total.is_finite());
-        assert!(group.by_entity.values().all(|value| value.is_finite()));
+    assert_eq!(groups.len(), 1);
+    let total = metrics.get_total("dv01").expect("single USD DV01 total");
+    let group = &groups[0];
+    assert!(group.missing_positions.is_empty());
+    assert_eq!(group.currency, Some(Currency::USD));
+    assert_eq!(group.basis.aggregation, MetricAggregation::NativeMoney);
+    // Independent full-book USD DV01 rollups (central ±1 bp continuous zero
+    // shifts, forward +1 bp for variance swaps, EUR 1.10 / GBP 1.25). A cent
+    // covers quadrature and spread-solve tolerances on options and tranches.
+    let (expected_total, tol, expected_entities): (f64, f64, &[(&str, f64)]) =
+        match valuation.position_values.len() {
+            3 => (
+                -1_375.227_398_057_072,
+                1e-6,
+                &[
+                    ("FUND_1", -197.843_334_652_289),
+                    ("FUND_2", -443.579_891_846_088),
+                    ("FUND_3", -733.804_171_558_695),
+                ],
+            ),
+            63 => (
+                -8_503.866_326_114_9,
+                0.01,
+                &[
+                    ("FUND_1", -2_453.266_469_312_4),
+                    ("FUND_2", -10_017.714_125_217_3),
+                    ("FUND_3", 4_125.388_936_136_5),
+                    ("FUND_4", -79.137_333_860_9),
+                    ("FUND_5", -79.137_333_860_9),
+                ],
+            ),
+            64 => (
+                -8_523.650_659_580_1,
+                0.01,
+                &[
+                    ("FUND_1", -2_453.266_469_312_4),
+                    ("FUND_2", -10_017.714_125_217_3),
+                    ("FUND_3", 4_125.388_936_136_5),
+                    ("FUND_4", -98.921_667_326_1),
+                    ("FUND_5", -79.137_333_860_9),
+                ],
+            ),
+            250 => (
+                -79_699.530_892_742_1,
+                0.01,
+                &[
+                    ("FUND_1", -3_665.299_413_619_3),
+                    ("FUND_2", -35_387.901_583_283_7),
+                    ("FUND_3", -19_848.353_254_902_3),
+                    ("FUND_4", 1_530.868_574_305_8),
+                    ("FUND_5", -22_328.845_215_242_6),
+                ],
+            ),
+            3_000 => (
+                -8_186_539.275_011_306,
+                0.01,
+                &[
+                    ("FUND_1", -1_735_004.768_322_983),
+                    ("FUND_2", -1_414_043.061_897_543),
+                    ("FUND_3", -1_769_766.610_683_753),
+                    ("FUND_4", -1_452_331.248_614_195),
+                    ("FUND_5", -1_815_393.585_491_856),
+                ],
+            ),
+            other => panic!("unexpected portfolio position count {other}"),
+        };
+    assert!(
+        (total - expected_total).abs() < tol,
+        "dv01 total {total} vs {expected_total}"
+    );
+    assert_eq!(group.by_entity.len(), expected_entities.len());
+    for &(entity, target) in expected_entities {
+        let actual = group.by_entity[entity];
+        assert!(
+            (actual - target).abs() < tol,
+            "{entity} dv01 {actual} vs {target}"
+        );
     }
     for position in metrics.by_position.values() {
         assert!(position.metrics.values().all(|value| value.is_finite()));

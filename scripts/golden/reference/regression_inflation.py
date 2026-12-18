@@ -78,7 +78,7 @@ from itertools import pairwise
 import json
 from pathlib import Path
 
-import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
+import QuantLib as ql  # type: ignore[import-not-found]
 
 ROOT = Path(__file__).resolve().parents[3]
 GOLDENS = ROOT / "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens"

@@ -12,13 +12,18 @@ Reproduces, in
 
 - ``embedded_option_value.rs:445`` -10.883_184_326_674_204 (tolerance 1e-8 USD) = the deterministic credit line
 
-Does not reproduce: any other pin. The three closed-form lines, the
-volatility-sensitivity line and the solved-spread line are not asserted by
-any test. They are closed-form counterparts of the lattice values in
-``hw_reference`` and differ from them: for the small bond the call value here
-is -52.45712015714582 against the pinned lattice value -52.46502388396085,
-and for the large bond the solved spread here is -0.000798871831529747
-against the pinned 0.003817377093587538.
+Provides genuinely independent closed-form Jamshidian benchmarks (no lattice
+discretization, no `/24` boundary smoothing) alongside the 100-step lattice
+values of ``hw_reference``:
+
+- Small bond, 0 bp OAS: Jamshidian call -52.45712015714582 USD, put
+  1.1883125198652351 USD (within ~0.008 USD discretization error of the
+  100-step lattice pins -52.46502388396085 / 1.1959179352501452).
+- Large bond (USD 1,025,000 strike including USD 25,000 accrued ahead of the
+  Monday 2028-01-03 coupon payment), clean 103 target: Jamshidian solved OAS
+  0.0038317037990597503 (1.43 bp discretization difference vs 100-step lattice
+  0.003817377093587538), call -79001.40159900498 USD (~96 USD vs -79097.64),
+  and 3%-vs-1% vega at 30 bp OAS -17510.53169037949 USD (~40 USD vs -17550.14).
 
 Tool versions the numbers were produced with: Python 3.14.8, QuantLib 1.43,
 NumPy 2.5.1, macOS arm64.
@@ -30,12 +35,14 @@ What is calculated, all on hard-coded inputs:
   bond (USD 1,000,000, exercise at 3 years, ``0.82 ** (t / 7)``). A spread is
   continuously compounded from time zero.
 - Closed-form lines: a European call on the payments after the exercise time,
-  struck at face with no accrued amount, by Jamshidian's decomposition under
-  one-factor Hull-White with mean reversion 3%. The critical state is found
-  by 60 bisection steps on [-12, 12] standard deviations; the normal
-  distribution function is ``statistics.NormalDist().cdf``. The put follows
-  from put-call parity. Payments are discounted at their adjusted payment
-  times; a final payment after maturity is not moved to maturity.
+  struck at par (plus USD 25,000 accrued for the large bond's Saturday
+  2028-01-01 call ahead of Monday 2028-01-03 payment), by Jamshidian's
+  decomposition under one-factor Hull-White with mean reversion 3%. The
+  critical state is found by 60 bisection steps on [-12, 12] standard
+  deviations; the normal distribution function is ``statistics.NormalDist().cdf``.
+  The put follows from put-call parity. Payments are discounted at their
+  adjusted payment times; a final payment after maturity is not moved to
+  maturity.
 - Volatility sensitivity is half the difference of the large bond's call
   value between 3% and 1% volatility at a 30 bp spread.
 - The solved spread sets the large bond's callable value to USD 1,030,000 by
@@ -49,10 +56,10 @@ What is calculated, all on hard-coded inputs:
   pieces split at 5 years.
 
 Hard-coded modelling choices, none read from the instrument or solved for:
-the 3% mean reversion, the 2% hazard rate and 40% recovery, the par strike
-(the large bond's lattice strike in ``hw_reference`` adds USD 25,000), the
-bisection counts and brackets, the split of the recovery integral at 5 years
-and the USD 1,030,000 target.
+the 3% mean reversion, the 2% hazard rate and 40% recovery, the USD 25,000
+accrued add-on for the large bond's Saturday call, the bisection counts and
+brackets, the split of the recovery integral at 5 years and the USD 1,030,000
+target.
 """
 
 import math
@@ -60,7 +67,7 @@ from statistics import NormalDist
 
 import numpy as np
 
-from scripts.golden.reference.hw_reference import bisect, discount_factor, schedule
+from scripts.golden.reference.hw_reference import LARGE_STRIKE_ACCRUED, bisect, discount_factor, schedule
 
 MEAN_REVERSION = 0.03
 HAZARD_RATE = 0.02
@@ -88,7 +95,8 @@ def closed_form_values(sigma: float, spread: float = 0, *, small: bool) -> tuple
         * (1 - np.exp(-reversion * (times[later] - exercise)))
         * np.sqrt((1 - np.exp(-2 * reversion * exercise)) / (2 * reversion))
     )
-    strike = face * risky_factor(exercise, spread, small=small, credit=False)
+    strike_amount = face if small else face + LARGE_STRIKE_ACCRUED
+    strike = strike_amount * risky_factor(exercise, spread, small=small, credit=False)
     critical = bisect(
         lambda state: (
             (present_values[later] * np.exp(deviations * state - 0.5 * deviations * deviations)).sum() - strike
@@ -147,7 +155,9 @@ def main() -> None:
     vega = (closed_form_values(0.03, 0.003, small=False)[1] - closed_form_values(0.01, 0.003, small=False)[1]) / 2
     print(f"large bond closed-form call value change per 0.01 of volatility at a 30 bp spread (USD): {float(vega)!r}")
     solved = bisect(lambda spread: closed_form_values(0.02, spread, small=False)[0] - 1_030_000, -0.01, 0.04)
+    solved_vals = closed_form_values(0.02, solved, small=False)
     print(f"large bond closed-form spread solved for USD 1,030,000 (decimal): {solved!r}")
+    print(f"large bond closed-form at solved OAS [callable, call, put, straight (USD)]: {listed(solved_vals)}")
 
 
 if __name__ == "__main__":

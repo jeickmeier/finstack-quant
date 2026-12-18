@@ -91,7 +91,7 @@ from datetime import date
 from decimal import Decimal, getcontext
 from itertools import pairwise
 
-import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
+import QuantLib as ql  # type: ignore[import-not-found]
 
 getcontext().prec = 48
 

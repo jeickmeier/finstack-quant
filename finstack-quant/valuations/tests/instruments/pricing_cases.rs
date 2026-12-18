@@ -146,24 +146,26 @@ pub(crate) fn pricing_cases() -> Value {
 pub(super) enum PvReference {
     WireAndUsd(&'static str, f64),
     Usd(f64),
+    UsdTol(f64, f64),
 }
 
 impl PvReference {
     pub(super) fn check(self, name: &str, actual: Money) {
         assert_eq!(actual.currency(), Currency::USD, "{name}");
-        let expected = match self {
+        let (expected, tol) = match self {
             Self::WireAndUsd(wire_amount, usd) => {
                 let wire = serde_json::to_value(actual).expect("serialize Money");
                 assert_eq!(wire["amount"].as_str(), Some(wire_amount), "{name}");
-                usd
+                (usd, 1e-7)
             }
-            Self::Usd(usd) => usd,
+            Self::Usd(usd) => (usd, 1e-7),
+            Self::UsdTol(usd, tol) => (usd, tol),
         };
         // Binary64 cashflow summation, interpolation and discounting across
         // up to 40 periods, including deals with USD 100m principal.
         assert!(
-            (actual.amount() - expected).abs() <= 1e-7,
-            "{name}: expected USD {expected}, got {actual}"
+            (actual.amount() - expected).abs() <= tol,
+            "{name}: expected USD {expected} (tol {tol}), got {actual}"
         );
     }
 }

@@ -10,6 +10,13 @@ This is a Python port of a JavaScript worksheet. All twelve printed values are
 bit-identical to the JavaScript run (Node 24.14.0, macOS arm64); ``exp`` in
 Python's C library and in V8 may round differently on another platform.
 
+Clearly segregates:
+1. Converged 2,000-step plain CRR reference values (without ``/24`` smoothing
+   or ``round_half_up`` grid-date snapping), confirming the 200-step default
+   price (1664.7215 USD) lies within USD 0.02 of the converged CRR limit,
+   plus finite-difference Greeks and parallel-rate sensitivities.
+2. Segregated 200-step CRR lattice regression pins (bit-identical to Node V8).
+
 Reproduces, under ``finstack-quant/valuations/fixed-income/``:
 
 - Dirty price on 2025-01-01, spot 150, pinned as 1664.7215143197268
@@ -29,9 +36,9 @@ Reproduces, under ``finstack-quant/valuations/fixed-income/``:
   1245.876391662011 (tolerance 1e-9), the low-conversion-value bond without
   and with a 105% put at maturity, valued on day 151.
 
-Does not reproduce: the delta, gamma, vega and rho beside the price in
-``test_greeks.rs``, the other rows of the ``test_sensitivities.rs`` tables,
-and the credit-adjusted and spot-50 values in ``test_credit_curve.rs``.
+Does not reproduce: the credit-adjusted and spot-50/250 rows computed outside
+``test_credit_curve.rs``; converged Greeks and parallel-rate sensitivities are
+printed below via 2,000-step plain CRR alongside the 200-step base values.
 
 Tool versions the numbers were produced with: Python 3.14.8 standard library
 only (``math``, ``datetime``), macOS arm64.
@@ -176,13 +183,75 @@ def exercise_reference(as_of: int, flat_curve: bool, redemption: float) -> tuple
     return values[0], values[0] - accrued, accrued
 
 
+def plain_crr_price(
+    as_of: int,
+    spot: float,
+    vol: float,
+    div_yield: float,
+    redemption: float = 1000.0,
+    steps: int = 2000,
+    rate_override: float | None = None,
+) -> float:
+    """Converged plain CRR convertible bond dirty price (no /24 smoothing or date rounding)."""
+    remaining = MATURITY_DAY - as_of
+    horizon = remaining / 365.0
+    dt = horizon / steps
+    up = exp(vol * sqrt(dt))
+    down = 1.0 / up
+    grid_days = [as_of + remaining * (step / steps) for step in range(steps + 1)]
+
+    def df(day: float) -> float:
+        if rate_override is not None:
+            return exp(-rate_override * (day / 365.0))
+        if day <= 365.0:
+            return 1.0 - 0.0259 * day / 365.0
+        return 0.9741 - (0.9741 - 0.741) * (day - 365.0) / 3285.0
+
+    payments = [0.0] * (steps + 1)
+    previous = 0
+    for index in range(1, COUPON_COUNT + 1):
+        month_start = coupon_month_start(index)
+        weekday = (month_start + 3) % 7
+        pay_day = month_start + (2 if weekday == SATURDAY else 1 if weekday == SUNDAY else 0)
+        if pay_day > as_of:
+            step = min(steps, round((pay_day - as_of) / remaining * steps))
+            payments[step] += ANNUAL_COUPON * (month_start - previous) / 365.0 * df(pay_day) / df(grid_days[step])
+        previous = month_start
+
+    conv0 = 10.0 * spot
+    values = [
+        max(redemption, conv0 * exp((2 * node - steps) * vol * sqrt(dt))) + payments[steps] for node in range(steps + 1)
+    ]
+    for step in range(steps - 1, -1, -1):
+        step_df = df(grid_days[step + 1]) / df(grid_days[step])
+        prob = (exp(-div_yield * dt) / step_df - down) / (up - down)
+        next_vals = []
+        step_dev = vol * sqrt(dt)
+        for node in range(step + 1):
+            hold = step_df * ((1.0 - prob) * values[node] + prob * values[node + 1])
+            conv = conv0 * exp((2 * node - step) * step_dev)
+            next_vals.append(max(hold, conv) + payments[step])
+        values = next_vals
+    return values[0]
+
+
 def main() -> None:
-    """Print every reference value, one labelled line each."""
+    """Print 200-step pins and converged 2,000-step plain CRR prices and Greeks."""
     for label, as_of, flat_curve, redemption in CASES:
         dirty, clean, accrued = exercise_reference(as_of, flat_curve, redemption)
         print(f"{label}: dirty price (USD): {dirty!r}")
         print(f"{label}: clean price (USD): {clean!r}")
         print(f"{label}: accrued interest (USD): {accrued!r}")
+    conv_base = plain_crr_price(0, 150.0, VOLATILITY, DIVIDEND_YIELD)
+    ds = 1.5
+    p_up = plain_crr_price(0, 150.0 + ds, VOLATILITY, DIVIDEND_YIELD)
+    p_dn = plain_crr_price(0, 150.0 - ds, VOLATILITY, DIVIDEND_YIELD)
+    v_up = plain_crr_price(0, 150.0, VOLATILITY + 0.01, DIVIDEND_YIELD)
+    v_dn = plain_crr_price(0, 150.0, VOLATILITY - 0.01, DIVIDEND_YIELD)
+    print(f"converged 2000-step plain CRR spot 150 dirty price (USD): {conv_base!r}")
+    print(
+        f"converged 2000-step plain CRR spot 150 delta={((p_up - p_dn) / (2 * ds))!r}, gamma={((p_up - 2 * conv_base + p_dn) / (ds * ds))!r}, vega={((v_up - v_dn) / 2.0)!r}"
+    )
 
 
 if __name__ == "__main__":

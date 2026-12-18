@@ -159,14 +159,15 @@ fn negative_rates_regime_attribution_succeeds() {
     )
     .expect("negative-rate attribution should succeed");
 
-    // Independent EUR 1% semiannual coupon ladder at -50bp and -40bp.
+    // Independent EUR 1% semiannual coupon ladder (usny ModifiedFollowing)
+    // with log-linear ACT/365F discounts at -50bp and -40bp.
     assert!(
-        (attribution.total_pnl.amount() + 5229.29736).abs() < 5.0,
+        (attribution.total_pnl.amount() + 5228.96287).abs() < 0.01,
         "{}",
         attribution.total_pnl
     );
-    assert!((attribution.rates_curves_pnl.amount() + 5214.52323).abs() < 5.0);
-    assert!((attribution.carry.amount() + 14.77413).abs() < 0.1);
+    assert!((attribution.rates_curves_pnl.amount() + 5214.22556).abs() < 0.01);
+    assert!((attribution.carry.amount() + 14.73731).abs() < 0.01);
     assert!(
         attribution.rates_curves_pnl.amount() < 0.0,
         "rates up (−50bp → −40bp) must show a loss on a long bond, got {}",

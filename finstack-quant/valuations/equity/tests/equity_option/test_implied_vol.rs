@@ -379,7 +379,8 @@ fn test_implied_vol_with_dividends() {
     let div_yield = 0.03;
 
     let mut call = create_call(as_of, expiry, strike);
-    let market = build_standard_market(as_of, spot, vol, 0.05, div_yield);
+    // The surface is deliberately 31% in all inversion cases.
+    let market = build_standard_market(as_of, spot, 0.31, 0.05, div_yield);
 
     let market_price = 1056.3902745558;
     call.instrument_pricing_overrides

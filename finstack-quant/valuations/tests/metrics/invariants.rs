@@ -159,10 +159,22 @@ proptest! {
                 "Missing or invalid {}", key
             );
         }
+        let series: Vec<f64> = context
+            .computed
+            .iter()
+            .filter(|(id, _)| id.as_str().starts_with("bucketed_dv01::USD-OIS::"))
+            .map(|(_, value)| *value)
+            .collect();
+        prop_assert!(!series.is_empty(), "Expected bucketed DV01 entries");
+        let sum_bucketed: f64 = series.iter().sum();
+        prop_assert!(
+            (sum_bucketed - bucketed).abs() <= 1e-8 * sum_bucketed.abs().max(1.0),
+            "Per-bucket sum {sum_bucketed} should match scalar BucketedDv01 {bucketed}"
+        );
         prop_assert!(parallel_dv01 < 0.0);
         prop_assert!(
-            (bucketed - parallel_dv01).abs() < 0.001 * parallel_dv01.abs(),
-            "Bucketed DV01 {bucketed} should match parallel {parallel_dv01} within 0.1%"
+            (sum_bucketed - parallel_dv01).abs() < 0.001 * parallel_dv01.abs(),
+            "Bucketed DV01 sum {sum_bucketed} should match parallel {parallel_dv01} within 0.1%"
         );
     }
 
@@ -829,7 +841,12 @@ mod bucketed_cs01_invariants {
         );
 
         assert_eq!(series.len(), 4, "one bucket per calibration quote");
+        let series_sum: f64 = series.iter().map(|(_, value)| **value).sum();
         let bucket_sum = results.measures[&MetricId::BucketedCs01];
+        assert!(
+            (series_sum - bucket_sum).abs() <= 1e-8 * series_sum.abs().max(1.0),
+            "Per-bucket CS01 sum ({series_sum}) should match scalar BucketedCs01 ({bucket_sum})"
+        );
         // Independent secant fit to the four 120 bp quotes at each +/-1 bp
         // shock. 12-point Gauss-Legendre coupon integration with ACT/365F
         // discounting, USD per bp to one cent for bootstrap residuals.
@@ -904,10 +921,20 @@ mod additional_invariants {
                     "Missing or invalid {key}"
                 );
             }
+            let sum_bucketed: f64 = context
+                .computed
+                .iter()
+                .filter(|(id, _)| id.as_str().starts_with("bucketed_dv01::USD-OIS::"))
+                .map(|(_, value)| *value)
+                .sum();
+            assert!(
+                (sum_bucketed - bucketed).abs() <= 1e-8 * sum_bucketed.abs().max(1.0),
+                "{years}Y per-bucket sum {sum_bucketed} vs scalar {bucketed}"
+            );
             assert!(parallel_dv01 < 0.0);
             assert!(
-                (bucketed - parallel_dv01).abs() < 0.001 * parallel_dv01.abs(),
-                "{years}Y bond bucketed total {bucketed} vs parallel {parallel_dv01}"
+                (sum_bucketed - parallel_dv01).abs() < 0.001 * parallel_dv01.abs(),
+                "{years}Y bond bucketed sum {sum_bucketed} vs parallel {parallel_dv01}"
             );
         }
     }

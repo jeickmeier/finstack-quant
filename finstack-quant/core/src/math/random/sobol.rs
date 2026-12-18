@@ -626,6 +626,27 @@ mod tests {
 
         #[test]
         fn sobol_direction_numbers_match_joe_kuo_table() {
+            let joe_kuo = include_str!("../../../tests/data/sobol_joe_kuo_d2_40.txt");
+            let mut parsed_rows = 0usize;
+            for line in joe_kuo.lines().skip(1) {
+                let mut fields = line.split_whitespace();
+                let d: usize = fields.next().expect("d").parse().expect("d usize");
+                let s: usize = fields.next().expect("s").parse().expect("s usize");
+                let _a: u32 = fields.next().expect("a").parse().expect("a u32");
+                let m_i: Vec<u32> = fields.map(|v| v.parse().expect("m_i u32")).collect();
+                assert_eq!(m_i.len(), s, "dim {d} must list s={s} m_i values");
+                assert_eq!(d, parsed_rows + 2);
+                for (bit, &m) in m_i.iter().enumerate() {
+                    assert_eq!(
+                        SOBOL_TABLES.0[d - 1][bit],
+                        m << (31 - bit),
+                        "dim {d} initial direction {bit}"
+                    );
+                }
+                parsed_rows += 1;
+            }
+            assert_eq!(parsed_rows, 39);
+
             let directions =
                 rows::<u32, 32>(include_str!("../../../tests/data/sobol_directions.csv"))
                     .collect::<Vec<_>>();

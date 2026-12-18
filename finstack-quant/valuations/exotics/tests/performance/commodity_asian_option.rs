@@ -1,12 +1,11 @@
 //! B4 commodity Asian panel, corresponding to `benches/commodity_pricing.rs`.
 //!
-//! The adjacent 17 USD position references and the per-unit edge cases
-//! use offline compensated double sums over the dated lognormal forwards.
-//! Black integration of the first two moments gives the Turnbull-Wakeman
-//! approximation, and the joint log moments give the Kemna-Vorst price.
-//! Independent Python math.fsum and NormalDist use the stated Act/365F
-//! linear curves and history. Half the original parity budget per leg
-//! bounds both the premium error and the put-call spread error.
+//! The adjacent 17 USD position references and the per-unit edge cases are
+//! verified by `scripts/golden/reference/exotics_equity_mc_reference.py`
+//! (`verify_commodity_asian`) using compensated double sums over dated
+//! lognormal forwards, Turnbull-Wakeman black integration, and Kemna-Vorst
+//! geometric moments. Half the original parity budget per leg bounds both the
+//! premium error and the put-call spread error.
 
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};

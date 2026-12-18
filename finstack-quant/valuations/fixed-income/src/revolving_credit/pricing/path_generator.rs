@@ -990,7 +990,7 @@ mod tests {
         // Offline Gaussian Hull–White moments on the flat 3% curve. Use
         // the Jan 1 short rate and the Jan 11 bank discount, with five
         // standard errors for 1,024 independent antithetic pairs (SEs
-        // 0.0000150 for the discount and 0.0000153 for the covariance).
+        // 0.0000150 for the discount and 0.0000152 for the covariance).
         let mean = rate_and_discount.get_mean_y().unwrap().unwrap();
         let covariance = rate_and_discount.get_covariance().unwrap().unwrap();
         assert!((mean - 0.913_105_264_740_496_5).abs() < 0.000_076, "{mean}");

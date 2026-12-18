@@ -43,26 +43,10 @@ Method
   unless alpha and nu are stationary and the bound's multiplier has the right
   sign.
 
-The SVI case mirrors production's solver budget. The five pinned AAPL SVI
-fields are matched only by ``fit_capped_svi``, a Levenberg-Marquardt fit of
-the raw SVI total variance that is stopped at the 300-iteration cap (the cap
-the fixture's ``plan.settings.solver.max_iterations`` declares, hard-coded
-here) and that uses the same central finite-difference step,
-``cbrt(machine epsilon) * max(1, |p|)``, the same column-scale floor,
-``1e-6`` of the largest Jacobian column norm, and the same starting damping
-1e-3 with a factor of 10 bounded by ``[1e-15, 1e15]`` as the engine's solver
-(``finstack-quant/core/src/math/solver_multi.rs``), on the engine's SVI
-parameter transform ``(a, log b, atanh rho, m, log sigma)``
-(``finstack-quant/models/src/volatility/svi.rs``). The starting point (the
-at-the-money variance, b = 0.1, rho = 0, m = 0, sigma = 0.1) is a constant of
-this worksheet. That loop reaches the cap
-with 151 accepted steps and has not converged: the script's own converged fit
-of the same five quotes (``fit_converged_svi``, an exact fit by Gauss-Newton
-with the three linear parameters solved by least squares) gives an NPV of
-about 2068.39476 against the pinned 2068.353955, 4.1e-2 apart on a tolerance
-of 1e-6. The pin therefore records the capped solver state, and this worksheet
-reproduces it by imitating that budget, not by an independent route. The
-converged value is still printed, labelled as such.
+The SVI case fits the one-year raw SVI slice to convergence using
+``fit_converged_svi`` (Gauss-Newton on ``(m, sigma)`` with the three linear
+parameters ``(a, b * rho, b)`` solved by least squares at every trial point),
+matching the fixture's converged 10,000-iteration LM calibration.
 
 Other hard-coded values: the AAPL hand bootstrap's day counts (31, 92, 365,
 369 and 96 days and the ``4/35`` spot weight), the SABR starting point and
@@ -84,17 +68,10 @@ import math
 from pathlib import Path
 
 import numpy as np
-import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
+import QuantLib as ql  # type: ignore[import-not-found]
 
 ROOT = Path(__file__).resolve().parents[3]
 GOLDENS = ROOT / "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens"
-LM_MAX_ITERATIONS = 300
-LM_TOLERANCE = 1e-12
-LM_INITIAL_DAMPING = 0.001
-LM_DAMPING_FACTOR = 10
-LM_DAMPING_MIN = 1e-15
-LM_DAMPING_MAX = 1e15
-LM_COLUMN_FLOOR = 1e-6
 SABR_RHO_BOUND = 0.99
 SABR_MAX_ITERATIONS = 40
 SVI_MAX_ITERATIONS = 100
@@ -241,7 +218,7 @@ def fit_sabr(forward: float, strikes: np.ndarray, vols: np.ndarray, beta: float)
 
 
 def fit_converged_svi(forward: float, strikes: np.ndarray, vols: np.ndarray) -> tuple[np.ndarray, list]:
-    """Converged raw-SVI fit of the one-year slice, for comparison with the capped fit.
+    """Converged raw-SVI fit of the one-year slice.
 
     Gauss-Newton with step halving on the two nonlinear parameters (m, sigma);
     the linear parameters are solved by least squares at every trial point.
@@ -254,6 +231,10 @@ def fit_converged_svi(forward: float, strikes: np.ndarray, vols: np.ndarray) -> 
     Returns:
         The fitted vols at the quote strikes and the parameters
         ``[a, b, rho, m, sigma]``.
+
+    Raises:
+        RuntimeError: If the Gauss-Newton fit does not converge or violates SVI
+            arbitrage bounds.
     """
     log_moneyness = np.log(strikes / forward)
 
@@ -267,6 +248,7 @@ def fit_converged_svi(forward: float, strikes: np.ndarray, vols: np.ndarray) -> 
         return fitted(point)[0] ** 2 - vols**2
 
     params = np.array([0.0, 0.2])
+    converged = False
     for _ in range(SVI_MAX_ITERATIONS):
         jacobian = np.array([
             (residuals(params + step) - residuals(params - step)) / 0.000002 for step in np.eye(2) * 0.000001
@@ -274,6 +256,7 @@ def fit_converged_svi(forward: float, strikes: np.ndarray, vols: np.ndarray) -> 
         current = residuals(params)
         move = np.linalg.lstsq(jacobian, -current, rcond=None)[0]
         if np.max(abs(move)) < 1e-10:
+            converged = True
             break
         for halving in range(SVI_BACKTRACKS):
             trial = params + move * 0.5**halving
@@ -282,69 +265,15 @@ def fit_converged_svi(forward: float, strikes: np.ndarray, vols: np.ndarray) -> 
                 break
         else:
             break
-    return fitted(params)
-
-
-def fit_capped_svi(forward: float, strikes: np.ndarray, vols: np.ndarray) -> np.ndarray:
-    """Raw-SVI fit by Levenberg-Marquardt stopped at the engine's 300-iteration cap.
-
-    The finite-difference step, column-scale floor, damping schedule and
-    parameter transform copy the engine's solver; see the module docstring. The result is the state at the cap, not a converged fit.
-
-    Args:
-        forward: One-year forward price.
-        strikes: Quote strikes.
-        vols: Quoted lognormal vols as decimals.
-
-    Returns:
-        The fitted vols at the quote strikes.
-    """
-    log_moneyness = np.log(strikes / forward)
-    variance = vols**2
-    params = np.array([variance[np.argmin(abs(log_moneyness))], math.log(0.1), 0.0, 0.0, math.log(0.1)])
-
-    def model(level: float, log_slope: float, atanh_rho: float, shift: float, log_curvature: float) -> np.ndarray:
-        centred = log_moneyness - shift
-        return level + math.exp(log_slope) * (
-            math.tanh(atanh_rho) * centred + np.hypot(centred, math.exp(log_curvature))
-        )
-
-    damping = LM_INITIAL_DAMPING
-    accepted = 0
-    last_iteration = 0
-    for iteration in range(1, LM_MAX_ITERATIONS + 1):
-        last_iteration = iteration
-        residual = model(*params) - variance
-        if np.linalg.norm(residual) < LM_TOLERANCE:
-            break
-        steps = np.diag(np.cbrt(np.finfo(float).eps) * np.maximum(1, np.abs(params)))
-        jacobian = np.array([
-            (model(*(params + step)) - model(*(params - step))) / (2 * step[index]) for index, step in enumerate(steps)
-        ]).T
-        column_scale = np.linalg.norm(jacobian, axis=0)
-        regulariser = math.sqrt(damping) * np.maximum(column_scale, LM_COLUMN_FLOOR * max(column_scale))
-        augmented = np.vstack((jacobian, np.diag(regulariser)))
-        move = np.linalg.lstsq(augmented, -np.r_[residual, np.zeros(5)], rcond=None)[0]
-        if np.linalg.norm(move) < LM_TOLERANCE:
-            break
-        if np.linalg.norm(model(*(params + move)) - variance) < np.linalg.norm(residual):
-            params += move
-            accepted += 1
-            damping = max(damping / LM_DAMPING_FACTOR, LM_DAMPING_MIN)
-        else:
-            if damping >= LM_DAMPING_MAX:
-                break
-            damping *= LM_DAMPING_FACTOR
-    print(f"  capped SVI fit: last iteration {last_iteration} of {LM_MAX_ITERATIONS}, accepted steps {accepted}")
-    print(
-        "  capped SVI fit: raw coefficients a, b, rho, m, sigma (total variance, t = 1) =",
-        params[0],
-        math.exp(params[1]),
-        math.tanh(params[2]),
-        params[3],
-        math.exp(params[4]),
-    )
-    return np.sqrt(model(*params))
+    fitted_vols, svi_params = fitted(params)
+    a, b, rho, _, sigma = svi_params
+    if not converged or max(abs(fitted_vols - vols)) > 1e-10:
+        raise RuntimeError("SVI Gauss-Newton fit did not converge")
+    if not (
+        b >= 0 and sigma > 0 and abs(rho) < 1 and a + b * sigma * math.sqrt(1 - rho**2) >= 0 and b * (1 + abs(rho)) < 2
+    ):
+        raise RuntimeError(f"SVI fit violated parameter bounds: {svi_params}")
+    return fitted_vols, svi_params
 
 
 def calibrated_market_values(spec: dict, envelope: dict) -> dict:
@@ -392,16 +321,9 @@ def calibrated_market_values(spec: dict, envelope: dict) -> dict:
             raise RuntimeError("SABR fit is not stationary at the lower rho bound")
         vol = vols[at_strike]
     else:
-        vols = fit_capped_svi(forward, strikes, quoted_vols)
+        vols, svi_params = fit_converged_svi(forward, strikes, quoted_vols)
         vol = vols[at_strike]
-        converged_vols, _ = fit_converged_svi(forward, strikes, quoted_vols)
-        converged = black_scholes(spec, factor_365, 1.0, converged_vols[at_strike], spot, dividend_yield)
-        print(
-            "  converged SVI fit (NOT the pinned value; the pin is the capped fit): one-year ATM vol =",
-            converged_vols[at_strike],
-            "NPV [USD] =",
-            converged["npv"],
-        )
+        print("  converged SVI fit: raw coefficients [a, b, rho, m, sigma] =", [float(x) for x in svi_params])
     print("  fitted one-year vol at the strike =", vol)
     print("  largest one-year quote error of the fit (vol, decimal) =", max(abs(vols - quoted_vols)))
     return black_scholes(spec, factor_365, 1.0, vol, spot, dividend_yield)

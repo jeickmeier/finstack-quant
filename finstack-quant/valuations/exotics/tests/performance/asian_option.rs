@@ -1,11 +1,10 @@
 //! Fixed per-unit USD references for the captured-path accuracy panel.
 //!
-//! The adjacent data use only raw GBM states from the named seeds as
-//! simulation inputs. Arithmetic and geometric payouts, compensated
-//! two-pass moments, OLS residuals and fitted standard errors were computed
-//! offline. The exact geometric control is the dated joint-lognormal
-//! expectation at 25% vol and 5% continuous carry. These checks condition
-//! on the stream and independently test payoff and estimation, not the RNG.
+//! Verified by `scripts/golden/reference/exotics_equity_mc_reference.py`
+//! (`verify_equity_asian_mc`), using independent Philox4x32-10 GBM draws,
+//! arithmetic and geometric payouts, compensated two-pass moments, OLS
+//! residuals, and the exact Kemna-Vorst geometric control at 25% vol and
+//! 5% continuous carry.
 
 use super::inputs::{gbm_schedule, live_inputs};
 use crate::exotics::asian_option::types::AsianOption;

@@ -1,9 +1,7 @@
 //! Frozen public-API numerical records for the CCM-I1 ownership investigation.
 //!
 //! All 30 cases check fixed numerical, Decimal and error controls in the
-//! ordinary suite. The optional exporter runs the same checks. Set
-//! CCM_CORE_REFERENCE_FILE for an additional exact comparison of complete
-//! records and CCM_CORE_EXPORT_DIR to retain an immutable export.
+//! ordinary integration suite (`context_bump_numerical_controls`).
 
 #[path = "context_bump_controls.rs"]
 mod controls;
@@ -32,7 +30,6 @@ use finstack_quant_core::{Error, InputError};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
-use std::io::Write;
 use std::sync::Arc;
 use time::{Duration, Month};
 
@@ -850,44 +847,4 @@ fn checked_records() -> Vec<Value> {
 #[test]
 fn context_bump_numerical_controls() {
     checked_records();
-}
-
-#[test]
-#[ignore = "CCM numerical export; run explicitly before matched benchmarks"]
-fn export_context_bump_reference() {
-    let records = checked_records();
-    let payload = json!({
-        "schema": "finstack_quant.ccm_context_bump_reference/1",
-        "float_encoding": "16-digit hexadecimal f64 to_bits strings",
-        "comparison_policy": {"ownership_changes": "exact complete records including f64 bits and Decimal mantissa/scale/currency", "independent_reference_absolute_tolerance": 1e-12},
-        "diagnostics": {"owning_map_sharing": null, "allocations": null, "copied_bytes": null, "limitation": "Owning maps are private; this public-API panel reports no map-sharing or allocation measurement. Per-object Arc equality only verifies dependency identity."},
-        "test_source_sha256": sha256(include_bytes!("context_bump.rs")),
-        "input_source_sha256":sha256(include_bytes!("context_bump_inputs.rs")),
-        "control_source_sha256":sha256(include_bytes!("context_bump_controls.rs")),
-        "benchmark_source_sha256": sha256(include_bytes!("../../benches/context_bump.rs")),
-        "records": records,
-    });
-    if let Some(path) = std::env::var_os("CCM_CORE_REFERENCE_FILE") {
-        let reference: Value =
-            serde_json::from_slice(&std::fs::read(path).expect("read frozen C0 reference"))
-                .expect("C0 JSON");
-        assert_eq!(
-            payload["records"], reference["records"],
-            "ownership candidate differs from frozen C0 numeric/Decimal/error records"
-        );
-    }
-    // Even without an export location the slow suite exercises the full
-    // exporter in an isolated temporary directory after checking the controls.
-    let temporary = tempfile::tempdir().expect("temporary export");
-    let directory = std::env::var_os("CCM_CORE_EXPORT_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| temporary.path().to_owned());
-    std::fs::create_dir_all(&directory).expect("create export directory");
-    let bytes = serde_json::to_vec_pretty(&payload).expect("reference JSON");
-    let mut output = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(directory.join("context-bump-reference.json"))
-        .expect("create new immutable reference");
-    output.write_all(&bytes).expect("write reference");
 }

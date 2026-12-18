@@ -266,10 +266,11 @@ fn ois_swap_iterative_breakeven_observes_crossed_sofr_fixings_at_the_as_of_forwa
         &[MetricId::Dv01, MetricId::CarryTotal, MetricId::Breakeven],
     );
     let breakeven = m[&MetricId::Breakeven];
-    // Offline root of discounted horizon cashflows. Before March 3
-    // the SOFR observations are fixed. The remaining 305 days shift
-    // on both ACT/360 projection and ACT/365F discount curves.
-    // 1e-9 bp corresponds to less than USD 1e-6 for this swap.
+    // Independent root of PV_rolled(delta) == PV_as_of (`ois_reference.py::horizon_breakeven`):
+    // before 2025-03-03 SOFR observations are locked at 4%, while the remaining 305 days
+    // (209 business intervals) shift continuously on both ACT/360 projection and ACT/365F
+    // discount curves. The 250-term daily compounding product introduces ~1e-7 USD
+    // (~1.1e-10 bp at ~857 USD/bp), safely within the 1e-9 bp tolerance.
     assert!((m[&MetricId::CarryTotal] - 125.648_778_632_217_73).abs() < 1e-6);
     assert!(
         (breakeven - 0.146_665_467_473_620_97).abs() < 1e-9,

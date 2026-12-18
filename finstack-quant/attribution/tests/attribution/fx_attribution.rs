@@ -172,20 +172,20 @@ fn test_waterfall_attribution_sum_equality() {
     )
     .unwrap();
 
-    // Independent semiannual US corporate cash ladder, ACT/365F,
-    // linear 0–5y DFs of 1–0.82 and 1–0.78. USD calendar budget.
+    // Independent semiannual US corporate cash ladder (usny ModifiedFollowing),
+    // ACT/365F, linear 0–5y DFs of 1–0.82 and 1–0.78.
     assert!(
-        (attribution.total_pnl.amount() + 45_013.698_63).abs() < 40.0,
+        (attribution.total_pnl.amount() + 45_013.698_63).abs() < 0.01,
         "{}",
         attribution.total_pnl
     );
     assert!(
-        (attribution.rates_curves_pnl.amount() + 45_116.950_92).abs() < 40.0,
+        (attribution.rates_curves_pnl.amount() + 45_116.950_92).abs() < 0.01,
         "{}",
         attribution.rates_curves_pnl
     );
     assert!(
-        (attribution.carry.amount() - 103.25229).abs() < 1.0,
+        (attribution.carry.amount() - 103.25229).abs() < 0.01,
         "{}",
         attribution.carry
     );

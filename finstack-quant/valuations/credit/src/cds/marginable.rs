@@ -438,7 +438,7 @@ mod tests {
             )
             .expect("hazard insert");
 
-        // 44-digit Decimal integration, QuantLib US settlement dates and
+        // 44-digit Decimal integration, QuantLib UnitedStates::FederalReserve dates and
         // ACT/360 adjusted coupons, including the opening-day rebate.
         // 1,826 ACT/365 days split the delta between 5Y and 10Y.
         let rpv01 = repriced_metric(

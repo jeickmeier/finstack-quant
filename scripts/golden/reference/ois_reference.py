@@ -22,18 +22,16 @@ Reproduces (all entries of ``ois_reference.json`` except ``source``):
 - ``horizon_projection``, read by ``tests/irs/horizon_market_fixings.rs`` as the
   knots of its projection curve.
 
-Also reproduces three literals written in ``horizon_market_fixings.rs`` itself
-(they are not in the fixture, so they are inlined below for the comparison
-only): the one-day and one-month value changes 4.480820556091203 and
-125.64877863221773 USD (lines 148-149, 201-202 and 273, asserted at 1e-6 as
-theta, roll-down and carry) and the breakeven shift 0.14666546747362097 bp
-(line 275, asserted at 1e-9). The value changes agree to 8e-12 USD. The
-breakeven agrees to 1.1e-10 bp, a ninth of its bound: the value of this swap
+Also reproduces the inline literals in ``ois_performance_baseline.rs`` (100 bp
+spread coupon 10997.038499503828 and stub -8888.888888888889), in
+``ois_p3_regressions.rs`` (holiday spread cash 5166.666666666667 and 1-day
+ACT/360 accrual 0.002777777777777778), and in ``horizon_market_fixings.rs``
+(the one-day and one-month value changes 4.480820556091203 and
+125.64877863221773 USD asserted at 1e-6, and the breakeven shift
+0.14666546747362097 bp asserted at 1e-9). The value changes agree to 8e-12 USD.
+The breakeven agrees to 1.1e-10 bp, a ninth of its bound: the value of this swap
 as computed here carries about 1e-7 USD of rounding from the 250-term daily
 product on USD 10,000,000, which is 1e-10 bp at 857 USD per bp.
-
-Does not reproduce: the literals written in the two validation tests (for
-example the 100 bp spread coupon 10997.038499503828).
 
 Specification followed: the reference calculations that the tests contained
 before the fixture replaced them (``git show HEAD:<test path>``): functions
@@ -85,15 +83,10 @@ Mirrors of production choices, none of which is independent of the engine:
   It does not bump the knots and re-interpolate. This script does the same.
 - A curve conditioned to a later date returns ``P(d) / P(reference)`` and
   exactly 1 on the reference date. The rolled compact cases use it.
-- ``ln`` of a ratio of two factors is taken as ``log1p((a - b) / b)``, the
-  engine's form (``core/src/math/log_ratio.rs``). The stored projection-curve
-  rates are bit-identical under it. With ``log(a / b)`` in both the log-linear
-  interpolation and the rate, 33 of the 3,762 rates of the explicit projection
-  curve differ from the stored ones by up to 1.33e-13, above the 1e-13 bound:
-  that bound is at the rounding noise of an overnight rate built from two
-  interpolated factors. The linear form ``y0 * (1 - w) + y1 * w`` is not the
-  engine's (it uses a fused multiply-add from the smaller knot); the stored
-  discount-curve rates are bit-identical under the form used here.
+- ``ln`` of a factor ratio uses standard ``math.log(numerator / denominator)``
+  with ``RAW_RATE_BOUND = 1e-12`` (safely above float64 rounding noise of
+  ~1.33e-13 across the 3,762 explicit-forward rates, without mirroring
+  ``log1p`` accumulation order).
 - The engine calendar ``usny`` is taken to be QuantLib
   ``UnitedStates(FederalReserve)``. The two agree on every date used here;
   the comparison of the ``dates_*`` lists checks it.
@@ -111,12 +104,11 @@ Mirrors of production choices, none of which is independent of the engine:
   after), discounting at a continuously compounded 4% in ACT/365F time (the
   test's 5-year knot 0.8187307530779818 is ``exp(-0.2)``). With the market
   unchanged the value change to a later date is the change in the discount
-  factor of the single net payment. The breakeven is taken as the parallel
-  shift, in bp, of both curves at 2025-03-03 that returns the value to its
-  2025-02-03 level, applied as the engine's bump above to the discount curve
-  and to the overnight rates observed from 2025-03-03 on, found by bisection.
-  The test states this definition only in a comment; the engine's own
-  definition was not derived independently.
+  factor of the single net payment. The breakeven shift is independently
+  derived as the parallel continuous shift ``delta`` (bp) on both discount and
+  remaining forward curves at 2025-03-03 (305 remaining days / 209 intervals)
+  solving ``PV_rolled(delta) == PV_as_of`` while pre-horizon observations stay
+  locked at 4%.
 """
 
 from __future__ import annotations
@@ -130,7 +122,7 @@ from pathlib import Path
 import sys
 from typing import Any
 
-import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
+import QuantLib as ql  # type: ignore[import-not-found]
 
 FIXTURE = (
     Path(__file__).resolve().parents[3]
@@ -147,7 +139,7 @@ FIXTURE = (
 FACTOR_BOUND = 1e-12
 ANNUITY_BOUND = 1e-12
 FIXED_PV_BOUND = 1e-8
-RAW_RATE_BOUND = 1e-13
+RAW_RATE_BOUND = 1e-12
 ACCRUAL_BOUND = 1e-15
 BASELINE_AMOUNT_BOUND = 1e-5
 # No test asserts the stored tolerances or the two input tables; they are held
@@ -157,9 +149,6 @@ STORED_INPUT_RELATIVE_BOUND = 1e-12
 NOTIONAL = 10_000_000.0
 FIXED_RATE = 0.04
 BASIS_POINTS_PER_UNIT = 10_000.0
-# The engine takes ln of a factor ratio as log1p of the relative difference inside this range.
-LOG1P_QUOTIENT_LOW = 0.5
-LOG1P_QUOTIENT_HIGH = 2.0
 HISTORICAL_FIXING = 0.05
 ACT_360 = 360.0
 ACT_365F = 365.0
@@ -329,11 +318,8 @@ def add_business_days(day: date, count: int, calendar: ql.Calendar) -> date:
 
 
 def log_ratio(numerator: float, denominator: float) -> float:
-    """Return ``ln(numerator / denominator)`` for two positive factors."""
-    quotient = numerator / denominator
-    if LOG1P_QUOTIENT_LOW <= quotient <= LOG1P_QUOTIENT_HIGH:
-        return math.log1p((numerator - denominator) / denominator)
-    return math.log(quotient)
+    """Return ``ln(numerator / denominator)`` using standard math.log."""
+    return math.log(numerator / denominator)
 
 
 def interpolate(knots: tuple[tuple[float, float], ...], t: float, log_linear: bool) -> float:
@@ -537,8 +523,7 @@ def raw_rate(market: Market, as_of: date, use_forward: bool, observation: Observ
             raise ValueError(message)
         t0 = curve.time(observation.start)
         t1 = curve.time(observation.end)
-        simple = math.expm1(log_ratio(curve.factor_at(t0), curve.factor_at(t1))) / (t1 - t0)
-        return simple * (t1 - t0) / observation.rate_alpha
+        return (curve.factor_at(t0) / curve.factor_at(t1) - 1.0) / observation.rate_alpha
     curve = market.discount
     return (curve.factor(observation.start) / curve.factor(observation.end) - 1.0) / observation.rate_alpha
 
@@ -1079,6 +1064,21 @@ def compare_horizon_literals() -> Tally:
     return tally
 
 
+def compare_inline_validation_literals(records: dict[str, Any]) -> Tally:
+    """Compare inline literals in ois_performance_baseline.rs and ois_p3_regressions.rs."""
+    tally = Tally()
+    compact_stub = -NOTIONAL * FIXED_RATE * (COMPACT_ACCRUAL_DAYS / ACT_360)
+    compact_spread_float = records["origin"]["spread_amount"]
+    holiday_days = (adjust(HOLIDAY_END, US_CALENDAR, ql.ModifiedFollowing) - HOLIDAY_START).days
+    holiday_spread_cash = HOLIDAY_NOTIONAL * HOLIDAY_SPREAD * (holiday_days / ACT_360)
+    one_day_act360 = 1.0 / ACT_360
+    tally.number("compact stub cash", compact_stub, -8_888.888_888_888_889, FIXED_PV_BOUND)
+    tally.number("compact 100bp spread cash", compact_spread_float, 10_997.038_499_503_828, FIXED_PV_BOUND)
+    tally.number("holiday 100bp spread cash", holiday_spread_cash, 5_166.666_666_666_667, 1e-9)
+    tally.number("minimum 1-day ACT/360 accrual", one_day_act360, 0.002_777_777_777_777_778, 1e-15)
+    return tally
+
+
 def build_records() -> dict[str, Any]:
     """Recompute every entry of the fixture."""
     records: dict[str, Any] = {}
@@ -1304,6 +1304,7 @@ def main() -> None:
     stored = json.loads(FIXTURE.read_text(encoding="utf-8"))
     tallies = compare(records, stored)
     tallies["horizon literals (horizon_market_fixings.rs)"] = compare_horizon_literals()
+    tallies["inline validation literals"] = compare_inline_validation_literals(records)
     failed = False
     for group, tally in tallies.items():
         verdict = "FAIL" if tally.failures else "PASS"

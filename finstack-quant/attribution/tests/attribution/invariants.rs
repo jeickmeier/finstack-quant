@@ -9,8 +9,8 @@
 //! 4. **Sign conventions**: Rates up → bond value down
 //!
 //! Bond controls use independently discounted semiannual cash ladders with QuantLib 1.43
-//! US Settlement payment dates, 30/360 accruals and linear ACT/365F discount factors.
-//! The tolerances allow for differences in observed holidays.
+//! US Federal Reserve (usny) ModifiedFollowing payment dates, 30/360 accruals and linear
+//! ACT/365F discount factors.
 //! Uses proptest for property-based testing to discover edge cases.
 
 use finstack_quant_attribution::{
@@ -335,11 +335,11 @@ fn test_long_short_net_zero_invariant() {
     // The independently attributed short book carries the same control with
     // the opposite sign, and a book holding both nets to zero in every bucket.
     assert!(
-        (short_attr.total_pnl.amount() - 45_342.559_32).abs() < 40.0,
+        (short_attr.total_pnl.amount() - 45_342.559_32).abs() < 0.01,
         "{}",
         short_attr.total_pnl
     );
-    assert!((short_attr.rates_curves_pnl.amount() - 45_454.785_18).abs() < 40.0);
+    assert!((short_attr.rates_curves_pnl.amount() - 45_454.785_18).abs() < 0.01);
     let mut hedged = long_attr.clone();
     hedged.accumulate(short_attr).unwrap();
     assert!(
@@ -363,13 +363,13 @@ fn test_long_short_net_zero_invariant() {
     let mut short = long_attr.clone();
     short.scale(-1.0).unwrap();
     assert!(
-        (short.total_pnl.amount() - 45_342.559_32).abs() < 40.0,
+        (short.total_pnl.amount() - 45_342.559_32).abs() < 0.01,
         "{}",
         short.total_pnl
     );
-    assert!((short.rates_curves_pnl.amount() - 45_454.785_18).abs() < 40.0);
+    assert!((short.rates_curves_pnl.amount() - 45_454.785_18).abs() < 0.01);
     let mut book = long_attr;
-    assert!((book.total_pnl.amount() + 45_342.559_32).abs() < 40.0);
+    assert!((book.total_pnl.amount() + 45_342.559_32).abs() < 0.01);
     book.accumulate(short).unwrap();
     assert_eq!(book.total_pnl.amount(), 0.0);
     assert_eq!(book.rates_curves_pnl.amount(), 0.0);
@@ -416,6 +416,31 @@ fn test_portfolio_additivity_invariant() {
         .expect("insert market curve");
 
     let config = FinstackConfig::default();
+    let composite: Arc<dyn Instrument> = Arc::new(
+        CompositeSpec::new(
+            "PORTFOLIO-BOOK",
+            Currency::USD,
+            Money::from((3_000_000_i64, Currency::USD)),
+            [
+                CompositeLegSpec::new(
+                    "PORTFOLIO-BOND-A",
+                    InstrumentJson::Bond(bond_a.clone()),
+                    1.0,
+                ),
+                CompositeLegSpec::new(
+                    "PORTFOLIO-BOND-B",
+                    InstrumentJson::Bond(bond_b.clone()),
+                    1.0,
+                ),
+            ]
+            .into(),
+            WeightingMethod::FixedQuantity,
+            RebalanceRule::Manual,
+        )
+        .initialize_fixed(as_of_t0)
+        .expect("fixed-quantity portfolio composite")
+        .instrument,
+    );
     let inst_a: Arc<dyn Instrument> = Arc::new(bond_a);
     let inst_b: Arc<dyn Instrument> = Arc::new(bond_b);
     let attr_a = attribute_pnl(
@@ -436,28 +461,72 @@ fn test_portfolio_additivity_invariant() {
     )
     .unwrap();
 
+    let composite_attr = attribute_pnl(
+        &AttributionMethod::Parallel,
+        &AttributionRequest {
+            execution_policy: ExecutionPolicy::Parallel,
+            ..AttributionRequest::new(
+                &composite, &market_t0, &market_t1, as_of_t0, as_of_t1, &config,
+            )
+        },
+    )
+    .unwrap();
+
     // Semiannual 4% 2029 and 6% 2032 cash ladders on a 3.5% to 4.5% move.
     assert!(
-        (attr_a.total_pnl.amount() + 36_568.787_34).abs() < 40.0,
+        (attr_a.total_pnl.amount() + 36_568.787_34).abs() < 0.01,
         "{}",
         attr_a.total_pnl
     );
     assert!(
-        (attr_b.total_pnl.amount() + 130_850.190_35).abs() < 100.0,
+        (attr_b.total_pnl.amount() + 130_850.190_35).abs() < 0.01,
         "{}",
         attr_b.total_pnl
+    );
+    assert!(
+        (composite_attr.total_pnl.amount() + 167_418.977_69).abs() < 0.01,
+        "{}",
+        composite_attr.total_pnl
+    );
+    assert!(
+        (composite_attr.rates_curves_pnl.amount() + 167_732.424_70).abs() < 0.01,
+        "{}",
+        composite_attr.rates_curves_pnl
+    );
+    assert!(
+        (composite_attr.carry.amount() - 313.447_01).abs() < 0.01,
+        "{}",
+        composite_attr.carry
     );
     let mut book = attr_a;
     book.accumulate(attr_b).unwrap();
     assert!(
-        (book.total_pnl.amount() + 167_418.977_69).abs() < 140.0,
+        (book.total_pnl.amount() + 167_418.977_69).abs() < 0.01,
         "{}",
         book.total_pnl
     );
     assert!(
-        (book.rates_curves_pnl.amount() + 167_732.424_70).abs() < 140.0,
+        (book.rates_curves_pnl.amount() + 167_732.424_70).abs() < 0.01,
         "{}",
         book.rates_curves_pnl
+    );
+    assert!(
+        (composite_attr.total_pnl.amount() - book.total_pnl.amount()).abs() < 0.01,
+        "composite {} vs sum {}",
+        composite_attr.total_pnl,
+        book.total_pnl
+    );
+    assert!(
+        (composite_attr.rates_curves_pnl.amount() - book.rates_curves_pnl.amount()).abs() < 0.01,
+        "composite rates {} vs sum {}",
+        composite_attr.rates_curves_pnl,
+        book.rates_curves_pnl
+    );
+    assert!(
+        (composite_attr.carry.amount() - book.carry.amount()).abs() < 0.01,
+        "composite carry {} vs sum {}",
+        composite_attr.carry,
+        book.carry
     );
 }
 
@@ -780,12 +849,12 @@ fn test_large_notional_edge_case() {
     assert!(attribution.rates_curves_pnl.amount().is_finite());
 
     assert!(
-        (attribution.rates_curves_pnl.amount() + 4_638_710.27).abs() < 4_000.0,
+        (attribution.rates_curves_pnl.amount() + 4_638_710.270_7).abs() < 1.0,
         "{}",
         attribution.rates_curves_pnl
     );
     assert!(
-        (attribution.total_pnl.amount() + 4_526_484.41).abs() < 4_000.0,
+        (attribution.total_pnl.amount() + 4_526_484.407_5).abs() < 1.0,
         "{}",
         attribution.total_pnl
     );
@@ -842,11 +911,11 @@ fn test_extreme_rate_levels() {
     .unwrap();
 
     assert!(
-        (attribution_low.total_pnl.amount() - 2814.30997).abs() < 4.0,
+        (attribution_low.total_pnl.amount() - 2814.30997).abs() < 0.01,
         "{}",
         attribution_low.total_pnl
     );
-    assert!((attribution_low.rates_curves_pnl.amount() - 2810.90244).abs() < 4.0);
+    assert!((attribution_low.rates_curves_pnl.amount() - 2810.90244).abs() < 0.01);
     assert!((attribution_low.carry.amount() - 3.40753).abs() < 0.01);
     assert!(
         attribution_low.total_pnl.amount().is_finite(),
@@ -881,12 +950,12 @@ fn test_extreme_rate_levels() {
     .unwrap();
 
     assert!(
-        (attribution_high.total_pnl.amount() + 26633.13329).abs() < 40.0,
+        (attribution_high.total_pnl.amount() + 26633.13329).abs() < 0.01,
         "{}",
         attribution_high.total_pnl
     );
-    assert!((attribution_high.rates_curves_pnl.amount() + 26879.74428).abs() < 40.0);
-    assert!((attribution_high.carry.amount() - 246.61099).abs() < 1.0);
+    assert!((attribution_high.rates_curves_pnl.amount() + 26879.74428).abs() < 0.01);
+    assert!((attribution_high.carry.amount() - 246.61099).abs() < 0.01);
     assert!(
         attribution_high.total_pnl.amount().is_finite(),
         "Attribution should compute with high rates"

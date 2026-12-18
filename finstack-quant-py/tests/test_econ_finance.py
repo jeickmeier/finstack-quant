@@ -353,6 +353,7 @@ def test_frozen_signal_study_consumes_third_party_and_dated_panels() -> None:
     np.testing.assert_allclose(
         [r["coefficients"] for r in premia["delays"][0]["dates"]],
         [[-0.004, 0.016], [-0.011, 0.014], [0.02, 0.005]],
+        rtol=0,
         atol=1e-14,
     )
     with pytest.raises(ValueError, match="signal"):

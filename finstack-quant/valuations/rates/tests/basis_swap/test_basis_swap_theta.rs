@@ -278,7 +278,13 @@ fn theta_sign_convention() {
         .unwrap();
     let theta = res.measures[MetricId::Theta.as_str()];
 
-    assert!(theta.is_finite());
+    // Positive 1-day carry/discounting theta (+10 bp basis spread, T+2 spot
+    // forward projection, projected Jan 2 fixings held across the 1-day roll).
+    assert!(theta > 0.0, "expected positive theta, got {theta}");
+    assert!(
+        (theta - 1.194_833_858_637_139_2).abs() < 0.01,
+        "theta={theta}"
+    );
 }
 
 #[test]
@@ -386,7 +392,13 @@ fn theta_with_long_maturity() {
         .unwrap();
     let theta = res.measures[MetricId::Theta.as_str()];
 
-    assert!(theta.is_finite());
+    // Positive 1-day carry/discounting theta (0 bp basis spread, 3Y quarterly
+    // T+2 spot forward projection, projected Jan 2 fixings held across the 1-day roll).
+    assert!(theta > 0.0, "expected positive theta, got {theta}");
+    assert!(
+        (theta - 1.822_231_028_394_365_7).abs() < 0.01,
+        "theta={theta}"
+    );
 }
 
 #[test]

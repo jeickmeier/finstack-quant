@@ -14,10 +14,10 @@
 //!
 //! # Market-Held Fixings
 //!
-//! The horizon PV is repriced on the unrolled curves with every coupon fixing
-//! the as-of schedule projected in `[as_of, horizon]` added as an exact-date
-//! `FIXING:` observation at its as-of projection, as theta does (see
-//! [`theta`](crate::metrics::sensitivities::theta), "Market Held Fixed").
+//! The horizon PV is repriced on curves conditioned onto `rolled_date` with
+//! every coupon fixing the as-of schedule projected in `[as_of, horizon]` added
+//! as an exact-date `FIXING:` observation at its as-of projection, matching
+//! [`theta`](crate::metrics::sensitivities::theta).
 //! Floating-rate bonds and OIS/term swaps whose horizon crosses a fixing
 //! therefore reprice instead of failing on the unpublished fixing.
 
@@ -155,9 +155,11 @@ impl MetricCalculator for CarryDecompositionCalculator {
         let coupon_income = cash.income.amount();
         let principal_cash = cash.total.checked_sub(cash.income)?.amount();
 
-        // Unrolled curves, with coupon fixings crossed by the horizon held at
-        // their as-of projections (module docs, "Market-Held Fixings").
-        let held_market = context.fixings_held_market(rolled_date)?;
+        // Condition curves onto `rolled_date` with coupon fixings crossed by the
+        // horizon held at their as-of projections, matching `theta.rs`.
+        let held_market = context
+            .fixings_held_market(rolled_date)?
+            .condition(rolled_date)?;
         let curved_pv = context.reprice_money(&held_market, rolled_date)?.amount();
         let total_pv_change = curved_pv - base_pv;
 

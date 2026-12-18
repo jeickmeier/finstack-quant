@@ -815,6 +815,11 @@ fn metric_attachment_keeps_measures_supplied_by_the_model_result() {
         result.measures.get(&MetricId::custom("model_measure")),
         Some(&2.0)
     );
+    assert_eq!(
+        calls.load(std::sync::atomic::Ordering::Relaxed),
+        1,
+        "model-supplied DV01 must not trigger repricing"
+    );
 }
 
 #[test]

@@ -176,11 +176,13 @@ def test_var_intercept_stationary_mean_and_rank_one_innovation() -> None:
     assert model.long_run_mean is not None
     assert model.phi is not None
     assert model.q_cov is not None
-    np.testing.assert_allclose(model.intercept, [0.1, 0.0, -0.4], atol=1e-12)
-    np.testing.assert_allclose(model.phi, [[-0.6, 0.8, 0.1], [-0.5, 0.5, 0.5], [1.4, -0.2, -0.4]], atol=1e-12)
-    np.testing.assert_allclose(model.long_run_mean, [-0.08333333333333333, -0.25, -0.3333333333333333], atol=1e-12)
-    np.testing.assert_allclose(model.q_cov, [[0.4, 1, 0.4], [1, 2.5, 1], [0.4, 1, 0.4]], atol=1e-12)
-    np.testing.assert_allclose(model.forecast(1).factors, [0.0, -0.5, 0.0], atol=1e-12)
+    np.testing.assert_allclose(model.intercept, [0.1, 0.0, -0.4], rtol=0, atol=1e-12)
+    np.testing.assert_allclose(model.phi, [[-0.6, 0.8, 0.1], [-0.5, 0.5, 0.5], [1.4, -0.2, -0.4]], rtol=0, atol=1e-12)
+    np.testing.assert_allclose(
+        model.long_run_mean, [-0.08333333333333333, -0.25, -0.3333333333333333], rtol=0, atol=1e-12
+    )
+    np.testing.assert_allclose(model.q_cov, [[0.4, 1, 0.4], [1, 2.5, 1], [0.4, 1, 0.4]], rtol=0, atol=1e-12)
+    np.testing.assert_allclose(model.forecast(1).factors, [0.0, -0.5, 0.0], rtol=0, atol=1e-12)
 
 
 def test_yield_pca_view_from_yield_changes() -> None:

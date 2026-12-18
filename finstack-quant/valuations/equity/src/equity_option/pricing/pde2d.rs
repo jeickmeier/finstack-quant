@@ -592,14 +592,38 @@ mod tests {
     #[test]
     #[ignore = "slow: covered by mise run rust-test --slow"]
     fn heston_pde_converges_at_second_order_from_production_grid() {
+        let production = golden_case_price(EquityOptionHestonPdePricer::default());
+        let doubled = golden_case_price(EquityOptionHestonPdePricer {
+            space_points_x: 400,
+            space_points_v: 160,
+            time_steps: 200,
+        });
         let quadrupled = golden_case_price(EquityOptionHestonPdePricer {
             space_points_x: 800,
             space_points_v: 320,
             time_steps: 400,
         });
+        let err_prod = (production - SPX_PREMIUM).abs();
+        let err_doubled = (doubled - SPX_PREMIUM).abs();
+        let err_quad = (quadrupled - SPX_PREMIUM).abs();
+        assert!(err_prod < 5.0, "production {production} vs {SPX_PREMIUM}");
+        assert!(err_doubled < 1.25, "doubled {doubled} vs {SPX_PREMIUM}");
         assert!(
-            (quadrupled - SPX_PREMIUM).abs() < 0.3125,
-            "quadrupled {quadrupled}"
+            err_quad < 0.3125,
+            "quadrupled {quadrupled} vs {SPX_PREMIUM}"
+        );
+
+        let error_ratio_1 = err_prod / err_doubled;
+        let error_ratio_2 = err_doubled / err_quad;
+        assert!(
+            error_ratio_1 >= 3.2 && error_ratio_2 >= 3.2,
+            "expected >=3.2x error reduction per doubling against QuantLib {SPX_PREMIUM}: \
+             errors [{err_prod}, {err_doubled}, {err_quad}], ratios ({error_ratio_1}, {error_ratio_2})"
+        );
+        let richardson_ratio = (production - doubled) / (doubled - quadrupled);
+        assert!(
+            (3.2..4.8).contains(&richardson_ratio),
+            "prices [{production}, {doubled}, {quadrupled}] change by Richardson ratio {richardson_ratio}"
         );
     }
 

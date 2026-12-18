@@ -320,6 +320,8 @@ mod tests {
         let as_of = Date::from_calendar_date(2025, Month::June, 2).expect("valid date");
         let bond = make_bond_without_credit_curve();
         let mut ctx = make_context(bond.clone(), as_of);
+        // Contaminate base_value to guard against reading ctx.base_value instead of the prepared baseline.
+        ctx.set_base_value(Money::from((17_i64, Currency::USD)));
         // Independent NumPy jump-to-default CRR calculation, 200 steps,
         // ACT/365F coupons and zero recovery. Survival uses the exact
         // area under each triangular 1 bp bump, flat before the first knot.

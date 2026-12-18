@@ -115,8 +115,9 @@ fn lookback_option(mc_paths: usize) -> LookbackOption {
 
 fn bench_asian_option_mc(c: &mut Criterion) {
     let mut group = c.benchmark_group("asian_option_mc");
-    // The performance panel prices the same dated inputs offline using fixed GBM
-    // streams and an independent joint-lognormal control (USD per option).
+    // Verified by `scripts/golden/reference/exotics_equity_mc_reference.py`
+    // (`verify_equity_asian_mc`) with independent Philox4x32-10 GBM draws and
+    // the exact Kemna-Vorst geometric control (USD per option).
     let references: serde_json::Value =
         serde_json::from_str(include_str!("../tests/performance/asian_option.json"))
             .expect("seeded Asian references");

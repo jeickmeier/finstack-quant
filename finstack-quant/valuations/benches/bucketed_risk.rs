@@ -301,6 +301,7 @@ fn validate_metrics(result: &ValuationResult, metrics: &[MetricId], curves: &[&s
     for metric in metrics {
         assert!(result.measures.contains_key(metric), "missing {metric}");
         if metric == &MetricId::BucketedDv01 || metric == &MetricId::BucketedCs01 {
+            let mut total = 0.0_f64;
             for curve_id in curves {
                 let prefix = format!("{metric}::{curve_id}::");
                 let buckets: Vec<_> = result
@@ -310,8 +311,20 @@ fn validate_metrics(result: &ValuationResult, metrics: &[MetricId], curves: &[&s
                     .collect();
                 assert_eq!(buckets.len(), 11, "expected eleven {curve_id} buckets");
                 assert!(buckets.iter().any(|(_, value)| **value != 0.0));
+                total += buckets.iter().map(|(_, value)| **value).sum::<f64>();
             }
-            assert_ne!(result.measures[metric], 0.0);
+            let reported = result.measures[metric];
+            assert_ne!(reported, 0.0);
+            assert_eq!(
+                result.metric_series(metric).len(),
+                curves.len() * 11,
+                "unexpected extra curves in {metric}"
+            );
+            let tol = 1e-6_f64.max(1e-10 * reported.abs());
+            assert!(
+                (total - reported).abs() <= tol,
+                "conservation {metric}: bucket sum {total} vs reported {reported}"
+            );
         }
     }
 }

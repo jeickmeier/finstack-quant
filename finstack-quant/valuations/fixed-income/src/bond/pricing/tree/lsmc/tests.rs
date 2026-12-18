@@ -1333,10 +1333,15 @@ fn assert_captured_bond_pv(path: &finstack_quant_models::capture::CapturedPath, 
     );
     let mut expected = payments.iter();
     let mut recoveries = 0;
+    let mut recovery_sum = 0.0;
+    let mut total_pv = 0.0;
     for flow in &path.cashflows {
         let df = flow.discount_factor.expect("discount factor");
+        let discounted = flow.amount.amount() * df;
+        total_pv += discounted;
         if flow.component == "expected_recovery" {
             recoveries += 1;
+            recovery_sum += discounted;
             assert_eq!(flow.payment_date, None);
             assert_eq!(flow.payment_time, None);
             assert_eq!(flow.amount.amount(), 40.0);
@@ -1352,6 +1357,18 @@ fn assert_captured_bond_pv(path: &finstack_quant_models::capture::CapturedPath, 
             assert!((df - factor).abs() < 1e-10, "{kind} {step} {df}");
         }
     }
+    assert!(
+        (path.outcomes["recovery_pv"] - recovery_sum).abs() < 1e-10,
+        "{kind} {} recovery_pv {} vs summed {recovery_sum}",
+        path.path_id,
+        path.outcomes["recovery_pv"]
+    );
+    assert!(
+        (total_pv - path.pv).abs() < 1e-10,
+        "{kind} {} total_pv {total_pv} vs path.pv {}",
+        path.path_id,
+        path.pv
+    );
     assert_eq!(recoveries, *count);
     assert!(expected.next().is_none());
 }

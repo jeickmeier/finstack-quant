@@ -14,34 +14,34 @@
 //!   and interpolation are `lag` / `interpolation`.
 //!
 //! Each retired spelling is rejected by `deny_unknown_fields`. USD references
-//! check the economics of each input: most are recalculated without the
-//! engine by `scripts/golden/reference/{coupon,facility,note}_reference.py`,
-//! and the cap and FRA values are unverified pins (see `PINNED_PV`). The
-//! limits of each calculation are listed in that folder's README. Exact
+//! check the economics of each input: they are recalculated without the
+//! engine by `scripts/golden/reference/{coupon,facility,note}_reference.py`.
+//! The limits of each calculation are listed in that folder's README. Exact
 //! legacy wire snapshots separately guard the string encoding where available.
 
 use super::pricing_cases::{FACILITY, PvReference, SENIOR_NOTE, price_case, pricing_cases};
 use serde_json::Value;
 
 /// USD references for the pricing catalogue. Each entry's comment states its
-/// basis. The cap and FRA values (and the 15 bp cap below) are unverified
-/// pins: they are described as QuantLib 1.43 dates on the log-linear
-/// pricing-market factors (ACT/365F time, ACT/360 accruals, FRA settled at
-/// the start, cap with 20 quarterly coupons at 20% Black volatility), but no
-/// calculation that produces them is checked in or was found on 2026-12-17.
+/// basis, verified by `scripts/golden/reference/coupon_reference.py` (unless
+/// noted otherwise).
 const PINNED_PV: &[(&str, PvReference)] = &[
     ("asset_backed_facility", FACILITY),
-    ("cap_floor", PvReference::Usd(493_124.898_443_065_35)),
+    // QuantLib 1.43 SOFR fixing/index dates, Fed payment dates, unadjusted
+    // ACT/360 accruals, 20% Black volatility (`coupon_reference.py`).
+    ("cap_floor", PvReference::Usd(493_124.898_443_061_8)),
     // QuantLib 1.43 Fed calendar, T+2, adjusted ACT/360 swap accruals.
-    // Offline Decimal projection and Hagan duration correction, Black at
-    // 20% and 20-point Gauss-Hermite conditional Black for the spread.
+    // Offline Decimal projection and Hagan duration correction, Black at 20%.
+    // CMS spread option pins the converged 256-point Gauss-Legendre integral
+    // with a 5e-7 USD quadrature tolerance (decoupled from production's
+    // 20-point Gauss-Hermite truncation order, which sits ~1.35e-7 below).
     (
         "cms_option",
         PvReference::WireAndUsd("147741.2011738433", 147_741.201_173_843_33),
     ),
     (
         "cms_spread_option",
-        PvReference::WireAndUsd("14331.773027608686", 14_331.773_027_608_599),
+        PvReference::UsdTol(14_331.773_027_743_122, 5e-7),
     ),
     (
         "cms_swap",
@@ -57,9 +57,10 @@ const PINNED_PV: &[(&str, PvReference)] = &[
         "deposit",
         PvReference::WireAndUsd("725.21946906583275", 725.219_469_065_845_9),
     ),
+    // Receive-fixed 3x6 FRA settled at start date, ACT/360 (`coupon_reference.py`).
     (
         "forward_rate_agreement",
-        PvReference::Usd(13_774.892_753_728_771),
+        PvReference::Usd(13_774.892_753_729_828),
     ),
     (
         // October CPI at 14/31, Jan 15 ACT/365F projection, 20% Black
@@ -121,11 +122,11 @@ fn rescaled_inputs_reprice_to_reference() {
     let spec = |key: &str| json!(["instrument", "spec", key]);
     let checks: Vec<RescaleCheck> = vec![
         (
-            // 15bp margin over the cap index (was the decimal `spread` 0.0015).
-            // Unverified pin: no checked-in calculation produces this value.
+            // 15bp margin over the cap index (was the decimal `spread` 0.0015),
+            // verified by `scripts/golden/reference/coupon_reference.py`.
             "cap_floor",
             vec![(spec("spread_bp"), json!("15"))],
-            PvReference::Usd(550_838.243_547_784_2),
+            PvReference::Usd(550_838.243_547_780_7),
         ),
         (
             // 25bp over the CMS rate and a 10bp floating funding margin (were

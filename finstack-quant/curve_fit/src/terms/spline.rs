@@ -346,17 +346,7 @@ mod tests {
                     0.006341671514446386,
                 ],
             ),
-            (
-                10.0,
-                [
-                    0.0,
-                    -1.3877787807814457e-17,
-                    5.551115123125783e-17,
-                    0.0,
-                    2.220446049250313e-16,
-                    0.9999999999999999,
-                ],
-            ),
+            (10.0, [0.0, 0.0, 0.0, 0.0, 0.0, 1.0]),
             (
                 11.0,
                 [
@@ -394,6 +384,19 @@ mod tests {
             state.row(x, &mut row);
             close(&row, &expected, 1e-12);
         }
+        let bits = |x: f64| {
+            let mut r = [0.; 6];
+            state.row(x, &mut r);
+            r.map(f64::to_bits)
+        };
+        assert_eq!(bits(-5.0), bits(2.5));
+        assert_eq!(bits(1.0), bits(2.5));
+        assert_eq!(bits(40.0), bits(12.0));
+        let interior: Vec<u64> = row_at(&state.basis, 4.2)
+            .into_iter()
+            .map(f64::to_bits)
+            .collect();
+        assert_eq!(bits(4.2).as_slice(), interior.as_slice());
     }
     #[test]
     fn invalid_knots_are_rejected() {

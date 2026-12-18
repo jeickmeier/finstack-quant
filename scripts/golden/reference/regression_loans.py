@@ -74,7 +74,7 @@ from itertools import pairwise
 from math import exp, fsum, sinh, sqrt
 
 import numpy as np
-import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
+import QuantLib as ql  # type: ignore[import-not-found]
 
 from scripts.golden.reference.regression_ir import (
     ComparisonRow,

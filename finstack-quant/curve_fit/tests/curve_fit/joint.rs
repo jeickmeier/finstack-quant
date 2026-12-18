@@ -721,6 +721,38 @@ fn a_shared_spline_is_the_pooled_curve_served_on_each_cohorts_own_range() {
             ) <= 1e-10
         );
     }
+    let range_of = |label: &str| {
+        x.iter()
+            .zip(&rating)
+            .filter(|(_, r)| **r == label)
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), (&v, _)| {
+                (lo.min(v), hi.max(v))
+            })
+    };
+    let short_range = range_of("SHORT");
+    let long_range = range_of("LONG");
+    let at = |label: &str, value: f64| {
+        joint
+            .predict(&table(vec![
+                strings("rating", &[label]),
+                floats("x", &[value]),
+            ]))
+            .unwrap()[0]
+    };
+    assert_eq!(
+        at("SHORT", 11.0).to_bits(),
+        at("SHORT", short_range.1).to_bits()
+    );
+    assert_eq!(
+        at("LONG", 1.0).to_bits(),
+        at("LONG", long_range.0).to_bits()
+    );
+    for shared_x in [3.5, 5.0, 6.5] {
+        assert_eq!(
+            at("SHORT", shared_x).to_bits(),
+            at("LONG", shared_x).to_bits()
+        );
+    }
 }
 
 #[test]

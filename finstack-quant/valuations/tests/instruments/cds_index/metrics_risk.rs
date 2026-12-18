@@ -309,6 +309,12 @@ fn bucketed_cs01_quote_single_curve_uses_each_off_grid_replay_quote_once() {
     // Independent ACT/360 secant bootstrap, 12-point coupon quadrature
     // and individual +/-1 bp pillar shocks. One cent for solver residuals.
     let bucket_sum = result.measures["bucketed_cs01"];
+    let series_sum: f64 = buckets.iter().map(|(_, v)| **v).sum();
+    let total_tol = 1e-6_f64.max(1e-10 * bucket_sum.abs());
+    assert!(
+        (series_sum - bucket_sum).abs() <= total_tol,
+        "Bucketed CS01 stored total ({bucket_sum}) must equal per-pillar sum ({series_sum})"
+    );
     assert!((bucket_sum - 4_440.400_338_615).abs() < 0.01);
     assert!((result.measures["bucketed_cs01::HZ-INDEX::49m"] + 14.724_681_067).abs() < 0.01);
 
@@ -446,6 +452,20 @@ fn bucketed_cs01_quote_constituents_use_each_off_grid_replay_quote_once() {
     let hz2_buckets = curve_buckets("HZ2");
     // Same independent quote bootstrap, equally weighted HZ1 and HZ2.
     let bucket_sum = result.measures["bucketed_cs01"];
+    let series_sum: f64 = hz1_buckets
+        .iter()
+        .chain(hz2_buckets.iter())
+        .map(|(_, v)| **v)
+        .sum();
+    assert_eq!(
+        result.metric_series(&MetricId::BucketedCs01).len(),
+        hz1_buckets.len() + hz2_buckets.len()
+    );
+    let total_tol = 1e-6_f64.max(1e-10 * bucket_sum.abs());
+    assert!(
+        (series_sum - bucket_sum).abs() <= total_tol,
+        "Bucketed CS01 stored total ({bucket_sum}) must equal constituent bucket sum ({series_sum})"
+    );
     assert!((bucket_sum - 4_431.486_589_12).abs() < 0.01);
     assert!((result.measures["bucketed_cs01::HZ1::49m"] + 7.362_340_533).abs() < 0.01);
     assert!((result.measures["bucketed_cs01::HZ2::49m"] + 8.808_459_012).abs() < 0.01);
@@ -547,6 +567,14 @@ fn test_bucketed_cs01_reconciles_to_parallel_constituents() {
             4
         );
     }
+    let series = result.metric_series(&MetricId::BucketedCs01);
+    assert_eq!(series.len(), 20);
+    let series_sum: f64 = series.iter().map(|(_, v)| *v).sum();
+    let total_tol = 1e-6_f64.max(1e-10 * bucketed.abs());
+    assert!(
+        (series_sum - bucketed).abs() <= total_tol,
+        "Bucketed CS01 stored total ({bucketed}) must equal constituent bucket sum ({series_sum})"
+    );
 }
 
 #[test]

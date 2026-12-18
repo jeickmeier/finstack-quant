@@ -144,7 +144,7 @@ fn fixtures() -> [ExerciseCase; 6] {
     [
         ExerciseCase {
             bond: par_call,
-            expected_pv: 109.541_931_086_627_29,
+            expected_pv: 109.154_166_159_514_38,
             tolerance: 0.01,
             first: date!(2030 - 01 - 01),
             kind: Call,
@@ -153,7 +153,7 @@ fn fixtures() -> [ExerciseCase; 6] {
         },
         ExerciseCase {
             bond: step_down,
-            expected_pv: 109.598_694_234_889_31,
+            expected_pv: 109.509_104_998_244_4,
             tolerance: 0.01,
             first: date!(2027 - 01 - 01),
             kind: Call,
@@ -162,7 +162,7 @@ fn fixtures() -> [ExerciseCase; 6] {
         },
         ExerciseCase {
             bond: put,
-            expected_pv: 105.008_874_183_037_4,
+            expected_pv: 104.768_602_022_458_61,
             tolerance: 0.01,
             first: date!(2028 - 01 - 01),
             kind: Put,
@@ -171,7 +171,7 @@ fn fixtures() -> [ExerciseCase; 6] {
         },
         ExerciseCase {
             bond: moic,
-            expected_pv: 101.783_640_359_773_86,
+            expected_pv: 101.566_389_494_876_52,
             tolerance: 0.01,
             first: date!(2026 - 01 - 01),
             kind: Call,
@@ -180,7 +180,7 @@ fn fixtures() -> [ExerciseCase; 6] {
         },
         ExerciseCase {
             bond: xirr,
-            expected_pv: 105.025_288_658_209_75,
+            expected_pv: 104.697_580_854_739_29,
             tolerance: 0.01,
             first: date!(2027 - 01 - 01),
             kind: Call,
@@ -239,6 +239,52 @@ fn first_workout_has_contractual_date_clean_redemption_and_yield() {
             (row.yield_rate.expect("yield") - case.yield_rate).abs() < 1e-10,
             "{} {row:?}",
             case.bond.id
+        );
+    }
+}
+
+#[test]
+fn single_factor_trees_condition_curve_to_valuation_date() {
+    use finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel;
+
+    let as_of = date!(2025 - 03 - 17);
+    let unconditioned_market = market();
+    let conditioned_curve = unconditioned_market
+        .get_discount("USD-OIS")
+        .expect("curve")
+        .condition(as_of)
+        .expect("conditioned curve");
+    let conditioned_market = MarketContext::new()
+        .insert(conditioned_curve)
+        .expect("insert conditioned curve");
+
+    for (label, model, bdt_vol, bk_vol) in [
+        ("hw1f", ShortRateTreeModel::HullWhite, None, None),
+        ("bdt", ShortRateTreeModel::BlackDermanToy, Some(0.15), None),
+        ("bk", ShortRateTreeModel::BlackKarasinski, None, Some(0.15)),
+    ] {
+        let mut bond = bond(&format!("COND-{label}"), 0.05, date!(2035 - 01 - 01));
+        bond.call_put = Some(CallPutSchedule {
+            calls: vec![right(date!(2030 - 01 - 01), date!(2035 - 01 - 01), 100.0)],
+            puts: Vec::new(),
+        });
+        bond.instrument_pricing_overrides.model_config.tree_model = Some(model);
+        bond.instrument_pricing_overrides.model_config.bdt_sigma = bdt_vol;
+        bond.instrument_pricing_overrides.model_config.bk_sigma = bk_vol;
+        bond.instrument_pricing_overrides
+            .model_config
+            .bk_mean_reversion = bk_vol.map(|_| 0.03);
+        let pv_from_unconditioned = bond
+            .value(&unconditioned_market, as_of)
+            .expect("price with curve conditioning")
+            .amount();
+        let pv_from_conditioned = bond
+            .value(&conditioned_market, as_of)
+            .expect("price with pre-conditioned curve")
+            .amount();
+        assert!(
+            (pv_from_unconditioned - pv_from_conditioned).abs() < 1e-12,
+            "{label}: unconditioned_curve={pv_from_unconditioned} vs pre_conditioned={pv_from_conditioned}"
         );
     }
 }

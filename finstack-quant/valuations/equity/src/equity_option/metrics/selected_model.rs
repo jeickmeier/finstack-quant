@@ -262,13 +262,11 @@ mod tests {
             market =
                 market.insert_price(name, MarketScalar::unitless(value).expect("valid scalar"));
         }
-        // Independent offline NumPy replay of Philox4x32-10 stream
-        // 4803100025750112026: 512 common paths, Andersen QE-M (252 steps),
-        // hybrid Volterra Heston and BLP Bergomi (100 steps), calls on
-        // 99/100/101. The seeded tolerances cover floating-point differences.
-        // Fourier references use Lewis inversion with 128 Legendre nodes
-        // and 1,024 fractional Adams steps. The 2,048-step refinement moves
-        // price by <5e-6 and each Greek by <1e-6. Allow for quadrature error.
+        // Verified by `scripts/golden/reference/exotics_equity_mc_reference.py`
+        // (`verify_rbergomi_and_selected_model`): Philox4x32-10 stream
+        // 4803100025750112026 (512 paths, QE-M Heston 252 steps, hybrid
+        // Volterra Heston and BLP Bergomi 100 steps) and Lewis Fourier inversion
+        // (128 Legendre nodes, 1,024 fractional Adams steps).
         for (model, price, delta, gamma, price_tol, greek_tol) in [
             (
                 ModelKey::MonteCarloHeston,

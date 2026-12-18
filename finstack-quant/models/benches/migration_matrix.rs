@@ -56,6 +56,7 @@ fn check_paths(paths: &RatingPaths, repeated: &RatingPaths, sim: &MigrationSimul
     assert_eq!(paths.len(), RECORDED_PATHS);
     assert_eq!(repeated.len(), paths.len());
     let targets = reference(n);
+    let mut terminal_counts = vec![0usize; n];
     for (path, repeat) in paths.iter().zip(repeated.iter()) {
         assert_eq!(path.transitions(), repeat.transitions(), "seed must repeat");
         assert_eq!(path.horizon(), HORIZON);
@@ -84,18 +85,20 @@ fn check_paths(paths: &RatingPaths, repeated: &RatingPaths, sim: &MigrationSimul
             path.default_time(),
             (terminal_state == n - 1).then_some(terminal_time)
         );
+        terminal_counts[terminal_state] += 1;
     }
     check_probability(
         paths.default_rate(),
         targets.five[0][n - 1],
         targets.path_tolerance[n - 1],
     );
-    let empirical = sim
-        .empirical_matrix(RECORDED_PATHS, 42)
-        .expect("matching population");
-    for (to, &target) in targets.five[0].iter().enumerate() {
+    for (to, (&count, &target)) in terminal_counts
+        .iter()
+        .zip(targets.five[0].iter())
+        .enumerate()
+    {
         check_probability(
-            empirical.probability_by_index(0, to).expect("initial row"),
+            count as f64 / RECORDED_PATHS as f64,
             target,
             targets.path_tolerance[to],
         );

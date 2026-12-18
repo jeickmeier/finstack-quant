@@ -507,6 +507,27 @@ struct FxForwardExpectedAttribution {
     fx_pnl_first_order: f64,
 }
 
+fn flat_discount_curve_act365f_loglinear(id: &str, base: Date, rate: f64) -> DiscountCurve {
+    let mut knots: Vec<(f64, f64)> = vec![(0.0_f64, 1.0_f64)];
+    for &t in &[
+        0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0, 30.0, 40.0,
+    ] {
+        knots.push((
+            t,
+            finstack_quant_core::cashflow::flat_discount_factor(rate, t)
+                .expect("valid continuous zero quote"),
+        ));
+    }
+    DiscountCurve::builder(id)
+        .base_date(base)
+        .day_count(DayCount::Act365F)
+        .knots(knots)
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("flat discount curve construction")
+}
+
 fn fx_market(as_of: Date, usd_rate: f64, eur_rate: f64, spot_eur_usd: f64) -> MarketContext {
     use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
     // Quote-backed so FX shocks can freeze it (record CORE-CONVENTIONS-013 #11).
@@ -516,9 +537,13 @@ fn fx_market(as_of: Date, usd_rate: f64, eur_rate: f64, spot_eur_usd: f64) -> Ma
         .expect("valid EUR/USD quote");
     let fx_matrix = FxMatrix::new(Arc::new(provider), None);
     MarketContext::new()
-        .insert(flat_discount_curve("USD-OIS", as_of, usd_rate))
+        .insert(flat_discount_curve_act365f_loglinear(
+            "USD-OIS", as_of, usd_rate,
+        ))
         .expect("insert market curve")
-        .insert(flat_discount_curve("EUR-OIS", as_of, eur_rate))
+        .insert(flat_discount_curve_act365f_loglinear(
+            "EUR-OIS", as_of, eur_rate,
+        ))
         .expect("insert market curve")
         .insert_fx(fx_matrix)
 }
@@ -679,5 +704,9 @@ fn quantlib_parity_metrics_based_fx_forward_attribution() {
     );
 
     // QuantLib 1.43 cash-settled first-order residual is USD -0.2433.
-    assert!((attribution.residual.amount() + 0.2433049605654105).abs() < 5.0);
+    let residual = attribution.residual.amount();
+    assert!(
+        (residual + 0.2433049605654105).abs() < 0.05,
+        "FxForward residual mismatch: got {residual}, expected -0.2433049605654105"
+    );
 }

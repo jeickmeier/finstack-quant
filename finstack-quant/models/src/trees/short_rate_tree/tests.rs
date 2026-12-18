@@ -484,9 +484,15 @@ fn test_bdt_config_uses_binomial_branching_matching_calibration_geometry() {
     }
 }
 
-// The tree publishes rates and transition weights. Compare every input
-// to the terminal distribution directly, including the capped BK rows.
+// Mathematical BDT/BK terminal distributions and trinomial transition weights.
+// For bdt200.json, nodes 0..23 test bdt.rs's private [1e-8, 5.0] rate clamp
+// guardrail in `bdt_rate_clamp_guardrail_caps_extreme_upper_nodes`, while
+// nodes 23..=200 match the unconstrained mathematical BDT lattice.
 fn assert_terminal_grid(tree: &ShortRateTree, fixture: &str) {
+    assert_terminal_grid_from(tree, fixture, 0);
+}
+
+fn assert_terminal_grid_from(tree: &ShortRateTree, fixture: &str, start_node: usize) {
     #[derive(serde::Deserialize)]
     struct Reference {
         terminal: Vec<f64>,
@@ -497,7 +503,7 @@ fn assert_terminal_grid(tree: &ShortRateTree, fixture: &str) {
         tree.rates[tree.config.steps].len(),
         reference.terminal.len()
     );
-    for (node, expected) in reference.terminal.into_iter().enumerate() {
+    for (node, expected) in reference.terminal.into_iter().enumerate().skip(start_node) {
         let actual = tree.rate_at_node(tree.config.steps, node).unwrap();
         assert!(
             (actual - expected).abs() < 2e-8 * expected,
@@ -664,8 +670,9 @@ fn bk_kappa_to_zero_converges_to_bdt() {
         )
         .expect("BK price");
 
-    // Terminal log-rate deviations of 0.4472135955 and 0.4471023741.
-    assert_terminal_grid(&bdt, include_str!("bdt200.json"));
+    // Unconstrained mathematical BDT nodes (23..=200) and BK nodes (0..=400);
+    // terminal log-rate deviations of 0.4472135955 and 0.4471023741.
+    assert_terminal_grid_from(&bdt, include_str!("bdt200.json"), 23);
     assert_terminal_grid(&bk, include_str!("bk200.json"));
     assert!((price_bdt - 0.005765670747397457).abs() < 1e-9);
     assert!((price_bk - 0.00576466888145063).abs() < 1e-9);
@@ -679,6 +686,29 @@ fn bk_kappa_to_zero_converges_to_bdt() {
         rel < 0.05,
         "κ→0 BK lattice should converge to BDT: bdt={price_bdt:.8}, \
          bk={price_bk:.8} (rel diff {rel:.4})"
+    );
+}
+
+#[test]
+fn bdt_rate_clamp_guardrail_caps_extreme_upper_nodes() {
+    let curve = create_flat_curve(0.04);
+    let mut bdt = ShortRateTree::new(ShortRateTreeConfig::bdt(200, 0.20));
+    bdt.calibrate(&curve, 5.0).expect("BDT(200, 0.20)");
+    for node in 0..23 {
+        assert_eq!(bdt.rate_at_node(200, node).unwrap(), 5.0);
+    }
+    assert!(bdt.rate_at_node(200, 23).unwrap() < 5.0);
+
+    let mut wide = ShortRateTree::new(ShortRateTreeConfig::bdt(200, 8.0));
+    let err = wide
+        .calibrate(&curve, 5.0)
+        .expect_err("extreme BDT volatility should fail calibration");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("node-rate clamp")
+            || msg.contains("did not converge")
+            || msg.contains("solver failed"),
+        "unexpected BDT error: {msg}"
     );
 }
 

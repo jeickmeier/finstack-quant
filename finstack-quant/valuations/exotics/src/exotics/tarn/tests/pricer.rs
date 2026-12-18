@@ -406,9 +406,9 @@ fn tarn_capture_reconciles_payments_at_their_bank_accounts() {
         assert_eq!(fixings[0], 0.0);
         assert_eq!(fixings.len(), tarn.payment_dates.len());
         assert_eq!(path.cashflows.last().unwrap().component, "redemption");
-        // Offline HW bond reconstruction on the sampled short-rate and
-        // bank-account states. Assert the three distinct payment DFs and
-        // the entire USD path PV, including the last principal exchange.
+        // Verified by `scripts/golden/reference/exotics_equity_mc_reference.py`
+        // (`verify_hw1f_exotics`) via independent Philox4x32-10 and HW1F
+        // Cholesky + bond reconstruction for the three payment DFs and PV.
         let (expected, dfs, banks, amounts) = match path.path_id {
             14 => (
                 994208.9810745924,
@@ -474,7 +474,8 @@ fn tarn_capture_separates_the_first_payment_from_the_next_target_fixing() {
     use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
     let as_of = date(2025, Month::January, 1);
     let curves = market(as_of);
-    let tarn = test_tarn(0.025);
+    let mut tarn = test_tarn(0.025);
+    tarn.instrument_pricing_overrides.model_config.mc_paths = Some(16);
     let request = CaptureRequest {
         paths: Some(PathRequest::all()),
         tree: None,
@@ -483,7 +484,9 @@ fn tarn_capture_separates_the_first_payment_from_the_next_target_fixing() {
         low_vol_pricer().price_estimate(&tarn, &curves, as_of)
     })
     .unwrap();
-    for path in result.unwrap().paths.unwrap().paths {
+    let paths = result.unwrap().paths.unwrap().paths;
+    assert_eq!(paths.len(), 32);
+    for path in paths {
         let hits: Vec<_> = path
             .events
             .iter()
@@ -504,7 +507,8 @@ fn tarn_capture_target_at_origin_keeps_exposure_until_redemption() {
     use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
     let as_of = date(2025, Month::January, 1);
     let curves = market(as_of);
-    let tarn = test_tarn(0.0);
+    let mut tarn = test_tarn(0.0);
+    tarn.instrument_pricing_overrides.model_config.mc_paths = Some(16);
     let pricer = low_vol_pricer();
     let price = || pricer.price_estimate(&tarn, &curves, as_of);
     let plain = price().unwrap();
@@ -514,7 +518,9 @@ fn tarn_capture_target_at_origin_keeps_exposure_until_redemption() {
     };
     let (estimate, result) = with_capture(Some(&request), price).unwrap();
     assert_eq!(estimate, plain);
-    for path in result.unwrap().paths.unwrap().paths {
+    let paths = result.unwrap().paths.unwrap().paths;
+    assert_eq!(paths.len(), 32);
+    for path in paths {
         let date = tarn.payment_dates[0];
         assert_eq!(path.times, [0.0, model_time(as_of, date)]);
         assert_eq!(path.termination_step, Some(1));

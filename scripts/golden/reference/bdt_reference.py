@@ -11,6 +11,12 @@ Reproduces, in ``finstack-quant/valuations/fixed-income/tests/bond/metrics/sprea
 
 - ``spreads.rs:628`` ``expected`` -32_529.921_049_319_57 (tolerance 1e-6 USD) = minus the printed issuer call value
 
+Clearly segregates:
+1. Finite-step (84-step) BDT lattice reproducibility pins (mirroring step alignment,
+   10 Newton iterations, ``factors[0] = 0`` ex-cash boundary, and ``1/24`` smoothing).
+2. Converged continuous-coupon BDT limit (1,600 steps, exact Brent/bisection
+   calibration, no ``1/24`` smoothing, continuous post-call coupon valuation).
+
 Printed but not pinned by that test: the grid, the payment dates, the straight
 value, the strike, the crossing index and weight, the uncorrected premium, the
 correction and the callable value.
@@ -62,7 +68,7 @@ from datetime import date
 from math import exp, log
 
 import numpy as np
-import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
+import QuantLib as ql  # type: ignore[import-not-found]
 
 FLAT_RATE = -log(0.82) / 7
 VOLATILITY = 0.20
@@ -216,6 +222,29 @@ def main() -> None:
     print(f"two-node crossing correction (USD): {float(correction)!r}")
     print(f"issuer call value (USD): {float(premium + correction)!r}")
     print(f"callable bond value (USD): {float(straight - premium - correction)!r}")
+
+    # Converged 1,600-step continuous-coupon BDT limit (no /24 smoothing, continuous factors[0]).
+    conv_steps = 1600
+    conv_call_step = round(conv_steps * call_time / horizon)
+    conv_dt = horizon / conv_steps
+    conv_grid = (conv_steps, conv_call_step, conv_dt)
+    conv_nds, conv_sp = fit_lattice(conv_steps, conv_dt, VOLATILITY, conv_call_step)
+    conv_spread_nds = [d * exp(-SPREAD * conv_dt) for d in conv_nds[conv_call_step:]]
+    conv_zeros = conditional_zero_prices(conv_spread_nds, conv_call_step)
+    conv_times = np.arange(conv_call_step, conv_steps + 1) * conv_dt
+    conv_factors = conv_zeros * np.exp((FLAT_RATE + SPREAD) * conv_times[:, None])
+    conv_cont = np.zeros(conv_call_step + 1)
+    for day in pays:
+        t = year_fraction(origin, day)
+        if t <= call_time:
+            continue
+        amount = FINAL_PAYMENT if day == maturity else COUPON
+        conv_cont += factor_at(conv_factors, t, conv_grid) * exp(-(FLAT_RATE + SPREAD) * t) * amount
+    conv_strike = (1e6 + ACCRUED_AT_CALL) * exp(-FLAT_RATE * (call_time - conv_call_step * conv_dt))
+    conv_sp_spread = conv_sp * exp(-SPREAD * conv_call_step * conv_dt)
+    conv_call = float(conv_sp_spread @ np.maximum(conv_cont - conv_strike, 0.0))
+    print(f"converged 1600-step continuous BDT issuer call value (USD): {conv_call!r}")
+    print(f"converged 1600-step continuous BDT callable value (USD): {float(straight - conv_call)!r}")
 
 
 if __name__ == "__main__":

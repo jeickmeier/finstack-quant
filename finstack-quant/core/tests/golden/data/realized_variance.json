@@ -14,8 +14,8 @@
     },
     "generated": {
       "at": "2026-12-17T00:00:00Z",
-      "by": "Independent 48-digit Decimal worksheet",
-      "command": "See the OHLC reference procedure in tests/golden/README.md"
+      "by": "scripts.golden.reference.realized_variance_reference",
+      "command": "uv run --no-sync python -m scripts.golden.reference.realized_variance_reference"
     },
     "status": "certified",
     "schema_version": 1

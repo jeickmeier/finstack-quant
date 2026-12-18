@@ -7,6 +7,10 @@ input is a constant below or in ``scripts.golden.reference.bdt_reference``,
 whose lattice helpers it imports. QuantLib supplies payment-date adjustment
 only.
 
+Clearly segregates the 42/84-step finite BDT lattice reproducibility pins from a
+converged 1,600-step continuous-coupon BDT benchmark (without ``1/24`` smoothing
+or ``factors[0] = 0`` ex-cash truncation).
+
 Reproduces, in ``finstack-quant/valuations/fixed-income/tests/bond/metrics/spreads.rs``:
 
 - ``spreads.rs:779`` ``oas`` 0.013_839_554_679_288_31 (tolerance 1e-10) = solved spread, first value of the
@@ -191,6 +195,35 @@ def main() -> None:
     print(
         "par strike Jan 2 bond valued 2025-01-02 [straight, option, callable (USD)]: "
         f"{triple(values(build_lattice(2, 0, 80, 0.20), QUOTED_SPREAD))}"
+    )
+
+    # Converged 1,600-step continuous-coupon BDT check for the Jan 1 par-strike 0-spread case.
+    conv_origin = date(2025, 1, 1)
+    conv_horizon = year_fraction(conv_origin, date(2032, 1, 1))
+    conv_call = year_fraction(conv_origin, date(2028, 1, 1))
+    conv_steps = 1600
+    conv_call_step = round(conv_steps * conv_call / conv_horizon)
+    conv_dt = conv_horizon / conv_steps
+    conv_grid = (conv_steps, conv_call_step, conv_dt)
+    conv_nds, conv_sp = fit_lattice(conv_steps, conv_dt, BASE_VOLATILITY, conv_call_step)
+    conv_zeros = conditional_zero_prices(conv_nds[conv_call_step:], conv_call_step)
+    conv_times = np.arange(conv_call_step, conv_steps + 1) * conv_dt
+    conv_factors = conv_zeros * np.exp(FLAT_RATE * conv_times[:, None])
+    conv_pays = payment_dates(1)
+    conv_cont = np.zeros(conv_call_step + 1)
+    for day in conv_pays:
+        t = year_fraction(conv_origin, day)
+        if t <= conv_call:
+            continue
+        amt = FINAL_PAYMENT if day == conv_pays[-1] else COUPON
+        conv_cont += factor_at(conv_factors, t, conv_grid) * exp(-FLAT_RATE * t) * amt
+    conv_strike = (1e6 + ACCRUED_AT_CALL) * exp(-FLAT_RATE * (conv_call - conv_call_step * conv_dt))
+    conv_opt = -float(conv_sp @ np.maximum(conv_cont - conv_strike, 0.0))
+    conv_straight = COUPON * sum(exp(-FLAT_RATE * year_fraction(conv_origin, d)) for d in conv_pays) + 1e6 * exp(
+        -FLAT_RATE * conv_horizon
+    )
+    print(
+        f"converged 1600-step continuous BDT Jan 1 zero-spread [straight, option, callable (USD)]: {conv_straight!r} {conv_opt!r} {conv_straight + conv_opt!r}"
     )
 
 

@@ -715,7 +715,7 @@ def test_quantile_predictions_report_crossings_without_reordering() -> None:
     assert fit["crossings"] == 0
     saved = json.loads(json.dumps(fit))
     prediction = econ.predict_quantile(saved, [[0], [1], [2]], ["x"])
-    np.testing.assert_allclose(prediction["predictions"], [[-3, -1, 1], [3, 1, -1]], atol=1e-6)
+    np.testing.assert_allclose(prediction["predictions"], [[-3, -1, 1], [3, 1, -1]], rtol=0, atol=1e-6)
     assert prediction["crossings"] == 1
     with pytest.raises(ValueError, match="columns"):
         econ.quantile(x.T, y, spec)
@@ -765,7 +765,7 @@ def test_pca_reuses_training_scale_and_projects_in_fit_order() -> None:
     restored = json.loads(json.dumps(fit))
     scores = econ.project_pca(restored, [[4, 8], [5, 10]], ["a", "b"])
     assert np.shape(scores) == (2, 1)
-    np.testing.assert_allclose(scores, [[2.8284271247461903], [4.242640687119285]], atol=1e-12)
+    np.testing.assert_allclose(scores, [[2.8284271247461903], [4.242640687119285]], rtol=0, atol=1e-12)
     np.testing.assert_allclose(econ.reconstruct_pca(restored, scores), [[4, 8], [5, 10]])
     np.testing.assert_allclose(econ.reconstruct_pca(fit, fit["scores"]), training)
     _check_wire("pca_spec", spec)

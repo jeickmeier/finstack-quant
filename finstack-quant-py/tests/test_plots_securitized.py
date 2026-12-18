@@ -184,18 +184,67 @@ def test_revolver_paths_use_native_observation_dates_and_selected_ids(market: Ma
     paths = result.capture.paths
     assert paths is not None
     # Sampling controls retained diagnostics only. The full simulation still runs.
-    assert paths.num_paths_total > 4
+    assert paths.num_paths_total == 10_000
     ids = paths.outcomes_table().to_dict()["path_id"]
-    assert len(ids) == 4
+    assert ids == [3079, 5666, 7553, 9433]
     ax = Figure().subplots()
     with pytest.raises(ValueError, match="distinct"):
         plots.revolver_utilization(paths, path_ids=[ids[0], ids[0]], ax=ax)
     with pytest.raises(ValueError, match="retained"):
         plots.revolver_utilization(paths, path_ids=[ids[0], paths.num_paths_total], ax=ax)
     assert not ax.has_data()
-    plots.revolver_utilization(paths, path_ids=[ids[3], ids[1]], ax=ax)
-    assert ax.get_legend_handles_labels()[1] == [f"Path {ids[3]}", f"Path {ids[1]}"]
-    rows = paths.points_table().to_dict()
-    selected = np.asarray(rows["path_id"]) == ids[3]
-    np.testing.assert_array_equal(ax.lines[0].get_xdata(), np.asarray(rows["date"], dtype="datetime64[D]")[selected])
-    np.testing.assert_array_equal(ax.lines[0].get_ydata(), np.asarray(rows["utilization"])[selected])
+    plots.revolver_utilization(paths, path_ids=[9433, 5666], ax=ax)
+    assert ax.get_legend_handles_labels()[1] == ["Path 9433", "Path 5666"]
+    # Independent Philox4x32-10 + exact OU trajectory (scripts/golden/reference/py_wasm_fixtures_reference.py).
+    expected_dates = np.asarray(
+        [
+            "2024-01-01",
+            "2024-04-01",
+            "2024-07-01",
+            "2024-10-01",
+            "2025-01-01",
+            "2025-04-01",
+            "2025-07-01",
+            "2025-10-01",
+            "2026-01-01",
+            "2026-04-01",
+            "2026-07-01",
+            "2026-10-01",
+            "2027-01-01",
+        ],
+        dtype="datetime64[D]",
+    )
+    expected_u_9433 = [
+        0.2,
+        0.16368152455037785,
+        0.35553247215095574,
+        0.44267188731795687,
+        0.33972232186136914,
+        0.5337942490008766,
+        0.5315828637451421,
+        0.5817756202044426,
+        0.5238152019567203,
+        0.7102951432900637,
+        0.7536360243225779,
+        0.9243362520267554,
+        0.886333717303154,
+    ]
+    expected_u_5666 = [
+        0.2,
+        0.5641035379404651,
+        0.7830619413047241,
+        0.7444787224033149,
+        0.7674773384284815,
+        0.6474996216137373,
+        0.808691526713306,
+        0.75924390302064,
+        0.5130879515527157,
+        0.3282197248960745,
+        0.5170890794686432,
+        0.4925733015691709,
+        0.6083178244022198,
+    ]
+    np.testing.assert_array_equal(ax.lines[0].get_xdata(), expected_dates)
+    np.testing.assert_allclose(ax.lines[0].get_ydata(), expected_u_9433, rtol=0, atol=1e-12)
+    np.testing.assert_array_equal(ax.lines[1].get_xdata(), expected_dates)
+    np.testing.assert_allclose(ax.lines[1].get_ydata(), expected_u_5666, rtol=0, atol=1e-12)

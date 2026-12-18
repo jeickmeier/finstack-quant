@@ -49,7 +49,7 @@ Conventions, all hard-coded:
 from math import exp
 
 import numpy as np
-import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
+import QuantLib as ql  # type: ignore[import-not-found]
 
 from scripts.golden.reference.calibration_cds import (
     BASE_DATE,

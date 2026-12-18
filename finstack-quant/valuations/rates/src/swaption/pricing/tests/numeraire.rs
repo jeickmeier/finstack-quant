@@ -1,9 +1,11 @@
-//! Pathwise numéraire regression tests for Bermudan swaptions.
+//! Pathwise numéraire tests for Bermudan swaptions.
 //!
-//! USD references evaluated offline on 2026-12-16 using the independent
-//! terminal-bond and money-market estimators described below. Both reuse
-//! the models crate's Philox streams (seed 7) and transition laws. The
-//! 1 ppm tolerance covers floating-point ordering on identical paths.
+//! Combines two distinct layers:
+//! 1. Independent closed-form analytical accuracy checks (displaced Black-76
+//!    freezing for LMM Europeans and Jamshidian decomposition for Hull-White
+//!    Europeans, free of RNG or step discretization).
+//! 2. Segregated deterministic regression pins for Philox seed-7 LSMC paths
+//!    (checked at 1 ppm against `swaption_numeraire.py`).
 
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, Tenor};
@@ -58,16 +60,19 @@ fn lmm_single_exercise_matches_numeraire_correct_reference() {
         min_steps_between_events: 8,
         oos_lsmc: false,
     };
-    // Terminal-measure predictor-corrector, 12 steps/year. The reference
-    // values the swap directly in terminal-bond units using forward bond
-    // ratios, starting at the exercised tenor (Andersen & Piterbarg, vol. 2).
-    for (expiry, expected) in [
-        (1.0, 24_730.323_187_133_6),
-        (2.0, 18_192.497_130_347_503),
-        (3.0, 9_919.293_499_73),
+    // (a) Independent closed-form displaced-Black freezing checks (within 0.5%),
+    // and (b) segregated Philox seed-7 path-reproducibility regression pins.
+    for (expiry, analytic_black, expected) in [
+        (1.0, 24_723.689_0, 24_730.323_187_133_6),
+        (2.0, 18_183.723_5, 18_192.497_130_347_503),
+        (3.0, 9_904.614_4, 9_919.293_499_73),
     ] {
         let price =
             price_bermudan_lmm(&lmm_params(), &[expiry], &LMM_SWAP, &config).expect("European LMM");
+        assert!(
+            (price.mean.amount() - analytic_black).abs() <= 0.005 * analytic_black,
+            "expiry={expiry}, MC={price:?}, displaced_black={analytic_black}"
+        );
         assert!(
             (price.mean.amount() - expected).abs() <= 1e-6 * expected,
             "expiry={expiry}, actual={price:?}, expected={expected}"
@@ -156,6 +161,12 @@ const HW_EXERCISES: [Date; 4] = [
     date!(2100 - 01 - 01),
     date!(2101 - 01 - 01),
 ];
+const HW_JAMSHIDIAN: [f64; 4] = [
+    56_039.732_579,
+    50_751.989_547,
+    38_146.905_340,
+    20_832.176_000,
+];
 const HW_EUROPEANS: [f64; 4] = [
     56_364.589_218_504_96,
     51_074.412_520_128_65,
@@ -165,8 +176,16 @@ const HW_EUROPEANS: [f64; 4] = [
 
 #[test]
 fn lsmc_european_uses_pathwise_money_market_numeraire() {
-    for (exercise, expected) in HW_EXERCISES.into_iter().zip(HW_EUROPEANS) {
+    for ((exercise, jamshidian), expected) in HW_EXERCISES
+        .into_iter()
+        .zip(HW_JAMSHIDIAN)
+        .zip(HW_EUROPEANS)
+    {
         let price = hw_price(&[exercise]);
+        assert!(
+            (price - jamshidian).abs() <= 0.015 * jamshidian,
+            "exercise={exercise:?}, MC={price}, jamshidian={jamshidian}"
+        );
         assert!(
             (price - expected).abs() <= 1e-6 * expected,
             "exercise={exercise:?}, price={price}, expected={expected}"

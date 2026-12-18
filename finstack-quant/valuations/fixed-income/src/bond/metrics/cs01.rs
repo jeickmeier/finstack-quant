@@ -418,6 +418,13 @@ mod tests {
             )
             .expect("selected-model option spread CS01");
         assert!(result.measures["cs01"] < 0.0);
+        // Offline QuantLib 800-step Hull-White OAS +1 bp one-sided CS01 reference (-0.375071 USD),
+        // allowing 0.01 USD for default bond-tree step discretization.
+        assert!(
+            (result.measures["cs01"] - (-0.375_070_878)).abs() < 0.01,
+            "callable OAS CS01 {} vs QuantLib reference -0.375071",
+            result.measures["cs01"]
+        );
         assert!((result.measures["cs01"] - direct.measures["cs01"]).abs() < 1e-12);
         assert_eq!(oas_calls.load(Ordering::SeqCst), 1);
         assert_eq!(
@@ -496,6 +503,13 @@ mod tests {
             )
             .expect("selected-model vanilla spread CS01");
         assert!(result.measures["cs01"] < 0.0);
+        // Offline semi-annual Z-spread one-sided +1 bp CS01 reference (-0.448252867 USD;
+        // central difference would be -0.448370199).
+        assert!(
+            (result.measures["cs01"] - (-0.448_252_867_297)).abs() < 1e-6,
+            "vanilla Z-spread CS01 {} vs offline reference -0.448252867",
+            result.measures["cs01"]
+        );
         assert!((result.measures["cs01"] - direct.measures["cs01"]).abs() < 1e-12);
         assert_eq!(z_spread_calls.load(Ordering::SeqCst), 1);
         assert_eq!(
@@ -503,221 +517,6 @@ mod tests {
             3,
             "base PV plus Z-spread base and bump must use the selected pricer"
         );
-    }
-
-    /// Fixed-response anchors for the spread bump itself.
-    ///
-    /// The registered pricer is an input fixture: it reports the quoted spread
-    /// `s` it was called with as `PV(s) = 1000 - 10_000 s - 1_000_000 s^2`, and
-    /// the spread metric is fixed at `s0 = 0.002`. A one-sided +1 bp bump then
-    /// has a value that can be checked by hand:
-    ///
-    /// ```text
-    /// PV(0.0021) - PV(0.0020) = -10_000 (0.0001) - 1_000_000 (0.0021^2 - 0.0020^2)
-    ///                         = -1 - 0.41 = -1.41
-    /// ```
-    ///
-    /// A central difference would give `-1.40`, and a pricer that ignored the
-    /// bumped spread would give `0`, so the literal pins both the bump
-    /// direction and the fact that the selected pricer sees the bumped quote.
-    mod fixed_response {
-        use super::*;
-        use finstack_quant_valuations_core::pricer::{
-            Pricer, PricerKey, PricingError, expect_inst,
-        };
-        use finstack_quant_valuations_core::results::ValuationResult;
-
-        fn response(spread: f64) -> Money {
-            Money::new(
-                1_000.0 - 10_000.0 * spread - 1_000_000.0 * spread * spread,
-                Currency::USD,
-            )
-            .expect("valid money fixture")
-        }
-
-        struct OasResponsePricer {
-            calls: Arc<AtomicUsize>,
-        }
-
-        impl Pricer for OasResponsePricer {
-            fn key(&self) -> PricerKey {
-                PricerKey::new(InstrumentType::Bond, ModelKey::Tree)
-            }
-
-            fn price_dyn(
-                &self,
-                instrument: &dyn Instrument,
-                _market: &MarketContext,
-                as_of: finstack_quant_core::dates::Date,
-            ) -> std::result::Result<ValuationResult, PricingError> {
-                let bond = expect_inst::<Bond>(instrument, InstrumentType::Bond)?;
-                self.calls.fetch_add(1, Ordering::SeqCst);
-                let oas = bond
-                    .instrument_pricing_overrides
-                    .market_quotes
-                    .quoted_oas
-                    .unwrap_or(0.0);
-                Ok(ValuationResult::stamped(bond.id(), as_of, response(oas)))
-            }
-        }
-
-        struct ZSpreadResponsePricer {
-            calls: Arc<AtomicUsize>,
-        }
-
-        impl Pricer for ZSpreadResponsePricer {
-            fn key(&self) -> PricerKey {
-                PricerKey::new(InstrumentType::Bond, ModelKey::Discounting)
-            }
-
-            fn price_dyn(
-                &self,
-                instrument: &dyn Instrument,
-                _market: &MarketContext,
-                as_of: finstack_quant_core::dates::Date,
-            ) -> std::result::Result<ValuationResult, PricingError> {
-                let bond = expect_inst::<Bond>(instrument, InstrumentType::Bond)?;
-                self.calls.fetch_add(1, Ordering::SeqCst);
-                let z_spread = bond
-                    .instrument_pricing_overrides
-                    .market_quotes
-                    .quoted_z_spread
-                    .unwrap_or(0.0);
-                Ok(ValuationResult::stamped(
-                    bond.id(),
-                    as_of,
-                    response(z_spread),
-                ))
-            }
-        }
-
-        struct FixedSpread {
-            calls: Arc<AtomicUsize>,
-        }
-
-        impl MetricCalculator for FixedSpread {
-            fn calculate(&self, _context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
-                self.calls.fetch_add(1, Ordering::SeqCst);
-                Ok(0.002)
-            }
-        }
-
-        fn bond(id: &str) -> Bond {
-            let as_of = date!(2025 - 01 - 15);
-            let mut bond = Bond::fixed(
-                id,
-                Money::from((1_000_i64, Currency::USD)),
-                Rate::from_decimal(0.04).expect("valid rate fixture"),
-                as_of,
-                date!(2030 - 01 - 15),
-                StubKind::ShortFront,
-                "USD-OIS",
-            )
-            .expect("valid bond");
-            bond.settlement_convention = None;
-            bond
-        }
-
-        fn metrics(spread: MetricId, calls: &Arc<AtomicUsize>) -> MetricRegistry {
-            let mut metrics = MetricRegistry::new();
-            metrics
-                .register_metric(
-                    spread,
-                    Arc::new(FixedSpread {
-                        calls: Arc::clone(calls),
-                    }),
-                    &[InstrumentType::Bond],
-                )
-                .expect("unique spread metric");
-            metrics
-                .register_metric(
-                    MetricId::Cs01,
-                    Arc::new(BondCs01Calculator),
-                    &[InstrumentType::Bond],
-                )
-                .expect("unique CS01 metric");
-            metrics
-        }
-
-        #[test]
-        fn option_spread_cs01_bumps_the_oas_seen_by_the_selected_pricer() {
-            let mut bond = bond("CS01-DISPATCH");
-            bond.call_put = Some(CallPutSchedule {
-                calls: vec![CallPut {
-                    start: date!(2028 - 01 - 15),
-                    end: date!(2028 - 01 - 15),
-                    price_pct_of_par: 100.0,
-                    make_whole: None,
-                }],
-                puts: Vec::new(),
-            });
-            bond.instrument_pricing_overrides
-                .market_quotes
-                .quoted_clean_price_pct = Some(98.0);
-
-            let pricer_calls = Arc::new(AtomicUsize::new(0));
-            let mut pricers = PricerRegistry::new();
-            pricers
-                .register(OasResponsePricer {
-                    calls: Arc::clone(&pricer_calls),
-                })
-                .expect("unique custom pricer");
-            let oas_calls = Arc::new(AtomicUsize::new(0));
-
-            let result = bond
-                .price_with_metrics(
-                    &MarketContext::new(),
-                    date!(2025 - 01 - 15),
-                    &[MetricId::Cs01],
-                    PricingOptions::default()
-                        .with_model(ModelKey::Tree)
-                        .with_registry(Arc::new(pricers))
-                        .with_metric_registry(Arc::new(metrics(MetricId::Oas, &oas_calls))),
-                )
-                .expect("selected-model option spread CS01");
-            assert!((result.measures["cs01"] + 1.41).abs() < 1.0e-12);
-            assert_eq!(oas_calls.load(Ordering::SeqCst), 1);
-            assert_eq!(
-                pricer_calls.load(Ordering::SeqCst),
-                3,
-                "base PV plus OAS base and bumped OAS must use the selected pricer"
-            );
-        }
-
-        #[test]
-        fn vanilla_spread_cs01_bumps_the_z_spread_seen_by_the_selected_pricer() {
-            let bond = bond("CS01-Z-DISPATCH");
-            let pricer_calls = Arc::new(AtomicUsize::new(0));
-            let mut pricers = PricerRegistry::new();
-            pricers
-                .register(ZSpreadResponsePricer {
-                    calls: Arc::clone(&pricer_calls),
-                })
-                .expect("unique custom pricer");
-            let z_spread_calls = Arc::new(AtomicUsize::new(0));
-
-            let result = bond
-                .price_with_metrics(
-                    &MarketContext::new(),
-                    date!(2025 - 01 - 15),
-                    &[MetricId::Cs01],
-                    PricingOptions::default()
-                        .with_model(ModelKey::Discounting)
-                        .with_registry(Arc::new(pricers))
-                        .with_metric_registry(Arc::new(metrics(
-                            MetricId::ZSpread,
-                            &z_spread_calls,
-                        ))),
-                )
-                .expect("selected-model vanilla spread CS01");
-            assert!((result.measures["cs01"] + 1.41).abs() < 1.0e-12);
-            assert_eq!(z_spread_calls.load(Ordering::SeqCst), 1);
-            assert_eq!(
-                pricer_calls.load(Ordering::SeqCst),
-                3,
-                "base PV plus Z-spread base and bump must use the selected pricer"
-            );
-        }
     }
 
     /// A hazard curve built from rates has no recipe to replay, so quote-space

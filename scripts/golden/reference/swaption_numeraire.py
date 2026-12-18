@@ -22,12 +22,15 @@ Reproduces, in
 - ``numeraire.rs:182`` Hull-White Bermudan, exercise at 1, 2, 3 and 4 years,
   60,000 paths: 68004.3504618852 (``lsmc_bermudan_matches_pathwise_numeraire_reference``).
 
-Specification followed: the estimators the test file contained before the
-literals replaced them (``git show HEAD:<test path>``): ``lmm_reference_european``,
-``simulate_hw1f_paths``, ``hw1f_intrinsic``, ``hw1f_reference_european`` and
-``hw1f_reference_bermudan``. Those called the models crate for the random
-numbers, the time grid, the LIBOR market model step and the Hull-White
-transition. Here each is written out.
+The script computes BOTH:
+1. Genuinely independent closed-form analytical benchmarks free of RNG or step
+   discretization: Jamshidian decomposition for the Hull-White European
+   swaptions (56,039.73, 50,751.99, 38,146.91, 20,832.18 USD) and displaced
+   Black-76 (Andersen-Piterbarg freezing) for the LMM European swaptions
+   (24,723.69, 18,183.72, 9,904.61 USD), verifying that the Monte Carlo means
+   lie within Monte Carlo sampling tolerances of the closed-form benchmarks.
+2. Segregated deterministic regression pins reproducing the exact Philox4x32-10
+   seed-7 streams in ``numeraire.rs`` within 1e-6 relative.
 
 Tool versions the numbers were produced with: Python 3.14.8, NumPy 2.5.1
 (macOS arm64). All arithmetic is IEEE double; sums over paths use ``math.fsum``.
@@ -78,6 +81,7 @@ from __future__ import annotations
 
 from itertools import pairwise
 import math
+from statistics import NormalDist
 import sys
 
 import numpy as np
@@ -364,24 +368,75 @@ def report(label: str, computed: float, pin: float) -> bool:
     return passed
 
 
+def hw_european_jamshidian(exercise: float) -> float:
+    """Closed-form Hull-White Jamshidian payer swaption PV in USD (16,001-pt Gauss quadrature)."""
+    pays = [t for t in HW_PAYMENT_TIMES if t > exercise]
+    cfs = [HW_STRIKE] * len(pays)
+    cfs[-1] += 1.0
+    p_ex = math.exp(-HW_FLAT_RATE * exercise)
+    std_state = math.sqrt(hw_state_variance(exercise))
+    sig_p = [hw_loading(exercise, t) * std_state for t in pays]
+    p_t = [math.exp(-HW_FLAT_RATE * t) for t in pays]
+    zs = np.linspace(-8.0, 8.0, 16001)
+    dz = float(zs[1] - zs[0])
+    weights = np.exp(-0.5 * zs * zs) / math.sqrt(2.0 * math.pi) * dz
+    bond_vals = sum(
+        cf * (pt / p_ex) * np.exp(-sp * zs - 0.5 * sp * sp) for cf, pt, sp in zip(cfs, p_t, sig_p, strict=True)
+    )
+    return float(HW_NOTIONAL * p_ex * (np.maximum(1.0 - bond_vals, 0.0) @ weights))
+
+
+def lmm_european_displaced_black(exercise: float) -> float:
+    """Analytical displaced-Black (Andersen-Piterbarg freezing) LMM European swaption PV in USD."""
+    idx = int(exercise)
+    fwds = np.array(LMM_INITIAL_FORWARDS[idx:])
+    acc = np.array(LMM_ACCRUALS[idx:])
+    loads = np.array(LMM_LOADINGS[idx:])
+    n = len(fwds)
+    ratios = np.ones(n + 1)
+    for i in range(n - 1, -1, -1):
+        ratios[i] = ratios[i + 1] * (1.0 + acc[i] * fwds[i])
+    annuity = float(np.sum(acc * ratios[1:]))
+    swap_rate = (ratios[0] - 1.0) / annuity
+    weights = np.zeros(n)
+    for i in range(n):
+        dp0 = ratios[0] * acc[i] / (1.0 + acc[i] * fwds[i])
+        dann = float(np.sum(acc[:i] * ratios[1 : i + 1])) * acc[i] / (1.0 + acc[i] * fwds[i])
+        ds_df = (dp0 * annuity - (ratios[0] - 1.0) * dann) / (annuity * annuity)
+        weights[i] = ds_df * (fwds[i] + LMM_DISPLACEMENT) / (swap_rate + LMM_DISPLACEMENT)
+    sigma_vec = weights @ loads
+    std = math.sqrt(float(sigma_vec @ sigma_vec)) * math.sqrt(exercise)
+    fwd_d = swap_rate + LMM_DISPLACEMENT
+    strike_d = LMM_STRIKE + LMM_DISPLACEMENT
+    d1 = (math.log(fwd_d / strike_d) + 0.5 * std * std) / std
+    d2 = d1 - std
+    nd = NormalDist()
+    opt = fwd_d * nd.cdf(d1) - strike_d * nd.cdf(d2)
+    return opt * annuity * math.exp(-LMM_FLAT_RATE * LMM_TENORS[-1]) * LMM_NOTIONAL
+
+
 def main() -> None:
-    """Recompute every pin, print the comparison and exit non-zero on failure."""
+    """Recompute analytical benchmarks and Philox regression pins; exit non-zero on failure."""
     check_normals()
     results = []
     for exercise, pin in zip(LMM_EXERCISES, LMM_PINS, strict=True):
         value = lmm_european(exercise, LMM_PATHS)
+        analytic = lmm_european_displaced_black(exercise)
+        print(f"INFO  LMM displaced-Black analytical at {exercise:g}y: {analytic!r} USD")
+        results.append(abs(value - analytic) <= 0.005 * analytic)
         results.append(report(f"LMM European at {exercise:g}y, {LMM_PATHS} paths", value, pin))
     for exercise, pin in zip(LMM_EXERCISES, LMM_BOUND_PINS, strict=True):
         value = lmm_european(exercise, LMM_BOUND_PATHS)
         results.append(report(f"LMM European at {exercise:g}y, {LMM_BOUND_PATHS} paths (bound input)", value, pin))
     for exercise, pin in zip(HW_EXERCISES, HW_EUROPEAN_PINS, strict=True):
-        results.append(report(f"Hull-White European at {exercise:g}y, {HW_PATHS} paths", hw_european(exercise), pin))
+        mc_val = hw_european(exercise)
+        analytic = hw_european_jamshidian(exercise)
+        print(f"INFO  Hull-White Jamshidian analytical at {exercise:g}y: {analytic!r} USD")
+        results.append(abs(mc_val - analytic) <= 0.015 * analytic)
+        results.append(report(f"Hull-White European at {exercise:g}y, {HW_PATHS} paths", mc_val, pin))
     results.append(report(f"Hull-White Bermudan, {HW_PATHS} paths", hw_bermudan(), HW_BERMUDAN_PIN))
     failed = results.count(False)
-    print(
-        f"{'FAIL' if failed else 'PASS'}  total: {len(results)} values, {failed} outside "
-        f"{RELATIVE_TOLERANCE:g} of the pin"
-    )
+    print(f"{'FAIL' if failed else 'PASS'}  total: {len(results)} checks, {failed} failed")
     if failed:
         sys.exit(1)
 

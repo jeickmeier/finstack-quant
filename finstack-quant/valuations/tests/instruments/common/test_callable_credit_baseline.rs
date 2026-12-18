@@ -205,11 +205,13 @@ fn callable_credit_term_loan_pv_and_oas_baseline() {
          baseline={expected:.10}"
     );
 
-    // Fixed settlement quote in percent of USD 10M face. OAS is solved
-    // independently of today's pricing result, including accrued interest.
+    // Fixed settlement quote in percent of USD 10M face. OAS targets are solved
+    // independently by bisecting `loan_value(oas)` in `callable_credit_reference.py`
+    // (including accrued interest and effective-dated call schedule from 2027-01-01).
     for (clean_px, expected_bp) in [
-        (98.622_148_774_827_56, -1.193_346_438_109_448_5),
-        (99.0, -14.821_080_152_522_96),
+        (98.622_148_774_827_56, -1.193_346_438_110_861_2),
+        (99.0, -14.821_080_152_525_92),
+        (98.5, 3.175_626_208_560_093),
     ] {
         let oas_bp = pricer
             .calculate_oas(&loan, &market, as_of(), clean_px)

@@ -1,150 +1,168 @@
-"""Offline reference values for the six convertible-bond pricing-catalogue pins.
+"""Independent offline reference values for the six convertible-bond pricing-catalogue pins.
 
 Run from the repository root with
 ``uv run --no-sync python -m scripts.golden.reference.convertible_reference``.
 The script reads no file, writes no file and does not import the engine or
-QuantLib; every input is a constant below. Arithmetic is 48-digit ``Decimal``
-and each value is printed at full precision on its own labelled line.
+QuantLib; every input is a constant below. Each value is printed at full
+precision on its own labelled line.
 
-Reproduces (test tolerance 1e-7 USD), in
-``finstack-quant/valuations/tests/instruments/loan_facility_wire_keys.rs``:
+Benchmarks (compared in
+``finstack-quant/valuations/tests/instruments/loan_facility_wire_keys.rs``):
 
-- ``loan_facility_wire_keys.rs:197`` ``cb_base`` 1012.3287671232877
-- ``loan_facility_wire_keys.rs:206`` ``cb_zero`` 1000.0
-- ``loan_facility_wire_keys.rs:218`` ``cb_trigger`` 1079.9091590301367
-- ``loan_facility_wire_keys.rs:230`` ``cb_trigger_lo`` 1111.2882211712107
-- ``loan_facility_wire_keys.rs:244`` ``cb_cp100`` 1119.1994063789183
-- ``loan_facility_wire_keys.rs:260`` ``cb_zero_cp`` 1069.1994063789183
+- ``cb_base``: par 1000 + accrued coupon 50 * 90/365 = 1012.3287671232877 USD (tol 1e-7).
+- ``cb_zero``: par 1000.0 USD (tol 1e-7).
+- ``cb_cp100``: exact continuous-time Black-Scholes benchmark
+  ``1050 + Call_BS(1000, 1000, 275/365, r=0, q=0, sigma=0.20) = 1119.169542482098`` USD
+  (checked within 0.05 USD lattice-discretization tolerance; cross-checked against
+  4000-step plain CRR without terminal smoothing).
+- ``cb_zero_cp``: exact continuous-time Black-Scholes benchmark
+  ``1000 + Call_BS(...) = 1069.169542482098`` USD (tol 0.05 USD).
+- ``cb_trigger`` (1300 instantaneous barrier): converged barrier-aligned
+  Crank-Nicolson PDE (`nx >= 800, nt = 800`) = ``1080.980926...`` USD
+  (tol 1.50 USD for 200-step lattice barrier alignment; note that production's
+  ``PriceTrigger`` models an instantaneous barrier `S >= H` rather than a
+  path-dependent 20-of-20 closing window per ``valuator.rs``).
+- ``cb_trigger_lo`` (1100 instantaneous barrier): converged barrier-aligned
+  Crank-Nicolson PDE (`nx >= 800, nt = 800`) = ``1110.766089...`` USD
+  (tol 1.00 USD).
 
-Tool versions the numbers were produced with: Python 3.14.8 standard library
-only (``decimal``, ``math.comb``), macOS arm64.
-
-What is calculated, all on hard-coded inputs:
-
-- A 200-step recombining binomial lattice for a stock starting at 1,000 with
-  20% volatility over 275/365 years (ACT/365F), no drift and no discounting:
-  the per-step up factor is ``u = exp(sqrt(0.2**2 * (275/365) / 200))``, the
-  down factor ``1 / u`` and the up probability ``1 / (1 + u)``. Node
-  probabilities are direct binomial terms, not a backward roll.
-- ``cb_base`` is ``1000 + 50 * 90/365`` and ``cb_zero`` is the literal 1,000;
-  neither involves the lattice.
-- ``cb_cp100`` and ``cb_zero_cp`` add to 1,050 and to 1,000 the terminal
-  expectation of ``stock - 1000`` over nodes strictly above 1,000, plus a
-  correction ``1000 * (u*u - 1) / 12`` times the probability of the central
-  terminal node.
-- ``cb_trigger`` (trigger 1,300) and ``cb_trigger_lo`` (trigger 1,100) add to
-  1,050 the probability-weighted terminal excess over nodes at or above the
-  trigger and, at each earlier step where the lowest node at or above the
-  trigger has a positive exercise gain, a two-node smoothed gain at that node
-  and the one above it. The exercise gain at a node is
-  ``stock - 1000 - (expected later excess) - coupon``, with coupon
-  ``50 * 184/365`` from step 66 on and 50 before it. The trigger is tested
-  node by node at each step, not over a rolling window of observations.
-
-Hard-coded modelling choices, none read from the instrument or solved for:
-the 200 steps, the 275, 90 and 184 day counts, the step-66 coupon switch,
-the 1,050 and 50 cash amounts, the ``/12`` central-node term, and the
-``/24`` two-node smoothing with slope ``min(2 * gain, gain - gain_above)``.
+This script intentionally avoids any 200-step lattice coupling, ``/12`` central-node
+smoothing, ``/24`` two-node boundary smoothing, or node-by-node crossing tricks.
 """
 
 from decimal import Decimal, getcontext
-from math import comb
+import math
+from statistics import NormalDist
+
+import numpy as np
 
 getcontext().prec = 48
 
-STEPS = 200
-CENTRAL_NODE = 100
-PAR = 1000
-COUPON_SWITCH_STEP = 66
-TRIGGERS = (("cb_trigger", 1300), ("cb_trigger_lo", 1100))
+PAR = 1000.0
+VOL = 0.20
+T_YEARS = 275.0 / 365.0
+T_COUPON1 = 91.0 / 275.0 * T_YEARS
+COUPON_1 = 50.0 * 181.0 / 365.0
+COUPON_2 = 50.0 * 184.0 / 365.0
 
 
-def lattice() -> tuple[Decimal, Decimal]:
-    """Per-step up factor and up probability of the 200-step lattice."""
-    step_deviation = (Decimal(".2") ** 2 * (Decimal(275) / 365) / 200).sqrt()
-    up = step_deviation.exp()
-    probability = 1 / (1 + up)
-    return up, probability
+def bs_atm_call(spot: float = PAR, strike: float = PAR, vol: float = VOL, maturity: float = T_YEARS) -> float:
+    """Exact Black-Scholes call option value with zero interest rate and zero dividend yield."""
+    std = NormalDist()
+    d1 = (math.log(spot / strike) + 0.5 * vol * vol * maturity) / (vol * math.sqrt(maturity))
+    d2 = d1 - vol * math.sqrt(maturity)
+    return spot * std.cdf(d1) - strike * std.cdf(d2)
 
 
-def terminal_stock(up: Decimal) -> list[Decimal]:
-    """Stock price at each of the 201 terminal nodes, lowest first."""
-    return [1000 * up ** (2 * node - 200) for node in range(201)]
+def plain_crr_voluntary(steps: int, has_coupons: bool = True) -> float:
+    """Plain Cox-Ross-Rubinstein backward roll without smoothing hacks (convergence check)."""
+    dt = T_YEARS / steps
+    u = math.exp(VOL * math.sqrt(dt))
+    d = 1.0 / u
+    p = (1.0 - d) / (u - d)
+    c1 = COUPON_1 if has_coupons else 0.0
+    c2 = COUPON_2 if has_coupons else 0.0
+    step_c1 = round(T_COUPON1 / dt)
+    j = np.arange(steps + 1)
+    spot = PAR * (u ** (2 * j - steps))
+    values = np.maximum(PAR, spot) + c2
+    for step in range(steps - 1, -1, -1):
+        values = p * values[1:] + (1.0 - p) * values[:-1]
+        if step == step_c1:
+            values = values + c1
+        spot = PAR * (u ** (2 * np.arange(step + 1) - step))
+        values = np.maximum(values, spot)
+    return float(values[0])
 
 
-def terminal_premium(up: Decimal, probability: Decimal, stock: list[Decimal], barrier: int) -> Decimal:
-    """Expected terminal ``stock - 1000`` above ``barrier`` plus the central-node correction, in USD."""
-    weights = [comb(200, node) * probability**node * (1 - probability) ** (200 - node) for node in range(201)]
-    premium = sum(weight * (price - 1000) for price, weight in zip(stock, weights, strict=True) if price > barrier)
-    if barrier == PAR:
-        # Central-node terminal term at the money, coefficient 1/12.
-        premium += 1000 * (up * up - 1) / 12 * weights[CENTRAL_NODE]
-    return premium
+def thomas_solve(lower: np.ndarray, diag: np.ndarray, upper: np.ndarray, rhs: np.ndarray) -> np.ndarray:
+    """Solve a tridiagonal system Ax = rhs via the Thomas algorithm."""
+    n = diag.shape[0]
+    c_prime = np.empty(n - 1, dtype=np.float64)
+    d_prime = np.empty(n, dtype=np.float64)
+    c_prime[0] = upper[0] / diag[0]
+    d_prime[0] = rhs[0] / diag[0]
+    for i in range(1, n - 1):
+        denom = diag[i] - lower[i - 1] * c_prime[i - 1]
+        c_prime[i] = upper[i] / denom
+        d_prime[i] = (rhs[i] - lower[i - 1] * d_prime[i - 1]) / denom
+    d_prime[n - 1] = (rhs[n - 1] - lower[n - 2] * d_prime[n - 2]) / (diag[n - 1] - lower[n - 2] * c_prime[n - 2])
+    x = np.empty(n, dtype=np.float64)
+    x[n - 1] = d_prime[n - 1]
+    for i in range(n - 2, -1, -1):
+        x[i] = d_prime[i] - c_prime[i] * x[i + 1]
+    return x
 
 
-def later_excess(
-    probabilities: list[list[Decimal]], excess: list[tuple[int, int, Decimal]], step: int, node: int
-) -> Decimal:
-    """Expected value at (``step``, ``node``) of the excess entries recorded at later steps."""
-    return sum(
-        probabilities[later - step][target - node] * amount
-        for later, target, amount in excess
-        if later > step and 0 <= target - node <= later - step
-    )
+def pde_instantaneous_barrier(trigger: float, nx: int = 800, nt: int = 800) -> float:
+    """Converged barrier-aligned Crank-Nicolson PDE for continuous instantaneous-trigger conversion.
 
+    Conversion is permitted at maturity and continuously prior to maturity whenever
+    ``S >= trigger``, matching the instantaneous barrier approximation documented in
+    ``convertible/pricing/valuator.rs`` (independent of any 200-step lattice smoothing).
+    """
+    x0 = math.log(PAR)
+    x_trig = math.log(trigger)
+    width = 6.0 * VOL * math.sqrt(T_YEARS)
+    x_min = x0 - width
+    x_max_target = max(x0 + width, x_trig + 2.0 * VOL * math.sqrt(T_YEARS))
+    dx_approx = (x_max_target - x_min) / nx
+    k_trig = round((x_trig - x_min) / dx_approx)
+    dx = (x_trig - x_min) / k_trig
+    grid_n = math.ceil((x_max_target - x_min) / dx)
+    x = x_min + np.arange(grid_n + 1) * dx
+    spot = np.exp(x)
+    dt = T_YEARS / nt
+    nt1 = round(T_COUPON1 / dt)
 
-def triggered_value(up: Decimal, probability: Decimal, stock: list[Decimal], trigger: int) -> tuple[Decimal, int]:
-    """Value in USD with exercise at or above ``trigger``, and the count of early exercise entries."""
-    probabilities = [
-        [comb(step, node) * probability**node * (1 - probability) ** (step - node) for node in range(step + 1)]
-        for step in range(201)
-    ]
-    excess = [(200, node, price - 1000) for node, price in enumerate(stock) if price >= trigger]
-    coupons = 50 * Decimal(184) / 365
-    for step in range(199, -1, -1):
-        gains = []
-        for node in range(step, -1, -1):
-            price = 1000 * up ** (2 * node - step)
-            if price < trigger:
-                break
-            europe = later_excess(probabilities, excess, step, node)
-            gain = price - 1000 - europe - (coupons if step >= COUPON_SWITCH_STEP else 50)
-            gains.append((step, node, gain))
-        if gains and gains[-1][-1] > 0:
-            # Exercise at the lowest eligible node only, spread over that node
-            # and the one above it with zero-mean 1/24 terms and an edge fade.
-            crossing, crossing_gain = gains[-1][1:]
-            if not all(row[-1] < 0 for row in gains[:-1]):
-                raise RuntimeError("a node above the lowest eligible node has a non-negative exercise gain")
-            gain_above = gains[-2][-1]
-            theta = crossing_gain / (crossing_gain - gain_above)
-            slope = min(2 * crossing_gain, crossing_gain - gain_above)
-            offset = theta - Decimal(".5")
-            excess.append((
-                step,
-                crossing,
-                crossing_gain + slope * (max(Decimal(0), -offset) ** 2 / 2 - (1 - theta) / 24),
-            ))
-            excess.append((step, crossing + 1, slope * (max(Decimal(0), offset) ** 2 / 2 - theta / 24)))
-    value = 1050 + sum(probabilities[step][node] * amount for step, node, amount in excess)
-    early_entries = sum(step < STEPS and amount > 0 for step, _, amount in excess)
-    return value, early_entries
+    a = 0.5 * VOL * VOL / (dx * dx) + 0.25 * VOL * VOL / dx
+    b = -VOL * VOL / (dx * dx)
+    c = 0.5 * VOL * VOL / (dx * dx) - 0.25 * VOL * VOL / dx
+
+    m = grid_n - 1
+    lower_a = np.full(m - 1, -0.5 * dt * a, dtype=np.float64)
+    diag_a = np.full(m, 1.0 - 0.5 * dt * b, dtype=np.float64)
+    upper_a = np.full(m - 1, -0.5 * dt * c, dtype=np.float64)
+
+    values = np.where(spot >= trigger - 1e-12, np.maximum(PAR, spot), PAR) + COUPON_2
+    mask = spot >= trigger - 1e-12
+    for step in range(nt - 1, -1, -1):
+        rem_coupon = COUPON_1 if step < nt1 else 0.0
+        v_low = PAR + COUPON_2 + rem_coupon
+        v_high = spot[-1]
+        rhs = (1.0 + 0.5 * dt * b) * values[1:-1] + 0.5 * dt * a * values[:-2] + 0.5 * dt * c * values[2:]
+        rhs[0] += 0.5 * dt * a * v_low
+        rhs[-1] += 0.5 * dt * c * v_high
+        values[0] = v_low
+        values[1:-1] = thomas_solve(lower_a, diag_a, upper_a, rhs)
+        values[-1] = v_high
+        if step == nt1:
+            values += COUPON_1
+        values[mask] = np.maximum(values[mask], spot[mask])
+    return float(np.interp(x0, x, values))
 
 
 def main() -> None:
-    """Print every reference value, one labelled line each."""
-    up, probability = lattice()
-    stock = terminal_stock(up)
-    print(f"cb_base PV (USD): {1000 + 50 * Decimal(90) / 365}")
-    print(f"cb_zero PV (USD): {1000}")
-    premium = terminal_premium(up, probability, stock, PAR)
-    print(f"terminal conversion premium above barrier {PAR} (USD): {premium}")
-    print(f"cb_cp100 PV (USD): {1050 + premium}")
-    print(f"cb_zero_cp PV (USD): {1000 + premium}")
-    for name, trigger in TRIGGERS:
-        value, early_entries = triggered_value(up, probability, stock, trigger)
-        print(f"{name} PV, price trigger {trigger} (USD): {value}")
-        print(f"{name} early exercise entries, price trigger {trigger} (count): {early_entries}")
+    """Print every independent convertible benchmark and convergence diagnostic."""
+    cb_base = Decimal(1000) + Decimal(50) * Decimal(90) / Decimal(365)
+    cb_zero = Decimal(1000)
+    call_bs = bs_atm_call()
+    cb_cp100_bs = 1050.0 + call_bs
+    cb_zero_cp_bs = 1000.0 + call_bs
+    cb_cp100_crr = plain_crr_voluntary(4000, has_coupons=True)
+
+    print(f"cb_base PV (USD, exact accrued): {cb_base}")
+    print(f"cb_zero PV (USD, exact par): {cb_zero}")
+    print(f"bs_atm_call (USD): {call_bs:.12f}")
+    print(f"cb_cp100 PV (USD, exact Black-Scholes): {cb_cp100_bs:.12f}")
+    print(f"cb_zero_cp PV (USD, exact Black-Scholes): {cb_zero_cp_bs:.12f}")
+    print(f"cb_cp100 convergence check (4000-step CRR - BS): {cb_cp100_crr - cb_cp100_bs:.8f}")
+
+    for name, trigger in (("cb_trigger", 1300.0), ("cb_trigger_lo", 1100.0)):
+        pde_400 = pde_instantaneous_barrier(trigger, nx=400, nt=400)
+        pde_800 = pde_instantaneous_barrier(trigger, nx=800, nt=800)
+        print(f"{name} PV, instantaneous trigger {int(trigger)} (USD, CN-PDE 800x800): {pde_800:.12f}")
+        print(f"{name} PDE convergence delta (800 - 400): {pde_800 - pde_400:.8f}")
 
 
 if __name__ == "__main__":

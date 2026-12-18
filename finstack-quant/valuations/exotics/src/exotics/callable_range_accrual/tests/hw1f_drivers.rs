@@ -1,12 +1,10 @@
 //! End-to-end HW1F pricing and capture with the production note payoff.
 //!
-//! Offline references use Random123 Philox4x32-10 (seed 42), midpoint
-//! uniforms and Box-Muller pairs. NumPy Cholesky on the full covariance of
-//! Gaussian rate and bank integrals supplies the joint paths. A quadratic
-//! fit on the training population gives the issuer decisions on the disjoint
-//! pricing population. Compare to this fixed sample in USD, allowing up to
-//! 1e-12 for unit values and 1e-7 on millions for binary64 accumulation and
-//! independent regression rounding. These are numerical, not sampling, errors.
+//! Verified by `scripts/golden/reference/exotics_equity_mc_reference.py`
+//! (`verify_hw1f_exotics`) using Random123 Philox4x32-10 (seed 42), midpoint
+//! uniforms, Box-Muller pairs, NumPy HW1F Cholesky, and disjoint quadratic
+//! LSMC continuation fits. Tolerances allow up to 1e-12 for unit values and
+//! 1e-7 on millions for binary64 accumulation and regression rounding.
 
 use super::{CallableRangeAccrualPayoff, principal_note};
 use finstack_quant_core::currency::Currency;

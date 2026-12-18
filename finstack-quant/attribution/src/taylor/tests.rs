@@ -891,15 +891,14 @@ fn credit_keyrate_path_computes_parallel_gamma() {
         .iter()
         .find(|f| f.factor_name == "Credit:ACME-HAZ")
         .expect("credit factor");
-    // Zero recovery, zero rates, 1,800 days of ACT/360 survival. The
-    // continuous-premium approximation gives USD 47,561,471 opening PV,
-    // CS01 -23,780.74. Allow 1% for ISDA quarterly premium timing.
+    // Zero recovery, zero rates, ISDA quarterly ACT/360 CDS calibration on
+    // (1Y, 3Y, 5Y, 7Y) par spreads moving 100 -> 200 bp.
     assert!(
-        (factor.explained_pnl + 2_378_073.561_25).abs() < 23_780.74,
+        (factor.explained_pnl + 2_378_137.972_664).abs() < 0.01,
         "{factor:?}"
     );
     let gamma = factor.gamma_pnl.expect("parallel gamma");
-    assert!((gamma - 59_451.839_03).abs() < 594.52, "{factor:?}");
+    assert!((gamma - 59_422.071_762).abs() < 0.01, "{factor:?}");
 }
 
 fn exchange_option() -> Arc<dyn Instrument> {

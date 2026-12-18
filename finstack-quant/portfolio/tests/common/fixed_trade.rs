@@ -5,6 +5,10 @@
 //! (`Marginable::im_exposure_base`). A desk that holds such a statement
 //! presents it through its own implementation, and that is the only way the
 //! cleared and schedule branches of `portfolio_margin` are reached end to end.
+//! In addition, `netting_set_id_from_spec` (`valuations/core/src/margin.rs`)
+//! forces `NettingSetId::bilateral(&spec.csa.id, &spec.csa.id)`, so a custom
+//! `Marginable` is also necessary to test two distinct netting sets under one
+//! shared CSA (`portfolio/src/margin/tests/aggregator.rs`).
 //!
 //! Every method returns a stored field. Nothing here prices, bumps, nets or
 //! scales: the margin calculators and the aggregation under test do all of it.

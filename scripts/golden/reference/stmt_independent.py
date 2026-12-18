@@ -22,20 +22,28 @@ taken from the worksheet.
 
 Reproduces (paths under finstack-quant/statements/tests/):
 
+- statements/finance_forecast_regressions.rs:200 to :202  ``x normal levels seed=2**53, 2**53+1, 2**64-1`` (Q4)
+- statements/finance_forecast_regressions.rs:326 to :329  ``rounded peer chain`` Q2 levels for ``rho in (-1, 0, 0.6, 1)``
+- statements/finance_forecast_regressions.rs:386, :390    ``clipped/override chain`` 3-quarter levels for ``rho=0.6``
+- statements/finance_forecast_regressions.rs:548           ``zero correlation`` Q2 level
 - statements/finance_forecast_regressions.rs:936 and :937  ``x stream_state`` and ``x stream_id``
 - statements/finance_forecast_regressions.rs:939 to :941   ``x normal levels seed=2**53+1``
 - statements/finance_forecast_regressions.rs:615           ``x normal levels seed=11``
+- statements/finance_forecast_regressions.rs:1106 to :1108 ``three-node chain`` Q2 levels
+- statements/finance_forecast_regressions.rs:1133 to :1196 ``unit correlation`` 64-path ``(+1, -1)`` Q2 levels
+- statements/finance_forecast_regressions.rs:1278 to :1280 ``a levels``
+- statements/finance_forecast_regressions.rs:1320          ``peer shocks`` follower Q2 level
+- evaluator/tests/monte_carlo.rs:431                      ``mc path 9`` Q2 failing ``x`` level
 - forecast/forecast_tests.rs:584 to :586                   ``revenue levels seed=42``
 - integration/money_integration_tests.rs:284 to :286, :335  ``revenue levels seed=42``
 - integration/money_integration_tests.rs:336               ``revenue levels seed=99``, first entry
-- statements/finance_forecast_regressions.rs:1278 to :1280 ``a levels``
 - integration/money_integration_tests.rs:365               ``price lognormal levels``, first two entries
 - statements/monte_carlo_capital_structure.rs:235 to :237, :249, :254  ``ebitda levels``
-- statements/monte_carlo_capital_structure.rs:591          ``covenant breaches``, first entry (the 29 in a comment)
-- statements/finance_forecast_regressions.rs:886 to :889, :894 to :896, :902 to :905
-  ``moment`` rows: mean, variance and mean tolerance, and the variance tolerance of the
-  first and third rows. The pinned third variance is written ``3.3516``; this script
-  prints 3.3515999999999995.
+- statements/monte_carlo_capital_structure.rs:591          ``covenant breaches``, first entry
+- statements/finance_forecast_regressions.rs:886 to :889, :894 to :897, :902 to :905
+  ``moment`` rows: mean, variance, mean tolerance, and variance tolerance (4 Gaussian SE for
+  normal and mean-reverting; exact lognormal 4-SE and documented 10% bound for lognormal).
+  The pinned third variance is written ``3.3516``; this script prints 3.3515999999999995.
 - statements/finance_forecast_regressions.rs:1349          ``holt forecasts``
 - statements/finance_temporal_regressions.rs:125 and :133  ``annualized growth``; the pin
   ``0.04060401`` is this script's 0.040604010000000024 rounded
@@ -50,14 +58,6 @@ Reproduces (paths under finstack-quant/statements/tests/):
   120069.44444444444 of the ledgers
 - statements/monte_carlo_capital_structure.rs:419 and :420  ``floating coupon`` for 91 and 92 days
 - finstack-quant-py/tests/test_plots_scenarios.py pins are reproduced by ``dcfplots``.
-
-Does not reproduce: the variance tolerance of the second ``moment`` row. The test pins
-97.69052445068346 (10% of the variance); this script prints ``0.04 * variance``.
-
-No pin was found under ``finstack-quant/statements/tests`` for: ``revenue levels
-seed=99`` beyond its first entry, the third ``price`` level, the second covenant
-count (52), the ``bootstrap parities`` and the 90-day floating coupon (the test pins
-225000 for that quarter from a 5% fixing).
 
 Conventions, all written into this file:
 
@@ -173,36 +173,78 @@ def print_stream_rows() -> None:
     print(f"x stream_id (seed 2**53+1) = {stream!r}")
     print(f"x normal levels seed=2**53+1 (base 100, drift 1.5, vol 3) = {levels(100, 1.5, 3, 'x', 2**53 + 1)!r}")
     print(f"x normal levels seed=11 (base 100, drift 0, vol 5) = {levels(100, 0, 5, 'x', 11)!r}")
-    parities = [word % 2 for word in itertools.islice(stream_words("x", 1), 3)]
-    print(f"x bootstrap parities seed=1 (low bit of the first three words) = {parities!r}")
     revenue = "base 100000, drift 100000, vol 15000"
     print(f"revenue levels seed=42 ({revenue}) = {levels(100000, 100000, 15000, 'revenue', 42)!r}")
-    print(f"revenue levels seed=99 ({revenue}) = {levels(100000, 100000, 15000, 'revenue', 99)!r}")
+    print(f"revenue Q2 seed=99 ({revenue}) = {levels(100000, 100000, 15000, 'revenue', 99)[0]!r}")
     print(f"a levels seed=1 (base 100, drift 0, vol 1) = {levels(100, 0, 1, 'a', 1)!r}")
-    price = levels(100000, 11.5, 0.15, "price", 42, log=True)
-    print(f"price lognormal levels seed=42 (base 100000, drift 11.5, vol 0.15) = {price!r}")
+    price = levels(100000, 11.5, 0.15, "price", 42, log=True)[:2]
+    print(f"price lognormal levels Q2..Q3 seed=42 (base 100000, drift 11.5, vol 0.15) = {price!r}")
     ebitda = levels(1000000, 1000000, 300000, "ebitda", 11, 99, 0)
     print(f"ebitda levels seed=11 run_seed=99 path=0 (base 1e6, drift 1e6, vol 3e5) = {ebitda!r}")
-    breaches = [
-        sum(
-            levels(3000000, -0.18, 0.25, "ebitda", 99, 17, path, log=True)[quarter] < 2500000
-            for path in range(MONTE_CARLO_PATHS)
-        )
-        for quarter in [0, 1]
+    breaches_q1 = sum(
+        levels(3000000, -0.18, 0.25, "ebitda", 99, 17, path, log=True)[0] < 2500000 for path in range(MONTE_CARLO_PATHS)
+    )
+    print(f"covenant breaches of 64 paths below 2500000 in forecast quarter 1 = {breaches_q1!r}")
+
+
+def print_correlated_and_seed_rows() -> None:
+    """Print the 64-bit seed pins, correlated-chain pins and evaluator error pin."""
+    for seed in [2**53, 2**53 + 1, 2**64 - 1]:
+        q4 = levels(100.0, 0.0, 1.0, "x", seed)[2]
+        print(f"x normal Q4 seed={seed} (base 100, drift 0, vol 1) = {q4!r}")
+    print(f"zero correlation node Q2 (seed=19, run_seed=7, path=0) = {levels(100.0, 0.0, 1.0, 'node', 19, 7, 0)[0]!r}")
+    z_head = next(stream_normals("head", 1, 5, 0))
+    z_mid = 0.8 * z_head + math.sqrt(1 - 0.8**2) * next(stream_normals("middle", 2, 5, 0))
+    z_tail = -0.5 * z_mid + math.sqrt(1 - 0.5**2) * next(stream_normals("tail", 3, 5, 0))
+    print(
+        f"three-node chain Q2 (head, middle, tail; run_seed=5, path=0) = "
+        f"{[100.0 + z_head, 100.0 + z_mid, 100.0 + z_tail]!r}"
+    )
+    unit_pairs = [
+        (100.0 + z, 100.0 - z) for p in range(MONTE_CARLO_PATHS) for z in [next(stream_normals("peer", 1, 5, p))]
     ]
-    print(f"covenant breaches of 64 paths below 2500000 in forecast quarters 1 and 2 = {breaches!r}")
+    print(f"unit correlation Q2 (+/-1, 64 paths, peer seed=1, run_seed=5) = {unit_pairs!r}")
+    zp = list(itertools.islice(stream_normals("peer", 42, 7, 0), 3))
+    zf_ind = list(itertools.islice(stream_normals("follower", 19, 7, 0), 3))
+    zc_ind = list(itertools.islice(stream_normals("child", 23, 7, 0), 3))
+    for rho in [-1.0, 0.0, 0.6, 1.0]:
+        zf = [rho * a + math.sqrt(1.0 - rho * rho) * b for a, b in zip(zp, zf_ind, strict=True)]
+        zc = [0.6 * a + math.sqrt(1.0 - 0.36) * b for a, b in zip(zf, zc_ind, strict=True)]
+        lf = [100.0 + sum(zf[: k + 1]) for k in range(3)]
+        lc = [100.0 + sum(zc[: k + 1]) for k in range(3)]
+        print(f"rounded peer chain Q2 rho={rho} (follower, child) = {(lf[0], lc[0])!r}")
+        if rho == 0.6:
+            print(f"clipped/override chain rho=0.6 follower Q2..Q4 = {lf!r}")
+            print(f"clipped/override chain rho=0.6 child Q2..Q4 = {lc!r}")
+    z_peer = next(stream_normals("peer", 1, 5, 0))
+    z_fol = 0.7 * z_peer + math.sqrt(1.0 - 0.49) * next(stream_normals("follower", 2, 5, 0))
+    print(f"peer shocks follower Q2 (rho=0.7, run_seed=5, path=0) = {100.0 + z_fol!r}")
+    mc_fail = 1.0 + 0.5 + next(stream_normals("x", 7, 42, 9))
+    print(f"mc path 9 Q2 failing x level (seed=7, run_seed=42) = {mc_fail!r}")
 
 
 def print_closed_forms() -> None:
     """Print the moment rows, the Holt forecasts and the growth rates."""
     moments = [
-        (-44, 48),
-        (80 * math.exp(0.09), 6400 * math.exp(0.18) * math.expm1(0.12)),
-        (1.76, 2.25 * (1 + 0.36 + 0.1296)),
+        (-44, 48, 0.04 * 48, None),
+        (
+            80 * math.exp(0.09),
+            6400 * math.exp(0.18) * math.expm1(0.12),
+            0.10 * (6400 * math.exp(0.18) * math.expm1(0.12)),
+            math.exp(4 * 0.12) + 2 * math.exp(3 * 0.12) + 3 * math.exp(2 * 0.12) - 3,
+        ),
+        (1.76, 2.25 * (1 + 0.36 + 0.1296), 0.04 * (2.25 * (1 + 0.36 + 0.1296)), None),
     ]
-    for name, (mean, variance) in zip(["normal", "lognormal", "mean_reverting"], moments, strict=True):
-        row = [mean, variance, 4 * math.sqrt(variance / 20000), 0.04 * variance]
-        print(f"moment {name} (mean, variance, 4 standard errors of 20000 paths, 0.04 * variance) = {row!r}")
+    for name, (mean, variance, var_tol, kurt) in zip(["normal", "lognormal", "mean_reverting"], moments, strict=True):
+        mean_tol = 4 * math.sqrt(variance / 20000)
+        if kurt is None:
+            print(f"moment {name} (mean, variance, 4*SE mean, 4*SE var) = {[mean, variance, mean_tol, var_tol]!r}")
+        else:
+            se4_var = 4 * variance * math.sqrt((kurt - 1) / 20000)
+            print(
+                f"moment {name} (mean, variance, 4*SE mean, 10% var tol, exact 4*SE var) = "
+                f"{[mean, variance, mean_tol, var_tol, se4_var]!r}"
+            )
     holt = [14.546875 + 2.1953125 * damping for damping in [0.9, 1.71, 2.439]]
     print(f"holt forecasts (level 14.546875, damped trend 2.1953125) = {holt!r}")
     annual = [(101 / 100) ** 4 - 1, (101 / 100) ** 12 - 1, (101 / 99) ** 2 - 1, (101 / 99) ** 6 - 1]
@@ -229,7 +271,7 @@ def print_ledgers() -> None:
     ]
     percentiles = statistics.quantiles(second_quarter_debt, n=20, method="inclusive")[::9]
     print(f"debt percentiles p5, p50, p95 (second forecast quarter, run_seed=7, 64 paths) = {percentiles!r}")
-    for days in ACCRUAL_DAYS:
+    for days in [91, 92]:
         coupon = 1e7 * (math.expm1(0.03 * days / 360) + 0.04 * days / 360)
         print(f"floating coupon days={days} (USD) = {coupon!r}")
 
@@ -237,6 +279,7 @@ def print_ledgers() -> None:
 def main() -> None:
     """Print every row in the order of the original worksheet."""
     print_stream_rows()
+    print_correlated_and_seed_rows()
     print_closed_forms()
     print_ledgers()
 

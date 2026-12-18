@@ -77,6 +77,346 @@ fn linear_targets_require_their_signed_quote_exposure() {
     }
 }
 
+/// End-to-end `BreakevenMode::Linear` coverage for every non-bond `BreakevenTarget`
+/// through real production instruments, asserted against offline analytical and
+/// quadrature references from `scripts/golden/reference/breakeven_targets_reference.py`.
+#[test]
+fn linear_targets_compute_end_to_end_across_all_eight_non_bond_instruments() {
+    use finstack_quant_cashflows::builder::ScheduleParams;
+    use finstack_quant_core::dates::StubKind;
+    use finstack_quant_core::market_data::scalars::MarketScalar;
+    use finstack_quant_core::market_data::term_structures::{
+        BaseCorrelationCurve, CreditIndexData, HazardCurve, PriceCurve, PriceCurveKind,
+    };
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
+    use finstack_quant_core::types::CurveId;
+    use finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime;
+    use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::{
+        CdsTranche, CdsTrancheParams,
+    };
+    use finstack_quant_valuations::instruments::equity::dcf_equity::DiscountedCashFlow;
+    use finstack_quant_valuations::instruments::equity::equity_option::EquityOption;
+    use finstack_quant_valuations::instruments::equity::private_markets_fund::{
+        FundEventKind, PrivateMarketsFund,
+    };
+    use finstack_quant_valuations::instruments::equity::real_estate::RealEstateAsset;
+    use finstack_quant_valuations::instruments::equity::vol_index_future::VolatilityIndexFuture;
+    use finstack_quant_valuations::instruments::exotics::basket::{
+        Basket, BasketConstituent, BasketExpense, BasketPricingConfig, ConstituentReference,
+    };
+    use finstack_quant_valuations::instruments::fx::fx_forward::FxForward;
+    use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
+    use finstack_quant_valuations::instruments::pricing_overrides::MetricPricingOverrides;
+    use finstack_quant_valuations::instruments::{PayReceive, PricingOptions};
+
+    let cfg = |target| {
+        MetricPricingOverrides::default().with_breakeven_config(BreakevenConfig {
+            target,
+            mode: BreakevenMode::Linear,
+        })
+    };
+
+    // 1. Price -> EquityOption (1Y ATM call, S=100, K=100, r=4%, sigma=20%, qty=100)
+    {
+        let as_of = date!(2025 - 01 - 15);
+        let mut opt = EquityOption::example().expect("equity option example");
+        opt.strike = 100.0;
+        opt.expiry = date!(2026 - 01 - 15);
+        opt.div_yield_id = None;
+        opt.instrument_pricing_overrides
+            .market_quotes
+            .implied_volatility = Some(0.20);
+        opt.metric_pricing_overrides = cfg(BreakevenTarget::Price);
+        let market = MarketContext::new()
+            .insert(flat_discount_curve("USD-OIS", 0.04, as_of))
+            .expect("usd curve")
+            .insert_price("EQUITY-SPOT", MarketScalar::unitless(100.0).expect("spot"));
+        let res = opt
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[MetricId::CarryTotal, MetricId::Delta, MetricId::Breakeven],
+                PricingOptions::default(),
+            )
+            .expect("Price breakeven");
+        assert!((res.measures[&MetricId::CarryTotal] - (-1.614_077_257_229)).abs() < 1e-6);
+        assert!((res.measures[&MetricId::Delta] - 61.791_142_218_895).abs() < 1e-6);
+        assert!((res.measures[&MetricId::Breakeven] - 0.026_121_498_960_3).abs() < 1e-7);
+    }
+
+    // 2. Fx -> FxForward::example (EUR/USD 1M EUR, spot 1.10, r_usd=4%, r_eur=2%)
+    {
+        let as_of = date!(2025 - 01 - 15);
+        let mut fwd = FxForward::example().expect("fx forward example");
+        fwd.metric_pricing_overrides = cfg(BreakevenTarget::Fx);
+        let fx_provider = Arc::new(SimpleFxProvider::new());
+        fx_provider
+            .set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
+            .expect("fx quote");
+        let market = MarketContext::new()
+            .insert(flat_discount_curve("USD-OIS", 0.04, as_of))
+            .expect("usd curve")
+            .insert(flat_discount_curve("EUR-OIS", 0.02, as_of))
+            .expect("eur curve")
+            .insert_fx(FxMatrix::new(fx_provider, None));
+        let res = fwd
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[MetricId::CarryTotal, MetricId::Fx01, MetricId::Breakeven],
+                PricingOptions::default(),
+            )
+            .expect("Fx breakeven");
+        assert!((res.measures[&MetricId::CarryTotal] - (-60.953_001_338_2)).abs() < 1e-4);
+        assert!((res.measures[&MetricId::Fx01] - 10_909.361_787_493).abs() < 1e-4);
+        assert!((res.measures[&MetricId::Breakeven] - 0.005_587_219_722_4).abs() < 1e-7);
+    }
+
+    // 3. VolIndex -> VolatilityIndexFuture::example
+    {
+        let as_of = date!(2025 - 01 - 15);
+        let mut fut = VolatilityIndexFuture::example().expect("vol index future example");
+        fut.metric_pricing_overrides = cfg(BreakevenTarget::VolIndex);
+        let vix = PriceCurve::builder("VIX")
+            .day_count(DayCount::Act365F)
+            .interp(InterpStyle::Linear)
+            .extrapolation(ExtrapolationPolicy::Flat)
+            .kind(PriceCurveKind::VolIndex)
+            .base_date(as_of)
+            .knots([(0.0, 18.0), (0.25, 20.0), (0.5, 21.0), (1.0, 22.0)])
+            .build()
+            .expect("vix curve");
+        let market = MarketContext::new()
+            .insert(flat_discount_curve("USD-OIS", 0.04, as_of))
+            .expect("usd curve")
+            .insert(vix)
+            .expect("vix curve");
+        let res = fut
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[
+                    MetricId::CarryTotal,
+                    MetricId::DeltaVol,
+                    MetricId::Breakeven,
+                ],
+                PricingOptions::default(),
+            )
+            .expect("VolIndex breakeven");
+        assert!((res.measures[&MetricId::DeltaVol] - 4_651.162_790_697_675).abs() < 1e-9);
+        assert!(res.measures[&MetricId::Breakeven].abs() < 1e-12);
+    }
+
+    // 4. BaseCorrelation -> 5Y 3-7% mezzanine CdsTranche
+    {
+        let as_of = date!(2025 - 01 - 01);
+        let disc = DiscountCurve::builder("USD-OIS")
+            .base_date(as_of)
+            .knots([(0.0, 1.0), (1.0, 0.95), (5.0, 0.80), (10.0, 0.60)])
+            .interp(InterpStyle::LogLinear)
+            .day_count(DayCount::Act365F)
+            .extrapolation(ExtrapolationPolicy::Extend)
+            .build()
+            .expect("disc");
+        let hz = Arc::new(
+            HazardCurve::builder("CDX.NA.IG.42")
+                .base_date(as_of)
+                .recovery_rate(0.40)
+                .knots([(1.0, 0.01), (3.0, 0.015), (5.0, 0.02), (10.0, 0.025)])
+                .day_count(DayCount::Act365F)
+                .build()
+                .expect("hazard"),
+        );
+        let bc = Arc::new(
+            BaseCorrelationCurve::builder("CDX.NA.IG.42_5Y")
+                .knots([
+                    (3.0, 0.25),
+                    (7.0, 0.30),
+                    (10.0, 0.34),
+                    (15.0, 0.40),
+                    (30.0, 0.50),
+                ])
+                .build()
+                .expect("bc"),
+        );
+        let index = CreditIndexData::builder()
+            .num_constituents(125)
+            .recovery_rate(0.40)
+            .index_credit_curve(Arc::clone(&hz))
+            .base_correlation_curve(Arc::clone(&bc))
+            .build()
+            .expect("index");
+        let market = MarketContext::new()
+            .insert(disc)
+            .expect("disc")
+            .insert(hz)
+            .expect("hz")
+            .insert(bc)
+            .expect("bc")
+            .insert_credit_index("CDX.NA.IG.42", index)
+            .expect("index");
+        let params = CdsTrancheParams::gaussian_mezzanine_tranche(
+            "CDX.NA.IG.42",
+            42,
+            Money::new(10_000_000.0, Currency::USD).expect("notional"),
+            date!(2030 - 01 - 01),
+            500.0,
+        )
+        .expect("params");
+        let sched = ScheduleParams {
+            stub: StubKind::ShortBack,
+            ..ScheduleParams::quarterly_act360()
+        };
+        let mut tranche = CdsTranche::new(
+            "CDX_IG42_3_7_5Y",
+            &params,
+            &sched,
+            CdsDateRegime::Standard,
+            CurveId::from("USD-OIS"),
+            CurveId::from("CDX.NA.IG.42"),
+            PayReceive::Receive,
+        )
+        .expect("tranche");
+        tranche.metric_pricing_overrides = cfg(BreakevenTarget::BaseCorrelation);
+        let res = tranche
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[
+                    MetricId::CarryTotal,
+                    MetricId::Correlation01,
+                    MetricId::Breakeven,
+                ],
+                PricingOptions::default(),
+            )
+            .expect("BaseCorrelation breakeven");
+        assert!((res.measures[&MetricId::CarryTotal] - 1_184.307_002).abs() < 0.05);
+        assert!((res.measures[&MetricId::Correlation01] - 19_146.947_188).abs() < 0.1);
+        assert!((res.measures[&MetricId::Breakeven] - (-0.061_853_568)).abs() < 1e-5);
+    }
+
+    // 5. Wacc -> DiscountedCashFlow::example
+    {
+        let as_of = date!(2025 - 01 - 01);
+        let mut dcf = DiscountedCashFlow::example().expect("dcf example");
+        dcf.metric_pricing_overrides = cfg(BreakevenTarget::Wacc);
+        let wacc01_id = MetricId::custom("dcf::wacc01");
+        let res = dcf
+            .price_with_metrics(
+                &MarketContext::new(),
+                as_of,
+                &[MetricId::CarryTotal, wacc01_id.clone(), MetricId::Breakeven],
+                PricingOptions::default(),
+            )
+            .expect("Wacc breakeven");
+        assert!((res.measures[&wacc01_id] - (-113_801.543_209_66)).abs() < 1e-2);
+        assert!(res.measures[&MetricId::Breakeven].abs() < 1e-12);
+    }
+
+    // 6. DiscountRate -> RealEstateAsset::example
+    {
+        let as_of = date!(2025 - 01 - 01);
+        let mut asset = RealEstateAsset::example().expect("real estate example");
+        asset.metric_pricing_overrides = cfg(BreakevenTarget::DiscountRate);
+        let rate01_id = MetricId::custom("real_estate::discount_rate01");
+        let res = asset
+            .price_with_metrics(
+                &MarketContext::new(),
+                as_of,
+                &[MetricId::CarryTotal, rate01_id.clone(), MetricId::Breakeven],
+                PricingOptions::default(),
+            )
+            .expect("DiscountRate breakeven");
+        assert!((res.measures[&MetricId::CarryTotal] - 345.075_765_289).abs() < 1e-4);
+        assert!((res.measures[&rate01_id] - (-678.330_837_229)).abs() < 1e-4);
+        assert!((res.measures[&MetricId::Breakeven] - 0.508_713_073_8).abs() < 1e-6);
+    }
+
+    // 7. Nav -> PrivateMarketsFund (ReturnOfCapital: 7M paid-in, 4M distribution in 2027)
+    {
+        let as_of = date!(2025 - 01 - 15);
+        let mut fund = PrivateMarketsFund::example().expect("pmf example");
+        fund.events.retain(|e| {
+            matches!(
+                e.kind,
+                FundEventKind::Contribution | FundEventKind::Distribution
+            )
+        });
+        fund.metric_pricing_overrides = cfg(BreakevenTarget::Nav);
+        let market = MarketContext::new()
+            .insert(flat_discount_curve("USD-OIS", 0.04, as_of))
+            .expect("usd curve");
+        let res = fund
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[MetricId::CarryTotal, MetricId::Nav01, MetricId::Breakeven],
+                PricingOptions::default(),
+            )
+            .expect("Nav breakeven");
+        assert!((res.measures[&MetricId::CarryTotal] - 405.297_263_665).abs() < 1e-4);
+        assert!((res.measures[&MetricId::Nav01] - 36_981.348_860_1).abs() < 1e-4);
+        assert!((res.measures[&MetricId::Breakeven] - (-0.010_959_504_62)).abs() < 1e-7);
+    }
+
+    // 8. BasketMark -> 1-constituent Basket wrapping plain_bond("BASKET-BOND")
+    {
+        let as_of = date!(2025 - 01 - 15);
+        let bond = plain_bond("BASKET-BOND");
+        let mut basket = Basket::builder()
+            .id("BASKET-BE".into())
+            .constituents(vec![BasketConstituent {
+                id: "BOND".to_string(),
+                reference: ConstituentReference::Instrument(Box::new(InstrumentJson::Bond(bond))),
+                weight: 1.0,
+                units: None,
+                ticker: None,
+            }])
+            .expense_ratio(0.0)
+            .expense(BasketExpense::None)
+            .reporting_currency(Currency::USD)
+            .notional(Money::from((1_i64, Currency::USD)))
+            .discount_curve_id("USD-OIS".into())
+            .attributes(Default::default())
+            .pricing_config(BasketPricingConfig::default())
+            .build()
+            .expect("basket");
+        basket.metric_pricing_overrides =
+            cfg(BreakevenTarget::BasketMark).with_theta_period(Tenor::quarterly());
+        let market = MarketContext::new()
+            .insert(flat_discount_curve("USD-OIS", 0.04, as_of))
+            .expect("usd curve");
+        let res = basket
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[
+                    MetricId::CarryTotal,
+                    MetricId::BasketMarkShock,
+                    MetricId::Breakeven,
+                ],
+                PricingOptions::default(),
+            )
+            .expect("BasketMark breakeven");
+        let carry = res.measures[&MetricId::CarryTotal];
+        assert!(
+            (carry - 1.033_764_466_867_865).abs() < 1e-8,
+            "BasketMark CarryTotal mismatch: {carry}"
+        );
+        let shock = res.measures[&MetricId::BasketMarkShock];
+        assert!(
+            (shock - 1.042_961_981_031_596_2).abs() < 1e-8,
+            "BasketMark shock mismatch: {shock}"
+        );
+        let breakeven = res.measures[&MetricId::Breakeven];
+        assert!(
+            (breakeven - (-0.991_181_352_406_888_3)).abs() < 1e-7,
+            "BasketMark Breakeven mismatch: {breakeven}"
+        );
+    }
+}
+
 #[test]
 fn linear_breakeven_preserves_positive_and_negative_carry() {
     let as_of = date!(2025 - 01 - 15);

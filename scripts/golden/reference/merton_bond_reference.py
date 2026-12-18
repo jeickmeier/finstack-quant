@@ -85,7 +85,7 @@ from itertools import pairwise
 import math
 
 import numpy as np
-import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
+import QuantLib as ql  # type: ignore[import-not-found]
 
 LOSS_PER_100 = 60
 PAR = 100

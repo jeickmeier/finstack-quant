@@ -51,7 +51,7 @@ Produced with Python 3.14.8, QuantLib 1.43 and NumPy 2.5.1.
 from typing import NamedTuple
 
 import numpy as np
-import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
+import QuantLib as ql  # type: ignore[import-not-found]
 
 PAYMENT_CALENDAR = ql.UnitedStates(ql.UnitedStates.FederalReserve)
 INDEX_CALENDAR = ql.UnitedStates(ql.UnitedStates.SOFR)

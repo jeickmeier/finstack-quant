@@ -187,7 +187,7 @@ fn decompose_levels_reconciles_each_issuer() {
     check_buckets(
         &snap.by_level[2].values,
         &[
-            ("HY.NA.FIN", 370.39999999999986),
+            ("HY.NA.FIN", 370.4),
             ("IG.EU.FIN", 0.0),
             ("IG.NA.TECH", 200.0),
         ],
@@ -198,7 +198,7 @@ fn decompose_levels_reconciles_each_issuer() {
             ("ISSUER-A", 400.0),
             ("ISSUER-B", -400.0),
             ("ISSUER-C", 20.0),
-            ("ISSUER-D", -37.04000000000002),
+            ("ISSUER-D", -37.04),
         ],
     );
 }
@@ -243,7 +243,7 @@ fn decompose_period_reconciles_each_issuer() {
     check_buckets(
         &snap1.by_level[2].values,
         &[
-            ("HY.NA.FIN", 370.39999999999986),
+            ("HY.NA.FIN", 370.4),
             ("IG.EU.FIN", 0.0),
             ("IG.NA.TECH", 200.0),
         ],
@@ -254,7 +254,7 @@ fn decompose_period_reconciles_each_issuer() {
             ("ISSUER-A", 400.0),
             ("ISSUER-B", -400.0),
             ("ISSUER-C", 20.0),
-            ("ISSUER-D", -37.04000000000002),
+            ("ISSUER-D", -37.04),
         ],
     );
     assert!((snap2.generic - (9000.0)).abs() < TOL);

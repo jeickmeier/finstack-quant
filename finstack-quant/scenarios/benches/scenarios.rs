@@ -291,12 +291,14 @@ fn bench_curve_parallel_shock(c: &mut Criterion) {
     };
 
     let engine = ScenarioEngine::default();
+    let base_market = create_base_market();
+    let model = empty_model();
     let run = || {
         apply(
             &engine,
             black_box(&scenario),
-            create_base_market(),
-            Some(empty_model()),
+            base_market.clone(),
+            Some(model.clone()),
             None,
         )
     };
@@ -336,12 +338,14 @@ fn bench_curve_node_shock(c: &mut Criterion) {
         };
 
         let engine = ScenarioEngine::default();
+        let base_market = create_base_market();
+        let model = empty_model();
         let run = || {
             apply(
                 &engine,
                 black_box(&scenario),
-                create_base_market(),
-                Some(empty_model()),
+                base_market.clone(),
+                Some(model.clone()),
                 None,
             )
         };
@@ -382,12 +386,14 @@ fn bench_fx_shock(c: &mut Criterion) {
     };
 
     let engine = ScenarioEngine::default();
+    let base_market = create_base_market();
+    let model = empty_model();
     let run = || {
         apply(
             &engine,
             black_box(&scenario),
-            create_base_market(),
-            Some(empty_model()),
+            base_market.clone(),
+            Some(model.clone()),
             None,
         )
     };
@@ -416,12 +422,14 @@ fn bench_equity_shock(c: &mut Criterion) {
         };
 
         let engine = ScenarioEngine::default();
+        let base_market = create_base_market();
+        let model = empty_model();
         let run = || {
             apply(
                 &engine,
                 black_box(&scenario),
-                create_base_market(),
-                Some(empty_model()),
+                base_market.clone(),
+                Some(model.clone()),
                 None,
             )
         };
@@ -456,12 +464,14 @@ fn bench_vol_surface_shock(c: &mut Criterion) {
     };
 
     let engine = ScenarioEngine::default();
+    let base_market = create_base_market();
+    let model = empty_model();
     let run = || {
         apply(
             &engine,
             black_box(&parallel_scenario),
-            create_base_market(),
-            Some(empty_model()),
+            base_market.clone(),
+            Some(model.clone()),
             None,
         )
     };
@@ -493,8 +503,8 @@ fn bench_vol_surface_shock(c: &mut Criterion) {
         apply(
             &engine,
             black_box(&bucket_scenario),
-            create_base_market(),
-            Some(empty_model()),
+            base_market.clone(),
+            Some(model.clone()),
             None,
         )
     };
@@ -526,12 +536,14 @@ fn bench_base_correlation_shock(c: &mut Criterion) {
     };
 
     let engine = ScenarioEngine::default();
+    let base_market = create_base_market();
+    let model = empty_model();
     let run = || {
         apply(
             &engine,
             black_box(&parallel_scenario),
-            create_base_market(),
-            Some(empty_model()),
+            base_market.clone(),
+            Some(model.clone()),
             None,
         )
     };
@@ -566,8 +578,8 @@ fn bench_base_correlation_shock(c: &mut Criterion) {
         apply(
             &engine,
             black_box(&bucket_scenario),
-            create_base_market(),
-            Some(empty_model()),
+            base_market.clone(),
+            Some(model.clone()),
             None,
         )
     };
@@ -603,12 +615,14 @@ fn bench_statement_operations(c: &mut Criterion) {
     };
 
     let engine = ScenarioEngine::default();
+    let base_market = create_base_market();
+    let model = financial_model();
     let run = || {
         apply(
             &engine,
             black_box(&percent_scenario),
-            create_base_market(),
-            Some(financial_model()),
+            base_market.clone(),
+            Some(model.clone()),
             None,
         )
     };
@@ -635,8 +649,8 @@ fn bench_statement_operations(c: &mut Criterion) {
         apply(
             &engine,
             black_box(&assign_scenario),
-            create_base_market(),
-            Some(financial_model()),
+            base_market.clone(),
+            Some(model.clone()),
             None,
         )
     };
@@ -711,12 +725,14 @@ fn bench_complex_multi_operation(c: &mut Criterion) {
         };
 
         let engine = ScenarioEngine::default();
+        let base_market = create_base_market();
+        let model = financial_model();
         let run = || {
             apply(
                 &engine,
                 black_box(&scenario),
-                create_base_market(),
-                Some(financial_model()),
+                base_market.clone(),
+                Some(model.clone()),
                 None,
             )
         };
@@ -865,12 +881,14 @@ fn bench_rate_bindings(c: &mut Criterion) {
     };
 
     let engine = ScenarioEngine::default();
+    let base_market = create_base_market();
+    let model = financial_model();
     let run = || {
         apply(
             &engine,
             black_box(&scenario),
-            create_base_market(),
-            Some(financial_model()),
+            base_market.clone(),
+            Some(model.clone()),
             None,
         )
     };
@@ -901,12 +919,14 @@ fn bench_hazard_curve_shock(c: &mut Criterion) {
     };
 
     let engine = ScenarioEngine::default();
+    let base_market = create_base_market();
+    let model = empty_model();
     let run = || {
         apply(
             &engine,
             black_box(&parallel_scenario),
-            create_base_market(),
-            Some(empty_model()),
+            base_market.clone(),
+            Some(model.clone()),
             None,
         )
     };
@@ -936,8 +956,8 @@ fn bench_hazard_curve_shock(c: &mut Criterion) {
         apply(
             &engine,
             black_box(&node_scenario),
-            create_base_market(),
-            Some(empty_model()),
+            base_market.clone(),
+            Some(model.clone()),
             None,
         )
     };
@@ -966,12 +986,14 @@ fn bench_credit_vol_shock(c: &mut Criterion) {
     };
 
     let engine = ScenarioEngine::default();
+    let base_market = create_base_market();
+    let model = empty_model();
     let run = || {
         apply(
             &engine,
             black_box(&parallel_scenario),
-            create_base_market(),
-            Some(empty_model()),
+            base_market.clone(),
+            Some(model.clone()),
             None,
         )
     };
@@ -1003,8 +1025,8 @@ fn bench_credit_vol_shock(c: &mut Criterion) {
         apply(
             &engine,
             black_box(&bucket_scenario),
-            create_base_market(),
-            Some(empty_model()),
+            base_market.clone(),
+            Some(model.clone()),
             None,
         )
     };
@@ -1036,13 +1058,16 @@ fn bench_instrument_spread_shock(c: &mut Criterion) {
     };
 
     let engine = ScenarioEngine::default();
+    let base_market = create_base_market();
+    let model = empty_model();
+    let bonds = [fixtures::sample_bond("BOND", 5)];
     let run = || {
         apply(
             &engine,
             black_box(&type_scenario),
-            create_base_market(),
-            Some(empty_model()),
-            Some(fixtures::boxed_bonds(&[fixtures::sample_bond("BOND", 5)])),
+            base_market.clone(),
+            Some(model.clone()),
+            Some(fixtures::boxed_bonds(&bonds)),
         )
     };
     let result = run();
@@ -1096,13 +1121,16 @@ fn bench_comprehensive_credit_scenario(c: &mut Criterion) {
     };
 
     let engine = ScenarioEngine::default();
+    let base_market = create_base_market();
+    let model = empty_model();
+    let bonds = [fixtures::sample_bond("BOND", 5)];
     let run = || {
         apply(
             &engine,
             black_box(&credit_stress),
-            create_base_market(),
-            Some(empty_model()),
-            Some(fixtures::boxed_bonds(&[fixtures::sample_bond("BOND", 5)])),
+            base_market.clone(),
+            Some(model.clone()),
+            Some(fixtures::boxed_bonds(&bonds)),
         )
     };
     let result = run();

@@ -680,19 +680,26 @@ mod variance_strip_tests {
     #[test]
     fn bootstrap_preserves_clipped_and_single_interval_totals() {
         let (market, option) = market_and_option();
-        // Independent final-interval rates from the linearly interpolated
-        // ATM volatilities, clipped at each requested maturity.
-        for (maturity, expected) in [
-            (0.1, 0.04),
-            (0.6, 0.082236205400207),
-            (1.2, 0.0330284655103705),
-        ] {
+        // Independent interval forward-variance rates from the linearly
+        // interpolated ATM volatilities, clipped at each requested maturity.
+        let cases: &[(f64, &[(f64, f64)])] = &[
+            (0.1, &[(0.1, 0.04)]),
+            (0.6, &[(0.25, 0.04), (0.6, 0.082236205400207)]),
+            (1.2, &[(0.25, 0.04), (1.0, 0.12), (1.2, 0.0330284655103705)]),
+        ];
+        for &(maturity, expected_knots) in cases {
             let curve =
                 build_xi0_from_surface(&market, &option, STRIP_DATE, 100.0, 0.0, 0.0, maturity)
                     .expect("variance strip");
-            let (end, rate) = curve.knots().last().expect("final interval");
-            assert_eq!(end, maturity);
-            assert!((rate - expected).abs() < 1e-14);
+            let actual: Vec<(f64, f64)> = curve.knots().collect();
+            assert_eq!(actual.len(), expected_knots.len(), "maturity={maturity}");
+            for ((end, rate), &(exp_end, exp_rate)) in actual.iter().zip(expected_knots.iter()) {
+                assert_eq!(*end, exp_end);
+                assert!(
+                    (*rate - exp_rate).abs() < 1e-14,
+                    "maturity={maturity}, end={end}: got {rate}, expected {exp_rate}"
+                );
+            }
         }
     }
 
@@ -891,10 +898,15 @@ mod variance_strip_tests {
         assert_eq!(distribution.min, 0.0);
         assert!(distribution.max > observed.value.amount());
         assert!(observed.value.amount() > 0.0);
+        assert!(distribution.min <= distribution.percentile_25);
+        assert!(distribution.percentile_25 <= distribution.median);
+        assert!(distribution.median <= distribution.percentile_75);
+        assert!(distribution.percentile_75 <= distribution.max);
         // Independent one-year discount, 3% continuous ACT/365F.
         assert!(
             (data.parameters["settlement_discount_factor"] - 0.970_445_533_548_508_2).abs() < 1e-14
         );
+        let mut terminal_settlements = Vec::with_capacity(data.paths.len());
         for (id, path) in data.paths.iter().enumerate() {
             assert_eq!(path.path_id, id);
             assert_eq!(path.times.len(), 17);
@@ -903,12 +915,26 @@ mod variance_strip_tests {
             assert!(path.dates[1..16].iter().all(Option::is_none));
             assert_eq!(path.states[0], 100.);
             assert_eq!(path.payoffs[16], path.settlement);
+            let settlement = path.settlement.expect("path settlement");
+            if path.states[16] <= option.strike {
+                assert_eq!(settlement, 0.0);
+            } else {
+                assert!(settlement > 0.0);
+            }
+            terminal_settlements.push((path.states[16], settlement));
             assert_eq!(path.events[0].kind == "exercise", path.states[16] > 100.0);
             assert_eq!(path.events[0].kind == "expire", path.states[16] <= 100.0);
             assert_eq!(path.cashflows[0].payment_date, Some(option.expiry));
             assert_eq!(
                 path.cashflows[0].discount_factor,
                 Some(data.parameters["settlement_discount_factor"])
+            );
+        }
+        terminal_settlements.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for pair in terminal_settlements.windows(2) {
+            assert!(
+                pair[1].1 >= pair[0].1,
+                "call settlement must be non-decreasing in terminal spot: {pair:?}"
             );
         }
 

@@ -124,14 +124,13 @@ fn bermudan_joint_risk_matches_standalone_requests() {
         .insert(DiscountCurve::flat("USD-OIS", as_of, 0.035, DayCount::Act365F).unwrap())
         .unwrap();
     let mut option = BermudanSwaption::example().unwrap();
-    // QuantLib 1.43 FdHullWhiteSwaptionEngine (400×800 grid),
-    // 2026-12-16, semiannual exercise, flat 3.5% ACT/365F, USD.
-    // The production tree and finite-difference solver resolve the
-    // exercise boundary differently. Check the independent price
-    // within 1%, separately from exact metric reuse below.
-    for (sigma, width, reference) in [
-        (0.01, 1.0, 651_825.444_586_467_6),
-        (0.015, 2.0, 884_094.628_222_697_9),
+    // Independent QuantLib 1.43 FdHullWhiteSwaptionEngine (400×800 grid, `bermudan_hw1f_greeks.py`),
+    // 2027-01-15, semiannual exercise, flat 3.5% ACT/365F, USD.
+    // The production 100-step tree resolves the exercise boundary differently from
+    // the PDE; check PV within 1%, Delta/DV01 within 2.5%, and Gamma magnitude/band.
+    for (sigma, width, reference, ql_delta, ql_gamma) in [
+        (0.01, 1.0, 651_825.444_586_467_6, 34_632_370.54, 1.10e9),
+        (0.015, 2.0, 884_094.628_222_697_9, 30_515_567.38, 6.43e8),
     ] {
         option.instrument_pricing_overrides = option
             .instrument_pricing_overrides
@@ -154,8 +153,19 @@ fn bermudan_joint_risk_matches_standalone_requests() {
         let dv01 = standalone(MetricId::Dv01);
         let delta = standalone(MetricId::Delta);
         let gamma = standalone(MetricId::Gamma);
-        assert!(dv01.abs() > 1.);
-        assert!(gamma.is_finite() && gamma != 0.);
+        let ql_dv01 = ql_delta * 1e-4;
+        assert!(
+            (delta / ql_delta - 1.0).abs() < 0.025,
+            "sigma={sigma}: delta={delta} vs QuantLib FD {ql_delta}"
+        );
+        assert!(
+            (dv01 / ql_dv01 - 1.0).abs() < 0.025,
+            "sigma={sigma}: dv01={dv01} vs QuantLib FD {ql_dv01}"
+        );
+        assert!(
+            gamma.is_finite() && gamma.abs() > 1.0e6 && (gamma - ql_gamma).abs() < 2.0e9,
+            "sigma={sigma}: gamma={gamma} vs QuantLib FD {ql_gamma}"
+        );
         let mut menu = [MetricId::Delta, MetricId::Dv01];
         for _ in 0..2 {
             TREE_PRICES.set(0);

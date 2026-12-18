@@ -539,6 +539,12 @@ impl TreePricer {
             )));
         }
 
+        let calibration_curve = if discount_curve.base_date() < as_of {
+            Cow::Owned(discount_curve.condition(as_of)?)
+        } else {
+            Cow::Borrowed(discount_curve.as_ref())
+        };
+
         let prepared = match self.config.tree_model.clone() {
             TreeModelChoice::HullWhite { kappa, sigma } => {
                 let hw_config = HullWhiteTreeConfig {
@@ -560,7 +566,7 @@ impl TreePricer {
                 )?;
                 let tree = HullWhiteTree::calibrate(
                     hw_config,
-                    discount_curve.as_ref(),
+                    calibration_curve.as_ref(),
                     time_to_maturity,
                     &mandatory,
                 )?;
@@ -586,7 +592,7 @@ impl TreePricer {
                 let tree_config = ShortRateTreeConfig::bdt(tree_steps, sigma)
                     .with_compounding(self.config.tree_compounding);
                 let mut tree = ShortRateTree::new(tree_config);
-                tree.calibrate(discount_curve.as_ref(), time_to_maturity)?;
+                tree.calibrate(calibration_curve.as_ref(), time_to_maturity)?;
                 validate_calibration_quality("BDT", tree.calibration_result())?;
                 let valuator = BondValuator::new(
                     tree_bond.into_owned(),
@@ -609,7 +615,7 @@ impl TreePricer {
                 let tree_config = ShortRateTreeConfig::black_karasinski(tree_steps, sigma, kappa)
                     .with_compounding(self.config.tree_compounding);
                 let mut tree = ShortRateTree::new(tree_config);
-                tree.calibrate(discount_curve.as_ref(), time_to_maturity)?;
+                tree.calibrate(calibration_curve.as_ref(), time_to_maturity)?;
                 validate_calibration_quality("Black-Karasinski", tree.calibration_result())?;
                 let valuator = BondValuator::new(
                     tree_bond.into_owned(),
@@ -629,7 +635,7 @@ impl TreePricer {
                     ..Default::default()
                 };
                 let mut tree = ShortRateTree::new(tree_config);
-                tree.calibrate(discount_curve.as_ref(), time_to_maturity)?;
+                tree.calibrate(calibration_curve.as_ref(), time_to_maturity)?;
                 let valuator = BondValuator::new(
                     tree_bond.into_owned(),
                     market_context,

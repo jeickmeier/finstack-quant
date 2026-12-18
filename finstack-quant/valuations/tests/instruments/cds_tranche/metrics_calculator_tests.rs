@@ -875,10 +875,13 @@ mod production_credit_audit {
                 crate::instruments::test_support::credit::pricing_options(),
             )
             .expect("metrics");
+        // Independent reference from `scripts/golden/reference/cds_tranche_dispersed_risk.py`
+        // (1 bp central spread shock with recalibrated 5Y ISDA NA issuer hazard curves):
+        // total = -4_268.465_485, ISSUER-A = -2_415.244_063, ISSUER-B = -1_853.221_422.
         let cs01 = *result.measures.get("cs01").expect("CS01");
         assert!(
-            cs01 < -1.0,
-            "seller spread exposure must be negative: {cs01}"
+            (cs01 - (-4_268.465_485)).abs() < 1.0,
+            "total dispersed CS01 mismatch: {cs01}"
         );
         let bucketed = result.measures["bucketed_cs01"];
         assert!((bucketed - cs01).abs() < 1e-4 * cs01.abs());
@@ -886,11 +889,17 @@ mod production_credit_audit {
         // routes must publish the same risk on that issuer's own key.
         let buckets = result.metric_series(&MetricId::BucketedCs01);
         assert_eq!(buckets.len(), 2);
-        for id in ["ISSUER-A", "ISSUER-B"] {
+        let mut component_sum = 0.0;
+        for (id, expected_component) in [("ISSUER-A", -2_415.244_063), ("ISSUER-B", -1_853.221_422)]
+        {
             let component = result
                 .metric(MetricId::composite(&MetricId::Cs01, &[id]))
                 .expect("issuer CS01");
-            assert!(component < -1.0);
+            assert!(
+                (component - expected_component).abs() < 1.0,
+                "{id} CS01 mismatch: {component} vs {expected_component}"
+            );
+            component_sum += component;
             let prefix = format!("bucketed_cs01::{id}::");
             let &bucket = result
                 .measures
@@ -900,6 +909,10 @@ mod production_credit_audit {
                 .expect("issuer quote bucket");
             assert!((component - bucket).abs() < 1e-4 * component.abs());
         }
+        assert!(
+            (component_sum - cs01).abs() < 1e-4 * cs01.abs(),
+            "component CS01 sum {component_sum} vs total {cs01}"
+        );
     }
 
     /// Each tuple names an issuer and specifies its par spread in basis
@@ -985,19 +998,36 @@ mod production_credit_audit {
         // Equal notionals make a simultaneous exchange of spread and
         // recovery a pure relabeling. The individual risks must follow
         // their quoted economics and the aggregate must be invariant.
+        // Independent reference from `scripts/golden/reference/cds_tranche_dispersed_risk.py`
+        // (central +/-0.01 recovery bump with quote-preserving hazard recalibration):
+        // total = -39_813.781_779, ISSUER-A = -11_383.662_298, ISSUER-B = -28_431.841_429.
         let result = risk([("ISSUER-A", 150.0, 0.4), ("ISSUER-B", 500.0, 0.25)]);
         let swapped = risk([("ISSUER-A", 500.0, 0.25), ("ISSUER-B", 150.0, 0.4)]);
         let get = |key: &str| *result.measures.get(key).unwrap_or_else(|| panic!("{key}"));
         let total = get("recovery01");
-        assert!(total.abs() > 1e-6);
+        assert!(
+            (total - (-39_813.781_779)).abs() < 10.0,
+            "total Recovery01 mismatch: {total}"
+        );
         assert!((total - swapped.measures["recovery01"]).abs() < 1e-6 * total.abs());
         assert!((get("recovery01::ISSUER-A") - get("recovery01::ISSUER-B")).abs() > 1e-6);
-        for (key, other) in [
-            ("recovery01::ISSUER-A", "recovery01::ISSUER-B"),
-            ("recovery01::ISSUER-B", "recovery01::ISSUER-A"),
+        for (key, other, expected_part) in [
+            (
+                "recovery01::ISSUER-A",
+                "recovery01::ISSUER-B",
+                -11_383.662_298,
+            ),
+            (
+                "recovery01::ISSUER-B",
+                "recovery01::ISSUER-A",
+                -28_431.841_429,
+            ),
         ] {
             let part = get(key);
-            assert!(part.abs() > 1e-6, "{key}: {part}");
+            assert!(
+                (part - expected_part).abs() < 10.0,
+                "{key} mismatch: {part} vs {expected_part}"
+            );
             assert!((part - swapped.measures[other]).abs() < 1e-6 * part.abs().max(1e-9));
         }
         // Recovery acts on each name separately, so the parts nearly add.

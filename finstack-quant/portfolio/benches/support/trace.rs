@@ -500,7 +500,25 @@ pub(super) fn bench_trace(c: &mut Criterion) {
             |totals| {
                 assert!(totals.skipped_metrics.is_empty() && totals.degraded_positions.is_empty());
                 assert_eq!(totals.by_position.len(), 250);
-                assert!(!totals.aggregated.is_empty() || !totals.subtotals.is_empty());
+                let dv01 = totals.get_metric("dv01").expect("single USD DV01 total");
+                assert!(
+                    (dv01.total + 79_699.606_576_079_9).abs() < 0.01,
+                    "full book dv01 {}",
+                    dv01.total
+                );
+                for (entity, target) in [
+                    ("FUND_1", -3_665.335_004_833_7),
+                    ("FUND_2", -35_387.941_675_407_1),
+                    ("FUND_3", -19_848.353_254_902_3),
+                    ("FUND_4", 1_530.868_574_305_8),
+                    ("FUND_5", -22_328.845_215_242_6),
+                ] {
+                    assert!(
+                        (dv01.by_entity[entity] - target).abs() < 0.01,
+                        "{entity} dv01 {} vs {target}",
+                        dv01.by_entity[entity]
+                    );
+                }
             },
         );
     });

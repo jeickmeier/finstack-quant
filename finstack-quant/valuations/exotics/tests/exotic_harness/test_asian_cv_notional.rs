@@ -5,9 +5,10 @@
 //! same notional units before the adjustment; a per-unit control silently
 //! collapses the adjusted price by roughly `β·P_geo·(N−1)` for notional `N`.
 //!
-//! The fixed USD position values use 20,000 seeded GBM paths as inputs.
-//! The four-fixing payoffs, joint lognormal control mean and OLS adjustment
-//! were calculated offline at 5% continuous discount and 1% dividend yield.
+//! Verified by `scripts/golden/reference/exotics_equity_mc_reference.py`
+//! (`verify_equity_asian_mc`) over 20,000 Philox4x32-10 GBM paths, the exact
+//! Kemna-Vorst geometric control mean, and OLS adjustment at 5% discount /
+//! 1% dividend yield.
 
 mod cv_notional_tests {
     use finstack_quant_core::currency::Currency;

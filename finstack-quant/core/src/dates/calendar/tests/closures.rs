@@ -4,27 +4,23 @@
 use super::{rule::Rule, types::Calendar};
 use crate::dates::{BusinessDayConvention, DateExt, HolidayCalendar, adjust};
 use crate::{Error, InputError};
-use std::sync::LazyLock;
 use time::{Date, Month, macros::date};
 
-// Supply the same explicit closed exception for every representable date.
-// Sharing this sorted input lets even Nearest exhaust both search directions
-// without evaluating compound annual holiday rules for every uncached date.
-static CLOSED_DATES: LazyLock<Vec<(Date, bool)>> = LazyLock::new(|| {
-    (Date::MIN.to_julian_day()..=Date::MAX.to_julian_day())
-        .map(|day| (Date::from_julian_day(day).expect("date in range"), false))
-        .collect()
-});
+/// Lightweight all-closed calendar fixture without allocating the full Julian-day table.
+struct AllClosedCalendar;
 
-fn all_closed() -> Calendar {
-    Calendar::new(
-        "closed",
-        "All dates closed",
-        false,
-        &[],
-        &[(None, None)],
-        &CLOSED_DATES,
-    )
+impl HolidayCalendar for AllClosedCalendar {
+    fn is_holiday(&self, _date: Date) -> crate::Result<bool> {
+        Ok(true)
+    }
+
+    fn is_business_day(&self, _date: Date) -> crate::Result<bool> {
+        Ok(false)
+    }
+}
+
+fn all_closed() -> AllClosedCalendar {
+    AllClosedCalendar
 }
 
 const CLOSED_THROUGH_APRIL: Calendar = Calendar::new(

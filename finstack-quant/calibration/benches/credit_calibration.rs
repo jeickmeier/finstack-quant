@@ -367,10 +367,11 @@ fn check_cdx_market(market: &MarketContext) {
 
 // Independent finite pool fit to the five quoted actual cash amounts.
 // Integrate a 125-name conditional binomial over one Gaussian factor
-// (160-point Gauss-Legendre on +/-9 sigma), applying 60% loss severity,
-// then discount quarterly premium and mid-period principal cash. The
-// declared market tolerance is 0.001 of notional per tranche. Correlation
-// errors have greater impact on the junior tranches than the senior tail.
+// (224-point Gauss-Legendre on +/-10 sigma, matching reference_envelopes.rs
+// and scripts/golden/reference/calibration_tranche.py within 4e-8), applying
+// 60% loss severity, then discount quarterly premium and mid-period
+// principal cash. Note: 05_cdx_base_correlation.json quotes are synthetic
+// round-trip inputs seeded near [0.20..0.24]. Allow 1e-6 correlation error.
 fn check_smile(market: &MarketContext) {
     check_cdx_market(market);
     let index = market.get_credit_index("CDX-NA-IG-46").expect("index");
@@ -383,15 +384,15 @@ fn check_smile(market: &MarketContext) {
     assert_ne!(curve.correlations(), &[0.20, 0.21, 0.22, 0.23, 0.24]);
     assert!(curve.validate_shape().is_monotonic);
     assert_eq!(curve.detachment_points(), &[3.0, 7.0, 10.0, 15.0, 30.0]);
-    for (&actual, (reference, tol)) in curve.correlations().iter().zip([
-        (0.200523779675, 0.002),
-        (0.210898383481, 0.002),
-        (0.219299683705, 0.003),
-        (0.231029772487, 0.004),
-        (0.241021602337, 0.01),
+    for (&actual, reference) in curve.correlations().iter().zip([
+        0.20052377909159846,
+        0.2108983824024776,
+        0.2192996820705005,
+        0.2310297692832179,
+        0.24102156597075608,
     ]) {
         assert!(
-            (actual - reference).abs() < tol,
+            (actual - reference).abs() < 1e-6,
             "correlation {actual} vs {reference}"
         );
     }

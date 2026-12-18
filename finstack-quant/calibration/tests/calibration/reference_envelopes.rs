@@ -396,8 +396,11 @@ fn example_05_cdx_base_correlation_builds_queryable_curve() {
 
     // Independent USD deposit/OIS and ACT/360 par CDS bootstrap.
     // 125-name Gaussian conditional binomial, 40% recovery, NYSE dates,
-    // 224-point Legendre integration. Solve the upfront equations in
-    // detachment order. Allow 1e-6 in correlation for nested root errors.
+    // 224-point Legendre integration over [-10, 10]. Solve the upfront
+    // equations in detachment order (note: 05_cdx_base_correlation.json
+    // quotes are synthetic round-trip inputs seeded at [0.20..0.24];
+    // matches scripts/golden/reference/calibration_tranche.py within 4e-8).
+    // Allow 1e-6 in correlation for nested root errors.
     assert_eq!(bc.detachment_points(), &[3., 7., 10., 15., 30.]);
     for (strike, expected) in [
         (3., 0.20052377909159846),

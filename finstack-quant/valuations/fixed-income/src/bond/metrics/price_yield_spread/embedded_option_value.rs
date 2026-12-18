@@ -371,14 +371,21 @@ mod tests {
         );
     }
 
-    // Independent USD values from forward state-price integration, using
-    // QuantLib 1.43 dates and moment-matched Hull–White transitions on the
-    // default 100-step event grid. Exercise at par on 2027-01-01, 1% sigma,
-    // 3% reversion, Euler–Maclaurin correction at the exercise boundary.
+    // (a) Independent closed-form Jamshidian accuracy check (hw_base.py:
+    // call -52.45712015714582, put 1.1883125198652351), and (b) segregated
+    // 100-step Hull–White lattice regression pin (hw_reference.py).
     #[test]
     fn callable_and_putable_holder_values_use_the_configured_rate_model() {
         let call = standalone_eov(create_callable_bond(), create_test_market());
         let put = standalone_eov(create_putable_bond(), create_test_market());
+        assert!(
+            (call - -52.457_120_157_145_82).abs() < 0.02,
+            "Jamshidian call: {call}"
+        );
+        assert!(
+            (put - 1.188_312_519_865_235_1).abs() < 0.02,
+            "Jamshidian put: {put}"
+        );
         assert!((call - -52.465_023_883_960_85).abs() < 1e-9, "{call}");
         assert!((put - 1.195_917_935_250_145_2).abs() < 1e-9, "{put}");
     }
@@ -411,10 +418,10 @@ mod tests {
             .market_quotes
             .quoted_dirty_price_currency = Some(1_000.273_972_602_739_7);
 
-        // The independent clean-price solve gives a 0.010741554085308119 OAS.
+        // The independent clean-price solve at conditioned settlement gives 0.010760426685381984 OAS.
         for bond in [clean, dirty] {
             let actual = standalone_eov(bond, create_test_market());
-            assert!((actual - -26.957_791_582_864_093).abs() < 1e-8, "{actual}");
+            assert!((actual - -26.919_997_583_734_133).abs() < 1e-8, "{actual}");
         }
     }
 

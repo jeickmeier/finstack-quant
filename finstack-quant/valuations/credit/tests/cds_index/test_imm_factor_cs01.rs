@@ -72,7 +72,7 @@ fn imm_20th_schedule_for_index_synthetic() {
     .into_iter()
     .map(|(date, _)| date)
     .collect();
-    // QuantLib US settlement schedule, quarterly twentieth rolls and
+    // QuantLib UnitedStates::FederalReserve schedule, quarterly twentieth rolls and
     // the adjusted short final stub.
     use time::macros::date;
     assert_eq!(

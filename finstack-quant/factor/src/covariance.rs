@@ -360,51 +360,74 @@ mod tests {
         vec![FactorId::new("Rates"), FactorId::new("Credit")]
     }
 
+    fn valid_two_factor_covariance() -> impl Strategy<Value = (f64, f64, f64)> {
+        prop::sample::select(vec![
+            (1.0e-10, 1.0e-10, 9.99e-11),
+            (1.0e-10, 0.01, 9.99e-7),
+            (1.0e-6, 1.0, 9.99e-4),
+            (0.01, 1.0, 9.99e-2),
+            (0.25, 0.64, 0.3996),
+            (1.0, 1.0, 0.999),
+        ])
+        .prop_flat_map(|(va, vb, limit)| (Just(va), Just(vb), (-limit)..=limit))
+    }
+
+    fn invalid_two_factor_covariance() -> impl Strategy<Value = (f64, f64, f64)> {
+        prop::sample::select(vec![
+            (1.0e-6, 1.0e-6, 1.001e-6, 2.0e-6),
+            (1.0e-6, 1.0, 1.001e-3, 0.5),
+            (0.01, 1.0, 0.1001, 0.5),
+            (0.25, 0.64, 0.4004, 0.6),
+            (1.0, 1.0, 1.001, 2.0),
+        ])
+        .prop_flat_map(|(va, vb, lo, hi)| (Just(va), Just(vb), prop_oneof![lo..hi, (-hi)..(-lo)]))
+    }
+
     proptest! {
-           #![proptest_config(ProptestConfig::with_cases(96))]
+        #![proptest_config(ProptestConfig::with_cases(96))]
 
-           #[test]
-           fn two_factor_psd_covariance_accepts_valid_correlation(
-               variance_a in 0.01_f64..1.0,
-    variance_b in 0.01_f64..1.0,
-    covariance in -0.0099_f64..0.0099,
-    ) {
-    // Strict diagonal dominance over the full input box.
-    let matrix = FactorCovarianceMatrix::new(
-                   two_factor_ids(),
-                   vec![variance_a, covariance, covariance, variance_b],
-               )
-               .unwrap();
+        #[test]
+        fn two_factor_psd_covariance_accepts_valid_correlation(
+            (variance_a, variance_b, covariance) in valid_two_factor_covariance(),
+        ) {
+            let matrix = FactorCovarianceMatrix::new(
+                two_factor_ids(),
+                vec![variance_a, covariance, covariance, variance_b],
+            )
+            .unwrap();
 
-               prop_assert!((matrix.variance(&FactorId::new("Rates")) - variance_a).abs() < 1e-12);
-               prop_assert!((matrix.variance(&FactorId::new("Credit")) - variance_b).abs() < 1e-12);
-               prop_assert_eq!(matrix.covariance_at(0,1),covariance);
-    prop_assert!(matrix.correlation_at(0,1).abs()<1.);
-           }
+            prop_assert!((matrix.variance(&FactorId::new("Rates")) - variance_a).abs() < 1e-12);
+            prop_assert!((matrix.variance(&FactorId::new("Credit")) - variance_b).abs() < 1e-12);
+            prop_assert_eq!(matrix.covariance_at(0, 1), covariance);
+            prop_assert!(matrix.correlation_at(0, 1).abs() < 1.0);
+        }
 
-           #[test]
-           fn two_factor_covariance_rejects_out_of_bounds_correlation(
-               variance_a in 1.0e-6_f64..1.0,
-               variance_b in 1.0e-6_f64..1.0,
-               covariance in 1.001_f64..2.0,
-    ) {
-    // A covariance greater than either variance cannot be PSD.
-    let result = FactorCovarianceMatrix::new(
-                   two_factor_ids(),
-                   vec![variance_a, covariance, covariance, variance_b],
-               );
+        #[test]
+        fn two_factor_covariance_rejects_out_of_bounds_correlation(
+            (variance_a, variance_b, covariance) in invalid_two_factor_covariance(),
+        ) {
+            let result = FactorCovarianceMatrix::new(
+                two_factor_ids(),
+                vec![variance_a, covariance, covariance, variance_b],
+            );
 
-               prop_assert!(result.is_err());
-           }
-       }
+            prop_assert!(result.is_err());
+        }
+    }
 
     #[test]
     fn known_two_factor_correlations() {
-        // Exact variance and covariance tuples. The first two include the tiny
-        // variance end of the input domain. Allow 1e-10 for normalization.
+        // Exact variance and covariance tuples across equal and 1e-6:1.0 scale
+        // ratios, including near-boundary |rho| = 0.9999 and 1.001.
         for (a, b, c, rho) in [
             (1e-10, 0.01, -9.99e-7, -0.999),
             (1e-10, 1e-10, 9.99e-11, 0.999),
+            (1e-6, 1e-6, 9.999e-7, 0.9999),
+            (1e-6, 1e-6, -9.999e-7, -0.9999),
+            (1e-6, 1.0, 9.999e-4, 0.9999),
+            (1e-6, 1.0, -9.999e-4, -0.9999),
+            (1.0, 1.0, 0.9999, 0.9999),
+            (1.0, 1.0, -0.9999, -0.9999),
             (0.16, 0.09, -0.06, -0.5),
             (0.04, 0.09, 0.0, 0.0),
         ] {
@@ -415,6 +438,12 @@ mod tests {
             (0.04, 0.09, -0.061),
             (0.16, 0.09, 0.121),
             (1e-6, 0.01, 0.00011),
+            (1e-6, 1e-6, 1.001e-6),
+            (1e-6, 1e-6, -1.001e-6),
+            (1e-6, 1.0, 1.001e-3),
+            (1e-6, 1.0, -1.001e-3),
+            (1.0, 1.0, 1.001),
+            (1.0, 1.0, -1.001),
         ] {
             assert!(FactorCovarianceMatrix::new(two_factor_ids(), vec![a, c, c, b]).is_err());
         }

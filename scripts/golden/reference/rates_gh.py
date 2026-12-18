@@ -3,8 +3,9 @@
 Run from the repository root with
 ``uv run --no-sync python -m scripts.golden.reference.rates_gh``.
 The script reads no file, imports nothing from the engine and writes nothing.
-It prints nine present values in USD: three parameter sets at 1,501, 3,001 and
-6,001 grid nodes.
+It prints twelve present values in USD: three parameter sets at 1,501, 3,001,
+6,001 and 12,001 grid nodes (showing convergence within USD 0.021 / <1.5e-7
+relative between 6,001 and 12,001 nodes).
 
 Reproduces (the pins are two-decimal roundings of the 6,001-node line):
 
@@ -16,10 +17,8 @@ Reproduces (the pins are two-decimal roundings of the 6,001-node line):
 - finstack-quant/valuations/rates/tests/swaption/bermudan_pricing.rs:357  ``HW_10PCT_50BP_USD =
   134_309.33`` (kappa 0.1, sigma 0.005, first exercise month 24, 6,001 nodes prints 134309.3342...)
 
-The 1,501-node lines and the other 3,001-node lines are printed as the worksheet
-printed them and are not pinned. The values still move between 3,001 and 6,001
-nodes (by USD 0.12, 0.04 and 0.01); the grid is not shown to have converged
-beyond that.
+The 1,501-node and 3,001-node lines trace grid refinement; comparing 6,001 to
+12,001 nodes confirms grid convergence within USD 0.021 (1.5e-7 relative).
 
 Model and conventions, all written into this file:
 
@@ -59,7 +58,7 @@ GRID_HALF_WIDTH = 9
 CHUNK = 150
 # (mean reversion, volatility, first exercise month)
 PARAMETER_SETS = [(0.03, 0.01, 12), (0.05, 0.012, 24), (0.1, 0.005, 24)]
-NODE_COUNTS = [1501, 3001, 6001]
+NODE_COUNTS = [1501, 3001, 6001, 12001]
 
 
 def month_start(months: int) -> dt.date:

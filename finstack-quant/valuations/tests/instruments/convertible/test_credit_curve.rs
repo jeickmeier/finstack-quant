@@ -260,11 +260,19 @@ fn test_convertible_bucketed_cs01_reconciles_to_parallel() {
     );
 
     // Four ACT/360 par-quote pillars at 365, 1095, 1825 and 3650 days.
-    assert_eq!(result.metric_series(&MetricId::BucketedCs01).len(), 4);
+    let series = result.metric_series(&MetricId::BucketedCs01);
+    assert_eq!(series.len(), 4);
     for tenor in ["12m", "37m", "61m", "122m"] {
         let key = format!("bucketed_cs01::USD-CREDIT::{tenor}");
         assert!(result.measures[key.as_str()].is_finite(), "{key}");
     }
+    // Conservation: the stored total is the sum of the per-pillar buckets.
+    let series_sum: f64 = series.iter().map(|(_, v)| *v).sum();
+    let total_tol = 1e-6_f64.max(1e-10 * bucketed.abs());
+    assert!(
+        (series_sum - bucketed).abs() <= total_tol,
+        "Bucketed CS01 stored total ({bucketed}) must equal bucket sum ({series_sum})"
+    );
 }
 
 #[test]

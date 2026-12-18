@@ -287,11 +287,16 @@ fn bench_hw1f_trinomial(c: &mut Criterion) {
             assert_eq!(n_steps, steps);
             for (step, [t, target_df, _]) in tree_grid(steps).into_iter().enumerate().skip(1) {
                 assert!((tree.time_at_step(step) - t).abs() < 1e-14);
-                let stated = tree.bond_price(0, 0, t, &curve).expect("root bond");
-                assert!((stated - target_df).abs() < 1e-8);
+                let mut sum_q = 0.0_f64;
                 for j in 0..tree.num_nodes(step) {
-                    assert!(tree.state_price(step, j) >= 0.0);
+                    let q = tree.state_price(step, j);
+                    assert!(q >= 0.0);
+                    sum_q += q;
                 }
+                assert!(
+                    (sum_q - target_df).abs() < 1e-8,
+                    "HW1F state-price sum mismatch at step {step}: {sum_q} vs {target_df}"
+                );
             }
             let zcb = tree
                 .backward_induction(&vec![1.0; tree.num_nodes(n_steps)], |_, _, _| Ok(()))
@@ -430,12 +435,39 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
             "2F risk-free ZCB mismatch: {rf_zcb} vs {}",
             FIVE_YEAR_DF
         );
-        // Independent survival at year five and first interval from the
-        // 2.5%, 3% piecewise hazard schedule. Production emits step weights.
+        // Independent survival at year five and across intermediate steps
+        // from the 2.5%, 3% piecewise hazard schedule and floored Ho-Lee induction.
         assert!((targets.survival_probabilities[50] - 0.869_358_235_398_805_9).abs() < 1e-12);
         let root = t1.state_at(0, 0, 0).expect("joint root");
         assert!((root.survival_to_next - 0.997_503_122_397_460_1).abs() < 1e-10);
         assert!((root.discount_to_next - 0.996_805_114_543_032_9).abs() < 1e-10);
+        for (step, node, expected_hazard, expected_surv) in [
+            (
+                10_usize,
+                5_usize,
+                0.024_822_036_446_713_446,
+                0.997_520_874_475_428_5,
+            ),
+            (20, 10, 0.029_736_736_523_7, 0.997_030_743_335_813_5),
+            (25, 12, 0.024_892_614_454_266_576, 0.997_513_834_196_691_6),
+            (30, 15, 0.029_654_384_498_856_767, 0.997_038_954_119_676_7),
+            (40, 20, 0.029_630_221_379_653_793, 0.997_041_363_279_697_2),
+            (49, 24, 0.024_879_541_411_670_203, 0.997_515_138_251_628_5),
+        ] {
+            let actual_hazard = t1.hazard_at_node(step, node).expect("calibrated hazard");
+            let actual_surv = t1
+                .state_at(step, 0, node)
+                .expect("intermediate joint state")
+                .survival_to_next;
+            assert!(
+                (actual_hazard - expected_hazard).abs() < 1e-10,
+                "step {step} node {node} hazard: {actual_hazard} vs {expected_hazard}"
+            );
+            assert!(
+                (actual_surv - expected_surv).abs() < 1e-10,
+                "step {step} node {node} survival_to_next: {actual_surv} vs {expected_surv}"
+            );
+        }
         assert_eq!(
             t1.rate_at_node(50, 25).expect("rate").to_bits(),
             t2.rate_at_node(50, 25).expect("rate repeat").to_bits()
@@ -616,15 +648,29 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
         let mut tree = RatesCreditTree::new(rates_credit_config(50));
         tree.calibrate(&targets).expect("2F calibrate");
 
-        let sample_all = |tree: &RatesCreditTree, path: &mut Vec<RatesCreditPathState>| {
-            for path_idx in 0..2048_u64 {
-                tree.sample_path_into(42, path_idx, false, path)
-                    .expect("sample 2F path");
-                black_box(&*path);
-            }
-        };
+        let sample_all =
+            |tree: &RatesCreditTree, path: &mut Vec<RatesCreditPathState>| -> (f64, f64) {
+                let mut sum_df = 0.0_f64;
+                let mut sum_sp = 0.0_f64;
+                for path_idx in 0..2048_u64 {
+                    tree.sample_path_into(42, path_idx, false, path)
+                        .expect("sample 2F path");
+                    let mut df_prod = 1.0_f64;
+                    let mut sp_prod = 1.0_f64;
+                    for state in &path[..50] {
+                        df_prod *= state.discount_to_next;
+                        sp_prod *= state.survival_to_next;
+                    }
+                    sum_df += df_prod;
+                    sum_sp += sp_prod;
+                    black_box(&*path);
+                }
+                (sum_df / 2048.0, sum_sp / 2048.0)
+            };
         let mut path = Vec::with_capacity(51);
         let mut replay = Vec::with_capacity(51);
+        let mut sum_df = 0.0_f64;
+        let mut sum_sp = 0.0_f64;
         for path_idx in 0..2048_u64 {
             tree.sample_path_into(42, path_idx, false, &mut path)
                 .expect("sample 2F path");
@@ -636,15 +682,34 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
             assert!((path[0].survival_to_next - 0.997_503_122_397_460_1).abs() < 1e-10);
             assert_eq!(path[50].discount_to_next, 1.0);
             assert_eq!(path[50].survival_to_next, 1.0);
+            let mut df_prod = 1.0_f64;
+            let mut sp_prod = 1.0_f64;
             for (step, node) in path.iter().enumerate() {
                 assert_eq!(
                     *node,
                     tree.state_at(step, node.rate_node, node.hazard_node)
                         .expect("lattice state")
                 );
+                if step < 50 {
+                    df_prod *= node.discount_to_next;
+                    sp_prod *= node.survival_to_next;
+                }
             }
+            sum_df += df_prod;
+            sum_sp += sp_prod;
         }
-        b.iter(|| sample_all(black_box(&tree), &mut path));
+        let mean_df = sum_df / 2048.0;
+        let mean_sp = sum_sp / 2048.0;
+        const FIVE_YEAR_SP: f64 = 0.869_358_235_398_805_9;
+        assert!(
+            mean_df.is_finite() && (mean_df - FIVE_YEAR_DF).abs() < 0.02,
+            "2F sampled DF mismatch: {mean_df} vs {FIVE_YEAR_DF}"
+        );
+        assert!(
+            mean_sp.is_finite() && (mean_sp - FIVE_YEAR_SP).abs() < 0.02,
+            "2F sampled SP mismatch: {mean_sp} vs {FIVE_YEAR_SP}"
+        );
+        b.iter(|| black_box(sample_all(black_box(&tree), &mut path)));
     });
 
     group.finish();

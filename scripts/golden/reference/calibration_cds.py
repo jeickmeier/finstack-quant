@@ -56,7 +56,7 @@ days past the last maturity.
 from collections.abc import Callable, Sequence
 
 import numpy as np
-import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
+import QuantLib as ql  # type: ignore[import-not-found]
 
 US_SETTLEMENT = ql.UnitedStates(ql.UnitedStates.Settlement)
 WEEKENDS_ONLY = ql.WeekendsOnly()

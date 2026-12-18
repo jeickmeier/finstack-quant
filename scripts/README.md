@@ -113,7 +113,7 @@ These tests also pin generated files; `gen-write` refreshes each one:
 | Test | Pins | Task (tier) |
 | --- | --- | --- |
 | `finstack-quant/valuations/tests/valuations/registry_snapshot.rs` | `tests/data/registry_snapshot.json`: the models and metrics every instrument type registers | `rust-test` (PR) |
-| `finstack-quant-wasm/tests/facade/surface.test.mjs` | `finstack-quant-wasm/facade-surface.json`: the published facade's runtime surface, checked against the declaration | `wasm-test` (PR) |
+| `finstack-quant-wasm/scripts/gen-facade-snapshots.mjs` | `finstack-quant-wasm/facade-surface.json` and `finstack-quant-wasm/tests/facade/schema_parity.golden.json`: published facade runtime surface and schema parity snapshot; `finstack-quant-wasm/tests/facade/surface.test.mjs` checks them read-only | `wasm-test` (PR) |
 
 ## WASM checkers
 
@@ -233,14 +233,16 @@ run by hand when the fixture's inputs change; no gate calls them.
 
 ### Engine-free reference calculations
 
-`golden/reference/` holds twelve scripts that recompute fixed test
-expectations without importing the engine: the pricing-catalogue wire-key
-tables and the 27 synthetic fixtures under `regression_goldens/`. Run one with
-`uv run --no-sync python -m scripts.golden.reference.<name>`; the `regression_*`
-scripts exit non-zero when a fixture field falls outside its tolerance. No gate
-calls them. The folder's [README](golden/reference/README.md) lists what each
-reproduces, where it mirrors a production choice, and which pins still have no
-generator.
+`golden/reference/` holds 73 scripts that recompute fixed test expectations and
+fixture files across the workspace without importing `finstack_quant` or writing
+files: covering the pricing-catalogue wire-key tables, 27 of the 41 fixtures
+under `regression_goldens/`, and domain reference suites across core, cashflows,
+models, calibration, curve fitting, margin, factor, econ, statements,
+attribution, portfolio, analytics, scenarios, valuations, Python, and WASM.
+Run one with `uv run --no-sync python -m scripts.golden.reference.<name>`; the
+`regression_*` and `*_reference` scripts exit non-zero when a fixture field
+falls outside its tolerance. No gate calls them. The folder's
+[README](golden/reference/README.md) lists all scripts and what each reproduces.
 
 ### Tranche numerical references
 
@@ -282,7 +284,7 @@ gives the scoped Rust command that checks current prices against those pins.
 | `check_mod_rs_purity.py` | Domain `mod.rs` files under `finstack-quant/` stay pure imports/exports/module declarations (no logic, definitions, or inline test blocks) and no mixed `foo.rs` + `foo/` module roots exist. Shares `rust_source.py` with `check_loc.py`. | pre-commit `rust-mod-purity` (PR) |
 | `check_recalibration_boundary.py` | Calibration's fit path names no recalibration provider: under `finstack-quant/calibration/src`, only `recalibration/provider.rs` and its re-export in `recalibration/mod.rs` may name `RecalibrationProvider`, the `recalibration_provider` option or `pricing_options()`. A fit that held one could request quote-bump risk, which re-enters calibration; Cargo cannot see that loop because it is inverted through the trait. Shares `rust_source.py` with `check_loc.py`. | pre-commit `rust-recalibration-boundary` (PR) |
 | `check_docs_boundary.py` | The engine never reads the docs site: no tracked text file under `finstack-quant/`, `finstack-quant-py/` or `finstack-quant-wasm/` names `docs-site`, in code, comments or prose. Input an engine test and the docs site both need lives in the engine tree. | pre-commit `docs-boundary` (PR) |
-| `check_fixture_origins.py` | Every test data file in a directory the ledger `scripts/golden/reference/fixtures.toml` covers has a recorded origin: a named engine-free generator, `unverified` (expected values with no checked-in calculation) or `earlier` (not yet classified). A new data file beside ledgered ones fails until it is listed. | pre-commit `fixture-origins` (PR) |
+| `check_fixture_origins.py` | Every test, bench, fixture, and golden data file in any ledgered directory (scanned recursively) has a recorded origin in `scripts/golden/reference/fixtures.toml`: `inputs`, `vendor`, `earlier`, `generator.<name>` (verified by AST to import no engine code and write no files), or `external_generator.<name>`. `[unverified]` is banned. | pre-commit `fixture-origins` (PR) |
 | `check_text_format.py` | Tracked text formatting without editing files: no trailing whitespace, and exactly one final line ending (empty files pass). | pre-commit `check-text-format` (PR) |
 | `check_single_path.py` | The one-public-path rule over rustdoc JSON (nightly toolchain): fails on duplicate public paths, renames, and re-exports or globs outside the umbrella crates' mounts; `--compare <base>` also fails when a public item became unnameable. | `rust-doc` (nightly) |
 | `audit_hardcoded_assumptions.py` | Flags source lines carrying market-convention, rating-agency, regulatory, accounting, or product assumptions that belong in a data registry. Reviewed matches live in `hardcoded_assumptions_allowlist.json`. `--format {text,markdown,json}`, `--include-allowed`, `--fail-on-candidates`. | `python3 scripts/audit_hardcoded_assumptions.py` (local) |

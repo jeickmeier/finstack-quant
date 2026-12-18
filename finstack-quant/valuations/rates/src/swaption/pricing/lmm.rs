@@ -476,13 +476,20 @@ mod tests {
             assert!((actual - expected).abs() < 1e-14);
         }
         let pricer = BermudanSwaptionLmmPricer::default();
-        // Single exercise. Check each signed strike and the paired standard
-        // error against the independent terminal-bond worksheet.
-        for (option_type, strike, expected, stderr) in [
-            (OptionType::Call, 2, PAYER_USD, 385.211_709_279_271_13),
+        // Single exercise: verify both (a) analytical Black-76 freezing accuracy
+        // within 3 MC standard errors, and (b) segregated Philox-42 reproducibility.
+        for (option_type, strike, black_analytic, expected, stderr) in [
+            (
+                OptionType::Call,
+                2,
+                1_422_896.557_853_686_4,
+                PAYER_USD,
+                385.211_709_279_271_13,
+            ),
             (
                 OptionType::Put,
                 8,
+                1_117_749.611_235_397_4,
                 1_117_750.975_026_648,
                 303.634_919_482_813_6,
             ),
@@ -494,6 +501,11 @@ mod tests {
                 .price_dyn(&contract, &market, as_of)
                 .expect("LMM price");
             let actual = result.value.amount();
+            assert!(
+                (actual - black_analytic).abs() < 3.0 * stderr,
+                "{option_type:?}: MC={actual} should match Black-76 analytical={black_analytic} within 3*SE={}",
+                3.0 * stderr
+            );
             assert!((result.measures["mc_stderr"] - stderr).abs() < 1e-6);
             assert!(
                 (actual - expected).abs() < 0.01,
@@ -617,7 +629,7 @@ mod tests {
                 4,
                 1_238_148.611_346_517_2,
             ),
-            (next, 2, 1.0, 3, 1_269_278.256_588_930_5),
+            (next, 2, 1.0, 3, 1_269_278.256_588_930_3),
         ] {
             let params = BermudanSwaptionLmmPricer::build_lmm_params(
                 &option,

@@ -28,6 +28,12 @@ These production changes came in with the test rewrite and were accepted on
   tolerance (was a half). Gaussian tranche values move within the old
   integration tolerance, and a price takes about 19% more integrand
   evaluations.
+- **Single-factor callable bond and term-loan trees.** `TreePricer`
+  (`HullWhite`, `BlackDermanToy`, `BlackKarasinski`, `HoLee`) and
+  `TermLoanTreeEngine` condition the discount curve to the valuation/settlement
+  origin date before calibrating the lattice when the curve base date differs
+  from that origin date. Previously they calibrated against the raw base-date
+  discount factors while stepping forward from the valuation/settlement date.
 - **Convertible bonds.** A coupon paid at a call or put step is no longer
   also counted as accrued in the exercise amount when the lattice date falls
   before its payment date. `AccrualIndex::accrued_after_payments` is the new
@@ -37,6 +43,10 @@ These production changes came in with the test rewrite and were accepted on
   per month, which no longer fall back to straight-line amortization.
 - **Inflation-linked bonds.** Real yield and real duration on the final
   payment date return an input error instead of a solver failure.
+- **Carry decomposition.** `CarryDecompositionCalculator` conditions the
+  fixing-held horizon market onto the horizon date before repricing, matching
+  `Theta` so `CarryTotal` and `Breakeven` evaluate cleanly on instruments whose
+  pricers require `curve.base_date() == as_of` (such as `CdsTranche`).
 - **SABR.** The volatility expansion stays accurate for deep in-the-wing
   strikes (`z < -1`), where it could return an error or a wrong value.
 - **Implied volatility.** A premium just below the premium at the maximum

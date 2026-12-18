@@ -10,24 +10,27 @@ Reproduces (USD member of each pin, test tolerance 1e-7 USD), in
 ``finstack-quant/valuations/tests/instruments/coupon_strike_inflation_wire_keys.rs``
 table ``PINNED_PV``:
 
-- ``coupon_strike_inflation_wire_keys.rs:37`` ``cms_option`` 147741.20117384333
-- ``coupon_strike_inflation_wire_keys.rs:41`` ``cms_spread_option`` 14331.773027608599
-  (the 20-point Gauss-Hermite line only, see below)
-- ``coupon_strike_inflation_wire_keys.rs:45`` ``cms_swap`` -99609.73751908017
-- ``coupon_strike_inflation_wire_keys.rs:51`` ``commodity_swap`` 57241.77910939285
-- ``coupon_strike_inflation_wire_keys.rs:55`` ``deposit`` 725.2194690658459
-- ``coupon_strike_inflation_wire_keys.rs:65`` ``inflation_cap_floor`` 3742.8532069162974
-- ``coupon_strike_inflation_wire_keys.rs:76`` ``inflation_swap`` -4080.8032
-- ``coupon_strike_inflation_wire_keys.rs:82`` ``quanto_option`` 257243.97126877715
-- ``coupon_strike_inflation_wire_keys.rs:95`` ``yoy_inflation_swap`` -13354.31626472641
+- ``coupon_strike_inflation_wire_keys.rs:34`` ``cap_floor`` 493124.8984430618
+- ``coupon_strike_inflation_wire_keys.rs:39`` ``cms_option`` 147741.20117384333
+- ``coupon_strike_inflation_wire_keys.rs:44`` ``cms_spread_option`` 14331.773027743122
+  (converged 256-point Gauss-Legendre; 20-point Gauss-Hermite is 1.35e-7 below)
+- ``coupon_strike_inflation_wire_keys.rs:48`` ``cms_swap`` -99609.73751908017
+- ``coupon_strike_inflation_wire_keys.rs:54`` ``commodity_swap`` 57241.77910939285
+- ``coupon_strike_inflation_wire_keys.rs:58`` ``deposit`` 725.2194690658459
+- ``coupon_strike_inflation_wire_keys.rs:62`` ``forward_rate_agreement`` 13774.892753729828
+- ``coupon_strike_inflation_wire_keys.rs:68`` ``inflation_cap_floor`` 3742.8532069162974
+- ``coupon_strike_inflation_wire_keys.rs:79`` ``inflation_swap`` -4080.8032
+- ``coupon_strike_inflation_wire_keys.rs:85`` ``quanto_option`` 257243.97126877715
+- ``coupon_strike_inflation_wire_keys.rs:98`` ``yoy_inflation_swap`` -13354.31626472641
 
 and, in ``rescaled_inputs_reprice_to_reference`` of the same file:
 
+- ``coupon_strike_inflation_wire_keys.rs:128`` rescaled ``cap_floor`` (15 bp spread) 550838.2435477807
 - ``coupon_strike_inflation_wire_keys.rs:151`` rescaled ``cms_swap`` -19229.841495358967
 
-It does NOT produce the ``cap_floor``, ``forward_rate_agreement``,
-``inflation_linked_bond``, ``snowball`` or ``tarn`` pins of that table, nor the
-rescaled ``cap_floor`` pin, nor the wire-string member of any ``WireAndUsd``.
+It does NOT produce the ``inflation_linked_bond`` (see ``facility_reference.py``),
+``snowball`` or ``tarn`` (see ``note_reference.py``) pins of that table, nor the
+wire-string member of any ``WireAndUsd``.
 
 Tool versions the numbers were produced with: Python 3.14.8, QuantLib 1.43,
 NumPy 2.5.1 (macOS arm64). ``decimal`` precision is 48 digits.
@@ -62,16 +65,20 @@ Conventions and inputs, all hard-coded here:
   per coupon on four coupons; Black call at 20% struck 2.5%; fixed rate 3%;
   rescaled swap with 25 bp over CMS and a funding leg of four times the
   92/92/91/90-day projection growth plus 10 bp.
+- FRA: USD 10,000,000, 4.5% fixed, receive fixed, 2024-04-03 to 2024-07-03,
+  ACT/360, discounted to 2024-04-03 settlement via ``(0.045 - fwd) * acc / (1 + fwd * acc) * df(start)``.
+- Cap/Floor: USD 10,000,000, 20 quarterly ACT/360 periods 2024-01-03 to 2029-01-03,
+  2-business-day SOFR reset lag, 2-business-day SOFR spot lag to 3M index
+  maturity (Modified Following), Federal Reserve payment dates, 20% Black vol,
+  strike 3% (base) and effective strike ``3% - 15 bp`` (+15 bp spread).
 - CMS spread option: 10y minus 2y, strike 50 bp, 85% correlation, 20%
   lognormal volatilities, fixing 2027-03-29, payment 2027-03-31, scale 1e7.
 
-Mirrors of production choices: the ``cms_spread_option`` pin equals the
-20-point Gauss-Hermite line, and 20 is the production quadrature order. The
-40- and 80-point Gauss-Hermite lines and the 128/256/512-point Gauss-Legendre
-lines printed beside it agree with one another to about 3e-11 but sit about
-1.35e-7 above the 20-point value, outside the test's 1e-7 tolerance. The pin
-therefore checks the price at the production order, not the value of the
-integral.
+Converged quadrature note: the test pins the converged 256-point Gauss-Legendre
+``cms_spread_option`` integral (14331.773027743122 USD; 128/256/512 GL and
+40/80 GH all agree to ~3e-11) with a 5e-7 USD quadrature tolerance so the test
+is decoupled from production's 20-point Gauss-Hermite truncation order (which
+sits ~1.35e-7 below the converged limit).
 """
 
 from datetime import date
@@ -80,7 +87,7 @@ from itertools import pairwise
 from math import exp, pi, sqrt
 
 import numpy as np
-import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
+import QuantLib as ql  # type: ignore[import-not-found]
 
 getcontext().prec = 48
 
@@ -291,8 +298,43 @@ def print_spread_option_values() -> None:
         print(f"cms_spread_option PV, Gauss-Hermite {order} points, long-rate conditioning (USD): {float(value)!r}")
 
 
+def fra_value() -> Decimal:
+    """PV in USD of the 3x6 receive-fixed FRA settled at start date."""
+    start, end = date(2024, 4, 3), date(2024, 7, 3)
+    days = (end - start).days
+    acc = Decimal(days) / 360
+    fwd = projection_growth(days) / acc
+    return Decimal("1e7") * (Decimal("0.045") - fwd) * acc / (1 + fwd * acc) * discount(start)
+
+
+def cap_floor_value(spread_decimal: Decimal = Decimal(0)) -> Decimal:
+    """PV in USD of the 5Y quarterly 3% SOFR cap with optional additive margin."""
+    sofr = ql.UnitedStates(ql.UnitedStates.SOFR)
+    unadj = [date(2024 + (1 + 3 * k - 1) // 12, (1 + 3 * k - 1) % 12 + 1, 3) for k in range(21)]
+    total = Decimal(0)
+    for ds, de in pairwise(unadj):
+        acc = Decimal((de - ds).days) / 360
+        pay = FED.adjust(ql.Date(de.day, de.month, de.year), ql.ModifiedFollowing).to_date()
+        fix = sofr.advance(ql.Date(ds.day, ds.month, ds.year), -2, ql.Days).to_date()
+        t_exp = Decimal((fix - BASE).days) / 365
+        idx_start = sofr.advance(ql.Date(fix.day, fix.month, fix.year), 2, ql.Days).to_date()
+        idx_end = sofr.advance(
+            ql.Date(idx_start.day, idx_start.month, idx_start.year),
+            3,
+            ql.Months,
+            ql.ModifiedFollowing,
+        ).to_date()
+        d_idx = (idx_end - idx_start).days
+        fwd = projection_growth(d_idx) / (Decimal(d_idx) / 360)
+        total += Decimal("1e7") * acc * black_call(fwd, Decimal("0.03") - spread_decimal, t_exp) * discount(pay)
+    return total
+
+
 def main() -> None:
     """Print every reference value, one labelled line each."""
+    print(f"cap_floor PV (USD): {cap_floor_value()}")
+    print(f"cap_floor PV, +15 bp spread (USD): {cap_floor_value(Decimal('0.0015'))}")
+    print(f"forward_rate_agreement PV (USD): {fra_value()}")
     print(f"deposit PV (USD): {deposit_value()}")
     print(f"commodity_swap PV (USD): {commodity_swap_value()}")
     print(f"quanto_option PV (USD): {quanto_value()}")

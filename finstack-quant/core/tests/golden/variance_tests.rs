@@ -46,7 +46,11 @@ fn test_realized_variance_golden() {
     assert!(!suite.meta.generated.at.is_empty());
     assert_eq!(
         suite.meta.generated.by,
-        "Independent 48-digit Decimal worksheet"
+        "scripts.golden.reference.realized_variance_reference"
+    );
+    assert_eq!(
+        suite.meta.generated.command.as_deref(),
+        Some("uv run --no-sync python -m scripts.golden.reference.realized_variance_reference")
     );
     assert_eq!(suite.meta.status, "certified");
     assert_eq!(suite.cases.len(), 4);

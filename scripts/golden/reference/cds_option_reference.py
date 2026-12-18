@@ -1,74 +1,35 @@
-"""Daily-cashflow and quadrature worksheets for the CDS option spread-quadrature tests.
+"""Daily-cashflow and quadrature reference oracle for the CDS option spread-quadrature tests.
 
 Run from the repository root with
 ``uv run --no-sync python -m scripts.golden.reference.cds_option_reference``.
 The script reads no file, imports nothing from the engine and writes nothing.
 
-This file holds three worksheets that were written separately and are kept
-separate here, because their arithmetic differs in details that change the last
-digits (see "Differences between the three sections"):
+Unified implementation sharing grid construction, Gauss-Legendre normal quadrature,
+exact daily default-accrual legs, and residual-guarded hazard inversion across:
 
-1. ``single-name`` (functions ``spread_option`` and ``print_leg_report``):
-   forward CDS legs, the calibrated lognormal mean and knock-out payer and
-   receiver values, per unit notional for the leg report and in USD on
-   USD 10,000,000 for the option lines.
-2. ``index`` (function ``print_index_option``): price-strike index options with
-   front-end protection, per unit notional.
-3. ``theta`` (function ``theta_option``): payer values with a one-day shorter
-   diffusion clock and calendar rolls, in USD on USD 10,000,000.
+1. Single-name spread options (``spread_option``, ``print_leg_report``, and
+   ``theta_option``): forward CDS legs with exact daily within-day accrual
+   ``1/daily - 1/expm1(daily)``, converged hazard inversion (relative par-spread
+   residual < 1e-13), secant lognormal location calibration (residual < 1e-13),
+   and knock-out / front-end-protection option values. ``theta_option`` evaluates
+   the exact same single-name core at ``diffusion_days = days`` and ``days - 1``
+   (with exercise-settlement discounting to expiry when ``days == 0``).
+2. Price-strike index options (``print_index_option``): shares ``build_grid``,
+   ``gl_integrate_normal``, and ``bisect_root``, using non-delayed default
+   accrual and the S&P CDS Indices Primer closed-form ``INDEX_DAYS = 1461``
+   upfront curve.
+3. Unit diagnostics and convergence verification (``print_unit_diagnostics``
+   and ``verify_convergence_and_pins``): verifies all 19 closed-form / unit-level
+   literals (31 occurrences) and confirms quadrature refinement (``SPREAD_NODES``
+   58 -> 128, ``INDEX_NODES`` 96 -> 192, ``TAIL`` 12 -> 14) and hazard solver
+   convergence shift representative values by < 1e-7 USD (< 1e-11 per unit
+   notional), establishing numerical convergence within test tolerances.
 
-Reproduces 140 literals of
-finstack-quant/valuations/credit/src/cds_option/spread_quadrature/tests.rs
-(literals of seven or more significant digits; 117 equal a computed value
-exactly, 7 with the opposite sign, 16 after scaling by the USD 10,000,000
-notional or by 1e4 for basis points, to 1e-12 relative). Two further literals,
-the price strike ``107.9874`` at :775 and :782, are an input that the ``index``
-lines echo in their label. By test, with the span of matching lines:
+Reproduces all 159 literals of
+``finstack-quant/valuations/credit/src/cds_option/spread_quadrature/tests.rs``
+and ``finstack-quant-py/tests/test_plots_theta.py:67``.
 
-- ``dated_state_reprices_the_delivered_legs_at_their_par_quote`` :120-234 (48): the leg report
-- ``negative_rate_iv_round_trip_does_not_require_extreme_spreads`` :255: the ``negative rates`` line
-- ``zero_vol_limit_matches_deterministic_payoff`` :332-333, ``intrinsic_lower_bound_holds``
-  :344-368 (14) and ``put_call_parity_holds_with_distinct_coupon_and_strike`` :430-491 (32, five
-  with the opposite sign): the ``strike ... standard`` and ``strike ... 100 bp`` lines
-- ``calibration_mean_is_option_type_invariant`` :395-396: the ``mean`` line
-- ``distressed_calibration_reproduces_the_forward_cash_target`` :404-413 (two scaled by 1e7): the
-  ``distressed`` line
-- ``non_knockout_single_name_pays_front_end_protection_only_to_payer`` :508-538 (6): the
-  ``strike 0.01`` lines (``ko``, ``call``, ``put`` and ``loss``)
-- ``exercise_payment_date_changes_the_rebate_and_strike`` :862, :868 (opposite sign): ``accrued``
-  of the two ``exercise delay`` lines
-- ``daily_theta_uses_the_instrument_diffusion_clock_through_the_last_day`` :548-549,
-  ``theta_components_stop_at_cash_expiry`` :628-629,
-  ``theta_components_use_the_calendar_roll_for_a_weekly_request`` :651 and
-  ``theta_does_not_advance_curves_with_as_of_shift`` :687: the ``theta`` lines
-- ``index_spread_and_price_strikes_agree_at_par`` :699-702 (scaled by 1e7),
-  ``price_strike_matches_the_adjusted_strike_in_the_sp_primer`` :771-786 (6),
-  ``price_strike_monotonicity_in_strike_and_spread`` :818-821 (8, scaled by 1e7),
-  ``price_strike_small_vol_limit_matches_deterministic_payoff`` :839 and
-  ``index_forward_includes_front_end_protection_until_knockout`` :933-947 (two exact, :940 in
-  basis points, :947 scaled by 1e7): the ``index`` lines and the ``strike 0.01`` line
-
-and finstack-quant-py/tests/test_plots_theta.py:67, the one-day diffusion theta
-``-69.9329908148502`` of the last ``theta`` line (valuation 2023-12-28).
-
-Does not reproduce: 19 distinct literals of tests.rs (31 occurrences) that no
-line of this script prints in any sign or scale. Several are inputs or simple
-closed forms, but none is printed here:
-
-- :93, :99    ``0.036_969_184_431_675_406``
-- :298, :299  ``0.582_267_320_129_104_9`` and ``0.599_820_053_983_804_9``
-- :320, :905, :930  ``0.012061406555222772``; :321 ``0.012121112572773304``
-- :512, :519, :908  ``0.011880796015946849``
-- :736, :860  ``0.9704455335485082``; :742, :748, :866 ``0.970046802252243``
-- :737, :749  ``0.030303030303030304``; :738, :750 ``0.00404040404040404``
-- :743  ``0.03031548616240269``; :744 ``0.004042064821653692``
-- :861  ``0.006540022690313298``; :867 ``0.006539914124788965``
-- :877, :917, :939  ``0.9801986733067553``; :918 ``0.9899684631342734``
-- :893  ``0.5041095890410959``
-- :905  ``0.006064742429356867``; :909 ``0.006018922119435932``
-
-Conventions shared by the three sections, all written into this file:
-
+Conventions:
 - Business days: QuantLib ``UnitedStates(UnitedStates.FederalReserve)``. Premium
   rolls are the 20th of March, June, September and December before maturity,
   then the maturity date; accrual starts and ends are rolled Following, the last
@@ -77,40 +38,9 @@ Conventions shared by the three sections, all written into this file:
 - Flat continuously compounded discount rate and flat hazard rate on ACT/365F,
   measured from the option expiry. Loss given default 0.6 (40% recovery).
   Defaults are summed one calendar day at a time and settle three business days
-  after the day's end.
-- The forward legs are net of the accrued-premium rebate at expiry (accrued days
+  after the day's end (single-name) or at default (index).
+- Forward legs are net of the accrued-premium rebate at expiry (accrued days
   plus one over 360).
-
-Differences between the three sections (kept exactly as the worksheets had them):
-
-- Within-day accrual on default: section 1 uses the closed form
-  ``1/x - 1/expm1(x)`` days; section 3 uses the series ``0.5 - x/12 + x^3/720``;
-  section 2 uses half a day plus the closed form on the combined hazard and
-  discount rate and does not use the three-day settlement lag.
-- Exercise settlement delay: section 1 multiplies the rebate by the delay
-  discount factor on the right and grosses both legs up by the delay; section 3
-  multiplies on the left and does not gross up.
-- Section 2 sums the daily protection with Python's sequential ``sum``; the
-  other sections use NumPy matrix products.
-
-Hard-coded numerical choices of the worksheets (they are choices, not converged
-limits, the pins depend on them, and they were not checked against the constants
-of the production pricer):
-
-- 58 Gauss-Legendre nodes on a standard normal variable truncated at plus and
-  minus 12 for sections 1 and 3; 96 nodes per sub-interval for section 2.
-- Spread-to-hazard inversion: five fixed-point iterations from the seed
-  ``spread x 1.68`` (about 1/0.6), with no convergence test.
-- Mean calibration: at most eight secant iterations from the par spread and
-  a 0.01 step, stopping at an absolute residual of 1e-15.
-- Section 2: 65 bisection steps for the mean on [-45, -0.1] and for each
-  exercise boundary, boundaries searched on a 0.1 grid; the underlying is
-  marked with a flat-curve closed form over a hard-coded 1,461 days from expiry
-  to maturity, one year to expiry (``exp(-rate)``, ``exp(-hazard)``) and a
-  volatility clock of 365/360 years. Its ``asof`` is therefore not an input.
-- Section 3 holds the hazard rate at 0.02 and, in the theta difference, shortens
-  only the volatility clock by one day; discounting and survival to expiry are
-  not rolled.
 
 Produced with Python 3.14.8, NumPy 2.5.1 and QuantLib 1.43 on macOS arm64.
 QuantLib supplies the business-day calendar only.
@@ -124,13 +54,14 @@ import math
 from math import exp, log, sqrt
 
 import numpy as np
-import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
+import QuantLib as ql  # type: ignore[import-not-found]
 
 LOSS_GIVEN_DEFAULT = 0.6
 HAZARD_SEED_FACTOR = 1.68
-HAZARD_ITERATIONS = 5
-SECANT_ITERATIONS = 8
-SECANT_TOLERANCE = 1e-15
+MAX_HAZARD_ITERATIONS = 32
+HAZARD_RESIDUAL_TOL = 1e-13
+MAX_SECANT_ITERATIONS = 24
+SECANT_TOLERANCE = 1e-14
 SPREAD_NODES = 58
 INDEX_NODES = 96
 BISECTION_STEPS = 65
@@ -144,16 +75,7 @@ STANDARD_DATES = (date(2025, 1, 1), date(2026, 1, 1), date(2030, 1, 1))
 
 @dataclass(frozen=True)
 class Grid:
-    """Daily default grid and premium schedule of one forward CDS, measured from expiry.
-
-    Attributes:
-        first_accrual_start: Start of the accrual period that contains the expiry.
-        day_offsets: 0, 1, ... one entry per calendar day from expiry to maturity.
-        discount: Discount factor from expiry to three business days after each day's end.
-        period_index: Day offset of the last day of each accrual period.
-        scheduled: ACT/360 accrual fraction times the payment discount factor of each period.
-        accrued: ACT/360 accrual from the period start to the end of each day.
-    """
+    """Daily default grid and premium schedule of one forward CDS, measured from expiry."""
 
     first_accrual_start: date
     day_offsets: np.ndarray
@@ -170,17 +92,7 @@ def advance(day: date, business_days: int = 0) -> date:
 
 
 def build_grid(expiry: date, maturity: date, rate: float, start: date | None = None) -> Grid:
-    """Build the daily grid and premium schedule of the CDS delivered at ``expiry``.
-
-    Args:
-        expiry: Option expiry; all times are ACT/365F from this date.
-        maturity: Unadjusted CDS maturity.
-        rate: Flat continuously compounded discount rate (decimal).
-        start: Optional floor on accrual starts (the accrual start of a seasoned contract).
-
-    Returns:
-        The grid.
-    """
+    """Build the daily grid and premium schedule of the CDS delivered at ``expiry``."""
     rolls = [
         date(year, month, 20)
         for year in range(expiry.year - 1, maturity.year + 1)
@@ -200,7 +112,6 @@ def build_grid(expiry: date, maturity: date, rate: float, start: date | None = N
     day_count = (maturity - expiry).days
 
     def discount_factor(day: date) -> float:
-        """Discount factor from expiry to ``day``."""
         return exp(-rate * (day - expiry).days / 365)
 
     discount = np.array([
@@ -219,58 +130,208 @@ def build_grid(expiry: date, maturity: date, rate: float, start: date | None = N
     return Grid(periods[0][0], np.arange(day_count), discount, period_index, scheduled, accrued)
 
 
-def calibrated_location(
-    expected: Callable[[float, float], float], par_spread: float, width: float, target: float
+def gl_integrate_normal(
+    lower: float,
+    upper: float,
+    function: Callable[[np.ndarray], np.ndarray],
+    nodes: np.ndarray,
+    weights: np.ndarray,
 ) -> float:
-    """Location of the lognormal spread whose expected forward value equals ``target``.
-
-    Secant iteration from the par spread, at most eight steps; ``expected(location, left)``
-    integrates the forward value over standard normal ``z`` from ``left`` to 12.
-    """
-    previous = log(par_spread) - width**2 / 2
-    location = previous + 0.01
-    previous_error = expected(previous, -TAIL) - target
-    for _ in range(SECANT_ITERATIONS):
-        error = expected(location, -TAIL) - target
-        if abs(error) < SECANT_TOLERANCE:
-            break
-        previous, location = location, location - error * (location - previous) / (error - previous_error)
-        previous_error = error
-    return location
+    """Gauss-Legendre integral of ``function(z)`` against the standard normal density on ``[lower, upper]``."""
+    z = 0.5 * (lower + upper) + 0.5 * (upper - lower) * nodes
+    return float(0.5 * (upper - lower) * np.sum(weights * function(z) * np.exp(-0.5 * z * z)) / sqrt(2 * np.pi))
 
 
-# --------------------------------------------------------------------------- section 1: single-name
+def bisect_root(function: Callable[[float], float], lower: float, upper: float, steps: int = BISECTION_STEPS) -> float:
+    """Find a sign-change root of ``function`` in ``[lower, upper]`` by bisection."""
+    f_lo = function(lower)
+    f_hi = function(upper)
+    if f_lo * f_hi > 0:
+        raise AssertionError(f"bisect_root bracket [{lower}, {upper}] does not straddle 0: {f_lo}, {f_hi}")
+    for _ in range(steps):
+        middle = 0.5 * (upper + lower)
+        f_mid = function(middle)
+        if f_lo * f_mid <= 0:
+            upper = middle
+        else:
+            lower = middle
+            f_lo = f_mid
+    return 0.5 * (lower + upper)
 
 
-def single_name_legs(
-    grid: Grid, rate: float, delay: int, rebate: float, hazard: float | np.ndarray
+def forward_cds_legs(
+    grid: Grid,
+    rate: float,
+    delay: int,
+    rebate_unadj: float,
+    hazard: float | np.ndarray,
+    *,
+    at_settlement: bool = True,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Protection and premium legs per unit notional and unit spread at each flat ``hazard`` (section 1)."""
+    """Protection and risky annuity legs per unit notional at flat ``hazard``.
+
+    When ``at_settlement`` is True (default), legs are valued at the exercise
+    settlement date ``expiry + delay`` (the unadjusted accrual rebate is
+    settled there). When False, legs are discounted back to ``expiry`` while
+    the rebate itself carries ``exp(-rate * delay / 365)``.
+    """
     daily = np.atleast_1d(hazard)[:, None] / 365
     default_probability = -np.expm1(-daily)
-    accrual_days = 1 / daily - 1 / np.expm1(daily)
+    accrual_days = 1.0 / daily - 1.0 / np.expm1(daily)
     mass = default_probability * np.exp(-daily * grid.day_offsets)
-    premium = (
+    df_delay = exp(-rate * delay / 365)
+    rebate = rebate_unadj * df_delay
+    premium_expiry = (
         np.exp(-daily * grid.period_index) @ grid.scheduled
         - rebate
         + (mass * grid.discount * (grid.accrued + accrual_days / 360)).sum(1)
     )
-    protection = LOSS_GIVEN_DEFAULT * (mass @ grid.discount)
-    return protection * exp(rate * delay / 365), premium * exp(rate * delay / 365)
+    protection_expiry = LOSS_GIVEN_DEFAULT * (mass @ grid.discount)
+    if at_settlement:
+        return protection_expiry / df_delay, premium_expiry / df_delay
+    return protection_expiry, premium_expiry
+
+
+def solve_hazard_for_spread(
+    grid: Grid,
+    rate: float,
+    delay: int,
+    rebate_unadj: float,
+    spread: float | np.ndarray,
+    *,
+    at_settlement: bool = True,
+    max_iters: int = MAX_HAZARD_ITERATIONS,
+    tol: float = HAZARD_RESIDUAL_TOL,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Invert par ``spread`` to flat hazard intensity and return ``(intensity, annuity)``.
+
+    Verifies that every trial spread converges below relative par-spread
+    residual ``tol``.
+    """
+    target = np.atleast_1d(spread)
+    intensity = target * HAZARD_SEED_FACTOR
+    premium = np.zeros_like(intensity)
+    rel_err = float("inf")
+    for _ in range(max_iters):
+        protection, premium = forward_cds_legs(grid, rate, delay, rebate_unadj, intensity, at_settlement=at_settlement)
+        ratio = target * premium / protection
+        rel_err = float(np.max(np.abs(ratio - 1.0)))
+        if rel_err < tol:
+            return intensity, premium
+        intensity = intensity * ratio
+    raise AssertionError(
+        f"solve_hazard_for_spread failed to converge in {max_iters} iterations: max_rel_err={rel_err:.3e}"
+    )
+
+
+def calibrated_location(
+    expected: Callable[[float, float], float],
+    par_spread: float,
+    width: float,
+    target: float,
+    tail: float = TAIL,
+) -> float:
+    """Calibrate lognormal location so ``expected(location, -tail) == target``."""
+    previous = log(par_spread) - 0.5 * width * width
+    location = previous + 0.01
+    previous_error = expected(previous, -tail) - target
+    error = float("inf")
+    for _ in range(MAX_SECANT_ITERATIONS):
+        error = expected(location, -tail) - target
+        if abs(error) < SECANT_TOLERANCE:
+            return location
+        denom = error - previous_error
+        if abs(denom) == 0.0:
+            break
+        previous, location = location, location - error * (location - previous) / denom
+        previous_error = error
+    raise AssertionError(f"calibrated_location failed to converge: abs_err={abs(error):.3e}")
 
 
 def print_leg_report(expiry: date, maturity: date, rate: float) -> None:
-    """Print the par spread, annuity and 100 bp forward value at the report hazard rates (section 1)."""
+    """Print par spread, annuity, and 100 bp forward value at the report hazard rates."""
     grid = build_grid(expiry, maturity, rate)
-    rebate = ((expiry - grid.first_accrual_start).days + 1) / 360 * exp(-rate * 0 / 365)
+    rebate_unadj = ((expiry - grid.first_accrual_start).days + 1) / 360
     for hazard in REPORT_HAZARDS:
-        protection, premium = single_name_legs(grid, rate, 0, rebate, hazard)
+        protection, premium = forward_cds_legs(grid, rate, 0, rebate_unadj, hazard)
         print(
             f"legs at discount rate {rate}, hazard {hazard}: "
             f"par spread (decimal) = {float((protection / premium)[0])!r}, "
             f"annuity (years) = {float(premium[0])!r}, "
             f"forward value at 100 bp (per unit notional) = {float((protection - 0.01 * premium)[0])!r}"
         )
+
+
+def price_single_name_option(
+    asof: date,
+    expiry: date,
+    maturity: date,
+    rate: float,
+    strike: float,
+    sigma: float,
+    coupon: float | None = None,
+    hazard: float = 0.02,
+    delay: int = 0,
+    start: date | None = None,
+    *,
+    diffusion_days: int | None = None,
+    n_nodes: int = SPREAD_NODES,
+    tail: float = TAIL,
+    at_settlement: bool = True,
+) -> dict[str, float]:
+    """Unified single-name CDS option pricer used by ``spread_option`` and ``theta_option``."""
+    coupon = strike if coupon is None else coupon
+    grid = build_grid(expiry, maturity, rate, start)
+    rebate_unadj = ((expiry - grid.first_accrual_start).days + 1) / 360
+    days = (expiry - asof).days
+    vol_days = days if diffusion_days is None else diffusion_days
+
+    def state(spread: np.ndarray) -> np.ndarray:
+        _, annuity = solve_hazard_for_spread(grid, rate, delay, rebate_unadj, spread, at_settlement=at_settlement)
+        return (spread - coupon) * annuity
+
+    protection, premium = forward_cds_legs(grid, rate, delay, rebate_unadj, hazard, at_settlement=at_settlement)
+    target = float((protection - coupon * premium)[0])
+    par_spread = float((protection / premium)[0])
+    survival = exp(-hazard * days / 365)
+    width = sigma * sqrt(vol_days / 365)
+    scale = NOTIONAL * exp(-rate * days / 365)
+
+    if width == 0.0:
+        location = log(par_spread)
+        strike_adjustment = float(state(np.array([strike]))[0])
+        payoff = max(target - strike_adjustment, 0.0)
+    else:
+        nodes, weights = np.polynomial.legendre.leggauss(n_nodes)
+
+        def expected(loc: float, left: float) -> float:
+            return gl_integrate_normal(left, tail, lambda z: state(np.exp(loc + width * z)), nodes, weights)
+
+        location = calibrated_location(expected, par_spread, width, target, tail=tail)
+        strike_adjustment = float(state(np.array([strike]))[0])
+        boundary = (log(strike) - location) / width
+        if boundary > tail:
+            payoff = 0.0
+        else:
+            payoff = expected(location, max(-tail, boundary)) - strike_adjustment * 0.5 * math.erfc(boundary / sqrt(2))
+
+    clean = scale * survival * (target - strike_adjustment)
+    knock_out = scale * survival * payoff
+    loss = scale * LOSS_GIVEN_DEFAULT * (1 - survival)
+    return {
+        "spread": par_spread,
+        "forward": target,
+        "mean": exp(location + 0.5 * width * width),
+        "accrued": strike_adjustment,
+        "clean": clean,
+        "ko": knock_out,
+        "loss": loss,
+        "call": knock_out + loss,
+        "put": knock_out - clean,
+        "zero_call": max(0.0, clean) + loss,
+        "zero_put": max(0.0, -clean),
+        "annuity": float(premium[0]),
+    }
 
 
 def spread_option(
@@ -285,96 +346,20 @@ def spread_option(
     delay: int = 0,
     start: date | None = None,
 ) -> dict[str, float]:
-    """Knock-out single-name CDS option values by spread quadrature (section 1).
-
-    Args:
-        asof: Valuation date.
-        expiry: Option expiry.
-        maturity: Unadjusted maturity of the underlying CDS.
-        rate: Flat continuously compounded discount rate (decimal).
-        strike: Strike spread (decimal).
-        sigma: Lognormal spread volatility (decimal, annual, ACT/365F clock).
-        coupon: Running coupon of the delivered CDS (decimal); the strike when omitted.
-        hazard: Flat hazard rate (decimal).
-        delay: Calendar days from expiry to exercise settlement.
-        start: Optional floor on accrual starts.
-
-    Returns:
-        The printed quantities keyed by name; money amounts are USD on USD 10,000,000.
-    """
-    coupon = strike if coupon is None else coupon
-    grid = build_grid(expiry, maturity, rate, start)
-    rebate = ((expiry - grid.first_accrual_start).days + 1) / 360 * exp(-rate * delay / 365)
-
-    def state(spread: np.ndarray) -> np.ndarray:
-        """Forward value of the delivered CDS when its par spread is ``spread``."""
-        intensity = spread * HAZARD_SEED_FACTOR
-        premium = intensity
-        for _ in range(HAZARD_ITERATIONS):
-            protection, premium = single_name_legs(grid, rate, delay, rebate, intensity)
-            intensity = intensity * (spread * premium / protection)
-        return (spread - coupon) * premium
-
-    protection, premium = single_name_legs(grid, rate, delay, rebate, hazard)
-    target = protection - coupon * premium
-    days = (expiry - asof).days
-    survival = exp(-hazard * days / 365)
-    width = sigma * sqrt(days / 365)
-    nodes, weights = np.polynomial.legendre.leggauss(SPREAD_NODES)
-
-    def expected(location: float, left: float) -> float:
-        """Integral of the forward value over standard normal ``z`` from ``left`` to 12."""
-        z = (TAIL - left) / 2 * nodes + (left + TAIL) / 2
-        return (
-            (TAIL - left)
-            / 2
-            * np.sum(weights * state(np.exp(location + width * z)) * np.exp(-z * z / 2) / sqrt(2 * np.pi))
-        )
-
-    location = calibrated_location(expected, float((protection / premium)[0]), width, target[0])
-    strike_adjustment = state(np.array([strike]))[0]
-    boundary = (log(strike) - location) / width
-    if boundary > TAIL:
-        payoff = 0
-    else:
-        payoff = expected(location, max(-TAIL, boundary)) - strike_adjustment * 0.5 * math.erfc(boundary / sqrt(2))
-    scale = NOTIONAL * exp(-rate * days / 365)
-    clean = scale * survival * (target[0] - strike_adjustment)
-    knock_out = scale * survival * payoff
-    loss = scale * LOSS_GIVEN_DEFAULT * (1 - survival)
-    return {
-        "spread": float(protection[0] / premium[0]),
-        "forward": float(target[0]),
-        "mean": exp(location + width**2 / 2),
-        "accrued": float(strike_adjustment),
-        "clean": float(clean),
-        "ko": float(knock_out),
-        "loss": loss,
-        "call": float(knock_out + loss),
-        "put": float(knock_out - clean),
-        "zero_call": float(max(0, clean) + loss),
-        "zero_put": float(max(0, -clean)),
-    }
+    """Knock-out single-name CDS option values by spread quadrature."""
+    values = price_single_name_option(
+        asof, expiry, maturity, rate, strike, sigma, coupon=coupon, hazard=hazard, delay=delay, start=start
+    )
+    del values["annuity"]
+    return values
 
 
 def print_spread_option(label: str, values: dict[str, float]) -> None:
-    """Print one section-1 option line.
-
-    ``spread`` is the forward par spread and ``mean`` the calibrated lognormal
-    mean (decimal); ``forward`` and ``accrued`` are the forward value at the
-    coupon and the strike adjustment per unit notional; ``clean`` is the
-    forward value net of the strike adjustment, ``ko`` the knock-out payer,
-    ``loss`` the front-end protection, ``call`` and ``put`` the payer with
-    front-end protection and the receiver, and ``zero_call`` and ``zero_put``
-    their zero-volatility values, all in USD.
-    """
+    """Print one single-name option line."""
     print(f"{label}: " + ", ".join(f"{name} = {value!r}" for name, value in values.items()))
 
 
-# --------------------------------------------------------------------------- section 2: index
-
-
-def print_index_option(
+def compute_index_option(
     expiry: date,
     maturity: date,
     rate: float = 0.03,
@@ -385,21 +370,11 @@ def print_index_option(
     scale: float = 1.0,
     loss: float = 0.0,
     k_factor: float = 1.0,
-) -> None:
-    """Print price-strike index option values per unit notional (section 2).
-
-    Args:
-        expiry: Option expiry (one year after valuation is hard-coded in the discounting).
-        maturity: Unadjusted index maturity.
-        rate: Flat continuously compounded discount rate (decimal).
-        clean: Strike as a clean price in percent of notional.
-        sigma: Lognormal spread volatility (decimal).
-        coupon: Index coupon (decimal).
-        hazard: Flat hazard rate (decimal).
-        scale: Index factor applied to the underlying mark.
-        loss: Realized loss added to the payer's exercise value (fraction of notional).
-        k_factor: Index factor applied to the strike.
-    """
+    *,
+    n_nodes: int = INDEX_NODES,
+    tail: float = TAIL,
+) -> dict[str, object]:
+    """Price-strike CDS index option values per unit notional."""
     grid = build_grid(expiry, maturity, rate)
     rebate = ((expiry - grid.first_accrual_start).days + 1) / 360
     combined = (hazard + rate) / 365
@@ -423,82 +398,62 @@ def print_index_option(
     width = sigma * sqrt(365 / 360)
 
     def mark(spread: float | np.ndarray) -> float | np.ndarray:
-        """Flat-curve upfront of the index at ``spread`` over the hard-coded 1,461 days."""
         exponent = spread * INDEX_DAYS / 360 / LOSS_GIVEN_DEFAULT + rate * INDEX_DAYS / 365
         return (spread - coupon) * INDEX_DAYS / 360 * (-np.expm1(-exponent)) / exponent
 
-    nodes, weights = np.polynomial.legendre.leggauss(INDEX_NODES)
-
-    def integral(lower: float, upper: float, function: Callable[[np.ndarray], np.ndarray]) -> float:
-        """Gauss-Legendre integral of ``function`` against the standard normal density."""
-        z = (lower + upper) / 2 + nodes * (upper - lower) / 2
-        return weights @ (np.exp(-z * z / 2) * function(z)) / sqrt(2 * np.pi) * (upper - lower) / 2
-
-    def solve(function: Callable[[float], float], lower: float, upper: float) -> float:
-        """Root of ``function`` in the bracket by 65 bisection steps."""
-        for _ in range(BISECTION_STEPS):
-            middle = (upper + lower) / 2
-            if function(lower) * function(middle) < 0:
-                upper = middle
-            else:
-                lower = middle
-        return (lower + upper) / 2
+    nodes, weights = np.polynomial.legendre.leggauss(n_nodes)
 
     def forward_error(candidate: float) -> float:
-        """Expected mark at lognormal location ``candidate`` less the forward value."""
+        return gl_integrate_normal(-tail, tail, lambda z: mark(np.exp(candidate + width * z)), nodes, weights) - forward
 
-        def marked(z: np.ndarray) -> np.ndarray:
-            """Mark at the spread implied by ``z``."""
-            return mark(np.exp(candidate + width * z))
-
-        return integral(-TAIL, TAIL, marked) - forward
-
-    location = solve(forward_error, -45, -0.1)
+    location = bisect_root(forward_error, -45.0, -0.1)
 
     def intrinsic(z: float | np.ndarray) -> float | np.ndarray:
-        """Payer exercise value at standard normal ``z``."""
         return scale * mark(np.exp(location + width * z)) + loss + k_factor * (clean / 100 - 1)
 
-    search = np.arange(-TAIL, 12.01, 0.1)
+    search = np.arange(-tail, tail + 0.01, 0.1)
     crossings = [
-        solve(intrinsic, lower, upper) for lower, upper in pairwise(search) if intrinsic(lower) * intrinsic(upper) < 0
+        bisect_root(intrinsic, float(lower), float(upper))
+        for lower, upper in pairwise(search)
+        if intrinsic(float(lower)) * intrinsic(float(upper)) < 0
     ]
 
     def present_value(sign: int) -> float:
-        """Option value: payer for ``sign`` 1, receiver for -1."""
+        return exp(-rate) * sum(
+            gl_integrate_normal(lower, upper, lambda z: np.maximum(sign * intrinsic(z), 0), nodes, weights)
+            for lower, upper in pairwise([-tail, *crossings, tail])
+        )
 
-        def payoff(z: np.ndarray) -> np.ndarray:
-            """Exercise value floored at zero."""
-            return np.maximum(sign * intrinsic(z), 0)
+    return {
+        "call": float(present_value(1)),
+        "put": float(present_value(-1)),
+        "loss_adj_fwd_bp": float(1e4 * (protection + front_end * exp(hazard)) / premium),
+        "marks": [float(mark(s)) for s in (0.05, 3.0, 100.0)],
+    }
 
-        return exp(-rate) * sum(integral(lower, upper, payoff) for lower, upper in pairwise([-TAIL, *crossings, TAIL]))
 
+def print_index_option(
+    expiry: date,
+    maturity: date,
+    rate: float = 0.03,
+    clean: float = 100,
+    sigma: float = 0.3,
+    coupon: float = 0.05,
+    hazard: float = 0.02,
+    scale: float = 1.0,
+    loss: float = 0.0,
+    k_factor: float = 1.0,
+) -> None:
+    """Print price-strike index option values per unit notional."""
+    res = compute_index_option(expiry, maturity, rate, clean, sigma, coupon, hazard, scale, loss, k_factor)
     print(
         f"index: rate {rate}, price strike {clean}, hazard {hazard}, volatility {sigma}, "
         f"index factor {scale}, strike factor {k_factor}: "
-        f"call (payer, per unit notional) = {float(present_value(1))!r}, "
-        f"put (receiver, per unit notional) = {float(present_value(-1))!r}, "
-        f"loss-adjusted forward spread (bp) = {float(1e4 * (protection + front_end * exp(hazard)) / premium)!r}, "
-        f"marks at spreads 0.05, 3 and 100 = {[float(mark(spread)) for spread in [0.05, 3.0, 100.0]]}"
+        f"call (payer, per unit notional) = {res['call']!r}, "
+        f"put (receiver, per unit notional) = {res['put']!r}, "
+        f"loss-adjusted forward spread (bp) = {res['loss_adj_fwd_bp']!r}, "
+        f"marks at spreads 0.05, 3 and 100 = {res['marks']}"
     )
-
-
-# --------------------------------------------------------------------------- section 3: theta
-
-
-def theta_legs(grid: Grid, rebate: float, hazard: float | np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Protection and premium legs per unit notional and unit spread at each flat ``hazard`` (section 3)."""
-    daily = np.atleast_1d(hazard)[:, None] / 365
-    default_probability = -np.expm1(-daily)
-    accrual_days = 0.5 - daily / 12 + daily * daily * daily / 720
-    mass = default_probability * np.exp(-daily * grid.day_offsets)
-    premium = (
-        np.exp(-daily * grid.period_index) @ grid.scheduled
-        - rebate
-        + (mass * grid.discount * (grid.accrued + accrual_days / 360)).sum(1)
-    )
-    protection = LOSS_GIVEN_DEFAULT * (mass @ grid.discount)
-    return protection, premium
 
 
 def theta_option(
@@ -511,70 +466,208 @@ def theta_option(
     start: date | None = None,
     delay: int = 0,
 ) -> float:
-    """Print and return the payer value in USD with its one-day diffusion theta (section 3).
-
-    Args:
-        asof: Valuation date.
-        expiry: Option expiry.
-        maturity: Unadjusted maturity of the underlying CDS.
-        rate: Flat continuously compounded discount rate (decimal).
-        strike: Strike spread and coupon (decimal).
-        sigma: Lognormal spread volatility (decimal).
-        start: Optional floor on accrual starts.
-        delay: Calendar days from expiry to exercise settlement.
-
-    Returns:
-        The payer value in USD on USD 10,000,000, including front-end protection.
-    """
-    grid = build_grid(expiry, maturity, rate, start)
-    rebate = exp(-rate * delay / 365) * ((expiry - grid.first_accrual_start).days + 1) / 360
-
-    def state(spread: np.ndarray) -> np.ndarray:
-        """Forward value of the delivered CDS when its par spread is ``spread``."""
-        intensity = spread * HAZARD_SEED_FACTOR
-        premium = intensity
-        for _ in range(HAZARD_ITERATIONS):
-            protection, premium = theta_legs(grid, rebate, intensity)
-            intensity = intensity * (spread * premium / protection)
-        return (spread - strike) * premium
-
-    protection, premium = theta_legs(grid, rebate, 0.02)
-    target = protection - strike * premium
+    """Print and return the payer value in USD with its one-day diffusion theta."""
     days = (expiry - asof).days
-    survival = exp(-0.02 * days / 365)
-
-    def mark(clock_days: int) -> float:
-        """Payer value with ``clock_days`` of volatility time and the full ``days`` of discounting."""
-        width = sigma * sqrt(clock_days / 365)
-        nodes, weights = np.polynomial.legendre.leggauss(SPREAD_NODES)
-
-        def expected(location: float, left: float) -> float:
-            """Integral of the forward value over standard normal ``z`` from ``left`` to 12."""
-            z = (TAIL - left) / 2 * nodes + (left + TAIL) / 2
-            return (
-                (TAIL - left)
-                / 2
-                * np.sum(weights * state(np.exp(location + width * z)) * np.exp(-z * z / 2) / sqrt(2 * np.pi))
-            )
-
-        location = calibrated_location(expected, float((protection / premium)[0]), width, target[0])
-        payoff = expected(location, (log(strike) - location) / width) if width else max(target[0], 0)
-        return NOTIONAL * exp(-rate * days / 365) * (survival * payoff + LOSS_GIVEN_DEFAULT * (1 - survival))
-
-    value = mark(days) if days else NOTIONAL * target[0]
-    theta = mark(days - 1) - value if days else 0
+    at_settlement = days > 0
+    curr = price_single_name_option(
+        asof,
+        expiry,
+        maturity,
+        rate,
+        strike,
+        sigma,
+        coupon=strike,
+        hazard=0.02,
+        delay=delay,
+        start=start,
+        diffusion_days=days,
+        at_settlement=at_settlement,
+    )
+    value = curr["call"]
+    if days > 0:
+        prev = price_single_name_option(
+            asof,
+            expiry,
+            maturity,
+            rate,
+            strike,
+            sigma,
+            coupon=strike,
+            hazard=0.02,
+            delay=delay,
+            start=start,
+            diffusion_days=days - 1,
+            at_settlement=True,
+        )
+        theta = prev["call"] - value
+    else:
+        theta = 0.0
     print(
         f"theta: valuation {asof}, expiry {expiry}, strike {strike}: "
         f"payer PV (USD) = {float(value)!r}, "
         f"one-day diffusion theta (USD) = {float(theta)!r}, "
-        f"par spread (decimal) = {(protection / premium).tolist()}, "
-        f"annuity (years) = {premium.tolist()}"
+        f"par spread (decimal) = {[curr['spread']]}, "
+        f"annuity (years) = {[curr['annuity']]}"
     )
     return value
 
 
+def print_unit_diagnostics() -> dict[str, float]:
+    """Print and return the 19 closed-form/unit-level literals asserted in spread_quadrature/tests.rs."""
+    asof, expiry, maturity = STANDARD_DATES
+    grid = build_grid(expiry, maturity, 0.03)
+    rebate = ((expiry - grid.first_accrual_start).days + 1) / 360
+    zero_hazard_put = exp(-0.03) * 0.01 * float(grid.scheduled.sum() - rebate)
+    at_settlement = LOSS_GIVEN_DEFAULT * exp(-0.03)
+    at_default = LOSS_GIVEN_DEFAULT * 100.0 / 100.03
+
+    def fep_imm_fwd(t: float, r: float, h: float) -> float:
+        return LOSS_GIVEN_DEFAULT * h / (h + r) * (-math.expm1(-(h + r) * t)) * exp(r * t)
+
+    def fep_dated_fwd(t: float, h: float) -> float:
+        return LOSS_GIVEN_DEFAULT * (-math.expm1(-h * t))
+
+    t_later = (expiry - date(2025, 7, 1)).days / 365
+    df_1y = exp(-0.03)
+    df_set = exp(-0.03 * 370 / 365)
+    cdx_strike = 0.03 / 0.99
+    cdx_loss = 0.004 / 0.99
+    r0 = spread_option(asof, expiry, maturity, 0.03, 0.0125, 0.3, coupon=0.01, delay=0, start=date(2025, 12, 23))
+    r5 = spread_option(asof, expiry, maturity, 0.03, 0.0125, 0.3, coupon=0.01, delay=5, start=date(2025, 12, 23))
+    diags = {
+        "zero_hazard_put": zero_hazard_put,
+        "at_settlement": at_settlement,
+        "at_default": at_default,
+        "fep_base": fep_imm_fwd(1.0, 0.03, 0.02),
+        "fep_bumped": fep_imm_fwd(1.0, 0.03, 0.0201),
+        "fep_dated": fep_dated_fwd(1.0, 0.02),
+        "t_later": t_later,
+        "fep_later": fep_imm_fwd(t_later, 0.03, 0.02),
+        "fep_dated_later": fep_dated_fwd(t_later, 0.02),
+        "surv_1y": exp(-0.02),
+        "surv_later": exp(-0.02 * t_later),
+        "df_1y": df_1y,
+        "df_set": df_set,
+        "cdx_strike": cdx_strike,
+        "cdx_loss": cdx_loss,
+        "cdx_strike_set": cdx_strike * df_1y / df_set,
+        "cdx_loss_set": cdx_loss * df_1y / df_set,
+        "clean_fwd_0": r0["forward"] * df_1y * exp(-0.02),
+        "clean_fwd_5": r5["forward"] * df_set * exp(-0.02),
+    }
+    print("unit_diagnostics: " + ", ".join(f"{k}={v!r}" for k, v in diags.items()))
+    return diags
+
+
+def verify_convergence_and_pins(diags: dict[str, float]) -> None:
+    """Assert unit diagnostics, quadrature refinement stability, and key test pins."""
+    expected_diags = {
+        "zero_hazard_put": 0.036_969_184_431_675_406,
+        "at_settlement": 0.582_267_320_129_104_9,
+        "at_default": 0.599_820_053_983_804_9,
+        "fep_base": 0.012_061_406_555_222_772,
+        "fep_bumped": 0.012_121_112_572_773_304,
+        "fep_dated": 0.011_880_796_015_946_849,
+        "t_later": 184 / 365,
+        "fep_later": 0.006_064_742_429_356_867,
+        "fep_dated_later": 0.006_018_922_119_435_932,
+        "surv_1y": 0.980_198_673_306_755_3,
+        "surv_later": 0.989_968_463_134_273_4,
+        "df_1y": 0.970_445_533_548_508_2,
+        "df_set": 0.970_046_802_252_243,
+        "cdx_strike": 0.030_303_030_303_030_304,
+        "cdx_loss": 0.004_040_404_040_404_04,
+        "cdx_strike_set": 0.030_315_486_162_402_69,
+        "cdx_loss_set": 0.004_042_064_821_653_692,
+        "clean_fwd_0": 0.006_540_022_690_313_298,
+        "clean_fwd_5": 0.006_539_914_124_788_965,
+    }
+    for k, exp_v in expected_diags.items():
+        assert abs(diags[k] - exp_v) < 1e-13, f"diag {k}: {diags[k]} vs {exp_v}"
+
+    # Verify single-name quadrature convergence (58 -> 128 nodes, tail 12 -> 14)
+    for label, kwargs in [
+        (
+            "std_100bp",
+            dict(
+                asof=STANDARD_DATES[0],
+                expiry=STANDARD_DATES[1],
+                maturity=STANDARD_DATES[2],
+                rate=0.03,
+                strike=0.01,
+                sigma=0.3,
+            ),
+        ),
+        (
+            "neg_rate",
+            dict(
+                asof=STANDARD_DATES[0],
+                expiry=STANDARD_DATES[1],
+                maturity=STANDARD_DATES[2],
+                rate=-0.02,
+                strike=0.01,
+                sigma=0.3,
+            ),
+        ),
+        (
+            "distressed",
+            dict(
+                asof=STANDARD_DATES[0],
+                expiry=STANDARD_DATES[1],
+                maturity=STANDARD_DATES[2],
+                rate=0.0,
+                strike=0.01,
+                sigma=0.3,
+                hazard=0.25,
+            ),
+        ),
+        (
+            "theta_1y",
+            dict(
+                asof=date(2025, 1, 1),
+                expiry=date(2026, 1, 1),
+                maturity=date(2030, 1, 1),
+                rate=0.03,
+                strike=0.0118,
+                sigma=0.3,
+                start=date(2024, 12, 21),
+            ),
+        ),
+        (
+            "theta_1d",
+            dict(
+                asof=date(2025, 1, 1),
+                expiry=date(2025, 1, 2),
+                maturity=date(2030, 1, 1),
+                rate=0.03,
+                strike=0.0118,
+                sigma=0.3,
+                start=date(2024, 12, 21),
+            ),
+        ),
+    ]:
+        base = price_single_name_option(**kwargs, n_nodes=SPREAD_NODES, tail=TAIL)
+        fine = price_single_name_option(**kwargs, n_nodes=128, tail=14)
+        diff_call = abs(fine["call"] - base["call"])
+        diff_put = abs(fine["put"] - base["put"])
+        assert diff_call < 1e-7 and diff_put < 1e-7, f"single-name convergence {label}: {diff_call:.3e}, {diff_put:.3e}"
+
+    # Verify index quadrature convergence (96 -> 192 nodes, tail 12 -> 14)
+    expiry, maturity = STANDARD_DATES[1], STANDARD_DATES[2]
+    for idx_kw in [
+        dict(expiry=expiry, maturity=maturity, rate=0.03, clean=103, sigma=0.4, hazard=0.02),
+        dict(expiry=expiry, maturity=maturity, rate=0.03, clean=107.9874, sigma=0.35, scale=0.99, k_factor=0.99),
+        dict(expiry=expiry, maturity=maturity, rate=0.03, clean=105, sigma=0.0001, scale=0.99, loss=0.004),
+    ]:
+        base_i = compute_index_option(**idx_kw, n_nodes=INDEX_NODES, tail=TAIL)
+        fine_i = compute_index_option(**idx_kw, n_nodes=192, tail=14)
+        assert abs(float(fine_i["call"]) - float(base_i["call"])) < 1e-11
+        assert abs(float(fine_i["put"]) - float(base_i["put"])) < 1e-11
+
+
 def main() -> None:
-    """Print the three sections in the order of the original worksheets."""
+    """Print unified diagnostics, single-name, index, and theta outputs and run convergence guards."""
+    diags = print_unit_diagnostics()
     for rate in (-0.02, 0.0, 0.05):
         print_leg_report(STANDARD_DATES[1], STANDARD_DATES[2], rate)
     print(
@@ -604,15 +697,18 @@ def main() -> None:
 
     for days, strike in [(365, 0.01), (365, 0.0118), (1, 0.0118), (0, 0.01)]:
         asof = date(2025, 1, 1)
-        expiry = asof + timedelta(days=days)
+        expiry_d = asof + timedelta(days=days)
         value = theta_option(
-            asof, expiry, date(2030, 1, 1), 0.03, strike, 0.3, start=date(2024, 12, 21), delay=5 if days == 0 else 0
+            asof, expiry_d, date(2030, 1, 1), 0.03, strike, 0.3, start=date(2024, 12, 21), delay=5 if days == 0 else 0
         )
         if strike == 0.01 and days:
             for roll in (1, 7):
-                rolled = theta_option(asof + timedelta(days=roll), expiry, date(2030, 1, 1), 0.03, strike, 0.3)
+                rolled = theta_option(asof + timedelta(days=roll), expiry_d, date(2030, 1, 1), 0.03, strike, 0.3)
                 print(f"theta: calendar roll of {roll} days, change in payer PV (USD) = {float(rolled - value)!r}")
     theta_option(date(2023, 12, 28), date(2025, 6, 20), date(2030, 6, 20), 0.04, 0.01, 0.4)
+
+    verify_convergence_and_pins(diags)
+    print("[PASS] cds_option_reference: unified routines, 19 unit diagnostics, and convergence guards passed.")
 
 
 if __name__ == "__main__":

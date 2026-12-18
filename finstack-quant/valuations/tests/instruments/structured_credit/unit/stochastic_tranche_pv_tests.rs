@@ -271,7 +271,8 @@ fn registry_scenario_shock_reaches_stochastic_details_and_measures_once() {
     let result = stochastic_two_estimators(&shocked, &market);
     let details = stochastic_details(&result);
 
-    // QuantLib 1.43 NYSE payment dates. Offline discounting of 24
+    // QuantLib 1.43 NYSE payment dates (verified by
+    // scripts/golden/reference/cmo_rmbs_reference.py). Offline discounting of 24
     // monthly USD 5k pool coupons and USD 1M redemption against 0.90
     // at 5 years, ACT/365F. The senior earns 5% ACT/360 on USD 800k.
     // Prices are per 100. Deterministic collateral has zero sampling error.
@@ -308,6 +309,72 @@ fn registry_scenario_shock_reaches_stochastic_details_and_measures_once() {
         assert!((tranche.npv.amount() - shocked).abs() < 1e-8);
         let key = MetricId::custom(format!("tranche_npv::{id}"));
         assert_eq!(result.measures[&key], tranche.npv.amount());
+    }
+}
+
+#[test]
+fn registry_scenario_shock_scales_nonzero_pv_std_error_once() {
+    let market = fixed_market();
+    let mut baseline = structured_credit(false);
+    baseline.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.25);
+    baseline.credit_model.stochastic_default_spec = Some(StochasticDefaultSpec::factor_correlated(
+        baseline.credit_model.default_spec.clone(),
+        1.0,
+        1.0,
+    ));
+    baseline.credit_model.correlation_structure =
+        Some(CorrelationStructure::flat(0.64, 0.0).expect("valid correlation"));
+    baseline.instrument_pricing_overrides.model_config.mc_paths = Some(32);
+
+    let mut shocked = baseline.clone();
+    shocked.scenario_pricing_overrides =
+        ScenarioPricingOverrides::default().with_scenario_price_shock_decimal(-0.10);
+
+    let base_result = stochastic_two_estimators(&baseline, &market);
+    let base = stochastic_details(&base_result);
+    let result = stochastic_two_estimators(&shocked, &market);
+    let details = stochastic_details(&result);
+
+    assert!(
+        base.pv_std_error > 1.0,
+        "stochastic default volatility must produce non-zero pv_std_error, got {}",
+        base.pv_std_error
+    );
+    assert!(
+        (details.pv_std_error - 0.90 * base.pv_std_error).abs() <= 1e-9 * base.pv_std_error,
+        "scenario shock must scale pv_std_error by 0.90 once: base={}, shocked={}",
+        base.pv_std_error,
+        details.pv_std_error
+    );
+    assert_eq!(
+        result.measures[&MetricId::custom("pv_std_error")],
+        details.pv_std_error
+    );
+    assert!(
+        (details.npv.amount() - 0.90 * base.npv.amount()).abs() <= 1e-8,
+        "deal NPV must scale by 0.90 once: base={}, shocked={}",
+        base.npv.amount(),
+        details.npv.amount()
+    );
+    for id in ["SR", "EQ"] {
+        let before = base
+            .tranche_results
+            .iter()
+            .find(|row| row.tranche_id == id)
+            .expect("base tranche");
+        let after = details
+            .tranche_results
+            .iter()
+            .find(|row| row.tranche_id == id)
+            .expect("shocked tranche");
+        assert!(
+            (after.npv.amount() - 0.90 * before.npv.amount()).abs() <= 1e-8,
+            "tranche {id} NPV must scale by 0.90 once: base={}, shocked={}",
+            before.npv.amount(),
+            after.npv.amount()
+        );
+        let key = MetricId::custom(format!("tranche_npv::{id}"));
+        assert_eq!(result.measures[&key], after.npv.amount());
     }
 }
 

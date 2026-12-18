@@ -169,7 +169,14 @@ fn valuation(
         .unwrap()
 }
 
-fn check_frn_prices(bond: &Bond, market: &MarketContext, flat_rate_pv: f64, volatile_rate_pv: f64) {
+fn check_frn_prices(
+    bond: &Bond,
+    market: &MarketContext,
+    flat_rate_pv: f64,
+    volatile_rate_pv: f64,
+    max_rate_only_se: f64,
+    max_credit_se: f64,
+) {
     let deterministic = valuation(bond, market, Some(0.0), None, None);
     assert!(
         (deterministic.value.amount() - flat_rate_pv).abs() <= 1e-6,
@@ -178,19 +185,25 @@ fn check_frn_prices(bond: &Bond, market: &MarketContext, flat_rate_pv: f64, vola
     );
 
     // Independent credit leaves the same marginal discount and survival
-    // curves. Check every sampled route against its own reference.
-    for (sigma, hazard_vol, expected) in [
-        (0.012, None, volatile_rate_pv),
-        (0.0, Some(0.02), flat_rate_pv),
-        (0.012, Some(0.02), volatile_rate_pv),
+    // curves. Check every sampled route against its own reference and bound
+    // reported MC standard error against the offline 20,000-path budget
+    // from `scripts/golden/reference/frn_resets_reference.py`.
+    for (sigma, hazard_vol, expected, max_se) in [
+        (0.012, None, volatile_rate_pv, max_rate_only_se),
+        (0.0, Some(0.02), flat_rate_pv, max_credit_se),
+        (0.012, Some(0.02), volatile_rate_pv, max_credit_se),
     ] {
         let result = valuation(bond, market, Some(sigma), hazard_vol, None);
         let Some(ValuationDetails::MonteCarlo(details)) = &result.details else {
             panic!("stochastic floater must report Monte Carlo diagnostics");
         };
         let standard_error = details.standard_error.expect("sampling error");
-        assert!(standard_error.is_finite() && standard_error >= 0.0);
-        let tolerance = (4.0 * standard_error).max(0.05);
+        assert!(
+            standard_error.is_finite() && standard_error >= 0.0 && standard_error <= max_se,
+            "MC standard_error out of offline budget for sigma={sigma}, hazard_vol={hazard_vol:?}: \
+             SE={standard_error} > max_se={max_se}"
+        );
+        let tolerance = (4.0 * standard_error).min(4.0 * max_se).max(0.05);
         assert!(
             (result.value.amount() - expected).abs() <= tolerance,
             "sigma={sigma}, hazard_vol={hazard_vol:?}, PV={:?}, expected={expected}, SE={standard_error}",
@@ -202,6 +215,7 @@ fn check_frn_prices(bond: &Bond, market: &MarketContext, flat_rate_pv: f64, vola
 #[test]
 fn frn_pv_reflects_term_sofr_payment_timing() {
     // QuantLib 1.43 SOFR and Federal Reserve dates, ACT/360 coupons.
+    // Verified by `scripts/golden/reference/frn_resets_reference.py`.
     // The 20 payments precede their T+2 index maturities by 1 to 6 days.
     // Independent flat-rate USD PV components: coupons 252999.55412734,
     // principal 704417.85022669 and continuous recovery 50671.22567542.
@@ -213,6 +227,8 @@ fn frn_pv_reflects_term_sofr_payment_timing() {
         &market(),
         1_008_088.630_029_46,
         1_008_099.847_789_81,
+        10.0,
+        350.0,
     );
 }
 
@@ -235,10 +251,11 @@ fn frn_pv_invariant_to_rate_vol_without_correlation() {
         )
         .expect("published term fixing"),
     );
-    // Same independent calculation with no payment adjustment: USD
-    // 29306.95354883 coupons, 965883.23311618 principal, 5848.58860866 recovery.
+    // Same independent calculation with no payment adjustment (verified by
+    // `scripts/golden/reference/frn_resets_reference.py`): USD 29306.95354883
+    // coupons, 965883.23311618 principal, 5848.58860866 recovery.
     let reference = 1_001_038.775_273_66;
-    check_frn_prices(&bond, &market, reference, reference);
+    check_frn_prices(&bond, &market, reference, reference, 1.0, 10.0);
 }
 
 /// An all-in cap makes the holder short a caplet strip: rate volatility

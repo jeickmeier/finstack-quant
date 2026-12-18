@@ -67,7 +67,7 @@ from datetime import date, timedelta
 from itertools import pairwise
 from math import exp, expm1
 
-import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
+import QuantLib as ql  # type: ignore[import-not-found]
 
 BISECTIONS = 65
 TREASURY_CLEAN_PRICES = [105, 100, 95, 104]

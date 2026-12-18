@@ -57,13 +57,21 @@ Conventions, all written into this file:
   year on ACT/365F, USD 10,700,000 surviving principal plus 7% coupon at day 365,
   and USD 2,000,000 x (endpoint discount factors) x monthly default probability.
 - Stochastic hazard: the Laplace transform of a quarterly trapezoidal integral
-  of a CIR intensity on ACT/365F, with reversion speed 0.1, initial intensity
-  0.012, variance coefficient 0.09 x (mean intensity over 365 days), and the
-  long-run level chosen so the one-year mean matches the deterministic survival.
-  The mean reprices ``hazard`` with that transform as the survival function; the
-  second moment combines the per-date cashflow weights with the two-date
-  transform. These parameter choices are hard-coded here and were not checked
-  against the production process.
+  of a CIR intensity on ACT/365F, matching production's synthesized
+  ``revolving_credit/pricing/unified.rs`` defaults (reversion speed 0.1,
+  ``DEFAULT_CREDIT_SPREAD_IMPLIED_VOL = 0.3`` so variance coefficient is
+  ``0.09`` x mean intensity over the 360-day year). The initial intensity is
+  0.012 and the long-run level is chosen so the one-year mean matches the
+  deterministic survival. ``intensity_parameters`` converts the 1-year
+  survival rate using the ACT/360 horizon ``365/360`` while
+  ``joint_survival`` integrates quarterly trapezoids on ACT/365F (``/ 730`` and
+  ``/ 365``). The mean reprices ``hazard`` with that transform as the survival
+  function; the second moment combines the per-date cashflow weights with the
+  two-date transform.
+- ``mc_anchors``: independent deterministic DCF and OU-mean anchors for
+  ``tests/revolving_credit/mc.rs`` (``2_120_974.44`` and ``6_151_255.60`` USD)
+  plus converged 50k-pair MarketAnchored MC sensitivity (``pv_frozen`` vs
+  ``pv_high_vol`` under ``sigma_u = 0.20, implied_vol = 0.30, corr = 0.8``).
 
 Arithmetic is ``decimal`` at 48 significant digits. Produced with Python 3.14.8
 and QuantLib 1.43 (QuantLib supplies the weekend roll only).
@@ -75,8 +83,10 @@ from datetime import date
 from decimal import Decimal, getcontext
 from functools import cache
 from itertools import pairwise
+import math
 
-import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
+import numpy as np
+import QuantLib as ql  # type: ignore[import-not-found]
 
 getcontext().prec = 48
 
@@ -390,6 +400,96 @@ def main() -> None:
     print(f"stochastic (CIR hazard mean PV USD) = {mean}")
     print(f"stochastic sigma (path standard deviation USD) = {deviation}")
     print(f"stochastic standard error over ten thousand paths (USD) = {(second_moment - mean * mean).sqrt() / 100}")
+
+    # Deterministic DCF anchors and MarketAnchored sensitivity for tests/revolving_credit/mc.rs.
+    cal = ql.WeekendsOnly()
+
+    def roll_wo(d: date) -> date:
+        return cal.adjust(ql.Date(d.day, d.month, d.year), ql.ModifiedFollowing).to_date()
+
+    val_mc = date(2025, 1, 1)
+    q3 = [date(2025 + i // 4, 1 + 3 * (i % 4), 1) for i in range(13)]
+    df3 = lambda d: math.exp(-0.03 * (d - val_mc).days / 360.0)  # noqa: E731
+    surv3 = lambda d: math.exp(-0.02 * (d - val_mc).days / 365.0)  # noqa: E731
+    drawn3, undrawn3 = 2_000_000.0, 3_000_000.0
+    pv_det3 = sum(
+        (drawn3 * 0.055 + drawn3 * 0.0050 + undrawn3 * 0.0025)
+        * ((r - l).days / 360.0)
+        * df3(roll_wo(r))
+        * surv3(roll_wo(r))
+        for l, r in pairwise(q3)
+    ) + drawn3 * df3(roll_wo(q3[-1])) * surv3(roll_wo(q3[-1]))
+    m36 = [date(2025 + i // 12, 1 + i % 12, 1) for i in range(37)]
+    pv_det3 += sum(0.40 * drawn3 * 0.5 * (df3(l) + df3(r)) * (surv3(l) - surv3(r)) for l, r in pairwise(m36))
+    print(f"mc_anchor_3y_market_anchored (deterministic DCF, USD) = {pv_det3:.6f}")
+
+    q1 = [date(2025 + i // 4, 1 + 3 * (i % 4), 1) for i in range(5)]
+    df1 = lambda d: math.exp(-0.04 * (d - val_mc).days / 360.0)  # noqa: E731
+    u_fn = lambda d: 0.7 + (0.6 - 0.7) * math.exp(-0.4 * (d - val_mc).days / 365.0)  # noqa: E731
+    pv_det1 = 0.0
+    for l, r in pairwise(q1):
+        t0, t1 = (l - val_mc).days / 365.0, (r - val_mc).days / 365.0
+        u_avg = 0.7 - 0.1 * (math.exp(-0.4 * t0) - math.exp(-0.4 * t1)) / (0.4 * (t1 - t0))
+        d_avg, und_avg = 10_000_000.0 * u_avg, 10_000_000.0 * (1.0 - u_avg)
+        cf = (d_avg * 0.06 + und_avg * 0.0030 + d_avg * 0.0015 + 10_000_000.0 * 0.0010) * ((r - l).days / 360.0)
+        mid = l + (r - l) // 2
+        pv_det1 += cf * df1(roll_wo(r)) - 10_000_000.0 * (u_fn(r) - u_fn(l)) * df1(mid)
+    pv_det1 += 10_000_000.0 * u_fn(q1[-1]) * df1(roll_wo(q1[-1]))
+    print(f"mc_anchor_1y_convergence (OU-mean DCF, USD) = {pv_det1:.6f}")
+
+    # 50k antithetic pairs for MarketAnchored sensitivity (pv_frozen vs pv_high_vol)
+    p3 = [roll_wo(d) for d in q3]
+    rng = np.random.default_rng(12345)
+    n_pairs, n_steps = 50_000, 156
+    horizon = (p3[-1] - val_mc).days / 365.0
+    dt = horizon / n_steps
+    z1 = rng.standard_normal((n_pairs, n_steps))
+    z2 = rng.standard_normal((n_pairs, n_steps))
+    zu_all = np.concatenate([z1, -z1], axis=0)
+    zs_all = 0.8 * zu_all + 0.6 * np.concatenate([z2, -z2], axis=0)
+    df_grid = np.exp(-0.03 * np.linspace(0.0, horizon, n_steps + 1) * (365.0 / 360.0))
+    q_idx = [round(((d - val_mc).days / 365.0) / horizon * n_steps) for d in p3]
+    for label, sig_u, iv in (("mc_pv_frozen", 0.0, 0.20), ("mc_pv_high_vol", 0.20, 0.30)):
+        u_state = np.full(2 * n_pairs, 0.4)
+        s_state = np.full(2 * n_pairs, 0.012)
+        e_u = math.exp(-0.5 * dt)
+        sd_u = sig_u * math.sqrt((1.0 - e_u * e_u) / 1.0)
+        sig_s = iv * math.sqrt(0.012)
+        u_hist, s_hist = [u_state.copy()], [s_state.copy()]
+        for step in range(n_steps):
+            u_state = np.clip(0.4 + (u_state - 0.4) * e_u + sd_u * zu_all[:, step], 0.0, 1.0)
+            s_pos = np.maximum(s_state, 0.0)
+            s_state = np.maximum(
+                s_state + 0.5 * (0.012 - s_pos) * dt + sig_s * np.sqrt(s_pos * dt) * zs_all[:, step],
+                0.0,
+            )
+            u_hist.append(u_state.copy())
+            s_hist.append(s_state.copy())
+        u_arr = np.stack(u_hist, axis=1)
+        lam = np.stack(s_hist, axis=1) / 0.60
+        cum_h = np.zeros_like(lam)
+        cum_h[:, 1:] = np.cumsum(0.5 * (lam[:, :-1] + lam[:, 1:]) * dt, axis=1)
+        surv = np.exp(-cum_h)
+        pv_mc = np.zeros(2 * n_pairs)
+        for q in range(1, 13):
+            i0, i1 = q_idx[q - 1], q_idx[q]
+            dt360 = (q3[q] - q3[q - 1]).days / 360.0
+            d_q = 5_000_000.0 * u_arr[:, i0 : i1 + 1].mean(axis=1)
+            pv_mc += (
+                ((d_q * 0.060 + (5_000_000.0 - d_q) * 0.0025) * dt360 - 5_000_000.0 * (u_arr[:, i1] - u_arr[:, i0]))
+                * df_grid[i1]
+                * surv[:, i1]
+            )
+        pv_mc += 5_000_000.0 * u_arr[:, -1] * df_grid[-1] * surv[:, -1]
+        dp = surv[:, :-1] - surv[:, 1:]
+        pv_mc += np.sum(
+            0.40 * 5_000_000.0 * 0.5 * (u_arr[:, :-1] + u_arr[:, 1:]) * 0.5 * (df_grid[:-1] + df_grid[1:]) * dp,
+            axis=1,
+        )
+        pairs = 0.5 * (pv_mc[:n_pairs] + pv_mc[n_pairs:])
+        print(
+            f"{label} (USD, 50k antithetic pairs) = {pairs.mean():.2f} (SE={pairs.std(ddof=1) / math.sqrt(n_pairs):.2f})"
+        )
 
 
 if __name__ == "__main__":

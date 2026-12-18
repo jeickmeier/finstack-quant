@@ -1,15 +1,8 @@
-//! Business day adjustment tests
+//! Calendar availability and `BusinessDayConvention` display/serde tests.
 //!
-//! Tests for all business day conventions:
-//! - Unadjusted
-//! - Following
-//! - Preceding
-//! - ModifiedFollowing
-//! - ModifiedPreceding
-//! - Nearest
-//!
-//! Closure spans and unsupported dates use the crate-private Calendar
-//! constructor in the calendar unit suite.
+//! Business-day `adjust()` convention tests, closure-span tests, and
+//! unsupported-date checks live in `core/src/dates/calendar/types.rs`
+//! and `core/src/dates/calendar/tests/closures.rs`.
 
 use super::common::make_date;
 use finstack_quant_core::dates::{BusinessDayConvention, available_calendars};

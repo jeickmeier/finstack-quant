@@ -581,19 +581,25 @@ fn embedded_option_vega_scales_with_lots_and_converts_once() {
                 .unwrap(),
         )
     };
-    let (unit_row, unit_total) = vega(1.0);
-    let (short_row, short_total) = vega(-3.0);
-    // The call is live, so the vega is not a trivial zero.
-    assert!(unit_row.abs() > 1.0, "{unit_row}");
-    let tolerance = 1e-9 * unit_row.abs();
-    // EUR row: three short lots are minus three times one lot.
-    assert!(
-        (short_row + 3.0 * unit_row).abs() <= tolerance,
-        "{short_row} vs {unit_row}"
-    );
-    // USD total: the EUR row at the 1.25 EUR/USD quote, applied once.
-    assert!((unit_total - 1.25 * unit_row).abs() <= tolerance);
-    assert!((short_total - 1.25 * short_row).abs() <= 3.0 * tolerance);
+    // Independent 100-step Hull-White lattice (a=0.03, sigma=0.01 +/- 0.00999999
+    // per vega.rs sigma_endpoints, flat 0% EUR discounts, usny ModifiedFollowing
+    // 30/360 coupons, call at par on 2026-01-02): 1-lot EUR vega is
+    // -474.1238961150819 per +0.01 sigma; at EUR/USD = 1.25, 1-lot USD total
+    // is -592.6548701438524 and -3-lot totals negate and scale by 3.
+    for (lots, expected_eur, expected_usd) in [
+        (1.0, -474.123_896_115_081_9, -592.654_870_143_852_4),
+        (-3.0, 1_422.371_688_345_245_6, 1_777.964_610_431_557),
+    ] {
+        let (row, total) = vega(lots);
+        assert!(
+            (row - expected_eur).abs() < 0.01,
+            "{lots} lots EUR row {row} vs {expected_eur}"
+        );
+        assert!(
+            (total - expected_usd).abs() < 0.01,
+            "{lots} lots USD total {total} vs {expected_usd}"
+        );
+    }
 }
 
 /// Re-aggregation must use the historical spot, even with no PV from

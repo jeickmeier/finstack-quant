@@ -1,15 +1,14 @@
-//! Fixed-seed regression cases for the MBS OAS performance workloads.
+//! Internal cashflow-replay regression cases for MBS OAS performance workloads.
 //!
-//! The companion JSON uses the fixture clocks, calendar and Philox/Hull-White
-//! draws as inputs. Offline, the outstanding balance was calculated from
-//! successive level-payment annuity factors and survival after PSA prepayments.
-//! The principal decrease and coupon were discounted on the sampled paths,
-//! then bisection found the spread for a clean 95 quote plus calendar accrual.
-//! This checks projection, spread discounting and the production solver, not
-//! the correctness of the underlying simulator. PVs are USD and spreads decimal.
-//! The eight fixed spreads and three points bracketing the bisection root use
-//! the original reduction tolerance. The root itself must agree to within
-//! the production solver's absolute tolerance (1e-7).
+//! `mc_oas_references.json` is explicitly scoped as an internal Philox/Hull-White
+//! cashflow-replay regression fixture for the `#[ignore]`d `accuracy_seeds!`
+//! performance suite (see `fi_fixtures_reference.py` for independent verification
+//! of `first_payment_years`, bracket monotonicity, deterministic `RatePath` PVs,
+//! and the zero-volatility analytical MBS OAS benchmark).
+//!
+//! Separately, `deterministic_zero_vol_mbs_oas_matches_analytical_annuity` tests
+//! the real `calculate_mc_oas` solver with `hw1f_sigma = 0.0` against the
+//! independent closed-form analytical MBS OAS from `fi_fixtures_reference.py`.
 
 use super::*;
 use crate::mbs_passthrough::{AgencyProgram, PoolType};
@@ -434,6 +433,25 @@ fn production_factorization_preserves_negative_extra_and_early_exit() {
             );
         }
     }
+}
+
+/// Independent zero-volatility (`hw1f_sigma = 0.0`) analytical MBS OAS check
+/// (no RNG dependence), computed offline in `fi_fixtures_reference.py`.
+#[test]
+fn deterministic_zero_vol_mbs_oas_matches_analytical_annuity() {
+    let mut fx = fixture(0);
+    let model = &mut fx.pool.instrument_pricing_overrides.model_config;
+    model.mc_paths = Some(1);
+    model.hw1f_mean_reversion = Some(0.05);
+    model.hw1f_sigma = Some(0.0);
+    let config = McOasConfig::resolve(&fx.pool).expect("deterministic MC-OAS config");
+    let oas = calculate_mc_oas(&fx.pool, QUOTE_PCT, &fx.market, fx.as_of, &config)
+        .expect("zero-vol MBS OAS");
+    let expected = -0.003_564_392_320_436_527_6;
+    assert!(
+        (oas - expected).abs() <= 1e-6,
+        "zero-vol OAS={oas}, analytical={expected}"
+    );
 }
 
 macro_rules! accuracy_seeds {

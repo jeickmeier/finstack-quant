@@ -271,9 +271,20 @@ def check_swaption() -> list[Check]:
         bound = FORWARD_RELATIVE * np.maximum(np.abs(stored), FORWARD_FLOOR) + FORWARD_ABSOLUTE
         forwards.add(states[0, steps[0], :], stored, bound)
         exercised = int(np.count_nonzero(stopping))
-        print(
-            f"  two={case['two']} seed={case['seed']}: mean={mean!r} USD stderr={stderr!r} USD exercised paths={exercised}"
+        f0 = states[:, steps[0], :]
+        ex0_mean = [float(f0[:, j].mean()) for j in (0, 10, 19)]
+        ex0_std = [float(f0[:, j].std(ddof=0)) for j in (0, 10, 19)]
+        msg = (
+            f"  two={case['two']} seed={case['seed']}: mean={mean!r} USD stderr={stderr!r} USD "
+            f"exercised={exercised} ex0_mean(0,10,19)={ex0_mean} ex0_std(0,10,19)={ex0_std}"
         )
+        if case["two"]:
+            surv = stopping != steps[0]
+            f1 = states[surv, steps[1], :]
+            ex1_mean = [float(f1[:, j].mean()) for j in (4, 10, 19)]
+            ex1_std = [float(f1[:, j].std(ddof=0)) for j in (4, 10, 19)]
+            msg += f" ex1_surv={int(surv.sum())} ex1_mean(4,10,19)={ex1_mean} ex1_std(4,10,19)={ex1_std}"
+        print(msg)
     return [steps_check, pv_check, moments, forwards]
 
 

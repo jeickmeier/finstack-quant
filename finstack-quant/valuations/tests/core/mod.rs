@@ -33,6 +33,22 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 struct CountingPricer {
     inner: &'static dyn Pricer,
     calls: Arc<AtomicUsize>,
+    required_seed: Option<&'static str>,
+}
+
+impl CountingPricer {
+    fn assert_seed(&self, instrument: &dyn Instrument) {
+        if let Some(expected) = self.required_seed {
+            let actual = instrument
+                .get_instrument_pricing_overrides()
+                .and_then(|o| o.model_config.mc_seed_scenario.as_deref());
+            assert_eq!(
+                actual,
+                Some(expected),
+                "FD repricing must propagate the expected CRN seed scenario"
+            );
+        }
+    }
 }
 
 impl Pricer for CountingPricer {
@@ -55,6 +71,7 @@ impl Pricer for CountingPricer {
         as_of: Date,
         metrics: &[MetricId],
     ) -> Result<ValuationResult, PricingError> {
+        self.assert_seed(instrument);
         self.calls.fetch_add(1, Ordering::Relaxed);
         self.inner
             .price_for_metrics_dyn(instrument, market, as_of, metrics)
@@ -66,6 +83,7 @@ impl Pricer for CountingPricer {
         market: &MarketContext,
         as_of: Date,
     ) -> Result<ValuationResult, PricingError> {
+        self.assert_seed(instrument);
         self.calls.fetch_add(1, Ordering::Relaxed);
         self.inner.price_dyn(instrument, market, as_of)
     }
@@ -76,12 +94,20 @@ impl Pricer for CountingPricer {
         market: &MarketContext,
         as_of: Date,
     ) -> Result<f64, PricingError> {
+        self.assert_seed(instrument);
         self.calls.fetch_add(1, Ordering::Relaxed);
         self.inner.price_raw_dyn(instrument, market, as_of)
     }
 }
 
 fn counted_registry(key: PricerKey) -> (PricerRegistry, Arc<AtomicUsize>) {
+    counted_registry_with_seed(key, None)
+}
+
+fn counted_registry_with_seed(
+    key: PricerKey,
+    required_seed: Option<&'static str>,
+) -> (PricerRegistry, Arc<AtomicUsize>) {
     let inner = STANDARD
         .pricers()
         .get_pricer(key)
@@ -91,13 +117,18 @@ fn counted_registry(key: PricerKey) -> (PricerRegistry, Arc<AtomicUsize>) {
     registry.replace(CountingPricer {
         inner,
         calls: Arc::clone(&calls),
+        required_seed,
     });
     (registry, calls)
 }
 
-fn counted_dispatch(instrument: &dyn Instrument) -> (PricingDispatch, Arc<AtomicUsize>) {
+fn counted_crn_dispatch(
+    instrument: &dyn Instrument,
+    expected_seed: &'static str,
+) -> (PricingDispatch, Arc<AtomicUsize>) {
     let model = instrument.default_model();
-    let (registry, calls) = counted_registry(PricerKey::new(instrument.key(), model));
+    let (registry, calls) =
+        counted_registry_with_seed(PricerKey::new(instrument.key(), model), Some(expected_seed));
     (
         PricingDispatch::registered(model, Arc::new(registry)),
         calls,

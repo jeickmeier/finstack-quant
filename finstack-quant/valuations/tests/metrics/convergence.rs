@@ -182,7 +182,12 @@ fn test_bucketed_dv01_sums_to_parallel() {
         .collect();
 
     assert!(!series.is_empty(), "USD-OIS key rates should be populated");
-    let sum_bucketed = results[&MetricId::BucketedDv01];
+    let sum_bucketed: f64 = series.iter().map(|(_, v)| *v).sum();
+    let reported_bucketed = results[&MetricId::BucketedDv01];
+    assert!(
+        (sum_bucketed - reported_bucketed).abs() <= 1e-8 * sum_bucketed.abs().max(1.0),
+        "Per-bucket DV01 sum ({sum_bucketed}) should match scalar BucketedDv01 ({reported_bucketed})"
+    );
 
     // Verify basic properties
     assert!(

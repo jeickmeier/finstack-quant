@@ -20,8 +20,7 @@ use time::Month;
 struct DayCountExpected {
     /// Synthetic 30/360 day count (QuantLib `dayCount`).
     #[serde(default)]
-    #[serde(rename = "days")]
-    _days: Option<i64>,
+    days: Option<i64>,
     /// Actual elapsed days (documentation for actual-day cases).
     #[serde(default)]
     #[allow(dead_code)]
@@ -152,6 +151,18 @@ fn check_case(case: &DayCountCase) -> Result<(), String> {
             yf,
             (yf - expected_yf).abs()
         ));
+    }
+    if case.convention.starts_with("30") {
+        let expected_days = case
+            .expected
+            .days
+            .ok_or_else(|| "30/360 case missing expected.days".to_string())?;
+        if ((yf * 360.0) - expected_days as f64).abs() > case.expected.tolerance * 360.0 {
+            return Err(format!(
+                "30/360 day count mismatch: expected {expected_days}, got {}",
+                yf * 360.0
+            ));
+        }
     }
     Ok(())
 }

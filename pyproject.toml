@@ -321,6 +321,14 @@ ignore = [
 # Golden-fixture generation tooling (committed for provenance/regeneration, not library code).
 # N813: `import QuantLib as ql` is the universal QuantLib idiom.
 "finstack-quant/models/tests/golden/data/*.py" = ["T201", "ANN", "D103", "S101", "ERA001", "E402", "EXE001", "N813", "RUF046", "C408", "PLR0915", "C901"]
+# Offline golden-fixture verification scripts (math worksheets, not library code).
+"scripts/golden/reference/*.py" = [
+    "T201", "ANN", "C901", "PLR0915", "PLR0911", "S101", "PT018",
+    "D102", "D103", "D107", "B905", "B007", "N801", "N802", "N803",
+    "N806", "N813", "E741", "E702", "ERA001", "EXE001", "C408", "C416",
+    "RUF005", "RUF007", "RUF046", "RUF059", "SIM108", "ARG001", "F841",
+    "PERF401", "BLE001", "S112", "PTH", "G004", "TRY401",
+]
 # Calendar lunar-festival table generation tooling (committed for provenance/regeneration, not library code).
 "finstack-quant/core/data/*.py" = ["T201", "ANN", "D103", "S101", "EXE001"]
 ".windsurf/skills/**/scripts/**/*.py" = ["T201"]

@@ -12,8 +12,10 @@ Reproduces, under ``finstack-quant/calibration/benches/``:
 - ``calibration.rs:212-215`` deposit discount factors 0.9962640099626402,
   0.9887537945712228, 0.9775178339302297 and 0.9548567523575009 (tolerance
   2e-8).
-- ``support/ois.rs:13-14`` 0.9962640099626402 and 0.9886342906405293
-  (tolerance 3e-8).
+- ``support/ois.rs:13-15`` 0.9962640099626402, 0.9886342906405293 and
+  0.9543959190446859 (tolerance 3e-8).
+- ``calibration.rs:433`` FRA direct DV01 246.4331877652603 (vs pinned
+  246.43318776417846, tolerance USD 0.10; differs by 1.08e-9 USD).
 - ``support/fras.rs:11-12`` projection factors 0.9769149568393545 and
   0.9650766828629029 (tolerance 5e-8).
 - ``global_calibration.rs:269-272`` and ``:302-303`` the four deposit factors
@@ -24,13 +26,6 @@ Reproduces, under ``finstack-quant/calibration/benches/``:
   four come from the two formulas in ``cash_strip_value``; they were not in
   the worksheet this script was written from, but in the script that wrote
   the literals into the bench.
-
-Does not reproduce:
-
-- ``calibration.rs:433`` FRA DV01 246.43318776417846 (tolerance USD 0.10).
-  This script prints 243.32683864273758, which is 3.106 lower. No engine-free
-  calculation of 246.43318776417846 was found.
-- ``support/ois.rs:15`` the one-year swap factor 0.9543959190446859.
 
 Tool versions the numbers were produced with: Python 3.14.8, NumPy 2.5.1,
 macOS arm64.
@@ -45,11 +40,16 @@ Conventions, all hard-coded:
   value at day 4, found by repeating the construction 15 times; the count is
   a constant and no convergence test is applied. Discounting to day 90 is
   log-linear between a 31-day deposit at 5.25% and a 92-day deposit at 5.2%,
-  both from spot. The DV01 is half the PV difference between all five quotes
-  1 bp higher and 1 bp lower.
-- Deposits: simple ACT/360 from a spot date 2 or 4 days after the base date;
-  the spot factor comes from the first deposit with discount factors linear
-  between the base date and its maturity.
+  both from spot. Direct FRA DV01 (``calibration.rs:433``) applies parallel
+  ``+/-1 bp`` continuous zero shifts ``exp(-s * t)`` on ACT/365F discount
+  (``90/365``) and ACT/360 projection (``90/360`` and ``180/360``) clocks to the
+  calibrated base factors, because ``USD-SOFR-3M`` has no ``short_rate_quotes``.
+  The quote-bumped re-bootstrap DV01 is also printed for reference.
+- Deposits and OIS: simple ACT/360 from a spot date 2 or 4 days after the base
+  date; the spot factor comes from the first deposit with discount factors
+  linear between the base date and its maturity. The 1Y OIS swap in
+  ``support/ois.rs:15`` exchanges par on day 366 (2026-01-02, 364 days after
+  spot day 2) at 4.7% simple ACT/360: ``spot / (1 + 0.047 * 364 / 360)``.
 - FRA projection factors: 181 days at 4.7% simple ACT/360, then 92 days at
   4.8%.
 - Cash strip: two consecutive 90-day simple rates of 4.95% and 5.00%, each
@@ -59,6 +59,8 @@ Conventions, all hard-coded:
 The interpolation never evaluates the last curve segment, and the slope at
 the last knot is not computed.
 """
+
+import math
 
 import numpy as np
 
@@ -90,8 +92,8 @@ def pchip(days: list[int], values: list[float], day: int) -> float:
     )
 
 
-def fra_value(shift: float = 0) -> float:
-    """FRA PV in USD with every quoted rate moved by ``shift`` (decimal)."""
+def fra_calibrated_factors(shift: float = 0) -> tuple[float, float, float]:
+    """Calibrated (discount_90, proj_90, proj_180) factors with quotes moved by ``shift``."""
     spot = (1 + (0.0525 + shift) * 31 / 360) ** (-4 / 31)
     discount = spot / (1 + (0.052 + shift) * 92 / 360)
     discount = (spot / (1 + (0.0525 + shift) * 31 / 360)) ** (6 / 61) * discount ** (55 / 61)
@@ -105,8 +107,24 @@ def fra_value(shift: float = 0) -> float:
             spot_projection / growth[0] / growth[1] / growth[2],
         ]
         spot_projection = pchip(PROJECTION_KNOT_DAYS, factors, 4)
-    forward = (pchip(PROJECTION_KNOT_DAYS, factors, 90) / pchip(PROJECTION_KNOT_DAYS, factors, 180) - 1) * 4
+    return discount, pchip(PROJECTION_KNOT_DAYS, factors, 90), pchip(PROJECTION_KNOT_DAYS, factors, 180)
+
+
+def fra_value(shift: float = 0) -> float:
+    """FRA PV in USD with every quoted rate moved by ``shift`` (decimal)."""
+    discount, p90, p180 = fra_calibrated_factors(shift)
+    forward = (p90 / p180 - 1) * 4
     return FRA_NOTIONAL * discount * (forward - FRA_FIXED_RATE) * 0.25 / (1 + forward * 0.25)
+
+
+def fra_zero_shifted_value(zero_shift: float) -> float:
+    """FRA PV in USD under parallel continuous zero-rate shift (ACT/365F discount, ACT/360 proj)."""
+    discount_90, p90, p180 = fra_calibrated_factors(0)
+    d90 = discount_90 * math.exp(-zero_shift * 90 / 365)
+    f90 = p90 * math.exp(-zero_shift * 90 / 360)
+    f180 = p180 * math.exp(-zero_shift * 180 / 360)
+    forward = (f90 / f180 - 1) * 4
+    return FRA_NOTIONAL * d90 * (forward - FRA_FIXED_RATE) * 0.25 / (1 + forward * 0.25)
 
 
 def cash_strip_factor(shift: float) -> float:
@@ -120,13 +138,15 @@ def cash_strip_value(shift: float) -> float:
 
 
 def print_fra() -> None:
-    """Print the FRA PV and its DV01 to all quotes."""
+    """Print the FRA PV, direct zero-shift DV01, and quote-bumped DV01."""
     print(f"FRA PV (USD): {float(fra_value())!r}")
-    print(f"FRA DV01, central 1 bp on all quotes (USD): {float((fra_value(1e-4) - fra_value(-1e-4)) / 2)!r}")
+    direct_dv01 = (fra_zero_shifted_value(1e-4) - fra_zero_shifted_value(-1e-4)) / 2
+    print(f"FRA DV01, direct parallel 1 bp continuous zero shift (USD): {float(direct_dv01)!r}")
+    print(f"FRA DV01, quote-bumped 1 bp on all quotes (USD): {float((fra_value(1e-4) - fra_value(-1e-4)) / 2)!r}")
 
 
 def print_deposits() -> None:
-    """Print the spot factor and deposit discount factors for both spot lags."""
+    """Print the spot factor, deposit discount factors for both spot lags, and 1Y OIS factor."""
     for first_days, spot_days in DEPOSIT_CASES:
         spot = (1 + (first_days - spot_days) * 0.045 / 360) / (1 + first_days * 0.045 / 360)
         label = f"deposits, spot at day {spot_days}"
@@ -134,6 +154,9 @@ def print_deposits() -> None:
         for days, rate in [(first_days, 0.045), (90, 0.046), (90, 0.0455), (180, 0.046), (366, 0.0465), (270, 0.0462)]:
             factor = spot / (1 + (days - spot_days) * rate / 360)
             print(f"{label}: discount factor at day {days} for simple rate {rate}: {factor!r}")
+        if spot_days == 2:
+            ois_1y = spot / (1 + 0.047 * 364 / 360)
+            print(f"{label}: 1Y OIS swap discount factor at day 366 (4.7% par): {ois_1y!r}")
 
 
 def print_projection_factors() -> None:

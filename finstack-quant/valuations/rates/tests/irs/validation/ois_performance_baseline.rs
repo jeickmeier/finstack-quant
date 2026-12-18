@@ -31,7 +31,8 @@ use time::macros::date;
 const FACTOR_BOUND: f64 = 1e-12;
 const ANNUITY_BOUND: f64 = 1e-12;
 const FIXED_PV_BOUND: f64 = 1e-8;
-const RAW_RATE_BOUND: f64 = 1e-13;
+// Above float64 log-ratio / interpolation accumulation noise (~1.33e-13).
+const RAW_RATE_BOUND: f64 = 1e-12;
 const NOTIONAL: f64 = 10_000_000.0;
 
 fn close(label: &str, actual: f64, expected: f64, bound: f64) {

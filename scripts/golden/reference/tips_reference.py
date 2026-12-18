@@ -63,7 +63,7 @@ from datetime import date
 from itertools import pairwise
 
 import numpy as np
-import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
+import QuantLib as ql  # type: ignore[import-not-found]
 
 from scripts.golden.reference.credit_grid_reference import build_curve, discount
 

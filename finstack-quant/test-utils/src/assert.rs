@@ -79,11 +79,17 @@ pub fn relative_eq(actual: f64, expected: f64, tolerance: f64, label: &str) {
 ///
 /// # Panics
 ///
-/// Panics when `actual` falls outside `[min, max]`.
+/// Panics when `actual`, `min`, or `max` is non-finite, `min > max`, or
+/// `actual` falls outside `[min, max]`.
 #[track_caller]
 pub fn in_range(actual: f64, min: f64, max: f64, label: &str) {
     assert!(
-        actual.is_finite() && actual >= min && actual <= max,
+        actual.is_finite()
+            && min.is_finite()
+            && max.is_finite()
+            && min <= max
+            && actual >= min
+            && actual <= max,
         "{label}: actual={actual} outside range [{min}, {max}]"
     );
 }
@@ -123,5 +129,41 @@ mod tests {
     #[should_panic(expected = "probability")]
     fn in_range_rejects_outside_bounds() {
         in_range(1.5, 0.0, 1.0, "probability");
+    }
+
+    #[test]
+    #[should_panic(expected = "probability")]
+    fn in_range_rejects_infinite_bounds() {
+        in_range(0.5, f64::NEG_INFINITY, f64::INFINITY, "probability");
+    }
+
+    #[test]
+    #[should_panic(expected = "probability")]
+    fn in_range_rejects_non_finite_actual() {
+        in_range(f64::NAN, 0.0, 1.0, "probability");
+    }
+
+    #[test]
+    #[should_panic(expected = "probability")]
+    fn in_range_rejects_inverted_bounds() {
+        in_range(0.5, 1.0, 0.0, "probability");
+    }
+
+    #[test]
+    #[should_panic(expected = "zero_ref")]
+    fn relative_eq_rejects_zero_expected() {
+        relative_eq(0.0, 0.0, 0.01, "zero_ref");
+    }
+
+    #[test]
+    #[should_panic(expected = "nan_actual")]
+    fn approx_eq_rejects_non_finite_input() {
+        approx_eq(f64::NAN, 1.0, 0.01, "nan_actual");
+    }
+
+    #[test]
+    #[should_panic(expected = "neg_tol")]
+    fn approx_eq_rejects_negative_tolerance() {
+        approx_eq(1.0, 1.0, -0.01, "neg_tol");
     }
 }

@@ -274,5 +274,7 @@ fn base_correlation_performance_control_export() {
         "measurements": measurements,
         "solver_tolerance": solver_tolerance,
     });
-    eprintln!("FQ_CALIBRATION_DIAGNOSTIC {record}");
+    if std::env::var_os("FQ_CALIBRATION_DIAGNOSTIC").is_some() {
+        eprintln!("FQ_CALIBRATION_DIAGNOSTIC {record}");
+    }
 }

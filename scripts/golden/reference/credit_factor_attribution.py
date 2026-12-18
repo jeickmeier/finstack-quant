@@ -59,16 +59,17 @@ Conventions, all hard-coded:
 - The carry section's yield uses 30/360 times and continuous compounding and
   is found with the same bisection.
 
-The carry section's factor shares use weights 55, 27, 21 and 8 over 111, and
-the worksheet's step amounts use 11, 22.5, 15.75 and 10.75 bp. These are
-constants here, not derived from factor loadings.
+The carry section's factor shares and the worksheet's step moves are derived
+from the anchor factor state (50 bp, 30 bp, 20 bp, 8 bp adder) and issuer
+loadings (1.1, 0.9, 1.05) against the market shocks (+10 bp, +25 bp, +15 bp,
+and +60 bp total spread move).
 """
 
 from collections.abc import Callable, Sequence
 from datetime import date, timedelta
 from math import exp, expm1
 
-import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
+import QuantLib as ql  # type: ignore[import-not-found]
 
 FED_CALENDAR = ql.UnitedStates(ql.UnitedStates.FederalReserve)
 OPENING = date(2025, 1, 1)
@@ -78,7 +79,8 @@ MONTH_END = date(2025, 1, 31)
 QUOTE_TENORS = (1, 3, 5, 10)
 TWIST_TENORS = (1, 2, 3, 5, 7, 10, 30)
 TWIST_MOVES_BP = (60, 45, 30, 15, 5, -5, -10)
-BISECTION_STEPS = 56
+BISECTION_MAX_STEPS = 80
+BISECTION_TOL = 1e-14
 FINAL_COUPON_YEAR = 2034
 WORKSHEET_CASES = (
     (60, 120, 0.05),
@@ -86,8 +88,17 @@ WORKSHEET_CASES = (
     (100, 200, 0.06),
     (150, 150, 0.08),
 )
-STEP_MOVES_BP = (11, 22.5, 15.75, 10.75)
-FACTOR_WEIGHTS = (55, 27, 21, 8)
+ANCHOR_LEVELS_BP = (50.0, 30.0, 20.0)
+ANCHOR_ADDER_BP = 8.0
+ISSUER_BETAS = (1.1, 0.9, 1.05)
+FACTOR_WEIGHTS = tuple(beta * level for beta, level in zip(ISSUER_BETAS, ANCHOR_LEVELS_BP, strict=True)) + (
+    ANCHOR_ADDER_BP,
+)
+TOTAL_ANCHOR_SPREAD_BP = sum(FACTOR_WEIGHTS)
+FACTOR_SHOCKS_BP = (10.0, 25.0, 15.0)
+TOTAL_SPREAD_MOVE_BP = 60.0
+SYSTEMATIC_STEP_MOVES_BP = tuple(beta * shock for beta, shock in zip(ISSUER_BETAS, FACTOR_SHOCKS_BP, strict=True))
+STEP_MOVES_BP = (*SYSTEMATIC_STEP_MOVES_BP, TOTAL_SPREAD_MOVE_BP - sum(SYSTEMATIC_STEP_MOVES_BP))
 CDS_CONTRACT_MATURITY = date(2029, 3, 20)
 
 Hazards = list[tuple[date, float]]
@@ -99,16 +110,21 @@ def adjust(day: date, business_days: int = 0) -> date:
 
 
 def solve(function: Callable[[float], float], low: float = 0, high: float = 0.3) -> float:
-    """Root of an increasing ``function`` by 56 bisection steps on [``low``, ``high``]."""
-    if not function(low) < 0 < function(high):
-        raise ValueError((function(low), function(high)))
-    for _ in range(BISECTION_STEPS):
+    """Root of an increasing ``function`` on [``low``, ``high``] with explicit convergence check."""
+    f_low = function(low)
+    f_high = function(high)
+    if not f_low < 0 < f_high:
+        raise ValueError((f_low, f_high))
+    for _ in range(BISECTION_MAX_STEPS):
         middle = (low + high) / 2
-        if function(middle) > 0:
+        f_mid = function(middle)
+        if f_mid > 0:
             high = middle
         else:
             low = middle
-    return (low + high) / 2
+        if high - low <= BISECTION_TOL and abs(f_mid) <= 1e-12:
+            return middle
+    raise RuntimeError(f"Bisection failed to converge: interval [{low}, {high}], residual={function((low + high) / 2)}")
 
 
 def cds_legs(valuation: date, rate: float, hazards: Hazards, maturity: date) -> tuple[float, float]:
@@ -507,7 +523,10 @@ def print_twist_and_carry() -> None:
     print(f"carry: rates carry (USD): {gross - credit!r}")
     print(f"carry: credit carry (USD): {credit!r}")
     for weight in FACTOR_WEIGHTS:
-        print(f"carry: credit carry share for weight {weight} of 111 (USD): {credit * weight / 111!r}")
+        print(
+            f"carry: credit carry share for weight {weight:g} of {TOTAL_ANCHOR_SPREAD_BP:g} (USD): "
+            f"{credit * weight / TOTAL_ANCHOR_SPREAD_BP!r}"
+        )
 
 
 def print_worksheet() -> float:

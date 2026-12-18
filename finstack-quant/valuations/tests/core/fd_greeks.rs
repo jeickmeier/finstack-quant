@@ -165,7 +165,8 @@ fn combined_greeks_reuse_only_identical_seeded_prices() {
     for (vol, expected_calls, [delta, gamma, vega, vanna, volga]) in cases {
         for reverse in [false, true] {
             let mut ctx = call_context(vol);
-            let (dispatch, calls) = super::counted_dispatch(ctx.instrument.as_ref());
+            let (dispatch, calls) =
+                super::counted_crn_dispatch(ctx.instrument.as_ref(), "greeks_crn");
             ctx.set_pricer_dispatch(dispatch);
             let mut checks: [(&dyn MetricCalculator, f64); 5] = [
                 (&GenericFdDelta, delta),
@@ -274,6 +275,119 @@ fn expired_second_order_greeks_do_not_read_live_inputs() {
         assert_eq!(GenericFdVanna.calculate(&mut ctx).expect("vanna"), 0.0);
         assert_eq!(GenericFdVolga.calculate(&mut ctx).expect("volga"), 0.0);
     }
+}
+
+#[test]
+fn expired_first_and_second_order_greeks_are_zero_against_live_market() {
+    let as_of = date!(2026 - 01 - 02);
+    let mut option = call();
+    option.exercise = Some(
+        finstack_quant_valuations::instruments::equity::equity_option::EquityOptionExercise {
+            date: date!(2026 - 01 - 01),
+            spot: 95.0,
+            settlement_date: date!(2026 - 01 - 01),
+            exercised: false,
+        },
+    );
+    let quotes = market(0.25);
+    let base = option.value(&quotes, as_of).expect("expired PV");
+    assert_eq!(base.amount(), 0.0);
+    let mut ctx = MetricContext::new(
+        Arc::new(option),
+        Arc::new(quotes),
+        as_of,
+        base,
+        MetricContext::default_config(),
+    );
+    assert_eq!(GenericFdDelta.calculate(&mut ctx).expect("delta"), 0.0);
+    assert_eq!(GenericFdGamma.calculate(&mut ctx).expect("gamma"), 0.0);
+    assert_eq!(GenericFdVanna.calculate(&mut ctx).expect("vanna"), 0.0);
+    assert_eq!(GenericFdVolga.calculate(&mut ctx).expect("volga"), 0.0);
+}
+
+#[test]
+fn vanna_bumps_only_primary_spot_vol_surface_on_quanto_option() {
+    use finstack_quant_core::types::{Attributes, CurveId, InstrumentId, PriceId};
+    use finstack_quant_valuations::instruments::fx::quanto_option::QuantoOption;
+
+    let as_of = date!(2025 - 01 - 01);
+    let option = QuantoOption::builder()
+        .id(InstrumentId::new("QUANTO-VANNA-PRIMARY-SURFACE"))
+        .underlying_ticker("NKY".to_string())
+        .strike(35_000.0)
+        .option_type(OptionType::Call)
+        .expiry(date!(2026 - 01 - 01))
+        .notional(Money::from((1_000_000_i64, Currency::USD)))
+        .quantity_opt(Some(4_000.0))
+        .payoff_fx_rate_opt(Some(1.0 / 140.0))
+        .base_currency(Currency::JPY)
+        .quote_currency(Currency::USD)
+        .correlation(-0.5)
+        .day_count(DayCount::Act365F)
+        .domestic_discount_curve_id(CurveId::new("USD-OIS"))
+        .foreign_discount_curve_id(CurveId::new("JPY-OIS"))
+        .spot_id("NKY-SPOT".into())
+        .vol_surface_id(CurveId::new("NKY-VOL"))
+        .div_yield_id_opt(Some(PriceId::new("NKY-DIV")))
+        .fx_spot_id_opt(Some(PriceId::new("JPYUSD-SPOT")))
+        .fx_vol_surface_id_opt(Some(CurveId::new("JPYUSD-VOL")))
+        .attributes(Attributes::new())
+        .build()
+        .expect("quanto option");
+
+    let eq_vol = VolSurface::builder("NKY-VOL")
+        .expiry_clock(act365f_clock(as_of))
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .expiries(&[1.0, 2.0])
+        .secondary_values(&[34_000.0, 36_000.0])
+        .row(&[0.20, 0.20])
+        .row(&[0.20, 0.20])
+        .build()
+        .expect("equity vol surface");
+    let fx_vol = VolSurface::builder("JPYUSD-VOL")
+        .expiry_clock(act365f_clock(as_of))
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .expiries(&[1.0, 2.0])
+        .secondary_values(&[0.006, 0.008])
+        .row(&[0.10, 0.10])
+        .row(&[0.10, 0.10])
+        .build()
+        .expect("fx vol surface");
+
+    let quotes = MarketContext::new()
+        .insert(DiscountCurve::flat("USD-OIS", as_of, 0.03, DayCount::Act365F).expect("usd"))
+        .expect("usd")
+        .insert(DiscountCurve::flat("JPY-OIS", as_of, 0.005, DayCount::Act365F).expect("jpy"))
+        .expect("jpy")
+        .insert_surface(eq_vol)
+        .insert_surface(fx_vol)
+        .insert_price(
+            "NKY-SPOT",
+            MarketScalar::price(Money::from((35_000_i64, Currency::JPY))),
+        )
+        .insert_price(
+            "JPYUSD-SPOT",
+            MarketScalar::unitless(0.0068).expect("valid fx spot"),
+        )
+        .insert_price(
+            "NKY-DIV",
+            MarketScalar::unitless(0.015).expect("valid div yield"),
+        );
+
+    let mut ctx = context(option, quotes);
+    // Independent analytical closed-form quanto Black-Scholes corner values
+    // (Python math.erfc, 1% spot bump and 1 vol-point equity vol bump; FX vol
+    // surface held fixed because it is paired with secondary JPYUSD-SPOT).
+    assert!((ctx.base_value.amount() - 77_301.493_592_779_08).abs() < 1e-8);
+    let vanna = GenericFdVanna.calculate(&mut ctx).expect("quanto vanna");
+    assert!(
+        (vanna - 0.090_157_304_466_826_78).abs() < 1e-9,
+        "quanto vanna {vanna} should bump only primary equity vol surface"
+    );
 }
 
 #[test]
