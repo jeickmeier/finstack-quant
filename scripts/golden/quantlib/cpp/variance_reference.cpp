@@ -8,13 +8,15 @@
 //
 // Usage:
 //   variance_reference <valuation yyyy-mm-dd> <maturity yyyy-mm-dd> <spot>
-//                      <rate> <dividend yield>  < strikes_and_vols
+//                      <rate> <dividend yield> [dk]  < strikes_and_vols
 //
 // Standard input holds one "strike vol" pair per line, strictly increasing in
-// strike. Rates are flat and continuous on Act/365F. The volatility surface
-// holds each vol at every expiry, and the strip prices puts at the strikes
-// up to K0, the highest strike at or below the forward, and calls from K0 up,
-// so the engine reads vols only at the listed strikes.
+// strike. Rates are flat and continuous on Act/365F. The optional dk argument
+// sets the wing-extension step passed to ReplicatingVarianceSwapEngine (5.0
+// by default). The volatility surface holds each vol at every expiry, and the
+// strip prices puts at the strikes up to K0, the highest strike at or below the
+// forward, and calls from K0 up, so the engine reads vols only at the listed
+// strikes.
 
 #include <ql/instruments/varianceswap.hpp>
 #include <ql/pricingengines/forward/replicatingvarianceswapengine.hpp>
@@ -47,8 +49,8 @@ Date parse_date(const std::string& iso) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 6) {
-        std::cerr << "usage: variance_reference <valuation> <maturity> <spot> <rate> <dividend yield>\n";
+    if (argc != 6 && argc != 7) {
+        std::cerr << "usage: variance_reference <valuation> <maturity> <spot> <rate> <dividend yield> [dk]\n";
         return 2;
     }
     const Date valuation = parse_date(argv[1]);
@@ -56,6 +58,7 @@ int main(int argc, char** argv) {
     const Real spot = std::stod(argv[3]);
     const Real rate = std::stod(argv[4]);
     const Real dividend = std::stod(argv[5]);
+    const Real dk = (argc == 7) ? std::stod(argv[6]) : 5.0;
 
     std::vector<Real> strikes;
     std::vector<Volatility> vols;
@@ -99,7 +102,7 @@ int main(int argc, char** argv) {
             calls.push_back(k);
     }
     VarianceSwap swap(Position::Long, 0.04, 1.0, valuation, maturity);
-    swap.setPricingEngine(ext::make_shared<ReplicatingVarianceSwapEngine>(process, 5.0, calls, puts));
+    swap.setPricingEngine(ext::make_shared<ReplicatingVarianceSwapEngine>(process, dk, calls, puts));
 
     std::printf("{\"quantlib_version\": \"%s\", \"fair_variance\": %.17g, \"forward\": %.17g}\n", QL_VERSION,
                 swap.variance(), forward);

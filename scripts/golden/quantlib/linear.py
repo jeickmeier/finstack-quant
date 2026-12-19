@@ -661,10 +661,136 @@ def build_equity_total_return_swap() -> dict[str, Any]:
     )
 
 
+def build_fi_index_total_return_swap() -> dict[str, Any]:
+    """Build a spot-starting fixed-income index total return swap fixture.
+
+    The total-return leg accrues the continuous index yield ``exp(y * dt) - 1``
+    over each quarterly Act/365F period, discounted on ``USD-OIS``. The
+    financing leg mirrors ``build_equity_total_return_swap`` as a QuantLib
+    ``IborLeg`` on term SOFR 3M with the published 2026-04-28 fixing.
+    """
+    notional, index_level, index_yield = 5_000_000.0, 100.0, 0.055
+    duration, spread_duration = 6.5, 6.2
+    discount_rate, projection_rate, spread_bp = 0.04, 0.043, 75.0
+    dates = ["2026-04-30", "2026-07-30", "2026-10-30"]
+    evaluation_date = ql_date(VALUATION_DATE)
+    sofr = ql.UnitedStates(ql.UnitedStates.SOFR)
+    first_fixing = sofr.advance(ql_date(dates[0]), -2, ql.Days)
+
+    def npv_with_shift(shift: float) -> float:
+        ql.Settings.instance().evaluationDate = evaluation_date
+        disc = discount_rate + shift
+        proj = projection_rate + shift
+        projection = ql.FlatForward(evaluation_date, proj, ql.Actual365Fixed(), ql.Continuous)
+        total_return_leg = 0.0
+        for start, end in pairwise(dates):
+            dt = _year_fraction(end) - _year_fraction(start)
+            total_return_leg += notional * (math.exp(index_yield * dt) - 1.0) * _discount(disc, end)
+        ql.IndexManager.instance().clearHistories()
+        index = ql.IborIndex(
+            "USD-SOFR-3M",
+            ql.Period(3, ql.Months),
+            2,
+            ql.USDCurrency(),
+            sofr,
+            ql.ModifiedFollowing,
+            False,
+            ql.Actual360(),
+            ql.YieldTermStructureHandle(projection),
+        )
+        index.addFixing(first_fixing, FIRST_SOFR_FIXING)
+        schedule = ql.Schedule([ql_date(date) for date in dates], ql.WeekendsOnly(), ql.Following)
+        leg = ql.IborLeg([notional], schedule, index, ql.Actual360(), ql.Following, [2], [1.0], [spread_bp * 1e-4])
+        discount = ql.YieldTermStructureHandle(
+            ql.FlatForward(evaluation_date, disc, ql.Actual365Fixed(), ql.Continuous)
+        )
+        financing_leg = ql.CashFlows.npv(leg, discount, False, evaluation_date, evaluation_date)
+        ql.IndexManager.instance().clearHistories()
+        return total_return_leg - financing_leg
+
+    expected_npv = npv_with_shift(0.0)
+    expected_dv01 = central_difference(npv_with_shift, 0.0)
+    return _fixture(
+        name="us_corp_trs_6m_quantlib",
+        domain="fixed_income.trs_fixed_income_index",
+        description="Spot-starting six-month quarterly fixed-income index total return swap (carry model).",
+        product="trs_fixed_income_index",
+        source_detail=(
+            f"QuantLib {ql.__version__} flat Act/365F continuous discount ({discount_rate}) and projection "
+            f"({projection_rate}) curves. Total-return leg accrues exp({index_yield} * dt) - 1 per quarterly "
+            f"Act/365F period; financing leg is a QuantLib IborLeg on term SOFR 3M (two fixing days, "
+            f"UnitedStates SOFR calendar, indexed coupons) plus {spread_bp} bp on Actual/360 with published "
+            f"{first_fixing.ISO()} fixing {FIRST_SOFR_FIXING}. DV01 shifts discount and projection curves "
+            "simultaneously by ±1 bp, holding the historical fixing constant."
+        ),
+        market=market_snapshot(
+            [flat_discount_curve("USD-OIS", discount_rate), flat_forward_curve("USD-SOFR-3M", projection_rate)],
+            prices={
+                "US-CORP-INDEX": {"price": {"amount": str(index_level), "currency": "USD"}},
+                "US-CORP-YIELD": {"unitless": index_yield},
+                "US-CORP-DURATION": {"unitless": duration},
+                "US-CORP-SPREAD-DURATION": {"unitless": spread_duration},
+            },
+            series=[
+                {
+                    "id": "FIXING:USD-SOFR-3M",
+                    "currency": None,
+                    "observations": [[first_fixing.ISO(), FIRST_SOFR_FIXING]],
+                    "interpolation": "step",
+                    "extrapolation": "error",
+                }
+            ],
+        ),
+        instrument_type="trs_fixed_income_index",
+        spec={
+            "id": "US-CORP-TRS-6M-QUANTLIB",
+            "notional": {"amount": str(int(notional)), "currency": "USD"},
+            "underlying": {
+                "index_id": "US-CORP-INDEX",
+                "currency": "USD",
+                "yield_id": "US-CORP-YIELD",
+                "duration_id": "US-CORP-DURATION",
+                "spread_duration_id": "US-CORP-SPREAD-DURATION",
+            },
+            "financing_leg": {
+                "discount_curve_id": "USD-OIS",
+                "forward_curve_id": "USD-SOFR-3M",
+                "spread_bp": str(int(spread_bp)),
+                "day_count": "act_360",
+                "compounding": "simple",
+            },
+            "schedule": {
+                "start": dates[0],
+                "end": dates[-1],
+                "params": {
+                    "frequency": {"count": 3, "unit": "months"},
+                    "day_count": "act_365f",
+                    "business_day_convention": "following",
+                    "calendar_id": "weekends_only",
+                    "stub": "none",
+                    "end_of_month": False,
+                    "payment_lag_days": 0,
+                },
+            },
+            "side": "receive",
+            "initial_level": index_level,
+        },
+        expected={"npv": expected_npv, "dv01": expected_dv01},
+        reason=(
+            "Both sides evaluate the same carry formula, the same published first fixing, and the same term "
+            "SOFR forward on the same flat curves; only floating-point evaluation order differs."
+        ),
+    )
+
+
 LINEAR_BUILDERS: dict[str, tuple[str, Callable[[], dict[str, Any]]]] = {
     "equity_total_return_swap": (
         "equity_total_return_swap/spx_total_return_swap_6m_quantlib.json",
         build_equity_total_return_swap,
+    ),
+    "trs_fixed_income_index": (
+        "trs_fixed_income_index/us_corp_trs_6m_quantlib.json",
+        build_fi_index_total_return_swap,
     ),
     "commodity_forward": ("commodity_forward/wti_forward_6m_quantlib.json", build_commodity_forward),
     "commodity_future": ("commodity_future/iron_ore_average_future_quantlib.json", build_commodity_future),

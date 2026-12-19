@@ -144,6 +144,10 @@ def test_generate_attribution_all_writes_three_fixtures(tmp_path) -> None:
         "geometric_asian_option",
         "fixed_lookback_option",
         "floating_lookback_option",
+        "range_accrual",
+        "fx_variance_swap",
+        "bond_future",
+        "trs_fixed_income_index",
     ],
 )
 def test_generate_other_rates_is_complete(tmp_path, product: str) -> None:
@@ -173,6 +177,7 @@ def test_generate_other_rates_is_complete(tmp_path, product: str) -> None:
         "floating_lookback_option",
         "geometric_asian_option",
         "arithmetic_asian_option",
+        "fx_variance_swap",
     }:
         assert "dv01" in fixture["expected"]
     if product == "fixed_callable_oas_bond":

@@ -1,0 +1,175 @@
+{
+  "expected": {
+    "dv01": -125.27810974606109,
+    "npv": 10644.845711195652
+  },
+  "instrument": {
+    "instrument": {
+      "spec": {
+        "attributes": {
+          "meta": {},
+          "tags": [
+            "golden",
+            "quantlib"
+          ]
+        },
+        "financing_leg": {
+          "compounding": "simple",
+          "day_count": "act_360",
+          "discount_curve_id": "USD-OIS",
+          "forward_curve_id": "USD-SOFR-3M",
+          "spread_bp": "75"
+        },
+        "id": "US-CORP-TRS-6M-QUANTLIB",
+        "initial_level": 100.0,
+        "notional": {
+          "amount": "5000000",
+          "currency": "USD"
+        },
+        "schedule": {
+          "end": "2026-10-30",
+          "params": {
+            "business_day_convention": "following",
+            "calendar_id": "weekends_only",
+            "day_count": "act_365f",
+            "end_of_month": false,
+            "frequency": {
+              "count": 3,
+              "unit": "months"
+            },
+            "payment_lag_days": 0,
+            "stub": "none"
+          },
+          "start": "2026-04-30"
+        },
+        "side": "receive",
+        "underlying": {
+          "currency": "USD",
+          "duration_id": "US-CORP-DURATION",
+          "index_id": "US-CORP-INDEX",
+          "spread_duration_id": "US-CORP-SPREAD-DURATION",
+          "yield_id": "US-CORP-YIELD"
+        }
+      },
+      "type": "trs_fixed_income_index"
+    },
+    "schema": "finstack_quant.instrument/1"
+  },
+  "kind": "pricing",
+  "market": {
+    "data": {
+      "credit_indices": [],
+      "curves": [
+        {
+          "base": "2026-04-30",
+          "day_count": "act_365f",
+          "extrapolation": "extend",
+          "id": "USD-OIS",
+          "interp_style": "log_linear",
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              30.0,
+              0.30119421191220214
+            ]
+          ],
+          "rate_calibration": null,
+          "type": "discount"
+        },
+        {
+          "base": "2026-04-30",
+          "day_count": "act_365f",
+          "extrapolation": "extend",
+          "id": "USD-SOFR-3M",
+          "index_tenor": {
+            "count": 3,
+            "unit": "months"
+          },
+          "interp_style": "log_linear",
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              30.0,
+              0.2752707830897524
+            ]
+          ],
+          "rate_calibration": null,
+          "type": "forward"
+        }
+      ],
+      "dividends": [],
+      "fx": null,
+      "fx_delta_vol_surfaces": [],
+      "hierarchy": null,
+      "inflation_indices": [],
+      "prices": {
+        "US-CORP-DURATION": {
+          "unitless": 6.5
+        },
+        "US-CORP-INDEX": {
+          "price": {
+            "amount": "100.0",
+            "currency": "USD"
+          }
+        },
+        "US-CORP-SPREAD-DURATION": {
+          "unitless": 6.2
+        },
+        "US-CORP-YIELD": {
+          "unitless": 0.055
+        }
+      },
+      "schema_version": 1,
+      "series": [
+        {
+          "currency": null,
+          "extrapolation": "error",
+          "id": "FIXING:USD-SOFR-3M",
+          "interpolation": "step",
+          "observations": [
+            [
+              "2026-04-28",
+              0.0431
+            ]
+          ]
+        }
+      ],
+      "surfaces": [],
+      "vol_cubes": []
+    },
+    "kind": "snapshot"
+  },
+  "metadata": {
+    "captured_by": "finstack-quant",
+    "captured_on": "2026-11-24",
+    "description": "Spot-starting six-month quarterly fixed-income index total return swap (carry model).",
+    "domain": "fixed_income.trs_fixed_income_index",
+    "last_reviewed_by": "finstack-quant",
+    "last_reviewed_on": "2026-11-24",
+    "name": "us_corp_trs_6m_quantlib",
+    "regen_command": "uv run python -m scripts.golden.quantlib.generate --product trs_fixed_income_index",
+    "review_interval_months": 6,
+    "screenshots": [],
+    "source": "quantlib",
+    "source_detail": "QuantLib 1.43 flat Act/365F continuous discount (0.04) and projection (0.043) curves. Total-return leg accrues exp(0.055 * dt) - 1 per quarterly Act/365F period; financing leg is a QuantLib IborLeg on term SOFR 3M (two fixing days, UnitedStates SOFR calendar, indexed coupons) plus 75.0 bp on Actual/360 with published 2026-04-28 fixing 0.0431. DV01 shifts discount and projection curves simultaneously by \u00b11 bp, holding the historical fixing constant.",
+    "valuation_date": "2026-04-30"
+  },
+  "model": "discounting",
+  "schema": "finstack_quant.golden/1",
+  "tolerances": {
+    "dv01": {
+      "rel": 1e-09,
+      "tolerance_reason": "Both sides evaluate the same carry formula, the same published first fixing, and the same term SOFR forward on the same flat curves; only floating-point evaluation order differs."
+    },
+    "npv": {
+      "rel": 1e-09,
+      "tolerance_reason": "Both sides evaluate the same carry formula, the same published first fixing, and the same term SOFR forward on the same flat curves; only floating-point evaluation order differs."
+    }
+  }
+}

@@ -10,6 +10,7 @@ from typing import Any
 from .attribution import build_bond_fixture, build_fx_forward_fixture, build_irs_fixture
 from .basis import build_basis_swap, build_xccy_swap
 from .bond_analytics import BOND_ANALYTICS_BUILDERS
+from .bond_future import BOND_FUTURE_BUILDERS
 from .bonds import (
     build_fixed_callable_oas_bond,
     build_fixed_hazard_bond,
@@ -72,6 +73,7 @@ from .options import (
     build_geometric_asian_option,
 )
 from .pde import PDE_BUILDERS
+from .range_accrual import RANGE_ACCRUAL_BUILDERS
 from .rate_options import (
     build_bachelier_floorlet,
     build_bachelier_swaption,
@@ -329,6 +331,8 @@ PRODUCTS: dict[str, tuple[str, Callable[[], dict[str, Any]]]] = {
     **CMS_BUILDERS,
     **CMS_SPREAD_BUILDERS,
     **VARIANCE_BUILDERS,
+    **RANGE_ACCRUAL_BUILDERS,
+    **BOND_FUTURE_BUILDERS,
     "inflation_linked_bond": (
         "inflation_linked_bond/usd_inflation_linked_bond_5y_quantlib.json",
         build_inflation_linked_bond,

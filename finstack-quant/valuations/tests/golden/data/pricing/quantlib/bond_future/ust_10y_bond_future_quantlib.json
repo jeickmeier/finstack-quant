@@ -1,0 +1,177 @@
+{
+  "expected": {
+    "dv01": -794.6060121926748,
+    "futures_price": 116.99147886660305,
+    "npv": 19914.78866603046
+  },
+  "instrument": {
+    "instrument": {
+      "spec": {
+        "attributes": {
+          "meta": {},
+          "tags": [
+            "golden",
+            "quantlib"
+          ]
+        },
+        "contract_specs": {
+          "repo_day_count": "act_360",
+          "standard_coupon": 0.06,
+          "standard_maturity_years": 10.0
+        },
+        "ctd_bond": {
+          "attributes": {
+            "meta": {},
+            "tags": [
+              "golden",
+              "quantlib"
+            ]
+          },
+          "call_put": null,
+          "cashflow_spec": {
+            "fixed": {
+              "adjust_accrual_dates": true,
+              "business_day_convention": "following",
+              "calendar_id": "weekends_only",
+              "coupon_type": "cash",
+              "day_count": "30_360",
+              "frequency": {
+                "count": 6,
+                "unit": "months"
+              },
+              "rate": "0.0425",
+              "stub": "short_front"
+            }
+          },
+          "credit_curve_id": null,
+          "discount_curve_id": "USD-TREASURY",
+          "ex_coupon_days": 0,
+          "id": "US-CTD-10Y-QL",
+          "issue_date": "2024-05-15",
+          "maturity": "2034-05-15",
+          "notional": {
+            "amount": "100000",
+            "currency": "USD"
+          },
+          "quote_compounding": {
+            "periodic": 2
+          },
+          "settlement_days": 0
+        },
+        "ctd_bond_id": "US-CTD-10Y-QL",
+        "deliverable_basket": [
+          {
+            "bond_id": "US-CTD-10Y-QL",
+            "conversion_factor": 0.8548
+          }
+        ],
+        "delivery_start": "2026-06-22",
+        "discount_curve_id": "USD-TREASURY",
+        "id": "UST-10Y-BOND-FUTURE-QUANTLIB",
+        "repo_curve_id": "USD-REPO",
+        "terms": {
+          "contracts": 10.0,
+          "currency": "USD",
+          "entry_price": 115.0,
+          "last_trading_date": "2026-06-19",
+          "multiplier": 1000.0,
+          "position": "long",
+          "settlement": {
+            "type": "cash"
+          },
+          "settlement_date": "2026-06-30"
+        }
+      },
+      "type": "bond_future"
+    },
+    "schema": "finstack_quant.instrument/1"
+  },
+  "kind": "pricing",
+  "market": {
+    "data": {
+      "credit_indices": [],
+      "curves": [
+        {
+          "base": "2026-04-30",
+          "day_count": "30_360",
+          "extrapolation": "extend",
+          "id": "USD-TREASURY",
+          "interp_style": "log_linear",
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              30.0,
+              0.2836540264997704
+            ]
+          ],
+          "rate_calibration": null,
+          "type": "discount"
+        },
+        {
+          "base": "2026-04-30",
+          "day_count": "30_360",
+          "extrapolation": "extend",
+          "id": "USD-REPO",
+          "interp_style": "log_linear",
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              30.0,
+              0.30119421191220214
+            ]
+          ],
+          "rate_calibration": null,
+          "type": "discount"
+        }
+      ],
+      "dividends": [],
+      "fx": null,
+      "fx_delta_vol_surfaces": [],
+      "hierarchy": null,
+      "inflation_indices": [],
+      "prices": {},
+      "schema_version": 1,
+      "series": [],
+      "surfaces": [],
+      "vol_cubes": []
+    },
+    "kind": "snapshot"
+  },
+  "metadata": {
+    "captured_by": "finstack-quant",
+    "captured_on": "2026-12-18",
+    "description": "QuantLib native BondForward benchmark for a 10Y bond future with embedded CTD and repo curve.",
+    "domain": "fixed_income.bond_future",
+    "last_reviewed_by": "finstack-quant",
+    "last_reviewed_on": "2026-12-18",
+    "name": "ust_10y_bond_future_quantlib",
+    "regen_command": "uv run python -m scripts.golden.quantlib.generate --product bond_future",
+    "review_interval_months": 6,
+    "screenshots": [],
+    "source": "quantlib",
+    "source_detail": "QuantLib 1.43 BondForward over FixedRateBond (4.25% semi-annual, 30/360 BondBasis, Following, WeekendsOnly, 0 settlement days). Bond curve USD-TREASURY=0.042, financing/income curve USD-REPO=0.04, fixed conversion factor 0.8548. DV01 is a simultaneous \u00b11 bp parallel shift of both USD-TREASURY and USD-REPO.",
+    "valuation_date": "2026-04-30"
+  },
+  "model": "bond_future_clean_price_proxy",
+  "schema": "finstack_quant.golden/1",
+  "tolerances": {
+    "dv01": {
+      "rel": 0.0001,
+      "tolerance_reason": "QuantLib BondForward and Finstack BondFuture evaluate the identical carry-adjusted forward clean CTD price on matched 30/360 continuous curves with zero settlement days and an interim coupon on 2026-05-15; only floating-point evaluation order differs."
+    },
+    "futures_price": {
+      "abs": 1e-06,
+      "tolerance_reason": "QuantLib BondForward and Finstack BondFuture evaluate the identical carry-adjusted forward clean CTD price on matched 30/360 continuous curves with zero settlement days and an interim coupon on 2026-05-15; only floating-point evaluation order differs."
+    },
+    "npv": {
+      "abs": 0.01,
+      "tolerance_reason": "QuantLib BondForward and Finstack BondFuture evaluate the identical carry-adjusted forward clean CTD price on matched 30/360 continuous curves with zero settlement days and an interim coupon on 2026-05-15; only floating-point evaluation order differs."
+    }
+  }
+}

@@ -53,6 +53,11 @@ const EXPECTED_FAILURES: &[(&str, &[&str], &str)] = &[
         &["1D", "1M", "6M"],
         PRICE_SERIES,
     ),
+    (
+        "golden/quantlib/fx_variance_swap/eurusd_variance_swap_1y_skew_quantlib",
+        &["1D", "1M", "6M"],
+        PRICE_SERIES,
+    ),
     // Instrument-held state that `Instrument::theta_observed_state` does not roll.
     (
         "registry/trs_fixed_income_index",
@@ -69,9 +74,19 @@ const EXPECTED_FAILURES: &[(&str, &[&str], &str)] = &[
         &["6M"],
         "requires past_observations_in_range",
     ),
+    (
+        "golden/quantlib/range_accrual/spx_range_accrual_1y_quantlib",
+        &["6M"],
+        "requires past_observations_in_range",
+    ),
     // The rolled trade needs lifecycle inputs or leaves its market grid.
     (
         "golden/regression_goldens/bond_future/ust_ty_10y_front_month",
+        &["6M"],
+        "theta horizon reaches physical delivery",
+    ),
+    (
+        "golden/quantlib/bond_future/ust_10y_bond_future_quantlib",
         &["6M"],
         "theta horizon reaches physical delivery",
     ),
