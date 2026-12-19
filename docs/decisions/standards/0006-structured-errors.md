@@ -58,7 +58,7 @@ of every diagnostic field or binding.
   `NotFound`, `Validation`, and `Computation` to the corresponding public
   exception families.
 - [WASM adapters](../../../finstack-quant-wasm/src/utils/mod.rs) implement
-  `to_js_err`; the [boundary checker](../../../scripts/check_wasm_boundary.py)
+  `to_js_err`; the [boundary checker](../../../scripts/checks/check_wasm_boundary.py)
   enforces that path in binding API code.
 
 Guidance reconciliation is tracked in

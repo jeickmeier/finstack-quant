@@ -97,7 +97,7 @@ def test_every_value_class_is_picklable() -> None:
 def _load_wire_examples() -> ModuleType:
     """Reuse the fixture discovery used to prove the published wire host types."""
     spec = importlib.util.spec_from_file_location(
-        "prove_python_wire_host_types", ROOT / "scripts/prove_python_wire_host_types.py"
+        "prove_python_wire_host_types", ROOT / "scripts/codegen/prove_python_wire_host_types.py"
     )
     assert spec is not None
     assert spec.loader is not None

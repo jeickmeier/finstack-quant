@@ -8,7 +8,7 @@ from dataclasses import replace
 import os
 from pathlib import Path
 
-from scripts.rust_source import mask_non_code
+from scripts.checks.rust_source import mask_non_code
 
 from . import registries
 from .lexer import (

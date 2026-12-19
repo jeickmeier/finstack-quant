@@ -1,7 +1,7 @@
 //! Accounting-policy defaults for ECL configurations.
 //!
 //! Runtime `Default` implementations return compile-time constants generated from
-//! `data/accounting/ecl_policy.v1.json` by `scripts/generate_embedded_defaults.py`.
+//! `data/accounting/ecl_policy.v1.json` by `scripts/codegen/generate_embedded_defaults.py`.
 //! Tests parse and validate the JSON asset directly to guarantee byte-identical
 //! parity between the generated defaults and the embedded policy document.
 

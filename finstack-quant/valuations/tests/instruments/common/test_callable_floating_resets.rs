@@ -186,8 +186,7 @@ fn check_frn_prices(
 
     // Independent credit leaves the same marginal discount and survival
     // curves. Check every sampled route against its own reference and bound
-    // reported MC standard error against the offline 20,000-path budget
-    // from `scripts/golden/reference/frn_resets_reference.py`.
+    // reported MC standard error against the 20,000-path regression pin.
     for (sigma, hazard_vol, expected, max_se) in [
         (0.012, None, volatile_rate_pv, max_rate_only_se),
         (0.0, Some(0.02), flat_rate_pv, max_credit_se),
@@ -214,8 +213,7 @@ fn check_frn_prices(
 
 #[test]
 fn frn_pv_reflects_term_sofr_payment_timing() {
-    // QuantLib 1.43 SOFR and Federal Reserve dates, ACT/360 coupons.
-    // Verified by `scripts/golden/reference/frn_resets_reference.py`.
+    // SOFR and Federal Reserve dates, ACT/360 coupons.
     // The 20 payments precede their T+2 index maturities by 1 to 6 days.
     // Independent flat-rate USD PV components: coupons 252999.55412734,
     // principal 704417.85022669 and continuous recovery 50671.22567542.
@@ -251,8 +249,7 @@ fn frn_pv_invariant_to_rate_vol_without_correlation() {
         )
         .expect("published term fixing"),
     );
-    // Same independent calculation with no payment adjustment (verified by
-    // `scripts/golden/reference/frn_resets_reference.py`): USD 29306.95354883
+    // Same calculation with no payment adjustment: USD 29306.95354883
     // coupons, 965883.23311618 principal, 5848.58860866 recovery.
     let reference = 1_001_038.775_273_66;
     check_frn_prices(&bond, &market, reference, reference, 1.0, 10.0);

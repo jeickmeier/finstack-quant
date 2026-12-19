@@ -367,8 +367,7 @@ fn check_cdx_market(market: &MarketContext) {
 
 // Independent finite pool fit to the five quoted actual cash amounts.
 // Integrate a 125-name conditional binomial over one Gaussian factor
-// (224-point Gauss-Legendre on +/-10 sigma, matching reference_envelopes.rs
-// and scripts/golden/reference/calibration_tranche.py within 4e-8), applying
+// (224-point Gauss-Legendre on +/-10 sigma, matching reference_envelopes.rs), applying
 // 60% loss severity, then discount quarterly premium and mid-period
 // principal cash. Note: 05_cdx_base_correlation.json quotes are synthetic
 // round-trip inputs seeded near [0.20..0.24]. Allow 1e-6 correlation error.

@@ -40,7 +40,7 @@ jobs:
 
       - name: Require every commit to be on master
         run: >-
-          python3 scripts/check_release_upstream.py check
+          python3 scripts/release/check_release_upstream.py check
           "origin/${{ github.base_ref }}"
           "${{ github.event.pull_request.head.sha }}"
 

@@ -1,6 +1,6 @@
 """The generated wire types say what the bindings accept: no less and no more.
 
-`finstack_quant/_wire/` is generated from the Rust JSON schemas (`scripts/generate_python_wire_types.py`).
+`finstack_quant/_wire/` is generated from the Rust JSON schemas (`scripts/codegen/generate_python_wire_types.py`).
 Two fixture modules hold inputs the bindings accept and inputs they reject. Each is type-checked with the
 project's checker and then run against the bindings, so a wire type that drifts from the runtime in either
 direction fails here.

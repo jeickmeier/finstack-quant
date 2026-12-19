@@ -1,6 +1,6 @@
 """Check the distinction between fractions and percentage points."""
 
-from scripts.check_percentage_units import violations
+from scripts.checks.check_percentage_units import violations
 
 
 def test_fraction_and_ambiguous_units_fail() -> None:

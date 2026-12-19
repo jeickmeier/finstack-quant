@@ -1,8 +1,7 @@
 //! B4 commodity Asian panel, corresponding to `benches/commodity_pricing.rs`.
 //!
-//! The adjacent 17 USD position references and the per-unit edge cases are
-//! verified by `scripts/golden/reference/exotics_equity_mc_reference.py`
-//! (`verify_commodity_asian`) using compensated double sums over dated
+//! The adjacent 17 USD position regression pins and the per-unit edge cases
+//! use compensated double sums over dated
 //! lognormal forwards, Turnbull-Wakeman black integration, and Kemna-Vorst
 //! geometric moments. Half the original parity budget per leg bounds both the
 //! premium error and the put-call spread error.

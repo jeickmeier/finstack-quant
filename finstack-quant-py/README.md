@@ -201,7 +201,7 @@ takes:
 
 A string passed where a typed object is expected raises `TypeError`. The
 functions whose subject is the text itself keep it: `from_json`
-and the validators (`validate_*`). `scripts/check_python_input_forms.py` and
+and the validators (`validate_*`). `scripts/checks/check_python_input_forms.py` and
 `tests/test_json_text_inputs.py` enforce the rule.
 
 ## Result-return contract
@@ -219,7 +219,7 @@ contract, pinned by `tests/parity/test_return_shapes.py` and mirrored by
 | `scalar` / `list` / `dict` | Plain Python values |
 
 The text of a result comes from `to_json()`. A `*_json` name exists only
-where `scripts/check_python_input_forms.py` lists it with its reason (the
+where `scripts/checks/check_python_input_forms.py` lists it with its reason (the
 validators and a few members). The check fails on any other.
 
 Every result wrapper carries:

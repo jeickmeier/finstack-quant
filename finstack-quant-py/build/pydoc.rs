@@ -332,7 +332,7 @@ fn rerun_paths(package_root: &Path, stubs: &[PathBuf]) -> Vec<PathBuf> {
 }
 
 /// Recursively collect `.pyi` files, skipping caches and the generated wire
-/// types (`_wire/`, written by `scripts/generate_python_wire_types.py`). Those
+/// types (`_wire/`, written by `scripts/codegen/generate_python_wire_types.py`). Those
 /// are type shapes with no runtime module, so no `pydoc!` key names them, and
 /// their text is Rustdoc copied from the JSON schemas.
 fn collect_stubs(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {

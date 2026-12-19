@@ -20,7 +20,7 @@ from typing import NamedTuple
 
 import pytest
 
-from scripts import slice_gate
+from scripts.ci import slice_gate
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -308,7 +308,7 @@ def test_text_format_checks_report_without_editing(tmp_path: Path, check: str, i
     dirty = tmp_path / "dirty.txt"
     dirty.write_bytes(invalid)
     result = subprocess.run(  # noqa: S603 -- fixed local checker with test files.
-        [sys.executable, str(ROOT / "scripts" / "check_text_format.py"), check, str(clean), str(dirty)],
+        [sys.executable, str(ROOT / "scripts" / "checks" / "check_text_format.py"), check, str(clean), str(dirty)],
         capture_output=True,
         text=True,
         check=False,
@@ -336,7 +336,7 @@ def test_text_format_all_mode_reports_every_violation_and_respects_excludes(tmp_
     result = subprocess.run(  # noqa: S603 -- fixed local checker with test files.
         [
             sys.executable,
-            str(ROOT / "scripts" / "check_text_format.py"),
+            str(ROOT / "scripts" / "checks" / "check_text_format.py"),
             "all",
             "--exclude-end-of-file",
             r"/canonical/",
@@ -366,8 +366,7 @@ def test_text_format_all_mode_reports_every_violation_and_respects_excludes(tmp_
 
 def test_every_generated_root_is_marked_generated() -> None:
     """Each path `gen-check` digests carries `linguist-generated` in `.gitattributes`."""
-    sys.path.insert(0, str(ROOT / "scripts"))
-    from generation_digest import DEFAULT_PATHS
+    from scripts.codegen.generation_digest import DEFAULT_PATHS
 
     probes = []
     for path in DEFAULT_PATHS:

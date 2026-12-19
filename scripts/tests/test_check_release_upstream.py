@@ -10,7 +10,7 @@ import sys
 
 import pytest
 
-_SCRIPT_PATH = Path(__file__).parents[1] / "check_release_upstream.py"
+_SCRIPT_PATH = Path(__file__).parents[1] / "release" / "check_release_upstream.py"
 _SPEC = importlib.util.spec_from_file_location("check_release_upstream", _SCRIPT_PATH)
 assert _SPEC is not None
 assert _SPEC.loader is not None

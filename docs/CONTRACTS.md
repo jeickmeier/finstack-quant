@@ -312,7 +312,7 @@ declaration and surface, and the pinned
 registry snapshot. Every schema generator supports `--write`, `--check`,
 `--list`, and `--output-root`; `gen-write` builds only the generator binaries
 and runs them from `target/debug` through
-`scripts/check_schema_generation.py` (gen-check reuses the local `rust-test`
+`scripts/codegen/check_schema_generation.py` (gen-check reuses the local `rust-test`
 build). The registry snapshot comes from the `gen_registry_snapshot` binary
 (`--write` / `--check`), and the cross-host schema parity golden from the WASM
 facade test.
@@ -320,12 +320,12 @@ facade test.
 `mise run gen-check` is non-mutating. For the schemas it verifies registry inventory,
 checked-in bytes, unique `$id` values, resolvable references, and v1-only
 paths, and fails on generator-owned files that no registry lists.
-`scripts/check_schema_generation.py` generates into two independent temporary
+`scripts/codegen/check_schema_generation.py` generates into two independent temporary
 trees and requires identical bytes. The emitters sort
 registry paths and JSON object keys and never include timestamps, absolute
 paths, environment values, or randomness.
 
-`scripts/check_schema_residue.py` rejects handwritten `JsonSchema`
+`scripts/codegen/check_schema_residue.py` rejects handwritten `JsonSchema`
 implementations, schema macros and patchers, serde aliases, schema-only value
 projections, obsolete generators, abbreviated persisted names, and malformed
 replacement spellings.

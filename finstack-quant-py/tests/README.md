@@ -92,7 +92,7 @@ Six modules police the example tree rather than the bindings:
 
 `test_stub_doctests.py` executes the doctest examples embedded in the `.pyi`
 stubs and pure-Python modules against the live extension, via
-`scripts/run_python_stub_doctests.py`. It carries `pytest.mark.doctest`, so only
+`scripts/checks/run_python_stub_doctests.py`. It carries `pytest.mark.doctest`, so only
 `mise run python-test --doctest` runs it.
 
 ## `parity/` — contract and behavior checks

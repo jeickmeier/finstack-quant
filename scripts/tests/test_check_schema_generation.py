@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-_SCRIPT_PATH = Path(__file__).parents[1] / "check_schema_generation.py"
+_SCRIPT_PATH = Path(__file__).parents[1] / "codegen" / "check_schema_generation.py"
 _SPEC = importlib.util.spec_from_file_location("check_schema_generation", _SCRIPT_PATH)
 assert _SPEC is not None
 assert _SPEC.loader is not None

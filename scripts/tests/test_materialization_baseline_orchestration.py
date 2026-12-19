@@ -12,7 +12,7 @@ import sys
 
 import pytest
 
-_SCRIPT_PATH = Path(__file__).parents[1] / "manage_materialization_rust_baseline.py"
+_SCRIPT_PATH = Path(__file__).parents[1] / "benchmarks" / "manage_materialization_rust_baseline.py"
 sys.path.insert(0, str(_SCRIPT_PATH.parent))
 _SPEC = importlib.util.spec_from_file_location("manage_materialization_rust_baseline", _SCRIPT_PATH)
 assert _SPEC is not None
@@ -20,14 +20,14 @@ assert _SPEC.loader is not None
 _MODULE = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(_MODULE)
 
-_FLAG_SCRIPT_PATH = Path(__file__).parents[1] / "materialization_baseline_replace_flag.py"
+_FLAG_SCRIPT_PATH = Path(__file__).parents[1] / "benchmarks" / "materialization_baseline_replace_flag.py"
 _FLAG_SPEC = importlib.util.spec_from_file_location("materialization_baseline_replace_flag", _FLAG_SCRIPT_PATH)
 assert _FLAG_SPEC is not None
 assert _FLAG_SPEC.loader is not None
 _FLAG_MODULE = importlib.util.module_from_spec(_FLAG_SPEC)
 _FLAG_SPEC.loader.exec_module(_FLAG_MODULE)
 
-_DOCS_SCRIPT_PATH = Path(__file__).parents[1] / "check_materialization_benchmark_docs.py"
+_DOCS_SCRIPT_PATH = Path(__file__).parents[1] / "benchmarks" / "check_materialization_benchmark_docs.py"
 _DOCS_SPEC = importlib.util.spec_from_file_location("check_materialization_benchmark_docs", _DOCS_SCRIPT_PATH)
 assert _DOCS_SPEC is not None
 assert _DOCS_SPEC.loader is not None
@@ -165,7 +165,7 @@ def test_rust_baseline_verification_is_read_only_and_rejects_manifest_mismatch(
 def test_record_tasks_consume_checked_in_baselines_and_root_target() -> None:
     """Record and compare steps never depend on crate-local or ignored baselines."""
     root = Path(__file__).parents[2]
-    script = (root / "scripts" / "materialization_bench.sh").read_text(encoding="utf-8")
+    script = (root / "scripts" / "benchmarks" / "materialization_bench.sh").read_text(encoding="utf-8")
     rust_compare = script.split("rust_compare() {", 1)[1].split("\n}\n", 1)[0]
     python_compare = script.split("python_compare() {", 1)[1].split("\n}\n", 1)[0]
 
@@ -199,8 +199,8 @@ def test_doc_check_always_checks_digests_and_baselines(tmp_path: Path, fast_pyte
         check=True,
     )
     expected = [
-        "python scripts/sync_materialization_benchmark_digest.py",
-        "python scripts/check_materialization_benchmark_docs.py",
+        "python scripts/benchmarks/sync_materialization_benchmark_digest.py",
+        "python scripts/benchmarks/check_materialization_benchmark_docs.py",
     ]
     if not fast_pytest_passed:
         expected.insert(0, "pytest scripts/tests/test_materialization_baseline_orchestration.py")

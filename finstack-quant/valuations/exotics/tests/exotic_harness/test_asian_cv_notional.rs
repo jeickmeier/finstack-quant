@@ -5,8 +5,7 @@
 //! same notional units before the adjustment; a per-unit control silently
 //! collapses the adjusted price by roughly `β·P_geo·(N−1)` for notional `N`.
 //!
-//! Verified by `scripts/golden/reference/exotics_equity_mc_reference.py`
-//! (`verify_equity_asian_mc`) over 20,000 Philox4x32-10 GBM paths, the exact
+//! Regression pin over 20,000 Philox4x32-10 GBM paths, the exact
 //! Kemna-Vorst geometric control mean, and OLS adjustment at 5% discount /
 //! 1% dividend yield.
 

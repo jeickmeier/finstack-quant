@@ -36,7 +36,7 @@ fn b8_cached_hw_risk_rebuilds_the_active_grid() {
         .expect("prepare")
     };
     let prepared = prepare(&curve, 0.025);
-    // Independent converged references from `scripts/golden/reference/bermudan_hw1f_greeks.py`
+    // Independent converged references from `scripts/golden/quantlib/bermudan_hw1f_greeks.py`
     // (QuantLib 400x400 FdHullWhiteSwaptionEngine for delta/vega; 400-step HW1F
     // trinomial tree for expected exercise time). The 47-step tree carries ~2-3%
     // lattice-discretization tolerance around the converged PDE limit.
@@ -986,7 +986,7 @@ fn m11_hw_greeks_use_the_active_parameters_and_tree_grid() {
         )
         .expect("risk");
     // Independent converged QuantLib 400x400 FdHullWhiteSwaptionEngine references
-    // from `scripts/golden/reference/bermudan_hw1f_greeks.py` (delta per unit
+    // from `scripts/golden/quantlib/bermudan_hw1f_greeks.py` (delta per unit
     // rate, vega per 0.01 sigma; 1.5% discretization allowance for 70-step tree).
     let ql_delta = 23_759_783.701_993_29;
     let ql_vega = 390_525.741_051_964;
@@ -1003,7 +1003,7 @@ fn m11_hw_greeks_use_the_active_parameters_and_tree_grid() {
 }
 
 /// Independent QuantLib 400x400 FdHullWhiteSwaptionEngine vega (USD per 0.01
-/// absolute sigma) from `scripts/golden/reference/bermudan_hw1f_greeks.py`,
+/// absolute sigma) from `scripts/golden/quantlib/bermudan_hw1f_greeks.py`,
 /// with 1% lattice-discretization allowance for the 60-step tree.
 #[test]
 fn bermudan_hw_sigma_vega_uses_absolute_bump() {

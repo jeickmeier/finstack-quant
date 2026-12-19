@@ -76,7 +76,7 @@ without exposing their implementation structure.
   and coordinated changes across Rust, Python, and WASM.
 - [Workspace configuration](../../../Cargo.toml) defines the applicable API
   design lints.
-- The [public-path checker](../../../scripts/check_single_path.py) reports
+- The [public-path checker](../../../scripts/checks/check_single_path.py) reports
   duplicate paths, re-exports, and umbrella reachability. Its comparison mode
   detects lost public items; the presence of the report does not establish
   complete blocking enforcement of this decision.

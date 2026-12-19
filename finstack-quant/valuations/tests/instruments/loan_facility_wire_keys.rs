@@ -17,8 +17,7 @@
 //!   triggers are one `PriceTrigger`.
 //!
 //! Each retired spelling is rejected by `deny_unknown_fields`. Prices are checked
-//! against USD references recalculated without the engine by
-//! `scripts/golden/reference/{loan,facility,convertible}_reference.py`, with an
+//! against fixed USD regression pins alongside an
 //! exact canonical wire replay. `tl_makewhole` is evaluated separately on the
 //! tree path (where make-whole call optionality bites), and `cb_*` use
 //! continuous-time Black-Scholes / converged CN-PDE benchmarks rather than

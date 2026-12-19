@@ -173,7 +173,7 @@ them, and never treat a file in there as source.
 `serde_wasm_bindgen::to_value` serializes Rust maps as ES2015 `Map`s. Property
 reads on a `Map` yield `undefined` and `JSON.stringify` drops the contents — a
 silent, total data loss that no type check catches. Bindings must route through
-`crate::utils::to_js_value` instead; `scripts/check_wasm_boundary.py` scans for
+`crate::utils::to_js_value` instead; `scripts/checks/check_wasm_boundary.py` scans for
 the ban, `return_shapes.rs` asserts it, and this file proves it at runtime.
 
 ### Econ browser checks

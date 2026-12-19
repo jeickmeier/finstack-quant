@@ -36,7 +36,7 @@ fn raw_cashflow_schedule_matches_independent_six_path_fixture() {
     assert_eq!(schedule.get_notional().initial.amount(), 10_000_000.0);
     assert_eq!(rows.len(), 61);
 
-    // Offline Philox4x32-10 + OU schedule reference (`scripts/golden/reference/revolver_draw_option_reference.py`):
+    // Deterministic Philox4x32-10 + OU schedule regression pin:
     // streams 0..2 of RCF-EXPECTED/base and their antithetic partners, exact OU
     // transitions on the ACT/365F weekly grid with quarterly observations. USD to
     // the nearest microdollar. Balance date, lender cash, principal change, closing funded balance.

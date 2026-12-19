@@ -79,8 +79,8 @@ accurate.
 - [Canonical tasks](../../../mise.toml) define `rust-doc`, `python-lint`
   (which runs the Python documentation checkers), `wasm-doc`, and the
   corresponding doctest checks.
-- The [Rust input-documentation checker](../../../scripts/check_public_api_input_docs.py),
-  [Python API checker](../../../scripts/check_python_api_input_docs.py), and
+- The [Rust input-documentation checker](../../../scripts/checks/check_public_api_input_docs.py),
+  [Python API checker](../../../scripts/checks/check_python_api_input_docs.py), and
   [WASM declaration checker](../../../finstack-quant-wasm/scripts/check-typescript-docs.mjs)
   (over the declarations wasm-bindgen generates from the Rustdoc) provide
   structural and substantive-description checks.

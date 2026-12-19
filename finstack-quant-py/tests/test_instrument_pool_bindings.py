@@ -213,8 +213,8 @@ def test_stochastic_pool_reports_draws_and_the_option_cost_by_tranche() -> None:
     # 16 antithetic estimators simulate 32 mirrored paths.
     assert result.num_paths == 32
     assert result.pricing_mode == {"monte_carlo": {"num_paths": 16, "antithetic": True}}
-    # Independent 32-path (16 antithetic pairs) Philox4x32-10 + 2-tranche sequential
-    # CLO waterfall reference (USD; see scripts/golden/reference/py_wasm_fixtures_reference.py).
+    # Deterministic 32-path (16 antithetic pairs) Philox4x32-10 + 2-tranche sequential
+    # CLO waterfall regression pin (USD).
     assert result.npv.currency == Currency("USD")
     assert result.expected_collateral_draws.amount == pytest.approx(49_801_446.00966979, abs=1e-6, rel=0)
     assert result.unfunded_draw_path_fraction == pytest.approx(0.53125, abs=1e-12, rel=0)

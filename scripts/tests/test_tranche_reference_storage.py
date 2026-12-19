@@ -14,7 +14,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 _SPEC = importlib.util.spec_from_file_location(
-    "tranche_reference_storage", ROOT / "scripts/golden/tranche_reference_storage.py"
+    "tranche_reference_storage", ROOT / "scripts/golden/academic/tranche_reference_storage.py"
 )
 assert _SPEC is not None
 assert _SPEC.loader is not None

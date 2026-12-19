@@ -150,3 +150,5 @@ instrument_tearsheet.html
 /docs-site/.lab-run-*/
 
 .plans/
+.playwright-mcp/
+.sonarlint/

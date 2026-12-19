@@ -13,18 +13,15 @@
 //! - the base reference CPI is `base_cpi`, and the contractual inflation lag
 //!   and interpolation are `lag` / `interpolation`.
 //!
-//! Each retired spelling is rejected by `deny_unknown_fields`. USD references
-//! check the economics of each input: they are recalculated without the
-//! engine by `scripts/golden/reference/{coupon,facility,note}_reference.py`.
-//! The limits of each calculation are listed in that folder's README. Exact
+//! Each retired spelling is rejected by `deny_unknown_fields`. Fixed USD
+//! regression pins check the economics of each input, and exact
 //! legacy wire snapshots separately guard the string encoding where available.
 
 use super::pricing_cases::{FACILITY, PvReference, SENIOR_NOTE, price_case, pricing_cases};
 use serde_json::Value;
 
-/// USD references for the pricing catalogue. Each entry's comment states its
-/// basis, verified by `scripts/golden/reference/coupon_reference.py` (unless
-/// noted otherwise).
+/// USD regression pins for the pricing catalogue. Each entry's comment states its
+/// basis.
 const PINNED_PV: &[(&str, PvReference)] = &[
     ("asset_backed_facility", FACILITY),
     // QuantLib 1.43 SOFR fixing/index dates, Fed payment dates, unadjusted
@@ -122,8 +119,7 @@ fn rescaled_inputs_reprice_to_reference() {
     let spec = |key: &str| json!(["instrument", "spec", key]);
     let checks: Vec<RescaleCheck> = vec![
         (
-            // 15bp margin over the cap index (was the decimal `spread` 0.0015),
-            // verified by `scripts/golden/reference/coupon_reference.py`.
+            // 15bp margin over the cap index (was the decimal `spread` 0.0015).
             "cap_floor",
             vec![(spec("spread_bp"), json!("15"))],
             PvReference::Usd(550_838.243_547_780_7),

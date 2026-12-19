@@ -71,27 +71,27 @@ FQ_MATERIALIZATION_P95_SAMPLES=100 cargo bench \
   --sample-size 100 --warm-up-time 1 --measurement-time 5 \
   --nresamples 1000 --noplot
 
-FQ_MATERIALIZATION_P95_SAMPLES=100 scripts/materialization_bench.sh python
+FQ_MATERIALIZATION_P95_SAMPLES=100 scripts/benchmarks/materialization_bench.sh python
 
-FQ_MATERIALIZATION_P95_SAMPLES=100 scripts/materialization_bench.sh wasm
+FQ_MATERIALIZATION_P95_SAMPLES=100 scripts/benchmarks/materialization_bench.sh wasm
 ```
 
 The complete acceptance record has one orchestration command:
 
 ```bash
-FQ_MATERIALIZATION_P95_SAMPLES=100 scripts/materialization_bench.sh record
+FQ_MATERIALIZATION_P95_SAMPLES=100 scripts/benchmarks/materialization_bench.sh record
 ```
 
 It regenerates both fixtures, verifies the immutable checked-in Rust and Python
 baseline provenance/digests, runs only current release Rust/Python/Node-WASM
 measurements, applies both strict regression comparisons, invokes
-`scripts/collect_materialization_results.py`, writes the machine-readable
+`scripts/benchmarks/collect_materialization_results.py`, writes the machine-readable
 record, and updates then verifies the Markdown artifact SHA. It never replaces
 a baseline. Acceptance uses at least 100 raw calls per case.
 
 Compact baselines under `benchmarks/materialization/` are created only by
 the `rust-baseline` and `python-baseline` steps of
-`scripts/materialization_bench.sh`. Both fail before measurement when the
+`scripts/benchmarks/materialization_bench.sh`. Both fail before measurement when the
 baseline exists. Intentional replacement requires the explicit
 `FQ_REPLACE_MATERIALIZATION_BASELINE=1` opt-in.
 
@@ -120,7 +120,7 @@ On macOS, capture peak resident memory:
 
 ```bash
 cargo build --release -p finstack-quant-portfolio --example materialization_case
-scripts/materialization_bench.sh fixtures
+scripts/benchmarks/materialization_bench.sh fixtures
 /usr/bin/time -l target/release/examples/materialization_case \
   cold target/materialization-benchmarks/materialization-a-5000-unique.json 5000
 ```

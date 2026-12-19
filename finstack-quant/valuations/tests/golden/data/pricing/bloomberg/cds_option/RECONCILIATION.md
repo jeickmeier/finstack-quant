@@ -1,6 +1,6 @@
 # CDX option reconciliation
 
-**All 153 Bloomberg comparisons pass under the temporary limits.** The same valuations pass 112 comparisons under the original limits and 132 with only IR DV01 widened. The [strict replay](../../../../../../../../scripts/golden/cdx_market.py) checks every screen value against the active fixture limits. No CDX option comparison requires a warning exception.
+**All 153 Bloomberg comparisons pass under the temporary limits.** The same valuations pass 112 comparisons under the original limits and 132 with only IR DV01 widened. The [strict replay](../../../../../../../../scripts/golden/bloomberg/cdx_market.py) checks every screen value against the active fixture limits. No CDX option comparison requires a warning exception.
 
 The following temporary limits apply only to this set of CDX options. The ticket results below retain the differences for investigation.
 
@@ -111,5 +111,5 @@ GOLDEN_FIXTURE_FILTER=pricing/bloomberg/cds_option/ mise run rust-test-filter --
 uv run --no-sync pytest -n 0 -q scripts/tests/test_bloomberg_cdso_fixture.py scripts/tests/test_cdx_market.py
 mise run rust-test-filter -- finstack-quant-valuations cds_runner_returns_unmodified_instrument_results --integration valuations
 uv run --no-sync pytest -n 0 -q finstack-quant-py/tests/golden/test_pricing.py -k 'bloomberg/cds_option'
-uv run --no-sync python scripts/golden/cdx_market.py --csv target/cdx.csv
+uv run --no-sync python scripts/golden/bloomberg/cdx_market.py --csv target/cdx.csv
 ```

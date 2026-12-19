@@ -9,7 +9,7 @@
 # request) and `mise run gen-write` regenerates every generated file.
 # *-fmt and *-fix mutate; *-lint and *-check are check-only.
 # Specialised workflows live in scripts/ (materialization benchmarks:
-# scripts/materialization_bench.sh; QuantLib goldens: scripts/golden/quantlib).
+# scripts/benchmarks/materialization_bench.sh; QuantLib goldens: scripts/golden/quantlib).
 
 [settings]
 # Download GitHub release binaries for `cargo:` tools instead of compiling them.
@@ -157,7 +157,7 @@ run = '''
 '''
 
 [tasks.slice-gate]
-# The per-slice gate: scripts/slice_gate.py picks the stages of `all` the diff
+# The per-slice gate: scripts/ci/slice_gate.py picks the stages of `all` the diff
 # can affect, runs them cheapest first as the same tasks, stops at the first
 # failure and prints each stage's time. It never regenerates. `all` stays the
 # pre-PR gate; scripts/tests/test_gate_parity.py keeps the stage lists equal.
@@ -171,7 +171,7 @@ run = '''
 set -- --base "${usage_base:-HEAD}"
 [ -n "${usage_from:-}" ] && set -- "$@" --from "$usage_from"
 [ "${usage_dry_run:-false}" = "true" ] && set -- "$@" --dry-run
-exec uv run --no-sync python scripts/slice_gate.py "$@"
+exec uv run --no-sync python scripts/ci/slice_gate.py "$@"
 '''
 
 [tasks.all-build]
@@ -193,7 +193,7 @@ uv run --no-sync pre-commit run --all-files --hook-stage manual ||
 description = "Verify Rust and WASM documentation (the nightly docs stage)"
 hide = true
 depends = ["rust-doc", "wasm-doc"]
-run = "scripts/materialization_bench.sh doc-check"
+run = "scripts/benchmarks/materialization_bench.sh doc-check"
 
 [tasks.all-audit]
 description = "Audit dependencies: cargo deny, then OSV-Scanner over all tracked Cargo, uv, and npm lockfiles"
@@ -201,7 +201,7 @@ run = [
   { task = "rust-audit" },
   # The default Maven pom.xml resolver warns on every run; this workspace has no Maven manifests.
   '''
-osv-scanner scan --experimental-disable-plugins=transitivedependency/pomxml \
+osv-scanner scan --x-disable-plugins=transitivedependency/pomxml \
   --lockfile=Cargo.lock \
   --lockfile=uv.lock \
   --lockfile=docs-site/package-lock.json \
@@ -210,8 +210,8 @@ osv-scanner scan --experimental-disable-plugins=transitivedependency/pomxml \
 ]
 
 [tasks.all-clean]
-description = "Remove build artifacts and virtualenvs (scripts/clean_workspace.py --help for targeted cleans)"
-run = ["cargo clean", "python3 scripts/clean_workspace.py"]
+description = "Remove build artifacts and virtualenvs (scripts/ci/clean_workspace.py --help for targeted cleans)"
+run = ["cargo clean", "python3 scripts/ci/clean_workspace.py"]
 
 # ─────────────────────────────────────────────────────────────────
 # Rust
@@ -418,9 +418,9 @@ run = [
     --exclude finstack-quant-py --exclude finstack-quant-wasm \
     --exclude finstack-quant-wasm-macros --exclude finstack-quant-valuations-macros
   ''',
-  "uv run --no-sync python scripts/check_public_api_input_docs.py --skip-build --doc-dir target/rustdoc-json/doc",
-  "uv run --no-sync python scripts/check_deprecated_annotations.py",
-  "uv run --no-sync python scripts/check_single_path.py target/rustdoc-json/doc target/rustdoc-json/single_path_report.md",
+  "uv run --no-sync python scripts/checks/check_public_api_input_docs.py --skip-build --doc-dir target/rustdoc-json/doc",
+  "uv run --no-sync python scripts/checks/check_deprecated_annotations.py",
+  "uv run --no-sync python scripts/checks/check_single_path.py target/rustdoc-json/doc target/rustdoc-json/single_path_report.md",
 ]
 
 [tasks.rust-audit]
@@ -429,7 +429,7 @@ run = "cargo deny check"
 
 [tasks.rust-publish-checks]
 description = "Validate crate publish order and dry-run the first crate"
-run = "uv run --no-sync python scripts/cargo_publish_checks.py"
+run = "uv run --no-sync python scripts/release/cargo_publish_checks.py"
 
 [tasks.rust-bench]
 description = "Run every Criterion benchmark with reduced timing (FQ_BENCH_* to override)"
@@ -501,7 +501,7 @@ run = [
   ''',
   # Runs the gen_* binaries: inventory, $ref graph, and two clean-room trees
   # compared with each other and with the checked-in bytes.
-  "uv run --no-sync python scripts/check_schema_generation.py",
+  "uv run --no-sync python scripts/codegen/check_schema_generation.py",
 ]
 
 # ─────────────────────────────────────────────────────────────────
@@ -511,7 +511,7 @@ run = [
 [tasks.gen-write-schema-registries]
 description = "Regenerate crate JSON schemas via gen_* binaries (a stage of gen-write)"
 hide = true
-run = "uv run --no-sync python scripts/check_schema_generation.py --write"
+run = "uv run --no-sync python scripts/codegen/check_schema_generation.py --write"
 
 [tasks.gen-write-registry-snapshot]
 description = "Regenerate the valuations registry snapshot (a stage of gen-write)"
@@ -523,14 +523,14 @@ description = "Regenerate TypeScript contract types, barrels, and field manifest
 hide = true
 run = [
   "node finstack-quant-wasm/scripts/generate-contract-types.mjs",
-  "uv run --no-sync python scripts/sync_generated_ts_index.py",
+  "uv run --no-sync python scripts/codegen/sync_generated_ts_index.py",
   "node finstack-quant-wasm/scripts/generate-wire-type-fields.mjs",
 ]
 
 [tasks.gen-write-contracts-py]
 description = "Regenerate Python wire TypedDict stubs (a stage of gen-write)"
 hide = true
-run = "uv run --no-sync python scripts/generate_python_wire_types.py"
+run = "uv run --no-sync python scripts/codegen/generate_python_wire_types.py"
 
 [tasks.gen-write]
 # The one regeneration command: every checked-in generated file, in dependency
@@ -540,7 +540,7 @@ run = "uv run --no-sync python scripts/generate_python_wire_types.py"
 description = "Regenerate every checked-in generated file (schemas, fixtures, TypeScript bindings, facade surface, registry snapshot, schema parity golden)"
 run = [
   "uv run --no-project python finstack-quant/core/build/generate_reference_data.py",
-  "uv run --no-project python scripts/generate_embedded_defaults.py",
+  "uv run --no-project python scripts/codegen/generate_embedded_defaults.py",
   # Build only the generator binaries (`gen_*` and `gen_registry_snapshot`)
   # without compiling bindings on the host. `cargo run`
   # cannot select the workspace, so the binaries run from the target directory.
@@ -562,7 +562,7 @@ run = [
   # Export transport metadata separately from the read-only tests.
   "node finstack-quant-wasm/scripts/gen-facade-snapshots.mjs",
   # Last, so every file written above is listed.
-  "uv run --no-sync python scripts/generation_digest.py --write-manifest",
+  "uv run --no-sync python scripts/codegen/generation_digest.py --write-manifest",
 ]
 
 [tasks.gen-check]
@@ -572,12 +572,12 @@ description = "Fail if any generated artifact drifts from its source"
 # and source check stages run concurrently without queuing on Cargo's lock.
 run = """
 set -eu
-before_digest=$(uv run --no-sync python scripts/generation_digest.py --check-manifest)
+before_digest=$(uv run --no-sync python scripts/codegen/generation_digest.py --check-manifest)
 if [ "${FQ_GEN_SKIP_BUILD:-0}" != "1" ]; then
   cargo build --workspace --exclude finstack-quant-py --exclude finstack-quant-wasm --bins
 fi
 FQ_GEN_SKIP_BUILD=1 mise run rust-check-schemas ::: gen-check-contracts ::: gen-check-sources
-after_digest=$(uv run --no-sync python scripts/generation_digest.py)
+after_digest=$(uv run --no-sync python scripts/codegen/generation_digest.py)
 test "$before_digest" = "$after_digest" \
   || (echo "Generated artifacts changed during the check: $before_digest -> $after_digest"; exit 1)
 echo "Generated artifacts are idempotent: sha256:$after_digest"
@@ -590,7 +590,7 @@ run = '''
 set -eu
 node --test --test-timeout=60000 finstack-quant-wasm/tests/scripts/prepare_schema.test.mjs finstack-quant-wasm/tests/scripts/ccm_benchmarks.test.mjs
 node finstack-quant-wasm/scripts/generate-contract-types.mjs --check
-uv run --no-sync python scripts/sync_generated_ts_index.py --check \
+uv run --no-sync python scripts/codegen/sync_generated_ts_index.py --check \
   || (echo 'Generated TypeScript index is out of date'; exit 1)
 node finstack-quant-wasm/scripts/generate-wire-type-fields.mjs --check
 '''
@@ -598,7 +598,7 @@ node finstack-quant-wasm/scripts/generate-wire-type-fields.mjs --check
 [tasks.gen-check-contracts-py]
 description = "Verify the generated Python wire types (a stage of gen-check-contracts)"
 hide = true
-run = "uv run --no-sync python scripts/generate_python_wire_types.py --check"
+run = "uv run --no-sync python scripts/codegen/generate_python_wire_types.py --check"
 
 [tasks.gen-check-contracts]
 description = "Verify the TypeScript and Python types generated from the crate schemas"
@@ -611,8 +611,8 @@ hide = true
 run = '''
 set -eu
 uv run --no-project python finstack-quant/core/build/generate_reference_data.py --check
-uv run --no-project python scripts/generate_embedded_defaults.py --check
-uv run --no-sync python scripts/check_generated_instrument_fixtures.py \
+uv run --no-project python scripts/codegen/generate_embedded_defaults.py --check
+uv run --no-sync python scripts/codegen/check_generated_instrument_fixtures.py \
   || (echo 'Generated instrument fixtures do not match the registry manifest'; exit 1)
 '''
 
@@ -626,13 +626,13 @@ uv run --no-sync python scripts/check_generated_instrument_fixtures.py \
 description = "Create the virtualenv and install Python dev dependencies"
 run = [
   "uv sync --group dev --no-install-project",
-  "uv run --no-sync python scripts/install_notebook_path.py",
+  "uv run --no-sync python scripts/ci/install_notebook_path.py",
 ]
 
 [tasks.python-build]
 description = "Build the Python bindings in place (--release for an optimized build)"
 usage = 'flag "--release" help="Release profile (slower compile, faster runtime)"'
-run = 'uv run --no-sync maturin develop{% if usage.release %} --release{% endif %} && uv run --no-sync python scripts/install_notebook_path.py'
+run = 'uv run --no-sync maturin develop{% if usage.release %} --release{% endif %} && uv run --no-sync python scripts/ci/install_notebook_path.py'
 
 [tasks.python-test]
 description = "Build the bindings, then run the fast Python tests (--all for the full suite)"
@@ -694,11 +694,11 @@ trap 'rm -rf "$tmp"' EXIT
   exit "$s"
 ) >"$tmp/ruff.out" 2>"$tmp/ruff.err" &
 p1=$!
-uv run --no-sync python scripts/check_python_api_input_docs.py >"$tmp/api-docs.out" 2>"$tmp/api-docs.err" &
+uv run --no-sync python scripts/checks/check_python_api_input_docs.py >"$tmp/api-docs.out" 2>"$tmp/api-docs.err" &
 p2=$!
-uv run --no-sync python scripts/check_pyo3_no_inline_docs.py >"$tmp/pyo3-docs.out" 2>"$tmp/pyo3-docs.err" &
+uv run --no-sync python scripts/checks/check_pyo3_no_inline_docs.py >"$tmp/pyo3-docs.out" 2>"$tmp/pyo3-docs.err" &
 p3=$!
-uv run --no-sync python scripts/check_python_input_forms.py >"$tmp/input-forms.out" 2>"$tmp/input-forms.err" &
+uv run --no-sync python scripts/checks/check_python_input_forms.py >"$tmp/input-forms.out" 2>"$tmp/input-forms.err" &
 p4=$!
 (
   rustc --edition 2024 --test finstack-quant-py/build/pydoc.rs -o "$tmp/pydoc-tests" \
@@ -1186,7 +1186,7 @@ npm --prefix finstack-quant-wasm run format >"$tmp/format.out" 2>"$tmp/format.er
 p1=$!
 npm --prefix finstack-quant-wasm run lint >"$tmp/lint.out" 2>"$tmp/lint.err" &
 p2=$!
-python3 scripts/check_wasm_boundary.py >"$tmp/boundary.out" 2>"$tmp/boundary.err" &
+python3 scripts/checks/check_wasm_boundary.py >"$tmp/boundary.out" 2>"$tmp/boundary.err" &
 p3=$!
 
 status=0
@@ -1284,7 +1284,7 @@ uv run --no-sync python docs-site/gen/build_site.py "$@"
 [tasks.stamp-version]
 description = "Write a version into the Cargo and npm manifests (CI stamps build versions; bumps master after a release branch is cut)"
 usage = 'arg "<version>" help="SemVer version, e.g. 0.12.0-rc.1 or 0.12.0-dev.202610210600"'
-run = 'uv run --no-sync python scripts/stamp_version.py "${usage_version?}"'
+run = 'uv run --no-sync python scripts/release/stamp_version.py "${usage_version?}"'
 
 [tasks.release-check-upstream]
 description = "Fail if a release branch carries a commit with no equivalent on master"
@@ -1292,7 +1292,7 @@ usage = '''
 arg "[base]" help="Ref the branch was cut from or merges into" default="origin/master"
 arg "[head]" help="Ref to check" default="HEAD"
 '''
-run = 'uv run --no-sync python scripts/check_release_upstream.py check "${usage_base?}" "${usage_head?}"'
+run = 'uv run --no-sync python scripts/release/check_release_upstream.py check "${usage_base?}" "${usage_head?}"'
 
 [tasks.wheel-local]
 description = "Build a release wheel for the current platform and Python"

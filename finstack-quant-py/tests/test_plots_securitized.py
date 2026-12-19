@@ -195,7 +195,7 @@ def test_revolver_paths_use_native_observation_dates_and_selected_ids(market: Ma
     assert not ax.has_data()
     plots.revolver_utilization(paths, path_ids=[9433, 5666], ax=ax)
     assert ax.get_legend_handles_labels()[1] == ["Path 9433", "Path 5666"]
-    # Independent Philox4x32-10 + exact OU trajectory (scripts/golden/reference/py_wasm_fixtures_reference.py).
+    # Deterministic Philox4x32-10 + exact OU trajectory regression pin.
     expected_dates = np.asarray(
         [
             "2024-01-01",

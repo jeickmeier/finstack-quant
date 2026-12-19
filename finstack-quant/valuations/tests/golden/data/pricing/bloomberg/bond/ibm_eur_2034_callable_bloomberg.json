@@ -12,7 +12,7 @@
     "last_reviewed_by": "codex",
     "last_reviewed_on": "2026-10-11",
     "review_interval_months": 6,
-    "regen_command": "Manual Bloomberg screen transcription; rebuild projection only: uv run --no-sync python scripts/golden/ibm_asw_projection.py --write",
+    "regen_command": "Manual Bloomberg screen transcription; rebuild projection only: uv run --no-sync python scripts/golden/bloomberg/ibm_asw_projection.py --write",
     "screenshots": [
       {
         "path": "screenshots/ibm_eur_2034_callable__description.png",
