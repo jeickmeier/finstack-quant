@@ -43,8 +43,9 @@ GOLDEN_FIXTURE_FILTER=usd_sofr_5y \
 
 `GOLDEN_FIXTURE_FILTER` is a plain substring match against each fixture's path.
 
-The fixture walk (`golden_pricing_fixtures_from_existing_json_files`) is
-`#[ignore]`d because it prices every committed fixture, as is the
+The `golden_pricing_fixtures_*` tests split the fixture walk by source so
+nextest can schedule and time each group independently. They run only in
+the slow suite, as does the
 structured-credit DV01 repricing check in [`pricing_common.rs`](pricing_common.rs);
 the schema and discovery tests in [`walk.rs`](walk.rs) and the SABR entry point
 in [`sabr.rs`](sabr.rs) run on the default path. Every run writes a per-metric CSV

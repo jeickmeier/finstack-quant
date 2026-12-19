@@ -146,6 +146,11 @@ strip = "none"
 opt-level = 0
 strip = "none"
 
+[profile.coverage]
+# Keep dev assertions, but optimize the instrumented pricing tests.
+inherits = "dev"
+opt-level = 2
+
 [profile.release]
 opt-level = 3
 lto = "fat"
