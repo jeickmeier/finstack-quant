@@ -406,8 +406,7 @@ fn tarn_capture_reconciles_payments_at_their_bank_accounts() {
         assert_eq!(fixings[0], 0.0);
         assert_eq!(fixings.len(), tarn.payment_dates.len());
         assert_eq!(path.cashflows.last().unwrap().component, "redemption");
-        // Verified by `scripts/golden/reference/exotics_equity_mc_reference.py`
-        // (`verify_hw1f_exotics`) via independent Philox4x32-10 and HW1F
+        // Deterministic Philox4x32-10 and HW1F regression pin
         // Cholesky + bond reconstruction for the three payment DFs and PV.
         let (expected, dfs, banks, amounts) = match path.path_id {
             14 => (

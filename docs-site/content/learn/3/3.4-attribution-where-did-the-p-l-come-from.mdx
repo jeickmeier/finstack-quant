@@ -44,6 +44,7 @@ The source table retains opening and closing USD values and dated coupons for ea
 {/* notebook-block notebook="03_analytics/portfolio_returns_and_attribution.ipynb" cell="three-period-attribution" role="build" */}
 ```python exec id=three-period-attribution role=build
 from datetime import date
+from decimal import Decimal
 
 from _shared.analyst_book import build_book
 from _shared.analyst_history import history_market, history_quotes, performance_history
@@ -81,6 +82,14 @@ def sleeve(as_of: date) -> Portfolio:
 
 cashflows = aggregate_full_cashflows(sleeve(AS_OF), history_market(AS_OF)).to_pandas()
 
+brinson_basis = {
+    "portfolio_series_id": "PORT",
+    "benchmark_series_id": "BENCH",
+    "return_policy": "total_return",
+    "valuation": "dirty settlement",
+    "fx": "native USD",
+    "fees": "net of fees",
+}
 brinson_periods, rows = [], []
 for start, end in zip(history_dates[:-1], history_dates[1:], strict=True):
     begin = value_portfolio(sleeve(start), history_market(start), metrics=[])
@@ -96,7 +105,9 @@ for start, end in zip(history_dates[:-1], history_dates[1:], strict=True):
 
     returns_by_id = {iid: (ending[iid] + receipts[iid]) / beginning[iid] - 1 for iid in ids}
     total_begin = sum(beginning.values())
-    weights = {iid: beginning[iid] / total_begin for iid in ids}
+    q = Decimal("1e-16")
+    w0 = (Decimal(str(beginning[ids[0]])) / Decimal(str(total_begin))).quantize(q)
+    weights = {ids[0]: str(w0), ids[1]: str(Decimal("1") - w0)}
 
     # An explicit 50/50 rebalanced benchmark holds the same two sector instruments.
     # Selection is consequently zero; active return measures allocation alone.
@@ -104,13 +115,19 @@ for start, end in zip(history_dates[:-1], history_dates[1:], strict=True):
         {
             "sector": iid,
             "portfolio_weight": weights[iid],
-            "benchmark_weight": 0.5,
+            "benchmark_weight": "0.5",
             "portfolio_return": returns_by_id[iid],
             "benchmark_return": returns_by_id[iid],
         }
         for iid in ids
     ]
-    bf = brinson_fachler(period)
+    period_cfg = {
+        "start": start.isoformat(),
+        "end": end.isoformat(),
+        "currency": "USD",
+        "basis": brinson_basis,
+    }
+    bf = brinson_fachler(period, period_cfg)
     brinson_periods.append(bf)
 
     for iid in ids:
@@ -234,20 +251,22 @@ The waterfall uses the reconciled USD factors. Its last bar is the portfolio's r
 case = [
     {
         "sector": "Equity",
-        "portfolio_weight": 0.7,
-        "benchmark_weight": 0.5,
+        "portfolio_weight": "0.7",
+        "benchmark_weight": "0.5",
         "portfolio_return": 0.07,
         "benchmark_return": 0.10,
     },
     {
         "sector": "Bonds",
-        "portfolio_weight": 0.3,
-        "benchmark_weight": 0.5,
+        "portfolio_weight": "0.3",
+        "benchmark_weight": "0.5",
         "portfolio_return": 0.01,
         "benchmark_return": 0.02,
     },
 ]
-r = brinson_fachler(case)
+r = brinson_fachler(
+    case, {"start": "2025-01-01", "end": "2025-04-01", "currency": "USD", "basis": brinson_basis}
+)
 tables.show(r.to_pandas(), index=False)
 print(
     "Overweight the stronger benchmark sector, yet underperform within both sectors; allocation is positive while selection is negative."

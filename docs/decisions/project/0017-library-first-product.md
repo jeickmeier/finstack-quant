@@ -48,7 +48,7 @@ particular application.
 
 - Use headless library checks and clean consumer-package tests to detect
   dependencies on UI or documentation application infrastructure.
-- `scripts/check_docs_boundary.py` fails when a file under `finstack-quant/`,
+- `scripts/checks/check_docs_boundary.py` fails when a file under `finstack-quant/`,
   `finstack-quant-py/` or `finstack-quant-wasm/` names `docs-site`, so no
   engine or binding test reads a docs-site file.
 - `mise run wasm-consumer-check` installs the packed npm tarball into a fresh

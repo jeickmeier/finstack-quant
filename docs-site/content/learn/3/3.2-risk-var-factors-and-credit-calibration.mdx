@@ -4,7 +4,7 @@ title: "Risk: VaR, Factors, and Credit Calibration"
 description: "Audit tail estimators and horizon scaling, fit aligned return factors, and turn a calibrated credit covariance into explicitly dimensioned risk."
 desk_question: "How much can this book lose, over which horizon, and which exposures explain that estimate?"
 references: ["#jpmorgan1996RiskMetrics", "#artzner1999CoherentRisk", "#cornishFisher1937", "#mcneil-frey-embrechts-qrm", "#fama-french-1993", "#ben-dor-2007-dts", "#ledoitwolf2004", "#joanesGill1998"]
-api: ["finstack_quant.analytics.Performance", "finstack_quant.core.math.linalg.ledoit_wolf_shrinkage", "finstack_quant.features.neutralize_and_zscore", "finstack_quant.models.factor.risk.position_risk_report"]
+api: ["finstack_quant.analytics.Performance", "finstack_quant.core.math.linalg.ledoit_wolf_shrinkage", "finstack_quant.features.neutralize", "finstack_quant.models.factor.risk.position_risk_report"]
 status: "published"
 ---
 
@@ -560,11 +560,13 @@ The native helper neutralizes the cross-section and uses a population standard d
 
 {/* notebook-block notebook="03_analytics/risk_and_factor_analytics.ipynb" cell="neutralize-exposure-signal" role="exercise" */}
 ```python exec id=neutralize-exposure-signal role=exercise
-from finstack_quant.features import neutralize_and_zscore
+from finstack_quant.features import neutralize
 
 raw_signal = [1.0, 2.0, 2.0, 4.0]
 market_exposure = [0.0, 1.0, 0.0, 1.0]
-scores = np.asarray(neutralize_and_zscore(raw_signal, ["2025-01-15"] * 4, [market_exposure]))
+scores = np.asarray(
+    neutralize(raw_signal, ["2025-01-15"] * 4, [market_exposure], {"output": "zscore"})
+)
 print("Aligned neutralized population-z-scores:", scores)
 print(
     "Neutrality removes this linear exposure in this cross-section; it is not a forecast of alpha."

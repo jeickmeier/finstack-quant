@@ -6,7 +6,7 @@
     "description": "Self-test fixture for SVI equity vol surface calibration. AAPL 1Y call option, strike 175, 100-share notional. Two-step envelope: USD-OIS discount + AAPL-EQUITY-SVI-VOL SVI surface fitted from 15 OptionVol quotes (3 expiries × 5 strikes, quadratic smile). Closes the svi_surface step coverage gap (the last remaining primary step kind without a golden after §20).",
     "valuation_date": "2026-05-08",
     "source": "formula",
-    "source_detail": "Self-test fixture closing the svi_surface step coverage gap. Two-step plan: SOFR OIS discount calibration, then SVI surface fitting from a 3 expiries × 5 strikes (quadratic-smile) OptionVol quote grid. SVI requires ≥5 strikes per the step's validation. Spot=175 (override on the step), base date 2026-05-08. Converged SVI outputs independently derived via scripts/golden/reference/regression_equity.py (exact Gauss-Newton raw SVI fit with solver max_iterations=10000 so the engine's Levenberg-Marquardt fitter converges across all three slices rather than stopping at the former 300-iteration cap).",
+    "source_detail": "Self-test calibration-envelope regression pin closing the svi_surface step coverage gap. Two-step plan: SOFR OIS discount calibration, then SVI surface fitting from a 3 expiries × 5 strikes (quadratic-smile) OptionVol quote grid. SVI requires ≥5 strikes per the step's validation. Spot=175 (override on the step), base date 2026-05-08. Converged SVI outputs recorded with solver max_iterations=10000 so the engine's Levenberg-Marquardt fitter converges across all three slices rather than stopping at the former 300-iteration cap.",
     "captured_by": "claude",
     "captured_on": "2026-05-10",
     "last_reviewed_by": "claude",

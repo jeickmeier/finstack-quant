@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.measure_credit_coverage import main, measure
+from scripts.ci.measure_credit_coverage import main, measure
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "docs/examples/credit-coverage.csv"
 

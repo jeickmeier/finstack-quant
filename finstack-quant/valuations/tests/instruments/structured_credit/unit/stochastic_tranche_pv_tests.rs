@@ -271,8 +271,7 @@ fn registry_scenario_shock_reaches_stochastic_details_and_measures_once() {
     let result = stochastic_two_estimators(&shocked, &market);
     let details = stochastic_details(&result);
 
-    // QuantLib 1.43 NYSE payment dates (verified by
-    // scripts/golden/reference/cmo_rmbs_reference.py). Offline discounting of 24
+    // NYSE payment dates; regression pin for discounting 24
     // monthly USD 5k pool coupons and USD 1M redemption against 0.90
     // at 5 years, ACT/365F. The senior earns 5% ACT/360 on USD 800k.
     // Prices are per 100. Deterministic collateral has zero sampling error.

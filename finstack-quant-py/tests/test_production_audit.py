@@ -91,6 +91,9 @@ def test_bermudan_exercise_after_dividend_uses_ex_dividend_spot() -> None:
         6.846724486800689, abs=1e-9
     )
     controls["tree_node_budget"] = 67160
+    with pytest.raises(RuntimeError, match="distinct contractual dates collapse"):
+        price_instrument(f["instrument"], market, f["as_of"], "black76", [])
+    controls["tree_node_budget"] = 20502
     with pytest.raises(RuntimeError, match="node evaluations"):
         price_instrument(f["instrument"], market, f["as_of"], "black76", [])
 

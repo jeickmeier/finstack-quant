@@ -109,7 +109,8 @@ impl<'a> Horizon<'a> {
         let pv = horizon_value(
             instrument.as_ref(),
             &market,
-            Some(opening),
+            opening,
+            true,
             as_of_t0,
             as_of_t1,
         )?;
@@ -139,7 +140,8 @@ impl<'a> Horizon<'a> {
         horizon_value(
             self.instrument.as_ref(),
             market,
-            Some(opening),
+            opening,
+            true,
             self.as_of_t0,
             self.as_of_t1,
         )
@@ -677,9 +679,8 @@ pub(super) fn restored_family_factor(
     let pv_with_t0 = crate::pnl_support::horizon_value(
         request.instrument.as_ref(),
         &market_with_t0,
-        flags
-            .contains(MarketRestoreFlags::VOL)
-            .then_some(request.market_t0),
+        request.market_t0,
+        flags.contains(MarketRestoreFlags::VOL),
         request.as_of_t0,
         request.as_of_t1,
     )?;

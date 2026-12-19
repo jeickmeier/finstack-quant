@@ -157,13 +157,13 @@
         "solution_and_assertions": "Complete visible notebook solution, independent fresh displayed build baseline, executed financial assertions and interpretation in the lesson."
       },
       {
-        "notebook": "02_pricing/instruments/loans_and_credit_facilities.ipynb",
-        "cell_id": "c2-exercise-fee",
-        "role": "exercise",
-        "status": "proven",
+        "notebook": null,
+        "cell_id": null,
+        "role": "prose",
+        "status": "complete",
         "original_group": "b",
         "original_requirement": "Find commitment-fee versus facility-fee break-even utilization",
-        "solution_and_assertions": "Complete visible notebook solution, independent fresh displayed build baseline, executed financial assertions and interpretation in the lesson."
+        "solution_and_assertions": "Complete written break-even solution comparing 50 bp undrawn commitment fee against 20 bp facility fee on USD 10M (60% break-even utilization and USD 40k/30k/10k undrawn fees at 20%/40%/80%)."
       },
       {
         "notebook": "02_pricing/instruments/loans_and_credit_facilities.ipynb",
@@ -806,13 +806,13 @@
         "solution_and_assertions": "Complete visible notebook solution, independent fresh displayed build baseline, executed financial assertions and interpretation in the lesson."
       },
       {
-        "notebook": "02_pricing/instruments/commodities.ipynb",
-        "cell_id": "v3-exercise-crack",
-        "role": "exercise",
-        "status": "proven",
+        "notebook": null,
+        "cell_id": null,
+        "role": "prose",
+        "status": "complete",
         "original_group": "b",
         "original_requirement": "Sketch unit-consistent 3:2:1 crack-spread hedge",
-        "solution_and_assertions": "Complete visible notebook solution, independent fresh displayed build baseline, executed financial assertions and interpretation in the lesson."
+        "solution_and_assertions": "Complete written 3:2:1 crack-spread hedge solution reconciling USD 2.25M crude cost, USD 2.016M gasoline and USD 1.05M distillate proceeds, USD 816k margin (USD 27.20/bbl), futures counts, and USD 1/bbl parallel invariance."
       },
       {
         "notebook": "02_pricing/instruments/commodities.ipynb",

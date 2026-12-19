@@ -30,7 +30,7 @@ pub(crate) struct MonteCarloDefaults {
 /// The `rust.european_pricer`, `rust.path_dependent_pricer` and `rust.hw1f`
 /// sections of the same JSON file are not read here: they are compiled into
 /// the constants of `generated_defaults.rs`, and
-/// `scripts/generate_embedded_defaults.py` validates their keys and ranges.
+/// `scripts/codegen/generate_embedded_defaults.py` validates their keys and ranges.
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct RustDefaults {
     /// Generic engine defaults.

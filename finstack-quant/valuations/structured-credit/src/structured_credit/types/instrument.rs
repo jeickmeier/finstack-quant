@@ -36,16 +36,171 @@ impl CashflowScheduleSource for StructuredCredit {
             .into_values()
             .flat_map(|result| result.detailed_flows.into_iter())
             .collect();
-        self.projected_schedule(detailed_flows)
+        let projected_fixings = self.collect_projected_fixings(context, as_of)?;
+        self.projected_schedule(detailed_flows, projected_fixings)
     }
 }
 
 impl StructuredCredit {
+    /// Collect raw projected benchmark fixings across hedge swaps, instrument
+    /// collateral, floating pool assets/reinvestment terms, and floating debt
+    /// tranches without altering `SimulationRun`'s wire schema.
+    pub(crate) fn collect_projected_fixings(
+        &self,
+        context: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<Vec<finstack_quant_cashflows::fixings::ProjectedFixing>> {
+        use finstack_quant_cashflows::fixings::ProjectedFixing;
+        use finstack_quant_core::dates::{DayCount, DayCountContext};
+        use std::collections::{BTreeMap, BTreeSet};
+
+        let resolved = self.resolved_for_pricing()?;
+        let Some(prepared) =
+            crate::structured_credit::pricing::simulation_engine::prepare_deal_simulation(
+                &resolved, as_of,
+            )?
+        else {
+            return Ok(Vec::new());
+        };
+
+        let mut observations: Vec<ProjectedFixing> = Vec::new();
+        let mut seen: BTreeMap<(String, Date), f64> = BTreeMap::new();
+        let mut push_unique = |obs: ProjectedFixing| {
+            let Some(val) = obs.value else {
+                observations.push(obs);
+                return;
+            };
+            let key = (obs.series_id.clone(), obs.date);
+            if let Some(prev) = seen.get(&key)
+                && prev.total_cmp(&val).is_eq()
+            {
+                return;
+            }
+            seen.insert(key, val);
+            observations.push(obs);
+        };
+
+        // 1. Hedge swap schedules (canonical RateSpec/CashFlowSchedule).
+        for hedge in &resolved.hedge_swaps {
+            let schedule = hedge.swap.raw_cashflow_schedule(context, as_of)?;
+            for pf in schedule.get_meta().projected_fixings.iter().cloned() {
+                push_unique(pf);
+            }
+        }
+
+        // 2. Instrument collateral schedules (canonical RateSpec/CashFlowSchedule).
+        if let Some(collateral) = &resolved.pool.instruments {
+            for bond in &collateral.bonds {
+                let schedule = bond.raw_cashflow_schedule(context, as_of)?;
+                for pf in schedule.get_meta().projected_fixings.iter().cloned() {
+                    push_unique(pf);
+                }
+            }
+            for loan in &collateral.term_loans {
+                let schedule = loan.raw_cashflow_schedule(context, as_of)?;
+                for pf in schedule.get_meta().projected_fixings.iter().cloned() {
+                    push_unique(pf);
+                }
+            }
+            for revolver in &collateral.revolvers {
+                let schedule = revolver.raw_cashflow_schedule(context, as_of)?;
+                for pf in schedule.get_meta().projected_fixings.iter().cloned() {
+                    push_unique(pf);
+                }
+            }
+        }
+
+        // 3. Floating debt tranches (canonical RateSpec). Disagreeing canonical
+        //    values are still forwarded so `fill_crossed_fixings` fails closed.
+        for tranche in &resolved.tranches.tranches {
+            if tranche.seniority == TrancheSeniority::Equity {
+                continue;
+            }
+            for period in &prepared.periods {
+                let accrual = tranche.day_count.year_fraction(
+                    period.accrual_start,
+                    period.accrual_end,
+                    DayCountContext::default(),
+                )?;
+                if let Some(pf) = tranche.coupon.projected_fixing_for_period(
+                    period.accrual_start,
+                    period.accrual_end,
+                    accrual,
+                    as_of,
+                    context,
+                )? {
+                    push_unique(pf);
+                }
+            }
+        }
+
+        let canonical_keys: BTreeSet<(String, Date)> = observations
+            .iter()
+            .map(|pf| (pf.series_id.clone(), pf.date))
+            .collect();
+
+        // 4. Floating pool assets and reinvestment assumptions (unadjusted pool
+        //    proxy). Only emit dates not already covered by canonical sources.
+        let weekends_only = finstack_quant_core::dates::calendar_by_id_strict("weekends_only")?;
+        let mut pool_term_keys: BTreeSet<(String, Date)> = BTreeSet::new();
+        let mut pool_specs: Vec<(&str, DayCount, i32)> = resolved
+            .pool
+            .assets
+            .iter()
+            .filter_map(|asset| {
+                let fwd_id = asset.forward_curve_id.as_deref()?;
+                let lag = asset.reset_lag_days?;
+                Some((fwd_id, asset.day_count, lag))
+            })
+            .collect();
+        if let Some(reinv) = resolved
+            .pool
+            .reinvestment_period
+            .as_ref()
+            .and_then(|r| r.assumptions.as_ref())
+            && let Some(fwd_id) = reinv.forward_curve_id.as_deref()
+            && let Some(lag) = reinv.reset_lag_days
+        {
+            pool_specs.push((fwd_id, DayCount::Act360, lag));
+        }
+        for (fwd_id, day_count, reset_lag_days) in pool_specs {
+            let fwd = context.get_forward(fwd_id)?;
+            let series_id = fixing_series_id(fwd_id);
+            for period in &prepared.periods {
+                let fixing_date = period
+                    .accrual_start
+                    .add_business_days(-reset_lag_days, weekends_only)?;
+                if fixing_date < fwd.base_date() {
+                    continue;
+                }
+                let key = (series_id.clone(), fixing_date);
+                if canonical_keys.contains(&key) || !pool_term_keys.insert(key) {
+                    continue;
+                }
+                let rate = crate::structured_credit::pricing::simulation_engine::period_helpers::term_rate_for_period(
+                    fwd.as_ref(),
+                    context,
+                    period.accrual_start,
+                    day_count,
+                    reset_lag_days,
+                )?;
+                observations.push(ProjectedFixing {
+                    series_id: series_id.clone(),
+                    date: fixing_date,
+                    value: Some(rate),
+                });
+            }
+        }
+
+        Ok(observations)
+    }
+
     /// Projected deal schedule from the detailed flows of one deterministic
     /// simulation run, in tranche iteration order.
     fn projected_schedule(
         &self,
         detailed_flows: Vec<CashFlow>,
+        projected_fixings: Vec<finstack_quant_cashflows::fixings::ProjectedFixing>,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         schedule_from_classified_flows(
             detailed_flows,
@@ -55,6 +210,7 @@ impl StructuredCredit {
                 meta: finstack_quant_cashflows::builder::CashFlowMeta {
                     representation:
                         finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
+                    projected_fixings,
                     ..Default::default()
                 },
             },
@@ -103,7 +259,7 @@ impl CashflowScheduleSource for RunFlows<'_> {
             .values()
             .flat_map(|result| result.detailed_flows.iter().cloned())
             .collect();
-        self.deal.projected_schedule(detailed_flows)
+        self.deal.projected_schedule(detailed_flows, Vec::new())
     }
 }
 

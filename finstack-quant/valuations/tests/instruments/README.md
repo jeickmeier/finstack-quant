@@ -66,7 +66,7 @@ tag's fixture is `json_examples/<tag>.json`. A tag with
 on canonical bytes. `registry_coverage.rs` asserts the manifest, the registry,
 and the directory agree exactly in both directions — a new instrument that is
 registered but not manifested, or manifested but not on disk, fails there.
-`scripts/check_generated_instrument_fixtures.py` (run by `mise run gen-check`)
+`scripts/codegen/check_generated_instrument_fixtures.py` (run by `mise run gen-check`)
 enforces the same invariant outside cargo.
 
 ## Shared helpers

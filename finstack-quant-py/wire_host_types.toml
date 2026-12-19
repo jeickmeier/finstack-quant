@@ -1,6 +1,6 @@
 # Wire types that the bindings also accept as a host object.
-# Written by scripts/prove_python_wire_host_types.py --write; do not edit by hand.
-# Read by scripts/generate_python_wire_types.py; re-proved by tests/test_wire_host_types.py.
+# Written by scripts/codegen/prove_python_wire_host_types.py --write; do not edit by hand.
+# Read by scripts/codegen/generate_python_wire_types.py; re-proved by tests/test_wire_host_types.py.
 
 [host_types]
 AccountType = "finstack_quant.statements_analytics.AccountType"

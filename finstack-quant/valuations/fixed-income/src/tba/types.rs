@@ -396,6 +396,51 @@ impl finstack_quant_valuations_core::instruments::Instrument for AgencyTba {
         self.effective_settlement_date().ok()
     }
 
+    fn projected_fixing_observations(
+        &self,
+        _market: &finstack_quant_core::market_data::context::MarketContext,
+        _as_of: Date,
+    ) -> finstack_quant_core::Result<Vec<finstack_quant_cashflows::fixings::ProjectedFixing>> {
+        Ok(Vec::new())
+    }
+
+    fn period_cash_override(
+        &self,
+        _curves: &finstack_quant_core::market_data::context::MarketContext,
+        _start_date: Date,
+        end_date: Date,
+        base_currency: finstack_quant_core::currency::Currency,
+    ) -> finstack_quant_core::Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>>
+    {
+        if end_date < self.effective_settlement_date()? {
+            let zero = Money::from((0_i64, base_currency));
+            return Ok(Some(finstack_quant_valuations_core::metrics::PeriodCash {
+                total: zero,
+                income: zero,
+            }));
+        }
+        Ok(None)
+    }
+
+    fn theta_observed_state(
+        &self,
+        _market: &finstack_quant_core::market_data::context::MarketContext,
+        _as_of: Date,
+        rolled_date: Date,
+        _model: finstack_quant_valuations_core::pricer::ModelKey,
+    ) -> finstack_quant_core::Result<
+        Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
+    > {
+        let settlement = self.effective_settlement_date()?;
+        if rolled_date >= settlement {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "AgencyTba '{}' theta horizon reaches physical settlement on {settlement}. Represent the delivered pool separately.",
+                self.id
+            )));
+        }
+        Ok(None)
+    }
+
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 

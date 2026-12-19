@@ -1,4 +1,4 @@
-"""Unit tests for `scripts/ci_report.py`."""
+"""Unit tests for `scripts/ci/ci_report.py`."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from scripts import ci_report
+from scripts.ci import ci_report
 
 if TYPE_CHECKING:
     from pathlib import Path

@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-_SCRIPT = Path(__file__).parents[1] / "check_pyo3_no_inline_docs.py"
+_SCRIPT = Path(__file__).parents[1] / "checks" / "check_pyo3_no_inline_docs.py"
 _SPEC = importlib.util.spec_from_file_location("check_pyo3_no_inline_docs", _SCRIPT)
 assert _SPEC is not None
 assert _SPEC.loader is not None

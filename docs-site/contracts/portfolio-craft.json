@@ -170,7 +170,7 @@
       "finstack_quant.core.market_data.DiscountCurve",
       "finstack_quant.core.market_data.MarketContext",
       "finstack_quant.core.math.linalg",
-      "finstack_quant.features.neutralize_and_zscore",
+      "finstack_quant.features.neutralize",
       "finstack_quant.models.factor.credit.CreditCalibrator",
       "finstack_quant.models.factor.credit.CreditFactorModel",
       "finstack_quant.models.factor.credit.FactorCovarianceForecast",
@@ -196,7 +196,7 @@
       "Multi-factor OLS is unrestricted, uses already-excess factors and zero risk-free return in this fixture; residual orthogonality, R-squared and benchmark beta are checked against NumPy references.",
       "CreditCalibrator takes decimal spreads; the calibrated spread-decomposition outputs are in basis points. DTS calibration supplies explicit spread durations.",
       "The stored credit covariance is annualized. Ten business days on a 252-day basis multiply both systematic and issuer residual variances by 10 / 252. Illustrative USD 1000 per native factor-unit exposures cover systematic risk only.",
-      "neutralize_and_zscore uses population standard deviation; the exercise asserts mean zero, exposure orthogonality and population variance one."
+      "neutralize(..., {\"output\": \"zscore\"}) uses population standard deviation; the exercise asserts mean zero, exposure orthogonality and population variance one."
     ]
   },
   {

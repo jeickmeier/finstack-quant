@@ -78,8 +78,7 @@ fn linear_targets_require_their_signed_quote_exposure() {
 }
 
 /// End-to-end `BreakevenMode::Linear` coverage for every non-bond `BreakevenTarget`
-/// through real production instruments, asserted against offline analytical and
-/// quadrature references from `scripts/golden/reference/breakeven_targets_reference.py`.
+/// through real production instruments, asserted against fixed regression pins.
 #[test]
 fn linear_targets_compute_end_to_end_across_all_eight_non_bond_instruments() {
     use finstack_quant_cashflows::builder::ScheduleParams;

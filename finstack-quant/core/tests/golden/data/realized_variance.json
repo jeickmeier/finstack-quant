@@ -14,8 +14,8 @@
     },
     "generated": {
       "at": "2026-12-17T00:00:00Z",
-      "by": "scripts.golden.reference.realized_variance_reference",
-      "command": "uv run --no-sync python -m scripts.golden.reference.realized_variance_reference"
+      "by": "scripts.golden.academic.realized_variance_reference",
+      "command": "uv run --no-sync python -m scripts.golden.academic.realized_variance_reference"
     },
     "status": "certified",
     "schema_version": 1

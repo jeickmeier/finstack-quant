@@ -32,14 +32,14 @@ globs:
   `#[doc(hidden)] pub` modules (such as `valuations_core::instruments::pricing::overnight`)
   hold only family-internal helpers that other workspace crates need; a public
   type is defined in a visible module, never inside a hidden one and lifted out.
-  `scripts/check_single_path.py` (rustdoc JSON) enforces this and runs in
+  `scripts/checks/check_single_path.py` (rustdoc JSON) enforces this and runs in
   `rust-doc` (`mise run all --full`); run it with `--compare <base JSON>` after
   making a module private, because a public item left unnameable produces no
   compiler warning.
 - **File size: 1000 lines desired, 2000 lines maximum** (measured on Rust
   source lines under `src/`, excluding `#[cfg(test)]` items, `tests.rs` and
   generated files). Split a submodule out once it passes ~1000; 2000 is a hard
-  limit (enforced by `scripts/check_loc.py`, the pre-commit `rust-loc` hook,
+  limit (enforced by `scripts/checks/check_loc.py`, the pre-commit `rust-loc` hook,
   which also reports the files over 1000). Rationale: this is a numerics library where a
   single pricing model or waterfall is genuinely cohesive at that size, and
   splitting purely to hit a smaller number fragments logic that reads better
@@ -67,7 +67,7 @@ pub struct MyType;
   `dead_code`, `unused_imports`, `clippy::expect_used`, `clippy::unwrap_used`,
   `clippy::too_many_arguments` or `missing_docs` is not permitted outside `#[cfg(test)]`:
   delete the item, `cfg`-gate a platform-specific one, propagate the error, or take a
-  params struct (enforced by `scripts/check_lint_suppressions.py`).
+  params struct (enforced by `scripts/checks/check_lint_suppressions.py`).
 
 ### Mathematical Utilities Organization
 

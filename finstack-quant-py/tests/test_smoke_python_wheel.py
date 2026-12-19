@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
-_SCRIPT_PATH = Path(__file__).resolve().parents[2] / "scripts" / "smoke_python_wheel.py"
+_SCRIPT_PATH = Path(__file__).resolve().parents[2] / "scripts" / "release" / "smoke_python_wheel.py"
 
 
 def test_packaged_wheel_smoke_uses_public_pricing_surface() -> None:

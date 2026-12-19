@@ -16,10 +16,8 @@ mise run python-build
 ```
 
 The development build is appropriate for lesson work. A release build is only necessary when measuring performance or validating release behavior.
-The full publication entrypoint, `mise run docs-site-build`, repeats the dependency
-sync and extension build before it accepts any snippet, notebook, or site evidence.
-To browse this site locally, run `mise run docs-site-install` once, then
-`mise run docs-site-dev`.
+The publication entrypoint, `mise run docs-site-build`, rebuilds the Python extension (defaulting to dev locally, or `--release` when `--release` / `CI` / `FQ_DOCS_SITE_RELEASE=1` is set), ensures full Rust and WASM API documentation sources exist, and executes every lesson, notebook, and check.
+To browse this site locally, run `mise run docs-site-install` once (and `mise run docs-site-api` for full Rust and WASM signatures), then `mise run docs-site-dev`.
 
 ## Open the companion labs
 

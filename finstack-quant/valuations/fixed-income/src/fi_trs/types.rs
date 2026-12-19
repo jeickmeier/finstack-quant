@@ -155,6 +155,10 @@ pub struct FiIndexTotalReturnSwap {
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for scenario selection and tagging
     pub attributes: Attributes,
+    /// Opening index levels carried across reset boundaries for a held-market horizon roll.
+    #[serde(skip)]
+    #[builder(skip)]
+    pub(crate) theta_fixings: Vec<(Date, f64)>,
 }
 
 finstack_quant_valuations_core::validate_on_deserialize!(FiIndexTotalReturnSwap);
@@ -382,6 +386,43 @@ impl finstack_quant_valuations_core::instruments::Instrument for FiIndexTotalRet
 
     fn expiry(&self) -> Option<finstack_quant_core::dates::Date> {
         Some(self.schedule.end)
+    }
+
+    fn theta_observed_state(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+        rolled_date: Date,
+        _model: finstack_quant_valuations_core::pricer::ModelKey,
+    ) -> Result<Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>> {
+        let series = self
+            .fixing_series_id
+            .as_deref()
+            .and_then(|id| market.get_series(id).ok());
+        let missing: Vec<Date> = self
+            .schedule
+            .period_schedule()?
+            .get_dates()
+            .iter()
+            .copied()
+            .filter(|&date| {
+                date >= as_of
+                    && date <= rolled_date
+                    && !(date == self.schedule.start && self.initial_level.is_some())
+                    && !self.theta_fixings.iter().any(|&(d, _)| d == date)
+                    && series.is_none_or(|s| s.get_value_exact(date).is_err())
+            })
+            .collect();
+        if missing.is_empty() {
+            return Ok(None);
+        }
+        let level = crate::fi_trs::pricer::extract_index_level(self, market)?;
+        let mut observed = self.clone();
+        observed
+            .theta_fixings
+            .extend(missing.into_iter().map(|date| (date, level)));
+        observed.theta_fixings.sort_by_key(|(date, _)| *date);
+        Ok(Some(Box::new(observed)))
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

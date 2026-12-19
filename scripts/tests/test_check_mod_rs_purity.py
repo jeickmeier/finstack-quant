@@ -6,7 +6,7 @@ import importlib.util
 from pathlib import Path
 import sys
 
-_SCRIPT_PATH = Path(__file__).parents[1] / "check_mod_rs_purity.py"
+_SCRIPT_PATH = Path(__file__).parents[1] / "checks" / "check_mod_rs_purity.py"
 _SPEC = importlib.util.spec_from_file_location("check_mod_rs_purity", _SCRIPT_PATH)
 assert _SPEC is not None
 assert _SPEC.loader is not None
@@ -120,7 +120,7 @@ def test_enforces_wasm_strict_and_allows_py_registration_only(tmp_path: Path) ->
 def test_report_mode_exits_zero(tmp_path: Path, monkeypatch, capsys) -> None:
     """`--report` prints findings and exits 0; default mode exits 1."""
     _write(tmp_path / "finstack-quant/core/src/a/mod.rs", "pub fn leak() {}\n")
-    monkeypatch.setattr(_MODULE, "Path", lambda *_a, **_kw: tmp_path / "scripts" / "check_mod_rs_purity.py")
+    monkeypatch.setattr(_MODULE, "Path", lambda *_a, **_kw: tmp_path / "scripts" / "checks" / "check_mod_rs_purity.py")
     assert _MODULE.main(["--report"]) == 0
     out = capsys.readouterr().out
     assert "finstack-quant/core/src/a/mod.rs:1" in out

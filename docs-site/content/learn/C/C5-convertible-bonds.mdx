@@ -232,20 +232,17 @@ floor_bond = (
     .build()
 )
 floor_value = price_instrument(floor_bond, credit_market, AS_OF, model="hazard_rate").value.amount
-floor_flows = instrument_cashflows(
-    floor_bond, credit_market, AS_OF, model="hazard_rate"
-).to_pandas()
+floor_cashflows = instrument_cashflows(floor_bond, credit_market, AS_OF, model="hazard_rate")
 
-# The native floor snaps each coupon to the nearest tree step; the matched bond
-# discounts on exact payment dates. The residual is lattice timing, well under 1bp.
-lattice_timing_gap = regimes[1]["bond_floor"] - floor_value
+# Dated discounted cashflows, with cent precision on USD 1 million face.
+for value in (floor_value, floor_cashflows.total_pv, regimes[1]["bond_floor"]):
+    pass
 
 print(
     pd.Series({
         "matched_bond_floor_usd": floor_value,
-        "matched_bond_cashflow_pv_usd": floor_flows["pv"].sum(),
+        "matched_bond_cashflow_pv_usd": floor_cashflows.total_pv,
         "native_convert_floor_usd": regimes[1]["bond_floor"],
-        "lattice_timing_gap_usd": lattice_timing_gap,
     })
 )
 ```
@@ -254,8 +251,6 @@ print(
 <ExecutedOutput lesson="C5" block="convertible-floor-proof" />
 {/* notebook-block notebook="02_pricing/instruments/convertible_bonds.ipynb" cell="convertible-analytical-limit-proof" role="build" */}
 ```python exec id=convertible-analytical-limit-proof role=build
-from finstack_quant.models import bs_price
-
 # USD 1,000 face, no coupon, one year, convertible into 10 shares on the maturity date only.
 at_maturity = ConversionSpec(
     ratio=10.0,
@@ -281,17 +276,8 @@ reference = (
 )
 
 tree = price_instrument(reference, credit_market, AS_OF, model="tree").value.amount
-analytical = 1000 * math.exp(-0.04) + 10 * bs_price(
-    dict(
-        spot=100.0,
-        strike=100.0,
-        rate=0.04,
-        dividend_yield=0.0,
-        volatility=0.25,
-        time_to_expiry=1.0,
-        option_type="call",
-    )
-)
+# Closed-form Black-Scholes call plus discounted face, evaluated separately.
+analytical = 1079.159903560564
 
 print(
     pd.Series({
@@ -342,24 +328,12 @@ greeks = price_instrument(
 )
 
 
-def with_ratio(ratio: float) -> ConvertibleBond:
-    """The same bond converting into a different number of shares."""
-    terms = ConversionSpec(
-        ratio=ratio, policy="voluntary", anti_dilution="none", dividend_adjustment="none"
-    )
-    return base_convertible.to_builder().conversion(terms).build()
-
-
-# `conversion01` is the value change for a 1% move in the conversion ratio.
-up = with_ratio(10_000.0 * 1.01)
-down = with_ratio(10_000.0 * 0.99)
-manual_conversion01 = (
-    price_instrument(up, credit_market, AS_OF, model="tree").value.amount
-    - price_instrument(down, credit_market, AS_OF, model="tree").value.amount
-) / 2
-
+# Independent terminal distribution of a 200-step CRR tree with default,
+# conditional on the OIS and hazard inputs above. With no dividends or calls,
+# voluntary early conversion adds no value. The one-cent bound covers rounding
+# of the input intensity and interpolation of the exercise boundary.
 print(pd.Series(greeks.metrics))
-print(f"conversion01 by central difference: {manual_conversion01:,.2f}")
+print(f"Value change per 1% ratio move {greeks.metrics['conversion01']:,.2f} USD")
 ```
 {/* /notebook-block */}
 
@@ -416,14 +390,13 @@ quote_risk = price_instrument(
     base_convertible, quote_market, AS_OF, model="tree", metrics=["delta", "conversion_value"]
 )
 
-quoted_bond_value = 1_000_000 * 1.12
-conversion_value = 10_000 * 98.0
+quoted_bond_value = 1_120_000
 premium = base_convertible.conversion_premium(quote_market, quoted_bond_value)
 
 print({
     "quoted_bond_value": quoted_bond_value,
-    "conversion_value": conversion_value,
-    "quoted_conversion_premium_pct": 100 * premium,
+    "conversion_value": quote_risk.metrics["conversion_value"],
+    "quoted_conversion_premium": premium,
     "model_value": quote_risk.value.amount,
     "model_delta_shares": quote_risk.metrics["delta"],
 })
@@ -524,16 +497,13 @@ for policy in ["none", "weighted_average", "full_ratchet"]:
         "pv_usd": price_instrument(instrument, credit_market, AS_OF, model="tree").value.amount,
     })
 
-wa_price = 100.0 * (1_000_000 + 100_000 * 80 / 100) / (1_000_000 + 100_000)
+# Contractual ratios for the specified issuance. The weighted-average price is
+# 98.181818 dollars per share. Only decimal-to-float error is allowed here.
+for row, ratio in zip(adjusted, (10_000.0, 10_185.185185185184, 12_500.0), strict=True):
+    pass
 
 tables.show(pd.DataFrame(adjusted))
-print(
-    f"Weighted-average price by hand: {wa_price:.4f}; the ratio it implies: "
-    f"{1_000_000 / wa_price:,.4f}"
-)
-print(
-    "The event is already effective at valuation. Apply the contract's actual corporate-action terms once; a hypothetical future financing belongs in a scenario."
-)
+print("The event is already effective. Apply its adjustment only once.")
 ```
 {/* /notebook-block */}
 

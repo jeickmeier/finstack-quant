@@ -845,6 +845,108 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
         Ok(None)
     }
 
+    /// Observation state of the instrument after rolling from `as_of` to
+    /// `rolled_date` under a horizon or attribution market.
+    ///
+    /// Instruments that freeze opening volatility in
+    /// [`Self::theta_observed_state`] override this method to skip volatility
+    /// freezing when `hold_opening_vol` is `false` so factor repricings do not
+    /// mask volatility moves. All other instruments inherit
+    /// [`Self::theta_observed_state`].
+    ///
+    /// # Arguments
+    /// * `market` - Market at `as_of`; supplies opening spot, quotes and levels
+    ///   held over the roll.
+    /// * `as_of` - Opening valuation date the roll starts from.
+    /// * `rolled_date` - Target horizon date, later than `as_of`.
+    /// * `model` - Pricing model used for the roll.
+    /// * `hold_opening_vol` - Whether to freeze opening implied volatility on
+    ///   instruments that hold volatility coordinates across a carry roll.
+    ///
+    /// # Returns
+    ///
+    /// `Some(copy)` with the rolled observation state, or `None` to reprice
+    /// `self` unchanged.
+    ///
+    /// # Errors
+    ///
+    /// Propagates errors from [`Self::theta_observed_state`].
+    fn horizon_observed_state(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+        rolled_date: Date,
+        model: ModelKey,
+        hold_opening_vol: bool,
+    ) -> finstack_quant_core::Result<Option<Box<dyn Instrument>>> {
+        let _ = hold_opening_vol;
+        self.theta_observed_state(market, as_of, rolled_date, model)
+    }
+
+    /// Raw projected benchmark fixings needed to hold crossed resets across a
+    /// forward valuation roll starting at `as_of`.
+    ///
+    /// The default implementation reads `projected_fixings` from every
+    /// [`Self::period_cash_components`] schedule when present, otherwise from
+    /// [`CashflowProvider::cashflow_schedule`](finstack_quant_cashflows::CashflowProvider::cashflow_schedule). Scheduleless instruments whose valuation
+    /// depends on an underlying fixing schedule (or carries no fixings)
+    /// override this method so theta, attribution and scenario rolls share one
+    /// contract.
+    ///
+    /// # Arguments
+    /// * `market` - Opening market at `as_of` used to project coupon schedules.
+    /// * `as_of` - Opening valuation date for schedule generation and resets.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the underlying schedule cannot be built.
+    fn projected_fixing_observations(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<Vec<finstack_quant_cashflows::fixings::ProjectedFixing>> {
+        let components = self.period_cash_components();
+        if !components.is_empty() {
+            let mut observations = Vec::new();
+            for (leg, _) in components {
+                let schedule = leg.cashflow_schedule(market, as_of)?;
+                observations.extend_from_slice(&schedule.get_meta().projected_fixings);
+            }
+            return Ok(observations);
+        }
+        let schedule = self.cashflow_schedule(market, as_of)?;
+        Ok(schedule.get_meta().projected_fixings.clone())
+    }
+
+    /// Optional contractual period-cash override for scheduleless instruments.
+    ///
+    /// Physically settled forwards such as bond futures and agency TBAs cannot
+    /// expose a standalone cashflow schedule, yet have zero interim contractual
+    /// cash while the horizon ends strictly before physical delivery or
+    /// settlement. Returning `Ok(None)` falls back to
+    /// [`Self::period_cash_components`] and [`CashflowProvider::cashflow_schedule`](finstack_quant_cashflows::CashflowProvider::cashflow_schedule).
+    ///
+    /// # Arguments
+    ///
+    /// * `curves` - Opening market snapshot used if cash conversion or schedule lookup is required.
+    /// * `start_date` - Opening valuation date of the period-cash window.
+    /// * `end_date` - Closing valuation date of the period-cash window.
+    /// * `base_currency` - Reporting currency for the returned [`crate::metrics::PeriodCash`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instrument cannot determine its delivery or settlement boundary.
+    fn period_cash_override(
+        &self,
+        curves: &MarketContext,
+        start_date: Date,
+        end_date: Date,
+        base_currency: finstack_quant_core::currency::Currency,
+    ) -> finstack_quant_core::Result<Option<crate::metrics::PeriodCash>> {
+        let _ = (curves, start_date, end_date, base_currency);
+        Ok(None)
+    }
+
     /// Last date with outstanding settlement economics for period-carry metrics.
     ///
     /// Defaults to contractual expiry. Products with adjusted or lagged cash

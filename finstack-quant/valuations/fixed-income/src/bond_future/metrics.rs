@@ -123,7 +123,7 @@ impl MetricCalculator for ThetaCalculator {
                     rolled_date,
                 )?
             };
-            let rolled_market = held_market.condition(rolled_date)?;
+            let rolled_market = held_market.condition_from(context.as_of, rolled_date)?;
             let rolled_pv = context.reprice_money(&rolled_market, rolled_date)?;
             (
                 rolled_pv.checked_sub(context.base_value)?.amount(),

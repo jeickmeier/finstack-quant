@@ -74,7 +74,10 @@ fn extract_index_yield(trs: &FiIndexTotalReturnSwap, context: &MarketContext) ->
 ///
 /// Returns an error if the level is missing, has the wrong currency, or is
 /// not positive and finite.
-fn extract_index_level(trs: &FiIndexTotalReturnSwap, context: &MarketContext) -> Result<f64> {
+pub(super) fn extract_index_level(
+    trs: &FiIndexTotalReturnSwap,
+    context: &MarketContext,
+) -> Result<f64> {
     let id = trs.underlying.index_id.as_str();
     let scalar = context.get_price(id).map_err(|_| {
         finstack_quant_core::Error::Validation(format!(
@@ -139,7 +142,18 @@ impl TrsReturnModel for FiIndexReturnModel<'_> {
             ..
         } = *inputs;
         let fixing = |date: Date| -> Result<f64> {
-            let level = if let Some(id) = &self.trs.fixing_series_id {
+            let level = if let Some(id) = &self.trs.fixing_series_id
+                && let Ok(val) = context.get_series(id).and_then(|s| s.get_value_exact(date))
+            {
+                val
+            } else if let Some(val) = self
+                .trs
+                .theta_fixings
+                .iter()
+                .find_map(|&(d, v)| (d == date).then_some(v))
+            {
+                val
+            } else if let Some(id) = &self.trs.fixing_series_id {
                 context.get_series(id)?.get_value_exact(date)?
             } else if date == self.trs.schedule.start {
                 self.trs.initial_level.ok_or_else(|| {

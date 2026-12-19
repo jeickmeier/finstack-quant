@@ -137,8 +137,8 @@ docs/audits/
 .worktrees/
 .worktree/
 
-.superpowers/*
-.vscode/*
+.superpowers/
+.vscode/
 
 docs/reviews/
 
@@ -148,5 +148,8 @@ instrument_tearsheet.html
 
 # Ephemeral clean notebook execution trees
 /docs-site/.lab-run-*/
+/docs-site/.snippet-publication-*/
 
 .plans/
+.playwright-mcp/
+.sonarlint/

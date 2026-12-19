@@ -260,8 +260,7 @@ for when in timeline:
         period_begin, segment_start, factor, period_flows = nav, nav, 1.0, []
 
 investor_flows.append({"date": end_date.isoformat(), "amount": nav})
-years = (end_date - start_date).days / 365.0
-linked = twrr_linked(returns, years)
+linked = twrr_linked(returns, history_dates)
 
 # Keep the actual deposits and withdrawals: their sign pattern is nonconventional.
 xirr_error = None

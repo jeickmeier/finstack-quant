@@ -137,7 +137,7 @@ pub struct PyCurrency {
   (`PyRef<'_, PyX>`). A Python `str` is a value (a label, a code, a date, an id) and
   is never parsed as a JSON document; JSON text enters through the class's
   `from_json`, and a parameter with no typed class takes
-  its `dict` through `py_to_serde`. `scripts/check_python_input_forms.py` and
+  its `dict` through `py_to_serde`. `scripts/checks/check_python_input_forms.py` and
   `tests/test_json_text_inputs.py` enforce this.
 
 ## Errors

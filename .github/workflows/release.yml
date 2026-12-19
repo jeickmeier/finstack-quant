@@ -14,6 +14,8 @@ name: Release
 #      (everything above `## Itemized changes`), and the release is
 #      marked latest; a candidate is a pre-release whose notes list the pull
 #      requests since the previous tag and the master commits it leaves out.
+#   4. Docs, for numbered releases only: republish the full documentation site
+#      to GitHub Pages (pages.yml).
 #
 # A failed gate leaves the tag without a release. Fix forward, then delete and
 # re-push the tag (or push the next patch version or candidate).
@@ -113,7 +115,7 @@ jobs:
           fetch-depth: 0
 
       - name: Require every commit to be on master
-        run: python3 scripts/check_release_upstream.py check origin/master "$GITHUB_SHA"
+        run: python3 scripts/release/check_release_upstream.py check origin/master "$GITHUB_SHA"
 
   # Publish checks and semver build cold: nothing on master saves a cache for
   # them, and caches saved on a tag are visible only to that tag.
@@ -177,7 +179,7 @@ jobs:
       - name: Stamp the release version
         run: |
           version="${GITHUB_REF_NAME#v}"
-          python3 scripts/stamp_version.py "${version%%-*}"
+          python3 scripts/release/stamp_version.py "${version%%-*}"
 
       # The baseline is the newest vX.Y.Z tag reachable from the tagged
       # commit's parent, i.e. the previous release; candidates are excluded.
@@ -237,7 +239,7 @@ jobs:
             echo "path=release-notes.md" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          left_out=$(python3 scripts/check_release_upstream.py missing "$GITHUB_SHA")
+          left_out=$(python3 scripts/release/check_release_upstream.py missing "$GITHUB_SHA")
           {
             echo "Release candidate for QA/UAT. Not for production use."
             echo
@@ -261,3 +263,14 @@ jobs:
           overwrite_files: true
           prerelease: ${{ env.PRERELEASE == 'true' }}
           make_latest: ${{ env.PRERELEASE == 'true' && 'false' || 'true' }}
+
+  # ── Docs ────────────────────────────────────────────────────────
+  pages:
+    name: Publish Docs Site
+    needs: [version, publish]
+    if: needs.version.outputs.prerelease == 'false'
+    uses: ./.github/workflows/pages.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write

@@ -12,7 +12,7 @@
     "last_reviewed_by": "codex",
     "last_reviewed_on": "2026-12-16",
     "review_interval_months": 6,
-    "regen_command": "Transcribe the linked Bloomberg screens. Run uv run --no-sync python scripts/golden/cdx_market.py --csv results.csv to verify.",
+    "regen_command": "Transcribe the linked Bloomberg screens. Run uv run --no-sync python scripts/golden/bloomberg/cdx_market.py --csv results.csv to verify.",
     "screenshots": [
       {
         "path": "screenshots/cdx_ig_47_19_payer_100bp_jan27__main.png",

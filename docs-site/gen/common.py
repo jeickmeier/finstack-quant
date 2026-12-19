@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import tomllib
 
 import yaml
@@ -154,7 +155,7 @@ def execution_environment(build_root: Path = BUILD) -> dict[str, str]:
             [
                 sys.executable,
                 "-c",
-                "from matplotlib import font_manager; font_manager._load_fontmanager()",
+                "from matplotlib import font_manager; _ = font_manager.fontManager",
             ],
             capture_output=True,
             text=True,
@@ -192,6 +193,33 @@ def fixture_digest() -> str:
     return value.hexdigest()
 
 
+_NOTEBOOK_CACHE: dict[tuple[str, int, int], dict] = {}
+
+
+def load_notebook_cached(path: Path) -> dict:
+    """Read and parse a notebook JSON file, caching by resolved path, mtime_ns and size."""
+    resolved = path.resolve()
+    stat = resolved.stat()
+    key = (str(resolved), stat.st_mtime_ns, stat.st_size)
+    cached = _NOTEBOOK_CACHE.get(key)
+    if cached is not None:
+        return cached
+    notebook = json.loads(resolved.read_text(encoding="utf-8"))
+    # Evict stale entries for the same path when the file has changed on disk.
+    prefix = str(resolved)
+    for old_key in [k for k in _NOTEBOOK_CACHE if k[0] == prefix and k != key]:
+        _NOTEBOOK_CACHE.pop(old_key, None)
+    _NOTEBOOK_CACHE[key] = notebook
+    return notebook
+
+
+def extension_stat() -> list[int]:
+    """Return ``[st_dev, st_ino, st_size, st_mtime_ns]`` for the loaded finstack extension."""
+    extension = importlib.import_module("finstack_quant.finstack_quant")
+    stat = Path(extension.__file__).stat()
+    return [stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns]
+
+
 def notebook_closure(names: list[str], notebook_root: Path = NOTEBOOKS) -> set[str]:
     """Return mapped notebooks and their recursively declared source dependencies."""
     pending = list(names)
@@ -201,7 +229,7 @@ def notebook_closure(names: list[str], notebook_root: Path = NOTEBOOKS) -> set[s
         if name in resolved:
             continue
         path = contained(notebook_root, name)
-        notebook = json.loads(path.read_text())
+        notebook = load_notebook_cached(path)
         dependencies = notebook.get("metadata", {}).get("analyst_dependencies", [])
         if not isinstance(dependencies, list) or not all(isinstance(item, str) for item in dependencies):
             raise ValueError(f"{name}: analyst_dependencies must list notebook-relative paths")
@@ -241,11 +269,13 @@ def default_jobs() -> int:
 
 
 def copy_file_atomic(source: Path, target: Path) -> None:
-    """Copy one file into place via a PID-scoped sibling temporary file."""
+    """Copy one file into place via a unique sibling temporary file."""
     target.parent.mkdir(parents=True, exist_ok=True)
-    temp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+    with tempfile.NamedTemporaryFile(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp", delete=False) as tmp:
+        temp = Path(tmp.name)
     try:
         shutil.copy2(source, temp)
+        temp.chmod(0o644)
         temp.replace(target)
     except BaseException:
         temp.unlink(missing_ok=True)
@@ -253,11 +283,20 @@ def copy_file_atomic(source: Path, target: Path) -> None:
 
 
 def write_json(path: Path, value: object) -> None:
-    """Write a readable UTF-8 build artifact using a PID-safe atomic replace."""
+    """Write a readable UTF-8 build artifact using a unique atomic temp-file replace."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False
+    ) as tmp:
+        temp = Path(tmp.name)
+        try:
+            tmp.write(json.dumps(value, indent=2, ensure_ascii=False) + "\n")
+        except BaseException:
+            tmp.close()
+            temp.unlink(missing_ok=True)
+            raise
     try:
-        temp.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        temp.chmod(0o644)
         temp.replace(path)
     except BaseException:
         temp.unlink(missing_ok=True)

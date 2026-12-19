@@ -668,29 +668,12 @@ impl MetricContext {
     /// fixing has no finite as-of projection (see
     /// `finstack_quant_cashflows::fixings::project_fixings`).
     pub fn fixings_held_market(&self, horizon: Date) -> finstack_quant_core::Result<MarketContext> {
-        let components = self.instrument.period_cash_components();
-        if !components.is_empty() {
-            // A net investment schedule can lose the floating-rate resets of
-            // its financing. Resolve shared observations together so that
-            // conflicting projections cannot silently overwrite each other.
-            let mut observations = Vec::new();
-            for (leg, _) in components {
-                let schedule = leg.cashflow_schedule(&self.curves, self.as_of)?;
-                observations.extend_from_slice(&schedule.get_meta().projected_fixings);
-            }
-            return finstack_quant_cashflows::fixings::project_fixing_observations(
-                &self.curves,
-                &observations,
-                self.as_of,
-                horizon,
-            );
-        }
-        let schedule = self
+        let observations = self
             .instrument
-            .cashflow_schedule(&self.curves, self.as_of)?;
-        finstack_quant_cashflows::fixings::project_fixings(
+            .projected_fixing_observations(&self.curves, self.as_of)?;
+        finstack_quant_cashflows::fixings::project_fixing_observations(
             &self.curves,
-            &schedule,
+            &observations,
             self.as_of,
             horizon,
         )

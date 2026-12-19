@@ -847,3 +847,50 @@ fn cash_dividend_at_maturity_is_ex_dividend_at_expiry() {
         "terminal dividend must not be added back at expiry: got {actual}, expected {expected}"
     );
 }
+
+#[test]
+fn crr_even_steps_match_black_scholes_and_lr_american_and_reject_invalid() -> Result<()> {
+    let params = OptionMarketParams {
+        spot: 100.0,
+        strike: 100.0,
+        rate: 0.05,
+        dividend_yield: 0.02,
+        volatility: 0.20,
+        time_to_expiry: 1.0,
+        option_type: OptionType::Put,
+    };
+    let crr = BinomialTree::crr(400);
+    assert_eq!(crr.method(), BinomialMethod::Crr);
+    let bs = bs_price(&params)?;
+    let crr_euro = crr.price_at_nodes(&params, LatticeExercise::Bermudan(&[]), &[])?;
+    assert!((crr_euro - bs).abs() < 0.02, "crr={crr_euro} bs={bs}");
+
+    let crr_amer = crr.price_at_nodes(&params, LatticeExercise::American, &[])?;
+    let lr_amer = BinomialTree::new(401).price_at_nodes(&params, LatticeExercise::American, &[])?;
+    assert!(
+        (crr_amer - lr_amer).abs() < 0.02,
+        "crr_amer={crr_amer} lr_amer={lr_amer}"
+    );
+
+    let crr_berm = crr.price_at_nodes(&params, LatticeExercise::Bermudan(&[100, 200, 300]), &[])?;
+    assert!(crr_berm + 1e-12 >= crr_euro && crr_berm <= crr_amer + 1e-12);
+
+    assert!(
+        BinomialTree::crr(0)
+            .price_at_nodes(&params, LatticeExercise::American, &[])
+            .is_err()
+    );
+    let bad_drift = OptionMarketParams {
+        rate: 1.5,
+        dividend_yield: 0.0,
+        volatility: 0.01,
+        time_to_expiry: 1.0,
+        ..params
+    };
+    assert!(
+        BinomialTree::crr(2)
+            .price_at_nodes(&bad_drift, LatticeExercise::American, &[])
+            .is_err()
+    );
+    Ok(())
+}

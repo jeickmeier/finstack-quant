@@ -1,6 +1,6 @@
 {
   "source": {
-    "method": "Recomputed by scripts/golden/reference/ois_reference.py (engine-free, added 2026-12-17). Daily products and contractual fixed leg sums. USD PV at payment discount ratios, par per annual unit, DV01 USD per parallel bp at +/-1 bp. For the benchmark and the seasoned projected suffix use telescoping discount ratios. ACT/365L uses all 366 days of the reference year.",
+    "method": "Regression pin for daily OIS compounding products and contractual fixed leg sums. USD PV at payment discount ratios, par per annual unit, DV01 USD per parallel bp at +/-1 bp. ACT/365L uses all 366 days of the reference year.",
     "market": "Benchmark and compact curves in ois_performance_baseline.rs, explicit forward and convention cases in ois_p3_regressions.rs. Dates and discount factors from public schedules, calendars and curve APIs. No projection engine, swap valuation or metric calls.",
     "bounds": "1e-12 growth per coupon propagated through USD payments and annuity to PV, par and central risk. Raw decimal fixings 1e-13. Fixed coupons 1e-8 USD."
   },

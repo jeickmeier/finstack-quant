@@ -36,51 +36,8 @@ const HORIZONS: [(&str, u32, &str); 3] =
 /// `(fixture, horizons, diagnostic substring)` for known theta limitations.
 /// A different error or a successful roll fails the test.
 const EXPECTED_FAILURES: &[(&str, &[&str], &str)] = &[
-    // Market-held observations the rolled repricing does not yet receive.
-    (
-        "golden/regression_goldens/structured_credit/abs_credit_card_senior",
-        &["1M", "6M"],
-        SC_FIXINGS,
-    ),
-    (
-        "golden/regression_goldens/structured_credit/clo_mezzanine_base_case",
-        &["1M", "6M"],
-        SC_FIXINGS,
-    ),
-    ("registry/variance_swap", &["1M", "6M"], PRICE_SERIES),
-    ("registry/fx_variance_swap", &["1M", "6M"], PRICE_SERIES),
-    (
-        "golden/quantlib/variance_swap/spx_variance_swap_1y_skew_quantlib",
-        &["1D", "1M", "6M"],
-        PRICE_SERIES,
-    ),
-    (
-        "golden/quantlib/fx_variance_swap/eurusd_variance_swap_1y_skew_quantlib",
-        &["1D", "1M", "6M"],
-        PRICE_SERIES,
-    ),
-    // Instrument-held state that `Instrument::theta_observed_state` does not roll.
-    (
-        "registry/trs_fixed_income_index",
-        &["1M"],
-        "requires initial_level or a fixing series",
-    ),
-    (
-        "registry/trs_fixed_income_index",
-        &["6M"],
-        "requires a fixing series with an exact endpoint level",
-    ),
-    (
-        "registry/range_accrual",
-        &["6M"],
-        "requires past_observations_in_range",
-    ),
-    (
-        "golden/quantlib/range_accrual/spx_range_accrual_1y_quantlib",
-        &["6M"],
-        "requires past_observations_in_range",
-    ),
-    // The rolled trade needs lifecycle inputs or leaves its market grid.
+    // Bond futures are physically delivered; horizons reaching `delivery_start`
+    // are intentionally rejected in favor of the typed delivery result.
     (
         "golden/regression_goldens/bond_future/ust_ty_10y_front_month",
         &["6M"],
@@ -91,59 +48,7 @@ const EXPECTED_FAILURES: &[(&str, &[&str], &str)] = &[
         &["6M"],
         "theta horizon reaches physical delivery",
     ),
-    // The benchmark uses an odd Leisen-Reimer tree with exact exercise dates.
-    // After these rolls no odd step count can place every remaining exercise.
-    (
-        "golden/quantlib/equity_option/spx_bermudan_atm_put_1y_quarterly_quantlib",
-        &["1D", "6M"],
-        "required date cannot align on any odd LR grid",
-    ),
-    (
-        "golden/regression_goldens/equity_future/spx_es_3m",
-        &["6M"],
-        "requires settlement_price after last_trading_date",
-    ),
-    (
-        "golden/quantlib/equity_future/spx_future_3m_quantlib",
-        &["6M"],
-        "requires settlement_price after last_trading_date",
-    ),
-    (
-        "golden/quantlib/volatility_index_future/vix_future_sep26_quantlib",
-        &["6M"],
-        "requires terms.settlement_price on settlement date",
-    ),
-    (
-        "golden/quantlib/swaption/usd_bachelier_1y1y_payer_swaption_quantlib",
-        &["6M"],
-        SWAPTION_GRID,
-    ),
-    (
-        "golden/quantlib/swaption/usd_black_1y1y_payer_swaption_quantlib",
-        &["6M"],
-        SWAPTION_GRID,
-    ),
-    (
-        "registry/revolving_credit",
-        &["6M"],
-        "is on or before the simulation anchor",
-    ),
-    (
-        "golden/bloomberg/bond/bhccn_10_2032_callable_bloomberg",
-        &["1D"],
-        CURVE_DATED_AFTER_AS_OF,
-    ),
-    (
-        "golden/bloomberg/bond/ibm_eur_2034_callable_bloomberg",
-        &["1D"],
-        CURVE_DATED_AFTER_AS_OF,
-    ),
 ];
-
-const CURVE_DATED_AFTER_AS_OF: &str = "on or after source base date";
-const SC_FIXINGS: &str = "Missing fixing for 'SOFR-3M'";
-const PRICE_SERIES: &str = "past observation dates but no historical price data";
-const SWAPTION_GRID: &str = "is out of bounds [0.5, 2]";
 
 struct Case {
     name: String,
@@ -635,4 +540,101 @@ fn one_day_theta_across_cashflow_dates_is_never_notional_sized() {
         "registry payment and schedule validation cases"
     );
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Rolled companion to [`one_day_theta_across_cashflow_dates_is_never_notional_sized`]:
+/// advances both market (projected fixings + `condition_from`) and instrument
+/// (`theta_observed_state`) from opening `as_of` to `payment_date - 1D` so
+/// continuity across cashflow dates is verified without artificial unrolled jumps.
+#[test]
+fn rolled_one_day_theta_across_cashflow_dates_is_never_notional_sized() {
+    use finstack_quant_core::dates::parse_iso_date;
+    use finstack_quant_valuations::metrics::MetricId;
+
+    const CASES: &[(&str, &[(&str, f64)])] = &[
+        (
+            "revolving_credit",
+            &[
+                ("2024-01-01", 1_000_000.0),
+                ("2024-03-01", 1_000_000.0),
+                ("2024-04-01", 1_000_000.0),
+            ],
+        ),
+        (
+            "xccy_swap",
+            &[
+                ("2024-01-03", 1_000_000.0),
+                ("2024-04-03", 1_000_000.0),
+                ("2024-07-03", 1_000_000.0),
+            ],
+        ),
+        ("commodity_forward", &[("2025-03-18", 1_000_000.0)]),
+    ];
+
+    let all_cases = registry_cases();
+    let one_day = json!({"theta_period": {"count": 1, "unit": "days"}});
+    for &(name, payments) in CASES {
+        let case = all_cases
+            .iter()
+            .find(|c| c.name == format!("registry/{name}"))
+            .unwrap_or_else(|| panic!("missing registry/{name}"));
+        let opening_as_of = parse_iso_date(&case.as_of).expect("case as_of");
+        let opening_parsed =
+            parse_boxed_instrument_from_json(&case.instrument, one_day.as_object(), None)
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let opening_inst = opening_parsed.as_instrument();
+        let observations = opening_inst
+            .projected_fixing_observations(&case.market, opening_as_of)
+            .unwrap_or_else(|e| panic!("{name} projected fixings: {e}"));
+        for &(date, limit) in payments {
+            let start = parse_iso_date(date)
+                .expect("payment date")
+                .previous_day()
+                .expect("day before payment");
+            let rolled_market = if start > opening_as_of {
+                finstack_quant_cashflows::fixings::project_fixing_observations(
+                    &case.market,
+                    &observations,
+                    opening_as_of,
+                    start,
+                )
+                .and_then(|m| m.condition_from(opening_as_of, start))
+                .unwrap_or_else(|e| panic!("{name} roll market to {start}: {e}"))
+            } else {
+                case.market.clone()
+            };
+            let observed = if start > opening_as_of {
+                opening_inst
+                    .theta_observed_state(
+                        &case.market,
+                        opening_as_of,
+                        start,
+                        opening_inst.default_model(),
+                    )
+                    .unwrap_or_else(|e| panic!("{name} observed state to {start}: {e}"))
+            } else {
+                None
+            };
+            let target = observed.as_deref().unwrap_or(opening_inst);
+            let result = target
+                .price_with_metrics(
+                    &rolled_market,
+                    start,
+                    &[MetricId::Theta],
+                    PricingOptions::default().with_recalibration_provider(Arc::new(
+                        CachedRecalibrationProvider::default(),
+                    )),
+                )
+                .unwrap_or_else(|e| panic!("{name} theta from {start}: {e}"));
+            let theta = result
+                .measures
+                .get("theta")
+                .copied()
+                .unwrap_or_else(|| panic!("{name} missing theta measure from {start}"));
+            assert!(
+                theta.is_finite() && theta.abs() < limit,
+                "{name} from {start}: theta={theta} exceeded limit {limit}"
+            );
+        }
+    }
 }

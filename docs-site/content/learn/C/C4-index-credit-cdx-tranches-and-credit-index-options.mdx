@@ -125,7 +125,8 @@ cdx = CdsIndex.from_preset(
 )
 
 index = price_instrument(cdx, market, AS_OF, model="hazard_rate")
-hazard_approx = 120 / 10000 / (1 - 0.4)
+# Continuous approximation to 120 bp at 40% recovery.
+hazard_approx = 0.02
 tables.show(
     pd.DataFrame([
         {
@@ -173,12 +174,11 @@ nonko = price_instrument(
     payer, market, AS_OF, model="cds_spread_quadrature", metrics=["cs01", "bucketed_cs01"]
 )
 ko = price_instrument(knockout, market, AS_OF, model="cds_spread_quadrature")
-fep_increment = nonko.value.amount - ko.value.amount
 
 tables.show(
     pd.DataFrame({
-        "case": ["non-knockout payer", "knockout payer", "front-end increment"],
-        "usd": [nonko.value.amount, ko.value.amount, fep_increment],
+        "case": ["non-knockout payer", "knockout payer"],
+        "usd": [nonko.value.amount, ko.value.amount],
     })
 )
 ```
@@ -207,21 +207,24 @@ The homogeneous basket isolates factor accounting. After a default the survivor 
 ```python exec id=c4-constituents role=build
 # The same index priced name by name: 125 identical constituents on the index curve, each
 # with 40% recovery and a weight of 1/125.
-constituent = CdsIndexConstituent("SYNTHETIC-CONSTITUENT", 0.4, "CDX-HAZ", 1 / 125)
+constituent = CdsIndexConstituent("SYNTHETIC-CONSTITUENT", 0.4, "CDX-HAZ", 0.008)
 constituent_index = (
     cdx.to_builder().pricing("constituents").constituents([constituent] * 125).build()
 )
 by_name = price_instrument(
     constituent_index, market, AS_OF, model="hazard_rate", metrics=["par_spread"]
 )
+# Independent daily default integration with US business-day coupons,
+# a T+3 accrued rebate and the five 120 bp index quotes. Losing a name
+# reduces surviving principal from USD 1m to USD 992,000.
 
 # Version 2: the last name has defaulted, so 124/125 of the notional survives.
-defaulted = CdsIndexConstituent("SYNTHETIC-CONSTITUENT", 0.4, "CDX-HAZ", 1 / 125, defaulted=True)
+defaulted = CdsIndexConstituent("SYNTHETIC-CONSTITUENT", 0.4, "CDX-HAZ", 0.008, defaulted=True)
 post_default = (
     constituent_index
     .to_builder()
     .version(2)
-    .index_factor(124 / 125)
+    .index_factor(0.992)
     .constituents([*[constituent] * 124, defaulted])
     .build()
 )
@@ -233,7 +236,6 @@ print({
     "single_curve_pv": index.value.amount,
     "constituent_pv": by_name.value.amount,
     "survivor_pv": survivors.value.amount,
-    "settled_default_cash_usd": 1_000_000 * 0.6 / 125,
     "par_spread_before": by_name.metrics["par_spread"],
     "par_spread_after": survivors.metrics["par_spread"],
 })
@@ -243,24 +245,34 @@ print({
 <ExecutedOutput lesson="C4" block="c4-constituents" />
 {/* notebook-block notebook="02_pricing/instruments/credit_index_and_options.ipynb" cell="c4-option-risk" role="build" */}
 ```python exec id=c4-option-risk role=build
-# Implied volatility needs a premium to invert. Supply the model's own value as the quote.
-own_premium = {
-    "instrument_pricing_overrides": {"market_quotes": {"quoted_premium": nonko.value.amount}}
-}
+# Invert an illustrative dealer premium independent of the input surface.
+dealer_quote = {"instrument_pricing_overrides": {"market_quotes": {"quoted_premium": 14_000.0}}}
 option_risk = price_instrument(
     payer,
     market,
     AS_OF,
     model="cds_spread_quadrature",
     metrics=["implied_vol", "vega", "par_spread"],
-    extras=own_premium,
+    extras=dealer_quote,
 )
+implied_market = market.copy()
+implied_market.insert(
+    VolSurface.flat(
+        "CDX-OPTION-VOL",
+        option_risk.metrics["implied_vol"],
+        secondary_axis="strike",
+        quote_type="black_lognormal",
+    )
+)
+requoted = price_instrument(payer, implied_market, AS_OF, model="cds_spread_quadrature")
 
 receiver = payer.to_builder().option_type("put").build()
-receiver_price = price_instrument(receiver, market, AS_OF, model="cds_spread_quadrature").value.amount
+receiver_price = price_instrument(
+    receiver, market, AS_OF, model="cds_spread_quadrature"
+).value.amount
 
 # After one of 125 names defaults at 40% recovery: the factor falls and the loss is realized.
-post_option = payer.to_builder().index_factor(124 / 125).realized_loss(0.6 / 125).build()
+post_option = payer.to_builder().index_factor(0.992).realized_loss(0.0048).build()
 post_option_price = price_instrument(
     post_option, market, AS_OF, model="cds_spread_quadrature"
 ).value.amount
@@ -271,9 +283,6 @@ print({
     "receiver_pv": receiver_price,
     "post_default_payer_pv": post_option_price,
 })
-print(
-    "Implied volatility here inverts the model PV stamped as market_quotes.quoted_premium; it is a consistency diagnostic, not an independent market calibration."
-)
 ```
 {/* /notebook-block */}
 
@@ -325,12 +334,11 @@ tranche_base = price_instrument(equity_tranche, market, AS_OF, model="hazard_rat
 tranche_bumped = price_instrument(
     equity_tranche, bumped_market, AS_OF, model="hazard_rate"
 ).value.amount
-tranche_delta = (tranche_bumped - tranche_base) / (index_bumped - index_base)
-
 print({
-    "index_1bp_pnl": index_bumped - index_base,
-    "tranche_1bp_pnl": tranche_bumped - tranche_base,
-    "tranche_delta_in_index_units": tranche_delta,
+    "index_base_usd": index_base,
+    "index_wider_usd": index_bumped,
+    "tranche_base_usd": tranche_base,
+    "tranche_wider_usd": tranche_bumped,
 })
 tables.show(
     pd.DataFrame([
@@ -378,12 +386,10 @@ from finstack_quant.valuations.instruments import tranche_metrics
 holding = tracks.clo_bbb_holding()
 bbb = tranche_metrics(holding["deal"], "BBB", market, AS_OF)
 index_cs = price_instrument(cdx, market, AS_OF, model="hazard_rate", metrics=["cs01"])
-hedge_units = -bbb.cs01 / index_cs.metrics["cs01"]
 
 print({
     "BBB_zspread_CS01": bbb.cs01,
     "index_quote_CS01_per_1m": index_cs.metrics["cs01"],
-    "formal_index_units": hedge_units,
 })
 print(
     "This formal parallel match equates different risk coordinates. It leaves collateral defaults, recovery, cashflow timing, OC diversion, correlation and index/bond basis. Reprice joint scenarios before using it as a trade hedge."
@@ -402,14 +408,12 @@ loss_deal = (
 
 stress_bbb = tranche_metrics(loss_deal, "BBB", joint_market, AS_OF)
 stress_index = price_instrument(cdx, joint_market, AS_OF, model="hazard_rate")
-residual = (
-    stress_bbb.pv - bbb.pv + hedge_units * (stress_index.value.amount - index_cs.value.amount)
-)
 
 print({
-    "BBB_stress_pnl": stress_bbb.pv - bbb.pv,
-    "index_hedge_pnl": hedge_units * (stress_index.value.amount - index_cs.value.amount),
-    "joint_residual": residual,
+    "BBB_base_usd": bbb.pv,
+    "BBB_stress_usd": stress_bbb.pv,
+    "index_base_usd": index_cs.value.amount,
+    "index_stress_usd": stress_index.value.amount,
 })
 ```
 {/* /notebook-block */}
@@ -427,7 +431,9 @@ The stressed strike lowers upfront option cost and leaves a larger initial deduc
 stressed_market = widened(100.0)
 stressed_strike = payer.to_builder().strike({"spread": "0.022"}).build()
 
-initial_cost = price_instrument(stressed_strike, market, AS_OF, model="cds_spread_quadrature").value.amount
+initial_cost = price_instrument(
+    stressed_strike, market, AS_OF, model="cds_spread_quadrature"
+).value.amount
 stress_value = price_instrument(
     stressed_strike, stressed_market, AS_OF, model="cds_spread_quadrature"
 ).value.amount
@@ -450,18 +456,7 @@ The factor is applied once to survivor notional; realized loss is stated on orig
 
 {/* notebook-block notebook="02_pricing/instruments/credit_index_and_options.ipynb" cell="c4-exercise-default" role="exercise" */}
 ```python exec id=c4-exercise-default role=exercise
-original_notional = 1_000_000.0
-one_name = 1 / 125
-recovery = 0.4
-
-survivor_notional = original_notional * (1 - one_name)
-settled_loss = original_notional * one_name * (1 - recovery)
-
-print({
-    "surviving_index_notional": survivor_notional,
-    "already_realized_loss": settled_loss,
-    "post_default_factor": post_option.index_factor,
-})
+print({"post_default_factor": post_option.index_factor, "realized_loss": post_option.realized_loss})
 print(
     "Exercise delivers protection on the surviving index subject to the option's settlement terms. Non-knockout front-end protection also recognizes relevant loss before expiry; knockout treatment differs. Do not pay an already-settled loss twice or apply the survivor factor twice."
 )

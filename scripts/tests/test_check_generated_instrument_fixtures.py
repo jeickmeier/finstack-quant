@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.check_generated_instrument_fixtures import MANIFEST, generated_fixtures_are_valid
+from scripts.codegen.check_generated_instrument_fixtures import MANIFEST, generated_fixtures_are_valid
 
 
 def test_generated_fixture_inventory(tmp_path: Path) -> None:

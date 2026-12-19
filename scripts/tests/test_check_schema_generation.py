@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-_SCRIPT_PATH = Path(__file__).parents[1] / "check_schema_generation.py"
+_SCRIPT_PATH = Path(__file__).parents[1] / "codegen" / "check_schema_generation.py"
 _SPEC = importlib.util.spec_from_file_location("check_schema_generation", _SCRIPT_PATH)
 assert _SPEC is not None
 assert _SPEC.loader is not None
@@ -234,7 +234,7 @@ def test_default_bin_dir_resolves_relative_root_for_ancestor_config(
         return _Done()
 
     monkeypatch.setattr(_MODULE.subprocess, "run", _fake_run)
-    assert _MODULE.default_bin_dir(Path(".")) == parent_target / "debug"
+    assert _MODULE.default_bin_dir(Path()) == parent_target / "debug"
     assert called
 
 

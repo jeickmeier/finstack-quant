@@ -305,6 +305,27 @@ impl finstack_quant_valuations_core::instruments::Instrument for VolatilityIndex
         Some(self.terms.settlement_date)
     }
 
+    fn theta_observed_state(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+        rolled_date: Date,
+        _model: finstack_quant_valuations_core::pricer::ModelKey,
+    ) -> finstack_quant_core::Result<
+        Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
+    > {
+        if self.terms.settlement_price.is_some()
+            || as_of >= self.terms.settlement_date
+            || rolled_date < self.terms.settlement_date
+        {
+            return Ok(None);
+        }
+        let mark = self.mark_price(market, as_of)?;
+        let mut observed = self.clone();
+        observed.terms.settlement_price = Some(mark);
+        Ok(Some(Box::new(observed)))
+    }
+
     fn validate_invariants(&self) -> finstack_quant_core::Result<()> {
         self.validate()
     }
