@@ -77,9 +77,10 @@ fails the run on its own:
 
 The tier's budget is under 15 minutes wall clock on a warm `master` cache. The
 `ci` nextest profile (`.config/nextest.toml`) reports a test as slow at 20 s
-and normally kills it at 60 s. Five callable-pricing regressions and one
-rates-credit vega test have a three-minute cap so they run at full path counts
-in the PR gate. The Rust job has a 45-minute limit that includes cold
+and normally kills it at 60 s. The callable-credit
+(`test_callable_credit_baseline`), callable-floater
+(`test_callable_floating_resets`) and bond rates-credit vega test modules have
+a three-minute cap per test so they run at full path counts in the PR gate. The Rust job has a 45-minute limit that includes cold
 provisioning and builds.
 New tests that need more than 60 s belong in the slow suite: mark them
 `#[ignore = "slow: <reason>"]`, and `mise run rust-test --slow` runs it, as
