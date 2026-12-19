@@ -233,6 +233,26 @@ def notebook_assertion_locations(notebook: Any, filename: str = "<notebook>") ->
     return sorted(locations)
 
 
+def _suppress_exposed_trailing_expr(original: str, stripped: str, filename: str) -> str:
+    """Append `;` when removing trailing assertions exposes an expression to IPython display."""
+    orig_body = ast.parse(original, filename=filename).body
+    if not orig_body or isinstance(orig_body[-1], ast.Expr):
+        return stripped
+    pub_body = ast.parse(stripped, filename=filename).body
+    if not pub_body or not isinstance(pub_body[-1], ast.Expr):
+        return stripped
+    last = pub_body[-1]
+    if last.end_lineno is None or last.end_col_offset is None:
+        return stripped
+    lines = stripped.splitlines(keepends=True)
+    offsets = _source_offsets(lines)
+    end_line = lines[last.end_lineno - 1]
+    end = offsets[last.end_lineno - 1] + _character_column(end_line, last.end_col_offset)
+    if stripped[end:].lstrip(" \t").startswith(";"):
+        return stripped
+    return stripped[:end] + ";" + stripped[end:]
+
+
 def remove_notebook_assertions(notebook: Any, filename: str = "<notebook>") -> int:
     """Strip assertions from notebook code cells and return the removed count."""
     removed = 0
@@ -242,5 +262,6 @@ def remove_notebook_assertions(notebook: Any, filename: str = "<notebook>") -> i
         source = _cell_source(cell)
         cell_name = f"{filename}:cell-{number}"
         removed += assertion_count(source, cell_name)
-        cell["source"] = without_assertions(source, cell_name)
+        stripped = without_assertions(source, cell_name)
+        cell["source"] = _suppress_exposed_trailing_expr(source, stripped, cell_name)
     return removed

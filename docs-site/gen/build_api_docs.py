@@ -514,6 +514,7 @@ def _extract_py_domain_dir(domain_dir: Path, package_root: Path, domain: str) ->
 
 def extract_python_api(package_root: Path) -> dict[str, dict[str, Any]]:
     """Extract all public Python modules grouped by top-level domain."""
+    package_root = package_root.resolve()
     domains: dict[str, dict[str, Any]] = {}
     if not package_root.is_dir():
         return domains
@@ -699,6 +700,11 @@ def _rust_item_signature_and_members(
         "constant": (
             ("constant", f"pub const {name}: {_fmt_rust_type(inner['constant'].get('type'))}")
             if "constant" in inner
+            else None
+        ),
+        "static": (
+            ("constant", f"pub static {name}: {_fmt_rust_type(inner['static'].get('type'))}")
+            if "static" in inner
             else None
         ),
     }
@@ -1126,7 +1132,7 @@ def _build_domain_record(
 ) -> tuple[dict[str, Any], dict[str, str]]:
     rust_crate = crate_meta.get("rust_crate")
     python_package = crate_meta.get("python_package") or f"finstack_quant.{domain}"
-    rust_import = f"finstack_quant::{domain}" if rust_crate else None
+    rust_import = f"finstack_quant::{domain}" if (rust_crate or rust_data is not None) else None
     if rust_data is None and rust_import:
         rust_data = _placeholder_rust_data(crate_meta, rust_import)
     if rust_data and extra_rust_modules:
@@ -1183,7 +1189,7 @@ def _build_domain_record(
 
     domain_langs = sorted(
         {
-            *(["rust"] if rust_crate else []),
+            *(["rust"] if (rust_crate or rust_data is not None) else []),
             *(["python"] if py_data is not None else []),
             *(["wasm"] if wasm_by_mod else []),
         },
@@ -1211,33 +1217,47 @@ def _build_domain_record(
     return domain_doc, symbol_routes
 
 
+def _extract_rust_umbrella_domains(
+    rustdoc_dir: Path,
+    workspace: _RustdocWorkspace,
+) -> dict[str, dict[str, Any]] | None:
+    """Auto-discover every public Rust domain and submodule from ``finstack_quant.json``."""
+    umbrella_path = rustdoc_dir / "finstack_quant.json"
+    if not umbrella_path.is_file():
+        return None
+    data = json.loads(umbrella_path.read_text(encoding="utf-8"))
+    index = data.get("index") or {}
+    paths = data.get("paths") or {}
+    root_id = str(data.get("root"))
+    if not isinstance(index.get(root_id), dict):
+        return None
+    walker = _RustdocWalker(index, "finstack_quant", crate_name="finstack_quant", paths=paths, workspace=workspace)
+    walker.walk_mod(root_id, [])
+    domains: dict[str, dict[str, Any]] = {}
+    top_keys = sorted(key for key in walker.modules if "/" not in key)
+    for domain in top_keys:
+        prefix = f"{domain}/"
+        submodules = {key.removeprefix(prefix): val for key, val in walker.modules.items() if key.startswith(prefix)}
+        domains[domain] = {"root": walker.modules[domain], "modules": submodules}
+    return domains
+
+
 def _load_rust_domains(
     ordered_domains: list[str],
     crates_meta: dict[str, dict[str, Any]],
     rustdoc_dir: Path,
+    umbrella_domains: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[dict[str, dict[str, Any] | None], dict[str, dict[str, Any]], bool]:
+    workspace = _RustdocWorkspace(rustdoc_dir)
+    if umbrella_domains is not None:
+        expected_rust = {k.split(".")[0] for k, v in crates_meta.items() if isinstance(v, dict) and v.get("rust_crate")}
+        covered = expected_rust.issubset(umbrella_domains.keys())
+        return dict(umbrella_domains), {}, bool(umbrella_domains) and covered
+
     rust_expected = 0
     rust_present = 0
     rust_by_domain: dict[str, dict[str, Any] | None] = {}
-    workspace = _RustdocWorkspace(rustdoc_dir)
     for domain in ordered_domains:
-        if domain == "schema":
-            rust_expected += 1
-            umbrella = _extract_rustdoc_crate(
-                rustdoc_dir / "finstack_quant.json", "finstack_quant", workspace=workspace
-            )
-            if umbrella is not None:
-                rust_present += 1
-                root = umbrella["modules"].get("schema") or {
-                    "import_path": "finstack_quant::schema",
-                    "summary": "",
-                    "description": "",
-                    "items": [],
-                }
-                rust_by_domain["schema"] = {"root": root, "modules": {}}
-            else:
-                rust_by_domain["schema"] = None
-            continue
         rust_crate = crates_meta.get(domain, {}).get("rust_crate")
         if not rust_crate:
             rust_by_domain[domain] = None
@@ -1321,8 +1341,17 @@ def build_api_docs(
     wasm_namespaces: dict[str, dict[str, Any]] = wasm_payload.get("namespaces", {})
     wasm_complete = bool(wasm_payload.get("wasm_complete"))
 
-    ordered_domains = sorted({*(k for k in crates_meta if "." not in k), "schema"})
-    rust_by_domain, factor_extra, rust_complete = _load_rust_domains(ordered_domains, crates_meta, rustdoc_dir)
+    workspace = _RustdocWorkspace(rustdoc_dir)
+    umbrella_domains = _extract_rust_umbrella_domains(rustdoc_dir, workspace)
+    ordered_domains = sorted({
+        *(umbrella_domains or {}),
+        *py_domains.keys(),
+        *(ns.split(".")[0] for ns in wasm_namespaces),
+        *(k for k in crates_meta if "." not in k),
+    })
+    rust_by_domain, factor_extra, rust_complete = _load_rust_domains(
+        ordered_domains, crates_meta, rustdoc_dir, umbrella_domains=umbrella_domains
+    )
     python_complete = bool(py_domains)
 
     if require_complete and not (rust_complete and python_complete and wasm_complete):
@@ -1342,14 +1371,8 @@ def build_api_docs(
     index_domains: list[dict[str, Any]] = []
     symbol_routes: dict[str, str] = {}
     written_files: set[str] = set()
-    schema_meta = {
-        "rust_crate": "finstack-quant",
-        "rust_lib": "finstack-quant/src/schema.rs",
-        "python_package": "finstack_quant.schema",
-        "modules": {},
-    }
     for domain in ordered_domains:
-        meta = schema_meta if domain == "schema" else crates_meta.get(domain, {})
+        meta = crates_meta.get(domain, {})
         domain_doc, routes = _build_domain_record(
             domain,
             meta,

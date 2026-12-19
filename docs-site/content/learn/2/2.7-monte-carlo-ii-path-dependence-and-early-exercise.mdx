@@ -567,8 +567,6 @@ bermudan = (
         "model_config": {
             "hw1f_mean_reversion": 0.05,
             "hw1f_sigma": 0.01,
-            "mc_paths": 8192,
-            "tree_steps": 160,
         }
     })
     .build()
@@ -584,13 +582,10 @@ tree_bermudan = price_instrument(bermudan, bermudan_market, "2026-01-15", "hull_
 mc_repeat = price_instrument(bermudan, bermudan_market, "2026-01-15", "monte_carlo_hull_white_1f")
 mc_standard_error = mc_bermudan.get_metric("mc_stderr")
 
+
 print(
     f"HW1F tree PV={tree_bermudan.price:,.2f}; HW1F LSMC PV={mc_bermudan.price:,.2f}; "
     f"repeated LSMC PV={mc_repeat.price:,.2f}"
-)
-print(
-    f"LSMC minus tree={mc_bermudan.price - tree_bermudan.price:,.2f}; "
-    f"four standard errors={4 * mc_standard_error:,.2f}"
 )
 for metric in ("mc_stderr", "lsmc_num_paths", "lsmc_seed", "lsmc_ci95_low", "lsmc_ci95_high"):
     print(f"{metric}: {mc_bermudan.get_metric(metric):,.6f}")

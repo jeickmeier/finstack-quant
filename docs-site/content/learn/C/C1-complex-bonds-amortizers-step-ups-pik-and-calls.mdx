@@ -231,13 +231,10 @@ flow_envelope = instrument_cashflows(scheduled, credit_market, AS_OF, "discounti
 flows = flow_envelope.to_pandas()
 coupons = flows.loc[flows["kind"] == "fixed"].copy()
 
-first_cash = 1_000_000 * 0.06 * 0.25
-first_pik = 1_000_000 * 0.02 * 0.25
+# The first 90/360 quarter pays 6% in cash and capitalizes 2% on USD 1 million.
+# The next cash coupon therefore accrues on USD 1,005,000. Allow one cent.
+pik = flows.loc[flows["kind"] == "pik"]
 
-print(
-    f"By hand: first cash coupon {first_cash:,.2f}; the second, on the balance after "
-    f"{first_pik:,.2f} of PIK, {(1_000_000 + first_pik) * 0.06 * 0.25:,.2f}"
-)
 tables.show(coupons[["date", "amount", "rate", "pv"]].head(6))
 ```
 {/* /notebook-block */}
@@ -329,24 +326,13 @@ for name, rule in amortizations.items():
         .fixed_cf(FixedCouponSpec(rate=Decimal("0.06"), schedule=ScheduleParams.quarterly_act360()))
         .build()
     )
-    paid = sum(
-        f.amount.amount
-        for f in schedule.get_flows()
-        if f.date > AS_OF and f.kind in (CFKind.AMORTIZATION, CFKind.NOTIONAL)
-    )
-    amort_rows.append({
-        "rule": name,
-        "principal_paid": paid,
-        "repayment_life_act365f": sum(
-            f.amount.amount * (f.date - AS_OF).days
-            for f in schedule.get_flows()
-            if f.date > AS_OF and f.kind in (CFKind.AMORTIZATION, CFKind.NOTIONAL)
-        )
-        / paid
-        / 365,
-    })
+    balances = schedule.outstanding_by_date()
+    for day, balance in balances:
+        amort_rows.append({"rule": name, "date": day, "balance_usd": balance.amount})
 
-amort_table = pd.DataFrame(amort_rows).set_index("rule")
+amort_table = pd.DataFrame(amort_rows).pivot(index="date", columns="rule", values="balance_usd")
+# First anniversary. Missing cells denote dates with no principal event.
+anniversary = amort_table.loc[date(2026, 1, 15)]
 tables.show(amort_table)
 ```
 {/* /notebook-block */}

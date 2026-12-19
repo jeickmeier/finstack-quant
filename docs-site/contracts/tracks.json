@@ -138,7 +138,6 @@
       "c2-ddtl",
       "c2-draw-schedule",
       "c2-exercise-floor",
-      "c2-exercise-fee",
       "c2-exercise-credit-risk"
     ],
     "source_cells": [
@@ -180,11 +179,6 @@
       {
         "notebook": "02_pricing/instruments/loans_and_credit_facilities.ipynb",
         "cell_id": "c2-exercise-floor",
-        "role": "exercise"
-      },
-      {
-        "notebook": "02_pricing/instruments/loans_and_credit_facilities.ipynb",
-        "cell_id": "c2-exercise-fee",
         "role": "exercise"
       },
       {
@@ -873,7 +867,6 @@
       "v3-workflow-5",
       "v3-factor-stress",
       "v3-exercise-calendar",
-      "v3-exercise-crack",
       "v3-exercise-kirk"
     ],
     "source_cells": [
@@ -935,11 +928,6 @@
       {
         "notebook": "02_pricing/instruments/commodities.ipynb",
         "cell_id": "v3-exercise-calendar",
-        "role": "exercise"
-      },
-      {
-        "notebook": "02_pricing/instruments/commodities.ipynb",
-        "cell_id": "v3-exercise-crack",
         "role": "exercise"
       },
       {

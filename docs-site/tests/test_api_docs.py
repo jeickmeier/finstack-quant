@@ -525,3 +525,158 @@ def test_flattened_wasm_submodule_projection_does_not_double_count() -> None:
 
     summary = api_docs._domain_summary(domain_doc)
     assert summary["counts"]["wasm"] == 2
+
+
+def test_rustdoc_static_and_umbrella_auto_discovery(tmp_path: Path) -> None:
+    """Umbrella rustdoc JSON auto-discovers domains, nested subcrates, and pub static items."""
+    sub_file = tmp_path / "finstack_quant_newdomain.json"
+    sub_file.write_text(
+        json.dumps({
+            "root": 0,
+            "index": {
+                "0": {
+                    "id": 0,
+                    "name": "finstack_quant_newdomain",
+                    "visibility": "public",
+                    "docs": "New domain crate.",
+                    "inner": {"module": {"is_stripped": False, "items": [1]}},
+                },
+                "1": {
+                    "id": 1,
+                    "name": "GLOBAL_FLAG",
+                    "visibility": "public",
+                    "docs": "Global static flag.",
+                    "inner": {"static": {"type": {"primitive": "bool"}}},
+                },
+            },
+            "paths": {
+                "0": {"crate_id": 0, "path": ["finstack_quant_newdomain"], "kind": "module"},
+                "1": {"crate_id": 0, "path": ["finstack_quant_newdomain", "GLOBAL_FLAG"], "kind": "static"},
+            },
+        }),
+        encoding="utf-8",
+    )
+    factor_file = tmp_path / "finstack_quant_factor.json"
+    factor_file.write_text(
+        json.dumps({
+            "root": 0,
+            "index": {
+                "0": {
+                    "id": 0,
+                    "name": "finstack_quant_factor",
+                    "visibility": "public",
+                    "docs": "Factor crate.",
+                    "inner": {"module": {"is_stripped": False, "items": [1]}},
+                },
+                "1": {
+                    "id": 1,
+                    "name": "FactorModel",
+                    "visibility": "public",
+                    "docs": "Factor model.",
+                    "inner": {"struct": {"kind": {"plain": {"fields": []}}, "impls": []}},
+                },
+            },
+            "paths": {
+                "0": {"crate_id": 0, "path": ["finstack_quant_factor"], "kind": "module"},
+                "1": {"crate_id": 0, "path": ["finstack_quant_factor", "FactorModel"], "kind": "struct"},
+            },
+        }),
+        encoding="utf-8",
+    )
+    umbrella_file = tmp_path / "finstack_quant.json"
+    umbrella_file.write_text(
+        json.dumps({
+            "root": 0,
+            "index": {
+                "0": {
+                    "id": 0,
+                    "name": "finstack_quant",
+                    "visibility": "public",
+                    "docs": "Umbrella.",
+                    "inner": {"module": {"is_stripped": False, "items": [1, 2]}},
+                },
+                "1": {
+                    "id": 1,
+                    "name": None,
+                    "visibility": "public",
+                    "inner": {"use": {"name": "newdomain", "id": 900, "is_glob": False}},
+                },
+                "2": {
+                    "id": 2,
+                    "name": "models",
+                    "visibility": "public",
+                    "docs": "Models container.",
+                    "inner": {"module": {"is_stripped": False, "items": [3]}},
+                },
+                "3": {
+                    "id": 3,
+                    "name": None,
+                    "visibility": "public",
+                    "inner": {"use": {"name": "factor", "id": 901, "is_glob": False}},
+                },
+            },
+            "paths": {
+                "900": {"crate_id": 1, "path": ["finstack_quant_newdomain"], "kind": "module"},
+                "901": {"crate_id": 2, "path": ["finstack_quant_factor"], "kind": "module"},
+            },
+        }),
+        encoding="utf-8",
+    )
+
+    ws = api_docs._RustdocWorkspace(tmp_path)
+    domains = api_docs._extract_rust_umbrella_domains(tmp_path, ws)
+    assert domains is not None
+    assert set(domains) == {"newdomain", "models"}
+    assert domains["newdomain"]["root"]["items"][0]["signature"] == "pub static GLOBAL_FLAG: bool"
+    assert "factor" in domains["models"]["modules"]
+    assert domains["models"]["modules"]["factor"]["items"][0]["name"] == "FactorModel"
+
+
+def test_extract_python_api_accepts_relative_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    """extract_python_api resolves relative package roots cleanly."""
+    monkeypatch.chdir(REPO_ROOT)
+    py_domains = api_docs.extract_python_api(Path("finstack-quant-py/finstack_quant"))
+    assert "analytics" in py_domains
+    assert "models" in py_domains
+
+
+def test_remove_notebook_assertions_suppresses_exposed_trailing_expr() -> None:
+    """Stripping trailing asserts appends ';' only when it newly exposes a trailing expression."""
+    import publication_source
+
+    nb = {
+        "cells": [
+            {"cell_type": "code", "source": "ax.set_xticks([0, 1])\nassert ax.has_data()\n"},
+            {"cell_type": "code", "source": "x = 1\nassert x == 1\n"},
+            {"cell_type": "code", "source": "assert True\nax.set_title('ok')\n"},
+        ]
+    }
+    removed = publication_source.remove_notebook_assertions(nb, "demo.ipynb")
+    assert removed == 3
+    assert nb["cells"][0]["source"].strip() == "ax.set_xticks([0, 1]);"
+    assert nb["cells"][1]["source"].strip() == "x = 1"
+    assert nb["cells"][2]["source"].strip() == "ax.set_title('ok')"
+
+
+def test_rewrite_lab_html_links() -> None:
+    """Exported lab HTML prefixes root-relative site links and handles .ipynb links safely."""
+    import build_labs
+
+    html = (
+        '<p><a href="/learn/3.6">Lesson 3.6</a> '
+        '<a href="/finstack-quant/learn/1.1">Already prefixed</a> '
+        '<a href="other.ipynb">Published</a> '
+        '<a href="../03_analytics/unpub.ipynb">Unpublished</a> '
+        '<a href="https://example.com/paper">External</a></p>'
+    )
+    out = build_labs._rewrite_lab_html_links(
+        html,
+        "08_capstone/main.ipynb",
+        {"08_capstone/other.ipynb"},
+        "/finstack-quant",
+    )
+    assert '<a href="/finstack-quant/learn/3.6" target="_top">Lesson 3.6</a>' in out
+    assert '<a href="/finstack-quant/learn/1.1" target="_top">Already prefixed</a>' in out
+    assert '<a href="/finstack-quant/labs/08_capstone/other/" target="_top">Published</a>' in out
+    assert "Unpublished (<code>../03_analytics/unpub.ipynb</code>)" in out
+    assert '<a href="https://example.com/paper">External</a>' in out

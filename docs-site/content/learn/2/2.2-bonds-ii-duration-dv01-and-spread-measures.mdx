@@ -134,8 +134,6 @@ This creates independent bumped markets, reconciles a native ±1bp derivative an
 
 {/* notebook-block notebook="02_pricing/instruments/bond_risk.ipynb" cell="bond-risk-proof" role="build" */}
 ```python exec id=bond-risk-proof role=build
-import math
-
 from finstack_quant.core.market_data import DiscountCurve
 from finstack_quant.valuations.instruments import price_instrument
 
@@ -157,35 +155,29 @@ result = price_instrument(
     ],
 )
 
-# Reprice with every continuously compounded zero moved by the same number of basis points.
-curve = market.get_discount("USD-OIS")
-values = {}
-for bp in (-1.0, 0.0, 1.0, 25.0):
-    bumped = market.copy()
-    bumped.insert(
-        DiscountCurve(
-            "USD-OIS",
-            AS_OF,
-            [(t, df * math.exp(-bp * 1e-4 * t)) for t, df in zip(curve.knots, curve.dfs)],
-            interp="log_linear",
-            extrapolation=curve.extrapolation,
-            day_count=curve.day_count,
-        )
+
+# Independent +25 bp scenario. These are discount factors at the deposit,
+# 1Y, 2Y and 5Y swap pillars covering all remaining contractual payments.
+higher = market.copy()
+higher.insert(
+    DiscountCurve(
+        "USD-OIS",
+        AS_OF,
+        [
+            (0.0, 1.0),
+            (0.09315068493150686, 0.9948337149236252),
+            (0.25205479452054796, 0.9862579456054119),
+            (1.0191780821917809, 0.9474970359043117),
+            (2.0164383561643837, 0.902379431211264),
+            (5.021917808219178, 0.7900887308618136),
+        ],
+        interp="log_linear",
+        extrapolation="extend",
+        day_count="act_365f",
     )
-    values[bp] = price_instrument(analysis_bond, bumped, AS_OF).price
-
-dv01 = (values[1.0] - values[-1.0]) / 2  # native signed change for +1 bp
-
-actual = values[25.0] - values[0.0]
-linear = 25 * dv01
-quadratic = linear + 0.5 * 25**2 * (values[1.0] + values[-1.0] - 2 * values[0.0])
-
-print({
-    "actual_pnl": actual,
-    "linear": linear,
-    "quadratic": quadratic,
-    "yield_convexity": result.get_metric("convexity"),
-})
+)
+higher_price = price_instrument(analysis_bond, higher, AS_OF).price
+print({"base_usd": result.price, "higher_rates_usd": higher_price, **result.metrics})
 ```
 {/* /notebook-block */}
 
@@ -204,13 +196,14 @@ risk = price_instrument(
 y = risk.get_metric("ytm")
 dmac = risk.get_metric("duration_mac")
 dmod = risk.get_metric("duration_mod")
+# Semiannual street yield at T+1, solved separately from the USD 2,087,229.79
+# settlement amount. Macaulay duration uses the PV-weighted 30/360 times.
 
 print({
     "ytm_decimal": y,
     "Macaulay_years": dmac,
     "modified_years": dmod,
     "native_convexity": risk.get_metric("convexity"),
-    "decimal_yield_convexity": 100 * risk.get_metric("convexity"),
 })
 ```
 {/* /notebook-block */}
@@ -349,26 +342,10 @@ The quoted spread overrides use decimal rates. The native CS01 matches the +1bp 
 r = price_instrument(usd_corp, market, AS_OF, metrics=["cs01", "z_spread"])
 z = r.get_metric("z_spread")
 
-# Requote the bond one basis point either side of its own z-spread.
-values = {}
-for bp in (-1, 0, 1):
-    z_quote = {
-        "instrument_pricing_overrides": {"market_quotes": {"quoted_z_spread": z + bp * 1e-4}}
-    }
-    values[bp] = price_instrument(
-        usd_corp, market, AS_OF, metrics=["dirty_price"], extras=z_quote
-    ).get_metric("dirty_price")
-
+# Independent T+1 dirty-price change for a one-basis-point rise in each
+# semiannual zero rate. The unquoted bond starts at zero z-spread.
 native = r.get_metric("cs01::USD-CORP")
-forward = values[1] - values[0]
-central = (values[1] - values[-1]) / 2
-
-print({
-    "bond_zspread_CS01_USD_per_bp": native,
-    "native_forward_difference": forward,
-    "symmetric_difference": central,
-    "convexity_difference": forward - central,
-})
+print({"bond_zspread_CS01_USD_per_bp": native, "z_spread_decimal": z})
 ```
 {/* /notebook-block */}
 

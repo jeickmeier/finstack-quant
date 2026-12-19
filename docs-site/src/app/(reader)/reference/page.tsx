@@ -136,8 +136,10 @@ export default function ReferenceIndexPage() {
               <div className="api-domain-card-foot">
                 <LanguagePills languages={domain.languages} />
                 <small>
-                  {domain.modules.length}{' '}
-                  {domain.modules.length === 1 ? 'module' : 'modules'}
+                  {Math.max(domain.counts.rust, domain.counts.python, domain.counts.wasm)} symbols
+                  {domain.modules.length > 0
+                    ? ` · ${domain.modules.length} ${domain.modules.length === 1 ? 'module' : 'modules'}`
+                    : ''}
                 </small>
               </div>
             </Link>
